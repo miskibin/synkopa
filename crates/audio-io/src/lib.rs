@@ -16,13 +16,16 @@ mod asio;
 mod jitter;
 mod probe;
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{
+    AtomicBool, AtomicU32, AtomicU64,
+    Ordering::{Acquire, Relaxed, Release},
+};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use jitter::{IoStats, JitterBuf};
+use jitter::{CaptureFrame, IoStats, JitterBuf};
 pub use probe::LatencyReport;
 use probe::Probe;
 
@@ -609,8 +612,7 @@ fn open_input(
         None => host.default_input_device(),
     };
     let Some(d) = dev else { return Ok(None) };
-    let buffer = capture_buffer_size(host.id().name(), buffer, rate);
-    build_device_input(&d, cfg, rate, buffer, err, stats, 2).map(Some)
+    build_device_input(&d, cfg, rate, buffer, err, stats, host.id().name()).map(Some)
 }
 
 fn capture_buffer_size(host: &str, buffer: cpal::BufferSize, rate: u32) -> cpal::BufferSize {
@@ -635,16 +637,18 @@ fn build_device_input(
     buffer: cpal::BufferSize,
     err: Arc<std::sync::Mutex<Option<String>>>,
     stats: Arc<IoStats>,
-    periods: usize,
+    host: &str,
 ) -> Result<OpenedInput, String> {
     let ic = d.default_input_config().map_err(|e| e.to_string())?;
     let ich = ic.channels().max(1);
+    let buffer = capture_buffer_size(host, buffer, rate);
     let isc = cpal::StreamConfig { channels: ich, sample_rate: rate, buffer_size: buffer };
     let pick = cfg.input_channel.unwrap_or(0).min(ich - 1) as usize;
-    let (tx, rx) = rtrb::RingBuffer::<f32>::new(rate as usize * 2);
-    let clock = Arc::new(InClock::default());
+    let (tx, rx) = rtrb::RingBuffer::new(rate as usize);
+    let clock = Arc::new(InClock::new(host));
     let capture = InputCapture::new(tx, clock.clone(), rate);
     let stream = build_input(d, &isc, ic.sample_format(), err, pick, capture, stats)?;
+    let periods = if host.eq_ignore_ascii_case("asio") { 1 } else { 2 };
     Ok(OpenedInput { stream, side: InputSide { ring: rx, clock, jb: JitterBuf::new(rate, periods) }, name: dev_name(d), channels: ich })
 }
 
@@ -721,7 +725,7 @@ fn open(engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool) -> Result<(Ru
     let input = if is_asio {
         if out_dev.supports_input() {
             // ASIO delivers the input immediately before the matching output callback.
-            build_device_input(&out_dev, cfg, rate, buffer, error.clone(), stats.clone(), 1).map(Some)
+            build_device_input(&out_dev, cfg, rate, buffer, error.clone(), stats.clone(), &host_name).map(Some)
         } else {
             Ok(None)
         }
@@ -810,45 +814,52 @@ fn open(engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool) -> Result<(Ru
 #[derive(Debug)]
 struct InClock {
     /// Capture instant (ns on the stream clock, f64 bits) that input frame #0 of this stream
-    /// would have had: the newest packet's capture instant minus the frames pushed before it.
-    /// Frame `i` of the ring was captured at `origin + i / rate`. NaN until the first packet.
+    /// would have had: the newest packet's capture instant minus its position in the input
+    /// timeline, including any known missing frames. NaN until the first packet.
     origin: AtomicU64,
     /// Capture → callback delay of the latest packet in frames (hosts without a shared clock).
     lat: AtomicU32,
     /// Frames in the latest packet (the ring must hold one whole packet plus a callback).
     packet: AtomicU32,
-    /// The driver marked a discontinuity before delivering the next packet.
+    /// The position after the last queued input frame, including known gaps.
+    end: AtomicU64,
+    /// WASAPI signalled a packet discontinuity. Other backends also report Xrun
+    /// for device-wide overloads, which can leave capture data intact.
+    wasapi: bool,
     discontinuity: AtomicBool,
 }
 
-impl Default for InClock {
-    fn default() -> Self {
+impl InClock {
+    fn new(host: &str) -> Self {
         Self {
             origin: AtomicU64::new(f64::NAN.to_bits()),
             lat: AtomicU32::new(0),
             packet: AtomicU32::new(0),
+            end: AtomicU64::new(0),
+            wasapi: host.eq_ignore_ascii_case("wasapi"),
             discontinuity: AtomicBool::new(false),
         }
     }
-}
 
-impl InClock {
     fn capture_xrun(&self, stats: &IoStats) {
-        self.discontinuity.store(true, Relaxed);
-        stats.capture_xruns.fetch_add(1, Relaxed);
+        if self.wasapi {
+            self.discontinuity.store(true, Relaxed);
+            stats.capture_xruns.fetch_add(1, Relaxed);
+        }
     }
 
     /// Called by the input callback after pushing a packet whose first frame was captured
-    /// at `capture_ns`, with `pushed_before` frames pushed by earlier packets.
-    fn publish(&self, capture_ns: f64, pushed_before: u64, frames: u64, rate: u32) {
+    /// at `capture_ns`, starting at logical input frame `start`.
+    fn publish(&self, capture_ns: f64, start: u64, frames: u64, rate: u32) {
         self.packet.store(frames.min(u32::MAX as u64) as u32, Relaxed);
-        self.origin.store((capture_ns - pushed_before as f64 * 1e9 / rate as f64).to_bits(), Relaxed);
+        self.origin.store((capture_ns - start as f64 * 1e9 / rate as f64).to_bits(), Relaxed);
+        self.end.store(start + frames, Release);
     }
 }
 
 /// An input stream as the output callback sees it.
 struct InputSide {
-    ring: rtrb::Consumer<f32>,
+    ring: rtrb::Consumer<CaptureFrame>,
     clock: Arc<InClock>,
     jb: JitterBuf,
 }
@@ -1024,7 +1035,7 @@ fn build_output(
         if probe.is_none() {
             probe = w.probe.pop().ok();
         }
-        let (pos, backlog) = input.as_ref().map_or((None, 0), |i| (i.jb.pos(), i.jb.fill(i.ring.slots() / 2).max(0.0) as u32));
+        let (pos, backlog) = input.as_ref().map_or((None, 0), |i| (i.jb.pos(), i.jb.fill(i.clock.end.load(Acquire)).max(0.0) as u32));
         let now = if shared_clock { now_ns } else { f64::NAN };
         let m = est.step(out_lat, frames as u32, now, input.as_ref().map(|i| &*i.clock), pos, backlog);
         let off = f32::from_bits(w.offset_ms.load(Relaxed));
@@ -1042,8 +1053,9 @@ fn build_output(
             // The jitter buffer bridges the input and output callback schedules.
             match input.as_mut() {
                 Some(inp) => {
+                    let end = inp.clock.end.load(Acquire);
                     let packet = inp.clock.packet.load(Relaxed) as usize;
-                    inp.jb.pull(&mut inp.ring, &mut il[..n], w.buffer as usize, packet, &w.stats);
+                    inp.jb.pull(&mut inp.ring, &mut il[..n], w.buffer as usize, packet, end, &w.stats);
                     ir[..n].copy_from_slice(&il[..n]);
                 }
                 None => {
@@ -1135,50 +1147,46 @@ fn build_output(
 }
 
 struct InputCapture {
-    tx: rtrb::Producer<f32>,
+    tx: rtrb::Producer<CaptureFrame>,
     clock: Arc<InClock>,
     rate: u32,
-    pushed: u64,
-    last: f32,
-    fade_from: f32,
-    fade_left: u32,
+    next: u64,
+    expected_capture_ns: f64,
 }
 
 impl InputCapture {
-    fn new(tx: rtrb::Producer<f32>, clock: Arc<InClock>, rate: u32) -> Self {
-        Self { tx, clock, rate, pushed: 0, last: 0.0, fade_from: 0.0, fade_left: 0 }
+    fn new(tx: rtrb::Producer<CaptureFrame>, clock: Arc<InClock>, rate: u32) -> Self {
+        Self { tx, clock, rate, next: 0, expected_capture_ns: f64::NAN }
     }
 
-    fn push(&mut self, capture_ns: f64, samples: impl Iterator<Item = f32>) {
-        if self.tx.slots() < 2 {
+    fn push(&mut self, capture_ns: f64, samples: impl ExactSizeIterator<Item = f32>) {
+        let count = samples.len();
+        if count == 0 {
             return;
         }
-        let fade_frames = (self.rate / 500).max(8);
-        if self.clock.discontinuity.swap(false, Relaxed) {
-            // A buffered input can splice two packets even when the driver lost
-            // samples between them. Smooth that join at the capture boundary.
-            self.fade_from = self.last;
-            self.fade_left = fade_frames;
-        }
-        let mut frames = 0;
-        for mut sample in samples {
-            if self.tx.slots() < 2 {
-                break;
+        if self.clock.wasapi {
+            let ns_per_frame = 1e9 / f64::from(self.rate);
+            if self.clock.discontinuity.swap(false, Relaxed) {
+                // CPAL forwards WASAPI's discontinuity flag and QPC timestamp,
+                // but not the device frame counter. Require a plausible forward
+                // timestamp gap and ignore differences within clock rounding.
+                let missing = ((capture_ns - self.expected_capture_ns) / ns_per_frame).round();
+                if (2.0..=f64::from(self.rate)).contains(&missing) {
+                    self.next += missing as u64;
+                }
             }
-            if self.fade_left > 0 {
-                let mix = 1.0 - self.fade_left as f32 / fade_frames as f32;
-                sample = self.fade_from + mix * (sample - self.fade_from);
-                self.fade_left -= 1;
-            }
-            // Duplicate the chosen mono channel so the mic is heard in both ears.
-            let _ = self.tx.push(sample);
-            let _ = self.tx.push(sample);
-            self.last = sample;
-            frames += 1;
+            self.expected_capture_ns = capture_ns + count as f64 * ns_per_frame;
         }
+
+        let start = self.next;
+        let frames = count.min(self.tx.slots()) as u64;
+        for (index, sample) in (start..start + frames).zip(samples) {
+            let _ = self.tx.push(CaptureFrame { index, sample });
+        }
+        // WASAPI tracks capture positions even if the application ring was full.
+        self.next += if self.clock.wasapi { count as u64 } else { frames };
         if frames > 0 {
-            self.clock.publish(capture_ns, self.pushed, frames, self.rate);
-            self.pushed += frames;
+            self.clock.publish(capture_ns, start, frames, self.rate);
         }
     }
 }
@@ -1212,7 +1220,9 @@ fn build_input(
                 move |data: &[$t], info: &cpal::InputCallbackInfo| {
                     let ts = info.timestamp();
                     capture.clock.lat.store(frames_of(ts.callback.duration_since(ts.capture), rate), Relaxed);
-                    capture.push(ts.capture.as_nanos() as f64, data.chunks_exact(ch).map(|f| $conv(f[pick])));
+                    let ns = ts.capture.as_nanos();
+                    let capture_ns = if capture.clock.wasapi && (ns == 0 || ns > ts.callback.as_nanos()) { f64::NAN } else { ns as f64 };
+                    capture.push(capture_ns, data.chunks_exact(ch).map(|f| $conv(f[pick])));
                 },
                 on_err,
                 None,
@@ -1280,8 +1290,8 @@ mod tests {
         click: usize,
         secs: f64,
         signal: Option<fn(f64) -> f32>,
-        /// A packet discarded by the driver, which flags the next packet.
-        dropped_packet: Option<usize>,
+        /// Packets discarded by the driver, which flags the next packet.
+        dropped_packets: std::ops::Range<usize>,
     }
 
     impl Default for Sim {
@@ -1297,7 +1307,7 @@ mod tests {
                 click: 48000,
                 secs: 3.0,
                 signal: None,
-                dropped_packet: None,
+                dropped_packets: 0..0,
             }
         }
     }
@@ -1326,8 +1336,8 @@ mod tests {
         let jc = s.click / s.out_period;
         let heard = t_out(jc) + (s.out_lat as f64 + (s.click - jc * s.out_period) as f64) * 1e9 / rate;
         let q_click = ((heard - in_start) * in_rate / 1e9).round() as i64;
-        let (tx, rx) = rtrb::RingBuffer::<f32>::new(RATE as usize * 2);
-        let mut side = InputSide { ring: rx, clock: Arc::new(InClock::default()), jb: JitterBuf::new(RATE, 2) };
+        let (tx, rx) = rtrb::RingBuffer::new(RATE as usize);
+        let mut side = InputSide { ring: rx, clock: Arc::new(InClock::new("wasapi")), jb: JitterBuf::new(RATE, 2) };
         let mut capture = InputCapture::new(tx, side.clock.clone(), RATE);
         let mut est = Estimator::new(RATE);
         let stats = IoStats::default();
@@ -1358,8 +1368,8 @@ mod tests {
                 }
                 last_delivery = next_delivery;
                 next_delivery = f64::NAN;
-                if s.dropped_packet != Some(packet) {
-                    if packet.checked_sub(1).is_some_and(|previous| s.dropped_packet == Some(previous)) {
+                if !s.dropped_packets.contains(&packet) {
+                    if !s.dropped_packets.is_empty() && packet == s.dropped_packets.end {
                         capture.clock.capture_xrun(&stats);
                     }
                     let samples = (packet * s.in_packet..(packet + 1) * s.in_packet).map(|q| match s.signal {
@@ -1371,12 +1381,13 @@ mod tests {
                 }
                 packet += 1;
             }
-            let (pos, backlog) = (side.jb.pos(), side.jb.fill(side.ring.slots() / 2) as u32);
+            let end = side.clock.end.load(Acquire);
+            let (pos, backlog) = (side.jb.pos(), side.jb.fill(end) as u32);
             let m = est.step(s.out_lat, s.out_period as u32, now, Some(&side.clock), pos, backlog);
             if let Some(t) = m.take {
                 run.takes.push(t);
             }
-            side.jb.pull(&mut side.ring, &mut il, s.out_period, s.in_packet, &stats);
+            side.jb.pull(&mut side.ring, &mut il, s.out_period, s.in_packet, end, &stats);
             if s.signal.is_none() {
                 if let Some((i, v)) = il.iter().enumerate().max_by(|a, b| a.1.abs().total_cmp(&b.1.abs())) {
                     if v.abs() > 0.5 {
@@ -1480,14 +1491,8 @@ mod tests {
         assert_eq!(capture_buffer_size("CoreAudio", Fixed(128), 48000), Fixed(128));
     }
 
-    #[test]
-    fn a_driver_dropout_is_counted_and_declicked_even_when_the_input_ring_never_runs_dry() {
+    fn record_simulated_input(s: &Sim, input: &[f32]) -> Vec<f32> {
         use wave_engine::{sources::Audio, ClipKind, NoPlugins, Project};
-
-        let s = Sim { dropped_packet: Some(251), signal: Some(sine), ..Sim::default() };
-        let r = simulate(&s);
-        assert_eq!(r.stats.underruns.load(Relaxed), 0, "the jitter buffer still had samples");
-        assert_eq!(r.stats.overruns.load(Relaxed), 0);
 
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::new(Project::empty(), Arc::new(NoPlugins));
@@ -1496,8 +1501,8 @@ mod tests {
         engine.set_transport(None, Some(false), Some(true), None);
         engine.play(0.0);
         let (mut l, mut r_out) = (vec![0.0; s.out_period], vec![0.0; s.out_period]);
-        for input in r.input.chunks_exact(s.out_period) {
-            rt.process(&mut l, &mut r_out, Some((input, input)));
+        for block in input.chunks_exact(s.out_period) {
+            rt.process(&mut l, &mut r_out, Some((block, block)));
         }
         engine.stop().unwrap();
 
@@ -1505,11 +1510,78 @@ mod tests {
         let take = project.clips.iter().find(|clip| clip.kind == ClipKind::Audio).expect("recorded take");
         let source = project.sources.iter().find(|source| source.id == take.source).unwrap();
         let wav = Audio::load(std::path::Path::new(&source.path)).unwrap();
-        let recorded: Vec<_> = wav.content().as_chunks::<2>().0.iter().map(|frame| frame[0]).collect();
+        wav.content().as_chunks::<2>().0.iter().map(|frame| frame[0]).collect()
+    }
+
+    #[test]
+    fn a_driver_dropout_is_counted_and_declicked_even_when_the_input_ring_never_runs_dry() {
+        let s = Sim { dropped_packets: 251..252, signal: Some(sine), ..Sim::default() };
+        let r = simulate(&s);
+        let recorded = record_simulated_input(&s, &r.input);
         let (zeros, jump) = damage(&recorded);
-        assert!(zeros < 2, "a run of {zeros} zeros in the take");
+        assert!((280..=300).contains(&zeros), "the gap between the two fades is {zeros} frames");
         assert!(jump <= CLEAN_STEP + 1.0 / 96.0, "a hard jump of {jump}");
+        assert_eq!(r.stats.underruns.load(Relaxed), 0, "the jitter buffer still had samples");
+        assert_eq!(r.stats.overruns.load(Relaxed), 0);
         assert_eq!(r.stats.capture_xruns.load(Relaxed), 1);
+    }
+
+    #[test]
+    fn missing_wasapi_packets_preserve_the_timing_of_the_rest_of_the_wav() {
+        fn markers(t: f64) -> f32 {
+            let frame = (t * f64::from(RATE)).round() as usize;
+            if (105_600..105_608).contains(&frame) || (153_600..153_608).contains(&frame) {
+                0.9
+            } else {
+                0.0
+            }
+        }
+        let distance = |s: &Sim, r: &Run| {
+            let recorded = record_simulated_input(s, &r.input);
+            let first = recorded.iter().position(|&sample| sample > 0.45).unwrap();
+            let second = (first + RATE as usize / 2..recorded.len()).find(|&i| recorded[i] > 0.45).unwrap();
+            second - first
+        };
+        let s = Sim { signal: Some(markers), ..Sim::default() };
+        let clean = distance(&s, &simulate(&s));
+        // One packet fits within the jitter buffer; ten force an underrun. Silence
+        // already rendered during that underrun must not be inserted a second time.
+        for (last, underrun) in [(252, false), (261, true)] {
+            let s = Sim { dropped_packets: 251..last, ..s };
+            let r = simulate(&s);
+            let actual = distance(&s, &r);
+            assert!(actual.abs_diff(clean) <= 4, "{} dropped packets: marker distance {actual}, expected {clean}", last - 251);
+            assert_eq!(r.stats.capture_xruns.load(Relaxed), 1);
+            assert_eq!(r.stats.underruns.load(Relaxed) > 0, underrun);
+        }
+    }
+
+    #[test]
+    fn an_overload_without_a_wasapi_timestamp_gap_leaves_input_bit_exact() {
+        let stats = IoStats::default();
+        for (host, second_ns, counted) in [
+            ("CoreAudio", 1_020_000_000.0, 0),
+            ("ASIO", 1_020_000_000.0, 0),
+            ("WASAPI", 1_010_000_000.0, 1),
+            ("WASAPI", f64::NAN, 1),
+            ("WASAPI", 999_000_000.0, 1),
+            ("WASAPI", 3_000_000_000.0, 1),
+        ] {
+            let clock = Arc::new(InClock::new(host));
+            let (tx, mut rx) = rtrb::RingBuffer::new(960);
+            let mut capture = InputCapture::new(tx, clock.clone(), RATE);
+            let samples: Vec<f32> = (0..960).map(|i| sine(i as f64 / f64::from(RATE))).collect();
+            capture.push(1_000_000_000.0, samples[..480].iter().copied());
+            stats.reset();
+            clock.capture_xrun(&stats);
+            capture.push(second_ns, samples[480..].iter().copied());
+            for (index, sample) in samples.into_iter().enumerate() {
+                let frame = rx.pop().unwrap();
+                assert_eq!(frame.index, index as u64, "{host} {second_ns}");
+                assert_eq!(frame.sample.to_bits(), sample.to_bits(), "{host} {second_ns} {index}");
+            }
+            assert_eq!(stats.capture_xruns.load(Relaxed), counted);
+        }
     }
 
     #[test]
@@ -1531,26 +1603,26 @@ mod tests {
         // packets stop for 100 ms: a counted gap, faded, never a hard jump
         let mut s = Sim { secs: 3.0, signal: Some(sine), ..Sim::default() };
         s.jitter_ms = 0.0;
-        let (mut tx, rx) = rtrb::RingBuffer::<f32>::new(RATE as usize * 2);
+        let (mut tx, rx) = rtrb::RingBuffer::new(RATE as usize);
         let mut jb = JitterBuf::new(RATE, 2);
         let stats = IoStats::default();
         let mut ring = rx;
-        let (mut out, mut o, mut q) = (vec![], vec![0f32; 512], 0usize);
+        let (mut out, mut o, mut q, mut queued) = (vec![], vec![0f32; 512], 0usize, 0);
         for j in 0..250 {
             let due = (j + 1) * 512 + 1000;
             let stalled = (100..110).contains(&j);
             while !stalled && q + 480 <= due {
                 for i in 0..480 {
                     let v = sine((q + i) as f64 / RATE as f64);
-                    let _ = tx.push(v);
-                    let _ = tx.push(v);
+                    tx.push(CaptureFrame { index: queued, sample: v }).unwrap();
+                    queued += 1;
                 }
                 q += 480;
             }
             if stalled {
                 q = due; // the frames captured meanwhile never arrive
             }
-            jb.pull(&mut ring, &mut o, 512, 480, &stats);
+            jb.pull(&mut ring, &mut o, 512, 480, queued, &stats);
             out.extend_from_slice(&o);
         }
         assert!(stats.underruns.load(Relaxed) >= 1, "the stall is counted");
