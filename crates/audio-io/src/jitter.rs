@@ -38,11 +38,13 @@ const KP: f64 = 1e-5;
 const SETTLE: u32 = 50;
 const MAX_CORR: f64 = 1e-3;
 
-/// Counters for the audio status ("przerwy w wejściu"), written by the output callback.
+/// Counters for the audio status ("przerwy w wejściu").
 #[derive(Debug, Default)]
 pub(crate) struct IoStats {
     pub underruns: AtomicU32,
     pub overruns: AtomicU32,
+    /// Capture discontinuities reported by the device driver.
+    pub capture_xruns: AtomicU32,
     /// Measured clock difference input vs output in ppm (f32 bits): the steering correction.
     pub drift_ppm: AtomicU32,
 }
@@ -51,6 +53,7 @@ impl IoStats {
     pub fn reset(&self) {
         self.underruns.store(0, Relaxed);
         self.overruns.store(0, Relaxed);
+        self.capture_xruns.store(0, Relaxed);
         self.drift_ppm.store(0f32.to_bits(), Relaxed);
     }
 }
