@@ -249,6 +249,34 @@ function vcslKit({ kit, id, name, title, description, what, dir, lo, hi, parse, 
   };
 }
 
+/** Kits whose recordings begin with silence before the note (up to 100 ms on the kalimba): every
+ *  region of theirs starts at its attack, so a note sounds when it is played. */
+const ATTACK_FROM = new Set(['upright-piano', 'harp', 'vibraphone', 'flute', 'glockenspiel-keys', 'tubular-bells', 'kalimba', 'marimba-keys']);
+
+/** The frame a recording's note starts at: 2 ms before the first frame above −30 dB of its peak (the
+ *  pluck or strike itself: a finger settling on a tine before it is quieter than that). */
+async function attackFrame(path) {
+  const { x, sr } = await readMono(path);
+  let peak = 0;
+  for (const v of x) peak = Math.max(peak, Math.abs(v));
+  const floor = peak * 0.0316;
+  let i = 0;
+  while (i < x.length && Math.abs(x[i]) < floor) i++;
+  return Math.max(0, i - Math.round(0.002 * sr));
+}
+
+/** `text` with an `offset` on every region whose recording (in `dir`) starts late. */
+async function fromAttack(text, dir) {
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^<region> sample=(\S+)/.exec(lines[i]);
+    if (!m || / offset=/.test(lines[i])) continue;
+    const at = await attackFrame(join(dir, m[1]));
+    if (at > 0) lines[i] += ` offset=${at}`;
+  }
+  return lines.join('\n');
+}
+
 let bgCache;
 /** Every sample file of Black and Green Guitars at the pinned commit (not every note has every
  *  round robin), cached in target/keys-kits/. */
@@ -697,6 +725,7 @@ for (const kit of KITS.filter(k => !only.length || only.includes(k.id))) {
   }));
   samples.sort((a, b) => files.findIndex(f => f.file === a.file) - files.findIndex(f => f.file === b.file));
   if (after) sfz = await after(cache);
+  if (ATTACK_FROM.has(kit.id)) for (const id of Object.keys(sfz)) sfz[id] = await fromAttack(sfz[id], cache);
   const entry = {
     id: kit.id,
     name: kit.name,
