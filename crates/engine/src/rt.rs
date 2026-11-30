@@ -1394,12 +1394,18 @@ impl Rt {
         };
         let pos = m.min + (m.max - m.min) * (val as f32 / 127.0);
         let st = &mut self.cc_state[cc as usize];
-        // the learn flow's anchor: the first event of a fresh binding starts from the
-        // parameter's real position (the UI read it at learn time)
-        if !st.seen {
+        // the learn flow's anchor: a fresh binding starts from the parameter's real
+        // position (the UI read it at learn time). An anchor that arrives LATE (a hosted
+        // plugin's value was still being fetched) re-arms an unpicked binding — the next
+        // step re-records the direction against the true position
+        if !st.picked {
             if let Some(anchor) = self.cc_arms[cc as usize].take() {
-                st.glide = anchor;
-                st.target = st.glide;
+                if st.glide != anchor {
+                    st.glide = anchor;
+                    st.target = st.glide;
+                    st.seen = false;
+                    st.last_raw = 0;
+                }
             }
         }
         if !st.seen {
@@ -1429,6 +1435,17 @@ impl Rt {
     /// last drove (their glide), but pickup re-arms — the controller must cross the value
     /// again after anything that could have moved the parameter underneath it.
     fn seed_cc(&mut self) {
+        // a binding that disappeared (removed, or its CC re-learned elsewhere) loses its
+        // state: a later learn of the same CC on the same target must start fresh, with
+        // its own anchor and pickup — not the removed binding's glide
+        let still_bound = |served: Option<(TargetRt, f32, f32)>, ccs: &[CcMapRt]| {
+            served.is_some_and(|s| ccs.iter().any(|m| (m.target, m.min, m.max) == s))
+        };
+        for st in self.cc_state.iter_mut() {
+            if !still_bound(st.served, &self.timeline.ccs) {
+                *st = CcState::default();
+            }
+        }
         for m in self.timeline.ccs.iter() {
             let st = &mut self.cc_state[m.cc as usize];
             // an unchanged binding (same target and range) keeps its whole state — an
@@ -1703,6 +1720,9 @@ impl Rt {
                     // automated targets start at their value here, without gliding from
                     // whatever the last pass (or the static value) left them at
                     self.settle_automation();
+                    // a landed CC knob reasserts its parameter over the settle: its hold
+                    // survived the stop, and play begins from where the knob sits
+                    apply_cc(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.cc_state, self.max_block, self.sr);
                     self.jump();
                 }
                 Cmd::EndTake { stop, fallback_skip, pdc } => self.end_take(stop, fallback_skip, pdc),

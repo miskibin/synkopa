@@ -172,6 +172,35 @@ describe('MIDI learn', () => {
     expect(ui.U.readout).not.toContain('←');
   });
 
+  it('a refused re-learn of a linked parameter keeps the old binding and stays quiet', async () => {
+    // link cc7 → Drums volume for real, then refuse a re-learn of the same parameter:
+    // the recovery restores the OLD binding, which must not read as success
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    mock.sendMidiCc(7, 100);
+    await tick();
+    expect((store.S.project.ccMaps ?? []).map(m => m.cc)).toEqual([7]);
+    ui.setU('readout', '');
+    vi.spyOn(mock, 'applyOps').mockRejectedValueOnce(new Error('backend refused'));
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    mock.sendMidiCc(7, 100);
+    await tick();
+    await settle();
+    // the recovery restored the old binding, but the new edit was refused: no toast
+    expect(ui.U.readout).not.toContain('←');
+    expect((store.S.project.ccMaps ?? []).map(m => m.cc)).toEqual([7]);
+  });
+
+  it('a failed recovery after a refusal also stays quiet', async () => {
+    ui.setU('readout', '');
+    vi.spyOn(mock, 'applyOps').mockRejectedValueOnce(new Error('backend refused'));
+    vi.spyOn(mock, 'getState').mockRejectedValueOnce(new Error('recovery read failed'));
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    mock.sendMidiCc(12, 90);
+    await tick();
+    await settle();
+    expect(ui.U.readout).not.toContain('←');
+  });
+
   it('the menu finds the map, and its remove item clears it', async () => {
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
     mock.sendMidiCc(7, 100);

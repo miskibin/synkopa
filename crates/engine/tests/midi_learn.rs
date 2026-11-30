@@ -324,6 +324,66 @@ fn a_repeated_controller_value_engages_nothing() {
 }
 
 #[test]
+fn removing_and_relearning_the_same_cc_starts_fresh() {
+    let (e, mut rt) = tone_with_master_cc7(0.8);
+    let base = peak_of(&mut rt, 20);
+    // engage and glide part-way, then remove the binding mid-flight
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 110);
+    let _ = peak_of(&mut rt, 3);
+    e.apply(&[Op::SetCcMaps { maps: vec![] }], false, None).unwrap();
+    // re-learn the SAME CC onto the SAME target: the removed binding's glide and pickup
+    // must be gone — the fresh arm (0.8) and a fresh direction recording govern
+    e.apply(
+        &[Op::SetCcMaps {
+            maps: vec![MidiMap { id: 2, cc: CC, target: AutoTarget::InsertVol { id: 0 }, min: 0.0, max: 1.0, enabled: true }],
+        }],
+        false,
+        None,
+    )
+    .unwrap();
+    e.cc_learn_arm(CC, 0.8);
+    // the fader stays where the removed binding left it (its writes carried), but nothing
+    // GLIDES: two windows read the same level without a new anchor or a knob move
+    let p1 = peak_of(&mut rt, 10);
+    let p2 = peak_of(&mut rt, 10);
+    assert!((p1 - p2).abs() < p1 * 0.03, "no stale glide writes before pickup: {p1} vs {p2}");
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    // a step that would cross the OLD glide's 0.866 but not the new 0.8 anchor's reach
+    // from below refuses (0.394..0.433 sweeps neither): the level stays frozen
+    cc(&e, 55);
+    assert!((peak_of(&mut rt, 8) - p1).abs() < p1 * 0.03, "pickup waits for the new anchor");
+    // the real crossing takes over and lands at the mapped position
+    cc(&e, 110);
+    let landed = peak_of(&mut rt, 30);
+    assert!((landed - base * 1.30).abs() < base * 0.08, "the fresh binding engages: {landed} vs {}", base * 1.30);
+    e.stop().unwrap();
+}
+
+#[test]
+fn an_anchor_arriving_after_the_first_step_still_governs_pickup() {
+    // a hosted plugin's value is fetched async: a CC step can land while the anchor is
+    // still in flight — the late anchor must re-arm the unpicked binding, so the next
+    // steps judge against the true position (a reused Rt, not a fresh one)
+    let (e, mut rt) = tone_with_master_cc7(0.8);
+    let base = peak_of(&mut rt, 20);
+    cc(&e, 40); // lands while the "lookup" is pending: arms the direction at the default
+    let _ = peak_of(&mut rt, 6);
+    e.cc_learn_arm(CC, 0.9); // the fetched anchor arrives: re-arms the unpicked binding
+    let _ = peak_of(&mut rt, 2);
+    cc(&e, 50); // fresh direction recording against 0.9
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 60); // sweeps 0.394..0.472, nowhere near 0.9: refuses
+    assert!((peak_of(&mut rt, 8) - base).abs() < base * 0.03, "the late anchor governs: no engage at the guessed crossing");
+    cc(&e, 120); // 0.945 crosses the true 0.9
+    let landed = peak_of(&mut rt, 30);
+    assert!((landed - base * 1.69).abs() < base * 0.1, "the crossing engages from the true position: {landed} vs {}", base * 1.69);
+    e.stop().unwrap();
+}
+
+#[test]
 fn migrate_drops_reserved_maps_and_repairs_the_id_counter() {
     let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
     let mut v = serde_json::to_value(e.project()).unwrap();

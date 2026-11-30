@@ -96,7 +96,12 @@ async function finish(arm: { target: AutoTarget; label: string; anchor?: number 
   // (a projectOpen in flight): the maps were read from the old project and die with it
   const projRev = S.revision;
   const accepted = await commit([{ op: 'setCcMaps', maps }], tl('a.au.ccLearned', { label: arm.label, cc }), () => S.revision === projRev);
-  if (anchor != null && Number.isFinite(anchor)) await be().armMidiCc(cc, Math.min(Math.max(anchor, 0), 1));
+  // the anchor follows the binding: no op (dropped or refused), no anchor — and an
+  // accepted learn does not send one across a project change either (the new project's
+  // own load path arms its bindings; a stale anchor could poison a same-CC binding)
+  if (accepted && anchor != null && Number.isFinite(anchor) && S.revision === projRev) {
+    await be().armMidiCc(cc, Math.min(Math.max(anchor, 0), 1));
+  }
   await settled();
   // only a backend-accepted edit may say so: a refusal already resynced (and the engine's
   // error was shown), and a dropped op belongs to a project that no longer exists
