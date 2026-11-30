@@ -2188,9 +2188,10 @@ export class MockBackend implements Backend {
     const key = [...this.templates.keys()].find(k => k.toLowerCase() === stem.toLowerCase()) ?? stem;
     this.templates.set(key, { savedMs: Date.now(), project: structuredClone(this.p) });
   }
-  async templateOpen(name: string) {
+  async templateOpen(name: string, ifRevision?: number) {
     // like the engine: a refused reset (recording) keeps the project and its recovery copy
     if (this.rec) throw new Error('recording: stop it first');
+    if (ifRevision != null && ifRevision !== this.revision) throw new Error(`${ERR_REVISION_CONFLICT} project changed`);
     const stem = safeFileStem(name.trim());
     const key = [...this.templates.keys()].find(k => k.toLowerCase() === stem.toLowerCase());
     if (!key) throw new Error(`no template named ${name}`);
@@ -2199,6 +2200,7 @@ export class MockBackend implements Backend {
     this.resetTo(structuredClone(this.templates.get(key)!.project), null);
     this.revision++; // a template opens unnamed with unsaved content, like a draft
     this.recovery = null;
+    this.emit('state', this.dto()); // subscribers saw resetTo's clean clone; the open is dirty
     return this.dto();
   }
   /** Tests: the next native file dialog is dismissed, as when the user presses Cancel. */
@@ -2368,9 +2370,15 @@ export class MockBackend implements Backend {
   async exportCancel() { this.exportAbort = true; }
   /** The checks of lib.rs `export_span`: a pattern export names a pattern that exists and has no wrapped tail. */
   private checkExportRange(opts: ExportAudioOptions) {
-    if (opts.format !== 'wav' && 'wrapTail' in opts && opts.wrapTail) throw new Error('wrap tail requires WAV export');
+    const fmt = opts.format ?? 'wav';
+    if (fmt === 'flac') {
+      const bits = (opts as { wavBits?: number }).wavBits;
+      if (bits != null && bits !== 16 && bits !== 24) throw new Error('FLAC bit depth must be 16 or 24');
+    }
+    const wrap = 'wrapTail' in opts && (opts as { wrapTail?: boolean }).wrapTail === true;
+    if (fmt !== 'wav' && wrap) throw new Error('wrap tail requires WAV export');
     if (opts.pattern == null) return;
-    if (opts.format !== 'mp3' && opts.wrapTail) throw new Error('wrap tail is for a loop of the song, not a pattern export');
+    if (fmt !== 'mp3' && wrap) throw new Error('wrap tail is for a loop of the song, not a pattern export');
     if (!this.p.patterns.some(x => x.id === opts.pattern)) throw new Error('that pattern no longer exists');
   }
   /** One file of a mock export: prepare, `steps` render reports with a growing waveform, write. False when cancelled. */

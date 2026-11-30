@@ -431,7 +431,7 @@ function MenuBar() {
     const rows = templates();
     if (!rows.length) return [{ t: 'item', label: t('a.mn.templatesNone'), disabled: true, act: () => {} }];
     return rows.map(r => {
-      const details = ' · ' + t('a.mn.draftDetails', { bpm: r.bpm, n: r.tracks });
+      const details = r.bpm != null ? ' · ' + t('a.mn.draftDetails', { bpm: r.bpm, n: r.tracks ?? 0 }) : '';
       return { t: 'item', label: r.name + details, title: t('a.mn.newTemplate.tip', { name: r.name }), disabled: U.openingProject, act: () => void A.templateNew(r.name) };
     });
   };

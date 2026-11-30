@@ -39,21 +39,23 @@ const L30 = 51.84, C30 = 69.12;
 const meterEls = new Map<Id, [HTMLDivElement, HTMLDivElement]>();
 // the dimmer RMS masks (the body under the peak)
 const rmsEls = new Map<Id, [HTMLDivElement, HTMLDivElement]>();
-const hold = new Map<Id, [number, number]>();
+// last written [peakL, peakR, rmsL, rmsR]: a strip is skipped only when nothing moved
+const hold = new Map<Id, [number, number, number, number]>();
 function meterTask() {
   const ins = tele.frame.ins;
   for (const [id, els] of meterEls) {
-    const e = ins.get(id), h = hold.get(id) ?? [0, 0];
+    const e = ins.get(id), h = hold.get(id) ?? [0, 0, 0, 0];
     const l = Math.max(e?.l ?? 0, h[0] * 0.9), r = Math.max(e?.r ?? 0, h[1] * 0.9);
-    if (l === h[0] && r === h[1] && hold.has(id)) continue;
-    hold.set(id, [l, r]);
+    const rl = e?.rl ?? 0, rr = e?.rr ?? 0;
+    if (l === h[0] && r === h[1] && rl === h[2] && rr === h[3] && hold.has(id)) continue;
+    hold.set(id, [l, r, rl, rr]);
     const f = (v: number) => { const db = v > 1e-5 ? 20 * Math.log10(v) : -90; return 1 - clamp((db + 60) / 66, 0, 1); };
     els[0].style.transform = `scaleY(${f(l)})`;
     els[1].style.transform = `scaleY(${f(r)})`;
     const rms = rmsEls.get(id);
     if (rms) {
-      rms[0].style.transform = `scaleY(${f(e?.rl ?? 0)})`;
-      rms[1].style.transform = `scaleY(${f(e?.rr ?? 0)})`;
+      rms[0].style.transform = `scaleY(${f(rl)})`;
+      rms[1].style.transform = `scaleY(${f(rr)})`;
     }
   }
 }

@@ -21,6 +21,21 @@ pub const WATCH_SLOTS: usize = 8;
 pub const TAP_CAPACITY: usize = 16384;
 /// RMS meter ballistics: the one-pole time constant on the block mean-square.
 const RMS_TAU: f32 = 0.15;
+
+/// Steps the insert's stored RMS square one block toward zero mean-square — what a silent
+/// block feeds the envelope. Runs on the idle/skip paths, where the fader block (and with it
+/// the usual update) is skipped, so a finished sound decays instead of holding its level.
+fn rms_toward_silence(shared: &Shared, k: usize, n: usize, sr: f32) {
+    if k >= MAX_INSERTS {
+        return;
+    }
+    let bt = n as f32 / sr.max(1.0);
+    let a = bt / (RMS_TAU + bt);
+    for q in [&shared.rms_sq[k].0, &shared.rms_sq[k].1] {
+        let s = fget(q);
+        q.store((s * (1.0 - a)).to_bits(), Relaxed);
+    }
+}
 /// Fraction the stored mean-square keeps per 60 Hz telemetry frame while nothing plays.
 const RMS_IDLE_DECAY: f32 = 0.8;
 
@@ -2713,6 +2728,7 @@ fn process_insert(
     ins.idle = gate == Gate::Idle;
     if ins.idle {
         // no signal in, nothing left in the effects or the delay line: nothing out
+        rms_toward_silence(shared, k, n, ctx.sample_rate);
         ins.g_cur = if ins.on { ins.gain } else { 0.0 };
         return;
     }
@@ -2768,6 +2784,11 @@ fn process_insert(
         }
     }
     ins.g_cur = target;
+    if gate == Gate::Skip {
+        // parked and silent: the fader block above only runs on Gate::Run, so the envelope
+        // is advanced here instead — a finished sound decays during playback too
+        rms_toward_silence(shared, k, n, ctx.sample_rate);
+    }
     if ins.want_post {
         ins.post_l[..n].copy_from_slice(&ins.l[..n]);
         ins.post_r[..n].copy_from_slice(&ins.r[..n]);

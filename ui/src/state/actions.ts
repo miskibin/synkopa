@@ -303,8 +303,10 @@ export async function templateNew(name: string): Promise<boolean> {
   endWheelGestures();
   if (U.openingProject || inGesture()) { say(t('d.act.guard.busy')); return false; }
   if (!(await guardUnsaved(t('d.act.guard.new'), { archiveDraft: false }))) return false;
+  // the revision the user approved; a CLI edit landing after this point refuses the open
+  const revision = projectRevision();
   try {
-    acceptReply(await enqueue(() => be().templateOpen(name)));
+    acceptReply(await enqueue(() => be().templateOpen(name, revision)));
     afterProjectLoad();
     await refreshRecent();
     offerRelink();

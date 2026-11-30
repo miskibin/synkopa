@@ -1130,13 +1130,15 @@ async fn template_save(app: St<'_>, name: String) -> R<()> {
     tauri::async_runtime::spawn_blocking(move || a.templates.save(&a.engine, &name)).await.map_err(es)?
 }
 
-/// Open a template as a fresh unnamed project; replies like `project_new`.
+/// Open a template as a fresh unnamed project; replies like `project_new`. `if_revision` is
+/// the revision the user approved in the UI: an edit that landed meanwhile refuses the open,
+/// so the template cannot silently replace a project the user has not seen.
 #[tauri::command]
-async fn template_open(app: St<'_>, name: String) -> R<StateDto> {
+async fn template_open(app: St<'_>, name: String, if_revision: Option<u64>) -> R<StateDto> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         a.drafts.switch(&a.engine, None, || {
-            let revision = a.engine.revision();
+            let revision = if_revision.unwrap_or_else(|| a.engine.revision());
             a.templates.open(&a.engine, &name, revision).map(|_| ())
         })
     })

@@ -811,7 +811,7 @@ export type SaveResult = { cancelled: true } | { cancelled?: false; path: string
 /** File → Open recent: a project opened or saved lately; `exists` false = moved or deleted since. */
 export interface RecentDraft { id: string; savedMs: number; details: { bpm: number; tracks: number } | null }
 /** A user template (`File → New from template`): a named snapshot of a whole project. */
-export interface ProjectTemplate { name: string; savedMs: number; bpm: number; tracks: number }
+export interface ProjectTemplate { name: string; savedMs: number; bpm: number | null; tracks: number | null }
 export interface RecentProject { path: string; name: string; dir: string; exists: boolean }
 /** An unsaved project a Synkopa that crashed or was killed left behind (`recovery_list`). */
 /** `project`: the file the unsaved changes belong to (absent: a project that was never saved). */

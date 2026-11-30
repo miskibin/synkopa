@@ -12,7 +12,7 @@ import * as A from '../state/actions';
 import { getPeaks, peakRange, peaksVersion } from '../state/peaks';
 import { S } from '../state/store';
 import { barOf } from '../lib/pattern';
-import { openMenu, say, setU, U } from '../state/ui';
+import { openMenu, say, setU, U, type MenuItem } from '../state/ui';
 import { track } from '../ui/drag';
 import { fitCanvas } from '../ui/frameLoop';
 import { dropClipAt, dropPatternsAt, gridPoint } from './Playlist';
@@ -367,7 +367,7 @@ function startPreview(f: LibFile) {
 
 /** ↑ ↓ walk the drawn rows (open groups, the search's matches) and play each; Enter makes a sampler channel. Works past the window: the walk follows the flat models, the lists scroll what is picked. */
 function onListKey(e: KeyboardEvent) {
-  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return; // Shift+arrows nudge clips: not this list's
+  if (e.ctrlKey || e.metaKey || e.altKey || (e.shiftKey && e.key !== 'F10')) return; // Shift+arrows nudge clips: not this list's (Shift+F10 is the row menu)
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     const cur = walk.findIndex(r => rowSelected(r.k, r.f.path));
     e.preventDefault(); e.stopPropagation();
@@ -386,6 +386,15 @@ function onListKey(e: KeyboardEvent) {
     if (!r) return;
     e.preventDefault(); e.stopPropagation();
     void addSamplerFiles([r.f]);
+  } else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+    // the row menu (star, add as sampler) for the row the keyboard is on — the pointer's
+    // right-click, reachable without a mouse
+    const r = walk.find(x => rowSelected(x.k, x.f.path));
+    if (!r) return;
+    e.preventDefault(); e.stopPropagation();
+    const row = Array.from(listEl?.querySelectorAll<HTMLElement>('.fitem') ?? []).find(el => el.dataset.path === r.f.path);
+    const rect = row?.getBoundingClientRect();
+    openMenu(rect ? Math.round(rect.left) : 200, rect ? Math.round(rect.bottom + 4) : 200, fileRowMenu(r.f), 90);
   }
 }
 
@@ -486,19 +495,24 @@ const Glyph = (props: { g: MenuGlyph; size: number }) => (
   <svg width={props.size} height={props.size} viewBox={props.g.vb} fill="currentColor" aria-hidden="true"><path fill-rule={props.g.eo ? 'evenodd' : 'nonzero'} d={props.g.d} /></svg>
 );
 
+/** The row's menu, shared by the pointer (right-click) and the keyboard (ContextMenu / Shift+F10). */
+function fileRowMenu(f: LibFile): MenuItem[] {
+  const starred = isFav(f.path);
+  return [
+    { t: 'title', label: f.name },
+    { t: 'item', label: t('d.br.addsampler'), title: t('d.br.addsampler.tip'), act: () => void addSamplerFiles([f]) },
+    { t: 'item', label: t(starred ? 'd.br.unfav' : 'd.br.fav'), title: t('d.br.fav.tip'),
+      act: () => { toggleFav(f); bumpWalk(1); } },
+  ];
+}
+
 function FileRow(props: { f: LibFile; k: string; sub: boolean }) {
   const f = props.f, color = GROUP_COLOR.get(f.group);
   return (
     <div class={['fitem', { playing: U.previewing && U.previewPath === f.path, sel: rowSelected(props.k, f.path), sub: props.sub }]} data-path={f.path} title={t('d.br.file.tip')}
       onContextMenu={e => {
         e.preventDefault(); setLib('sel', { key: props.k, path: f.path });
-        const starred = isFav(f.path);
-        openMenu(e.clientX, e.clientY, [
-          { t: 'title', label: f.name },
-          { t: 'item', label: t('d.br.addsampler'), title: t('d.br.addsampler.tip'), act: () => void addSamplerFiles([f]) },
-          { t: 'item', label: t(starred ? 'd.br.unfav' : 'd.br.fav'), title: t('d.br.fav.tip'),
-            act: () => { toggleFav(f); bumpWalk(1); } },
-        ], 90);
+        openMenu(e.clientX, e.clientY, fileRowMenu(f), 90);
       }}
       onPointerDown={e => {
         if (e.button !== 0) return;
@@ -598,7 +612,7 @@ function LibraryTab() {
     void ensure(STD);
     // kits and folders left open last time load their lists again; a folder only while it is
     // still in the library (one removed is never walked again), so folders wait for the list
-    const reopen = () => { for (const [key, open] of Object.entries(lib.open)) if (key !== 'recent' && open && (!key.startsWith('f:') || lib.folders.includes(key.slice(2)))) void ensure(key); };
+    const reopen = () => { for (const [key, open] of Object.entries(lib.open)) if (key !== 'recent' && key !== 'fav' && open && (!key.startsWith('f:') || lib.folders.includes(key.slice(2)))) void ensure(key); };
     if (lib.loaded) reopen(); else void refreshLib().then(reopen);
     // back where the list was: the rows come in over a few frames, so try until it fits
     if (libScroll > 0) {

@@ -239,7 +239,7 @@ export interface Backend {
   draftKeep(): Promise<void>;
   templateList(): Promise<ProjectTemplate[]>;
   templateSave(name: string): Promise<void>;
-  templateOpen(name: string): Promise<StateDto>;
+  templateOpen(name: string, ifRevision?: number): Promise<StateDto>;
   recentProjects(): Promise<RecentProject[]>;
   /** Takes `path` off the recent list; without a path, clears it. */
   recentForget(path?: string): Promise<void>;
@@ -544,7 +544,7 @@ export function tauriBackend(): Backend {
     draftKeep: () => invoke('draft_keep'),
     templateList: () => invoke('template_list'),
     templateSave: name => invoke('template_save', { name }),
-    templateOpen: name => invoke('template_open', { name }),
+    templateOpen: (name, ifRevision) => invoke('template_open', { name, ifRevision: ifRevision ?? null }),
     takeProjectOpenRequests: () => invoke('take_project_open_requests'),
     recentProjects: () => invoke('recent_projects'),
     recentForget: path => invoke('recent_forget', { path: path ?? null }),
