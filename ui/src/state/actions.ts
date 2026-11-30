@@ -24,6 +24,7 @@ import { say, setU, tucked, U, type SampleTarget } from './ui';
 import { notify } from './notice';
 import { warnIfNoAudio } from './audioWatch';
 import { midiStatus } from './midi';
+import { afterProjectChange } from './ccLearn';
 import { typingOn } from './typingKeys';
 import { recTarget, recUntil } from '../lib/recTarget';
 import { curBeat, markPlayCmd } from './telemetry';
@@ -430,6 +431,9 @@ function rememberProjView(path: string) {
 }
 function afterProjectLoad() {
   clearPeaks();
+  // an armed learn belonged to the previous project; the new project's bindings need
+  // their pickup anchors (else the controller takes them over from a guessed position)
+  afterProjectChange();
   batch(() => {
     // back where this project was last saved (FL): its pattern, channel and start marker; else the first ones
     const v = viewFor(loadProjViews(), S.path, S.project, TOTAL);

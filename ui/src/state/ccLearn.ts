@@ -1,6 +1,6 @@
 import { createSignal } from '../lib/reactive';
 import { be } from '../api/backend';
-import { RESERVED_CCS, type AutoTarget } from '../api/types';
+import { RESERVED_CCS, type AutoTarget, type MidiMap } from '../api/types';
 import { commit, settled } from './edit';
 import { allocId, S } from './store';
 import { say } from './ui';
@@ -44,6 +44,25 @@ export function armCcLearn(target: AutoTarget, label: string, anchor?: number) {
   setLearning({ target, label, anchor });
 }
 
+/** The plain-object CC maps of the current project (store proxies do not survive being
+ * cloned into an op on their way to the engine). */
+function plainMaps(): MidiMap[] {
+  return (S.project.ccMaps ?? []).map(m => ({ ...m, target: { ...m.target } }));
+}
+
+/** After a project lands (new, opened, template, recovery): an armed learn belonged to the
+ * previous project — disarm it — and every restored binding needs its pickup anchor, or
+ * the controller would take it over from a guessed mid-travel position and jump the mix. */
+export function afterProjectChange() {
+  setLearning(null);
+  for (const m of S.project.ccMaps ?? []) {
+    const cur = readTarget(S.project, m.target);
+    if (cur == null) continue; // a hosted plugin's value lives in the plugin: no anchor
+    const anchor = normalize(S.project, S.catalog, m.target, cur);
+    if (Number.isFinite(anchor)) void be().armMidiCc(m.cc, Math.min(Math.max(anchor, 0), 1));
+  }
+}
+
 async function finish(arm: { target: AutoTarget; label: string; anchor?: number }, cc: number) {
   if (RESERVED_CCS.includes(cc)) {
     // keep the arm: the pedal and the wheels keep their fixed meanings, the user should
@@ -52,25 +71,27 @@ async function finish(arm: { target: AutoTarget; label: string; anchor?: number 
     return;
   }
   setLearning(null);
-  // the pickup anchor first, then the binding: the engine consumes the anchor when the
-  // binding's timeline lands (the controller's takeover starts at the parameter's value)
+  // the pickup anchor: the engine keeps it per CC number until the binding's first event,
+  // so queueing it after the op is as good as before (no S.project read past an await —
+  // a project change mid-learn cannot poison the op)
   let anchor = arm.anchor;
   if (anchor == null) {
     const cur = readTarget(S.project, arm.target);
     if (cur != null) anchor = normalize(S.project, S.catalog, arm.target, cur);
   }
-  // awaited: the anchor must be queued before the binding op lands (the engine consumes it
-  // at the binding's first CC event; Tauri gives no cross-command ordering on its own)
-  if (anchor != null && Number.isFinite(anchor)) await be().armMidiCc(cc, Math.min(Math.max(anchor, 0), 1));
-  const rest = (S.project.ccMaps ?? []).filter(m => m.cc !== cc && targetKey(m.target) !== targetKey(arm.target));
-  const maps = [...rest, { id: allocId(), cc, target: arm.target, min: 0, max: 1, enabled: true }];
+  const rest = plainMaps().filter(m => m.cc !== cc && targetKey(m.target) !== targetKey(arm.target));
+  const maps: MidiMap[] = [...rest, { id: allocId(), cc, target: { ...arm.target }, min: 0, max: 1, enabled: true }];
   commit([{ op: 'setCcMaps', maps }], tl('a.au.ccLearned', { label: arm.label, cc }));
+  if (anchor != null && Number.isFinite(anchor)) await be().armMidiCc(cc, Math.min(Math.max(anchor, 0), 1));
   await settled();
-  say(tl('a.au.ccLearned', { label: arm.label, cc }));
+  // only a binding that actually landed may say so: a refused op already resynced (and
+  // the engine's error was shown); reporting success here would lie
+  const landed = (S.project.ccMaps ?? []).some(m => m.cc === cc && targetKey(m.target) === targetKey(arm.target));
+  if (landed) say(tl('a.au.ccLearned', { label: arm.label, cc }));
 }
 
 /** Removes the binding that drives `target` (the parameter menu's remove item). */
 export function removeCcMap(target: AutoTarget, label: string) {
-  const rest = (S.project.ccMaps ?? []).filter(m => targetKey(m.target) !== targetKey(target));
+  const rest = plainMaps().filter(m => targetKey(m.target) !== targetKey(target));
   commit([{ op: 'setCcMaps', maps: rest }], tl('a.au.ccRemoved', { label }));
 }

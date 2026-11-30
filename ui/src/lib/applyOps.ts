@@ -234,7 +234,7 @@ export function applyOp(p: Project, op: Op): void {
         let b = Number.isFinite(m.max) ? m.max : 1;
         if (a > b) [a, b] = [b, a];
         const norm: MidiMap = { ...m, min: Math.min(Math.max(a, 0), 1), max: Math.min(Math.max(b, 0), 1) };
-        if (m.cc > 127) throw new OpError(`cc ${m.cc} is out of range 0..127`);
+        if (!Number.isInteger(m.cc) || m.cc < 0 || m.cc > 127) throw new OpError(`cc ${m.cc} is out of range 0..127`);
         if (RESERVED_CCS.includes(m.cc)) throw new OpError(`cc ${m.cc} is reserved (mod wheel, pedal, all notes off)`);
         const at = out.findIndex(x => x.cc === m.cc);
         if (at >= 0) out[at] = norm; else out.push(norm);

@@ -1247,8 +1247,6 @@ pub struct Rt {
     /// when that binding was learned): consumed by the binding's first CC event. One slot
     /// per CC, so learning a second parameter never drops the first anchor.
     cc_arms: Vec<Option<f32>>,
-    /// A timeline swap re-armed the bindings and the state must re-anchor.
-    cc_seed: bool,
 }
 
 /// Pickup/glide state of one CC number. `glide` is the normalized value this map last
@@ -1313,7 +1311,6 @@ impl Rt {
             comp_r: vec![0.0; max_block],
             cc_state: vec![CcState::default(); 128],
             cc_arms: vec![None; 128],
-            cc_seed: false,
             playing: false,
             beat: 0.0,
             rec: false,
@@ -1389,9 +1386,6 @@ impl Rt {
     /// controller only takes the parameter over once its own position crosses the value the
     /// parameter sits at, so linking never jumps the mix. Allocation-free.
     fn cc_event(&mut self, cc: u8, val: u8) {
-        if self.cc_seed {
-            self.seed_cc();
-        }
         let Some(m) = self.timeline.ccs.iter().find(|m| m.cc == cc) else {
             return;
         };
@@ -1415,9 +1409,10 @@ impl Rt {
         st.last_raw = val;
         if !st.picked {
             // the controller takes over when this step swept across the parameter's value
-            // (a knob sitting below moving further down refuses; only a genuine crossing,
-            // or a stationary "confirm" wiggle, engages)
-            let pass = d == 0 || (d > 0 && old <= st.glide && pos >= st.glide) || (d < 0 && old >= st.glide && pos <= st.glide);
+            // (a knob sitting below moving further down refuses; only a genuine crossing
+            // engages — a repeated value engages nothing, or a far knob position would
+            // drag the parameter over without ever crossing it)
+            let pass = (d > 0 && old <= st.glide && pos >= st.glide) || (d < 0 && old >= st.glide && pos <= st.glide);
             if !pass {
                 return;
             }
@@ -1431,7 +1426,6 @@ impl Rt {
     /// last drove (their glide), but pickup re-arms — the controller must cross the value
     /// again after anything that could have moved the parameter underneath it.
     fn seed_cc(&mut self) {
-        self.cc_seed = false;
         for m in self.timeline.ccs.iter() {
             let st = &mut self.cc_state[m.cc as usize];
             st.picked = false;
@@ -1616,8 +1610,9 @@ impl Rt {
                     carry_automated(&mut t, &self.timeline);
                     let old = std::mem::replace(&mut self.timeline, t);
                     self.trash(Garbage::Timeline(old));
-                    // the learned bindings changed: re-anchor their pickup at the parameters
-                    self.cc_seed = true;
+                    // the learned bindings changed: re-anchor their pickup NOW (not at the
+                    // next CC event) — a stale glide must not write into a replaced target
+                    self.seed_cc();
                 }
                 Cmd::Mix(m) => {
                     for (id, gain, pan, width, on) in m.inserts.iter().copied() {
@@ -2228,6 +2223,11 @@ impl Rt {
                 }
             }
         }
+        // learned CC bindings glide whether or not the transport plays (a knob drives the
+        // mix while stopped; envelopes only exist while it does). Before the envelopes, so
+        // while playing an automation clip is the last writer for a target it drives — the
+        // envelope wins over the controller, and the glide lands once playback stops.
+        apply_cc(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.cc_state, n, self.sr);
         if self.playing {
             // the clips of this block are mixed: the next one glides from what they played
             // (stopped, nothing renders from the clips, so there is nothing to glide from)
@@ -2237,9 +2237,6 @@ impl Rt {
             }
             apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, block_beat);
         }
-        // learned CC bindings glide whether or not the transport plays (a knob drives the
-        // mix while stopped; envelopes only exist while it does)
-        apply_cc(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.cc_state, n, self.sr);
         let shared_beat = if self.playing { self.beat } else { block_beat };
         self.shared.beat.store(shared_beat.to_bits(), Relaxed);
         let heard = if self.playing { self.heard(shared_beat) } else { shared_beat };

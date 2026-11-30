@@ -179,6 +179,58 @@ fn a_controller_below_the_parameter_must_not_drag_it_down() {
 }
 
 #[test]
+fn a_repeated_controller_value_engages_nothing() {
+    // a wiggle that comes back to the same value is not a crossing: engaging on it would
+    // drag the parameter to a far knob position without ever sweeping across it
+    let (e, mut rt) = tone_with_master_cc7(0.7937);
+    let base = peak_of(&mut rt, 20);
+    cc(&e, 40); // arms the controller (direction reference only)
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 40); // the same value again: d == 0 engages nothing
+    assert!((peak_of(&mut rt, 8) - base).abs() < base * 0.03, "a repeated value must not engage");
+    // one step up from there still refuses (40 -> 41 sweeps nowhere near the anchor)
+    cc(&e, 41);
+    assert!((peak_of(&mut rt, 8) - base).abs() < base * 0.03, "no engagement from a far step");
+    // the real crossing still takes over
+    cc(&e, 110);
+    let landed = peak_of(&mut rt, 30);
+    assert!(landed > base * 1.2, "the crossing engages: {landed} vs {base}");
+    e.stop().unwrap();
+}
+
+#[test]
+fn migrate_drops_reserved_maps_and_repairs_the_id_counter() {
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let mut v = serde_json::to_value(e.project()).unwrap();
+    // a hand-edited file: the pedal bound to a parameter, and a binding whose id the
+    // project's counter never reached
+    v["ccMaps"] = serde_json::json!([
+        { "id": 70, "cc": 64, "target": { "kind": "insertVol", "id": 0 }, "min": 0.0, "max": 1.0, "enabled": true },
+        { "id": 900, "cc": 7, "target": { "kind": "insertVol", "id": 0 }, "min": 0.0, "max": 1.0, "enabled": true }
+    ]);
+    let mut p = Project::from_json(v).unwrap();
+    p.migrate();
+    assert_eq!(p.cc_maps.len(), 1, "the reserved CC is dropped (a later learn must pass the op)");
+    assert_eq!(p.cc_maps[0].cc, 7);
+    assert!(p.next_id > 900, "the counter moves past the retained map's id: {}", p.next_id);
+    // and a learn commit on the migrated project is accepted (the reserved map would have
+    // poisoned the whole list)
+    let e2 = Engine::new(p, Arc::new(NoPlugins));
+    e2.apply(
+        &[Op::SetCcMaps {
+            maps: vec![
+                MidiMap { id: 900, cc: 7, target: AutoTarget::InsertVol { id: 0 }, min: 0.0, max: 1.0, enabled: true },
+                MidiMap { id: 901, cc: 8, target: AutoTarget::InsertPan { id: 0 }, min: 0.0, max: 1.0, enabled: true },
+            ],
+        }],
+        false,
+        None,
+    )
+    .unwrap();
+    assert_eq!(e2.project().cc_maps.len(), 2, "the learn lands on the migrated project");
+}
+
+#[test]
 fn a_disabled_map_is_inert_and_the_op_validates_the_bindings() {
     let (e, mut rt) = tone_with_master_cc7(0.7937);
     // disable the map: the same controller now does nothing

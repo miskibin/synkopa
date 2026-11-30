@@ -1820,6 +1820,9 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
                         MidiMsg::Controller { cc, value, .. } => Some((cc, value)),
                         MidiMsg::ModWheel { value, .. } => Some((1, value)),
                         MidiMsg::Sustain { down, .. } => Some((64, if down { 127 } else { 0 })),
+                        // all-notes/sound-off: no value to speak of, but the armed learn
+                        // must explain that this reserved CC stays what it is
+                        MidiMsg::AllNotesOff { cc, .. } => Some((cc, 0)),
                         _ => None,
                     };
                     if let (Some((cc, value)), Some(h)) = (learnable, ev3.get()) {

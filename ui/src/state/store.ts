@@ -466,7 +466,7 @@ function applyInPlace(p: Project, op: Op, raw: Project = p) {
       if (op.maps.length > MAX_CC_MAPS) return;
       const out: MidiMap[] = [];
       for (const m of op.maps) {
-        if (RESERVED_CCS.includes(m.cc) || m.cc > 127) return;
+        if (!Number.isInteger(m.cc) || m.cc < 0 || m.cc > 127 || RESERVED_CCS.includes(m.cc)) return;
         let a = Number.isFinite(m.min) ? m.min : 0;
         let b = Number.isFinite(m.max) ? m.max : 1;
         if (a > b) [a, b] = [b, a];

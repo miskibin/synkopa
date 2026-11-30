@@ -40,9 +40,11 @@ pub enum MidiMsg {
         ch: u8,
         value: u8,
     },
-    /// CC 120 (all sound off) / CC 123 (all notes off).
+    /// CC 120 (all sound off) / CC 123 (all notes off); the number stays with the
+    /// message (the app tells the UI which reserved CC it was while learn is armed).
     AllNotesOff {
         ch: u8,
+        cc: u8,
     },
     /// Any other controller change (raw 7-bit); a learned CC map drives its parameter.
     Controller {
@@ -79,7 +81,7 @@ impl MidiMsg {
             0xB0 => match (d1, d2?) {
                 (64, v) => Some(Self::Sustain { ch, down: v >= 64 }),
                 (1, v) => Some(Self::ModWheel { ch, value: v }),
-                (120 | 123, _) => Some(Self::AllNotesOff { ch }),
+                (cc @ (120 | 123), _) => Some(Self::AllNotesOff { ch, cc }),
                 (cc, v) => Some(Self::Controller { ch, cc, value: v }),
             },
             0xE0 => Some(Self::PitchBend { ch, value: (((d2? as i16) << 7) | d1 as i16) - 8192 }),
@@ -346,7 +348,8 @@ mod tests {
 
     #[test]
     fn parses_all_notes_off_and_the_other_controllers() {
-        assert_eq!(MidiMsg::parse(&[0xB0, 123, 0]), Some(MidiMsg::AllNotesOff { ch: 0 }));
+        assert_eq!(MidiMsg::parse(&[0xB0, 123, 0]), Some(MidiMsg::AllNotesOff { ch: 0, cc: 123 }));
+        assert_eq!(MidiMsg::parse(&[0xB0, 120, 0]), Some(MidiMsg::AllNotesOff { ch: 0, cc: 120 }));
         // the volume CC now decodes (a learned map may drive a parameter with it)…
         assert_eq!(MidiMsg::parse(&[0xB0, 7, 100]), Some(MidiMsg::Controller { ch: 0, cc: 7, value: 100 }));
         assert_eq!(MidiMsg::parse(&[0xB2, 10, 0]), Some(MidiMsg::Controller { ch: 2, cc: 10, value: 0 }));

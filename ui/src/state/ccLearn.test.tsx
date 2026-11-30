@@ -98,6 +98,41 @@ describe('MIDI learn', () => {
     expect(maps[0]?.target).toEqual({ kind: 'insertPan', id: 1 });
   });
 
+  it('a second binding lands while one exists (store proxies must not reach the op)', async () => {
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    mock.sendMidiCc(7, 100);
+    await tick();
+    expect(store.S.project.ccMaps).toHaveLength(1);
+    // the second learn reads the first binding out of the store: its maps must arrive as
+    // plain objects (a store proxy cannot be cloned into the op or across the backend)
+    learn.armCcLearn({ kind: 'insertPan', id: 1 }, 'Drums pan');
+    mock.sendMidiCc(11, 90);
+    await tick();
+    const maps = store.S.project.ccMaps ?? [];
+    expect(maps.map(m => m.cc)).toEqual([7, 11]);
+    expect(maps[1]?.target).toEqual({ kind: 'insertPan', id: 1 });
+    // and removing one link while the other remains works the same way
+    learn.removeCcMap({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    await settle();
+    expect((store.S.project.ccMaps ?? []).map(m => m.cc)).toEqual([11]);
+  });
+
+  it('a project change disarms the learn and re-arms the restored bindings\' anchors', async () => {
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    mock.sendMidiCc(7, 100);
+    await tick();
+    expect(learn.ccLearning()).toBeNull();
+    learn.armCcLearn({ kind: 'insertPan', id: 1 }, 'Drums pan');
+    expect(learn.ccLearning()).not.toBeNull();
+    armSpy.mockClear();
+    // the new project lands: the armed learn belonged to the old one
+    learn.afterProjectChange();
+    await settle();
+    expect(learn.ccLearning()).toBeNull();
+    // and the project's own bindings got their pickup anchors back
+    expect(armSpy.mock.calls.map((c: unknown[]) => c[0])).toEqual([7]);
+  });
+
   it('the menu finds the map, and its remove item clears it', async () => {
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
     mock.sendMidiCc(7, 100);

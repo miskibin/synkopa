@@ -2186,7 +2186,9 @@ impl Project {
         // dropped (a file is data: nothing here can refuse)
         let mut cc_maps: Vec<MidiMap> = vec![];
         for m in std::mem::take(&mut self.cc_maps) {
-            if m.cc > 127 {
+            // the op path refuses these outright; a hand-edited file's entry is dropped so
+            // a later learn (whose whole list must pass the op) is not poisoned by it
+            if m.cc > 127 || RESERVED_CCS.contains(&m.cc) {
                 continue;
             }
             let mut a = if m.min.is_finite() { m.min } else { 0.0 };
@@ -2203,8 +2205,16 @@ impl Project {
         cc_maps.truncate(MAX_CC_MAPS);
         self.cc_maps = cc_maps;
         self.version = self.version.max(PROJECT_VERSION);
-        // ids the file used must stay taken
-        let max = self.channels.iter().map(|c| c.id).chain(self.sources.iter().map(|s| s.id)).max().unwrap_or(0);
+        // ids the file used must stay taken (the CC maps' ids too: a retained binding's
+        // id must not be handed out again)
+        let max = self
+            .channels
+            .iter()
+            .map(|c| c.id)
+            .chain(self.sources.iter().map(|s| s.id))
+            .chain(self.cc_maps.iter().map(|m| m.id))
+            .max()
+            .unwrap_or(0);
         if max >= self.next_id {
             self.next_id = max + 1;
         }
