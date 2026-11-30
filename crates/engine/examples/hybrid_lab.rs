@@ -46,11 +46,12 @@ fn run(s: &mut SynthInst, bank: &KeysBank, secs: f32, bpm: f64) -> (Vec<f32>, Ve
     (l, r)
 }
 
+/// Sustained presets sit lower than struck ones: a held chord of them is as loud as a line of plucks.
 fn target(cat: &str) -> f64 {
-    if cat == "Pads" {
-        -19.0
-    } else {
-        -18.0
+    match cat {
+        "Pads" => -21.0,
+        "Flutes" => -20.0,
+        _ => -18.0,
     }
 }
 
