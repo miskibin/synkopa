@@ -2134,9 +2134,14 @@ export class MockBackend implements Backend {
   }
   /** The learn flow's pickup anchor: the real backend hands it to the audio thread; the
    * mock's fake mixer computes values directly, so there is nothing to arm. Kept as a
-   * recorded no-op so journeys can assert the learn flow called it. */
-  async armMidiCc(cc: number, anchor: number) {
-    void cc; void anchor;
+   * recorded no-op so journeys can assert the learn flow called it (with the revision it
+   * was computed for). */
+  async armMidiCc(cc: number, anchor: number, ifRevision: number) {
+    void cc; void anchor; void ifRevision;
+  }
+  /** The park twin: same recorded no-op. */
+  async parkMidiCc(cc: number) {
+    void cc;
   }
   /** A controller change "from the keyboard": what the Tauri app emits on `midi-cc`
    * (tests and journeys drive MIDI learn through this). */

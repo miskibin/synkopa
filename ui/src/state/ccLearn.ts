@@ -56,18 +56,22 @@ function plainMaps(): MidiMap[] {
  * A hosted plugin parameter's value lives in the plugin, so it is fetched before arming. */
 export function afterProjectChange() {
   setLearning(null);
+  const projRev = S.revision;
   for (const m of S.project.ccMaps ?? []) {
     const cur = readTarget(S.project, m.target);
     if (cur != null) {
       const anchor = normalize(S.project, S.catalog, m.target, cur);
-      if (Number.isFinite(anchor)) void be().armMidiCc(m.cc, Math.min(Math.max(anchor, 0), 1));
+      if (Number.isFinite(anchor)) void be().armMidiCc(m.cc, Math.min(Math.max(anchor, 0), 1), projRev);
     } else if (m.target.kind === 'plugin') {
       const t = m.target;
+      // the fetch is a round trip: park the binding first, so no step engages against a
+      // guessed anchor before the plugin's real value arms it
+      void be().parkMidiCc(m.cc);
       void be()
         .pluginParams(t.fxId)
         .then(ps => {
           const p = ps.find(q => q.id === t.paramId);
-          if (p && Number.isFinite(p.value)) void be().armMidiCc(m.cc, Math.min(Math.max(p.value, 0), 1));
+          if (p && Number.isFinite(p.value)) void be().armMidiCc(m.cc, Math.min(Math.max(p.value, 0), 1), S.revision);
         })
         .catch(() => {});
     }
@@ -96,11 +100,11 @@ async function finish(arm: { target: AutoTarget; label: string; anchor?: number 
   // (a projectOpen in flight): the maps were read from the old project and die with it
   const projRev = S.revision;
   const accepted = await commit([{ op: 'setCcMaps', maps }], tl('a.au.ccLearned', { label: arm.label, cc }), () => S.revision === projRev);
-  // the anchor follows the binding: no op (dropped or refused), no anchor — and an
-  // accepted learn does not send one across a project change either (the new project's
-  // own load path arms its bindings; a stale anchor could poison a same-CC binding)
-  if (accepted && anchor != null && Number.isFinite(anchor) && S.revision === projRev) {
-    await be().armMidiCc(cc, Math.min(Math.max(anchor, 0), 1));
+  // the anchor follows the binding: no op (dropped or refused), no anchor. The engine
+  // re-checks the revision at execution time, so even a delayed arm cannot poison the
+  // same CC's binding in a project loaded since (that project's load path armed its own).
+  if (accepted && anchor != null && Number.isFinite(anchor)) {
+    await be().armMidiCc(cc, Math.min(Math.max(anchor, 0), 1), projRev);
   }
   await settled();
   // only a backend-accepted edit may say so: a refusal already resynced (and the engine's

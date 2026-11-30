@@ -87,8 +87,8 @@ fn clip_rig(sr: f32, block: usize) -> (Arc<Engine>, Rt, f32) {
     .unwrap();
     let rt = e.create_rt(sr, block);
     e.midi_configure(None, true);
-    e.cc_learn_arm(7, 0.5);
-    e.cc_learn_arm(8, 0.5);
+    e.cc_learn_arm(7, 0.5, None);
+    e.cc_learn_arm(8, 0.5, None);
     e.play(0.0);
     // the envelope only: v = 0.5 over −24..+12 dB is −6 dB, 10^(−6/20) ≈ 0.501 of the sine
     (e, rt, 0.25)
@@ -135,21 +135,21 @@ fn clip_gain_and_pan_follow_the_envelope_while_playing_and_hold_after_stop() {
             (p_l - env_peak).abs() < 0.06 && (p_r - env_peak).abs() < 0.06,
             "({sr}, {block}) the envelope wins over the pan knob while playing: {p_l}/{p_r} vs {env_peak}"
         );
-        // stop: the landed knob values hold (the knobs keep writing, envelopes do not) —
-        // the next play's clip ramp starts from them, audibly louder and right-tilted
+        // stop, then play again: the envelope is authoritative from the FIRST block (a
+        // landed knob holds its parameter only while stopped — its audible proof is the
+        // typing-piano/audition path in midi_learn.rs, since a stopped clip renders nothing)
         e.stop().unwrap();
         let _ = peaks(&mut rt, 4);
         e.play(0.0);
         let (h_l, h_r) = peaks(&mut rt, 2);
         assert!(
-            h_l > env_peak * 1.35 && h_r > h_l * 1.5,
-            "({sr}, {block}) the held knob values reassert (loud, right-tilted ramp start): {h_l}/{h_r} vs {env_peak}"
+            (h_l - env_peak).abs() < 0.06 && (h_r - env_peak).abs() < 0.06,
+            "({sr}, {block}) the envelope is authoritative from the first block: {h_l}/{h_r} vs {env_peak}"
         );
-        // and the envelope settles the clip again once it is the last writer
         let (s_l, s_r) = peaks(&mut rt, 60);
         assert!(
             (s_l - env_peak).abs() < 0.06 && (s_r - env_peak).abs() < 0.06,
-            "({sr}, {block}) the envelope settles again: {s_l}/{s_r} vs {env_peak}"
+            "({sr}, {block}) the envelope keeps the clip: {s_l}/{s_r} vs {env_peak}"
         );
         e.stop().unwrap();
     }

@@ -227,8 +227,11 @@ export interface Backend {
   midiSetTarget(channel: Id | null): Promise<MidiStatus>;
   /** Plays every key at `fixed` (1..127), or at the keyboard's velocity (null); saved across sessions. */
   midiSetVelocity(fixed: number | null): Promise<MidiStatus>;
-  /** Arms a learned CC binding's pickup anchor: the parameter's normalized value when it was learned. */
-  armMidiCc(cc: number, anchor: number): Promise<void>;
+  /** Arms a learned CC binding's pickup anchor: the parameter's normalized value when it was
+   * learned. `ifRevision` drops the anchor when the engine moved past that project. */
+  armMidiCc(cc: number, anchor: number, ifRevision: number): Promise<void>;
+  /** Parks a binding while its true anchor is still being fetched: no step engages until the anchor arrives. */
+  parkMidiCc(cc: number): Promise<void>;
   libraryList(): Promise<LibraryList>;
   libraryInstall(id: string): Promise<void>;
   /** Synkopa Instruments: whether the piano's recordings are on this computer and loaded. */
@@ -540,7 +543,8 @@ export function tauriBackend(): Backend {
     midiStatus: () => invoke('midi_status'),
     midiSetTarget: channel => invoke('midi_set_target', { channel }),
     midiSetVelocity: fixed => invoke('midi_set_velocity', { fixed }),
-    armMidiCc: (cc, anchor) => invoke('midi_arm_cc', { cc, anchor }),
+    armMidiCc: (cc, anchor, ifRevision) => invoke('midi_arm_cc', { cc, anchor, ifRevision }),
+    parkMidiCc: cc => invoke('midi_park_cc', { cc }),
     libraryList: () => invoke('library_list'),
     libraryInstall: id => invoke('library_install', { id }),
     keysStatus: () => invoke('keys_status'),

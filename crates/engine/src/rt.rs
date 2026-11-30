@@ -1137,6 +1137,11 @@ pub enum Cmd {
         cc: u8,
         anchor: f32,
     },
+    /// The learn flow parks a binding whose true anchor is still being fetched (a hosted
+    /// plugin's value): no step engages until the anchor arrives and un-parks it.
+    CcPark {
+        cc: u8,
+    },
     /// A synth channel's instance, made off the audio thread (replaces one of the same channel).
     SynthAdd(Box<SynthInst>),
     /// New parameter values of a synth channel.
@@ -1259,14 +1264,19 @@ struct CcState {
     glide: f32,
     target: f32,
     active: bool,
-    /// The binding this state serves: a swap that keeps it (same target and range) keeps
-    /// the glide running; anything else is a replacement and re-arms the pickup.
-    served: Option<(TargetRt, f32, f32)>,
+    /// True while the binding's true anchor is still being fetched (a hosted plugin's
+    /// value): pickup is parked — no step engages until the anchor arrives.
+    parked: bool,
+    /// The binding this state serves, WITH its CC number: a swap that keeps it (same CC,
+    /// target and range) keeps the glide running; anything else is a replacement and
+    /// re-arms the pickup (a target that merely moved between CCs must not revive an old
+    /// state).
+    served: Option<(u8, TargetRt, f32, f32)>,
 }
 
 impl Default for CcState {
     fn default() -> Self {
-        Self { seen: false, picked: false, last_raw: 0, glide: 0.5, target: 0.5, active: false, served: None }
+        Self { seen: false, picked: false, last_raw: 0, glide: 0.5, target: 0.5, active: false, parked: false, served: None }
     }
 }
 
@@ -1397,9 +1407,10 @@ impl Rt {
         // the learn flow's anchor: a fresh binding starts from the parameter's real
         // position (the UI read it at learn time). An anchor that arrives LATE (a hosted
         // plugin's value was still being fetched) re-arms an unpicked binding — the next
-        // step re-records the direction against the true position
+        // step re-records the direction against the true position — and un-parks it
         if !st.picked {
             if let Some(anchor) = self.cc_arms[cc as usize].take() {
+                st.parked = false;
                 if st.glide != anchor {
                     st.glide = anchor;
                     st.target = st.glide;
@@ -1407,6 +1418,12 @@ impl Rt {
                     st.last_raw = 0;
                 }
             }
+        }
+        // a parked binding (its true anchor is still being fetched) engages nothing: a
+        // crossing against the guessed default would move the parameter before the real
+        // anchor can say where the parameter actually sits
+        if st.parked {
+            return;
         }
         if !st.seen {
             st.seen = true;
@@ -1438,8 +1455,9 @@ impl Rt {
         // a binding that disappeared (removed, or its CC re-learned elsewhere) loses its
         // state: a later learn of the same CC on the same target must start fresh, with
         // its own anchor and pickup — not the removed binding's glide
-        let still_bound = |served: Option<(TargetRt, f32, f32)>, ccs: &[CcMapRt]| {
-            served.is_some_and(|s| ccs.iter().any(|m| (m.target, m.min, m.max) == s))
+        let still_bound = |served: Option<(u8, TargetRt, f32, f32)>, ccs: &[CcMapRt]| {
+            served
+                .is_some_and(|(cc, target, min, max)| ccs.iter().any(|m| m.cc == cc && m.target == target && m.min == min && m.max == max))
         };
         for st in self.cc_state.iter_mut() {
             if !still_bound(st.served, &self.timeline.ccs) {
@@ -1448,9 +1466,9 @@ impl Rt {
         }
         for m in self.timeline.ccs.iter() {
             let st = &mut self.cc_state[m.cc as usize];
-            // an unchanged binding (same target and range) keeps its whole state — an
+            // an unchanged binding (same CC, target and range) keeps its whole state — an
             // unrelated edit in the project must not cut a glide that is mid-flight
-            if st.served == Some((m.target, m.min, m.max)) {
+            if st.served == Some((m.cc, m.target, m.min, m.max)) {
                 continue;
             }
             st.picked = false;
@@ -1458,7 +1476,7 @@ impl Rt {
             st.last_raw = 0;
             st.active = false;
             st.target = st.glide;
-            st.served = Some((m.target, m.min, m.max));
+            st.served = Some((m.cc, m.target, m.min, m.max));
         }
     }
 
@@ -1718,11 +1736,11 @@ impl Rt {
                     self.shared.playing.store(true, Relaxed);
                     self.shared.stopped_at_end.store(false, Relaxed);
                     // automated targets start at their value here, without gliding from
-                    // whatever the last pass (or the static value) left them at
+                    // whatever the last pass (or the static value) left them at — the
+                    // envelope is authoritative from the first block (a landed knob holds
+                    // its parameter only while STOPPED, and is audible there through
+                    // auditions and the typing piano)
                     self.settle_automation();
-                    // a landed CC knob reasserts its parameter over the settle: its hold
-                    // survived the stop, and play begins from where the knob sits
-                    apply_cc(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.cc_state, self.max_block, self.sr);
                     self.jump();
                 }
                 Cmd::EndTake { stop, fallback_skip, pdc } => self.end_take(stop, fallback_skip, pdc),
@@ -1829,6 +1847,7 @@ impl Rt {
                 }
                 Cmd::MidiCc { cc, val } => self.cc_event(cc, val),
                 Cmd::CcArm { cc, anchor } => self.cc_arms[cc as usize] = Some(anchor),
+                Cmd::CcPark { cc } => self.cc_state[cc as usize].parked = true,
                 Cmd::PlugAdd(s) => {
                     if let Some(old) = self.plugs.add(s) {
                         self.trash(Garbage::Plug(old));

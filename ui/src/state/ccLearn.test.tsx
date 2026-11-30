@@ -179,26 +179,47 @@ describe('MIDI learn', () => {
     mock.sendMidiCc(7, 100);
     await tick();
     expect((store.S.project.ccMaps ?? []).map(m => m.cc)).toEqual([7]);
+    const originalId = store.S.project.ccMaps?.[0]?.id;
     ui.setU('readout', '');
     vi.spyOn(mock, 'applyOps').mockRejectedValueOnce(new Error('backend refused'));
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
     mock.sendMidiCc(7, 100);
     await tick();
     await settle();
-    // the recovery restored the old binding, but the new edit was refused: no toast
+    // the recovery restored the old binding, but the new edit was refused: no toast.
+    // The ID proves it is the ORIGINAL binding (a fresh learn would carry a new id).
     expect(ui.U.readout).not.toContain('←');
     expect((store.S.project.ccMaps ?? []).map(m => m.cc)).toEqual([7]);
+    expect(store.S.project.ccMaps?.[0]?.id).toBe(originalId);
   });
 
   it('a failed recovery after a refusal also stays quiet', async () => {
     ui.setU('readout', '');
-    vi.spyOn(mock, 'applyOps').mockRejectedValueOnce(new Error('backend refused'));
-    vi.spyOn(mock, 'getState').mockRejectedValueOnce(new Error('recovery read failed'));
+    const applySpy = vi.spyOn(mock, 'applyOps').mockRejectedValueOnce(new Error('backend refused'));
+    const stateSpy = vi.spyOn(mock, 'getState').mockRejectedValueOnce(new Error('recovery read failed'));
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
     mock.sendMidiCc(12, 90);
     await tick();
     await settle();
+    // the test only means something if both rejection paths were really reached
+    expect(applySpy).toHaveBeenCalled();
+    expect(stateSpy).toHaveBeenCalled();
     expect(ui.U.readout).not.toContain('←');
+  });
+
+  it('a plugin binding parks before its anchor is fetched', async () => {
+    ui.setU('readout', '');
+    const parkSpy = vi.spyOn(mock, 'parkMidiCc');
+    // a plugin target has no project value: the load path parks the binding (no step may
+    // engage against a guessed anchor) and only arms once the plugin's value arrives
+    store.replaceState({
+      ...(await mock.getState()),
+      project: { ...(await mock.getState()).project, ccMaps: [{ id: 41, cc: 9, target: { kind: 'plugin', fxId: 903, paramId: 7 }, min: 0, max: 1, enabled: true }] },
+    });
+    learn.afterProjectChange();
+    await settle();
+    await tick();
+    expect(parkSpy).toHaveBeenCalledWith(9);
   });
 
   it('the menu finds the map, and its remove item clears it', async () => {

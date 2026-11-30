@@ -96,7 +96,7 @@ fn tone_with_master_cc7(anchor: f32) -> (Arc<Engine>, Rt) {
     .unwrap();
     let rt = e.create_rt(SR, BLOCK);
     e.midi_configure(None, true);
-    e.cc_learn_arm(CC, anchor);
+    e.cc_learn_arm(CC, anchor, None);
     e.play(0.0);
     (e, rt)
 }
@@ -287,7 +287,7 @@ fn a_late_anchor_arms_a_restored_binding_after_a_reload() {
     .unwrap();
     let mut rt = e.create_rt(SR, BLOCK);
     e.midi_configure(None, true);
-    e.cc_learn_arm(CC, 0.9);
+    e.cc_learn_arm(CC, 0.9, None);
     e.play(0.0);
     let base = peak_of(&mut rt, 20);
     assert!(base > 0.05, "the tone reached the master: {base}");
@@ -343,7 +343,7 @@ fn removing_and_relearning_the_same_cc_starts_fresh() {
         None,
     )
     .unwrap();
-    e.cc_learn_arm(CC, 0.8);
+    e.cc_learn_arm(CC, 0.8, None);
     // the fader stays where the removed binding left it (its writes carried), but nothing
     // GLIDES: two windows read the same level without a new anchor or a knob move
     let p1 = peak_of(&mut rt, 10);
@@ -371,7 +371,7 @@ fn an_anchor_arriving_after_the_first_step_still_governs_pickup() {
     let base = peak_of(&mut rt, 20);
     cc(&e, 40); // lands while the "lookup" is pending: arms the direction at the default
     let _ = peak_of(&mut rt, 6);
-    e.cc_learn_arm(CC, 0.9); // the fetched anchor arrives: re-arms the unpicked binding
+    e.cc_learn_arm(CC, 0.9, None); // the fetched anchor arrives: re-arms the unpicked binding
     let _ = peak_of(&mut rt, 2);
     cc(&e, 50); // fresh direction recording against 0.9
     let _ = peak_of(&mut rt, 6);
@@ -381,6 +381,138 @@ fn an_anchor_arriving_after_the_first_step_still_governs_pickup() {
     let landed = peak_of(&mut rt, 30);
     assert!((landed - base * 1.69).abs() < base * 0.1, "the crossing engages from the true position: {landed} vs {}", base * 1.69);
     e.stop().unwrap();
+}
+
+#[test]
+fn a_parked_binding_engages_nothing_until_its_anchor_arrives() {
+    // a hosted plugin's value is fetched async: while parked, even a genuine crossing of
+    // the guessed 0.5 anchor must not engage — only the real anchor un-parks the binding
+    let (e, mut rt) = tone_with_master_cc7(0.8);
+    let base = peak_of(&mut rt, 20);
+    e.cc_learn_park(CC);
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 70); // 0.551 crosses the 0.5 a stateless binding would guess: parked refuses
+    assert!((peak_of(&mut rt, 10) - base).abs() < base * 0.03, "parked: no engage at the guessed crossing");
+    cc(&e, 71);
+    assert!((peak_of(&mut rt, 8) - base).abs() < base * 0.03, "parked: still nothing");
+    // the fetched anchor arrives: the binding un-parks at the true 0.9 and judges from it
+    e.cc_learn_arm(CC, 0.9, None);
+    let _ = peak_of(&mut rt, 2);
+    cc(&e, 50); // fresh direction recording against 0.9
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 60); // sweeps 0.394..0.472: far below 0.9, refuses
+    assert!((peak_of(&mut rt, 8) - base).abs() < base * 0.03, "the true anchor governs after un-parking");
+    cc(&e, 120); // 0.945 crosses the real 0.9
+    let landed = peak_of(&mut rt, 30);
+    assert!((landed - base * 1.69).abs() < base * 0.1, "the crossing engages from the true position: {landed} vs {}", base * 1.69);
+    e.stop().unwrap();
+}
+
+#[test]
+fn an_anchor_for_a_project_the_engine_moved_past_is_dropped() {
+    let (e, mut rt) = tone_with_master_cc7(0.8);
+    let rev = e.revision();
+    let base = peak_of(&mut rt, 20);
+    // the right revision arms; a stale one (any project but this one) is dropped at
+    // execution time and the previous arm keeps governing
+    e.cc_learn_arm(CC, 0.9, Some(rev));
+    e.cc_learn_arm(CC, 0.2, Some(rev + 5));
+    let _ = peak_of(&mut rt, 2);
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 60); // sweeps 0.394..0.472: crosses 0.2 (the stale arm) but not 0.9 (the live one)
+    assert!((peak_of(&mut rt, 8) - base).abs() < base * 0.03, "the stale anchor was dropped: no engage at 0.2's crossing");
+    cc(&e, 120); // crosses the live 0.9
+    let landed = peak_of(&mut rt, 30);
+    assert!((landed - base * 1.69).abs() < base * 0.1, "the live anchor engages: {landed} vs {}", base * 1.69);
+    e.stop().unwrap();
+}
+
+#[test]
+fn a_target_moved_between_ccs_and_back_starts_fresh() {
+    // CC 7 mid-glide → the target moves to CC 8 → back to CC 7: the old CC 7 state
+    // (glide, picked, seen) must be gone, or it would resume over the new learn
+    let (e, mut rt) = tone_with_master_cc7(0.8);
+    let base = peak_of(&mut rt, 20);
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 110);
+    let _ = peak_of(&mut rt, 3);
+    let map_on = |cc: u8, id: Id| MidiMap { id, cc, target: AutoTarget::InsertVol { id: 0 }, min: 0.0, max: 1.0, enabled: true };
+    e.apply(&[Op::SetCcMaps { maps: vec![map_on(8, 2)] }], false, None).unwrap();
+    e.apply(&[Op::SetCcMaps { maps: vec![map_on(7, 3)] }], false, None).unwrap();
+    e.cc_learn_arm(CC, 0.8, None);
+    let p1 = peak_of(&mut rt, 10);
+    let p2 = peak_of(&mut rt, 10);
+    assert!((p1 - p2).abs() < p1 * 0.03, "no stale glide resumes: {p1} vs {p2}");
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 55); // sweeps 0.394..0.433: refuses against the fresh 0.8 anchor
+    assert!((peak_of(&mut rt, 8) - p1).abs() < p1 * 0.03, "pickup waits for the fresh anchor");
+    cc(&e, 110);
+    let landed = peak_of(&mut rt, 30);
+    assert!((landed - base * 1.30).abs() < base * 0.08, "the fresh binding engages: {landed} vs {}", base * 1.30);
+    e.stop().unwrap();
+}
+
+#[test]
+fn a_landed_value_holds_the_parameter_while_stopped() {
+    // the hold is audible while STOPPED through the typing piano: the audition plays
+    // through the master insert, whose fader the knob holds at its mapped position
+    let dir = tempdir().unwrap();
+    let wav = dir.path().join("a440.wav");
+    let spec = hound::WavSpec { channels: 1, sample_rate: SR as u32, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let mut w = hound::WavWriter::create(&wav, spec).unwrap();
+    for i in 0..SR as u32 {
+        w.write_sample((i as f64 / SR as f64 * 440.0 * std::f64::consts::TAU).sin() as f32 * 0.5).unwrap();
+    }
+    w.finalize().unwrap();
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let (srcs, ..) = e.import_audio(&[wav], None).unwrap();
+    let p = e.project();
+    let id = p.next_id;
+    let ch = Channel {
+        id,
+        name: "A440".into(),
+        color: "#47b8a8".into(),
+        src: ChannelSrc::Sample { source: srcs[0], sampler: SamplerState::default(), slices: vec![] },
+        vol: VOL_UNITY,
+        pan: 0.0,
+        mute: false,
+        solo: false,
+        insert: None,
+        root: SAMPLE_ROOT,
+        group: None,
+    };
+    let lim: Vec<Op> = p.inserts[0].fx.iter().map(|f| Op::RemoveFx { fx_id: f.id }).collect();
+    e.apply(&[lim.as_slice(), &[Op::PutChannel { channel: ch, index: None }]].concat(), false, None).unwrap();
+    e.apply(
+        &[Op::SetCcMaps {
+            maps: vec![MidiMap { id: 1, cc: CC, target: AutoTarget::InsertVol { id: 0 }, min: 0.0, max: 1.0, enabled: true }],
+        }],
+        false,
+        None,
+    )
+    .unwrap();
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.midi_configure(None, true);
+    e.cc_learn_arm(CC, 0.8, None);
+    // stopped: an audition plays a short note through the unity master
+    // (fader_gain(0.7937) = 1.0); its 0.35 s cut means each probe dies by itself
+    e.note_audition(id, Some(60), 1.0, None).unwrap();
+    let unity = peak_of(&mut rt, 30);
+    let _ = peak_of(&mut rt, 80);
+    assert!(unity > 0.05, "the audition sounds at unity: {unity}");
+    // the knob crosses 0.8 and lands at 0.945: fader_gain = 2·0.945³ ≈ 1.69× the unity key
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 120);
+    let _ = peak_of(&mut rt, 30);
+    let _ = peak_of(&mut rt, 80);
+    e.note_audition(id, Some(60), 1.0, None).unwrap();
+    let held = peak_of(&mut rt, 30);
+    assert!((held - unity * 1.69).abs() < unity * 0.12, "the stopped hold is audible: {held} vs {} (unity {unity})", unity * 1.69);
 }
 
 #[test]

@@ -265,15 +265,32 @@ impl Engine {
     /// Arms a learned binding's pickup anchor: the parameter's normalized value read by the
     /// UI when the binding was learned (the audio thread never inverts a parameter law to
     /// get it). Consumed by the binding's first CC event, so the controller's takeover
-    /// starts exactly where the parameter sits. Safe to call from the input thread.
-    pub fn cc_learn_arm(&self, cc: u8, anchor: f32) {
+    /// starts exactly where the parameter sits. `if_revision` guards the arm at execution
+    /// time: an anchor computed for a project the engine has already moved past is dropped
+    /// (the new project's own load path arms its bindings). Safe to call from the input
+    /// thread.
+    pub fn cc_learn_arm(&self, cc: u8, anchor: f32, if_revision: Option<u64>) {
         // clamp passes NaN through: a non-finite anchor reads as "no anchor" (the binding
         // then picks up against the default mid-travel); a CC beyond 127 cannot come from
         // a device, and the op refuses it, so an arm for one would only sit unconsumed
         if cc > 127 || !anchor.is_finite() {
             return;
         }
+        if let Some(rev) = if_revision {
+            if self.revision() != rev {
+                return;
+            }
+        }
         self.midi_fast.send(Cmd::CcArm { cc, anchor: anchor.clamp(0.0, 1.0) });
+    }
+
+    /// Parks a binding while its true anchor is still being fetched (a hosted plugin's
+    /// value): no step engages until the anchor arrives and un-parks it. Safe to call from
+    /// the input thread.
+    pub fn cc_learn_park(&self, cc: u8) {
+        if cc <= 127 {
+            self.midi_fast.send(Cmd::CcPark { cc });
+        }
     }
 
     /// PAT mode with Record on and Notes ticked: what the keyboard plays over the pattern loop
