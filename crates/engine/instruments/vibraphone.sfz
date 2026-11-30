@@ -9,7 +9,7 @@
 <region> sample=Vibes_soft_F2_v1_rr1_Main.wav lokey=48 hikey=55 pitch_keycenter=53 offset=215
 <region> sample=Vibes_soft_A2_v1_rr1_Main.wav lokey=56 hikey=58 pitch_keycenter=57 offset=75
 <region> sample=Vibes_soft_C3_v1_rr2_Main.wav lokey=59 hikey=62 pitch_keycenter=60 offset=223
-<region> sample=Vibes_soft_E3_v1_rr2_Main.wav lokey=63 hikey=65 pitch_keycenter=64 offset=234
+<region> sample=Vibes_soft_E3_v1_rr2_Main.wav lokey=63 hikey=65 pitch_keycenter=64 offset=570
 <region> sample=Vibes_soft_G3_v1_rr1_Main.wav lokey=66 hikey=69 pitch_keycenter=67 offset=225
 <region> sample=Vibes_soft_B3_v1_rr1_Main.wav lokey=70 hikey=72 pitch_keycenter=71 offset=203
 <region> sample=Vibes_soft_D4_v1_rr1_Main.wav lokey=73 hikey=75 pitch_keycenter=74 offset=196

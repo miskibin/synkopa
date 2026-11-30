@@ -6,10 +6,10 @@
 
 <global> loop_mode=one_shot amp_veltrack=70 global_volume=21
 <group> lovel=1 hivel=50
-<region> sample=Marimba_hit_Outrigger_F1_soft_01.wav lokey=36 hikey=44 pitch_keycenter=41 volume=-1.0 offset=74
-<region> sample=Marimba_hit_Outrigger_C2_soft_01.wav lokey=45 hikey=51 pitch_keycenter=48 volume=-1.5 offset=107
+<region> sample=Marimba_hit_Outrigger_F1_soft_01.wav lokey=36 hikey=44 pitch_keycenter=41 volume=-1.0 offset=1552
+<region> sample=Marimba_hit_Outrigger_C2_soft_01.wav lokey=45 hikey=51 pitch_keycenter=48 volume=-1.5 offset=540
 <region> sample=Marimba_hit_Outrigger_G2_soft_01.wav lokey=52 hikey=57 pitch_keycenter=55 offset=178
-<region> sample=Marimba_hit_Outrigger_B2_soft_01.wav lokey=58 hikey=62 pitch_keycenter=59 volume=-1.9 offset=214
+<region> sample=Marimba_hit_Outrigger_B2_soft_01.wav lokey=58 hikey=62 pitch_keycenter=59 volume=-1.9 offset=284
 <region> sample=Marimba_hit_Outrigger_F3_soft_01.wav lokey=63 hikey=68 pitch_keycenter=65 volume=-6.0 offset=188
 <region> sample=Marimba_hit_Outrigger_C4_soft_01.wav lokey=69 hikey=75 pitch_keycenter=72 volume=-1.9 offset=189
 <region> sample=Marimba_hit_Outrigger_G4_soft_01.wav lokey=76 hikey=81 pitch_keycenter=79 volume=-6.0 offset=151

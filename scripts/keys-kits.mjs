@@ -250,28 +250,34 @@ function vcslKit({ kit, id, name, title, description, what, dir, lo, hi, parse, 
 }
 
 /** Kits whose recordings begin with silence before the note (up to 100 ms on the kalimba): every
- *  region of theirs starts at its attack, so a note sounds when it is played. */
-const ATTACK_FROM = new Set(['upright-piano', 'harp', 'vibraphone', 'flute', 'glockenspiel-keys', 'tubular-bells', 'kalimba', 'marimba-keys']);
+ *  region of theirs starts at its attack, so a note sounds when it is played. The value is the
+ *  longest rise (ms) kept before the strike: a struck or plucked note is loud within a few
+ *  milliseconds, so what comes earlier is the player (a finger settling on a tine); a blown note
+ *  swells, and all of its rise is kept. */
+const ATTACK_FROM = new Map([
+  ['upright-piano', 8], ['harp', 8], ['vibraphone', 8], ['glockenspiel-keys', 8], ['tubular-bells', 8], ['kalimba', 8], ['marimba-keys', 8],
+  ['flute', Infinity],
+]);
 
-/** The frame a recording's note starts at: 2 ms before the first frame above −30 dB of its peak (the
- *  pluck or strike itself: a finger settling on a tine before it is quieter than that). */
-async function attackFrame(path) {
+/** The frame a recording's note starts at: 2 ms before its attack. The attack begins at the first
+ *  frame above −30 dB of the peak, or `rise` ms before the first frame above −12 dB if that is
+ *  later (see [`ATTACK_FROM`]). */
+async function attackFrame(path, rise) {
   const { x, sr } = await readMono(path);
   let peak = 0;
   for (const v of x) peak = Math.max(peak, Math.abs(v));
-  const floor = peak * 0.0316;
-  let i = 0;
-  while (i < x.length && Math.abs(x[i]) < floor) i++;
-  return Math.max(0, i - Math.round(0.002 * sr));
+  const first = db => { const f = peak * 10 ** (db / 20); let i = 0; while (i < x.length && Math.abs(x[i]) < f) i++; return i; };
+  const at = Math.max(first(-30), first(-12) - Math.round(rise * 0.001 * sr));
+  return Math.max(0, at - Math.round(0.002 * sr));
 }
 
 /** `text` with an `offset` on every region whose recording (in `dir`) starts late. */
-async function fromAttack(text, dir) {
+async function fromAttack(text, dir, rise) {
   const lines = text.split('\n');
   for (let i = 0; i < lines.length; i++) {
     const m = /^<region> sample=(\S+)/.exec(lines[i]);
     if (!m || / offset=/.test(lines[i])) continue;
-    const at = await attackFrame(join(dir, m[1]));
+    const at = await attackFrame(join(dir, m[1]), rise);
     if (at > 0) lines[i] += ` offset=${at}`;
   }
   return lines.join('\n');
@@ -725,7 +731,7 @@ for (const kit of KITS.filter(k => !only.length || only.includes(k.id))) {
   }));
   samples.sort((a, b) => files.findIndex(f => f.file === a.file) - files.findIndex(f => f.file === b.file));
   if (after) sfz = await after(cache);
-  if (ATTACK_FROM.has(kit.id)) for (const id of Object.keys(sfz)) sfz[id] = await fromAttack(sfz[id], cache);
+  if (ATTACK_FROM.has(kit.id)) for (const id of Object.keys(sfz)) sfz[id] = await fromAttack(sfz[id], cache, ATTACK_FROM.get(kit.id));
   const entry = {
     id: kit.id,
     name: kit.name,
