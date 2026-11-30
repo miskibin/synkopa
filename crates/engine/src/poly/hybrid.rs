@@ -82,17 +82,17 @@ fn pr(name: &'static str, category: &'static str, instrument: &'static str, kv: 
 const TRIMS: &[(&str, f32)] = &[
     ("Glass Bell", 5.8),
     ("Dark Chime", -0.1),
-    ("Vibe Haze", 7.4),
+    ("Vibe Haze", 7.6),
     ("Felt Dream", 1.1),
     ("Tape Piano", 5.9),
     ("FM Glow", 4.5),
-    ("Kalimba Sky", 4.2),
+    ("Kalimba Sky", 4.1),
     ("Marimba Sub", 5.5),
     ("Harp Glass", 8.5),
-    ("Lo-Fi Flute", 7.3),
-    ("Breath Pad", 3.2),
+    ("Lo-Fi Flute", 7.2),
+    ("Breath Pad", 3.5),
     ("String Machine", 0.7),
-    ("Piano Pad", 5.3),
+    ("Piano Pad", 5.7),
 ];
 
 /// Every factory preset, in menu order.
