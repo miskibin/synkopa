@@ -266,3 +266,17 @@ fn replacing_the_recordings_stops_the_layers_that_read_them() {
     e.set_keys_bank(DEFAULT_INSTRUMENT, None);
     assert_eq!(rms(&e.render(0.0, 4.0, 0.0, SR).unwrap()), 0.0);
 }
+
+/// The in-browser mock backend serves the same Hybrid catalog as the engine: a generated copy in
+/// ui/src/api/hybridCatalog.ts. Regenerate with `WAVE_UPDATE_UI=1 cargo test -p wave-engine --test hybrid`.
+#[test]
+fn the_ui_mock_catalog_is_current() {
+    let json = serde_json::to_string_pretty(&poly::hybrid::catalog()).unwrap();
+    let want = format!("// Generated from crates/engine/src/poly/hybrid.rs by `WAVE_UPDATE_UI=1 cargo test -p wave-engine --test hybrid`. Do not edit.\nimport type {{ HybridCatalog }} from './types';\n\nexport const HYBRID_CATALOG: HybridCatalog = {json};\n");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/api/hybridCatalog.ts");
+    if std::env::var("WAVE_UPDATE_UI").is_ok() {
+        std::fs::write(&path, &want).unwrap();
+    }
+    let have = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
+    assert!(have == want, "ui/src/api/hybridCatalog.ts is stale: run WAVE_UPDATE_UI=1 cargo test -p wave-engine --test hybrid");
+}

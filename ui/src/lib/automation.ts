@@ -5,7 +5,10 @@ import { t as tl, tName, type TranslationKey } from './i18n';
 import { keysDenorm, keysNorm, keysText, keysValue } from './keysKnobs';
 import { CLIP_GAIN_DB, MB_RELEASE, MB_RING, type AutoPoint, type AutoTarget, type CurveShape, type Automation, type Catalog, type Channel, type Clip, type Id, type Op, type Project, type Track } from '../api/types';
 import { insertTrackOps } from './clipOps';
-import { synthParam } from './synth';
+import { synthOf, synthParam as synthOnly } from './synth';
+
+/** A synth target's parameter: the synth's, or the sample layer's of a Hybrid channel. */
+const synthParam = (cat: Catalog['synth'], id: string, layer?: Catalog['hybrid']) => synthOnly(cat, id) ?? layer?.layer.params.find(d => d.id === id);
 import { dbText, hzText, panText, volText } from './format';
 import { pFmt } from './presets';
 
@@ -128,9 +131,9 @@ export function readTarget(p: Project, t: AutoTarget): number | null {
     case 'keys': { const c = chanOf(p, t.chanId); return c?.kind === 'keys' ? keysValue(c.keys, t.param) : null; }
     case 'musicBox': { const c = chanOf(p, t.chanId); return c?.kind === 'musicbox' ? c.musicBox[t.param] : null; }
     case 'synth': {
-      const c = chanOf(p, t.chanId); if (c?.kind !== 'synth') return null;
+      const s = chanOf(p, t.chanId); const c = s && synthOf(s); if (!c) return null;
       // null for a parameter the patch leaves out: it plays its default (`createAutomationOps` reads it)
-      return c.synth.params[t.param] ?? null;
+      return c.params[t.param] ?? null;
     }
     case 'fx': {
       const ff = fxOf(p, t.fxId); if (!ff) return null;
@@ -173,7 +176,8 @@ export function writeTargetOps(p: Project, t: AutoTarget, x: number): Op[] | nul
     }
     case 'keys': return chan(t.chanId, c => (c.kind === 'keys' ? { ...c, keys: { ...c.keys, [t.param]: x } } : null));
     case 'musicBox': return chan(t.chanId, c => (c.kind === 'musicbox' ? { ...c, musicBox: { ...c.musicBox, [t.param]: x } } : null));
-    case 'synth': return chan(t.chanId, c => (c.kind === 'synth' ? { ...c, synth: { ...c.synth, params: { ...c.synth.params, [t.param]: x } } } : null));
+    case 'synth': return chan(t.chanId, c => (c.kind === 'synth' ? { ...c, synth: { ...c.synth, params: { ...c.synth.params, [t.param]: x } } }
+      : c.kind === 'hybrid' ? { ...c, hybrid: { ...c.hybrid, params: { ...c.hybrid.params, [t.param]: x } } } : null));
     case 'fx': {
       const b = parseBandParam(t.param);
       return fx(t.fxId, f => {
