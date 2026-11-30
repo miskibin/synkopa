@@ -9,7 +9,7 @@ shown in the app after an update and is published as the release notes (see
 ### Fixed
 
 - **Sampled instruments play on the beat.** The Kalimba sounded a tenth of a second late, the
-  Concert Harp up to 70 ms and the Flute, Upright Piano, Marimba, Glockenspiel and Vibraphone a
+  Concert Harp up to 70 ms, the Grand Piano up to 36 ms and the Flute, Upright Piano, Marimba, Glockenspiel and Vibraphone a
   few milliseconds, because their recordings begin with silence. Every note now starts at its
   attack.
 
