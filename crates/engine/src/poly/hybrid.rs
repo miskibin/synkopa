@@ -80,19 +80,19 @@ fn pr(name: &'static str, category: &'static str, instrument: &'static str, kv: 
 /// Each preset's output trim (`fx_out`, dB), set by measurement: `hybrid_lab levels` prints the
 /// value that brings the preset's probe note to the loudness target.
 const TRIMS: &[(&str, f32)] = &[
-    ("Glass Bell", 4.2),
+    ("Glass Bell", 3.9),
     ("Dark Chime", 0.1),
-    ("Vibe Haze", 6.5),
-    ("Felt Dream", 1.3),
-    ("Tape Piano", 5.8),
+    ("Vibe Haze", 6.2),
+    ("Felt Dream", -0.2),
+    ("Tape Piano", 5.9),
     ("FM Glow", 4.6),
-    ("Kalimba Sky", 8.4),
-    ("Marimba Sub", 5.8),
-    ("Harp Glass", 8.1),
+    ("Kalimba Sky", 4.6),
+    ("Marimba Sub", 4.2),
+    ("Harp Glass", 8.5),
     ("Lo-Fi Flute", 7.3),
     ("Breath Pad", 3.2),
     ("String Machine", 0.7),
-    ("Piano Pad", 5.0),
+    ("Piano Pad", 5.3),
 ];
 
 /// Every factory preset, in menu order.
