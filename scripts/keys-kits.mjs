@@ -152,8 +152,9 @@ function folderRegions({ tree, dir, parse, lo, hi, prefix = '' }) {
   return { files, text };
 }
 
-/** A WAV's samples, channels averaged. */
-async function readMono(path) {
+/** A WAV's samples, channels averaged; with `loudest`, each frame's largest channel magnitude
+ *  instead (an attack in one channel of a spaced pair can cancel in the average). */
+async function readMono(path, loudest = false) {
   const b = await readFile(path);
   let p = 12, fmt, data;
   while (p + 8 <= b.length) {
@@ -166,12 +167,14 @@ async function readMono(path) {
   const bytes = fmt.bits / 8, frames = Math.floor(data.size / bytes / fmt.ch);
   const x = new Float32Array(frames);
   for (let i = 0; i < frames; i++) {
-    let s = 0;
+    let s = 0, top = 0;
     for (let c = 0; c < fmt.ch; c++) {
       const o = data.at + (i * fmt.ch + c) * bytes;
-      s += fmt.tag === 3 ? b.readFloatLE(o) : bytes === 3 ? b.readIntLE(o, 3) / 8388608 : b.readInt16LE(o) / 32768;
+      const v = fmt.tag === 3 ? b.readFloatLE(o) : bytes === 3 ? b.readIntLE(o, 3) / 8388608 : b.readInt16LE(o) / 32768;
+      s += v;
+      top = Math.max(top, Math.abs(v));
     }
-    x[i] = s / fmt.ch;
+    x[i] = loudest ? top : s / fmt.ch;
   }
   return { x, sr: fmt.sr };
 }
@@ -263,9 +266,10 @@ const ATTACK_FROM = new Map([
  *  frame above −30 dB of the peak, or `rise` ms before the first frame above −12 dB if that is
  *  later (see [`ATTACK_FROM`]). */
 async function attackFrame(path, rise) {
-  const { x, sr } = await readMono(path);
+  // the loudest channel of each frame: the note starts when either side does
+  const { x, sr } = await readMono(path, true);
   let peak = 0;
-  for (const v of x) peak = Math.max(peak, Math.abs(v));
+  for (const v of x) peak = Math.max(peak, v);
   const first = db => { const f = peak * 10 ** (db / 20); let i = 0; while (i < x.length && Math.abs(x[i]) < f) i++; return i; };
   const at = Math.max(first(-30), first(-12) - Math.round(rise * 0.001 * sr));
   return Math.max(0, at - Math.round(0.002 * sr));
