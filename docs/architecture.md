@@ -994,11 +994,19 @@ change looks up its map, applies FL-style **pickup** (the knob takes the
 parameter over only once a step sweeps across the value the parameter sits
 at — anchored at learn time by `Cmd::CcArm`, which carries the normalized
 value the UI read from the project), and glides one-pole over ~30 ms
-(`apply_cc`, allocation-free, running whether or not the transport plays).
-A binding re-arms (must cross again) after every timeline swap; while an
-envelope actively drives the same target, the envelope wins (Live
-semantics). The UI's learn flow (`ui/src/state/ccLearn.ts`, armed from the
-shared `paramMenu`) arms the anchor via `midi_arm_cc`, sends `setCcMaps`,
+(`apply_cc`, allocation-free, running whether or not the transport plays —
+once a glide lands it **holds**: the controller keeps writing its value, so
+its position reasserts the parameter the moment playback stops). A binding
+re-arms (must cross again) when a timeline swap replaces it (target or
+range); an unchanged binding's glide runs straight through an unrelated
+edit, and the CC pass writes BEFORE the envelope walk, so while an envelope
+actively drives the same target the envelope is the last writer (Live
+semantics) and the knob takes back over when it stops. On a project load the
+UI re-arms every restored binding's anchor (a hosted plugin's value is
+fetched from the plugin), and a learn op queued behind a project change is
+dropped with the project it was built for. The UI's learn flow
+(`ui/src/state/ccLearn.ts`, armed from the shared `paramMenu`) arms the
+anchor via `midi_arm_cc`, sends `setCcMaps`,
 and shows the armed banner; the in-browser mock mirrors the op in
 `applyOps.ts` and drives learn in tests via `sendMidiCc`.
 

@@ -1259,11 +1259,14 @@ struct CcState {
     glide: f32,
     target: f32,
     active: bool,
+    /// The binding this state serves: a swap that keeps it (same target and range) keeps
+    /// the glide running; anything else is a replacement and re-arms the pickup.
+    served: Option<(TargetRt, f32, f32)>,
 }
 
 impl Default for CcState {
     fn default() -> Self {
-        Self { seen: false, picked: false, last_raw: 0, glide: 0.5, target: 0.5, active: false }
+        Self { seen: false, picked: false, last_raw: 0, glide: 0.5, target: 0.5, active: false, served: None }
     }
 }
 
@@ -1428,11 +1431,17 @@ impl Rt {
     fn seed_cc(&mut self) {
         for m in self.timeline.ccs.iter() {
             let st = &mut self.cc_state[m.cc as usize];
+            // an unchanged binding (same target and range) keeps its whole state — an
+            // unrelated edit in the project must not cut a glide that is mid-flight
+            if st.served == Some((m.target, m.min, m.max)) {
+                continue;
+            }
             st.picked = false;
             st.seen = false;
             st.last_raw = 0;
             st.active = false;
             st.target = st.glide;
+            st.served = Some((m.target, m.min, m.max));
         }
     }
 
@@ -2223,18 +2232,22 @@ impl Rt {
                 }
             }
         }
-        // learned CC bindings glide whether or not the transport plays (a knob drives the
-        // mix while stopped; envelopes only exist while it does). Before the envelopes, so
-        // while playing an automation clip is the last writer for a target it drives — the
-        // envelope wins over the controller, and the glide lands once playback stops.
-        apply_cc(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.cc_state, n, self.sr);
         if self.playing {
             // the clips of this block are mixed: the next one glides from what they played
-            // (stopped, nothing renders from the clips, so there is nothing to glide from)
+            // (stopped, nothing renders from the clips, so there is nothing to glide from).
+            // Before the CC pass below: the snapshot must hold what the LAST block ended
+            // with (an envelope's write), never a value a CC glide writes after this point
             for c in self.timeline.clips.iter_mut() {
                 c.gain0 = c.gain;
                 c.pan0 = c.pan;
             }
+        }
+        // learned CC bindings glide whether or not the transport plays (a knob drives the
+        // mix while stopped; envelopes only exist while it does). Before the envelopes, so
+        // while playing an automation clip is the last writer for a target it drives — the
+        // envelope wins over the controller, and the glide holds once playback stops.
+        apply_cc(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.cc_state, n, self.sr);
+        if self.playing {
             apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, block_beat);
         }
         let shared_beat = if self.playing { self.beat } else { block_beat };
@@ -3409,17 +3422,18 @@ fn apply_cc(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::SynthBan
             continue;
         }
         st.glide += (st.target - st.glide) * k;
-        let done = (st.target - st.glide).abs() < 2e-3;
-        if done {
+        if (st.target - st.glide).abs() < 2e-3 {
+            // snap, but stay active: the controller keeps writing its value every block,
+            // so its position survives envelopes (overwritten per block while they run)
+            // and reasserts the parameter the moment playback stops
             st.glide = st.target;
-            st.active = false;
         }
         write_target(tl, g, synths, m.target, st.glide);
     }
 }
 
 /// Time constant of the CC glide's one-pole, seconds (a move lands well within ~0.2 s:
-/// the pass stops once the value is within 2e-3 of its target).
+/// the pass holds at its target from there on).
 const CC_GLIDE_S: f32 = 0.03;
 
 /// The range an audio clip's gain automation spans, dB (the sample editor's VOL knob).

@@ -52,14 +52,25 @@ function plainMaps(): MidiMap[] {
 
 /** After a project lands (new, opened, template, recovery): an armed learn belonged to the
  * previous project — disarm it — and every restored binding needs its pickup anchor, or
- * the controller would take it over from a guessed mid-travel position and jump the mix. */
+ * the controller would take it over from a guessed mid-travel position and jump the mix.
+ * A hosted plugin parameter's value lives in the plugin, so it is fetched before arming. */
 export function afterProjectChange() {
   setLearning(null);
   for (const m of S.project.ccMaps ?? []) {
     const cur = readTarget(S.project, m.target);
-    if (cur == null) continue; // a hosted plugin's value lives in the plugin: no anchor
-    const anchor = normalize(S.project, S.catalog, m.target, cur);
-    if (Number.isFinite(anchor)) void be().armMidiCc(m.cc, Math.min(Math.max(anchor, 0), 1));
+    if (cur != null) {
+      const anchor = normalize(S.project, S.catalog, m.target, cur);
+      if (Number.isFinite(anchor)) void be().armMidiCc(m.cc, Math.min(Math.max(anchor, 0), 1));
+    } else if (m.target.kind === 'plugin') {
+      const t = m.target;
+      void be()
+        .pluginParams(t.fxId)
+        .then(ps => {
+          const p = ps.find(q => q.id === t.paramId);
+          if (p && Number.isFinite(p.value)) void be().armMidiCc(m.cc, Math.min(Math.max(p.value, 0), 1));
+        })
+        .catch(() => {});
+    }
   }
 }
 
@@ -81,13 +92,15 @@ async function finish(arm: { target: AutoTarget; label: string; anchor?: number 
   }
   const rest = plainMaps().filter(m => m.cc !== cc && targetKey(m.target) !== targetKey(arm.target));
   const maps: MidiMap[] = [...rest, { id: allocId(), cc, target: { ...arm.target }, min: 0, max: 1, enabled: true }];
-  commit([{ op: 'setCcMaps', maps }], tl('a.au.ccLearned', { label: arm.label, cc }));
+  // the guard drops the queued op if the project was replaced while it sat in the queue
+  // (a projectOpen in flight): the maps were read from the old project and die with it
+  const projRev = S.revision;
+  const accepted = await commit([{ op: 'setCcMaps', maps }], tl('a.au.ccLearned', { label: arm.label, cc }), () => S.revision === projRev);
   if (anchor != null && Number.isFinite(anchor)) await be().armMidiCc(cc, Math.min(Math.max(anchor, 0), 1));
   await settled();
-  // only a binding that actually landed may say so: a refused op already resynced (and
-  // the engine's error was shown); reporting success here would lie
-  const landed = (S.project.ccMaps ?? []).some(m => m.cc === cc && targetKey(m.target) === targetKey(arm.target));
-  if (landed) say(tl('a.au.ccLearned', { label: arm.label, cc }));
+  // only a backend-accepted edit may say so: a refusal already resynced (and the engine's
+  // error was shown), and a dropped op belongs to a project that no longer exists
+  if (accepted) say(tl('a.au.ccLearned', { label: arm.label, cc }));
 }
 
 /** Removes the binding that drives `target` (the parameter menu's remove item). */

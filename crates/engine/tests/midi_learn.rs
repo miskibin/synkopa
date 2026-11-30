@@ -179,6 +179,131 @@ fn a_controller_below_the_parameter_must_not_drag_it_down() {
 }
 
 #[test]
+fn an_unrelated_edit_keeps_a_running_glide_going() {
+    // a timeline swap (here: a loop change) must not cut a glide that is mid-flight on an
+    // unchanged binding — only a replaced binding re-arms
+    let (e, mut rt) = tone_with_master_cc7(0.8);
+    let base = peak_of(&mut rt, 20);
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 110); // crossing engages: the glide is now on its way to 0.866
+    let _ = peak_of(&mut rt, 3);
+    // an unrelated project edit lands mid-glide (a loop change swaps the timeline)
+    e.apply(&[Op::SetLoop { range: Some(LoopRange { a: 0.0, b: 8.0 }) }], false, None).unwrap();
+    let landed = peak_of(&mut rt, 30);
+    assert!(
+        (landed - base * 1.30).abs() < base * 0.08,
+        "the glide survived the unrelated swap and still lands: {landed} vs {}",
+        base * 1.30
+    );
+    e.stop().unwrap();
+}
+
+#[test]
+fn a_late_anchor_arms_a_restored_binding_after_a_reload() {
+    // a project with a binding lands in a running Rt (reload/undo): the UI arms the
+    // parameter's position afterwards, and pickup must hold to THAT value, not to the
+    // 0.5 a stateless binding would guess
+    let dir = tempdir().unwrap();
+    let wav = dir.path().join("a440.wav");
+    let spec = hound::WavSpec { channels: 1, sample_rate: SR as u32, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let mut w = hound::WavWriter::create(&wav, spec).unwrap();
+    for i in 0..SR as u32 {
+        w.write_sample((i as f64 / SR as f64 * 440.0 * std::f64::consts::TAU).sin() as f32 * 0.5).unwrap();
+    }
+    w.finalize().unwrap();
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let (srcs, ..) = e.import_audio(&[wav], None).unwrap();
+    let p = e.project();
+    let id = p.next_id;
+    let ch = Channel {
+        id,
+        name: "A440".into(),
+        color: "#47b8a8".into(),
+        src: ChannelSrc::Sample { source: srcs[0], sampler: SamplerState::default(), slices: vec![] },
+        vol: VOL_UNITY,
+        pan: 0.0,
+        mute: false,
+        solo: false,
+        insert: None,
+        root: SAMPLE_ROOT,
+        group: None,
+    };
+    let pat = Pattern {
+        id: 50,
+        name: "tone".into(),
+        color: "#fff".into(),
+        len: 16.0,
+        min_len: 16.0,
+        bar: 4.0,
+        notes: vec![Note::new(id, 0.0, 8.0, None)],
+        swing: 0.0,
+        channel_loops: std::collections::BTreeMap::new(),
+    };
+    let clip = Clip {
+        id: 60,
+        track: 0,
+        start: 0.0,
+        len: 16.0,
+        offset: 0.0,
+        kind: ClipKind::Pat,
+        source: 50,
+        muted: false,
+        gain: 0.0,
+        fade_in: 0.0,
+        fade_out: 0.0,
+        pan: 0.0,
+        norm: false,
+        rev: false,
+        tune: None,
+        stretch: 1.0,
+        resample: false,
+        follow_tempo: false,
+        pitch: 0.0,
+        insert: None,
+        warp: Vec::new(),
+        root: 60,
+    };
+    let lim: Vec<Op> = p.inserts[0].fx.iter().map(|f| Op::RemoveFx { fx_id: f.id }).collect();
+    e.apply(
+        &[
+            lim.as_slice(),
+            &[Op::PutChannel { channel: ch, index: None }, Op::PutPattern { pattern: pat }, Op::PutClips { clips: vec![clip] }],
+        ]
+        .concat(),
+        false,
+        None,
+    )
+    .unwrap();
+    // the binding comes with the project (loaded), the Rt runs, THEN the UI arms the
+    // parameter's true position (0.9 — above unity)
+    e.apply(
+        &[Op::SetCcMaps {
+            maps: vec![MidiMap { id: 1, cc: CC, target: AutoTarget::InsertVol { id: 0 }, min: 0.0, max: 1.0, enabled: true }],
+        }],
+        false,
+        None,
+    )
+    .unwrap();
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.midi_configure(None, true);
+    e.cc_learn_arm(CC, 0.9);
+    e.play(0.0);
+    let base = peak_of(&mut rt, 20);
+    assert!(base > 0.05, "the tone reached the master: {base}");
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    // 70/127 = 0.551: past the 0.5 a stateless binding would guess, far below the true 0.9
+    cc(&e, 70);
+    assert!((peak_of(&mut rt, 10) - base).abs() < base * 0.03, "the late anchor holds: no engage at the guessed crossing");
+    // crossing the real 0.9 (120/127 = 0.945) engages and lands at 2·0.945³ ≈ 1.69×
+    cc(&e, 120);
+    let landed = peak_of(&mut rt, 30);
+    assert!((landed - base * 1.69).abs() < base * 0.1, "the controller takes over from the real position: {landed} vs {}", base * 1.69);
+    e.stop().unwrap();
+}
+
+#[test]
 fn a_repeated_controller_value_engages_nothing() {
     // a wiggle that comes back to the same value is not a crossing: engaging on it would
     // drag the parameter to a far knob position without ever sweeping across it

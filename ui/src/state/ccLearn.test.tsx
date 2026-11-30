@@ -129,8 +129,47 @@ describe('MIDI learn', () => {
     learn.afterProjectChange();
     await settle();
     expect(learn.ccLearning()).toBeNull();
-    // and the project's own bindings got their pickup anchors back
+    // and the project's own bindings got their pickup anchors back — at the parameter's
+    // true position (the Drums fader's 0.7937), not the 0.5 a stateless binding guesses
     expect(armSpy.mock.calls.map((c: unknown[]) => c[0])).toEqual([7]);
+    expect(armSpy.mock.calls[0]?.[1]).toBe(0.7937);
+  });
+
+  it('a queued learn dies with the project it was built for (a load landing mid-queue)', async () => {
+    const A = await import('./edit');
+    ui.setU('readout', ''); // an earlier case's toast must not vouch for this one
+    const applySpy = vi.spyOn(mock, 'applyOps');
+    let release!: (v: { revision: number }) => void;
+    // the first backend call holds the edit queue, like a projectOpen in flight would
+    applySpy.mockImplementationOnce(() => new Promise(r => { release = r; }));
+    void A.commit([{ op: 'setBpm', bpm: 150 }], 'held');
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    mock.sendMidiCc(7, 100);
+    await tick();
+    expect(store.S.project.ccMaps).toHaveLength(1); // applied optimistically
+    // the load's state event lands while the learn sits queued behind it: the project it
+    // was built for is gone (its revision moved), and the optimistic copy went with it
+    // a revision the shared mock could never have reached on its own: the load moved the
+    // project far past the one the learn was built for
+    store.replaceState({ ...(await mock.getState()), revision: 999_999 });
+    await settle();
+    expect(store.S.project.ccMaps ?? []).toEqual([]);
+    release({ revision: 2 }); // the queue proceeds: the learn's guard now refuses
+    await tick();
+    await settle();
+    expect((await mock.getState()).project.ccMaps ?? []).toEqual([]);
+    expect(learn.ccLearning()).toBeNull();
+    expect(ui.U.readout).not.toContain('←');
+  });
+
+  it('a refused edit never says it learned', async () => {
+    vi.spyOn(mock, 'applyOps').mockRejectedValueOnce(new Error('backend refused'));
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    mock.sendMidiCc(11, 90);
+    await tick();
+    await settle();
+    expect(store.S.project.ccMaps ?? []).toEqual([]);
+    expect(ui.U.readout).not.toContain('←');
   });
 
   it('the menu finds the map, and its remove item clears it', async () => {

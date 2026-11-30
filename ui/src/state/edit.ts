@@ -129,12 +129,24 @@ export function settled(): Promise<void> {
   ).then(() => recovery ?? undefined).then(() => {});
 }
 
-/** One undo step: apply locally, send to the engine. */
-export function commit(ops: Op[], label: string) {
-  if (!ops.length) return;
+/** One undo step: apply locally, send to the engine. Resolves whether the backend
+ * accepted the edit (a refusal already resynced and said so). `guard` may watch for a
+ * project replacement while the op sits queued: when it turns false the op is dropped —
+ * the project it was built for is gone, and the optimistic copy went with it. */
+export function commit(ops: Op[], label: string, guard?: () => boolean): Promise<boolean> {
+  if (!ops.length) return Promise.resolve(true);
   endWheelGestures();
   applyLocal(ops);
-  enqueue(() => be().applyOps(ops, { label })).then(noteRev, e => resync(e));
+  return enqueue(() => (guard && !guard() ? Promise.resolve(null) : be().applyOps(ops, { label }))).then(
+    r => {
+      if (r != null) noteRev(r);
+      return r != null;
+    },
+    e => {
+      resync(e);
+      return false;
+    },
+  );
 }
 
 // ---- gestures ----
