@@ -77,6 +77,8 @@ export function insertAfterDrag(p: InsertChoice, from: Id | null, steps: number)
 }
 /** Set by a drag on a box, so the click that ends the press does not open its menu. */
 let dragged = false;
+/** Cancels a click's menu still waiting for a possible double-click (a drag that starts then wins). */
+let cancelPendingMenu: (() => void) | null = null;
 
 /**
  * FL's FX-track box: press and drag up / down to step through the inserts (the wheel does the
@@ -86,14 +88,15 @@ export function insertBoxDown(p: () => InsertChoice) {
   return (e: PointerEvent) => {
     e.stopPropagation();
     if (e.button !== 0) return;
-    const c0 = p(), sy = e.clientY;
-    let g: Gesture | null = null, cur = c0.value;
+    // the route at the press: the drag counts from it (`p()` can be live props that follow each step)
+    const c0 = p(), from = c0.value, sy = e.clientY;
+    let g: Gesture | null = null, cur = from;
     track(ev => {
       const steps = Math.trunc((sy - ev.clientY) / INSERT_DRAG_STEP);
       if (!g && Math.abs(sy - ev.clientY) < 4) return;
-      g ??= new Gesture(c0.label);
+      if (!g) { g = new Gesture(c0.label); cancelPendingMenu?.(); }
       dragged = true;
-      const next = insertAfterDrag(c0, c0.value, steps);
+      const next = insertAfterDrag(c0, from, steps);
       if (next === cur) return;
       cur = next;
       g.update(c0.ops(next));
@@ -137,7 +140,8 @@ export function insertBoxClick(p: () => InsertChoice, menu: (r: DOMRect) => void
       return;
     }
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    timer = window.setTimeout(() => { timer = 0; menu(r); }, 250);
+    timer = window.setTimeout(() => { timer = 0; cancelPendingMenu = null; menu(r); }, 250);
+    cancelPendingMenu = () => { clearTimeout(timer); timer = 0; cancelPendingMenu = null; };
   };
 }
 
