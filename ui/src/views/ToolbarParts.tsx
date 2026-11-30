@@ -4,8 +4,9 @@
 import { For, Show } from 'solid-js';
 import { createSignal, onCleanup, onMount } from '../lib/reactive';
 import { t } from '../lib/i18n';
-import { clamp, fmtClock, fmtPos } from '../lib/format';
-import { songEnd } from '../lib/export';
+import { clamp, fmtClock, fmtPos, fmtTime } from '../lib/format';
+import { exportSeconds, songEnd } from '../lib/export';
+import { prefs, setPref } from '../state/prefs';
 import { arrVersion, rawOf, S } from '../state/store';
 import { setU, U } from '../state/ui';
 import { curBeat, tele } from '../state/telemetry';
@@ -122,16 +123,24 @@ export function SongPos() {
   );
 }
 
-/** The position as bar:beat:step, of the song or (PAT) of the current pattern, like the slider. */
+/**
+ * The position as bar:beat:step, of the song or (PAT) of the current pattern, like the slider;
+ * a click switches it to minutes:seconds:centiseconds and back (FL's time display). Song time
+ * follows the tempo map; a pattern plays at the project's base tempo.
+ */
 export function PosReadout() {
   let el!: HTMLSpanElement;
   let last = '';
   onMount(() => onCleanup(addFrameTask(() => {
     const w = position();
-    const s = fmtClock(w.at, readoutMap(w.pat));
+    const s = !prefs().clockTime ? fmtClock(w.at, readoutMap(w.pat))
+      : w.at < 0 ? fmtClock(w.at)
+      : fmtTime(exportSeconds(0, w.at, S.project.bpm, 0, w.pat != null ? undefined : S.project.tempoPoints));
     if (s !== last) { last = s; el.textContent = s; }
   })));
-  return <span ref={el} class="clock" title={t('a.tb.clockTip')}>1:1:1</span>;
+  return <span ref={el} class="clock" role="button" tabindex={0} title={t(prefs().clockTime ? 'a.tb.clockTimeTip' : 'a.tb.clockTip')}
+    onClick={() => setPref('clockTime', !prefs().clockTime)}
+    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); setPref('clockTime', !prefs().clockTime); } }}>1:1:1</span>;
 }
 
 const fmtSecs = (s: number) => (s < 10 ? s.toFixed(2) : s < 60 ? s.toFixed(1) : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`);
