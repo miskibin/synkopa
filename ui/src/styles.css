@@ -300,8 +300,11 @@ a { color: var(--blue); }
 .strip .db { font: 500 10px var(--mono); color: var(--fg); text-align: center; }
 .strip .route { font: 500 10px var(--sans); color: var(--fg5); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .strip .mute { width: 22px; }
-.meter { position: relative; width: 4px; border-radius: 1px; overflow: hidden; background: linear-gradient(0deg, #3f9e72, #4ec08a 62%, #f0c25a 88%, #e05263 97%); }
-.meter > div { position: absolute; left: 0; right: 0; top: 0; height: 100%; background: var(--bg0); transform-origin: top; }
+.meter { position: relative; width: 4px; border-radius: 1px; overflow: hidden; background: var(--bg1); }
+/* The loudness body (RMS) fills from the bottom, its color at the line reading the level;
+   the peak rides above it as a bright line with a short hold. */
+.meter > .rms { position: absolute; inset: 0; background: linear-gradient(0deg, #3f9e72, #4ec08a 62%, #f0c25a 88%, #e05263 97%); }
+.meter > .peakcap { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; background: var(--fg-hi); }
 .clipcap { align-self: center; min-width: 30px; height: 14px; margin: 2px 0 1px; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; background: transparent; color: var(--fg6); font: 700 10px var(--mono); cursor: default; }
 .clipcap.on { border-color: var(--red); background: var(--red); color: #fff; cursor: pointer; }
 .fader { position: relative; width: 24px; margin-left: 4px; cursor: ns-resize; touch-action: none; }
@@ -2177,6 +2180,3 @@ button.chip { color: var(--fg); }
 .a2mdlg .linkbtn { border: 0; background: transparent; color: var(--blue-hi); cursor: pointer; padding: 0; font: inherit; }
 .a2mdlg .linkbtn:hover { text-decoration: underline; }
 
-/* The RMS body of a mixer meter: a half-transparent mask under the peak mask, so the strip
-   reads loudness (dim) with the peaks (bright) riding on top of it. */
-.meter > .rms { position: absolute; left: 0; right: 0; top: 0; height: 100%; background: var(--bg0); opacity: 0.55; transform-origin: top; }

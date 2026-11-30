@@ -35,9 +35,9 @@ import { keyedEffects } from '../lib/mixAssist';
 
 const L30 = 51.84, C30 = 69.12;
 
-// meter masks per insert, updated from the frame loop
+// the peak cap lines per insert, updated from the frame loop
 const meterEls = new Map<Id, [HTMLDivElement, HTMLDivElement]>();
-// the dimmer RMS masks (the body under the peak)
+// the RMS bodies (the meter's fill)
 const rmsEls = new Map<Id, [HTMLDivElement, HTMLDivElement]>();
 // last written [peakL, peakR, rmsL, rmsR]: a strip is skipped only when nothing moved
 const hold = new Map<Id, [number, number, number, number]>();
@@ -49,14 +49,19 @@ function meterTask() {
     const rl = e?.rl ?? 0, rr = e?.rr ?? 0;
     if (l === h[0] && r === h[1] && rl === h[2] && rr === h[3] && hold.has(id)) continue;
     hold.set(id, [l, r, rl, rr]);
-    const f = (v: number) => { const db = v > 1e-5 ? 20 * Math.log10(v) : -90; return 1 - clamp((db + 60) / 66, 0, 1); };
-    els[0].style.transform = `scaleY(${f(l)})`;
-    els[1].style.transform = `scaleY(${f(r)})`;
+    // 0..1 of the strip's height for a level (0 at −60 dB)
+    const p = (v: number) => { const db = v > 1e-5 ? 20 * Math.log10(v) : -90; return clamp((db + 60) / 66, 0, 1); };
+    // the RMS is the body; the peak rides above it as a bright line, held briefly (the ×0.9
+    // decay above) so fast transients stay readable
     const rms = rmsEls.get(id);
     if (rms) {
-      rms[0].style.transform = `scaleY(${f(rl)})`;
-      rms[1].style.transform = `scaleY(${f(rr)})`;
+      rms[0].style.clipPath = `inset(0 0 ${100 - p(rl) * 100}% 0)`;
+      rms[1].style.clipPath = `inset(0 0 ${100 - p(rr) * 100}% 0)`;
     }
+    els[0].style.top = `${100 - p(l) * 100}%`;
+    els[1].style.top = `${100 - p(r) * 100}%`;
+    els[0].style.opacity = p(l) <= 0 ? '0' : '1';
+    els[1].style.opacity = p(r) <= 0 ? '0' : '1';
   }
 }
 
@@ -367,8 +372,8 @@ function Strip(props: { m: Insert; idx: number; full: boolean }) {
           StripFx); maximized, the effect rows have a fixed room (five and "+ effect") and the fader
           takes all the rest, for fine moves */}
       <div style={{ flex: props.full ? '1 1 0' : `0 1 ${FADER_H}px`, 'min-height': '50px', display: 'flex', 'justify-content': 'center', gap: '3px' }}>
-        <div class="meter"><div class="rms" ref={rl} /><div ref={fl} /></div>
-        <div class="meter"><div class="rms" ref={rr} /><div ref={fr} /></div>
+        <div class="meter"><div class="rms" ref={rl} /><div class="peakcap" ref={fl} /></div>
+        <div class="meter"><div class="rms" ref={rr} /><div class="peakcap" ref={fr} /></div>
         <div class={['fader', { auto: isAutomated(volT()) }]} onPointerDown={faderDown} onWheel={wheel('vol')} onContextMenu={e => e.preventDefault()} title={tr('c.mix.faderTip')}>
           <div class="fslot" />
           {/* the dB scale: a tick per mark on every fader; the numbers on the master and under the pointer */}
