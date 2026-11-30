@@ -44,11 +44,18 @@ pub enum MidiMsg {
     AllNotesOff {
         ch: u8,
     },
+    /// Any other controller change (raw 7-bit); a learned CC map drives its parameter.
+    Controller {
+        ch: u8,
+        cc: u8,
+        value: u8,
+    },
 }
 
 impl MidiMsg {
     /// Decodes one raw MIDI message. A note-on with velocity 0 is a note-off. Anything
-    /// else (system messages, aftertouch, other CCs, truncated data) is `None`.
+    /// else (system messages, aftertouch, truncated data) is `None`. CC 1/64/120/123 keep
+    /// their fixed meanings; every other controller decodes as [`MidiMsg::Controller`].
     pub fn parse(b: &[u8]) -> Option<Self> {
         let status = *b.first()?;
         if !(0x80..0xF0).contains(&status) {
@@ -73,7 +80,7 @@ impl MidiMsg {
                 (64, v) => Some(Self::Sustain { ch, down: v >= 64 }),
                 (1, v) => Some(Self::ModWheel { ch, value: v }),
                 (120 | 123, _) => Some(Self::AllNotesOff { ch }),
-                _ => None,
+                (cc, v) => Some(Self::Controller { ch, cc, value: v }),
             },
             0xE0 => Some(Self::PitchBend { ch, value: (((d2? as i16) << 7) | d1 as i16) - 8192 }),
             _ => None,
@@ -338,9 +345,12 @@ mod tests {
     }
 
     #[test]
-    fn parses_all_notes_off_and_ignores_the_rest() {
+    fn parses_all_notes_off_and_the_other_controllers() {
         assert_eq!(MidiMsg::parse(&[0xB0, 123, 0]), Some(MidiMsg::AllNotesOff { ch: 0 }));
-        assert_eq!(MidiMsg::parse(&[0xB0, 7, 100]), None); // volume CC
+        // the volume CC now decodes (a learned map may drive a parameter with it)…
+        assert_eq!(MidiMsg::parse(&[0xB0, 7, 100]), Some(MidiMsg::Controller { ch: 0, cc: 7, value: 100 }));
+        assert_eq!(MidiMsg::parse(&[0xB2, 10, 0]), Some(MidiMsg::Controller { ch: 2, cc: 10, value: 0 }));
+        // …while system and other non-channel-voice messages stay out
         assert_eq!(MidiMsg::parse(&[0xC0, 5]), None); // program change
         assert_eq!(MidiMsg::parse(&[0xF8]), None); // clock
         assert_eq!(MidiMsg::parse(&[0xFE]), None);

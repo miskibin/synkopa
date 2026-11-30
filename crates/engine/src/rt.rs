@@ -727,6 +727,16 @@ pub struct AutoRt {
     pub env: crate::model::Automation,
 }
 
+/// One learned MIDI controller binding, resolved against the graph (an enabled map whose
+/// target still exists; values arrive in the same normalized envelope domain automation uses).
+#[derive(Clone, Copy)]
+pub struct CcMapRt {
+    pub cc: u8,
+    pub target: TargetRt,
+    pub min: f32,
+    pub max: f32,
+}
+
 /// Every automation clip that drives one target (indices into `Timeline::clips`, by start).
 /// Between, before and after them the target still follows them (see `drive_value`).
 pub struct Drive {
@@ -1004,6 +1014,8 @@ pub struct Timeline {
     pub autos: Vec<AutoRt>,
     /// The automated targets, each with its clips.
     pub drives: Vec<Drive>,
+    /// The learned MIDI CC bindings (one per CC number), resolved against this graph.
+    pub ccs: Vec<CcMapRt>,
     pub loop_range: Option<(f64, f64)>,
     pub song_end: f64,
 }
@@ -1113,6 +1125,18 @@ pub enum Cmd {
     MidiOff,
     /// Live MIDI mod wheel (CC 1), 0..1.
     MidiMod(f32),
+    /// Live MIDI controller change on a learned CC number, raw 7-bit value.
+    MidiCc {
+        cc: u8,
+        val: u8,
+    },
+    /// The learn flow arms a binding's pickup anchor: the parameter's normalized value
+    /// when it was learned (the UI reads the project; the audio thread never inverts a
+    /// parameter law). Kept per CC number and consumed by the binding's first CC event.
+    CcArm {
+        cc: u8,
+        anchor: f32,
+    },
     /// A synth channel's instance, made off the audio thread (replaces one of the same channel).
     SynthAdd(Box<SynthInst>),
     /// New parameter values of a synth channel.
@@ -1216,6 +1240,33 @@ pub struct Rt {
     /// Mix assistant: per insert index, its post-fader mono output while playing
     /// (`crate::masking`); empty = not listening.
     mask_taps: Vec<rtrb::Producer<f32>>,
+    /// Pickup/glide state of every CC number (see [`CcState`]); re-armed when the
+    /// timeline swaps so a fresh binding anchors at the parameter's true position.
+    cc_state: Vec<CcState>,
+    /// The learn flow's pending anchor per CC number (the parameter's normalized value
+    /// when that binding was learned): consumed by the binding's first CC event. One slot
+    /// per CC, so learning a second parameter never drops the first anchor.
+    cc_arms: Vec<Option<f32>>,
+    /// A timeline swap re-armed the bindings and the state must re-anchor.
+    cc_seed: bool,
+}
+
+/// Pickup/glide state of one CC number. `glide` is the normalized value this map last
+/// drove (the anchor FL-style pickup compares against), `target` where the glide heads.
+#[derive(Clone)]
+struct CcState {
+    seen: bool,
+    picked: bool,
+    last_raw: u8,
+    glide: f32,
+    target: f32,
+    active: bool,
+}
+
+impl Default for CcState {
+    fn default() -> Self {
+        Self { seen: false, picked: false, last_raw: 0, glide: 0.5, target: 0.5, active: false }
+    }
 }
 
 /// Declick ramp of a transport jump while sound is coming out.
@@ -1248,6 +1299,7 @@ impl Rt {
                 chans: vec![],
                 autos: vec![],
                 drives: vec![],
+                ccs: vec![],
                 loop_range: None,
                 song_end: 4.0,
             }),
@@ -1259,6 +1311,9 @@ impl Rt {
             tmp_r: vec![0.0; max_block],
             comp_l: vec![0.0; max_block],
             comp_r: vec![0.0; max_block],
+            cc_state: vec![CcState::default(); 128],
+            cc_arms: vec![None; 128],
+            cc_seed: false,
             playing: false,
             beat: 0.0,
             rec: false,
@@ -1327,6 +1382,63 @@ impl Rt {
         for c in self.timeline.clips.iter_mut() {
             c.gain0 = c.gain;
             c.pan0 = c.pan;
+        }
+    }
+
+    /// One controller change on a (hopefully learned) CC number: FL-style pickup — the
+    /// controller only takes the parameter over once its own position crosses the value the
+    /// parameter sits at, so linking never jumps the mix. Allocation-free.
+    fn cc_event(&mut self, cc: u8, val: u8) {
+        if self.cc_seed {
+            self.seed_cc();
+        }
+        let Some(m) = self.timeline.ccs.iter().find(|m| m.cc == cc) else {
+            return;
+        };
+        let pos = m.min + (m.max - m.min) * (val as f32 / 127.0);
+        let st = &mut self.cc_state[cc as usize];
+        // the learn flow's anchor: the first event of a fresh binding starts from the
+        // parameter's real position (the UI read it at learn time)
+        if !st.seen {
+            if let Some(anchor) = self.cc_arms[cc as usize].take() {
+                st.glide = anchor;
+                st.target = st.glide;
+            }
+        }
+        if !st.seen {
+            st.seen = true;
+            st.last_raw = val;
+            return;
+        }
+        let d = val as i16 - st.last_raw as i16;
+        let old = m.min + (m.max - m.min) * (st.last_raw as f32 / 127.0);
+        st.last_raw = val;
+        if !st.picked {
+            // the controller takes over when this step swept across the parameter's value
+            // (a knob sitting below moving further down refuses; only a genuine crossing,
+            // or a stationary "confirm" wiggle, engages)
+            let pass = d == 0 || (d > 0 && old <= st.glide && pos >= st.glide) || (d < 0 && old >= st.glide && pos <= st.glide);
+            if !pass {
+                return;
+            }
+            st.picked = true;
+        }
+        st.target = pos;
+        st.active = true;
+    }
+
+    /// Re-anchors the learned bindings after a timeline swap: bindings keep the value they
+    /// last drove (their glide), but pickup re-arms — the controller must cross the value
+    /// again after anything that could have moved the parameter underneath it.
+    fn seed_cc(&mut self) {
+        self.cc_seed = false;
+        for m in self.timeline.ccs.iter() {
+            let st = &mut self.cc_state[m.cc as usize];
+            st.picked = false;
+            st.seen = false;
+            st.last_raw = 0;
+            st.active = false;
+            st.target = st.glide;
         }
     }
 
@@ -1504,6 +1616,8 @@ impl Rt {
                     carry_automated(&mut t, &self.timeline);
                     let old = std::mem::replace(&mut self.timeline, t);
                     self.trash(Garbage::Timeline(old));
+                    // the learned bindings changed: re-anchor their pickup at the parameters
+                    self.cc_seed = true;
                 }
                 Cmd::Mix(m) => {
                     for (id, gain, pan, width, on) in m.inserts.iter().copied() {
@@ -1689,6 +1803,8 @@ impl Rt {
                     self.synths.set_wheel(v);
                     self.plugs.set_wheel(v);
                 }
+                Cmd::MidiCc { cc, val } => self.cc_event(cc, val),
+                Cmd::CcArm { cc, anchor } => self.cc_arms[cc as usize] = Some(anchor),
                 Cmd::PlugAdd(s) => {
                     if let Some(old) = self.plugs.add(s) {
                         self.trash(Garbage::Plug(old));
@@ -2121,6 +2237,9 @@ impl Rt {
             }
             apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, block_beat);
         }
+        // learned CC bindings glide whether or not the transport plays (a knob drives the
+        // mix while stopped; envelopes only exist while it does)
+        apply_cc(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.cc_state, n, self.sr);
         let shared_beat = if self.playing { self.beat } else { block_beat };
         self.shared.beat.store(shared_beat.to_bits(), Relaxed);
         let heard = if self.playing { self.heard(shared_beat) } else { shared_beat };
@@ -3151,128 +3270,160 @@ fn drive_value(tl: &Timeline, d: &Drive, beat: f64) -> Option<f32> {
 fn apply_automation(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::SynthBank, beat: f64) {
     for di in 0..tl.drives.len() {
         let Some(v) = drive_value(tl, &tl.drives[di], beat) else { continue };
-        let target = tl.drives[di].target;
-        match target {
-            TargetRt::Param { fx, idx, min, max, log } => {
-                if let Some(s) = slot(g, fx) {
-                    let x = if log { min * (max / min).powf(v) } else { min + (max - min) * v };
-                    if let Some(pb) = s.params.as_mut() {
-                        if (pb.values[idx] - x).abs() > 1e-6 * x.abs().max(1.0) {
-                            pb.values[idx] = x;
-                            let pb = *pb;
-                            if let Some(p) = s.proc.as_mut() {
-                                p.set_params(&pb);
-                            }
+        write_target(tl, g, synths, tl.drives[di].target, v);
+    }
+}
+
+/// Writes one target in the normalized envelope domain (0..1 over the parameter's own
+/// range) — the one place a target kind's units live, shared by the automation envelopes
+/// and the learned MIDI CC bindings. Allocation-free.
+fn write_target(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::SynthBank, target: TargetRt, v: f32) {
+    match target {
+        TargetRt::Param { fx, idx, min, max, log } => {
+            if let Some(s) = slot(g, fx) {
+                let x = if log { min * (max / min).powf(v) } else { min + (max - min) * v };
+                if let Some(pb) = s.params.as_mut() {
+                    if (pb.values[idx] - x).abs() > 1e-6 * x.abs().max(1.0) {
+                        pb.values[idx] = x;
+                        let pb = *pb;
+                        if let Some(p) = s.proc.as_mut() {
+                            p.set_params(&pb);
                         }
                     }
                 }
             }
-            TargetRt::Band { fx, band, field } => {
-                if let Some(s) = slot(g, fx) {
-                    if let Some(pb) = s.params.as_mut() {
-                        let b = &mut pb.bands[band];
-                        let x = match field {
-                            0 => 20.0 * 1000f32.powf(v),
-                            1 => -30.0 + 60.0 * v,
-                            _ => 0.1 * 180f32.powf(v),
-                        };
-                        let cur = match field {
-                            0 => &mut b.f,
-                            1 => &mut b.g,
-                            _ => &mut b.q,
-                        };
-                        if (*cur - x).abs() > 1e-4 {
-                            *cur = x;
-                            let pb = *pb;
-                            if let Some(p) = s.proc.as_mut() {
-                                p.set_params(&pb);
-                            }
+        }
+        TargetRt::Band { fx, band, field } => {
+            if let Some(s) = slot(g, fx) {
+                if let Some(pb) = s.params.as_mut() {
+                    let b = &mut pb.bands[band];
+                    let x = match field {
+                        0 => 20.0 * 1000f32.powf(v),
+                        1 => -30.0 + 60.0 * v,
+                        _ => 0.1 * 180f32.powf(v),
+                    };
+                    let cur = match field {
+                        0 => &mut b.f,
+                        1 => &mut b.g,
+                        _ => &mut b.q,
+                    };
+                    if (*cur - x).abs() > 1e-4 {
+                        *cur = x;
+                        let pb = *pb;
+                        if let Some(p) = s.proc.as_mut() {
+                            p.set_params(&pb);
                         }
                     }
                 }
             }
-            TargetRt::Mix { fx } => {
-                if let Some(s) = slot(g, fx) {
-                    s.mix = v;
+        }
+        TargetRt::Mix { fx } => {
+            if let Some(s) = slot(g, fx) {
+                s.mix = v;
+            }
+        }
+        TargetRt::PluginParam { fx, param_id } => {
+            if let Some(s) = slot(g, fx) {
+                if let Some(p) = s.proc.as_mut() {
+                    p.set_plugin_param(param_id, v.clamp(0.0, 1.0));
                 }
             }
-            TargetRt::PluginParam { fx, param_id } => {
-                if let Some(s) = slot(g, fx) {
-                    if let Some(p) = s.proc.as_mut() {
-                        p.set_plugin_param(param_id, v.clamp(0.0, 1.0));
-                    }
-                }
+        }
+        TargetRt::InsVol(i) => {
+            if let Some(ins) = g.inserts.get_mut(i) {
+                ins.gain = crate::model::fader_gain(v);
             }
-            TargetRt::InsVol(i) => {
-                if let Some(ins) = g.inserts.get_mut(i) {
-                    ins.gain = crate::model::fader_gain(v);
-                }
+        }
+        TargetRt::InsPan(i) => {
+            if let Some(ins) = g.inserts.get_mut(i) {
+                ins.pan = v * 2.0 - 1.0;
             }
-            TargetRt::InsPan(i) => {
-                if let Some(ins) = g.inserts.get_mut(i) {
-                    ins.pan = v * 2.0 - 1.0;
-                }
+        }
+        TargetRt::TrackVol(i) => {
+            if let Some(t) = g.tracks.get_mut(i) {
+                t.gain = crate::model::fader_gain(v);
             }
-            TargetRt::TrackVol(i) => {
-                if let Some(t) = g.tracks.get_mut(i) {
-                    t.gain = crate::model::fader_gain(v);
-                }
+        }
+        TargetRt::ChanVol(i) => {
+            if let Some(ch) = tl.chans.get_mut(i) {
+                ch.gain = crate::model::fader_gain(v) / crate::model::fader_gain(crate::model::VOL_UNITY);
             }
-            TargetRt::ChanVol(i) => {
-                if let Some(ch) = tl.chans.get_mut(i) {
-                    ch.gain = crate::model::fader_gain(v) / crate::model::fader_gain(crate::model::VOL_UNITY);
-                }
+        }
+        TargetRt::ChanPan(i) => {
+            if let Some(ch) = tl.chans.get_mut(i) {
+                ch.pan = v * 2.0 - 1.0;
             }
-            TargetRt::ChanPan(i) => {
-                if let Some(ch) = tl.chans.get_mut(i) {
-                    ch.pan = v * 2.0 - 1.0;
-                }
+        }
+        TargetRt::Synth { chan, idx, min, max, log, choice } => {
+            if let Some(s) = synths.get(chan) {
+                let x = if log { min * (max / min).powf(v) } else { min + (max - min) * v };
+                s.set_param(idx, if choice { x.round() } else { x });
             }
-            TargetRt::Synth { chan, idx, min, max, log, choice } => {
-                if let Some(s) = synths.get(chan) {
-                    let x = if log { min * (max / min).powf(v) } else { min + (max - min) * v };
-                    s.set_param(idx, if choice { x.round() } else { x });
-                }
+        }
+        TargetRt::KeysRelease(i) => {
+            if let Some(ch) = tl.chans.get_mut(i) {
+                let (lo, hi) = crate::keys::RELEASE_MS;
+                ch.keys_release = lo * (hi / lo).powf(v) / 1000.0;
             }
-            TargetRt::KeysRelease(i) => {
-                if let Some(ch) = tl.chans.get_mut(i) {
-                    let (lo, hi) = crate::keys::RELEASE_MS;
-                    ch.keys_release = lo * (hi / lo).powf(v) / 1000.0;
-                }
+        }
+        TargetRt::KeysDynamics(i) => {
+            if let Some(ch) = tl.chans.get_mut(i) {
+                ch.keys_dynamics = v;
             }
-            TargetRt::KeysDynamics(i) => {
-                if let Some(ch) = tl.chans.get_mut(i) {
-                    ch.keys_dynamics = v;
-                }
+        }
+        TargetRt::KeysKnob(i, k) => {
+            if let Some(ch) = tl.chans.get_mut(i) {
+                ch.keys_knobs.set(k, v);
             }
-            TargetRt::KeysKnob(i, k) => {
-                if let Some(ch) = tl.chans.get_mut(i) {
-                    ch.keys_knobs.set(k, v);
-                }
+        }
+        TargetRt::MbRing(i)
+        | TargetRt::MbBrightness(i)
+        | TargetRt::MbBody(i)
+        | TargetRt::MbMechanical(i)
+        | TargetRt::MbSpread(i)
+        | TargetRt::MbRelease(i) => {
+            if let Some(ch) = tl.chans.get_mut(i) {
+                mb_set(ch, &target, v);
             }
-            TargetRt::MbRing(i)
-            | TargetRt::MbBrightness(i)
-            | TargetRt::MbBody(i)
-            | TargetRt::MbMechanical(i)
-            | TargetRt::MbSpread(i)
-            | TargetRt::MbRelease(i) => {
-                if let Some(ch) = tl.chans.get_mut(i) {
-                    mb_set(ch, &target, v);
-                }
+        }
+        TargetRt::ClipGain(k) => {
+            if let Some(cl) = tl.clips.get_mut(k) {
+                cl.gain = CLIP_GAIN_DB.0 + (CLIP_GAIN_DB.1 - CLIP_GAIN_DB.0) * v;
             }
-            TargetRt::ClipGain(k) => {
-                if let Some(cl) = tl.clips.get_mut(k) {
-                    cl.gain = CLIP_GAIN_DB.0 + (CLIP_GAIN_DB.1 - CLIP_GAIN_DB.0) * v;
-                }
-            }
-            TargetRt::ClipPan(k) => {
-                if let Some(cl) = tl.clips.get_mut(k) {
-                    cl.pan = v * 2.0 - 1.0;
-                }
+        }
+        TargetRt::ClipPan(k) => {
+            if let Some(cl) = tl.clips.get_mut(k) {
+                cl.pan = v * 2.0 - 1.0;
             }
         }
     }
 }
+
+/// Smooths a learned CC's value into its target (FL Studio's smoothing): a one-pole glide
+/// toward the mapped position, written through the same seam automation uses. Runs every
+/// block whether or not the transport plays; allocation-free.
+fn apply_cc(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::SynthBank, state: &mut [CcState], n: usize, sr: f32) {
+    // one-pole coefficient for a ~30 ms glide over this block
+    let k = 1.0 - (-(n as f32) / (sr * CC_GLIDE_S)).exp();
+    for i in 0..tl.ccs.len() {
+        let m = tl.ccs[i];
+        let st = &mut state[m.cc as usize];
+        if !st.active {
+            continue;
+        }
+        st.glide += (st.target - st.glide) * k;
+        let done = (st.target - st.glide).abs() < 2e-3;
+        if done {
+            st.glide = st.target;
+            st.active = false;
+        }
+        write_target(tl, g, synths, m.target, st.glide);
+    }
+}
+
+/// Time constant of the CC glide's one-pole, seconds (a move lands well within ~0.2 s:
+/// the pass stops once the value is within 2e-3 of its target).
+const CC_GLIDE_S: f32 = 0.03;
 
 /// The range an audio clip's gain automation spans, dB (the sample editor's VOL knob).
 pub const CLIP_GAIN_DB: (f32, f32) = (-24.0, 12.0);

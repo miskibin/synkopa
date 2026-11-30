@@ -258,7 +258,22 @@ impl Engine {
             MidiMsg::PitchBend { value, .. } => mf.send(Cmd::MidiBend(MidiMsg::bend_semitones(value))),
             MidiMsg::ModWheel { value, .. } => mf.send(Cmd::MidiMod(value as f32 / 127.0)),
             MidiMsg::AllNotesOff { .. } => mf.send(Cmd::MidiOff),
+            MidiMsg::Controller { cc, value, .. } => mf.send(Cmd::MidiCc { cc, val: value }),
         }
+    }
+
+    /// Arms a learned binding's pickup anchor: the parameter's normalized value read by the
+    /// UI when the binding was learned (the audio thread never inverts a parameter law to
+    /// get it). Consumed by the binding's first CC event, so the controller's takeover
+    /// starts exactly where the parameter sits. Safe to call from the input thread.
+    pub fn cc_learn_arm(&self, cc: u8, anchor: f32) {
+        // clamp passes NaN through: a non-finite anchor reads as "no anchor" (the binding
+        // then picks up against the default mid-travel); a CC beyond 127 cannot come from
+        // a device, and the op refuses it, so an arm for one would only sit unconsumed
+        if cc > 127 || !anchor.is_finite() {
+            return;
+        }
+        self.midi_fast.send(Cmd::CcArm { cc, anchor: anchor.clamp(0.0, 1.0) });
     }
 
     /// PAT mode with Record on and Notes ticked: what the keyboard plays over the pattern loop

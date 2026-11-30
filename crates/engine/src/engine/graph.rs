@@ -732,6 +732,22 @@ pub(crate) fn build_timeline(
             None => drives.push(Drive { target, clips: vec![ci] }),
         }
     }
+    // learned MIDI CC bindings: only enabled maps whose target still exists resolve —
+    // a missing one stays inert (like an automation whose target was deleted). Clip
+    // targets carry the clip id here like the autos' do: retarget to the sorted index
+    let ccs: Vec<CcMapRt> = p
+        .cc_maps
+        .iter()
+        .filter(|m| m.enabled && m.cc <= 127)
+        .filter_map(|m| {
+            let mut target = resolve_target(p, &m.target)?;
+            if let TargetRt::ClipGain(k) | TargetRt::ClipPan(k) = &mut target {
+                let id = *k as Id;
+                *k = clips.iter().position(|c| c.id == id && matches!(c.src, ClipSrc::Audio(_))).unwrap_or(usize::MAX);
+            }
+            Some(CcMapRt { cc: m.cc, target, min: m.min, max: m.max })
+        })
+        .collect();
     Timeline {
         bpm: p.bpm,
         tempo: super::tempo::TempoMap::compile(&p.tempo_points, p.bpm),
@@ -741,6 +757,7 @@ pub(crate) fn build_timeline(
         chans,
         autos,
         drives,
+        ccs,
         loop_range: p.loop_range.map(|l| (l.a, l.b)),
         song_end: p.song_end(),
     }

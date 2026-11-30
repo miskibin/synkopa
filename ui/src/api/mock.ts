@@ -2132,6 +2132,17 @@ export class MockBackend implements Backend {
     this.emit('midi-status', { ...this.midi });
     return { ...this.midi };
   }
+  /** The learn flow's pickup anchor: the real backend hands it to the audio thread; the
+   * mock's fake mixer computes values directly, so there is nothing to arm. Kept as a
+   * recorded no-op so journeys can assert the learn flow called it. */
+  async armMidiCc(cc: number, anchor: number) {
+    void cc; void anchor;
+  }
+  /** A controller change "from the keyboard": what the Tauri app emits on `midi-cc`
+   * (tests and journeys drive MIDI learn through this). */
+  sendMidiCc(cc: number, value: number) {
+    this.emit('midi-cc', { cc, value });
+  }
 
   // ---------- library ----------
   async libraryList(): Promise<LibraryList> { await delay(); return { kits: this.kits.map(k => ({ ...k })), folders: [...this.folders] }; }

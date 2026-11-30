@@ -975,6 +975,33 @@ recording runs the song (the UI switches to SONG so the lit mode says so).
 Monitoring goes through the armed track, else the track being recorded on, else
 the input is heard dry on the master.
 
+## MIDI learn
+
+Live MIDI beyond notes: `MidiMsg::parse` decodes every channel-voice
+controller as `MidiMsg::Controller` (CC 1/64/120/123 keep their fixed
+meanings, matched first), the app emits `midi-cc` to the UI, and
+`Engine::midi_event` sends `Cmd::MidiCc { cc, val }` through the same
+lock-free ring as the other live messages (guarded by `midi_fast.live`, so
+nothing moves without a device). Bindings live in the project:
+`Project.cc_maps` (`MidiMap { id, cc, target: AutoTarget, min, max,
+enabled }`), written wholesale by the `SetCcMaps` op (one map per CC, the
+reserved CCs refused, ranges clamped into 0..1) — undo and save/load come
+free. The graph build resolves each enabled map's target with the
+automation's own `resolve_target` into `Timeline.ccs`; an unknown target
+stays inert. On the audio thread the bindings share the automation's write
+seam (`write_target`, factored out of `apply_automation`): a controller
+change looks up its map, applies FL-style **pickup** (the knob takes the
+parameter over only once a step sweeps across the value the parameter sits
+at — anchored at learn time by `Cmd::CcArm`, which carries the normalized
+value the UI read from the project), and glides one-pole over ~30 ms
+(`apply_cc`, allocation-free, running whether or not the transport plays).
+A binding re-arms (must cross again) after every timeline swap; while an
+envelope actively drives the same target, the envelope wins (Live
+semantics). The UI's learn flow (`ui/src/state/ccLearn.ts`, armed from the
+shared `paramMenu`) arms the anchor via `midi_arm_cc`, sends `setCcMaps`,
+and shows the armed banner; the in-browser mock mirrors the op in
+`applyOps.ts` and drives learn in tests via `sendMidiCc`.
+
 ## Take lanes and comping
 
 Recording with a loop set cycles over it and makes **one take per pass**;

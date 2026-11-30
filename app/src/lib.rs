@@ -51,6 +51,7 @@ use tauri::ipc::{Channel, InvokeResponseBody, Response};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use wave_audio_io::{AudioConfig, AudioIo, AudioStatus, LatencyReport};
+use wave_engine::midi::MidiMsg;
 use wave_engine::{Engine, Op, Project, StateDto};
 use wave_midi_in::{MidiDevice, MidiInput, MidiStatus};
 
@@ -889,6 +890,15 @@ async fn midi_set_target(app: St<'_>, channel: Option<u64>) -> R<MidiStatus> {
     Ok(st)
 }
 
+/// Arms a learned CC binding's pickup anchor: the parameter's normalized value read by
+/// the UI when the binding was learned, so the controller's takeover starts exactly
+/// where the parameter sits (FL's pickup, without jumping the value).
+#[tauri::command]
+async fn midi_arm_cc(app: St<'_>, cc: u8, anchor: f32) -> R<()> {
+    app.engine.cc_learn_arm(cc, anchor);
+    Ok(())
+}
+
 // ---------------------------------------------------------------- library
 
 #[tauri::command]
@@ -1707,6 +1717,7 @@ pub fn run(project_arg: Option<&str>) {
             midi_status,
             midi_set_target,
             midi_set_velocity,
+            midi_arm_cc,
             program_volume,
             set_program_volume,
             library_list,
@@ -1796,11 +1807,25 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         })
     };
     let midi = {
-        let (e1, e2, ev1, ev2) = (engine.clone(), engine.clone(), events.clone(), events.clone());
+        let (e1, e2, ev1, ev2, ev3) = (engine.clone(), engine.clone(), events.clone(), events.clone(), events.clone());
         MidiInput::start(
             Arc::new(wave_midi_in::MidirBackend),
             wave_midi_in::Hooks {
-                message: Arc::new(move |m| e1.midi_event(m)),
+                // the engine plays the note; the UI hears controllers for MIDI learn: the
+                // reserved ones arrive as their fixed meanings, and while the learn is
+                // armed the toast explains they stay what they are (nothing binds)
+                message: Arc::new(move |m| {
+                    e1.midi_event(m);
+                    let learnable = match m {
+                        MidiMsg::Controller { cc, value, .. } => Some((cc, value)),
+                        MidiMsg::ModWheel { value, .. } => Some((1, value)),
+                        MidiMsg::Sustain { down, .. } => Some((64, if down { 127 } else { 0 })),
+                        _ => None,
+                    };
+                    if let (Some((cc, value)), Some(h)) = (learnable, ev3.get()) {
+                        let _ = h.emit("midi-cc", json!({ "cc": cc, "value": value }));
+                    }
+                }),
                 status: Arc::new(move |st: &MidiStatus| {
                     // a device appearing or vanishing switches live notes on/off (and releases them)
                     e2.midi_configure(st.target, st.connected.is_some());

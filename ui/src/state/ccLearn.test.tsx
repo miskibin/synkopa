@@ -1,0 +1,111 @@
+// @vitest-environment jsdom
+// MIDI learn (FL Studio's "Link to controller"): the parameter menu arms a target, the next
+// controller move binds with the pickup anchor behind it, a reserved CC keeps the arm and
+// explains itself, Esc cancels, re-learning a CC moves the binding, and the menu can find
+// and remove the map.
+import { cleanup } from '@solidjs/testing-library';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { settle } from '../test/settle';
+import { t } from '../lib/i18n';
+import type { MockBackend } from '../api/mock';
+
+let mock: MockBackend;
+let store: typeof import('./store');
+let ui: typeof import('./ui');
+let learn: typeof import('./ccLearn');
+let armSpy: ReturnType<typeof vi.spyOn>;
+
+/** The mock's events ride setTimeout(0): a microtask flush (settle) is not enough — wait one
+ *  real timer tick so the 'midi-cc' emit and the commit's backend round trip have landed. */
+const tick = async () => { await new Promise(r => setTimeout(r, 10)); settle(); };
+
+beforeEach(async () => {
+  localStorage.clear();
+  const backend = await import('../api/backend');
+  mock = (await backend.getBackend()) as MockBackend;
+  store = await import('./store');
+  ui = await import('./ui');
+  learn = await import('./ccLearn');
+  // each case starts from the sketch on both sides: an earlier case's binding lives on in the
+  // mock's project and in the store, and would leak into the next case's maps
+  await mock.applyOps([{ op: 'setCcMaps', maps: [] }]);
+  store.replaceState(await mock.getState());
+  await settle();
+  // the spy exists before the subscription: armMidiCc is the contract to observe
+  armSpy = vi.spyOn(mock, 'armMidiCc');
+  await learn.startCcLearn();
+  await settle();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('MIDI learn', () => {
+  it('binds the next controller move, arms the pickup anchor, and says so', async () => {
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    expect(learn.ccLearning()).toEqual({ target: { kind: 'insertVol', id: 1 }, label: 'Drums volume' });
+    mock.sendMidiCc(7, 100);
+    await tick();
+    // the binding lands in the project (id is whatever the allocator gave)
+    expect(store.S.project.ccMaps).toEqual([
+      { id: expect.any(Number), cc: 7, target: { kind: 'insertVol', id: 1 }, min: 0, max: 1, enabled: true },
+    ]);
+    // the pickup anchor went to the backend before the commit: the Drums insert's fader
+    // position is the envelope domain's normalized value (unity sits at 0.7937, the 0.5
+    // fallback would be a jump)
+    expect(armSpy).toHaveBeenCalledTimes(1);
+    const [cc, anchor] = armSpy.mock.calls[0] as [number, number];
+    expect(cc).toBe(7);
+    expect(anchor).toBe(0.7937);
+    expect(learn.ccLearning()).toBeNull();
+    // the toast lands after the commit's backend round trip (finish awaits the settled queue):
+    // one more macrotask than the binding itself needed
+    await tick();
+    expect(ui.U.readout).toBe(t('a.au.ccLearned', { label: 'Drums volume', cc: 7 }));
+  });
+
+  it('a reserved CC keeps the arm and explains itself', async () => {
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    mock.sendMidiCc(64, 100); // the sustain pedal keeps its fixed meaning
+    await tick();
+    expect(store.S.project.ccMaps ?? []).toEqual([]);
+    expect(learn.ccLearning()).not.toBeNull();
+    expect(armSpy).not.toHaveBeenCalled();
+    expect(ui.U.readout).toBe(t('a.au.ccReserved', { cc: 64 }));
+    // the arm survives the refusal: the next free controller still binds
+    mock.sendMidiCc(11, 90);
+    await tick();
+    expect((store.S.project.ccMaps ?? []).map(m => m.cc)).toEqual([11]);
+    expect(learn.ccLearning()).toBeNull();
+  });
+
+  it('cancel (the Esc key chain) disarms, and re-learning the same CC moves the binding', async () => {
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    learn.cancelCcLearn();
+    await settle();
+    expect(learn.ccLearning()).toBeNull();
+    mock.sendMidiCc(7, 100);
+    await tick();
+    expect(store.S.project.ccMaps ?? []).toEqual([]);
+    // re-learning the same CC moves the binding to the new target (one map per CC)
+    learn.armCcLearn({ kind: 'insertPan', id: 1 }, 'Drums pan');
+    mock.sendMidiCc(7, 100);
+    await tick();
+    const maps = store.S.project.ccMaps ?? [];
+    expect(maps.map(m => m.cc)).toEqual([7]);
+    expect(maps[0]?.target).toEqual({ kind: 'insertPan', id: 1 });
+  });
+
+  it('the menu finds the map, and its remove item clears it', async () => {
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    mock.sendMidiCc(7, 100);
+    await tick();
+    expect(learn.ccMapOf({ kind: 'insertVol', id: 1 })?.cc).toBe(7);
+    learn.removeCcMap({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    await settle();
+    expect(store.S.project.ccMaps ?? []).toEqual([]);
+    expect(learn.ccMapOf({ kind: 'insertVol', id: 1 })).toBeUndefined();
+  });
+});
