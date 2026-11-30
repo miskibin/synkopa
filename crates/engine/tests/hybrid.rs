@@ -254,6 +254,24 @@ fn a_keyswitch_key_and_a_short_recording_leave_the_oscillators() {
 }
 
 #[test]
+fn the_oscillators_can_fade_in_under_the_recording() {
+    // a 100 ms fade-in: the oscillator is silent at the start and at full level after it
+    let osc = |fade: f64| {
+        render(
+            hybrid(vec![note(0.0, 8.0, 60, 0.9)], &[("smp_level", 0.0), ("o1_level", 80.0), ("o1_wave", 0.0), ("smp_oscfade", fade)]),
+            None,
+        )
+    };
+    let (now, late) = (osc(0.0), osc(100.0));
+    assert!(rms(&now[..480]) > 0.01);
+    assert!(rms(&late[..480]) < 0.05 * rms(&now[..480]), "start {} vs {}", rms(&late[..480]), rms(&now[..480]));
+    assert_eq!(now[9600..40000], late[9600..40000]);
+    // the recording is not faded: it speaks at once
+    let layer = |fade: f64| render(hybrid(vec![note(0.0, 8.0, 60, 0.9)], &[("smp_oscfade", fade)]), Some(bank()));
+    assert_eq!(layer(0.0), layer(100.0));
+}
+
+#[test]
 fn replacing_the_recordings_stops_the_layers_that_read_them() {
     let e = Engine::new(hybrid(vec![note(0.0, 16.0, 60, 0.9)], &[]), Arc::new(NoPlugins));
     e.set_keys_bank(DEFAULT_INSTRUMENT, Some(bank()));

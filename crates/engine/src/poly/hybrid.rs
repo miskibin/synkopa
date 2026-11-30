@@ -80,14 +80,14 @@ fn pr(name: &'static str, category: &'static str, instrument: &'static str, kv: 
 /// Each preset's output trim (`fx_out`, dB), set by measurement: `hybrid_lab levels` prints the
 /// value that brings the preset's probe note to the loudness target.
 const TRIMS: &[(&str, f32)] = &[
-    ("Glass Bell", 3.9),
-    ("Dark Chime", 0.1),
-    ("Vibe Haze", 6.2),
-    ("Felt Dream", -0.2),
+    ("Glass Bell", 5.8),
+    ("Dark Chime", -0.1),
+    ("Vibe Haze", 7.4),
+    ("Felt Dream", 1.1),
     ("Tape Piano", 5.9),
-    ("FM Glow", 4.6),
-    ("Kalimba Sky", 4.6),
-    ("Marimba Sub", 4.2),
+    ("FM Glow", 4.5),
+    ("Kalimba Sky", 4.2),
+    ("Marimba Sub", 5.5),
     ("Harp Glass", 8.5),
     ("Lo-Fi Flute", 7.3),
     ("Breath Pad", 3.2),
@@ -123,6 +123,7 @@ fn build() -> Vec<Preset> {
             "Bells",
             "glockenspiel",
             &[
+                (SMP_OSCFADE, 30.0),
                 (O1_WAVE, SINE),
                 (O1_LEVEL, 24.0),
                 (O1_COARSE, -12.0),
@@ -144,6 +145,7 @@ fn build() -> Vec<Preset> {
             "Bells",
             "tubular-bells",
             &[
+                (SMP_OSCFADE, 60.0),
                 (O1_WAVE, TRI),
                 (O1_LEVEL, 16.0),
                 (AN_DRIFT, 30.0),
@@ -166,6 +168,7 @@ fn build() -> Vec<Preset> {
             "Bells",
             "vibraphone",
             &[
+                (SMP_OSCFADE, 60.0),
                 (O1_WAVE, SINE),
                 (O1_LEVEL, 26.0),
                 (O1_COARSE, 12.0),
@@ -191,6 +194,7 @@ fn build() -> Vec<Preset> {
             "Keys",
             "upright-piano",
             &[
+                (SMP_OSCFADE, 120.0),
                 (O1_WAVE, SINE),
                 (O1_LEVEL, 20.0),
                 (AN_DRIFT, 15.0),
@@ -213,6 +217,7 @@ fn build() -> Vec<Preset> {
             "Keys",
             "grand-piano",
             &[
+                (SMP_OSCFADE, 80.0),
                 (AN_DRIFT, 35.0),
                 (AN_VAR, 30.0),
                 (FLT_CUTOFF, 3200.0),
@@ -234,6 +239,7 @@ fn build() -> Vec<Preset> {
             "Keys",
             "fm-piano",
             &[
+                (SMP_OSCFADE, 250.0),
                 (O1_WAVE, SAW),
                 (O1_LEVEL, 7.0),
                 (UNI_VOICES, UNI3),
@@ -259,6 +265,7 @@ fn build() -> Vec<Preset> {
             "Plucks",
             "kalimba",
             &[
+                (SMP_OSCFADE, 25.0),
                 (O1_WAVE, TRI),
                 (O1_LEVEL, 12.0),
                 (O1_COARSE, 12.0),
@@ -280,6 +287,7 @@ fn build() -> Vec<Preset> {
             "Plucks",
             "marimba",
             &[
+                (SMP_OSCFADE, 15.0),
                 (SUB_LEVEL, 18.0),
                 (FLT_CUTOFF, 5000.0),
                 (AMP_A, 1.0),
@@ -298,6 +306,7 @@ fn build() -> Vec<Preset> {
             "Plucks",
             "harp",
             &[
+                (SMP_OSCFADE, 25.0),
                 (O1_WAVE, DIGITAL),
                 (O1_SHAPE, 30.0),
                 (O1_LEVEL, 14.0),
@@ -322,6 +331,7 @@ fn build() -> Vec<Preset> {
             "Flutes",
             "flute",
             &[
+                (SMP_OSCFADE, 80.0),
                 // the flute's recordings are quiet next to a struck instrument's
                 (SMP_LEVEL, 200.0),
                 (NOISE_LEVEL, 2.0),

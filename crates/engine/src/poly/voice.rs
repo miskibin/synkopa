@@ -855,6 +855,9 @@ impl Voice {
             }
         }
         let layered = zones.iter().any(|z| z.is_some());
+        // a Hybrid's oscillators can come in under the recording's attack: a struck string or bar
+        // takes 10-20 ms to speak, an oscillator none, and the ear hears the two as a flam
+        let osc_fade = p[ix::SMP_OSCFADE] * 0.001 * c.sr;
 
         // LFO rise: each LFO's depth fades in over its rise time from the note's start
         let rise = [p[ix::L1_RISE] * 0.001 * c.sr, p[ix::L2_RISE] * 0.001 * c.sr];
@@ -946,6 +949,11 @@ impl Voice {
                 let s = if ncol < 0.0 { w + (self.noise_lp - w) * -ncol } else { w - self.noise_lp * ncol } * 0.5 * nl;
                 xl += s;
                 xr += s;
+            }
+            if osc_fade > 1.0 && (self.t as f32) < osc_fade {
+                let g = smooth(self.t as f32 / osc_fade);
+                xl *= g;
+                xr *= g;
             }
             if layered {
                 // the recording follows the note's pitch: glide, bend and pitch modulation

@@ -182,6 +182,7 @@ params! {
     SMP_COARSE = p("smp_coarse", "Coarse", -24.0, 24.0, 0.0, "st", false);
     SMP_FINE = p("smp_fine", "Fine", -100.0, 100.0, 0.0, "ct", false);
     SMP_START = p("smp_start", "Start", 0.0, 500.0, 0.0, "ms", false);
+    SMP_OSCFADE = p("smp_oscfade", "Osc fade-in", 0.0, 2000.0, 0.0, "ms", false);
 }
 
 pub const COUNT: usize = ix::COUNT;

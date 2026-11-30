@@ -189,6 +189,7 @@ function LayerStrip(props: { ctx: Ctx }) {
         <K ctx={c} id="smp_coarse" label={t('b.hy.coarse')} color={C_SMP} />
         <K ctx={c} id="smp_fine" label={t('b.hy.fine')} color={C_SMP} />
         <K ctx={c} id="smp_start" label={t('b.hy.start')} color={C_SMP} hint={t('b.hy.startHint')} />
+        <K ctx={c} id="smp_oscfade" label={t('b.hy.oscFade')} color={C_OSC} hint={t('b.hy.oscFadeHint')} />
       </div>
     </div>
   );
