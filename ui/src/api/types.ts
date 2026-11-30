@@ -317,12 +317,24 @@ export interface Clip {
   /** Audio clips: the MIDI key at which the sample sounds at its own pitch (FL's root note; shared by every clip of
    *  the sample). The sample editor's keyboard plays it transposed from here; absent = `SAMPLE_ROOT` (C5). */
   root?: number;
+  /** Audio clips: warp markers pinning source moments to stretched-audio positions, sorted by `at`
+   *  (see `WarpPoint`). Absent = the plain `stretch` mapping. */
+  warp?: WarpPoint[];
 }
+/** One warp marker: the audio at `at` seconds of the clip's source plays at `to` seconds of the
+ *  stretched clip audio. Between two markers the material stretches by their slope, so a marker
+ *  pins a moment and dragging it re-times the material around it; before the first and after the
+ *  last it stretches to reach them. Markers need the keep-pitch stretch (resampling maps
+ *  linearly and cannot honor them). */
+export interface WarpPoint { at: number; to: number }
 /** Range of `Clip.stretch`. */
 export const STRETCH_MIN = 0.25;
 export const STRETCH_MAX = 4;
 /** Farthest `Clip.pitch`, semitones either way. */
 export const CLIP_PITCH = 12;
+/** Most `Clip.warp` markers a clip may hold, and how close two may sit (seconds). */
+export const WARP_MAX = 1024;
+export const WARP_SPACING = 0.005;
 
 /** Times in seconds of the source; `shift`/`formant` in cents, `drift` 0..1, `gain` dB.
  *  `speed`: retune speed in ms — how long the pitch takes to reach its correction (95 %); 0 = instant
@@ -754,7 +766,8 @@ export interface LibFile { name: string; path: string; group: string; root?: num
 export interface LibraryFiles { files: LibFile[]; truncated: boolean }
 export interface LibraryProgress { id: string; done: number; total: number; error?: string }
 
-/** `wavBits`: 16 or 24 = signed PCM, 32 = float (default); `dither` (TPDF, ±1 LSB) only for PCM. */
+/** `wavBits`: 16 or 24 = signed PCM, 32 = float (default); `dither` (TPDF, ±1 LSB) only for PCM.
+ *  The same `wavBits`/`dither` fields drive FLAC (16/24 only, default 24; no wrap tail). */
 export interface WavExportOptions { wavBits?: 16 | 24 | 32; dither?: boolean; wrapTail?: boolean }
 export interface ExportRangeOptions {
   useLoop: boolean; tail: number; sampleRate: number;
@@ -763,6 +776,7 @@ export interface ExportRangeOptions {
 }
 export type ExportAudioOptions = ExportRangeOptions & (
   | ({ format?: 'wav' } & WavExportOptions)
+  | ({ format: 'flac' } & WavExportOptions)
   | { format: 'mp3'; mp3Kbps?: number }
 );
 export type ExportStemsOptions = ExportAudioOptions & { includeMaster: boolean };
@@ -798,7 +812,7 @@ export interface ExportProgress {
  *  `skipped`: inserts that looked busy but rendered silent, so got no file. */
 export type ExportStemsResult =
   | { cancelled: true }
-  | { cancelled?: false; dir: string; fromBeat: number; toBeat: number; tail: number; format: 'wav' | 'mp3'; files: StemFile[]; skipped: string[] };
+  | { cancelled?: false; dir: string; fromBeat: number; toBeat: number; tail: number; format: 'wav' | 'flac' | 'mp3'; files: StemFile[]; skipped: string[] };
 
 /** Result of `projectOpen`; `{ cancelled: true }` when the file dialog was dismissed. */
 export type OpenResult =
@@ -808,6 +822,8 @@ export type OpenResult =
 export type SaveResult = { cancelled: true } | { cancelled?: false; path: string };
 /** File → Open recent: a project opened or saved lately; `exists` false = moved or deleted since. */
 export interface RecentDraft { id: string; savedMs: number; details: { bpm: number; tracks: number } | null }
+/** A user template (`File → New from template`): a named snapshot of a whole project. */
+export interface ProjectTemplate { name: string; savedMs: number; bpm: number | null; tracks: number | null }
 export interface RecentProject { path: string; name: string; dir: string; exists: boolean }
 /** An unsaved project a Synkopa that crashed or was killed left behind (`recovery_list`). */
 /** `project`: the file the unsaved changes belong to (absent: a project that was never saved). */

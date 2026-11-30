@@ -15,6 +15,16 @@ shown in the app after an update and is published as the release notes (see
   Breathing pad. Shape any preset with the **Motion · Density** pad and the **Pitch** and
   **Space** ribbons; a tempo-synced **Pulse** can sweep the filter, pump the level, gate the
   grains or play a melody in the scale. Presets stay level-matched and Bloom adds no latency.
+- **FLAC export.** Pick **FLAC** in the export dialog (or write a `.flac` file from the CLI):
+  lossless and far smaller than WAV, in 16- or 24-bit, the format distributors and streaming
+  platforms ask for. Stems export to FLAC too.
+- **Project templates.** **File → Save as template…** keeps the whole project under a name;
+  **File → New from template** reopens one as a fresh unnamed project, so a starting point is
+  one click away.
+- **Favourite samples.** Right-click a sample in the Library to star it; favourites get their
+  own list at the top of the browser, and starred rows show a star.
+- **RMS on the mixer meters.** Every strip now shows the loudness (RMS) as a dimmer body under
+  the bright peaks, so a snare and a pad at the same peak are no longer the same picture.
 
 ## 0.9.39 — 2026-11-29
 

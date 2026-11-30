@@ -174,8 +174,9 @@ pub struct SourceStore {
     park_cap: usize,
 }
 
-/// (source id, identity of the audio before stretching, render ratio bits, `Clip::pitch` bits)
-pub type StretchKey = (u64, u64, u64, u32);
+/// (source id, identity of the audio before stretching, render ratio bits, `Clip::pitch`
+/// bits, warp-map bits)
+pub type StretchKey = (u64, u64, u64, u32, u64);
 type StretchDone = (StretchKey, Result<Arc<Audio>, String>);
 /// Stretched audio kept, in bytes (least recently played dropped first).
 const STRETCH_CACHE_BYTES: usize = 1 << 30;
@@ -188,6 +189,8 @@ pub struct StretchJob {
     pub ratio: f64,
     /// Transposition, semitones.
     pub semis: f32,
+    /// The warp map to render through (empty = the plain [`Self::ratio`] stretch).
+    pub anchors: Vec<wave_stretch::WarpAnchor>,
     /// The rate the clip reads the render at (`Clip::rendered_rate`), and the one it reads
     /// `audio` at when there is no render (resampled, at its own pitch).
     pub rate: f64,
@@ -196,11 +199,17 @@ pub struct StretchJob {
 
 impl StretchJob {
     fn of(c: &crate::model::Clip, ident: u64, audio: Arc<Audio>) -> Self {
+        let anchors = if c.warp_active() {
+            c.warp_anchors(audio.frames, audio.sr).into_iter().map(|(at, to)| wave_stretch::WarpAnchor { at, to }).collect()
+        } else {
+            vec![]
+        };
         StretchJob {
             key: stretch_key(c, ident),
             audio,
             ratio: c.render_ratio(),
             semis: c.pitch,
+            anchors,
             rate: c.rendered_rate(),
             fallback_rate: 1.0 / c.stretch,
         }
@@ -208,12 +217,21 @@ impl StretchJob {
 }
 
 fn stretch_key(c: &crate::model::Clip, ident: u64) -> StretchKey {
-    (c.source, ident, c.render_ratio().to_bits(), c.pitch.to_bits())
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for w in &c.warp {
+        (w.at.to_bits(), w.to.to_bits()).hash(&mut h);
+    }
+    (c.source, ident, c.render_ratio().to_bits(), c.pitch.to_bits(), h.finish())
 }
 
 /// Renders a stretch job (slow: run it off the engine lock).
 pub fn render_stretch(j: &StretchJob) -> Result<Arc<Audio>, String> {
-    let out = wave_stretch::stretch_shift_stereo(j.audio.content(), j.audio.sr, j.ratio, j.semis)?;
+    let out = if j.anchors.is_empty() {
+        wave_stretch::stretch_shift_stereo(j.audio.content(), j.audio.sr, j.ratio, j.semis)?
+    } else {
+        wave_stretch::stretch_warp_stereo(j.audio.content(), j.audio.sr, &j.anchors, j.semis)?
+    };
     Ok(Arc::new(Audio::from_stereo(out, j.audio.sr, j.audio.channels)))
 }
 
@@ -739,6 +757,18 @@ impl SourceStore {
         Some(Err(StretchJob::of(c, ident, pre)))
     }
 
+    /// Whether this clip's warp render sits in the failed cache (its audio would play
+    /// unwarped). Offline paths that cannot fall back honestly (a bounce) refuse instead.
+    pub fn warp_render_failed(&mut self, c: &crate::model::Clip, allow_stale: bool, bpm: f64) -> bool {
+        if !c.warp_active() {
+            return false;
+        }
+        let Some((_, ident)) = self.pre_stretch(c, allow_stale, bpm) else {
+            return false;
+        };
+        self.stretch.failed.contains_key(&stretch_key(c, ident))
+    }
+
     /// Stores a finished (or failed) stretch render.
     pub fn put_stretch(&mut self, key: StretchKey, r: Result<Arc<Audio>, String>) {
         self.stretch.pending.remove(&key);
@@ -948,6 +978,49 @@ pub fn write_mp3(path: &Path, interleaved: &[f32], sr: u32, kbps: u32, title: Op
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     std::fs::write(path, out).map_err(|e| e.to_string())
+}
+
+/// Lossless FLAC of interleaved stereo float at `bits` (16 or 24). Optional ±1 LSB TPDF
+/// dither at the quantization depth, a fresh noise sequence per file, non-finite samples
+/// written as silence — the same quantization law as the PCM WAV writers.
+pub fn write_flac(path: &Path, interleaved: &[f32], sr: u32, bits: u16, dither: bool) -> Result<(), String> {
+    use flacenc::component::BitRepr as _;
+    use flacenc::error::Verify as _;
+    use std::hash::{BuildHasher, RandomState};
+
+    if bits != 16 && bits != 24 {
+        return Err("FLAC bit depth must be 16 or 24".into());
+    }
+    if !interleaved.len().is_multiple_of(2) {
+        return Err("stereo FLAC needs complete frames".into());
+    }
+    if interleaved.is_empty() {
+        return Err("FLAC export needs audio".into());
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let scale = f64::from(1u32 << (bits - 1));
+    let mut noise = tpdf((RandomState::new().hash_one(path) as u32).max(1));
+    let mut samples = Vec::with_capacity(interleaved.len());
+    for &x in interleaved {
+        let sample = if x.is_finite() { f64::from(x) } else { 0.0 };
+        let d = if dither { f64::from(noise()) } else { 0.0 };
+        let pcm = (sample * scale + d).round().clamp(-scale, scale - 1.0);
+        samples.push(pcm as i32);
+    }
+    let config = flacenc::config::Encoder::default().into_verified().map_err(|e| format!("encoder settings: {e:?}"))?;
+    let source = flacenc::source::MemSource::from_samples(&samples, 2, usize::from(bits), sr as usize);
+    let mut stream =
+        flacenc::encode_with_fixed_block_size(&config, source, config.block_size).map_err(|e| format!("FLAC encoding failed: {e:?}"))?;
+    // flacenc counts the short last block in the minimum block size. The format excludes
+    // that, and symphonia (the app's decoder) refuses such a file, so this fixed-block
+    // stream says min = max as it should.
+    let max_block = stream.stream_info().max_block_size();
+    stream.stream_info_mut().set_block_sizes(max_block, max_block).map_err(|e| format!("FLAC header: {e:?}"))?;
+    let mut sink = flacenc::bitsink::ByteSink::new();
+    stream.write(&mut sink).map_err(|e| format!("FLAC writing failed: {e:?}"))?;
+    std::fs::write(path, sink.as_slice()).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
