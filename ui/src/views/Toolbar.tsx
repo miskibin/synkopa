@@ -323,7 +323,7 @@ export function Toolbar() {
                 <Icon d="M3 5h18v14H3z M9 5v14 M5 9h2 M5 12h2 M5 15h2" size={14} />
                 <span class="lbl">{t('a.mn.browser')}</span>
               </button>
-              <button class={['tbtn icon panelbtn', { on: !!U.rollWin }]} onClick={toggleRollShown} title={t('a.tb.rollTip')} aria-label={t('a.mn.roll')} aria-pressed={U.rollWin ? 'true' : 'false'}>
+              <button class={['tbtn icon panelbtn rollbtn', { on: !!U.rollWin }]} onClick={toggleRollShown} title={t('a.tb.rollTip')} aria-label={t('a.mn.roll')} aria-pressed={U.rollWin ? 'true' : 'false'}>
                 <Icon d="M3 4h18v16H3z M3 9h4 M3 14h4 M7 4v16 M10 7h5 M12 12h6 M10 17h4" size={14} />
                 <span class="lbl">{t('a.mn.roll')}</span>
               </button>

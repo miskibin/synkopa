@@ -882,7 +882,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .toolbar .updsw.ready .lbl { font-weight: 600; }
 .toolbar .updsw.ready:hover { background: color-mix(in srgb, var(--green) 86%, #fff); color: var(--on-warm); }
 .toolbar .updsw.ready:focus-visible { outline: 2px solid var(--fg-hi); outline-offset: 1px; }
-.toolbar.f11 .updsw.ready { padding: 0 6px; }
+.toolbar.f12 .updsw.ready { padding: 0 6px; }
 @keyframes updring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 70%, transparent); } 100% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--green) 0%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .toolbar .updsw.ready { animation: none; } }
 .toolbar .updsw.busy { color: var(--fg4); }
@@ -907,20 +907,21 @@ select option { background: var(--bg4); color: var(--fg); }
 /* As room runs out the least needed parts step aside, one level at a time, never half-clipped or
    overlapping: the Toolbar measures the grid and sets .f1….f11 (lib/toolbarFit.ts lists the levels). */
 .toolbar.f1 .panelbtn .lbl { display: none; }
-.toolbar.f2 .typkb .lbl, .toolbar.f2 .typoct, .toolbar.f2 .follow .lbl { display: none; }
-.toolbar.f3 .loopText { display: none; }
-.toolbar.f4 .askbtn, .toolbar.f4 .cmdbtn kbd { display: none; }
-.toolbar.f5 .keybadge .kname, .toolbar.f5 .keybadge .kauto { display: none; }
-.toolbar.f6 .cpumeter { display: none; }
-.toolbar.f7 .tapbtn, .toolbar.f7 .clockbox .tag9 { display: none; }
-.toolbar.f8 .patselnew { display: none; }
-.toolbar.f8 .patselbtn { min-width: 80px; max-width: 120px; }
-.toolbar.f8 .tbgrid { column-gap: 12px; }
-.toolbar.f9 .keybox { display: none; }
-.toolbar.f10 .patselbtn { min-width: 0; max-width: none; }
-.toolbar.f10 .patselbtn .ell { display: none; }
-.toolbar.f11 .panelstrip { display: none; }
-.toolbar.f11 .updsw .lbl { display: none; }
+.toolbar.f2 .rollbtn { display: none; }
+.toolbar.f3 .typkb .lbl, .toolbar.f3 .typoct, .toolbar.f3 .follow .lbl { display: none; }
+.toolbar.f4 .loopText { display: none; }
+.toolbar.f5 .askbtn, .toolbar.f5 .cmdbtn kbd { display: none; }
+.toolbar.f6 .keybadge .kname, .toolbar.f6 .keybadge .kauto { display: none; }
+.toolbar.f7 .cpumeter { display: none; }
+.toolbar.f8 .tapbtn, .toolbar.f8 .clockbox .tag9 { display: none; }
+.toolbar.f9 .patselnew { display: none; }
+.toolbar.f9 .patselbtn { min-width: 80px; max-width: 120px; }
+.toolbar.f9 .tbgrid { column-gap: 12px; }
+.toolbar.f10 .keybox { display: none; }
+.toolbar.f11 .patselbtn { min-width: 0; max-width: none; }
+.toolbar.f11 .patselbtn .ell { display: none; }
+.toolbar.f12 .panelstrip { display: none; }
+.toolbar.f12 .updsw .lbl { display: none; }
 .ibtn:disabled { color: var(--fg6); cursor: default; background: transparent; }
 .seg > button:disabled { color: var(--fg6); cursor: default; background: transparent; }
 .seg > button.play { background: var(--green); color: var(--on-accent); }
