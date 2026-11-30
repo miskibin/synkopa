@@ -507,3 +507,26 @@ describe('chords in the mock (app/src/chords_actions.rs)', () => {
     await expect(be.chordsToPattern({ clipId, channel: 99999 })).rejects.toThrow(/no channel/);
   });
 });
+
+
+describe('project templates in the mock', () => {
+  it('saves under a name, lists sorted, reopens as an unnamed project and replaces by name', async () => {
+    const be = new MockBackend();
+    await be.applyOps([{ op: 'setBpm', bpm: 96 }]);
+    await be.templateSave('My Beat');
+    await be.applyOps([{ op: 'setBpm', bpm: 140 }]);
+    await be.templateSave('my beat'); // any casing replaces, it never duplicates
+    const rows = await be.templateList();
+    expect(rows.map(r => r.name)).toEqual(['My Beat']); // the first name wins; only the content is replaced
+    expect(rows[0].bpm).toBe(140);
+    // a fresh open becomes an unnamed project with the template's content
+    await be.templateOpen('My Beat');
+    const st = await be.getState();
+    expect(st.project.bpm).toBe(140);
+    expect(st.path).toBeNull();
+    expect(st.dirty).toBe(true);
+    await expect(be.templateOpen('Missing')).rejects.toThrow(/no template/);
+    await expect(be.templateSave('   ')).rejects.toThrow(/empty/);
+    await expect(be.templateSave('///:?')).rejects.toThrow(/empty/);
+  });
+});

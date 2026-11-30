@@ -37,6 +37,8 @@ const L30 = 51.84, C30 = 69.12;
 
 // meter masks per insert, updated from the frame loop
 const meterEls = new Map<Id, [HTMLDivElement, HTMLDivElement]>();
+// the dimmer RMS masks (the body under the peak)
+const rmsEls = new Map<Id, [HTMLDivElement, HTMLDivElement]>();
 const hold = new Map<Id, [number, number]>();
 function meterTask() {
   const ins = tele.frame.ins;
@@ -48,6 +50,11 @@ function meterTask() {
     const f = (v: number) => { const db = v > 1e-5 ? 20 * Math.log10(v) : -90; return 1 - clamp((db + 60) / 66, 0, 1); };
     els[0].style.transform = `scaleY(${f(l)})`;
     els[1].style.transform = `scaleY(${f(r)})`;
+    const rms = rmsEls.get(id);
+    if (rms) {
+      rms[0].style.transform = `scaleY(${f(e?.rl ?? 0)})`;
+      rms[1].style.transform = `scaleY(${f(e?.rr ?? 0)})`;
+    }
   }
 }
 
@@ -188,9 +195,13 @@ function StripFx(props: { m: Insert; full: boolean }) {
 
 function Strip(props: { m: Insert; idx: number; full: boolean }) {
   const m = () => props.m;
-  let fl!: HTMLDivElement, fr!: HTMLDivElement;
-  onMount(() => { meterEls.set(props.m.id, [fl, fr]); hold.delete(props.m.id); });
-  onCleanup(() => meterEls.delete(props.m.id));
+  let fl!: HTMLDivElement, fr!: HTMLDivElement, rl!: HTMLDivElement, rr!: HTMLDivElement;
+  onMount(() => {
+    meterEls.set(props.m.id, [fl, fr]);
+    rmsEls.set(props.m.id, [rl, rr]);
+    hold.delete(props.m.id);
+  });
+  onCleanup(() => { meterEls.delete(props.m.id); rmsEls.delete(props.m.id); });
   // solo follows the routing: a soloed bus keeps what feeds it (lib/routing.ts)
   const audible = () => heardInserts().has(m().id);
   // what plays into this insert: tracks, channels, samples routed to it ('' when nothing is)
@@ -354,8 +365,8 @@ function Strip(props: { m: Insert; idx: number; full: boolean }) {
           StripFx); maximized, the effect rows have a fixed room (five and "+ effect") and the fader
           takes all the rest, for fine moves */}
       <div style={{ flex: props.full ? '1 1 0' : `0 1 ${FADER_H}px`, 'min-height': '50px', display: 'flex', 'justify-content': 'center', gap: '3px' }}>
-        <div class="meter"><div ref={fl} /></div>
-        <div class="meter"><div ref={fr} /></div>
+        <div class="meter"><div class="rms" ref={rl} /><div ref={fl} /></div>
+        <div class="meter"><div class="rms" ref={rr} /><div ref={fr} /></div>
         <div class={['fader', { auto: isAutomated(volT()) }]} onPointerDown={faderDown} onWheel={wheel('vol')} onContextMenu={e => e.preventDefault()} title={tr('c.mix.faderTip')}>
           <div class="fslot" />
           {/* the dB scale: a tick per mark on every fader; the numbers on the master and under the pointer */}

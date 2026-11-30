@@ -151,6 +151,9 @@ a { color: var(--blue); }
 .fitem.sel { background: var(--sel-bg); color: var(--fg-hi); box-shadow: inset 2px 0 0 var(--blue); }
 .fitem.playing, .fitem.playing .fico { color: var(--green) !important; }
 .fkey { flex: none; padding: 1px 4px; border-radius: 3px; background: var(--bg1); font: 500 10px var(--mono); color: var(--fg3); }
+/* A starred library file: the star sits between the name and the root-note key. */
+.fstar { flex: none; font-size: 10px; line-height: 1; color: var(--fg4); }
+.fitem.sel .fstar, .fitem:hover .fstar { color: var(--fg-hi); }
 .fnote { padding: 4px 10px 4px 10px; font: 11px var(--sans); color: var(--fg4); }
 .fnote.sub { padding-left: 30px; }
 .fnote.err { color: var(--danger); }
@@ -2173,3 +2176,7 @@ button.chip { color: var(--fg); }
 .a2m-stat b { color: var(--fg-hi); }
 .a2mdlg .linkbtn { border: 0; background: transparent; color: var(--blue-hi); cursor: pointer; padding: 0; font: inherit; }
 .a2mdlg .linkbtn:hover { text-decoration: underline; }
+
+/* The RMS body of a mixer meter: a half-transparent mask under the peak mask, so the strip
+   reads loudness (dim) with the peaks (bright) riding on top of it. */
+.meter > .rms { position: absolute; left: 0; right: 0; top: 0; height: 100%; background: var(--bg0); opacity: 0.55; transform-origin: top; }

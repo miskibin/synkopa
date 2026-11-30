@@ -297,6 +297,30 @@ export async function projectOpen(path?: string, draftId?: string) {
 export function offerRelink() {
   if (Object.keys(S.missing).length) setU('missingOpen', true);
 }
+/** File → New from template: a fresh unnamed project with the template's content (asks about
+ *  unsaved changes first; the outgoing unnamed sketch is kept as a draft, like a new project). */
+export async function templateNew(name: string): Promise<boolean> {
+  endWheelGestures();
+  if (U.openingProject || inGesture()) { say(t('d.act.guard.busy')); return false; }
+  if (!(await guardUnsaved(t('d.act.guard.new'), { archiveDraft: false }))) return false;
+  try {
+    acceptReply(await enqueue(() => be().templateOpen(name)));
+    afterProjectLoad();
+    await refreshRecent();
+    offerRelink();
+    say(t('d.act.tplnew', { name }));
+    return true;
+  } catch (e) { say(t('d.act.newfail', { err: String(e) })); return false; }
+}
+/** File → Save as template…: keep the whole project under a name (an existing one of that name is replaced). */
+export async function templateSave(name: string): Promise<boolean> {
+  try {
+    await enqueue(() => be().templateSave(name));
+    await refreshRecent();
+    say(t('d.act.tplsaved', { name }));
+    return true;
+  } catch (e) { say(t('d.act.savefail', { err: String(e) })); return false; }
+}
 /** File → Import MIDI: pick a .mid (unless given) and show its parts; a new pattern goes at `beat`. */
 export async function midiImport(opts: { path?: string; beat?: number; track?: number; into?: { pattern: Id; ch: Id } } = {}) {
   try {

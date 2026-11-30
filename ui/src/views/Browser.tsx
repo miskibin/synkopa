@@ -1,4 +1,5 @@
 import { recentSamples, rememberSample } from '../state/recentSamples';
+import { favs, isFav, toggleFav } from '../state/browserFavs';
 import { createMemo, For, Match, Show, Switch } from 'solid-js';
 import { batch, createSignal, createStore, effect, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
@@ -349,8 +350,9 @@ let walk: { f: LibFile; k: string }[] = [];
 const rowSelected = (key: string, path: string) => lib.sel?.key === key && lib.sel.path === path;
 const revealAt = (i: number) => {
   const r = walk[i]; if (!r) return;
-  if (r.k === 'recent') {
-    const row = Array.from(listEl?.querySelectorAll<HTMLElement>('.brecent .fitem') ?? []).find(el => el.dataset.path === r.f.path);
+  // the favourites and recents are plain DOM rows (no virtualized window to scroll to)
+  if (r.k === 'fav' || r.k === 'recent') {
+    const row = Array.from(listEl?.querySelectorAll<HTMLElement>(`.b${r.k} .fitem`) ?? []).find(el => el.dataset.path === r.f.path);
     row?.scrollIntoView({ block: 'nearest' });
   } else reveals[r.k]?.(r.f.path);
 };
@@ -488,7 +490,16 @@ function FileRow(props: { f: LibFile; k: string; sub: boolean }) {
   const f = props.f, color = GROUP_COLOR.get(f.group);
   return (
     <div class={['fitem', { playing: U.previewing && U.previewPath === f.path, sel: rowSelected(props.k, f.path), sub: props.sub }]} data-path={f.path} title={t('d.br.file.tip')}
-      onContextMenu={e => { e.preventDefault(); setLib('sel', { key: props.k, path: f.path }); openMenu(e.clientX, e.clientY, [{ t: 'title', label: f.name }, { t: 'item', label: t('d.br.addsampler'), title: t('d.br.addsampler.tip'), act: () => void addSamplerFiles([f]) }], 90); }}
+      onContextMenu={e => {
+        e.preventDefault(); setLib('sel', { key: props.k, path: f.path });
+        const starred = isFav(f.path);
+        openMenu(e.clientX, e.clientY, [
+          { t: 'title', label: f.name },
+          { t: 'item', label: t('d.br.addsampler'), title: t('d.br.addsampler.tip'), act: () => void addSamplerFiles([f]) },
+          { t: 'item', label: t(starred ? 'd.br.unfav' : 'd.br.fav'), title: t('d.br.fav.tip'),
+            act: () => { toggleFav(f); bumpWalk(1); } },
+        ], 90);
+      }}
       onPointerDown={e => {
         if (e.button !== 0) return;
         e.preventDefault(); setLib('sel', { key: props.k, path: f.path }); listEl?.focus({ preventScroll: true });
@@ -498,6 +509,7 @@ function FileRow(props: { f: LibFile; k: string; sub: boolean }) {
       }}>
       <span class="fico" style={{ color: color ?? 'var(--fg4)' }}><Glyph g={libFileGlyph(f)} size={11} /></span>
       <span class="ell nm">{f.name.replace(/\.[^.]+$/, '')}</span>
+      <Show when={isFav(f.path)}><span class="fstar" title={t('d.br.fav.tip')}>★</span></Show>
       <Show when={f.pitched && f.root != null}><span class="fkey" title={t('d.br.key.tip')}>{noteName(f.root!)}</span></Show>
     </div>
   );
@@ -621,6 +633,7 @@ function LibraryTab() {
     walkTick();
     const out: { f: LibFile; k: string }[] = [];
     const push = (k: string) => { for (const it of flats[k] ?? []) if (it.kind === 'frow' && it.f) out.push({ f: it.f, k }); };
+    if (favOpen()) for (const f of favs()) out.push({ f, k: 'fav' });
     if (recentOpen()) for (const f of recentSamples()) out.push({ f, k: 'recent' });
     if (stdShown() && secOpen('std')) push(STD);
     for (const k of kits()) if (k.installed && isOpen('k:' + k.id)) push('k:' + k.id);
@@ -638,6 +651,8 @@ function LibraryTab() {
   const mine = () => kits().filter(k => k.installed || lib.progress[k.id]), avail = () => kits().filter(k => !k.installed && !lib.progress[k.id]);
   const recentOpen = () => !searching() && lib.open.recent !== false;
   const toggleRecent = () => { setLib('open', 'recent', !recentOpen()); saveBrowserOpen(); };
+  const favOpen = () => !searching() && lib.open.fav !== false;
+  const toggleFavSec = () => { setLib('open', 'fav', !favOpen()); saveBrowserOpen(); bumpWalk(1); };
   const [moreOpen, setMoreOpen] = createSignal(false);
   const collapseAll = () => {
     // Search opens matching sections automatically, so return to the normal tree first.
@@ -647,6 +662,7 @@ function LibraryTab() {
         draft.sopen = {};
         draft.sel = null;
         draft.open.recent = false;
+        draft.open.fav = false;
         for (const key of Object.keys(draft.open)) draft.open[key] = false;
         for (const key of Object.keys(draft.gopen)) draft.gopen[key] = false;
         // Small lists default to expanded groups: close those too, even without a saved choice.
@@ -714,6 +730,18 @@ function LibraryTab() {
         <Show when={lib.error}><div class="bnote" style={{ color: 'var(--danger)' }}>{lib.error}</div></Show>
         <Show when={nothing()}><div class="bnote">{t('d.br.nomatch', { q: lib.q.trim() })}</div></Show>
         <Show when={searchTruncated()}><div class="bnote">{t('d.br.searchtrunc')}</div></Show>
+        <Show when={!searching() && favs().length}>
+          <div class="bfav">
+            <button type="button" class="bhead tog" style={{ width: '100%', background: 'transparent', border: 0, 'text-align': 'left', cursor: 'pointer' }} aria-expanded={favOpen() ? 'true' : 'false'} onClick={toggleFavSec}>
+              <Chev open={favOpen()} />
+              <span class="ell">{t('d.br.favs')}</span>
+              <span class="hmeta">{favs().length}</span>
+            </button>
+            <Show when={favOpen()}>
+              <div class="flist"><For each={favs()}>{f => <FileRow f={f} k="fav" sub={false} />}</For></div>
+            </Show>
+          </div>
+        </Show>
         <Show when={!searching() && recentSamples().length}>
           <div class="brecent">
             <button type="button" class="bhead tog" style={{ width: '100%', background: 'transparent', border: 0, 'text-align': 'left', cursor: 'pointer' }} aria-expanded={recentOpen() ? 'true' : 'false'} onClick={toggleRecent}>
