@@ -10,10 +10,11 @@ low-pass and a vibrato that comes in on held notes. Add it from the Channel Rack
 Project format:
 
 ```json
-{"kind": "hybrid", "hybrid": {"instrument": "glockenspiel", "preset": "Glass Bell" | null, "params": {"smp_level": 100, "flt_cutoff": 3600}}}
+{"kind": "hybrid", "hybrid": {"instrument": "glockenspiel", "preset": "Glass Bell", "params": {"smp_level": 100, "flt_cutoff": 3600}}}
 ```
 
-`instrument` is a Synkopa Instruments catalog id (default `grand-piano`). `params` are the synth's
+`instrument` is a Synkopa Instruments catalog id (default `grand-piano`); `preset` is the factory
+preset the values came from, or `null` once edited. `params` are the synth's
 parameter ids (see `docs/synth.md`) plus the sample layer's below. A missing id plays the Hybrid's
 starting value (`Catalog.hybrid.base`: the layer at 100 %, oscillator 1 at 0, so a new Hybrid
 plays its instrument alone), else the synth's default.

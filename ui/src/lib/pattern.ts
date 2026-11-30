@@ -291,7 +291,7 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean, copy: (pt: P
         // the synth's parameters plus the sample layer's; the instrument is one of Synkopa Instruments'
         const e = synthError(hybridView(SYNTH_CATALOG, HYBRID_CATALOG), c.hybrid ?? { preset: null, params: {} }); if (e) fail(e);
         const inst = c.hybrid?.instrument ?? 'grand-piano';
-        if (!keysInstrument(inst)) fail(`Synkopa Instruments has no instrument \`\${inst}\``);
+        if (!keysInstrument(inst)) fail(`Synkopa Instruments has no instrument \`${inst}\``);
       }
       if (c.kind === 'keys') {
         const r = c.keys?.release;

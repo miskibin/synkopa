@@ -1712,11 +1712,16 @@ pub fn channels(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value>
             ChannelSrc::Synth { .. } => ChannelSrc::Synth {
                 synth: wave_engine::poly::preset_state(name).ok_or(format!("no synth preset `{name}` (see `synkopa catalog`)"))?,
             },
-            // a Hybrid preset brings its instrument
-            ChannelSrc::Hybrid { .. } => ChannelSrc::Hybrid {
-                hybrid: wave_engine::poly::hybrid::preset_state(name)
-                    .ok_or(format!("no Hybrid preset `{name}` (see `synkopa catalog`)"))?,
-            },
+            // a Hybrid preset brings its instrument, unless the same call names one
+            ChannelSrc::Hybrid { .. } => {
+                let mut hybrid =
+                    wave_engine::poly::hybrid::preset_state(name).ok_or(format!("no Hybrid preset `{name}` (see `synkopa catalog`)"))?;
+                if let Some(i) = arg(a, "instrument").and_then(Value::as_str) {
+                    hybrid.instrument = keys_instrument(i)?.id.into();
+                    hybrid.synth.preset = None;
+                }
+                ChannelSrc::Hybrid { hybrid }
+            }
             _ => return Err(format!("channel `{}` is not a synth or a Hybrid", c.name)),
         };
         ops.push(Op::PutChannel { channel: c, index: None });

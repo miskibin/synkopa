@@ -3,7 +3,7 @@ import { SYNTH_CATALOG as synth } from '../api/synthCatalog';
 import { HYBRID_CATALOG as hybrid } from '../api/hybridCatalog';
 import { emptyProject, mockCatalog } from '../api/mockData';
 import type { Channel } from '../api/types';
-import { readTarget, writeTargetOps } from './automation';
+import { autoValueText, denormalize, normalize, readTarget, targetLabel, writeTargetOps } from './automation';
 import { applyPatternOp, PatternOpError } from './pattern';
 import { catalogFor, hybridView, newHybridChannel, newSynthChannel, synthOf, synthParam, synthParams, synthValue, withSynthParam, withSynthPreset } from './synth';
 
@@ -76,6 +76,7 @@ describe('hybrid channels', () => {
     expect((p.channels ?? []).some(x => x.id === 4242 && x.kind === 'hybrid')).toBe(true);
     if (c.kind !== 'hybrid') return;
     expect(() => put({ ...c, hybrid: { ...c.hybrid, instrument: 'theremin' } })).toThrow(PatternOpError);
+    expect(() => put({ ...c, hybrid: { ...c.hybrid, instrument: 'theremin' } })).toThrow(/theremin/);
     expect(() => put({ ...c, hybrid: { ...c.hybrid, params: { nope: 1 } } })).toThrow(PatternOpError);
     // a synth channel has no sample layer
     const s = newSynthChannel(synth, 4243, null);
@@ -92,5 +93,15 @@ describe('hybrid channels', () => {
     const ch = (ops![0] as { channel: Channel }).channel;
     expect(ch.kind === 'hybrid' && ch.hybrid.params.smp_level).toBe(40);
     expect(ch.kind === 'hybrid' && ch.hybrid.instrument).toBe('glockenspiel');
+    // a layer parameter keeps its range, name and unit; a shared one starts from the Hybrid's value
+    const c = mockCatalog();
+    const coarse = { kind: 'synth' as const, chanId: 4242, param: 'smp_coarse' };
+    expect(normalize(p, c, coarse, 12)).toBeCloseTo(0.75);
+    expect(denormalize(p, c, coarse, 0.25)).toBeCloseTo(-12);
+    expect(targetLabel(p, c, coarse)).toContain('Coarse');
+    expect(autoValueText(p, c, coarse, 0.75)).toContain('st');
+    const plain = { ...p, channels: [newHybridChannel(cat, 4242, null)] };
+    if (plain.channels[0].kind === 'hybrid') plain.channels[0].hybrid.params = {};
+    expect(denormalize(plain, c, { kind: 'synth', chanId: 4242, param: 'smp_level' }, 0.5)).toBeCloseTo(100);
   });
 });

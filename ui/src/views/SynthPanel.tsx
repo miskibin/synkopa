@@ -129,9 +129,14 @@ function LayerStrip(props: { ctx: Ctx }) {
   const c = props.ctx;
   const ch = () => c.ch() as Channel & { kind: 'hybrid' };
   const [st, setSt] = createSignal<KeysStatus | null>(null);
-  /** The kit's download progress 0..1 while it runs. */
-  const [busy, setBusy] = createSignal<number | null>(null);
+  /** The kit being downloaded and its progress 0..1. */
+  const [dl, setDl] = createSignal<{ kit: string; p: number } | null>(null);
+  /** A failed status query, and apart from it a failed download (a status that comes back fine
+   *  must not dismiss a download that still needs another try). */
   const [err, setErr] = createSignal<string | null>(null);
+  const [dlErr, setDlErr] = createSignal<string | null>(null);
+  /** The download's progress when it is the shown instrument's kit. */
+  const busy = () => { const d = dl(); return d && d.kit === cur()?.kit ? d.p : null; };
   const refresh = () => void be().keysStatus().then(s => { setErr(null); setSt(s); }).catch(e => setErr(String(e)));
   const inst = () => ch().hybrid.instrument;
   const all = () => st()?.instruments ?? [];
@@ -141,25 +146,25 @@ function LayerStrip(props: { ctx: Ctx }) {
     const offs = [
       be().on('keys-status', setSt),
       be().on('library-progress', p => {
-        if (busy() == null || p.id !== cur()?.kit) return;
-        if (p.error) { setBusy(null); setErr(p.error); } else if (p.total) setBusy(p.done / p.total);
+        if (dl()?.kit !== p.id) return;
+        if (p.error) { setDl(null); setDlErr(p.error); } else if (p.total) setDl({ kit: p.id, p: p.done / p.total });
       }),
     ];
     onCleanup(() => offs.forEach(o => void o.then(un => un())));
   });
   // another instrument (picked here or brought by a preset): where its recordings stand
-  watch(inst, () => refresh(), { defer: true });
+  watch(inst, () => { setDlErr(null); refresh(); }, { defer: true });
   const pick = (id: string) => {
     if (id === inst()) return;
     // (the parameters copied out of the store: an op is cloned on its way to the engine)
     commit([chanOp(ch(), { hybrid: { instrument: id, preset: null, params: { ...ch().hybrid.params } } } as Partial<Channel>)], t('b.kp.instCh'));
   };
   const download = async () => {
-    const i = cur(); if (!i || busy() != null) return;
-    setErr(null); setBusy(0);
+    const i = cur(); if (!i || dl() != null) return;
+    setErr(null); setDlErr(null); setDl({ kit: i.kit, p: 0 });
     try { await be().libraryInstall(i.kit); say(t('b.kp.downloaded', { name: i.name })); }
-    catch (e) { setErr(String(e)); }
-    finally { setBusy(null); refresh(); }
+    catch (e) { setDlErr(String(e)); }
+    finally { setDl(null); refresh(); }
   };
   const retry = () => { setErr(null); void be().keysRetry(inst()).then(setSt).catch(e => setErr(String(e))); };
   return (
@@ -174,7 +179,7 @@ function LayerStrip(props: { ctx: Ctx }) {
         <>
           <Show when={busy() != null}><span class="syn-lstate">{t('b.hy.downloading', { pct: Math.round(busy()! * 100) })}</span></Show>
           <Show when={busy() == null && !i().installed}>
-            <button class="smallbtn" onClick={download}>{t('b.hy.download', { mb: Math.max(1, Math.round(i().bytes / 1e6)) })}</button>
+            <button class="smallbtn" disabled={dl() != null} onClick={download}>{t('b.hy.download', { mb: Math.max(1, Math.round(i().bytes / 1e6)) })}</button>
             <span class="syn-lstate warn">{t('b.hy.missing')}</span>
           </Show>
           <Show when={busy() == null && i().installed && i().state === 'loading'}><span class="syn-lstate">{t('b.hy.loading')}</span></Show>
@@ -184,7 +189,7 @@ function LayerStrip(props: { ctx: Ctx }) {
           </Show>
         </>
       )}</Show>
-      <Show when={err()}>{m => <span class="syn-lstate warn">{m()}</span>}</Show>
+      <Show when={dlErr() ?? err()}>{m => <span class="syn-lstate warn">{m()}</span>}</Show>
       <div class="syn-sgrp push">
         <K ctx={c} id="smp_level" label={t('b.hy.level')} color={C_SMP} hint={t('b.hy.levelHint')} />
         <K ctx={c} id="smp_coarse" label={t('b.hy.coarse')} color={C_SMP} />
