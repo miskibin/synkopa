@@ -4,6 +4,18 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Added
+
+- **Bloom: turn recorded chords into something new.** A new effect with three stages: **Grains**
+  (tiny pieces of the last 4 seconds, shifted, reversed and scattered), **Resonate** (tuned
+  strings that ring along with your chords, in the song's key) and **Shimmer** (echoes that climb
+  in pitch). 23 presets, from Velvet cloud and Glass cathedral to Bells, Scale arpeggio and
+  Breathing pad. Shape any preset with the **Motion · Density** pad and the **Pitch** and
+  **Space** ribbons; a tempo-synced **Pulse** can sweep the filter, pump the level, gate the
+  grains or play a melody in the scale. Presets stay level-matched and Bloom adds no latency.
+
 ## 0.9.39 — 2026-11-29
 
 ### Added
