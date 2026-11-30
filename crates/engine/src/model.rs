@@ -1611,6 +1611,13 @@ impl Clip {
         let s = self.stretch.max(STRETCH_MIN);
         (self.offset * spb / s, (self.offset + self.len) * spb / s)
     }
+    /// [`Self::source_span`] through the warp map: the source range a clip's audio analysis
+    /// must read, since a pinned moment plays where the map says, not where the baseline
+    /// would put it. Identical to [`Self::source_span`] without markers.
+    pub fn warped_source_span(&self, bpm: f64, dur: f64) -> (f64, f64) {
+        let spb = 60.0 / bpm.max(1.0);
+        (self.warped_from(self.offset * spb, dur), self.warped_from((self.offset + self.len) * spb, dur))
+    }
     /// A pitch-preserving time-stretch and/or a transposition must be rendered for this clip.
     pub fn needs_stretch(&self) -> bool {
         self.kind == ClipKind::Audio

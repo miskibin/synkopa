@@ -338,3 +338,81 @@ fn a_crafted_file_s_map_is_normalized_on_open() {
         assert!((0.25..=4.0).contains(&slope), "segment slope {slope} in range");
     }
 }
+
+#[test]
+fn a_bpm_change_carries_the_warp_map_with_the_stretch() {
+    // follow-tempo clips re-stretch on a BPM change: the markers' destinations must ride
+    // the same factor, or a segment can tip below the minimum and the render fails
+    let (e, clip) = engine_with_clip("bpmwarp");
+    let mut c = clip.clone();
+    c.follow_tempo = true;
+    c.warp = vec![marker(1.0, 1.5)];
+    put(&e, c.clone()).unwrap();
+    e.apply(&[Op::SetBpm { bpm: 150.0 }], false, None).unwrap();
+    let got = e.project().clips.into_iter().find(|x| x.id == clip.id).unwrap();
+    // stretch went 1 → 0.8, so the destination went 1.5 → 1.2 and every slope holds
+    assert!((got.stretch - 0.8).abs() < 1e-9);
+    assert!((got.warp[0].to - 1.2).abs() < 1e-9, "the pin scaled with the stretch");
+    for pair in got.warp.windows(2) {
+        let slope = (pair[1].to - pair[0].to) / (pair[1].at - pair[0].at);
+        assert!((0.25..=4.0).contains(&slope), "segment slope {slope} in range");
+    }
+    let head = got.warp[0].to / got.warp[0].at;
+    assert!((0.25..=4.0).contains(&head), "head slope {head} in range");
+    let tail = (2.0 * got.stretch - got.warp[0].to) / (2.0 - got.warp[0].at);
+    assert!((0.25..=4.0).contains(&tail), "tail slope {tail} in range");
+    // and the render succeeds where the unscaled map used to fail
+    let out = left(&e.render(0.0, 16.0, 0.0, SR).unwrap());
+    assert!(out.iter().all(|v| v.is_finite()));
+}
+
+#[test]
+fn an_export_refuses_a_clip_whose_warp_render_failed() {
+    // the control, on its own engine: the bounce succeeds while the render is healthy
+    let (healthy, hclip) = engine_with_clip("failwarp-ok");
+    put(&healthy, Clip { warp: vec![marker(1.0, 1.4)], ..hclip.clone() }).unwrap();
+    let _ = healthy.render(0.0, 8.0, 0.0, SR).unwrap();
+    // a background render failure poisons the cache (what a real failure leaves behind):
+    // on a fresh engine the bounce refuses instead of writing unwarped audio
+    let (e, clip) = engine_with_clip("failwarp");
+    put(&e, Clip { warp: vec![marker(1.0, 1.4)], ..clip.clone() }).unwrap();
+    e.debug_fail_warp_render(clip.id);
+    let err = e.render(0.0, 8.0, 0.0, SR).unwrap_err().to_string();
+    assert!(err.contains("warp markers"), "the refusal names the markers: {err}");
+}
+
+#[test]
+fn a_sliced_warped_clip_analyzes_its_true_source_range() {
+    // the review's numbers: a 4 s source, marker (2 → 3), the right piece of a slice at
+    // 3 s of playback plays source seconds 2..4 — not the linear 3..4
+    let c = Clip {
+        id: 1,
+        track: 0,
+        start: 6.0, // beats: the right piece starts at beat 6 (3 s of playback)
+        len: 2.0,
+        offset: 6.0,
+        kind: ClipKind::Audio,
+        source: 1,
+        muted: false,
+        gain: 0.0,
+        fade_in: 0.0,
+        fade_out: 0.0,
+        pan: 0.0,
+        norm: false,
+        rev: false,
+        tune: None,
+        stretch: 1.0,
+        resample: false,
+        follow_tempo: false,
+        pitch: 0.0,
+        insert: None,
+        root: CLIP_ROOT,
+        warp: vec![marker(2.0, 3.0)],
+    };
+    let (a, b) = c.warped_source_span(120.0, 4.0);
+    assert!((a - 2.0).abs() < 1e-9, "region starts where the pin plays: {a}");
+    assert!((b - 4.0).abs() < 1e-9, "region ends at the source end: {b}");
+    // and the markerless control stays the linear baseline
+    let plain = Clip { warp: vec![], ..c };
+    assert_eq!(plain.warped_source_span(120.0, 4.0), plain.source_span(120.0));
+}

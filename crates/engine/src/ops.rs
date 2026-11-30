@@ -1155,7 +1155,14 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 }
                 for c in p.clips.iter_mut().filter(|c| c.kind == ClipKind::Audio) {
                     if c.follow_tempo {
-                        c.stretch = (c.stretch / ratio).clamp(crate::model::STRETCH_MIN, crate::model::STRETCH_MAX);
+                        let new = (c.stretch / ratio).clamp(crate::model::STRETCH_MIN, crate::model::STRETCH_MAX);
+                        // the map rides the baseline it was pinned against: scaling every
+                        // destination by the same factor keeps each segment's slope exactly
+                        let f = new / c.stretch;
+                        for w in &mut c.warp {
+                            w.to *= f;
+                        }
+                        c.stretch = new;
                     } else {
                         c.offset *= ratio;
                         c.len *= ratio;

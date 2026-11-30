@@ -140,7 +140,8 @@ impl Engine {
         let mut c = self.core.lock();
         let bpm = c.project.bpm;
         let a = c.sources.clip_source_audio(&clip, false, bpm).ok_or(EngineError::Msg("audio not loaded".into()))?;
-        Ok((a, clip.source_span(bpm)))
+        let seconds = a.seconds();
+        Ok((a, clip.warped_source_span(bpm, seconds)))
     }
 
     /// The notes `channel` plays over an audio clip, as a melody reference (`span`: seconds of
@@ -533,9 +534,10 @@ pub struct PitchView {
 }
 
 impl PitchView {
-    /// The part of the source the clip plays, seconds (clamped to the audio).
+    /// The part of the source the clip plays, seconds (clamped to the audio) — through the
+    /// clip's warp map, so a sliced or pinned clip analyzes the audio that actually plays.
     pub fn region(&self) -> (f64, f64) {
-        let (a, b) = self.clip.source_span(self.bpm);
+        let (a, b) = self.clip.warped_source_span(self.bpm, self.seconds);
         (a.clamp(0.0, self.seconds), b.clamp(0.0, self.seconds).max(a.clamp(0.0, self.seconds)))
     }
     /// Timeline beat of a source second of this clip (through the clip's warp map: a
@@ -576,7 +578,7 @@ pub fn chords_of_clip(
     let beat_of = |t: f64| clip.start + clip.warped_to(t, dur) / spb - clip.offset;
     let span = (clip.start, clip.start + clip.len);
     let transpose = clip_transpose(clip);
-    let segments = crate::chords::decode(frames, clip.source_span(bpm), beat_of, span, detail, transpose, flats);
+    let segments = crate::chords::decode(frames, clip.warped_source_span(bpm, dur), beat_of, span, detail, transpose, flats);
     crate::chords::ChordAnalysis { clip_id: clip.id, start: span.0, end: span.1, detail, transpose, flats, segments, model }
 }
 

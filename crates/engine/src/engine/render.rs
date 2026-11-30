@@ -22,6 +22,20 @@ impl Engine {
 
     /// Renders `[from, to)` beats (plus `tail` seconds) of the current project to
     /// interleaved stereo at `sample_rate`, independently of the live device.
+    /// Test support: marks a clip's warp render as failed — the failed cache a real
+    /// background failure leaves behind. Not part of the public surface.
+    #[doc(hidden)]
+    pub fn debug_fail_warp_render(&self, clip_id: Id) {
+        let mut c = self.core.lock();
+        let Some(clip) = c.project.clips.iter().find(|x| x.id == clip_id).cloned() else {
+            return;
+        };
+        let bpm = c.project.bpm;
+        if let Some(Err(job)) = c.sources.stretch_request(&clip, false, bpm) {
+            c.sources.put_stretch(job.key, Err("injected failure".into()));
+        }
+    }
+
     pub fn render(&self, from: f64, to: f64, tail: f64, sample_rate: u32) -> Result<Vec<f32>, EngineError> {
         self.render_cancelable(from, to, tail, sample_rate, &AtomicBool::new(false))
     }
@@ -254,6 +268,14 @@ impl Engine {
             let bpm = c.project.bpm;
             for clip in &c.project.clips {
                 if clip.kind == ClipKind::Audio {
+                    // a warp render that already failed (cached) would play unwarped here:
+                    // the bounce refuses instead of exporting the wrong timing silently
+                    if c.sources.warp_render_failed(clip, false, bpm) {
+                        return Err(EngineError::Msg(format!(
+                            "clip {}: its warp markers could not be rendered, so the bounce would not match what you hear — clear the markers or retry the render first",
+                            clip.id
+                        )));
+                    }
                     match c.sources.stretch_request(clip, false, bpm) {
                         Some(Ok(a)) => {
                             map.insert(clip.id, a);

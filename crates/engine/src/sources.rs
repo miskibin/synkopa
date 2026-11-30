@@ -757,6 +757,18 @@ impl SourceStore {
         Some(Err(StretchJob::of(c, ident, pre)))
     }
 
+    /// Whether this clip's warp render sits in the failed cache (its audio would play
+    /// unwarped). Offline paths that cannot fall back honestly (a bounce) refuse instead.
+    pub fn warp_render_failed(&mut self, c: &crate::model::Clip, allow_stale: bool, bpm: f64) -> bool {
+        if !c.warp_active() {
+            return false;
+        }
+        let Some((_, ident)) = self.pre_stretch(c, allow_stale, bpm) else {
+            return false;
+        };
+        self.stretch.failed.contains_key(&stretch_key(c, ident))
+    }
+
     /// Stores a finished (or failed) stretch render.
     pub fn put_stretch(&mut self, key: StretchKey, r: Result<Arc<Audio>, String>) {
         self.stretch.pending.remove(&key);
