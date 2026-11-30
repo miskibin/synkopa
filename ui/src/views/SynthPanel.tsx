@@ -151,7 +151,8 @@ function LayerStrip(props: { ctx: Ctx }) {
   watch(inst, () => refresh(), { defer: true });
   const pick = (id: string) => {
     if (id === inst()) return;
-    commit([chanOp(ch(), { hybrid: { ...ch().hybrid, instrument: id, preset: null } } as Partial<Channel>)], t('b.kp.instCh'));
+    // (the parameters copied out of the store: an op is cloned on its way to the engine)
+    commit([chanOp(ch(), { hybrid: { instrument: id, preset: null, params: { ...ch().hybrid.params } } } as Partial<Channel>)], t('b.kp.instCh'));
   };
   const download = async () => {
     const i = cur(); if (!i || busy() != null) return;
