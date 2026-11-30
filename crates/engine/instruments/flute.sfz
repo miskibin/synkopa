@@ -33,7 +33,7 @@
 <group> lovel=96 hivel=127
 <region> sample=susNV-LDFlute_susNV_C3_v3_1.wav lokey=59 hikey=62 pitch_keycenter=60 volume=6.0 offset=167
 <region> sample=susNV-LDFlute_susNV_E3_v3_1.wav lokey=63 hikey=66 pitch_keycenter=64 volume=6.0 offset=148
-<region> sample=susNV-LDFlute_susNV_A3_v3_1.wav lokey=67 hikey=70 pitch_keycenter=69 offset=58
+<region> sample=susNV-LDFlute_susNV_A3_v3_1.wav lokey=67 hikey=70 pitch_keycenter=69 offset=59
 <region> sample=susNV-LDFlute_susNV_C4_v3_1.wav lokey=71 hikey=74 pitch_keycenter=72 volume=-6.0 offset=219
 <region> sample=susNV-LDFlute_susNV_E4_v3_1.wav lokey=75 hikey=78 pitch_keycenter=76 volume=-3.2 offset=250
 <region> sample=susNV-LDFlute_susNV_A4_v3_1.wav lokey=79 hikey=82 pitch_keycenter=81 volume=2.7 offset=311

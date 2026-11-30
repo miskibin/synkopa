@@ -7,15 +7,15 @@
 
 <global> loop_mode=one_shot amp_veltrack=80 global_volume=5.5
 <group>
-<region> sample=MBira3_pluck_Main_G1_k12_50_100_rr2.wav lokey=43 hikey=43 pitch_keycenter=43 volume=-1.9 tune=-62 offset=3947
-<region> sample=MBira3_pluck_Main_G#1_k11_50_100_rr2.wav lokey=44 hikey=45 pitch_keycenter=44 volume=1.5 tune=-6 offset=2894
-<region> sample=MBira3_pluck_Main_B1_k13_50_100_rr2.wav lokey=46 hikey=48 pitch_keycenter=47 volume=2.8 tune=58 offset=229
+<region> sample=MBira3_pluck_Main_G1_k12_50_100_rr2.wav lokey=43 hikey=43 pitch_keycenter=43 volume=-1.9 tune=-62 offset=3998
+<region> sample=MBira3_pluck_Main_G#1_k11_50_100_rr2.wav lokey=44 hikey=45 pitch_keycenter=44 volume=1.5 tune=-6 offset=4142
+<region> sample=MBira3_pluck_Main_B1_k13_50_100_rr2.wav lokey=46 hikey=48 pitch_keycenter=47 volume=2.8 tune=58 offset=4421
 <region> sample=MBira3_pluck_Main_C#2_k10_50_100_rr2.wav lokey=49 hikey=50 pitch_keycenter=49 volume=-2.1 offset=4689
-<region> sample=MBira3_pluck_Main_D#2_k14_50_100_rr2.wav lokey=51 hikey=52 pitch_keycenter=51 volume=2.6 tune=-34 offset=3323
+<region> sample=MBira3_pluck_Main_D#2_k14_50_100_rr2.wav lokey=51 hikey=52 pitch_keycenter=51 volume=2.6 tune=-34 offset=4380
 <region> sample=MBira3_pluck_Main_F2_k9alt_50_100_rr2.wav lokey=53 hikey=54 pitch_keycenter=53 volume=1.5 tune=-42 offset=4727
 <region> sample=MBira3_pluck_Main_G2_k15_50_100_rr2.wav lokey=55 hikey=56 pitch_keycenter=55 volume=-0.6 tune=-30 offset=4755
 <region> sample=MBira3_pluck_Main_A#2_k8_50_100_rr2.wav lokey=57 hikey=59 pitch_keycenter=58 volume=-3.6 tune=-54 offset=4750
-<region> sample=MBira3_pluck_Main_C#3_k16_50_100_rr2.wav lokey=60 hikey=62 pitch_keycenter=61 volume=-5.3 tune=46 offset=3690
+<region> sample=MBira3_pluck_Main_C#3_k16_50_100_rr2.wav lokey=60 hikey=62 pitch_keycenter=61 volume=-5.3 tune=46 offset=4421
 <region> sample=MBira3_pluck_Main_D#3_k7_50_100_rr2.wav lokey=63 hikey=64 pitch_keycenter=63 volume=-4.5 tune=-48 offset=4766
 <region> sample=MBira3_pluck_Main_F3_k17_50_100_rr2.wav lokey=65 hikey=66 pitch_keycenter=65 volume=0.5 tune=-38 offset=4757
 <region> sample=MBira3_pluck_Main_G3_k6_50_100_rr2.wav lokey=67 hikey=68 pitch_keycenter=67 volume=-6.0 tune=-16 offset=4771
