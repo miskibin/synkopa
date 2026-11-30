@@ -131,11 +131,20 @@ export function SongPos() {
 export function PosReadout() {
   let el!: HTMLSpanElement;
   let last = '';
+  // the song's tempo map as plain sorted points, rebuilt only when the project's tempo changes
+  // (a new object then): the frame task below skips all work while neither it nor the position moved
+  const tempo = createMemo(() => ({ bpm: S.project.bpm, pts: (S.project.tempoPoints ?? []).map(p => ({ beat: p.beat, bpm: p.bpm, ramp: p.ramp })).sort((a, b) => a.beat - b.beat) }));
+  let lastAt = NaN, lastPat: number | null = null, lastTempo: unknown = null;
+  const seconds = (at: number, pat: number | null) => { const m = tempo(); return exportSeconds(0, at, m.bpm, 0, pat != null ? undefined : m.pts); };
   onMount(() => onCleanup(addFrameTask(() => {
-    const w = position();
-    const s = !prefs().clockTime ? fmtClock(w.at, readoutMap(w.pat))
+    const w = position(), time = prefs().clockTime;
+    if (time) {
+      if (w.at === lastAt && w.pat === lastPat && tempo() === lastTempo) return;
+      lastAt = w.at; lastPat = w.pat; lastTempo = tempo();
+    } else lastAt = NaN; // back to seconds later: write them again
+    const s = !time ? fmtClock(w.at, readoutMap(w.pat))
       : w.at < 0 ? fmtClock(w.at)
-      : fmtTime(exportSeconds(0, w.at, S.project.bpm, 0, w.pat != null ? undefined : S.project.tempoPoints));
+      : fmtTime(seconds(w.at, w.pat));
     if (s !== last) { last = s; el.textContent = s; }
   })));
   return <span ref={el} class="clock" role="button" tabindex={0} title={t(prefs().clockTime ? 'a.tb.clockTimeTip' : 'a.tb.clockTip')}

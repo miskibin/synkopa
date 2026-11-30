@@ -552,6 +552,9 @@ function SelLight(props: { c: Channel }) {
   const on = () => isChannelSelected(props.c.id);
   const down = (e: PointerEvent) => {
     if (e.button !== 0) return;
+    // the rack takes the keyboard (arrows, clipboard) like a click anywhere else in it: the
+    // window's own focus handler does not see this press
+    (e.currentTarget as HTMLElement).closest<HTMLElement>('.patwin')?.focus({ preventScroll: true });
     e.preventDefault(); e.stopPropagation();
     if (e.shiftKey) return (e.ctrlKey || e.metaKey) ? toggleChannelSelected(props.c.id) : selectChannelRange(props.c.id);
     if (e.ctrlKey || e.metaKey) return toggleChannelSelected(props.c.id);

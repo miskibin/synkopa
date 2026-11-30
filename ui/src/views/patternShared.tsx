@@ -231,7 +231,8 @@ export function addChannelMenu(x: number, y: number) {
     // right away. Samples dragged onto the rack in bulk do not: that would be a stack of windows.
     if (U.selCh != null && U.selCh !== before) toggleChannelWindow(U.selCh);
   };
-  const items = instrumentItems(add, f => void addSamplerFiles(f ? [f] : null));
+  // one sample picked from the menu (library or file dialog) opens like any instrument; several files do not
+  const items = instrumentItems(add, f => void addSamplerFiles(f ? [f] : null).then(n => { if (n === 1 && U.selCh != null) toggleChannelWindow(U.selCh); }));
   const h = Math.min(window.innerHeight - 20, 80 + items.length * 26);
   openMenu(x, Math.min(y, window.innerHeight - h - 8), items, h);
 }

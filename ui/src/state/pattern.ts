@@ -652,13 +652,14 @@ export function addSampler(sourceId: Id, root?: number, index?: number) {
  * root key), or with nothing given the files picked in the dialog. Resolve the insertion index
  * after import so it follows its anchor if the rack order changes while loading the files.
  */
-export async function addSamplerFiles(files?: SampleFile[] | null, index?: () => number | undefined) {
+/** How many sampler channels were added (0 when cancelled or failed). */
+export async function addSamplerFiles(files?: SampleFile[] | null, index?: () => number | undefined): Promise<number> {
   try {
     const list: SampleFile[] | undefined = files ?? (await be().pickAudioFiles())?.map(path => ({ path }));
-    if (!list?.length) return;
+    if (!list?.length) return 0;
     const ids = await importSources(list);
     const at = index?.();
-    if (ids.length === 1) { addSampler(ids[0], list[0]?.root, at); return; }
+    if (ids.length === 1) { const n = channels().length; addSampler(ids[0], list[0]?.root, at); return channels().length - n; }
     // several files dropped at once are one edit: one Ctrl+Z takes them all back
     const colors = channels().map(c => c.color); // each new channel its own colour, not all the next free one
     const made = ids.flatMap((id, k) => {
@@ -667,11 +668,12 @@ export async function addSamplerFiles(files?: SampleFile[] | null, index?: () =>
       const color = nextChannelColor(colors); colors.push(color);
       return [{ ...samplerChannel(allocId(), s, list[k]?.root ?? clipRoot), color }];
     });
-    if (!made.length) return;
+    if (!made.length) return 0;
     commit(made.map((c, k) => chanOp(c, {}, at != null ? at + k : undefined)), t('b.st.addSampler'));
     selectChannel(made[made.length - 1].id);
     say(t('b.st.samplersSay', { n: made.length }));
-  } catch (e) { say(t('b.st.samplerErr', { err: String(e) })); }
+    return made.length;
+  } catch (e) { say(t('b.st.samplerErr', { err: String(e) })); return 0; }
 }
 export async function cloneChannel(c: Channel) {
   // a plugin's sound lives in its running instance until the project is saved: the copy starts from that
