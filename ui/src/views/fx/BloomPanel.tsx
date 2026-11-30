@@ -11,7 +11,7 @@ import { NOTE_NAMES } from '../../lib/pitch';
 import { knobVal, paramDefs, pFmt, pNorm } from '../../lib/presets';
 import { bloomEff, bloomKey } from '../../lib/bloom';
 import * as A from '../../state/actions';
-import { autoDisplay, autoTweak, autoWheel, isAutomated, paramMenu } from '../../state/automation';
+import { autoDisplay, autoTweak, autoWheel, captureArmed, isAutomated, noteManualTweak, paramMenu, type Tweak } from '../../state/automation';
 import { commit, Gesture } from '../../state/edit';
 import { findFx, plain, S } from '../../state/store';
 import { openMenu, say } from '../../state/ui';
@@ -49,13 +49,19 @@ function wheelNorm(e: WheelEvent, fxId: Id, p: ParamDef, label: string) {
   say(label + ' ' + pFmt(p, knobVal(p, n)));
 }
 
+/** Arrow keys step a value (Shift: bigger steps), through the same automation-aware path as the
+ *  wheel: they record while automation recording is armed and take over from a playing envelope. */
+function stepNorm(fxId: Id, p: ParamDef, label: string, d: number, big: boolean) {
+  const n = clamp(pNorm(p, valOf(fxId, p)) + d * (big ? 0.1 : 0.01), 0, 1);
+  autoWheel(target(fxId, p.id), 'blk' + fxId + p.id, label, n, m => { const op = put(fxId, { [p.id]: knobVal(p, m) }); return op ? [op] : null; });
+  say(label + ' ' + pFmt(p, knobVal(p, n)));
+}
+
 function keyNorm(e: KeyboardEvent, fxId: Id, p: ParamDef, label: string) {
   const d = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -1 : 0;
   if (!d) return;
   e.preventDefault();
-  const v = knobVal(p, clamp(pNorm(p, valOf(fxId, p)) + d * (e.shiftKey ? 0.1 : 0.01), 0, 1));
-  const op = put(fxId, { [p.id]: v }); if (op) commit([op], label);
-  say(label + ' ' + pFmt(p, v));
+  stepNorm(fxId, p, label, d, e.shiftKey);
 }
 
 const reset = (fxId: Id, p: ParamDef, label: string) => { const op = put(fxId, { [p.id]: p.def }); if (op) commit([op], label); };
@@ -171,19 +177,40 @@ function StageHead(props: { fx: Fx; id: string; name: TranslationKey; color: str
  *  ribbons beside it. All four are bipolar: the centre is the preset as designed. */
 function Macros(props: { fx: Fx }) {
   let pad!: HTMLDivElement;
-  const val = (id: string) => cur(props.fx.id)?.params[id] ?? 0;
+  // what plays: an automation envelope's value while one drives the macro
+  const val = (id: string) => autoDisplay(target(props.fx.id, id)) ?? cur(props.fx.id)?.params[id] ?? 0;
   const padDown = (e: PointerEvent) => {
     if (e.button !== 0) return; e.preventDefault();
+    pad.focus();
     if (dblCheck('blpad' + props.fx.id)) { const op = put(props.fx.id, { motion: 0, density: 0 }); if (op) commit([op], t('c.fx.bl.pad')); return; }
-    const g = new Gesture(t('c.fx.bl.pad')), r = pad.getBoundingClientRect();
+    const r = pad.getBoundingClientRect(), label = t('c.fx.bl.pad');
+    // armed: each axis records its own envelope; otherwise one undo step moves both, and both
+    // take over from any automation playing on them
+    let caps: [Tweak, Tweak] | null = null, g: Gesture | null = null;
+    if (captureArmed()) caps = [autoTweak(target(props.fx.id, 'motion'), t('c.fx.bl.mMotion'), () => null), autoTweak(target(props.fx.id, 'density'), t('c.fx.bl.mDensity'), () => null)];
+    else {
+      noteManualTweak(target(props.fx.id, 'motion'));
+      noteManualTweak(target(props.fx.id, 'density'));
+      g = new Gesture(label);
+    }
     const at = (ev: PointerEvent) => {
       const m = Math.round(clamp(((ev.clientX - r.left) / r.width) * 200 - 100, -100, 100));
       const d = Math.round(clamp((1 - (ev.clientY - r.top) / r.height) * 200 - 100, -100, 100));
-      const op = put(props.fx.id, { motion: m, density: d }); if (op) g.update([op]);
+      if (caps) { caps[0].move((m + 100) / 200); caps[1].move((d + 100) / 200); }
+      else { const op = put(props.fx.id, { motion: m, density: d }); if (op) g!.update([op]); }
       say(t('c.fx.bl.padSay', { m, d }));
     };
-    at(e); track(at, () => g.end(), 'grabbing');
+    at(e); track(at, () => { caps?.forEach(c => c.end()); g?.end(); }, 'grabbing');
   };
+  // ←/→ Motion, ↑/↓ Density (Shift: bigger steps)
+  const padKey = (e: KeyboardEvent) => {
+    const id = e.key === 'ArrowLeft' || e.key === 'ArrowRight' ? 'motion' : e.key === 'ArrowUp' || e.key === 'ArrowDown' ? 'density' : null;
+    if (!id) return;
+    e.preventDefault();
+    const p = defOf(props.fx, id); if (!p) return;
+    stepNorm(props.fx.id, p, t(id === 'motion' ? 'c.fx.bl.mMotion' : 'c.fx.bl.mDensity'), e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : -1, e.shiftKey);
+  };
+  const sgn = (v: number) => (v > 0 ? '+' : '') + Math.round(v);
   const Ribbon = (rp: { id: string; label: TranslationKey; lo: TranslationKey; hi: TranslationKey }) => {
     let el!: HTMLDivElement;
     const p = () => defOf(props.fx, rp.id)!;
@@ -213,11 +240,20 @@ function Macros(props: { fx: Fx }) {
     <div class="bl-macros">
       <div class="bl-padwrap">
         <span class="bl-rlab">{t('c.fx.bl.mMotion')} · {t('c.fx.bl.mDensity')}</span>
-        <div class="bl-pad" ref={pad} onPointerDown={padDown} data-bloom-pad role="group" aria-label={t('c.fx.bl.pad')} title={t('c.fx.bl.padTip')}>
+        <div class="bl-pad" ref={pad} onPointerDown={padDown} onKeyDown={padKey} data-bloom-pad tabindex={0} role="slider" aria-label={t('c.fx.bl.pad')}
+          aria-valuemin={-100} aria-valuemax={100} aria-valuenow={Math.round(val('motion'))} aria-valuetext={t('c.fx.bl.padSay', { m: sgn(val('motion')), d: sgn(val('density')) })} title={t('c.fx.bl.padTip')}
+          onContextMenu={e => {
+            e.preventDefault();
+            const { clientX: x, clientY: y } = e;
+            // two macros on one surface: pick which one to automate or reset
+            const item = (id: 'motion' | 'density', key: TranslationKey) => ({ t: 'item' as const, label: t(key) + '…',
+              act: () => queueMicrotask(() => paramMenu(x, y, target(props.fx.id, id), () => { const p = defOf(props.fx, id); if (p) reset(props.fx.id, p, t(key)); }, FXMETA.bloom.color)) });
+            openMenu(x, y, [{ t: 'title', label: t('c.fx.bl.pad') }, item('motion', 'c.fx.bl.mMotion'), item('density', 'c.fx.bl.mDensity')], 180);
+          }}>
           <i class="bl-puck" style={{ left: (val('motion') + 100) / 2 + '%', top: (100 - val('density')) / 2 + '%' }} />
           <span class="bl-pc tl">{t('c.fx.end.dense')}</span><span class="bl-pc bl">{t('c.fx.end.sparse')}</span>
           <span class="bl-pc br">{t('c.fx.end.moving')} →</span>
-          <span class="bl-padval">{(val('motion') > 0 ? '+' : '') + Math.round(val('motion'))} · {(val('density') > 0 ? '+' : '') + Math.round(val('density'))}</span>
+          <span class="bl-padval">{sgn(val('motion'))} · {sgn(val('density'))}</span>
         </div>
       </div>
       <Ribbon id="pitch" label="c.fx.bl.mPitch" lo="c.fx.end.plain" hi="c.fx.end.harmonic" />
@@ -273,6 +309,7 @@ export function BloomPanel(props: { fx: Fx }): JSX.Element {
                 <Field fx={fx()} id="gpspray" label="c.fx.bl.fPspray" />
                 <Field fx={fx()} id="grev" label="c.fx.bl.fRev" />
                 <Field fx={fx()} id="gfb" label="c.fx.bl.fFb" />
+                <Field fx={fx()} id="gpan" label="c.fx.bl.fPan" />
               </div>
             </div>
           </section>

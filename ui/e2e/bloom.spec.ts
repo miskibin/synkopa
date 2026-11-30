@@ -47,6 +47,15 @@ test('add Bloom from the picker, move a macro, drag the spray, change preset', a
   await app.mouse.up();
   await pollEngine(app, s => ins(1)(s).fx[n0].params.density).toBeGreaterThan(40);
   await pollEngine(app, s => ins(1)(s).fx[n0].params.motion).toBeGreaterThan(40);
+  // and from the keyboard: ←/→ Motion, ↑/↓ Density
+  const m0 = ins(1)(await engine(app)).fx[n0].params.motion, d0 = ins(1)(await engine(app)).fx[n0].params.density;
+  await pad.focus();
+  await app.keyboard.press('Shift+ArrowLeft');
+  await app.keyboard.press('Shift+ArrowDown');
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.motion).toBeLessThan(m0 - 10);
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.density).toBeLessThan(d0 - 10);
+  await expect(pad).toHaveAttribute('aria-valuetext', /Motion .* Density/);
+  await expect(win.locator('.bl-field[data-param="gpan"]')).toBeVisible();
 
   // a scrub field: drag up = more (Spray)
   const size = win.locator(".bl-field[data-param=\"gspray\"]");
@@ -77,4 +86,27 @@ test('add Bloom from the picker, move a macro, drag the spray, change preset', a
   await pollEngine(app, s => ins(1)(s).fx[n0].preset).toBe(1);
   await pollEngine(app, s => ins(1)(s).fx[n0].params.sdamp).toBe(4500);
   if (process.env.BLOOM_SHOT2) await win.screenshot({ path: process.env.BLOOM_SHOT2 });
+});
+
+test('in a small window every Bloom control stays reachable', async ({ app }) => {
+  await app.setViewportSize({ width: 900, height: 900 });
+  await app.locator('.strip[data-ins="1"] .nmrow').click();
+  await app.getByText('Add effect', { exact: true }).click();
+  const search = app.getByPlaceholder('Search for an effect, plugin or tool…');
+  await search.fill('bloom');
+  await search.press('Enter');
+  const id = ins(1)(await engine(app)).fx.at(-1)!.id;
+  const win = app.locator(`[data-fxwin="${id}"]`);
+  await expect(win).toBeVisible();
+  // the Pulse on, so the bottom strip is at its widest
+  await win.locator('[data-param="lrate"]').click();
+  await app.getByText('1/4', { exact: true }).last().click();
+  await pollEngine(app, s => ins(1)(s).fx.at(-1)!.params.lrate).toBe(3);
+  const wb = (await win.boundingBox())!;
+  for (const p of ['route', 'duck', 'highcut', 'ldepth', 'drive', 'sdamp']) {
+    const b = (await win.locator(`[data-param="${p}"]`).first().boundingBox())!;
+    expect(b.x + b.width, p).toBeLessThanOrEqual(wb.x + wb.width + 0.5);
+    expect(b.y + b.height, p).toBeLessThanOrEqual(wb.y + wb.height + 0.5);
+  }
+  if (process.env.BLOOM_SHOT3) await win.screenshot({ path: process.env.BLOOM_SHOT3 });
 });

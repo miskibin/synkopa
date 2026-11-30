@@ -2010,19 +2010,16 @@ pub fn param_block(fx: &Fx) -> ParamBlock {
     pb
 }
 
-/// [`param_block`] with what the song decides filled in: Bloom's "Song" key and scale become
-/// the project's (`Project::key`, `Project::scale`), or [`crate::dsp::bloom::NO_SONG_KEY`]
-/// when the song has no key. The engine sends this one; it is re-sent when the key changes.
+/// [`param_block`] with what the song decides: Bloom gets the project's key and scale
+/// (`Project::key`, `Project::scale`) in slots after its parameters, which its "Song" choice
+/// reads. The raw choices stay as they are, so automation of them still resolves Song. The
+/// engine sends this one; it is re-sent when the key changes.
 pub fn param_block_in(fx: &Fx, key: Option<u8>, scale: u32) -> ParamBlock {
     let mut pb = param_block(fx);
     if fx.kind == FxKind::Bloom {
-        use crate::dsp::bloom::{idx, NO_SONG_KEY};
-        if pb.values[idx::R_KEY] < 0.5 {
-            pb.values[idx::R_KEY] = key.map_or(NO_SONG_KEY, |k| k.min(11) as f32 + 1.0);
-        }
-        if pb.values[idx::R_SCALE] < 0.5 {
-            pb.values[idx::R_SCALE] = scale.min(4) as f32 + 1.0;
-        }
+        use crate::dsp::bloom::idx;
+        pb.values[idx::SONG_KEY] = key.map_or(0.0, |k| k.min(11) as f32 + 1.0);
+        pb.values[idx::SONG_SCALE] = scale.min(4) as f32 + 1.0;
     }
     pb
 }

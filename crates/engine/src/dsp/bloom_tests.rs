@@ -199,6 +199,9 @@ fn voicings_follow_key_and_scale() {
 #[test]
 fn partials_morph_from_string_to_bell_to_bar() {
     assert!((partial_ratio(1, 0.0) - 2.0).abs() < 1e-5, "a flexible string is harmonic");
+    for h in [0.0, 0.2, 0.4, 0.6, 0.9, 1.0] {
+        assert!((partial_ratio(0, h) - 1.0).abs() < 1e-6, "the fundamental stays on the note at {h}");
+    }
     assert!(partial_ratio(3, 0.4) > 4.05, "a stiff string's partials are stretched");
     assert!((partial_ratio(1, 0.75) - 1.2).abs() < 1e-4, "bell: minor-third tierce");
     assert!((partial_ratio(1, 1.0) - 2.756).abs() < 1e-3, "free bar");
@@ -222,6 +225,41 @@ fn song_key_is_resolved_by_the_engine() {
     fx2.params.insert("rscale".into(), 4.0); // major pentatonic
     let e = effective(&crate::catalog::param_block_in(&fx2, Some(9), 2).values);
     assert_eq!((e.r_key, e.r_scale), (2, 3), "a chosen key wins over the song's");
+    // automation writes the raw choice into the block on the audio thread: Song still resolves
+    let mut pb = crate::catalog::param_block_in(&fx2, Some(9), 2);
+    pb.values[idx::R_KEY] = 0.0;
+    pb.values[idx::R_SCALE] = 0.0;
+    let e = effective(&pb.values);
+    assert_eq!((e.r_key, e.r_scale), (9, 2), "automated back to Song → A minor");
+}
+
+/// A reverse grain pitched up two octaves runs away from the write head while the head runs
+/// on: over its whole life it must stay inside the ring (never read audio being overwritten).
+#[test]
+fn long_reverse_grains_never_read_overwritten_audio() {
+    let sr = 48_000.0;
+    let e = effective(&values(&[("gsize", 800.0), ("gpitch", 24.0), ("gpmode", 3.0), ("gpspray", 0.0), ("grev", 100.0), ("gspray", 4.0)]));
+    let mut g = Grains::new();
+    g.prepare(sr);
+    let ring = (g.mask + 1) as f64;
+    // a full record
+    for i in 0..g.mask + 1000 {
+        g.record([(i as f32 * 0.01).sin(), 0.0], 0.0);
+    }
+    let mut checked = 0;
+    for _ in 0..400 {
+        g.voices = [Grain::default(); MAX_GRAINS];
+        g.spawn(&e, sr, 1.0, 0.0);
+        for v in g.voices.iter().filter(|v| v.on) {
+            assert!(v.step < 0.0, "reverse");
+            let back = g.w as f64 - v.pos;
+            // the head moves len samples while the grain moves |step| · len the other way
+            let worst = back + (v.step.abs() + 1.0) * v.len as f64;
+            assert!(worst < ring, "grain reaches {worst:.0} samples back, ring {ring}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 100, "grains spawned: {checked}");
 }
 
 /// +24 st reads a ¼-band copy of the record: an 8 kHz and a 12 kHz tone would land above
@@ -386,9 +424,21 @@ fn shimmer_loop_decays_at_max_feedback() {
 fn output_does_not_depend_on_block_size() {
     let sr = 48_000.0;
     let x = chords(sr, 3.0);
-    let v = values(&[("rmix", 50.0), ("gsync", 2.0), ("smix", 50.0), ("samt", 60.0)]);
+    // the Pulse sweeping the colour filter too, and block sizes off the 8- and 32-sample clocks
+    let v = values(&[
+        ("rmix", 50.0),
+        ("gsync", 2.0),
+        ("smix", 50.0),
+        ("samt", 60.0),
+        ("lrate", 2.0),
+        ("ldepth", 80.0),
+        ("ltarget", 0.0),
+        ("fcut", 6000.0),
+        ("fres", 40.0),
+        ("drive", 30.0),
+    ]);
     let (base, _) = run_with(v, &x, &x, sr, 32);
-    for block in [128, 512, 2048] {
+    for block in [33, 100, 128, 512, 2048] {
         let (y, _) = run_with(v, &x, &x, sr, block);
         let diff = base.iter().zip(&y).fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
         assert!(db(diff) < -90.0, "block {block}: residual {:.1} dBFS", db(diff));
@@ -513,4 +563,33 @@ fn pulse_pumps_and_sweeps_on_the_beat() {
     let top: Vec<f32> = y.iter().map(|&v| hp.iter_mut().fold(v, |a, f| f.tick(a))).collect();
     let d = env(&top, true);
     assert!(d > 10.0, "square filter sweep: top end {d:.1} dB higher while the pulse is up");
+}
+
+/// Colour edits glide: switching drive, cutoff and the cuts mid-signal leaves no step.
+#[test]
+fn colour_changes_do_not_click() {
+    let sr = 48_000.0;
+    let n = (sr * 1.0) as usize;
+    let x = sine(220.0, 0.5, sr, n);
+    let base = [("gmix", 0.0), ("rmix", 0.0), ("smix", 0.0), ("lowcut", 20.0), ("drive", 0.0), ("fcut", 20000.0)];
+    let mut p = Bloom::default();
+    p.prepare(sr, 64);
+    p.set_params(&ParamBlock { values: values(&base), ..Default::default() });
+    let (mut l, mut r) = (x.clone(), x.clone());
+    let ctx = ProcessCtx { sample_rate: sr, bpm: 120.0, beat: 0.0, playing: true };
+    let half = n / 2;
+    p.process(&mut l[..half], &mut r[..half], &ctx);
+    let jump = [("gmix", 0.0), ("rmix", 0.0), ("smix", 0.0), ("lowcut", 400.0), ("drive", 100.0), ("fcut", 300.0), ("fres", 80.0)];
+    p.set_params(&ParamBlock { values: values(&jump), ..Default::default() });
+    p.process(&mut l[half..], &mut r[half..], &ctx);
+    // a click is a broadband step: above 6 kHz the edit adds nothing over the settled sound
+    // (a 220 Hz sine, driven to at most its 27th harmonic, keeps little there)
+    let mut hp = [Biquad::default(); 4];
+    for f in &mut hp {
+        f.set(sr, 6000.0, std::f32::consts::FRAC_1_SQRT_2, true);
+    }
+    let top: Vec<f32> = l.iter().map(|&v| hp.iter_mut().fold(v, |a, f| f.tick(a))).collect();
+    let settled = peak(&top[half - 4000..half]).max(peak(&top[n - 4000..]));
+    let glide = peak(&top[half..half + 4000]);
+    assert!(db(glide) < db(settled).max(-70.0) + 6.0, "edit: {:.1} dBFS above 6 kHz vs settled {:.1}", db(glide), db(settled));
 }

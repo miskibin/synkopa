@@ -96,6 +96,13 @@ pub mod idx {
     pub const F_RES: usize = 40;
     pub const DRIVE: usize = 41;
     pub const COUNT: usize = 42;
+    /// Not parameters: the song's key (1..=12 = C..B, 0 = the song has no key) and scale
+    /// (1..=5), written by `catalog::param_block_in`. `R_KEY`/`R_SCALE` at 0 (Song) read these,
+    /// so automation that moves the raw slots still resolves Song.
+    pub const SONG_KEY: usize = 42;
+    pub const SONG_SCALE: usize = 43;
+    /// Slots the processor reads.
+    pub const RAW: usize = 44;
 }
 
 pub const ROUTES: [&str; 3] = ["Serial", "Modal", "Parallel"];
@@ -115,10 +122,6 @@ pub const VOICINGS: [&str; 3] = ["Fifths", "Triad", "Scale"];
 pub const S_PITCHES: [&str; 7] = ["+12", "+7", "−12", "+24", "±12", "Detune", "Rev +12"];
 pub const S_SYNCS: [&str; 7] = ["Free", "1/16", "1/8", "1/8.", "1/4", "1/4.", "1/2"];
 const S_SYNC_BEATS: [f64; 7] = [0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0];
-
-/// Value the engine writes into the `R_KEY` slot when the effect follows the song and the song
-/// has no key: the bank is tuned to C, the scale is chromatic (see `catalog::param_block_in`).
-pub const NO_SONG_KEY: f32 = -1.0;
 
 /// Meter slots (see docs/architecture.md).
 pub mod meter {
@@ -221,8 +224,9 @@ pub fn effective(v: &[f32]) -> Eff {
     // Density doubles the synced rate per half of its travel, in whole steps (1/16 → 1/32)
     let beats = if sync == 0 { 0.0 } else { G_SYNC_BEATS[sync] / 2f64.powi((d * 2.0).round() as i32) };
     let ssync = (at(idx::S_SYNC).round() as usize).min(S_SYNC_BEATS.len() - 1);
-    let key = at(idx::R_KEY);
-    let scale = at(idx::R_SCALE).round() as i32;
+    // Song (0) takes the song's key and scale from the engine's slots
+    let key = if at(idx::R_KEY) < 0.5 { at(idx::SONG_KEY) } else { at(idx::R_KEY) };
+    let scale = (if at(idx::R_SCALE) < 0.5 { at(idx::SONG_SCALE) } else { at(idx::R_SCALE) }).round() as i32;
     Eff {
         route: (at(idx::ROUTE).round() as i32).clamp(0, 2) as u8,
         g_mix: c01(pc(idx::G_MIX)),
@@ -238,9 +242,9 @@ pub fn effective(v: &[f32]) -> Eff {
         g_fb: (pc(idx::G_FB) + 0.3 * d).clamp(0.0, 0.8),
         g_hold: at(idx::G_HOLD) >= 0.5,
         r_mix: c01(pc(idx::R_MIX)),
-        // 0 = song (resolved by the engine to 1..=12, or NO_SONG_KEY), 1..=12 = C..B
+        // 1..=12 = C..B; 0 here = no key at all (Song, and the song has none): C, chromatic
         r_key: if key < 0.5 { -1 } else { (key.round() as i32 - 1).clamp(0, 11) as i8 },
-        r_scale: if scale <= 0 { 0 } else { (scale - 1).clamp(0, 4) as u8 },
+        r_scale: if key < 0.5 || scale <= 0 { 0 } else { (scale - 1).clamp(0, 4) as u8 },
         r_voice: (at(idx::R_VOICE).round() as i32).clamp(0, 2) as u8,
         r_decay: (at(idx::R_DECAY) * 3f32.powf(d)).clamp(0.02, 12.0),
         r_bright: c01(pc(idx::R_BRIGHT) + 0.3 * p),
@@ -631,8 +635,15 @@ impl Grains {
         // a forward grain faster than the head would catch it: start far enough back
         let travel = ratio * len as f64;
         let min_back = guard + if reverse { 0.0 } else { (ratio - head_speed).max(0.0) * len as f64 };
-        let valid = (self.hist.min(self.mask as u64 - 64)) as f64;
-        let max_back = valid - guard - if reverse { travel } else { 0.0 };
+        // two limits over the grain's life: it must not read before the record began (the
+        // history grows with the head, so only its own travel counts), and it must stay behind
+        // the head by less than the ring, or it reads audio being overwritten
+        let ring = (self.mask as u64 - 64) as f64;
+        let valid = (self.hist as f64).min(ring);
+        let head = head_speed * len as f64;
+        let by_hist = valid - guard - if reverse { travel } else { 0.0 };
+        let by_ring = ring - guard - if reverse { travel + head } else { (head - travel).max(0.0) };
+        let max_back = by_hist.min(by_ring);
         if max_back <= min_back {
             return;
         }
@@ -774,7 +785,8 @@ pub fn partial_ratio(j: usize, inharm: f32) -> f32 {
     const BELL: [f32; 4] = [1.0, 1.2, 1.5, 2.0];
     const BAR: [f32; 4] = [1.0, 2.756, 5.404, 8.933];
     let k = (j + 1) as f32;
-    let string = |b: f32| k * (1.0 + b * k * k).sqrt();
+    // stiff string, normalized so the fundamental stays on the note
+    let string = |b: f32| k * ((1.0 + b * k * k) / (1.0 + b)).sqrt();
     let h = inharm.clamp(0.0, 1.0);
     if h <= 0.4 {
         string(0.015 * (h / 0.4).powi(2))
@@ -1314,7 +1326,7 @@ fn safety(x: f32) -> f32 {
 
 pub struct Bloom {
     sr: f32,
-    raw: [f32; idx::COUNT],
+    raw: [f32; idx::RAW],
     e: Eff,
     grains: Grains,
     res: Resonate,
@@ -1351,11 +1363,21 @@ pub struct Bloom {
     f_ic: [[f32; 2]; 2],
     f_g: f32,
     f_k: f32,
+    /// Smoothed colour: cutoff (log2 Hz), resonance, drive, and the low/high cuts (Hz).
+    c_cut: f32,
+    c_res: f32,
+    c_drive: f32,
+    c_lc: f32,
+    c_hc: f32,
+    /// Sample clock of the filter's coefficient refresh (independent of block boundaries).
+    f_clk: u32,
+    /// How far the filter is engaged, 0..1.
+    f_on: f32,
 }
 
 impl Default for Bloom {
     fn default() -> Self {
-        let mut raw = [0.0; idx::COUNT];
+        let mut raw = [0.0; idx::RAW];
         raw[idx::G_SIZE] = 120.0;
         raw[idx::G_DENS] = 12.0;
         raw[idx::R_DECAY] = 1.5;
@@ -1398,6 +1420,13 @@ impl Default for Bloom {
             f_ic: [[0.0; 2]; 2],
             f_g: 1.0,
             f_k: 2.0,
+            c_cut: e.f_cut.log2(),
+            c_res: e.f_res,
+            c_drive: e.drive,
+            c_lc: e.lowcut,
+            c_hc: e.highcut,
+            f_clk: 0,
+            f_on: 0.0,
         }
     }
 }
@@ -1430,13 +1459,21 @@ impl Bloom {
             self.res.control(sr, CTRL, e.r_decay, e.r_inharm);
         }
         self.shim.control(&e, sr);
-        if self.cut_set != (e.lowcut, e.highcut) {
-            self.cut_set = (e.lowcut, e.highcut);
+        // the cuts glide to a new setting (in octaves, about 20 ms) instead of jumping
+        let ca = smooth_coef(sr, 0.02, CTRL as f32);
+        let glide = |c: &mut f32, t: f32| {
+            let next = (c.log2() + (t.log2() - c.log2()) * ca).exp2();
+            *c = if (next / t - 1.0).abs() < 1e-4 { t } else { next };
+        };
+        glide(&mut self.c_lc, e.lowcut);
+        glide(&mut self.c_hc, e.highcut);
+        if self.cut_set != (self.c_lc, self.c_hc) {
+            self.cut_set = (self.c_lc, self.c_hc);
             for f in &mut self.lc {
-                f.set(sr, e.lowcut, std::f32::consts::FRAC_1_SQRT_2, true);
+                f.set(sr, self.c_lc, std::f32::consts::FRAC_1_SQRT_2, true);
             }
             for f in &mut self.hc {
-                f.set(sr, e.highcut, std::f32::consts::FRAC_1_SQRT_2, false);
+                f.set(sr, self.c_hc, std::f32::consts::FRAC_1_SQRT_2, false);
             }
         }
         // drift: a slow random walk, new target about every 2 s
@@ -1563,16 +1600,32 @@ impl Bloom {
 
     /// The wet path's colour: a resonant low-pass (moved by the Pulse on Filter), then drive.
     #[inline]
-    fn color(&mut self, x: [f32; 2], i: usize) -> [f32; 2] {
-        let e = &self.e;
+    fn color(&mut self, x: [f32; 2]) -> [f32; 2] {
+        let e = self.e;
+        // cutoff, resonance and drive glide (about 20 ms) so edits and automation never click
+        let a = smooth_coef(self.sr, 0.02, 1.0);
+        self.c_cut += (e.f_cut.log2() - self.c_cut) * a;
+        self.c_res += (e.f_res - self.c_res) * a;
+        self.c_drive += (e.drive - self.c_drive) * a;
+        if e.drive == 0.0 && self.c_drive < 1e-5 {
+            self.c_drive = 0.0;
+        }
         let swept = e.l_beats > 0.0 && e.l_depth > 0.0 && e.l_target == 0;
+        let cut = self.c_cut.exp2();
+        let clk = self.f_clk;
+        self.f_clk = (clk + 1) & 7;
         let mut y = x;
-        if e.f_cut < 19_900.0 || swept {
-            if i.is_multiple_of(8) {
-                let f = if swept { e.f_cut * 2f32.powf(-4.0 * e.l_depth * (1.0 - self.l_u)) } else { e.f_cut };
+        // the filter fades in (10 ms) when it engages and out when it opens fully, so its
+        // state starting from rest never steps the output
+        let want = cut < 19_900.0 || swept;
+        if want || self.f_on > 0.0 {
+            let fade = 1.0 / (0.01 * self.sr);
+            self.f_on = if want { (self.f_on + fade).min(1.0) } else { (self.f_on - fade).max(0.0) };
+            if clk == 0 || self.f_on <= fade {
+                let f = if swept { cut * 2f32.powf(-4.0 * e.l_depth * (1.0 - self.l_u)) } else { cut };
                 self.f_g = (PI * (f / self.sr).clamp(1e-4, 0.45)).tan();
                 // Q from 0.5 (no peak) to about 12
-                self.f_k = 2.0 - 1.92 * e.f_res;
+                self.f_k = 2.0 - 1.92 * self.c_res;
             }
             let (g, k) = (self.f_g, self.f_k);
             let a1 = 1.0 / (1.0 + g * (g + k));
@@ -1585,14 +1638,18 @@ impl Bloom {
                 let v2 = *ic2 + a2 * *ic1 + a3 * v3;
                 *ic1 = flush(2.0 * v1 - *ic1);
                 *ic2 = flush(2.0 * v2 - *ic2);
-                *v = v2;
+                *v += (v2 - *v) * self.f_on;
+            }
+            if self.f_on == 0.0 {
+                self.f_ic = [[0.0; 2]; 2];
             }
         }
-        if e.drive > 0.0 {
+        let d = self.c_drive;
+        if d > 0.0 {
             // unity for small signals, rounding the loud ones; the leveler restores the level
-            let g = 1.0 + 7.0 * e.drive;
+            let g = 1.0 + 7.0 * d;
             for v in &mut y {
-                *v = saturate_tanh(*v * g) / g * (1.0 + e.drive);
+                *v = saturate_tanh(*v * g) / g * (1.0 + d);
             }
         }
         y
@@ -1616,7 +1673,7 @@ impl Processor for Bloom {
     }
 
     fn set_params(&mut self, p: &ParamBlock) {
-        self.raw.copy_from_slice(&p.values[..idx::COUNT]);
+        self.raw.copy_from_slice(&p.values[..idx::RAW]);
         let e = effective(&self.raw);
         let retune = !self.res.planned
             || (e.r_key, e.r_scale, e.r_voice) != (self.e.r_key, self.e.r_scale, self.e.r_voice)
@@ -1700,7 +1757,7 @@ impl Processor for Bloom {
             };
             // wet conditioning: cuts, duck, leveler, route fade, safety
             let mut y = [self.hc[0].tick(self.lc[0].tick(out[0])), self.hc[1].tick(self.lc[1].tick(out[1]))];
-            y = self.color(y, i);
+            y = self.color(y);
             let dry_peak = x[0].abs().max(x[1].abs());
             let k = if dry_peak > self.duck_env { duck_a } else { duck_r };
             self.duck_env += (dry_peak - self.duck_env) * k;
@@ -1753,6 +1810,14 @@ impl Processor for Bloom {
         self.l_rand = 0.5;
         self.l_u = 1.0;
         self.f_ic = [[0.0; 2]; 2];
+        self.f_clk = 0;
+        self.f_on = if self.e.f_cut < 19_900.0 { 1.0 } else { 0.0 };
+        self.c_cut = self.e.f_cut.log2();
+        self.c_res = self.e.f_res;
+        self.c_drive = self.e.drive;
+        self.c_lc = self.e.lowcut;
+        self.c_hc = self.e.highcut;
+        self.cut_set = (0.0, 0.0);
     }
 
     fn latency_samples(&self) -> usize {
