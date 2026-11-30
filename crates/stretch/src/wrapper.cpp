@@ -108,7 +108,7 @@ int wave_stretch_warp(float sample_rate, int channels, const float *const *input
 
         int done_in = 0, done_out = 0;
         for (size_t a = 1; a < n_anchors; ++a) {
-            int seg_in_end = (int)anchors[a * 2], seg_out_end = (int)anchors[a * 2 + 1];
+            int seg_in_end = (int)llround(anchors[a * 2]), seg_out_end = (int)llround(anchors[a * 2 + 1]);
             int seg_in = seg_in_end - done_in, seg_out = seg_out_end - done_out;
             if (seg_in <= 0 || seg_out <= 0) return 3;
             if (seg_in <= 4096) {

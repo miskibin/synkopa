@@ -282,6 +282,11 @@ impl Engine {
                     let r = crate::sources::render_stretch(&job);
                     let got = match &r {
                         Ok(a) => (a.clone(), job.rate),
+                        // a warp render that failed would export the wrong timing
+                        // silently: the bounce refuses instead of guessing
+                        Err(e) if !job.anchors.is_empty() => {
+                            return Err(EngineError::Msg(format!("clip {clip_id}: its warp markers could not be rendered: {e}")));
+                        }
                         Err(_) => (job.audio.clone(), job.fallback_rate),
                     };
                     self.core.lock().sources.put_stretch(job.key, r);
@@ -817,6 +822,13 @@ impl Engine {
             let clip = c.project.clips.iter().find(|x| x.id == clip_id).cloned().ok_or(err("no such clip"))?;
             if clip.kind != ClipKind::Audio {
                 return Err(err("stems can be extracted from audio clips only"));
+            }
+            if clip.warp_active() {
+                // stems are separated from the original audio, linearly — the separated
+                // files cannot carry the clip's timing map
+                return Err(err(
+                    "clear the clip's warp markers before extracting stems (stems are separated from the original, unwarped audio)",
+                ));
             }
             let Some(base) = c.sources.get(clip.source).cloned() else {
                 let why = c.source_errors.get(&clip.source).cloned().unwrap_or_else(|| "not loaded".into());

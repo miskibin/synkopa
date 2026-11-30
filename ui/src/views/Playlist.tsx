@@ -1443,14 +1443,16 @@ export function Playlist() {
               commit([{ op: 'putClips', clips: [nc] }], tl('a.pl.warpAdd'));
               say(tl('a.pl.warpPins', { n: nc.warp?.length ?? 0 }));
             } } as MenuItem,
-            { t: 'item', label: tl('a.pl.warpTransients'), title: tl('a.pl.warpTransientsTip'), act: () => void (async () => {
+            { t: 'item', label: tl('a.pl.warpTransients'), title: tl(c.rev ? 'a.pl.warpTransientsRev' : 'a.pl.warpTransientsTip'), disabled: !!c.rev, act: () => void (async () => {
               const ref = c.ref, id = c.id;
               try {
                 const pairs = await be().sourceOnsets(ref);
                 // the analysis ran off-thread: the clip may have moved, changed its source or
                 // been deleted meanwhile — build on what is there NOW, never on the stale copy
                 const now = S.project.clips.find(x => x.id === id);
-                if (!now || now.ref !== ref) { say(tl('a.pl.warpGone')); return; }
+                // the analysis ran on the keep-pitch audio: a clip that switched kind or to
+                // resampling meanwhile cannot take the map
+                if (!now || now.ref !== ref || now.kind !== 'audio' || now.resample) { say(tl('a.pl.warpGone')); return; }
                 const o = plain(now), dur = S.project.sources.find(s => s.id === ref)?.dur ?? 0;
                 const secs: number[] = [];
                 for (let i = 0; i + 1 < pairs.length; i += 2) secs.push(pairs[i] * dur);

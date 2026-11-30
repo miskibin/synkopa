@@ -4,7 +4,7 @@ import type { JSX } from '@solidjs/web';
 import { captureOn, createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
 import { CLIP_PITCH, SAMPLE_ROOT, SAMPLER, samplerDefault, type AutoTarget, type Channel, type Clip, type Id, type Op, type SamplerState, type Source } from '../api/types';
-import { FIT_BEATS, fitClip, putSoundClips, TOTAL } from '../lib/clipOps';
+import { FIT_BEATS, fitClip, putSoundClips, TOTAL, warpActive } from '../lib/clipOps';
 import { baseName, clamp, dbg, dbText, panText } from '../lib/format';
 import { t, type TranslationKey } from '../lib/i18n';
 import { envelopeGraph, msText, STAGES, TENSION_KEY, type Bent, type Stage } from '../lib/sampler';
@@ -440,7 +440,8 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
       <div class="smprow">
         <div class="seg smpmode" role="radiogroup" aria-label={t('d.smp.method')} title={t('d.smp.methodTip')}>
           <button role="radio" aria-checked={!c().resample ? 'true' : 'false'} class={{ on: !c().resample }} onClick={() => A.setStretchMethod(c(), false)}>{t('a.pl.keepPitch')}</button>
-          <button role="radio" aria-checked={c().resample ? 'true' : 'false'} class={{ on: !!c().resample }} onClick={() => A.setStretchMethod(c(), true)}>{t('a.pl.resample')}</button>
+          <button role="radio" aria-checked={c().resample ? 'true' : 'false'} class={{ on: !!c().resample }} disabled={warpActive(c())}
+            title={warpActive(c()) ? t('d.smp.resampleWarped') : undefined} onClick={() => A.setStretchMethod(c(), true)}>{t('a.pl.resample')}</button>
         </div>
         <span class={['smpstat mono', { bad: !!S.stretching[c().id] }]} title={S.stretching[c().id] || ''}>
           {busy() ? (S.stretching[c().id] ? t('d.smp.renderFail') : t('d.smp.rendering')) : stretch() !== 1 ? '×' + stretch().toFixed(2) : ''}

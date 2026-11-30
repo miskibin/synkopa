@@ -489,7 +489,7 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
     const pk = getClipPeaks(c);
     // peaks are in source time: a stretched clip shows them stretched
     const mid = by + bh / 2, gain = dbg(c.gain), rate = 100 * v.spb / (c.stretch ?? 1);
-    const warping = warpActive(c), dur = pk ? pk.length / 2 / 100 : 0;
+    const warping = warpActive(c), dur = (src as Source).dur || (pk ? pk.length / 2 / 100 : 0);
     // the map walked forward only (pixel x only grows): one marker pass serves every pixel
     let fromAt: (t: number) => number = t => t;
     if (warping) {

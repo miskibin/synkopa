@@ -1569,6 +1569,41 @@ pub const WARP_MAX: usize = 1024;
 /// Closest two markers may sit, seconds (tinier segments stretch nothing recognizably).
 pub const WARP_SPACING: f64 = 0.005;
 
+/// Brings a stored marker map to what the op path would accept: sorts by `at`, drops
+/// entries that are not finite or sit outside the source (or its stretchable range),
+/// truncates to [`WARP_MAX`], then walks the map keeping only markers whose neighbours
+/// — including the implicit (0, 0) and end anchors — keep every segment inside the
+/// spacing and stretch bounds. A file is data: the load path must not refuse it, and a
+/// map that pins less than it did is better than one the engine would reject.
+pub fn normalize_warp(warp: &mut Vec<WarpPoint>, dur: f64, stretch: f64) {
+    warp.retain(|w| {
+        w.at.is_finite() && w.to.is_finite() && w.at >= 0.0 && w.to >= 0.0 && w.at <= dur + 1e-6 && w.to <= dur * STRETCH_MAX + 1e-6
+    });
+    warp.sort_by(|a, b| a.at.total_cmp(&b.at));
+    warp.truncate(WARP_MAX);
+    let end = (dur, dur * stretch);
+    // both the segment into a marker and the one out of it (to the end) must hold, so a
+    // kept pin never strands the tail it used to reach
+    let ok = |prev: (f64, f64), next: (f64, f64)| {
+        let d = next.0 - prev.0;
+        if d < WARP_SPACING - 1e-9 {
+            return false;
+        }
+        let r = (next.1 - prev.1) / d;
+        (STRETCH_MIN - 1e-9..=STRETCH_MAX + 1e-9).contains(&r)
+    };
+    let mut kept: Vec<WarpPoint> = Vec::with_capacity(warp.len());
+    let mut prev = (0.0f64, 0.0f64);
+    for &w in warp.iter() {
+        let cur = (w.at, w.to);
+        if ok(prev, cur) && ok(cur, end) {
+            kept.push(w);
+            prev = cur;
+        }
+    }
+    *warp = kept;
+}
+
 impl Clip {
     /// The part of its source the clip plays, in source seconds (before stretching).
     pub fn source_span(&self, bpm: f64) -> (f64, f64) {
@@ -2043,6 +2078,17 @@ impl Project {
         // signature points, same order (sort by the clamped beat, then cap)
         self.sig_points.sort_by(|a, b| a.beat.clamp(0.0, TOTAL_BEATS).total_cmp(&b.beat.clamp(0.0, TOTAL_BEATS)));
         self.sig_points.truncate(MAX_SIG_POINTS);
+        // clip warp markers, the same idea per clip: a hand-edited file skips the op path's
+        // validation, so the load path brings each map to what that path would accept (a
+        // source that is not in the file leaves its clips' maps alone — they cannot render anyway)
+        for clip in &mut self.clips {
+            if clip.warp.is_empty() {
+                continue;
+            }
+            if let Some(dur) = self.sources.iter().find(|s| s.id == clip.source).map(|s| s.dur) {
+                normalize_warp(&mut clip.warp, dur, clip.stretch);
+            }
+        }
         self.version = self.version.max(PROJECT_VERSION);
         // ids the file used must stay taken
         let max = self.channels.iter().map(|c| c.id).chain(self.sources.iter().map(|s| s.id)).max().unwrap_or(0);

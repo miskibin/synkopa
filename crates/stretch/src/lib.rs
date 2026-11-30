@@ -45,7 +45,9 @@ pub struct WarpAnchor {
 /// Piecewise time-stretch through `anchors` (strictly increasing, starting `(0, 0)`,
 /// ending at the full output length), keeping pitch and transposing by `semitones` in
 /// the same pass. The result has exactly `anchors.last().to.round()` frames and no seams
-/// at the anchors — one continuous stretcher serves the whole map.
+/// at the anchors — one continuous stretcher serves the whole map. A clip too short for
+/// the algorithm's output minimum is padded: zeros after its end (the map's tail slope
+/// carries them), so the anchors' musical positions are untouched.
 pub fn stretch_warp_stereo(input: &[f32], sr: u32, anchors: &[WarpAnchor], semitones: f32) -> Result<Vec<f32>, String> {
     if !(semitones.is_finite() && semitones.abs() <= MAX_SEMITONES + 1e-4) {
         return Err(format!("transposition {semitones} is outside ±{MAX_SEMITONES} semitones"));
@@ -67,10 +69,27 @@ pub fn stretch_warp_stereo(input: &[f32], sr: u32, anchors: &[WarpAnchor], semit
         }
         last = (a.at, a.to);
     }
-    let frames = input.len() / 2;
+    let mut audio = input.to_vec();
+    let mut anchors: Vec<WarpAnchor> = anchors.to_vec();
+    // a clip too short for the algorithm's output minimum still warps: zeros are padded
+    // after its end along the map's own tail slope, so every real anchor keeps its exact
+    // position and the extra output is the silence the padded tail decays into
+    let min_out = min_output_frames(sr);
+    let out_wanted = anchors.last().unwrap().to.round() as usize;
+    if out_wanted < min_out && !audio.is_empty() {
+        let n = anchors.len();
+        let tail_slope = if n >= 2 { (anchors[n - 1].to - anchors[n - 2].to) / (anchors[n - 1].at - anchors[n - 2].at) } else { 1.0 };
+        let delta_in = (((min_out - out_wanted) as f64) / tail_slope).ceil() as usize + 1;
+        audio.extend(std::iter::repeat_n(0.0f32, delta_in * 2));
+        let last_anchor = anchors.last_mut().unwrap();
+        last_anchor.at += delta_in as f64;
+        last_anchor.to += delta_in as f64 * tail_slope;
+    }
+    let frames = audio.len() / 2;
     if frames == 0 {
         return Ok(vec![]);
     }
+    let last = (anchors.last().unwrap().at, anchors.last().unwrap().to);
     if frames as f64 + 0.5 < last.0 {
         return Err("warp anchors reach past the audio".into());
     }
@@ -78,7 +97,7 @@ pub fn stretch_warp_stereo(input: &[f32], sr: u32, anchors: &[WarpAnchor], semit
     let srf = sr.max(1) as f32;
     let mut l = vec![0.0f32; frames];
     let mut r = vec![0.0f32; frames];
-    for (i, [a, b]) in input.as_chunks::<2>().0.iter().enumerate() {
+    for (i, [a, b]) in audio.as_chunks::<2>().0.iter().enumerate() {
         l[i] = *a;
         r[i] = *b;
     }
@@ -278,17 +297,41 @@ mod tests {
     }
 
     #[test]
-    fn warp_short_buffer_errors_cleanly() {
+    fn warp_short_buffers_pad_instead_of_failing() {
+        // a 20 ms clip used to error out (and a bounce then exported it unwarped); it now
+        // pads along the map's tail slope and renders
         let x = sine(1000.0, 44_100, 0.02);
         let n = x.len() as f64 / 2.0;
         let anchors = [WarpAnchor { at: 0.0, to: 0.0 }, WarpAnchor { at: n, to: n * 2.0 }];
-        match stretch_warp_stereo(&x, 44_100, &anchors, 0.0) {
-            Ok(y) => assert_eq!(y.len() / 2, (n * 2.0) as usize),
-            Err(e) => assert_eq!(e, "audio too short to stretch"),
-        }
+        let y = stretch_warp_stereo(&x, 44_100, &anchors, 0.0).unwrap();
+        assert!(y.len() / 2 >= min_output_frames(44_100));
+        assert!(y.iter().all(|v| v.is_finite()));
+        // the padded tail decays to silence (the stretcher's windows still blend the last
+        // real audio for a few frames, so only the deep tail is asserted)
+        let deep = &y[y.len() - min_output_frames(44_100) / 4 * 2..];
+        let peak = deep.iter().fold(0f32, |m, v| m.max(v.abs()));
+        assert!(peak < 0.2, "the padded tail rings at {peak}");
         assert!(stretch_warp_stereo(&[], 44_100, &[WarpAnchor { at: 0.0, to: 0.0 }, WarpAnchor { at: 10.0, to: 10.0 }], 0.0)
             .unwrap()
             .is_empty());
+    }
+
+    /// Fractional anchor frames (a marker at 1.1 s plus a fraction of a frame) round
+    /// consistently: every segment boundary is llrounded, none truncated.
+    #[test]
+    fn warp_fractional_anchors_round_consistently() {
+        let sr = 48_000u32;
+        let x = sine(440.0, sr, 1.0);
+        let n = x.len() as f64 / 2.0;
+        let anchors = [
+            WarpAnchor { at: 0.0, to: 0.0 },
+            WarpAnchor { at: 0.4 * sr as f64 + 0.37, to: 0.5 * sr as f64 + 0.61 },
+            WarpAnchor { at: n, to: n },
+        ];
+        let y = stretch_warp_stereo(&x, sr, &anchors, 0.0).unwrap();
+        assert_eq!(y.len() / 2, n as usize);
+        let f = freq_of(&y, sr);
+        assert!((f - 440.0).abs() < 4.4, "{f} Hz");
     }
 
     /// An input shorter than the algorithm's input latency, with a ratio big enough to clear

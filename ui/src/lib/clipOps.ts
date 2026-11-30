@@ -75,6 +75,9 @@ export function warpedFrom(c: Clip, t: number, dur: number): number {
  *  the clip is full or the spot is taken (markers sit `WARP_SPACING` apart). */
 export function pinWarp(c: Clip, at: number, dur: number): Clip | null {
   if ((c.warp?.length ?? 0) >= WARP_MAX) return null;
+  // the engine's spacing runs from the implicit (0, 0) to the end anchor: a pin inside
+  // WARP_SPACING of either end would be rejected by putClips
+  if (at < WARP_SPACING || at > dur - WARP_SPACING) return null;
   if (c.warp?.some(w => Math.abs(w.at - at) < WARP_SPACING)) return null;
   const warp = [...(c.warp ?? []), { at, to: warpedTo(c, at, dur) }].sort((a, b) => a.at - b.at);
   return { ...c, warp };
@@ -100,6 +103,8 @@ export function markersAtTransients(c: Clip, seconds: readonly number[], dur: nu
   const warp = [...(c.warp ?? [])];
   for (const at of [...seconds].sort((a, b) => a - b)) {
     if (warp.length >= WARP_MAX) break;
+    // endpoints too: the engine's spacing reaches from (0, 0) to the end anchor
+    if (at < WARP_SPACING || at > dur - WARP_SPACING) continue;
     if (warp.some(w => Math.abs(w.at - at) < WARP_SPACING)) continue;
     warp.push({ at, to: warpedTo(c, at, dur) });
   }

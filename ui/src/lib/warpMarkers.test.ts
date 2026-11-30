@@ -46,6 +46,12 @@ describe('editing the map', () => {
     expect(pinWarp(clip({ warp: Array.from({ length: 1024 }, (_, i) => marker(i * 0.0024, i * 0.0024)) }), 5, 6)).toBeNull();
   });
 
+  it('refuses pins the engine would: inside the spacing of either end', () => {
+    expect(pinWarp(clip(), 0.002, 2)).toBeNull();
+    expect(pinWarp(clip(), 2 - 0.002, 2)).toBeNull();
+    expect(pinWarp(clip(), 1.0, 2)).not.toBeNull();
+  });
+
   it('pins onto a clip that never had markers', () => {
     const p = pinWarp(clip(), 1, 2)!;
     expect(p.warp).toEqual([marker(1, 1)]);
@@ -65,6 +71,11 @@ describe('editing the map', () => {
     expect(m.warp!.map(w => w.at)).toEqual([0.1, 0.5, 1.2]);
     // the new pin lands where the old map put 1.2 s of source: pinning never jumps the audio
     expect(m.warp![2].to).toBe(warpedTo(c, 1.2, 2));
+  });
+
+  it('transient pinning skips onsets the engine would refuse at the ends', () => {
+    const m = markersAtTransients(clip(), [0.001, 0.4, 1.999], 2)!;
+    expect(m.warp!.map(w => w.at)).toEqual([0.4]);
   });
 
   it('pinning at transients never moves an existing marker', () => {

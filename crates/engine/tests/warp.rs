@@ -127,6 +127,7 @@ fn markerless_and_empty_maps_map_at_the_baseline() {
         pitch: 0.0,
         insert: None,
         root: CLIP_ROOT,
+        follow_tempo: false,
         warp: vec![],
     };
     assert!((clip.warped_to(1.5, 4.0) - 3.0).abs() < 1e-12, "baseline: s·stretch");
@@ -223,7 +224,7 @@ fn markers_are_saved_and_a_file_without_them_loads() {
     let c = Clip { warp: vec![marker(0.5, 0.75), marker(1.5, 1.25)], ..clip.clone() };
     put(&e, c.clone()).unwrap();
     let json = serde_json::to_value(e.project()).unwrap();
-    assert_eq!(json["version"], 5);
+    assert_eq!(json["version"], 6);
     let saved = json["clips"].as_array().unwrap().iter().find(|c| c["id"] == clip.id).unwrap();
     let warp = saved["warp"].as_array().unwrap();
     assert_eq!(warp.len(), 2);
@@ -261,6 +262,7 @@ fn the_map_takes_the_stretch_into_account() {
         pitch: 0.0,
         insert: None,
         root: CLIP_ROOT,
+        follow_tempo: false,
         warp: vec![marker(1.0, 3.0)],
     };
     assert!(clip.warp_active());
@@ -274,4 +276,65 @@ fn the_map_takes_the_stretch_into_account() {
     // past the marker the map walks toward the doubled end
     assert!((clip.warped_to(2.0, 2.0) - 4.0).abs() < 1e-9);
     assert!((clip.warped_to(1.5, 2.0) - 3.5).abs() < 1e-9);
+}
+
+#[test]
+fn trimming_a_warped_clip_is_refused() {
+    let (e, clip) = engine_with_clip("trimwarp");
+    put(&e, Clip { warp: vec![marker(1.0, 1.4)], ..clip.clone() }).unwrap();
+    let err = e.trim_clip(clip.id).unwrap_err().to_string();
+    assert!(err.contains("warp markers"), "the refusal names the markers: {err}");
+    // the control: without markers the trim works
+    put(&e, clip.clone()).unwrap();
+    let _ = e.trim_clip(clip.id).unwrap();
+}
+
+#[test]
+fn relinking_a_shorter_file_clamps_the_maps() {
+    let long = tmp("relink-long").join("long.wav");
+    write_tones(&long, 440.0, 3.0, 880.0, 6.0);
+    let short = tmp("relink-short").join("short.wav");
+    write_tones(&short, 440.0, 1.0, 880.0, 2.0);
+    let e = Engine::new(dry_project(), Arc::new(NoPlugins));
+    let (_, clips, _) = e.import_audio(&[long], Some((0, 0.0))).unwrap();
+    let clip = e.project().clips.into_iter().find(|c| c.id == clips[0]).unwrap();
+    put(&e, Clip { warp: vec![marker(0.5, 0.75), marker(5.5, 5.75)], ..clip.clone() }).unwrap();
+    e.relink_sources(&[wave_engine::Relink { source_id: clip.source, path: short.display().to_string() }]).unwrap();
+    let got = e.project().clips.into_iter().find(|c| c.id == clip.id).unwrap();
+    assert_eq!(got.warp, vec![marker(0.5, 0.75)], "the marker past the new 2 s end is gone, the rest stays");
+}
+
+#[test]
+fn a_crafted_file_s_map_is_normalized_on_open() {
+    // a hand-edited file skips the op path's validation: the load path brings the map to
+    // what that path would accept instead of refusing the file (or crash-tuning later)
+    let (e, clip) = engine_with_clip("craft");
+    let mut p = e.project();
+    let c = p.clips.iter_mut().find(|c| c.id == clip.id).unwrap();
+    // unsorted, one past the source's 2 s, one 1 ms from another, one non-finite
+    c.warp = vec![marker(5.0, 5.0), marker(1.0, 1.2), marker(1.002, 1.1), marker(0.5, 0.6), marker(1.0, f64::NAN)];
+    let dir = tmp("craft");
+    let path = dir.join("crafted.wave");
+    e.save(&path).unwrap();
+    // hand-edit the file the way an attacker would: the op path never sees it
+    let mut doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let clip_json = doc["project"]["clips"].as_array_mut().unwrap().iter_mut().find(|c| c["id"] == clip.id).unwrap();
+    clip_json["warp"] = serde_json::json!([
+        {"at": 5.0, "to": 5.0},
+        {"at": 1.0, "to": 1.2},
+        {"at": 1.002, "to": 1.1},
+        {"at": 0.5, "to": 0.6},
+        {"at": -1.0, "to": 0.5}
+    ]);
+    std::fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
+    let f = Engine::new(Project::empty(), Arc::new(NoPlugins));
+    f.open(&path).unwrap();
+    let got = f.project().clips.into_iter().find(|c| c.id == clip.id).unwrap();
+    let ats: Vec<f64> = got.warp.iter().map(|w| w.at).collect();
+    assert_eq!(ats, vec![0.5, 1.0], "sorted, the past-the-end and the too-close and the NaN gone");
+    for pair in got.warp.windows(2) {
+        assert!(pair[1].at - pair[0].at >= 0.005, "spacing holds");
+        let slope = (pair[1].to - pair[0].to) / (pair[1].at - pair[0].at);
+        assert!((0.25..=4.0).contains(&slope), "segment slope {slope} in range");
+    }
 }
