@@ -55,8 +55,9 @@ function meterTask() {
     // decay above) so fast transients stay readable
     const rms = rmsEls.get(id);
     if (rms) {
-      rms[0].style.clipPath = `inset(0 0 ${100 - p(rl) * 100}% 0)`;
-      rms[1].style.clipPath = `inset(0 0 ${100 - p(rr) * 100}% 0)`;
+      // clip the top away: the fill stays anchored at the strip's bottom and grows up
+      rms[0].style.clipPath = `inset(${100 - p(rl) * 100}% 0 0 0)`;
+      rms[1].style.clipPath = `inset(${100 - p(rr) * 100}% 0 0 0)`;
     }
     els[0].style.top = `${100 - p(l) * 100}%`;
     els[1].style.top = `${100 - p(r) * 100}%`;
