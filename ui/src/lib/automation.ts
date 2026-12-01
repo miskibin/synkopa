@@ -326,13 +326,22 @@ export function homeTrack(p: Project, target: AutoTarget): number | null {
     const c = p.clips.find(x => x.kind === 'pat' && pats.has(x.ref));
     return c ? c.track : null;
   };
+  const chanIns = new Map((p.channels ?? []).map(ch => [ch.id, ch.insert]));
+  // the insert a clip really plays into: an audio clip's own, a pattern's channels' own, else its track's
+  const feeds = (c: Project['clips'][number], ins: Id): boolean => {
+    const via = p.tracks[c.track]?.insert;
+    if (c.kind === 'audio') return (c.insert ?? via) === ins;
+    if (c.kind !== 'pat') return false;
+    const pt = p.patterns.find(x => x.id === c.ref);
+    return !!pt?.notes.some(n => (chanIns.get(n.ch) ?? via) === ins);
+  };
   const feeding = (ins: Id): number | null => {
     if (ins === MASTER) return null;
+    // the first track with a clip that plays into the insert, on any track routed there or not
+    const c = [...p.clips].sort((a, b) => a.track - b.track || a.start - b.start).find(x => feeds(x, ins));
+    if (c) return c.track;
+    // nothing plays into it yet: the first track routed to it, if any
     const routed = p.tracks.findIndex(t => t.insert === ins);
-    if (routed >= 0 && p.clips.some(c => c.track === routed && c.kind !== 'auto')) return routed;
-    const clip = p.clips.find(c => c.kind === 'audio' && c.insert === ins);
-    if (clip) return clip.track;
-    for (const ch of p.channels ?? []) if (ch.insert === ins) { const t = playing(ch.id); if (t != null) return t; }
     return routed >= 0 ? routed : null;
   };
   switch (target.kind) {

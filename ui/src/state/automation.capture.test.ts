@@ -128,6 +128,28 @@ describe('a control tweak routes by the record filter', () => {
     expect((await mock.getState()).project.clips.some(c => c.kind === 'auto' && c.ref === auto!.id), 'with its clip').toBe(true);
   });
 
+  it('capture with no envelope yet and clips below its track: the points go to the new clip, the others only move down', async () => {
+    const p0 = await mock.getState();
+    const ch = p0.project.channels?.[0]?.id ?? 1;
+    const target = chanVol(ch);
+    const home = lib.homeTrack(p0.project, target);
+    const below = p0.project.clips.filter(c => home != null && c.track > home).map(c => ({ id: c.id, start: c.start, len: c.len, track: c.track }));
+    await arm();
+    A.setBeatSourceForTests(() => 4);
+    const t = A.autoTweak(target, 'Test', () => null);
+    t.move(0.4);
+    t.end();
+    await edit.settled();
+    const p = (await mock.getState()).project;
+    const auto = p.automations!.at(-1)!;
+    const clip = p.clips.find(c => c.kind === 'auto' && c.ref === auto.id)!;
+    expect(clip, 'its own clip').toBeTruthy();
+    if (home != null) expect(clip.track).toBe(home + 1);
+    // every clip that was below only moved one track down: same place, same length
+    for (const b of below) expect(p.clips.find(c => c.id === b.id)).toMatchObject({ start: b.start, len: b.len, track: b.track + 1 });
+    expect(auto.points.length).toBeGreaterThan(0);
+  });
+
   it('static: disarmed, the tweak writes the value — and overrides the envelope while playing', async () => {
     const ch = store.S.project.channels?.[0]?.id ?? 1;
     const target = chanVol(ch);

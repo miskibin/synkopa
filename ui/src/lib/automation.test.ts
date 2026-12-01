@@ -191,6 +191,24 @@ describe('automation of channels, synth and Keys parameters, and audio clips', (
     expect(placeAutomation(q, 2, 32, 16)).toEqual({ track: 3, insert: false });
   });
 
+  it('finds the track that really plays into an insert: past an empty routed track, not through a clip sent elsewhere', () => {
+    const p = project();
+    let next = 9800;
+    const ins = p.inserts.find(m => m.id !== 0)!, other = p.inserts.find(m => m.id !== 0 && m.id !== ins.id)!;
+    while (p.tracks.length < 4) p.tracks.push({ ...p.tracks[0], id: 8900 + p.tracks.length, name: 'T' + p.tracks.length, insert: 0 });
+    p.tracks = p.tracks.map((t, i) => ({ ...t, insert: i === 0 || i === 2 ? ins.id : 0 }));
+    const audio = (track: number, insert?: number) => ({ id: next++, track, start: 0, len: 4, offset: 0, kind: 'audio' as const, ref: p.sources[0].id, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false, ...(insert != null ? { insert } : {}) });
+    // track 0 is routed there but empty; track 2 plays into it
+    p.clips = [audio(2)];
+    expect(homeTrack(p, { kind: 'insertVol', id: ins.id })).toBe(2);
+    // track 2's clip sends to another insert: it no longer counts; track 1 sends a clip to ours
+    p.clips = [audio(2, other.id), audio(1, ins.id)];
+    expect(homeTrack(p, { kind: 'insertVol', id: ins.id })).toBe(1);
+    // nothing plays into it: the first track routed there
+    p.clips = [];
+    expect(homeTrack(p, { kind: 'insertVol', id: ins.id })).toBe(0);
+  });
+
   it('finds the home of each kind of target, and none for the master or an unplayed channel', () => {
     const p = project();
     expect(homeTrack(p, { kind: 'clipGain', id: 7003 })).toBe(0);
