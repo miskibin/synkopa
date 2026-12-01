@@ -1,0 +1,119 @@
+//! The automatic export tail (`RenderTail::Decay`): the file runs on after the end just as long
+//! as the last reverb or delay is audible, and no built-in effect — Patina's record noise, a
+//! never-ending delay — keeps it rendering past the limit or longer than its sound.
+
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+use wave_engine::catalog::{load_preset, new_fx, presets};
+use wave_engine::*;
+
+const SR: u32 = 48000;
+
+/// Every built-in effect. The `match` stops compiling when a kind is added, so a new effect
+/// gets this check too.
+fn builtin_kinds() -> Vec<FxKind> {
+    use FxKind::*;
+    let all = [
+        Eq, Comp, Sat, Delay, Reverb, Limit, Fet, Deess, Tune, Denoise, Voice, Rider, Half, Warp, Chorus, Phaser, Gate, Filter, Stereo,
+        Analyzer, Multiband, Patina, Bloom, Master,
+    ];
+    for k in all {
+        match k {
+            Eq | Comp | Sat | Delay | Reverb | Limit | Fet | Deess | Tune | Denoise | Voice | Rider | Half | Warp | Chorus | Phaser
+            | Gate | Filter | Stereo | Analyzer | Multiband | Patina | Bloom | Master | Plugin => {}
+        }
+    }
+    all.to_vec()
+}
+
+/// A project with a 1 s tone on track 2 (song end at 2 beats = 1 s at 120 BPM) and no effects.
+fn tone(tag: &str) -> (Arc<Engine>, u64) {
+    let mut p = Project::routed();
+    for m in p.inserts.iter_mut() {
+        m.fx.clear();
+    }
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    let dir = std::env::temp_dir().join(format!("wave-autotail-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("tone.wav");
+    let x: Vec<f32> = (0..SR as usize)
+        .flat_map(|i| {
+            let s = 0.5 * (std::f32::consts::TAU * 220.0 * i as f32 / SR as f32).sin();
+            [s, s]
+        })
+        .collect();
+    sources::write_wav(&wav, &x, SR).unwrap();
+    e.import_audio(std::slice::from_ref(&wav), Some((2, 0.0))).unwrap();
+    let ins = e.project().tracks[2].insert;
+    (e, ins)
+}
+
+fn auto_tail_s(e: &Engine) -> f64 {
+    let end = e.project().song_end();
+    let out = e.render_export(None, 0.0, end, RenderTail::Decay { max: AUTO_TAIL_MAX_S }, SR, &AtomicBool::new(false)).unwrap();
+    assert!(out.iter().all(|v| v.is_finite()));
+    out.len() as f64 / 2.0 / f64::from(SR) - e.project().bpm.recip() * 60.0 * end
+}
+
+#[test]
+fn a_dry_song_ends_where_its_sound_ends() {
+    let (e, _) = tone("dry");
+    let t = auto_tail_s(&e);
+    assert!(t.abs() < 0.05, "dry tail {t}");
+}
+
+#[test]
+fn a_reverb_keeps_its_tail_and_the_file_ends_on_its_last_audible_sample() {
+    let (e, ins) = tone("verb");
+    let id = e.project().next_id;
+    let mut f = new_fx(id, FxKind::Reverb, 120.0);
+    f.params.insert("mix".into(), 50.0);
+    f.params.insert("size".into(), 2.0);
+    e.apply(&[Op::PutFx { insert_id: ins, fx: f, index: None }], false, None).unwrap();
+    let t = auto_tail_s(&e);
+    assert!(t > 0.3 && !decay_hit_limit(t, AUTO_TAIL_MAX_S), "reverb tail {t}");
+}
+
+#[test]
+fn a_delay_that_never_dies_out_stops_at_the_limit() {
+    let (e, ins) = tone("forever");
+    let id = e.project().next_id;
+    let mut f = new_fx(id, FxKind::Delay, 120.0);
+    f.params.insert("fb".into(), 100.0);
+    f.params.insert("mix".into(), 100.0);
+    e.apply(&[Op::PutFx { insert_id: ins, fx: f, index: None }], false, None).unwrap();
+    let t = auto_tail_s(&e);
+    assert!(decay_hit_limit(t, AUTO_TAIL_MAX_S) && t <= AUTO_TAIL_MAX_S + 0.01, "tail {t}");
+}
+
+/// Every preset of every built-in effect (Patina's vinyl, tape and hum among them) on the tone:
+/// the tail ends on silence, short of the limit, except for the effects whose sound is a tail
+/// (reverb, delay, Bloom's feedback network) — and even those stop at the limit.
+#[test]
+fn no_built_in_effect_keeps_the_export_running() {
+    let mut report = vec![];
+    for kind in builtin_kinds() {
+        let n = presets(kind).len().max(1);
+        for i in 0..n {
+            let (e, ins) = tone(&format!("{kind:?}-{i}"));
+            let id = e.project().next_id;
+            let mut f = new_fx(id, kind, 120.0);
+            let name = if presets(kind).is_empty() {
+                "default".to_string()
+            } else {
+                assert!(load_preset(&mut f, i, 120.0));
+                presets(kind)[i].name.to_string()
+            };
+            e.apply(&[Op::PutFx { insert_id: ins, fx: f, index: None }], false, None).unwrap();
+            let t = auto_tail_s(&e);
+            assert!(t <= AUTO_TAIL_MAX_S + 0.01, "{kind:?} '{name}': tail {t} past the limit");
+            let tail_fx = matches!(kind, FxKind::Reverb | FxKind::Delay | FxKind::Bloom);
+            if !tail_fx {
+                assert!(t < 3.0, "{kind:?} '{name}': {t:.2} s of tail after a dry tone");
+            }
+            report.push(format!("{kind:?} '{name}': {t:.2} s"));
+        }
+    }
+    println!("{}", report.join("\n"));
+}
