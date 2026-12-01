@@ -700,6 +700,8 @@ select option { background: var(--bg4); color: var(--fg); }
 /* a window header's channel strip: LED, pan, volume, pitch, mixer box */
 .winhd .winstrip { display: flex; align-items: center; gap: 4px; flex: none; }
 .winhd .rkled { flex: none; }
+/* a plugin channel's settings window: back to the plugin's own window */
+.winhd .cwplug { flex: none; height: 22px; padding: 0 8px; }
 /* the sample window's Length menu button */
 .chip.smplen { height: 24px; gap: 8px; min-width: 92px; justify-content: space-between; color: var(--fg-hi); font-weight: 600; }
 /* the same box, a little larger, in window headers and Playlist track headers */
