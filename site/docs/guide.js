@@ -445,3 +445,13 @@ function setupContentsSpy() {
 }
 
 setupContentsSpy();
+
+// A link icon beside each section heading.
+for (const heading of document.querySelectorAll(".prose h2[id], .prose h3[id]")) {
+  const link = document.createElement("a");
+  link.className = "anchor";
+  link.href = "#" + heading.id;
+  link.setAttribute("aria-label", "Link to " + heading.textContent);
+  link.innerHTML = '<svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#link"/></svg>';
+  heading.prepend(link);
+}
