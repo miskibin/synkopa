@@ -1609,15 +1609,56 @@ select option { background: var(--bg4); color: var(--fg); }
 .midiopt { gap: 8px; margin-top: 8px; font: 12px var(--sans); color: var(--fg2); cursor: pointer; }
 
 /* Export (views/Export.tsx): settings in two columns, a summary line, then the live render readout */
-.dialog.exdlg { width: min(660px, 94vw); }
-.exgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 24px; }
-@media (max-width: 700px) { .exgrid { grid-template-columns: 1fr; } }
-.exsec { min-width: 0; }
-.exsec h4 { margin: 0 0 10px; font: 600 10px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--fg4); }
-.exsec .form { grid-template-columns: 78px 1fr; }
-.exchk { gap: 6px; font: 11px var(--sans); color: var(--fg2); cursor: pointer; }
-.exsum { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 16px 0 12px; padding: 8px 10px; border-radius: 6px; background: var(--bg0); font-size: 11px; color: var(--fg2); }
-.exsum > span:first-child { color: var(--fg-hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.dialog.exdlg { width: min(500px, 94vw); }
+.exbody { display: flex; flex-direction: column; gap: 20px; padding: 4px 0; }
+.exseg { display: flex; gap: 2px; padding: 2px; background: var(--bg0); border-radius: 7px; }
+.exseg > button { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 0; border-radius: 5px; background: transparent; color: var(--fg3); font: 12px var(--sans); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 7px; transition: background-color .09s, color .09s; }
+.exseg.tall > button { height: 46px; flex-direction: column; gap: 4px; font-size: 11px; }
+.exseg > button:hover:not(.on):not(:disabled) { background: var(--line); color: var(--fg-hi); }
+.exseg > button.on { background: var(--on-bg); color: var(--blue-hi); }
+.exseg > button:disabled { opacity: .35; cursor: default; }
+.exseg > button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.exseg svg { width: 30px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.exell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exmap { display: flex; align-items: center; gap: 12px; height: 26px; margin: -10px 0 4px; }
+.exmap > .mono { font-size: 11px; color: var(--fg5); min-width: 34px; text-align: right; }
+.exrange { position: relative; flex: 1; min-width: 0; height: 100%; }
+.exrange > i { position: absolute; height: 3px; border-radius: 1px; background: var(--line3); }
+.exrange > i.n { background: var(--fg6); }
+.exrange .sel { position: absolute; top: -2px; bottom: -2px; border-radius: 4px; background: color-mix(in srgb, var(--blue) 13%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue-hi) 50%, transparent); transition: left .12s, width .12s; }
+.exrange.auto .sel { border-radius: 4px 0 0 4px; }
+.exrange .tl { position: absolute; top: -2px; bottom: -2px; background: linear-gradient(90deg, color-mix(in srgb, var(--blue) 20%, transparent), transparent); transition: left .12s; }
+.exrange.wrap .tl { border-radius: 4px 0 0 4px; }
+/* Wrap: the tail goes from the end of the range back to its start */
+.exrange .wrapa { position: absolute; top: calc(100% + 4px); height: 6px; box-sizing: border-box; border: 1.5px solid var(--blue-hi); border-top: 0; border-radius: 0 0 6px 6px; opacity: .8; transition: left .12s, width .12s; }
+.exrange .wrapa::before { content: ''; position: absolute; left: -3.25px; top: -5px; border: 4px solid transparent; border-bottom: 5px solid var(--blue-hi); border-top: 0; }
+.expair { display: grid; grid-template-columns: 2fr 3fr; gap: 10px; }
+.exchk { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; font: 12px var(--sans); color: var(--fg3); cursor: pointer; }
+.exchk input { accent-color: var(--blue); margin: 0; }
+.exqtop { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+.exqtop b { font: 600 13px var(--sans); color: var(--fg-hi); }
+.exqtop .mono { font-size: 12px; color: var(--fg5); white-space: nowrap; }
+/* the fill's colour follows the file size: green for the smallest MP3, blue around lossless,
+   turning red only towards 32-bit float */
+.exqtrack { --qc: color-mix(in oklab, color-mix(in oklab, var(--green), var(--blue) calc(min(1, var(--q) * 2) * 100%)), var(--red) calc(pow(max(0, var(--q) * 2 - 1), 3) * 100%));
+  position: relative; height: 26px; border-radius: 13px; background: var(--bg0); cursor: pointer; touch-action: none; user-select: none; }
+.exqtrack:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.exqtrack .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 13px; background: color-mix(in oklab, var(--qc) 42%, var(--bg0)); transition: width .08s, background-color .12s; }
+.exqtrack > i { position: absolute; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: var(--fg6); pointer-events: none; }
+.exqtrack .thumb { position: absolute; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; background: var(--fg-hi); box-shadow: 0 1px 4px var(--shadow2), 0 0 0 3px color-mix(in oklab, var(--qc) 60%, transparent); transition: left .08s; pointer-events: none; }
+.exqgroups { position: relative; height: 16px; margin-top: 6px; }
+.exqgroups > button { position: absolute; transform: translateX(-50%); padding: 0 4px; border: 0; background: none; font: 10px var(--mono); letter-spacing: .06em; color: var(--fg6); cursor: pointer; }
+.exqgroups > button:hover, .exqgroups > button.on { color: var(--fg3); }
+.exmore { align-self: flex-start; display: flex; align-items: center; gap: 7px; padding: 0; border: 0; background: none; color: var(--fg5); font: 12px var(--sans); cursor: pointer; }
+.exmore:hover { color: var(--fg3); }
+.exmore > i { width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .1s; }
+.exmore.open > i { transform: rotate(45deg); }
+.exmorebox { display: flex; align-items: center; gap: 14px; margin-top: -6px; }
+.exmorebox .exseg { flex: 0 0 180px; }
+.exmorebox .exchk { align-self: center; }
+.exnote { gap: 8px; justify-content: space-between; }
+.exfoot { align-items: center; }
+.exfile { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg3); }
 .exprog { display: flex; flex-direction: column; gap: 10px; }
 .exhead { justify-content: space-between; gap: 12px; font: 600 12px var(--sans); color: var(--fg-hi); }
 .exname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
