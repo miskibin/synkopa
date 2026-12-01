@@ -29,7 +29,7 @@ import { typingOn } from './typingKeys';
 import { recTarget, recUntil } from '../lib/recTarget';
 import { curBeat, markPlayCmd } from './telemetry';
 import { confirmRecover, confirmUnsaved } from '../ui/Confirm';
-import { showPlugin } from './pluginWindows';
+import { closeEditor as closePluginWindow, editorOpen as pluginWindowOpen, showPlugin } from './pluginWindows';
 
 /** The signature map the song positions read: bar numbers follow the meters. */
 const sigs = createMemo(() => compiledSig(S.project.sigPoints));
@@ -888,6 +888,15 @@ export function addPitchCorrect(insId: Id, ks?: { key: number; scale: number }) 
 export function openPlug(fxId: Id, settings = false) {
   if (!settings && findFx(fxId)?.f.type === 'plugin') { void showPlugin(fxId, () => openPlugWindow(fxId)); return; }
   openPlugWindow(fxId);
+}
+/**
+ * The gear in an effect plugin's own window (FL's wrapper settings): Synkopa's window with the
+ * parameter list takes that window's place. The plugin's window stays above the app, so left
+ * open it would hide Synkopa's window; "Show plugin window" there brings it back.
+ */
+export function plugSettings(fxId: Id) {
+  openPlugWindow(fxId);
+  if (pluginWindowOpen(fxId)) void closePluginWindow(fxId);
 }
 /** Synkopa's own window for an effect (for a plugin: its parameters, under the gear). */
 function openPlugWindow(fxId: Id) {
