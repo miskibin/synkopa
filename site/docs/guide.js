@@ -1,4 +1,4 @@
-const compact = matchMedia("(max-width: 45rem)");
+const compact = matchMedia("(max-width: 52rem)");
 const menu = document.querySelector(".menu");
 const pageContents = document.querySelector(".contents details");
 const syncMenu = () => {
@@ -401,3 +401,47 @@ function setupCopyCommands() {
 }
 
 setupCopyCommands();
+
+// Previous / next page cards, in sidebar order.
+function setupPager() {
+  const main = document.querySelector("main");
+  const links = Array.from(menu.querySelectorAll("nav a"));
+  const index = links.findIndex(link => link.getAttribute("aria-current") === "page");
+  if (!main || index < 0) return;
+  const pager = document.createElement("nav");
+  pager.className = "pager";
+  pager.setAttribute("aria-label", "Previous and next guide");
+  const card = (link, label, className) => {
+    const a = document.createElement("a");
+    a.href = link.href;
+    a.className = className;
+    a.innerHTML = `<small>${label}</small>`;
+    a.append(link.textContent);
+    pager.append(a);
+  };
+  if (links[index - 1]) card(links[index - 1], "Previous", "prev");
+  if (links[index + 1]) card(links[index + 1], "Next", "next");
+  main.append(pager);
+}
+
+setupPager();
+
+// Highlight the "On this page" entry for the section being read.
+function setupContentsSpy() {
+  const links = Array.from(document.querySelectorAll(".contents a[href^='#']"));
+  const targets = links.map(link => document.getElementById(decodeURIComponent(link.hash.slice(1)))).filter(Boolean);
+  if (!targets.length || !("IntersectionObserver" in window)) return;
+  const visible = new Set();
+  const mark = () => {
+    let current = targets.find(target => visible.has(target));
+    if (!current) current = targets.filter(target => target.getBoundingClientRect().top < innerHeight / 3).pop() ?? targets[0];
+    links.forEach(link => link.classList.toggle("current", link.hash === "#" + current.id));
+  };
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(entry => entry.isIntersecting ? visible.add(entry.target) : visible.delete(entry.target));
+    mark();
+  }, { rootMargin: "-56px 0px -66% 0px" });
+  targets.forEach(target => observer.observe(target));
+}
+
+setupContentsSpy();

@@ -6,20 +6,28 @@
   <meta name="description" content="Synkopa keyboard shortcuts by window, a glossary of music-production terms, fixes for common problems and where to get help.">
   <title>Shortcuts &amp; help · Synkopa Docs</title>
   <link rel="icon" href="images/icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="guide.css">
   <script defer src="guide.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <a class="brand" href="index.html"><img src="images/icon.png" width="24" height="24" alt="">Synkopa <span>Docs</span></a>
+    <button type="button" class="search" data-search hidden aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
+      Search <kbd data-search-key>Ctrl K</kbd>
+    </button>
+    <nav class="toplinks" aria-label="Synkopa">
+      <a href="https://miskibin.github.io/synkopa/">Website</a>
+      <a href="https://github.com/miskibin/synkopa">GitHub</a>
+      <a class="get" href="https://github.com/miskibin/synkopa/releases/latest">Download</a>
+    </nav>
+  </header>
   <div class="shell">
     <aside class="sidebar">
-      <header class="toolbar">
-        <a class="brand" href="index.html"><img src="images/icon.png" width="24" height="24" alt="">Synkopa <span>Docs</span></a>
-        <button type="button" class="search" data-search hidden aria-haspopup="dialog">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
-          Search <kbd data-search-key>Ctrl K</kbd>
-        </button>
-      </header>
       <details class="menu" open>
         <summary>Guides</summary>
         <nav aria-label="Guides">
@@ -62,6 +70,7 @@
     </aside>
     <main id="main" tabindex="-1">
       <header class="intro">
+        <nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Docs</a><span aria-hidden="true">›</span><span>Reference</span></nav>
         <h1>Shortcuts and help</h1>
         <p class="lede">Look up a key, a word you do not know, or a fix for a common problem. If your question is not answered here, the last section says where to ask.</p>
       </header>
