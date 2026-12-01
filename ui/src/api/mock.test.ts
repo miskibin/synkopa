@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { MockBackend } from './mock';
 import { demoProject, emptyProject, FACTORY_KIT, FACTORY_LISTED_FILES, factoryFile, libPath } from '../lib/factory';
 import { migrateProject } from '../lib/pattern';
-import type { ExportProgress, ExportStemsResult } from './types';
+import type { Channel, ExportProgress, ExportStemsResult } from './types';
 
 // the mock publishes itself on `window` for dev tools; node has none
 beforeAll(() => { vi.stubGlobal('window', {}); });
@@ -587,7 +587,8 @@ describe('sampler from a clip in the mock', () => {
     const dur = p.sources.find(s => s.id === a.ref)!.dur;
     return { be, a, dur };
   }
-  const chan = async (be: MockBackend, id: number) => (await be.getState()).project.channels!.find(c => c.id === id)!;
+  // a sampler channel (the union's sample member), as the tests read its `sampler`
+  const chan = async (be: MockBackend, id: number) => (await be.getState()).project.channels!.find(c => c.id === id)! as Extract<Channel, { kind: 'sample' }>;
 
   it('plays the trimmed part of the file, at the index it was dropped, in one undo step', async () => {
     const { be, a, dur } = await setup();
