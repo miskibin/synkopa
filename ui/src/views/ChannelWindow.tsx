@@ -26,6 +26,11 @@ import { S } from '../state/store';
 import { closeEditor, openSampleEditor } from '../state/actions';
 import { togglePlugin } from '../state/pluginWindows';
 import { PanelBoundary, WindowBoundary } from '../ui/PanelBoundary';
+import { createSignal } from '../lib/reactive';
+import { FunctionsPage, funcActive, funcRange } from './ChannelFunc';
+
+/** The channel window's page: its instrument, or its Functions (FL's Miscellaneous settings). */
+const [chPage, setChPage] = createSignal<'inst' | 'func'>('inst');
 
 /** The insert a channel is heard on: its own, else the track of the first playlist clip of a pattern with its
  *  notes (rt.rs `ChanRt::heard`); null when it plays nowhere yet. */
@@ -111,6 +116,7 @@ function Body(props: { w: Win; c: Channel }) {
   const live = () => chanById(props.c.id)!;
   const setPos = (x: number, y: number) => setWin(v => v && { ...v, x, y });
   const plugin = () => { const x = c(); return x.kind === 'plugin' ? x.plugin : undefined; };
+  const kindLabel = () => t(c().kind === 'synth' ? 'b.cw.kSynth' : c().kind === 'hybrid' ? 'b.cw.kHybrid' : c().kind === 'plugin' ? 'b.cw.kPlugin' : c().kind === 'musicbox' ? 'b.cw.kMusicBox' : 'b.cw.kKeys');
   return (
     <div class="win chanwin" data-channel-window={c().id} style={{ left: props.w.x + 'px', top: props.w.y + 'px', width: props.w.w + 'px', 'max-height': `calc(100vh - ${props.w.y + 8}px)`, 'z-index': outerZ(props.w.z) }}
       ref={captureOn('pointerdown', chanFront)}>
@@ -128,8 +134,16 @@ function Body(props: { w: Win; c: Channel }) {
       </div>
       {/* the body behind an error boundary: a failure shows in the window, whose title bar still moves and closes it */}
       {/* on a screen too short for the whole window, the body scrolls under a title bar that stays put */}
+      {/* FL's channel settings tabs: what makes the sound, then what the channel does to its notes */}
+      <div class="seg smptabs" role="tablist" aria-label={t('b.sm.tabs')}>
+        <button role="tab" aria-selected={chPage() === 'inst' ? 'true' : 'false'} class={{ on: chPage() === 'inst' }} onClick={() => setChPage('inst')}>{kindLabel()}</button>
+        <button role="tab" aria-selected={chPage() === 'func' ? 'true' : 'false'} class={{ on: chPage() === 'func' }} onClick={() => setChPage('func')}
+          title={t(funcActive(c()) ? 'b.fn.tabOn' : 'b.fn.tabOff')}>{t('b.fn.tab')}<i class={['envdot', { lit: funcActive(c()) }]} /></button>
+      </div>
       <div class="chbody">
       <PanelBoundary name={t('d.ui.pn.chan')}>
+        <Show when={chPage() === 'func'}><FunctionsPage channel={c} /></Show>
+        <div style={{ display: chPage() === 'func' ? 'none' : 'contents' }}>
         <Show when={c().kind === 'synth' || c().kind === 'hybrid'}><SynthPanel c={c()} side={<ChannelRootKnob channel={c()} />} /></Show>
         <Show when={c().kind === 'keys' && c()}>{k => <KeysPanel c={k() as Extract<Channel, { kind: 'keys' }>} />}</Show>
         <Show when={c().kind === 'musicbox' && c()}>{k => <MusicBoxPanel c={k() as Extract<Channel, { kind: 'musicbox' }>} />}</Show>
@@ -137,13 +151,14 @@ function Body(props: { w: Win; c: Channel }) {
         <Show when={plugin()?.cid} keyed>
           {_cid => <PluginBody id={c().id} plugin={plugin()} instrument />}
         </Show>
+        </div>
         <Show when={c().kind !== 'synth' && c().kind !== 'hybrid'}>
           <Show when={c().kind === 'keys'} fallback={
-            <PianoKeys player={{ ch: c().id }} lo={c().kind === 'musicbox' ? 48 : 36} hi={c().kind === 'musicbox' ? 108 : 96} root={c().root}
+            <PianoKeys player={{ ch: c().id }} lo={c().kind === 'musicbox' ? 48 : 36} hi={c().kind === 'musicbox' ? 108 : 96} root={c().root} range={funcRange(c())}
               onRoot={key => { commit([chanOp(live(), { root: key })], t('b.cw.rootCh')); say(t('b.pk.rootSay', { name: c().name, note: noteName(key) })); }} />
           }>
             {/* Synkopa Instruments plays every key at its own pitch (no root): the keyboard shows the instrument's range and keyswitches */}
-            <PianoKeys player={{ ch: c().id }} lo={21} hi={108} range={keysKeyboard(c() as Extract<Channel, { kind: 'keys' }>).range}
+            <PianoKeys player={{ ch: c().id }} lo={21} hi={108} range={funcRange(c()) ?? keysKeyboard(c() as Extract<Channel, { kind: 'keys' }>).range}
               switches={keysKeyboard(c() as Extract<Channel, { kind: 'keys' }>).switches} />
           </Show>
         </Show>

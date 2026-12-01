@@ -1350,9 +1350,9 @@ select option { background: var(--bg4); color: var(--fg); }
 .smpwave .smppreview { position: absolute; inset: 0 auto 0 0; width: 1px; background: var(--playhead); opacity: 0; pointer-events: none; }
 .smpwin .pkeys { margin-bottom: 0; }
 /* the sampler's Sample | Envelope pages and its volume envelope graph (FL's SMP and INS pages) */
-.smpwin .smptabs { align-self: flex-start; margin: 10px 12px 0; }
-.smpwin .smptabs > button { width: auto; padding: 0 12px; font: 500 11px var(--sans); display: inline-flex; align-items: center; gap: 6px; }
-.smpwin .smptabs > button:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.smpwin .smptabs, .chanwin .smptabs { align-self: flex-start; margin: 10px 12px 0; }
+.smpwin .smptabs > button, .chanwin .smptabs > button { width: auto; padding: 0 12px; font: 500 11px var(--sans); display: inline-flex; align-items: center; gap: 6px; }
+.smpwin .smptabs > button:focus-visible, .chanwin .smptabs > button:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .smpwin .envdot { width: 6px; height: 6px; border-radius: 50%; border: 1px solid var(--fg4); }
 .smpwin .envdot.lit { background: var(--blue-hi); border-color: var(--blue-hi); }
 .smpwin .envhint { font-size: 10.5px; color: var(--fg4); min-width: 0; }
@@ -2355,3 +2355,34 @@ button.chip { color: var(--fg); }
 .ccharn .smallbtn { height: 22px; flex: none; }
 @keyframes ccharn-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .ccharn .dot { animation: none; } }
+
+/* a channel's Functions page (FL's Miscellaneous settings) */
+.fnpage { display: grid; grid-template-columns: 92px 1fr; align-items: center; row-gap: 10px; column-gap: 10px; padding: 12px 14px 6px; }
+.fnpage .fnl { color: var(--fg4); font: 600 11px var(--sans); }
+.fnrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.fnsub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fnsub.dis, .fnknob.dis, .modknobs.dis, .seg.dis { opacity: .4; }
+.fnhint { color: var(--fg5); font-size: 11px; }
+.chip.fnsel { height: 24px; gap: 6px; flex: none; }
+.chip.fnsel select { min-width: 0; }
+.chip.fnsel.dis { opacity: .45; }
+.fnpage .knob.sm, .modpage .knob.sm { min-width: 46px; }
+/* segmented choices on these pages size to their words */
+.fnpage .seg > button, .modpage .seg > button, .smpwin .smprow .seg > button { width: auto; min-width: 0; padding: 0 10px; white-space: nowrap; }
+/* a sampler's Envelope page: one target at a time */
+.modpage { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 4px; }
+.modtargets { align-self: flex-start; }
+.moddot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--k); margin-right: 6px; }
+.modenv { display: flex; flex-direction: column; gap: 8px; }
+.modenv.off .modknobs, .modenv.off .modshape { opacity: .45; }
+.modhd { display: flex; align-items: center; gap: 10px; }
+.modshape { flex: 1; height: 44px; min-width: 0; background: var(--viz); border-radius: 5px; }
+.modshape .modmid { stroke: var(--line2); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.modknobs { display: flex; align-items: flex-start; gap: 6px; flex-wrap: wrap; }
+.modlfo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--line); }
+.modlfo.off .knob, .modlfo.off .seg, .modlfo.off .fnsel { opacity: .45; }
+.modfilter { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+/* the sampler's loop on the waveform */
+.smpwave .smploopbar { position: absolute; bottom: 0; height: 12px; cursor: grab; }
+.smpwave .smploopedge { position: absolute; top: 0; bottom: 0; width: 10px; margin-left: -5px; cursor: ew-resize; }
+.smpwave .smpxfade { position: absolute; bottom: 1px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 1.5px var(--viz); cursor: ew-resize; }
