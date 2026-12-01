@@ -166,3 +166,64 @@ fn an_echo_after_a_long_silence_of_chained_delays_is_kept() {
     let echo = &out[(8.5 * SR as f64) as usize * 2..(9.0 * SR as f64) as usize * 2];
     assert!(echo.iter().any(|x| x.abs() > 0.05), "the echo is in the file");
 }
+
+/// The auto tail of the whole song with the frames the render went through (seconds after
+/// the song's end), besides the kept tail and the limit flag.
+fn auto_tail_rendered(e: &Engine) -> (f64, bool, f64) {
+    let end = e.project().song_end();
+    let mut rendered = 0usize;
+    let (out, r) = e
+        .render_bounce_report(None, None, 0.0, end, RenderTail::Decay { max: AUTO_TAIL_MAX_S }, SR, &AtomicBool::new(false), &mut |p| {
+            if let RenderProgress::Rendering { done, .. } = p {
+                rendered = rendered.max(done);
+            }
+        })
+        .unwrap();
+    (out.len() as f64 / 2.0 / f64::from(SR) - r.play_s, r.limited, rendered as f64 / f64::from(SR) - r.play_s)
+}
+
+/// Seven short delays: their echoes die out in moments. The closing silence the render waits
+/// for is capped, so the export neither renders half a minute of silence nor calls a tail
+/// that ended long before the limit "cut".
+#[test]
+fn many_delays_end_on_their_last_echo_without_rendering_the_whole_limit() {
+    let (e, ins) = tone("many-delays");
+    for _ in 0..7 {
+        let mut f = new_fx(e.project().next_id, FxKind::Delay, 120.0);
+        for (key, v) in [("sync", 0.0), ("beats", 0.25), ("model", 0.0), ("fb", 20.0), ("mix", 50.0)] {
+            f.params.insert(key.into(), v);
+        }
+        e.apply(&[Op::PutFx { insert_id: ins, fx: f, index: None }], false, None).unwrap();
+    }
+    assert!(decay_hold_s(&e.project()) <= 12.5 + 1e-9, "the closing silence is capped");
+    let (t, limited, rendered) = auto_tail_rendered(&e);
+    println!("tail {t:.2} s, rendered {rendered:.2} s, limited {limited}");
+    assert!(!limited, "a tail that ended after {t:.2} s is not cut at the limit");
+    assert!(t > 0.1 && t < 5.0, "tail {t:.2} s");
+    assert!(rendered < t + 13.5 && rendered < AUTO_TAIL_MAX_S, "rendered {rendered:.2} s after the end for a {t:.2} s tail");
+}
+
+/// A long reverb after three 2 s echoes falls below the floor a few seconds before the limit: it
+/// is kept whole and not flagged as cut. Confirming its closing silence (12.5 s, for the three
+/// delays) runs past the limit, but none of that silence is kept.
+#[test]
+fn a_long_reverb_that_ends_before_the_limit_is_not_flagged() {
+    let (e, ins) = tone("long-verb");
+    for _ in 0..3 {
+        let mut f = new_fx(e.project().next_id, FxKind::Delay, 120.0);
+        for (key, v) in [("sync", 0.0), ("beats", 4.0), ("model", 0.0), ("fb", 0.0), ("mix", 100.0), ("dry", 0.0)] {
+            f.params.insert(key.into(), v);
+        }
+        e.apply(&[Op::PutFx { insert_id: ins, fx: f, index: None }], false, None).unwrap();
+    }
+    let mut f = new_fx(e.project().next_id, FxKind::Reverb, 120.0);
+    f.params.insert("mix".into(), 100.0);
+    f.params.insert("size".into(), 20.0);
+    e.apply(&[Op::PutFx { insert_id: ins, fx: f, index: None }], false, None).unwrap();
+    let (t, limited, rendered) = auto_tail_rendered(&e);
+    println!("tail {t:.2} s, rendered {rendered:.2} s, limited {limited}");
+    assert!(t > 24.0 && t < AUTO_TAIL_MAX_S, "tail {t:.2} s");
+    assert!(t + decay_hold_s(&e.project()) > AUTO_TAIL_MAX_S, "the closing silence reaches past the limit");
+    assert!(!limited, "the {t:.2} s tail ended before the limit");
+    assert!(rendered > AUTO_TAIL_MAX_S, "the closing silence was confirmed past the limit");
+}
