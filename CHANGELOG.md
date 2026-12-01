@@ -114,6 +114,29 @@ shown in the app after an update and is published as the release notes (see
 - The Windows installer and app can now be code-signed (through SignPath Foundation), so
   SmartScreen stops warning once signing is switched on.
 - A brand-new look for the online user guide.
+- **Share projects with muted notes or the new scales only with 0.9.41 or newer.** An older
+  version plays muted notes and reads the new scales as chromatic.
+
+### Fixed
+
+- **MIDI learn moves the real parameter.** A knob driven from your controller now moves on
+  screen, is saved with the project and is heard in an export; each controller move is one undo
+  step. Removing a link leaves the parameter where the project has it, a hosted plugin's
+  parameter can be changed by hand again after a controller picked it up, and reopening a song
+  no longer briefly plays the controller's old value. **Learn MIDI CC** is no longer offered on
+  clip gain and pan.
+- **Library loops.** Words like "dB", "FM" or "3AM" in a file name no longer read as a key,
+  numbered one-shots such as "Crash 64" are no longer taken for loops, large libraries keep
+  every file in the filtered lists, analysis reads at most the first minute of long files, and
+  only loops dragged from the Library are fitted to the song tempo (not long stems dragged in
+  from Explorer or Finder). Song-key detection follows warp markers, and a kept key suggestion
+  no longer carries over to a project you open.
+- **Recording with automation capture.** An automation lane created while recording no longer
+  shifts the tracks, which could land the take on the wrong track.
+- **Muted notes stay muted** through Arpeggiate, Chord and Glue, and the vocal tuning reference
+  ignores them.
+- Middle-click auditioning in one project can no longer remove an unused sample from the next
+  project you open.
 
 ## 0.9.40 — 2026-12-01
 
