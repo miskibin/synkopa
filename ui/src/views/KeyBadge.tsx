@@ -30,6 +30,77 @@ export function MiniKeys(props: { root: number; scale: number; known: boolean })
   );
 }
 
+/** Width of the picker (styles.css `.toolpop.keypop`), to keep it inside the window. */
+const POP_W = 448;
+/** The circle of fifths, clockwise from C at the top; each major's relative minor sits inside it. */
+const FIFTHS = [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5];
+const modeOf = (scale: number): boolean | null => (scale === 1 || scale === 3 ? false : scale === 2 || scale === 4 ? true : null);
+const C = 100, R_OUT = 98, R_MID = 66, R_IN = 38;
+const polar = (r: number, deg: number) => { const a = (deg - 90) * Math.PI / 180; return [C + r * Math.cos(a), C + r * Math.sin(a)] as const; };
+/** A ring segment from `r0` to `r1`, centred on `deg`, a hair under 30° wide (the gaps draw the lines). */
+function wedge(r0: number, r1: number, deg: number) {
+  const a0 = deg - 14.4, a1 = deg + 14.4;
+  const [x0, y0] = polar(r1, a0), [x1, y1] = polar(r1, a1), [x2, y2] = polar(r0, a1), [x3, y3] = polar(r0, a0);
+  return `M${x0} ${y0}A${r1} ${r1} 0 0 1 ${x1} ${y1}L${x2} ${y2}A${r0} ${r0} 0 0 0 ${x3} ${y3}Z`;
+}
+
+/**
+ * Pick the key on the circle of fifths: majors on the outer ring, each one's relative minor (the
+ * same notes) just inside it, so neighbours are the closely related keys. The key in use is
+ * filled, its relative tinted (same notes, other mode), the key the song sounds in marked with a dot.
+ */
+function Fifths(props: { root: number; minor: boolean | null; known: boolean; sug: { root: number; minor: boolean } | null; onPick: (root: number, minor: boolean, el: HTMLElement) => void }) {
+  const ring = (minor: boolean) => FIFTHS.map((maj, i) => ({ root: minor ? (maj + 9) % 12 : maj, deg: i * 30, minor }));
+  const isOn = (r: number, minor: boolean) => props.known && props.root === r && (props.minor ?? false) === minor;
+  const isRel = (r: number, minor: boolean) => props.known && props.minor != null && props.minor !== minor && (minor ? (props.root + 9) % 12 === r : (props.root + 3) % 12 === r);
+  const isSug = (r: number, minor: boolean) => !!props.sug && props.sug.root === r && props.sug.minor === minor;
+  const label = (r: number, minor: boolean) => NOTE_NAMES[r] + (minor ? 'm' : '');
+  const name = (r: number, minor: boolean) => NOTE_NAMES[r] + ' ' + t(minor ? 'b.sc.minor' : 'b.sc.major').toLowerCase();
+  const press = (r: number, minor: boolean, e: Event) => props.onPick(r, minor, e.currentTarget as HTMLElement);
+  return (
+    <svg class="fifths" width="200" height="200" viewBox="0 0 200 200" role="radiogroup" aria-label={t('b.sk.circle')}>
+      <For each={[...ring(false), ...ring(true)]}>{w => {
+        const [lx, ly] = polar(w.minor ? (R_IN + R_MID) / 2 : (R_MID + R_OUT) / 2, w.deg);
+        const [dx, dy] = polar(w.minor ? R_MID - 7 : R_OUT - 7, w.deg);
+        return (
+          <g class={['wedge', w.minor ? 'min' : 'maj', { on: isOn(w.root, w.minor), rel: isRel(w.root, w.minor) }]} role="radio" tabindex="0"
+            aria-checked={isOn(w.root, w.minor) ? 'true' : 'false'} aria-label={name(w.root, w.minor)} data-root={w.root} data-minor={w.minor ? '1' : '0'}
+            onClick={e => press(w.root, w.minor, e)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); press(w.root, w.minor, e); } }}>
+            <title>{name(w.root, w.minor)}</title>
+            <path d={wedge(w.minor ? R_IN : R_MID + 1, w.minor ? R_MID - 1 : R_OUT, w.deg)} />
+            <text x={lx} y={ly} dy="0.35em">{label(w.root, w.minor)}</text>
+            <Show when={isSug(w.root, w.minor)}><circle class="sugdot" cx={dx} cy={dy} r="2.6" /></Show>
+          </g>
+        );
+      }}</For>
+      <text class="ctr" x={C} y={C - 3} text-anchor="middle">{props.known ? NOTE_NAMES[props.root] : '–'}</text>
+      <text class="ctrsub" x={C} y={C + 14} text-anchor="middle">{props.known ? (props.minor == null ? '' : t(props.minor ? 'b.sc.minor' : 'b.sc.major').toLowerCase()) : t('b.sk.none').toLowerCase()}</text>
+    </svg>
+  );
+}
+
+/** One octave from C with the scale's notes lit and named (the root brightest). */
+function ScaleKeys(props: { root: number; scale: number; known: boolean }) {
+  const role = (pc: number) => (!props.known ? 'out' : pc === props.root ? 'root' : (scaleMask(props.scale) >> ((pc - props.root + 12) % 12)) & 1 ? 'in' : 'out');
+  const W = 26;
+  return (
+    <svg class="scalekeys" width={W * 7} height="58" viewBox={`0 0 ${W * 7} 58`} aria-hidden="true">
+      <For each={WHITE}>{(pc, i) => (
+        <g class={role(pc)}>
+          <rect x={i() * W + 0.5} y="0.5" width={W - 2} height="57" rx="3" />
+          <Show when={role(pc) !== 'out'}><text x={i() * W + W / 2 - 0.5} y="50" text-anchor="middle">{NOTE_NAMES[pc]}</text></Show>
+        </g>
+      )}</For>
+      <For each={BLACK}>{([pc, i]) => (
+        <g class={'bk ' + role(pc)}>
+          <rect x={i * W + W - 9.5} y="0" width="17" height="33" rx="2.5" />
+          <Show when={role(pc) !== 'out'}><text x={i * W + W - 1} y="27" text-anchor="middle">{NOTE_NAMES[pc]}</text></Show>
+        </g>
+      )}</For>
+    </svg>
+  );
+}
+
 /**
  * The badge and its picker. `onPicked` runs after a root or scale is chosen (the Piano roll gives
  * the keyboard back to its grid). The picker is placed under the badge in the window's coordinates,
@@ -76,7 +147,7 @@ export function KeyBadge(props: { class?: string; onPicked?: (el: HTMLElement) =
   const toggle = (el: HTMLElement) => {
     if (open()) return setOpen(null);
     const r = el.getBoundingClientRect();
-    setOpen({ x: Math.max(8, Math.min(r.left, window.innerWidth - 280)), y: r.bottom + 6 });
+    setOpen({ x: Math.max(8, Math.min(r.left, window.innerWidth - POP_W - 8)), y: r.bottom + 6 });
   };
   const pick = (root: number, scale: number, el: HTMLElement) => {
     commit([setKeyOp(root, scale)], t('b.pr.keySet'));
@@ -112,24 +183,27 @@ export function KeyBadge(props: { class?: string; onPicked?: (el: HTMLElement) =
               </div>
             </div>
           </Show>
-          <div class="rootgrid" role="radiogroup">
-            <For each={NOTE_NAMES}>{(n, i) => (
-              <button role="radio" aria-checked={k().from !== 'none' && k().root === i() ? 'true' : 'false'} class={{ on: k().from !== 'none' && k().root === i(), bk: n.length > 1 }}
-                onClick={e => pick(i(), k().scale, e.currentTarget)}>{n}</button>
-            )}</For>
+          <div class="keybody">
+            <Fifths root={k().root} minor={modeOf(k().scale)} known={k().from !== 'none'} sug={sug()}
+              onPick={(root, minor, el) => pick(root, sugScale(minor), el)} />
+            <div class="keyside">
+              <div class="scalelist" role="radiogroup" aria-label={t('b.sk.scale')}>
+                <For each={SCALES}>{([l, id]) => (
+                  <button role="radio" aria-checked={k().from !== 'none' && k().scale === id ? 'true' : 'false'} class={{ on: k().from !== 'none' && k().scale === id }}
+                    onClick={e => pick(k().root, id, e.currentTarget)}>{t(l)}</button>
+                )}</For>
+              </div>
+              <ScaleKeys root={k().root} scale={k().scale} known={k().from !== 'none'} />
+            </div>
           </div>
-          <div class="scalelist" role="radiogroup">
-            <For each={SCALES}>{([l, id]) => (
-              <button role="radio" aria-checked={k().from !== 'none' && k().scale === id ? 'true' : 'false'} class={{ on: k().from !== 'none' && k().scale === id }}
-                onClick={e => pick(k().root, id, e.currentTarget)}>{t(l)}</button>
-            )}</For>
+          <div class="keyfoot">
+            <Show when={k().from === 'set'}>
+              <button class="smallbtn" title={t('b.sk.clearTip')} onClick={() => { commit([setKeyOp(null, k().scale)], t('b.sk.cleared')); setOpen(null); }}>{t('b.sk.clear')}</button>
+            </Show>
+            <Show when={k().from !== 'set' && hasAudio()}>
+              <button class="smallbtn" onClick={() => { setOpen(null); A.openMusicAnalysis({}); }}>{t('a.tb.detectProj')}</button>
+            </Show>
           </div>
-          <Show when={k().from !== 'set' && hasAudio()}>
-            <button class="smallbtn" onClick={() => { setOpen(null); A.openMusicAnalysis({}); }}>{t('a.tb.detectProj')}</button>
-          </Show>
-          <Show when={k().from === 'set'}>
-            <button class="smallbtn" title={t('b.sk.clearTip')} onClick={() => { commit([setKeyOp(null, k().scale)], t('b.sk.cleared')); setOpen(null); }}>{t('b.sk.clear')}</button>
-          </Show>
           <div class="tpnote">{t('b.pr.songKeyNote')}</div>
         </div>
       )}</Show>

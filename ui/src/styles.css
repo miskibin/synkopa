@@ -1750,16 +1750,47 @@ button.chip { color: var(--fg); }
 .minikeys rect.in { fill: color-mix(in srgb, var(--blue) 62%, var(--bg7)); }
 .minikeys rect.bk.in { fill: var(--blue); }
 .minikeys rect.root { fill: var(--fg-hi); }
-.toolpop.keypop { left: 0; right: auto; width: 268px; gap: 10px; }
+.toolpop.keypop { left: 0; right: auto; width: 448px; gap: 12px; }
 .toolpop .tphd { font: 600 12px var(--sans); color: var(--fg-hi); }
 .toolpop .tpnote { font: 11px/1.4 var(--sans); color: var(--fg5); }
-.keypop .rootgrid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
-.keypop .rootgrid button, .keypop .scalelist button { height: 28px; border: 0; border-radius: 6px; background: var(--bg2); color: var(--fg3); font: 600 11.5px var(--sans); cursor: pointer; }
-.keypop .rootgrid button.bk { background: var(--bg0); }
-.keypop .scalelist { display: flex; flex-direction: column; gap: 2px; }
-.keypop .scalelist button { background: transparent; text-align: left; padding: 0 9px; font-weight: 500; }
-.keypop .rootgrid button:hover, .keypop .scalelist button:hover { background: var(--bg6); color: var(--fg-hi); }
-.keypop .rootgrid button.on, .keypop .scalelist button.on { background: color-mix(in srgb, var(--blue) 28%, var(--bg4)); color: var(--blue-hi); }
+.keypop .keybody { display: flex; align-items: flex-start; gap: 14px; }
+.keypop .keyside { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding-top: 2px; }
+.keypop .scalelist { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.keypop .scalelist button { height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--bg2); color: var(--fg3); font: 500 11.5px var(--sans); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.keypop .scalelist button:hover { background: var(--bg6); color: var(--fg-hi); }
+.keypop .scalelist button.on { background: color-mix(in srgb, var(--blue) 28%, var(--bg4)); color: var(--blue-hi); }
+.keypop .scalelist button:focus-visible { outline: 1px solid var(--blue); }
+/* the circle of fifths: majors outside, relative minors inside */
+.fifths { flex: none; display: block; }
+.fifths .wedge { cursor: pointer; outline: none; }
+.fifths .wedge path { fill: var(--bg2); transition: fill .09s; }
+.fifths .wedge.min path { fill: var(--bg1); }
+.fifths .wedge text { fill: var(--fg3); font: 600 11px var(--sans); text-anchor: middle; pointer-events: none; }
+.fifths .wedge.min text { font-size: 10px; font-weight: 500; fill: var(--fg4); }
+.fifths .wedge:hover path, .fifths .wedge:focus-visible path { fill: var(--bg6); }
+.fifths .wedge:hover text { fill: var(--fg-hi); }
+.fifths .wedge:focus-visible path { stroke: var(--blue); stroke-width: 1.2; }
+.fifths .wedge.rel path { fill: color-mix(in srgb, var(--blue) 14%, var(--bg2)); }
+.fifths .wedge.rel text { fill: var(--blue-hi); }
+.fifths .wedge.on path { fill: var(--blue); }
+.fifths .wedge.on text { fill: var(--on-accent); }
+.fifths .sugdot { fill: var(--blue-hi); pointer-events: none; }
+.fifths .wedge.on .sugdot { fill: var(--on-accent); }
+.fifths .ctr { fill: var(--fg-hi); font: 600 22px var(--sans); }
+.fifths .ctrsub { fill: var(--fg4); font: 500 10.5px var(--sans); }
+/* the scale on one octave of keys */
+.scalekeys { display: block; }
+.scalekeys rect { fill: color-mix(in srgb, var(--fg5) 55%, var(--bg2)); }
+.scalekeys .bk rect { fill: var(--bg0); stroke: var(--bg4); stroke-width: 1; }
+.scalekeys .in rect { fill: var(--fg2); }
+.scalekeys .bk.in rect { fill: var(--fg4); }
+.scalekeys .root rect { fill: var(--blue); }
+.scalekeys text { font: 600 10px var(--sans); fill: var(--bg0); pointer-events: none; }
+.scalekeys .root text { fill: var(--on-accent); }
+.scalekeys .bk text { font-size: 10px; fill: var(--bg0); }
+.scalekeys .bk.root text { fill: var(--on-accent); }
+.keypop .keyfoot { display: flex; gap: 6px; }
+.keypop .keyfoot:empty { display: none; }
 
 /* the grid chip (Snap): every value in view as a small grid, coarse → fine */
 .gridchip .chip { gap: 6px; }

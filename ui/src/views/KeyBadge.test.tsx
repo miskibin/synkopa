@@ -38,7 +38,7 @@ describe('KeyBadge picker', () => {
   it('a pick keeps the pop open (root, then scale, at your own pace)', async () => {
     await openPicker();
     expect(pop()).not.toBeNull();
-    fireEvent.click(document.querySelector('.rootgrid button')!);
+    fireEvent.click(document.querySelector('.fifths .wedge')!);
     await breathe();
     expect(pop()).not.toBeNull(); // the root landed, the picker stays for the scale
     fireEvent.click(document.querySelector('.scalelist button')!);
@@ -59,7 +59,7 @@ describe('KeyBadge picker', () => {
   it('after a pick the journey is: keyboard on the roll window, Esc there closes the picker before the roll sees it', async () => {
     await openPicker();
     // a pick, exactly like choosing a root in the roll's badge (the pop stays for the scale)
-    fireEvent.click(document.querySelector('.rootgrid button')!);
+    fireEvent.click(document.querySelector('.fifths .wedge')!);
     await breathe();
     expect(pop()).not.toBeNull();
     // `backToRoll` hands the keyboard to the roll's window; a stand-in with the same class and
