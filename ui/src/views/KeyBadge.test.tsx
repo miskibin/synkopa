@@ -131,3 +131,24 @@ describe('KeyBadge update mark', () => {
     expect(badge().classList.contains('upd')).toBe(true);
   });
 });
+
+describe('KeyBadge scales', () => {
+  it('lists the common scales; More scales opens the modes and picks one', async () => {
+    await openPicker();
+    const names = () => [...document.querySelectorAll('.keypop .scalelist button')].map(b => b.textContent);
+    expect(names()).toEqual(['Major', 'Minor', 'Harmonic minor', 'Maj pentatonic', 'Min pentatonic', 'Blues']);
+    const more = document.querySelector<HTMLButtonElement>('.keypop .scmore')!;
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(more);
+    await breathe();
+    expect(names()).toContain('Dorian');
+    expect(names()).toContain('Phrygian dominant');
+    fireEvent.click([...document.querySelectorAll('.keypop .scalelist button')].find(b => b.textContent === 'Dorian')!);
+    await breathe();
+    const store = await import('../state/store'), edit = await import('../state/edit');
+    await syncEngine(mock, store, edit);
+    expect(store.S.project.scale).toBe(7);
+    // with a mode in use the list stays open (the scale in use is never hidden)
+    expect(document.querySelector('.keypop .scmore')!.getAttribute('aria-expanded')).toBe('true');
+  });
+});

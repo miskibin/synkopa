@@ -4,7 +4,7 @@ test('Library collapse all closes the tree, clears search and remembers the clos
   const browser = app.locator('.browser');
   await browser.getByRole('button', { name: 'LIBRARY', exact: true }).click();
   const search = browser.getByRole('textbox', { name: 'Search samples' });
-  const collapse = browser.getByRole('button', { name: 'Collapse all (clears search)' });
+  const collapse = browser.getByRole('button', { name: 'Collapse all (clears search and filters)' });
   const std = browser.locator('.bhead.tog').filter({ hasText: 'Standard library' });
   const folders = browser.locator('.bhead.tog').filter({ hasText: 'FOLDERS' });
 

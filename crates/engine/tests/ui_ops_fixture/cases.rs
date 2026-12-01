@@ -798,7 +798,8 @@ pub fn cases() -> Vec<Case> {
     // ---- the rest
     c.push(("main", "setKey sets and clears", vec![Op::SetKey { key: Some(4), scale: 3 }, Op::SetKey { key: None, scale: 1 }]));
     c.push(("main", "setKey refuses a key out of range", vec![Op::SetKey { key: Some(12), scale: 1 }]));
-    c.push(("main", "setKey refuses a scale out of range", vec![Op::SetKey { key: Some(0), scale: 5 }]));
+    c.push(("main", "setKey refuses a scale out of range", vec![Op::SetKey { key: Some(0), scale: 12 }]));
+    c.push(("main", "setKey takes a mode (Dorian)", vec![Op::SetKey { key: Some(2), scale: 7 }]));
     c.push(("main", "setBpm moves the tempo", vec![Op::SetBpm { bpm: 140.0 }]));
     c.push(("main", "setBpm refuses a tempo out of range", vec![Op::SetBpm { bpm: 10.0 }]));
     // the tempo map: sorted on the way in, values clamped, two at one beat kept in order

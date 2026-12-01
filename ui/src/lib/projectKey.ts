@@ -3,6 +3,7 @@
 // The app asks the engine (`projectKey`), which also hears the audio clips.
 import type { Channel, Note, Pattern, Project, ProjectKey } from '../api/types';
 import { factoryFile } from './factory';
+import { parentMajor } from './pattern';
 
 const MAJOR = [0.238, 0.006, 0.111, 0.006, 0.137, 0.094, 0.016, 0.214, 0.009, 0.080, 0.008, 0.081];
 const MINOR = [0.220, 0.006, 0.104, 0.123, 0.019, 0.103, 0.012, 0.214, 0.062, 0.022, 0.061, 0.052];
@@ -30,7 +31,8 @@ export function estimateKey(c: number[]): { root: number; minor: boolean; confid
   return { root: best.root, minor: best.minor, confidence: clamp(clamp((best.score - second.score) * 10) * 0.5 + clamp(best.score) * 0.5) };
 }
 
-const modeOf = (scale: number): boolean | null => (scale === 1 || scale === 3 ? false : scale === 2 || scale === 4 ? true : null);
+/** engine `project_key::mode_of`: by the scale's third. */
+export const modeOf = (scale: number): boolean | null => ([1, 3, 9, 10, 11].includes(scale) ? false : [2, 4, 5, 6, 7, 8].includes(scale) ? true : null);
 
 function pitchClass(p: Project, ch: Channel, key: number): number | null {
   if (ch.kind !== 'sample') return ((key % 12) + 12) % 12;
@@ -89,11 +91,11 @@ export function noteChroma(p: Project): [number[], number, number] {
 /** engine `project_key::decide`, from the notes only. */
 export function projectKeyFromNotes(p: Project): ProjectKey {
   const [chroma, notes, classes] = noteChroma(p);
-  let current: { root: number; minor: boolean | null } | null = null;
-  if (p.key != null) current = { root: p.key % 12, minor: modeOf(p.scale ?? 1) };
+  let current: { root: number; minor: boolean | null; scale: number } | null = null;
+  if (p.key != null) current = { root: p.key % 12, minor: modeOf(p.scale ?? 1), scale: p.scale ?? 1 };
   else {
     const f = p.inserts.flatMap(i => i.fx).find(x => x.type === 'tune' && (x.params.scale ?? 0) > 0);
-    if (f) current = { root: ((Math.round(f.params.key ?? 0) % 12) + 12) % 12, minor: modeOf(f.params.scale ?? 1) };
+    if (f) current = { root: ((Math.round(f.params.key ?? 0) % 12) + 12) % 12, minor: modeOf(f.params.scale ?? 1), scale: f.params.scale ?? 1 };
   }
   const cur = current && current.minor != null ? { root: current.root, minor: current.minor } : null;
   const none: ProjectKey = { key: null, suggestion: null, current: cur, notes, audioClips: 0 };
@@ -104,8 +106,12 @@ export function projectKeyFromNotes(p: Project): ProjectKey {
   if (est.confidence >= MIN_CONFIDENCE) {
     if (!current) suggestion = best;
     else {
-      const same = current.root === best.root && (current.minor == null || current.minor === best.minor);
-      const fit = current.minor != null ? keyScore(chroma, current.root, current.minor) : Math.max(keyScore(chroma, current.root, false), keyScore(chroma, current.root, true));
+      // engine: the keys the set scale already is — its own, and a mode's parent major and that major's relative minor
+      const keys: [number, boolean][] = current.minor != null ? [[current.root, current.minor]] : [[current.root, false], [current.root, true]];
+      const up = parentMajor(current.scale);
+      if (up != null) { const maj = (current.root + up) % 12; keys.push([maj, false], [(maj + 9) % 12, true]); }
+      const same = keys.some(([r, m]) => r === best.root && m === best.minor);
+      const fit = Math.max(...keys.map(([r, m]) => keyScore(chroma, r, m)));
       if (!same && keyScore(chroma, best.root, best.minor) - fit >= MARGIN) suggestion = best;
     }
   }

@@ -1755,8 +1755,13 @@ button.chip { color: var(--fg); }
 .toolpop .tpnote { font: 11px/1.4 var(--sans); color: var(--fg5); }
 .keypop .keybody { display: flex; align-items: flex-start; gap: 14px; }
 .keypop .keyside { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding-top: 2px; }
+.keypop .sclabel { font: 600 10px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--fg5); margin-bottom: -6px; }
+.keypop .scmore { display: flex; align-items: center; gap: 6px; height: 22px; margin: -4px 0; padding: 0 2px; border: 0; background: transparent; color: var(--fg4); font: 500 11px var(--sans); cursor: pointer; align-self: flex-start; }
+.keypop .scmore:hover { color: var(--fg-hi); }
+.keypop .scmore:focus-visible { outline: 1px solid var(--blue); border-radius: 4px; }
 .keypop .scalelist { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .keypop .scalelist button { height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--bg2); color: var(--fg3); font: 500 11.5px var(--sans); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.keypop .scalelist button.wide { grid-column: span 2; }
 .keypop .scalelist button:hover { background: var(--bg6); color: var(--fg-hi); }
 .keypop .scalelist button.on { background: color-mix(in srgb, var(--blue) 28%, var(--bg4)); color: var(--blue-hi); }
 .keypop .scalelist button:focus-visible { outline: 1px solid var(--blue); }

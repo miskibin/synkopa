@@ -19,6 +19,13 @@ export function scaleMask(scale: number): number {
     case 2: return 0b0101_1010_1101; // natural minor
     case 3: return 0b0010_1001_0101; // major pentatonic
     case 4: return 0b0100_1010_1001; // minor pentatonic
+    case 5: return 0b1001_1010_1101; // harmonic minor
+    case 6: return 0b0100_1110_1001; // blues
+    case 7: return 0b0110_1010_1101; // dorian
+    case 8: return 0b0101_1010_1011; // phrygian
+    case 9: return 0b0101_1011_0011; // phrygian dominant
+    case 10: return 0b1010_1101_0101; // lydian
+    case 11: return 0b0110_1011_0101; // mixolydian
     default: return 0b1111_1111_1111;
   }
 }
