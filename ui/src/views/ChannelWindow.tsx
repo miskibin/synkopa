@@ -25,6 +25,7 @@ import { SynthPanel } from './SynthPanel';
 import { S } from '../state/store';
 import { closeEditor, openSampleEditor } from '../state/actions';
 import { togglePlugin } from '../state/pluginWindows';
+import { canShowPlugin, flipToPlugin } from '../state/pluginHeader';
 import { PanelBoundary, WindowBoundary } from '../ui/PanelBoundary';
 
 /** The insert a channel is heard on: its own, else the track of the first playlist clip of a pattern with its
@@ -124,6 +125,10 @@ function Body(props: { w: Win; c: Channel }) {
           <InsertPicker value={c().insert} nullLabel={t('b.cw.likeClipTrack')} ops={id => [chanOp(live(), { insert: id })]} label={t('b.pe.mixCh')} free={{ name: c().name, color: c().color }}
             wheelKey={'cwroute' + props.c.id} title={t('b.cw.mixerTip')} />} /></div>
         <button class="iconbtn" title={t('b.cw.previewTitle')} onClick={() => audition(c().id, undefined, 0.9, true)}>▶</button>
+        {/* the plugin's own window again, in this window's place (the reverse of its header's gear) */}
+        <Show when={c().kind === 'plugin' && canShowPlugin(c().id)}>
+          <button class="chip cwplug" title={t('b.cw.pluginTip')} onClick={() => void flipToPlugin(c().id, closeChannelWindow)}>{t('b.cw.plugin')}</button>
+        </Show>
         <button class="closebtn" title={t('b.cw.close')} onClick={closeChannelWindow}>×</button>
       </div>
       {/* the body behind an error boundary: a failure shows in the window, whose title bar still moves and closes it */}

@@ -25,8 +25,8 @@ use std::sync::{Arc, Once};
 
 use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, EndPaint, GetStockObject, InvalidateRect, ScreenToClient, StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLACK_BRUSH,
-    DIB_RGB_COLORS, HBRUSH, PAINTSTRUCT, SRCCOPY,
+    BeginPaint, ClientToScreen, EndPaint, GetStockObject, InvalidateRect, ScreenToClient, StretchDIBits, BITMAPINFO, BITMAPINFOHEADER,
+    BI_RGB, BLACK_BRUSH, DIB_RGB_COLORS, HBRUSH, PAINTSTRUCT, SRCCOPY,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
@@ -36,18 +36,19 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, GetAncestor, GetClassLongPtrW, GetClientRect,
-    GetWindow, GetWindowLongPtrW, IsWindow, IsZoomed, KillTimer, MoveWindow, RegisterClassW, SetForegroundWindow, SetTimer,
+    GetWindow, GetWindowLongPtrW, GetWindowRect, IsWindow, IsZoomed, KillTimer, MoveWindow, RegisterClassW, SetForegroundWindow, SetTimer,
     SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GA_ROOT,
     GCW_ATOM, GWLP_USERDATA, GW_CHILD, HC_ACTION, HTCAPTION, HTCLIENT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_NOTOPMOST, HWND_TOPMOST,
-    MINMAXINFO, MSG, NCCALCSIZE_PARAMS, PM_REMOVE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_SHOWNORMAL,
-    USER_DEFAULT_SCREEN_DPI, WH_GETMESSAGE, WINDOW_EX_STYLE, WM_ACTIVATE, WM_CLOSE, WM_DPICHANGED, WM_ERASEBKGND, WM_GETMINMAXINFO,
-    WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST,
-    WM_NCMOUSEMOVE, WM_NULL, WM_PAINT, WM_SIZE, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
-    WS_CLIPSIBLINGS, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
+    MINMAXINFO, MSG, NCCALCSIZE_PARAMS, PM_REMOVE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE,
+    SW_SHOWNORMAL, USER_DEFAULT_SCREEN_DPI, WH_GETMESSAGE, WINDOW_EX_STYLE, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE, WM_DPICHANGED,
+    WM_ERASEBKGND, WM_GETMINMAXINFO, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_NCCALCSIZE, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_NCMOUSEMOVE, WM_NULL, WM_PAINT, WM_RBUTTONDOWN, WM_SIZE, WM_SYSKEYDOWN,
+    WM_SYSKEYUP, WM_TIMER, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
+    WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
 };
 
 use crate::header::{self, Canvas, Part};
-use crate::service::{WindowError, WindowEvent, WindowId, WindowOptions, WindowSize, WindowState, PUMP_INTERVAL_MS};
+use crate::service::{Button, PressAction, WindowError, WindowEvent, WindowId, WindowOptions, WindowSize, WindowState, PUMP_INTERVAL_MS};
 
 /// Window class names, unique to Synkopa so they cannot collide with a plugin's own.
 const CLASS_NAME: &str = "WavePluginWindow";
@@ -286,6 +287,70 @@ pub(crate) fn show_window(hwnd: isize) {
             SetForegroundWindow(hwnd as HWND);
         }
     }
+}
+
+/// Hide the window (it stays open, its plugin keeps running).
+pub(crate) fn hide_window(hwnd: isize) {
+    if alive(hwnd) {
+        // SAFETY: created by this module on this thread.
+        unsafe {
+            ShowWindow(hwnd as HWND, SW_HIDE);
+        }
+    }
+}
+
+/// Put the window's top-left corner at (`x`, `y`) on screen, device pixels.
+pub(crate) fn move_window(hwnd: isize, x: i32, y: i32) {
+    if alive(hwnd) {
+        // SAFETY: created by this module on this thread.
+        unsafe {
+            SetWindowPos(hwnd as HWND, ptr::null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+}
+
+/// The window on screen: (x, y, width, height), device pixels.
+pub(crate) fn outer_rect(hwnd: isize) -> Option<(i32, i32, i32, i32)> {
+    if !alive(hwnd) {
+        return None;
+    }
+    let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    // SAFETY: a live window; `r` is ours.
+    (unsafe { GetWindowRect(hwnd as HWND, &mut r) } != 0).then_some((r.left, r.top, r.right - r.left, r.bottom - r.top))
+}
+
+/// The owner's tag of one of this module's windows.
+pub(crate) fn tag_of(hwnd: isize) -> Option<u64> {
+    if !alive(hwnd) {
+        return None;
+    }
+    // SAFETY: a live window of this class on this thread (the registry holds only ours).
+    unsafe { state_of(hwnd as HWND).map(|s| s.tag) }
+}
+
+/// Change what the header shows (`f`) and repaint it.
+pub(crate) fn refresh_header(hwnd: isize, f: &dyn Fn(&WindowState)) {
+    if !alive(hwnd) {
+        return;
+    }
+    // SAFETY: as in `tag_of`.
+    unsafe {
+        if let Some(state) = state_of(hwnd as HWND) {
+            f(state);
+            invalidate_header(hwnd as HWND);
+        }
+    }
+}
+
+/// Repaint the header.
+///
+/// # Safety
+/// `hwnd` must be a live window of this class on this thread.
+unsafe fn invalidate_header(hwnd: HWND) {
+    let mut rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    GetClientRect(hwnd, &mut rect);
+    rect.bottom = header_height(hwnd);
+    InvalidateRect(hwnd, &rect, 0);
 }
 
 /// Pin (`pinned`) or unpin the window on top of the app's: `HWND_TOPMOST`, the one
@@ -538,27 +603,49 @@ fn point_of(lparam: LPARAM) -> (i32, i32) {
     (i32::from((lparam & 0xFFFF) as u16 as i16), i32::from(((lparam >> 16) & 0xFFFF) as u16 as i16))
 }
 
-/// The header part under client point (`x`, `y`).
+/// The client area's width and the scale: what the header's layout depends on.
 ///
 /// # Safety
 /// `hwnd` must be a live window of this class on this thread.
-unsafe fn part_at(hwnd: HWND, x: i32, y: i32) -> Option<Part> {
+unsafe fn geometry(hwnd: HWND) -> (u32, f32) {
     let mut rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
     GetClientRect(hwnd, &mut rect);
-    header::hit((rect.right - rect.left).max(0) as u32, x, y, scale_of(dpi(hwnd as isize)), header::KEYS_BUTTON)
+    ((rect.right - rect.left).max(0) as u32, scale_of(dpi(hwnd as isize)))
 }
 
-/// Repaint the header after a hover / press change.
+/// The header part under client point (`x`, `y`).
 ///
 /// # Safety
-/// As [`part_at`].
-unsafe fn set_state(hwnd: HWND, state: &WindowState, hover: Option<Part>, pressed: Option<Part>) {
-    if state.set_header_state(hover, pressed) {
-        let mut rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-        GetClientRect(hwnd, &mut rect);
-        rect.bottom = header_height(hwnd);
-        InvalidateRect(hwnd, &rect, 0);
+/// As [`geometry`].
+unsafe fn part_at(hwnd: HWND, state: &WindowState, x: i32, y: i32) -> Option<Part> {
+    let (w, s) = geometry(hwnd);
+    state.header.borrow().hit(w, x, y, s)
+}
+
+/// The modifier keys held as of the current message.
+fn mods() -> crate::Mods {
+    crate::Mods {
+        shift: key_down(VK_SHIFT),
+        ctrl: key_down(VK_CONTROL),
+        alt: key_down(VK_MENU),
+        meta: key_down(VK_LWIN) || key_down(VK_RWIN),
     }
+}
+
+/// A button went down on the client area at `lparam`.
+///
+/// # Safety
+/// As [`geometry`].
+unsafe fn press(hwnd: HWND, lparam: LPARAM, button: Button) -> Option<LRESULT> {
+    let state = state_of(hwnd)?;
+    let (x, y) = point_of(lparam);
+    let (w, s) = geometry(hwnd);
+    // may run the app's handlers; `state` lives until WM_NCDESTROY, which they cannot cause here
+    if state.pointer_down(w, x, y, s, button, mods()) == PressAction::Capture {
+        SetCapture(hwnd);
+    }
+    invalidate_header(hwnd);
+    Some(0)
 }
 
 /// # Safety
@@ -607,9 +694,9 @@ unsafe fn dispatch(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> 
                     HTTOP
                 } as LRESULT);
             }
-            Some(match part_at(hwnd, p.x, p.y) {
-                // the buttons are clicked, not dragged (WM_LBUTTONDOWN / UP below)
-                Some(Part::Keys | Part::Pin | Part::Settings | Part::Close) => HTCLIENT,
+            Some(match part_at(hwnd, state, p.x, p.y) {
+                // the buttons and the strip are clicked or dragged by us, not moved (WM_LBUTTONDOWN below)
+                Some(part) if part != Part::Drag => HTCLIENT,
                 _ => HTCAPTION,
             } as LRESULT)
         }
@@ -642,8 +729,10 @@ unsafe fn dispatch(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> 
         WM_MOUSEMOVE => {
             let state = state_of(hwnd)?;
             let (x, y) = point_of(lparam);
-            let pressed = state.header.borrow().pressed;
-            set_state(hwnd, state, part_at(hwnd, x, y), pressed);
+            let (w, s) = geometry(hwnd);
+            if state.pointer_move(w, x, y, s, mods()) {
+                invalidate_header(hwnd);
+            }
             let mut track = TRACKMOUSEEVENT {
                 cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
                 dwFlags: TME_LEAVE,
@@ -655,32 +744,54 @@ unsafe fn dispatch(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> 
         }
         WM_NCMOUSEMOVE | WM_MOUSELEAVE => {
             let state = state_of(hwnd)?;
-            let pressed = state.header.borrow().pressed;
-            set_state(hwnd, state, None, pressed);
+            // a held press keeps its part lit (and the pointer: it is captured)
+            if !state.pressing() {
+                let pressed = state.header.borrow().pressed;
+                if state.set_header_state(None, pressed) {
+                    invalidate_header(hwnd);
+                }
+            }
             None
         }
-        WM_LBUTTONDOWN => {
-            let state = state_of(hwnd)?;
-            let (x, y) = point_of(lparam);
-            if let Some(part @ (Part::Keys | Part::Pin | Part::Settings | Part::Close)) = part_at(hwnd, x, y) {
-                SetCapture(hwnd);
-                set_state(hwnd, state, Some(part), Some(part));
-            }
-            Some(0)
-        }
+        WM_LBUTTONDOWN => press(hwnd, lparam, Button::Left),
+        WM_RBUTTONDOWN => press(hwnd, lparam, Button::Right),
+        WM_MBUTTONDOWN => press(hwnd, lparam, Button::Middle),
         WM_LBUTTONUP => {
             let state = state_of(hwnd)?;
             let (x, y) = point_of(lparam);
-            let (pressed, now) = (state.header.borrow().pressed, part_at(hwnd, x, y));
+            let (w, s) = geometry(hwnd);
+            let mut origin = POINT { x: 0, y: 0 };
+            ClientToScreen(hwnd, &mut origin);
+            // before the capture goes: losing it ends a gesture (WM_CAPTURECHANGED)
+            let clicked = state.pointer_up(w, x, y, s, (origin.x, origin.y));
             ReleaseCapture();
-            set_state(hwnd, state, now, None);
-            if let Some(part) = pressed.filter(|p| Some(*p) == now) {
-                // may run the app's handlers; nothing below touches `state`
-                state.header_click(part);
-                if part == Part::Pin {
-                    // the toggle already happened in `header_click`: apply it
-                    set_always_on_top(hwnd as isize, state.pinned());
-                }
+            invalidate_header(hwnd);
+            if clicked == Some(Part::Pin) {
+                // the toggle already happened in `header_click`: apply it
+                set_always_on_top(hwnd as isize, state.pinned());
+            }
+            Some(0)
+        }
+        WM_CAPTURECHANGED => {
+            // another window took the pointer mid-gesture: close the gesture
+            let state = state_of(hwnd)?;
+            if state.pressing() {
+                state.pointer_lost();
+                invalidate_header(hwnd);
+            }
+            Some(0)
+        }
+        WM_MOUSEWHEEL => {
+            let state = state_of(hwnd)?;
+            let mut p = POINT { x: point_of(lparam).0, y: point_of(lparam).1 };
+            ScreenToClient(hwnd, &mut p);
+            if p.y < 0 || p.y >= header_height(hwnd) {
+                return None;
+            }
+            let delta = ((wparam >> 16) & 0xFFFF) as u16 as i16;
+            let (w, s) = geometry(hwnd);
+            if delta != 0 && state.wheel(w, p.x, p.y, s, delta > 0, key_down(VK_SHIFT)) {
+                invalidate_header(hwnd);
             }
             Some(0)
         }

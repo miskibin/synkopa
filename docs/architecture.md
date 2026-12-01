@@ -571,10 +571,25 @@ plugin's window embedded below it. The gear emits `plugin-settings` `{id}`, and 
 Synkopa's window for it (the generic parameter list, level, pan, routing; `ui/src/state/pluginWindows.ts`).
 A second click on the channel closes the plugin window. A plugin with no interface of its own
 (`NO_EDITOR`), one that failed to load, or a session that cannot show plugin windows opens
-Synkopa's window instead. Closing Synkopa's window leaves the plugin's open.
+Synkopa's window instead. Closing Synkopa's window leaves an effect plugin's open.
+
+For a plugin **channel** the gear flips the same window: the UI reads the plugin window's place
+(`plugin_editor_rect`, the main window's logical client coordinates), opens the channel window
+there and hides the plugin window (`plugin_editor_show` `visible: false`); the channel window's
+**Plugin** button shows it again where the channel window is. Closing either closes both
+(`ui/src/state/pluginHeader.ts`).
+
+The header also carries the app's **strip** (`header::Strip`): an instrument channel's LED, pan
+and volume knobs and mixer box, an effect's mix knob. The header owns no values: it reports
+gestures as `plugin-chan` `{id, what, phase?, value?}` (`what`: `vol` / `pan` / `mix` with
+`phase` `start` / `move` / `end` / `wheel` / `reset` and the new position 0..1; `mute`, `solo`;
+`insertStep` with the inserts stepped; `insertMenu` with the box and window rects; `insertShow`),
+the UI commits them with the channel window's helpers (one undo step per gesture), and pushes
+the strip back with `plugin_header_state` whenever it changes, so undo, automation and edits
+elsewhere show live. A knob being dragged keeps its own position until the release.
 
 * **Windows.** A top-level `HWND` without its caption (`WM_NCCALCSIZE`), the header painted
-  with `StretchDIBits` and answering `HTCAPTION` (move, snap) except over its buttons; a
+  with `StretchDIBits` and answering `HTCAPTION` (move, snap) except over its buttons and strip; a
   resizable plugin keeps the system's side and bottom borders. The plugin attaches to a child
   "host" window below the header. Tauri's loop dispatches everything (same thread).
 * **Keys in a plugin window (Windows).** Keys go to the focused window -- the plugin's child --
@@ -833,6 +848,9 @@ client: take them from `project.nextId` and increase locally (the engine bumps
 | `plugin_scan` | `{rescan}` | `{plugins: [{format,path,cid,name,vendor,category,unsupported?}], instruments: [...same], unavailable: {[format]: why}}` — effects: VST3 everywhere, LV2 on Linux; `instruments`: VST3 instruments for the Channel Rack; `unsupported`: why that plugin cannot run here; `unavailable.lv2`: no liblilv |
 | `plugin_add` | `{insertId, format?, path?, cid, index?}` | `{fxId, revision}` — a scanned plugin onto an insert (the UI adds with `putFx` instead) |
 | `plugin_editor` | `{fxId, open, title?, subtitle?}` | – (the plugin's own window under Synkopa's header showing `title` / `subtitle`; its gear emits `plugin-settings` `{id}`). Rejects with `NO_EDITOR: …` for a plugin without one, with the reason when none can be shown (no X11 display). Here and below `fxId` may also be a plugin channel's id |
+| `plugin_header_state` | `{fxId, state}` | – (the strip in the plugin window's header: `{led?, knobs: [{ctl: 'pan'\|'vol'\|'mix', label, pos, zero, text}], insert?: {label, auto}}`, or `null`; kept for windows opened later). Its gestures arrive as `plugin-chan` |
+| `plugin_editor_rect` | `{fxId}` | `{rect: {x,y,w,h}, view: {w,h}}` or `null` — the plugin window in the main window's logical client coordinates, and that area's logical size |
+| `plugin_editor_show` | `{fxId, visible, x?, y?}` | `bool` — hide the plugin window (it stays open) or show it again, first moved to (`x`, `y`); whether it is open |
 | `plugin_params` | `{fxId}` | `[{id,name,value,display,def}]`; LV2 adds `{symbol,real,min,max,unit,steps?,toggle,integer,log,options?:[{value,label}]}` |
 | `plugin_set_param` | `{fxId,id,value}` | – (`value` normalised 0..1) |
 | `plugin_load_anyway` | `{fxId}` | – (an effect or plugin channel the safety check refused, its `fx_errors` entry containing `UNSAFE_PLUGIN: `, loads from now on; every plugin that failed to load is tried again) |

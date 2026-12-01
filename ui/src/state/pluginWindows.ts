@@ -22,6 +22,8 @@ export const knownWithoutEditor = (ref?: PluginRef) => !!ref && noEditorCids.has
 const [open, setOpen] = createSignal<ReadonlySet<Id>>(new Set());
 /** Whether Synkopa shows the plugin's own window for this effect or channel now. */
 export const editorOpen = (id: Id) => open().has(id);
+/** Every effect or channel whose plugin window is open (reactive). */
+export const openEditors = () => open();
 
 let editors: Promise<boolean> | null = null;
 /** Whether plugin windows can be shown in this session (Windows; Linux with X11 / XWayland). */
