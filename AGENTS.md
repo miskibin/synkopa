@@ -160,6 +160,9 @@ because Ask ChatGPT uses it as its primary source of truth.
 Describe the change itself: what changed for the user, why, and how it was
 verified. If applicable - add screenshots before / after to the mr description
 
+Never add AI attribution: no `Co-Authored-By` trailer for Claude or any other
+AI, and no "Generated with" line in commits, PR descriptions or comments.
+
 ## Verification and Definition of Done
 
 Run the gates relevant to the touched areas. For a repository-wide or

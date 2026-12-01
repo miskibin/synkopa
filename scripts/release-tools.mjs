@@ -81,6 +81,23 @@ export function rewriteManifest(manifest, assetNames) {
 }
 
 /** One day's statistics from the GitHub API's repository and release objects. */
+/**
+ * The updater manifest with the Windows installer added: what tauri-action writes for an NSIS
+ * build, for the release path that signs the installer before publishing it (the Authenticode
+ * signature changes the bytes, so the minisign signature is made afterwards). Keeps the other
+ * platforms, so the jobs that run later merge into it as tauri-action always does.
+ */
+export function withWindowsInstaller(manifest, { version, notes, pubDate, url, signature }) {
+  const prev = manifest && manifest.version === version ? manifest : null;
+  const entry = { signature, url };
+  return {
+    version,
+    notes,
+    pub_date: pubDate,
+    platforms: { ...(prev?.platforms ?? {}), 'windows-x86_64': entry, 'windows-x86_64-nsis': entry },
+  };
+}
+
 export function snapshot(date, repo, releases) {
   const rels = releases
     .filter(r => !r.draft)
