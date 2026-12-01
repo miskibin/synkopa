@@ -250,10 +250,18 @@ impl StretchJob {
     }
 }
 
+/// The normalize/reverse bits every pre-stretch identity carries in its low two bits.
+const VARIANT_BITS: u64 = 0b11;
+
+fn variant_bits(c: &crate::model::Clip) -> u64 {
+    (c.norm as u64) | (c.rev as u64) << 1
+}
+
 /// Whether a render under key `a` plays at the timing and pitch of one under `b`: the same
-/// source, render ratio and transposition (the warp map or the pitch edits may differ).
+/// source variant (normalized, reversed), render ratio and transposition (the warp map or
+/// the pitch edits may differ).
 fn same_render_shape(a: &StretchKey, b: &StretchKey) -> bool {
-    a.0 == b.0 && a.2 == b.2 && a.3 == b.3
+    a.0 == b.0 && a.1 & VARIANT_BITS == b.1 & VARIANT_BITS && a.2 == b.2 && a.3 == b.3
 }
 
 fn stretch_key(c: &crate::model::Clip, ident: u64) -> StretchKey {
@@ -724,14 +732,14 @@ impl SourceStore {
         use std::hash::{Hash, Hasher};
         let base = self.variant(c.source, c.norm, c.rev)?;
         let Some(_) = c.tune.as_ref().filter(|t| t.is_active()) else {
-            return Some((base, (c.norm as u64) | (c.rev as u64) << 1));
+            return Some((base, variant_bits(c)));
         };
         let a = self.tuned_audio(c, base, allow_stale, bpm)?;
         // the hash of the edits the returned render was made with (a stale one in a drag)
         let edits = self.tuned.get(&c.id).map(|t| t.0).unwrap_or_default();
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (c.id, edits).hash(&mut h);
-        Some((a, h.finish() | 1 << 63))
+        Some((a, (h.finish() & !VARIANT_BITS) | 1 << 63 | variant_bits(c)))
     }
 
     /// What a clip plays, in clip time, and the rate to read it at (source seconds per clip
@@ -1126,6 +1134,31 @@ mod tests {
 
     fn audio(frames: usize) -> Arc<Audio> {
         Arc::new(Audio::from_stereo(vec![0.0; frames * 2], 48000, 2))
+    }
+
+    #[test]
+    fn a_reversed_or_normalized_clip_never_plays_the_previous_render() {
+        let mut s = SourceStore::default();
+        s.insert(1, audio(4800));
+        let mut c: crate::model::Clip = serde_json::from_value(serde_json::json!({
+            "id": 9, "track": 0, "start": 0.0, "len": 4.0, "offset": 0, "kind": "audio", "ref": 1,
+            "pitch": 2.0, "muted": false, "gain": 0
+        }))
+        .unwrap();
+        let (_, ident) = s.pre_stretch(&c, true, 120.0).unwrap();
+        let render = audio(4800);
+        s.put_stretch(stretch_key(&c, ident), Ok(render.clone()));
+        assert!(Arc::ptr_eq(&s.clip_play(&c, true, 120.0).unwrap().0, &render));
+        // a moved warp marker keeps the render playing until the new one is ready
+        c.warp = vec![crate::model::WarpPoint { at: 0.0, to: 0.0 }, crate::model::WarpPoint { at: 0.05, to: 0.06 }];
+        assert!(Arc::ptr_eq(&s.clip_play(&c, true, 120.0).unwrap().0, &render));
+        c.warp.clear();
+        for (norm, rev) in [(false, true), (true, false), (true, true)] {
+            (c.norm, c.rev) = (norm, rev);
+            let played = s.clip_play(&c, true, 120.0).unwrap().0;
+            assert!(!Arc::ptr_eq(&played, &render), "norm {norm} rev {rev} played the old render");
+            assert!(Arc::ptr_eq(&played, &s.variant(1, norm, rev).unwrap()));
+        }
     }
 
     #[test]
