@@ -181,6 +181,22 @@ export const tucked = (z: number | undefined) => U.plugsHidden && (z ?? 0) <= U.
 export const docked = (id: PaneId) => isDocked(U.dock, id);
 export const say = (msg: string) => { readoutPristine = false; setU('readout', msg); };
 export const closeMenu = () => { if (U.menu) setU('menu', null); };
+
+/**
+ * After a lane was inserted at `i` ([`insertTrackOps`]): ids stay with their slots while the
+ * lanes shift down, so what is keyed by a slot's id must follow the lanes — the open take lanes.
+ * `ids` are the track ids before the insert, `movedId` the id the insert appended.
+ */
+export function shiftTakesOpen(ids: readonly Id[], i: number, movedId: Id) {
+  const n = ids.length;
+  // the setter merges, so the fresh lane's key is freed with an undefined, which the store deletes
+  const open = Object.fromEntries([
+    ...ids.map((id, j) => [id, j === i ? undefined : U.takesOpen[ids[j < i ? j : j - 1]]]),
+    // appending (i = n): every lane keeps its slot, the appended one starts with none
+    [movedId, i < n ? U.takesOpen[ids[n - 1]] : undefined],
+  ]);
+  setU('takesOpen', { ...U.takesOpen, ...open });
+}
 export function menuPos(x: number, y: number, h: number) {
   return { x: Math.max(4, Math.min(x, window.innerWidth - 240)), y: Math.max(4, Math.min(y, window.innerHeight - h)) };
 }

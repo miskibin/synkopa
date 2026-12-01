@@ -653,6 +653,36 @@ pub fn cases() -> Vec<Case> {
             },
         ],
     ));
+    // muted notes (FL's Mute tool) stay silent through the transforms
+    let muted_notes = || {
+        let m = |n: Note| Note { muted: true, ..n };
+        vec![
+            // a muted chord and a sounding one
+            m(Note::new(31, 0.0, 4.0, Some(60))),
+            m(Note::new(31, 0.0, 4.0, Some(64))),
+            Note::new(31, 8.0, 4.0, Some(62)),
+            Note::new(31, 8.0, 4.0, Some(65)),
+            // a muted note between two sounding ones of the same key, touching both
+            Note::new(31, 16.0, 2.0, Some(67)),
+            m(Note::new(31, 18.0, 2.0, Some(67))),
+            Note::new(31, 20.0, 2.0, Some(67)),
+            // two muted touching notes join
+            m(Note::new(31, 24.0, 2.0, Some(69))),
+            m(Note::new(31, 26.0, 2.0, Some(69))),
+            // a lone muted root and a lone sounding one
+            m(Note::new(31, 28.0, 2.0, Some(57))),
+            Note::new(31, 30.0, 2.0, Some(59)),
+        ]
+    };
+    let put_muted = || Op::PutPattern { pattern: pat(20, "Verse", 8.0, 4.0, muted_notes()) };
+    let tf = |verb| Op::TransformNotes { pattern: 20, verb, seed: None, select: None };
+    c.push((
+        "main",
+        "arpeggiate leaves muted notes as they are",
+        vec![put_muted(), tf(TransformVerb::Arpeggiate { mode: "up".into(), rate: 1.0, gate: 0.5, octaves: 1 })],
+    ));
+    c.push(("main", "glue joins only notes of equal mute state", vec![put_muted(), tf(TransformVerb::Glue {})]));
+    c.push(("main", "chord harmonizes no muted root", vec![put_muted(), tf(TransformVerb::Chord { harmony: "maj".into() })]));
     c.push((
         "main",
         "arpeggiate refuses an unknown mode",

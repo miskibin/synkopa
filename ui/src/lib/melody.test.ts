@@ -37,6 +37,12 @@ describe('melody reference (melody.rs mirror)', () => {
     p.patterns.find(x => x.id === 7100)!.notes.push({ ch: 7001, step: 4, len: 2, p: 72, slide: true });
     expect(collectMelody(p, vocal, 7001)).toEqual(before);
   });
+  it('a muted note is not a note of the melody: it is never played (engine melody.rs)', () => {
+    const { p, vocal } = song();
+    const before = collectMelody(p, vocal, 7001);
+    p.patterns.find(x => x.id === 7100)!.notes.push({ ch: 7001, step: 4, len: 2, p: 72, muted: true });
+    expect(collectMelody(p, vocal, 7001)).toEqual(before);
+  });
   it('a piano roll selection becomes the source seconds it covers on that vocal', () => {
     const { p, vocal } = song();
     p.clips.push(vocal);

@@ -189,6 +189,17 @@ describe('automation of channels, synth and Keys parameters, and audio clips', (
     // a second automation of the vocal over the same bars gets the next lane; a later span reuses the first
     expect(placeAutomation(q, 2, 0, 16)).toEqual({ track: 4, insert: true });
     expect(placeAutomation(q, 2, 32, 16)).toEqual({ track: 3, insert: false });
+    // while a take records, the engine holds its track by index: no lane is inserted above any track
+    const rec = createAutomationOps(p, cat, cutoff, 'Vocal · Filter · Cutoff', '#e0a44a', 0, 16, () => next++, undefined, true);
+    expect(rec.ops.some(o => o.op === 'putTrack')).toBe(false);
+    expect(rec.track).toBe(trackForAutomation(p, 0, 16));
+    const qr = applyAll(p, rec.ops);
+    expect(qr.tracks.map(t => t.id)).toEqual(p.tracks.map(t => t.id));
+    expect(qr.clips.filter(c => c.kind !== 'auto')).toEqual(p.clips.filter(c => c.kind !== 'auto'));
+    // an existing free lane under the home track is still reused; a lane at the very bottom shifts nothing
+    expect(placeAutomation(q, 2, 32, 16, true)).toEqual({ track: 3, insert: false });
+    const last = q.tracks.length - 1;
+    expect(placeAutomation(q, last, 0, 16, true)).toEqual({ track: last + 1, insert: true });
   });
 
   it('finds the track that really plays into an insert: past an empty routed track, not through a clip sent elsewhere', () => {
