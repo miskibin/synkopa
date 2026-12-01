@@ -344,3 +344,36 @@ describe('typing a value into a control (writeTargetOps)', () => {
     }
   });
 });
+
+describe('automation of a mixer insert\'s stereo width', () => {
+  const p = project();
+  const ins = p.inserts[1];
+  const w: AutoTarget = { kind: 'insertWidth', id: ins.id };
+
+  it('maps width 0..2 onto 0..1 like the engine (midi_cc.rs, rt.rs InsWidth): 100 % is the middle', () => {
+    expect(normalize(p, cat, w, 1)).toBe(0.5);
+    expect(normalize(p, cat, w, 0)).toBe(0);
+    expect(normalize(p, cat, w, 2)).toBe(1);
+    expect(denormalize(p, cat, w, 0.75)).toBe(1.5);
+    expect(targetKey(w)).not.toBe(targetKey({ kind: 'insertPan', id: ins.id }));
+  });
+
+  it('reads, writes, names and types the value as the knob shows it', () => {
+    expect(readTarget(p, w)).toBe(ins.width ?? 1);
+    // an old project without a width reads as unchanged (100 %)
+    const old = { ...p, inserts: p.inserts.map(m => (m.id === ins.id ? { ...m, width: undefined } : m)) };
+    expect(readTarget(old, w)).toBe(1);
+    const next = applyAll(p, writeTargetOps(p, w, 0.4)!);
+    expect(next.inserts.find(m => m.id === ins.id)!.width).toBe(0.4);
+    expect(targetLabel(p, cat, w)).toContain(' · Stereo width');
+    expect(autoValueText(p, cat, w, 0)).toBe('mono');
+    expect(autoValueText(p, cat, w, 0.75)).toBe('150%');
+    expect(parseAutoValue(p, cat, w, '150 %')).toBeCloseTo(0.75, 9);
+    expect(parseAutoValue(p, cat, w, 'mono')).toBe(0);
+    expect(parseAutoValue(p, cat, w, '300')).toBe(1);
+  });
+
+  it('puts its clip with the insert\'s other automation', () => {
+    expect(homeTrack(p, w)).toBe(homeTrack(p, { kind: 'insertPan', id: ins.id }));
+  });
+});

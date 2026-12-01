@@ -547,6 +547,8 @@ export type AutoTarget =
   | { kind: 'mix'; fxId: Id }
   | { kind: 'insertVol'; id: Id }
   | { kind: 'insertPan'; id: Id }
+  /** A mixer insert's stereo width (`Insert.width`, 0 mono .. 1 as is .. 2 extra wide); normalized `width / 2`. */
+  | { kind: 'insertWidth'; id: Id }
   | { kind: 'trackVol'; id: Id }
   /** A Channel Rack channel's fader position and pan. */
   | { kind: 'chanVol'; id: Id }
