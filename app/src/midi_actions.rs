@@ -106,11 +106,11 @@ fn chosen<'a>(f: &'a MidiFile, a: &Value) -> R<Vec<&'a midi_file::Part>> {
 }
 
 /// The mixer inserts FL's routing may claim, in mixer order (never the Master): nothing plays
-/// into them (no channel, playlist track, audio clip or send routed to it), no automation moves
-/// them, and they are still as a new insert is: no effects, no sends, the default name, the fader
-/// at unity and centred, not muted, soloed or narrowed, into the Master. A muted, renamed or
-/// prepared insert is the user's, not free. `ui/src/lib/mixer.ts` `freeInserts` is the UI's twin;
-/// keep the two in step.
+/// into them (no channel, playlist track, audio clip, send routed to it, or effect listening to
+/// it as its sidechain key), no automation moves them, and they are still as a new insert is: no
+/// effects, no sends, the default name, the fader at unity and centred, not muted, soloed or
+/// narrowed, into the Master. A muted, renamed or prepared insert is the user's, not free.
+/// `ui/src/lib/mixer.ts` `freeInserts` is the UI's twin; keep the two in step.
 fn free_inserts(p: &Project) -> Vec<Id> {
     let mut used = HashSet::new();
     for c in &p.channels {
@@ -129,6 +129,13 @@ fn free_inserts(p: &Project) -> Vec<Id> {
     for m in &p.inserts {
         for s in &m.sends {
             used.insert(s.to);
+        }
+        // a sidechain key is a routing dependency too (routing.rs walks it like a send): an
+        // insert a detector listens to is not free, or the new channel feeds the detector
+        for f in &m.fx {
+            if let Some(k) = f.key {
+                used.insert(k);
+            }
         }
     }
     for a in &p.automations {

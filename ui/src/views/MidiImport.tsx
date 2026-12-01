@@ -41,7 +41,11 @@ const worthTempo = (f: MidiInfo) =>
 const meterList = (f: MidiInfo) => (f.sigPoints ?? []).map(s => `${s.num}/${s.den}`).join(' · ');
 const bpmText = (f: MidiInfo) => f.bpm?.toFixed(2).replace(/\.?0+$/, '') ?? '';
 const into = () => U.midiWin?.into ?? null;
-  const close = () => setU('midiWin', null);
+  // the import keeps running once it is on its way: dismissing mid-flight (Cancel, ×, Esc, the
+  // overlay) is blocked while busy, so no channel add can plan against the pre-import state and
+  // steal the insert the import is claiming (Route new channels to a free mixer insert)
+  const dismiss = () => setU('midiWin', null);
+  const close = () => { if (!busy()) dismiss(); };
   watch(() => U.midiWin?.path, path => {
     setInfo(null); setErr(null); setPicked(new Set<number>());
     if (!path) return;
@@ -82,9 +86,10 @@ const into = () => U.midiWin?.into ?? null;
         ? { path: w.path, parts, into: { ...w.into, replace: replace() } }
         : { path: w.path, parts, setTempo: tempo(), beat: w.beat, track: w.track, routeFree: prefs().routeFreeInsert });
       const name = fileName();
-      close();
-      // the engine's state with the new pattern and channels, before switching to them
+      // the fresh state lands before the dialog goes, so what the user can click next plans
+      // against the post-import project
       await resync();
+      dismiss();
       if (w.into) { say(t('d.midi.saidInto', { n: r.notes ?? 0 })); return; }
       setCurPattern(r.patternId, true);
       // the backend's import warnings (a clamped tempo point, …) surface where the success
@@ -111,7 +116,7 @@ const into = () => U.midiWin?.into ?? null;
           onKeyDown={e => { if (e.key === 'Enter' && !e.repeat && (e.target as HTMLElement).tagName !== 'BUTTON') { e.preventDefault(); void run(); } }} data-midi-dialog>
           <div class="hd">
             <span title={U.midiWin?.path}>{into() ? t('d.midi.titleInto', { name: fileName() }) : t('d.midi.title', { name: fileName() })}</span>
-            <button onClick={close} aria-label={t('d.midi.cancel')}>×</button>
+            <button disabled={busy()} onClick={close} aria-label={t('d.midi.cancel')}>×</button>
           </div>
           <Show when={!info() && !err()}><div class="row" style={{ gap: '8px', padding: '18px 0', color: 'var(--fg3)' }}><span class="spin" />{t('d.midi.reading')}</div></Show>
           <Show when={info()}>
@@ -155,7 +160,7 @@ const into = () => U.midiWin?.into ?? null;
           </Show>
           <Show when={err()}><div class="note err" style={{ 'margin-top': '8px' }}>{err()}</div></Show>
           <div class="dlgfoot">
-            <button class="smallbtn" onClick={close}>{t('d.midi.cancel')}</button>
+            <button class="smallbtn" disabled={busy()} onClick={close}>{t('d.midi.cancel')}</button>
             <button ref={importBtn} class="smallbtn primary" disabled={!info() || !picked().size || busy()} onClick={() => void run()}>
               {busy() ? t('d.midi.importing') : t('d.midi.import', { n: picked().size })}
             </button>

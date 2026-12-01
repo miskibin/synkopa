@@ -1,6 +1,6 @@
 import { defaultHomes, defaultSizes } from './dock';
 import { describe, expect, it } from 'vitest';
-import { freeInsert, isDefaultInsertName, planRoute, rangeSelect, restoreArrange, routeNewChannels, routeToFreeInsert, stripLabel, takeArrange, toggleSelect, type Arrange } from './mixer';
+import { freeInsert, freeInserts, isDefaultInsertName, planRoute, rangeSelect, restoreArrange, routeNewChannels, routeToFreeInsert, stripLabel, takeArrange, toggleSelect, type Arrange } from './mixer';
 import { emptyProject } from './factory';
 import type { Project } from '../api/types';
 
@@ -134,6 +134,16 @@ describe('route to a free insert (FL)', () => {
     expect(freeInsert(p)).toBeNull();
     ins[5].muted = false;
     expect(freeInsert(p)?.id).toBe(ins[5].id);
+  });
+  it('skips an insert an effect listens to as its sidechain key', () => {
+    const p = proj(), ins = p.inserts;
+    // a compressor on the Kick insert listens to insert 8: routing a channel there would feed
+    // the detector (the engine walks fx keys like sends in its routing checks)
+    ins[1].fx.push({ id: 700, type: 'comp', bypass: false, params: {}, key: ins[8].id } as never);
+    expect(freeInserts(p).map(m => m.id)).toEqual([ins[5].id, ins[6].id, ins[7].id]);
+    // the key gone: 8 is free again
+    delete ins[1].fx[0].key;
+    expect(freeInserts(p).map(m => m.id)).toEqual([ins[5].id, ins[6].id, ins[7].id, ins[8].id]);
   });
   it('makes a new insert when every one is in use', () => {
     const p = proj();
