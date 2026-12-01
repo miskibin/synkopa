@@ -13,6 +13,7 @@ import { barsText, notesText } from '../lib/pattern';
 import { tName } from '../lib/i18n';
 import { enqueue, resync } from '../state/edit';
 import { openRoll, setCurPattern } from '../state/pattern';
+import { prefs } from '../state/prefs';
 import { S } from '../state/store';
 import { say, setU, U } from '../state/ui';
 import { DialogBoundary } from '../ui/PanelBoundary';
@@ -79,7 +80,7 @@ const into = () => U.midiWin?.into ?? null;
       const parts = [...picked()].sort((a, b) => a - b);
       const r = await be().midiImport(w.into
         ? { path: w.path, parts, into: { ...w.into, replace: replace() } }
-        : { path: w.path, parts, setTempo: tempo(), beat: w.beat, track: w.track });
+        : { path: w.path, parts, setTempo: tempo(), beat: w.beat, track: w.track, routeFree: prefs().routeFreeInsert });
       const name = fileName();
       close();
       // the engine's state with the new pattern and channels, before switching to them
