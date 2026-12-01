@@ -89,11 +89,12 @@
             <li>Add the <a href="creative-effects.html#filter">Filter</a> effect to that insert and select <strong>LP</strong>.</li>
             <li>Play the part and turn <strong>Cutoff</strong> by hand.<span class="result">You hear which values sound closed and which sound open.</span></li>
             <li>Drag across the Playlist ruler over the bars the sweep should cover.<span class="result">The loop is highlighted on the ruler.</span></li>
-            <li>Right-click the <strong>Cutoff</strong> knob and choose <strong>Automate on the playlist</strong>.<span class="result">An automation clip covering the loop appears on the first empty track, or on a new track at the bottom.</span></li>
+            <li>Right-click the <strong>Cutoff</strong> knob and choose <strong>Automate on the playlist</strong>.<span class="result">An automation clip covering the loop appears on a new track right below the track that plays through that effect, named after the knob (for example <em>Vocal · Filter · Cutoff</em>).</span></li>
             <li>Drag the clip's left point down and its right point up.<span class="result">A rising line.</span></li>
             <li>Click the ruler at the start of the clip and press <kbd>Space</kbd>.<span class="result">The <strong>Cutoff</strong> knob follows the line and the synth gets brighter.</span></li>
           </ol>
           <p>With no loop set, the clip starts at the playhead and lasts four bars. If the line is hard to see, drag the bottom edge of the track header down to make the track taller.</p>
+          <p>Automation stays with what it moves: an effect or fader of a mixer insert goes under the track that plays through that insert, a channel's knob under the track of the pattern that plays the channel, a clip's volume under that clip. A second automation over the same bars gets its own track below the first; one over other bars reuses a free automation track there. A master effect, or a channel no pattern on the Playlist plays, goes on the first empty track, or a new one at the bottom.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
               <a class="shot" href="images/automation-menu.webp"><img src="images/automation-menu.webp" width="430" height="225" alt="Context menu on the Cutoff knob with Automate on the playlist available." loading="lazy"></a>

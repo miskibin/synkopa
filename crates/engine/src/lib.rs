@@ -56,7 +56,7 @@ pub mod vocal;
 
 pub use engine::{
     decay_hold_s, pattern_project, Engine, EngineError, InPlace, MadeUnique, NoPlugins, PlacedStems, PluginFactory, PreviewWave, Relink,
-    RelinkSearch, Relinked, RenderProgress, RenderTail, StateDto, StemFile, StemRegion, TailReport, TransportDto, AUTO_TAIL_MAX_S,
+    RelinkSearch, Relinked, RenderProgress, RenderTail, StateDto, StemFile, StemRegion, TailReport, TransportDto, AUTO_TAIL_MAX_S, DECLICK_S,
     DECAY_FLOOR, IN_PLACE_MAX_TAIL_S, PREVIEW_WAVE_PAIRS, STEMS_MAX_S,
 };
 pub use rt::Rt;

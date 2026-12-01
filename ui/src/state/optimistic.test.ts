@@ -68,12 +68,12 @@ describe('optimistic editing covers every op', () => {
     edit.commit([{ op: 'setKey', key: 3, scale: 2 }], 'test: set key');
     await edit.settled();
     const g = new edit.Gesture('test: refused drag');
-    g.update([{ op: 'setKey', key: 5, scale: 9 }]); // the engine refuses: scale must be 0..4
-    expect(S.project.scale).toBe(9); // applied locally…
+    g.update([{ op: 'setKey', key: 5, scale: 99 }]); // the engine refuses: scale must be 0..11
+    expect(S.project.scale).toBe(99); // applied locally…
     g.end();
     await edit.settled();
     expect(store.S.project.scale).toBe(2); // …but the engine's truth is back on screen
-    expect((await import('./ui')).U.readout).toContain('scale must be 0..4');
+    expect((await import('./ui')).U.readout).toContain('scale must be 0..11');
   });
 
   it('reapplies still-pending drag frames after a refused frame wipes them', async () => {
@@ -86,7 +86,7 @@ describe('optimistic editing covers every op', () => {
     let releaseRead: () => void = () => {};
     const readGate = new Promise<void>(r => { releaseRead = r; });
     vi.spyOn(mock, 'applyOps').mockImplementation(async (ops, opts) => {
-      if (applyCalls++ === 0) throw new Error('scale must be 0..4'); // only the first frame refuses
+      if (applyCalls++ === 0) throw new Error('scale must be 0..11'); // only the first frame refuses
       return realApply(ops, opts);
     });
     // hold the refusal's state read open, so a newer frame can buffer while it is in flight
@@ -95,7 +95,7 @@ describe('optimistic editing covers every op', () => {
       return realGet();
     });
     const g = new edit.Gesture('test: refused drag, newer frame buffered');
-    g.update([{ op: 'setKey', key: 5, scale: 9 }]); // frame A: refused engine-side
+    g.update([{ op: 'setKey', key: 5, scale: 99 }]); // frame A: refused engine-side
     await new Promise(r => setTimeout(r, 0)); // the rAF flush: frame A refused, its read-back in flight
     g.update([{ op: 'setKey', key: 3, scale: 3 }]); // frame B: valid, buffered while the read-back is in flight
     expect(store.S.project.scale).toBe(3); // applied locally
@@ -114,7 +114,7 @@ describe('optimistic editing covers every op', () => {
     edit.commit([{ op: 'setKey', key: 3, scale: 2 }], 'test: set key');
     await edit.settled();
     const g = new edit.Gesture('test: refused drag, backend down');
-    g.update([{ op: 'setKey', key: 5, scale: 9 }]);
+    g.update([{ op: 'setKey', key: 5, scale: 99 }]);
     g.end();
     // the refusal's read-back itself fails once: the bounded retry must still repair the screen
     vi.spyOn(mock, 'getState').mockRejectedValueOnce(new Error('backend down'));
@@ -137,7 +137,7 @@ describe('optimistic editing covers every op', () => {
     const getState = vi.spyOn(mock, 'getState').mockRejectedValueOnce(new Error('backend down'));
 
     const g = new edit.Gesture('test: refused drag, delayed end');
-    g.update([{ op: 'setKey', key: 5, scale: 9 }]); // preview accepted, backend refuses
+    g.update([{ op: 'setKey', key: 5, scale: 99 }]); // preview accepted, backend refuses
     g.end();
 
     try {
@@ -147,7 +147,7 @@ describe('optimistic editing covers every op', () => {
       });
       // The 250 ms retry fires while endGesture is still pending. Old code drops it.
       await new Promise(resolve => setTimeout(resolve, 350));
-      expect(store.S.project.scale).toBe(9);
+      expect(store.S.project.scale).toBe(99);
       expect(getState).toHaveBeenCalledTimes(1);
     } finally {
       releaseEnd();

@@ -59,3 +59,13 @@ describe('review: what playback does not hear does not count', () => {
     expect(projectKeyFromNotes(p).suggestion).toEqual({ root: 2, minor: true });
   });
 });
+
+describe('review: a mode is not nagged towards its parent major', () => {
+  it('D dorian over C major notes: no update; C# dorian over them: an update', () => {
+    const p = song(); chords(p, 1, C_MAJOR); place(p, 10, 1, 0);
+    p.key = 2; p.scale = 7;
+    expect(projectKeyFromNotes(p).suggestion).toBeNull();
+    p.key = 1;
+    expect(projectKeyFromNotes(p).suggestion).not.toBeNull();
+  });
+});

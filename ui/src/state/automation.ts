@@ -297,7 +297,8 @@ class CaptureTweak implements Tweak {
         const r = createAutomationOps(rawOf(S.project), S.catalog, target, name, this.color || '#e0a44a', start, len, allocId, this.opts?.current);
         this.g.update(r.ops);
         this.auto = structuredClone((r.ops.find(o => o.op === 'putAutomation') as { automation: Automation } | undefined)!.automation);
-        const clip = (r.ops.find(o => o.op === 'putClips') as { clips: { id: Id; start: number; len: number }[] } | undefined)?.clips[0];
+        // the new clip by its id: inserting its lane also moves the clips below it (another putClips)
+        const clip = r.ops.flatMap(o => o.op === 'putClips' ? o.clips : []).find(c => c.id === r.clipId);
         this.clip = clip ? { id: clip.id, start: clip.start, len: clip.len, offset: 0 } : null;
         this.local = clip ? beat => beat - clip.start : beat => beat;
         say(tl('a.au.recStart', { name }));

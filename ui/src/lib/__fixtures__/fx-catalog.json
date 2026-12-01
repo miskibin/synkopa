@@ -6665,14 +6665,21 @@
           "id": "scale",
           "label": "Scale",
           "log": false,
-          "max": 4.0,
+          "max": 11.0,
           "min": 0.0,
           "options": [
             "Chromatic",
             "Major",
             "Minor",
             "Maj pent",
-            "Min pent"
+            "Min pent",
+            "Harm minor",
+            "Blues",
+            "Dorian",
+            "Phrygian",
+            "Phryg dom",
+            "Lydian",
+            "Mixolydian"
           ],
           "unit": ""
         },

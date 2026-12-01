@@ -197,3 +197,25 @@ fn a_trimmed_clip_counts_only_its_own_section() {
     p.clips[0].offset = 16.0;
     assert_eq!(guess(&p).suggestion, Some(KeyName { root: 2, minor: true }));
 }
+
+/// Review: a song set to a mode is not told to move to the key that shares its notes (D dorian
+/// music sounds like C major / A minor to the key profiles).
+#[test]
+fn a_mode_is_not_nagged_towards_its_parent_major() {
+    let mut p = project();
+    add_chords(&mut p, 1, &C_MAJOR);
+    place(&mut p, 10, 1, 0, 0.0, 16.0);
+    p.key = Some(2);
+    p.scale = 7; // D dorian: C major's notes
+    assert_eq!(guess(&p).suggestion, None, "{:?}", guess(&p));
+    // E phrygian, F lydian, G mixolydian likewise
+    for (root, scale) in [(4, 8), (5, 10), (7, 11)] {
+        p.key = Some(root);
+        p.scale = scale;
+        assert_eq!(guess(&p).suggestion, None, "scale {scale}");
+    }
+    // but a mode of another major still gets the update
+    p.key = Some(1);
+    p.scale = 7; // C# dorian: B major's notes
+    assert!(guess(&p).suggestion.is_some());
+}
