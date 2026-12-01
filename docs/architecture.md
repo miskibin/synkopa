@@ -1002,29 +1002,36 @@ range), and takes its pending anchor with it; an unchanged binding's glide
 runs straight through an unrelated edit, and the CC pass writes BEFORE the
 envelope walk, so while an envelope actively drives the same target the
 envelope is the last writer (Live semantics) and the knob takes back over
-when it stops. On a project load the UI re-arms every restored binding's
-anchor (a hosted plugin's value is fetched from the plugin, and the binding
-is parked until it arrives). An anchor names the **revision its value was
+when it stops. On the audio thread a binding is **inert until its anchor
+arrives**: it engages no controller move, whether it came from a learn, a
+project load, an undo or a rebuilt stream — so there is no window in which a
+knob could take a parameter over from a guessed position, whatever order
+the messages arrive in. The UI arms every binding that is new or changed in a
+state at the one door every whole state takes (`install` in
+`ui/src/state/edit.ts`: a load, undo, a CLI edit, the state the app boots
+with, a read-back after a refusal); a hosted plugin's value is fetched
+first, and one whose fetch outlived its binding (removed, re-learned, or its
+project replaced) is not armed. An anchor names the **revision its value was
 read at**: the engine records the revision of the last project replacement
 (`Core::replaced_at`, moved by new/open/recovery only) and drops an anchor
 read before it — a successful learn keeps its anchor across its own edit
 (every edit moves the revision, so equality with it would drop each fresh
 anchor), while one delayed behind a project switch cannot land in the new
-project. The check and the send share one hold of the core lock (a project
-that opens in between swaps the timeline under the same lock), and the arm
-and the park ride the **command ring**: the audio thread drains it before
-the MIDI ring, so only there do they keep their place relative to a switch —
-before it (and cleared by it) or after it, never behind it. A replacement
-starts every binding's pickup over (`Cmd::CcReset`: no glide still writing,
-no park and no pending anchor of the old project survives, even for a binding
-the new project holds unchanged), the park carries the same revision guard
-(it would otherwise park the new project's binding with nothing to un-park
-it), and a learn op queued behind a project change is dropped with the
-project it was built for. The UI's learn flow
+project. `cc_learn_arm` checks and sends under one hold of the core lock (a
+project that opens in between swaps the timeline under the same lock),
+refuses an anchor for a CC the project holds no enabled binding on, and
+rides the **command ring**: the audio thread drains it before the MIDI ring,
+so there the arm keeps its place relative to a switch — before it (and
+cleared by it) or after it, never behind it. The engine remembers accepted
+anchors (`Core.cc_anchors`), clears them on a replacement and hands them to
+every new `Rt` (`create_rt`), so a rebuilt stream picks up where the old one
+did; a replacement also starts every binding's pickup over (`Cmd::CcReset`:
+no glide or pending anchor of the old project survives, even for a binding
+the new project holds unchanged). A learn op queued behind a project change
+is dropped with the project it was built for. The UI's learn flow
 (`ui/src/state/ccLearn.ts`, armed from the shared `paramMenu`) sends
 `setCcMaps`, then arms the anchor via `midi_arm_cc`, and shows the armed
-banner; a plugin value whose fetch outlived its binding (removed, re-learned,
-or its project replaced) is not armed. The in-browser mock mirrors the op in
+banner. The in-browser mock mirrors the op in
 `applyOps.ts` and the anchor's guard in `armMidiCc`, and drives learn in
 tests via `sendMidiCc`.
 

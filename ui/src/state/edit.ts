@@ -7,6 +7,7 @@ import { t as tl } from '../lib/i18n';
 import { be } from '../api/backend';
 import type { Clip, Op, StateDto } from '../api/types';
 import { setGestureProbe } from './peaks';
+import { armArrivedCcBindings, ccMapsKey } from './ccArm';
 import { applyLocal, replaceMeta, replaceState, S } from './store';
 import { say } from './ui';
 
@@ -33,6 +34,16 @@ export function enqueue<T>(fn: () => Promise<T>): Promise<T> {
   return p;
 }
 
+/** Installs a whole state. A learned CC binding that is new or changed in it gets its
+ * pickup anchor — on the audio thread a binding is inert until that arrives, so every
+ * state the store takes (a load, undo, a CLI edit, the one the app boots with, a read-back
+ * after a refusal) lands here (see `ccArm.ts`). */
+export function install(dto: StateDto) {
+  const cc = ccMapsKey();
+  replaceState(dto);
+  armArrivedCcBindings(cc);
+}
+
 /** Called for every `state` event. */
 export function onStateEvent(dto: StateDto) {
   if (inflight > 0 || gestures > 0) {
@@ -41,7 +52,7 @@ export function onStateEvent(dto: StateDto) {
   }
   if (dto.revision < lastReplyRev) return; // older than our last edit
   if (dto.revision === lastReplyRev) { replaceMeta(dto); scheduleReconcile(dto); return; }
-  replaceState(dto); reconciledRev = dto.revision;
+  install(dto); reconciledRev = dto.revision;
 }
 
 let reconciledRev = -1; // project revision last reconciled in full
@@ -61,7 +72,7 @@ function settle() {
   // locally: take the cheap fields now and reconcile the whole project when the UI is idle
   // (on a big song the reconcile takes ~30 ms and stalled every edit).
   if (s.revision === lastReplyRev) { replaceMeta(s); scheduleReconcile(s); }
-  else { replaceState(s); reconciledRev = s.revision; }
+  else { install(s); reconciledRev = s.revision; }
 }
 
 let idleDto: StateDto | null = null;
@@ -76,7 +87,7 @@ function scheduleReconcile(dto: StateDto) {
     const d = idleDto; idleDto = null;
     // a newer edit or gesture since then: its own state will settle later
     if (!d || inflight > 0 || gestures > 0 || d.revision !== lastReplyRev) return;
-    replaceState(d); reconciledRev = d.revision;
+    install(d); reconciledRev = d.revision;
   });
 }
 
@@ -85,7 +96,7 @@ const noteRev = (r: unknown) => { const v = (r as { revision?: number } | null)?
 /** A reply that carries a whole state (undo/redo/new/open) always wins. */
 export function acceptReply(dto: StateDto) {
   lastReplyRev = dto.revision; stash = null;
-  replaceState(dto);
+  install(dto);
 }
 
 export function resync(err?: unknown): Promise<void> {
@@ -96,7 +107,7 @@ export function resync(err?: unknown): Promise<void> {
       resyncTries = 0;
       deferredResync = false;
       if (dto.revision < S.revision) return; // a newer state is already on screen
-      lastReplyRev = dto.revision; stash = null; replaceState(dto);
+      lastReplyRev = dto.revision; stash = null; install(dto);
     } catch (e) {
       // the read failed too: the refused frame must not stay on screen for ever, but a
       // backend that errors on reads must not be spun against either — retry, bounded

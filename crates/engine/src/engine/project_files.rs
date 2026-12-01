@@ -36,6 +36,7 @@ impl Engine {
         c.revision += 1;
         c.saved_revision = c.revision;
         c.replaced_at = c.revision;
+        c.cc_anchors.fill(None); // the replaced project's anchors answer for nothing here
         c.fx_errors.clear();
         // another project's channel may reuse an id: its plugin instruments start fresh
         self.forget_plugs(&mut c);
@@ -234,6 +235,7 @@ impl Engine {
             c.revision += 1;
         }
         c.replaced_at = c.revision;
+        c.cc_anchors.fill(None); // the replaced project's anchors answer for nothing here
         c.fx_errors.clear();
         // another project's channel may reuse an id: its plugin instruments start fresh
         self.forget_plugs(&mut c);

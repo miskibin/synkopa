@@ -2132,27 +2132,22 @@ export class MockBackend implements Backend {
     this.emit('midi-status', { ...this.midi });
     return { ...this.midi };
   }
-  /** Mirrors the engine's guard: an anchor is dropped when a project replaced the one it was
-   * read in (`sinceRevision` is older than the replacement; every edit moves the revision,
-   * so equality would drop the anchor of each successful learn). The mock's fake mixer
-   * computes values directly, so an accepted anchor is only recorded — tests read it back
-   * through `midiCcAnchors` and journeys assert the learn flow called it. */
+  /** Mirrors the engine's `cc_learn_arm`: an anchor is refused for a CC the project holds no
+   * enabled binding on, and dropped when a project replaced the one its value was read in
+   * (`sinceRevision` is older than the replacement — every edit moves the revision, so
+   * equality would drop the anchor of each successful learn). The mock's fake mixer computes
+   * values directly, so an accepted anchor is only recorded: tests read it back through
+   * `midiCcAnchors`. */
   private replacedAt = 1;
   private ccAnchors = new Map<number, number>();
   async armMidiCc(cc: number, anchor: number, sinceRevision: number) {
     if (cc > 127 || !Number.isFinite(anchor)) return;
     if (sinceRevision != null && sinceRevision < this.replacedAt) return;
+    if (!(this.p.ccMaps ?? []).some(m => m.enabled && m.cc === cc)) return;
     this.ccAnchors.set(cc, Math.min(1, Math.max(0, anchor)));
   }
   /** The anchors the backend currently holds, by CC number (the engine's audio-thread slots). */
   midiCcAnchors(): Record<number, number> { return Object.fromEntries(this.ccAnchors); }
-  /** The park twin: the same guard (a park read before the last project replacement is
-   * dropped — it would park the new project's binding with nothing to un-park it). Nothing
-   * engages in the mock either, so an accepted park is a no-op. */
-  async parkMidiCc(cc: number, sinceRevision: number) {
-    void cc;
-    if (sinceRevision != null && sinceRevision < this.replacedAt) return;
-  }
   /** A controller change "from the keyboard": what the Tauri app emits on `midi-cc`
    * (tests and journeys drive MIDI learn through this). */
   sendMidiCc(cc: number, value: number) {

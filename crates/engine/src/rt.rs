@@ -1137,14 +1137,9 @@ pub enum Cmd {
         cc: u8,
         anchor: f32,
     },
-    /// The learn flow parks a binding whose true anchor is still being fetched (a hosted
-    /// plugin's value): no step engages until the anchor arrives and un-parks it.
-    CcPark {
-        cc: u8,
-    },
-    /// Another project replaced this one: every binding's pickup starts over (no glide,
-    /// park or pending anchor of the old one survives), whatever CC it rides on — the same
-    /// number may drive another parameter now.
+    /// Another project replaced this one: every binding's pickup starts over (no glide or
+    /// pending anchor of the old one survives; all wait for a new anchor), whatever CC it
+    /// rides on — the same number may drive another parameter now.
     CcReset,
     /// A synth channel's instance, made off the audio thread (replaces one of the same channel).
     SynthAdd(Box<SynthInst>),
@@ -1268,9 +1263,10 @@ struct CcState {
     glide: f32,
     target: f32,
     active: bool,
-    /// True while the binding's true anchor is still being fetched (a hosted plugin's
-    /// value): pickup is parked — no step engages until the anchor arrives.
-    parked: bool,
+    /// True while the binding has no anchor: it engages no controller move. Every binding
+    /// starts here (a learn, a project load, a rebuilt stream, a replacement) and its
+    /// anchor's arrival — the UI's `CcArm` — is what makes it pick up.
+    inert: bool,
     /// The binding this state serves, WITH its CC number: a swap that keeps it (same CC,
     /// target and range) keeps the glide running; anything else is a replacement and
     /// re-arms the pickup (a target that merely moved between CCs must not revive an old
@@ -1280,19 +1276,20 @@ struct CcState {
 
 impl Default for CcState {
     fn default() -> Self {
-        Self { seen: false, picked: false, last_raw: 0, glide: 0.5, target: 0.5, active: false, parked: false, served: None }
+        Self { seen: false, picked: false, last_raw: 0, glide: 0.5, target: 0.5, active: false, inert: true, served: None }
     }
 }
 
-/// Pickup re-arms (the controller must cross again) and any glide stops: for a binding that
-/// changed, and for every binding when another project replaces this one. `glide` stays —
-/// the value the binding last drove is what an anchor-less pickup judges against.
+/// Back to waiting for an anchor: no glide writes, no pickup, no controller move engages.
+/// For a binding that changed, and for every binding when another project replaces this
+/// one — the project's load path arms what it holds. `glide` stays: it is the value the
+/// binding last drove.
 fn rearm(st: &mut CcState) {
     st.picked = false;
     st.seen = false;
     st.last_raw = 0;
     st.active = false;
-    st.parked = false;
+    st.inert = true;
     st.target = st.glide;
 }
 
@@ -1420,13 +1417,13 @@ impl Rt {
         };
         let pos = m.min + (m.max - m.min) * (val as f32 / 127.0);
         let st = &mut self.cc_state[cc as usize];
-        // the learn flow's anchor: a fresh binding starts from the parameter's real
-        // position (the UI read it at learn time). An anchor that arrives LATE (a hosted
-        // plugin's value was still being fetched) re-arms an unpicked binding — the next
-        // step re-records the direction against the true position — and un-parks it
+        // the UI's anchor: the binding starts from the parameter's real position (read at
+        // learn or load time), and this first event wakes it up. An anchor that arrives
+        // LATE (a hosted plugin's value was still being fetched) re-arms an unpicked
+        // binding — the next step re-records the direction against the true position
         if !st.picked {
             if let Some(anchor) = self.cc_arms[cc as usize].take() {
-                st.parked = false;
+                st.inert = false;
                 if st.glide != anchor {
                     st.glide = anchor;
                     st.target = st.glide;
@@ -1435,10 +1432,11 @@ impl Rt {
                 }
             }
         }
-        // a parked binding (its true anchor is still being fetched) engages nothing: a
-        // crossing against the guessed default would move the parameter before the real
-        // anchor can say where the parameter actually sits
-        if st.parked {
+        // no anchor yet: nothing engages. Until the UI says where the parameter sits, a
+        // crossing of a guessed default would move it — the window between a project landing
+        // and its bindings being armed (or a rebuilt stream) is closed here, on the audio
+        // thread, whatever order the messages arrive in
+        if st.inert {
             return;
         }
         if !st.seen {
@@ -1863,11 +1861,11 @@ impl Rt {
                 }
                 Cmd::MidiCc { cc, val } => self.cc_event(cc, val),
                 Cmd::CcArm { cc, anchor } => self.cc_arms[cc as usize] = Some(anchor),
-                Cmd::CcPark { cc } => self.cc_state[cc as usize].parked = true,
                 Cmd::CcReset => {
                     // nothing of the replaced project's pickups survives it — not a glide
-                    // still writing its value, not a park, not a pending anchor: the new
-                    // project's bindings start over from their own anchors
+                    // still writing its value, not a pending anchor: every binding of the
+                    // new project waits for its own anchor (inert, even one it holds
+                    // unchanged) until the load path arms it
                     for st in self.cc_state.iter_mut() {
                         rearm(st);
                     }

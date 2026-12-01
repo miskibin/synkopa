@@ -264,16 +264,16 @@ impl Engine {
 
     /// Arms a learned binding's pickup anchor: the parameter's normalized value read by the
     /// UI when the binding was learned (the audio thread never inverts a parameter law to
-    /// get it). Consumed by the binding's first CC event, so the controller's takeover
-    /// starts exactly where the parameter sits. `since_revision` is the revision the caller
-    /// read that value at: the anchor is dropped when a project was opened or created after
-    /// it (the new project's own load path arms its bindings). An ordinary edit in between
-    /// does not drop it — every edit moves the revision, so only a replacement makes the
-    /// value foreign. Not for the MIDI input thread: it takes the core lock.
+    /// get it). A binding is INERT until its anchor arrives — it engages no controller move
+    /// — and takes over from that value at its first CC event. `since_revision` is the
+    /// revision the caller read the value at: the anchor is dropped when a project was
+    /// opened or created after it (the new project's own load path arms its bindings); an
+    /// ordinary edit in between does not drop it, since every edit moves the revision and
+    /// only a replacement makes the value foreign. Not for the MIDI input thread: it takes
+    /// the core lock.
     pub fn cc_learn_arm(&self, cc: u8, anchor: f32, since_revision: Option<u64>) {
         // clamp passes NaN through: a non-finite anchor reads as "no anchor" (the binding
-        // then picks up against the default mid-travel); a CC beyond 127 cannot come from a
-        // device, and the op refuses it, so an arm for one would only sit unconsumed
+        // stays inert); a CC beyond 127 cannot come from a device, and the op refuses it
         if cc > 127 || !anchor.is_finite() {
             return;
         }
@@ -285,22 +285,14 @@ impl Engine {
         if read_before_replacement(&c, since_revision) {
             return;
         }
-        send(&mut c, Cmd::CcArm { cc, anchor: anchor.clamp(0.0, 1.0) });
-    }
-
-    /// Parks a binding while its true anchor is still being fetched (a hosted plugin's
-    /// value): no step engages until the anchor arrives and un-parks it. Same guard and
-    /// same ring as the arm: a park computed for a replaced project must not park the new
-    /// project's binding with no anchor left to un-park it. Not for the MIDI input thread.
-    pub fn cc_learn_park(&self, cc: u8, since_revision: Option<u64>) {
-        if cc > 127 {
+        // an anchor is the position of ONE binding: with no enabled binding on this CC there
+        // is nothing to arm (a learn whose op was refused, a binding removed meanwhile)
+        if !c.project.cc_maps.iter().any(|m| m.enabled && m.cc == cc) {
             return;
         }
-        let mut c = self.core.lock();
-        if read_before_replacement(&c, since_revision) {
-            return;
-        }
-        send(&mut c, Cmd::CcPark { cc });
+        let anchor = anchor.clamp(0.0, 1.0);
+        c.cc_anchors[cc as usize] = Some(anchor);
+        send(&mut c, Cmd::CcArm { cc, anchor });
     }
 
     /// PAT mode with Record on and Notes ticked: what the keyboard plays over the pattern loop

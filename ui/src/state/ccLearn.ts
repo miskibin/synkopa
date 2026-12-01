@@ -51,42 +51,11 @@ function plainMaps(): MidiMap[] {
 }
 
 /** After a project lands (new, opened, template, recovery): an armed learn belonged to the
- * previous project — disarm it — and every restored binding needs its pickup anchor, or
- * the controller would take it over from a guessed mid-travel position and jump the mix.
- * Each anchor names the revision this project landed at: the engine drops an anchor once
- * a project was opened or created after the revision it names (an ordinary edit does not
- * move the project, so it does not drop it). A hosted plugin parameter's value lives in
- * the plugin, so it is fetched before arming. */
+ * previous project, so disarm it. The project's own bindings are inert on the audio thread
+ * until their pickup anchors arrive, and those are armed where every whole state lands
+ * (`armArrivedCcBindings`, `ccArm.ts`) — by the time this runs, the state already did. */
 export function afterProjectChange() {
   setLearning(null);
-  const projRev = S.revision;
-  for (const m of S.project.ccMaps ?? []) {
-    const cur = readTarget(S.project, m.target);
-    if (cur != null) {
-      const anchor = normalize(S.project, S.catalog, m.target, cur);
-      if (Number.isFinite(anchor)) void be().armMidiCc(m.cc, Math.min(Math.max(anchor, 0), 1), projRev);
-    } else if (m.target.kind === 'plugin') {
-      const t = m.target;
-      // the fetch is a round trip: park the binding first, so no step engages against a
-      // guessed anchor before the plugin's real value arms it. The park names this project's
-      // revision too: arriving behind a later project, it must not park that one's binding
-      void be().parkMidiCc(m.cc, projRev);
-      void be()
-        .pluginParams(t.fxId)
-        .then(ps => {
-          const p = ps.find(q => q.id === t.paramId);
-          if (!p || !Number.isFinite(p.value)) return;
-          // the binding may have changed while the fetch was out (removed, re-learned, or
-          // its whole project replaced by one holding the same binding): this value is
-          // then not its anchor — the flow that changed it armed its own. `projRev` is the
-          // revision read BEFORE the fetch: one read now would vouch for whatever project
-          // is on screen, and let this value into it
-          const live = (S.project.ccMaps ?? []).some(q => q.id === m.id && q.cc === m.cc && targetKey(q.target) === targetKey(t));
-          if (live) void be().armMidiCc(m.cc, Math.min(Math.max(p.value, 0), 1), projRev);
-        })
-        .catch(() => {});
-    }
-  }
 }
 
 async function finish(arm: { target: AutoTarget; label: string; anchor?: number }, cc: number) {

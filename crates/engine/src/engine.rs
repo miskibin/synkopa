@@ -391,6 +391,11 @@ pub(crate) struct Core {
     /// project a caller read: a learned binding's anchor, computed at revision `r`, is stale
     /// once `r < replaced_at`.
     replaced_at: u64,
+    /// The pickup anchor the UI last armed per CC number (0..127), clamped: what a learned
+    /// binding picks up against. Cleared when another project replaces this one, and handed
+    /// to every new audio stream — a fresh `Rt` starts with no anchors of its own, and a
+    /// binding without one is inert.
+    cc_anchors: Vec<Option<f32>>,
     transport: TransportDto,
     /// Effect ids the audio thread currently holds a processor for, with their kind: a kind
     /// change under the same id is a different effect, and its processor must be rebuilt.
@@ -566,6 +571,7 @@ impl Engine {
                 path: None,
                 saved_revision: 1,
                 replaced_at: 1,
+                cc_anchors: vec![None; 128],
                 transport: TransportDto {
                     playing: false,
                     rec: false,
@@ -736,6 +742,13 @@ impl Engine {
         });
         c.auto_overrides.clear(); // before the rebuild: the new stream starts clean
         self.sync(&mut c, Dirty { timeline: true, mixer: true, params: true });
+        // the new stream's bindings start inert (above): the anchors the UI armed are handed
+        // over here, so a rebuilt stream picks up where the old one did
+        for cc in 0..c.cc_anchors.len() {
+            if let Some(anchor) = c.cc_anchors[cc] {
+                send(&mut c, Cmd::CcArm { cc: cc as u8, anchor });
+            }
+        }
         let flags = Cmd::Flags { metro: c.transport.metro, monitor: c.transport.monitor };
         let watch = watch_cmd(&c.watch);
         send(&mut c, flags);

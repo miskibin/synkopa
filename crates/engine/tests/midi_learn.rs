@@ -438,28 +438,27 @@ fn an_anchor_arriving_after_the_first_step_still_governs_pickup() {
 }
 
 #[test]
-fn a_parked_binding_engages_nothing_until_its_anchor_arrives() {
-    // a hosted plugin's value is fetched async: while parked, even a genuine crossing of
-    // the guessed 0.5 anchor must not engage — only the real anchor un-parks the binding.
-    // The rig gets NO anchor (a non-finite one is refused): with a pending anchor in the
-    // slot, the first event would consume it and un-park the binding, and nothing here
-    // would be testing the park
+fn a_binding_engages_nothing_until_its_anchor_arrives() {
+    // a learned binding is INERT on the audio thread until the UI arms its anchor — a
+    // hosted plugin's value is fetched after the load, and the window before it arrives is
+    // closed here, not by a message racing it. Even a genuine crossing of the guessed 0.5
+    // engages nothing; only the anchor wakes the binding. The rig gets NO anchor (a
+    // non-finite one is refused)
     let (e, mut rt) = tone_with_master_cc7(f32::NAN);
     let base = peak_of(&mut rt, 20);
-    e.cc_learn_park(CC, None);
     cc(&e, 40);
     let _ = peak_of(&mut rt, 6);
-    cc(&e, 70); // 0.551 crosses the 0.5 a stateless binding would guess: parked refuses
-    assert!((level_past_ramp(&mut rt, 10) - base).abs() < base * 0.03, "parked: no engage at the guessed crossing");
+    cc(&e, 70); // 0.551 crosses the 0.5 an anchor-less pickup would guess: inert refuses
+    assert!((level_past_ramp(&mut rt, 10) - base).abs() < base * 0.03, "no anchor yet: no engage at the guessed crossing");
     cc(&e, 71);
-    assert!((level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03, "parked: still nothing");
-    // the fetched anchor arrives: the binding un-parks at the true 0.9 and judges from it
+    assert!((level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03, "no anchor yet: still nothing");
+    // the fetched anchor arrives: the binding wakes at the true 0.9 and judges from it
     e.cc_learn_arm(CC, 0.9, None);
     let _ = peak_of(&mut rt, 2);
     cc(&e, 50); // fresh direction recording against 0.9
     let _ = peak_of(&mut rt, 6);
     cc(&e, 60); // sweeps 0.394..0.472: far below 0.9, refuses
-    assert!((level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03, "the true anchor governs after un-parking");
+    assert!((level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03, "the true anchor governs once it arrived");
     cc(&e, 120); // 0.945 crosses the real 0.9
     let landed = peak_of(&mut rt, 30);
     assert!((landed - base * 1.69).abs() < base * 0.1, "the crossing engages from the true position: {landed} vs {}", base * 1.69);
@@ -528,24 +527,29 @@ fn a_late_anchor_of_the_replaced_project_is_dropped_behind_a_real_project_switch
 }
 
 #[test]
-fn a_pending_anchor_does_not_outlive_its_project() {
+fn a_restored_binding_waits_for_its_anchor_and_takes_over_from_it() {
     // the replaced project's anchor waited for a controller move that never came; the song
-    // opened again binds the same CC to the same fader. Nobody re-arms (a load the UI did
-    // not drive, like the CLI's): the stale anchor must not answer for the new project
+    // opened again binds the same CC to the same fader. Before the opened project's load
+    // path arms it, a controller crossing — of the stale 0.2 or of the guessed 0.5 — must
+    // engage nothing: the binding is inert, not anchored at a guess
     let (e, mut rt, _old_rev, base) = reopened_tone();
     e.play(0.0);
     let _ = peak_of(&mut rt, 20);
     cc(&e, 40);
     let _ = peak_of(&mut rt, 6);
-    // 25/127 = 0.197 sweeps back across the stale 0.2: it must engage nothing
-    cc(&e, 25);
-    assert!((level_past_ramp(&mut rt, 10) - base).abs() < base * 0.03, "the pending anchor of the replaced project is gone");
-    // pickup falls back to the default mid-travel: crossing 0.5 from below takes over. The
-    // fader ramps to the knob over one block (declick): measured past that block
-    cc(&e, 70); // 0.551
-    let _ = peak_of(&mut rt, 2);
+    cc(&e, 25); // 0.197 sweeps back across the stale 0.2
+    assert!((level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03, "the stale anchor is gone: no engage at 0.2's crossing");
+    cc(&e, 70); // 0.551 crosses the default 0.5 from below
+    assert!((level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03, "no anchor yet: the guessed crossing engages nothing");
+    // the load path arms the opened project's fader position (unity): pickup judges from there
+    e.cc_learn_arm(CC, 0.7937, Some(e.revision()));
+    cc(&e, 40); // fresh direction recording
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 70); // below the anchor: refuses
+    assert!((level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03, "pickup waits for the anchor's crossing");
+    cc(&e, 110); // 0.866 crosses it
     let landed = peak_of(&mut rt, 30);
-    assert!((landed - base * 0.33).abs() < base * 0.05, "the default anchors the new project's binding: {landed} vs {}", base * 0.33);
+    assert!((landed - base * 1.30).abs() < base * 0.08, "the restored binding takes over from its anchor: {landed} vs {}", base * 1.30);
     e.stop().unwrap();
 }
 
@@ -564,32 +568,41 @@ fn an_arm_queued_right_before_a_project_switch_is_cleared_with_it() {
     e.open(&path).unwrap();
     e.play(0.0);
     let _ = peak_of(&mut rt, 20);
+    // the opened project's load path arms its fader (unity): had the stale 0.2 landed, this
+    // step would sweep back across it and engage
+    e.cc_learn_arm(CC, 0.7937, Some(e.revision()));
     cc(&e, 40);
     let _ = peak_of(&mut rt, 6);
-    // 25/127 = 0.197 sweeps back across the stale 0.2: nothing engages (the default governs)
     cc(&e, 25);
-    assert!((level_past_ramp(&mut rt, 10) - base).abs() < base * 0.03, "an arm queued before the switch does not outlive it");
-    cc(&e, 70); // 0.551 crosses the default 0.5 from below
-    let _ = peak_of(&mut rt, 2);
+    assert!((level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03, "an arm queued before the switch does not outlive it");
+    cc(&e, 110); // 0.866 crosses the opened project's own anchor
     let landed = peak_of(&mut rt, 30);
-    assert!((landed - base * 0.33).abs() < base * 0.05, "the opened project's binding answers: {landed} vs {}", base * 0.33);
+    assert!((landed - base * 1.30).abs() < base * 0.08, "the opened project's anchor governs: {landed} vs {}", base * 1.30);
     e.stop().unwrap();
 }
 
 #[test]
-fn a_park_from_the_replaced_project_cannot_park_the_new_binding() {
-    // the old project's park arrives behind the switch (its plugin lookup was still out):
-    // parking the new project's binding would leave it dead — no anchor is coming for it
-    let (e, mut rt, old_rev, base) = reopened_tone();
-    e.cc_learn_park(CC, Some(old_rev));
+fn a_rebuilt_stream_is_handed_the_bindings_anchors() {
+    // the audio stream is rebuilt (another device, another rate): the new Rt starts with
+    // no anchors of its own and its bindings inert — the engine hands over what the UI
+    // armed, so the knob picks up exactly where it did
+    let (e, mut rt) = tone_with_master_cc7(0.9);
+    let base = peak_of(&mut rt, 20);
+    assert!(base > 0.05, "the tone reached the master: {base}");
+    let mut rt = e.create_rt(SR, BLOCK);
     e.play(0.0);
     let _ = peak_of(&mut rt, 20);
     cc(&e, 40);
     let _ = peak_of(&mut rt, 6);
-    cc(&e, 70); // 0.551 crosses the default 0.5: an un-parked binding takes over
-    let _ = peak_of(&mut rt, 2);
+    // 70/127 = 0.551 crosses the 0.5 a stream without anchors would guess, far below 0.9
+    cc(&e, 70);
+    assert!(
+        (level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03,
+        "the rebuilt stream kept the anchor: no engage at the guessed crossing"
+    );
+    cc(&e, 120); // 0.945 crosses the handed-over 0.9
     let landed = peak_of(&mut rt, 30);
-    assert!((landed - base * 0.33).abs() < base * 0.05, "the stale park was dropped, the binding answers: {landed} vs {}", base * 0.33);
+    assert!((landed - base * 1.69).abs() < base * 0.1, "the rebuilt stream's binding answers from its anchor: {landed} vs {}", base * 1.69);
     e.stop().unwrap();
 }
 

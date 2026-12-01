@@ -431,8 +431,9 @@ function rememberProjView(path: string) {
 }
 function afterProjectLoad() {
   clearPeaks();
-  // an armed learn belonged to the previous project; the new project's bindings need
-  // their pickup anchors (else the controller takes them over from a guessed position)
+  // an armed learn belonged to the previous project. Its bindings got their pickup anchors
+  // when the state landed (they are inert on the audio thread until then): `install` in
+  // edit.ts arms every binding a state brings
   afterProjectChange();
   batch(() => {
     // back where this project was last saved (FL): its pattern, channel and start marker; else the first ones
