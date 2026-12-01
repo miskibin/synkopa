@@ -477,5 +477,47 @@ describe('MIDI learn', () => {
     await settle();
     expect(store.S.project.ccMaps ?? []).toEqual([]);
     expect(learn.ccMapOf({ kind: 'insertVol', id: 1 })).toBeUndefined();
+    // the backend forgets the removed binding's anchor (as the engine does), and undo
+    // restoring the binding does not bring it back: the UI arms it afresh
+    await tick();
+    expect(armSpy).toHaveBeenCalledTimes(1);
+    expect(mock.midiCcAnchors()[7]).toBeUndefined();
+    await mock.undo();
+    expect(mock.midiCcAnchors()[7]).toBeUndefined();
+  });
+
+  it('controller moves reach the UI only while a learn is armed', async () => {
+    const { be } = await import('../api/backend');
+    const heard: number[] = [];
+    await be().on('midi-cc', (ev: { cc: number }) => { heard.push(ev.cc); });
+    mock.sendMidiCc(21, 10);
+    await tick();
+    expect(heard).toEqual([]);
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    mock.sendMidiCc(22, 10);
+    await tick();
+    expect(heard).toEqual([22]);
+    // the learn landed (the arm is gone): the app stops forwarding again
+    expect(learn.ccLearning()).toBeNull();
+    mock.sendMidiCc(23, 10);
+    await tick();
+    expect(heard).toEqual([22]);
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    learn.cancelCcLearn();
+    mock.sendMidiCc(24, 10);
+    await tick();
+    expect(heard).toEqual([22]);
+  });
+
+  it('an audio clip\'s gain and pan offer no Learn MIDI CC (the knob edits every clip of the sample)', async () => {
+    const { paramMenu } = await import('./automation');
+    const learnItem = () => (ui.U.menu?.items ?? []).some(i => 'label' in i && i.label === t('a.au.learnCc'));
+    paramMenu(10, 10, { kind: 'insertVol', id: 1 }, null);
+    expect(learnItem()).toBe(true);
+    const clip = store.S.project.clips[0]?.id ?? 1;
+    paramMenu(10, 10, { kind: 'clipGain', id: clip }, null);
+    expect(learnItem()).toBe(false);
+    paramMenu(10, 10, { kind: 'clipPan', id: clip }, null);
+    expect(learnItem()).toBe(false);
   });
 });

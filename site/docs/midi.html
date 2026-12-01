@@ -137,11 +137,20 @@
           <ul>
             <li><strong>No jumps.</strong> The knob takes over only after its own position crosses
             the parameter's value (FL's pickup), then glides smoothly. Linking never snaps the mix.</li>
-            <li><strong>Manual mixer and project edits take priority.</strong> When you change a linked
-            fader or another saved project parameter, the controller picks up again at the edited value.</li>
+            <li><strong>The real parameter moves.</strong> The fader or knob on screen follows your
+            controller, and the value you leave it at is what Save writes and Export renders. Each
+            twist of the controller is one step in <strong>Edit → Undo</strong> ("MIDI controller"),
+            like dragging the knob. After <strong>Remove MIDI link</strong> the parameter stays where
+            the controller left it.</li>
+            <li><strong>Manual edits take priority.</strong> When you change a linked fader, knob or
+            plugin parameter by hand (including a hosted plugin's slider in its parameter list), the
+            controller lets go and picks up again once it crosses the edited value.</li>
             <li><strong>One knob, one parameter.</strong> Learning onto a bound knob moves the
             binding; removing is in the same menu. The mod wheel, the damper pedal and the
             all-notes and all-sound-off messages keep their fixed keyboard meanings and cannot be learned.</li>
+            <li><strong>Not on an audio clip's volume or pan.</strong> Those knobs in the sample editor
+            change every clip of the sample, so their menu offers no <strong>Learn MIDI CC…</strong>;
+            link the track's mixer fader instead.</li>
             <li><strong>Saved with the project.</strong> Reopen the song and the links are back.</li>
             <li><strong>While an automation clip drives the parameter</strong>, the envelope wins —
             stop or remove the clip to hand the parameter to your controller.</li>

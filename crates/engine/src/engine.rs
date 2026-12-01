@@ -428,6 +428,17 @@ pub(crate) struct Core {
     cc_anchors: Vec<Option<CcAnchor>>,
     /// Last static value of each enabled CC target, before any realtime MIDI or automation.
     cc_manual_values: Vec<Option<(MidiMap, f32)>>,
+    /// The packed landed value (`rt::pack_cc`) last read per CC number from the stream's
+    /// [`Shared`]: only a new one is committed to the project.
+    cc_seen: Vec<u64>,
+    /// `Cmd::CcReset`s sent to the current stream: a landed value written before the
+    /// audio thread processed the last one belongs to the replaced project.
+    cc_resets: u32,
+    /// The controller burst being committed: one undo step per burst, like a knob drag.
+    cc_burst: Option<midi_cc::CcBurst>,
+    /// The targets of the enabled bindings when the audio thread was last synced: one that
+    /// loses its binding is sent its project value again (the controller wrote it live).
+    cc_bound: Vec<AutoTarget>,
     transport: TransportDto,
     /// Effect ids the audio thread currently holds a processor for, with their kind: a kind
     /// change under the same id is a different effect, and its processor must be rebuilt.
@@ -610,6 +621,10 @@ impl Engine {
                 replaced_at: 1,
                 cc_anchors: vec![None; 128],
                 cc_manual_values: vec![None; 128],
+                cc_seen: vec![u64::MAX; 128],
+                cc_resets: 0,
+                cc_burst: None,
+                cc_bound: vec![],
                 transport: TransportDto {
                     playing: false,
                     rec: false,
@@ -773,6 +788,9 @@ impl Engine {
         if let Err(e) = self.finalize_take(&mut c) {
             log::error!("{e}");
         }
+        // a new stream: nothing has landed on its `Shared`, and it has seen no reset
+        c.cc_seen.fill(u64::MAX);
+        c.cc_resets = 0;
         c.wires = Some(Wires {
             cmds: cmd_tx,
             garbage: gb_rx,
@@ -937,6 +955,9 @@ impl Engine {
                 return Err(EngineError::Msg(format!("{ERR_REVISION_CONFLICT} project is at revision {}, not {r}", c.revision)));
             }
         }
+        // what a controller landed so far is its own undo step, before this edit's: and a
+        // binding this batch removes leaves its target at the value it last wrote
+        let flushed = self.commit_cc(&mut c) | midi_cc::close_cc_burst(&mut c);
         let in_gesture = transient && c.gesture.is_some();
         // Inside a gesture the undo base is the snapshot begin_gesture took, so a frame does
         // not push undo and skips the whole-project copy: a no-op frame is detected against
@@ -968,7 +989,11 @@ impl Engine {
             (None, None) => false,
         };
         if unchanged {
-            return Ok(c.revision);
+            let rev = c.revision;
+            if flushed {
+                self.changed(c);
+            }
+            return Ok(rev);
         }
         // Lane heights are how the Playlist is viewed, not what the song is: zooming the tracks
         // is not an undo step (Ctrl+Z after it must take back the last edit, not the zoom). The
@@ -1043,6 +1068,9 @@ impl Engine {
     /// sources. `None` when the stack was empty (no revision bump, no state event).
     fn time_travel(&self, dir: Travel) -> Option<Vec<(Id, String)>> {
         let mut c = self.core.lock();
+        // a controller burst still settling is the newest step: Ctrl+Z takes it back
+        self.commit_cc(&mut c);
+        midi_cc::close_cc_burst(&mut c);
         c.gesture = None;
         c.gesture_label = None;
         c.gesture_unreported = false;
@@ -1127,6 +1155,8 @@ impl Engine {
                 }
             }
         }
+        self.commit_cc(&mut c);
+        midi_cc::close_cc_burst(&mut c);
         c.gesture = None;
         c.gesture_unreported = false;
         let before = std::mem::replace(&mut c.project, project);
@@ -1713,6 +1743,10 @@ impl Engine {
                 self.sync(&mut c, Dirty { timeline: true, ..Default::default() });
                 self.changed(c);
             }
+        }
+        // what a MIDI controller moved lands in the project (the knob on screen follows)
+        if tick.is_multiple_of(midi_cc::COMMIT_TICKS) {
+            self.cc_feedback(false);
         }
         // a plugin may change its latency (a look-ahead switch): re-plan the compensation
         if tick % 30 == 15 {

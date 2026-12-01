@@ -115,14 +115,17 @@ export function paramMenu(x: number, y: number, target: AutoTarget, reset: (() =
   };
   const ovr = overriddenIds(target);
   const map = ccMapOf(target);
+  const clipTarget = target.kind === 'clipGain' || target.kind === 'clipPan';
   openMenu(x, y, [
     { t: 'title', label },
     { t: 'item', label: tl('a.au.automate'), kbd: S.project.loop ? tl('a.au.loop') : tl('a.au.bars4'), act: () => automate(target, color, opts) },
     ...(auto ? [{ t: 'item' as const, label: tl('a.au.selClips'), act: () => setU('sel', clips().map(c => c.id)) }] : []),
     ...(ovr.length ? [{ t: 'item' as const, label: tl('a.au.reenable'), title: tl('a.au.reenableTip'), act: () => reEnableAutomation(target) }] : []),
     { t: 'sep' },
-    // MIDI learn (FL's "Link to controller"): bind the next controller this parameter
-    { t: 'item', label: tl('a.au.learnCc'), title: tl('a.au.learnCcTip'), act: () => armCcLearn(target, label, target.kind === 'plugin' ? opts?.current : undefined) },
+    // MIDI learn (FL's "Link to controller"): bind the next controller this parameter. Not
+    // an audio clip's gain or pan: the knob edits every clip of the sample, a binding would
+    // drive one clip (a binding a file already holds can still be removed)
+    ...(clipTarget ? [] : [{ t: 'item' as const, label: tl('a.au.learnCc'), title: tl('a.au.learnCcTip'), act: () => armCcLearn(target, label, target.kind === 'plugin' ? opts?.current : undefined) }]),
     ...(map ? [
       { t: 'sec' as const, label: tl('a.au.ccTag', { cc: map.cc }) },
       { t: 'item' as const, label: tl('a.au.ccRemove'), act: () => removeCcMap(target, label) },

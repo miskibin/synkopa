@@ -930,6 +930,17 @@ async fn midi_set_target(app: St<'_>, channel: Option<u64>) -> R<MidiStatus> {
 /// takeover then starts exactly where the parameter sits (FL's pickup, without jumping
 /// the value). `since_revision` is the revision that value was read at: the anchor is
 /// dropped once a project was opened or created after it.
+/// The MIDI learn banner is up: controller moves are sent to the webview (`midi-cc`) only
+/// while it is, so an unarmed app does no per-message UI work.
+static CC_LEARN_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Arms or cancels the MIDI learn's controller listening (the UI's learn banner).
+#[tauri::command]
+async fn midi_learn_listen(on: bool) -> R<()> {
+    CC_LEARN_ARMED.store(on, std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+}
+
 #[tauri::command]
 async fn midi_arm_cc(app: St<'_>, cc: u8, anchor: f32, since_revision: Option<u64>) -> R<()> {
     app.engine.cc_learn_arm(cc, anchor, since_revision);
@@ -1825,6 +1836,7 @@ pub fn run(project_arg: Option<&str>) {
             midi_set_target,
             midi_set_velocity,
             midi_arm_cc,
+            midi_learn_listen,
             program_volume,
             set_program_volume,
             library_list,
@@ -1929,6 +1941,10 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
                 // armed the toast explains they stay what they are (nothing binds)
                 message: Arc::new(move |m| {
                     e1.midi_event(m);
+                    // nothing listens unless a learn is armed: no webview event per controller move
+                    if !CC_LEARN_ARMED.load(std::sync::atomic::Ordering::Relaxed) {
+                        return;
+                    }
                     let learnable = match m {
                         MidiMsg::Controller { cc, value, .. } => Some((cc, value)),
                         MidiMsg::ModWheel { value, .. } => Some((1, value)),

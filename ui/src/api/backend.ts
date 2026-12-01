@@ -252,6 +252,9 @@ export interface Backend {
    * read at: the engine drops the anchor once a project was opened or created after it (an ordinary
    * edit does not drop it), and refuses it when the project holds no enabled binding on that CC. */
   armMidiCc(cc: number, anchor: number, sinceRevision: number): Promise<void>;
+  /** The MIDI learn banner is up (`true`) or gone: the app forwards controller moves as
+   * `midi-cc` events only while it is. */
+  midiLearnListen(on: boolean): Promise<void>;
   libraryList(): Promise<LibraryList>;
   libraryInstall(id: string): Promise<void>;
   /** Synkopa Instruments: whether the piano's recordings are on this computer and loaded. */
@@ -578,6 +581,7 @@ export function tauriBackend(): Backend {
     midiSetTarget: channel => invoke('midi_set_target', { channel }),
     midiSetVelocity: fixed => invoke('midi_set_velocity', { fixed }),
     armMidiCc: (cc, anchor, sinceRevision) => invoke('midi_arm_cc', { cc, anchor, sinceRevision }),
+    midiLearnListen: on => invoke('midi_learn_listen', { on }),
     libraryList: () => invoke('library_list'),
     libraryInstall: id => invoke('library_install', { id }),
     keysStatus: () => invoke('keys_status'),

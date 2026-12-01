@@ -90,21 +90,7 @@ impl Engine {
             }
             send(c, Cmd::Graph(Box::new(graph)));
         } else if d.params || defer {
-            let mut m = mix_state(&c.project);
-            m.monitor_track = monitor_of(c);
-            send(c, Cmd::Mix(Box::new(m)));
-            let changed: Vec<(Id, (Option<ParamBlock>, f32))> = c
-                .project
-                .inserts
-                .iter()
-                .flat_map(|m| m.fx.iter())
-                .map(|f| (f.id, fx_send(f, &c.project)))
-                .filter(|(id, pb)| c.sent_params.get(id) != Some(pb))
-                .collect();
-            for (id, (params, mix)) in changed {
-                c.sent_params.insert(id, (params, mix));
-                send(c, Cmd::Params { fx: id, params, mix });
-            }
+            send_mix(c);
         }
         if d.mixer || d.params || defer {
             let changed: Vec<(Id, crate::model::WarpMaps)> = c
@@ -136,6 +122,11 @@ impl Engine {
             sources.prune_last_renders(&project.clips);
             mark_swaps(&mut tl, &mut c.sent_clip_audio);
             send(c, Cmd::Timeline(Box::new(tl)));
+        }
+        // after the timeline: a binding that is gone from it no longer writes, and only
+        // then may its target be put back to the project value (the controller wrote it)
+        if d.timeline && super::midi_cc::resend_unbound(c) {
+            send_mix(c);
         }
         if d.timeline || d.mixer || d.params {
             super::midi_cc::sync_manual_values(c);
@@ -244,6 +235,26 @@ pub(crate) fn c_watch(w: &[Id]) -> Vec<Id> {
 /// Brings the audio thread's synth instances in line with the project's synth channels:
 /// new channels get an instance (built here, off the audio thread), changed ones their new
 /// patch, removed ones are dropped.
+/// The mixer's fast path: every insert's, track's and channel's level and pan, and the
+/// effect parameters that changed since they were last sent.
+fn send_mix(c: &mut Core) {
+    let mut m = mix_state(&c.project);
+    m.monitor_track = monitor_of(c);
+    send(c, Cmd::Mix(Box::new(m)));
+    let changed: Vec<(Id, (Option<ParamBlock>, f32))> = c
+        .project
+        .inserts
+        .iter()
+        .flat_map(|m| m.fx.iter())
+        .map(|f| (f.id, fx_send(f, &c.project)))
+        .filter(|(id, pb)| c.sent_params.get(id) != Some(pb))
+        .collect();
+    for (id, (params, mix)) in changed {
+        c.sent_params.insert(id, (params, mix));
+        send(c, Cmd::Params { fx: id, params, mix });
+    }
+}
+
 fn sync_synths(c: &mut Core, sr: f32) {
     let want: Vec<(Id, crate::poly::Patch)> = c
         .project

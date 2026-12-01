@@ -85,6 +85,25 @@ pub struct Shared {
     /// scales everything the app plays by it — the mix, the click, sample and pattern previews —
     /// after the Master insert. Not part of the project and not applied to offline renders.
     program_gain: AtomicU32,
+    /// Per CC number, the value a learned binding last LANDED on its parameter (written by
+    /// the audio thread when its glide moves, packed by [`pack_cc`]; `u64::MAX` = nothing):
+    /// the engine commits it to the project, so the knob on screen, the saved file and an
+    /// export follow the controller (FL Studio moves the real parameter).
+    cc_landed: Vec<AtomicU64>,
+    /// How many `Cmd::CcReset`s (another project replaced the last one) the audio thread has
+    /// processed: a landed value names the project it belongs to by this count.
+    cc_epoch: AtomicU32,
+}
+
+/// A landed CC value as one atomic word: the value's bits, the low 8 bits of the reset
+/// epoch it was written in and the low 24 bits of the binding's id.
+pub fn pack_cc(value: f32, epoch: u32, id: Id) -> u64 {
+    ((value.to_bits() as u64) << 32) | (((epoch & 0xff) as u64) << 24) | (id & 0xff_ffff)
+}
+
+/// [`pack_cc`] taken apart: (value, epoch & 0xff, id & 0xffffff).
+pub fn unpack_cc(w: u64) -> (f32, u32, Id) {
+    (f32::from_bits((w >> 32) as u32), ((w >> 24) & 0xff) as u32, w & 0xff_ffff)
 }
 
 /// A callback that took longer (seconds) than the audio it rendered lasts: the device played
@@ -131,6 +150,18 @@ impl Shared {
             take_lat_n: AtomicU32::new(0),
             rec_start: AtomicU64::new(f64::NAN.to_bits()),
             program_gain: AtomicU32::new(1f32.to_bits()),
+            cc_landed: (0..128).map(|_| AtomicU64::new(u64::MAX)).collect(),
+            cc_epoch: AtomicU32::new(0),
+        }
+    }
+    /// The packed value a learned binding on `cc` last landed (see [`pack_cc`]); `u64::MAX`
+    /// while none has.
+    pub fn cc_landed(&self, cc: u8) -> u64 {
+        self.cc_landed.get(cc as usize).map_or(u64::MAX, |a| a.load(Acquire))
+    }
+    fn publish_cc(&self, cc: u8, id: Id, value: f32) {
+        if let Some(a) = self.cc_landed.get(cc as usize) {
+            a.store(pack_cc(value, self.cc_epoch.load(Relaxed), id), Release);
         }
     }
     /// The program volume's linear gain (see the field); the device layer reads it every callback.
@@ -1328,11 +1359,28 @@ struct CcState {
     /// starts here (a learn, a project load, a rebuilt stream, a replacement) and its
     /// anchor's arrival — the UI's `CcArm` — is what makes it pick up.
     inert: bool,
+    /// The value this binding last wrote and published (NaN = nothing yet): a hosted
+    /// plugin's parameter is only sent again when the glide moves, so an edit in the
+    /// plugin's own editor or the generic slider is not overwritten every block.
+    written: f32,
+    /// An envelope drove the target during the last block: the controller's held value is
+    /// written again once it stops.
+    overridden: bool,
 }
 
 impl Default for CcState {
     fn default() -> Self {
-        Self { seen: false, picked: false, last_raw: 0, glide: 0.5, target: 0.5, active: false, inert: true }
+        Self {
+            seen: false,
+            picked: false,
+            last_raw: 0,
+            glide: 0.5,
+            target: 0.5,
+            active: false,
+            inert: true,
+            written: f32::NAN,
+            overridden: false,
+        }
     }
 }
 
@@ -1347,6 +1395,8 @@ fn rearm(st: &mut CcState) {
     st.active = false;
     st.inert = true;
     st.target = st.glide;
+    st.written = f32::NAN;
+    st.overridden = false;
 }
 
 /// Declick ramp of a transport jump while sound is coming out.
@@ -1903,6 +1953,7 @@ impl Rt {
                     st.picked = false;
                     st.active = false;
                     st.inert = false;
+                    st.written = f32::NAN;
                     self.cc_arms[cc as usize] = None;
                 }
                 Cmd::CcReset => {
@@ -1914,6 +1965,8 @@ impl Rt {
                         rearm(st);
                     }
                     self.cc_arms.fill(None);
+                    // what lands from now on belongs to the new project
+                    self.shared.cc_epoch.fetch_add(1, Relaxed);
                 }
                 Cmd::PlugAdd(s) => {
                     if let Some(old) = self.plugs.add(s) {
@@ -2380,7 +2433,16 @@ impl Rt {
         }
         // MIDI keeps gliding while an envelope owns the target, but only the envelope writes
         // to it. The controller's held value is available when playback stops.
-        apply_cc(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.cc_state, n, self.sr, self.playing.then_some(block_beat));
+        apply_cc(
+            &mut self.timeline,
+            &mut self.graph,
+            &mut self.synths,
+            &mut self.cc_state,
+            &self.shared,
+            n,
+            self.sr,
+            self.playing.then_some(block_beat),
+        );
         if self.playing {
             apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, block_beat);
         }
@@ -3577,12 +3639,15 @@ fn write_target(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::Synt
 
 /// Smooths a learned CC's value into its target (FL Studio's smoothing): a one-pole glide
 /// toward the mapped position, written through the same seam automation uses. Runs every
-/// block whether or not the transport plays; allocation-free.
+/// block whether or not the transport plays. Each value that moves is published to
+/// [`Shared`] for the engine to commit to the project. Allocation-free.
+#[allow(clippy::too_many_arguments)]
 fn apply_cc(
     tl: &mut Timeline,
     g: &mut Graph,
     synths: &mut crate::poly::SynthBank,
     state: &mut [CcState],
+    shared: &Shared,
     n: usize,
     sr: f32,
     beat: Option<f64>,
@@ -3595,7 +3660,8 @@ fn apply_cc(
     for i in 0..tl.ccs.len() {
         let m = &tl.ccs[i];
         let Some(target) = m.target else { continue };
-        let st = &mut state[m.binding.cc as usize];
+        let (cc, id) = (m.binding.cc, m.binding.id);
+        let st = &mut state[cc as usize];
         if !st.active {
             continue;
         }
@@ -3607,8 +3673,21 @@ fn apply_cc(
             st.glide = st.target;
         }
         let automated = beat.zip(m.drive).is_some_and(|(beat, i)| drive_value(tl, &tl.drives[i], beat).is_some());
-        if !automated {
+        if automated {
+            st.overridden = true;
+            continue;
+        }
+        let moved = st.glide != st.written;
+        // a hosted plugin is told only what changed (its parameter has other writers: its
+        // own editor and the generic slider); the rest are cheap and change-checked, and
+        // rewritten every block so the held value survives an engine resync
+        if moved || st.overridden || !matches!(target, TargetRt::PluginParam { .. }) {
             write_target(tl, g, synths, target, st.glide);
+        }
+        st.overridden = false;
+        if moved {
+            st.written = st.glide;
+            shared.publish_cc(cc, id, st.glide);
         }
     }
 }

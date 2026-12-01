@@ -47,7 +47,7 @@ import type {
   AudioToMidiArgs, ClipSample, AudioToMidiResult,
   PreviewWave,
   AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, MusicAnalysis, ChordAnalysis, ChordDetail, ChordModelStatus, ChordQuality, ChordSegment, ChordsToPatternResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
-  ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey,
+  ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
 } from './types';
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
 import { MockUpdates } from './mockUpdates';
@@ -263,6 +263,7 @@ export class MockBackend implements Backend {
 
   // ---------- state ----------
   private dto(): StateDto {
+    this.pruneCcAnchors();
     return structuredClone({ project: this.p, revision: this.revision, canUndo: this.undoStack.length > 0, canRedo: this.redoStack.length > 0,
       undoLabel: this.undoStack.at(-1)?.label ?? null, redoLabel: this.redoStack.at(-1)?.label ?? null,
       transport: this.tr, path: this.path, dirty: this.revision !== this.savedRev, replacedAt: this.replacedAt, audition: this.liveAudition(), missing: this.missing(), fxErrors: this.fxErrors(),
@@ -2230,18 +2231,39 @@ export class MockBackend implements Backend {
    * values directly, so an accepted anchor is only recorded: tests read it back through
    * `midiCcAnchors`. */
   private replacedAt = 1;
-  private ccAnchors = new Map<number, number>();
+  /** Per CC: the anchor and the binding it is the position of (the engine's `CcAnchor`). */
+  private ccAnchors = new Map<number, { value: number; binding: string }>();
+  private static ccBinding(m: MidiMap) {
+    return JSON.stringify([m.id, m.cc, m.target, m.min, m.max]);
+  }
   async armMidiCc(cc: number, anchor: number, sinceRevision: number) {
     if (cc > 127 || !Number.isFinite(anchor)) return;
     if (sinceRevision != null && sinceRevision < this.replacedAt) return;
-    if (!(this.p.ccMaps ?? []).some(m => m.enabled && m.cc === cc)) return;
-    this.ccAnchors.set(cc, Math.min(1, Math.max(0, anchor)));
+    const m = (this.p.ccMaps ?? []).find(m => m.enabled && m.cc === cc);
+    if (!m) return;
+    this.ccAnchors.set(cc, { value: Math.min(1, Math.max(0, anchor)), binding: MockBackend.ccBinding(m) });
+  }
+  /** As the engine's `sync`: an anchor whose binding is gone or changed (removed, re-learned,
+   * undone away) is forgotten at the project change — restoring the binding later does not
+   * bring it back. */
+  private pruneCcAnchors() {
+    for (const [cc, a] of this.ccAnchors) {
+      const live = (this.p.ccMaps ?? []).some(m => m.enabled && m.cc === cc && MockBackend.ccBinding(m) === a.binding);
+      if (!live) this.ccAnchors.delete(cc);
+    }
   }
   /** The anchors the backend currently holds, by CC number (the engine's audio-thread slots). */
-  midiCcAnchors(): Record<number, number> { return Object.fromEntries(this.ccAnchors); }
-  /** A controller change "from the keyboard": what the Tauri app emits on `midi-cc`
-   * (tests and journeys drive MIDI learn through this). */
+  midiCcAnchors(): Record<number, number> {
+    this.pruneCcAnchors();
+    return Object.fromEntries([...this.ccAnchors].map(([cc, a]) => [cc, a.value]));
+  }
+  /** Whether the learn banner listens (the app forwards controller moves only then). */
+  private ccLearnListen = false;
+  async midiLearnListen(on: boolean) { this.ccLearnListen = on; }
+  /** A controller change "from the keyboard": what the Tauri app emits on `midi-cc` — only
+   * while a learn listens, like the app (tests and journeys drive MIDI learn through this). */
   sendMidiCc(cc: number, value: number) {
+    if (!this.ccLearnListen) return;
     this.emit('midi-cc', { cc, value });
   }
 
