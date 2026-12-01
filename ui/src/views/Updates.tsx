@@ -7,6 +7,7 @@ import type { Release } from '../lib/changelog';
 import { projectNew } from '../state/actions';
 import { checkUpdates, closeUpdateDialog, closeWelcome, closeWhatsNew, installUpdate, openReleasePage, openUpdateDialog, setAutoUpdate, showWhatsNew, startUpdate, upd } from '../state/updates';
 import { DialogBoundary } from '../ui/PanelBoundary';
+import { SettingsHeading } from './SettingsHeading';
 import { modal } from '../ui/modal';
 
 const mb = (n: number) => (n / 1e6).toFixed(n >= 1e8 ? 0 : 1);
@@ -214,7 +215,7 @@ export function UpdatesSettings(p: { OnOff: (a: { label: string; on: () => boole
   const s = () => upd();
   return (
     <>
-      <div class="sechd">{t('d.upd.sec')}</div>
+      <SettingsHeading icon="updates" label={t('d.upd.sec')} />
       <div class="form">
         <label>{t('d.upd.version')}</label>
         <div class="updrow"><b>{s().current || '—'}</b><button class="smallbtn" onClick={() => showWhatsNew()}>{t('d.upd.whatsnew')}</button></div>

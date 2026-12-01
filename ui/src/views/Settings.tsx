@@ -11,8 +11,7 @@ import { DEFAULT_FIXED_VELOCITY, keyName, midiFlash, midiFollow, midiStatus, sel
 import { S } from '../state/store';
 import { say, setU, U } from '../state/ui';
 import './Settings.css';
-import { Icon, ICONS } from '../ui/icons';
-import { Segmented } from '../ui/Knob';
+import { SettingsHeading } from './SettingsHeading';
 import { prefs, resetPrefs, setPref, UI_SCALES } from '../state/prefs';
 import { RACK_SPACINGS, type RackSpacing } from '../state/pattern';
 import { setTheme, THEMES, themeMode, themeName, type ThemeDef } from '../ui/theme';
@@ -105,50 +104,50 @@ function SettingsDialog() {
         <Show when={st()} fallback={<span class="note">{err() ?? t('d.set.loading')}</span>}>
           {s => (
             <>
-            <div class="sechd">{t('d.set.sec.device')}</div>
+            <SettingsHeading icon="device" label={t('d.set.sec.device')} />
             <div class="form">
               <label>{t('d.set.driver')}</label>
               <div class="row" style={{ gap: '8px' }}>
-                <select ref={hostSel} class="sel" value={kept(hostSel, s().host)} disabled={busy()} onChange={e => apply({ host: e.currentTarget.value })}>
+                <select aria-label={t('d.set.driver')} ref={hostSel} class="sel" value={kept(hostSel, s().host)} disabled={busy()} onChange={e => apply({ host: e.currentTarget.value })}>
                   <Show when={!hosts().some(h => h.id === s().host)}><option value={s().host}>{s().host || t('d.set.default')}</option></Show>
                   <For each={hosts()}>{h => <option value={h.id}>{h.name}</option>}</For>
                 </select>
               </div>
               <Show when={!s().asioCompiled}><span /><span class="note warn">{t('d.set.noasio')}</span></Show>
               <label>{t('d.set.output')}</label>
-              <select ref={outSel} class="sel" value={kept(outSel, opt(s().output))} disabled={busy()} onChange={e => apply({ output: e.currentTarget.value || null })}>
+              <div class="ctl"><select aria-label={t('d.set.output')} ref={outSel} class="sel" value={kept(outSel, opt(s().output))} disabled={busy()} onChange={e => apply({ output: e.currentTarget.value || null })}>
                 <option value="">{t('d.set.default')}</option>
                 <Show when={s().output}>{output => <Show when={!devs().outputs.includes(output())}>
                   <option value={output()}>{output()}</option>
                 </Show>}</Show>
                 <For each={devs().outputs}>{d => <option value={d}>{d}</option>}</For>
-              </select>
+              </select></div>
               <label>{t('d.set.input')}</label>
               <Show when={s().host !== 'asio'} fallback={<span class="note">{t('d.set.asio.sharedinput')}</span>}>
-                <select ref={inSel} class="sel" value={kept(inSel, opt(s().input))} disabled={busy()} onChange={e => apply({ input: e.currentTarget.value || null })}>
+                <div class="ctl"><select aria-label={t('d.set.input')} ref={inSel} class="sel" value={kept(inSel, opt(s().input))} disabled={busy()} onChange={e => apply({ input: e.currentTarget.value || null })}>
                   <option value="">{t('d.set.defaultnone')}</option>
                   <For each={devs().inputs}>{d => <option value={d}>{d}</option>}</For>
-                </select>
+                </select></div>
               </Show>
               <label>{t('d.set.inchan')}</label>
-              <select ref={chanSel} class="sel" value={kept(chanSel, String(s().inputChannel ?? 0))} disabled={busy() || s().inputChannels < 2}
+              <div class="ctl"><select aria-label={t('d.set.inchan')} ref={chanSel} class="sel" value={kept(chanSel, String(s().inputChannel ?? 0))} disabled={busy() || s().inputChannels < 2}
                 title={s().inputChannels ? t('d.set.inchan.tip') : t('d.set.inchan.tip0')}
                 onChange={e => apply({ inputChannel: +e.currentTarget.value })}>
                 <For each={Array.from({ length: Math.max(s().inputChannels, (s().inputChannel ?? 0) + 1) }, (_, i) => i)}>{i => <option value={String(i)}>{t('d.set.inmono', { n: i + 1 })}</option>}</For>
-              </select>
+              </select></div>
             </div>
-            <div class="sechd">{t('d.set.sec.perf')}</div>
+            <SettingsHeading icon="perf" label={t('d.set.sec.perf')} />
             <div class="form">
               <label>{t('d.set.rate')}</label>
-              <select ref={rateSel} class="sel" value={kept(rateSel, opt(s().sampleRate))} disabled={busy() || serverFixed(s().host)} title={serverFixed(s().host) ? t('d.set.serverfixed') : ''} onChange={e => apply({ sampleRate: e.currentTarget.value ? +e.currentTarget.value : null })}>
+              <div class="ctl"><select aria-label={t('d.set.rate')} ref={rateSel} class="sel" value={kept(rateSel, opt(s().sampleRate))} disabled={busy() || serverFixed(s().host)} title={serverFixed(s().host) ? t('d.set.serverfixed') : ''} onChange={e => apply({ sampleRate: e.currentTarget.value ? +e.currentTarget.value : null })}>
                 <option value="">{t('d.set.auto')}</option>
                 <For each={RATES}>{r => <option value={String(r)}>{r} Hz</option>}</For>
-              </select>
+              </select></div>
               <label>{t('d.set.buffer')}</label>
-              <select ref={bufSel} class="sel" value={kept(bufSel, opt(s().bufferSize))} disabled={busy() || serverFixed(s().host)} title={serverFixed(s().host) ? t('d.set.serverfixed') : ''} onChange={e => apply({ bufferSize: e.currentTarget.value ? +e.currentTarget.value : null })}>
+              <div class="ctl"><select aria-label={t('d.set.buffer')} ref={bufSel} class="sel" value={kept(bufSel, opt(s().bufferSize))} disabled={busy() || serverFixed(s().host)} title={serverFixed(s().host) ? t('d.set.serverfixed') : ''} onChange={e => apply({ bufferSize: e.currentTarget.value ? +e.currentTarget.value : null })}>
                 <option value="">{t('d.set.auto')}</option>
                 <For each={BUFFERS}>{b => <option value={String(b)}>{t('d.set.samples', { n: b })}</option>}</For>
-              </select>
+              </select></div>
               {/* FL's "Underruns" sits by the buffer length: a larger buffer is the cure */}
               <label title={t('d.set.underruns.tip')}>{t('d.set.underruns')}</label>
               <span class="note underruns" title={t('d.set.underruns.tip')}>
@@ -158,7 +157,7 @@ function SettingsDialog() {
                 </Show>
               </span>
               <label title={t('d.set.cpumeter.tip')}>{t('d.set.cpumeter')}</label>
-              <span class="note" title={t('d.set.cpumeter.tip')}><OnOff label={t('d.set.cpumeter')} on={() => prefs().cpuMeter} set={v => setPref('cpuMeter', v)} /></span>
+              <span class="ctl" title={t('d.set.cpumeter.tip')}><OnOff label={t('d.set.cpumeter')} on={() => prefs().cpuMeter} set={v => setPref('cpuMeter', v)} /></span>
               <label>{t('d.set.state')}</label>
               <span class="note mono" style={{ color: s().running ? 'var(--green)' : 'var(--danger)' }}>
                 {t('d.set.statline', { state: s().running ? t('d.set.running') : t('d.set.stopped'), rate: s().actualRate, buf: s().actualBuffer, ms: s().latencyMs.toFixed(1), ch: s().inputChannels })}
@@ -175,7 +174,7 @@ function SettingsDialog() {
               <Show when={s().note}><span /><span class="note">{s().note}</span></Show>
               <Show when={audioApplyError() ?? err()}>{error => <><span /><span class="note err">{error()}</span></>}</Show>
             </div>
-            <div class="sechd">{t('d.set.sec.rec')}</div>
+            <SettingsHeading icon="rec" label={t('d.set.sec.rec')} />
             <div class="form">
               <label>{t('d.set.recoffset')}</label>
               <RecCalib st={s()} apply={apply} busy={busy()} />
@@ -184,7 +183,7 @@ function SettingsDialog() {
                 <span class="note warn">{t('d.set.dropouts.note', { n: (s().inputUnderruns ?? 0) + (s().inputOverruns ?? 0) })}</span>
               </Show>
             </div>
-            <div class="sechd">{t('d.set.sec.cli')}</div>
+            <SettingsHeading icon="cli" label={t('d.set.sec.cli')} />
             <div class="form">
               <label>{t('d.set.cli')}</label>
               <span class="note">
@@ -250,14 +249,14 @@ function GeneralSection() {
     <>
       <div class="form">
         <Row label={t('settings.language')}>
-          <select class="sel setchoice setlanguage" aria-label={t('settings.language')} ref={language}
+          <div class="language-field" data-flag={prefs().lang}><select class="sel setchoice setlanguage" aria-label={t('settings.language')} ref={language}
             value={kept(language, prefs().lang)} onChange={e => setPref('lang', e.currentTarget.value === 'pl' ? 'pl' : 'en')}>
-            <option value="en">🇬🇧 {t('settings.english')}</option>
-            <option value="pl">🇵🇱 {t('settings.polish')}</option>
-          </select>
+            <option value="en">{t('settings.english')}</option>
+            <option value="pl">{t('settings.polish')}</option>
+          </select></div>
         </Row>
       </div>
-      <h3 class="sechd setsection"><Icon d="M3 7V5h6l2 2h10v12H3z" size={16} sw={1.7} />{t('d.set.sec.project')}</h3>
+      <SettingsHeading icon="project" label={t('d.set.sec.project')} />
       <div class="form">
         <Row label={t('d.set.autosave')} desc={t('d.set.autosave.tip')}>
           <select class="sel setchoice" aria-label={t('d.set.autosave')} ref={autosave}
@@ -273,19 +272,19 @@ function GeneralSection() {
           </select>
         </Row>
       </div>
-      <h3 class="sechd setsection"><Icon d={ICONS.draw} size={16} sw={1.7} />{t('d.set.sec.edit')}</h3>
+      <SettingsHeading icon="edit" label={t('d.set.sec.edit')} />
       <div class="form">
         <Row label={t('d.set.audition')} desc={t('d.set.audition.tip')}><OnOff label={t('d.set.audition')} on={() => prefs().noteAudition} set={v => setPref('noteAudition', v)} /></Row>
         <Row label={t('d.set.mixAssist')} desc={t('d.set.mixAssist.tip')}><OnOff label={t('d.set.mixAssist')} on={() => prefs().mixAssistant} set={v => setPref('mixAssistant', v)} /></Row>
         <Row label={t('d.set.hints')} desc={t('d.set.hints.tip')}><OnOff label={t('d.set.hints')} on={() => prefs().hints} set={v => setPref('hints', v)} /></Row>
         <Row label={t('d.set.askBtn')} desc={t('d.set.askBtn.tip')}><OnOff label={t('d.set.askBtn')} on={() => prefs().askButton} set={v => setPref('askButton', v)} /></Row>
       </div>
-      <h3 class="sechd setsection"><Icon d="M9 10V6a3 3 0 0 1 6 0v4a3 3 0 0 1-6 0z M6 10a6 6 0 0 0 12 0 M12 16v4 M9 20h6" size={16} sw={1.7} />{t('d.set.sec.rec')}</h3>
+      <SettingsHeading icon="rec" label={t('d.set.sec.rec')} />
       <div class="form">
         <Row label={t('d.set.metro')}><OnOff label={t('d.set.metro')} on={() => S.transport.metro} set={v => void A.setTransportFlag('metro', v)} /></Row>
         <Row label={t('d.set.countin')} desc={t('d.set.countin.tip')}><OnOff label={t('d.set.countin')} on={() => S.transport.countIn} set={v => void A.setTransportFlag('countIn', v)} /></Row>
       </div>
-      <h3 class="sechd setsection"><Icon d="M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0 M3 12h18 M12 3c-4 5-4 13 0 18 4-5 4-13 0-18z" size={16} sw={1.7} />{t('d.set.sec.net')}</h3>
+      <SettingsHeading icon="net" label={t('d.set.sec.net')} />
       <div class="form">
         <Row label={t('d.set.nocert')} desc={t('d.set.nocert.tip')}><OnOff label={t('d.set.nocert')} on={noCert} set={pickNoCert} /></Row>
       </div>
@@ -326,10 +325,12 @@ function ThemeCard(p: { th: ThemeDef }) {
 }
 
 function LookSection() {
+  let scale: HTMLSelectElement | undefined;
+  let spacing: HTMLSelectElement | undefined;
   const dark = THEMES.filter(x => !x.light), light = THEMES.filter(x => x.light);
   return (
     <>
-      <div class="sechd">{t('d.set.sec.theme')}</div>
+      <SettingsHeading icon="theme" label={t('d.set.sec.theme')} />
       <div class="themegroup" role="radiogroup" aria-label={t('d.set.sec.theme')}>
         <div class="tglab">{t('d.set.theme.darkgrp')}</div>
         <div class="themegrid"><For each={dark}>{th => <ThemeCard th={th} />}</For></div>
@@ -341,15 +342,19 @@ function LookSection() {
           <span class="systx"><b>{t('d.set.theme.sys')}</b><small>{t('d.set.theme.sys.tip')}</small></span>
         </button>
       </div>
-      <div class="sechd">{t('d.set.sec.ui')}</div>
+      <SettingsHeading icon="ui" label={t('d.set.sec.ui')} />
       <div class="form">
         <Row label={t('d.set.scale')} desc={t('d.set.scale.tip')}>
-          <Segmented options={UI_SCALES.map(z => Math.round(z * 100) + '%')} value={() => UI_SCALES.indexOf(prefs().uiScale as typeof UI_SCALES[number])}
-            pick={i => setPref('uiScale', UI_SCALES[i])} />
+          <select class="sel setchoice" ref={scale} aria-label={t('d.set.scale')}
+            value={kept(scale, String(prefs().uiScale))} onChange={e => setPref('uiScale', Number(e.currentTarget.value))}>
+            <For each={UI_SCALES}>{z => <option value={String(z)}>{Math.round(z * 100)}%</option>}</For>
+          </select>
         </Row>
         <Row label={t('d.set.rackspacing')} desc={t('d.set.rackspacing.tip')}>
-          <Segmented options={RACK_SPACING_KEYS.map(k => t(`d.set.rackspacing.${k}`))} value={() => RACK_SPACING_KEYS.indexOf(prefs().rackSpacing)}
-            pick={i => setPref('rackSpacing', RACK_SPACING_KEYS[i])} />
+          <select class="sel setchoice" ref={spacing} aria-label={t('d.set.rackspacing')}
+            value={kept(spacing, prefs().rackSpacing)} onChange={e => setPref('rackSpacing', e.currentTarget.value as RackSpacing)}>
+            <For each={RACK_SPACING_KEYS}>{k => <option value={k}>{t(`d.set.rackspacing.${k}`)}</option>}</For>
+          </select>
         </Row>
         <Row label={t('d.set.clipicons')} desc={t('d.set.clipicons.tip')}><OnOff label={t('d.set.clipicons')} on={() => prefs().clipIcons} set={v => setPref('clipIcons', v)} /></Row>
         <Row label={t('d.set.fullscreen')} desc={t('d.set.fullscreen.tip')}><OnOff label={t('d.set.fullscreen')} on={() => prefs().startFullscreen} set={v => setPref('startFullscreen', v)} /></Row>
@@ -376,11 +381,11 @@ function MidiSection() {
   };
   return (
     <>
-      <div class="sechd">{t('d.set.sec.midi')}</div>
+      <SettingsHeading icon="midi" label={t('d.set.sec.midi')} />
       <div class="form">
         <label>{t('d.set.device')}</label>
         <div class="row" style={{ gap: '8px' }}>
-          <select ref={devSel} class="sel" style={{ flex: 1 }} value={kept(devSel, st()?.selected?.id ?? '')} onChange={e => run(selectMidiDevice(e.currentTarget.value || null))}>
+          <select aria-label={t('d.set.device')} ref={devSel} class="sel" style={{ flex: 1 }} value={kept(devSel, st()?.selected?.id ?? '')} onChange={e => run(selectMidiDevice(e.currentTarget.value || null))}>
             <option value="">{t('d.set.none')}</option>
             <Show when={st()?.selected && !devs().some(d => d.id === st()!.selected!.id)}>
               <option value={st()!.selected!.id}>{t('d.set.disconnected', { name: st()!.selected!.name })}</option>
@@ -390,15 +395,15 @@ function MidiSection() {
           <button class="smallbtn" style={{ height: '26px' }} onClick={refresh} title={t('d.set.refresh.tip')}>{t('d.set.refresh')}</button>
         </div>
         <label>{t('d.set.playson')}</label>
-        <select ref={targetSel} class="sel" value={kept(targetSel, targetVal())} onChange={e => pickTarget(e.currentTarget.value)}
+        <div class="ctl"><select aria-label={t('d.set.playson')} ref={targetSel} class="sel" value={kept(targetSel, targetVal())} onChange={e => pickTarget(e.currentTarget.value)}
           title={t('d.set.playson.tip')}>
           <option value="follow">{t('d.set.follow')}</option>
           <option value="">{t('d.set.firstinst')}</option>
           <For each={pitched()}>{c => <option value={String(c.id)}>{c.name}</option>}</For>
-        </select>
+        </select></div>
         <label>{t('d.set.vel')}</label>
         <div class="row" style={{ gap: '8px' }} title={t('d.set.vel.tip')}>
-          <select ref={velSel} class="sel" style={{ flex: 1 }} value={kept(velSel, st()?.fixedVelocity == null ? 'kbd' : 'fixed')}
+          <select aria-label={t('d.set.vel')} ref={velSel} class="sel" style={{ flex: 1 }} value={kept(velSel, st()?.fixedVelocity == null ? 'kbd' : 'fixed')}
             onChange={e => run(setMidiVelocity(e.currentTarget.value === 'fixed' ? lastFixed : null))}>
             <option value="kbd">{t('d.set.vel.kbd')}</option>
             <option value="fixed">{t('d.set.vel.fixed')}</option>
