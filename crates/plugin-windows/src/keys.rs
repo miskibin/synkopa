@@ -17,7 +17,7 @@
 //!
 //! A key whose press was taken has its release taken too, wherever the button or the typing
 //! keyboard went meanwhile, and a window that loses the focus releases every key it took
-//! ([`release_all`]): no note is left hanging.
+//! ([`release_window`]): no note is left hanging.
 //!
 //! The decision is pure ([`Router`]); the backends only translate native events into
 //! [`Mods`] and a [`code`](code_for_scancode) and swallow what the router took.
@@ -177,20 +177,26 @@ impl Router {
             // auto-repeat of a key Synkopa has: the app ignores repeats, the plugin must not see them
             return Verdict::Take(None);
         }
-        if to_plugin || !takes(code, mods, typing) {
+        // A repeated key we didn't take may belong to the plugin, even if the routing mode
+        // changed since its first press.
+        if repeat || to_plugin || !takes(code, mods, typing) {
             return Verdict::Pass;
-        }
-        if repeat {
-            // held down since before the window had the focus: not a new press
-            return Verdict::Take(None);
         }
         self.held.push((code, key, tag));
         Verdict::Take(Some(KeyEvent { tag, code, key, down: true, mods }))
     }
 
-    /// The focus left: a release for every key still held, so nothing keeps sounding.
-    pub fn release_all(&mut self) -> Vec<KeyEvent> {
-        self.held.drain(..).map(|(code, key, tag)| KeyEvent { tag, code, key, down: false, mods: Mods::NONE }).collect()
+    /// The window lost focus or closed: release only the keys it took.
+    pub fn release_window(&mut self, tag: u64) -> Vec<KeyEvent> {
+        let mut released = Vec::new();
+        self.held.retain(|&(code, key, owner)| {
+            if owner != tag {
+                return true;
+            }
+            released.push(KeyEvent { tag, code, key, down: false, mods: Mods::NONE });
+            false
+        });
+        released
     }
 }
 
@@ -270,10 +276,9 @@ pub fn typing_keyboard() -> bool {
 /// next paint.
 pub fn set_keys_to_plugin(tag: u64, on: bool) {
     let mut set = TO_PLUGIN.lock();
-    let set = set.get_or_insert_with(HashSet::new);
     if on {
-        set.insert(tag);
-    } else {
+        set.get_or_insert_with(HashSet::new).insert(tag);
+    } else if let Some(set) = set.as_mut() {
         set.remove(&tag);
     }
 }
@@ -326,8 +331,8 @@ pub(crate) fn on_key(tag: u64, code: &'static str, key: &'static str, down: bool
 
 /// A plugin window lost the focus: release every key it took (UI thread, called by backends).
 #[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) fn release_all() {
-    let released = ROUTER.with(|r| r.borrow_mut().release_all());
+pub(crate) fn release_window(tag: u64) {
+    let released = ROUTER.with(|r| r.borrow_mut().release_window(tag));
     for event in &released {
         report(event);
     }
@@ -411,7 +416,8 @@ mod tests {
     #[test]
     fn a_key_held_from_before_the_focus_came_is_not_a_new_note() {
         let mut r = Router::default();
-        assert_eq!(r.on_key(7, "KeyZ", "z", true, true, Mods::NONE, true, false), Verdict::Take(None));
+        assert_eq!(press(&mut r, "KeyZ", Mods::NONE, false, false), Verdict::Pass);
+        assert_eq!(r.on_key(7, "KeyZ", "z", true, true, Mods::NONE, true, false), Verdict::Pass);
         assert_eq!(release(&mut r, "KeyZ"), Verdict::Pass, "no note started, none to end");
     }
 
@@ -420,10 +426,11 @@ mod tests {
         let mut r = Router::default();
         press(&mut r, "KeyZ", Mods::NONE, true, false);
         r.on_key(9, "KeyQ", "q", true, false, Mods::NONE, true, false);
-        let ups = r.release_all();
-        assert_eq!(ups.iter().map(|e| (e.tag, e.code, e.down)).collect::<Vec<_>>(), vec![(7, "KeyZ", false), (9, "KeyQ", false)]);
-        assert!(r.release_all().is_empty());
+        let ups = r.release_window(7);
+        assert_eq!(ups.iter().map(|e| (e.tag, e.code, e.down)).collect::<Vec<_>>(), vec![(7, "KeyZ", false)]);
+        assert!(r.release_window(7).is_empty());
         assert_eq!(release(&mut r, "KeyZ"), Verdict::Pass, "the late release goes nowhere special");
+        assert!(matches!(release(&mut r, "KeyQ"), Verdict::Take(Some(KeyEvent { tag: 9, down: false, .. }))));
     }
 
     #[test]

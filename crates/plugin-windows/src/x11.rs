@@ -274,12 +274,12 @@ fn with_win<R>(frame: isize, f: impl FnOnce(&Rc<Conn>, &Rc<Win>) -> R) -> Option
 }
 
 fn header_height(c: &Conn) -> u32 {
-    header::height(scale_of(c.dpi.get()), header::KEYS_BUTTON)
+    header::height(scale_of(c.dpi.get()))
 }
 
 fn border_for(c: &Conn, resizable: bool) -> u32 {
     if resizable {
-        (BORDER * scale_of(c.dpi.get()), header::KEYS_BUTTON).round() as u32
+        (BORDER * scale_of(c.dpi.get())).round() as u32
     } else {
         0
     }

@@ -42,8 +42,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     MINMAXINFO, MSG, NCCALCSIZE_PARAMS, PM_REMOVE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_SHOWNORMAL,
     USER_DEFAULT_SCREEN_DPI, WH_GETMESSAGE, WINDOW_EX_STYLE, WM_ACTIVATE, WM_CLOSE, WM_DPICHANGED, WM_ERASEBKGND, WM_GETMINMAXINFO,
     WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST,
-    WM_NCMOUSEMOVE, WM_NULL, WM_PAINT, WM_SIZE, WM_TIMER, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
-    WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
+    WM_NCMOUSEMOVE, WM_NULL, WM_PAINT, WM_SIZE, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
+    WS_CLIPSIBLINGS, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
 };
 
 use crate::header::{self, Canvas, Part};
@@ -448,7 +448,7 @@ thread_local! {
 /// procedure never sees them; a `WH_GETMESSAGE` hook sees every message the UI loop takes
 /// from the queue before it is translated and dispatched.
 fn install_key_hook() {
-    if KEY_HOOK.with(|k| k.replace(true)) {
+    if KEY_HOOK.with(|k| k.get()) {
         return;
     }
     // SAFETY: a thread hook on the calling thread with a procedure in this module; it stays
@@ -456,6 +456,8 @@ fn install_key_hook() {
     let hook = unsafe { SetWindowsHookExW(WH_GETMESSAGE, Some(key_hook), ptr::null_mut(), GetCurrentThreadId()) };
     if hook.is_null() {
         log::warn!("plugin windows: no keyboard hook ({}); keys in a plugin window go to the plugin only", last_error());
+    } else {
+        KEY_HOOK.with(|k| k.set(true));
     }
 }
 
@@ -490,12 +492,12 @@ unsafe fn route_key(msg: &mut MSG) {
     let Some((code, key)) = crate::keys::code_for_scancode(((lparam >> 16) & 0xFF) as u32, (lparam >> 24) & 1 == 1) else {
         return;
     };
-    let down = msg.message == WM_KEYDOWN;
+    let down = matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN);
     let repeat = down && (lparam >> 30) & 1 == 1;
     let mods = crate::keys::Mods {
         shift: key_down(VK_SHIFT),
         ctrl: key_down(VK_CONTROL),
-        alt: key_down(VK_MENU),
+        alt: matches!(msg.message, WM_SYSKEYDOWN | WM_SYSKEYUP) || key_down(VK_MENU),
         meta: key_down(VK_LWIN) || key_down(VK_RWIN),
     };
     if crate::keys::on_key(state.tag, code, key, down, repeat, mods) {
@@ -504,13 +506,12 @@ unsafe fn route_key(msg: &mut MSG) {
     }
 }
 
-/// `WH_GETMESSAGE` on the UI thread: plain key presses and releases headed for a plugin
-/// window go through [`route_key`]; everything else (and every `WM_SYSKEY*`: Alt menus,
-/// Alt+F4) is left alone.
+/// A press taken without Alt can repeat or finish with Alt held. Route those system
+/// messages too, without taking new Alt presses or interfering with Alt+F4 and menus.
 unsafe extern "system" fn key_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 && wparam == PM_REMOVE as WPARAM {
         if let Some(msg) = (lparam as *mut MSG).as_mut() {
-            if msg.message == WM_KEYDOWN || msg.message == WM_KEYUP {
+            if matches!(msg.message, WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP) {
                 // a panic unwinding into Windows' frames is undefined behaviour
                 let _ = catch_unwind(AssertUnwindSafe(|| route_key(msg)));
             }
@@ -686,7 +687,7 @@ unsafe fn dispatch(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> 
         WM_ACTIVATE => {
             if wparam & 0xFFFF == WA_INACTIVE {
                 // the keys this window took end here: their releases go wherever the focus went
-                crate::keys::release_all();
+                crate::keys::release_window(state_of(hwnd)?.tag);
             }
             None
         }
@@ -740,7 +741,9 @@ unsafe fn dispatch(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> 
         WM_NCDESTROY => {
             let pointer = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) as *mut WindowState;
             if !pointer.is_null() {
-                drop(Box::from_raw(pointer));
+                let state = Box::from_raw(pointer);
+                crate::keys::set_keys_to_plugin(state.tag, false);
+                crate::keys::release_window(state.tag);
             }
             None
         }

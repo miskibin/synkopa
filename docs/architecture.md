@@ -577,7 +577,8 @@ Synkopa's window instead. Closing Synkopa's window leaves the plugin's open.
   (`plugin_typing_keys`), Space, Ctrl+T / H / S and F5–F7, F9 are swallowed and emitted as
   `plugin-key` `{id, code, key, down, shift, ctrl, alt}`, which the UI runs through the main
   window's key handler (same note routing, same shortcuts); every other key reaches the plugin.
-  A taken press has its release taken too, and `WM_ACTIVATE` (inactive) releases every held key.
+  A taken press keeps its release, including a system-key release with Alt held. Deactivating
+  or destroying the window releases its remaining keys.
   The header's keyboard button (left of the pin) gives the plugin every key; per window tag
   (`plugin_editor`'s `keysToPlugin`), reported as `plugin-keys` and remembered per plugin class
   in the UI (`wave.pluginKeys`). Linux does not route keys yet (no button there).

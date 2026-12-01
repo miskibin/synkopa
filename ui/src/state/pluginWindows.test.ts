@@ -163,6 +163,9 @@ describe('plugin windows (FL wrapper)', () => {
     // a note held when the window loses the focus ends then
     mock.pluginWindowKey(fx.id, 'KeyQ', true);
     mock.pluginWindowBlur(fx.id);
-    await vi.waitFor(() => expect(got).toEqual(['+Space', '-Space', '+KeyZ', '-KeyZ', '+KeyQ', '-KeyQ']));
+    mock.pluginWindowKey(fx.id, 'KeyX', true);
+    mock.closeEditorWindow(fx.id);
+    expect(mock.editorKeysToPlugin(fx.id)).toBeUndefined();
+    await vi.waitFor(() => expect(got).toEqual(['+Space', '-Space', '+KeyZ', '-KeyZ', '+KeyQ', '-KeyQ', '+KeyX', '-KeyX']));
   });
 });

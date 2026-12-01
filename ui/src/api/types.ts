@@ -250,7 +250,7 @@ export type Channel = {
 /** `pan`: the note's own pan, -1..1, added to its channel's (absent = 0). Sampler and Synkopa Instruments channels play it. */
 /** `slide`: an FL slide note. It starts no sound; the channel's sounding notes glide by the distance
  * from the highest of them to its key, over its length (sampler, Keys and Synth channels; plugins ignore it). */
-export interface Note { ch: Id; step: number; len: number; p?: number; v?: number; pan?: number; trig?: boolean; slide?: boolean }
+export interface Note { ch: Id; step: number; len: number; p?: number; v?: number; pan?: number; trig?: boolean; slide?: boolean; /** Muted (FL's Mute tool, Alt+M): kept and drawn dimmed, never played; absent = sounding. */ muted?: boolean }
 /** `len` in beats; `swing` 0..1 (absent = 0). Notes at or past `len` are kept but hidden and silent. */
 /**
  * `len` (beats) is derived by the engine: the end of the last note rounded up to a bar, at least
@@ -899,6 +899,8 @@ export interface MidiInfo {
 }
 export interface MidiImportArgs {
   path: string; parts: number[]; setTempo?: boolean; beat?: number; track?: number;
+  /** FL's auto routing (Settings → Editing): every new channel also lands on a mixer insert of its own. */
+  routeFree?: boolean;
   /** One part's notes into a channel of a pattern instead of a new pattern. */
   into?: { pattern: Id; ch: Id; replace: boolean };
 }

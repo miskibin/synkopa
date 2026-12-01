@@ -8,11 +8,11 @@ use std::cell::RefCell;
 use std::ptr;
 use std::rc::Rc;
 
-use wave_plugin_windows::{set_keys_to_plugin, set_typing_keyboard, KeyEvent, Label, Service, WindowOptions, WindowSize};
+use wave_plugin_windows::{keys_to_plugin, set_keys_to_plugin, set_typing_keyboard, KeyEvent, Label, Service, WindowOptions, WindowSize};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DispatchMessageW, GetAncestor, PeekMessageW, PostMessageW, SendMessageW, TranslateMessage, GA_ROOT, MSG, PM_REMOVE,
-    WM_ACTIVATE, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WS_CHILD, WS_VISIBLE,
+    WM_ACTIVATE, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WS_CHILD, WS_VISIBLE,
 };
 
 const WA_INACTIVE: usize = 0;
@@ -31,9 +31,13 @@ fn key_lparam(scan: u32, up: bool, repeat: bool) -> isize {
 /// Post a key to `hwnd` and pump the queue like tao's loop does; the messages that came out
 /// of the queue (after the hook) and were dispatched.
 fn send_key(hwnd: HWND, vk: usize, scan: u32, up: bool, repeat: bool) -> Vec<u32> {
+    send_key_message(hwnd, if up { WM_KEYUP } else { WM_KEYDOWN }, vk, key_lparam(scan, up, repeat))
+}
+
+fn send_key_message(hwnd: HWND, message: u32, vk: usize, lparam: isize) -> Vec<u32> {
     // SAFETY: a window of this thread; the MSG is ours.
     unsafe {
-        PostMessageW(hwnd, if up { WM_KEYUP } else { WM_KEYDOWN }, vk, key_lparam(scan, up, repeat));
+        assert_ne!(PostMessageW(hwnd, message, vk, lparam), 0);
         let mut seen = Vec::new();
         let mut msg: MSG = std::mem::zeroed();
         while PeekMessageW(&mut msg, ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
@@ -127,6 +131,22 @@ fn keys_in_a_plugin_window_go_to_synkopa_or_the_plugin() {
     unsafe { SendMessageW(GetAncestor(plugin, GA_ROOT), WM_ACTIVATE, WA_INACTIVE, 0) };
     assert_eq!(got.borrow().iter().map(|e| (e.code, e.down)).collect::<Vec<_>>(), vec![("KeyZ", true), ("KeyZ", false)]);
     assert_eq!(send_key(plugin, z.0, z.1, true, false), vec![WM_KEYUP], "the late release is the plugin's: no second note-off");
+
+    // Pressing Alt while a note is held can turn its repeat and release into system keys.
+    got.borrow_mut().clear();
+    let alt = 1 << 29;
+    send_key(plugin, z.0, z.1, false, false);
+    assert!(!send_key_message(plugin, WM_SYSKEYDOWN, z.0, key_lparam(z.1, false, true) | alt).contains(&WM_SYSKEYDOWN));
+    assert!(!send_key_message(plugin, WM_SYSKEYUP, z.0, key_lparam(z.1, true, false) | alt).contains(&WM_SYSKEYUP));
+    assert_eq!(got.borrow().iter().map(|e| (e.code, e.down)).collect::<Vec<_>>(), vec![("KeyZ", true), ("KeyZ", false)]);
+    assert!(send_key_message(plugin, WM_SYSKEYDOWN, z.0, key_lparam(z.1, false, false) | alt).contains(&WM_SYSKEYDOWN));
+    assert!(send_key_message(plugin, WM_SYSKEYUP, z.0, key_lparam(z.1, true, false) | alt).contains(&WM_SYSKEYUP));
+
+    got.borrow_mut().clear();
+    send_key(plugin, z.0, z.1, false, false);
+    set_keys_to_plugin(3131, true);
     set_typing_keyboard(false);
     drop(window);
+    assert!(!keys_to_plugin(3131));
+    assert_eq!(got.borrow().iter().map(|e| (e.code, e.down)).collect::<Vec<_>>(), vec![("KeyZ", true), ("KeyZ", false)]);
 }

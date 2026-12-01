@@ -2,7 +2,7 @@
 // Holds the demo project, applies ops with undo/gestures, plays a fake transport and
 // streams binary telemetry frames (encoded exactly like the real ones).
 import { filterEnvStep, gateStep } from './mockGateFilter';
-import { askUrl, DISCORD_URL, DOCS_URL, MAX_ASK_URL, type AskService } from '../lib/askLink';
+import { askUrl, DISCORD_URL, DOCS_URL, MAX_ASK_URL, REPO_URL, type AskService } from '../lib/askLink';
 import { newClip } from '../lib/clipOps';
 import { delayMs, loopGain } from '../lib/delay';
 import { loopPos, type BeatRange } from '../lib/patLoop';
@@ -54,6 +54,7 @@ import { fromNormalized, lv2Param } from '../lib/pluginParam';
 import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, SAMPLE_ROOT, samplerDefault } from './types';
 import { KEYS_CATALOG } from '../lib/keysCatalog';
 import { newSynthChannel } from '../lib/synth';
+import { routeNewChannels } from '../lib/mixer';
 import { candidate, rank, unambiguous } from '../lib/relink';
 
 const TC = ['#4f8ef7', '#5aa9e6', '#69c3d6', '#47b8a8', '#5fbf8a', '#7c8cf8', '#e0a44a', '#9a8cf0', '#d9678f', '#8b93a1'];
@@ -1688,6 +1689,9 @@ export class MockBackend implements Backend {
       if (f.sigPoints?.length) ops.push({ op: 'setSigPoints', points: f.sigPoints.map(s => ({ beat: s.beat + insBeat, num: s.num, den: s.den })) });
     }
     const patternId = next++, notes: Note[] = [], channelIds: Id[] = [], drumCh = new Map<number, Id>();
+    // the channels this import creates, so `routeFree` can route each to a mixer insert of its own
+    // (the result mirrors midi_actions.rs's `InsertRouter`, ui/src/lib/mixer.ts `routeNewChannels`)
+    const made: Channel[] = [];
     for (const k of keys) {
       const [file, name] = DRUM[k], path = libPath(file), fac = factoryFile(path)!;
       let src = this.p.sources.find(s => s.path === path);
@@ -1696,8 +1700,9 @@ export class MockBackend implements Backend {
         this.srcMeta.set(sm.id, sm); this.p.sources.push(strip(sm)); src = this.p.sources[this.p.sources.length - 1];
       }
       const id = next++;
-      ops.push({ op: 'putChannel', channel: { id, name, color: fac.color, kind: 'sample', source: src.id, sampler: samplerDefault(), vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: k } });
-      drumCh.set(k, id); channelIds.push(id);
+      const dch: Channel = { id, name, color: fac.color, kind: 'sample', source: src.id, sampler: samplerDefault(), vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: k };
+      ops.push({ op: 'putChannel', channel: dch });
+      drumCh.set(k, id); channelIds.push(id); made.push(dch);
     }
     for (const p of parts) {
       if (p.drums) { for (const n of p.raw) notes.push(note(drumCh.get(n[0])!, n, false)); continue; }
@@ -1708,8 +1713,15 @@ export class MockBackend implements Backend {
         ? { ...newSynthChannel(this.cat.synth!, id, b.preset), ...base, root: /Bas|808/.test(b.preset) ? 36 : 60 }
         : { ...base, color: '#e0a44a', kind: 'keys', keys: { instrument: KEYS_DEFAULT_INSTRUMENT, dynamics: KEYS_DYNAMICS.def }, root: 60 };
       ops.push({ op: 'putChannel', channel: ch });
-      channelIds.push(id);
+      channelIds.push(id); made.push(ch);
       for (const n of p.raw) notes.push(note(id, n, true));
+    }
+    if (a.routeFree && made.length) {
+      // every new channel a mixer insert of its own (FL): the inserts go first, so the whole
+      // import stays one undo step, like the engine's batch
+      const plan = routeNewChannels(this.p, made, () => next++);
+      ops.splice(ops.findIndex(o => o.op === 'putChannel'), 0, ...plan.inserts.map(m => ({ op: 'putInsert', insert: m } as Op)));
+      plan.ids.forEach((id, k) => { made[k].insert = id; });
     }
     const end = Math.max(...parts.flatMap(p => p.raw.map(n => n[1] + n[2])));
     // whole bars of the signature where the pattern lands — under the map as the batch
@@ -1741,8 +1753,9 @@ export class MockBackend implements Backend {
       ? this.p.patterns.filter(p => p.id === a.pattern)
       : this.p.clips.filter(c => c.kind === 'pat' && !c.muted).map(c => this.p.patterns.find(p => p.id === c.ref)).filter((p): p is Pattern => !!p);
     if (a.pattern != null && !pats.length) throw new Error(`no pattern ${a.pattern}`);
-    // slide notes have no sound of their own and no MIDI equivalent: left out, as the engine does
-    const sounding = pats.flatMap(p => p.notes.filter(n => !n.slide));
+    // slide notes have no sound of their own and no MIDI equivalent, muted notes never sound:
+    // both left out, as the engine does
+    const sounding = pats.flatMap(p => p.notes.filter(n => !n.slide && !n.muted));
     const notes = sounding.length;
     const what = a.pattern != null ? pats[0].name : 'song';
     if (!notes) throw new Error(`the ${what} has no notes to export`);
@@ -2020,6 +2033,8 @@ export class MockBackend implements Backend {
     this.preview = { t0: performance.now(), dur, off: 0 };
     return mockWave(dur, hash(path));
   }
+  // The mock has no synth audio or preset-preview position to report.
+  async previewSynthPreset(_ch: Id, _name: string) {}
   async previewStop() { this.preview = null; }
   async previewSource(id: Id) {
     const src = this.p.sources.find(s => s.id === id);
@@ -2496,8 +2511,11 @@ export class MockBackend implements Backend {
     const pl = this.hosted(fxId);
     if (!pl) throw new Error(`${fxId} is not a loaded plugin effect or instrument`);
     if (open && /demo synth/i.test(pl.name)) throw new Error(ERR_NO_EDITOR + ' this plugin has no window of its own; its parameters are listed below');
-    if (open) { this.editors.set(fxId, label ?? { title: '', subtitle: '' }); this.editorPins.set(fxId, !!pinned); this.editorKeys.set(fxId, !!keysToPlugin); }
-    else { this.editors.delete(fxId); this.editorPins.delete(fxId); this.editorKeys.delete(fxId); }
+    if (open) {
+      if (!this.editors.has(fxId)) this.editorKeys.set(fxId, !!keysToPlugin);
+      this.editors.set(fxId, label ?? { title: '', subtitle: '' });
+      this.editorPins.set(fxId, !!pinned);
+    } else this.closeEditorWindow(fxId);
   }
   private editorKeys = new Map<Id, boolean>();
   private typingForPlugins = false;
@@ -2512,23 +2530,26 @@ export class MockBackend implements Backend {
   pluginWindowKey(fxId: Id, code: string, down: boolean, mods: { shift?: boolean; ctrl?: boolean; alt?: boolean } = {}) {
     if (!this.editors.has(fxId)) return false;
     const { shift = false, ctrl = false, alt = false } = mods;
+    let id = fxId;
     if (!down) {
-      if (!this.pluginKeysHeld.delete(code)) return false;
+      const owner = this.pluginKeysHeld.get(code);
+      if (owner == null) return false;
+      id = owner;
+      this.pluginKeysHeld.delete(code);
     } else {
       if (this.pluginKeysHeld.has(code)) return true; // auto-repeat: swallowed, not reported
       if (this.editorKeys.get(fxId) || !mockTakesKey(code, shift, ctrl, alt, this.typingForPlugins)) return false;
-      this.pluginKeysHeld.add(code);
+      this.pluginKeysHeld.set(code, fxId);
     }
     const key = code.startsWith('Key') ? code.slice(3).toLowerCase() : code.startsWith('Digit') ? code.slice(5) : code === 'Space' ? ' ' : code;
-    this.emit('plugin-key', { id: fxId, code, key, down, shift, ctrl, alt });
+    this.emit('plugin-key', { id, code, key, down, shift, ctrl, alt });
     return true;
   }
   /** Test hook: the focused plugin window lost the focus: every key it took is released. */
   pluginWindowBlur(fxId: Id) {
-    for (const code of this.pluginKeysHeld) this.emit('plugin-key', { id: fxId, code, key: code, down: false, shift: false, ctrl: false, alt: false });
-    this.pluginKeysHeld.clear();
+    for (const [code, id] of this.pluginKeysHeld) if (id === fxId) this.pluginWindowKey(fxId, code, false);
   }
-  private pluginKeysHeld = new Set<string>();
+  private pluginKeysHeld = new Map<string, Id>();
   private editors = new Map<Id, { title: string; subtitle: string }>();
   private editorPins = new Map<Id, boolean>();
   async pluginEditorOpen(fxId: Id) { return this.editors.has(fxId); }
@@ -2554,7 +2575,12 @@ export class MockBackend implements Backend {
   /** Test hook: whether the plugin's window is pinned on top (undefined when closed). */
   editorPinned(fxId: Id) { return this.editorPins.get(fxId); }
   /** Test hook: the user closed the plugin's window with its X. */
-  closeEditorWindow(fxId: Id) { this.editors.delete(fxId); this.editorPins.delete(fxId); }
+  closeEditorWindow(fxId: Id) {
+    this.pluginWindowBlur(fxId);
+    this.editors.delete(fxId);
+    this.editorPins.delete(fxId);
+    this.editorKeys.delete(fxId);
+  }
   /** Test hook: the gear in a plugin window's header. */
   pressEditorSettings(fxId: Id) { this.emit('plugin-settings', { id: fxId }); }
   /** Test hook: the pin in a plugin window's header (toggles, like the real header). */
@@ -2623,6 +2649,9 @@ export class MockBackend implements Backend {
   }
   async openDiscord() {
     try { window.open(DISCORD_URL, '_blank', 'noopener'); } catch { /* no window */ }
+  }
+  async openSourceCode() {
+    try { window.open(REPO_URL, '_blank', 'noopener'); } catch { /* no window */ }
   }
   async cliStatus() { return { installed: false, command: 'synkopa', path: null, note: t('d.mock.nocli') }; }
 

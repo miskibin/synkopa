@@ -34,6 +34,7 @@ import { Settings, VstPicker } from './views/Settings';
 import { AudioToast } from './views/AudioToast';
 import { Notice } from './views/Notice';
 import { Updates } from './views/Updates';
+import { About } from './views/About';
 import { midiStatus, startMidi } from './state/midi';
 import { cancelCcLearn, ccLearning, startCcLearn } from './state/ccLearn';
 import { pluginKeyEvent, releaseAll, setTypingOn, syncTypingToPlugins, typingDown, typingOn, typingUp } from './state/typingKeys';
@@ -404,6 +405,7 @@ export function App() {
       <Export />
       <Settings />
       <Updates />
+      <About />
       <VstPicker />
       <FxPickerHost />
       <FxChainsHost />

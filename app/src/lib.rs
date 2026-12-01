@@ -745,6 +745,12 @@ async fn preview_file(app: St<'_>, path: String) -> R<wave_engine::PreviewWave> 
 }
 
 #[tauri::command]
+async fn preview_synth_preset(app: St<'_>, ch: u64, name: String) -> R<()> {
+    let e = app.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || e.preview_synth_preset(ch, &name)).await.map_err(es)
+}
+
+#[tauri::command]
 async fn preview_source(app: St<'_>, id: u64) -> R<wave_engine::PreviewWave> {
     app.engine.preview_source(id).map_err(es)
 }
@@ -762,8 +768,9 @@ async fn note_audition(app: St<'_>, ch: u64, key: Option<u8>, vel: Option<f32>, 
 }
 
 /// Computer keyboard as a piano: key down / up on a Channel Rack channel.
+/// Handle these IPC calls in order, including when a plugin window releases keys on blur.
 #[tauri::command]
-async fn typing_note(app: St<'_>, ch: u64, key: u8, vel: Option<f32>, on: bool) -> R<()> {
+fn typing_note(app: St<'_>, ch: u64, key: u8, vel: Option<f32>, on: bool) -> R<()> {
     app.engine.typing_note(ch, key, vel.unwrap_or(0.8), on);
     Ok(())
 }
@@ -1397,11 +1404,8 @@ async fn plugin_editor(
     pinned: Option<bool>,
     keys_to_plugin: Option<bool>,
 ) -> R<()> {
-    if open {
-        wave_plugin_windows::set_keys_to_plugin(fx_id, keys_to_plugin.unwrap_or(false));
-    }
     let label = wave_plugin_windows::Label { title: title.unwrap_or_default(), subtitle: subtitle.unwrap_or_default(), tag: fx_id };
-    app.plugins.editor(&handle, fx_id, open, label, pinned.unwrap_or(false))
+    app.plugins.editor(&handle, fx_id, open, label, pinned.unwrap_or(false), keys_to_plugin.unwrap_or(false))
 }
 
 /// Whether the typing keyboard is on (the UI's Ctrl+T): its piano keys then play from a focused
@@ -1590,6 +1594,12 @@ async fn open_discord() -> R<()> {
     links::open_browser(links::DISCORD_URL)
 }
 
+/// Help ▸ About Synkopa ▸ Source code: opens the GitHub repository in the system browser.
+#[tauri::command]
+async fn open_source_code() -> R<()> {
+    links::open_browser(links::REPO_URL)
+}
+
 #[tauri::command]
 async fn cli_status(app: St<'_>) -> R<CliStatus> {
     Ok(app.cli.lock().clone())
@@ -1729,6 +1739,7 @@ pub fn run(project_arg: Option<&str>) {
             preview_clip,
             preview_clip_key,
             preview_file,
+            preview_synth_preset,
             preview_source,
             preview_stop,
             note_audition,
@@ -1799,7 +1810,8 @@ pub fn run(project_arg: Option<&str>) {
             open_release_page,
             open_ask,
             open_discord,
-            open_docs
+            open_docs,
+            open_source_code
         ])
         .build(tauri::generate_context!())
         .expect("error while building Synkopa");

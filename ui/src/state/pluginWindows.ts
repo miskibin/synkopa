@@ -63,8 +63,13 @@ function setPinPref(cid: string, pinned: boolean) {
 // the header's keyboard button (FL's "Typing keyboard priority"): every key to the plugin, per
 // plugin class, for plugins with text fields or keys of their own; reported through `plugin-keys`
 const KEYS_KEY = 'wave.pluginKeys';
-const keysPrefs = (): Record<string, boolean> => { try { return JSON.parse(localStorage.getItem(KEYS_KEY) ?? '{}'); } catch { return {}; } };
-const keysPref = (cid: string) => !!keysPrefs()[cid];
+function keysPrefs(): Record<string, boolean> {
+  try {
+    const prefs = JSON.parse(localStorage.getItem(KEYS_KEY) ?? '{}');
+    return prefs && typeof prefs === 'object' && !Array.isArray(prefs) ? prefs : {};
+  } catch { return {}; }
+}
+const keysPref = (cid: string) => keysPrefs()[cid] === true;
 /** Called by App for the header keyboard button's report (the window has already applied it). */
 export function reportKeys(id: Id, toPlugin: boolean) {
   const p = pluginOf(id);
