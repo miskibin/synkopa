@@ -24,6 +24,7 @@ pub mod processor;
 pub mod reference;
 pub mod rider;
 pub mod routing;
+pub mod sample_info;
 pub mod singer;
 pub mod transform;
 

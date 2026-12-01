@@ -1315,8 +1315,10 @@ pub fn import(app: &dyn Host, a: &Value) -> R<Value> {
     };
     // `step: false`: the file is loaded for an edit that follows (a sampler channel), which is the undo step
     let step = arg(a, "step").and_then(Value::as_bool).unwrap_or(true);
-    let (s, c, errors) = app.engine().import_audio_with(&paths, place, step).map_err(|e| e.to_string())?;
-    Ok(json!({ "sourceIds": s, "clipIds": c, "errors": errors }))
+    // `fit`: a placed loop of known tempo is stretched to the song's (the browser's drop)
+    let fit = arg(a, "fit").and_then(Value::as_bool).unwrap_or(false);
+    let ((s, c, errors), fitted) = app.engine().import_audio_fit(&paths, place, step, fit).map_err(|e| e.to_string())?;
+    Ok(json!({ "sourceIds": s, "clipIds": c, "errors": errors, "fitted": fitted }))
 }
 
 // ---------------------------------------------------------------- missing audio

@@ -81,7 +81,9 @@ EDIT  (all edits are one undo step each; --if-revision N refuses to act if the p
   sidechain --fx ID --from ID | --off             what that compressor, gate, filter or EQ (its dynamic bands) listens to
   set-param --fx ID --param NAME --value V
   preset --fx ID --index N
-  import <file>... [--track N --beat B]    load audio, optionally place it
+  import <file>... [--track N --beat B] [--fit]
+                                          load audio, optionally place it; --fit stretches
+                                          a loop of known tempo to the song's
   missing                                  sources whose audio file is missing (they play silence)
   relink --folder DIR                      find missing files in DIR (and below) by name; relinks each
                                            unambiguous match of the remembered length, lists the rest
@@ -928,7 +930,12 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             if files.is_empty() {
                 return Err(u("import <file>...".into()));
             }
-            send(cx, a, "import", json!({"paths": files, "track": a.num("track").map_err(u)?, "beat": a.num("beat").map_err(u)?}))
+            send(
+                cx,
+                a,
+                "import",
+                json!({"paths": files, "track": a.num("track").map_err(u)?, "beat": a.num("beat").map_err(u)?, "fit": a.has("fit")}),
+            )
         }
         "channels" => {
             let mut args = json!({});
