@@ -569,7 +569,7 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
   const c = props.channel, id = 'channel' + c().id;
   const s = () => c().sampler ?? samplerDefault();
   const src = () => chanSource(c()), duration = () => src()?.dur ?? 0;
-  const put = (patch: Partial<SamplerState>) => chanOp(c(), { sampler: { ...s(), ...patch } });
+  const put = (patch: Partial<SamplerState>) => chanOp(c(), { sampler: { ...plain(s()), ...patch } });
   const set = (patch: Partial<SamplerState>, label: TranslationKey, heard: string) => {
     commit([put(patch)], t(label)); say(c().name + ' · ' + heard);
   };

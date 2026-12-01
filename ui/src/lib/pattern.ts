@@ -7,7 +7,7 @@ import { t, type TranslationKey } from './i18n';
 import { migrateSatParams } from './saturator';
 import { keysRange } from './keysKnobs';
 import { keysInstrument } from './keysCatalog';
-import { KEYS_DEFAULT_INSTRUMENT, KEYS_RELEASE, SAMPLE_ROOT, SAMPLER, samplerDefault, TOTAL_BEATS, type Channel, type Id, type Note, type Op, type Pattern, type Project, type SamplerState, type SigPoint } from '../api/types';
+import { KEYS_DEFAULT_INSTRUMENT, KEYS_RELEASE, RATES, SAMPLE_ROOT, SAMPLER, samplerDefault, type ChanFunc, TOTAL_BEATS, type Channel, type Id, type Note, type Op, type Pattern, type Project, type SamplerState, type SigPoint } from '../api/types';
 
 import { addStarterKit } from './factory';
 import { SYNTH_CATALOG } from '../api/synthCatalog';
@@ -30,6 +30,33 @@ export function samplerError(s: SamplerState | undefined): string | null {
   if (![s.attackTension, s.decayTension, s.releaseTension].every(k => within(k, -1, 1))) return 'sampler envelope tensions are -1..1';
   if (!(within(s.fadeInMs ?? 0, 0, SAMPLER.fadeMaxMs) && within(s.fadeOutMs ?? 0, 0, SAMPLER.fadeMaxMs))) return 'sampler fades must be 0..5000 ms';
   if (!(Number.isInteger(s.cut) && within(s.cut, 0, SAMPLER.cutGroups))) return 'sampler cut group is 0 (none) or 1..8';
+  // the rest mirrors model.rs `SamplerState::check` (absent = the defaults)
+  const ls = s.loopStart ?? 0, le = s.loopEnd ?? 1;
+  if (!(within(s.loopMode ?? 0, 0, 2) && within(ls, 0, 1) && within(le, 0, 1) && le - ls >= SAMPLER.minSpan - 1e-6 && within(s.loopXfadeMs ?? 0, 0, SAMPLER.loopXfadeMs)))
+    return 'sampler loop: mode 0..2, start before end (fractions 0..1), crossfade 0..1000 ms';
+  if (!(within(s.filterType ?? 0, 0, 3) && within(s.cutoff ?? SAMPLER.cutoff.max, SAMPLER.cutoff.min, SAMPLER.cutoff.max) && within(s.res ?? 0, 0, 1)))
+    return 'sampler filter: type 0..3, cutoff 20..20000 Hz, resonance 0..1';
+  for (const e of [s.filterEnv, s.pitchEnv, s.panEnv]) {
+    if (e && !(within(e.attack, SAMPLER.attack.min, SAMPLER.attack.max) && within(e.hold, SAMPLER.hold.min, SAMPLER.hold.max) && within(e.decay, SAMPLER.decay.min, SAMPLER.decay.max)
+      && within(e.sustain, 0, 1) && within(e.release, SAMPLER.release.min, SAMPLER.release.max) && within(e.amount, -1, 1)))
+      return 'sampler modulation envelope: attack 0..2000 ms, hold and decay 0..5000 ms, sustain 0..1, release 1..5000 ms, amount -1..1';
+  }
+  for (const l of [s.volLfo, s.filterLfo, s.pitchLfo, s.panLfo]) {
+    if (l && !(within(l.shape, 0, 3) && within(l.rate, 0, RATES.length - 1) && within(l.amount, -1, 1) && within(l.delayMs, SAMPLER.delay.min, SAMPLER.delay.max)))
+      return 'sampler LFO: shape 0..3, rate 0..7, amount -1..1, delay 0..5000 ms';
+  }
+  if (!within(s.length ?? 0, 0, SAMPLER.lengthBeats)) return 'sampler length is 0 (as recorded) .. 128 beats';
+  return null;
+}
+/** Why a channel's functions cannot be used (model.rs `ChanFunc::check`), or null. */
+export function chanFuncError(f: ChanFunc | undefined): string | null {
+  if (!f) return null;
+  const within = (v: number, lo: number, hi: number) => Number.isFinite(v) && v >= lo && v <= hi;
+  if (!(Number.isInteger(f.keyLo) && Number.isInteger(f.keyHi) && f.keyLo >= 0 && f.keyLo <= f.keyHi && f.keyHi <= 127)) return 'channel key range: low key 0..127, at most the high key';
+  if (!(within(f.glide, 0, SAMPLER.glideMs) && within(f.swing, 0, 1))) return 'channel glide is 0..2000 ms and swing 0..1';
+  const a = f.arp, e = f.echo;
+  if (!(within(a.mode, 0, 4) && within(a.rate, 0, RATES.length - 1) && within(a.range, 1, 4) && within(a.gate, 0.05, 1))) return 'arpeggiator: mode 0..4, rate 0..7, range 1..4 octaves, gate 0.05..1';
+  if (!(within(e.times, 1, 8) && within(e.rate, 0, RATES.length - 1) && within(e.fade, 0, 1))) return 'echo: 1..8 times, rate 0..7, fade 0..1';
   return null;
 }
 export const keyOf = (n: Note, c: Channel | undefined) => n.p ?? c?.root ?? SAMPLE_ROOT;
@@ -288,6 +315,7 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean, copy: (pt: P
       if (!(c.pan >= -1 && c.pan <= 1)) fail('channel pan must be -1..1');
       if (c.root > 127) fail('channel root must be 0..127');
       if (c.group != null && (!c.group.trim() || [...c.group].length > 40)) fail('channel group: 1..40 characters (absent = unsorted)');
+      { const e = chanFuncError(c.func); if (e) fail(e); }
       if (c.kind === 'sample') {
         if (!p.sources.some(s => s.id === c.source)) fail(`no source with id ${c.source}`);
         const e = samplerError(c.sampler); if (e) fail(e);

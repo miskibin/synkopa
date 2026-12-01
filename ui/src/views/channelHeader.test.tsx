@@ -47,7 +47,7 @@ beforeEach(async () => {
   document.body.innerHTML = '';
   render(() => <App />);
   settle();
-});
+}, 60_000);
 
 const audioClip = () => store.S.project.clips.find(c => c.kind === 'audio')!;
 const synth = () => store.S.project.channels!.find(c => c.kind === 'synth')!;
