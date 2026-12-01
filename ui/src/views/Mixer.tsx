@@ -22,7 +22,8 @@ import { tele } from '../state/telemetry';
 import { openMenu, openRename, say, setU, U, type MenuItem } from '../state/ui';
 import { dblCheck, dragCursor, fineMul, KNOB_TRAVEL, knobDrag, track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
-import { FXMETA, FxTile, Icon, ICONS } from '../ui/icons';
+import { FXMETA, Icon, ICONS } from '../ui/icons';
+import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
 import { guessIcon, InstIcon, trackIcon } from '../ui/instIcons';
 import { openFxPicker } from './FxPicker';
 import { openFxChains, saveFxChain } from './FxChains';
@@ -185,7 +186,7 @@ function StripFx(props: { m: Insert; full: boolean }) {
         <For each={props.m.fx.slice(0, fit())}>{f => (
           <div class={['sfxr', { off: f.bypass, on: U.fxSel === f.id }]} title={A.fxName(f) + ' · ' + tr('c.mix.fxRowTip')}
             onClick={() => { setU('fxSel', f.id); A.openPlug(f.id); }}>
-            <FxTile type={f.type} size={14} dim={f.bypass} />
+            <DeviceIcon d={fxDevice(f)} size={14} dim={f.bypass} />
             <span class="ell">{A.fxName(f)}</span>
             <button class="sfxled" title={f.bypass ? tr('c.fx.bypassOn') : tr('c.fx.bypassOff')} aria-label={f.bypass ? tr('c.fx.bypassOn') : tr('c.fx.bypassOff')}
               onPointerDown={stop} onClick={e => { e.stopPropagation(); A.toggleBypass(f.id); }} />
@@ -453,7 +454,7 @@ function FxSlot(props: { f: Fx; n: number; insId: Id }) {
     <div class={['slot', { on: U.fxSel === f().id, drag: U.fxDrag === f().id }]} onPointerDown={down} title={tr('c.mix.slotTip')}>
       {/* the row drags by its grip (and anywhere else on it): the order is the signal path */}
       <span class="grip" aria-hidden="true"><svg width="8" height="14" viewBox="0 0 8 14"><g fill="currentColor"><circle cx="2" cy="2" r="1.2" /><circle cx="6" cy="2" r="1.2" /><circle cx="2" cy="7" r="1.2" /><circle cx="6" cy="7" r="1.2" /><circle cx="2" cy="12" r="1.2" /><circle cx="6" cy="12" r="1.2" /></g></svg></span>
-      <FxTile type={f().type} size={22} dim={f().bypass} />
+      <DeviceIcon d={fxDevice(f())} size={22} dim={f().bypass} />
       <div style={{ flex: 1, 'min-width': 0, display: 'flex', 'flex-direction': 'column', gap: '1px' }}>
         <span class="ell" style={{ font: '500 12px var(--sans)', color: f().bypass ? 'var(--fg4)' : 'var(--fg-hi)' }}>{A.fxName(f())}</span>
         <Show when={S.fxErrors[f().id]} fallback={

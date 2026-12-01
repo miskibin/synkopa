@@ -167,9 +167,5 @@ export const libFileGlyph = (f: { name: string; group: string }): MenuGlyph => L
 
 /** Other instrument-picker rows. */
 export const PICK_GLYPH = {
-  emptySynth: INST_ICONS.synth,
-  plugin: INST_ICONS.synth,
-  keys: INST_ICONS.piano,
-  musicBox: INST_ICONS.synth,
   source: INST_ICONS.sample,
 } satisfies Record<string, MenuGlyph>;

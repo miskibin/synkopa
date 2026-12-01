@@ -90,14 +90,19 @@ type ChannelLike = { name: string; kind: ChannelKind; source?: number };
 /** A source by id (a sample channel's sample), for icons read from what the sample is. */
 export type SourceOf = (id: number) => { name: string; path: string } | undefined;
 
+/** What a channel's sample group or names say it plays (Kick, Lead…), or null when they say nothing. */
+export function channelHint(c: ChannelLike, src?: SourceOf): string | null {
+  const s = c.kind === 'sample' && c.source != null ? src?.(c.source) : undefined;
+  return libIcon(s?.path) ?? guessIcon(c.name) ?? (s ? guessIcon(s.name) : null);
+}
+
 /**
  * A Channel Rack row's icon: a standard-library sample's group first (the library knows a
  * "Sleigh Bells" is percussion), then the channel's name, then its sample's name, then
  * 'piano', 'synth' (also a plugin instrument) or 'sample'.
  */
 export function channelIcon(c: ChannelLike, src?: SourceOf): string {
-  const s = c.kind === 'sample' && c.source != null ? src?.(c.source) : undefined;
-  const i = libIcon(s?.path) ?? guessIcon(c.name) ?? (s ? guessIcon(s.name) : null);
+  const i = channelHint(c, src);
   if (i) return i;
   if (c.kind === 'keys') return 'piano';
   if (c.kind === 'musicbox') return 'synth';
