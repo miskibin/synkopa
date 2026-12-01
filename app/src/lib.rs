@@ -1382,9 +1382,11 @@ async fn plugin_add(
 }
 
 /// Open or close a plugin's own window. `title` / `subtitle`: what Synkopa's header above it
-/// says (the UI's names, in its language); `pinned`: kept on top of the app. The header's
-/// gear emits `plugin-settings`, its pin `plugin-pin`.
+/// says (the UI's names, in its language); `pinned`: kept on top of the app; `keys_to_plugin`:
+/// every key goes to the plugin instead of Synkopa answering its keys first. The header's
+/// gear emits `plugin-settings`, its pin `plugin-pin`, its keyboard button `plugin-keys`.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn plugin_editor(
     app: St<'_>,
     handle: AppHandle,
@@ -1393,9 +1395,20 @@ async fn plugin_editor(
     title: Option<String>,
     subtitle: Option<String>,
     pinned: Option<bool>,
+    keys_to_plugin: Option<bool>,
 ) -> R<()> {
+    if open {
+        wave_plugin_windows::set_keys_to_plugin(fx_id, keys_to_plugin.unwrap_or(false));
+    }
     let label = wave_plugin_windows::Label { title: title.unwrap_or_default(), subtitle: subtitle.unwrap_or_default(), tag: fx_id };
     app.plugins.editor(&handle, fx_id, open, label, pinned.unwrap_or(false))
+}
+
+/// Whether the typing keyboard is on (the UI's Ctrl+T): its piano keys then play from a focused
+/// plugin window too (`plugin-key`), unless that window sends its keys to the plugin.
+#[tauri::command]
+fn plugin_typing_keys(on: bool) {
+    wave_plugin_windows::set_typing_keyboard(on);
 }
 
 /// "Load anyway": the effect or plugin channel `fx_id` loads although Synkopa's safety check
@@ -1767,6 +1780,7 @@ pub fn run(project_arg: Option<&str>) {
             plugin_add,
             plugin_editor,
             plugin_editor_open,
+            plugin_typing_keys,
             plugin_crash_suspects,
             plugin_block,
             plugin_load_anyway,
@@ -1922,6 +1936,21 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     let ph = tapp.handle().clone();
     plugin_windows.set_pinned_handler(std::rc::Rc::new(move |id, pinned| {
         let _ = ph.emit("plugin-pin", json!({ "id": id, "pinned": pinned }));
+    }));
+    // keys Synkopa takes from a focused plugin window (the typing keyboard, Space, global
+    // shortcuts): the UI runs them through the main window's key handling
+    let kh = tapp.handle().clone();
+    plugin_windows.set_key_handler(std::rc::Rc::new(move |k: &wave_plugin_windows::KeyEvent| {
+        let m = k.mods;
+        let _ = kh.emit(
+            "plugin-key",
+            json!({ "id": k.tag, "code": k.code, "key": k.key, "down": k.down, "shift": m.shift, "ctrl": m.ctrl, "alt": m.alt }),
+        );
+    }));
+    // the keyboard button in a plugin window's header: the UI keeps the per-plugin choice
+    let kp = tapp.handle().clone();
+    plugin_windows.set_keys_to_plugin_handler(std::rc::Rc::new(move |id, on| {
+        let _ = kp.emit("plugin-keys", json!({ "id": id, "toPlugin": on }));
     }));
     tapp.manage(plugin_windows);
     let _ = events.set(tapp.handle().clone());
