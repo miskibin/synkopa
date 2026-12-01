@@ -4,7 +4,7 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
-## Unreleased
+## 0.9.41 — 2026-12-01
 
 ### Added
 
@@ -38,7 +38,7 @@ shown in the app after an update and is published as the release notes (see
   one-shots, and a loop's tempo and key — read from the file name (`Drums_124_Am.wav`) or found
   by listening in the background, with results cached until a file changes. Under the search, **Loops** and
   **One-shots** show only those, and **Fits** keeps the loops within 5 % of the song tempo (half
-  and double time too) in the song's key or its relative (including keyless loops). A loop of known tempo dropped into a single-tempo song now
+  and double time too) in the song's key or its relative (including keyless loops). A loop of known tempo dragged from the Library into a single-tempo song now
   plays at the song tempo: stretched with its pitch kept, exactly its bars long, and following
   later tempo changes. Right-click an analysed sample → **Find similar** lists up to 30 that sound most
   like it.
@@ -51,7 +51,8 @@ shown in the app after an update and is published as the release notes (see
   hosted plugin parameter — and pick **Learn MIDI CC…**, then move a knob or slider on your
   MIDI controller: the binding is saved with the project. A bound control takes over only
   once the knob crosses the parameter's value (FL Studio's pickup), so linking never jumps
-  the mix, and values glide in smoothly. While an automation clip drives the parameter the
+  the mix, and values glide in smoothly. The control on screen follows the controller, the
+  value is saved and exported, and each controller move is one undo step. While an automation clip drives the parameter the
   envelope wins. The parameter's menu shows the bound CC number with a **Remove MIDI link**
   item. See the guide's MIDI page.
 
@@ -62,8 +63,8 @@ shown in the app after an update and is published as the release notes (see
   `synkopa render --tail auto` does the same from the command line.
 - **Sampler from a clip plays exactly what the clip plays.** **Add as sampler channel** on an
   audio clip, or dragging the clip onto the Channel Rack, makes a sampler of the part of the
-  recording the clip plays, with its pitch, stretch, warp markers, reverse, fades and level,
-  instead of the whole file. One undo step.
+  recording the clip plays, with its pitch, stretch, warp markers, reverse, fades, gain and
+  pan, instead of the whole file. One undo step.
 - **Middle-click a sample into a Sampler (FL Studio).** In the Browser, middle-click a sample
   to load it into the open Sampler window, else into the selected Sampler channel; the
   channel keeps its root key, envelope and routing. Library rows also get **Send to selected
@@ -111,32 +112,9 @@ shown in the app after an update and is published as the release notes (see
   over a channel's insert box now goes up with the wheel, as in FL Studio. The Mixer scrolls to
   the insert you pick.
 - **Hints off** in Settings also hides the status lines of the Channel Rack and Piano roll.
-- The Windows installer and app can now be code-signed (through SignPath Foundation), so
-  SmartScreen stops warning once signing is switched on.
 - A brand-new look for the online user guide.
 - **Share projects with muted notes or the new scales only with 0.9.41 or newer.** An older
   version plays muted notes and reads the new scales as chromatic.
-
-### Fixed
-
-- **MIDI learn moves the real parameter.** A knob driven from your controller now moves on
-  screen, is saved with the project and is heard in an export; each controller move is one undo
-  step. Removing a link leaves the parameter where the project has it, a hosted plugin's
-  parameter can be changed by hand again after a controller picked it up, and reopening a song
-  no longer briefly plays the controller's old value. **Learn MIDI CC** is no longer offered on
-  clip gain and pan.
-- **Library loops.** Words like "dB", "FM" or "3AM" in a file name no longer read as a key,
-  numbered one-shots such as "Crash 64" are no longer taken for loops, large libraries keep
-  every file in the filtered lists, analysis reads at most the first minute of long files, and
-  only loops dragged from the Library are fitted to the song tempo (not long stems dragged in
-  from Explorer or Finder). Song-key detection follows warp markers, and a kept key suggestion
-  no longer carries over to a project you open.
-- **Recording with automation capture.** An automation lane created while recording no longer
-  shifts the tracks, which could land the take on the wrong track.
-- **Muted notes stay muted** through Arpeggiate, Chord and Glue, and the vocal tuning reference
-  ignores them.
-- Middle-click auditioning in one project can no longer remove an unused sample from the next
-  project you open.
 
 ## 0.9.40 — 2026-12-01
 
