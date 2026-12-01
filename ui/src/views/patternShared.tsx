@@ -20,6 +20,10 @@ import {
 import { arrVersion, insName, S } from '../state/store';
 import { openMenu, openRename, say, setU, U, type MenuItem, type PatWin } from '../state/ui';
 import { libGlyph, PICK_GLYPH, synthCategoryGlyph } from '../ui/menuIcons';
+import { pluginDevice, type DeviceRef } from '../ui/deviceIcons';
+
+const SYNTH_DEV: DeviceRef = { t: 'inst', kind: 'synth' };
+const HYBRID_DEV: DeviceRef = { t: 'inst', kind: 'hybrid' };
 import { theme } from '../ui/theme';
 import { midiExport, midiImport } from '../state/actions';
 
@@ -184,7 +188,7 @@ function instrumentItems(pick: (p: InstrumentPick) => void, file: (f?: LibFile) 
       const glyph = synthCategoryGlyph(g);
       if (ps.length) items.push({ t: 'sub', label: tName(g), glyph, items: ps.map(p => ({ t: 'item', label: tName(p.name), glyph, act: () => pick({ kind: 'synth', preset: p.name }) }) as MenuItem) });
     }
-    items.push({ t: 'item', label: t('b.pe.menuSynthEmpty'), glyph: PICK_GLYPH.emptySynth, act: () => pick({ kind: 'synth', preset: null }) });
+    items.push({ t: 'item', label: t('b.pe.menuSynthEmpty'), device: SYNTH_DEV, act: () => pick({ kind: 'synth', preset: null }) });
   }
   const hyb = S.catalog?.hybrid;
   if (hyb) {
@@ -192,12 +196,12 @@ function instrumentItems(pick: (p: InstrumentPick) => void, file: (f?: LibFile) 
     items.push({ t: 'sep' }, { t: 'title', label: t('b.pe.menuHybrid') });
     for (const g of hyb.categories) {
       const ps = hyb.presets.filter(p => p.category === g);
-      if (ps.length) items.push({ t: 'sub', label: tName(g), glyph: PICK_GLYPH.keys, items: ps.map(p => ({ t: 'item', label: tName(p.name), glyph: PICK_GLYPH.keys, act: () => pick({ kind: 'hybrid', preset: p.name }) }) as MenuItem) });
+      if (ps.length) items.push({ t: 'sub', label: tName(g), glyph: synthCategoryGlyph(g), items: ps.map(p => ({ t: 'item', label: tName(p.name), glyph: synthCategoryGlyph(g), act: () => pick({ kind: 'hybrid', preset: p.name }) }) as MenuItem) });
     }
-    items.push({ t: 'item', label: t('b.pe.menuHybridEmpty'), glyph: PICK_GLYPH.keys, act: () => pick({ kind: 'hybrid', preset: null }) });
+    items.push({ t: 'item', label: t('b.pe.menuHybridEmpty'), device: HYBRID_DEV, act: () => pick({ kind: 'hybrid', preset: null }) });
   }
-  items.push({ t: 'sep' }, { t: 'title', label: t('b.pe.menuSampled') }, { t: 'item', label: t('b.pe.menuKeys'), glyph: PICK_GLYPH.keys, act: () => pick({ kind: 'keys' }) });
-  items.push({ t: 'item', label: t('b.pe.menuMusicBox'), glyph: PICK_GLYPH.musicBox, act: () => pick({ kind: 'musicbox' }) });
+  items.push({ t: 'sep' }, { t: 'title', label: t('b.pe.menuSampled') }, { t: 'item', label: t('b.pe.menuKeys'), device: { t: 'inst', kind: 'keys' }, act: () => pick({ kind: 'keys' }) });
+  items.push({ t: 'item', label: t('b.pe.menuMusicBox'), device: { t: 'inst', kind: 'musicbox' }, act: () => pick({ kind: 'musicbox' }) });
   items.push({ t: 'sep' }, { t: 'title', label: t('b.pe.menuPlugins') }, ...pluginItems(pick));
   return items;
 }
@@ -211,7 +215,7 @@ function pluginItems(pick: (p: InstrumentPick) => void): MenuItem[] {
   if (!r) { ensurePluginScan(); return [{ t: 'item', label: t('b.pe.menuPluginsScanning'), disabled: true, act: () => {} }]; }
   const list = r.instruments ?? [];
   const item = (p: (typeof list)[number]): MenuItem => ({
-    t: 'item', label: p.name, glyph: PICK_GLYPH.plugin, title: [p.vendor, p.category, p.path].filter(Boolean).join(' · '),
+    t: 'item', label: p.name, device: pluginDevice(p, true), title: [p.vendor, p.category, p.path].filter(Boolean).join(' · '),
     act: () => pick({ kind: 'plugin', plugin: p }),
   });
   const items: MenuItem[] = [];
@@ -220,7 +224,7 @@ function pluginItems(pick: (p: InstrumentPick) => void): MenuItem[] {
   else {
     const vendors = new Map<string, typeof list>();
     for (const p of list) { const v = p.vendor || '—'; vendors.set(v, [...(vendors.get(v) ?? []), p]); }
-    for (const [v, ps] of [...vendors].sort((a, b) => a[0].localeCompare(b[0]))) items.push({ t: 'sub', label: v, glyph: PICK_GLYPH.plugin, items: ps.map(item) });
+    for (const [v, ps] of [...vendors].sort((a, b) => a[0].localeCompare(b[0]))) items.push({ t: 'sub', label: v, device: { t: 'plugin', instrument: true, name: v }, items: ps.map(item) });
   }
   items.push({ t: 'item', label: t('b.pe.menuRescan'), title: t('b.pe.menuRescanTip'), act: () => {
     say(t('b.pe.rescanning'));

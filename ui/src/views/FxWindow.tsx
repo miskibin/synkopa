@@ -21,7 +21,8 @@ import { keyMenu } from '../state/sidechain';
 import { closeEditor, editorOpen, isNoEditor, knownWithoutEditor, openEditor } from '../state/pluginWindows';
 import { dblCheck, moveWindow, track } from '../ui/drag';
 import { addFrameTask, fitCanvas, fonts } from '../ui/frameLoop';
-import { FXMETA, FxTile } from '../ui/icons';
+import { FXMETA } from '../ui/icons';
+import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
 import { Knob, MiniKnob, Segmented, type KnobSize } from '../ui/Knob';
 import { PanelBoundary } from '../ui/PanelBoundary';
 import { theme } from '../ui/theme';
@@ -124,7 +125,7 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
             <div class="winhd" onPointerDown={e => moveWindow(e, () => props.pw, setPos)}>
               <button class={['pwr', { off: fx().bypass }]} title={fx().bypass ? t('c.fx.bypassOn') : t('c.fx.bypassOff')}
                 onPointerDown={e => { e.stopPropagation(); A.toggleBypass(fx().id); }} />
-              <FxTile type={fx().type} size={20} icon={13} />
+              <DeviceIcon d={fxDevice(fx())} size={20} />
               <span class="title">{A.fxName(fx())}</span>
               <Show when={fx().type === 'comp' || fx().type === 'fet'}>
                 <Segmented options={[t('c.fx.compClean'), 'FET']} small value={() => (fx().type === 'fet' ? 1 : 0)} color={FXMETA[fx().type].color}

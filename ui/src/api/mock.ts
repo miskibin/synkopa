@@ -2536,7 +2536,14 @@ export class MockBackend implements Backend {
 
   // ---------- hosted plugins ----------
   private customPluginFolders = new Set<string>();
-  async pluginThumbnail(_path: string, _cid: string) { return null; }
+  /** Like a real scan, only some plugins ship a picture of themselves: here Pro-Q 3. */
+  async pluginThumbnail(path: string, _cid: string) {
+    if (!path.includes('Pro-Q 3')) return null;
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><rect width="320" height="180" fill="#1b2330"/>'
+      + '<path d="M0 120 C60 120 80 60 120 60 S170 140 210 120 S280 90 320 95" stroke="#f0c040" stroke-width="3" fill="none"/>'
+      + '<circle cx="120" cy="60" r="7" fill="#4fa3ff"/><circle cx="210" cy="120" r="7" fill="#ff6a8a"/><circle cx="285" cy="92" r="7" fill="#5fd08a"/></svg>';
+    return 'data:image/svg+xml;base64,' + btoa(svg);
+  }
   async pluginSearchFolders(path?: string, remove = false) {
     const standard = ['/usr/lib/vst3', '/usr/local/lib/vst3'];
     if (path && remove) this.customPluginFolders.delete(path);
