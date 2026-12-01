@@ -1,6 +1,7 @@
 // Bloom's macro mapping and voicing, mirrored from crates/engine/src/dsp/bloom.rs (`effective`,
 // `voicing_notes`) so the window can draw what the engine will do before the first reading,
 // and the in-browser mock behaves like the engine. Keep the two in step (bloom.test.ts).
+import { scaleMask as pitchScaleMask } from './pitch';
 
 /** Parameters after the four macros, in natural units (seconds, 0..1 amounts). */
 export interface BloomEff {
@@ -72,7 +73,7 @@ export function bloomEff(p: Record<string, number>): BloomEff {
 
 /** `pitch::scale_mask` (crates/engine/src/pitch.rs): bit n = semitone n above the key. */
 export function scaleMask(scale: number): number {
-  return [0b1111_1111_1111, 0b1010_1011_0101, 0b0101_1010_1101, 0b0010_1001_0101, 0b0100_1010_1001][scale] ?? 0b1111_1111_1111;
+  return pitchScaleMask(scale);
 }
 
 /** The resolved key and scale: the effect's own, else the song's; `none` when neither is set. */

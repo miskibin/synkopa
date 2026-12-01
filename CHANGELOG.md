@@ -8,6 +8,10 @@ shown in the app after an update and is published as the release notes (see
 
 ### Added
 
+- **More scales for the song key.** Besides Major, Minor and the pentatonics, the key picker
+  now offers Harmonic minor and Blues, and under **More scales** Dorian, Phrygian, Phrygian
+  dominant, Lydian and Mixolydian. The Piano roll highlights them, scale-aware note tools and
+  Pitch Correct follow them, and `synkopa key A harmonic minor` sets one from the command line.
 - **Quick mute by sweeping (FL Studio).** Double right-click empty space in the Piano roll or
   the Playlist, keep the second click held and drag: every note or clip you cross is muted,
   as one undo step. If the first one you cross is muted already, the sweep unmutes instead.

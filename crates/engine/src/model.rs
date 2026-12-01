@@ -79,7 +79,8 @@ pub struct Project {
     #[serde(default)]
     pub key: Option<u8>,
     /// Which pitches are in (`pitch::scale_mask` id: 0 chromatic, 1 major, 2 natural
-    /// minor, 3 major pentatonic, 4 minor pentatonic). Meaningful once `key` is set.
+    /// minor, 3 major pentatonic, 4 minor pentatonic, 5 harmonic minor, 6 blues, 7 dorian,
+    /// 8 phrygian, 9 phrygian dominant, 10 lydian, 11 mixolydian). Meaningful once `key` is set.
     #[serde(default = "major_scale")]
     pub scale: u32,
     /// Pairs of inserts the mix assistant no longer reports as masking each other

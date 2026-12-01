@@ -140,7 +140,25 @@ pub fn params(kind: FxKind) -> &'static [ParamDef] {
     ];
     const TUNE: &[ParamDef] = &[
         choice("key", "Key", 0.0, &["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]),
-        choice("scale", "Scale", 0.0, &["Chromatic", "Major", "Minor", "Maj pent", "Min pent"]),
+        choice(
+            "scale",
+            "Scale",
+            0.0,
+            &[
+                "Chromatic",
+                "Major",
+                "Minor",
+                "Maj pent",
+                "Min pent",
+                "Harm minor",
+                "Blues",
+                "Dorian",
+                "Phrygian",
+                "Phryg dom",
+                "Lydian",
+                "Mixolydian",
+            ],
+        ),
         p("retune", "Retune", 0.0, 400.0, 20.0, "ms", false),
         p("humanize", "Humanize", 0.0, 100.0, 0.0, "%", false),
         p("flex", "Flex", 0.0, 100.0, 0.0, "%", false),

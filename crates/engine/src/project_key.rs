@@ -43,11 +43,13 @@ pub struct ProjectKey {
     pub audio_clips: usize,
 }
 
-/// Mode of a scale id (`pitch::scale_mask`): 1/3 major, 2/4 minor, 0 chromatic has none.
-fn mode_of(scale: u32) -> Option<bool> {
+/// Mode of a scale id (`pitch::scale_mask`) by its third: major (1, 3, 9 phrygian dominant,
+/// 10 lydian, 11 mixolydian) or minor (2, 4, 5 harmonic minor, 6 blues, 7 dorian,
+/// 8 phrygian); 0 chromatic has none.
+pub fn mode_of(scale: u32) -> Option<bool> {
     match scale {
-        1 | 3 => Some(false),
-        2 | 4 => Some(true),
+        1 | 3 | 9 | 10 | 11 => Some(false),
+        2 | 4 | 5 | 6 | 7 | 8 => Some(true),
         _ => None,
     }
 }

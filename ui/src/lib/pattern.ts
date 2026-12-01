@@ -575,11 +575,20 @@ export function noteAt(notes: readonly Note[], ch: Id, chan: Channel | undefined
 export const SCALES: [TranslationKey, number, number][] = [
   ['b.sc.major', 1, 0b101010110101],
   ['b.sc.minor', 2, 0b010110101101],
+  ['b.sc.harmonicMin', 5, 0b100110101101],
   ['b.sc.pentatonicMaj', 3, 0b001010010101],
   ['b.sc.pentatonicMin', 4, 0b010010101001],
+  ['b.sc.blues', 6, 0b010011101001],
+  ['b.sc.dorian', 7, 0b011010101101],
+  ['b.sc.phrygian', 8, 0b010110101011],
+  ['b.sc.phrygianDom', 9, 0b010110110011],
+  ['b.sc.lydian', 10, 0b101011010101],
+  ['b.sc.mixolydian', 11, 0b011010110101],
   ['b.sc.chromatic', 0, 0xfff],
 ];
-/** Mask for an engine scale id (0 = chromatic, 1 = major, 2 = natural minor, 3/4 = pentatonics). */
+/** The scales most songs use, shown first; the rest (modes, chromatic) wait behind "More scales". */
+export const COMMON_SCALES = new Set([1, 2, 5, 3, 4, 6]);
+/** Mask for an engine scale id (0 = chromatic, 1 = major, 2 = natural minor, 3/4 = pentatonics, 5–11 as `SCALES`). */
 export const scaleMask = (id: number): number => SCALES.find(s => s[1] === id)?.[2] ?? 0xfff;
 /** "3 bars" in the current language. */
 export const barsText = (n: number): string => t(n === 1 ? 'b.pat.bar1' : n < 5 ? 'b.pat.bar2' : 'b.pat.bar5', { n });

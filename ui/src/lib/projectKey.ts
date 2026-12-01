@@ -30,7 +30,8 @@ export function estimateKey(c: number[]): { root: number; minor: boolean; confid
   return { root: best.root, minor: best.minor, confidence: clamp(clamp((best.score - second.score) * 10) * 0.5 + clamp(best.score) * 0.5) };
 }
 
-const modeOf = (scale: number): boolean | null => (scale === 1 || scale === 3 ? false : scale === 2 || scale === 4 ? true : null);
+/** engine `project_key::mode_of`: by the scale's third. */
+export const modeOf = (scale: number): boolean | null => ([1, 3, 9, 10, 11].includes(scale) ? false : [2, 4, 5, 6, 7, 8].includes(scale) ? true : null);
 
 function pitchClass(p: Project, ch: Channel, key: number): number | null {
   if (ch.kind !== 'sample') return ((key % 12) + 12) % 12;

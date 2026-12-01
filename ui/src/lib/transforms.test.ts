@@ -8,7 +8,7 @@ const notes = () => [note(1, 0, 61), note(1, 4.3, 64), note(1, 8, 60)];
 
 describe('scale ids (engine id space, pitch::scale_mask)', () => {
   it('list engine ids, not list positions', () => {
-    expect(SCALES.map(s => s[1])).toEqual([1, 2, 3, 4, 0]);
+    expect(SCALES.map(s => s[1])).toEqual([1, 2, 5, 3, 4, 6, 7, 8, 9, 10, 11, 0]);
   });
 
   it('masks match pitch.rs', () => {
