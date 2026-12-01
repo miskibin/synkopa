@@ -584,6 +584,22 @@ impl VoicePool {
         }
     }
 
+    /// A mono channel's new note, `delay` samples from now: every note of channel `chan_id`
+    /// that has started by then stops there (a fast fade; a music box tine is damped).
+    /// Key-release noises play on.
+    pub fn cut_chan(&mut self, chan_id: Id, delay: u32) {
+        for v in self.voices.iter_mut().filter(|v| v.alive && v.chan_id == chan_id && !v.rel && v.delay <= delay) {
+            let at = v.t.saturating_add(delay - v.delay);
+            v.held = false;
+            v.sus = false;
+            match v.kind {
+                VoiceKind::MusicBox => v.len = v.len.min(at),
+                VoiceKind::Sample | VoiceKind::Keys if v.cut_at == u32::MAX => v.cut_at = at,
+                _ => {}
+            }
+        }
+    }
+
     /// Like [`Self::note`], returning the voice slot that was started.
     #[allow(clippy::too_many_arguments)]
     fn note_slot(

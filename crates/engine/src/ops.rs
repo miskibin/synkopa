@@ -724,7 +724,8 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                         _ => false,
                     };
                     // (a piano's knobs are read from the channel table, which the timeline carries)
-                    if (x.src != c.src && !same_kind) || x.insert != c.insert || x.root != c.root {
+                    // the channel functions change the notes the timeline schedules
+                    if (x.src != c.src && !same_kind) || x.insert != c.insert || x.root != c.root || x.func != c.func {
                         d.timeline = true;
                     } else {
                         d.params = true;
