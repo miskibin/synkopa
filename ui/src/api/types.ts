@@ -798,6 +798,15 @@ export interface LibFile { name: string; path: string; group: string; root?: num
 /** A library listing: the files, and whether a bigger folder was cut off at the walk's cap. */
 export interface LibraryFiles { files: LibFile[]; truncated: boolean }
 export interface LibraryProgress { id: string; done: number; total: number; error?: string }
+/** The song's key as its notes and audio sound now (engine `project_key`). `suggestion`: a key that fits
+ *  clearly better than the one in use (`current`: the project key, else a Pitch Correct's); null = keep it. */
+export interface ProjectKey {
+  key: { root: number; minor: boolean; confidence: number } | null;
+  suggestion: { root: number; minor: boolean } | null;
+  current: { root: number; minor: boolean } | null;
+  /** pitched notes counted, audio clips listened to */
+  notes: number; audioClips: number;
+}
 /** Where a library file's tempo or key came from: its name, or listening to it. */
 export type SampleOrigin = 'name' | 'audio';
 export interface SampleTempo { bpm: number; /** the file's length in beats at `bpm` */ beats: number; from: SampleOrigin }

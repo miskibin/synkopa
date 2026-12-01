@@ -5,6 +5,7 @@ import { filterEnvStep, gateStep } from './mockGateFilter';
 import { askUrl, DISCORD_URL, DOCS_URL, MAX_ASK_URL, type AskService } from '../lib/askLink';
 import { newClip } from '../lib/clipOps';
 import { foldTempo } from '../lib/loopFit';
+import { projectKeyFromNotes } from '../lib/projectKey';
 import { mockSampleInfo, mockSimilar, nameTags } from './mockSamples';
 import { delayMs, loopGain } from '../lib/delay';
 import { loopPos, type BeatRange } from '../lib/patLoop';
@@ -46,7 +47,7 @@ import type {
   AudioToMidiArgs, AudioToMidiResult,
   PreviewWave,
   AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, MusicAnalysis, ChordAnalysis, ChordDetail, ChordModelStatus, ChordQuality, ChordSegment, ChordsToPatternResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
-  ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo,
+  ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey,
 } from './types';
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
 import { MockUpdates } from './mockUpdates';
@@ -1143,6 +1144,8 @@ export class MockBackend implements Backend {
     this.noteBackend = 'game';
     return this.noteModelStatus();
   }
+  /** engine `project_key`: the mock hears no audio, so the notes alone decide. */
+  async projectKey(): Promise<ProjectKey> { await delay(10); return projectKeyFromNotes(this.p); }
   async musicAnalyze(a?: { clipId?: Id; excludeFx?: Id }): Promise<MusicAnalysis> {
     await delay(80);
     if (a?.clipId != null) {

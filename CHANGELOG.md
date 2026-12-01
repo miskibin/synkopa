@@ -8,6 +8,11 @@ shown in the app after an update and is published as the release notes (see
 
 ### Added
 
+- **The key badge notices when the song changes key.** A moment after each edit, Synkopa
+  listens to the melodic notes on the Playlist and the audio clips. When the song clearly
+  sounds in another key than the one set (or none is set), a blue arrow appears on the key
+  badge; the picker says **Sounds like A minor** with **Use** and **Keep**. Nothing changes
+  until you choose, and a kept key is not suggested again. `synkopa key` prints the same analysis.
 - **Loops that fit the song.** The Library now knows which samples are loops and which are
   one-shots, and a loop's tempo and key — read from the file name (`Drums_124_Am.wav`) or found
   by listening, in the background and only once per file. Under the search, **Loops** and

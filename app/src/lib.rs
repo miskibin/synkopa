@@ -411,6 +411,13 @@ async fn note_model_install(app: St<'_>, handle: AppHandle) -> R<models::ModelSt
     res
 }
 
+/// The key the song sounds in now and whether to suggest it (`wave_engine::project_key`).
+#[tauri::command]
+async fn project_key(app: St<'_>) -> R<wave_engine::project_key::ProjectKey> {
+    let e = app.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || e.project_key()).await.map_err(es)
+}
+
 #[tauri::command]
 async fn music_analyze(app: St<'_>, clip_id: Option<u64>, exclude_fx: Option<u64>) -> R<wave_engine::music::MusicAnalysis> {
     let a = app.inner().clone();
@@ -1741,6 +1748,7 @@ pub fn run(project_arg: Option<&str>) {
             extract_stems,
             stems_cancel,
             music_analyze,
+            project_key,
             auto_vocal_plan,
             bake_rider,
             trim_clip,

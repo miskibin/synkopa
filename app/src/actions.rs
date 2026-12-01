@@ -93,6 +93,7 @@ pub const ALL_COMMANDS: &[&str] = &[
     "note_model",
     "note_model_install",
     "music_analyze",
+    "project_key",
     "chords_model",
     "chords_model_install",
     "chords_analyze",
@@ -2481,6 +2482,8 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
         "note_model" => Ok(json!(crate::models::note_status(e))),
         // the download (~46 MB) is SHA-256 checked, then unpacked and loaded
         "note_model_install" => crate::models::note_install(e, |_, _| {}).map(|st| json!(st)),
+        // the song's key as its notes and audio sound now, and whether to suggest it over the set one
+        "project_key" => Ok(json!(e.project_key())),
         "music_analyze" => {
             let cid = arg(a, "clipId").and_then(as_index);
             let ex = arg(a, "excludeFx").and_then(as_index);

@@ -929,6 +929,13 @@ select option { background: var(--bg4); color: var(--fg); }
 .toolbar.f4 .loopText { display: none; }
 .toolbar.f5 .askbtn, .toolbar.f5 .cmdbtn kbd { display: none; }
 .toolbar.f6 .keybadge .kname, .toolbar.f6 .keybadge .kauto { display: none; }
+.keybadge .kupd { flex: none; color: var(--blue-hi); }
+.keybadge.upd .kname { color: var(--blue-hi); }
+.keysug { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 8px; padding: 8px; border-radius: 6px; background: var(--on-bg); }
+.keysug .ksname { font: 600 12px var(--sans); color: var(--blue-hi); }
+.keysug .tpnote { margin: 0; }
+.keysug .ksbtns { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; margin-top: 2px; }
+.keysug .ksbtns .smallbtn, .toolpop .keysug .ksbtns .smallbtn.primary { height: 26px; margin: 0; }
 .toolbar.f7 .cpumeter { display: none; }
 .toolbar.f8 .tapbtn, .toolbar.f8 .clockbox .tag9 { display: none; }
 .toolbar.f9 .patselnew { display: none; }

@@ -257,7 +257,9 @@ NOTES  (deterministic transforms and generators for a pattern's notes)
   notes stamp --pattern ID --ch CH --step S --root R --type maj|min|…|5 [--inv 0..3 --len STEPS]
            write one chord rooted at R (MIDI key or note name like A3); replaces that step
   notes … [--select "FROM:TO[@CH]" | --indices "1,2,5"]                limit the notes a verb touches
-  key [NOTE] [SCALE] [--off]                            project key/scale (major minor pent…) for scale-aware tools
+  key [NOTE] [SCALE] [--off]                            project key/scale (major minor pent…) for scale-aware tools;
+                                                        bare `key`: the key the notes and audio sound in, and
+                                                        whether it is suggested over the set one
 
   call <command> [--args JSON]             raw request (see `catalog`)
   --pretty                                 indent JSON output
@@ -1447,7 +1449,7 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             }
             let note_names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
             let scales = ["chromatic", "major", "minor", "major pentatonic", "minor pentatonic"];
-            let note = a.pos.get(1).ok_or_else(|| u("key <NOTE> [SCALE] | key --off  (e.g. key C minor)".into()))?;
+            let Some(note) = a.pos.get(1) else { return send(cx, a, "project_key", json!({})) };
             let key_id =
                 note_names.iter().position(|n| n.eq_ignore_ascii_case(note)).ok_or_else(|| u(format!("unknown note `{note}` (C…B)")))?
                     as u64;
