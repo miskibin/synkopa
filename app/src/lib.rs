@@ -604,6 +604,12 @@ async fn relink_search(app: St<'_>, args: Value) -> R<Value> {
 }
 
 #[tauri::command]
+async fn clip_sample(app: St<'_>, clip_id: u64) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::clip_sample(&*a, clip_id)).await.map_err(es)?
+}
+
+#[tauri::command]
 async fn make_unique(app: St<'_>, clip_ids: Vec<u64>) -> R<Value> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || actions::make_unique(&*a, &clip_ids)).await.map_err(es)?
@@ -1776,6 +1782,7 @@ pub fn run(project_arg: Option<&str>) {
             bake_rider,
             trim_clip,
             make_unique,
+            clip_sample,
             missing_sources,
             relink_sources,
             relink_search,

@@ -21,6 +21,7 @@ use crate::model::*;
 use crate::ops::{self, Dirty, Op};
 
 mod analysis;
+mod clip_sampler;
 mod graph;
 mod import;
 mod midi_cc;
@@ -32,6 +33,7 @@ mod render;
 mod takes;
 
 pub use analysis::PitchView;
+pub use clip_sampler::ClipSample;
 use graph::{build_graph, build_timeline, c_watch, comp_audio, live_audition, mix_state, monitor_of, playback_latency_with, sample_audio};
 pub use graph::{playback_latency, DECLICK_S};
 pub use import::{Fitted, ImportFileError, Imported};

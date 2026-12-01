@@ -90,6 +90,8 @@ EDIT  (all edits are one undo step each; --if-revision N refuses to act if the p
   relink --source ID --path FILE           point a source at another file (one undo step)
   make-unique --clip ID[,ID...]            give audio clips (one sample, one track) their own copy of the
                                            sample on a new track below, routed to a free mixer insert
+  sampler-from-clip --clip ID [--index N] a sampler channel playing exactly what the audio clip plays (its part,
+                                           pitch and stretch; a stretched clip's part is rendered to a new file)
   export-in-place --clip ID[,ID...]        render clips (with their mixer effects) to one audio clip on a new
                                            track below them; the originals are muted (one undo step)
   export-in-place --from B --to B [--clip ID[,ID...]]
@@ -1064,6 +1066,10 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                 (None, Some(id), Some(p)) => send(cx, a, "relink", json!({ "sourceId": id as u64, "path": abs(p) })),
                 _ => Err(u("relink --folder DIR | --source ID --path FILE".into())),
             }
+        }
+        "sampler-from-clip" => {
+            let clip = a.num("clip").map_err(u)?.ok_or_else(|| u("missing --clip".into()))?;
+            send(cx, a, "sampler_from_clip", json!({ "clipId": clip as u64, "index": a.num("index").map_err(u)?.map(|i| i as u64) }))
         }
         "make-unique" => {
             let ids = a
