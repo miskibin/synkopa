@@ -546,6 +546,17 @@ describe('export and template guards in the mock', () => {
     if (flac.cancelled) throw new Error('cancelled');
     expect(flac.out.endsWith('.flac')).toBe(true);
   });
+  it('reports an automatic tail like the engine, and refuses it together with a wrapped one', async () => {
+    const be = new MockBackend();
+    const r = await be.exportAudio({ ...opts, autoTail: true, format: 'mp3' });
+    if (r.cancelled) throw new Error('cancelled');
+    // the mock renders no effects: nothing rings on, so the tail is empty and not limited
+    expect([r.tail, r.autoTail, r.tailLimited]).toEqual([0, true, false]);
+    const fixed = await be.exportAudio({ ...opts, format: 'mp3' });
+    if (fixed.cancelled) throw new Error('cancelled');
+    expect([fixed.tail, fixed.autoTail]).toEqual([2, undefined]);
+    await expect(be.exportAudio({ ...opts, autoTail: true, wrapTail: true })).rejects.toThrow(/exclude/);
+  });
   it('refuses a template open whose revision the user has not approved, and emits the dirty state', async () => {
     const be = new MockBackend();
     await be.templateSave('Guarded');

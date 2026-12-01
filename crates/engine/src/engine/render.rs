@@ -134,6 +134,22 @@ impl Engine {
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(RenderProgress),
     ) -> Result<Vec<f32>, EngineError> {
+        self.render_bounce_report(stem, pattern, from, to, tail, sample_rate, cancel, progress).map(|r| r.0)
+    }
+
+    /// [`Self::render_bounce`] with how its tail ended ([`TailReport`]).
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_bounce_report(
+        &self,
+        stem: Option<Id>,
+        pattern: Option<Id>,
+        from: f64,
+        to: f64,
+        tail: RenderTail,
+        sample_rate: u32,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(RenderProgress),
+    ) -> Result<(Vec<f32>, TailReport), EngineError> {
         if let Some(id) = pattern {
             if !self.core.lock().project.patterns.iter().any(|p| p.id == id) {
                 return Err(EngineError::Msg(format!("no pattern {id}")));
@@ -156,6 +172,16 @@ impl Engine {
             }
         };
         self.render_scoped(&scope, from, to, tail, sample_rate, cancel, progress, None)
+    }
+
+    /// How long [`Self::render_bounce`] of `from..to` plays before its tail, in seconds: the
+    /// song walks its tempo map, a pattern plays at the base BPM.
+    pub fn bounce_seconds(&self, pattern: Option<Id>, from: f64, to: f64) -> f64 {
+        let p = self.project();
+        if pattern.is_some() {
+            return (to - from).max(0.0) * 60.0 / p.bpm;
+        }
+        super::tempo::TempoMap::compile(&p.tempo_points, p.bpm).seconds_between(from, to)
     }
 
     /// The mix assistant over `[from, to)` beats, offline (what a live run reports after playing
@@ -198,7 +224,7 @@ impl Engine {
             }
             p
         };
-        self.render_scoped(&scope, 0.0, end, RenderTail::Seconds(2.0), 48000, cancel, progress, None)
+        self.render_scoped(&scope, 0.0, end, RenderTail::Seconds(2.0), 48000, cancel, progress, None).map(|r| r.0)
     }
 
     /// The Master's assistant on effect `fx_id` (`mastering::listen`): renders what reaches it
@@ -249,7 +275,7 @@ impl Engine {
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(RenderProgress),
         mut mask: Option<&mut crate::masking::Detector>,
-    ) -> Result<Vec<f32>, EngineError> {
+    ) -> Result<(Vec<f32>, TailReport), EngineError> {
         if !from.is_finite() || !to.is_finite() || to <= from {
             return Err(EngineError::Msg("render range must be finite and `to` must be after `from`".into()));
         }
@@ -408,7 +434,10 @@ impl Engine {
         let mut r = vec![0f32; block];
         let mut done = 0;
         let mut stopped = false;
-        let hold = (DECAY_HOLD_S * f64::from(sample_rate)) as usize;
+        // the silence that ends a decaying tail outlasts the gap before the first echo of the
+        // longest chain of delays the project could form (each up to MAX_DELAY_S)
+        let hold = (decay_hold_s(&project) * f64::from(sample_rate)) as usize;
+        let mut ended_on_silence = false;
         let mut quiet = 0usize;
         let beat_at = |done: usize| {
             let rendered = done.saturating_sub(pdc);
@@ -469,6 +498,7 @@ impl Engine {
             if decay && stopped && done > discard {
                 quiet = if peak < DECAY_FLOOR { quiet + n } else { 0 };
                 if quiet >= hold {
+                    ended_on_silence = true;
                     break;
                 }
             }
@@ -482,8 +512,25 @@ impl Engine {
         if cancel.load(Relaxed) {
             return Err(EngineError::Cancelled);
         }
-        Ok(out)
+        // a decay that rendered all it may without its closing silence was cut at its limit
+        Ok((out, TailReport { play_s: duration, limited: decay && !ended_on_silence }))
     }
+}
+
+/// How a render's tail ended ([`Engine::render_bounce_report`]): how long the range played,
+/// seconds, measured on the render's own project (a tempo edit during an export does not
+/// change it), and whether a [`RenderTail::Decay`] was cut at its limit while something sounded.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TailReport {
+    pub play_s: f64,
+    pub limited: bool,
+}
+
+/// The silence that ends a decaying render: longer than the longest gap before an echo the
+/// project's Delays could make in series (each up to `MAX_DELAY_S`), plus half a second.
+pub fn decay_hold_s(p: &Project) -> f64 {
+    let delays = p.inserts.iter().flat_map(|m| m.fx.iter()).filter(|f| f.kind == crate::model::FxKind::Delay).count().max(1);
+    (delays as f64 * f64::from(crate::dsp::delay::MAX_DELAY_S) + 0.5).min(super::AUTO_TAIL_MAX_S)
 }
 
 impl Engine {
@@ -582,7 +629,7 @@ impl Engine {
             p
         };
         let tail = RenderTail::Decay { max: IN_PLACE_MAX_TAIL_S };
-        let data = self.render_scoped(&scope, from, to, tail, sample_rate, cancel, progress, None)?;
+        let data = self.render_scoped(&scope, from, to, tail, sample_rate, cancel, progress, None)?.0;
         // the render's own tempo turns its length into beats: the span plus the tail, laid
         // on the map from where the selection plays (not the base tempo)
         let len = (tempo.beat_at(tempo.seconds_at(from) + (data.len() / 2) as f64 / f64::from(sample_rate)) - from).max(to - from);
@@ -699,7 +746,7 @@ impl Engine {
 
 /// Longest effect tail [`Engine::export_in_place`] keeps after the selection (a feedback
 /// delay set to never die out would otherwise ring forever).
-pub const IN_PLACE_MAX_TAIL_S: f64 = 30.0;
+pub const IN_PLACE_MAX_TAIL_S: f64 = super::AUTO_TAIL_MAX_S;
 
 /// `x` cut down to the beats `a..b` of the timeline (both inside it), the way the playlist's
 /// slice tool cuts a clip: the content stays where it plays, a fade at a cut edge goes.

@@ -1292,6 +1292,7 @@ async fn export_audio(
     wav_bits: Option<u32>,
     dither: Option<bool>,
     wrap_tail: Option<bool>,
+    auto_tail: Option<bool>,
 ) -> R<Value> {
     let fmt = actions::ExportFormat::parse(format.as_deref(), mp3_kbps, wav_bits, dither.unwrap_or(false))?;
     let wrap = wrap_tail.unwrap_or(false);
@@ -1300,12 +1301,16 @@ async fn export_audio(
     if !(sample_rate == 44_100 || sample_rate == 48_000) {
         return Err("sample rate must be 44100 or 48000".into());
     }
+    let auto_tail = auto_tail.unwrap_or(false);
+    if auto_tail && wrap {
+        return Err("an automatic tail and a wrapped one exclude each other".into());
+    }
     if !(tail == 0.0 || tail == 2.0 || tail == 8.0) {
         return Err("tail must be 0, 2 or 8 seconds".into());
     }
     let st = app.engine.state();
     let (from, to) = export_span(&st.project, use_loop, wrap, pattern)?;
-    let bounce = actions::Bounce { from, to, tail, rate: sample_rate, wrap, pattern };
+    let bounce = actions::Bounce { from, to, tail, rate: sample_rate, wrap, auto_tail, pattern };
     let suggested = st
         .path
         .as_deref()
@@ -1367,6 +1372,7 @@ async fn export_stems(
     wav_bits: Option<u32>,
     dither: Option<bool>,
     wrap_tail: Option<bool>,
+    auto_tail: Option<bool>,
 ) -> R<Value> {
     let fmt = actions::ExportFormat::parse(format.as_deref(), mp3_kbps, wav_bits, dither.unwrap_or(false))?;
     let wrap = wrap_tail.unwrap_or(false);
@@ -1374,12 +1380,16 @@ async fn export_stems(
     if !(sample_rate == 44_100 || sample_rate == 48_000) {
         return Err("sample rate must be 44100 or 48000".into());
     }
+    let auto_tail = auto_tail.unwrap_or(false);
+    if auto_tail && wrap {
+        return Err("an automatic tail and a wrapped one exclude each other".into());
+    }
     if !(tail == 0.0 || tail == 2.0 || tail == 8.0) {
         return Err("tail must be 0, 2 or 8 seconds".into());
     }
     let project = app.engine.project();
     let (from, to) = export_span(&project, use_loop, wrap, pattern)?;
-    let bounce = actions::Bounce { from, to, tail, rate: sample_rate, wrap, pattern };
+    let bounce = actions::Bounce { from, to, tail, rate: sample_rate, wrap, auto_tail, pattern };
     let Some(dir) = handle.dialog().file().blocking_pick_folder().and_then(|p| p.into_path().ok()) else {
         return Ok(json!({ "cancelled": true }));
     };

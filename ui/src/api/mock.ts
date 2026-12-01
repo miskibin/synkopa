@@ -148,6 +148,13 @@ const mockVst3 = (name: string, vendor: string, category: string): PluginInfo =>
 /** The VST3 instruments the mock's scan finds: name, vendor, category. */
 const MOCK_INSTRUMENTS: [string, string, string][] = [['Serum', 'Xfer Records', 'Instrument|Synth'], ['Analog Lab V', 'Arturia', 'Instrument|Synth'], ['Kontakt 7', 'Native Instruments', 'Instrument|Sampler'], ['Vital', 'Vital Audio', 'Instrument|Synth']];
 
+/** The tail a mock export keeps: none when wrapped; an automatic one ends at once (the mock
+ *  renders no effects or releases, so nothing rings on after the end, as in the engine's dry song). */
+function mockTail(opts: ExportAudioOptions): number {
+  if (opts.format !== 'mp3' && 'wrapTail' in opts && opts.wrapTail) return 0;
+  return opts.autoTail ? 0 : opts.tail;
+}
+
 export class MockBackend implements Backend {
   readonly isMock = true;
   /** No window chrome in a browser; `?chrome` previews the custom title bar with inert buttons. */
@@ -2488,7 +2495,7 @@ export class MockBackend implements Backend {
     this.exportAbort = false;
     this.checkExportRange(opts);
     const { from, to } = exportRange(this.p, opts.useLoop, opts.pattern);
-    const tail = opts.format !== 'mp3' && opts.wrapTail ? 0 : opts.tail;
+    const tail = mockTail(opts);
     // a pattern bounce plays at one constant tempo (the base BPM, like PAT mode)
     const secs = exportSeconds(from, to, this.p.bpm, tail, opts.pattern != null ? undefined : this.p.tempoPoints);
     const name = (this.path ? this.path.replace(/\.(synkopa|wave)$/i, '') : 'C:\\Users\\michal\\Music\\Song') + (opts.format === 'mp3' ? '.mp3' : opts.format === 'flac' ? '.flac' : '.wav');
@@ -2501,6 +2508,7 @@ export class MockBackend implements Backend {
       fromBeat: from,
       toBeat: to,
       tail,
+      ...(opts.autoTail ? { autoTail: true, tailLimited: false } : {}),
       stats: {
         seconds: secs,
         sampleRate: opts.sampleRate,
@@ -2518,7 +2526,7 @@ export class MockBackend implements Backend {
     this.checkExportRange(opts);
     const { from, to } = exportRange(this.p, opts.useLoop, opts.pattern);
     const format = opts.format ?? 'wav';
-    const tail = opts.format !== 'mp3' && opts.wrapTail ? 0 : opts.tail;
+    const tail = mockTail(opts);
     // a pattern bounce plays at one constant tempo (the base BPM, like PAT mode)
     const secs = exportSeconds(from, to, this.p.bpm, tail, opts.pattern != null ? undefined : this.p.tempoPoints);
     const jobs = [
@@ -2537,7 +2545,7 @@ export class MockBackend implements Backend {
     }
     this.emit('export-progress', { done: jobs.length, total: jobs.length, name: '', stage: 'done', frac: 1, beat: to, peak: 0, wave: [] });
     const dir = this.path ? this.path.replace(/[\\/][^\\/]*$/, '') : 'C:\\Users\\michal\\Music';
-    return { dir, fromBeat: from, toBeat: to, tail, format, files, skipped: [] };
+    return { dir, fromBeat: from, toBeat: to, tail, format, files, skipped: [], ...(opts.autoTail ? { autoTail: true, tailLimited: false } : {}) };
   }
   async exportCancel() { this.exportAbort = true; }
   /** The checks of lib.rs `export_span`: a pattern export names a pattern that exists and has no wrapped tail. */
@@ -2549,6 +2557,7 @@ export class MockBackend implements Backend {
     }
     const wrap = 'wrapTail' in opts && (opts as { wrapTail?: boolean }).wrapTail === true;
     if (fmt !== 'wav' && wrap) throw new Error('wrap tail requires WAV export');
+    if (wrap && opts.autoTail) throw new Error('an automatic tail and a wrapped one exclude each other');
     if (opts.pattern == null) return;
     if (fmt !== 'mp3' && wrap) throw new Error('wrap tail is for a loop of the song, not a pattern export');
     if (!this.p.patterns.some(x => x.id === opts.pattern)) throw new Error('that pattern no longer exists');

@@ -149,13 +149,14 @@ TRANSPORT  (running app only)
   play [--from BEAT] | stop
 
 FILES
-  render --out file.wav|.flac|.mp3 [--from B --to B --tail SEC --rate HZ --format wav|flac|mp3 --kbps 128|192|256|320]
+  render --out file.wav|.flac|.mp3 [--from B --to B --tail SEC|auto --rate HZ --format wav|flac|mp3 --kbps 128|192|256|320]
                                            bounce offline (.flac/.mp3 chosen by the extension); prints level stats
-  render --stems --out FOLDER [--no-master] [--from B --to B --tail SEC --rate HZ --format wav|flac|mp3 --kbps 128|192|256|320]
+  render --stems --out FOLDER [--no-master] [--from B --to B --tail SEC|auto --rate HZ --format wav|flac|mp3 --kbps 128|192|256|320]
                                            one file per mixer insert with sound, plus the optional master mix
   WAV options: --wav-bits 16|24|32 (default 32-bit float); --dither (16/24-bit PCM only)
                --wrap-tail (carry effects into the start of the loop)
   FLAC options: --wav-bits 16|24 (default 24); --dither (16/24-bit only); no --wrap-tail
+  --tail auto: keep the tail until the last reverb or delay fades below -90 dBFS (at most 30 s)
   --pattern P: render pattern P alone, as PAT mode plays it (an empty Playlist is fine)
   save [--path FILE] | open <FILE>          (app; with -p the file is saved for you, --save-as copies)
   export-project --out FILE.zip            package the project and its audio sources for sharing
@@ -1202,7 +1203,11 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                 json!({
                     "out": out,
                     "from": a.num("from").map_err(u)?, "to": a.num("to").map_err(u)?,
-                    "tail": a.num("tail").map_err(u)?, "rate": a.num("rate").map_err(u)?,
+                    "tail": match a.get("tail") {
+                        Some("auto") => json!("auto"),
+                        _ => json!(a.num("tail").map_err(u)?),
+                    },
+                    "rate": a.num("rate").map_err(u)?,
                     "format": a.get("format"), "mp3Kbps": a.num("kbps").map_err(u)?,
                     "wavBits": wav_bits, "dither": a.has("dither"), "wrapTail": a.has("wrap-tail"),
                     "stems": a.has("stems"), "master": !a.has("no-master"),
