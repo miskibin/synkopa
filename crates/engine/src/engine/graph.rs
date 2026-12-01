@@ -524,6 +524,10 @@ fn build_patterns(
             }
         })
         .collect();
+    // what the channels' functions need, once for every pattern (see `chanfunc`)
+    let funcs: Vec<_> = p.channels.iter().map(|c| c.func).collect();
+    let glides: Vec<bool> = chans.iter().map(|c| crate::chanfunc::can_glide(c.kind)).collect();
+    let ids: Vec<Id> = p.channels.iter().map(|c| c.id).collect();
     let pats = p
         .patterns
         .iter()
@@ -589,9 +593,6 @@ fn build_patterns(
                 n.beat = (step + swing_offset(step, swing)) as f64 / 4.0;
             }
             // the channels' key ranges, arpeggios, echoes and mono (see `chanfunc`)
-            let funcs: Vec<_> = p.channels.iter().map(|c| c.func).collect();
-            let glides: Vec<bool> = chans.iter().map(|c| crate::chanfunc::can_glide(c.kind)).collect();
-            let ids: Vec<Id> = p.channels.iter().map(|c| c.id).collect();
             let mut notes = crate::chanfunc::apply(notes, &funcs, &glides, &ids, pt.len);
             let tail = notes.iter().map(|n| n.beat - n.origin).fold(0.0, f64::max);
             // in time order: the audio thread resolves the slides of one block in this order, and

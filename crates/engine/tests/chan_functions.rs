@@ -476,3 +476,50 @@ fn key_range_also_bounds_the_arpeggio_octaves() {
     let keys: Vec<u8> = run(long, f, false, 4.0).iter().map(|n| n.key).collect();
     assert_eq!(keys, vec![60, 67, 72, 60, 67, 72]);
 }
+
+#[test]
+fn a_note_added_to_a_held_chord_joins_on_the_next_grid_step() {
+    // 1/16 steps; a third note comes in at beat 0.3 while the chord sounds
+    let out = run(vec![n(0.0, 2.0, 60, 1.0), n(0.0, 2.0, 64, 1.0), n(0.3, 1.7, 67, 1.0)], arp(1, 6, 1, 0.5), false, 4.0);
+    for nt in &out {
+        let steps = nt.beat / 0.25;
+        assert!((steps - steps.round()).abs() < 1e-9, "a step off the grid at {}", nt.beat);
+    }
+    assert!(out.iter().any(|nt| nt.key == 67), "the added note plays from the next step");
+}
+
+#[test]
+fn mono_at_a_loop_cuts_echoes_that_would_sound_into_the_next_pass() {
+    let f = ChanFunc { mono: true, echo: Echo { on: true, times: 3, rate: 4, fade: 0.8 }, ..ChanFunc::default() };
+    let out = run(vec![n(0.0, 0.5, 60, 1.0), n(3.0, 0.5, 64, 1.0)], f, false, 4.0);
+    // the next pass starts at 4: nothing of this pass sounds from there on
+    assert!(out.iter().all(|nt| nt.beat < 4.0 && nt.beat + nt.len <= 4.0 + 1e-9), "{:?}", seq(&out));
+}
+
+#[test]
+fn live_mono_echo_never_leaves_a_note_ringing() {
+    // 120 BPM: 1/8 echoes every quarter second, while the key is still held
+    let f = ChanFunc { mono: true, echo: Echo { on: true, times: 2, rate: 5, fade: 0.8 }, ..ChanFunc::default() };
+    let (e, mut rt) = live("live-mono-echo", f);
+    e.midi_event(on(60));
+    run_rt(&mut rt, secs(0.6));
+    e.midi_event(off(60));
+    run_rt(&mut rt, secs(1.0));
+    assert!(peak(&run_rt(&mut rt, secs(0.2)), 0.0, 0.2) < 1e-4, "a note still rings after the key and its echoes");
+}
+
+#[test]
+fn live_mono_returns_to_the_key_still_held() {
+    let (e, mut rt) = live("live-mono-back", ChanFunc { mono: true, ..ChanFunc::default() });
+    e.midi_event(on(60));
+    run_rt(&mut rt, secs(0.2));
+    e.midi_event(on(67));
+    run_rt(&mut rt, secs(0.2));
+    // the newer key up: the first one, still held, sounds again
+    e.midi_event(off(67));
+    let x = run_rt(&mut rt, secs(0.3));
+    assert!(near(hz(&x, 0.05, 0.3), key_hz(60)), "{}", hz(&x, 0.05, 0.3));
+    e.midi_event(off(60));
+    run_rt(&mut rt, secs(0.1));
+    assert!(peak(&run_rt(&mut rt, secs(0.1)), 0.0, 0.1) < 1e-4);
+}

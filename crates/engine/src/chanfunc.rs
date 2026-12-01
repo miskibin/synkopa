@@ -111,9 +111,13 @@ fn arpeggiate(src: &[NoteRt], f: &ChanFunc, seed: Id, len: f64) -> Vec<NoteRt> {
             i = 0;
             continue;
         }
-        // a chord after silence starts the walk over; one that follows without a gap goes on
+        // a chord after silence starts the walk over (and steps at once); a note added to a
+        // sounding chord joins it on the next grid step, as the live arpeggio does
+        let on_grid = ((t / step).round() * step - t).abs() < EPS;
         if held_at(t - 10.0 * EPS).next().is_none() {
             i = 0;
+        } else if !on_grid {
+            continue;
         }
         chord(src, &held_at(t).collect::<Vec<_>>(), a.range, &mut seq);
         let Some(pick) = pick(a.mode, seq.len(), i, || splitmix(seed ^ ((t / step * 16.0).round() as i64 as u64).rotate_left(17) ^ i))
@@ -216,11 +220,15 @@ fn mono(mut src: Vec<NoteRt>, f: &ChanFunc, glide: bool, len: f64) -> Vec<NoteRt
         }
         cur = Some(j);
     }
-    // a loop: the last note stops where the next pass's first one starts
-    if let (Some(c), Some(first)) = (cur, src.iter().find(|n| !n.slide).map(|n| n.beat)) {
+    // a loop: nothing of this pass sounds into the next pass's first note (an echo that rings
+    // past the end, the last note) — one note at a time across the seam too
+    if let (Some(_), Some(first)) = (cur, src.iter().find(|n| !n.slide).map(|n| n.beat)) {
         let next = first + len;
-        if src[c].beat + src[c].len > next + EPS && next > src[c].beat + EPS {
-            cut(&mut src[c], next);
+        src.retain(|n| n.beat < next - EPS);
+        for n in src.iter_mut() {
+            if n.beat + n.len > next + EPS {
+                cut(n, next);
+            }
         }
     }
     src
@@ -413,7 +421,13 @@ impl Live {
         let echo_step = (step_beats(f.echo.rate) / bps.max(1e-12)) as u32;
         let known = len.map_or(0, |l| ((l * o.sr) as u32).max(1));
         if let Some(l) = len {
-            // an audition: a note of known length (mono stops what sounds, see `play`)
+            // an audition: a note of known length (mono stops what sounds, see `play`); the
+            // live key that sounded is let go too, or its note would ring on unowned
+            if f.mono {
+                if let Some(v) = s.voice.take() {
+                    release(o, chans, ch, v);
+                }
+            }
             crate::rt::play(o.voices, o.synths, o.plugs, ch, idx, dest, 0, NoteEnd::Release(l), key, vel, 1.0, 0.0, o.sr);
             s.voice = None;
             s.sounding = None;
@@ -474,10 +488,37 @@ impl Live {
             Some(c) if c.func.arp.mode != 0 => {}
             Some(c) if c.func.mono || s.voice.is_some() => {
                 if s.sounding == Some(key) {
-                    if let Some(v) = s.voice.take() {
-                        release(o, chans, c, v);
+                    // the newest key still held (not an audition) takes over, as on a monosynth
+                    let back = s.held[..s.n].iter().rev().find(|h| h.until == u64::MAX).map(|h| (h.key, h.vel));
+                    let idx = chans.iter().position(|x| x.id == chan);
+                    match (back, idx) {
+                        (Some((k, _)), Some(_)) if c.func.mono && c.func.glide > 0.0 && can_glide(c.kind) && s.voice.is_some() => {
+                            let samples = (c.func.glide / 1000.0 * o.sr) as u32;
+                            match c.kind {
+                                VoiceKind::Synth => {
+                                    if let Some(x) = o.synths.get(c.id) {
+                                        x.slide(0, k, samples);
+                                    }
+                                }
+                                _ => o.voices.slide(c.id, 0, k, samples),
+                            }
+                            s.sounding = Some(k);
+                        }
+                        (Some((k, v)), Some(i)) if c.func.mono => {
+                            if let Some(old) = s.voice.take() {
+                                release(o, chans, c, old);
+                            }
+                            key_on(o, c, i, s.dest, k, v);
+                            s.voice = Some(k);
+                            s.sounding = Some(k);
+                        }
+                        _ => {
+                            if let Some(v) = s.voice.take() {
+                                release(o, chans, c, v);
+                            }
+                            s.sounding = None;
+                        }
                     }
-                    s.sounding = None;
                 }
             }
             Some(c) if h.until == u64::MAX => release(o, chans, c, key),
@@ -580,7 +621,10 @@ impl Live {
                     }) {
                         let (key, vel) = seq[p];
                         if f.mono {
-                            s.voice = None;
+                            if let Some(v) = s.voice.take() {
+                                release(o, chans, ch, v);
+                            }
+                            s.sounding = None;
                         }
                         crate::rt::play(
                             o.voices,
@@ -632,7 +676,10 @@ impl Live {
                 let delay = e.at.saturating_sub(clock) as u32;
                 let len = if e.len > 0 { e.len } else { e.step.max(1) };
                 if f.mono {
-                    s.voice = None;
+                    if let Some(v) = s.voice.take() {
+                        release(o, chans, ch, v);
+                    }
+                    s.sounding = None;
                 }
                 crate::rt::play(
                     o.voices,

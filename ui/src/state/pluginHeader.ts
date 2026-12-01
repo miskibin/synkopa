@@ -20,7 +20,7 @@ import { closeEditor, editorOpen, editorsHere, knownWithoutEditor, openEditors, 
 import { insertAfterDrag, insertBoxLabel, insertChoiceMenu, pickFreeInsert, type InsertChoice } from '../ui/InsertPicker';
 import { followInsert, showInsert } from './mixView';
 import { setWin, win } from './winOrder';
-import { say, setU } from './ui';
+import { closeMenu, say, setU } from './ui';
 import { fxName, fxOp } from './actions';
 
 /** The mixer box of a plugin channel: the same choice as its window's header box. */
@@ -95,7 +95,9 @@ const boxDrags = new Map<Id, { g: Gesture; from: Id | null; cur: Id | null; choi
 /** A click's insert list waits a moment for a possible double-click (`insertShow`). */
 let menuTimer: ReturnType<typeof setTimeout> | null = null;
 /** How long the list waits for the second click. */
-export const MENU_DELAY = 250;
+// as long as the native header's double-click window (plugin-windows `service.rs`), so a slower
+// double-click never opens the list as well
+export const MENU_DELAY = 450;
 
 const routedName = (p: InsertChoice, id: Id | null) => { const m = id == null ? undefined : S.project.inserts.find(x => x.id === id); return m ? insName(m) : p.nullLabel ?? ''; };
 function routed(p: InsertChoice, id: Id | null) {
@@ -169,6 +171,7 @@ export function onPluginChan(e: PluginChan) {
     }
     case 'insertShow': {
       if (menuTimer) { clearTimeout(menuTimer); menuTimer = null; }
+      closeMenu();
       const c = chanById(e.id);
       if (!c) return;
       const p = chanChoice(c);
@@ -270,6 +273,10 @@ export async function flipToSettings(id: Id, open: (id: Id) => void) {
 
 /** The settings window's Plugin button: the plugin window again, where the settings window is (`close` closes it). */
 export async function flipToPlugin(id: Id, close: () => void) {
+  // the zoom measured now: the settings window may have been opened from the Channel Rack, not the gear
+  const r = editorOpen(id) ? await be().pluginEditorRect(id).catch(() => null) : null;
+  if (r && r.view.w > 0) zoom = window.innerWidth / r.view.w;
+  else zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom')) || 1;
   const w = win();
   const at = w?.id === id ? { x: w.x / zoom, y: w.y / zoom } : undefined;
   unflip(id);
