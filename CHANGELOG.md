@@ -9,7 +9,8 @@ shown in the app after an update and is published as the release notes (see
 ### Added
 
 - **Help → About Synkopa.** Shows the version you are running, when it was released, your
-  system and the licence, with links to the user guide and this version's release notes.
+  system and the licence, with links to the user guide, this version's release notes and the
+  source code on GitHub.
   **Copy version info** puts the version, release date and system on the clipboard for a bug
   report.
 - **Piano roll on double-click (option).** Turn on **Settings → Editing → Piano roll on

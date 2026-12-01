@@ -56,14 +56,27 @@ describe('About Synkopa', () => {
     expect(screen.getByRole('button', { name: t('a.about.copied') })).toBeTruthy();
   });
 
-  it('opens the user guide and the release of this version', async () => {
+  it('opens the user guide, the release of this version and the source code', async () => {
     const docs = vi.spyOn(mock, 'openDocs').mockResolvedValue();
     const notes = vi.spyOn(mock, 'openReleasePage').mockResolvedValue();
+    const source = vi.spyOn(mock, 'openSourceCode').mockResolvedValue();
     await open();
     fireEvent.click(screen.getByRole('button', { name: t('a.mn.docs') }));
     fireEvent.click(screen.getByRole('button', { name: t('a.about.notes') }));
+    fireEvent.click(screen.getByRole('button', { name: t('a.about.source') }));
     expect(docs).toHaveBeenCalledOnce();
     expect(notes).toHaveBeenCalledWith(MOCK_START);
+    expect(source).toHaveBeenCalledOnce();
+  });
+
+  it('says so when the source code page cannot be opened', async () => {
+    vi.spyOn(mock, 'openSourceCode').mockRejectedValue(new Error('no browser'));
+    const notice = await import('../state/notice');
+    const said = vi.spyOn(notice, 'notify');
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: t('a.about.source') }));
+    await breathe();
+    expect(said).toHaveBeenCalledWith(t('a.about.sourceFailed', { error: 'Error: no browser' }));
   });
 
   it('focuses Close, and Esc, Close, × and a press outside each close it', async () => {

@@ -1,5 +1,5 @@
-// Help ▸ About Synkopa: the running version, its release date, the licence, the user guide and the
-// release notes, and "Copy version info" for a bug report.
+// Help ▸ About Synkopa: the running version, its release date, the licence, the user guide, the
+// release notes and the source code, and "Copy version info" for a bug report.
 import { Show } from 'solid-js';
 import { be } from '../api/backend';
 import { LICENSE_NAME, osName, versionInfoText, type AboutInfo } from '../lib/about';
@@ -56,6 +56,8 @@ function AboutDialog() {
   const openDocs = () => void be().openDocs().catch(e => notify(t('a.mn.docsFailed', { error: String(e) })));
   const openNotes = () => void be().openReleasePage(version() ?? null).catch(e => notify(t('a.about.notesFailed', { error: String(e) })));
 
+  const openSource = () => void be().openSourceCode().catch(e => notify(t('a.about.sourceFailed', { error: String(e) })));
+
   return (
     <div class="overlay" onPointerDown={closeAbout}>
       <div class="dialog dlgsm aboutdlg" aria-label={t('a.about.title')} ref={el => modal(el, { close: closeAbout })} onPointerDown={e => e.stopPropagation()}>
@@ -73,6 +75,7 @@ function AboutDialog() {
         <div class="aboutlinks">
           <button class="linkbtn" title={t('a.about.docsTip')} onClick={openDocs}>{t('a.mn.docs')}</button>
           <button class="linkbtn" title={t('a.about.notesTip')} disabled={version() === undefined} onClick={openNotes}>{t('a.about.notes')}</button>
+          <button class="linkbtn" title={t('a.about.sourceTip')} onClick={openSource}>{t('a.about.source')}</button>
         </div>
         <div class="dlgfoot">
           <button class="smallbtn aboutcopy" title={t('a.about.copyTip')} disabled={version() === undefined} onClick={() => void copy()}>
