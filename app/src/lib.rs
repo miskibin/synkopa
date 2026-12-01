@@ -28,6 +28,7 @@ mod plugin_folders;
 #[cfg(target_os = "linux")]
 mod plugin_loop;
 pub mod plugin_probe;
+mod plugin_snapshot;
 mod plugins;
 mod project_launch;
 mod recovery;
@@ -1338,6 +1339,12 @@ async fn export_cancel(app: St<'_>) -> R<()> {
 // ---------------------------------------------------------------- plugins
 
 #[tauri::command]
+async fn plugin_thumbnail(app: St<'_>, path: String, cid: String) -> R<Option<String>> {
+    let plugins = app.plugins.clone();
+    tauri::async_runtime::spawn_blocking(move || plugins.thumbnail(&path, &cid)).await.map_err(es)
+}
+
+#[tauri::command]
 async fn plugin_search_folders(path: Option<std::path::PathBuf>, remove: Option<bool>) -> R<plugin_folders::Folders> {
     tauri::async_runtime::spawn_blocking(move || plugin_folders::folders(path, remove.unwrap_or(false))).await.map_err(es)?
 }
@@ -1743,6 +1750,7 @@ pub fn run(project_arg: Option<&str>) {
             export_cancel,
             plugin_scan,
             plugin_search_folders,
+            plugin_thumbnail,
             plugin_add,
             plugin_editor,
             plugin_editor_open,

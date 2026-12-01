@@ -56,6 +56,14 @@ test('Plugin settings remember an extra search folder across tab switches and re
   const plugins = dialog.getByRole('tab', { name: 'Plugins', exact: true });
   await plugins.click();
   const find = dialog.getByRole('button', { name: 'Find installed plugins' });
+  const search = dialog.getByRole('searchbox');
+  await search.fill('Xfer');
+  await expect(dialog.getByText('Serum', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Pro-Q 3', { exact: true })).toHaveCount(0);
+  await search.fill('not-a-plugin-name');
+  await expect(dialog.getByRole('status')).toHaveText('No matching plugins.');
+  await search.fill('');
+  await expect(dialog.getByText('Pro-Q 3', { exact: true })).toBeVisible();
   await find.click();
   await expect(find).toBeEnabled();
   await dialog.getByText('VST3 search folders').click();

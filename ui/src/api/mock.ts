@@ -2441,6 +2441,7 @@ export class MockBackend implements Backend {
 
   // ---------- hosted plugins ----------
   private customPluginFolders = new Set<string>();
+  async pluginThumbnail(_path: string, _cid: string) { return null; }
   async pluginSearchFolders(path?: string, remove = false) {
     const standard = ['/usr/lib/vst3', '/usr/local/lib/vst3'];
     if (path && remove) this.customPluginFolders.delete(path);

@@ -403,6 +403,17 @@ impl Plugins {
         r
     }
 
+    pub fn thumbnail(&self, path: &str, cid: &str) -> Option<String> {
+        let listed =
+            self.known.lock().as_ref().is_some_and(|s| {
+                s.plugins.iter().chain(&s.instruments).any(|p| p.format == PluginRef::VST3 && p.path == path && p.cid == cid)
+            });
+        if !listed {
+            return None;
+        }
+        crate::plugin_snapshot::thumbnail(std::path::Path::new(path), cid)
+    }
+
     /// A scanned effect: from the last scan, else a scan that opens nothing new.
     pub fn info(&self, format: &str, path: &str, cid: &str) -> Option<ScanEntry> {
         self.find(format, path, cid, |r| &r.plugins)

@@ -1,23 +1,62 @@
-import { For, Show } from 'solid-js';
+import { createMemo, For, Show } from 'solid-js';
 import { be } from '../api/backend';
 import { PLUGIN_FORMAT_LABEL, type PluginFolders, type PluginInfo } from '../api/types';
 import { t } from '../lib/i18n';
-import { createSignal, onMount } from '../lib/reactive';
+import { createSignal, onCleanup, onMount } from '../lib/reactive';
 import { pluginScan, requestPluginScan } from '../state/pluginScan';
-import { SettingsHeading } from './SettingsHeading';
+import { FXMETA, Icon } from '../ui/icons';
+import { InstIcon } from '../ui/instIcons';
 
-function PluginGroup(p: { title: string; icon: 'midi' | 'perf'; items: PluginInfo[] }) {
+const thumbs = new WeakMap<PluginInfo, Promise<string | null>>();
+const effectIcons = { eq: FXMETA.eq, dynamics: FXMETA.comp, delay: FXMETA.delay, reverb: FXMETA.reverb,
+  distortion: FXMETA.sat, filter: FXMETA.filter, modulation: FXMETA.chorus } as const;
+
+function PluginArt(p: { item: PluginInfo; instrument: boolean }) {
+  const [image, setImage] = createSignal<string | null>(null);
+  const category = () => p.item.category.toLowerCase().split('|');
+  const effect = () => Object.entries(effectIcons).find(([key]) => category().includes(key))?.[1] ?? FXMETA.plugin;
+  let tile!: HTMLSpanElement;
+  onMount(() => {
+    if (p.item.format !== 'vst3' || typeof IntersectionObserver === 'undefined') return;
+    let active = true;
+    const obs = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      obs.disconnect();
+      const request = thumbs.get(p.item) ?? be().pluginThumbnail(p.item.path, p.item.cid).catch(() => null);
+      thumbs.set(p.item, request);
+      void request.then(src => { if (active) setImage(src); });
+    }, { root: tile.closest('.setpane') });
+    obs.observe(tile);
+    onCleanup(() => { active = false; obs.disconnect(); });
+  });
+  return <span ref={tile} class="plugin-art" aria-hidden="true" style={{ color: p.instrument ? 'var(--blue-hi)' : effect().color }}>
+    <Show when={image()} fallback={<Show when={p.instrument} fallback={<Icon d={effect().icon} size={22} />}>
+      <InstIcon id={category().includes('sampler') ? 'sample' : 'synth'} size={21} />
+    </Show>}>{src => <img src={src()} alt="" onError={() => setImage(null)} />}</Show>
+  </span>;
+}
+
+function PluginGroup(p: { title: string; destination: string; instrument?: boolean; items: PluginInfo[] }) {
   return <Show when={p.items.length}>
-    <SettingsHeading icon={p.icon} label={p.title} />
-    <ul class="plugin-inventory"><For each={p.items}>{item => <li>
-      <div><span>{item.name}</span><small>{item.vendor}</small>
+    <h3 class="sechd plugin-heading">{p.title} <small>{p.items.length}</small><span>{p.destination}</span></h3>
+    <ul class="plugin-inventory plugin-results"><For each={p.items}>{item => <li>
+      <PluginArt item={item} instrument={!!p.instrument} />
+      <div class="plugin-name"><span>{item.name}</span><small>{item.vendor}</small>
         <Show when={item.unsupported}><small class="warn">{item.unsupported}</small></Show>
-      </div><span class="note">{PLUGIN_FORMAT_LABEL[item.format]}</span>
+      </div><span class="plugin-format">{PLUGIN_FORMAT_LABEL[item.format]}</span>
     </li>}</For></ul>
   </Show>;
 }
 
 export function PluginSettings() {
+  const [query, setQuery] = createSignal('');
+  const matching = (items: PluginInfo[]) => {
+    const term = query().trim().toLowerCase();
+    return items.filter(p => [p.name, p.vendor, p.format, p.category].some(v => v.toLowerCase().includes(term)))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.vendor.localeCompare(b.vendor));
+  };
+  const instruments = createMemo(() => matching(pluginScan()?.instruments ?? []));
+  const effects = createMemo(() => matching(pluginScan()?.plugins ?? []));
   const [folders, setFolders] = createSignal<PluginFolders | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal('');
@@ -46,8 +85,12 @@ export function PluginSettings() {
       </Show>
     }>{f => <Show when={f().supported} fallback={<p class="note">{t('d.ps.unsupported')}</p>}>
       <div class="plugin-scan-actions">
-        <button class="smallbtn primary" disabled={busy()} onClick={() => run(async () => { await requestPluginScan(true); })}>{t('d.ps.find')}</button>
-        <span class="note" role="status">{busy() ? t('d.set.scanning') : pluginScan() ? t('d.ps.counts', { i: pluginScan()?.instruments?.length ?? 0, e: pluginScan()?.plugins.length ?? 0 }) : ''}</span>
+        <label class="plugin-search"><Icon d="M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0z" size={15} />
+          <input type="search" aria-label={t('d.ps.search')} placeholder={t('d.ps.search')} value={query()} onInput={e => setQuery(e.currentTarget.value)} />
+        </label>
+        <button class="smallbtn" aria-label={t('d.ps.find')} disabled={busy()} onClick={() => run(async () => { await requestPluginScan(true); })}>
+          <Icon d="M20 5v5h-5 M20 10a8 8 0 1 0-1 7" size={14} />{busy() ? t('d.set.scanning') : t('d.ps.find')}
+        </button>
       </div>
       <details class="plugin-folders"><summary>{t('d.ps.folders')}</summary>
         <ul class="plugin-inventory"><For each={f().standard}>{path => <li>{path}</li>}</For>
@@ -58,8 +101,9 @@ export function PluginSettings() {
       <Show when={pluginScan()}>{s => <>
         <For each={Object.entries(s().unavailable)}>{entry => <p class="note warn">{entry[0].toUpperCase()} · {entry[1]}</p>}</For>
         <Show when={!error() && !busy() && !s().plugins.length && !s().instruments?.length}><p class="note">{t('d.ps.empty')}</p></Show>
-        <PluginGroup icon="midi" title={t('d.ps.instruments')} items={s().instruments ?? []} />
-        <PluginGroup icon="perf" title={t('d.ps.effects')} items={s().plugins} />
+        <Show when={query().trim() && !instruments().length && !effects().length && (s().plugins.length || s().instruments?.length)}><p class="note" role="status">{t('d.ps.noMatch')}</p></Show>
+        <PluginGroup instrument destination={t('d.ps.rack')} title={t('d.ps.instruments')} items={instruments()} />
+        <PluginGroup destination={t('d.ps.mixer')} title={t('d.ps.effects')} items={effects()} />
       </>}</Show>
     </Show>}</Show>
   </>;

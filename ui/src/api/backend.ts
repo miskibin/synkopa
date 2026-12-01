@@ -275,6 +275,7 @@ export interface Backend {
   /** Abort an in-flight `exportAudio` / `exportStems` before a file is written. */
   exportCancel(): Promise<void>;
   /** Installed effects of every hosted format (VST3; LV2 on Linux). A cold `rescan` is slow. */
+  pluginThumbnail(path: string, cid: string): Promise<string | null>;
   pluginSearchFolders(path?: string, remove?: boolean): Promise<PluginFolders>;
   pluginScan(rescan: boolean): Promise<PluginScan>;
   /** A plugin's own window (VST3; LV2 with an X11 interface on Linux) under Synkopa's header showing `label`. Rejects with
@@ -563,6 +564,7 @@ export function tauriBackend(): Backend {
     exportAudio: opts => invoke('export_audio', { ...opts }),
     exportStems: opts => invoke('export_stems', { ...opts }),
     exportCancel: () => invoke('export_cancel'),
+    pluginThumbnail: (path, cid) => invoke('plugin_thumbnail', { path, cid }),
     pluginSearchFolders: (path, remove) => invoke('plugin_search_folders', { path: path ?? null, remove: remove ?? false }),
     pluginScan: rescan => invoke('plugin_scan', { rescan }),
     pluginEditor: (fxId, open, label, pinned) => invoke('plugin_editor', { fxId, open, title: label?.title, subtitle: label?.subtitle, pinned }),
