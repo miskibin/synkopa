@@ -606,7 +606,7 @@ pub fn make_unique(app: &dyn Host, ids: &[u64]) -> R<Value> {
 }
 
 /// A sampler channel at `index` of the Channel Rack (default: the end) playing exactly what audio
-/// clip `clip` plays: its part of the file, at its pitch and speed (one undo step). A stretched,
+/// clip `clip` plays: its part of the file, at its pitch, speed, gain and pan (one undo step). A stretched,
 /// warped or pitched clip's part is rendered into a new file first.
 pub fn sampler_from_clip(app: &dyn Host, clip: u64, index: Option<usize>) -> R<Value> {
     let e = app.engine();
@@ -614,6 +614,8 @@ pub fn sampler_from_clip(app: &dyn Host, clip: u64, index: Option<usize>) -> R<V
     let id = e.project().next_id;
     let mut ch = wave_engine::Channel::sampler(id, &s.name, &s.color, s.source_id);
     ch.root = s.root;
+    // the clip's gain and pan: the channel plays as loud and as placed as the clip did
+    (ch.vol, ch.pan) = (s.vol, s.pan);
     if let wave_engine::ChannelSrc::Sample { sampler, .. } = &mut ch.src {
         *sampler = s.sampler;
     }

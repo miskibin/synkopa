@@ -12,7 +12,7 @@ import { nextChannelColor } from '../lib/color';
 import { prefs } from './prefs';
 import { be } from '../api/backend';
 import { keysInstrument } from '../lib/keysCatalog';
-import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, VOL_UNITY, type Channel, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo, type Project } from '../api/types';
+import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, tuneActive, VOL_UNITY, type Channel, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo, type Project } from '../api/types';
 import { baseName, clamp, mod } from '../lib/format';
 import { barBeatsAt, compiledSig } from '../lib/signatures';
 import { barOf, barsText, burnChannelLoop, cloneNotes, loopStepsOf, notesText, setChannelLoop, stepsOf } from '../lib/pattern';
@@ -757,7 +757,7 @@ export async function samplerFromClip(clipId: Id, index?: number) {
   if (!c || c.kind !== 'audio') return;
   const name = S.project.sources.find(s => s.id === c.ref)?.name ?? '';
   // a stretched or pitched clip is rendered first: that can take a moment on a long clip
-  const renders = ((c.stretch ?? 1) !== 1 && !c.resample) || (c.pitch ?? 0) !== 0 || (!!c.warp?.length && !c.resample) || !!c.tune;
+  const renders = ((c.stretch ?? 1) !== 1 && !c.resample) || (c.pitch ?? 0) !== 0 || (!!c.warp?.length && !c.resample) || tuneActive(c.tune);
   if (renders) say(t('b.st.clipSamplerBusy', { name }));
   try {
     const r = await enqueue(() => be().clipSample(clipId));
@@ -765,7 +765,8 @@ export async function samplerFromClip(clipId: Id, index?: number) {
     await resync();
     const src = S.project.sources.find(s => s.id === r.sourceId);
     if (!src) throw new Error("the clip's sample is missing");
-    const ch = { ...samplerChannel(allocId(), { id: r.sourceId, name: r.name, color: r.color }, r.root), sampler: r.sampler } as Channel;
+    // the clip's gain and pan: the channel plays as loud and as placed as the clip did
+    const ch = { ...samplerChannel(allocId(), { id: r.sourceId, name: r.name, color: r.color }, r.root), sampler: r.sampler, vol: r.vol, pan: r.pan } as Channel;
     commit(addChannelOps([ch], () => index), t('b.st.addSampler'));
     selectChannel(ch.id);
     say(t(r.rendered ? 'b.st.clipSamplerRendered' : 'b.st.clipSamplerSay', { name }));

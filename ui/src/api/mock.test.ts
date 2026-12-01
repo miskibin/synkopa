@@ -602,7 +602,7 @@ describe('sampler from a clip in the mock', () => {
   async function make(be: MockBackend, clipId: number, index?: number) {
     const r = await be.clipSample(clipId);
     const channelId = (await be.getState()).project.nextId;
-    const channel = { id: channelId, name: r.name, color: r.color, kind: 'sample', source: r.sourceId, sampler: r.sampler, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: r.root } as Channel;
+    const channel = { id: channelId, name: r.name, color: r.color, kind: 'sample', source: r.sourceId, sampler: r.sampler, vol: r.vol, pan: r.pan, mute: false, solo: false, insert: null, root: r.root } as Channel;
     await be.applyOps([{ op: 'putChannel', channel, ...(index != null ? { index } : {}) }]);
     return { ...r, channelId };
   }
@@ -651,5 +651,23 @@ describe('sampler from a clip in the mock', () => {
   it('refuses a pattern clip or a missing one', async () => {
     const { be } = await setup();
     await expect(be.clipSample(999_999)).rejects.toThrow(/no such clip/);
+  });
+  it("plays at the clip's gain and pan, rendering gain past the fader's top", async () => {
+    const { be, a } = await setup();
+    await be.applyOps([{ op: 'putClips', clips: [{ ...a, gain: -6, pan: -0.5 }] }]);
+    let r = await make(be, a.id);
+    let c = (await be.getState()).project.channels!.find(x => x.id === r.channelId)!;
+    expect(r.rendered).toBe(false);
+    expect(20 * Math.log10(2 * c.vol ** 3)).toBeCloseTo(-6, 2);
+    expect(c.pan).toBe(-0.5);
+    await be.applyOps([{ op: 'putClips', clips: [{ ...a, gain: 12, pan: 0 }] }]);
+    r = await make(be, a.id);
+    c = (await be.getState()).project.channels!.find(x => x.id === r.channelId)!;
+    expect([r.rendered, c.vol]).toEqual([true, 1]);
+  });
+  it('plays a clip with an empty pitch edit from its file, as the engine does', async () => {
+    const { be, a } = await setup();
+    await be.applyOps([{ op: 'putClips', clips: [{ ...a, tune: { notes: [] } }] }]);
+    expect((await make(be, a.id)).rendered).toBe(false);
   });
 });
