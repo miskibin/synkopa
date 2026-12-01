@@ -28,3 +28,58 @@
   background-position: right 10px center;
   background-repeat: no-repeat;
 }
+
+.setdlg .setmain .setph h2 {
+  font-size: 25px;
+  letter-spacing: -.025em;
+}
+
+.setdlg .setmain .sechd {
+  font-size: 16px;
+  letter-spacing: -.015em;
+}
+
+.setdlg .setsection svg {
+  color: var(--blue-hi);
+  width: 18px;
+  height: 18px;
+}
+
+@supports (appearance: base-select) {
+  .setdlg .setpane .form .sel.setlanguage,
+  .setlanguage::picker(select) {
+    appearance: base-select;
+  }
+
+  .setlanguage::picker-icon { display: none; }
+
+  .setlanguage::picker(select) {
+    margin-top: 4px;
+    padding: 3px;
+    border: 1px solid var(--line2);
+    border-radius: 6px;
+    background: var(--bg3);
+    color: var(--fg);
+    font: 500 12px var(--sans);
+  }
+
+  .setlanguage option {
+    padding: 6px 8px;
+    border-radius: 3px;
+  }
+
+  .setlanguage option:checked { background: var(--sel-bg); }
+  .setlanguage option:hover, .setlanguage option:focus { background: var(--tone2); }
+  .setlanguage option::checkmark { order: 1; margin-left: auto; }
+}
+
+@font-face {
+  font-family: "Language flags";
+  src: url("../assets/flags/language-flags.ttf") format("truetype");
+  unicode-range: U+1F1E6-1F1FF;
+}
+
+.setdlg .setpane .form .sel.setlanguage,
+.setlanguage option {
+  font-family: "Language flags", var(--sans);
+}

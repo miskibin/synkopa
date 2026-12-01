@@ -238,6 +238,7 @@ const RACK_SPACING_KEYS = Object.keys(RACK_SPACINGS) as RackSpacing[];
 function GeneralSection() {
   let language: HTMLSelectElement | undefined;
   let autosave: HTMLSelectElement | undefined;
+  let clock: HTMLSelectElement | undefined;
   // off until the saved choice arrives; a failed save puts the switch back
   const [noCert, setNoCert] = createSignal(false);
   onMount(() => { be().netIgnoreCertErrors().then(setNoCert).catch(() => {}); });
@@ -249,10 +250,10 @@ function GeneralSection() {
     <>
       <div class="form">
         <Row label={t('settings.language')}>
-          <select class="sel setchoice" aria-label={t('settings.language')} ref={language}
+          <select class="sel setchoice setlanguage" aria-label={t('settings.language')} ref={language}
             value={kept(language, prefs().lang)} onChange={e => setPref('lang', e.currentTarget.value === 'pl' ? 'pl' : 'en')}>
-            <option value="en">{t('settings.english')}</option>
-            <option value="pl">{t('settings.polish')}</option>
+            <option value="en">🇬🇧 {t('settings.english')}</option>
+            <option value="pl">🇵🇱 {t('settings.polish')}</option>
           </select>
         </Row>
       </div>
@@ -262,6 +263,13 @@ function GeneralSection() {
           <select class="sel setchoice" aria-label={t('d.set.autosave')} ref={autosave}
             value={kept(autosave, String(prefs().autosaveMin))} onChange={e => setPref('autosaveMin', Number(e.currentTarget.value))}>
             <For each={AUTOSAVE}>{m => <option value={String(m)}>{m ? t('d.set.min', { n: m }) : t('d.set.off')}</option>}</For>
+          </select>
+        </Row>
+        <Row label={t('d.set.clockFormat')}>
+          <select class="sel setchoice" aria-label={t('d.set.clockFormat')} ref={clock}
+            value={kept(clock, prefs().clockTime ? 'time' : 'bars')} onChange={e => setPref('clockTime', e.currentTarget.value === 'time')}>
+            <option value="bars">{t('d.set.clockBars')}</option>
+            <option value="time">{t('d.set.clockTime')}</option>
           </select>
         </Row>
       </div>
