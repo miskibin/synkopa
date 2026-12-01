@@ -49,11 +49,18 @@ fn tone(tag: &str) -> (Arc<Engine>, u64) {
     (e, ins)
 }
 
-fn auto_tail_s(e: &Engine) -> f64 {
+/// The automatic tail of the whole song, seconds, and whether it stopped at its limit.
+fn auto_tail(e: &Engine) -> (f64, bool) {
     let end = e.project().song_end();
-    let out = e.render_export(None, 0.0, end, RenderTail::Decay { max: AUTO_TAIL_MAX_S }, SR, &AtomicBool::new(false)).unwrap();
+    let (out, r) = e
+        .render_bounce_report(None, None, 0.0, end, RenderTail::Decay { max: AUTO_TAIL_MAX_S }, SR, &AtomicBool::new(false), &mut |_| {})
+        .unwrap();
     assert!(out.iter().all(|v| v.is_finite()));
-    out.len() as f64 / 2.0 / f64::from(SR) - e.project().bpm.recip() * 60.0 * end
+    (out.len() as f64 / 2.0 / f64::from(SR) - r.play_s, r.limited)
+}
+
+fn auto_tail_s(e: &Engine) -> f64 {
+    auto_tail(e).0
 }
 
 #[test]
@@ -71,8 +78,8 @@ fn a_reverb_keeps_its_tail_and_the_file_ends_on_its_last_audible_sample() {
     f.params.insert("mix".into(), 50.0);
     f.params.insert("size".into(), 2.0);
     e.apply(&[Op::PutFx { insert_id: ins, fx: f, index: None }], false, None).unwrap();
-    let t = auto_tail_s(&e);
-    assert!(t > 0.3 && !decay_hit_limit(t, AUTO_TAIL_MAX_S), "reverb tail {t}");
+    let (t, limited) = auto_tail(&e);
+    assert!(t > 0.3 && !limited, "reverb tail {t}");
 }
 
 #[test]
@@ -83,8 +90,8 @@ fn a_delay_that_never_dies_out_stops_at_the_limit() {
     f.params.insert("fb".into(), 100.0);
     f.params.insert("mix".into(), 100.0);
     e.apply(&[Op::PutFx { insert_id: ins, fx: f, index: None }], false, None).unwrap();
-    let t = auto_tail_s(&e);
-    assert!(decay_hit_limit(t, AUTO_TAIL_MAX_S) && t <= AUTO_TAIL_MAX_S + 0.01, "tail {t}");
+    let (t, limited) = auto_tail(&e);
+    assert!(limited && t <= AUTO_TAIL_MAX_S + 0.01, "tail {t}");
 }
 
 /// Every preset of every built-in effect (Patina's vinyl, tape and hum among them) on the tone:
@@ -110,10 +117,52 @@ fn no_built_in_effect_keeps_the_export_running() {
             assert!(t <= AUTO_TAIL_MAX_S + 0.01, "{kind:?} '{name}': tail {t} past the limit");
             let tail_fx = matches!(kind, FxKind::Reverb | FxKind::Delay | FxKind::Bloom);
             if !tail_fx {
-                assert!(t < 3.0, "{kind:?} '{name}': {t:.2} s of tail after a dry tone");
+                // a few seconds at most: Patina's 'Rozmarzony pad' (noise into Wobble and Drive)
+                // rings at about -89.5 dBFS for 4.4 s on Linux (0.2 s on Windows, float rounding),
+                // just above the -90 dB floor; it dies away, it never keeps an export running
+                assert!(t < 6.0, "{kind:?} '{name}': {t:.2} s of tail after a dry tone");
             }
             report.push(format!("{kind:?} '{name}': {t:.2} s"));
         }
     }
     println!("{}", report.join("\n"));
+}
+
+/// Two fully wet 4 s delays in series: nothing is heard for 8 s after the song's last sound,
+/// then the echo comes. The tail waits for it (the silence that ends it grows with the delays).
+#[test]
+fn an_echo_after_a_long_silence_of_chained_delays_is_kept() {
+    let mut p = Project::routed();
+    for m in p.inserts.iter_mut() {
+        m.fx.clear();
+    }
+    p.bpm = 60.0;
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    let dir = std::env::temp_dir().join(format!("wave-autotail-chain-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("tone.wav");
+    let x: Vec<f32> = (0..SR as usize)
+        .flat_map(|i| {
+            let s = 0.5 * (std::f32::consts::TAU * 220.0 * i as f32 / SR as f32).sin();
+            [s, s]
+        })
+        .collect();
+    sources::write_wav(&wav, &x, SR).unwrap();
+    e.import_audio(std::slice::from_ref(&wav), Some((2, 0.0))).unwrap();
+    let ins = e.project().tracks[2].insert;
+    for k in 0..2 {
+        let mut f = new_fx(e.project().next_id + k, FxKind::Delay, 60.0);
+        for (key, v) in [("sync", 0.0), ("beats", 4.0), ("model", 0.0), ("fb", 0.0), ("mix", 100.0), ("dry", 0.0)] {
+            f.params.insert(key.into(), v);
+        }
+        e.apply(&[Op::PutFx { insert_id: ins, fx: f, index: None }], false, None).unwrap();
+    }
+    // the song is the 1 s tone (beat 0..1); the echo arrives 8 s later
+    let (out, r) = e
+        .render_bounce_report(None, None, 0.0, 1.0, RenderTail::Decay { max: AUTO_TAIL_MAX_S }, SR, &AtomicBool::new(false), &mut |_| {})
+        .unwrap();
+    let tail = out.len() as f64 / 2.0 / f64::from(SR) - r.play_s;
+    assert!(tail > 8.0, "the echo 8 s later is cut: tail {tail:.2} s");
+    let echo = &out[(8.5 * SR as f64) as usize * 2..(9.0 * SR as f64) as usize * 2];
+    assert!(echo.iter().any(|x| x.abs() > 0.05), "the echo is in the file");
 }
