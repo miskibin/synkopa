@@ -11,7 +11,7 @@ import { compById, LANE_H, takeRow, type TakeRow } from '../state/comp';
 import { clampMove, markersAtTransients, moveClips, moveWarp, newClip, newTrack, paintCells, pinWarp, placeClipCopy, removeWarp, resizeClip, resizeClips, sliceAcross, stackPatternClips, stretchClip, stretchClips, sharedSound, TOTAL, warpActive, warpDragBounds, warpedFrom } from '../lib/clipOps';
 import { be } from '../api/backend';
 import { clamp, fmtPos, volText } from '../lib/format';
-import { snapFloor, snapRes, snapRound } from '../lib/snap';
+import { EDGE_MAGNET_PX, edgeIndex, magnetEdge, magnetMove, snapFloor, snapRes, snapRound } from '../lib/snap';
 import * as A from '../state/actions';
 import { MuteSolo } from '../ui/MuteSolo';
 import { commit, Gesture, wheelEdit } from '../state/edit';
@@ -33,6 +33,7 @@ import { drawRuler, drawSigChips, rulerCursor, rulerDown as rulerPress, sigHit, 
 import { ZoomScrollbar } from '../ui/ZoomScrollbar';
 import { FitViewButton } from '../ui/FitViewButton';
 import { PlaylistTools } from './PlaylistTools';
+import { playlistRightDown, type PlRightEv } from './playlistRight';
 import type { ZRange } from '../lib/zoomBar';
 import { laneOverlaps } from '../lib/overlaps';
 import { damageRects, followScroll, planTile, snapPx, type Rect, type Tile } from './playlistTile';
@@ -40,7 +41,7 @@ import { autoDisplay, autoTweak, isAutomated, paramMenu } from '../state/automat
 import { autoValueText, parseAutoValue, cyclesOf, stairsOf } from '../lib/automation';
 import { addPoint, deletePoints, dragTension, hitEnv, insetGeom, movePoints, pointsInBox, setShape, type EnvHit } from '../lib/envEdit';
 import { autoById } from '../state/store';
-import { addSampler, openPattern } from '../state/pattern';
+import { openPattern, samplerFromClip } from '../state/pattern';
 import { rgba, T, theme } from '../ui/theme';
 import { markerAtX } from '../lib/markers';
 import * as MK from '../state/markers';
@@ -126,10 +127,6 @@ function sameDrawnTrack(a: Track | undefined, b: Track): boolean {
 /** Same for a channel: pattern clips show its notes' rows (kind, root) and an icon (name, instrument), not its knobs. */
 function sameDrawnChannel(a: Channel | undefined, b: Channel): boolean {
   return !!a && a.name === b.name && a.kind === b.kind && a.root === b.root;
-}
-/** True when the Channel Rack already has a sampler channel playing this source. */
-function hasSamplerOf(ref: Id): boolean {
-  return !!S.project.channels?.some(ch => ch.kind === 'sample' && ch.source === ref);
 }
 
 /** `cb`: a comp region boundary (`bnd` = its index in `boundaries(comp.regions)`). */
@@ -708,15 +705,17 @@ export function Playlist() {
     return null;
   }
 
-  /** Every clip whose box (the one `hit` tests) the segment a–b crosses: a fast right-drag's stroke. */
+  /** Every clip whose box (the one `hit` tests) the segment a–b crosses: a fast right-drag's
+   * stroke. Nearest to `a` first, so the mute sweep's first clip is the one it reached first. */
   function clipsOnSegment(a: { x: number; y: number }, b: { x: number; y: number }): Id[] {
-    const P = rawOf(S.project), t = tops(), bw = U.bw, out: Id[] = [];
+    const P = rawOf(S.project), t = tops(), bw = U.bw, out: { id: Id; d: number }[] = [];
     for (const c of P.clips) {
       const tr = P.tracks[c.track]; if (!tr || t[c.track] == null) continue;
-      const cx = c.start * bw, cy = t[c.track] + 1;
-      if (segmentHitsBox(a.x, a.y, b.x, b.y, cx, cy, cx + Math.max(3, c.len * bw - 1), cy + tr.h - 2)) out.push(c.id);
+      const cx = c.start * bw, cy = t[c.track] + 1, x1 = cx + Math.max(3, c.len * bw - 1), y1 = cy + tr.h - 2;
+      if (segmentHitsBox(a.x, a.y, b.x, b.y, cx, cy, x1, y1))
+        out.push({ id: c.id, d: Math.hypot(Math.max(cx - a.x, 0, a.x - x1), Math.max(cy - a.y, 0, a.y - y1)) });
     }
-    return out;
+    return out.sort((p, q) => p.d - q.d).map(o => o.id);
   }
 
   /**
@@ -850,7 +849,7 @@ export function Playlist() {
     }
     if (U.compSel && e.button === 0) setU('compSel', null);
     if (e.button === 2 && h?.edge === 'menu') { e.preventDefault(); closeMenu(); return openClipMenu(e.clientX, e.clientY, h.c, p); }
-    if (e.button === 2) return rightDown(e, h, p);
+    if (e.button === 2) return rightDown(e, h);
     if (e.button !== 0) return;
     e.preventDefault(); closeMenu();
     A.songHere();
@@ -898,9 +897,21 @@ export function Playlist() {
     if (hidden) say(tl('a.pl.stacked', { n: hidden + 1 }));
     const sx = e.clientX, sy = e.clientY, n = S.project.tracks.length, gx0 = sx - gridLeft();
     const t0 = trackAtYClamped(sy - gridEl.getBoundingClientRect().top);
-    let moved = false, lastD = NaN, lastDt = NaN;
+    // the edges the moved clips stick to: every clip that stays (a copy also sticks to its original)
+    const edges = edgeIndex(clone ? S.project.clips : S.project.clips.filter(c => !idSet.has(c.id)));
+    let moved = false, lastD = NaN, lastDt = NaN, lastButted = false;
+    // an audio clip dragged (not copied) onto the Channel Rack becomes a sampler channel of it there
+    const toRack = !clone && clip.kind === 'audio';
+    const overRack = (ev: PointerEvent) => toRack && !!document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.rackbody');
+    const putBack = () => { if (lastD !== 0 || lastDt !== 0) g.update([{ op: 'putClips', clips: orig }]); lastD = 0; lastDt = 0; lastButted = false; };
     trackEdge(ev => {
       if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 3) return;
+      if (moved && overRack(ev)) {
+        // over the rack the clip stays where it was: the drop adds a channel, it moves nothing
+        putBack(); lastD = NaN;
+        say(tl('a.pl.dropToSampler'));
+        return;
+      }
       if (!moved && clone) {
         const copies = orig.map(c => ({ ...c, id: allocId() }));
         lead = copies[orig.findIndex(c => c.id === clip.id)].id;
@@ -911,17 +922,33 @@ export function Playlist() {
       moved = true;
       const o = orig.find(c => c.id === lead)!;
       const raw = (ev.clientX - gridLeft() - gx0) / U.bw;
-      // snap the distance moved, not the start: a clip placed off the grid keeps its offset (as FL Studio does)
-      const d0 = snapAt(raw, ev.altKey);
       const dt0 = trackAtYClamped(ev.clientY - gridEl.getBoundingClientRect().top) - t0;
-      const [d, dt] = clampMove(orig, d0, dt0, n);
+      // an edge a few pixels from a neighbour's edge lands on it, off the grid too (Alt: free);
+      // otherwise snap the distance moved, not the start: a clip placed off the grid keeps its offset (as FL Studio does)
+      // the tracks the group can really move first: the magnet looks on the tracks the clips land on
+      const dtc = clampMove(orig, 0, dt0, n)[1];
+      const mag = ev.altKey ? null : magnetMove(orig, edges, raw, dtc, EDGE_MAGNET_PX / U.bw);
+      const d0 = mag ?? snapAt(raw, ev.altKey);
+      const [d, dt] = clampMove(orig, d0, dtc, n);
+      const butted = mag != null && d === mag;
       // most pointer moves land on the same snapped place: nothing to apply, send or repaint
-      if (d === lastD && dt === lastDt) return;
-      lastD = d; lastDt = dt;
-      g.update([{ op: 'putClips', clips: moveClips(orig, d, dt) }]);
+      // (but the magnet taking hold or letting go at the same place is news for the status line)
+      if (d === lastD && dt === lastDt && butted === lastButted) return;
+      const same = d === lastD && dt === lastDt;
+      lastD = d; lastDt = dt; lastButted = butted;
+      if (!same) g.update([{ op: 'putClips', clips: moveClips(orig, d, dt) }]);
       const src = srcOf(o);
-      say((clone ? tl('a.pl.copyPrefix') : '') + (src ? src.name : '') + ' → ' + fmtPos(o.start + d, sigShown()) + ' · ' + (S.project.tracks[o.track + dt]?.name ?? ''));
-    }, () => g.end(), 'grabbing');
+      say((clone ? tl('a.pl.copyPrefix') : '') + (src ? src.name : '') + ' → ' + fmtPos(o.start + d, sigShown()) + ' · ' + (S.project.tracks[o.track + dt]?.name ?? '')
+        + (butted ? ' · ' + tl('a.pl.butted') : ''));
+    }, ev => {
+      if (moved && overRack(ev)) {
+        putBack();
+        g.end();
+        void samplerFromClip(clip.id);
+        return;
+      }
+      g.end();
+    }, 'grabbing');
   }
 
   function resizeDrag(e: PointerEvent, clip: Clip, edge: 'l' | 'r') {
@@ -939,13 +966,16 @@ export function Playlist() {
     const minOf = (alt: boolean) => (alt ? 1 / 16 : Math.max(1 / 16, snapRes(U.snap, U.bw) || 1 / 16));
     // the edge of a selected clip trims the whole selection by the same amount (FL / Ableton)
     const others = U.sel.includes(o.id) ? S.project.clips.filter(c => c.id !== o.id && U.sel.includes(c.id)).map(plain) : [];
+    // the edge sticks to the edges of the clips that do not change, on its track
+    const edges = edgeIndex(S.project.clips.filter(c => c.track === o.track && c.id !== o.id && !others.some(x => x.id === c.id)));
     let last = [o, ...others].map(c => c.start + ':' + c.len).join('|'), moved = false;
     trackEdge(ev => {
       if (!moved && Math.abs(ev.clientX - sx) < 3) return; // a click on an edge is not a trim
       moved = true;
       const raw = (ev.clientX - gridLeft() - gx0) / U.bw, edge0 = edge === 'r' ? o.start + o.len : o.start;
       const minL = minOf(ev.altKey);
-      const target = snapAt(edge0 + raw, ev.altKey);
+      const mag = ev.altKey ? null : magnetEdge(edge0 + raw, o.track, edges, EDGE_MAGNET_PX / U.bw);
+      const target = mag ?? snapAt(edge0 + raw, ev.altKey);
       const nc = resizeClip(o, edge, target, minL, srcLenOf(o));
       const delta = (edge === 'r' ? nc.start + nc.len : nc.start) - edge0;
       const all = [nc, ...resizeClips(others, edge, delta, minL, srcLenOf)];
@@ -953,7 +983,9 @@ export function Playlist() {
       const held = o.kind === 'pat' && (edge === 'r'
         ? target > nc.start + nc.len + 1e-9 && nc.start + nc.len < TOTAL - 1e-9
         : target < nc.start - 1e-9 && nc.start > 1e-9);
-      const text = tl(held ? 'a.pl.patEnd' : 'a.pl.startLen', { pos: fmtPos(nc.start, sigShown()), len: nc.len.toFixed(2), name: srcOf(o)?.name ?? '' });
+      const butted = mag != null && Math.abs((edge === 'r' ? nc.start + nc.len : nc.start) - mag) < 1e-9;
+      const text = tl(held ? 'a.pl.patEnd' : 'a.pl.startLen', { pos: fmtPos(nc.start, sigShown()), len: nc.len.toFixed(2), name: srcOf(o)?.name ?? '' })
+        + (butted ? ' · ' + tl('a.pl.butted') : '');
       const key = all.map(c => c.start + ':' + c.len).join('|');
       if (key === last) { if (held) say(text); return; }
       last = key;
@@ -1133,35 +1165,24 @@ export function Playlist() {
     }, 'crosshair');
   }
 
-  function rightDown(e: PointerEvent, h: Hit | null, p: { beat: number; track: number }) {
+  function rightDown(e: PointerEvent, h: Hit | null) {
     e.preventDefault();
     const sx = e.clientX, sy = e.clientY;
-    let g: Gesture | null = null;
-    const del = (cid: Id | undefined) => {
-      if (cid == null || !g || !S.project.clips.some(c => c.id === cid)) return;
-      g.update([{ op: 'removeClips', ids: [cid] }]);
-      if (U.sel.includes(cid)) setU('sel', U.sel.filter(x => x !== cid));
-    };
-    // FL: a right-click on a clip's body deletes it at once and a right-drag deletes what it crosses
-    // (one undo step). Its name bar opens the menu (handled before this); a comp boundary keeps its menu.
-    const start = () => { g = new Gesture(tl('a.pl.deleteClips')); dragCursor('not-allowed'); del(h?.c.id); };
-    if (h && h.edge !== 'cb') start();
-    // a fast stroke reports far-apart points: every clip the path between them crosses goes (FL),
-    // narrow ones too, not only the ones under the reported points
-    let last = pt(e);
-    track(ev => {
-      if (!g && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 5) start();
-      if (!g) return;
-      const q = pt(ev);
-      for (const id of clipsOnSegment(last, q)) del(id);
-      last = q;
-    }, () => {
-      dragCursor(null);
-      if (g) { g.end(); return; }
-      if (h?.edge === 'cb') openBoundaryMenu(sx, sy, h.c, h.bnd!);
-      // FL: a right-click on empty space only drops the selection, no menu
-      else if (!h && U.sel.length) setU('sel', []);
-    });
+    const ev = (x: PointerEvent): PlRightEv => ({ clientX: x.clientX, clientY: x.clientY, ...pt(x) });
+    // FL: right-click deletes, right-drag deletes what it crosses, a double right-click on
+    // empty space held and swept mutes (playlistRight.ts). A clip's name bar opens the menu
+    // (handled before this); a comp boundary keeps its menu.
+    playlistRightDown({
+      clips: () => rawOf(S.project).clips,
+      onSegment: clipsOnSegment,
+      gesture: label => new Gesture(label),
+      sel: () => U.sel,
+      setSel: ids => setU('sel', ids),
+      track: (move, up) => track(x => move(ev(x)), x => up(ev(x))),
+      cursor: dragCursor,
+      say,
+      boundaryMenu: () => openBoundaryMenu(sx, sy, h!.c, h!.bnd!),
+    }, ev(e), h ? { id: h.c.id, boundary: h.edge === 'cb' } : null);
   }
 
   const gridDbl = (e: MouseEvent) => {
@@ -1447,7 +1468,8 @@ export function Playlist() {
           { t: 'item', label: tl('a.pl.makeUnique'), title: tl('a.pl.makeUniqueAudioTip'), act: () => A.makeUnique(c) } as MenuItem,
           { t: 'item', label: tl('a.pl.editPitch'), kbd: c.tune?.notes.length ? tl('a.pl.edited') : '', act: () => A.openPitchEditor(c.id) } as MenuItem,
           // a playlist drop plays the source directly; this adds the rack entry for it (FL's audio clip channel)
-          { t: 'item', label: tl('a.pl.toSampler'), title: tl(hasSamplerOf(c.ref) ? 'a.pl.toSamplerHave' : 'a.pl.toSamplerTip'), disabled: hasSamplerOf(c.ref), act: () => addSampler(c.ref) } as MenuItem,
+          // FL's audio clip channel, of the part the clip plays (its region, pitch and stretch)
+          { t: 'item', label: tl('a.pl.toSampler'), title: tl('a.pl.toSamplerTip'), act: () => void samplerFromClip(c.id) } as MenuItem,
           ...(S.stretching[c.id] ? [{ t: 'item', label: tl('a.pl.stretchFailed'), title: S.stretching[c.id], disabled: true, act: () => {} } as MenuItem] : []),
           { t: 'item', label: tl('a.pl.detectTempoKey'), act: () => A.openMusicAnalysis({ clipId: c.id }) } as MenuItem,
           // warp markers: pin moments of the audio to places of the clip (Live's warp markers)

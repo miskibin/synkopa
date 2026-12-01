@@ -6,24 +6,32 @@
   <meta name="description" content="Synkopa keyboard shortcuts by window, a glossary of music-production terms, fixes for common problems and where to get help.">
   <title>Shortcuts &amp; help · Synkopa Docs</title>
   <link rel="icon" href="images/icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="guide.css">
   <script defer src="guide.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <a class="brand" href="index.html"><img src="images/icon.png" width="24" height="24" alt="">Synkopa <span>Docs</span></a>
+    <button type="button" class="search" data-search hidden aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
+      Search <kbd data-search-key>Ctrl K</kbd>
+    </button>
+    <nav class="toplinks" aria-label="Synkopa">
+      <a href="https://miskibin.github.io/synkopa/">Website<svg class="i sm" aria-hidden="true"><use href="images/ui-icons.svg#external"/></svg></a>
+      <a href="https://github.com/miskibin/synkopa"><svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#github"/></svg>GitHub</a>
+      <a class="get" href="https://github.com/miskibin/synkopa/releases/latest"><svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#download"/></svg>Download</a>
+    </nav>
+  </header>
   <div class="shell">
     <aside class="sidebar">
-      <header class="toolbar">
-        <a class="brand" href="index.html"><img src="images/icon.png" width="24" height="24" alt="">Synkopa <span>Docs</span></a>
-        <button type="button" class="search" data-search hidden aria-haspopup="dialog">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
-          Search <kbd data-search-key>Ctrl K</kbd>
-        </button>
-      </header>
       <details class="menu" open>
         <summary>Guides</summary>
         <nav aria-label="Guides">
-          <p>Start here</p>
+          <p><svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#start"/></svg>Start here</p>
           <ul>
             <li><a href="index.html">Overview</a></li>
             <li><a href="setup.html">Install &amp; set up</a></li>
@@ -31,7 +39,7 @@
             <li><a href="first-song.html">First song</a></li>
             <li><a href="projects.html">Save &amp; recover projects</a></li>
           </ul>
-          <p>Build a song</p>
+          <p><svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#build"/></svg>Build a song</p>
           <ul>
             <li><a href="patterns.html">Write patterns</a></li>
             <li><a href="midi.html">Set up &amp; record MIDI</a></li>
@@ -40,7 +48,7 @@
             <li><a href="audio-editing.html">Edit audio clips</a></li>
             <li><a href="audio-analysis.html">Find chords &amp; stems</a></li>
           </ul>
-          <p>Record &amp; finish</p>
+          <p><svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#record"/></svg>Record &amp; finish</p>
           <ul>
             <li><a href="record.html">Record &amp; comp</a></li>
             <li><a href="vocal-production.html">Produce vocals</a></li>
@@ -49,7 +57,7 @@
             <li><a href="mastering.html">Master &amp; measure</a></li>
             <li><a href="export.html">Export &amp; share</a></li>
           </ul>
-          <p>Reference</p>
+          <p><svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#reference"/></svg>Reference</p>
           <ul>
             <li><a href="plugins.html">Plugin guide</a></li>
             <li><a href="dynamics.html">EQ &amp; dynamics</a></li>
@@ -62,6 +70,7 @@
     </aside>
     <main id="main" tabindex="-1">
       <header class="intro">
+        <nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Docs</a><span aria-hidden="true">›</span><span>Reference</span></nav>
         <h1>Shortcuts and help</h1>
         <p class="lede">Look up a key, a word you do not know, or a fix for a common problem. If your question is not answered here, the last section says where to ask.</p>
       </header>
@@ -80,6 +89,7 @@
           <h2 id="shortcuts">Keyboard shortcuts</h2>
           <p>Most keys match FL Studio. On macOS, use <kbd>⌘</kbd> wherever this page says <kbd>Ctrl</kbd>. Press <kbd>?</kbd> in the app for the complete list.</p>
           <p>A key a window uses for itself wins while that window has the keyboard: <kbd>Ctrl</kbd> + <kbd>L</kbd> makes notes legato in the Piano roll but routes channels elsewhere. Click a window to give it the keyboard.</p>
+          <p>On Windows, Synkopa handles typing piano keys when enabled, plus <kbd>Space</kbd>, <kbd>Ctrl</kbd> + <kbd>T</kbd> / <kbd>H</kbd> / <kbd>S</kbd> and <kbd>F5</kbd>–<kbd>F7</kbd>, <kbd>F9</kbd> in a plugin's own window. Other keys go to the plugin. Use the keyboard button in the header to send all keys to the plugin. On Linux, the focused plugin window receives all keys. <a href="instruments.html#plugin-window-keys">Plugin window keyboard details</a>.</p>
 
           <h3 id="keys-everywhere">Everywhere</h3>
           <div class="table"><table>
@@ -119,7 +129,8 @@
             <thead><tr><th scope="col">Action</th><th scope="col">Key or gesture</th></tr></thead>
             <tbody>
               <tr><td>Tools: Draw, Paint, Delete, Mute, Slice, Select</td><td><kbd>P</kbd> <kbd>B</kbd> <kbd>D</kbd> <kbd>T</kbd> <kbd>C</kbd> <kbd>E</kbd></td></tr>
-              <tr><td>Delete a clip</td><td>Right-click it</td></tr>
+              <tr><td>Delete a clip / every clip a stroke crosses</td><td>Right-click it / right-drag</td></tr>
+              <tr><td>Mute or unmute many clips at once</td><td>Double right-click empty space, hold the second click and drag over the clips (the first clip crossed decides mute or unmute)</td></tr>
               <tr><td>Open a clip's menu</td><td>Right-click the bar with its name</td></tr>
               <tr><td>Copy a clip</td><td><kbd>Shift</kbd> + drag it</td></tr>
               <tr><td>Select with a box / add to the selection</td><td><kbd>Ctrl</kbd> + drag / <kbd>Ctrl</kbd> + click</td></tr>
@@ -147,8 +158,8 @@
               <tr><td>Channel menu (Piano roll, fill, rename…)</td><td>Right-click the channel</td></tr>
               <tr><td>Turn a channel off or on / solo it (only it plays; again: all back on)</td><td>Click its light / right-click or <kbd>Ctrl</kbd> + click it</td></tr>
               <tr><td>Give the channel its own mixer insert</td><td>Double-click the insert box</td></tr>
-              <tr><td>Route the channel to another mixer insert</td><td>Drag the insert box up or down, or turn the mouse wheel over it (up: a higher insert number)</td></tr>
-              <tr><td>Select a channel to play it (typing keyboard, MIDI, Piano roll) without opening it</td><td>Click its select light at the right end of the row (<kbd>Shift</kbd>: a range, <kbd>Ctrl</kbd>: add or remove one)</td></tr>
+              <tr><td>Route the channel to another mixer insert</td><td>Drag the insert box up or down, or turn the mouse wheel over it (up: a higher insert number; the Mixer follows)</td></tr>
+              <tr><td>Select a channel to play it (typing keyboard, MIDI, Piano roll) without opening it</td><td>Click the arrow at the right end of its row (<kbd>Shift</kbd>: a range, <kbd>Ctrl</kbd>: add or remove one)</td></tr>
               <tr><td>Open the Piano roll of a row with melodic notes</td><td>Click or right-click its mini piano roll</td></tr>
               <tr><td>Resize the floating Rack</td><td>Drag its corner grip: the width snaps to whole beats; with <strong>Auto height</strong> (title bar menu) the height follows the channels</td></tr>
               <tr><td>Select the channel above or below / move it</td><td><kbd>↑</kbd> <kbd>↓</kbd> / <kbd>Alt</kbd> + <kbd>↑</kbd> <kbd>↓</kbd></td></tr>
@@ -162,6 +173,11 @@
             <tbody>
               <tr><td>Tools: Draw, Paint, Erase, Select, Chord stamp</td><td><kbd>P</kbd> <kbd>B</kbd> <kbd>D</kbd> <kbd>E</kbd> <kbd>C</kbd></td></tr>
               <tr><td>Add a note / delete it</td><td>Click / right-click</td></tr>
+              <tr><td>Draw a note to any length</td><td><kbd>Shift</kbd> + drag on empty grid with Draw (<kbd>P</kbd>): the end snaps to the grid, hold <kbd>Alt</kbd> for a length between grid lines (never below a 1/64) — <kbd>Shift</kbd> + click leaves a note one grid step long</td></tr>
+              <tr><td>Select notes with a box / add a box to the selection</td><td><kbd>Ctrl</kbd> + drag / <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + drag, in any tool</td></tr>
+              <tr><td>Delete every note a stroke crosses</td><td>Right-drag</td></tr>
+              <tr><td>Mute or unmute notes by sweeping</td><td>Double right-click empty grid, hold the second click and drag over the notes (the first note crossed decides mute or unmute)</td></tr>
+              <tr><td>Mute / unmute the selected notes</td><td><kbd>Alt</kbd> + <kbd>M</kbd> / <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd></td></tr>
               <tr><td>Change a note's length</td><td>Drag its right edge</td></tr>
               <tr><td>Change a note's velocity (loudness)</td><td><kbd>Alt</kbd> + wheel over it</td></tr>
               <tr><td>Move the selection a semitone / an octave</td><td><kbd>Shift</kbd> + <kbd>↑</kbd> <kbd>↓</kbd> / <kbd>Ctrl</kbd> + <kbd>↑</kbd> <kbd>↓</kbd></td></tr>
@@ -199,7 +215,7 @@
               <tr><td>Type a value, automate, reset</td><td>Right-click the control</td></tr>
               <tr><td>Preview a sample in the Browser / the next one</td><td>Click it / <kbd>↓</kbd></td></tr>
               <tr><td>Add the selected sample as a channel</td><td><kbd>Enter</kbd></td></tr>
-              <tr><td>Load a Browser sample into the open Sampler (keeps its settings)</td><td>Middle-click the sample</td></tr>
+              <tr><td>Load a Browser sample into the open Sampler, else the selected Sampler channel (keeps its settings)</td><td>Middle-click the sample, or right-click it → <strong>Send to selected sampler</strong></td></tr>
             </tbody>
           </table></div>
           <p>If letter keys play notes instead of running shortcuts, turn off <strong>View → Computer keyboard as piano</strong>. If your laptop's function keys control volume or brightness, hold its <kbd>Fn</kbd> key, or open the windows from the <strong>View</strong> menu.</p>

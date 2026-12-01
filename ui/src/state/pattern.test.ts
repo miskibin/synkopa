@@ -19,7 +19,7 @@ let A: typeof import('./actions');
 let store: typeof import('./store');
 let ui: typeof import('./ui');
 let edit: typeof import('./edit');
-let prefsM: typeof import('./prefs');
+let prefs: typeof import('./prefs');
 const sync = () => syncEngine(mock, store, edit);
 
 beforeEach(async () => {
@@ -31,7 +31,7 @@ beforeEach(async () => {
   A = await import('./actions');
   store = await import('./store');
   ui = await import('./ui');
-  prefsM = await import('./prefs');
+  prefs = await import('./prefs');
   await sync();
   ui.setU({ rackWin: null, rollWin: null, mixView: false });
 });
@@ -84,14 +84,14 @@ describe('double-click on a pattern clip (the Piano roll setting)', () => {
     return last().id;
   };
   it('default off: even a one-channel pattern opens the Channel Rack', async () => {
-    expect(prefsM.prefs().dblPatternRoll).toBe(false);
+    expect(prefs.prefs().dblPatternRoll).toBe(false);
     const id = await patWithNotes([P.channels()[0].id]);
     P.openPattern(id);
     expect(ui.U.rackWin).not.toBeNull();
     expect(ui.U.rollWin).toBeNull();
   });
   it('on: a one-channel pattern opens the Piano roll on that channel', async () => {
-    prefsM.setPref('dblPatternRoll', true);
+    prefs.setPref('dblPatternRoll', true);
     const ch = P.channels()[0].id;
     const id = await patWithNotes([ch]);
     P.openPattern(id, true);
@@ -101,14 +101,14 @@ describe('double-click on a pattern clip (the Piano roll setting)', () => {
     expect(ui.U.selCh).toBe(ch);
   });
   it('on: a plain openPattern (a Browser click, the pattern panel) still opens the Channel Rack', async () => {
-    prefsM.setPref('dblPatternRoll', true);
+    prefs.setPref('dblPatternRoll', true);
     const id = await patWithNotes([P.channels()[0].id]);
     P.openPattern(id); // no `dbl`: the Browser click / pattern-panel Open path
     expect(ui.U.rackWin).not.toBeNull();
     expect(ui.U.rollWin).toBeNull();
   });
   it('on: a pattern on several channels still opens the Channel Rack', async () => {
-    prefsM.setPref('dblPatternRoll', true);
+    prefs.setPref('dblPatternRoll', true);
     const [a, b] = P.channels();
     const id = await patWithNotes([a.id, b.id]);
     P.openPattern(id);
@@ -116,7 +116,7 @@ describe('double-click on a pattern clip (the Piano roll setting)', () => {
     expect(ui.U.rollWin).toBeNull();
   });
   it('on: an empty pattern still opens the Channel Rack', async () => {
-    prefsM.setPref('dblPatternRoll', true);
+    prefs.setPref('dblPatternRoll', true);
     const id = await blankPat();
     P.openPattern(id);
     expect(ui.U.rackWin).not.toBeNull();
@@ -214,7 +214,7 @@ describe('Browser middle-click loads into the open sampler (FL)', () => {
     const was = store.plain(ch);
     if (was.kind !== 'sample') throw new Error('kind');
     openOn(ch.id);
-    expect(await P.loadIntoOpenSampler({ source: b.id })).toBe(true);
+    expect(await P.loadIntoSampler({ source: b.id })).toBe(true);
     await sync();
     const now = P.chanById(ch.id)!;
     if (now.kind !== 'sample') throw new Error('kind');
@@ -230,7 +230,7 @@ describe('Browser middle-click loads into the open sampler (FL)', () => {
     const ch = await sampler(48);
     openOn(ch.id);
     const n = P.channels().length;
-    const loading = P.loadIntoOpenSampler({ file: { path: 'C:/samples/Kick 2.wav', name: 'Kick 2.wav', root: 62 } });
+    const loading = P.loadIntoSampler({ file: { path: 'C:/samples/Kick 2.wav', name: 'Kick 2.wav', root: 62 } });
     await new Promise(r => setTimeout(r, 60)); // the import answers, then its state reaches the store
     await sync();
     expect(await loading).toBe(true);
@@ -240,16 +240,54 @@ describe('Browser middle-click loads into the open sampler (FL)', () => {
     expect(now.name).toBe('Kick 2');
     expect(P.channels().length).toBe(n);
   });
-  it('does nothing without a sampler window: no new channel, no change, no message', async () => {
-    const ch = await sampler();
-    const before = store.plain(store.S.project.channels);
+  it('without a sampler window, loads into the selected sampler channel (FL: send to selected channel)', async () => {
+    const ch = await sampler(48);
     ui.setU('editor', null);
+    P.selectChannel(ch.id);
+    const n = P.channels().length;
+    expect(P.samplerTarget()).toMatchObject({ via: 'selected', ch: { id: ch.id } });
+    const b = store.S.project.sources[1];
+    expect(await P.loadIntoSampler({ source: b.id })).toBe(true);
+    await sync();
+    const now = P.chanById(ch.id)!;
+    expect(now.kind === 'sample' && [now.source, now.root]).toEqual([b.id, 48]);
+    expect(P.channels().length).toBe(n);
+  });
+  it('an open sampler window wins over the selected sampler channel', async () => {
+    const a = await sampler();
+    const b = await sampler(); // selected (the newest channel)
+    expect(P.selChan()?.id).toBe(b.id);
+    openOn(a.id);
+    expect(P.samplerTarget()).toMatchObject({ via: 'window', ch: { id: a.id } });
+    const src = store.S.project.sources[1].id;
+    expect(await P.loadIntoSampler({ source: src })).toBe(true);
+    await sync();
+    expect(P.chanById(a.id)!.kind === 'sample' && (P.chanById(a.id) as { source: number }).source).toBe(src);
+    expect(store.plain(P.chanById(b.id))).toEqual(store.plain(b));
+  });
+  it('a selected channel that is not a sampler, or several selected: nothing changes and the status line says why', async () => {
+    const ch = await sampler();
+    ui.setU('editor', null);
+    P.addKeys(); await sync(); // selects the Keys channel
+    const keys = P.channels().find(c => c.kind === 'keys')!;
+    const before = store.plain(store.S.project.channels);
     ui.setU('readout', 'idle');
-    expect(await P.loadIntoOpenSampler({ source: store.S.project.sources[1].id })).toBe(false);
-    expect(await P.loadIntoOpenSampler({ file: { path: 'C:/x/Snare.wav' } })).toBe(false);
+    expect(await P.loadIntoSampler({ source: store.S.project.sources[1].id })).toBe(false);
+    expect(await P.loadIntoSampler({ file: { path: 'C:/x/Snare.wav' } })).toBe(false);
     await sync();
     expect(store.plain(store.S.project.channels)).toEqual(before);
-    expect(ui.U.readout).toBe('idle');
+    expect(ui.U.readout).toContain(keys.name);
+    // two channels selected: no guess which one
+    P.selectChannel(ch.id); P.selectChannelRange(keys.id);
+    expect(P.samplerTarget().ch).toBeNull();
+    ui.setU('readout', 'idle');
+    expect(await P.loadIntoSampler({ source: store.S.project.sources[1].id })).toBe(false);
+    expect(ui.U.readout).not.toBe('idle');
+    await sync();
+    expect(store.plain(store.S.project.channels)).toEqual(before);
+  });
+  it('only a showing sampler window counts as the open sampler', async () => {
+    const ch = await sampler();
     // the sample editor of an audio clip is not a sampler
     ui.setU('editor', { kind: 'clip', id: store.S.project.clips[0]?.id ?? 1, x: 0, y: 0, w: 620, z: 1 });
     expect(P.openSampler()).toBeNull();
@@ -266,7 +304,7 @@ describe('Browser middle-click loads into the open sampler (FL)', () => {
     const ch = await sampler();
     openOn(ch.id);
     const load = async (path: string) => {
-      const p = P.loadIntoOpenSampler({ file: { path } });
+      const p = P.loadIntoSampler({ file: { path } });
       await new Promise(r => setTimeout(r, 60)); await sync();
       expect(await p).toBe(true); await sync();
       const c = P.chanById(ch.id)!;
@@ -289,26 +327,26 @@ describe('Browser middle-click loads into the open sampler (FL)', () => {
   it('keeps an auditioned sample that something else now plays', async () => {
     const ch = await sampler();
     openOn(ch.id);
-    const p = P.loadIntoOpenSampler({ file: { path: 'C:/x/Kick A.wav' } });
+    const p = P.loadIntoSampler({ file: { path: 'C:/x/Kick A.wav' } });
     await new Promise(r => setTimeout(r, 60)); await sync(); await p; await sync();
     const c = P.chanById(ch.id)!;
     const a = c.kind === 'sample' ? c.source : -1;
     P.addSampler(a); await sync(); // a second channel plays it too
     expect(P.sourceInUse(store.S.project, a)).toBe(true);
-    expect(await P.loadIntoOpenSampler({ source: store.S.project.sources[1].id })).toBe(true);
+    expect(await P.loadIntoSampler({ source: store.S.project.sources[1].id })).toBe(true);
     await sync();
     expect(store.S.project.sources.map(s => s.id)).toContain(a);
   });
   it('ignores MIDI files', async () => {
     const ch = await sampler();
     openOn(ch.id);
-    expect(await P.loadIntoOpenSampler({ file: { path: 'C:/x/Groove.mid' } })).toBe(false);
+    expect(await P.loadIntoSampler({ file: { path: 'C:/x/Groove.mid' } })).toBe(false);
   });
   it('quick clicks in a row: the last one wins', async () => {
     const ch = await sampler();
     openOn(ch.id);
-    const a = P.loadIntoOpenSampler({ file: { path: 'C:/x/Kick A.wav' } });
-    const b = P.loadIntoOpenSampler({ source: store.S.project.sources[1].id });
+    const a = P.loadIntoSampler({ file: { path: 'C:/x/Kick A.wav' } });
+    const b = P.loadIntoSampler({ source: store.S.project.sources[1].id });
     expect(await b).toBe(true);
     expect(await a).toBe(false);
     await sync();
@@ -504,5 +542,56 @@ describe('channel lights (FL): click = on / off, solo = only this one plays', ()
     const after = (await mock.getState()).project.channels!;
     expect(after.some(c => c.solo)).toBe(false);
     expect(after.map(c => !c.mute)).toEqual(all.map((_, i) => i === 0 || i === 1));
+  });
+});
+
+describe('the "route new channels to a free mixer insert" setting', () => {
+  const insOf = (id: number) => store.S.project.inserts.find(m => m.id === id)!;
+  /** A spare pristine insert (the demo routes a track into every one it ships with). */
+  const spare = (name = 'Insert 9') => {
+    edit.commit([{ op: 'putInsert', insert: { id: 950, name, color: '#8b93a1', vol: 0.7937, pan: 0, width: 1, muted: false, solo: false, fx: [] } }], 'test');
+    return 950;
+  };
+  it('off (the default): a sampler stays unrouted, as before', async () => {
+    expect(prefs.prefs().routeFreeInsert).toBe(false);
+    P.addSampler(store.S.project.sources[0].id);
+    await sync();
+    expect(P.channels()[P.channels().length - 1].insert ?? null).toBeNull();
+    expect(store.S.project.inserts.length).toBe(9);
+  });
+  it('on: a sampler takes a free insert, renamed and coloured after it', async () => {
+    prefs.setPref('routeFreeInsert', true);
+    const free = spare();
+    P.addSampler(store.S.project.sources[0].id);
+    await sync();
+    const c = P.channels()[P.channels().length - 1];
+    expect(c.insert).toBe(free);
+    expect(insOf(free).name).toBe(c.name);
+    expect(insOf(free).color).toBe(c.color);
+  });
+  it('on: a Keys channel skips the user\'s renamed insert and makes a new one', async () => {
+    prefs.setPref('routeFreeInsert', true);
+    spare('Vox bus');
+    P.addKeys();
+    await sync();
+    const c = P.channels()[P.channels().length - 1];
+    expect(c.insert).toBeGreaterThan(950);
+    expect(insOf(c.insert!).name).toBe(c.name);
+  });
+  it('on: several dropped files land on their own inserts and one undo takes it all back', async () => {
+    prefs.setPref('routeFreeInsert', true);
+    const files = store.S.project.sources.slice(0, 3).map(s => ({ path: s.path }));
+    const nChan = store.S.project.channels!.length, nIns = store.S.project.inserts.length;
+    const made = await P.addSamplerFiles(files);
+    await sync();
+    expect(made).toBe(3);
+    const chans = store.S.project.channels!.slice(-3);
+    const ids = chans.map(c => c.insert!);
+    expect(new Set(ids).size).toBe(3);
+    chans.forEach((c, k) => expect(insOf(ids[k]).name).toBe(c.name));
+    await A.undo();
+    await sync();
+    expect(store.S.project.channels!.length).toBe(nChan);
+    expect(store.S.project.inserts.length).toBe(nIns);
   });
 });

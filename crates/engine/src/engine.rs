@@ -21,6 +21,7 @@ use crate::model::*;
 use crate::ops::{self, Dirty, Op};
 
 mod analysis;
+mod clip_sampler;
 mod graph;
 mod import;
 mod midi_cc;
@@ -32,13 +33,14 @@ mod render;
 mod takes;
 
 pub use analysis::PitchView;
-pub use graph::playback_latency;
+pub use clip_sampler::ClipSample;
 use graph::{build_graph, build_timeline, c_watch, comp_audio, live_audition, mix_state, monitor_of, playback_latency_with, sample_audio};
-pub use import::{ImportFileError, Imported};
+pub use graph::{playback_latency, DECLICK_S};
+pub use import::{Fitted, ImportFileError, Imported};
 pub(crate) use project_files::project_document;
 use project_files::{audio_dir, fresh_path, load_library_sources, sanitize};
 pub use project_files::{backup_path, scratch_dir};
-pub use render::{pattern_project, InPlace, PlacedStems, StemFile, StemRegion, IN_PLACE_MAX_TAIL_S, STEMS_MAX_S};
+pub use render::{decay_hold_s, pattern_project, InPlace, PlacedStems, StemFile, StemRegion, TailReport, IN_PLACE_MAX_TAIL_S, STEMS_MAX_S};
 
 use crate::processor::{ParamBlock, Processor};
 use crate::rt::*;
@@ -219,7 +221,7 @@ pub enum RenderTail {
     /// Let one full pass initialize effects, then keep a second pass of the same length.
     Wrap,
     /// Let effects and releases ring out after `to` until the output has stayed below
-    /// [`DECAY_FLOOR`] for [`DECAY_HOLD_S`] (a delay's silent gap between echoes is not the end),
+    /// [`DECAY_FLOOR`] for [`decay_hold_s`] (a delay's silent gap between echoes is not the end),
     /// at most `max` seconds; the result ends on the last audible frame, never before `to`.
     Decay {
         max: f64,
@@ -228,20 +230,10 @@ pub enum RenderTail {
 
 /// Level under which a ringing tail counts as finished (-90 dBFS).
 pub const DECAY_FLOOR: f32 = 3.162e-5;
-/// How long the output must stay under [`DECAY_FLOOR`] before a decaying render stops: longer
-/// than the longest built-in delay, so the gap before an echo is not taken for the end.
-pub const DECAY_HOLD_S: f64 = crate::dsp::delay::MAX_DELAY_S as f64 + 0.5;
 /// Longest tail a [`RenderTail::Decay`] export keeps after the end: a 20 s reverb (the
 /// Reverb's longest) falls 90 dB in 30 s; a feedback delay set never to die out, or a plugin
 /// that hums on its own, stops here instead of rendering forever.
 pub const AUTO_TAIL_MAX_S: f64 = 30.0;
-
-/// Whether a [`RenderTail::Decay`] render that kept `tail_s` seconds after the end (at most
-/// `max`) stopped at its limit rather than on silence: it ends on its last audible frame, and a
-/// tail that ended in silence was followed by [`DECAY_HOLD_S`] of it inside the limit.
-pub fn decay_hit_limit(tail_s: f64, max: f64) -> bool {
-    tail_s > max - DECAY_HOLD_S
-}
 
 /// Progress of an offline render, reported between DSP blocks (on the rendering thread).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -443,6 +435,9 @@ pub(crate) struct Core {
     sent_params: HashMap<Id, (Option<ParamBlock>, f32)>,
     /// Warp maps the audio thread has, by effect id (a change is sent as `Cmd::FxData`).
     sent_maps: HashMap<Id, crate::model::WarpMaps>,
+    /// Audio clip id → the audio (and read rate) the live timeline last sent plays, to
+    /// crossfade a clip whose audio is replaced (see `graph::mark_swaps`).
+    sent_clip_audio: HashMap<Id, (Arc<crate::sources::Audio>, f64)>,
     fx_errors: HashMap<Id, String>,
     /// Latency each live hosted plugin reported, by effect id (plugin delay compensation).
     plugin_lat: HashMap<Id, usize>,
@@ -631,6 +626,7 @@ impl Engine {
                 live_fx: HashMap::new(),
                 sent_params: HashMap::new(),
                 sent_maps: HashMap::new(),
+                sent_clip_audio: HashMap::new(),
                 fx_errors: HashMap::new(),
                 plugin_lat: HashMap::new(),
                 plugin_gen: 0,
@@ -770,6 +766,7 @@ impl Engine {
         c.plugin_lat.clear();
         c.sent_params.clear();
         c.sent_maps.clear();
+        c.sent_clip_audio.clear();
         c.synths.clear();
         self.forget_plugs(&mut c);
         // the old stream is gone: keep what it captured instead of orphaning the take

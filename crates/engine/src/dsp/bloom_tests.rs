@@ -233,6 +233,21 @@ fn song_key_is_resolved_by_the_engine() {
     assert_eq!((e.r_key, e.r_scale), (9, 2), "automated back to Song → A minor");
 }
 
+/// Review: a song in a mode (D dorian, F lydian, …) rings Bloom in that mode, not in a capped
+/// pentatonic: every song scale id reaches the resonators' mask.
+#[test]
+fn song_modes_reach_the_resonators() {
+    let fx = crate::catalog::new_fx(1, FxKind::Bloom, 120.0);
+    for scale in 0..=crate::pitch::LAST_SCALE {
+        let e = effective(&crate::catalog::param_block_in(&fx, Some(2), scale).values);
+        assert_eq!((e.r_key, e.r_scale as u32), (2, scale), "song scale {scale}");
+    }
+    // D dorian has a B natural (its 6th); D minor pentatonic would not
+    let e = effective(&crate::catalog::param_block_in(&fx, Some(2), 7).values);
+    let mask = crate::pitch::scale_mask(e.r_scale as u32);
+    assert_eq!(mask >> 9 & 1, 1, "the dorian sixth is in the mask");
+}
+
 /// A reverse grain pitched up two octaves runs away from the write head while the head runs
 /// on: over its whole life it must stay inside the ring (never read audio being overwritten).
 #[test]

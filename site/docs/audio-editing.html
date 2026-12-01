@@ -6,24 +6,32 @@
   <meta name="description" content="Shorten, cut, fade, stretch, reverse or chop an audio clip in Synkopa.">
   <title>Edit audio clips · Synkopa Docs</title>
   <link rel="icon" href="images/icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="guide.css">
   <script defer src="guide.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <a class="brand" href="index.html"><img src="images/icon.png" width="24" height="24" alt="">Synkopa <span>Docs</span></a>
+    <button type="button" class="search" data-search hidden aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
+      Search <kbd data-search-key>Ctrl K</kbd>
+    </button>
+    <nav class="toplinks" aria-label="Synkopa">
+      <a href="https://miskibin.github.io/synkopa/">Website<svg class="i sm" aria-hidden="true"><use href="images/ui-icons.svg#external"/></svg></a>
+      <a href="https://github.com/miskibin/synkopa"><svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#github"/></svg>GitHub</a>
+      <a class="get" href="https://github.com/miskibin/synkopa/releases/latest"><svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#download"/></svg>Download</a>
+    </nav>
+  </header>
   <div class="shell">
     <aside class="sidebar">
-      <header class="toolbar">
-        <a class="brand" href="index.html"><img src="images/icon.png" width="24" height="24" alt="">Synkopa <span>Docs</span></a>
-        <button type="button" class="search" data-search hidden aria-haspopup="dialog">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
-          Search <kbd data-search-key>Ctrl K</kbd>
-        </button>
-      </header>
       <details class="menu" open>
         <summary>Guides</summary>
         <nav aria-label="Guides">
-          <p>Start here</p>
+          <p><svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#start"/></svg>Start here</p>
           <ul>
             <li><a href="index.html">Overview</a></li>
             <li><a href="setup.html">Install &amp; set up</a></li>
@@ -31,7 +39,7 @@
             <li><a href="first-song.html">First song</a></li>
             <li><a href="projects.html">Save &amp; recover projects</a></li>
           </ul>
-          <p>Build a song</p>
+          <p><svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#build"/></svg>Build a song</p>
           <ul>
             <li><a href="patterns.html">Write patterns</a></li>
             <li><a href="midi.html">Set up &amp; record MIDI</a></li>
@@ -40,7 +48,7 @@
             <li><a href="audio-editing.html" aria-current="page">Edit audio clips</a></li>
             <li><a href="audio-analysis.html">Find chords &amp; stems</a></li>
           </ul>
-          <p>Record &amp; finish</p>
+          <p><svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#record"/></svg>Record &amp; finish</p>
           <ul>
             <li><a href="record.html">Record &amp; comp</a></li>
             <li><a href="vocal-production.html">Produce vocals</a></li>
@@ -49,7 +57,7 @@
             <li><a href="mastering.html">Master &amp; measure</a></li>
             <li><a href="export.html">Export &amp; share</a></li>
           </ul>
-          <p>Reference</p>
+          <p><svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#reference"/></svg>Reference</p>
           <ul>
             <li><a href="plugins.html">Plugin guide</a></li>
             <li><a href="dynamics.html">EQ &amp; dynamics</a></li>
@@ -62,6 +70,7 @@
     </aside>
     <main id="main" tabindex="-1">
       <header class="intro">
+        <nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Docs</a><span aria-hidden="true">›</span><span>Build a song</span></nav>
         <h1>Edit audio clips</h1>
         <p class="lede">Shorten a recording or sample, cut it into pieces, fade it in and out, make a loop fit your tempo, or chop it into hits you can play from the keyboard. None of these edits change the audio file on disk, so you can always go back.</p>
       </header>
@@ -69,6 +78,7 @@
         <a href="#import">Put audio on the Playlist</a>
         <a href="#trim-split">Shorten, cut and fade a clip</a>
         <a href="#stretch">Fit a loop to the tempo</a>
+        <a href="#clip-sampler">Play a clip from the Channel Rack</a>
         <a href="#warp-markers">Warp markers</a>
         <a href="#chop">Chop a sample into playable hits</a>
       </nav>
@@ -115,6 +125,7 @@
             <li>Switch back to the <strong>Draw</strong> tool.</li>
           </ol>
           <p>Drag up or down with the Slice tool to cut every track the line crosses at the same point. Hold <kbd>Alt</kbd> to cut off the grid.</p>
+          <p>Cuts do not click. Wherever a clip starts or stops in the middle of its recording, after a cut or a trim, Synkopa fades it in or out over 4 ms while it plays. Two halves left side by side play exactly as the clip did before the cut, and a clip that starts at the very start of its file keeps its sharp attack. The 4 ms fade is not drawn on the clip and does not change its own fades: a longer fade you drag yourself replaces it.</p>
 
           <h3>Fade in or out</h3>
           <p>A <dfn>fade</dfn> raises or lowers the volume gradually at the start or end of a clip.</p>
@@ -209,7 +220,18 @@
             <li>Double-click a triangle to remove it, or choose <strong>Clear warp markers</strong> to remove them all.</li>
           </ol>
           <p>A marker cannot be dragged past its neighbours, and the audio between two markers can be at most four times faster or slower. <strong>Pin markers at transients</strong> is not available on a reversed clip. Markers stay with the audio when you change the tempo, trim or split the clip. Each drag is one undo step.</p>
+          <p>While a marker's new position is being rendered, the clip keeps playing its previous version, so it never sounds slower or lower for a moment. When the new render is ready it fades in over 30 ms, so you can adjust markers during playback without clicks.</p>
           <p>For rhythmic speed effects such as a tape stop, add the <a href="creative-effects.html#warp">Warp</a> effect to the clip's insert after fitting it.</p>
+        </section>
+
+        <section>
+          <h2 id="clip-sampler">Play a clip from the Channel Rack</h2>
+          <p>Turn the part of a recording you trimmed on the Playlist into an instrument you can play from the keyboard or the Piano roll, for example one guitar chord or a vocal word.</p>
+          <ol>
+            <li>Trim the clip to the part you want.</li>
+            <li>Drag the clip onto the Channel Rack and release it there, or open the clip's menu and choose <strong>Add as sampler channel</strong>.<span class="result">A new sampler channel named after the sample with <em>(clip)</em> plays exactly what the clip plays. The clip itself stays where it was.</span></li>
+          </ol>
+          <p>The sampler plays the clip's part of the file, reversed or normalized like the clip, from the clip's root key. A clip stretched with <strong>Resample</strong> becomes the same pitch change in the sampler, and you can still widen the region in the sampler. A clip stretched with <strong>Keep pitch</strong>, transposed, warped or pitch-edited is rendered into a new audio file of the project first, so the sampler sounds like the clip. Clip volume and pan are not copied: set them on the channel. One <kbd>Ctrl</kbd> + <kbd>Z</kbd> removes the channel (and the rendered file from the project).</p>
         </section>
 
         <section>
@@ -224,7 +246,7 @@
             <li>Click <strong>Dump to pattern</strong>.<span class="result">The current pattern gets one note per slice, in the original timing, so it plays the sample back as it was.</span></li>
             <li>Open the pattern in the Piano roll and move the notes to make a new rhythm.</li>
           </ol>
-          <p>The root note plays slice 1; each key above it plays the next slice.</p>
+          <p>The root note plays slice 1; each key above it plays the next slice. Slices always cover the whole file, not the region a trimmed clip gave the sampler.</p>
           <p class="why">Don't confuse the two slice features: the Playlist's <strong>Slice</strong> tool cuts a clip on the timeline, while the Sampler's <strong>Slice</strong> mode turns one file into many playable keys.</p>
           <p>Next: <a href="audio-analysis.html">find the tempo, chords or stems of a recording</a>, <a href="arrangement.html">arrange the song</a> or <a href="export.html">export it</a>.</p>
         </section>

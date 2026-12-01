@@ -196,6 +196,9 @@ export const MB_RELEASE = { min: 40, max: 3000, def: 400 } as const;
  * in ms, `sustain` 0..1 (0 = the decay is the whole sound). `cut` 0 = none, 1..8 = a cut group:
  * a new note silences every sounding note of the group's channels.
  */
+/** `Backend.clipSample`: what a sampler channel made from an audio clip plays. */
+export interface ClipSample { sourceId: Id; sampler: SamplerState; root: number; name: string; color: string; rendered: boolean }
+
 export interface SamplerState {
   start: number; end: number; reverse: boolean; norm: boolean; semi: number; fine: number;
   /**
@@ -250,7 +253,7 @@ export type Channel = {
 /** `pan`: the note's own pan, -1..1, added to its channel's (absent = 0). Sampler and Synkopa Instruments channels play it. */
 /** `slide`: an FL slide note. It starts no sound; the channel's sounding notes glide by the distance
  * from the highest of them to its key, over its length (sampler, Keys and Synth channels; plugins ignore it). */
-export interface Note { ch: Id; step: number; len: number; p?: number; v?: number; pan?: number; trig?: boolean; slide?: boolean }
+export interface Note { ch: Id; step: number; len: number; p?: number; v?: number; pan?: number; trig?: boolean; slide?: boolean; /** Muted (FL's Mute tool, Alt+M): kept and drawn dimmed, never played; absent = sounding. */ muted?: boolean }
 /** `len` in beats; `swing` 0..1 (absent = 0). Notes at or past `len` are kept but hidden and silent. */
 /**
  * `len` (beats) is derived by the engine: the end of the last note rounded up to a bar, at least
@@ -798,6 +801,25 @@ export interface LibFile { name: string; path: string; group: string; root?: num
 /** A library listing: the files, and whether a bigger folder was cut off at the walk's cap. */
 export interface LibraryFiles { files: LibFile[]; truncated: boolean }
 export interface LibraryProgress { id: string; done: number; total: number; error?: string }
+/** The song's key as its notes and audio sound now (engine `project_key`). `suggestion`: a key that fits
+ *  clearly better than the one in use (`current`: the project key, else a Pitch Correct's); null = keep it. */
+export interface ProjectKey {
+  key: { root: number; minor: boolean; confidence: number } | null;
+  suggestion: { root: number; minor: boolean } | null;
+  current: { root: number; minor: boolean } | null;
+  /** pitched notes counted, audio clips listened to */
+  notes: number; audioClips: number;
+}
+/** Where a library file's tempo or key came from: its name, or listening to it. */
+export type SampleOrigin = 'name' | 'audio';
+export interface SampleTempo { bpm: number; /** the file's length in beats at `bpm` */ beats: number; from: SampleOrigin }
+export interface SampleKey { /** pitch class, 0 = C */ root: number; minor: boolean; from: SampleOrigin }
+/** What a library file is (engine `sample_info::SampleInfo`): `tempo`/`key` only on loops; `feat` = timbre fingerprint. */
+export interface SampleInfo { dur: number; kind: 'loop' | 'oneShot'; tempo?: SampleTempo; key?: SampleKey; feat: number[] }
+/** One file's analysis: `info`, or `error` when it could not be analysed. */
+export interface SampleAnalyzed { path: string; info?: SampleInfo; error?: string }
+/** `library-analysis`: files just analysed, and how many still wait. */
+export interface SampleAnalysisBatch { items: SampleAnalyzed[]; pending: number }
 
 /** `wavBits`: 16 or 24 = signed PCM, 32 = float (default); `dither` (TPDF, ±1 LSB) only for PCM.
  *  The same `wavBits`/`dither` fields drive FLAC (16/24 only, default 24; no wrap tail). */
@@ -869,7 +891,9 @@ export interface RecentProject { path: string; name: string; dir: string; exists
 export interface RecoveredProject { id: string; savedMs: number; project?: string }
 
 export interface ImportResult { sourceIds: Id[]; clipIds: Id[]; /** The files that did not load (the rest did). */
-  errors: { path: string; error: string }[] }
+  errors: { path: string; error: string }[];
+  /** Loop clips an import with `fit` stretched from their own tempo (`from`) to the song's (`to`). */
+  fitted?: { clipId: Id; from: number; to: number }[] }
 
 /** One relink (`relinkSources`): `error` = why it was not done (the source is unchanged). */
 export interface Relinked { sourceId: Id; path: string; error: string | null; lengthDiffers: boolean }
@@ -905,6 +929,8 @@ export interface MidiInfo {
 }
 export interface MidiImportArgs {
   path: string; parts: number[]; setTempo?: boolean; beat?: number; track?: number;
+  /** FL's auto routing (Settings → Editing): every new channel also lands on a mixer insert of its own. */
+  routeFree?: boolean;
   /** One part's notes into a channel of a pattern instead of a new pattern. */
   into?: { pattern: Id; ch: Id; replace: boolean };
 }

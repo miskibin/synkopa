@@ -79,11 +79,22 @@ opposite edge stays). Other clip kinds cannot be stretched (`putClips` rejects i
 By default the pitch is kept: `SourceStore` renders the stretch offline with Signalsmith
 Stretch (`crates/stretch`, vendored C++, MIT) on a background thread (`wave-stretch`), caches
 it by (source, pre-stretch audio, `s`) within 1 GiB (least recently played dropped first) and
-rebuilds the timeline when it lands. Until then — and if the render fails — the clip plays
+rebuilds the timeline when it lands. A clip that already played a render of the same source,
+ratio and pitch (only its warp map or pitch edits changed) keeps playing that render meanwhile
+(`Stretcher::last`); and whenever a live clip's audio is replaced, the new timeline carries the
+old one as `ClipRt::swap` and the audio thread crossfades over `SWAP_XFADE_S` (30 ms; the old
+`Arc` leaves with the timeline, never freed on the audio thread). Otherwise, until then — and if the render fails — the clip plays
 resampled (`ClipRt::rate = 1/s`, pitch follows speed), and the state's `stretching` /
 `stretchErrors` name it so the Playlist can show it. A drag never queues renders (the stretch
 is rendered once, on release). Offline bounces render missing stretches themselves, outside
 the project lock. `"resample": true` always plays resampled (turntable-style), no render.
+
+Exposed edges are declicked in the timeline, not the project: `build_timeline` gives an audio
+clip at least a `DECLICK_S` (4 ms) fade in or out where it starts or ends more than 1 ms inside
+its audio, unless the next clip on the track carries the audio on from exactly
+there (same source, origin `start - offset`, stretch, resample, pitch, reverse, warp, no tune).
+So a split left in place renders bit-identically, and a moved half fades. The model's
+`fadeIn` / `fadeOut` stay as the user set them (the larger of the two wins).
 
 ### Warp markers
 
@@ -570,6 +581,18 @@ Synkopa's window instead. Closing Synkopa's window leaves the plugin's open.
   with `StretchDIBits` and answering `HTCAPTION` (move, snap) except over its buttons; a
   resizable plugin keeps the system's side and bottom borders. The plugin attaches to a child
   "host" window below the header. Tauri's loop dispatches everything (same thread).
+* **Keys in a plugin window (Windows).** Keys go to the focused window -- the plugin's child --
+  so a `WH_GETMESSAGE` hook on the UI thread (`win32.rs`) sees each `WM_KEYDOWN` / `WM_KEYUP`
+  bound for a plugin window before it is translated. `crates/plugin-windows/src/keys.rs` decides
+  (FL's "Typing keyboard priority", host first): the typing keyboard's keys while it is on
+  (`plugin_typing_keys`), Space, Ctrl+T / H / S and F5–F7, F9 are swallowed and emitted as
+  `plugin-key` `{id, code, key, down, shift, ctrl, alt}`, which the UI runs through the main
+  window's key handler (same note routing, same shortcuts); every other key reaches the plugin.
+  A taken press keeps its release, including a system-key release with Alt held. Deactivating
+  or destroying the window releases its remaining keys.
+  The header's keyboard button (left of the pin) gives the plugin every key; per window tag
+  (`plugin_editor`'s `keysToPlugin`), reported as `plugin-keys` and remembered per plugin class
+  in the UI (`wave.pluginKeys`). Linux does not route keys yet (no button there).
 * **Linux (X11; XWayland under Wayland).** Synkopa's own connection to the X server (`x11rb`,
   pure Rust: no libX11, no shared Xlib error handler): an undecorated frame (`_MOTIF_WM_HINTS`)
   holding the header child, the embed child the plugin attaches to (VST3 `X11EmbedWindowID`,
@@ -760,6 +783,7 @@ client: take them from `project.nextId` and increase locally (the engine bumps
 | `note_model_status` | – | same shape; `backend`: what finds the notes now, `"game"` or `"tracker"` |
 | `note_model_install` | – | – ; downloads the GAME note model archive, verifies size and SHA-256, unpacks it, activates it; progress as `model-progress` with `id: "game"` |
 | `music_analyze` | `{clipId?, excludeFx?}` | `{tempo: {bpm, confidence, candidates:[{bpm,score}], firstBeat}\|null, key: {root, minor, confidence, candidates:[{root,minor,score}], chroma:number[12], tuningCents}\|null}` — tempo and key of a clip, or of the project's active audio clips (excluding tracks routed to `excludeFx`'s insert) |
+| `project_key` | `{}` | `{key: {root, minor, confidence, …}\|null, suggestion: {root, minor}\|null, current: {root, minor}\|null, notes, audioClips}` — the key the song's pitched notes (patterns on the Playlist; all patterns while none is placed) and audible audio clips sound in, and `suggestion` when it fits clearly better than the key in use (project key, else a Pitch Correct's). Never changes the project |
 | `auto_vocal_plan` | `{clipId, beatClipId?, style?: "natural"\|"hard"}` | `AutoVocalPlan` (`ui/src/api/types.ts`): `{version, style, analysis, chain: [{type, params, mix, enabled, note}], trackGainDb\|null, stages, warnings}` — "Auto wokal": measures the vocal clip's region and calibrates tune → rider → fet → comp → deess → reverb → limit on it (`crates/engine/src/autovocal.rs`; key from `beatClipId`, else from the tracks not routed to the vocal's insert). Read-only, seconds per minute of audio; the UI applies the chain with `apply_ops` |
 | `clip_peaks` | `{clipId}` | like `source_peaks`, but of what the clip actually plays (norm/rev/pitch edits applied), in source time: a stretched clip draws them stretched |
 | `trim_clip` | `{clipId}` | `{sourceId}` — writes a new file with only the clip region, clip now points at it |
@@ -778,6 +802,7 @@ client: take them from `project.nextId` and increase locally (the engine bumps
 | `fx_chain` | `{cmd: "fx_chain_load", args: {insert, name, mode?: "replace"\|"append"}}` | `{revision, fxIds, replaced, failed: [{fxId, name, error}]}` — one undo step, fresh ids; an insert with effects needs `mode`; a VST3 that will not load keeps its slot and state |
 | `fx_chain` | `{cmd: "fx_chain_rename", args: {name, to}}` / `{cmd: "fx_chain_delete", args: {name}}` | `{name}` / `{deleted}` |
 | `make_unique` | `{clipIds}` | `{sourceId, track, insertId}` — FL's "Make unique" for audio clips (one source, one track): a copy of the source entry (same file and decoded audio, name "Name #n"), a new track right below that plays where the old track does (the master unless the user routed it; no insert is claimed), the clips move there. One undo step |
+| `clip_sample` | `{clipId}` | `{sourceId, sampler, root, name, color, rendered}` — what a sampler channel playing exactly what the audio clip plays needs (`engine/clip_sampler.rs`): a plain or turntable-stretched clip keeps its source, as the sampler's region (mirrored when reversed), `norm`, pitch (`12·log2(rate)`) and fades; a pitch-keeping stretch, warp, transposition, pitch edits or fades past the sampler's 5 s render the clip's part (fades included) into a new media file (stretch rendered outside the lock; refused if the project was replaced meanwhile). The new source is folded into the next edit (`import_base`): the GUI then adds the channel through `addChannelOps` (rack group, free-insert routing) as the one undo step. The CLI's `sampler_from_clip {clipId, index?}` action does both |
 | `export_in_place` | `{clipIds, range?}` | `{sourceId, clipId, track}` or `{cancelled}` — FL's *Export in place*: the clips rendered from the start of their span (through their inserts and effects, not the master's) into a WAV with the project's media, as one audio clip on a new track right below them routed to the master; the originals are muted. Effect tails and releases are kept: the clip runs past the span until the decay stays under -90 dBFS (at most 30 s). With `range` (`[fromBeat, toBeat]`, the playlist's time selection) only that span is rendered: the selected clips overlapping it, or with none selected every clip that plays there; a clip crossing an edge is split, its inside part rendered and muted. One undo step; a silent render is an error. `export_cancel` stops it |
 | `chords_model_status` | – | `{id:"chordmini", name, bytes, installed, licenseNote, licenseUrl, path}` — the chord model (`crates/chords`: URL, size, SHA-256, licence as constants) |
 | `chords_model_install` | – | the status; downloads to `<data>/Models/chordmini.onnx` (`WAVE_CHORDS_MODEL` overrides), size and SHA-256 checked; progress as `model-progress {id:"chordmini",…}` |
@@ -808,7 +833,7 @@ client: take them from `project.nextId` and increase locally (the engine bumps
 | `recovery_write` | – | `bool`; the autosave tick for a project with no file: writes its crash-recovery copy (`<data>/WAVE/Recovery/<session>.synkopa`), or removes it once the project has a file or nothing unsaved |
 | `recovery_list` / `recovery_restore` / `recovery_discard` | – / `{id}` / `{id}` | `[{id, savedMs}]` newest first (copies of sessions that did not exit normally) / `{state, warnings}` (opened as an unsaved project) / – |
 | `export_audio` | `{useLoop, tail, sampleRate, format?, mp3Kbps?, wavBits?, dither?, wrapTail?, autoTail?}` | `{out, fromBeat, toBeat, tail, autoTail, tailLimited, stats}` or `{cancelled:true}`; native save dialog; stereo WAV (32-bit float by default, or 16/24-bit PCM) or MP3; emits `export-progress` |
-| `export_stems` | `{useLoop, tail, sampleRate, includeMaster, format?, mp3Kbps?, wavBits?, dither?, wrapTail?, autoTail?}` | `{dir, fromBeat, toBeat, tail, autoTail, tailLimited, format, files, skipped}` or `{cancelled:true}`; native folder dialog; one WAV or MP3 per insert with sound, optional master mix; emits `export-progress`. `autoTail` (FL's *Leave remainder*, `RenderTail::Decay`): the render runs on until the output stays under -90 dBFS for `DECAY_HOLD_S`, at most `AUTO_TAIL_MAX_S` (30 s), and ends on its last audible frame; `tail` reports the seconds kept, `tailLimited` that the limit cut it. Stems take the master render's length (rendered first, only to measure, when the master is not a file) |
+| `export_stems` | `{useLoop, tail, sampleRate, includeMaster, format?, mp3Kbps?, wavBits?, dither?, wrapTail?, autoTail?}` | `{dir, fromBeat, toBeat, tail, autoTail, tailLimited, format, files, skipped}` or `{cancelled:true}`; native folder dialog; one WAV or MP3 per insert with sound, optional master mix; emits `export-progress`. `autoTail` (FL's *Leave remainder*, `RenderTail::Decay`): the render runs on until the output stays under -90 dBFS for `decay_hold_s` (4 s per Delay in the project + 0.5 s, so chained delays' first echo is waited for), at most `AUTO_TAIL_MAX_S` (30 s), and ends on its last audible frame; `render_bounce_report` returns the range's length from the render's own snapshot and whether the limit cut it. `tail` reports the seconds kept, `tailLimited` that the limit cut it. Each stem rings out on its own (the mix is no bound: muted master, soloed dry insert), staged raw on disk, then every file is padded with silence to the longest |
 | `export_cancel` | – | – (abort an in-flight `export_audio` before a file is written) |
 | `plugin_scan` | `{rescan}` | `{plugins: [{format,path,cid,name,vendor,category,unsupported?}], instruments: [...same], unavailable: {[format]: why}}` — effects: VST3 everywhere, LV2 on Linux; `instruments`: VST3 instruments for the Channel Rack; `unsupported`: why that plugin cannot run here; `unavailable.lv2`: no liblilv |
 | `plugin_add` | `{insertId, format?, path?, cid, index?}` | `{fxId, revision}` — a scanned plugin onto an insert (the UI adds with `putFx` instead) |
@@ -838,7 +863,7 @@ suggestion folded into the limiter's gain; the insert must not be the master; a 
 `if_revision` refuses before the bake, and the apply's own guard skips the bake's own step),
 `sidechain` (key the target's Compressor or add one set up for ducking), `f0_model_install`
 (install, activate, remember the cause), `export_in_place` (waits for the Synkopa Keys piano; a
-cancelled bounce comes back as the error `"cancelled"`), `bake_rider`, `make_unique`,
+cancelled bounce comes back as the error `"cancelled"`), `bake_rider`, `make_unique`, `sampler_from_clip`,
 `flatten_comp`, and the reads that need a guard (`pitch_analyze`, `pitch_target`,
 `auto_vocal_plan`, `plugin_params` and its family ensure the model or live plugins through the
 host). Callers name the undo step: a Tauri command takes `label`, the session passes its

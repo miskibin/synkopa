@@ -93,6 +93,7 @@ pub const ALL_COMMANDS: &[&str] = &[
     "note_model",
     "note_model_install",
     "music_analyze",
+    "project_key",
     "chords_model",
     "chords_model_install",
     "chords_analyze",
@@ -118,6 +119,7 @@ pub const ALL_COMMANDS: &[&str] = &[
     "relink",
     "set_project",
     "make_unique",
+    "sampler_from_clip",
     "export_in_place",
     "stems_model",
     "stems_model_install",
@@ -603,6 +605,30 @@ pub fn make_unique(app: &dyn Host, ids: &[u64]) -> R<Value> {
     Ok(json!({ "sourceId": r.source_id, "track": r.track, "insertId": r.insert_id, "revision": app.engine().revision() }))
 }
 
+/// A sampler channel at `index` of the Channel Rack (default: the end) playing exactly what audio
+/// clip `clip` plays: its part of the file, at its pitch and speed (one undo step). A stretched,
+/// warped or pitched clip's part is rendered into a new file first.
+pub fn sampler_from_clip(app: &dyn Host, clip: u64, index: Option<usize>) -> R<Value> {
+    let e = app.engine();
+    let s = e.clip_sample(clip).map_err(|x| x.to_string())?;
+    let id = e.project().next_id;
+    let mut ch = wave_engine::Channel::sampler(id, &s.name, &s.color, s.source_id);
+    ch.root = s.root;
+    if let wave_engine::ChannelSrc::Sample { sampler, .. } = &mut ch.src {
+        *sampler = s.sampler;
+    }
+    // the channel is the undo step, and takes a rendered source with it
+    e.apply(&[wave_engine::Op::PutChannel { channel: ch, index }], false, None).map_err(|x| x.to_string())?;
+    Ok(json!({ "channelId": id, "sourceId": s.source_id, "rendered": s.rendered, "revision": e.revision() }))
+}
+
+/// What a sampler channel made from audio clip `clip` plays (`Engine::clip_sample`); the GUI adds
+/// the channel itself, with its rack group and mixer routing, as the undo step.
+pub fn clip_sample(app: &dyn Host, clip: u64) -> R<Value> {
+    let s = app.engine().clip_sample(clip).map_err(|x| x.to_string())?;
+    serde_json::to_value(s).map_err(|x| x.to_string())
+}
+
 /// The comp clip rendered to one audio source; the clip plays it instead (one undo step).
 pub fn flatten_comp(app: &dyn Host, clip: u64) -> R<Value> {
     let id = app.engine().flatten_comp(clip).map_err(|x| x.to_string())?;
@@ -943,7 +969,7 @@ impl Bounce {
         insert: Option<u64>,
         cancel: &std::sync::atomic::AtomicBool,
         tracker: &mut Tracker,
-    ) -> R<Vec<f32>> {
+    ) -> R<(Vec<f32>, wave_engine::TailReport)> {
         use wave_engine::RenderTail;
         let tail = if self.wrap {
             RenderTail::Wrap
@@ -953,25 +979,22 @@ impl Bounce {
             RenderTail::Seconds(self.tail)
         };
         engine
-            .render_bounce(insert, self.pattern, self.from, self.to, tail, self.rate, cancel, &mut |p| tracker.on(p))
+            .render_bounce_report(insert, self.pattern, self.from, self.to, tail, self.rate, cancel, &mut |p| tracker.on(p))
             .map_err(|e| e.to_string())
     }
 
-    /// The tail `audio` (this bounce's render) kept after `to`.
-    fn kept_tail(self, engine: &wave_engine::Engine, audio: &[f32]) -> KeptTail {
+    /// The tail a render of `frames` frames (this bounce's, `report` its tail's end) kept after
+    /// `to`: measured against the range's length in the render's own project.
+    fn kept_tail(self, frames: usize, report: wave_engine::TailReport) -> KeptTail {
         if self.wrap {
             return KeptTail { seconds: 0.0, limited: false };
         }
         if !self.auto_tail {
             return KeptTail { seconds: self.tail, limited: false };
         }
-        let play = engine.bounce_seconds(self.pattern, self.from, self.to);
-        let seconds = (audio.len() as f64 / 2.0 / f64::from(self.rate) - play).max(0.0);
+        let seconds = (frames as f64 / f64::from(self.rate) - report.play_s).max(0.0);
         // milliseconds are enough for a report, and keep a float's noise out of the JSON
-        KeptTail {
-            seconds: (seconds * 1000.0).round() / 1000.0,
-            limited: wave_engine::decay_hit_limit(seconds, wave_engine::AUTO_TAIL_MAX_S),
-        }
+        KeptTail { seconds: (seconds * 1000.0).round() / 1000.0, limited: report.limited }
     }
 }
 
@@ -990,7 +1013,7 @@ pub fn render_to_file(
     app.wait_keys()?;
     let mut tracker = Tracker::new(progress, 1);
     tracker.file(0, &out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), bounce.from);
-    let audio = bounce.render(app.engine(), None, cancel, &mut tracker)?;
+    let (audio, report) = bounce.render(app.engine(), None, cancel, &mut tracker)?;
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
         return Err("cancelled".into());
     }
@@ -1002,7 +1025,7 @@ pub fn render_to_file(
     tracker.stage("write");
     fmt.write(out, &audio, bounce.rate, title.as_deref())?;
     tracker.finish();
-    let kept = bounce.kept_tail(app.engine(), &audio);
+    let kept = bounce.kept_tail(audio.len() / 2, report);
     Ok(json!({
         "out": out.display().to_string(),
         "fromBeat": bounce.from,
@@ -1082,11 +1105,14 @@ pub fn unique_file_stems(names: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The length, in frames, every stem of an automatic-tail export gets (`mix`, the master's
-/// render), and a fixed-tail bounce that renders a stem a little past it (cut back to it).
-fn fixed_length(bounce: Bounce, kept: KeptTail, mix: &[f32]) -> (usize, Bounce) {
-    let frames = mix.len() / 2;
-    (frames, Bounce { auto_tail: false, tail: kept.seconds + 0.05, ..bounce })
+/// Interleaved stereo samples as little-endian bytes (a staged automatic-tail stem).
+fn raw_bytes(audio: &[f32]) -> Vec<u8> {
+    audio.iter().flat_map(|x| x.to_le_bytes()).collect()
+}
+
+/// [`raw_bytes`] read back.
+fn from_raw(bytes: &[u8]) -> Vec<f32> {
+    bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()
 }
 
 /// Render one stereo file per mixer insert with sound, plus the optional master mix.
@@ -1128,41 +1154,23 @@ pub fn render_stems_to_dir(
         .map_err(|e| format!("cannot stage stems in {}: {e}", dir.display()))?;
     let ext = fmt.extension();
     let stems = unique_file_stems(&jobs.iter().map(|j| j.1.clone()).collect::<Vec<_>>());
-    // an automatic tail is the mix's: every stem gets the length of the master render, so the
-    // files line up and a stem's tail is not cut before the mix's (without the master among
-    // the files, it is rendered first only to measure that length)
-    let measure = bounce.auto_tail && !bounce.wrap && !include_master;
-    let total = jobs.len() + usize::from(measure);
-    let mut tracker = Tracker::new(progress, total);
+    // an automatic tail: every stem rings out as long as it itself is audible (a stem's echo can
+    // outlast the mix — a muted master, a soloed dry insert — and the master's effects are not in
+    // the stems), then every file is padded with silence to the longest, so they line up. Each
+    // render is staged raw on disk until that length is known: one stem in memory at a time.
+    let auto = bounce.auto_tail && !bounce.wrap;
+    let mut tracker = Tracker::new(progress, jobs.len());
     let mut parts: Vec<(PathBuf, PathBuf)> = vec![];
     let mut files: Vec<Value> = vec![];
     let mut skipped: Vec<String> = vec![];
-    let mut kept = bounce.kept_tail(engine, &[]);
-    // (frames of every file, the bounce that renders a stem to about that length)
-    let mut fixed: Option<(usize, Bounce)> = None;
-    if measure {
-        tracker.file(0, "Master", bounce.from);
-        let mix = bounce.render(engine, None, cancel, &mut tracker)?;
-        kept = bounce.kept_tail(engine, &mix);
-        fixed = Some(fixed_length(bounce, kept, &mix));
-    }
+    // automatic tail: (raw staged render, its index in `files` and `parts`)
+    let mut raw: Vec<(PathBuf, usize)> = vec![];
+    let (mut longest, mut longest_play, mut limited) = (0usize, 0.0f64, false);
     for (i, (job, name)) in jobs.iter().enumerate() {
-        tracker.file(i + usize::from(measure), name, bounce.from);
-        let audio = match fixed {
-            Some((frames, stem)) => {
-                let mut a = stem.render(engine, *job, cancel, &mut tracker)?;
-                a.resize(frames * 2, 0.0);
-                a
-            }
-            None => bounce.render(engine, *job, cancel, &mut tracker)?,
-        };
+        tracker.file(i, name, bounce.from);
+        let (audio, report) = bounce.render(engine, *job, cancel, &mut tracker)?;
         if cancel.load(Relaxed) {
             return Err("cancelled".into());
-        }
-        if bounce.auto_tail && !bounce.wrap && fixed.is_none() {
-            // the master came first: its length is every stem's
-            kept = bounce.kept_tail(engine, &audio);
-            fixed = Some(fixed_length(bounce, kept, &audio));
         }
         let st = stats(&audio, bounce.rate);
         // an insert that only looked busy (an empty pattern, an automation clip) gets no file
@@ -1173,10 +1181,36 @@ pub fn render_stems_to_dir(
         let file = format!("{}.{ext}", stems[i]);
         let part = staging.path().join(&file);
         tracker.stage("write");
-        fmt.write(&part, &audio, bounce.rate, None).map_err(|error| format!("cannot write {file}: {error}"))?;
+        if auto {
+            if audio.len() / 2 >= longest {
+                longest = audio.len() / 2;
+                longest_play = report.play_s;
+            }
+            limited |= report.limited;
+            let at = staging.path().join(format!("{i}.raw"));
+            std::fs::write(&at, raw_bytes(&audio)).map_err(|error| format!("cannot stage {file}: {error}"))?;
+            raw.push((at, files.len()));
+        } else {
+            fmt.write(&part, &audio, bounce.rate, None).map_err(|error| format!("cannot write {file}: {error}"))?;
+        }
         parts.push((part, dir.join(&file)));
         files.push(json!({ "name": name, "file": file, "master": job.is_none(), "stats": st }));
     }
+    for (at, k) in raw {
+        if cancel.load(Relaxed) {
+            return Err("cancelled".into());
+        }
+        let bytes = std::fs::read(&at).map_err(|error| format!("cannot read a staged stem: {error}"))?;
+        let mut audio = from_raw(&bytes);
+        drop(bytes);
+        audio.resize(longest * 2, 0.0);
+        let file = files[k]["file"].as_str().unwrap_or_default().to_string();
+        fmt.write(&parts[k].0, &audio, bounce.rate, None).map_err(|error| format!("cannot write {file}: {error}"))?;
+        files[k]["stats"] = stats(&audio, bounce.rate);
+        let _ = std::fs::remove_file(&at);
+    }
+    let none = wave_engine::TailReport { play_s: longest_play, limited };
+    let kept = bounce.kept_tail(longest, none);
     if cancel.load(Relaxed) {
         return Err("cancelled".into());
     }
@@ -1394,8 +1428,10 @@ pub fn import(app: &dyn Host, a: &Value) -> R<Value> {
     };
     // `step: false`: the file is loaded for an edit that follows (a sampler channel), which is the undo step
     let step = arg(a, "step").and_then(Value::as_bool).unwrap_or(true);
-    let (s, c, errors) = app.engine().import_audio_with(&paths, place, step).map_err(|e| e.to_string())?;
-    Ok(json!({ "sourceIds": s, "clipIds": c, "errors": errors }))
+    // `fit`: a placed loop of known tempo is stretched to the song's (the browser's drop)
+    let fit = arg(a, "fit").and_then(Value::as_bool).unwrap_or(false);
+    let ((s, c, errors), fitted) = app.engine().import_audio_fit(&paths, place, step, fit).map_err(|e| e.to_string())?;
+    Ok(json!({ "sourceIds": s, "clipIds": c, "errors": errors, "fitted": fitted }))
 }
 
 // ---------------------------------------------------------------- missing audio
@@ -1985,6 +2021,9 @@ fn pattern_json(p: &wave_engine::Project, pt: &wave_engine::Pattern) -> Value {
                         if n.slide {
                             j["slide"] = json!(true);
                         }
+                        if n.muted {
+                            j["muted"] = json!(true);
+                        }
                         j
                     })
                     .collect::<Vec<_>>());
@@ -2068,7 +2107,7 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
             pt.notes.extend(parse_steps(s, vel)?.into_iter().map(|(k, v)| Note { v, ..Note::trigger(ch, k, None) }));
         }
         if let Some(ns) = notes {
-            let list = ns.as_array().ok_or("--notes is a JSON array of {step, len, p?, v?, trig?, slide?}")?;
+            let list = ns.as_array().ok_or("--notes is a JSON array of {step, len, p?, v?, trig?, slide?, muted?}")?;
             for n in list {
                 let step = opt_f64(n, "step").ok_or("each note needs `step` (16ths)")? as f32;
                 let len = opt_f64(n, "len").unwrap_or(1.0) as f32;
@@ -2079,7 +2118,8 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
                 if slide && trigger {
                     return Err("a slide note is held for its length (the glide time): it cannot be a trigger".into());
                 }
-                pt.notes.push(Note { v, trig: Some(trigger), slide, ..Note::new(ch, step, len, key) });
+                let muted = arg(n, "muted").map(|v| v.as_bool().ok_or("note `muted` must be a boolean")).transpose()?.unwrap_or(false);
+                pt.notes.push(Note { v, trig: Some(trigger), slide, muted, ..Note::new(ch, step, len, key) });
             }
         }
     }
@@ -2495,6 +2535,10 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
             let p = wave_engine::Project::from_json(p).map_err(|x| format!("BAD_PROJECT: {x}"))?;
             e.set_project(p, if_revision, label).map(ok_rev).map_err(|x| x.to_string())
         }
+        "sampler_from_clip" => {
+            let clip = arg(a, "clipId").and_then(as_index).ok_or("`clipId` (an audio clip id) is required")?;
+            sampler_from_clip(app, clip, arg(a, "index").and_then(as_index).map(|i| i as usize))
+        }
         "make_unique" => {
             let ids: Vec<u64> = arg(a, "clipIds")
                 .and_then(Value::as_array)
@@ -2558,6 +2602,8 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
         "note_model" => Ok(json!(crate::models::note_status(e))),
         // the download (~46 MB) is SHA-256 checked, then unpacked and loaded
         "note_model_install" => crate::models::note_install(e, |_, _| {}).map(|st| json!(st)),
+        // the song's key as its notes and audio sound now, and whether to suggest it over the set one
+        "project_key" => Ok(json!(e.project_key())),
         "music_analyze" => {
             let cid = arg(a, "clipId").and_then(as_index);
             let ex = arg(a, "excludeFx").and_then(as_index);
@@ -2775,8 +2821,43 @@ mod tests {
         e
     }
 
+    /// The mix is no bound on a stem's tail: with the master muted, or another insert soloed
+    /// (the mix then plays only a dry stem), the echo of a stem still rings out in full, and
+    /// every file is padded to the longest — with and without the Master among them.
     #[test]
-    fn an_automatic_tail_keeps_the_echo_and_every_stem_gets_the_mix_length() {
+    fn a_stem_keeps_its_own_tail_when_the_mix_is_shorter() {
+        let auto = Bounce { auto_tail: true, ..bounce(16.0) };
+        let wav = ExportFormat::Wav(WavEncoding::Float32);
+        let play = 16.0 * 60.0 / 128.0;
+        for (case, master) in [("muted", true), ("muted", false), ("solo", true), ("solo", false)] {
+            let mut p = Project::sketch();
+            let stems = Engine::stem_inserts(&p);
+            if case == "muted" {
+                p.inserts.iter_mut().filter(|m| !stems.iter().any(|s| s.0 == m.id)).for_each(|m| m.muted = true);
+            } else {
+                let dry = stems[1].0;
+                p.inserts.iter_mut().filter(|m| m.id == dry).for_each(|m| m.solo = true);
+            }
+            let e = Engine::new(p, Arc::new(NoPlugins));
+            add_echo(&e, 70.0);
+            let dir = tmp(&format!("own-tail-{case}-{master}"));
+            let r = render_stems_to_dir(&e, &dir, auto, &AtomicBool::new(false), master, wav, &|_| {}).unwrap();
+            let tail = r["tail"].as_f64().unwrap();
+            assert!(tail > 0.5, "{case}, master {master}: the echo stem's tail is cut ({tail} s)");
+            let lens: Vec<f64> = r["files"].as_array().unwrap().iter().map(|f| f["stats"]["seconds"].as_f64().unwrap()).collect();
+            assert!(lens.iter().all(|l| (l - (play + tail)).abs() < 1e-3), "{case}, master {master}: {lens:?} vs {}", play + tail);
+            assert_eq!(names(&dir).iter().any(|n| n == "Master.wav"), master);
+            // the echo stem's file carries sound well past the song's end
+            let echo = r["files"].as_array().unwrap().iter().find(|f| f["master"] == false).unwrap()["file"].as_str().unwrap().to_string();
+            let a = wave_engine::sources::Audio::load(&dir.join(&echo)).unwrap();
+            let past = &a.content()[((play + 0.3) * 48_000.0) as usize * 2..];
+            assert!(past.iter().any(|x| x.abs() > 1e-3), "{case}, master {master}: the echo is not in {echo}");
+            std::fs::remove_dir_all(&dir).ok();
+        }
+    }
+
+    #[test]
+    fn an_automatic_tail_keeps_the_echo_and_every_stem_gets_the_longest_length() {
         let auto = Bounce { auto_tail: true, ..bounce(16.0) };
         let wav = ExportFormat::Wav(WavEncoding::Float32);
         let play = 16.0 * 60.0 / 128.0;
@@ -2791,7 +2872,7 @@ mod tests {
             assert_eq!((r["autoTail"].as_bool(), r["tailLimited"].as_bool()), (Some(true), Some(false)));
             let lens: Vec<f64> = r["files"].as_array().unwrap().iter().map(|f| f["stats"]["seconds"].as_f64().unwrap()).collect();
             assert!(lens.iter().all(|l| (l - (play + tail)).abs() < 1e-3), "{lens:?} vs {}", play + tail);
-            assert_eq!(names(&dir).iter().any(|n| n == "Master.wav"), master, "the measuring render is not a file");
+            assert_eq!(names(&dir).iter().any(|n| n == "Master.wav"), master);
             let last = seen.lock().unwrap().last().unwrap().clone();
             assert_eq!(last.done, last.total);
             std::fs::remove_dir_all(&dir).ok();

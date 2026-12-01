@@ -351,6 +351,41 @@ impl Engine {
         Ok(crate::music::MusicAnalysis { tempo: best_tempo.map(|(_, t)| t), key })
     }
 
+    /// The song's key as it sounds now (the pitched notes of the patterns on the Playlist and
+    /// the audio clips) and whether to suggest it over the key that is set
+    /// ([`crate::project_key`]). Audio analysis is cached per source, so after the first call
+    /// this is cheap; the first call with long audio takes a moment (call off the UI thread).
+    pub fn project_key(&self) -> crate::project_key::ProjectKey {
+        let p = self.project();
+        let notes = crate::project_key::note_chroma(&p);
+        let any_solo = p.tracks.iter().any(|t| t.solo);
+        let mut chroma = [0f32; 12];
+        let (mut frames, mut clips, mut tuning, mut tw) = (0usize, 0usize, 0f32, 0f32);
+        for cl in p.clips.iter().filter(|c| c.kind == ClipKind::Audio && !c.muted) {
+            let Some(tr) = p.tracks.get(cl.track as usize) else { continue };
+            if !p.track_audible_with(tr, any_solo) {
+                continue;
+            }
+            let Some(m) = self.source_music(cl.source, cl.norm, cl.rev) else { continue };
+            let (a, b) = cl.source_span(p.bpm);
+            let (cs, n) = m.chroma_sum(a, b);
+            if n == 0 {
+                continue;
+            }
+            clips += 1;
+            frames += n;
+            // a transposed clip sounds its notes that many semitones away (the cents part shows as tuning)
+            let semis = cl.pitch.round() as i32;
+            tuning += (m.tuning_cents + (cl.pitch - semis as f32) * 100.0) * n as f32;
+            tw += n as f32;
+            for k in 0..12 {
+                chroma[(k as i32 + semis).rem_euclid(12) as usize] += cs[k];
+            }
+        }
+        let tuning = if tw > 0.0 { tuning / tw } else { 0.0 };
+        crate::project_key::decide(&p, notes, (chroma, frames, clips), tuning)
+    }
+
     /// The mixer insert the clip is heard on (its own, else its track's); `None` when the
     /// clip does not exist. What Auto Vocal's chain replaces the effects of.
     pub fn clip_insert(&self, clip_id: Id) -> Option<Id> {
@@ -437,7 +472,7 @@ impl Engine {
         params: &std::collections::BTreeMap<String, f64>,
         if_revision: Option<u64>,
     ) -> Result<(Id, Id), EngineError> {
-        let (clip, audio, bpm, src_name, color) = {
+        let (clip, audio, bpm, src_name, color, ends) = {
             let mut c = self.core.lock();
             let clip = c.project.clips.iter().find(|x| x.id == clip_id).cloned().ok_or(EngineError::Msg("no such clip".into()))?;
             if clip.kind != ClipKind::Audio {
@@ -450,7 +485,18 @@ impl Engine {
             }
             let src = c.project.sources.iter().find(|s| s.id == clip.source);
             let (name, color) = src.map(|s| (s.name.clone(), s.color.clone())).unwrap_or_else(|| ("Vocal".into(), "#e05263".into()));
-            (clip, (audio, rate), bpm, name, color)
+            // the edges the timeline declicks for this clip: inside its audio and not carried on by
+            // a neighbour (`graph::declick_exposed_edges`)
+            let (join_in, join_out) = super::graph::audio_joins(&c.project).get(&clip.id).copied().unwrap_or_default();
+            let (expose_in, expose_out) = super::graph::exposed_ends(
+                &c.project.tempo_map(),
+                clip.start,
+                clip.start + clip.len,
+                clip.start - clip.offset,
+                rate,
+                &audio,
+            );
+            (clip, (audio, rate), bpm, name, color, (expose_in && !join_in, expose_out && !join_out))
         };
         // a resampled clip bakes its source region, and keeps playing it resampled
         let (audio, rate) = audio;
@@ -469,8 +515,34 @@ impl Engine {
         let i1 = (i1 + 2).min(audio.frames);
         let g = crate::dsp::db_to_gain(clip.gain);
         let content = audio.content();
-        let l: Vec<f32> = (i0..i1).map(|i| content[2 * i] * g).collect();
-        let r: Vec<f32> = (i0..i1).map(|i| content[2 * i + 1] * g).collect();
+        let mut l: Vec<f32> = (i0..i1).map(|i| content[2 * i] * g).collect();
+        let mut r: Vec<f32> = (i0..i1).map(|i| content[2 * i + 1] * g).collect();
+        // the declick the clip's exposed edges got while it played goes into the file: its edges
+        // become the file's own, which playback leaves sharp. It lasts DECLICK_S of playback, so
+        // `rate` source seconds per second for a clip that stays resampled; where it replaces a
+        // shorter fade of the clip, that fade goes (below), so the edge is not faded twice.
+        let ramp = ((super::graph::DECLICK_S as f64 * sr as f64 * rate) as usize).max(1);
+        let end = ((b * sr as f64) as usize).clamp(i0, audio.frames) - i0;
+        let (bake_in, bake_out) = (ends.0 && clip.fade_in < super::graph::DECLICK_S, ends.1 && clip.fade_out < super::graph::DECLICK_S);
+        if bake_in {
+            for k in 0..ramp.min(l.len()) {
+                let w = k as f32 / ramp as f32;
+                l[k] *= w;
+                r[k] *= w;
+            }
+        }
+        if bake_out {
+            for k in 0..ramp.min(end) {
+                // the last frame plays a frame before the clip's end: the live fade is not at 0 yet
+                let w = (k + 1) as f32 / ramp as f32;
+                l[end - 1 - k] *= w;
+                r[end - 1 - k] *= w;
+            }
+            for i in end..l.len() {
+                l[i] = 0.0;
+                r[i] = 0.0;
+            }
+        }
         let (yl, yr) = crate::autovocal::render_stereo(FxKind::Rider, params, &l, &r, sr as f32);
         let data: Vec<f32> = yl.iter().zip(&yr).flat_map(|(a, b)| [*a, *b]).collect();
         let spb = 60.0 / bpm;
@@ -507,7 +579,10 @@ impl Engine {
         c.sources.insert(id, Arc::new(baked));
         if let Some(x) = c.project.clips.iter_mut().find(|x| x.id == clip_id) {
             // a time-stretched bake holds the stretched audio: it plays as it is
-            *x = Clip { source: id, offset, gain: 0.0, norm: false, rev: false, tune: None, stretch, resample, ..clip };
+            // a fade the baked declick replaced is the file's now
+            let fade_in = if bake_in { 0.0 } else { clip.fade_in };
+            let fade_out = if bake_out { 0.0 } else { clip.fade_out };
+            *x = Clip { source: id, offset, gain: 0.0, norm: false, rev: false, tune: None, stretch, resample, fade_in, fade_out, ..clip };
         }
         push_undo(&mut c, before, Some("Apply Vocal Rider".into()));
         c.revision += 1;

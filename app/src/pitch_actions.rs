@@ -168,9 +168,16 @@ fn key_arg(a: &Value, project: &wave_engine::Project) -> R<Option<(u32, u32)>> {
             "minor" => 2,
             "major pentatonic" | "majorpentatonic" => 3,
             "minor pentatonic" | "minorpentatonic" => 4,
-            _ => return Err(format!("BAD_ARGS: unknown scale `{s}` (chromatic, major, minor, major pentatonic, minor pentatonic)")),
+            "harmonic minor" | "harmonicminor" => 5,
+            "blues" => 6,
+            "dorian" => 7,
+            "phrygian" => 8,
+            "phrygian dominant" | "phrygiandominant" => 9,
+            "lydian" => 10,
+            "mixolydian" => 11,
+            _ => return Err(format!("BAD_ARGS: unknown scale `{s}` (chromatic, major, minor, major pentatonic, minor pentatonic, harmonic minor, blues, dorian, phrygian, phrygian dominant, lydian, mixolydian)")),
         }),
-        Some(v) => Some(as_index(v).filter(|k| *k <= 4).ok_or("BAD_ARGS: `scale` is 0..4 or a name")? as u32),
+        Some(v) => Some(as_index(v).filter(|k| *k <= u64::from(wave_engine::pitch::LAST_SCALE)).ok_or("BAD_ARGS: `scale` is 0..11 or a name")? as u32),
         None => None,
     };
     Ok(match (key, scale) {

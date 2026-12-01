@@ -18,7 +18,7 @@ import { barBeatsAt, compiledSig } from '../lib/signatures';
 import { barOf, barsText, burnChannelLoop, cloneNotes, loopStepsOf, notesText, setChannelLoop, stepsOf } from '../lib/pattern';
 import { fitOnScreen, rackFitWidth } from '../lib/rack';
 import { dockKeyAction } from '../lib/layout';
-import { commit, enqueue } from './edit';
+import { commit, enqueue, resync } from './edit';
 import { newTrack } from '../lib/clipOps';
 import { planMoveNotes } from '../lib/moveNotes';
 import { allocId, plain, plainNotes, rawOf, S } from './store';
@@ -28,7 +28,7 @@ import { docked, say, setU, tucked, U } from './ui';
 import { warnIfNoAudio } from './audioWatch';
 import { markPlayCmd } from './telemetry';
 import { leaveMixView } from './mixView';
-import { planRoute, rangeSelect, toggleSelect } from '../lib/mixer';
+import { planRoute, rangeSelect, routeNewChannels, toggleSelect } from '../lib/mixer';
 
 /** Channel Rack geometry shared with the view (sizes the window to its content). */
 export const RACK_LEFT = 212, RACK_HEAD = 34, RACK_ROW = 32;
@@ -506,11 +506,23 @@ export function toggleChanSolo(c: Channel) {
   say(alone ? t('b.st.soloAllOn') : c.name + t('b.st.soloOn'));
 }
 
+/**
+ * The ops that add `made` (`index`: the rack place of each, default the end): with "route new
+ * channels to a free mixer insert" off, just the channels; on, each also lands on a mixer insert
+ * of its own (FL): the first free one, else a new one after the last, named and coloured after
+ * the channel. The inserts go first, so the whole thing stays one undo step with the channels.
+ */
+function addChannelOps(made: Channel[], index?: (k: number) => number | undefined): Op[] {
+  if (!prefs().routeFreeInsert || !made.length) return made.map((c, k) => chanOp(c, {}, index?.(k)));
+  const plan = routeNewChannels(rawOf(S.project), made, allocId);
+  return [...plan.inserts.map(m => ({ op: 'putInsert', insert: m }) as Op), ...made.map((c, k) => chanOp(c, { insert: plan.ids[k] }, index?.(k)))];
+}
+
 /** A new channel of the built-in synth playing factory preset `name` (or the blank patch). */
 export function addSynth(name: string | null) {
   const cat = S.catalog?.synth; if (!cat) { say(t('b.st.synthNA')); return; }
   const c = newSynthChannel(cat, allocId(), name, freshColor());
-  commit([chanOp(c)], t('b.st.addSynth'));
+  commit(addChannelOps([c]), t('b.st.addSynth'));
   selectChannel(c.id);
   say(t('b.st.synthSay', { name: name ? tName(name) : t('b.st.emptySound') }));
 }
@@ -518,7 +530,7 @@ export function addSynth(name: string | null) {
 export function addHybrid(name: string | null) {
   const cat = S.catalog; if (!cat?.hybrid) { say(t('b.st.synthNA')); return; }
   const c = newHybridChannel(hybridView(cat.synth, cat.hybrid), allocId(), name, freshColor());
-  commit([chanOp(c)], t('b.st.addHybrid'));
+  commit(addChannelOps([c]), t('b.st.addHybrid'));
   selectChannel(c.id);
   say(t('b.st.hybridSay', { name: name ? tName(name) : keysInstrument(HYBRID_DEFAULT_INSTRUMENT)?.name ?? 'Grand Piano' }));
 }
@@ -611,7 +623,22 @@ export function openSampler(): Extract<Channel, { kind: 'sample' }> | null {
   const c = chanById(ed.id);
   return c?.kind === 'sample' ? c : null;
 }
-/** What a Browser row offers to the open sampler: a library / disk file, or a project source (Audio tab). */
+/**
+ * Where a Browser sample goes on a middle-click or "Send to selected sampler" (FL: "Send to selected
+ * channel or focused plugin"): the sampler whose window is showing, else the selected Channel Rack
+ * channel when it is a sampler. Otherwise `why` says what to do (nothing is created or replaced).
+ */
+export type SamplerTarget = { ch: Extract<Channel, { kind: 'sample' }>; via: 'window' | 'selected' } | { ch: null; why: string };
+export function samplerTarget(): SamplerTarget {
+  const open = openSampler();
+  if (open) return { ch: open, via: 'window' };
+  if (U.chSel.length > 1) return { ch: null, why: t('b.st.sendSeveral') };
+  const c = selChan();
+  if (!c) return { ch: null, why: t('b.st.sendNone') };
+  if (c.kind !== 'sample') return { ch: null, why: t('b.st.sendNotSampler', { name: c.name }) };
+  return { ch: c, via: 'selected' };
+}
+/** What a Browser row offers to a sampler: a library / disk file, or a project source (Audio tab). */
 export type SamplerLoad = { file: SampleFile } | { source: Id };
 let loadSeq = 0;
 /**
@@ -627,16 +654,18 @@ export function sourceInUse(p: Pick<Project, 'clips' | 'channels' | 'comps'>, id
     || (p.comps ?? []).some(c => c.takes.some(x => x.ref === id));
 }
 /**
- * FL: a middle-click on a sample in the Browser loads it into the open sampler window. The sampler
- * keeps its root key and every other setting; only the sample (and the channel's name) change, as
- * one undo step. Without a sampler window open nothing happens. Clicks in quick succession: the last
- * one wins (an earlier file that finishes importing later does not overwrite it).
+ * FL: a middle-click on a sample in the Browser loads it into the sampler `samplerTarget` names (the
+ * open sampler window, else the selected sampler channel). The sampler keeps its root key and every
+ * other setting; only the sample (and the channel's name) change, as one undo step. Without a target
+ * nothing changes and the status line says why. Clicks in quick succession: the last one wins (an
+ * earlier file that finishes importing later does not overwrite it).
  * Resolves whether the sample was loaded.
  */
-export async function loadIntoOpenSampler(item: SamplerLoad): Promise<boolean> {
-  const target = openSampler();
-  if (!target) return false;
+export async function loadIntoSampler(item: SamplerLoad): Promise<boolean> {
   if ('file' in item && /\.midi?$/i.test(item.file.path)) return false; // a MIDI file is never a sample
+  const to = samplerTarget();
+  if (!to.ch) { say(to.why); return false; }
+  const target = to.ch;
   const seq = ++loadSeq, chId = target.id;
   try {
     let id: Id | undefined;
@@ -664,14 +693,14 @@ export async function loadIntoOpenSampler(item: SamplerLoad): Promise<boolean> {
 /** A new channel playing a scanned VST3 instrument (the engine loads it; a failure shows on the channel). */
 export function addPlugin(p: PluginInfo) {
   const c = { ...pluginChannel(allocId(), p), color: freshColor() };
-  commit([chanOp(c)], t('b.st.addPlugin'));
+  commit(addChannelOps([c]), t('b.st.addPlugin'));
   selectChannel(c.id);
   say(t('b.st.pluginSay', { name: p.name }));
 }
 /** A new Synkopa Instruments channel: the sampled grand piano. */
 export function addKeys() {
   const c = { ...keysChannel(allocId()), color: freshColor() };
-  commit([chanOp(c)], t('b.st.addKeys'));
+  commit(addChannelOps([c]), t('b.st.addKeys'));
   selectChannel(c.id);
   say(t('b.st.keysSay'));
 }
@@ -706,7 +735,7 @@ export function setKeysArticulation(id: Id, key: number | undefined) {
 /** A new Music Box channel: the modeled tine instrument. */
 export function addMusicBox() {
   const c = { ...musicBoxChannel(allocId()), color: freshColor() };
-  commit([chanOp(c)], t('b.st.addMusicBox'));
+  commit(addChannelOps([c]), t('b.st.addMusicBox'));
   selectChannel(c.id);
   say(t('b.st.musicBoxSay'));
 }
@@ -716,9 +745,34 @@ export function addSampler(sourceId: Id, root?: number, index?: number) {
   const s = S.project.sources.find(x => x.id === sourceId); if (!s) return;
   const clipRoot = S.project.clips.find(x => x.kind === 'audio' && x.ref === sourceId && x.root != null)?.root;
   const c = { ...samplerChannel(allocId(), s, root ?? clipRoot), color: freshColor() };
-  commit([chanOp(c, {}, index)], t('b.st.addSampler'));
+  commit(addChannelOps([c], () => index), t('b.st.addSampler'));
   selectChannel(c.id);
   say(t('b.st.samplerSay', { name: s.name }));
+}
+/** A sampler channel playing exactly what audio clip `clipId` plays — its part of the file, pitch and stretch
+ *  (`Backend.clipSample`) — at `index` of the rack (default: the end), in the rack's shown group and on a free mixer
+ *  insert when that preference is on, like every new channel. One undo step, a rendered source included. */
+export async function samplerFromClip(clipId: Id, index?: number) {
+  const c = S.project.clips.find(x => x.id === clipId);
+  if (!c || c.kind !== 'audio') return;
+  const name = S.project.sources.find(s => s.id === c.ref)?.name ?? '';
+  // a stretched or pitched clip is rendered first: that can take a moment on a long clip
+  const renders = ((c.stretch ?? 1) !== 1 && !c.resample) || (c.pitch ?? 0) !== 0 || (!!c.warp?.length && !c.resample) || !!c.tune;
+  if (renders) say(t('b.st.clipSamplerBusy', { name }));
+  try {
+    const r = await enqueue(() => be().clipSample(clipId));
+    // a rendered source arrived with the engine's state; the channel below is the undo step that takes it
+    await resync();
+    const src = S.project.sources.find(s => s.id === r.sourceId);
+    if (!src) throw new Error("the clip's sample is missing");
+    const ch = { ...samplerChannel(allocId(), { id: r.sourceId, name: r.name, color: r.color }, r.root), sampler: r.sampler } as Channel;
+    commit(addChannelOps([ch], () => index), t('b.st.addSampler'));
+    selectChannel(ch.id);
+    say(t(r.rendered ? 'b.st.clipSamplerRendered' : 'b.st.clipSamplerSay', { name }));
+  } catch (e) {
+    say(t('b.st.clipSamplerFail', { err: String(e) }));
+    void resync();
+  }
 }
 /**
  * Import audio files and add one sampler channel per file: library files (which may know their
@@ -742,7 +796,7 @@ export async function addSamplerFiles(files?: SampleFile[] | null, index?: () =>
       return [{ ...samplerChannel(allocId(), s, list[k]?.root ?? clipRoot), color }];
     });
     if (!made.length) return 0;
-    commit(made.map((c, k) => chanOp(c, {}, at != null ? at + k : undefined)), t('b.st.addSampler'));
+    commit(addChannelOps(made, k => (at != null ? at + k : undefined)), t('b.st.addSampler'));
     selectChannel(made[made.length - 1].id);
     say(t('b.st.samplersSay', { n: made.length }));
     return made.length;

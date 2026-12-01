@@ -5,7 +5,7 @@ import { APP_GLYPH as G } from '../ui/menuIcons';
 import { drafts, forgetRecent, recent, recentLabels, refreshRecent, templates } from '../state/recent';
 import { samePath } from '../lib/paths';
 import { lang, t, type TranslationKey } from '../lib/i18n';
-import { setTypingOn, typingBase, typingOn } from '../state/typingKeys';
+import { scaleText, setTypingLayout, setTypingOn, typingBase, typingLayout, typingOn, typingQ, typingZ } from '../state/typingKeys';
 import { noteName } from '../lib/pitch';
 import { prefs, setPref, UI_SCALES } from '../state/prefs';
 import { createMemo, For, Show } from 'solid-js';
@@ -162,6 +162,17 @@ export function Toolbar() {
       { t: 'item', label: t('a.tb.recTyping'), kbd: 'Ctrl+T', title: t('a.tb.typOff'), checked: typingOn(), act: () => setTypingOn(!typingOn()) },
     ]);
   };
+  // FL: right-click on the typing keyboard switch chooses its layout
+  const typingMenu = (e: MouseEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    openMenu(e.clientX, e.clientY, [
+      { t: 'title', label: t('a.tb.typMenu') },
+      { t: 'item', label: t('a.tb.typPiano'), title: t('a.tb.typPianoTip'), checked: typingLayout() === 'piano', act: () => setTypingLayout('piano') },
+      { t: 'item', label: t('a.tb.typScale'), title: t('a.tb.typScaleTip'), checked: typingLayout() === 'scale', act: () => setTypingLayout('scale') },
+      { t: 'sep' },
+      { t: 'item', label: t('a.tb.recTyping'), kbd: 'Ctrl+T', checked: typingOn(), act: () => setTypingOn(!typingOn()) },
+    ]);
+  };
   const bpmMenu = (e: MouseEvent) => {
     e.preventDefault(); e.stopPropagation();
     const b = S.project.bpm;
@@ -292,11 +303,11 @@ export function Toolbar() {
             </button>
             <button class={['tsw count', { on: T().countIn }]} aria-pressed={T().countIn ? 'true' : 'false'} title={t('a.tb.countTip')} onClick={() => void A.setTransportFlag('countIn', !T().countIn)}>1 BAR</button>
             {/* an input mode, like record and monitor: with the transport's switches */}
-            <button class={['tsw typkb', { on: typingOn() }]} aria-pressed={typingOn() ? 'true' : 'false'} title={typingOn() ? t('a.tb.typOn', { z: noteName(typingBase()), q: noteName(typingBase() + 12) }) : t('a.tb.typOff')}
-              onClick={() => setTypingOn(!typingOn())}>
+            <button class={['tsw typkb', { on: typingOn() }]} aria-pressed={typingOn() ? 'true' : 'false'} title={!typingOn() ? t('a.tb.typOff') : typingLayout() === 'scale' ? t('a.tb.typOnScale', { scale: scaleText(), z: noteName(typingZ()), q: noteName(typingQ()) }) : t('a.tb.typOn', { z: noteName(typingBase()), q: noteName(typingBase() + 12) })}
+              onClick={() => setTypingOn(!typingOn())} onContextMenu={typingMenu}>
               <Icon d="M3 6h18v12H3z M7 6v7 M11 6v7 M15 6v7 M19 6v7 M3 13h18" size={13} />
               <span class="lbl">{t('a.tb.typLabel')}</span>
-              <Show when={typingOn()}><span class="mono typoct">{noteName(typingBase())}</span></Show>
+              <Show when={typingOn()}><span class="mono typoct">{noteName(typingZ())}</span></Show>
             </button>
           </ChipBoundary>
         </div>

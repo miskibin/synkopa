@@ -4,6 +4,9 @@
 import { filterEnvStep, gateStep } from './mockGateFilter';
 import { askUrl, DISCORD_URL, DOCS_URL, MAX_ASK_URL, REPO_URL, type AskService } from '../lib/askLink';
 import { newClip } from '../lib/clipOps';
+import { foldTempo } from '../lib/loopFit';
+import { projectKeyFromNotes } from '../lib/projectKey';
+import { mockSampleInfo, mockSimilar, nameTags } from './mockSamples';
 import { delayMs, loopGain } from '../lib/delay';
 import { loopPos, type BeatRange } from '../lib/patLoop';
 import type { Backend, EventMap, OsDropEvent } from './backend';
@@ -41,19 +44,20 @@ import { comparedPairs, fixFx, keyedFrom } from '../lib/mixAssist';
 import type { Collision } from './telemetry';
 import { synthVocal, vocalAt, vocalPeaks, type VocalSample } from './mockVocal';
 import type {
-  AudioToMidiArgs, AudioToMidiResult,
+  AudioToMidiArgs, ClipSample, AudioToMidiResult,
   PreviewWave,
   AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, MusicAnalysis, ChordAnalysis, ChordDetail, ChordModelStatus, ChordQuality, ChordSegment, ChordsToPatternResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
-  ExtractStemsResult, StemId, StemModelStatus, StemsProgress,
+  ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey,
 } from './types';
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
 import { MockUpdates } from './mockUpdates';
 import { MOCK_LV2 } from './mockPlugins';
-import { UNSAFE_PLUGIN, VOL_UNITY } from './types';
+import { STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, UNSAFE_PLUGIN, VOL_UNITY } from './types';
 import { fromNormalized, lv2Param } from '../lib/pluginParam';
 import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, SAMPLE_ROOT, samplerDefault } from './types';
 import { KEYS_CATALOG } from '../lib/keysCatalog';
 import { newSynthChannel } from '../lib/synth';
+import { routeNewChannels } from '../lib/mixer';
 import { candidate, rank, unambiguous } from '../lib/relink';
 
 const TC = ['#4f8ef7', '#5aa9e6', '#69c3d6', '#47b8a8', '#5fbf8a', '#7c8cf8', '#e0a44a', '#9a8cf0', '#d9678f', '#8b93a1'];
@@ -197,6 +201,12 @@ export class MockBackend implements Backend {
       .map(i => ({ id: i.kit, name: i.name, description: i.description, bytes: i.bytes, count: 1, installed: false })),
   ];
   private folders = ['C:\\Users\\michal\\Music\\Samples'];
+  /** Library files listed so far, by path: their group (the mock's analysis hears a file's timbre as its group's). */
+  private libGroups = new Map<string, string>();
+  /** The mock's analysis cache, and the files it has yet to "analyse" (`libraryAnalyze`). */
+  private sampleCache = new Map<string, SampleInfo>();
+  private sampleQueue: string[] = [];
+  private sampleTimer: ReturnType<typeof setTimeout> | null = null;
   /** Live plugin instances' parameters (VST3: normalized only; LV2: by port, with their real values). */
   private plugParams = new Map<Id, PluginParam[]>();
   private lv2Real = new Map<Id, Map<number, number>>();
@@ -957,10 +967,11 @@ export class MockBackend implements Backend {
 
   // ---------- catalog / audio files ----------
   async fxCatalog() { await delay(); return structuredClone(this.cat); }
-  async importAudio(a: { paths: string[]; track?: number; beat?: number; step?: boolean }) {
+  async importAudio(a: { paths: string[]; track?: number; beat?: number; step?: boolean; fit?: boolean }) {
     await delay(30);
     const prev = structuredClone(this.p);
     const sourceIds: Id[] = [], clipIds: Id[] = [];
+    const fitted: { clipId: Id; from: number; to: number }[] = [];
     a.paths.forEach((path, k) => {
       // a file of the sample library is one source however often it is used (engine.rs `import_audio`)
       const lib = path.startsWith(LIB_SCHEME), had = lib ? this.p.sources.find(s => s.path === path) : undefined;
@@ -969,7 +980,7 @@ export class MockBackend implements Backend {
       const h = hash(path), id = had?.id ?? this.p.nextId++;
       const vocal = isVocalName(name);
       const mins = /(\d+)\s*min/i.exec(name); // e.g. "Long take 4min.wav" (dev/perf checks)
-      const dur = had?.dur ?? fac?.dur ?? (mins ? +mins[1] * 60 : vocal ? VOCAL_DUR : /loop/i.test(name) ? 4 * 4 * this.spb() : 0.6 + (h % 700) / 100);
+      const dur = had?.dur ?? fac?.dur ?? (mins ? +mins[1] * 60 : vocal ? VOCAL_DUR : /loop/i.test(name) ? 4 * 4 * (nameTags(name).bpm ? 60 / nameTags(name).bpm![0] : this.spb()) : 0.6 + (h % 700) / 100);
       if (!had) {
         const src: MockSource = fac
           ? { id, name, color: fac.color, path, dur, sr: 44100, ch: fac.ch, peakDb: -1, seed: h }
@@ -979,6 +990,16 @@ export class MockBackend implements Backend {
       sourceIds.push(id);
       if (a.track != null && a.beat != null) {
         const tr = clamp(a.track + k, 0, this.p.tracks.length - 1), cid = this.p.nextId++;
+        // engine `import_audio_fit`: a loop of known tempo, in a song of one tempo, stretched to it
+        const info = a.fit ? mockSampleInfo(path, this.libGroups.get(path) ?? '') : null;
+        const song = this.p.bpm, at = info?.kind === 'loop' && info.tempo && !this.p.tempoPoints?.length ? foldTempo(info.tempo.bpm, song) : null;
+        if (info?.tempo && at != null && at / song >= STRETCH_MIN && at / song <= STRETCH_MAX) {
+          const clip = newClip(cid, tr, a.beat, Math.min(dur * at / 60, TOTAL_BEATS - a.beat), 'audio', id);
+          clip.stretch = at / song; clip.followTempo = true;
+          this.p.clips.push(clip); clipIds.push(cid);
+          fitted.push({ clipId: cid, from: info.tempo.bpm, to: song });
+          return;
+        }
         const len = Math.min(dur / this.spb(), 512 - a.beat);
         this.p.clips.push(newClip(cid, tr, a.beat, len, 'audio', id)); clipIds.push(cid);
       }
@@ -993,7 +1014,7 @@ export class MockBackend implements Backend {
     this.changed();
     // the edit that follows (the sampler channel) is the step, and it takes the source with it
     if (fold) this.importBase = { rev: this.revision, p: this.importBase && this.importBase.rev + 1 === this.revision ? this.importBase.p : prev };
-    return { sourceIds, clipIds, errors };
+    return { sourceIds, clipIds, errors, fitted };
   }
   async pickAudioFiles(): Promise<string[] | null> {
     return new Promise(res => {
@@ -1131,6 +1152,8 @@ export class MockBackend implements Backend {
     this.noteBackend = 'game';
     return this.noteModelStatus();
   }
+  /** engine `project_key`: the mock hears no audio, so the notes alone decide. */
+  async projectKey(): Promise<ProjectKey> { await delay(10); return projectKeyFromNotes(this.p); }
   async musicAnalyze(a?: { clipId?: Id; excludeFx?: Id }): Promise<MusicAnalysis> {
     await delay(80);
     if (a?.clipId != null) {
@@ -1695,6 +1718,9 @@ export class MockBackend implements Backend {
       if (f.sigPoints?.length) ops.push({ op: 'setSigPoints', points: f.sigPoints.map(s => ({ beat: s.beat + insBeat, num: s.num, den: s.den })) });
     }
     const patternId = next++, notes: Note[] = [], channelIds: Id[] = [], drumCh = new Map<number, Id>();
+    // the channels this import creates, so `routeFree` can route each to a mixer insert of its own
+    // (the result mirrors midi_actions.rs's `InsertRouter`, ui/src/lib/mixer.ts `routeNewChannels`)
+    const made: Channel[] = [];
     for (const k of keys) {
       const [file, name] = DRUM[k], path = libPath(file), fac = factoryFile(path)!;
       let src = this.p.sources.find(s => s.path === path);
@@ -1703,8 +1729,9 @@ export class MockBackend implements Backend {
         this.srcMeta.set(sm.id, sm); this.p.sources.push(strip(sm)); src = this.p.sources[this.p.sources.length - 1];
       }
       const id = next++;
-      ops.push({ op: 'putChannel', channel: { id, name, color: fac.color, kind: 'sample', source: src.id, sampler: samplerDefault(), vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: k } });
-      drumCh.set(k, id); channelIds.push(id);
+      const dch: Channel = { id, name, color: fac.color, kind: 'sample', source: src.id, sampler: samplerDefault(), vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: k };
+      ops.push({ op: 'putChannel', channel: dch });
+      drumCh.set(k, id); channelIds.push(id); made.push(dch);
     }
     for (const p of parts) {
       if (p.drums) { for (const n of p.raw) notes.push(note(drumCh.get(n[0])!, n, false)); continue; }
@@ -1715,8 +1742,15 @@ export class MockBackend implements Backend {
         ? { ...newSynthChannel(this.cat.synth!, id, b.preset), ...base, root: /Bas|808/.test(b.preset) ? 36 : 60 }
         : { ...base, color: '#e0a44a', kind: 'keys', keys: { instrument: KEYS_DEFAULT_INSTRUMENT, dynamics: KEYS_DYNAMICS.def }, root: 60 };
       ops.push({ op: 'putChannel', channel: ch });
-      channelIds.push(id);
+      channelIds.push(id); made.push(ch);
       for (const n of p.raw) notes.push(note(id, n, true));
+    }
+    if (a.routeFree && made.length) {
+      // every new channel a mixer insert of its own (FL): the inserts go first, so the whole
+      // import stays one undo step, like the engine's batch
+      const plan = routeNewChannels(this.p, made, () => next++);
+      ops.splice(ops.findIndex(o => o.op === 'putChannel'), 0, ...plan.inserts.map(m => ({ op: 'putInsert', insert: m } as Op)));
+      plan.ids.forEach((id, k) => { made[k].insert = id; });
     }
     const end = Math.max(...parts.flatMap(p => p.raw.map(n => n[1] + n[2])));
     // whole bars of the signature where the pattern lands — under the map as the batch
@@ -1748,8 +1782,9 @@ export class MockBackend implements Backend {
       ? this.p.patterns.filter(p => p.id === a.pattern)
       : this.p.clips.filter(c => c.kind === 'pat' && !c.muted).map(c => this.p.patterns.find(p => p.id === c.ref)).filter((p): p is Pattern => !!p);
     if (a.pattern != null && !pats.length) throw new Error(`no pattern ${a.pattern}`);
-    // slide notes have no sound of their own and no MIDI equivalent: left out, as the engine does
-    const sounding = pats.flatMap(p => p.notes.filter(n => !n.slide));
+    // slide notes have no sound of their own and no MIDI equivalent, muted notes never sound:
+    // both left out, as the engine does
+    const sounding = pats.flatMap(p => p.notes.filter(n => !n.slide && !n.muted));
     const notes = sounding.length;
     const what = a.pattern != null ? pats[0].name : 'song';
     if (!notes) throw new Error(`the ${what} has no notes to export`);
@@ -1869,6 +1904,46 @@ export class MockBackend implements Backend {
     }
     this.pushUndo(prev); this.changed();
     return { sourceId: id, track: at, insertId };
+  }
+  /** engine `clip_sampler.rs`: what a sampler channel made from the clip plays (see `Backend.clipSample`). The mock has no
+   *  stretch renderer: a clip the engine would render gets a new source entry of the clip's length, folded into the next edit. */
+  async clipSample(clipId: Id): Promise<ClipSample> {
+    const c = this.p.clips.find(x => x.id === clipId);
+    if (!c) throw new Error('no such clip');
+    if (c.kind !== 'audio') throw new Error('only an audio clip can become a sampler channel');
+    const src = this.p.sources.find(s => s.id === c.ref);
+    if (!src) throw new Error("the clip's source is missing");
+    // the demo's sources have no mock metadata: the project's own entry has what is needed
+    const meta: MockSource = this.srcMeta.get(c.ref) ?? { ...src, seed: hash(src.name) };
+    const pts = this.p.tempoPoints;
+    // clip seconds from the source origin (start - offset) to beat x, through the tempo map
+    const origin = c.start - c.offset;
+    const secs = (x: number) => origin >= 0 ? exportSeconds(origin, x, this.p.bpm, 0, pts) : -origin * 60 / this.p.bpm + exportSeconds(0, x, this.p.bpm, 0, pts);
+    const t0 = secs(c.start), t1 = secs(c.start + c.len);
+    const stretch = c.stretch ?? 1, resample = !!c.resample, rate = resample ? 1 / stretch : 1;
+    const long = (s: number) => s * rate * 1000 > 5000;
+    const render = (stretch !== 1 && !resample) || (c.pitch ?? 0) !== 0 || (!!c.warp?.length && !resample) || !!c.tune || long(c.fadeIn) || long(c.fadeOut);
+    const name = src.name + ' (clip)';
+    const sampler = samplerDefault();
+    if (render) {
+      if (t1 - t0 < 32 / 48000) throw new Error('the clip plays too little of its file for a sampler');
+      const prev = structuredClone(this.p), sourceId = this.p.nextId++;
+      const ns: MockSource = { ...meta, id: sourceId, name, path: 'C:\\Users\\michal\\Music\\' + name + '.wav', dur: t1 - t0, ch: 2, seed: hash(name) };
+      this.srcMeta.set(sourceId, ns); this.p.sources.push(strip(ns));
+      // like the engine: no step of its own; the channel added next takes the source with it
+      this.redoStack = [];
+      this.changed();
+      this.importBase = { rev: this.revision, p: this.importBase && this.importBase.rev + 1 === this.revision ? this.importBase.p : prev };
+      return { sourceId, sampler, root: c.root ?? SAMPLE_ROOT, name, color: src.color, rendered: true };
+    }
+    const dur = Math.max(meta.dur, 1e-9);
+    let a = Math.min(1, Math.max(0, t0 * rate / dur)), b = Math.min(1, Math.max(0, t1 * rate / dur));
+    if (c.rev) [a, b] = [1 - b, 1 - a];
+    if (b - a < 0.001) throw new Error('the clip plays too little of its file for a sampler');
+    const semis = Math.max(-24, Math.min(24, 12 * Math.log2(rate))), semi = Math.round(semis);
+    Object.assign(sampler, { start: a, end: b, reverse: c.rev, norm: c.norm, semi, fine: (semis - semi) * 100,
+      fadeInMs: c.fadeIn * rate * 1000, fadeOutMs: c.fadeOut * rate * 1000 });
+    return { sourceId: src.id, sampler, root: c.root ?? SAMPLE_ROOT, name, color: src.color, rendered: false };
   }
   /** engine.rs `export_in_place`: one audio clip over the selection's span on a new track below it, routed to the master.
    *  The engine's clip also carries the effect tail past the span; the mock renders no effects, so it has none. */
@@ -2192,6 +2267,39 @@ export class MockBackend implements Backend {
     };
   }
   async libraryFiles(q: { kit?: string; folder?: string }): Promise<LibraryFiles> {
+    const r = await this.libraryFilesNow(q);
+    for (const f of r.files) this.libGroups.set(f.path, f.group);
+    return r;
+  }
+  /** Like the engine's index: cached answers now, the rest in batches as they are "analysed". */
+  async libraryAnalyze(paths: string[]): Promise<SampleAnalyzed[]> {
+    await delay(5);
+    const now: SampleAnalyzed[] = [];
+    for (const p of paths) {
+      const c = this.sampleCache.get(p);
+      if (c) now.push({ path: p, info: c });
+      else if (!this.sampleQueue.includes(p)) this.sampleQueue.push(p);
+    }
+    const tick = () => {
+      const items = this.sampleQueue.splice(0, 24).map(p => {
+        const info = mockSampleInfo(p, this.libGroups.get(p) ?? '');
+        this.sampleCache.set(p, info);
+        return { path: p, info };
+      });
+      this.emit('library-analysis', { items, pending: this.sampleQueue.length });
+      this.sampleTimer = this.sampleQueue.length ? setTimeout(tick, 40) : null;
+    };
+    if (this.sampleQueue.length && !this.sampleTimer) this.sampleTimer = setTimeout(tick, 40);
+    return now;
+  }
+  async librarySimilar(path: string, among: string[], n = 30) {
+    await delay(5);
+    const names = [...new Set([path, ...among])].filter(p => this.sampleCache.has(p));
+    if (!names.includes(path)) return [];
+    const pool = names.map(p => this.sampleCache.get(p)!);
+    return mockSimilar(names.indexOf(path), pool, n).map(([i, dist]) => ({ path: names[i], dist }));
+  }
+  private async libraryFilesNow(q: { kit?: string; folder?: string }): Promise<LibraryFiles> {
     await delay(10);
     // the standard library is listed by its portable paths (the app lists where it is installed; importing either gives `lib:` sources)
     if (q.kit === FACTORY_KIT) return { truncated: false, files: FACTORY_LISTED_FILES.map(f => ({ name: f.name, path: libPath(f.file), group: f.group, root: f.root, ...(f.pitched ? { pitched: true } : {}) })) };
@@ -2503,12 +2611,50 @@ export class MockBackend implements Backend {
     return ch?.kind === 'plugin' && !this.fxErrors()[id] ? ch.plugin : undefined;
   }
   /** Like the engine: a plugin's own window under Synkopa's header (`label`), pinned on top when `pinned`; WAVE Demo Synth has none (plugins.rs `NO_EDITOR`). */
-  async pluginEditor(fxId: Id, open: boolean, label?: { title: string; subtitle: string }, pinned?: boolean) {
+  async pluginEditor(fxId: Id, open: boolean, label?: { title: string; subtitle: string }, pinned?: boolean, keysToPlugin?: boolean) {
     const pl = this.hosted(fxId);
     if (!pl) throw new Error(`${fxId} is not a loaded plugin effect or instrument`);
     if (open && /demo synth/i.test(pl.name)) throw new Error(ERR_NO_EDITOR + ' this plugin has no window of its own; its parameters are listed below');
-    if (open) { this.editors.set(fxId, label ?? { title: '', subtitle: '' }); this.editorPins.set(fxId, !!pinned); } else { this.editors.delete(fxId); this.editorPins.delete(fxId); }
+    if (open) {
+      if (!this.editors.has(fxId)) this.editorKeys.set(fxId, !!keysToPlugin);
+      this.editors.set(fxId, label ?? { title: '', subtitle: '' });
+      this.editorPins.set(fxId, !!pinned);
+    } else this.closeEditorWindow(fxId);
   }
+  private editorKeys = new Map<Id, boolean>();
+  private typingForPlugins = false;
+  private typingScaleForPlugins = false;
+  async pluginTypingKeys(on: boolean, scale?: boolean) { this.typingForPlugins = on; this.typingScaleForPlugins = !!scale; }
+  /** Test hook: whether a plugin window sends every key to its plugin (undefined when closed). */
+  editorKeysToPlugin(fxId: Id) { return this.editorKeys.get(fxId); }
+  /** Test hook: the keyboard button in a plugin window's header (toggles, like the real header). */
+  pressEditorKeys(fxId: Id) { const on = !this.editorKeys.get(fxId); this.editorKeys.set(fxId, on); this.emit('plugin-keys', { id: fxId, toPlugin: on }); }
+  /** Test hook: a key pressed or released in the plugin window `fxId` while it has the focus. Like the
+   *  engine (crates/plugin-windows/src/keys.rs), Synkopa takes only its keys and only while the window's
+   *  keyboard button is off; a taken press is followed by its release. Returns whether Synkopa took it. */
+  pluginWindowKey(fxId: Id, code: string, down: boolean, mods: { shift?: boolean; ctrl?: boolean; alt?: boolean } = {}) {
+    if (!this.editors.has(fxId)) return false;
+    const { shift = false, ctrl = false, alt = false } = mods;
+    let id = fxId;
+    if (!down) {
+      const owner = this.pluginKeysHeld.get(code);
+      if (owner == null) return false;
+      id = owner;
+      this.pluginKeysHeld.delete(code);
+    } else {
+      if (this.pluginKeysHeld.has(code)) return true; // auto-repeat: swallowed, not reported
+      if (this.editorKeys.get(fxId) || !mockTakesKey(code, shift, ctrl, alt, this.typingForPlugins, this.typingScaleForPlugins)) return false;
+      this.pluginKeysHeld.set(code, fxId);
+    }
+    const key = code.startsWith('Key') ? code.slice(3).toLowerCase() : code.startsWith('Digit') ? code.slice(5) : code === 'Space' ? ' ' : code;
+    this.emit('plugin-key', { id, code, key, down, shift, ctrl, alt });
+    return true;
+  }
+  /** Test hook: the focused plugin window lost the focus: every key it took is released. */
+  pluginWindowBlur(fxId: Id) {
+    for (const [code, id] of this.pluginKeysHeld) if (id === fxId) this.pluginWindowKey(fxId, code, false);
+  }
+  private pluginKeysHeld = new Map<string, Id>();
   private editors = new Map<Id, { title: string; subtitle: string }>();
   private editorPins = new Map<Id, boolean>();
   async pluginEditorOpen(fxId: Id) { return this.editors.has(fxId); }
@@ -2534,7 +2680,12 @@ export class MockBackend implements Backend {
   /** Test hook: whether the plugin's window is pinned on top (undefined when closed). */
   editorPinned(fxId: Id) { return this.editorPins.get(fxId); }
   /** Test hook: the user closed the plugin's window with its X. */
-  closeEditorWindow(fxId: Id) { this.editors.delete(fxId); this.editorPins.delete(fxId); }
+  closeEditorWindow(fxId: Id) {
+    this.pluginWindowBlur(fxId);
+    this.editors.delete(fxId);
+    this.editorPins.delete(fxId);
+    this.editorKeys.delete(fxId);
+  }
   /** Test hook: the gear in a plugin window's header. */
   pressEditorSettings(fxId: Id) { this.emit('plugin-settings', { id: fxId }); }
   /** Test hook: the pin in a plugin window's header (toggles, like the real header). */
@@ -2673,3 +2824,21 @@ function strip(s: MockSource): Source {
   return rest;
 }
 void BUILTIN;
+
+/** crates/plugin-windows/src/keys.rs `takes`: the keys Synkopa answers in a focused plugin window. */
+const MOCK_PIANO_KEYS = new Set(['KeyZ', 'KeyS', 'KeyX', 'KeyD', 'KeyC', 'KeyV', 'KeyG', 'KeyB', 'KeyH', 'KeyN', 'KeyJ', 'KeyM', 'Comma', 'KeyL', 'Period', 'Semicolon', 'Slash',
+  'KeyQ', 'Digit2', 'KeyW', 'Digit3', 'KeyE', 'KeyR', 'Digit5', 'KeyT', 'Digit6', 'KeyY', 'Digit7', 'KeyU', 'KeyI', 'Digit9', 'KeyO', 'Digit0', 'KeyP', 'BracketLeft', 'Equal', 'BracketRight']);
+/** engine `plugin-windows` `SCALE_KEYS`: the song scale layout's note keys (its three letter rows). */
+const MOCK_SCALE_KEYS = new Set(['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN', 'KeyM', 'Comma', 'Period', 'Slash',
+  'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG', 'KeyH', 'KeyJ', 'KeyK', 'KeyL', 'Semicolon', 'Quote',
+  'KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY', 'KeyU', 'KeyI', 'KeyO', 'KeyP', 'BracketLeft', 'BracketRight']);
+function mockTakesKey(code: string, shift: boolean, ctrl: boolean, alt: boolean, typing: boolean, scale = false): boolean {
+  const plain = !ctrl && !alt;
+  const note = scale ? MOCK_SCALE_KEYS.has(code) : MOCK_PIANO_KEYS.has(code);
+  if (typing && plain && (note || code === 'PageUp' || code === 'PageDown')) return true;
+  if (code === 'Space') return plain && !shift;
+  if (code === 'KeyT' || code === 'KeyH') return ctrl && !alt && !shift;
+  if (code === 'KeyS') return ctrl && !alt;
+  if (['F5', 'F6', 'F7', 'F9'].includes(code)) return plain;
+  return false;
+}
