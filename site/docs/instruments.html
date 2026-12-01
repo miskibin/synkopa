@@ -227,11 +227,11 @@
             <dt>Keys</dt>
             <dd>The lowest and highest key the channel plays. Notes outside are silent, which lets two channels split one keyboard (bass on the left, piano on the right). The keyboard at the bottom of the window dims the keys outside. <strong>All keys</strong> resets it.</dd>
             <dt>Notes: Poly or Mono</dt>
-            <dd><strong>Mono</strong> plays one note at a time: a new note stops the one sounding. <strong>Glide</strong> then slides from the previous note's pitch to the new one over that time (built-in instruments; for a plugin, glide is up to the plugin).</dd>
+            <dd><strong>Mono</strong> plays one note at a time: a new note stops the one sounding. <strong>Glide</strong> then makes a note that starts while the previous one is still held slide from its pitch to the new one over that time, without restarting the sound (play legato, or overlap the notes in the Piano roll); a note after a gap starts at its own pitch. Glide works on the built-in instruments; a plugin decides that itself.</dd>
             <dt>Cut group</dt>
             <dd>Samplers only: channels in the same group stop each other (see the hi-hat example above).</dd>
             <dt>Arpeggiator</dt>
-            <dd>Play a chord and hear its notes one after another: <strong>Up</strong>, <strong>Down</strong>, <strong>Up-down</strong> or <strong>Random</strong>, at <strong>Speed</strong> (1/16 = four notes per beat), over a <strong>Range</strong> of 1 to 4 octaves. <strong>Gate</strong> sets how long each note sounds within its step.</dd>
+            <dd>Hold a chord (or draw one in the Piano roll) and hear its notes one after another, lowest first: <strong>Up</strong>, <strong>Down</strong>, <strong>Up-down</strong> or <strong>Random</strong>, at <strong>Speed</strong> (1/16 = four notes per beat), over a <strong>Range</strong> of 1 to 4 octaves. <strong>Gate</strong> sets how long each note sounds within its step.</dd>
             <dt>Echo</dt>
             <dd>Repeats each note <strong>Times</strong> times, one repeat <strong>Every</strong> 1/8 (or another length), each repeat as loud as <strong>Fade</strong> of the one before. Unlike a delay effect, the repeats are new notes, so a filter envelope or a sample's attack plays on each.</dd>
             <dt>Swing</dt>
