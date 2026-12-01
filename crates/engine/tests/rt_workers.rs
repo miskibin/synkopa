@@ -92,6 +92,7 @@ fn project() -> Project {
         let id = p.alloc_id();
         let name = presets[(k * 5) % presets.len()];
         p.channels.push(Channel {
+            func: Default::default(),
             id,
             name: name.into(),
             color: "#9b7cf8".into(),

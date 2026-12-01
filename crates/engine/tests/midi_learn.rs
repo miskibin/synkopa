@@ -35,6 +35,7 @@ fn routed_tone(e: &Engine, wav: &std::path::Path) -> Id {
     let p = e.project();
     let id = p.next_id;
     let ch = Channel {
+        func: Default::default(),
         id,
         name: "A440".into(),
         color: "#47b8a8".into(),
@@ -283,6 +284,7 @@ fn a_late_anchor_arms_a_restored_binding_after_a_reload() {
     let p = e.project();
     let id = p.next_id;
     let ch = Channel {
+        func: Default::default(),
         id,
         name: "A440".into(),
         color: "#47b8a8".into(),
@@ -755,6 +757,7 @@ fn a_landed_value_holds_the_parameter_while_stopped() {
     let p = e.project();
     let id = p.next_id;
     let ch = Channel {
+        func: Default::default(),
         id,
         name: "A440".into(),
         color: "#47b8a8".into(),

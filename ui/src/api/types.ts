@@ -207,12 +207,53 @@ export interface SamplerState {
   attackTension: number; decayTension: number; releaseTension: number;
   cut: number;
   fadeInMs?: number; fadeOutMs?: number;
+  /** While a note is held: 0 = once, 1 = forward loop, 2 = ping-pong, between `loopStart` and
+   *  `loopEnd` (fractions of the file); `loopXfadeMs` crossfades the seam of a forward loop. */
+  loopMode?: number; loopStart?: number; loopEnd?: number; loopXfadeMs?: number;
+  /** Inverted polarity; left and right swapped. */
+  polarity?: boolean; swapStereo?: boolean;
+  /** 0 off, 1 low pass, 2 band pass, 3 high pass; cutoff 20..20000 Hz, res 0..1. */
+  filterType?: number; cutoff?: number; res?: number;
+  /** Modulation envelopes: amount ±1 = ±60 st of cutoff, ±24 st of pitch, full pan. */
+  filterEnv?: ModEnv; pitchEnv?: ModEnv; panEnv?: ModEnv;
+  /** Tempo-synced LFOs: amount 0..1 tremolo depth, ±1 = ±48 st cutoff, ±12 st pitch, full pan. */
+  volLfo?: Lfo; filterLfo?: Lfo; pitchLfo?: Lfo; panLfo?: Lfo;
+  /** Fit to tempo: the selected part lasts `length` beats (0 = as recorded), resampled or, with
+   *  `keepPitch`, time-stretched at its own pitch. */
+  length?: number; keepPitch?: boolean;
 }
+/** A sampler's filter, pitch or pan envelope (engine `model::ModEnv`); times in ms. */
+export interface ModEnv { on: boolean; attack: number; hold: number; decay: number; sustain: number; release: number; amount: number }
+/** A tempo-synced LFO (engine `model::Lfo`): shape 0 sine, 1 triangle, 2 saw, 3 square; rate an index of `RATES`. */
+export interface Lfo { on: boolean; shape: number; rate: number; amount: number; delayMs: number }
+export const modEnvDefault = (): ModEnv => ({ on: false, attack: 0, hold: 0, decay: 300, sustain: 0, release: 100, amount: 0.5 });
+export const lfoDefault = (): Lfo => ({ on: false, shape: 0, rate: 4, amount: 0.5, delayMs: 0 });
+/** The tempo-synced rates (engine `model::RATE_BEATS`), in beats, with their labels. */
+export const RATES: readonly { beats: number; label: string }[] = [
+  { beats: 16, label: '4 bars' }, { beats: 8, label: '2 bars' }, { beats: 4, label: '1 bar' }, { beats: 2, label: '1/2' },
+  { beats: 1, label: '1/4' }, { beats: 0.5, label: '1/8' }, { beats: 0.25, label: '1/16' }, { beats: 0.125, label: '1/32' },
+];
+/** What a channel does to its notes (engine `model::ChanFunc`, FL's Miscellaneous settings): every kind of channel. */
+export interface ChanFunc {
+  keyLo: number; keyHi: number;
+  /** One note at a time; `glide` ms of portamento (built-in instruments). */
+  mono: boolean; glide: number;
+  /** mode 0 off, 1 up, 2 down, 3 up-down, 4 random; rate an index of `RATES`; range 1..4 octaves; gate 0.05..1. */
+  arp: { mode: number; rate: number; range: number; gate: number };
+  /** Each note repeats `times` every `RATES[rate]`, each `fade` times as loud. */
+  echo: { on: boolean; times: number; rate: number; fade: number };
+  /** 0..1 on top of the pattern's swing. */
+  swing: number;
+}
+export const chanFuncDefault = (): ChanFunc => ({
+  keyLo: 0, keyHi: 127, mono: false, glide: 0, arp: { mode: 0, rate: 6, range: 1, gate: 0.5 }, echo: { on: false, times: 3, rate: 5, fade: 0.5 }, swing: 0,
+});
 export const SAMPLER = {
   semi: { min: -24, max: 24 }, fine: { min: -100, max: 100 },
   delay: { min: 0, max: 5000 }, attack: { min: 0, max: 2000 }, hold: { min: 0, max: 5000 }, decay: { min: 0, max: 5000 },
   release: { min: 1, max: 5000, def: 20 },
   fadeMaxMs: 5000, cutGroups: 8, minSpan: 0.001,
+  cutoff: { min: 20, max: 20000 }, loopXfadeMs: 1000, lengthBeats: 128, glideMs: 2000,
 } as const;
 export const samplerDefault = (): SamplerState => ({
   start: 0, end: 1, reverse: false, norm: false, semi: 0, fine: 0,
@@ -241,6 +282,8 @@ export type Channel = {
   vol: number; pan: number; mute: boolean; solo: boolean; insert: Id | null; root: number;
   /** The Channel Rack filter group (FL's filter groups); absent = unsorted. */
   group?: string;
+  /** Key range, mono / glide, arp, echo and swing; absent = the defaults (`chanFuncDefault`). */
+  func?: ChanFunc;
 } & ChannelSrc;
 /**
  * A pattern note: channel `ch`, `step`/`len` in 16ths, `p` MIDI key (absent = the channel's root),

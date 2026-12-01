@@ -586,6 +586,190 @@ pub struct SamplerState {
     pub fade_in_ms: f32,
     #[serde(default, rename = "fadeOutMs")]
     pub fade_out_ms: f32,
+    /// How the selected part plays while a note is held (FL's SMP > Loop, Simpler's Loop):
+    /// 0 = once (one-shot), 1 = forward loop, 2 = ping-pong. The loop runs between `loop_start`
+    /// and `loop_end` (fractions of the file inside `start..end`) until the note's release ends.
+    #[serde(default, rename = "loopMode")]
+    pub loop_mode: u8,
+    #[serde(default, rename = "loopStart")]
+    pub loop_start: f32,
+    #[serde(default = "one", rename = "loopEnd")]
+    pub loop_end: f32,
+    /// Crossfade at the loop point in ms (forward loops): the audio before `loop_start`
+    /// fades into the loop's end so the seam does not click.
+    #[serde(default, rename = "loopXfadeMs")]
+    pub loop_xfade_ms: f32,
+    /// Inverts the polarity of the sample.
+    #[serde(default)]
+    pub polarity: bool,
+    /// Swaps the left and right channels of a stereo sample.
+    #[serde(default, rename = "swapStereo")]
+    pub swap_stereo: bool,
+    /// The channel filter (FL's INS > filter): 0 = off, 1 = low pass, 2 = band pass, 3 = high
+    /// pass; `cutoff` in Hz (20..20000), `res` 0..1 (resonance).
+    #[serde(default, rename = "filterType")]
+    pub filter_type: u8,
+    #[serde(default = "cutoff_open")]
+    pub cutoff: f32,
+    #[serde(default)]
+    pub res: f32,
+    /// Envelopes of the filter cutoff, the pitch and the pan (the volume one is the fields
+    /// above). Their `amount` -1..1 is +-60 semitones of cutoff, +-24 semitones of pitch, +-full pan.
+    #[serde(default, rename = "filterEnv")]
+    pub filter_env: ModEnv,
+    #[serde(default, rename = "pitchEnv")]
+    pub pitch_env: ModEnv,
+    #[serde(default, rename = "panEnv")]
+    pub pan_env: ModEnv,
+    /// One LFO per target, synced to the tempo. `amount`: volume 0..1 depth (tremolo, the sign
+    /// ignored), filter +-1 = +-48 semitones of cutoff, pitch +-1 = +-12 semitones, pan +-1 = full.
+    #[serde(default, rename = "volLfo")]
+    pub vol_lfo: Lfo,
+    #[serde(default, rename = "filterLfo")]
+    pub filter_lfo: Lfo,
+    #[serde(default, rename = "pitchLfo")]
+    pub pitch_lfo: Lfo,
+    #[serde(default, rename = "panLfo")]
+    pub pan_lfo: Lfo,
+    /// Fit to tempo (FL's SMP > Time stretching): the selected part lasts `length` beats at the
+    /// project tempo (0 = as recorded). `keep_pitch` false: by resampling (pitch follows), true:
+    /// time-stretched at its own pitch.
+    #[serde(default)]
+    pub length: f32,
+    #[serde(default, rename = "keepPitch")]
+    pub keep_pitch: bool,
+}
+
+fn cutoff_open() -> f32 {
+    SamplerState::CUTOFF_HZ.1
+}
+
+/// A sampler's modulation envelope (filter, pitch or pan): attack -> hold -> decay to `sustain`,
+/// held until note-off, then release to 0; times in ms. `amount` -1..1 scales it (see the field
+/// that holds it).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModEnv {
+    pub on: bool,
+    pub attack: f32,
+    pub hold: f32,
+    pub decay: f32,
+    pub sustain: f32,
+    pub release: f32,
+    pub amount: f32,
+}
+
+impl Default for ModEnv {
+    fn default() -> Self {
+        Self { on: false, attack: 0.0, hold: 0.0, decay: 300.0, sustain: 0.0, release: 100.0, amount: 0.5 }
+    }
+}
+
+/// A tempo-synced LFO. `shape` 0 sine, 1 triangle, 2 saw (falling), 3 square; `rate` an index
+/// into [`RATE_BEATS`]; `delay_ms` before it starts after the note-on.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Lfo {
+    pub on: bool,
+    pub shape: u8,
+    pub rate: u8,
+    pub amount: f32,
+    #[serde(rename = "delayMs")]
+    pub delay_ms: f32,
+}
+
+impl Default for Lfo {
+    fn default() -> Self {
+        Self { on: false, shape: 0, rate: 4, amount: 0.5, delay_ms: 0.0 }
+    }
+}
+
+/// The tempo-synced rates of LFOs, arpeggios and echoes, in beats per cycle / step:
+/// 4 bars, 2 bars, 1 bar, 1/2, 1/4, 1/8, 1/16, 1/32.
+pub const RATE_BEATS: [f64; 8] = [16.0, 8.0, 4.0, 2.0, 1.0, 0.5, 0.25, 0.125];
+
+/// What a channel does to its notes before they sound (FL's Channel settings > Miscellaneous):
+/// every kind of channel, plugins too.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChanFunc {
+    /// The keys it plays (inclusive): notes outside are silent.
+    #[serde(rename = "keyLo")]
+    pub key_lo: u8,
+    #[serde(rename = "keyHi")]
+    pub key_hi: u8,
+    /// One note at a time: a new note stops the sounding one; with `glide` ms > 0 (built-in
+    /// instruments) it glides from the previous note's pitch instead (portamento).
+    pub mono: bool,
+    pub glide: f32,
+    pub arp: Arp,
+    pub echo: Echo,
+    /// Swing of the channel's notes 0..1, on top of the pattern's.
+    pub swing: f32,
+}
+
+impl Default for ChanFunc {
+    fn default() -> Self {
+        Self { key_lo: 0, key_hi: 127, mono: false, glide: 0.0, arp: Arp::default(), echo: Echo::default(), swing: 0.0 }
+    }
+}
+
+impl ChanFunc {
+    pub const GLIDE_MS: (f32, f32) = (0.0, 2000.0);
+    /// Why these settings cannot be used, if they cannot.
+    pub fn check(&self) -> Result<(), String> {
+        let within = |v: f32, (lo, hi): (f32, f32)| v.is_finite() && (lo..=hi).contains(&v);
+        if self.key_lo > self.key_hi || self.key_hi > 127 {
+            return Err("channel key range: low key 0..127, at most the high key".into());
+        }
+        if !within(self.glide, Self::GLIDE_MS) || !within(self.swing, (0.0, 1.0)) {
+            return Err("channel glide is 0..2000 ms and swing 0..1".into());
+        }
+        let a = &self.arp;
+        if a.mode > 4 || a.rate as usize >= RATE_BEATS.len() || !(1..=4).contains(&a.range) || !within(a.gate, (0.05, 1.0)) {
+            return Err("arpeggiator: mode 0..4, rate 0..7, range 1..4 octaves, gate 0.05..1".into());
+        }
+        let e = &self.echo;
+        if !(1..=8).contains(&e.times) || e.rate as usize >= RATE_BEATS.len() || !within(e.fade, (0.0, 1.0)) {
+            return Err("echo: 1..8 times, rate 0..7, fade 0..1".into());
+        }
+        Ok(())
+    }
+}
+
+/// The arpeggiator (FL's Arp): the held chord plays one note at a time. `mode` 0 off, 1 up,
+/// 2 down, 3 up-down, 4 random; `rate` an index into [`RATE_BEATS`]; `range` octaves 1..4;
+/// `gate` the share of each step a note sounds.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Arp {
+    pub mode: u8,
+    pub rate: u8,
+    pub range: u8,
+    pub gate: f32,
+}
+
+impl Default for Arp {
+    fn default() -> Self {
+        Self { mode: 0, rate: 6, range: 1, gate: 0.5 }
+    }
+}
+
+/// Note echo (FL's Echo delay): each note repeats `times` times every `rate` (an index into
+/// [`RATE_BEATS`]), each repeat's velocity `fade` times the previous one's.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Echo {
+    pub on: bool,
+    pub times: u8,
+    pub rate: u8,
+    pub fade: f32,
+}
+
+impl Default for Echo {
+    fn default() -> Self {
+        Self { on: false, times: 3, rate: 5, fade: 0.5 }
+    }
 }
 
 fn sampler_release() -> f32 {
@@ -603,6 +787,10 @@ impl SamplerState {
     pub const FADE_MS: (f32, f32) = (0.0, 5000.0);
     pub const RELEASE_DEFAULT: f32 = 20.0;
     pub const CUT_GROUPS: u8 = 8;
+    pub const CUTOFF_HZ: (f32, f32) = (20.0, 20000.0);
+    pub const LOOP_XFADE_MS: (f32, f32) = (0.0, 1000.0);
+    /// The longest fit-to-tempo length, in beats (32 bars of 4/4).
+    pub const LENGTH_BEATS: (f32, f32) = (0.0, 128.0);
     /// The shortest part that may be selected, as a fraction of the file.
     pub const MIN_SPAN: f32 = 0.001;
 
@@ -632,6 +820,36 @@ impl SamplerState {
         }
         if self.cut > Self::CUT_GROUPS {
             return Err("sampler cut group is 0 (none) or 1..8".into());
+        }
+        if self.loop_mode > 2
+            || !within(self.loop_start, (0.0, 1.0))
+            || !within(self.loop_end, (0.0, 1.0))
+            || self.loop_end - self.loop_start < Self::MIN_SPAN - 1e-6
+            || !within(self.loop_xfade_ms, Self::LOOP_XFADE_MS)
+        {
+            return Err("sampler loop: mode 0..2, start before end (fractions 0..1), crossfade 0..1000 ms".into());
+        }
+        if self.filter_type > 3 || !within(self.cutoff, Self::CUTOFF_HZ) || !within(self.res, (0.0, 1.0)) {
+            return Err("sampler filter: type 0..3, cutoff 20..20000 Hz, resonance 0..1".into());
+        }
+        for e in [&self.filter_env, &self.pitch_env, &self.pan_env] {
+            if !within(e.attack, Self::ATTACK_MS)
+                || !within(e.hold, Self::HOLD_MS)
+                || !within(e.decay, Self::DECAY_MS)
+                || !within(e.sustain, (0.0, 1.0))
+                || !within(e.release, Self::RELEASE_MS)
+                || !within(e.amount, (-1.0, 1.0))
+            {
+                return Err("sampler modulation envelope: attack 0..2000 ms, hold and decay 0..5000 ms, sustain 0..1, release 1..5000 ms, amount -1..1".into());
+            }
+        }
+        for l in [&self.vol_lfo, &self.filter_lfo, &self.pitch_lfo, &self.pan_lfo] {
+            if l.shape > 3 || l.rate as usize >= RATE_BEATS.len() || !within(l.amount, (-1.0, 1.0)) || !within(l.delay_ms, Self::DELAY_MS) {
+                return Err("sampler LFO: shape 0..3, rate 0..7, amount -1..1, delay 0..5000 ms".into());
+            }
+        }
+        if !within(self.length, Self::LENGTH_BEATS) {
+            return Err("sampler length is 0 (as recorded) .. 128 beats".into());
         }
         Ok(())
     }
@@ -677,6 +895,24 @@ impl Default for SamplerState {
             cut: 0,
             fade_in_ms: 0.0,
             fade_out_ms: 0.0,
+            loop_mode: 0,
+            loop_start: 0.0,
+            loop_end: 1.0,
+            loop_xfade_ms: 0.0,
+            polarity: false,
+            swap_stereo: false,
+            filter_type: 0,
+            cutoff: Self::CUTOFF_HZ.1,
+            res: 0.0,
+            filter_env: ModEnv::default(),
+            pitch_env: ModEnv::default(),
+            pan_env: ModEnv::default(),
+            vol_lfo: Lfo::default(),
+            filter_lfo: Lfo::default(),
+            pitch_lfo: Lfo::default(),
+            pan_lfo: Lfo::default(),
+            length: 0.0,
+            keep_pitch: false,
         }
     }
 }
@@ -864,6 +1100,9 @@ pub struct Channel {
     /// The Channel Rack filter group it belongs to (FL's filter groups); `None` = unsorted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// Key range, mono / glide, arpeggiator, echo and swing (FL's Miscellaneous settings).
+    #[serde(default)]
+    pub func: ChanFunc,
 }
 
 fn vol_unity() -> f32 {
@@ -888,6 +1127,7 @@ impl Channel {
             insert: None,
             root: SAMPLE_ROOT,
             group: None,
+            func: ChanFunc::default(),
         }
     }
     /// A sampler channel playing `source` with the default settings.
