@@ -302,6 +302,15 @@ describe('erase', () => {
     expect(c.rec.gestures).toHaveLength(1);
   });
 
+  it('a right-drag that only clips the corner of a note on a diagonal still deletes it', () => {
+    const c = makeCtx([note(4, 60)]); // x = [KW+64, KW+127), y = [1206, 1224)
+    const px = (x: number, y: number): Pt => ({ x, y, step: (x - KW) / GEO.pps, key: 127 - Math.floor(y / GEO.rowH) });
+    down(c, 2, px(KW + 122, 1202));
+    c.drag()?.move(mv(c, px(KW + 131, 1211)));
+    c.drag()?.up(mv(c, px(KW + 131, 1211)));
+    expect(c.live).toEqual([]);
+  });
+
   it('the erase tool sweeps per note and clears the selection at once', () => {
     const c = makeCtx([note(4, 60), note(8, 62)], 'erase');
     down(c, 0, at(4.5, 60));

@@ -1,23 +1,33 @@
 // The eraser: the D tool, and any right-drag on the grid. Sweeping over notes removes them
 // one by one (per note — the stamp tool has its own per-chord eraser).
 import { t } from '../../lib/i18n';
-import { noteAt, notesText } from '../../lib/pattern';
+import { keyOf, noteAt, notesText, noteWidth } from '../../lib/pattern';
+import { segmentHitsBox } from '../../lib/segment';
+import { rollX, rollY } from '../patternDraw';
 import type { Pt, RollCtx, RollMove, RollPtr, RollTool } from './types';
-import { sweepPts } from './sweep';
 
 export function eraseDrag(ctx: RollCtx, e: RollPtr) {
   const g = ctx.gest(t('b.pe.gestDelNotes'));
   // the drag's own copy of the notes: deletions shrink it, indices stay stable against it
   let notes = ctx.notes().slice(), n0 = notes.length;
   let last: Pt | null = null;
-  // every note the stroke crosses since the last event, not only the one under it now
+  // The press deletes the note under it (the topmost). A move deletes every note of the channel
+  // the stroke crossed since the last event: a fast flick reports points far apart, and testing
+  // only those skipped the notes between them (FL deletes everything the stroke crosses).
   const del = (m: RollMove) => {
-    const pts = last ? sweepPts(ctx.geo(), last, m.p) : [m.p];
-    last = m.p;
+    const a = last; last = m.p;
     const before = notes.length;
-    for (const q of pts) {
-      const i = noteAt(notes, ctx.ch().id, ctx.ch(), q.step, q.key, ctx.geo().pps);
+    if (!a) {
+      const i = noteAt(notes, ctx.ch().id, ctx.ch(), m.p.step, m.p.key, ctx.geo().pps);
       if (i >= 0) notes = notes.filter((_, k) => k !== i);
+    } else {
+      const G = ctx.geo(), ch = ctx.ch(), b = m.p;
+      notes = notes.filter(n => {
+        if (n.ch !== ch.id) return true;
+        const x0 = rollX(G, n.step), y0 = rollY(G, keyOf(n, ch));
+        // the hit box noteAt uses: right edge open, one row tall
+        return !segmentHitsBox(a.x, a.y, b.x, b.y, x0, y0, x0 + noteWidth(n, G.pps) - 1e-6, y0 + G.rowH - 1e-6);
+      });
     }
     if (notes.length !== before) g.update([ctx.notesOp(notes)]);
   };

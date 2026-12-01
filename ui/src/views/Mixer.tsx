@@ -535,8 +535,10 @@ function Strips(props: { full: boolean }) {
     const r = revealed(); if (!r || r.n === seen) return;
     seen = r.n;
     const i = S.project.inserts.findIndex(m => m.id === r.id); if (i < 0) return;
+    // docked, the pinned Master covers the row's first strip width: an insert under it is hidden
+    const pin = !props.full && i > 0 ? STRIP_W : 0;
     const left = i * STRIP_W, w = el.clientWidth;
-    if (left < el.scrollLeft || left + STRIP_W > el.scrollLeft + w) el.scrollTo({ left: Math.max(0, left - (w - STRIP_W) / 2), behavior: 'smooth' });
+    if (left < el.scrollLeft + pin || left + STRIP_W > el.scrollLeft + w) el.scrollTo({ left: Math.max(0, left - pin - (w - pin - STRIP_W) / 2), behavior: 'smooth' });
   });
   // the Master (first) strip is always built: the docked row keeps it pinned at the left while the rest scrolls
   const near = (i: number) => { if (i === 0) return true; const v = view(), m = STRIP_MARGIN * STRIP_W; return (i + 1) * STRIP_W > v.x - m && i * STRIP_W < v.x + v.w + m; };
