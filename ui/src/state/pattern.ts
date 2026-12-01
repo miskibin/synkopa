@@ -12,7 +12,7 @@ import { nextChannelColor } from '../lib/color';
 import { prefs } from './prefs';
 import { be } from '../api/backend';
 import { keysInstrument } from '../lib/keysCatalog';
-import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, VOL_UNITY, type Channel, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo } from '../api/types';
+import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, VOL_UNITY, type Channel, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo, type Project } from '../api/types';
 import { baseName, clamp, mod } from '../lib/format';
 import { barBeatsAt, compiledSig } from '../lib/signatures';
 import { barOf, barsText, burnChannelLoop, cloneNotes, loopStepsOf, notesText, setChannelLoop, stepsOf } from '../lib/pattern';
@@ -615,6 +615,18 @@ export function openSampler(): Extract<Channel, { kind: 'sample' }> | null {
 export type SamplerLoad = { file: SampleFile } | { source: Id };
 let loadSeq = 0;
 /**
+ * Sources this session's middle-clicks brought into the project. Auditioning leaves no trail (FL's
+ * Current project lists only the samples in use): one that nothing plays any more leaves with the
+ * next load, in that load's undo step. A source the user imported, recorded or placed is never here.
+ */
+const auditioned = new Set<Id>();
+/** Whether anything in the project plays source `id`: an audio clip, a sampler, a comp's take, a tune reference. */
+export function sourceInUse(p: Pick<Project, 'clips' | 'channels' | 'comps'>, id: Id): boolean {
+  return p.clips.some(c => (c.kind === 'audio' && c.ref === id) || (!!c.tune?.reference && !c.tune.reference.melody && c.tune.reference.source === id))
+    || (p.channels ?? []).some(c => c.kind === 'sample' && c.source === id)
+    || (p.comps ?? []).some(c => c.takes.some(x => x.ref === id));
+}
+/**
  * FL: a middle-click on a sample in the Browser loads it into the open sampler window. The sampler
  * keeps its root key and every other setting; only the sample (and the channel's name) change, as
  * one undo step. Without a sampler window open nothing happens. Clicks in quick succession: the last
@@ -627,11 +639,24 @@ export async function loadIntoOpenSampler(item: SamplerLoad): Promise<boolean> {
   if ('file' in item && /\.midi?$/i.test(item.file.path)) return false; // a MIDI file is never a sample
   const seq = ++loadSeq, chId = target.id;
   try {
-    const id = 'source' in item ? item.source : (await importSources([item.file]))[0];
+    let id: Id | undefined;
+    if ('source' in item) id = item.source;
+    else {
+      const had = new Set(S.project.sources.map(s => s.id));
+      id = (await importSources([item.file]))[0];
+      if (id != null && !had.has(id)) auditioned.add(id);
+    }
     if (id == null || seq !== loadSeq) return false;
     const live = chanById(chId); // deleted (or replaced by another instrument) while the file loaded
-    if (live?.kind !== 'sample' || !S.project.sources.some(s => s.id === id)) return false;
-    replaceWithSource(live, id, live.root); // the same sample again: nothing to do
+    const src = S.project.sources.find(s => s.id === id);
+    if (live?.kind !== 'sample' || !src) return false;
+    if (live.source === id) return true; // the same sample again: nothing to do
+    // the project after the swap: the auditioned samples nothing plays any more leave with it
+    const after = { ...S.project, channels: (S.project.channels ?? []).map(c => (c.id === chId ? { ...c, source: id } as Channel : c)) };
+    const drop = [...auditioned].filter(x => x !== id && S.project.sources.some(s => s.id === x) && !sourceInUse(after, x));
+    commit([chanOp(live, { source: id, name: src.name } as Partial<Channel>), ...drop.map(x => ({ op: 'removeSource', id: x }) as Op)], t('b.cw.changeSample'));
+    for (const x of drop) auditioned.delete(x);
+    say(t('b.st.replacedCh', { from: live.name, to: src.name }));
     return true;
   } catch (e) { say(t('b.st.samplerErr', { err: String(e) })); return false; }
 }

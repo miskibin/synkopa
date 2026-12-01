@@ -13,6 +13,7 @@ test('middle-clicking Browser samples loads each into the open Sampler, keeping 
   const kickId = kick0.id;
   const kickOf = async () => (await engine(app)).project.channels!.find(c => c.id === kickId)!;
   const count = (await engine(app)).project.channels!.length;
+  const had = (await engine(app)).project.sources.map(s => s.id);
 
   // no Sampler window open: nothing happens
   await rows.nth(0).click({ button: 'middle' });
@@ -39,6 +40,10 @@ test('middle-clicking Browser samples loads each into the open Sampler, keeping 
     await expect(app.locator('.smpwin .title')).toContainText(name);
   }
   expect(new Set(sources).size).toBe(5);
+  // auditioning left no trail: of the kicks it brought in, only the one loaded is still in the project
+  const ids = (await engine(app)).project.sources.map(s => s.id);
+  expect(sources.filter(id => !had.includes(id) && ids.includes(id))).toEqual([sources[4]]);
+  expect(ids.filter(id => !had.includes(id))).toEqual([sources[4]]);
   expect((await engine(app)).project.channels!.length).toBe(count);
   // the middle button scrolled nothing
   expect(await browser.locator('.scroll').evaluate(el => el.scrollTop)).toBe(0);

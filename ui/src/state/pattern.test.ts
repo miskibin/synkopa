@@ -262,6 +262,43 @@ describe('Browser middle-click loads into the open sampler (FL)', () => {
     ui.setU({ plugsHidden: true, tuckZ: 5 });
     expect(P.openSampler()).toBeNull();
   });
+  it('auditioning leaves no trail: a sample it imported goes when the next one replaces it (same undo step)', async () => {
+    const ch = await sampler();
+    openOn(ch.id);
+    const load = async (path: string) => {
+      const p = P.loadIntoOpenSampler({ file: { path } });
+      await new Promise(r => setTimeout(r, 60)); await sync();
+      expect(await p).toBe(true); await sync();
+      const c = P.chanById(ch.id)!;
+      return c.kind === 'sample' ? c.source : -1;
+    };
+    const n0 = store.S.project.sources.length;
+    const a = await load('C:/x/Kick A.wav');
+    expect(store.S.project.sources.length).toBe(n0 + 1);
+    const b = await load('C:/x/Kick B.wav');
+    // A went with the swap; the starter sample the channel had before (not auditioned) stays
+    expect(store.S.project.sources.map(s => s.id)).not.toContain(a);
+    expect(store.S.project.sources.map(s => s.id)).toContain(b);
+    expect(store.S.project.sources.length).toBe(n0 + 1);
+    await A.undo(); await sync();
+    // one Ctrl+Z: the channel plays A again, and A is back
+    const back = P.chanById(ch.id)!;
+    expect(back.kind === 'sample' && back.source).toBe(a);
+    expect(store.S.project.sources.map(s => s.id)).toContain(a);
+  });
+  it('keeps an auditioned sample that something else now plays', async () => {
+    const ch = await sampler();
+    openOn(ch.id);
+    const p = P.loadIntoOpenSampler({ file: { path: 'C:/x/Kick A.wav' } });
+    await new Promise(r => setTimeout(r, 60)); await sync(); await p; await sync();
+    const c = P.chanById(ch.id)!;
+    const a = c.kind === 'sample' ? c.source : -1;
+    P.addSampler(a); await sync(); // a second channel plays it too
+    expect(P.sourceInUse(store.S.project, a)).toBe(true);
+    expect(await P.loadIntoOpenSampler({ source: store.S.project.sources[1].id })).toBe(true);
+    await sync();
+    expect(store.S.project.sources.map(s => s.id)).toContain(a);
+  });
   it('ignores MIDI files', async () => {
     const ch = await sampler();
     openOn(ch.id);
