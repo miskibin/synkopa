@@ -112,3 +112,259 @@ fn project_value(p: &Project, target: &AutoTarget) -> Option<f32> {
         .clamp(0.0, 1.0),
     )
 }
+
+/// A controller burst being committed to the project: the project before it (`None` while a
+/// UI gesture is open — that gesture's step takes the change) and when its last value landed.
+pub(crate) struct CcBurst {
+    before: Option<Project>,
+    last: std::time::Instant,
+}
+
+/// A burst whose controller has been still this long is one finished undo step.
+const BURST_IDLE: Duration = Duration::from_millis(400);
+
+/// How often (housekeeping ticks of ~16.7 ms) landed controller values are committed: about
+/// 15 times a second, so the knob on screen follows without a project state per block.
+pub(super) const COMMIT_TICKS: u32 = 4;
+
+impl Engine {
+    /// Commits the values the learned bindings landed on the audio thread since the last
+    /// look to the project, so the knob on screen, a save and an export follow the
+    /// controller. Not a manual edit: the pickup stays engaged. Returns whether the project
+    /// changed (listeners are not told here).
+    pub(super) fn commit_cc(&self, c: &mut Core) -> bool {
+        if c.wires.is_none() || c.project.cc_maps.is_empty() {
+            return false;
+        }
+        let shared = self.shared();
+        let epoch = c.cc_resets & 0xff;
+        let mut d = Dirty::default();
+        let mut any = false;
+        for cc in 0..128u8 {
+            let w = shared.cc_landed(cc);
+            if w == c.cc_seen[cc as usize] {
+                continue;
+            }
+            c.cc_seen[cc as usize] = w;
+            if w == u64::MAX {
+                continue;
+            }
+            let (value, ep, id) = crate::rt::unpack_cc(w);
+            if ep != epoch || !value.is_finite() {
+                continue;
+            }
+            let Some(map) = c.project.cc_maps.iter().find(|m| m.enabled && m.cc == cc && m.id & 0xff_ffff == id).cloned() else {
+                continue;
+            };
+            let snapshot = (c.cc_burst.is_none() && c.gesture.is_none()).then(|| c.project.clone());
+            let Some(dd) = set_project_value(&mut c.project, &map.target, value) else { continue };
+            d.merge(dd);
+            any = true;
+            let now = std::time::Instant::now();
+            match c.cc_burst.as_mut() {
+                Some(b) => b.last = now,
+                None => c.cc_burst = Some(CcBurst { before: snapshot, last: now }),
+            }
+            // the controller's own edit: what `sync_manual_values` compares against (so the
+            // pickup stays engaged), and the anchor a rebuilt stream picks up from
+            if let Some(v) = project_value(&c.project, &map.target) {
+                c.cc_manual_values[cc as usize] = Some((map.clone(), v));
+                if let Some(a) = c.cc_anchors[cc as usize].as_mut().filter(|a| a.id == map.id) {
+                    a.value = v;
+                }
+            }
+        }
+        if any {
+            c.revision += 1;
+            self.sync(c, d);
+        }
+        any
+    }
+
+    /// Commits what landed ([`Self::commit_cc`]) and ends a controller burst whose knob has
+    /// been still for [`BURST_IDLE`] (every burst with `force`). Tells listeners when
+    /// anything changed.
+    pub(super) fn cc_feedback(&self, force: bool) {
+        let mut c = self.core.lock();
+        let mut changed = self.commit_cc(&mut c);
+        if force || c.cc_burst.as_ref().is_some_and(|b| b.last.elapsed() >= BURST_IDLE) {
+            changed |= close_cc_burst(&mut c);
+        }
+        if changed {
+            self.changed(c);
+        }
+    }
+
+    /// Commits every value a controller has landed so far and closes its undo step: the
+    /// project then holds exactly what plays (a save does this first).
+    pub fn flush_midi_cc(&self) {
+        self.cc_feedback(true);
+    }
+
+    /// A hosted plugin parameter was set by hand (the generic slider): a learned binding on
+    /// it lets go, as a manual edit of any other parameter does, and picks up again where
+    /// the hand left it.
+    pub fn plugin_param_manual(&self, fx_id: Id, param_id: u32, value: f64) {
+        if !value.is_finite() {
+            return;
+        }
+        let mut c = self.core.lock();
+        let target = AutoTarget::Plugin { fx_id, param_id };
+        let Some(m) = c.project.cc_maps.iter().find(|m| m.enabled && m.target == target).cloned() else { return };
+        let value = (value as f32).clamp(0.0, 1.0);
+        c.cc_anchors[m.cc as usize] = Some(CcAnchor { id: m.id, target: m.target, min: m.min, max: m.max, value });
+        send(&mut c, Cmd::CcManual { cc: m.cc, value });
+    }
+}
+
+/// Ends the controller burst: its changes become one undo step. True when one was pushed.
+pub(super) fn close_cc_burst(c: &mut Core) -> bool {
+    match c.cc_burst.take() {
+        Some(CcBurst { before: Some(before), .. }) if before != c.project => {
+            push_undo(c, before, Some("MIDI controller".into()));
+            true
+        }
+        _ => false,
+    }
+}
+
+/// A target that lost its binding (removed, re-learned elsewhere, undone away) is sent its
+/// project value again: the controller wrote it on the audio thread, and from now on
+/// nothing does, so the project and what plays must agree. True when the mixer's fast path
+/// (`Cmd::Mix` and the changed effect parameters) must run.
+pub(super) fn resend_unbound(c: &mut Core) -> bool {
+    let now: Vec<AutoTarget> = c.project.cc_maps.iter().filter(|m| m.enabled).map(|m| m.target.clone()).collect();
+    let gone: Vec<AutoTarget> = c.cc_bound.iter().filter(|t| !now.contains(t)).cloned().collect();
+    c.cc_bound = now;
+    let mut params = false;
+    for t in gone {
+        match t {
+            AutoTarget::Fx { fx_id, .. } | AutoTarget::Mix { fx_id } => {
+                c.sent_params.remove(&fx_id);
+                params = true;
+            }
+            AutoTarget::InsertVol { .. }
+            | AutoTarget::InsertPan { .. }
+            | AutoTarget::TrackVol { .. }
+            | AutoTarget::ChanVol { .. }
+            | AutoTarget::ChanPan { .. } => params = true,
+            AutoTarget::Synth { chan_id, .. } => {
+                if let Some(patch) = c.synths.get(&chan_id).copied() {
+                    send(c, Cmd::SynthPatch { chan: chan_id, patch: Box::new(patch) });
+                }
+            }
+            // the rest live in the timeline, rebuilt from the project with the bindings; a
+            // hosted plugin keeps its parameters itself (editor, slider and saved state agree)
+            _ => {}
+        }
+    }
+    params
+}
+
+/// Writes a target's normalized value (0..1, the automation domain) into the project, with
+/// the laws the audio thread uses (`rt::write_target`). `None` when nothing changed or the
+/// target keeps its value outside the project (a hosted plugin's parameter).
+pub(super) fn set_project_value(p: &mut Project, target: &AutoTarget, v: f32) -> Option<Dirty> {
+    use crate::{keys, musicbox};
+    fn put<T: PartialEq>(slot: &mut T, x: T, d: Dirty) -> Option<Dirty> {
+        if *slot == x {
+            return None;
+        }
+        *slot = x;
+        Some(d)
+    }
+    let v = v.clamp(0.0, 1.0);
+    let lin = |lo: f32, hi: f32| lo + (hi - lo) * v;
+    let log = |lo: f32, hi: f32| lo * (hi / lo).powf(v);
+    let range = |(lo, hi, _): (f32, f32, f32)| lin(lo, hi);
+    let pan = v * 2.0 - 1.0;
+    let params_d = Dirty { params: true, ..Default::default() };
+    let timeline_d = Dirty { timeline: true, ..Default::default() };
+    let rt_target = graph::resolve_target(p, target);
+    match target {
+        AutoTarget::InsertVol { id } => put(&mut p.inserts.iter_mut().find(|m| m.id == *id)?.vol, v, params_d),
+        AutoTarget::InsertPan { id } => put(&mut p.inserts.iter_mut().find(|m| m.id == *id)?.pan, pan, params_d),
+        AutoTarget::TrackVol { id } => put(&mut p.tracks.iter_mut().find(|t| t.id == *id)?.vol, v, params_d),
+        AutoTarget::ChanVol { id } => put(&mut p.channels.iter_mut().find(|c| c.id == *id)?.vol, v, params_d),
+        AutoTarget::ChanPan { id } => put(&mut p.channels.iter_mut().find(|c| c.id == *id)?.pan, pan, params_d),
+        AutoTarget::ClipGain { id } => {
+            let c = p.clips.iter_mut().find(|c| c.id == *id && c.kind == ClipKind::Audio)?;
+            put(&mut c.gain, lin(CLIP_GAIN_DB.0, CLIP_GAIN_DB.1), timeline_d)
+        }
+        AutoTarget::ClipPan { id } => {
+            let c = p.clips.iter_mut().find(|c| c.id == *id && c.kind == ClipKind::Audio)?;
+            put(&mut c.pan, pan, timeline_d)
+        }
+        AutoTarget::Mix { fx_id } => {
+            let f = p.inserts.iter_mut().flat_map(|m| m.fx.iter_mut()).find(|f| f.id == *fx_id)?;
+            put(&mut f.mix, v, params_d)
+        }
+        AutoTarget::Fx { fx_id, .. } => {
+            let f = p.inserts.iter_mut().flat_map(|m| m.fx.iter_mut()).find(|f| f.id == *fx_id)?;
+            match rt_target? {
+                TargetRt::Param { idx, min, max, log: is_log, .. } => {
+                    let x = if is_log { log(min, max) } else { lin(min, max) } as f64;
+                    let id = crate::catalog::params(f.kind).get(idx)?.id;
+                    if f.params.get(id) == Some(&x) {
+                        return None;
+                    }
+                    f.params.insert(id.to_string(), x);
+                    Some(params_d)
+                }
+                TargetRt::Band { band, field, .. } => {
+                    let b = f.bands.as_mut()?.get_mut(band)?;
+                    match field {
+                        0 => put(&mut b.f, (20.0 * 1000f32.powf(v)) as f64, params_d),
+                        1 => put(&mut b.g, (-30.0 + 60.0 * v) as f64, params_d),
+                        _ => put(&mut b.q, (0.1 * 180f32.powf(v)) as f64, params_d),
+                    }
+                }
+                _ => None,
+            }
+        }
+        AutoTarget::Synth { chan_id, param } => {
+            let TargetRt::Synth { min, max, log: is_log, choice, .. } = rt_target? else { return None };
+            let x = if is_log { log(min, max) } else { lin(min, max) };
+            let x = if choice { x.round() } else { x } as f64;
+            let synth = match &mut p.channels.iter_mut().find(|c| c.id == *chan_id)?.src {
+                ChannelSrc::Synth { synth } => synth,
+                ChannelSrc::Hybrid { hybrid } => &mut hybrid.synth,
+                _ => return None,
+            };
+            if synth.params.get(param.as_str()) == Some(&x) {
+                return None;
+            }
+            synth.params.insert(param.clone(), x);
+            // the synth instance follows the patch on every sync
+            Some(params_d)
+        }
+        AutoTarget::Keys { chan_id, param } => {
+            let ChannelSrc::Keys { keys: k } = &mut p.channels.iter_mut().find(|c| c.id == *chan_id)?.src else { return None };
+            match param.as_str() {
+                "release" => put(&mut k.release, Some(log(keys::RELEASE_MS.0, keys::RELEASE_MS.1)), timeline_d),
+                "dynamics" => put(&mut k.dynamics, range(keys::DYNAMICS), timeline_d),
+                "attack" => put(&mut k.attack, if v <= 0.0 { 0.0 } else { crate::rt::attack_ms(v) }, timeline_d),
+                "tone" => put(&mut k.tone, range(keys::TONE), timeline_d),
+                "width" => put(&mut k.width, range(keys::WIDTH), timeline_d),
+                "tune" => put(&mut k.tune, range(keys::TUNE), timeline_d),
+                "noise" => put(&mut k.noise, range(keys::NOISE), timeline_d),
+                _ => None,
+            }
+        }
+        AutoTarget::MusicBox { chan_id, param } => {
+            let ChannelSrc::MusicBox { music_box: m } = &mut p.channels.iter_mut().find(|c| c.id == *chan_id)?.src else {
+                return None;
+            };
+            match param.as_str() {
+                "release" => put(&mut m.release, log(musicbox::RELEASE_MS.0, musicbox::RELEASE_MS.1), timeline_d),
+                "ring" => put(&mut m.ring, range(musicbox::RING), timeline_d),
+                "brightness" => put(&mut m.brightness, range(musicbox::BRIGHTNESS), timeline_d),
+                "body" => put(&mut m.body, range(musicbox::BODY), timeline_d),
+                "mechanical" => put(&mut m.mechanical, range(musicbox::MECHANICAL), timeline_d),
+                "spread" => put(&mut m.spread, range(musicbox::SPREAD), timeline_d),
+                _ => None,
+            }
+        }
+        AutoTarget::Plugin { .. } => None,
+    }
+}

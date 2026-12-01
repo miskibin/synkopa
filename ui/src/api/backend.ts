@@ -5,7 +5,7 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { BeatRange } from '../lib/patLoop';
 import type {
-  PreviewWave,
+  ClipSample, PreviewWave,
   AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Relinked, RelinkSearch,
   KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiStatus, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect,
   AudioToMidiArgs, AudioToMidiResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress, ChordAnalysis, ChordDetail, ChordModelStatus, ChordsToPatternResult,
@@ -175,6 +175,12 @@ export interface Backend {
    *  insert (no track or channel routed to it, no effects; a new one when none is free), named after the copy.
    *  One undo step; other clips of the source are untouched. Rejects other clip kinds and mixed sources/tracks. */
   makeUnique(clipIds: Id[]): Promise<{ sourceId: Id; track: number; insertId: Id }>;
+  /** What a sampler channel playing exactly what audio clip `clipId` plays needs: its part of the file (region), reversed or
+   *  normalized like it, a turntable stretch as the sampler's pitch, its fades. A clip with a pitch-keeping stretch, warp
+   *  markers, a transposition, pitch edits or fades longer than the sampler's has its part (fades included) rendered into a
+   *  new source first (`rendered`); that source is no undo step of its own: the channel added next takes it with it.
+   *  Named "<sample> (clip)", rooted at the clip's root key. The caller adds the channel. */
+  clipSample(clipId: Id): Promise<ClipSample>;
   /** FL's *Export in place*: the clips rendered (through their inserts and effects, not the master's, tails kept) over the span
    *  they cover into one audio clip on a new track right below them, routed to the master; the originals are muted.
    *  With `range` (the playlist's time selection, beats `[from, to]`) only that span is rendered: the given clips that overlap
@@ -276,6 +282,9 @@ export interface Backend {
    * read at: the engine drops the anchor once a project was opened or created after it (an ordinary
    * edit does not drop it), and refuses it when the project holds no enabled binding on that CC. */
   armMidiCc(cc: number, anchor: number, sinceRevision: number): Promise<void>;
+  /** The MIDI learn banner is up (`true`) or gone: the app forwards controller moves as
+   * `midi-cc` events only while it is. */
+  midiLearnListen(on: boolean): Promise<void>;
   libraryList(): Promise<LibraryList>;
   libraryInstall(id: string): Promise<void>;
   /** Synkopa Instruments: whether the piano's recordings are on this computer and loaded. */
@@ -337,7 +346,8 @@ export interface Backend {
    *  `NO_EDITOR: …` when the plugin has no window of its own, and with the reason when none can be shown here. */
   pluginEditor(fxId: Id, open: boolean, label?: { title: string; subtitle: string }, pinned?: boolean, keysToPlugin?: boolean): Promise<void>;
   /** Tell plugin windows whether the typing keyboard is on: its piano keys then play from a focused plugin window too (`plugin-key`). */
-  pluginTypingKeys(on: boolean): Promise<void>;
+  /** `scale`: the typing keyboard plays the song scale (its middle letter row plays too). */
+  pluginTypingKeys(on: boolean, scale?: boolean): Promise<void>;
   /** Whether the plugin's own window is open (it may have been closed with its X). */
   pluginEditorOpen(fxId: Id): Promise<boolean>;
   /** What the strip in the header of the plugin window of `fxId` shows (`null`: none); pushed whenever its channel or effect changes. */
@@ -547,6 +557,7 @@ export function tauriBackend(): Backend {
     sidechain: a => invoke('sidechain', { fxId: a.fxId ?? null, from: a.from ?? null, to: a.to ?? null, off: a.off ?? null, ifRevision: a.ifRevision ?? null, label: a.label ?? null }),
     trimClip: clipId => invoke('trim_clip', { clipId }),
     makeUnique: clipIds => invoke('make_unique', { clipIds }),
+    clipSample: clipId => invoke('clip_sample', { clipId }),
     exportInPlace: (clipIds, range) => invoke('export_in_place', { clipIds, range: range ?? null }),
     stemsModelStatus: () => invoke('stems_model_status'),
     stemsModelInstall: () => invoke('stems_model_install'),
@@ -606,6 +617,7 @@ export function tauriBackend(): Backend {
     midiSetTarget: channel => invoke('midi_set_target', { channel }),
     midiSetVelocity: fixed => invoke('midi_set_velocity', { fixed }),
     armMidiCc: (cc, anchor, sinceRevision) => invoke('midi_arm_cc', { cc, anchor, sinceRevision }),
+    midiLearnListen: on => invoke('midi_learn_listen', { on }),
     libraryList: () => invoke('library_list'),
     libraryInstall: id => invoke('library_install', { id }),
     keysStatus: () => invoke('keys_status'),
@@ -638,7 +650,7 @@ export function tauriBackend(): Backend {
     pluginSearchFolders: (path, remove) => invoke('plugin_search_folders', { path: path ?? null, remove: remove ?? false }),
     pluginScan: rescan => invoke('plugin_scan', { rescan }),
     pluginEditor: (fxId, open, label, pinned, keysToPlugin) => invoke('plugin_editor', { fxId, open, title: label?.title, subtitle: label?.subtitle, pinned, keysToPlugin }),
-    pluginTypingKeys: on => invoke('plugin_typing_keys', { on }),
+    pluginTypingKeys: (on, scale) => invoke('plugin_typing_keys', { on, scale: scale ?? false }),
     pluginEditorOpen: fxId => invoke('plugin_editor_open', { fxId }),
     pluginHeaderState: (fxId, state) => invoke('plugin_header_state', { fxId, state }),
     pluginEditorRect: fxId => invoke('plugin_editor_rect', { fxId }),

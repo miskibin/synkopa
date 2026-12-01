@@ -296,7 +296,7 @@ export function App() {
     // place, which hides until its Plugin button) or effect
     const offSettings = be().on('plugin-settings', ({ id }) => {
       if (chanById(id)) void flipToSettings(id, ch => toggleChannelWindow(ch, true));
-      else if (findFx(id)) A.openPlug(id, true);
+      else if (findFx(id)) A.plugSettings(id);
     });
     onCleanup(() => void offSettings.then(off => off()));
     // the strip in a plugin window's header (LED, pan, volume, mixer box; an effect's mix): ops, and the values back

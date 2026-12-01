@@ -412,11 +412,16 @@ fn removing_and_relearning_the_same_cc_starts_fresh() {
     )
     .unwrap();
     e.cc_learn_arm(CC, 0.8, None);
-    // the fader stays where the removed binding left it (its writes carried), but nothing
-    // GLIDES: two windows read the same level without a new anchor or a knob move
-    let p1 = peak_of(&mut rt, 10);
+    // the fader stays where the removed binding left it — in the PROJECT too, which is what
+    // plays (the removal committed what the controller had landed and put the audio there),
+    // and nothing GLIDES: two windows read the same level without a new anchor or a knob move
+    let vol = e.project().inserts[0].vol;
+    assert!(vol > VOL_UNITY + 0.005, "the controller's move landed in the project: {vol}");
+    let p1 = level_past_ramp(&mut rt, 10);
     let p2 = peak_of(&mut rt, 10);
     assert!((p1 - p2).abs() < p1 * 0.03, "no stale glide writes before pickup: {p1} vs {p2}");
+    let expect = base * fader_gain(vol) / fader_gain(VOL_UNITY);
+    assert!((p1 - expect).abs() < expect * 0.03, "audio and project agree: {p1} vs {expect}");
     cc(&e, 40);
     let _ = peak_of(&mut rt, 6);
     // a step that would cross the OLD glide's 0.866 but not the new 0.8 anchor's reach
@@ -1091,4 +1096,150 @@ fn removing_an_insert_before_the_linked_fader_keeps_midi_on_the_same_insert() {
     let _ = peak_of(&mut rt, 40);
     let moved = peak_of(&mut rt, 8);
     assert!(moved > base * 1.15, "the linked insert should still respond: {moved} vs {base}");
+}
+
+// ---- the controller moves the real parameter (project, undo, save, removal) ----
+
+#[test]
+fn a_controller_move_lands_in_the_project_as_one_undo_step() {
+    let (e, mut rt) = tone_with_master_cc7(VOL_UNITY);
+    let base = peak_of(&mut rt, 20);
+    let undo_before = e.state().undo_label;
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 110);
+    let _ = peak_of(&mut rt, 20);
+    cc(&e, 115);
+    let _ = peak_of(&mut rt, 60);
+    e.flush_midi_cc();
+    // the fader on screen (the project) sits where the controller put it: 115/127
+    let vol = e.project().inserts[0].vol;
+    assert!((vol - 115.0 / 127.0).abs() < 0.01, "the project follows the controller: {vol}");
+    let st = e.state();
+    assert!(st.dirty, "the move is an unsaved change");
+    assert_eq!(st.undo_label.as_deref(), Some("MIDI controller"), "one undo step for the burst");
+    // the controller's own commit did not release the pickup: the next move glides at once
+    cc(&e, 100);
+    let _ = peak_of(&mut rt, 60);
+    e.flush_midi_cc();
+    let vol2 = e.project().inserts[0].vol;
+    assert!((vol2 - 100.0 / 127.0).abs() < 0.01, "still picked up after a commit: {vol2}");
+    // undo walks the bursts back: the second, then the first — the audio follows the project
+    assert!(e.undo());
+    assert!((e.project().inserts[0].vol - vol).abs() < 1e-6, "undo takes back the last burst");
+    assert!(e.undo());
+    assert_eq!(e.project().inserts[0].vol, VOL_UNITY);
+    assert_eq!(e.state().undo_label, undo_before, "two bursts, two steps");
+    let back = level_past_ramp(&mut rt, 10);
+    assert!((back - base).abs() < base * 0.03, "after undo the audio plays the project again: {back} vs {base}");
+    e.stop().unwrap();
+}
+
+#[test]
+fn a_save_writes_the_value_the_controller_left() {
+    let (dir, e, mut rt, path) = saved_tone();
+    e.cc_learn_arm(CC, VOL_UNITY, None);
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 120);
+    let _ = peak_of(&mut rt, 60);
+    // no explicit flush: Save commits what landed
+    e.save(&path).unwrap();
+    let saved = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    saved.open(&path).unwrap();
+    let vol = saved.project().inserts[0].vol;
+    assert!((vol - 120.0 / 127.0).abs() < 0.01, "the file holds the controller's value: {vol}");
+    drop(dir);
+}
+
+#[test]
+fn removing_a_binding_mid_glide_leaves_project_and_audio_agreeing() {
+    let (e, mut rt) = tone_with_master_cc7(VOL_UNITY);
+    let base = peak_of(&mut rt, 20);
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 120);
+    let _ = peak_of(&mut rt, 2); // mid-glide
+    e.apply(&[Op::SetCcMaps { maps: vec![] }], false, None).unwrap();
+    let _ = peak_of(&mut rt, 30);
+    let vol = e.project().inserts[0].vol;
+    let heard = peak_of(&mut rt, 10);
+    let expect = base * fader_gain(vol) / fader_gain(VOL_UNITY);
+    assert!((heard - expect).abs() < expect * 0.02, "what plays is the project's fader: {heard} vs {expect} (vol {vol})");
+    // and undoing the removal does not make them part either
+    assert!(e.undo());
+    let _ = peak_of(&mut rt, 4);
+    let vol = e.project().inserts[0].vol;
+    let heard = peak_of(&mut rt, 10);
+    let expect = base * fader_gain(vol) / fader_gain(VOL_UNITY);
+    assert!((heard - expect).abs() < expect * 0.02, "after undo: {heard} vs {expect}");
+    e.stop().unwrap();
+}
+
+// ---- hosted plugin parameters ----
+
+/// Counts what the audio thread tells a hosted plugin's parameter.
+struct ParamProbe {
+    writes: Arc<std::sync::atomic::AtomicUsize>,
+}
+impl Processor for ParamProbe {
+    fn prepare(&mut self, _sample_rate: f32, _max_block: usize) {}
+    fn process(&mut self, _l: &mut [f32], _r: &mut [f32], _ctx: &ProcessCtx) {}
+    fn set_plugin_param(&mut self, _param_id: u32, _normalized: f32) {
+        self.writes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+struct ProbeFactory {
+    writes: Arc<std::sync::atomic::AtomicUsize>,
+}
+impl PluginFactory for ProbeFactory {
+    fn create(&self, _fx_id: Id, _p: &PluginRef, _sr: f32, _max_block: usize, _live: bool) -> Result<Box<dyn Processor>, String> {
+        Ok(Box::new(ParamProbe { writes: self.writes.clone() }))
+    }
+    fn has_plugin_param(&self, _fx_id: Id, _param_id: u32) -> bool {
+        true
+    }
+}
+
+#[test]
+fn a_plugin_parameter_is_sent_only_on_change_and_a_manual_edit_releases_it() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let writes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let e = Engine::new(Project::routed(), Arc::new(ProbeFactory { writes: writes.clone() }));
+    let mut rt = e.create_rt(SR, BLOCK);
+    let ins = e.project().inserts[0].id;
+    let mut fx = catalog::new_fx(7100, FxKind::Plugin, 120.0);
+    fx.plugin = Some(PluginRef {
+        format: "vst3".into(),
+        path: "/x.vst3".into(),
+        cid: "probe".into(),
+        name: "Probe".into(),
+        vendor: "Test".into(),
+        state: None,
+    });
+    e.apply(&[Op::PutFx { insert_id: ins, fx, index: None }], false, None).unwrap();
+    let target = AutoTarget::Plugin { fx_id: 7100, param_id: 3 };
+    e.apply(&[Op::SetCcMaps { maps: vec![MidiMap { id: 1, cc: CC, target, min: 0.0, max: 1.0, enabled: true }] }], false, None).unwrap();
+    e.midi_configure(None, true);
+    e.cc_learn_arm(CC, 0.5, None);
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 4);
+    cc(&e, 100); // crosses 0.5: picks up and glides to 0.787
+    let _ = peak_of(&mut rt, 80);
+    let landed = writes.load(Relaxed);
+    assert!(landed > 0, "the glide reached the plugin");
+    let _ = peak_of(&mut rt, 40);
+    assert_eq!(writes.load(Relaxed), landed, "a held value is not resent every block");
+    // a hand on the parameter (the generic slider) lets the controller go
+    e.plugin_param_manual(7100, 3, 0.2);
+    let _ = peak_of(&mut rt, 4);
+    let after_edit = writes.load(Relaxed);
+    cc(&e, 101); // above the edited 0.2 and moving away from it: no crossing, no write
+    let _ = peak_of(&mut rt, 20);
+    assert_eq!(writes.load(Relaxed), after_edit, "the manual value stays");
+    // crossing the edited value picks it up again
+    cc(&e, 10);
+    let _ = peak_of(&mut rt, 20);
+    assert!(writes.load(Relaxed) > after_edit, "pickup at the manual value");
 }

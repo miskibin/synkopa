@@ -12,13 +12,13 @@ import { nextChannelColor } from '../lib/color';
 import { prefs } from './prefs';
 import { be } from '../api/backend';
 import { keysInstrument } from '../lib/keysCatalog';
-import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, VOL_UNITY, type Channel, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo, type Project } from '../api/types';
+import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, tuneActive, VOL_UNITY, type Channel, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo, type Project } from '../api/types';
 import { baseName, clamp, mod } from '../lib/format';
 import { barBeatsAt, compiledSig } from '../lib/signatures';
 import { barOf, barsText, burnChannelLoop, cloneNotes, loopStepsOf, notesText, setChannelLoop, stepsOf } from '../lib/pattern';
 import { fitOnScreen, rackFitWidth } from '../lib/rack';
 import { dockKeyAction } from '../lib/layout';
-import { commit, enqueue } from './edit';
+import { commit, enqueue, resync } from './edit';
 import { newTrack } from '../lib/clipOps';
 import { planMoveNotes } from '../lib/moveNotes';
 import { allocId, plain, plainNotes, rawOf, S } from './store';
@@ -647,6 +647,8 @@ let loadSeq = 0;
  * next load, in that load's undo step. A source the user imported, recorded or placed is never here.
  */
 const auditioned = new Set<Id>();
+/** A project was opened or created: ids are per project, so last project's auditions mean nothing here. */
+export function forgetAuditioned() { auditioned.clear(); }
 /** Whether anything in the project plays source `id`: an audio clip, a sampler, a comp's take, a tune reference. */
 export function sourceInUse(p: Pick<Project, 'clips' | 'channels' | 'comps'>, id: Id): boolean {
   return p.clips.some(c => (c.kind === 'audio' && c.ref === id) || (!!c.tune?.reference && !c.tune.reference.melody && c.tune.reference.source === id))
@@ -748,6 +750,32 @@ export function addSampler(sourceId: Id, root?: number, index?: number) {
   commit(addChannelOps([c], () => index), t('b.st.addSampler'));
   selectChannel(c.id);
   say(t('b.st.samplerSay', { name: s.name }));
+}
+/** A sampler channel playing exactly what audio clip `clipId` plays — its part of the file, pitch and stretch
+ *  (`Backend.clipSample`) — at `index` of the rack (default: the end), in the rack's shown group and on a free mixer
+ *  insert when that preference is on, like every new channel. One undo step, a rendered source included. */
+export async function samplerFromClip(clipId: Id, index?: number) {
+  const c = S.project.clips.find(x => x.id === clipId);
+  if (!c || c.kind !== 'audio') return;
+  const name = S.project.sources.find(s => s.id === c.ref)?.name ?? '';
+  // a stretched or pitched clip is rendered first: that can take a moment on a long clip
+  const renders = ((c.stretch ?? 1) !== 1 && !c.resample) || (c.pitch ?? 0) !== 0 || (!!c.warp?.length && !c.resample) || tuneActive(c.tune);
+  if (renders) say(t('b.st.clipSamplerBusy', { name }));
+  try {
+    const r = await enqueue(() => be().clipSample(clipId));
+    // a rendered source arrived with the engine's state; the channel below is the undo step that takes it
+    await resync();
+    const src = S.project.sources.find(s => s.id === r.sourceId);
+    if (!src) throw new Error("the clip's sample is missing");
+    // the clip's gain and pan: the channel plays as loud and as placed as the clip did
+    const ch = { ...samplerChannel(allocId(), { id: r.sourceId, name: r.name, color: r.color }, r.root), sampler: r.sampler, vol: r.vol, pan: r.pan } as Channel;
+    commit(addChannelOps([ch], () => index), t('b.st.addSampler'));
+    selectChannel(ch.id);
+    say(t(r.rendered ? 'b.st.clipSamplerRendered' : 'b.st.clipSamplerSay', { name }));
+  } catch (e) {
+    say(t('b.st.clipSamplerFail', { err: String(e) }));
+    void resync();
+  }
 }
 /**
  * Import audio files and add one sampler channel per file: library files (which may know their

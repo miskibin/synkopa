@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mockCatalog, sketchProject } from '../api/mockData';
-import { exportBytes, exportOverall, exportRemaining, fmtMs, safeFileStem, stemInserts, uniqueFileStems, wavePath } from './export';
+import { exportBytes, patternProject, exportOverall, exportRemaining, fmtMs, overviewRuns, QUALITY_STOPS, qualityIndex, qualityText, safeFileStem, stemInserts, uniqueFileStems, wavePath } from './export';
 
 const sketch = () => sketchProject(mockCatalog());
 const names = (p = sketch()) => stemInserts(p).map(m => m.name);
@@ -82,5 +82,63 @@ describe('export summary and progress', () => {
     expect(wavePath([], 240, 48)).toBe('');
     expect(wavePath([0, 255, 0], 3, 10).match(/M/g)).toHaveLength(1);
     expect(wavePath([0, 255, 0], 3, 10)).toContain('M1.00 0.00');
+  });
+});
+
+describe('export quality slider', () => {
+  it('runs from the smallest file to the most headroom', () => {
+    const sizes = QUALITY_STOPS.map(e => exportBytes(60, 48000, e));
+    expect(sizes[0]).toBeLessThan(sizes[1]); expect(sizes[1]).toBeLessThan(sizes[2]);
+    expect(sizes[2]).toBeLessThan(sizes[3]);
+    expect(sizes[5]).toBeLessThan(sizes[6]); expect(sizes[6]).toBeLessThan(sizes[7]);
+    expect(QUALITY_STOPS.map(qualityText)).toEqual([
+      'MP3 128 kbps', 'MP3 192 kbps', 'MP3 320 kbps', 'FLAC 16-bit', 'FLAC 24-bit', 'WAV 16-bit', 'WAV 24-bit', 'WAV 32-bit float',
+    ]);
+  });
+  it('finds the stop of a saved encoding; an old 256 kbps lands on a neighbouring bitrate', () => {
+    QUALITY_STOPS.forEach((e, i) => expect(qualityIndex(e)).toBe(i));
+    expect(QUALITY_STOPS[qualityIndex({ format: 'mp3', kbps: 256 })]).toMatchObject({ format: 'mp3' });
+    expect(qualityIndex({ format: 'mp3', kbps: 300 })).toBe(2);
+    expect(qualityIndex(null)).toBe(6);
+  });
+});
+
+describe('export overview', () => {
+  it('merges overlapping spans per row, keeps back-to-back clips apart, and squeezes many lanes into few rows', () => {
+    const runs = overviewRuns([
+      { lane: 0, from: 0, to: 16 }, { lane: 0, from: 4, to: 12 }, // inside the first: one block
+      { lane: 0, from: 16, to: 32 }, // starts where the first ends: its own block
+      { lane: 9, from: 48, to: 64 },
+    ], 10, 64, 5, 8);
+    expect(runs).toEqual([{ row: 0, a: 0, b: 2 }, { row: 0, a: 2, b: 4 }, { row: 4, a: 6, b: 8 }]);
+  });
+  it('keeps a span shorter than a column visible and clips spans outside the range', () => {
+    expect(overviewRuns([{ lane: 0, from: 10, to: 10.01 }], 1, 64, 4, 8)).toEqual([{ row: 0, a: 1, b: 2 }]);
+    expect(overviewRuns([{ lane: 0, from: 70, to: 80 }, { lane: 0, from: -8, to: 0 }], 1, 64, 4, 8)).toEqual([]);
+    expect(overviewRuns([{ lane: 0, from: 60, to: 90 }], 1, 64, 4, 8)).toEqual([{ row: 0, a: 7, b: 8 }]);
+  });
+  it('stays bounded by rows × columns with thousands of clips', () => {
+    const spans = Array.from({ length: 20000 }, (_, i) => ({ lane: i % 300, from: (i * 7) % 4000, to: ((i * 7) % 4000) + 3 }));
+    const runs = overviewRuns(spans, 300, 4000, 6, 120);
+    expect(runs.length).toBeLessThanOrEqual(6 * 120);
+    expect(runs.every(r => r.row < 6 && r.a < r.b && r.b <= 120)).toBe(true);
+  });
+  it('draws nothing for an empty range', () => {
+    expect(overviewRuns([{ lane: 0, from: 0, to: 4 }], 1, 0, 4, 8)).toEqual([]);
+  });
+});
+
+describe('pattern export project', () => {
+  it('copies without structuredClone (the store hands over a proxy) and leaves the song alone', () => {
+    const song = sketch();
+    const pat = song.patterns[0];
+    // a function makes structuredClone throw, like a store proxy does
+    const p = { ...song, onlyInTheStore: () => 0 } as typeof song;
+    const q = patternProject(p, pat.id);
+    expect(q.clips).toHaveLength(1);
+    expect(q.clips[0]).toMatchObject({ kind: 'pat', ref: pat.id, start: 0 });
+    expect(q.loop).toBeNull();
+    expect(p.clips).toBe(song.clips);
+    expect(song.tracks[0].insert).toBe(sketch().tracks[0].insert);
   });
 });

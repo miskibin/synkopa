@@ -244,6 +244,12 @@ fn untouched(n: &Note) -> bool {
     n.trig == Some(true) || n.slide
 }
 
+/// Notes the arpeggiator leaves as they are: [`untouched`] ones and muted ones (a muted
+/// chord stays silent rather than turning into a sounding arpeggio).
+fn arp_kept(n: &Note) -> bool {
+    untouched(n) || n.muted
+}
+
 /// How many notes [`chop`] makes of `notes` (for a bound checked before anything allocates).
 pub fn chop_count(notes: &[Note], len: f32) -> usize {
     let len = len.max(MIN_PIECE);
@@ -273,8 +279,9 @@ pub fn chop(notes: &mut Vec<Note>, len: f32) {
 }
 
 /// FL's glue (see [`TransformVerb::Glue`]). A note that starts at (or within a 1/1000 step of)
-/// the end of the one before it on the same channel and key, or inside it, joins it; the
-/// rest keep their order.
+/// the end of the one before it on the same channel and key, or inside it, joins it — when both
+/// are muted or both sound (a muted note never silences or unmutes its neighbour); the rest
+/// keep their order.
 pub fn glue(notes: &mut Vec<Note>, roots: &[(Id, u8)]) {
     let key = |n: &Note| n.p.unwrap_or_else(|| roots.iter().find(|(id, _)| *id == n.ch).map(|(_, r)| *r).unwrap_or(60));
     let mut order: Vec<usize> = (0..notes.len()).filter(|&i| !untouched(&notes[i])).collect();
@@ -289,6 +296,7 @@ pub fn glue(notes: &mut Vec<Note>, roots: &[(Id, u8)]) {
             Some(c)
                 if notes[c].ch == notes[j].ch
                     && key(&notes[c]) == key(&notes[j])
+                    && notes[c].muted == notes[j].muted
                     && notes[j].step <= notes[c].step + notes[c].len + 1e-3 =>
             {
                 let end = (notes[c].step + notes[c].len).max(notes[j].step + notes[j].len);
@@ -338,14 +346,14 @@ pub fn arpeggiate_count(notes: &[Note], rate: f32) -> usize {
             (dur / rate).ceil() as usize
         })
         .sum::<usize>()
-        + notes.iter().filter(|n| untouched(n)).count()
+        + notes.iter().filter(|n| arp_kept(n)).count()
 }
 
 /// Held notes grouped by (channel, start), the groups in that order (as [`chord`] does).
 fn arp_groups(notes: &[Note]) -> Vec<Vec<usize>> {
     let mut groups: std::collections::BTreeMap<(Id, u32), Vec<usize>> = std::collections::BTreeMap::new();
     for (i, n) in notes.iter().enumerate() {
-        if !untouched(n) {
+        if !arp_kept(n) {
             groups.entry((n.ch, n.step.to_bits())).or_default().push(i);
         }
     }
@@ -353,14 +361,14 @@ fn arp_groups(notes: &[Note]) -> Vec<Vec<usize>> {
     groups.into_values().collect()
 }
 
-/// FL's arpeggiator (see [`TransformVerb::Arpeggiate`]). Step triggers and slide notes stay as they are;
-/// the arpeggios follow them, group by group.
+/// FL's arpeggiator (see [`TransformVerb::Arpeggiate`]). Step triggers, slide notes and muted
+/// notes stay as they are; the arpeggios follow them, group by group.
 #[allow(clippy::too_many_arguments)]
 pub fn arpeggiate(notes: &mut Vec<Note>, roots: &[(Id, u8)], mode: &str, rate: f32, gate: f32, octaves: u32, rng: &mut SplitMix64) {
     let rate = rate.max(MIN_PIECE);
     let gate = gate.clamp(0.05, 1.0);
     let key = |n: &Note| n.p.unwrap_or_else(|| roots.iter().find(|(id, _)| *id == n.ch).map(|(_, r)| *r).unwrap_or(60));
-    let mut out: Vec<Note> = notes.iter().filter(|n| untouched(n)).cloned().collect();
+    let mut out: Vec<Note> = notes.iter().filter(|n| arp_kept(n)).cloned().collect();
     for g in arp_groups(notes) {
         let mut keys: Vec<u8> = g.iter().map(|&i| key(&notes[i])).collect();
         keys.sort_unstable();
@@ -793,6 +801,9 @@ pub fn chord(notes: &mut Vec<Note>, all: &[Note], key_scale: Option<(u8, u32)>, 
             continue; // a step that already has a chord is not a root
         }
         let i = g[0];
+        if notes[i].muted {
+            continue; // a muted note stays a silent single note, not the root of a sounding chord
+        }
         let step = notes[i].step;
         let len = notes[i].len;
         let vel = (notes[i].v * 0.9).clamp(0.05, 1.0);
@@ -1336,6 +1347,29 @@ mod chop_glue_arp {
         let mut n = vec![held(1, 0.0, 1.0, 60)];
         chop(&mut n, 0.01);
         assert_eq!(n.len(), 4);
+    }
+
+    #[test]
+    fn muted_notes_stay_silent_through_arpeggiate_glue_and_chord() {
+        let n = |step: f32, len: f32, p: u8, muted: bool| Note { muted, ..Note::new(1, step, len, Some(p)) };
+        // arpeggiate: the muted chord is kept as it is, the sounding one becomes an arpeggio
+        let mut a = vec![n(0.0, 4.0, 60, true), n(0.0, 4.0, 64, true), n(8.0, 4.0, 62, false), n(8.0, 4.0, 65, false)];
+        assert_eq!(arpeggiate_count(&a, 1.0), 2 + 4);
+        arpeggiate(&mut a, &[], "up", 1.0, 0.5, 1, &mut SplitMix64::new(1));
+        assert_eq!(a.iter().filter(|x| x.muted).count(), 2);
+        assert!(a.iter().filter(|x| x.muted).all(|x| x.step == 0.0 && x.len == 4.0));
+        assert_eq!(a.iter().filter(|x| !x.muted).count(), 4);
+        assert!(a.iter().filter(|x| !x.muted).all(|x| x.step >= 8.0));
+        // glue: a muted note between sounding ones of its key joins neither; muted neighbours join
+        let mut g =
+            vec![n(0.0, 2.0, 67, false), n(2.0, 2.0, 67, true), n(4.0, 2.0, 67, false), n(8.0, 2.0, 69, true), n(10.0, 2.0, 69, true)];
+        glue(&mut g, &[]);
+        assert_eq!(g, vec![n(0.0, 2.0, 67, false), n(2.0, 2.0, 67, true), n(4.0, 2.0, 67, false), n(8.0, 4.0, 69, true)]);
+        // chord: a muted root gets no sounding tones
+        let mut c = vec![n(0.0, 1.0, 60, true), n(4.0, 1.0, 62, false)];
+        chord(&mut c, &[], None, "maj", &[]);
+        assert_eq!(c.iter().filter(|x| x.step == 0.0).count(), 1);
+        assert_eq!(c.iter().filter(|x| x.step == 4.0).count(), 3);
     }
 
     #[test]

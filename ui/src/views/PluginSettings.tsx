@@ -2,45 +2,16 @@ import { createMemo, For, Show } from 'solid-js';
 import { be } from '../api/backend';
 import { PLUGIN_FORMAT_LABEL, type PluginFolders, type PluginInfo } from '../api/types';
 import { t } from '../lib/i18n';
-import { createSignal, onCleanup, onMount } from '../lib/reactive';
+import { createSignal, onMount } from '../lib/reactive';
 import { pluginScan, requestPluginScan } from '../state/pluginScan';
-import { FXMETA, Icon } from '../ui/icons';
-import { InstIcon } from '../ui/instIcons';
-
-const thumbs = new WeakMap<PluginInfo, Promise<string | null>>();
-const effectIcons = { eq: FXMETA.eq, dynamics: FXMETA.comp, delay: FXMETA.delay, reverb: FXMETA.reverb,
-  distortion: FXMETA.sat, filter: FXMETA.filter, modulation: FXMETA.chorus } as const;
-
-function PluginArt(p: { item: PluginInfo; instrument: boolean }) {
-  const [image, setImage] = createSignal<string | null>(null);
-  const category = () => p.item.category.toLowerCase().split('|');
-  const effect = () => Object.entries(effectIcons).find(([key]) => category().includes(key))?.[1] ?? FXMETA.plugin;
-  let tile!: HTMLSpanElement;
-  onMount(() => {
-    if (p.item.format !== 'vst3' || typeof IntersectionObserver === 'undefined') return;
-    let active = true;
-    const obs = new IntersectionObserver(entries => {
-      if (!entries.some(entry => entry.isIntersecting)) return;
-      obs.disconnect();
-      const request = thumbs.get(p.item) ?? be().pluginThumbnail(p.item.path, p.item.cid).catch(() => null);
-      thumbs.set(p.item, request);
-      void request.then(src => { if (active) setImage(src); });
-    }, { root: tile.closest('.setpane') });
-    obs.observe(tile);
-    onCleanup(() => { active = false; obs.disconnect(); });
-  });
-  return <span ref={tile} class="plugin-art" aria-hidden="true" style={{ color: p.instrument ? 'var(--blue-hi)' : effect().color }}>
-    <Show when={image()} fallback={<Show when={p.instrument} fallback={<Icon d={effect().icon} size={22} />}>
-      <InstIcon id={category().includes('sampler') ? 'sample' : 'synth'} size={21} />
-    </Show>}>{src => <img src={src()} alt="" onError={() => setImage(null)} />}</Show>
-  </span>;
-}
+import { Icon } from '../ui/icons';
+import { DeviceIcon, pluginDevice } from '../ui/deviceIcons';
 
 function PluginGroup(p: { title: string; destination: string; instrument?: boolean; items: PluginInfo[] }) {
   return <Show when={p.items.length}>
     <h3 class="sechd plugin-heading">{p.title} <small>{p.items.length}</small><span>{p.destination}</span></h3>
     <ul class="plugin-inventory plugin-results"><For each={p.items}>{item => <li>
-      <PluginArt item={item} instrument={!!p.instrument} />
+      <span class="plugin-art" aria-hidden="true"><DeviceIcon d={pluginDevice(item, !!p.instrument)} size={28} /></span>
       <div class="plugin-name"><span>{item.name}</span><small>{item.vendor}</small>
         <Show when={item.unsupported}><small class="warn">{item.unsupported}</small></Show>
       </div><span class="plugin-format">{PLUGIN_FORMAT_LABEL[item.format]}</span>

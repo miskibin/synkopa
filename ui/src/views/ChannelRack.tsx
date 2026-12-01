@@ -29,7 +29,7 @@ import { Icon } from '../ui/icons';
 import { cleanGroup, fullIndexFor, rackGroups } from '../lib/rackGroups';
 import { LANE_ICONS, LaneSwitch } from '../ui/LaneSwitch';
 import { T } from '../ui/theme';
-import { channelIcon, InstIcon } from '../ui/instIcons';
+import { ChannelIcon } from '../ui/ChannelIcon';
 import { MiniKnob, NumField, parseNum } from '../ui/Knob';
 import { PanelFrame, WinControls } from './PanelFrame';
 import { paneDock } from '../state/docking';
@@ -615,7 +615,7 @@ function ChanRow(props: { c: Channel; onMenu: (c: Channel, e: MouseEvent) => voi
       <button class={['cname', { sel: sel() }]}
         title={t(c().kind === 'plugin' ? 'b.pe.cnameTitlePlugin' : 'b.pe.cnameTitle', { name: c().name, kind: chanKindLabel(c()) }) + (S.fxErrors[c().id] ? '\n' + t('c.fx.instNotLoaded', { e: S.fxErrors[c().id] }) : '')}
         onPointerDown={nameDown}>
-        <span class="cicon" style={{ color: c().color }}><InstIcon id={channelIcon(c(), (id: number) => S.project.sources.find(s => s.id === id))} size={11} /></span>
+        <span class="cicon" style={{ color: c().color }}><ChannelIcon c={c()} size={11} deviceSize={15} /></span>
         <span class="ell">{c().name}</span>
         <Show when={c().kind === 'keys'}><span class="ckind">INST</span></Show>
         <Show when={c().kind === 'musicbox'}><span class="ckind">MBOX</span></Show>

@@ -39,11 +39,11 @@ export function songEnd(project: Pick<Project, 'clips' | 'sigPoints'>): number {
  * of the arrangement. Its channels play into their own inserts, or the master.
  */
 export function patternProject(p: Project, id: Id): Project {
-  const q = structuredClone(p);
+  // a plain copy of only what changes: the UI passes the store's proxy, which structuredClone cannot copy
+  const q: Project = { ...p, clips: [], comps: p.comps ? [] : p.comps, loop: null, tracks: p.tracks.map(t => ({ ...t })) };
   const pt = q.patterns.find(x => x.id === id);
   const bar = pt?.bar != null && pt.bar >= 0.25 ? pt.bar : 4;
   const len = Math.max(bar, pt?.len ?? bar);
-  q.clips = []; if (q.comps) q.comps = []; q.loop = null;
   // PAT mode plays at one constant tempo, the base BPM: the song's map would apply to pattern-local beats
   delete q.tempoPoints;
   if (!q.tracks.length) q.tracks.push({ id: 1, name: 'Pattern', color: '#4f8ef7', muted: false, solo: false, arm: false, vol: VOL_UNITY, h: 56, insert: 0 });
@@ -206,4 +206,69 @@ export function wavePath(wave: readonly number[], w: number, h: number): string 
     if (v > 0) d += `M${(i * dx).toFixed(2)} ${(mid - a).toFixed(2)}h${Math.max(0.5, dx * 0.8).toFixed(2)}v${(2 * a).toFixed(2)}h${(-Math.max(0.5, dx * 0.8)).toFixed(2)}z`;
   });
   return d;
+}
+
+/** The quality slider, from the smallest file to the most headroom: MP3 bitrates, then lossless
+ *  FLAC, then WAV up to 32-bit float. One stop is one encoding the engine writes. */
+export const QUALITY_STOPS: readonly ExportEncoding[] = [
+  { format: 'mp3', kbps: 128 }, { format: 'mp3', kbps: 192 }, { format: 'mp3', kbps: 320 },
+  { format: 'flac', bits: 16 }, { format: 'flac', bits: 24 },
+  { format: 'wav', bits: 16 }, { format: 'wav', bits: 24 }, { format: 'wav', bits: 32 },
+];
+
+/** The stop for a saved encoding: the same one, or for an MP3 bitrate the slider has no stop for
+ *  (256 kbps from before the slider) the nearest one; WAV 24-bit when nothing matches. */
+export function qualityIndex(enc: ExportEncoding | null | undefined): number {
+  if (!enc) return 6;
+  if (enc.format === 'mp3') {
+    let best = 0;
+    QUALITY_STOPS.forEach((s, i) => {
+      if (s.format === 'mp3' && Math.abs(s.kbps - enc.kbps) <= Math.abs((QUALITY_STOPS[best] as { kbps: number }).kbps - enc.kbps)) best = i;
+    });
+    return best;
+  }
+  const i = QUALITY_STOPS.findIndex(s => s.format === enc.format && 'bits' in s && s.bits === enc.bits);
+  return i < 0 ? 6 : i;
+}
+
+/** The slider's name for an encoding: "MP3 320 kbps", "FLAC 24-bit", "WAV 32-bit float". */
+export function qualityText(enc: ExportEncoding): string {
+  return enc.format === 'mp3' ? `MP3 ${enc.kbps} kbps` : `${enc.format.toUpperCase()} ${enc.bits === 32 ? '32-bit float' : enc.bits + '-bit'}`;
+}
+
+/** One busy stretch of a row of the export overview, in columns. */
+export interface OverviewRun { row: number; a: number; b: number }
+
+/**
+ * A row × column overview of where something plays: each span [from, to) on `lane` (out of
+ * `lanes`) marks the columns it covers in row `lane * rows / lanes`, `span` beats wide in total.
+ * Runs of marked columns come back merged, so the work and the drawing stay bounded by
+ * `rows × cols` however many clips or notes a project has; a run still breaks where a span
+ * starts, so back-to-back clips read as separate blocks. A span shorter than a column still
+ * marks one.
+ */
+export function overviewRuns(spans: Iterable<{ lane: number; from: number; to: number }>, lanes: number, span: number, rows: number, cols: number): OverviewRun[] {
+  if (span <= 0 || lanes <= 0) return [];
+  const R = Math.max(1, Math.min(rows, lanes));
+  const grid = new Uint8Array(R * cols);
+  const starts = new Uint8Array(R * cols);
+  for (const s of spans) {
+    if (!(s.to > 0) || s.from >= span) continue;
+    const row = Math.min(R - 1, Math.max(0, Math.floor(s.lane * R / lanes)));
+    const a = Math.max(0, Math.floor(s.from / span * cols));
+    const b = Math.min(cols, Math.max(a + 1, Math.ceil(s.to / span * cols)));
+    grid.fill(1, row * cols + a, row * cols + b);
+    starts[row * cols + a] = 1;
+  }
+  const out: OverviewRun[] = [];
+  for (let r = 0; r < R; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (!grid[r * cols + c]) continue;
+      let e = c + 1;
+      while (e < cols && grid[r * cols + e] && !starts[r * cols + e]) e++;
+      out.push({ row: r, a: c, b: e });
+      c = e - 1;
+    }
+  }
+  return out;
 }

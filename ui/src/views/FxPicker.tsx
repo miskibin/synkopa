@@ -15,7 +15,9 @@ import { ensurePluginScan, pluginScan, runPluginScan } from '../state/pluginScan
 import { say, setU, U } from '../state/ui';
 import { openNotebook } from '../state/notebook';
 import { NOTEBOOK_ICON } from './Notebook';
-import { FX_ORDER, FXMETA, FxTile, Icon, ICONS } from '../ui/icons';
+import { FX_ORDER, FXMETA, FxTile, Icon } from '../ui/icons';
+import { DeviceIcon, pluginDevice } from '../ui/deviceIcons';
+import { pluginThumb } from '../state/pluginThumbs';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
 
@@ -323,9 +325,7 @@ function FxPicker(props: { insId: Id; x: number; y: number }) {
                   <div class={['fxp-tile', { focus: i() === focus() && presetFocus() < 0, cur: i() === focus() }]} data-i={i()} style={e.plugin?.unsupported ? { opacity: 0.55 } : undefined}
                     onPointerDown={ev => tileDown(ev, e, i())} onPointerEnter={() => presetFocus() < 0 && setFocus(i())}
                     title={e.plugin ? (e.plugin.unsupported ? tr('c.picker.unsupportedTip', { why: e.plugin.unsupported }) : e.plugin.path || e.plugin.cid) : e.tool ? tr('c.picker.tipOpen') : tr('c.picker.tipAdd')}>
-                    <Show when={e.builtin} fallback={<span class="tile" style={{ width: '40px', height: '40px', background: e.tool ? 'color-mix(in srgb, var(--blue) 18%, transparent)' : FXMETA.plugin.color + '26', color: e.tool ? 'var(--blue)' : FXMETA.plugin.color }}><Icon d={e.tool ? NOTEBOOK_ICON : ICONS.vst} size={20} /></span>}>
-                      <FxTile type={e.builtin!} size={40} icon={20} />
-                    </Show>
+                    <EntryIcon e={e} size={40} />
                     <div class="fxp-txt">
                       <div class="fxp-name"><span class="ell">{e.name}</span>{e.plugin && <span class="fxp-badge">{PLUGIN_FORMAT_LABEL[e.plugin.format]}</span>}</div>
                       <div class="fxp-desc">{e.desc}</div>
@@ -343,9 +343,10 @@ function FxPicker(props: { insId: Id; x: number; y: number }) {
               {e => (
                 <>
                   <div class="fxp-ph">
-                    <Show when={e().builtin}><FxTile type={e().builtin!} size={22} icon={12} /></Show>
+                    <EntryIcon e={e()} size={22} />
                     <span class="ell">{e().name}</span>
                   </div>
+                  <Show when={e().plugin}>{pl => <PluginThumb plugin={pl()} />}</Show>
                   <Show when={curPresets().length} fallback={<div class="fxp-note">{e().plugin?.unsupported ? tr('c.picker.unsupportedTip', { why: e().plugin!.unsupported! }) : e().plugin ? tr('c.picker.pluginPresets') : tr('c.picker.noPresets')}</div>}>
                     <div class="fxp-plabel">{tr('c.picker.addWithPreset')}</div>
                     <For each={curPresets()}>
@@ -369,7 +370,7 @@ function FxPicker(props: { insId: Id; x: number; y: number }) {
       <Show when={drag()}>
         {d => (
           <div class="fxp-ghost" style={{ left: d().x + 12 + 'px', top: d().y + 8 + 'px' }}>
-            <Show when={d().e.builtin} fallback={<Icon d={ICONS.vst} size={14} />}><FxTile type={d().e.builtin!} size={20} icon={11} /></Show>
+            <EntryIcon e={d().e} size={20} />
             <span>{d().e.name}</span>
             <span class="to">{d().over != null ? '→ ' + (d().over === 0 ? 'Master' : S.project.inserts.find(i => i.id === d().over)?.name ?? '') : tr('c.picker.dropHere')}</span>
           </div>
@@ -377,4 +378,28 @@ function FxPicker(props: { insId: Id; x: number; y: number }) {
       </Show>
     </div>
   );
+}
+
+/** A picker entry's icon: a built-in effect's artwork, a plugin's outline, the Notebook's tile. */
+function EntryIcon(p: { e: Entry; size: number }) {
+  return (
+    <Show when={p.e.builtin} fallback={
+      <Show when={p.e.plugin} fallback={
+        <span class="tile" style={{ width: p.size + 'px', height: p.size + 'px', background: 'color-mix(in srgb, var(--blue) 18%, transparent)', color: 'var(--blue)' }}><Icon d={NOTEBOOK_ICON} size={Math.round(p.size / 2)} /></span>
+      }>{pl => <DeviceIcon d={pluginDevice(pl(), false)} size={p.size} />}</Show>
+    }>{b => <FxTile type={b()} size={p.size} />}</Show>
+  );
+}
+
+/** The plugin's own picture (VST3 only), big enough to recognize; nothing when it has none. */
+function PluginThumb(p: { plugin: PluginInfo }) {
+  const [src, setSrc] = createSignal<string | null>(null);
+  effect(() => {
+    const pl = p.plugin;
+    setSrc(null);
+    let live = true;
+    void pluginThumb(pl).then(v => { if (live) setSrc(v); });
+    onCleanup(() => { live = false; });
+  });
+  return <Show when={src()}>{u => <img class="fxp-thumb" src={u()} alt="" onError={() => setSrc(null)} />}</Show>;
 }

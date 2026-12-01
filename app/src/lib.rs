@@ -605,6 +605,12 @@ async fn relink_search(app: St<'_>, args: Value) -> R<Value> {
 }
 
 #[tauri::command]
+async fn clip_sample(app: St<'_>, clip_id: u64) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::clip_sample(&*a, clip_id)).await.map_err(es)?
+}
+
+#[tauri::command]
 async fn make_unique(app: St<'_>, clip_ids: Vec<u64>) -> R<Value> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || actions::make_unique(&*a, &clip_ids)).await.map_err(es)?
@@ -925,6 +931,17 @@ async fn midi_set_target(app: St<'_>, channel: Option<u64>) -> R<MidiStatus> {
 /// takeover then starts exactly where the parameter sits (FL's pickup, without jumping
 /// the value). `since_revision` is the revision that value was read at: the anchor is
 /// dropped once a project was opened or created after it.
+/// The MIDI learn banner is up: controller moves are sent to the webview (`midi-cc`) only
+/// while it is, so an unarmed app does no per-message UI work.
+static CC_LEARN_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Arms or cancels the MIDI learn's controller listening (the UI's learn banner).
+#[tauri::command]
+async fn midi_learn_listen(on: bool) -> R<()> {
+    CC_LEARN_ARMED.store(on, std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+}
+
 #[tauri::command]
 async fn midi_arm_cc(app: St<'_>, cc: u8, anchor: f32, since_revision: Option<u64>) -> R<()> {
     app.engine.cc_learn_arm(cc, anchor, since_revision);
@@ -1287,6 +1304,7 @@ async fn export_audio(
     wav_bits: Option<u32>,
     dither: Option<bool>,
     wrap_tail: Option<bool>,
+    auto_tail: Option<bool>,
 ) -> R<Value> {
     let fmt = actions::ExportFormat::parse(format.as_deref(), mp3_kbps, wav_bits, dither.unwrap_or(false))?;
     let wrap = wrap_tail.unwrap_or(false);
@@ -1295,12 +1313,16 @@ async fn export_audio(
     if !(sample_rate == 44_100 || sample_rate == 48_000) {
         return Err("sample rate must be 44100 or 48000".into());
     }
+    let auto_tail = auto_tail.unwrap_or(false);
+    if auto_tail && wrap {
+        return Err("an automatic tail and a wrapped one exclude each other".into());
+    }
     if !(tail == 0.0 || tail == 2.0 || tail == 8.0) {
         return Err("tail must be 0, 2 or 8 seconds".into());
     }
     let st = app.engine.state();
     let (from, to) = export_span(&st.project, use_loop, wrap, pattern)?;
-    let bounce = actions::Bounce { from, to, tail, rate: sample_rate, wrap, pattern };
+    let bounce = actions::Bounce { from, to, tail, rate: sample_rate, wrap, auto_tail, pattern };
     let suggested = st
         .path
         .as_deref()
@@ -1362,6 +1384,7 @@ async fn export_stems(
     wav_bits: Option<u32>,
     dither: Option<bool>,
     wrap_tail: Option<bool>,
+    auto_tail: Option<bool>,
 ) -> R<Value> {
     let fmt = actions::ExportFormat::parse(format.as_deref(), mp3_kbps, wav_bits, dither.unwrap_or(false))?;
     let wrap = wrap_tail.unwrap_or(false);
@@ -1369,12 +1392,16 @@ async fn export_stems(
     if !(sample_rate == 44_100 || sample_rate == 48_000) {
         return Err("sample rate must be 44100 or 48000".into());
     }
+    let auto_tail = auto_tail.unwrap_or(false);
+    if auto_tail && wrap {
+        return Err("an automatic tail and a wrapped one exclude each other".into());
+    }
     if !(tail == 0.0 || tail == 2.0 || tail == 8.0) {
         return Err("tail must be 0, 2 or 8 seconds".into());
     }
     let project = app.engine.project();
     let (from, to) = export_span(&project, use_loop, wrap, pattern)?;
-    let bounce = actions::Bounce { from, to, tail, rate: sample_rate, wrap, pattern };
+    let bounce = actions::Bounce { from, to, tail, rate: sample_rate, wrap, auto_tail, pattern };
     let Some(dir) = handle.dialog().file().blocking_pick_folder().and_then(|p| p.into_path().ok()) else {
         return Ok(json!({ "cancelled": true }));
     };
@@ -1459,9 +1486,11 @@ async fn plugin_editor(
 
 /// Whether the typing keyboard is on (the UI's Ctrl+T): its piano keys then play from a focused
 /// plugin window too (`plugin-key`), unless that window sends its keys to the plugin.
+/// `scale`: the song scale layout, whose middle letter row plays too.
 #[tauri::command]
-fn plugin_typing_keys(on: bool) {
+fn plugin_typing_keys(on: bool, scale: Option<bool>) {
     wave_plugin_windows::set_typing_keyboard(on);
+    wave_plugin_windows::set_scale_layout(scale.unwrap_or(false));
 }
 
 /// "Load anyway": the effect or plugin channel `fx_id` loads although Synkopa's safety check
@@ -1799,6 +1828,7 @@ pub fn run(project_arg: Option<&str>) {
             bake_rider,
             trim_clip,
             make_unique,
+            clip_sample,
             missing_sources,
             relink_sources,
             relink_search,
@@ -1829,6 +1859,7 @@ pub fn run(project_arg: Option<&str>) {
             midi_set_target,
             midi_set_velocity,
             midi_arm_cc,
+            midi_learn_listen,
             program_volume,
             set_program_volume,
             library_list,
@@ -1936,6 +1967,10 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
                 // armed the toast explains they stay what they are (nothing binds)
                 message: Arc::new(move |m| {
                     e1.midi_event(m);
+                    // nothing listens unless a learn is armed: no webview event per controller move
+                    if !CC_LEARN_ARMED.load(std::sync::atomic::Ordering::Relaxed) {
+                        return;
+                    }
                     let learnable = match m {
                         MidiMsg::Controller { cc, value, .. } => Some((cc, value)),
                         MidiMsg::ModWheel { value, .. } => Some((1, value)),

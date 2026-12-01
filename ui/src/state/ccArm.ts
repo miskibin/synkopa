@@ -5,7 +5,15 @@ import { normalize, readTarget, targetKey } from '../lib/automation';
 import { S } from './store';
 
 export type ArmedCcLearn = { target: AutoTarget; label: string; anchor?: number };
-export const [ccLearning, setCcLearning] = createSignal<ArmedCcLearn | null>(null);
+const [ccLearning, setArmed] = createSignal<ArmedCcLearn | null>(null);
+export { ccLearning };
+/** Arms (or with `null` cancels) the learn. The app forwards controller moves to the UI
+ * only while one is armed, so it is told here, on every change. */
+export function setCcLearning(arm: ArmedCcLearn | null) {
+  const was = ccLearning() != null;
+  setArmed(arm);
+  if (was !== (arm != null)) void be().midiLearnListen(arm != null).catch(() => {});
+}
 export const cancelCcLearn = () => setCcLearning(null);
 
 /**

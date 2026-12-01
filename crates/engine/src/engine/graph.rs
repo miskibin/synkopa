@@ -90,21 +90,7 @@ impl Engine {
             }
             send(c, Cmd::Graph(Box::new(graph)));
         } else if d.params || defer {
-            let mut m = mix_state(&c.project);
-            m.monitor_track = monitor_of(c);
-            send(c, Cmd::Mix(Box::new(m)));
-            let changed: Vec<(Id, (Option<ParamBlock>, f32))> = c
-                .project
-                .inserts
-                .iter()
-                .flat_map(|m| m.fx.iter())
-                .map(|f| (f.id, fx_send(f, &c.project)))
-                .filter(|(id, pb)| c.sent_params.get(id) != Some(pb))
-                .collect();
-            for (id, (params, mix)) in changed {
-                c.sent_params.insert(id, (params, mix));
-                send(c, Cmd::Params { fx: id, params, mix });
-            }
+            send_mix(c);
         }
         if d.mixer || d.params || defer {
             let changed: Vec<(Id, crate::model::WarpMaps)> = c
@@ -132,7 +118,7 @@ impl Engine {
             takes.extend(sample_audio(sources, &project.channels));
             let bpm = project.bpm;
             let stretched = sampler_stretches(sources, &project.channels, bpm, stale);
-            let tl = build_timeline(
+            let mut tl = build_timeline(
                 project,
                 &mut |clip| sources.clip_play(clip, stale, bpm),
                 &takes,
@@ -141,7 +127,14 @@ impl Engine {
                 &*auto_overrides,
                 &stretched,
             );
+            sources.prune_last_renders(&project.clips);
+            mark_swaps(&mut tl, &c.project, &mut c.sent_clip_audio);
             send(c, Cmd::Timeline(Box::new(tl)));
+        }
+        // after the timeline: a binding that is gone from it no longer writes, and only
+        // then may its target be put back to the project value (the controller wrote it)
+        if d.timeline && super::midi_cc::resend_unbound(c) {
+            send_mix(c);
         }
         if d.timeline || d.mixer || d.params {
             super::midi_cc::sync_manual_values(c);
@@ -269,6 +262,26 @@ pub(crate) fn c_watch(w: &[Id]) -> Vec<Id> {
 /// Brings the audio thread's synth instances in line with the project's synth channels:
 /// new channels get an instance (built here, off the audio thread), changed ones their new
 /// patch, removed ones are dropped.
+/// The mixer's fast path: every insert's, track's and channel's level and pan, and the
+/// effect parameters that changed since they were last sent.
+fn send_mix(c: &mut Core) {
+    let mut m = mix_state(&c.project);
+    m.monitor_track = monitor_of(c);
+    send(c, Cmd::Mix(Box::new(m)));
+    let changed: Vec<(Id, (Option<ParamBlock>, f32))> = c
+        .project
+        .inserts
+        .iter()
+        .flat_map(|m| m.fx.iter())
+        .map(|f| (f.id, fx_send(f, &c.project)))
+        .filter(|(id, pb)| c.sent_params.get(id) != Some(pb))
+        .collect();
+    for (id, (params, mix)) in changed {
+        c.sent_params.insert(id, (params, mix));
+        send(c, Cmd::Params { fx: id, params, mix });
+    }
+}
+
 fn sync_synths(c: &mut Core, sr: f32) {
     let want: Vec<(Id, crate::poly::Patch)> = c
         .project
@@ -794,6 +807,31 @@ pub(crate) fn audio_joins(p: &Project) -> HashMap<Id, (bool, bool)> {
     out
 }
 
+/// Marks the audio clips of `tl` whose audio differs from what the previous live timeline
+/// played (`sent`: clip id → audio, rate and the source it was made from, updated here): the
+/// audio thread crossfades from the old to the new (`ClipRt::swap`), so a finished stretch or
+/// warp render replaces the audio without a click. A clip whose source changed (Apply Vocal
+/// Rider keeps the id but plays a new source) is not crossfaded: the old audio is other
+/// material, and read at the clip's new mapping it would play the wrong moment of it.
+pub(crate) fn mark_swaps(tl: &mut Timeline, p: &Project, sent: &mut HashMap<Id, SentClipAudio>) {
+    let source_of: HashMap<Id, Id> = p.clips.iter().map(|c| (c.id, c.source)).collect();
+    let mut now = HashMap::with_capacity(sent.len());
+    for c in tl.clips.iter_mut() {
+        let ClipSrc::Audio(a) = &c.src else { continue };
+        let Some(&source) = source_of.get(&c.id) else { continue };
+        if let Some((old, rate, was)) = sent.get(&c.id) {
+            if *was == source && (!Arc::ptr_eq(old, a) || *rate != c.rate) {
+                c.swap = Some(crate::rt::ClipSwap { audio: old.clone(), rate: *rate, done: 0 });
+            }
+        }
+        now.insert(c.id, (a.clone(), c.rate, source));
+    }
+    *sent = now;
+}
+
+/// What the live timeline played for an audio clip: its audio, read rate and source id.
+pub(crate) type SentClipAudio = (Arc<Audio>, f64, Id);
+
 pub(crate) fn build_timeline(
     p: &Project,
     audio: &mut ClipAudioFn<'_>,
@@ -863,6 +901,7 @@ pub(crate) fn build_timeline(
             src,
             gain0: c.gain,
             pan0: c.pan,
+            swap: None,
         });
     }
     clips.sort_by(|a, b| a.start.total_cmp(&b.start));
@@ -1051,5 +1090,77 @@ mod override_timeline_tests {
         let one: HashSet<Id> = [aid].into();
         let tl = build_timeline(&p, &mut |_| None, &HashMap::new(), &HashMap::new(), &HashMap::new(), &one, &HashMap::new());
         assert!(tl.autos.is_empty() && tl.drives.is_empty() && tl.clips.is_empty(), "the override drops envelope, clip and drive");
+    }
+}
+
+#[cfg(test)]
+mod swap_tests {
+    use super::*;
+
+    fn clip(id: Id, source: Id) -> crate::model::Clip {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "track": 0, "start": 0.0, "len": 4.0, "offset": 0, "kind": "audio", "ref": source,
+            "muted": false, "gain": 0
+        }))
+        .unwrap()
+    }
+
+    fn timeline(p: &Project, audio: &Arc<Audio>) -> Timeline {
+        let none: HashSet<Id> = Default::default();
+        build_timeline(p, &mut |_| Some((audio.clone(), 1.0)), &HashMap::new(), &HashMap::new(), &HashMap::new(), &none, &HashMap::new())
+    }
+
+    fn audio(v: f32) -> Arc<Audio> {
+        Arc::new(Audio::from_stereo(vec![v; 9600], 48000, 2))
+    }
+
+    #[test]
+    fn a_clip_crossfades_new_audio_of_its_source_but_not_a_new_source() {
+        let mut p = Project::empty();
+        p.clips.push(clip(7, 1));
+        let mut sent = HashMap::new();
+        let (a, b, other) = (audio(0.1), audio(0.2), audio(0.3));
+        let mut tl = timeline(&p, &a);
+        mark_swaps(&mut tl, &p, &mut sent);
+        assert!(tl.clips[0].swap.is_none(), "nothing played before");
+        // a finished render of the same source: crossfade from what played
+        let mut tl = timeline(&p, &b);
+        mark_swaps(&mut tl, &p, &mut sent);
+        assert!(tl.clips[0].swap.as_ref().is_some_and(|s| Arc::ptr_eq(&s.audio, &a)));
+        // the same clip id now plays another source (Apply Vocal Rider): no crossfade from
+        // the old material read at the new mapping
+        p.clips[0].source = 2;
+        let mut tl = timeline(&p, &other);
+        mark_swaps(&mut tl, &p, &mut sent);
+        assert!(tl.clips[0].swap.is_none());
+    }
+
+    #[test]
+    fn a_timeline_arriving_mid_crossfade_keeps_the_fade_running() {
+        let mut p = Project::empty();
+        p.clips.push(clip(7, 1));
+        let mut sent = HashMap::new();
+        let (a, b, c) = (audio(0.1), audio(0.2), audio(0.3));
+        mark_swaps(&mut timeline(&p, &a), &p, &mut sent);
+        let mut fading = timeline(&p, &b);
+        mark_swaps(&mut fading, &p, &mut sent);
+        fading.clips[0].swap.as_mut().unwrap().done = 480;
+        // an unrelated edit rebuilds the timeline 10 ms into the fade: same audio, no swap
+        let mut next = timeline(&p, &b);
+        mark_swaps(&mut next, &p, &mut sent);
+        assert!(next.clips[0].swap.is_none());
+        crate::rt::carry_swaps(&mut next, &mut fading, 1440);
+        let s = next.clips[0].swap.as_ref().expect("the fade carries over");
+        assert!(Arc::ptr_eq(&s.audio, &a) && s.done == 480);
+        assert!(fading.clips[0].swap.is_none(), "moved, not cloned");
+        // a finished fade, or one under other audio, is not carried
+        let mut later = timeline(&p, &b);
+        next.clips[0].swap.as_mut().unwrap().done = 1440;
+        crate::rt::carry_swaps(&mut later, &mut next, 1440);
+        assert!(later.clips[0].swap.is_none());
+        next.clips[0].swap.as_mut().unwrap().done = 0;
+        let mut other = timeline(&p, &c);
+        crate::rt::carry_swaps(&mut other, &mut next, 1440);
+        assert!(other.clips[0].swap.is_none());
     }
 }

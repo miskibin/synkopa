@@ -175,10 +175,16 @@ fn hit_word(w: &str) -> bool {
 /// A key written as one word: `Am`, `C#m`, `Ebmin`, `F#maj`, `csharpmin`, `dsharp`, `Bb`.
 /// A bare letter (`A`, `e`) is not a key on its own (`Kick A` is a variation, not A major):
 /// `quality` is then the next word (`A minor`), or the caller decides.
+///
+/// Short words are only keys when written the way keys are written, since names are full of
+/// two-letter words that only look like one: the terse forms (`m` for minor, `b` for flat)
+/// need a capital note and a small marker (`Am`, `Ebm`, `Bb`), so `dB` (decibels), `FM`, `AM`
+/// and `AB` are not keys; a small note letter needs a spelt-out marker (`cmin`, `dsharp`,
+/// `ebmin`), so `ebm` (a genre) and `db` are not either.
 fn key_word(w: &str, next: Option<&str>) -> Option<(u8, bool)> {
-    let l = w.to_ascii_lowercase();
-    let mut it = l.as_str();
-    let base: i32 = match it.as_bytes().first()? {
+    let first = *w.as_bytes().first()?;
+    let upper = first.is_ascii_uppercase();
+    let base: i32 = match first.to_ascii_lowercase() {
         b'c' => 0,
         b'd' => 2,
         b'e' => 4,
@@ -188,31 +194,49 @@ fn key_word(w: &str, next: Option<&str>) -> Option<(u8, bool)> {
         b'b' => 11,
         _ => return None,
     };
-    it = &it[1..];
+    let mut it = &w[1..];
     let mut acc = 0;
-    for (p, d) in [("sharp", 1), ("flat", -1), ("#", 1), ("b", -1)] {
-        if let Some(rest) = it.strip_prefix(p) {
-            // `b` is a flat only before a quality or at the end (`bb`, `ebm`), never `bpm`
-            if p == "b" && !matches!(rest, "" | "m" | "min" | "minor" | "maj" | "major") {
-                continue;
-            }
-            acc = d;
-            it = rest;
-            break;
-        }
+    // whether a terse marker (`b`, `m`) was used: allowed only after a capital note
+    let mut terse = false;
+    let lower = it.to_ascii_lowercase();
+    if lower.starts_with("sharp") {
+        acc = 1;
+        it = &it[5..];
+    } else if lower.starts_with("flat") {
+        acc = -1;
+        it = &it[4..];
+    } else if let Some(rest) = it.strip_prefix('#') {
+        acc = 1;
+        it = rest;
+    } else if let Some(rest) = lower.strip_prefix('b').filter(|r| matches!(*r, "min" | "minor" | "maj" | "major")) {
+        // a flat before a spelt-out quality (`ebmin`, `EbMaj`)…
+        acc = -1;
+        it = &it[it.len() - rest.len()..];
+    } else if let Some(rest) = it.strip_prefix('b').filter(|r| matches!(*r, "" | "m")) {
+        // …or a small `b` at the end or before `m` (`Bb`, `Ebm`), never `bpm`
+        acc = -1;
+        terse = true;
+        it = rest;
     }
     let minor = match it {
-        "m" | "min" | "minor" => true,
-        "maj" | "major" => false,
+        "m" => {
+            terse = true;
+            true
+        }
+        _ if matches!(it.to_ascii_lowercase().as_str(), "min" | "minor") => true,
+        _ if matches!(it.to_ascii_lowercase().as_str(), "maj" | "major") => false,
         "" => match next.map(|n| n.to_ascii_lowercase()) {
-            Some(n) if matches!(n.as_str(), "minor" | "min" | "m") => true,
-            Some(n) if matches!(n.as_str(), "major" | "maj") => false,
+            Some(n) if upper && matches!(n.as_str(), "minor" | "min" | "m") => true,
+            Some(n) if upper && matches!(n.as_str(), "major" | "maj") => false,
             // an accidental alone (`dsharp`, `Bb`, `F#`) names a major key
             _ if acc != 0 => false,
             _ => return None,
         },
         _ => return None,
     };
+    if terse && !upper {
+        return None;
+    }
     Some((((base + acc).rem_euclid(12)) as u8, minor))
 }
 
@@ -335,7 +359,7 @@ fn decay_ratio(mono: &[f32]) -> f32 {
 /// (the shape of the spectrum, not its loudness), spectral centroid (octaves above 20 Hz),
 /// flatness (0 tonal … 1 noise), attack (log10 seconds to the loudest 10 ms), length (log2
 /// seconds) and onsets per second.
-fn fingerprint(mono: &[f32], sr: u32, onset_rate: f32, planner: &mut RealFftPlanner<f32>) -> Vec<f32> {
+fn fingerprint(mono: &[f32], sr: u32, dur: f64, onset_rate: f32, planner: &mut RealFftPlanner<f32>) -> Vec<f32> {
     const N: usize = 2048;
     let sr_f = sr.max(1) as f32;
     let take = &mono[..mono.len().min((LISTEN_SECONDS * sr as f64) as usize)];
@@ -393,7 +417,7 @@ fn fingerprint(mono: &[f32], sr: u32, onset_rate: f32, planner: &mut RealFftPlan
     let loudest = take.chunks(w).enumerate().map(|(i, c)| (i, c.iter().map(|x| x * x).sum::<f32>())).max_by(|a, b| a.1.total_cmp(&b.1));
     let attack = loudest.map(|(i, _)| (i as f32 * 0.01 + 0.005).log10()).unwrap_or(-2.3);
     feat.push(attack);
-    feat.push(((mono.len() as f32 / sr_f).max(0.01)).log2());
+    feat.push((dur as f32).max(0.01).log2());
     feat.push(onset_rate);
     feat
 }
@@ -425,20 +449,42 @@ pub fn analyze(audio: &Audio, path: &Path) -> SampleInfo {
 }
 
 pub fn analyze_mono(mono: &[f32], sr: u32, path: &Path) -> SampleInfo {
-    classify(mono, sr, path, true)
+    classify(mono, sr, path, true, None)
 }
+
+/// [`analyze`] of the head of a longer file (see [`HEAD_SECONDS`]) whose whole length is
+/// `seconds`: the length decides loop or one-shot, the beats and the fingerprint's length
+/// value; the audio looked at is the head.
+pub fn analyze_head(audio: &Audio, seconds: f64, path: &Path) -> SampleInfo {
+    let mono = crate::sources::mono_of(audio);
+    classify(&mono, audio.sr, path, true, Some(seconds))
+}
+
+/// Seconds of a file the analysis needs: everything it listens to ([`ANALYSE_SECONDS`]) and a
+/// little over, so a file of exactly 64 beats at 60 BPM is still whole.
+pub const HEAD_SECONDS: f64 = ANALYSE_SECONDS + 5.0;
 
 /// A decoded file's loop tempo, when it is a loop of known tempo: the same decision as
 /// [`analyze`] without the fingerprint and the key, and with the onset work bounded to the
 /// first [`ANALYSE_SECONDS`] — what a drop on the Playlist needs, quickly.
 pub fn loop_tempo(audio: &Audio, path: &Path) -> Option<f64> {
-    let info = classify(&crate::sources::mono_of(audio), audio.sr, path, false);
-    (info.kind == SampleKind::Loop).then_some(info.tempo?.bpm)
+    fit_tempo(&classify(&crate::sources::mono_of(audio), audio.sr, path, false, None))
+}
+
+/// Longest file, in beats, a drop stretches to the song: a loop is cut to at most 16 bars; a
+/// longer file with a tempo in its name (`Song_Vox_128BPM`) is a stem or a take, placed as it is.
+pub const FIT_MAX_BEATS: f64 = 64.5;
+
+/// The tempo a drop on the Playlist stretches the file from: a loop's, unless it is too long to
+/// be one (see [`FIT_MAX_BEATS`]).
+pub fn fit_tempo(info: &SampleInfo) -> Option<f64> {
+    let t = info.tempo.filter(|t| info.kind == SampleKind::Loop && t.beats <= FIT_MAX_BEATS)?;
+    Some(t.bpm)
 }
 
 /// [`analyze_mono`]; `detail` false leaves out the fingerprint (empty) and the key.
-fn classify(mono: &[f32], sr: u32, path: &Path, detail: bool) -> SampleInfo {
-    let dur = mono.len() as f64 / sr.max(1) as f64;
+fn classify(mono: &[f32], sr: u32, path: &Path, detail: bool, whole: Option<f64>) -> SampleInfo {
+    let dur = whole.unwrap_or(mono.len() as f64 / sr.max(1) as f64);
     // the pulse is heard in the first minute (no whole-beat loop is longer than 64 s anyway)
     let head = &mono[..mono.len().min((ANALYSE_SECONDS * sr as f64) as usize)];
     let head_dur = head.len() as f64 / sr.max(1) as f64;
@@ -451,7 +497,7 @@ fn classify(mono: &[f32], sr: u32, path: &Path, detail: bool) -> SampleInfo {
     let (env, fps) = music::onset_envelope(head, sr, &mut planner);
     let hits = onsets(&env, fps);
     let onset_rate = if head_dur > 0.0 { hits.len() as f32 / head_dur as f32 } else { 0.0 };
-    let feat = if detail { fingerprint(mono, sr, onset_rate, &mut planner) } else { vec![] };
+    let feat = if detail { fingerprint(mono, sr, dur, onset_rate, &mut planner) } else { vec![] };
     let one_shot = |feat: Vec<f32>| SampleInfo { dur, kind: SampleKind::OneShot, tempo: None, key: None, feat };
 
     if dur < MIN_LOOP_SECONDS || tags.kind == Some(SampleKind::OneShot) {
@@ -460,14 +506,22 @@ fn classify(mono: &[f32], sr: u32, path: &Path, detail: bool) -> SampleInfo {
     let lengths = length_tempos(dur);
     let fits = |bpm: f64, tol: f64| lengths.iter().copied().find(|(b, _)| near_octave(*b, bpm, tol));
 
+    // what makes a file whose length is a whole number of beats still a one-shot: it dies
+    // away, or it is named for a drum hit and short — unless its name says it is a loop
+    let named_loop = tags.kind == Some(SampleKind::Loop);
+    let sounds_like_a_shot = !named_loop && (tags.hit && dur < HIT_SECONDS || decay_ratio(mono) < 0.5);
+
     let mut tempo = None;
     if let Some((bpm, explicit)) = tags.bpm {
         if explicit {
             let beats = dur * bpm / 60.0;
             let whole = beats.round();
             tempo = Some(SampleTempo { bpm, beats: if (beats - whole).abs() < 0.05 { whole } else { beats }, from: Origin::Name });
-        } else if let Some((_, beats)) = lengths.iter().copied().find(|(b, _)| (b / bpm - 1.0).abs() <= 0.02) {
-            // a bare number the length agrees with (to 2 %): the name's tempo, exact
+        } else if let Some((_, beats)) =
+            lengths.iter().copied().find(|(b, _)| (b / bpm - 1.0).abs() <= 0.02).filter(|_| !sounds_like_a_shot)
+        {
+            // a bare number the length agrees with (to 2 %): the name's tempo, exact — unless
+            // the file is a hit that happens to be a bar long (`Crash 64`, `808 Long 150`)
             tempo = Some(SampleTempo { bpm: tidy_bpm(beats * 60.0 / dur), beats, from: Origin::Name });
         }
     }
@@ -478,14 +532,11 @@ fn classify(mono: &[f32], sr: u32, path: &Path, detail: bool) -> SampleInfo {
             music::estimate_tempo(&env, fps, &mut planner)
         };
         if let Some(h) = heard {
-            let named_loop = tags.kind == Some(SampleKind::Loop);
-            let dies_away = decay_ratio(mono) < 0.5;
-            let hit = tags.hit && dur < HIT_SECONDS;
             if let Some((bpm, beats)) = fits(h.bpm, TEMPO_TOLERANCE) {
-                if named_loop || !(dies_away || hit) {
+                if !sounds_like_a_shot {
                     tempo = Some(SampleTempo { bpm: tidy_bpm(bpm), beats, from: Origin::Audio });
                 }
-            } else if tags.kind == Some(SampleKind::Loop) && h.confidence > 0.0 {
+            } else if named_loop && h.confidence > 0.0 {
                 // named a loop but not cut to whole bars: the heard tempo, the length as it is
                 tempo = Some(SampleTempo { bpm: tidy_bpm(h.bpm), beats: dur * h.bpm / 60.0, from: Origin::Audio });
             }

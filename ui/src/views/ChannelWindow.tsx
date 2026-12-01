@@ -14,7 +14,7 @@ import { audition, chanAudible, chanById, chanOp, channels, toggleChanMute, togg
 import { outerZ, setWin, win, type Win } from '../state/winOrder';
 import { docked, say, setU, tucked, U } from '../state/ui';
 import { showInsert } from '../state/mixView';
-import { channelIcon, InstIcon } from '../ui/instIcons';
+import { ChannelIcon } from '../ui/ChannelIcon';
 import { Knob, type KnobSize } from '../ui/Knob';
 import { PianoKeys } from '../ui/PianoKeys';
 import { InsertPicker } from '../ui/InsertPicker';
@@ -123,7 +123,7 @@ function Body(props: { w: Win; c: Channel }) {
       ref={captureOn('pointerdown', chanFront)}>
       <div class="winhd" onPointerDown={e => moveWindow(e, () => props.w, setPos)} title={t('b.cw.headTip')}
         onDblClick={e => { if (!(e.target as HTMLElement).closest('button, select, input')) showInsert(chanHeardInsert(c()) ?? 0); }}>
-        <span class="chicon" style={{ color: c().color }}><InstIcon id={channelIcon(c(), (id: number) => S.project.sources.find(s => s.id === id))} size={14} /></span>
+        <span class="chicon" style={{ color: c().color }}><ChannelIcon c={c()} size={14} deviceSize={18} /></span>
         <span class="title">{c().name}</span>
         <span class="sub">{t(c().kind === 'synth' ? 'b.cw.kSynth' : c().kind === 'hybrid' ? 'b.cw.kHybrid' : c().kind === 'plugin' ? 'b.cw.kPlugin' : c().kind === 'musicbox' ? 'b.cw.kMusicBox' : 'b.cw.kKeys')}</span>
         <div style={{ flex: 1 }} />

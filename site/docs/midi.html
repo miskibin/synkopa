@@ -115,6 +115,7 @@
           </ul>
           <h3 id="typing-piano">No controller? Use the computer keyboard</h3>
           <p>Press <kbd>Ctrl</kbd> + <kbd>T</kbd> or click <strong>Typing piano</strong> in the toolbar. The bottom letter row plays from C4 (<kbd>Z</kbd> = C4, <kbd>S</kbd> = C♯4, <kbd>X</kbd> = D4…) and the top row an octave higher, starting at <kbd>Q</kbd>. <kbd>Page Up</kbd> and <kbd>Page Down</kbd> change the octave. While it is on, those letters play notes instead of running their shortcuts, so turn it off when you are done. It stays on or off the way you left it the next time you start Synkopa.</p>
+          <p><strong>Play only notes of the song's scale:</strong> right-click <strong>Typing piano</strong> and choose <strong>Song scale</strong>. Every key then plays a note of the song key (set it on the key badge next to the BPM), so no key plays a wrong note. Each letter row climbs the scale from its root: in A minor, <kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd>… play A B C D…, the <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> row starts an octave higher and the <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> row two octaves higher. Pentatonics, Blues and the modes work the same way, and the layout follows the song key when you change it. With no song key it plays C major. <strong>Piano layout</strong> in the same menu brings every note back.</p>
           <p>The letters keep playing while a plugin's own window is in front (on Windows), unless you lit the keyboard button in its header to give that plugin every key: see <a href="instruments.html#plugin-window-keys">Play and use shortcuts while a plugin window is in front</a>.</p>
         </section>
 
@@ -136,11 +137,20 @@
           <ul>
             <li><strong>No jumps.</strong> The knob takes over only after its own position crosses
             the parameter's value (FL's pickup), then glides smoothly. Linking never snaps the mix.</li>
-            <li><strong>Manual mixer and project edits take priority.</strong> When you change a linked
-            fader or another saved project parameter, the controller picks up again at the edited value.</li>
+            <li><strong>The real parameter moves.</strong> The fader or knob on screen follows your
+            controller, and the value you leave it at is what Save writes and Export renders. Each
+            twist of the controller is one step in <strong>Edit → Undo</strong> ("MIDI controller"),
+            like dragging the knob. After <strong>Remove MIDI link</strong> the parameter stays where
+            the controller left it.</li>
+            <li><strong>Manual edits take priority.</strong> When you change a linked fader, knob or
+            plugin parameter by hand (including a hosted plugin's slider in its parameter list), the
+            controller lets go and picks up again once it crosses the edited value.</li>
             <li><strong>One knob, one parameter.</strong> Learning onto a bound knob moves the
             binding; removing is in the same menu. The mod wheel, the damper pedal and the
             all-notes and all-sound-off messages keep their fixed keyboard meanings and cannot be learned.</li>
+            <li><strong>Not on an audio clip's volume or pan.</strong> Those knobs in the sample editor
+            change every clip of the sample, so their menu offers no <strong>Learn MIDI CC…</strong>;
+            link the track's mixer fader instead.</li>
             <li><strong>Saved with the project.</strong> Reopen the song and the links are back.</li>
             <li><strong>While an automation clip drives the parameter</strong>, the envelope wins —
             stop or remove the clip to hand the parameter to your controller.</li>

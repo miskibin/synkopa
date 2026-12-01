@@ -53,10 +53,15 @@ describe('plugin windows (FL wrapper)', () => {
     expect(mock.editorLabel(fx.id)).toEqual({ title: 'Vitalium', subtitle: `VST3 · ${store.insName(m)}` });
     expect(pw.editorOpen(fx.id)).toBe(true);
     expect(ui.U.plugs.some(p => p.fxId === fx.id)).toBe(false);
-    // the gear: Synkopa's window for it, the plugin's own stays open
-    A.openPlug(fx.id, true);
-    expect(ui.U.plugs.some(p => p.fxId === fx.id)).toBe(true);
+    // the gear: Synkopa's window for it takes the plugin window's place (that one stays above
+    // the app and would hide it); "Show plugin window" brings it back
+    A.plugSettings(fx.id); // what App does on the header gear's `plugin-settings`
+    await vi.waitFor(() => expect(ui.U.plugs.some(p => p.fxId === fx.id)).toBe(true));
+    await vi.waitFor(() => expect(pw.editorOpen(fx.id)).toBe(false));
+    expect(mock.editorLabel(fx.id)).toBeUndefined();
+    await pw.openEditor(fx.id);
     expect(pw.editorOpen(fx.id)).toBe(true);
+    expect(ui.U.plugs.some(p => p.fxId === fx.id)).toBe(true);
   });
 
   it('a second click closes the plugin window; one closed with its own X is noticed', async () => {
@@ -156,6 +161,12 @@ describe('plugin windows (FL wrapper)', () => {
     expect(mock.pluginWindowKey(fx.id, 'KeyZ', true, { ctrl: true })).toBe(true);
     expect(mock.pluginWindowKey(fx.id, 'KeyA', true)).toBe(false);
     expect(mock.pluginWindowKey(fx.id, 'KeyZ', false)).toBe(true);
+    // the song scale layout: its middle row plays, the piano's digits go to the plugin (engine keys.rs)
+    await mock.pluginTypingKeys(true, true);
+    expect(mock.pluginWindowKey(fx.id, 'Digit2', true)).toBe(false);
+    expect(mock.pluginWindowKey(fx.id, 'KeyA', true)).toBe(true);
+    expect(mock.pluginWindowKey(fx.id, 'KeyA', false)).toBe(true);
+    await mock.pluginTypingKeys(true);
     mock.pressEditorKeys(fx.id);
     expect(mock.pluginWindowKey(fx.id, 'KeyX', true)).toBe(false);
     expect(mock.pluginWindowKey(fx.id, 'Space', true)).toBe(false);
@@ -166,6 +177,6 @@ describe('plugin windows (FL wrapper)', () => {
     mock.pluginWindowKey(fx.id, 'KeyX', true);
     mock.closeEditorWindow(fx.id);
     expect(mock.editorKeysToPlugin(fx.id)).toBeUndefined();
-    await vi.waitFor(() => expect(got).toEqual(['+Space', '-Space', '+KeyZ', '-KeyZ', '+KeyQ', '-KeyQ', '+KeyX', '-KeyX']));
+    await vi.waitFor(() => expect(got).toEqual(['+Space', '-Space', '+KeyZ', '-KeyZ', '+KeyA', '-KeyA', '+KeyQ', '-KeyQ', '+KeyX', '-KeyX']));
   });
 });

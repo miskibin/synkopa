@@ -330,7 +330,7 @@ impl Engine {
         let mut best_tempo: Option<(f64, crate::music::TempoEstimate)> = None;
         for cl in chosen {
             let Some(m) = self.source_music(cl.source, cl.norm, cl.rev) else { continue };
-            let (a, b) = cl.source_span(bpm);
+            let (a, b) = self.heard_span(&cl, bpm);
             let (cs, n) = m.chroma_sum(a, b);
             if n > 0 {
                 for k in 0..12 {
@@ -367,7 +367,7 @@ impl Engine {
                 continue;
             }
             let Some(m) = self.source_music(cl.source, cl.norm, cl.rev) else { continue };
-            let (a, b) = cl.source_span(p.bpm);
+            let (a, b) = self.heard_span(cl, p.bpm);
             let (cs, n) = m.chroma_sum(a, b);
             if n == 0 {
                 continue;
@@ -384,6 +384,18 @@ impl Engine {
         }
         let tuning = if tw > 0.0 { tuning / tw } else { 0.0 };
         crate::project_key::decide(&p, notes, (chroma, frames, clips), tuning)
+    }
+
+    /// The part of its source an audio clip plays, in source seconds, through its warp map
+    /// (a marker moves what is heard, not only when).
+    fn heard_span(&self, clip: &crate::model::Clip, bpm: f64) -> (f64, f64) {
+        if clip.warp.is_empty() {
+            return clip.source_span(bpm);
+        }
+        match self.core.lock().sources.get(clip.source).map(|a| a.seconds()) {
+            Some(dur) => clip.warped_source_span(bpm, dur),
+            None => clip.source_span(bpm),
+        }
     }
 
     /// The mixer insert the clip is heard on (its own, else its track's); `None` when the

@@ -4,6 +4,7 @@ import { createSignal, createStore, effect } from '../lib/reactive';
 import { t } from '../lib/i18n';
 import type { ClipKind, Id } from '../api/types';
 import type { MenuGlyph } from '../ui/menuIcons';
+import type { DeviceRef } from '../ui/deviceIcons';
 import { parseLayout, type Geo } from '../lib/layout';
 import { defaultDock, defaultHomes, defaultSizes, isDocked, type DockHomes, type DockLayout, type PaneId, type PaneSizes } from '../lib/dock';
 export { parseLayout } from '../lib/layout';
@@ -33,9 +34,11 @@ export type MenuItem =
   /** Small section heading inside a menu. */
   | { t: 'sec'; label: string }
   /** Opens a nested menu on hover. `glyph` overrides the icon guessed from the label. */
-  | { t: 'sub'; label: string; items: MenuItem[]; glyph?: MenuGlyph }
+  | { t: 'sub'; label: string; items: MenuItem[]; glyph?: MenuGlyph; device?: DeviceRef }
   /** `icon` (24×24 stroke path in a coloured tile) wins over `glyph`, which wins over the label guess. */
   | { t: 'item'; label: string; kbd?: string; act: () => void; danger?: boolean; disabled?: boolean; icon?: string; iconColor?: string; title?: string; glyph?: MenuGlyph;
+      /** A device's own icon (deviceIcons.tsx): wins over `icon` and `glyph`. */
+      device?: DeviceRef;
       /** A standalone command label when the menu already supplies context. */
       paletteLabel?: string;
       /** A toggle: shows a check mark in the icon slot while on (and nothing while off). */
@@ -181,6 +184,22 @@ export const tucked = (z: number | undefined) => U.plugsHidden && (z ?? 0) <= U.
 export const docked = (id: PaneId) => isDocked(U.dock, id);
 export const say = (msg: string) => { readoutPristine = false; setU('readout', msg); };
 export const closeMenu = () => { if (U.menu) setU('menu', null); };
+
+/**
+ * After a lane was inserted at `i` ([`insertTrackOps`]): ids stay with their slots while the
+ * lanes shift down, so what is keyed by a slot's id must follow the lanes — the open take lanes.
+ * `ids` are the track ids before the insert, `movedId` the id the insert appended.
+ */
+export function shiftTakesOpen(ids: readonly Id[], i: number, movedId: Id) {
+  const n = ids.length;
+  // the setter merges, so the fresh lane's key is freed with an undefined, which the store deletes
+  const open = Object.fromEntries([
+    ...ids.map((id, j) => [id, j === i ? undefined : U.takesOpen[ids[j < i ? j : j - 1]]]),
+    // appending (i = n): every lane keeps its slot, the appended one starts with none
+    [movedId, i < n ? U.takesOpen[ids[n - 1]] : undefined],
+  ]);
+  setU('takesOpen', { ...U.takesOpen, ...open });
+}
 export function menuPos(x: number, y: number, h: number) {
   return { x: Math.max(4, Math.min(x, window.innerWidth - 240)), y: Math.max(4, Math.min(y, window.innerHeight - h)) };
 }

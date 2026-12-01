@@ -85,6 +85,25 @@ pub struct Shared {
     /// scales everything the app plays by it — the mix, the click, sample and pattern previews —
     /// after the Master insert. Not part of the project and not applied to offline renders.
     program_gain: AtomicU32,
+    /// Per CC number, the value a learned binding last LANDED on its parameter (written by
+    /// the audio thread when its glide moves, packed by [`pack_cc`]; `u64::MAX` = nothing):
+    /// the engine commits it to the project, so the knob on screen, the saved file and an
+    /// export follow the controller (FL Studio moves the real parameter).
+    cc_landed: Vec<AtomicU64>,
+    /// How many `Cmd::CcReset`s (another project replaced the last one) the audio thread has
+    /// processed: a landed value names the project it belongs to by this count.
+    cc_epoch: AtomicU32,
+}
+
+/// A landed CC value as one atomic word: the value's bits, the low 8 bits of the reset
+/// epoch it was written in and the low 24 bits of the binding's id.
+pub fn pack_cc(value: f32, epoch: u32, id: Id) -> u64 {
+    ((value.to_bits() as u64) << 32) | (((epoch & 0xff) as u64) << 24) | (id & 0xff_ffff)
+}
+
+/// [`pack_cc`] taken apart: (value, epoch & 0xff, id & 0xffffff).
+pub fn unpack_cc(w: u64) -> (f32, u32, Id) {
+    (f32::from_bits((w >> 32) as u32), ((w >> 24) & 0xff) as u32, w & 0xff_ffff)
 }
 
 /// A callback that took longer (seconds) than the audio it rendered lasts: the device played
@@ -131,6 +150,18 @@ impl Shared {
             take_lat_n: AtomicU32::new(0),
             rec_start: AtomicU64::new(f64::NAN.to_bits()),
             program_gain: AtomicU32::new(1f32.to_bits()),
+            cc_landed: (0..128).map(|_| AtomicU64::new(u64::MAX)).collect(),
+            cc_epoch: AtomicU32::new(0),
+        }
+    }
+    /// The packed value a learned binding on `cc` last landed (see [`pack_cc`]); `u64::MAX`
+    /// while none has.
+    pub fn cc_landed(&self, cc: u8) -> u64 {
+        self.cc_landed.get(cc as usize).map_or(u64::MAX, |a| a.load(Acquire))
+    }
+    fn publish_cc(&self, cc: u8, id: Id, value: f32) {
+        if let Some(a) = self.cc_landed.get(cc as usize) {
+            a.store(pack_cc(value, self.cc_epoch.load(Relaxed), id), Release);
         }
     }
     /// The program volume's linear gain (see the field); the device layer reads it every callback.
@@ -761,6 +792,24 @@ pub struct ClipRt {
     /// across the block instead of stepping (a zipper at every block edge).
     pub gain0: f32,
     pub pan0: f32,
+    /// Audio clips whose audio changed since the previous timeline (a time-stretch or warp
+    /// render arrived, a stand-in was replaced): what they played before, faded out over
+    /// [`SWAP_XFADE_S`] while the new audio fades in, so the swap does not click.
+    pub swap: Option<ClipSwap>,
+}
+
+/// Length of the crossfade when a playing clip's audio is replaced.
+pub const SWAP_XFADE_S: f64 = 0.03;
+
+/// The audio a clip played before its new audio arrived (see [`ClipRt::swap`]). Never
+/// dropped on the audio thread: it leaves with the timeline it belongs to.
+#[derive(Clone)]
+pub struct ClipSwap {
+    pub audio: Arc<Audio>,
+    /// The rate the clip read it at.
+    pub rate: f64,
+    /// Frames of the crossfade already played.
+    pub done: u32,
 }
 
 /// A pattern note, ready to schedule: swing applied, channel resolved to an index.
@@ -1502,6 +1551,9 @@ pub struct Rt {
     tmp_l: Vec<f32>,
     tmp_r: Vec<f32>,
     comp_l: Vec<f32>,
+    /// Scratch for a clip swap's crossfade (the audio before the swap; `comp_*` holds the new).
+    swap_l: Vec<f32>,
+    swap_r: Vec<f32>,
     comp_r: Vec<f32>,
     playing: bool,
     beat: f64,
@@ -1583,11 +1635,28 @@ struct CcState {
     /// starts here (a learn, a project load, a rebuilt stream, a replacement) and its
     /// anchor's arrival — the UI's `CcArm` — is what makes it pick up.
     inert: bool,
+    /// The value this binding last wrote and published (NaN = nothing yet): a hosted
+    /// plugin's parameter is only sent again when the glide moves, so an edit in the
+    /// plugin's own editor or the generic slider is not overwritten every block.
+    written: f32,
+    /// An envelope drove the target during the last block: the controller's held value is
+    /// written again once it stops.
+    overridden: bool,
 }
 
 impl Default for CcState {
     fn default() -> Self {
-        Self { seen: false, picked: false, last_raw: 0, glide: 0.5, target: 0.5, active: false, inert: true }
+        Self {
+            seen: false,
+            picked: false,
+            last_raw: 0,
+            glide: 0.5,
+            target: 0.5,
+            active: false,
+            inert: true,
+            written: f32::NAN,
+            overridden: false,
+        }
     }
 }
 
@@ -1602,6 +1671,8 @@ fn rearm(st: &mut CcState) {
     st.active = false;
     st.inert = true;
     st.target = st.glide;
+    st.written = f32::NAN;
+    st.overridden = false;
 }
 
 /// Declick ramp of a transport jump while sound is coming out.
@@ -1645,6 +1716,8 @@ impl Rt {
             tmp_l: vec![0.0; max_block],
             tmp_r: vec![0.0; max_block],
             comp_l: vec![0.0; max_block],
+            swap_l: vec![0.0; max_block],
+            swap_r: vec![0.0; max_block],
             comp_r: vec![0.0; max_block],
             cc_state: vec![CcState::default(); 128],
             cc_arms: vec![None; 128],
@@ -1960,6 +2033,7 @@ impl Rt {
                 Cmd::Timeline(mut t) => {
                     self.voices.remap(&t.chans);
                     carry_automated(&mut t, &self.timeline);
+                    carry_swaps(&mut t, &mut self.timeline, (SWAP_XFADE_S * f64::from(self.sr)) as u32);
                     self.retain_cc_state(&t);
                     let old = std::mem::replace(&mut self.timeline, t);
                     self.trash(Garbage::Timeline(old));
@@ -2196,6 +2270,7 @@ impl Rt {
                     st.picked = false;
                     st.active = false;
                     st.inert = false;
+                    st.written = f32::NAN;
                     self.cc_arms[cc as usize] = None;
                 }
                 Cmd::CcReset => {
@@ -2207,6 +2282,8 @@ impl Rt {
                         rearm(st);
                     }
                     self.cc_arms.fill(None);
+                    // what lands from now on belongs to the new project
+                    self.shared.cc_epoch.fetch_add(1, Relaxed);
                 }
                 Cmd::PlugAdd(s) => {
                     if let Some(old) = self.plugs.add(s) {
@@ -2694,11 +2771,25 @@ impl Rt {
             for c in self.timeline.clips.iter_mut() {
                 c.gain0 = c.gain;
                 c.pan0 = c.pan;
+                // a swap's crossfade advances with the played audio (it ends, its audio
+                // stays until the timeline is replaced: nothing is freed here)
+                if let Some(s) = c.swap.as_mut() {
+                    s.done = s.done.saturating_add(n as u32);
+                }
             }
         }
         // MIDI keeps gliding while an envelope owns the target, but only the envelope writes
         // to it. The controller's held value is available when playback stops.
-        apply_cc(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.cc_state, n, self.sr, self.playing.then_some(block_beat));
+        apply_cc(
+            &mut self.timeline,
+            &mut self.graph,
+            &mut self.synths,
+            &mut self.cc_state,
+            &self.shared,
+            n,
+            self.sr,
+            self.playing.then_some(block_beat),
+        );
         if self.playing {
             apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, block_beat);
         }
@@ -3035,6 +3126,7 @@ impl Rt {
             }
         }
         let tl = &*self.timeline;
+        let swap_frames = (SWAP_XFADE_S * f64::from(sr)) as u32;
         for c in tl.clips.iter() {
             // a pattern's echo repeats ring on past its clip's end
             let tail = match &c.src {
@@ -3161,7 +3253,9 @@ impl Rt {
                         // and left-trims at any tempo); negative before that origin
                         let origin = c.start - c.offset;
                         let sec0 = if b0 < origin { -tempo.seconds_between(b0, origin) } else { tempo.seconds_between(origin, b0) };
-                        crate::clipmix::mix_audio_clip(c, a, b0, bps, spb, sec0, &mut tl_l[at..at + n], &mut tl_r[at..at + n]);
+                        let (out_l, out_r) = (&mut tl_l[at..at + n], &mut tl_r[at..at + n]);
+                        let scratch = (&mut self.comp_l[..n], &mut self.comp_r[..n], &mut self.swap_l[..n], &mut self.swap_r[..n]);
+                        mix_clip(c, a, swap_frames, b0, bps, spb, sec0, out_l, out_r, 1.0, scratch);
                     }
                     // its own insert: past the track's insert, still muted and scaled by the track (as a routed channel)
                     Some(k) => {
@@ -3171,20 +3265,58 @@ impl Rt {
                         };
                         let Some(ins) = self.graph.inserts.get_mut(k) else { continue };
                         ins.dirty = true;
-                        let (bl, br) = (&mut self.comp_l[..n], &mut self.comp_r[..n]);
-                        bl.fill(0.0);
-                        br.fill(0.0);
                         let origin = c.start - c.offset;
                         let sec0 = if b0 < origin { -tempo.seconds_between(b0, origin) } else { tempo.seconds_between(origin, b0) };
-                        crate::clipmix::mix_audio_clip(c, a, b0, bps, spb, sec0, bl, br);
-                        for i in 0..n {
-                            ins.l[at + i] += bl[i] * gain;
-                            ins.r[at + i] += br[i] * gain;
-                        }
+                        let (out_l, out_r) = (&mut ins.l[at..at + n], &mut ins.r[at..at + n]);
+                        let scratch = (&mut self.comp_l[..n], &mut self.comp_r[..n], &mut self.swap_l[..n], &mut self.swap_r[..n]);
+                        mix_clip(c, a, swap_frames, b0, bps, spb, sec0, out_l, out_r, gain, scratch);
                     }
                 },
             }
         }
+    }
+}
+
+/// Adds audio clip `c` (its audio `a`) times `gain` into `out_l`/`out_r`. While a swap's
+/// crossfade runs (`swap_frames` long), the clip's previous audio fades out under the new one,
+/// both read at the same clip position: equal-gain, as the two are takes of the same material.
+#[allow(clippy::too_many_arguments)]
+fn mix_clip(
+    c: &ClipRt,
+    a: &Audio,
+    swap_frames: u32,
+    b0: f64,
+    bps: f64,
+    spb: f64,
+    sec0: f64,
+    out_l: &mut [f32],
+    out_r: &mut [f32],
+    gain: f32,
+    (nl, nr, ol, or): (&mut [f32], &mut [f32], &mut [f32], &mut [f32]),
+) {
+    let swap = c.swap.as_ref().filter(|s| s.done < swap_frames);
+    if swap.is_none() && gain == 1.0 {
+        crate::clipmix::mix_audio_clip(c, a, b0, bps, spb, sec0, out_l, out_r);
+        return;
+    }
+    nl.fill(0.0);
+    nr.fill(0.0);
+    crate::clipmix::mix_audio_clip(c, a, b0, bps, spb, sec0, nl, nr);
+    let Some(s) = swap else {
+        for i in 0..out_l.len() {
+            out_l[i] += nl[i] * gain;
+            out_r[i] += nr[i] * gain;
+        }
+        return;
+    };
+    ol.fill(0.0);
+    or.fill(0.0);
+    crate::clipmix::mix_audio_clip_at(c, &s.audio, s.rate, b0, bps, spb, sec0, ol, or);
+    let inv = 1.0 / swap_frames.max(1) as f32;
+    for i in 0..out_l.len() {
+        let k = ((s.done as usize + i) as f32 * inv).min(1.0);
+        out_l[i] += (nl[i] * k + ol[i] * (1.0 - k)) * gain;
+        out_r[i] += (nr[i] * k + or[i] * (1.0 - k)) * gain;
     }
 }
 
@@ -3655,6 +3787,25 @@ fn mb_set(ch: &mut ChanRt, t: &TargetRt, v: f32) {
 /// automation drives keep the value they were playing (the next block glides from there to the
 /// automated one; jumping back to the static value for a block was an audible blip on every edit
 /// during playback). Allocation-free; quadratic only in the number of automations.
+/// Moves an unfinished swap crossfade (see [`ClipRt::swap`]) into the timeline replacing
+/// `old`: a timeline that arrives within the crossfade gives the clip the same audio with no
+/// swap of its own (the engine already sent that audio), and would cut the fade short (a
+/// click). Moved, not cloned: the old timeline leaves through the trash, so nothing is
+/// allocated or freed here. Bounded by the swaps still running (rare, each 30 ms long).
+pub(crate) fn carry_swaps(new: &mut Timeline, old: &mut Timeline, swap_frames: u32) {
+    for o in old.clips.iter_mut() {
+        if !o.swap.as_ref().is_some_and(|s| s.done < swap_frames) {
+            continue;
+        }
+        let ClipSrc::Audio(oa) = &o.src else { continue };
+        let Some(c) = new.clips.iter_mut().find(|c| c.id == o.id) else { continue };
+        let ClipSrc::Audio(na) = &c.src else { continue };
+        if c.swap.is_none() && Arc::ptr_eq(oa, na) && c.rate == o.rate {
+            c.swap = o.swap.take();
+        }
+    }
+}
+
 fn carry_automated(new: &mut Timeline, old: &Timeline) {
     for a in new.autos.iter() {
         match a.target {
@@ -3882,12 +4033,15 @@ fn write_target(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::Synt
 
 /// Smooths a learned CC's value into its target (FL Studio's smoothing): a one-pole glide
 /// toward the mapped position, written through the same seam automation uses. Runs every
-/// block whether or not the transport plays; allocation-free.
+/// block whether or not the transport plays. Each value that moves is published to
+/// [`Shared`] for the engine to commit to the project. Allocation-free.
+#[allow(clippy::too_many_arguments)]
 fn apply_cc(
     tl: &mut Timeline,
     g: &mut Graph,
     synths: &mut crate::poly::SynthBank,
     state: &mut [CcState],
+    shared: &Shared,
     n: usize,
     sr: f32,
     beat: Option<f64>,
@@ -3900,7 +4054,8 @@ fn apply_cc(
     for i in 0..tl.ccs.len() {
         let m = &tl.ccs[i];
         let Some(target) = m.target else { continue };
-        let st = &mut state[m.binding.cc as usize];
+        let (cc, id) = (m.binding.cc, m.binding.id);
+        let st = &mut state[cc as usize];
         if !st.active {
             continue;
         }
@@ -3912,8 +4067,21 @@ fn apply_cc(
             st.glide = st.target;
         }
         let automated = beat.zip(m.drive).is_some_and(|(beat, i)| drive_value(tl, &tl.drives[i], beat).is_some());
-        if !automated {
+        if automated {
+            st.overridden = true;
+            continue;
+        }
+        let moved = st.glide != st.written;
+        // a hosted plugin is told only what changed (its parameter has other writers: its
+        // own editor and the generic slider); the rest are cheap and change-checked, and
+        // rewritten every block so the held value survives an engine resync
+        if moved || st.overridden || !matches!(target, TargetRt::PluginParam { .. }) {
             write_target(tl, g, synths, target, st.glide);
+        }
+        st.overridden = false;
+        if moved {
+            st.written = st.glide;
+            shared.publish_cc(cc, id, st.glide);
         }
     }
 }

@@ -196,6 +196,10 @@ export const MB_RELEASE = { min: 40, max: 3000, def: 400 } as const;
  * in ms, `sustain` 0..1 (0 = the decay is the whole sound). `cut` 0 = none, 1..8 = a cut group:
  * a new note silences every sounding note of the group's channels.
  */
+/** `Backend.clipSample`: what a sampler channel made from an audio clip plays; `vol` (fader position) and `pan` are the
+ *  new channel's, the clip's gain and pan (gain past the fader's +6 dB is rendered into the file). */
+export interface ClipSample { sourceId: Id; sampler: SamplerState; root: number; name: string; color: string; rendered: boolean; vol: number; pan: number }
+
 export interface SamplerState {
   start: number; end: number; reverse: boolean; norm: boolean; semi: number; fine: number;
   /**
@@ -394,6 +398,8 @@ export interface NoteEdit { start: number; end: number; shift: number; drift: nu
 /** `pencil`: hand-drawn `[seconds, midi]` points, sorted; gaps > 30 ms end a run.
  *  `reference`: Tune to Reference — the base pitch comes from another performance; notes and pencil apply on top. */
 export interface ClipTune { notes: NoteEdit[]; pencil?: [number, number][]; reference?: RefTune | null }
+/** engine `ClipTune::is_active`: the clip has pitch edits that change its sound (an empty tune plays as recorded). */
+export const tuneActive = (t?: ClipTune | null) => !!t && (t.notes.length > 0 || !!t.pencil?.length || t.reference != null);
 /** `editTune`: note-level pitch edits (crates/engine/src/tune_edit.rs). Indices name the notes as they were before
  *  the op (`init` when the clip has none yet); parts apply as clear, reset, notes, split, merge, erasePencil, pencil.
  *  `base` = segmentation fingerprint the indices were read from (refused when it changed). */
@@ -866,6 +872,9 @@ export interface SampleAnalysisBatch { items: SampleAnalyzed[]; pending: number 
 export interface WavExportOptions { wavBits?: 16 | 24 | 32; dither?: boolean; wrapTail?: boolean }
 export interface ExportRangeOptions {
   useLoop: boolean; tail: number; sampleRate: number;
+  /** Keep the tail just as long as it is audible (FL's *Leave remainder*): the render runs on
+   *  until the output stays under -90 dBFS, at most 30 s; `tail` is then ignored. Not with `wrapTail`. */
+  autoTail?: boolean;
   /** Render this pattern alone, as PAT mode plays it (FL's pattern export), instead of the song. */
   pattern?: Id | null;
 }
@@ -884,7 +893,10 @@ export interface ExportStats {
 /** Result of `exportAudio`; `{ cancelled: true }` when the save dialog or render was aborted. */
 export type ExportResult =
   | { cancelled: true }
-  | { cancelled?: false; out: string; fromBeat: number; toBeat: number; tail: number; stats: ExportStats };
+  | { cancelled?: false; out: string; fromBeat: number; toBeat: number; tail: number; stats: ExportStats } & AutoTailResult;
+/** `tail`: the seconds kept after the end. With `autoTail`, `tailLimited` says the tail was cut
+ *  at the 30 s limit because something kept sounding (a delay that never dies out, a plugin's noise). */
+export interface AutoTailResult { autoTail?: boolean; tailLimited?: boolean }
 
 /** One file of a stem export: an insert's stem, or `Master` (the mix with the master's effects). */
 export interface StemFile { name: string; file: string; master: boolean; stats: ExportStats }
@@ -907,7 +919,7 @@ export interface ExportProgress {
  *  `skipped`: inserts that looked busy but rendered silent, so got no file. */
 export type ExportStemsResult =
   | { cancelled: true }
-  | { cancelled?: false; dir: string; fromBeat: number; toBeat: number; tail: number; format: 'wav' | 'flac' | 'mp3'; files: StemFile[]; skipped: string[] };
+  | { cancelled?: false; dir: string; fromBeat: number; toBeat: number; tail: number; format: 'wav' | 'flac' | 'mp3'; files: StemFile[]; skipped: string[] } & AutoTailResult;
 
 /** Result of `projectOpen`; `{ cancelled: true }` when the file dialog was dismissed. */
 export type OpenResult =

@@ -40,6 +40,17 @@ impl Audio {
         Ok(Self::from_stereo(d.data, sr, if mono { 1 } else { 2 }))
     }
 
+    /// The first `seconds` of a file, and the whole file's length in seconds (from its header,
+    /// or counted; the decoded length when neither is known): for looking at a file without
+    /// holding all of it.
+    pub fn load_head(path: &Path, seconds: f64) -> Result<(Self, f64), String> {
+        let d = wave_audio_file::decode_stereo(path, |sr| Some((sr * seconds) as usize)).map_err(|e| e.to_string())?;
+        let sr = d.sample_rate.round() as u32;
+        let total = d.total_frames.map_or(d.frames as f64, |n| (n as f64).max(d.frames as f64)) / d.sample_rate;
+        let mono = d.data.as_chunks::<2>().0.iter().all(|f| f[0] == f[1]);
+        Ok((Self::from_stereo(d.data, sr, if mono { 1 } else { 2 }), total))
+    }
+
     /// Loads a project source by its stored path: a `lib:` path of the sample library (the
     /// standard library is decoded from the program itself, so it is never missing), an
     /// absolute path, or one relative to `base` (the project's folder).
@@ -252,6 +263,20 @@ impl StretchJob {
     }
 }
 
+/// The normalize/reverse bits every pre-stretch identity carries in its low two bits.
+const VARIANT_BITS: u64 = 0b11;
+
+fn variant_bits(c: &crate::model::Clip) -> u64 {
+    (c.norm as u64) | (c.rev as u64) << 1
+}
+
+/// Whether a render under key `a` plays at the timing and pitch of one under `b`: the same
+/// source variant (normalized, reversed), render ratio and transposition (the warp map or
+/// the pitch edits may differ).
+fn same_render_shape(a: &StretchKey, b: &StretchKey) -> bool {
+    a.0 == b.0 && a.1 & VARIANT_BITS == b.1 & VARIANT_BITS && a.2 == b.2 && a.3 == b.3
+}
+
 fn stretch_key(c: &crate::model::Clip, ident: u64) -> StretchKey {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -281,6 +306,10 @@ struct Stretcher {
     failed: HashMap<StretchKey, String>,
     /// clip id → the stretch it last asked for and did not have
     waiting: HashMap<u64, StretchKey>,
+    /// clip id → the last render it played (its key and audio): while a new render of the
+    /// same source, ratio and pitch is on its way (a warp marker moved), the clip plays this
+    /// one, like Nota, instead of the resampled stand-in that sounds different.
+    last: HashMap<u64, (StretchKey, Arc<Audio>)>,
     jobs: Option<std::sync::mpsc::Sender<StretchJob>>,
     done: Option<std::sync::mpsc::Receiver<StretchDone>>,
 }
@@ -716,14 +745,14 @@ impl SourceStore {
         use std::hash::{Hash, Hasher};
         let base = self.variant(c.source, c.norm, c.rev)?;
         let Some(_) = c.tune.as_ref().filter(|t| t.is_active()) else {
-            return Some((base, (c.norm as u64) | (c.rev as u64) << 1));
+            return Some((base, variant_bits(c)));
         };
         let a = self.tuned_audio(c, base, allow_stale, bpm)?;
         // the hash of the edits the returned render was made with (a stale one in a drag)
         let edits = self.tuned.get(&c.id).map(|t| t.0).unwrap_or_default();
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (c.id, edits).hash(&mut h);
-        Some((a, h.finish() | 1 << 63))
+        Some((a, (h.finish() & !VARIANT_BITS) | 1 << 63 | variant_bits(c)))
     }
 
     /// What a clip plays, in clip time, and the rate to read it at (source seconds per clip
@@ -744,11 +773,21 @@ impl SourceStore {
         let key = stretch_key(c, ident);
         if let Some(a) = self.stretch.get(&key) {
             self.stretch.waiting.remove(&c.id);
+            self.stretch.last.insert(c.id, (key, a.clone()));
             return Some((a, c.rendered_rate()));
         }
         self.stretch.waiting.insert(c.id, key);
-        if !allow_stale && !self.stretch.pending.contains(&key) && !self.stretch.failed.contains_key(&key) {
+        let failed = self.stretch.failed.contains_key(&key);
+        if !allow_stale && !self.stretch.pending.contains(&key) && !failed {
             self.stretch.submit(StretchJob::of(c, ident, pre.clone()));
+        }
+        // the previous render, while it reads at the same rate and pitch: a moved warp marker or
+        // an edited pitch curve shifts a few moments of it, a resampled stand-in all of it
+        if !failed {
+            if let Some((k, a)) = self.stretch.last.get(&c.id).filter(|(k, _)| same_render_shape(k, &key)) {
+                debug_assert!(*k != key);
+                return Some((a.clone(), c.rendered_rate()));
+            }
         }
         Some((pre, rate))
     }
@@ -899,6 +938,15 @@ impl SourceStore {
             self.put_stretch(k, r);
         }
         any
+    }
+
+    /// Forgets the last renders of clips that are gone or no longer stretched.
+    pub fn prune_last_renders(&mut self, clips: &[crate::model::Clip]) {
+        if self.stretch.last.is_empty() {
+            return;
+        }
+        let live: std::collections::HashSet<u64> = clips.iter().filter(|c| c.needs_stretch()).map(|c| c.id).collect();
+        self.stretch.last.retain(|id, _| live.contains(id));
     }
 
     /// Clips whose time-stretch is being rendered (they play resampled meanwhile), and
@@ -1169,6 +1217,31 @@ mod tests {
 
     fn audio(frames: usize) -> Arc<Audio> {
         Arc::new(Audio::from_stereo(vec![0.0; frames * 2], 48000, 2))
+    }
+
+    #[test]
+    fn a_reversed_or_normalized_clip_never_plays_the_previous_render() {
+        let mut s = SourceStore::default();
+        s.insert(1, audio(4800));
+        let mut c: crate::model::Clip = serde_json::from_value(serde_json::json!({
+            "id": 9, "track": 0, "start": 0.0, "len": 4.0, "offset": 0, "kind": "audio", "ref": 1,
+            "pitch": 2.0, "muted": false, "gain": 0
+        }))
+        .unwrap();
+        let (_, ident) = s.pre_stretch(&c, true, 120.0).unwrap();
+        let render = audio(4800);
+        s.put_stretch(stretch_key(&c, ident), Ok(render.clone()));
+        assert!(Arc::ptr_eq(&s.clip_play(&c, true, 120.0).unwrap().0, &render));
+        // a moved warp marker keeps the render playing until the new one is ready
+        c.warp = vec![crate::model::WarpPoint { at: 0.0, to: 0.0 }, crate::model::WarpPoint { at: 0.05, to: 0.06 }];
+        assert!(Arc::ptr_eq(&s.clip_play(&c, true, 120.0).unwrap().0, &render));
+        c.warp.clear();
+        for (norm, rev) in [(false, true), (true, false), (true, true)] {
+            (c.norm, c.rev) = (norm, rev);
+            let played = s.clip_play(&c, true, 120.0).unwrap().0;
+            assert!(!Arc::ptr_eq(&played, &render), "norm {norm} rev {rev} played the old render");
+            assert!(Arc::ptr_eq(&played, &s.variant(1, norm, rev).unwrap()));
+        }
     }
 
     #[test]

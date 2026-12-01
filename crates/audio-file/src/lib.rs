@@ -116,6 +116,9 @@ pub struct DecodedAudio {
     pub sample_rate: f64,
     /// Whether the frame cap stopped the decode before the file ended.
     pub truncated: bool,
+    /// The whole file's length in frames: `frames` when it was decoded to the end, else what
+    /// the container states (or what is counted to the end, for MP3), `None` when unknown.
+    pub total_frames: Option<u64>,
 }
 
 /// Counts rather than a megabyte of samples.
@@ -261,7 +264,15 @@ fn decode_mp3(path: &Path, max_frames_for: impl Fn(f64) -> Option<usize>) -> Res
         return Err(DecodeError::Empty { path: path.to_path_buf() });
     }
     let frames = content.len() / CHANNELS;
-    Ok(DecodedAudio { data: content, frames, sample_rate, truncated })
+    // MP3 states no length: past the cap the rest is counted, never kept (to within the one
+    // MP3 frame the cap cut short)
+    let mut total = frames as u64;
+    if truncated {
+        while let Ok(frame) = decoder.next_frame() {
+            total += (frame.data.len() / frame.channels.max(1)) as u64;
+        }
+    }
+    Ok(DecodedAudio { data: content, frames, sample_rate, truncated, total_frames: Some(total) })
 }
 
 fn decode_symphonia(path: &Path, max_frames_for: &impl Fn(f64) -> Option<usize>) -> Result<DecodedAudio, DecodeError> {
@@ -300,6 +311,7 @@ fn decode_symphonia_stream(
 
     let track = format.first_track_known_codec(TrackType::Audio).ok_or_else(|| DecodeError::NoTrack { path: path.to_path_buf() })?;
     let track_id = track.id;
+    let stated_frames = track.num_frames;
     let Some(CodecParameters::Audio(params)) = track.codec_params.as_ref() else {
         return Err(DecodeError::NoTrack { path: path.to_path_buf() });
     };
@@ -358,7 +370,8 @@ fn decode_symphonia_stream(
     }
 
     let frames = content.len() / CHANNELS;
-    Ok(DecodedAudio { data: content, frames, sample_rate, truncated })
+    let total_frames = if truncated { stated_frames } else { Some(frames as u64) };
+    Ok(DecodedAudio { data: content, frames, sample_rate, truncated, total_frames })
 }
 
 /// Sample rate and channel count of a decoded buffer.
@@ -504,6 +517,7 @@ mod tests {
         let decoded = decode_stereo(&path, |rate| Some((rate * 0.5) as usize)).expect("decodes");
         assert_eq!(decoded.frames, 50, "the cap must be honoured exactly");
         assert!(decoded.truncated);
+        assert_eq!(decoded.total_frames, Some(100), "the whole length is still known");
     }
 
     #[test]
@@ -515,6 +529,7 @@ mod tests {
         let decoded = decode_stereo(&path, |rate| Some(rate as usize)).expect("decodes");
         assert_eq!(decoded.frames, 10);
         assert!(!decoded.truncated);
+        assert_eq!(decoded.total_frames, Some(10));
     }
 
     #[test]

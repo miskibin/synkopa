@@ -161,6 +161,13 @@ fn play(workers: usize, blocks: usize, count: bool) -> (Vec<f32>, u64, usize) {
     for _ in 0..8 {
         rt.process(&mut l, &mut r, None);
     }
+    // the pool's threads allocate while they start (Windows converts the thread name for
+    // SetThreadDescription): on a busy machine that can happen after the warm-up blocks, so
+    // give them time to start and warm up again before anything is counted
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    for _ in 0..8 {
+        rt.process(&mut l, &mut r, None);
+    }
     let mut out = Vec::with_capacity(blocks * BLOCK * 2);
     let mut allocs = 0;
     for _ in 0..blocks {

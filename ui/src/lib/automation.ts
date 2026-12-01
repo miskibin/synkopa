@@ -359,12 +359,18 @@ export function homeTrack(p: Project, target: AutoTarget): number | null {
  * belongs to (`home`): the first track right below it that holds only automation and is free over
  * that span, else a new track inserted there (`insert: true`). Without a home: the first free track
  * anywhere, or a new one at the bottom ([`trackForAutomation`]).
+ *
+ * `recording`: a take is being recorded. The engine holds the index of the track it lands on
+ * (the armed one, a free one or one it appended), so no lane may be inserted in between — that
+ * would land the take on the wrong track. An existing free lane under the home track is still
+ * used; otherwise the clip goes where it would without a home.
  */
-export function placeAutomation(p: Project, home: number | null, start: number, len: number): { track: number; insert: boolean } {
-  if (home == null || home < 0 || home >= p.tracks.length) {
+export function placeAutomation(p: Project, home: number | null, start: number, len: number, recording = false): { track: number; insert: boolean } {
+  const anywhere = () => {
     const t = trackForAutomation(p, start, len);
     return { track: t, insert: t >= p.tracks.length };
-  }
+  };
+  if (home == null || home < 0 || home >= p.tracks.length) return anywhere();
   const end = start + len;
   const on = (i: number) => p.clips.filter(c => c.track === i);
   let i = home + 1;
@@ -374,14 +380,16 @@ export function placeAutomation(p: Project, home: number | null, start: number, 
     if (!cs.length || cs.some(c => c.kind !== 'auto') || p.tracks[i].arm) break;
     if (!cs.some(c => c.start < end - 1e-9 && c.start + c.len > start + 1e-9)) return { track: i, insert: false };
   }
-  return { track: i, insert: true };
+  // a lane inserted at the bottom shifts no track; anywhere else it would move a recording's target
+  return recording && i < p.tracks.length ? anywhere() : { track: i, insert: true };
 }
 
 /**
  * Ops that create an automation for `target` holding `value` (plain units): the envelope with two
  * points, a clip of `len` beats at `start`, on a track free over that span or a new one.
+ * `recording`: a take is being recorded, so no lane is inserted above another ([`placeAutomation`]).
  */
-export function createAutomationOps(p: Project, cat: Catalog | null, target: AutoTarget, name: string, color: string, start: number, len: number, alloc: () => Id, current?: number): { ops: Op[]; clipId: Id; autoId: Id; track: number } {
+export function createAutomationOps(p: Project, cat: Catalog | null, target: AutoTarget, name: string, color: string, start: number, len: number, alloc: () => Id, current?: number, recording = false): { ops: Op[]; clipId: Id; autoId: Id; track: number; inserted?: Id } {
   const cur = target.kind === 'plugin'
     ? current ?? 0
     : readTarget(p, target) ?? (target.kind === 'synth' && cat ? synthDef(p, cat, target)?.def : undefined) ?? 0;
@@ -389,10 +397,12 @@ export function createAutomationOps(p: Project, cat: Catalog | null, target: Aut
   const autoId = alloc();
   const auto: Automation = { id: autoId, name, color, target, points: [{ t: 0, v }, { t: len, v }] };
   const ops: Op[] = [{ op: 'putAutomation', automation: auto }];
-  const place = placeAutomation(p, homeTrack(p, target), start, len);
+  const place = placeAutomation(p, homeTrack(p, target), start, len, recording);
   const track = place.track;
+  let inserted: Id | undefined;
   if (place.insert) {
     const tid = alloc(), at = track;
+    inserted = tid;
     // a plain copy: `p` may be the store's proxy, which structuredClone refuses; the ops must be plain to send
     const tops = insertTrackOps(JSON.parse(JSON.stringify(p)) as Project, at, tid);
     ops.push(...tops);
@@ -404,7 +414,7 @@ export function createAutomationOps(p: Project, cat: Catalog | null, target: Aut
   const clipId = alloc();
   const clip: Clip = { id: clipId, track, start, len, offset: 0, kind: 'auto', ref: autoId, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false };
   ops.push({ op: 'putClips', clips: [clip] });
-  return { ops, clipId, autoId, track };
+  return { ops, clipId, autoId, track, inserted };
 }
 
 /** Human label of a target ("Vocal · EQ · Band 3 Gain"). `paramLabel` names a

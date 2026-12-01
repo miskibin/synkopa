@@ -1,5 +1,5 @@
 // Commands shared by the toolbar, keyboard, menus and views.
-import { newProjectIdentity } from './keySuggest';
+import { newProjectIdentity, projectSavedTo } from './keySuggest';
 import { batch, createSignal } from '../lib/reactive';
 import { shownFloating } from './winOrder';
 import { be } from '../api/backend';
@@ -19,9 +19,9 @@ import { MASTER_TARGETS } from '../lib/master';
 import { acceptReply, commit, endWheelGestures, enqueue, inGesture, projectRevision, resync } from './edit';
 import { flushNotebook } from './notebook';
 import { clearPeaks } from './peaks';
-import { modePattern, openRack, patMode, setPatMode, stopPreview, togglePreview } from './pattern';
+import { forgetAuditioned, modePattern, openRack, patMode, setPatMode, stopPreview, togglePreview } from './pattern';
 import { allocId, findFx, insName, plain, S, setTransport } from './store';
-import { say, setU, tucked, U, type SampleTarget } from './ui';
+import { say, setU, shiftTakesOpen, tucked, U, type SampleTarget } from './ui';
 import { notify } from './notice';
 import { warnIfNoAudio } from './audioWatch';
 import { midiStatus } from './midi';
@@ -29,7 +29,7 @@ import { typingOn } from './typingKeys';
 import { recTarget, recUntil } from '../lib/recTarget';
 import { curBeat, markPlayCmd } from './telemetry';
 import { confirmRecover, confirmUnsaved } from '../ui/Confirm';
-import { showPlugin } from './pluginWindows';
+import { closeEditor as closePluginWindow, editorOpen as pluginWindowOpen, showPlugin } from './pluginWindows';
 
 /** The signature map the song positions read: bar numbers follow the meters. */
 const sigs = createMemo(() => compiledSig(S.project.sigPoints));
@@ -357,10 +357,11 @@ export async function midiExport(pattern?: Id) {
 }
 export async function projectSave(saveAs = false, version = false): Promise<boolean> {
   flushNotebook();
+  const from = S.path ?? null;
   try {
     const r = await enqueue(() => be().projectSave(saveAs, version));
     if (r.cancelled) return false; // the save dialog was dismissed: nothing was written
-    if (r.path) rememberProjView(r.path);
+    if (r.path) { rememberProjView(r.path); projectSavedTo(from, r.path); }
     say(t('d.act.saved', { path: r.path })); void refreshRecent(); await resync(); return true;
   } catch (e) { say(t('d.act.savefail', { err: String(e) })); return false; }
 }
@@ -431,6 +432,7 @@ function rememberProjView(path: string) {
 }
 function afterProjectLoad() {
   clearPeaks();
+  forgetAuditioned();
   newProjectIdentity();
   // an armed learn belonged to the previous project. Its bindings got their pickup anchors
   // when the state landed (the engine's `replacedAt` moved, so `install` armed every one —
@@ -660,17 +662,9 @@ export function removeTrack(id: number) {
 }
 
 export function insertTrack(i: number) {
-  const ids = S.project.tracks.map(t => t.id), movedId = allocId(), n = ids.length;
-  // ids stay with their slots while the lanes shift down, so what is keyed by a slot's id
-  // follows the lanes: the open take lanes. The setter merges, so the fresh lane's key is
-  // freed with an undefined, which the store deletes.
-  const open = Object.fromEntries([
-    ...ids.map((id, j) => [id, j === i ? undefined : U.takesOpen[ids[j < i ? j : j - 1]]]),
-    // appending (i = n): every lane keeps its slot, the appended one starts with none
-    [movedId, i < n ? U.takesOpen[ids[n - 1]] : undefined],
-  ]);
+  const ids = S.project.tracks.map(t => t.id), movedId = allocId();
   commit(insertTrackOps(plain(S.project), i, movedId), t('d.act.op.addtrack'));
-  setU('takesOpen', { ...U.takesOpen, ...open });
+  shiftTakesOpen(ids, i, movedId);
 }
 export const addTrack = () => insertTrack(S.project.tracks.length);
 /** Move lane `i` one place up (`d` −1) or down (+1), with its clips. */
@@ -894,6 +888,15 @@ export function addPitchCorrect(insId: Id, ks?: { key: number; scale: number }) 
 export function openPlug(fxId: Id, settings = false) {
   if (!settings && findFx(fxId)?.f.type === 'plugin') { void showPlugin(fxId, () => openPlugWindow(fxId)); return; }
   openPlugWindow(fxId);
+}
+/**
+ * The gear in an effect plugin's own window (FL's wrapper settings): Synkopa's window with the
+ * parameter list takes that window's place. The plugin's window stays above the app, so left
+ * open it would hide Synkopa's window; "Show plugin window" there brings it back.
+ */
+export function plugSettings(fxId: Id) {
+  openPlugWindow(fxId);
+  if (pluginWindowOpen(fxId)) void closePluginWindow(fxId);
 }
 /** Synkopa's own window for an effect (for a plugin: its parameters, under the gear). */
 function openPlugWindow(fxId: Id) {

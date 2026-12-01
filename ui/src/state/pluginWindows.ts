@@ -1,6 +1,6 @@
 // A hosted plugin's own window (FL Studio's wrapper): opening an external instrument or effect
 // shows the plugin's interface at once, in a native window under Synkopa's header (name, a gear,
-// close). The gear opens Synkopa's window for it (parameters, level, routing). A plugin with no
+// close). The gear opens Synkopa's window for it (parameters, level, routing) in its place. A plugin with no
 // interface of its own, or a session that cannot show one (no X11 display), opens Synkopa's window
 // instead, as before.
 import { createSignal } from '../lib/reactive';
