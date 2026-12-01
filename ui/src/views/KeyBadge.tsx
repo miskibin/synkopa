@@ -5,7 +5,7 @@ import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup } from '../lib/reactive';
 import { t, type TranslationKey } from '../lib/i18n';
 import { NOTE_NAMES } from '../lib/pitch';
-import { COMMON_SCALES, SCALES, scaleMask } from '../lib/pattern';
+import { COMMON_SCALES, parentMajor, SCALES, scaleMask } from '../lib/pattern';
 import { modeOf } from '../lib/projectKey';
 import { commit } from '../state/edit';
 import { S } from '../state/store';
@@ -49,17 +49,13 @@ function wedge(r0: number, r1: number, deg: number) {
  * same notes) just inside it, so neighbours are the closely related keys. The key in use is
  * filled, its relative tinted (same notes, other mode), the key the song sounds in marked with a dot.
  */
-/** Semitones from a scale's root up to the major key with the same notes (only scales that are
- *  a major scale or its pentatonic, or one of their modes, have one). */
-const PARENT_MAJOR: Record<number, number> = { 1: 0, 3: 0, 2: 3, 4: 3, 7: 10, 8: 8, 10: 7, 11: 5 };
-
 function Fifths(props: { root: number; minor: boolean | null; scale: number; label: string; known: boolean; sug: { root: number; minor: boolean } | null; onPick: (root: number, minor: boolean, el: HTMLElement) => void }) {
   const ring = (minor: boolean) => FIFTHS.map((maj, i) => ({ root: minor ? (maj + 9) % 12 : maj, deg: i * 30, minor }));
   const isOn = (r: number, minor: boolean) => props.known && props.root === r && (props.minor ?? false) === minor;
   /** The keys with the same notes as the one in use (its parent major and that major's relative
    *  minor: C major / A minor for D dorian), tinted; none for harmonic minor, blues and the like. */
   const isRel = (r: number, minor: boolean) => {
-    const up = PARENT_MAJOR[props.scale];
+    const up = parentMajor(props.scale);
     if (!props.known || up == null || isOn(r, minor)) return false;
     const major = (props.root + up) % 12;
     return minor ? (major + 9) % 12 === r : major === r;

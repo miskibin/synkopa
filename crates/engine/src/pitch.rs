@@ -408,6 +408,22 @@ impl Psola {
     }
 }
 
+/// Semitones from a scale's root up to the major key with the same notes: the major scale and
+/// its modes and pentatonic (D dorian → C major, 10 semitones up), the natural minor (A minor → C
+/// major). `None` for scales outside that family (harmonic minor, blues, phrygian dominant,
+/// chromatic).
+pub fn parent_major(scale: u32) -> Option<u8> {
+    match scale {
+        1 | 3 => Some(0),
+        2 | 4 => Some(3),
+        7 => Some(10),
+        8 => Some(8),
+        10 => Some(7),
+        11 => Some(5),
+        _ => None,
+    }
+}
+
 /// The last scale id [`scale_mask`] knows (ids above it read as chromatic).
 pub const LAST_SCALE: u32 = 11;
 

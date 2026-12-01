@@ -55,14 +55,16 @@ pub fn mode_of(scale: u32) -> Option<bool> {
 }
 
 /// The key in use: the project's, else the first Pitch Correct with a scale (its detected key).
-fn current_key(p: &Project) -> Option<(u8, Option<bool>)> {
+/// Returns (root, mode by the third, scale id).
+fn current_key(p: &Project) -> Option<(u8, Option<bool>, u32)> {
     if let Some(k) = p.key {
-        return Some((k % 12, mode_of(p.scale)));
+        return Some((k % 12, mode_of(p.scale), p.scale));
     }
     p.inserts.iter().flat_map(|i| i.fx.iter()).find(|f| f.kind == FxKind::Tune && f.params.get("scale").copied().unwrap_or(0.0) > 0.0).map(
         |f| {
             let k = f.params.get("key").copied().unwrap_or(0.0).round() as i64;
-            (k.rem_euclid(12) as u8, mode_of(f.params.get("scale").copied().unwrap_or(1.0) as u32))
+            let scale = f.params.get("scale").copied().unwrap_or(1.0) as u32;
+            (k.rem_euclid(12) as u8, mode_of(scale), scale)
         },
     )
 }
@@ -154,7 +156,7 @@ pub fn decide(p: &Project, notes: ([f32; 12], usize, usize), audio: ([f32; 12], 
     let enough_notes = n_notes >= MIN_NOTES && classes >= MIN_PITCH_CLASSES;
     let enough_audio = frames >= 20;
     let current = current_key(p);
-    let current_name = current.and_then(|(root, minor)| minor.map(|minor| KeyName { root, minor }));
+    let current_name = current.and_then(|(root, minor, _)| minor.map(|minor| KeyName { root, minor }));
     let none = ProjectKey { key: None, suggestion: None, current: current_name, notes: n_notes, audio_clips };
     if !enough_notes && !enough_audio {
         return none;
@@ -178,13 +180,21 @@ pub fn decide(p: &Project, notes: ([f32; 12], usize, usize), audio: ([f32; 12], 
     } else {
         match current {
             None => Some(best),
-            Some((root, mode)) => {
-                let same = root == best.root && mode.is_none_or(|m| m == best.minor);
-                // the set key's own fit (a chromatic scale is judged as major and minor, the better)
-                let fit = match mode {
-                    Some(m) => music::key_score(&chroma, root, m),
-                    None => music::key_score(&chroma, root, false).max(music::key_score(&chroma, root, true)),
+            Some((root, mode, scale)) => {
+                // the keys the set scale already is: its own root and mode, and for a mode of the
+                // major scale its parent major and that major's relative minor (D dorian: C major,
+                // A minor) — the same notes, so suggesting them would only nag
+                let mut same_keys: Vec<(u8, bool)> = match mode {
+                    Some(m) => vec![(root, m)],
+                    None => vec![(root, false), (root, true)],
                 };
+                if let Some(up) = crate::pitch::parent_major(scale) {
+                    let major = (root + up) % 12;
+                    same_keys.extend([(major, false), ((major + 9) % 12, true)]);
+                }
+                let same = same_keys.contains(&(best.root, best.minor));
+                // the set key's own fit: the best of what it already is
+                let fit = same_keys.iter().map(|&(r, m)| music::key_score(&chroma, r, m)).fold(f32::MIN, f32::max);
                 let best_fit = music::key_score(&chroma, best.root, best.minor);
                 (!same && best_fit - fit >= MARGIN).then_some(best)
             }

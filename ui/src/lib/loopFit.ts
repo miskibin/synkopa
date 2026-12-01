@@ -5,6 +5,7 @@
 // is what stretches a loop dropped on the Playlist.
 import type { SampleInfo, SampleKey } from '../api/types';
 import { modeOf } from './projectKey';
+import { parentMajor } from './pattern';
 
 /** How far a loop's tempo may be from the song's and still "fit" (Splice / Nota use ±5 %). */
 export const TEMPO_TOLERANCE = 0.05;
@@ -28,8 +29,12 @@ export const relativeKey = (k: { root: number; minor: boolean }) => ({ root: (k.
 /** The song's key as root + mode, from the engine scale id (1 major, 2 minor, 3/4 their pentatonics); null when none is known or the scale has no mode (chromatic). */
 export function songMode(root: number, scale: number, known: boolean): { root: number; minor: boolean } | null {
   if (!known) return null;
+  // a mode is compared as the major key with its notes (D dorian fits C major and A minor loops)
+  const up = parentMajor(scale), r = ((root % 12) + 12) % 12;
+  // (major and minor themselves stay as they are: their relative is accepted anyway)
+  if (up != null && ![1, 2, 3, 4].includes(scale)) return { root: (r + up) % 12, minor: false };
   const minor = modeOf(scale);
-  return minor == null ? null : { root: ((root % 12) + 12) % 12, minor };
+  return minor == null ? null : { root: r, minor };
 }
 
 export function keyFits(k: Pick<SampleKey, 'root' | 'minor'> | undefined, song: { root: number; minor: boolean } | null): boolean {

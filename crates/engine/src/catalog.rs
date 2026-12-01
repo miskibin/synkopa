@@ -2041,7 +2041,7 @@ pub fn param_block_in(fx: &Fx, key: Option<u8>, scale: u32) -> ParamBlock {
     if fx.kind == FxKind::Bloom {
         use crate::dsp::bloom::idx;
         pb.values[idx::SONG_KEY] = key.map_or(0.0, |k| k.min(11) as f32 + 1.0);
-        pb.values[idx::SONG_SCALE] = scale.min(4) as f32 + 1.0;
+        pb.values[idx::SONG_SCALE] = scale.min(crate::pitch::LAST_SCALE) as f32 + 1.0;
     }
     pb
 }

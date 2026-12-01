@@ -586,6 +586,11 @@ export const SCALES: [TranslationKey, number, number][] = [
   ['b.sc.mixolydian', 11, 0b011010110101],
   ['b.sc.chromatic', 0, 0xfff],
 ];
+/** engine `pitch::parent_major`: semitones from a scale's root up to the major key with the same
+ *  notes (D dorian → C major); null outside the major scale's family (harmonic minor, blues…). */
+export function parentMajor(scale: number): number | null {
+  return ({ 1: 0, 3: 0, 2: 3, 4: 3, 7: 10, 8: 8, 10: 7, 11: 5 } as Record<number, number>)[scale] ?? null;
+}
 /** The scales most songs use, shown first; the rest (modes, chromatic) wait behind "More scales". */
 export const COMMON_SCALES = new Set([1, 2, 5, 3, 4, 6]);
 /** Mask for an engine scale id (0 = chromatic, 1 = major, 2 = natural minor, 3/4 = pentatonics, 5–11 as `SCALES`). */
