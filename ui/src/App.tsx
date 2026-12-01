@@ -294,7 +294,7 @@ export function App() {
     // the gear in a plugin window's header: Synkopa's own window for that plugin channel or effect
     const offSettings = be().on('plugin-settings', ({ id }) => {
       if (chanById(id)) toggleChannelWindow(id, true);
-      else if (findFx(id)) A.openPlug(id, true);
+      else if (findFx(id)) A.plugSettings(id);
     });
     onCleanup(() => void offSettings.then(off => off()));
     // the pin in a plugin window's header: remember the choice for its next window
