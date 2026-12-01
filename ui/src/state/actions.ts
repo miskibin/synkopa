@@ -20,7 +20,7 @@ import { acceptReply, commit, endWheelGestures, enqueue, inGesture, projectRevis
 import { flushNotebook } from './notebook';
 import { clearPeaks } from './peaks';
 import { modePattern, openRack, patMode, setPatMode, stopPreview, togglePreview } from './pattern';
-import { allocId, findFx, insName, plain, S, setTransport } from './store';
+import { allocId, findFx, heardInserts, insName, plain, S, setTransport } from './store';
 import { say, setU, tucked, U, type SampleTarget } from './ui';
 import { notify } from './notice';
 import { warnIfNoAudio } from './audioWatch';
@@ -648,6 +648,27 @@ export function toggleInsertMute(id: Id) {
   const patch = m.muted ? { muted: false } : { muted: true, solo: false };
   const ops = ids.map(x => insertOp(x, patch)).filter((o): o is Op => !!o);
   commit(ops, 'Mute');
+}
+/**
+ * The light on a mixer strip (FL): lit = heard. A lit light goes out (a mute, with the strip's
+ * group). A dark one comes back on: a muted track unmutes, and one left out by another track's
+ * solo joins the soloed ones, so the click is always heard.
+ */
+export function toggleInsertLed(id: Id) {
+  const m = S.project.inserts.find(x => x.id === id); if (!m) return;
+  if (heardInserts().has(id)) { toggleInsertMute(id); return; }
+  const soloElsewhere = id !== 0 && S.project.inserts.some(x => x.solo && x.id !== id);
+  setInsert(id, soloElsewhere ? { muted: false, solo: true } : { muted: false }, soloElsewhere ? 'Solo' : 'Mute');
+}
+/**
+ * Solo from a strip's light (FL: right-click or Ctrl+click): this track alone. Again while it is
+ * the only soloed one: no solo, every track back on.
+ */
+export function soloInsertLed(id: Id) {
+  const m = S.project.inserts.find(x => x.id === id); if (!m || id === 0) return;
+  if (m.solo && !S.project.inserts.some(x => x.solo && x.id !== id)) { setInsert(id, { solo: false }, 'Solo'); return; }
+  const ops = S.project.inserts.map(x => x.id === id ? insertOp(x.id, { solo: true, muted: false }) : (x.solo ? insertOp(x.id, { solo: false }) : null)).filter((o): o is Op => !!o);
+  commit(ops, 'Solo');
 }
 export function toggleInsertSolo(id: Id, add = false) {
   const m = S.project.inserts.find(x => x.id === id); if (!m || id === 0) return;

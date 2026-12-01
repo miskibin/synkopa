@@ -81,6 +81,7 @@ fn project() -> Project {
             fx: vec![],
             sends: vec![],
             master: true,
+            eq: Default::default(),
         });
     }
     for k in 1..9 {

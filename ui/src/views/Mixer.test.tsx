@@ -86,3 +86,16 @@ describe('Mixer error boundary', () => {
     expect(strip(id)?.textContent).toContain('Boom');
   });
 });
+
+describe('the strip EQ folds away on a short mixer', () => {
+  it('keeps the fader its room: knobs need a tall row, the line a medium one', async () => {
+    const { eqRoom } = await import('./Mixer');
+    expect(eqRoom('wide', 0)).toBe('knobs');
+    expect(eqRoom('wide', 460)).toBe('knobs');
+    expect(eqRoom('wide', 300)).toBe('line');
+    expect(eqRoom('normal', 300)).toBe('line');
+    expect(eqRoom('normal', 200)).toBe('none');
+    expect(eqRoom('wide', 200)).toBe('none');
+    expect(eqRoom('compact', 900)).toBe('none');
+  });
+});

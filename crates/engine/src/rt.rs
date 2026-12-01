@@ -339,6 +339,8 @@ pub struct InsertRt {
     w_cur: f32,
     pub on: bool,
     pub fx: Vec<FxSlot>,
+    /// The insert's own EQ and filter, after the chain (`dsp::strip_eq`).
+    pub eq: crate::dsp::strip_eq::StripEqRt,
     g_cur: f32,
     pub(crate) l: Vec<f32>,
     pub(crate) r: Vec<f32>,
@@ -417,6 +419,7 @@ impl InsertRt {
             w_cur: width,
             on,
             fx,
+            eq: Default::default(),
             g_cur: if on { gain } else { 0.0 },
             l: vec![0.0; max_block],
             r: vec![0.0; max_block],
@@ -444,6 +447,12 @@ impl InsertRt {
             is_key: false,
             want_post: false,
         }
+    }
+
+    /// Its strip EQ's settings (built on: no fade-in when the graph is rebuilt).
+    pub fn with_eq(mut self, eq: crate::model::StripEq) -> Self {
+        self.eq = crate::dsp::strip_eq::StripEqRt::new(eq);
+        self
     }
 
     /// Wires the insert into the routing (allocates; call off the audio thread): its level,
@@ -646,7 +655,8 @@ fn carry_pdc(new: &mut InsertRt, old: &mut InsertRt) -> bool {
 
 /// Fader/pan/mute for everything, sent when only those changed.
 pub struct MixState {
-    pub inserts: Vec<(Id, f32, f32, f32, bool)>,
+    /// (id, gain, pan, width, audible, strip EQ).
+    pub inserts: Vec<(Id, f32, f32, f32, bool, crate::model::StripEq)>,
     /// Send levels: (from insert, to insert, gain).
     pub sends: Vec<(Id, Id, f32)>,
     pub tracks: Vec<(f32, bool)>,
@@ -686,6 +696,8 @@ pub enum TargetRt {
     },
     InsVol(usize),
     InsPan(usize),
+    /// A mixer insert's strip EQ parameter (`StripEq::PARAMS` index).
+    InsEq(usize, usize),
     TrackVol(usize),
     /// Channel Rack channel (index into `Timeline::chans`): fader position, pan.
     ChanVol(usize),
@@ -1658,6 +1670,8 @@ impl Rt {
                         ins.pdc_on = self.playing || self.pat_play.is_some() || self.instant.is_none();
                         if let Some(old) = self.graph.inserts.iter_mut().find(|i| i.id == ins.id) {
                             ins.g_cur = old.g_cur;
+                            // the EQ's filters and crossfade go on where they were (the new settings glide in)
+                            ins.eq.carry(&old.eq);
                             pdc_carried = carry_pdc(ins, old);
                             // a send that stays keeps its level ramp and what is in flight in its delay
                             for s in ins.sends.iter_mut() {
@@ -1686,12 +1700,13 @@ impl Rt {
                     self.trash(Garbage::Timeline(old));
                 }
                 Cmd::Mix(m) => {
-                    for (id, gain, pan, width, on) in m.inserts.iter().copied() {
+                    for (id, gain, pan, width, on, eq) in m.inserts.iter().copied() {
                         if let Some(i) = self.graph.inserts.iter_mut().find(|i| i.id == id) {
                             i.gain = gain;
                             i.pan = pan;
                             i.width = width;
                             i.on = on;
+                            i.eq.set(eq);
                         }
                     }
                     for &(from, to, gain) in &m.sends {
@@ -2952,6 +2967,9 @@ fn process_insert(
     ins.dirty = true;
     if gate == Gate::Run {
         run_chain(ins, n, ctx, watch, taps, shared, keys);
+        // the strip EQ (FL's track EQ): after the effects, before width, pan and fader
+        let InsertRt { eq, l, r, .. } = ins;
+        eq.process(l, r, n, ctx.sample_rate);
     }
     // stereo width: M/S side gain, ramped across the block; exactly 1 is a bit-exact bypass
     if gate == Gate::Run && (ins.width != 1.0 || ins.w_cur != 1.0) {
@@ -3444,6 +3462,11 @@ fn write_target(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::Synt
         TargetRt::InsPan(i) => {
             if let Some(ins) = g.inserts.get_mut(i) {
                 ins.pan = v * 2.0 - 1.0;
+            }
+        }
+        TargetRt::InsEq(i, p) => {
+            if let Some(ins) = g.inserts.get_mut(i) {
+                ins.eq.set_param(p, crate::model::StripEq::denorm(p, v));
             }
         }
         TargetRt::TrackVol(i) => {

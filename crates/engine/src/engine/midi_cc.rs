@@ -45,6 +45,10 @@ fn project_value(p: &Project, target: &AutoTarget) -> Option<f32> {
         match target {
             AutoTarget::InsertVol { id } => p.insert(*id)?.vol,
             AutoTarget::InsertPan { id } => pan(p.insert(*id)?.pan),
+            AutoTarget::InsertEq { id, param } => {
+                let i = crate::model::StripEq::param_index(param)?;
+                crate::model::StripEq::norm(i, p.insert(*id)?.eq.get(i))
+            }
             AutoTarget::TrackVol { id } => p.tracks.iter().find(|t| t.id == *id)?.vol,
             AutoTarget::ChanVol { id } => channel(*id)?.vol,
             AutoTarget::ChanPan { id } => pan(channel(*id)?.pan),

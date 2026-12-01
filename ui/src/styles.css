@@ -2,7 +2,7 @@
   --bg0: #0d0f13; --bg1: #111318; --bg2: #13161c; --bg3: #191c23; --bg4: #1a1e26; --bg5: #1c2028; --bg6: #242a34; --bg7: #2a303b;
   --line: #2a303b; --line2: #343b47; --line3: #3c4452;
   --fg: #dde1e8; --fg-hi: #f4f6f9; --fg2: #c0c6cf; --fg3: #a8b0bb; --fg4: #98a1ae; --fg5: #808a99; --fg6: #687282;
-  --blue: #4f8ef7; --blue-hi: #8fb6ff; --green: #4ec08a; --amber: #e0a44a; --pan: #b18cf5; --red: #e05263; --on-bg: #2c3a52;
+  --blue: #4f8ef7; --blue-hi: #8fb6ff; --green: #4ec08a; --amber: #e0a44a; --pan: #b18cf5; --red: #e05263; --on-bg: #2c3a52; --meter-clip: #ff2638;
   --sel-bg: #283040; --sel-bg2: #222936; --sel-ring: #45526a; --drag-bg: #2f394a; --mixer-bg: #13161c; --dialog-bg: #1f242d;
   --on-accent: #0b1220; --on-warm: #12151a; --danger: #e8607a; --arm-bg: #241c22; --playhead: #eef1f5;
   --knob-track: #343b47; --knob-cap: #343b47; --knob-ptr: #f4f6f9; --fader-cap: #d0d5dc; --shadow: rgba(0,0,0,.55); --shadow2: rgba(0,0,0,.4);
@@ -304,7 +304,6 @@ a { color: var(--blue); }
 .mixer.full .strip .fxn .fxdot { display: none; }
 .mixer.full .strip .fxn .fxw { display: inline; }
 .strip .nmrow .nm.src { font: 500 10px var(--sans); color: var(--fg4); }
-.mixer.full .strip { width: 112px; }
 .strip .fxn:hover { background: var(--bg6); }
 /* mix assistant: this insert covers another (Mixer.tsx openMaskMenu) — a badge in the name row,
    before the effect count, only while it does (the name gives way) */
@@ -320,10 +319,13 @@ a { color: var(--blue); }
 .meter { position: relative; width: 4px; border-radius: 1px; overflow: hidden; background: var(--bg1); }
 /* The loudness body (RMS) fills from the bottom, its color at the line reading the level;
    the peak rides above it as a bright line with a short hold. */
-.meter > .rms { position: absolute; inset: 0; background: linear-gradient(0deg, #3f9e72, #4ec08a 62%, #f0c25a 88%, #e05263 97%); }
+/* the scale is −60…+6 dB: 0 dBFS sits 6/66 from the top; red (saturated, FL) from there up */
+.meter > .rms { position: absolute; inset: 0; background: linear-gradient(0deg, #3f9e72, #4ec08a 60%, #f0c25a 84%, #ff7a2e 89.5%, var(--meter-clip) 90.9%); }
+/* 0 dBFS, on each meter only: a hair across the meter (not across the strip or the mixer) */
+.meter > .m0 { position: absolute; left: 0; right: 0; top: calc(100% * 6 / 66); height: 1px; background: color-mix(in srgb, var(--fg-hi) 60%, transparent); pointer-events: none; }
 .meter > .peakcap { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; background: var(--fg-hi); }
 .clipcap { align-self: center; min-width: 30px; height: 14px; margin: 2px 0 1px; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; background: transparent; color: var(--fg6); font: 700 10px var(--mono); cursor: default; }
-.clipcap.on { border-color: var(--red); background: var(--red); color: #fff; cursor: pointer; }
+.clipcap.on { border-color: var(--meter-clip); background: var(--meter-clip); color: #fff; cursor: pointer; }
 .fader { position: relative; width: 24px; margin-left: 4px; cursor: grab; touch-action: none; }
 .fader .fslot { position: absolute; left: 11px; top: 7px; bottom: 7px; width: 2px; background: var(--bg0); border-radius: 1px; }
 .fader .unity { position: absolute; left: 3px; right: 3px; height: 1px; background: var(--fg6); }
@@ -2039,7 +2041,7 @@ button.chip { color: var(--fg); }
 .lane { border-bottom: 0; box-shadow: inset 0 -1px 0 var(--bg2); }
 /* mixer: strips are blocks on a darker ground; the selected one is lighter, not ringed */
 .mixer .strips { gap: 2px; }
-.mixer .strips .strip { width: 84px; }
+.mixer .strips .strip { width: calc(var(--strip-w, 86px) - 2px); }
 .strip { border-right: 0; border-radius: 0 0 6px 6px; }
 .strip.on { box-shadow: none; background: color-mix(in srgb, var(--blue) 9%, var(--bg6)); }
 .strip.multi { box-shadow: none; }
@@ -2342,3 +2344,65 @@ button.chip { color: var(--fg); }
 .ccharn .smallbtn { height: 22px; flex: none; }
 @keyframes ccharn-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .ccharn .dot { animation: none; } }
+
+/* ---- the mixer strip's light (FL): lit = the track is heard; click = on / off, right-click or Ctrl+click = solo */
+.mixled { flex: none; width: 30px; height: 19px; padding: 0; border: 0; border-radius: 4px; background: transparent; display: grid; place-items: center; cursor: pointer; }
+.mixled > span { width: 16px; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--fg5) 30%, var(--bg1)); box-shadow: inset 0 0 0 1px color-mix(in srgb, #000 25%, transparent); transition: background-color .06s, box-shadow .06s; }
+.mixled.on > span { background: var(--green); box-shadow: 0 0 5px color-mix(in srgb, var(--green) 55%, transparent), inset 0 0 0 1px color-mix(in srgb, #fff 18%, transparent); }
+/* the soloed track: a ring round its light, so "why is everything dark" has an answer on screen */
+.mixled.solo > span { outline: 1px solid var(--green); outline-offset: 2px; }
+.mixled:hover { background: var(--tone2); }
+.mixled:focus-visible { outline: 1px solid var(--blue); outline-offset: -1px; }
+.strip.dimmed .mixled { opacity: 1; }
+
+/* ---- strip sizes (Mixer title bar menu): compact strips shrink the knobs and leave the EQ out */
+.strips.sw-compact .strip { padding: 0 4px 8px; }
+.strips.sw-compact .strip .bar, .strips.sw-compact .strip .nmrow { margin-left: -4px; margin-right: -4px; padding: 0 4px; }
+.strips.sw-compact .strip .knobrow { gap: 2px; }
+.strips.sw-compact .strip .pandial { transform: scale(.8); margin: -3px; }
+.strips.sw-compact .strip .pantxt { letter-spacing: -.03em; }
+.strips.sw-compact .strip .fxn .fxt { display: none; }
+
+/* ---- the strip EQ on a strip: its light and curve; on wide strips a knob per band and filter */
+.strip .seq { flex: none; display: flex; flex-direction: column; gap: 3px; cursor: pointer; }
+.strip .seqhd { display: flex; align-items: center; height: 22px; border-radius: 3px; }
+.strip .seq:hover .seqhd { background: var(--tone2); }
+.strip .seqk { display: flex; justify-content: space-between; }
+.strip .seqkn { display: flex; flex-direction: column; align-items: center; gap: 0; }
+.strip .seqkn .miniknob { transform: scale(.82); margin: -2px; }
+.strip .seql { font: 600 10px/11px var(--mono); color: var(--fg5); letter-spacing: -.04em; }
+.eqled { flex: none; width: 16px; height: 16px; padding: 0; border: 0; background: transparent; display: grid; place-items: center; cursor: pointer; border-radius: 3px; }
+.eqled > span { width: 6px; height: 6px; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 1px var(--fg5); }
+.eqled.on > span { background: var(--green); box-shadow: none; }
+.eqled:hover { background: var(--tone2); }
+.eqcurve { display: block; flex: none; overflow: visible; }
+.eqcurve line, .eqcurve path { vector-effect: non-scaling-stroke; }
+.eqcurve .line { fill: none; stroke: var(--blue-hi); stroke-width: 1.5; stroke-linejoin: round; }
+.eqcurve.off .line { stroke: var(--fg5); stroke-dasharray: 3 2; }
+
+/* ---- the strip EQ's editor under the selected insert's effects (collapses to its header) */
+.eqpanel { flex: none; border-top: 1px solid var(--sep); background: var(--bg4); }
+.eqpanel .eqhd { height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 6px; cursor: pointer; user-select: none; }
+.eqpanel .eqhd:hover { background: var(--bg5); }
+.eqpanel .chev { width: 10px; color: var(--fg4); font-size: 10px; }
+.eqpanel .eqt { font: 600 11px var(--sans); color: var(--fg-hi); }
+.eqpanel .eqslope { padding: 1px; }
+.eqpanel .eqslope > button { min-width: 26px; height: 18px; }
+.eqpanel .chainbtn:disabled { opacity: .4; cursor: default; }
+.eqpanel .eqbody { padding: 2px 10px 10px; }
+/* the editor: one graph, a point per band and filter (FL's mixer-track EQ) */
+.eqgraph { position: relative; border-radius: 5px; background: var(--bg1); overflow: hidden; touch-action: none; }
+.eqgraph svg { display: block; }
+.eqgraph .grid { stroke: color-mix(in srgb, var(--fg6) 35%, transparent); stroke-width: 1; }
+.eqgraph .zero { stroke: color-mix(in srgb, var(--fg5) 50%, transparent); stroke-width: 1; }
+.eqgraph .tick { font: 500 10px var(--mono); fill: var(--fg5); }
+.eqgraph .line { fill: none; stroke: var(--blue-hi); stroke-width: 2; stroke-linejoin: round; }
+.eqgraph .area { fill: color-mix(in srgb, var(--blue) 14%, transparent); }
+.eqh { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; padding: 0; border: 2px solid var(--hc); border-radius: 50%; background: color-mix(in srgb, var(--hc) 35%, var(--bg1)); color: var(--fg-hi); font: 700 10px/14px var(--mono); text-align: center; cursor: grab; }
+.eqh.flat { background: var(--bg1); color: var(--fg4); }
+.eqh.filt { width: 28px; height: 16px; margin: -8px 0 0 -14px; border-radius: 8px; font-size: 10px; line-height: 12px; }
+.eqh.hot, .eqh:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--hc) 35%, transparent); outline: none; }
+.eqh.auto::after { content: ''; position: absolute; right: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); }
+.eqreadout { position: absolute; left: 6px; top: 4px; padding: 1px 5px; border-radius: 3px; background: color-mix(in srgb, var(--bg1) 80%, transparent); font: 500 10px var(--mono); color: var(--fg2); pointer-events: none; }
+.eqpanel .eqbody.off { opacity: .5; }
+.mixer.docked.side .eqpanel .eqbody { padding: 4px 8px 6px; }

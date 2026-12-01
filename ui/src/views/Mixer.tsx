@@ -12,7 +12,6 @@ import { findPane } from '../lib/dock';
 import { PanelFrame, WinControls } from './PanelFrame';
 import { presetInfo } from '../lib/presets';
 import * as A from '../state/actions';
-import { MuteSolo } from '../ui/MuteSolo';
 import { PanelBoundary } from '../ui/PanelBoundary';
 import { commit, Gesture, wheelEdit } from '../state/edit';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, noteManualTweak, paramMenu, type Tweak } from '../state/automation';
@@ -32,6 +31,9 @@ import { drivesKey, pct, removeSend, routeSummary, sendBlock, sendGainOp, sendTo
 import { listening, sidechainItems, sidechainSources, unkey } from '../state/sidechain';
 import { collisionText, fixCollision, ignoreCollision, maskedBy } from '../state/mixAssist';
 import { keyedEffects } from '../lib/mixAssist';
+import { MIX_STRIPS, prefs, setPref, type MixStrip } from '../state/prefs';
+import { setPaneMenuExtra } from '../state/docking';
+import { EqPanel, StripEqMini } from './StripEq';
 
 const L30 = 51.84, C30 = 69.12;
 
@@ -201,7 +203,7 @@ function StripFx(props: { m: Insert; full: boolean }) {
   );
 }
 
-function Strip(props: { m: Insert; idx: number; full: boolean }) {
+function Strip(props: { m: Insert; idx: number; full: boolean; eq: EqRoom }) {
   const m = () => props.m;
   let fl!: HTMLDivElement, fr!: HTMLDivElement, rl!: HTMLDivElement, rr!: HTMLDivElement;
   onMount(() => {
@@ -212,6 +214,7 @@ function Strip(props: { m: Insert; idx: number; full: boolean }) {
   onCleanup(() => { meterEls.delete(props.m.id); rmsEls.delete(props.m.id); });
   // solo follows the routing: a soloed bus keeps what feeds it (lib/routing.ts)
   const audible = () => heardInserts().has(m().id);
+  const ledState = () => tr(m().solo ? 'c.mix.ledSolo' : m().muted ? 'c.mix.ledMuted' : audible() ? 'c.mix.ledOn' : 'c.mix.ledQuiet');
   // what plays into this insert: tracks, channels, samples routed to it ('' when nothing is)
   const sources = () => m().id === 0 ? '' : [...new Set([...S.project.tracks.filter(t => t.insert === m().id).map(t => t.name), ...channels().filter(c => c.insert === m().id).map(c => c.name), ...samplesOn(m().id)])].join(', ');
   const route = () => m().id === 0 ? 'OUT' : sources() || '—';
@@ -335,6 +338,9 @@ function Strip(props: { m: Insert; idx: number; full: boolean }) {
         </Show>
       </div>
       <StripFx m={m()} full={props.full} />
+      <Show when={props.eq !== 'none'}>
+        <StripEqMini m={m()} wide={props.eq === 'knobs'} w={stripPx() - 14} />
+      </Show>
       <div class="knobrow">
       <div style={{ display: 'flex', 'flex-direction': 'column', 'align-items': 'center', gap: '2px' }}>
         <div class={['pandial', { auto: isAutomated(panT()) }]} onPointerDown={panDown} onWheel={wheel('pan')} onContextMenu={e => e.preventDefault()} title={tr('c.mix.panTip')}>
@@ -360,8 +366,17 @@ function Strip(props: { m: Insert; idx: number; full: boolean }) {
       </div>
       </div>
       <div class="row" style={{ gap: '2px', 'justify-content': 'center' }}>
-        <MuteSolo class="mute" muted={m().muted} solo={m().solo} noSolo={m().id === 0} muteTip={tr('c.mix.muteTip')} soloTip={tr('c.mix.soloTip')}
-          onMute={() => A.toggleInsertMute(m().id)} onSolo={add => A.toggleInsertSolo(m().id, add)} />
+        {/* the track's light (FL): lit = it is heard. Click = on / off, right-click or Ctrl+click = solo */}
+        <button class={['mixled', { on: audible(), solo: m().solo }]} aria-pressed={audible() ? 'true' : 'false'} aria-label={tr('c.mix.ledLabel', { name: insName(m()) })}
+          title={tr(m().id === 0 ? 'c.mix.ledMasterTip' : 'c.mix.ledTip', { state: ledState() })}
+          onPointerDown={e => {
+            e.stopPropagation(); e.preventDefault();
+            if (m().id !== 0 && (e.button === 2 || (e.button === 0 && (e.ctrlKey || e.metaKey)))) A.soloInsertLed(m().id);
+            else if (e.button === 0) A.toggleInsertLed(m().id);
+          }}
+          // Enter / Space on the focused light (a pointer press already acted on pointerdown)
+          onClick={e => { if (e.detail === 0) { if ((e.ctrlKey || e.metaKey) && m().id !== 0) A.soloInsertLed(m().id); else A.toggleInsertLed(m().id); } }}
+          onContextMenu={e => { e.preventDefault(); e.stopPropagation(); }}><span /></button>
         {/* the master's clip LED (its meter's red cap): latched over 0 dBFS, where an export clips */}
         <Show when={m().id === 0}>
           <button class={['clipcap', { on: !!masterClip() }]} onPointerDown={stop}
@@ -373,8 +388,9 @@ function Strip(props: { m: Insert; idx: number; full: boolean }) {
           StripFx); maximized, the effect rows have a fixed room (five and "+ effect") and the fader
           takes all the rest, for fine moves */}
       <div style={{ flex: props.full ? '1 1 0' : `0 1 ${FADER_H}px`, 'min-height': '50px', display: 'flex', 'justify-content': 'center', gap: '3px' }}>
-        <div class="meter"><div class="rms" ref={rl} /><div class="peakcap" ref={fl} /></div>
-        <div class="meter"><div class="rms" ref={rr} /><div class="peakcap" ref={fr} /></div>
+        {/* 0 dBFS on the meters themselves (the scale is −60…+6 dB): above it, the signal clips at the output */}
+        <div class="meter"><div class="rms" ref={rl} /><div class="peakcap" ref={fl} /><div class="m0" /></div>
+        <div class="meter"><div class="rms" ref={rr} /><div class="peakcap" ref={fr} /><div class="m0" /></div>
         <div class={['fader', { auto: isAutomated(volT()) }]} onPointerDown={faderDown} onWheel={wheel('vol')} onContextMenu={e => e.preventDefault()} title={tr('c.mix.faderTip')}>
           <div class="fslot" />
           {/* the dB scale: a tick per mark on every fader; the numbers on the master and under the pointer */}
@@ -479,8 +495,29 @@ function FxSlot(props: { f: Fx; n: number; insId: Id }) {
   );
 }
 
-/** Strip width (`.strip`, border-box) and how many strips past each edge stay built. */
-const STRIP_W = 86, STRIP_MARGIN = 4;
+/** A strip's pitch (its width and the 2 px between strips) per strip size; how many strips past each edge stay built. */
+const STRIP_PX: Record<MixStrip, number> = { compact: 64, normal: 86, wide: 124 };
+export const stripPx = () => STRIP_PX[prefs().mixStrip];
+const STRIP_MARGIN = 4;
+
+/** What of the strip EQ a strip shows: nothing, its line, or its line and knobs. */
+type EqRoom = 'none' | 'line' | 'knobs';
+/** Strip-row heights (px) under which the EQ's knobs, then its line, fold away so the fader keeps its room. */
+const EQ_KNOBS_H = 360, EQ_LINE_H = 250;
+/** The strip EQ for a strip size in a strip row `h` px tall (0 = not measured yet: as the size asks). */
+export function eqRoom(size: MixStrip, h: number): EqRoom {
+  const want: EqRoom = size === 'compact' ? 'none' : size === 'wide' ? 'knobs' : 'line';
+  if (!h) return want;
+  if (h < EQ_LINE_H) return 'none';
+  return want === 'knobs' && h < EQ_KNOBS_H ? 'line' : want;
+}
+
+/** The strip sizes (FL's mixer layouts): the Mixer's title-bar menu. Compact leaves the EQ out. */
+export function stripSizeItems(): MenuItem[] {
+  const name: Record<MixStrip, string> = { compact: tr('c.mix.stripCompact'), normal: tr('c.mix.stripNormal'), wide: tr('c.mix.stripWide') };
+  return [{ t: 'sec', label: tr('c.mix.stripW') }, ...MIX_STRIPS.map(k => ({ t: 'item' as const, label: name[k], checked: prefs().mixStrip === k, act: () => setPref('mixStrip', k) }))];
+}
+setPaneMenuExtra('mix', () => [...stripSizeItems(), { t: 'sep' }]);
 /** Where each strip row was scrolled (the docked row is built again after the Mix view, and the other way round). */
 const stripScroll = { dock: 0, full: 0 };
 
@@ -498,7 +535,7 @@ export function wheelStrips(row: HTMLElement, e: WheelEvent) {
     if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight) return;
   }
   e.preventDefault();
-  row.scrollLeft += e.deltaMode === 1 ? d * STRIP_W / 3 : e.deltaMode === 2 ? d * row.clientWidth : d;
+  row.scrollLeft += e.deltaMode === 1 ? d * stripPx() / 3 : e.deltaMode === 2 ? d * row.clientWidth : d;
 }
 
 /** Names of the samples whose clips play into insert `id` on their own (the clip editor's MIXER). */
@@ -516,8 +553,9 @@ function samplesOn(id: Id): string[] {
 function Strips(props: { full: boolean }) {
   let el!: HTMLDivElement;
   const key = props.full ? 'full' : 'dock';
-  const [view, setView] = createSignal({ x: 0, w: window.innerWidth });
-  const sync = () => { stripScroll[key] = el.scrollLeft; if (el.scrollLeft !== view().x || el.clientWidth !== view().w) setView({ x: el.scrollLeft, w: el.clientWidth }); };
+  const [view, setView] = createSignal({ x: 0, w: window.innerWidth, h: 0 });
+  const sync = () => { stripScroll[key] = el.scrollLeft; if (el.scrollLeft !== view().x || el.clientWidth !== view().w || el.clientHeight !== view().h) setView({ x: el.scrollLeft, w: el.clientWidth, h: el.clientHeight }); };
+  const eq = createMemo(() => eqRoom(prefs().mixStrip, view().h));
   onMount(() => {
     el.scrollLeft = stripScroll[key];
     sync();
@@ -536,20 +574,20 @@ function Strips(props: { full: boolean }) {
     seen = r.n;
     const i = S.project.inserts.findIndex(m => m.id === r.id); if (i < 0) return;
     // docked, the pinned Master covers the row's first strip width: an insert under it is hidden
-    const pin = !props.full && i > 0 ? STRIP_W : 0;
-    const left = i * STRIP_W, w = el.clientWidth;
-    if (left < el.scrollLeft + pin || left + STRIP_W > el.scrollLeft + w) el.scrollTo({ left: Math.max(0, left - pin - (w - pin - STRIP_W) / 2), behavior: 'smooth' });
+    const sw = stripPx(), pin = !props.full && i > 0 ? sw : 0;
+    const left = i * sw, w = el.clientWidth;
+    if (left < el.scrollLeft + pin || left + sw > el.scrollLeft + w) el.scrollTo({ left: Math.max(0, left - pin - (w - pin - sw) / 2), behavior: 'smooth' });
   });
   // the Master (first) strip is always built: the docked row keeps it pinned at the left while the rest scrolls
-  const near = (i: number) => { if (i === 0) return true; const v = view(), m = STRIP_MARGIN * STRIP_W; return (i + 1) * STRIP_W > v.x - m && i * STRIP_W < v.x + v.w + m; };
+  const near = (i: number) => { if (i === 0) return true; const v = view(), sw = stripPx(), m = STRIP_MARGIN * sw; return (i + 1) * sw > v.x - m && i * sw < v.x + v.w + m; };
   const row = () => (
     <>
-      <For each={S.project.inserts}>{(m, i) => <Show when={near(i())} fallback={<div class="strip" />}><Strip m={m} idx={i()} full={props.full} /></Show>}</For>
+      <For each={S.project.inserts}>{(m, i) => <Show when={near(i())} fallback={<div class="strip" />}><Strip m={m} idx={i()} full={props.full} eq={eq()} /></Show>}</For>
       <button class="addIns" onClick={A.addInsert} title={tr('c.mix.addInsert')}>+</button>
     </>
   );
   return (
-    <div ref={el} class={['strips', { routed: props.full }]}>
+    <div ref={el} class={['strips', 'sw-' + prefs().mixStrip, { routed: props.full }]} style={{ '--strip-w': stripPx() + 'px' }}>
       <Show when={props.full} fallback={row()}>
         <div class="striprow">{row()}</div>
         <RouteLane />
@@ -728,6 +766,8 @@ function FxChain() {
               <span style={{ flex: 1, font: '500 12px var(--sans)', color: 'var(--fg2)' }}>{tr('c.mix.addFxLabel')}</span>
             </div>
           </div>
+          {/* the track's own EQ, after the effects above (the signal path reads top to bottom) */}
+          <EqPanel m={ins()} />
         </div>
       )}
     </Show>
@@ -771,7 +811,11 @@ function MixBar(props: { docked?: boolean }) {
   return (
     <div class="winhd mixhd" style={{ height: MIXHD_H + 'px' }}
       onPointerDown={e => { if (props.docked) paneHeadDown(e, 'mix'); }}
-      onContextMenu={e => { if (props.docked) openDockMenu(e, 'mix'); }}
+      onContextMenu={e => {
+        if (props.docked) return openDockMenu(e, 'mix');
+        if ((e.target as HTMLElement).closest('button')) return;
+        e.preventDefault(); openMenu(e.clientX, e.clientY, [{ t: 'title', label: tr('c.mv.mixer') }, ...stripSizeItems()], 170);
+      }}
       onDblClick={e => { if (!(e.target as HTMLElement).closest('button')) toggleMixView(); }}>
       <MixHead />
       <div style={{ flex: 1 }} />

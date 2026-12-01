@@ -316,14 +316,14 @@ fn audible_tracks(p: &Project) -> Vec<(f32, bool)> {
     p.tracks.iter().map(|t| (fader_gain(t.vol), p.track_audible_with(t, any_solo))).collect()
 }
 
-fn audible_inserts(p: &Project) -> Vec<(Id, f32, f32, f32, bool)> {
+fn audible_inserts(p: &Project) -> Vec<(Id, f32, f32, f32, bool, crate::model::StripEq)> {
     // solo follows the routing: a soloed bus keeps what feeds it, a soloed source its way out
     let heard = crate::routing::audible(p);
     p.inserts
         .iter()
         .zip(heard)
         .map(|(m, heard)| {
-            (m.id, fader_gain(m.vol), m.pan.clamp(-1.0, 1.0), if m.width.is_finite() { m.width.clamp(0.0, 2.0) } else { 1.0 }, heard)
+            (m.id, fader_gain(m.vol), m.pan.clamp(-1.0, 1.0), if m.width.is_finite() { m.width.clamp(0.0, 2.0) } else { 1.0 }, heard, m.eq)
         })
         .collect()
 }
@@ -624,7 +624,7 @@ pub(crate) fn build_graph(
         .iter()
         .zip(ins_state)
         .zip(procs)
-        .map(|((m, (id, gain, pan, width, on)), procs)| {
+        .map(|((m, (id, gain, pan, width, on, eq)), procs)| {
             let k = p.inserts.iter().position(|x| x.id == id).unwrap_or(0);
             let fx =
                 m.fx.iter()
@@ -636,7 +636,7 @@ pub(crate) fn build_graph(
                     })
                     .collect();
             let sends = order.sends[k].iter().zip(&routes.sends[k]).map(|(&(t, g), &d)| SendRt::new(t, p.inserts[t].id, g, d)).collect();
-            InsertRt::new(id, gain, pan, width, on, fx, max_block).with_delay(routes.master[k]).with_routing(
+            InsertRt::new(id, gain, pan, width, on, fx, max_block).with_eq(eq).with_delay(routes.master[k]).with_routing(
                 order.level[k],
                 k == 0 || m.master,
                 sends,
@@ -819,6 +819,9 @@ pub(super) fn resolve_target(p: &Project, t: &AutoTarget) -> Option<TargetRt> {
         }
         AutoTarget::InsertVol { id } => TargetRt::InsVol(p.inserts.iter().position(|m| m.id == *id)?),
         AutoTarget::InsertPan { id } => TargetRt::InsPan(p.inserts.iter().position(|m| m.id == *id)?),
+        AutoTarget::InsertEq { id, param } => {
+            TargetRt::InsEq(p.inserts.iter().position(|m| m.id == *id)?, crate::model::StripEq::param_index(param)?)
+        }
         AutoTarget::TrackVol { id } => TargetRt::TrackVol(p.tracks.iter().position(|x| x.id == *id)?),
         AutoTarget::ChanVol { id } => TargetRt::ChanVol(p.channels.iter().position(|c| c.id == *id)?),
         AutoTarget::ChanPan { id } => TargetRt::ChanPan(p.channels.iter().position(|c| c.id == *id)?),

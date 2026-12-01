@@ -187,3 +187,34 @@ describe('a channel routed to a free insert of its own (double-click on an empty
     expect(ui.U.mixSel).toBe(routed);
   });
 });
+
+describe('the strip light (FL) and its solo', () => {
+  const ins = (id: number) => store.S.project.inserts.find(m => m.id === id)!;
+  const ids = () => store.S.project.inserts.filter(m => m.id !== 0).map(m => m.id);
+  it('a lit light mutes; a muted one unmutes', async () => {
+    const [a] = ids();
+    A.toggleInsertLed(a); await sync();
+    expect(ins(a).muted).toBe(true);
+    A.toggleInsertLed(a); await sync();
+    expect(ins(a).muted).toBe(false);
+  });
+  it('solo = this one alone; again = none; a dark light under a solo joins it', async () => {
+    const [a, b] = ids();
+    A.soloInsertLed(a); await sync();
+    expect([ins(a).solo, ins(b).solo]).toEqual([true, false]);
+    A.toggleInsertLed(b); await sync();
+    expect([ins(a).solo, ins(b).solo]).toEqual([true, true]);
+    // solo again while another is soloed too: back to this one alone
+    A.soloInsertLed(a); await sync();
+    expect([ins(a).solo, ins(b).solo]).toEqual([true, false]);
+    A.soloInsertLed(a); await sync();
+    expect(store.S.project.inserts.some(m => m.solo)).toBe(false);
+  });
+  it('a muted track clicked while another is soloed comes back soloed (the click is heard)', async () => {
+    const [a, b] = ids();
+    A.toggleInsertLed(b); await sync();
+    A.soloInsertLed(a); await sync();
+    A.toggleInsertLed(b); await sync();
+    expect(ins(b)).toMatchObject({ muted: false, solo: true });
+  });
+});

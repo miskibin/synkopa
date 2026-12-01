@@ -228,6 +228,7 @@ pub fn build_song(dir: &Path) -> Project {
             fx,
             sends: vec![],
             master: true,
+            eq: Default::default(),
         });
         inserts.push(ins_id);
         let tid = p.alloc_id();
@@ -590,6 +591,7 @@ pub fn build(spec: &Spec, dir: &Path) -> Project {
             fx,
             sends: vec![],
             master: true,
+            eq: Default::default(),
         });
         p.tracks.push(Track {
             id: tid,
