@@ -574,3 +574,58 @@ describe('sampler waveform (sourceWave) in the mock', () => {
     expect((await be.sourceWave(id, false, false, 0)).length).toBe(2);
   });
 });
+
+// the same cases as crates/engine/tests/clip_sampler.rs
+describe('sampler from a clip in the mock', () => {
+  async function setup() {
+    const be = new MockBackend();
+    await be.projectNew();
+    await be.applyOps([{ op: 'setBpm', bpm: 120 }]);
+    const r = await be.importAudio({ paths: ['C:\loops\guitar.wav'], track: 0, beat: 0 });
+    const p = (await be.getState()).project;
+    const a = p.clips.find(c => c.id === r.clipIds[0])!;
+    const dur = p.sources.find(s => s.id === a.ref)!.dur;
+    return { be, a, dur };
+  }
+  const chan = async (be: MockBackend, id: number) => (await be.getState()).project.channels!.find(c => c.id === id)!;
+
+  it('plays the trimmed part of the file, at the index it was dropped, in one undo step', async () => {
+    const { be, a, dur } = await setup();
+    const beats = dur * 2; // 120 BPM
+    await be.applyOps([{ op: 'putClips', clips: [{ ...a, start: 10, offset: beats / 4, len: beats / 2, fadeIn: 0.05, root: 57 }] }]);
+    const before = structuredClone((await be.getState()).project);
+    const r = await be.samplerFromClip(a.id, 0);
+    expect(r.rendered).toBe(false);
+    const c = await chan(be, r.channelId);
+    expect((await be.getState()).project.channels![0].id).toBe(r.channelId);
+    expect(c).toMatchObject({ kind: 'sample', source: a.ref, root: 57 });
+    expect(c.sampler!.start).toBeCloseTo(0.25);
+    expect(c.sampler!.end).toBeCloseTo(0.75);
+    expect(c.sampler!.fadeInMs).toBeCloseTo(50);
+    await be.undo();
+    expect((await be.getState()).project).toEqual(before);
+  });
+  it('mirrors a reversed clip and turns a turntable stretch into pitch', async () => {
+    const { be, a, dur } = await setup();
+    const beats = dur * 2;
+    await be.applyOps([{ op: 'putClips', clips: [{ ...a, offset: beats / 2, len: beats / 4, rev: true }] }]);
+    let c = await chan(be, (await be.samplerFromClip(a.id)).channelId);
+    expect([c.sampler!.start, c.sampler!.end, c.sampler!.reverse]).toEqual([expect.closeTo(0.25), expect.closeTo(0.5), true]);
+    await be.applyOps([{ op: 'putClips', clips: [{ ...a, stretch: 2, resample: true, len: beats * 2 }] }]);
+    c = await chan(be, (await be.samplerFromClip(a.id)).channelId);
+    expect(c.sampler!.semi).toBe(-12);
+  });
+  it('renders a pitch-keeping stretch into a new source of the clip length', async () => {
+    const { be, a } = await setup();
+    await be.applyOps([{ op: 'putClips', clips: [{ ...a, stretch: 1.5, len: 6 }] }]);
+    const r = await be.samplerFromClip(a.id);
+    expect(r.rendered).toBe(true);
+    const p = (await be.getState()).project;
+    expect(p.sources.find(s => s.id === r.sourceId)!.dur).toBeCloseTo(3);
+    expect((await chan(be, r.channelId)).sampler).toMatchObject({ start: 0, end: 1, semi: 0 });
+  });
+  it('refuses a pattern clip or a missing one', async () => {
+    const { be } = await setup();
+    await expect(be.samplerFromClip(999_999)).rejects.toThrow(/no such clip/);
+  });
+});

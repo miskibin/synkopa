@@ -1876,6 +1876,48 @@ export class MockBackend implements Backend {
     this.pushUndo(prev); this.changed();
     return { sourceId: id, track: at, insertId };
   }
+  /** engine `clip_sampler.rs`: a sampler of exactly what the clip plays (see `Backend.samplerFromClip`). The mock has no
+   *  stretch renderer: a stretched, warped or pitched clip gets a new source entry of the clip's length, as the engine's render. */
+  async samplerFromClip(clipId: Id, index?: number) {
+    const c = this.p.clips.find(x => x.id === clipId);
+    if (!c) throw new Error('no such clip');
+    if (c.kind !== 'audio') throw new Error('only an audio clip can become a sampler channel');
+    const src = this.p.sources.find(s => s.id === c.ref);
+    if (!src) throw new Error("the clip's source is missing");
+    // the demo's sources have no mock metadata: the project's own entry has what is needed
+    const meta: MockSource = this.srcMeta.get(c.ref) ?? { ...src, seed: hash(src.name) };
+    const pts = this.p.tempoPoints;
+    // clip seconds from the source origin (start - offset) to beat x, through the tempo map
+    const origin = c.start - c.offset;
+    const secs = (x: number) => origin >= 0 ? exportSeconds(origin, x, this.p.bpm, 0, pts) : -origin * 60 / this.p.bpm + exportSeconds(0, x, this.p.bpm, 0, pts);
+    const t0 = secs(c.start), t1 = secs(c.start + c.len);
+    const stretch = c.stretch ?? 1, resample = !!c.resample;
+    const render = (stretch !== 1 && !resample) || (c.pitch ?? 0) !== 0 || (!!c.warp?.length && !resample) || !!c.tune;
+    const name = src.name + ' (clip)', prev = structuredClone(this.p);
+    const sampler = samplerDefault();
+    let sourceId = src.id;
+    if (render) {
+      if (t1 - t0 < 32 / 48000) throw new Error('the clip plays too little of its file for a sampler');
+      sourceId = this.p.nextId++;
+      const ns: MockSource = { ...meta, id: sourceId, name, path: 'C:\\Users\\michal\\Music\\' + name + '.wav', dur: t1 - t0, ch: 2, seed: hash(name) };
+      this.srcMeta.set(sourceId, ns); this.p.sources.push(strip(ns));
+      sampler.fadeInMs = Math.min(5000, c.fadeIn * 1000); sampler.fadeOutMs = Math.min(5000, c.fadeOut * 1000);
+    } else {
+      const rate = resample ? 1 / stretch : 1, dur = Math.max(meta.dur, 1e-9);
+      let a = Math.min(1, Math.max(0, t0 * rate / dur)), b = Math.min(1, Math.max(0, t1 * rate / dur));
+      if (c.rev) [a, b] = [1 - b, 1 - a];
+      if (b - a < 0.001) throw new Error('the clip plays too little of its file for a sampler');
+      const semis = Math.max(-24, Math.min(24, 12 * Math.log2(rate))), semi = Math.round(semis);
+      Object.assign(sampler, { start: a, end: b, reverse: c.rev, norm: c.norm, semi, fine: (semis - semi) * 100,
+        fadeInMs: Math.min(5000, c.fadeIn * rate * 1000), fadeOutMs: Math.min(5000, c.fadeOut * rate * 1000) });
+    }
+    const channelId = this.p.nextId++;
+    const ch: Channel = { id: channelId, name, color: src.color, kind: 'sample', source: sourceId, sampler, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: c.root ?? SAMPLE_ROOT };
+    const chans = (this.p.channels ??= []);
+    chans.splice(Math.min(index ?? chans.length, chans.length), 0, ch);
+    this.pushUndo(prev); this.changed();
+    return { channelId, sourceId, rendered: render };
+  }
   /** engine.rs `export_in_place`: one audio clip over the selection's span on a new track below it, routed to the master.
    *  The engine's clip also carries the effect tail past the span; the mock renders no effects, so it has none. */
   async exportInPlace(clipIds: Id[], range?: [number, number]) {

@@ -133,6 +133,11 @@ export interface Backend {
    *  insert (no track or channel routed to it, no effects; a new one when none is free), named after the copy.
    *  One undo step; other clips of the source are untouched. Rejects other clip kinds and mixed sources/tracks. */
   makeUnique(clipIds: Id[]): Promise<{ sourceId: Id; track: number; insertId: Id }>;
+  /** A sampler channel at `index` of the Channel Rack (default: the end) that plays exactly what audio clip `clipId` plays:
+   *  its part of the file (region), reversed or normalized like it, a turntable stretch as the sampler's pitch, its fades.
+   *  A clip with a pitch-keeping stretch, warp markers, a transposition or pitch edits has its part rendered into a new
+   *  file first (`rendered`). Named "<sample> (clip)", rooted at the clip's root key. One undo step. */
+  samplerFromClip(clipId: Id, index?: number): Promise<{ channelId: Id; sourceId: Id; rendered: boolean }>;
   /** FL's *Export in place*: the clips rendered (through their inserts and effects, not the master's, tails kept) over the span
    *  they cover into one audio clip on a new track right below them, routed to the master; the originals are muted.
    *  With `range` (the playlist's time selection, beats `[from, to]`) only that span is rendered: the given clips that overlap
@@ -492,6 +497,7 @@ export function tauriBackend(): Backend {
     sidechain: a => invoke('sidechain', { fxId: a.fxId ?? null, from: a.from ?? null, to: a.to ?? null, off: a.off ?? null, ifRevision: a.ifRevision ?? null, label: a.label ?? null }),
     trimClip: clipId => invoke('trim_clip', { clipId }),
     makeUnique: clipIds => invoke('make_unique', { clipIds }),
+    samplerFromClip: (clipId, index) => invoke('sampler_from_clip', { clipId, index: index ?? null }),
     exportInPlace: (clipIds, range) => invoke('export_in_place', { clipIds, range: range ?? null }),
     stemsModelStatus: () => invoke('stems_model_status'),
     stemsModelInstall: () => invoke('stems_model_install'),

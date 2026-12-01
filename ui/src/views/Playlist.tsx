@@ -41,7 +41,7 @@ import { autoDisplay, autoTweak, isAutomated, paramMenu } from '../state/automat
 import { autoValueText, parseAutoValue, cyclesOf, stairsOf } from '../lib/automation';
 import { addPoint, deletePoints, dragTension, hitEnv, insetGeom, movePoints, pointsInBox, setShape, type EnvHit } from '../lib/envEdit';
 import { autoById } from '../state/store';
-import { addSampler, openPattern } from '../state/pattern';
+import { openPattern, samplerFromClip } from '../state/pattern';
 import { rgba, T, theme } from '../ui/theme';
 import { markerAtX } from '../lib/markers';
 import * as MK from '../state/markers';
@@ -127,10 +127,6 @@ function sameDrawnTrack(a: Track | undefined, b: Track): boolean {
 /** Same for a channel: pattern clips show its notes' rows (kind, root) and an icon (name, instrument), not its knobs. */
 function sameDrawnChannel(a: Channel | undefined, b: Channel): boolean {
   return !!a && a.name === b.name && a.kind === b.kind && a.root === b.root;
-}
-/** True when the Channel Rack already has a sampler channel playing this source. */
-function hasSamplerOf(ref: Id): boolean {
-  return !!S.project.channels?.some(ch => ch.kind === 'sample' && ch.source === ref);
 }
 
 /** `cb`: a comp region boundary (`bnd` = its index in `boundaries(comp.regions)`). */
@@ -902,8 +898,18 @@ export function Playlist() {
     const sx = e.clientX, sy = e.clientY, n = S.project.tracks.length, gx0 = sx - gridLeft();
     const t0 = trackAtYClamped(sy - gridEl.getBoundingClientRect().top);
     let moved = false, lastD = NaN, lastDt = NaN;
+    // an audio clip dragged (not copied) onto the Channel Rack becomes a sampler channel of it there
+    const toRack = !clone && clip.kind === 'audio';
+    const overRack = (ev: PointerEvent) => toRack && !!document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.rackbody');
+    const putBack = () => { if (lastD !== 0 || lastDt !== 0) g.update([{ op: 'putClips', clips: orig }]); lastD = 0; lastDt = 0; };
     trackEdge(ev => {
       if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 3) return;
+      if (moved && overRack(ev)) {
+        // over the rack the clip stays where it was: the drop adds a channel, it moves nothing
+        putBack(); lastD = NaN;
+        say(tl('a.pl.dropToSampler'));
+        return;
+      }
       if (!moved && clone) {
         const copies = orig.map(c => ({ ...c, id: allocId() }));
         lead = copies[orig.findIndex(c => c.id === clip.id)].id;
@@ -924,7 +930,15 @@ export function Playlist() {
       g.update([{ op: 'putClips', clips: moveClips(orig, d, dt) }]);
       const src = srcOf(o);
       say((clone ? tl('a.pl.copyPrefix') : '') + (src ? src.name : '') + ' → ' + fmtPos(o.start + d, sigShown()) + ' · ' + (S.project.tracks[o.track + dt]?.name ?? ''));
-    }, () => g.end(), 'grabbing');
+    }, ev => {
+      if (moved && overRack(ev)) {
+        putBack();
+        g.end();
+        void samplerFromClip(clip.id);
+        return;
+      }
+      g.end();
+    }, 'grabbing');
   }
 
   function resizeDrag(e: PointerEvent, clip: Clip, edge: 'l' | 'r') {
@@ -1439,7 +1453,8 @@ export function Playlist() {
           { t: 'item', label: tl('a.pl.makeUnique'), title: tl('a.pl.makeUniqueAudioTip'), act: () => A.makeUnique(c) } as MenuItem,
           { t: 'item', label: tl('a.pl.editPitch'), kbd: c.tune?.notes.length ? tl('a.pl.edited') : '', act: () => A.openPitchEditor(c.id) } as MenuItem,
           // a playlist drop plays the source directly; this adds the rack entry for it (FL's audio clip channel)
-          { t: 'item', label: tl('a.pl.toSampler'), title: tl(hasSamplerOf(c.ref) ? 'a.pl.toSamplerHave' : 'a.pl.toSamplerTip'), disabled: hasSamplerOf(c.ref), act: () => addSampler(c.ref) } as MenuItem,
+          // FL's audio clip channel, of the part the clip plays (its region, pitch and stretch)
+          { t: 'item', label: tl('a.pl.toSampler'), title: tl('a.pl.toSamplerTip'), act: () => void samplerFromClip(c.id) } as MenuItem,
           ...(S.stretching[c.id] ? [{ t: 'item', label: tl('a.pl.stretchFailed'), title: S.stretching[c.id], disabled: true, act: () => {} } as MenuItem] : []),
           { t: 'item', label: tl('a.pl.detectTempoKey'), act: () => A.openMusicAnalysis({ clipId: c.id }) } as MenuItem,
           // warp markers: pin moments of the audio to places of the clip (Live's warp markers)

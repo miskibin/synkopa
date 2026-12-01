@@ -118,6 +118,7 @@ pub const ALL_COMMANDS: &[&str] = &[
     "relink",
     "set_project",
     "make_unique",
+    "sampler_from_clip",
     "export_in_place",
     "stems_model",
     "stems_model_install",
@@ -601,6 +602,14 @@ pub fn export_in_place(
 pub fn make_unique(app: &dyn Host, ids: &[u64]) -> R<Value> {
     let r = app.engine().make_unique_audio(ids).map_err(|x| x.to_string())?;
     Ok(json!({ "sourceId": r.source_id, "track": r.track, "insertId": r.insert_id, "revision": app.engine().revision() }))
+}
+
+/// A sampler channel at `index` of the Channel Rack (default: the end) playing exactly what audio
+/// clip `clip` plays: its part of the file, at its pitch and speed (one undo step). A stretched,
+/// warped or pitched clip's part is rendered into a new file first.
+pub fn sampler_from_clip(app: &dyn Host, clip: u64, index: Option<usize>) -> R<Value> {
+    let r = app.engine().sampler_from_clip(clip, index).map_err(|x| x.to_string())?;
+    Ok(json!({ "channelId": r.channel_id, "sourceId": r.source_id, "rendered": r.rendered, "revision": app.engine().revision() }))
 }
 
 /// The comp clip rendered to one audio source; the clip plays it instead (one undo step).
@@ -2419,6 +2428,10 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
             let p = arg(a, "project").cloned().ok_or("`project`: the whole project, as `context --full` gives it")?;
             let p = wave_engine::Project::from_json(p).map_err(|x| format!("BAD_PROJECT: {x}"))?;
             e.set_project(p, if_revision, label).map(ok_rev).map_err(|x| x.to_string())
+        }
+        "sampler_from_clip" => {
+            let clip = arg(a, "clipId").and_then(as_index).ok_or("`clipId` (an audio clip id) is required")?;
+            sampler_from_clip(app, clip, arg(a, "index").and_then(as_index).map(|i| i as usize))
         }
         "make_unique" => {
             let ids: Vec<u64> = arg(a, "clipIds")
