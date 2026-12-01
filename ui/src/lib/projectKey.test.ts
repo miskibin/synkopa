@@ -37,3 +37,25 @@ describe('project key from notes (mock of engine project_key)', () => {
     expect(projectKeyFromNotes(p).suggestion).toBeNull();
   });
 });
+
+describe('review: what playback does not hear does not count', () => {
+  it('muted clips do not bring the Rack back; muted notes and soloed-out channels do not count', () => {
+    const p = song(); chords(p, 1, A_MINOR); place(p, 10, 1, 0);
+    p.clips[0].muted = true;
+    expect(projectKeyFromNotes(p).notes).toBe(0);
+    p.clips[0].muted = false;
+    for (const n of p.patterns[0].notes) n.muted = true;
+    expect(projectKeyFromNotes(p).notes).toBe(0);
+    for (const n of p.patterns[0].notes) n.muted = false;
+    p.channels!.push({ ...p.channels![0], id: 5003, name: 'Bass' });
+    p.channels![1].solo = true;
+    expect(projectKeyFromNotes(p).notes).toBe(0);
+  });
+  it('a trimmed clip counts only its own section', () => {
+    const p = song(); chords(p, 1, [...C_MAJOR, ...D_MINOR]); p.key = 0; p.scale = 1;
+    place(p, 10, 1, 0);
+    expect(projectKeyFromNotes(p)).toMatchObject({ notes: 16, suggestion: null });
+    p.clips[0].offset = 16;
+    expect(projectKeyFromNotes(p).suggestion).toEqual({ root: 2, minor: true });
+  });
+});

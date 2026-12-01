@@ -7,6 +7,9 @@ import { createSignal } from '../lib/reactive';
 import { be } from '../api/backend';
 import type { SampleAnalyzed, SampleInfo } from '../api/types';
 
+/** Most answers kept; the least recently answered go first (a library of 50k files stays well under
+ *  ~30 MB of fingerprints). An evicted file is simply asked again when its list loads. */
+export const INFO_CAP = 50_000;
 const infos = new Map<string, SampleInfo | null>();
 const [version, bump] = createSignal(0, { equals: false });
 const [pending, setPending] = createSignal(0);
@@ -14,7 +17,13 @@ let listening: Promise<void> | null = null;
 const outstanding = new Set<string>();
 
 function take(items: SampleAnalyzed[]) {
-  for (const it of items) { infos.set(it.path, it.info ?? null); outstanding.delete(it.path); }
+  for (const it of items) {
+    // re-inserted at the end: the Map's order is the eviction order
+    infos.delete(it.path);
+    infos.set(it.path, it.info ?? null);
+    outstanding.delete(it.path);
+  }
+  for (const k of infos.keys()) { if (infos.size <= INFO_CAP) break; infos.delete(k); }
   setPending(outstanding.size);
   if (items.length) bump(0);
 }
@@ -47,3 +56,6 @@ export async function requestInfo(paths: string[]): Promise<void> {
 
 /** For tests: forget everything. */
 export function resetSampleInfo() { infos.clear(); outstanding.clear(); setPending(0); bump(0); }
+
+/** For tests: how many answers are held. */
+export const infoCount = () => infos.size;

@@ -50,13 +50,30 @@ jobs:
       # LV2 hosting: liblilv (opened at run time) and real plugins for crates/lv2-host/tests and
       # app's LV2 test: swh-lv2 (a mono amplifier of known gain), x42-plugins (dpl reports
       # latency), lsp-plugins-lv2 (many use the worker extension)
+      # Third-party test plugins come from Ubuntu's mirrors: when those are down the run warns and
+      # skips the tests that need them (below) instead of failing over something outside the code.
       - name: LV2 (lilv and plugins)
-        run: bash .github/scripts/apt-install.sh liblilv-0-0 lilv-utils swh-lv2 x42-plugins lsp-plugins-lv2 && lv2ls | wc -l
+        run: |
+          if bash .github/scripts/apt-install.sh liblilv-0-0 lilv-utils swh-lv2 x42-plugins lsp-plugins-lv2; then
+            lv2ls | wc -l
+          else
+            echo "::warning::LV2 test plugins could not be downloaded (Ubuntu mirror down): the LV2 tests are skipped in this run"
+            echo "REQUIRE_LV2=0" >> "$GITHUB_ENV"
+            # the LV2 plugin-window test uses x42's equaliser from this download too
+            echo "REQUIRE_PLUGIN_GUI=0" >> "$GITHUB_ENV"
+          fi
       # Plugin windows on Linux: a virtual X server, and plugins with interfaces of their own:
       # DISTRHO's (dpf-plugins-vst3: Nekobi, the framework Vitalium is built with) for
       # crates/vst3-host/tests/editor_gui.rs, x42's equaliser (above) for crates/lv2-host/tests/ui_gui.rs
       - name: Plugin windows (Xvfb, DPF plugins)
-        run: bash .github/scripts/apt-install.sh xvfb dpf-plugins-vst3 && ls /usr/lib/vst3 | head
+        run: |
+          bash .github/scripts/apt-install.sh xvfb
+          if bash .github/scripts/apt-install.sh dpf-plugins-vst3; then
+            ls /usr/lib/vst3 | head
+          else
+            echo "::warning::DPF test plugins could not be downloaded (Ubuntu mirror down): the plugin-window tests are skipped in this run"
+            echo "REQUIRE_PLUGIN_GUI=0" >> "$GITHUB_ENV"
+          fi
       # a comma-decimal locale for app's locale_tests (it fails on Linux CI without one)
       - name: Comma-decimal locale (de_DE.UTF-8)
         run: bash .github/scripts/apt-install.sh locales && sudo locale-gen de_DE.UTF-8
@@ -103,10 +120,10 @@ jobs:
       - run: xvfb-run -a -s "-screen 0 1600x900x24" cargo test --workspace
         env:
           # the LV2 tests fail instead of skipping when lilv or the plugins above are missing
-          WAVE_REQUIRE_LV2: "1"
+          WAVE_REQUIRE_LV2: ${{ env.REQUIRE_LV2 || '1' }}
           # so do the plugin-window tests without a display or their plugins
           WAVE_REQUIRE_X11: "1"
-          WAVE_REQUIRE_PLUGIN_GUI: "1"
+          WAVE_REQUIRE_PLUGIN_GUI: ${{ env.REQUIRE_PLUGIN_GUI || '1' }}
           WAVE_VST3_TEST_INSTRUMENT: ${{ github.workspace }}/app/resources/plugins/WAVE Demo Synth.vst3
 
   windows:

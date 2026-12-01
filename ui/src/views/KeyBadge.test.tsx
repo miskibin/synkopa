@@ -125,5 +125,9 @@ describe('KeyBadge update mark', () => {
     expect(badge().classList.contains('upd')).toBe(false);
     await recheck();
     expect(badge().classList.contains('upd')).toBe(false);
+    // another unsaved song (File → New / Open) is a different song: Keep there was not said here
+    (await ks()).newProjectIdentity();
+    await recheck();
+    expect(badge().classList.contains('upd')).toBe(true);
   });
 });

@@ -40,6 +40,8 @@ const KEY_TUNING_CENTS: f32 = 15.0;
 /// Shorter than this, a file named for a drum hit (`Kick 03`, `808 Long`) is a one-shot even
 /// when its length happens to be a bar (an 808 of exactly 2 s is a bar at 120).
 const HIT_SECONDS: f64 = 4.0;
+/// Seconds of audio the onsets and the tempo are found in.
+const ANALYSE_SECONDS: f64 = 60.0;
 /// Seconds of audio the fingerprint and the key look at.
 const LISTEN_SECONDS: f64 = 30.0;
 /// The fingerprint's length (see [`fingerprint`]).
@@ -423,17 +425,33 @@ pub fn analyze(audio: &Audio, path: &Path) -> SampleInfo {
 }
 
 pub fn analyze_mono(mono: &[f32], sr: u32, path: &Path) -> SampleInfo {
+    classify(mono, sr, path, true)
+}
+
+/// A decoded file's loop tempo, when it is a loop of known tempo: the same decision as
+/// [`analyze`] without the fingerprint and the key, and with the onset work bounded to the
+/// first [`ANALYSE_SECONDS`] — what a drop on the Playlist needs, quickly.
+pub fn loop_tempo(audio: &Audio, path: &Path) -> Option<f64> {
+    let info = classify(&crate::sources::mono_of(audio), audio.sr, path, false);
+    (info.kind == SampleKind::Loop).then_some(info.tempo?.bpm)
+}
+
+/// [`analyze_mono`]; `detail` false leaves out the fingerprint (empty) and the key.
+fn classify(mono: &[f32], sr: u32, path: &Path, detail: bool) -> SampleInfo {
     let dur = mono.len() as f64 / sr.max(1) as f64;
+    // the pulse is heard in the first minute (no whole-beat loop is longer than 64 s anyway)
+    let head = &mono[..mono.len().min((ANALYSE_SECONDS * sr as f64) as usize)];
+    let head_dur = head.len() as f64 / sr.max(1) as f64;
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let folder = path.parent().and_then(|p| p.file_name()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let tags = name_tags(&stem, &folder);
     let mut planner = RealFftPlanner::<f32>::new();
 
     // the onsets inside the file itself, and the pulse of it played on repeat
-    let (env, fps) = music::onset_envelope(mono, sr, &mut planner);
+    let (env, fps) = music::onset_envelope(head, sr, &mut planner);
     let hits = onsets(&env, fps);
-    let onset_rate = if dur > 0.0 { hits.len() as f32 / dur as f32 } else { 0.0 };
-    let feat = fingerprint(mono, sr, onset_rate, &mut planner);
+    let onset_rate = if head_dur > 0.0 { hits.len() as f32 / head_dur as f32 } else { 0.0 };
+    let feat = if detail { fingerprint(mono, sr, onset_rate, &mut planner) } else { vec![] };
     let one_shot = |feat: Vec<f32>| SampleInfo { dur, kind: SampleKind::OneShot, tempo: None, key: None, feat };
 
     if dur < MIN_LOOP_SECONDS || tags.kind == Some(SampleKind::OneShot) {
@@ -455,7 +473,7 @@ pub fn analyze_mono(mono: &[f32], sr: u32, path: &Path) -> SampleInfo {
     }
     if tempo.is_none() && hits.len() >= 3 {
         let heard = {
-            let t = tiled(mono, 8.0, sr);
+            let t = tiled(head, 8.0, sr);
             let (env, fps) = music::onset_envelope(&t, sr, &mut planner);
             music::estimate_tempo(&env, fps, &mut planner)
         };
@@ -476,6 +494,7 @@ pub fn analyze_mono(mono: &[f32], sr: u32, path: &Path) -> SampleInfo {
     let Some(tempo) = tempo else { return one_shot(feat) };
     let key = match tags.key {
         Some((root, minor)) => Some(SampleKey { root, minor, from: Origin::Name }),
+        None if !detail => None,
         None => key_of(mono, sr, &mut planner)
             .filter(|k| k.confidence >= KEY_CONFIDENCE && k.tuning_cents.abs() <= KEY_TUNING_CENTS)
             .map(|k| SampleKey { root: k.root, minor: k.minor, from: Origin::Audio }),

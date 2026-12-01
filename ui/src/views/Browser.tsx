@@ -367,7 +367,11 @@ function toggleOpen(key: string) {
   const open = !lib.open[key];
   setLib('open', key, open);
   saveBrowserOpen();
-  if (open) void ensure(key);
+  if (!open) return;
+  // a list loaded before is checked again: a file replaced on disk gets a fresh answer
+  const known = lib.files[key];
+  if (known) void requestInfo(known.map(f => f.path));
+  void ensure(key);
 }
 /** A search looks in everything that is installed, opened before or not. */
 function loadAll() {
@@ -375,12 +379,13 @@ function loadAll() {
   for (const f of lib.folders) void ensure('f:' + f);
 }
 function setQuery(q: string) {
-  setLib({ q, sopen: {} });
+  // the similar list does not follow the search: changing it goes back to the library
+  setLib({ q, sopen: {}, similar: null });
   if (searching()) loadAll();
 }
 /** Turns the type filter or "Fits" on or off; every list is loaded (and analysed) to filter it. */
 function setFilter(kind: KindFilter, fits: boolean) {
-  setLib({ kind, fits, sopen: {} });
+  setLib({ kind, fits, sopen: {}, similar: null });
   saveBrowserOpen();
   if (filtering()) loadAll();
 }

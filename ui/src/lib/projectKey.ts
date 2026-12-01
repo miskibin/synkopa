@@ -1,7 +1,7 @@
 // The song's key as its notes sound: mirrors `crates/engine/src/project_key.rs` (notes) and
 // `music.rs` (the key profiles) for the browser preview, which has no audio to listen to.
 // The app asks the engine (`projectKey`), which also hears the audio clips.
-import type { Channel, Project, ProjectKey } from '../api/types';
+import type { Channel, Note, Pattern, Project, ProjectKey } from '../api/types';
 import { factoryFile } from './factory';
 
 const MAJOR = [0.238, 0.006, 0.111, 0.006, 0.137, 0.094, 0.016, 0.214, 0.009, 0.080, 0.008, 0.081];
@@ -41,31 +41,49 @@ function pitchClass(p: Project, ch: Channel, key: number): number | null {
   return (((f.root + key - ch.root + (ch.sampler?.semi ?? 0)) % 12) + 12) % 12;
 }
 
-/** engine `project_key::note_chroma` */
+/** engine `model::played_notes`: channel loops repeat their cell across the pattern, muted notes never sound. */
+function playedNotes(pat: Pattern): Note[] {
+  const steps = Math.round(pat.len * 4), loops = pat.channelLoops ?? {};
+  const out: Note[] = pat.notes.filter(n => !n.muted && !loops[String(n.ch)]);
+  for (const [ch, l] of Object.entries(loops)) {
+    if (!l) continue;
+    const cell = pat.notes.filter(n => !n.muted && String(n.ch) === ch && n.step < l);
+    out.push(...cell);
+    for (let k = 1; k <= Math.ceil(steps / l); k++) for (const n of cell) if (n.step + k * l < steps) out.push({ ...n, step: n.step + k * l });
+  }
+  return out;
+}
+
+const MAX_REPEATS = 256;
+/** engine `project_key::note_chroma`: what playback hears — each clip's own range, audible channels only;
+ *  the Rack's patterns only while the Playlist has no pattern clip at all. */
 export function noteChroma(p: Project): [number[], number, number] {
-  const anySolo = p.tracks.some(t => t.solo);
-  const plays = new Map<number, number>();
-  for (const c of p.clips) {
-    if (c.kind !== 'pat' || c.muted) continue;
-    const tr = p.tracks[c.track];
-    if (!tr || tr.muted || (anySolo && !tr.solo)) continue;
-    const pat = p.patterns.find(x => x.id === c.ref); if (!pat) continue;
-    plays.set(pat.id, (plays.get(pat.id) ?? 0) + Math.max(0.25, c.len / Math.max(pat.len, 0.25)));
-  }
-  if (!plays.size) for (const x of p.patterns) plays.set(x.id, 1);
+  const trackSolo = p.tracks.some(t => t.solo), chans = p.channels ?? [], chanSolo = chans.some(c => c.solo);
+  const audible = (ch: Channel) => !ch.mute && (!chanSolo || ch.solo);
   const w = new Array(12).fill(0);
-  let notes = 0;
-  for (const [pid, times] of plays) {
-    const pat = p.patterns.find(x => x.id === pid); if (!pat) continue;
-    for (const n of pat.notes) {
-      const ch = (p.channels ?? []).find(c => c.id === n.ch);
-      if (!ch || ch.mute) continue;
-      const pc = pitchClass(p, ch, n.p ?? ch.root); if (pc == null) continue;
-      w[pc] += Math.min(8, Math.max(0.25, n.len / 4)) * times * Math.max(0.05, n.v ?? 1);
-      notes++;
+  const seen = new Set<string>();
+  const add = (pat: Pattern, notes: Note[], from: number, to: number) => {
+    const plen = Math.max(pat.len, 0.25), k0 = Math.floor(from / plen), k1 = Math.min(Math.ceil(to / plen), k0 + MAX_REPEATS);
+    for (let k = k0; k < k1; k++) notes.forEach((n, i) => {
+      const at = k * plen + n.step / 4;
+      if (at < from || at >= to) return;
+      const ch = chans.find(c => c.id === n.ch);
+      if (!ch || !audible(ch)) return;
+      const pc = pitchClass(p, ch, n.p ?? ch.root); if (pc == null) return;
+      w[pc] += Math.min(8, Math.max(0.25, n.len / 4)) * Math.max(0.05, n.v ?? 1);
+      seen.add(`${pat.id}:${i}`);
+    });
+  };
+  if (p.clips.some(c => c.kind === 'pat')) {
+    for (const c of p.clips) {
+      if (c.kind !== 'pat' || c.muted) continue;
+      const tr = p.tracks[c.track];
+      if (!tr || tr.muted || (trackSolo && !tr.solo)) continue;
+      const pat = p.patterns.find(x => x.id === c.ref); if (!pat) continue;
+      add(pat, playedNotes(pat), Math.max(0, c.offset), Math.max(0, c.offset) + Math.max(0, c.len));
     }
-  }
-  return [w, notes, w.filter(v => v > 0).length];
+  } else for (const pat of p.patterns) add(pat, playedNotes(pat), 0, Math.max(pat.len, 0.25));
+  return [w, seen.size, w.filter(v => v > 0).length];
 }
 
 /** engine `project_key::decide`, from the notes only. */

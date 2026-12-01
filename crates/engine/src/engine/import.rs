@@ -97,9 +97,9 @@ impl Engine {
                     None => known.get(stored).and_then(|id| self.core.lock().sources.get(*id).cloned()),
                 };
                 let Some(a) = audio.as_ref().or(shared.as_deref()) else { continue };
-                let info = crate::sample_info::analyze(a, p);
-                if let (crate::sample_info::SampleKind::Loop, Some(t)) = (info.kind, info.tempo) {
-                    loop_bpm.insert(stored.clone(), t.bpm);
+                // tempo only, bounded: a drop must not wait for the fingerprint and the key
+                if let Some(bpm) = crate::sample_info::loop_tempo(a, p) {
+                    loop_bpm.insert(stored.clone(), bpm);
                 }
             }
         }

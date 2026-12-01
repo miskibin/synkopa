@@ -82,43 +82,64 @@ fn pitch_class(p: &Project, ch: &crate::model::Channel, key: u8) -> Option<u8> {
     }
 }
 
-/// Pitch-class weights of the notes the song plays: each pattern on an audible track, its notes
-/// weighted by length × velocity × how many times the clip plays the pattern. With nothing on
-/// the Playlist yet, every pattern counts once (the song is still being written in the Rack).
-/// Returns (weights, pitched notes, distinct pitch classes).
+/// Most pattern repeats counted per clip (a 1-step pattern under a 512-bar clip would
+/// otherwise walk tens of thousands of repeats for no new information).
+const MAX_REPEATS: f64 = 256.0;
+
+/// Pitch-class weights of the notes the song plays, as playback hears them: each pattern clip
+/// on an audible track counts the notes inside its own range (its offset and length, the
+/// pattern repeating, channel loops expanded — [`crate::model::played_notes`]), each weighted by
+/// length × velocity. Muted notes, muted channels and channels silenced by another channel's
+/// Solo are left out. Only while the Playlist has no pattern clip at all does every pattern
+/// count once (the song is still being written in the Rack); muted or silent clips never bring
+/// the Rack back in. Returns (weights, distinct pitched notes, distinct pitch classes).
 pub fn note_chroma(p: &Project) -> ([f32; 12], usize, usize) {
-    let any_solo = p.tracks.iter().any(|t| t.solo);
-    let mut plays: Vec<(Id, f64)> = vec![];
-    for c in p.clips.iter().filter(|c| c.kind == ClipKind::Pat && !c.muted) {
-        let Some(tr) = p.tracks.get(c.track as usize) else { continue };
-        if !p.track_audible_with(tr, any_solo) {
-            continue;
-        }
-        let Some(pat) = p.patterns.iter().find(|x| x.id == c.source) else { continue };
-        let times = (c.len / pat.len.max(0.25)).max(0.25);
-        match plays.iter_mut().find(|(id, _)| *id == pat.id) {
-            Some(x) => x.1 += times,
-            None => plays.push((pat.id, times)),
-        }
-    }
-    if plays.is_empty() {
-        plays = p.patterns.iter().map(|x| (x.id, 1.0)).collect();
-    }
+    let any_track_solo = p.tracks.iter().any(|t| t.solo);
+    let any_chan_solo = p.channels.iter().any(|c| c.solo);
+    let audible_ch = |ch: &crate::model::Channel| !ch.mute && (!any_chan_solo || ch.solo);
     let mut w = [0f32; 12];
-    let mut notes = 0;
-    for (pid, times) in plays {
-        let Some(pat) = p.patterns.iter().find(|x| x.id == pid) else { continue };
-        for n in &pat.notes {
-            let Some(ch) = p.channels.iter().find(|c| c.id == n.ch) else { continue };
-            if ch.mute {
+    let mut seen: std::collections::HashSet<(Id, u32, u32)> = Default::default();
+    let mut add = |pat: &crate::model::Pattern, notes: &[crate::model::Note], from: f64, to: f64, w: &mut [f32; 12]| {
+        let plen = pat.len.max(0.25);
+        let k0 = (from / plen).floor();
+        let k1 = (to / plen).ceil().min(k0 + MAX_REPEATS);
+        let mut k = k0;
+        while k < k1 {
+            for (i, n) in notes.iter().enumerate() {
+                let at = k * plen + n.step as f64 / 4.0;
+                if at < from || at >= to {
+                    continue;
+                }
+                let Some(ch) = p.channels.iter().find(|c| c.id == n.ch) else { continue };
+                if !audible_ch(ch) {
+                    continue;
+                }
+                let Some(pc) = pitch_class(p, ch, n.p.unwrap_or(ch.root)) else { continue };
+                let beats = (n.len as f64 / 4.0).clamp(0.25, 8.0);
+                w[pc as usize] += beats as f32 * n.v.max(0.05);
+                seen.insert((pat.id, i as u32, pc as u32));
+            }
+            k += 1.0;
+        }
+    };
+    let has_pattern_clips = p.clips.iter().any(|c| c.kind == ClipKind::Pat);
+    if has_pattern_clips {
+        for c in p.clips.iter().filter(|c| c.kind == ClipKind::Pat && !c.muted) {
+            let Some(tr) = p.tracks.get(c.track as usize) else { continue };
+            if !p.track_audible_with(tr, any_track_solo) {
                 continue;
             }
-            let Some(pc) = pitch_class(p, ch, n.p.unwrap_or(ch.root)) else { continue };
-            let beats = (n.len as f64 / 4.0).clamp(0.25, 8.0);
-            w[pc as usize] += (beats * times) as f32 * n.v.max(0.05);
-            notes += 1;
+            let Some(pat) = p.patterns.iter().find(|x| x.id == c.source) else { continue };
+            let notes = crate::model::played_notes(pat);
+            add(pat, &notes, c.offset.max(0.0), c.offset.max(0.0) + c.len.max(0.0), &mut w);
+        }
+    } else {
+        for pat in &p.patterns {
+            let notes = crate::model::played_notes(pat);
+            add(pat, &notes, 0.0, pat.len.max(0.25), &mut w);
         }
     }
+    let notes = seen.len();
     let classes = w.iter().filter(|v| **v > 0.0).count();
     (w, notes, classes)
 }

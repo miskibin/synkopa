@@ -218,3 +218,17 @@ fn similar_sounds_come_from_the_same_group() {
     assert!(hit as f32 / all as f32 >= 0.5, "precision@5 {hit}/{all}");
     assert!(similar(99_999, &pool, 5).is_empty());
 }
+
+#[test]
+fn the_tempo_only_path_decides_like_the_full_analysis() {
+    for (x, name) in [
+        (drum_loop(124.0, 8.0), "untitled.wav"),
+        (drum_loop(97.0, 8.0), "Top 97bpm.wav"),
+        (drum_loop(120.0, 1.0)[..SR as usize / 4].to_vec(), "kick.wav"),
+    ] {
+        let full = analyze_mono(&x, SR, Path::new(name));
+        let a = Audio::from_stereo(x.iter().flat_map(|v| [*v, *v]).collect(), SR, 1);
+        let quick = loop_tempo(&a, Path::new(name));
+        assert_eq!(quick, (full.kind == SampleKind::Loop).then(|| full.tempo.unwrap().bpm), "{name}");
+    }
+}

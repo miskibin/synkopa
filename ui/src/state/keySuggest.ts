@@ -2,7 +2,9 @@
 // the engine listens to the pitched notes and the audio (`projectKey`). When it finds a key
 // that fits clearly better than the one in use, the key badge shows an update mark until the
 // user takes it or keeps theirs. "Keep" is remembered per project file for that key only: a
-// later, different suggestion shows again.
+// later, different suggestion shows again. An unsaved song has an identity of its own (a new
+// one each time a project is created or opened), kept in memory and carried to its file on the
+// first save, so keeping a key in one new song never hides a suggestion in another.
 import { createRoot } from 'solid-js';
 import { createSignal, effect } from '../lib/reactive';
 import { be } from '../api/backend';
@@ -26,7 +28,17 @@ function loadKept(): Record<string, string> {
   } catch { return {}; }
 }
 const keyId = (k: { root: number; minor: boolean }) => `${k.root}:${k.minor ? 'm' : 'M'}`;
-const projectId = () => S.path ?? '';
+let unsaved = 0;
+let unsavedSeq = 0;
+const projectId = () => S.path ?? `unsaved:${unsaved}`;
+/** A project was created or opened: an unsaved one is a different song from the last. */
+export function newProjectIdentity() { unsaved = ++unsavedSeq; }
+function saveKept(next: Record<string, string>) {
+  setKept(next);
+  // only songs with a file are remembered across restarts
+  const files = Object.fromEntries(Object.entries(next).filter(([k]) => !k.startsWith('unsaved:')));
+  try { localStorage.setItem(KEEP_KEY, JSON.stringify(files)); } catch { /* private window */ }
+}
 
 async function check() {
   const n = ++asked, revision = S.revision, path = S.path;
@@ -40,8 +52,15 @@ async function check() {
 export function watchProjectKey() {
   if (started) return;
   started = true;
+  let lastPath = S.path;
   createRoot(() => effect(() => {
-    void S.revision; void S.path;
+    void S.revision;
+    // first save of an unsaved song: its kept key goes with it to its file
+    if (lastPath == null && S.path != null) {
+      const k = kept()[`unsaved:${unsaved}`];
+      if (k) saveKept({ ...kept(), [S.path]: k });
+    }
+    lastPath = S.path;
     asked++;
     setFound(null);
     if (timer) clearTimeout(timer);
@@ -62,9 +81,7 @@ export function keySuggestion(): { root: number; minor: boolean } | null {
 /** "Keep mine": this suggestion is not shown again for this project (a different one will be). */
 export function keepCurrentKey() {
   const s = found()?.suggestion; if (!s) return;
-  const next = { ...kept(), [projectId()]: keyId(s) };
-  setKept(next);
-  try { localStorage.setItem(KEEP_KEY, JSON.stringify(next)); } catch { /* private window */ }
+  saveKept({ ...kept(), [projectId()]: keyId(s) });
 }
 
 /** Ask again now (after taking a suggestion, so the mark goes at once). */

@@ -374,10 +374,12 @@ impl Engine {
             }
             clips += 1;
             frames += n;
-            tuning += m.tuning_cents * n as f32;
+            // a transposed clip sounds its notes that many semitones away (the cents part shows as tuning)
+            let semis = cl.pitch.round() as i32;
+            tuning += (m.tuning_cents + (cl.pitch - semis as f32) * 100.0) * n as f32;
             tw += n as f32;
             for k in 0..12 {
-                chroma[k] += cs[k];
+                chroma[(k as i32 + semis).rem_euclid(12) as usize] += cs[k];
             }
         }
         let tuning = if tw > 0.0 { tuning / tw } else { 0.0 };

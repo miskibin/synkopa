@@ -146,3 +146,54 @@ fn the_demo_song_is_not_told_to_change_its_key() {
     q.inserts.iter_mut().for_each(|i| i.fx.retain(|f| f.kind != FxKind::Tune));
     assert_eq!(guess(&q).suggestion, Some(KeyName { root: 3, minor: true }));
 }
+
+/// Review: muting every pattern clip does not bring the Rack's patterns back into the analysis.
+#[test]
+fn muted_clips_do_not_bring_the_rack_back() {
+    let mut p = project();
+    add_chords(&mut p, 1, &A_MINOR);
+    place(&mut p, 10, 1, 0, 0.0, 16.0);
+    p.clips[0].muted = true;
+    let k = guess(&p);
+    assert_eq!((k.notes, k.suggestion), (0, None), "{k:?}");
+}
+
+/// Review: notes nobody hears (muted notes, channels silenced by another channel's Solo) do not count.
+#[test]
+fn unheard_notes_do_not_count() {
+    let mut p = project();
+    add_chords(&mut p, 1, &A_MINOR);
+    place(&mut p, 10, 1, 0, 0.0, 16.0);
+    for n in p.patterns[0].notes.iter_mut() {
+        n.muted = true;
+    }
+    assert_eq!(guess(&p).notes, 0);
+    for n in p.patterns[0].notes.iter_mut() {
+        n.muted = false;
+    }
+    // another channel soloed: the synth is silent
+    p.channels.push(Channel::new(5003, "Bass", "#7c8cf8", ChannelSrc::Synth { synth: Default::default() }));
+    p.channels[1].solo = true;
+    assert_eq!(guess(&p).notes, 0);
+}
+
+/// Review: a clip trimmed to one section counts only the notes it plays.
+#[test]
+fn a_trimmed_clip_counts_only_its_own_section() {
+    let mut p = project();
+    // bars 1–4 in C major, bars 5–8 in D minor, one pattern
+    let both: Vec<&[u8]> = C_MAJOR.iter().chain(D_MINOR.iter()).copied().collect();
+    add_chords(&mut p, 1, &both);
+    p.key = Some(0);
+    p.scale = 1;
+    // the clip plays only the first 16 beats (the C major half)
+    place(&mut p, 10, 1, 0, 0.0, 16.0);
+    let k = guess(&p);
+    assert_eq!(k.notes, 16, "{k:?}");
+    assert_eq!(k.suggestion, None);
+    // the same pattern from its D minor half (offset 16), played three times over
+    p.clips.clear();
+    place(&mut p, 10, 1, 0, 0.0, 16.0);
+    p.clips[0].offset = 16.0;
+    assert_eq!(guess(&p).suggestion, Some(KeyName { root: 2, minor: true }));
+}
