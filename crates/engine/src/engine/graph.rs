@@ -744,6 +744,7 @@ pub(crate) fn audio_joins(p: &Project) -> HashMap<Id, (bool, bool)> {
         }
     }
     out
+}
 
 /// Marks the audio clips of `tl` whose audio differs from what the previous live timeline
 /// played (`sent`: clip id → audio and rate, updated here): the audio thread crossfades from the
