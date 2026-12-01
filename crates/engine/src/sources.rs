@@ -212,6 +212,8 @@ pub struct SourceStore {
 /// bits, warp-map bits)
 pub type StretchKey = (u64, u64, u64, u32, u64);
 type StretchDone = (StretchKey, Result<Arc<Audio>, String>);
+/// A sampler's stretch, ready (with its ratio) or the job that renders it (`None` while one runs).
+pub type SamplerStretch = Result<(Arc<Audio>, f64), Option<StretchJob>>;
 /// Stretched audio kept, in bytes (least recently played dropped first).
 const STRETCH_CACHE_BYTES: usize = 1 << 30;
 
@@ -801,6 +803,76 @@ impl SourceStore {
             return false;
         };
         self.stretch.failed.contains_key(&stretch_key(c, ident))
+    }
+
+    /// A sampler's fit to tempo at its own pitch (`SamplerState::length` with `keep_pitch`):
+    /// the stretch of its part `start..end` to `length` beats at `bpm`, with its transpose
+    /// rendered in. `None` when the sampler does not want one or its audio is missing.
+    pub fn sampler_stretch_job(&self, source: u64, s: &crate::model::SamplerState, bpm: f64) -> Option<StretchJob> {
+        let (key, lo, hi, ratio, semis) = self.sampler_part(source, s, bpm)?;
+        let base = self.audio.get(&source)?;
+        let part = Arc::new(Audio::from_stereo(base.content()[lo * 2..hi * 2].to_vec(), base.sr, base.channels));
+        Some(StretchJob { key, audio: part, ratio, semis, anchors: vec![], rate: 1.0, fallback_rate: 1.0 })
+    }
+
+    /// The cache key, the part's frames, the ratio and the transposition of
+    /// [`Self::sampler_stretch_job`].
+    fn sampler_part(&self, source: u64, s: &crate::model::SamplerState, bpm: f64) -> Option<(StretchKey, usize, usize, f64, f32)> {
+        if !(s.keep_pitch && s.length > 0.0 && s.length.is_finite()) {
+            return None;
+        }
+        let base = self.audio.get(&source)?;
+        if base.frames == 0 {
+            return None;
+        }
+        let (lo, hi) = crate::synth::region(s.start, s.end, base.frames);
+        let (lo, hi) = (lo as usize, (hi as usize).min(base.frames));
+        if hi <= lo {
+            return None;
+        }
+        let ratio = s.length as f64 * 60.0 / bpm.max(1.0) * base.sr as f64 / (hi - lo) as f64;
+        let semis = s.semi as f32 + s.fine / 100.0;
+        // a sampler part's identity: bit 62 set, 63 clear (clips use 63 or small numbers)
+        let ident = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            ("sampler part", lo, hi).hash(&mut h);
+            (h.finish() & !(1 << 63)) | 1 << 62
+        };
+        Some(((source, ident, ratio.to_bits(), semis.to_bits(), 0), lo, hi, ratio, semis))
+    }
+
+    /// The ready render of [`Self::sampler_stretch_job`] and its ratio (`Ok`), else the job
+    /// to render (`Err`; `None` while it is being rendered in the background). `None` when
+    /// there is no stretch to play: not wanted, no audio, or the render failed (the sampler
+    /// then plays resampled).
+    pub fn sampler_stretch_request(&mut self, source: u64, s: &crate::model::SamplerState, bpm: f64) -> Option<SamplerStretch> {
+        let (key, _, _, ratio, _) = self.sampler_part(source, s, bpm)?;
+        if let Some(a) = self.stretch.get(&key) {
+            return Some(Ok((a, ratio)));
+        }
+        if self.stretch.failed.contains_key(&key) {
+            return None;
+        }
+        if self.stretch.pending.contains(&key) {
+            return Some(Err(None));
+        }
+        Some(Err(self.sampler_stretch_job(source, s, bpm)))
+    }
+
+    /// [`Self::sampler_stretch_request`] that never blocks: a missing render is queued for the
+    /// background renderer (if `queue`) and the sampler plays resampled meanwhile (`None`).
+    pub fn sampler_stretch(&mut self, source: u64, s: &crate::model::SamplerState, bpm: f64, queue: bool) -> Option<(Arc<Audio>, f64)> {
+        let (key, _, _, ratio, _) = self.sampler_part(source, s, bpm)?;
+        if let Some(a) = self.stretch.get(&key) {
+            return Some((a, ratio));
+        }
+        if queue && !self.stretch.pending.contains(&key) && !self.stretch.failed.contains_key(&key) {
+            if let Some(job) = self.sampler_stretch_job(source, s, bpm) {
+                self.stretch.submit(job);
+            }
+        }
+        None
     }
 
     /// Stores a finished (or failed) stretch render.
