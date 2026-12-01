@@ -31,4 +31,15 @@ describe('clip-edge magnet', () => {
     expect(magnetEdge(3.95, 1, edges, 0.1)).toBeNull();
     expect(magnetEdge(7.95, 1, edges, 0.1)).toBe(8);
   });
+
+  it('stays cheap with a thousand clips moving past a thousand others', () => {
+    const still = Array.from({ length: 1000 }, (_, i) => clip(0, i * 2, 1));
+    const big = edgeIndex(still);
+    const moving = Array.from({ length: 1000 }, (_, i) => clip(1, i * 2 + 0.5, 1));
+    const t0 = performance.now();
+    for (let k = 0; k < 60; k++) magnetMove(moving, big, 0.45 + k / 1000, -1, 0.05);
+    // 60 pointer moves: well under a frame each
+    expect((performance.now() - t0) / 60).toBeLessThan(4);
+    expect(magnetMove(moving, big, 0.48, -1, 0.05)).toBeCloseTo(0.5);
+  });
 });

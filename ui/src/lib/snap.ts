@@ -42,7 +42,7 @@ export function snapLabel(snap: number, pxPerBeat: number): string {
 /** How close, in screen pixels, a dragged clip edge must come to a neighbour's edge to stick to it. */
 export const EDGE_MAGNET_PX = 8;
 
-/** The clip edges a drag can stick to, per track: every start and end of the clips that do not move. */
+/** The clip edges a drag can stick to, per track and sorted: every start and end of the clips that do not move. */
 export function edgeIndex(clips: readonly { track: number; start: number; len: number }[]): Map<number, number[]> {
   const m = new Map<number, number[]>();
   for (const c of clips) {
@@ -50,7 +50,18 @@ export function edgeIndex(clips: readonly { track: number; start: number; len: n
     a.push(c.start, c.start + c.len);
     m.set(c.track, a);
   }
+  for (const a of m.values()) a.sort((x, y) => x - y);
   return m;
+}
+
+/** Index of the edge of sorted `edges` nearest to `at` (−1 when there are none): a binary search,
+ *  so a pointer move stays cheap on busy tracks. */
+function nearest(edges: readonly number[], at: number): number {
+  let lo = 0, hi = edges.length;
+  if (!hi) return -1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (edges[mid] < at) lo = mid + 1; else hi = mid; }
+  if (lo === edges.length) return lo - 1;
+  return lo > 0 && at - edges[lo - 1] < edges[lo] - at ? lo - 1 : lo;
 }
 
 /**
@@ -58,6 +69,7 @@ export function edgeIndex(clips: readonly { track: number; start: number; len: n
  * edge nearest to a neighbour's edge (on the track it lands on, `dt` tracks away) lands exactly
  * on it, when they are at most `radius` beats apart; `null` when none is that close (the grid
  * snap applies). Works between grid lines: two vocal phrases butt together without zooming in.
+ * Each moving edge looks up its neighbour by binary search: O(m log n) for m moving clips.
  */
 export function magnetMove(
   moving: readonly { track: number; start: number; len: number }[], edges: Map<number, number[]>, raw: number, dt: number, radius: number,
@@ -66,11 +78,11 @@ export function magnetMove(
   for (const c of moving) {
     const near = edges.get(c.track + dt);
     if (!near) continue;
-    for (const mine of [c.start + raw, c.start + c.len + raw]) {
-      for (const e of near) {
-        const gap = Math.abs(e - mine);
-        if (gap <= bestGap) { bestGap = gap; best = raw + (e - mine); }
-      }
+    for (let k = 0; k < 2; k++) {
+      const mine = c.start + raw + (k ? c.len : 0), i = nearest(near, mine);
+      if (i < 0) continue;
+      const gap = Math.abs(near[i] - mine);
+      if (gap <= bestGap) { bestGap = gap; best = raw + (near[i] - mine); }
     }
   }
   return best;
@@ -78,10 +90,6 @@ export function magnetMove(
 
 /** [`magnetMove`] for one edge at beat `at` on `track` (a trim): the neighbour edge it sticks to, or `null`. */
 export function magnetEdge(at: number, track: number, edges: Map<number, number[]>, radius: number): number | null {
-  let best: number | null = null, bestGap = radius;
-  for (const e of edges.get(track) ?? []) {
-    const gap = Math.abs(e - at);
-    if (gap <= bestGap) { bestGap = gap; best = e; }
-  }
-  return best;
+  const e = edges.get(track) ?? [], i = nearest(e, at);
+  return i >= 0 && Math.abs(e[i] - at) <= radius ? e[i] : null;
 }

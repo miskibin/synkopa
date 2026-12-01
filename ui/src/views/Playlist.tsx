@@ -900,7 +900,7 @@ export function Playlist() {
     const t0 = trackAtYClamped(sy - gridEl.getBoundingClientRect().top);
     // the edges the moved clips stick to: every clip that stays (a copy also sticks to its original)
     const edges = edgeIndex(clone ? S.project.clips : S.project.clips.filter(c => !idSet.has(c.id)));
-    let moved = false, lastD = NaN, lastDt = NaN;
+    let moved = false, lastD = NaN, lastDt = NaN, lastButted = false;
     trackEdge(ev => {
       if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 3) return;
       if (!moved && clone) {
@@ -916,16 +916,21 @@ export function Playlist() {
       const dt0 = trackAtYClamped(ev.clientY - gridEl.getBoundingClientRect().top) - t0;
       // an edge a few pixels from a neighbour's edge lands on it, off the grid too (Alt: free);
       // otherwise snap the distance moved, not the start: a clip placed off the grid keeps its offset (as FL Studio does)
-      const mag = ev.altKey ? null : magnetMove(orig, edges, raw, dt0, EDGE_MAGNET_PX / U.bw);
+      // the tracks the group can really move first: the magnet looks on the tracks the clips land on
+      const dtc = clampMove(orig, 0, dt0, n)[1];
+      const mag = ev.altKey ? null : magnetMove(orig, edges, raw, dtc, EDGE_MAGNET_PX / U.bw);
       const d0 = mag ?? snapAt(raw, ev.altKey);
-      const [d, dt] = clampMove(orig, d0, dt0, n);
+      const [d, dt] = clampMove(orig, d0, dtc, n);
+      const butted = mag != null && d === mag;
       // most pointer moves land on the same snapped place: nothing to apply, send or repaint
-      if (d === lastD && dt === lastDt) return;
-      lastD = d; lastDt = dt;
-      g.update([{ op: 'putClips', clips: moveClips(orig, d, dt) }]);
+      // (but the magnet taking hold or letting go at the same place is news for the status line)
+      if (d === lastD && dt === lastDt && butted === lastButted) return;
+      const same = d === lastD && dt === lastDt;
+      lastD = d; lastDt = dt; lastButted = butted;
+      if (!same) g.update([{ op: 'putClips', clips: moveClips(orig, d, dt) }]);
       const src = srcOf(o);
       say((clone ? tl('a.pl.copyPrefix') : '') + (src ? src.name : '') + ' → ' + fmtPos(o.start + d, sigShown()) + ' · ' + (S.project.tracks[o.track + dt]?.name ?? '')
-        + (mag != null && d === mag && dt === dt0 ? ' · ' + tl('a.pl.butted') : ''));
+        + (butted ? ' · ' + tl('a.pl.butted') : ''));
     }, () => g.end(), 'grabbing');
   }
 
