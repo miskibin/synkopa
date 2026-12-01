@@ -504,7 +504,9 @@ describe('modifiers and the shared chain', () => {
     const c = makeCtx([note(4, 60), note(8, 62)]);
     down(c, 0, at(5, 60), { ctrl: true }); // Ctrl+click selects the first note
     expect(c.rec.sels.at(-1)).toEqual([0]);
-    down(c, 0, at(1, 40), { ctrl: true, shift: true }); // the box adds to it
+    // the box covers only the second note (x 8.5..15 vs the notes' spans 4..8 and 8..12):
+    // a replacing marquee would answer [1], so the additive flag is what this test pins
+    down(c, 0, at(8.5, 40), { ctrl: true, shift: true });
     c.drag()?.move(mv(c, at(15, 70)));
     c.drag()?.up(mv(c, at(15, 70)));
     expect(c.rec.sels.at(-1)).toEqual([0, 1]);
