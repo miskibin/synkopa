@@ -573,16 +573,20 @@ describe('export and template guards in the mock', () => {
   });
 });
 
-describe('sampler waveform (sourceWave) in the mock', () => {
-  it('returns exactly the columns asked for, bounded like the engine', async () => {
+describe('waveform detail tiles (sourceWaveTile) in the mock', () => {
+  it('level 0 is the overview; finer levels add up to it and end with the sound, like the engine', async () => {
     const be = new MockBackend();
     const id = (await be.getState()).project.sources[0].id;
-    const pk = await be.sourcePeaks(id);
-    const w = await be.sourceWave(id, false, false, 700);
-    expect(w.length).toBe(1400);
-    expect(Math.max(...w)).toBeCloseTo(Math.max(...pk), 5);
-    expect((await be.sourceWave(id, false, false, 1e6)).length).toBe(8192 * 2);
-    expect((await be.sourceWave(id, false, false, 0)).length).toBe(2);
+    const pk = await be.sourcePeaks(id), n = pk.length / 2;
+    expect(Array.from(await be.sourceWaveTile(id, false, false, 0, 0))).toEqual(Array.from(pk.subarray(0, Math.min(n, 1024) * 2)));
+    const t = await be.sourceWaveTile(id, false, false, 4, 0);
+    expect(t.length).toBe(Math.min(1024, n * 16) * 2);
+    for (let i = 0; i < 8; i++) {
+      let mn = 0, mx = 0;
+      for (let j = i * 16; j < (i + 1) * 16; j++) { mn = Math.min(mn, t[2 * j]); mx = Math.max(mx, t[2 * j + 1]); }
+      expect([mn, mx]).toEqual([pk[2 * i], pk[2 * i + 1]]);
+    }
+    expect((await be.sourceWaveTile(id, false, false, 4, Math.ceil(n * 16 / 1024))).length).toBe(0);
   });
 });
 

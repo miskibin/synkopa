@@ -119,32 +119,39 @@ impl Audio {
     }
 }
 
-/// The most [min,max] pairs `Audio::wave` returns (a 4K screen at 2x is under this).
-pub const MAX_WAVE_BINS: usize = 8192;
+/// Detail columns in one tile of `Audio::wave_tile`.
+pub const WAVE_TILE: usize = 1024;
+/// The finest detail level: 2^10 columns per overview column (finer than a sample even at 96 kHz).
+pub const MAX_WAVE_LEVEL: u32 = 10;
 
 impl Audio {
-    /// [min,max] pairs over the whole sound in exactly `bins` columns (1..=`MAX_WAVE_BINS`),
-    /// from the samples themselves: a waveform as sharp as the screen for a short sample, where
-    /// the 100/s `peaks` give a one-shot only a few dozen columns (a lo-fi staircase when
-    /// stretched over the sampler's width). Columns narrower than a sample repeat it.
-    pub fn wave(&self, bins: usize) -> Vec<f32> {
-        let bins = bins.clamp(1, MAX_WAVE_BINS);
+    /// Frames under one overview column of `peaks` (100 per second).
+    fn overview_frames(&self) -> usize {
+        ((self.sr as f64 / PEAK_RATE) as usize).max(1)
+    }
+
+    /// Waveform detail finer than the 100/s overview, for drawing a zoomed-in or short sound as
+    /// sharp as the screen: [min,max] pairs of tile `tile` at `level`, from the samples. A column
+    /// is 1/2^`level` of an overview column, so overview column `i` splits exactly into detail
+    /// columns `i << level .. (i + 1) << level` (level 0 is the overview itself). At most
+    /// `WAVE_TILE` pairs; fewer at the end of the sound, none past it. Columns narrower than a
+    /// sample repeat it. The work is bounded: a tile spans at most one overview column per pair.
+    pub fn wave_tile(&self, level: u32, tile: usize) -> Vec<f32> {
+        let level = level.min(MAX_WAVE_LEVEL);
+        let per = self.overview_frames();
         let off = wave_audio_file::PAD_LEAD;
-        let mut out = Vec::with_capacity(bins * 2);
-        if self.frames == 0 {
-            out.resize(bins * 2, 0.0);
-            return out;
-        }
-        for b in 0..bins {
-            let a = b * self.frames / bins;
-            let e = ((b + 1) * self.frames / bins).max(a + 1).min(self.frames);
+        let first = tile.saturating_mul(WAVE_TILE);
+        let mut out = Vec::with_capacity(WAVE_TILE * 2);
+        for g in first..first.saturating_add(WAVE_TILE) {
+            let a = g.saturating_mul(per) >> level;
+            if a >= self.frames {
+                break;
+            }
+            let e = (g.saturating_add(1).saturating_mul(per) >> level).max(a + 1).min(self.frames);
             let (mut mn, mut mx) = (0f32, 0f32);
-            for f in a..e {
-                for c in 0..2 {
-                    let v = self.data[(off + f) * 2 + c];
-                    mn = mn.min(v);
-                    mx = mx.max(v);
-                }
+            for v in &self.data[(off + a) * 2..(off + e) * 2] {
+                mn = mn.min(*v);
+                mx = mx.max(*v);
             }
             out.push(mn);
             out.push(mx);
@@ -1108,8 +1115,23 @@ pub fn write_flac(path: &Path, interleaved: &[f32], sr: u32, bits: u16, dither: 
 #[cfg(test)]
 mod tests {
     #[test]
-    fn wave_draws_a_short_sample_at_the_screen_resolution() {
-        // a 30 ms click at 48 kHz: 3 overview pairs, but every column of the sampler is its own
+    fn wave_tile_level_zero_is_the_overview() {
+        // 2.5 s of a decaying tone at 44.1 kHz: 250 overview columns
+        let frames = 110_250;
+        let d: Vec<f32> = (0..frames)
+            .flat_map(|f| {
+                let v = (f as f32 / 30.0).sin() * (1.0 - f as f32 / frames as f32);
+                [v, v * 0.5]
+            })
+            .collect();
+        let a = Audio::from_stereo(d, 44_100, 2);
+        assert_eq!(a.wave_tile(0, 0), a.peaks);
+        assert!(a.wave_tile(0, 1).is_empty());
+    }
+
+    #[test]
+    fn wave_tile_splits_each_overview_column_exactly() {
+        // a 30 ms click at 48 kHz: 3 overview columns, 480 frames each
         let frames = 1440;
         let mut d = vec![0f32; frames * 2];
         for f in 0..frames {
@@ -1119,26 +1141,33 @@ mod tests {
         }
         let a = Audio::from_stereo(d.clone(), 48_000, 2);
         assert_eq!(a.peaks.len() / 2, 3);
-        let w = a.wave(480);
-        assert_eq!(w.len(), 960);
-        // each column covers exactly its 3 frames, padding excluded
-        for b in [0usize, 100, 479] {
-            let s = &d[b * 6..b * 6 + 6];
+        // level 5: 32 columns per overview column of 15 frames each, 96 in all, padding excluded
+        let w = a.wave_tile(5, 0);
+        assert_eq!(w.len(), 96 * 2);
+        for b in [0usize, 40, 95] {
+            let s = &d[b * 30..b * 30 + 30];
             assert_eq!(w[b * 2], s.iter().cloned().fold(0f32, f32::min));
             assert_eq!(w[b * 2 + 1], s.iter().cloned().fold(0f32, f32::max));
         }
-        // the decay reads left to right
-        assert!(w[1] > w[959]);
+        // the detail columns of an overview column add up to it
+        for i in 0..3 {
+            let (mn, mx) = w[i * 64..(i + 1) * 64].chunks(2).fold((0f32, 0f32), |(a, b), p| (a.min(p[0]), b.max(p[1])));
+            assert_eq!((mn, mx), (a.peaks[i * 2], a.peaks[i * 2 + 1]));
+        }
+        assert!(w[1] > w[191], "the decay reads left to right");
     }
 
     #[test]
-    fn wave_with_more_columns_than_frames_repeats_samples_and_is_bounded() {
+    fn wave_tile_is_bounded_at_the_end_and_past_it() {
         let a = Audio::from_stereo(vec![0.5, 0.5, -0.5, -0.5], 48_000, 1);
-        let w = a.wave(4);
-        assert_eq!(w, vec![0.0, 0.5, 0.0, 0.5, -0.5, 0.0, -0.5, 0.0]);
-        assert_eq!(a.wave(1_000_000).len(), MAX_WAVE_BINS * 2);
-        assert_eq!(a.wave(0).len(), 2);
-        assert_eq!(Audio::from_stereo(vec![], 48_000, 1).wave(3), vec![0.0; 6]);
+        // the finest level: columns narrower than a sample repeat it, then the sound ends
+        // the finest level (asked finer still): 480/1024 frames a column, so each sample repeats
+        // for two or three columns, then the sound ends
+        let w = a.wave_tile(MAX_WAVE_LEVEL + 5, 0);
+        assert_eq!(w, vec![0.0, 0.5, 0.0, 0.5, 0.0, 0.5, -0.5, 0.0, -0.5, 0.0]);
+        assert!(a.wave_tile(MAX_WAVE_LEVEL, 1).is_empty());
+        assert!(a.wave_tile(3, usize::MAX).is_empty());
+        assert!(Audio::from_stereo(vec![], 48_000, 1).wave_tile(0, 0).is_empty());
     }
 
     use super::*;
