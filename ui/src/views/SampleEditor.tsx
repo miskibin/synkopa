@@ -4,7 +4,7 @@ import type { JSX } from '@solidjs/web';
 import { captureOn, createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
 import { CLIP_PITCH, SAMPLE_ROOT, SAMPLER, samplerDefault, type AutoTarget, type Channel, type Clip, type Id, type Op, type SamplerState, type Source } from '../api/types';
-import { FIT_BEATS, fitClip, putSoundClips, TOTAL, warpActive } from '../lib/clipOps';
+import { fitClip, putSoundClips, TOTAL, warpActive } from '../lib/clipOps';
 import { baseName, clamp, dbg, dbText, panText } from '../lib/format';
 import { t, type TranslationKey } from '../lib/i18n';
 import { envelopeGraph, msText, STAGES, TENSION_KEY, type Bent, type Stage } from '../lib/sampler';
@@ -16,17 +16,17 @@ import { audition, chanById, chanOp, chanSource, replaceWithFile } from '../stat
 import { getPeaks, peakRange, peaksVersion } from '../state/peaks';
 import { insName, plain, S } from '../state/store';
 import { tele } from '../state/telemetry';
-import { say, setU, U, type SampleTarget } from '../state/ui';
+import { openMenu, say, setU, U, type SampleTarget } from '../state/ui';
 import { showInsert } from '../state/mixView';
 import { track } from '../ui/drag';
 import { addFrameTask, fitCanvas, Layer } from '../ui/frameLoop';
 import { channelIcon, InstIcon, sampleIcon } from '../ui/instIcons';
 import { InsertPicker } from '../ui/InsertPicker';
-import { Knob } from '../ui/Knob';
+import { Knob, type KnobSize } from '../ui/Knob';
 import { PianoKeys, type KeyPlayer } from '../ui/PianoKeys';
 import { noteName } from '../lib/pitch';
 import { rgba, T, theme } from '../ui/theme';
-import { chanHeardInsert, ChannelLevelKnobs } from './ChannelWindow';
+import { chanHeardInsert, ChannelHeadStrip } from './ChannelWindow';
 import { outerZ } from '../state/winOrder';
 import { moveWindow } from './FxWindow';
 import { PitchCorrectButton } from './PitchCorrectButton';
@@ -86,11 +86,15 @@ interface WaveProps {
 
 function EditorFrame(props: {
   name: string; description: string; color: string; icon: JSX.Element; wave: WaveProps;
-  fileInfo: JSX.Element; fileAction?: JSX.Element; header: JSX.Element; channelId?: number;
+  fileInfo: JSX.Element; fileAction?: JSX.Element;
+  /** Tools for this sound (pitch editor, stems, pitch correction), beside the file name. */
+  tools?: JSX.Element; channelId?: number;
   /** The mixer insert this sound is heard through: a double-click on the header shows it in the mixer. */
   insert: () => Id | null | undefined;
   toggle: (key: 'reverse' | 'norm') => void;
-  pitch: JSX.Element; level: JSX.Element; fades: JSX.Element; details: JSX.Element;
+  /** The header strip (FL's channel settings strip): pan, volume, pitch, the mixer box. */
+  head: JSX.Element;
+  pitch: JSX.Element; fades: JSX.Element; details: JSX.Element;
   /** A sampler's volume envelope: a second page, behind Sample | Envelope tabs (FL's SMP and INS pages). */
   envelope?: { on: () => boolean; page: () => JSX.Element };
   /** A sampler's slice mode: a third page (FL Slicex, Simpler's Slice); `on` while the channel has slices. */
@@ -121,7 +125,7 @@ function EditorFrame(props: {
         <span class="title ell" style={{ 'min-width': '0', flex: '0 1 auto' }} title={props.name}>{props.name}</span>
         <span class="sub ell">{props.description}</span>
         <div style={{ flex: 1 }} />
-        {props.header}
+        <div class="winstrip">{props.head}</div>
         <button class="iconbtn" aria-label={t('b.cw.previewTitle')} title={t('b.cw.previewTitle')} onClick={() => (props.channelId == null && U.previewing ? void be().previewStop() : props.wave.preview())}
           disabled={!props.wave.source()}>{props.channelId == null && U.previewing ? '■' : '▶'}</button>
         <button class="closebtn" aria-label={t('d.smp.close')} title={t('d.smp.close')} onClick={A.closeEditor}>×</button>
@@ -151,6 +155,7 @@ function EditorFrame(props: {
           <span class="ell" title={props.wave.source()?.path ?? ''}>{baseName(props.wave.source()?.path ?? '') || t('b.cw.noFile')}</span>
           <span class="mono">{props.fileInfo}</span>
           {props.fileAction}
+          {props.tools}
         </div>
         <div class="smprow">
           <button class={['smptog', { on: props.wave.reversed() }]} aria-pressed={props.wave.reversed() ? 'true' : 'false'}
@@ -160,7 +165,6 @@ function EditorFrame(props: {
         </div>
         <div class="smpknobs">
           <div class="smpgrp">{props.pitch}</div>
-          <div class="smpgrp">{props.level}</div>
           <div class="smpgrp">{props.fades}</div>
         </div>
         {props.details}
@@ -311,6 +315,8 @@ interface SampleKnobProps {
   id: string; label: TranslationKey; title?: TranslationKey; position: () => number; display: () => string;
   op: (position: number) => Op; wheelOp?: (position: number) => Op; zero?: number; defaultPosition: number;
   target?: () => AutoTarget; color?: () => string; arc?: string; menuTip?: TranslationKey;
+  /** `hd`: the window header's small knob. */
+  size?: KnobSize;
 }
 
 function SampleKnob(props: SampleKnobProps) {
@@ -318,7 +324,7 @@ function SampleKnob(props: SampleKnobProps) {
   const label = () => t(props.label);
   const reset = () => commit([props.op(props.defaultPosition)], label());
   const staticOps = (v: number) => [props.op(v)];
-  return <Knob key={props.id} color={props.arc} label={label()} title={t(props.title ?? 'd.smp.knob.tip')}
+  return <Knob key={props.id} size={props.size} color={props.arc} label={label()} title={t(props.title ?? 'd.smp.knob.tip')}
     t={props.position} text={props.display} zero={props.zero == null ? undefined : () => props.zero!}
     automated={() => !!props.target && isAutomated(props.target())}
     overridden={() => !!props.target && isOverridden(props.target())}
@@ -347,7 +353,9 @@ function FadeKnobs(props: {
   )}</For>;
 }
 
-const fitLabel = (b: number) => b < 4 ? t(b === 1 ? 'd.smp.fit.beat' : 'd.smp.fit.beats', { n: b }) : t(b === 4 ? 'd.smp.fit.bar' : 'd.smp.fit.bars', { n: b / 4 });
+const fitLabel = (b: number) => b < 4 ? t(b === 1 ? 'd.smp.fit.beat' : 'd.smp.fit.beats', { n: b }) : t(b === 4 ? 'd.smp.fit.bar' : b < 20 ? 'd.smp.fit.bars' : 'd.smp.fit.barsMany', { n: b / 4 });
+/** The Length menu: beats, then whole bars (FL's TIME → Beat / Bar). */
+const LENGTHS = [1, 2, 4, 8, 12, 16, 32] as const;
 const fileFormat = (src: Source) => Math.round(src.sr / 100) / 10 + ' kHz · ' + (src.ch === 1 ? 'mono' : 'stereo');
 const pitchText = (v: number, unit: string) => (v > 0 ? '+' : '') + v + ' ' + unit;
 
@@ -399,10 +407,12 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
     const gain = key === 'gain', lo = gain ? -24 : -1, hi = gain ? 12 : 1;
     const target = () => ({ kind: gain ? 'clipGain' as const : 'clipPan' as const, id: c().id });
     const v = () => autoDisplay(target()) ?? c()[key];
-    return <SampleKnob id={id + key} label={gain ? 'd.smp.k.vol' : 'd.smp.k.pan'}
+    return <SampleKnob size="hd" id={id + key} label={gain ? 'd.smp.k.vol' : 'd.smp.k.pan'}
       position={() => (v() - lo) / (hi - lo)} display={() => gain ? dbText(v()) : panText(v())} zero={-lo / (hi - lo)}
       defaultPosition={-lo / (hi - lo)} op={x => put({ [key]: lo + x * (hi - lo) })} target={target} color={() => src().color} arc={gain ? undefined : 'var(--pan)'} />;
   };
+  /** The menu's length the clip plays now, if it is one of them. */
+  const fitted = () => LENGTHS.find(b => Math.abs(c().len - b) < 1e-6);
   const fit = (b: number) => {
     const n = fitClip(plain(c()), b, src()?.dur ?? 0); if (!n) return;
     commit([{ op: 'putClips', clips: [n] }], t('d.smp.fit.op'));
@@ -421,11 +431,21 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
       },
     }}
     fileInfo={seconds(c().offset).toFixed(2) + '–' + seconds(c().offset + c().len).toFixed(2) + ' / ' + src().dur.toFixed(2) + ' s · ' + fileFormat(src())}
-    header={<>
+    head={<>
+      {level('pan')}{level('gain')}
+      <SampleKnob size="hd" id={id + 'semi'} label="d.smp.k.pitch" title="d.smp.k.pitchTip" position={() => (semi() + CLIP_PITCH) / (2 * CLIP_PITCH)}
+        display={() => pitchText(semi(), 'st')} defaultPosition={0.5} zero={0.5}
+        op={v => pitch(Math.round((2 * v - 1) * CLIP_PITCH), fine())}
+        wheelOp={v => {
+          const delta = (2 * v - 1) * CLIP_PITCH - semi();
+          return pitch(semi() + Math.sign(delta) * Math.max(1, Math.round(Math.abs(delta))), fine());
+        }} menuTip="d.smp.noAutoPitch" />
       <InsertPicker value={c().insert != null && S.project.inserts.some(m => m.id === c().insert) ? c().insert! : null} master
         nullLabel={t('d.smp.likeTrack', { name: insName(S.project.inserts.find(m => m.id === trackInsert()) ?? S.project.inserts[0]) })}
         ops={insert => [put({ insert })]} free={{ name: src().name, color: src().color }}
         label={t('d.smp.routing')} wheelKey={id + 'route'} title={t('d.smp.mixer.tip', { track: S.project.tracks[c().track]?.name ?? '' })} />
+    </>}
+    tools={<>
       <button class="smallbtn" title={t('d.smp.pitchEd.tip')} onClick={() => { const cid = c().id; A.stopSamplePreview(); A.openPitchEditor(cid); }}>
         {t('d.smp.pitchEd')}{c().tune ? ' •' : ''}
       </button>
@@ -438,19 +458,9 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
       commit([put({ [k]: on })], t(key === 'reverse' ? 'b.sm.reverse' : 'b.sm.norm'));
       say(t(key === 'reverse' ? (on ? 'd.smp.rev.on' : 'd.smp.rev.off') : (on ? 'd.smp.norm.on' : 'd.smp.norm.off')));
     }}
-    pitch={<>
-      <SampleKnob id={id + 'semi'} label="d.smp.k.pitch" title="d.smp.k.pitchTip" position={() => (semi() + CLIP_PITCH) / (2 * CLIP_PITCH)}
-        display={() => pitchText(semi(), 'st')} defaultPosition={0.5} zero={0.5}
-        op={v => pitch(Math.round((2 * v - 1) * CLIP_PITCH), fine())}
-        wheelOp={v => {
-          const delta = (2 * v - 1) * CLIP_PITCH - semi();
-          return pitch(semi() + Math.sign(delta) * Math.max(1, Math.round(Math.abs(delta))), fine());
-        }} menuTip="d.smp.noAutoPitch" />
-      <SampleKnob id={id + 'fine'} label="d.smp.k.fine" title="d.smp.k.fineTip" position={() => (fine() + 100) / 200}
-        display={() => pitchText(fine(), 'ct')} defaultPosition={0.5} zero={0.5}
-        op={v => pitch(semi(), Math.round(v * 200 - 100))} menuTip="d.smp.noAutoPitch" />
-    </>}
-    level={<>{level('gain')}{level('pan')}</>}
+    pitch={<SampleKnob id={id + 'fine'} label="d.smp.k.fine" title="d.smp.k.fineTip" position={() => (fine() + 100) / 200}
+      display={() => pitchText(fine(), 'ct')} defaultPosition={0.5} zero={0.5}
+      op={v => pitch(semi(), Math.round(v * 200 - 100))} menuTip="d.smp.noAutoPitch" />}
     keys={{
       player: { play: (key, vel, on) => { if (!on) return undefined; setU('previewPath', null); return be().previewClipKey({ clipId: c().id, key, vel }); } },
       root: () => c().root ?? SAMPLE_ROOT,
@@ -476,12 +486,18 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
         </button>
       </div>
       <div class="smprow smpfit">
-        <span class="tag9">{t('d.smp.fit')}</span>
-        <div class="seg"><For each={FIT_BEATS}>{b => {
-          const allowed = () => !!fitClip(plain(c()), b, src()?.dur ?? 0);
-          return <button class={{ on: Math.abs(c().len - b) < 1e-6 }} disabled={!allowed()}
-            title={t(allowed() ? 'd.smp.fit.tip' : 'd.smp.fit.no', { len: fitLabel(b) })} onClick={() => fit(b)}>{fitLabel(b)}</button>;
-        }}</For></div>
+        <span class="tag9">{t('d.smp.len')}</span>
+        <button class="chip smplen" aria-haspopup="menu" title={t('d.smp.lenTip')} onClick={e => {
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          openMenu(r.left, r.bottom + 2, [{ t: 'title', label: t('d.smp.lenTitle', { bpm: Math.round(S.project.bpm) }) }, ...LENGTHS.map(b => {
+            const allowed = !!fitClip(plain(c()), b, src()?.dur ?? 0);
+            return { t: 'item' as const, label: fitLabel(b), kbd: (b * spb()).toFixed(2) + ' s', checked: fitted() === b, disabled: !allowed,
+              title: t(allowed ? 'd.smp.fit.tip' : 'd.smp.fit.no', { len: fitLabel(b) }), act: () => fit(b) };
+          })]);
+        }}>
+          <span>{fitted() ? fitLabel(fitted()!) : seconds(c().len).toFixed(2) + ' s'}</span>
+          <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
+        </button>
       </div>
     </>}
   />;
@@ -524,9 +540,9 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
       if (fadeValue(handle)) commit([put({ [fadeKey[handle]]: 0 })], t(FADE_LABELS[handle]));
     } else if (s().start !== 0 || s().end !== 1) commit([put({ start: 0, end: 1 })], t('b.sm.region'));
   };
-  const samplerKnob = (key: 'semi' | 'fine', unit: string) => {
+  const samplerKnob = (key: 'semi' | 'fine', unit: string, size?: KnobSize) => {
     const { min, max } = SAMPLER[key];
-    return <SampleKnob id={id + key} label={key === 'semi' ? 'd.smp.k.pitch' : 'd.smp.k.fine'}
+    return <SampleKnob size={size} id={id + key} label={key === 'semi' ? 'd.smp.k.pitch' : 'd.smp.k.fine'}
       title={key === 'semi' ? 'b.sm.pitchTitle' : 'b.sm.fineTitle'} position={() => (s()[key] - min) / (max - min)}
       display={() => pitchText(Math.round(s()[key]), unit)} defaultPosition={0.5} zero={0.5}
       op={v => put({ [key]: Math.round(min + v * (max - min)) })} />;
@@ -540,18 +556,16 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
     }}
     fileInfo={<Show when={src()}>{file => (file().dur * (s().end - s().start)).toFixed(2) + ' s · ' + fileFormat(file())}</Show>}
     fileAction={<button class="smallbtn" onClick={() => void replaceWithFile(c())} title={t('b.cw.changeSampleTitle')}>{t('b.cw.changeSampleBtn')}</button>}
-    header={<>
+    head={<ChannelHeadStrip channel={c} pitch={samplerKnob('semi', 'st', 'hd')} insert={
       <InsertPicker value={c().insert} nullLabel={t('b.cw.likeClipTrack')} ops={insert => [chanOp(c(), { insert })]} free={{ name: c().name, color: c().color }}
-        label={t('d.smp.routing')} wheelKey={id + 'route'} title={t('b.cw.mixerTip')} />
-      <PitchCorrectButton insert={() => chanHeardInsert(c())} />
-    </>}
+        label={t('d.smp.routing')} wheelKey={id + 'route'} title={t('b.cw.mixerTip')} />} />}
+    tools={<PitchCorrectButton insert={() => chanHeardInsert(c())} />}
     toggle={key => {
       const on = !s()[key];
       set({ [key]: on }, key === 'reverse' ? 'b.sm.reverse' : 'b.sm.norm',
         t(key === 'reverse' ? (on ? 'b.sm.reverseOn' : 'b.sm.reverseOff') : (on ? 'b.sm.normOn' : 'b.sm.normOff')));
     }}
-    pitch={<>{samplerKnob('semi', 'st')}{samplerKnob('fine', 'ct')}</>}
-    level={<ChannelLevelKnobs channel={c()} sample />}
+    pitch={samplerKnob('fine', 'ct')}
     fades={<FadeKnobs id={id} value={fadeValue} limit={fadeLimit} op={(k, v) => put({ [fadeKey[k]]: v })} title="b.sm.fadeTip" />}
     details={<>
       <div class="smprow">

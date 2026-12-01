@@ -30,15 +30,17 @@ export interface KnobProps {
   overridden?: () => boolean;
   /** Arc colour (defaults to the accent). */
   color?: string;
-  /** Size tier: `lg` 56 px for an effect's one or two main controls, `md` 38 px standard, `sm` 26 px trims. */
+  /** Size tier: `lg` 56 px for an effect's one or two main controls, `md` 38 px standard, `sm` 26 px trims,
+   *  `hd` a 20 px dial with its label and value beside it, for window headers. */
   size?: KnobSize;
 }
 
-export type KnobSize = 'lg' | 'md' | 'sm';
+export type KnobSize = 'lg' | 'md' | 'sm' | 'hd';
 const DIM: Record<KnobSize, { s: number; stroke: number; cap: number; ptr: number }> = {
   lg: { s: 56, stroke: 4, cap: 30, ptr: 10 },
   md: { s: 38, stroke: 3, cap: 19, ptr: 7 },
   sm: { s: 26, stroke: 2.5, cap: 12, ptr: 5 },
+  hd: { s: 20, stroke: 2.5, cap: 12, ptr: 5 },
 };
 
 /**

@@ -13,6 +13,7 @@ import { be } from '../api/backend';
 import { clamp, fmtPos, volText } from '../lib/format';
 import { EDGE_MAGNET_PX, edgeIndex, magnetEdge, magnetMove, snapFloor, snapRes, snapRound } from '../lib/snap';
 import * as A from '../state/actions';
+import { insertBoxClick, insertBoxDown, wheelInsert, type InsertChoice } from '../ui/InsertPicker';
 import { MuteSolo } from '../ui/MuteSolo';
 import { commit, Gesture, wheelEdit } from '../state/edit';
 import { peaksVersion } from '../state/peaks';
@@ -2035,18 +2036,17 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null }) {
   const stop = (e: Event) => e.stopPropagation();
   // tracks play into the master unless the user sends one to a mixer channel (lane menu); only then is it shown.
   // It sits beside the volume, so the name has the whole first row; a track too low for a second row keeps it up there.
-  // one click opens the route menu, a double-click shows that insert in the mixer instead (the menu
-  // waits for the second click: opened at once, it covered the button and swallowed the double-click)
-  let routeTimer = 0;
-  onCleanup(() => clearTimeout(routeTimer));
-  const routeClick = (e: MouseEvent) => {
-    if (routeTimer) { clearTimeout(routeTimer); routeTimer = 0; closeMenu(); showInsert(t().insert ?? 0); return; }
-    const x = e.clientX, y = e.clientY;
-    routeTimer = window.setTimeout(() => { routeTimer = 0; openRouteMenu(props.i, x, y); }, 250);
-  };
+  // the mixer box (the Channel Rack's and the channel windows'): click opens the route menu, a
+  // double-click shows that insert in the mixer, drag up / down or the wheel steps through the inserts
+  const routeChoice = (): InsertChoice => ({
+    value: t().insert ?? 0, master: true, label: tl('a.pl.routing'), wheelKey: 'trkroute' + props.i,
+    ops: id => { const op = A.trackOp(props.i, { insert: id ?? 0 }); return op ? [op] : []; },
+  });
+  const routeClick = insertBoxClick(routeChoice, r => openRouteMenu(props.i, r.left, r.bottom + 2));
   const route = () => (
     <Show when={routeIdx() > 0}>
-              <button class="mini route" title={tl('a.pl.routeTip', { out: 'Insert ' + routeIdx() })} onPointerDown={stop} onClick={routeClick}>{'Ins ' + routeIdx()}</button>
+              <button class="cins trk" title={tl('a.pl.routeTip', { out: routeIdx() + ' · ' + (S.project.inserts[routeIdx()]?.name ?? '') })} aria-label={tl('a.pl.routing') + ' ' + routeIdx()}
+                onPointerDown={insertBoxDown(routeChoice)} onClick={routeClick} onWheel={e => wheelInsert(routeChoice(), e)}>{routeIdx()}</button>
             </Show>
   );
   return (

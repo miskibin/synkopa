@@ -2,6 +2,7 @@
 // the sound — the synth, Synkopa Instruments or a hosted VST3 instrument (its editor and parameters) — plus level,
 // pan, root key, mixer routing and a keyboard to play it.
 import { Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import { captureOn, effect } from '../lib/reactive';
 import { VOL_UNITY, type AutoTarget, type Channel, type Id } from '../api/types';
 import { clamp, panText, volText } from '../lib/format';
@@ -9,12 +10,12 @@ import { t, type TranslationKey } from '../lib/i18n';
 import { noteName } from '../lib/pitch';
 import { autoDisplay, autoTweak, autoWheel, controlMenu, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
 import { commit } from '../state/edit';
-import { audition, chanById, chanOp } from '../state/pattern';
+import { audition, chanAudible, chanById, chanOp, channels, toggleChanMute, toggleChanSolo } from '../state/pattern';
 import { outerZ, setWin, win, type Win } from '../state/winOrder';
 import { docked, say, setU, tucked, U } from '../state/ui';
 import { showInsert } from '../state/mixView';
 import { channelIcon, InstIcon } from '../ui/instIcons';
-import { Knob } from '../ui/Knob';
+import { Knob, type KnobSize } from '../ui/Knob';
 import { PianoKeys } from '../ui/PianoKeys';
 import { InsertPicker } from '../ui/InsertPicker';
 import { moveWindow, PluginBody } from './FxWindow';
@@ -119,8 +120,9 @@ function Body(props: { w: Win; c: Channel }) {
         <span class="title">{c().name}</span>
         <span class="sub">{t(c().kind === 'synth' ? 'b.cw.kSynth' : c().kind === 'hybrid' ? 'b.cw.kHybrid' : c().kind === 'plugin' ? 'b.cw.kPlugin' : c().kind === 'musicbox' ? 'b.cw.kMusicBox' : 'b.cw.kKeys')}</span>
         <div style={{ flex: 1 }} />
-        <InsertPicker value={c().insert} nullLabel={t('b.cw.likeClipTrack')} ops={id => [chanOp(live(), { insert: id })]} label={t('b.pe.mixCh')} free={{ name: c().name, color: c().color }}
-          wheelKey={'cwroute' + props.c.id} title={t('b.cw.mixerTip')} />
+        <div class="winstrip"><ChannelHeadStrip channel={c} insert={
+          <InsertPicker value={c().insert} nullLabel={t('b.cw.likeClipTrack')} ops={id => [chanOp(live(), { insert: id })]} label={t('b.pe.mixCh')} free={{ name: c().name, color: c().color }}
+            wheelKey={'cwroute' + props.c.id} title={t('b.cw.mixerTip')} />} /></div>
         <button class="iconbtn" title={t('b.cw.previewTitle')} onClick={() => audition(c().id, undefined, 0.9, true)}>▶</button>
         <button class="closebtn" title={t('b.cw.close')} onClick={closeChannelWindow}>×</button>
       </div>
@@ -128,17 +130,12 @@ function Body(props: { w: Win; c: Channel }) {
       {/* on a screen too short for the whole window, the body scrolls under a title bar that stays put */}
       <div class="chbody">
       <PanelBoundary name={t('d.ui.pn.chan')}>
-        <Show when={c().kind === 'synth' || c().kind === 'hybrid'}><SynthPanel c={c()} side={<><ChannelLevelKnobs channel={c()} /><ChannelRootKnob channel={c()} /></>} /></Show>
+        <Show when={c().kind === 'synth' || c().kind === 'hybrid'}><SynthPanel c={c()} side={<ChannelRootKnob channel={c()} />} /></Show>
         <Show when={c().kind === 'keys' && c()}>{k => <KeysPanel c={k() as Extract<Channel, { kind: 'keys' }>} />}</Show>
         <Show when={c().kind === 'musicbox' && c()}>{k => <MusicBoxPanel c={k() as Extract<Channel, { kind: 'musicbox' }>} />}</Show>
         {/* keyed by the plugin class: a replaced instrument gets a fresh list, an edit elsewhere keeps its editor open */}
         <Show when={plugin()?.cid} keyed>
           {_cid => <PluginBody id={c().id} plugin={plugin()} instrument />}
-        </Show>
-        {/* Synkopa Instruments puts the channel's level and pan beside its own knobs */}
-        {/* the synth draws these in its own knob strip */}
-        <Show when={c().kind !== 'keys' && c().kind !== 'synth' && c().kind !== 'hybrid'}>
-          <div class="chknobs"><ChannelLevelKnobs channel={c()} /></div>
         </Show>
         <Show when={c().kind !== 'synth' && c().kind !== 'hybrid'}>
           <Show when={c().kind === 'keys'} fallback={
@@ -156,13 +153,43 @@ function Body(props: { w: Win; c: Channel }) {
   );
 }
 
-function ChannelKnob(props: { channel: Channel; lab: TranslationKey; undoLab: TranslationKey; position: () => number; text: () => string; patch: (v: number) => Partial<Channel>; def: number; zero?: number; target?: () => AutoTarget; color?: string }) {
+/** The channel's LED (FL), in its Channel Rack row and its window's header: lit = it plays. Click = on / off, Ctrl+click or right-click = solo. */
+export function ChannelLed(props: { channel: () => Channel }) {
+  const c = props.channel;
+  const audible = () => chanAudible(c(), channels());
+  return (
+    <button class={['rkled', { on: audible() }]} aria-pressed={audible() ? 'true' : 'false'} aria-label={t('b.pe.ledLabel', { name: c().name })}
+      title={t('b.pe.ledTitle', { state: t(audible() ? 'b.pe.ledActive' : 'b.pe.ledMuted') })}
+      onPointerDown={e => {
+        e.stopPropagation(); e.preventDefault();
+        if (e.button === 2 || (e.button === 0 && (e.ctrlKey || e.metaKey))) toggleChanSolo(c()); else if (e.button === 0) toggleChanMute(c());
+      }}
+      // Enter / Space on the focused LED (a pointer press already acted on pointerdown)
+      onClick={e => { if (e.detail === 0) { if (e.ctrlKey || e.metaKey) toggleChanSolo(c()); else toggleChanMute(c()); } }}
+      onContextMenu={e => { e.preventDefault(); e.stopPropagation(); }}><span /></button>
+  );
+}
+
+/**
+ * A channel window's header strip (FL's channel settings strip), the same for every kind of channel:
+ * the LED, pan, volume, then `pitch` where the channel has one, and the mixer box.
+ */
+export function ChannelHeadStrip(props: { channel: () => Channel; pitch?: JSX.Element; insert: JSX.Element }) {
+  return <>
+    <ChannelLed channel={props.channel} />
+    <ChannelLevelKnobs channel={props.channel()} head />
+    {props.pitch}
+    {props.insert}
+  </>;
+}
+
+function ChannelKnob(props: { channel: Channel; lab: TranslationKey; undoLab: TranslationKey; position: () => number; text: () => string; patch: (v: number) => Partial<Channel>; def: number; zero?: number; target?: () => AutoTarget; color?: string; size?: KnobSize }) {
   const { lab, undoLab, position, text, patch, def, zero, target } = props;
   let g: Tweak | null = null;
   const staticOps = (v: number) => [chanOp(props.channel, patch(v))];
   const reset = () => commit([chanOp(props.channel, patch(def))], t(undoLab));
   return (
-    <Knob key={'cw' + lab + props.channel.id} color={props.color} label={t(lab)} title={t('b.cw.knobTitle')} t={position} text={text}
+    <Knob key={'cw' + lab + props.channel.id} size={props.size} color={props.color} label={t(lab)} title={t('b.cw.knobTitle')} t={position} text={text}
       automated={() => !!target && isAutomated(target())}
       overridden={() => !!target && isOverridden(target())}
       onMenu={(x, y) => target ? paramMenu(x, y, target(), reset, props.channel.color) : controlMenu(x, y, props.channel.name + ' · ' + t(lab), reset, t('a.au.noRoot'))}
@@ -175,16 +202,18 @@ function ChannelKnob(props: { channel: Channel; lab: TranslationKey; undoLab: Tr
   );
 }
 
-export function ChannelLevelKnobs(props: { channel: Channel; sample?: boolean }) {
+/** Pan then volume (`head`: the header's small knobs, FL's order). */
+export function ChannelLevelKnobs(props: { channel: Channel; sample?: boolean; head?: boolean }) {
   const volT = () => ({ kind: 'chanVol' as const, id: props.channel.id });
   const panT = () => ({ kind: 'chanPan' as const, id: props.channel.id });
   const vol = () => autoDisplay(volT()) ?? props.channel.vol;
   const pan = () => autoDisplay(panT()) ?? props.channel.pan;
+  const size = props.head ? 'hd' as const : undefined;
   return <>
-    <ChannelKnob channel={props.channel} lab={props.sample ? 'd.smp.k.vol' : 'b.cw.vol'} undoLab="b.cw.volCh" position={vol} text={() => volText(vol())}
-      patch={t => ({ vol: Math.round(clamp(t, 0, 1) * 10000) / 10000 })} def={VOL_UNITY} target={volT} />
-    <ChannelKnob channel={props.channel} lab={props.sample ? 'd.smp.k.pan' : 'b.cw.pan'} undoLab="b.cw.panCh" position={() => (pan() + 1) / 2} text={() => panText(pan())}
+    <ChannelKnob channel={props.channel} size={size} lab={props.sample || props.head ? 'd.smp.k.pan' : 'b.cw.pan'} undoLab="b.cw.panCh" position={() => (pan() + 1) / 2} text={() => panText(pan())}
       patch={t => ({ pan: Math.round(clamp(t * 2 - 1, -1, 1) * 100) / 100 })} def={0.5} zero={0.5} target={panT} color="var(--pan)" />
+    <ChannelKnob channel={props.channel} size={size} lab={props.sample || props.head ? 'd.smp.k.vol' : 'b.cw.vol'} undoLab="b.cw.volCh" position={vol} text={() => volText(vol())}
+      patch={t => ({ vol: Math.round(clamp(t, 0, 1) * 10000) / 10000 })} def={VOL_UNITY} target={volT} />
   </>;
 }
 

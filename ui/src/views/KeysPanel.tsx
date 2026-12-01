@@ -22,7 +22,6 @@ import { commit } from '../state/edit';
 import { chanById, chanOp, setKeysArticulation, setKeysInstrument } from '../state/pattern';
 import { say } from '../state/ui';
 import { Knob } from '../ui/Knob';
-import { ChannelLevelKnobs } from './ChannelWindow';
 
 type KeysChannel = Extract<Channel, { kind: 'keys' }>;
 
@@ -304,10 +303,6 @@ export function KeysPanel(props: { c: KeysChannel }) {
                   {knob('noise')}
                 </Show>
               </div>
-            </div>
-            <div class="ksec">
-              <span class="ksec-lab">{t('b.kp.secChan')}</span>
-              <div class="ksec-row"><ChannelLevelKnobs channel={live()} /></div>
             </div>
           </div>
           <Show when={cur()}>
