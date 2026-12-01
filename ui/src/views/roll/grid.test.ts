@@ -325,14 +325,14 @@ describe('Shift-draw on empty grid (Draw tool, FL)', () => {
     expect(c.live).toHaveLength(1);
   });
 
-  it('Alt draws the length free of the grid, floored at a 1/32', () => {
+  it('Alt draws the length free of the grid, floored at a 1/64', () => {
     const c = makeCtx([]);
     down(c, 0, at(4.4, 60), { shift: true, alt: true });
     expect(c.live[0].step).toBeCloseTo(4.40625, 6); // the free start, like a plain Alt create
     c.drag()?.move(mv(c, at(6.7, 60), { alt: true }));
     expect(c.live[0].len).toBeCloseTo(2.28125, 6); // snapStep(6.7, 0) − snapStep(4.4, 0)
     c.drag()?.move(mv(c, at(4.1, 60), { alt: true }));
-    expect(c.live[0].len).toBeCloseTo(0.25, 6); // never below a 1/32, the free floor
+    expect(c.live[0].len).toBeCloseTo(0.25, 6); // never below a 1/64, the free floor
     c.drag()?.up(mv(c, at(4.1, 60), { alt: true }));
   });
 
