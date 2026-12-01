@@ -19,7 +19,7 @@ import { MASTER_TARGETS } from '../lib/master';
 import { acceptReply, commit, endWheelGestures, enqueue, inGesture, projectRevision, resync } from './edit';
 import { flushNotebook } from './notebook';
 import { clearPeaks } from './peaks';
-import { modePattern, openRack, patMode, setPatMode, stopPreview, togglePreview } from './pattern';
+import { forgetAuditioned, modePattern, openRack, patMode, setPatMode, stopPreview, togglePreview } from './pattern';
 import { allocId, findFx, insName, plain, S, setTransport } from './store';
 import { say, setU, tucked, U, type SampleTarget } from './ui';
 import { notify } from './notice';
@@ -431,6 +431,7 @@ function rememberProjView(path: string) {
 }
 function afterProjectLoad() {
   clearPeaks();
+  forgetAuditioned();
   newProjectIdentity();
   // an armed learn belonged to the previous project. Its bindings got their pickup anchors
   // when the state landed (the engine's `replacedAt` moved, so `install` armed every one —

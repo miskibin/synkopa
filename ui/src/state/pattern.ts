@@ -647,6 +647,8 @@ let loadSeq = 0;
  * next load, in that load's undo step. A source the user imported, recorded or placed is never here.
  */
 const auditioned = new Set<Id>();
+/** A project was opened or created: ids are per project, so last project's auditions mean nothing here. */
+export function forgetAuditioned() { auditioned.clear(); }
 /** Whether anything in the project plays source `id`: an audio clip, a sampler, a comp's take, a tune reference. */
 export function sourceInUse(p: Pick<Project, 'clips' | 'channels' | 'comps'>, id: Id): boolean {
   return p.clips.some(c => (c.kind === 'audio' && c.ref === id) || (!!c.tune?.reference && !c.tune.reference.melody && c.tune.reference.source === id))

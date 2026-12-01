@@ -156,8 +156,8 @@ jobs:
           artifact-configuration-slug: app
           github-artifact-id: ${{ steps.unsigned-app.outputs.artifact-id }}
           wait-for-completion: true
-          # time for an approver to click Approve
-          wait-for-completion-timeout-in-seconds: 21600
+          # time for an approver to click Approve; both waits and the build must fit in the 6 h job limit
+          wait-for-completion-timeout-in-seconds: 7200
           output-artifact-directory: signed-app
           parameters: |
             version: ${{ toJSON(steps.version.outputs.version) }}
@@ -169,8 +169,11 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           Copy-Item signed-app/wave-app.exe target/release/wave-app.exe -Force
+          # --no-binary-patching: the bundler would otherwise write the bundle type into the exe
+          # before packing it, breaking the SignPath signature of the app people install (the
+          # updater then reads the plain windows-x86_64 entry, which latest.json carries too)
           Push-Location app
-          npx --yes @tauri-apps/cli@2 bundle --ci --bundles nsis --config tauri.release.conf.json --features ${{ matrix.features }}
+          npx --yes @tauri-apps/cli@2 bundle --ci --no-binary-patching --bundles nsis --config tauri.release.conf.json --features ${{ matrix.features }}
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Pop-Location
           $setup = "target/release/bundle/nsis/Synkopa_${{ steps.version.outputs.version }}_x64-setup.exe"
@@ -195,7 +198,7 @@ jobs:
           artifact-configuration-slug: installer
           github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
           wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 21600
+          wait-for-completion-timeout-in-seconds: 7200
           output-artifact-directory: signed-installer
           parameters: |
             version: ${{ toJSON(steps.version.outputs.version) }}

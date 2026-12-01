@@ -15,7 +15,7 @@ release workflow builds Windows with `tauri-action` exactly as before, unsigned.
 
 1. `tauri build --no-bundle` builds `target/release/wave-app.exe`.
 2. The exe is uploaded as the workflow artifact `unsigned-app` and sent to SignPath
-   (artifact configuration `app`). The job waits, for up to 6 hours, until an approver
+   (artifact configuration `app`). The job waits, for up to 2 hours, until an approver
    approves the request in SignPath; then it downloads the signed exe.
 3. `tauri bundle --bundles nsis` builds the installer around the signed exe.
 4. The installer goes through SignPath the same way (artifact configuration `installer`).
@@ -51,7 +51,7 @@ If a slug differs, change it in `release.yml` (`project-slug`, `signing-policy-s
 
 ## When something fails
 
-* **The job timed out waiting:** nobody approved within 6 hours. Re-run the job and approve.
+* **The job timed out waiting:** nobody approved within 2 hours (each wait is capped so both fit in GitHub's 6-hour job limit). Re-run the job and approve.
 * **SignPath rejected the request:** its page (linked from the job log) says which rule failed,
   for example a product name or version that does not match the artifact configuration.
 * **To publish unsigned in an emergency:** delete the `SIGNPATH_ORGANIZATION_ID` variable and
