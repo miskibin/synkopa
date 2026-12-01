@@ -2359,8 +2359,8 @@ button.chip { color: var(--fg); }
 @media (prefers-reduced-motion: reduce) { .ccharn .dot { animation: none; } }
 
 /* a channel's Functions page (FL's Miscellaneous settings) */
-.fnpage { display: grid; grid-template-columns: 92px 1fr; align-items: center; row-gap: 10px; column-gap: 10px; padding: 12px 14px 6px; }
-.fnpage .fnl { color: var(--fg4); font: 600 11px var(--sans); }
+.fnpage { display: grid; grid-template-columns: 92px 1fr; align-items: start; row-gap: 10px; column-gap: 10px; padding: 12px 14px 6px; }
+.fnpage .fnl { color: var(--fg4); font: 600 11px var(--sans); line-height: 26px; }
 .fnrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .fnsub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .fnsub.dis, .fnknob.dis, .modknobs.dis, .seg.dis { opacity: .4; }
