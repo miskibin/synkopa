@@ -131,7 +131,10 @@ impl Engine {
             let mut takes = comp_audio(sources, &project.comps);
             takes.extend(sample_audio(sources, &project.channels));
             let bpm = project.bpm;
-            let tl = build_timeline(project, &mut |clip| sources.clip_play(clip, stale, bpm), &takes, &audition, keys, &*auto_overrides);
+            let mut tl =
+                build_timeline(project, &mut |clip| sources.clip_play(clip, stale, bpm), &takes, &audition, keys, &*auto_overrides);
+            sources.prune_last_renders(&project.clips);
+            mark_swaps(&mut tl, &mut c.sent_clip_audio);
             send(c, Cmd::Timeline(Box::new(tl)));
         }
         if d.timeline || d.mixer || d.params {
@@ -743,6 +746,24 @@ pub(crate) fn audio_joins(p: &Project) -> HashMap<Id, (bool, bool)> {
     out
 }
 
+/// Marks the audio clips of `tl` whose audio differs from what the previous live timeline
+/// played (`sent`: clip id → audio and rate, updated here): the audio thread crossfades from the
+/// old to the new (`ClipRt::swap`), so a finished stretch or warp render replaces the audio
+/// without a click.
+fn mark_swaps(tl: &mut Timeline, sent: &mut HashMap<Id, (Arc<Audio>, f64)>) {
+    let mut now = HashMap::with_capacity(sent.len());
+    for c in tl.clips.iter_mut() {
+        let ClipSrc::Audio(a) = &c.src else { continue };
+        if let Some((old, rate)) = sent.get(&c.id) {
+            if !Arc::ptr_eq(old, a) || *rate != c.rate {
+                c.swap = Some(crate::rt::ClipSwap { audio: old.clone(), rate: *rate, done: 0 });
+            }
+        }
+        now.insert(c.id, (a.clone(), c.rate));
+    }
+    *sent = now;
+}
+
 pub(crate) fn build_timeline(
     p: &Project,
     audio: &mut ClipAudioFn<'_>,
@@ -811,6 +832,7 @@ pub(crate) fn build_timeline(
             src,
             gain0: c.gain,
             pan0: c.pan,
+            swap: None,
         });
     }
     clips.sort_by(|a, b| a.start.total_cmp(&b.start));

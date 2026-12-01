@@ -79,7 +79,11 @@ opposite edge stays). Other clip kinds cannot be stretched (`putClips` rejects i
 By default the pitch is kept: `SourceStore` renders the stretch offline with Signalsmith
 Stretch (`crates/stretch`, vendored C++, MIT) on a background thread (`wave-stretch`), caches
 it by (source, pre-stretch audio, `s`) within 1 GiB (least recently played dropped first) and
-rebuilds the timeline when it lands. Until then — and if the render fails — the clip plays
+rebuilds the timeline when it lands. A clip that already played a render of the same source,
+ratio and pitch (only its warp map or pitch edits changed) keeps playing that render meanwhile
+(`Stretcher::last`); and whenever a live clip's audio is replaced, the new timeline carries the
+old one as `ClipRt::swap` and the audio thread crossfades over `SWAP_XFADE_S` (30 ms; the old
+`Arc` leaves with the timeline, never freed on the audio thread). Otherwise, until then — and if the render fails — the clip plays
 resampled (`ClipRt::rate = 1/s`, pitch follows speed), and the state's `stretching` /
 `stretchErrors` name it so the Playlist can show it. A drag never queues renders (the stretch
 is rendered once, on release). Offline bounces render missing stretches themselves, outside

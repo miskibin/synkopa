@@ -15,6 +15,23 @@ use crate::sources::Audio;
 /// point inside the clip changes the reading speed without ever stepping the position.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn mix_audio_clip(c: &ClipRt, a: &Audio, b0: f64, bps: f64, spb: f64, sec0: f64, out_l: &mut [f32], out_r: &mut [f32]) {
+    mix_audio_clip_at(c, a, c.rate, b0, bps, spb, sec0, out_l, out_r)
+}
+
+/// [`mix_audio_clip`] reading `a` at `rate` source seconds per clip second instead of the
+/// clip's own (the audio it played before a new render arrived, see [`crate::rt::ClipSwap`]).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn mix_audio_clip_at(
+    c: &ClipRt,
+    a: &Audio,
+    rate: f64,
+    b0: f64,
+    bps: f64,
+    spb: f64,
+    sec0: f64,
+    out_l: &mut [f32],
+    out_r: &mut [f32],
+) {
     let n = out_l.len().min(out_r.len());
     // samples of this block inside the clip: start <= beat < end (the same per-sample test
     // as always, so the edges land on the same samples)
@@ -76,12 +93,12 @@ pub(crate) fn mix_audio_clip(c: &ClipRt, a: &Audio, b0: f64, bps: f64, spb: f64,
     let fsr = a.sr as f64;
     // `rate` is exactly 1 unless the clip is resampled, so unstretched clips read the same
     // positions (and keep the on-grid fast path) as before it existed
-    let step = bps * spb * fsr * c.rate;
+    let step = bps * spb * fsr * rate;
     // the source position at the block start is the time already spent of the clip (`sec0`,
     // offset and integral): a tempo point inside the clip slows or speeds the reading but
     // must not step the position back. Within the block the advance stays at the block's
     // rate, like every per-block conversion.
-    let src_at = |i: usize| (sec0 + i as f64 * bps * spb) * fsr * c.rate;
+    let src_at = |i: usize| (sec0 + i as f64 * bps * spb) * fsr * rate;
 
     if glide {
         // automated: every sample its own gain and pan (the fades on top)
@@ -267,6 +284,7 @@ mod tests {
             src: ClipSrc::Audio(a.clone()),
             gain0: -24.0,
             pan0: 0.0,
+            swap: None,
         };
         let (mut l, mut r) = (vec![0f32; 512], vec![0f32; 512]);
         mix_audio_clip(&c, &a, 0.5, bps, spb, (c.offset + 0.5 - c.start) * spb, &mut l, &mut r);
@@ -322,6 +340,7 @@ mod tests {
                     src: ClipSrc::Audio(a.clone()),
                     gain0: 0.0,
                     pan0: 0.0,
+                    swap: None,
                 };
                 (c.gain0, c.pan0) = (c.gain, c.pan);
                 // a third of the clips resampled (stretched by 0.25..4 without keeping pitch)
@@ -371,6 +390,7 @@ mod tests {
                 src: ClipSrc::Audio(a.clone()),
                 gain0: -3.0,
                 pan0: 0.2,
+                swap: None,
             };
             let (mut l, mut r) = (vec![0f32; 512], vec![0f32; 512]);
             let reps = 20000;

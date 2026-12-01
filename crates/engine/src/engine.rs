@@ -432,6 +432,9 @@ pub(crate) struct Core {
     sent_params: HashMap<Id, (Option<ParamBlock>, f32)>,
     /// Warp maps the audio thread has, by effect id (a change is sent as `Cmd::FxData`).
     sent_maps: HashMap<Id, crate::model::WarpMaps>,
+    /// Audio clip id → the audio (and read rate) the live timeline last sent plays, to
+    /// crossfade a clip whose audio is replaced (see `graph::mark_swaps`).
+    sent_clip_audio: HashMap<Id, (Arc<crate::sources::Audio>, f64)>,
     fx_errors: HashMap<Id, String>,
     /// Latency each live hosted plugin reported, by effect id (plugin delay compensation).
     plugin_lat: HashMap<Id, usize>,
@@ -620,6 +623,7 @@ impl Engine {
                 live_fx: HashMap::new(),
                 sent_params: HashMap::new(),
                 sent_maps: HashMap::new(),
+                sent_clip_audio: HashMap::new(),
                 fx_errors: HashMap::new(),
                 plugin_lat: HashMap::new(),
                 plugin_gen: 0,
@@ -759,6 +763,7 @@ impl Engine {
         c.plugin_lat.clear();
         c.sent_params.clear();
         c.sent_maps.clear();
+        c.sent_clip_audio.clear();
         c.synths.clear();
         self.forget_plugs(&mut c);
         // the old stream is gone: keep what it captured instead of orphaning the take
