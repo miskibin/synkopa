@@ -250,6 +250,12 @@ impl StretchJob {
     }
 }
 
+/// Whether a render under key `a` plays at the timing and pitch of one under `b`: the same
+/// source, render ratio and transposition (the warp map or the pitch edits may differ).
+fn same_render_shape(a: &StretchKey, b: &StretchKey) -> bool {
+    a.0 == b.0 && a.2 == b.2 && a.3 == b.3
+}
+
 fn stretch_key(c: &crate::model::Clip, ident: u64) -> StretchKey {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -279,6 +285,10 @@ struct Stretcher {
     failed: HashMap<StretchKey, String>,
     /// clip id → the stretch it last asked for and did not have
     waiting: HashMap<u64, StretchKey>,
+    /// clip id → the last render it played (its key and audio): while a new render of the
+    /// same source, ratio and pitch is on its way (a warp marker moved), the clip plays this
+    /// one, like Nota, instead of the resampled stand-in that sounds different.
+    last: HashMap<u64, (StretchKey, Arc<Audio>)>,
     jobs: Option<std::sync::mpsc::Sender<StretchJob>>,
     done: Option<std::sync::mpsc::Receiver<StretchDone>>,
 }
@@ -742,11 +752,21 @@ impl SourceStore {
         let key = stretch_key(c, ident);
         if let Some(a) = self.stretch.get(&key) {
             self.stretch.waiting.remove(&c.id);
+            self.stretch.last.insert(c.id, (key, a.clone()));
             return Some((a, c.rendered_rate()));
         }
         self.stretch.waiting.insert(c.id, key);
-        if !allow_stale && !self.stretch.pending.contains(&key) && !self.stretch.failed.contains_key(&key) {
+        let failed = self.stretch.failed.contains_key(&key);
+        if !allow_stale && !self.stretch.pending.contains(&key) && !failed {
             self.stretch.submit(StretchJob::of(c, ident, pre.clone()));
+        }
+        // the previous render, while it reads at the same rate and pitch: a moved warp marker or
+        // an edited pitch curve shifts a few moments of it, a resampled stand-in all of it
+        if !failed {
+            if let Some((k, a)) = self.stretch.last.get(&c.id).filter(|(k, _)| same_render_shape(k, &key)) {
+                debug_assert!(*k != key);
+                return Some((a.clone(), c.rendered_rate()));
+            }
         }
         Some((pre, rate))
     }
@@ -827,6 +847,15 @@ impl SourceStore {
             self.put_stretch(k, r);
         }
         any
+    }
+
+    /// Forgets the last renders of clips that are gone or no longer stretched.
+    pub fn prune_last_renders(&mut self, clips: &[crate::model::Clip]) {
+        if self.stretch.last.is_empty() {
+            return;
+        }
+        let live: std::collections::HashSet<u64> = clips.iter().filter(|c| c.needs_stretch()).map(|c| c.id).collect();
+        self.stretch.last.retain(|id, _| live.contains(id));
     }
 
     /// Clips whose time-stretch is being rendered (they play resampled meanwhile), and
