@@ -10,6 +10,8 @@ import { applyAudioConfig, audioApplyError, audioBusy, audioStatus, audioTabRequ
 import { DEFAULT_FIXED_VELOCITY, keyName, midiFlash, midiFollow, midiStatus, selectMidiDevice, setMidiFollow, setMidiTarget, setMidiVelocity } from '../state/midi';
 import { S } from '../state/store';
 import { say, setU, U } from '../state/ui';
+import './Settings.css';
+import { Icon, ICONS } from '../ui/icons';
 import { Segmented } from '../ui/Knob';
 import { prefs, resetPrefs, setPref, UI_SCALES } from '../state/prefs';
 import { RACK_SPACINGS, type RackSpacing } from '../state/pattern';
@@ -234,6 +236,8 @@ const AUTOSAVE = [0, 1, 2, 5, 10];
 const RACK_SPACING_KEYS = Object.keys(RACK_SPACINGS) as RackSpacing[];
 
 function GeneralSection() {
+  let language: HTMLSelectElement | undefined;
+  let autosave: HTMLSelectElement | undefined;
   // off until the saved choice arrives; a failed save puts the switch back
   const [noCert, setNoCert] = createSignal(false);
   onMount(() => { be().netIgnoreCertErrors().then(setNoCert).catch(() => {}); });
@@ -245,30 +249,35 @@ function GeneralSection() {
     <>
       <div class="form">
         <Row label={t('settings.language')}>
-          <Segmented options={[t('settings.english'), t('settings.polish')]} value={() => prefs().lang === 'pl' ? 1 : 0}
-            pick={i => setPref('lang', i === 1 ? 'pl' : 'en')} />
+          <select class="sel setchoice" aria-label={t('settings.language')} ref={language}
+            value={kept(language, prefs().lang)} onChange={e => setPref('lang', e.currentTarget.value === 'pl' ? 'pl' : 'en')}>
+            <option value="en">{t('settings.english')}</option>
+            <option value="pl">{t('settings.polish')}</option>
+          </select>
         </Row>
       </div>
-      <div class="sechd">{t('d.set.sec.project')}</div>
+      <h3 class="sechd setsection"><Icon d="M3 7V5h6l2 2h10v12H3z" size={16} sw={1.7} />{t('d.set.sec.project')}</h3>
       <div class="form">
         <Row label={t('d.set.autosave')} desc={t('d.set.autosave.tip')}>
-          <Segmented options={AUTOSAVE.map(m => (m ? t('d.set.min', { n: m }) : t('d.set.off')))} value={() => AUTOSAVE.indexOf(prefs().autosaveMin)}
-            pick={i => setPref('autosaveMin', AUTOSAVE[i])} />
+          <select class="sel setchoice" aria-label={t('d.set.autosave')} ref={autosave}
+            value={kept(autosave, String(prefs().autosaveMin))} onChange={e => setPref('autosaveMin', Number(e.currentTarget.value))}>
+            <For each={AUTOSAVE}>{m => <option value={String(m)}>{m ? t('d.set.min', { n: m }) : t('d.set.off')}</option>}</For>
+          </select>
         </Row>
       </div>
-      <div class="sechd">{t('d.set.sec.edit')}</div>
+      <h3 class="sechd setsection"><Icon d={ICONS.draw} size={16} sw={1.7} />{t('d.set.sec.edit')}</h3>
       <div class="form">
         <Row label={t('d.set.audition')} desc={t('d.set.audition.tip')}><OnOff label={t('d.set.audition')} on={() => prefs().noteAudition} set={v => setPref('noteAudition', v)} /></Row>
         <Row label={t('d.set.mixAssist')} desc={t('d.set.mixAssist.tip')}><OnOff label={t('d.set.mixAssist')} on={() => prefs().mixAssistant} set={v => setPref('mixAssistant', v)} /></Row>
         <Row label={t('d.set.hints')} desc={t('d.set.hints.tip')}><OnOff label={t('d.set.hints')} on={() => prefs().hints} set={v => setPref('hints', v)} /></Row>
         <Row label={t('d.set.askBtn')} desc={t('d.set.askBtn.tip')}><OnOff label={t('d.set.askBtn')} on={() => prefs().askButton} set={v => setPref('askButton', v)} /></Row>
       </div>
-      <div class="sechd">{t('d.set.sec.rec')}</div>
+      <h3 class="sechd setsection"><Icon d="M9 10V6a3 3 0 0 1 6 0v4a3 3 0 0 1-6 0z M6 10a6 6 0 0 0 12 0 M12 16v4 M9 20h6" size={16} sw={1.7} />{t('d.set.sec.rec')}</h3>
       <div class="form">
         <Row label={t('d.set.metro')}><OnOff label={t('d.set.metro')} on={() => S.transport.metro} set={v => void A.setTransportFlag('metro', v)} /></Row>
         <Row label={t('d.set.countin')} desc={t('d.set.countin.tip')}><OnOff label={t('d.set.countin')} on={() => S.transport.countIn} set={v => void A.setTransportFlag('countIn', v)} /></Row>
       </div>
-      <div class="sechd">{t('d.set.sec.net')}</div>
+      <h3 class="sechd setsection"><Icon d="M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0 M3 12h18 M12 3c-4 5-4 13 0 18 4-5 4-13 0-18z" size={16} sw={1.7} />{t('d.set.sec.net')}</h3>
       <div class="form">
         <Row label={t('d.set.nocert')} desc={t('d.set.nocert.tip')}><OnOff label={t('d.set.nocert')} on={noCert} set={pickNoCert} /></Row>
       </div>
