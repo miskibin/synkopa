@@ -1015,7 +1015,8 @@ fn a_split_clip_keeps_reading_where_it_did() {
     let mut right = whole.clone();
     right.id = e.project().next_id;
     right.start = 12.0;
-    right.len = 4.0;
+    // to where the whole clip ends: a half cut short of the file's end would fade out there
+    right.len = whole.len - 12.0;
     right.offset = 12.0;
     e.apply(&[Op::PutClips { clips: vec![left, right] }], false, None).unwrap();
     let split = e.render(0.0, 16.0, 0.0, sr).unwrap();

@@ -504,8 +504,32 @@ impl Engine {
         let i1 = (i1 + 2).min(audio.frames);
         let g = crate::dsp::db_to_gain(clip.gain);
         let content = audio.content();
-        let l: Vec<f32> = (i0..i1).map(|i| content[2 * i] * g).collect();
-        let r: Vec<f32> = (i0..i1).map(|i| content[2 * i + 1] * g).collect();
+        let mut l: Vec<f32> = (i0..i1).map(|i| content[2 * i] * g).collect();
+        let mut r: Vec<f32> = (i0..i1).map(|i| content[2 * i + 1] * g).collect();
+        // the declick the clip's exposed edges got while it played (`graph::declick_exposed_edges`)
+        // goes into the file: its edges become the file's own, which playback leaves sharp
+        let margin = 0.001 * sr as f64;
+        let ramp = (super::graph::DECLICK_S as f64 * sr as f64) as usize;
+        let end = ((b * sr as f64) as usize).clamp(i0, audio.frames) - i0;
+        if pos > margin && clip.fade_in < super::graph::DECLICK_S {
+            for k in 0..ramp.min(l.len()) {
+                let w = k as f32 / ramp as f32;
+                l[k] *= w;
+                r[k] *= w;
+            }
+        }
+        if b * (sr as f64) < audio.frames as f64 - margin && clip.fade_out < super::graph::DECLICK_S {
+            for k in 0..ramp.min(end) {
+                // the last frame plays a frame before the clip's end: the live fade is not at 0 yet
+                let w = (k + 1) as f32 / ramp as f32;
+                l[end - 1 - k] *= w;
+                r[end - 1 - k] *= w;
+            }
+            for i in end..l.len() {
+                l[i] = 0.0;
+                r[i] = 0.0;
+            }
+        }
         let (yl, yr) = crate::autovocal::render_stereo(FxKind::Rider, params, &l, &r, sr as f32);
         let data: Vec<f32> = yl.iter().zip(&yr).flat_map(|(a, b)| [*a, *b]).collect();
         let spb = 60.0 / bpm;

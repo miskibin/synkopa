@@ -663,6 +663,70 @@ pub(crate) fn build_graph(
 /// What an audio clip plays and the rate it reads it at (`SourceStore::clip_play`).
 type ClipAudioFn<'a> = dyn FnMut(&Clip) -> Option<(Arc<Audio>, f64)> + 'a;
 
+/// Shortest fade at an exposed edge of an audio clip (Nota writes 4 ms at a split; FL Studio
+/// declicks every audio clip edge): long enough that a cut through a waveform does not click,
+/// short enough that a drum hit cut at its start keeps its attack.
+pub const DECLICK_S: f32 = 0.004;
+
+/// Gives every exposed edge of an audio clip at least a [`DECLICK_S`] fade, in the timeline
+/// only (the project's fades are not changed). An edge is exposed when it cuts into the audio —
+/// the clip starts more than 1 ms into the file or ends more than 1 ms before its end — and no clip carries
+/// the audio on from there: the next clip on the track starting exactly at that edge, playing
+/// the same source from the same origin at the same rate. So a split clip whose halves stay
+/// side by side plays exactly as before the split, and a half moved away fades in and out.
+fn declick_exposed_edges(p: &Project, clips: &mut [ClipRt]) {
+    const EPS: f64 = 1e-6;
+    let tempo = p.tempo_map();
+    // (clip index, model clip) of the audio clips, by track and start
+    let by_id: HashMap<Id, &Clip> = p.clips.iter().filter(|m| m.kind == ClipKind::Audio).map(|m| (m.id, m)).collect();
+    let mut audio: Vec<(usize, &Clip)> = clips
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| matches!(c.src, ClipSrc::Audio(_)))
+        .filter_map(|(i, c)| by_id.get(&c.id).map(|m| (i, *m)))
+        .collect();
+    audio.sort_by(|a, b| a.1.track.cmp(&b.1.track).then(a.1.start.total_cmp(&b.1.start)));
+    // `b` plays the audio on where `a` stops: no edge between them
+    let continues = |a: &Clip, b: &Clip| {
+        a.track == b.track
+            && a.source == b.source
+            && (b.start - (a.start + a.len)).abs() < EPS
+            && ((b.start - b.offset) - (a.start - a.offset)).abs() < EPS
+            && a.stretch == b.stretch
+            && a.resample == b.resample
+            && a.pitch == b.pitch
+            && a.rev == b.rev
+            && a.warp == b.warp
+            && a.tune.is_none()
+            && b.tune.is_none()
+    };
+    let mut joined_in = vec![false; clips.len()];
+    let mut joined_out = vec![false; clips.len()];
+    for w in audio.windows(2) {
+        if continues(w[0].1, w[1].1) {
+            joined_out[w[0].0] = true;
+            joined_in[w[1].0] = true;
+        }
+    }
+    for (i, c) in clips.iter_mut().enumerate() {
+        let ClipSrc::Audio(a) = &c.src else { continue };
+        let frames = a.frames as f64;
+        let sr = f64::from(a.sr);
+        // source frame read at beat `x`, as the mixer reads it (offset, tempo map and rate)
+        let origin = c.start - c.offset;
+        let frame_at = |x: f64| tempo.seconds_between(origin, x) * c.rate * sr;
+        // within a millisecond of the file's edge counts as the edge (a flattened comp keeps
+        // two guard frames past its clip; a trim that fine leaves nothing audible to cut)
+        let margin = 0.001 * sr;
+        if !joined_in[i] && frame_at(c.start) > margin {
+            c.fade_in = c.fade_in.max(DECLICK_S);
+        }
+        if !joined_out[i] && frame_at(c.end) < frames - margin {
+            c.fade_out = c.fade_out.max(DECLICK_S);
+        }
+    }
+}
+
 pub(crate) fn build_timeline(
     p: &Project,
     audio: &mut ClipAudioFn<'_>,
@@ -734,6 +798,7 @@ pub(crate) fn build_timeline(
         });
     }
     clips.sort_by(|a, b| a.start.total_cmp(&b.start));
+    declick_exposed_edges(p, &mut clips);
     // clip targets point at the sorted list (a muted clip is not in it: its automation rests)
     for a in autos.iter_mut() {
         if let TargetRt::ClipGain(k) | TargetRt::ClipPan(k) = &mut a.target {
