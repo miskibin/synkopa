@@ -34,7 +34,9 @@ export function editDistance(a: string, b: string, max: number): number {
 
 /**
  * Whether typed word `w` (folded) is a typo of a word of `text` (folded): within its budget of the
- * whole word, or of the word's start as long as `w` (still typing: "kompr" of "kompresor").
+ * whole word, or of a start of the word (still typing: "komrp" of "kompresor"). A start may be
+ * shorter or longer than `w` by up to the budget, so an extra or a missing letter in a half-typed
+ * word ("coomp" of "compressor") still counts.
  */
 export function typoOf(w: string, text: string): boolean {
   const max = typoBudget(w.length);
@@ -42,7 +44,9 @@ export function typoOf(w: string, text: string): boolean {
   for (const t of text.split(/[^a-z0-9]+/)) {
     if (!t) continue;
     if (editDistance(w, t, max) <= max) return true;
-    if (t.length > w.length && editDistance(w, t.slice(0, w.length), max) <= max) return true;
+    for (let n = Math.max(1, w.length - max); n <= Math.min(t.length - 1, w.length + max); n++) {
+      if (editDistance(w, t.slice(0, n), max) <= max) return true;
+    }
   }
   return false;
 }

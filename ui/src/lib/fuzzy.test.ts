@@ -14,6 +14,10 @@ describe('typo-tolerant search words', () => {
     expect(typoOf('compresr', fold('Compressor'))).toBe(true);
     expect(typoOf('komrp', fold('kompresor'))).toBe(true); // still typing, letters swapped
     expect(typoOf('dlay', fold('Delay echo'))).toBe(true);
+    // a letter too many or too few in a half-typed word
+    expect(typoOf('coomp', fold('Compressor'))).toBe(true);
+    expect(typoOf('compresr', fold('Compressor'))).toBe(true);
+    expect(typoOf('cmpre', fold('Compressor'))).toBe(true);
   });
   it('does not fuzz short words, and keeps unrelated words apart', () => {
     expect(typoOf('eq', 'eg')).toBe(false);
