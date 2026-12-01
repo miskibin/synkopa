@@ -55,6 +55,66 @@ shown in the app after an update and is published as the release notes (see
   envelope wins. The parameter's menu shows the bound CC number with a **Remove MIDI link**
   item. See the guide's MIDI page.
 
+- **Export tail that ends when the sound does.** The export dialog's **Tail** is now **Cut**,
+  **Auto** or **Wrap** (FL Studio's Cut, Leave and Wrap remainder). **Auto**, the new default,
+  keeps rendering after the end until the last reverb or delay has died away, then stops on
+  the last audible sample, up to 30 seconds; stems each ring out as long as they are audible.
+  `synkopa render --tail auto` does the same from the command line.
+- **Sampler from a clip plays exactly what the clip plays.** **Add as sampler channel** on an
+  audio clip, or dragging the clip onto the Channel Rack, makes a sampler of the part of the
+  recording the clip plays, with its pitch, stretch, warp markers, reverse, fades and level,
+  instead of the whole file. One undo step.
+- **Middle-click a sample into a Sampler (FL Studio).** In the Browser, middle-click a sample
+  to load it into the open Sampler window, else into the selected Sampler channel; the
+  channel keeps its root key, envelope and routing. Library rows also get **Send to selected
+  sampler**. Samples you only auditioned this way leave the project again when the next one
+  replaces them.
+- **Shift+drag draws a note to length (FL Studio).** In the Piano roll, Shift+drag on empty
+  grid draws a new note whose end follows the pointer; the length becomes the one the next
+  click writes. **Ctrl+Shift+drag** now adds a box to the selection.
+- **New channels get their own mixer insert (option).** Turn on **Settings → Editing → Route
+  new channels to a free mixer insert** and every new channel (sampler, synth, plugin,
+  instrument, MIDI import) is routed to a free insert named and coloured after it, in the same
+  undo step.
+- **Installed plugins and VST3 folders in Settings.** **File → Settings… → Plugins** lists and
+  searches your installed plugins, and **VST3 search folders** adds a nonstandard location.
+- **Hear synth presets as short phrases.** With **Note preview** on and playback stopped,
+  picking a preset in the synth's preset browser plays a short phrase suited to it (a held
+  chord for a pad, a low riff for a bass) instead of a single note.
+
+### Changed
+
+- **Clip edges stick to their neighbours.** Moving or trimming a Playlist clip, an edge that
+  comes within a few pixels of another clip's edge snaps exactly onto it, between grid lines
+  too, so phrases butt together without a micro-gap. Alt turns it off with the grid.
+- **Automation clips land next to their track.** **Automate** on a control puts the new clip on
+  a lane right below the Playlist track the control belongs to, named after it ("Hats · Pan").
+- **Cuts don't click.** Wherever a clip starts or ends inside its audio (after a cut or trim),
+  playback fades it over 4 ms. The two halves of a split still play exactly like the original.
+- **Moving a warp marker keeps the clip sounding right.** The clip keeps playing its last
+  render while the new one is prepared, then crossfades into it, instead of briefly playing
+  slower and lower.
+- **A simpler export dialog.** One column with Pattern / Song / Selection on top, one quality
+  slider for the format and a preview of the range you are exporting.
+- **Simpler Settings.** One flat page per section with plain switches, section icons and
+  language flags; the transport clock format is now a setting.
+- **The effect picker forgives typos.** "kompresr" still finds the Compressor, and search
+  ignores accents.
+- **Typing piano and Space work inside plugin windows (Windows).** While a plugin editor has
+  focus, the computer keyboard still plays notes and Space still starts and stops; the editor
+  header can hand the keyboard to the plugin when you need to type into it.
+- **The Channel Rack fits the pattern.** A two-bar pattern opens a window two bars wide; drag it
+  wider to see the greyed steps past the end. The select light is now a small arrow.
+- **Fast right-drag deletes everything it crosses** in the Piano roll and Playlist, not only
+  what was under the reported pointer positions.
+- **The docked Mixer keeps Master pinned** at the left while the inserts scroll, and the wheel
+  over a channel's insert box now goes up with the wheel, as in FL Studio. The Mixer scrolls to
+  the insert you pick.
+- **Hints off** in Settings also hides the status lines of the Channel Rack and Piano roll.
+- The Windows installer and app can now be code-signed (through SignPath Foundation), so
+  SmartScreen stops warning once signing is switched on.
+- A brand-new look for the online user guide.
+
 ## 0.9.40 — 2026-12-01
 
 ### Added
