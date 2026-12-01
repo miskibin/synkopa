@@ -53,7 +53,7 @@ pub mod tune_render;
 pub mod vocal;
 
 pub use engine::{
-    pattern_project, ClipSampler, Engine, EngineError, InPlace, MadeUnique, NoPlugins, PlacedStems, PluginFactory, PreviewWave, Relink,
+    pattern_project, ClipSample, Engine, EngineError, InPlace, MadeUnique, NoPlugins, PlacedStems, PluginFactory, PreviewWave, Relink,
     RelinkSearch, Relinked, RenderProgress, RenderTail, StateDto, StemFile, StemRegion, TransportDto, IN_PLACE_MAX_TAIL_S,
     PREVIEW_WAVE_PAIRS, STEMS_MAX_S,
 };

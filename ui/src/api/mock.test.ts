@@ -587,6 +587,14 @@ describe('sampler from a clip in the mock', () => {
     const dur = p.sources.find(s => s.id === a.ref)!.dur;
     return { be, a, dur };
   }
+  /** What the app does: the prepared sound, then the channel as the undo step. */
+  async function make(be: MockBackend, clipId: number, index?: number) {
+    const r = await be.clipSample(clipId);
+    const channelId = (await be.getState()).project.nextId;
+    const channel = { id: channelId, name: r.name, color: r.color, kind: 'sample', source: r.sourceId, sampler: r.sampler, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: r.root } as Channel;
+    await be.applyOps([{ op: 'putChannel', channel, ...(index != null ? { index } : {}) }]);
+    return { ...r, channelId };
+  }
   // a sampler channel (the union's sample member), as the tests read its `sampler`
   const chan = async (be: MockBackend, id: number) => (await be.getState()).project.channels!.find(c => c.id === id)! as Extract<Channel, { kind: 'sample' }>;
 
@@ -595,7 +603,7 @@ describe('sampler from a clip in the mock', () => {
     const beats = dur * 2; // 120 BPM
     await be.applyOps([{ op: 'putClips', clips: [{ ...a, start: 10, offset: beats / 4, len: beats / 2, fadeIn: 0.05, root: 57 }] }]);
     const before = structuredClone((await be.getState()).project);
-    const r = await be.samplerFromClip(a.id, 0);
+    const r = await make(be, a.id, 0);
     expect(r.rendered).toBe(false);
     const c = await chan(be, r.channelId);
     expect((await be.getState()).project.channels![0].id).toBe(r.channelId);
@@ -610,23 +618,27 @@ describe('sampler from a clip in the mock', () => {
     const { be, a, dur } = await setup();
     const beats = dur * 2;
     await be.applyOps([{ op: 'putClips', clips: [{ ...a, offset: beats / 2, len: beats / 4, rev: true }] }]);
-    let c = await chan(be, (await be.samplerFromClip(a.id)).channelId);
+    let c = await chan(be, (await make(be, a.id)).channelId);
     expect([c.sampler!.start, c.sampler!.end, c.sampler!.reverse]).toEqual([expect.closeTo(0.25), expect.closeTo(0.5), true]);
     await be.applyOps([{ op: 'putClips', clips: [{ ...a, stretch: 2, resample: true, len: beats * 2 }] }]);
-    c = await chan(be, (await be.samplerFromClip(a.id)).channelId);
+    c = await chan(be, (await make(be, a.id)).channelId);
     expect(c.sampler!.semi).toBe(-12);
   });
   it('renders a pitch-keeping stretch into a new source of the clip length', async () => {
     const { be, a } = await setup();
     await be.applyOps([{ op: 'putClips', clips: [{ ...a, stretch: 1.5, len: 6 }] }]);
-    const r = await be.samplerFromClip(a.id);
+    const r = await make(be, a.id);
     expect(r.rendered).toBe(true);
     const p = (await be.getState()).project;
     expect(p.sources.find(s => s.id === r.sourceId)!.dur).toBeCloseTo(3);
     expect((await chan(be, r.channelId)).sampler).toMatchObject({ start: 0, end: 1, semi: 0 });
+    // one undo takes the channel and the rendered source
+    await be.undo();
+    const q = (await be.getState()).project;
+    expect(q.sources.some(s => s.id === r.sourceId) || q.channels!.some(c => c.id === r.channelId)).toBe(false);
   });
   it('refuses a pattern clip or a missing one', async () => {
     const { be } = await setup();
-    await expect(be.samplerFromClip(999_999)).rejects.toThrow(/no such clip/);
+    await expect(be.clipSample(999_999)).rejects.toThrow(/no such clip/);
   });
 });

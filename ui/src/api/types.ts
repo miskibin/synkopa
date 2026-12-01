@@ -196,6 +196,9 @@ export const MB_RELEASE = { min: 40, max: 3000, def: 400 } as const;
  * in ms, `sustain` 0..1 (0 = the decay is the whole sound). `cut` 0 = none, 1..8 = a cut group:
  * a new note silences every sounding note of the group's channels.
  */
+/** `Backend.clipSample`: what a sampler channel made from an audio clip plays. */
+export interface ClipSample { sourceId: Id; sampler: SamplerState; root: number; name: string; color: string; rendered: boolean }
+
 export interface SamplerState {
   start: number; end: number; reverse: boolean; norm: boolean; semi: number; fine: number;
   /**
