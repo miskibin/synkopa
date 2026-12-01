@@ -27,7 +27,7 @@ impl Fixture {
     /// An index whose "analysis" counts its calls, fails on `bad`, and fingerprints by file size.
     fn index(&self) -> Index {
         let calls = self.calls.clone();
-        Index::with(
+        let mut ix = Index::with(
             Some(self.dir.join("cache.json")),
             Arc::new(move |p: &Path| {
                 calls.fetch_add(1, Ordering::SeqCst);
@@ -37,7 +37,10 @@ impl Fixture {
                 Ok(info(std::fs::metadata(p).unwrap().len() as f32))
             }),
             2,
-        )
+        );
+        // short, so a test does not wait out the app's pace of writes
+        ix.save_every = Duration::from_millis(200);
+        ix
     }
     fn emit(&self) -> Emit {
         let b = self.batches.clone();
@@ -166,4 +169,51 @@ fn similarity_excludes_changed_and_deleted_files() {
     std::fs::remove_file(&c).unwrap();
     assert!(ix.similar(&a, &files, 2).is_empty());
     assert!(ix.similar(&b, &files, 2).is_empty());
+}
+
+#[test]
+fn the_cache_file_is_written_at_most_once_per_interval_and_never_loses_the_last_answers() {
+    let fx = Fixture::new("save-pace");
+    let a = fx.file("a.wav", b"1");
+    let b = fx.file("b.wav", b"22");
+    let mut ix = fx.index();
+    ix.save_every = Duration::from_millis(1500);
+    let cache = fx.dir.join("cache.json");
+    ix.request(std::slice::from_ref(&a), fx.emit());
+    fx.settle(&ix);
+    // the first time the queue runs dry it is written at once
+    assert!(std::fs::read_to_string(&cache).unwrap().contains("a.wav"));
+    // the next answers are reported at once, but written only when the interval is over
+    ix.request(std::slice::from_ref(&b), fx.emit());
+    for _ in 0..200 {
+        if fx.reported().iter().any(|x| x.path == b) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(fx.reported().iter().any(|x| x.path == b));
+    assert!(!std::fs::read_to_string(&cache).unwrap().contains("b.wav"), "written again within the interval");
+    // the waiting worker is still free for new work, and the answers do reach the file
+    assert!(ix.request(std::slice::from_ref(&a), fx.emit()).len() == 1, "the cache answers while a write waits");
+    fx.settle(&ix);
+    assert!(std::fs::read_to_string(&cache).unwrap().contains("b.wav"));
+}
+
+/// A long recording is analysed from its head, with its whole length.
+#[test]
+fn a_long_file_is_analysed_from_its_head_with_its_true_length() {
+    let fx = Fixture::new("long");
+    let path = fx.dir.join("Song_Vox_128BPM.wav");
+    let spec = hound::WavSpec { channels: 1, sample_rate: 8000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut w = hound::WavWriter::create(&path, spec).unwrap();
+    for i in 0..8000 * 100 {
+        w.write_sample(((i as f32 * 0.05).sin() * 8000.0) as i16).unwrap();
+    }
+    w.finalize().unwrap();
+    let info = analyze_file(&path).unwrap();
+    assert!((info.dur - 100.0).abs() < 0.01, "dur {}", info.dur);
+    // the name's tempo with the whole length: 213 beats, too long to be fitted as a loop
+    let t = info.tempo.unwrap();
+    assert!((t.beats - 100.0 * 128.0 / 60.0).abs() < 0.1, "beats {}", t.beats);
+    assert_eq!(sample_info::fit_tempo(&info), None);
 }
