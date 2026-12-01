@@ -74,3 +74,12 @@
 .menu.settings-menu .mi { padding: 0 5px; height: 28px; }
 .menu.settings-menu .mi > .row { width: 100%; }
 .menu.settings-menu .mico { order: 1; margin-left: auto; }
+
+.plugin-scan-actions, .plugin-inventory li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.plugin-scan-actions { flex-wrap: wrap; margin: 12px 0 18px; }
+.plugin-folders summary { cursor: pointer; color: var(--fg); padding: 8px 0; }
+.plugin-inventory { list-style: none; padding: 0; margin: 0; }
+.plugin-inventory li { padding: 9px 0; border-bottom: 1px solid var(--line); font: 13px var(--sans); overflow-wrap: anywhere; }
+.plugin-inventory small { display: block; color: var(--fg3); margin-top: 2px; }
+.plugin-folders .smallbtn { flex: none; }
+.plugin-folders > button { margin-top: 8px; }

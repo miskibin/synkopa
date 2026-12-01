@@ -2440,6 +2440,13 @@ export class MockBackend implements Backend {
   }
 
   // ---------- hosted plugins ----------
+  private customPluginFolders = new Set<string>();
+  async pluginSearchFolders(path?: string, remove = false) {
+    const standard = ['/usr/lib/vst3', '/usr/local/lib/vst3'];
+    if (path && remove) this.customPluginFolders.delete(path);
+    else if (path && !standard.includes(path)) this.customPluginFolders.add(path);
+    return { supported: true, standard, custom: [...this.customPluginFolders] };
+  }
   async pluginScan(rescan: boolean): Promise<PluginScan> {
     await delay(rescan ? 600 : 20);
     const mk = mockVst3;
