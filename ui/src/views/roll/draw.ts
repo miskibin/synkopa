@@ -127,9 +127,10 @@ const noteToolDown = (ctx: RollCtx, e: RollPtr, i: number, paint: boolean, lenDr
 };
 
 /** The length drag of a note drawn with Shift+drag (FL): its end follows the pointer, snapped
- * to the grid (Alt = free), never shorter than one grid unit; the start and the row stay put.
- * It shares the create's gesture, so click and drag close as one undo step, and the drawn
- * length becomes the last touched one. */
+ * to the grid (Alt = free), never shorter than one grid unit — a 1/32 with Alt, like every
+ * resize (`resizeNotes`). The start and the row stay put. It shares the create's gesture, so
+ * click and drag close as one undo step, and the drawn length becomes the last touched one
+ * (a Shift+click without a drag leaves the previous default, as any create does). */
 function lenFollowDrag(ctx: RollCtx, e: RollPtr, g: RollGesture, i: number, startNotes: Note[]) {
   let notes = startNotes;
   const p0 = e.p, start = notes[i].step;
