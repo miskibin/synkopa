@@ -3,6 +3,7 @@
 // Category rail on the left, tiles with icon + one-line description + preset count, a preset
 // column for the focused effect, Recent and Favourites at the top, built-in and VST3 separated.
 // A tile can also be dragged onto any mixer strip or the effect rack to add it there.
+import { fold, typoOf } from '../lib/fuzzy';
 import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { PLUGIN_FORMAT_LABEL, type BuiltinKind, type Id, type PluginInfo } from '../api/types';
@@ -151,13 +152,15 @@ function FxPicker(props: { insId: Id; x: number; y: number }) {
     else if (c.types) list = builtins().filter(e => c.types!.includes(e.builtin!));
     else list = CATS.flatMap(sc => all.filter(e => sectionOf(e) === sc.id)); // All: in sections, in the rail's order
     if (!s) return list;
-    const words = s.split(/\s+/);
-    // rank: name, then keywords/tag, then description
+    const words = fold(s).split(/\s+/);
+    // rank: name, then keywords/tag, then description; then the same with a typo ("kompresr"),
+    // always after every exact match (a word with a typo costs more than any exact one)
     const score = (e: Entry) => {
-      const name = e.name.toLowerCase(), kw = (e.builtin ? tr(FXMETA[e.builtin].tag) + ' ' + tr(KW[e.builtin]) : e.tool ? tr('c.picker.kwTool') : tr('c.picker.kwVst')).toLowerCase(), desc = e.desc.toLowerCase();
+      const name = fold(e.name), kw = fold(e.builtin ? tr(FXMETA[e.builtin].tag) + ' ' + tr(KW[e.builtin]) : e.tool ? tr('c.picker.kwTool') : tr('c.picker.kwVst')), desc = fold(e.desc);
       let sc = 0;
       for (const w of words) {
-        if (name.startsWith(w)) sc += 0; else if (name.includes(w)) sc += 1; else if (kw.includes(w)) sc += 2; else if (desc.includes(w)) sc += 4; else return -1;
+        if (name.startsWith(w)) sc += 0; else if (name.includes(w)) sc += 1; else if (kw.includes(w)) sc += 2; else if (desc.includes(w)) sc += 4;
+        else if (typoOf(w, name)) sc += 100; else if (typoOf(w, kw)) sc += 101; else return -1;
       }
       return sc;
     };
