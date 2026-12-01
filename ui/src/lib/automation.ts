@@ -301,7 +301,6 @@ export function automatedValue(p: Project, target: AutoTarget, beat: number): nu
   return spansValue(automationSpans(p).get(targetKey(target)) ?? [], beat);
 }
 
-/** A track to put a new automation clip on: an empty track (no clips at all), else a new one at the end. */
 /**
  * The track an automation clip over beats [start, start + len) goes on: the first one with nothing
  * in that span (FL's playlist tracks hold any kind of clip; the rest of the track may be in use),
@@ -312,6 +311,61 @@ export function trackForAutomation(p: Project, start: number, len: number): numb
   for (const c of p.clips) if (c.start < end - 1e-9 && c.start + c.len > start + 1e-9) busy.add(c.track);
   for (let i = 0; i < p.tracks.length; i++) if (!busy.has(i) && !p.tracks[i].arm) return i;
   return p.tracks.length;
+}
+
+/**
+ * The Playlist track a target belongs to, where its automation should sit: the track whose clips
+ * feed the insert an effect or fader is on (routed there, an audio clip sent there, or a pattern
+ * playing a channel routed there), the track of an automated clip or track fader, the first track
+ * playing a channel. Null when nothing on the Playlist feeds it (a master effect, an unused channel).
+ */
+export function homeTrack(p: Project, target: AutoTarget): number | null {
+  const MASTER = 0;
+  const playing = (ch: Id): number | null => {
+    const pats = new Set(p.patterns.filter(pt => pt.notes.some(n => n.ch === ch)).map(pt => pt.id));
+    const c = p.clips.find(x => x.kind === 'pat' && pats.has(x.ref));
+    return c ? c.track : null;
+  };
+  const feeding = (ins: Id): number | null => {
+    if (ins === MASTER) return null;
+    const routed = p.tracks.findIndex(t => t.insert === ins);
+    if (routed >= 0 && p.clips.some(c => c.track === routed && c.kind !== 'auto')) return routed;
+    const clip = p.clips.find(c => c.kind === 'audio' && c.insert === ins);
+    if (clip) return clip.track;
+    for (const ch of p.channels ?? []) if (ch.insert === ins) { const t = playing(ch.id); if (t != null) return t; }
+    return routed >= 0 ? routed : null;
+  };
+  switch (target.kind) {
+    case 'fx': case 'mix': case 'plugin': { const ff = fxOf(p, target.fxId); return ff ? feeding(ff.m.id) : null; }
+    case 'insertVol': case 'insertPan': return feeding(target.id);
+    case 'trackVol': { const i = p.tracks.findIndex(t => t.id === target.id); return i >= 0 ? i : null; }
+    case 'clipGain': case 'clipPan': return clipOf(p, target.id)?.track ?? null;
+    case 'chanVol': case 'chanPan': return playing(target.id);
+    case 'synth': case 'keys': case 'musicBox': return playing(target.chanId);
+  }
+}
+
+/**
+ * The track an automation clip over [start, start + len) goes on, next to the track the target
+ * belongs to (`home`): the first track right below it that holds only automation and is free over
+ * that span, else a new track inserted there (`insert: true`). Without a home: the first free track
+ * anywhere, or a new one at the bottom ([`trackForAutomation`]).
+ */
+export function placeAutomation(p: Project, home: number | null, start: number, len: number): { track: number; insert: boolean } {
+  if (home == null || home < 0 || home >= p.tracks.length) {
+    const t = trackForAutomation(p, start, len);
+    return { track: t, insert: t >= p.tracks.length };
+  }
+  const end = start + len;
+  const on = (i: number) => p.clips.filter(c => c.track === i);
+  let i = home + 1;
+  // the automation lanes already under the home track: clips of automation only, at least one
+  for (; i < p.tracks.length; i++) {
+    const cs = on(i);
+    if (!cs.length || cs.some(c => c.kind !== 'auto') || p.tracks[i].arm) break;
+    if (!cs.some(c => c.start < end - 1e-9 && c.start + c.len > start + 1e-9)) return { track: i, insert: false };
+  }
+  return { track: i, insert: true };
 }
 
 /**
@@ -326,13 +380,17 @@ export function createAutomationOps(p: Project, cat: Catalog | null, target: Aut
   const autoId = alloc();
   const auto: Automation = { id: autoId, name, color, target, points: [{ t: 0, v }, { t: len, v }] };
   const ops: Op[] = [{ op: 'putAutomation', automation: auto }];
-  let track = trackForAutomation(p, start, len);
-  if (track >= p.tracks.length) {
-    const tid = alloc();
-    ops.push(...insertTrackOps(structuredClone(p), p.tracks.length, tid));
-    const put = ops.find(o => o.op === 'putTrack' && o.track.id === tid) as { op: 'putTrack'; track: Track } | undefined;
-    if (put) { put.track.name = tl('a.au.label'); put.track.color = color; put.track.h = 48; }
-    track = p.tracks.length;
+  const place = placeAutomation(p, homeTrack(p, target), start, len);
+  const track = place.track;
+  if (place.insert) {
+    const tid = alloc(), at = track;
+    // a plain copy: `p` may be the store's proxy, which structuredClone refuses; the ops must be plain to send
+    const tops = insertTrackOps(JSON.parse(JSON.stringify(p)) as Project, at, tid);
+    ops.push(...tops);
+    // the lane at `at` now holds the new (empty) track's data, whichever id it keeps
+    const lane = at < p.tracks.length ? p.tracks[at].id : tid;
+    const put = tops.find(o => o.op === 'putTrack' && o.track.id === lane) as { op: 'putTrack'; track: Track } | undefined;
+    if (put) { put.track.name = name; put.track.color = color; put.track.h = 48; }
   }
   const clipId = alloc();
   const clip: Clip = { id: clipId, track, start, len, offset: 0, kind: 'auto', ref: autoId, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false };
