@@ -823,6 +823,9 @@ export interface SampleAnalysisBatch { items: SampleAnalyzed[]; pending: number 
 export interface WavExportOptions { wavBits?: 16 | 24 | 32; dither?: boolean; wrapTail?: boolean }
 export interface ExportRangeOptions {
   useLoop: boolean; tail: number; sampleRate: number;
+  /** Keep the tail just as long as it is audible (FL's *Leave remainder*): the render runs on
+   *  until the output stays under -90 dBFS, at most 30 s; `tail` is then ignored. Not with `wrapTail`. */
+  autoTail?: boolean;
   /** Render this pattern alone, as PAT mode plays it (FL's pattern export), instead of the song. */
   pattern?: Id | null;
 }
@@ -841,7 +844,10 @@ export interface ExportStats {
 /** Result of `exportAudio`; `{ cancelled: true }` when the save dialog or render was aborted. */
 export type ExportResult =
   | { cancelled: true }
-  | { cancelled?: false; out: string; fromBeat: number; toBeat: number; tail: number; stats: ExportStats };
+  | { cancelled?: false; out: string; fromBeat: number; toBeat: number; tail: number; stats: ExportStats } & AutoTailResult;
+/** `tail`: the seconds kept after the end. With `autoTail`, `tailLimited` says the tail was cut
+ *  at the 30 s limit because something kept sounding (a delay that never dies out, a plugin's noise). */
+export interface AutoTailResult { autoTail?: boolean; tailLimited?: boolean }
 
 /** One file of a stem export: an insert's stem, or `Master` (the mix with the master's effects). */
 export interface StemFile { name: string; file: string; master: boolean; stats: ExportStats }
@@ -864,7 +870,7 @@ export interface ExportProgress {
  *  `skipped`: inserts that looked busy but rendered silent, so got no file. */
 export type ExportStemsResult =
   | { cancelled: true }
-  | { cancelled?: false; dir: string; fromBeat: number; toBeat: number; tail: number; format: 'wav' | 'flac' | 'mp3'; files: StemFile[]; skipped: string[] };
+  | { cancelled?: false; dir: string; fromBeat: number; toBeat: number; tail: number; format: 'wav' | 'flac' | 'mp3'; files: StemFile[]; skipped: string[] } & AutoTailResult;
 
 /** Result of `projectOpen`; `{ cancelled: true }` when the file dialog was dismissed. */
 export type OpenResult =

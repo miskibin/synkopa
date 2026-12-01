@@ -921,8 +921,20 @@ pub struct Bounce {
     pub tail: f64,
     pub rate: u32,
     pub wrap: bool,
+    /// Keep the tail just as long as it is audible (FL Studio's *Leave remainder*): the render
+    /// runs on until the output has stayed under -90 dBFS, at most [`wave_engine::AUTO_TAIL_MAX_S`];
+    /// `tail` is then ignored.
+    pub auto_tail: bool,
     /// Render this pattern alone, as PAT mode plays it (`from..to` is then its range), not the song.
     pub pattern: Option<u64>,
+}
+
+/// The tail an export kept: seconds after the end, and whether an automatic tail was cut at
+/// its limit (something kept sounding: a delay that never dies out, a plugin's own noise).
+#[derive(Clone, Copy)]
+struct KeptTail {
+    seconds: f64,
+    limited: bool,
 }
 
 impl Bounce {
@@ -934,17 +946,32 @@ impl Bounce {
         tracker: &mut Tracker,
     ) -> R<Vec<f32>> {
         use wave_engine::RenderTail;
-        let tail = if self.wrap { RenderTail::Wrap } else { RenderTail::Seconds(self.tail) };
+        let tail = if self.wrap {
+            RenderTail::Wrap
+        } else if self.auto_tail {
+            RenderTail::Decay { max: wave_engine::AUTO_TAIL_MAX_S }
+        } else {
+            RenderTail::Seconds(self.tail)
+        };
         engine
             .render_bounce(insert, self.pattern, self.from, self.to, tail, self.rate, cancel, &mut |p| tracker.on(p))
             .map_err(|e| e.to_string())
     }
 
-    fn tail_seconds(self) -> f64 {
+    /// The tail `audio` (this bounce's render) kept after `to`.
+    fn kept_tail(self, engine: &wave_engine::Engine, audio: &[f32]) -> KeptTail {
         if self.wrap {
-            0.0
-        } else {
-            self.tail
+            return KeptTail { seconds: 0.0, limited: false };
+        }
+        if !self.auto_tail {
+            return KeptTail { seconds: self.tail, limited: false };
+        }
+        let play = engine.bounce_seconds(self.pattern, self.from, self.to);
+        let seconds = (audio.len() as f64 / 2.0 / f64::from(self.rate) - play).max(0.0);
+        // milliseconds are enough for a report, and keep a float's noise out of the JSON
+        KeptTail {
+            seconds: (seconds * 1000.0).round() / 1000.0,
+            limited: wave_engine::decay_hit_limit(seconds, wave_engine::AUTO_TAIL_MAX_S),
         }
     }
 }
@@ -976,11 +1003,14 @@ pub fn render_to_file(
     tracker.stage("write");
     fmt.write(out, &audio, bounce.rate, title.as_deref())?;
     tracker.finish();
+    let kept = bounce.kept_tail(app.engine(), &audio);
     Ok(json!({
         "out": out.display().to_string(),
         "fromBeat": bounce.from,
         "toBeat": bounce.to,
-        "tail": bounce.tail_seconds(),
+        "tail": kept.seconds,
+        "autoTail": bounce.auto_tail,
+        "tailLimited": kept.limited,
         "wrapTail": bounce.wrap,
         "pattern": bounce.pattern,
         "format": fmt.extension(),
@@ -1053,6 +1083,13 @@ pub fn unique_file_stems(names: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// The length, in frames, every stem of an automatic-tail export gets (`mix`, the master's
+/// render), and a fixed-tail bounce that renders a stem a little past it (cut back to it).
+fn fixed_length(bounce: Bounce, kept: KeptTail, mix: &[f32]) -> (usize, Bounce) {
+    let frames = mix.len() / 2;
+    (frames, Bounce { auto_tail: false, tail: kept.seconds + 0.05, ..bounce })
+}
+
 /// Render one stereo file per mixer insert with sound, plus the optional master mix.
 /// Stage files until all stems are encoded. `progress` hears each file start, its render (throttled),
 /// its encoding, and the end.
@@ -1092,16 +1129,41 @@ pub fn render_stems_to_dir(
         .map_err(|e| format!("cannot stage stems in {}: {e}", dir.display()))?;
     let ext = fmt.extension();
     let stems = unique_file_stems(&jobs.iter().map(|j| j.1.clone()).collect::<Vec<_>>());
-    let total = jobs.len();
+    // an automatic tail is the mix's: every stem gets the length of the master render, so the
+    // files line up and a stem's tail is not cut before the mix's (without the master among
+    // the files, it is rendered first only to measure that length)
+    let measure = bounce.auto_tail && !bounce.wrap && !include_master;
+    let total = jobs.len() + usize::from(measure);
     let mut tracker = Tracker::new(progress, total);
     let mut parts: Vec<(PathBuf, PathBuf)> = vec![];
     let mut files: Vec<Value> = vec![];
     let mut skipped: Vec<String> = vec![];
+    let mut kept = bounce.kept_tail(engine, &[]);
+    // (frames of every file, the bounce that renders a stem to about that length)
+    let mut fixed: Option<(usize, Bounce)> = None;
+    if measure {
+        tracker.file(0, "Master", bounce.from);
+        let mix = bounce.render(engine, None, cancel, &mut tracker)?;
+        kept = bounce.kept_tail(engine, &mix);
+        fixed = Some(fixed_length(bounce, kept, &mix));
+    }
     for (i, (job, name)) in jobs.iter().enumerate() {
-        tracker.file(i, name, bounce.from);
-        let audio = bounce.render(engine, *job, cancel, &mut tracker)?;
+        tracker.file(i + usize::from(measure), name, bounce.from);
+        let audio = match fixed {
+            Some((frames, stem)) => {
+                let mut a = stem.render(engine, *job, cancel, &mut tracker)?;
+                a.resize(frames * 2, 0.0);
+                a
+            }
+            None => bounce.render(engine, *job, cancel, &mut tracker)?,
+        };
         if cancel.load(Relaxed) {
             return Err("cancelled".into());
+        }
+        if bounce.auto_tail && !bounce.wrap && fixed.is_none() {
+            // the master came first: its length is every stem's
+            kept = bounce.kept_tail(engine, &audio);
+            fixed = Some(fixed_length(bounce, kept, &audio));
         }
         let st = stats(&audio, bounce.rate);
         // an insert that only looked busy (an empty pattern, an automation clip) gets no file
@@ -1135,7 +1197,9 @@ pub fn render_stems_to_dir(
         "dir": dir.display().to_string(),
         "fromBeat": bounce.from,
         "toBeat": bounce.to,
-        "tail": bounce.tail_seconds(),
+        "tail": kept.seconds,
+        "autoTail": bounce.auto_tail,
+        "tailLimited": kept.limited,
         "wrapTail": bounce.wrap,
         "pattern": bounce.pattern,
         "format": ext,
@@ -1148,6 +1212,14 @@ pub fn render(app: &dyn Host, a: &Value) -> R<Value> {
     let out = PathBuf::from(need_str(a, "out")?);
     let p = app.engine().project();
     let wrap = arg(a, "wrapTail").and_then(Value::as_bool).unwrap_or(false);
+    let auto_tail = match arg(a, "tail") {
+        Some(Value::String(t)) if t == "auto" => true,
+        Some(Value::String(t)) => return Err(format!("`tail`: seconds or \"auto\", not `{t}`")),
+        _ => false,
+    };
+    if auto_tail && wrap {
+        return Err("tail \"auto\" and wrapTail exclude each other".into());
+    }
     let from = opt_f64(a, "from");
     let to = opt_f64(a, "to");
     let pattern = opt_f64(a, "pattern").map(|v| v as u64);
@@ -1161,8 +1233,15 @@ pub fn render(app: &dyn Host, a: &Value) -> R<Value> {
         (None, true, _) => from.zip(to).ok_or("wrap tail requires a project loop or both `from` and `to`")?,
         (None, false, range) => (from.unwrap_or(0.0), to.unwrap_or_else(|| range.map_or_else(|| p.song_end(), |l| l.b))),
     };
-    let bounce =
-        Bounce { from, to, tail: opt_f64(a, "tail").unwrap_or(2.0), rate: opt_f64(a, "rate").unwrap_or(48000.0) as u32, wrap, pattern };
+    let bounce = Bounce {
+        from,
+        to,
+        tail: opt_f64(a, "tail").unwrap_or(2.0),
+        rate: opt_f64(a, "rate").unwrap_or(48000.0) as u32,
+        wrap,
+        auto_tail,
+        pattern,
+    };
     let wav_bits = arg(a, "wavBits")
         .map(|value| match value.as_f64() {
             Some(16.0) => Ok(16),
@@ -2581,9 +2660,11 @@ pub fn melody_reference(e: &wave_engine::Engine, clip_id: u64, channel: u64, spa
 
 #[cfg(test)]
 mod tests {
+    use super::Host;
     use super::{
         parse_steps, render_stems_to_dir, safe_file_stem, unique_file_stems, Bounce, ExportFormat, ExportStatus, WavEncoding, WAVE_SLICES,
     };
+    use serde_json::json;
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
     use wave_engine::{Engine, NoPlugins, Project};
@@ -2626,7 +2707,7 @@ mod tests {
     }
 
     fn bounce(to: f64) -> Bounce {
-        Bounce { from: 0.0, to, tail: 0.0, rate: 48_000, wrap: false, pattern: None }
+        Bounce { from: 0.0, to, tail: 0.0, rate: 48_000, wrap: false, auto_tail: false, pattern: None }
     }
 
     #[test]
@@ -2684,6 +2765,71 @@ mod tests {
             assert!(rendered.peak > 0.01 && rendered.wave.iter().filter(|&&p| p > 0).count() > 20, "{name}: {:?}", rendered.wave);
             assert!(mine.windows(2).all(|w| w[0].frac <= w[1].frac || w[1].stage != w[0].stage), "{name}: progress never goes back");
         }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// An echo (`fb` %) on the first stem insert of `e`: the song rings on after its end.
+    fn add_echo(e: &Engine, fb: f64) {
+        let p = e.project();
+        let (ins, _) = Engine::stem_inserts(&p)[0].clone();
+        let mut fx = wave_engine::catalog::new_fx(p.next_id, wave_engine::FxKind::Delay, p.bpm);
+        fx.params.insert("fb".into(), fb);
+        fx.params.insert("mix".into(), 100.0);
+        e.apply(&[wave_engine::Op::PutFx { insert_id: ins, fx, index: None }], false, None).unwrap();
+    }
+
+    fn echoing_sketch() -> Arc<Engine> {
+        let e = sketch();
+        add_echo(&e, 70.0);
+        e
+    }
+
+    #[test]
+    fn an_automatic_tail_keeps_the_echo_and_every_stem_gets_the_mix_length() {
+        let auto = Bounce { auto_tail: true, ..bounce(16.0) };
+        let wav = ExportFormat::Wav(WavEncoding::Float32);
+        let play = 16.0 * 60.0 / 128.0;
+        for master in [true, false] {
+            let dir = tmp(if master { "auto-master" } else { "auto-stems" });
+            let e = echoing_sketch();
+            let seen = std::sync::Mutex::new(vec![]);
+            let r = render_stems_to_dir(&e, &dir, auto, &AtomicBool::new(false), master, wav, &|s| seen.lock().unwrap().push(s.clone()))
+                .unwrap();
+            let tail = r["tail"].as_f64().unwrap();
+            assert!(tail > 0.5 && tail < 25.0, "echo tail {tail}");
+            assert_eq!((r["autoTail"].as_bool(), r["tailLimited"].as_bool()), (Some(true), Some(false)));
+            let lens: Vec<f64> = r["files"].as_array().unwrap().iter().map(|f| f["stats"]["seconds"].as_f64().unwrap()).collect();
+            assert!(lens.iter().all(|l| (l - (play + tail)).abs() < 1e-3), "{lens:?} vs {}", play + tail);
+            assert_eq!(names(&dir).iter().any(|n| n == "Master.wav"), master, "the measuring render is not a file");
+            let last = seen.lock().unwrap().last().unwrap().clone();
+            assert_eq!(last.done, last.total);
+            std::fs::remove_dir_all(&dir).ok();
+        }
+        // the mix alone: the same tail as its stems
+        let dir = tmp("auto-mix");
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("mix.wav");
+        let h = crate::headless::Headless::new(Project::sketch());
+        add_echo(h.engine(), 70.0);
+        let r = super::render(&h, &json!({"out": out, "to": 16.0, "tail": "auto"})).unwrap();
+        assert_eq!(r["autoTail"], true, "{r}");
+        let tail = r["tail"].as_f64().unwrap();
+        assert!((r["stats"]["seconds"].as_f64().unwrap() - (play + tail)).abs() < 1e-3 && tail > 0.5, "{r}");
+        assert!(super::render(&h, &json!({"out": out, "to": 16.0, "tail": "long"})).unwrap_err().contains("auto"));
+        assert!(super::render(&h, &json!({"out": out, "from": 0, "to": 4, "tail": "auto", "wrapTail": true})).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn an_echo_that_never_dies_out_stops_at_the_limit_and_says_so() {
+        let h = crate::headless::Headless::new(Project::sketch());
+        add_echo(h.engine(), 100.0);
+        let dir = tmp("auto-limit");
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("mix.wav");
+        let r = super::render(&h, &json!({"out": out, "to": 4.0, "tail": "auto"})).unwrap();
+        assert_eq!(r["tailLimited"], true, "{r}");
+        assert!(r["tail"].as_f64().unwrap() <= wave_engine::AUTO_TAIL_MAX_S + 1e-3, "{r}");
         std::fs::remove_dir_all(&dir).ok();
     }
 

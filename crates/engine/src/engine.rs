@@ -231,6 +231,17 @@ pub const DECAY_FLOOR: f32 = 3.162e-5;
 /// How long the output must stay under [`DECAY_FLOOR`] before a decaying render stops: longer
 /// than the longest built-in delay, so the gap before an echo is not taken for the end.
 pub const DECAY_HOLD_S: f64 = crate::dsp::delay::MAX_DELAY_S as f64 + 0.5;
+/// Longest tail a [`RenderTail::Decay`] export keeps after the end: a 20 s reverb (the
+/// Reverb's longest) falls 90 dB in 30 s; a feedback delay set never to die out, or a plugin
+/// that hums on its own, stops here instead of rendering forever.
+pub const AUTO_TAIL_MAX_S: f64 = 30.0;
+
+/// Whether a [`RenderTail::Decay`] render that kept `tail_s` seconds after the end (at most
+/// `max`) stopped at its limit rather than on silence: it ends on its last audible frame, and a
+/// tail that ended in silence was followed by [`DECAY_HOLD_S`] of it inside the limit.
+pub fn decay_hit_limit(tail_s: f64, max: f64) -> bool {
+    tail_s > max - DECAY_HOLD_S
+}
 
 /// Progress of an offline render, reported between DSP blocks (on the rendering thread).
 #[derive(Clone, Copy, Debug, PartialEq)]

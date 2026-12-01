@@ -158,6 +158,16 @@ impl Engine {
         self.render_scoped(&scope, from, to, tail, sample_rate, cancel, progress, None)
     }
 
+    /// How long [`Self::render_bounce`] of `from..to` plays before its tail, in seconds: the
+    /// song walks its tempo map, a pattern plays at the base BPM.
+    pub fn bounce_seconds(&self, pattern: Option<Id>, from: f64, to: f64) -> f64 {
+        let p = self.project();
+        if pattern.is_some() {
+            return (to - from).max(0.0) * 60.0 / p.bpm;
+        }
+        super::tempo::TempoMap::compile(&p.tempo_points, p.bpm).seconds_between(from, to)
+    }
+
     /// The mix assistant over `[from, to)` beats, offline (what a live run reports after playing
     /// that span once): renders the project at 48 kHz and analyses every insert. For the CLI and
     /// the agent API, where no stream is running.
@@ -699,7 +709,7 @@ impl Engine {
 
 /// Longest effect tail [`Engine::export_in_place`] keeps after the selection (a feedback
 /// delay set to never die out would otherwise ring forever).
-pub const IN_PLACE_MAX_TAIL_S: f64 = 30.0;
+pub const IN_PLACE_MAX_TAIL_S: f64 = super::AUTO_TAIL_MAX_S;
 
 /// `x` cut down to the beats `a..b` of the timeline (both inside it), the way the playlist's
 /// slice tool cuts a clip: the content stays where it plays, a fade at a cut edge goes.

@@ -11,7 +11,7 @@ import {
   depthText, exportBytes, exportOverall, exportRange, exportRemaining, exportSeconds, fmtExportLen, fmtMs, hasLoop, patternProject, stemInserts, wavePath,
   type ExportEncoding,
 } from '../lib/export';
-import type { ExportAudioOptions, ExportProgress } from '../api/types';
+import type { AutoTailResult, ExportAudioOptions, ExportProgress } from '../api/types';
 import { S } from '../state/store';
 import { say, setU, U } from '../state/ui';
 import { cancelExportOrClose } from '../state/actions';
@@ -20,8 +20,13 @@ import { Segmented } from '../ui/Knob';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
 
-const TAILS = [0, 2, 8, 0] as const;
-const WRAP = 3;
+/** FL Studio's three tail modes: Cut remainder, Leave remainder (here: Auto, the tail as long as
+ *  it is audible), Wrap remainder (a WAV of the loop only). */
+type TailMode = 'cut' | 'auto' | 'wrap';
+const TAIL_MODES: readonly TailMode[] = ['cut', 'auto', 'wrap'];
+/** The saved mode; before Auto the dialog saved an index into Cut, 2 s, 8 s, Wrap (both fixed tails become Auto). */
+const savedTail = (s: Saved): TailMode =>
+  s.tailMode === 'cut' || s.tailMode === 'wrap' || s.tailMode === 'auto' ? s.tailMode : s.tail === 0 ? 'cut' : s.tail === 3 ? 'wrap' : 'auto';
 const RATES = [48000, 44100] as const;
 const KBPS = [320, 256, 192, 128] as const;
 const BITS = [16, 24, 32] as const;
@@ -31,7 +36,9 @@ type Saved = {
   /** The chosen file format ('wav' | 'flac' | 'mp3'); `mp3`/`stemsMp3` are the pre-FLAC booleans. */
   fmt?: string; stemsFmt?: string; mp3?: boolean; stemsMp3?: boolean;
   kb?: number; stems?: boolean; master?: boolean;
-  wavBits?: number; flacBits?: number; dither?: boolean; dither16?: boolean; rate?: number; tail?: number;
+  wavBits?: number; flacBits?: number; dither?: boolean; dither16?: boolean; rate?: number;
+  /** `tail` is the pre-Auto index (Cut, 2 s, 8 s, Wrap); `tailMode` replaced it. */
+  tail?: number; tailMode?: TailMode;
 };
 
 type Fmt = 'wav' | 'flac' | 'mp3';
@@ -56,7 +63,7 @@ function ExportDialog() {
   const kindLabel = (k: 'pattern' | 'song' | 'loop') => t(k === 'pattern' ? 'a.ex.pattern' : k === 'loop' ? 'a.ex.loop' : 'a.ex.song');
   /** Song chosen while the Playlist is empty: it would render silence, so the export waits for a choice. */
   const songEmpty = () => rangeKind() !== 'pattern' && !S.project.clips.length;
-  const [tailI, setTailI] = createSignal<0 | 1 | 2 | 3>(([0, 1, 2, 3] as const).find(i => i === saved.tail) ?? 1); // 2 s
+  const [tailMode, setTailMode] = createSignal<TailMode>(savedTail(saved));
   const [rateI, setRateI] = createSignal(Math.max(0, RATES.indexOf((saved.rate ?? 48000) as 48000)));
   const [mixFmt, setMixFmt] = createSignal<Fmt>(savedFmt(saved, 'fmt', 'mp3'));
   const [stemsFmt, setStemsFmt] = createSignal<Fmt>(savedFmt(saved, 'stemsFmt', 'stemsMp3'));
@@ -76,7 +83,7 @@ function ExportDialog() {
       localStorage.setItem(FKEY, JSON.stringify({
         fmt: mixFmt(), stemsFmt: stemsFmt(), kb: KBPS[kbI()], stems: stems(), master: master(),
         wavBits: wavBits(), flacBits: flacBits(), dither: dither24(), dither16: dither16(),
-        rate: RATES[rateI()], tail: tailI(),
+        rate: RATES[rateI()], tailMode: tailMode(),
       } satisfies Saved));
     } catch { /* ignore */ }
   };
@@ -86,8 +93,10 @@ function ExportDialog() {
   const wav = () => fmt() === 'wav';
   const flac = () => fmt() === 'flac';
   const canWrap = () => wav() && useLoop();
-  const tailChoice = () => tailI() === WRAP && !canWrap() ? 1 : tailI();
-  const tailSeconds = () => TAILS[tailChoice()];
+  const tailChoice = (): TailMode => tailMode() === 'wrap' && !canWrap() ? 'auto' : tailMode();
+  const tailModes = () => TAIL_MODES.filter(m => m !== 'wrap' || canWrap());
+  const tailLabel = (m: TailMode) => t(m === 'cut' ? 'a.ex.cut' : m === 'wrap' ? 'a.ex.wrap' : 'a.ex.auto');
+  const tailTip = () => t(tailChoice() === 'wrap' ? 'a.ex.wrapTip' : canWrap() ? 'a.ex.tailTipWrap' : 'a.ex.tailTip');
   const enc = (): ExportEncoding =>
     mp3() ? { format: 'mp3', kbps: KBPS[kbI()] } : flac() ? { format: 'flac', bits: flacBits() } : { format: 'wav', bits: wavBits() };
   const encText = () =>
@@ -101,7 +110,8 @@ function ExportDialog() {
   const range = () => exportRange(S.project, useLoop(), patId());
   // a pattern bounce plays at one constant tempo (the base BPM, like PAT mode): the song's
   // map would apply to pattern-local beats
-  const seconds = () => exportSeconds(range().from, range().to, S.project.bpm, tailSeconds(), patId() != null ? undefined : S.project.tempoPoints);
+  // an automatic tail's length is known only once rendered: the summary shows the length without it, "+ tail"
+  const seconds = () => exportSeconds(range().from, range().to, S.project.bpm, 0, patId() != null ? undefined : S.project.tempoPoints);
   const bytes = () => exportBytes(seconds(), RATES[rateI()], enc()) * (stems() ? nFiles() : 1);
   const songName = () => (S.path ? baseName(S.path).replace(/\.(synkopa|wave)$/i, '') : 'Song') + '.' + (mp3() ? 'mp3' : flac() ? 'flac' : 'wav');
 
@@ -157,12 +167,12 @@ function ExportDialog() {
     if (busy() || (stems() && nFiles() === 0) || songEmpty()) return;
     setBusy(true); setU('exportBusy', true); setErr(null); setProg(null);
     try {
-      const common = { useLoop: useLoop(), pattern: patId(), tail: tailSeconds(), sampleRate: RATES[rateI()] };
+      const common = { useLoop: useLoop(), pattern: patId(), tail: 0, autoTail: tailChoice() === 'auto', sampleRate: RATES[rateI()] };
       const options: ExportAudioOptions = mp3()
         ? { ...common, format: 'mp3', mp3Kbps: KBPS[kbI()] }
         : flac()
         ? { ...common, format: 'flac', wavBits: flacBits(), dither: dither() }
-        : { ...common, format: 'wav', wavBits: wavBits(), dither: dither(), wrapTail: tailChoice() === WRAP };
+        : { ...common, format: 'wav', wavBits: wavBits(), dither: dither(), wrapTail: tailChoice() === 'wrap' };
       if (stems()) {
         const r = await be().exportStems({ ...options, includeMaster: master() });
         setU('exportBusy', false);
@@ -175,7 +185,7 @@ function ExportDialog() {
         const clipped = r.files.reduce((n, f) => n + f.stats.clippedSamples, 0);
         const clip = clipped > 0 ? ' · ' + t('a.ex.clipped', { n: clipped }) : '';
         const skipped = r.skipped.length ? ' · ' + t('a.ex.stemsSkipped', { n: r.skipped.length, names: r.skipped.join(', ') }) : '';
-        say(t('a.ex.doneStems', { n: r.files.length, dir: baseName(r.dir), len: fmtExportLen(r.files[0].stats.seconds), clip, skipped }) + tookText());
+        say(t('a.ex.doneStems', { n: r.files.length, dir: baseName(r.dir), len: fmtExportLen(r.files[0].stats.seconds), clip, skipped }) + tailText(r) + tookText());
         setU('exportOpen', false);
         return;
       }
@@ -189,7 +199,7 @@ function ExportDialog() {
       }
       const peak = r.stats.silent ? t('a.ex.silence') : r.stats.peakDbfs.toFixed(1) + ' dBFS';
       const clip = r.stats.clippedSamples > 0 ? ' · ' + t('a.ex.clipped', { n: r.stats.clippedSamples }) : '';
-      say(t('a.ex.done', { name: baseName(r.out), len: fmtExportLen(r.stats.seconds), peak, clip }) + tookText());
+      say(t('a.ex.done', { name: baseName(r.out), len: fmtExportLen(r.stats.seconds), peak, clip }) + tailText(r) + tookText());
       setU('exportOpen', false);
     } catch (e) {
       setU('exportBusy', false);
@@ -198,6 +208,9 @@ function ExportDialog() {
       setBusy(false); setProg(null);
     }
   };
+  /** What the automatic tail kept, and a warning when something kept sounding to the limit. */
+  const tailText = (r: AutoTailResult & { tail: number }) =>
+    !r.autoTail ? '' : r.tailLimited ? ' · ' + t('a.ex.tailLimited', { s: r.tail.toFixed(0) }) : r.tail > 0.05 ? ' · ' + t('a.ex.tailKept', { s: r.tail.toFixed(1) }) : '';
   const tookText = () => prog() ? ' · ' + t('a.ex.took', { t: fmtMs(Date.now() - startedAt()) }) : '';
 
   const cancel = () => {
@@ -276,8 +289,8 @@ function ExportDialog() {
                 <Segmented options={kinds().map(kindLabel)} value={() => kinds().indexOf(rangeKind())}
                   pick={i => setKind(kinds()[i])} title={t('a.ex.rangeTip', { pattern: pat()?.name ?? '—' })} />
                 <label>{t('a.ex.tail')}</label>
-                <Segmented options={canWrap() ? [t('a.ex.cut'), '2 s', '8 s', t('a.ex.wrap')] : [t('a.ex.cut'), '2 s', '8 s']} value={tailChoice}
-                  pick={i => { setTailI(i as 0 | 1 | 2 | 3); remember(); }} title={t(canWrap() ? 'a.ex.wrapTip' : 'a.ex.tailTip')} />
+                <Segmented options={tailModes().map(tailLabel)} value={() => tailModes().indexOf(tailChoice())}
+                  pick={i => { setTailMode(tailModes()[i]); remember(); }} title={tailTip()} />
               </div>
             </section>
             <section class="exsec">
@@ -310,7 +323,7 @@ function ExportDialog() {
           <div class="exsum mono" title={stems() ? t('a.ex.sumTipStems') : undefined}>
             <span>{stems() ? t('a.ex.sumFiles', { n: nFiles() }) : songName()}</span>
             <Show when={patId() != null}><span title={t('a.ex.patternTip')}>{pat()!.name}</span></Show>
-            <span>{fmtExportLen(seconds())}</span>
+            <span title={tailChoice() === 'auto' ? t('a.ex.tailTip') : undefined}>{fmtExportLen(seconds())}{tailChoice() === 'auto' ? ' + ' + t('a.ex.tailShort') : ''}</span>
             <span>{RATES[rateI()] === 48000 ? '48 kHz' : '44.1 kHz'}</span>
             <span>{encText()}</span>
             <span>≈ {fmtBytes(bytes())}</span>
