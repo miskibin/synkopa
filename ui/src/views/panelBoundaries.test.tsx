@@ -383,7 +383,7 @@ describe('windows', () => {
 describe('dialogs: a failed dialog says so, closes with Esc, and opens again working', () => {
   const dialogs: [string, string, () => void | Promise<void>, () => boolean][] = [
     ['Settings', 'd.set.tab.general.desc', () => ui.setU('settings', true), () => !!document.querySelector('.setdlg')],
-    ['Export', 'a.ex.what', () => ui.setU('exportOpen', true), () => !!document.querySelector('.exdlg')],
+    ['Export', 'a.ex.more', () => ui.setU('exportOpen', true), () => !!document.querySelector('.exdlg')],
     ['Keyboard shortcuts', 'a.sc.1', () => ui.setU('help', true), () => !!document.querySelector('.helpdlg')],
     ['Find a command', 'a.cmd.placeholder', async () => (await import('./Palette')).setPaletteOpen(true), () => !!document.querySelector('.cmddlg')],
     ['Effect picker', 'c.picker.compressor', () => ui.setU('fxPicker', { insId: 1, x: 100, y: 100 }), () => !!document.querySelector('.fxpick, [data-fxpicker], .dialog:not(.faildlg)')],

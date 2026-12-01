@@ -1,6 +1,6 @@
-// Export: what to render (mix or stems, song or loop, tail) next to the file format (WAV 16/24/32,
-// FLAC 16/24 or MP3, sample rate), with a one-line summary of what will be written and its size. While it
-// renders, the dialog shows the engine's progress: the file in progress, a live peak waveform,
+// Export: what to render (pattern, song or the ruler selection, drawn as a small overview with the
+// tail), as one mix or stems, how the tail ends, and one quality slider from MP3 128 kbps to WAV
+// 32-bit float with the file size. Sample rate and dither sit under More. While it renders, the dialog shows the engine's progress: the file in progress, a live peak waveform,
 // the song position, elapsed and remaining time, render speed and the peak level.
 import { For, Show } from 'solid-js';
 import { createSignal, onCleanup, onMount } from '../lib/reactive';
@@ -8,42 +8,51 @@ import { be } from '../api/backend';
 import { t } from '../lib/i18n';
 import { baseName, fmtBytes } from '../lib/format';
 import {
-  depthText, exportBytes, exportOverall, exportRange, exportRemaining, exportSeconds, fmtExportLen, fmtMs, hasLoop, patternProject, stemInserts, wavePath,
+  exportBytes, exportOverall, exportRange, exportRemaining, exportSeconds, fmtExportLen, fmtMs, hasLoop, overviewRuns, patternProject,
+  QUALITY_STOPS, qualityIndex, qualityText, songEnd, stemInserts, wavePath,
   type ExportEncoding,
 } from '../lib/export';
+import type { Id, Project } from '../api/types';
 import type { AutoTailResult, ExportAudioOptions, ExportProgress } from '../api/types';
 import { S } from '../state/store';
 import { say, setU, U } from '../state/ui';
 import { cancelExportOrClose } from '../state/actions';
 import { modePattern, patMode, previewPattern } from '../state/pattern';
-import { Segmented } from '../ui/Knob';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
 
 /** FL Studio's three tail modes: Cut remainder, Leave remainder (here: Auto, the tail as long as
  *  it is audible), Wrap remainder (a WAV of the loop only). */
 type TailMode = 'cut' | 'auto' | 'wrap';
-const TAIL_MODES: readonly TailMode[] = ['cut', 'auto', 'wrap'];
 /** The saved mode; before Auto the dialog saved an index into Cut, 2 s, 8 s, Wrap (both fixed tails become Auto). */
 const savedTail = (s: Saved): TailMode =>
   s.tailMode === 'cut' || s.tailMode === 'wrap' || s.tailMode === 'auto' ? s.tailMode : s.tail === 0 ? 'cut' : s.tail === 3 ? 'wrap' : 'auto';
 const RATES = [48000, 44100] as const;
-const KBPS = [320, 256, 192, 128] as const;
-const BITS = [16, 24, 32] as const;
 const FKEY = 'wave.export.fmt';
 
 type Saved = {
-  /** The chosen file format ('wav' | 'flac' | 'mp3'); `mp3`/`stemsMp3` are the pre-FLAC booleans. */
-  fmt?: string; stemsFmt?: string; mp3?: boolean; stemsMp3?: boolean;
-  kb?: number; stems?: boolean; master?: boolean;
-  wavBits?: number; flacBits?: number; dither?: boolean; dither16?: boolean; rate?: number;
+  /** The quality slider's encoding, for a mix and for stems (each keeps its own). */
+  enc?: ExportEncoding; stemsEnc?: ExportEncoding;
+  /** Before the slider: the format ('wav' | 'flac' | 'mp3'; `mp3`/`stemsMp3` before FLAC) and its settings. */
+  fmt?: string; stemsFmt?: string; mp3?: boolean; stemsMp3?: boolean; kb?: number; wavBits?: number; flacBits?: number;
+  stems?: boolean; master?: boolean; dither?: boolean; dither16?: boolean; rate?: number;
   /** `tail` is the pre-Auto index (Cut, 2 s, 8 s, Wrap); `tailMode` replaced it. */
-  tail?: number; tailMode?: TailMode;
+  tail?: number; tailMode?: TailMode; more?: boolean;
 };
 
-type Fmt = 'wav' | 'flac' | 'mp3';
-const savedFmt = (s: Saved, key: 'fmt' | 'stemsFmt', legacy: 'mp3' | 'stemsMp3'): Fmt =>
-  s[key] === 'mp3' ? 'mp3' : s[key] === 'flac' ? 'flac' : s[legacy] === true ? 'mp3' : 'wav';
+/** `aria-checked` takes the strings. */
+const ck = (on: boolean) => (on ? 'true' : 'false');
+
+/** The slider stop a saved dialog had: its encoding, or one built from the settings before the slider. */
+const savedQuality = (s: Saved, stems: boolean): number => {
+  const enc = stems ? s.stemsEnc : s.enc;
+  if (enc && typeof enc === 'object') return qualityIndex(enc);
+  const f = stems ? s.stemsFmt ?? (s.stemsMp3 ? 'mp3' : undefined) : s.fmt ?? (s.mp3 ? 'mp3' : undefined);
+  if (f === 'mp3') return qualityIndex({ format: 'mp3', kbps: s.kb ?? 320 });
+  if (f === 'flac') return qualityIndex({ format: 'flac', bits: s.flacBits === 16 ? 16 : 24 });
+  if (f === 'wav' || s.wavBits) return qualityIndex({ format: 'wav', bits: s.wavBits === 16 ? 16 : s.wavBits === 24 ? 24 : 32 });
+  return qualityIndex(null);
+};
 
 export function Export() {
   return <Show when={U.exportOpen}><DialogBoundary name={t('a.ex.title')} close={() => void cancelExportOrClose()}><ExportDialog /></DialogBoundary></Show>;
@@ -59,48 +68,46 @@ function ExportDialog() {
   const rangeKind = () => kind() === 'pattern' ? (pat() ? 'pattern' : 'song') : kind() === 'loop' && !loopOk() ? 'song' : kind();
   const useLoop = () => rangeKind() === 'loop';
   const patId = () => rangeKind() === 'pattern' ? pat()!.id : null;
-  const kinds = () => [...(pat() ? ['pattern' as const] : []), 'song' as const, ...(loopOk() ? ['loop' as const] : [])];
-  const kindLabel = (k: 'pattern' | 'song' | 'loop') => t(k === 'pattern' ? 'a.ex.pattern' : k === 'loop' ? 'a.ex.loop' : 'a.ex.song');
   /** Song chosen while the Playlist is empty: it would render silence, so the export waits for a choice. */
   const songEmpty = () => rangeKind() !== 'pattern' && !S.project.clips.length;
   const [tailMode, setTailMode] = createSignal<TailMode>(savedTail(saved));
   const [rateI, setRateI] = createSignal(Math.max(0, RATES.indexOf((saved.rate ?? 48000) as 48000)));
-  const [mixFmt, setMixFmt] = createSignal<Fmt>(savedFmt(saved, 'fmt', 'mp3'));
-  const [stemsFmt, setStemsFmt] = createSignal<Fmt>(savedFmt(saved, 'stemsFmt', 'stemsMp3'));
-  const [kbI, setKbI] = createSignal(Math.max(0, KBPS.indexOf((saved.kb ?? 320) as 320)));
+  const [mixQ, setMixQ] = createSignal(savedQuality(saved, false));
+  const [stemsQ, setStemsQ] = createSignal(savedQuality(saved, true));
   const [stems, setStems] = createSignal(!!saved.stems);
   const [master, setMaster] = createSignal(saved.master !== false);
-  const [wavBits, setWavBits] = createSignal<16 | 24 | 32>(BITS.find(b => b === saved.wavBits) ?? 32);
-  const [flacBits, setFlacBits] = createSignal<16 | 24>((saved.flacBits === 16 ? 16 : 24));
+  const [more, setMore] = createSignal(saved.more === true);
   // 16-bit is dithered unless turned off (truncation distortion is audible there); 24-bit keeps its own choice
   const [dither24, setDither24] = createSignal(saved.dither === true);
   const [dither16, setDither16] = createSignal(saved.dither16 !== false);
-  const bits = () => fmt() === 'flac' ? flacBits() : wavBits();
-  const dither = () => bits() === 16 ? dither16() : bits() === 24 && dither24();
-  const setDither = (v: boolean) => (bits() === 16 ? setDither16 : setDither24)(v);
   const remember = () => {
     try {
       localStorage.setItem(FKEY, JSON.stringify({
-        fmt: mixFmt(), stemsFmt: stemsFmt(), kb: KBPS[kbI()], stems: stems(), master: master(),
-        wavBits: wavBits(), flacBits: flacBits(), dither: dither24(), dither16: dither16(),
-        rate: RATES[rateI()], tailMode: tailMode(),
+        enc: QUALITY_STOPS[mixQ()], stemsEnc: QUALITY_STOPS[stemsQ()], stems: stems(), master: master(),
+        dither: dither24(), dither16: dither16(), rate: RATES[rateI()], tailMode: tailMode(), more: more(),
       } satisfies Saved));
     } catch { /* ignore */ }
   };
-  const fmt = () => stems() ? stemsFmt() : mixFmt();
-  const setFmt = (value: Fmt) => { (stems() ? setStemsFmt : setMixFmt)(value); remember(); };
+  const q = () => stems() ? stemsQ() : mixQ();
+  const setQ = (i: number) => {
+    const v = Math.max(0, Math.min(QUALITY_STOPS.length - 1, i));
+    if (v === q()) return;
+    (stems() ? setStemsQ : setMixQ)(v); remember();
+  };
+  const enc = (): ExportEncoding => QUALITY_STOPS[q()];
+  const fmt = () => enc().format;
   const mp3 = () => fmt() === 'mp3';
   const wav = () => fmt() === 'wav';
   const flac = () => fmt() === 'flac';
+  /** The PCM bit depth; MP3 has none (16, so its unused dither choice reads like the 16-bit one). */
+  const pcmBits = (): 16 | 24 | 32 | null => { const e = enc(); return e.format === 'mp3' ? null : e.bits; };
+  const bits = () => pcmBits() ?? 16;
+  const dither = () => pcmBits() === 16 ? dither16() : pcmBits() === 24 && dither24();
+  const setDither = (v: boolean) => { (bits() === 16 ? setDither16 : setDither24)(v); remember(); };
   const canWrap = () => wav() && useLoop();
   const tailChoice = (): TailMode => tailMode() === 'wrap' && !canWrap() ? 'auto' : tailMode();
-  const tailModes = () => TAIL_MODES.filter(m => m !== 'wrap' || canWrap());
-  const tailLabel = (m: TailMode) => t(m === 'cut' ? 'a.ex.cut' : m === 'wrap' ? 'a.ex.wrap' : 'a.ex.auto');
-  const tailTip = () => t(tailChoice() === 'wrap' ? 'a.ex.wrapTip' : canWrap() ? 'a.ex.tailTipWrap' : 'a.ex.tailTip');
-  const enc = (): ExportEncoding =>
-    mp3() ? { format: 'mp3', kbps: KBPS[kbI()] } : flac() ? { format: 'flac', bits: flacBits() } : { format: 'wav', bits: wavBits() };
-  const encText = () =>
-    mp3() ? `MP3 ${KBPS[kbI()]} kbps` : flac() ? `FLAC ${flacBits()}-bit` + (dither() ? ' + dither' : '') : depthText(wavBits()) + (dither() ? ' + dither' : '');
+  const wrapWhy = () => !useLoop() ? t('a.ex.wrapNeedsSel') : t('a.ex.wrapNeedsWav');
+  const encText = () => qualityText(enc()) + (dither() ? ' + dither' : '');
 
   const stemNames = () => {
     const id = patId(), p = id != null ? patternProject(S.project, id) : S.project;
@@ -113,7 +120,7 @@ function ExportDialog() {
   // an automatic tail's length is known only once rendered: the summary shows the length without it, "+ tail"
   const seconds = () => exportSeconds(range().from, range().to, S.project.bpm, 0, patId() != null ? undefined : S.project.tempoPoints);
   const bytes = () => exportBytes(seconds(), RATES[rateI()], enc()) * (stems() ? nFiles() : 1);
-  const songName = () => (S.path ? baseName(S.path).replace(/\.(synkopa|wave)$/i, '') : 'Song') + '.' + (mp3() ? 'mp3' : flac() ? 'flac' : 'wav');
+  const songName = () => (S.path ? baseName(S.path).replace(/\.(synkopa|wave)$/i, '') : 'Song') + '.' + fmt();
 
   // ---- progress
   const [busy, setBusy] = createSignal(false);
@@ -169,10 +176,10 @@ function ExportDialog() {
     try {
       const common = { useLoop: useLoop(), pattern: patId(), tail: 0, autoTail: tailChoice() === 'auto', sampleRate: RATES[rateI()] };
       const options: ExportAudioOptions = mp3()
-        ? { ...common, format: 'mp3', mp3Kbps: KBPS[kbI()] }
+        ? { ...common, format: 'mp3', mp3Kbps: (enc() as { kbps: number }).kbps }
         : flac()
-        ? { ...common, format: 'flac', wavBits: flacBits(), dither: dither() }
-        : { ...common, format: 'wav', wavBits: wavBits(), dither: dither(), wrapTail: tailChoice() === 'wrap' };
+        ? { ...common, format: 'flac', wavBits: bits(), dither: dither() }
+        : { ...common, format: 'wav', wavBits: bits(), dither: dither(), wrapTail: tailChoice() === 'wrap' };
       if (stems()) {
         const r = await be().exportStems({ ...options, includeMaster: master() });
         setU('exportBusy', false);
@@ -257,8 +264,8 @@ function ExportDialog() {
             </div>
             <Show when={prog()}>
               <div class="exstats mono">
-                <span class={{ exover: over() && !(wav() && wavBits() === 32) }}>
-                  {t('a.ex.peak', { db: peakDb() })}{over() ? ' · ' + (wav() && wavBits() === 32 ? t('a.ex.peakFloat') : t('a.ex.peakClip')) : ''}
+                <span class={{ exover: over() && !(wav() && bits() === 32) }}>
+                  {t('a.ex.peak', { db: peakDb() })}{over() ? ' · ' + (wav() && bits() === 32 ? t('a.ex.peakFloat') : t('a.ex.peakClip')) : ''}
                 </span>
                 <span>{encText()} · {RATES[rateI()] / 1000} kHz</span>
               </div>
@@ -273,75 +280,167 @@ function ExportDialog() {
             </div>
           </div>
         }>
-          <div class="exgrid">
-            <section class="exsec">
-              <h4>{t('a.ex.what')}</h4>
-              <div class="form">
-                <label>{t('a.ex.output')}</label>
-                <Segmented options={[t('a.ex.mix'), t('a.ex.stems')]} value={() => (stems() ? 1 : 0)}
-                  pick={i => { setStems(i === 1); remember(); }} title={t('a.ex.outputTip')} />
-                <Show when={stems()}>
-                  <label>{t('a.ex.master')}</label>
-                  <Segmented options={[t('a.ex.masterOn'), t('a.ex.masterOff')]} value={() => (master() ? 0 : 1)}
-                    pick={i => { setMaster(i === 0); remember(); }} title={t('a.ex.masterTip')} />
-                </Show>
-                <label>{t('a.ex.range')}</label>
-                <Segmented options={kinds().map(kindLabel)} value={() => kinds().indexOf(rangeKind())}
-                  pick={i => setKind(kinds()[i])} title={t('a.ex.rangeTip', { pattern: pat()?.name ?? '—' })} />
-                <label>{t('a.ex.tail')}</label>
-                <Segmented options={tailModes().map(tailLabel)} value={() => tailModes().indexOf(tailChoice())}
-                  pick={i => { setTailMode(tailModes()[i]); remember(); }} title={tailTip()} />
-              </div>
-            </section>
-            <section class="exsec">
-              <h4>{t('a.ex.fileFormat')}</h4>
-              <div class="form">
-                <label>{t('a.ex.format')}</label>
-                <Segmented options={['WAV', 'FLAC', 'MP3']} value={() => (mp3() ? 2 : flac() ? 1 : 0)}
-                  pick={i => setFmt(i === 2 ? 'mp3' : i === 1 ? 'flac' : 'wav')} title={t('a.ex.formatTip')} />
-                <Show when={mp3()} fallback={<>
-                  <label>{t('a.ex.bitDepth')}</label>
-                  <Segmented options={flac() ? ['16', '24'] : ['16', '24', '32 float']}
-                    value={() => (flac() ? [16, 24].indexOf(flacBits()) : BITS.indexOf(wavBits()))}
-                    pick={i => { if (flac()) setFlacBits(([16, 24] as const)[i]); else setWavBits(BITS[i]); remember(); }} title={t('a.ex.bitsTip')} />
-                  <Show when={flac() || wavBits() !== 32}>
-                    <label>{t('a.ex.dither')}</label>
-                    <label class="row exchk" title={t('a.ex.ditherTip')}>
-                      <input type="checkbox" checked={dither()} onChange={e => { setDither(e.currentTarget.checked); remember(); }} />
-                      {t('a.ex.ditherLabel')}
-                    </label>
-                  </Show>
-                </>}>
-                  <label>{t('a.ex.mp3q')}</label>
-                  <Segmented options={KBPS.map(k => String(k))} value={() => kbI()} pick={i => { setKbI(i); remember(); }} title={t('a.ex.mp3qTip')} />
-                </Show>
-                <label>{t('a.ex.rate')}</label>
-                <Segmented options={['48 kHz', '44.1 kHz']} value={() => rateI()} pick={i => { setRateI(i as 0 | 1); remember(); }} title={t('a.ex.rateTip')} />
-              </div>
-            </section>
-          </div>
-          <div class="exsum mono" title={stems() ? t('a.ex.sumTipStems') : undefined}>
-            <span>{stems() ? t('a.ex.sumFiles', { n: nFiles() }) : songName()}</span>
-            <Show when={patId() != null}><span title={t('a.ex.patternTip')}>{pat()!.name}</span></Show>
-            <span title={tailChoice() === 'auto' ? t('a.ex.tailTip') : undefined}>{fmtExportLen(seconds())}{tailChoice() === 'auto' ? ' + ' + t('a.ex.tailShort') : ''}</span>
-            <span>{RATES[rateI()] === 48000 ? '48 kHz' : '44.1 kHz'}</span>
-            <span>{encText()}</span>
-            <span>≈ {fmtBytes(bytes())}</span>
-          </div>
-          <Show when={songEmpty()}>
-            <div class="note err row" style={{ 'margin-bottom': '10px', gap: '8px', 'justify-content': 'space-between' }}>
-              <span>{pat() ? t('a.ex.songEmpty') : t('a.ex.songEmptyNoPat')}</span>
-              <Show when={pat()}><button class="smallbtn" onClick={() => setKind('pattern')}>{t('a.ex.usePattern', { name: pat()!.name })}</button></Show>
+          <div class="exbody">
+            <div class="exseg" role="radiogroup" aria-label={t('a.ex.range')}>
+              <Show when={pat()}>
+                <button role="radio" aria-checked={ck(rangeKind() === 'pattern')} class={{ on: rangeKind() === 'pattern' }} title={t('a.ex.patternTip', { name: pat()!.name })}
+                  onClick={() => setKind('pattern')}>{t('a.ex.pattern')}</button>
+              </Show>
+              <button role="radio" aria-checked={ck(rangeKind() === 'song')} class={{ on: rangeKind() === 'song' }} title={t('a.ex.songTip')}
+                onClick={() => setKind('song')}>{t('a.ex.song')}</button>
+              <button role="radio" aria-checked={ck(rangeKind() === 'loop')} class={{ on: rangeKind() === 'loop' }} disabled={!loopOk()}
+                title={loopOk() ? t('a.ex.selTip') : t('a.ex.selNone')} onClick={() => setKind('loop')}>{t('a.ex.selection')}</button>
             </div>
-          </Show>
-          <Show when={!songEmpty() && stems() && nFiles() === 0}><div class="note err" style={{ 'margin-bottom': '10px' }}>{t('a.ex.stemsNone')}</div></Show>
-          <Show when={err()}><div class="note err" style={{ 'margin-bottom': '10px' }}>{err()}</div></Show>
-          <div class="dlgfoot">
+            <div class="exmap">
+              <RangeMap project={S.project} pattern={patId()} loop={useLoop()} tail={tailChoice()} />
+              <span class="mono">{fmtExportLen(seconds())}</span>
+            </div>
+
+            <div class="expair">
+              <div class="exseg tall" role="radiogroup" aria-label={t('a.ex.output')}>
+                <button role="radio" aria-checked={ck(!stems())} class={{ on: !stems() }} title={t('a.ex.mixTip')} onClick={() => { setStems(false); remember(); }}>
+                  <svg viewBox="0 0 30 14" aria-hidden="true"><path d="M2 7h2l1.5-4 2 8 2-6 2 4 2-5 2 7 2-6 2 5 2-3 1.5 2H28" /></svg>{t('a.ex.mix')}
+                </button>
+                <button role="radio" aria-checked={ck(stems())} class={{ on: stems() }} title={t('a.ex.outputTip')} onClick={() => { setStems(true); remember(); }}>
+                  <svg viewBox="0 0 30 14" aria-hidden="true"><path d="M4 2.5h22M4 7h22M4 11.5h22" /></svg>{t('a.ex.stems')}
+                </button>
+              </div>
+              <div class="exseg tall" role="radiogroup" aria-label={t('a.ex.tail')}>
+                <button role="radio" aria-checked={ck(tailChoice() === 'cut')} class={{ on: tailChoice() === 'cut' }} title={t('a.ex.cutTip')}
+                  onClick={() => { setTailMode('cut'); remember(); }}>
+                  <svg viewBox="0 0 30 14" aria-hidden="true"><path d="M3 7l2-4 2 8 2-6 2 5 2-6 2 7 2-4M19 1v12" /></svg>{t('a.ex.cut')}
+                </button>
+                <button role="radio" aria-checked={ck(tailChoice() === 'auto')} class={{ on: tailChoice() === 'auto' }} title={t('a.ex.tailTip')}
+                  onClick={() => { setTailMode('auto'); remember(); }}>
+                  <svg viewBox="0 0 30 14" aria-hidden="true"><path d="M2 7l2-4 2 8 2-6 2 5 2-5 2 4 2-3 2 2 2-1.5 2 1 2-.5 2 .3H28" /></svg>{t('a.ex.auto')}
+                </button>
+                <button role="radio" aria-checked={ck(tailChoice() === 'wrap')} class={{ on: tailChoice() === 'wrap' }} disabled={!canWrap()}
+                  title={canWrap() ? t('a.ex.wrapTip') : wrapWhy()} onClick={() => { setTailMode('wrap'); remember(); }}>
+                  <svg viewBox="0 0 30 14" aria-hidden="true"><path d="M2 5l2-3.5 2 7 2-5 2 3.5 2-2.5 2 1.8 2-1 2 .6h3a3.3 3.3 0 0 1 0 6.6H5.5M8 9.4 5.5 12 8 14.6" /></svg>{t('a.ex.wrap')}
+                </button>
+              </div>
+            </div>
+            <Show when={stems()}>
+              <label class="exchk" title={t('a.ex.masterTip')}>
+                <input type="checkbox" checked={master()} onChange={e => { setMaster(e.currentTarget.checked); remember(); }} />{t('a.ex.includeMaster')}
+              </label>
+            </Show>
+
+            <Quality index={q} pick={setQ} size={fmtBytes(bytes())} />
+
+            <button class={['exmore', { open: more() }]} aria-expanded={ck(more())} onClick={() => { setMore(!more()); remember(); }}><i />{t('a.ex.more')}</button>
+            <Show when={more()}>
+              <div class="exmorebox">
+                <div class="exseg" role="radiogroup" aria-label={t('a.ex.rate')} title={t('a.ex.rateTip')}>
+                  <For each={RATES}>{(r, i) => (
+                    <button role="radio" aria-checked={ck(rateI() === i())} class={{ on: rateI() === i() }} onClick={() => { setRateI(i()); remember(); }}>{r === 48000 ? '48 kHz' : '44.1 kHz'}</button>
+                  )}</For>
+                </div>
+                <Show when={pcmBits() === 16 || pcmBits() === 24}>
+                  <label class="exchk" title={t('a.ex.ditherTip')}>
+                    <input type="checkbox" checked={dither()} onChange={e => setDither(e.currentTarget.checked)} />{t('a.ex.dither')}
+                  </label>
+                </Show>
+              </div>
+            </Show>
+
+            <Show when={songEmpty()}>
+              <div class="note err row exnote">
+                <span>{pat() ? t('a.ex.songEmpty') : t('a.ex.songEmptyNoPat')}</span>
+                <Show when={pat()}><button class="smallbtn" onClick={() => setKind('pattern')}>{t('a.ex.usePattern', { name: pat()!.name })}</button></Show>
+              </div>
+            </Show>
+            <Show when={!songEmpty() && stems() && nFiles() === 0}><div class="note err">{t('a.ex.stemsNone')}</div></Show>
+            <Show when={err()}><div class="note err">{err()}</div></Show>
+          </div>
+          <div class="dlgfoot exfoot">
+            <span class="exfile mono" title={stems() ? stemNames().join(', ') : songName()}>{stems() ? t('a.ex.sumFiles', { n: nFiles() }) : songName()}</span>
             <button class="smallbtn" onClick={cancel}>{t('a.ex.cancel')}</button>
             <button class="smallbtn primary" data-autofocus disabled={(stems() && nFiles() === 0) || songEmpty()} onClick={() => void start()}>{stems() ? t('a.ex.goStems') : t('a.ex.go')}</button>
           </div>
         </Show>
       </div>
+    </div>
+  );
+}
+
+/** The quality slider: stops from MP3 128 kbps to WAV 32-bit float, dragged, clicked or stepped
+ *  with the arrow keys. Its fill turns from green to red as the file grows. */
+function Quality(p: { index: () => number; pick: (i: number) => void; size: string }) {
+  const n = QUALITY_STOPS.length;
+  /** Stop `i` as a % of the track, inset so the thumb never hangs over an end. */
+  const pos = (i: number) => 5 + i * 90 / (n - 1);
+  const groups = [['MP3', 0, 2, 2], ['FLAC', 3, 4, 4], ['WAV', 5, 7, 6]] as const;
+  let track!: HTMLDivElement;
+  const at = (x: number) => {
+    const r = track.getBoundingClientRect();
+    if (r.width > 0) p.pick(Math.round(((x - r.left) / r.width * 100 - 5) / (90 / (n - 1))));
+  };
+  const enc = () => QUALITY_STOPS[p.index()];
+  return (
+    <div class="exq">
+      <div class="exqtop"><b>{qualityText(enc())}</b><span class="mono">≈ {p.size}</span></div>
+      <div class="exqtrack" ref={track} tabindex="0" role="slider" aria-label={t('a.ex.quality')} title={t('a.ex.qualityTip')}
+        aria-valuemin={0} aria-valuemax={n - 1} aria-valuenow={p.index()} aria-valuetext={qualityText(enc())}
+        style={{ '--q': String(p.index() / (n - 1)) }}
+        onPointerDown={e => { if (e.button !== 0) return; track.setPointerCapture(e.pointerId); at(e.clientX); }}
+        onPointerMove={e => { if (track.hasPointerCapture(e.pointerId)) at(e.clientX); }}
+        onKeyDown={e => {
+          const d = e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : 0;
+          if (d) { e.preventDefault(); e.stopPropagation(); p.pick(p.index() + d); }
+          else if (e.key === 'Home') { e.preventDefault(); p.pick(0); }
+          else if (e.key === 'End') { e.preventDefault(); p.pick(n - 1); }
+        }}>
+        <div class="fill" style={{ width: `calc(${pos(p.index())}% + 13px)` }} />
+        <For each={QUALITY_STOPS}>{(_, i) => <i style={{ left: pos(i()) + '%' }} />}</For>
+        <div class="thumb" style={{ left: pos(p.index()) + '%' }} />
+      </div>
+      <div class="exqgroups">
+        <For each={groups}>{([g, a, b, i]) => (
+          <button tabindex="-1" class={{ on: enc().format === g.toLowerCase() }} style={{ left: (pos(a) + pos(b)) / 2 + '%' }} onClick={() => p.pick(i)}>{g}</button>
+        )}</For>
+      </div>
+    </div>
+  );
+}
+
+const MAP_ROWS = 5, MAP_COLS = 160;
+/** Share of the strip kept free on the right for the tail. */
+const MAP_TAIL = 0.06;
+
+/** What the export covers, drawn small: the Playlist's clips (for a pattern, its notes per
+ *  channel) with the rendered range framed, and the tail fading out after it (Auto) or folded
+ *  back onto its start (Wrap, with an arrow from the end to the start). */
+function RangeMap(p: { project: Project; pattern: Id | null; loop: boolean; tail: TailMode }) {
+  const view = () => {
+    const pr = p.project;
+    if (p.pattern != null) {
+      const pt = pr.patterns.find(x => x.id === p.pattern);
+      const r = exportRange(pr, false, p.pattern);
+      const notes = pt?.notes ?? [];
+      const chans = [...new Set(notes.map(n => n.ch))];
+      const spans = notes.map(n => ({ lane: chans.indexOf(n.ch), from: n.step / 4, to: (n.step + Math.max(n.len, 0.5)) / 4 }));
+      return { span: r.to, from: r.from, to: r.to, notes: true, runs: overviewRuns(spans, Math.max(1, chans.length), r.to, MAP_ROWS, MAP_COLS) };
+    }
+    const r = exportRange(pr, p.loop, null);
+    const span = Math.max(songEnd(pr), r.to);
+    const spans = pr.clips.filter(c => !c.muted).map(c => ({ lane: c.track, from: c.start, to: c.start + c.len }));
+    return { span, from: r.from, to: r.to, notes: false, runs: overviewRuns(spans, Math.max(1, pr.tracks.length), span, MAP_ROWS, MAP_COLS) };
+  };
+  const k = 100 * (1 - MAP_TAIL);
+  const pct = (beat: number) => beat / Math.max(1e-9, view().span) * k;
+  const col = (c: number) => c / MAP_COLS * k;
+  const sel = () => ({ left: pct(view().from) + '%', width: Math.max(0.4, pct(view().to) - pct(view().from)) + '%' });
+  return (
+    <div class={['exrange', p.tail]} aria-hidden="true">
+      <For each={view().runs}>{r => (
+        <i class={{ n: view().notes }} style={{ top: 3 + r.row * 4.5 + 'px', left: col(r.a) + '%', width: `max(1px, calc(${col(r.b - r.a)}% - 1px))` }} />
+      )}</For>
+      <Show when={p.tail !== 'cut'}>
+        <div class="tl" style={{ left: (p.tail === 'wrap' ? pct(view().from) : pct(view().to)) + '%', width: 100 * MAP_TAIL + '%' }} />
+      </Show>
+      <div class="sel" style={sel()} />
+      <Show when={p.tail === 'wrap'}><div class="wrapa" style={sel()} /></Show>
     </div>
   );
 }
