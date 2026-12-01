@@ -104,3 +104,33 @@ fn a_longer_fade_of_the_user_is_kept() {
     let mid = x[cut - (0.05 * SR as f32) as usize];
     assert!((mid / full - 0.5).abs() < 0.05, "{mid} of {full}");
 }
+
+#[test]
+fn a_clip_overlapping_the_halves_does_not_hide_their_join() {
+    let (e, clip) = dc("overlap");
+    let before_sum = render(&e, clip.len);
+    let id = e.project().next_id;
+    let (l, r) = split(&clip, 2.0, id);
+    // a short clip of the same file on the same track, starting inside the left half
+    let over = Clip { id: id + 1, start: 1.0, len: 0.5, offset: 1.0, ..clip.clone() };
+    e.apply(&[Op::PutClips { clips: vec![l, r, over.clone()] }], false, None).unwrap();
+    let x = render(&e, clip.len);
+    // at the cut (beat 2, past the short clip) the halves play on as before: no dip
+    let cut = at(&e, 2.0);
+    for k in cut - 300..cut + 300 {
+        assert!((x[k] - before_sum[k]).abs() < 1e-6, "a dip at the join, frame {k}: {} vs {}", x[k], before_sum[k]);
+    }
+}
+
+#[test]
+fn halves_at_different_levels_are_declicked_at_the_seam() {
+    let (e, clip) = dc("levels");
+    let id = e.project().next_id;
+    let (l, mut r) = split(&clip, 1.0, id);
+    r.gain = -6.0;
+    e.apply(&[Op::PutClips { clips: vec![l, r] }], false, None).unwrap();
+    let x = render(&e, clip.len);
+    let cut = at(&e, 1.0);
+    // the level steps at the seam: both sides fade, so it does not click
+    assert!(x[cut - 1].abs() < 0.05 && x[cut].abs() < 0.05, "{} {}", x[cut - 1], x[cut]);
+}

@@ -675,56 +675,72 @@ pub const DECLICK_S: f32 = 0.004;
 /// the same source from the same origin at the same rate. So a split clip whose halves stay
 /// side by side plays exactly as before the split, and a half moved away fades in and out.
 fn declick_exposed_edges(p: &Project, clips: &mut [ClipRt]) {
-    const EPS: f64 = 1e-6;
     let tempo = p.tempo_map();
-    // (clip index, model clip) of the audio clips, by track and start
-    let by_id: HashMap<Id, &Clip> = p.clips.iter().filter(|m| m.kind == ClipKind::Audio).map(|m| (m.id, m)).collect();
-    let mut audio: Vec<(usize, &Clip)> = clips
-        .iter()
-        .enumerate()
-        .filter(|(_, c)| matches!(c.src, ClipSrc::Audio(_)))
-        .filter_map(|(i, c)| by_id.get(&c.id).map(|m| (i, *m)))
-        .collect();
-    audio.sort_by(|a, b| a.1.track.cmp(&b.1.track).then(a.1.start.total_cmp(&b.1.start)));
-    // `b` plays the audio on where `a` stops: no edge between them
+    let joined = audio_joins(p);
+    for c in clips.iter_mut() {
+        let ClipSrc::Audio(a) = &c.src else { continue };
+        let (join_in, join_out) = joined.get(&c.id).copied().unwrap_or_default();
+        let (expose_in, expose_out) = exposed_ends(&tempo, c.start, c.end, c.start - c.offset, c.rate, a);
+        if expose_in && !join_in {
+            c.fade_in = c.fade_in.max(DECLICK_S);
+        }
+        if expose_out && !join_out {
+            c.fade_out = c.fade_out.max(DECLICK_S);
+        }
+    }
+}
+
+/// Whether a clip from beat `start` to `end` (source origin at beat `origin`, reading `rate`
+/// source seconds per clip second of `a`) starts / ends inside its audio: more than 1 ms in
+/// (a flattened comp keeps two guard frames past its clip; a trim that fine leaves nothing
+/// audible to cut).
+pub(crate) fn exposed_ends(tempo: &super::tempo::TempoMap, start: f64, end: f64, origin: f64, rate: f64, a: &Audio) -> (bool, bool) {
+    let sr = f64::from(a.sr);
+    let frame_at = |x: f64| tempo.seconds_between(origin, x) * rate * sr;
+    let margin = 0.001 * sr;
+    (frame_at(start) > margin, frame_at(end) < a.frames as f64 - margin)
+}
+
+/// Audio clip id → (another clip carries the audio into its start, another carries it on from
+/// its end): the next clip on the track starts exactly at that edge, playing the same source
+/// from the same origin, the same way (stretch, resample, pitch, reverse, warp, level and pan,
+/// no pitch edits). Found by edge, so a clip overlapping the pair does not hide the join.
+pub(crate) fn audio_joins(p: &Project) -> HashMap<Id, (bool, bool)> {
+    const EPS: f64 = 1e-6;
     let continues = |a: &Clip, b: &Clip| {
-        a.track == b.track
-            && a.source == b.source
-            && (b.start - (a.start + a.len)).abs() < EPS
-            && ((b.start - b.offset) - (a.start - a.offset)).abs() < EPS
+        ((b.start - b.offset) - (a.start - a.offset)).abs() < EPS
             && a.stretch == b.stretch
             && a.resample == b.resample
             && a.pitch == b.pitch
             && a.rev == b.rev
+            && a.norm == b.norm
+            && a.gain == b.gain
+            && a.pan == b.pan
             && a.warp == b.warp
             && a.tune.is_none()
             && b.tune.is_none()
     };
-    let mut joined_in = vec![false; clips.len()];
-    let mut joined_out = vec![false; clips.len()];
-    for w in audio.windows(2) {
-        if continues(w[0].1, w[1].1) {
-            joined_out[w[0].0] = true;
-            joined_in[w[1].0] = true;
+    // the playing audio clips of each (track, source), by start
+    let mut groups: HashMap<(u32, Id), Vec<&Clip>> = HashMap::new();
+    for c in p.clips.iter().filter(|c| c.kind == ClipKind::Audio && !c.muted) {
+        groups.entry((c.track, c.source)).or_default().push(c);
+    }
+    let mut out: HashMap<Id, (bool, bool)> = HashMap::new();
+    for g in groups.values_mut() {
+        g.sort_by(|a, b| a.start.total_cmp(&b.start));
+        for a in g.iter() {
+            let end = a.start + a.len;
+            // the clips starting at `a`'s end (a binary search to the first at or after it)
+            let first = g.partition_point(|b| b.start < end - EPS);
+            for b in g[first..].iter().take_while(|b| b.start < end + EPS) {
+                if b.id != a.id && continues(a, b) {
+                    out.entry(a.id).or_default().1 = true;
+                    out.entry(b.id).or_default().0 = true;
+                }
+            }
         }
     }
-    for (i, c) in clips.iter_mut().enumerate() {
-        let ClipSrc::Audio(a) = &c.src else { continue };
-        let frames = a.frames as f64;
-        let sr = f64::from(a.sr);
-        // source frame read at beat `x`, as the mixer reads it (offset, tempo map and rate)
-        let origin = c.start - c.offset;
-        let frame_at = |x: f64| tempo.seconds_between(origin, x) * c.rate * sr;
-        // within a millisecond of the file's edge counts as the edge (a flattened comp keeps
-        // two guard frames past its clip; a trim that fine leaves nothing audible to cut)
-        let margin = 0.001 * sr;
-        if !joined_in[i] && frame_at(c.start) > margin {
-            c.fade_in = c.fade_in.max(DECLICK_S);
-        }
-        if !joined_out[i] && frame_at(c.end) < frames - margin {
-            c.fade_out = c.fade_out.max(DECLICK_S);
-        }
-    }
+    out
 }
 
 pub(crate) fn build_timeline(

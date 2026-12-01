@@ -472,7 +472,7 @@ impl Engine {
         params: &std::collections::BTreeMap<String, f64>,
         if_revision: Option<u64>,
     ) -> Result<(Id, Id), EngineError> {
-        let (clip, audio, bpm, src_name, color) = {
+        let (clip, audio, bpm, src_name, color, ends) = {
             let mut c = self.core.lock();
             let clip = c.project.clips.iter().find(|x| x.id == clip_id).cloned().ok_or(EngineError::Msg("no such clip".into()))?;
             if clip.kind != ClipKind::Audio {
@@ -485,7 +485,18 @@ impl Engine {
             }
             let src = c.project.sources.iter().find(|s| s.id == clip.source);
             let (name, color) = src.map(|s| (s.name.clone(), s.color.clone())).unwrap_or_else(|| ("Vocal".into(), "#e05263".into()));
-            (clip, (audio, rate), bpm, name, color)
+            // the edges the timeline declicks for this clip: inside its audio and not carried on by
+            // a neighbour (`graph::declick_exposed_edges`)
+            let (join_in, join_out) = super::graph::audio_joins(&c.project).get(&clip.id).copied().unwrap_or_default();
+            let (expose_in, expose_out) = super::graph::exposed_ends(
+                &c.project.tempo_map(),
+                clip.start,
+                clip.start + clip.len,
+                clip.start - clip.offset,
+                rate,
+                &audio,
+            );
+            (clip, (audio, rate), bpm, name, color, (expose_in && !join_in, expose_out && !join_out))
         };
         // a resampled clip bakes its source region, and keeps playing it resampled
         let (audio, rate) = audio;
@@ -506,19 +517,21 @@ impl Engine {
         let content = audio.content();
         let mut l: Vec<f32> = (i0..i1).map(|i| content[2 * i] * g).collect();
         let mut r: Vec<f32> = (i0..i1).map(|i| content[2 * i + 1] * g).collect();
-        // the declick the clip's exposed edges got while it played (`graph::declick_exposed_edges`)
-        // goes into the file: its edges become the file's own, which playback leaves sharp
-        let margin = 0.001 * sr as f64;
-        let ramp = (super::graph::DECLICK_S as f64 * sr as f64) as usize;
+        // the declick the clip's exposed edges got while it played goes into the file: its edges
+        // become the file's own, which playback leaves sharp. It lasts DECLICK_S of playback, so
+        // `rate` source seconds per second for a clip that stays resampled; where it replaces a
+        // shorter fade of the clip, that fade goes (below), so the edge is not faded twice.
+        let ramp = ((super::graph::DECLICK_S as f64 * sr as f64 * rate) as usize).max(1);
         let end = ((b * sr as f64) as usize).clamp(i0, audio.frames) - i0;
-        if pos > margin && clip.fade_in < super::graph::DECLICK_S {
+        let (bake_in, bake_out) = (ends.0 && clip.fade_in < super::graph::DECLICK_S, ends.1 && clip.fade_out < super::graph::DECLICK_S);
+        if bake_in {
             for k in 0..ramp.min(l.len()) {
                 let w = k as f32 / ramp as f32;
                 l[k] *= w;
                 r[k] *= w;
             }
         }
-        if b * (sr as f64) < audio.frames as f64 - margin && clip.fade_out < super::graph::DECLICK_S {
+        if bake_out {
             for k in 0..ramp.min(end) {
                 // the last frame plays a frame before the clip's end: the live fade is not at 0 yet
                 let w = (k + 1) as f32 / ramp as f32;
@@ -566,7 +579,10 @@ impl Engine {
         c.sources.insert(id, Arc::new(baked));
         if let Some(x) = c.project.clips.iter_mut().find(|x| x.id == clip_id) {
             // a time-stretched bake holds the stretched audio: it plays as it is
-            *x = Clip { source: id, offset, gain: 0.0, norm: false, rev: false, tune: None, stretch, resample, ..clip };
+            // a fade the baked declick replaced is the file's now
+            let fade_in = if bake_in { 0.0 } else { clip.fade_in };
+            let fade_out = if bake_out { 0.0 } else { clip.fade_out };
+            *x = Clip { source: id, offset, gain: 0.0, norm: false, rev: false, tune: None, stretch, resample, fade_in, fade_out, ..clip };
         }
         push_undo(&mut c, before, Some("Apply Vocal Rider".into()));
         c.revision += 1;
