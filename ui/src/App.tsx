@@ -24,6 +24,7 @@ import { hideMixer, leaveMixView, mixFront, toggleMixer } from './state/mixView'
 import { WindowBoundary } from './ui/PanelBoundary';
 import { chanById, routeSelectedChannels } from './state/pattern';
 import { reportKeys, reportPin } from './state/pluginWindows';
+import { flipToSettings, onPluginChan, startHeaderSync } from './state/pluginHeader';
 import { playlistZoom } from './views/Playlist';
 import { DockGuides, Workspace } from './views/PatDock';
 import { SampleEditor } from './views/SampleEditor';
@@ -291,12 +292,17 @@ export function App() {
   onMount(() => {
     startMidi();
     startCcLearn();
-    // the gear in a plugin window's header: Synkopa's own window for that plugin channel or effect
+    // the gear in a plugin window's header: Synkopa's own window for that plugin channel (in the plugin window's
+    // place, which hides until its Plugin button) or effect
     const offSettings = be().on('plugin-settings', ({ id }) => {
-      if (chanById(id)) toggleChannelWindow(id, true);
+      if (chanById(id)) void flipToSettings(id, ch => toggleChannelWindow(ch, true));
       else if (findFx(id)) A.plugSettings(id);
     });
     onCleanup(() => void offSettings.then(off => off()));
+    // the strip in a plugin window's header (LED, pan, volume, mixer box; an effect's mix): ops, and the values back
+    startHeaderSync();
+    const offChan = be().on('plugin-chan', onPluginChan);
+    onCleanup(() => void offChan.then(off => off()));
     // the pin in a plugin window's header: remember the choice for its next window
     const offPin = be().on('plugin-pin', ({ id, pinned }) => reportPin(id, pinned));
     onCleanup(() => void offPin.then(off => off()));

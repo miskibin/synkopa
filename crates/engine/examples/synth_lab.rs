@@ -307,6 +307,7 @@ fn synth_chan(id: Id, preset: &str, root: u8, overrides: &[(&str, f64)]) -> Chan
         synth.params.insert(k.to_string(), v);
     }
     Channel {
+        func: Default::default(),
         id,
         name: preset.into(),
         color: "#9b7cf8".into(),

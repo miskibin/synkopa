@@ -81,6 +81,7 @@
           <a href="#choose">Which instrument?</a>
           <a href="#sampler">Sampler</a>
           <a href="#slice-pattern">Chop a loop</a>
+          <a href="#functions">Functions</a>
           <a href="#synthesizer">Synthesizer</a>
           <a href="#synth-analog">Analog warmth</a>
           <a href="#glide">808 and bass slides</a>
@@ -135,18 +136,19 @@
         <section>
           <h2 id="sampler" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#sample"></use></svg>Sampler</h2>
           <p>The Sampler plays one audio file (a <dfn>sample</dfn>). It is what every drum row in the Rack uses. Add one from <strong>+ Channel</strong> (a library sample, <strong>Project audio</strong> or <strong>File from disk…</strong>), or drag a sample from the Browser onto the Rack. Click the channel's name to open it.</p>
+          <p>The top of the window is the same for every channel: its light (click to mute, right-click to solo), <strong>PAN</strong>, <strong>VOL</strong> and, for a sample, <strong>PITCH</strong> in semitones (<strong>FINE</strong> below the waveform adds cents). The box after them is the mixer insert the channel plays into, the same box as in the Channel Rack row: drag it up or down or turn the mouse wheel over it to change it, click it for the list, double-click it to show the insert in the Mixer. A Playlist audio clip opens the same window, with the clip's own pan, volume, pitch and insert.</p>
           <figure class="plugin-shot annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/plugin-sampler.webp"><img src="images/plugin-sampler.webp" width="837" height="667" alt="Open Hat sample editor with trim handles, the Envelope tab, and Cut group set to 1." loading="lazy"></a>
-              <span class="shot-pin" style="--x: 2.8%; --y: 18.0%" aria-hidden="true">1</span>
-              <span class="shot-pin" style="--x: 9.0%; --y: 75.2%" data-pin-side="below" aria-hidden="true">2</span>
-              <span class="shot-pin" style="--x: 19.2%; --y: 11.2%" aria-hidden="true">3</span>
+              <a class="shot" href="images/plugin-sampler.webp"><img src="images/plugin-sampler.webp" width="837" height="706" alt="Hat sampler window: pan, volume, pitch and the mixer box in the header, the Quick fixes, the waveform with its trim handles, and how it plays: Once, Loop while held, Back and forth." loading="lazy"></a>
+              <span class="shot-pin" style="--x: 3.9%; --y: 25.3%" aria-hidden="true">1</span>
+              <span class="shot-pin" style="--x: 14.6%; --y: 17.8%" aria-hidden="true">2</span>
+              <span class="shot-pin" style="--x: 18.3%; --y: 10.5%" aria-hidden="true">3</span>
             </div>
             <figcaption>
               <ol>
-                <li>The start marker: drag it right to skip the start of the sound. <strong>FADE IN</strong> softens a hard cut.</li>
-                <li><strong>Cut group</strong>: channels in the same group stop each other.</li>
-                <li><strong>Envelope</strong> makes the sound follow the note's length.</li>
+                <li>The start marker: drag it right to skip the start of the sound. The dot beside it fades the start in.</li>
+                <li><strong>Quick</strong>: trim the silence, take the clicks out, make it loud, fit it to a bar.</li>
+                <li><strong>Shape</strong>: what happens to the sound over each note (envelope, filter, vibrato…).</li>
               </ol>
             </figcaption>
           </figure>
@@ -164,35 +166,94 @@
           <h3>Stop an open hi-hat when the closed one hits</h3>
           <p>On a real kit, closing the hi-hat silences the open ring. A <dfn>cut group</dfn> does the same between channels, and also stops long 808s from overlapping themselves.</p>
           <ol>
-            <li>Open the open-hat channel and set <strong>Cut group</strong> to <strong>1</strong>.</li>
-            <li>Open the closed-hat channel and set its <strong>Cut group</strong> to <strong>1</strong> too.</li>
+            <li>Open the open-hat channel, click its <strong>Functions</strong> tab and set <strong>Cut group</strong> to <strong>1</strong>.</li>
+            <li>Do the same on the closed-hat channel: <strong>Cut group</strong> <strong>1</strong>.</li>
             <li>In the Rack, light step 1 on the open hat and step 3 on the closed hat, then play.<span class="result">The open hat's tail stops the moment the closed hat hits.</span></li>
           </ol>
 
           <h3>Play a sample up and down the keyboard</h3>
-          <p>The <dfn>root note</dfn> is the key that plays the sample at its recorded pitch; other keys pitch it up or down (an octave up plays twice as fast). Pitched library sounds set it for you. For your own file, right-click the matching key on the window's keyboard. <strong>PITCH</strong> (semitones) and <strong>FINE</strong> (cents) retune the whole channel, and <strong>Reverse</strong> plays the trimmed part backwards.</p>
+          <p>The <dfn>root note</dfn> is the key that plays the sample at its recorded pitch; other keys pitch it up or down (an octave up plays twice as fast). Pitched library sounds set it for you. For your own file, right-click the matching key on the window's keyboard. <strong>PITCH</strong> (semitones) and <strong>FINE</strong> (cents) retune the whole channel, and the reverse icon on the waveform plays the trimmed part backwards. Next to it, the polarity icon flips the waveform upside down (use it when a layered kick or snare sounds thinner together than alone) and, on stereo samples, the L/R icon swaps the channels.</p>
+          <p><strong>Quick</strong> above the waveform does the common fixes in one click: <strong>Trim silence</strong> cuts the silence at both ends, <strong>No clicks</strong> adds short fades at both ends, <strong>Make it loud</strong> brings the sample to full level, <strong>Fit to 1 bar</strong> stretches it to one bar at the song's tempo. The fades themselves are the dots in the top corners of the waveform: drag them.</p>
+
+          <h3 id="sampler-loop">Hold a note to sustain a sound</h3>
+          <p>A pad, a string or a sung vowel recorded for a couple of seconds can last as long as the key is held: loop a steady part of it.</p>
+          <ol>
+            <li>Open the Sampler. Under the waveform, click <strong>Loop while held</strong>.<span class="result">A green band covers the selected part, with a bar along the bottom of the waveform.</span></li>
+            <li>Drag the band's left and right edges to a steady part of the sound, after its attack. Drag the green bar to move the whole loop.</li>
+            <li>Hold a key on the window's keyboard.<span class="result">The sound plays its start, then repeats the green part until you let go, then releases.</span></li>
+            <li>Hear a click each time it repeats? Drag the green dot left of the band: the audio before the loop fades into its end (the <dfn>crossfade</dfn>, shown as <strong>Crossfade</strong> under the waveform).</li>
+          </ol>
+          <p><strong>Back and forth</strong> plays the green part forwards, then backwards, and so on: the seam needs no crossfade. <strong>Once</strong> plays the sound to its end again. A loop never ends on its own, so switch on the volume envelope (below) and set its <strong>Release</strong>, or the sound stops abruptly when the note ends.</p>
+
+          <h3 id="sampler-length">Fit a sample to the tempo</h3>
+          <p>Choose a <strong>Length</strong> under the waveform (1 or 2 beats, or 1, 2, 3, 4 or 8 bars) and the selected part lasts exactly that long at the project tempo; the menu shows how many seconds each length is at the current tempo. With <strong>Keep its pitch</strong> ticked it is stretched in time at its own pitch, for a drum loop or a vocal phrase; unticked, it speeds up or slows down like tape, so its pitch moves too. <strong>As recorded</strong> plays it at its own speed again.</p>
 
           <h3>Make notes control the tail</h3>
-          <p>By default a sample plays to its end, whatever the note length. Switch on the envelope when a short note should cut the sound short.</p>
+          <p>By default a sample plays to its end, whatever the note length. Switch on the envelope when a short note should cut the sound short. It is on the <strong>Shape</strong> tab, in the <strong>Volume</strong> row.</p>
           <figure class="plugin-shot annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/plugin-sampler-envelope.webp"><img src="images/plugin-sampler-envelope.webp" width="837" height="675" alt="Sampler Envelope tab with the volume envelope enabled, its graph, and six stage controls." loading="lazy"></a>
-              <span class="shot-pin" style="--x: 7.5%; --y: 17.8%" aria-hidden="true">1</span>
-              <span class="shot-pin" style="--x: 61.4%; --y: 51.5%" aria-hidden="true">2</span>
+              <a class="shot" href="images/plugin-sampler-envelope.webp"><img src="images/plugin-sampler-envelope.webp" width="837" height="809" alt="Sampler Shape tab: the Quick sounds, the volume envelope's graph, and the Volume, Filter, Pitch and Pan rows." loading="lazy"></a>
+              <span class="shot-pin" style="--x: 53.2%; --y: 57.4%" aria-hidden="true">1</span>
+              <span class="shot-pin" style="--x: 59.6%; --y: 39.6%" aria-hidden="true">2</span>
             </div>
             <figcaption>
               <ol>
-                <li>Click the <strong>Envelope</strong> switch to turn it on. Opening the tab alone changes nothing.</li>
-                <li>Keep <strong>Sustain</strong> at 100% and shorten <strong>Release</strong>. To soften the start instead, lengthen <strong>Attack</strong>.</li>
+                <li>Click <strong>Envelope</strong> in the <strong>Volume</strong> row to turn it on. Opening the tab alone changes nothing.</li>
+                <li>Drag the last point left to shorten the release. To soften the start instead, drag the first point right.</li>
               </ol>
             </figcaption>
           </figure>
           <ol>
             <li>In the Piano roll, draw a short and a long note for the same long sample.</li>
-            <li>Open the <strong>Envelope</strong> tab and click the <strong>Envelope</strong> switch.</li>
+            <li>Open the <strong>Shape</strong> tab and click <strong>Envelope</strong> in the <strong>Volume</strong> row.</li>
             <li>Shorten <strong>Release</strong> and play.<span class="result">The short note now fades out early; the long one plays on.</span></li>
           </ol>
           <div class="note"><p>A Channel Rack step has no length, so it always holds the sound. For a short tail on steps, set <strong>Sustain</strong> to 0% so the decay ends the sound.</p></div>
+
+          <h3 id="sampler-mod">Filter the sound, bend its pitch, move it in the stereo field</h3>
+          <p>The <strong>Shape</strong> tab says what happens to the sound over each note. The quickest way in is a <strong>Quick</strong> sound at the top: <strong>Pluck</strong>, <strong>Swell</strong>, <strong>Punch</strong>, <strong>Vibrato</strong>, <strong>Wobble</strong>, <strong>Tremolo</strong> or <strong>Auto-pan</strong>. One click sets everything it needs; a second click takes it off again.</p>
+          <p>Below are four rows: <strong>Volume</strong>, <strong>Filter</strong>, <strong>Pitch</strong> and <strong>Pan</strong>. Each draws how it moves over one note (the dashed line is where the key goes up) and has two knobs: <strong>Move</strong>, how far it moves over the note (its envelope), and <strong>Wobble</strong>, how much it swings in time with the song (its LFO), at the <strong>Speed</strong> beside it; the small wave icon picks the wobble's shape. A knob at 0 changes nothing, and a dot lights on each row that changes the sound. Click a row to edit it in the big view above: drag the points of its envelope.</p>
+          <ul>
+            <li><strong>Filter</strong>: the big view shows the filter's curve. Pick <strong>Dark</strong> (low pass) to take the highs away, <strong>Thin</strong> (high pass) to take the lows away, <strong>Band</strong> to keep a band; click it again for no filter. Drag the dot left to darken, right to brighten, up for a resonant peak. <strong>Move</strong> opens the filter by up to 60 semitones at the start of each note (negative closes it): the classic plucked bass.</li>
+            <li><strong>Pitch</strong>: a short envelope with a few semitones of <strong>Move</strong> gives a kick its punch or a tom its drop; a little <strong>Wobble</strong> at 1/16 is vibrato.</li>
+            <li><strong>Pan</strong>: <strong>Wobble</strong> swings the sound from side to side, <strong>Move</strong> moves it over each note.</li>
+            <li><strong>Volume</strong>: <strong>Envelope</strong> turns the volume envelope on; <strong>Wobble</strong> is a tremolo.</li>
+          </ul>
+          <p><strong>Speed</strong> follows the tempo, from 4 bars to 1/32 per cycle, and each note starts the wobble from the beginning of its shape. The <strong>Vibrato</strong> quick sound waits a moment before it starts, so it comes in only on held notes.</p>
+        </section>
+
+        <section>
+          <h2 id="functions">What a channel does to its notes: Functions</h2>
+          <p>Every channel window has a <strong>Functions</strong> tab, whatever plays the sound: a Sampler, the Synth, Synkopa Instruments, a Music Box or a plugin. It changes the notes before the instrument hears them, so it works the same for all of them. Each card has a switch and a picture of what it does to the notes; <strong>Quick</strong> at the top sets up the common ones (<strong>Slide bass</strong>, <strong>Arp up</strong>, <strong>Echo 1/8</strong>, <strong>Shuffle</strong>; click again to undo). A dot lights on the tab when something there is on.</p>
+          <figure class="plugin-shot annotated-shot">
+            <div class="shot-frame">
+              <a class="shot" href="images/sampler-functions.webp"><img src="images/sampler-functions.webp" width="837" height="932" alt="Functions tab: Quick setups, the key range over a keyboard, and the cards One note at a time, Arpeggiator, Repeat notes, Swing and Stops other sounds." loading="lazy"></a>
+              <span class="shot-pin" style="--x: 13.9%; --y: 13.5%" aria-hidden="true">1</span>
+              <span class="shot-pin" style="--x: 50%; --y: 25%" aria-hidden="true">2</span>
+              <span class="shot-pin" style="--x: 74.4%; --y: 32.9%" aria-hidden="true">3</span>
+            </div>
+            <figcaption>
+              <ol>
+                <li><strong>Quick</strong>: a slide bass, an arpeggio, an echo or a shuffle in one click.</li>
+                <li>Drag the ends of the bar for the keys the channel plays.</li>
+                <li>Each card has a switch and a picture of what it does to the notes.</li>
+              </ol>
+            </figcaption>
+          </figure>
+          <dl class="terms">
+            <dt>Keys</dt>
+            <dd>The lowest and highest key the channel plays: drag the ends of the bar over the keyboard. Notes outside are silent, which lets two channels split one keyboard (bass on the left, piano on the right). The keyboard at the bottom of the window dims the keys outside. <strong>All keys</strong> resets it.</dd>
+            <dt>One note at a time</dt>
+            <dd>Switched on, the channel plays one note at a time: a new note stops the one sounding. <strong>Glide</strong> then makes a note that starts while the previous one is still held slide from its pitch to the new one over that time, without restarting the sound (play legato, or overlap the notes in the Piano roll); a note after a gap starts at its own pitch. Glide works on the built-in instruments; a plugin decides that itself.</dd>
+            <dt>Stops other sounds</dt>
+            <dd>Samplers only: channels in the same group stop each other (see the hi-hat example above).</dd>
+            <dt>Arpeggiator</dt>
+            <dd>Switch it on, pick the order with the arrows, and hold a chord (or draw one in the Piano roll): its notes play one after another, lowest first: <strong>Up</strong>, <strong>Down</strong>, <strong>Up-down</strong> or <strong>Random</strong>, at <strong>Speed</strong> (1/16 = four notes per beat), over 1 to 4 <strong>Octaves</strong>. <strong>Gate</strong> sets how long each note sounds within its step.</dd>
+            <dt>Repeat notes</dt>
+            <dd>Repeats each note <strong>Times</strong> times, one repeat <strong>Every</strong> 1/8 (or another length), each repeat as loud as <strong>Fade</strong> of the one before. Unlike a delay effect, the repeats are new notes, so a filter envelope or a sample's attack plays on each.</dd>
+            <dt>Swing</dt>
+            <dd>Delays this channel's off-beat notes, on top of the pattern's swing: a hi-hat can shuffle while the kick stays straight.</dd>
+          </dl>
         </section>
 
         <section>
@@ -200,14 +261,14 @@
           <p><dfn>Slicing</dfn> cuts a loop into pieces and puts each piece on its own key. Use it to rearrange a drum break or play a phrase back in a new order, at any tempo.</p>
           <figure class="plugin-shot annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/plugin-sampler-slice.webp"><img src="images/plugin-sampler-slice.webp" width="837" height="572" alt="Slice tab showing a keys loop divided into eight slices with Equal selected." loading="lazy"></a>
-              <span class="shot-pin" style="--x: 17.3%; --y: 21.9%" aria-hidden="true">1</span>
-              <span class="shot-pin" style="--x: 89.1%; --y: 21.9%" aria-hidden="true">2</span>
+              <a class="shot" href="images/plugin-sampler-slice.webp"><img src="images/plugin-sampler-slice.webp" width="837" height="718" alt="Slice tab: a sound cut into eight equal slices, one pad per slice, and the Put the slices in the pattern button." loading="lazy"></a>
+              <span class="shot-pin" style="--x: 31.1%; --y: 17.9%" aria-hidden="true">1</span>
+              <span class="shot-pin" style="--x: 20.5%; --y: 76.1%" aria-hidden="true">2</span>
             </div>
             <figcaption>
               <ol>
-                <li><strong>Transients</strong> cuts at every hit (raise <strong>Sensitivity</strong> to catch quieter ones); <strong>Equal</strong> cuts into even parts.</li>
-                <li><strong>Dump to pattern</strong> writes one note per slice at its original time.</li>
+                <li><strong>Hits</strong> cuts at every hit (slide toward <strong>more</strong> to catch quieter ones); <strong>Beats</strong> at every beat of the song's tempo; <strong>Equal</strong> into even parts.</li>
+                <li><strong>Put the slices in the pattern</strong> writes one note per slice at its original time.</li>
               </ol>
             </figcaption>
           </figure>
@@ -215,9 +276,9 @@
             <li>Press <kbd>F4</kbd> for a new, empty pattern.</li>
             <li>Click <strong>+ Channel</strong> and pick a loop under <strong>Sampler → Loops</strong>.</li>
             <li>Open the channel and its <strong>Slice</strong> tab.</li>
-            <li>Click <strong>Transients</strong> for a drum loop, or <strong>Equal</strong> and a count for anything else.</li>
+            <li>Click <strong>Hits</strong> for a drum loop, <strong>Beats</strong> for a loop at the song's tempo, or <strong>Equal</strong> and a count for anything else.<span class="result">One pad per slice appears under the waveform; click a pad to hear it.</span></li>
             <li>Click a slice to hear it. Drag a marker if a cut is in the wrong place; double-click to add or remove one.</li>
-            <li>Click <strong>Dump to pattern</strong>.<span class="result">The Piano roll opens with one note per slice. Played in PAT, it sounds like the original loop.</span></li>
+            <li>Click <strong>Put the slices in the pattern</strong>.<span class="result">The Piano roll opens with one note per slice. Played in PAT, it sounds like the original loop.</span></li>
             <li>Move notes to new times, or up and down to swap slices.<span class="result">The root key plays slice 1, the next key up slice 2, and so on.</span></li>
           </ol>
           <ul>
@@ -225,7 +286,7 @@
             <li><strong>The loop plays at the wrong speed:</strong> the notes are placed at the project tempo. Set the tempo to the loop's tempo (often in its name) before dumping, or quantize afterwards.</li>
             <li><strong>Some keys are silent:</strong> keys outside the slices play nothing. <strong>Clear</strong> turns slicing off.</li>
           </ul>
-          <p>Dump to pattern replaces this channel's notes in the current pattern; <kbd>Ctrl</kbd> + <kbd>Z</kbd> brings them back. To turn a fill into the last repeat of a section, place the pattern on the Playlist and <a href="arrangement.html#make-unique">make that clip unique</a>.</p>
+          <p>Putting the slices in the pattern replaces this channel's notes in the current pattern; <kbd>Ctrl</kbd> + <kbd>Z</kbd> brings them back. To turn a fill into the last repeat of a section, place the pattern on the Playlist and <a href="arrangement.html#make-unique">make that clip unique</a>.</p>
         </section>
 
         <section>
@@ -746,6 +807,15 @@
             <li><strong>No VST3 instruments found:</strong> nothing is installed in the standard VST3 folders. Install the instrument there, then rescan.</li>
           </ul>
           <p>Clicking a plugin channel's name opens the plugin's own window. Its settings are saved with the project. For effect plugins, see the <a href="plugins.html">Plugin guide</a>.</p>
+          <h3 id="plugin-window-header">The plugin window's header</h3>
+          <p>Synkopa's header above the plugin carries the channel's controls, as FL Studio's plugin wrapper does, so you can mix the instrument without leaving its window. Right of the name:</p>
+          <ul>
+            <li><strong>LED</strong>: lit while the channel plays. Click it to mute or unmute the channel; right-click (or <kbd>Ctrl</kbd> + click) to solo it, as in the Channel Rack.</li>
+            <li><strong>PAN</strong> and <strong>VOL</strong>: drag up or down (hold <kbd>Shift</kbd> for fine steps), turn the mouse wheel, or <kbd>Alt</kbd> + click (or middle-click) to reset. A whole drag is one undo step. With automation the knobs show the automated value, and they follow undo and edits made elsewhere.</li>
+            <li><strong>Mixer box</strong>: the mixer insert the channel plays into (a number, <strong>M</strong> for the master, <strong>—</strong> for "like the clip's track"). Drag it up or down or turn the wheel to step through the inserts; click it for the list of inserts (it opens in the main window, beside the plugin window); double-click it to show that insert in the mixer, or to give the channel a free insert of its own when it has none.</li>
+          </ul>
+          <p>An effect plugin's window has its <strong>MIX</strong> (dry/wet) knob there instead. On a narrow plugin window the knobs drop their labels; on a very narrow one the controls make room for the name.</p>
+          <p>The <strong>gear</strong> switches the window to Synkopa's settings for the channel (its parameters, keyboard and routing) in the same place and width; the plugin window hides meanwhile. <strong>Plugin</strong> in the settings window's header switches back, to where the settings window is. Closing either one closes the channel's window. A plugin without a window of its own opens the settings window only.</p>
           <p>A VST3 effect in a mixer insert opens its own window the same way when you click it. The <strong>gear</strong> in that window's header switches to Synkopa's window for the effect, with the plugin's parameter list: right-click a parameter there to automate it or link a MIDI controller. The plugin's window closes meanwhile, because it would cover Synkopa's window; <strong>Show plugin window</strong> at the top of the parameter list opens it again.</p>
           <h3 id="plugin-window-keys">Play and use shortcuts while a plugin window is in front</h3>
           <p>Clicking a knob in a plugin's window gives that window the keyboard, but Synkopa still answers its own keys there first, as FL Studio's plugin wrapper does: with the <a href="midi.html#typing-piano">typing piano</a> on (<kbd>Ctrl</kbd> + <kbd>T</kbd>) the letter rows play the selected channel and <kbd>Page Up</kbd> / <kbd>Page Down</kbd> change the octave; <kbd>Space</kbd> plays or stops; <kbd>Ctrl</kbd> + <kbd>T</kbd>, <kbd>Ctrl</kbd> + <kbd>H</kbd>, <kbd>Ctrl</kbd> + <kbd>S</kbd> and <kbd>F5</kbd>, <kbd>F6</kbd>, <kbd>F7</kbd>, <kbd>F9</kbd> work as in the main window. Every other key, including <kbd>Ctrl</kbd> + <kbd>Z</kbd> (the plugin's own undo), arrows, <kbd>Enter</kbd> and <kbd>Esc</kbd>, goes to the plugin. A note you hold when you click another window stops then.</p>

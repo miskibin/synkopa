@@ -117,8 +117,16 @@ impl Engine {
             let mut takes = comp_audio(sources, &project.comps);
             takes.extend(sample_audio(sources, &project.channels));
             let bpm = project.bpm;
-            let mut tl =
-                build_timeline(project, &mut |clip| sources.clip_play(clip, stale, bpm), &takes, &audition, keys, &*auto_overrides);
+            let stretched = sampler_stretches(sources, &project.channels, bpm, stale);
+            let mut tl = build_timeline(
+                project,
+                &mut |clip| sources.clip_play(clip, stale, bpm),
+                &takes,
+                &audition,
+                keys,
+                &*auto_overrides,
+                &stretched,
+            );
             sources.prune_last_renders(&project.clips);
             mark_swaps(&mut tl, &c.project, &mut c.sent_clip_audio);
             send(c, Cmd::Timeline(Box::new(tl)));
@@ -202,6 +210,25 @@ impl Engine {
 /// Loaded audio of every take source of `comps`.
 pub(crate) fn comp_audio(store: &SourceStore, comps: &[Comp]) -> HashMap<Id, Arc<Audio>> {
     comps.iter().flat_map(|cp| cp.takes.iter()).filter_map(|t| store.get(t.source).map(|a| (t.source, a.clone()))).collect()
+}
+
+/// Sampler channels' pitch-keeping fit-to-tempo stretches (channel id → the stretched part and
+/// its stretch ratio), see [`SourceStore::sampler_stretch_request`].
+pub(crate) type SmpStretches = HashMap<Id, (Arc<Audio>, f64)>;
+
+/// The sampler stretches that are rendered; the missing ones are queued for the background
+/// renderer (the samplers play resampled until a rebuild after they are done) — unless
+/// `stale` (a drag is in progress: they are queued when it ends).
+pub(crate) fn sampler_stretches(store: &mut SourceStore, chans: &[Channel], bpm: f64, stale: bool) -> SmpStretches {
+    chans
+        .iter()
+        .filter_map(|c| match &c.src {
+            ChannelSrc::Sample { source, sampler, slices } if slices.is_empty() => {
+                store.sampler_stretch(*source, sampler, bpm, !stale).map(|x| (c.id, x))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// Loaded audio of every sampler channel.
@@ -402,6 +429,7 @@ fn build_patterns(
     p: &Project,
     audio: &HashMap<Id, Arc<Audio>>,
     keys: &HashMap<String, Arc<crate::keys::KeysBank>>,
+    stretched: &SmpStretches,
 ) -> (Vec<ChanRt>, Vec<PatRt>) {
     let ins_idx = |id: Id| p.inserts.iter().position(|m| m.id == id);
     let track_ins = |track: u32| p.tracks.get(track as usize).and_then(|t| ins_idx(t.insert));
@@ -422,8 +450,12 @@ fn build_patterns(
         .map(|(c, (gain, pan, on))| {
             let insert = c.insert.and_then(ins_idx);
             let heard = p.patterns.iter().filter(|pt| pt.notes.iter().any(|n| n.ch == c.id)).find_map(|pt| pat_home(pt.id));
+            // a sampler fitted to the tempo at its own pitch plays its stretched part once it is rendered
+            let stretch = stretched.get(&c.id).filter(|_| matches!(&c.src, ChannelSrc::Sample { slices, .. } if slices.is_empty()));
             let (kind, sample) = match c.src {
-                ChannelSrc::Sample { source, .. } => (crate::synth::VoiceKind::Sample, audio.get(&source).cloned()),
+                ChannelSrc::Sample { source, .. } => {
+                    (crate::synth::VoiceKind::Sample, stretch.map(|s| s.0.clone()).or_else(|| audio.get(&source).cloned()))
+                }
                 ChannelSrc::Synth { .. } => (crate::synth::VoiceKind::Synth, None),
                 ChannelSrc::Keys { .. } => (crate::synth::VoiceKind::Keys, None),
                 ChannelSrc::MusicBox { .. } => (crate::synth::VoiceKind::MusicBox, None),
@@ -456,7 +488,13 @@ fn build_patterns(
             };
             let (smp, slices) = match &c.src {
                 ChannelSrc::Sample { source, sampler, slices } => (
-                    SmpRt::new(sampler, p.sources.iter().find(|s| s.id == *source).map(|s| s.peak_db)),
+                    {
+                        let smp = SmpRt::new(sampler, p.sources.iter().find(|s| s.id == *source).map(|s| s.peak_db));
+                        match stretch {
+                            Some(&(_, ratio)) => smp.stretched(ratio),
+                            None => smp,
+                        }
+                    },
                     if slices.is_empty() { None } else { Some(Arc::<[f32]>::from(slices.as_slice())) },
                 ),
                 _ => (SmpRt::default(), None),
@@ -495,9 +533,14 @@ fn build_patterns(
                 insert,
                 heard,
                 home: insert.or(heard).unwrap_or(0),
+                func: c.func,
             }
         })
         .collect();
+    // what the channels' functions need, once for every pattern (see `chanfunc`)
+    let funcs: Vec<_> = p.channels.iter().map(|c| c.func).collect();
+    let glides: Vec<bool> = chans.iter().map(|c| crate::chanfunc::can_glide(c.kind)).collect();
+    let ids: Vec<Id> = p.channels.iter().map(|c| c.id).collect();
     let pats = p
         .patterns
         .iter()
@@ -519,6 +562,8 @@ fn build_patterns(
                         vel: n.v.clamp(0.0, 1.0),
                         pan: n.pan.clamp(-1.0, 1.0),
                         slide: n.slide,
+                        origin: 0.0,
+                        glide: 0.0,
                     })
                 })
                 .collect();
@@ -553,15 +598,20 @@ fn build_patterns(
                     }
                 }
             }
-            // Swing from each note's absolute step (base notes and loop repeats alike).
+            // Swing from each note's absolute step (base notes and loop repeats alike): the
+            // pattern's plus the note's channel's own.
             for n in &mut notes {
                 let step = (n.beat * 4.0) as f32;
-                n.beat = (step + swing_offset(step, pt.swing)) as f64 / 4.0;
+                let swing = (pt.swing + p.channels[n.chan].func.swing).min(1.0);
+                n.beat = (step + swing_offset(step, swing)) as f64 / 4.0;
             }
+            // the channels' key ranges, arpeggios, echoes and mono (see `chanfunc`)
+            let mut notes = crate::chanfunc::apply(notes, &funcs, &glides, &ids, pt.len);
+            let tail = notes.iter().map(|n| n.beat - n.origin).fold(0.0, f64::max);
             // in time order: the audio thread resolves the slides of one block in this order, and
             // a later slide must build on an earlier one (stable, so notes at one time keep theirs)
             notes.sort_by(|a, b| a.beat.total_cmp(&b.beat));
-            PatRt { id: pt.id, len: pt.len, bar: pt.bar_beats(), notes, home: pat_home(pt.id) }
+            PatRt { id: pt.id, len: pt.len, bar: pt.bar_beats(), notes, tail, home: pat_home(pt.id) }
         })
         .collect();
     (chans, pats)
@@ -789,12 +839,13 @@ pub(crate) fn build_timeline(
     audition: &HashMap<Id, Id>,
     keys: &HashMap<String, Arc<crate::keys::KeysBank>>,
     overrides: &HashSet<Id>,
+    stretched: &SmpStretches,
 ) -> Timeline {
     // comps are resolved once each, shared by every clip that plays them; their xfade
     // seconds convert to comp beats through the map (anchored at the comp's own beat 0)
     let comps: HashMap<Id, Arc<crate::comp::CompRt>> =
         p.comps.iter().map(|cp| (cp.id, Arc::new(crate::comp::build(cp, &p.tempo_map(), audition.get(&cp.id).copied(), takes)))).collect();
-    let (chans, pats) = build_patterns(p, takes, keys);
+    let (chans, pats) = build_patterns(p, takes, keys, stretched);
     // automation envelopes whose target still exists and that no manual tweak overrode
     // (clips referencing a skipped one drop out below: their `auto_idx` entry is missing)
     let mut autos = vec![];
@@ -1034,11 +1085,11 @@ mod override_timeline_tests {
             warp: Vec::new(),
         });
         let none: HashSet<Id> = Default::default();
-        let tl = build_timeline(&p, &mut |_| None, &HashMap::new(), &HashMap::new(), &HashMap::new(), &none);
+        let tl = build_timeline(&p, &mut |_| None, &HashMap::new(), &HashMap::new(), &HashMap::new(), &none, &HashMap::new());
         assert_eq!(tl.autos.len(), 1, "without an override the envelope drives");
         assert_eq!(tl.drives.len(), 1);
         let one: HashSet<Id> = [aid].into();
-        let tl = build_timeline(&p, &mut |_| None, &HashMap::new(), &HashMap::new(), &HashMap::new(), &one);
+        let tl = build_timeline(&p, &mut |_| None, &HashMap::new(), &HashMap::new(), &HashMap::new(), &one, &HashMap::new());
         assert!(tl.autos.is_empty() && tl.drives.is_empty() && tl.clips.is_empty(), "the override drops envelope, clip and drive");
     }
 }
@@ -1057,7 +1108,7 @@ mod swap_tests {
 
     fn timeline(p: &Project, audio: &Arc<Audio>) -> Timeline {
         let none: HashSet<Id> = Default::default();
-        build_timeline(p, &mut |_| Some((audio.clone(), 1.0)), &HashMap::new(), &HashMap::new(), &HashMap::new(), &none)
+        build_timeline(p, &mut |_| Some((audio.clone(), 1.0)), &HashMap::new(), &HashMap::new(), &HashMap::new(), &none, &HashMap::new())
     }
 
     fn audio(v: f32) -> Arc<Audio> {

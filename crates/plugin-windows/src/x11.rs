@@ -42,7 +42,7 @@ use x11rb::connection::{Connection, RequestConnection};
 use x11rb::properties::WmSizeHints;
 use x11rb::protocol::xproto::{
     AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, CreateGCAux, CreateWindowAux, EventMask, ImageFormat, ImageOrder,
-    InputFocus, PropMode, StackMode, Window as XWindow, WindowClass,
+    InputFocus, KeyButMask, PropMode, StackMode, Window as XWindow, WindowClass,
 };
 use x11rb::protocol::Event;
 use x11rb::rust_connection::RustConnection;
@@ -51,7 +51,7 @@ use x11rb::CURRENT_TIME;
 
 use crate::event_loop::{self, SourceKey};
 use crate::header::{self, Canvas, Part};
-use crate::service::{WindowError, WindowEvent, WindowId, WindowOptions, WindowSize, WindowState, PUMP_INTERVAL_MS};
+use crate::service::{Button, PressAction, WindowError, WindowEvent, WindowId, WindowOptions, WindowSize, WindowState, PUMP_INTERVAL_MS};
 
 x11rb::atom_manager! {
     Atoms: AtomsCookie {
@@ -461,6 +461,46 @@ pub(crate) fn show_window(frame: isize) {
     });
 }
 
+/// Hide the window (unmapped; it stays open, its plugin keeps running).
+pub(crate) fn hide_window(frame: isize) {
+    with_win(frame, |c, w| {
+        let _ = c.conn.unmap_window(w.frame);
+        let _ = c.conn.flush();
+    });
+}
+
+/// Put the window's top-left corner at (`x`, `y`) on the screen.
+pub(crate) fn move_window(frame: isize, x: i32, y: i32) {
+    with_win(frame, |c, w| {
+        let _ = c.conn.configure_window(w.frame, &ConfigureWindowAux::new().x(x).y(y));
+        let _ = c.conn.flush();
+    });
+}
+
+/// The window on the screen: (x, y, width, height).
+pub(crate) fn outer_rect(frame: isize) -> Option<(i32, i32, i32, i32)> {
+    with_win(frame, |c, w| {
+        let at = c.conn.translate_coordinates(w.frame, c.root, 0, 0).ok()?.reply().ok()?;
+        let (fw, fh) = w.size.get();
+        Some((i32::from(at.dst_x), i32::from(at.dst_y), fw as i32, fh as i32))
+    })
+    .flatten()
+}
+
+/// The owner's tag of one of this module's windows.
+pub(crate) fn tag_of(frame: isize) -> Option<u64> {
+    with_win(frame, |_, w| w.state.tag)
+}
+
+/// Change what the header shows (`f`) and repaint it.
+pub(crate) fn refresh_header(frame: isize, f: &dyn Fn(&WindowState)) {
+    with_win(frame, |c, w| {
+        f(&w.state);
+        paint(c, w);
+        let _ = c.conn.flush();
+    });
+}
+
 /// Pin (`pinned`) or unpin the window on top of the app's: the window manager's "above"
 /// state, changed the EWMH way (a client message to the root; a window manager that
 /// refuses it simply leaves the stacking as it was). The header's pin follows.
@@ -681,6 +721,17 @@ fn set_header(c: &Conn, w: &Win, hover: Option<Part>, pressed: Option<Part>) {
     }
 }
 
+/// The modifier keys of a pointer event.
+fn mods_of(state: KeyButMask) -> crate::Mods {
+    let held = |m: KeyButMask| u16::from(state) & u16::from(m) != 0;
+    crate::Mods {
+        shift: held(KeyButMask::SHIFT),
+        ctrl: held(KeyButMask::CONTROL),
+        alt: held(KeyButMask::MOD1),
+        meta: held(KeyButMask::MOD4),
+    }
+}
+
 fn frame_of(c: &Conn, window: XWindow) -> Option<Rc<Win>> {
     let ws = c.windows.borrow();
     ws.get(&window).cloned().or_else(|| {
@@ -712,6 +763,27 @@ fn dispatch(c: &Rc<Conn>, event: Event) {
                 }
             }
         }
+        // the wheel over the header: X11 reports it as buttons 4 (up) and 5 (down)
+        Event::ButtonPress(e) if e.detail == 4 || e.detail == 5 => {
+            let Some(w) = frame_of(c, e.event).filter(|w| w.header == e.event) else { return };
+            let fine = u16::from(e.state) & u16::from(KeyButMask::SHIFT) != 0;
+            if w.state.wheel(w.size.get().0, i32::from(e.event_x), i32::from(e.event_y), scale_of(c.dpi.get()), e.detail == 4, fine) {
+                paint(c, &w);
+            }
+        }
+        Event::ButtonPress(e) if e.detail == 2 || e.detail == 3 => {
+            let Some(w) = frame_of(c, e.event).filter(|w| w.header == e.event) else { return };
+            let button = if e.detail == 2 { Button::Middle } else { Button::Right };
+            w.state.pointer_down(
+                w.size.get().0,
+                i32::from(e.event_x),
+                i32::from(e.event_y),
+                scale_of(c.dpi.get()),
+                button,
+                mods_of(e.state),
+            );
+            paint(c, &w);
+        }
         Event::ButtonPress(e) if e.detail == 1 => {
             let Some(w) = frame_of(c, e.event) else { return };
             let (x, y) = (i32::from(e.event_x), i32::from(e.event_y));
@@ -730,34 +802,32 @@ fn dispatch(c: &Rc<Conn>, event: Event) {
             if e.event != w.header {
                 return;
             }
-            match header::hit(w.size.get().0, x, y, scale_of(c.dpi.get()), header::KEYS_BUTTON) {
-                Some(Part::Drag) => wm_drag(c, &w, e.root_x, e.root_y, MOVE),
-                Some(part) => set_header(c, &w, Some(part), Some(part)),
-                None => {}
+            // the press's implicit grab keeps the pointer for a knob or box drag
+            match w.state.pointer_down(w.size.get().0, x, y, scale_of(c.dpi.get()), Button::Left, mods_of(e.state)) {
+                PressAction::Move => wm_drag(c, &w, e.root_x, e.root_y, MOVE),
+                PressAction::Capture | PressAction::None => paint(c, &w),
             }
         }
         Event::ButtonRelease(e) if e.detail == 1 => {
             let Some(w) = frame_of(c, e.event).filter(|w| w.header == e.event) else { return };
-            let now = header::hit(w.size.get().0, i32::from(e.event_x), i32::from(e.event_y), scale_of(c.dpi.get()), header::KEYS_BUTTON);
-            let pressed = w.state.header.borrow().pressed;
-            set_header(c, &w, now, None);
-            if let Some(part) = pressed.filter(|p| Some(*p) == now) {
-                w.state.header_click(part);
-                if part == Part::Pin {
-                    apply_pin(c, &w);
-                }
+            // the header's top-left corner on the screen
+            let origin = (i32::from(e.root_x) - i32::from(e.event_x), i32::from(e.root_y) - i32::from(e.event_y));
+            let clicked = w.state.pointer_up(w.size.get().0, i32::from(e.event_x), i32::from(e.event_y), scale_of(c.dpi.get()), origin);
+            paint(c, &w);
+            if clicked == Some(Part::Pin) {
+                apply_pin(c, &w);
             }
         }
         Event::MotionNotify(e) => {
             if let Some(w) = frame_of(c, e.event).filter(|w| w.header == e.event) {
-                let now =
-                    header::hit(w.size.get().0, i32::from(e.event_x), i32::from(e.event_y), scale_of(c.dpi.get()), header::KEYS_BUTTON);
-                let pressed = w.state.header.borrow().pressed;
-                set_header(c, &w, now, pressed);
+                let (x, y) = (i32::from(e.event_x), i32::from(e.event_y));
+                if w.state.pointer_move(w.size.get().0, x, y, scale_of(c.dpi.get()), mods_of(e.state)) {
+                    paint(c, &w);
+                }
             }
         }
         Event::LeaveNotify(e) => {
-            if let Some(w) = frame_of(c, e.event).filter(|w| w.header == e.event) {
+            if let Some(w) = frame_of(c, e.event).filter(|w| w.header == e.event && !w.state.pressing()) {
                 let pressed = w.state.header.borrow().pressed;
                 set_header(c, &w, None, pressed);
             }

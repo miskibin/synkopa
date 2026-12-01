@@ -27,6 +27,20 @@ pub(crate) fn embed_handle(_hwnd: isize) -> isize {
 
 pub(crate) fn show_window(_hwnd: isize) {}
 
+pub(crate) fn hide_window(_hwnd: isize) {}
+
+pub(crate) fn move_window(_hwnd: isize, _x: i32, _y: i32) {}
+
+pub(crate) fn outer_rect(_hwnd: isize) -> Option<(i32, i32, i32, i32)> {
+    None
+}
+
+pub(crate) fn tag_of(_hwnd: isize) -> Option<u64> {
+    None
+}
+
+pub(crate) fn refresh_header(_hwnd: isize, _f: &dyn Fn(&crate::service::WindowState)) {}
+
 pub(crate) fn set_always_on_top(_hwnd: isize, _pinned: bool) {}
 
 pub(crate) fn request_close(_hwnd: isize) {}

@@ -9,7 +9,7 @@ import { projectKeyFromNotes } from '../lib/projectKey';
 import { mockSampleInfo, mockSimilar, nameTags } from './mockSamples';
 import { delayMs, loopGain } from '../lib/delay';
 import { loopPos, type BeatRange } from '../lib/patLoop';
-import type { Backend, EventMap, OsDropEvent } from './backend';
+import type { Backend, EventMap, OsDropEvent, PluginChan, PluginStrip } from './backend';
 import type { Json } from '../lib/projectEq';
 import { encodeFrame, SCOPE_LEN, SPEC_BANDS, type EncFx } from './telemetry';
 import { BUILTIN, demoProject, emptyProject, mockCatalog, sketchProject } from './mockData';
@@ -2661,7 +2661,34 @@ export class MockBackend implements Backend {
       this.editors.set(fxId, label ?? { title: '', subtitle: '' });
       this.editorPins.set(fxId, !!pinned);
     } else this.closeEditorWindow(fxId);
+    // like the real window: opening (or bringing forward) shows a hidden one
+    if (open) this.editorHidden.delete(fxId);
   }
+  private editorHeaders = new Map<Id, PluginStrip | null>();
+  private editorHidden = new Set<Id>();
+  private editorPos = new Map<Id, { x: number; y: number }>();
+  /** Like the engine: the strip is kept for the tag, shown by its window now or when it opens. */
+  async pluginHeaderState(fxId: Id, state: PluginStrip | null) { this.editorHeaders.set(fxId, state ? structuredClone(state) : null); }
+  /** The mock's plugin windows are 600 x 400 at their place (default 300, 120), in a 1600 x 900 main window. */
+  async pluginEditorRect(fxId: Id) {
+    if (!this.editors.has(fxId)) return null;
+    const p = this.editorPos.get(fxId) ?? { x: 300, y: 120 };
+    return { rect: { ...p, w: 600, h: 400 }, view: { w: 1600, h: 900 } };
+  }
+  async pluginEditorShow(fxId: Id, visible: boolean, at?: { x: number; y: number }) {
+    if (!this.editors.has(fxId)) return false;
+    if (at) this.editorPos.set(fxId, { ...at });
+    if (visible) this.editorHidden.delete(fxId); else this.editorHidden.add(fxId);
+    return true;
+  }
+  /** Test hook: what the strip in the header of `fxId`'s window shows (undefined: never pushed). */
+  editorHeader(fxId: Id) { return this.editorHeaders.get(fxId); }
+  /** Test hook: whether the plugin window is open but hidden (behind Synkopa's settings window). */
+  editorIsHidden(fxId: Id) { return this.editorHidden.has(fxId); }
+  /** Test hook: where the plugin window is (logical client coordinates). */
+  editorAt(fxId: Id) { return this.editorPos.get(fxId) ?? { x: 300, y: 120 }; }
+  /** Test hook: the user did something on the strip of a plugin window's header (`plugin-chan`). */
+  pressEditorChan(ev: PluginChan) { this.emit('plugin-chan', ev); }
   private editorKeys = new Map<Id, boolean>();
   private typingForPlugins = false;
   private typingScaleForPlugins = false;
@@ -2726,6 +2753,7 @@ export class MockBackend implements Backend {
     this.editors.delete(fxId);
     this.editorPins.delete(fxId);
     this.editorKeys.delete(fxId);
+    this.editorHidden.delete(fxId);
   }
   /** Test hook: the gear in a plugin window's header. */
   pressEditorSettings(fxId: Id) { this.emit('plugin-settings', { id: fxId }); }
