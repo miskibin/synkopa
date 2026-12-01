@@ -85,6 +85,13 @@ resampled (`ClipRt::rate = 1/s`, pitch follows speed), and the state's `stretchi
 is rendered once, on release). Offline bounces render missing stretches themselves, outside
 the project lock. `"resample": true` always plays resampled (turntable-style), no render.
 
+Exposed edges are declicked in the timeline, not the project: `build_timeline` gives an audio
+clip at least a `DECLICK_S` (4 ms) fade in or out where it starts or ends more than 1 ms inside
+its audio, unless the next clip on the track carries the audio on from exactly
+there (same source, origin `start - offset`, stretch, resample, pitch, reverse, warp, no tune).
+So a split left in place renders bit-identically, and a moved half fades. The model's
+`fadeIn` / `fadeOut` stay as the user set them (the larger of the two wins).
+
 ### Warp markers
 
 An audio clip may carry `"warp": [{"at": s, "to": t}, …]` (at most 1024, sorted by `at`).
