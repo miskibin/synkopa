@@ -17,7 +17,8 @@ release workflow builds Windows with `tauri-action` exactly as before, unsigned.
 2. The exe is uploaded as the workflow artifact `unsigned-app` and sent to SignPath
    (artifact configuration `app`). The job waits, for up to 2 hours, until an approver
    approves the request in SignPath; then it downloads the signed exe.
-3. `tauri bundle --bundles nsis` builds the installer around the signed exe.
+3. `tauri bundle --no-binary-patching --bundles nsis` builds the installer around the signed exe
+   (without binary patching, which would rewrite the signed exe and break its signature).
 4. The installer goes through SignPath the same way (artifact configuration `installer`).
 5. The job checks both Authenticode signatures, then signs the installer with the updater's
    minisign key (`tauri signer sign`). This must come last: Authenticode changes the bytes,
