@@ -1014,7 +1014,11 @@ binding the state holds is armed — even one the project before held
 unchanged, since the switch made it inert; otherwise (undo, a CLI edit, the
 state the app boots with, a read-back after a refusal) the bindings that are
 new or changed, an unchanged one keeping its anchor (and a hosted plugin's
-value is not fetched again). A hosted plugin's value that is armed is
+value is not fetched again). Each CC counts how many times the binding on
+it came, went or changed between states: a plugin value whose fetch is
+still out from under an older count is not applied — a binding removed and
+restored by undo has the same key as before but is another incarnation. A
+hosted plugin's value that is armed is
 is fetched first, and one whose fetch outlived its binding (removed,
 re-learned, or its project replaced) is not armed. An anchor names the
 **revision its value was

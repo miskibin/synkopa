@@ -7,7 +7,7 @@ import { t as tl } from '../lib/i18n';
 import { be } from '../api/backend';
 import type { Clip, Op, StateDto } from '../api/types';
 import { setGestureProbe } from './peaks';
-import { armArrivedCcBindings, ccMapsKey } from './ccArm';
+import { armArrivedCcBindings, ccBindings } from './ccArm';
 import { applyLocal, replaceMeta, replaceState, S } from './store';
 import { say } from './ui';
 
@@ -46,7 +46,7 @@ let replacedAt: number | undefined;
  * read-back after a refusal) the bindings that are new or changed, an unchanged one keeping
  * its anchor. */
 export function install(dto: StateDto) {
-  const cc = ccMapsKey();
+  const cc = ccBindings();
   const landed = dto.replacedAt !== undefined && dto.replacedAt !== replacedAt;
   replacedAt = dto.replacedAt;
   replaceState(dto);

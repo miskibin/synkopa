@@ -363,6 +363,30 @@ describe('MIDI learn', () => {
     expect(mock.midiCcAnchors()[9]).toBe(learned);
   });
 
+  it('a plugin lookup still out when its binding is removed and restored by undo arms nothing', async () => {
+    ui.setU('readout', '');
+    const A = await import('./edit');
+    const pending: Held[] = [];
+    holdParams(mock, pending);
+    await landBindings(A, [pluginBinding]);
+    expect(pending).toHaveLength(1);
+    // the binding is removed and brought back by undo while that read is still out: what
+    // sits on the CC afterwards looks the same, but it is another incarnation with its own read
+    learn.removeCcMap(pluginBinding.target, 'Reverb mix');
+    await tick(); // the removal reached the backend: undo takes it back
+    expect((await mock.getState()).project.ccMaps ?? []).toEqual([]);
+    A.acceptReply(await mock.undo());
+    await settle();
+    expect((store.S.project.ccMaps ?? []).map(m => m.cc)).toEqual([9]);
+    expect(pending).toHaveLength(2);
+    pending[1]?.([{ id: 7, value: 0.8 }]); // the restored binding's read lands first
+    await tick();
+    expect(mock.midiCcAnchors()[9]).toBe(0.8);
+    pending[0]?.([{ id: 7, value: 0.3 }]); // the read from before the removal resolves last
+    await tick();
+    expect(mock.midiCcAnchors()[9]).toBe(0.8);
+  });
+
   it('a binding restored by undo is armed again', async () => {
     const A = await import('./edit');
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
@@ -370,8 +394,7 @@ describe('MIDI learn', () => {
     await tick();
     await tick();
     learn.removeCcMap({ kind: 'insertVol', id: 1 }, 'Drums volume');
-    await settle();
-    await tick();
+    await tick(); // the removal reached the backend: undo takes it back
     expect(store.S.project.ccMaps ?? []).toEqual([]);
     armSpy.mockClear();
     // undo lands the state from before the removal through the same door as a load: the
