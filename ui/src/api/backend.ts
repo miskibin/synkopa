@@ -201,6 +201,8 @@ export interface Backend {
   melodyReference(clipId: Id, channel: Id, span?: [number, number] | null): Promise<{ melody: Melody; fit: number }>;
   /** Play a file alone (the Browser's preview); resolves with its length and waveform (the toolbar's status line). */
   previewFile(path: string): Promise<PreviewWave>;
+  /** Hear the loaded factory preset on a short phrase while the transport is stopped. */
+  previewSynthPreset(ch: Id, name: string): Promise<void>;
   previewStop(): Promise<void>;
   /** Play a project source alone (Browser ▸ Project ▸ Audio), from its loaded audio; resolves like `previewFile`. */
   previewSource(id: Id): Promise<PreviewWave>;
@@ -338,6 +340,8 @@ export interface Backend {
   openDocs(): Promise<void>;
   /** Opens the Synkopa Discord server in the system browser. */
   openDiscord(): Promise<void>;
+  /** Opens Synkopa's source repository on GitHub in the system browser. */
+  openSourceCode(): Promise<void>;
   on<K extends keyof EventMap>(ev: K, cb: (payload: EventMap[K]) => void): Promise<() => void>;
   /** OS file drag & drop with real paths (Tauri) or file names (mock). */
   onOsDrop(cb: (e: OsDropEvent) => void): Promise<() => void>;
@@ -538,6 +542,7 @@ export function tauriBackend(): Backend {
     melodyChannels: clipId => invoke('melody_channels', { clipId }),
     melodyReference: (clipId, channel, span) => invoke('melody_reference', { clipId, channel, span: span ?? null }),
     previewFile: path => invoke('preview_file', { path }),
+    previewSynthPreset: (ch, name) => invoke('preview_synth_preset', { ch, name }),
     previewStop: () => invoke('preview_stop'),
     previewSource: id => invoke('preview_source', { id }),
     typingNote: a => invoke('typing_note', { ch: a.ch, key: a.key, vel: a.vel ?? null, on: a.on }),
@@ -610,6 +615,7 @@ export function tauriBackend(): Backend {
     openAsk: (service, prompt) => invoke('open_ask', { service, prompt }),
     openDiscord: () => invoke('open_discord'),
     openDocs: () => invoke('open_docs'),
+    openSourceCode: () => invoke('open_source_code'),
     on: async (ev, cb) => listen(ev, e => cb(e.payload as never)),
     async onOsDrop(cb) {
       const { getCurrentWebview } = await import('@tauri-apps/api/webview');

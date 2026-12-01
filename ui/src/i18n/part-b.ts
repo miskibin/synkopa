@@ -142,6 +142,11 @@ export const en = {
   'b.pe.cnameRoll': ' · double-click = piano roll',
   'b.pe.gestDelNotes': 'Delete notes',
   'b.pe.deleted': 'Deleted {x}',
+  'b.pe.gestMuteNotes': 'Mute notes',
+  'b.pe.muteSweep': 'Mute sweep: drag over notes to mute them (or unmute, if the first one is muted)',
+  'b.pe.mutedX': 'Muted {x}',
+  'b.pe.unmutedX': 'Unmuted {x}',
+  'b.pe.muteSweepNone': 'Mute sweep crossed no notes',
   'b.pe.gestMove': 'Move notes',
   'b.pe.gestLen': 'Note length',
   'b.pe.gestClone': 'Clone notes',
@@ -799,6 +804,9 @@ export const en = {
   'b.pe.replace': 'Replace',
   'b.st.replaceCh': 'Replace instrument',
   'b.st.replacedCh': '{from} → {to} (notes and routing kept)',
+  'b.st.sendSeveral': 'Several channels are selected: select one sampler channel to send samples to',
+  'b.st.sendNone': 'No sampler to send to: add one by dragging a sample into the Channel Rack',
+  'b.st.sendNotSampler': '{name} is not a sampler: select a sampler channel (or open a Sampler) to send samples to',
 } as const;
 
 export const pl: Record<keyof typeof en, string> = {
@@ -944,6 +952,11 @@ export const pl: Record<keyof typeof en, string> = {
   'b.pe.cnameRoll': ' · 2× klik = piano roll',
   'b.pe.gestDelNotes': 'Usuń nuty',
   'b.pe.deleted': 'Usunięto {x}',
+  'b.pe.gestMuteNotes': 'Wycisz nuty',
+  'b.pe.muteSweep': 'Wyciszanie: przeciągnij po nutach, by je wyciszyć (lub włączyć, jeśli pierwsza jest wyciszona)',
+  'b.pe.mutedX': 'Wyciszono: {x}',
+  'b.pe.unmutedX': 'Włączono: {x}',
+  'b.pe.muteSweepNone': 'Wyciszanie nie objęło żadnej nuty',
   'b.pe.gestMove': 'Przesuń nuty',
   'b.pe.gestLen': 'Długość nut',
   'b.pe.gestClone': 'Klonuj nuty',
@@ -1601,4 +1614,7 @@ export const pl: Record<keyof typeof en, string> = {
   'b.pe.replace': 'Zamień',
   'b.st.replaceCh': 'Zamień instrument',
   'b.st.replacedCh': '{from} → {to} (nuty i routing zostają)',
+  'b.st.sendSeveral': 'Zaznaczono kilka kanałów: zaznacz jeden kanał samplera, do którego wysłać sampel',
+  'b.st.sendNone': 'Brak samplera, do którego wysłać sampel: przeciągnij sampel do Channel Racka',
+  'b.st.sendNotSampler': '{name} to nie sampler: zaznacz kanał samplera (albo otwórz Sampler), aby wysłać do niego sampel',
 };

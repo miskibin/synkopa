@@ -19,7 +19,7 @@ import { dropClipAt, dropPatternsAt, gridPoint } from './Playlist';
 import { rangeSelect, toggleSelect } from '../lib/mixer';
 import { patternPreview } from './playlistDraw';
 import { setPreviewWave } from '../state/previewWave';
-import { addSampler, addSamplerFiles, chanById, channels, newPattern, openPattern, replaceWithFile, replaceWithSource, showPatternWindow, type SampleFile } from '../state/pattern';
+import { addSampler, addSamplerFiles, chanById, channels, loadIntoSampler, newPattern, samplerTarget, openPattern, replaceWithFile, replaceWithSource, showPatternWindow, type SampleFile, type SamplerLoad } from '../state/pattern';
 import { libGroup, STD_KIT } from '../state/library';
 import { browserSources, FACTORY_FILES } from '../lib/factory';
 import { flatten, groupFiles, groupOpen, GHEAD_H, matches, ROW_H, searchTerms, stepIndex, windowRange, type FlatItem } from '../lib/libraryView';
@@ -31,6 +31,20 @@ import { PanelBoundary } from '../ui/PanelBoundary';
 import { analysisPending, requestInfo, sampleInfo } from '../state/sampleInfo';
 import { bpmText, fitsSong, relativeKey, shortKey, songMode } from '../lib/loopFit';
 import { songKey } from '../state/songKey';
+
+/**
+ * A sample row's middle button (FL): load the sample into the open sampler window, else into the
+ * selected sampler channel; with neither the status line says why. The press never starts the
+ * browser's autoscroll or a (Linux) primary-selection paste.
+ */
+const middleLoad = (item: () => SamplerLoad) => ({
+  onMouseDown: (e: MouseEvent) => {
+    if (e.button !== 1) return;
+    e.preventDefault(); e.stopPropagation();
+    void loadIntoSampler(item());
+  },
+  onAuxClick: (e: MouseEvent) => { if (e.button === 1) e.preventDefault(); },
+});
 
 /**
  * Drag something from the browser with a ghost label; `onDrop` gets the release point. `over`
@@ -250,6 +264,7 @@ function AudioTab() {
           <For each={list()}>
             {s => (
               <div class={['sitem', { on: U.cur?.kind === 'audio' && U.cur.ref === s.id, playing: U.previewing && U.previewPath === srcKey(s.id) }]} title={t('d.br.src.tip')}
+                {...middleLoad(() => ({ source: s.id }))}
                 onPointerDown={e => {
                   pick('audio', s.id, s.name, s.color, e);
                   if (e.button === 0) previewSource(s);
@@ -545,11 +560,20 @@ const Glyph = (props: { g: MenuGlyph; size: number }) => (
   <svg width={props.size} height={props.size} viewBox={props.g.vb} fill="currentColor" aria-hidden="true"><path fill-rule={props.g.eo ? 'evenodd' : 'nonzero'} d={props.g.d} /></svg>
 );
 
+/** FL's "Send to selected channel": the middle-click's target, named in the tooltip; disabled with the reason when there is none. */
+function sendToSamplerItem(item: SamplerLoad): MenuItem {
+  const to = samplerTarget();
+  return { t: 'item', label: t('d.br.send'), kbd: t('d.br.send.kbd'), disabled: !to.ch,
+    title: to.ch ? t(to.via === 'window' ? 'd.br.send.tipWin' : 'd.br.send.tipSel', { name: to.ch.name }) : to.why,
+    act: () => void loadIntoSampler(item) };
+}
+
 /** The row's menu, shared by the pointer (right-click) and the keyboard (ContextMenu / Shift+F10). */
 function fileRowMenu(f: LibFile): MenuItem[] {
   const starred = isFav(f.path);
   return [
     { t: 'title', label: f.name },
+    sendToSamplerItem({ file: f }),
     { t: 'item', label: t('d.br.addsampler'), title: t('d.br.addsampler.tip'), act: () => void addSamplerFiles([f]) },
     { t: 'item', label: t(starred ? 'd.br.unfav' : 'd.br.fav'), title: t('d.br.fav.tip'),
       act: () => { toggleFav(f); bumpWalk(1); } },
@@ -570,6 +594,7 @@ function FileRow(props: { f: LibFile; k: string; sub: boolean }) {
   const loopInfo = () => { const i = sampleInfo(f.path); return i?.kind === 'loop' && i.tempo ? { tempo: i.tempo, key: i.key } : null; };
   return (
     <div class={['fitem', { playing: U.previewing && U.previewPath === f.path, sel: rowSelected(props.k, f.path), sub: props.sub }]} data-path={f.path} title={t('d.br.file.tip')}
+      {...middleLoad(() => ({ file: f }))}
       onContextMenu={e => {
         e.preventDefault(); setLib('sel', { key: props.k, path: f.path });
         openMenu(e.clientX, e.clientY, fileRowMenu(f), 90);

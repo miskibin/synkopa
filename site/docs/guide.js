@@ -1,4 +1,4 @@
-const compact = matchMedia("(max-width: 45rem)");
+const compact = matchMedia("(max-width: 52rem)");
 const menu = document.querySelector(".menu");
 const pageContents = document.querySelector(".contents details");
 const syncMenu = () => {
@@ -10,7 +10,7 @@ compact.addEventListener("change", syncMenu);
 
 const searchButton = document.querySelector("[data-search]");
 const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K";
-document.querySelector("[data-search-key]").textContent = shortcut;
+document.querySelectorAll("[data-search-key]").forEach(key => { key.textContent = shortcut; });
 
 function addDialog(className, label, markup) {
   const dialog = document.createElement("dialog");
@@ -154,6 +154,7 @@ function setupSearch() {
   });
   searchButton.hidden = false;
   searchButton.addEventListener("click", show);
+  document.querySelectorAll("[data-search-open]").forEach(button => { button.hidden = false; button.addEventListener("click", show); });
   document.addEventListener("keydown", event => {
     if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey)) return;
     if (document.querySelector("dialog[open]") && !panel.open) return;
@@ -401,3 +402,63 @@ function setupCopyCommands() {
 }
 
 setupCopyCommands();
+
+// Previous / next page cards, in sidebar order.
+function setupPager() {
+  const main = document.querySelector("main");
+  const links = Array.from(menu.querySelectorAll("nav a"));
+  const index = links.findIndex(link => link.getAttribute("aria-current") === "page");
+  if (!main || index < 0) return;
+  const pager = document.createElement("nav");
+  pager.className = "pager";
+  pager.setAttribute("aria-label", "Previous and next guide");
+  const card = (link, label, className) => {
+    const a = document.createElement("a");
+    a.href = link.href;
+    a.className = className;
+    a.innerHTML = `<small>${label}</small>`;
+    a.append(link.textContent);
+    pager.append(a);
+  };
+  if (links[index - 1]) card(links[index - 1], "Previous", "prev");
+  if (links[index + 1]) card(links[index + 1], "Next", "next");
+  main.append(pager);
+}
+
+setupPager();
+
+// Highlight the "On this page" entry for the section being read: the last
+// heading that has scrolled past the top quarter of the window.
+function setupContentsSpy() {
+  const links = Array.from(document.querySelectorAll(".contents a[href^='#']"));
+  const targets = links.map(link => document.getElementById(decodeURIComponent(link.hash.slice(1)))).filter(Boolean);
+  if (!targets.length) return;
+  let queued = false;
+  const mark = () => {
+    queued = false;
+    const line = innerHeight / 4;
+    let current = targets[0];
+    for (const target of targets) {
+      if (target.getBoundingClientRect().top <= line) current = target;
+      else break;
+    }
+    if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2) current = targets[targets.length - 1];
+    links.forEach(link => link.classList.toggle("current", link.hash === "#" + current.id));
+  };
+  const queue = () => { if (!queued) { queued = true; requestAnimationFrame(mark); } };
+  addEventListener("scroll", queue, { passive: true });
+  addEventListener("resize", queue);
+  mark();
+}
+
+setupContentsSpy();
+
+// A link icon beside each section heading.
+for (const heading of document.querySelectorAll(".prose h2[id], .prose h3[id]")) {
+  const link = document.createElement("a");
+  link.className = "anchor";
+  link.href = "#" + heading.id;
+  link.setAttribute("aria-label", "Link to " + heading.textContent);
+  link.innerHTML = '<svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#link"/></svg>';
+  heading.prepend(link);
+}
