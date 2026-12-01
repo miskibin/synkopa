@@ -156,6 +156,12 @@ describe('plugin windows (FL wrapper)', () => {
     expect(mock.pluginWindowKey(fx.id, 'KeyZ', true, { ctrl: true })).toBe(true);
     expect(mock.pluginWindowKey(fx.id, 'KeyA', true)).toBe(false);
     expect(mock.pluginWindowKey(fx.id, 'KeyZ', false)).toBe(true);
+    // the song scale layout: its middle row plays, the piano's digits go to the plugin (engine keys.rs)
+    await mock.pluginTypingKeys(true, true);
+    expect(mock.pluginWindowKey(fx.id, 'Digit2', true)).toBe(false);
+    expect(mock.pluginWindowKey(fx.id, 'KeyA', true)).toBe(true);
+    expect(mock.pluginWindowKey(fx.id, 'KeyA', false)).toBe(true);
+    await mock.pluginTypingKeys(true);
     mock.pressEditorKeys(fx.id);
     expect(mock.pluginWindowKey(fx.id, 'KeyX', true)).toBe(false);
     expect(mock.pluginWindowKey(fx.id, 'Space', true)).toBe(false);
@@ -166,6 +172,6 @@ describe('plugin windows (FL wrapper)', () => {
     mock.pluginWindowKey(fx.id, 'KeyX', true);
     mock.closeEditorWindow(fx.id);
     expect(mock.editorKeysToPlugin(fx.id)).toBeUndefined();
-    await vi.waitFor(() => expect(got).toEqual(['+Space', '-Space', '+KeyZ', '-KeyZ', '+KeyQ', '-KeyQ', '+KeyX', '-KeyX']));
+    await vi.waitFor(() => expect(got).toEqual(['+Space', '-Space', '+KeyZ', '-KeyZ', '+KeyA', '-KeyA', '+KeyQ', '-KeyQ', '+KeyX', '-KeyX']));
   });
 });

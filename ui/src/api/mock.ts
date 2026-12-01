@@ -2623,7 +2623,8 @@ export class MockBackend implements Backend {
   }
   private editorKeys = new Map<Id, boolean>();
   private typingForPlugins = false;
-  async pluginTypingKeys(on: boolean) { this.typingForPlugins = on; }
+  private typingScaleForPlugins = false;
+  async pluginTypingKeys(on: boolean, scale?: boolean) { this.typingForPlugins = on; this.typingScaleForPlugins = !!scale; }
   /** Test hook: whether a plugin window sends every key to its plugin (undefined when closed). */
   editorKeysToPlugin(fxId: Id) { return this.editorKeys.get(fxId); }
   /** Test hook: the keyboard button in a plugin window's header (toggles, like the real header). */
@@ -2642,7 +2643,7 @@ export class MockBackend implements Backend {
       this.pluginKeysHeld.delete(code);
     } else {
       if (this.pluginKeysHeld.has(code)) return true; // auto-repeat: swallowed, not reported
-      if (this.editorKeys.get(fxId) || !mockTakesKey(code, shift, ctrl, alt, this.typingForPlugins)) return false;
+      if (this.editorKeys.get(fxId) || !mockTakesKey(code, shift, ctrl, alt, this.typingForPlugins, this.typingScaleForPlugins)) return false;
       this.pluginKeysHeld.set(code, fxId);
     }
     const key = code.startsWith('Key') ? code.slice(3).toLowerCase() : code.startsWith('Digit') ? code.slice(5) : code === 'Space' ? ' ' : code;
@@ -2827,9 +2828,14 @@ void BUILTIN;
 /** crates/plugin-windows/src/keys.rs `takes`: the keys Synkopa answers in a focused plugin window. */
 const MOCK_PIANO_KEYS = new Set(['KeyZ', 'KeyS', 'KeyX', 'KeyD', 'KeyC', 'KeyV', 'KeyG', 'KeyB', 'KeyH', 'KeyN', 'KeyJ', 'KeyM', 'Comma', 'KeyL', 'Period', 'Semicolon', 'Slash',
   'KeyQ', 'Digit2', 'KeyW', 'Digit3', 'KeyE', 'KeyR', 'Digit5', 'KeyT', 'Digit6', 'KeyY', 'Digit7', 'KeyU', 'KeyI', 'Digit9', 'KeyO', 'Digit0', 'KeyP', 'BracketLeft', 'Equal', 'BracketRight']);
-function mockTakesKey(code: string, shift: boolean, ctrl: boolean, alt: boolean, typing: boolean): boolean {
+/** engine `plugin-windows` `SCALE_KEYS`: the song scale layout's note keys (its three letter rows). */
+const MOCK_SCALE_KEYS = new Set(['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN', 'KeyM', 'Comma', 'Period', 'Slash',
+  'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG', 'KeyH', 'KeyJ', 'KeyK', 'KeyL', 'Semicolon', 'Quote',
+  'KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY', 'KeyU', 'KeyI', 'KeyO', 'KeyP', 'BracketLeft', 'BracketRight']);
+function mockTakesKey(code: string, shift: boolean, ctrl: boolean, alt: boolean, typing: boolean, scale = false): boolean {
   const plain = !ctrl && !alt;
-  if (typing && plain && (MOCK_PIANO_KEYS.has(code) || code === 'PageUp' || code === 'PageDown')) return true;
+  const note = scale ? MOCK_SCALE_KEYS.has(code) : MOCK_PIANO_KEYS.has(code);
+  if (typing && plain && (note || code === 'PageUp' || code === 'PageDown')) return true;
   if (code === 'Space') return plain && !shift;
   if (code === 'KeyT' || code === 'KeyH') return ctrl && !alt && !shift;
   if (code === 'KeyS') return ctrl && !alt;
