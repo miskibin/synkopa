@@ -572,7 +572,10 @@ pub fn plugin_params(app: &dyn Host, fx: u64) -> Result<Vec<crate::plugins::Para
 /// Sets a hosted plugin parameter, with the project's plugins running live.
 pub fn plugin_set_param(app: &dyn Host, fx: u64, id: u32, value: f64) -> Result<(), String> {
     app.ensure_live_plugins();
-    app.plugins().set_param(fx, id, value)
+    app.plugins().set_param(fx, id, value)?;
+    // a hand on the parameter: a learned controller on it lets go until it crosses again
+    app.engine().plugin_param_manual(fx, id, value);
+    Ok(())
 }
 
 /// Renders the Vocal Rider into an audio clip's audio as a new source and swaps the clip onto

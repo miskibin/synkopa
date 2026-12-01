@@ -1004,7 +1004,8 @@ the input is heard dry on the master.
 
 Live MIDI beyond notes: `MidiMsg::parse` decodes every channel-voice
 controller as `MidiMsg::Controller` (CC 1/64/120/123 keep their fixed
-meanings, matched first), the app emits `midi-cc` to the UI, and
+meanings, matched first), the app emits `midi-cc` to the UI only while a learn
+is armed (`midi_learn_listen`, set by the learn banner), and
 `Engine::midi_event` sends `Cmd::MidiCc { cc, val }` through the same
 lock-free ring as the other live messages (guarded by `midi_fast.live`, so
 nothing moves without a device). Bindings live in the project:
@@ -1064,7 +1065,7 @@ forgets one at every project change once that binding is gone or changed
 revive it), clears them all on a replacement, and hands them to every new
 `Rt` (`create_rt`) — only to the binding they answer for — so a rebuilt
 stream picks up where the old one did; a replacement also starts every
-binding's pickup over (`Cmd::CcReset`:
+binding's pickup over (`Cmd::CcReset`, sent before the new graph and timeline:
 no glide or pending anchor of the old project survives, even for a binding
 the new project holds unchanged). A learn op queued behind a project change
 is dropped with the project it was built for. The UI's learn flow
@@ -1073,6 +1074,26 @@ is dropped with the project it was built for. The UI's learn flow
 banner. The in-browser mock mirrors the op in
 `applyOps.ts` and the anchor's guard in `armMidiCc`, and drives learn in
 tests via `sendMidiCc`.
+
+**The controller moves the real parameter** (FL Studio's behavior): each time a
+glide moves, `apply_cc` publishes the landed normalized value per CC into
+`Shared` (one atomic word: value, the low bits of the binding's id and of the
+`CcReset` epoch, so a value of a replaced project or a removed binding is
+ignored). The housekeeping thread commits new values to the project about
+15 times a second (`Engine::commit_cc`, the inverse of the parameter laws in
+`set_project_value`) and emits state, so the knob on screen follows; a burst
+of controller moves is one undo step ("MIDI controller"), closed after
+400 ms without a move, before any other edit, undo or project replacement.
+These commits update `Core.cc_manual_values` themselves, so
+`sync_manual_values` does not mistake them for manual edits (which release
+the pickup). Save flushes first; an export renders the project, which now
+holds the value. When a binding goes away the target is sent its project
+value again after the new timeline (`resend_unbound`), so project and audio
+agree. A hosted plugin keeps its parameter itself: the audio thread sends it
+only when the glide moves (its own editor and the generic slider also write
+it), and a generic-slider edit (`plugin_set_param`) sends `CcManual` like
+any other manual edit. Audio clip gain/pan are not offered for learn (their
+knob edits every clip of the sample).
 
 ## Take lanes and comping
 
