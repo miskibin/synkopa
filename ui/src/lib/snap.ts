@@ -38,3 +38,50 @@ export function snapFloor(b: number, unit: number): number {
 export function snapLabel(snap: number, pxPerBeat: number): string {
   return snap < 0 ? 'Snap: auto · ' + snapName(autoSnap(pxPerBeat)) : snap === 0 ? t('a.snap.off') : (SNAPS.find(s => s[1] === snap)?.[0] ?? 'Snap');
 }
+
+/** How close, in screen pixels, a dragged clip edge must come to a neighbour's edge to stick to it. */
+export const EDGE_MAGNET_PX = 8;
+
+/** The clip edges a drag can stick to, per track: every start and end of the clips that do not move. */
+export function edgeIndex(clips: readonly { track: number; start: number; len: number }[]): Map<number, number[]> {
+  const m = new Map<number, number[]>();
+  for (const c of clips) {
+    const a = m.get(c.track) ?? [];
+    a.push(c.start, c.start + c.len);
+    m.set(c.track, a);
+  }
+  return m;
+}
+
+/**
+ * Clip-edge magnet for a move: the distance `raw` (beats) adjusted so that the moving clip
+ * edge nearest to a neighbour's edge (on the track it lands on, `dt` tracks away) lands exactly
+ * on it, when they are at most `radius` beats apart; `null` when none is that close (the grid
+ * snap applies). Works between grid lines: two vocal phrases butt together without zooming in.
+ */
+export function magnetMove(
+  moving: readonly { track: number; start: number; len: number }[], edges: Map<number, number[]>, raw: number, dt: number, radius: number,
+): number | null {
+  let best: number | null = null, bestGap = radius;
+  for (const c of moving) {
+    const near = edges.get(c.track + dt);
+    if (!near) continue;
+    for (const mine of [c.start + raw, c.start + c.len + raw]) {
+      for (const e of near) {
+        const gap = Math.abs(e - mine);
+        if (gap <= bestGap) { bestGap = gap; best = raw + (e - mine); }
+      }
+    }
+  }
+  return best;
+}
+
+/** [`magnetMove`] for one edge at beat `at` on `track` (a trim): the neighbour edge it sticks to, or `null`. */
+export function magnetEdge(at: number, track: number, edges: Map<number, number[]>, radius: number): number | null {
+  let best: number | null = null, bestGap = radius;
+  for (const e of edges.get(track) ?? []) {
+    const gap = Math.abs(e - at);
+    if (gap <= bestGap) { bestGap = gap; best = e; }
+  }
+  return best;
+}
