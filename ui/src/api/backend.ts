@@ -5,7 +5,7 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { BeatRange } from '../lib/patLoop';
 import type {
-  PreviewWave,
+  ClipSample, PreviewWave,
   AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Relinked, RelinkSearch,
   KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiStatus, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect,
   AudioToMidiArgs, AudioToMidiResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress, ChordAnalysis, ChordDetail, ChordModelStatus, ChordsToPatternResult,
@@ -145,6 +145,12 @@ export interface Backend {
    *  insert (no track or channel routed to it, no effects; a new one when none is free), named after the copy.
    *  One undo step; other clips of the source are untouched. Rejects other clip kinds and mixed sources/tracks. */
   makeUnique(clipIds: Id[]): Promise<{ sourceId: Id; track: number; insertId: Id }>;
+  /** What a sampler channel playing exactly what audio clip `clipId` plays needs: its part of the file (region), reversed or
+   *  normalized like it, a turntable stretch as the sampler's pitch, its fades. A clip with a pitch-keeping stretch, warp
+   *  markers, a transposition, pitch edits or fades longer than the sampler's has its part (fades included) rendered into a
+   *  new source first (`rendered`); that source is no undo step of its own: the channel added next takes it with it.
+   *  Named "<sample> (clip)", rooted at the clip's root key. The caller adds the channel. */
+  clipSample(clipId: Id): Promise<ClipSample>;
   /** FL's *Export in place*: the clips rendered (through their inserts and effects, not the master's, tails kept) over the span
    *  they cover into one audio clip on a new track right below them, routed to the master; the originals are muted.
    *  With `range` (the playlist's time selection, beats `[from, to]`) only that span is rendered: the given clips that overlap
@@ -511,6 +517,7 @@ export function tauriBackend(): Backend {
     sidechain: a => invoke('sidechain', { fxId: a.fxId ?? null, from: a.from ?? null, to: a.to ?? null, off: a.off ?? null, ifRevision: a.ifRevision ?? null, label: a.label ?? null }),
     trimClip: clipId => invoke('trim_clip', { clipId }),
     makeUnique: clipIds => invoke('make_unique', { clipIds }),
+    clipSample: clipId => invoke('clip_sample', { clipId }),
     exportInPlace: (clipIds, range) => invoke('export_in_place', { clipIds, range: range ?? null }),
     stemsModelStatus: () => invoke('stems_model_status'),
     stemsModelInstall: () => invoke('stems_model_install'),

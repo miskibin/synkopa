@@ -44,7 +44,7 @@ import { comparedPairs, fixFx, keyedFrom } from '../lib/mixAssist';
 import type { Collision } from './telemetry';
 import { synthVocal, vocalAt, vocalPeaks, type VocalSample } from './mockVocal';
 import type {
-  AudioToMidiArgs, AudioToMidiResult,
+  AudioToMidiArgs, ClipSample, AudioToMidiResult,
   PreviewWave,
   AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, MusicAnalysis, ChordAnalysis, ChordDetail, ChordModelStatus, ChordQuality, ChordSegment, ChordsToPatternResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey,
@@ -1904,6 +1904,46 @@ export class MockBackend implements Backend {
     }
     this.pushUndo(prev); this.changed();
     return { sourceId: id, track: at, insertId };
+  }
+  /** engine `clip_sampler.rs`: what a sampler channel made from the clip plays (see `Backend.clipSample`). The mock has no
+   *  stretch renderer: a clip the engine would render gets a new source entry of the clip's length, folded into the next edit. */
+  async clipSample(clipId: Id): Promise<ClipSample> {
+    const c = this.p.clips.find(x => x.id === clipId);
+    if (!c) throw new Error('no such clip');
+    if (c.kind !== 'audio') throw new Error('only an audio clip can become a sampler channel');
+    const src = this.p.sources.find(s => s.id === c.ref);
+    if (!src) throw new Error("the clip's source is missing");
+    // the demo's sources have no mock metadata: the project's own entry has what is needed
+    const meta: MockSource = this.srcMeta.get(c.ref) ?? { ...src, seed: hash(src.name) };
+    const pts = this.p.tempoPoints;
+    // clip seconds from the source origin (start - offset) to beat x, through the tempo map
+    const origin = c.start - c.offset;
+    const secs = (x: number) => origin >= 0 ? exportSeconds(origin, x, this.p.bpm, 0, pts) : -origin * 60 / this.p.bpm + exportSeconds(0, x, this.p.bpm, 0, pts);
+    const t0 = secs(c.start), t1 = secs(c.start + c.len);
+    const stretch = c.stretch ?? 1, resample = !!c.resample, rate = resample ? 1 / stretch : 1;
+    const long = (s: number) => s * rate * 1000 > 5000;
+    const render = (stretch !== 1 && !resample) || (c.pitch ?? 0) !== 0 || (!!c.warp?.length && !resample) || !!c.tune || long(c.fadeIn) || long(c.fadeOut);
+    const name = src.name + ' (clip)';
+    const sampler = samplerDefault();
+    if (render) {
+      if (t1 - t0 < 32 / 48000) throw new Error('the clip plays too little of its file for a sampler');
+      const prev = structuredClone(this.p), sourceId = this.p.nextId++;
+      const ns: MockSource = { ...meta, id: sourceId, name, path: 'C:\\Users\\michal\\Music\\' + name + '.wav', dur: t1 - t0, ch: 2, seed: hash(name) };
+      this.srcMeta.set(sourceId, ns); this.p.sources.push(strip(ns));
+      // like the engine: no step of its own; the channel added next takes the source with it
+      this.redoStack = [];
+      this.changed();
+      this.importBase = { rev: this.revision, p: this.importBase && this.importBase.rev + 1 === this.revision ? this.importBase.p : prev };
+      return { sourceId, sampler, root: c.root ?? SAMPLE_ROOT, name, color: src.color, rendered: true };
+    }
+    const dur = Math.max(meta.dur, 1e-9);
+    let a = Math.min(1, Math.max(0, t0 * rate / dur)), b = Math.min(1, Math.max(0, t1 * rate / dur));
+    if (c.rev) [a, b] = [1 - b, 1 - a];
+    if (b - a < 0.001) throw new Error('the clip plays too little of its file for a sampler');
+    const semis = Math.max(-24, Math.min(24, 12 * Math.log2(rate))), semi = Math.round(semis);
+    Object.assign(sampler, { start: a, end: b, reverse: c.rev, norm: c.norm, semi, fine: (semis - semi) * 100,
+      fadeInMs: c.fadeIn * rate * 1000, fadeOutMs: c.fadeOut * rate * 1000 });
+    return { sourceId: src.id, sampler, root: c.root ?? SAMPLE_ROOT, name, color: src.color, rendered: false };
   }
   /** engine.rs `export_in_place`: one audio clip over the selection's span on a new track below it, routed to the master.
    *  The engine's clip also carries the effect tail past the span; the mock renders no effects, so it has none. */

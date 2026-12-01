@@ -119,6 +119,7 @@ pub const ALL_COMMANDS: &[&str] = &[
     "relink",
     "set_project",
     "make_unique",
+    "sampler_from_clip",
     "export_in_place",
     "stems_model",
     "stems_model_install",
@@ -602,6 +603,30 @@ pub fn export_in_place(
 pub fn make_unique(app: &dyn Host, ids: &[u64]) -> R<Value> {
     let r = app.engine().make_unique_audio(ids).map_err(|x| x.to_string())?;
     Ok(json!({ "sourceId": r.source_id, "track": r.track, "insertId": r.insert_id, "revision": app.engine().revision() }))
+}
+
+/// A sampler channel at `index` of the Channel Rack (default: the end) playing exactly what audio
+/// clip `clip` plays: its part of the file, at its pitch and speed (one undo step). A stretched,
+/// warped or pitched clip's part is rendered into a new file first.
+pub fn sampler_from_clip(app: &dyn Host, clip: u64, index: Option<usize>) -> R<Value> {
+    let e = app.engine();
+    let s = e.clip_sample(clip).map_err(|x| x.to_string())?;
+    let id = e.project().next_id;
+    let mut ch = wave_engine::Channel::sampler(id, &s.name, &s.color, s.source_id);
+    ch.root = s.root;
+    if let wave_engine::ChannelSrc::Sample { sampler, .. } = &mut ch.src {
+        *sampler = s.sampler;
+    }
+    // the channel is the undo step, and takes a rendered source with it
+    e.apply(&[wave_engine::Op::PutChannel { channel: ch, index }], false, None).map_err(|x| x.to_string())?;
+    Ok(json!({ "channelId": id, "sourceId": s.source_id, "rendered": s.rendered, "revision": e.revision() }))
+}
+
+/// What a sampler channel made from audio clip `clip` plays (`Engine::clip_sample`); the GUI adds
+/// the channel itself, with its rack group and mixer routing, as the undo step.
+pub fn clip_sample(app: &dyn Host, clip: u64) -> R<Value> {
+    let s = app.engine().clip_sample(clip).map_err(|x| x.to_string())?;
+    serde_json::to_value(s).map_err(|x| x.to_string())
 }
 
 /// The comp clip rendered to one audio source; the clip plays it instead (one undo step).
@@ -2509,6 +2534,10 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
             let p = arg(a, "project").cloned().ok_or("`project`: the whole project, as `context --full` gives it")?;
             let p = wave_engine::Project::from_json(p).map_err(|x| format!("BAD_PROJECT: {x}"))?;
             e.set_project(p, if_revision, label).map(ok_rev).map_err(|x| x.to_string())
+        }
+        "sampler_from_clip" => {
+            let clip = arg(a, "clipId").and_then(as_index).ok_or("`clipId` (an audio clip id) is required")?;
+            sampler_from_clip(app, clip, arg(a, "index").and_then(as_index).map(|i| i as usize))
         }
         "make_unique" => {
             let ids: Vec<u64> = arg(a, "clipIds")

@@ -79,7 +79,11 @@ opposite edge stays). Other clip kinds cannot be stretched (`putClips` rejects i
 By default the pitch is kept: `SourceStore` renders the stretch offline with Signalsmith
 Stretch (`crates/stretch`, vendored C++, MIT) on a background thread (`wave-stretch`), caches
 it by (source, pre-stretch audio, `s`) within 1 GiB (least recently played dropped first) and
-rebuilds the timeline when it lands. Until then — and if the render fails — the clip plays
+rebuilds the timeline when it lands. A clip that already played a render of the same source,
+ratio and pitch (only its warp map or pitch edits changed) keeps playing that render meanwhile
+(`Stretcher::last`); and whenever a live clip's audio is replaced, the new timeline carries the
+old one as `ClipRt::swap` and the audio thread crossfades over `SWAP_XFADE_S` (30 ms; the old
+`Arc` leaves with the timeline, never freed on the audio thread). Otherwise, until then — and if the render fails — the clip plays
 resampled (`ClipRt::rate = 1/s`, pitch follows speed), and the state's `stretching` /
 `stretchErrors` name it so the Playlist can show it. A drag never queues renders (the stretch
 is rendered once, on release). Offline bounces render missing stretches themselves, outside
@@ -798,6 +802,7 @@ client: take them from `project.nextId` and increase locally (the engine bumps
 | `fx_chain` | `{cmd: "fx_chain_load", args: {insert, name, mode?: "replace"\|"append"}}` | `{revision, fxIds, replaced, failed: [{fxId, name, error}]}` — one undo step, fresh ids; an insert with effects needs `mode`; a VST3 that will not load keeps its slot and state |
 | `fx_chain` | `{cmd: "fx_chain_rename", args: {name, to}}` / `{cmd: "fx_chain_delete", args: {name}}` | `{name}` / `{deleted}` |
 | `make_unique` | `{clipIds}` | `{sourceId, track, insertId}` — FL's "Make unique" for audio clips (one source, one track): a copy of the source entry (same file and decoded audio, name "Name #n"), a new track right below that plays where the old track does (the master unless the user routed it; no insert is claimed), the clips move there. One undo step |
+| `clip_sample` | `{clipId}` | `{sourceId, sampler, root, name, color, rendered}` — what a sampler channel playing exactly what the audio clip plays needs (`engine/clip_sampler.rs`): a plain or turntable-stretched clip keeps its source, as the sampler's region (mirrored when reversed), `norm`, pitch (`12·log2(rate)`) and fades; a pitch-keeping stretch, warp, transposition, pitch edits or fades past the sampler's 5 s render the clip's part (fades included) into a new media file (stretch rendered outside the lock; refused if the project was replaced meanwhile). The new source is folded into the next edit (`import_base`): the GUI then adds the channel through `addChannelOps` (rack group, free-insert routing) as the one undo step. The CLI's `sampler_from_clip {clipId, index?}` action does both |
 | `export_in_place` | `{clipIds, range?}` | `{sourceId, clipId, track}` or `{cancelled}` — FL's *Export in place*: the clips rendered from the start of their span (through their inserts and effects, not the master's) into a WAV with the project's media, as one audio clip on a new track right below them routed to the master; the originals are muted. Effect tails and releases are kept: the clip runs past the span until the decay stays under -90 dBFS (at most 30 s). With `range` (`[fromBeat, toBeat]`, the playlist's time selection) only that span is rendered: the selected clips overlapping it, or with none selected every clip that plays there; a clip crossing an edge is split, its inside part rendered and muted. One undo step; a silent render is an error. `export_cancel` stops it |
 | `chords_model_status` | – | `{id:"chordmini", name, bytes, installed, licenseNote, licenseUrl, path}` — the chord model (`crates/chords`: URL, size, SHA-256, licence as constants) |
 | `chords_model_install` | – | the status; downloads to `<data>/Models/chordmini.onnx` (`WAVE_CHORDS_MODEL` overrides), size and SHA-256 checked; progress as `model-progress {id:"chordmini",…}` |
@@ -858,7 +863,7 @@ suggestion folded into the limiter's gain; the insert must not be the master; a 
 `if_revision` refuses before the bake, and the apply's own guard skips the bake's own step),
 `sidechain` (key the target's Compressor or add one set up for ducking), `f0_model_install`
 (install, activate, remember the cause), `export_in_place` (waits for the Synkopa Keys piano; a
-cancelled bounce comes back as the error `"cancelled"`), `bake_rider`, `make_unique`,
+cancelled bounce comes back as the error `"cancelled"`), `bake_rider`, `make_unique`, `sampler_from_clip`,
 `flatten_comp`, and the reads that need a guard (`pitch_analyze`, `pitch_target`,
 `auto_vocal_plan`, `plugin_params` and its family ensure the model or live plugins through the
 host). Callers name the undo step: a Tauri command takes `label`, the session passes its

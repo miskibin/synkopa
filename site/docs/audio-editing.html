@@ -78,6 +78,7 @@
         <a href="#import">Put audio on the Playlist</a>
         <a href="#trim-split">Shorten, cut and fade a clip</a>
         <a href="#stretch">Fit a loop to the tempo</a>
+        <a href="#clip-sampler">Play a clip from the Channel Rack</a>
         <a href="#warp-markers">Warp markers</a>
         <a href="#chop">Chop a sample into playable hits</a>
       </nav>
@@ -219,7 +220,18 @@
             <li>Double-click a triangle to remove it, or choose <strong>Clear warp markers</strong> to remove them all.</li>
           </ol>
           <p>A marker cannot be dragged past its neighbours, and the audio between two markers can be at most four times faster or slower. <strong>Pin markers at transients</strong> is not available on a reversed clip. Markers stay with the audio when you change the tempo, trim or split the clip. Each drag is one undo step.</p>
+          <p>While a marker's new position is being rendered, the clip keeps playing its previous version, so it never sounds slower or lower for a moment. When the new render is ready it fades in over 30 ms, so you can adjust markers during playback without clicks.</p>
           <p>For rhythmic speed effects such as a tape stop, add the <a href="creative-effects.html#warp">Warp</a> effect to the clip's insert after fitting it.</p>
+        </section>
+
+        <section>
+          <h2 id="clip-sampler">Play a clip from the Channel Rack</h2>
+          <p>Turn the part of a recording you trimmed on the Playlist into an instrument you can play from the keyboard or the Piano roll, for example one guitar chord or a vocal word.</p>
+          <ol>
+            <li>Trim the clip to the part you want.</li>
+            <li>Drag the clip onto the Channel Rack and release it there, or open the clip's menu and choose <strong>Add as sampler channel</strong>.<span class="result">A new sampler channel named after the sample with <em>(clip)</em> plays exactly what the clip plays. The clip itself stays where it was.</span></li>
+          </ol>
+          <p>The sampler plays the clip's part of the file, reversed or normalized like the clip, from the clip's root key. A clip stretched with <strong>Resample</strong> becomes the same pitch change in the sampler, and you can still widen the region in the sampler. A clip stretched with <strong>Keep pitch</strong>, transposed, warped or pitch-edited is rendered into a new audio file of the project first, so the sampler sounds like the clip. Clip volume and pan are not copied: set them on the channel. One <kbd>Ctrl</kbd> + <kbd>Z</kbd> removes the channel (and the rendered file from the project).</p>
         </section>
 
         <section>
@@ -234,7 +246,7 @@
             <li>Click <strong>Dump to pattern</strong>.<span class="result">The current pattern gets one note per slice, in the original timing, so it plays the sample back as it was.</span></li>
             <li>Open the pattern in the Piano roll and move the notes to make a new rhythm.</li>
           </ol>
-          <p>The root note plays slice 1; each key above it plays the next slice.</p>
+          <p>The root note plays slice 1; each key above it plays the next slice. Slices always cover the whole file, not the region a trimmed clip gave the sampler.</p>
           <p class="why">Don't confuse the two slice features: the Playlist's <strong>Slice</strong> tool cuts a clip on the timeline, while the Sampler's <strong>Slice</strong> mode turns one file into many playable keys.</p>
           <p>Next: <a href="audio-analysis.html">find the tempo, chords or stems of a recording</a>, <a href="arrangement.html">arrange the song</a> or <a href="export.html">export it</a>.</p>
         </section>

@@ -761,6 +761,24 @@ pub struct ClipRt {
     /// across the block instead of stepping (a zipper at every block edge).
     pub gain0: f32,
     pub pan0: f32,
+    /// Audio clips whose audio changed since the previous timeline (a time-stretch or warp
+    /// render arrived, a stand-in was replaced): what they played before, faded out over
+    /// [`SWAP_XFADE_S`] while the new audio fades in, so the swap does not click.
+    pub swap: Option<ClipSwap>,
+}
+
+/// Length of the crossfade when a playing clip's audio is replaced.
+pub const SWAP_XFADE_S: f64 = 0.03;
+
+/// The audio a clip played before its new audio arrived (see [`ClipRt::swap`]). Never
+/// dropped on the audio thread: it leaves with the timeline it belongs to.
+#[derive(Clone)]
+pub struct ClipSwap {
+    pub audio: Arc<Audio>,
+    /// The rate the clip read it at.
+    pub rate: f64,
+    /// Frames of the crossfade already played.
+    pub done: u32,
 }
 
 /// A pattern note, ready to schedule: swing applied, channel resolved to an index.
@@ -1233,6 +1251,9 @@ pub struct Rt {
     tmp_l: Vec<f32>,
     tmp_r: Vec<f32>,
     comp_l: Vec<f32>,
+    /// Scratch for a clip swap's crossfade (the audio before the swap; `comp_*` holds the new).
+    swap_l: Vec<f32>,
+    swap_r: Vec<f32>,
     comp_r: Vec<f32>,
     playing: bool,
     beat: f64,
@@ -1369,6 +1390,8 @@ impl Rt {
             tmp_l: vec![0.0; max_block],
             tmp_r: vec![0.0; max_block],
             comp_l: vec![0.0; max_block],
+            swap_l: vec![0.0; max_block],
+            swap_r: vec![0.0; max_block],
             comp_r: vec![0.0; max_block],
             cc_state: vec![CcState::default(); 128],
             cc_arms: vec![None; 128],
@@ -2348,6 +2371,11 @@ impl Rt {
             for c in self.timeline.clips.iter_mut() {
                 c.gain0 = c.gain;
                 c.pan0 = c.pan;
+                // a swap's crossfade advances with the played audio (it ends, its audio
+                // stays until the timeline is replaced: nothing is freed here)
+                if let Some(s) = c.swap.as_mut() {
+                    s.done = s.done.saturating_add(n as u32);
+                }
             }
         }
         // MIDI keeps gliding while an envelope owns the target, but only the envelope writes
@@ -2683,6 +2711,7 @@ impl Rt {
             }
         }
         let tl = &*self.timeline;
+        let swap_frames = (SWAP_XFADE_S * f64::from(sr)) as u32;
         for c in tl.clips.iter() {
             if c.end <= b0 || c.start >= b1 {
                 continue;
@@ -2795,7 +2824,9 @@ impl Rt {
                         // and left-trims at any tempo); negative before that origin
                         let origin = c.start - c.offset;
                         let sec0 = if b0 < origin { -tempo.seconds_between(b0, origin) } else { tempo.seconds_between(origin, b0) };
-                        crate::clipmix::mix_audio_clip(c, a, b0, bps, spb, sec0, &mut tl_l[at..at + n], &mut tl_r[at..at + n]);
+                        let (out_l, out_r) = (&mut tl_l[at..at + n], &mut tl_r[at..at + n]);
+                        let scratch = (&mut self.comp_l[..n], &mut self.comp_r[..n], &mut self.swap_l[..n], &mut self.swap_r[..n]);
+                        mix_clip(c, a, swap_frames, b0, bps, spb, sec0, out_l, out_r, 1.0, scratch);
                     }
                     // its own insert: past the track's insert, still muted and scaled by the track (as a routed channel)
                     Some(k) => {
@@ -2805,20 +2836,58 @@ impl Rt {
                         };
                         let Some(ins) = self.graph.inserts.get_mut(k) else { continue };
                         ins.dirty = true;
-                        let (bl, br) = (&mut self.comp_l[..n], &mut self.comp_r[..n]);
-                        bl.fill(0.0);
-                        br.fill(0.0);
                         let origin = c.start - c.offset;
                         let sec0 = if b0 < origin { -tempo.seconds_between(b0, origin) } else { tempo.seconds_between(origin, b0) };
-                        crate::clipmix::mix_audio_clip(c, a, b0, bps, spb, sec0, bl, br);
-                        for i in 0..n {
-                            ins.l[at + i] += bl[i] * gain;
-                            ins.r[at + i] += br[i] * gain;
-                        }
+                        let (out_l, out_r) = (&mut ins.l[at..at + n], &mut ins.r[at..at + n]);
+                        let scratch = (&mut self.comp_l[..n], &mut self.comp_r[..n], &mut self.swap_l[..n], &mut self.swap_r[..n]);
+                        mix_clip(c, a, swap_frames, b0, bps, spb, sec0, out_l, out_r, gain, scratch);
                     }
                 },
             }
         }
+    }
+}
+
+/// Adds audio clip `c` (its audio `a`) times `gain` into `out_l`/`out_r`. While a swap's
+/// crossfade runs (`swap_frames` long), the clip's previous audio fades out under the new one,
+/// both read at the same clip position: equal-gain, as the two are takes of the same material.
+#[allow(clippy::too_many_arguments)]
+fn mix_clip(
+    c: &ClipRt,
+    a: &Audio,
+    swap_frames: u32,
+    b0: f64,
+    bps: f64,
+    spb: f64,
+    sec0: f64,
+    out_l: &mut [f32],
+    out_r: &mut [f32],
+    gain: f32,
+    (nl, nr, ol, or): (&mut [f32], &mut [f32], &mut [f32], &mut [f32]),
+) {
+    let swap = c.swap.as_ref().filter(|s| s.done < swap_frames);
+    if swap.is_none() && gain == 1.0 {
+        crate::clipmix::mix_audio_clip(c, a, b0, bps, spb, sec0, out_l, out_r);
+        return;
+    }
+    nl.fill(0.0);
+    nr.fill(0.0);
+    crate::clipmix::mix_audio_clip(c, a, b0, bps, spb, sec0, nl, nr);
+    let Some(s) = swap else {
+        for i in 0..out_l.len() {
+            out_l[i] += nl[i] * gain;
+            out_r[i] += nr[i] * gain;
+        }
+        return;
+    };
+    ol.fill(0.0);
+    or.fill(0.0);
+    crate::clipmix::mix_audio_clip_at(c, &s.audio, s.rate, b0, bps, spb, sec0, ol, or);
+    let inv = 1.0 / swap_frames.max(1) as f32;
+    for i in 0..out_l.len() {
+        let k = ((s.done as usize + i) as f32 * inv).min(1.0);
+        out_l[i] += (nl[i] * k + ol[i] * (1.0 - k)) * gain;
+        out_r[i] += (nr[i] * k + or[i] * (1.0 - k)) * gain;
     }
 }
 
