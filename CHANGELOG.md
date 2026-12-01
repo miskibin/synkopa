@@ -16,6 +16,11 @@ shown in the app after an update and is published as the release notes (see
 - **Muted notes in the Piano roll.** A muted note stays in the pattern, drawn dark, but does
   not play and is left out of MIDI export. **Alt+M** mutes the selected notes (or unmutes
   them when they are all muted), **Alt+Shift+M** unmutes them.
+- **Help → About Synkopa.** Shows the version you are running, when it was released, your
+  system and the licence, with links to the user guide, this version's release notes and the
+  source code on GitHub.
+  **Copy version info** puts the version, release date and system on the clipboard for a bug
+  report.
 - **Piano roll on double-click (option).** Turn on **Settings → Editing → Piano roll on
   double-click** and double-clicking a pattern clip in the Playlist opens the **Piano roll**
   on its channel — when the pattern plays through a single channel, as with a melody or a
