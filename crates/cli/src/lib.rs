@@ -290,6 +290,7 @@ const SWITCHES: &[&str] = &[
     "clear",
     "dither",
     "dry-run",
+    "fit",
     "flatten",
     "force",
     "once",

@@ -29,10 +29,10 @@ const keyId = (k: { root: number; minor: boolean }) => `${k.root}:${k.minor ? 'm
 const projectId = () => S.path ?? '';
 
 async function check() {
-  const n = ++asked;
+  const n = ++asked, revision = S.revision, path = S.path;
   try {
     const r = await be().projectKey();
-    if (n === asked) setFound(r); // an older answer never overwrites a newer one
+    if (n === asked && revision === S.revision && path === S.path) setFound(r); // an older answer never overwrites a newer one
   } catch { /* the badge keeps the last answer; the next edit asks again */ }
 }
 
@@ -42,6 +42,8 @@ export function watchProjectKey() {
   started = true;
   createRoot(() => effect(() => {
     void S.revision; void S.path;
+    asked++;
+    setFound(null);
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => { timer = null; void check(); }, KEY_CHECK_MS);
   }));

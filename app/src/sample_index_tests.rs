@@ -150,3 +150,20 @@ fn the_cache_forgets_the_least_recently_asked_for_past_its_cap() {
     kept.sort();
     assert_eq!(kept, ["f6", "f7", "f8", "f9"]);
 }
+
+#[test]
+fn similarity_excludes_changed_and_deleted_files() {
+    let fx = Fixture::new("similar-stale");
+    let a = fx.file("a.wav", b"1");
+    let b = fx.file("b.wav", b"22");
+    let c = fx.file("c.wav", b"333");
+    let ix = fx.index();
+    let files = vec![a.clone(), b.clone(), c.clone()];
+    ix.request(&files, fx.emit());
+    fx.settle(&ix);
+    assert_eq!(ix.similar(&a, &files, 2).len(), 2);
+    fx.file("b.wav", b"4444");
+    std::fs::remove_file(&c).unwrap();
+    assert!(ix.similar(&a, &files, 2).is_empty());
+    assert!(ix.similar(&b, &files, 2).is_empty());
+}

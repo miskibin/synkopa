@@ -20,6 +20,7 @@ use wave_engine::sample_info::{self, SampleInfo};
 
 /// Most files the cache remembers.
 const CAP: usize = 100_000;
+const CACHE_VERSION: u32 = sample_info::VERSION + 1;
 /// Files bigger than this are not decoded for analysis (an album rip, a long recording).
 const MAX_BYTES: u64 = 200 * 1024 * 1024;
 /// Finished analyses wait at most this long before they are reported.
@@ -47,7 +48,7 @@ pub struct Batch {
 #[derive(Clone, Serialize, Deserialize)]
 struct Entry {
     size: u64,
-    mtime: u64,
+    mtime: i128,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     info: Option<SampleInfo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -88,10 +89,14 @@ pub struct Index {
     state: Arc<Mutex<State>>,
 }
 
-/// Size and modification time (seconds) of a file, or why it cannot be read.
-fn stamp(path: &Path) -> Result<(u64, u64), String> {
+/// Size and full modification time (nanoseconds) of a file, or why it cannot be read.
+fn stamp(path: &Path) -> Result<(u64, i128), String> {
     let m = std::fs::metadata(path).map_err(|e| e.to_string())?;
-    let mtime = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+    let modified = m.modified().map_err(|e| e.to_string())?;
+    let mtime = match modified.duration_since(UNIX_EPOCH) {
+        Ok(d) => d.as_nanos() as i128,
+        Err(e) => -(e.duration().as_nanos() as i128),
+    };
     Ok((m.len(), mtime))
 }
 
@@ -122,7 +127,7 @@ impl Index {
         let Ok(text) = std::fs::read_to_string(f) else { return };
         // another analysis version (or a damaged file) is simply forgotten: everything is redone
         if let Ok(d) = serde_json::from_str::<Disk>(&text) {
-            if d.version == sample_info::VERSION {
+            if d.version == CACHE_VERSION {
                 s.clock = d.entries.values().map(|e| e.used).max().unwrap_or(0);
                 s.cache = d.entries;
             }
@@ -160,6 +165,8 @@ impl Index {
             if s.queued.contains(&p) {
                 if let Some(i) = s.queue.iter().position(|q| *q == p) {
                     s.queue.remove(i);
+                } else {
+                    continue; // already being analysed
                 }
             } else {
                 s.queued.insert(p.clone());
@@ -181,17 +188,25 @@ impl Index {
 
     /// The `n` files among `among` (with current answers) that sound most like `path`.
     pub fn similar(&self, path: &str, among: &[String], n: usize) -> Vec<(String, f32)> {
+        let paths: Vec<String> = std::iter::once(path.to_string()).chain(among.iter().cloned()).collect();
+        let stamps: Vec<_> = paths.iter().map(|p| stamp(Path::new(p))).collect();
         let mut s = self.state.lock();
         self.load(&mut s);
         let mut names: Vec<&String> = vec![];
         let mut pool: Vec<&SampleInfo> = vec![];
         let mut query = None;
         let mut seen = HashSet::new();
-        for p in std::iter::once(&path.to_string()).chain(among) {
+        for (p, st) in paths.iter().zip(stamps) {
+            let Ok((size, mtime)) = st else { continue };
             if !seen.insert(p.as_str()) {
                 continue;
             }
-            if let Some((k, info)) = s.cache.get_key_value(p).and_then(|(k, e)| e.info.as_ref().map(|i| (k, i))) {
+            if let Some((k, info)) = s
+                .cache
+                .get_key_value(p)
+                .filter(|(_, e)| e.size == size && e.mtime == mtime)
+                .and_then(|(k, e)| e.info.as_ref().map(|i| (k, i)))
+            {
                 if k.as_str() == path {
                     query = Some(pool.len());
                 }
@@ -211,14 +226,20 @@ fn work(state: &Mutex<State>, analyze: &Analyze, file: Option<&Path>) {
             match s.queue.pop_front() {
                 Some(p) => p,
                 None => {
-                    s.workers -= 1;
-                    let last = s.workers == 0;
+                    if s.workers > 1 {
+                        s.workers -= 1;
+                        return;
+                    }
                     let batch = flush(&mut s, true);
-                    let save = last && s.dirty;
+                    let save = s.dirty;
+                    if batch.is_none() && !save {
+                        s.workers -= 1;
+                        return;
+                    }
                     let disk = save.then(|| {
                         s.dirty = false;
                         trim(&mut s.cache, CAP);
-                        serde_json::to_string(&Disk { version: sample_info::VERSION, entries: s.cache.clone() }).ok()
+                        serde_json::to_string(&Disk { version: CACHE_VERSION, entries: s.cache.clone() }).ok()
                     });
                     drop(s);
                     if let Some((emit, b)) = batch {
@@ -230,28 +251,37 @@ fn work(state: &Mutex<State>, analyze: &Analyze, file: Option<&Path>) {
                             let _ = std::fs::rename(&tmp, f);
                         }
                     }
-                    return;
+                    continue;
                 }
             }
         };
         let p = Path::new(&next);
         let st = stamp(p);
-        let res = st.clone().and_then(|_| {
+        let res = st.clone().and_then(|(size, _)| {
+            if size > MAX_BYTES {
+                return Err("too long to analyse".into());
+            }
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| analyze(p))).unwrap_or_else(|_| Err("the analysis failed".into()))
         });
+        let changed = stamp(p) != st;
+        let res = if changed { Err("file changed during analysis".into()) } else { res };
         let mut s = state.lock();
         s.queued.remove(&next);
         let (info, error) = match res {
             Ok(i) => (Some(i), None),
             Err(e) => (None, Some(e)),
         };
-        if let Ok((size, mtime)) = st {
+        if let (false, Ok((size, mtime))) = (changed, st) {
             let used = s.clock;
             s.cache.insert(next.clone(), Entry { size, mtime, info: info.clone(), error: error.clone(), used });
+            if s.cache.len() > CAP {
+                trim(&mut s.cache, CAP - 1000);
+            }
             s.dirty = true;
         }
         s.out.push(Analyzed { path: next, info, error });
-        let batch = flush(&mut s, false);
+        let done = s.queued.is_empty();
+        let batch = flush(&mut s, done);
         drop(s);
         if let Some((emit, b)) = batch {
             emit(b);
@@ -269,7 +299,7 @@ fn flush(s: &mut State, now: bool) -> Option<(Emit, Batch)> {
     }
     s.last_emit = Some(Instant::now());
     let emit = s.emit.clone()?;
-    Some((emit, Batch { items: std::mem::take(&mut s.out), pending: s.queue.len() }))
+    Some((emit, Batch { items: std::mem::take(&mut s.out), pending: s.queued.len() }))
 }
 
 /// Forgets the least recently asked-for files past `cap`.

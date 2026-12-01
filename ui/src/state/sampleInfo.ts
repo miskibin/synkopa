@@ -11,9 +11,11 @@ const infos = new Map<string, SampleInfo | null>();
 const [version, bump] = createSignal(0, { equals: false });
 const [pending, setPending] = createSignal(0);
 let listening: Promise<void> | null = null;
+const outstanding = new Set<string>();
 
 function take(items: SampleAnalyzed[]) {
-  for (const it of items) infos.set(it.path, it.info ?? null);
+  for (const it of items) { infos.set(it.path, it.info ?? null); outstanding.delete(it.path); }
+  setPending(outstanding.size);
   if (items.length) bump(0);
 }
 
@@ -27,21 +29,21 @@ export const analysisPending = pending;
 /** Bumped whenever answers arrive (to recompute lists that filter on them). */
 export const analysisVersion = version;
 
-/** Asks for the files' analysis (the ones already answered are skipped). */
+/** Revalidate the files when a list is loaded; in-flight paths are requested only once. */
 export async function requestInfo(paths: string[]): Promise<void> {
-  const want = paths.filter(p => !infos.has(p));
+  const want = [...new Set(paths)].filter(p => !outstanding.has(p));
   if (!want.length) return;
-  listening ??= be().on('library-analysis', b => { take(b.items); setPending(b.pending); }).then(() => {});
-  await listening;
+  for (const p of want) outstanding.add(p);
+  setPending(outstanding.size);
   try {
-    const now = await be().libraryAnalyze(want);
-    take(now);
-    // the rest is queued: until the first batch says otherwise, they are what is pending
-    const answered = new Set(now.map(x => x.path));
-    const queued = want.filter(p => !answered.has(p)).length;
-    if (queued) setPending(Math.max(pending(), queued));
-  } catch { /* a failed request leaves the files unanswered; the next one asks again */ }
+    listening ??= be().on('library-analysis', b => take(b.items)).then(() => {}).catch(e => { listening = null; throw e; });
+    await listening;
+    take(await be().libraryAnalyze(want));
+  } catch {
+    for (const p of want) outstanding.delete(p);
+    setPending(outstanding.size);
+  }
 }
 
 /** For tests: forget everything. */
-export function resetSampleInfo() { infos.clear(); setPending(0); bump(0); }
+export function resetSampleInfo() { infos.clear(); outstanding.clear(); setPending(0); bump(0); }

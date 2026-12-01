@@ -99,7 +99,7 @@ export async function importFiles(paths: string[], at?: { track: number; beat: n
     // the failed files are named, not swallowed: everything else imported
     const fit = r.fitted?.[0];
     if (r.errors.length) say(t('d.br.partial', { names: r.errors.map(e => baseName(e.path)).join(', ') }));
-    else if (fit) say(t('d.br.fitted', { name: paths.map(p => samples.find(f => f.path === p)?.name?.replace(/\.[^.]+$/, '') ?? baseName(p)).join(', '), from: bpmText(fit.from), to: bpmText(fit.to) }));
+    else if (fit && paths.length === 1) say(t('d.br.fitted', { name: paths.map(p => samples.find(f => f.path === p)?.name?.replace(/\.[^.]+$/, '') ?? baseName(p)).join(', '), from: bpmText(fit.from), to: bpmText(fit.to) }));
     else say(t('d.br.loaded', { names: paths.map(baseName).join(', ') }));
   } catch (err) { say(t('d.br.loadfail', { err: String(err) })); }
 }
@@ -388,7 +388,9 @@ const matchCount = (key: string) => (lib.files[key] ?? []).reduce((n, f) => n + 
 /** Every file of the lists loaded so far, by path. */
 const loadedFiles = () => { const m = new Map<string, LibFile>(); for (const fs of Object.values(lib.files)) for (const f of fs ?? []) m.set(f.path, f); return m; };
 /** "Find similar": ranks the analysed files of every list against `f` (all lists are loaded and analysed for it). */
+let similarRequest = 0;
 async function findSimilar(f: LibFile) {
+  const request = ++similarRequest;
   const name = f.name.replace(/\.[^.]+$/, '');
   setLib('similar', { path: f.path, name, files: null, among: 0 });
   loadAll();
@@ -397,10 +399,10 @@ async function findSimilar(f: LibFile) {
   const among = [...all.keys()].filter(p => sampleInfo(p));
   try {
     const r = await be().librarySimilar(f.path, among, 30);
-    if (lib.similar?.path !== f.path) return; // another file was asked about meanwhile
+    if (request !== similarRequest || lib.similar?.path !== f.path) return; // another file was asked about meanwhile
     setLib('similar', { path: f.path, name, files: r.map(x => all.get(x.path)).filter((x): x is LibFile => !!x), among: among.length });
     bumpWalk(1);
-  } catch (e) { setLib('similar', null); say(String(e)); }
+  } catch (e) { if (request === similarRequest && lib.similar?.path === f.path) { setLib('similar', null); say(String(e)); } }
 }
 /**
  * The flat row model of every mounted list (`k:<kit>`, `f:<folder>`, the standard library's
@@ -755,6 +757,8 @@ function LibraryTab() {
   const toggleRecent = () => { setLib('open', 'recent', !recentOpen()); saveBrowserOpen(); };
   const favOpen = () => !narrowed() && lib.open.fav !== false;
   const toggleFavSec = () => { setLib('open', 'fav', !favOpen()); saveBrowserOpen(); bumpWalk(1); };
+  effect(() => { if (favOpen()) void requestInfo(favs().map(f => f.path)); });
+  effect(() => { if (recentOpen()) void requestInfo(recentSamples().map(f => f.path)); });
   const [moreOpen, setMoreOpen] = createSignal(false);
   const collapseAll = () => {
     // Search opens matching sections automatically, so return to the normal tree first.

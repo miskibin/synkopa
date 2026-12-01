@@ -133,7 +133,13 @@ impl Engine {
                 for stored in &missing {
                     match Audio::load_path(stored, Path::new(".")) {
                         Ok(a) => {
-                            if let Some((_, _, slot)) = loaded.iter_mut().find(|(_, s, _)| s == stored) {
+                            if let Some((path, _, slot)) = loaded.iter_mut().find(|(_, s, _)| s == stored) {
+                                if fit && place.is_some() {
+                                    let info = crate::sample_info::analyze(&a, path);
+                                    if let (crate::sample_info::SampleKind::Loop, Some(t)) = (info.kind, info.tempo) {
+                                        loop_bpm.insert(stored.clone(), t.bpm);
+                                    }
+                                }
                                 *slot = Some(a);
                             }
                         }
