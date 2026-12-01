@@ -601,6 +601,41 @@ export function replaceWithSource(c: Channel, id: Id, root?: number) {
   } else replaceChannel(live, { kind: 'sample', source: id, root });
 }
 
+/**
+ * The sampler channel whose window is showing (the sample editor opened on a channel), else null.
+ * A window tucked behind the workspace does not count: the user cannot see what it would load.
+ */
+export function openSampler(): Extract<Channel, { kind: 'sample' }> | null {
+  const ed = U.editor;
+  if (ed?.kind !== 'channel' || tucked(ed.z)) return null;
+  const c = chanById(ed.id);
+  return c?.kind === 'sample' ? c : null;
+}
+/** What a Browser row offers to the open sampler: a library / disk file, or a project source (Audio tab). */
+export type SamplerLoad = { file: SampleFile } | { source: Id };
+let loadSeq = 0;
+/**
+ * FL: a middle-click on a sample in the Browser loads it into the open sampler window. The sampler
+ * keeps its root key and every other setting; only the sample (and the channel's name) change, as
+ * one undo step. Without a sampler window open nothing happens. Clicks in quick succession: the last
+ * one wins (an earlier file that finishes importing later does not overwrite it).
+ * Resolves whether the sample was loaded.
+ */
+export async function loadIntoOpenSampler(item: SamplerLoad): Promise<boolean> {
+  const target = openSampler();
+  if (!target) return false;
+  if ('file' in item && /\.midi?$/i.test(item.file.path)) return false; // a MIDI file is never a sample
+  const seq = ++loadSeq, chId = target.id;
+  try {
+    const id = 'source' in item ? item.source : (await importSources([item.file]))[0];
+    if (id == null || seq !== loadSeq) return false;
+    const live = chanById(chId); // deleted (or replaced by another instrument) while the file loaded
+    if (live?.kind !== 'sample' || !S.project.sources.some(s => s.id === id)) return false;
+    replaceWithSource(live, id, live.root); // the same sample again: nothing to do
+    return true;
+  } catch (e) { say(t('b.st.samplerErr', { err: String(e) })); return false; }
+}
+
 /** A new channel playing a scanned VST3 instrument (the engine loads it; a failure shows on the channel). */
 export function addPlugin(p: PluginInfo) {
   const c = { ...pluginChannel(allocId(), p), color: freshColor() };
