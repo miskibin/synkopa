@@ -96,8 +96,6 @@ const toggleFav = (key: string) => { const f = favs().includes(key) ? favs().fil
 const scan = pluginScan;
 const runScan = (rescan: boolean) => void runPluginScan(rescan);
 const ensureScan = ensurePluginScan;
-/** Lets "Add plugin…" share a fresh rescan with the picker. */
-
 
 /** Project tools that open their own window instead of adding an effect. */
 const tools = (): Entry[] => [{ key: 'tool:notebook', tool: 'notebook', name: tr('c.picker.notebook'), desc: tr('c.picker.notebookDesc'), presets: 0 }];

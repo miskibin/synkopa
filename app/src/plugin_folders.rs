@@ -76,9 +76,9 @@ mod tests {
         std::fs::create_dir(&folder).unwrap();
         assert!(update(&file, std::slice::from_ref(&folder), Some(folder.clone()), false).unwrap().is_empty());
         for _ in 0..2 {
-            assert_eq!(update(&file, &[], Some(folder.clone()), false).unwrap(), [folder.clone()]);
+            assert_eq!(update(&file, &[], Some(folder.clone()), false).unwrap(), std::slice::from_ref(&folder));
         }
-        assert_eq!(read(&file).unwrap(), [folder.clone()]);
+        assert_eq!(read(&file).unwrap(), std::slice::from_ref(&folder));
         std::fs::remove_dir(&folder).unwrap();
         assert!(update(&file, &[], Some(folder.clone()), false).is_err());
         assert!(update(&file, &[], Some(folder), true).unwrap().is_empty());
