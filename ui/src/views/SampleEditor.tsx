@@ -13,7 +13,7 @@ import { autoDisplay, autoTweak, autoWheel, controlMenu, isAutomated, isOverridd
 import { openStems } from '../state/stems';
 import { commit, Gesture } from '../state/edit';
 import { audition, chanById, chanOp, chanSource, replaceWithFile } from '../state/pattern';
-import { getPeaks, peakRange, peaksVersion } from '../state/peaks';
+import { getPeaks, peaksVersion, waveRange } from '../state/peaks';
 import { insName, plain, S } from '../state/store';
 import { tele } from '../state/telemetry';
 import { say, setU, U, type SampleTarget } from '../state/ui';
@@ -206,23 +206,6 @@ function SampleWave(props: WaveProps) {
     onCleanup(() => { observer.disconnect(); stop(); });
   });
 
-  // A short sample has fewer 100/s overview columns than the waveform has pixels (a one-shot:
-  // a few dozen, stretched into a lo-fi staircase): then the engine is asked for one column per
-  // device pixel, from the samples. The overview draws until it arrives; a newer request (a
-  // resize, another sample, norm / reverse) supersedes an older one, whose answer is dropped.
-  let detail: { key: string; wave: Float32Array } | null = null, asked = '';
-  const detailFor = (id: Id, norm: boolean, rev: boolean, cols: number): Float32Array | null => {
-    const key = [id, norm, rev, cols, peaksVersion()].join('|');
-    if (detail?.key === key) return detail.wave;
-    if (asked !== key) {
-      asked = key;
-      be().sourceWave(id, norm, rev, cols)
-        .then(wave => { if (asked === key) { detail = { key, wave }; dirty = true; } })
-        .catch(e => console.warn('[wave] sampler waveform', e)); // the overview stays
-    }
-    return null;
-  };
-
   const draw = () => {
     const w = box.clientWidth, h = box.clientHeight;
     if (!w || !h) return;
@@ -231,23 +214,20 @@ function SampleWave(props: WaveProps) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const src = props.source(), norm = props.normalized(), rev = props.reversed();
     const overview = src && getPeaks(src.id, norm, rev), gain = props.gain?.() ?? 1, color = props.color();
-    const cols = Math.min(8192, Math.round(w * dpr));
-    const fine = src && overview && overview.length / 2 < cols ? detailFor(src.id, norm, rev, cols) : null;
-    const peaks = fine ?? overview;
-    const key = [src?.id, norm, rev, gain, color, peaksVersion(), fine ? 'fine' + cols : 'ov'].join('|');
+    const key = [src?.id, norm, rev, gain, color, peaksVersion()].join('|');
     const image = layer.get(w, h, key, (l, lw, lh) => {
       l.fillStyle = T.viz; l.fillRect(0, 0, lw, lh);
       l.fillStyle = T.vizGrid2; l.fillRect(0, Math.floor(lh / 2), lw, 1);
-      if (!peaks) return;
-      const bins = peaks.length / 2, mid = lh / 2, amp = mid * 0.95;
-      // one column per device pixel (the fine waveform has exactly that many bins)
-      const n = fine ? bins : lw, cw = lw / n;
+      if (!src || !overview) return;
+      // one column per device pixel: a short sample is drawn from detail of its samples (the
+      // overview gives a one-shot a few dozen columns, a staircase); it draws until that arrives
+      const bins = overview.length / 2, mid = lh / 2, amp = mid * 0.95, cols = Math.max(1, Math.round(lw * dpr));
+      const wave = waveRange(src.id, norm, rev, overview, bins / cols);
       l.fillStyle = color; l.beginPath();
-      for (let x = 0; x < n; x++) {
-        const a = Math.floor(x / n * bins), b = Math.floor((x + 1) / n * bins);
-        const [mn, mx] = peakRange(peaks, a, b);
+      for (let k = 0; k < cols; k++) {
+        const [mn, mx] = wave(k / cols * bins, (k + 1) / cols * bins);
         const y1 = mid - clamp(mx * gain, 0, 1) * amp, y2 = mid - clamp(mn * gain, -1, 0) * amp;
-        l.rect(x * cw, y1, cw, Math.max(0.6, y2 - y1));
+        l.rect(k / dpr, y1, 1 / dpr, Math.max(0.6, y2 - y1));
       }
       l.fill();
     });

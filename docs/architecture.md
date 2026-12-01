@@ -758,7 +758,7 @@ Every effect has `mix` (0..1 dry/wet, default 1). Automation:
 kind `auto` with `ref` = automation id plays it (`offset` in beats into it).
 Targets: `{kind:"fx", fxId, param}` (catalog id, or `band:<i>:f|g|q` for EQ:
 f log 20–20k, g −30..30 dB, q log 0.1–18), `{kind:"mix", fxId}`,
-`{kind:"insertVol"|"insertPan", id}`, `{kind:"trackVol", id}`,
+`{kind:"insertVol"|"insertPan", id}`, `{kind:"insertWidth", id}` (stereo width 0..2, `v` = width / 2), `{kind:"trackVol", id}`,
 `{kind:"chanVol"|"chanPan", id}` (Channel Rack channel), `{kind:"synth", chanId, param}`
 (synth catalog id), `{kind:"keys", chanId, param:"release"|"dynamics"|"attack"|"tone"|"width"|"tune"|"noise"}` (release log
 40–3000 ms, attack 0 at the bottom then log 1–2000 ms, dynamics/noise 0–100 %, width 0–150 %, tone −100..100,

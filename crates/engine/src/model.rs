@@ -1317,6 +1317,10 @@ pub enum AutoTarget {
     InsertPan {
         id: Id,
     },
+    /// A mixer insert's stereo width (`Insert::width`, 0..2), normalized `width / 2`.
+    InsertWidth {
+        id: Id,
+    },
     TrackVol {
         id: Id,
     },

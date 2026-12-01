@@ -62,6 +62,14 @@ function knobDown(e: PointerEvent, p: Pick<KnobProps, 't' | 'onStart' | 'onChang
   }, () => p.onEnd());
 }
 
+/** The browser's own menu stays shut on a knob; a knob with a menu of its own (opened on the
+ * press, `knobDown`) also keeps the event from a row or panel around it, whose menu would
+ * otherwise replace the knob's (a Channel Rack row opens the channel menu on `contextmenu`). */
+function knobContextMenu(e: MouseEvent, p: Pick<KnobProps, 'onMenu'>) {
+  e.preventDefault();
+  if (p.onMenu) e.stopPropagation();
+}
+
 /** Knob in three size tiers (see `KnobSize`): drag ↕ (Ctrl or Shift = fine), wheel, Alt+click or middle click = default, right-click = menu. */
 export function Knob(p: KnobProps) {
   const d = () => DIM[p.size ?? 'md'];
@@ -78,7 +86,7 @@ export function Knob(p: KnobProps) {
   };
   return (
     <div class={['knob ' + (p.size ?? 'md'), { auto: !!p.automated?.(), ovr: !!p.overridden?.() }]}>
-      <div class="dial" style={{ width: geo().s + 'px', height: geo().s + 'px' }} onPointerDown={down} onWheel={wheel} onContextMenu={e => e.preventDefault()}
+      <div class="dial" style={{ width: geo().s + 'px', height: geo().s + 'px' }} onPointerDown={down} onWheel={wheel} onContextMenu={e => knobContextMenu(e, p)}
         title={p.title ?? t('d.ui.knob.tip')}>
         <svg width={geo().s} height={geo().s} viewBox={`0 0 ${geo().s} ${geo().s}`} style={{ position: 'absolute', inset: 0 }}>
           <circle cx={geo().c} cy={geo().c} r={geo().r} fill="none" transform={`rotate(135 ${geo().c} ${geo().c})`} style={{ stroke: 'var(--knob-track)', 'stroke-width': d().stroke + 'px', 'stroke-linecap': 'round', 'stroke-dasharray': `${geo().L}px ${geo().C}px` }} />
@@ -107,7 +115,7 @@ export function MiniKnob(p: { t: () => number; key: string; title: string; color
   };
   const t = () => clamp(p.t(), 0, 1);
   return (
-    <span class={['miniknob', { auto: !!p.automated?.(), ovr: !!p.overridden?.() }]} title={p.title} onPointerDown={down} onWheel={wheel} onContextMenu={e => e.preventDefault()} onClick={e => e.stopPropagation()}>
+    <span class={['miniknob', { auto: !!p.automated?.(), ovr: !!p.overridden?.() }]} title={p.title} onPointerDown={down} onWheel={wheel} onContextMenu={e => knobContextMenu(e, p)} onClick={e => e.stopPropagation()}>
       <svg width="22" height="22" viewBox="0 0 22 22">
         <circle cx="11" cy="11" r={R} fill="none" transform="rotate(135 11 11)" style={{ stroke: 'var(--knob-track)', 'stroke-width': '2.5px', 'stroke-linecap': 'round', 'stroke-dasharray': `${L}px ${C}px` }} />
         <circle cx="11" cy="11" r={R} fill="none" transform="rotate(135 11 11)" style={{ stroke: p.color ?? 'var(--blue)', 'stroke-width': '2.5px', 'stroke-linecap': 'round', 'stroke-dasharray': `${t() * L}px ${C}px` }} />

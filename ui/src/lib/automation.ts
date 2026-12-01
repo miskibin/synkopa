@@ -15,7 +15,7 @@ function synthDef(p: Project, cat: Catalog, t: { chanId: Id; param: string }) {
   const c = chanOf(p, t.chanId);
   return synthParam(c ? catalogFor(cat, c) : cat.synth, t.param);
 }
-import { dbText, hzText, panText, volText } from './format';
+import { dbText, hzText, panText, volText, widthText } from './format';
 import { pFmt } from './presets';
 
 const lg = (x: number, a: number, b: number) => Math.log(Math.max(a, Math.min(b, x)) / a) / Math.log(b / a);
@@ -42,6 +42,7 @@ export function targetKey(t: AutoTarget): string {
     case 'mix': return 'mix:' + t.fxId;
     case 'insertVol': return 'iv:' + t.id;
     case 'insertPan': return 'ip:' + t.id;
+    case 'insertWidth': return 'iw:' + t.id;
     case 'trackVol': return 'tv:' + t.id;
     case 'chanVol': return 'cv:' + t.id;
     case 'chanPan': return 'cp:' + t.id;
@@ -82,6 +83,7 @@ export function normalize(p: Project, cat: Catalog | null, t: AutoTarget, x: num
     case 'mix': case 'insertVol': case 'trackVol': case 'chanVol': return c01(x);
     case 'plugin': case 'pluginInst': return c01(x);
     case 'insertPan': case 'chanPan': case 'clipPan': return c01((x + 1) / 2);
+    case 'insertWidth': return c01(x / 2);
     case 'clipGain': return lin(x, CLIP_GAIN_DB.min, CLIP_GAIN_DB.max);
     case 'keys': return keysNorm(t.param, x);
     case 'musicBox': return musicBoxNorm(t, x);
@@ -107,6 +109,7 @@ export function denormalize(p: Project, cat: Catalog | null, t: AutoTarget, v: n
     case 'mix': case 'insertVol': case 'trackVol': case 'chanVol': return v;
     case 'plugin': case 'pluginInst': return v;
     case 'insertPan': case 'chanPan': case 'clipPan': return v * 2 - 1;
+    case 'insertWidth': return v * 2;
     case 'clipGain': return unlin(v, CLIP_GAIN_DB.min, CLIP_GAIN_DB.max);
     case 'keys': return keysDenorm(t.param, v);
     case 'musicBox': return musicBoxDenorm(t, v);
@@ -134,6 +137,7 @@ export function readTarget(p: Project, t: AutoTarget): number | null {
     case 'mix': return fxOf(p, t.fxId)?.f.mix ?? (fxOf(p, t.fxId) ? 1 : null);
     case 'insertVol': return p.inserts.find(m => m.id === t.id)?.vol ?? null;
     case 'insertPan': return p.inserts.find(m => m.id === t.id)?.pan ?? null;
+    case 'insertWidth': { const m = p.inserts.find(q => q.id === t.id); return m ? m.width ?? 1 : null; }
     case 'trackVol': return p.tracks.find(x => x.id === t.id)?.vol ?? null;
     case 'chanVol': return chanOf(p, t.id)?.vol ?? null;
     case 'chanPan': return chanOf(p, t.id)?.pan ?? null;
@@ -179,6 +183,7 @@ export function writeTargetOps(p: Project, t: AutoTarget, x: number): Op[] | nul
     case 'mix': return fx(t.fxId, f => ({ ...f, mix: x }));
     case 'insertVol': return insert(t.id, { vol: x });
     case 'insertPan': return insert(t.id, { pan: x });
+    case 'insertWidth': return insert(t.id, { width: Math.min(2, Math.max(0, x)) });
     case 'trackVol': { const tr = p.tracks.find(q => q.id === t.id); return tr ? [{ op: 'putTrack', track: { ...tr, vol: x } }] : null; }
     case 'chanVol': return chan(t.id, c => ({ ...c, vol: x }));
     case 'chanPan': return chan(t.id, c => ({ ...c, pan: x }));
@@ -352,7 +357,7 @@ export function homeTrack(p: Project, target: AutoTarget): number | null {
   };
   switch (target.kind) {
     case 'fx': case 'mix': case 'plugin': { const ff = fxOf(p, target.fxId); return ff ? feeding(ff.m.id) : null; }
-    case 'insertVol': case 'insertPan': return feeding(target.id);
+    case 'insertVol': case 'insertPan': case 'insertWidth': return feeding(target.id);
     case 'trackVol': { const i = p.tracks.findIndex(t => t.id === target.id); return i >= 0 ? i : null; }
     case 'clipGain': case 'clipPan': return clipOf(p, target.id)?.track ?? null;
     case 'chanVol': case 'chanPan': return playing(target.id);
@@ -439,6 +444,7 @@ export function targetLabel(p: Project, cat: Catalog | null, t: AutoTarget, para
     }
     case 'insertVol': return insName(t.id) + ' · ' + tl('a.au.vol');
     case 'insertPan': return insName(t.id) + ' · ' + tl('a.au.pan');
+    case 'insertWidth': return insName(t.id) + ' · ' + tl('a.au.width');
     case 'trackVol': return (p.tracks.find(x => x.id === t.id)?.name ?? '?') + ' · ' + tl('a.au.trackVol');
     case 'chanVol': return (chanOf(p, t.id)?.name ?? '?') + ' · ' + tl('a.au.vol');
     case 'chanPan': return (chanOf(p, t.id)?.name ?? '?') + ' · ' + tl('a.au.pan');
@@ -471,6 +477,7 @@ export function autoValueText(p: Project, cat: Catalog | null, t: AutoTarget, v:
   switch (t.kind) {
     case 'insertVol': case 'trackVol': case 'chanVol': return volText(x);
     case 'insertPan': case 'chanPan': case 'clipPan': return panText(x);
+    case 'insertWidth': return widthText(x);
     case 'clipGain': return dbText(x);
     case 'mix': return Math.round(x * 100) + '%';
     case 'synth': { const d = cat && synthDef(p, cat, t); return d ? pFmt(d, x) : Math.round(v * 100) + '%'; }
@@ -497,6 +504,8 @@ export function parseAutoValue(p: Project, cat: Catalog | null, t: AutoTarget, t
   const pan = t.kind === 'insertPan' || t.kind === 'chanPan' || t.kind === 'clipPan';
   // a centred pan reads "C" (panText): typing C, centre or center means the middle
   if (pan && /^\s*(c|cent(er|re))\s*$/i.test(text)) return normalize(p, cat, t, 0);
+  // a mono width reads "mono" (widthText)
+  if (t.kind === 'insertWidth' && /^\s*mono\s*$/i.test(text)) return 0;
   // a label in front of the number (an EQ band's "Q 0.71") is read past
   const m = /^\s*(?:[a-z]+\s+)?([-+]?\d*[.,]?\d+)\s*(k)?/i.exec(text);
   if (!m) return null;
@@ -512,6 +521,7 @@ export function parseAutoValue(p: Project, cat: Catalog | null, t: AutoTarget, t
       return normalize(p, cat, t, Math.max(-1, Math.min(1, x / 100)));
     }
     case 'mix': return c01(x / 100);
+    case 'insertWidth': return c01(x / 200); // percent, 100 % = as is
     case 'musicBox': if (t.param === 'ring') return c01((x - MB_RING.min) / (MB_RING.max - MB_RING.min)); if (t.param !== 'release') return c01(x / 100); break;
   }
   return normalize(p, cat, t, x);

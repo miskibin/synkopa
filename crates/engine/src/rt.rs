@@ -717,6 +717,8 @@ pub enum TargetRt {
     },
     InsVol(usize),
     InsPan(usize),
+    /// Stereo width 0..2 (the insert ramps it across the block, `process_insert`).
+    InsWidth(usize),
     TrackVol(usize),
     /// Channel Rack channel (index into `Timeline::chans`): fader position, pan.
     ChanVol(usize),
@@ -3602,6 +3604,11 @@ fn write_target(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::Synt
         TargetRt::InsPan(i) => {
             if let Some(ins) = g.inserts.get_mut(i) {
                 ins.pan = v * 2.0 - 1.0;
+            }
+        }
+        TargetRt::InsWidth(i) => {
+            if let Some(ins) = g.inserts.get_mut(i) {
+                ins.width = v.clamp(0.0, 1.0) * 2.0;
             }
         }
         TargetRt::TrackVol(i) => {

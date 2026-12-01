@@ -140,7 +140,9 @@ fn free_inserts(p: &Project) -> Vec<Id> {
     }
     for a in &p.automations {
         match a.target {
-            wave_engine::AutoTarget::InsertVol { id } | wave_engine::AutoTarget::InsertPan { id } => {
+            wave_engine::AutoTarget::InsertVol { id }
+            | wave_engine::AutoTarget::InsertPan { id }
+            | wave_engine::AutoTarget::InsertWidth { id } => {
                 used.insert(id);
             }
             _ => {}

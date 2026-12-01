@@ -242,7 +242,7 @@ PLUGINS  (VST3 everywhere, LV2 on Linux)
   plugin-load-anyway --fx ID               load a plugin Synkopa's safety check refused (it crashed or hung
                                            when tried in a separate process); from now on, every project
   vst3 [--rescan] | vst3-add | vst3-params | vst3-set    the same, VST3 only (older names)
-  auto-add [--fx ID --param ID | --target mix --fx ID | --target insertVol|insertPan|trackVol|chanVol|chanPan --id ID] [--points "0:0.2,4:0.8" | --value V] [--track N --name TEXT]
+  auto-add [--fx ID --param ID | --target mix --fx ID | --target insertVol|insertPan|insertWidth|trackVol|chanVol|chanPan --id ID] [--points "0:0.2,4:0.8" | --value V] [--track N --name TEXT]
                                            automate a hosted plugin parameter (adds the playlist clip too)
 
 NOTES  (deterministic transforms and generators for a pattern's notes)
@@ -1288,12 +1288,14 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                     let fx = a.num("fx").map_err(u)?.ok_or_else(|| u("--target mix needs --fx".into()))? as u64;
                     json!({"kind": "mix", "fxId": fx})
                 }
-                Some(kind @ ("insertVol" | "insertPan" | "trackVol" | "chanVol" | "chanPan")) => {
+                Some(kind @ ("insertVol" | "insertPan" | "insertWidth" | "trackVol" | "chanVol" | "chanPan")) => {
                     let id = a.num("id").map_err(u)?.ok_or_else(|| u(format!("--target {kind} needs --id")))? as u64;
                     json!({"kind": kind, "id": id})
                 }
                 Some(other) => {
-                    return Err(u(format!("unknown --target `{other}` (plugin, mix, insertVol, insertPan, trackVol, chanVol, chanPan)")))
+                    return Err(u(format!(
+                        "unknown --target `{other}` (plugin, mix, insertVol, insertPan, insertWidth, trackVol, chanVol, chanPan)"
+                    )))
                 }
             };
             let mut points: Vec<Value> = vec![];

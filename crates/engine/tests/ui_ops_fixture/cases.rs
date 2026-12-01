@@ -595,6 +595,19 @@ pub fn cases() -> Vec<Case> {
         }],
     ));
     c.push(("main", "removeAutomation drops the envelope and its clips", vec![Op::RemoveAutomation { id: 50 }]));
+    c.push((
+        "main",
+        "putAutomation of an insert's stereo width",
+        vec![Op::PutAutomation {
+            automation: Automation {
+                id: 52,
+                name: "Width".into(),
+                color: "#e0a44a".into(),
+                target: AutoTarget::InsertWidth { id: 1 },
+                points: vec![AutoPoint::at(0.0, 0.0), AutoPoint::at(4.0, 1.0)],
+            },
+        }],
+    ));
 
     // ---- pattern and comp removal, tune edits
     c.push(("main", "removePattern drops its clips", vec![Op::RemovePattern { id: 20 }]));

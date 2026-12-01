@@ -45,6 +45,7 @@ fn project_value(p: &Project, target: &AutoTarget) -> Option<f32> {
         match target {
             AutoTarget::InsertVol { id } => p.insert(*id)?.vol,
             AutoTarget::InsertPan { id } => pan(p.insert(*id)?.pan),
+            AutoTarget::InsertWidth { id } => (p.insert(*id)?.width * 0.5).clamp(0.0, 1.0),
             AutoTarget::TrackVol { id } => p.tracks.iter().find(|t| t.id == *id)?.vol,
             AutoTarget::ChanVol { id } => channel(*id)?.vol,
             AutoTarget::ChanPan { id } => pan(channel(*id)?.pan),
@@ -251,6 +252,7 @@ pub(super) fn resend_unbound(c: &mut Core) -> bool {
             }
             AutoTarget::InsertVol { .. }
             | AutoTarget::InsertPan { .. }
+            | AutoTarget::InsertWidth { .. }
             | AutoTarget::TrackVol { .. }
             | AutoTarget::ChanVol { .. }
             | AutoTarget::ChanPan { .. } => params = true,
@@ -290,6 +292,7 @@ pub(super) fn set_project_value(p: &mut Project, target: &AutoTarget, v: f32) ->
     match target {
         AutoTarget::InsertVol { id } => put(&mut p.inserts.iter_mut().find(|m| m.id == *id)?.vol, v, params_d),
         AutoTarget::InsertPan { id } => put(&mut p.inserts.iter_mut().find(|m| m.id == *id)?.pan, pan, params_d),
+        AutoTarget::InsertWidth { id } => put(&mut p.inserts.iter_mut().find(|m| m.id == *id)?.width, v * 2.0, params_d),
         AutoTarget::TrackVol { id } => put(&mut p.tracks.iter_mut().find(|t| t.id == *id)?.vol, v, params_d),
         AutoTarget::ChanVol { id } => put(&mut p.channels.iter_mut().find(|c| c.id == *id)?.vol, v, params_d),
         AutoTarget::ChanPan { id } => put(&mut p.channels.iter_mut().find(|c| c.id == *id)?.pan, pan, params_d),

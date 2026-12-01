@@ -182,3 +182,129 @@ describe('peaks cache bound', () => {
     expect(P.getClipPeaks(clip(3))).toBeInstanceOf(Float32Array);
   });
 });
+
+// Detail finer than the 100/s overview: the Playlist, the Browser's thumbnails, the sampler and
+// its slice view draw a short or zoomed-in sound from the samples, through one reader.
+describe('waveform detail tiles', () => {
+  const F = Math.fround;
+  /** `n` overview columns, column i peaking at ±(i+1)/n. */
+  const overview = (n: number) => Float32Array.from({ length: n * 2 }, (_, j) => (j & 1 ? 1 : -1) * ((j >> 1) + 1) / n);
+  /** The tile a fake engine answers: column g of level L tagged with g (so a reader's pick shows). */
+  const tileOf = (level: number, tile: number, cols = P.TILE) =>
+    Float32Array.from({ length: cols * 2 }, (_, j) => (j & 1 ? 1 : -1) * (tile * P.TILE + (j >> 1)) / 1e6);
+
+  it('picks the coarsest level that gives each device pixel its own column', () => {
+    expect(P.detailLevel(1)).toBe(0);       // the overview is fine enough
+    expect(P.detailLevel(37)).toBe(0);
+    expect(P.detailLevel(0.5)).toBe(1);
+    expect(P.detailLevel(0.3)).toBe(2);     // 2 columns would leave a pixel without one
+    expect(P.detailLevel(0.25)).toBe(2);
+    expect(P.detailLevel(1 / 3000)).toBe(P.MAX_LEVEL); // bounded: finer than a sample is no sharper
+    expect(P.detailLevel(0)).toBe(0);
+    expect(P.detailLevel(NaN)).toBe(0);
+  });
+
+  it('zoomed out reads the overview and asks for nothing', () => {
+    const spy = vi.spyOn(mock, 'sourceWaveTile');
+    const pk = overview(8), w = P.waveRange(3, false, false, pk, 2);
+    expect(w(0, 2)).toEqual([F(-2 / 8), F(2 / 8)]);
+    expect(w(6.5, 6.7)).toEqual([F(-7 / 8), F(7 / 8)]); // a pixel inside one column is that column
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('zoomed in draws the overview until the tile arrives, then the detail, from one request', async () => {
+    const spy = vi.spyOn(mock, 'sourceWaveTile').mockImplementation(async (_id, _n, _r, level, tile) => tileOf(level, tile));
+    const pk = overview(100);
+    const v0 = P.peaksVersion();
+    // 1/16 overview column per pixel: level 4, 16 detail columns per overview column
+    let w = P.waveRange(5, false, true, pk, 1 / 16);
+    expect(w(10, 10 + 1 / 16)).toEqual([F(-11 / 100), F(11 / 100)]); // overview meanwhile
+    for (let x = 0; x < 400; x++) w(x / 16, (x + 1) / 16);    // a whole redraw: still one request
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith(5, false, true, 4, 0);
+    expect(P.peaksVersion()).toBeGreaterThan(v0);
+    w = P.waveRange(5, false, true, pk, 1 / 16);
+    expect(w(10, 10 + 1 / 16)).toEqual([F(-160 / 1e6), F(160 / 1e6)]); // detail column 160
+    // a pixel across a tile edge reads both tiles (the second is asked for)
+    w(1023 / 16, 1025 / 16);
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy).toHaveBeenLastCalledWith(5, false, true, 4, 1);
+    w = P.waveRange(5, false, true, pk, 1 / 16);
+    expect(w(1023 / 16, 1025 / 16)).toEqual([F(-1024 / 1e6), F(1024 / 1e6)]);
+    // nothing past the end of the sound is asked for
+    expect(w(100, 101)).toEqual([0, 0]);
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it('keys tiles by source, variant and level; dropping a source or loading a project forgets them', async () => {
+    const spy = vi.spyOn(mock, 'sourceWaveTile').mockImplementation(async (_id, _n, _r, level, tile) => tileOf(level, tile));
+    const pk = overview(100);
+    const draw = (id: number, norm: boolean, cpp: number) => { const w = P.waveRange(id, norm, false, pk, cpp); w(0, cpp); };
+    draw(1, false, 1 / 16); draw(1, true, 1 / 16); draw(1, false, 1 / 4); draw(2, false, 1 / 16);
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(4);
+    draw(1, false, 1 / 16); draw(1, true, 1 / 16); draw(1, false, 1 / 4); draw(2, false, 1 / 16);
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(4); // all cached
+    expect(P.tileBytesHeld()).toBe(4 * P.TILE * 8);
+    P.dropSourcePeaks(1);
+    draw(2, false, 1 / 16);
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(4); // the other source's tile stays
+    expect(P.tileBytesHeld()).toBe(P.TILE * 8);
+    draw(1, false, 1 / 16);
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(5); // the relinked source is asked again
+    P.clearPeaks();
+    expect(P.tileBytesHeld()).toBe(0);
+    draw(2, false, 1 / 16);
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(6);
+  });
+
+  it('bounds the requests in flight; the rest are asked as answers come back', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(r => { release = r; });
+    const spy = vi.spyOn(mock, 'sourceWaveTile').mockImplementation(async (_id, _n, _r, level, tile) => { await gate; return tileOf(level, tile); });
+    const pk = overview(10_000); // 100 s
+    const w = P.waveRange(4, false, false, pk, 1 / 16);
+    for (let t = 0; t < 40; t++) w(t * 64, t * 64 + 1 / 16); // 40 tiles on screen
+    expect(spy).toHaveBeenCalledTimes(P.MAX_TILE_REQUESTS);
+    release();
+    await flush();
+    const w2 = P.waveRange(4, false, false, pk, 1 / 16);
+    for (let t = 0; t < 40; t++) w2(t * 64, t * 64 + 1 / 16);
+    expect(spy).toHaveBeenCalledTimes(2 * P.MAX_TILE_REQUESTS);
+  });
+
+  it('a failed tile keeps the overview and is asked again only after a pause', async () => {
+    const spy = vi.spyOn(mock, 'sourceWaveTile').mockRejectedValueOnce(new Error('busy')).mockImplementation(async (_id, _n, _r, level, tile) => tileOf(level, tile));
+    const pk = overview(100);
+    const read = () => P.waveRange(6, false, false, pk, 1 / 16)(10, 10 + 1 / 16);
+    read();
+    await flush();
+    for (let i = 0; i < 20; i++) expect(read()).toEqual([F(-11 / 100), F(11 / 100)]);
+    expect(spy).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(P.retryDelay(1));
+    read();
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(read()).toEqual([F(-160 / 1e6), F(160 / 1e6)]);
+  });
+
+  it('a pitch-edited clip draws its rendered overview, never the source detail', async () => {
+    const spy = vi.spyOn(mock, 'sourceWaveTile');
+    vi.spyOn(mock, 'clipPeaks').mockResolvedValue(overview(100));
+    vi.spyOn(mock, 'sourcePeaks').mockResolvedValue(overview(100));
+    const c = { id: 40, ref: 8, kind: 'audio', norm: false, rev: false, tune: { notes: [{ start: 0, end: 1, pitch: 60, shift: 1, gain: 0 }] } } as unknown as Clip;
+    P.clipWave(c, 1 / 16);
+    await vi.advanceTimersByTimeAsync(200);
+    const w = P.clipWave(c, 1 / 16)!;
+    expect(w(10, 10 + 1 / 16)).toEqual([F(-11 / 100), F(11 / 100)]);
+    await flush();
+    expect(spy).not.toHaveBeenCalled();
+  });
+});
