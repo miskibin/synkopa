@@ -1,7 +1,6 @@
 import { createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
-import { ICONS } from '../ui/icons';
 import { kept } from '../ui/keptValue';
 import { be } from '../api/backend';
 import { PLUGIN_FORMAT_LABEL, type AudioConfig, type AudioDevices, type AudioHost, type AudioStatus, type CliStatus, type MidiDevice, type PluginInfo, type PluginScan } from '../api/types';
@@ -79,17 +78,16 @@ function SettingsDialog() {
           pickTab(next.id);
           (e.currentTarget.querySelector(`[data-tab="${next.id}"]`) as HTMLElement | null)?.focus();
         }}>
-          <div class="settitle"><TabIcon d={ICONS.gear} color="var(--fg3)" plain />{t('d.set.title')}</div>
+          <div class="settitle">{t('d.set.title')}</div>
           <For each={TABS}>{x => (
             <button role="tab" data-tab={x.id} aria-label={t(x.label)} aria-selected={tab() === x.id ? 'true' : 'false'} tabindex={tab() === x.id ? 0 : -1} data-autofocus={tab() === x.id || undefined} class={{ on: tab() === x.id }} onClick={() => pickTab(x.id)}>
-              <TabIcon d={x.icon} color={x.color} />
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d={x.icon} /></svg>
               <span>{t(x.label)}</span>
             </button>
           )}</For>
         </nav>
         <div class="setmain">
           <header class="setph">
-            <TabIcon d={cur().icon} color={cur().color} big />
             <div class="setphtx"><h2>{t(cur().label)}</h2><p>{t(cur().desc)}</p></div>
             <button class="setx" aria-label={t('d.upd.btn.close')} title={t('d.upd.btn.close')} onClick={() => setU('settings', false)}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
@@ -158,7 +156,7 @@ function SettingsDialog() {
                 </Show>
               </span>
               <label title={t('d.set.cpumeter.tip')}>{t('d.set.cpumeter')}</label>
-              <span class="note" title={t('d.set.cpumeter.tip')}><OnOff on={() => prefs().cpuMeter} set={v => setPref('cpuMeter', v)} /></span>
+              <span class="note" title={t('d.set.cpumeter.tip')}><OnOff label={t('d.set.cpumeter')} on={() => prefs().cpuMeter} set={v => setPref('cpuMeter', v)} /></span>
               <label>{t('d.set.state')}</label>
               <span class="note mono" style={{ color: s().running ? 'var(--green)' : 'var(--danger)' }}>
                 {t('d.set.statline', { state: s().running ? t('d.set.running') : t('d.set.stopped'), rate: s().actualRate, buf: s().actualBuffer, ms: s().latencyMs.toFixed(1), ch: s().inputChannels })}
@@ -206,25 +204,15 @@ function SettingsDialog() {
 }
 
 type Tab = 'general' | 'look' | 'audio' | 'midi' | 'updates';
-interface TabDef { id: Tab; label: TranslationKey; desc: TranslationKey; icon: string; color: string }
+interface TabDef { id: Tab; label: TranslationKey; desc: TranslationKey; icon: string }
 const TABS: TabDef[] = [
-  { id: 'general', label: 'd.set.tab.general', desc: 'd.set.tab.general.desc', icon: 'M4 6h9 M17 6h3 M4 12h3 M11 12h9 M4 18h11 M19 18h1 M15 4v4 M9 10v4 M17 16v4', color: '#4f8ef7' },
-  { id: 'look', label: 'd.set.tab.look', desc: 'd.set.tab.look.desc', icon: 'M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z M7.5 11.5h.01 M10 7.5h.01 M14.5 7.5h.01 M17 11h.01', color: '#c77ddb' },
-  { id: 'audio', label: 'd.set.tab.audio', desc: 'd.set.tab.audio.desc', icon: 'M4 9h4l5-4v14l-5-4H4z M16.5 8.5a5 5 0 0 1 0 7 M19.5 5.5a9 9 0 0 1 0 13', color: '#5fbf8a' },
-  { id: 'midi', label: 'd.set.tab.midi', desc: 'd.set.tab.midi.desc', icon: 'M3 5h18v14H3z M8 5v8 M12 5v8 M16 5v8 M3 13h18', color: '#e0a44a' },
-  { id: 'updates', label: 'd.upd.sec', desc: 'd.set.tab.updates.desc', icon: 'M20 12a8 8 0 1 1-2.35-5.65 M20 4v5h-5 M12 8v4l2.5 2.5', color: '#47b8a8' },
+  { id: 'general', label: 'd.set.tab.general', desc: 'd.set.tab.general.desc', icon: 'M4 6h9 M17 6h3 M4 12h3 M11 12h9 M4 18h11 M19 18h1 M15 4v4 M9 10v4 M17 16v4' },
+  { id: 'look', label: 'd.set.tab.look', desc: 'd.set.tab.look.desc', icon: 'M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z M7.5 11.5h.01 M10 7.5h.01 M14.5 7.5h.01 M17 11h.01' },
+  { id: 'audio', label: 'd.set.tab.audio', desc: 'd.set.tab.audio.desc', icon: 'M4 9h4l5-4v14l-5-4H4z M16.5 8.5a5 5 0 0 1 0 7 M19.5 5.5a9 9 0 0 1 0 13' },
+  { id: 'midi', label: 'd.set.tab.midi', desc: 'd.set.tab.midi.desc', icon: 'M3 5h18v14H3z M8 5v8 M12 5v8 M16 5v8 M3 13h18' },
+  { id: 'updates', label: 'd.upd.sec', desc: 'd.set.tab.updates.desc', icon: 'M20 12a8 8 0 1 1-2.35-5.65 M20 4v5h-5 M12 8v4l2.5 2.5' },
 ];
 let lastTab: Tab = 'general';
-
-/** A tab's icon on a tile tinted with the tab's colour (`plain`: no tile). */
-function TabIcon(p: { d: string; color: string; big?: boolean; plain?: boolean }) {
-  const size = p.big ? 18 : 14;
-  return (
-    <span class={['settile', { big: !!p.big, plain: !!p.plain }]} style={{ color: p.color, background: p.plain ? 'transparent' : `color-mix(in srgb, ${p.color} 18%, transparent)` }}>
-      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d={p.d} /></svg>
-    </span>
-  );
-}
 
 /** One settings row: the label with an always-visible explanation, and its control. */
 function Row(p: { label: string; desc?: string; children: JSX.Element }) {
@@ -236,8 +224,9 @@ function Row(p: { label: string; desc?: string; children: JSX.Element }) {
   );
 }
 
-const OnOff = (p: { on: () => boolean; set: (v: boolean) => void; title?: string }) =>
-  <Segmented options={[t('d.set.off'), t('d.set.on')]} value={() => (p.on() ? 1 : 0)} pick={i => p.set(i === 1)} title={p.title ?? ''} />;
+const OnOff = (p: { label: string; on: () => boolean; set: (v: boolean) => void; title?: string }) =>
+  <button type="button" class="setswitch" role="switch" aria-label={p.label} aria-checked={p.on() ? 'true' : 'false'}
+    title={p.title} onClick={() => p.set(!p.on())} />;
 
 /** JACK (and PipeWire's JACK) runs every client at the server's rate and period. */
 const serverFixed = (host: string) => host === 'jack';
@@ -269,19 +258,19 @@ function GeneralSection() {
       </div>
       <div class="sechd">{t('d.set.sec.edit')}</div>
       <div class="form">
-        <Row label={t('d.set.audition')} desc={t('d.set.audition.tip')}><OnOff on={() => prefs().noteAudition} set={v => setPref('noteAudition', v)} /></Row>
-        <Row label={t('d.set.mixAssist')} desc={t('d.set.mixAssist.tip')}><OnOff on={() => prefs().mixAssistant} set={v => setPref('mixAssistant', v)} /></Row>
-        <Row label={t('d.set.hints')} desc={t('d.set.hints.tip')}><OnOff on={() => prefs().hints} set={v => setPref('hints', v)} /></Row>
-        <Row label={t('d.set.askBtn')} desc={t('d.set.askBtn.tip')}><OnOff on={() => prefs().askButton} set={v => setPref('askButton', v)} /></Row>
+        <Row label={t('d.set.audition')} desc={t('d.set.audition.tip')}><OnOff label={t('d.set.audition')} on={() => prefs().noteAudition} set={v => setPref('noteAudition', v)} /></Row>
+        <Row label={t('d.set.mixAssist')} desc={t('d.set.mixAssist.tip')}><OnOff label={t('d.set.mixAssist')} on={() => prefs().mixAssistant} set={v => setPref('mixAssistant', v)} /></Row>
+        <Row label={t('d.set.hints')} desc={t('d.set.hints.tip')}><OnOff label={t('d.set.hints')} on={() => prefs().hints} set={v => setPref('hints', v)} /></Row>
+        <Row label={t('d.set.askBtn')} desc={t('d.set.askBtn.tip')}><OnOff label={t('d.set.askBtn')} on={() => prefs().askButton} set={v => setPref('askButton', v)} /></Row>
       </div>
       <div class="sechd">{t('d.set.sec.rec')}</div>
       <div class="form">
-        <Row label={t('d.set.metro')}><OnOff on={() => S.transport.metro} set={v => void A.setTransportFlag('metro', v)} /></Row>
-        <Row label={t('d.set.countin')} desc={t('d.set.countin.tip')}><OnOff on={() => S.transport.countIn} set={v => void A.setTransportFlag('countIn', v)} /></Row>
+        <Row label={t('d.set.metro')}><OnOff label={t('d.set.metro')} on={() => S.transport.metro} set={v => void A.setTransportFlag('metro', v)} /></Row>
+        <Row label={t('d.set.countin')} desc={t('d.set.countin.tip')}><OnOff label={t('d.set.countin')} on={() => S.transport.countIn} set={v => void A.setTransportFlag('countIn', v)} /></Row>
       </div>
       <div class="sechd">{t('d.set.sec.net')}</div>
       <div class="form">
-        <Row label={t('d.set.nocert')} desc={t('d.set.nocert.tip')}><OnOff on={noCert} set={pickNoCert} /></Row>
+        <Row label={t('d.set.nocert')} desc={t('d.set.nocert.tip')}><OnOff label={t('d.set.nocert')} on={noCert} set={pickNoCert} /></Row>
       </div>
       <div class="setfoot">
         <span class="note">{t('d.set.reset.note')}</span>
@@ -345,8 +334,8 @@ function LookSection() {
           <Segmented options={RACK_SPACING_KEYS.map(k => t(`d.set.rackspacing.${k}`))} value={() => RACK_SPACING_KEYS.indexOf(prefs().rackSpacing)}
             pick={i => setPref('rackSpacing', RACK_SPACING_KEYS[i])} />
         </Row>
-        <Row label={t('d.set.clipicons')} desc={t('d.set.clipicons.tip')}><OnOff on={() => prefs().clipIcons} set={v => setPref('clipIcons', v)} /></Row>
-        <Row label={t('d.set.fullscreen')} desc={t('d.set.fullscreen.tip')}><OnOff on={() => prefs().startFullscreen} set={v => setPref('startFullscreen', v)} /></Row>
+        <Row label={t('d.set.clipicons')} desc={t('d.set.clipicons.tip')}><OnOff label={t('d.set.clipicons')} on={() => prefs().clipIcons} set={v => setPref('clipIcons', v)} /></Row>
+        <Row label={t('d.set.fullscreen')} desc={t('d.set.fullscreen.tip')}><OnOff label={t('d.set.fullscreen')} on={() => prefs().startFullscreen} set={v => setPref('startFullscreen', v)} /></Row>
       </div>
     </>
   );
@@ -457,7 +446,7 @@ function PluginPickerDialog(props: { insId: number }) {
               {p => (
                 <div class="pi" onClick={() => pick(p)} style={p.unsupported ? { opacity: 0.55 } : undefined}
                   title={p.unsupported ? t('c.picker.unsupportedTip', { why: p.unsupported }) : p.path || p.cid}>
-                  <span class="tile" style={{ width: '20px', height: '20px', background: '#9a8cf026', color: '#9a8cf0' }}>
+                  <span class="tile" style={{ width: '20px', height: '20px', background: '#9a8cf026' }}>
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 6h16v12H4z M8 10v4 M12 9v6 M16 11v2" /></svg>
                   </span>
                   <span class="ell" style={{ flex: 1, font: '500 12px var(--sans)', color: 'var(--fg-hi)' }}>{p.name}</span>
