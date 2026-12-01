@@ -94,11 +94,18 @@ describe('double-click on a pattern clip (the Piano roll setting)', () => {
     prefsM.setPref('dblPatternRoll', true);
     const ch = P.channels()[0].id;
     const id = await patWithNotes([ch]);
-    P.openPattern(id);
+    P.openPattern(id, true);
     expect(ui.U.rollWin).not.toBeNull();
     expect(ui.U.rackWin).toBeNull();
     expect(ui.U.pat).toBe(id);
     expect(ui.U.selCh).toBe(ch);
+  });
+  it('on: a plain openPattern (a Browser click, the pattern panel) still opens the Channel Rack', async () => {
+    prefsM.setPref('dblPatternRoll', true);
+    const id = await patWithNotes([P.channels()[0].id]);
+    P.openPattern(id); // no `dbl`: the Browser click / pattern-panel Open path
+    expect(ui.U.rackWin).not.toBeNull();
+    expect(ui.U.rollWin).toBeNull();
   });
   it('on: a pattern on several channels still opens the Channel Rack', async () => {
     prefsM.setPref('dblPatternRoll', true);
