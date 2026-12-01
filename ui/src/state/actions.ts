@@ -260,7 +260,7 @@ export async function projectNew(demo = false): Promise<boolean> {
   if (U.openingProject || inGesture()) { say(t('d.act.guard.busy')); return false; }
   if (!(await guardUnsaved(t(demo ? 'd.act.guard.demo' : 'd.act.guard.new'), { archiveDraft: false }))) return false;
   try {
-    acceptReply(await enqueue(() => be().projectNew(demo)));
+    acceptReply(await enqueue(() => be().projectNew(demo)), true); // a project landed: every binding it holds is armed
     afterProjectLoad();
     await refreshRecent();
     if (demo) setPatMode(false);
@@ -287,7 +287,7 @@ export async function projectOpen(path?: string, draftId?: string) {
     const approvedRevision = answer === 'save' ? projectRevision() : revision;
     const r = await enqueue(() => be().projectOpen(path, approvedRevision, draftId));
     if (r.cancelled) return;
-    acceptReply(r.state); afterProjectLoad();
+    acceptReply(r.state, true); afterProjectLoad();
     const openedPath = S.path ?? t('d.ui.unnamed');
     say(r.warnings.length ? t('d.act.openedwarn', { path: openedPath, n: r.warnings.length, first: r.warnings[0] }) : t('d.act.opened', { path: openedPath }));
     offerRelink();
@@ -318,7 +318,7 @@ export async function templateNew(name: string): Promise<boolean> {
     if (answer === 'save' && !(await projectSave(false))) return false;
     if (answer === 'save' && S.dirty) { say(t('d.act.guard.busy')); return false; }
     const approvedRevision = answer === 'save' ? projectRevision() : revision;
-    acceptReply(await enqueue(() => be().templateOpen(name, approvedRevision)));
+    acceptReply(await enqueue(() => be().templateOpen(name, approvedRevision)), true);
     afterProjectLoad();
     await refreshRecent();
     offerRelink();
@@ -401,7 +401,7 @@ export async function offerRecovery() {
     if (!(await guardUnsaved(t('d.act.guard.open'), { archiveDraft: false }))) return;
     try {
       const res = await enqueue(() => be().recoveryRestore(r.id));
-      acceptReply(res.state); afterProjectLoad();
+      acceptReply(res.state, true); afterProjectLoad();
       void refreshRecent();
       say(res.warnings.length ? t('d.act.openedwarn', { path: r.project ?? t('d.ui.unnamed'), n: res.warnings.length, first: res.warnings[0] })
         : r.project ? t('d.act.recoveredNamed', { name: r.project.split(/[\\/]/).pop()! }) : t('d.act.recovered'));
@@ -432,8 +432,8 @@ function rememberProjView(path: string) {
 function afterProjectLoad() {
   clearPeaks();
   // an armed learn belonged to the previous project. Its bindings got their pickup anchors
-  // when the state landed (they are inert on the audio thread until then): `install` in
-  // edit.ts arms every binding a state brings
+  // when the state landed — `acceptReply(…, true)` arms every binding a project holds (they
+  // are inert on the audio thread until then)
   afterProjectChange();
   batch(() => {
     // back where this project was last saved (FL): its pattern, channel and start marker; else the first ones

@@ -148,7 +148,7 @@ describe('MIDI learn', () => {
     // edit, the one the app boots with): on the audio thread its bindings are inert until
     // their anchors arrive
     const s = await mock.getState();
-    A.acceptReply({ ...s, project: { ...s.project, ccMaps: [{ id: 77, cc: 7, target: { kind: 'insertVol', id: 1 }, min: 0, max: 1, enabled: true }] } });
+    A.acceptReply({ ...s, project: { ...s.project, ccMaps: [{ id: 77, cc: 7, target: { kind: 'insertVol', id: 1 }, min: 0, max: 1, enabled: true }] } }, true);
     learn.afterProjectChange(); // what the UI's own load path runs right after the reply
     await settle();
     expect(learn.ccLearning()).toBeNull();
@@ -238,10 +238,10 @@ describe('MIDI learn', () => {
     vi.spyOn(mock, 'pluginParams').mockImplementation(() => new Promise(r => { pending.push(r as unknown as Held); }));
   const pluginBinding = { id: 41, cc: 9, target: { kind: 'plugin' as const, fxId: 903, paramId: 7 }, min: 0, max: 1, enabled: true };
 
-  /** A state that carries CC bindings, landed the way every whole state lands. */
+  /** A project carrying CC bindings lands the way the UI's own loads land. */
   const landBindings = async (A: typeof import('./edit'), maps: MidiMap[]) => {
     await mock.applyOps([{ op: 'setCcMaps', maps }]);
-    A.acceptReply(await mock.getState());
+    A.acceptReply(await mock.getState(), true);
     await settle();
   };
 
@@ -282,6 +282,24 @@ describe('MIDI learn', () => {
     expect(mock.midiCcAnchors()[9]).toBe(0.8);
   });
 
+
+  it('another project holding the very same binding gets its own anchor (no empty state in between)', async () => {
+    ui.setU('readout', '');
+    const A = await import('./edit');
+    const pending: Held[] = [];
+    holdParams(mock, pending);
+    await landBindings(A, [pluginBinding]);
+    pending[0]?.([{ id: 7, value: 0.8 }]);
+    await tick();
+    expect(mock.midiCcAnchors()[9]).toBe(0.8);
+    // the next project binds the same parameter on the same CC: nothing in between says the
+    // binding is new, yet the switch made it inert — its anchor must be armed again
+    await landBindings(A, [pluginBinding]);
+    expect(pending).toHaveLength(2);
+    pending[1]?.([{ id: 7, value: 0.3 }]);
+    await tick();
+    expect(mock.midiCcAnchors()[9]).toBe(0.3);
+  });
 
   it('a binding re-learned while its plugin anchor is being fetched keeps the newer anchor', async () => {
     ui.setU('readout', '');

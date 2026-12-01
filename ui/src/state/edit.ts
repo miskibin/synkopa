@@ -34,14 +34,14 @@ export function enqueue<T>(fn: () => Promise<T>): Promise<T> {
   return p;
 }
 
-/** Installs a whole state. A learned CC binding that is new or changed in it gets its
- * pickup anchor — on the audio thread a binding is inert until that arrives, so every
- * state the store takes (a load, undo, a CLI edit, the one the app boots with, a read-back
- * after a refusal) lands here (see `ccArm.ts`). */
-export function install(dto: StateDto) {
+/** Installs a whole state. Its learned CC bindings get their pickup anchors — on the audio
+ * thread a binding is inert until that arrives, so every state the store takes lands here
+ * (see `ccArm.ts`): the bindings that are new or changed in it, or with `all` every one
+ * of them (another project replaced this one). */
+export function install(dto: StateDto, all = false) {
   const cc = ccMapsKey();
   replaceState(dto);
-  armArrivedCcBindings(cc);
+  armArrivedCcBindings(cc, all);
 }
 
 /** Called for every `state` event. */
@@ -52,7 +52,9 @@ export function onStateEvent(dto: StateDto) {
   }
   if (dto.revision < lastReplyRev) return; // older than our last edit
   if (dto.revision === lastReplyRev) { replaceMeta(dto); scheduleReconcile(dto); return; }
-  install(dto); reconciledRev = dto.revision;
+  // not the answer to our own edit: the engine changed the project itself (a take landed,
+  // a CLI or bridge edit, a project opened from there) — arm everything it holds
+  install(dto, true); reconciledRev = dto.revision;
 }
 
 let reconciledRev = -1; // project revision last reconciled in full
@@ -72,7 +74,7 @@ function settle() {
   // locally: take the cheap fields now and reconcile the whole project when the UI is idle
   // (on a big song the reconcile takes ~30 ms and stalled every edit).
   if (s.revision === lastReplyRev) { replaceMeta(s); scheduleReconcile(s); }
-  else { install(s); reconciledRev = s.revision; }
+  else { install(s, true); reconciledRev = s.revision; }
 }
 
 let idleDto: StateDto | null = null;
@@ -93,10 +95,11 @@ function scheduleReconcile(dto: StateDto) {
 
 const noteRev = (r: unknown) => { const v = (r as { revision?: number } | null)?.revision; if (typeof v === 'number') lastReplyRev = Math.max(lastReplyRev, v); };
 
-/** A reply that carries a whole state (undo/redo/new/open) always wins. */
-export function acceptReply(dto: StateDto) {
+/** A reply that carries a whole state (undo/redo/new/open) always wins. `load`: another
+ * project landed (new, open, template, recovery) — every binding it holds is armed. */
+export function acceptReply(dto: StateDto, load = false) {
   lastReplyRev = dto.revision; stash = null;
-  install(dto);
+  install(dto, load);
 }
 
 export function resync(err?: unknown): Promise<void> {
@@ -107,7 +110,7 @@ export function resync(err?: unknown): Promise<void> {
       resyncTries = 0;
       deferredResync = false;
       if (dto.revision < S.revision) return; // a newer state is already on screen
-      lastReplyRev = dto.revision; stash = null; install(dto);
+      lastReplyRev = dto.revision; stash = null; install(dto, true);
     } catch (e) {
       // the read failed too: the refused frame must not stay on screen for ever, but a
       // backend that errors on reads must not be spun against either — retry, bounded

@@ -47,15 +47,20 @@ function armBinding(m: MidiMap, projRev: number) {
     .catch(() => {});
 }
 
-/** After a whole state landed: arms every enabled binding that is new or changed since
- * `prev` (the key taken before the state was installed) — a project the app opened, the
- * state it boots with, a binding restored by undo, one a CLI edit added. Bindings the
- * state took away are armed by nobody; the engine clears what belonged to them. */
-export function armArrivedCcBindings(prev: string) {
-  if (ccMapsKey() === prev) return;
+/** After a whole state landed. `prev` is the bindings' key taken before the state was
+ * installed; `all` when another project replaced this one.
+ *
+ * On a project landing EVERY enabled binding is armed, whatever it was in the project
+ * before: the engine made them all inert at the switch, so a binding the new project holds
+ * unchanged would otherwise never wake up. Otherwise (the state the app boots with, a
+ * binding restored by undo, one a CLI edit added, a read-back after a refusal) the bindings
+ * that are new or changed since `prev` are armed — an unchanged one still holds its anchor.
+ * Bindings the state took away are armed by nobody; the engine clears what belonged to them. */
+export function armArrivedCcBindings(prev: string, all = false) {
+  if (!all && ccMapsKey() === prev) return;
   const known = new Set(prev ? prev.split('|') : []);
   const projRev = S.revision;
   for (const m of S.project.ccMaps ?? []) {
-    if (m.enabled && !known.has(bindingKey(m))) armBinding(m, projRev);
+    if (m.enabled && (all || !known.has(bindingKey(m)))) armBinding(m, projRev);
   }
 }

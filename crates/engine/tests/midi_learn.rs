@@ -166,6 +166,18 @@ fn level_past_ramp(rt: &mut Rt, blocks: usize) -> f32 {
     peak_of(rt, blocks)
 }
 
+/// The loudest sample of the next `blocks` blocks, per channel.
+fn stereo_peaks(rt: &mut Rt, blocks: usize) -> (f32, f32) {
+    let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+    let (mut pl, mut pr) = (0f32, 0f32);
+    for _ in 0..blocks {
+        rt.process(&mut l, &mut r, None);
+        pl = pl.max(l.iter().fold(0f32, |a, &v| a.max(v.abs())));
+        pr = pr.max(r.iter().fold(0f32, |a, &v| a.max(v.abs())));
+    }
+    (pl, pr)
+}
+
 /// One controller move on CC 7.
 fn cc(e: &Engine, val: u8) {
     e.midi_event(midi::MidiMsg::Controller { ch: 0, cc: CC, value: val });
@@ -603,6 +615,35 @@ fn a_rebuilt_stream_is_handed_the_bindings_anchors() {
     cc(&e, 120); // 0.945 crosses the handed-over 0.9
     let landed = peak_of(&mut rt, 30);
     assert!((landed - base * 1.69).abs() < base * 0.1, "the rebuilt stream's binding answers from its anchor: {landed} vs {}", base * 1.69);
+    e.stop().unwrap();
+}
+
+#[test]
+fn a_rebuilt_stream_is_handed_no_anchor_of_a_relearned_cc() {
+    // CC 7 was armed for the fader; it is then linked to the pan instead (the new binding's
+    // anchor still on its way) and the stream is rebuilt in that window: the remembered
+    // fader anchor must not be handed to the pan binding, which stays inert until armed
+    let (e, mut rt) = tone_with_master_cc7(0.9);
+    let _ = peak_of(&mut rt, 20);
+    e.apply(
+        &[Op::SetCcMaps {
+            maps: vec![MidiMap { id: 2, cc: CC, target: AutoTarget::InsertPan { id: 0 }, min: 0.0, max: 1.0, enabled: true }],
+        }],
+        false,
+        None,
+    )
+    .unwrap();
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.play(0.0);
+    let (l0, r0) = stereo_peaks(&mut rt, 20);
+    assert!(l0 > 0.05 && (l0 - r0).abs() < r0 * 0.05, "the master pan is centred: {l0}/{r0}");
+    cc(&e, 40);
+    let _ = stereo_peaks(&mut rt, 6);
+    // 120/127 = 0.945 sweeps across the fader's old anchor: had it been handed over, the pan
+    // would swing hard right and the left channel drop to about a tenth
+    cc(&e, 120);
+    let (l, r) = stereo_peaks(&mut rt, 12);
+    assert!((l - r).abs() < r * 0.05, "the new binding is inert, not anchored at the old binding's value: {l}/{r}");
     e.stop().unwrap();
 }
 

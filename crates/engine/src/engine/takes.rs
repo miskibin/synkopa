@@ -286,13 +286,15 @@ impl Engine {
             return;
         }
         // an anchor is the position of ONE binding: with no enabled binding on this CC there
-        // is nothing to arm (a learn whose op was refused, a binding removed meanwhile)
-        if !c.project.cc_maps.iter().any(|m| m.enabled && m.cc == cc) {
+        // is nothing to arm (a learn whose op was refused, a binding removed meanwhile), and
+        // what is remembered is the binding it answers for — a stream rebuilt after the CC
+        // was re-learned must not be handed this anchor for the new binding
+        let Some(m) = c.project.cc_maps.iter().find(|m| m.enabled && m.cc == cc) else {
             return;
-        }
-        let anchor = anchor.clamp(0.0, 1.0);
-        c.cc_anchors[cc as usize] = Some(anchor);
-        send(&mut c, Cmd::CcArm { cc, anchor });
+        };
+        let value = anchor.clamp(0.0, 1.0);
+        c.cc_anchors[cc as usize] = Some(CcAnchor { target: m.target.clone(), min: m.min, max: m.max, value });
+        send(&mut c, Cmd::CcArm { cc, anchor: value });
     }
 
     /// PAT mode with Record on and Notes ticked: what the keyboard plays over the pattern loop

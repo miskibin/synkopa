@@ -1006,12 +1006,15 @@ when it stops. On the audio thread a binding is **inert until its anchor
 arrives**: it engages no controller move, whether it came from a learn, a
 project load, an undo or a rebuilt stream — so there is no window in which a
 knob could take a parameter over from a guessed position, whatever order
-the messages arrive in. The UI arms every binding that is new or changed in a
-state at the one door every whole state takes (`install` in
-`ui/src/state/edit.ts`: a load, undo, a CLI edit, the state the app boots
-with, a read-back after a refusal); a hosted plugin's value is fetched
-first, and one whose fetch outlived its binding (removed, re-learned, or its
-project replaced) is not armed. An anchor names the **revision its value was
+the messages arrive in. The UI arms at the one door every whole state takes
+(`install` in `ui/src/state/edit.ts`): when another project lands, EVERY
+enabled binding it holds — even one the project before held unchanged, since
+the switch made it inert; otherwise (undo, a CLI edit, the state the app
+boots with, a read-back after a refusal) the bindings that are new or
+changed, an unchanged one still holding its anchor. A hosted plugin's value
+is fetched first, and one whose fetch outlived its binding (removed,
+re-learned, or its project replaced) is not armed. An anchor names the
+**revision its value was
 read at**: the engine records the revision of the last project replacement
 (`Core::replaced_at`, moved by new/open/recovery only) and drops an anchor
 read before it — a successful learn keeps its anchor across its own edit
@@ -1023,9 +1026,11 @@ refuses an anchor for a CC the project holds no enabled binding on, and
 rides the **command ring**: the audio thread drains it before the MIDI ring,
 so there the arm keeps its place relative to a switch — before it (and
 cleared by it) or after it, never behind it. The engine remembers accepted
-anchors (`Core.cc_anchors`), clears them on a replacement and hands them to
-every new `Rt` (`create_rt`), so a rebuilt stream picks up where the old one
-did; a replacement also starts every binding's pickup over (`Cmd::CcReset`:
+anchors (`Core.cc_anchors`), each with the binding it was armed for; it
+clears them on a replacement and hands them to every new `Rt` (`create_rt`)
+— only to the binding they answer for, so a CC re-learned meanwhile is not
+handed its old binding's anchor — so a rebuilt stream picks up where the old
+one did; a replacement also starts every binding's pickup over (`Cmd::CcReset`:
 no glide or pending anchor of the old project survives, even for a binding
 the new project holds unchanged). A learn op queued behind a project change
 is dropped with the project it was built for. The UI's learn flow

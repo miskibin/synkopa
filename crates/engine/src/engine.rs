@@ -368,6 +368,23 @@ enum Travel {
     Forward,
 }
 
+/// A remembered pickup anchor: the normalized value the UI armed, and the binding (target
+/// and range on its CC) whose parameter position it is.
+#[derive(Clone)]
+pub(crate) struct CcAnchor {
+    target: AutoTarget,
+    min: f32,
+    max: f32,
+    value: f32,
+}
+
+impl CcAnchor {
+    /// True while `cc` still carries the enabled binding this anchor was armed for.
+    fn still_bound(&self, p: &Project, cc: u8) -> bool {
+        p.cc_maps.iter().any(|m| m.enabled && m.cc == cc && m.target == self.target && m.min == self.min && m.max == self.max)
+    }
+}
+
 pub(crate) struct Core {
     project: Project,
     undo: Vec<UndoStep>,
@@ -391,11 +408,13 @@ pub(crate) struct Core {
     /// project a caller read: a learned binding's anchor, computed at revision `r`, is stale
     /// once `r < replaced_at`.
     replaced_at: u64,
-    /// The pickup anchor the UI last armed per CC number (0..127), clamped: what a learned
-    /// binding picks up against. Cleared when another project replaces this one, and handed
-    /// to every new audio stream — a fresh `Rt` starts with no anchors of its own, and a
-    /// binding without one is inert.
-    cc_anchors: Vec<Option<f32>>,
+    /// The pickup anchor the UI last armed per CC number (0..127), with the binding it is
+    /// the position of: what a learned binding picks up against. Cleared when another
+    /// project replaces this one, and handed to every new audio stream — a fresh `Rt` starts
+    /// with no anchors of its own, and a binding without one is inert. An anchor whose
+    /// binding has since changed (the CC re-learned, the binding undone away) is dropped at
+    /// that hand-over, never given to what rides the CC now.
+    cc_anchors: Vec<Option<CcAnchor>>,
     transport: TransportDto,
     /// Effect ids the audio thread currently holds a processor for, with their kind: a kind
     /// change under the same id is a different effect, and its processor must be rebuilt.
@@ -743,10 +762,15 @@ impl Engine {
         c.auto_overrides.clear(); // before the rebuild: the new stream starts clean
         self.sync(&mut c, Dirty { timeline: true, mixer: true, params: true });
         // the new stream's bindings start inert (above): the anchors the UI armed are handed
-        // over here, so a rebuilt stream picks up where the old one did
+        // over here, so a rebuilt stream picks up where the old one did — each only to the
+        // binding it was armed for; one whose CC was re-learned meanwhile is dropped
         for cc in 0..c.cc_anchors.len() {
-            if let Some(anchor) = c.cc_anchors[cc] {
-                send(&mut c, Cmd::CcArm { cc: cc as u8, anchor });
+            if let Some(a) = c.cc_anchors[cc].clone() {
+                if a.still_bound(&c.project, cc as u8) {
+                    send(&mut c, Cmd::CcArm { cc: cc as u8, anchor: a.value });
+                } else {
+                    c.cc_anchors[cc] = None;
+                }
             }
         }
         let flags = Cmd::Flags { metro: c.transport.metro, monitor: c.transport.monitor };
