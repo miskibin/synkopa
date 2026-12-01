@@ -231,8 +231,10 @@ export interface Backend {
    * learned. `sinceRevision` is the project revision that value was read at: the engine drops
    * the anchor once a project was opened or created after it (an ordinary edit does not drop it). */
   armMidiCc(cc: number, anchor: number, sinceRevision: number): Promise<void>;
-  /** Parks a binding while its true anchor is still being fetched: no step engages until the anchor arrives. */
-  parkMidiCc(cc: number): Promise<void>;
+  /** Parks a binding while its true anchor is still being fetched: no step engages until the anchor
+   * arrives. `sinceRevision` is the project revision the binding was read at — dropped once a project
+   * was opened or created after it, like the anchor. */
+  parkMidiCc(cc: number, sinceRevision: number): Promise<void>;
   libraryList(): Promise<LibraryList>;
   libraryInstall(id: string): Promise<void>;
   /** Synkopa Instruments: whether the piano's recordings are on this computer and loaded. */
@@ -545,7 +547,7 @@ export function tauriBackend(): Backend {
     midiSetTarget: channel => invoke('midi_set_target', { channel }),
     midiSetVelocity: fixed => invoke('midi_set_velocity', { fixed }),
     armMidiCc: (cc, anchor, sinceRevision) => invoke('midi_arm_cc', { cc, anchor, sinceRevision }),
-    parkMidiCc: cc => invoke('midi_park_cc', { cc }),
+    parkMidiCc: (cc, sinceRevision) => invoke('midi_park_cc', { cc, sinceRevision }),
     libraryList: () => invoke('library_list'),
     libraryInstall: id => invoke('library_install', { id }),
     keysStatus: () => invoke('keys_status'),

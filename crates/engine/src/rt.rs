@@ -1142,8 +1142,9 @@ pub enum Cmd {
     CcPark {
         cc: u8,
     },
-    /// Another project replaced this one: every pending anchor is dropped, whatever CC it
-    /// waits on (the same number may drive another parameter now).
+    /// Another project replaced this one: every binding's pickup starts over (no glide,
+    /// park or pending anchor of the old one survives), whatever CC it rides on — the same
+    /// number may drive another parameter now.
     CcReset,
     /// A synth channel's instance, made off the audio thread (replaces one of the same channel).
     SynthAdd(Box<SynthInst>),
@@ -1281,6 +1282,18 @@ impl Default for CcState {
     fn default() -> Self {
         Self { seen: false, picked: false, last_raw: 0, glide: 0.5, target: 0.5, active: false, parked: false, served: None }
     }
+}
+
+/// Pickup re-arms (the controller must cross again) and any glide stops: for a binding that
+/// changed, and for every binding when another project replaces this one. `glide` stays —
+/// the value the binding last drove is what an anchor-less pickup judges against.
+fn rearm(st: &mut CcState) {
+    st.picked = false;
+    st.seen = false;
+    st.last_raw = 0;
+    st.active = false;
+    st.parked = false;
+    st.target = st.glide;
 }
 
 /// Declick ramp of a transport jump while sound is coming out.
@@ -1477,11 +1490,7 @@ impl Rt {
             if st.served == Some((m.cc, m.target, m.min, m.max)) {
                 continue;
             }
-            st.picked = false;
-            st.seen = false;
-            st.last_raw = 0;
-            st.active = false;
-            st.target = st.glide;
+            rearm(st);
             st.served = Some((m.cc, m.target, m.min, m.max));
             self.cc_arms[m.cc as usize] = None;
         }
@@ -1855,7 +1864,15 @@ impl Rt {
                 Cmd::MidiCc { cc, val } => self.cc_event(cc, val),
                 Cmd::CcArm { cc, anchor } => self.cc_arms[cc as usize] = Some(anchor),
                 Cmd::CcPark { cc } => self.cc_state[cc as usize].parked = true,
-                Cmd::CcReset => self.cc_arms.fill(None),
+                Cmd::CcReset => {
+                    // nothing of the replaced project's pickups survives it — not a glide
+                    // still writing its value, not a park, not a pending anchor: the new
+                    // project's bindings start over from their own anchors
+                    for st in self.cc_state.iter_mut() {
+                        rearm(st);
+                    }
+                    self.cc_arms.fill(None);
+                }
                 Cmd::PlugAdd(s) => {
                     if let Some(old) = self.plugs.add(s) {
                         self.trash(Garbage::Plug(old));

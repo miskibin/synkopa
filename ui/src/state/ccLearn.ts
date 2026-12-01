@@ -68,8 +68,9 @@ export function afterProjectChange() {
     } else if (m.target.kind === 'plugin') {
       const t = m.target;
       // the fetch is a round trip: park the binding first, so no step engages against a
-      // guessed anchor before the plugin's real value arms it
-      void be().parkMidiCc(m.cc);
+      // guessed anchor before the plugin's real value arms it. The park names this project's
+      // revision too: arriving behind a later project, it must not park that one's binding
+      void be().parkMidiCc(m.cc, projRev);
       void be()
         .pluginParams(t.fxId)
         .then(ps => {

@@ -226,10 +226,13 @@ describe('MIDI learn', () => {
       ...(await mock.getState()),
       project: { ...(await mock.getState()).project, ccMaps: [{ id: 41, cc: 9, target: { kind: 'plugin', fxId: 903, paramId: 7 }, min: 0, max: 1, enabled: true }] },
     });
+    const rev = store.S.revision;
     learn.afterProjectChange();
     await settle();
     await tick();
-    expect(parkSpy).toHaveBeenCalledWith(9);
+    // the park names this project's revision, like the anchor: behind a later project it
+    // must not park that one's binding
+    expect(parkSpy).toHaveBeenCalledWith(9, rev);
   });
 
   // a held read of a hosted plugin's parameter: the test resolves it when it chooses

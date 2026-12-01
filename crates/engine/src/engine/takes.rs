@@ -277,25 +277,30 @@ impl Engine {
         if cc > 127 || !anchor.is_finite() {
             return;
         }
-        // the check and the send share one hold of the lock: a project that opens in between
-        // swaps the timeline and clears the arms under the same lock, so a stale anchor can
-        // never land behind that swap
-        let c = self.core.lock();
-        if let Some(rev) = since_revision {
-            if rev < c.replaced_at {
-                return;
-            }
+        // the check and the send share one hold of the lock, and the arm rides the COMMAND
+        // ring — the audio thread drains it before the MIDI ring, so an arm queued there
+        // could be processed after a project switch that began later and land in the new
+        // project. Here it keeps its place: before the switch (and cleared by it) or after
+        let mut c = self.core.lock();
+        if read_before_replacement(&c, since_revision) {
+            return;
         }
-        self.midi_fast.send(Cmd::CcArm { cc, anchor: anchor.clamp(0.0, 1.0) });
+        send(&mut c, Cmd::CcArm { cc, anchor: anchor.clamp(0.0, 1.0) });
     }
 
     /// Parks a binding while its true anchor is still being fetched (a hosted plugin's
-    /// value): no step engages until the anchor arrives and un-parks it. Safe to call from
-    /// the input thread.
-    pub fn cc_learn_park(&self, cc: u8) {
-        if cc <= 127 {
-            self.midi_fast.send(Cmd::CcPark { cc });
+    /// value): no step engages until the anchor arrives and un-parks it. Same guard and
+    /// same ring as the arm: a park computed for a replaced project must not park the new
+    /// project's binding with no anchor left to un-park it. Not for the MIDI input thread.
+    pub fn cc_learn_park(&self, cc: u8, since_revision: Option<u64>) {
+        if cc > 127 {
+            return;
         }
+        let mut c = self.core.lock();
+        if read_before_replacement(&c, since_revision) {
+            return;
+        }
+        send(&mut c, Cmd::CcPark { cc });
     }
 
     /// PAT mode with Record on and Notes ticked: what the keyboard plays over the pattern loop
@@ -447,4 +452,10 @@ impl Engine {
             log::error!("could not place the MIDI take: {e}");
         }
     }
+}
+
+/// True when the caller read its value before the last project replacement: what it computed
+/// belongs to a project that is gone (see [`Core::replaced_at`]).
+fn read_before_replacement(c: &Core, since_revision: Option<u64>) -> bool {
+    since_revision.is_some_and(|rev| rev < c.replaced_at)
 }

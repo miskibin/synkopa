@@ -113,11 +113,11 @@ fn tone_with_master_cc7(anchor: f32) -> (Arc<Engine>, Rt) {
     (e, rt)
 }
 
-/// A live song with CC 7 on the master fader whose anchor (0.2) was armed and never
-/// followed by a controller move — then opened again from its own file: the same binding,
-/// but another project. Returns the engine, the stream, the revision before the switch
-/// and the tone's level at the saved (unity) fader. The transport is stopped.
-fn reopened_tone() -> (Arc<Engine>, Rt, u64, f32) {
+/// The song of `routed_tone` with CC 7 on the master fader, saved as `song.synkopa` beside
+/// its tone: `open(&path)` switches to another copy of it at any time. Returns the temp
+/// folder (keep it: the open reloads the tone from disk), the engine, the live stream and
+/// the file. The transport is stopped and nothing is armed.
+fn saved_tone() -> (tempfile::TempDir, Arc<Engine>, Rt, std::path::PathBuf) {
     let dir = tempdir().unwrap();
     let wav = a440_wav(dir.path());
     let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
@@ -125,8 +125,17 @@ fn reopened_tone() -> (Arc<Engine>, Rt, u64, f32) {
     e.apply(&[Op::SetCcMaps { maps: vec![master_cc7(1)] }], false, None).unwrap();
     let path = dir.path().join("song.synkopa");
     e.save(&path).unwrap();
-    let mut rt = e.create_rt(SR, BLOCK);
+    let rt = e.create_rt(SR, BLOCK);
     e.midi_configure(None, true);
+    (dir, e, rt, path)
+}
+
+/// A live song with CC 7 on the master fader whose anchor (0.2) was armed and never
+/// followed by a controller move — then opened again from its own file: the same binding,
+/// but another project. Returns the engine, the stream, the revision before the switch
+/// and the tone's level at the saved (unity) fader. The transport is stopped.
+fn reopened_tone() -> (Arc<Engine>, Rt, u64, f32) {
+    let (_dir, e, mut rt, path) = saved_tone();
     e.cc_learn_arm(CC, 0.2, None);
     e.play(0.0);
     let base = peak_of(&mut rt, 20);
@@ -431,10 +440,13 @@ fn an_anchor_arriving_after_the_first_step_still_governs_pickup() {
 #[test]
 fn a_parked_binding_engages_nothing_until_its_anchor_arrives() {
     // a hosted plugin's value is fetched async: while parked, even a genuine crossing of
-    // the guessed 0.5 anchor must not engage — only the real anchor un-parks the binding
-    let (e, mut rt) = tone_with_master_cc7(0.8);
+    // the guessed 0.5 anchor must not engage — only the real anchor un-parks the binding.
+    // The rig gets NO anchor (a non-finite one is refused): with a pending anchor in the
+    // slot, the first event would consume it and un-park the binding, and nothing here
+    // would be testing the park
+    let (e, mut rt) = tone_with_master_cc7(f32::NAN);
     let base = peak_of(&mut rt, 20);
-    e.cc_learn_park(CC);
+    e.cc_learn_park(CC, None);
     cc(&e, 40);
     let _ = peak_of(&mut rt, 6);
     cc(&e, 70); // 0.551 crosses the 0.5 a stateless binding would guess: parked refuses
@@ -534,6 +546,80 @@ fn a_pending_anchor_does_not_outlive_its_project() {
     let _ = peak_of(&mut rt, 2);
     let landed = peak_of(&mut rt, 30);
     assert!((landed - base * 0.33).abs() < base * 0.05, "the default anchors the new project's binding: {landed} vs {}", base * 0.33);
+    e.stop().unwrap();
+}
+
+#[test]
+fn an_arm_queued_right_before_a_project_switch_is_cleared_with_it() {
+    // the arm and the switch reach the audio thread with no block in between: the arm was
+    // valid when it was sent (this project, this revision), but a switch began right after
+    // it — the audio thread must not apply it behind that switch (it drains the command
+    // ring before the MIDI ring, so the arm has to ride the command ring to keep its place)
+    let (_dir, e, mut rt, path) = saved_tone();
+    e.play(0.0);
+    let base = peak_of(&mut rt, 20);
+    assert!(base > 0.05, "the tone reached the master: {base}");
+    let rev = e.revision();
+    e.cc_learn_arm(CC, 0.2, Some(rev));
+    e.open(&path).unwrap();
+    e.play(0.0);
+    let _ = peak_of(&mut rt, 20);
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    // 25/127 = 0.197 sweeps back across the stale 0.2: nothing engages (the default governs)
+    cc(&e, 25);
+    assert!((level_past_ramp(&mut rt, 10) - base).abs() < base * 0.03, "an arm queued before the switch does not outlive it");
+    cc(&e, 70); // 0.551 crosses the default 0.5 from below
+    let _ = peak_of(&mut rt, 2);
+    let landed = peak_of(&mut rt, 30);
+    assert!((landed - base * 0.33).abs() < base * 0.05, "the opened project's binding answers: {landed} vs {}", base * 0.33);
+    e.stop().unwrap();
+}
+
+#[test]
+fn a_park_from_the_replaced_project_cannot_park_the_new_binding() {
+    // the old project's park arrives behind the switch (its plugin lookup was still out):
+    // parking the new project's binding would leave it dead — no anchor is coming for it
+    let (e, mut rt, old_rev, base) = reopened_tone();
+    e.cc_learn_park(CC, Some(old_rev));
+    e.play(0.0);
+    let _ = peak_of(&mut rt, 20);
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 70); // 0.551 crosses the default 0.5: an un-parked binding takes over
+    let _ = peak_of(&mut rt, 2);
+    let landed = peak_of(&mut rt, 30);
+    assert!((landed - base * 0.33).abs() < base * 0.05, "the stale park was dropped, the binding answers: {landed} vs {}", base * 0.33);
+    e.stop().unwrap();
+}
+
+#[test]
+fn a_reloaded_binding_picks_up_again_from_its_new_anchor() {
+    // the knob took the fader over and holds it; the song is opened again: the same binding,
+    // but another project — the old glide must stop writing into it, pickup re-arms, and the
+    // opened project's own anchor (its fader's position) governs
+    let (_dir, e, mut rt, path) = saved_tone();
+    e.cc_learn_arm(CC, 0.7937, None);
+    e.play(0.0);
+    let base = peak_of(&mut rt, 20);
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 110); // the crossing takes over: the knob holds the fader at 0.866 (1.30×)
+    let held = peak_of(&mut rt, 30);
+    assert!((held - base * 1.30).abs() < base * 0.08, "the knob holds the fader: {held} vs {}", base * 1.30);
+    e.open(&path).unwrap();
+    // the opened project's load path arms its fader's position (unity)
+    e.cc_learn_arm(CC, 0.7937, Some(e.revision()));
+    e.play(0.0);
+    let fresh = level_past_ramp(&mut rt, 20);
+    assert!((fresh - base).abs() < base * 0.03, "the old glide stopped: the fader is the opened project's own: {fresh} vs {base}");
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 70); // 0.551 is below the anchor: pickup was re-armed and refuses
+    assert!((level_past_ramp(&mut rt, 10) - base).abs() < base * 0.03, "pickup re-armed against the new anchor");
+    cc(&e, 110);
+    let landed = peak_of(&mut rt, 30);
+    assert!((landed - base * 1.30).abs() < base * 0.08, "the crossing takes over again: {landed} vs {}", base * 1.30);
     e.stop().unwrap();
 }
 

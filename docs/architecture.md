@@ -1010,11 +1010,17 @@ read at**: the engine records the revision of the last project replacement
 read before it — a successful learn keeps its anchor across its own edit
 (every edit moves the revision, so equality with it would drop each fresh
 anchor), while one delayed behind a project switch cannot land in the new
-project. The check and the ring push share one hold of the core lock (a
-project that opens in between swaps the timeline under the same lock), the
-replacement paths clear every pending anchor on the audio thread
-(`Cmd::CcReset`), and a learn op queued behind a project change is dropped
-with the project it was built for. The UI's learn flow
+project. The check and the send share one hold of the core lock (a project
+that opens in between swaps the timeline under the same lock), and the arm
+and the park ride the **command ring**: the audio thread drains it before
+the MIDI ring, so only there do they keep their place relative to a switch —
+before it (and cleared by it) or after it, never behind it. A replacement
+starts every binding's pickup over (`Cmd::CcReset`: no glide still writing,
+no park and no pending anchor of the old project survives, even for a binding
+the new project holds unchanged), the park carries the same revision guard
+(it would otherwise park the new project's binding with nothing to un-park
+it), and a learn op queued behind a project change is dropped with the
+project it was built for. The UI's learn flow
 (`ui/src/state/ccLearn.ts`, armed from the shared `paramMenu`) sends
 `setCcMaps`, then arms the anchor via `midi_arm_cc`, and shows the armed
 banner; a plugin value whose fetch outlived its binding (removed, re-learned,

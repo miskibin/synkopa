@@ -902,10 +902,12 @@ async fn midi_arm_cc(app: St<'_>, cc: u8, anchor: f32, since_revision: Option<u6
 }
 
 /// Parks a binding while its true anchor is still being fetched (a hosted plugin's
-/// value): no controller step engages until the anchor arrives.
+/// value): no controller step engages until the anchor arrives. `since_revision` is the
+/// revision the UI read its project at: the park is dropped once a project was opened or
+/// created after it — it would park the new project's binding with nothing to un-park it.
 #[tauri::command]
-async fn midi_park_cc(app: St<'_>, cc: u8) -> R<()> {
-    app.engine.cc_learn_park(cc);
+async fn midi_park_cc(app: St<'_>, cc: u8, since_revision: Option<u64>) -> R<()> {
+    app.engine.cc_learn_park(cc, since_revision);
     Ok(())
 }
 

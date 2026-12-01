@@ -2146,9 +2146,12 @@ export class MockBackend implements Backend {
   }
   /** The anchors the backend currently holds, by CC number (the engine's audio-thread slots). */
   midiCcAnchors(): Record<number, number> { return Object.fromEntries(this.ccAnchors); }
-  /** The park twin: no step engages in the mock either, so a recorded no-op. */
-  async parkMidiCc(cc: number) {
+  /** The park twin: the same guard (a park read before the last project replacement is
+   * dropped — it would park the new project's binding with nothing to un-park it). Nothing
+   * engages in the mock either, so an accepted park is a no-op. */
+  async parkMidiCc(cc: number, sinceRevision: number) {
     void cc;
+    if (sinceRevision != null && sinceRevision < this.replacedAt) return;
   }
   /** A controller change "from the keyboard": what the Tauri app emits on `midi-cc`
    * (tests and journeys drive MIDI learn through this). */
