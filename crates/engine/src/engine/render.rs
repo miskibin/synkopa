@@ -259,7 +259,7 @@ impl Engine {
         if cancel.load(Relaxed) {
             return Err(EngineError::Cancelled);
         }
-        let (project, mut store_snapshot, stretches, takes, keys) = {
+        let (project, mut store_snapshot, stretches, takes, keys, mut smp_ready, smp_jobs) = {
             let mut guard = self.core.lock();
             let c = &mut *guard;
             self.snapshot_plugin_states(&mut c.project);
@@ -287,12 +287,31 @@ impl Engine {
             }
             let mut audio = comp_audio(&c.sources, &c.project.comps);
             audio.extend(sample_audio(&c.sources, &c.project.channels));
-            (c.project.clone(), map, stretches, audio, c.keys.clone())
+            // samplers fitted to the tempo at their own pitch: the stretches that are ready, and
+            // the ones to render here (a job already in the background is rendered here too)
+            let mut smp_ready = HashMap::new();
+            let mut smp_jobs = vec![];
+            for ch in &c.project.channels {
+                let ChannelSrc::Sample { source, sampler, slices } = &ch.src else { continue };
+                if !slices.is_empty() {
+                    continue;
+                }
+                match c.sources.sampler_stretch_request(*source, sampler, bpm) {
+                    Some(Ok(x)) => {
+                        smp_ready.insert(ch.id, x);
+                    }
+                    Some(Err(Some(job))) => smp_jobs.push((ch.id, job)),
+                    // the background renderer is on it: the export renders the same part itself
+                    Some(Err(None)) => smp_jobs.extend(c.sources.sampler_stretch_job(*source, sampler, bpm).map(|j| (ch.id, j))),
+                    None => {}
+                }
+            }
+            (c.project.clone(), map, stretches, audio, c.keys.clone(), smp_ready, smp_jobs)
         };
         let project = scope(project);
         // time-stretches nobody played yet are rendered here, without holding the project
         let mut rendered: HashMap<crate::sources::StretchKey, (Arc<Audio>, f64)> = HashMap::new();
-        let stretch_total = stretches.len();
+        let stretch_total = stretches.len() + smp_jobs.len();
         for (i, (clip_id, job)) in stretches.into_iter().enumerate() {
             progress(RenderProgress::Preparing { done: i, total: stretch_total });
             if cancel.load(Relaxed) {
@@ -317,6 +336,28 @@ impl Engine {
                 }
             };
             store_snapshot.insert(clip_id, got);
+        }
+        let mut smp_rendered: HashMap<crate::sources::StretchKey, Option<Arc<Audio>>> = HashMap::new();
+        let first = stretch_total - smp_jobs.len();
+        for (i, (ch, job)) in smp_jobs.into_iter().enumerate() {
+            progress(RenderProgress::Preparing { done: first + i, total: stretch_total });
+            if cancel.load(Relaxed) {
+                return Err(EngineError::Cancelled);
+            }
+            let got = match smp_rendered.get(&job.key) {
+                Some(x) => x.clone(),
+                None => {
+                    let r = crate::sources::render_stretch(&job);
+                    let got = r.as_ref().ok().cloned();
+                    // a failed stretch plays resampled, as it does live
+                    self.core.lock().sources.put_stretch(job.key, r);
+                    smp_rendered.insert(job.key, got.clone());
+                    got
+                }
+            };
+            if let Some(a) = got {
+                smp_ready.insert(ch, (a, job.ratio));
+            }
         }
         let sr = sample_rate as f32;
         let block = 512;
@@ -350,8 +391,15 @@ impl Engine {
         let mut hosted = HashMap::new();
         let graph = build_graph(&project, &HashMap::new(), sr, block, &*self.factory, false, &mut errs, &mut hosted);
         // the offline render is the song itself: a live tweak's override does not apply to it
-        let mut tl =
-            build_timeline(&project, &mut |clip| store_snapshot.get(&clip.id).cloned(), &takes, &HashMap::new(), &keys, &HashSet::new());
+        let mut tl = build_timeline(
+            &project,
+            &mut |clip| store_snapshot.get(&clip.id).cloned(),
+            &takes,
+            &HashMap::new(),
+            &keys,
+            &HashSet::new(),
+            &smp_ready,
+        );
         let wrap = matches!(tail, RenderTail::Wrap);
         let decay = matches!(tail, RenderTail::Decay { .. });
         tl.loop_range = wrap.then_some((from, to));

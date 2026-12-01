@@ -832,6 +832,198 @@ pub struct SmpRt {
     pub cut: u8,
     pub fade_in: f64,
     pub fade_out: f64,
+    /// Whether the part starts / ends inside the file (its edges are declicked). Kept apart
+    /// from `start`/`end` so a time-stretched copy of the part (which spans its whole file)
+    /// still fades where the original was cut.
+    pub edge_in: bool,
+    pub edge_out: bool,
+    /// The loop: 0 once, 1 forward, 2 ping-pong; its ends as fractions of the file (inside
+    /// `start..end`); the forward loop's crossfade in seconds of the file.
+    pub loop_mode: u8,
+    pub loop_start: f32,
+    pub loop_end: f32,
+    pub loop_xfade: f64,
+    /// Polarity inverted, left and right swapped.
+    pub invert: bool,
+    pub swap: bool,
+    /// The filter: 0 off, 1 low pass, 2 band pass, 3 high pass; cutoff in Hz and the
+    /// state-variable filter's damping `k` (1/Q: √2 at no resonance).
+    pub filter: u8,
+    pub cutoff: f32,
+    pub damping: f32,
+    /// Envelopes of the cutoff and the pitch (amounts in semitones) and of the pan.
+    pub filter_env: EnvRt,
+    pub pitch_env: EnvRt,
+    pub pan_env: EnvRt,
+    /// LFOs: tremolo (amount = depth 0..1), cutoff and pitch (semitones), pan.
+    pub vol_lfo: LfoRt,
+    pub filter_lfo: LfoRt,
+    pub pitch_lfo: LfoRt,
+    pub pan_lfo: LfoRt,
+    /// Fit to tempo: the part lasts `length` beats (0 = as recorded).
+    pub length: f64,
+    /// Whether the channel wants a pitch-keeping time-stretch for `length` (played resampled
+    /// until it is rendered), and whether the audio it has is that stretch.
+    pub keep_pitch: bool,
+    pub stretched: bool,
+}
+
+/// A sampler modulation envelope for the audio thread: stage times in seconds, the sustain
+/// level and the amount in the target's unit (semitones or pan). Off = amount 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EnvRt {
+    pub attack: f32,
+    pub hold: f32,
+    pub decay: f32,
+    pub sustain: f32,
+    pub release: f32,
+    pub amount: f32,
+}
+
+impl EnvRt {
+    fn new(e: &crate::model::ModEnv, scale: f32) -> Self {
+        Self {
+            attack: e.attack.max(0.0) / 1000.0,
+            hold: e.hold.max(0.0) / 1000.0,
+            decay: e.decay.max(0.0) / 1000.0,
+            sustain: e.sustain.clamp(0.0, 1.0),
+            release: e.release.max(1.0) / 1000.0,
+            amount: if e.on && e.amount.is_finite() { e.amount.clamp(-1.0, 1.0) * scale } else { 0.0 },
+        }
+    }
+
+    pub fn on(&self) -> bool {
+        self.amount != 0.0
+    }
+
+    /// [`Self::level`] times the amount (0 when off).
+    #[inline]
+    pub fn level_by(&self, t: f32, len: u32, sr: f32) -> f32 {
+        if self.on() {
+            self.level(t, len, sr) * self.amount
+        } else {
+            0.0
+        }
+    }
+
+    /// The envelope 0..1 at `t` samples into the note, whose note-off is at `len` samples
+    /// (`u32::MAX` = none): attack, hold, decay to the sustain, and from the note-off a
+    /// linear release from wherever it was.
+    #[inline]
+    pub fn level(&self, t: f32, len: u32, sr: f32) -> f32 {
+        let (a, h, d) = (self.attack * sr, self.hold * sr, self.decay * sr);
+        let held = |t: f32| {
+            if t < a {
+                t / a
+            } else if t < a + h {
+                1.0
+            } else if t < a + h + d {
+                1.0 - (1.0 - self.sustain) * (t - a - h) / d
+            } else {
+                self.sustain
+            }
+        };
+        if len != u32::MAX && t >= len as f32 {
+            let x = (t - len as f32) / (self.release * sr).max(1.0);
+            if x >= 1.0 {
+                0.0
+            } else {
+                held(len as f32) * (1.0 - x)
+            }
+        } else {
+            held(t)
+        }
+    }
+}
+
+/// A sampler LFO for the audio thread. Off = amount 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LfoRt {
+    pub shape: u8,
+    /// Beats per cycle.
+    pub beats: f64,
+    /// In the target's unit (depth, semitones or pan).
+    pub amount: f32,
+    /// Seconds of silence after the note-on; it then fades in over half that time.
+    pub delay: f32,
+}
+
+impl LfoRt {
+    fn new(l: &crate::model::Lfo, scale: f32) -> Self {
+        Self {
+            shape: l.shape.min(3),
+            beats: crate::model::RATE_BEATS[(l.rate as usize).min(crate::model::RATE_BEATS.len() - 1)],
+            amount: if l.on && l.amount.is_finite() { l.amount.clamp(-1.0, 1.0) * scale } else { 0.0 },
+            delay: l.delay_ms.max(0.0) / 1000.0,
+        }
+    }
+
+    pub fn on(&self) -> bool {
+        self.amount != 0.0
+    }
+
+    /// [`Self::value`] times the amount (0 when off).
+    #[inline]
+    pub fn value_by(&self, beats: f64, t: f32, sr: f32, bpm: f64) -> f32 {
+        if self.on() {
+            self.value(beats, t, sr, bpm) * self.amount
+        } else {
+            0.0
+        }
+    }
+
+    /// How far the LFO has faded in `t` samples after the note-on: 0 during its delay, then
+    /// up to 1 over half the delay.
+    #[inline]
+    pub fn ramp(&self, t: f32, sr: f32) -> f32 {
+        let d = self.delay * sr;
+        if d <= 0.0 {
+            1.0
+        } else if t < d {
+            0.0
+        } else {
+            ((t - d) / (0.5 * d)).min(1.0)
+        }
+    }
+
+    /// The LFO -1..1 (times its fade-in) `beats` beats and `t` samples after the note-on, at
+    /// `bpm`. Sine and triangle start at 0 rising, the saw at +1 falling, the square at +1.
+    #[inline]
+    pub fn value(&self, beats: f64, t: f32, sr: f32, bpm: f64) -> f32 {
+        let ramp = self.ramp(t, sr);
+        if ramp <= 0.0 {
+            return 0.0;
+        }
+        let p = (beats / self.beats).fract() as f32;
+        // the jumps of the square and the saw take 1 ms (a hard step clicks)
+        let w = (1e-3 * bpm / (60.0 * self.beats)).clamp(1e-6, 0.25) as f32;
+        let y = match self.shape {
+            0 => (std::f32::consts::TAU * p).sin(),
+            1 => 4.0 * ((p + 0.75).fract() - 0.5).abs() - 1.0,
+            2 => {
+                if p > 1.0 - w {
+                    let lo = 1.0 - 2.0 * (1.0 - w);
+                    lo + (1.0 - lo) * (p - (1.0 - w)) / w
+                } else {
+                    1.0 - 2.0 * p
+                }
+            }
+            _ => {
+                if (p - 0.5).abs() < w {
+                    (0.5 - p) / w
+                } else if p < w {
+                    p / w
+                } else if p > 1.0 - w {
+                    (p - 1.0) / w
+                } else if p < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+        };
+        y * ramp
+    }
 }
 
 impl Default for SmpRt {
@@ -867,9 +1059,73 @@ impl SmpRt {
             cut: s.cut,
             fade_in: s.fade_in_ms.clamp(0.0, SamplerState::FADE_MS.1) as f64 / 1000.0,
             fade_out: s.fade_out_ms.clamp(0.0, SamplerState::FADE_MS.1) as f64 / 1000.0,
+            edge_in: s.start > 0.0,
+            edge_out: s.end < 1.0,
+            loop_mode: s.loop_mode.min(2),
+            loop_start: s.loop_start.clamp(0.0, 1.0),
+            loop_end: s.loop_end.clamp(0.0, 1.0),
+            loop_xfade: s.loop_xfade_ms.clamp(0.0, SamplerState::LOOP_XFADE_MS.1) as f64 / 1000.0,
+            invert: s.polarity,
+            swap: s.swap_stereo,
+            filter: if s.filter_type <= 3 { s.filter_type } else { 0 },
+            cutoff: s.cutoff.clamp(SamplerState::CUTOFF_HZ.0, SamplerState::CUTOFF_HZ.1),
+            damping: std::f32::consts::SQRT_2 - (std::f32::consts::SQRT_2 - MIN_DAMPING) * s.res.clamp(0.0, 1.0),
+            filter_env: EnvRt::new(&s.filter_env, ENV_CUTOFF_ST),
+            pitch_env: EnvRt::new(&s.pitch_env, ENV_PITCH_ST),
+            pan_env: EnvRt::new(&s.pan_env, 1.0),
+            // tremolo depth: the sign does not matter
+            vol_lfo: {
+                let l = LfoRt::new(&s.vol_lfo, 1.0);
+                LfoRt { amount: l.amount.abs(), ..l }
+            },
+            filter_lfo: LfoRt::new(&s.filter_lfo, LFO_CUTOFF_ST),
+            pitch_lfo: LfoRt::new(&s.pitch_lfo, LFO_PITCH_ST),
+            pan_lfo: LfoRt::new(&s.pan_lfo, 1.0),
+            length: if s.length.is_finite() { s.length.clamp(0.0, SamplerState::LENGTH_BEATS.1) as f64 } else { 0.0 },
+            keep_pitch: s.keep_pitch,
+            stretched: false,
+        }
+    }
+
+    /// Whether any modulation envelope or LFO is on (the voice then computes them per sample).
+    pub fn modulated(&self) -> bool {
+        self.filter_env.on()
+            || self.pitch_env.on()
+            || self.pan_env.on()
+            || self.vol_lfo.on()
+            || self.filter_lfo.on()
+            || self.pitch_lfo.on()
+            || self.pan_lfo.on()
+    }
+
+    /// These settings for a pitch-keeping time-stretch of the part `start..end` by `ratio`
+    /// (output / input length) with the transpose rendered in: the part is now the whole
+    /// file, the loop is moved into it and the transpose is not applied again.
+    pub fn stretched(&self, ratio: f64) -> Self {
+        let span = (self.end - self.start).max(SamplerState::MIN_SPAN);
+        let at = |x: f32| ((x - self.start) / span).clamp(0.0, 1.0);
+        Self {
+            start: 0.0,
+            end: 1.0,
+            loop_start: at(self.loop_start),
+            loop_end: at(self.loop_end),
+            rate: 1.0,
+            fade_in: self.fade_in * ratio,
+            fade_out: self.fade_out * ratio,
+            loop_xfade: self.loop_xfade * ratio,
+            stretched: true,
+            ..*self
         }
     }
 }
+
+/// Damping of the sampler filter at full resonance (Q ≈ 18).
+const MIN_DAMPING: f32 = 0.055;
+/// Semitones of the sampler's modulation at amount ±1 (see `SamplerState`).
+pub const ENV_CUTOFF_ST: f32 = 60.0;
+pub const ENV_PITCH_ST: f32 = 24.0;
+pub const LFO_CUTOFF_ST: f32 = 48.0;
+pub const LFO_PITCH_ST: f32 = 12.0;
 
 /// A Synkopa Instruments knob an automation drives (besides release and dynamics).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2377,6 +2633,7 @@ impl Rt {
             &mut self.click[..n],
             &self.timeline.chans,
             &mut self.graph.track_dirty,
+            ctx_bpm,
         );
         self.synths.render(
             n,
