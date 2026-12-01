@@ -8,8 +8,13 @@ import { be } from '../api/backend';
 import type { SampleAnalyzed, SampleInfo } from '../api/types';
 
 /** Most answers kept; the least recently answered go first (a library of 50k files stays well under
- *  ~30 MB of fingerprints). An evicted file is simply asked again when its list loads. */
+ *  ~30 MB of fingerprints). Files of the lists the browser holds are never evicted (see
+ *  `keepInfoFor`): a loaded list is not asked again, and its files would drop out of the filters. */
 export const INFO_CAP = 50_000;
+/** The paths whose answers must stay (asked once per eviction pass, never per file). */
+let keepSet: () => ReadonlySet<string> = () => new Set();
+/** Answers of the paths `keep` returns are kept past INFO_CAP: the browser's loaded lists filter on them. */
+export function keepInfoFor(keep: () => ReadonlySet<string>) { keepSet = keep; }
 const infos = new Map<string, SampleInfo | null>();
 const [version, bump] = createSignal(0, { equals: false });
 const [pending, setPending] = createSignal(0);
@@ -23,7 +28,10 @@ function take(items: SampleAnalyzed[]) {
     infos.set(it.path, it.info ?? null);
     outstanding.delete(it.path);
   }
-  for (const k of infos.keys()) { if (infos.size <= INFO_CAP) break; infos.delete(k); }
+  if (infos.size > INFO_CAP) {
+    const keep = keepSet();
+    for (const k of infos.keys()) { if (infos.size <= INFO_CAP) break; if (!keep.has(k)) infos.delete(k); }
+  }
   setPending(outstanding.size);
   if (items.length) bump(0);
 }
@@ -55,7 +63,7 @@ export async function requestInfo(paths: string[]): Promise<void> {
 }
 
 /** For tests: forget everything. */
-export function resetSampleInfo() { infos.clear(); outstanding.clear(); setPending(0); bump(0); }
+export function resetSampleInfo() { infos.clear(); keepSet = () => new Set(); outstanding.clear(); setPending(0); bump(0); }
 
 /** For tests: how many answers are held. */
 export const infoCount = () => infos.size;

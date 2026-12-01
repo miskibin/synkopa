@@ -12,18 +12,33 @@ const KEY_BASE: Record<string, number> = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b
 /** Words of a name: split at anything but letters, digits and `#`, and where letters meet digits. */
 const words = (s: string): string[] => s.split(/[^\p{L}\p{N}#]+/u).flatMap(w => w.match(/\d+|[^\d]+/g) ?? []).filter(Boolean);
 
+/** Mirrors the engine's `key_word`: the terse markers (`m`, `b`) need a capital note and a small
+ *  marker (`Am`, `Ebm`, `Bb`, never `dB`, `FM`, `AM`, `AB`); a small note needs a spelt-out one
+ *  (`cmin`, `dsharp`, `ebmin`). */
 function keyWord(w: string, next?: string): [number, boolean] | null {
-  const m = /^([a-g])(sharp|flat|#|b(?=$|m$|min$|minor$|maj$|major$))?(m|min|minor|maj|major)?$/i.exec(w);
-  if (!m) return null;
-  const acc = !m[2] ? 0 : /^(sharp|#)$/i.test(m[2]) ? 1 : -1;
-  const q = m[3]?.toLowerCase(), n = next?.toLowerCase();
+  const base = KEY_BASE[w[0]?.toLowerCase() ?? ''];
+  if (base == null) return null;
+  const upper = /[A-G]/.test(w[0]);
+  let it = w.slice(1), acc = 0, terse = false;
+  const lower = it.toLowerCase();
+  const longQ = /^(min|minor|maj|major)$/;
+  if (lower.startsWith('sharp')) { acc = 1; it = it.slice(5); }
+  else if (lower.startsWith('flat')) { acc = -1; it = it.slice(4); }
+  else if (it.startsWith('#')) { acc = 1; it = it.slice(1); }
+  else if (lower.startsWith('b') && longQ.test(lower.slice(1))) { acc = -1; it = it.slice(1); }
+  else if (it.startsWith('b') && /^m?$/.test(it.slice(1))) { acc = -1; terse = true; it = it.slice(1); }
   let minor: boolean;
-  if (q) minor = !q.startsWith('maj');
-  else if (n && /^(minor|min|m)$/.test(n)) minor = true;
-  else if (n && /^(major|maj)$/.test(n)) minor = false;
+  const n = next?.toLowerCase();
+  if (it === 'm') { terse = true; minor = true; }
+  else if (/^(min|minor)$/i.test(it)) minor = true;
+  else if (/^(maj|major)$/i.test(it)) minor = false;
+  else if (it !== '') return null;
+  else if (upper && n && /^(minor|min|m)$/.test(n)) minor = true;
+  else if (upper && n && /^(major|maj)$/.test(n)) minor = false;
   else if (acc) minor = false;
   else return null;
-  return [(((KEY_BASE[m[1].toLowerCase()] + acc) % 12) + 12) % 12, minor];
+  if (terse && !upper) return null;
+  return [(((base + acc) % 12) + 12) % 12, minor];
 }
 
 /** Mirrors the engine's `name_tags`. */

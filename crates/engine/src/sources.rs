@@ -40,6 +40,17 @@ impl Audio {
         Ok(Self::from_stereo(d.data, sr, if mono { 1 } else { 2 }))
     }
 
+    /// The first `seconds` of a file, and the whole file's length in seconds (from its header,
+    /// or counted; the decoded length when neither is known): for looking at a file without
+    /// holding all of it.
+    pub fn load_head(path: &Path, seconds: f64) -> Result<(Self, f64), String> {
+        let d = wave_audio_file::decode_stereo(path, |sr| Some((sr * seconds) as usize)).map_err(|e| e.to_string())?;
+        let sr = d.sample_rate.round() as u32;
+        let total = d.total_frames.map_or(d.frames as f64, |n| (n as f64).max(d.frames as f64)) / d.sample_rate;
+        let mono = d.data.as_chunks::<2>().0.iter().all(|f| f[0] == f[1]);
+        Ok((Self::from_stereo(d.data, sr, if mono { 1 } else { 2 }), total))
+    }
+
     /// Loads a project source by its stored path: a `lib:` path of the sample library (the
     /// standard library is decoded from the program itself, so it is never missing), an
     /// absolute path, or one relative to `base` (the project's folder).

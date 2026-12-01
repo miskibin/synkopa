@@ -132,6 +132,53 @@ describe('KeyBadge update mark', () => {
   });
 });
 
+describe('KeyBadge kept key and files', () => {
+  it('a kept key goes with the song when it is saved (and Saved As), never into a file opened from it', async () => {
+    const ks = await import('../state/keySuggest');
+    const A = await import('../state/actions');
+    const store = await import('../state/store'), edit = await import('../state/edit');
+    const sync = () => syncEngine(mock, store, edit);
+    const keepHere = async () => {
+      const k = (await mock.projectKey()).key!;
+      await mock.applyOps([{ op: 'setKey', key: (k.root + 6) % 12, scale: k.minor ? 2 : 1 }]);
+      await sync();
+      ks.recheckProjectKey(); await breathe(); await new Promise(r => setTimeout(r, 30)); await breathe();
+      expect(ks.keySuggestion()).not.toBeNull();
+      ks.keepCurrentKey();
+      expect(ks.keySuggestion()).toBeNull();
+    };
+    ks.resetKeySuggest();
+    render(() => <KeyBadge />);
+    // keep a key in an unsaved song, then open a file: the file is another song
+    expect(await A.projectNew(true)).toBe(true);
+    await sync();
+    expect(store.S.path).toBeNull();
+    await keepHere();
+    const opened = 'C:\Users\michal\Music\Night drive.synkopa';
+    await A.projectOpen(opened);
+    await sync(); await breathe();
+    expect(store.S.path).toBe(opened);
+    expect(ks.keptKeys()[opened]).toBeUndefined();
+    // keep a key in another unsaved song, then save it: the file keeps it
+    expect(await A.projectNew(true)).toBe(true);
+    await sync();
+    const before = new Set(Object.keys(ks.keptKeys()));
+    await keepHere();
+    const kept = Object.entries(ks.keptKeys()).find(([p]) => !before.has(p))?.[1];
+    expect(kept).toBeDefined();
+    expect(await A.projectSave(false)).toBe(true);
+    const saved = store.S.path!;
+    expect(saved).not.toBeNull();
+    expect(ks.keptKeys()[saved]).toBe(kept);
+    // Save As to a new file: the new file keeps it too
+    await mock.applyOps([{ op: 'setBpm', bpm: 121 }]);
+    await sync();
+    expect(await A.projectSave(true)).toBe(true);
+    expect(store.S.path).not.toBe(saved);
+    expect(ks.keptKeys()[store.S.path!]).toBe(kept);
+  });
+});
+
 describe('KeyBadge scales', () => {
   it('lists the common scales; More scales opens the modes and picks one', async () => {
     await openPicker();

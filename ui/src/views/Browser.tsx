@@ -28,7 +28,7 @@ import { libFileGlyph, libGroupGlyph, type MenuGlyph } from '../ui/menuIcons';
 import { patternItemMenu } from './patternShared';
 import { InstIcon, patternIcon, sampleIcon } from '../ui/instIcons';
 import { PanelBoundary } from '../ui/PanelBoundary';
-import { analysisPending, requestInfo, sampleInfo } from '../state/sampleInfo';
+import { analysisPending, keepInfoFor, requestInfo, sampleInfo } from '../state/sampleInfo';
 import { bpmText, fitsSong, relativeKey, shortKey, songMode } from '../lib/loopFit';
 import { songKey } from '../state/songKey';
 
@@ -88,24 +88,26 @@ function previewSource(s: Source) {
   say(t('d.br.prev', { name: s.name }));
 }
 
-export async function importFiles(paths: string[], at?: { track: number; beat: number }, samples: SampleFile[] = []) {
+/** `fit`: a loop placed on the Playlist plays at the song tempo (the engine stretches what it
+ *  takes for a loop). Only drops from the Library ask for it: a file dragged in from the system
+ *  (a stem, a bounce) lands as it is. */
+export async function importFiles(paths: string[], at?: { track: number; beat: number }, samples: SampleFile[] = [], fit = false) {
   if (!paths.length) return;
   try {
-    // a loop placed on the Playlist plays at the song tempo (the engine stretches what it takes for a loop)
-    const r = await be().importAudio({ paths, track: at?.track, beat: at?.beat, fit: !!at });
+    const r = await be().importAudio({ paths, track: at?.track, beat: at?.beat, fit: fit && !!at });
     if (r.sourceIds.length) for (const f of samples) if (!r.errors.some(e => e.path === f.path)) rememberSample(f);
     if (r.sourceIds.length) setU('cur', { kind: 'audio', ref: r.sourceIds[r.sourceIds.length - 1], clipId: null });
     if (r.clipIds.length) setU('sel', r.clipIds);
     // the failed files are named, not swallowed: everything else imported
-    const fit = r.fitted?.[0];
+    const placed = r.fitted?.[0];
     if (r.errors.length) say(t('d.br.partial', { names: r.errors.map(e => baseName(e.path)).join(', ') }));
-    else if (fit && paths.length === 1) say(t('d.br.fitted', { name: paths.map(p => samples.find(f => f.path === p)?.name?.replace(/\.[^.]+$/, '') ?? baseName(p)).join(', '), from: bpmText(fit.from), to: bpmText(fit.to) }));
+    else if (placed && paths.length === 1) say(t('d.br.fitted', { name: paths.map(p => samples.find(f => f.path === p)?.name?.replace(/\.[^.]+$/, '') ?? baseName(p)).join(', '), from: bpmText(placed.from), to: bpmText(placed.to) }));
     else say(t('d.br.loaded', { names: paths.map(baseName).join(', ') }));
   } catch (err) { say(t('d.br.loadfail', { err: String(err) })); }
 }
 
 /** Import at a client point if it is over the playlist grid. */
-export function importAt(paths: string[], x: number, y: number, alt = false, samples: SampleFile[] = []) {
+export function importAt(paths: string[], x: number, y: number, alt = false, samples: SampleFile[] = [], fit = false) {
   const p = gridPoint(x, y);
   // a MIDI file opens the import dialog (its pattern goes where it was dropped); audio is loaded
   const midi = paths.find(f => /\.midi?$/i.test(f));
@@ -115,7 +117,7 @@ export function importAt(paths: string[], x: number, y: number, alt = false, sam
     if (!paths.length) return;
   }
   if (!p.inside || p.track < 0) return importFiles(paths, undefined, samples);
-  return importFiles(paths, { track: p.track, beat: Math.max(0, snapFloor(p.beat, A.snapUnit(alt))) }, samples);
+  return importFiles(paths, { track: p.track, beat: Math.max(0, snapFloor(p.beat, A.snapUnit(alt))) }, samples, fit);
 }
 
 function Thumb(props: { src: Source }) {
@@ -392,6 +394,8 @@ function setFilter(kind: KindFilter, fits: boolean) {
 const matchCount = (key: string) => (lib.files[key] ?? []).reduce((n, f) => n + (keeps(f) ? 1 : 0), 0);
 /** Every file of the lists loaded so far, by path. */
 const loadedFiles = () => { const m = new Map<string, LibFile>(); for (const fs of Object.values(lib.files)) for (const f of fs ?? []) m.set(f.path, f); return m; };
+// the loaded lists are filtered on their analysis and are not asked again: their answers stay
+keepInfoFor(() => new Set(loadedFiles().keys()));
 /** "Find similar": ranks the analysed files of every list against `f` (all lists are loaded and analysed for it). */
 let similarRequest = 0;
 async function findSimilar(f: LibFile) {
@@ -520,11 +524,11 @@ const dropIndex = (d: { kind: 'before' | 'after'; channel: Channel }) => () => {
  * Channel Rack they become sampler channels (FL) — a row's edge inserts there, its middle replaces
  * the sample (the other files follow it as new channels); elsewhere they go to the Playlist / the project.
  */
-function dropFiles(files: SampleFile[], x: number, y: number, alt: boolean) {
+function dropFiles(files: SampleFile[], x: number, y: number, alt: boolean, fromLibrary = false) {
   const d = fileTarget(x, y);
   const audio = files.filter(f => !/\.midi?$/i.test(f.path));
   // a MIDI file is never a sample: the import dialog handles it (and whatever came with it) as before
-  if (d.kind === 'import' || audio.length < files.length) return void importAt(files.map(f => f.path), x, y, alt, audio);
+  if (d.kind === 'import' || audio.length < files.length) return void importAt(files.map(f => f.path), x, y, alt, audio, fromLibrary);
   if (d.kind === 'replace') {
     const [first, ...rest] = audio;
     void replaceWithFile(d.channel, first).then(() => {
@@ -611,7 +615,7 @@ function FileRow(props: { f: LibFile; k: string; sub: boolean }) {
         e.preventDefault(); setLib('sel', { key: props.k, path: f.path }); listEl?.focus({ preventScroll: true });
         // FL: the press itself plays the sample, from the top every time (a second click never stops it; Esc does)
         startPreview(f);
-        dragGhost(e, f.name, color ?? '#47b8a8', () => {}, (x, y, alt) => dropFiles([f], x, y, alt), sampleOver);
+        dragGhost(e, f.name, color ?? '#47b8a8', () => {}, (x, y, alt) => dropFiles([f], x, y, alt, true), sampleOver);
       }}>
       <span class="fico" style={{ color: color ?? 'var(--fg4)' }}><Glyph g={libFileGlyph(f)} size={11} /></span>
       <span class="ell nm">{f.name.replace(/\.[^.]+$/, '')}</span>

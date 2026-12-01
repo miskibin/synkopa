@@ -53,6 +53,8 @@ import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem
 import { MockUpdates } from './mockUpdates';
 import { MOCK_LV2 } from './mockPlugins';
 import { STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, UNSAFE_PLUGIN, VOL_UNITY } from './types';
+/** engine `sample_info::FIT_MAX_BEATS`: the longest file a drop stretches to the song. */
+const FIT_MAX_BEATS = 64.5;
 import { fromNormalized, lv2Param } from '../lib/pluginParam';
 import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, SAMPLE_ROOT, samplerDefault } from './types';
 import { KEYS_CATALOG } from '../lib/keysCatalog';
@@ -992,15 +994,19 @@ export class MockBackend implements Backend {
         const tr = clamp(a.track + k, 0, this.p.tracks.length - 1), cid = this.p.nextId++;
         // engine `import_audio_fit`: a loop of known tempo, in a song of one tempo, stretched to it
         const info = a.fit ? mockSampleInfo(path, this.libGroups.get(path) ?? '') : null;
-        const song = this.p.bpm, at = info?.kind === 'loop' && info.tempo && !this.p.tempoPoints?.length ? foldTempo(info.tempo.bpm, song) : null;
-        if (info?.tempo && at != null && at / song >= STRETCH_MIN && at / song <= STRETCH_MAX) {
-          const clip = newClip(cid, tr, a.beat, Math.min(dur * at / 60, TOTAL_BEATS - a.beat), 'audio', id);
+        // (sample_info `fit_tempo`: a file longer than any loop is a stem, placed as it is)
+        const loopTempo = info?.kind === 'loop' && info.tempo && info.tempo.beats <= FIT_MAX_BEATS ? info.tempo : null;
+        const song = this.p.bpm, at = loopTempo && !this.p.tempoPoints?.length ? foldTempo(loopTempo.bpm, song) : null;
+        if (loopTempo && at != null && at / song >= STRETCH_MIN && at / song <= STRETCH_MAX) {
+          // a loop cut to whole beats is exactly that long (to 1/64 beat), as the engine places it
+          const beats = dur * at / 60, tidy = Math.round(beats * 64) / 64;
+          const clip = newClip(cid, tr, a.beat, Math.max(1 / 16, Math.min(Math.abs(beats - tidy) < 2e-3 ? tidy : beats, TOTAL_BEATS - a.beat)), 'audio', id);
           clip.stretch = at / song; clip.followTempo = true;
           this.p.clips.push(clip); clipIds.push(cid);
-          fitted.push({ clipId: cid, from: info.tempo.bpm, to: song });
+          fitted.push({ clipId: cid, from: loopTempo.bpm, to: song });
           return;
         }
-        const len = Math.min(dur / this.spb(), 512 - a.beat);
+        const len = Math.max(1 / 16, Math.min(dur / this.spb(), TOTAL_BEATS - a.beat));
         this.p.clips.push(newClip(cid, tr, a.beat, len, 'audio', id)); clipIds.push(cid);
       }
     });
