@@ -390,7 +390,12 @@ describe('dialogs: a failed dialog says so, closes with Esc, and opens again wor
     ['Effect chains', 'e.fxc.search', () => ui.setU('fxChainWin', { insId: 1, x: 100, y: 100 }), () => !document.querySelector('.faildlg')],
     ['Add plugin', 'd.set.search', () => ui.setU('vstPicker', { insId: 1 }), () => !document.querySelector('.faildlg')],
     ['Missing audio', 'd.miss.allFound', () => ui.setU('missingOpen', true), () => !!document.querySelector('.missdlg')],
-    ['Tempo and key analysis', 'd.music.analyzing', () => A.openMusicAnalysis({ clipId: audioClip().id }), () => !!document.querySelector('[data-music-dialog]')],
+    // the first open holds the analysis back, so the dialog renders its "analysing" line (the one
+    // that fails here) however fast the mock answers; the reopen analyses normally
+    ['Tempo and key analysis', 'd.music.analyzing', () => {
+      if (bomb.keys.size) vi.spyOn(mock, 'musicAnalyze').mockImplementationOnce(() => new Promise(() => {}));
+      A.openMusicAnalysis({ clipId: audioClip().id });
+    }, () => !!document.querySelector('[data-music-dialog]')],
     ['Extract stems', 'd.stems.what', async () => (await import('../state/stems')).openStems(audioClip().id), () => !!document.querySelector('[data-stems-dialog]')],
     ['MIDI import', 'd.midi.cancel', () => ui.setU('midiWin', { path: 'C:/Music/Groove.mid' }), () => !!document.querySelector('[data-midi-dialog]')],
   ];

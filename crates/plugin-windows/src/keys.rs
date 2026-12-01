@@ -71,9 +71,44 @@ pub const PIANO_KEYS: [&str; 37] = [
     "BracketRight",
 ];
 
-/// The keys the typing keyboard's *song scale* layout adds (its middle letter row; the
-/// others it shares with the piano layout): played only while that layout is on.
-pub const SCALE_KEYS: [&str; 4] = ["KeyA", "KeyF", "KeyK", "Quote"];
+/// The typing keyboard's *song scale* layout's note keys (`ui/src/state/typingKeys.ts`,
+/// `SCALE_ROWS`): the three letter rows, bottom to top. The piano layout's digits and `=` are not
+/// notes there, so they stay with the plugin.
+pub const SCALE_KEYS: [&str; 33] = [
+    "KeyZ",
+    "KeyX",
+    "KeyC",
+    "KeyV",
+    "KeyB",
+    "KeyN",
+    "KeyM",
+    "Comma",
+    "Period",
+    "Slash",
+    "KeyA",
+    "KeyS",
+    "KeyD",
+    "KeyF",
+    "KeyG",
+    "KeyH",
+    "KeyJ",
+    "KeyK",
+    "KeyL",
+    "Semicolon",
+    "Quote",
+    "KeyQ",
+    "KeyW",
+    "KeyE",
+    "KeyR",
+    "KeyT",
+    "KeyY",
+    "KeyU",
+    "KeyI",
+    "KeyO",
+    "KeyP",
+    "BracketLeft",
+    "BracketRight",
+];
 
 /// Modifier keys held with a key.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -108,7 +143,7 @@ pub fn takes_in(code: &str, mods: Mods, typing: bool, scale: bool) -> bool {
     }
     let plain = !mods.ctrl && !mods.alt;
     // the typing keyboard: piano keys (Shift = full velocity) and the octave keys
-    let piano = PIANO_KEYS.contains(&code) || (scale && SCALE_KEYS.contains(&code));
+    let piano = if scale { SCALE_KEYS.contains(&code) } else { PIANO_KEYS.contains(&code) };
     if typing && plain && (piano || code == "PageUp" || code == "PageDown") {
         return true;
     }
@@ -464,6 +499,9 @@ mod tests {
         assert!(takes_in("KeyA", Mods::NONE, true, true) && takes_in("Quote", Mods::SHIFT, true, true));
         assert!(!takes_in("KeyA", Mods::NONE, false, true), "typing keyboard off: letters go to the plugin");
         assert!(!takes_in("KeyA", Mods::CTRL, true, true), "Ctrl+A is the plugin's");
+        assert!(!takes_in("Digit2", Mods::NONE, true, true), "the piano layout's digits are not notes in the scale layout");
+        assert!(!takes_in("Equal", Mods::NONE, true, true));
+        assert!(takes_in("Digit2", Mods::NONE, true, false), "but they are in the piano layout");
     }
 
     #[test]

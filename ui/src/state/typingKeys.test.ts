@@ -123,3 +123,16 @@ describe('song scale layout', () => {
     expect(pluginTyping.length).toBeGreaterThan(0);
   });
 });
+
+describe('review: the top octaves and plugin windows', () => {
+  it('high octaves stay in the scale (an octave down past MIDI 127, never clamped to B)', async () => {
+    songKeyNow = { root: 5, scale: 1, from: 'set' }; // F major
+    const m = await boot({ on: true, base: 96, layout: 'scale' });
+    const fMajor = new Set([5, 7, 9, 10, 0, 2, 4]);
+    for (const c of ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'BracketRight', 'KeyA', 'Quote']) {
+      const k = m.keyFor(c)!;
+      expect(k).toBeLessThanOrEqual(127);
+      expect(fMajor.has(k % 12), `${c} → ${k}`).toBe(true);
+    }
+  });
+});

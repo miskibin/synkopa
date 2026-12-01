@@ -68,10 +68,16 @@ export function keyFor(code: string): number | null {
   const sc = typingScale(), st = steps(sc.scale), n = st.length;
   // row r starts at the root r octaves up; along the row the scale climbs degree by degree
   const d = pos[0] * n + pos[1];
-  return Math.min(127, typingBase() + sc.root + 12 * Math.floor(d / n) + st[d % n]);
+  let k = typingBase() + sc.root + 12 * Math.floor(d / n) + st[d % n];
+  // past the top of MIDI an octave down, never a clamp to 127 (B, likely outside the scale)
+  while (k > 127) k -= 12;
+  return k;
 }
+/** The notes the bottom and top rows start on, for the toolbar's tooltip and label. */
+export const typingZ = () => keyFor('KeyZ') ?? typingBase();
+export const typingQ = () => keyFor('KeyQ') ?? typingBase() + 12;
 /** "the song scale (A minor)" / "C major (no song key yet)" for the status line. */
-const scaleText = () => { const sc = typingScale(); return sc.known ? keyName(sc) : t('b.tk.noKey'); };
+export const scaleText = () => { const sc = typingScale(); return sc.known ? keyName(sc) : t('b.tk.noKey'); };
 const held = new Map<string, { ch: Id; key: number }>();
 const syncHeld = () => setHeld([...held.values()].map(h => h.key));
 
