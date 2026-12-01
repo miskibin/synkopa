@@ -72,7 +72,7 @@ To measure what a musician actually waits for on desktop, [`perf/realworld/bench
 
 ## Install
 
-Download installers and packages from the [latest release](https://github.com/miskibin/synkopa/releases/latest):
+Download installers and packages from the [latest release](https://github.com/miskibin/synkopa/releases/latest) ([code signing policy](CODE_SIGNING_POLICY.md)):
 
 | Platform | Package | Audio & plugins | Notes |
 | --- | --- | --- | --- |

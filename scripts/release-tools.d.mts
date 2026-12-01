@@ -6,6 +6,10 @@ export function platformOf(name: string): string | null;
 export function channelOf(name: string, opts: { split: boolean; app?: boolean }): string;
 export function hasUpdaterCopies(assetNames: string[]): boolean;
 export function rewriteManifest(manifest: any, assetNames: string[]): any;
+export function withWindowsInstaller(
+  manifest: any,
+  installer: { version: string; notes: string; pubDate: string; url: string; signature: string },
+): any;
 export function snapshot(date: string, repo: any, releases: any[]): any;
 export function totals(releases: any[]): Record<string, { total: number; platforms: Record<string, number> }>;
 export function mergeHistory(history: any, snap: any): any;
