@@ -984,6 +984,10 @@ pub(super) fn resolve_target(p: &Project, t: &AutoTarget) -> Option<TargetRt> {
             p.find_fx(*fx_id).filter(|(_, f)| f.kind == FxKind::Plugin)?;
             TargetRt::PluginParam { fx: *fx_id, param_id: *param_id }
         }
+        AutoTarget::PluginInst { chan_id, param_id } => {
+            p.channel(*chan_id)?.plugin()?;
+            TargetRt::PluginInstParam { chan: *chan_id, param_id: *param_id }
+        }
         // the clip id for now: `build_timeline` turns it into the clip's index once sorted
         AutoTarget::ClipGain { id } => TargetRt::ClipGain(p.clips.iter().find(|c| c.id == *id && c.kind == ClipKind::Audio)?.id as usize),
         AutoTarget::ClipPan { id } => TargetRt::ClipPan(p.clips.iter().find(|c| c.id == *id && c.kind == ClipKind::Audio)?.id as usize),

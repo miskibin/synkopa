@@ -313,6 +313,12 @@ export class MockBackend implements Backend {
         if (fx?.type !== 'plugin' || !(await this.pluginParams(fxId).catch(() => [])).some(q => q.id === paramId))
           throw new Error(`${ERR_INVALID_TARGET} effect ${fxId} has no plugin parameter ${paramId} to automate`);
       }
+      if (op.op === 'putAutomation' && op.automation.target.kind === 'pluginInst') {
+        const { chanId, paramId } = op.automation.target;
+        const ch = this.p.channels?.find(c => c.id === chanId);
+        if (ch?.kind !== 'plugin' || !(await this.pluginParams(chanId).catch(() => [])).some(q => q.id === paramId))
+          throw new Error(`${ERR_INVALID_TARGET} channel ${chanId} has no plugin parameter ${paramId} to automate`);
+      }
     }
     const prev = this.p;
     if (opts?.ifRevision != null && opts.ifRevision !== this.revision) throw new Error(`${ERR_REVISION_CONFLICT} project changed`);

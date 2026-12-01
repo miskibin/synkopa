@@ -1351,6 +1351,14 @@ pub enum AutoTarget {
         fx_id: Id,
         param_id: u32,
     },
+    /// A parameter of the plugin instrument a Channel Rack channel hosts (kind `plugin`):
+    /// `param_id` as for [`AutoTarget::Plugin`], the value normalized 0..1. It addresses the
+    /// channel's current plugin, so replacing the plugin (another class) or removing the
+    /// channel drops the automations and MIDI bindings of it (`ops`).
+    PluginInst {
+        chan_id: Id,
+        param_id: u32,
+    },
     /// An audio clip's own gain (−24..+12 dB) and pan.
     ClipGain {
         id: Id,

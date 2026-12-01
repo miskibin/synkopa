@@ -527,6 +527,40 @@ pub fn cases() -> Vec<Case> {
     ));
     c.push(("main", "removeChannel drops the channel and its notes", vec![Op::RemoveChannel { id: 30 }]));
     c.push(("main", "removeChannel refuses an unknown channel", vec![Op::RemoveChannel { id: 99 }]));
+    // base "serum": a plugin instrument with an automated parameter, a clip playing it and a
+    // MIDI binding on another (the class ids are the mock's installed Serum and Vital)
+    let serum = |cid: &str, state: Option<&str>| {
+        let mut ch = serum_channel();
+        if let ChannelSrc::Plugin { plugin } = &mut ch.src {
+            plugin.cid = cid.into();
+            plugin.state = state.map(Into::into);
+        }
+        ch
+    };
+    c.push((
+        "serum",
+        "putAutomation drives a plugin instrument's parameter",
+        vec![Op::PutAutomation {
+            automation: Automation {
+                id: 61,
+                name: "Serum · Tone".into(),
+                color: "#e0a44a".into(),
+                target: AutoTarget::PluginInst { chan_id: 60, param_id: 4 },
+                points: vec![AutoPoint::at(0.0, 0.1), AutoPoint::at(4.0, 0.6)],
+            },
+        }],
+    ));
+    c.push((
+        "serum",
+        "putChannel with a new state of the same plugin keeps its parameter automation",
+        vec![Op::PutChannel { channel: serum(SERUM_CID, Some("c3RhdGU=")), index: None }],
+    ));
+    c.push((
+        "serum",
+        "putChannel with another plugin drops the old plugin's automations and bindings",
+        vec![Op::PutChannel { channel: serum("0000000000000000000000002eb861b1", None), index: None }],
+    ));
+    c.push(("serum", "removeChannel drops its plugin's automations and bindings", vec![Op::RemoveChannel { id: 60 }]));
 
     // ---- sources and their dependents
     c.push((

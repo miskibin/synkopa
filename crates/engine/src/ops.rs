@@ -711,6 +711,14 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             bump(p, c.id);
             match p.channels.iter().position(|x| x.id == c.id) {
                 Some(i) => {
+                    // another plugin (or no plugin) in the channel: parameter ids mean nothing to
+                    // it, so what drove the old plugin's parameters goes
+                    let replaced = p.channels[i]
+                        .plugin()
+                        .is_some_and(|old| !c.plugin().is_some_and(|new| new.format == old.format && new.cid == old.cid));
+                    if replaced {
+                        drop_plugin_inst_targets(p, c.id);
+                    }
                     let x = &p.channels[i];
                     // knobs and mute/solo take the fast path; what a note plays or where it goes rebuilds
                     // a synth's sound (its parameters) takes the fast path too
@@ -752,6 +760,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 pt.notes.retain(|n| n.ch != *id);
                 pt.channel_loops.remove(id);
             }
+            drop_plugin_inst_targets(p, *id);
             d.timeline = true;
         }
         Op::PutSource { source } => {
@@ -1503,6 +1512,19 @@ fn validate_maps(m: &crate::model::WarpMaps) -> Result<(), OpError> {
         }
     }
     Ok(())
+}
+
+/// Removes what addresses the plugin instrument of channel `chan` by parameter id (its
+/// automations with their clips, its MIDI bindings): the channel left, or now hosts another
+/// plugin, whose parameter ids mean something else.
+fn drop_plugin_inst_targets(p: &mut Project, chan: Id) {
+    let hit = |t: &AutoTarget| matches!(t, AutoTarget::PluginInst { chan_id, .. } if *chan_id == chan);
+    let gone: Vec<Id> = p.automations.iter().filter(|a| hit(&a.target)).map(|a| a.id).collect();
+    if !gone.is_empty() {
+        p.automations.retain(|a| !gone.contains(&a.id));
+        p.clips.retain(|c| !(c.kind == ClipKind::Auto && gone.contains(&c.source)));
+    }
+    p.cc_maps.retain(|m| !hit(&m.target));
 }
 
 /// Applies a batch atomically: all ops or none.

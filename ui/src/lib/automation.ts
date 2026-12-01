@@ -31,6 +31,11 @@ export function parseBandParam(param: string): { i: number; k: 'f' | 'g' | 'q' }
 }
 export const BAND_RANGE = { f: [20, 20000, true], g: [-30, 30, false], q: [0.1, 18, true] } as const;
 
+/** A hosted plugin's parameter (an effect's, or a plugin instrument's): its value lives in the plugin, not the project. */
+export const isPluginTarget = (t: AutoTarget): t is Extract<AutoTarget, { kind: 'plugin' | 'pluginInst' }> => t.kind === 'plugin' || t.kind === 'pluginInst';
+/** The id `pluginParams` / `pluginSetParam` take for a plugin target: the effect's, or the instrument channel's. */
+export const pluginHostId = (t: Extract<AutoTarget, { kind: 'plugin' | 'pluginInst' }>): Id => (t.kind === 'plugin' ? t.fxId : t.chanId);
+
 export function targetKey(t: AutoTarget): string {
   switch (t.kind) {
     case 'fx': return 'fx:' + t.fxId + ':' + t.param;
@@ -44,6 +49,7 @@ export function targetKey(t: AutoTarget): string {
     case 'keys': return 'ky:' + t.chanId + ':' + t.param;
     case 'musicBox': return 'mb:' + t.chanId + ':' + t.param;
     case 'plugin': return 'pl:' + t.fxId + ':' + t.paramId;
+    case 'pluginInst': return 'pi:' + t.chanId + ':' + t.paramId;
     case 'clipGain': return 'cg:' + t.id;
     case 'clipPan': return 'cpn:' + t.id;
   }
@@ -74,7 +80,7 @@ function fxOf(p: Project, id: Id) {
 export function normalize(p: Project, cat: Catalog | null, t: AutoTarget, x: number): number {
   switch (t.kind) {
     case 'mix': case 'insertVol': case 'trackVol': case 'chanVol': return c01(x);
-    case 'plugin': return c01(x);
+    case 'plugin': case 'pluginInst': return c01(x);
     case 'insertPan': case 'chanPan': case 'clipPan': return c01((x + 1) / 2);
     case 'clipGain': return lin(x, CLIP_GAIN_DB.min, CLIP_GAIN_DB.max);
     case 'keys': return keysNorm(t.param, x);
@@ -99,7 +105,7 @@ export function denormalize(p: Project, cat: Catalog | null, t: AutoTarget, v: n
   v = c01(v);
   switch (t.kind) {
     case 'mix': case 'insertVol': case 'trackVol': case 'chanVol': return v;
-    case 'plugin': return v;
+    case 'plugin': case 'pluginInst': return v;
     case 'insertPan': case 'chanPan': case 'clipPan': return v * 2 - 1;
     case 'clipGain': return unlin(v, CLIP_GAIN_DB.min, CLIP_GAIN_DB.max);
     case 'keys': return keysDenorm(t.param, v);
@@ -124,7 +130,7 @@ export function denormalize(p: Project, cat: Catalog | null, t: AutoTarget, v: n
 /** The control's current (static) value in its own unit, or null if the target is gone. */
 export function readTarget(p: Project, t: AutoTarget): number | null {
   switch (t.kind) {
-    case 'plugin': return null; // lives in the plugin, not the project; the fx window passes it
+    case 'plugin': case 'pluginInst': return null; // lives in the plugin, not the project; the fx window passes it
     case 'mix': return fxOf(p, t.fxId)?.f.mix ?? (fxOf(p, t.fxId) ? 1 : null);
     case 'insertVol': return p.inserts.find(m => m.id === t.id)?.vol ?? null;
     case 'insertPan': return p.inserts.find(m => m.id === t.id)?.pan ?? null;
@@ -169,7 +175,7 @@ export function writeTargetOps(p: Project, t: AutoTarget, x: number): Op[] | nul
     return ff && n ? [{ op: 'putFx', insertId: ff.m.id, fx: n }] : null;
   };
   switch (t.kind) {
-    case 'plugin': return null;
+    case 'plugin': case 'pluginInst': return null;
     case 'mix': return fx(t.fxId, f => ({ ...f, mix: x }));
     case 'insertVol': return insert(t.id, { vol: x });
     case 'insertPan': return insert(t.id, { pan: x });
@@ -350,7 +356,7 @@ export function homeTrack(p: Project, target: AutoTarget): number | null {
     case 'trackVol': { const i = p.tracks.findIndex(t => t.id === target.id); return i >= 0 ? i : null; }
     case 'clipGain': case 'clipPan': return clipOf(p, target.id)?.track ?? null;
     case 'chanVol': case 'chanPan': return playing(target.id);
-    case 'synth': case 'keys': case 'musicBox': return playing(target.chanId);
+    case 'synth': case 'keys': case 'musicBox': case 'pluginInst': return playing(target.chanId);
   }
 }
 
@@ -390,7 +396,7 @@ export function placeAutomation(p: Project, home: number | null, start: number, 
  * `recording`: a take is being recorded, so no lane is inserted above another ([`placeAutomation`]).
  */
 export function createAutomationOps(p: Project, cat: Catalog | null, target: AutoTarget, name: string, color: string, start: number, len: number, alloc: () => Id, current?: number, recording = false): { ops: Op[]; clipId: Id; autoId: Id; track: number; inserted?: Id } {
-  const cur = target.kind === 'plugin'
+  const cur = isPluginTarget(target)
     ? current ?? 0
     : readTarget(p, target) ?? (target.kind === 'synth' && cat ? synthDef(p, cat, target)?.def : undefined) ?? 0;
   const v = normalize(p, cat, target, cur);
@@ -426,6 +432,10 @@ export function targetLabel(p: Project, cat: Catalog | null, t: AutoTarget, para
       const ff = fxOf(p, t.fxId);
       const pn = paramLabel ?? tl('a.au.pluginParam', { id: String(t.paramId) });
       return ff ? tName(ff.m.name) + ' · ' + pn : pn;
+    }
+    case 'pluginInst': {
+      const pn = paramLabel ?? tl('a.au.pluginParam', { id: String(t.paramId) });
+      return (chanOf(p, t.chanId)?.name ?? '?') + ' · ' + pn;
     }
     case 'insertVol': return insName(t.id) + ' · ' + tl('a.au.vol');
     case 'insertPan': return insName(t.id) + ' · ' + tl('a.au.pan');
@@ -466,7 +476,7 @@ export function autoValueText(p: Project, cat: Catalog | null, t: AutoTarget, v:
     case 'synth': { const d = cat && synthDef(p, cat, t); return d ? pFmt(d, x) : Math.round(v * 100) + '%'; }
     case 'keys': return keysText(t.param, x);
     case 'musicBox': return t.param === 'release' ? Math.round(x) + ' ms' : Math.round(x) + '%'; // release ms, the rest percent (MB_RELEASE, MB_*)
-    case 'plugin': return Math.round(x * 100) + '%';
+    case 'plugin': case 'pluginInst': return Math.round(x * 100) + '%';
     case 'fx': {
       const b = parseBandParam(t.param);
       if (b) return b.k === 'f' ? hzText(x) : b.k === 'g' ? dbText(x) : 'Q ' + x.toFixed(2);

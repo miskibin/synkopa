@@ -75,8 +75,9 @@ pub trait PluginFactory: Send + Sync {
     fn state(&self, _fx_id: Id) -> Option<String> {
         None
     }
-    /// Whether hosted plugin `fx_id` currently lists parameter `param_id`.
-    /// Automation targets (`AutoTarget::Plugin`) are validated against this at
+    /// Whether hosted plugin `fx_id` (an effect, or a plugin instrument's channel) currently
+    /// lists parameter `param_id`. Automation targets (`AutoTarget::Plugin`,
+    /// `AutoTarget::PluginInst`) are validated against this at
     /// `apply` time, so a stale or unknown id is an error, not a dead envelope.
     fn has_plugin_param(&self, _fx_id: Id, _param_id: u32) -> bool {
         false
@@ -977,6 +978,14 @@ impl Engine {
                     if !in_project || !self.factory.has_plugin_param(*fx_id, *param_id) {
                         return Err(EngineError::Msg(format!(
                             "{ERR_INVALID_TARGET} effect {fx_id} has no plugin parameter {param_id} to automate"
+                        )));
+                    }
+                }
+                if let AutoTarget::PluginInst { chan_id, param_id } = &automation.target {
+                    let in_project = c.project.channel(*chan_id).is_some_and(|ch| ch.plugin().is_some());
+                    if !in_project || !self.factory.has_plugin_param(*chan_id, *param_id) {
+                        return Err(EngineError::Msg(format!(
+                            "{ERR_INVALID_TARGET} channel {chan_id} has no plugin parameter {param_id} to automate"
                         )));
                     }
                 }

@@ -1,7 +1,7 @@
 import { be } from '../api/backend';
 import type { AutoTarget, MidiMap } from '../api/types';
 import { createSignal } from '../lib/reactive';
-import { normalize, readTarget, targetKey } from '../lib/automation';
+import { isPluginTarget, normalize, pluginHostId, readTarget, targetKey } from '../lib/automation';
 import { S } from './store';
 
 export type ArmedCcLearn = { target: AutoTarget; label: string; anchor?: number };
@@ -49,10 +49,10 @@ function armBinding(m: MidiMap, projRev: number) {
     if (Number.isFinite(anchor)) void be().armMidiCc(m.cc, clamp01(anchor), projRev);
     return;
   }
-  if (m.target.kind !== 'plugin') return;
+  if (!isPluginTarget(m.target)) return;
   const t = m.target;
   void be()
-    .pluginParams(t.fxId)
+    .pluginParams(pluginHostId(t))
     .then(ps => {
       const p = ps.find(q => q.id === t.paramId);
       if (!p || !Number.isFinite(p.value)) return;
