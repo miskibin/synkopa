@@ -384,7 +384,7 @@ export function Playlist() {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip();
     g.fillStyle = T.grid; g.fillRect(r.x, r.y, r.w, r.h);
-    drawGrid(g, { ...at(v, t, r), orgX: t.x, orgY: t.y }, rawOf(S.project), rec);
+    drawGrid(g, { ...at(v, t, r), orgX: t.x, orgY: t.y, dpr }, rawOf(S.project), rec);
     g.restore();
   };
   /**

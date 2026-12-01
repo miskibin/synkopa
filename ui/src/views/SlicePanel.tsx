@@ -15,7 +15,7 @@ import { noteName } from '../lib/pitch';
 import { addSlice, dumpNotes, EQUAL_COUNTS, equalSlices, moveSlice, onsetsFrom, pickSlices, removeSlice, sliceAt, type Onset } from '../lib/slicer';
 import { commit, Gesture } from '../state/edit';
 import { audition, chanOp, curPat, openRoll, putNotes } from '../state/pattern';
-import { getPeaks, peakRange, peaksVersion } from '../state/peaks';
+import { getPeaks, peaksVersion, waveRange } from '../state/peaks';
 import { S } from '../state/store';
 import { say } from '../state/ui';
 import { track } from '../ui/drag';
@@ -160,13 +160,15 @@ function SliceWave(props: { channel: () => SampleChannel; source: () => Source |
     const top = 16, mid = top + (h - top) / 2, amp = (h - top) / 2 * 0.92;
     g.fillStyle = T.vizGrid2; g.fillRect(0, Math.floor(mid), w, 1);
     const peaks = src && getPeaks(src.id, false, false);
-    if (peaks) {
-      const bins = peaks.length / 2;
+    if (src && peaks) {
+      // one column per device pixel, from detail of the samples when the overview is too coarse
+      const bins = peaks.length / 2, cols = Math.max(1, Math.round(w * dpr));
+      const wave = waveRange(src.id, false, false, peaks, bins / cols);
       g.fillStyle = color; g.beginPath();
-      for (let x = 0; x < w; x++) {
-        const [mn, mx] = peakRange(peaks, Math.floor(x / w * bins), Math.floor((x + 1) / w * bins));
+      for (let k = 0; k < cols; k++) {
+        const [mn, mx] = wave(k / cols * bins, (k + 1) / cols * bins);
         const y1 = mid - clamp(mx, 0, 1) * amp, y2 = mid - clamp(mn, -1, 0) * amp;
-        g.rect(x, y1, 1, Math.max(0.6, y2 - y1));
+        g.rect(k / dpr, y1, 1 / dpr, Math.max(0.6, y2 - y1));
       }
       g.fill();
     }

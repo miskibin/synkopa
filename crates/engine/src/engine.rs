@@ -1544,11 +1544,11 @@ impl Engine {
         Some(crate::slices::onsets(&audio))
     }
 
-    /// [min,max] pairs in exactly `bins` columns, from the samples (the sampler's waveform: a
-    /// short sample drawn sharp, not from the 100/s overview). Computed after the lock is let go.
-    pub fn source_wave(&self, id: Id, norm: bool, rev: bool, bins: usize) -> Option<Vec<f32>> {
+    /// Waveform detail of a source finer than its 100/s overview (`Audio::wave_tile`): one tile
+    /// of [min,max] pairs at `level`. Computed after the lock is let go.
+    pub fn source_wave_tile(&self, id: Id, norm: bool, rev: bool, level: u32, tile: usize) -> Option<Vec<f32>> {
         let a = self.core.lock().sources.variant(id, norm, rev)?;
-        Some(a.wave(bins))
+        Some(a.wave_tile(level, tile))
     }
 
     /// [min,max] pairs at 100/s for drawing.

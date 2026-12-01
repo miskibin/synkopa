@@ -9,7 +9,7 @@ import { t } from '../lib/i18n';
 import { rackSampleDrop } from '../lib/rack';
 import { snapFloor } from '../lib/snap';
 import * as A from '../state/actions';
-import { getPeaks, peakRange, peaksVersion } from '../state/peaks';
+import { getPeaks, peaksVersion, waveRange } from '../state/peaks';
 import { S } from '../state/store';
 import { barOf } from '../lib/pattern';
 import { openMenu, say, setU, U, type MenuItem } from '../state/ui';
@@ -128,12 +128,13 @@ function Thumb(props: { src: Source }) {
     const W = cv.clientWidth || 180, H = 14, dpr = window.devicePixelRatio || 1;
     fitCanvas(cv, W, H);
     const g = cv.getContext('2d')!; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-    const bins = pk.length / 2, mid = H / 2;
+    // one column per device pixel: a one-shot's few dozen overview columns would be a staircase
+    const bins = pk.length / 2, mid = H / 2, cols = Math.max(1, Math.round(W * dpr));
+    const wave = waveRange(props.src.id, false, false, pk, bins / cols);
     g.globalAlpha = 0.7; g.fillStyle = props.src.color; g.beginPath();
-    for (let x = 0; x < W; x++) {
-      const a = Math.floor(x / W * bins), b = Math.max(a + 1, Math.floor((x + 1) / W * bins));
-      const [mn, mx] = peakRange(pk, a, b);
-      g.rect(x, mid - mx * mid, 1, Math.max(0.6, (mx - mn) * mid));
+    for (let k = 0; k < cols; k++) {
+      const [mn, mx] = wave(k / cols * bins, (k + 1) / cols * bins);
+      g.rect(k / dpr, mid - mx * mid, 1 / dpr, Math.max(0.6, (mx - mn) * mid));
     }
     g.fill();
   });

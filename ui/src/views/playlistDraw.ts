@@ -14,7 +14,7 @@ import { clamp, dbg, mod } from '../lib/format';
 import { t } from '../lib/i18n';
 import { snapRes } from '../lib/snap';
 import { barLines, compiledSig, isBarStart, type SigPoint } from '../lib/signatures';
-import { getClipPeaks, getPeaks, peakRange } from '../state/peaks';
+import { clipWave, getClipPeaks, getPeaks, peakRange, waveRange } from '../state/peaks';
 import { prefs } from '../state/prefs';
 import { drawGlyph, guessIcon, patternIcon, sampleIcon, trackIcon } from '../ui/instIcons';
 
@@ -45,6 +45,8 @@ export interface View {
   /** arrangement version (`arrVersion`): the lookup tables of `drawGrid` are kept while it holds
    *  (the grid is drawn in several strips per frame when it scrolls) */
   ver?: number;
+  /** device pixels per CSS pixel of the canvas: waveforms draw one column per device pixel */
+  dpr?: number;
 }
 
 interface Lookups { ver: number; pats: Map<Id, Pattern>; chans: Map<Id, Channel>; sigs: Map<Id, string>; srcs: Map<Id, Source>; autos: Map<Id, Automation>; comps: Map<Id, Comp>; patIcons: Map<number, string | null> }
@@ -190,15 +192,16 @@ export function drawGrid(g: CanvasRenderingContext2D, v: View, p: Project, rec: 
 /** Waveform of `take` between timeline px `xa`..`xb`, centred on `mid`. */
 function takeWave(g: CanvasRenderingContext2D, v: View, clip: Clip, t: Take, xa: number, xb: number, mid: number, half: number, gain: number) {
   const pk = getPeaks(t.ref); if (!pk) { g.fillRect(xa, mid, xb - xa, 1); return; }
-  const rate = 100 * v.spb, src = (x: number) => (toComp(clip, x / v.bw) - t.start + t.offset) * rate;
+  const dpr = v.dpr ?? 1, w = 1 / dpr, rate = 100 * v.spb, src = (x: number) => (toComp(clip, x / v.bw) - t.start + t.offset) * rate;
+  const wave = waveRange(t.ref, false, false, pk, rate / v.bw / dpr), n = pk.length / 2;
   g.beginPath();
-  for (let x = Math.floor(xa); x < xb; x++) {
-    const i0 = Math.floor(src(x)), i1 = Math.floor(src(x + 1));
-    if (i0 * 2 >= pk.length) break;
-    if (i1 < 0) continue;
-    const [mn, mx] = peakRange(pk, i0, i1);
+  for (let k = Math.floor(xa * dpr), ke = Math.ceil(xb * dpr); k < ke; k++) {
+    const x = k / dpr, c0 = src(x), c1 = src(x + w);
+    if (c0 >= n) break;
+    if (c1 < 0) continue;
+    const [mn, mx] = wave(c0, c1);
     const ya = mid - clamp(mx * gain, 0, 1) * half, yb = mid - clamp(mn * gain, -1, 0) * half;
-    g.rect(x, ya, 1, Math.max(0.6, yb - ya));
+    g.rect(x, ya, w, Math.max(0.6, yb - ya));
   }
   g.fill();
 }
@@ -502,23 +505,18 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
         return n ? pAt + (t - pTo) * (n.at - pAt) / (n.to - pTo) : pAt + (t - pTo) * (endAt - pAt) / (endTo - pTo);
       };
     }
-    if (pk) {
+    // one column per device pixel, on the device grid, from the finest peaks the zoom needs
+    const dpr = v.dpr ?? 1, wave = clipWave(c, rate / v.bw / dpr);
+    if (pk && wave) {
       g.fillStyle = ink; g.beginPath();
-      const xs = Math.floor(vis0 - cx), xe = Math.ceil(vis1 - cx);
-      for (let x = Math.max(0, xs); x < xe; x++) {
-        let i0: number, i1: number;
-        if (warping) {
-          const t0 = (c.offset + x / v.bw) * v.spb, t1 = (c.offset + (x + 1) / v.bw) * v.spb;
-          i0 = Math.floor(fromAt(t0) * 100);
-          i1 = Math.floor(fromAt(t1) * 100);
-        } else {
-          i0 = Math.floor((c.offset + x / v.bw) * rate);
-          i1 = Math.floor((c.offset + (x + 1) / v.bw) * rate);
-        }
-        if (i0 * 2 >= pk.length) break;
-        const [mn, mx] = peakRange(pk, i0, Math.max(i0 + 1, i1));
-        const ya = mid - clamp(mx * gain, 0, 1) * bh / 2 * 0.92, yb = mid - clamp(mn * gain, -1, 0) * bh / 2 * 0.92;
-        g.rect(cx + x, ya, 1, Math.max(0.6, yb - ya));
+      const n = pk.length / 2, half = bh / 2 * 0.92, w = 1 / dpr;
+      const at = (x: number) => warping ? fromAt((c.offset + (x - cx) / v.bw) * v.spb) * 100 : (c.offset + (x - cx) / v.bw) * rate;
+      for (let k = Math.floor(vis0 * dpr), ke = Math.ceil(vis1 * dpr); k < ke; k++) {
+        const x = k / dpr, c0 = at(Math.max(x, cx));
+        if (c0 >= n) break;
+        const [mn, mx] = wave(c0, at(x + w));
+        const ya = mid - clamp(mx * gain, 0, 1) * half, yb = mid - clamp(mn * gain, -1, 0) * half;
+        g.rect(x, ya, w, Math.max(0.6, yb - ya));
       }
       g.fill();
     } else { g.fillStyle = mix(color, 30, T.clipBase); g.fillRect(cx, mid, cw, 1); }
