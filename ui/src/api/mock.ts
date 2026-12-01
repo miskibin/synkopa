@@ -56,7 +56,7 @@ import { STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, UNSAFE_PLUGIN, VOL_UNITY } from 
 /** engine `sample_info::FIT_MAX_BEATS`: the longest file a drop stretches to the song. */
 const FIT_MAX_BEATS = 64.5;
 import { fromNormalized, lv2Param } from '../lib/pluginParam';
-import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, SAMPLE_ROOT, samplerDefault } from './types';
+import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, SAMPLE_ROOT, samplerDefault, tuneActive } from './types';
 import { KEYS_CATALOG } from '../lib/keysCatalog';
 import { newSynthChannel } from '../lib/synth';
 import { routeNewChannels } from '../lib/mixer';
@@ -1929,7 +1929,12 @@ export class MockBackend implements Backend {
     const t0 = secs(c.start), t1 = secs(c.start + c.len);
     const stretch = c.stretch ?? 1, resample = !!c.resample, rate = resample ? 1 / stretch : 1;
     const long = (s: number) => s * rate * 1000 > 5000;
-    const render = (stretch !== 1 && !resample) || (c.pitch ?? 0) !== 0 || (!!c.warp?.length && !resample) || !!c.tune || long(c.fadeIn) || long(c.fadeOut);
+    // the clip's gain and pan are the channel's; gain past the fader's top (+6 dB) goes into a render
+    const top = 20 * Math.log10(2), gain = Number.isFinite(c.gain) ? c.gain : 0;
+    const vol = Math.min(1, Math.max(0, Math.cbrt(10 ** (Math.min(gain, top) / 20) / 2)));
+    const pan = Number.isFinite(c.pan) ? Math.min(1, Math.max(-1, c.pan)) : 0;
+    const render = (stretch !== 1 && !resample) || (c.pitch ?? 0) !== 0 || (!!c.warp?.length && !resample) || tuneActive(c.tune)
+      || long(c.fadeIn) || long(c.fadeOut) || gain > top;
     const name = src.name + ' (clip)';
     const sampler = samplerDefault();
     if (render) {
@@ -1941,7 +1946,7 @@ export class MockBackend implements Backend {
       this.redoStack = [];
       this.changed();
       this.importBase = { rev: this.revision, p: this.importBase && this.importBase.rev + 1 === this.revision ? this.importBase.p : prev };
-      return { sourceId, sampler, root: c.root ?? SAMPLE_ROOT, name, color: src.color, rendered: true };
+      return { sourceId, sampler, root: c.root ?? SAMPLE_ROOT, name, color: src.color, rendered: true, vol, pan };
     }
     const dur = Math.max(meta.dur, 1e-9);
     let a = Math.min(1, Math.max(0, t0 * rate / dur)), b = Math.min(1, Math.max(0, t1 * rate / dur));
@@ -1950,7 +1955,7 @@ export class MockBackend implements Backend {
     const semis = Math.max(-24, Math.min(24, 12 * Math.log2(rate))), semi = Math.round(semis);
     Object.assign(sampler, { start: a, end: b, reverse: c.rev, norm: c.norm, semi, fine: (semis - semi) * 100,
       fadeInMs: c.fadeIn * rate * 1000, fadeOutMs: c.fadeOut * rate * 1000 });
-    return { sourceId: src.id, sampler, root: c.root ?? SAMPLE_ROOT, name, color: src.color, rendered: false };
+    return { sourceId: src.id, sampler, root: c.root ?? SAMPLE_ROOT, name, color: src.color, rendered: false, vol, pan };
   }
   /** engine.rs `export_in_place`: one audio clip over the selection's span on a new track below it, routed to the master.
    *  The engine's clip also carries the effect tail past the span; the mock renders no effects, so it has none. */

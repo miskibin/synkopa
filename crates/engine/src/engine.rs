@@ -223,6 +223,8 @@ pub enum RenderTail {
     /// Let effects and releases ring out after `to` until the output has stayed below
     /// [`DECAY_FLOOR`] for [`decay_hold_s`] (a delay's silent gap between echoes is not the end),
     /// at most `max` seconds; the result ends on the last audible frame, never before `to`.
+    /// The render may run up to [`decay_hold_s`] past `max` only to hear that silence (none of
+    /// it is kept); a tail still sounding at `max` is cut there and reported as limited.
     Decay {
         max: f64,
     },
@@ -446,9 +448,9 @@ pub(crate) struct Core {
     sent_params: HashMap<Id, (Option<ParamBlock>, f32)>,
     /// Warp maps the audio thread has, by effect id (a change is sent as `Cmd::FxData`).
     sent_maps: HashMap<Id, crate::model::WarpMaps>,
-    /// Audio clip id → the audio (and read rate) the live timeline last sent plays, to
+    /// Audio clip id → the audio (read rate, source) the live timeline last sent plays, to
     /// crossfade a clip whose audio is replaced (see `graph::mark_swaps`).
-    sent_clip_audio: HashMap<Id, (Arc<crate::sources::Audio>, f64)>,
+    sent_clip_audio: HashMap<Id, graph::SentClipAudio>,
     fx_errors: HashMap<Id, String>,
     /// Latency each live hosted plugin reported, by effect id (plugin delay compensation).
     plugin_lat: HashMap<Id, usize>,
@@ -2200,5 +2202,33 @@ mod rec_cap_tests {
         }
         assert!(t.full, "crossing the cap marks the take full");
         assert_eq!(t.frames(), cap, "the take stops growing at the cap");
+    }
+}
+
+#[cfg(test)]
+mod sent_clip_audio_tests {
+    use super::*;
+
+    fn seed(e: &Engine) {
+        let a = Arc::new(crate::sources::Audio::from_stereo(vec![0.5; 96], 48000, 2));
+        e.core.lock().sent_clip_audio.insert(1, (a, 1.0, 1));
+    }
+
+    /// Clip ids are per project: what the old project's clips played must not crossfade into
+    /// the clips of the next project that reuse those ids.
+    #[test]
+    fn a_new_or_opened_project_forgets_the_audio_the_old_one_played() {
+        let e = Engine::new(Project::sketch(), Arc::new(NoPlugins));
+        seed(&e);
+        e.new_project(Project::empty()).unwrap();
+        assert!(e.core.lock().sent_clip_audio.is_empty(), "new project");
+        let dir = std::env::temp_dir().join(format!("synkopa-sent-audio-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("p.synkopa");
+        e.save(&path).unwrap();
+        seed(&e);
+        e.open(&path).unwrap();
+        assert!(e.core.lock().sent_clip_audio.is_empty(), "opened project");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

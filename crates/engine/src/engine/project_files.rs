@@ -32,6 +32,9 @@ impl Engine {
         c.gesture = None;
         c.gesture_unreported = false;
         c.audition.clear();
+        // clip ids are per project: audio the old project's clips played must not crossfade
+        // into the new project's clips that reuse those ids
+        c.sent_clip_audio.clear();
         c.path = None;
         c.revision += 1;
         c.saved_revision = c.revision;
@@ -226,6 +229,9 @@ impl Engine {
         c.source_errors = errors;
         c.project = p;
         c.audition.clear();
+        // clip ids are per project: audio the old project's clips played must not crossfade
+        // into the new project's clips that reuse those ids
+        c.sent_clip_audio.clear();
         c.undo.clear();
         c.redo.clear();
         // an open drag belongs to the replaced project: its snapshot must not land in the

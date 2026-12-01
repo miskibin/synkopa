@@ -8,6 +8,9 @@
 //! a transposition, pitch edits or fades longer than the sampler's has its part rendered (fades
 //! included) into a new file of the project's media, which the sampler plays whole.
 //!
+//! The clip's gain and pan become the channel's volume and pan (a gain past the channel fader's
+//! +6 dB has the rest rendered into the file).
+//!
 //! [`Engine::clip_sample`] only prepares the sound: the channel itself is added by the edit that
 //! follows (the UI's, with its rack group and mixer routing; or the CLI's), and a rendered file
 //! joins that edit's undo step, as an imported sample does.
@@ -33,8 +36,12 @@ pub struct ClipSample {
     /// "<sample> (clip)".
     pub name: String,
     pub color: String,
-    /// The clip's part was rendered into a new file (it is stretched, warped, pitched or has long fades).
+    /// The clip's part was rendered into a new file (it is stretched, warped, pitched, has long
+    /// fades or more gain than the channel fader reaches).
     pub rendered: bool,
+    /// The channel's volume (fader position) and pan: the clip's gain and pan.
+    pub vol: f32,
+    pub pan: f32,
 }
 
 impl Engine {
@@ -79,6 +86,8 @@ impl Engine {
         let origin = clip.start - clip.offset;
         let (t0, t1) = (tempo.seconds_between(origin, clip.start), tempo.seconds_between(origin, clip.start + clip.len));
         let name = clip_name(&src.name);
+        let (vol, excess) = clip_level(clip.gain);
+        let pan = if clip.pan.is_finite() { clip.pan.clamp(-1.0, 1.0) } else { 0.0 };
         let mut sampler = SamplerState::default();
         let Some((rclip, audio, rate)) = render else {
             let audio = c.sources.variant(src.id, false, false).ok_or(err("the clip's audio is not loaded"))?;
@@ -103,7 +112,7 @@ impl Engine {
             sampler.fade_in_ms = (f64::from(clip.fade_in) * rate * 1000.0) as f32;
             sampler.fade_out_ms = (f64::from(clip.fade_out) * rate * 1000.0) as f32;
             sampler.check().map_err(EngineError::Msg)?;
-            return Ok(ClipSample { source_id: src.id, sampler, root: clip.root, name, color: src.color, rendered: false });
+            return Ok(ClipSample { source_id: src.id, sampler, root: clip.root, name, color: src.color, rendered: false, vol, pan });
         };
         if rclip != clip {
             return Err(err("the clip changed while it was rendered; try again"));
@@ -126,11 +135,12 @@ impl Engine {
         if data.len() < 32 {
             return Err(err("the clip plays too little of its file for a sampler"));
         }
-        // the clip's fades, as it plays them (linear, in clip seconds), go into the file
+        // the clip's fades, as it plays them (linear, in clip seconds), go into the file, and
+        // the gain the channel fader cannot reach
         let n = data.len() / 2;
         let (fi, fo) = ((f64::from(clip.fade_in) * sr) as usize, (f64::from(clip.fade_out) * sr) as usize);
         for k in 0..n {
-            let mut g = 1.0f32;
+            let mut g = excess;
             if k < fi {
                 g *= k as f32 / fi as f32;
             }
@@ -166,16 +176,38 @@ impl Engine {
         c.import_base = Some((c.revision, base));
         self.sync(&mut c, Dirty { timeline: true, ..Default::default() });
         self.changed(c);
-        Ok(ClipSample { source_id: id, sampler, root: clip.root, name, color: src.color, rendered: true })
+        Ok(ClipSample { source_id: id, sampler, root: clip.root, name, color: src.color, rendered: true, vol, pan })
     }
 }
 
 /// Whether the sampler cannot play the clip from its file: a render (pitch-keeping stretch, warp,
-/// transposition, pitch edits), or fades longer than the sampler's.
+/// transposition, pitch edits), fades longer than the sampler's, or more gain than the channel
+/// fader reaches.
 fn needs_render(c: &Clip) -> bool {
     let rate = c.rendered_rate();
     let long = |s: f32| f64::from(s) * rate * 1000.0 > f64::from(SamplerState::FADE_MS.1);
-    c.needs_stretch() || c.tune.as_ref().is_some_and(|t| t.is_active()) || long(c.fade_in) || long(c.fade_out)
+    c.needs_stretch()
+        || c.tune.as_ref().is_some_and(|t| t.is_active())
+        || long(c.fade_in)
+        || long(c.fade_out)
+        || clip_level(c.gain).1 != 1.0
+}
+
+/// The channel fader position playing at clip gain `db`, and the linear gain beyond the fader's
+/// top (+6 dB) that a render has to carry (1 when the fader reaches it).
+fn clip_level(db: f32) -> (f32, f32) {
+    if !db.is_finite() {
+        return (fader_pos(1.0), 1.0);
+    }
+    let top = crate::dsp::gain_to_db(fader_gain(1.0));
+    let on_fader = db.min(top);
+    let excess = if db > top { 10f32.powf((db - top) / 20.0) } else { 1.0 };
+    (fader_pos(10f32.powf(on_fader / 20.0)), excess)
+}
+
+/// The fader position (0..1) of linear gain `g` (the inverse of [`fader_gain`]).
+fn fader_pos(g: f32) -> f32 {
+    (g / 2.0).cbrt().clamp(0.0, 1.0)
 }
 
 /// The channel's name: the sample's, marked as a part of it.

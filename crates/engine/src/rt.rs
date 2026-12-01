@@ -1754,6 +1754,7 @@ impl Rt {
                 Cmd::Timeline(mut t) => {
                     self.voices.remap(&t.chans);
                     carry_automated(&mut t, &self.timeline);
+                    carry_swaps(&mut t, &mut self.timeline, (SWAP_XFADE_S * f64::from(self.sr)) as u32);
                     self.retain_cc_state(&t);
                     let old = std::mem::replace(&mut self.timeline, t);
                     self.trash(Garbage::Timeline(old));
@@ -3412,6 +3413,25 @@ fn mb_set(ch: &mut ChanRt, t: &TargetRt, v: f32) {
 /// automation drives keep the value they were playing (the next block glides from there to the
 /// automated one; jumping back to the static value for a block was an audible blip on every edit
 /// during playback). Allocation-free; quadratic only in the number of automations.
+/// Moves an unfinished swap crossfade (see [`ClipRt::swap`]) into the timeline replacing
+/// `old`: a timeline that arrives within the crossfade gives the clip the same audio with no
+/// swap of its own (the engine already sent that audio), and would cut the fade short (a
+/// click). Moved, not cloned: the old timeline leaves through the trash, so nothing is
+/// allocated or freed here. Bounded by the swaps still running (rare, each 30 ms long).
+pub(crate) fn carry_swaps(new: &mut Timeline, old: &mut Timeline, swap_frames: u32) {
+    for o in old.clips.iter_mut() {
+        if !o.swap.as_ref().is_some_and(|s| s.done < swap_frames) {
+            continue;
+        }
+        let ClipSrc::Audio(oa) = &o.src else { continue };
+        let Some(c) = new.clips.iter_mut().find(|c| c.id == o.id) else { continue };
+        let ClipSrc::Audio(na) = &c.src else { continue };
+        if c.swap.is_none() && Arc::ptr_eq(oa, na) && c.rate == o.rate {
+            c.swap = o.swap.take();
+        }
+    }
+}
+
 fn carry_automated(new: &mut Timeline, old: &Timeline) {
     for a in new.autos.iter() {
         match a.target {

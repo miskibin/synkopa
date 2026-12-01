@@ -1,5 +1,5 @@
 //! A sampler channel made from an audio clip plays exactly the part of the file the clip plays,
-//! at its pitch and speed; one undo step takes it back.
+//! at its pitch, speed, gain and pan; one undo step takes it back.
 
 use std::sync::Arc;
 
@@ -38,6 +38,7 @@ fn make(e: &Engine, clip: u64, index: Option<usize>) -> (ClipSample, u64) {
     let id = e.project().next_id;
     let mut ch = Channel::sampler(id, &s.name, &s.color, s.source_id);
     ch.root = s.root;
+    (ch.vol, ch.pan) = (s.vol, s.pan);
     if let ChannelSrc::Sample { sampler, .. } = &mut ch.src {
         *sampler = s.sampler;
     }
@@ -142,4 +143,37 @@ fn a_fade_longer_than_the_sampler_s_is_rendered_into_the_file() {
     let peak = |f0: usize, f1: usize| c[f0 * 2..f1 * 2].iter().fold(0f32, |m, x| m.max(x.abs()));
     assert!(peak(0, 48) < 0.01 && peak(a.frames - 48, a.frames) < 0.01, "faded edges");
     assert!(peak(SR as usize * 2, SR as usize * 3) > 0.3, "full level between the fades");
+}
+
+#[test]
+fn the_channel_plays_at_the_clip_s_gain_and_pan() {
+    let (e, clip) = setup("gainpan");
+    e.apply(&[Op::PutClips { clips: vec![Clip { gain: -6.0, pan: -0.5, ..clip.clone() }] }], false, None).unwrap();
+    let (r, ch) = make(&e, clip.id, None);
+    assert!(!r.rendered, "a gain the fader reaches needs no render");
+    let p = e.project();
+    let c = p.channels.iter().find(|c| c.id == ch).unwrap();
+    assert!((dsp::gain_to_db(fader_gain(c.vol)) + 6.0).abs() < 0.01, "channel at {} dB", dsp::gain_to_db(fader_gain(c.vol)));
+    assert_eq!(c.pan, -0.5);
+    // a clip at unity: the channel's fader at unity
+    e.apply(&[Op::PutClips { clips: vec![clip.clone()] }], false, None).unwrap();
+    let (_, ch) = make(&e, clip.id, None);
+    let p = e.project();
+    let c = p.channels.iter().find(|c| c.id == ch).unwrap();
+    assert!((fader_gain(c.vol) - 1.0).abs() < 1e-4 && c.pan == 0.0);
+}
+
+#[test]
+fn a_gain_past_the_fader_s_top_is_rendered_into_the_file() {
+    let (e, clip) = setup("loud");
+    e.apply(&[Op::PutClips { clips: vec![Clip { gain: 12.0, ..clip.clone() }] }], false, None).unwrap();
+    let (r, ch) = make(&e, clip.id, None);
+    assert!(r.rendered);
+    let p = e.project();
+    let c = p.channels.iter().find(|c| c.id == ch).unwrap();
+    assert_eq!(c.vol, 1.0, "the fader at its top (+6 dB)");
+    // the 0.4 sine (-7.96 dB) plus the 6 dB the fader cannot give
+    let src = p.sources.iter().find(|s| s.id == r.source_id).unwrap();
+    let want = dsp::gain_to_db(0.4) + 12.0 - dsp::gain_to_db(fader_gain(1.0));
+    assert!((src.peak_db - want).abs() < 0.1, "peak {} dB, want {want} dB", src.peak_db);
 }

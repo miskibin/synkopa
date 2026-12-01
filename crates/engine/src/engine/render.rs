@@ -427,16 +427,19 @@ impl Engine {
         let pdc = playback_latency_with(&project, sr, &hosted);
         let too_long = || EngineError::Msg("render is too long".into());
         let discard = warmup.checked_add(pdc).ok_or_else(too_long)?;
-        let total = frames.checked_add(discard).ok_or_else(too_long)?;
+        // the silence that ends a decaying tail outlasts the gap before the first echo of the
+        // longest chain of delays the project could form (each up to MAX_DELAY_S). A decay may
+        // render up to that much past its limit, only to hear whether its sound has ended:
+        // what plays there is never kept (the file ends on the last audible frame, and at
+        // most at the limit)
+        let hold = if decay { (decay_hold_s(&project) * f64::from(sample_rate)) as usize } else { 0 };
+        let total = frames.checked_add(discard).and_then(|t| t.checked_add(hold)).ok_or_else(too_long)?;
         let mut out = Vec::new();
-        out.try_reserve_exact(frames.checked_mul(2).ok_or_else(too_long)?).map_err(|_| too_long())?;
+        out.try_reserve_exact(frames.checked_add(hold).and_then(|f| f.checked_mul(2)).ok_or_else(too_long)?).map_err(|_| too_long())?;
         let mut l = vec![0f32; block];
         let mut r = vec![0f32; block];
         let mut done = 0;
         let mut stopped = false;
-        // the silence that ends a decaying tail outlasts the gap before the first echo of the
-        // longest chain of delays the project could form (each up to MAX_DELAY_S)
-        let hold = (decay_hold_s(&project) * f64::from(sample_rate)) as usize;
         let mut ended_on_silence = false;
         let mut quiet = 0usize;
         let beat_at = |done: usize| {
@@ -501,12 +504,16 @@ impl Engine {
                     ended_on_silence = true;
                     break;
                 }
+                // still sounding at (or past) the limit: the tail is cut there
+                if peak >= DECAY_FLOOR && done >= discard + frames {
+                    break;
+                }
             }
         }
         if decay {
-            // end on the last audible frame of the tail, but never before `to`
+            // end on the last audible frame of the tail, but never before `to` nor past the limit
             let last = out.iter().rposition(|x| x.abs() >= DECAY_FLOOR).map_or(0, |i| i / 2 + 1);
-            out.truncate(last.max(play_frames).min(out.len() / 2) * 2);
+            out.truncate(last.max(play_frames).min(frames).min(out.len() / 2) * 2);
         }
         // the final progress callback can still cancel: then the finished audio is not a result
         if cancel.load(Relaxed) {
@@ -527,11 +534,16 @@ pub struct TailReport {
 }
 
 /// The silence that ends a decaying render: longer than the longest gap before an echo the
-/// project's Delays could make in series (each up to `MAX_DELAY_S`), plus half a second.
+/// project's Delays could make in series (each up to `MAX_DELAY_S`), plus half a second — at
+/// most [`DECAY_HOLD_MAX_DELAYS`] of them: an echo that only comes after more fully wet delays
+/// in a row than that is not waited for (each delay's own dry or feedback path is heard sooner).
 pub fn decay_hold_s(p: &Project) -> f64 {
-    let delays = p.inserts.iter().flat_map(|m| m.fx.iter()).filter(|f| f.kind == crate::model::FxKind::Delay).count().max(1);
-    (delays as f64 * f64::from(crate::dsp::delay::MAX_DELAY_S) + 0.5).min(super::AUTO_TAIL_MAX_S)
+    let delays = p.inserts.iter().flat_map(|m| m.fx.iter()).filter(|f| f.kind == crate::model::FxKind::Delay).count();
+    delays.clamp(1, DECAY_HOLD_MAX_DELAYS) as f64 * f64::from(crate::dsp::delay::MAX_DELAY_S) + 0.5
 }
+
+/// Most Delays in series whose silent gaps [`decay_hold_s`] waits through (12.5 s).
+pub const DECAY_HOLD_MAX_DELAYS: usize = 3;
 
 impl Engine {
     /// FL's *Export in place* (consolidate): renders the selected clips — through their mixer
