@@ -96,7 +96,7 @@ fn a_changed_file_or_a_new_analysis_version_is_analysed_again() {
     let ix = fx.index();
     ix.request(std::slice::from_ref(&a), fx.emit());
     fx.settle(&ix);
-    // same mtime second is likely: the size changes, which is enough
+    // the size change alone is enough to invalidate the entry
     fx.file("a.wav", b"4444");
     assert!(ix.request(std::slice::from_ref(&a), fx.emit()).is_empty(), "stale entry is not answered");
     fx.settle(&ix);
@@ -104,7 +104,7 @@ fn a_changed_file_or_a_new_analysis_version_is_analysed_again() {
     assert_eq!(fx.reported().last().unwrap().info.as_ref().unwrap().feat[0], 4.0);
     // a cache written by another analysis version is forgotten whole
     let cache = fx.dir.join("cache.json");
-    let text = std::fs::read_to_string(&cache).unwrap().replace(&format!("\"version\":{}", sample_info::VERSION), "\"version\":0");
+    let text = std::fs::read_to_string(&cache).unwrap().replace(&format!("\"version\":{}", CACHE_VERSION), "\"version\":0");
     std::fs::write(&cache, text).unwrap();
     let ix2 = fx.index();
     assert!(ix2.request(std::slice::from_ref(&a), fx.emit()).is_empty());
