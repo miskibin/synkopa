@@ -20,6 +20,7 @@ vi.mock('../api/backend', async orig => ({ ...(await orig<typeof import('../api/
 const { MidiImport } = await import('./MidiImport');
 const ui = await import('../state/ui');
 const store = await import('../state/store');
+const { emptyProject } = await import('../lib/factory');
 
 const open = () => ui.setU('midiWin', { path: 'C:\\Music\\Groove.mid', beat: 0 });
 const importBtn = () => [...document.querySelectorAll('button.primary')]!.find(b => /Import/.test(b.textContent ?? '')) as HTMLButtonElement;
@@ -77,7 +78,7 @@ describe('MidiImport', () => {
     expect(fake.getState).not.toHaveBeenCalled();
   });
 
-  it('a failed state read keeps the dialog open, saying so, until the state lands', async () => {
+  it('a failed state read keeps the dialog open, saying so; the import runs once, the retry re-reads', async () => {
     // the import succeeded engine-side but every read of the fresh state fails (bounded retries
     // in the background): dismissing now would hand the user a pre-import project to add
     // channels against — the dialog stays, with a line that says the state is pending
@@ -85,8 +86,37 @@ describe('MidiImport', () => {
     await vi.waitFor(() => expect(fake.getState).toHaveBeenCalled(), { timeout: 3000 });
     await vi.waitFor(() => expect([...document.querySelectorAll('.note.err')].some(n => /engine state has not landed/.test(n.textContent ?? ''))).toBe(true), { timeout: 3000 });
     expect(ui.U.midiWin).not.toBeNull();
-    // the request itself is over: the user can leave, informed (Cancel works again)
     expect(cancelBtn().disabled).toBe(false);
     expect(store.S.revision).toBeLessThan(99);
+    // the import itself is over: there is no Import button any more (only the state-refresh
+    // retry), and Enter cannot submit it again either
+    expect(importBtn()).toBeFalsy();
+    const retryBtn = () => [...document.querySelectorAll('button')].find(b => /Retry the state read/.test(b.textContent ?? '')) as HTMLButtonElement;
+    expect(retryBtn()).toBeTruthy();
+    const reads = fake.getState.mock.calls.length;
+    fireEvent.click(retryBtn());
+    await vi.waitFor(() => expect(fake.getState.mock.calls.length).toBeGreaterThan(reads + 2), { timeout: 3000 });
+    expect(fake.midiImport).toHaveBeenCalledTimes(1);
+    expect(ui.U.midiWin).not.toBeNull();
+    const dlg = document.querySelector('.dialog')!;
+    fireEvent.keyDown(dlg, { key: 'Enter' });
+    expect(fake.midiImport).toHaveBeenCalledTimes(1);
+  });
+
+  it('the retry lands the fresh state and closes, without re-importing', async () => {
+    await imported({ patternId: 1, channelIds: [7], notes: 4, len: 8, bar: 4, revision: 99 });
+    await vi.waitFor(() => expect([...document.querySelectorAll('button')].some(b => /Retry the state read/.test(b.textContent ?? ''))).toBe(true), { timeout: 3000 });
+    // the state read recovers: the retry confirms freshness and the dialog closes
+    const dto = {
+      project: emptyProject(), revision: 99, canUndo: false, canRedo: false, undoLabel: null, redoLabel: null,
+      transport: { playing: false, rec: false, monitor: false, metro: false, countIn: false, startBeat: 0, recAudio: false, recNotes: false, recQuantize: 0, recAutomation: false, recAutoLatch: false },
+      path: null, dirty: true,
+    };
+    fake.getState.mockImplementation(async () => dto as never);
+    const retryBtn = () => [...document.querySelectorAll('button')].find(b => /Retry the state read/.test(b.textContent ?? '')) as HTMLButtonElement;
+    fireEvent.click(retryBtn());
+    await vi.waitFor(() => expect(ui.U.midiWin).toBeNull(), { timeout: 3000 });
+    expect(fake.midiImport).toHaveBeenCalledTimes(1);
+    expect(store.S.revision).toBe(99);
   });
 });
