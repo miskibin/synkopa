@@ -682,6 +682,9 @@ export interface StateDto {
   /** Same for the step Ctrl+Shift+Z would redo. */
   redoLabel?: string | null;
   transport: TransportDto; path: string | null; dirty: boolean;
+  /** The revision at which the current project replaced another one (new, open, recovery); it
+   * moves only then. The UI arms every learned CC binding a state holds when it moves. */
+  replacedAt?: number;
   /** Comp id (as a string key) → take played instead of the comp. Live only, not undone. */
   audition?: Record<string, Id>;
   /** Audio clips whose pitch-preserving stretch is being rendered (they play resampled meanwhile). */

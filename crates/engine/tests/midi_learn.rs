@@ -648,6 +648,40 @@ fn a_rebuilt_stream_is_handed_no_anchor_of_a_relearned_cc() {
 }
 
 #[test]
+fn a_binding_restored_by_undo_is_not_handed_its_former_anchor() {
+    // CC 7 armed for the fader (0.9, not yet followed by a controller move), the binding
+    // removed, then restored by undo — and the stream rebuilt before the UI's new anchor
+    // arrives: the remembered anchor belonged to a binding that ceased to exist
+    let (_dir, e, mut rt, _path) = saved_tone();
+    e.cc_learn_arm(CC, 0.9, None);
+    e.play(0.0);
+    let base = peak_of(&mut rt, 20);
+    assert!(base > 0.05, "the tone reached the master: {base}");
+    e.apply(&[Op::SetCcMaps { maps: vec![] }], false, None).unwrap();
+    assert!(e.undo());
+    assert_eq!(e.project().cc_maps.len(), 1, "the binding is back");
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.play(0.0);
+    let _ = peak_of(&mut rt, 20);
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    // 120/127 = 0.945 sweeps across the former anchor: it must engage nothing
+    cc(&e, 120);
+    assert!(
+        (level_past_ramp(&mut rt, 10) - base).abs() < base * 0.03,
+        "the former anchor was forgotten with the removed binding: the restored one is inert until armed"
+    );
+    // the UI's undo path arms it: now the crossing takes over
+    e.cc_learn_arm(CC, 0.9, Some(e.revision()));
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 120);
+    let landed = peak_of(&mut rt, 30);
+    assert!((landed - base * 1.69).abs() < base * 0.1, "armed again, the restored binding answers: {landed} vs {}", base * 1.69);
+    e.stop().unwrap();
+}
+
+#[test]
 fn a_reloaded_binding_picks_up_again_from_its_new_anchor() {
     // the knob took the fader over and holds it; the song is opened again: the same binding,
     // but another project — the old glide must stop writing into it, pickup re-arms, and the

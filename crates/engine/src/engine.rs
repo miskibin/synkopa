@@ -134,6 +134,10 @@ pub struct StateDto {
     pub transport: TransportDto,
     pub path: Option<String>,
     pub dirty: bool,
+    /// The revision at which the current project replaced another one (new, open, recovery).
+    /// It moves only then: the UI arms every learned CC binding a state holds when it
+    /// moves, and only the new or changed ones otherwise.
+    pub replaced_at: u64,
     /// Effects that failed to load (plugin missing etc.): fx id → message.
     pub fx_errors: HashMap<Id, String>,
     /// Comp id → take being auditioned (played instead of the comp). Live only.
@@ -821,6 +825,7 @@ impl Engine {
             transport: c.transport.clone(),
             path: c.path.as_ref().map(|p| p.display().to_string()),
             dirty: c.revision != c.saved_revision,
+            replaced_at: c.replaced_at,
             fx_errors: c.fx_errors.clone(),
             audition: live_audition(c),
             stretching,

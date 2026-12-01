@@ -37,6 +37,19 @@ impl Engine {
 
     /// Pushes the project to the audio thread.
     pub(crate) fn sync(&self, c: &mut Core, d: Dirty) {
+        if d.timeline {
+            // the bindings may have changed. An anchor is the position of ONE binding: one
+            // whose binding is gone or changed (removed, re-learned, undone away) is forgotten
+            // here, at every project change, so neither a rebuilt stream nor a later undo can
+            // hand it to whatever rides the CC then
+            for cc in 0..c.cc_anchors.len() {
+                if let Some(a) = c.cc_anchors[cc].clone() {
+                    if !a.still_bound(&c.project, cc as u8) {
+                        c.cc_anchors[cc] = None;
+                    }
+                }
+            }
+        }
         self.refresh_midi(c);
         let Some(w) = c.wires.as_ref() else { return };
         let (sr, max_block) = (w.sr, w.max_block);

@@ -148,7 +148,9 @@ describe('MIDI learn', () => {
     // edit, the one the app boots with): on the audio thread its bindings are inert until
     // their anchors arrive
     const s = await mock.getState();
-    A.acceptReply({ ...s, project: { ...s.project, ccMaps: [{ id: 77, cc: 7, target: { kind: 'insertVol', id: 1 }, min: 0, max: 1, enabled: true }] } }, true);
+    // the engine's replacedAt moved with it: that is what says "another project landed"
+    const landed: Parameters<typeof A.acceptReply>[0] = { ...s, replacedAt: (s.replacedAt ?? 0) + 1, project: { ...s.project, ccMaps: [{ id: 77, cc: 7, target: { kind: 'insertVol', id: 1 }, min: 0, max: 1, enabled: true }] } };
+    A.acceptReply(landed);
     learn.afterProjectChange(); // what the UI's own load path runs right after the reply
     await settle();
     expect(learn.ccLearning()).toBeNull();
@@ -238,10 +240,11 @@ describe('MIDI learn', () => {
     vi.spyOn(mock, 'pluginParams').mockImplementation(() => new Promise(r => { pending.push(r as unknown as Held); }));
   const pluginBinding = { id: 41, cc: 9, target: { kind: 'plugin' as const, fxId: 903, paramId: 7 }, min: 0, max: 1, enabled: true };
 
-  /** A project carrying CC bindings lands the way the UI's own loads land. */
+  /** Another project carrying CC bindings lands (the UI sees one state for it). */
   const landBindings = async (A: typeof import('./edit'), maps: MidiMap[]) => {
+    await mock.projectNew();
     await mock.applyOps([{ op: 'setCcMaps', maps }]);
-    A.acceptReply(await mock.getState(), true);
+    A.acceptReply(await mock.getState());
     await settle();
   };
 
@@ -301,6 +304,45 @@ describe('MIDI learn', () => {
     expect(mock.midiCcAnchors()[9]).toBe(0.3);
   });
 
+  it('an unrelated edit from outside the UI leaves an unchanged plugin binding alone', async () => {
+    ui.setU('readout', '');
+    const A = await import('./edit');
+    const pending: Held[] = [];
+    holdParams(mock, pending);
+    await landBindings(A, [pluginBinding]);
+    expect(pending).toHaveLength(1);
+    armSpy.mockClear();
+    // the engine pushes a state for an edit that does not touch the bindings (a CLI edit, a
+    // take that landed): its anchor is not re-fetched — a second read of the plugin could
+    // replace the anchor of a binding that has not picked up yet, and reset its crossing
+    const s = await mock.getState();
+    A.onStateEvent({ ...s, revision: s.revision + 1, project: { ...s.project, bpm: 140 } });
+    await settle();
+    await fixedTick();
+    expect(pending).toHaveLength(1);
+    expect(armSpy).not.toHaveBeenCalled();
+  });
+
+  it('a project opened from outside the UI, holding the very same binding, gets its own anchor', async () => {
+    ui.setU('readout', '');
+    const A = await import('./edit');
+    const pending: Held[] = [];
+    holdParams(mock, pending);
+    await landBindings(A, [pluginBinding]);
+    pending[0]?.([{ id: 7, value: 0.8 }]);
+    await tick();
+    expect(mock.midiCcAnchors()[9]).toBe(0.8);
+    // opened through the bridge or the CLI: the state just arrives, with the engine's
+    // replacedAt moved — the switch made the identical binding inert, so it is armed again
+    const s = await mock.getState();
+    A.onStateEvent({ ...s, revision: s.revision + 1, replacedAt: (s.replacedAt ?? 0) + 1 });
+    await settle();
+    expect(pending).toHaveLength(2);
+    pending[1]?.([{ id: 7, value: 0.3 }]);
+    await tick();
+    expect(mock.midiCcAnchors()[9]).toBe(0.3);
+  });
+
   it('a binding re-learned while its plugin anchor is being fetched keeps the newer anchor', async () => {
     ui.setU('readout', '');
     const A = await import('./edit');
@@ -313,10 +355,12 @@ describe('MIDI learn', () => {
     await tick();
     await tick();
     expect((store.S.project.ccMaps ?? []).map(m => m.cc)).toEqual([9]);
-    expect(mock.midiCcAnchors()[9]).toBe(0.7937);
+    // the landed project's fader position (not quite the sketch's 0.7937)
+    const learned = mock.midiCcAnchors()[9];
+    expect(learned).toBeCloseTo(0.7937, 4);
     pending[0]?.([{ id: 7, value: 0.3 }]); // the plugin's value arrives late
     await tick();
-    expect(mock.midiCcAnchors()[9]).toBe(0.7937);
+    expect(mock.midiCcAnchors()[9]).toBe(learned);
   });
 
   it('a binding restored by undo is armed again', async () => {
