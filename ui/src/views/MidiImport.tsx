@@ -86,9 +86,22 @@ const into = () => U.midiWin?.into ?? null;
         ? { path: w.path, parts, into: { ...w.into, replace: replace() } }
         : { path: w.path, parts, setTempo: tempo(), beat: w.beat, track: w.track, routeFree: prefs().routeFreeInsert });
       const name = fileName();
-      // the fresh state lands before the dialog goes, so what the user can click next plans
-      // against the post-import project
-      await resync();
+      // the import's fresh state must be on screen before the dialog goes: dismissing on stale
+      // state is what would let a channel add plan against the pre-import project (and with
+      // "route new channels to a free mixer insert", steal the insert the import claimed). The
+      // state event may already be here; a read that fails retries below
+      let fresh = S.revision >= r.revision;
+      for (let k = 0; !fresh && k < 5; k++) {
+        await resync();
+        fresh = S.revision >= r.revision;
+        if (!fresh && k < 4) await new Promise(res => setTimeout(res, 250));
+      }
+      if (!fresh) {
+        // the reads keep failing: stay open and say so — closing here is exactly what would
+        // hand the user a pre-import project to edit against
+        setErr(t('d.midi.stale'));
+        return;
+      }
       dismiss();
       if (w.into) { say(t('d.midi.saidInto', { n: r.notes ?? 0 })); return; }
       setCurPattern(r.patternId, true);

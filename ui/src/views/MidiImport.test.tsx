@@ -12,19 +12,33 @@ const fake = {
   })),
   // never resolves: the import stays in flight for the whole test
   midiImport: vi.fn(() => new Promise<never>(() => {})),
+  // the state read the dialog waits on after an import (resync): failing here must NOT close it
+  getState: vi.fn(async () => { throw new Error('read failed'); }),
 };
 vi.mock('../api/backend', async orig => ({ ...(await orig<typeof import('../api/backend')>()), be: () => fake }));
 
 const { MidiImport } = await import('./MidiImport');
 const ui = await import('../state/ui');
+const store = await import('../state/store');
 
 const open = () => ui.setU('midiWin', { path: 'C:\\Music\\Groove.mid', beat: 0 });
 const importBtn = () => [...document.querySelectorAll('button.primary')]!.find(b => /Import/.test(b.textContent ?? '')) as HTMLButtonElement;
 const cancelBtn = () => [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Cancel') as HTMLButtonElement;
+/** Drives the dialog to an in-flight import that resolves with `r` (or hangs when left out). */
+const imported = async (r?: Record<string, unknown>) => {
+  open();
+  await vi.waitFor(() => expect(importBtn()).toBeTruthy());
+  fake.midiImport.mockImplementation(async () => r as never);
+  fireEvent.click(importBtn());
+  await vi.waitFor(() => expect(fake.midiImport).toHaveBeenCalled());
+};
 
 beforeEach(async () => {
   fake.midiInspect.mockClear();
-  fake.midiImport.mockClear();
+  fake.midiImport.mockReset();
+  fake.midiImport.mockImplementation(() => new Promise<never>(() => {}));
+  fake.getState.mockClear();
+  fake.getState.mockImplementation(async () => { throw new Error('read failed'); });
   ui.setU('midiWin', null);
   render(() => <MidiImport />);
 });
@@ -54,5 +68,25 @@ describe('MidiImport', () => {
     expect(x.disabled).toBe(true);
     fireEvent.click(x);
     expect(ui.U.midiWin).not.toBeNull();
+  });
+
+  it('dismisses once the fresh state is confirmed', async () => {
+    // revision 0: the store is already as new as the import's reply, so the dialog goes at once
+    await imported({ patternId: 1, channelIds: [7], notes: 4, len: 8, bar: 4, revision: 0 });
+    await vi.waitFor(() => expect(ui.U.midiWin).toBeNull());
+    expect(fake.getState).not.toHaveBeenCalled();
+  });
+
+  it('a failed state read keeps the dialog open, saying so, until the state lands', async () => {
+    // the import succeeded engine-side but every read of the fresh state fails (bounded retries
+    // in the background): dismissing now would hand the user a pre-import project to add
+    // channels against — the dialog stays, with a line that says the state is pending
+    await imported({ patternId: 1, channelIds: [7], notes: 4, len: 8, bar: 4, revision: 99 });
+    await vi.waitFor(() => expect(fake.getState).toHaveBeenCalled(), { timeout: 3000 });
+    await vi.waitFor(() => expect([...document.querySelectorAll('.note.err')].some(n => /engine state has not landed/.test(n.textContent ?? ''))).toBe(true), { timeout: 3000 });
+    expect(ui.U.midiWin).not.toBeNull();
+    // the request itself is over: the user can leave, informed (Cancel works again)
+    expect(cancelBtn().disabled).toBe(false);
+    expect(store.S.revision).toBeLessThan(99);
   });
 });
