@@ -1134,9 +1134,15 @@ export function Playlist() {
     // (one undo step). Its name bar opens the menu (handled before this); a comp boundary keeps its menu.
     const start = () => { g = new Gesture(tl('a.pl.deleteClips')); dragCursor('not-allowed'); del(h?.c.id); };
     if (h && h.edge !== 'cb') start();
+    // a fast stroke reports far-apart points: every clip on the path between them goes (FL),
+    // not only the ones under the reported points
+    let last = pt(e);
     track(ev => {
       if (!g && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 5) start();
-      if (g) { const q = pt(ev); del(hit(q.x, q.y)?.c.id); }
+      if (!g) return;
+      const q = pt(ev), a = last, n = Math.max(1, Math.ceil(Math.hypot(q.x - a.x, q.y - a.y) / 4));
+      for (let i = 1; i <= n; i++) del(hit(a.x + (q.x - a.x) * i / n, a.y + (q.y - a.y) * i / n)?.c.id);
+      last = q;
     }, () => {
       dragCursor(null);
       if (g) { g.end(); return; }

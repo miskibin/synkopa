@@ -595,7 +595,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .pstatus { height: 22px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 12px; font-size: 11px; color: var(--fg4); border-top: 1px solid var(--sep); white-space: nowrap; overflow: hidden; }
 /* an editor's status line is a sentence of hints: sans reads faster than mono and fits more before it is cut */
 .pstatus.mono { font-family: var(--sans); }
-.patwin.compact .pstatus { display: none; }
+.patwin.compact .pstatus, .nohints .patwin .pstatus { display: none; }
 .resizer { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; background: linear-gradient(135deg, transparent 50%, var(--fg6) 50%, var(--fg6) 60%, transparent 60%, transparent 70%, var(--fg6) 70%, var(--fg6) 80%, transparent 80%); }
 .resizer.ew { cursor: ew-resize; }
 
