@@ -8,6 +8,10 @@ shown in the app after an update and is published as the release notes (see
 
 ### Added
 
+- **Typing piano in the song's scale (FL Studio's scale layouts).** Right-click **Typing piano**
+  → **Song scale**: every key of the computer keyboard plays a note of the song key's scale, each
+  letter row climbing the scale from its root an octave above the row below, so nothing outside
+  the scale can sound. It follows the song key; **Piano layout** brings every note back.
 - **More scales for the song key.** Besides Major, Minor and the pentatonics, the key picker
   now offers Harmonic minor and Blues, and under **More scales** Dorian, Phrygian, Phrygian
   dominant, Lydian and Mixolydian. The Piano roll highlights them, scale-aware note tools and

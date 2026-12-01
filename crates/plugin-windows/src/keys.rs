@@ -71,6 +71,10 @@ pub const PIANO_KEYS: [&str; 37] = [
     "BracketRight",
 ];
 
+/// The keys the typing keyboard's *song scale* layout adds (its middle letter row; the
+/// others it shares with the piano layout): played only while that layout is on.
+pub const SCALE_KEYS: [&str; 4] = ["KeyA", "KeyF", "KeyK", "Quote"];
+
 /// Modifier keys held with a key.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Mods {
@@ -94,12 +98,18 @@ impl Mods {
 /// Undo, copy / paste, arrows, Delete, Esc and Enter stay with the plugin (its own undo, its
 /// lists and text fields), as in FL, whose Ctrl+Z goes to the plugin unless asked otherwise.
 pub fn takes(code: &str, mods: Mods, typing: bool) -> bool {
+    takes_in(code, mods, typing, scale_layout())
+}
+
+/// [`takes`] with the typing keyboard's layout given (`scale`: the song scale layout).
+pub fn takes_in(code: &str, mods: Mods, typing: bool, scale: bool) -> bool {
     if mods.meta {
         return false;
     }
     let plain = !mods.ctrl && !mods.alt;
     // the typing keyboard: piano keys (Shift = full velocity) and the octave keys
-    if typing && plain && (PIANO_KEYS.contains(&code) || code == "PageUp" || code == "PageDown") {
+    let piano = PIANO_KEYS.contains(&code) || (scale && SCALE_KEYS.contains(&code));
+    if typing && plain && (piano || code == "PageUp" || code == "PageDown") {
         return true;
     }
     match code {
@@ -231,13 +241,17 @@ pub fn code_for_scancode(scan: u32, extended: bool) -> Option<(&'static str, &'s
         0x19 => ("KeyP", "p"),
         0x1A => ("BracketLeft", "["),
         0x1B => ("BracketRight", "]"),
+        0x1E => ("KeyA", "a"),
         0x1F => ("KeyS", "s"),
         0x20 => ("KeyD", "d"),
         0x22 => ("KeyG", "g"),
         0x23 => ("KeyH", "h"),
+        0x21 => ("KeyF", "f"),
         0x24 => ("KeyJ", "j"),
+        0x25 => ("KeyK", "k"),
         0x26 => ("KeyL", "l"),
         0x27 => ("Semicolon", ";"),
+        0x28 => ("Quote", "'"),
         0x2C => ("KeyZ", "z"),
         0x2D => ("KeyX", "x"),
         0x2E => ("KeyC", "c"),
@@ -258,6 +272,17 @@ pub fn code_for_scancode(scan: u32, extended: bool) -> Option<(&'static str, &'s
 }
 
 static TYPING: AtomicBool = AtomicBool::new(false);
+static SCALE_LAYOUT: AtomicBool = AtomicBool::new(false);
+
+/// Whether the typing keyboard plays the song's scale (its middle row are notes too). Any thread.
+pub fn set_scale_layout(on: bool) {
+    SCALE_LAYOUT.store(on, Ordering::Relaxed);
+}
+
+/// Whether the song scale layout is on, as last set.
+pub fn scale_layout() -> bool {
+    SCALE_LAYOUT.load(Ordering::Relaxed)
+}
 /// Windows (by tag) whose keyboard button is on: every key goes to the plugin.
 static TO_PLUGIN: Mutex<Option<HashSet<u64>>> = Mutex::new(None);
 
@@ -434,6 +459,14 @@ mod tests {
     }
 
     #[test]
+    fn the_scale_layout_adds_its_middle_row() {
+        assert!(!takes_in("KeyA", Mods::NONE, true, false), "piano layout: A is not a key");
+        assert!(takes_in("KeyA", Mods::NONE, true, true) && takes_in("Quote", Mods::SHIFT, true, true));
+        assert!(!takes_in("KeyA", Mods::NONE, false, true), "typing keyboard off: letters go to the plugin");
+        assert!(!takes_in("KeyA", Mods::CTRL, true, true), "Ctrl+A is the plugin's");
+    }
+
+    #[test]
     fn scancodes_map_to_the_uis_codes() {
         for code in PIANO_KEYS {
             assert!((0..0x80).any(|s| code_for_scancode(s, false).is_some_and(|(c, _)| c == code)), "{code} has a scancode");
@@ -442,7 +475,11 @@ mod tests {
         assert_eq!(code_for_scancode(0x39, false), Some(("Space", " ")));
         assert_eq!(code_for_scancode(0x49, true), Some(("PageUp", "PageUp")));
         assert_eq!(code_for_scancode(0x49, false), None, "numpad 9 without E0 is not Page Up");
-        assert_eq!(code_for_scancode(0x1E, false), None, "A is not handled");
+        assert_eq!(code_for_scancode(0x1E, false), Some(("KeyA", "a")));
+        assert_eq!(code_for_scancode(0x2A, false), None, "Shift is not a key Synkopa answers");
+        for code in SCALE_KEYS {
+            assert!((0..0x80).any(|s| code_for_scancode(s, false).is_some_and(|(c, _)| c == code)), "{code} has a scancode");
+        }
     }
 
     #[test]

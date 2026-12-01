@@ -2574,7 +2574,7 @@ export class MockBackend implements Backend {
   }
   private editorKeys = new Map<Id, boolean>();
   private typingForPlugins = false;
-  async pluginTypingKeys(on: boolean) { this.typingForPlugins = on; }
+  async pluginTypingKeys(on: boolean, _scale?: boolean) { this.typingForPlugins = on; }
   /** Test hook: whether a plugin window sends every key to its plugin (undefined when closed). */
   editorKeysToPlugin(fxId: Id) { return this.editorKeys.get(fxId); }
   /** Test hook: the keyboard button in a plugin window's header (toggles, like the real header). */

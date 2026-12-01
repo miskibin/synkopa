@@ -1458,9 +1458,11 @@ async fn plugin_editor(
 
 /// Whether the typing keyboard is on (the UI's Ctrl+T): its piano keys then play from a focused
 /// plugin window too (`plugin-key`), unless that window sends its keys to the plugin.
+/// `scale`: the song scale layout, whose middle letter row plays too.
 #[tauri::command]
-fn plugin_typing_keys(on: bool) {
+fn plugin_typing_keys(on: bool, scale: Option<bool>) {
     wave_plugin_windows::set_typing_keyboard(on);
+    wave_plugin_windows::set_scale_layout(scale.unwrap_or(false));
 }
 
 /// "Load anyway": the effect or plugin channel `fx_id` loads although Synkopa's safety check

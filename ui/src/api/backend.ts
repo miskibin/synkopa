@@ -307,7 +307,8 @@ export interface Backend {
    *  `NO_EDITOR: …` when the plugin has no window of its own, and with the reason when none can be shown here. */
   pluginEditor(fxId: Id, open: boolean, label?: { title: string; subtitle: string }, pinned?: boolean, keysToPlugin?: boolean): Promise<void>;
   /** Tell plugin windows whether the typing keyboard is on: its piano keys then play from a focused plugin window too (`plugin-key`). */
-  pluginTypingKeys(on: boolean): Promise<void>;
+  /** `scale`: the typing keyboard plays the song scale (its middle letter row plays too). */
+  pluginTypingKeys(on: boolean, scale?: boolean): Promise<void>;
   /** Whether the plugin's own window is open (it may have been closed with its X). */
   pluginEditorOpen(fxId: Id): Promise<boolean>;
   /** The plugins that were loaded when the last session ended without exiting (usually empty): Synkopa did not leave through the front door, and one of these may be why. */
@@ -602,7 +603,7 @@ export function tauriBackend(): Backend {
     pluginSearchFolders: (path, remove) => invoke('plugin_search_folders', { path: path ?? null, remove: remove ?? false }),
     pluginScan: rescan => invoke('plugin_scan', { rescan }),
     pluginEditor: (fxId, open, label, pinned, keysToPlugin) => invoke('plugin_editor', { fxId, open, title: label?.title, subtitle: label?.subtitle, pinned, keysToPlugin }),
-    pluginTypingKeys: on => invoke('plugin_typing_keys', { on }),
+    pluginTypingKeys: (on, scale) => invoke('plugin_typing_keys', { on, scale: scale ?? false }),
     pluginEditorOpen: fxId => invoke('plugin_editor_open', { fxId }),
     pluginCrashSuspects: () => invoke('plugin_crash_suspects'),
     pluginBlock: (format, path) => invoke('plugin_block', { format, path }),
