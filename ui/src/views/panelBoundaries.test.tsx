@@ -353,7 +353,7 @@ describe('windows', () => {
       open: () => A.openSampleEditor({ kind: 'clip', id: audioClip().id }),
       cause: { make: () => engineSends(p => { for (const c of p.clips) if (c.kind === 'audio') Object.assign(c, { offset: null, gain: null }); }), undo: engineFixed },
       where: '.smpwin', frame: '.smpwin .winhd .closebtn', text: 'Sample editor stopped because of an error',
-      ok: () => { expect(document.querySelector('.smpwin .smpknobs')).not.toBeNull(); },
+      ok: () => { expect(document.querySelector('.smpwin .smpwavebox')).not.toBeNull(); },
     });
     A.closeEditor(); settle();
   });

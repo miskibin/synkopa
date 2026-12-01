@@ -102,10 +102,12 @@ function EditorFrame(props: {
   toggle: (key: 'reverse' | 'norm') => void;
   /** The header strip (FL's channel settings strip): pan, volume, pitch, the mixer box. */
   head: JSX.Element;
-  pitch: JSX.Element; fades: JSX.Element; details: JSX.Element;
+  /** Quick fixes over the waveform (trim silence, no clicks, loud, fit to a bar). */
+  quick: JSX.Element;
+  details: JSX.Element;
   /** A sampler's volume envelope: a second page, behind Sample | Envelope tabs (FL's SMP and INS pages). */
   envelope?: { on: () => boolean; page: () => JSX.Element };
-  /** More switches beside Reverse and Normalize (a sampler's polarity and stereo swap). */
+  /** More icons beside Reverse on the waveform (a sampler's polarity and stereo swap). */
   toggles?: JSX.Element;
   /** The channel's Functions page (FL's Miscellaneous settings): key range, mono, arp, echo. */
   functions?: { on: () => boolean; page: () => JSX.Element };
@@ -169,23 +171,22 @@ function EditorFrame(props: {
       <Show when={props.functions && page() === 'func'}>{props.functions!.page()}</Show>
       <Show when={!(props.slices && page() === 'slice') && !(props.functions && page() === 'func')}>
       <Show when={props.envelope && page() === 'env'} fallback={<>
-        <SampleWave {...props.wave} />
+        <div class="shquick smpquick"><span class="shql">{t('b.q.title')}</span>{props.quick}</div>
+        <div class="smpwavebox">
+          <SampleWave {...props.wave} />
+          <div class="wtools">
+            <button class={['ib', { on: props.wave.reversed() }]} aria-pressed={props.wave.reversed() ? 'true' : 'false'} title={t('b.sm.reverseTitle')} aria-label={t('b.sm.reverse')}
+              onClick={() => props.toggle('reverse')}>
+              <svg width="15" height="13" viewBox="0 0 16 14" aria-hidden="true"><path d="M14 4H3M6 1 3 4l3 3M2 10h11M10 7l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
+            </button>
+            {props.toggles}
+          </div>
+        </div>
         <div class="chsrc">
           <span class="ell" title={props.wave.source()?.path ?? ''}>{baseName(props.wave.source()?.path ?? '') || t('b.cw.noFile')}</span>
           <span class="mono">{props.fileInfo}</span>
           {props.fileAction}
           {props.tools}
-        </div>
-        <div class="smprow">
-          <button class={['smptog', { on: props.wave.reversed() }]} aria-pressed={props.wave.reversed() ? 'true' : 'false'}
-            title={t('b.sm.reverseTitle')} onClick={() => props.toggle('reverse')}>{t('b.sm.reverse')}</button>
-          <button class={['smptog', { on: props.wave.normalized() }]} aria-pressed={props.wave.normalized() ? 'true' : 'false'}
-            title={t('b.sm.normTitle')} onClick={() => props.toggle('norm')}>{t('b.sm.norm')}</button>
-          {props.toggles}
-        </div>
-        <div class="smpknobs">
-          <div class="smpgrp">{props.pitch}</div>
-          <div class="smpgrp">{props.fades}</div>
         </div>
         {props.details}
       </>}>{props.envelope!.page()}</Show>
@@ -401,20 +402,32 @@ function SampleKnob(props: SampleKnobProps) {
     onWheel={v => autoWheel(props.target?.() ?? null, props.id, label(), v, staticOps)} />;
 }
 
-function FadeKnobs(props: {
-  id: string; value: (fade: Fade) => number; limit: (fade: Fade) => number;
-  op: (fade: Fade, ms: number) => Op; title: TranslationKey; menuTip?: TranslationKey;
-}) {
-  const scale = (fade: Fade) => Math.max(1, props.limit(fade));
-  return <For each={['fadeIn', 'fadeOut'] as const}>{fade => (
-    <SampleKnob id={props.id + fade} label={FADE_LABELS[fade]} title={props.title}
-      position={() => Math.cbrt(clamp(props.value(fade) / scale(fade), 0, 1))}
-      display={() => Math.round(props.value(fade) * 10) / 10 + ' ms'} defaultPosition={0}
-      op={v => props.op(fade, Math.min(props.limit(fade), v ** 3 * scale(fade)))}
-      menuTip={props.menuTip} />
-  )}</For>;
-}
 
+/** How a sampler plays its part: a picture and a sentence each (FL's SMP loop modes, Simpler's). */
+const PLAY_TILES: { mode: number; label: TranslationKey; tip: TranslationKey; path: string }[] = [
+  { mode: 0, label: 'b.sm.oneShot', tip: 'b.sm.oneShotTip', path: 'M2 11h30M28 7l4 4-4 4' },
+  { mode: 1, label: 'b.sm.forward', tip: 'b.sm.forwardTip', path: 'M6 5h20a5 5 0 0 1 0 10H6a5 5 0 0 1 0-10M10 2 6 5l4 3' },
+  { mode: 2, label: 'b.sm.pingPong', tip: 'b.sm.pingPongTip', path: 'M4 11h28M8 7l-4 4 4 4M28 7l4 4-4 4' },
+];
+/** A quick fix over the waveform: one click does it (lit while it holds, for a toggle). */
+function QuickBtn(props: { label: TranslationKey; tip: TranslationKey; act: () => void; on?: () => boolean }) {
+  return <button class={['shq', { on: !!props.on?.() }]} title={t(props.tip)} aria-pressed={props.on ? (props.on() ? 'true' : 'false') : undefined} onClick={props.act}>{t(props.label)}</button>;
+}
+/** A labelled checkbox in the app's style. */
+function Check(props: { on: () => boolean; label: TranslationKey; tip?: TranslationKey; disabled?: () => boolean; set: (on: boolean) => void }) {
+  return <button class={['smpchk', { on: props.on(), dis: !!props.disabled?.() }]} role="checkbox" aria-checked={props.on() ? 'true' : 'false'} disabled={props.disabled?.()}
+    title={props.tip ? t(props.tip) : undefined} onClick={() => props.set(!props.on())}><i />{t(props.label)}</button>;
+}
+/** Where the sound starts and ends in the file (fractions), past near-silence at both ends: null while the peaks load. */
+function audibleSpan(id: Id): [number, number] | null {
+  const pk = getPeaks(id); if (!pk) return null;
+  const bins = pk.length / 2, loud = (i: number) => Math.max(Math.abs(pk[2 * i]), Math.abs(pk[2 * i + 1])) > 0.01;
+  let a = 0, b = bins - 1;
+  while (a < bins && !loud(a)) a++;
+  while (b > a && !loud(b)) b--;
+  if (a >= bins) return null;
+  return [Math.max(0, (a - 1) / bins), Math.min(1, (b + 2) / bins)];
+}
 const fitLabel = (b: number) => b < 4 ? t(b === 1 ? 'd.smp.fit.beat' : 'd.smp.fit.beats', { n: b }) : t(b === 4 ? 'd.smp.fit.bar' : b < 20 ? 'd.smp.fit.bars' : 'd.smp.fit.barsMany', { n: b / 4 });
 /** The Length menu: beats, then whole bars (FL's TIME → Beat / Bar). */
 const LENGTHS = [1, 2, 4, 8, 12, 16, 32] as const;
@@ -520,33 +533,25 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
       commit([put({ [k]: on })], t(key === 'reverse' ? 'b.sm.reverse' : 'b.sm.norm'));
       say(t(key === 'reverse' ? (on ? 'd.smp.rev.on' : 'd.smp.rev.off') : (on ? 'd.smp.norm.on' : 'd.smp.norm.off')));
     }}
-    pitch={<SampleKnob id={id + 'fine'} label="d.smp.k.fine" title="d.smp.k.fineTip" position={() => (fine() + 100) / 200}
-      display={() => pitchText(fine(), 'ct')} defaultPosition={0.5} zero={0.5}
-      op={v => pitch(semi(), Math.round(v * 200 - 100))} menuTip="d.smp.noAutoPitch" />}
+    quick={<>
+      <QuickBtn label="b.q.trim" tip="b.q.trimTip" act={() => {
+        const sp = audibleSpan(src().id); if (!sp) return;
+        const old = plain(c()), duration = durB(), off = sp[0] * duration, end = sp[1] * duration;
+        const next = { ...old, offset: off, start: old.start + (off - old.offset), len: Math.max(1 / 16, end - off) };
+        commit([{ op: 'putClips', clips: [next] }], t('b.q.trim')); say(t('b.q.trimSay'));
+      }} />
+      <QuickBtn label="b.q.noClicks" tip="b.q.noClicksTip" on={() => c().fadeIn > 0 && c().fadeOut > 0}
+        act={() => { commit([put({ fadeIn: Math.max(c().fadeIn, 0.004), fadeOut: Math.max(c().fadeOut, 0.015) })], t('b.q.noClicks')); say(t('b.q.noClicksSay')); }} />
+      <QuickBtn label="b.q.loud" tip="b.q.loudTip" on={() => c().norm}
+        act={() => { const on = !c().norm; commit([put({ norm: on })], t('b.sm.norm')); say(t(on ? 'd.smp.norm.on' : 'd.smp.norm.off')); }} />
+      <QuickBtn label="b.q.bar" tip="b.q.barTip" on={() => fitted() === 4} act={() => fit(4)} />
+    </>}
     keys={{
       player: { play: (key, vel, on) => { if (!on) return undefined; setU('previewPath', null); return be().previewClipKey({ clipId: c().id, key, vel }); } },
       root: () => c().root ?? SAMPLE_ROOT,
       setRoot: key => { commit([put({ root: key })], t('d.smp.rootCh')); say(t('b.pk.rootSay', { name: src().name, note: noteName(key) })); },
     }}
-    fades={<FadeKnobs id={id} value={k => c()[k] * 1000} limit={k => Math.max(0, c().len * spb() - c()[k === 'fadeIn' ? 'fadeOut' : 'fadeIn']) * 1000}
-      op={(k, v) => put({ [k]: v / 1000 })} title="d.smp.knob.tip" menuTip="a.au.noFade" />}
     details={<>
-      <div class="smprow">
-        <div class="seg smpmode" role="radiogroup" aria-label={t('d.smp.method')} title={t('d.smp.methodTip')}>
-          <button role="radio" aria-checked={!c().resample ? 'true' : 'false'} class={{ on: !c().resample }} onClick={() => A.setStretchMethod(c(), false)}>{t('a.pl.keepPitch')}</button>
-          <button role="radio" aria-checked={c().resample ? 'true' : 'false'} class={{ on: !!c().resample }} disabled={warpActive(c())}
-            title={warpActive(c()) ? t('d.smp.resampleWarped') : undefined} onClick={() => A.setStretchMethod(c(), true)}>{t('a.pl.resample')}</button>
-        </div>
-        <span class={['smpstat mono', { bad: !!S.stretching[c().id] }]} title={S.stretching[c().id] || ''}>
-          {busy() ? (S.stretching[c().id] ? t('d.smp.renderFail') : t('d.smp.rendering')) : stretch() !== 1 ? '×' + stretch().toFixed(2) : ''}
-        </span>
-      </div>
-      <div class="smprow">
-        <button class={['smptog', { on: !!c().followTempo }]} aria-pressed={c().followTempo ? 'true' : 'false'}
-          title={t('d.smp.followTempoTip')} onClick={() => commit([{ op: 'putClips', clips: [{ ...plain(c()), followTempo: !c().followTempo }] }], t('d.smp.followTempo'))}>
-          {t('d.smp.followTempo')}
-        </button>
-      </div>
       <div class="smprow smpfit">
         <span class="tag9">{t('d.smp.len')}</span>
         <button class="chip smplen" aria-haspopup="menu" title={t('d.smp.lenTip')} onClick={e => {
@@ -560,6 +565,17 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
           <span>{fitted() ? fitLabel(fitted()!) : seconds(c().len).toFixed(2) + ' s'}</span>
           <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
         </button>
+        <Check on={() => !c().resample} label="b.sm.keepPitch" tip={warpActive(c()) ? 'd.smp.resampleWarped' : 'd.smp.methodTip'} disabled={() => warpActive(c())}
+          set={on => A.setStretchMethod(c(), !on)} />
+        <Check on={() => !!c().followTempo} label="b.sm.followSong" tip="d.smp.followTempoTip"
+          set={on => commit([{ op: 'putClips', clips: [{ ...plain(c()), followTempo: on }] }], t('d.smp.followTempo'))} />
+        <span class={['smpstat mono', { bad: !!S.stretching[c().id] }]} title={S.stretching[c().id] || ''}>
+          {busy() ? (S.stretching[c().id] ? t('d.smp.renderFail') : t('d.smp.rendering')) : stretch() !== 1 ? '×' + stretch().toFixed(2) : ''}
+        </span>
+        <span class="sp" />
+        <SampleKnob size="hd" id={id + 'fine'} label="d.smp.k.fine" title="d.smp.k.fineTip" position={() => (fine() + 100) / 200}
+          display={() => pitchText(fine(), 'ct')} defaultPosition={0.5} zero={0.5}
+          op={v => pitch(semi(), Math.round(v * 200 - 100))} menuTip="d.smp.noAutoPitch" />
       </div>
     </>}
   />;
@@ -660,12 +676,28 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
       loop: loopRegion, loopDrag,
     }}
     toggles={<>
-      <button class={['smptog', { on: !!s().polarity }]} aria-pressed={s().polarity ? 'true' : 'false'} title={t('b.sm.polarityTitle')}
-        onClick={() => set({ polarity: !s().polarity }, 'b.sm.polarity', t(s().polarity ? 'b.fn.off' : 'b.fn.on'))}>{t('b.sm.polarity')}</button>
+      <button class={['ib', { on: !!s().polarity }]} aria-pressed={s().polarity ? 'true' : 'false'} title={t('b.sm.polarityTitle')} aria-label={t('b.sm.polarity')}
+        onClick={() => set({ polarity: !s().polarity }, 'b.sm.polarity', t(s().polarity ? 'b.fn.off' : 'b.fn.on'))}>
+        <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="M3 13 13 3" stroke="currentColor" stroke-width="1.5" /></svg>
+      </button>
       <Show when={src()?.ch !== 1}>
-        <button class={['smptog', { on: !!s().swapStereo }]} aria-pressed={s().swapStereo ? 'true' : 'false'} title={t('b.sm.swapTitle')}
-          onClick={() => set({ swapStereo: !s().swapStereo }, 'b.sm.swap', t(s().swapStereo ? 'b.fn.off' : 'b.fn.on'))}>{t('b.sm.swap')}</button>
+        <button class={['ib', { on: !!s().swapStereo }]} aria-pressed={s().swapStereo ? 'true' : 'false'} title={t('b.sm.swapTitle')} aria-label={t('b.sm.swap')}
+          onClick={() => set({ swapStereo: !s().swapStereo }, 'b.sm.swap', t(s().swapStereo ? 'b.fn.off' : 'b.fn.on'))}>
+          <svg width="17" height="13" viewBox="0 0 18 14" aria-hidden="true"><text x="0" y="11" font-size="10" font-family="monospace" fill="currentColor">L</text><text x="12" y="11" font-size="10" font-family="monospace" fill="currentColor">R</text><path d="M6 4.5h6M10.5 2.5l2 2-2 2M12 9.5H6M7.5 7.5l-2 2 2 2" fill="none" stroke="currentColor" stroke-width="1.2" /></svg>
+        </button>
       </Show>
+    </>}
+    quick={<>
+      <QuickBtn label="b.q.trim" tip="b.q.trimTip" act={() => {
+        const sp = src() && audibleSpan(src()!.id); if (!sp) return;
+        set({ start: Math.round(sp[0] * 1000) / 1000, end: Math.round(sp[1] * 1000) / 1000 }, 'b.q.trim', t('b.q.trimSay'));
+      }} />
+      <QuickBtn label="b.q.noClicks" tip="b.q.noClicksTip" on={() => (s().fadeInMs ?? 0) > 0 && (s().fadeOutMs ?? 0) > 0}
+        act={() => set({ fadeInMs: Math.max(s().fadeInMs ?? 0, 4), fadeOutMs: Math.max(s().fadeOutMs ?? 0, 15) }, 'b.q.noClicks', t('b.q.noClicksSay'))} />
+      <QuickBtn label="b.q.loud" tip="b.q.loudTip" on={() => s().norm}
+        act={() => set({ norm: !s().norm }, 'b.sm.norm', t(s().norm ? 'b.sm.normOff' : 'b.sm.normOn'))} />
+      <QuickBtn label="b.q.bar" tip="b.q.barTip" on={() => s().length === 4}
+        act={() => set(s().length === 4 ? { length: 0 } : { length: 4, keepPitch: true }, 'd.smp.len', s().length === 4 ? t('b.sm.asRecorded') : fitLabel(4))} />
     </>}
     fileInfo={<Show when={src()}>{file => (file().dur * (s().end - s().start)).toFixed(2) + ' s · ' + fileFormat(file())}</Show>}
     fileAction={<button class="smallbtn" onClick={() => void replaceWithFile(c())} title={t('b.cw.changeSampleTitle')}>{t('b.cw.changeSampleBtn')}</button>}
@@ -678,20 +710,15 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
       set({ [key]: on }, key === 'reverse' ? 'b.sm.reverse' : 'b.sm.norm',
         t(key === 'reverse' ? (on ? 'b.sm.reverseOn' : 'b.sm.reverseOff') : (on ? 'b.sm.normOn' : 'b.sm.normOff')));
     }}
-    pitch={samplerKnob('fine', 'ct')}
-    fades={<FadeKnobs id={id} value={fadeValue} limit={fadeLimit} op={(k, v) => put({ [fadeKey[k]]: v })} title="b.sm.fadeTip" />}
     details={<>
       <Show when={!c().slices?.length}>
-        <div class="smprow">
-          <span class="tag9">{t('b.sm.play')}</span>
-          <div class="seg" role="radiogroup" aria-label={t('b.sm.play')}>
-            <button role="radio" aria-checked={loopMode() === 0 ? 'true' : 'false'} class={{ on: loopMode() === 0 }} title={t('b.sm.oneShotTip')} onClick={() => setLoop(0)}>{t('b.sm.oneShot')}</button>
-            <button role="radio" aria-checked={loopMode() === 1 ? 'true' : 'false'} class={{ on: loopMode() === 1 }} title={t('b.sm.forwardTip')} onClick={() => setLoop(1)}>{t('b.sm.forward')}</button>
-            <button role="radio" aria-checked={loopMode() === 2 ? 'true' : 'false'} class={{ on: loopMode() === 2 }} title={t('b.sm.pingPongTip')} onClick={() => setLoop(2)}>{t('b.sm.pingPong')}</button>
-          </div>
-          <Show when={loopMode() === 1}>
-            <span class="smpstat mono" title={t('b.sm.loopXfade')}>{t('b.sm.xfadeShort')} {msText(s().loopXfadeMs ?? 0)}</span>
-          </Show>
+        <div class="smptiles" role="radiogroup" aria-label={t('b.sm.play')}>
+          <For each={PLAY_TILES}>{tile => (
+            <button role="radio" aria-checked={loopMode() === tile.mode ? 'true' : 'false'} class={['smptile', { on: loopMode() === tile.mode }]} onClick={() => setLoop(tile.mode)}>
+              <svg viewBox="0 0 36 22" aria-hidden="true"><path d={tile.path} fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+              <b>{t(tile.label)}</b><span>{t(tile.tip)}</span>
+            </button>
+          )}</For>
         </div>
       </Show>
       <div class="smprow smpfit">
@@ -700,26 +727,24 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
           <span>{s().length ? fitLabel(s().length!) : t('b.sm.asRecorded')}</span>
           <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
         </button>
-        <div class={['seg smpmode', { dis: !s().length }]} role="radiogroup" aria-label={t('d.smp.method')} title={t(s().length ? 'd.smp.methodTip' : 'b.sm.methodNeedsLength')}>
-          <button role="radio" aria-checked={s().keepPitch ? 'true' : 'false'} class={{ on: !!s().keepPitch }} disabled={!s().length}
-            onClick={() => set({ keepPitch: true }, 'd.smp.method', t('a.pl.keepPitch'))}>{t('a.pl.keepPitch')}</button>
-          <button role="radio" aria-checked={s().keepPitch ? 'false' : 'true'} class={{ on: !s().keepPitch }} disabled={!s().length}
-            onClick={() => set({ keepPitch: false }, 'd.smp.method', t('a.pl.resample'))}>{t('a.pl.resample')}</button>
-        </div>
+        <Check on={() => !!s().keepPitch} label="b.sm.keepPitch" tip={s().length ? 'd.smp.methodTip' : 'b.sm.methodNeedsLength'} disabled={() => !s().length}
+          set={on => set({ keepPitch: on }, 'd.smp.method', t(on ? 'a.pl.keepPitch' : 'a.pl.resample'))} />
+        <Show when={loopMode() === 1}>
+          <span class="smpstat mono" title={t('b.sm.loopXfade')}>{t('b.sm.xfadeShort')} {msText(s().loopXfadeMs ?? 0)}</span>
+        </Show>
+        <span class="sp" />
+        {samplerKnob('fine', 'ct', 'hd')}
       </div>
     </>}
     envelope={{ on: () => (['vol', 'flt', 'pit', 'pan'] as const).some(k => targetOn(s(), k)),
       page: () => <ModPage id={id} name={() => c().name} s={s} put={put} volume={() => <EnvelopePanel id={id} name={() => c().name} color={() => c().color} s={s} put={put} />} /> }}
     functions={{ on: () => funcActive(c()) || s().cut > 0, page: () => <FunctionsPage channel={c} cut={
-      <label class="chip smpcut" title={t('b.sm.cutTitle')} aria-label={t('b.sm.cut')}>
-        <select value={String(s().cut)} onChange={e => {
-          const cut = +e.currentTarget.value;
-          set({ cut }, 'b.sm.cut', cut ? t('b.sm.cutSay', { n: cut }) : t('b.sm.cutNoneSay'));
-        }}>
-          <option value="0">{t('b.sm.cutNone')}</option>
-          <For each={Array.from({ length: SAMPLER.cutGroups }, (_, i) => i + 1)}>{n => <option value={String(n)}>{n}</option>}</For>
-        </select>
-      </label>} /> }}
+      <div class="fnpick fncutg" role="radiogroup" aria-label={t('b.sm.cut')}>
+        <For each={Array.from({ length: SAMPLER.cutGroups + 1 }, (_, i) => i)}>{n => (
+          <button role="radio" aria-checked={s().cut === n ? 'true' : 'false'} class={{ on: s().cut === n }} title={n ? t('b.sm.cutSay', { n }) : t('b.sm.cutNone')}
+            onClick={() => set({ cut: n }, 'b.sm.cut', n ? t('b.sm.cutSay', { n }) : t('b.sm.cutNoneSay'))}>{n || '—'}</button>
+        )}</For>
+      </div>} /> }}
     slices={{ on: () => !!c().slices?.length, page: () => <SlicePanel channel={c} source={src} /> }}
     keys={{
       player: { ch: c().id },

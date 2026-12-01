@@ -55,21 +55,23 @@ const byText = (root: ParentNode, sel: string, text: string) => [...root.querySe
 const sync = async () => { settle(); await syncEngine(mock, store, edit); settle(); };
 
 describe('Functions', () => {
-  it('a synth channel: mono, an arpeggio and a key range reach the engine', async () => {
+  it('a synth channel: quick setups and the arpeggio reach the engine', async () => {
     const cw = await import('./ChannelWindow');
     cw.toggleChannelWindow(synth().id, true); settle();
     const win = document.querySelector('.chanwin')!;
     fireEvent.click(byText(win, '.smptabs [role=tab]', 'Functions')); settle();
-    fireEvent.click(byText(win, '.fnpage [role=radio]', 'Mono')); await sync();
+    fireEvent.click(byText(win, '.fnpage .shq', 'Slide bass')); await sync();
     expect(synth().func?.mono).toBe(true);
-    fireEvent.click(byText(win, '.fnpage [role=radio]', 'Up-down')); await sync();
+    expect(synth().func?.glide).toBeGreaterThan(0);
+    fireEvent.click(win.querySelector<HTMLElement>('.fnpick [aria-label="Up-down"]')!); await sync();
     expect(synth().func?.arp.mode).toBe(3);
-    const [lo] = win.querySelectorAll<HTMLSelectElement>('.fnpage select');
-    fireEvent.change(lo, { target: { value: '48' } }); await sync();
-    expect(synth().func?.keyLo).toBe(48);
-    expect(synth().func?.keyHi).toBe(127);
+    fireEvent.click(byText(win, '.fnpage .shq', 'Echo 1/8')); await sync();
+    expect(synth().func?.echo.on).toBe(true);
     // the tab's light says something changes how the notes play
     expect(byText(win, '.smptabs [role=tab]', 'Functions').querySelector('.envdot.lit')).not.toBeNull();
+    // the quick setup again undoes it
+    fireEvent.click(byText(win, '.fnpage .shq', 'Slide bass')); await sync();
+    expect(synth().func?.mono).toBe(false);
     // an invalid range is refused like the engine refuses it
     await expect(mock.applyOps([{ op: 'putChannel', channel: { ...JSON.parse(JSON.stringify(synth())), func: { ...JSON.parse(JSON.stringify(synth().func)), keyLo: 90, keyHi: 10 } } }])).rejects.toThrow(/key range/);
     cw.closeChannelWindow(); settle();
@@ -77,32 +79,34 @@ describe('Functions', () => {
 });
 
 describe('the sampler', () => {
-  it('Ping-pong loops the whole selected part; Once plays it once again', async () => {
+  it('Back and forth loops the whole selected part; Once plays it once again', async () => {
     A.openSampleEditor({ kind: 'channel', id: sampler().id }); settle();
     const win = document.querySelector('.smpwin')!;
-    fireEvent.click(byText(win, '.smprow [role=radio]', 'Ping-pong')); await sync();
+    fireEvent.click(win.querySelectorAll<HTMLElement>('.smptile')[2]); await sync();
     expect(sampler().sampler.loopMode).toBe(2);
     expect(sampler().sampler.loopStart).toBe(sampler().sampler.start);
     expect(sampler().sampler.loopEnd).toBe(sampler().sampler.end);
     expect(win.querySelector('[data-loop-handle="loopMove"]')).not.toBeNull();
-    fireEvent.click(byText(win, '.smprow [role=radio]', 'Once')); await sync();
+    fireEvent.click(win.querySelectorAll<HTMLElement>('.smptile')[0]); await sync();
     expect(sampler().sampler.loopMode).toBe(0);
     expect(win.querySelector('[data-loop-handle]')).toBeNull();
     A.closeEditor(); settle();
   });
 
-  it('the Envelope page: the filter type and a pitch envelope', async () => {
+  it('the Shape page: quick sounds set the lanes, a second click undoes them; the filter kinds', async () => {
     A.openSampleEditor({ kind: 'channel', id: sampler().id }); settle();
     const win = document.querySelector('.smpwin')!;
-    fireEvent.click(byText(win, '.smptabs [role=tab]', 'Envelope')); settle();
-    fireEvent.click(byText(win, '.modtargets [role=tab]', 'Filter')); settle();
-    fireEvent.click(byText(win, '.modfilter [role=radio]', 'Low pass')); await sync();
+    fireEvent.click(byText(win, '.smptabs [role=tab]', 'Shape')); settle();
+    fireEvent.click(byText(win, '.shq', 'Pluck')); await sync();
     expect(sampler().sampler.filterType).toBe(1);
-    fireEvent.click(byText(win, '.modtargets [role=tab]', 'Pitch')); settle();
-    fireEvent.click(byText(win, '.modenv .smptog', 'Envelope')); await sync();
-    expect(sampler().sampler.pitchEnv?.on).toBe(true);
-    fireEvent.click(byText(win, '.modlfo .smptog', 'LFO')); await sync();
+    expect(sampler().sampler.filterEnv?.on).toBe(true);
+    expect(byText(win, '.shq', 'Pluck').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(byText(win, '.shkinds [role=radio]', 'Thin')); await sync();
+    expect(sampler().sampler.filterType).toBe(3);
+    fireEvent.click(byText(win, '.shq', 'Vibrato')); await sync();
     expect(sampler().sampler.pitchLfo?.on).toBe(true);
+    fireEvent.click(byText(win, '.shq', 'Vibrato')); await sync();
+    expect(sampler().sampler.pitchLfo?.on).toBe(false);
     A.closeEditor(); settle();
   });
 });

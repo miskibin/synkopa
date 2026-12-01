@@ -5,12 +5,12 @@
 // On the waveform: click a slice to hear it, drag a marker to move it, double-click empty space
 // to add a marker and a marker to remove it. Detection runs once per file in the engine
 // (`source_onsets`); the Sensitivity knob only filters the candidates, so it answers instantly.
-import { createMemo, Show } from 'solid-js';
+import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
 import type { Channel, Id, Op, Source } from '../api/types';
 import { clamp } from '../lib/format';
-import { t } from '../lib/i18n';
+import { t, type TranslationKey } from '../lib/i18n';
 import { noteName } from '../lib/pitch';
 import { addSlice, dumpNotes, EQUAL_COUNTS, equalSlices, moveSlice, onsetsFrom, pickSlices, removeSlice, sliceAt, type Onset } from '../lib/slicer';
 import { commit, Gesture } from '../state/edit';
@@ -20,7 +20,7 @@ import { S } from '../state/store';
 import { say } from '../state/ui';
 import { track } from '../ui/drag';
 import { addFrameTask, fitCanvas } from '../ui/frameLoop';
-import { Knob, Segmented } from '../ui/Knob';
+import { Segmented } from '../ui/Knob';
 import { rgba, T, theme } from '../ui/theme';
 
 type SampleChannel = Extract<Channel, { kind: 'sample' }>;
@@ -38,7 +38,7 @@ const onsetsOf = (id: Id) => {
 };
 
 /** How the last detection was made, per channel (the UI's memory, not the project's). */
-const [modes, setModes] = createSignal<Record<Id, { mode: 0 | 1; sens: number; equal: number }>>({});
+const [modes, setModes] = createSignal<Record<Id, { mode: 0 | 1 | 2; sens: number; equal: number }>>({});
 
 export function SlicePanel(props: { channel: () => SampleChannel; source: () => Source | undefined }) {
   const c = props.channel;
@@ -71,21 +71,14 @@ export function SlicePanel(props: { channel: () => SampleChannel; source: () => 
     const next = equalSlices(n);
     commit([op(next)], t('d.sl.equal')); sayCount(next.length);
   };
-  let g: Gesture | null = null;
-  const sensKnob = (
-    <Knob key={'slsens' + c().id} label={t('d.sl.sens')} title={t('d.sl.sensTip')} size="sm"
-      t={() => st().sens} text={() => Math.round(st().sens * 100) + ' %'}
-      onStart={() => { g = new Gesture(t('d.sl.sens')); }}
-      onChange={v => {
-        setSt({ mode: 0, sens: v });
-        const o = onsets(); if (!o) return;
-        const next = pickSlices(o, v, dur());
-        g?.update([op(next)]); sayCount(next.length);
-      }}
-      onEnd={() => { g?.end(); g = null; }}
-      onReset={() => { setSt({ sens: 0.5 }); void detect(); }}
-      onWheel={v => { setSt({ mode: 0, sens: v }); const o = onsets(); if (o) commit([op(pickSlices(o, v, dur()))], t('d.sl.sens')); }} />
-  );
+  const byBeat = () => {
+    const d = dur(); if (!d) return;
+    const beat = 60 / (S.project.bpm || 120), n = Math.max(1, Math.min(64, Math.round(d / beat)));
+    setSt({ mode: 2 });
+    const next = Array.from({ length: n }, (_, i) => Math.round(i * beat / d * 100000) / 100000).filter(x => x < 1);
+    commit([op(next)], t('d.sl.beats')); sayCount(next.length);
+  };
+
 
   const dump = () => {
     const pt = curPat(); if (!pt || !slices().length || !dur()) return;
@@ -97,28 +90,93 @@ export function SlicePanel(props: { channel: () => SampleChannel; source: () => 
   };
   const keyRange = () => slices().length ? noteName(c().root) + '–' + noteName(c().root + slices().length - 1) : '';
 
+  const mode = () => st().mode as number;
+  // the mode numbers are what `st().mode` keeps: 0 hits, 2 beats, 1 equal parts
+  const MODES: { mode: number; label: TranslationKey; tip: TranslationKey; act: () => void }[] = [
+    { mode: 0, label: 'd.sl.hits', tip: 'd.sl.hitsTip', act: () => { setSt({ mode: 0 }); void detect(); } },
+    { mode: 2, label: 'd.sl.beatsMode', tip: 'd.sl.beatsTip', act: byBeat },
+    { mode: 1, label: 'd.sl.equalMode', tip: 'd.sl.equalTip', act: () => chop(st().equal) },
+  ];
+  /** Fewer … more: the transient threshold as a slider (more = quieter hits cut too). */
+  const sensDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    const el = e.currentTarget as HTMLElement, r = el.getBoundingClientRect(), gs = new Gesture(t('d.sl.sens'));
+    const at = (ev: PointerEvent) => {
+      const v = clamp((ev.clientX - r.left) / r.width, 0, 1);
+      setSt({ mode: 0, sens: v });
+      const o = onsets(); if (!o) return;
+      const next = pickSlices(o, v, dur());
+      gs.update([op(next)]); sayCount(next.length);
+    };
+    at(e);
+    track(at, () => gs.end(), 'ew-resize');
+  };
+
   return <div class="slpage">
     <div class="slbar">
-      <Segmented small options={[t('d.sl.transients'), t('d.sl.equalMode')]} value={() => st().mode}
-        pick={i => { if (i === 0) { setSt({ mode: 0 }); void detect(); } else chop(st().equal); }} title={t('d.sl.modeTip')} />
-      <Show when={st().mode === 0} fallback={
+      <span class="tag9">{t('d.sl.cutAt')}</span>
+      <div class="fnpick slmodes" role="radiogroup" aria-label={t('d.sl.cutAt')}>
+        <For each={MODES}>{m => (
+          <button role="radio" aria-checked={mode() === m.mode ? 'true' : 'false'} class={{ on: mode() === m.mode }} title={t(m.tip)} onClick={m.act}>{t(m.label)}</button>
+        )}</For>
+      </div>
+      <Show when={mode() === 0}>
+        <span class="slsens" title={t('d.sl.sensTip')}>
+          <span class="fnhint">{t('d.sl.fewer')}</span>
+          <span class="slslider" role="slider" aria-label={t('d.sl.sens')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(st().sens * 100)} onPointerDown={sensDown}>
+            <i /><b style={{ width: st().sens * 100 + '%' }} /><em style={{ left: st().sens * 100 + '%' }} />
+          </span>
+          <span class="fnhint">{t('d.sl.more')}</span>
+        </span>
+      </Show>
+      <Show when={mode() === 1}>
         <Segmented small options={EQUAL_COUNTS.map(String)} value={() => EQUAL_COUNTS.indexOf(st().equal as typeof EQUAL_COUNTS[number])}
           pick={i => chop(EQUAL_COUNTS[i])} title={t('d.sl.equalTip')} />
-      }>{sensKnob}</Show>
-      <div style={{ flex: 1 }} />
-      <Show when={slices().length}>
-        <span class="slinfo mono" title={t('d.sl.keysTip')}>{t('d.sl.count', { n: slices().length })} · {keyRange()}</span>
-        <button class="smallbtn" onClick={() => { commit([op([])], t('d.sl.clear')); sayCount(0); }} title={t('d.sl.clearTip')}>{t('d.sl.clear')}</button>
-        <button class="smallbtn primary" onClick={dump} title={t('d.sl.dumpTip')} disabled={!curPat()}>{t('d.sl.dump')}</button>
       </Show>
     </div>
     <SliceWave channel={c} source={props.source} slices={slices} op={op} />
     <div class="slhint">
       <Show when={busy()}>{t('d.sl.analyzing')} · </Show>
       <Show when={err()}>{e => <span class="err">{e()} · </span>}</Show>
-      {slices().length ? t('d.sl.hint') : t('d.sl.empty')}
+      {slices().length ? t('d.sl.hint') + ' · ' + t('d.sl.keys', { range: keyRange() }) : t('d.sl.empty')}
     </div>
+    <Show when={slices().length}>
+      <div class="slpads" role="group" aria-label={t('d.sl.pads')}>
+        <For each={slices()}>{(x, i) => (
+          <button class="slpad" title={t('d.sl.padTip', { n: i() + 1, key: noteName(c().root + i()) })}
+            onPointerDown={e => { if (e.button === 0) { audition(c().id, c().root + i(), 0.9, true); say(t('d.sl.playing', { n: i() + 1, key: noteName(c().root + i()) })); } }}>
+            <b>{i() + 1}</b><small>{noteName(c().root + i())}</small>
+            <PadWave source={props.source} from={x} to={slices()[i() + 1] ?? 1} />
+          </button>
+        )}</For>
+      </div>
+      <div class="slactions">
+        <button class="pri sldump" onClick={dump} title={t('d.sl.dumpTip')} disabled={!curPat()}>
+          <svg width="14" height="12" viewBox="0 0 14 12" aria-hidden="true"><path d="M1 2h3M5 5h3M9 8h4M1 11h12" stroke="currentColor" stroke-width="1.6" /></svg>{t('d.sl.dumpBig')}
+        </button>
+        <span class="fnhint">{t('d.sl.dumpHint')}</span>
+        <span class="sp" />
+        <button class="smallbtn" onClick={() => { commit([op([])], t('d.sl.clear')); sayCount(0); }} title={t('d.sl.clearTip')}>{t('d.sl.clear')}</button>
+      </div>
+    </Show>
   </div>;
+}
+
+/** A slice's own waveform, small, on its pad. */
+function PadWave(props: { source: () => Source | undefined; from: number; to: number }) {
+  const d = () => {
+    const src = props.source(); if (!src) return '';
+    peaksVersion();
+    const pk = getPeaks(src.id); if (!pk) return '';
+    const bins = pk.length / 2, a = Math.floor(props.from * bins), b = Math.max(a + 1, Math.floor(props.to * bins)), n = 40;
+    let p = '';
+    for (let i = 0; i <= n; i++) {
+      const j = Math.min(bins - 1, a + Math.floor((b - a) * i / n)), v = Math.max(Math.abs(pk[2 * j]), Math.abs(pk[2 * j + 1]));
+      p += (i ? 'L' : 'M') + (i / n * 100).toFixed(1) + ' ' + (20 - Math.min(1, v) * 18).toFixed(1);
+    }
+    return p;
+  };
+  return <svg class="slpadwave" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path d={d()} fill="none" stroke="currentColor" stroke-width="1.2" vector-effect="non-scaling-stroke" /></svg>;
 }
 
 /** The waveform with the slices: alternate shading, numbered markers, the slice under the pointer lit. */

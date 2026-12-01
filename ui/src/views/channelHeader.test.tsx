@@ -61,7 +61,8 @@ describe('window headers', () => {
     expect(headLabels('.smpwin')).toEqual(['pan', 'vol', 'pitch']);
     const box = document.querySelector('.smpwin .winhd .cins')!;
     expect(box.textContent).toMatch(/^(—|M|\d+)$/);
-    expect(document.querySelector('.smpwin .smpknobs')!.textContent).not.toMatch(/Vol|Pan/);
+    // the body has no level knobs of its own: they are in the header
+    expect([...document.querySelectorAll('.smpwin .knob:not(.hd) .lab')].map(e => e.textContent).join(' ')).not.toMatch(/Vol|Pan/i);
     A.closeEditor(); settle();
   });
 
