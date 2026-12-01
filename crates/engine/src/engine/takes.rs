@@ -265,19 +265,24 @@ impl Engine {
     /// Arms a learned binding's pickup anchor: the parameter's normalized value read by the
     /// UI when the binding was learned (the audio thread never inverts a parameter law to
     /// get it). Consumed by the binding's first CC event, so the controller's takeover
-    /// starts exactly where the parameter sits. `if_revision` guards the arm at execution
-    /// time: an anchor computed for a project the engine has already moved past is dropped
-    /// (the new project's own load path arms its bindings). Safe to call from the input
-    /// thread.
-    pub fn cc_learn_arm(&self, cc: u8, anchor: f32, if_revision: Option<u64>) {
+    /// starts exactly where the parameter sits. `since_revision` is the revision the caller
+    /// read that value at: the anchor is dropped when a project was opened or created after
+    /// it (the new project's own load path arms its bindings). An ordinary edit in between
+    /// does not drop it — every edit moves the revision, so only a replacement makes the
+    /// value foreign. Not for the MIDI input thread: it takes the core lock.
+    pub fn cc_learn_arm(&self, cc: u8, anchor: f32, since_revision: Option<u64>) {
         // clamp passes NaN through: a non-finite anchor reads as "no anchor" (the binding
-        // then picks up against the default mid-travel); a CC beyond 127 cannot come from
-        // a device, and the op refuses it, so an arm for one would only sit unconsumed
+        // then picks up against the default mid-travel); a CC beyond 127 cannot come from a
+        // device, and the op refuses it, so an arm for one would only sit unconsumed
         if cc > 127 || !anchor.is_finite() {
             return;
         }
-        if let Some(rev) = if_revision {
-            if self.revision() != rev {
+        // the check and the send share one hold of the lock: a project that opens in between
+        // swaps the timeline and clears the arms under the same lock, so a stale anchor can
+        // never land behind that swap
+        let c = self.core.lock();
+        if let Some(rev) = since_revision {
+            if rev < c.replaced_at {
                 return;
             }
         }

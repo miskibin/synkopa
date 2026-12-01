@@ -892,10 +892,20 @@ async fn midi_set_target(app: St<'_>, channel: Option<u64>) -> R<MidiStatus> {
 
 /// Arms a learned CC binding's pickup anchor: the parameter's normalized value read by
 /// the UI when the binding was learned, so the controller's takeover starts exactly
-/// where the parameter sits (FL's pickup, without jumping the value).
+/// where the parameter sits (FL's pickup, without jumping the value). `since_revision`
+/// is the revision that value was read at: the anchor is dropped once a project was
+/// opened or created after it.
 #[tauri::command]
-async fn midi_arm_cc(app: St<'_>, cc: u8, anchor: f32) -> R<()> {
-    app.engine.cc_learn_arm(cc, anchor);
+async fn midi_arm_cc(app: St<'_>, cc: u8, anchor: f32, since_revision: Option<u64>) -> R<()> {
+    app.engine.cc_learn_arm(cc, anchor, since_revision);
+    Ok(())
+}
+
+/// Parks a binding while its true anchor is still being fetched (a hosted plugin's
+/// value): no controller step engages until the anchor arrives.
+#[tauri::command]
+async fn midi_park_cc(app: St<'_>, cc: u8) -> R<()> {
+    app.engine.cc_learn_park(cc);
     Ok(())
 }
 
@@ -1718,6 +1728,7 @@ pub fn run(project_arg: Option<&str>) {
             midi_set_target,
             midi_set_velocity,
             midi_arm_cc,
+            midi_park_cc,
             program_volume,
             set_program_volume,
             library_list,

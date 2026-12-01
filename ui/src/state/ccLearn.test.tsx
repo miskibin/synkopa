@@ -27,7 +27,10 @@ beforeEach(async () => {
   ui = await import('./ui');
   learn = await import('./ccLearn');
   // each case starts from the sketch on both sides: an earlier case's binding lives on in the
-  // mock's project and in the store, and would leak into the next case's maps
+  // mock's project and in the store, and would leak into the next case's maps. The switch
+  // goes through the mock's real open path, which also drops the anchors the earlier case
+  // left behind (as the engine's does)
+  await mock.projectOpen();
   await mock.applyOps([{ op: 'setCcMaps', maps: [] }]);
   store.replaceState(await mock.getState());
   await settle();
@@ -44,6 +47,7 @@ afterEach(() => {
 
 describe('MIDI learn', () => {
   it('binds the next controller move, arms the pickup anchor, and says so', async () => {
+    const rev = store.S.revision;
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
     expect(learn.ccLearning()).toEqual({ target: { kind: 'insertVol', id: 1 }, label: 'Drums volume' });
     mock.sendMidiCc(7, 100);
@@ -52,13 +56,19 @@ describe('MIDI learn', () => {
     expect(store.S.project.ccMaps).toEqual([
       { id: expect.any(Number), cc: 7, target: { kind: 'insertVol', id: 1 }, min: 0, max: 1, enabled: true },
     ]);
-    // the pickup anchor went to the backend before the commit: the Drums insert's fader
+    // the pickup anchor went to the backend after the commit: the Drums insert's fader
     // position is the envelope domain's normalized value (unity sits at 0.7937, the 0.5
     // fallback would be a jump)
     expect(armSpy).toHaveBeenCalledTimes(1);
-    const [cc, anchor] = armSpy.mock.calls[0] as [number, number];
+    const [cc, anchor, since] = armSpy.mock.calls[0] as [number, number, number];
     expect(cc).toBe(7);
     expect(anchor).toBe(0.7937);
+    // it names the revision the fader was read at — BEFORE the learn's own edit, which moved
+    // the project's revision on — and the backend still holds it: a successful learn keeps
+    // its anchor (the mock applies the engine's rule: only a project replacement drops it)
+    expect(since).toBe(rev);
+    expect((await mock.getState()).revision).toBeGreaterThan(rev);
+    expect(mock.midiCcAnchors()[7]).toBe(0.7937);
     expect(learn.ccLearning()).toBeNull();
     // the toast lands after the commit's backend round trip (finish awaits the settled queue):
     // one more macrotask than the binding itself needed
@@ -220,6 +230,85 @@ describe('MIDI learn', () => {
     await settle();
     await tick();
     expect(parkSpy).toHaveBeenCalledWith(9);
+  });
+
+  // a held read of a hosted plugin's parameter: the test resolves it when it chooses
+  type Held = (ps: { id: number; value: number }[]) => void;
+  const holdParams = (mock: MockBackend, pending: Held[]) =>
+    vi.spyOn(mock, 'pluginParams').mockImplementation(() => new Promise(r => { pending.push(r as unknown as Held); }));
+  const pluginBinding = { id: 41, cc: 9, target: { kind: 'plugin' as const, fxId: 903, paramId: 7 }, min: 0, max: 1, enabled: true };
+
+  it('a project switch while a plugin anchor is being fetched drops the stale anchor', async () => {
+    ui.setU('readout', '');
+    const pending: Held[] = [];
+    holdParams(mock, pending);
+    const withBinding = async () => {
+      const s = await mock.getState();
+      store.replaceState({ ...s, project: { ...s.project, ccMaps: [pluginBinding] } });
+    };
+    await withBinding();
+    learn.afterProjectChange();
+    await settle();
+    expect(pending).toHaveLength(1);
+    // another project lands while that read is out — one holding the very same binding, so
+    // only the project the value was read IN can tell the two anchors apart
+    store.replaceState(await mock.projectNew());
+    await withBinding();
+    learn.afterProjectChange();
+    await settle();
+    expect(pending).toHaveLength(2);
+    pending[1]?.([{ id: 7, value: 0.8 }]); // the new project's value lands first
+    await tick();
+    expect(mock.midiCcAnchors()[9]).toBe(0.8);
+    pending[0]?.([{ id: 7, value: 0.3 }]); // the old project's read resolves behind the switch
+    await tick();
+    expect(mock.midiCcAnchors()[9]).toBe(0.8);
+  });
+
+  it('a binding re-learned while its plugin anchor is being fetched keeps the newer anchor', async () => {
+    ui.setU('readout', '');
+    const pending: Held[] = [];
+    holdParams(mock, pending);
+    const s = await mock.getState();
+    store.replaceState({ ...s, project: { ...s.project, ccMaps: [pluginBinding] } });
+    learn.afterProjectChange();
+    await settle();
+    // meanwhile CC 9 is linked to a project parameter: that learn arms its own anchor
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    mock.sendMidiCc(9, 100);
+    await tick();
+    await tick();
+    expect((store.S.project.ccMaps ?? []).map(m => m.cc)).toEqual([9]);
+    expect(mock.midiCcAnchors()[9]).toBe(0.7937);
+    pending[0]?.([{ id: 7, value: 0.3 }]); // the plugin's value arrives late
+    await tick();
+    expect(mock.midiCcAnchors()[9]).toBe(0.7937);
+  });
+
+  it('an anchor delayed behind a project switch arms nothing in the new project', async () => {
+    ui.setU('readout', '');
+    // the learn's op lands, and the anchor's call is still on its way when another project
+    // opens (a projectOpen in flight on the same bridge)
+    const realApply = mock.applyOps.bind(mock);
+    let openOther!: () => void;
+    vi.spyOn(mock, 'applyOps').mockImplementation(async (ops, opts) => {
+      const r = await realApply(ops, opts);
+      setTimeout(() => openOther(), 0);
+      return r;
+    });
+    const realArm = mock.armMidiCc.bind(mock);
+    vi.spyOn(mock, 'armMidiCc').mockImplementation(
+      (cc, anchor, since) => new Promise<void>(resolve => { setTimeout(() => resolve(realArm(cc, anchor, since)), 0); }),
+    );
+    openOther = () => { void mock.projectNew().then(s => store.replaceState(s)); };
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    mock.sendMidiCc(7, 100);
+    await tick();
+    await tick();
+    // the op landed in the project it was built for; the project on screen is another one
+    expect((await mock.getState()).project.ccMaps ?? []).toEqual([]);
+    expect(store.S.project.ccMaps ?? []).toEqual([]);
+    expect(mock.midiCcAnchors()[7]).toBeUndefined();
   });
 
   it('the menu finds the map, and its remove item clears it', async () => {

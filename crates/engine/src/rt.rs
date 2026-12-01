@@ -1142,6 +1142,9 @@ pub enum Cmd {
     CcPark {
         cc: u8,
     },
+    /// Another project replaced this one: every pending anchor is dropped, whatever CC it
+    /// waits on (the same number may drive another parameter now).
+    CcReset,
     /// A synth channel's instance, made off the audio thread (replaces one of the same channel).
     SynthAdd(Box<SynthInst>),
     /// New parameter values of a synth channel.
@@ -1450,7 +1453,9 @@ impl Rt {
 
     /// Re-anchors the learned bindings after a timeline swap: bindings keep the value they
     /// last drove (their glide), but pickup re-arms — the controller must cross the value
-    /// again after anything that could have moved the parameter underneath it.
+    /// again after anything that could have moved the parameter underneath it. A binding
+    /// that changed or disappeared takes its pending anchor with it: an anchor is the
+    /// position of ONE binding, never of the CC number it happened to ride on.
     fn seed_cc(&mut self) {
         // a binding that disappeared (removed, or its CC re-learned elsewhere) loses its
         // state: a later learn of the same CC on the same target must start fresh, with
@@ -1459,9 +1464,10 @@ impl Rt {
             served
                 .is_some_and(|(cc, target, min, max)| ccs.iter().any(|m| m.cc == cc && m.target == target && m.min == min && m.max == max))
         };
-        for st in self.cc_state.iter_mut() {
+        for (cc, st) in self.cc_state.iter_mut().enumerate() {
             if !still_bound(st.served, &self.timeline.ccs) {
                 *st = CcState::default();
+                self.cc_arms[cc] = None;
             }
         }
         for m in self.timeline.ccs.iter() {
@@ -1477,6 +1483,7 @@ impl Rt {
             st.active = false;
             st.target = st.glide;
             st.served = Some((m.cc, m.target, m.min, m.max));
+            self.cc_arms[m.cc as usize] = None;
         }
     }
 
@@ -1848,6 +1855,7 @@ impl Rt {
                 Cmd::MidiCc { cc, val } => self.cc_event(cc, val),
                 Cmd::CcArm { cc, anchor } => self.cc_arms[cc as usize] = Some(anchor),
                 Cmd::CcPark { cc } => self.cc_state[cc as usize].parked = true,
+                Cmd::CcReset => self.cc_arms.fill(None),
                 Cmd::PlugAdd(s) => {
                     if let Some(old) = self.plugs.add(s) {
                         self.trash(Garbage::Plug(old));

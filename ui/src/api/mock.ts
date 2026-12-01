@@ -2132,14 +2132,21 @@ export class MockBackend implements Backend {
     this.emit('midi-status', { ...this.midi });
     return { ...this.midi };
   }
-  /** The learn flow's pickup anchor: the real backend hands it to the audio thread; the
-   * mock's fake mixer computes values directly, so there is nothing to arm. Kept as a
-   * recorded no-op so journeys can assert the learn flow called it (with the revision it
-   * was computed for). */
-  async armMidiCc(cc: number, anchor: number, ifRevision: number) {
-    void cc; void anchor; void ifRevision;
+  /** Mirrors the engine's guard: an anchor is dropped when a project replaced the one it was
+   * read in (`sinceRevision` is older than the replacement; every edit moves the revision,
+   * so equality would drop the anchor of each successful learn). The mock's fake mixer
+   * computes values directly, so an accepted anchor is only recorded — tests read it back
+   * through `midiCcAnchors` and journeys assert the learn flow called it. */
+  private replacedAt = 1;
+  private ccAnchors = new Map<number, number>();
+  async armMidiCc(cc: number, anchor: number, sinceRevision: number) {
+    if (cc > 127 || !Number.isFinite(anchor)) return;
+    if (sinceRevision != null && sinceRevision < this.replacedAt) return;
+    this.ccAnchors.set(cc, Math.min(1, Math.max(0, anchor)));
   }
-  /** The park twin: same recorded no-op. */
+  /** The anchors the backend currently holds, by CC number (the engine's audio-thread slots). */
+  midiCcAnchors(): Record<number, number> { return Object.fromEntries(this.ccAnchors); }
+  /** The park twin: no step engages in the mock either, so a recorded no-op. */
   async parkMidiCc(cc: number) {
     void cc;
   }
@@ -2199,6 +2206,9 @@ export class MockBackend implements Backend {
     this.overriddenAutos.clear(); // overrides of the previous project are gone with it
     this.p = p; this.undoStack = []; this.redoStack = []; this.path = path;
     this.tr = { ...this.tr, playing: false }; this.revision++; this.savedRev = this.revision;
+    // as the engine: anchors computed in the replaced project are stale from here on, and
+    // the pending ones are gone
+    this.replacedAt = this.revision; this.ccAnchors.clear();
     this.emit('state', this.dto());
   }
   private drafts = new Map<string, { savedMs: number; project: Project }>();

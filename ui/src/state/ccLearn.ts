@@ -53,7 +53,10 @@ function plainMaps(): MidiMap[] {
 /** After a project lands (new, opened, template, recovery): an armed learn belonged to the
  * previous project — disarm it — and every restored binding needs its pickup anchor, or
  * the controller would take it over from a guessed mid-travel position and jump the mix.
- * A hosted plugin parameter's value lives in the plugin, so it is fetched before arming. */
+ * Each anchor names the revision this project landed at: the engine drops an anchor once
+ * a project was opened or created after the revision it names (an ordinary edit does not
+ * move the project, so it does not drop it). A hosted plugin parameter's value lives in
+ * the plugin, so it is fetched before arming. */
 export function afterProjectChange() {
   setLearning(null);
   const projRev = S.revision;
@@ -71,7 +74,14 @@ export function afterProjectChange() {
         .pluginParams(t.fxId)
         .then(ps => {
           const p = ps.find(q => q.id === t.paramId);
-          if (p && Number.isFinite(p.value)) void be().armMidiCc(m.cc, Math.min(Math.max(p.value, 0), 1), S.revision);
+          if (!p || !Number.isFinite(p.value)) return;
+          // the binding may have changed while the fetch was out (removed, re-learned, or
+          // its whole project replaced by one holding the same binding): this value is
+          // then not its anchor — the flow that changed it armed its own. `projRev` is the
+          // revision read BEFORE the fetch: one read now would vouch for whatever project
+          // is on screen, and let this value into it
+          const live = (S.project.ccMaps ?? []).some(q => q.id === m.id && q.cc === m.cc && targetKey(q.target) === targetKey(t));
+          if (live) void be().armMidiCc(m.cc, Math.min(Math.max(p.value, 0), 1), projRev);
         })
         .catch(() => {});
     }
@@ -100,9 +110,11 @@ async function finish(arm: { target: AutoTarget; label: string; anchor?: number 
   // (a projectOpen in flight): the maps were read from the old project and die with it
   const projRev = S.revision;
   const accepted = await commit([{ op: 'setCcMaps', maps }], tl('a.au.ccLearned', { label: arm.label, cc }), () => S.revision === projRev);
-  // the anchor follows the binding: no op (dropped or refused), no anchor. The engine
-  // re-checks the revision at execution time, so even a delayed arm cannot poison the
-  // same CC's binding in a project loaded since (that project's load path armed its own).
+  // the anchor follows the binding: no op (dropped or refused), no anchor. It names the
+  // revision the anchor was READ at — before the learn's own edit, which moves the revision
+  // too: the engine drops an anchor only once a project was opened or created after the
+  // revision it names, so a delayed arm cannot poison the same CC's binding in a project
+  // loaded since (that project's load path armed its own).
   if (accepted && anchor != null && Number.isFinite(anchor)) {
     await be().armMidiCc(cc, Math.min(Math.max(anchor, 0), 1), projRev);
   }

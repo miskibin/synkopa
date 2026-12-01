@@ -386,6 +386,11 @@ pub(crate) struct Core {
     sources: SourceStore,
     path: Option<PathBuf>,
     saved_revision: u64,
+    /// The revision at which the current project replaced another one (new, open, recovery).
+    /// Ordinary edits move `revision` too, so equality with it says nothing about which
+    /// project a caller read: a learned binding's anchor, computed at revision `r`, is stale
+    /// once `r < replaced_at`.
+    replaced_at: u64,
     transport: TransportDto,
     /// Effect ids the audio thread currently holds a processor for, with their kind: a kind
     /// change under the same id is a different effect, and its processor must be rebuilt.
@@ -560,6 +565,7 @@ impl Engine {
                 sources,
                 path: None,
                 saved_revision: 1,
+                replaced_at: 1,
                 transport: TransportDto {
                     playing: false,
                     rec: false,

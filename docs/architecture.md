@@ -998,17 +998,29 @@ value the UI read from the project), and glides one-pole over ~30 ms
 once a glide lands it **holds**: the controller keeps writing its value, so
 its position reasserts the parameter the moment playback stops). A binding
 re-arms (must cross again) when a timeline swap replaces it (target or
-range); an unchanged binding's glide runs straight through an unrelated
-edit, and the CC pass writes BEFORE the envelope walk, so while an envelope
-actively drives the same target the envelope is the last writer (Live
-semantics) and the knob takes back over when it stops. On a project load the
-UI re-arms every restored binding's anchor (a hosted plugin's value is
-fetched from the plugin), and a learn op queued behind a project change is
-dropped with the project it was built for. The UI's learn flow
-(`ui/src/state/ccLearn.ts`, armed from the shared `paramMenu`) arms the
-anchor via `midi_arm_cc`, sends `setCcMaps`,
-and shows the armed banner; the in-browser mock mirrors the op in
-`applyOps.ts` and drives learn in tests via `sendMidiCc`.
+range), and takes its pending anchor with it; an unchanged binding's glide
+runs straight through an unrelated edit, and the CC pass writes BEFORE the
+envelope walk, so while an envelope actively drives the same target the
+envelope is the last writer (Live semantics) and the knob takes back over
+when it stops. On a project load the UI re-arms every restored binding's
+anchor (a hosted plugin's value is fetched from the plugin, and the binding
+is parked until it arrives). An anchor names the **revision its value was
+read at**: the engine records the revision of the last project replacement
+(`Core::replaced_at`, moved by new/open/recovery only) and drops an anchor
+read before it — a successful learn keeps its anchor across its own edit
+(every edit moves the revision, so equality with it would drop each fresh
+anchor), while one delayed behind a project switch cannot land in the new
+project. The check and the ring push share one hold of the core lock (a
+project that opens in between swaps the timeline under the same lock), the
+replacement paths clear every pending anchor on the audio thread
+(`Cmd::CcReset`), and a learn op queued behind a project change is dropped
+with the project it was built for. The UI's learn flow
+(`ui/src/state/ccLearn.ts`, armed from the shared `paramMenu`) sends
+`setCcMaps`, then arms the anchor via `midi_arm_cc`, and shows the armed
+banner; a plugin value whose fetch outlived its binding (removed, re-learned,
+or its project replaced) is not armed. The in-browser mock mirrors the op in
+`applyOps.ts` and the anchor's guard in `armMidiCc`, and drives learn in
+tests via `sendMidiCc`.
 
 ## Take lanes and comping
 

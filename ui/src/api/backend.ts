@@ -228,8 +228,9 @@ export interface Backend {
   /** Plays every key at `fixed` (1..127), or at the keyboard's velocity (null); saved across sessions. */
   midiSetVelocity(fixed: number | null): Promise<MidiStatus>;
   /** Arms a learned CC binding's pickup anchor: the parameter's normalized value when it was
-   * learned. `ifRevision` drops the anchor when the engine moved past that project. */
-  armMidiCc(cc: number, anchor: number, ifRevision: number): Promise<void>;
+   * learned. `sinceRevision` is the project revision that value was read at: the engine drops
+   * the anchor once a project was opened or created after it (an ordinary edit does not drop it). */
+  armMidiCc(cc: number, anchor: number, sinceRevision: number): Promise<void>;
   /** Parks a binding while its true anchor is still being fetched: no step engages until the anchor arrives. */
   parkMidiCc(cc: number): Promise<void>;
   libraryList(): Promise<LibraryList>;
@@ -543,7 +544,7 @@ export function tauriBackend(): Backend {
     midiStatus: () => invoke('midi_status'),
     midiSetTarget: channel => invoke('midi_set_target', { channel }),
     midiSetVelocity: fixed => invoke('midi_set_velocity', { fixed }),
-    armMidiCc: (cc, anchor, ifRevision) => invoke('midi_arm_cc', { cc, anchor, ifRevision }),
+    armMidiCc: (cc, anchor, sinceRevision) => invoke('midi_arm_cc', { cc, anchor, sinceRevision }),
     parkMidiCc: cc => invoke('midi_park_cc', { cc }),
     libraryList: () => invoke('library_list'),
     libraryInstall: id => invoke('library_install', { id }),

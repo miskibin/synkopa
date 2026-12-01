@@ -10,21 +10,28 @@ const SR: f32 = 48000.0;
 const BLOCK: usize = 256;
 const CC: u8 = 7;
 
-/// A routed project with a constant 440 Hz tone through the master (no limiter) and
-/// CC 7 learned onto the master insert's volume, whose pickup anchor is `anchor`
-/// (normalized fader position; unity gain sits at 0.7937). The transport plays; the
-/// returned `Rt` is the live stream (every engine call after `create_rt` rides its ring).
-fn tone_with_master_cc7(anchor: f32) -> (Arc<Engine>, Rt) {
-    let dir = tempdir().unwrap();
-    let wav = dir.path().join("a440.wav");
+/// One CC 7 binding on the master insert's volume (full range).
+fn master_cc7(id: Id) -> MidiMap {
+    MidiMap { id, cc: CC, target: AutoTarget::InsertVol { id: 0 }, min: 0.0, max: 1.0, enabled: true }
+}
+
+/// A 1 s 440 Hz tone (peak 0.5) as `a440.wav` in `dir`.
+fn a440_wav(dir: &std::path::Path) -> std::path::PathBuf {
+    let wav = dir.join("a440.wav");
     let spec = hound::WavSpec { channels: 1, sample_rate: SR as u32, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
     let mut w = hound::WavWriter::create(&wav, spec).unwrap();
     for i in 0..SR as u32 {
         w.write_sample((i as f64 / SR as f64 * 440.0 * std::f64::consts::TAU).sin() as f32 * 0.5).unwrap();
     }
     w.finalize().unwrap();
-    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
-    let (srcs, ..) = e.import_audio(&[wav], None).unwrap();
+    wav
+}
+
+/// A routed song with the tone from `wav` through the master (its limiter removed): the
+/// channel and a 16-beat pattern clip of it on track 0. Returns the channel's id (an
+/// audition plays it while the transport is stopped).
+fn routed_tone(e: &Engine, wav: &std::path::Path) -> Id {
+    let (srcs, ..) = e.import_audio(&[wav.to_path_buf()], None).unwrap();
     let p = e.project();
     let id = p.next_id;
     let ch = Channel {
@@ -86,19 +93,47 @@ fn tone_with_master_cc7(anchor: f32) -> (Arc<Engine>, Rt) {
         None,
     )
     .unwrap();
-    e.apply(
-        &[Op::SetCcMaps {
-            maps: vec![MidiMap { id: 1, cc: CC, target: AutoTarget::InsertVol { id: 0 }, min: 0.0, max: 1.0, enabled: true }],
-        }],
-        false,
-        None,
-    )
-    .unwrap();
+    id
+}
+
+/// A routed project with a constant 440 Hz tone through the master (no limiter) and
+/// CC 7 learned onto the master insert's volume, whose pickup anchor is `anchor`
+/// (normalized fader position; unity gain sits at 0.7937). The transport plays; the
+/// returned `Rt` is the live stream (every engine call after `create_rt` rides its ring).
+fn tone_with_master_cc7(anchor: f32) -> (Arc<Engine>, Rt) {
+    let dir = tempdir().unwrap();
+    let wav = a440_wav(dir.path());
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    routed_tone(&e, &wav);
+    e.apply(&[Op::SetCcMaps { maps: vec![master_cc7(1)] }], false, None).unwrap();
     let rt = e.create_rt(SR, BLOCK);
     e.midi_configure(None, true);
     e.cc_learn_arm(CC, anchor, None);
     e.play(0.0);
     (e, rt)
+}
+
+/// A live song with CC 7 on the master fader whose anchor (0.2) was armed and never
+/// followed by a controller move — then opened again from its own file: the same binding,
+/// but another project. Returns the engine, the stream, the revision before the switch
+/// and the tone's level at the saved (unity) fader. The transport is stopped.
+fn reopened_tone() -> (Arc<Engine>, Rt, u64, f32) {
+    let dir = tempdir().unwrap();
+    let wav = a440_wav(dir.path());
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    routed_tone(&e, &wav);
+    e.apply(&[Op::SetCcMaps { maps: vec![master_cc7(1)] }], false, None).unwrap();
+    let path = dir.path().join("song.synkopa");
+    e.save(&path).unwrap();
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.midi_configure(None, true);
+    e.cc_learn_arm(CC, 0.2, None);
+    e.play(0.0);
+    let base = peak_of(&mut rt, 20);
+    assert!(base > 0.05, "the tone reached the master: {base}");
+    let old_rev = e.revision();
+    e.open(&path).unwrap();
+    (e, rt, old_rev, base)
 }
 
 /// The loudest sample of the next `blocks` output blocks.
@@ -110,6 +145,16 @@ fn peak_of(rt: &mut Rt, blocks: usize) -> f32 {
         peak = peak.max(l.iter().fold(0f32, |a, &v| a.max(v.abs())));
     }
     peak
+}
+
+/// The loudest sample of the `blocks` blocks AFTER the next one — for a controller event
+/// that must engage nothing. The fader ramps to a new value over one block (declick): a
+/// window that starts on that block still holds the old level in its first samples, so a
+/// wrong engage that moves the fader DOWN would hide in it (an upward one cannot: the
+/// window's peak is where it lands).
+fn level_past_ramp(rt: &mut Rt, blocks: usize) -> f32 {
+    let _ = peak_of(rt, 1);
+    peak_of(rt, blocks)
 }
 
 /// One controller move on CC 7.
@@ -128,10 +173,10 @@ fn a_learned_cc_takes_over_only_after_crossing_then_glide_lands() {
     cc(&e, 40);
     let _ = peak_of(&mut rt, 6);
     cc(&e, 45);
-    assert!((peak_of(&mut rt, 8) - base).abs() < base * 0.03, "a CC below the parameter must not move it");
+    assert!((level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03, "a CC below the parameter must not move it");
     // still below after the refused step
     cc(&e, 50);
-    assert!((peak_of(&mut rt, 6) - base).abs() < base * 0.03, "no creep from refused CCs");
+    assert!((level_past_ramp(&mut rt, 6) - base).abs() < base * 0.03, "no creep from refused CCs");
     // past the anchor (110/127 = 0.866 > 0.8): the controller takes over and glides —
     // the master gain lands at fader_gain(0.866) = 2·0.866³ ≈ 1.30× the unity baseline
     cc(&e, 110);
@@ -155,12 +200,12 @@ fn a_controller_below_the_parameter_must_not_drag_it_down() {
     cc(&e, 100);
     let _ = peak_of(&mut rt, 6);
     cc(&e, 90);
-    assert!((peak_of(&mut rt, 8) - base).abs() < base * 0.03, "a downward CC below the parameter refuses");
+    assert!((level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03, "a downward CC below the parameter refuses");
     cc(&e, 60);
-    assert!((peak_of(&mut rt, 8) - base).abs() < base * 0.03, "more downward travel keeps refusing");
+    assert!((level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03, "more downward travel keeps refusing");
     // a small step up from below still refuses (60→61, 0.480 < 0.79)
     cc(&e, 61);
-    assert!((peak_of(&mut rt, 8) - base).abs() < base * 0.03, "upward travel below the parameter refuses too");
+    assert!((level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03, "upward travel below the parameter refuses too");
     // crossing the parameter takes over, and the glide must never dip below where it was
     cc(&e, 105);
     let mut floor = f32::MAX;
@@ -295,7 +340,7 @@ fn a_late_anchor_arms_a_restored_binding_after_a_reload() {
     let _ = peak_of(&mut rt, 6);
     // 70/127 = 0.551: past the 0.5 a stateless binding would guess, far below the true 0.9
     cc(&e, 70);
-    assert!((peak_of(&mut rt, 10) - base).abs() < base * 0.03, "the late anchor holds: no engage at the guessed crossing");
+    assert!((level_past_ramp(&mut rt, 10) - base).abs() < base * 0.03, "the late anchor holds: no engage at the guessed crossing");
     // crossing the real 0.9 (120/127 = 0.945) engages and lands at 2·0.945³ ≈ 1.69×
     cc(&e, 120);
     let landed = peak_of(&mut rt, 30);
@@ -312,10 +357,10 @@ fn a_repeated_controller_value_engages_nothing() {
     cc(&e, 40); // arms the controller (direction reference only)
     let _ = peak_of(&mut rt, 6);
     cc(&e, 40); // the same value again: d == 0 engages nothing
-    assert!((peak_of(&mut rt, 8) - base).abs() < base * 0.03, "a repeated value must not engage");
+    assert!((level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03, "a repeated value must not engage");
     // one step up from there still refuses (40 -> 41 sweeps nowhere near the anchor)
     cc(&e, 41);
-    assert!((peak_of(&mut rt, 8) - base).abs() < base * 0.03, "no engagement from a far step");
+    assert!((level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03, "no engagement from a far step");
     // the real crossing still takes over
     cc(&e, 110);
     let landed = peak_of(&mut rt, 30);
@@ -354,7 +399,7 @@ fn removing_and_relearning_the_same_cc_starts_fresh() {
     // a step that would cross the OLD glide's 0.866 but not the new 0.8 anchor's reach
     // from below refuses (0.394..0.433 sweeps neither): the level stays frozen
     cc(&e, 55);
-    assert!((peak_of(&mut rt, 8) - p1).abs() < p1 * 0.03, "pickup waits for the new anchor");
+    assert!((level_past_ramp(&mut rt, 8) - p1).abs() < p1 * 0.03, "pickup waits for the new anchor");
     // the real crossing takes over and lands at the mapped position
     cc(&e, 110);
     let landed = peak_of(&mut rt, 30);
@@ -376,7 +421,7 @@ fn an_anchor_arriving_after_the_first_step_still_governs_pickup() {
     cc(&e, 50); // fresh direction recording against 0.9
     let _ = peak_of(&mut rt, 6);
     cc(&e, 60); // sweeps 0.394..0.472, nowhere near 0.9: refuses
-    assert!((peak_of(&mut rt, 8) - base).abs() < base * 0.03, "the late anchor governs: no engage at the guessed crossing");
+    assert!((level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03, "the late anchor governs: no engage at the guessed crossing");
     cc(&e, 120); // 0.945 crosses the true 0.9
     let landed = peak_of(&mut rt, 30);
     assert!((landed - base * 1.69).abs() < base * 0.1, "the crossing engages from the true position: {landed} vs {}", base * 1.69);
@@ -393,16 +438,16 @@ fn a_parked_binding_engages_nothing_until_its_anchor_arrives() {
     cc(&e, 40);
     let _ = peak_of(&mut rt, 6);
     cc(&e, 70); // 0.551 crosses the 0.5 a stateless binding would guess: parked refuses
-    assert!((peak_of(&mut rt, 10) - base).abs() < base * 0.03, "parked: no engage at the guessed crossing");
+    assert!((level_past_ramp(&mut rt, 10) - base).abs() < base * 0.03, "parked: no engage at the guessed crossing");
     cc(&e, 71);
-    assert!((peak_of(&mut rt, 8) - base).abs() < base * 0.03, "parked: still nothing");
+    assert!((level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03, "parked: still nothing");
     // the fetched anchor arrives: the binding un-parks at the true 0.9 and judges from it
     e.cc_learn_arm(CC, 0.9, None);
     let _ = peak_of(&mut rt, 2);
     cc(&e, 50); // fresh direction recording against 0.9
     let _ = peak_of(&mut rt, 6);
     cc(&e, 60); // sweeps 0.394..0.472: far below 0.9, refuses
-    assert!((peak_of(&mut rt, 8) - base).abs() < base * 0.03, "the true anchor governs after un-parking");
+    assert!((level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03, "the true anchor governs after un-parking");
     cc(&e, 120); // 0.945 crosses the real 0.9
     let landed = peak_of(&mut rt, 30);
     assert!((landed - base * 1.69).abs() < base * 0.1, "the crossing engages from the true position: {landed} vs {}", base * 1.69);
@@ -410,22 +455,85 @@ fn a_parked_binding_engages_nothing_until_its_anchor_arrives() {
 }
 
 #[test]
-fn an_anchor_for_a_project_the_engine_moved_past_is_dropped() {
-    let (e, mut rt) = tone_with_master_cc7(0.8);
-    let rev = e.revision();
+fn a_fresh_learn_keeps_its_anchor_across_its_own_edit() {
+    // the UI's real sequence on a live stream: it reads the fader's position at revision
+    // R, sends the learn op (the engine moves to R + 1), then arms the anchor naming R.
+    // The revision is not a project identity — every edit moves it — so the learn's own
+    // edit must not drop the anchor, or each fresh binding would pick up against the
+    // guessed 0.5 and drag the fader down to it
+    let (e, mut rt) = tone_with_master_cc7(0.7937);
     let base = peak_of(&mut rt, 20);
-    // the right revision arms; a stale one (any project but this one) is dropped at
-    // execution time and the previous arm keeps governing
-    e.cc_learn_arm(CC, 0.9, Some(rev));
-    e.cc_learn_arm(CC, 0.2, Some(rev + 5));
+    // the knob's CC is bound elsewhere (pan), so the learn replaces its binding
+    e.apply(
+        &[Op::SetCcMaps {
+            maps: vec![MidiMap { id: 2, cc: CC, target: AutoTarget::InsertPan { id: 0 }, min: 0.0, max: 1.0, enabled: true }],
+        }],
+        false,
+        None,
+    )
+    .unwrap();
+    let rev = e.revision();
+    e.apply(&[Op::SetCcMaps { maps: vec![master_cc7(3)] }], false, None).unwrap();
+    assert!(e.revision() > rev, "the learn's own edit moved the revision");
+    // the fader's true position (unity), read before the edit and armed after it
+    e.cc_learn_arm(CC, 0.7937, Some(rev));
     let _ = peak_of(&mut rt, 2);
     cc(&e, 40);
     let _ = peak_of(&mut rt, 6);
-    cc(&e, 60); // sweeps 0.394..0.472: crosses 0.2 (the stale arm) but not 0.9 (the live one)
-    assert!((peak_of(&mut rt, 8) - base).abs() < base * 0.03, "the stale anchor was dropped: no engage at 0.2's crossing");
-    cc(&e, 120); // crosses the live 0.9
+    // 70/127 = 0.551 crosses the 0.5 a dropped anchor falls back to; it is far below 0.7937
+    cc(&e, 70);
+    assert!(
+        (level_past_ramp(&mut rt, 10) - base).abs() < base * 0.03,
+        "the fresh learn keeps its anchor: no engage at the guessed crossing"
+    );
+    cc(&e, 110); // 0.866 crosses the true position
     let landed = peak_of(&mut rt, 30);
-    assert!((landed - base * 1.69).abs() < base * 0.1, "the live anchor engages: {landed} vs {}", base * 1.69);
+    assert!((landed - base * 1.30).abs() < base * 0.08, "the controller takes over from the parameter: {landed} vs {}", base * 1.30);
+    e.stop().unwrap();
+}
+
+#[test]
+fn a_late_anchor_of_the_replaced_project_is_dropped_behind_a_real_project_switch() {
+    let (e, mut rt, old_rev, base) = reopened_tone();
+    // the opened project's own load path arms its fader's position (0.9)...
+    e.cc_learn_arm(CC, 0.9, Some(e.revision()));
+    // ...then the replaced project's anchor arrives, delayed behind the switch
+    e.cc_learn_arm(CC, 0.2, Some(old_rev));
+    e.play(0.0);
+    let _ = peak_of(&mut rt, 20);
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    // 60/127 sweeps 0.315..0.472: across the stale 0.2, nowhere near the live 0.9
+    cc(&e, 60);
+    assert!(
+        (level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03,
+        "the replaced project's anchor is dropped: no engage at 0.2's crossing"
+    );
+    cc(&e, 120); // 0.945 crosses the live 0.9
+    let landed = peak_of(&mut rt, 30);
+    assert!((landed - base * 1.69).abs() < base * 0.1, "the opened project's anchor governs: {landed} vs {}", base * 1.69);
+    e.stop().unwrap();
+}
+
+#[test]
+fn a_pending_anchor_does_not_outlive_its_project() {
+    // the replaced project's anchor waited for a controller move that never came; the song
+    // opened again binds the same CC to the same fader. Nobody re-arms (a load the UI did
+    // not drive, like the CLI's): the stale anchor must not answer for the new project
+    let (e, mut rt, _old_rev, base) = reopened_tone();
+    e.play(0.0);
+    let _ = peak_of(&mut rt, 20);
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    // 25/127 = 0.197 sweeps back across the stale 0.2: it must engage nothing
+    cc(&e, 25);
+    assert!((level_past_ramp(&mut rt, 10) - base).abs() < base * 0.03, "the pending anchor of the replaced project is gone");
+    // pickup falls back to the default mid-travel: crossing 0.5 from below takes over. The
+    // fader ramps to the knob over one block (declick): measured past that block
+    cc(&e, 70); // 0.551
+    let _ = peak_of(&mut rt, 2);
+    let landed = peak_of(&mut rt, 30);
+    assert!((landed - base * 0.33).abs() < base * 0.05, "the default anchors the new project's binding: {landed} vs {}", base * 0.33);
     e.stop().unwrap();
 }
 
@@ -449,7 +557,7 @@ fn a_target_moved_between_ccs_and_back_starts_fresh() {
     cc(&e, 40);
     let _ = peak_of(&mut rt, 6);
     cc(&e, 55); // sweeps 0.394..0.433: refuses against the fresh 0.8 anchor
-    assert!((peak_of(&mut rt, 8) - p1).abs() < p1 * 0.03, "pickup waits for the fresh anchor");
+    assert!((level_past_ramp(&mut rt, 8) - p1).abs() < p1 * 0.03, "pickup waits for the fresh anchor");
     cc(&e, 110);
     let landed = peak_of(&mut rt, 30);
     assert!((landed - base * 1.30).abs() < base * 0.08, "the fresh binding engages: {landed} vs {}", base * 1.30);
@@ -516,6 +624,68 @@ fn a_landed_value_holds_the_parameter_while_stopped() {
 }
 
 #[test]
+fn a_knob_landed_under_an_envelope_holds_the_fader_once_playback_stops() {
+    // while an envelope drives the same fader, a landed knob is silent (the envelope is
+    // the last writer of every block) — and the moment playback stops the knob holds the
+    // fader. Measured through an audition after Stop, with no further controller event.
+    let dir = tempdir().unwrap();
+    let wav = a440_wav(dir.path());
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let ch = routed_tone(&e, &wav);
+    e.apply(&[Op::SetCcMaps { maps: vec![master_cc7(1)] }], false, None).unwrap();
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.midi_configure(None, true);
+    e.cc_learn_arm(CC, 0.7937, None);
+    // stopped and never played: the reference audition through the untouched (unity) fader
+    e.note_audition(ch, Some(60), 1.0, None).unwrap();
+    let key = peak_of(&mut rt, 30);
+    assert!(key > 0.05, "the audition sounds at unity: {key}");
+    let _ = peak_of(&mut rt, 80);
+    // an envelope rides the master fader at 0.5 through an auto clip across the song
+    let clip = e.project().clips.iter().find(|c| c.id == 60).cloned().unwrap();
+    e.apply(
+        &[
+            Op::PutAutomation {
+                automation: Automation {
+                    id: 70,
+                    name: "master ride".into(),
+                    color: "#fff".into(),
+                    target: AutoTarget::InsertVol { id: 0 },
+                    points: vec![AutoPoint { t: 0.0, v: 0.5, ..Default::default() }, AutoPoint { t: 16.0, v: 0.5, ..Default::default() }],
+                },
+            },
+            Op::PutClips { clips: vec![Clip { id: 61, kind: ClipKind::Auto, source: 70, track: 1, start: 0.0, ..clip }] },
+        ],
+        false,
+        None,
+    )
+    .unwrap();
+    e.play(0.0);
+    // the fader ramps down to the envelope over its first block (declick): measured past it
+    let _ = peak_of(&mut rt, 2);
+    let env = peak_of(&mut rt, 20);
+    assert!(env < key * 0.6 && env > key * 0.1, "the envelope holds the fader down while playing: {env} vs {key}");
+    // the knob crosses the fader's position and lands at 0.866: nothing moves while the
+    // envelope drives
+    cc(&e, 40);
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 110);
+    let under = peak_of(&mut rt, 40);
+    assert!((under - env).abs() < env * 0.06, "the envelope wins over the landed knob while playing: {under} vs {env}");
+    // Stop: the envelope stops writing, and the knob's landed value is what sounds —
+    // fader_gain(0.866) = 2·0.866³ ≈ 1.30× the unity key
+    e.stop().unwrap();
+    let _ = peak_of(&mut rt, 120);
+    e.note_audition(ch, Some(60), 1.0, None).unwrap();
+    let held = peak_of(&mut rt, 30);
+    assert!(
+        (held - key * 1.30).abs() < key * 0.12,
+        "the landed knob holds the fader once playback stops: {held} vs {} (unity {key})",
+        key * 1.30
+    );
+}
+
+#[test]
 fn migrate_drops_reserved_maps_and_repairs_the_id_counter() {
     let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
     let mut v = serde_json::to_value(e.project()).unwrap();
@@ -563,7 +733,7 @@ fn a_disabled_map_is_inert_and_the_op_validates_the_bindings() {
     cc(&e, 40);
     let _ = peak_of(&mut rt, 6);
     cc(&e, 110);
-    assert!((peak_of(&mut rt, 16) - base).abs() < base * 0.03, "a disabled map never drives");
+    assert!((level_past_ramp(&mut rt, 16) - base).abs() < base * 0.03, "a disabled map never drives");
     e.stop().unwrap();
 
     // op validation: reserved CCs and the map count are refused; ranges clamp; one map per CC
