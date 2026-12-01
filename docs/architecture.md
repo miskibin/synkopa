@@ -85,6 +85,13 @@ resampled (`ClipRt::rate = 1/s`, pitch follows speed), and the state's `stretchi
 is rendered once, on release). Offline bounces render missing stretches themselves, outside
 the project lock. `"resample": true` always plays resampled (turntable-style), no render.
 
+Exposed edges are declicked in the timeline, not the project: `build_timeline` gives an audio
+clip at least a `DECLICK_S` (4 ms) fade in or out where it starts or ends more than 1 ms inside
+its audio, unless the next clip on the track carries the audio on from exactly
+there (same source, origin `start - offset`, stretch, resample, pitch, reverse, warp, no tune).
+So a split left in place renders bit-identically, and a moved half fades. The model's
+`fadeIn` / `fadeOut` stay as the user set them (the larger of the two wins).
+
 ### Warp markers
 
 An audio clip may carry `"warp": [{"at": s, "to": t}, …]` (at most 1024, sorted by `at`).
@@ -570,6 +577,18 @@ Synkopa's window instead. Closing Synkopa's window leaves the plugin's open.
   with `StretchDIBits` and answering `HTCAPTION` (move, snap) except over its buttons; a
   resizable plugin keeps the system's side and bottom borders. The plugin attaches to a child
   "host" window below the header. Tauri's loop dispatches everything (same thread).
+* **Keys in a plugin window (Windows).** Keys go to the focused window -- the plugin's child --
+  so a `WH_GETMESSAGE` hook on the UI thread (`win32.rs`) sees each `WM_KEYDOWN` / `WM_KEYUP`
+  bound for a plugin window before it is translated. `crates/plugin-windows/src/keys.rs` decides
+  (FL's "Typing keyboard priority", host first): the typing keyboard's keys while it is on
+  (`plugin_typing_keys`), Space, Ctrl+T / H / S and F5–F7, F9 are swallowed and emitted as
+  `plugin-key` `{id, code, key, down, shift, ctrl, alt}`, which the UI runs through the main
+  window's key handler (same note routing, same shortcuts); every other key reaches the plugin.
+  A taken press keeps its release, including a system-key release with Alt held. Deactivating
+  or destroying the window releases its remaining keys.
+  The header's keyboard button (left of the pin) gives the plugin every key; per window tag
+  (`plugin_editor`'s `keysToPlugin`), reported as `plugin-keys` and remembered per plugin class
+  in the UI (`wave.pluginKeys`). Linux does not route keys yet (no button there).
 * **Linux (X11; XWayland under Wayland).** Synkopa's own connection to the X server (`x11rb`,
   pure Rust: no libX11, no shared Xlib error handler): an undecorated frame (`_MOTIF_WM_HINTS`)
   holding the header child, the embed child the plugin attaches to (VST3 `X11EmbedWindowID`,
@@ -760,6 +779,7 @@ client: take them from `project.nextId` and increase locally (the engine bumps
 | `note_model_status` | – | same shape; `backend`: what finds the notes now, `"game"` or `"tracker"` |
 | `note_model_install` | – | – ; downloads the GAME note model archive, verifies size and SHA-256, unpacks it, activates it; progress as `model-progress` with `id: "game"` |
 | `music_analyze` | `{clipId?, excludeFx?}` | `{tempo: {bpm, confidence, candidates:[{bpm,score}], firstBeat}\|null, key: {root, minor, confidence, candidates:[{root,minor,score}], chroma:number[12], tuningCents}\|null}` — tempo and key of a clip, or of the project's active audio clips (excluding tracks routed to `excludeFx`'s insert) |
+| `project_key` | `{}` | `{key: {root, minor, confidence, …}\|null, suggestion: {root, minor}\|null, current: {root, minor}\|null, notes, audioClips}` — the key the song's pitched notes (patterns on the Playlist; all patterns while none is placed) and audible audio clips sound in, and `suggestion` when it fits clearly better than the key in use (project key, else a Pitch Correct's). Never changes the project |
 | `auto_vocal_plan` | `{clipId, beatClipId?, style?: "natural"\|"hard"}` | `AutoVocalPlan` (`ui/src/api/types.ts`): `{version, style, analysis, chain: [{type, params, mix, enabled, note}], trackGainDb\|null, stages, warnings}` — "Auto wokal": measures the vocal clip's region and calibrates tune → rider → fet → comp → deess → reverb → limit on it (`crates/engine/src/autovocal.rs`; key from `beatClipId`, else from the tracks not routed to the vocal's insert). Read-only, seconds per minute of audio; the UI applies the chain with `apply_ops` |
 | `clip_peaks` | `{clipId}` | like `source_peaks`, but of what the clip actually plays (norm/rev/pitch edits applied), in source time: a stretched clip draws them stretched |
 | `trim_clip` | `{clipId}` | `{sourceId}` — writes a new file with only the clip region, clip now points at it |

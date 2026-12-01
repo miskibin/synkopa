@@ -32,6 +32,7 @@ mod plugin_snapshot;
 mod plugins;
 mod project_launch;
 mod recovery;
+mod sample_index;
 mod settings;
 mod stems_actions;
 #[cfg(test)]
@@ -84,6 +85,8 @@ pub struct App {
     pub recovery: recovery::Recovery,
     drafts: drafts::Drafts,
     templates: templates::Templates,
+    /// The library's loop / one-shot / tempo / key analysis, in the background.
+    samples: sample_index::Index,
     /// Startup progress: the UI's first state reply waits for the last project here.
     pub boot: Arc<boot::Boot>,
 }
@@ -282,10 +285,20 @@ async fn watch_fx(app: St<'_>, ids: Vec<u64>) -> R<()> {
 // ---------------------------------------------------------------- audio sources
 
 #[tauri::command]
-async fn import_audio(app: St<'_>, paths: Vec<String>, track: Option<u32>, beat: Option<f64>, step: Option<bool>) -> R<Value> {
+async fn import_audio(
+    app: St<'_>,
+    paths: Vec<String>,
+    track: Option<u32>,
+    beat: Option<f64>,
+    step: Option<bool>,
+    fit: Option<bool>,
+) -> R<Value> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        actions::import(&*a, &json!({ "paths": paths, "track": track, "beat": beat, "step": step.unwrap_or(true) }))
+        actions::import(
+            &*a,
+            &json!({ "paths": paths, "track": track, "beat": beat, "step": step.unwrap_or(true), "fit": fit.unwrap_or(false) }),
+        )
     })
     .await
     .map_err(es)?
@@ -396,6 +409,13 @@ async fn note_model_install(app: St<'_>, handle: AppHandle) -> R<models::ModelSt
         let _ = handle.emit("model-progress", json!({ "id": wave_game::MODEL_ID, "done": 0, "total": 0, "error": e }));
     }
     res
+}
+
+/// The key the song sounds in now and whether to suggest it (`wave_engine::project_key`).
+#[tauri::command]
+async fn project_key(app: St<'_>) -> R<wave_engine::project_key::ProjectKey> {
+    let e = app.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || e.project_key()).await.map_err(es)
 }
 
 #[tauri::command]
@@ -774,8 +794,9 @@ async fn note_audition(app: St<'_>, ch: u64, key: Option<u8>, vel: Option<f32>, 
 }
 
 /// Computer keyboard as a piano: key down / up on a Channel Rack channel.
+/// Handle these IPC calls in order, including when a plugin window releases keys on blur.
 #[tauri::command]
-async fn typing_note(app: St<'_>, ch: u64, key: u8, vel: Option<f32>, on: bool) -> R<()> {
+fn typing_note(app: St<'_>, ch: u64, key: u8, vel: Option<f32>, on: bool) -> R<()> {
     app.engine.typing_note(ch, key, vel.unwrap_or(0.8), on);
     Ok(())
 }
@@ -964,6 +985,34 @@ async fn library_files(kit: Option<String>, folder: Option<String>) -> R<library
     })
     .await
     .map_err(es)?
+}
+
+/// What library files are (loop or one-shot, tempo, key, fingerprint): the cached ones now,
+/// the others as `library-analysis` events while the background analysis gets to them.
+#[tauri::command]
+async fn library_analyze(app: St<'_>, handle: AppHandle, paths: Vec<String>) -> R<Vec<sample_index::Analyzed>> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        a.samples.request(
+            &paths,
+            Arc::new(move |b| {
+                let _ = handle.emit("library-analysis", b);
+            }),
+        )
+    })
+    .await
+    .map_err(es)
+}
+
+/// The `n` files among `among` that sound most like `path` (analysed ones only).
+#[tauri::command]
+async fn library_similar(app: St<'_>, path: String, among: Vec<String>, n: Option<usize>) -> R<Vec<Value>> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        a.samples.similar(&path, &among, n.unwrap_or(30)).into_iter().map(|(p, d)| json!({ "path": p, "dist": d })).collect()
+    })
+    .await
+    .map_err(es)
 }
 
 #[tauri::command]
@@ -1394,9 +1443,11 @@ async fn plugin_add(
 }
 
 /// Open or close a plugin's own window. `title` / `subtitle`: what Synkopa's header above it
-/// says (the UI's names, in its language); `pinned`: kept on top of the app. The header's
-/// gear emits `plugin-settings`, its pin `plugin-pin`.
+/// says (the UI's names, in its language); `pinned`: kept on top of the app; `keys_to_plugin`:
+/// every key goes to the plugin instead of Synkopa answering its keys first. The header's
+/// gear emits `plugin-settings`, its pin `plugin-pin`, its keyboard button `plugin-keys`.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn plugin_editor(
     app: St<'_>,
     handle: AppHandle,
@@ -1405,9 +1456,17 @@ async fn plugin_editor(
     title: Option<String>,
     subtitle: Option<String>,
     pinned: Option<bool>,
+    keys_to_plugin: Option<bool>,
 ) -> R<()> {
     let label = wave_plugin_windows::Label { title: title.unwrap_or_default(), subtitle: subtitle.unwrap_or_default(), tag: fx_id };
-    app.plugins.editor(&handle, fx_id, open, label, pinned.unwrap_or(false))
+    app.plugins.editor(&handle, fx_id, open, label, pinned.unwrap_or(false), keys_to_plugin.unwrap_or(false))
+}
+
+/// Whether the typing keyboard is on (the UI's Ctrl+T): its piano keys then play from a focused
+/// plugin window too (`plugin-key`), unless that window sends its keys to the plugin.
+#[tauri::command]
+fn plugin_typing_keys(on: bool) {
+    wave_plugin_windows::set_typing_keyboard(on);
 }
 
 /// "Load anyway": the effect or plugin channel `fx_id` loads although Synkopa's safety check
@@ -1718,6 +1777,7 @@ pub fn run(project_arg: Option<&str>) {
             extract_stems,
             stems_cancel,
             music_analyze,
+            project_key,
             auto_vocal_plan,
             bake_rider,
             trim_clip,
@@ -1760,6 +1820,8 @@ pub fn run(project_arg: Option<&str>) {
             keys_status,
             keys_retry,
             library_files,
+            library_analyze,
+            library_similar,
             library_add_folder,
             library_remove_folder,
             project_new,
@@ -1787,6 +1849,7 @@ pub fn run(project_arg: Option<&str>) {
             plugin_add,
             plugin_editor,
             plugin_editor_open,
+            plugin_typing_keys,
             plugin_crash_suspects,
             plugin_block,
             plugin_load_anyway,
@@ -1898,6 +1961,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         updater: updater::State::default(),
         handle: std::sync::OnceLock::new(),
         drafts: drafts::Drafts::new(recovery::default_dir().join("Drafts")),
+        samples: sample_index::Index::new(),
         templates: templates::Templates::new(wave_engine::engine::scratch_dir().parent().unwrap().join("Templates")),
         recovery: recovery::Recovery::start(recovery::default_dir()),
         boot: boot.clone(),
@@ -1943,6 +2007,21 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     let ph = tapp.handle().clone();
     plugin_windows.set_pinned_handler(std::rc::Rc::new(move |id, pinned| {
         let _ = ph.emit("plugin-pin", json!({ "id": id, "pinned": pinned }));
+    }));
+    // keys Synkopa takes from a focused plugin window (the typing keyboard, Space, global
+    // shortcuts): the UI runs them through the main window's key handling
+    let kh = tapp.handle().clone();
+    plugin_windows.set_key_handler(std::rc::Rc::new(move |k: &wave_plugin_windows::KeyEvent| {
+        let m = k.mods;
+        let _ = kh.emit(
+            "plugin-key",
+            json!({ "id": k.tag, "code": k.code, "key": k.key, "down": k.down, "shift": m.shift, "ctrl": m.ctrl, "alt": m.alt }),
+        );
+    }));
+    // the keyboard button in a plugin window's header: the UI keeps the per-plugin choice
+    let kp = tapp.handle().clone();
+    plugin_windows.set_keys_to_plugin_handler(std::rc::Rc::new(move |id, on| {
+        let _ = kp.emit("plugin-keys", json!({ "id": id, "toPlugin": on }));
     }));
     tapp.manage(plugin_windows);
     let _ = events.set(tapp.handle().clone());

@@ -21,9 +21,11 @@ pub mod plug;
 pub mod poly;
 pub mod pool;
 pub mod processor;
+pub mod project_key;
 pub mod reference;
 pub mod rider;
 pub mod routing;
+pub mod sample_info;
 pub mod singer;
 pub mod transform;
 
@@ -53,9 +55,9 @@ pub mod tune_render;
 pub mod vocal;
 
 pub use engine::{
-    pattern_project, ClipSample, Engine, EngineError, InPlace, MadeUnique, NoPlugins, PlacedStems, PluginFactory, PreviewWave, Relink,
-    RelinkSearch, Relinked, RenderProgress, RenderTail, StateDto, StemFile, StemRegion, TransportDto, IN_PLACE_MAX_TAIL_S,
-    PREVIEW_WAVE_PAIRS, STEMS_MAX_S,
+    pattern_project, ClipSample, Engine, EngineError, InPlace, MadeUnique, NoPlugins, PlacedStems, PluginFactory, PreviewWave, Relink, RelinkSearch,
+    Relinked, RenderProgress, RenderTail, StateDto, StemFile, StemRegion, TransportDto, DECLICK_S, IN_PLACE_MAX_TAIL_S, PREVIEW_WAVE_PAIRS,
+    STEMS_MAX_S,
 };
 pub use rt::Rt;
 /// The audio file extensions this build decodes: one list for the library, dialogs and relink.

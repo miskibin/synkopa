@@ -234,9 +234,10 @@
             <tbody>
               <tr><td>Move a note</td><td>Drag its body</td></tr>
               <tr><td>Lengthen or shorten it</td><td>Drag its right edge</td></tr>
+              <tr><td>Draw a note of any length</td><td>With <strong>Draw</strong> (<kbd>P</kbd>), <kbd>Shift</kbd> + drag on empty grid: the note starts on the grid one step long and its end follows the pointer, snapped (<kbd>Alt</kbd> draws it free, never below a 1/64). <kbd>Shift</kbd> + click leaves a note one grid step long and keeps the current default; completing a drag sets the default to the length you drew</td></tr>
               <tr><td>Delete it</td><td>Right-click it; right-drag deletes every note the stroke crosses</td></tr>
               <tr><td>Mute notes (they stay, dimmed, but do not play)</td><td>Double right-click empty grid, hold the second click and drag over the notes, or select them and press <kbd>Alt</kbd> + <kbd>M</kbd></td></tr>
-              <tr><td>Select several</td><td>Switch to <strong>Select</strong> (<kbd>E</kbd>) and drag a box, or <kbd>Ctrl</kbd>-drag in any tool</td></tr>
+              <tr><td>Select several</td><td>Switch to <strong>Select</strong> (<kbd>E</kbd>) and drag a box, or <kbd>Ctrl</kbd>-drag in any tool; <kbd>Ctrl</kbd> + <kbd>Shift</kbd>-drag adds a box to the selection</td></tr>
               <tr><td>Select all notes in the current channel</td><td><kbd>Ctrl</kbd> + <kbd>A</kbd> on Windows and Linux, <kbd>Cmd</kbd> + <kbd>A</kbd> on macOS</td></tr>
               <tr><td>Repeat the selection to the right</td><td><kbd>Ctrl</kbd> + <kbd>B</kbd></td></tr>
               <tr><td>Pull note starts onto the grid</td><td><kbd>Ctrl</kbd> + <kbd>Q</kbd> (<dfn>quantize</dfn>)</td></tr>
@@ -300,6 +301,7 @@
             <li>Click the double up-chevron beside the search field to clear the search and collapse all library sections, kits, folders and expanded groups. Click a section or group to open it again.</li>
             <li>Click a result to hear it. <kbd>↑</kbd> and <kbd>↓</kbd> preview the next one, <kbd>Esc</kbd> stops.</li>
             <li>Press <kbd>Enter</kbd>, or drag the sample onto the Channel Rack between two rows.<span class="result">A new sampler channel plays it.</span></li>
+            <li>To swap the sample of an existing Sampler instead, select that channel in the Channel Rack and <strong>middle-click</strong> the sample (or right-click it → <strong>Send to selected sampler</strong>). See <a href="instruments.html#sampler-audition">Try other samples in a Sampler</a>.</li>
           </ol>
           <figure class="annotated-shot">
             <div class="shot-frame">
@@ -318,6 +320,34 @@
             <li><strong>Swap a sound but keep the beat:</strong> drop the sample <em>onto</em> an existing Rack row. Its steps stay.</li>
             <li><strong>Use a whole loop or take as audio:</strong> drag it onto a Playlist track instead. It becomes an audio clip you can trim against the song.</li>
             <li><strong>Chop a loop into hits:</strong> see the <a href="instruments.html#slice-pattern">Sampler's Slice page</a>.</li>
+          </ul>
+          <h3 id="loops-fit">Find loops that fit the song</h3>
+          <p>Synkopa listens to every library list you open (the standard library, installed kits and your folders) in the background and remembers the result, so it is done once per file. It reads the file name first: <code>Drums_124_Am.wav</code> or <code>Keys 128bpm C#m.wav</code> give the tempo and key directly. A file whose name says nothing is a <dfn>loop</dfn> when its length is a whole number of bars at a tempo it pulses at; anything else is a <dfn>one-shot</dfn>. A loop's row shows its tempo and key, for example <strong>124 Am</strong>; point at it to see whether they came from the name or from listening.</p>
+          <ol>
+            <li>Under the search, click <strong>Loops</strong> or <strong>One-shots</strong> to see only those. <strong>All</strong> shows everything again.</li>
+            <li>Click <strong>Fits</strong> (it shows the song tempo and key, for example <strong>Fits 128 · Am</strong>).<span class="result">Only loops within 5 % of the song tempo stay, half and double time included (a 64 BPM loop fits a 128 BPM song). If the song has a key, a loop must be in that key or its relative (A minor or C major); loops with no key, such as drum loops, always fit. One-shots stay.</span></li>
+            <li>Drag a loop onto a Playlist track.<span class="result">It is stretched to the song tempo with its pitch kept, exactly as many beats long as the loop, and follows later tempo changes. The status bar says so, for example <strong>Hat Top 128 plays at the song tempo: 128 → 123 BPM</strong>. <kbd>Ctrl</kbd> + <kbd>Z</kbd> takes the drop back.</span></li>
+            <li>Right-click any analysed sample and choose <strong>Find similar</strong>.<span class="result">The list shows up to 30 files that sound most like it: kicks for a kick, loops for a loop. <kbd>↑</kbd> and <kbd>↓</kbd> preview them one after another; <strong>×</strong> returns to the library.</span></li>
+          </ol>
+          <figure class="annotated-shot">
+            <div class="shot-frame">
+              <a class="shot" href="images/compose-library-loops.webp"><img src="images/compose-library-loops.webp" width="220" height="395" alt="Browser Library with Loops and Fits 126 · Am turned on, listing loops between 120 and 128 BPM with their tempo on the right." loading="lazy"></a>
+              <span class="shot-pin" style="--x: 36%; --y: 19%" aria-hidden="true">1</span>
+              <span class="shot-pin" style="--x: 24%; --y: 26%" aria-hidden="true">2</span>
+              <span class="shot-pin" style="--x: 93%; --y: 53%" aria-hidden="true">3</span>
+            </div>
+            <figcaption>
+              <ol>
+                <li>Show only loops or only one-shots.</li>
+                <li>Keep the loops that fit the song's tempo and key.</li>
+                <li>Each loop's tempo (and key, when it has one).</li>
+              </ol>
+            </figcaption>
+          </figure>
+          <ul>
+            <li>While files are still being analysed, the filters show <strong>Analysing… n files to go</strong> and files without a result yet are left out.</li>
+            <li>A loop is only stretched when the song has one tempo. With tempo changes on the Tempo lane, or for a loop whose tempo is not known, the clip is placed at its own speed.</li>
+            <li>Detection can mistake a sustained one-shot for a loop, or report half or double the tempo. A tempo or key in the file name always wins, so renaming a file corrects it.</li>
           </ul>
           <p>A kit is missing while you search? Clear the search and check that it finished installing. A sample went missing after you moved a project? <a href="projects.html#relink">Relink the project audio</a>.</p>
         </section>

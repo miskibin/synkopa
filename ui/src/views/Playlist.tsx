@@ -11,7 +11,7 @@ import { compById, LANE_H, takeRow, type TakeRow } from '../state/comp';
 import { clampMove, markersAtTransients, moveClips, moveWarp, newClip, newTrack, paintCells, pinWarp, placeClipCopy, removeWarp, resizeClip, resizeClips, sliceAcross, stackPatternClips, stretchClip, stretchClips, sharedSound, TOTAL, warpActive, warpDragBounds, warpedFrom } from '../lib/clipOps';
 import { be } from '../api/backend';
 import { clamp, fmtPos, volText } from '../lib/format';
-import { snapFloor, snapRes, snapRound } from '../lib/snap';
+import { EDGE_MAGNET_PX, edgeIndex, magnetEdge, magnetMove, snapFloor, snapRes, snapRound } from '../lib/snap';
 import * as A from '../state/actions';
 import { MuteSolo } from '../ui/MuteSolo';
 import { commit, Gesture, wheelEdit } from '../state/edit';
@@ -897,11 +897,13 @@ export function Playlist() {
     if (hidden) say(tl('a.pl.stacked', { n: hidden + 1 }));
     const sx = e.clientX, sy = e.clientY, n = S.project.tracks.length, gx0 = sx - gridLeft();
     const t0 = trackAtYClamped(sy - gridEl.getBoundingClientRect().top);
-    let moved = false, lastD = NaN, lastDt = NaN;
+    // the edges the moved clips stick to: every clip that stays (a copy also sticks to its original)
+    const edges = edgeIndex(clone ? S.project.clips : S.project.clips.filter(c => !idSet.has(c.id)));
+    let moved = false, lastD = NaN, lastDt = NaN, lastButted = false;
     // an audio clip dragged (not copied) onto the Channel Rack becomes a sampler channel of it there
     const toRack = !clone && clip.kind === 'audio';
     const overRack = (ev: PointerEvent) => toRack && !!document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.rackbody');
-    const putBack = () => { if (lastD !== 0 || lastDt !== 0) g.update([{ op: 'putClips', clips: orig }]); lastD = 0; lastDt = 0; };
+    const putBack = () => { if (lastD !== 0 || lastDt !== 0) g.update([{ op: 'putClips', clips: orig }]); lastD = 0; lastDt = 0; lastButted = false; };
     trackEdge(ev => {
       if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 3) return;
       if (moved && overRack(ev)) {
@@ -920,16 +922,24 @@ export function Playlist() {
       moved = true;
       const o = orig.find(c => c.id === lead)!;
       const raw = (ev.clientX - gridLeft() - gx0) / U.bw;
-      // snap the distance moved, not the start: a clip placed off the grid keeps its offset (as FL Studio does)
-      const d0 = snapAt(raw, ev.altKey);
       const dt0 = trackAtYClamped(ev.clientY - gridEl.getBoundingClientRect().top) - t0;
-      const [d, dt] = clampMove(orig, d0, dt0, n);
+      // an edge a few pixels from a neighbour's edge lands on it, off the grid too (Alt: free);
+      // otherwise snap the distance moved, not the start: a clip placed off the grid keeps its offset (as FL Studio does)
+      // the tracks the group can really move first: the magnet looks on the tracks the clips land on
+      const dtc = clampMove(orig, 0, dt0, n)[1];
+      const mag = ev.altKey ? null : magnetMove(orig, edges, raw, dtc, EDGE_MAGNET_PX / U.bw);
+      const d0 = mag ?? snapAt(raw, ev.altKey);
+      const [d, dt] = clampMove(orig, d0, dtc, n);
+      const butted = mag != null && d === mag;
       // most pointer moves land on the same snapped place: nothing to apply, send or repaint
-      if (d === lastD && dt === lastDt) return;
-      lastD = d; lastDt = dt;
-      g.update([{ op: 'putClips', clips: moveClips(orig, d, dt) }]);
+      // (but the magnet taking hold or letting go at the same place is news for the status line)
+      if (d === lastD && dt === lastDt && butted === lastButted) return;
+      const same = d === lastD && dt === lastDt;
+      lastD = d; lastDt = dt; lastButted = butted;
+      if (!same) g.update([{ op: 'putClips', clips: moveClips(orig, d, dt) }]);
       const src = srcOf(o);
-      say((clone ? tl('a.pl.copyPrefix') : '') + (src ? src.name : '') + ' → ' + fmtPos(o.start + d, sigShown()) + ' · ' + (S.project.tracks[o.track + dt]?.name ?? ''));
+      say((clone ? tl('a.pl.copyPrefix') : '') + (src ? src.name : '') + ' → ' + fmtPos(o.start + d, sigShown()) + ' · ' + (S.project.tracks[o.track + dt]?.name ?? '')
+        + (butted ? ' · ' + tl('a.pl.butted') : ''));
     }, ev => {
       if (moved && overRack(ev)) {
         putBack();
@@ -956,13 +966,16 @@ export function Playlist() {
     const minOf = (alt: boolean) => (alt ? 1 / 16 : Math.max(1 / 16, snapRes(U.snap, U.bw) || 1 / 16));
     // the edge of a selected clip trims the whole selection by the same amount (FL / Ableton)
     const others = U.sel.includes(o.id) ? S.project.clips.filter(c => c.id !== o.id && U.sel.includes(c.id)).map(plain) : [];
+    // the edge sticks to the edges of the clips that do not change, on its track
+    const edges = edgeIndex(S.project.clips.filter(c => c.track === o.track && c.id !== o.id && !others.some(x => x.id === c.id)));
     let last = [o, ...others].map(c => c.start + ':' + c.len).join('|'), moved = false;
     trackEdge(ev => {
       if (!moved && Math.abs(ev.clientX - sx) < 3) return; // a click on an edge is not a trim
       moved = true;
       const raw = (ev.clientX - gridLeft() - gx0) / U.bw, edge0 = edge === 'r' ? o.start + o.len : o.start;
       const minL = minOf(ev.altKey);
-      const target = snapAt(edge0 + raw, ev.altKey);
+      const mag = ev.altKey ? null : magnetEdge(edge0 + raw, o.track, edges, EDGE_MAGNET_PX / U.bw);
+      const target = mag ?? snapAt(edge0 + raw, ev.altKey);
       const nc = resizeClip(o, edge, target, minL, srcLenOf(o));
       const delta = (edge === 'r' ? nc.start + nc.len : nc.start) - edge0;
       const all = [nc, ...resizeClips(others, edge, delta, minL, srcLenOf)];
@@ -970,7 +983,9 @@ export function Playlist() {
       const held = o.kind === 'pat' && (edge === 'r'
         ? target > nc.start + nc.len + 1e-9 && nc.start + nc.len < TOTAL - 1e-9
         : target < nc.start - 1e-9 && nc.start > 1e-9);
-      const text = tl(held ? 'a.pl.patEnd' : 'a.pl.startLen', { pos: fmtPos(nc.start, sigShown()), len: nc.len.toFixed(2), name: srcOf(o)?.name ?? '' });
+      const butted = mag != null && Math.abs((edge === 'r' ? nc.start + nc.len : nc.start) - mag) < 1e-9;
+      const text = tl(held ? 'a.pl.patEnd' : 'a.pl.startLen', { pos: fmtPos(nc.start, sigShown()), len: nc.len.toFixed(2), name: srcOf(o)?.name ?? '' })
+        + (butted ? ' · ' + tl('a.pl.butted') : '');
       const key = all.map(c => c.start + ':' + c.len).join('|');
       if (key === last) { if (held) say(text); return; }
       last = key;

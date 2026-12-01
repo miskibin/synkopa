@@ -81,7 +81,9 @@ EDIT  (all edits are one undo step each; --if-revision N refuses to act if the p
   sidechain --fx ID --from ID | --off             what that compressor, gate, filter or EQ (its dynamic bands) listens to
   set-param --fx ID --param NAME --value V
   preset --fx ID --index N
-  import <file>... [--track N --beat B]    load audio, optionally place it
+  import <file>... [--track N --beat B] [--fit]
+                                          load audio, optionally place it; --fit stretches
+                                          a loop of known tempo to the song's
   missing                                  sources whose audio file is missing (they play silence)
   relink --folder DIR                      find missing files in DIR (and below) by name; relinks each
                                            unambiguous match of the remembered length, lists the rest
@@ -257,7 +259,10 @@ NOTES  (deterministic transforms and generators for a pattern's notes)
   notes stamp --pattern ID --ch CH --step S --root R --type maj|min|…|5 [--inv 0..3 --len STEPS]
            write one chord rooted at R (MIDI key or note name like A3); replaces that step
   notes … [--select "FROM:TO[@CH]" | --indices "1,2,5"]                limit the notes a verb touches
-  key [NOTE] [SCALE] [--off]                            project key/scale (major minor pent…) for scale-aware tools
+  key [NOTE] [SCALE] [--off]                            project key/scale (major, minor, harmonic minor, blues,
+                                                        dorian, phrygian dominant, lydian…) for scale-aware tools;
+                                                        bare `key`: the key the notes and audio sound in, and
+                                                        whether it is suggested over the set one
 
   call <command> [--args JSON]             raw request (see `catalog`)
   --pretty                                 indent JSON output
@@ -288,6 +293,7 @@ const SWITCHES: &[&str] = &[
     "clear",
     "dither",
     "dry-run",
+    "fit",
     "flatten",
     "force",
     "once",
@@ -930,7 +936,12 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             if files.is_empty() {
                 return Err(u("import <file>...".into()));
             }
-            send(cx, a, "import", json!({"paths": files, "track": a.num("track").map_err(u)?, "beat": a.num("beat").map_err(u)?}))
+            send(
+                cx,
+                a,
+                "import",
+                json!({"paths": files, "track": a.num("track").map_err(u)?, "beat": a.num("beat").map_err(u)?, "fit": a.has("fit")}),
+            )
         }
         "channels" => {
             let mut args = json!({});
@@ -1441,27 +1452,8 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             send(cx, a, "apply", json!({"ops": [op]}))
         }
         "key" => {
-            if a.has("off") {
-                return send(cx, a, "apply", json!({"ops": [{"op": "setKey", "key": null, "scale": 1}]}));
-            }
-            let note_names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-            let scales = ["chromatic", "major", "minor", "major pentatonic", "minor pentatonic"];
-            let note = a.pos.get(1).ok_or_else(|| u("key <NOTE> [SCALE] | key --off  (e.g. key C minor)".into()))?;
-            let key_id =
-                note_names.iter().position(|n| n.eq_ignore_ascii_case(note)).ok_or_else(|| u(format!("unknown note `{note}` (C…B)")))?
-                    as u64;
-            let scale = a
-                .pos
-                .get(2)
-                .map(|sc| {
-                    scales
-                        .iter()
-                        .position(|n| n.eq_ignore_ascii_case(sc))
-                        .map(|i| i as u64)
-                        .ok_or_else(|| u(format!("unknown scale `{sc}` ({} )", scales.join(", "))))
-                })
-                .transpose()?;
-            send(cx, a, "apply", json!({"ops": [{"op": "setKey", "key": key_id, "scale": scale.unwrap_or(1)}]}))
+            let (command, v) = key_args(a)?;
+            send(cx, a, command, v)
         }
         "call" => {
             let c = a.pos.get(1).ok_or_else(|| u("call <command> [--args JSON]".into()))?;
@@ -1690,6 +1682,45 @@ fn pitch(cx: &Cx, a: &Args) -> Result<Value, Fail> {
 /// one call — or, with `--plan`, the read-only `auto_vocal_plan`. Ids are parsed as whole
 /// numbers (`a.num` would truncate `--clip 5.9` to clip 5), and a value flag with no value
 /// (`--style --no-bake`) is a usage error, not a silently dropped option.
+/// `key`: no note asks for the detected key (`project_key`); `--off` clears it; else
+/// `key NOTE [SCALE…]` sets it (a scale of several words is the rest of the line).
+fn key_args(a: &Args) -> Result<(&'static str, Value), Fail> {
+    let u = Fail::Usage;
+    if a.has("off") {
+        return Ok(("apply", json!({"ops": [{"op": "setKey", "key": null, "scale": 1}]})));
+    }
+    let note_names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    let scales = [
+        "chromatic",
+        "major",
+        "minor",
+        "major pentatonic",
+        "minor pentatonic",
+        "harmonic minor",
+        "blues",
+        "dorian",
+        "phrygian",
+        "phrygian dominant",
+        "lydian",
+        "mixolydian",
+    ];
+    let Some(note) = a.pos.get(1) else { return Ok(("project_key", json!({}))) };
+    let key_id =
+        note_names.iter().position(|n| n.eq_ignore_ascii_case(note)).ok_or_else(|| u(format!("unknown note `{note}` (C…B)")))? as u64;
+    let words = a.pos.get(2..).filter(|w| !w.is_empty()).map(|w| w.join(" "));
+    let scale = words
+        .as_ref()
+        .map(|sc| {
+            scales
+                .iter()
+                .position(|n| n.eq_ignore_ascii_case(sc))
+                .map(|i| i as u64)
+                .ok_or_else(|| u(format!("unknown scale `{sc}` ({})", scales.join(", "))))
+        })
+        .transpose()?;
+    Ok(("apply", json!({"ops": [{"op": "setKey", "key": key_id, "scale": scale.unwrap_or(1)}]})))
+}
+
 fn auto_vocal_args(a: &Args) -> Result<(&'static str, Value), Fail> {
     let u = Fail::Usage;
     let clip: u64 =
@@ -2373,6 +2404,21 @@ mod auto_vocal_args_tests {
 
     fn args(s: &[&str]) -> Args {
         Args::parse(s.iter().map(|x| x.to_string()).collect())
+    }
+
+    #[test]
+    fn key_takes_scales_of_several_words() {
+        let op = |v: Value| v["ops"][0].clone();
+        let (c, v) = key_args(&args(&["key", "A", "harmonic", "minor"])).unwrap();
+        assert_eq!((c, op(v)), ("apply", json!({"op": "setKey", "key": 9, "scale": 5})));
+        let (_, v) = key_args(&args(&["key", "D", "Dorian"])).unwrap();
+        assert_eq!(op(v)["scale"], 7);
+        let (_, v) = key_args(&args(&["key", "E", "phrygian", "dominant"])).unwrap();
+        assert_eq!(op(v)["scale"], 9);
+        let (_, v) = key_args(&args(&["key", "C"])).unwrap();
+        assert_eq!(op(v)["scale"], 1);
+        assert_eq!(key_args(&args(&["key"])).unwrap().0, "project_key");
+        assert!(matches!(key_args(&args(&["key", "C", "klingon"])), Err(Fail::Usage(_))));
     }
 
     #[test]

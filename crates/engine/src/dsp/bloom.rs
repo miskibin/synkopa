@@ -97,7 +97,7 @@ pub mod idx {
     pub const DRIVE: usize = 41;
     pub const COUNT: usize = 42;
     /// Not parameters: the song's key (1..=12 = C..B, 0 = the song has no key) and scale
-    /// (1..=5), written by `catalog::param_block_in`. `R_KEY`/`R_SCALE` at 0 (Song) read these,
+    /// (1..=12: `pitch::scale_mask` id + 1), written by `catalog::param_block_in`. `R_KEY`/`R_SCALE` at 0 (Song) read these,
     /// so automation that moves the raw slots still resolves Song.
     pub const SONG_KEY: usize = 42;
     pub const SONG_SCALE: usize = 43;
@@ -244,7 +244,8 @@ pub fn effective(v: &[f32]) -> Eff {
         r_mix: c01(pc(idx::R_MIX)),
         // 1..=12 = C..B; 0 here = no key at all (Song, and the song has none): C, chromatic
         r_key: if key < 0.5 { -1 } else { (key.round() as i32 - 1).clamp(0, 11) as i8 },
-        r_scale: if key < 0.5 || scale <= 0 { 0 } else { (scale - 1).clamp(0, 4) as u8 },
+        // the song's scale may be any `pitch::scale_mask` id (Dorian …); Bloom's own choices are 0..=4
+        r_scale: if key < 0.5 || scale <= 0 { 0 } else { (scale - 1).clamp(0, crate::pitch::LAST_SCALE as i32) as u8 },
         r_voice: (at(idx::R_VOICE).round() as i32).clamp(0, 2) as u8,
         r_decay: (at(idx::R_DECAY) * 3f32.powf(d)).clamp(0.02, 12.0),
         r_bright: c01(pc(idx::R_BRIGHT) + 0.3 * p),
