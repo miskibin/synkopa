@@ -81,6 +81,7 @@
           <a href="#choose">Which instrument?</a>
           <a href="#sampler">Sampler</a>
           <a href="#slice-pattern">Chop a loop</a>
+          <a href="#functions">Functions</a>
           <a href="#synthesizer">Synthesizer</a>
           <a href="#synth-analog">Analog warmth</a>
           <a href="#glide">808 and bass slides</a>
@@ -165,16 +166,29 @@
           <h3>Stop an open hi-hat when the closed one hits</h3>
           <p>On a real kit, closing the hi-hat silences the open ring. A <dfn>cut group</dfn> does the same between channels, and also stops long 808s from overlapping themselves.</p>
           <ol>
-            <li>Open the open-hat channel and set <strong>Cut group</strong> to <strong>1</strong>.</li>
-            <li>Open the closed-hat channel and set its <strong>Cut group</strong> to <strong>1</strong> too.</li>
+            <li>Open the open-hat channel, click its <strong>Functions</strong> tab and set <strong>Cut group</strong> to <strong>1</strong>.</li>
+            <li>Do the same on the closed-hat channel: <strong>Cut group</strong> <strong>1</strong>.</li>
             <li>In the Rack, light step 1 on the open hat and step 3 on the closed hat, then play.<span class="result">The open hat's tail stops the moment the closed hat hits.</span></li>
           </ol>
 
           <h3>Play a sample up and down the keyboard</h3>
-          <p>The <dfn>root note</dfn> is the key that plays the sample at its recorded pitch; other keys pitch it up or down (an octave up plays twice as fast). Pitched library sounds set it for you. For your own file, right-click the matching key on the window's keyboard. <strong>PITCH</strong> (semitones) and <strong>FINE</strong> (cents) retune the whole channel, and <strong>Reverse</strong> plays the trimmed part backwards.</p>
+          <p>The <dfn>root note</dfn> is the key that plays the sample at its recorded pitch; other keys pitch it up or down (an octave up plays twice as fast). Pitched library sounds set it for you. For your own file, right-click the matching key on the window's keyboard. <strong>PITCH</strong> (semitones) and <strong>FINE</strong> (cents) retune the whole channel, and <strong>Reverse</strong> plays the trimmed part backwards. <strong>Polarity</strong> flips the waveform upside down: use it when a layered kick or snare sounds thinner together than alone. <strong>Swap L/R</strong> (stereo samples) swaps the left and right channels.</p>
+
+          <h3 id="sampler-loop">Hold a note to sustain a sound</h3>
+          <p>A pad, a string or a sung vowel recorded for a couple of seconds can last as long as the key is held: loop a steady part of it.</p>
+          <ol>
+            <li>Open the Sampler. Under the waveform, set <strong>Plays</strong> to <strong>Loop</strong>.<span class="result">A green band covers the selected part, with a bar along the bottom of the waveform.</span></li>
+            <li>Drag the band's left and right edges to a steady part of the sound, after its attack. Drag the green bar to move the whole loop.</li>
+            <li>Hold a key on the window's keyboard.<span class="result">The sound plays its start, then repeats the green part until you let go, then releases.</span></li>
+            <li>Hear a click each time it repeats? Drag the green dot left of the band: the audio before the loop fades into its end (the <dfn>crossfade</dfn>, shown as <strong>Crossfade</strong> under the waveform).</li>
+          </ol>
+          <p><strong>Ping-pong</strong> plays the green part forwards, then backwards, and so on: the seam needs no crossfade. <strong>Once</strong> plays the sound to its end again. A loop never ends on its own, so switch on the volume envelope (below) and set its <strong>Release</strong>, or the sound stops abruptly when the note ends.</p>
+
+          <h3 id="sampler-length">Fit a sample to the tempo</h3>
+          <p>Choose a <strong>Length</strong> under the waveform (1 or 2 beats, or 1, 2, 3, 4 or 8 bars) and the selected part lasts exactly that long at the project tempo; the menu shows how many seconds each length is at the current tempo. <strong>Keep pitch</strong> stretches it in time and keeps its pitch, for a drum loop or a vocal phrase; <strong>Resample</strong> speeds it up or slows it down like tape, so its pitch moves too. <strong>As recorded</strong> plays it at its own speed again.</p>
 
           <h3>Make notes control the tail</h3>
-          <p>By default a sample plays to its end, whatever the note length. Switch on the envelope when a short note should cut the sound short.</p>
+          <p>By default a sample plays to its end, whatever the note length. Switch on the envelope when a short note should cut the sound short. The <strong>Envelope</strong> tab opens on <strong>Volume</strong>; the other targets are below.</p>
           <figure class="plugin-shot annotated-shot">
             <div class="shot-frame">
               <a class="shot" href="images/plugin-sampler-envelope.webp"><img src="images/plugin-sampler-envelope.webp" width="837" height="675" alt="Sampler Envelope tab with the volume envelope enabled, its graph, and six stage controls." loading="lazy"></a>
@@ -194,6 +208,35 @@
             <li>Shorten <strong>Release</strong> and play.<span class="result">The short note now fades out early; the long one plays on.</span></li>
           </ol>
           <div class="note"><p>A Channel Rack step has no length, so it always holds the sound. For a short tail on steps, set <strong>Sustain</strong> to 0% so the decay ends the sound.</p></div>
+
+          <h3 id="sampler-mod">Filter the sound, bend its pitch, move it in the stereo field</h3>
+          <p>The <strong>Envelope</strong> tab has four targets along its top: <strong>Volume</strong>, <strong>Filter</strong>, <strong>Pitch</strong> and <strong>Pan</strong>. A dot lights on each one that changes the sound. Every target has an <strong>Envelope</strong> (a shape over each note: <strong>Attack</strong>, <strong>Hold</strong>, <strong>Decay</strong> to the <strong>Sustain</strong> level, <strong>Release</strong> after the key goes up) and an <strong>LFO</strong> that moves it back and forth in time with the song.</p>
+          <ul>
+            <li><strong>Filter</strong>: pick <strong>Low pass</strong> to darken the sound, <strong>High pass</strong> to thin it, <strong>Band pass</strong> to keep a band. <strong>Cutoff</strong> sets where, <strong>Res</strong> adds a peak there. With the filter envelope on, <strong>Amount</strong> opens the filter by up to 60 semitones at the top of each note (negative closes it): the classic plucked bass.</li>
+            <li><strong>Pitch</strong>: an envelope with a short <strong>Decay</strong> and <strong>Amount</strong> of a few semitones gives a kick its punch or a tom its drop; the LFO gives vibrato (a small <strong>Amount</strong>, <strong>Speed</strong> 1/16).</li>
+            <li><strong>Pan</strong>: the LFO swings the sound from side to side, the envelope moves it over each note.</li>
+            <li><strong>Volume</strong>: its LFO is a tremolo; <strong>Depth</strong> sets how deep.</li>
+          </ul>
+          <p>LFO <strong>Speed</strong> follows the tempo, from 4 bars to 1/32 per cycle, and each note starts the LFO from the beginning of its shape; <strong>Delay</strong> waits before it starts, so vibrato comes in only on held notes.</p>
+        </section>
+
+        <section>
+          <h2 id="functions">What a channel does to its notes: Functions</h2>
+          <p>Every channel window has a <strong>Functions</strong> tab, whatever plays the sound: a Sampler, the Synth, Synkopa Instruments, a Music Box or a plugin. It changes the notes before the instrument hears them, so it works the same for all of them. A dot lights on the tab when something there is on.</p>
+          <dl class="terms">
+            <dt>Keys</dt>
+            <dd>The lowest and highest key the channel plays. Notes outside are silent, which lets two channels split one keyboard (bass on the left, piano on the right). The keyboard at the bottom of the window dims the keys outside. <strong>All keys</strong> resets it.</dd>
+            <dt>Notes: Poly or Mono</dt>
+            <dd><strong>Mono</strong> plays one note at a time: a new note stops the one sounding. <strong>Glide</strong> then slides from the previous note's pitch to the new one over that time (built-in instruments; for a plugin, glide is up to the plugin).</dd>
+            <dt>Cut group</dt>
+            <dd>Samplers only: channels in the same group stop each other (see the hi-hat example above).</dd>
+            <dt>Arpeggiator</dt>
+            <dd>Play a chord and hear its notes one after another: <strong>Up</strong>, <strong>Down</strong>, <strong>Up-down</strong> or <strong>Random</strong>, at <strong>Speed</strong> (1/16 = four notes per beat), over a <strong>Range</strong> of 1 to 4 octaves. <strong>Gate</strong> sets how long each note sounds within its step.</dd>
+            <dt>Echo</dt>
+            <dd>Repeats each note <strong>Times</strong> times, one repeat <strong>Every</strong> 1/8 (or another length), each repeat as loud as <strong>Fade</strong> of the one before. Unlike a delay effect, the repeats are new notes, so a filter envelope or a sample's attack plays on each.</dd>
+            <dt>Swing</dt>
+            <dd>Delays this channel's off-beat notes, on top of the pattern's swing: a hi-hat can shuffle while the kick stays straight.</dd>
+          </dl>
         </section>
 
         <section>
