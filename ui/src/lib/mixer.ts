@@ -92,7 +92,7 @@ export function freeInserts(p: Project): Insert[] {
   for (const c of p.clips) if (c.insert != null) used.add(c.insert);
   for (const m of p.inserts) for (const s of m.sends ?? []) used.add(s.to);
   for (const m of p.inserts) for (const f of m.fx) if (f.key != null) used.add(f.key);
-  for (const a of p.automations ?? []) if (a.target.kind === 'insertVol' || a.target.kind === 'insertPan') used.add(a.target.id);
+  for (const a of p.automations ?? []) if (a.target.kind === 'insertVol' || a.target.kind === 'insertPan' || a.target.kind === 'insertWidth') used.add(a.target.id);
   const pristine = (m: Insert) => !m.fx.length && !m.sends?.length && (!m.name.trim() || isDefaultInsertName(m.name))
     && Math.abs(m.vol - VOL_UNITY) < 1e-4 && m.pan === 0 && !m.muted && !m.solo && (m.width ?? 1) === 1 && m.master !== false;
   return p.inserts.filter(m => m.id !== 0 && !used.has(m.id) && pristine(m));

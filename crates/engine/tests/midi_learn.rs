@@ -1240,3 +1240,35 @@ fn a_plugin_parameter_is_sent_only_on_change_and_a_manual_edit_releases_it() {
     let _ = peak_of(&mut rt, 20);
     assert!(writes.load(Relaxed) > after_edit, "pickup at the manual value");
 }
+
+#[test]
+fn a_controller_narrows_an_inserts_stereo_width_to_mono() {
+    let dir = tempdir().unwrap();
+    let wav = a440_wav(dir.path());
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let ch = routed_tone(&e, &wav);
+    // the tone hard left: all of it is stereo image (side), which the width scales
+    let mut c = e.project().channels.iter().find(|c| c.id == ch).unwrap().clone();
+    c.pan = -1.0;
+    let width = MidiMap { id: 1, cc: CC, target: AutoTarget::InsertWidth { id: 0 }, min: 0.0, max: 1.0, enabled: true };
+    e.apply(&[Op::PutChannel { channel: c, index: None }, Op::SetCcMaps { maps: vec![width] }], false, None).unwrap();
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.midi_configure(None, true);
+    // the width sits at 100 % (normalized 0.5)
+    e.cc_learn_arm(CC, 0.5, None);
+    e.play(0.0);
+    let (l, r) = stereo_peaks(&mut rt, 20);
+    assert!(l > 0.05 && r < l * 0.05, "hard left at 100 %: {l} / {r}");
+    // crossing 0.5 from above picks the width up; the controller then pulls it to mono
+    cc(&e, 70);
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 0);
+    let _ = peak_of(&mut rt, 60);
+    let (l, r) = stereo_peaks(&mut rt, 20);
+    assert!(r > 0.02 && (l - r).abs() < l * 0.03, "mono: both sides alike: {l} / {r}");
+    e.flush_midi_cc();
+    let w = e.project().inserts[0].width;
+    assert!(w.abs() < 0.01, "the project's width follows the controller: {w}");
+    assert_eq!(e.state().undo_label.as_deref(), Some("MIDI controller"));
+    e.stop().unwrap();
+}
