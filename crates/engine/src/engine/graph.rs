@@ -481,6 +481,7 @@ fn build_patterns(
                 insert,
                 heard,
                 home: insert.or(heard).unwrap_or(0),
+                func: c.func,
             }
         })
         .collect();
@@ -505,6 +506,8 @@ fn build_patterns(
                         vel: n.v.clamp(0.0, 1.0),
                         pan: n.pan.clamp(-1.0, 1.0),
                         slide: n.slide,
+                        origin: 0.0,
+                        glide: 0.0,
                     })
                 })
                 .collect();
@@ -539,15 +542,23 @@ fn build_patterns(
                     }
                 }
             }
-            // Swing from each note's absolute step (base notes and loop repeats alike).
+            // Swing from each note's absolute step (base notes and loop repeats alike): the
+            // pattern's plus the note's channel's own.
             for n in &mut notes {
                 let step = (n.beat * 4.0) as f32;
-                n.beat = (step + swing_offset(step, pt.swing)) as f64 / 4.0;
+                let swing = (pt.swing + p.channels[n.chan].func.swing).min(1.0);
+                n.beat = (step + swing_offset(step, swing)) as f64 / 4.0;
             }
+            // the channels' key ranges, arpeggios, echoes and mono (see `chanfunc`)
+            let funcs: Vec<_> = p.channels.iter().map(|c| c.func).collect();
+            let glides: Vec<bool> = chans.iter().map(|c| crate::chanfunc::can_glide(c.kind)).collect();
+            let ids: Vec<Id> = p.channels.iter().map(|c| c.id).collect();
+            let mut notes = crate::chanfunc::apply(notes, &funcs, &glides, &ids, pt.len);
+            let tail = notes.iter().map(|n| n.beat - n.origin).fold(0.0, f64::max);
             // in time order: the audio thread resolves the slides of one block in this order, and
             // a later slide must build on an earlier one (stable, so notes at one time keep theirs)
             notes.sort_by(|a, b| a.beat.total_cmp(&b.beat));
-            PatRt { id: pt.id, len: pt.len, bar: pt.bar_beats(), notes, home: pat_home(pt.id) }
+            PatRt { id: pt.id, len: pt.len, bar: pt.bar_beats(), notes, tail, home: pat_home(pt.id) }
         })
         .collect();
     (chans, pats)
