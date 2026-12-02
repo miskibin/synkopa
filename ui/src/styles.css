@@ -2358,6 +2358,10 @@ button.chip { color: var(--fg); }
    what it drives, the travel as two quiet numbers over a dual-handle slider, locate, invert,
    remove (miskibin's sketch: a row reads like a sentence). A parked link dims its row. */
 .dialog.mmdlg { width: min(680px, 94vw); padding: 0; display: flex; flex-direction: column; border-radius: 10px; }
+/* a live Locate pulse: the overlay neither dims nor catches clicks, the list fades until hovered */
+.overlay.mm-locating { background: transparent; pointer-events: none; }
+.overlay.mm-locating .dialog.mmdlg { pointer-events: auto; opacity: .3; transition: opacity .15s; }
+.overlay.mm-locating .dialog.mmdlg:hover { opacity: 1; }
 .mm-empty { padding: 26px 20px; color: var(--fg3); font: 400 12.5px "Geist Variable", Geist, sans-serif; line-height: 1.5; }
 .mm-list { padding: 4px 10px 4px; max-height: 50vh; overflow: auto; }
 .mm-row { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 6px; }

@@ -257,6 +257,7 @@ pub(super) fn resend_unbound(c: &mut Core) -> bool {
             AutoTarget::InsertVol { .. }
             | AutoTarget::InsertPan { .. }
             | AutoTarget::InsertWidth { .. }
+            | AutoTarget::InsertEq { .. }
             | AutoTarget::TrackVol { .. }
             | AutoTarget::ChanVol { .. }
             | AutoTarget::ChanPan { .. } => params = true,

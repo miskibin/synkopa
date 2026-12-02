@@ -3,8 +3,9 @@
 //! (Simper), which stay clean while their frequency moves, so a filter sweep can be automated.
 //!
 //! No allocation: everything lives in fixed arrays inside the insert. Parameter changes glide
-//! (≈20 ms, coefficients every [`SUB`] samples); switching the section on or off and changing
-//! the slope crossfade with the dry signal (≈10 ms), so nothing clicks.
+//! (≈20 ms, coefficients every [`SUB`] samples); switching the section, or one filter, on or off
+//! crossfades with the dry signal (≈10 ms), and a new slope fades in over the old one (≈30 ms)
+//! while the bands play on, so nothing clicks.
 
 use std::f32::consts::PI;
 
@@ -17,7 +18,7 @@ const SUB: usize = 32;
 const GLIDE_S: f32 = 0.02;
 /// On / off and slope-change crossfade, seconds.
 const FADE_S: f32 = 0.01;
-/// A filter that is out glides here (high-pass down) before it is taken out of the path.
+/// Where the high-pass rests while out of the path (it keeps running there, warm).
 const HP_REST: f32 = 10.0;
 /// How long (seconds) the filters are taken to ring on after the input stops: well past the
 /// ring-down of the steepest high-pass at its lowest corner.
@@ -28,8 +29,18 @@ const BUTTER: [[f32; 4]; 3] = [
     [0.541_196_1, 1.306_563, 0.0, 0.0],
     [0.509_795_6, 0.601_344_9, 0.899_976_2, 2.562_915_4],
 ];
-/// Filter slots: 3 bands, 4 high-pass sections, 4 low-pass sections.
-const SLOTS: usize = 11;
+/// A slope change with a filter in the path: the new slope's filters fade in over the old.
+const SLOPE_FADE_S: f32 = 0.03;
+
+/// `v` one step of `d` toward `goal`.
+#[inline(always)]
+fn step(v: f32, goal: f32, d: f32) -> f32 {
+    if goal > v {
+        (v + d).min(goal)
+    } else {
+        (v - d).max(goal)
+    }
+}
 
 #[derive(Clone, Copy, Default)]
 struct Coef {
@@ -111,6 +122,52 @@ fn glide(cur: &mut f32, to: f32, a: f32, eps: f32) -> bool {
     }
 }
 
+/// The high-pass and low-pass sections of one slope: their coefficients and both channels' state.
+#[derive(Clone, Copy)]
+struct FilterBank {
+    slope: FilterSlope,
+    hp: [Coef; 4],
+    lp: [Coef; 4],
+    st: [[State; 8]; 2],
+}
+
+impl FilterBank {
+    fn new(slope: FilterSlope) -> Self {
+        Self { slope, hp: [Coef::default(); 4], lp: [Coef::default(); 4], st: [[State::default(); 8]; 2] }
+    }
+
+    fn tune(&mut self, sr: f32, fh: f32, fl: f32) {
+        let qs = &BUTTER[match self.slope {
+            FilterSlope::Gentle => 0,
+            FilterSlope::Normal => 1,
+            FilterSlope::Hard => 2,
+        }];
+        for s in 0..self.slope.stages() {
+            self.hp[s] = Coef::new(Kind::Highpass, sr, fh, qs[s], 0.0);
+            self.lp[s] = Coef::new(Kind::Lowpass, sr, fl, qs[s], 0.0);
+        }
+    }
+
+    /// Both filters on `y` of channel `ch`, each blended with what it was given by its own
+    /// weight. Both always run (resting corners when out), so their state is warm whenever
+    /// one fades in, and a filter leaves by a crossfade, never in one sample.
+    #[inline(always)]
+    fn tick(&mut self, ch: usize, y: f32, hp_w: f32, lp_w: f32) -> f32 {
+        let n = self.slope.stages();
+        let st = &mut self.st[ch];
+        let mut h = y;
+        for s in 0..n {
+            h = st[s].tick(&self.hp[s], h);
+        }
+        let y = y + (h - y) * hp_w;
+        let mut l = y;
+        for s in 0..n {
+            l = st[4 + s].tick(&self.lp[s], l);
+        }
+        y + (l - y) * lp_w
+    }
+}
+
 /// The running strip EQ of one insert.
 #[derive(Clone)]
 pub struct StripEqRt {
@@ -119,17 +176,20 @@ pub struct StripEqRt {
     /// Smoothed band gains (dB) and corners (log2 Hz).
     gain: [f32; 3],
     freq: [f32; 3],
-    /// Smoothed filter corners (log2 Hz) and whether each is in the path.
+    /// Smoothed filter corners (log2 Hz) and how far each filter is in the path, 0..1.
     hp: f32,
     lp: f32,
-    hp_on: bool,
-    lp_on: bool,
-    /// Sections per filter now (the slope in use; a change waits for the crossfade).
-    slope: FilterSlope,
+    hp_w: f32,
+    lp_w: f32,
+    /// The filters in use, and the bank of a new slope fading in over them (`xf` 0..1).
+    bank: [FilterBank; 2],
+    cur: usize,
+    switching: bool,
+    xf: f32,
     /// Crossfade of the whole section with the dry signal, 0..1.
     wet: f32,
-    coef: [Coef; SLOTS],
-    st: [[State; SLOTS]; 2],
+    coef: [Coef; 3],
+    st: [[State; 3]; 2],
     /// The sample rate of the last block (for [`Self::tail_samples`]).
     sr: f32,
 }
@@ -149,12 +209,15 @@ impl StripEqRt {
             freq: [0.0; 3],
             hp: HP_REST.log2(),
             lp: 0.0,
-            hp_on: false,
-            lp_on: false,
-            slope: p.slope,
+            hp_w: 0.0,
+            lp_w: 0.0,
+            bank: [FilterBank::new(p.slope); 2],
+            cur: 0,
+            switching: false,
+            xf: 0.0,
             wet: 0.0,
-            coef: [Coef::default(); SLOTS],
-            st: [[State::default(); SLOTS]; 2],
+            coef: [Coef::default(); 3],
+            st: [[State::default(); 3]; 2],
             sr: 48_000.0,
         };
         s.snap(48_000.0);
@@ -200,16 +263,21 @@ impl StripEqRt {
         let t = self.target;
         self.gain = [t.lo, t.mid, t.hi];
         self.freq = [t.lo_f.log2(), t.mid_f.log2(), t.hi_f.log2()];
-        self.hp_on = t.hp > StripEq::HP_OFF;
-        self.lp_on = t.lp < StripEq::LP_OFF;
-        self.hp = if self.hp_on { t.hp.log2() } else { HP_REST.log2() };
-        self.lp = if self.lp_on { t.lp.log2() } else { Self::lp_rest(sr) };
-        self.slope = t.slope;
-        self.st = [[State::default(); SLOTS]; 2];
+        let (hp_on, lp_on) = (t.hp > StripEq::HP_OFF, t.lp < StripEq::LP_OFF);
+        self.hp = if hp_on { t.hp.log2() } else { HP_REST.log2() };
+        self.lp = if lp_on { t.lp.log2() } else { Self::lp_rest(sr) };
+        self.hp_w = if hp_on { 1.0 } else { 0.0 };
+        self.lp_w = if lp_on { 1.0 } else { 0.0 };
+        self.bank = [FilterBank::new(t.slope); 2];
+        self.cur = 0;
+        self.switching = false;
+        self.xf = 0.0;
+        self.st = [[State::default(); 3]; 2];
     }
 
-    /// Glides one sub-block's worth and computes the coefficients.
-    fn update(&mut self, sr: f32, len: usize) {
+    /// Glides one sub-block's worth and computes the coefficients. Returns the weight each
+    /// filter is heading for.
+    fn update(&mut self, sr: f32, len: usize) -> (f32, f32) {
         let t = self.target;
         let a = 1.0 - (-(len as f32) / (GLIDE_S * sr)).exp();
         let gt = [t.lo, t.mid, t.hi];
@@ -218,47 +286,43 @@ impl StripEqRt {
             glide(&mut self.gain[b], gt[b], a, 0.005);
             glide(&mut self.freq[b], ft[b], a, 0.001);
         }
-        // a filter coming in starts from its resting corner; one going out glides there first
+        // a filter fades in from its resting corner and sweeps to its own; one going out fades
+        // to dry where it is, then rests (its state stays warm: both always run)
         let hp_want = t.hp > StripEq::HP_OFF;
-        if hp_want && !self.hp_on {
-            self.hp_on = true;
+        if hp_want {
+            glide(&mut self.hp, t.hp.log2(), a, 0.001);
+        } else if self.hp_w == 0.0 {
             self.hp = HP_REST.log2();
-            for c in &mut self.st {
-                c[3..7].fill(State::default());
-            }
-        }
-        let rest = glide(&mut self.hp, if hp_want { t.hp.log2() } else { HP_REST.log2() }, a, 0.001);
-        if !hp_want && rest {
-            self.hp_on = false;
         }
         let lp_want = t.lp < StripEq::LP_OFF;
-        if lp_want && !self.lp_on {
-            self.lp_on = true;
+        if lp_want {
+            glide(&mut self.lp, t.lp.log2(), a, 0.001);
+        } else if self.lp_w == 0.0 {
             self.lp = Self::lp_rest(sr);
-            for c in &mut self.st {
-                c[7..11].fill(State::default());
-            }
         }
-        let rest = glide(&mut self.lp, if lp_want { t.lp.log2() } else { Self::lp_rest(sr) }, a, 0.001);
-        if !lp_want && rest {
-            self.lp_on = false;
+        // a new slope: with no filter in the path it just takes over; otherwise a second bank
+        // with the new slope fades in over the old one, and the bands are left alone
+        if !self.switching && t.slope != self.bank[self.cur].slope {
+            let quiet = !hp_want && !lp_want && self.hp_w == 0.0 && self.lp_w == 0.0;
+            if quiet {
+                self.bank[self.cur] = FilterBank::new(t.slope);
+            } else {
+                self.bank[1 - self.cur] = FilterBank::new(t.slope);
+                self.switching = true;
+                self.xf = 0.0;
+            }
         }
         let kinds = [Kind::LowShelf, Kind::Bell, Kind::HighShelf];
         let qs = [StripEq::SHELF_Q, StripEq::MID_Q, StripEq::SHELF_Q];
         for b in 0..3 {
             self.coef[b] = Coef::new(kinds[b], sr, self.freq[b].exp2(), qs[b], self.gain[b]);
         }
-        let n = self.slope.stages();
-        let qs = &BUTTER[match self.slope {
-            FilterSlope::Gentle => 0,
-            FilterSlope::Normal => 1,
-            FilterSlope::Hard => 2,
-        }];
         let (fh, fl) = (self.hp.exp2(), self.lp.exp2());
-        for s in 0..n {
-            self.coef[3 + s] = Coef::new(Kind::Highpass, sr, fh, qs[s], 0.0);
-            self.coef[7 + s] = Coef::new(Kind::Lowpass, sr, fl, qs[s], 0.0);
+        self.bank[self.cur].tune(sr, fh, fl);
+        if self.switching {
+            self.bank[1 - self.cur].tune(sr, fh, fl);
         }
+        (if hp_want { 1.0 } else { 0.0 }, if lp_want { 1.0 } else { 0.0 })
     }
 
     /// Filters `l`/`r[..n]` in place.
@@ -268,56 +332,54 @@ impl StripEqRt {
             return;
         }
         let fade = 1.0 / (FADE_S * sr).max(1.0);
+        let xfade = 1.0 / (SLOPE_FADE_S * sr).max(1.0);
         let mut i = 0;
         while i < n {
             let len = SUB.min(n - i);
-            // the crossfade's goal: on, and only once the slope in use is the one asked for
-            let same = self.slope == self.target.slope;
-            let goal = if self.wants_on() && same { 1.0 } else { 0.0 };
+            let goal = if self.wants_on() { 1.0 } else { 0.0 };
+            let (mut hp_goal, mut lp_goal) = (self.hp_w, self.lp_w);
             if self.wet == 0.0 {
-                if goal == 0.0 && same {
+                if goal == 0.0 {
                     // faded out: what follows passes dry; settle so the next start is clean
                     self.snap(sr);
                     return;
                 }
-                // starting (or switching the slope) from silence of the section: no glide
+                // starting from silence of the section: no glide
                 self.snap(sr);
-                self.update(sr, len);
+                (hp_goal, lp_goal) = self.update(sr, len);
             } else if goal == 1.0 {
-                self.update(sr, len);
+                (hp_goal, lp_goal) = self.update(sr, len);
             }
-            // fading out (switched off, gone flat, or a slope change waiting): the filters stay
-            // as they are while the dry signal takes over, so nothing sweeps on the way out
-            let bands: [bool; 3] = std::array::from_fn(|b| self.gain[b] != 0.0);
-            let stages = self.slope.stages();
-            let (hp_on, lp_on) = (self.hp_on, self.lp_on);
+            // fading out (switched off or gone flat): the filters stay as they are while the dry
+            // signal takes over, so nothing sweeps on the way out
             for j in i..i + len {
-                if goal > self.wet {
-                    self.wet = (self.wet + fade).min(1.0);
-                } else if goal < self.wet {
-                    self.wet = (self.wet - fade).max(0.0);
+                self.wet = step(self.wet, goal, fade);
+                self.hp_w = step(self.hp_w, hp_goal, fade);
+                self.lp_w = step(self.lp_w, lp_goal, fade);
+                if self.switching {
+                    self.xf = (self.xf + xfade).min(1.0);
                 }
-                let w = self.wet;
+                let (w, hw, lw, xf) = (self.wet, self.hp_w, self.lp_w, self.xf);
                 for (ch, buf) in [&mut *l, &mut *r].into_iter().enumerate() {
                     let x = buf[j];
                     let st = &mut self.st[ch];
+                    // every band runs, flat or not (a flat band passes its input exactly), so
+                    // one leaving 0 dB starts from warm state
                     let mut y = x;
                     for b in 0..3 {
-                        if bands[b] {
-                            y = st[b].tick(&self.coef[b], y);
-                        }
+                        y = st[b].tick(&self.coef[b], y);
                     }
-                    if hp_on {
-                        for s in 0..stages {
-                            y = st[3 + s].tick(&self.coef[3 + s], y);
-                        }
+                    let mut z = self.bank[self.cur].tick(ch, y, hw, lw);
+                    if self.switching {
+                        let zn = self.bank[1 - self.cur].tick(ch, y, hw, lw);
+                        z += (zn - z) * xf;
                     }
-                    if lp_on {
-                        for s in 0..stages {
-                            y = st[7 + s].tick(&self.coef[7 + s], y);
-                        }
-                    }
-                    buf[j] = x + (y - x) * w;
+                    buf[j] = x + (z - x) * w;
+                }
+                if self.switching && self.xf >= 1.0 {
+                    self.cur = 1 - self.cur;
+                    self.switching = false;
+                    self.xf = 0.0;
                 }
             }
             i += len;
@@ -344,7 +406,10 @@ impl StripEqRt {
 
     /// Clears the filters' memory (an insert parked on silence: it wakes up from rest).
     pub fn reset(&mut self) {
-        self.st = [[State::default(); SLOTS]; 2];
+        self.st = [[State::default(); 3]; 2];
+        for b in &mut self.bank {
+            b.st = [[State::default(); 8]; 2];
+        }
     }
 }
 

@@ -661,7 +661,9 @@ export function toggleInsertLed(id: Id) {
   if (heardInserts().has(id)) { toggleInsertMute(id); return; }
   // a strip of the selected group brings the whole group back, as its mute took the whole group out
   const group = selectedInserts(), ids = group.length > 1 && group.includes(id) ? group : [id];
-  const soloElsewhere = id !== 0 && S.project.inserts.some(x => x.solo && !ids.includes(x.id));
+  // any solo counts, the group's own included: a group holding the only soloed strip would
+  // otherwise just unmute strips that are already unmuted, and the clicked one stays dark
+  const soloElsewhere = id !== 0 && S.project.inserts.some(x => x.solo);
   const ops = ids.map(x => insertOp(x, soloElsewhere && x !== 0 ? { muted: false, solo: true } : { muted: false })).filter((o): o is Op => !!o);
   commit(ops, soloElsewhere ? 'Solo' : 'Mute');
 }

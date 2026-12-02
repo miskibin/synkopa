@@ -4,10 +4,17 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
-## Unreleased
+## 0.9.44 — 2026-12-02
 
 ### Added
 
+- **An EQ and filter on every mixer track**, as in FL Studio's mixer. Each insert has a low
+  shelf, a mid bell and a high shelf (±18 dB), plus a high-pass and a low-pass at 12, 24 or
+  48 dB/oct. Edit it under the selected insert's effects as one graph: drag **L / M / H** for
+  frequency and gain, drag **HP / LP** sideways (to the edge turns it off). Each strip shows the
+  curve; click it to open the editor. Every point can be automated and MIDI-learned.
+- **Mixer track widths:** right-click the Mixer's title bar for **Compact**, **Normal** or
+  **Wide**. Wide strips add LO / MID / HI / HP / LP knobs.
 - **Manage your MIDI links in one list.** File → <strong>MIDI mappings…</strong> (or
   <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd>) shows every hardware link of the project: narrow a
   link's **Min/Max** range in controller numbers, **⇄** makes a knob work backwards (rising =
@@ -15,6 +22,36 @@ shown in the app after an update and is published as the release notes (see
   undo step, and a re-armed link picks up from the hardware's position — no jumps.
 - **Find where a link's control lives.** The list's **◎** button opens the control's window if
   needed and pulses the control itself — no more hunting for the fader a row drives.
+- **Polarity and Swap left and right on Playlist clips**, as on samplers. They apply to every
+  clip of the sample, like Reverse.
+- **The key of a sample** shows beside the root note when the library knows it (*in G minor*);
+  click it to make that key the root.
+- **A keyboard for the Synth and the hybrid.** The keyboard button in an instrument's title bar
+  shows or hides it for every instrument window (hidden by default).
+
+### Changed
+
+- **One sample window for clips and samplers.** A Playlist clip's window and a sampler's share
+  their layout: a light to mute, the same **Length** menu, a **Fades** row with Fade in and
+  Fade out knobs, and on a sampler an **Envelope** switch. How a held key plays is one line
+  (**Plays**: Once, Loop, Back and forth). **Play from notes** makes a sampler of a clip.
+- **Quick buttons that undo themselves.** **No clicks** is a toggle now, and **Fit to …** names
+  the length nearest to the sample (*Fit to 4 bars*), so it always works; click it again for
+  the sample's own length.
+- **Functions behind a gear.** The Synth, Synkopa Instruments, the Music Box and a plugin's
+  settings window show Functions from a gear at the left of the title bar instead of a tab bar.
+  A plugin's and a Music Box's window has a **Root** knob beside its levels.
+- **The mixer light replaces M / S**: click = off / on; right-click, middle click or Ctrl+click =
+  solo; again = everything back on. Clicking a dark light during a solo adds that track to it.
+- **0 dB on every meter**, with red above it, and wider meters. A short docked mixer shows only
+  what fits: at its shortest, names, meters and faders.
+- **Shorter context menus.** Rename from the pencil by a Playlist track's, a channel's or a
+  clip's name; Fill every 2 / 4 / 8 steps and Split **Here** / **At playhead** are one row each.
+- **Pitch Correct** is only in the Pitch editor now (it was a shortcut that added a mixer effect).
+
+### Fixed
+
+- **No console window flashes** at Windows startup while Synkopa checks for running sessions.
 
 ## 0.9.43 — 2026-12-02
 

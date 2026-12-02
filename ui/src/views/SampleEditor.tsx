@@ -594,8 +594,6 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
     return nearestFit(musical, TOTAL - c().start);
   };
   const atNear = () => Math.abs(c().len - near()) < 1e-6;
-  /** Fitted to it by a stretch (a clip that is that long as recorded has nothing to undo). */
-  const fittedNear = () => atNear() && stretch() !== 1;
   /** The menu's length the clip plays now, if it is one of them. */
   const fitted = () => [...LENGTHS, near()].find(b => Math.abs(c().len - b) < 1e-6);
   const fit = (b: number) => {
@@ -676,9 +674,11 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
       },
       loud: { on: () => c().norm, set: on => { commit([put({ norm: on })], t('b.sm.norm')); say(t(on ? 'd.smp.norm.on' : 'd.smp.norm.off')); } },
       fit: {
-        len: near, on: fittedNear,
-        toggle: () => (fittedNear() ? unfit() : atNear() ? say(t('b.q.fitAlready', { len: fitLabel(near()) })) : fit(near())),
-        why: () => atNear() || fitClip(plain(c()), near(), src()?.dur ?? 0) ? null : t('d.smp.fit.no', { len: fitLabel(near()) }),
+        // any stretch counts as fitted: "nearest" moves with the tempo and a late tempo analysis,
+        // and the second click must still give the clip its own length back
+        len: () => (stretch() !== 1 ? fitted() ?? near() : near()), on: () => stretch() !== 1,
+        toggle: () => (stretch() !== 1 ? unfit() : atNear() ? say(t('b.q.fitAlready', { len: fitLabel(near()) })) : fit(near())),
+        why: () => stretch() !== 1 || atNear() || fitClip(plain(c()), near(), src()?.dur ?? 0) ? null : t('d.smp.fit.no', { len: fitLabel(near()) }),
       },
       length: {
         text: () => fitted() ? fitLabel(fitted()!) : stretch() === 1 ? t('b.sm.asRecorded') : (c().len * spb()).toFixed(2) + ' s',
@@ -841,8 +841,10 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
       },
       loud: { on: () => s().norm, set: on => set({ norm: on }, 'b.sm.norm', t(on ? 'b.sm.normOn' : 'b.sm.normOff')) },
       fit: {
-        len: near, on: () => s().length === near(),
-        toggle: () => set(s().length === near() ? { length: 0 } : { length: near(), keepPitch: true }, 'd.smp.len', s().length === near() ? t('b.sm.asRecorded') : fitLabel(near())),
+        // any length counts as fitted (the nearest one moves with the song's tempo): a second
+        // click always gives the sample its own length back
+        len: () => s().length || near(), on: () => !!s().length,
+        toggle: () => set(s().length ? { length: 0 } : { length: near(), keepPitch: true }, 'd.smp.len', s().length ? t('b.sm.asRecorded') : fitLabel(near())),
       },
       length: { text: () => s().length ? fitLabel(s().length!) : t('b.sm.asRecorded'), menu: lengthMenu },
       keepPitch: {

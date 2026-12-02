@@ -131,7 +131,7 @@ function onKey(e: KeyboardEvent) {
   // Live's Mapping Browser homage (Ctrl+Alt+M): every CC binding of the project in one
   // dialog — before the typing guard, so it opens while a text field has focus too. A held
   // key repeats: the combo stays swallowed, but the dialog toggles once per press.
-  if ((e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey && e.code === 'KeyM') {
+  if ((e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey && e.code === 'KeyM' && !e.getModifierState?.('AltGraph')) {
     e.preventDefault();
     if (e.repeat) return;
     return setU('midiMaps', !U.midiMaps);

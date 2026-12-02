@@ -169,3 +169,74 @@ fn params_round_trip_through_the_normalized_range() {
     assert_eq!(wild.hp, StripEq::HP_OFF);
     assert_eq!(wild.lp, StripEq::LP_OFF);
 }
+
+#[test]
+fn a_filter_leaving_or_joining_an_active_eq_does_not_click() {
+    // the high-pass goes off while a band keeps the section on: it must not drop out of the path
+    // in one sample (a steep high-pass at its resting corner still shifts the bass's phase)
+    let with_hp = eq(|p| {
+        p.mid = 6.0;
+        p.hp = 200.0;
+        p.slope = FilterSlope::Hard;
+    });
+    let no_hp = eq(|p| {
+        *p = with_hp;
+        p.hp = StripEq::HP_OFF;
+    });
+    let with_lp = eq(|p| {
+        *p = no_hp;
+        p.lp = 300.0;
+    });
+    let w = worst_kink(no_hp, &[(10, with_hp), (40, no_hp), (70, with_lp), (100, no_hp)]);
+    assert!(w < 0.01, "worst kink {w}");
+}
+
+/// The quietest and loudest block peak of a 1 kHz sine from block 5 on, `p0` → `p1` at block 20.
+fn peak_range(p0: StripEq, p1: StripEq) -> (f32, f32) {
+    let mut e = StripEqRt::new(p0);
+    let (mut l, mut r) = (vec![0.0; BLOCK], vec![0.0; BLOCK]);
+    let (mut lo, mut hi) = (f32::MAX, 0.0f32);
+    for blk in 0..60 {
+        if blk == 20 {
+            e.set(p1);
+        }
+        for i in 0..BLOCK {
+            let x = ((2.0 * std::f64::consts::PI * 1000.0 * (blk * BLOCK + i) as f64 / SR as f64).sin() * 0.25) as f32;
+            l[i] = x;
+            r[i] = x;
+        }
+        e.process(&mut l, &mut r, BLOCK, SR);
+        if blk >= 5 {
+            let pk = l.iter().fold(0.0f32, |a, &y| a.max(y.abs()));
+            lo = lo.min(pk);
+            hi = hi.max(pk);
+        }
+    }
+    (lo, hi)
+}
+
+#[test]
+fn a_slope_change_leaves_the_bands_alone() {
+    // a +12 dB mid at 1 kHz, no filter on: changing the slope must not dip the boost
+    let boost = eq(|p| {
+        p.mid = 12.0;
+        p.mid_f = 1000.0;
+    });
+    let hard = eq(|p| {
+        *p = boost;
+        p.slope = FilterSlope::Hard;
+    });
+    let (lo, hi) = peak_range(boost, hard);
+    assert!(lo > hi * 0.97, "boost dipped: {lo} .. {hi}");
+    // with a high-pass on, the slope change crossfades the filters only: the boost stays
+    let boost_hp = eq(|p| {
+        *p = boost;
+        p.hp = 100.0;
+    });
+    let hard_hp = eq(|p| {
+        *p = boost_hp;
+        p.slope = FilterSlope::Hard;
+    });
+    let (lo, hi) = peak_range(boost_hp, hard_hp);
+    assert!(lo > hi * 0.95, "boost dipped with a high-pass: {lo} .. {hi}");
+}

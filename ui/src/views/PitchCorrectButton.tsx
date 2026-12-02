@@ -1,5 +1,5 @@
-// "Pitch Correct" on a mixer insert, from the windows that edit one sound (pitch editor, sample window,
-// sampler channel): the real-time tuner (Auto-Tune style) goes on that sound's insert — or, when it is
+// "Pitch Correct" on a mixer insert, from the Pitch editor (the sample windows dropped it in 0.9.44:
+// it only added a mixer effect): the real-time tuner (Auto-Tune style) goes on that sound's insert — or, when it is
 // already there, its window opens. Master and "no own insert" are refused with the reason, because a
 // tuner on the whole mix (or on a shared insert) would tune everything else too.
 import { Show } from 'solid-js';

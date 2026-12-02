@@ -13,7 +13,7 @@ import { targetLabel } from '../lib/automation';
 import type { AutoTarget, Id, MidiMap } from '../api/types';
 import { armBinding } from '../state/ccArm';
 import { commit, projectRevision, replacedAtOf } from '../state/edit';
-import { clearLocate, pulseLocate } from '../state/locate';
+import { clearLocate, locateReq, pulseLocate } from '../state/locate';
 import { openLocateSurface } from '../state/locateSurface';
 import { findFx, S } from '../state/store';
 import { U, setU } from '../state/ui';
@@ -85,7 +85,8 @@ function remove(m: MidiMap, label: string) {
 
 const setRange = (m: MidiMap, which: 'min' | 'max', v: number) => {
   const cc = Math.max(0, Math.min(127, Math.round(v)));
-  if (Math.round(m[which] * 127) === cc) return;
+  // the no-op check runs against the value the queued edits left (`replace` drops an unchanged
+  // map), not the store's: typing the old value back over a still-queued edit must land
   replace(m.id, x => ({ ...x, [which]: cc / 127 }), t('a.au.ccRange', { label: labelOf(m) }));
 };
 
@@ -178,15 +179,26 @@ function RangeSlider(props: { m: MidiMap }) {
     const next = at();
     setAt(null);
     if (!next) return;
-    replace(props.m.id, x => ({ ...x, min: next[0] / 127, max: next[1] / 127 }), t('a.au.ccRange', { label: labelOf(props.m) }));
+    // each end keeps the field it stands for: an inverted map stays inverted
+    replace(props.m.id, x => (x.min > x.max
+      ? { ...x, min: next[1] / 127, max: next[0] / 127 }
+      : { ...x, min: next[0] / 127, max: next[1] / 127 }), t('a.au.ccRange', { label: labelOf(props.m) }));
   };
   const start = (end: 'lo' | 'hi') => (e: PointerEvent) => {
+    if (e.button !== 0) return; // only the primary button drags (a right-click is not an edit)
     e.preventDefault(); e.stopPropagation();
     write(end, ccAt(e.clientX));
     const move = (ev: PointerEvent) => write(end, ccAt(ev.clientX));
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); commit(); };
+    const off = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+    };
+    const up = () => { off(); commit(); };
+    const cancel = () => { off(); setAt(null); }; // a cancelled pointer leaves nothing behind
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
   };
   /** The keyboard's step, queued as a delta like the wheel's: arrows while an edit flies
    *  accumulate instead of repeating the same absolute. */
@@ -266,7 +278,9 @@ export function MidiMapsDialog() {
   return (
     <Show when={U.midiMaps}>
       <DialogBoundary name={t('d.mm.title')} close={close}>
-        <div class="overlay" onPointerDown={close}>
+        {/* while a Locate pulse is live the overlay steps aside: undimmed and click-through, the
+            list faded, so the ringing control is seen and can be grabbed right away */}
+        <div class={['overlay', { 'mm-locating': !!locateReq() }]} onPointerDown={close}>
           <div class="dialog mmdlg" role="dialog" aria-labelledby="mm-title"
             ref={el => modal(el, { close, passKeys: mmPassKeys })} onPointerDown={e => e.stopPropagation()} data-mm-dialog>
             <div class="stems-hd">

@@ -142,7 +142,9 @@ function Body(props: { w: Win; c: Channel }) {
       showInsert={() => showInsert(chanHeardInsert(c()) ?? 0)}
       // first in the title bar, where FL has its wrench: the instrument fills the body, the gear swaps it for what the channel does to its notes
       lead={<FuncGear open={() => chPage() === 'func'} active={() => funcActive(c())} toggle={() => setChPage(chPage() === 'func' ? 'inst' : 'func')} />}
-      strip={<ChannelHeadStrip channel={c} insert={
+      // a plugin's and a Music Box's root (the pitch of their steps) has no other home while the
+      // keyboard is hidden: a Root knob beside the levels, as the Synth's beside its panel
+      strip={<ChannelHeadStrip channel={c} pitch={<Show when={c().kind === 'plugin' || c().kind === 'musicbox'}><ChannelRootKnob channel={c()} /></Show>} insert={
         <InsertPicker value={c().insert} nullLabel={t('b.cw.likeClipTrack')} ops={id => [chanOp(live(), { insert: id })]} label={t('b.pe.mixCh')} free={{ name: c().name, color: c().color }}
           wheelKey={'cwroute' + props.c.id} title={t('b.cw.mixerTip')} />} />}
       // the keyboard under the instrument, off until asked for, for every instrument window (a tall synth wants the room)

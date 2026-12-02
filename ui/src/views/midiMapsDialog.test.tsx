@@ -354,6 +354,28 @@ describe('the range slider', () => {
     expect(m.min).toBeCloseTo(0.8, 6);
   });
 
+  it('dragging an end of an inverted map keeps it inverted', async () => {
+    await seed([map(101, 7, 0.8, 0.2)]); // inverted: min 102, max 25 → handles lo 25, hi 102
+    await open();
+    fireEvent.pointerDown(hdl(7, 'hi'), { button: 0, clientX: 0.866 }); // → CC 110
+    fireEvent.pointerUp(window, {});
+    await tick();
+    const m = (await mock.getState()).project.ccMaps![0];
+    expect(m.min).toBeCloseTo(110 / 127, 6); // the high end stands for the map's min
+    expect(m.max).toBeCloseTo(25 / 127, 6);
+  });
+
+  it('a right-click on the track is not an edit', async () => {
+    await seed([map(101, 7)]);
+    await open();
+    const slider = rowOf(7).querySelector('[data-mm-slider]') as HTMLElement;
+    fireEvent.pointerDown(slider, { button: 2, clientX: 0.7 });
+    fireEvent.pointerUp(window, {});
+    await tick();
+    const m = (await mock.getState()).project.ccMaps![0];
+    expect([m.min, m.max]).toEqual([0, 1]);
+  });
+
   it('a click on the track moves the nearest end', async () => {
     await seed([map(101, 7)]);
     await open();
