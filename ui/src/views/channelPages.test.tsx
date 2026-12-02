@@ -87,6 +87,29 @@ describe('Functions', () => {
   });
 });
 
+describe('the keyboard of an instrument window', () => {
+  it('a synth has one; the piano button in the title bar hides and shows it', async () => {
+    const cw = await import('./ChannelWindow');
+    const { prefs, setPref } = await import('../state/prefs');
+    setPref('chanKeys', true);
+    cw.toggleChannelWindow(synth().id, true); settle();
+    const win = document.querySelector('.chanwin')!;
+    const btn = () => win.querySelector<HTMLElement>('.winhd [data-chan-keys]')!;
+    expect(win.querySelector('.pkeys')).not.toBeNull();
+    expect(btn().getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(btn()); settle();
+    expect(prefs().chanKeys).toBe(false);
+    expect(win.querySelector('.pkeys')).toBeNull();
+    fireEvent.click(btn()); settle();
+    expect(win.querySelector('.pkeys')).not.toBeNull();
+    // the key range in Functions is drawn as a piano: black keys over the white ones
+    fireEvent.click(win.querySelector<HTMLElement>('.winhd [data-func-gear]')!); settle();
+    expect(win.querySelectorAll('.fnkeys b').length).toBeGreaterThan(30);
+    fireEvent.click(win.querySelector<HTMLElement>('.winhd [data-func-gear]')!); settle();
+    cw.closeChannelWindow(); settle();
+  });
+});
+
 describe('Functions wheel', () => {
   it('a burst of wheel steps on a knob is one undo step', async () => {
     const cw = await import('./ChannelWindow');

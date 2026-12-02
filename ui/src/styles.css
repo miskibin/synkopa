@@ -1370,6 +1370,9 @@ select option { background: var(--bg4); color: var(--fg); }
 .smpwin .smptabs > button:focus-visible, .chanwin .smptabs > button:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .winhd .fngear { position: relative; }
 .winhd .fngear.on { background: var(--on-bg); color: var(--blue-hi); }
+.winhd .cwkeys.on { color: var(--fg2); }
+.winhd .cwkeys:not(.on) { opacity: .55; }
+.winhd .cwkeys:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .winhd .fngear .fndot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--blue-hi); }
 .winhd .fngear:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .smpwin .envdot { width: 6px; height: 6px; border-radius: 50%; border: 1px solid var(--fg4); }
@@ -2519,10 +2522,12 @@ button.chip { color: var(--fg); }
 .fncut .fnhint { flex: 1; min-width: 160px; }
 .fncutg { width: 270px; }
 .fncutg button { font-family: var(--mono); }
-.fnrange { position: relative; height: 36px; }
-.fnkeys { position: absolute; left: 0; right: 0; bottom: 0; height: 24px; display: flex; border-radius: 3px; overflow: hidden; }
-.fnkeys i { flex: 1; background: #e9ecf0; border-right: 1px solid #9aa1ab; position: relative; }
-.fnkeys i.out { background: #4a515d; }
+.fnrange { position: relative; height: 46px; }
+.fnkeys { position: absolute; left: 0; right: 0; bottom: 0; height: 34px; display: flex; border-radius: 3px; overflow: hidden; background: #0b0d10; }
+.fnkeys i { flex: 1; background: linear-gradient(#dfe3ea, #f4f6f9 70%); border-right: 1px solid #8e97a6; border-radius: 0 0 2px 2px; position: relative; }
+.fnkeys b { position: absolute; top: 0; height: 60%; transform: translateX(-50%); background: linear-gradient(#2a2f38, #101318); border-radius: 0 0 2px 2px; pointer-events: none; }
+.fnkeys b.out { background: linear-gradient(#1a1d23, #0c0e11); }
+.fnkeys i.out { background: linear-gradient(#6b7380, #7b838f 70%); }
 .fnkeys i.c::after { content: attr(data-n); position: absolute; left: 1px; bottom: 1px; font: 10px var(--mono); color: #5c6470; }
 .fnsel { position: absolute; top: 0; height: 8px; border-radius: 3px; background: color-mix(in oklab, var(--blue) 50%, transparent); }
 .fnsel span { position: absolute; top: -2px; width: 9px; height: 12px; border-radius: 2px; background: var(--blue); cursor: ew-resize; }

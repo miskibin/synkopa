@@ -30,6 +30,7 @@ import { PanelBoundary, WindowBoundary } from '../ui/PanelBoundary';
 import { createSignal } from '../lib/reactive';
 import { FunctionsPage, funcActive, funcRange } from './ChannelFunc';
 import { ICONS } from '../ui/icons';
+import { prefs, setPref } from '../state/prefs';
 
 /** The channel window's page: its instrument, or its Functions (FL's Miscellaneous settings). */
 const [chPage, setChPage] = createSignal<'inst' | 'func'>('inst');
@@ -146,6 +147,11 @@ function Body(props: { w: Win; c: Channel }) {
         <div class="winstrip"><ChannelHeadStrip channel={c} insert={
           <InsertPicker value={c().insert} nullLabel={t('b.cw.likeClipTrack')} ops={id => [chanOp(live(), { insert: id })]} label={t('b.pe.mixCh')} free={{ name: c().name, color: c().color }}
             wheelKey={'cwroute' + props.c.id} title={t('b.cw.mixerTip')} />} /></div>
+        {/* the keyboard under the instrument, for every instrument window (a tall synth on a small screen wants the room) */}
+        <button class={['iconbtn cwkeys', { on: prefs().chanKeys }]} data-chan-keys aria-pressed={prefs().chanKeys ? 'true' : 'false'} aria-label={t('b.cw.keys')} title={t('b.cw.keysTip')}
+          onClick={() => { const on = !prefs().chanKeys; setPref('chanKeys', on); say(t(on ? 'b.cw.keysOn' : 'b.cw.keysOff')); }}>
+          <svg width="16" height="13" viewBox="0 0 16 13" aria-hidden="true"><rect x="1" y="1" width="14" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3" /><path d="M5.7 7.5V12M10.3 7.5V12" stroke="currentColor" stroke-width="1.1" /><path d="M4.4 1h2.6v6.5H4.4zM9 1h2.6v6.5H9z" fill="currentColor" /></svg>
+        </button>
         <button class="iconbtn" title={t('b.cw.previewTitle')} onClick={() => audition(c().id, undefined, 0.9, true)}>▶</button>
         {/* the plugin's own window again, in this window's place (the reverse of its header's gear) */}
         <Show when={c().kind === 'plugin' && canShowPlugin(c().id)}>
@@ -168,7 +174,7 @@ function Body(props: { w: Win; c: Channel }) {
           {_cid => <PluginBody id={c().id} plugin={plugin()} instrument />}
         </Show>
         </div>
-        <Show when={c().kind !== 'synth' && c().kind !== 'hybrid'}>
+        <Show when={prefs().chanKeys}>
           <Show when={c().kind === 'keys'} fallback={
             <PianoKeys player={{ ch: c().id }} lo={c().kind === 'musicbox' ? 48 : 36} hi={c().kind === 'musicbox' ? 108 : 96} root={c().root} range={funcRange(c())}
               onRoot={key => { commit([chanOp(live(), { root: key })], t('b.cw.rootCh')); say(t('b.pk.rootSay', { name: c().name, note: noteName(key) })); }} />
