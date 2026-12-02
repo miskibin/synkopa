@@ -87,15 +87,28 @@ describe('Mixer error boundary', () => {
   });
 });
 
-describe('the strip EQ folds away on a short mixer', () => {
-  it('keeps the fader its room: knobs need a tall row, the line a medium one', async () => {
-    const { eqRoom } = await import('./Mixer');
-    expect(eqRoom('wide', 0)).toBe('knobs');
-    expect(eqRoom('wide', 460)).toBe('knobs');
-    expect(eqRoom('wide', 300)).toBe('line');
-    expect(eqRoom('normal', 300)).toBe('line');
-    expect(eqRoom('normal', 200)).toBe('none');
-    expect(eqRoom('wide', 200)).toBe('none');
-    expect(eqRoom('compact', 900)).toBe('none');
+describe('a strip shows less in a shorter mixer', () => {
+  it('adds one thing at a time as the strip row grows, and never takes one back', async () => {
+    const { stripLayout } = await import('./Mixer');
+    // not measured yet: everything the strip size has
+    expect(stripLayout('wide', 0)).toEqual({ knobs: 'full', foot: true, scale: true, eq: 'knobs', fx: true });
+    // the shortest docked mixer (170 px, a 142 px strip row): names, faders and meters only
+    expect(stripLayout('normal', 142)).toEqual({ knobs: 'none', foot: false, scale: false, eq: 'none', fx: false });
+    expect(stripLayout('normal', 172)).toMatchObject({ knobs: 'mini', foot: false });
+    // then the dB readout, full knobs, the EQ line, the effect rows
+    expect(stripLayout('normal', 192)).toMatchObject({ knobs: 'mini', foot: true, eq: 'none', fx: false });
+    expect(stripLayout('normal', 252)).toMatchObject({ knobs: 'full', foot: true, eq: 'none', fx: false });
+    expect(stripLayout('normal', 272)).toMatchObject({ knobs: 'full', eq: 'line', fx: false });
+    expect(stripLayout('normal', 432)).toMatchObject({ knobs: 'full', eq: 'line', fx: true });
+    // a wide strip has its light beside the knobs, so both come sooner; its EQ knobs come last
+    expect(stripLayout('wide', 228)).toMatchObject({ knobs: 'full', eq: 'none' });
+    expect(stripLayout('wide', 272)).toMatchObject({ knobs: 'full', eq: 'line', fx: false });
+    expect(stripLayout('wide', 432)).toMatchObject({ eq: 'knobs', fx: true });
+    expect(stripLayout('compact', 900)).toMatchObject({ knobs: 'full', eq: 'none', fx: true });
+    const rank = (l: ReturnType<typeof stripLayout>) => +l.foot + ['none', 'mini', 'full'].indexOf(l.knobs) + +l.scale + +l.fx + ['none', 'line', 'knobs'].indexOf(l.eq);
+    for (const size of ['compact', 'normal', 'wide'] as const) for (const full of [false, true]) {
+      let last = -1;
+      for (let h = 100; h <= 1200; h++) { const r = rank(stripLayout(size, h, full)); expect(r, `${size} ${h}`).toBeGreaterThanOrEqual(last); last = r; }
+    }
   });
 });

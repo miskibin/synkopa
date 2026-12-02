@@ -81,6 +81,8 @@ export function EqCurve(props: { m: Insert; w: number; h: number; range?: number
   const flat = () => eqFlat({ ...e(), on: true });
   return (
     <svg class={['eqcurve', { flat: flat(), off: !e().on }]} width={props.w} height={props.h} viewBox={`0 0 ${props.w} ${props.h}`} preserveAspectRatio="none" aria-hidden="true">
+      {/* its 0 dB line, always: every strip's EQ reads as the same small display, set or not */}
+      <line x1="0" x2={props.w} y1={props.h / 2} y2={props.h / 2} class="base" />
       <Show when={!flat()}><path d={path()} class="line" /></Show>
     </svg>
   );
@@ -107,7 +109,7 @@ export function StripEqMini(props: { m: Insert; wide: boolean; w: number }) {
     <div class="seq" onPointerDown={e => { if (e.button === 0 && !(e.target as HTMLElement).closest('.miniknob')) open(); }}
       title={tr('c.seq.stripTip')}>
       <div class="seqhd">
-        <EqCurve m={props.m} w={props.w} h={22} />
+        <EqCurve m={props.m} w={props.w} h={24} />
       </div>
       <Show when={props.wide}>
         <div class="seqk">
@@ -231,6 +233,9 @@ function EqGraph(props: { m: Insert; h: number }) {
   );
 }
 
+/** Chain panel heights (px) from which the EQ shows its header, and its graph. */
+export const EQ_HEAD_H = 200, EQ_GRAPH_H = 410;
+
 /** The EQ editor under the selected insert's effects: one tall graph; the light, the filters' slope and Flat in its header. */
 export function EqPanel(props: { m: Insert }) {
   const m = () => props.m;
@@ -239,14 +244,18 @@ export function EqPanel(props: { m: Insert }) {
   const size = useSize(() => el?.parentElement ?? undefined);
   const graphH = () => { const h = size().h; return h === 0 ? 150 : Math.round(Math.max(84, Math.min(260, h * 0.3))); };
   const e = () => eqOf(m());
-  const open = () => prefs().mixEqOpen;
+  // a short chain panel belongs to the effects: under `EQ_HEAD_H` the EQ leaves it, under
+  // `EQ_GRAPH_H` it is its header alone (the light and the curve), with no graph to open
+  const room = () => { const h = size().h; return h === 0 || h >= EQ_GRAPH_H ? 'graph' : h >= EQ_HEAD_H ? 'head' : 'none'; };
+  const open = () => prefs().mixEqOpen && room() === 'graph';
+  const toggle = () => { if (room() === 'graph') setPref('mixEqOpen', !open()); else say(tr('c.seq.noRoom')); };
   const setSlope = (s: FilterSlope) => { const op = eqOp(m().id, { slope: s }); if (op) commit([op], tr('c.seq.undoSlope')); };
   const filtered = () => e().hp > HP_OFF || e().lp < LP_OFF;
   const reset = () => { const op = A.insertOp(m().id, { eq: { ...EQ_DEFAULT } }); if (op) commit([op], tr('c.seq.undoReset')); };
   return (
-    <div ref={el} class={['eqpanel', { closed: !open() }]}>
-      <div class="eqhd" onClick={e => { if (!(e.target as HTMLElement).closest('button')) setPref('mixEqOpen', !open()); }} title={tr(open() ? 'c.seq.collapse' : 'c.seq.expand')}>
-        <span class="chev">{open() ? '▾' : '▸'}</span>
+    <div ref={el} class={['eqpanel', { closed: !open() }]} style={{ display: room() === 'none' ? 'none' : undefined }}>
+      <div class="eqhd" onClick={e => { if (!(e.target as HTMLElement).closest('button')) toggle(); }} title={tr(room() !== 'graph' ? 'c.seq.noRoom' : open() ? 'c.seq.collapse' : 'c.seq.expand')}>
+        <span class="chev">{room() !== 'graph' ? '' : open() ? '▾' : '▸'}</span>
         <EqLed m={m()} />
         <span class="eqt">{tr('c.seq.title')}</span>
         <Show when={!open()}><EqCurve m={m()} w={120} h={16} /></Show>

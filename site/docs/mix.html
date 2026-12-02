@@ -101,8 +101,8 @@
             <div class="shot-frame">
               <a class="shot" href="images/mixer.webp"><img src="images/mixer.webp" width="1600" height="900" alt="Synkopa Mixer in the Mix view: strips with their EQ curves, lights and faders, the selected insert's effects and track EQ on the right." loading="lazy"></a>
               <span class="shot-pin" style="--x: 3.2%; --y: 60%" aria-hidden="true">1</span>
-              <span class="shot-pin" style="--x: 30%; --y: 60%" aria-hidden="true">2</span>
-              <span class="shot-pin" style="--x: 85%; --y: 15%" aria-hidden="true">3</span>
+              <span class="shot-pin" style="--x: 8.5%; --y: 60%" aria-hidden="true">2</span>
+              <span class="shot-pin" style="--x: 85%; --y: 26.5%" aria-hidden="true">3</span>
               <span class="shot-pin" style="--x: 82%; --y: 85%" aria-hidden="true">4</span>
             </div>
             <figcaption>
@@ -126,7 +126,7 @@
             <li>Watch the Master meter on the loudest hits.<span class="result">If <strong>CLIP</strong> lights red above it, the mix is too loud: lower the faders that feed it, not just the Master.</span> The thin line near the top of every meter is 0 dB; the meter turns red above it. The dimmer fill of each meter is the average loudness (RMS); the bright top is the peak. A pad and a snare can peak equally while the pad's fill sits much higher.</li>
             <li>Loop a quieter section and check the balance there too.</li>
           </ol>
-          <p>Double-click a fader to reset it to 0 dB; <kbd>Alt</kbd>-click a pan knob (or click it with the middle button) to center it. The green light above each fader shows whether you hear that strip: click it to turn the strip off or back on. Right-click it, or <kbd>Ctrl</kbd>-click it, to solo the strip: every other light goes out. Solo it again to bring them all back. While a strip is soloed, clicking another strip's dark light adds that strip to the solo. Soloing a bus keeps the strips that feed it playing. When there are more strips than fit, the mouse wheel over the Mixer scrolls them sideways; over a fader or knob it changes that control instead. In the docked Mixer the <strong>Master</strong> strip stays pinned at the left while the others scroll; the maximized Mix view scrolls it with the rest.</p>
+          <p>Double-click a fader to reset it to 0 dB; <kbd>Alt</kbd>-click a pan knob (or click it with the middle button) to center it. The green light above each fader shows whether you hear that strip: click it to turn the strip off or back on. Right-click it, <kbd>Ctrl</kbd>-click it or click it with the middle button to solo the strip: every other light goes out. Solo it again to bring them all back. While a strip is soloed, clicking another strip's dark light adds that strip to the solo. Soloing a bus keeps the strips that feed it playing. When there are more strips than fit, the mouse wheel over the Mixer scrolls them sideways; over a fader or knob it changes that control instead. In the docked Mixer the <strong>Master</strong> strip stays pinned at the left while the others scroll; the maximized Mix view scrolls it with the rest.</p>
           <p>If moving one fader also changes a sound you did not mean to touch, both sounds share that insert. Give one of them its own insert.</p>
         </section>
 
@@ -134,21 +134,21 @@
           <h2 id="track-eq">Shape a track with its EQ</h2>
           <p>Every mixer insert has its own EQ and filter, so you can fix the tone of a track without adding an effect. It runs after the insert's effects and before its fader. It has three bands (a low shelf, a mid bell and a high shelf, each up to ±18 dB), a high-pass and a low-pass filter.</p>
           <ol>
-            <li>Select the insert.<span class="result">Its EQ is under its effect list, below <strong>Add effect</strong>.</span></li>
+            <li>Select the insert and make the Mixer tall: maximize it (double-click its title bar) or drag a docked Mixer to about 440 px or more.<span class="result">The insert's EQ graph is under its effect list, below <strong>Add effect</strong>.</span></li>
             <li>On the EQ graph, drag a band's point: <strong>L</strong> (low shelf), <strong>M</strong> (mid) or <strong>H</strong> (high shelf). Drag sideways to set its frequency, up or down to boost or cut it.<span class="result">The curve, and the small curve on the strip, show what the EQ does.</span></li>
             <li>To clean up rumble, drag <strong>HP</strong> to the right until the low end you don't need is gone. To make a sound darker or further away, drag <strong>LP</strong> to the left. Drag a filter back to the edge of the graph to turn it off.</li>
             <li>Choose how steep both filters are: <strong>12</strong>, <strong>24</strong> or <strong>48</strong> dB per octave. 48 cuts hardest.</li>
           </ol>
           <p>Hold <kbd>Shift</kbd> while dragging for fine moves. <kbd>Alt</kbd>-click a point to reset it, or right-click it to automate its gain or frequency. The arrow keys move the point that has focus. The green light beside <strong>EQ</strong> bypasses the whole section, so you can compare with and without it. <strong>Flat</strong> sets every band back to 0 dB and turns both filters off. A filter sweep automated on the Playlist (a low-pass closing into a drop, for example) moves smoothly. Every change is one undo step.</p>
-          <p>Click the <strong>EQ</strong> header to fold the editor away. The graph is shorter in a small docked Mixer and taller in the Mix view.</p>
+          <p>Click the <strong>EQ</strong> header to fold the editor away. A shorter docked Mixer keeps the effect list's room for the effects: the EQ is then its header alone (its bypass light still works), and in a very short Mixer it is not shown there at all. Make the Mixer taller, or maximize it, to edit the EQ.</p>
           <h3>Strip width</h3>
           <p>Right-click the Mixer's title bar and pick a width under <strong>Track width</strong>:</p>
           <ul>
             <li><strong>Compact</strong> fits the most strips. The EQ is hidden on the strips; edit it under the effect list.</li>
-            <li><strong>Normal</strong> shows a strip's EQ as a thin line above its knobs, only when the EQ changes the sound (dashed while it is bypassed). Click it to select the insert and open its EQ.</li>
-            <li><strong>Wide</strong> also shows a knob on each strip for <strong>LO</strong>, <strong>MID</strong>, <strong>HI</strong>, <strong>HP</strong> and <strong>LP</strong>.</li>
+            <li><strong>Normal</strong> shows a strip's EQ as a small display above its knobs: a flat line until the EQ changes the sound, then its curve (dashed while it is bypassed). Click it to select the insert and open its EQ.</li>
+            <li><strong>Wide</strong> also shows a knob on each strip for <strong>LO</strong>, <strong>MID</strong>, <strong>HI</strong>, <strong>HP</strong> and <strong>LP</strong>, has wider meters, and keeps the light beside the pan and width knobs.</li>
           </ul>
-          <p>The width is saved on this computer, not in the project. In a short docked Mixer the strip EQ folds away to keep the faders usable: the knobs show only when the strips are tall enough, and the line goes too when they are very short.</p>
+          <p>The width is saved on this computer, not in the project. A strip shows less in a shorter Mixer, so the fader always keeps a usable length. At its shortest, a docked Mixer is names, meters and faders only. As you make it taller it adds, in this order: the light with a small pan knob, the fader's dB readout, full pan and width knobs with their values, the EQ display, the effect rows, and (on Wide strips) the EQ knobs. Mute, solo and stereo width therefore need a Mixer about 200 px tall or more (width about 275 px, or less on Wide strips).</p>
         </section>
 
         <section>

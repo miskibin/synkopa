@@ -39,12 +39,22 @@ test.describe('Mixer', () => {
     await led.click({ modifiers: [MOD === 'Meta' ? 'Meta' : 'Control'] });
     await pollEngine(app, s => s.project.inserts.some(m => m.solo)).toBe(false);
     await expect(other).toHaveClass(/\bon\b/);
+    // a middle click solos as well (and takes the solo off again)
+    await led.click({ button: 'middle' });
+    await pollEngine(app, s => [ins(1)(s).solo, ins(2)(s).solo]).toEqual([true, false]);
+    await led.click({ button: 'middle' });
+    await pollEngine(app, s => s.project.inserts.some(m => m.solo)).toBe(false);
   });
 
   test('the track EQ: knobs, slope, light and undo, heard by the engine', async ({ app }) => {
     await app.locator('.strip[data-ins="3"] .nmrow').click();
     const panel = app.locator('.eqpanel');
-    await expect(panel).toBeVisible();
+    // the docked mixer at its default height keeps the chain panel for the effects: the EQ is its header alone
+    await expect(panel.locator('.eqhd')).toBeVisible();
+    await expect(panel.locator('.eqgraph')).toHaveCount(0);
+    // the Mix view has the room for the graph
+    await app.locator('.mixhd').dblclick({ position: { x: 700, y: 12 } });
+    await expect(panel.locator('.eqgraph')).toBeVisible();
     // the graph's LO point dragged up and right: more low end, a higher corner, one undo step
     const low = panel.locator('.eqh[data-h="lo"]');
     const c = await centre(low);
@@ -69,13 +79,16 @@ test.describe('Mixer', () => {
   test('track width from the Mixer title bar: compact hides the EQ, wide shows its knobs', async ({ app }) => {
     const strip = app.locator('.strip[data-ins="1"]');
     const w0 = (await strip.boundingBox())!.width;
+    // the docked mixer at its default height: full knobs, the dB readout and the EQ line; no EQ knobs
+    await expect(strip.locator('.sctl.k-full')).toBeVisible();
+    await expect(strip.locator('.db')).toBeVisible();
     await expect(strip.locator('.seq')).toBeVisible();
     await expect(strip.locator('.seqk')).toHaveCount(0);
     const bar = app.locator('.mixhd');
     await bar.click({ button: 'right', position: { x: 700, y: 12 } });
     await app.getByRole('menuitemcheckbox', { name: /Wide/ }).click();
     expect((await strip.boundingBox())!.width).toBeGreaterThan(w0 + 20);
-    // the docked mixer is too short for the knobs: they fold away, the fader keeps its room
+    // still too short for the EQ's knobs: they wait for a taller mixer, the fader keeps its room
     await expect(strip.locator('.seq')).toBeVisible();
     await expect(strip.locator('.seqk')).toHaveCount(0);
     // the Mix view has the height: the knobs are there

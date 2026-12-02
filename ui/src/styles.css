@@ -1405,7 +1405,6 @@ select option { background: var(--bg4); color: var(--fg); }
 /* EQ quick low/high cut knobs */
 
 /* mixer: pan + stereo width side by side */
-.strip .knobrow { display: flex; gap: 6px; justify-content: center; }
 /* routing (the maximized mixer, Mixer.tsx RouteLane): the strips' row, the cable lane under it */
 .strips.routed { flex-direction: column; }
 .strips.routed > .striprow { display: flex; flex: 1; min-height: 0; }
@@ -1427,7 +1426,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .strip.rt-no { outline: 2px solid var(--red); outline-offset: -2px; cursor: not-allowed; }
 .strip.rt-to .rtdot { border-color: var(--fg2); }
 /* effect rows in the room a taller mixer leaves (Mixer.tsx StripFx); no room: no gap either */
-.strip .sfx { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; }
+.strip .sfx { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; }
 .strip .sfx:empty { margin-bottom: -6px; }
 .strip .sfxr { flex: none; height: 18px; display: flex; align-items: center; gap: 4px; padding: 0 3px 0 2px; border-radius: 3px; background: var(--bg3); font: 500 10.5px var(--sans); color: var(--fg); white-space: nowrap; cursor: pointer; }
 .strip .sfxr:hover { background: var(--bg6); color: var(--fg-hi); }
@@ -1441,7 +1440,6 @@ select option { background: var(--bg4); color: var(--fg); }
 .strip .sfxr.add { background: transparent; box-shadow: inset 0 0 0 1px var(--line2); color: var(--fg4); justify-content: center; }
 .strip .sfxr.add:hover { color: var(--blue); }
 .strip .sfxr.more { background: transparent; color: var(--fg4); justify-content: center; }
-.strip .knobrow .pantxt { font-size: 10px; }
 
 /* playhead layers: sticky like the canvases (height 0, so they take no room in the flow) */
 /* playhead in grid coordinates: scrolls with the canvases on the compositor */
@@ -1891,8 +1889,6 @@ button.chip { color: var(--fg); }
 .slot .n { visibility: hidden; }
 /* mixer strips: even rhythm; the pan / width numbers sit under their knob without holding a row */
 .strip { gap: 8px; }
-.strip .knobrow { margin: 4px 0 6px; }
-.strip .knobrow > div { position: relative; }
 .strip .pantxt { position: absolute; top: 32px; left: 50%; transform: translateX(-50%); white-space: nowrap; line-height: 12px; }
 .strip .clipcap { margin: 0; }
 /* anything clickable shows it at rest: a faint fill, stronger under the pointer */
@@ -2358,15 +2354,14 @@ button.chip { color: var(--fg); }
 /* ---- strip sizes (Mixer title bar menu): compact strips shrink the knobs and leave the EQ out */
 .strips.sw-compact .strip { padding: 0 4px 8px; }
 .strips.sw-compact .strip .bar, .strips.sw-compact .strip .nmrow { margin-left: -4px; margin-right: -4px; padding: 0 4px; }
-.strips.sw-compact .strip .knobrow { gap: 2px; }
 .strips.sw-compact .strip .pandial { transform: scale(.8); margin: -3px; }
 .strips.sw-compact .strip .pantxt { letter-spacing: -.03em; }
 .strips.sw-compact .strip .fxn .fxt { display: none; }
 
 /* ---- the strip EQ on a strip: its light and curve; on wide strips a knob per band and filter */
 .strip .seq { flex: none; display: flex; flex-direction: column; gap: 3px; cursor: pointer; }
-.strip .seqhd { display: flex; align-items: center; height: 22px; border-radius: 3px; }
-.strip .seq:hover .seqhd { background: var(--tone2); }
+.strip .seqhd { display: flex; align-items: center; height: 24px; border-radius: 3px; background: color-mix(in srgb, var(--bg1) 55%, transparent); overflow: hidden; }
+.strip .seq:hover .seqhd { box-shadow: inset 0 0 0 1px var(--line2); }
 .strip .seqk { display: flex; justify-content: space-between; }
 .strip .seqkn { display: flex; flex-direction: column; align-items: center; gap: 0; }
 .strip .seqkn .miniknob { transform: scale(.82); margin: -2px; }
@@ -2379,6 +2374,7 @@ button.chip { color: var(--fg); }
 .eqcurve line, .eqcurve path { vector-effect: non-scaling-stroke; }
 .eqcurve .line { fill: none; stroke: var(--blue-hi); stroke-width: 1.5; stroke-linejoin: round; }
 .eqcurve.off .line { stroke: var(--fg5); stroke-dasharray: 3 2; }
+.eqcurve .base { stroke: color-mix(in srgb, var(--fg5) 28%, transparent); stroke-width: 1; shape-rendering: crispEdges; }
 
 /* ---- the strip EQ's editor under the selected insert's effects (collapses to its header) */
 .eqpanel { flex: none; border-top: 1px solid var(--sep); background: var(--bg4); }
@@ -2406,3 +2402,41 @@ button.chip { color: var(--fg); }
 .eqreadout { position: absolute; left: 6px; top: 4px; padding: 1px 5px; border-radius: 3px; background: color-mix(in srgb, var(--bg1) 80%, transparent); font: 500 10px var(--mono); color: var(--fg2); pointer-events: none; }
 .eqpanel .eqbody.off { opacity: .5; }
 .mixer.docked.side .eqpanel .eqbody { padding: 4px 8px 6px; }
+
+/* ---- a strip's light, pan and width (`stripLayout` in views/Mixer.tsx picks the form by the mixer's height) */
+.strip .sctl { flex: none; display: flex; justify-content: center; align-items: center; gap: 6px; }
+.strip .sctl .ledg { display: flex; align-items: center; gap: 2px; }
+.strip .sctl .kn { position: relative; flex: none; }
+/* a short mixer: one row of small controls, no values under them (the status bar and the tooltip say them) */
+.strip .sctl.k-mini { height: 24px; }
+.strip .sctl.k-mini .pandial { transform: scale(.8); margin: -3px; }
+.strip .sctl.k-mini .pantxt { display: none; }
+/* with room: full knobs over their values, the light on a row of its own under them */
+.strip .sctl.k-full { height: 69px; flex-wrap: wrap; align-content: flex-start; row-gap: 8px; }
+.strip .sctl.k-full .kn { height: 42px; }
+.strip .sctl.k-full .ledg { order: 2; flex-basis: 100%; justify-content: center; height: 19px; }
+/* a wide strip has the room beside the knobs: the light sits there, the row under it goes */
+.strips.sw-wide .strip .sctl { gap: 10px; }
+.strips.sw-wide .strip .sctl.k-full { height: 42px; flex-wrap: nowrap; align-items: flex-start; }
+.strips.sw-wide .strip .sctl.k-full .ledg { order: 0; flex-basis: auto; height: 30px; }
+.strips.sw-wide .strip[data-ins="0"] .sctl.k-full .ledg { flex-direction: column; height: 36px; margin-top: -3px; }
+.strips.sw-compact .strip .sctl { gap: 2px; }
+.strips.sw-compact .strip .sctl.k-mini .mixled { width: 22px; }
+/* the meters and the fader: all the room the rest of the strip leaves */
+.strip .fwrap { min-height: 56px; display: flex; justify-content: center; gap: 3px; }
+/* a short fader has no room for its scale's numbers (the ticks stay) */
+.strips.noscale .strip .fader .tick span { display: none; }
+/* strips are told apart by their edges: the same soft shade running into both sides (no boxes) */
+.mixer .strips .strip { position: relative; }
+.mixer .strips .strip[data-ins]::after { content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: 0 0 6px 6px; --sh: color-mix(in srgb, #000 20%, transparent);
+  background: linear-gradient(to right, var(--sh), transparent) left / 10px 100% no-repeat, linear-gradient(to left, var(--sh), transparent) right / 10px 100% no-repeat; }
+:root[data-theme="light"] .mixer .strips .strip[data-ins]::after { --sh: color-mix(in srgb, #000 7%, transparent); }
+/* the master stands apart from the inserts: a lit edge, and a shade it casts over the strips that scroll under it */
+.mixer .strips .strip[data-ins="0"] { box-shadow: 1px 0 0 var(--line2), 10px 0 14px -6px color-mix(in srgb, #000 55%, transparent); }
+.mixer .strips .strip[data-ins="0"]::after { content: none; }
+:root[data-theme="light"] .mixer .strips .strip[data-ins="0"] { box-shadow: 1px 0 0 var(--line2), 10px 0 14px -6px color-mix(in srgb, #000 18%, transparent); }
+/* the meters are the strip's main reading: wide enough to follow at a glance, wider still on a wide strip and when the mixer is faders only */
+.mixer .strip .meter { width: 6px; }
+.mixer .strip .meter + .meter { margin-left: -1px; }
+.mixer .strips.sw-compact .strip .meter { width: 5px; }
+.mixer .strips.sw-wide .strip .meter, .mixer .strips.bare:not(.sw-compact) .strip .meter { width: 8px; }
