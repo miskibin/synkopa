@@ -108,9 +108,11 @@ interface SampleRows {
   /** Between Keep its pitch and Fine: what one kind alone has there (a clip's Follow the song's tempo and render status). */
   lengthExtra?: JSX.Element;
   fine: JSX.Element;
-  /** The volume over time, as knobs (FL's envelope knobs): a clip's Attack and Release (its fades), a sampler's
-   *  note envelope. `on`: a sampler's envelope switch; absent where the knobs always apply (a clip). */
-  envelope: { knobs: JSX.Element; on?: () => boolean; toggle?: () => void };
+  /** Fade in and Fade out as knobs (FL's IN and OUT): the same values as the corner handles of the waveform,
+   *  tied to the ends of the sound. Both kinds have them. */
+  fadeKnobs: JSX.Element;
+  /** A sampler's note envelope as knobs (FL's envelope knobs), behind its switch. A clip has no notes, so none. */
+  envelope?: { knobs: JSX.Element; on: () => boolean; toggle: () => void };
 }
 
 function EditorFrame(props: {
@@ -245,13 +247,16 @@ function EditorFrame(props: {
           <span class="sp" />
           {props.rows.fine}
         </div>
-        <div class={['smprow smpenvrow', { off: props.rows.envelope.on?.() === false }]} data-envelope-row>
-          <Show when={props.rows.envelope.toggle} fallback={<span class="tag9">{t('b.sm.env')}</span>}>
-            <button class={['smptog', { on: !!props.rows.envelope.on?.() }]} aria-pressed={props.rows.envelope.on?.() ? 'true' : 'false'} title={t('b.sm.envTitle')}
-              onClick={() => props.rows.envelope.toggle!()}>{t('b.sm.env')}</button>
-          </Show>
-          <div class="smpenvknobs">{props.rows.envelope.knobs}</div>
+        <div class="smprow smpenvrow" data-fades-row>
+          <span class="tag9">{t('b.sm.fadesRow')}</span>
+          <div class="smpenvknobs">{props.rows.fadeKnobs}</div>
         </div>
+        <Show when={props.rows.envelope}>{env => (
+          <div class={['smprow smpenvrow', { off: !env().on() }]} data-envelope-row>
+            <button class={['smptog', { on: env().on() }]} aria-pressed={env().on() ? 'true' : 'false'} title={t('b.sm.envTitle')} onClick={() => env().toggle()}>{t('b.sm.env')}</button>
+            <div class="smpenvknobs">{env().knobs}</div>
+          </div>
+        )}</Show>
         {props.details}
       </>}>{props.envelope!.page()}</Show>
       </Show>
@@ -565,11 +570,11 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
       position={() => (v() - lo) / (hi - lo)} display={() => gain ? dbText(v()) : panText(v())} zero={gain ? undefined : -lo / (hi - lo)}
       defaultPosition={-lo / (hi - lo)} op={x => put({ [key]: lo + x * (hi - lo) })} target={target} color={() => src().color} arc={gain ? undefined : 'var(--pan)'} />;
   };
-  /** A clip's Attack and Release are its fades (the corner handles of the waveform), on the sampler's Attack scale. */
+  /** A fade of the clip as a knob (the same value as its corner handle on the waveform), on the sampler's Attack scale. */
   const fadeKnob = (key: 'fadeIn' | 'fadeOut') => {
     const scale = STAGES.find(x => x.key === 'attack')!;
     const limit = () => Math.max(0, c().len * spb() - c()[key === 'fadeIn' ? 'fadeOut' : 'fadeIn']);
-    return <SampleKnob size="hd" id={id + key} label={key === 'fadeIn' ? 'b.sm.attack' : 'b.sm.release'} title={key === 'fadeIn' ? 'b.sm.clipAttackTip' : 'b.sm.clipReleaseTip'}
+    return <SampleKnob size="hd" id={id + key} label={FADE_LABELS[key]} title={key === 'fadeIn' ? 'b.sm.fadeInKnobTip' : 'b.sm.fadeOutKnobTip'}
       position={() => scale.toT(Math.min(SAMPLER.attack.max, c()[key] * 1000))} display={() => msText(c()[key] * 1000)} defaultPosition={0}
       op={v => ({ op: 'putClips', clips: [{ ...plain(c()), [key]: clamp(Math.round(scale.fromT(v)) / 1000, 0, limit()) }] })} />;
   };
@@ -683,7 +688,7 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
       fine: <SampleKnob size="hd" id={id + 'fine'} label="d.smp.k.fine" title="d.smp.k.fineTip" position={() => (fine() + 100) / 200}
         display={() => pitchText(fine(), 'ct')} defaultPosition={0.5} zero={0.5}
         op={v => pitch(semi(), Math.round(v * 200 - 100))} menuTip="d.smp.noAutoPitch" />,
-      envelope: { knobs: <>{fadeKnob('fadeIn')}{fadeKnob('fadeOut')}</> },
+      fadeKnobs: <>{fadeKnob('fadeIn')}{fadeKnob('fadeOut')}</>,
     }}
     keys={{
       player: { play: (key, vel, on) => { if (!on) return undefined; setU('previewPath', null); return be().previewClipKey({ clipId: c().id, key, vel }); } },
@@ -774,6 +779,13 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
       ...LENGTHS.map(b => ({ t: 'item' as const, label: fitLabel(b), kbd: (b * 60 / bpm()).toFixed(2) + ' s', checked: s().length === b,
         act: () => set({ length: b }, 'd.smp.len', fitLabel(b)) }))]);
   };
+  /** A fade of the sample as a knob (the same value as its corner handle on the waveform), on the Attack scale. */
+  const fadeKnob = (key: Fade) => {
+    const scale = STAGES.find(x => x.key === 'attack')!;
+    return <SampleKnob size="hd" id={id + 'k' + key} label={FADE_LABELS[key]} title={key === 'fadeIn' ? 'b.sm.fadeInKnobTip' : 'b.sm.fadeOutKnobTip'}
+      position={() => scale.toT(Math.min(SAMPLER.attack.max, fadeValue(key)))} display={() => msText(fadeValue(key))} defaultPosition={0}
+      op={v => put({ [fadeKey[key]]: clamp(Math.round(scale.fromT(v)), 0, fadeLimit()) })} />;
+  };
   /** One stage of the note envelope as a knob (the same values as the Shape page's graph). */
   const stageKnob = (stage: Stage) => {
     const scale = STAGES.find(x => x.key === stage)!;
@@ -818,6 +830,7 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
         tip: () => (s().length ? 'd.smp.methodTip' : 'b.sm.methodNeedsLength'), disabled: () => !s().length,
       },
       fine: samplerKnob('fine', 'ct', 'hd'),
+      fadeKnobs: <>{fadeKnob('fadeIn')}{fadeKnob('fadeOut')}</>,
       envelope: {
         on: () => s().env,
         toggle: () => set({ env: !s().env }, 'b.sm.env', t(s().env ? 'b.sm.envOff' : 'b.sm.envOn')),

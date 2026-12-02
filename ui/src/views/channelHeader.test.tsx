@@ -257,20 +257,21 @@ describe('the key of the sample on the keyboard', () => {
   });
 });
 
-describe('the Envelope knobs', () => {
-  const labels = () => [...document.querySelectorAll('.smpwin [data-envelope-row] .knob .lab')].map(e => e.textContent?.toLowerCase());
+describe('the Fades and Envelope knobs', () => {
+  const labels = (row: string) => [...document.querySelectorAll('.smpwin [data-' + row + '-row] .knob .lab')].map(e => e.textContent?.toLowerCase());
 
-  it('a clip has Attack and Release (its fades); a sampler the whole note envelope behind its switch', async () => {
+  it('both windows have Fade in and Fade out; a sampler adds the note envelope behind its switch', async () => {
     A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
-    expect(labels()).toEqual(['attack', 'release']);
-    // nothing to switch on: a clip's fades always apply
-    expect(document.querySelector('.smpwin [data-envelope-row] .smptog')).toBeNull();
+    expect(labels('fades')).toEqual(['fade in', 'fade out']);
+    // a clip has no notes: no envelope
+    expect(document.querySelector('.smpwin [data-envelope-row]')).toBeNull();
     A.closeEditor(); settle();
 
     const made = await pat.samplerFromClip(audioClip().id);
     await syncEngine(mock, store, edit); settle();
     A.openSampleEditor({ kind: 'channel', id: made! }); settle();
-    expect(labels()).toEqual(['delay', 'attack', 'hold', 'decay', 'sustain', 'release']);
+    expect(labels('fades')).toEqual(['fade in', 'fade out']);
+    expect(labels('envelope')).toEqual(['delay', 'attack', 'hold', 'decay', 'sustain', 'release']);
     const sw = () => document.querySelector<HTMLElement>('.smpwin [data-envelope-row] .smptog')!;
     const ch = () => store.S.project.channels!.find(c => c.id === made) as Extract<import('../api/types').Channel, { kind: 'sample' }>;
     expect(sw().getAttribute('aria-pressed')).toBe('false');
