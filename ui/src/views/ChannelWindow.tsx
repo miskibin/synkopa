@@ -137,6 +137,8 @@ function Body(props: { w: Win; c: Channel }) {
       ref={captureOn('pointerdown', chanFront)}>
       <div class="winhd" onPointerDown={e => moveWindow(e, () => props.w, setPos)} title={t('b.cw.headTip')}
         onDblClick={e => { if (!(e.target as HTMLElement).closest('button, select, input')) showInsert(chanHeardInsert(c()) ?? 0); }}>
+        {/* first in the title bar, where FL has its wrench */}
+        <FuncGear open={() => chPage() === 'func'} active={() => funcActive(c())} toggle={() => setChPage(chPage() === 'func' ? 'inst' : 'func')} />
         <span class="chicon" style={{ color: c().color }}><ChannelIcon c={c()} size={14} deviceSize={18} /></span>
         <span class="title">{c().name}</span>
         <span class="sub">{t(c().kind === 'synth' ? 'b.cw.kSynth' : c().kind === 'hybrid' ? 'b.cw.kHybrid' : c().kind === 'plugin' ? 'b.cw.kPlugin' : c().kind === 'musicbox' ? 'b.cw.kMusicBox' : 'b.cw.kKeys')}</span>
@@ -144,7 +146,6 @@ function Body(props: { w: Win; c: Channel }) {
         <div class="winstrip"><ChannelHeadStrip channel={c} insert={
           <InsertPicker value={c().insert} nullLabel={t('b.cw.likeClipTrack')} ops={id => [chanOp(live(), { insert: id })]} label={t('b.pe.mixCh')} free={{ name: c().name, color: c().color }}
             wheelKey={'cwroute' + props.c.id} title={t('b.cw.mixerTip')} />} /></div>
-        <FuncGear open={() => chPage() === 'func'} active={() => funcActive(c())} toggle={() => setChPage(chPage() === 'func' ? 'inst' : 'func')} />
         <button class="iconbtn" title={t('b.cw.previewTitle')} onClick={() => audition(c().id, undefined, 0.9, true)}>▶</button>
         {/* the plugin's own window again, in this window's place (the reverse of its header's gear) */}
         <Show when={c().kind === 'plugin' && canShowPlugin(c().id)}>
