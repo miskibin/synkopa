@@ -753,10 +753,11 @@ export function addSampler(sourceId: Id, root?: number, index?: number) {
 }
 /** A sampler channel playing exactly what audio clip `clipId` plays — its part of the file, pitch and stretch
  *  (`Backend.clipSample`) — at `index` of the rack (default: the end), in the rack's shown group and on a free mixer
- *  insert when that preference is on, like every new channel. One undo step, a rendered source included. */
-export async function samplerFromClip(clipId: Id, index?: number) {
+ *  insert when that preference is on, like every new channel. One undo step, a rendered source included.
+ *  Resolves to the new channel's id, null when it could not be made. */
+export async function samplerFromClip(clipId: Id, index?: number): Promise<Id | null> {
   const c = S.project.clips.find(x => x.id === clipId);
-  if (!c || c.kind !== 'audio') return;
+  if (!c || c.kind !== 'audio') return null;
   const name = S.project.sources.find(s => s.id === c.ref)?.name ?? '';
   // a stretched or pitched clip is rendered first: that can take a moment on a long clip
   const renders = ((c.stretch ?? 1) !== 1 && !c.resample) || (c.pitch ?? 0) !== 0 || (!!c.warp?.length && !c.resample) || tuneActive(c.tune);
@@ -772,10 +773,12 @@ export async function samplerFromClip(clipId: Id, index?: number) {
     commit(addChannelOps([ch], () => index), t('b.st.addSampler'));
     selectChannel(ch.id);
     say(t(r.rendered ? 'b.st.clipSamplerRendered' : 'b.st.clipSamplerSay', { name }));
+    return ch.id;
   } catch (e) {
     say(t('b.st.clipSamplerFail', { err: String(e) }));
     void resync();
   }
+  return null;
 }
 /**
  * Import audio files and add one sampler channel per file: library files (which may know their

@@ -4,7 +4,7 @@ import type { JSX } from '@solidjs/web';
 import { captureOn, createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
 import { CLIP_PITCH, SAMPLE_ROOT, SAMPLER, samplerDefault, type AutoTarget, type Channel, type Clip, type Id, type Op, type SamplerState, type Source } from '../api/types';
-import { fitClip, putSoundClips, TOTAL, warpActive } from '../lib/clipOps';
+import { fitClip, muteOps, putSoundClips, TOTAL, warpActive } from '../lib/clipOps';
 import { baseName, clamp, dbg, dbText, panText } from '../lib/format';
 import { t, type TranslationKey } from '../lib/i18n';
 import { envelopeGraph, msText, STAGES, TENSION_KEY, type Bent, type Stage } from '../lib/sampler';
@@ -12,7 +12,7 @@ import * as A from '../state/actions';
 import { autoDisplay, autoTweak, autoWheel, controlMenu, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
 import { openStems } from '../state/stems';
 import { commit, Gesture } from '../state/edit';
-import { audition, chanById, chanOp, chanSource, replaceWithFile } from '../state/pattern';
+import { audition, chanById, chanOp, chanSource, replaceWithFile, samplerFromClip } from '../state/pattern';
 import { getPeaks, peaksVersion, waveRange } from '../state/peaks';
 import { insName, plain, S } from '../state/store';
 import { tele } from '../state/telemetry';
@@ -113,6 +113,9 @@ function EditorFrame(props: {
   functions?: { on: () => boolean; page: () => JSX.Element };
   /** A sampler's slice mode: a third page (FL Slicex, Simpler's Slice); `on` while the channel has slices. */
   slices?: { on: () => boolean; page: () => JSX.Element };
+  /** A Playlist clip: Shape, Slice and Functions work on notes, which a clip has none of. Their tabs are
+   *  there all the same (one window for a sample wherever it plays) and offer the clip as a Channel Rack sampler. */
+  notes?: { make: () => void; busy: () => boolean };
   /** The keyboard at the bottom (FL Channel settings): plays the sample; right-click a key sets its root. */
   keys: { player: KeyPlayer; root: () => number; setRoot: (key: number) => void; range?: () => readonly [number, number] | undefined };
 }) {
@@ -146,30 +149,38 @@ function EditorFrame(props: {
       </div>
       {/* the body behind an error boundary: a failure shows in the window, whose title bar still moves and closes it */}
       <PanelBoundary name={t('d.ui.pn.sample')}>
-      <Show when={props.envelope}>{env => (
-        <div class="seg smptabs" role="tablist" aria-label={t('b.sm.tabs')}>
-          <button role="tab" aria-selected={page() === 'sample' ? 'true' : 'false'} class={{ on: page() === 'sample' }} onClick={() => setPage('sample')}>{t('b.sm.tabSample')}</button>
+      {/* one window for a sample, from the Channel Rack or the Playlist: the same four tabs in both */}
+      <div class="seg smptabs" role="tablist" aria-label={t('b.sm.tabs')}>
+        <button role="tab" aria-selected={page() === 'sample' ? 'true' : 'false'} class={{ on: page() === 'sample' }} onClick={() => setPage('sample')}>{t('b.sm.tabSample')}</button>
+        <Show when={props.envelope || props.notes}>
           <button role="tab" aria-selected={page() === 'env' ? 'true' : 'false'} class={{ on: page() === 'env' }} onClick={() => setPage('env')}
-            title={t(env().on() ? 'b.sm.tabEnvOn' : 'b.sm.tabEnvOff')}>
-            {t('b.sm.tabEnv')}<i class={['envdot', { lit: env().on() }]} />
+            title={t(props.notes ? 'b.sm.notesTab' : props.envelope!.on() ? 'b.sm.tabEnvOn' : 'b.sm.tabEnvOff')}>
+            {t('b.sm.tabEnv')}<i class={['envdot', { lit: !!props.envelope?.on() }]} />
           </button>
-          <Show when={props.slices}>{sl => (
-            <button role="tab" aria-selected={page() === 'slice' ? 'true' : 'false'} class={{ on: page() === 'slice' }} onClick={() => setPage('slice')}
-              title={t(sl().on() ? 'd.sl.tabOn' : 'd.sl.tabOff')}>
-              {t('d.sl.tab')}<i class={['envdot', { lit: sl().on() }]} />
-            </button>
-          )}</Show>
-          <Show when={props.functions}>{fn => (
-            <button role="tab" aria-selected={page() === 'func' ? 'true' : 'false'} class={{ on: page() === 'func' }} onClick={() => setPage('func')}
-              title={t(fn().on() ? 'b.fn.tabOn' : 'b.fn.tabOff')}>
-              {t('b.fn.tab')}<i class={['envdot', { lit: fn().on() }]} />
-            </button>
-          )}</Show>
+        </Show>
+        <Show when={props.slices || props.notes}>
+          <button role="tab" aria-selected={page() === 'slice' ? 'true' : 'false'} class={{ on: page() === 'slice' }} onClick={() => setPage('slice')}
+            title={t(props.notes ? 'b.sm.notesTab' : props.slices!.on() ? 'd.sl.tabOn' : 'd.sl.tabOff')}>
+            {t('d.sl.tab')}<i class={['envdot', { lit: !!props.slices?.on() }]} />
+          </button>
+        </Show>
+        <Show when={props.functions || props.notes}>
+          <button role="tab" aria-selected={page() === 'func' ? 'true' : 'false'} class={{ on: page() === 'func' }} onClick={() => setPage('func')}
+            title={t(props.notes ? 'b.sm.notesTab' : props.functions!.on() ? 'b.fn.tabOn' : 'b.fn.tabOff')}>
+            {t('b.fn.tab')}<i class={['envdot', { lit: !!props.functions?.on() }]} />
+          </button>
+        </Show>
+      </div>
+      <Show when={props.notes && page() !== 'sample'}>
+        <div class="smpnotes" data-needs-notes={page()}>
+          <b>{t(page() === 'env' ? 'b.sm.notesShape' : page() === 'slice' ? 'b.sm.notesSlice' : 'b.sm.notesFunc')}</b>
+          <p>{t('b.sm.notesWhy')}</p>
+          <button class="smallbtn primary" disabled={props.notes!.busy()} onClick={() => props.notes!.make()}>{t(props.notes!.busy() ? 'd.smp.rendering' : 'a.pl.toSampler')}</button>
         </div>
-      )}</Show>
+      </Show>
       <Show when={props.slices && page() === 'slice'}>{props.slices!.page()}</Show>
       <Show when={props.functions && page() === 'func'}>{props.functions!.page()}</Show>
-      <Show when={!(props.slices && page() === 'slice') && !(props.functions && page() === 'func')}>
+      <Show when={!(props.notes && page() !== 'sample') && !(props.slices && page() === 'slice') && !(props.functions && page() === 'func')}>
       <Show when={props.envelope && page() === 'env'} fallback={<>
         <div class="shquick smpquick"><span class="shql">{t('b.q.title')}</span>{props.quick}</div>
         <div class="smpwavebox">
@@ -427,6 +438,15 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
   // the clip's own insert (every clip of the sample shares it), else its track's
   const insert = () => { const own = c().insert; return own != null && S.project.inserts.some(m => m.id === own) ? own : trackInsert(); };
   const busy = () => c().id in S.stretching;
+  // a clip opens on its Sample page: the other tabs are about notes, which it does not have
+  onMount(() => setPage('sample'));
+  const [making, setMaking] = createSignal(false);
+  /** This clip as a Channel Rack sampler, shown in this window's place on the tab that asked for it. */
+  const toSampler = async () => {
+    if (making()) return;
+    setMaking(true);
+    try { const ch = await samplerFromClip(c().id); if (ch != null) A.openSampleEditor({ kind: 'channel', id: ch }); } finally { setMaking(false); }
+  };
   // the sound (volume, pan, pitch, normalize, reverse) is the sample's: every clip of it follows (FL)
   const siblings = () => S.project.clips.filter(x => x.kind === 'audio' && x.ref === c().ref);
   const put = (patch: Partial<Clip>): Op => putSoundClips(siblings().map(x => plain(x)), plain(c()), patch);
@@ -469,6 +489,7 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
       position={() => (v() - lo) / (hi - lo)} display={() => gain ? dbText(v()) : panText(v())} zero={-lo / (hi - lo)}
       defaultPosition={-lo / (hi - lo)} op={x => put({ [key]: lo + x * (hi - lo) })} target={target} color={() => src().color} arc={gain ? undefined : 'var(--pan)'} />;
   };
+  const toggleMute = () => { const on = !c().muted; commit(muteOps([plain(c())], on), t(on ? 'a.pl.mute' : 'a.pl.unmute')); say(src().name + ' · ' + t(on ? 'b.pe.ledMuted' : 'b.pe.ledActive')); };
   /** The menu's length the clip plays now, if it is one of them. */
   const fitted = () => LENGTHS.find(b => Math.abs(c().len - b) < 1e-6);
   const fit = (b: number) => {
@@ -478,6 +499,7 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
   };
   /** Back to the speed it was recorded at (the fit undone): the same audio, unstretched. */
   const unfit = () => {
+    if (stretch() === 1) return;
     const n = fitClip(plain(c()), c().len / (c().stretch ?? 1), src()?.dur ?? 0); if (!n) return;
     commit([{ op: 'putClips', clips: [n] }], t('d.smp.fit.op')); say(t('b.q.barOffSay'));
   };
@@ -494,7 +516,13 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
       },
     }}
     fileInfo={seconds(c().offset).toFixed(2) + '–' + seconds(c().offset + c().len).toFixed(2) + ' / ' + src().dur.toFixed(2) + ' s · ' + fileFormat(src())}
+    notes={{ make: () => void toSampler(), busy: making }}
     head={<>
+      {/* the channel strip's LED, for this clip: lit while it plays */}
+      <button class={['rkled', { on: !c().muted }]} data-clip-led aria-pressed={c().muted ? 'false' : 'true'} aria-label={t('b.pe.ledLabel', { name: src().name })}
+        title={t('b.sm.clipLed', { state: t(c().muted ? 'b.pe.ledMuted' : 'b.pe.ledActive') })}
+        onPointerDown={e => { e.stopPropagation(); e.preventDefault(); if (e.button === 0) toggleMute(); }}
+        onClick={e => { if (e.detail === 0) toggleMute(); }}><span /></button>
       {level('pan')}{level('gain')}
       <SampleKnob size="hd" id={id + 'semi'} label="d.smp.k.pitch" title="d.smp.k.pitchTip" position={() => (semi() + CLIP_PITCH) / (2 * CLIP_PITCH)}
         display={() => pitchText(semi(), 'st')} defaultPosition={0.5} zero={0.5}
@@ -547,15 +575,18 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
     details={<>
       <div class="smprow smpfit">
         <span class="tag9">{t('d.smp.len')}</span>
-        <button class="chip smplen" aria-haspopup="menu" title={t('d.smp.lenTip')} onClick={e => {
+        <button class="chip smplen" aria-haspopup="menu" title={t('b.sm.lenTip')} onClick={e => {
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          openMenu(r.left, r.bottom + 2, [{ t: 'title', label: t('d.smp.lenTitle', { bpm: Math.round(S.project.bpm) }) }, ...LENGTHS.map(b => {
+          openMenu(r.left, r.bottom + 2, [{ t: 'title', label: t('d.smp.lenTitle', { bpm: Math.round(S.project.bpm) }) },
+            // the sampler's first choice, here too: the speed it was recorded at
+            { t: 'item' as const, label: t('b.sm.asRecorded'), kbd: (c().len / stretch() * spb()).toFixed(2) + ' s', checked: stretch() === 1 && !fitted(), act: unfit },
+            ...LENGTHS.map(b => {
             const allowed = !!fitClip(plain(c()), b, src()?.dur ?? 0);
             return { t: 'item' as const, label: fitLabel(b), kbd: (b * spb()).toFixed(2) + ' s', checked: fitted() === b, disabled: !allowed,
               title: t(allowed ? 'd.smp.fit.tip' : 'd.smp.fit.no', { len: fitLabel(b) }), act: () => fit(b) };
           })]);
         }}>
-          <span>{fitted() ? fitLabel(fitted()!) : seconds(c().len).toFixed(2) + ' s'}</span>
+          <span>{fitted() ? fitLabel(fitted()!) : stretch() === 1 ? t('b.sm.asRecorded') : (c().len * spb()).toFixed(2) + ' s'}</span>
           <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
         </button>
         <Check on={() => !c().resample} label="b.sm.keepPitch" tip={warpActive(c()) ? 'd.smp.resampleWarped' : 'd.smp.methodTip'} disabled={() => warpActive(c())}

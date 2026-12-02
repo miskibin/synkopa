@@ -101,6 +101,65 @@ describe('the Length menu', () => {
   });
 });
 
+describe('one window for a sample, from the Playlist or the Channel Rack', () => {
+  const tabs = () => [...document.querySelectorAll('.smpwin .smptabs [role=tab]')].map(e => e.textContent?.trim());
+  const tab = (text: string) => [...document.querySelectorAll<HTMLElement>('.smpwin .smptabs [role=tab]')].find(e => e.textContent?.trim() === text)!;
+
+  it('a clip has the same tabs as a sampler; the ones about notes offer it as a Channel Rack sampler', async () => {
+    A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
+    expect(tabs()).toEqual(['Sample', 'Shape', 'Slice', 'Functions']);
+    // it opens on Sample, whatever page the last window was left on
+    expect(tab('Sample').getAttribute('aria-selected')).toBe('true');
+    expect(document.querySelector('.smpwin .smpwavebox')).not.toBeNull();
+    fireEvent.click(tab('Shape')); settle();
+    expect(document.querySelector('.smpwin [data-needs-notes="env"]')).not.toBeNull();
+    expect(document.querySelector('.smpwin .smpwavebox')).toBeNull();
+    const before = store.S.project.channels!.length;
+    fireEvent.click(document.querySelector<HTMLElement>('.smpwin [data-needs-notes] button')!);
+    await new Promise(r => setTimeout(r, 300)); settle();
+    await syncEngine(mock, store, edit); settle();
+    // the sampler of the clip is there, and the window shows it on the page that was asked for
+    expect(store.S.project.channels!.length).toBe(before + 1);
+    expect(ui.U.editor?.kind).toBe('channel');
+    expect(tabs()).toEqual(['Sample', 'Shape', 'Slice', 'Functions']);
+    expect(tab('Shape').getAttribute('aria-selected')).toBe('true');
+    expect(document.querySelector('.smpwin [data-needs-notes]')).toBeNull();
+    A.closeEditor(); settle();
+  });
+
+  it('a clip has the LED of the channel strip: it mutes the clip', async () => {
+    A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
+    const led = () => document.querySelector<HTMLElement>('.smpwin .winhd [data-clip-led]')!;
+    expect(led().classList.contains('on')).toBe(true);
+    fireEvent.pointerDown(led(), { button: 0 }); settle();
+    await syncEngine(mock, store, edit); settle();
+    expect(audioClip().muted).toBe(true);
+    expect(led().classList.contains('on')).toBe(false);
+    fireEvent.pointerDown(led(), { button: 0 }); settle();
+    await syncEngine(mock, store, edit);
+    expect(audioClip().muted).toBe(false);
+    A.closeEditor(); settle();
+  });
+
+  it('the Length menu starts with As recorded, like the one of a sampler', async () => {
+    edit.commit([{ op: 'putClips', clips: [{ ...store.plain(audioClip()), stretch: 1, offset: 0, len: 3, warp: undefined }] }], 'test'); settle();
+    await syncEngine(mock, store, edit);
+    A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
+    expect(document.querySelector('.smpwin .smplen')!.textContent).toContain('As recorded');
+    fireEvent.click(document.querySelector('.smpwin .smplen')!); settle();
+    expect(menuItem('As recorded')).toBeDefined();
+    fireEvent.click(menuItem('1 bar')!); settle();
+    await syncEngine(mock, store, edit);
+    expect(audioClip().len).toBeCloseTo(4, 6);
+    fireEvent.click(document.querySelector('.smpwin .smplen')!); settle();
+    fireEvent.click(menuItem('As recorded')!); settle();
+    await syncEngine(mock, store, edit);
+    expect(audioClip().len).toBeCloseTo(3, 6);
+    expect(audioClip().stretch ?? 1).toBeCloseTo(1, 6);
+    A.closeEditor(); settle();
+  });
+});
+
 describe('the Quick buttons of a clip', () => {
   const quick = (text: string) => [...document.querySelectorAll('.smpwin .smpquick .shq')].find(e => e.textContent === text) as HTMLElement;
   const put = async (patch: Record<string, unknown>) => {
