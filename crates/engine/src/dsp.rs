@@ -17,6 +17,7 @@ pub mod patina;
 pub mod reverb_v2;
 pub mod saturator;
 pub mod stereo;
+pub mod strip_eq;
 pub mod warp;
 pub mod xover;
 

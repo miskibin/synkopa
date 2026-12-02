@@ -20,7 +20,7 @@ import { S } from './store';
  *  row's fader, a track header's volume — only makes sure its panel is showing. */
 export function openLocateSurface(target: AutoTarget): void {
   switch (target.kind) {
-    case 'insertVol': case 'insertPan': case 'insertWidth':
+    case 'insertVol': case 'insertPan': case 'insertWidth': case 'insertEq':
       showInsert(target.id); // opens the mixer when hidden, selects the strip, scrolls it into view
       break;
     case 'fx': case 'plugin':

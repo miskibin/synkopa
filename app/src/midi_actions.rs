@@ -142,6 +142,7 @@ fn free_inserts(p: &Project) -> Vec<Id> {
         match a.target {
             wave_engine::AutoTarget::InsertVol { id }
             | wave_engine::AutoTarget::InsertPan { id }
+            | wave_engine::AutoTarget::InsertEq { id, .. }
             | wave_engine::AutoTarget::InsertWidth { id } => {
                 used.insert(id);
             }
@@ -161,6 +162,7 @@ fn free_inserts(p: &Project) -> Vec<Id> {
                 && !m.muted
                 && !m.solo
                 && (m.width - 1.0).abs() < 1e-4
+                && m.eq.is_flat_default()
                 && m.master
         })
         .map(|m| m.id)
@@ -212,6 +214,7 @@ impl InsertRouter {
                     fx: Vec::new(),
                     sends: Vec::new(),
                     master: true,
+                    eq: Default::default(),
                 };
                 let id = new.id;
                 (new, id)

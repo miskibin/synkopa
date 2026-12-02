@@ -145,6 +145,15 @@ describe('route to a free insert (FL)', () => {
     delete ins[1].fx[0].key;
     expect(freeInserts(p).map(m => m.id)).toEqual([ins[5].id, ins[6].id, ins[7].id, ins[8].id]);
   });
+  it('skips an insert with its own EQ set, or with EQ automation', () => {
+    const p = proj(), ins = p.inserts;
+    ins[5].eq = { hp: 120 };
+    p.automations = [{ id: 78, name: 'A', color: '#fff', target: { kind: 'insertEq', id: ins[6].id, param: 'lp' }, points: [] }];
+    expect(freeInserts(p).map(m => m.id)).toEqual([ins[7].id, ins[8].id]);
+    // an EQ object holding only the defaults is a pristine insert
+    ins[5].eq = { hp: 20 };
+    expect(freeInserts(p).map(m => m.id)).toEqual([ins[5].id, ins[7].id, ins[8].id]);
+  });
   it('makes a new insert when every one is in use', () => {
     const p = proj();
     for (const m of p.inserts.slice(1)) m.fx.push({ id: m.id + 500, type: 'eq', params: {} } as never);

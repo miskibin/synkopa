@@ -45,6 +45,10 @@ fn project_value(p: &Project, target: &AutoTarget) -> Option<f32> {
         match target {
             AutoTarget::InsertVol { id } => p.insert(*id)?.vol,
             AutoTarget::InsertPan { id } => pan(p.insert(*id)?.pan),
+            AutoTarget::InsertEq { id, param } => {
+                let i = crate::model::StripEq::param_index(param)?;
+                crate::model::StripEq::norm(i, p.insert(*id)?.eq.get(i))
+            }
             AutoTarget::InsertWidth { id } => (p.insert(*id)?.width * 0.5).clamp(0.0, 1.0),
             AutoTarget::TrackVol { id } => p.tracks.iter().find(|t| t.id == *id)?.vol,
             AutoTarget::ChanVol { id } => channel(*id)?.vol,
@@ -293,6 +297,16 @@ pub(super) fn set_project_value(p: &mut Project, target: &AutoTarget, v: f32) ->
         AutoTarget::InsertVol { id } => put(&mut p.inserts.iter_mut().find(|m| m.id == *id)?.vol, v, params_d),
         AutoTarget::InsertPan { id } => put(&mut p.inserts.iter_mut().find(|m| m.id == *id)?.pan, pan, params_d),
         AutoTarget::InsertWidth { id } => put(&mut p.inserts.iter_mut().find(|m| m.id == *id)?.width, v * 2.0, params_d),
+        AutoTarget::InsertEq { id, param } => {
+            let i = crate::model::StripEq::param_index(param)?;
+            let m = p.inserts.iter_mut().find(|m| m.id == *id)?;
+            let x = crate::model::StripEq::denorm(i, v);
+            if m.eq.get(i) == x {
+                return None;
+            }
+            m.eq.set(i, x);
+            Some(params_d)
+        }
         AutoTarget::TrackVol { id } => put(&mut p.tracks.iter_mut().find(|t| t.id == *id)?.vol, v, params_d),
         AutoTarget::ChanVol { id } => put(&mut p.channels.iter_mut().find(|c| c.id == *id)?.vol, v, params_d),
         AutoTarget::ChanPan { id } => put(&mut p.channels.iter_mut().find(|c| c.id == *id)?.pan, pan, params_d),

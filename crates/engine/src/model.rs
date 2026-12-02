@@ -183,6 +183,162 @@ pub struct Insert {
     /// ("route to this track only").
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub master: bool,
+    /// The track's own EQ and filter (FL's mixer-track EQ), after the effects, before the
+    /// width, pan and fader. Flat by default; old projects have none.
+    #[serde(default, skip_serializing_if = "StripEq::is_flat_default")]
+    pub eq: StripEq,
+}
+
+/// How steep the strip EQ's high- and low-pass are: 12, 24 or 48 dB per octave.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FilterSlope {
+    Gentle,
+    #[default]
+    Normal,
+    Hard,
+}
+
+impl FilterSlope {
+    /// Second-order sections in each filter (12 dB/oct apiece).
+    pub fn stages(self) -> usize {
+        match self {
+            FilterSlope::Gentle => 1,
+            FilterSlope::Normal => 2,
+            FilterSlope::Hard => 4,
+        }
+    }
+}
+
+/// A mixer insert's built-in EQ: a low shelf, a mid bell and a high shelf (gain in dB, corner
+/// in Hz), then a high-pass and a low-pass. `hp` at [`StripEq::HP_OFF`] or below and `lp` at
+/// [`StripEq::LP_OFF`] or above leave that filter out.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StripEq {
+    /// The whole section (bands and filters); off it is bypassed.
+    pub on: bool,
+    pub lo: f32,
+    pub lo_f: f32,
+    pub mid: f32,
+    pub mid_f: f32,
+    pub hi: f32,
+    pub hi_f: f32,
+    pub hp: f32,
+    pub lp: f32,
+    pub slope: FilterSlope,
+}
+
+impl Default for StripEq {
+    fn default() -> Self {
+        Self {
+            on: true,
+            lo: 0.0,
+            lo_f: 100.0,
+            mid: 0.0,
+            mid_f: 1000.0,
+            hi: 0.0,
+            hi_f: 8000.0,
+            hp: Self::HP_OFF,
+            lp: Self::LP_OFF,
+            slope: FilterSlope::Normal,
+        }
+    }
+}
+
+/// One automatable strip EQ parameter: its id (`AutoTarget::InsertEq::param`), range and scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StripEqParam {
+    pub id: &'static str,
+    pub min: f32,
+    pub max: f32,
+    /// Logarithmic (frequencies) or linear (gains).
+    pub log: bool,
+}
+
+impl StripEq {
+    /// Band gain range, dB.
+    pub const GAIN: f32 = 18.0;
+    pub const HP_OFF: f32 = 20.0;
+    pub const LP_OFF: f32 = 20_000.0;
+    /// Q of the mid bell (about two octaves wide) and of the shelves.
+    pub const MID_Q: f32 = 0.7;
+    pub const SHELF_Q: f32 = 0.707;
+    pub const PARAMS: [StripEqParam; 8] = [
+        StripEqParam { id: "lo", min: -Self::GAIN, max: Self::GAIN, log: false },
+        StripEqParam { id: "loF", min: 20.0, max: 1000.0, log: true },
+        StripEqParam { id: "mid", min: -Self::GAIN, max: Self::GAIN, log: false },
+        StripEqParam { id: "midF", min: 100.0, max: 10_000.0, log: true },
+        StripEqParam { id: "hi", min: -Self::GAIN, max: Self::GAIN, log: false },
+        StripEqParam { id: "hiF", min: 1000.0, max: 20_000.0, log: true },
+        StripEqParam { id: "hp", min: Self::HP_OFF, max: Self::LP_OFF, log: true },
+        StripEqParam { id: "lp", min: Self::HP_OFF, max: Self::LP_OFF, log: true },
+    ];
+
+    /// Index of an automatable parameter in [`StripEq::PARAMS`].
+    pub fn param_index(id: &str) -> Option<usize> {
+        Self::PARAMS.iter().position(|p| p.id == id)
+    }
+
+    /// The parameter's value (in its own unit) for a normalized 0..1 position.
+    pub fn denorm(idx: usize, v: f32) -> f32 {
+        let p = Self::PARAMS[idx];
+        let v = v.clamp(0.0, 1.0);
+        if p.log {
+            p.min * (p.max / p.min).powf(v)
+        } else {
+            p.min + v * (p.max - p.min)
+        }
+    }
+
+    /// The normalized 0..1 position of a value.
+    pub fn norm(idx: usize, x: f32) -> f32 {
+        let p = Self::PARAMS[idx];
+        let x = x.clamp(p.min, p.max);
+        if p.log {
+            (x / p.min).ln() / (p.max / p.min).ln()
+        } else {
+            (x - p.min) / (p.max - p.min)
+        }
+    }
+
+    pub fn get(&self, idx: usize) -> f32 {
+        [self.lo, self.lo_f, self.mid, self.mid_f, self.hi, self.hi_f, self.hp, self.lp][idx]
+    }
+
+    pub fn set(&mut self, idx: usize, x: f32) {
+        let f = match idx {
+            0 => &mut self.lo,
+            1 => &mut self.lo_f,
+            2 => &mut self.mid,
+            3 => &mut self.mid_f,
+            4 => &mut self.hi,
+            5 => &mut self.hi_f,
+            6 => &mut self.hp,
+            _ => &mut self.lp,
+        };
+        *f = x;
+    }
+
+    /// Every value finite and in range (a project from elsewhere may hold anything).
+    pub fn sanitized(mut self) -> Self {
+        let d = Self::default();
+        for (i, p) in Self::PARAMS.iter().enumerate() {
+            let x = self.get(i);
+            self.set(i, if x.is_finite() { x.clamp(p.min, p.max) } else { d.get(i) });
+        }
+        self
+    }
+
+    /// Changes nothing: off, or every band at 0 dB and both filters out.
+    pub fn is_flat(&self) -> bool {
+        !self.on || (self.lo == 0.0 && self.mid == 0.0 && self.hi == 0.0 && self.hp <= Self::HP_OFF && self.lp >= Self::LP_OFF)
+    }
+
+    /// Exactly the default (not written to the project file).
+    pub fn is_flat_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// One send of an insert: the insert it feeds and the level (linear, 0..=2).
@@ -1556,6 +1712,12 @@ pub enum AutoTarget {
     },
     InsertPan {
         id: Id,
+    },
+    /// A mixer insert's built-in EQ: `param` is an id of [`StripEq::PARAMS`] (`lo`, `loF`,
+    /// `mid`, `midF`, `hi`, `hiF`, `hp`, `lp`).
+    InsertEq {
+        id: Id,
+        param: String,
     },
     /// A mixer insert's stereo width (`Insert::width`, 0..2), normalized `width / 2`.
     InsertWidth {
