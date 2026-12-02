@@ -3,7 +3,7 @@
 // pan, root key, mixer routing and a keyboard to play it.
 import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { captureOn, effect } from '../lib/reactive';
+import { effect } from '../lib/reactive';
 import { VOL_UNITY, type AutoTarget, type Channel, type Id } from '../api/types';
 import { clamp, panText, volText } from '../lib/format';
 import { t, type TranslationKey } from '../lib/i18n';
@@ -18,7 +18,7 @@ import { ChannelIcon } from '../ui/ChannelIcon';
 import { Knob, type KnobSize } from '../ui/Knob';
 import { PianoKeys } from '../ui/PianoKeys';
 import { InsertPicker } from '../ui/InsertPicker';
-import { moveWindow, PluginBody } from './FxWindow';
+import { PluginBody } from './FxWindow';
 import { KeysPanel, keysKeyboard } from './KeysPanel';
 import { MusicBoxPanel } from './MusicBoxPanel';
 import { SynthPanel } from './SynthPanel';
@@ -26,9 +26,10 @@ import { S } from '../state/store';
 import { closeEditor, openSampleEditor } from '../state/actions';
 import { togglePlugin } from '../state/pluginWindows';
 import { canShowPlugin, flipToPlugin } from '../state/pluginHeader';
-import { PanelBoundary, WindowBoundary } from '../ui/PanelBoundary';
+import { WindowBoundary } from '../ui/PanelBoundary';
 import { createSignal } from '../lib/reactive';
 import { FunctionsPage, funcActive, funcRange } from './ChannelFunc';
+import { ChannelFrame } from './ChannelFrame';
 import { ICONS } from '../ui/icons';
 import { prefs, setPref } from '../state/prefs';
 
@@ -134,36 +135,27 @@ function Body(props: { w: Win; c: Channel }) {
   const setPos = (x: number, y: number) => setWin(v => v && { ...v, x, y });
   const plugin = () => { const x = c(); return x.kind === 'plugin' ? x.plugin : undefined; };
   return (
-    <div class="win chanwin" data-channel-window={c().id} style={{ left: props.w.x + 'px', top: props.w.y + 'px', width: props.w.w + 'px', 'max-height': `calc(100vh - ${props.w.y + 8}px)`, 'z-index': outerZ(props.w.z) }}
-      ref={captureOn('pointerdown', chanFront)}>
-      <div class="winhd" onPointerDown={e => moveWindow(e, () => props.w, setPos)} title={t('b.cw.headTip')}
-        onDblClick={e => { if (!(e.target as HTMLElement).closest('button, select, input')) showInsert(chanHeardInsert(c()) ?? 0); }}>
-        {/* first in the title bar, where FL has its wrench */}
-        <FuncGear open={() => chPage() === 'func'} active={() => funcActive(c())} toggle={() => setChPage(chPage() === 'func' ? 'inst' : 'func')} />
-        <span class="chicon" style={{ color: c().color }}><ChannelIcon c={c()} size={14} deviceSize={18} /></span>
-        <span class="title">{c().name}</span>
-        <span class="sub">{t(c().kind === 'synth' ? 'b.cw.kSynth' : c().kind === 'hybrid' ? 'b.cw.kHybrid' : c().kind === 'plugin' ? 'b.cw.kPlugin' : c().kind === 'musicbox' ? 'b.cw.kMusicBox' : 'b.cw.kKeys')}</span>
-        <div style={{ flex: 1 }} />
-        <div class="winstrip"><ChannelHeadStrip channel={c} insert={
-          <InsertPicker value={c().insert} nullLabel={t('b.cw.likeClipTrack')} ops={id => [chanOp(live(), { insert: id })]} label={t('b.pe.mixCh')} free={{ name: c().name, color: c().color }}
-            wheelKey={'cwroute' + props.c.id} title={t('b.cw.mixerTip')} />} /></div>
-        {/* the keyboard under the instrument, off until asked for, for every instrument window (a tall synth wants the room) */}
-        <button class={['iconbtn cwkeys', { on: prefs().chanKeys }]} data-chan-keys aria-pressed={prefs().chanKeys ? 'true' : 'false'} aria-label={t('b.cw.keys')} title={t('b.cw.keysTip')}
-          onClick={() => { const on = !prefs().chanKeys; setPref('chanKeys', on); say(t(on ? 'b.cw.keysOn' : 'b.cw.keysOff')); }}>
-          <svg width="16" height="13" viewBox="0 0 16 13" aria-hidden="true"><rect x="1" y="1" width="14" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3" /><path d="M5.7 7.5V12M10.3 7.5V12" stroke="currentColor" stroke-width="1.1" /><path d="M4.4 1h2.6v6.5H4.4zM9 1h2.6v6.5H9z" fill="currentColor" /></svg>
-        </button>
-        <button class="iconbtn" title={t('b.cw.previewTitle')} onClick={() => audition(c().id, undefined, 0.9, true)}>▶</button>
-        {/* the plugin's own window again, in this window's place (the reverse of its header's gear) */}
-        <Show when={c().kind === 'plugin' && canShowPlugin(c().id)}>
-          <button class="chip cwplug" title={t('b.cw.pluginTip')} onClick={() => void flipToPlugin(c().id, closeChannelWindow)}>{t('b.cw.plugin')}</button>
-        </Show>
-        <button class="closebtn" title={t('b.cw.close')} onClick={closeChannelWindow}>×</button>
-      </div>
-      {/* the body behind an error boundary: a failure shows in the window, whose title bar still moves and closes it */}
-      {/* on a screen too short for the whole window, the body scrolls under a title bar that stays put */}
-      {/* the instrument fills the body; the header's gear swaps it for what the channel does to its notes (FL's wrench) */}
-      <div class="chbody">
-      <PanelBoundary name={t('d.ui.pn.chan')}>
+    <ChannelFrame geom={() => props.w} front={chanFront} move={setPos} close={closeChannelWindow} closeTip={t('b.cw.close')} channelId={c().id}
+      icon={<ChannelIcon c={c()} size={14} deviceSize={18} />} color={c().color} name={c().name}
+      description={t(c().kind === 'synth' ? 'b.cw.kSynth' : c().kind === 'hybrid' ? 'b.cw.kHybrid' : c().kind === 'plugin' ? 'b.cw.kPlugin' : c().kind === 'musicbox' ? 'b.cw.kMusicBox' : 'b.cw.kKeys')}
+      showInsert={() => showInsert(chanHeardInsert(c()) ?? 0)}
+      // first in the title bar, where FL has its wrench: the instrument fills the body, the gear swaps it for what the channel does to its notes
+      lead={<FuncGear open={() => chPage() === 'func'} active={() => funcActive(c())} toggle={() => setChPage(chPage() === 'func' ? 'inst' : 'func')} />}
+      strip={<ChannelHeadStrip channel={c} insert={
+        <InsertPicker value={c().insert} nullLabel={t('b.cw.likeClipTrack')} ops={id => [chanOp(live(), { insert: id })]} label={t('b.pe.mixCh')} free={{ name: c().name, color: c().color }}
+          wheelKey={'cwroute' + props.c.id} title={t('b.cw.mixerTip')} />} />}
+      // the keyboard under the instrument, off until asked for, for every instrument window (a tall synth wants the room)
+      actions={<button class={['iconbtn cwkeys', { on: prefs().chanKeys }]} data-chan-keys aria-pressed={prefs().chanKeys ? 'true' : 'false'} aria-label={t('b.cw.keys')} title={t('b.cw.keysTip')}
+        onClick={() => { const on = !prefs().chanKeys; setPref('chanKeys', on); say(t(on ? 'b.cw.keysOn' : 'b.cw.keysOff')); }}>
+        <svg width="16" height="13" viewBox="0 0 16 13" aria-hidden="true"><rect x="1" y="1" width="14" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3" /><path d="M5.7 7.5V12M10.3 7.5V12" stroke="currentColor" stroke-width="1.1" /><path d="M4.4 1h2.6v6.5H4.4zM9 1h2.6v6.5H9z" fill="currentColor" /></svg>
+      </button>}
+      preview={{ act: () => audition(c().id, undefined, 0.9, true) }}
+      // the plugin's own window again, in this window's place (the reverse of its header's gear)
+      after={<Show when={c().kind === 'plugin' && canShowPlugin(c().id)}>
+        <button class="chip cwplug" title={t('b.cw.pluginTip')} onClick={() => void flipToPlugin(c().id, closeChannelWindow)}>{t('b.cw.plugin')}</button>
+      </Show>}
+      // on a screen too short for the whole window, the body scrolls under a title bar that stays put
+      boundary={t('d.ui.pn.chan')} scroll>
         <Show when={chPage() === 'func'}><FunctionsPage channel={c} /></Show>
         <div style={{ display: chPage() === 'func' ? 'none' : 'contents' }}>
         <Show when={c().kind === 'synth' || c().kind === 'hybrid'}><SynthPanel c={c()} side={<ChannelRootKnob channel={c()} />} /></Show>
@@ -184,9 +176,7 @@ function Body(props: { w: Win; c: Channel }) {
               switches={keysKeyboard(c() as Extract<Channel, { kind: 'keys' }>).switches} />
           </Show>
         </Show>
-      </PanelBoundary>
-      </div>
-    </div>
+    </ChannelFrame>
   );
 }
 

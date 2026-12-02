@@ -1,7 +1,7 @@
 // One floating sample editor for Playlist audio clips and Channel Rack sampler channels.
 import { createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { captureOn, createSignal, effect, onCleanup, onMount } from '../lib/reactive';
+import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
 import { CLIP_PITCH, SAMPLE_ROOT, SAMPLER, samplerDefault, type AutoTarget, type Channel, type Clip, type Id, type Op, type SamplerState, type Source } from '../api/types';
 import { fitClip, muteOps, nearestFit, putSoundClips, TOTAL, warpActive } from '../lib/clipOps';
@@ -28,12 +28,12 @@ import { NOTE_NAMES, noteName } from '../lib/pitch';
 import { requestInfo, sampleInfo } from '../state/sampleInfo';
 import { rgba, T, theme } from '../ui/theme';
 import { chanHeardInsert, ChannelHeadStrip } from './ChannelWindow';
+import { ChannelFrame } from './ChannelFrame';
 import { outerZ } from '../state/winOrder';
-import { moveWindow } from './FxWindow';
 import { SlicePanel } from './SlicePanel';
 import { FunctionsPage, funcActive, funcRange } from './ChannelFunc';
 import { ModPage, targetOn } from './SamplerMod';
-import { PanelBoundary, WindowBoundary } from '../ui/PanelBoundary';
+import { WindowBoundary } from '../ui/PanelBoundary';
 
 type SampleChannel = Extract<Channel, { kind: 'sample' }>;
 type Fade = 'fadeIn' | 'fadeOut';
@@ -167,22 +167,12 @@ function EditorFrame(props: {
   };
 
   return (
-    <div class="win chanwin smpwin" data-editor data-channel-window={props.channelId}
-      style={{ left: editor().x + 'px', top: editor().y + 'px', width: editor().w + 'px', 'z-index': outerZ(editor().z) }}
-      ref={captureOn('pointerdown', () => A.editorFront())}>
-      <div class="winhd" onPointerDown={e => moveWindow(e, editor, move)} title={t('b.cw.headTip')}
-        onDblClick={e => { if (!(e.target as HTMLElement).closest('button, select, input')) showInsert(props.insert()); }}>
-        <span class="chicon" style={{ color: props.color }}>{props.icon}</span>
-        <span class="title ell" style={{ 'min-width': '0', flex: '0 1 auto' }} title={props.name}>{props.name}</span>
-        <span class="sub ell">{props.description}</span>
-        <div style={{ flex: 1 }} />
-        <div class="winstrip">{props.head}</div>
-        <button class="iconbtn" aria-label={t('b.cw.previewTitle')} title={t('b.cw.previewTitle')} onClick={() => (props.channelId == null && U.previewing ? void be().previewStop() : props.wave.preview())}
-          disabled={!props.wave.source()}>{props.channelId == null && U.previewing ? '■' : '▶'}</button>
-        <button class="closebtn" aria-label={t('d.smp.close')} title={t('d.smp.close')} onClick={A.closeEditor}>×</button>
-      </div>
-      {/* the body behind an error boundary: a failure shows in the window, whose title bar still moves and closes it */}
-      <PanelBoundary name={t('d.ui.pn.sample')}>
+    <ChannelFrame class="smpwin" editor geom={editor} front={() => A.editorFront()} move={move} close={A.closeEditor} closeTip={t('d.smp.close')} channelId={props.channelId}
+      icon={props.icon} color={props.color} name={props.name} description={props.description} showInsert={() => showInsert(props.insert())}
+      strip={props.head}
+      // a clip's preview plays on its own: a second click stops it
+      preview={{ act: () => (props.channelId == null && U.previewing ? void be().previewStop() : props.wave.preview()), stop: () => props.channelId == null && U.previewing, disabled: () => !props.wave.source() }}
+      boundary={t('d.ui.pn.sample')} resize={{ start: resize, tip: t('d.smp.resize') }}>
       {/* a sampler's pages; a Playlist clip has the one page, so no tab row */}
       <Show when={props.envelope}>
       <div class="smptabrow">
@@ -280,9 +270,7 @@ function EditorFrame(props: {
       </div>
       <PianoKeys player={props.keys.player} lo={36} hi={96} root={props.keys.root()} onRoot={props.keys.setRoot} range={props.keys.range?.()}
         hint={keyHint() ?? undefined} hintTitle={sampleKey() ? t('b.pk.key', { key: keyText() }) : undefined} />
-      </PanelBoundary>
-      <div class="resizer" onPointerDown={resize} title={t('d.smp.resize')} />
-    </div>
+    </ChannelFrame>
   );
 }
 
