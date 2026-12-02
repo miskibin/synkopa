@@ -1519,8 +1519,9 @@ The app updates itself from GitHub Releases (public repository: no token). See
 [releasing.md](releasing.md) for how a release is made and signed.
 
 * `app/src/updater.rs` wraps `tauri-plugin-updater`: `update_check` (finds a newer
-  `latest.json`), `update_download` (progress on the `update-progress` event, signature
-  verified, nothing restarts) and `update_install` (detaches plugin editors, stops audio, runs
+  `latest.json`), `update_download` (its own ureq download, resumed with HTTP ranges after
+  a dropped connection and kept for "Try again"; progress on the `update-progress` event,
+  signature verified with `Update::verify`, nothing restarts) and `update_install` (detaches plugin editors, stops audio, runs
   the installer, restarts; on failure audio comes back and the old version keeps running).
   `app_info` (also `pluginEditors`: plugin windows can be shown in this session, and `pluginEditorsWhy` when not), `update_set_auto` and `update_mark_seen` read and write `settings.json`
   (`seenVersion`, `noAutoUpdate`). Views reach them only through `backend.ts`
