@@ -1424,7 +1424,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .menu .mi.hot { background: var(--line2); }
 .menu .msec { padding: 7px 8px 3px; font: 600 10px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--fg5); }
 .menu .ms + .msec { padding-top: 4px; }
-.menu.submenu { z-index: 52; min-width: 200px; }
+.menu.submenu { z-index: 81; /* above its parent menu (80), the sibling panels overlap by a couple of px */ min-width: 200px; }
 
 /* notebook: tabs and "od taktu" share one row; soft wrap mode */
 .nb-top { flex: none; display: flex; align-items: flex-end; gap: 8px; padding-right: 8px; background: var(--bg5); border-bottom: 1px solid var(--line2); }

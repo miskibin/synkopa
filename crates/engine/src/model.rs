@@ -2685,7 +2685,10 @@ impl Project {
             let b = if m.max.is_finite() { m.max } else { 1.0 };
             // min > max stays: an inverted map (the mappings manager's swap). Files written
             // before inverted ranges existed hold none — the op swapped on write back then.
-            let m = MidiMap { min: a.clamp(0.0, 1.0), max: b.clamp(0.0, 1.0), ..m };
+            // The smoothing time clamps like the op's: a hand-edited 4_294_967_295 ms would
+            // otherwise glide for weeks and read as a dead binding.
+            let time_ms = m.time_ms.min(MAX_CC_SMOOTH_MS);
+            let m = MidiMap { min: a.clamp(0.0, 1.0), max: b.clamp(0.0, 1.0), time_ms, ..m };
             match cc_maps.iter_mut().find(|x| x.cc == m.cc) {
                 Some(x) => *x = m,
                 None => cc_maps.push(m),

@@ -1874,8 +1874,16 @@ impl Rt {
             // (min > max, the mappings manager's swap) turns a rising sweep into a falling
             // value. A knob sitting below moving further down refuses; only a genuine
             // crossing engages — a repeated value (no step) engages nothing, or a far knob
-            // position would drag the parameter over without ever crossing it
-            let pass = d != 0 && ((old <= st.glide && pos >= st.glide) || (old >= st.glide && pos <= st.glide));
+            // position would drag the parameter over without ever crossing it.
+            // A curve may not reach the parameter at all (First half with the fader at
+            // unity: the map's span tops out at half): the crossing then reads against the
+            // nearest reachable endpoint, so a deliberate sweep to the edge still hands
+            // over — the glide itself keeps the true value as its starting point, so the
+            // parameter travels from where it was, never jumps
+            let (a, b) = (m.min + (m.max - m.min) * m.curve.apply(0.0), m.min + (m.max - m.min) * m.curve.apply(1.0));
+            let (lo, hi) = (a.min(b), a.max(b));
+            let g = st.glide.clamp(lo, hi);
+            let pass = d != 0 && ((old <= g && pos >= g) || (old >= g && pos <= g));
             if !pass {
                 return;
             }

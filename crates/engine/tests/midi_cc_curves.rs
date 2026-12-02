@@ -239,3 +239,50 @@ fn the_op_clamps_an_out_of_range_smoothing_time() {
     assert_eq!(e.project().cc_maps[0].time_ms, 250);
     assert_eq!(e.project().cc_maps[0].curve, CcCurve::Steppy);
 }
+
+#[test]
+fn a_half_range_picks_up_at_its_reachable_edge() {
+    // the fader sits at unity (0.7937), outside the span First half can reach (0..0.5):
+    // partial sweeps must not engage, a deliberate sweep to the edge hands over
+    let (e, mut rt) = bound(CcCurve::FirstHalf, 0, VOL_UNITY);
+    run(&mut rt, 8);
+    cc(&e, 40); // arms (mapped 0.157, below)
+    run(&mut rt, 8);
+    cc(&e, 100); // mapped 0.394 — never crosses unity, and the edge is still far
+    run(&mut rt, 60);
+    let v = landed(&e);
+    assert!((v - VOL_UNITY).abs() < 1e-3, "a partial sweep of an out-of-reach binding engages nothing: {v}");
+    cc(&e, 127); // the top of the travel IS the edge: the controller takes over here
+    run(&mut rt, 60);
+    let v = landed(&e);
+    assert!((v - 0.5).abs() < 5e-3, "the sweep to the edge hands the binding over: {v}");
+}
+
+#[test]
+fn a_last_half_binding_picks_up_from_below_its_floor() {
+    // anchored below the half (0.2 < 0.5): nothing until the travel reaches the edge,
+    // which for Last half is the BOTTOM of its travel
+    let (e, mut rt) = bound(CcCurve::LastHalf, 0, 0.2);
+    run(&mut rt, 8);
+    cc(&e, 80); // arms (mapped 0.815, above)
+    run(&mut rt, 8);
+    cc(&e, 30); // mapped 0.618 — inside the span, but the crossing reads at the floor 0.5
+    run(&mut rt, 60);
+    let v = landed(&e);
+    assert!((v - VOL_UNITY).abs() < 1e-3, "still refused above the floor: {v}");
+    cc(&e, 0); // the bottom of the travel is the reachable edge: hands over
+    run(&mut rt, 60);
+    let v = landed(&e);
+    assert!((v - 0.5).abs() < 5e-3, "the sweep to the floor hands the binding over: {v}");
+}
+
+#[test]
+fn a_loaded_map_clamps_its_smoothing_time_like_the_op() {
+    // migrate is the load choke point: a hand-edited file cannot smuggle in a smoothing
+    // time that would glide for weeks (the binding would read as dead)
+    let mut p = Project::routed();
+    p.cc_maps.push(map(CcCurve::LogScale, 99_999));
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    assert_eq!(e.project().cc_maps[0].time_ms, 2000, "the load clamps like the op");
+    assert_eq!(e.project().cc_maps[0].curve, CcCurve::LogScale);
+}
