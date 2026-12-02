@@ -209,38 +209,47 @@ pub fn kit_files(id: &str) -> Result<Listing, String> {
     })
 }
 
-/// Audio files under `root` (recursive), grouped by sub-folder; a folder bigger than the cap
-/// is cut off and `truncated` says so. The walk collects one file past the cap so a folder of
-/// exactly `cap` files is not reported as truncated.
+/// Audio files under `root` (recursive), grouped by their folder's path below `root`
+/// (`Drums\Kicks`; files directly in `root` have no group), which the browser draws as a
+/// tree. Folders are walked in name order, each one's files before its sub-folders, so a
+/// listing reads top to bottom as the tree does. A folder bigger than the cap is cut off and
+/// `truncated` says so. The walk collects one file past the cap so a folder of exactly `cap`
+/// files is not reported as truncated.
 pub fn folder_files(root: &Path) -> Listing {
     folder_walk(root, FOLDER_CAP)
 }
 
-/// How many files a folder walk returns at most; the rest is left out (`truncated`).
-const FOLDER_CAP: usize = 5000;
+/// How many files a folder walk returns at most; the rest is left out (`truncated`). As many as
+/// the browser keeps analysed (`INFO_CAP` in `ui/src/state/sampleInfo.ts`): a large sample
+/// library browses whole, while one pointed at a whole drive still lists in seconds.
+const FOLDER_CAP: usize = 50_000;
 
 fn folder_walk(root: &Path, cap: usize) -> Listing {
     let mut out = vec![];
     let mut stack = vec![root.to_path_buf()];
     while let Some(d) = stack.pop() {
         let Ok(rd) = std::fs::read_dir(&d) else { continue };
-        let mut entries: Vec<_> = rd.flatten().collect();
-        entries.sort_by_key(|e| e.file_name());
-        for e in entries {
-            let p = e.path();
-            if p.is_dir() {
-                stack.push(p);
+        // the entry's own type costs no extra file-system call (a `stat` per file made a 50,000-file
+        // walk take seconds on Windows); a link is followed to see whether it is a folder
+        let mut entries: Vec<_> = rd
+            .flatten()
+            .map(|e| {
+                let p = e.path();
+                let dir = e.file_type().is_ok_and(|t| t.is_dir() || (t.is_symlink() && p.is_dir()));
+                (p, dir)
+            })
+            .collect();
+        entries.sort_by_cached_key(|(p, _)| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
+        let group = d.strip_prefix(root).map(|q| q.display().to_string()).unwrap_or_default();
+        let mut dirs = vec![];
+        for (p, is_dir) in entries {
+            if is_dir {
+                dirs.push(p);
             } else if p.extension().and_then(|x| x.to_str()).is_some_and(|x| AUDIO_EXT.contains(&x.to_ascii_lowercase().as_str())) {
-                let group = p
-                    .parent()
-                    .and_then(|q| q.strip_prefix(root).ok())
-                    .map(|q| q.display().to_string())
-                    .filter(|g| !g.is_empty())
-                    .unwrap_or_else(|| root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
                 out.push(FileInfo {
                     name: p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
                     path: p.display().to_string(),
-                    group,
+                    group: group.clone(),
                     root: None,
                     pitched: false,
                 });
@@ -250,6 +259,8 @@ fn folder_walk(root: &Path, cap: usize) -> Listing {
                 }
             }
         }
+        // the stack pops the last pushed first: push in reverse to walk in name order
+        stack.extend(dirs.into_iter().rev());
     }
     Listing { files: out, truncated: false }
 }
@@ -267,29 +278,42 @@ mod tests {
     }
 
     #[test]
-    fn folder_walk_groups_by_subfolder_and_reports_truncation() {
+    fn folder_walk_groups_by_subfolder_path_in_name_order_and_reports_truncation() {
         let dir = std::env::temp_dir().join(format!("wave-library-walk-{}", std::process::id()));
-        let a = dir.join("Kicks");
-        let b = dir.join("Snares");
-        std::fs::create_dir_all(&a).unwrap();
-        std::fs::create_dir_all(&b).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let kicks = dir.join("Drums").join("Kicks");
+        let snares = dir.join("Drums").join("snares");
+        let loops = dir.join("Loops");
+        for d in [&kicks, &snares, &loops] {
+            std::fs::create_dir_all(d).unwrap();
+        }
         std::fs::write(dir.join("top.wav"), b"").unwrap();
-        std::fs::write(a.join("kick.wav"), b"").unwrap();
-        std::fs::write(b.join("snare.wav"), b"").unwrap();
+        std::fs::write(kicks.join("kick.wav"), b"").unwrap();
+        std::fs::write(snares.join("snare b.wav"), b"").unwrap();
+        std::fs::write(snares.join("Snare a.wav"), b"").unwrap();
+        std::fs::write(loops.join("loop.wav"), b"").unwrap();
         std::fs::write(dir.join("readme.txt"), b"").unwrap();
         let all = super::folder_walk(&dir, 10);
-        assert_eq!(all.files.len(), 3);
         assert!(!all.truncated);
-        assert_eq!(all.files.iter().find(|f| f.group == "Kicks").map(|f| f.name.as_str()), Some("kick"));
-        assert_eq!(all.files.iter().find(|f| f.group == "Snares").map(|f| f.name.as_str()), Some("snare"));
-        // a file at the walk's root is grouped under the folder's own name; non-audio is skipped
-        assert_eq!(all.files.iter().find(|f| f.name == "top").unwrap().group, dir.file_name().unwrap().to_string_lossy());
-        assert!(!all.files.iter().any(|f| f.name.contains("readme")));
+        let sep = std::path::MAIN_SEPARATOR;
+        let got: Vec<_> = all.files.iter().map(|f| (f.group.as_str(), f.name.as_str())).collect();
+        // a file directly in the folder has no group; sub-folders are their path below it, every
+        // level walked in name order (case aside), a folder's files before its sub-folders
+        assert_eq!(
+            got,
+            [
+                ("", "top"),
+                (format!("Drums{sep}Kicks").as_str(), "kick"),
+                (format!("Drums{sep}snares").as_str(), "Snare a"),
+                (format!("Drums{sep}snares").as_str(), "snare b"),
+                ("Loops", "loop"),
+            ]
+        );
         // cut off at the cap says so; a folder of exactly the cap does not
         let cut = super::folder_walk(&dir, 2);
         assert_eq!(cut.files.len(), 2);
         assert!(cut.truncated);
-        assert!(!super::folder_walk(&dir, 3).truncated);
+        assert!(!super::folder_walk(&dir, 5).truncated);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

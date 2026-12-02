@@ -154,7 +154,6 @@ a { color: var(--blue); }
 .grow .nm { flex: 1; min-width: 0; }
 .grow .cnt { font: 500 10px var(--mono); color: var(--fg4); }
 .fitem { height: 22px; display: flex; align-items: center; gap: 7px; padding: 0 10px; font: 12px var(--sans); color: var(--fg2); cursor: grab; }
-.fitem.sub { padding-left: 30px; }
 .fitem .fico { width: 14px; flex: none; display: grid; place-items: center; }
 .fitem .nm { flex: 1; min-width: 0; }
 .fitem:hover { background: var(--bg6); color: var(--fg-hi); }

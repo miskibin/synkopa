@@ -2351,7 +2351,15 @@ export class MockBackend implements Backend {
       ? { Pady: ['Warm Pad C', 'Glass Pad Am', 'Choir Pad F'], Akordy: ['Rhodes Chord 1', 'Rhodes Chord 2', 'Piano Stab'], Pętle: ['Keys Loop 120', 'Pad Loop Am-F'] }
       : q.kit === 'wave-fx' ? { Uplightery: ['Riser 8 bar', 'Riser 4 bar'], Impakty: ['Impact Deep', 'Impact Metal'], Szumy: ['White Sweep', 'Vinyl Crackle'] }
       : q.kit ? { Kick: ['Kick 808', 'Kick Punch', 'Kick Deep'], Snare: ['Snare Tight', 'Snare Room', 'Clap 909'], Hats: ['Hat Closed', 'Hat Open', 'Ride'], Loops: ['Drum Loop 128', 'Perc Loop 128', 'Top Loop'] }
-      : { '': ['vox_take1', 'vox_take2', 'guitar_di', 'bass_di', 'fx_loop'] };
+      // a user folder as the engine walks it: its own files (no group), then each sub-folder by
+      // its path below the folder, in name order
+      : {
+        '': ['vox_take1', 'vox_take2', 'guitar_di', 'bass_di', 'fx_loop'],
+        'Drums\\Kicks': ['Kick Hard', 'Kick Soft'],
+        'Drums\\Snares\\Acoustic': ['Snare Room', 'Snare Dry'],
+        'Drums\\Snares\\Electronic': ['Snare 909', 'Clap Wide'],
+        'Loops\\Drums': ['Drum Loop 128', 'Break 140'],
+      };
     return { truncated: false, files: Object.entries(groups).flatMap(([group, names]) => names.map(n => ({ name: n + '.wav', path: root + '\\' + (group ? group + '\\' : '') + n + '.wav', group }))) };
   }
   async libraryAddFolder() { this.folders.push('D:\\Sample packs\\Pack ' + (this.folders.length + 1)); return [...this.folders]; }

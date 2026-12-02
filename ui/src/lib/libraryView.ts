@@ -9,6 +9,8 @@ export const OPEN_UP_TO = 40;
 /** Row heights the list is laid out with (styles.css: `.fitem`, `.grow`). */
 export const ROW_H = 22;
 export const GHEAD_H = 26;
+/** How far each folder level of the tree is indented, px. */
+export const TREE_INDENT = 14;
 /** Extra rows drawn above and below the viewport so fast scrolling never shows a gap. */
 export const OVERSCAN = 12;
 
@@ -43,38 +45,65 @@ export function groupFiles(files: readonly LibFile[], terms: string[] = [], show
 export const groupOpen = (choice: boolean | undefined, searching: boolean, listSize: number): boolean =>
   choice ?? (searching || listSize <= OPEN_UP_TO);
 
-/** One row of a drawn list: a group header or a file, at its offset in the list's block. */
+/** A folder of the drawn tree: its own name (`name`), its whole path in the list (`key`, the
+ *  group a file of it carries) and how many files it holds, sub-folders included. */
+export interface TreeGroup { name: string; key: string; total: number }
+
+/** One row of a drawn list: a folder header or a file, at its offset in the list's block. */
 export interface FlatItem {
   kind: 'ghead' | 'frow';
   y: number;
-  g?: LibGroup;
+  g?: TreeGroup;
   open?: boolean;
   f?: LibFile;
-  /** the row sits inside a named group (indent) */
-  sub?: boolean;
+  /** how deep the row sits in the tree (0 = directly in the list; indent) */
+  depth: number;
 }
 
+/** A group's path split into its folders (a user folder's files are grouped by `Sub\Folder`). */
+export const groupPath = (group: string): string[] => group.split(/[\\/]/).filter(Boolean);
+/** A group and every folder above it, as tree keys: `A\B\C` → `A`, `A\B`, `A\B\C`. */
+export function groupKeys(group: string): string[] {
+  const parts = groupPath(group);
+  return parts.map((_, i) => parts.slice(0, i + 1).join('\\'));
+}
+
+interface Node { g: TreeGroup; kids: Map<string, Node>; files: LibFile[] }
+
 /**
- * The rows of a whole list in draw order with each row's offset: a header for every group,
- * then the group's files when it is open. The block is as tall as the last row, whatever is
- * drawn on screen.
+ * The rows of a whole list in draw order with each row's offset. Groups are folder paths
+ * (`Drums\Kicks`), drawn as a tree as FL Studio's browser does: a header per folder level,
+ * then, when it is open, its sub-folders and after them its own files. Files of an unnamed
+ * group sit directly in the list after the folders, always shown. `open` gets a folder's key.
+ * The block is as tall as the last row, whatever is drawn on screen.
  */
-export function flatten(groups: readonly LibGroup[], open: (group: string) => boolean): FlatItem[] {
+export function flatten(groups: readonly LibGroup[], open: (key: string) => boolean): FlatItem[] {
+  const root: Node = { g: { name: '', key: '', total: 0 }, kids: new Map(), files: [] };
+  for (const grp of groups) {
+    let n = root;
+    for (const part of groupPath(grp.name)) {
+      let k = n.kids.get(part);
+      if (!k) n.kids.set(part, k = { g: { name: part, key: n.g.key ? n.g.key + '\\' + part : part, total: 0 }, kids: new Map(), files: [] });
+      k.g.total += grp.files.length;
+      n = k;
+    }
+    for (const f of grp.files) n.files.push(f);
+  }
   const out: FlatItem[] = [];
   let y = 0;
-  for (const g of groups) {
-    // an unnamed group (the engine never makes one; the mock's folder files come as one) draws
-    // its files flat: no header to click, always open — as the list did before it was virtualized
-    const isOpen = g.name ? open(g.name) : true;
-    if (g.name) {
-      out.push({ kind: 'ghead', y, g, open: isOpen });
+  const emit = (n: Node, depth: number) => {
+    for (const k of n.kids.values()) {
+      const isOpen = open(k.g.key);
+      out.push({ kind: 'ghead', y, g: k.g, open: isOpen, depth });
       y += GHEAD_H;
+      if (isOpen) emit(k, depth + 1);
     }
-    if (isOpen) for (const f of g.files) {
-      out.push({ kind: 'frow', y, f, sub: !!g.name });
+    for (const f of n.files) {
+      out.push({ kind: 'frow', y, f, depth });
       y += ROW_H;
     }
-  }
+  };
+  emit(root, 0);
   return out;
 }
 
