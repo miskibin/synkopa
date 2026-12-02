@@ -697,6 +697,16 @@ select option { background: var(--bg4); color: var(--fg); }
 .cins { width: 24px; height: 17px; flex: none; padding: 0; border: 1px solid var(--line); border-radius: 3px; background: var(--bg1); color: var(--blue-hi); font: 600 10px var(--mono); cursor: pointer; }
 .cins.auto { color: var(--fg5); }
 .cins:hover { border-color: var(--line3); color: var(--fg-hi); }
+/* a window header's channel strip: LED, pan, volume, pitch, mixer box */
+.winhd .winstrip { display: flex; align-items: center; gap: 4px; flex: none; }
+.winhd .rkled { flex: none; }
+/* a plugin channel's settings window: back to the plugin's own window */
+.winhd .cwplug { flex: none; height: 22px; padding: 0 8px; }
+/* the sample window's Length menu button */
+.chip.smplen { height: 24px; gap: 8px; min-width: 92px; justify-content: space-between; color: var(--fg-hi); font-weight: 600; }
+/* the same box, a little larger, in window headers and Playlist track headers */
+.cins.hd { width: auto; min-width: 28px; height: 20px; padding: 0 5px; font-size: 11px; display: inline-grid; place-items: center; cursor: ns-resize; }
+.cins.trk { width: auto; min-width: 22px; height: 16px; padding: 0 4px; display: inline-grid; place-items: center; cursor: ns-resize; }
 .cname { flex: 1; min-width: 0; height: 22px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; border-radius: 3px; background: var(--bg6); color: var(--fg); font: 500 11px var(--sans); text-align: left; cursor: pointer; }
 .cname:hover { background: var(--line2); color: var(--fg-hi); }
 .cname.sel { background: var(--on-bg); color: var(--blue-hi); }
@@ -1041,6 +1051,13 @@ select option { background: var(--bg4); color: var(--fg); }
 .fxsec-h::before { content: ''; width: 6px; height: 6px; border-radius: 2px; background: color-mix(in srgb, var(--fxc, var(--blue)) 70%, transparent); }
 .fxsec-b { display: flex; align-items: flex-end; gap: 12px; flex: 1; }
 .knob.lg { min-width: 70px; gap: 4px; }
+/* a window header's knob (FL's channel strip): the dial, then its label over its value */
+.knob.hd { display: grid; grid-template-columns: 20px auto; grid-template-rows: auto auto; column-gap: 5px; row-gap: 0; align-items: center; min-width: 0; padding: 0 2px; }
+.knob.hd .dial { grid-row: 1 / 3; }
+.knob.hd .lab { grid-column: 2; grid-row: 1; font-size: 10px; letter-spacing: .04em; line-height: 1.05; color: var(--fg5); }
+.knob.hd .val { grid-column: 2; grid-row: 2; font-size: 10.5px; line-height: 1.1; min-width: 42px; color: var(--fg2); }
+.knob.hd { --knob-track: var(--line3); }
+.knob.hd .cap { background: transparent; box-shadow: none; }
 .knob.lg .val { font: 600 12px var(--mono); }
 .knob.lg .lab { font-size: 10px; color: var(--fg3); }
 .knob.lg .ends { width: 86px; }
@@ -1330,7 +1347,6 @@ select option { background: var(--bg4); color: var(--fg); }
 .chanwin .smpgrp { display: flex; align-items: flex-end; gap: 14px; }
 .chanwin .smpgrp + .smpgrp { padding-left: 22px; border-left: 1px solid var(--line); }
 .chanwin .smpdim { opacity: .4; }
-.chanwin .inspick { height: 22px; max-width: 170px; flex: none; }
 .smpwin { padding-bottom: 14px; }
 .smpwin .smpwave { position: relative; height: 120px; flex: none; margin: 12px 12px 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: pointer; }
 .smpwave canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
@@ -1349,9 +1365,9 @@ select option { background: var(--bg4); color: var(--fg); }
 .smpwave .smppreview { position: absolute; inset: 0 auto 0 0; width: 1px; background: var(--playhead); opacity: 0; pointer-events: none; }
 .smpwin .pkeys { margin-bottom: 0; }
 /* the sampler's Sample | Envelope pages and its volume envelope graph (FL's SMP and INS pages) */
-.smpwin .smptabs { align-self: flex-start; margin: 10px 12px 0; }
-.smpwin .smptabs > button { width: auto; padding: 0 12px; font: 500 11px var(--sans); display: inline-flex; align-items: center; gap: 6px; }
-.smpwin .smptabs > button:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.smpwin .smptabs, .chanwin .smptabs { align-self: flex-start; margin: 10px 12px 0; }
+.smpwin .smptabs > button, .chanwin .smptabs > button { width: auto; padding: 0 12px; font: 500 11px var(--sans); display: inline-flex; align-items: center; gap: 6px; }
+.smpwin .smptabs > button:focus-visible, .chanwin .smptabs > button:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .smpwin .envdot { width: 6px; height: 6px; border-radius: 50%; border: 1px solid var(--fg4); }
 .smpwin .envdot.lit { background: var(--blue-hi); border-color: var(--blue-hi); }
 .smpwin .envhint { font-size: 10.5px; color: var(--fg4); min-width: 0; }
@@ -1369,8 +1385,6 @@ select option { background: var(--bg4); color: var(--fg); }
 .envgraph .envpt:hover, .envgraph .envbend:hover { stroke: var(--blue-hi); }
 .smpwin .smpstat { margin-left: auto; font-size: 10.5px; color: var(--fg4); }
 .smpwin .smpstat.bad { color: var(--red); }
-.smpwin .smpfit .seg > button { width: auto; padding: 0 9px; font: 500 11px var(--sans); }
-.smpwin .smpfit .seg > button:disabled { opacity: .35; cursor: default; }
 .chanwin .chknobs { display: flex; align-items: flex-end; gap: 18px; padding: 14px 14px 14px; flex-wrap: wrap; }
 .chanwin .chroute { display: flex; flex-direction: column; gap: 4px; margin-left: auto; font-size: 11px; color: var(--fg4); }
 .chanwin .chroute .sel { min-width: 150px; }
@@ -2056,12 +2070,8 @@ button.chip { color: var(--fg); }
 
 /* ---- round 10 ---- */
 /* channel / sample windows: the insert picker and the cut group are chips, like Snap in the editors */
-.chanwin .chip.inspick, .chanwin .chip.smpcut { height: 24px; flex: none; }
+.chanwin .chip.smpcut { height: 24px; flex: none; }
 /* the editors' MIXER box: the Channel Rack's insert box, the insert's name beside it */
-.chip.inspick { gap: 6px; padding-right: 9px; }
-.chip.inspick .cins { display: inline-grid; place-items: center; min-width: 24px; width: auto; padding: 0 4px; }
-.chip.inspick:hover .cins { border-color: var(--line3); color: var(--fg-hi); }
-.chip.inspick .insnm { max-width: 130px; color: var(--fg-hi); font-weight: 600; }
 .chanwin .chip.smpcut select { min-width: 0; }
 /* one "add" look: the effect chain's Add effect and the mixer's new insert */
 /* the effect chain's Add effect keeps its row; neutral, not the accent colour */
@@ -2401,3 +2411,136 @@ button.chip { color: var(--fg); }
 .ccharn .smallbtn { height: 22px; flex: none; }
 @keyframes ccharn-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .ccharn .dot { animation: none; } }
+
+/* quick setups: a row of pills over a page (the sampler's Sample and Shape pages, Functions) */
+.shquick { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.shquick .shql { color: var(--fg5); font-size: 11px; margin-right: 2px; }
+.shq { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 13px; border: 1px solid var(--line); background: var(--bg2); color: var(--fg2); font: 500 11.5px var(--sans); cursor: pointer; }
+.shq:has(svg) { padding-left: 7px; }
+.shq:hover { border-color: var(--line3); color: var(--fg-hi); }
+.shq.on { border-color: var(--k, var(--blue)); color: var(--fg-hi); background: color-mix(in oklab, var(--k, var(--blue)) 16%, var(--bg2)); }
+.smpwin .smpquick { margin: 10px 12px 0; }
+/* small icon buttons (on the waveform, in the lanes) */
+.ib { width: 28px; height: 24px; flex: none; border: 0; border-radius: 4px; background: transparent; color: var(--fg4); display: grid; place-items: center; cursor: pointer; padding: 0; }
+.ib:hover { color: var(--fg-hi); background: var(--bg6); }
+.ib.on { color: var(--fg-hi); background: var(--on-bg); }
+.smpwavebox { position: relative; }
+.smpwavebox .wtools { position: absolute; right: 18px; top: 18px; display: flex; gap: 2px; background: color-mix(in srgb, var(--viz) 85%, transparent); border: 1px solid var(--line); border-radius: 6px; padding: 2px; z-index: 2; }
+/* how a sampler plays: three pictures */
+.smptiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 12px 0; }
+.smptile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg2); color: var(--fg5); cursor: pointer; text-align: left; font: inherit; }
+.smptile:hover { border-color: var(--line3); }
+.smptile svg { width: 36px; height: 20px; color: var(--fg5); }
+.smptile b { font-weight: 600; color: var(--fg2); }
+.smptile span { font-size: 10.5px; line-height: 1.3; color: var(--fg5); }
+.smptile.on { border-color: var(--green); background: color-mix(in oklab, var(--green) 10%, var(--bg2)); }
+.smptile.on svg { color: var(--green); }
+.smptile.on b { color: var(--fg-hi); }
+.smpwin .smpfit { gap: 10px; }
+.smpwin .smpfit .sp { flex: 1; }
+.smpchk { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 4px; border: 0; background: transparent; color: var(--fg3); font: 500 11.5px var(--sans); cursor: pointer; }
+.smpchk i { width: 14px; height: 14px; border-radius: 3px; border: 1.5px solid var(--line3); display: grid; place-items: center; }
+.smpchk.on i { background: var(--blue); border-color: var(--blue); }
+.smpchk.on i::after { content: ''; width: 7px; height: 4px; border: 2px solid var(--on-accent); border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px, -1px); }
+.smpchk:disabled { opacity: .4; cursor: default; }
+/* the sampler's Shape page */
+.shpage { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 4px; }
+.shbig { min-height: 132px; }
+.shbig .envgraph { margin-left: 0; margin-right: 0; }
+/* the volume lane's big view is its graph: the points and curves drag; the knobs live on the graph's tooltips */
+.shbig .smpknobs, .shbig > .smprow .smptog { display: none; }
+.shbig > .smprow { margin: 0 0 6px; }
+/* in a lane the column says what a knob is */
+.shlane .knob.hd .lab { display: none; }
+.shlane .knob.hd { grid-template-rows: auto; }
+.shlane .knob.hd .val { grid-row: 1; }
+.shsplit { display: grid; grid-template-columns: 1.2fr 1fr; gap: 8px; }
+.shfilter, .shenvg { position: relative; height: 132px; background: var(--viz); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.shfilter { cursor: grab; }
+.shfilter > svg, .shenvg > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.shcap { position: absolute; left: 9px; top: 6px; font: 600 10px var(--sans); letter-spacing: .06em; text-transform: uppercase; z-index: 1; pointer-events: none; }
+.shhint { position: absolute; left: 9px; top: 20px; font: 500 10.5px var(--mono); color: var(--fg5); z-index: 1; pointer-events: none; }
+.shenvg.off .shhint { font-family: var(--sans); }
+.shdot { fill: var(--fg-hi); }
+.shpt { fill: var(--fg-hi); }
+.shaxis { stroke: var(--line2); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.shup { stroke: var(--line3); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.shuptext { fill: var(--fg5); font: 10px var(--sans); }
+.shkinds { position: absolute; left: 6px; bottom: 6px; display: flex; gap: 2px; padding: 2px; border-radius: 6px; border: 1px solid var(--line); background: color-mix(in srgb, var(--viz) 88%, transparent); cursor: default; z-index: 1; }
+.shkinds button { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 0; border-radius: 4px; background: transparent; color: var(--fg4); font: 500 11px var(--sans); cursor: pointer; }
+.shkinds button.on { background: var(--on-bg); color: var(--fg-hi); }
+.shlanes { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.shhead, .shlane { display: grid; grid-template-columns: 86px minmax(80px, 1fr) 96px 96px 92px; align-items: center; gap: 8px; padding: 0 10px; }
+.shhead { height: 20px; background: var(--bg1); color: var(--fg6); font: 600 10px var(--sans); letter-spacing: .06em; text-transform: uppercase; }
+.shlane { min-height: 40px; background: var(--bg2); border-top: 1px solid var(--line); cursor: pointer; }
+.shlane:hover { background: color-mix(in oklab, var(--bg2) 85%, var(--fg) 4%); }
+.shlane.sel { background: color-mix(in oklab, var(--k) 9%, var(--bg2)); box-shadow: inset 3px 0 0 var(--k); }
+.shnm { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--fg2); }
+.shlane.sel .shnm { color: var(--fg-hi); }
+.shnm i { width: 8px; height: 8px; border-radius: 50%; background: var(--k); opacity: .3; flex: none; }
+.shlane.live .shnm i { opacity: 1; box-shadow: 0 0 6px var(--k); }
+.shmini { width: 100%; height: 28px; display: block; }
+.smptog.shenv { height: 24px; justify-self: start; }
+.shrate { display: flex; align-items: center; gap: 2px; }
+.shrate.dim { opacity: .45; }
+.shrate select { height: 22px; min-width: 0; flex: 1; border: 1px solid var(--line); border-radius: 4px; background: var(--bg1); color: var(--fg2); font: 500 11px var(--mono); }
+/* a channel's Functions page: cards with a picture of what happens to the notes */
+.fnpage { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 6px; }
+.fncards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.fncard { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg2); min-width: 0; }
+.fncard.off .fnbody { opacity: .42; }
+.fnct { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--fg2); }
+.fnsubt { font-weight: 400; color: var(--fg5); font-size: 11px; }
+.fnall { margin-left: auto; }
+.fnpw { margin-left: auto; width: 26px; height: 15px; flex: none; border-radius: 8px; border: 0; padding: 0; background: var(--bg7); position: relative; cursor: pointer; }
+.fnpw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--fg5); transition: left .12s; }
+.fnpw.on { background: var(--blue); }
+.fnpw.on::after { left: 13px; background: #fff; }
+.fnbody { display: flex; flex-direction: column; gap: 8px; }
+.fnknobs { display: flex; gap: 12px; flex-wrap: wrap; }
+.fnhint { color: var(--fg5); font-size: 11px; line-height: 1.35; }
+.fnviz { width: 100%; height: 46px; display: block; background: var(--viz); border-radius: 5px; }
+.fnn { fill: var(--blue); }
+.fnslide { stroke: var(--blue); stroke-width: 7; stroke-linecap: round; }
+.fnchord { fill: var(--fg5); }
+.fnsep { stroke: var(--line2); }
+.fnon { fill: var(--fg5); }
+.fnoff { fill: var(--amber); }
+.fnpick { display: flex; gap: 4px; }
+.fnpick button { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border-radius: 5px; border: 1px solid var(--line); background: var(--bg1); color: var(--fg4); font: 600 11px var(--sans); cursor: pointer; display: grid; place-items: center; }
+.fnpick button:hover { color: var(--fg-hi); }
+.fnpick button.on { border-color: var(--blue); color: var(--fg-hi); background: color-mix(in oklab, var(--blue) 16%, var(--bg1)); }
+.fncut { flex-direction: row; align-items: center; flex-wrap: wrap; }
+.fncut .fnhint { flex: 1; min-width: 160px; }
+.fncutg { width: 270px; }
+.fncutg button { font-family: var(--mono); }
+.fnrange { position: relative; height: 36px; }
+.fnkeys { position: absolute; left: 0; right: 0; bottom: 0; height: 24px; display: flex; border-radius: 3px; overflow: hidden; }
+.fnkeys i { flex: 1; background: #e9ecf0; border-right: 1px solid #9aa1ab; position: relative; }
+.fnkeys i.out { background: #4a515d; }
+.fnkeys i.c::after { content: attr(data-n); position: absolute; left: 1px; bottom: 1px; font: 10px var(--mono); color: #5c6470; }
+.fnsel { position: absolute; top: 0; height: 8px; border-radius: 3px; background: color-mix(in oklab, var(--blue) 50%, transparent); }
+.fnsel span { position: absolute; top: -2px; width: 9px; height: 12px; border-radius: 2px; background: var(--blue); cursor: ew-resize; }
+.fnsel span:first-child { left: -4px; }
+.fnsel span:last-child { right: -4px; }
+/* the Slice page: pads */
+.slmodes { width: 260px; }
+.slsens { display: flex; align-items: center; gap: 8px; flex: 1; max-width: 240px; }
+.slslider { position: relative; flex: 1; height: 16px; cursor: ew-resize; }
+.slslider i { position: absolute; left: 0; right: 0; top: 7px; height: 3px; border-radius: 2px; background: var(--bg7); }
+.slslider b { position: absolute; left: 0; top: 7px; height: 3px; border-radius: 2px; background: var(--amber); }
+.slslider em { position: absolute; top: 2px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--fg-hi); }
+.slpads { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 5px; margin: 8px 12px 0; }
+.slpad { position: relative; height: 44px; padding: 4px 6px; border-radius: 6px; border: 1px solid color-mix(in oklab, var(--amber) 45%, transparent); background: color-mix(in oklab, var(--amber) 20%, var(--bg2)); color: #f5d9a8; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; overflow: hidden; cursor: pointer; }
+.slpad:active { background: color-mix(in oklab, var(--amber) 50%, var(--bg2)); }
+.slpad b { font: 600 11px var(--mono); color: var(--fg-hi); }
+.slpad small { font: 500 10px var(--mono); }
+.slpadwave { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 20px; opacity: .55; }
+.slactions { display: flex; align-items: center; gap: 10px; margin: 10px 12px 0; }
+.slactions .sp { flex: 1; }
+.pri { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 14px; border-radius: 6px; border: 0; background: var(--blue); color: var(--on-accent); font: 600 12px var(--sans); cursor: pointer; flex: none; }
+.pri:disabled { opacity: .5; cursor: default; }
+/* the sampler's loop on the waveform */
+.smpwave .smploopbar { position: absolute; bottom: 0; height: 12px; cursor: grab; }
+.smpwave .smploopedge { position: absolute; top: 0; bottom: 0; width: 10px; margin-left: -5px; cursor: ew-resize; }
+.smpwave .smpxfade { position: absolute; bottom: 1px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 1.5px var(--viz); cursor: ew-resize; }

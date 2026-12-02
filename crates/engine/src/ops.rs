@@ -621,6 +621,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             if c.group.as_deref().is_some_and(|g| g.trim().is_empty() || g.chars().count() > 40) {
                 return Err(OpError::Invalid("channel group: 1..40 characters (absent = unsorted)".into()));
             }
+            c.func.check().map_err(OpError::Invalid)?;
             if let ChannelSrc::Sample { source, sampler, slices } = &c.src {
                 if !p.sources.iter().any(|s| s.id == *source) {
                     return Err(OpError::Missing { what: "source", id: *source });
@@ -731,7 +732,8 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                         _ => false,
                     };
                     // (a piano's knobs are read from the channel table, which the timeline carries)
-                    if (x.src != c.src && !same_kind) || x.insert != c.insert || x.root != c.root {
+                    // the channel functions change the notes the timeline schedules
+                    if (x.src != c.src && !same_kind) || x.insert != c.insert || x.root != c.root || x.func != c.func {
                         d.timeline = true;
                     } else {
                         d.params = true;

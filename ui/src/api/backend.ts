@@ -16,6 +16,34 @@ export interface PluginKey { id: Id; code: string; key: string; down: boolean; s
 
 export interface OsDropEvent { type: 'over' | 'drop' | 'leave'; paths: string[]; x: number; y: number }
 
+/** A rectangle in the main window's client area, logical pixels (CSS pixels at 100 % zoom). */
+export interface LogicalRect { x: number; y: number; w: number; h: number }
+
+/**
+ * What the strip in a plugin window's header reported (FL's wrapper: an instrument channel's LED, pan, volume and
+ * mixer box; an effect's mix). Knobs (`vol` / `pan` / `mix`): `start` / `move` / `end` of a drag with the new
+ * position 0..1 in `value`, `wheel` (one step, the new position) or `reset`. `mute` / `solo`: the LED.
+ * `insertStep`: the mixer box dragged (`value`: inserts from where it was pressed, up = higher) or wheeled (±1).
+ * `insertMenu`: the box clicked (`box` / `window`: the box and the plugin window in the main window's logical
+ * coordinates, `view` that area's logical size). `insertShow`: the box double-clicked.
+ */
+export type PluginChan =
+  | { id: Id; what: 'vol' | 'pan' | 'mix'; phase: 'start' | 'move' | 'end' | 'wheel' | 'reset'; value: number }
+  | { id: Id; what: 'mute' | 'solo' }
+  | { id: Id; what: 'insertStep'; phase: 'start' | 'move' | 'end' | 'wheel'; value: number }
+  | { id: Id; what: 'insertMenu'; box: LogicalRect | null; window: LogicalRect | null; view: { w: number; h: number } | null }
+  | { id: Id; what: 'insertShow' };
+
+/** The strip a plugin window's header shows (`pluginHeaderState`): labels and value texts in the UI's language. */
+export interface PluginStrip {
+  /** The channel's LED (lit = audible); effects have none. */
+  led?: boolean;
+  /** Pan, volume (instrument channels) or mix (effects): `pos` 0..1, the arc from `zero`. */
+  knobs: { ctl: 'pan' | 'vol' | 'mix'; label: string; pos: number; zero: number; text: string }[];
+  /** The mixer box: the insert's number, M for the master, — for "follows the clip's track" (`auto`). */
+  insert?: { label: string; auto: boolean };
+}
+
 export interface EventMap {
   state: StateDto;
   'project-open-requested': null;
@@ -27,6 +55,8 @@ export interface EventMap {
   'plugin-keys': { id: Id; toPlugin: boolean };
   /** A key Synkopa took from a focused plugin window (typing keyboard, Space, global shortcuts): handle it as if pressed in the main window. */
   'plugin-key': PluginKey;
+  /** The strip in a plugin window's header: commit it as project ops (one undo step per gesture). */
+  'plugin-chan': PluginChan;
   'library-progress': LibraryProgress;
   /** The background sample analysis finished some files (`libraryAnalyze`). */
   'library-analysis': SampleAnalysisBatch;
@@ -321,6 +351,12 @@ export interface Backend {
   pluginTypingKeys(on: boolean, scale?: boolean): Promise<void>;
   /** Whether the plugin's own window is open (it may have been closed with its X). */
   pluginEditorOpen(fxId: Id): Promise<boolean>;
+  /** What the strip in the header of the plugin window of `fxId` shows (`null`: none); pushed whenever its channel or effect changes. */
+  pluginHeaderState(fxId: Id, state: PluginStrip | null): Promise<void>;
+  /** The plugin window of `fxId` in the main window's logical client coordinates, and that area's logical size; null when it is not open. */
+  pluginEditorRect(fxId: Id): Promise<{ rect: LogicalRect; view: { w: number; h: number } } | null>;
+  /** Hide the plugin window of `fxId` (it stays open) or show it again, first moved to `at` (logical client coordinates). Whether it is open. */
+  pluginEditorShow(fxId: Id, visible: boolean, at?: { x: number; y: number }): Promise<boolean>;
   /** The plugins that were loaded when the last session ended without exiting (usually empty): Synkopa did not leave through the front door, and one of these may be why. */
   pluginCrashSuspects(): Promise<PluginCrashSuspect[]>;
   /** Keep a plugin's module out of future scans (the follow-up to `pluginCrashSuspects`). */
@@ -617,6 +653,9 @@ export function tauriBackend(): Backend {
     pluginEditor: (fxId, open, label, pinned, keysToPlugin) => invoke('plugin_editor', { fxId, open, title: label?.title, subtitle: label?.subtitle, pinned, keysToPlugin }),
     pluginTypingKeys: (on, scale) => invoke('plugin_typing_keys', { on, scale: scale ?? false }),
     pluginEditorOpen: fxId => invoke('plugin_editor_open', { fxId }),
+    pluginHeaderState: (fxId, state) => invoke('plugin_header_state', { fxId, state }),
+    pluginEditorRect: fxId => invoke('plugin_editor_rect', { fxId }),
+    pluginEditorShow: (fxId, visible, at) => invoke('plugin_editor_show', { fxId, visible, x: at?.x, y: at?.y }),
     pluginCrashSuspects: () => invoke('plugin_crash_suspects'),
     pluginBlock: (format, path) => invoke('plugin_block', { format, path }),
     pluginLoadAnyway: fxId => invoke('plugin_load_anyway', { fxId }),

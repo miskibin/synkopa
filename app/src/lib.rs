@@ -25,6 +25,7 @@ mod models;
 mod net;
 mod pitch_actions;
 mod plugin_folders;
+mod plugin_header;
 #[cfg(target_os = "linux")]
 mod plugin_loop;
 pub mod plugin_probe;
@@ -1508,6 +1509,28 @@ async fn plugin_editor_open(app: St<'_>, fx_id: u64) -> R<bool> {
     app.plugins.editor_open(fx_id)
 }
 
+/// What the strip in the header of the plugin window of `fx_id` shows (`null`: none): the UI
+/// pushes it whenever the channel or effect changes. Answers `plugin-chan`.
+#[tauri::command]
+async fn plugin_header_state(handle: AppHandle, fx_id: u64, state: Option<plugin_header::StripDto>) -> R<()> {
+    plugin_header::set_state(&handle, fx_id, state)
+}
+
+/// The plugin window of `fx_id` in the main window's logical client coordinates (`rect`), and
+/// that area's logical size (`view`); `null` when it is not open.
+#[tauri::command]
+async fn plugin_editor_rect(handle: AppHandle, fx_id: u64) -> R<Option<Value>> {
+    plugin_header::editor_rect(&handle, fx_id)
+}
+
+/// Hide the plugin window of `fx_id` (it stays open) or show it again, first moved to (`x`, `y`)
+/// (the main window's logical client coordinates): the header's gear flips between it and
+/// Synkopa's settings window. Whether the window is open.
+#[tauri::command]
+async fn plugin_editor_show(handle: AppHandle, fx_id: u64, visible: bool, x: Option<f64>, y: Option<f64>) -> R<bool> {
+    plugin_header::editor_show(&handle, fx_id, visible, x.zip(y))
+}
+
 /// The plugins that were loaded when the last session ended without exiting: the UI asks
 /// once at start, and offers to keep them out of future scans.
 #[tauri::command]
@@ -1877,6 +1900,9 @@ pub fn run(project_arg: Option<&str>) {
             plugin_add,
             plugin_editor,
             plugin_editor_open,
+            plugin_header_state,
+            plugin_editor_rect,
+            plugin_editor_show,
             plugin_typing_keys,
             plugin_crash_suspects,
             plugin_block,
@@ -2054,6 +2080,22 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     let kp = tapp.handle().clone();
     plugin_windows.set_keys_to_plugin_handler(std::rc::Rc::new(move |id, on| {
         let _ = kp.emit("plugin-keys", json!({ "id": id, "toPlugin": on }));
+    }));
+    // the strip in a plugin window's header (an instrument's LED, pan, volume and mixer box; an
+    // effect's mix): the UI commits each gesture as ops and pushes the values back
+    let ch = tapp.handle().clone();
+    plugin_windows.set_channel_handler(std::rc::Rc::new(move |id, e: &wave_plugin_windows::ChanEvent| {
+        let (main, window) = match e {
+            wave_plugin_windows::ChanEvent::InsertMenu { .. } => {
+                // the list opens in the main window: bring it up under the plugin window
+                if let Some(w) = ch.get_webview_window("main") {
+                    let _ = w.set_focus();
+                }
+                (plugin_header::MainArea::of(&ch), ch.try_state::<wave_plugin_windows::Service>().and_then(|s| s.window_rect(id)))
+            }
+            _ => (None, None),
+        };
+        let _ = ch.emit("plugin-chan", plugin_header::chan_payload(id, e, main, window));
     }));
     tapp.manage(plugin_windows);
     let _ = events.set(tapp.handle().clone());
