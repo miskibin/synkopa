@@ -42,6 +42,8 @@ fn routed_with_one_kick() -> Arc<Engine> {
                 insert: None,
                 root: 60,
                 warp: Vec::new(),
+                polarity: false,
+                swap_stereo: false,
             }],
         }],
         false,

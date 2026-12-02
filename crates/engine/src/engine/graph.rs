@@ -778,6 +778,8 @@ pub(crate) fn audio_joins(p: &Project) -> HashMap<Id, (bool, bool)> {
             && a.pitch == b.pitch
             && a.rev == b.rev
             && a.norm == b.norm
+            && a.polarity == b.polarity
+            && a.swap_stereo == b.swap_stereo
             && a.gain == b.gain
             && a.pan == b.pan
             && a.warp == b.warp
@@ -901,6 +903,8 @@ pub(crate) fn build_timeline(
             src,
             gain0: c.gain,
             pan0: c.pan,
+            invert: c.kind == ClipKind::Audio && c.polarity,
+            flip: c.kind == ClipKind::Audio && c.swap_stereo,
             swap: None,
         });
     }
@@ -1087,6 +1091,8 @@ mod override_timeline_tests {
             insert: None,
             root: 60,
             warp: Vec::new(),
+            polarity: false,
+            swap_stereo: false,
         });
         let none: HashSet<Id> = Default::default();
         let tl = build_timeline(&p, &mut |_| None, &HashMap::new(), &HashMap::new(), &HashMap::new(), &none, &HashMap::new());

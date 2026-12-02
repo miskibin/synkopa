@@ -795,6 +795,8 @@ impl Engine {
             insert: None,
             root: crate::model::CLIP_ROOT,
             warp: Vec::new(),
+            polarity: false,
+            swap_stereo: false,
         });
         push_undo(&mut c, before, Some("Export in place".into()));
         c.revision += 1;
@@ -1133,6 +1135,8 @@ pub fn pattern_project(mut p: Project, id: Id) -> Project {
         insert: None,
         root: crate::model::CLIP_ROOT,
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
     });
     p
 }

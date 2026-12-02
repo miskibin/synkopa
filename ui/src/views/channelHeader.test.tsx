@@ -103,13 +103,12 @@ describe('the Length menu', () => {
 
 describe('one window for a sample, from the Playlist or the Channel Rack', () => {
   const tabs = () => [...document.querySelectorAll('.smpwin .smptabs [role=tab]')].map(e => e.textContent?.trim());
-  const tab = (text: string) => [...document.querySelectorAll<HTMLElement>('.smpwin .smptabs [role=tab]')].find(e => e.textContent?.trim() === text)!;
 
   it('a clip has the Sample page; Play from notes makes a Channel Rack sampler of it and shows it here', async () => {
     A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
-    // the same row as a sampler's tabs: no page a clip cannot use, and the way to get them at its end
-    expect(tabs()).toEqual(['Sample']);
-    expect(tab('Sample').getAttribute('aria-selected')).toBe('true');
+    // one page, so no tab row; and nothing that only adds an effect to the mixer
+    expect(tabs()).toEqual([]);
+    expect(document.querySelector('.smpwin')!.textContent).not.toContain('Pitch Correct');
     expect(document.querySelector('.smpwin .smpwavebox')).not.toBeNull();
     const before = store.S.project.channels!.length;
     fireEvent.click(document.querySelector<HTMLElement>('.smpwin [data-to-sampler]')!);
@@ -121,6 +120,23 @@ describe('one window for a sample, from the Playlist or the Channel Rack', () =>
     expect(document.querySelector('.smpwin [data-to-sampler]')).toBeNull();
     // how a held key plays it: one line of three choices
     expect(document.querySelectorAll('.smpwin .smpplay [role=radio]').length).toBe(3);
+    A.closeEditor(); settle();
+  });
+
+  it('a clip has the polarity button of a sampler; a sampler made of it keeps the setting', async () => {
+    A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
+    const btn = () => document.querySelector<HTMLElement>('.smpwin .wtools [data-polarity]')!;
+    expect(btn().getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(btn()); settle();
+    await syncEngine(mock, store, edit); settle();
+    expect(audioClip().polarity).toBe(true);
+    expect(btn().getAttribute('aria-pressed')).toBe('true');
+    const made = await mock.clipSample(audioClip().id);
+    expect(made.sampler.polarity).toBe(true);
+    await syncEngine(mock, store, edit); settle();
+    fireEvent.click(btn()); settle();
+    await syncEngine(mock, store, edit);
+    expect(audioClip().polarity).toBe(false);
     A.closeEditor(); settle();
   });
 
@@ -180,31 +196,63 @@ describe('the Quick buttons of a clip', () => {
     A.closeEditor(); settle();
   });
 
-  it('Fit to 1 bar fits, a second click gives the clip its own length back', async () => {
-    await put({ stretch: 1, offset: 0, len: 2, warp: undefined });
+  it('Fit names the nearest whole length; a second click gives the clip its own length back', async () => {
+    await put({ stretch: 1, offset: 0, len: 3.5, warp: undefined });
     A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
-    expect(quick('Fit to 1 bar').getAttribute('aria-disabled')).toBeNull();
-    fireEvent.click(quick('Fit to 1 bar')); settle();
-    await syncEngine(mock, store, edit);
+    const fit = () => document.querySelector<HTMLElement>('.smpwin [data-quick="b.q.bar"]')!;
+    expect(fit().textContent).toBe('Fit to 1 bar');
+    expect(fit().getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(fit()); settle();
+    await syncEngine(mock, store, edit); settle();
     expect(audioClip().len).toBeCloseTo(4, 6);
-    expect(audioClip().stretch).toBeCloseTo(2, 6);
-    fireEvent.click(quick('Fit to 1 bar')); settle();
-    await syncEngine(mock, store, edit);
-    expect(audioClip().len).toBeCloseTo(2, 6);
+    expect(fit().getAttribute('aria-pressed')).toBe('true');
+    // fitted, it still names the length it was fitted to
+    expect(fit().textContent).toBe('Fit to 1 bar');
+    fireEvent.click(fit()); settle();
+    await syncEngine(mock, store, edit); settle();
+    expect(audioClip().len).toBeCloseTo(3.5, 6);
     expect(audioClip().stretch ?? 1).toBeCloseTo(1, 6);
     A.closeEditor(); settle();
   });
 
-  it('Fit to 1 bar says why a clip too short to stretch that far cannot be fitted', async () => {
-    await put({ stretch: 1, offset: 0, len: 0.25, warp: undefined });
+  it('Fit is offered for any length: bars for a long clip, a fraction of a beat for a short hit', async () => {
+    const fit = () => document.querySelector<HTMLElement>('.smpwin [data-quick="b.q.bar"]')!;
+    await put({ stretch: 1, offset: 0, len: 15, warp: undefined });
     A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
-    const btn = quick('Fit to 1 bar');
-    expect(btn.getAttribute('aria-disabled')).toBe('true');
-    expect(btn.title).toContain('¼×–4×');
-    fireEvent.click(btn); settle();
-    await syncEngine(mock, store, edit);
+    expect(fit().textContent).toBe('Fit to 4 bars');
+    expect(fit().getAttribute('aria-disabled')).toBeNull();
+    A.closeEditor(); settle();
+    await put({ stretch: 1, offset: 0, len: 0.2, warp: undefined });
+    A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
+    expect(fit().textContent).toBe('Fit to 1/4 beat');
+    expect(fit().getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(fit()); settle();
+    await syncEngine(mock, store, edit); settle();
     expect(audioClip().len).toBeCloseTo(0.25, 6);
-    expect(ui.U.readout).toContain('¼×–4×');
+    A.closeEditor(); settle();
+  });
+});
+
+describe('the key of the sample on the keyboard', () => {
+  it('a quiet dot marks it on the nearest key; a click on its name makes that key the root', async () => {
+    await mock.importAudio({ paths: ['C:/Music/Loops/Guitar loop 120bpm Gmin.wav'], track: 1, beat: 0 });
+    await syncEngine(mock, store, edit);
+    const src = store.S.project.sources.find(s => s.name.startsWith('Guitar loop'))!;
+    const clip = () => store.S.project.clips.find(c => c.kind === 'audio' && c.ref === src.id)!;
+    A.openSampleEditor({ kind: 'clip', id: clip().id }); settle();
+    await new Promise(r => setTimeout(r, 400)); settle();
+    const chip = () => document.querySelector<HTMLElement>('.smpwin [data-sample-key]')!;
+    expect(chip().textContent).toContain('G minor');
+    // the root is C4 (MIDI 60): the nearest G is the one below it
+    const dot = document.querySelector<HTMLElement>('.smpwin .pkeys .hint')!;
+    expect(dot).not.toBeNull();
+    expect(dot.title).toContain('G minor');
+    fireEvent.click(chip()); settle();
+    await syncEngine(mock, store, edit); settle();
+    expect(clip().root).toBe(55);
+    // the root is the key now: nothing left to suggest
+    expect(document.querySelector('.smpwin .pkeys .hint')).toBeNull();
+    expect(chip().hasAttribute('disabled')).toBe(true);
     A.closeEditor(); settle();
   });
 });

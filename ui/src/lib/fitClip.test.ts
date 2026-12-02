@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Clip } from '../api/types';
-import { fitClip } from './clipOps';
+import { fitClip, nearestFit } from './clipOps';
 
 const clip = (p: Partial<Clip> = {}): Clip => ({ id: 1, track: 0, start: 4, len: 3, offset: 0, kind: 'audio', ref: 9, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false, ...p });
 
@@ -28,5 +28,20 @@ describe('fitClip', () => {
     expect(fitClip(clip({ len: 32 }), 4, 0)).toBeNull(); // ×⅛
     expect(fitClip(clip({ start: 2040, len: 4 }), 16, 0)).toBeNull();
     expect(fitClip(clip({ kind: 'pat' }), 4, 0)).toBeNull();
+  });
+});
+
+describe('nearestFit', () => {
+  it('names the whole length nearest by ratio: fractions of a beat, beats, then whole bars', () => {
+    expect(nearestFit(0.2)).toBe(0.25);
+    expect(nearestFit(0.4)).toBe(0.5);
+    expect(nearestFit(1.2)).toBe(1);
+    expect(nearestFit(3.5)).toBe(4);
+    expect(nearestFit(4)).toBe(4);
+    expect(nearestFit(15)).toBe(16);
+    expect(nearestFit(22)).toBe(24); // 5.5 bars: 6 bars is nearer by ratio than 5
+    expect(nearestFit(26)).toBe(28);
+    expect(nearestFit(1000)).toBe(128); // not past the longest length there is
+    expect(nearestFit(1000, 40)).toBe(40);
   });
 });

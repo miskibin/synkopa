@@ -112,6 +112,8 @@ impl Engine {
             rate: 1.0,
             audio,
             preset: false,
+            invert: clip.polarity,
+            flip: clip.swap_stereo,
         };
         send(&mut c, Cmd::Preview(Some(Box::new(pv))));
         Ok(())
@@ -146,6 +148,8 @@ impl Engine {
             rate: 2f64.powf(semis / 12.0),
             audio,
             preset: false,
+            invert: clip.polarity,
+            flip: clip.swap_stereo,
         };
         send(&mut c, Cmd::Preview(Some(Box::new(pv))));
         Ok(())
@@ -172,6 +176,8 @@ impl Engine {
                 fade_out: 0.0,
                 rate: 1.0,
                 preset: false,
+                invert: false,
+                flip: false,
             }))),
         );
         Ok(wave)
@@ -201,6 +207,8 @@ impl Engine {
                 fade_out: 0.0,
                 rate: 1.0,
                 preset: false,
+                invert: false,
+                flip: false,
             }))),
         );
         Ok(wave)
@@ -246,6 +254,8 @@ impl Engine {
             fade_out: 0.035,
             rate: 1.0,
             preset: true,
+            invert: false,
+            flip: false,
         };
         send(&mut c, Cmd::Preview(Some(Box::new(preview))));
     }

@@ -277,6 +277,22 @@ export function muteOps(cs: Clip[], val: boolean): Op[] {
 export const FIT_BEATS = [1, 2, 4, 8, 16, 32] as const;
 
 /**
+ * The whole length nearest to `beats` (the Quick fix "Fit to …"): a quarter or half beat, 1 or 2 beats, or a
+ * whole number of bars (4 beats each) up to `maxBeats`. Nearest by ratio, so the stretch it takes is the
+ * smallest; a tie goes to the longer one (slower reads better than rushed).
+ */
+export function nearestFit(beats: number, maxBeats = 128): number {
+  if (!(beats > 0)) return 4;
+  let best = 0.25, cost = Infinity;
+  const tryIt = (c: number) => { const k = Math.abs(Math.log(c / beats)); if (k < cost - 1e-9 || (Math.abs(k - cost) <= 1e-9 && c > best)) { best = c; cost = k; } };
+  for (const c of [0.25, 0.5, 1, 2]) tryIt(c);
+  const bars = beats / 4;
+  for (const n of [Math.floor(bars), Math.ceil(bars)]) if (n >= 1 && n * 4 <= maxBeats) tryIt(n * 4);
+  if (bars * 4 > maxBeats) tryIt(Math.floor(maxBeats / 4) * 4);
+  return best;
+}
+
+/**
  * The audio clip stretched so the part of its audio it plays lasts `beats` (FL's TIME → Beat/Bar #):
  * the stretch scales by `beats / len`, the offset with it (so the same audio plays), the start stays.
  * `dur` is the source's length in seconds (its marker map is in source seconds). Null when that
@@ -296,10 +312,10 @@ export function fitClip(c: Clip, beats: number, dur: number): Clip | null {
 
 /**
  * What every audio clip of one source shares, as FL's audio clips share their channel: volume,
- * pan, pitch, normalize, reverse and the mixer insert. Editing one clip's sound edits them all; the region, the
+ * pan, pitch, normalize, reverse, polarity, the stereo swap and the mixer insert. Editing one clip's sound edits them all; the region, the
  * fades, the stretch and pitch-editor notes stay the clip's own ("Make unique" splits a clip off).
  */
-export const SHARED_SOUND = ['gain', 'pan', 'pitch', 'norm', 'rev', 'insert', 'root'] as const;
+export const SHARED_SOUND = ['gain', 'pan', 'pitch', 'norm', 'rev', 'polarity', 'swapStereo', 'insert', 'root'] as const;
 type SoundKey = typeof SHARED_SOUND[number];
 
 /** The shared sound of `ref`'s audio clips (from the first one), for a new clip of it; empty when it has none yet. */

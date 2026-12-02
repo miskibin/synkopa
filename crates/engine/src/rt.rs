@@ -799,6 +799,9 @@ pub struct ClipRt {
     /// across the block instead of stepping (a zipper at every block edge).
     pub gain0: f32,
     pub pan0: f32,
+    /// Audio clips: polarity inverted; left and right swapped before the pan.
+    pub invert: bool,
+    pub flip: bool,
     /// Audio clips whose audio changed since the previous timeline (a time-stretch or warp
     /// render arrived, a stand-in was replaced): what they played before, faded out over
     /// [`SWAP_XFADE_S`] while the new audio fades in, so the swap does not click.
@@ -1354,6 +1357,9 @@ pub struct Preview {
     pub rate: f64,
     /// Synth preset previews have no waveform UI and stop when the transport starts.
     pub preset: bool,
+    /// An audio clip's polarity and stereo swap, heard as the clip plays them.
+    pub invert: bool,
+    pub flip: bool,
 }
 
 impl Preview {
@@ -1384,8 +1390,10 @@ impl Preview {
                 env *= left / self.fade_out;
             }
             let (a, b) = self.audio.sample(self.pos);
-            *l += a * env as f32;
-            *r += b * env as f32;
+            let (a, b) = if self.flip { (b, a) } else { (a, b) };
+            let env = if self.invert { -env } else { env } as f32;
+            *l += a * env;
+            *r += b * env;
             self.pos += rate;
         }
     }

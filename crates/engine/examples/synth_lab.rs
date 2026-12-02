@@ -379,6 +379,8 @@ fn render_song_with(preset: &str, song: &Song, overrides: &[(&str, f64)]) -> Vec
     let cid = p.alloc_id();
     p.clips = vec![Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: cid,
         track: 0,
         start: 0.0,

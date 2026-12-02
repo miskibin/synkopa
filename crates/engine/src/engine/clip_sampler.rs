@@ -88,7 +88,8 @@ impl Engine {
         let name = clip_name(&src.name);
         let (vol, excess) = clip_level(clip.gain);
         let pan = if clip.pan.is_finite() { clip.pan.clamp(-1.0, 1.0) } else { 0.0 };
-        let mut sampler = SamplerState::default();
+        // polarity and the stereo swap are mixed in, not rendered: the sampler carries them in both cases
+        let mut sampler = SamplerState { polarity: clip.polarity, swap_stereo: clip.swap_stereo, ..Default::default() };
         let Some((rclip, audio, rate)) = render else {
             let audio = c.sources.variant(src.id, false, false).ok_or(err("the clip's audio is not loaded"))?;
             let rate = clip.rendered_rate();

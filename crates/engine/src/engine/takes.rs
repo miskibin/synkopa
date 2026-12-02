@@ -441,6 +441,8 @@ impl Engine {
             insert: None,
             root: crate::model::CLIP_ROOT,
             warp: Vec::new(),
+            polarity: false,
+            swap_stereo: false,
         };
         if let Err(e) = self.apply_locked(c, &[Op::PutPattern { pattern }, Op::PutClips { clips: vec![clip] }], false, None, None) {
             log::error!("could not place the MIDI take: {e}");

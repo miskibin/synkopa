@@ -375,6 +375,9 @@ export interface Clip {
   /** Audio clips: warp markers pinning source moments to stretched-audio positions, sorted by `at`
    *  (see `WarpPoint`). Absent = the plain `stretch` mapping. */
   warp?: WarpPoint[];
+  /** Audio clips: inverted polarity; left and right swapped (before the pan). Shared by every clip of the
+   *  sample, like `rev`; applied as the clip is mixed (absent = off). */
+  polarity?: boolean; swapStereo?: boolean;
 }
 /** One warp marker: the audio at `at` seconds of the clip's source plays at `to` seconds of the
  *  stretched clip audio. Between two markers the material stretches by their slope, so a marker

@@ -32,6 +32,9 @@ pub(crate) fn mix_audio_clip_at(
     out_l: &mut [f32],
     out_r: &mut [f32],
 ) {
+    // left and right swapped: the file's left is written to the right output, and each takes the
+    // pan gain of the side it lands on (the swap comes before the pan)
+    let (out_l, out_r) = if c.flip { (out_r, out_l) } else { (out_l, out_r) };
     let n = out_l.len().min(out_r.len());
     // samples of this block inside the clip: start <= beat < end (the same per-sample test
     // as always, so the edges land on the same samples)
@@ -47,12 +50,21 @@ pub(crate) fn mix_audio_clip_at(
         return;
     }
     let dur = (c.end - c.start) * spb;
-    let g = 10f32.powf(c.gain / 20.0);
-    let pans = |p: f32| (if p > 0.0 { 1.0 - p } else { 1.0 }, if p < 0.0 { 1.0 + p } else { 1.0 });
+    // an inverted polarity is a negative gain
+    let sign = if c.invert { -1.0 } else { 1.0 };
+    let g = sign * 10f32.powf(c.gain / 20.0);
+    let pans = |p: f32| {
+        let (l, r) = (if p > 0.0 { 1.0 - p } else { 1.0 }, if p < 0.0 { 1.0 + p } else { 1.0 });
+        if c.flip {
+            (r, l)
+        } else {
+            (l, r)
+        }
+    };
     let (pl, pr) = pans(c.pan);
     // an automated gain or pan glides from the previous block's value across this one
     let glide = c.gain0 != c.gain || c.pan0 != c.pan;
-    let (g0, (pl0, pr0)) = (10f32.powf(c.gain0 / 20.0), pans(c.pan0));
+    let (g0, (pl0, pr0)) = (sign * 10f32.powf(c.gain0 / 20.0), pans(c.pan0));
     let inv_n = 1.0 / n.max(1) as f32;
     let gain_at = |i: usize| if glide { g0 + (g - g0) * (i as f32 * inv_n) } else { g };
     let t_of = |i: usize| (b0 + i as f64 * bps - c.start) * spb;
@@ -264,6 +276,51 @@ mod tests {
         Arc::new(Audio::from_stereo(data, sr, 2))
     }
 
+    /// Polarity and the stereo swap, checked against the plain mix: an inverted clip is the
+    /// plain one negated; a swapped clip is the plain one panned the other way, with its sides
+    /// exchanged (so the swap comes before the pan). With fades, and with a pan gliding.
+    #[test]
+    fn polarity_negates_and_the_stereo_swap_comes_before_the_pan() {
+        let a = audio(48000, 1.0);
+        let spb = 0.5;
+        let bps = 1.0 / (48000.0 * spb);
+        for (pan0, pan) in [(0.4f32, 0.4f32), (-0.2, 0.6)] {
+            let clip = |pan0: f32, pan: f32, invert: bool, flip: bool| ClipRt {
+                id: 1,
+                track: 0,
+                start: 0.5,
+                end: 0.52,
+                offset: 0.1,
+                rate: 1.0,
+                gain: -3.0,
+                pan,
+                fade_in: 0.002,
+                fade_out: 0.002,
+                insert: None,
+                src: ClipSrc::Audio(a.clone()),
+                gain0: -3.0,
+                pan0,
+                invert,
+                flip,
+                swap: None,
+            };
+            let run = |c: &ClipRt| {
+                let (mut l, mut r) = (vec![0f32; 1024], vec![0f32; 1024]);
+                mix_audio_clip(c, &a, 0.5, bps, spb, (c.offset + 0.5 - c.start) * spb, &mut l, &mut r);
+                (l, r)
+            };
+            let (l, r) = run(&clip(pan0, pan, false, false));
+            assert!(l.iter().any(|x| x.abs() > 1e-3) && l.iter().zip(&r).any(|(x, y)| (x - y).abs() > 1e-3), "a stereo signal");
+            let (il, ir) = run(&clip(pan0, pan, true, false));
+            let (ml, mr) = run(&clip(-pan0, -pan, false, false));
+            let (fl, fr) = run(&clip(pan0, pan, false, true));
+            for i in 0..1024 {
+                assert!((il[i] + l[i]).abs() < 1e-6 && (ir[i] + r[i]).abs() < 1e-6, "inverted at {i}");
+                assert!((fl[i] - mr[i]).abs() < 1e-6 && (fr[i] - ml[i]).abs() < 1e-6, "swapped at {i}");
+            }
+        }
+    }
+
     #[test]
     fn an_automated_gain_glides_across_the_block() {
         let a = audio(48000, 1.0);
@@ -284,6 +341,8 @@ mod tests {
             src: ClipSrc::Audio(a.clone()),
             gain0: -24.0,
             pan0: 0.0,
+            invert: false,
+            flip: false,
             swap: None,
         };
         let (mut l, mut r) = (vec![0f32; 512], vec![0f32; 512]);
@@ -340,6 +399,8 @@ mod tests {
                     src: ClipSrc::Audio(a.clone()),
                     gain0: 0.0,
                     pan0: 0.0,
+                    invert: false,
+                    flip: false,
                     swap: None,
                 };
                 (c.gain0, c.pan0) = (c.gain, c.pan);
@@ -390,6 +451,8 @@ mod tests {
                 src: ClipSrc::Audio(a.clone()),
                 gain0: -3.0,
                 pan0: 0.2,
+                invert: false,
+                flip: false,
                 swap: None,
             };
             let (mut l, mut r) = (vec![0f32; 512], vec![0f32; 512]);

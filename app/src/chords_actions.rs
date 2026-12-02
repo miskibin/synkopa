@@ -231,6 +231,8 @@ pub fn put_pattern_under_clip(e: &Engine, plan: &PatternPlan, if_revision: Optio
                 ops.push(Op::PutClips {
                     clips: vec![Clip {
                         warp: Vec::new(),
+                        polarity: false,
+                        swap_stereo: false,
                         id: pclip,
                         track,
                         start,

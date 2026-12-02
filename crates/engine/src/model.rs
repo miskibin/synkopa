@@ -1843,6 +1843,13 @@ pub struct Clip {
     /// sorted by `at` (see [`WarpPoint`]). Empty = the plain `stretch` mapping.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warp: Vec<WarpPoint>,
+    /// Audio clips: inverted polarity (the sampler's `polarity`), shared by every clip of the
+    /// sample like `rev`. Applied when the clip is mixed, so it holds for stretched audio too.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub polarity: bool,
+    /// Audio clips: left and right swapped (the sampler's `swap_stereo`), before the clip's pan.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub swap_stereo: bool,
 }
 
 /// Default `Clip::root`: C5 (MIDI 60), like a new sampler channel.
