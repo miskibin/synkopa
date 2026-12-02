@@ -71,6 +71,14 @@ describe('Knob', () => {
     try {
       fireEvent.pointerDown(k.dial, { button: 0, clientY: 300 });
       expect(request).toHaveBeenCalledOnce();
+      // the move that enters the lock carries the cursor warp (WebView2): ignored
+      fireEvent.pointerMove(window, { clientY: 300, movementY: 400 });
+      expect(k.onChange).not.toHaveBeenCalled();
+      // a glitch spike mid-drag is ignored too
+      fireEvent.pointerMove(window, { clientY: 300, movementY: -300 });
+      expect(k.onChange).not.toHaveBeenCalled();
+      fireEvent.pointerMove(window, { clientY: 300, movementY: -3 });
+      expect(k.onChange).toHaveBeenLastCalledWith(expect.closeTo(0.5 + 3 / 150, 6));
       // locked: clientY stands still, the movement is what counts (no screen edge to run into)
       for (let i = 0; i < 3; i++) fireEvent.pointerMove(window, { clientY: 300, movementY: -50 });
       expect(k.onChange).toHaveBeenLastCalledWith(1);
