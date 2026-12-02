@@ -4,6 +4,42 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## 0.9.42 — 2026-12-02
+
+### Added
+
+- **Channel settings like FL Studio, for every channel.** Every channel window, and a plugin's
+  own window, has one header with the channel's light (click = mute, right-click = solo), **PAN**,
+  **VOL** and the mixer box. The **gear** in a plugin's window switches to Synkopa's settings in
+  the same place; **Plugin** switches back.
+- **Functions for every channel, plugins included:** a key range, **One note at a time** with
+  **Glide**, an **Arpeggiator** (up, down, up-down, random), **Repeat notes** (echo), **Swing**
+  and **Stops other sounds**. Quick setups: Slide bass, Arp up, Echo 1/8, Shuffle. They work in
+  song and pattern playback, in export and on notes you play live.
+- **A deeper Sampler.** Quick fixes over the waveform (Trim silence, No clicks, Make it loud,
+  Fit to 1 bar), **Once / Loop while held / Back and forth**, a **Length** in beats or bars with
+  **Keep its pitch**, and a **Shape** page with Volume, Filter, Pitch and Pan rows, each with its
+  own envelope (**Move**) and tempo-synced LFO (**Wobble**), plus quick sounds such as Pluck,
+  Swell, Vibrato and Wobble. The **Slice** page cuts at hits, beats or equal parts, with a pad
+  per slice.
+- **Automate plugin instruments.** Right-click a parameter of Serum, Vital or any VST3
+  instrument in its parameter list → **Automate on the playlist** or **Learn MIDI CC…**, as for
+  plugin effects.
+- **Automate the Channel Rack's volume and pan knobs and the mixer's stereo width** from their
+  right-click menu, with MIDI learn too.
+
+### Changed
+
+- **Sharp waveforms everywhere.** The Playlist, the Browser's Audio tab and the Sampler's slice
+  view draw audio at full screen resolution, with detail from the actual samples when you zoom
+  in, instead of a blocky outline.
+- **Plugin icons:** a circle is an instrument and a square an effect, the same in every list,
+  menu and the mixer.
+- **The gear in an effect plugin's window** opens its parameter list in place of the plugin's
+  window, which used to cover it; **Show plugin window** brings the plugin back.
+- **The mixer box shows only the insert number** (M for the Master) everywhere, including the
+  Playlist track header.
+
 ## 0.9.41 — 2026-12-01
 
 ### Added
