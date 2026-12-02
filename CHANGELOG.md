@@ -4,6 +4,14 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## 0.9.43 — 2026-12-02
+
+### Fixed
+
+- **Updates no longer fail when the connection drops.** If the download of a new version is
+  interrupted, Synkopa waits a moment and continues where it stopped, and **Try again**
+  continues too instead of starting over.
+
 ## 0.9.42 — 2026-12-02
 
 ### Added
