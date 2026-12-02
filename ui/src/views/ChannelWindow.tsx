@@ -147,7 +147,7 @@ function Body(props: { w: Win; c: Channel }) {
         <div class="winstrip"><ChannelHeadStrip channel={c} insert={
           <InsertPicker value={c().insert} nullLabel={t('b.cw.likeClipTrack')} ops={id => [chanOp(live(), { insert: id })]} label={t('b.pe.mixCh')} free={{ name: c().name, color: c().color }}
             wheelKey={'cwroute' + props.c.id} title={t('b.cw.mixerTip')} />} /></div>
-        {/* the keyboard under the instrument, for every instrument window (a tall synth on a small screen wants the room) */}
+        {/* the keyboard under the instrument, off until asked for, for every instrument window (a tall synth wants the room) */}
         <button class={['iconbtn cwkeys', { on: prefs().chanKeys }]} data-chan-keys aria-pressed={prefs().chanKeys ? 'true' : 'false'} aria-label={t('b.cw.keys')} title={t('b.cw.keysTip')}
           onClick={() => { const on = !prefs().chanKeys; setPref('chanKeys', on); say(t(on ? 'b.cw.keysOn' : 'b.cw.keysOff')); }}>
           <svg width="16" height="13" viewBox="0 0 16 13" aria-hidden="true"><rect x="1" y="1" width="14" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3" /><path d="M5.7 7.5V12M10.3 7.5V12" stroke="currentColor" stroke-width="1.1" /><path d="M4.4 1h2.6v6.5H4.4zM9 1h2.6v6.5H9z" fill="currentColor" /></svg>

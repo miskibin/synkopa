@@ -47,7 +47,7 @@ export interface Prefs {
    *  coloured after the channel */
   routeFreeInsert: boolean;
   /** the keyboard at the bottom of an instrument's window (the Synth, Synkopa Instruments, a Music Box, a
-   *  plugin's settings): the piano button in its title bar hides it for every such window */
+   *  plugin's settings): hidden until the piano button in its title bar shows it, for every such window */
   chanKeys: boolean;
   /** third-party plugins drawn as a glyph of their category, or as their initials */
   pluginIcons: 'glyph' | 'letters';
@@ -57,7 +57,7 @@ export interface Prefs {
 export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.25, 1.5] as const;
 
 const KEY = 'wave.prefs';
-const DEFAULTS: Prefs = { lang: 'en', uiScale: 1, clipIcons: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackSpacing: 'normal', rackAutoH: true, mixAssistant: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: true, pluginIcons: 'glyph' };
+const DEFAULTS: Prefs = { lang: 'en', uiScale: 1, clipIcons: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackSpacing: 'normal', rackAutoH: true, mixAssistant: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph' };
 
 function load(): Prefs {
   try { const v = JSON.parse(localStorage.getItem(KEY) ?? '{}'); return { ...DEFAULTS, ...v, lang: v.lang === 'pl' ? 'pl' : 'en', uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph' }; } catch { return { ...DEFAULTS }; }

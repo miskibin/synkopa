@@ -88,13 +88,18 @@ describe('Functions', () => {
 });
 
 describe('the keyboard of an instrument window', () => {
-  it('a synth has one; the piano button in the title bar hides and shows it', async () => {
+  it('a synth has one, hidden at first; the piano button in the title bar shows and hides it', async () => {
     const cw = await import('./ChannelWindow');
-    const { prefs, setPref } = await import('../state/prefs');
-    setPref('chanKeys', true);
+    const { prefs, resetPrefs } = await import('../state/prefs');
+    resetPrefs();
     cw.toggleChannelWindow(synth().id, true); settle();
     const win = document.querySelector('.chanwin')!;
     const btn = () => win.querySelector<HTMLElement>('.winhd [data-chan-keys]')!;
+    // hidden until asked for
+    expect(win.querySelector('.pkeys')).toBeNull();
+    expect(btn().getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(btn()); settle();
+    expect(prefs().chanKeys).toBe(true);
     expect(win.querySelector('.pkeys')).not.toBeNull();
     expect(btn().getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(btn()); settle();
