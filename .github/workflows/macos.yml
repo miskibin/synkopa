@@ -43,6 +43,22 @@ jobs:
           plutil -insert CFBundlePackageType -string BNDL "$contents/Info.plist"
           codesign --force --sign - "$WAVE_VST3_TEST_BUNDLE"
           cargo test --locked -p wave-vst3 -- --nocapture
+      - name: Render a MIDI note with the released Dexed VST3
+        shell: bash
+        run: |
+          scratch="$RUNNER_TEMP/dexed"
+          mkdir -p "$scratch"
+          curl --fail --location --retry 3 https://github.com/asb2m10/dexed/releases/download/v1.1.1/Dexed-1.1.1-macOS.zip -o "$scratch/Dexed.zip"
+          (cd "$scratch" && echo 'd65ec1deea4172dc993aa60e5a96e439702be19e18b72050c4a2243bc7e1fba6  Dexed.zip' | shasum -a 256 -c -)
+          ditto -x -k "$scratch/Dexed.zip" "$scratch"
+          cargo run --locked -p wave-vst3 --example instrument_probe -- "$scratch/Dexed.vst3" 60 "$scratch/Dexed.wav" | tee "$scratch/levels"
+          # The probe measures stereo audio before MIDI, during the held note and after release.
+          awk '/^before the note:/ { quiet = $4 } /^held note:/ { if ($3 > -65 && $3 > quiet + 12) sounded = 1 } END { exit !sounded }' "$scratch/levels"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-vst3-dexed-render
+          path: ${{ runner.temp }}/dexed/Dexed.wav
+          if-no-files-found: error
       - name: Compile everything (all errors at once)
         run: cargo check --workspace --all-targets --keep-going
       - uses: pnpm/action-setup@v4

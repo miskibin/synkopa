@@ -61,3 +61,21 @@ impl LibraryHandle {
         (!ptr.is_null()).then(|| std::mem::transmute_copy(&ptr))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scan_fingerprints_the_executable_named_by_the_bundle() {
+        let root = crate::module::scratch_dir("mac-fingerprint");
+        let contents = root.join("Renamed.vst3/Contents");
+        std::fs::create_dir_all(contents.join("MacOS")).unwrap();
+        let executable = contents.join("MacOS/WAVE Demo Synth");
+        std::fs::write(&executable, b"fingerprint without loading code").unwrap();
+        std::fs::write(contents.join("Info.plist"), include_bytes!("../../demo-synth/Info.plist")).unwrap();
+        let resolved = resolve_binary(&root.join("Renamed.vst3")).unwrap();
+        assert_eq!(resolved.canonicalize().unwrap(), executable.canonicalize().unwrap());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
