@@ -19,6 +19,7 @@
     "core:window:allow-is-fullscreen",
     "core:window:allow-internal-toggle-maximize",
     "core:window:allow-destroy",
+    "core:window:allow-set-cursor-position",
     "core:webview:allow-set-webview-zoom",
     "mcp-bridge:default"
   ]

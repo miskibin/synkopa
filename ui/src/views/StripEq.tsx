@@ -12,7 +12,7 @@ import { autoDisplay, autoTweak, autoWheel, captureArmed, isAutomated, isOverrid
 import { commit } from '../state/edit';
 import { S } from '../state/store';
 import { openMenu, say } from '../state/ui';
-import { track } from '../ui/drag';
+import { lockDrag } from '../ui/drag';
 import { MiniKnob } from '../ui/Knob';
 import { prefs, setPref } from '../state/prefs';
 import { useSize } from './patternShared';
@@ -202,16 +202,19 @@ function EqGraph(props: { m: Insert; h: number }) {
     const tf = autoTweak(target(props.m.id, h.f), undoName(h), () => { const op = set(patch); return op ? [op] : null; });
     const gp = h.g;
     const tg = gp ? (armed ? autoTweak(target(props.m.id, gp), undoName(h), () => null) : (noteManualTweak(target(props.m.id, gp)), null)) : null;
-    let x = e.clientX, y = e.clientY, dx = 0, dy = 0;
+    let dx = 0, dy = 0;
     dragging = true; setHot(h.id);
-    track(ev => {
-      const k = ev.shiftKey ? 0.2 : 1;
-      dx += (ev.clientX - x) * k; dy += (ev.clientY - y) * k; x = ev.clientX; y = ev.clientY;
+    // the pointer is hidden and held for the drag (a fine drag would leave the point behind), then put back on the point
+    lockDrag(e, e.currentTarget as Element, (mx, my) => {
+      dx += mx; dy += my;
       patch = moved(h, f0, g0, dx, dy);
       tf.move(eqNorm(h.f, patch[h.f]!));
       if (tg && gp) tg.move(eqNorm(gp, patch[gp]!));
       say(props.m.name + ' · EQ ' + text(h));
-    }, () => { tf.end(); tg?.end(); dragging = false; setHot(null); }, 'grabbing');
+    }, () => { tf.end(); tg?.end(); dragging = false; setHot(null); }, {
+      cursor: 'grabbing',
+      land: () => { const r = el.getBoundingClientRect(), q = pos(h); return { x: r.left + q.x, y: r.top + q.y }; },
+    });
   };
   const key = (e: KeyboardEvent, h: Handle) => {
     const step = e.shiftKey ? 1 : 6;
@@ -250,20 +253,33 @@ function EqGraph(props: { m: Insert; h: number }) {
   );
 }
 
-/** Chain panel heights (px) from which the EQ shows its header, and its graph. */
+/** Chain panel heights (px) from which the EQ shows its header, and its graph, however long the chain is (its list then scrolls). */
 export const EQ_HEAD_H = 200, EQ_GRAPH_H = 410;
+/** Heights (px, styles.css) of the chain panel's header, one effect row (its margin included), the EQ's header, and the least graph with its padding. */
+const CHAIN_HD = 28, CHAIN_ROW = 36, EQ_HD = 29, EQ_GRAPH_MIN = 84 + 12;
+/**
+ * What of the EQ a chain panel `h` px tall shows under `fx` effects: its graph, its header alone,
+ * or nothing. A short panel still shows it while the effects and "+ Add effect" stay whole above
+ * it (a short chain leaves the room); from `EQ_HEAD_H` / `EQ_GRAPH_H` up it shows whatever the chain.
+ */
+export function eqRoom(h: number, fx: number): 'graph' | 'head' | 'none' {
+  if (h === 0) return 'graph';
+  const spare = h - CHAIN_HD - (fx + 1) * CHAIN_ROW - EQ_HD;
+  return h >= EQ_GRAPH_H || spare >= EQ_GRAPH_MIN ? 'graph' : h >= EQ_HEAD_H || spare >= 0 ? 'head' : 'none';
+}
 
 /** The EQ editor under the selected insert's effects: one tall graph; the light, the filters' slope and Flat in its header. */
-export function EqPanel(props: { m: Insert }) {
+export function EqPanel(props: { m: Insert; fxCount: number }) {
   const m = () => props.m;
   // the graph takes what the chain panel can spare: taller in the Mix view, shorter docked
   let el!: HTMLDivElement;
   const size = useSize(() => el?.parentElement ?? undefined);
-  const graphH = () => { const h = size().h; return h === 0 ? 150 : Math.round(Math.max(84, Math.min(260, h * 0.3))); };
+  // (in a short panel that shows it for a short chain: what the effects leave)
+  const graphH = () => { const h = size().h; if (h === 0) return 150; const spare = h - CHAIN_HD - (props.fxCount + 1) * CHAIN_ROW - EQ_HD - 12; return Math.round(Math.max(84, Math.min(260, h >= EQ_GRAPH_H ? h * 0.3 : Math.min(h * 0.3, spare)))); };
   const e = () => eqOf(m());
   // a short chain panel belongs to the effects: under `EQ_HEAD_H` the EQ leaves it, under
   // `EQ_GRAPH_H` it is its header alone (the light and the curve), with no graph to open
-  const room = () => { const h = size().h; return h === 0 || h >= EQ_GRAPH_H ? 'graph' : h >= EQ_HEAD_H ? 'head' : 'none'; };
+  const room = () => eqRoom(size().h, props.fxCount);
   const open = () => prefs().mixEqOpen && room() === 'graph';
   const toggle = () => { if (room() === 'graph') setPref('mixEqOpen', !open()); else say(tr('c.seq.noRoom')); };
   const setSlope = (s: FilterSlope) => { const op = eqOp(m().id, { slope: s }); if (op) commit([op], tr('c.seq.undoSlope')); };

@@ -12,8 +12,8 @@ select `site/docs` as the project root.
 
 - `overview.webp` is a desktop screenshot from the
   [Synkopa UX audit](https://github.com/miskibin/synkopa/pull/302) before the proposed changes.
-- `mixer.webp` shows the Mix view in browser development mode, Normal track width, with
-  strip EQs set through the mock backend.
+- `mixer.webp` shows the Mix view in browser development mode with the demo project, Normal
+  track width, **EQ on tracks** switched on and three strip EQs set on the graph.
 - `rack.webp` shows the first-song drum pattern entered through Synkopa’s Channel Rack
   in browser development mode at `aa7215f`.
 - `roll.webp` and `export.webp` show the actual Synkopa frontend with the built-in

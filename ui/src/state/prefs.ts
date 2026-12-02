@@ -58,6 +58,18 @@ export interface Prefs {
   mixStrip: MixStrip;
   /** the strip EQ's editor under the selected insert's effects is open */
   mixEqOpen: boolean;
+  /** what the Mixer's strips show (right-click the Mixer's title bar or a strip): the insert's
+   *  effects as rows (off: the rack beside the strips is the one place for them, and the faders
+   *  and meters take the room) */
+  mixFxRows: boolean;
+  /** the strip EQ on Normal and Wide strips (its curve; knobs too on Wide) */
+  mixStripEq: boolean;
+  /** the values under the pan and stereo knobs */
+  mixKnobVals: boolean;
+  /** the fader's dB readout at the foot of a strip */
+  mixDbFoot: boolean;
+  /** the routing cables, send dots and "M" buttons of the maximized Mixer */
+  mixRouting: boolean;
   /** third-party plugins drawn as a glyph of their category, or as their initials */
   pluginIcons: 'glyph' | 'letters';
 }
@@ -69,7 +81,7 @@ export const MIX_STRIPS: MixStrip[] = ['compact', 'normal', 'wide'];
 export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.25, 1.5] as const;
 
 const KEY = 'wave.prefs';
-const DEFAULTS: Prefs = { lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackSpacing: 'normal', rackAutoH: true, mixAssistant: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: true };
+const DEFAULTS: Prefs = { lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackSpacing: 'normal', rackAutoH: true, mixAssistant: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true };
 
 function load(): Prefs {
   try { const v = JSON.parse(localStorage.getItem(KEY) ?? '{}'); return { ...DEFAULTS, ...v, lang: v.lang === 'pl' ? 'pl' : 'en', uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph', mixStrip: MIX_STRIPS.includes(v.mixStrip) ? v.mixStrip : 'normal' }; } catch { return { ...DEFAULTS }; }

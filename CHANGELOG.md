@@ -30,6 +30,19 @@ shown in the app after an update and is published as the release notes (see
   a beat (was 1/64), notes in the Piano roll too (was 1/128). The shortest clip a trim leaves
   is half as long.
 - **Slice has a scissors icon**, as has Chop in the Piano roll's Tools menu.
+- **The pointer stays on the control while you drag it**, as in FL Studio. It hides while you
+  drag a mixer fader, an EQ point or EQ fader, a send level or a number field, also with Ctrl or
+  Shift for fine steps, and comes back on the control when you let go. Knobs already did this.
+- **Mixer meters: left and right sit together in one thin frame**, the same width on every
+  track and a little wider. The dB numbers moved from the fader to the meter, where they show
+  the level: always on the Master, on other tracks under the pointer.
+- **Choose what the mixer tracks show.** Right-click the Mixer's title bar, or a track →
+  **Mixer layout**: effects on tracks (off: effects only in the list beside the tracks, and the
+  faders and meters use the whole height), EQ on tracks, pan and stereo values, volume in dB,
+  and the maximized Mixer's routing cables.
+- **The track EQ starts folded and off the tracks.** Click its header under the effect list to
+  open it; switch **EQ on tracks** on for the curve on every track. It also stays under a short
+  effect list in a lower Mixer instead of disappearing early.
 - **Strum keeps the chord's end.** Delayed notes now get shorter instead of ending later
   (FL Studio's Preserve end), so a strummed chord no longer runs into the next one. Untick
   **Keep note ends** in Tools → Strum for the old behaviour.
@@ -41,6 +54,9 @@ shown in the app after an update and is published as the release notes (see
 
 - **The root-note knob of a plugin or Music Box window sits in the title bar** with pan and
   volume. It was a larger knob that hung below the bar.
+- **Linux: knobs are dragged with a visible pointer.** Dragging a knob could freeze the app on
+  Linux. Hiding and holding the pointer is the suspected cause, so it is off there for now: the
+  pointer shows and moves with the drag.
 
 ## 0.9.45 — 2026-12-02
 

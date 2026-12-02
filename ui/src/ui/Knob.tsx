@@ -3,7 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { createSignal } from '../lib/reactive';
 import { clamp } from '../lib/format';
 import { t } from '../lib/i18n';
-import { dblCheck, fineMul, KNOB_TRAVEL, knobDblPress, knobDrag, track } from './drag';
+import { KNOB_TRAVEL, knobDblPress, knobDrag, lockDrag } from './drag';
 
 export interface KnobProps {
   /** Normalised position 0..1. */
@@ -170,14 +170,15 @@ export function NumField(p: {
     if (e.button === 2) { e.preventDefault(); e.stopPropagation(); p.onMenu?.(e.clientX, e.clientY); return; }
     if (e.button !== 0 || edit()) return;
     e.preventDefault(); e.stopPropagation();
-    if (dblCheck('nf' + p.label)) { begin(); return; }
-    const v0 = p.value(), sy = e.clientY, sx = e.clientX;
-    let started = false;
-    track(ev => {
-      const d = ((ev.clientX - sx) + (sy - ev.clientY)) * fineMul(ev);
+    if (knobDblPress('nf' + p.label)) { begin(); return; }
+    const v0 = p.value();
+    let started = false, d = 0;
+    // as a knob: the pointer is hidden and held where it pressed
+    lockDrag(e, box, (dx, dy) => {
+      d += dx - dy;
       if (!started) { if (Math.abs(d) < 2) return; started = true; p.apply(v0, 'begin'); }
       p.apply(p.drag(v0, d), 'move');
-    }, () => { if (started) p.apply(p.value(), 'end'); }, 'ns-resize');
+    }, () => { if (started) p.apply(p.value(), 'end'); }, { key: 'nf' + p.label });
   };
   const wheel = (e: WheelEvent) => {
     if (p.disabled?.()) return;
