@@ -100,3 +100,55 @@ describe('the Length menu', () => {
     A.closeEditor(); settle();
   });
 });
+
+describe('the Quick buttons of a clip', () => {
+  const quick = (text: string) => [...document.querySelectorAll('.smpwin .smpquick .shq')].find(e => e.textContent === text) as HTMLElement;
+  const put = async (patch: Record<string, unknown>) => {
+    edit.commit([{ op: 'putClips', clips: [{ ...store.plain(audioClip()), ...patch }] }], 'test'); settle();
+    await syncEngine(mock, store, edit);
+  };
+
+  it('No clicks is a toggle: a second click takes the fades off again', async () => {
+    await put({ fadeIn: 0, fadeOut: 0 });
+    A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
+    fireEvent.click(quick('No clicks')); settle();
+    await syncEngine(mock, store, edit);
+    expect(audioClip().fadeIn).toBeGreaterThan(0);
+    expect(audioClip().fadeOut).toBeGreaterThan(0);
+    expect(quick('No clicks').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(quick('No clicks')); settle();
+    await syncEngine(mock, store, edit);
+    expect(audioClip().fadeIn).toBe(0);
+    expect(audioClip().fadeOut).toBe(0);
+    expect(quick('No clicks').getAttribute('aria-pressed')).toBe('false');
+    A.closeEditor(); settle();
+  });
+
+  it('Fit to 1 bar fits, a second click gives the clip its own length back', async () => {
+    await put({ stretch: 1, offset: 0, len: 2, warp: undefined });
+    A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
+    expect(quick('Fit to 1 bar').getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(quick('Fit to 1 bar')); settle();
+    await syncEngine(mock, store, edit);
+    expect(audioClip().len).toBeCloseTo(4, 6);
+    expect(audioClip().stretch).toBeCloseTo(2, 6);
+    fireEvent.click(quick('Fit to 1 bar')); settle();
+    await syncEngine(mock, store, edit);
+    expect(audioClip().len).toBeCloseTo(2, 6);
+    expect(audioClip().stretch ?? 1).toBeCloseTo(1, 6);
+    A.closeEditor(); settle();
+  });
+
+  it('Fit to 1 bar says why a clip too short to stretch that far cannot be fitted', async () => {
+    await put({ stretch: 1, offset: 0, len: 0.25, warp: undefined });
+    A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
+    const btn = quick('Fit to 1 bar');
+    expect(btn.getAttribute('aria-disabled')).toBe('true');
+    expect(btn.title).toContain('¼×–4×');
+    fireEvent.click(btn); settle();
+    await syncEngine(mock, store, edit);
+    expect(audioClip().len).toBeCloseTo(0.25, 6);
+    expect(ui.U.readout).toContain('¼×–4×');
+    A.closeEditor(); settle();
+  });
+});

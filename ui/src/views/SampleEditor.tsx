@@ -26,7 +26,7 @@ import { Knob, type KnobSize } from '../ui/Knob';
 import { PianoKeys, type KeyPlayer } from '../ui/PianoKeys';
 import { noteName } from '../lib/pitch';
 import { rgba, T, theme } from '../ui/theme';
-import { chanHeardInsert, ChannelHeadStrip } from './ChannelWindow';
+import { chanHeardInsert, ChannelHeadStrip, FuncGear } from './ChannelWindow';
 import { outerZ } from '../state/winOrder';
 import { moveWindow } from './FxWindow';
 import { PitchCorrectButton } from './PitchCorrectButton';
@@ -140,13 +140,14 @@ function EditorFrame(props: {
         <span class="sub ell">{props.description}</span>
         <div style={{ flex: 1 }} />
         <div class="winstrip">{props.head}</div>
+        <Show when={props.functions}>{fn => <FuncGear open={() => page() === 'func'} active={() => fn().on()} toggle={() => setPage(page() === 'func' ? 'sample' : 'func')} />}</Show>
         <button class="iconbtn" aria-label={t('b.cw.previewTitle')} title={t('b.cw.previewTitle')} onClick={() => (props.channelId == null && U.previewing ? void be().previewStop() : props.wave.preview())}
           disabled={!props.wave.source()}>{props.channelId == null && U.previewing ? '■' : '▶'}</button>
         <button class="closebtn" aria-label={t('d.smp.close')} title={t('d.smp.close')} onClick={A.closeEditor}>×</button>
       </div>
       {/* the body behind an error boundary: a failure shows in the window, whose title bar still moves and closes it */}
       <PanelBoundary name={t('d.ui.pn.sample')}>
-      <Show when={props.envelope}>{env => (
+      <Show when={page() !== 'func' && props.envelope}>{env => (
         <div class="seg smptabs" role="tablist" aria-label={t('b.sm.tabs')}>
           <button role="tab" aria-selected={page() === 'sample' ? 'true' : 'false'} class={{ on: page() === 'sample' }} onClick={() => setPage('sample')}>{t('b.sm.tabSample')}</button>
           <button role="tab" aria-selected={page() === 'env' ? 'true' : 'false'} class={{ on: page() === 'env' }} onClick={() => setPage('env')}
@@ -157,12 +158,6 @@ function EditorFrame(props: {
             <button role="tab" aria-selected={page() === 'slice' ? 'true' : 'false'} class={{ on: page() === 'slice' }} onClick={() => setPage('slice')}
               title={t(sl().on() ? 'd.sl.tabOn' : 'd.sl.tabOff')}>
               {t('d.sl.tab')}<i class={['envdot', { lit: sl().on() }]} />
-            </button>
-          )}</Show>
-          <Show when={props.functions}>{fn => (
-            <button role="tab" aria-selected={page() === 'func' ? 'true' : 'false'} class={{ on: page() === 'func' }} onClick={() => setPage('func')}
-              title={t(fn().on() ? 'b.fn.tabOn' : 'b.fn.tabOff')}>
-              {t('b.fn.tab')}<i class={['envdot', { lit: fn().on() }]} />
             </button>
           )}</Show>
         </div>
@@ -390,8 +385,11 @@ const PLAY_TILES: { mode: number; label: TranslationKey; tip: TranslationKey; pa
   { mode: 2, label: 'b.sm.pingPong', tip: 'b.sm.pingPongTip', path: 'M4 11h28M8 7l-4 4 4 4M28 7l4 4-4 4' },
 ];
 /** A quick fix over the waveform: one click does it (lit while it holds, for a toggle). */
-function QuickBtn(props: { label: TranslationKey; tip: TranslationKey; act: () => void; on?: () => boolean }) {
-  return <button class={['shq', { on: !!props.on?.() }]} title={t(props.tip)} aria-pressed={props.on ? (props.on() ? 'true' : 'false') : undefined} onClick={props.act}>{t(props.label)}</button>;
+function QuickBtn(props: { label: TranslationKey; tip: TranslationKey; act: () => void; on?: () => boolean; why?: () => string | null }) {
+  // `why` is the reason it cannot be done now: the button dims, and a hover or a click says it
+  const why = () => props.why?.() || null;
+  return <button class={['shq', { on: !!props.on?.(), dis: !!why() }]} title={why() ?? t(props.tip)} aria-disabled={why() ? 'true' : undefined}
+    aria-pressed={props.on ? (props.on() ? 'true' : 'false') : undefined} onClick={() => { const w = why(); if (w) say(w); else props.act(); }}>{t(props.label)}</button>;
 }
 /** A labelled checkbox in the app's style. */
 function Check(props: { on: () => boolean; label: TranslationKey; tip?: TranslationKey; disabled?: () => boolean; set: (on: boolean) => void }) {
@@ -469,9 +467,14 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
   /** The menu's length the clip plays now, if it is one of them. */
   const fitted = () => LENGTHS.find(b => Math.abs(c().len - b) < 1e-6);
   const fit = (b: number) => {
-    const n = fitClip(plain(c()), b, src()?.dur ?? 0); if (!n) return;
+    const n = fitClip(plain(c()), b, src()?.dur ?? 0); if (!n) { say(t('d.smp.fit.no', { len: fitLabel(b) })); return; }
     commit([{ op: 'putClips', clips: [n] }], t('d.smp.fit.op'));
     say(t('d.smp.fit.say', { len: fitLabel(b), k: (n.stretch ?? 1).toFixed(2) }) + (n.resample ? '' : t('d.smp.fit.keep')));
+  };
+  /** Back to the speed it was recorded at (the fit undone): the same audio, unstretched. */
+  const unfit = () => {
+    const n = fitClip(plain(c()), c().len / (c().stretch ?? 1), src()?.dur ?? 0); if (!n) return;
+    commit([{ op: 'putClips', clips: [n] }], t('d.smp.fit.op')); say(t('b.q.barOffSay'));
   };
 
   return <EditorFrame name={src().name} description={t('d.smp.kind', { track: S.project.tracks[c().track]?.name ?? '' }) + (siblings().length > 1 ? ' · ' + t('d.smp.shared', { n: siblings().length }) : '')} insert={() => insert() ?? 0}
@@ -521,10 +524,15 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
         commit([{ op: 'putClips', clips: [next] }], t('b.q.trim')); say(t('b.q.trimSay'));
       }} />
       <QuickBtn label="b.q.noClicks" tip="b.q.noClicksTip" on={() => c().fadeIn > 0 && c().fadeOut > 0}
-        act={() => { commit([put({ fadeIn: Math.max(c().fadeIn, 0.004), fadeOut: Math.max(c().fadeOut, 0.015) })], t('b.q.noClicks')); say(t('b.q.noClicksSay')); }} />
+        act={() => {
+          const on = !(c().fadeIn > 0 && c().fadeOut > 0);
+          commit([put(on ? { fadeIn: Math.max(c().fadeIn, 0.004), fadeOut: Math.max(c().fadeOut, 0.015) } : { fadeIn: 0, fadeOut: 0 })], t('b.q.noClicks'));
+          say(t(on ? 'b.q.noClicksSay' : 'b.q.noClicksOffSay'));
+        }} />
       <QuickBtn label="b.q.loud" tip="b.q.loudTip" on={() => c().norm}
         act={() => { const on = !c().norm; commit([put({ norm: on })], t('b.sm.norm')); say(t(on ? 'd.smp.norm.on' : 'd.smp.norm.off')); }} />
-      <QuickBtn label="b.q.bar" tip="b.q.barTip" on={() => fitted() === 4} act={() => fit(4)} />
+      <QuickBtn label="b.q.bar" tip="b.q.barTip" on={() => fitted() === 4} act={() => (fitted() === 4 ? unfit() : fit(4))}
+        why={() => fitted() === 4 || fitClip(plain(c()), 4, src()?.dur ?? 0) ? null : t('d.smp.fit.no', { len: fitLabel(4) })} />
     </>}
     keys={{
       player: { play: (key, vel, on) => { if (!on) return undefined; setU('previewPath', null); return be().previewClipKey({ clipId: c().id, key, vel }); } },
@@ -673,7 +681,10 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
         set({ start: Math.round(sp[0] * 1000) / 1000, end: Math.round(sp[1] * 1000) / 1000 }, 'b.q.trim', t('b.q.trimSay'));
       }} />
       <QuickBtn label="b.q.noClicks" tip="b.q.noClicksTip" on={() => (s().fadeInMs ?? 0) > 0 && (s().fadeOutMs ?? 0) > 0}
-        act={() => set({ fadeInMs: Math.max(s().fadeInMs ?? 0, 4), fadeOutMs: Math.max(s().fadeOutMs ?? 0, 15) }, 'b.q.noClicks', t('b.q.noClicksSay'))} />
+        act={() => {
+          const on = !((s().fadeInMs ?? 0) > 0 && (s().fadeOutMs ?? 0) > 0);
+          set(on ? { fadeInMs: Math.max(s().fadeInMs ?? 0, 4), fadeOutMs: Math.max(s().fadeOutMs ?? 0, 15) } : { fadeInMs: 0, fadeOutMs: 0 }, 'b.q.noClicks', t(on ? 'b.q.noClicksSay' : 'b.q.noClicksOffSay'));
+        }} />
       <QuickBtn label="b.q.loud" tip="b.q.loudTip" on={() => s().norm}
         act={() => set({ norm: !s().norm }, 'b.sm.norm', t(s().norm ? 'b.sm.normOff' : 'b.sm.normOn'))} />
       <QuickBtn label="b.q.bar" tip="b.q.barTip" on={() => s().length === 4}

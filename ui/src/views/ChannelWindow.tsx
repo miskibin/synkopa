@@ -29,6 +29,7 @@ import { canShowPlugin, flipToPlugin } from '../state/pluginHeader';
 import { PanelBoundary, WindowBoundary } from '../ui/PanelBoundary';
 import { createSignal } from '../lib/reactive';
 import { FunctionsPage, funcActive, funcRange } from './ChannelFunc';
+import { ICONS } from '../ui/icons';
 
 /** The channel window's page: its instrument, or its Functions (FL's Miscellaneous settings). */
 const [chPage, setChPage] = createSignal<'inst' | 'func'>('inst');
@@ -40,6 +41,18 @@ export function chanHeardInsert(c: Channel): Id | null {
   const pats = new Set(S.project.patterns.filter(p => p.notes.some(n => n.ch === c.id)).map(p => p.id));
   const first = S.project.clips.filter(x => x.kind === 'pat' && pats.has(x.ref)).sort((a, b) => a.start - b.start)[0];
   return first ? S.project.tracks[first.track]?.insert ?? null : null;
+}
+
+/**
+ * The gear in a channel window's header (FL's wrench): the channel's Functions in the window's body, and
+ * the instrument again on a second click. A dot on it says something there changes how the notes play.
+ */
+export function FuncGear(props: { open: () => boolean; active: () => boolean; toggle: () => void }) {
+  return <button class={['iconbtn fngear', { on: props.open() }]} data-func-gear aria-pressed={props.open() ? 'true' : 'false'} aria-label={t('b.fn.tab')}
+    title={t(props.active() ? 'b.fn.tabOn' : 'b.fn.tabOff')} onClick={props.toggle}>
+    <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS.gear} fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+    <Show when={props.active()}><i class="fndot" /></Show>
+  </button>;
 }
 
 /** The channel window over the plugin / pattern windows (it is used last). */
@@ -117,7 +130,6 @@ function Body(props: { w: Win; c: Channel }) {
   const live = () => chanById(props.c.id)!;
   const setPos = (x: number, y: number) => setWin(v => v && { ...v, x, y });
   const plugin = () => { const x = c(); return x.kind === 'plugin' ? x.plugin : undefined; };
-  const kindLabel = () => t(c().kind === 'synth' ? 'b.cw.kSynth' : c().kind === 'hybrid' ? 'b.cw.kHybrid' : c().kind === 'plugin' ? 'b.cw.kPlugin' : c().kind === 'musicbox' ? 'b.cw.kMusicBox' : 'b.cw.kKeys');
   return (
     <div class="win chanwin" data-channel-window={c().id} style={{ left: props.w.x + 'px', top: props.w.y + 'px', width: props.w.w + 'px', 'max-height': `calc(100vh - ${props.w.y + 8}px)`, 'z-index': outerZ(props.w.z) }}
       ref={captureOn('pointerdown', chanFront)}>
@@ -130,6 +142,7 @@ function Body(props: { w: Win; c: Channel }) {
         <div class="winstrip"><ChannelHeadStrip channel={c} insert={
           <InsertPicker value={c().insert} nullLabel={t('b.cw.likeClipTrack')} ops={id => [chanOp(live(), { insert: id })]} label={t('b.pe.mixCh')} free={{ name: c().name, color: c().color }}
             wheelKey={'cwroute' + props.c.id} title={t('b.cw.mixerTip')} />} /></div>
+        <FuncGear open={() => chPage() === 'func'} active={() => funcActive(c())} toggle={() => setChPage(chPage() === 'func' ? 'inst' : 'func')} />
         <button class="iconbtn" title={t('b.cw.previewTitle')} onClick={() => audition(c().id, undefined, 0.9, true)}>▶</button>
         {/* the plugin's own window again, in this window's place (the reverse of its header's gear) */}
         <Show when={c().kind === 'plugin' && canShowPlugin(c().id)}>
@@ -139,12 +152,7 @@ function Body(props: { w: Win; c: Channel }) {
       </div>
       {/* the body behind an error boundary: a failure shows in the window, whose title bar still moves and closes it */}
       {/* on a screen too short for the whole window, the body scrolls under a title bar that stays put */}
-      {/* FL's channel settings tabs: what makes the sound, then what the channel does to its notes */}
-      <div class="seg smptabs" role="tablist" aria-label={t('b.sm.tabs')}>
-        <button role="tab" aria-selected={chPage() === 'inst' ? 'true' : 'false'} class={{ on: chPage() === 'inst' }} onClick={() => setChPage('inst')}>{kindLabel()}</button>
-        <button role="tab" aria-selected={chPage() === 'func' ? 'true' : 'false'} class={{ on: chPage() === 'func' }} onClick={() => setChPage('func')}
-          title={t(funcActive(c()) ? 'b.fn.tabOn' : 'b.fn.tabOff')}>{t('b.fn.tab')}<i class={['envdot', { lit: funcActive(c()) }]} /></button>
-      </div>
+      {/* the instrument fills the body; the header's gear swaps it for what the channel does to its notes (FL's wrench) */}
       <div class="chbody">
       <PanelBoundary name={t('d.ui.pn.chan')}>
         <Show when={chPage() === 'func'}><FunctionsPage channel={c} /></Show>

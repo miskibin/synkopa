@@ -59,7 +59,12 @@ describe('Functions', () => {
     const cw = await import('./ChannelWindow');
     cw.toggleChannelWindow(synth().id, true); settle();
     const win = document.querySelector('.chanwin')!;
-    fireEvent.click(byText(win, '.smptabs [role=tab]', 'Functions')); settle();
+    // no tabs: the instrument fills the window, the header's gear opens Functions
+    expect(win.querySelector('.smptabs')).toBeNull();
+    const gear = () => win.querySelector<HTMLElement>('.winhd [data-func-gear]')!;
+    expect(gear().querySelector('.fndot')).toBeNull();
+    fireEvent.click(gear()); settle();
+    expect(gear().getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(byText(win, '.fnpage .shq', 'Slide bass')); await sync();
     expect(synth().func?.mono).toBe(true);
     expect(synth().func?.glide).toBeGreaterThan(0);
@@ -67,13 +72,17 @@ describe('Functions', () => {
     expect(synth().func?.arp.mode).toBe(3);
     fireEvent.click(byText(win, '.fnpage .shq', 'Echo 1/8')); await sync();
     expect(synth().func?.echo.on).toBe(true);
-    // the tab's light says something changes how the notes play
-    expect(byText(win, '.smptabs [role=tab]', 'Functions').querySelector('.envdot.lit')).not.toBeNull();
+    // the gear's dot says something changes how the notes play
+    expect(gear().querySelector('.fndot')).not.toBeNull();
     // the quick setup again undoes it
     fireEvent.click(byText(win, '.fnpage .shq', 'Slide bass')); await sync();
     expect(synth().func?.mono).toBe(false);
     // an invalid range is refused like the engine refuses it
     await expect(mock.applyOps([{ op: 'putChannel', channel: { ...JSON.parse(JSON.stringify(synth())), func: { ...JSON.parse(JSON.stringify(synth().func)), keyLo: 90, keyHi: 10 } } }])).rejects.toThrow(/key range/);
+    // the gear again: the instrument is back
+    fireEvent.click(gear()); settle();
+    expect(gear().getAttribute('aria-pressed')).toBe('false');
+    expect(win.querySelector('.fnpage')).toBeNull();
     cw.closeChannelWindow(); settle();
   });
 });
@@ -83,7 +92,7 @@ describe('Functions wheel', () => {
     const cw = await import('./ChannelWindow');
     cw.toggleChannelWindow(synth().id, true); settle();
     const win = document.querySelector('.chanwin')!;
-    fireEvent.click(byText(win, '.smptabs [role=tab]', 'Functions')); settle();
+    fireEvent.click(win.querySelector<HTMLElement>('.winhd [data-func-gear]')!); settle();
     const before = JSON.stringify(synth().func ?? null);
     const dial = win.querySelector<HTMLElement>('.fnpage .dial')!;
     for (let i = 0; i < 5; i++) { fireEvent.wheel(dial, { deltaY: -100 }); settle(); }
@@ -114,6 +123,12 @@ describe('the sampler', () => {
   it('the Shape page: quick sounds set the lanes, a second click undoes them; the filter kinds', async () => {
     A.openSampleEditor({ kind: 'channel', id: sampler().id }); settle();
     const win = document.querySelector('.smpwin')!;
+    // Functions is the header's gear, not a tab; it takes the body and gives it back
+    expect(byText(win, '.smptabs [role=tab]', 'Functions')).toBeUndefined();
+    fireEvent.click(win.querySelector<HTMLElement>('.winhd [data-func-gear]')!); settle();
+    expect(win.querySelector('.fnpage')).not.toBeNull();
+    fireEvent.click(win.querySelector<HTMLElement>('.winhd [data-func-gear]')!); settle();
+    expect(win.querySelector('.fnpage')).toBeNull();
     fireEvent.click(byText(win, '.smptabs [role=tab]', 'Shape')); settle();
     fireEvent.click(byText(win, '.shq', 'Pluck')); await sync();
     expect(sampler().sampler.filterType).toBe(1);
