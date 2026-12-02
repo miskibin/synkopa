@@ -2454,6 +2454,11 @@ button.chip { color: var(--fg); }
 .smptile:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .smphint { flex: 1; min-width: 0; font: 11px var(--sans); color: var(--fg5); }
 .smpwin .smpfit { gap: 10px; }
+.smpwin .smpenvrow { gap: 14px; flex-wrap: nowrap; align-items: center; }
+.smpwin .smpenvrow .smptog { height: 24px; flex: none; }
+.smpwin .smpenvrow .tag9 { flex: none; }
+.smpwin .smpenvknobs { display: flex; align-items: center; gap: 12px; min-width: 0; flex-wrap: wrap; }
+.smpwin .smpenvrow.off .smpenvknobs { opacity: .5; }
 .smpwin .smpfit .sp { flex: 1; }
 .smpchk { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 4px; border: 0; background: transparent; color: var(--fg3); font: 500 11.5px var(--sans); cursor: pointer; }
 .smpchk i { width: 14px; height: 14px; border-radius: 3px; border: 1.5px solid var(--line3); display: grid; place-items: center; }

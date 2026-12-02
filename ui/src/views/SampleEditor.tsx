@@ -108,6 +108,9 @@ interface SampleRows {
   /** Between Keep its pitch and Fine: what one kind alone has there (a clip's Follow the song's tempo and render status). */
   lengthExtra?: JSX.Element;
   fine: JSX.Element;
+  /** The volume over time, as knobs (FL's envelope knobs): a clip's Attack and Release (its fades), a sampler's
+   *  note envelope. `on`: a sampler's envelope switch; absent where the knobs always apply (a clip). */
+  envelope: { knobs: JSX.Element; on?: () => boolean; toggle?: () => void };
 }
 
 function EditorFrame(props: {
@@ -241,6 +244,13 @@ function EditorFrame(props: {
           {props.rows.lengthExtra}
           <span class="sp" />
           {props.rows.fine}
+        </div>
+        <div class={['smprow smpenvrow', { off: props.rows.envelope.on?.() === false }]} data-envelope-row>
+          <Show when={props.rows.envelope.toggle} fallback={<span class="tag9">{t('b.sm.env')}</span>}>
+            <button class={['smptog', { on: !!props.rows.envelope.on?.() }]} aria-pressed={props.rows.envelope.on?.() ? 'true' : 'false'} title={t('b.sm.envTitle')}
+              onClick={() => props.rows.envelope.toggle!()}>{t('b.sm.env')}</button>
+          </Show>
+          <div class="smpenvknobs">{props.rows.envelope.knobs}</div>
         </div>
         {props.details}
       </>}>{props.envelope!.page()}</Show>
@@ -555,6 +565,14 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
       position={() => (v() - lo) / (hi - lo)} display={() => gain ? dbText(v()) : panText(v())} zero={gain ? undefined : -lo / (hi - lo)}
       defaultPosition={-lo / (hi - lo)} op={x => put({ [key]: lo + x * (hi - lo) })} target={target} color={() => src().color} arc={gain ? undefined : 'var(--pan)'} />;
   };
+  /** A clip's Attack and Release are its fades (the corner handles of the waveform), on the sampler's Attack scale. */
+  const fadeKnob = (key: 'fadeIn' | 'fadeOut') => {
+    const scale = STAGES.find(x => x.key === 'attack')!;
+    const limit = () => Math.max(0, c().len * spb() - c()[key === 'fadeIn' ? 'fadeOut' : 'fadeIn']);
+    return <SampleKnob size="hd" id={id + key} label={key === 'fadeIn' ? 'b.sm.attack' : 'b.sm.release'} title={key === 'fadeIn' ? 'b.sm.clipAttackTip' : 'b.sm.clipReleaseTip'}
+      position={() => scale.toT(Math.min(SAMPLER.attack.max, c()[key] * 1000))} display={() => msText(c()[key] * 1000)} defaultPosition={0}
+      op={v => ({ op: 'putClips', clips: [{ ...plain(c()), [key]: clamp(Math.round(scale.fromT(v)) / 1000, 0, limit()) }] })} />;
+  };
   const toggleMute = () => { const on = !c().muted; commit(muteOps([plain(c())], on), t(on ? 'a.pl.mute' : 'a.pl.unmute')); say(src().name + ' · ' + t(on ? 'b.pe.ledMuted' : 'b.pe.ledActive')); };
   /** The whole length nearest to what the clip plays unstretched: what Quick offers to fit it to. */
   const near = () => nearestFit(c().len / stretch(), TOTAL - c().start);
@@ -665,6 +683,7 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
       fine: <SampleKnob size="hd" id={id + 'fine'} label="d.smp.k.fine" title="d.smp.k.fineTip" position={() => (fine() + 100) / 200}
         display={() => pitchText(fine(), 'ct')} defaultPosition={0.5} zero={0.5}
         op={v => pitch(semi(), Math.round(v * 200 - 100))} menuTip="d.smp.noAutoPitch" />,
+      envelope: { knobs: <>{fadeKnob('fadeIn')}{fadeKnob('fadeOut')}</> },
     }}
     keys={{
       player: { play: (key, vel, on) => { if (!on) return undefined; setU('previewPath', null); return be().previewClipKey({ clipId: c().id, key, vel }); } },
@@ -755,6 +774,12 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
       ...LENGTHS.map(b => ({ t: 'item' as const, label: fitLabel(b), kbd: (b * 60 / bpm()).toFixed(2) + ' s', checked: s().length === b,
         act: () => set({ length: b }, 'd.smp.len', fitLabel(b)) }))]);
   };
+  /** One stage of the note envelope as a knob (the same values as the Shape page's graph). */
+  const stageKnob = (stage: Stage) => {
+    const scale = STAGES.find(x => x.key === stage)!;
+    return <SampleKnob size="hd" id={id + 'k' + stage} label={STAGE_LABELS[stage][0]} title={STAGE_LABELS[stage][1]} position={() => scale.toT(s()[stage])}
+      display={() => msText(s()[stage])} defaultPosition={scale.toT(stageDefault(stage))} op={v => put({ [stage]: scale.fromT(v) })} />;
+  };
   const samplerKnob = (key: 'semi' | 'fine', unit: string, size?: KnobSize) => {
     const { min, max } = SAMPLER[key];
     return <SampleKnob size={size} id={id + key} label={key === 'semi' ? 'd.smp.k.pitch' : 'd.smp.k.fine'}
@@ -793,6 +818,16 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
         tip: () => (s().length ? 'd.smp.methodTip' : 'b.sm.methodNeedsLength'), disabled: () => !s().length,
       },
       fine: samplerKnob('fine', 'ct', 'hd'),
+      envelope: {
+        on: () => s().env,
+        toggle: () => set({ env: !s().env }, 'b.sm.env', t(s().env ? 'b.sm.envOff' : 'b.sm.envOn')),
+        knobs: <>
+          {stageKnob('delay')}{stageKnob('attack')}{stageKnob('hold')}{stageKnob('decay')}
+          <SampleKnob size="hd" id={id + 'ksustain'} label="b.sm.sustain" title="b.sm.sustainTitle" position={() => s().sustain}
+            display={() => Math.round(s().sustain * 100) + ' %'} defaultPosition={1} op={v => put({ sustain: Math.round(v * 100) / 100 })} />
+          {stageKnob('release')}
+        </>,
+      },
     }}
     fileInfo={<Show when={src()}>{file => (file().dur * (s().end - s().start)).toFixed(2) + ' s · ' + fileFormat(file())}</Show>}
     fileAction={<button class="smallbtn" onClick={() => void replaceWithFile(c())} title={t('b.cw.changeSampleTitle')}>{t('b.cw.changeSampleBtn')}</button>}
