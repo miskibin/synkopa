@@ -265,6 +265,27 @@ describe('waveform detail tiles', () => {
     expect(spy).toHaveBeenCalledTimes(6);
   });
 
+  it('a reply asked for before a relink never lands over the new request', async () => {
+    const gates: (() => void)[] = [];
+    let call = 0;
+    const spy = vi.spyOn(mock, 'sourceWaveTile').mockImplementation(async (_id, _n, _r, level, tile) => {
+      const n = call++;
+      await new Promise<void>(r => gates.push(r));
+      const t = tileOf(level, tile);
+      return n === 0 ? t.map(() => 0.5) : t; // the first request reads the old file
+    });
+    const pk = overview(100);
+    const draw = () => { const w = P.waveRange(7, false, false, pk, 1 / 16); return w(10, 10 + 1 / 16); };
+    draw();
+    expect(spy).toHaveBeenCalledTimes(1);
+    P.dropSourcePeaks(7); // relinked while the first request is in flight
+    draw();
+    expect(spy).toHaveBeenCalledTimes(2);
+    gates[0](); await flush(); // the old answer arrives first: ignored
+    gates[1](); await flush();
+    expect(draw()).toEqual([F(-160 / 1e6), F(160 / 1e6)]); // the new file's detail
+  });
+
   it('bounds the requests in flight; the rest are asked as answers come back', async () => {
     let release!: () => void;
     const gate = new Promise<void>(r => { release = r; });

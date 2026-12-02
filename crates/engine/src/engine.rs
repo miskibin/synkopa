@@ -973,6 +973,11 @@ impl Engine {
         // whether a parameter id exists is knowledge the plugin factory holds
         for op in ops {
             if let Op::PutAutomation { automation } = op {
+                // an edit of a lane already aiming there (points, name, colour) is not checked
+                // again: its plugin may be missing on this computer or have failed to load
+                if c.project.automations.iter().any(|a| a.id == automation.id && a.target == automation.target) {
+                    continue;
+                }
                 if let AutoTarget::Plugin { fx_id, param_id } = &automation.target {
                     let in_project = c.project.find_fx(*fx_id).is_some_and(|(_, f)| f.kind == FxKind::Plugin);
                     if !in_project || !self.factory.has_plugin_param(*fx_id, *param_id) {

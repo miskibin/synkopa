@@ -428,6 +428,24 @@ fn an_automation_of_a_parameter_the_plugin_does_not_list_is_refused() {
 }
 
 #[test]
+fn a_lane_on_a_parameter_the_plugin_does_not_list_now_can_still_be_edited() {
+    // saved where the plugin listed parameter 5; here it does not (missing or failed to load)
+    let (mut p, id) = song(None, &[], 4.0);
+    let (aid, _) = automate(&mut p, id, 5, 0.0, 1.0, 4.0);
+    let e = Engine::new(p, Arc::new(Factory::default()));
+    let _rt = e.create_rt(SR as f32, BLOCK);
+    let mut a = e.project().automations.iter().find(|a| a.id == aid).unwrap().clone();
+    a.points.push(AutoPoint::at(2.0, 0.3));
+    a.name = "Renamed".into();
+    e.apply(&[Op::PutAutomation { automation: a.clone() }], false, None).unwrap();
+    assert_eq!(e.project().automations.iter().find(|x| x.id == aid).unwrap().points.len(), 3);
+    // aiming the lane at another unlisted parameter is still refused
+    a.target = AutoTarget::PluginInst { chan_id: id, param_id: 6 };
+    let err = e.apply(&[Op::PutAutomation { automation: a }], false, None).unwrap_err().to_string();
+    assert!(err.starts_with(errors::ERR_INVALID_TARGET), "{err}");
+}
+
+#[test]
 fn removing_the_channel_or_replacing_its_plugin_drops_its_automations_and_bindings() {
     let (mut p, id) = song(None, &[(0.0, 16.0, 60)], 4.0);
     let (aid, clip) = automate(&mut p, id, 0, 0.0, 1.0, 4.0);
