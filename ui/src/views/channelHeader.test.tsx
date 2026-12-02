@@ -260,7 +260,7 @@ describe('the key of the sample on the keyboard', () => {
 describe('the Fades and Envelope knobs', () => {
   const labels = (row: string) => [...document.querySelectorAll('.smpwin [data-' + row + '-row] .knob .lab')].map(e => e.textContent?.toLowerCase());
 
-  it('both windows have Fade in and Fade out; a sampler adds the note envelope behind its switch', async () => {
+  it('both windows have Fade in and Fade out; a sampler adds the note envelope, shown once its switch is on', async () => {
     A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
     expect(labels('fades')).toEqual(['fade in', 'fade out']);
     // a clip has no notes: no envelope
@@ -271,15 +271,17 @@ describe('the Fades and Envelope knobs', () => {
     await syncEngine(mock, store, edit); settle();
     A.openSampleEditor({ kind: 'channel', id: made! }); settle();
     expect(labels('fades')).toEqual(['fade in', 'fade out']);
-    expect(labels('envelope')).toEqual(['delay', 'attack', 'hold', 'decay', 'sustain', 'release']);
-    const sw = () => document.querySelector<HTMLElement>('.smpwin [data-envelope-row] .smptog')!;
+    // off, the envelope is only its switch: no dimmed knobs, and no Keep its pitch until a Length is picked
+    const sw = () => document.querySelector<HTMLElement>('.smpwin [data-envelope-switch]')!;
     const ch = () => store.S.project.channels!.find(c => c.id === made) as Extract<import('../api/types').Channel, { kind: 'sample' }>;
     expect(sw().getAttribute('aria-pressed')).toBe('false');
-    expect(document.querySelector('.smpwin [data-envelope-row]')!.classList.contains('off')).toBe(true);
+    expect(document.querySelector('.smpwin [data-envelope-row]')).toBeNull();
+    expect(document.querySelector('.smpwin .smpfit .smpchk')).toBeNull();
     fireEvent.click(sw()); settle();
     await syncEngine(mock, store, edit); settle();
     expect(ch().sampler.env).toBe(true);
     expect(sw().getAttribute('aria-pressed')).toBe('true');
+    expect(labels('envelope')).toEqual(['delay', 'attack', 'hold', 'decay', 'sustain', 'release']);
     A.closeEditor(); settle();
   });
 });

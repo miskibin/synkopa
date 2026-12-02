@@ -104,7 +104,8 @@ interface SampleRows {
   fit: { len: () => number; on: () => boolean; toggle: () => void; why?: () => string | null };
   /** The Length chip's text and its menu. */
   length: { text: () => string; menu: (e: MouseEvent) => void };
-  keepPitch: { on: () => boolean; set: (on: boolean) => void; tip: () => TranslationKey; disabled?: () => boolean };
+  /** `hidden`: while it would do nothing (a sampler at its recorded length), it is not drawn at all. */
+  keepPitch: { on: () => boolean; set: (on: boolean) => void; tip: () => TranslationKey; disabled?: () => boolean; hidden?: () => boolean };
   /** Between Keep its pitch and Fine: what one kind alone has there (a clip's Follow the song's tempo and render status). */
   lengthExtra?: JSX.Element;
   fine: JSX.Element;
@@ -242,7 +243,9 @@ function EditorFrame(props: {
             <span>{props.rows.length.text()}</span>
             <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
           </button>
-          <Check on={props.rows.keepPitch.on} label="b.sm.keepPitch" tip={props.rows.keepPitch.tip()} disabled={props.rows.keepPitch.disabled} set={props.rows.keepPitch.set} />
+          <Show when={!props.rows.keepPitch.hidden?.()}>
+            <Check on={props.rows.keepPitch.on} label="b.sm.keepPitch" tip={props.rows.keepPitch.tip()} disabled={props.rows.keepPitch.disabled} set={props.rows.keepPitch.set} />
+          </Show>
           {props.rows.lengthExtra}
           <span class="sp" />
           {props.rows.fine}
@@ -250,10 +253,15 @@ function EditorFrame(props: {
         <div class="smprow smpenvrow" data-fades-row>
           <span class="tag9">{t('b.sm.fadesRow')}</span>
           <div class="smpenvknobs">{props.rows.fadeKnobs}</div>
+          {/* a sampler's envelope: only its switch until it is on, so nothing sits there dimmed */}
+          <Show when={props.rows.envelope}>{env => <>
+            <span class="sp" />
+            <button class={['smptog', { on: env().on() }]} data-envelope-switch aria-pressed={env().on() ? 'true' : 'false'} title={t('b.sm.envTitle')} onClick={() => env().toggle()}>{t('b.sm.env')}</button>
+          </>}</Show>
         </div>
-        <Show when={props.rows.envelope}>{env => (
-          <div class={['smprow smpenvrow', { off: !env().on() }]} data-envelope-row>
-            <button class={['smptog', { on: env().on() }]} aria-pressed={env().on() ? 'true' : 'false'} title={t('b.sm.envTitle')} onClick={() => env().toggle()}>{t('b.sm.env')}</button>
+        <Show when={props.rows.envelope?.on() && props.rows.envelope}>{env => (
+          <div class="smprow smpenvrow" data-envelope-row>
+            <span class="tag9">{t('b.sm.env')}</span>
             <div class="smpenvknobs">{env().knobs}</div>
           </div>
         )}</Show>
@@ -827,7 +835,7 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
       length: { text: () => s().length ? fitLabel(s().length!) : t('b.sm.asRecorded'), menu: lengthMenu },
       keepPitch: {
         on: () => !!s().keepPitch, set: on => set({ keepPitch: on }, 'd.smp.method', t(on ? 'a.pl.keepPitch' : 'a.pl.resample')),
-        tip: () => (s().length ? 'd.smp.methodTip' : 'b.sm.methodNeedsLength'), disabled: () => !s().length,
+        tip: () => 'd.smp.methodTip', hidden: () => !s().length,
       },
       fine: samplerKnob('fine', 'ct', 'hd'),
       fadeKnobs: <>{fadeKnob('fadeIn')}{fadeKnob('fadeOut')}</>,
