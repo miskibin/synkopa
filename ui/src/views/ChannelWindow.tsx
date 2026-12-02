@@ -44,12 +44,14 @@ export function chanHeardInsert(c: Channel): Id | null {
 }
 
 /**
- * The gear in a channel window's header (FL's wrench): the channel's Functions in the window's body, and
- * the instrument again on a second click. A dot on it says something there changes how the notes play.
+ * The gear in the header of an instrument with an interface of its own (the Synth, Synkopa Instruments,
+ * a Music Box, a plugin), FL's wrench: the channel's Functions in the window's body, and the instrument
+ * again on a second click. A dot on it says something there changes how the notes play. The Sampler has
+ * pages of its own, so Functions is one of its tabs.
  */
 export function FuncGear(props: { open: () => boolean; active: () => boolean; toggle: () => void }) {
   return <button class={['iconbtn fngear', { on: props.open() }]} data-func-gear aria-pressed={props.open() ? 'true' : 'false'} aria-label={t('b.fn.tab')}
-    title={t(props.active() ? 'b.fn.tabOn' : 'b.fn.tabOff')} onClick={props.toggle}>
+    title={t(props.active() ? 'b.fn.gearOn' : 'b.fn.gearOff')} onClick={props.toggle}>
     <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS.gear} fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
     <Show when={props.active()}><i class="fndot" /></Show>
   </button>;

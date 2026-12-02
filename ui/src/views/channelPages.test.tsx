@@ -123,12 +123,10 @@ describe('the sampler', () => {
   it('the Shape page: quick sounds set the lanes, a second click undoes them; the filter kinds', async () => {
     A.openSampleEditor({ kind: 'channel', id: sampler().id }); settle();
     const win = document.querySelector('.smpwin')!;
-    // Functions is the header's gear, not a tab; it takes the body and gives it back
-    expect(byText(win, '.smptabs [role=tab]', 'Functions')).toBeUndefined();
-    fireEvent.click(win.querySelector<HTMLElement>('.winhd [data-func-gear]')!); settle();
+    // the Sampler has pages of its own: Functions is one of its tabs, and its header has no gear
+    expect(win.querySelector('.winhd [data-func-gear]')).toBeNull();
+    fireEvent.click(byText(win, '.smptabs [role=tab]', 'Functions')); settle();
     expect(win.querySelector('.fnpage')).not.toBeNull();
-    fireEvent.click(win.querySelector<HTMLElement>('.winhd [data-func-gear]')!); settle();
-    expect(win.querySelector('.fnpage')).toBeNull();
     fireEvent.click(byText(win, '.smptabs [role=tab]', 'Shape')); settle();
     fireEvent.click(byText(win, '.shq', 'Pluck')); await sync();
     expect(sampler().sampler.filterType).toBe(1);

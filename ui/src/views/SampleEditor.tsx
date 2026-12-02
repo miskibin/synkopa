@@ -26,7 +26,7 @@ import { Knob, type KnobSize } from '../ui/Knob';
 import { PianoKeys, type KeyPlayer } from '../ui/PianoKeys';
 import { noteName } from '../lib/pitch';
 import { rgba, T, theme } from '../ui/theme';
-import { chanHeardInsert, ChannelHeadStrip, FuncGear } from './ChannelWindow';
+import { chanHeardInsert, ChannelHeadStrip } from './ChannelWindow';
 import { outerZ } from '../state/winOrder';
 import { moveWindow } from './FxWindow';
 import { PitchCorrectButton } from './PitchCorrectButton';
@@ -140,14 +140,13 @@ function EditorFrame(props: {
         <span class="sub ell">{props.description}</span>
         <div style={{ flex: 1 }} />
         <div class="winstrip">{props.head}</div>
-        <Show when={props.functions}>{fn => <FuncGear open={() => page() === 'func'} active={() => fn().on()} toggle={() => setPage(page() === 'func' ? 'sample' : 'func')} />}</Show>
         <button class="iconbtn" aria-label={t('b.cw.previewTitle')} title={t('b.cw.previewTitle')} onClick={() => (props.channelId == null && U.previewing ? void be().previewStop() : props.wave.preview())}
           disabled={!props.wave.source()}>{props.channelId == null && U.previewing ? '■' : '▶'}</button>
         <button class="closebtn" aria-label={t('d.smp.close')} title={t('d.smp.close')} onClick={A.closeEditor}>×</button>
       </div>
       {/* the body behind an error boundary: a failure shows in the window, whose title bar still moves and closes it */}
       <PanelBoundary name={t('d.ui.pn.sample')}>
-      <Show when={page() !== 'func' && props.envelope}>{env => (
+      <Show when={props.envelope}>{env => (
         <div class="seg smptabs" role="tablist" aria-label={t('b.sm.tabs')}>
           <button role="tab" aria-selected={page() === 'sample' ? 'true' : 'false'} class={{ on: page() === 'sample' }} onClick={() => setPage('sample')}>{t('b.sm.tabSample')}</button>
           <button role="tab" aria-selected={page() === 'env' ? 'true' : 'false'} class={{ on: page() === 'env' }} onClick={() => setPage('env')}
@@ -158,6 +157,12 @@ function EditorFrame(props: {
             <button role="tab" aria-selected={page() === 'slice' ? 'true' : 'false'} class={{ on: page() === 'slice' }} onClick={() => setPage('slice')}
               title={t(sl().on() ? 'd.sl.tabOn' : 'd.sl.tabOff')}>
               {t('d.sl.tab')}<i class={['envdot', { lit: sl().on() }]} />
+            </button>
+          )}</Show>
+          <Show when={props.functions}>{fn => (
+            <button role="tab" aria-selected={page() === 'func' ? 'true' : 'false'} class={{ on: page() === 'func' }} onClick={() => setPage('func')}
+              title={t(fn().on() ? 'b.fn.tabOn' : 'b.fn.tabOff')}>
+              {t('b.fn.tab')}<i class={['envdot', { lit: fn().on() }]} />
             </button>
           )}</Show>
         </div>
