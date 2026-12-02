@@ -11,8 +11,13 @@ on:
       - 'crates/demo-synth/**'
       - 'crates/plugin-scan/**'
       - 'app/src/plugin_folders.rs'
+      - 'app/src/plugin_probe.rs'
       - 'scripts/build-demo-synth.mjs'
   workflow_dispatch:
+
+concurrency:
+  group: macos-build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:

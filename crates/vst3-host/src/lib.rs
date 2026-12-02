@@ -146,6 +146,12 @@ pub use scan::{
     SCAN_WORKER_BIN,
 };
 
+/// Path to fingerprint when caching a scan or an instantiation verdict.
+/// If a bundle is incomplete, watch its directory until it can be resolved.
+pub fn fingerprint_path(module: &std::path::Path) -> std::path::PathBuf {
+    module::resolve_binary(module).unwrap_or_else(|_| module.to_path_buf())
+}
+
 /// Test seams. Not part of the API; used by this crate's integration tests.
 #[doc(hidden)]
 pub mod testing {

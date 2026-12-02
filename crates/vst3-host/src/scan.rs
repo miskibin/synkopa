@@ -27,7 +27,7 @@ use vst3::ComPtr;
 use vst3::Steinberg::{kResultOk, IPluginFactory, IPluginFactory2, IPluginFactory2Trait, IPluginFactoryTrait, PClassInfo, PClassInfo2};
 use wave_plugin_scan::{ModuleScan, ScanTarget, WorkerSpawn};
 
-use crate::module::{c_string_to_string, has_vst3_extension, resolve_binary, ClassId, Module};
+use crate::module::{c_string_to_string, has_vst3_extension, ClassId, Module};
 
 /// The `category` of a class a host can instantiate as a plugin (a `#define`
 /// in the headers, so not in the generated bindings).
@@ -144,7 +144,7 @@ impl ScanTarget for ScannedClass {
     /// The binary, not the bundle directory, whose own metadata says nothing
     /// about the library two levels down.
     fn fingerprint_path(module: &Path) -> PathBuf {
-        resolve_binary(module).unwrap_or_else(|_| module.to_path_buf())
+        crate::fingerprint_path(module)
     }
 
     fn with_module_path(mut self, module: &Path) -> Self {
