@@ -278,17 +278,22 @@ export const FIT_BEATS = [1, 2, 4, 8, 16, 32] as const;
 
 /**
  * The whole length nearest to `beats` (the Quick fix "Fit to …"): a quarter or half beat, 1 or 2 beats, or a
- * whole number of bars (4 beats each) up to `maxBeats`. Nearest by ratio, so the stretch it takes is the
- * smallest; a tie goes to the longer one (slower reads better than rushed).
+ * whole number of bars (4 beats each). Never longer than `maxBeats` (the room left before the song's end, or the
+ * longest length there is), whichever kind it is; with less room than a quarter beat, a quarter beat all the same
+ * (the caller's fit then says why it cannot be done). Nearest by ratio, so the stretch it takes is the smallest;
+ * a tie goes to the longer one (slower reads better than rushed).
  */
 export function nearestFit(beats: number, maxBeats = 128): number {
-  if (!(beats > 0)) return 4;
+  if (!(beats > 0)) return Math.min(4, Math.max(0.25, maxBeats));
   let best = 0.25, cost = Infinity;
-  const tryIt = (c: number) => { const k = Math.abs(Math.log(c / beats)); if (k < cost - 1e-9 || (Math.abs(k - cost) <= 1e-9 && c > best)) { best = c; cost = k; } };
+  const tryIt = (c: number) => {
+    if (c > maxBeats + 1e-9) return;
+    const k = Math.abs(Math.log(c / beats));
+    if (k < cost - 1e-9 || (Math.abs(k - cost) <= 1e-9 && c > best)) { best = c; cost = k; }
+  };
   for (const c of [0.25, 0.5, 1, 2]) tryIt(c);
   const bars = beats / 4;
-  for (const n of [Math.floor(bars), Math.ceil(bars)]) if (n >= 1 && n * 4 <= maxBeats) tryIt(n * 4);
-  if (bars * 4 > maxBeats) tryIt(Math.floor(maxBeats / 4) * 4);
+  for (const n of [Math.floor(bars), Math.ceil(bars), Math.floor(maxBeats / 4)]) if (n >= 1) tryIt(n * 4);
   return best;
 }
 

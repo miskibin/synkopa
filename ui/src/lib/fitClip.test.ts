@@ -43,5 +43,9 @@ describe('nearestFit', () => {
     expect(nearestFit(26)).toBe(28);
     expect(nearestFit(1000)).toBe(128); // not past the longest length there is
     expect(nearestFit(1000, 40)).toBe(40);
+    // the cap holds for the fractions of a beat too: 0.5 would run past the room there is
+    expect(nearestFit(0.4)).toBe(0.5);
+    expect(nearestFit(0.4, 0.4)).toBe(0.25);
+    expect(nearestFit(3.5, 3)).toBe(2);
   });
 });

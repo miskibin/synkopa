@@ -27,6 +27,8 @@ export function stripClipDefaults(c: Clip): void {
   if (c.followTempo === false) delete c.followTempo;
   if (c.pitch === 0) delete c.pitch;
   if (c.warp != null && c.warp.length === 0) delete c.warp;
+  if (c.polarity === false) delete c.polarity;
+  if (c.swapStereo === false) delete c.swapStereo;
 }
 
 export function applyOp(p: Project, op: Op): void {

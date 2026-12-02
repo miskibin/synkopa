@@ -15,16 +15,18 @@ use crate::sources::Audio;
 /// point inside the clip changes the reading speed without ever stepping the position.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn mix_audio_clip(c: &ClipRt, a: &Audio, b0: f64, bps: f64, spb: f64, sec0: f64, out_l: &mut [f32], out_r: &mut [f32]) {
-    mix_audio_clip_at(c, a, c.rate, b0, bps, spb, sec0, out_l, out_r)
+    mix_audio_clip_at(c, a, c.rate, (c.invert, c.flip), b0, bps, spb, sec0, out_l, out_r)
 }
 
-/// [`mix_audio_clip`] reading `a` at `rate` source seconds per clip second instead of the
-/// clip's own (the audio it played before a new render arrived, see [`crate::rt::ClipSwap`]).
+/// [`mix_audio_clip`] reading `a` at `rate` source seconds per clip second, with the polarity
+/// and stereo swap given, instead of the clip's own (what it played before a new render or a
+/// new setting arrived, see [`crate::rt::ClipSwap`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn mix_audio_clip_at(
     c: &ClipRt,
     a: &Audio,
     rate: f64,
+    (invert, flip): (bool, bool),
     b0: f64,
     bps: f64,
     spb: f64,
@@ -34,7 +36,7 @@ pub(crate) fn mix_audio_clip_at(
 ) {
     // left and right swapped: the file's left is written to the right output, and each takes the
     // pan gain of the side it lands on (the swap comes before the pan)
-    let (out_l, out_r) = if c.flip { (out_r, out_l) } else { (out_l, out_r) };
+    let (out_l, out_r) = if flip { (out_r, out_l) } else { (out_l, out_r) };
     let n = out_l.len().min(out_r.len());
     // samples of this block inside the clip: start <= beat < end (the same per-sample test
     // as always, so the edges land on the same samples)
@@ -51,11 +53,11 @@ pub(crate) fn mix_audio_clip_at(
     }
     let dur = (c.end - c.start) * spb;
     // an inverted polarity is a negative gain
-    let sign = if c.invert { -1.0 } else { 1.0 };
+    let sign = if invert { -1.0 } else { 1.0 };
     let g = sign * 10f32.powf(c.gain / 20.0);
     let pans = |p: f32| {
         let (l, r) = (if p > 0.0 { 1.0 - p } else { 1.0 }, if p < 0.0 { 1.0 + p } else { 1.0 });
-        if c.flip {
+        if flip {
             (r, l)
         } else {
             (l, r)

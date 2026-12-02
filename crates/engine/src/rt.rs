@@ -818,6 +818,9 @@ pub struct ClipSwap {
     pub audio: Arc<Audio>,
     /// The rate the clip read it at.
     pub rate: f64,
+    /// The polarity and stereo swap it played with.
+    pub invert: bool,
+    pub flip: bool,
     /// Frames of the crossfade already played.
     pub done: u32,
 }
@@ -3327,7 +3330,7 @@ fn mix_clip(
     };
     ol.fill(0.0);
     or.fill(0.0);
-    crate::clipmix::mix_audio_clip_at(c, &s.audio, s.rate, b0, bps, spb, sec0, ol, or);
+    crate::clipmix::mix_audio_clip_at(c, &s.audio, s.rate, (s.invert, s.flip), b0, bps, spb, sec0, ol, or);
     let inv = 1.0 / swap_frames.max(1) as f32;
     for i in 0..out_l.len() {
         let k = ((s.done as usize + i) as f32 * inv).min(1.0);

@@ -502,6 +502,9 @@ function audibleSpan(id: Id): [number, number] | null {
 const fitLabel = (b: number) => b < 4 ? t(b <= 1 ? 'd.smp.fit.beat' : 'd.smp.fit.beats', { n: b === 0.25 ? '1/4' : b === 0.5 ? '1/2' : b }) : t(b === 4 ? 'd.smp.fit.bar' : b < 20 ? 'd.smp.fit.bars' : 'd.smp.fit.barsMany', { n: b / 4 });
 /** The Length menu: beats, then whole bars (FL's TIME → Beat / Bar). */
 const LENGTHS = [1, 2, 4, 8, 12, 16, 32] as const;
+/** A fade knob's travel: 0 to the longest fade there is room for (`max`, any unit), finer at the short end. */
+const fadeToT = (value: number, max: number) => max > 0 ? Math.sqrt(clamp(value / max, 0, 1)) : 0;
+const fadeFromT = (position: number, max: number) => max * clamp(position, 0, 1) ** 2;
 const fileFormat = (src: Source) => Math.round(src.sr / 100) / 10 + ' kHz · ' + (src.ch === 1 ? 'mono' : 'stereo');
 const pitchText = (v: number, unit: string) => (v > 0 ? '+' : '') + v + ' ' + unit;
 
@@ -522,7 +525,13 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
   const toSampler = async () => {
     if (making()) return;
     setMaking(true);
-    try { const ch = await samplerFromClip(c().id); if (ch != null) A.openSampleEditor({ kind: 'channel', id: ch }); } finally { setMaking(false); }
+    const clipId = c().id;
+    try {
+      const ch = await samplerFromClip(clipId);
+      // a render can take a while: the window may have been closed, or given to another sound, meanwhile
+      const ed = U.editor;
+      if (ch != null && ed?.kind === 'clip' && ed.id === clipId) A.openSampleEditor({ kind: 'channel', id: ch });
+    } finally { setMaking(false); }
   };
   // the sound (volume, pan, pitch, normalize, reverse) is the sample's: every clip of it follows (FL)
   const siblings = () => S.project.clips.filter(x => x.kind === 'audio' && x.ref === c().ref);
@@ -566,18 +575,25 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
       position={() => (v() - lo) / (hi - lo)} display={() => gain ? dbText(v()) : panText(v())} zero={gain ? undefined : -lo / (hi - lo)}
       defaultPosition={-lo / (hi - lo)} op={x => put({ [key]: lo + x * (hi - lo) })} target={target} color={() => src().color} arc={gain ? undefined : 'var(--pan)'} />;
   };
-  /** A fade of the clip as a knob (the same value as its corner handle on the waveform), on the sampler's Attack scale. */
+  /** A fade of the clip as a knob (the same value as its corner handle on the waveform). */
   const fadeKnob = (key: 'fadeIn' | 'fadeOut') => {
-    const scale = STAGES.find(x => x.key === 'attack')!;
+    // seconds: as long as the clip leaves room for beside the other fade
     const limit = () => Math.max(0, c().len * spb() - c()[key === 'fadeIn' ? 'fadeOut' : 'fadeIn']);
     return <SampleKnob size="hd" id={id + key} label={FADE_LABELS[key]} title={key === 'fadeIn' ? 'b.sm.fadeInKnobTip' : 'b.sm.fadeOutKnobTip'}
-      position={() => scale.toT(Math.min(SAMPLER.attack.max, c()[key] * 1000))} display={() => msText(c()[key] * 1000)} defaultPosition={0}
-      op={v => ({ op: 'putClips', clips: [{ ...plain(c()), [key]: clamp(Math.round(scale.fromT(v)) / 1000, 0, limit()) }] })} />;
+      position={() => fadeToT(c()[key], limit())} display={() => msText(c()[key] * 1000)} defaultPosition={0}
+      op={v => ({ op: 'putClips', clips: [{ ...plain(c()), [key]: Math.round(fadeFromT(v, limit()) * 1000) / 1000 }] })} />;
   };
   const toggleMute = () => { const on = !c().muted; commit(muteOps([plain(c())], on), t(on ? 'a.pl.mute' : 'a.pl.unmute')); say(src().name + ' · ' + t(on ? 'b.pe.ledMuted' : 'b.pe.ledActive')); };
   /** The whole length nearest to what the clip plays unstretched: what Quick offers to fit it to. */
-  const near = () => nearestFit(c().len / stretch(), TOTAL - c().start);
+  const near = () => {
+    const own = c().len / stretch(), tempo = sampleInfo(src().path)?.tempo;
+    // a loop whose tempo is known is as many beats long as it was made: 4 bars at 140 BPM are 4 bars, not 3.4 at 120
+    const musical = tempo && src().dur > 0 ? (own * spb() / src().dur) * tempo.beats : own;
+    return nearestFit(musical, TOTAL - c().start);
+  };
   const atNear = () => Math.abs(c().len - near()) < 1e-6;
+  /** Fitted to it by a stretch (a clip that is that long as recorded has nothing to undo). */
+  const fittedNear = () => atNear() && stretch() !== 1;
   /** The menu's length the clip plays now, if it is one of them. */
   const fitted = () => [...LENGTHS, near()].find(b => Math.abs(c().len - b) < 1e-6);
   const fit = (b: number) => {
@@ -588,8 +604,10 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
   /** Back to the speed it was recorded at (the fit undone): the same audio, unstretched. */
   const unfit = () => {
     if (stretch() === 1) return;
-    const n = fitClip(plain(c()), c().len / (c().stretch ?? 1), src()?.dur ?? 0); if (!n) return;
-    commit([{ op: 'putClips', clips: [n] }], t('d.smp.fit.op')); say(t('b.q.barOffSay'));
+    const own = c().len / stretch();
+    const n = fitClip(plain(c()), own, src()?.dur ?? 0); if (!n) { say(t('d.smp.fit.no', { len: (own * spb()).toFixed(2) + ' s' })); return; }
+    // as recorded there is no stretch for a tempo change to follow (the fit had switched that on)
+    commit([{ op: 'putClips', clips: [{ ...n, followTempo: false }] }], t('d.smp.fit.op')); say(t('b.q.barOffSay'));
   };
 
   return <EditorFrame name={src().name} description={t('d.smp.kind', { track: S.project.tracks[c().track]?.name ?? '' }) + (siblings().length > 1 ? ' · ' + t('d.smp.shared', { n: siblings().length }) : '')} insert={() => insert() ?? 0}
@@ -656,7 +674,8 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
       },
       loud: { on: () => c().norm, set: on => { commit([put({ norm: on })], t('b.sm.norm')); say(t(on ? 'd.smp.norm.on' : 'd.smp.norm.off')); } },
       fit: {
-        len: near, on: () => atNear(), toggle: () => (atNear() ? unfit() : fit(near())),
+        len: near, on: fittedNear,
+        toggle: () => (fittedNear() ? unfit() : atNear() ? say(t('b.q.fitAlready', { len: fitLabel(near()) })) : fit(near())),
         why: () => atNear() || fitClip(plain(c()), near(), src()?.dur ?? 0) ? null : t('d.smp.fit.no', { len: fitLabel(near()) }),
       },
       length: {
@@ -766,7 +785,11 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
   };
   const bpm = () => S.project.bpm || 120;
   /** The whole length nearest to the selected part as recorded: what Quick offers to fit it to. */
-  const near = () => nearestFit(duration() * (s().end - s().start) * bpm() / 60, SAMPLER.lengthBeats);
+  const near = () => {
+    const part = s().end - s().start, tempo = src() ? sampleInfo(src()!.path)?.tempo : undefined;
+    // a loop whose tempo is known is as many beats long as it was made, whatever the song's tempo
+    return nearestFit(tempo ? part * tempo.beats : duration() * part * bpm() / 60, SAMPLER.lengthBeats);
+  };
   const lengthMenu = (e: MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     openMenu(r.left, r.bottom + 2, [{ t: 'title', label: t('d.smp.lenTitle', { bpm: Math.round(bpm()) }) },
@@ -775,12 +798,11 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
       ...LENGTHS.map(b => ({ t: 'item' as const, label: fitLabel(b), kbd: (b * 60 / bpm()).toFixed(2) + ' s', checked: s().length === b,
         act: () => set({ length: b }, 'd.smp.len', fitLabel(b)) }))]);
   };
-  /** A fade of the sample as a knob (the same value as its corner handle on the waveform), on the Attack scale. */
+  /** A fade of the sample as a knob (the same value as its corner handle on the waveform). */
   const fadeKnob = (key: Fade) => {
-    const scale = STAGES.find(x => x.key === 'attack')!;
     return <SampleKnob size="hd" id={id + 'k' + key} label={FADE_LABELS[key]} title={key === 'fadeIn' ? 'b.sm.fadeInKnobTip' : 'b.sm.fadeOutKnobTip'}
-      position={() => scale.toT(Math.min(SAMPLER.attack.max, fadeValue(key)))} display={() => msText(fadeValue(key))} defaultPosition={0}
-      op={v => put({ [fadeKey[key]]: clamp(Math.round(scale.fromT(v)), 0, fadeLimit()) })} />;
+      position={() => fadeToT(fadeValue(key), fadeLimit())} display={() => msText(fadeValue(key))} defaultPosition={0}
+      op={v => put({ [fadeKey[key]]: Math.round(fadeFromT(v, fadeLimit())) })} />;
   };
   /** One stage of the note envelope as a knob (the same values as the Shape page's graph). */
   const stageKnob = (stage: Stage) => {

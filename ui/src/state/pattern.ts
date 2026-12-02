@@ -770,7 +770,8 @@ export async function samplerFromClip(clipId: Id, index?: number): Promise<Id | 
     if (!src) throw new Error("the clip's sample is missing");
     // the clip's gain and pan: the channel plays as loud and as placed as the clip did
     const ch = { ...samplerChannel(allocId(), { id: r.sourceId, name: r.name, color: r.color }, r.root), sampler: r.sampler, vol: r.vol, pan: r.pan } as Channel;
-    commit(addChannelOps([ch], () => index), t('b.st.addSampler'));
+    // a refused channel is taken back by the commit's recovery: there is no channel to return then
+    if (!await commit(addChannelOps([ch], () => index), t('b.st.addSampler'))) return null;
     selectChannel(ch.id);
     say(t(r.rendered ? 'b.st.clipSamplerRendered' : 'b.st.clipSamplerSay', { name }));
     return ch.id;
