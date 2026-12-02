@@ -916,11 +916,12 @@ pub fn cases() -> Vec<Case> {
     ));
     c.push(("main", "setSigPoints clears the map", vec![Op::SetSigPoints { points: vec![] }]));
     // MIDI learn bindings: one map per CC (a repeat replaces), the range clamped into
-    // 0..1 with min ≤ max (an inverted pair swaps), ids bump nextId; a reserved CC
-    // (mod wheel, pedal, all notes off) is refused with the exact user-visible string
+    // 0..1 each end with an inverted pair kept (the mappings manager's swap), ids bump
+    // nextId; a reserved CC (mod wheel, pedal, all notes off) is refused with the exact
+    // user-visible string
     c.push((
         "main",
-        "setCcMaps writes clamped swapped deduped maps",
+        "setCcMaps clamps, keeps an inverted range, dedupes by CC",
         vec![Op::SetCcMaps {
             maps: vec![
                 MidiMap { id: 70, cc: 7, target: AutoTarget::InsertVol { id: 1 }, min: 0.0, max: 1.0, enabled: true },

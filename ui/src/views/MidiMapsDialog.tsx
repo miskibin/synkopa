@@ -1,0 +1,137 @@
+// "MIDI mappings" (Ctrl+Alt+M, File menu): every hardware link of the project in one list —
+// Live's Mapping Browser. A row per binding: the CC number, what it drives, the controller
+// range it covers (editable, invertible — min > max makes the knob work backwards), on/off
+// and remove. Every edit is one `setCcMaps` step; the engine re-arms the edited binding from
+// the hardware's current position, so a new range never jumps the mix.
+import { For, Show } from 'solid-js';
+import { t } from '../lib/i18n';
+import { targetLabel } from '../lib/automation';
+import type { Id, MidiMap } from '../api/types';
+import { commit, projectRevision } from '../state/edit';
+import { S } from '../state/store';
+import { U, setU } from '../state/ui';
+import { NumField } from '../ui/Knob';
+import { DialogBoundary } from '../ui/PanelBoundary';
+import { modal } from '../ui/modal';
+
+const close = () => setU('midiMaps', false);
+
+/** The plain-object maps of the current project (store proxies do not survive being cloned
+ *  into an op on their way to the engine). */
+const plainMaps = (): MidiMap[] => (S.project.ccMaps ?? []).map(m => ({ ...m, target: { ...m.target } }));
+
+/** Replaces one map wholesale: one `setCcMaps` op, one undo step, dropped if the project was
+ *  replaced while the op sat in the queue (the maps were read from the old project). */
+function replace(id: Id, f: (m: MidiMap) => MidiMap, label: string) {
+  const maps = plainMaps();
+  const at = maps.findIndex(m => m.id === id);
+  if (at < 0) return;
+  const next = f(maps[at]);
+  if (next.min === maps[at].min && next.max === maps[at].max && next.enabled === maps[at].enabled) return;
+  maps[at] = next;
+  const rev = S.revision;
+  void commit([{ op: 'setCcMaps', maps }], label, {
+    guard: () => S.revision === rev,
+    ifRevision: projectRevision(),
+  });
+}
+
+/** Removes the binding (the list's delete button — the parameter menu's own remove item is
+ *  `removeCcMap`, which names the target instead of the row). */
+function remove(m: MidiMap, label: string) {
+  const maps = plainMaps().filter(x => x.id !== m.id);
+  const rev = S.revision;
+  void commit([{ op: 'setCcMaps', maps }], t('a.au.ccRemoved', { label }), {
+    guard: () => S.revision === rev,
+    ifRevision: projectRevision(),
+  });
+}
+
+const setRange = (m: MidiMap, which: 'min' | 'max', v: number) => {
+  const cc = Math.max(0, Math.min(127, Math.round(v)));
+  if (Math.round(m[which] * 127) === cc) return;
+  replace(m.id, x => ({ ...x, [which]: cc / 127 }), t('a.au.ccRange', { label: labelOf(m) }));
+};
+
+const invert = (m: MidiMap) => {
+  if (Math.round(m.min * 127) === Math.round(m.max * 127)) return;
+  replace(m.id, x => ({ ...x, min: x.max, max: x.min }), t('a.au.ccRange', { label: labelOf(m) }));
+};
+
+const setOn = (m: MidiMap, on: boolean) => {
+  replace(m.id, x => ({ ...x, enabled: on }), t(on ? 'a.au.ccOn' : 'a.au.ccOff', { label: labelOf(m) }));
+};
+
+function labelOf(m: MidiMap): string {
+  return targetLabel(S.project, S.catalog, m.target);
+}
+
+export function MidiMapsDialog() {
+  const maps = () => [...(S.project.ccMaps ?? [])].sort((a, b) => a.cc - b.cc);
+  const ccField = (m: MidiMap, which: 'min' | 'max') => {
+    let pending: number | null = null;
+    return (
+    <NumField label={t(which === 'min' ? 'd.mm.min' : 'd.mm.max')} width={62} title={t('d.mm.rangeTip')}
+      value={() => pending ?? Math.round(m[which] * 127)}
+      text={v => String(Math.round(v))}
+      parse={s => { const n = parseInt(s.trim(), 10); return Number.isInteger(n) && n >= 0 && n <= 127 ? n : null; }}
+      drag={(v, d) => Math.max(0, Math.min(127, Math.round(v + d / 2)))}
+      apply={(v, mode) => {
+        const cc = Math.max(0, Math.min(127, Math.round(v)));
+        if (mode === 'begin' || mode === 'move') { pending = cc; return; }
+        pending = null;
+        setRange(m, which, cc);
+      }} />
+    );
+  };
+  return (
+    <Show when={U.midiMaps}>
+      <DialogBoundary name={t('d.mm.title')} close={close}>
+        <div class="overlay" onPointerDown={close}>
+          <div class="dialog mmdlg" role="dialog" aria-labelledby="mm-title" ref={el => modal(el, { close })} onPointerDown={e => e.stopPropagation()} data-mm-dialog
+            onKeyDown={e => {
+              if (e.key === 'Escape') { e.preventDefault(); close(); }
+              else if ((e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey && e.code === 'KeyM') { e.preventDefault(); close(); }
+            }}>
+            <div class="stems-hd">
+              <div class="stems-hd-txt">
+                <span id="mm-title" class="stems-title">{t('d.mm.title')}</span>
+                <span class="stems-sub">{t('d.mm.sub')}</span>
+              </div>
+              <button class="stems-x" onClick={close} title={t('d.mm.close')} aria-label={t('d.mm.close')}>×</button>
+            </div>
+            <Show when={maps().length} fallback={
+              <div class="mm-empty" data-mm-empty>{t('d.mm.empty')}</div>
+            }>
+              <div class="mm-list" data-mm-list>
+                <div class="mm-row mm-headrow" aria-hidden="true">
+                  <span class="mm-cc mono">{t('d.mm.cc')}</span>
+                  <span class="mm-name">{t('d.mm.target')}</span>
+                  <span class="mm-range" />
+                  <span class="mm-btn" />
+                  <span class="mm-btn" />
+                  <span class="mm-btn" />
+                </div>
+                <For each={maps()}>{m => {
+                  const label = () => labelOf(m);
+                  return (
+                    <div class="mm-row" data-mm-row data-mm-cc={m.cc}>
+                      <span class="mm-cc mono" title={t('d.mm.ccTip')}>{m.cc}</span>
+                      <span class="mm-name ell" title={label()}>{label()}</span>
+                      <span class="mm-range">{ccField(m, 'min')}<span class="mm-dots">–</span>{ccField(m, 'max')}</span>
+                      <button class="mm-btn" title={t('d.mm.invertTip')} aria-label={t('d.mm.invertTip')} onClick={() => invert(m)}>⇄</button>
+                      <button class={['mm-btn', { off: !m.enabled }]} aria-pressed={m.enabled ? 'true' : 'false'} title={t('d.mm.onTip')}
+                        onClick={() => setOn(m, !m.enabled)}>{m.enabled ? t('d.mm.on') : t('d.mm.off')}</button>
+                      <button class="mm-btn mm-del" title={t('d.mm.removeTip')} aria-label={t('d.mm.removeTip')}
+                        onClick={() => remove(m, label())}>×</button>
+                    </div>
+                  );
+                }}</For>
+              </div>
+            </Show>
+          </div>
+        </div>
+      </DialogBoundary>
+    </Show>
+  );
+}

@@ -44,6 +44,7 @@ import { channels } from './state/pattern';
 import { MusicDialog } from './views/MusicDialog';
 import { StemsDialog } from './views/StemsDialog';
 import { AudioMidiDialog } from './views/AudioMidiDialog';
+import { MidiMapsDialog } from './views/MidiMapsDialog';
 import { closeStems, STEMS } from './state/stems';
 import { MissingAudio } from './views/MissingAudio';
 import { PluginCrash } from './views/PluginCrash';
@@ -141,6 +142,8 @@ function onKey(e: KeyboardEvent) {
   if (m && !e.shiftKey && !e.altKey && e.code === 'KeyT') { e.preventDefault(); return setTypingOn(!typingOn()); }
   // FL's "Stop sound" (panic): stop, and cut every tail still ringing
   if (m && !e.shiftKey && !e.altKey && e.code === 'KeyH') { e.preventDefault(); return void (U.playing || U.patPlaying ? A.stop().then(() => A.silence()) : A.silence()); }
+  // Live's Mapping Browser homage (Ctrl+Alt+M): every CC binding of the project in one dialog
+  if (m && e.altKey && !e.shiftKey && e.code === 'KeyM') { e.preventDefault(); return setU('midiMaps', !U.midiMaps); }
   if (typingDown(e, typingTarget)) return;
   if (e.key === 'Escape') {
     if (U.menu) return closeMenu();
@@ -418,6 +421,7 @@ export function App() {
       <MusicDialog />
       <StemsDialog />
       <AudioMidiDialog />
+      <MidiMapsDialog />
       <MidiImport />
       <AudioToast />
       <Notice />

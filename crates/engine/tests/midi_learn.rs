@@ -971,7 +971,7 @@ fn a_disabled_map_is_inert_and_the_op_validates_the_bindings() {
     let maps = &e.project().cc_maps;
     assert_eq!(maps.len(), 1, "a repeated CC replaces (the learn moves a binding)");
     assert_eq!(maps[0].target, AutoTarget::InsertPan { id: 0 }, "the last map for a CC wins");
-    assert_eq!((maps[0].min, maps[0].max), (0.2, 0.8), "an inverted range swaps, not collapses");
+    assert_eq!((maps[0].min, maps[0].max), (0.8, 0.2), "an inverted range is kept (the manager's swap)");
     // undo walks back every binding change (the disable set, then the learned one)
     while e.undo() {}
     assert!(e.project().cc_maps.is_empty(), "undo clears the bindings");
@@ -1010,6 +1010,55 @@ fn bindings_survive_a_save_and_load_and_migrate_dedupes_a_hand_edited_file() {
     assert_eq!((cc10.min, cc10.max), (0.0, 1.0), "the stored full range stays");
     assert!(p.cc_maps.iter().all(|m| m.cc <= 127), "no out-of-range CC survives migrate");
     assert_eq!(p.version, PROJECT_VERSION, "the loaded file carries the current format");
+}
+
+/// An inverted range (min > max, the mappings manager's swap) turns a rising controller
+/// sweep into a falling fader: the pickup must cross in value space, not follow the
+/// hardware's direction of travel — and the picked binding tracks both ways afterwards.
+#[test]
+fn an_inverted_range_drives_the_fader_down_as_the_controller_rises() {
+    let dir = tempdir().unwrap();
+    let wav = a440_wav(dir.path());
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let channel = routed_tone(&e, &wav);
+    // the rig's note is 8 steps (2 beats): this journey sweeps well past it, so the
+    // pattern holds one long note instead and every phase has audio under it
+    let mut pat = e.project().patterns.iter().find(|p| p.id == 50).unwrap().clone();
+    pat.notes = vec![Note::new(channel, 0.0, 60.0, None)];
+    e.apply(&[Op::PutPattern { pattern: pat }], false, None).unwrap();
+    // CC 7 inverted on the master fader: raw 0 → fader 0.8, raw 127 → fader 0
+    e.apply(
+        &[Op::SetCcMaps {
+            maps: vec![MidiMap { id: 1, cc: CC, target: AutoTarget::InsertVol { id: 0 }, min: 0.8, max: 0.0, enabled: true }],
+        }],
+        false,
+        None,
+    )
+    .unwrap();
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.midi_configure(None, true);
+    e.cc_learn_arm(CC, 0.4, None);
+    e.play(0.0);
+    let base = peak_of(&mut rt, 20);
+    assert!(base > 0.05);
+    // raw 30 sits above the anchor in value space (0.8 − 0.8·30/127 ≈ 0.61): a move to 90
+    // sweeps across 0.4 from above — the crossing a direction-gated rule would refuse
+    cc(&e, 30);
+    let _ = peak_of(&mut rt, 4);
+    assert!(level_past_ramp(&mut rt, 8) > base * 0.3, "not picked up below the crossing");
+    cc(&e, 90);
+    let low = level_past_ramp(&mut rt, 60);
+    assert!(low < base * 0.4, "a rising controller drove the fader down: {low} vs {base}");
+    // sweeping the hardware back down hands the range upward again
+    cc(&e, 30);
+    let _ = peak_of(&mut rt, 60);
+    let up = level_past_ramp(&mut rt, 20);
+    assert!(up > low * 3.0, "a falling controller drove the fader back up: {up} vs {low}");
+    // raw 127 is the bottom of the inverted fader: silence (the top of the travel)
+    cc(&e, 127);
+    let _ = peak_of(&mut rt, 2);
+    let _ = peak_of(&mut rt, 60); // the glide and its declick land
+    assert!(level_past_ramp(&mut rt, 20) < 1e-5, "the top of the travel is silence");
 }
 
 #[test]

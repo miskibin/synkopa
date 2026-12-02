@@ -34519,7 +34519,7 @@
     {
       "base": "main",
       "error": null,
-      "name": "setCcMaps writes clamped swapped deduped maps",
+      "name": "setCcMaps clamps, keeps an inverted range, dedupes by CC",
       "ops": [
         {
           "maps": [
@@ -34599,8 +34599,8 @@
             "cc": 10,
             "enabled": true,
             "id": 71,
-            "max": 0.800000011920929,
-            "min": 0.20000000298023224,
+            "max": 0.20000000298023224,
+            "min": 0.800000011920929,
             "target": {
               "id": 1,
               "kind": "insertPan"
