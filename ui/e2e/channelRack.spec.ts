@@ -135,3 +135,42 @@ test('Channel rack: the mouse wheel over a row\'s mixer box steps its insert; on
   await app.keyboard.press(`${MOD}+z`);
   await pollEngine(app, s => s.project.channels!.find(c => c.id === kick.id)!.insert).toBe(null);
 });
+
+test('Add Channel lists every VST3 instrument and opens the sample library separately', async ({ app }) => {
+  // A slow first scan with enough instruments to trigger the old vendor submenus.
+  await app.evaluate(() => {
+    const mock = (window as unknown as { __waveMock: import('../src/api/mock').MockBackend }).__waveMock;
+    const pluginScan = mock.pluginScan.bind(mock);
+    mock.pluginScan = async rescan => {
+      await new Promise<void>(resolve => window.addEventListener('finish-test-plugin-scan', () => resolve(), { once: true }));
+      const result = await pluginScan(rescan);
+      const instruments = result.instruments!;
+      const extra = Array.from({ length: 13 }, (_, i) => ({
+        ...instruments[0], cid: 'extra-' + i, name: 'Extra instrument ' + (i + 1),
+      }));
+      return { ...result, instruments: [...instruments, ...extra] };
+    };
+  });
+
+  await app.getByRole('button', { name: 'Browser', exact: true }).click();
+  await app.getByRole('button', { name: 'Channel rack', exact: true }).click();
+  const add = app.locator('.rackwin .addch');
+  await add.click();
+  const menu = app.locator('.ctxmenu').first();
+  await expect(menu.getByText('Looking for installed instruments…')).toBeVisible();
+  await expect(menu.locator('.devicon.own')).toHaveCount(4);
+  await expect(menu.getByText('Kicks', { exact: true })).toHaveCount(0);
+
+  await app.evaluate(() => window.dispatchEvent(new Event('finish-test-plugin-scan')));
+  await expect(menu.locator('.devicon.ext.inst')).toHaveCount(17);
+  await expect(menu.getByRole('menuitem', { name: 'Extra instrument 13', exact: true })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Serum FX', exact: true })).toHaveCount(0);
+  await menu.getByRole('menuitem', { name: 'Serum', exact: true }).click();
+  await pollEngine(app, s => s.project.channels?.some(c => c.kind === 'plugin' && c.plugin.name === 'Serum')).toBe(true);
+
+  await add.click();
+  await menu.getByRole('menuitem', { name: 'Browse Samples…', exact: true }).click();
+  const library = app.locator('.browser');
+  await expect(library.getByRole('textbox', { name: 'Search samples' })).toBeVisible();
+  await expect(menu).toHaveCount(0);
+});

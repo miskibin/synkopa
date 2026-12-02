@@ -115,11 +115,11 @@
           <table class="windows">
             <thead><tr><th>Instrument</th><th>Use it for</th><th>In <strong>+ Channel</strong></th></tr></thead>
             <tbody>
-              <tr><td><a href="#sampler"><strong>Sampler</strong></a></td><td>Drums and one-shots, one sound per channel. Also a loop chopped into slices you can replay.</td><td>A sample under <strong>Sampler</strong>, <strong>Project audio</strong> or <strong>File from disk…</strong></td></tr>
-              <tr><td><a href="#synthesizer"><strong>Synthesizer</strong></a></td><td>808s, basses, leads, pads, plucks, arps and risers. Electronic sounds you can reshape.</td><td>A preset under <strong>Synthesizer</strong>, or <strong>Empty synth</strong></td></tr>
-              <tr><td><a href="#synkopa-instruments"><strong>Synkopa Instruments</strong></a></td><td>Parts that should sound played by a person: pianos, electric pianos, strings, guitars, harp, vibraphone.</td><td><strong>Synkopa Instruments — pianos, strings, guitars</strong></td></tr>
-              <tr><td><a href="#music-box"><strong>Music Box</strong></a></td><td>Delicate bell-like melodies for intros and lullabies. Nothing to download.</td><td><strong>Music Box — modeled tines</strong></td></tr>
-              <tr><td><a href="#hybrid"><strong>Hybrid</strong></a></td><td>Bells, keys, plucks, flutes and pads that mix a recorded instrument with the synth: dark bells, tape pianos, lo-fi flutes.</td><td>A preset under <strong>Hybrid — recordings layered with the synth</strong></td></tr>
+              <tr><td><a href="#sampler"><strong>Sampler</strong></a></td><td>Drums and one-shots, one sound per channel. Also a loop chopped into slices you can replay.</td><td><strong>Browse Samples…</strong> opens the Library</td></tr>
+              <tr><td><a href="#synthesizer"><strong>Synthesizer</strong></a></td><td>808s, basses, leads, pads, plucks, arps and risers. Electronic sounds you can reshape.</td><td>A preset or <strong>Empty synth</strong> under <strong>Synthesizer</strong></td></tr>
+              <tr><td><a href="#synkopa-instruments"><strong>Synkopa Instruments</strong></a></td><td>Parts that should sound played by a person: pianos, electric pianos, strings, guitars, harp, vibraphone.</td><td><strong>Synkopa Instruments</strong></td></tr>
+              <tr><td><a href="#music-box"><strong>Music Box</strong></a></td><td>Delicate bell-like melodies for intros and lullabies. Nothing to download.</td><td><strong>Music Box</strong></td></tr>
+              <tr><td><a href="#hybrid"><strong>Hybrid</strong></a></td><td>Bells, keys, plucks, flutes and pads that mix a recorded instrument with the synth: dark bells, tape pianos, lo-fi flutes.</td><td>A preset under <strong>Hybrid</strong></td></tr>
               <tr><td><a href="#plugins"><strong>Plugin instruments</strong></a></td><td>A third-party VST3 instrument you already own.</td><td>Under <strong>Plugin instruments (VST3)</strong></td></tr>
             </tbody>
           </table>
@@ -135,7 +135,7 @@
 
         <section>
           <h2 id="sampler" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#sample"></use></svg>Sampler</h2>
-          <p>The Sampler plays one audio file (a <dfn>sample</dfn>). It is what every drum row in the Rack uses. Add one from <strong>+ Channel</strong> (a library sample, <strong>Project audio</strong> or <strong>File from disk…</strong>), or drag a sample from the Browser onto the Rack. Click the channel's name to open it.</p>
+          <p>The Sampler plays one audio file (a <dfn>sample</dfn>). It is what every drum row in the Rack uses. Choose <strong>+ Channel → Browse Samples…</strong> to open the Browser’s <strong>Library</strong> tab. Preview a sample, then drag it to the bottom of the Rack or right-click it and choose <strong>Add as sampler channel</strong>. For a file from disk, use <strong>Import</strong> in the Browser’s <strong>Audio</strong> tab, then drag it into the Rack. Click the channel’s name to open its Sampler.</p>
           <p>The top of the window is the same for every channel: its light (click to mute, right-click to solo), <strong>PAN</strong>, <strong>VOL</strong> and, for a sample, <strong>PITCH</strong> in semitones (<strong>FINE</strong> below the waveform adds cents). The box after them is the mixer insert the channel plays into, the same box as in the Channel Rack row: drag it up or down or turn the mouse wheel over it to change it, click it for the list, double-click it to show the insert in the Mixer. A Playlist audio clip opens the same window, with the clip's own pan, volume, pitch and insert.</p>
           <figure class="plugin-shot annotated-shot">
             <div class="shot-frame">
@@ -802,10 +802,10 @@
           <p>Search by name, vendor, format or category. Instruments and effects are listed separately.</p>
           <p>Each plugin has the same icon in Settings, <strong>+ Channel</strong>, the Channel Rack, the effect picker and the mixer. The shape says what it is: a <strong>circle</strong> is an instrument and a <strong>square</strong> is an effect. Synkopa's own instruments and effects use colour artwork. Other makers' plugins use a thin grey outline with a symbol for their kind (synth, sampler, EQ, delay, reverb…), taken from the category the plugin reports. To show plugin initials instead (EB for EchoBoy), open <strong>File → Settings… → Look → Plugin icons</strong> and choose <strong>Initials</strong>. Samples have no outline, so a sample never looks like a plugin. A Channel Rack row shows what it plays when its name says so (Kick, Lead), and its instrument's icon otherwise. If a VST3 plugin includes a picture of its interface, the effect picker shows it in the side panel when you select that plugin.</p>
           <figure><a class="shot" href="images/settings-plugins.webp"><img src="images/settings-plugins.webp" width="1360" height="947" alt="Plugins settings with searchable instruments and effects." loading="lazy"></a></figure>
-          <p>Synkopa finds the VST3 instruments installed in the standard VST3 folders and lists them under <strong>Plugin instruments (VST3)</strong> in <strong>+ Channel</strong> (grouped by maker when there are many).</p>
+          <p>Synkopa lists each VST3 instrument it finds in the standard or custom VST3 folders directly under <strong>Plugin instruments (VST3)</strong> in <strong>+ Channel</strong>. Scroll the menu if the list extends below the window.</p>
           <ul>
             <li><strong>Just installed one?</strong> Click <strong>Rescan plugins</strong> at the end of that list.</li>
-            <li><strong>No VST3 instruments found:</strong> nothing is installed in the standard VST3 folders. Install the instrument there, then rescan.</li>
+            <li><strong>No VST3 instruments found:</strong> install a VST3 instrument in a standard folder or add its folder in Plugins settings, then rescan.</li>
           </ul>
           <p>Clicking a plugin channel's name opens the plugin's own window. Its settings are saved with the project. The gear in that window's header opens Synkopa's list of the plugin's parameters: right-click a row to <a href="automation.html#plugin-instruments">automate it on the playlist</a> or <a href="midi.html#midi-learn">link it to a hardware knob</a>. For effect plugins, see the <a href="plugins.html">Plugin guide</a>.</p>
           <h3 id="plugin-window-header">The plugin window's header</h3>
