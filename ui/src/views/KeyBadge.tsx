@@ -3,9 +3,10 @@
 // project. With no key known it says so — the keyboard dims and the picker offers detection.
 import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup } from '../lib/reactive';
-import { t } from '../lib/i18n';
+import { t, type TranslationKey } from '../lib/i18n';
 import { NOTE_NAMES } from '../lib/pitch';
-import { SCALES, scaleMask } from '../lib/pattern';
+import { COMMON_SCALES, parentMajor, SCALES, scaleMask } from '../lib/pattern';
+import { modeOf } from '../lib/projectKey';
 import { commit } from '../state/edit';
 import { S } from '../state/store';
 import { keyName, setKeyOp, songKey } from '../state/songKey';
@@ -34,7 +35,6 @@ export function MiniKeys(props: { root: number; scale: number; known: boolean })
 const POP_W = 448;
 /** The circle of fifths, clockwise from C at the top; each major's relative minor sits inside it. */
 const FIFTHS = [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5];
-const modeOf = (scale: number): boolean | null => (scale === 1 || scale === 3 ? false : scale === 2 || scale === 4 ? true : null);
 const C = 100, R_OUT = 98, R_MID = 66, R_IN = 38;
 const polar = (r: number, deg: number) => { const a = (deg - 90) * Math.PI / 180; return [C + r * Math.cos(a), C + r * Math.sin(a)] as const; };
 /** A ring segment from `r0` to `r1`, centred on `deg`, a hair under 30° wide (the gaps draw the lines). */
@@ -49,10 +49,17 @@ function wedge(r0: number, r1: number, deg: number) {
  * same notes) just inside it, so neighbours are the closely related keys. The key in use is
  * filled, its relative tinted (same notes, other mode), the key the song sounds in marked with a dot.
  */
-function Fifths(props: { root: number; minor: boolean | null; known: boolean; sug: { root: number; minor: boolean } | null; onPick: (root: number, minor: boolean, el: HTMLElement) => void }) {
+function Fifths(props: { root: number; minor: boolean | null; scale: number; label: string; known: boolean; sug: { root: number; minor: boolean } | null; onPick: (root: number, minor: boolean, el: HTMLElement) => void }) {
   const ring = (minor: boolean) => FIFTHS.map((maj, i) => ({ root: minor ? (maj + 9) % 12 : maj, deg: i * 30, minor }));
   const isOn = (r: number, minor: boolean) => props.known && props.root === r && (props.minor ?? false) === minor;
-  const isRel = (r: number, minor: boolean) => props.known && props.minor != null && props.minor !== minor && (minor ? (props.root + 9) % 12 === r : (props.root + 3) % 12 === r);
+  /** The keys with the same notes as the one in use (its parent major and that major's relative
+   *  minor: C major / A minor for D dorian), tinted; none for harmonic minor, blues and the like. */
+  const isRel = (r: number, minor: boolean) => {
+    const up = parentMajor(props.scale);
+    if (!props.known || up == null || isOn(r, minor)) return false;
+    const major = (props.root + up) % 12;
+    return minor ? (major + 9) % 12 === r : major === r;
+  };
   const isSug = (r: number, minor: boolean) => !!props.sug && props.sug.root === r && props.sug.minor === minor;
   const label = (r: number, minor: boolean) => NOTE_NAMES[r] + (minor ? 'm' : '');
   const name = (r: number, minor: boolean) => NOTE_NAMES[r] + ' ' + t(minor ? 'b.sc.minor' : 'b.sc.major').toLowerCase();
@@ -74,7 +81,7 @@ function Fifths(props: { root: number; minor: boolean | null; known: boolean; su
         );
       }}</For>
       <text class="ctr" x={C} y={C - 3} text-anchor="middle">{props.known ? NOTE_NAMES[props.root] : '–'}</text>
-      <text class="ctrsub" x={C} y={C + 14} text-anchor="middle">{props.known ? (props.minor == null ? '' : t(props.minor ? 'b.sc.minor' : 'b.sc.major').toLowerCase()) : t('b.sk.none').toLowerCase()}</text>
+      <text class="ctrsub" x={C} y={C + 14} text-anchor="middle">{props.known ? props.label : t('b.sk.none').toLowerCase()}</text>
     </svg>
   );
 }
@@ -112,8 +119,17 @@ export function KeyBadge(props: { class?: string; onPicked?: (el: HTMLElement) =
   /** A key the song sounds in now that fits clearly better than the one in use. */
   const sug = createMemo(keySuggestion);
   /** The suggestion as a scale of the same family as the current one (a pentatonic stays pentatonic). */
-  const sugScale = (minor: boolean) => { const s = k().scale; return minor ? (s === 4 ? 4 : 2) : (s === 3 ? 3 : 1); };
+  /** A key of the other mode keeps the scale family when it can: a Dorian song picking a minor key stays Dorian, a pentatonic one pentatonic. */
+  const sugScale = (minor: boolean) => { const s = k().scale; return modeOf(s) === minor ? s : minor ? 2 : 1; };
+  /** "More scales" open: by the user, or because the scale in use is one of them. */
+  const [moreOpen, setMoreOpen] = createSignal(false);
+  const showMore = () => moreOpen() || (k().from !== 'none' && !COMMON_SCALES.has(k().scale));
   const sugName = () => { const g = sug(); return g ? keyName({ root: g.root, scale: sugScale(g.minor) }) : ''; };
+  const scaleLabel = (id: number) => { const sc = SCALES.find(x => x[1] === id); return sc ? t(sc[0]).toLowerCase() : ''; };
+  const scaleBtn = (l: TranslationKey, id: number) => (
+    <button role="radio" title={t(l)} aria-checked={k().from !== 'none' && k().scale === id ? 'true' : 'false'} class={{ on: k().from !== 'none' && k().scale === id, wide: id === 9 }}
+      onClick={e => pick(k().root, id, e.currentTarget)}>{t(l)}</button>
+  );
   /** What the suggestion was heard in: "From 34 notes and 2 audio clips". */
   const fromText = () => {
     const i = projectKeyInfo(), notes = i?.notes ?? 0, clips = i?.audioClips ?? 0;
@@ -162,11 +178,11 @@ export function KeyBadge(props: { class?: string; onPicked?: (el: HTMLElement) =
         <MiniKeys root={k().root} scale={k().scale} known={k().from !== 'none'} />
         <span class="kname">{k().from === 'none' ? t('b.sk.none') : keyName(k())}</span>
         <Show when={k().from === 'tune'}><span class="kauto">auto</span></Show>
-        <Show when={sug()}>
-          {/* the song moved to another key: an update waits in the picker */}
-          <svg class="kupd" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.7-4.3L3 9m0-6v6h6M4 13a8 8 0 0 0 14.7 4.3L21 15m0 6v-6h-6" /></svg>
+        {/* the song moved to another key: the update mark takes the chevron's place (the bar's
+            columns are shared with the status line, so the badge must not grow) */}
+        <Show when={sug()} fallback={<svg width="8" height="8" viewBox="0 0 8 8"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>}>
+          <svg class="kupd" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.7-4.3L3 9m0-6v6h6M4 13a8 8 0 0 0 14.7 4.3L21 15m0 6v-6h-6" /></svg>
         </Show>
-        <svg width="8" height="8" viewBox="0 0 8 8"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>
       </button>
       <Show when={open()}>{pos => (
         <div class="toolpop keypop" role="dialog" aria-label={t('b.pr.songKey')} style={{ position: 'fixed', left: pos().x + 'px', top: pos().y + 'px', right: 'auto' }}>
@@ -184,15 +200,22 @@ export function KeyBadge(props: { class?: string; onPicked?: (el: HTMLElement) =
             </div>
           </Show>
           <div class="keybody">
-            <Fifths root={k().root} minor={modeOf(k().scale)} known={k().from !== 'none'} sug={sug()}
+            <Fifths root={k().root} minor={modeOf(k().scale)} scale={k().scale} label={scaleLabel(k().scale)} known={k().from !== 'none'} sug={sug()}
               onPick={(root, minor, el) => pick(root, sugScale(minor), el)} />
             <div class="keyside">
-              <div class="scalelist" role="radiogroup" aria-label={t('b.sk.scale')}>
-                <For each={SCALES}>{([l, id]) => (
-                  <button role="radio" aria-checked={k().from !== 'none' && k().scale === id ? 'true' : 'false'} class={{ on: k().from !== 'none' && k().scale === id }}
-                    onClick={e => pick(k().root, id, e.currentTarget)}>{t(l)}</button>
-                )}</For>
+              <div class="sclabel">{t('b.sk.common')}</div>
+              <div class="scalelist" role="radiogroup" aria-label={t('b.sk.common')}>
+                <For each={SCALES.filter(x => COMMON_SCALES.has(x[1]))}>{([l, id]) => scaleBtn(l, id)}</For>
               </div>
+              <button type="button" class="scmore" aria-expanded={showMore() ? 'true' : 'false'} onClick={() => setMoreOpen(!showMore())}>
+                <svg class={['chev', { open: showMore() }]} width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+                {t('b.sk.more')}
+              </button>
+              <Show when={showMore()}>
+                <div class="scalelist" role="radiogroup" aria-label={t('b.sk.more')}>
+                  <For each={SCALES.filter(x => !COMMON_SCALES.has(x[1]))}>{([l, id]) => scaleBtn(l, id)}</For>
+                </div>
+              </Show>
               <ScaleKeys root={k().root} scale={k().scale} known={k().from !== 'none'} />
             </div>
           </div>

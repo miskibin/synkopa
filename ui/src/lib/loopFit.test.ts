@@ -57,3 +57,16 @@ describe('loopFit', () => {
     expect(shortKey({ root: 10, minor: false })).toBe('A#');
   });
 });
+
+describe('review: songs in a mode', () => {
+  it('Fits takes the loops that share a mode\'s notes (D dorian: C major and A minor), not D minor', () => {
+    const dorian = songMode(2, 7, true);
+    expect(dorian).toEqual({ root: 0, minor: false });
+    expect(keyFits({ root: 0, minor: false }, dorian)).toBe(true);
+    expect(keyFits({ root: 9, minor: true }, dorian)).toBe(true);
+    expect(keyFits({ root: 2, minor: true }, dorian)).toBe(false);
+    // scales outside the major family keep their own root and third
+    expect(songMode(9, 5, true)).toEqual({ root: 9, minor: true }); // A harmonic minor
+    expect(songMode(4, 9, true)).toEqual({ root: 4, minor: false }); // E phrygian dominant
+  });
+});

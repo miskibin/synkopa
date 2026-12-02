@@ -7,12 +7,12 @@
 //! while its file has the same size and modification time and the analysis the same
 //! [`wave_engine::sample_info::VERSION`]; anything else is analysed again. The cache keeps at
 //! most [`CAP`] files (the least recently asked for go first) and is written when the queue
-//! runs dry.
+//! runs dry, at most once per [`SAVE_EVERY`], serialised outside the lock.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -25,6 +25,11 @@ const CACHE_VERSION: u32 = sample_info::VERSION + 1;
 const MAX_BYTES: u64 = 200 * 1024 * 1024;
 /// Finished analyses wait at most this long before they are reported.
 const BATCH_MS: u128 = 200;
+/// The cache file is written at most this often (a library opened list by list drains the
+/// queue many times; each write is the whole cache).
+const SAVE_EVERY: Duration = Duration::from_secs(3);
+/// How often a worker that waits to write the cache looks for new work meanwhile.
+const SAVE_POLL: Duration = Duration::from_millis(50);
 
 /// One file's answer: what it is, or why it could not be analysed.
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -78,6 +83,9 @@ struct State {
     last_emit: Option<Instant>,
     workers: usize,
     dirty: bool,
+    /// A worker is writing the cache file (outside the lock): no other one starts.
+    saving: bool,
+    last_save: Option<Instant>,
     clock: u64,
     emit: Option<Emit>,
 }
@@ -86,6 +94,7 @@ pub struct Index {
     file: Option<PathBuf>,
     analyze: Arc<Analyze>,
     threads: usize,
+    save_every: Duration,
     state: Arc<Mutex<State>>,
 }
 
@@ -100,10 +109,11 @@ fn stamp(path: &Path) -> Result<(u64, i128), String> {
     Ok((m.len(), mtime))
 }
 
-/// Decodes a file and analyses it.
+/// Decodes the head of a file (all the analysis listens to) and analyses it, with the whole
+/// file's length: a long recording is never decoded whole.
 pub fn analyze_file(path: &Path) -> Result<SampleInfo, String> {
-    let a = wave_engine::sources::Audio::load(path)?;
-    Ok(sample_info::analyze(&a, path))
+    let (a, seconds) = wave_engine::sources::Audio::load_head(path, sample_info::HEAD_SECONDS)?;
+    Ok(sample_info::analyze_head(&a, seconds, path))
 }
 
 impl Index {
@@ -115,7 +125,7 @@ impl Index {
     }
 
     pub fn with(file: Option<PathBuf>, analyze: Arc<Analyze>, threads: usize) -> Self {
-        Self { file, analyze, threads: threads.max(1), state: Arc::default() }
+        Self { file, analyze, threads: threads.max(1), save_every: SAVE_EVERY, state: Arc::default() }
     }
 
     fn load(&self, s: &mut State) {
@@ -175,9 +185,9 @@ impl Index {
         }
         while s.workers < self.threads && s.workers < s.queue.len() {
             s.workers += 1;
-            let (state, analyze, file) = (self.state.clone(), self.analyze.clone(), self.file.clone());
+            let (state, analyze, file, every) = (self.state.clone(), self.analyze.clone(), self.file.clone(), self.save_every);
             let spawned =
-                std::thread::Builder::new().name("sample-analysis".into()).spawn(move || work(&state, &*analyze, file.as_deref()));
+                std::thread::Builder::new().name("sample-analysis".into()).spawn(move || work(&state, &*analyze, file.as_deref(), every));
             if spawned.is_err() {
                 s.workers -= 1;
                 break;
@@ -219,7 +229,7 @@ impl Index {
     }
 }
 
-fn work(state: &Mutex<State>, analyze: &Analyze, file: Option<&Path>) {
+fn work(state: &Mutex<State>, analyze: &Analyze, file: Option<&Path>, save_every: Duration) {
     loop {
         let next = {
             let mut s = state.lock();
@@ -231,25 +241,37 @@ fn work(state: &Mutex<State>, analyze: &Analyze, file: Option<&Path>) {
                         return;
                     }
                     let batch = flush(&mut s, true);
-                    let save = s.dirty;
-                    if batch.is_none() && !save {
+                    // the cache is written when it changed, by one worker at a time, at most
+                    // once per `save_every`; until then this worker waits, taking new work
+                    let due = s.dirty && !s.saving && s.last_save.is_none_or(|t| t.elapsed() >= save_every);
+                    let wait = s.dirty && !due;
+                    if batch.is_none() && !due && !wait {
                         s.workers -= 1;
                         return;
                     }
-                    let disk = save.then(|| {
+                    // a snapshot under the lock; turned into text and written outside it
+                    let snapshot = due.then(|| {
                         s.dirty = false;
+                        s.saving = true;
                         trim(&mut s.cache, CAP);
-                        serde_json::to_string(&Disk { version: CACHE_VERSION, entries: s.cache.clone() }).ok()
+                        s.cache.clone()
                     });
                     drop(s);
                     if let Some((emit, b)) = batch {
                         emit(b);
                     }
-                    if let (Some(f), Some(Some(text))) = (file, disk) {
-                        let tmp = f.with_extension("tmp");
-                        if std::fs::write(&tmp, text).is_ok() {
-                            let _ = std::fs::rename(&tmp, f);
+                    if let Some(entries) = snapshot {
+                        if let (Some(f), Ok(text)) = (file, serde_json::to_string(&Disk { version: CACHE_VERSION, entries })) {
+                            let tmp = f.with_extension("tmp");
+                            if std::fs::write(&tmp, text).is_ok() {
+                                let _ = std::fs::rename(&tmp, f);
+                            }
                         }
+                        let mut s = state.lock();
+                        s.saving = false;
+                        s.last_save = Some(Instant::now());
+                    } else if wait {
+                        std::thread::sleep(SAVE_POLL);
                     }
                     continue;
                 }

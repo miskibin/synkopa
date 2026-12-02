@@ -1,11 +1,19 @@
 import { be } from '../api/backend';
 import type { AutoTarget, MidiMap } from '../api/types';
 import { createSignal } from '../lib/reactive';
-import { normalize, readTarget, targetKey } from '../lib/automation';
+import { isPluginTarget, normalize, pluginHostId, readTarget, targetKey } from '../lib/automation';
 import { S } from './store';
 
 export type ArmedCcLearn = { target: AutoTarget; label: string; anchor?: number };
-export const [ccLearning, setCcLearning] = createSignal<ArmedCcLearn | null>(null);
+const [ccLearning, setArmed] = createSignal<ArmedCcLearn | null>(null);
+export { ccLearning };
+/** Arms (or with `null` cancels) the learn. The app forwards controller moves to the UI
+ * only while one is armed, so it is told here, on every change. */
+export function setCcLearning(arm: ArmedCcLearn | null) {
+  const was = ccLearning() != null;
+  setArmed(arm);
+  if (was !== (arm != null)) void be().midiLearnListen(arm != null).catch(() => {});
+}
 export const cancelCcLearn = () => setCcLearning(null);
 
 /**
@@ -33,7 +41,7 @@ const incarnation = new Map<number, number>();
  * anchor once a project was opened or created after it. A hosted plugin parameter keeps its
  * value out of the project, so it is fetched — the binding stays inert meanwhile, and is
  * re-checked after the fetch. */
-function armBinding(m: MidiMap, projRev: number) {
+export function armBinding(m: MidiMap, projRev: number) {
   const incarnationAtRead = incarnation.get(m.cc) ?? 0;
   const cur = readTarget(S.project, m.target);
   if (cur != null) {
@@ -41,10 +49,10 @@ function armBinding(m: MidiMap, projRev: number) {
     if (Number.isFinite(anchor)) void be().armMidiCc(m.cc, clamp01(anchor), projRev);
     return;
   }
-  if (m.target.kind !== 'plugin') return;
+  if (!isPluginTarget(m.target)) return;
   const t = m.target;
   void be()
-    .pluginParams(t.fxId)
+    .pluginParams(pluginHostId(t))
     .then(ps => {
       const p = ps.find(q => q.id === t.paramId);
       if (!p || !Number.isFinite(p.value)) return;

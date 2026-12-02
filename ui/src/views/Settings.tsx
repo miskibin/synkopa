@@ -332,6 +332,7 @@ function ThemeCard(p: { th: ThemeDef }) {
 function LookSection() {
   let scale: HTMLSelectElement | undefined;
   let spacing: HTMLSelectElement | undefined;
+  let plugIcons: HTMLSelectElement | undefined;
   const dark = THEMES.filter(x => !x.light), light = THEMES.filter(x => x.light);
   return (
     <>
@@ -359,6 +360,13 @@ function LookSection() {
           <select class="sel setchoice" ref={spacing} aria-label={t('d.set.rackspacing')}
             value={kept(spacing, prefs().rackSpacing)} onChange={e => setPref('rackSpacing', e.currentTarget.value as RackSpacing)}>
             <For each={RACK_SPACING_KEYS}>{k => <option value={k}>{t(`d.set.rackspacing.${k}`)}</option>}</For>
+          </select>
+        </Row>
+        <Row label={t('d.set.pluginicons')} desc={t('d.set.pluginicons.tip')}>
+          <select class="sel setchoice" ref={plugIcons} aria-label={t('d.set.pluginicons')}
+            value={kept(plugIcons, prefs().pluginIcons)} onChange={e => setPref('pluginIcons', e.currentTarget.value === 'letters' ? 'letters' : 'glyph')}>
+            <option value="glyph">{t('d.set.pluginicons.glyph')}</option>
+            <option value="letters">{t('d.set.pluginicons.letters')}</option>
           </select>
         </Row>
         <Row label={t('d.set.clipicons')} desc={t('d.set.clipicons.tip')}><OnOff label={t('d.set.clipicons')} on={() => prefs().clipIcons} set={v => setPref('clipIcons', v)} /></Row>

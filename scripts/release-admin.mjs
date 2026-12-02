@@ -6,6 +6,12 @@
 //     signed bytes, no rebuild), checks the copies match, and points latest.json at them, so
 //     manual downloads and in-app updates have separate download counters.
 //
+//   node scripts/release-admin.mjs publish-windows <tag> <setup.exe> <body.md>
+//     Publishes the Authenticode-signed Windows installer: creates the release (title and body
+//     as tauri-action writes them) when it does not exist yet, uploads the installer and its
+//     minisign `.sig`, and adds it to latest.json. Used instead of tauri-action on Windows when
+//     SignPath signing is on, because the installer is signed after it is built.
+//
 //   node scripts/release-admin.mjs stats <dir>
 //     Writes today's statistics into <dir> (a checkout of the `stats` branch).
 //
@@ -18,7 +24,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import {
   downloadRows,
   isSharedInstaller,
@@ -28,6 +34,7 @@ import {
   snapshot,
   updaterCopyName,
   upsertCsv,
+  withWindowsInstaller,
 } from './release-tools.mjs';
 
 const STATS_README = `# Synkopa release statistics
@@ -56,6 +63,20 @@ const REPO =process.env.GITHUB_REPOSITORY || 'miskibin/synkopa';
 const TOKEN = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
 
 async function api(path, init = {}) {
+  // a network failure ("fetch failed": typically a keep-alive connection that went stale while
+  // a long `gh release upload` blocked this process) is retried; an HTTP error answer is not
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await apiOnce(path, init);
+    } catch (e) {
+      if (!(e instanceof TypeError) || attempt >= 4) throw e;
+      console.log(`${init.method ?? 'GET'} ${path}: ${e.message}, retrying (${attempt})`);
+      await new Promise(r => setTimeout(r, 2000 * attempt));
+    }
+  }
+}
+
+async function apiOnce(path, init) {
   const res = await fetch(`https://api.github.com/repos/${REPO}${path}`, {
     ...init,
     headers: {
@@ -126,6 +147,46 @@ async function updaterCopies(tag) {
   for (const [k, e] of Object.entries(rewritten.platforms)) console.log(`latest.json ${k} → ${e.url}`);
 }
 
+async function publishWindows(tag, installer, bodyPath) {
+  if (!tag || !installer || !bodyPath) throw new Error('usage: publish-windows <tag> <setup.exe> <body.md>');
+  const sigPath = `${installer}.sig`;
+  if (!existsSync(installer) || !existsSync(sigPath)) throw new Error(`${installer} or its .sig is missing`);
+  const body = readFileSync(bodyPath, 'utf8');
+  let release;
+  try {
+    release = await api(`/releases/tags/${encodeURIComponent(tag)}`);
+  } catch (e) {
+    if (!/: 404 /.test(e.message)) throw e;
+    console.log(`${tag}: creating the release`);
+    release = await api('/releases', {
+      method: 'POST',
+      body: JSON.stringify({
+        tag_name: tag,
+        target_commitish: process.env.GITHUB_SHA,
+        name: `Synkopa ${tag}`,
+        body,
+        draft: false,
+        prerelease: false,
+      }),
+    });
+  }
+  gh('release', 'upload', tag, installer, sigPath, '--clobber');
+  const name = basename(installer);
+  const url = `https://github.com/${REPO}/releases/download/${tag}/${encodeURIComponent(name)}`;
+  const work = mkdtempSync(join(tmpdir(), 'windows-'));
+  const previous = release.assets.some(a => a.name === 'latest.json') ? await manifestOf(tag) : null;
+  const manifest = withWindowsInstaller(previous, {
+    version: tag.replace(/^v/, ''),
+    notes: body,
+    pubDate: new Date().toISOString(),
+    url,
+    signature: readFileSync(sigPath, 'utf8').trim(),
+  });
+  writeFileSync(join(work, 'latest.json'), JSON.stringify(manifest, null, 2));
+  gh('release', 'upload', tag, join(work, 'latest.json'), '--clobber');
+  console.log(`${tag}: ${name} published, latest.json windows-x86_64 → ${url}`);
+}
+
 async function stats(dir) {
   if (!dir) throw new Error('usage: stats <dir>');
   const date = new Date().toISOString().slice(0, 10);
@@ -182,11 +243,12 @@ async function retention(policyPath, dir, apply) {
 const [cmd, ...args] = process.argv.slice(2);
 const commands = {
   'updater-copies': () => updaterCopies(args[0]),
+  'publish-windows': () => publishWindows(args[0], args[1], args[2]),
   stats: () => stats(args[0]),
   retention: () => retention(args[0], args[1], args.includes('--apply')),
 };
 if (!commands[cmd]) {
-  console.error('usage: release-admin.mjs updater-copies <tag> | stats <dir> | retention <policy.json> <dir> [--apply]');
+  console.error('usage: release-admin.mjs updater-copies <tag> | publish-windows <tag> <setup.exe> <body.md> | stats <dir> | retention <policy.json> <dir> [--apply]');
   process.exit(2);
 }
 commands[cmd]().catch(e => {

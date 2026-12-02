@@ -408,13 +408,39 @@ impl Psola {
     }
 }
 
+/// Semitones from a scale's root up to the major key with the same notes: the major scale and
+/// its modes and pentatonic (D dorian → C major, 10 semitones up), the natural minor (A minor → C
+/// major). `None` for scales outside that family (harmonic minor, blues, phrygian dominant,
+/// chromatic).
+pub fn parent_major(scale: u32) -> Option<u8> {
+    match scale {
+        1 | 3 => Some(0),
+        2 | 4 => Some(3),
+        7 => Some(10),
+        8 => Some(8),
+        10 => Some(7),
+        11 => Some(5),
+        _ => None,
+    }
+}
+
+/// The last scale id [`scale_mask`] knows (ids above it read as chromatic).
+pub const LAST_SCALE: u32 = 11;
+
 /// Scale masks (bit k = pitch class k above the key is allowed).
 pub fn scale_mask(scale: u32) -> u16 {
     match scale {
-        1 => 0b1010_1011_0101, // major: 0 2 4 5 7 9 11
-        2 => 0b0101_1010_1101, // natural minor: 0 2 3 5 7 8 10
-        3 => 0b0010_1001_0101, // major pentatonic: 0 2 4 7 9
-        4 => 0b0100_1010_1001, // minor pentatonic: 0 3 5 7 10
+        1 => 0b1010_1011_0101,  // major: 0 2 4 5 7 9 11
+        2 => 0b0101_1010_1101,  // natural minor: 0 2 3 5 7 8 10
+        3 => 0b0010_1001_0101,  // major pentatonic: 0 2 4 7 9
+        4 => 0b0100_1010_1001,  // minor pentatonic: 0 3 5 7 10
+        5 => 0b1001_1010_1101,  // harmonic minor: 0 2 3 5 7 8 11
+        6 => 0b0100_1110_1001,  // blues: 0 3 5 6 7 10
+        7 => 0b0110_1010_1101,  // dorian: 0 2 3 5 7 9 10
+        8 => 0b0101_1010_1011,  // phrygian: 0 1 3 5 7 8 10
+        9 => 0b0101_1011_0011,  // phrygian dominant: 0 1 4 5 7 8 10
+        10 => 0b1010_1101_0101, // lydian: 0 2 4 6 7 9 11
+        11 => 0b0110_1011_0101, // mixolydian: 0 2 4 5 7 9 10
         _ => 0b1111_1111_1111,
     }
 }
@@ -870,6 +896,29 @@ mod tests {
         for (n, want) in a.notes.iter().zip([57.0, 59.0, 60.0]) {
             assert!((n.pitch - want).abs() < 0.2, "{n:?} vs {want}");
         }
+    }
+
+    #[test]
+    fn every_scale_has_its_notes() {
+        let notes = |id: u32| (0..12).filter(|k| scale_mask(id) >> k & 1 == 1).collect::<Vec<_>>();
+        assert_eq!(notes(1), [0, 2, 4, 5, 7, 9, 11]);
+        assert_eq!(notes(2), [0, 2, 3, 5, 7, 8, 10]);
+        assert_eq!(notes(5), [0, 2, 3, 5, 7, 8, 11], "harmonic minor");
+        assert_eq!(notes(6), [0, 3, 5, 6, 7, 10], "blues");
+        assert_eq!(notes(7), [0, 2, 3, 5, 7, 9, 10], "dorian");
+        assert_eq!(notes(8), [0, 1, 3, 5, 7, 8, 10], "phrygian");
+        assert_eq!(notes(9), [0, 1, 4, 5, 7, 8, 10], "phrygian dominant");
+        assert_eq!(notes(10), [0, 2, 4, 6, 7, 9, 11], "lydian");
+        assert_eq!(notes(11), [0, 2, 4, 5, 7, 9, 10], "mixolydian");
+        assert_eq!(scale_mask(LAST_SCALE + 1), 0xfff, "unknown ids read as chromatic");
+        // the modes are rotations of the major scale: D dorian has C major's notes
+        let rot = |m: u16, k: u32| ((m >> k) | (m << (12 - k))) & 0xfff;
+        assert_eq!(rot(scale_mask(1), 2), scale_mask(7));
+        assert_eq!(rot(scale_mask(1), 4), scale_mask(8));
+        assert_eq!(rot(scale_mask(1), 5), scale_mask(10));
+        assert_eq!(rot(scale_mask(1), 7), scale_mask(11));
+        // phrygian dominant is the fifth mode of harmonic minor
+        assert_eq!(rot(scale_mask(5), 7), scale_mask(9));
     }
 
     #[test]

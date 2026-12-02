@@ -12,6 +12,7 @@ import { SUGGESTED, SWATCHES } from '../lib/color';
 import { INST_ICONS, InstIcon } from './instIcons';
 import { isPointerEvent, pressKeepsMenu } from './menuPress';
 import { PopupBoundary } from './PanelBoundary';
+import { DeviceIcon, type DeviceRef } from './deviceIcons';
 
 /** An optional boolean as Solid 1 wrote it into an `aria-*` attribute: "true" / "false", absent when unset. */
 const ariaBool = (v: boolean | undefined): 'true' | 'false' | undefined => (v == null ? undefined : v ? 'true' : 'false');
@@ -114,7 +115,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
                       const idx = props.items.indexOf(i());
                       return (
                         <button class={['mi', { hot: open()?.i === idx }]} onPointerEnter={e => openSub(idx, e.currentTarget)} onClick={e => openSub(idx, e.currentTarget)}>
-                          <span class="row" style={{ gap: '8px' }}><MenuIco g={glyph(i())} /><span>{i().label}</span></span>
+                          <span class="row" style={{ gap: '8px' }}><Show when={i().device} fallback={<MenuIco g={glyph(i())} />}>{d => <MenuDev d={d()} />}</Show><span>{i().label}</span></span>
                           <span class="kbd">›</span>
                         </button>
                       );
@@ -125,7 +126,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
                       <button role={i().checked != null ? 'menuitemcheckbox' : 'menuitem'} aria-checked={ariaBool(i().checked)} aria-disabled={ariaBool(i().disabled)} class={['mi', { danger: !!i().danger, dis: !!i().disabled }]} title={i().title ?? ''} onPointerEnter={() => setOpen(null)}
                         onClick={() => { if (i().disabled) return; closeMenu(); i().act(); }}>
                         <span class="row" style={{ gap: '8px' }}>
-                          <Show when={i().icon} fallback={<MenuIco g={glyph(i())} />}>
+                          <Show when={!i().device && i().icon} fallback={<Show when={i().device} fallback={<MenuIco g={glyph(i())} />}>{d => <MenuDev d={d()} />}</Show>}>
                             <span class="tile" style={{ width: '18px', height: '18px', 'border-radius': '4px', background: (i().iconColor ?? '#9aa2ad') + '26', color: i().iconColor ?? 'var(--fg3)' }}>
                               <Icon d={i().icon!} size={12} sw={2.2} />
                             </span>
@@ -209,6 +210,11 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
           }}</Show>
     </>
   );
+}
+
+/** A device's own icon in a menu row: a little bigger than a glyph, so its shape and colour read. */
+function MenuDev(props: { d: DeviceRef }) {
+  return <span class="mico dev"><DeviceIcon d={props.d} size={16} /></span>;
 }
 
 function MenuIco(props: { g: MenuGlyph | null }) {

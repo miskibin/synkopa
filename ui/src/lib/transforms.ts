@@ -183,6 +183,8 @@ const MAX_MADE = 20000;
 /** Notes chop, glue and the arpeggiator leave as they are: step triggers and slide notes (engine `untouched`). */
 const isTrig = (n: Note) => n.trig === true || n.slide === true;
 const f = Math.fround;
+/** Notes the arpeggiator leaves as they are: those plus muted ones (engine `arp_kept`). */
+const arpKept = (n: Note) => isTrig(n) || n.muted === true;
 
 /** How many notes `chop` makes (the engine's `chop_count`). */
 function chopCount(notes: readonly Note[], len: number): number {
@@ -212,7 +214,8 @@ function glueNotes(notes: Note[], roots: { id: number; root: number }[]): Note[]
   let cur = -1;
   for (const j of order) {
     const c = out[cur];
-    if (cur >= 0 && c.ch === out[j].ch && key(c) === key(out[j]) && out[j].step <= f(f(c.step + c.len) + f(1e-3))) {
+    // only notes of equal mute state join (engine `glue`)
+    if (cur >= 0 && c.ch === out[j].ch && key(c) === key(out[j]) && !!c.muted === !!out[j].muted && out[j].step <= f(f(c.step + c.len) + f(1e-3))) {
       const end = Math.max(f(c.step + c.len), f(out[j].step + out[j].len));
       c.len = f(end - c.step);
       gone.add(j);
@@ -225,7 +228,7 @@ function glueNotes(notes: Note[], roots: { id: number; root: number }[]): Note[]
 function arpGroups(notes: readonly Note[]): number[][] {
   const groups = new Map<string, number[]>();
   notes.forEach((n, i) => {
-    if (isTrig(n)) return;
+    if (arpKept(n)) return;
     const k = `${n.ch}:${n.step}`;
     const g = groups.get(k); if (g) g.push(i); else groups.set(k, [i]);
   });
@@ -237,14 +240,14 @@ function arpGroups(notes: readonly Note[]): number[][] {
 
 function arpCount(notes: readonly Note[], rate: number): number {
   const r = f(Math.max(MIN_PIECE, rate));
-  return arpGroups(notes).reduce((s, g) => s + Math.ceil(f(Math.max(...g.map(i => notes[i].len)) / r)), 0) + notes.filter(isTrig).length;
+  return arpGroups(notes).reduce((s, g) => s + Math.ceil(f(Math.max(...g.map(i => notes[i].len)) / r)), 0) + notes.filter(arpKept).length;
 }
 
 /** FL's arpeggiator (engine `transform::arpeggiate`). */
 function arpeggiateNotes(notes: Note[], roots: { id: number; root: number }[], mode: string, rate: number, gate: number, octaves: number, rng: SplitMix64): Note[] {
   const r = f(Math.max(MIN_PIECE, rate)), gt = f(Math.min(1, Math.max(0.05, gate)));
   const key = (n: Note) => n.p ?? roots.find(x => x.id === n.ch)?.root ?? 60;
-  const out: Note[] = notes.filter(isTrig).map(n => ({ ...n }));
+  const out: Note[] = notes.filter(arpKept).map(n => ({ ...n }));
   for (const g of arpGroups(notes)) {
     const keys = [...new Set(g.map(i => key(notes[i])))].sort((a, b) => a - b);
     let up: [number, number][] = [];
@@ -325,6 +328,7 @@ export function applyTransform(notes: Note[], verb: TransformVerb, seed: number,
         if (g.length !== 1) continue; // a step that already has a chord is not a root
         const i = g[0];
         const n = target[i];
+        if (n.muted) continue; // a muted note is not the root of a sounding chord (engine `chord`)
         const root = n.p ?? roots.find(r => r.id === n.ch)?.root;
         if (root == null) continue;
         let ivs: number[];

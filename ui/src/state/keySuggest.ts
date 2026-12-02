@@ -3,8 +3,9 @@
 // that fits clearly better than the one in use, the key badge shows an update mark until the
 // user takes it or keeps theirs. "Keep" is remembered per project file for that key only: a
 // later, different suggestion shows again. An unsaved song has an identity of its own (a new
-// one each time a project is created or opened), kept in memory and carried to its file on the
-// first save, so keeping a key in one new song never hides a suggestion in another.
+// one each time a project is created or opened), kept in memory and carried to its file when it
+// is saved; a Save As carries a saved song's kept key to the new file. Opening a file carries
+// nothing, so keeping a key in one song never hides a suggestion in another.
 import { createRoot } from 'solid-js';
 import { createSignal, effect } from '../lib/reactive';
 import { be } from '../api/backend';
@@ -52,20 +53,22 @@ async function check() {
 export function watchProjectKey() {
   if (started) return;
   started = true;
-  let lastPath = S.path;
   createRoot(() => effect(() => {
     void S.revision;
-    // first save of an unsaved song: its kept key goes with it to its file
-    if (lastPath == null && S.path != null) {
-      const k = kept()[`unsaved:${unsaved}`];
-      if (k) saveKept({ ...kept(), [S.path]: k });
-    }
-    lastPath = S.path;
+    void S.path;
     asked++;
     setFound(null);
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => { timer = null; void check(); }, KEY_CHECK_MS);
   }));
+}
+
+/** The song was saved from `from` (null: never saved) to the file `to` (Save, Save As, a new
+ *  version): its kept key goes with it. Opening a file is not a save and carries nothing. */
+export function projectSavedTo(from: string | null, to: string) {
+  if (from === to) return;
+  const k = kept()[from ?? `unsaved:${unsaved}`];
+  if (k) saveKept({ ...kept(), [to]: k });
 }
 
 /** The analysis as last checked (null before the first answer). */
@@ -86,6 +89,9 @@ export function keepCurrentKey() {
 
 /** Ask again now (after taking a suggestion, so the mark goes at once). */
 export function recheckProjectKey() { if (timer) clearTimeout(timer); timer = null; void check(); }
+
+/** For tests: the kept keys, by project file (or `unsaved:<n>`). */
+export const keptKeys = () => kept();
 
 /** For tests. */
 export function resetKeySuggest() { setFound(null); setKept({}); asked++; if (timer) clearTimeout(timer); timer = null; }

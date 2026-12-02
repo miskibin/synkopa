@@ -89,11 +89,13 @@
             <li>Add the <a href="creative-effects.html#filter">Filter</a> effect to that insert and select <strong>LP</strong>.</li>
             <li>Play the part and turn <strong>Cutoff</strong> by hand.<span class="result">You hear which values sound closed and which sound open.</span></li>
             <li>Drag across the Playlist ruler over the bars the sweep should cover.<span class="result">The loop is highlighted on the ruler.</span></li>
-            <li>Right-click the <strong>Cutoff</strong> knob and choose <strong>Automate on the playlist</strong>.<span class="result">An automation clip covering the loop appears on the first empty track, or on a new track at the bottom.</span></li>
+            <li>Right-click the <strong>Cutoff</strong> knob and choose <strong>Automate on the playlist</strong>.<span class="result">An automation clip covering the loop appears on a new track right below the track that plays through that effect, named after the knob (for example <em>Vocal · Filter · Cutoff</em>).</span></li>
             <li>Drag the clip's left point down and its right point up.<span class="result">A rising line.</span></li>
             <li>Click the ruler at the start of the clip and press <kbd>Space</kbd>.<span class="result">The <strong>Cutoff</strong> knob follows the line and the synth gets brighter.</span></li>
           </ol>
           <p>With no loop set, the clip starts at the playhead and lasts four bars. If the line is hard to see, drag the bottom edge of the track header down to make the track taller.</p>
+          <p>Automation stays with what it moves: an effect or fader of a mixer insert goes under the track that plays through that insert, a channel's knob under the track of the pattern that plays the channel, a clip's volume under that clip. A second automation over the same bars gets its own track below the first; one over other bars reuses a free automation track there. A master effect, or a channel no pattern on the Playlist plays, goes on the first empty track, or a new one at the bottom.</p>
+          <p>Every control that can be automated has the same right-click menu: <strong>Automate on the playlist</strong>, <strong>Learn MIDI CC…</strong>, typing in a value and resetting it. That covers effect knobs and their <strong>Mix</strong>, a mixer insert's volume fader, <strong>Pan</strong> and <strong>Width</strong> (the stereo width knob: left is mono, the middle leaves the sound as it is, right makes it wider), the volume and pan knobs of a Channel Rack row or a channel's window, the knobs of the built-in synth and instruments, plugin parameters and an audio clip's volume and pan. A width automation clip is named like <em>Drums · Stereo width</em>; its line sits in the middle at 100&nbsp;%, at the bottom for mono.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
               <a class="shot" href="images/automation-menu.webp"><img src="images/automation-menu.webp" width="430" height="225" alt="Context menu on the Cutoff knob with Automate on the playlist available." loading="lazy"></a>
@@ -126,6 +128,15 @@
             <figcaption>As the playhead crosses the rising clip, the Cutoff readout climbs. The video is silent.</figcaption>
           </figure>
           <p>Any knob, fader or slider works the same way: right-click it and choose <strong>Automate on the playlist</strong>.</p>
+          <h3 id="plugin-instruments">Automate a plugin instrument (Serum, Vital…)</h3>
+          <p>A VST3 instrument in the Channel Rack is automated from its parameter list, as a plugin effect is:</p>
+          <ol>
+            <li>Click the channel's name to open the plugin, then click the gear in its window's header to show Synkopa's parameter list.</li>
+            <li>Type part of the parameter's name (<em>cutoff</em>, <em>macro</em>, <em>wt pos</em>) in the search box.</li>
+            <li>Right-click the parameter's row and choose <strong>Automate on the playlist</strong>.<span class="result">An automation clip named after the channel and the parameter ("Serum · Filter Cutoff") appears on the lane right below the track that plays the channel, starting at the parameter's current value. A ● in the row shows the parameter is automated.</span></li>
+          </ol>
+          <p>The clip drives the plugin while the song plays and in every export. The plugin's own window follows the parameter as the clip moves it. With the <strong>Automation</strong> record filter on, dragging the row's slider while playing records the move. Dragging it without recording takes over from the clip, as on any other control: <strong>Re-enable automation</strong> in the row's menu hands control back.</p>
+          <p>The automation belongs to the plugin in that channel. If you replace the channel's plugin with another one, or delete the channel, its parameter automations and their clips are removed with it (<strong>Edit → Undo</strong> brings them back). A new preset or state of the same plugin keeps them.</p>
         </section>
 
         <section>

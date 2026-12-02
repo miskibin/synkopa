@@ -1,7 +1,7 @@
 import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { PLUGIN_FORMAT_LABEL, unsafeReason, VOL_UNITY, type Fx, type Id, type Insert, type Op } from '../api/types';
-import { clamp, panText, volText } from '../lib/format';
+import { clamp, panText, volText, widthText as widText } from '../lib/format';
 import { stripLabel } from '../lib/mixer';
 import { t as tr, tName } from '../lib/i18n';
 import { masterClip, masterClipTip, resetMasterClip } from '../state/masterClip';
@@ -15,13 +15,15 @@ import * as A from '../state/actions';
 import { PanelBoundary } from '../ui/PanelBoundary';
 import { commit, Gesture, wheelEdit } from '../state/edit';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, noteManualTweak, paramMenu, type Tweak } from '../state/automation';
+import { locateMatches } from '../state/locate';
 import { MiniKnob } from '../ui/Knob';
 import { heardInserts, insName, S } from '../state/store';
 import { tele } from '../state/telemetry';
 import { openMenu, openRename, say, setU, U, type MenuItem } from '../state/ui';
 import { dblCheck, dragCursor, fineMul, KNOB_TRAVEL, knobDrag, track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
-import { FXMETA, FxTile, Icon, ICONS } from '../ui/icons';
+import { FXMETA, Icon, ICONS } from '../ui/icons';
+import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
 import { guessIcon, InstIcon, trackIcon } from '../ui/instIcons';
 import { openFxPicker } from './FxPicker';
 import { openFxChains, saveFxChain } from './FxChains';
@@ -187,7 +189,7 @@ function StripFx(props: { m: Insert; full: boolean; rows: number }) {
         <For each={props.m.fx.slice(0, fit())}>{f => (
           <div class={['sfxr', { off: f.bypass, on: U.fxSel === f.id }]} title={A.fxName(f) + ' · ' + tr('c.mix.fxRowTip')}
             onClick={() => { setU('fxSel', f.id); A.openPlug(f.id); }}>
-            <FxTile type={f.type} size={14} dim={f.bypass} />
+            <DeviceIcon d={fxDevice(f)} size={14} dim={f.bypass} />
             <span class="ell">{A.fxName(f)}</span>
             <button class="sfxled" title={f.bypass ? tr('c.fx.bypassOn') : tr('c.fx.bypassOff')} aria-label={f.bypass ? tr('c.fx.bypassOn') : tr('c.fx.bypassOff')}
               onPointerDown={stop} onClick={e => { e.stopPropagation(); A.toggleBypass(f.id); }} />
@@ -224,21 +226,24 @@ function Strip(props: { m: Insert; idx: number; full: boolean; lay: StripLayout;
   const pan = () => { const t = (shownPan() + 1) / 2; return { dash: Math.abs(t - 0.5) * L30 + 'px ' + C30 + 'px', off: -Math.min(t, 0.5) * L30 + 'px', angle: -135 + t * 270 }; };
   const put = (patch: Partial<Insert>) => A.insertOp(m().id, patch)!;
   // stereo width: 0 = mono, 100 % = as is, 200 % = extra wide (arc grows from the 100 % centre)
-  const wid = () => m().width ?? 1;
+  const widT = () => ({ kind: 'insertWidth' as const, id: m().id });
+  const wid = () => autoDisplay(widT()) ?? m().width ?? 1;
   const widArc = () => { const t = wid() / 2; return { dash: Math.abs(t - 0.5) * L30 + 'px ' + C30 + 'px', off: -Math.min(t, 0.5) * L30 + 'px', angle: -135 + t * 270 }; };
-  const widText = (w: number) => (w <= 0.005 ? 'mono' : Math.round(w * 100) + '%');
-  // knobs as in FL: drag ↕ (Ctrl = fine), Alt+click or middle click = default
+  // the envelope's normalized value is width / 2 (`AutoTarget` insertWidth)
+  const widOps = (n: number) => [put({ width: Math.round(clamp(n * 2, 0, 2) * 100) / 100 })];
+  // knobs as in FL: drag ↕ (Ctrl = fine), Alt+click or middle click = default, right-click = automate / MIDI learn / type in
   const widDown = (e: PointerEvent) => {
+    if (e.button === 2) { e.preventDefault(); e.stopPropagation(); return paramMenu(e.clientX, e.clientY, widT(), () => A.setInsert(m().id, { width: 1 }, tr('c.mix.width')), m().color); }
     if (e.button !== 0 && e.button !== 1) return; e.preventDefault(); e.stopPropagation(); A.selectInsert(m().id);
     if (e.button === 1 || e.altKey) return A.setInsert(m().id, { width: 1 }, tr('c.mix.width'));
-    const g = new Gesture(tr('c.mix.width')); let v = wid(), raw = v;
+    const g = autoTweak(widT(), tr('c.mix.width'), widOps); let v = wid(), raw = v;
     // 100 % (as is) holds for a few px, so the drag can stop on it
-    knobDrag(e, e.currentTarget as Element, dy => { raw = clamp(raw + dy / KNOB_TRAVEL * 2, 0, 2); v = Math.abs(raw - 1) < 0.03 ? 1 : raw; g.update([put({ width: Math.round(v * 100) / 100 })]); say(tr('c.mix.sayWidth', { v: widText(v) })); }, () => g.end());
+    knobDrag(e, e.currentTarget as Element, dy => { raw = clamp(raw + dy / KNOB_TRAVEL * 2, 0, 2); v = Math.abs(raw - 1) < 0.03 ? 1 : raw; g.move(v / 2); say(tr('c.mix.sayWidth', { v: widText(v) })); }, () => g.end());
   };
   const widWheel = (e: WheelEvent) => {
     const d = e.deltaY || e.deltaX; if (!d) return; e.preventDefault(); e.stopPropagation();
     const v = clamp(Math.round((wid() + (d < 0 ? 1 : -1) * 0.05 * (e.shiftKey ? 0.2 : 1)) * 100) / 100, 0, 2);
-    wheelEdit('wid' + m().id, tr('c.mix.width'), [put({ width: v })]); say(tName(m().name) + ' · ' + tr('c.mix.widthLc') + ' ' + widText(v));
+    autoWheel(widT(), 'wid' + m().id, tr('c.mix.width'), v / 2, widOps); say(tName(m().name) + ' · ' + tr('c.mix.widthLc') + ' ' + widText(v));
   };
   const select = (e: PointerEvent) => {
     if (e.button === 2) { e.preventDefault(); return openStripMenu(e.clientX, e.clientY, m().id); }
@@ -368,7 +373,7 @@ function Strip(props: { m: Insert; idx: number; full: boolean; lay: StripLayout;
         </div>
         <Show when={lay().knobs === 'full' || wide() || m().id !== 0}>
           <div class="kn">
-            <div class={['pandial', { auto: isAutomated(panT()) }]} onPointerDown={panDown} onWheel={wheel('pan')} onContextMenu={e => e.preventDefault()} title={tr('c.mix.panTip')}>
+            <div class={['pandial', { auto: isAutomated(panT()), 'loc-pulse': locateMatches(panT()) }]} onPointerDown={panDown} onWheel={wheel('pan')} onContextMenu={e => e.preventDefault()} title={tr('c.mix.panTip')}>
               <svg width="30" height="30" viewBox="0 0 30 30" style={{ position: 'absolute', inset: 0 }}>
                 <circle cx="15" cy="15" r="11" fill="none" transform="rotate(135 15 15)" style={{ stroke: 'var(--knob-track)', 'stroke-width': '2.5px', 'stroke-linecap': 'round', 'stroke-dasharray': '51.84px 69.12px' }} />
                 <circle cx="15" cy="15" r="11" fill="none" transform="rotate(135 15 15)" style={{ stroke: 'var(--pan)', 'stroke-width': '2.5px', 'stroke-linecap': 'round', 'stroke-dasharray': pan().dash, 'stroke-dashoffset': pan().off }} />
@@ -381,7 +386,7 @@ function Strip(props: { m: Insert; idx: number; full: boolean; lay: StripLayout;
         </Show>
         <Show when={lay().knobs === 'full' || (wide() && m().id !== 0)}>
           <div class="kn">
-            <div class="pandial wdial" onPointerDown={widDown} onWheel={widWheel} onContextMenu={e => e.preventDefault()} title={tr('c.mix.widthTip')}>
+            <div class={['pandial wdial', { auto: isAutomated(widT()), 'loc-pulse': locateMatches(widT()) }]} onPointerDown={widDown} onWheel={widWheel} onContextMenu={e => e.preventDefault()} title={tr('c.mix.widthTip')}>
               <svg width="30" height="30" viewBox="0 0 30 30" style={{ position: 'absolute', inset: 0 }}>
                 <circle cx="15" cy="15" r="11" fill="none" transform="rotate(135 15 15)" style={{ stroke: 'var(--knob-track)', 'stroke-width': '2.5px', 'stroke-linecap': 'round', 'stroke-dasharray': '51.84px 69.12px' }} />
                 <circle cx="15" cy="15" r="11" fill="none" transform="rotate(135 15 15)" style={{ stroke: 'var(--green)', 'stroke-width': '2.5px', 'stroke-linecap': 'round', 'stroke-dasharray': widArc().dash, 'stroke-dashoffset': widArc().off }} />
@@ -401,7 +406,7 @@ function Strip(props: { m: Insert; idx: number; full: boolean; lay: StripLayout;
         {/* 0 dBFS on the meters themselves (the scale is −60…+6 dB): above it, the signal clips at the output */}
         <div class="meter"><div class="rms" ref={rl} /><div class="peakcap" ref={fl} /><div class="m0" /></div>
         <div class="meter"><div class="rms" ref={rr} /><div class="peakcap" ref={fr} /><div class="m0" /></div>
-        <div class={['fader', { auto: isAutomated(volT()) }]} onPointerDown={faderDown} onWheel={wheel('vol')} onContextMenu={e => e.preventDefault()} title={tr('c.mix.faderTip') + ' · ' + volText(shownVol())}>
+        <div class={['fader', { auto: isAutomated(volT()), 'loc-pulse': locateMatches(volT()) }]} onPointerDown={faderDown} onWheel={wheel('vol')} onContextMenu={e => e.preventDefault()} title={tr('c.mix.faderTip') + ' · ' + volText(shownVol())}>
           <div class="fslot" />
           {/* the dB scale: a tick per mark on every fader; the numbers on the master and under the pointer */}
           <For each={FADER_MARKS}>{([db, t]) => (
@@ -479,7 +484,7 @@ function FxSlot(props: { f: Fx; n: number; insId: Id }) {
     <div class={['slot', { on: U.fxSel === f().id, drag: U.fxDrag === f().id }]} onPointerDown={down} title={tr('c.mix.slotTip')}>
       {/* the row drags by its grip (and anywhere else on it): the order is the signal path */}
       <span class="grip" aria-hidden="true"><svg width="8" height="14" viewBox="0 0 8 14"><g fill="currentColor"><circle cx="2" cy="2" r="1.2" /><circle cx="6" cy="2" r="1.2" /><circle cx="2" cy="7" r="1.2" /><circle cx="6" cy="7" r="1.2" /><circle cx="2" cy="12" r="1.2" /><circle cx="6" cy="12" r="1.2" /></g></svg></span>
-      <FxTile type={f().type} size={22} dim={f().bypass} />
+      <DeviceIcon d={fxDevice(f())} size={22} dim={f().bypass} />
       <div style={{ flex: 1, 'min-width': 0, display: 'flex', 'flex-direction': 'column', gap: '1px' }}>
         <span class="ell" style={{ font: '500 12px var(--sans)', color: f().bypass ? 'var(--fg4)' : 'var(--fg-hi)' }}>{A.fxName(f())}</span>
         <Show when={S.fxErrors[f().id]} fallback={
@@ -490,7 +495,7 @@ function FxSlot(props: { f: Fx; n: number; insId: Id }) {
       </div>
       <Show when={f().type !== 'plugin'}>
         <div class="slotmix" title={'Mix ' + Math.round(mixV() * 100) + '%'}>
-          <MiniKnob key={'smix' + f().id} title={tr('c.mix.slotMixTip', { v: Math.round(mixV() * 100) })} t={mixV} automated={() => isAutomated(mixT())} overridden={() => isOverridden(mixT())}
+          <MiniKnob key={'smix' + f().id} title={tr('c.mix.slotMixTip', { v: Math.round(mixV() * 100) })} t={mixV} automated={() => isAutomated(mixT())} overridden={() => isOverridden(mixT())} locate={() => locateMatches(mixT())}
             onStart={() => { mg = autoTweak(mixT(), 'Mix', mixOp); }} onChange={t => { mg?.move(t); say(A.fxName(f()) + ' · Mix ' + Math.round(t * 100) + '%'); }}
             onEnd={() => { mg?.end(); mg = null; }} onReset={() => commit(mixOp(1), 'Mix')} onWheel={t => autoWheel(mixT(), 'smix' + f().id, 'Mix', t, mixOp)}
             onMenu={(x, y) => paramMenu(x, y, mixT(), () => commit(mixOp(1), 'Mix'), FXMETA[f().type].color)} />

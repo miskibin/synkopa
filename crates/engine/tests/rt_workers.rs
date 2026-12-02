@@ -93,6 +93,7 @@ fn project() -> Project {
         let id = p.alloc_id();
         let name = presets[(k * 5) % presets.len()];
         p.channels.push(Channel {
+            func: Default::default(),
             id,
             name: name.into(),
             color: "#9b7cf8".into(),
@@ -158,6 +159,13 @@ fn play(workers: usize, blocks: usize, count: bool) -> (Vec<f32>, u64, usize) {
     e.play(0.0);
     let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
     // the first blocks take in the graph and the instances (and may warm up lazily)
+    for _ in 0..8 {
+        rt.process(&mut l, &mut r, None);
+    }
+    // the pool's threads allocate while they start (Windows converts the thread name for
+    // SetThreadDescription): on a busy machine that can happen after the warm-up blocks, so
+    // give them time to start and warm up again before anything is counted
+    std::thread::sleep(std::time::Duration::from_millis(250));
     for _ in 0..8 {
         rt.process(&mut l, &mut r, None);
     }

@@ -13,6 +13,7 @@ import * as A from '../state/actions';
 import { autoDisplay, autoTweak, autoWheel, captureArmed, controlMenu, isAutomated, isOverridden, noteManualTweak, paramMenu, type Tweak } from '../state/automation';
 import { setsLatency } from '../lib/automation';
 import type { AutoTarget } from '../api/types';
+import { locateMatches } from '../state/locate';
 import { commit, Gesture } from '../state/edit';
 import { findFx, insName, plain, S } from '../state/store';
 import { onFxFrame, tele } from '../state/telemetry';
@@ -21,7 +22,8 @@ import { keyMenu } from '../state/sidechain';
 import { closeEditor, editorOpen, isNoEditor, knownWithoutEditor, openEditor } from '../state/pluginWindows';
 import { dblCheck, moveWindow, track } from '../ui/drag';
 import { addFrameTask, fitCanvas, fonts } from '../ui/frameLoop';
-import { FXMETA, FxTile } from '../ui/icons';
+import { FXMETA } from '../ui/icons';
+import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
 import { Knob, MiniKnob, Segmented, type KnobSize } from '../ui/Knob';
 import { PanelBoundary } from '../ui/PanelBoundary';
 import { theme } from '../ui/theme';
@@ -124,7 +126,7 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
             <div class="winhd" onPointerDown={e => moveWindow(e, () => props.pw, setPos)}>
               <button class={['pwr', { off: fx().bypass }]} title={fx().bypass ? t('c.fx.bypassOn') : t('c.fx.bypassOff')}
                 onPointerDown={e => { e.stopPropagation(); A.toggleBypass(fx().id); }} />
-              <FxTile type={fx().type} size={20} icon={13} />
+              <DeviceIcon d={fxDevice(fx())} size={20} />
               <span class="title">{A.fxName(fx())}</span>
               <Show when={fx().type === 'comp' || fx().type === 'fet'}>
                 <Segmented options={[t('c.fx.compClean'), 'FET']} small value={() => (fx().type === 'fet' ? 1 : 0)} color={FXMETA[fx().type].color}
@@ -180,7 +182,7 @@ function MixControl(props: { fx: Fx }) {
   return (
     <div class="mixctl" title={t('c.fx.mixTip')}>
       <span class="lab">MIX</span>
-      <MiniKnob key={'mix' + props.fx.id} title={t('c.fx.mixKnobTip')} t={val} automated={() => isAutomated(target())} overridden={() => isOverridden(target())}
+      <MiniKnob key={'mix' + props.fx.id} title={t('c.fx.mixKnobTip')} t={val} automated={() => isAutomated(target())} overridden={() => isOverridden(target())} locate={() => locateMatches(target())}
         onStart={() => { g = autoTweak(target(), 'Mix', op); }} onChange={t => { g?.move(t); say(A.fxName(props.fx) + ' · Mix ' + Math.round(t * 100) + '%'); }}
         onEnd={() => { g?.end(); g = null; }} onReset={() => commit(op(1), 'Mix')}
         onWheel={t => autoWheel(target(), 'mix' + props.fx.id, 'Mix', t, op)}
@@ -225,6 +227,7 @@ function ParamKnob(props: { fxId: Id; p: ParamDef; ends?: [string, string]; colo
     <Knob key={props.fxId + p.id} label={tName(p.label)} t={() => clamp(pNorm(p, val()), 0, 1)} ends={props.ends} color={props.color} size={props.size}
       automated={() => isAutomated(target())}
       overridden={() => isOverridden(target())}
+      locate={() => locateMatches(target())}
       zero={() => (p.min < 0 && p.max > 0 && !p.log ? pNorm(p, 0) : 0)} text={() => pFmt(p, val())}
       onStart={() => { g = autoTweak(recordable(), tName(p.label), staticOps, { color: props.color }); }}
       onChange={t => { const v = knobVal(p, t); g?.move(t); say(A.fxName(fx()!) + ' · ' + tName(p.label) + ' ' + fmtLong(p, v)); }}
@@ -291,6 +294,11 @@ type Item = { id: string; size?: KnobSize; ends?: [string, string] | ((fx: Fx) =
 /** Titles, labels and ends: keys starting with `c.` (see `L`). `adv`: shown only after the window's "Advanced" toggle (keeps the first view simple). */
 type Section = { title: string; items: Item[]; adv?: boolean };
 const [advOpen, setAdvOpen] = createSignal<Record<number, boolean>>({});
+/** Locate (#416): a parameter under a collapsed Advanced section is not mounted, so the pulse
+ *  would expire unseen — expand this effect's sections before ringing its knob. */
+export const expandFxSections = (fxId: Id) => setAdvOpen(m => ({ ...m, [fxId]: true }));
+/** Whether the effect's Advanced sections are expanded (test/locate). */
+export const isFxAdvanced = (fxId: Id) => !!advOpen()[fxId];
 const LAYOUT: Partial<Record<FxKind, Section[]>> = {
   comp: [
     { title: 'c.fx.sec.compression', items: [{ id: 'thr', size: 'lg' }, { id: 'ratio', size: 'lg' }] },
@@ -912,8 +920,8 @@ const paramTitle = (p: PluginParam) =>
 
 /**
  * A hosted plugin's controls in Synkopa's window: the button for its own window and the generic parameter list
- * (every format). `id` is the effect's id, or with `instrument` a plugin-instrument channel's (its parameters cannot
- * be automated yet, and a plugin that did not load leaves the channel silent rather than passing audio through).
+ * (every format). `id` is the effect's id, or with `instrument` a plugin-instrument channel's (its parameters are
+ * automated as `pluginInst` targets, and a plugin that did not load leaves the channel silent rather than passing audio through).
  */
 export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boolean }) {
   const [params, setParams] = createSignal<PluginParam[]>([]);
@@ -991,16 +999,15 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
         <For each={shown()} keyed={p => p.id} fallback={<span class="note">{t('c.fx.noParams')}</span>}>
           {p => {
             const id = untrack(() => p().id); // the row's key: the same for the row's whole life
-            const target: AutoTarget = { kind: 'plugin', fxId: props.id, paramId: id };
+            const target: AutoTarget = props.instrument ? { kind: 'pluginInst', chanId: props.id, paramId: id } : { kind: 'plugin', fxId: props.id, paramId: id };
             let cap: Tweak | null = null;
             const done = () => { cap?.end(); cap = null; held.delete(id); };
             // a row removed mid-drag (the search narrowed, the plugin reloaded) loses its
             // pointer-up handler: the capture closes here instead of leaking the gesture
             onCleanup(done);
             return (
-              <div class="vparam" onContextMenu={e => { e.preventDefault(); e.stopPropagation();
-                if (!props.instrument) paramMenu(e.clientX, e.clientY, target, () => set(id, p().def), undefined, { current: p().value, paramLabel: p().name });
-                else controlMenu(e.clientX, e.clientY, p().name, () => set(id, p().def), t('c.fx.instNoAuto'));
+              <div class={['vparam', { 'loc-pulse': locateMatches(target) }]} onContextMenu={e => { e.preventDefault(); e.stopPropagation();
+                paramMenu(e.clientX, e.clientY, target, () => set(id, p().def), undefined, { current: p().value, paramLabel: p().name });
               }}>
                 <span class="ell" style={{ font: '12px var(--sans)', color: 'var(--fg)' }} title={paramTitle(p())}>{p().name}</span>
                 <Show when={p().options?.length} fallback={
@@ -1016,8 +1023,8 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
                       onDblClick={() => set(id, p().def)} aria-label={p().name}
                       onPointerDown={e => {
                         if (e.altKey && e.button === 0) { e.preventDefault(); set(id, p().def); }
-                        else if (!props.instrument && captureArmed()) cap = autoTweak(target, p().name, () => null, { current: p().value, paramLabel: p().name });
-                        else if (e.button === 0 && !props.instrument) noteManualTweak(target); // the tweak wins over the envelope (Ableton's override)
+                        else if (captureArmed()) cap = autoTweak(target, p().name, () => null, { current: p().value, paramLabel: p().name });
+                        else if (e.button === 0) noteManualTweak(target); // the tweak wins over the envelope (Ableton's override)
                       }}
                       onPointerUp={done} onPointerCancel={done} />
                   }>
@@ -1029,8 +1036,8 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
                     <For each={p().options} keyed={false}>{(o, oi) => <option value={String(oi)}>{o().label}</option>}</For>
                   </select>
                 </Show>
-                <span class="mono ell" style={{ 'font-size': '10px', color: 'var(--fg2)', 'text-align': 'right' }} title={!props.instrument && isAutomated(target) ? t('d.ui.knob.auto') : p().display}>
-                  <Show when={!props.instrument && isAutomated(target)}>● </Show>{p().display}
+                <span class="mono ell" style={{ 'font-size': '10px', color: 'var(--fg2)', 'text-align': 'right' }} title={isAutomated(target) ? t('d.ui.knob.auto') : p().display}>
+                  <Show when={isAutomated(target)}>● </Show>{p().display}
                 </span>
               </div>
             );

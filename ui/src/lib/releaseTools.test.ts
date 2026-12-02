@@ -7,6 +7,7 @@ import {
   rewriteManifest,
   snapshot,
   upsertCsv,
+  withWindowsInstaller,
 } from '../../../scripts/release-tools.mjs';
 
 const BASE = 'https://github.com/miskibin/synkopa/releases/download/v0.9.41/';
@@ -151,5 +152,35 @@ describe('release retention', () => {
     expect(() => retentionPlan(releases, { keep_latest: 0 }, { latestTag: 'v0.9.15', manifest: latest })).toThrow();
     expect(() => retentionPlan(releases, { keep_latest: 10 }, { latestTag: '', manifest: latest })).toThrow();
     expect(() => retentionPlan(releases, { keep_latest: 10 }, { latestTag: 'v0.9.15', manifest: { platforms: {} } })).toThrow();
+  });
+});
+
+describe('signed Windows installer in the manifest', () => {
+  const installer = {
+    version: '0.9.41',
+    notes: 'notes',
+    pubDate: '2026-12-01T00:00:00.000Z',
+    url: BASE + 'Synkopa_0.9.41_x64-setup.exe',
+    signature: 'signed',
+  };
+
+  it('starts the manifest when Windows publishes first', () => {
+    const out = withWindowsInstaller(null, installer);
+    expect(out.version).toBe('0.9.41');
+    expect(out.pub_date).toBe(installer.pubDate);
+    expect(Object.keys(out.platforms).sort()).toEqual(['windows-x86_64', 'windows-x86_64-nsis']);
+    expect(out.platforms['windows-x86_64-nsis']).toEqual({ signature: 'signed', url: installer.url });
+  });
+
+  it('replaces the Windows entries and keeps the other platforms of the same version', () => {
+    const out = withWindowsInstaller(manifest, installer);
+    expect(out.platforms['windows-x86_64'].signature).toBe('signed');
+    expect(out.platforms['linux-x86_64']).toEqual(manifest.platforms['linux-x86_64']);
+    expect(out.platforms['darwin-aarch64']).toEqual(manifest.platforms['darwin-aarch64']);
+  });
+
+  it('drops platforms left over from another version', () => {
+    const out = withWindowsInstaller({ ...manifest, version: '0.9.40' }, installer);
+    expect(Object.keys(out.platforms).sort()).toEqual(['windows-x86_64', 'windows-x86_64-nsis']);
   });
 });

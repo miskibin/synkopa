@@ -90,21 +90,7 @@ impl Engine {
             }
             send(c, Cmd::Graph(Box::new(graph)));
         } else if d.params || defer {
-            let mut m = mix_state(&c.project);
-            m.monitor_track = monitor_of(c);
-            send(c, Cmd::Mix(Box::new(m)));
-            let changed: Vec<(Id, (Option<ParamBlock>, f32))> = c
-                .project
-                .inserts
-                .iter()
-                .flat_map(|m| m.fx.iter())
-                .map(|f| (f.id, fx_send(f, &c.project)))
-                .filter(|(id, pb)| c.sent_params.get(id) != Some(pb))
-                .collect();
-            for (id, (params, mix)) in changed {
-                c.sent_params.insert(id, (params, mix));
-                send(c, Cmd::Params { fx: id, params, mix });
-            }
+            send_mix(c);
         }
         if d.mixer || d.params || defer {
             let changed: Vec<(Id, crate::model::WarpMaps)> = c
@@ -131,8 +117,24 @@ impl Engine {
             let mut takes = comp_audio(sources, &project.comps);
             takes.extend(sample_audio(sources, &project.channels));
             let bpm = project.bpm;
-            let tl = build_timeline(project, &mut |clip| sources.clip_play(clip, stale, bpm), &takes, &audition, keys, &*auto_overrides);
+            let stretched = sampler_stretches(sources, &project.channels, bpm, stale);
+            let mut tl = build_timeline(
+                project,
+                &mut |clip| sources.clip_play(clip, stale, bpm),
+                &takes,
+                &audition,
+                keys,
+                &*auto_overrides,
+                &stretched,
+            );
+            sources.prune_last_renders(&project.clips);
+            mark_swaps(&mut tl, &c.project, &mut c.sent_clip_audio);
             send(c, Cmd::Timeline(Box::new(tl)));
+        }
+        // after the timeline: a binding that is gone from it no longer writes, and only
+        // then may its target be put back to the project value (the controller wrote it)
+        if d.timeline && super::midi_cc::resend_unbound(c) {
+            send_mix(c);
         }
         if d.timeline || d.mixer || d.params {
             super::midi_cc::sync_manual_values(c);
@@ -210,6 +212,25 @@ pub(crate) fn comp_audio(store: &SourceStore, comps: &[Comp]) -> HashMap<Id, Arc
     comps.iter().flat_map(|cp| cp.takes.iter()).filter_map(|t| store.get(t.source).map(|a| (t.source, a.clone()))).collect()
 }
 
+/// Sampler channels' pitch-keeping fit-to-tempo stretches (channel id → the stretched part and
+/// its stretch ratio), see [`SourceStore::sampler_stretch_request`].
+pub(crate) type SmpStretches = HashMap<Id, (Arc<Audio>, f64)>;
+
+/// The sampler stretches that are rendered; the missing ones are queued for the background
+/// renderer (the samplers play resampled until a rebuild after they are done) — unless
+/// `stale` (a drag is in progress: they are queued when it ends).
+pub(crate) fn sampler_stretches(store: &mut SourceStore, chans: &[Channel], bpm: f64, stale: bool) -> SmpStretches {
+    chans
+        .iter()
+        .filter_map(|c| match &c.src {
+            ChannelSrc::Sample { source, sampler, slices } if slices.is_empty() => {
+                store.sampler_stretch(*source, sampler, bpm, !stale).map(|x| (c.id, x))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 /// Loaded audio of every sampler channel.
 pub(crate) fn sample_audio(store: &SourceStore, chans: &[Channel]) -> HashMap<Id, Arc<Audio>> {
     chans
@@ -241,6 +262,26 @@ pub(crate) fn c_watch(w: &[Id]) -> Vec<Id> {
 /// Brings the audio thread's synth instances in line with the project's synth channels:
 /// new channels get an instance (built here, off the audio thread), changed ones their new
 /// patch, removed ones are dropped.
+/// The mixer's fast path: every insert's, track's and channel's level and pan, and the
+/// effect parameters that changed since they were last sent.
+fn send_mix(c: &mut Core) {
+    let mut m = mix_state(&c.project);
+    m.monitor_track = monitor_of(c);
+    send(c, Cmd::Mix(Box::new(m)));
+    let changed: Vec<(Id, (Option<ParamBlock>, f32))> = c
+        .project
+        .inserts
+        .iter()
+        .flat_map(|m| m.fx.iter())
+        .map(|f| (f.id, fx_send(f, &c.project)))
+        .filter(|(id, pb)| c.sent_params.get(id) != Some(pb))
+        .collect();
+    for (id, (params, mix)) in changed {
+        c.sent_params.insert(id, (params, mix));
+        send(c, Cmd::Params { fx: id, params, mix });
+    }
+}
+
 fn sync_synths(c: &mut Core, sr: f32) {
     let want: Vec<(Id, crate::poly::Patch)> = c
         .project
@@ -388,6 +429,7 @@ fn build_patterns(
     p: &Project,
     audio: &HashMap<Id, Arc<Audio>>,
     keys: &HashMap<String, Arc<crate::keys::KeysBank>>,
+    stretched: &SmpStretches,
 ) -> (Vec<ChanRt>, Vec<PatRt>) {
     let ins_idx = |id: Id| p.inserts.iter().position(|m| m.id == id);
     let track_ins = |track: u32| p.tracks.get(track as usize).and_then(|t| ins_idx(t.insert));
@@ -408,8 +450,12 @@ fn build_patterns(
         .map(|(c, (gain, pan, on))| {
             let insert = c.insert.and_then(ins_idx);
             let heard = p.patterns.iter().filter(|pt| pt.notes.iter().any(|n| n.ch == c.id)).find_map(|pt| pat_home(pt.id));
+            // a sampler fitted to the tempo at its own pitch plays its stretched part once it is rendered
+            let stretch = stretched.get(&c.id).filter(|_| matches!(&c.src, ChannelSrc::Sample { slices, .. } if slices.is_empty()));
             let (kind, sample) = match c.src {
-                ChannelSrc::Sample { source, .. } => (crate::synth::VoiceKind::Sample, audio.get(&source).cloned()),
+                ChannelSrc::Sample { source, .. } => {
+                    (crate::synth::VoiceKind::Sample, stretch.map(|s| s.0.clone()).or_else(|| audio.get(&source).cloned()))
+                }
                 ChannelSrc::Synth { .. } => (crate::synth::VoiceKind::Synth, None),
                 ChannelSrc::Keys { .. } => (crate::synth::VoiceKind::Keys, None),
                 ChannelSrc::MusicBox { .. } => (crate::synth::VoiceKind::MusicBox, None),
@@ -442,7 +488,13 @@ fn build_patterns(
             };
             let (smp, slices) = match &c.src {
                 ChannelSrc::Sample { source, sampler, slices } => (
-                    SmpRt::new(sampler, p.sources.iter().find(|s| s.id == *source).map(|s| s.peak_db)),
+                    {
+                        let smp = SmpRt::new(sampler, p.sources.iter().find(|s| s.id == *source).map(|s| s.peak_db));
+                        match stretch {
+                            Some(&(_, ratio)) => smp.stretched(ratio),
+                            None => smp,
+                        }
+                    },
                     if slices.is_empty() { None } else { Some(Arc::<[f32]>::from(slices.as_slice())) },
                 ),
                 _ => (SmpRt::default(), None),
@@ -481,9 +533,14 @@ fn build_patterns(
                 insert,
                 heard,
                 home: insert.or(heard).unwrap_or(0),
+                func: c.func,
             }
         })
         .collect();
+    // what the channels' functions need, once for every pattern (see `chanfunc`)
+    let funcs: Vec<_> = p.channels.iter().map(|c| c.func).collect();
+    let glides: Vec<bool> = chans.iter().map(|c| crate::chanfunc::can_glide(c.kind)).collect();
+    let ids: Vec<Id> = p.channels.iter().map(|c| c.id).collect();
     let pats = p
         .patterns
         .iter()
@@ -505,6 +562,8 @@ fn build_patterns(
                         vel: n.v.clamp(0.0, 1.0),
                         pan: n.pan.clamp(-1.0, 1.0),
                         slide: n.slide,
+                        origin: 0.0,
+                        glide: 0.0,
                     })
                 })
                 .collect();
@@ -539,15 +598,20 @@ fn build_patterns(
                     }
                 }
             }
-            // Swing from each note's absolute step (base notes and loop repeats alike).
+            // Swing from each note's absolute step (base notes and loop repeats alike): the
+            // pattern's plus the note's channel's own.
             for n in &mut notes {
                 let step = (n.beat * 4.0) as f32;
-                n.beat = (step + swing_offset(step, pt.swing)) as f64 / 4.0;
+                let swing = (pt.swing + p.channels[n.chan].func.swing).min(1.0);
+                n.beat = (step + swing_offset(step, swing)) as f64 / 4.0;
             }
+            // the channels' key ranges, arpeggios, echoes and mono (see `chanfunc`)
+            let mut notes = crate::chanfunc::apply(notes, &funcs, &glides, &ids, pt.len);
+            let tail = notes.iter().map(|n| n.beat - n.origin).fold(0.0, f64::max);
             // in time order: the audio thread resolves the slides of one block in this order, and
             // a later slide must build on an earlier one (stable, so notes at one time keep theirs)
             notes.sort_by(|a, b| a.beat.total_cmp(&b.beat));
-            PatRt { id: pt.id, len: pt.len, bar: pt.bar_beats(), notes, home: pat_home(pt.id) }
+            PatRt { id: pt.id, len: pt.len, bar: pt.bar_beats(), notes, tail, home: pat_home(pt.id) }
         })
         .collect();
     (chans, pats)
@@ -663,6 +727,111 @@ pub(crate) fn build_graph(
 /// What an audio clip plays and the rate it reads it at (`SourceStore::clip_play`).
 type ClipAudioFn<'a> = dyn FnMut(&Clip) -> Option<(Arc<Audio>, f64)> + 'a;
 
+/// Shortest fade at an exposed edge of an audio clip (Nota writes 4 ms at a split; FL Studio
+/// declicks every audio clip edge): long enough that a cut through a waveform does not click,
+/// short enough that a drum hit cut at its start keeps its attack.
+pub const DECLICK_S: f32 = 0.004;
+
+/// Gives every exposed edge of an audio clip at least a [`DECLICK_S`] fade, in the timeline
+/// only (the project's fades are not changed). An edge is exposed when it cuts into the audio —
+/// the clip starts more than 1 ms into the file or ends more than 1 ms before its end — and no clip carries
+/// the audio on from there: the next clip on the track starting exactly at that edge, playing
+/// the same source from the same origin at the same rate. So a split clip whose halves stay
+/// side by side plays exactly as before the split, and a half moved away fades in and out.
+fn declick_exposed_edges(p: &Project, clips: &mut [ClipRt]) {
+    let tempo = p.tempo_map();
+    let joined = audio_joins(p);
+    for c in clips.iter_mut() {
+        let ClipSrc::Audio(a) = &c.src else { continue };
+        let (join_in, join_out) = joined.get(&c.id).copied().unwrap_or_default();
+        let (expose_in, expose_out) = exposed_ends(&tempo, c.start, c.end, c.start - c.offset, c.rate, a);
+        if expose_in && !join_in {
+            c.fade_in = c.fade_in.max(DECLICK_S);
+        }
+        if expose_out && !join_out {
+            c.fade_out = c.fade_out.max(DECLICK_S);
+        }
+    }
+}
+
+/// Whether a clip from beat `start` to `end` (source origin at beat `origin`, reading `rate`
+/// source seconds per clip second of `a`) starts / ends inside its audio: more than 1 ms in
+/// (a flattened comp keeps two guard frames past its clip; a trim that fine leaves nothing
+/// audible to cut).
+pub(crate) fn exposed_ends(tempo: &super::tempo::TempoMap, start: f64, end: f64, origin: f64, rate: f64, a: &Audio) -> (bool, bool) {
+    let sr = f64::from(a.sr);
+    let frame_at = |x: f64| tempo.seconds_between(origin, x) * rate * sr;
+    let margin = 0.001 * sr;
+    (frame_at(start) > margin, frame_at(end) < a.frames as f64 - margin)
+}
+
+/// Audio clip id → (another clip carries the audio into its start, another carries it on from
+/// its end): the next clip on the track starts exactly at that edge, playing the same source
+/// from the same origin, the same way (stretch, resample, pitch, reverse, warp, level and pan,
+/// no pitch edits). Found by edge, so a clip overlapping the pair does not hide the join.
+pub(crate) fn audio_joins(p: &Project) -> HashMap<Id, (bool, bool)> {
+    const EPS: f64 = 1e-6;
+    let continues = |a: &Clip, b: &Clip| {
+        ((b.start - b.offset) - (a.start - a.offset)).abs() < EPS
+            && a.stretch == b.stretch
+            && a.resample == b.resample
+            && a.pitch == b.pitch
+            && a.rev == b.rev
+            && a.norm == b.norm
+            && a.gain == b.gain
+            && a.pan == b.pan
+            && a.warp == b.warp
+            && a.tune.is_none()
+            && b.tune.is_none()
+    };
+    // the playing audio clips of each (track, source), by start
+    let mut groups: HashMap<(u32, Id), Vec<&Clip>> = HashMap::new();
+    for c in p.clips.iter().filter(|c| c.kind == ClipKind::Audio && !c.muted) {
+        groups.entry((c.track, c.source)).or_default().push(c);
+    }
+    let mut out: HashMap<Id, (bool, bool)> = HashMap::new();
+    for g in groups.values_mut() {
+        g.sort_by(|a, b| a.start.total_cmp(&b.start));
+        for a in g.iter() {
+            let end = a.start + a.len;
+            // the clips starting at `a`'s end (a binary search to the first at or after it)
+            let first = g.partition_point(|b| b.start < end - EPS);
+            for b in g[first..].iter().take_while(|b| b.start < end + EPS) {
+                if b.id != a.id && continues(a, b) {
+                    out.entry(a.id).or_default().1 = true;
+                    out.entry(b.id).or_default().0 = true;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Marks the audio clips of `tl` whose audio differs from what the previous live timeline
+/// played (`sent`: clip id → audio, rate and the source it was made from, updated here): the
+/// audio thread crossfades from the old to the new (`ClipRt::swap`), so a finished stretch or
+/// warp render replaces the audio without a click. A clip whose source changed (Apply Vocal
+/// Rider keeps the id but plays a new source) is not crossfaded: the old audio is other
+/// material, and read at the clip's new mapping it would play the wrong moment of it.
+pub(crate) fn mark_swaps(tl: &mut Timeline, p: &Project, sent: &mut HashMap<Id, SentClipAudio>) {
+    let source_of: HashMap<Id, Id> = p.clips.iter().map(|c| (c.id, c.source)).collect();
+    let mut now = HashMap::with_capacity(sent.len());
+    for c in tl.clips.iter_mut() {
+        let ClipSrc::Audio(a) = &c.src else { continue };
+        let Some(&source) = source_of.get(&c.id) else { continue };
+        if let Some((old, rate, was)) = sent.get(&c.id) {
+            if *was == source && (!Arc::ptr_eq(old, a) || *rate != c.rate) {
+                c.swap = Some(crate::rt::ClipSwap { audio: old.clone(), rate: *rate, done: 0 });
+            }
+        }
+        now.insert(c.id, (a.clone(), c.rate, source));
+    }
+    *sent = now;
+}
+
+/// What the live timeline played for an audio clip: its audio, read rate and source id.
+pub(crate) type SentClipAudio = (Arc<Audio>, f64, Id);
+
 pub(crate) fn build_timeline(
     p: &Project,
     audio: &mut ClipAudioFn<'_>,
@@ -670,12 +839,13 @@ pub(crate) fn build_timeline(
     audition: &HashMap<Id, Id>,
     keys: &HashMap<String, Arc<crate::keys::KeysBank>>,
     overrides: &HashSet<Id>,
+    stretched: &SmpStretches,
 ) -> Timeline {
     // comps are resolved once each, shared by every clip that plays them; their xfade
     // seconds convert to comp beats through the map (anchored at the comp's own beat 0)
     let comps: HashMap<Id, Arc<crate::comp::CompRt>> =
         p.comps.iter().map(|cp| (cp.id, Arc::new(crate::comp::build(cp, &p.tempo_map(), audition.get(&cp.id).copied(), takes)))).collect();
-    let (chans, pats) = build_patterns(p, takes, keys);
+    let (chans, pats) = build_patterns(p, takes, keys, stretched);
     // automation envelopes whose target still exists and that no manual tweak overrode
     // (clips referencing a skipped one drop out below: their `auto_idx` entry is missing)
     let mut autos = vec![];
@@ -731,9 +901,11 @@ pub(crate) fn build_timeline(
             src,
             gain0: c.gain,
             pan0: c.pan,
+            swap: None,
         });
     }
     clips.sort_by(|a, b| a.start.total_cmp(&b.start));
+    declick_exposed_edges(p, &mut clips);
     // clip targets point at the sorted list (a muted clip is not in it: its automation rests)
     for a in autos.iter_mut() {
         if let TargetRt::ClipGain(k) | TargetRt::ClipPan(k) = &mut a.target {
@@ -822,6 +994,7 @@ pub(super) fn resolve_target(p: &Project, t: &AutoTarget) -> Option<TargetRt> {
         AutoTarget::InsertEq { id, param } => {
             TargetRt::InsEq(p.inserts.iter().position(|m| m.id == *id)?, crate::model::StripEq::param_index(param)?)
         }
+        AutoTarget::InsertWidth { id } => TargetRt::InsWidth(p.inserts.iter().position(|m| m.id == *id)?),
         AutoTarget::TrackVol { id } => TargetRt::TrackVol(p.tracks.iter().position(|x| x.id == *id)?),
         AutoTarget::ChanVol { id } => TargetRt::ChanVol(p.channels.iter().position(|c| c.id == *id)?),
         AutoTarget::ChanPan { id } => TargetRt::ChanPan(p.channels.iter().position(|c| c.id == *id)?),
@@ -865,6 +1038,10 @@ pub(super) fn resolve_target(p: &Project, t: &AutoTarget) -> Option<TargetRt> {
         AutoTarget::Plugin { fx_id, param_id } => {
             p.find_fx(*fx_id).filter(|(_, f)| f.kind == FxKind::Plugin)?;
             TargetRt::PluginParam { fx: *fx_id, param_id: *param_id }
+        }
+        AutoTarget::PluginInst { chan_id, param_id } => {
+            p.channel(*chan_id)?.plugin()?;
+            TargetRt::PluginInstParam { chan: *chan_id, param_id: *param_id }
         }
         // the clip id for now: `build_timeline` turns it into the clip's index once sorted
         AutoTarget::ClipGain { id } => TargetRt::ClipGain(p.clips.iter().find(|c| c.id == *id && c.kind == ClipKind::Audio)?.id as usize),
@@ -915,11 +1092,83 @@ mod override_timeline_tests {
             warp: Vec::new(),
         });
         let none: HashSet<Id> = Default::default();
-        let tl = build_timeline(&p, &mut |_| None, &HashMap::new(), &HashMap::new(), &HashMap::new(), &none);
+        let tl = build_timeline(&p, &mut |_| None, &HashMap::new(), &HashMap::new(), &HashMap::new(), &none, &HashMap::new());
         assert_eq!(tl.autos.len(), 1, "without an override the envelope drives");
         assert_eq!(tl.drives.len(), 1);
         let one: HashSet<Id> = [aid].into();
-        let tl = build_timeline(&p, &mut |_| None, &HashMap::new(), &HashMap::new(), &HashMap::new(), &one);
+        let tl = build_timeline(&p, &mut |_| None, &HashMap::new(), &HashMap::new(), &HashMap::new(), &one, &HashMap::new());
         assert!(tl.autos.is_empty() && tl.drives.is_empty() && tl.clips.is_empty(), "the override drops envelope, clip and drive");
+    }
+}
+
+#[cfg(test)]
+mod swap_tests {
+    use super::*;
+
+    fn clip(id: Id, source: Id) -> crate::model::Clip {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "track": 0, "start": 0.0, "len": 4.0, "offset": 0, "kind": "audio", "ref": source,
+            "muted": false, "gain": 0
+        }))
+        .unwrap()
+    }
+
+    fn timeline(p: &Project, audio: &Arc<Audio>) -> Timeline {
+        let none: HashSet<Id> = Default::default();
+        build_timeline(p, &mut |_| Some((audio.clone(), 1.0)), &HashMap::new(), &HashMap::new(), &HashMap::new(), &none, &HashMap::new())
+    }
+
+    fn audio(v: f32) -> Arc<Audio> {
+        Arc::new(Audio::from_stereo(vec![v; 9600], 48000, 2))
+    }
+
+    #[test]
+    fn a_clip_crossfades_new_audio_of_its_source_but_not_a_new_source() {
+        let mut p = Project::empty();
+        p.clips.push(clip(7, 1));
+        let mut sent = HashMap::new();
+        let (a, b, other) = (audio(0.1), audio(0.2), audio(0.3));
+        let mut tl = timeline(&p, &a);
+        mark_swaps(&mut tl, &p, &mut sent);
+        assert!(tl.clips[0].swap.is_none(), "nothing played before");
+        // a finished render of the same source: crossfade from what played
+        let mut tl = timeline(&p, &b);
+        mark_swaps(&mut tl, &p, &mut sent);
+        assert!(tl.clips[0].swap.as_ref().is_some_and(|s| Arc::ptr_eq(&s.audio, &a)));
+        // the same clip id now plays another source (Apply Vocal Rider): no crossfade from
+        // the old material read at the new mapping
+        p.clips[0].source = 2;
+        let mut tl = timeline(&p, &other);
+        mark_swaps(&mut tl, &p, &mut sent);
+        assert!(tl.clips[0].swap.is_none());
+    }
+
+    #[test]
+    fn a_timeline_arriving_mid_crossfade_keeps_the_fade_running() {
+        let mut p = Project::empty();
+        p.clips.push(clip(7, 1));
+        let mut sent = HashMap::new();
+        let (a, b, c) = (audio(0.1), audio(0.2), audio(0.3));
+        mark_swaps(&mut timeline(&p, &a), &p, &mut sent);
+        let mut fading = timeline(&p, &b);
+        mark_swaps(&mut fading, &p, &mut sent);
+        fading.clips[0].swap.as_mut().unwrap().done = 480;
+        // an unrelated edit rebuilds the timeline 10 ms into the fade: same audio, no swap
+        let mut next = timeline(&p, &b);
+        mark_swaps(&mut next, &p, &mut sent);
+        assert!(next.clips[0].swap.is_none());
+        crate::rt::carry_swaps(&mut next, &mut fading, 1440);
+        let s = next.clips[0].swap.as_ref().expect("the fade carries over");
+        assert!(Arc::ptr_eq(&s.audio, &a) && s.done == 480);
+        assert!(fading.clips[0].swap.is_none(), "moved, not cloned");
+        // a finished fade, or one under other audio, is not carried
+        let mut later = timeline(&p, &b);
+        next.clips[0].swap.as_mut().unwrap().done = 1440;
+        crate::rt::carry_swaps(&mut later, &mut next, 1440);
+        assert!(later.clips[0].swap.is_none());
+        next.clips[0].swap.as_mut().unwrap().done = 0;
+        let mut other = timeline(&p, &c);
+        crate::rt::carry_swaps(&mut other, &mut next, 1440);
+        assert!(other.clips[0].swap.is_none());
     }
 }

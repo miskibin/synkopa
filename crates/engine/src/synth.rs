@@ -136,6 +136,22 @@ pub struct Voice {
     slide_at: u32,
     slide_to: f32,
     slide_len: u32,
+    /// Sampler: the audio the note reads (its address, to notice a replaced one), the part
+    /// `[lo, hi)` it played last block and the transpose factor inside `rate`.
+    src: usize,
+    reg: (f64, f64),
+    m_rate: f64,
+    /// Sampler loop: moving backwards (ping-pong, or a reversed part), and the loop came round
+    /// at least once (the part's fades no longer apply).
+    back: bool,
+    looped: bool,
+    /// Sampler filter: the state-variable filter's state (left ic1, ic2, right ic1, ic2), its
+    /// smoothed `g` (negative before the first sample) and the `g` it glides to.
+    svf: [f32; 4],
+    fg: f32,
+    fg_to: f32,
+    /// Sampler LFOs: beats since the note-on.
+    beats: f64,
 }
 
 impl Voice {
@@ -213,6 +229,15 @@ impl Voice {
             slide_at: u32::MAX,
             slide_to: 0.0,
             slide_len: 0,
+            src: 0,
+            reg: (0.0, 0.0),
+            m_rate: 1.0,
+            back: false,
+            looped: false,
+            svf: [0.0; 4],
+            fg: -1.0,
+            fg_to: 0.0,
+            beats: 0.0,
         }
     }
 }
@@ -559,6 +584,22 @@ impl VoicePool {
         }
     }
 
+    /// A mono channel's new note, `delay` samples from now: every note of channel `chan_id`
+    /// that has started by then stops there (a fast fade; a music box tine is damped).
+    /// Key-release noises play on.
+    pub fn cut_chan(&mut self, chan_id: Id, delay: u32) {
+        for v in self.voices.iter_mut().filter(|v| v.alive && v.chan_id == chan_id && !v.rel && v.delay <= delay) {
+            let at = v.t.saturating_add(delay - v.delay);
+            v.held = false;
+            v.sus = false;
+            match v.kind {
+                VoiceKind::MusicBox => v.len = v.len.min(at),
+                VoiceKind::Sample | VoiceKind::Keys if v.cut_at == u32::MAX => v.cut_at = at,
+                _ => {}
+            }
+        }
+    }
+
     /// Like [`Self::note`], returning the voice slot that was started.
     #[allow(clippy::too_many_arguments)]
     fn note_slot(
@@ -612,6 +653,10 @@ impl VoicePool {
                 };
                 let v = &mut self.voices[i];
                 v.pos = if m.reverse { hi - 1.0 } else { lo };
+                v.src = std::sync::Arc::as_ptr(a) as usize;
+                v.reg = (lo, hi);
+                v.m_rate = m.rate;
+                v.back = m.reverse;
                 v.cut = m.cut;
                 v.key = key;
                 v.slice = slice;
@@ -758,6 +803,8 @@ impl VoicePool {
 
     /// Adds every live voice into its destination: a track buffer, an insert's input, or
     /// the click bus. Samples are stereo (the channel's pan is a balance).
+    /// `bpm`: the tempo now (the sampler's LFOs and fit to tempo follow it).
+    #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
         n: usize,
@@ -766,9 +813,11 @@ impl VoicePool {
         click: &mut [f32],
         chans: &[ChanRt],
         track_dirty: &mut [bool],
+        bpm: f64,
     ) {
         let sr = self.sr;
         let bend = self.bend;
+        let bpm = if bpm.is_finite() && bpm > 1.0 { bpm } else { 120.0 };
         for v in self.voices.iter_mut().filter(|v| v.alive) {
             let bend = if v.held { bend } else { 1.0 };
             let start = (v.delay as usize).min(n);
@@ -990,6 +1039,45 @@ impl VoicePool {
                     Some(sl) => slice_region(sl, v.slice, a.frames),
                     None => region(m.start, m.end, a.frames),
                 };
+                // the audio was replaced under the sounding note (its pitch-keeping stretch is
+                // ready, or the part changed and it is not yet): it goes on from the same point
+                // of the part, at the new audio's transpose
+                let src = a as *const crate::sources::Audio as usize;
+                if src != v.src {
+                    let (olo, ohi) = v.reg;
+                    let x = ((v.pos - olo) / (ohi - olo).max(1.0)).clamp(0.0, 1.0);
+                    v.pos = (lo + x * (hi - lo)).min(hi - 1.0);
+                    v.rate = v.rate / v.m_rate * m.rate;
+                    v.m_rate = m.rate;
+                    v.src = src;
+                }
+                v.reg = (lo, hi);
+                // the loop: notes with a note-off only (a step trigger would never end)
+                let mut lp = m.loop_mode != 0 && slice.is_none() && v.len != u32::MAX;
+                let (llo, lhi) = if lp {
+                    let (a0, b0) = region(m.loop_start.max(m.start), m.loop_end.min(m.end), a.frames);
+                    (a0.max(lo), b0.min(hi))
+                } else {
+                    (lo, hi)
+                };
+                lp &= lhi - llo >= 2.0;
+                let ll = lhi - llo;
+                let pingpong = lp && m.loop_mode == 2;
+                // the forward loop's crossfade: the audio before the loop start (after the loop
+                // end, reversed) fades in over the loop's last frames
+                let xf = if lp && !pingpong {
+                    let room = if m.reverse { a.frames as f64 - lhi } else { llo };
+                    (m.loop_xfade * a.sr as f64).min(ll).min(room).max(0.0).floor()
+                } else {
+                    0.0
+                };
+                // fit to tempo: the part lasts `length` beats at the tempo now
+                let fit = if m.length > 0.0 && slice.is_none() { (hi - lo) / a.sr as f64 * bpm / (60.0 * m.length) } else { 1.0 };
+                let modded = m.modulated();
+                let filt = m.filter != 0;
+                let beat_step = bpm / 60.0 / sr as f64;
+                let f_glide = 1.0 - (-1.0 / (0.001 * sr)).exp();
+                let f_max = 0.45 * sr;
                 let (del, att, hold, dec, rel) = (m.delay * sr, m.attack * sr, m.hold * sr, m.decay * sr, m.release * sr);
                 // the envelope's level `t` samples into the note, before its note-off
                 let held = |t: f32| -> f32 {
@@ -1019,16 +1107,35 @@ impl VoicePool {
                 // and its start a shorter one than a trimmed region's: the attack is right there
                 let edge_head = if slice.is_some() { SLICE_HEAD_SECONDS * sr } else { edge };
                 let note_edge = (edge.min(v.len as f32)).recip();
-                let (edge_in, edge_out) = (slice.is_some() || m.reverse || m.start > 0.0, slice.is_some() || m.reverse || m.end < 1.0);
-                let step = v.rate * bend as f64;
+                let (edge_in, edge_out) = (slice.is_some() || m.reverse || m.edge_in, slice.is_some() || m.reverse || m.edge_out);
+                let step = v.rate * bend as f64 * fit;
                 let span = (hi - lo - 1.0).max(0.0);
                 let fade_in = (m.fade_in * a.sr as f64).min(span);
                 let fade_out = (m.fade_out * a.sr as f64).min(span);
                 let in_scale = if fade_in > 0.0 { fade_in.recip() } else { 0.0 };
                 let out_scale = if fade_out > 0.0 { fade_out.recip() } else { 0.0 };
-                // without the envelope a sized note stops at its end (declicked); with it, it releases
-                let stops = v.timed && !m.env;
+                // without the envelope a sized note stops at its end (declicked); with it, it releases.
+                // A looping note without it fades out over a few ms from its note-off.
+                let stops = v.timed && !m.env && !lp;
+                let gate = lp && !m.env;
                 for i in start..n {
+                    if lp {
+                        if pingpong {
+                            let top = lhi - 1.0;
+                            if !v.back && v.pos > top {
+                                v.pos = (2.0 * top - v.pos).max(llo);
+                                v.back = true;
+                                v.looped = true;
+                            } else if v.back && v.pos < llo {
+                                v.pos = (2.0 * llo - v.pos).min(top);
+                                v.back = false;
+                                v.looped = true;
+                            }
+                        } else if (!m.reverse && v.pos >= lhi) || (m.reverse && v.pos < llo) {
+                            v.pos = llo + (v.pos - llo).rem_euclid(ll);
+                            v.looped = true;
+                        }
+                    }
                     if (stops && v.t >= v.len) || v.pos < lo || v.pos >= hi {
                         v.alive = false;
                         break;
@@ -1046,7 +1153,7 @@ impl VoicePool {
                     } else {
                         held(t)
                     };
-                    if v.t >= v.cut_at {
+                    if v.t >= v.cut_at || (gate && v.t >= v.len) {
                         v.env *= cut;
                     }
                     // decayed to nothing or cut: the voice is over
@@ -1058,9 +1165,11 @@ impl VoicePool {
                     let from_start = if m.reverse { hi - 1.0 - v.pos } else { v.pos - lo };
                     let to_end = if m.reverse { v.pos - lo } else { hi - v.pos };
                     let edge_start = if edge_in { (t / edge_head).min(1.0) } else { 1.0 };
-                    let edge_end = if edge_out { (to_end / step.max(1e-9) / edge_tail as f64).min(1.0) as f32 } else { 1.0 };
-                    let fade_start = if in_scale > 0.0 { (from_start * in_scale).clamp(0.0, 1.0) as f32 } else { 1.0 };
-                    let fade_end = if out_scale > 0.0 {
+                    // a looping note never reaches the part's end, and after the first lap its start is
+                    // the loop's
+                    let edge_end = if edge_out && !lp { (to_end / step.max(1e-9) / edge_tail as f64).min(1.0) as f32 } else { 1.0 };
+                    let fade_start = if in_scale > 0.0 && !v.looped { (from_start * in_scale).clamp(0.0, 1.0) as f32 } else { 1.0 };
+                    let fade_end = if out_scale > 0.0 && !lp {
                         let remaining = if m.reverse { to_end } else { to_end - 1.0 };
                         (remaining * out_scale).clamp(0.0, 1.0) as f32
                     } else {
@@ -1069,14 +1178,96 @@ impl VoicePool {
                     fade *= edge_start.min(fade_start);
                     let note_end = if stops { ((v.len - v.t) as f32 * note_edge).min(1.0) } else { 1.0 };
                     fade *= edge_end.min(fade_end).min(note_end);
-                    let (x, y) = a.sample(v.pos);
-                    let (gl, gr) = side(i);
+                    let (mut x, mut y) = a.sample(v.pos);
+                    if xf > 0.0 {
+                        let (w, other) =
+                            if m.reverse { ((llo + xf - v.pos) / xf, v.pos + ll) } else { ((v.pos - (lhi - xf)) / xf, v.pos - ll) };
+                        if w > 0.0 {
+                            let w = w.min(1.0) as f32;
+                            let (x2, y2) = a.sample(other);
+                            x += (x2 - x) * w;
+                            y += (y2 - y) * w;
+                        }
+                    }
+                    if m.swap {
+                        (x, y) = (y, x);
+                    }
+                    if m.invert {
+                        (x, y) = (-x, -y);
+                    }
+                    // modulation: envelopes from the note-on (released at the note-off), LFOs on
+                    // the beat clock started at the note-on
+                    let (mut pitch, mut pan_by) = (1.0f64, 0.0f32);
+                    if modded {
+                        let (len, beats) = (v.len, v.beats);
+                        let st = m.pitch_env.level_by(t, len, sr) + m.pitch_lfo.value_by(beats, t, sr, bpm);
+                        if st != 0.0 {
+                            pitch = (st as f64 / 12.0).exp2();
+                        }
+                        pan_by = m.pan_env.level_by(t, len, sr) + m.pan_lfo.value_by(beats, t, sr, bpm);
+                        if m.vol_lfo.on() {
+                            // tremolo: full level at the LFO's top, 1 − depth at its bottom (the
+                            // depth fades in with the LFO)
+                            let l = &m.vol_lfo;
+                            fade *= 1.0 - l.amount * (l.ramp(t, sr) - l.value(beats, t, sr, bpm)) * 0.5;
+                        }
+                    }
+                    if filt {
+                        // the cutoff (modulated) is worked out every 16 samples; `g` glides to it
+                        if v.t & 15 == 0 || v.fg < 0.0 {
+                            let st =
+                                if modded { m.filter_env.level_by(t, v.len, sr) + m.filter_lfo.value_by(v.beats, t, sr, bpm) } else { 0.0 };
+                            let fc = (m.cutoff * (st / 12.0).exp2()).clamp(20.0, f_max);
+                            v.fg_to = (std::f32::consts::PI * fc / sr).tan();
+                            if v.fg < 0.0 {
+                                v.fg = v.fg_to;
+                            }
+                        }
+                        v.fg += (v.fg_to - v.fg) * f_glide;
+                        let (g, k) = (v.fg, m.damping);
+                        let a1 = 1.0 / (1.0 + g * (g + k));
+                        let (a2, a3) = (g * a1, g * g * a1);
+                        let svf = |x: f32, s: &mut [f32]| -> f32 {
+                            let v3 = x - s[1];
+                            let v1 = a1 * s[0] + a2 * v3;
+                            let v2 = s[1] + a2 * s[0] + a3 * v3;
+                            s[0] = 2.0 * v1 - s[0];
+                            s[1] = 2.0 * v2 - s[1];
+                            // no denormals in a decaying state
+                            if s[0].abs() < 1e-20 {
+                                s[0] = 0.0;
+                            }
+                            if s[1].abs() < 1e-20 {
+                                s[1] = 0.0;
+                            }
+                            match m.filter {
+                                1 => v2,
+                                2 => k * v1,
+                                _ => x - k * v1 - v2,
+                            }
+                        };
+                        let (sl, sr2) = v.svf.split_at_mut(2);
+                        x = svf(x, sl);
+                        y = svf(y, sr2);
+                    }
+                    if modded {
+                        v.beats += beat_step;
+                    }
+                    let (gl, gr) = if pan_by != 0.0 {
+                        let at = i as f32 * inv_n;
+                        let (pl, pr) = pan_gains((pan0 + (pan - pan0) * at + pan_by).clamp(-1.0, 1.0));
+                        let gg = g0 + (g - g0) * at;
+                        (gg * pl, gg * pr)
+                    } else {
+                        side(i)
+                    };
                     out_l[i] += x * gl * fade;
                     if stereo {
                         out_r[i] += y * gr * fade;
                     }
-                    let step = step * v.slide_tick();
-                    v.pos += if m.reverse { -step } else { step };
+                    let step = step * v.slide_tick() * pitch;
+                    let back = if pingpong { v.back } else { m.reverse };
+                    v.pos += if back { -step } else { step };
                     v.t += 1;
                 }
                 continue;
@@ -1136,7 +1327,7 @@ fn slice_region(slices: &[f32], i: u16, frames: usize) -> (f64, f64) {
     region(slices[i], end, frames)
 }
 
-fn region(start: f32, end: f32, frames: usize) -> (f64, f64) {
+pub(crate) fn region(start: f32, end: f32, frames: usize) -> (f64, f64) {
     let n = frames as f64;
     let lo = (start as f64 * n).floor().clamp(0.0, (n - 1.0).max(0.0));
     let hi = (end as f64 * n).ceil().clamp(lo + 1.0, n.max(lo + 1.0));

@@ -13,10 +13,11 @@ import { barsText, cellsBetween, channelStepsOf, clearChannel, copyChannelNotes,
 import { moveIndex, rackMoveIndex, rackSnapWidth } from '../lib/rack';
 import { noteName } from '../lib/pitch';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
+import { locateMatches } from '../state/locate';
 import { commit, Gesture } from '../state/edit';
 import {
   addBar, RACK_MIN_W, stepPad, stepW, audition, chanById, chanKindLabel, chanOp, channels, closeRack, curPat, openRoll, patOp, playStep, putNotes, RACK_LEFT, RACK_FRAME_X, RACK_ROW, RACK_SEL_W,
-  rackFront, rackPlaceFor, removeBar, selChan, selectChannel, selectChannelRange, toggleChannelSelected, isChannelSelected, scrollPattern, toggleChanMute, toggleChanSolo, chanAudible,
+  rackFront, rackPlaceFor, removeBar, selChan, selectChannel, selectChannelRange, toggleChannelSelected, isChannelSelected, scrollPattern, chanAudible,
   rackChannels, rackFilter, setRackFilter,
 } from '../state/pattern';
 import { arrVersion, rawOf, S } from '../state/store';
@@ -29,14 +30,14 @@ import { Icon } from '../ui/icons';
 import { cleanGroup, fullIndexFor, rackGroups } from '../lib/rackGroups';
 import { LANE_ICONS, LaneSwitch } from '../ui/LaneSwitch';
 import { T } from '../ui/theme';
-import { channelIcon, InstIcon } from '../ui/instIcons';
+import { ChannelIcon } from '../ui/ChannelIcon';
 import { MiniKnob, NumField, parseNum } from '../ui/Knob';
 import { PanelFrame, WinControls } from './PanelFrame';
 import { paneDock } from '../state/docking';
 import { findPane, PANE_MIN } from '../lib/dock';
 import { prefs } from '../state/prefs';
 import { insertBoxClick, insertBoxDown, wheelInsert } from '../ui/InsertPicker';
-import { toggleChannelWindow } from './ChannelWindow';
+import { ChannelLed, toggleChannelWindow } from './ChannelWindow';
 import { drawKeyGraph, drawLane, drawRack, drawRackHead, type RackGeo, laneColor } from './patternDraw';
 import { addChannelMenu, chanMenu, chanInsertChoice, insertMenu, insLabel, insTitle, patGeom, PatternChip, useDataVersion, useSize } from './patternShared';
 
@@ -598,23 +599,14 @@ function ChanRow(props: { c: Channel; onMenu: (c: Channel, e: MouseEvent) => voi
       onPointerDown={e => { if (e.button === 0 && !e.shiftKey) selectChannel(c().id); }}
       onContextMenu={e => props.onMenu(c(), e)}>
       <span class="cstrip" style={{ color: c().color }} title={t('b.rk.dragChannel')} onPointerDown={e => props.onMove(c(), e)} />
-      {/* the channel's LED (FL): lit = it plays. Click = on / off, Ctrl+click or right-click = solo */}
-      <button class={['rkled', { on: audible() }]} aria-pressed={audible() ? 'true' : 'false'} aria-label={t('b.pe.ledLabel', { name: c().name })}
-        title={t('b.pe.ledTitle', { state: t(audible() ? 'b.pe.ledActive' : 'b.pe.ledMuted') })}
-        onPointerDown={e => {
-          e.stopPropagation(); e.preventDefault();
-          if (e.button === 2 || (e.button === 0 && (e.ctrlKey || e.metaKey))) toggleChanSolo(c()); else if (e.button === 0) toggleChanMute(c());
-        }}
-        // Enter / Space on the focused LED (a pointer press already acted on pointerdown)
-        onClick={e => { if (e.detail === 0) { if (e.ctrlKey || e.metaKey) toggleChanSolo(c()); else toggleChanMute(c()); } }}
-        onContextMenu={e => { e.preventDefault(); e.stopPropagation(); }}><span /></button>
+      <ChannelLed channel={c} />
       <MiniKnob key={'cp' + c().id} color="var(--pan)" t={() => ((autoDisplay(panT()) ?? c().pan) + 1) / 2} title={t('b.pe.panTitle', { v: panText(autoDisplay(panT()) ?? c().pan) })}
-        automated={() => isAutomated(panT())} overridden={() => isOverridden(panT())} onMenu={(x, y) => paramMenu(x, y, panT(), () => commit([panOp(0.5)], t('b.cw.panCh')), c().color)}
+        automated={() => isAutomated(panT())} overridden={() => isOverridden(panT())} locate={() => locateMatches(panT())} onMenu={(x, y) => paramMenu(x, y, panT(), () => commit([panOp(0.5)], t('b.cw.panCh')), c().color)}
         onStart={() => { pg = autoTweak(panT(), t('b.cw.panCh'), v => [panOp(v)]); }} onChange={v => { pg?.move(v); say(c().name + ' · pan ' + panText(v * 2 - 1)); }}
         onEnd={() => { pg?.end(); pg = null; }} onReset={() => commit([panOp(0.5)], t('b.cw.panCh'))}
         onWheel={v => autoWheel(panT(), 'cp' + c().id, t('b.cw.panCh'), v, vv => [panOp(vv)])} />
       <MiniKnob key={'cv' + c().id} t={() => autoDisplay(volT()) ?? c().vol} title={t('b.pe.volTitle', { v: volText(autoDisplay(volT()) ?? c().vol) })}
-        automated={() => isAutomated(volT())} overridden={() => isOverridden(volT())} onMenu={(x, y) => paramMenu(x, y, volT(), () => commit([volOp(VOL_UNITY)], t('b.cw.volCh')), c().color)}
+        automated={() => isAutomated(volT())} overridden={() => isOverridden(volT())} locate={() => locateMatches(volT())} onMenu={(x, y) => paramMenu(x, y, volT(), () => commit([volOp(VOL_UNITY)], t('b.cw.volCh')), c().color)}
         onStart={() => { vg = autoTweak(volT(), t('b.cw.volCh'), v => [volOp(v)]); }} onChange={v => { vg?.move(v); say(c().name + ' · ' + volText(v)); }}
         onEnd={() => { vg?.end(); vg = null; }} onReset={() => commit([volOp(VOL_UNITY)], t('b.cw.volCh'))}
         onWheel={v => autoWheel(volT(), 'cv' + c().id, t('b.cw.volCh'), v, vv => [volOp(vv)])} />
@@ -624,7 +616,7 @@ function ChanRow(props: { c: Channel; onMenu: (c: Channel, e: MouseEvent) => voi
       <button class={['cname', { sel: sel() }]}
         title={t(c().kind === 'plugin' ? 'b.pe.cnameTitlePlugin' : 'b.pe.cnameTitle', { name: c().name, kind: chanKindLabel(c()) }) + (S.fxErrors[c().id] ? '\n' + t('c.fx.instNotLoaded', { e: S.fxErrors[c().id] }) : '')}
         onPointerDown={nameDown}>
-        <span class="cicon" style={{ color: c().color }}><InstIcon id={channelIcon(c(), (id: number) => S.project.sources.find(s => s.id === id))} size={11} /></span>
+        <span class="cicon" style={{ color: c().color }}><ChannelIcon c={c()} size={11} deviceSize={15} /></span>
         <span class="ell">{c().name}</span>
         <Show when={c().kind === 'keys'}><span class="ckind">INST</span></Show>
         <Show when={c().kind === 'musicbox'}><span class="ckind">MBOX</span></Show>

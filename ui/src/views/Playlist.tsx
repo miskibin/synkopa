@@ -13,6 +13,7 @@ import { be } from '../api/backend';
 import { clamp, fmtPos, volText } from '../lib/format';
 import { EDGE_MAGNET_PX, edgeIndex, magnetEdge, magnetMove, snapFloor, snapRes, snapRound } from '../lib/snap';
 import * as A from '../state/actions';
+import { insertBoxClick, insertBoxDown, wheelInsert, type InsertChoice } from '../ui/InsertPicker';
 import { MuteSolo } from '../ui/MuteSolo';
 import { commit, Gesture, wheelEdit } from '../state/edit';
 import { peaksVersion } from '../state/peaks';
@@ -38,10 +39,11 @@ import type { ZRange } from '../lib/zoomBar';
 import { laneOverlaps } from '../lib/overlaps';
 import { damageRects, followScroll, planTile, snapPx, type Rect, type Tile } from './playlistTile';
 import { autoDisplay, autoTweak, isAutomated, paramMenu } from '../state/automation';
+import { locateMatches } from '../state/locate';
 import { autoValueText, parseAutoValue, cyclesOf, stairsOf } from '../lib/automation';
 import { addPoint, deletePoints, dragTension, hitEnv, insetGeom, movePoints, pointsInBox, setShape, type EnvHit } from '../lib/envEdit';
 import { autoById } from '../state/store';
-import { addSampler, openPattern } from '../state/pattern';
+import { openPattern, samplerFromClip } from '../state/pattern';
 import { rgba, T, theme } from '../ui/theme';
 import { markerAtX } from '../lib/markers';
 import * as MK from '../state/markers';
@@ -127,10 +129,6 @@ function sameDrawnTrack(a: Track | undefined, b: Track): boolean {
 /** Same for a channel: pattern clips show its notes' rows (kind, root) and an icon (name, instrument), not its knobs. */
 function sameDrawnChannel(a: Channel | undefined, b: Channel): boolean {
   return !!a && a.name === b.name && a.kind === b.kind && a.root === b.root;
-}
-/** True when the Channel Rack already has a sampler channel playing this source. */
-function hasSamplerOf(ref: Id): boolean {
-  return !!S.project.channels?.some(ch => ch.kind === 'sample' && ch.source === ref);
 }
 
 /** `cb`: a comp region boundary (`bnd` = its index in `boundaries(comp.regions)`). */
@@ -388,7 +386,7 @@ export function Playlist() {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip();
     g.fillStyle = T.grid; g.fillRect(r.x, r.y, r.w, r.h);
-    drawGrid(g, { ...at(v, t, r), orgX: t.x, orgY: t.y }, rawOf(S.project), rec);
+    drawGrid(g, { ...at(v, t, r), orgX: t.x, orgY: t.y, dpr }, rawOf(S.project), rec);
     g.restore();
   };
   /**
@@ -904,8 +902,18 @@ export function Playlist() {
     // the edges the moved clips stick to: every clip that stays (a copy also sticks to its original)
     const edges = edgeIndex(clone ? S.project.clips : S.project.clips.filter(c => !idSet.has(c.id)));
     let moved = false, lastD = NaN, lastDt = NaN, lastButted = false;
+    // an audio clip dragged (not copied) onto the Channel Rack becomes a sampler channel of it there
+    const toRack = !clone && clip.kind === 'audio';
+    const overRack = (ev: PointerEvent) => toRack && !!document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.rackbody');
+    const putBack = () => { if (lastD !== 0 || lastDt !== 0) g.update([{ op: 'putClips', clips: orig }]); lastD = 0; lastDt = 0; lastButted = false; };
     trackEdge(ev => {
       if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 3) return;
+      if (moved && overRack(ev)) {
+        // over the rack the clip stays where it was: the drop adds a channel, it moves nothing
+        putBack(); lastD = NaN;
+        say(tl('a.pl.dropToSampler'));
+        return;
+      }
       if (!moved && clone) {
         const copies = orig.map(c => ({ ...c, id: allocId() }));
         lead = copies[orig.findIndex(c => c.id === clip.id)].id;
@@ -934,7 +942,15 @@ export function Playlist() {
       const src = srcOf(o);
       say((clone ? tl('a.pl.copyPrefix') : '') + (src ? src.name : '') + ' → ' + fmtPos(o.start + d, sigShown()) + ' · ' + (S.project.tracks[o.track + dt]?.name ?? '')
         + (butted ? ' · ' + tl('a.pl.butted') : ''));
-    }, () => g.end(), 'grabbing');
+    }, ev => {
+      if (moved && overRack(ev)) {
+        putBack();
+        g.end();
+        void samplerFromClip(clip.id);
+        return;
+      }
+      g.end();
+    }, 'grabbing');
   }
 
   function resizeDrag(e: PointerEvent, clip: Clip, edge: 'l' | 'r') {
@@ -1454,7 +1470,8 @@ export function Playlist() {
           { t: 'item', label: tl('a.pl.makeUnique'), title: tl('a.pl.makeUniqueAudioTip'), act: () => A.makeUnique(c) } as MenuItem,
           { t: 'item', label: tl('a.pl.editPitch'), kbd: c.tune?.notes.length ? tl('a.pl.edited') : '', act: () => A.openPitchEditor(c.id) } as MenuItem,
           // a playlist drop plays the source directly; this adds the rack entry for it (FL's audio clip channel)
-          { t: 'item', label: tl('a.pl.toSampler'), title: tl(hasSamplerOf(c.ref) ? 'a.pl.toSamplerHave' : 'a.pl.toSamplerTip'), disabled: hasSamplerOf(c.ref), act: () => addSampler(c.ref) } as MenuItem,
+          // FL's audio clip channel, of the part the clip plays (its region, pitch and stretch)
+          { t: 'item', label: tl('a.pl.toSampler'), title: tl('a.pl.toSamplerTip'), act: () => void samplerFromClip(c.id) } as MenuItem,
           ...(S.stretching[c.id] ? [{ t: 'item', label: tl('a.pl.stretchFailed'), title: S.stretching[c.id], disabled: true, act: () => {} } as MenuItem] : []),
           { t: 'item', label: tl('a.pl.detectTempoKey'), act: () => A.openMusicAnalysis({ clipId: c.id }) } as MenuItem,
           // warp markers: pin moments of the audio to places of the clip (Live's warp markers)
@@ -2035,18 +2052,17 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null }) {
   const stop = (e: Event) => e.stopPropagation();
   // tracks play into the master unless the user sends one to a mixer channel (lane menu); only then is it shown.
   // It sits beside the volume, so the name has the whole first row; a track too low for a second row keeps it up there.
-  // one click opens the route menu, a double-click shows that insert in the mixer instead (the menu
-  // waits for the second click: opened at once, it covered the button and swallowed the double-click)
-  let routeTimer = 0;
-  onCleanup(() => clearTimeout(routeTimer));
-  const routeClick = (e: MouseEvent) => {
-    if (routeTimer) { clearTimeout(routeTimer); routeTimer = 0; closeMenu(); showInsert(t().insert ?? 0); return; }
-    const x = e.clientX, y = e.clientY;
-    routeTimer = window.setTimeout(() => { routeTimer = 0; openRouteMenu(props.i, x, y); }, 250);
-  };
+  // the mixer box (the Channel Rack's and the channel windows'): click opens the route menu, a
+  // double-click shows that insert in the mixer, drag up / down or the wheel steps through the inserts
+  const routeChoice = (): InsertChoice => ({
+    value: t().insert ?? 0, master: true, label: tl('a.pl.routing'), wheelKey: 'trkroute' + props.i,
+    ops: id => { const op = A.trackOp(props.i, { insert: id ?? 0 }); return op ? [op] : []; },
+  });
+  const routeClick = insertBoxClick(routeChoice, r => openRouteMenu(props.i, r.left, r.bottom + 2));
   const route = () => (
     <Show when={routeIdx() > 0}>
-              <button class="mini route" title={tl('a.pl.routeTip', { out: 'Insert ' + routeIdx() })} onPointerDown={stop} onClick={routeClick}>{'Ins ' + routeIdx()}</button>
+              <button class="cins trk" title={tl('a.pl.routeTip', { out: routeIdx() + ' · ' + (S.project.inserts[routeIdx()]?.name ?? '') })} aria-label={tl('a.pl.routing') + ' ' + routeIdx()}
+                onPointerDown={insertBoxDown(routeChoice)} onClick={routeClick} onWheel={e => wheelInsert(routeChoice(), e)}>{routeIdx()}</button>
             </Show>
   );
   return (
@@ -2082,7 +2098,7 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null }) {
         </div>
         <Show when={t().h >= 50}>
           <div class="row" style={{ gap: '6px', 'padding-left': '20px' }}>
-            <div class={['lvol', { auto: isAutomated(volTarget()) }]} onPointerDown={vol} onContextMenu={e => e.preventDefault()} title={tl('a.pl.volTip')}>
+            <div class={['lvol', { auto: isAutomated(volTarget()), 'loc-pulse': locateMatches(volTarget()) }]} onPointerDown={vol} onContextMenu={e => e.preventDefault()} title={tl('a.pl.volTip')}>
               <div class="track">
                 <div class="fill" style={{ width: shownVol() * 100 + '%', background: audible() ? 'var(--fg5)' : 'var(--line2)' }} />
                 <div class="thumb" style={{ left: shownVol() * 100 + '%' }} />

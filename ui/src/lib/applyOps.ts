@@ -3,7 +3,7 @@ import { tempoClipChanges } from './tempoFollow';
 // Parity with the engine is enforced by fixtures, not by discipline: ops.json
 // (`crates/engine/tests/ui_ops_fixture.rs`) pins both the resulting projects and the exact
 // error strings, and opsParity.test.ts / mockParity.test.ts fail when this port drifts.
-import { CLIP_PITCH, MAX_BANDS, MAX_CC_MAPS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, WARP_MAX, WARP_SPACING, type Clip, type ClipTune, type Fx, type Id, type MidiMap, type Op, type Project } from '../api/types';
+import { CLIP_PITCH, MAX_BANDS, MAX_CC_MAPS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, WARP_MAX, WARP_SPACING, type Clip, type ClipTune, type AutoTarget, type Fx, type Id, type MidiMap, type Op, type Project } from '../api/types';
 import { applyCompOp } from './comp';
 import { forgetInsert, keyError, routingError } from './routing';
 import { applyNotebookOp } from './notebook';
@@ -75,7 +75,7 @@ export function applyOp(p: Project, op: Op): void {
           if (r.melody?.notes.some(n => !(n.end > n.start) || n.key < 0 || n.key > 127)) throw new OpError(`clip ${c.id}: melody notes need end > start and a key 0..127`);
           if (r.speed != null && !(r.speed >= 0 && r.speed <= 1000)) throw new OpError(`clip ${c.id}: reference speed must be 0..1000 ms`);
           if ([r.correction, r.vibrato, r.influence].some(v => !(v >= 0 && v <= 1))) throw new OpError(`clip ${c.id}: reference correction, vibrato and influence must be 0..1`);
-          if ((r.octave != null && (r.octave % 12 !== 0 || Math.abs(r.octave) > 36)) || (r.key ?? 0) > 11 || (r.scale ?? 0) > 4) throw new OpError(`clip ${c.id}: reference octave must be a multiple of 12 within ±36, key 0..11, scale 0..4`);
+          if ((r.octave != null && (r.octave % 12 !== 0 || Math.abs(r.octave) > 36)) || (r.key ?? 0) > 11 || (r.scale ?? 0) > 11) throw new OpError(`clip ${c.id}: reference octave must be a multiple of 12 within ±36, key 0..11, scale 0..11`);
         }
       }
       for (const c of op.clips) {
@@ -173,9 +173,18 @@ export function applyOp(p: Project, op: Op): void {
       m.fx.splice(Math.min(op.to, m.fx.length), 0, f);
       return;
     }
-    case 'putPattern': case 'putChannel': case 'removeChannel':
+    case 'putPattern': case 'putChannel': case 'removeChannel': {
+      // ops.rs `drop_plugin_inst_targets`: a channel that leaves, or now hosts another plugin,
+      // takes the automations and MIDI bindings of its plugin's parameters with it
+      const id = op.op === 'putChannel' ? op.channel.id : op.op === 'removeChannel' ? op.id : null;
+      const old = id == null ? undefined : (p.channels ?? []).find(c => c.id === id);
+      const now = op.op === 'putChannel' ? op.channel : null;
+      const drop = old?.kind === 'plugin' && (op.op === 'removeChannel'
+        || !(now?.kind === 'plugin' && now.plugin.format === old.plugin.format && now.plugin.cid === old.plugin.cid));
       try { applyPatternOp(p, op, true); } catch (e) { throw new OpError((e as PatternOpError).message); }
+      if (drop && id != null) dropPluginInstTargets(p, id);
       return;
+    }
     case 'putSource': {
       const s = p.sources.find(x => x.id === op.source.id);
       if (!s) throw new OpError(`no source with id ${op.source.id}`);
@@ -229,10 +238,10 @@ export function applyOp(p: Project, op: Op): void {
       const out: MidiMap[] = [];
       for (const m of op.maps) {
         // a non-finite endpoint reads as the default full range: clamp passes NaN through,
-        // and a NaN would glide a parameter into NaN on the audio thread
-        let a = Number.isFinite(m.min) ? m.min : 0;
-        let b = Number.isFinite(m.max) ? m.max : 1;
-        if (a > b) [a, b] = [b, a];
+        // and a NaN would glide a parameter into NaN on the audio thread. min > max stays:
+        // an inverted map (the mappings manager's swap), a rising controller falls
+        const a = Number.isFinite(m.min) ? m.min : 0;
+        const b = Number.isFinite(m.max) ? m.max : 1;
         const norm: MidiMap = { ...m, min: Math.min(Math.max(a, 0), 1), max: Math.min(Math.max(b, 0), 1) };
         if (!Number.isInteger(m.cc) || m.cc < 0 || m.cc > 127) throw new OpError(`cc ${m.cc} is out of range 0..127`);
         if (RESERVED_CCS.includes(m.cc)) throw new OpError(`cc ${m.cc} is reserved (mod wheel, pedal, all notes off)`);
@@ -315,7 +324,7 @@ export function applyOp(p: Project, op: Op): void {
     }
     case 'setKey':
       if (op.key != null && (!Number.isInteger(op.key) || op.key < 0 || op.key > 11)) throw new OpError('key must be 0..11 (0 = C)');
-      if (!Number.isInteger(op.scale ?? 1) || (op.scale ?? 1) < 0 || (op.scale ?? 1) > 4) throw new OpError('scale must be 0..4 (see pitch::scale_mask)');
+      if (!Number.isInteger(op.scale ?? 1) || (op.scale ?? 1) < 0 || (op.scale ?? 1) > 11) throw new OpError('scale must be 0..11 (see pitch::scale_mask)');
       p.key = op.key;
       p.scale = op.scale ?? 1;
       return;
@@ -344,6 +353,21 @@ export function applyOp(p: Project, op: Op): void {
       p.automations = (p.automations ?? []).filter(a => a.id !== op.id);
       p.clips = p.clips.filter(c => !(c.kind === 'auto' && c.ref === op.id));
       return;
+  }
+}
+
+/** Removes the automations (with their clips) and MIDI bindings of channel `chan`'s plugin
+ * instrument parameters (ops.rs `drop_plugin_inst_targets`). */
+function dropPluginInstTargets(p: Project, chan: Id) {
+  const hit = (t: AutoTarget) => t.kind === 'pluginInst' && t.chanId === chan;
+  const gone = new Set((p.automations ?? []).filter(a => hit(a.target)).map(a => a.id));
+  if (gone.size) {
+    p.automations = (p.automations ?? []).filter(a => !gone.has(a.id));
+    p.clips = p.clips.filter(c => !(c.kind === 'auto' && gone.has(c.ref)));
+  }
+  if (p.ccMaps?.some(m => hit(m.target))) {
+    const left = p.ccMaps.filter(m => !hit(m.target));
+    if (left.length) p.ccMaps = left; else delete p.ccMaps;
   }
 }
 

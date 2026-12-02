@@ -408,9 +408,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                     if [r.correction, r.vibrato, r.influence].iter().any(|v| !(0.0..=1.0).contains(v)) {
                         return Err(OpError::Invalid(format!("clip {}: reference correction, vibrato and influence must be 0..1", c.id)));
                     }
-                    if r.octave.is_some_and(|o| o % 12 != 0 || o.abs() > 36) || r.key > 11 || r.scale > 4 {
+                    if r.octave.is_some_and(|o| o % 12 != 0 || o.abs() > 36) || r.key > 11 || r.scale > crate::pitch::LAST_SCALE {
                         return Err(OpError::Invalid(format!(
-                            "clip {}: reference octave must be a multiple of 12 within ±36, key 0..11, scale 0..4",
+                            "clip {}: reference octave must be a multiple of 12 within ±36, key 0..11, scale 0..11",
                             c.id
                         )));
                     }
@@ -621,6 +621,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             if c.group.as_deref().is_some_and(|g| g.trim().is_empty() || g.chars().count() > 40) {
                 return Err(OpError::Invalid("channel group: 1..40 characters (absent = unsorted)".into()));
             }
+            c.func.check().map_err(OpError::Invalid)?;
             if let ChannelSrc::Sample { source, sampler, slices } = &c.src {
                 if !p.sources.iter().any(|s| s.id == *source) {
                     return Err(OpError::Missing { what: "source", id: *source });
@@ -711,6 +712,14 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             bump(p, c.id);
             match p.channels.iter().position(|x| x.id == c.id) {
                 Some(i) => {
+                    // another plugin (or no plugin) in the channel: parameter ids mean nothing to
+                    // it, so what drove the old plugin's parameters goes
+                    let replaced = p.channels[i]
+                        .plugin()
+                        .is_some_and(|old| !c.plugin().is_some_and(|new| new.format == old.format && new.cid == old.cid));
+                    if replaced {
+                        drop_plugin_inst_targets(p, c.id);
+                    }
                     let x = &p.channels[i];
                     // knobs and mute/solo take the fast path; what a note plays or where it goes rebuilds
                     // a synth's sound (its parameters) takes the fast path too
@@ -723,7 +732,8 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                         _ => false,
                     };
                     // (a piano's knobs are read from the channel table, which the timeline carries)
-                    if (x.src != c.src && !same_kind) || x.insert != c.insert || x.root != c.root {
+                    // the channel functions change the notes the timeline schedules
+                    if (x.src != c.src && !same_kind) || x.insert != c.insert || x.root != c.root || x.func != c.func {
                         d.timeline = true;
                     } else {
                         d.params = true;
@@ -752,6 +762,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 pt.notes.retain(|n| n.ch != *id);
                 pt.channel_loops.remove(id);
             }
+            drop_plugin_inst_targets(p, *id);
             d.timeline = true;
         }
         Op::PutSource { source } => {
@@ -1098,8 +1109,8 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                     return Err(OpError::Invalid("key must be 0..11 (0 = C)".into()));
                 }
             }
-            if *scale > 4 {
-                return Err(OpError::Invalid("scale must be 0..4 (see pitch::scale_mask)".into()));
+            if *scale > crate::pitch::LAST_SCALE {
+                return Err(OpError::Invalid("scale must be 0..11 (see pitch::scale_mask)".into()));
             }
             p.key = *key;
             p.scale = *scale;
@@ -1250,12 +1261,11 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             let mut out: Vec<crate::model::MidiMap> = vec![];
             for m in maps {
                 // a non-finite endpoint reads as the default full range: clamp passes NaN
-                // through, and a NaN would glide a parameter into NaN on the audio thread
-                let mut a = if m.min.is_finite() { m.min } else { 0.0 };
-                let mut b = if m.max.is_finite() { m.max } else { 1.0 };
-                if a > b {
-                    std::mem::swap(&mut a, &mut b);
-                }
+                // through, and a NaN would glide a parameter into NaN on the audio thread.
+                // min > max stays: an inverted map (the mappings manager's swap), a rising
+                // controller sweeps the parameter down (the pickup crosses in value space)
+                let a = if m.min.is_finite() { m.min } else { 0.0 };
+                let b = if m.max.is_finite() { m.max } else { 1.0 };
                 let (min, max) = (a.clamp(0.0, 1.0), b.clamp(0.0, 1.0));
                 let m = crate::model::MidiMap { min, max, ..m.clone() };
                 if m.cc > 127 {
@@ -1503,6 +1513,19 @@ fn validate_maps(m: &crate::model::WarpMaps) -> Result<(), OpError> {
         }
     }
     Ok(())
+}
+
+/// Removes what addresses the plugin instrument of channel `chan` by parameter id (its
+/// automations with their clips, its MIDI bindings): the channel left, or now hosts another
+/// plugin, whose parameter ids mean something else.
+fn drop_plugin_inst_targets(p: &mut Project, chan: Id) {
+    let hit = |t: &AutoTarget| matches!(t, AutoTarget::PluginInst { chan_id, .. } if *chan_id == chan);
+    let gone: Vec<Id> = p.automations.iter().filter(|a| hit(&a.target)).map(|a| a.id).collect();
+    if !gone.is_empty() {
+        p.automations.retain(|a| !gone.contains(&a.id));
+        p.clips.retain(|c| !(c.kind == ClipKind::Auto && gone.contains(&c.source)));
+    }
+    p.cc_maps.retain(|m| !hit(&m.target));
 }
 
 /// Applies a batch atomically: all ops or none.

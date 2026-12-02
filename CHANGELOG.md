@@ -8,6 +8,70 @@ shown in the app after an update and is published as the release notes (see
 
 ### Added
 
+- **Manage your MIDI links in one list.** File → <strong>MIDI mappings…</strong> (or
+  <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd>) shows every hardware link of the project: narrow a
+  link's **Min/Max** range in controller numbers, **⇄** makes a knob work backwards (rising =
+  falling), **On/Off** parks a link without deleting it, and **×** removes it. Every edit is one
+  undo step, and a re-armed link picks up from the hardware's position — no jumps.
+- **Find where a link's control lives.** The list's **◎** button opens the control's window if
+  needed and pulses the control itself — no more hunting for the fader a row drives.
+
+## 0.9.43 — 2026-12-02
+
+### Fixed
+
+- **Updates no longer fail when the connection drops.** If the download of a new version is
+  interrupted, Synkopa waits a moment and continues where it stopped, and **Try again**
+  continues too instead of starting over.
+
+## 0.9.42 — 2026-12-02
+
+### Added
+
+- **Channel settings like FL Studio, for every channel.** Every channel window, and a plugin's
+  own window, has one header with the channel's light (click = mute, right-click = solo), **PAN**,
+  **VOL** and the mixer box. The **gear** in a plugin's window switches to Synkopa's settings in
+  the same place; **Plugin** switches back.
+- **Functions for every channel, plugins included:** a key range, **One note at a time** with
+  **Glide**, an **Arpeggiator** (up, down, up-down, random), **Repeat notes** (echo), **Swing**
+  and **Stops other sounds**. Quick setups: Slide bass, Arp up, Echo 1/8, Shuffle. They work in
+  song and pattern playback, in export and on notes you play live.
+- **A deeper Sampler.** Quick fixes over the waveform (Trim silence, No clicks, Make it loud,
+  Fit to 1 bar), **Once / Loop while held / Back and forth**, a **Length** in beats or bars with
+  **Keep its pitch**, and a **Shape** page with Volume, Filter, Pitch and Pan rows, each with its
+  own envelope (**Move**) and tempo-synced LFO (**Wobble**), plus quick sounds such as Pluck,
+  Swell, Vibrato and Wobble. The **Slice** page cuts at hits, beats or equal parts, with a pad
+  per slice.
+- **Automate plugin instruments.** Right-click a parameter of Serum, Vital or any VST3
+  instrument in its parameter list → **Automate on the playlist** or **Learn MIDI CC…**, as for
+  plugin effects.
+- **Automate the Channel Rack's volume and pan knobs and the mixer's stereo width** from their
+  right-click menu, with MIDI learn too.
+
+### Changed
+
+- **Sharp waveforms everywhere.** The Playlist, the Browser's Audio tab and the Sampler's slice
+  view draw audio at full screen resolution, with detail from the actual samples when you zoom
+  in, instead of a blocky outline.
+- **Plugin icons:** a circle is an instrument and a square an effect, the same in every list,
+  menu and the mixer.
+- **The gear in an effect plugin's window** opens its parameter list in place of the plugin's
+  window, which used to cover it; **Show plugin window** brings the plugin back.
+- **The mixer box shows only the insert number** (M for the Master) everywhere, including the
+  Playlist track header.
+
+## 0.9.41 — 2026-12-01
+
+### Added
+
+- **Typing piano in the song's scale (FL Studio's scale layouts).** Right-click **Typing piano**
+  → **Song scale**: every key of the computer keyboard plays a note of the song key's scale, each
+  letter row climbing the scale from its root an octave above the row below, so nothing outside
+  the scale can sound. It follows the song key; **Piano layout** brings every note back.
+- **More scales for the song key.** Besides Major, Minor and the pentatonics, the key picker
+  now offers Harmonic minor and Blues, and under **More scales** Dorian, Phrygian, Phrygian
+  dominant, Lydian and Mixolydian. The Piano roll highlights them, scale-aware note tools and
+  Pitch Correct follow them, and `synkopa key A harmonic minor` sets one from the command line.
 - **Quick mute by sweeping (FL Studio).** Double right-click empty space in the Piano roll or
   the Playlist, keep the second click held and drag: every note or clip you cross is muted,
   as one undo step. If the first one you cross is muted already, the sweep unmutes instead.
@@ -30,7 +94,7 @@ shown in the app after an update and is published as the release notes (see
   one-shots, and a loop's tempo and key — read from the file name (`Drums_124_Am.wav`) or found
   by listening in the background, with results cached until a file changes. Under the search, **Loops** and
   **One-shots** show only those, and **Fits** keeps the loops within 5 % of the song tempo (half
-  and double time too) in the song's key or its relative (including keyless loops). A loop of known tempo dropped into a single-tempo song now
+  and double time too) in the song's key or its relative (including keyless loops). A loop of known tempo dragged from the Library into a single-tempo song now
   plays at the song tempo: stretched with its pitch kept, exactly its bars long, and following
   later tempo changes. Right-click an analysed sample → **Find similar** lists up to 30 that sound most
   like it.
@@ -43,9 +107,70 @@ shown in the app after an update and is published as the release notes (see
   hosted plugin parameter — and pick **Learn MIDI CC…**, then move a knob or slider on your
   MIDI controller: the binding is saved with the project. A bound control takes over only
   once the knob crosses the parameter's value (FL Studio's pickup), so linking never jumps
-  the mix, and values glide in smoothly. While an automation clip drives the parameter the
+  the mix, and values glide in smoothly. The control on screen follows the controller, the
+  value is saved and exported, and each controller move is one undo step. While an automation clip drives the parameter the
   envelope wins. The parameter's menu shows the bound CC number with a **Remove MIDI link**
   item. See the guide's MIDI page.
+
+- **Export tail that ends when the sound does.** The export dialog's **Tail** is now **Cut**,
+  **Auto** or **Wrap** (FL Studio's Cut, Leave and Wrap remainder). **Auto**, the new default,
+  keeps rendering after the end until the last reverb or delay has died away, then stops on
+  the last audible sample, up to 30 seconds; stems each ring out as long as they are audible.
+  `synkopa render --tail auto` does the same from the command line.
+- **Sampler from a clip plays exactly what the clip plays.** **Add as sampler channel** on an
+  audio clip, or dragging the clip onto the Channel Rack, makes a sampler of the part of the
+  recording the clip plays, with its pitch, stretch, warp markers, reverse, fades, gain and
+  pan, instead of the whole file. One undo step.
+- **Middle-click a sample into a Sampler (FL Studio).** In the Browser, middle-click a sample
+  to load it into the open Sampler window, else into the selected Sampler channel; the
+  channel keeps its root key, envelope and routing. Library rows also get **Send to selected
+  sampler**. Samples you only auditioned this way leave the project again when the next one
+  replaces them.
+- **Shift+drag draws a note to length (FL Studio).** In the Piano roll, Shift+drag on empty
+  grid draws a new note whose end follows the pointer; the length becomes the one the next
+  click writes. **Ctrl+Shift+drag** now adds a box to the selection.
+- **New channels get their own mixer insert (option).** Turn on **Settings → Editing → Route
+  new channels to a free mixer insert** and every new channel (sampler, synth, plugin,
+  instrument, MIDI import) is routed to a free insert named and coloured after it, in the same
+  undo step.
+- **Installed plugins and VST3 folders in Settings.** **File → Settings… → Plugins** lists and
+  searches your installed plugins, and **VST3 search folders** adds a nonstandard location.
+- **Hear synth presets as short phrases.** With **Note preview** on and playback stopped,
+  picking a preset in the synth's preset browser plays a short phrase suited to it (a held
+  chord for a pad, a low riff for a bass) instead of a single note.
+
+### Changed
+
+- **Clip edges stick to their neighbours.** Moving or trimming a Playlist clip, an edge that
+  comes within a few pixels of another clip's edge snaps exactly onto it, between grid lines
+  too, so phrases butt together without a micro-gap. Alt turns it off with the grid.
+- **Automation clips land next to their track.** **Automate** on a control puts the new clip on
+  a lane right below the Playlist track the control belongs to, named after it ("Hats · Pan").
+- **Cuts don't click.** Wherever a clip starts or ends inside its audio (after a cut or trim),
+  playback fades it over 4 ms. The two halves of a split still play exactly like the original.
+- **Moving a warp marker keeps the clip sounding right.** The clip keeps playing its last
+  render while the new one is prepared, then crossfades into it, instead of briefly playing
+  slower and lower.
+- **A simpler export dialog.** One column with Pattern / Song / Selection on top, one quality
+  slider for the format and a preview of the range you are exporting.
+- **Simpler Settings.** One flat page per section with plain switches, section icons and
+  language flags; the transport clock format is now a setting.
+- **The effect picker forgives typos.** "kompresr" still finds the Compressor, and search
+  ignores accents.
+- **Typing piano and Space work inside plugin windows (Windows).** While a plugin editor has
+  focus, the computer keyboard still plays notes and Space still starts and stops; the editor
+  header can hand the keyboard to the plugin when you need to type into it.
+- **The Channel Rack fits the pattern.** A two-bar pattern opens a window two bars wide; drag it
+  wider to see the greyed steps past the end. The select light is now a small arrow.
+- **Fast right-drag deletes everything it crosses** in the Piano roll and Playlist, not only
+  what was under the reported pointer positions.
+- **The docked Mixer keeps Master pinned** at the left while the inserts scroll, and the wheel
+  over a channel's insert box now goes up with the wheel, as in FL Studio. The Mixer scrolls to
+  the insert you pick.
+- **Hints off** in Settings also hides the status lines of the Channel Rack and Piano roll.
+- A brand-new look for the online user guide.
+- **Share projects with muted notes or the new scales only with 0.9.41 or newer.** An older
+  version plays muted notes and reads the new scales as chromatic.
 
 ## 0.9.40 — 2026-12-01
 

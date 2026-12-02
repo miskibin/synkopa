@@ -14,6 +14,7 @@ const BLOCK: usize = 256;
 
 fn synth_channel(id: Id, preset: &str) -> Channel {
     Channel {
+        func: Default::default(),
         id,
         name: preset.into(),
         color: "#9b7cf8".into(),

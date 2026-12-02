@@ -28,17 +28,21 @@ export interface KnobProps {
   automated?: () => boolean;
   /** A manual tweak overrode the envelope while playing (grey marker; "Re-enable automation" in the menu). */
   overridden?: () => boolean;
+  /** The MIDI mappings list is locating this very control: it rings for a moment (state/locate.ts). */
+  locate?: () => boolean;
   /** Arc colour (defaults to the accent). */
   color?: string;
-  /** Size tier: `lg` 56 px for an effect's one or two main controls, `md` 38 px standard, `sm` 26 px trims. */
+  /** Size tier: `lg` 56 px for an effect's one or two main controls, `md` 38 px standard, `sm` 26 px trims,
+   *  `hd` a 20 px dial with its label and value beside it, for window headers. */
   size?: KnobSize;
 }
 
-export type KnobSize = 'lg' | 'md' | 'sm';
+export type KnobSize = 'lg' | 'md' | 'sm' | 'hd';
 const DIM: Record<KnobSize, { s: number; stroke: number; cap: number; ptr: number }> = {
   lg: { s: 56, stroke: 4, cap: 30, ptr: 10 },
   md: { s: 38, stroke: 3, cap: 19, ptr: 7 },
   sm: { s: 26, stroke: 2.5, cap: 12, ptr: 5 },
+  hd: { s: 20, stroke: 2.5, cap: 12, ptr: 5 },
 };
 
 /**
@@ -62,6 +66,14 @@ function knobDown(e: PointerEvent, p: Pick<KnobProps, 't' | 'onStart' | 'onChang
   }, () => p.onEnd());
 }
 
+/** The browser's own menu stays shut on a knob; a knob with a menu of its own (opened on the
+ * press, `knobDown`) also keeps the event from a row or panel around it, whose menu would
+ * otherwise replace the knob's (a Channel Rack row opens the channel menu on `contextmenu`). */
+function knobContextMenu(e: MouseEvent, p: Pick<KnobProps, 'onMenu'>) {
+  e.preventDefault();
+  if (p.onMenu) e.stopPropagation();
+}
+
 /** Knob in three size tiers (see `KnobSize`): drag ↕ (Ctrl or Shift = fine), wheel, Alt+click or middle click = default, right-click = menu. */
 export function Knob(p: KnobProps) {
   const d = () => DIM[p.size ?? 'md'];
@@ -77,8 +89,8 @@ export function Knob(p: KnobProps) {
     p.onWheel(clamp(p.t() + (d < 0 ? 1 : -1) * 0.02 * (e.shiftKey ? 0.2 : 1), 0, 1));
   };
   return (
-    <div class={['knob ' + (p.size ?? 'md'), { auto: !!p.automated?.(), ovr: !!p.overridden?.() }]}>
-      <div class="dial" style={{ width: geo().s + 'px', height: geo().s + 'px' }} onPointerDown={down} onWheel={wheel} onContextMenu={e => e.preventDefault()}
+    <div class={['knob ' + (p.size ?? 'md'), { auto: !!p.automated?.(), ovr: !!p.overridden?.(), 'loc-pulse': !!p.locate?.() }]}>
+      <div class="dial" style={{ width: geo().s + 'px', height: geo().s + 'px' }} onPointerDown={down} onWheel={wheel} onContextMenu={e => knobContextMenu(e, p)}
         title={p.title ?? t('d.ui.knob.tip')}>
         <svg width={geo().s} height={geo().s} viewBox={`0 0 ${geo().s} ${geo().s}`} style={{ position: 'absolute', inset: 0 }}>
           <circle cx={geo().c} cy={geo().c} r={geo().r} fill="none" transform={`rotate(135 ${geo().c} ${geo().c})`} style={{ stroke: 'var(--knob-track)', 'stroke-width': d().stroke + 'px', 'stroke-linecap': 'round', 'stroke-dasharray': `${geo().L}px ${geo().C}px` }} />
@@ -97,7 +109,7 @@ export function Knob(p: KnobProps) {
 }
 
 /** Compact knob for dense rows (mixer slots, window headers): the same gestures as `Knob`. */
-export function MiniKnob(p: { t: () => number; key: string; title: string; color?: string; onStart: () => void; onChange: (t: number) => void; onEnd: () => void; onReset: () => void; onWheel: (t: number) => void; onMenu?: (x: number, y: number) => void; automated?: () => boolean; overridden?: () => boolean }) {
+export function MiniKnob(p: { t: () => number; key: string; title: string; color?: string; onStart: () => void; onChange: (t: number) => void; onEnd: () => void; onReset: () => void; onWheel: (t: number) => void; onMenu?: (x: number, y: number) => void; automated?: () => boolean; overridden?: () => boolean; locate?: () => boolean }) {
   const R = 8, L = 2 * Math.PI * R * 0.75, C = 2 * Math.PI * R;
   const down = (e: PointerEvent) => knobDown(e, p);
   const wheel = (e: WheelEvent) => {
@@ -107,7 +119,7 @@ export function MiniKnob(p: { t: () => number; key: string; title: string; color
   };
   const t = () => clamp(p.t(), 0, 1);
   return (
-    <span class={['miniknob', { auto: !!p.automated?.(), ovr: !!p.overridden?.() }]} title={p.title} onPointerDown={down} onWheel={wheel} onContextMenu={e => e.preventDefault()} onClick={e => e.stopPropagation()}>
+    <span class={['miniknob', { auto: !!p.automated?.(), ovr: !!p.overridden?.(), 'loc-pulse': !!p.locate?.() }]} title={p.title} onPointerDown={down} onWheel={wheel} onContextMenu={e => knobContextMenu(e, p)} onClick={e => e.stopPropagation()}>
       <svg width="22" height="22" viewBox="0 0 22 22">
         <circle cx="11" cy="11" r={R} fill="none" transform="rotate(135 11 11)" style={{ stroke: 'var(--knob-track)', 'stroke-width': '2.5px', 'stroke-linecap': 'round', 'stroke-dasharray': `${L}px ${C}px` }} />
         <circle cx="11" cy="11" r={R} fill="none" transform="rotate(135 11 11)" style={{ stroke: p.color ?? 'var(--blue)', 'stroke-width': '2.5px', 'stroke-linecap': 'round', 'stroke-dasharray': `${t() * L}px ${C}px` }} />
@@ -118,9 +130,9 @@ export function MiniKnob(p: { t: () => number; key: string; title: string; color
 }
 
 /** Segmented choice (catalog `options`): one button per option. */
-export function Segmented(p: { options: string[]; value: () => number; pick: (i: number) => void; title?: string; label?: string; danger?: number; small?: boolean; color?: string; onMenu?: (x: number, y: number) => void }) {
+export function Segmented(p: { options: string[]; value: () => number; pick: (i: number) => void; title?: string; label?: string; danger?: number; small?: boolean; color?: string; onMenu?: (x: number, y: number) => void; locate?: () => boolean }) {
   return (
-    <div class="segp" title={p.title} onContextMenu={e => { e.preventDefault(); p.onMenu?.(e.clientX, e.clientY); }}>
+    <div class={['segp', { 'loc-pulse': !!p.locate?.() }]} title={p.title} onContextMenu={e => { e.preventDefault(); p.onMenu?.(e.clientX, e.clientY); }}>
       <Show when={p.label}><span class="lab">{p.label}</span></Show>
       <div class={['seg2', { small: !!p.small }]}>
         <For each={p.options}>{(o, i) => (
@@ -141,15 +153,23 @@ export function NumField(p: {
   label: string; value: () => number; text: (v: number) => string; drag: (v0: number, dpx: number) => number;
   parse: (s: string) => number | null; apply: (v: number, mode: 'begin' | 'move' | 'end' | 'set' | 'wheel') => void;
   disabled?: () => boolean; title?: string; color?: string; onMenu?: (x: number, y: number) => void; width?: number;
+  /** Enter or Escape ended a keyboard edit (after the focus came back): the owner can chase
+   *  the focus across a list rebuild the commit is about to cause. */
+  onKeyboardEnd?: () => void;
 }): JSX.Element {
   const [edit, setEdit] = createSignal(false);
   let input!: HTMLInputElement;
+  let box!: HTMLDivElement;
+  let finished = false;
+  // the typed edit: double-click, or Enter / Space on the focused field — the input commits
+  // on Enter and blur, cancels on Escape, so the value is reachable without a pointer
+  const begin = () => { setEdit(true); finished = false; setTimeout(() => { input?.focus(); input?.select(); }, 0); };
   const down = (e: PointerEvent) => {
     if (p.disabled?.()) return;
     if (e.button === 2) { e.preventDefault(); e.stopPropagation(); p.onMenu?.(e.clientX, e.clientY); return; }
     if (e.button !== 0 || edit()) return;
     e.preventDefault(); e.stopPropagation();
-    if (dblCheck('nf' + p.label)) { setEdit(true); setTimeout(() => { input?.focus(); input?.select(); }, 0); return; }
+    if (dblCheck('nf' + p.label)) { begin(); return; }
     const v0 = p.value(), sy = e.clientY, sx = e.clientX;
     let started = false;
     track(ev => {
@@ -164,16 +184,23 @@ export function NumField(p: {
     e.preventDefault(); e.stopPropagation();
     p.apply(p.drag(p.value(), (d < 0 ? 1 : -1) * (e.shiftKey ? 1 : 5)), 'wheel');
   };
-  const done = (ok: boolean) => {
+  const done = (ok: boolean, viaKey = false) => {
+    if (finished) return; // the removal blur of a just-finished edit must not commit (or cancel) again
+    finished = true;
     if (ok) { const v = p.parse(input.value); if (v != null && isFinite(v)) p.apply(v, 'set'); }
     setEdit(false);
+    // a keyboard edit ends on the keyboard: the field takes the focus back, so the next
+    // Enter / arrows reach it instead of tabbing from the top of the page (blur commits as before)
+    if (viaKey) { box.focus(); p.onKeyboardEnd?.(); }
   };
   return (
-    <div class={['numf', { dis: !!p.disabled?.() }]} title={p.title ?? t('d.ui.num.tip')} style={p.width ? { width: p.width + 'px' } : {}}
+    <div ref={box} class={['numf', { dis: !!p.disabled?.() }]} title={p.title ?? t('d.ui.num.tip')} style={p.width ? { width: p.width + 'px' } : {}}
+      tabindex={p.disabled?.() ? undefined : 0} aria-label={p.label}
+      onKeyDown={e => { if (edit() || p.disabled?.()) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); begin(); } }}
       onPointerDown={down} onWheel={wheel} onContextMenu={e => e.preventDefault()}>
       <span class="lab">{p.label}</span>
       <Show when={edit()} fallback={<span class="v" style={p.color ? { color: p.color } : {}}>{p.disabled?.() ? '—' : p.text(p.value())}</span>}>
-        <input ref={input} value={p.text(p.value()).replace(/[^\d.,+\-k]/gi, '')} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); }}
+        <input ref={input} value={p.text(p.value()).replace(/[^\d.,+\-k]/gi, '')} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') done(true, true); if (e.key === 'Escape') done(false, true); }}
           onBlur={() => done(true)} onPointerDown={e => e.stopPropagation()} />
       </Show>
     </div>

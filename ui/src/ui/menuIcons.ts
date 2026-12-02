@@ -90,7 +90,7 @@ export function menuGlyph(label: string): MenuGlyph | null {
 // The menu bar names its glyphs explicitly: its labels are translated and too generic to guess from.
 export const APP_GLYPH = {
   new: g(faFileCirclePlus), open: g(faFolderOpen), save: g(faFloppyDisk), saveAs: g(faFilePen),
-  export: g(faFileAudio), exportZip: g(faFileZipper), midiImport: g(faFileImport), midiExport: g(faFileExport),
+  export: g(faFileAudio), exportZip: g(faFileZipper), midiImport: g(faFileImport), midiExport: g(faFileExport), midiMaps: g(faSliders),
   settings: g(faGear), exit: g(faRightFromBracket),
   undo: g(faRotateLeft), redo: g(faRotateRight), cut: g(faScissors), copy: g(faCopy), paste: g(faPaste),
   dup: g(faClone), del: g(faTrashCan), selAll: g(faCheckDouble),
@@ -167,9 +167,5 @@ export const libFileGlyph = (f: { name: string; group: string }): MenuGlyph => L
 
 /** Other instrument-picker rows. */
 export const PICK_GLYPH = {
-  emptySynth: INST_ICONS.synth,
-  plugin: INST_ICONS.synth,
-  keys: INST_ICONS.piano,
-  musicBox: INST_ICONS.synth,
   source: INST_ICONS.sample,
 } satisfies Record<string, MenuGlyph>;

@@ -99,6 +99,7 @@ export function clearPeaks() {
   cache.clear();
   inflight.clear();
   evictedAt.clear();
+  clearTiles();
   for (const e of clipCache.values()) clearTimeout(e.timer);
   clipCache.clear();
   setVersion(x => x + 1);
@@ -106,6 +107,7 @@ export function clearPeaks() {
 
 /** Forget cached peaks of a source (e.g. after trim, the id changes anyway). */
 export function dropPeaks(id: Id) {
+  dropTiles(id);
   for (const k of [...cache.keys()]) {
     if (k.replace(/[nr]+$/, '') === String(id)) {
       const v = cache.get(k);
@@ -130,6 +132,132 @@ export function peakRange(pk: Float32Array, i0: number, i1: number): [number, nu
   const a = Math.max(0, i0), b = Math.min(n, Math.max(i0 + 1, i1));
   for (let j = a; j < b; j++) { const lo = pk[2 * j], hi = pk[2 * j + 1]; if (lo < mn) mn = lo; if (hi > mx) mx = hi; }
   return [mn, mx];
+}
+
+// ---- detail finer than the overview: one implementation for every waveform view ----
+//
+// The overview is 100 [min,max] pairs a second: a one-shot gets a few dozen, and a zoomed-in
+// clip spreads each over many pixels, a blocky staircase. Where a device pixel would show less
+// than one overview column, the engine is asked for detail from the samples (`sourceWaveTile`):
+// level L splits each overview column into 2^L, the coarsest level that still gives every device
+// pixel its own column, in tiles of 1024 columns. Only tiles a draw touches are asked for; the
+// overview is drawn where a tile has not arrived yet (no blank flash), and an arrival redraws.
+
+/** Detail columns per tile (the engine's `WAVE_TILE`). */
+export const TILE = 1024;
+/** The finest level (the engine's `MAX_WAVE_LEVEL`): 1024 columns per 10 ms, finer than a sample. */
+export const MAX_LEVEL = 10;
+/** Tile working set: 8 KB a tile, so ~4000 tiles — dozens of zoomed-in clips across a 4K screen. */
+const TILES_BYTES = 32 * 1024 * 1024;
+/** Tile requests in flight at once: a fast scroll asks for what it still shows when one returns. */
+export const MAX_TILE_REQUESTS = 8;
+
+/** The detail level for `colsPerPx` overview columns under one device pixel: 0 when the overview
+ *  is fine enough, else the coarsest level with at least one column per device pixel. */
+export function detailLevel(colsPerPx: number): number {
+  if (!(colsPerPx > 0) || colsPerPx >= 1) return 0;
+  return Math.min(MAX_LEVEL, Math.ceil(Math.log2(1 / colsPerPx) - 1e-9));
+}
+
+const tiles = new Map<string, Float32Array | 'loading' | Failed>();
+let tileBytes = 0, tileRequests = 0;
+const tileKey = (id: Id, norm: boolean, rev: boolean, level: number, i: number) => `${id}|${norm ? 1 : 0}${rev ? 1 : 0}|${level}|${i}`;
+
+function keepTile(key: string, v: Float32Array | 'loading' | Failed) {
+  const old = tiles.get(key);
+  if (old instanceof Float32Array) tileBytes -= old.byteLength;
+  if (v instanceof Float32Array) tileBytes += v.byteLength;
+  tiles.delete(key);
+  tiles.set(key, v);
+  while (tileBytes > TILES_BYTES && tiles.size > 1) {
+    const k = tiles.keys().next().value as string, o = tiles.get(k);
+    if (o === 'loading') { tiles.delete(k); tiles.set(k, o); continue; } // in flight: not evicted
+    if (o instanceof Float32Array) tileBytes -= o.byteLength;
+    tiles.delete(k);
+  }
+}
+
+/** Per tile key, the sequence number of its request in flight (see `getTile`). */
+const tileAsked = new Map<string, number>();
+let tileSeq = 0;
+
+/** Tile `i` of a source at `level`, or null while it loads (asked for here, at most
+ *  `MAX_TILE_REQUESTS` at once; a failure is asked again after a pause, a few times). */
+export function getTile(id: Id, norm: boolean, rev: boolean, level: number, i: number): Float32Array | null {
+  const key = tileKey(id, norm, rev, level, i);
+  const v = tiles.get(key);
+  if (v instanceof Float32Array) { keepTile(key, v); return v; }
+  if (v === 'loading' || tileRequests >= MAX_TILE_REQUESTS) return null;
+  if (v && (v.fails >= RETRY_ATTEMPTS || Date.now() < v.retryAt)) return null;
+  const fails = v ? v.fails : 0, ep = epoch, seq = ++tileSeq;
+  keepTile(key, 'loading');
+  tileAsked.set(key, seq);
+  tileRequests++;
+  // only the latest request of a key may land: a reply to one asked before a relink dropped
+  // the source's tiles would otherwise store the old file's detail over the new request
+  const current = () => ep === epoch && tiles.get(key) === 'loading' && tileAsked.get(key) === seq;
+  be().sourceWaveTile(id, norm, rev, level, i)
+    .then(t => { if (current()) { tileAsked.delete(key); keepTile(key, t); setVersion(x => x + 1); } })
+    .catch(e => {
+      if (!current()) return;
+      tileAsked.delete(key);
+      console.warn('[wave] source_wave_tile', id, e);
+      keepTile(key, { fails: fails + 1, retryAt: Date.now() + retryDelay(fails + 1) }); // the overview stays
+      setVersion(x => x + 1); // a slot is free: tiles skipped while all were busy are asked now
+    })
+    .finally(() => { if (ep === epoch) tileRequests--; });
+  return null;
+}
+
+function clearTiles() { tiles.clear(); tileAsked.clear(); tileBytes = 0; tileRequests = 0; }
+function dropTiles(id: Id) {
+  const p = id + '|';
+  for (const [k, v] of tiles) if (k.startsWith(p)) { if (v instanceof Float32Array) tileBytes -= v.byteLength; tiles.delete(k); tileAsked.delete(k); }
+}
+
+/** Bytes of detail tiles held now (tests). */
+export const tileBytesHeld = () => tileBytes;
+
+/** Min/max of the waveform over overview columns [c0, c1) (fractional; 100 a second). */
+export type WaveRange = (c0: number, c1: number) => [number, number];
+
+/** Reads overview peaks only: what a view without detail (a pitch-edited render) draws. */
+export function overviewRange(pk: Float32Array): WaveRange {
+  return (c0, c1) => { const i0 = Math.floor(c0); return peakRange(pk, i0, Math.max(i0 + 1, Math.floor(c1))); };
+}
+
+/**
+ * The waveform reader every view draws with: `colsPerPx` overview columns fall under one device
+ * pixel (the view's zoom). Zoomed out it reads the overview; zoomed in, or a short sound over a
+ * wide view, it reads detail tiles at `detailLevel`, falling back to the overview for a pixel
+ * whose tile has not arrived. Bounded per pixel: one or two detail columns, at most two tiles.
+ */
+export function waveRange(id: Id, norm: boolean, rev: boolean, overview: Float32Array, colsPerPx: number): WaveRange {
+  const ov = overviewRange(overview), level = detailLevel(colsPerPx);
+  if (!level) return ov;
+  const s = 1 << level, end = (overview.length >> 1) * s;
+  let lastI = -1, last: Float32Array | null = null;
+  const tileAt = (i: number) => { if (i !== lastI) { lastI = i; last = getTile(id, norm, rev, level, i); } return last; };
+  return (c0, c1) => {
+    const d0 = Math.max(0, Math.floor(c0 * s)), d1 = Math.min(end, Math.max(d0 + 1, Math.floor(c1 * s)));
+    if (d0 >= end) return [0, 0];
+    let mn = 0, mx = 0;
+    for (let i = Math.floor(d0 / TILE), iEnd = Math.floor((d1 - 1) / TILE); i <= iEnd; i++) {
+      const t = tileAt(i);
+      if (!t) return ov(c0, c1);
+      const [a, b] = peakRange(t, Math.max(d0 - i * TILE, 0), Math.min(d1 - i * TILE, TILE));
+      if (a < mn) mn = a; if (b > mx) mx = b;
+    }
+    return [mn, mx];
+  };
+}
+
+/** The reader for an audio clip: detail of its source, or the overview of its pitch-edited render
+ *  (`getClipPeaks`), which has no detail. Null while the peaks load. */
+export function clipWave(c: Clip, colsPerPx: number): WaveRange | null {
+  const pk = getClipPeaks(c);
+  if (!pk) return null;
+  return tuneIsNeutral(c.tune) ? waveRange(c.ref, c.norm, c.rev, pk, colsPerPx) : overviewRange(pk);
 }
 
 // ---- clips with pitch edits: what the clip actually plays (`clip_peaks`) ----

@@ -8,6 +8,9 @@ vi.mock('../api/backend', () => ({ be: () => ({
   pluginTypingKeys: async (on: boolean) => void pluginTyping.push(on),
 }) }));
 vi.mock('./ui', () => ({ say: () => {} }));
+// the song key the scale layout follows (state/songKey reads the store: here it is whatever a test sets)
+let songKeyNow: { root: number; scale: number; from: 'set' | 'tune' | 'none' } = { root: 0, scale: 1, from: 'none' };
+vi.mock('./songKey', () => ({ songKey: () => songKeyNow, keyName: (k: { root: number; scale: number }) => `${k.root}/${k.scale}` }));
 
 const store = new Map<string, string>();
 vi.stubGlobal('localStorage', {
@@ -69,5 +72,67 @@ describe('keys from a focused plugin window', () => {
     const e = m.pluginKeyEvent({ code: 'KeyT', key: 't', down: true, shift: false, ctrl: true, alt: false });
     expect(m.isTypingKey(e)).toBe(false);
     expect(e.target).toBeNull();
+  });
+});
+
+describe('song scale layout', () => {
+  const press = (m: Awaited<ReturnType<typeof boot>>, code: string) => {
+    const e = { code, key: '', shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, repeat: false, preventDefault() {}, stopPropagation() {} } as unknown as KeyboardEvent;
+    m.typingDown(e, () => 1);
+    const k = m.typingHeld().at(-1);
+    m.typingUp(e);
+    return k;
+  };
+
+  it('every key plays a note of the song scale: rows climb the scale from its root, an octave apart', async () => {
+    songKeyNow = { root: 9, scale: 2, from: 'set' }; // A minor
+    const m = await boot({ on: true, base: 60, layout: 'scale' });
+    expect(m.typingLayout()).toBe('scale');
+    // Z X C V B N M: A4 B4 C5 D5 E5 F5 G5, then , = A5
+    expect(['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN', 'KeyM', 'Comma'].map(c => press(m, c))).toEqual([69, 71, 72, 74, 76, 77, 79, 81]);
+    // the A row starts an octave up, the Q row two
+    expect(press(m, 'KeyA')).toBe(81);
+    expect(press(m, 'KeyQ')).toBe(93);
+    // nothing outside A minor, whatever key is pressed
+    const aMinor = new Set([9, 11, 0, 2, 4, 5, 7]);
+    for (const c of ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN', 'KeyM', 'Comma', 'Period', 'Slash', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG', 'KeyH', 'KeyJ', 'KeyK', 'KeyL', 'Semicolon', 'Quote', 'KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY', 'KeyU', 'KeyI', 'KeyO', 'KeyP', 'BracketLeft', 'BracketRight']) {
+      expect(aMinor.has(press(m, c)! % 12), c).toBe(true);
+    }
+    // the piano layout's black-key digits are not notes here
+    expect(m.isTypingKey({ code: 'Digit2', ctrlKey: false, metaKey: false, altKey: false } as KeyboardEvent)).toBe(false);
+  });
+
+  it('follows the song key as it changes, pentatonics and modes included', async () => {
+    songKeyNow = { root: 0, scale: 4, from: 'set' }; // C minor pentatonic: C Eb F G Bb
+    const m = await boot({ on: true, base: 60, layout: 'scale' });
+    expect(['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN'].map(c => press(m, c))).toEqual([60, 63, 65, 67, 70, 72]);
+    songKeyNow = { root: 2, scale: 7, from: 'set' }; // D dorian
+    expect(press(m, 'KeyB')).toBe(62 + 7); // the 5th degree: A
+    expect(press(m, 'KeyN')).toBe(62 + 9); // the dorian sixth: B
+  });
+
+  it('with no song key it plays C major; the piano layout is untouched and the choice is remembered', async () => {
+    songKeyNow = { root: 0, scale: 1, from: 'none' };
+    const m = await boot({ on: true, base: 60 });
+    expect(m.typingLayout()).toBe('piano');
+    expect(press(m, 'KeyS')).toBe(61); // piano: S = C#
+    m.setTypingLayout('scale');
+    expect(press(m, 'KeyX')).toBe(62); // scale (C major): X = D
+    expect(press(m, 'KeyS')).toBe(74); // A row, 2nd degree an octave up
+    expect(JSON.parse(store.get('wave.typingKeys')!)).toMatchObject({ layout: 'scale' });
+    expect(pluginTyping.length).toBeGreaterThan(0);
+  });
+});
+
+describe('review: the top octaves and plugin windows', () => {
+  it('high octaves stay in the scale (an octave down past MIDI 127, never clamped to B)', async () => {
+    songKeyNow = { root: 5, scale: 1, from: 'set' }; // F major
+    const m = await boot({ on: true, base: 96, layout: 'scale' });
+    const fMajor = new Set([5, 7, 9, 10, 0, 2, 4]);
+    for (const c of ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'BracketRight', 'KeyA', 'Quote']) {
+      const k = m.keyFor(c)!;
+      expect(k).toBeLessThanOrEqual(127);
+      expect(fMajor.has(k % 12), `${c} → ${k}`).toBe(true);
+    }
   });
 });

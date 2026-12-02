@@ -15,6 +15,8 @@ export function panText(v: number): string {
   const p = Math.round(v * 100);
   return p === 0 ? 'C' : p < 0 ? (-p) + 'L' : p + 'R';
 }
+/** A mixer insert's stereo width (0..2): "mono" at the bottom, else percent (100 % = as is). */
+export const widthText = (w: number) => (w <= 0.005 ? 'mono' : Math.round(w * 100) + '%');
 export const hzText = (v: number) => v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 1 : 2) + ' kHz' : Math.round(v) + ' Hz';
 
 /**

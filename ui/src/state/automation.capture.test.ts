@@ -128,6 +128,31 @@ describe('a control tweak routes by the record filter', () => {
     expect((await mock.getState()).project.clips.some(c => c.kind === 'auto' && c.ref === auto!.id), 'with its clip').toBe(true);
   });
 
+  it('capture with no envelope yet while a take records: no lane is inserted, every other clip stays on its track', async () => {
+    // the engine holds the take's track by index (armed, free or appended): a lane inserted above
+    // it would land the take on the wrong track, so the clip goes where it would without a home
+    const p0 = await mock.getState();
+    const ch = p0.project.channels?.[0]?.id ?? 1;
+    const target = chanVol(ch);
+    const ids = p0.project.tracks.map(t => t.id);
+    const others = p0.project.clips.map(c => ({ id: c.id, start: c.start, len: c.len, track: c.track }));
+    const free = lib.trackForAutomation(p0.project, 0, 16);
+    await arm();
+    A.setBeatSourceForTests(() => 4);
+    const t = A.autoTweak(target, 'Test', () => null);
+    t.move(0.4);
+    t.end();
+    await edit.settled();
+    const p = (await mock.getState()).project;
+    const auto = p.automations!.at(-1)!;
+    const clip = p.clips.find(c => c.kind === 'auto' && c.ref === auto.id)!;
+    expect(clip, 'its own clip').toBeTruthy();
+    expect(clip.track).toBe(free);
+    expect(p.tracks.slice(0, ids.length).map(t => t.id)).toEqual(ids);
+    for (const b of others) expect(p.clips.find(c => c.id === b.id)).toMatchObject(b);
+    expect(auto.points.length).toBeGreaterThan(0);
+  });
+
   it('static: disarmed, the tweak writes the value — and overrides the envelope while playing', async () => {
     const ch = store.S.project.channels?.[0]?.id ?? 1;
     const target = chanVol(ch);
@@ -295,5 +320,29 @@ describe('the record filter restores automation-only settings', () => {
     await new Promise(r => setTimeout(r, 5));
     expect(JSON.parse(storeMap['wave.recFilter'])).toMatchObject({ audio: false, notes: false, automation: true, latch: true });
     expect(actions.recFilterName()).toContain('automation');
+  });
+});
+
+describe('a new automation lane and recording takes', () => {
+  // a channel that a placed pattern plays on a track that is not the last: its lane would be inserted mid-list
+  function homed() {
+    const p = store.S.project;
+    for (const ch of p.channels ?? []) {
+      const t = { kind: 'chanVol', id: ch.id } as const;
+      const h = lib.homeTrack(rawOf(p), t);
+      if (h != null && h < p.tracks.length - 1 && lib.placeAutomation(rawOf(p), h, 0, 8).insert) return { t, h };
+    }
+    return null;
+  }
+
+  it('the open take lanes follow the lanes an automation lane shifts down', async () => {
+    const got = homed()!;
+    const below = store.S.project.tracks[got.h + 1].id;
+    ui.setU('takesOpen', { [below]: true });
+    A.automate(got.t);
+    await flush();
+    const ids = store.S.project.tracks.map(t => t.id);
+    expect(ui.U.takesOpen[ids[got.h + 2]]).toBe(true);
+    expect(ui.U.takesOpen[ids[got.h + 1]]).toBeUndefined(); // the fresh automation lane has none
   });
 });

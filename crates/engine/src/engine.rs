@@ -21,6 +21,7 @@ use crate::model::*;
 use crate::ops::{self, Dirty, Op};
 
 mod analysis;
+mod clip_sampler;
 mod graph;
 mod import;
 mod midi_cc;
@@ -32,13 +33,14 @@ mod render;
 mod takes;
 
 pub use analysis::PitchView;
-pub use graph::playback_latency;
+pub use clip_sampler::ClipSample;
 use graph::{build_graph, build_timeline, c_watch, comp_audio, live_audition, mix_state, monitor_of, playback_latency_with, sample_audio};
+pub use graph::{playback_latency, DECLICK_S};
 pub use import::{Fitted, ImportFileError, Imported};
 pub(crate) use project_files::project_document;
 use project_files::{audio_dir, fresh_path, load_library_sources, sanitize};
 pub use project_files::{backup_path, scratch_dir};
-pub use render::{pattern_project, InPlace, PlacedStems, StemFile, StemRegion, IN_PLACE_MAX_TAIL_S, STEMS_MAX_S};
+pub use render::{decay_hold_s, pattern_project, InPlace, PlacedStems, StemFile, StemRegion, TailReport, IN_PLACE_MAX_TAIL_S, STEMS_MAX_S};
 
 use crate::processor::{ParamBlock, Processor};
 use crate::rt::*;
@@ -73,8 +75,9 @@ pub trait PluginFactory: Send + Sync {
     fn state(&self, _fx_id: Id) -> Option<String> {
         None
     }
-    /// Whether hosted plugin `fx_id` currently lists parameter `param_id`.
-    /// Automation targets (`AutoTarget::Plugin`) are validated against this at
+    /// Whether hosted plugin `fx_id` (an effect, or a plugin instrument's channel) currently
+    /// lists parameter `param_id`. Automation targets (`AutoTarget::Plugin`,
+    /// `AutoTarget::PluginInst`) are validated against this at
     /// `apply` time, so a stale or unknown id is an error, not a dead envelope.
     fn has_plugin_param(&self, _fx_id: Id, _param_id: u32) -> bool {
         false
@@ -219,8 +222,10 @@ pub enum RenderTail {
     /// Let one full pass initialize effects, then keep a second pass of the same length.
     Wrap,
     /// Let effects and releases ring out after `to` until the output has stayed below
-    /// [`DECAY_FLOOR`] for [`DECAY_HOLD_S`] (a delay's silent gap between echoes is not the end),
+    /// [`DECAY_FLOOR`] for [`decay_hold_s`] (a delay's silent gap between echoes is not the end),
     /// at most `max` seconds; the result ends on the last audible frame, never before `to`.
+    /// The render may run up to [`decay_hold_s`] past `max` only to hear that silence (none of
+    /// it is kept); a tail still sounding at `max` is cut there and reported as limited.
     Decay {
         max: f64,
     },
@@ -228,9 +233,10 @@ pub enum RenderTail {
 
 /// Level under which a ringing tail counts as finished (-90 dBFS).
 pub const DECAY_FLOOR: f32 = 3.162e-5;
-/// How long the output must stay under [`DECAY_FLOOR`] before a decaying render stops: longer
-/// than the longest built-in delay, so the gap before an echo is not taken for the end.
-pub const DECAY_HOLD_S: f64 = crate::dsp::delay::MAX_DELAY_S as f64 + 0.5;
+/// Longest tail a [`RenderTail::Decay`] export keeps after the end: a 20 s reverb (the
+/// Reverb's longest) falls 90 dB in 30 s; a feedback delay set never to die out, or a plugin
+/// that hums on its own, stops here instead of rendering forever.
+pub const AUTO_TAIL_MAX_S: f64 = 30.0;
 
 /// Progress of an offline render, reported between DSP blocks (on the rendering thread).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -425,6 +431,17 @@ pub(crate) struct Core {
     cc_anchors: Vec<Option<CcAnchor>>,
     /// Last static value of each enabled CC target, before any realtime MIDI or automation.
     cc_manual_values: Vec<Option<(MidiMap, f32)>>,
+    /// The packed landed value (`rt::pack_cc`) last read per CC number from the stream's
+    /// [`Shared`]: only a new one is committed to the project.
+    cc_seen: Vec<u64>,
+    /// `Cmd::CcReset`s sent to the current stream: a landed value written before the
+    /// audio thread processed the last one belongs to the replaced project.
+    cc_resets: u32,
+    /// The controller burst being committed: one undo step per burst, like a knob drag.
+    cc_burst: Option<midi_cc::CcBurst>,
+    /// The targets of the enabled bindings when the audio thread was last synced: one that
+    /// loses its binding is sent its project value again (the controller wrote it live).
+    cc_bound: Vec<AutoTarget>,
     transport: TransportDto,
     /// Effect ids the audio thread currently holds a processor for, with their kind: a kind
     /// change under the same id is a different effect, and its processor must be rebuilt.
@@ -432,6 +449,9 @@ pub(crate) struct Core {
     sent_params: HashMap<Id, (Option<ParamBlock>, f32)>,
     /// Warp maps the audio thread has, by effect id (a change is sent as `Cmd::FxData`).
     sent_maps: HashMap<Id, crate::model::WarpMaps>,
+    /// Audio clip id → the audio (read rate, source) the live timeline last sent plays, to
+    /// crossfade a clip whose audio is replaced (see `graph::mark_swaps`).
+    sent_clip_audio: HashMap<Id, graph::SentClipAudio>,
     fx_errors: HashMap<Id, String>,
     /// Latency each live hosted plugin reported, by effect id (plugin delay compensation).
     plugin_lat: HashMap<Id, usize>,
@@ -604,6 +624,10 @@ impl Engine {
                 replaced_at: 1,
                 cc_anchors: vec![None; 128],
                 cc_manual_values: vec![None; 128],
+                cc_seen: vec![u64::MAX; 128],
+                cc_resets: 0,
+                cc_burst: None,
+                cc_bound: vec![],
                 transport: TransportDto {
                     playing: false,
                     rec: false,
@@ -620,6 +644,7 @@ impl Engine {
                 live_fx: HashMap::new(),
                 sent_params: HashMap::new(),
                 sent_maps: HashMap::new(),
+                sent_clip_audio: HashMap::new(),
                 fx_errors: HashMap::new(),
                 plugin_lat: HashMap::new(),
                 plugin_gen: 0,
@@ -759,12 +784,16 @@ impl Engine {
         c.plugin_lat.clear();
         c.sent_params.clear();
         c.sent_maps.clear();
+        c.sent_clip_audio.clear();
         c.synths.clear();
         self.forget_plugs(&mut c);
         // the old stream is gone: keep what it captured instead of orphaning the take
         if let Err(e) = self.finalize_take(&mut c) {
             log::error!("{e}");
         }
+        // a new stream: nothing has landed on its `Shared`, and it has seen no reset
+        c.cc_seen.fill(u64::MAX);
+        c.cc_resets = 0;
         c.wires = Some(Wires {
             cmds: cmd_tx,
             garbage: gb_rx,
@@ -929,6 +958,9 @@ impl Engine {
                 return Err(EngineError::Msg(format!("{ERR_REVISION_CONFLICT} project is at revision {}, not {r}", c.revision)));
             }
         }
+        // what a controller landed so far is its own undo step, before this edit's: and a
+        // binding this batch removes leaves its target at the value it last wrote
+        let flushed = self.commit_cc(&mut c) | midi_cc::close_cc_burst(&mut c);
         let in_gesture = transient && c.gesture.is_some();
         // Inside a gesture the undo base is the snapshot begin_gesture took, so a frame does
         // not push undo and skips the whole-project copy: a no-op frame is detected against
@@ -941,11 +973,24 @@ impl Engine {
         // whether a parameter id exists is knowledge the plugin factory holds
         for op in ops {
             if let Op::PutAutomation { automation } = op {
+                // an edit of a lane already aiming there (points, name, colour) is not checked
+                // again: its plugin may be missing on this computer or have failed to load
+                if c.project.automations.iter().any(|a| a.id == automation.id && a.target == automation.target) {
+                    continue;
+                }
                 if let AutoTarget::Plugin { fx_id, param_id } = &automation.target {
                     let in_project = c.project.find_fx(*fx_id).is_some_and(|(_, f)| f.kind == FxKind::Plugin);
                     if !in_project || !self.factory.has_plugin_param(*fx_id, *param_id) {
                         return Err(EngineError::Msg(format!(
                             "{ERR_INVALID_TARGET} effect {fx_id} has no plugin parameter {param_id} to automate"
+                        )));
+                    }
+                }
+                if let AutoTarget::PluginInst { chan_id, param_id } = &automation.target {
+                    let in_project = c.project.channel(*chan_id).is_some_and(|ch| ch.plugin().is_some());
+                    if !in_project || !self.factory.has_plugin_param(*chan_id, *param_id) {
+                        return Err(EngineError::Msg(format!(
+                            "{ERR_INVALID_TARGET} channel {chan_id} has no plugin parameter {param_id} to automate"
                         )));
                     }
                 }
@@ -960,7 +1005,11 @@ impl Engine {
             (None, None) => false,
         };
         if unchanged {
-            return Ok(c.revision);
+            let rev = c.revision;
+            if flushed {
+                self.changed(c);
+            }
+            return Ok(rev);
         }
         // Lane heights are how the Playlist is viewed, not what the song is: zooming the tracks
         // is not an undo step (Ctrl+Z after it must take back the last edit, not the zoom). The
@@ -1035,6 +1084,9 @@ impl Engine {
     /// sources. `None` when the stack was empty (no revision bump, no state event).
     fn time_travel(&self, dir: Travel) -> Option<Vec<(Id, String)>> {
         let mut c = self.core.lock();
+        // a controller burst still settling is the newest step: Ctrl+Z takes it back
+        self.commit_cc(&mut c);
+        midi_cc::close_cc_burst(&mut c);
         c.gesture = None;
         c.gesture_label = None;
         c.gesture_unreported = false;
@@ -1119,6 +1171,8 @@ impl Engine {
                 }
             }
         }
+        self.commit_cc(&mut c);
+        midi_cc::close_cc_burst(&mut c);
         c.gesture = None;
         c.gesture_unreported = false;
         let before = std::mem::replace(&mut c.project, project);
@@ -1504,11 +1558,11 @@ impl Engine {
         Some(crate::slices::onsets(&audio))
     }
 
-    /// [min,max] pairs in exactly `bins` columns, from the samples (the sampler's waveform: a
-    /// short sample drawn sharp, not from the 100/s overview). Computed after the lock is let go.
-    pub fn source_wave(&self, id: Id, norm: bool, rev: bool, bins: usize) -> Option<Vec<f32>> {
+    /// Waveform detail of a source finer than its 100/s overview (`Audio::wave_tile`): one tile
+    /// of [min,max] pairs at `level`. Computed after the lock is let go.
+    pub fn source_wave_tile(&self, id: Id, norm: bool, rev: bool, level: u32, tile: usize) -> Option<Vec<f32>> {
         let a = self.core.lock().sources.variant(id, norm, rev)?;
-        Some(a.wave(bins))
+        Some(a.wave_tile(level, tile))
     }
 
     /// [min,max] pairs at 100/s for drawing.
@@ -1705,6 +1759,10 @@ impl Engine {
                 self.sync(&mut c, Dirty { timeline: true, ..Default::default() });
                 self.changed(c);
             }
+        }
+        // what a MIDI controller moved lands in the project (the knob on screen follows)
+        if tick.is_multiple_of(midi_cc::COMMIT_TICKS) {
+            self.cc_feedback(false);
         }
         // a plugin may change its latency (a look-ahead switch): re-plan the compensation
         if tick % 30 == 15 {
@@ -2158,5 +2216,33 @@ mod rec_cap_tests {
         }
         assert!(t.full, "crossing the cap marks the take full");
         assert_eq!(t.frames(), cap, "the take stops growing at the cap");
+    }
+}
+
+#[cfg(test)]
+mod sent_clip_audio_tests {
+    use super::*;
+
+    fn seed(e: &Engine) {
+        let a = Arc::new(crate::sources::Audio::from_stereo(vec![0.5; 96], 48000, 2));
+        e.core.lock().sent_clip_audio.insert(1, (a, 1.0, 1));
+    }
+
+    /// Clip ids are per project: what the old project's clips played must not crossfade into
+    /// the clips of the next project that reuse those ids.
+    #[test]
+    fn a_new_or_opened_project_forgets_the_audio_the_old_one_played() {
+        let e = Engine::new(Project::sketch(), Arc::new(NoPlugins));
+        seed(&e);
+        e.new_project(Project::empty()).unwrap();
+        assert!(e.core.lock().sent_clip_audio.is_empty(), "new project");
+        let dir = std::env::temp_dir().join(format!("synkopa-sent-audio-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("p.synkopa");
+        e.save(&path).unwrap();
+        seed(&e);
+        e.open(&path).unwrap();
+        assert!(e.core.lock().sent_clip_audio.is_empty(), "opened project");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

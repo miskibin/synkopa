@@ -324,6 +324,19 @@ describe('Browser middle-click loads into the open sampler (FL)', () => {
     expect(back.kind === 'sample' && back.source).toBe(a);
     expect(store.S.project.sources.map(s => s.id)).toContain(a);
   });
+  it('forgets the auditions of the previous project (ids are per project)', async () => {
+    const ch = await sampler();
+    openOn(ch.id);
+    const p = P.loadIntoSampler({ file: { path: 'C:/x/Kick A.wav' } });
+    await new Promise(r => setTimeout(r, 60)); await sync(); await p; await sync();
+    const c = P.chanById(ch.id)!;
+    const a = c.kind === 'sample' ? c.source : -1;
+    // what a project switch does: the id `a` may name an unrelated sample there
+    P.forgetAuditioned();
+    const q = P.loadIntoSampler({ file: { path: 'C:/x/Kick B.wav' } });
+    await new Promise(r => setTimeout(r, 60)); await sync(); expect(await q).toBe(true); await sync();
+    expect(store.S.project.sources.map(s => s.id)).toContain(a);
+  });
   it('keeps an auditioned sample that something else now plays', async () => {
     const ch = await sampler();
     openOn(ch.id);

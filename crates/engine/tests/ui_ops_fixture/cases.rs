@@ -539,6 +539,40 @@ pub fn cases() -> Vec<Case> {
     ));
     c.push(("main", "removeChannel drops the channel and its notes", vec![Op::RemoveChannel { id: 30 }]));
     c.push(("main", "removeChannel refuses an unknown channel", vec![Op::RemoveChannel { id: 99 }]));
+    // base "serum": a plugin instrument with an automated parameter, a clip playing it and a
+    // MIDI binding on another (the class ids are the mock's installed Serum and Vital)
+    let serum = |cid: &str, state: Option<&str>| {
+        let mut ch = serum_channel();
+        if let ChannelSrc::Plugin { plugin } = &mut ch.src {
+            plugin.cid = cid.into();
+            plugin.state = state.map(Into::into);
+        }
+        ch
+    };
+    c.push((
+        "serum",
+        "putAutomation drives a plugin instrument's parameter",
+        vec![Op::PutAutomation {
+            automation: Automation {
+                id: 61,
+                name: "Serum · Tone".into(),
+                color: "#e0a44a".into(),
+                target: AutoTarget::PluginInst { chan_id: 60, param_id: 4 },
+                points: vec![AutoPoint::at(0.0, 0.1), AutoPoint::at(4.0, 0.6)],
+            },
+        }],
+    ));
+    c.push((
+        "serum",
+        "putChannel with a new state of the same plugin keeps its parameter automation",
+        vec![Op::PutChannel { channel: serum(SERUM_CID, Some("c3RhdGU=")), index: None }],
+    ));
+    c.push((
+        "serum",
+        "putChannel with another plugin drops the old plugin's automations and bindings",
+        vec![Op::PutChannel { channel: serum("0000000000000000000000002eb861b1", None), index: None }],
+    ));
+    c.push(("serum", "removeChannel drops its plugin's automations and bindings", vec![Op::RemoveChannel { id: 60 }]));
 
     // ---- sources and their dependents
     c.push((
@@ -573,6 +607,19 @@ pub fn cases() -> Vec<Case> {
         }],
     ));
     c.push(("main", "removeAutomation drops the envelope and its clips", vec![Op::RemoveAutomation { id: 50 }]));
+    c.push((
+        "main",
+        "putAutomation of an insert's stereo width",
+        vec![Op::PutAutomation {
+            automation: Automation {
+                id: 52,
+                name: "Width".into(),
+                color: "#e0a44a".into(),
+                target: AutoTarget::InsertWidth { id: 1 },
+                points: vec![AutoPoint::at(0.0, 0.0), AutoPoint::at(4.0, 1.0)],
+            },
+        }],
+    ));
 
     // ---- pattern and comp removal, tune edits
     c.push(("main", "removePattern drops its clips", vec![Op::RemovePattern { id: 20 }]));
@@ -665,6 +712,36 @@ pub fn cases() -> Vec<Case> {
             },
         ],
     ));
+    // muted notes (FL's Mute tool) stay silent through the transforms
+    let muted_notes = || {
+        let m = |n: Note| Note { muted: true, ..n };
+        vec![
+            // a muted chord and a sounding one
+            m(Note::new(31, 0.0, 4.0, Some(60))),
+            m(Note::new(31, 0.0, 4.0, Some(64))),
+            Note::new(31, 8.0, 4.0, Some(62)),
+            Note::new(31, 8.0, 4.0, Some(65)),
+            // a muted note between two sounding ones of the same key, touching both
+            Note::new(31, 16.0, 2.0, Some(67)),
+            m(Note::new(31, 18.0, 2.0, Some(67))),
+            Note::new(31, 20.0, 2.0, Some(67)),
+            // two muted touching notes join
+            m(Note::new(31, 24.0, 2.0, Some(69))),
+            m(Note::new(31, 26.0, 2.0, Some(69))),
+            // a lone muted root and a lone sounding one
+            m(Note::new(31, 28.0, 2.0, Some(57))),
+            Note::new(31, 30.0, 2.0, Some(59)),
+        ]
+    };
+    let put_muted = || Op::PutPattern { pattern: pat(20, "Verse", 8.0, 4.0, muted_notes()) };
+    let tf = |verb| Op::TransformNotes { pattern: 20, verb, seed: None, select: None };
+    c.push((
+        "main",
+        "arpeggiate leaves muted notes as they are",
+        vec![put_muted(), tf(TransformVerb::Arpeggiate { mode: "up".into(), rate: 1.0, gate: 0.5, octaves: 1 })],
+    ));
+    c.push(("main", "glue joins only notes of equal mute state", vec![put_muted(), tf(TransformVerb::Glue {})]));
+    c.push(("main", "chord harmonizes no muted root", vec![put_muted(), tf(TransformVerb::Chord { harmony: "maj".into() })]));
     c.push((
         "main",
         "arpeggiate refuses an unknown mode",
@@ -810,7 +887,8 @@ pub fn cases() -> Vec<Case> {
     // ---- the rest
     c.push(("main", "setKey sets and clears", vec![Op::SetKey { key: Some(4), scale: 3 }, Op::SetKey { key: None, scale: 1 }]));
     c.push(("main", "setKey refuses a key out of range", vec![Op::SetKey { key: Some(12), scale: 1 }]));
-    c.push(("main", "setKey refuses a scale out of range", vec![Op::SetKey { key: Some(0), scale: 5 }]));
+    c.push(("main", "setKey refuses a scale out of range", vec![Op::SetKey { key: Some(0), scale: 12 }]));
+    c.push(("main", "setKey takes a mode (Dorian)", vec![Op::SetKey { key: Some(2), scale: 7 }]));
     c.push(("main", "setBpm moves the tempo", vec![Op::SetBpm { bpm: 140.0 }]));
     c.push(("main", "setBpm refuses a tempo out of range", vec![Op::SetBpm { bpm: 10.0 }]));
     // the tempo map: sorted on the way in, values clamped, two at one beat kept in order
@@ -850,11 +928,12 @@ pub fn cases() -> Vec<Case> {
     ));
     c.push(("main", "setSigPoints clears the map", vec![Op::SetSigPoints { points: vec![] }]));
     // MIDI learn bindings: one map per CC (a repeat replaces), the range clamped into
-    // 0..1 with min ≤ max (an inverted pair swaps), ids bump nextId; a reserved CC
-    // (mod wheel, pedal, all notes off) is refused with the exact user-visible string
+    // 0..1 each end with an inverted pair kept (the mappings manager's swap), ids bump
+    // nextId; a reserved CC (mod wheel, pedal, all notes off) is refused with the exact
+    // user-visible string
     c.push((
         "main",
-        "setCcMaps writes clamped swapped deduped maps",
+        "setCcMaps clamps, keeps an inverted range, dedupes by CC",
         vec![Op::SetCcMaps {
             maps: vec![
                 MidiMap { id: 70, cc: 7, target: AutoTarget::InsertVol { id: 1 }, min: 0.0, max: 1.0, enabled: true },

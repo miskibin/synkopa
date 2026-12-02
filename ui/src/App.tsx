@@ -24,6 +24,7 @@ import { hideMixer, leaveMixView, mixFront, toggleMixer } from './state/mixView'
 import { WindowBoundary } from './ui/PanelBoundary';
 import { chanById, routeSelectedChannels } from './state/pattern';
 import { reportKeys, reportPin } from './state/pluginWindows';
+import { flipToSettings, onPluginChan, startHeaderSync } from './state/pluginHeader';
 import { playlistZoom } from './views/Playlist';
 import { DockGuides, Workspace } from './views/PatDock';
 import { SampleEditor } from './views/SampleEditor';
@@ -43,6 +44,7 @@ import { channels } from './state/pattern';
 import { MusicDialog } from './views/MusicDialog';
 import { StemsDialog } from './views/StemsDialog';
 import { AudioMidiDialog } from './views/AudioMidiDialog';
+import { MidiMapsDialog } from './views/MidiMapsDialog';
 import { closeStems, STEMS } from './state/stems';
 import { MissingAudio } from './views/MissingAudio';
 import { PluginCrash } from './views/PluginCrash';
@@ -126,6 +128,14 @@ function onKey(e: KeyboardEvent) {
   if (e.key === 'Alt') { e.preventDefault(); if (!U.alt) setU('alt', true); return; }
   // a modal dialog has the keyboard: Tab, Esc and its own keys are its business (ui/modal.ts)
   if (modalOwnsKey(e)) return;
+  // Live's Mapping Browser homage (Ctrl+Alt+M): every CC binding of the project in one
+  // dialog — before the typing guard, so it opens while a text field has focus too. A held
+  // key repeats: the combo stays swallowed, but the dialog toggles once per press.
+  if ((e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey && e.code === 'KeyM') {
+    e.preventDefault();
+    if (e.repeat) return;
+    return setU('midiMaps', !U.midiMaps);
+  }
   if (typingIn(e.target as HTMLElement)) return;
   const k = e.key.toLowerCase(), m = e.ctrlKey || e.metaKey;
   if (e.code === 'Space') {
@@ -291,12 +301,17 @@ export function App() {
   onMount(() => {
     startMidi();
     startCcLearn();
-    // the gear in a plugin window's header: Synkopa's own window for that plugin channel or effect
+    // the gear in a plugin window's header: Synkopa's own window for that plugin channel (in the plugin window's
+    // place, which hides until its Plugin button) or effect
     const offSettings = be().on('plugin-settings', ({ id }) => {
-      if (chanById(id)) toggleChannelWindow(id, true);
-      else if (findFx(id)) A.openPlug(id, true);
+      if (chanById(id)) void flipToSettings(id, ch => toggleChannelWindow(ch, true));
+      else if (findFx(id)) A.plugSettings(id);
     });
     onCleanup(() => void offSettings.then(off => off()));
+    // the strip in a plugin window's header (LED, pan, volume, mixer box; an effect's mix): ops, and the values back
+    startHeaderSync();
+    const offChan = be().on('plugin-chan', onPluginChan);
+    onCleanup(() => void offChan.then(off => off()));
     // the pin in a plugin window's header: remember the choice for its next window
     const offPin = be().on('plugin-pin', ({ id, pinned }) => reportPin(id, pinned));
     onCleanup(() => void offPin.then(off => off()));
@@ -412,6 +427,7 @@ export function App() {
       <MusicDialog />
       <StemsDialog />
       <AudioMidiDialog />
+      <MidiMapsDialog />
       <MidiImport />
       <AudioToast />
       <Notice />

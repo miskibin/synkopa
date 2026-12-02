@@ -25,6 +25,7 @@ mod models;
 mod net;
 mod pitch_actions;
 mod plugin_folders;
+mod plugin_header;
 #[cfg(target_os = "linux")]
 mod plugin_loop;
 pub mod plugin_probe;
@@ -317,10 +318,14 @@ async fn source_onsets(app: St<'_>, id: u64) -> R<Response> {
     Ok(Response::new(b))
 }
 
-/// The sampler's waveform: [min,max] pairs in `bins` columns, from the samples.
+/// Waveform detail finer than the 100/s overview: one tile of [min,max] pairs (`Audio::wave_tile`).
 #[tauri::command]
-async fn source_wave(app: St<'_>, id: u64, norm: Option<bool>, rev: Option<bool>, bins: usize) -> R<Response> {
-    let p = app.engine.source_wave(id, norm.unwrap_or(false), rev.unwrap_or(false), bins).ok_or("no such source")?;
+async fn source_wave_tile(app: St<'_>, id: u64, norm: bool, rev: bool, level: u32, tile: usize) -> R<Response> {
+    let e = app.engine.clone();
+    let p = tauri::async_runtime::spawn_blocking(move || e.source_wave_tile(id, norm, rev, level, tile))
+        .await
+        .map_err(es)?
+        .ok_or("no such source")?;
     let mut b = Vec::with_capacity(p.len() * 4);
     for x in p {
         b.extend_from_slice(&x.to_le_bytes());
@@ -601,6 +606,12 @@ async fn relink_search(app: St<'_>, args: Value) -> R<Value> {
     let a = app.inner().clone();
     let folder = args.get("folder").and_then(Value::as_str).ok_or("`folder` is required")?.to_string();
     tauri::async_runtime::spawn_blocking(move || actions::relink(&*a, &json!({ "folder": folder }))).await.map_err(es)?
+}
+
+#[tauri::command]
+async fn clip_sample(app: St<'_>, clip_id: u64) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::clip_sample(&*a, clip_id)).await.map_err(es)?
 }
 
 #[tauri::command]
@@ -924,6 +935,17 @@ async fn midi_set_target(app: St<'_>, channel: Option<u64>) -> R<MidiStatus> {
 /// takeover then starts exactly where the parameter sits (FL's pickup, without jumping
 /// the value). `since_revision` is the revision that value was read at: the anchor is
 /// dropped once a project was opened or created after it.
+/// The MIDI learn banner is up: controller moves are sent to the webview (`midi-cc`) only
+/// while it is, so an unarmed app does no per-message UI work.
+static CC_LEARN_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Arms or cancels the MIDI learn's controller listening (the UI's learn banner).
+#[tauri::command]
+async fn midi_learn_listen(on: bool) -> R<()> {
+    CC_LEARN_ARMED.store(on, std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+}
+
 #[tauri::command]
 async fn midi_arm_cc(app: St<'_>, cc: u8, anchor: f32, since_revision: Option<u64>) -> R<()> {
     app.engine.cc_learn_arm(cc, anchor, since_revision);
@@ -1286,6 +1308,7 @@ async fn export_audio(
     wav_bits: Option<u32>,
     dither: Option<bool>,
     wrap_tail: Option<bool>,
+    auto_tail: Option<bool>,
 ) -> R<Value> {
     let fmt = actions::ExportFormat::parse(format.as_deref(), mp3_kbps, wav_bits, dither.unwrap_or(false))?;
     let wrap = wrap_tail.unwrap_or(false);
@@ -1294,12 +1317,16 @@ async fn export_audio(
     if !(sample_rate == 44_100 || sample_rate == 48_000) {
         return Err("sample rate must be 44100 or 48000".into());
     }
+    let auto_tail = auto_tail.unwrap_or(false);
+    if auto_tail && wrap {
+        return Err("an automatic tail and a wrapped one exclude each other".into());
+    }
     if !(tail == 0.0 || tail == 2.0 || tail == 8.0) {
         return Err("tail must be 0, 2 or 8 seconds".into());
     }
     let st = app.engine.state();
     let (from, to) = export_span(&st.project, use_loop, wrap, pattern)?;
-    let bounce = actions::Bounce { from, to, tail, rate: sample_rate, wrap, pattern };
+    let bounce = actions::Bounce { from, to, tail, rate: sample_rate, wrap, auto_tail, pattern };
     let suggested = st
         .path
         .as_deref()
@@ -1361,6 +1388,7 @@ async fn export_stems(
     wav_bits: Option<u32>,
     dither: Option<bool>,
     wrap_tail: Option<bool>,
+    auto_tail: Option<bool>,
 ) -> R<Value> {
     let fmt = actions::ExportFormat::parse(format.as_deref(), mp3_kbps, wav_bits, dither.unwrap_or(false))?;
     let wrap = wrap_tail.unwrap_or(false);
@@ -1368,12 +1396,16 @@ async fn export_stems(
     if !(sample_rate == 44_100 || sample_rate == 48_000) {
         return Err("sample rate must be 44100 or 48000".into());
     }
+    let auto_tail = auto_tail.unwrap_or(false);
+    if auto_tail && wrap {
+        return Err("an automatic tail and a wrapped one exclude each other".into());
+    }
     if !(tail == 0.0 || tail == 2.0 || tail == 8.0) {
         return Err("tail must be 0, 2 or 8 seconds".into());
     }
     let project = app.engine.project();
     let (from, to) = export_span(&project, use_loop, wrap, pattern)?;
-    let bounce = actions::Bounce { from, to, tail, rate: sample_rate, wrap, pattern };
+    let bounce = actions::Bounce { from, to, tail, rate: sample_rate, wrap, auto_tail, pattern };
     let Some(dir) = handle.dialog().file().blocking_pick_folder().and_then(|p| p.into_path().ok()) else {
         return Ok(json!({ "cancelled": true }));
     };
@@ -1458,9 +1490,11 @@ async fn plugin_editor(
 
 /// Whether the typing keyboard is on (the UI's Ctrl+T): its piano keys then play from a focused
 /// plugin window too (`plugin-key`), unless that window sends its keys to the plugin.
+/// `scale`: the song scale layout, whose middle letter row plays too.
 #[tauri::command]
-fn plugin_typing_keys(on: bool) {
+fn plugin_typing_keys(on: bool, scale: Option<bool>) {
     wave_plugin_windows::set_typing_keyboard(on);
+    wave_plugin_windows::set_scale_layout(scale.unwrap_or(false));
 }
 
 /// "Load anyway": the effect or plugin channel `fx_id` loads although Synkopa's safety check
@@ -1473,6 +1507,28 @@ async fn plugin_load_anyway(app: St<'_>, fx_id: u64) -> R<()> {
 #[tauri::command]
 async fn plugin_editor_open(app: St<'_>, fx_id: u64) -> R<bool> {
     app.plugins.editor_open(fx_id)
+}
+
+/// What the strip in the header of the plugin window of `fx_id` shows (`null`: none): the UI
+/// pushes it whenever the channel or effect changes. Answers `plugin-chan`.
+#[tauri::command]
+async fn plugin_header_state(handle: AppHandle, fx_id: u64, state: Option<plugin_header::StripDto>) -> R<()> {
+    plugin_header::set_state(&handle, fx_id, state)
+}
+
+/// The plugin window of `fx_id` in the main window's logical client coordinates (`rect`), and
+/// that area's logical size (`view`); `null` when it is not open.
+#[tauri::command]
+async fn plugin_editor_rect(handle: AppHandle, fx_id: u64) -> R<Option<Value>> {
+    plugin_header::editor_rect(&handle, fx_id)
+}
+
+/// Hide the plugin window of `fx_id` (it stays open) or show it again, first moved to (`x`, `y`)
+/// (the main window's logical client coordinates): the header's gear flips between it and
+/// Synkopa's settings window. Whether the window is open.
+#[tauri::command]
+async fn plugin_editor_show(handle: AppHandle, fx_id: u64, visible: bool, x: Option<f64>, y: Option<f64>) -> R<bool> {
+    plugin_header::editor_show(&handle, fx_id, visible, x.zip(y))
 }
 
 /// The plugins that were loaded when the last session ended without exiting: the UI asks
@@ -1750,7 +1806,7 @@ pub fn run(project_arg: Option<&str>) {
             watch_fx,
             import_audio,
             source_peaks,
-            source_wave,
+            source_wave_tile,
             source_onsets,
             clip_peaks,
             pitch_analyze,
@@ -1776,6 +1832,7 @@ pub fn run(project_arg: Option<&str>) {
             bake_rider,
             trim_clip,
             make_unique,
+            clip_sample,
             missing_sources,
             relink_sources,
             relink_search,
@@ -1806,6 +1863,7 @@ pub fn run(project_arg: Option<&str>) {
             midi_set_target,
             midi_set_velocity,
             midi_arm_cc,
+            midi_learn_listen,
             program_volume,
             set_program_volume,
             library_list,
@@ -1842,6 +1900,9 @@ pub fn run(project_arg: Option<&str>) {
             plugin_add,
             plugin_editor,
             plugin_editor_open,
+            plugin_header_state,
+            plugin_editor_rect,
+            plugin_editor_show,
             plugin_typing_keys,
             plugin_crash_suspects,
             plugin_block,
@@ -1910,6 +1971,10 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
                 // armed the toast explains they stay what they are (nothing binds)
                 message: Arc::new(move |m| {
                     e1.midi_event(m);
+                    // nothing listens unless a learn is armed: no webview event per controller move
+                    if !CC_LEARN_ARMED.load(std::sync::atomic::Ordering::Relaxed) {
+                        return;
+                    }
                     let learnable = match m {
                         MidiMsg::Controller { cc, value, .. } => Some((cc, value)),
                         MidiMsg::ModWheel { value, .. } => Some((1, value)),
@@ -2015,6 +2080,22 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     let kp = tapp.handle().clone();
     plugin_windows.set_keys_to_plugin_handler(std::rc::Rc::new(move |id, on| {
         let _ = kp.emit("plugin-keys", json!({ "id": id, "toPlugin": on }));
+    }));
+    // the strip in a plugin window's header (an instrument's LED, pan, volume and mixer box; an
+    // effect's mix): the UI commits each gesture as ops and pushes the values back
+    let ch = tapp.handle().clone();
+    plugin_windows.set_channel_handler(std::rc::Rc::new(move |id, e: &wave_plugin_windows::ChanEvent| {
+        let (main, window) = match e {
+            wave_plugin_windows::ChanEvent::InsertMenu { .. } => {
+                // the list opens in the main window: bring it up under the plugin window
+                if let Some(w) = ch.get_webview_window("main") {
+                    let _ = w.set_focus();
+                }
+                (plugin_header::MainArea::of(&ch), ch.try_state::<wave_plugin_windows::Service>().and_then(|s| s.window_rect(id)))
+            }
+            _ => (None, None),
+        };
+        let _ = ch.emit("plugin-chan", plugin_header::chan_payload(id, e, main, window));
     }));
     tapp.manage(plugin_windows);
     let _ = events.set(tapp.handle().clone());

@@ -265,6 +265,14 @@ impl PlugBank {
         Some(self.insts.swap_remove(i))
     }
 
+    /// Sets parameter `param_id` of channel `chan`'s plugin to `normalized` 0..1 (automation,
+    /// a learned controller). No instance (not loaded): nothing. Allocation-free.
+    pub fn set_param(&mut self, chan: Id, param_id: u32, normalized: f32) {
+        if let Some(p) = self.get(chan) {
+            p.inst.set_plugin_param(param_id, normalized);
+        }
+    }
+
     pub fn get(&mut self, chan: Id) -> Option<&mut PlugInst> {
         self.insts.iter_mut().find(|x| x.chan == chan).map(|b| &mut **b)
     }
