@@ -303,6 +303,8 @@ pub fn serum() -> Project {
         min: 0.0,
         max: 1.0,
         enabled: true,
+        curve: CcCurve::Linear,
+        time_ms: 0,
     });
     p
 }

@@ -467,6 +467,8 @@ fn removing_the_channel_or_replacing_its_plugin_drops_its_automations_and_bindin
         min: 0.0,
         max: 1.0,
         enabled: true,
+        curve: CcCurve::Linear,
+        time_ms: 0,
     });
     let e = Engine::new(p, Arc::new(Factory::default()));
     let gone = |e: &Engine| {
@@ -504,7 +506,14 @@ fn a_learned_controller_drives_the_instruments_parameter_with_pickup() {
     let e = Engine::new(p, f.clone());
     let mut rt = e.create_rt(SR as f32, BLOCK);
     let target = AutoTarget::PluginInst { chan_id: id, param_id: 1 };
-    e.apply(&[Op::SetCcMaps { maps: vec![MidiMap { id: 1, cc: 20, target, min: 0.0, max: 1.0, enabled: true }] }], false, None).unwrap();
+    e.apply(
+        &[Op::SetCcMaps {
+            maps: vec![MidiMap { id: 1, cc: 20, target, min: 0.0, max: 1.0, enabled: true, curve: CcCurve::Linear, time_ms: 0 }],
+        }],
+        false,
+        None,
+    )
+    .unwrap();
     e.midi_configure(None, true);
     e.cc_learn_arm(20, 0.5, None);
     let cc = |v: u8| e.midi_event(MidiMsg::Controller { ch: 0, cc: 20, value: v });

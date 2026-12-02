@@ -148,6 +148,60 @@ describe('MIDI mappings manager', () => {
     expect(m0.max).toBeCloseTo(0.8, 6);
   });
 
+  it('the curve menu holds the eight presets; picking one commits the formula', async () => {
+    await seed([map(101, 7)]);
+    await open();
+    fireEvent.click(rowOf(7).querySelector('button.mm-curve')!);
+    await tick();
+    const picks = ui.U.menu!.items.filter(i => i.t === 'item');
+    expect(picks.map(p => p.label)).toEqual(
+      ['Default', 'Inverted', 'Log scale', 'Inverted log scale', 'Switch', 'Steppy', 'First half', 'Last half'].map(s => s),
+    );
+    expect(picks.find(p => p.label === 'Default')!.checked).toBe(true); // a fresh learn maps 1:1
+    // picking a formula commits it as one undo step (the row glyph follows on the reply)
+    picks.find(p => p.label === 'Log scale')!.act();
+    await tick();
+    expect((await mock.getState()).project.ccMaps![0].curve).toBe('logScale');
+    // picking the formula the row already has commits nothing
+    const rev = (await mock.getState()).revision;
+    fireEvent.click(rowOf(7).querySelector('button.mm-curve')!);
+    await tick();
+    ui.U.menu!.items.filter(i => i.t === 'item').find(p => p.label === 'Log scale')!.act();
+    await tick();
+    expect((await mock.getState()).revision).toBe(rev);
+    // undo puts Default back
+    await mock.undo();
+    store.replaceState(await mock.getState());
+    await settle();
+    expect(((store.S.project.ccMaps ?? [])[0].curve) ?? 'linear').toBe('linear');
+  });
+
+  it('the curve menu carries the smoothing time; a type-in clamps to the cap', async () => {
+    await seed([map(101, 7)]);
+    await open();
+    fireEvent.click(rowOf(7).querySelector('button.mm-curve')!);
+    await tick();
+    const typeIn = ui.U.menu!.items.find(i => i.t === 'rename') as { value: string; done: (v: string) => void };
+    expect(typeIn.value).toBe('0'); // a fresh learn smooths with the built-in declick glide
+    typeIn.done('500');
+    await tick();
+    expect((await mock.getState()).project.ccMaps![0].timeMs).toBe(500);
+    // over the cap clamps to it; a non-number commits nothing
+    fireEvent.click(rowOf(7).querySelector('button.mm-curve')!);
+    await tick();
+    const again = ui.U.menu!.items.find(i => i.t === 'rename') as { value: string; done: (v: string) => void };
+    expect(again.value).toBe('500');
+    again.done('3000'); // four digits over the cap refuse whole, like the CC numbers
+    await tick();
+    expect((await mock.getState()).project.ccMaps![0].timeMs).toBe(500);
+    const rev = (await mock.getState()).revision;
+    fireEvent.click(rowOf(7).querySelector('button.mm-curve')!);
+    await tick();
+    (ui.U.menu!.items.find(i => i.t === 'rename') as { done: (v: string) => void }).done('oops');
+    await tick();
+    expect((await mock.getState()).revision).toBe(rev);
+  });
+
   it('off parks the link, on brings it back (the row switch)', async () => {
     await seed([map(101, 7)]);
     await open();

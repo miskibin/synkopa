@@ -3,7 +3,7 @@ import { tempoClipChanges } from './tempoFollow';
 // Parity with the engine is enforced by fixtures, not by discipline: ops.json
 // (`crates/engine/tests/ui_ops_fixture.rs`) pins both the resulting projects and the exact
 // error strings, and opsParity.test.ts / mockParity.test.ts fail when this port drifts.
-import { CLIP_PITCH, MAX_BANDS, MAX_CC_MAPS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, WARP_MAX, WARP_SPACING, type Clip, type ClipTune, type AutoTarget, type Fx, type Id, type MidiMap, type Op, type Project } from '../api/types';
+import { CLIP_PITCH, MAX_BANDS, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, WARP_MAX, WARP_SPACING, type Clip, type ClipTune, type AutoTarget, type Fx, type Id, type MidiMap, type Op, type Project } from '../api/types';
 import { applyCompOp } from './comp';
 import { forgetInsert, keyError, routingError } from './routing';
 import { applyNotebookOp } from './notebook';
@@ -244,7 +244,12 @@ export function applyOp(p: Project, op: Op): void {
         // an inverted map (the mappings manager's swap), a rising controller falls
         const a = Number.isFinite(m.min) ? m.min : 0;
         const b = Number.isFinite(m.max) ? m.max : 1;
-        const norm: MidiMap = { ...m, min: Math.min(Math.max(a, 0), 1), max: Math.min(Math.max(b, 0), 1) };
+        // `timeMs` is a u32 in the engine: a non-integer or negative one is a deserialize
+        // error there (the whole op refused), so the mirror refuses it too before clamping
+        if (m.timeMs !== undefined && (!Number.isInteger(m.timeMs) || m.timeMs < 0)) throw new OpError(`smoothing ${m.timeMs} is out of range`);
+        const timeMs = Math.min(m.timeMs ?? 0, MAX_CC_SMOOTH_MS);
+        // serde fills the defaults on load, so the engine's state always carries both: the mirror does too
+        const norm: MidiMap = { ...m, curve: m.curve ?? 'linear', min: Math.min(Math.max(a, 0), 1), max: Math.min(Math.max(b, 0), 1), timeMs };
         if (!Number.isInteger(m.cc) || m.cc < 0 || m.cc > 127) throw new OpError(`cc ${m.cc} is out of range 0..127`);
         if (RESERVED_CCS.includes(m.cc)) throw new OpError(`cc ${m.cc} is reserved (mod wheel, pedal, all notes off)`);
         const at = out.findIndex(x => x.cc === m.cc);

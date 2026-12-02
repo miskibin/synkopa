@@ -12,7 +12,7 @@ const CC: u8 = 7;
 
 /// One CC 7 binding on the master insert's volume (full range).
 fn master_cc7(id: Id) -> MidiMap {
-    MidiMap { id, cc: CC, target: AutoTarget::InsertVol { id: 0 }, min: 0.0, max: 1.0, enabled: true }
+    MidiMap { id, cc: CC, target: AutoTarget::InsertVol { id: 0 }, min: 0.0, max: 1.0, enabled: true, curve: CcCurve::Linear, time_ms: 0 }
 }
 
 /// A 1 s 440 Hz tone (peak 0.5) as `a440.wav` in `dir`.
@@ -351,7 +351,16 @@ fn a_late_anchor_arms_a_restored_binding_after_a_reload() {
     // parameter's true position (0.9 — above unity)
     e.apply(
         &[Op::SetCcMaps {
-            maps: vec![MidiMap { id: 1, cc: CC, target: AutoTarget::InsertVol { id: 0 }, min: 0.0, max: 1.0, enabled: true }],
+            maps: vec![MidiMap {
+                id: 1,
+                cc: CC,
+                target: AutoTarget::InsertVol { id: 0 },
+                min: 0.0,
+                max: 1.0,
+                enabled: true,
+                curve: CcCurve::Linear,
+                time_ms: 0,
+            }],
         }],
         false,
         None,
@@ -409,7 +418,16 @@ fn removing_and_relearning_the_same_cc_starts_fresh() {
     // must be gone — the fresh arm (0.8) and a fresh direction recording govern
     e.apply(
         &[Op::SetCcMaps {
-            maps: vec![MidiMap { id: 2, cc: CC, target: AutoTarget::InsertVol { id: 0 }, min: 0.0, max: 1.0, enabled: true }],
+            maps: vec![MidiMap {
+                id: 2,
+                cc: CC,
+                target: AutoTarget::InsertVol { id: 0 },
+                min: 0.0,
+                max: 1.0,
+                enabled: true,
+                curve: CcCurve::Linear,
+                time_ms: 0,
+            }],
         }],
         false,
         None,
@@ -500,7 +518,16 @@ fn a_fresh_learn_keeps_its_anchor_across_its_own_edit() {
     // the knob's CC is bound elsewhere (pan), so the learn replaces its binding
     e.apply(
         &[Op::SetCcMaps {
-            maps: vec![MidiMap { id: 2, cc: CC, target: AutoTarget::InsertPan { id: 0 }, min: 0.0, max: 1.0, enabled: true }],
+            maps: vec![MidiMap {
+                id: 2,
+                cc: CC,
+                target: AutoTarget::InsertPan { id: 0 },
+                min: 0.0,
+                max: 1.0,
+                enabled: true,
+                curve: CcCurve::Linear,
+                time_ms: 0,
+            }],
         }],
         false,
         None,
@@ -638,7 +665,16 @@ fn a_rebuilt_stream_is_handed_no_anchor_of_a_relearned_cc() {
     let _ = peak_of(&mut rt, 20);
     e.apply(
         &[Op::SetCcMaps {
-            maps: vec![MidiMap { id: 2, cc: CC, target: AutoTarget::InsertPan { id: 0 }, min: 0.0, max: 1.0, enabled: true }],
+            maps: vec![MidiMap {
+                id: 2,
+                cc: CC,
+                target: AutoTarget::InsertPan { id: 0 },
+                min: 0.0,
+                max: 1.0,
+                enabled: true,
+                curve: CcCurve::Linear,
+                time_ms: 0,
+            }],
         }],
         false,
         None,
@@ -732,7 +768,16 @@ fn a_target_moved_between_ccs_and_back_starts_fresh() {
     let _ = peak_of(&mut rt, 6);
     cc(&e, 110);
     let _ = peak_of(&mut rt, 3);
-    let map_on = |cc: u8, id: Id| MidiMap { id, cc, target: AutoTarget::InsertVol { id: 0 }, min: 0.0, max: 1.0, enabled: true };
+    let map_on = |cc: u8, id: Id| MidiMap {
+        id,
+        cc,
+        target: AutoTarget::InsertVol { id: 0 },
+        min: 0.0,
+        max: 1.0,
+        enabled: true,
+        curve: CcCurve::Linear,
+        time_ms: 0,
+    };
     e.apply(&[Op::SetCcMaps { maps: vec![map_on(8, 2)] }], false, None).unwrap();
     e.apply(&[Op::SetCcMaps { maps: vec![map_on(7, 3)] }], false, None).unwrap();
     e.cc_learn_arm(CC, 0.8, None);
@@ -783,7 +828,16 @@ fn a_landed_value_holds_the_parameter_while_stopped() {
     e.apply(&[lim.as_slice(), &[Op::PutChannel { channel: ch, index: None }]].concat(), false, None).unwrap();
     e.apply(
         &[Op::SetCcMaps {
-            maps: vec![MidiMap { id: 1, cc: CC, target: AutoTarget::InsertVol { id: 0 }, min: 0.0, max: 1.0, enabled: true }],
+            maps: vec![MidiMap {
+                id: 1,
+                cc: CC,
+                target: AutoTarget::InsertVol { id: 0 },
+                min: 0.0,
+                max: 1.0,
+                enabled: true,
+                curve: CcCurve::Linear,
+                time_ms: 0,
+            }],
         }],
         false,
         None,
@@ -892,8 +946,26 @@ fn migrate_drops_reserved_maps_and_repairs_the_id_counter() {
     e2.apply(
         &[Op::SetCcMaps {
             maps: vec![
-                MidiMap { id: 900, cc: 7, target: AutoTarget::InsertVol { id: 0 }, min: 0.0, max: 1.0, enabled: true },
-                MidiMap { id: 901, cc: 8, target: AutoTarget::InsertPan { id: 0 }, min: 0.0, max: 1.0, enabled: true },
+                MidiMap {
+                    id: 900,
+                    cc: 7,
+                    target: AutoTarget::InsertVol { id: 0 },
+                    min: 0.0,
+                    max: 1.0,
+                    enabled: true,
+                    curve: CcCurve::Linear,
+                    time_ms: 0,
+                },
+                MidiMap {
+                    id: 901,
+                    cc: 8,
+                    target: AutoTarget::InsertPan { id: 0 },
+                    min: 0.0,
+                    max: 1.0,
+                    enabled: true,
+                    curve: CcCurve::Linear,
+                    time_ms: 0,
+                },
             ],
         }],
         false,
@@ -909,7 +981,16 @@ fn a_disabled_map_is_inert_and_the_op_validates_the_bindings() {
     // disable the map: the same controller now does nothing
     e.apply(
         &[Op::SetCcMaps {
-            maps: vec![MidiMap { id: 1, cc: CC, target: AutoTarget::InsertVol { id: 0 }, min: 0.0, max: 1.0, enabled: false }],
+            maps: vec![MidiMap {
+                id: 1,
+                cc: CC,
+                target: AutoTarget::InsertVol { id: 0 },
+                min: 0.0,
+                max: 1.0,
+                enabled: false,
+                curve: CcCurve::Linear,
+                time_ms: 0,
+            }],
         }],
         false,
         None,
@@ -923,7 +1004,16 @@ fn a_disabled_map_is_inert_and_the_op_validates_the_bindings() {
     e.stop().unwrap();
 
     // op validation: reserved CCs and the map count are refused; ranges clamp; one map per CC
-    let mk = |cc: u8, target: AutoTarget| MidiMap { id: cc as Id + 10, cc, target, min: 0.0, max: 1.0, enabled: true };
+    let mk = |cc: u8, target: AutoTarget| MidiMap {
+        id: cc as Id + 10,
+        cc,
+        target,
+        min: 0.0,
+        max: 1.0,
+        enabled: true,
+        curve: CcCurve::Linear,
+        time_ms: 0,
+    };
     let err = e.apply(&[Op::SetCcMaps { maps: vec![mk(64, AutoTarget::InsertVol { id: 0 })] }], false, None).unwrap_err();
     assert!(err.to_string().contains("reserved"), "the pedal CC is refused: {err}");
     let many: Vec<MidiMap> = (0u8..=127).filter(|c| !RESERVED_CCS.contains(c)).map(|c| mk(c, AutoTarget::InsertVol { id: 0 })).collect();
@@ -952,6 +1042,8 @@ fn a_disabled_map_is_inert_and_the_op_validates_the_bindings() {
                 min: f32::NAN,
                 max: f32::INFINITY,
                 enabled: true,
+                curve: CcCurve::Linear,
+                time_ms: 0,
             }],
         }],
         false,
@@ -965,7 +1057,16 @@ fn a_disabled_map_is_inert_and_the_op_validates_the_bindings() {
         &[Op::SetCcMaps {
             maps: vec![
                 mk(CC, AutoTarget::InsertVol { id: 0 }),
-                MidiMap { id: 99, cc: CC, target: AutoTarget::InsertPan { id: 0 }, min: 0.8, max: 0.2, enabled: true },
+                MidiMap {
+                    id: 99,
+                    cc: CC,
+                    target: AutoTarget::InsertPan { id: 0 },
+                    min: 0.8,
+                    max: 0.2,
+                    enabled: true,
+                    curve: CcCurve::Linear,
+                    time_ms: 0,
+                },
             ],
         }],
         false,
@@ -987,8 +1088,26 @@ fn bindings_survive_a_save_and_load_and_migrate_dedupes_a_hand_edited_file() {
     e.apply(
         &[Op::SetCcMaps {
             maps: vec![
-                MidiMap { id: 1, cc: 7, target: AutoTarget::InsertVol { id: 0 }, min: 0.0, max: 1.0, enabled: true },
-                MidiMap { id: 2, cc: 10, target: AutoTarget::Mix { fx_id: 5 }, min: 0.0, max: 1.0, enabled: true },
+                MidiMap {
+                    id: 1,
+                    cc: 7,
+                    target: AutoTarget::InsertVol { id: 0 },
+                    min: 0.0,
+                    max: 1.0,
+                    enabled: true,
+                    curve: CcCurve::Linear,
+                    time_ms: 0,
+                },
+                MidiMap {
+                    id: 2,
+                    cc: 10,
+                    target: AutoTarget::Mix { fx_id: 5 },
+                    min: 0.0,
+                    max: 1.0,
+                    enabled: true,
+                    curve: CcCurve::Linear,
+                    time_ms: 0,
+                },
             ],
         }],
         false,
@@ -1033,7 +1152,16 @@ fn an_inverted_range_drives_the_fader_down_as_the_controller_rises() {
     // CC 7 inverted on the master fader: raw 0 → fader 0.8, raw 127 → fader 0
     e.apply(
         &[Op::SetCcMaps {
-            maps: vec![MidiMap { id: 1, cc: CC, target: AutoTarget::InsertVol { id: 0 }, min: 0.8, max: 0.0, enabled: true }],
+            maps: vec![MidiMap {
+                id: 1,
+                cc: CC,
+                target: AutoTarget::InsertVol { id: 0 },
+                min: 0.8,
+                max: 0.0,
+                enabled: true,
+                curve: CcCurve::Linear,
+                time_ms: 0,
+            }],
         }],
         false,
         None,
@@ -1273,7 +1401,14 @@ fn a_plugin_parameter_is_sent_only_on_change_and_a_manual_edit_releases_it() {
     });
     e.apply(&[Op::PutFx { insert_id: ins, fx, index: None }], false, None).unwrap();
     let target = AutoTarget::Plugin { fx_id: 7100, param_id: 3 };
-    e.apply(&[Op::SetCcMaps { maps: vec![MidiMap { id: 1, cc: CC, target, min: 0.0, max: 1.0, enabled: true }] }], false, None).unwrap();
+    e.apply(
+        &[Op::SetCcMaps {
+            maps: vec![MidiMap { id: 1, cc: CC, target, min: 0.0, max: 1.0, enabled: true, curve: CcCurve::Linear, time_ms: 0 }],
+        }],
+        false,
+        None,
+    )
+    .unwrap();
     e.midi_configure(None, true);
     e.cc_learn_arm(CC, 0.5, None);
     cc(&e, 40);
@@ -1306,7 +1441,16 @@ fn a_controller_narrows_an_inserts_stereo_width_to_mono() {
     // the tone hard left: all of it is stereo image (side), which the width scales
     let mut c = e.project().channels.iter().find(|c| c.id == ch).unwrap().clone();
     c.pan = -1.0;
-    let width = MidiMap { id: 1, cc: CC, target: AutoTarget::InsertWidth { id: 0 }, min: 0.0, max: 1.0, enabled: true };
+    let width = MidiMap {
+        id: 1,
+        cc: CC,
+        target: AutoTarget::InsertWidth { id: 0 },
+        min: 0.0,
+        max: 1.0,
+        enabled: true,
+        curve: CcCurve::Linear,
+        time_ms: 0,
+    };
     e.apply(&[Op::PutChannel { channel: c, index: None }, Op::SetCcMaps { maps: vec![width] }], false, None).unwrap();
     let mut rt = e.create_rt(SR, BLOCK);
     e.midi_configure(None, true);

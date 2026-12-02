@@ -1,22 +1,24 @@
 // "MIDI mappings" (Ctrl+Alt+M, File menu): every hardware link of the project in one list —
 // Live's Mapping Browser, one row per binding, reading like a sentence (miskibin's sketch):
 // the on/off switch, the CC number, an icon for what it drives, the target's name, the
-// controller travel as two quiet numbers over a dual-handle slider, then locate, invert and
-// remove. min > max is the inverted map (the knob works backwards); every edit is one
-// `setCcMaps` step, and the engine re-arms the edited binding from the hardware's current
-// position, so a new range never jumps the mix. Locate rings the bound control on the screen,
+// controller travel as two quiet numbers over a dual-handle slider, then the mapping
+// formula, locate, invert and remove. min > max is the inverted map (the knob works
+// backwards); every edit is one `setCcMaps` step, and the engine re-arms the edited binding
+// from the hardware's current position, so a new range never jumps the mix. The formula
+// (FL's presets: log, switch, steppy, halves) and the smoothing time live in the curve
+// menu, so the row stays one line. Locate rings the bound control on the screen,
 // so a label in this list answers "where does that live?".
 import { For, Show } from 'solid-js';
 import { createSignal, effect } from '../lib/reactive';
 import { t } from '../lib/i18n';
 import { targetLabel } from '../lib/automation';
-import type { AutoTarget, Id, MidiMap } from '../api/types';
+import { MAX_CC_SMOOTH_MS, type AutoTarget, type CcCurve, type Id, type MidiMap } from '../api/types';
 import { armBinding } from '../state/ccArm';
 import { commit, projectRevision, replacedAtOf } from '../state/edit';
 import { clearLocate, locateReq, pulseLocate } from '../state/locate';
 import { openLocateSurface } from '../state/locateSurface';
 import { findFx, S } from '../state/store';
-import { U, setU } from '../state/ui';
+import { U, openMenu, setU, type MenuItem } from '../state/ui';
 import { NumField } from '../ui/Knob';
 import { ChannelIcon } from '../ui/ChannelIcon';
 import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
@@ -57,7 +59,12 @@ function replace(id: Id, f: (m: MidiMap) => MidiMap, label: string) {
     const at = maps.findIndex(m => m.id === id);
     if (at < 0) return;
     const next = f(maps[at]);
-    if (next.min === maps[at].min && next.max === maps[at].max && next.enabled === maps[at].enabled) return;
+    // a real change only: a same-value edit must not spin an undo step (the pair of
+    // numbers, the switch, the formula and the smoothing time are all row edits here)
+    if (
+      next.min === maps[at].min && next.max === maps[at].max && next.enabled === maps[at].enabled &&
+      (next.curve ?? 'linear') === (maps[at].curve ?? 'linear') && (next.timeMs ?? 0) === (maps[at].timeMs ?? 0)
+    ) return;
     maps[at] = next;
     const rev = S.revision;
     const accepted = await commit([{ op: 'setCcMaps', maps }], label, {
@@ -111,6 +118,19 @@ const setOn = (m: MidiMap, on: boolean) => {
   replace(m.id, x => ({ ...x, enabled: on }), t(on ? 'a.au.ccOn' : 'a.au.ccOff', { label: labelOf(m) }));
 };
 
+const curveOf = (m: MidiMap): CcCurve => m.curve ?? 'linear';
+
+const setCurve = (m: MidiMap, curve: CcCurve) => {
+  if (curveOf(m) === curve) return;
+  replace(m.id, x => ({ ...x, curve }), t('a.au.ccCurve', { label: labelOf(m) }));
+};
+
+const setSmooth = (m: MidiMap, ms: number) => {
+  const v = Math.max(0, Math.min(Math.round(ms), MAX_CC_SMOOTH_MS));
+  if ((m.timeMs ?? 0) === v) return;
+  replace(m.id, x => ({ ...x, timeMs: v }), t('a.au.ccSmooth', { label: labelOf(m) }));
+};
+
 function labelOf(m: MidiMap): string {
   return targetLabel(S.project, S.catalog, m.target);
 }
@@ -138,6 +158,66 @@ function chaseFocusNow(): void {
 }
 
 // ---- the row's parts ----
+
+/** One glyph per formula preset: the shape of the travel→value curve (16×12, value up). */
+const CURVE_PATHS: Record<CcCurve, string> = {
+  linear: 'M1 11 L15 1',
+  inverted: 'M1 1 L15 11',
+  logScale: 'M1 11 Q1.5 2 15 1',
+  invertedLog: 'M1 11 Q14.5 10 15 1',
+  switch: 'M1 11 L8 11 L8 1 L15 1',
+  steppy: 'M1 11 L5 11 L5 8 L9 8 L9 5 L13 5 L13 1 L15 1',
+  firstHalf: 'M1 11 L15 6',
+  lastHalf: 'M1 6 L15 1',
+};
+
+/** The menu's presets in FL's menu order, each with its one-line description. */
+const CURVES: { k: CcCurve; label: () => string; tip: () => string }[] = [
+  { k: 'linear', label: () => t('d.mm.curve.linear'), tip: () => t('d.mm.curveTip.linear') },
+  { k: 'inverted', label: () => t('d.mm.curve.inverted'), tip: () => t('d.mm.curveTip.inverted') },
+  { k: 'logScale', label: () => t('d.mm.curve.logScale'), tip: () => t('d.mm.curveTip.logScale') },
+  { k: 'invertedLog', label: () => t('d.mm.curve.invertedLog'), tip: () => t('d.mm.curveTip.invertedLog') },
+  { k: 'switch', label: () => t('d.mm.curve.switch'), tip: () => t('d.mm.curveTip.switch') },
+  { k: 'steppy', label: () => t('d.mm.curve.steppy'), tip: () => t('d.mm.curveTip.steppy') },
+  { k: 'firstHalf', label: () => t('d.mm.curve.firstHalf'), tip: () => t('d.mm.curveTip.firstHalf') },
+  { k: 'lastHalf', label: () => t('d.mm.curve.lastHalf'), tip: () => t('d.mm.curveTip.lastHalf') },
+];
+
+/** The row's formula button: the current curve's glyph; the menu holds the eight presets
+ *  (FL's mapping-formula menu) and, under a section of their own, the smoothing time
+ *  (FL's Time field) as a type-in. */
+function CurveBtn(props: { m: MidiMap }) {
+  const open = (e: MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const items: MenuItem[] = [
+      { t: 'title', label: t('d.mm.curve') },
+      ...CURVES.map(c => ({
+        t: 'item' as const, label: c.label(), title: c.tip(), checked: curveOf(props.m) === c.k,
+        act: () => setCurve(props.m, c.k),
+      })),
+      { t: 'sec', label: t('d.mm.smooth') },
+      { t: 'rename', value: String(props.m.timeMs ?? 0), done: v => {
+        // out of range refuses whole, like the row's CC numbers (the op's cap stays for
+        // hand-crafted ops, where the engine clamps)
+        const s = v.trim();
+        if (!/^\d{1,4}$/.test(s)) return;
+        const ms = Number(s);
+        if (ms > MAX_CC_SMOOTH_MS) return;
+        setSmooth(props.m, ms);
+      } },
+    ];
+    openMenu(r.left, r.bottom + 4, items, 420);
+  };
+  const curve = () => curveOf(props.m);
+  return (
+    <button class="mm-btn mm-curve" title={t('d.mm.curveTipRow')} aria-label={t('d.mm.curveTipRow')}
+      onClick={open}>
+      <svg width="16" height="12" viewBox="0 0 16 12" aria-hidden="true">
+        <path d={CURVE_PATHS[curve()]} fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+      </svg>
+    </button>
+  );
+}
 
 /** A small glyph for what the link drives: the effect's own device icon, the channel's
  *  instrument icon, a speaker for the volume kinds, the two-way arrows for pan and width. */
@@ -304,6 +384,7 @@ export function MidiMapsDialog() {
                   <span class="mm-btn" />
                   <span class="mm-btn" />
                   <span class="mm-btn" />
+                  <span class="mm-btn" />
                 </div>
                 <For each={maps()}>{m => {
                   const label = () => labelOf(m);
@@ -317,6 +398,7 @@ export function MidiMapsDialog() {
                       <span class="mm-name ell" title={label()}>{label()}</span>
                       <span class="mm-range">{ccField(m, 'min')}<span class="mm-dots">–</span>{ccField(m, 'max')}</span>
                       <RangeSlider m={m} />
+                      <CurveBtn m={m} />
                       <button class="mm-btn" data-mm-locate title={t('d.mm.locateTip')} aria-label={t('d.mm.locateTip')}
                         onClick={() => locateRow(m.target)}>◎</button>
                       <button class="mm-btn" title={t('d.mm.invertTip')} aria-label={t('d.mm.invertTip')} onClick={() => invert(m)}>⇄</button>

@@ -380,7 +380,7 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 .knob .lab { font: 600 10px var(--sans); color: var(--fg4); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
 .hint { font: 11px var(--sans); color: var(--fg5); }
 .backdrop { position: fixed; inset: 0; z-index: 50; }
-.menu { position: fixed; z-index: 51; min-width: 220px; padding: 4px; background: var(--bg7); border: 1px solid var(--line2); border-radius: 8px; box-shadow: 0 12px 32px var(--shadow); display: flex; flex-direction: column; max-height: calc(100vh / var(--ui-zoom, 1) - 8px); overflow: auto; }
+.menu { position: fixed; z-index: 80; /* above a modal's .overlay (70): a menu opened inside a dialog floats over it */ min-width: 220px; padding: 4px; background: var(--bg7); border: 1px solid var(--line2); border-radius: 8px; box-shadow: 0 12px 32px var(--shadow); display: flex; flex-direction: column; max-height: calc(100vh / var(--ui-zoom, 1) - 8px); overflow: auto; }
 .menu .mt { padding: 5px 8px; font: 600 10px var(--sans); letter-spacing: .08em; color: var(--fg4); text-transform: uppercase; white-space: nowrap; }
 .menu .rename-title { display: flex; align-items: center; gap: 4px; max-width: min(380px, calc(100vw / var(--ui-zoom, 1) - 18px)); padding: 1px 8px; }
 .rename-title .menu-title-name, .rename-title .menu-title-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -1424,7 +1424,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .menu .mi.hot { background: var(--line2); }
 .menu .msec { padding: 7px 8px 3px; font: 600 10px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--fg5); }
 .menu .ms + .msec { padding-top: 4px; }
-.menu.submenu { z-index: 52; min-width: 200px; }
+.menu.submenu { z-index: 81; /* above its parent menu (80), the sibling panels overlap by a couple of px */ min-width: 200px; }
 
 /* notebook: tabs and "od taktu" share one row; soft wrap mode */
 .nb-top { flex: none; display: flex; align-items: flex-end; gap: 8px; padding-right: 8px; background: var(--bg5); border-bottom: 1px solid var(--line2); }
@@ -2397,6 +2397,7 @@ button.chip { color: var(--fg); }
 .mm-btn { flex: none; min-width: 26px; height: 22px; border: 1px solid var(--line); border-radius: 5px;
   background: transparent; color: var(--fg2); cursor: pointer; font: 500 11px "Geist Variable", Geist, sans-serif; padding: 0 6px; }
 .mm-btn:hover { background: var(--line); color: var(--fg); }
+.mm-curve { display: inline-flex; align-items: center; justify-content: center; }
 .mm-del { color: var(--fg5); }
 .mm-del:hover { color: #e5484d; border-color: #e5484d; }
 .mm-foot { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-top: 1px solid var(--sep); }

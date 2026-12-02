@@ -32,10 +32,11 @@ pub fn fader_gain(t: f32) -> f32 {
 /// The project format `migrate` brings a file up to. 3: the Reverb's Decay reaches 20 s
 /// (was 6 s), so automation of it (stored normalised over the range) is rescaled once.
 /// 4: tempo points (the tempo map). 5: signature points (mid-song meter changes). 6: clip
-/// warp markers. 7: `cc_maps` (MIDI learn). A build drops fields it does not know (serde
+/// warp markers. 7: `cc_maps` (MIDI learn). 8: CC map curve + smoothing (mapping formulas).
+/// A build drops fields it does not know (serde
 /// ignores them), so a round-trip through an older app loses them silently and the version
 /// it leaves behind is the only trace — `open` warns about files saved by a newer app.
-pub const PROJECT_VERSION: u32 = 7;
+pub const PROJECT_VERSION: u32 = 8;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1776,10 +1777,64 @@ pub enum AutoTarget {
 
 /// At most this many MIDI CC maps per project (one per CC number).
 pub const MAX_CC_MAPS: usize = 128;
+
+/// Cap on a binding's smoothing time in ms (the op clamps; FL's field is the same order).
+pub const MAX_CC_SMOOTH_MS: u32 = 2000;
 /// CC numbers with a fixed meaning in the live-keyboard path (`MidiMsg::parse`): mod
 /// wheel, damper pedal, all-sound-off, all-notes-off. They stay what they are and a
 /// learn map may not take them.
 pub const RESERVED_CCS: [u8; 4] = [1, 64, 120, 123];
+
+/// How a controller's travel maps onto the target (FL's "mapping formula" presets, the
+/// absolute family — the endless-encoder incremental family is a separate mechanism). Every
+/// curve is monotonic non-decreasing, so the pickup's value-space crossing test keeps working.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CcCurve {
+    /// One-to-one: the controller's travel maps straight through.
+    #[default]
+    Linear,
+    /// Reversed: rising travel sweeps the target down (the range swap does the same thing —
+    /// this composes with a partial range the way the swap does).
+    Inverted,
+    /// FL "Log scale": sensitive in the low range, less sensitive in the upper one.
+    LogScale,
+    /// FL "Inverted log scale": less sensitive in the low range, more in the upper one.
+    InvertedLog,
+    /// FL "Switch": past the halfway point the output jumps from 0 to full.
+    Switch,
+    /// FL "Steppy": ten even steps in the face of smooth input.
+    Steppy,
+    /// FL "First half": the travel drives the lower half of the target's range only.
+    FirstHalf,
+    /// FL "Last half": the travel drives the upper half of the target's range only.
+    LastHalf,
+}
+
+impl CcCurve {
+    /// The transfer function: controller travel `0.0..=1.0` in, mapped travel out. The
+    /// linear and log curves hold the endpoints (0 → 0, 1 → 1) and the inverted one swaps
+    /// them; the halves deliberately cover half the range and the switch/steppy are step
+    /// functions.
+    pub fn apply(self, v: f32) -> f32 {
+        match self {
+            Self::Linear => v,
+            Self::Inverted => 1.0 - v,
+            Self::LogScale => (1.0 + 9.0 * v).log10(),
+            Self::InvertedLog => 1.0 - (1.0 + 9.0 * (1.0 - v)).log10(),
+            Self::Switch => {
+                if v > 0.5 {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            Self::Steppy => ((v * 10.0).floor() / 9.0).min(1.0),
+            Self::FirstHalf => v * 0.5,
+            Self::LastHalf => 0.5 + v * 0.5,
+        }
+    }
+}
 
 /// One learned MIDI controller binding: CC number → parameter (`AutoTarget`, the
 /// automation target set). `min`/`max` are the fraction of the target's own range the
@@ -1798,6 +1853,13 @@ pub struct MidiMap {
     pub max: f32,
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// How the controller's travel maps onto the target ([`CcCurve`], FL's formulas).
+    #[serde(default)]
+    pub curve: CcCurve,
+    /// Output smoothing in ms (FL's Time field): the landed value glides to the
+    /// controller's position over this long. 0 = the built-in declick glide.
+    #[serde(default)]
+    pub time_ms: u32,
 }
 
 fn one_f32() -> f32 {
@@ -2623,7 +2685,10 @@ impl Project {
             let b = if m.max.is_finite() { m.max } else { 1.0 };
             // min > max stays: an inverted map (the mappings manager's swap). Files written
             // before inverted ranges existed hold none — the op swapped on write back then.
-            let m = MidiMap { min: a.clamp(0.0, 1.0), max: b.clamp(0.0, 1.0), ..m };
+            // The smoothing time clamps like the op's: a hand-edited 4_294_967_295 ms would
+            // otherwise glide for weeks and read as a dead binding.
+            let time_ms = m.time_ms.min(MAX_CC_SMOOTH_MS);
+            let m = MidiMap { min: a.clamp(0.0, 1.0), max: b.clamp(0.0, 1.0), time_ms, ..m };
             match cc_maps.iter_mut().find(|x| x.cc == m.cc) {
                 Some(x) => *x = m,
                 None => cc_maps.push(m),

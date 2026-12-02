@@ -1267,7 +1267,8 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 let a = if m.min.is_finite() { m.min } else { 0.0 };
                 let b = if m.max.is_finite() { m.max } else { 1.0 };
                 let (min, max) = (a.clamp(0.0, 1.0), b.clamp(0.0, 1.0));
-                let m = crate::model::MidiMap { min, max, ..m.clone() };
+                let time_ms = m.time_ms.min(crate::model::MAX_CC_SMOOTH_MS);
+                let m = crate::model::MidiMap { min, max, time_ms, ..m.clone() };
                 if m.cc > 127 {
                     return Err(OpError::Invalid(format!("cc {} is out of range 0..127", m.cc)));
                 }
