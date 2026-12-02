@@ -68,9 +68,9 @@ export function moveDrag(ctx: RollCtx, e: RollPtr, idx0: number[], mode: 'move' 
 export function paintDrag(ctx: RollCtx, e: RollPtr, g: RollGesture, startNotes: Note[]) {
   let notes = startNotes;
   const p0 = e.p;
-  let lastCell = Math.floor(p0.step / (unitOf(ctx, e) || 1)), moved = false;
+  let lastCell = Math.round(p0.step / (unitOf(ctx, e) || 1)), moved = false;
   const run = (m: RollMove) => {
-    const q = m.p, u = unitOf(ctx, m) || 1, cell = Math.floor(q.step / u);
+    const q = m.p, u = unitOf(ctx, m) || 1, cell = Math.round(q.step / u);
     if (Math.hypot(q.x - p0.x, q.y - p0.y) >= 3) moved = true;
     const shape = noteShape(ctx);
     if (cell === lastCell || q.step < 0 || q.step + shape.len > MAX_STEP) return;
@@ -104,9 +104,14 @@ const noteToolDown = (ctx: RollCtx, e: RollPtr, i: number, paint: boolean, lenDr
     ctx.hold(keyOf(n, ctx.ch()), n.v ?? 1);
     return moveDrag(ctx, e, idx, 'move');
   }
-  // a new note: grid start, the row's key. The length is the last touched one's — or one grid
-  // step for the Shift-draw, where the drag sets it (FL); slide mode still draws slide notes.
-  const s = snapStep(e.p.step, unitOf(ctx, e), true);
+  // a new note: the grid line nearest the pointer (past a cell's middle, the next one), the
+  // row's key. The length is the last touched one's — or one grid step for the Shift-draw,
+  // where the drag sets it (FL); slide mode still draws slide notes.
+  const s = snapStep(e.p.step, unitOf(ctx, e));
+  // rounding up can land the start just right of the pointer, on a note already there: a
+  // second click grabs that note instead of stacking a duplicate on it
+  const same = ctx.notes().findIndex(n => n.ch === ctx.ch().id && keyOf(n, ctx.ch()) === e.p.key && Math.abs(n.step - s) < 1e-6);
+  if (same >= 0 && !lenDraw) return noteToolDown(ctx, e, same, paint);
   const u = ctx.snap() || 1;
   const shape = lenDraw
     ? (ctx.slideMode() ? { len: u, trig: false, slide: true as const } : { len: u, trig: false })

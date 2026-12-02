@@ -15,14 +15,14 @@ export const STAMP_INVS: { v: number; l: TranslationKey }[] = [
   { v: 0, l: 'b.pr.stamp.inv0' }, { v: 1, l: 'b.pr.stamp.inv1' }, { v: 2, l: 'b.pr.stamp.inv2' }, { v: 3, l: 'b.pr.stamp.inv3' },
 ];
 
-/** One chord per click, the clicked key the root, snapped to the grid. Re-stamping a step
+/** One chord per click, the clicked key the root, snapped to the nearest grid line. Re-stamping a step
  * replaces its chord on the channel (one op per stamp, clean undo). */
 export function stampAt(ctx: RollCtx, e: RollPtr) {
   const p = e.p;
   const { type, inv } = ctx.stamp();
   const pitches = chordPitches(p.key, type, inv);
   if (!pitches) { ctx.say(t('b.pr.stampRange')); return; }
-  const s = snapStep(p.step, unitOf(ctx, e), true);
+  const s = snapStep(p.step, unitOf(ctx, e));
   if (s < 0 || s + ctx.lastLen() > MAX_STEP) return;
   const kept = ctx.notes().filter(n => !(n.ch === ctx.ch().id && n.step === s));
   // trig:false like a drawn note: a len-1 stamp is a held note, not a step trigger
@@ -51,7 +51,7 @@ export function stampEraseDrag(ctx: RollCtx, e: RollPtr, clean?: () => void) {
     // over a note, its own start decides which chord goes (a chord's body reaches
     // past its start cell); over empty grid, the snapped cell
     const hit = noteAt(notes, ctx.ch().id, ctx.ch(), m.p.step, m.p.key, ctx.geo().pps);
-    const s = hit >= 0 ? notes[hit].step : snapStep(m.p.step, unitOf(ctx, m), true);
+    const s = hit >= 0 ? notes[hit].step : snapStep(m.p.step, unitOf(ctx, m));
     if (s === lastStep) return;
     lastStep = s;
     const before = notes.length;
@@ -85,7 +85,7 @@ export function stampPreview(ctx: RollCtx, key: number) {
 export function stampHover(ctx: RollCtx, m: RollMove) {
   const { type, inv } = ctx.stamp();
   const pitches = chordPitches(m.p.key, type, inv);
-  const s = pitches ? snapStep(m.p.step, unitOf(ctx, m), true) : -1;
+  const s = pitches ? snapStep(m.p.step, unitOf(ctx, m)) : -1;
   const ok = !!pitches && s >= 0 && s + ctx.lastLen() <= MAX_STEP;
   const cur = ctx.stampGhost();
   if (!ok) {

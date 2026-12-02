@@ -176,6 +176,17 @@ describe('draw tool', () => {
     expect(c.rec.held).toBeNull(); // and stops with it
   });
 
+  it('a new note snaps to the nearest grid line: past the middle of a cell, the next one', () => {
+    const c = makeCtx([]);
+    down(c, 0, at(4.6, 60));
+    expect(notesOf(c.rec.gestures[0])[0]).toMatchObject({ step: 5, p: 60 });
+    c.drag()?.up(mv(c, at(4.6, 60)));
+    // the same click again lands just left of that note: it grabs it, no duplicate on top
+    down(c, 0, at(4.6, 60));
+    expect(c.live).toHaveLength(1);
+    c.drag()?.up(mv(c, at(4.6, 60)));
+  });
+
   it('a note off the grid keeps its offset when dragged to another key or along the grid (FL)', () => {
     const c = makeCtx([note(4.3, 60)]);
     down(c, 0, at(4.6, 60));
@@ -257,8 +268,10 @@ describe('draw tool', () => {
     expect(c.live.map(n => n.step)).toEqual([4]);
     c.drag()?.move(mv(c, at(8.4, 60))); // next cell: another note
     expect(c.live.map(n => n.step)).toEqual([4, 8]);
-    c.drag()?.move(mv(c, at(8.6, 60))); // still cell 8: no duplicate
+    c.drag()?.move(mv(c, at(8.45, 60))); // still cell 8: no duplicate
     expect(c.live).toHaveLength(2);
+    c.drag()?.move(mv(c, at(8.6, 60))); // past the cell's middle: the next line, 9
+    expect(c.live.map(n => n.step)).toEqual([4, 8, 9]);
     c.drag()?.up(mv(c, at(8.6, 60)));
     expect(c.rec.gestures[0].label).toBe('Paint notes');
     expect(c.rec.gestures[0].ended).toBe(1);
