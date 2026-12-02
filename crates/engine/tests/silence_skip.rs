@@ -112,3 +112,36 @@ fn parallel_render_is_bit_identical() {
     assert!(one.iter().zip(&six).all(|(a, b)| a.to_bits() == b.to_bits()), "worker threads changed the render");
     assert!(rms(&one) > 0.01);
 }
+
+/// Inserts with no effects at all, only their strip EQ and filters (which ring on after the
+/// input stops, most of all a steep low high-pass).
+fn eq_only() -> Project {
+    let mut p = Project::sketch();
+    for ins in p.inserts.iter_mut() {
+        ins.fx.clear();
+        ins.eq = StripEq { lo: 9.0, lo_f: 60.0, hp: 45.0, lp: 6000.0, slope: FilterSlope::Hard, ..StripEq::default() };
+    }
+    p
+}
+
+#[test]
+fn skipping_keeps_the_strip_eq_tail_and_wakes_it_clean() {
+    // music, a gap that parks every chain, then music again: the EQ's ring-down after the
+    // first burst and its start on the second must match a render that never skips
+    let mut p = eq_only();
+    let shift = 64.0; // beats
+    for c in p.clips.clone() {
+        let mut c = c;
+        c.id += 100_000;
+        c.start += shift;
+        p.clips.push(c);
+    }
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    let to = shift + 8.0;
+    let on = e.render(0.0, to, 2.0, 48000).unwrap();
+    e.set_silence_skip(false);
+    let off = e.render(0.0, to, 2.0, 48000).unwrap();
+    assert!(rms(&off[..96000]) > 0.01, "the project must make sound");
+    let d = max_diff(&on, &off);
+    assert!(d < 1e-6, "skipping changed the render by {d} (> -120 dB)");
+}

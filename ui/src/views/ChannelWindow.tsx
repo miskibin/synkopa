@@ -9,6 +9,7 @@ import { clamp, panText, volText } from '../lib/format';
 import { t, type TranslationKey } from '../lib/i18n';
 import { noteName } from '../lib/pitch';
 import { autoDisplay, autoTweak, autoWheel, controlMenu, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
+import { locateMatches } from '../state/locate';
 import { commit } from '../state/edit';
 import { audition, chanAudible, chanById, chanOp, channels, toggleChanMute, toggleChanSolo } from '../state/pattern';
 import { outerZ, setWin, win, type Win } from '../state/winOrder';
@@ -219,6 +220,7 @@ function ChannelKnob(props: { channel: Channel; lab: TranslationKey; undoLab: Tr
     <Knob key={'cw' + lab + props.channel.id} size={props.size} color={props.color} label={t(lab)} title={t('b.cw.knobTitle')} t={position} text={text}
       automated={() => !!target && isAutomated(target())}
       overridden={() => !!target && isOverridden(target())}
+      locate={() => !!target && locateMatches(target())}
       onMenu={(x, y) => target ? paramMenu(x, y, target(), reset, props.channel.color) : controlMenu(x, y, props.channel.name + ' · ' + t(lab), reset, t('a.au.noRoot'))}
       zero={zero != null ? () => zero : undefined}
       onStart={() => { g = autoTweak(target?.() ?? null, t(undoLab), staticOps); }}

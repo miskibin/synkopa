@@ -13,6 +13,7 @@ let mock: MockBackend;
 let store: typeof import('../state/store');
 let P: typeof import('../state/pattern');
 let KeysPanel: typeof import('./KeysPanel').KeysPanel;
+let showKeysFace: typeof import('./KeysPanel').showKeysFace;
 
 type KeysChannel = Extract<Channel, { kind: 'keys' }>;
 const keysChan = () => P.channels().find(c => c.kind === 'keys') as KeysChannel;
@@ -24,7 +25,8 @@ beforeEach(async () => {
   store = await import('../state/store');
   const edit = await import('../state/edit');
   P = await import('../state/pattern');
-  ({ KeysPanel } = await import('./KeysPanel'));
+  ({ KeysPanel, showKeysFace } = await import('./KeysPanel'));
+  showKeysFace(); // the face/library toggle is module state now: every case starts on the face
   await syncEngine(mock, store, edit);
   if (!P.channels().some(c => c.kind === 'keys')) P.addKeys();
   await nextTask();

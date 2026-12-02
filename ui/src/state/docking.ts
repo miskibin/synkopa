@@ -171,8 +171,12 @@ export function paneDock(id: PaneId) {
   return { docked: d, toggle: () => toggleDock(id), tip: dockTip(id), icon: d ? FLOAT_ICON : DOCK_ICON[U.dockHome[id].edge] };
 }
 /** Right-click on a dockable panel's title bar: where it can go. */
+/** A pane's own items at the top of its title bar's menu (the Mixer's strip sizes), registered by the pane. */
+const menuExtras: Partial<Record<PaneId, () => MenuItem[]>> = {};
+export function setPaneMenuExtra(id: PaneId, items: () => MenuItem[]) { menuExtras[id] = items; }
+
 export function openDockMenu(e: MouseEvent, id: PaneId) {
   if ((e.target as HTMLElement).closest('button,select,input')) return;
   e.preventDefault(); e.stopPropagation();
-  openMenu(e.clientX, e.clientY, [{ t: 'title', label: paneName(id) }, ...dockMenu(id)], 170);
+  openMenu(e.clientX, e.clientY, [{ t: 'title', label: paneName(id) }, ...(menuExtras[id]?.() ?? []), ...dockMenu(id)], 170);
 }

@@ -11,6 +11,7 @@ import { t, tName } from '../lib/i18n';
 import { pFmt, pNorm, pVal } from '../lib/presets';
 import { catalogFor, clampSynth, filterDb, synthOf, synthParam, synthValue, withSynthParam, withSynthPreset } from '../lib/synth';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
+import { locateMatches } from '../state/locate';
 import { commit, Gesture } from '../state/edit';
 import { chanById, chanOp } from '../state/pattern';
 import { prefs } from '../state/prefs';
@@ -41,6 +42,27 @@ const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8];
 const C_OSC = '#a78bfa', C_FLT = '#f59e0b', C_ENV = '#34d399', C_LFO = '#60a5fa', C_FX = '#f472b6', C_SMP = '#5fb8a8';
 type Tab = 'osc' | 'mod' | 'fx';
 const [lastTab, setLastTab] = createSignal<Tab>('osc');
+const [browsing, setBrowsing] = createSignal(false);
+
+/** Which tab holds a parameter (the mappings list's Locate needs the knob mounted before it
+ *  can ring): the always-visible strip — voice, glide, output, the macros, a hybrid's sample
+ *  layer — owns no tab, so its params return null and the tab stays as it is. */
+function tabFor(param: string): Tab | null {
+  if (/^mod_/.test(param) || /^l\d+_(rate|rise|wave|sync)$/.test(param) || /^m\d+_/.test(param)) return 'mod';
+  if (/^fx_(drive|chorus|cmode|delay|dfb|dtime|reverb|rsize)$/.test(param)) return 'fx';
+  if (/^(o\d+_|sub_|noise_|flt_|uni_|an_|amp_)/.test(param)) return 'osc';
+  return null;
+}
+
+/** Locate (#416): the tabs mount only their own controls and the preset browser covers the
+ *  tabs — point the panel at the tab that holds `param` and close the browser. */
+export function showSynthParam(param: string): void {
+  setBrowsing(false);
+  const tab = tabFor(param);
+  if (tab) setLastTab(tab);
+}
+/** The shown tab (test/locate: the opener must land on the tab that holds the parameter). */
+export const synthTab = lastTab;
 
 /** `side`: the channel's own knobs (level, pan, root), drawn in the synth's knob strip. */
 export function SynthPanel(props: { c: Channel; side?: JSX.Element }) {
@@ -79,7 +101,6 @@ function Panel(props: { cat: SynthCatalog; c: Channel; side?: JSX.Element }) {
     const i = list().findIndex(p => p.name === presetName());
     load(list()[(i + d + list().length) % list().length].name);
   };
-  const [browsing, setBrowsing] = createSignal(false);
   let latestPreview = 0;
   let previews = Promise.resolve();
   onCleanup(() => { latestPreview++; });
@@ -363,6 +384,7 @@ function K(props: { ctx: Ctx; id: string; label: string; color?: string; size?: 
         onReset={() => props.ctx.set(props.id, p().def, props.label)}
         automated={() => props.ctx.auto(props.id)}
         overridden={() => isOverridden(props.ctx.target(props.id))}
+        locate={() => locateMatches(props.ctx.target(props.id))}
         onMenu={(x, y) => props.ctx.menu(props.id, x, y)}
         onWheel={t => autoWheel(props.ctx.target(props.id), 'syn' + props.id, props.label, t, t2 => staticOps(p(), t2), { color: props.color })} />
     )}</Show>
@@ -375,12 +397,12 @@ function Choice(props: { ctx: Ctx; id: string; bare?: boolean; select?: boolean;
   return (
     <Show when={d()?.options}>{opts => (
       <Show when={opts().length <= 5 && !props.select} fallback={
-        <select class={['sel syn-sel', { auto: props.ctx.auto(props.id) }]} title={title()} value={String(Math.round(props.ctx.v(props.id)))} onChange={e => props.ctx.set(props.id, +e.currentTarget.value)}
+        <select class={['sel syn-sel', { auto: props.ctx.auto(props.id), 'loc-pulse': locateMatches(props.ctx.target(props.id)) }]} title={title()} value={String(Math.round(props.ctx.v(props.id)))} onChange={e => props.ctx.set(props.id, +e.currentTarget.value)}
           onContextMenu={e => { e.preventDefault(); e.stopPropagation(); props.ctx.menu(props.id, e.clientX, e.clientY); }}>
           <For each={opts()}>{(o, i) => <option value={String(i())}>{tName(o)}</option>}</For>
         </select>}>
         <Segmented small options={opts().map(o => tName(o))} value={() => Math.round(props.ctx.v(props.id))} pick={i => props.ctx.set(props.id, i)} title={title()}
-          onMenu={(x, y) => props.ctx.menu(props.id, x, y)} />
+          onMenu={(x, y) => props.ctx.menu(props.id, x, y)} locate={() => locateMatches(props.ctx.target(props.id))} />
       </Show>
     )}</Show>
   );
@@ -401,7 +423,7 @@ function AmtBar(props: { ctx: Ctx; id: string }) {
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   };
   return (
-    <div class={['syn-amt', { auto: props.ctx.auto(props.id) }]} onPointerDown={down} title={t('b.sp.amtTitle')}
+    <div class={['syn-amt', { auto: props.ctx.auto(props.id), 'loc-pulse': locateMatches(props.ctx.target(props.id)) }]} onPointerDown={down} title={t('b.sp.amtTitle')}
       onContextMenu={e => { e.preventDefault(); e.stopPropagation(); props.ctx.menu(props.id, e.clientX, e.clientY); }}>
       <div class="fill" style={{ left: (v() < 0 ? 50 + v() / 2 : 50) + '%', width: Math.abs(v()) / 2 + '%' }} />
       <span>{(v() > 0 ? '+' : '') + Math.round(v())}%</span>

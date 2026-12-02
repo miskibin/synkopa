@@ -13,7 +13,10 @@ show its notes after the restart.
    when the section is missing or empty, so a release cannot go out without notes.
 3. Push to `main` with `[release]` in the commit message (or push a `v*` tag, or run the
    workflow by hand). `tauri-action` builds Windows (with ASIO), Linux and macOS one after the
-   other, signs the installers, creates the GitHub release and uploads `latest.json`. Once
+   other, signs the installers, creates the GitHub release and uploads `latest.json`. The notes
+   end with a **Thanks** section (`scripts/release-thanks.mjs`): everyone who committed since the
+   previous release and everyone who reported an issue it closed, except maintainers and bots
+   (`MAINTAINERS` in the script). If that lookup fails, the section is left out and the release still goes out. Once
    SignPath signing is set up, Windows is built and Authenticode-signed by the workflow's own
    steps instead and waits for two approvals in SignPath ([code-signing.md](code-signing.md)).
 

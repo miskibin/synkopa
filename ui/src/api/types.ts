@@ -102,7 +102,19 @@ export interface Insert {
   sends?: InsertSend[];
   /** The output also goes to the master (absent = true). False: only where it sends. */
   master?: boolean;
+  /** The built-in EQ after the effects (absent or partial = flat defaults, `lib/stripEq.ts`). */
+  eq?: Partial<StripEq>;
 }
+/** How steep the strip EQ's high- and low-pass are: 12, 24, 48 dB/oct. */
+export type FilterSlope = 'gentle' | 'normal' | 'hard';
+/** A mixer insert's EQ (engine `StripEq`): band gains dB, corners Hz, filters Hz (20 / 20000 = off). */
+export interface StripEq {
+  on: boolean;
+  lo: number; loF: number; mid: number; midF: number; hi: number; hiF: number;
+  hp: number; lp: number; slope: FilterSlope;
+}
+/** An automatable strip EQ parameter. */
+export type StripEqParam = 'lo' | 'loF' | 'mid' | 'midF' | 'hi' | 'hiF' | 'hp' | 'lp';
 /** One send of an insert: the insert it feeds, and the level (linear 0..2). */
 export interface InsertSend { to: Id; gain: number }
 
@@ -593,6 +605,8 @@ export type AutoTarget =
   | { kind: 'mix'; fxId: Id }
   | { kind: 'insertVol'; id: Id }
   | { kind: 'insertPan'; id: Id }
+  /** A mixer insert's built-in EQ parameter (`lib/stripEq.ts` `EQ_PARAMS`). */
+  | { kind: 'insertEq'; id: Id; param: StripEqParam }
   /** A mixer insert's stereo width (`Insert.width`, 0 mono .. 1 as is .. 2 extra wide); normalized `width / 2`. */
   | { kind: 'insertWidth'; id: Id }
   | { kind: 'trackVol'; id: Id }

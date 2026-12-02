@@ -1261,12 +1261,11 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             let mut out: Vec<crate::model::MidiMap> = vec![];
             for m in maps {
                 // a non-finite endpoint reads as the default full range: clamp passes NaN
-                // through, and a NaN would glide a parameter into NaN on the audio thread
-                let mut a = if m.min.is_finite() { m.min } else { 0.0 };
-                let mut b = if m.max.is_finite() { m.max } else { 1.0 };
-                if a > b {
-                    std::mem::swap(&mut a, &mut b);
-                }
+                // through, and a NaN would glide a parameter into NaN on the audio thread.
+                // min > max stays: an inverted map (the mappings manager's swap), a rising
+                // controller sweeps the parameter down (the pickup crosses in value space)
+                let a = if m.min.is_finite() { m.min } else { 0.0 };
+                let b = if m.max.is_finite() { m.max } else { 1.0 };
                 let (min, max) = (a.clamp(0.0, 1.0), b.clamp(0.0, 1.0));
                 let m = crate::model::MidiMap { min, max, ..m.clone() };
                 if m.cc > 127 {

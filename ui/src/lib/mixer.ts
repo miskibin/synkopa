@@ -3,6 +3,7 @@
 // Tested in mixer.test.ts.
 import { VOL_UNITY, type Id, type Insert, type Op, type Project } from '../api/types';
 import type { UiState } from '../state/ui';
+import { eqIsDefault, eqOf } from './stripEq';
 
 /** A name the app gave an insert ("Insert 7"): the strip shows only its number then. */
 export const isDefaultInsertName = (name: string) => /^\s*Insert\s+\d+\s*$/i.test(name);
@@ -92,9 +93,10 @@ export function freeInserts(p: Project): Insert[] {
   for (const c of p.clips) if (c.insert != null) used.add(c.insert);
   for (const m of p.inserts) for (const s of m.sends ?? []) used.add(s.to);
   for (const m of p.inserts) for (const f of m.fx) if (f.key != null) used.add(f.key);
-  for (const a of p.automations ?? []) if (a.target.kind === 'insertVol' || a.target.kind === 'insertPan' || a.target.kind === 'insertWidth') used.add(a.target.id);
+  for (const a of p.automations ?? []) if (a.target.kind === 'insertVol' || a.target.kind === 'insertPan' || a.target.kind === 'insertEq' || a.target.kind === 'insertWidth') used.add(a.target.id);
   const pristine = (m: Insert) => !m.fx.length && !m.sends?.length && (!m.name.trim() || isDefaultInsertName(m.name))
-    && Math.abs(m.vol - VOL_UNITY) < 1e-4 && m.pan === 0 && !m.muted && !m.solo && (m.width ?? 1) === 1 && m.master !== false;
+    && Math.abs(m.vol - VOL_UNITY) < 1e-4 && m.pan === 0 && !m.muted && !m.solo && (m.width ?? 1) === 1 && m.master !== false
+    && eqIsDefault(eqOf(m));
   return p.inserts.filter(m => m.id !== 0 && !used.has(m.id) && pristine(m));
 }
 

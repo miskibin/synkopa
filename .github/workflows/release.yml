@@ -11,6 +11,8 @@ permissions:
   contents: write
   # SignPath reads the unsigned build from this run's artifacts
   actions: read
+  # the release thanks read the issues closed since the previous release (scripts/release-thanks.mjs)
+  issues: read
 
 jobs:
   build:
@@ -93,8 +95,15 @@ jobs:
       - name: Release notes from CHANGELOG.md
         id: notes
         shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           node scripts/changelog-section.mjs > release-body.md
+          # a "Thanks" section below the changelog: who committed since the previous release and who reported
+          # the issues it closed. Optional: a failed lookup only leaves the section out (see docs/releasing.md).
+          thanks=$(node scripts/release-thanks.mjs) || thanks=""
+          if [ -n "$thanks" ]; then printf '\n%s\n' "$thanks" >> release-body.md; fi
           cat >> release-body.md <<'TIPS_EOF'
 
           ---

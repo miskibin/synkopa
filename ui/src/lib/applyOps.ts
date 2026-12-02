@@ -240,10 +240,10 @@ export function applyOp(p: Project, op: Op): void {
       const out: MidiMap[] = [];
       for (const m of op.maps) {
         // a non-finite endpoint reads as the default full range: clamp passes NaN through,
-        // and a NaN would glide a parameter into NaN on the audio thread
-        let a = Number.isFinite(m.min) ? m.min : 0;
-        let b = Number.isFinite(m.max) ? m.max : 1;
-        if (a > b) [a, b] = [b, a];
+        // and a NaN would glide a parameter into NaN on the audio thread. min > max stays:
+        // an inverted map (the mappings manager's swap), a rising controller falls
+        const a = Number.isFinite(m.min) ? m.min : 0;
+        const b = Number.isFinite(m.max) ? m.max : 1;
         const norm: MidiMap = { ...m, min: Math.min(Math.max(a, 0), 1), max: Math.min(Math.max(b, 0), 1) };
         if (!Number.isInteger(m.cc) || m.cc < 0 || m.cc > 127) throw new OpError(`cc ${m.cc} is out of range 0..127`);
         if (RESERVED_CCS.includes(m.cc)) throw new OpError(`cc ${m.cc} is reserved (mod wheel, pedal, all notes off)`);

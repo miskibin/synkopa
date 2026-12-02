@@ -77,6 +77,7 @@
       <nav class="contents" aria-label="On this page">
         <a href="#keyboard">Connect a controller</a>
         <a href="#midi-learn">Link a hardware knob</a>
+        <a href="#midi-maps">Manage every link</a>
         <a href="#record-notes">Record notes</a>
         <a href="#import-midi">Import a MIDI file</a>
         <a href="#export-midi">Export MIDI</a>
@@ -160,6 +161,38 @@
             <li><strong>While an automation clip drives the parameter</strong>, the envelope wins —
             stop or remove the clip to hand the parameter to your controller.</li>
           </ul>
+        </section>
+
+        <section>
+          <h2 id="midi-maps">Manage every link in one list</h2>
+          <p>Open <strong>File → MIDI mappings…</strong> (or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd>)
+          to see every hardware link of the project in one dialog — Live's Mapping Browser, without
+          leaving the arrangement.</p>
+          <ul>
+            <li><strong>The range.</strong> A link maps the controller's full travel onto a slice of
+            the parameter's range: <em>Min</em> and <em>Max</em> are the parameter values (shown in the
+            same 0–127 steps the controller sends) that the two ends of the travel produce.
+            Controller 0 sets the parameter to Min, and controller 127 sets it to Max; values
+            between scale linearly. Type a number, or drag the handles of the little slider for a
+            picture of the travel. Bringing Min and Max closer together tames a control without
+            touching the controller — with Min 32 and Max 96 the parameter starts a quarter of the
+            way up and never passes three quarters, however far you turn the knob.</li>
+            <li><strong>Invert (⇄).</strong> Swapping Min and Max makes the knob work backwards: a
+            rising controller sweeps the parameter down — closing a filter as you push the fader up,
+            FL's reversed formula without typing a formula.</li>
+            <li><strong>On / Off.</strong> Off parks a link without deleting it: the controller stops
+            driving the parameter until you switch it on again, which picks up from the control's
+            current position (no jump).</li>
+            <li><strong>Locate (◎).</strong> Shows you where a link's control lives: its window
+            opens if it was closed, and the control itself pulses for a moment. A control with no
+            window of its own (a scrolled-away clip's gain or pan) isn't hunted down — the row's
+            <em>Controls</em> label tells you what it is.</li>
+            <li><strong>×</strong> removes the link; the parameter keeps the value the controller left
+            it at, like <strong>Remove MIDI link</strong> in its own menu.</li>
+          </ul>
+          <p><span class="result">Every edit here is one step in <strong>Edit → Undo</strong>, and the
+          list follows the project: learn, re-learn or remove a link anywhere in the app and the row is
+          already here.</span></p>
         </section>
 
         <section>

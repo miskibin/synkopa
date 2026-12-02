@@ -207,6 +207,16 @@ pub fn cases() -> Vec<Case> {
     c.push(("one", "removeTrack refuses an unknown track", vec![Op::RemoveTrack { id: 99 }]));
     c.push((
         "main",
+        "putInsert sets the strip EQ and keeps the effects",
+        vec![Op::PutInsert {
+            insert: Insert {
+                eq: StripEq { lo: 4.5, hp: 90.0, lp: 12_000.0, slope: FilterSlope::Hard, ..StripEq::default() },
+                ..base().inserts[1].clone()
+            },
+        }],
+    ));
+    c.push((
+        "main",
         "putInsert replaces and keeps its effects; a new one drops plugin slots",
         vec![
             Op::PutInsert {
@@ -225,6 +235,7 @@ pub fn cases() -> Vec<Case> {
                         fx: vec![],
                         sends: vec![],
                         master: true,
+                        eq: Default::default(),
                     }
                 },
             },
@@ -241,6 +252,7 @@ pub fn cases() -> Vec<Case> {
                     fx: vec![delay_fx(950, &[("fb", 0.4)]), plugin_fx(951, "C:\\VST\\Serum.vst3")],
                     sends: vec![],
                     master: true,
+                    eq: Default::default(),
                 },
             },
         ],
@@ -916,11 +928,12 @@ pub fn cases() -> Vec<Case> {
     ));
     c.push(("main", "setSigPoints clears the map", vec![Op::SetSigPoints { points: vec![] }]));
     // MIDI learn bindings: one map per CC (a repeat replaces), the range clamped into
-    // 0..1 with min ≤ max (an inverted pair swaps), ids bump nextId; a reserved CC
-    // (mod wheel, pedal, all notes off) is refused with the exact user-visible string
+    // 0..1 each end with an inverted pair kept (the mappings manager's swap), ids bump
+    // nextId; a reserved CC (mod wheel, pedal, all notes off) is refused with the exact
+    // user-visible string
     c.push((
         "main",
-        "setCcMaps writes clamped swapped deduped maps",
+        "setCcMaps clamps, keeps an inverted range, dedupes by CC",
         vec![Op::SetCcMaps {
             maps: vec![
                 MidiMap { id: 70, cc: 7, target: AutoTarget::InsertVol { id: 1 }, min: 0.0, max: 1.0, enabled: true },

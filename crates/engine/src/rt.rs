@@ -370,6 +370,8 @@ pub struct InsertRt {
     w_cur: f32,
     pub on: bool,
     pub fx: Vec<FxSlot>,
+    /// The insert's own EQ and filter, after the chain (`dsp::strip_eq`).
+    pub eq: crate::dsp::strip_eq::StripEqRt,
     g_cur: f32,
     pub(crate) l: Vec<f32>,
     pub(crate) r: Vec<f32>,
@@ -448,6 +450,7 @@ impl InsertRt {
             w_cur: width,
             on,
             fx,
+            eq: Default::default(),
             g_cur: if on { gain } else { 0.0 },
             l: vec![0.0; max_block],
             r: vec![0.0; max_block],
@@ -475,6 +478,12 @@ impl InsertRt {
             is_key: false,
             want_post: false,
         }
+    }
+
+    /// Its strip EQ's settings (built on: no fade-in when the graph is rebuilt).
+    pub fn with_eq(mut self, eq: crate::model::StripEq) -> Self {
+        self.eq = crate::dsp::strip_eq::StripEqRt::new(eq);
+        self
     }
 
     /// Wires the insert into the routing (allocates; call off the audio thread): its level,
@@ -677,7 +686,8 @@ fn carry_pdc(new: &mut InsertRt, old: &mut InsertRt) -> bool {
 
 /// Fader/pan/mute for everything, sent when only those changed.
 pub struct MixState {
-    pub inserts: Vec<(Id, f32, f32, f32, bool)>,
+    /// (id, gain, pan, width, audible, strip EQ).
+    pub inserts: Vec<(Id, f32, f32, f32, bool, crate::model::StripEq)>,
     /// Send levels: (from insert, to insert, gain).
     pub sends: Vec<(Id, Id, f32)>,
     pub tracks: Vec<(f32, bool)>,
@@ -717,6 +727,8 @@ pub enum TargetRt {
     },
     InsVol(usize),
     InsPan(usize),
+    /// A mixer insert's strip EQ parameter (`StripEq::PARAMS` index).
+    InsEq(usize, usize),
     /// Stereo width 0..2 (the insert ramps it across the block, `process_insert`).
     InsWidth(usize),
     TrackVol(usize),
@@ -1854,11 +1866,13 @@ impl Rt {
         let old = m.min + (m.max - m.min) * (st.last_raw as f32 / 127.0);
         st.last_raw = val;
         if !st.picked {
-            // the controller takes over when this step swept across the parameter's value
-            // (a knob sitting below moving further down refuses; only a genuine crossing
-            // engages — a repeated value engages nothing, or a far knob position would
-            // drag the parameter over without ever crossing it)
-            let pass = (d > 0 && old <= st.glide && pos >= st.glide) || (d < 0 && old >= st.glide && pos <= st.glide);
+            // the controller takes over when this step swept across the parameter's value —
+            // in value space, whichever way the hardware travels: an inverted map's range
+            // (min > max, the mappings manager's swap) turns a rising sweep into a falling
+            // value. A knob sitting below moving further down refuses; only a genuine
+            // crossing engages — a repeated value (no step) engages nothing, or a far knob
+            // position would drag the parameter over without ever crossing it
+            let pass = d != 0 && ((old <= st.glide && pos >= st.glide) || (old >= st.glide && pos <= st.glide));
             if !pass {
                 return;
             }
@@ -2028,6 +2042,8 @@ impl Rt {
                         ins.pdc_on = self.playing || self.pat_play.is_some() || self.instant.is_none();
                         if let Some(old) = self.graph.inserts.iter_mut().find(|i| i.id == ins.id) {
                             ins.g_cur = old.g_cur;
+                            // the EQ's filters and crossfade go on where they were (the new settings glide in)
+                            ins.eq.carry(&old.eq);
                             pdc_carried = carry_pdc(ins, old);
                             // a send that stays keeps its level ramp and what is in flight in its delay
                             for s in ins.sends.iter_mut() {
@@ -2057,12 +2073,13 @@ impl Rt {
                     self.trash(Garbage::Timeline(old));
                 }
                 Cmd::Mix(m) => {
-                    for (id, gain, pan, width, on) in m.inserts.iter().copied() {
+                    for (id, gain, pan, width, on, eq) in m.inserts.iter().copied() {
                         if let Some(i) = self.graph.inserts.iter_mut().find(|i| i.id == id) {
                             i.gain = gain;
                             i.pan = pan;
                             i.width = width;
                             i.on = on;
+                            i.eq.set(eq);
                         }
                     }
                     for &(from, to, gain) in &m.sends {
@@ -3477,6 +3494,9 @@ fn process_insert(
     ins.dirty = true;
     if gate == Gate::Run {
         run_chain(ins, n, ctx, watch, taps, shared, keys);
+        // the strip EQ (FL's track EQ): after the effects, before width, pan and fader
+        let InsertRt { eq, l, r, .. } = ins;
+        eq.process(l, r, n, ctx.sample_rate);
     }
     // stereo width: M/S side gain, ramped across the block; exactly 1 is a bit-exact bypass
     if gate == Gate::Run && (ins.width != 1.0 || ins.w_cur != 1.0) {
@@ -3625,6 +3645,8 @@ fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id]) -> Gate {
                 }
             }
         }
+        // the strip EQ runs after the chain and rings on too (its filters most of all)
+        tail = tail.saturating_add(ins.eq.tail_samples());
         if before < tail {
             return Gate::Run;
         }
@@ -3633,6 +3655,7 @@ fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id]) -> Gate {
                 p.park();
             }
         }
+        ins.eq.reset();
         ins.parked = true;
         ins.idle_at = tail.saturating_add(ins.pdc_l.len());
     }
@@ -3989,6 +4012,11 @@ fn write_target(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::Synt
         TargetRt::InsPan(i) => {
             if let Some(ins) = g.inserts.get_mut(i) {
                 ins.pan = v * 2.0 - 1.0;
+            }
+        }
+        TargetRt::InsEq(i, p) => {
+            if let Some(ins) = g.inserts.get_mut(i) {
+                ins.eq.set_param(p, crate::model::StripEq::denorm(p, v));
             }
         }
         TargetRt::InsWidth(i) => {

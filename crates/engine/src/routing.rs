@@ -311,6 +311,7 @@ mod tests {
             fx: vec![],
             sends: sends.iter().map(|&(to, gain)| InsertSend { to, gain }).collect(),
             master,
+            eq: Default::default(),
         }
     }
     fn proj(inserts: Vec<Insert>) -> Project {

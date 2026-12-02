@@ -475,6 +475,7 @@ function MenuBar() {
       { t: 'sep' },
       { t: 'item', label: t('d.midi.mnImport'), glyph: G.midiImport, act: () => void A.midiImport() },
       { t: 'item', label: t('d.midi.mnExport'), glyph: G.midiExport, disabled: !S.project.clips.some(c => c.kind === 'pat' && !c.muted), act: () => void A.midiExport() },
+      { t: 'item', label: t('a.mn.midiMaps'), glyph: G.midiMaps, kbd: 'Ctrl+Alt+M', title: t('a.mn.midiMapsTip'), act: () => setU('midiMaps', true) },
       { t: 'sep' },
       { t: 'item', label: t('a.mn.settings'), glyph: G.settings, act: () => setU('settings', true) },
       ...(win ? [{ t: 'sep' } as MenuItem, { t: 'item', label: t('a.mn.exit'), glyph: G.exit, kbd: 'Alt+F4', act: () => void win.close() } as MenuItem] : []),
