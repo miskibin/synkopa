@@ -122,6 +122,20 @@ function locateRow(target: AutoTarget): void {
   pulseLocate({ ...target });
 }
 
+// ---- the keyboard edit's focus chase (see the effect in the component) ----
+const chase = { cc: 0, which: 'min' as 'min' | 'max', gen: -1 };
+let chaseGen = 0;
+function chaseFocusNow(): void {
+  setTimeout(() => {
+    if (chase.gen <= 0) return;
+    const ae = document.activeElement;
+    if (ae && ae !== document.body) return; // the user moved on deliberately
+    const row = document.querySelector(`[data-mm-row][data-mm-cc="${chase.cc}"]`);
+    const field = row?.querySelectorAll('.numf')[chase.which === 'min' ? 0 : 1] as HTMLElement | undefined;
+    if (field) { field.focus(); chase.gen = -1; } // done: no further revision re-chases
+  }, 0);
+}
+
 // ---- the row's parts ----
 
 /** A small glyph for what the link drives: the effect's own device icon, the channel's
@@ -217,6 +231,15 @@ export function MidiMapsDialog() {
   // the pulse dies with the dialog, by any close route (Esc, ×, the overlay, Ctrl+Alt+M from
   // the app's chain) — a pulse outliving it would keep ringing a control with no list behind it
   effect(() => { if (!U.midiMaps) clearLocate(); });
+  // a keyboard edit's commit rebuilds this very row twice — the optimistic copy, then the
+  // engine's reply — and each rebuild kills the field the focus was handed back to. The
+  // chase puts it back: right after the flush and again on the reply's revision, but only
+  // while the focus fell to the body (a user who moved on deliberately is not dragged back).
+  effect(() => {
+    const rev = S.revision;
+    if (chase.gen > 0) chaseFocusNow();
+    return rev;
+  });
   const ccField = (m: MidiMap, which: 'min' | 'max') => {
     const [pending, setPending] = createSignal<number | null>(null);
     return (
@@ -231,6 +254,12 @@ export function MidiMapsDialog() {
         setPending(null);
         if (mode === 'wheel') { wheelRange(m, which, cc); return; }
         setRange(m, which, cc);
+      }}
+      onKeyboardEnd={() => {
+        chase.cc = m.cc;
+        chase.which = which;
+        chase.gen = ++chaseGen;
+        chaseFocusNow();
       }} />
     );
   };

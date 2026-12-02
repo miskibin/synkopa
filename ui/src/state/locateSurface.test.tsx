@@ -166,10 +166,16 @@ describe('the locate openers\u2019 panel state', () => {
     fireEvent.click(screen.getByRole('button', { name: /Instruments/ })); // the library is up
     settle();
     expect(document.querySelector('.klib')).not.toBeNull();
+    // the channel window is ALREADY open: the opener must leave it open, not toggle it shut
+    const { toggleChannelWindow } = await import('../views/ChannelWindow');
+    toggleChannelWindow(ch.id);
+    const { win } = await import('./winOrder');
+    expect(win()?.id).toBe(ch.id);
     const target = { kind: 'keys' as const, chanId: ch.id, param: 'release' as const };
-    openLocateSurface({ ...target }); // the window "opens", the face comes back
+    openLocateSurface({ ...target }); // the window stays; the face comes back
     pulseLocate({ ...target });
     settle();
+    expect(win()?.id).toBe(ch.id); // the window remained open through the locate
     expect(document.querySelector('.klib')).toBeNull(); // the library gave way to the face
     expect(document.querySelector('.kface')).not.toBeNull();
     expect(document.querySelector('.knob.loc-pulse')).not.toBeNull(); // the release knob rings

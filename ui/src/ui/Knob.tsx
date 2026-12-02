@@ -153,13 +153,17 @@ export function NumField(p: {
   label: string; value: () => number; text: (v: number) => string; drag: (v0: number, dpx: number) => number;
   parse: (s: string) => number | null; apply: (v: number, mode: 'begin' | 'move' | 'end' | 'set' | 'wheel') => void;
   disabled?: () => boolean; title?: string; color?: string; onMenu?: (x: number, y: number) => void; width?: number;
+  /** Enter or Escape ended a keyboard edit (after the focus came back): the owner can chase
+   *  the focus across a list rebuild the commit is about to cause. */
+  onKeyboardEnd?: () => void;
 }): JSX.Element {
   const [edit, setEdit] = createSignal(false);
   let input!: HTMLInputElement;
   let box!: HTMLDivElement;
+  let finished = false;
   // the typed edit: double-click, or Enter / Space on the focused field — the input commits
   // on Enter and blur, cancels on Escape, so the value is reachable without a pointer
-  const begin = () => { setEdit(true); setTimeout(() => { input?.focus(); input?.select(); }, 0); };
+  const begin = () => { setEdit(true); finished = false; setTimeout(() => { input?.focus(); input?.select(); }, 0); };
   const down = (e: PointerEvent) => {
     if (p.disabled?.()) return;
     if (e.button === 2) { e.preventDefault(); e.stopPropagation(); p.onMenu?.(e.clientX, e.clientY); return; }
@@ -181,11 +185,13 @@ export function NumField(p: {
     p.apply(p.drag(p.value(), (d < 0 ? 1 : -1) * (e.shiftKey ? 1 : 5)), 'wheel');
   };
   const done = (ok: boolean, viaKey = false) => {
+    if (finished) return; // the removal blur of a just-finished edit must not commit (or cancel) again
+    finished = true;
     if (ok) { const v = p.parse(input.value); if (v != null && isFinite(v)) p.apply(v, 'set'); }
     setEdit(false);
     // a keyboard edit ends on the keyboard: the field takes the focus back, so the next
     // Enter / arrows reach it instead of tabbing from the top of the page (blur commits as before)
-    if (viaKey) box.focus();
+    if (viaKey) { box.focus(); p.onKeyboardEnd?.(); }
   };
   return (
     <div ref={box} class={['numf', { dis: !!p.disabled?.() }]} title={p.title ?? t('d.ui.num.tip')} style={p.width ? { width: p.width + 'px' } : {}}
