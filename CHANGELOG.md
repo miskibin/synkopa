@@ -25,6 +25,11 @@ shown in the app after an update and is published as the release notes (see
   bar, so the close bars of a strummed chord no longer move together. Drag the lane's top edge
   to make it taller.
 
+### Fixed
+
+- **The root-note knob of a plugin or Music Box window sits in the title bar** with pan and
+  volume. It was a larger knob that hung below the bar.
+
 ## 0.9.45 — 2026-12-02
 
 ### Added
