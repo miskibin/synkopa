@@ -128,6 +128,9 @@ function onKey(e: KeyboardEvent) {
   if (e.key === 'Alt') { e.preventDefault(); if (!U.alt) setU('alt', true); return; }
   // a modal dialog has the keyboard: Tab, Esc and its own keys are its business (ui/modal.ts)
   if (modalOwnsKey(e)) return;
+  // Live's Mapping Browser homage (Ctrl+Alt+M): every CC binding of the project in one
+  // dialog — before the typing guard, so it opens while a text field has focus too
+  if ((e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey && e.code === 'KeyM') { e.preventDefault(); return setU('midiMaps', !U.midiMaps); }
   if (typingIn(e.target as HTMLElement)) return;
   const k = e.key.toLowerCase(), m = e.ctrlKey || e.metaKey;
   if (e.code === 'Space') {
@@ -142,8 +145,6 @@ function onKey(e: KeyboardEvent) {
   if (m && !e.shiftKey && !e.altKey && e.code === 'KeyT') { e.preventDefault(); return setTypingOn(!typingOn()); }
   // FL's "Stop sound" (panic): stop, and cut every tail still ringing
   if (m && !e.shiftKey && !e.altKey && e.code === 'KeyH') { e.preventDefault(); return void (U.playing || U.patPlaying ? A.stop().then(() => A.silence()) : A.silence()); }
-  // Live's Mapping Browser homage (Ctrl+Alt+M): every CC binding of the project in one dialog
-  if (m && e.altKey && !e.shiftKey && e.code === 'KeyM') { e.preventDefault(); return setU('midiMaps', !U.midiMaps); }
   if (typingDown(e, typingTarget)) return;
   if (e.key === 'Escape') {
     if (U.menu) return closeMenu();

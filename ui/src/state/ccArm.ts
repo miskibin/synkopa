@@ -41,7 +41,7 @@ const incarnation = new Map<number, number>();
  * anchor once a project was opened or created after it. A hosted plugin parameter keeps its
  * value out of the project, so it is fetched — the binding stays inert meanwhile, and is
  * re-checked after the fetch. */
-function armBinding(m: MidiMap, projRev: number) {
+export function armBinding(m: MidiMap, projRev: number) {
   const incarnationAtRead = incarnation.get(m.cc) ?? 0;
   const cur = readTarget(S.project, m.target);
   if (cur != null) {

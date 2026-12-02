@@ -154,12 +154,15 @@ export function NumField(p: {
 }): JSX.Element {
   const [edit, setEdit] = createSignal(false);
   let input!: HTMLInputElement;
+  // the typed edit: double-click, or Enter / Space on the focused field — the input commits
+  // on Enter and blur, cancels on Escape, so the value is reachable without a pointer
+  const begin = () => { setEdit(true); setTimeout(() => { input?.focus(); input?.select(); }, 0); };
   const down = (e: PointerEvent) => {
     if (p.disabled?.()) return;
     if (e.button === 2) { e.preventDefault(); e.stopPropagation(); p.onMenu?.(e.clientX, e.clientY); return; }
     if (e.button !== 0 || edit()) return;
     e.preventDefault(); e.stopPropagation();
-    if (dblCheck('nf' + p.label)) { setEdit(true); setTimeout(() => { input?.focus(); input?.select(); }, 0); return; }
+    if (dblCheck('nf' + p.label)) { begin(); return; }
     const v0 = p.value(), sy = e.clientY, sx = e.clientX;
     let started = false;
     track(ev => {
@@ -180,6 +183,8 @@ export function NumField(p: {
   };
   return (
     <div class={['numf', { dis: !!p.disabled?.() }]} title={p.title ?? t('d.ui.num.tip')} style={p.width ? { width: p.width + 'px' } : {}}
+      tabindex={p.disabled?.() ? undefined : 0} aria-label={p.label}
+      onKeyDown={e => { if (edit() || p.disabled?.()) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); begin(); } }}
       onPointerDown={down} onWheel={wheel} onContextMenu={e => e.preventDefault()}>
       <span class="lab">{p.label}</span>
       <Show when={edit()} fallback={<span class="v" style={p.color ? { color: p.color } : {}}>{p.disabled?.() ? '—' : p.text(p.value())}</span>}>

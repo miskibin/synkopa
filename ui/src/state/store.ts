@@ -462,14 +462,15 @@ function applyInPlace(p: Project, op: Op, raw: Project = p) {
     case 'setCcMaps': {
       // a refused binding (over the cap, a reserved CC) is left to the engine's reply; the
       // rest mirrors the op applier: non-finite endpoints read as the default full range,
-      // clamp + swap, one map per CC (last wins), omit when empty
+      // each end clamped with an inverted pair kept (min > max is the manager's swap — a
+      // local copy that un-inverts would flip the row back and poison a queued edit), one
+      // map per CC (last wins), omit when empty
       if (op.maps.length > MAX_CC_MAPS) return;
       const out: MidiMap[] = [];
       for (const m of op.maps) {
         if (!Number.isInteger(m.cc) || m.cc < 0 || m.cc > 127 || RESERVED_CCS.includes(m.cc)) return;
-        let a = Number.isFinite(m.min) ? m.min : 0;
-        let b = Number.isFinite(m.max) ? m.max : 1;
-        if (a > b) [a, b] = [b, a];
+        const a = Number.isFinite(m.min) ? m.min : 0;
+        const b = Number.isFinite(m.max) ? m.max : 1;
         const norm: MidiMap = { ...clone(m), min: Math.min(Math.max(a, 0), 1), max: Math.min(Math.max(b, 0), 1) };
         const at = out.findIndex(x => x.cc === m.cc);
         if (at >= 0) out[at] = norm; else out.push(norm);

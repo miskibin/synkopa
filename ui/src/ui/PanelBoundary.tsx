@@ -147,7 +147,7 @@ function dialogKey(e: KeyboardEvent, close: () => void): void {
   if (savesOrUndoes(e) || e.key === 'Tab') return;
   e.stopPropagation();
 }
-function savesOrUndoes(e: KeyboardEvent): boolean {
+export function savesOrUndoes(e: KeyboardEvent): boolean {
   const k = e.key.toLowerCase();
   return (e.ctrlKey || e.metaKey) && !e.altKey && (k === 's' || k === 'z' || k === 'y');
 }
