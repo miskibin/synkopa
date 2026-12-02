@@ -50,6 +50,12 @@ const KEY_SPAN = 12;
 let rackClip: ChannelClip | null = null;
 
 /** The Channel Rack window (shown while `U.rackWin` is set and the project has a pattern). `docked`: laid out left of the Playlist. */
+/**
+ * The open rack's Alt+↑ / ↓ (move the selected channel a row), for the app's key handler: the
+ * shortcut works while the rack is on screen, not only while the keyboard focus sits inside it.
+ */
+export const rackKeys: { move: ((d: number) => void) | null } = { move: null };
+
 export function ChannelRack(props: { z: number; docked?: boolean }) {
   // a failure of the window itself (its title bar, its body) keeps a frame that moves and closes
   return (
@@ -347,6 +353,8 @@ function Rack(props: { z: number; docked?: boolean }) {
     if (to == null) { say(t(d < 0 ? 'b.rk.moveTop' : 'b.rk.moveBottom', { name: c.name })); return; }
     moveChannelTo(c, to);
   };
+  rackKeys.move = moveChannel;
+  onCleanup(() => { if (rackKeys.move === moveChannel) rackKeys.move = null; });
   const startChannelMove = (c: Channel, e: PointerEvent) => {
     if (e.button !== 0 || !e.isPrimary) return;
     e.preventDefault();

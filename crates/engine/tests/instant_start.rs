@@ -205,3 +205,26 @@ fn a_note_played_while_stopped_is_not_delayed_by_compensation() {
     let step = tail.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
     assert!(step < 0.5, "the stop jumped by {step}");
 }
+
+/// One slow block during a pre-roll (the audio thread preempted, a cold cache) left its cost
+/// estimate at the peak for good: no later pre-roll fitted the callback budget, so every Play
+/// was silent for the whole playback latency and looked dead until the app restarted. Each
+/// pre-roll measures afresh.
+#[test]
+fn a_slow_block_in_one_pre_roll_does_not_hold_the_next_start_back() {
+    let (e, pdc) = engine("stall");
+    clip(&e, 0, 4.0, &burst(), "stall");
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    rt.set_instant_start(Some(0.7));
+    run(&mut rt, BLOCK * 8);
+    for round in 0..3 {
+        // as if a block of the last pre-roll had taken 48 times real time
+        rt.set_pre_roll_cost(1e-3);
+        e.play(4.0);
+        let out = run(&mut rt, pdc / 2);
+        assert_eq!(rt.preroll(), 0, "round {round}: still pre-rolling after half the latency of device time (pdc {pdc})");
+        assert!(onset(&out, 0.3).is_some_and(|i| i < pdc / 2), "round {round}: the start beat was not heard");
+        let _ = e.stop();
+        run(&mut rt, BLOCK * 4);
+    }
+}
