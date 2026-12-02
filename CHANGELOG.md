@@ -13,7 +13,7 @@ shown in the app after an update and is published as the release notes (see
   (10-cent steps, Ctrl for single cents). Synkopa's own instruments play it; a VST3 plugin is
   sent it as the note's tuning, which not every plugin follows.
 - **Stretch handle in the Piano roll**, as in FL Studio. Select notes and drag the double arrow
-  on the ruler: their starts and lengths scale together. It lands on the grid; Alt places it
+  that appears right of them: their starts and lengths scale together. It lands on the grid; Alt places it
   freely.
 
 ### Changed

@@ -279,6 +279,9 @@ test('Piano roll: the stretch handle scales the selected notes in time, on the g
   const after = await notesOf(app, pat.id, ch);
   // held notes get twice as long; a step trigger keeps its cell
   expect(after.map(n => n.len)).toEqual(before.map(n => (n.trig ? n.len : n.len * 2)));
+  // the handle floats in the note grid, right of the selection
+  const area = (await roll.locator('.parea').boundingBox())!;
+  expect(h.y).toBeGreaterThan(area.y);
   // the notes stay selected and the handle follows the new end
   const end = Math.max(...after.map(n => n.step + n.len));
   await expect.poll(async () => Math.round((await handle.boundingBox())!.x - h.x)).toBe((end - to) * PPS);

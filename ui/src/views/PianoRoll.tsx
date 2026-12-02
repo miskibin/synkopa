@@ -64,7 +64,8 @@ const LANE_H = 92, LANE_MIN = 84;
 const GRID_MIN = 140;
 /** A lane press takes the nearest stem within LANE_REACH px and holds it until the pointer has moved LANE_HOLD px sideways; then it draws freehand, taking the stems it passes (within LANE_GRAB px at its ends). */
 const LANE_REACH = 24, LANE_GRAB = 6, LANE_HOLD = 10;
-/** The stretch handle: FL's double arrow. */
+/** The stretch handle: FL's double arrow, this many px right of the selection's end. */
+const STRETCH_GAP = 30;
 const STRETCH_ICON = 'M8 7l-5 5 5 5 M16 7l5 5-5 5 M3 12h18';
 /** Below this much room for the grid and the velocity lane together, the lane hides so the notes keep the space (Alt+wheel still sets velocity). */
 const LANE_SHOW_AT = 300;
@@ -626,11 +627,24 @@ function Roll(props: { z: number; docked?: boolean }) {
     say(at.slice(0, 6).map(x => noteName(keyOf(x.n, ch())) + ' ' + val(x.n)).join(' · ') + (at.length > 6 ? ' …' : '')
       + (at.length > 1 ? ' — ' + t(sel().size ? 'b.pr.laneSelOnly' : 'b.pr.laneAll') : ''));
   };
-  // ---- FL's stretch handle: with notes selected, a handle sits on the ruler at the selection's end;
-  // dragging it scales the selected notes in time (starts and lengths) around the selection's start.
-  const stretchSpan = createMemo(() => { data(); const sl = sel(); return sl.size >= 2 ? notesSpan(notesRaw(), sl) : null; }, { equals: (a, b) => a?.from === b?.from && a?.to === b?.to });
-  /** Where the handle sits on the ruler (px from the grid's left), or null when the selection's end is out of view. */
-  const stretchX = () => { const sp = stretchSpan(); if (!sp) return null; const G = geo(), x = sp.to * G.pps - G.sx; return x < -1 || x > gridW() + 1 ? null : x; };
+  // ---- FL's stretch handle: with notes selected, a double arrow floats in the grid just right of the
+  // selection, level with its middle; dragging it scales the selected notes in time (starts and
+  // lengths) around the selection's start.
+  const stretchSpan = createMemo(() => {
+    data(); const sl = sel(), ns = notesRaw(), sp = sl.size ? notesSpan(ns, sl) : null;
+    if (!sp) return null;
+    let lo = 127, hi = 0;
+    for (const i of sl) { const n = ns[i]; if (n) { const k = keyOf(n, ch()); lo = Math.min(lo, k); hi = Math.max(hi, k); } }
+    return { ...sp, lo, hi };
+  }, { equals: (a, b) => a?.from === b?.from && a?.to === b?.to && a?.lo === b?.lo && a?.hi === b?.hi });
+  /** Where the handle's centre sits in the grid area (px), or null when the selection's end is out of view. Vertically it stays inside the view. */
+  const stretchAt = () => {
+    const sp = stretchSpan(); if (!sp) return null;
+    const G = geo(), x = rollX(G, sp.to) + STRETCH_GAP;
+    if (x < KW + 8 || x > size().w - 8) return null;
+    const y = (rollY(G, sp.hi) + rollY(G, sp.lo) + G.rowH) / 2;
+    return { x, y: clamp(y, 12, Math.max(12, size().h - 12)) };
+  };
   const stretchDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
@@ -1049,15 +1063,15 @@ function Roll(props: { z: number; docked?: boolean }) {
             <canvas ref={rulerCv} title={t('b.pr.rulerTip')} onPointerDown={e => { if (propsFor()) setPropsFor(null); rulerDown(ruler, e); }} onContextMenu={e => e.preventDefault()}
               onPointerMove={e => { if (!e.buttons) rulerCv.style.cursor = rulerCursor(ruler, e); }} />
             <div ref={phRuler} class="pphead" />
-            <Show when={stretchX() != null}>
-              <div class="stretchh" style={{ left: stretchX() + 'px' }} title={t('b.pr.stretchTip')} onPointerDown={stretchDown} onContextMenu={e => e.preventDefault()}><Icon d={STRETCH_ICON} size={12} sw={2.2} /></div>
-            </Show>
           </div>
         </div>
         <div ref={wrap} class="parea">
           <canvas ref={cv} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', 'touch-action': 'none' }}
             onPointerDown={e => rollDown(ctx, ptrOf(e))} onPointerMove={onMove} onPointerLeave={() => { ptr = null; setStampGhost(null); setHoverChord(''); }} onWheel={wheel} onContextMenu={e => e.preventDefault()} />
           <div ref={phead} class="pphead" />
+          <Show when={stretchAt()}>{at => (
+            <div class="stretchh" style={{ left: at().x + 'px', top: at().y + 'px' }} title={t('b.pr.stretchTip')} onPointerDown={stretchDown} onContextMenu={e => e.preventDefault()}><Icon d={STRETCH_ICON} size={16} sw={2.6} /></div>
+          )}</Show>
           <Show when={propsFor()} keyed>{idx => <PropsPop idx={idx} />}</Show>
         </div>
         <ZoomScrollbar orient="v" range={vRange} limits={vLimits} onChange={setV} title={t('b.pr.vbarTip')} />
