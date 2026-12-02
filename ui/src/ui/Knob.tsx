@@ -130,9 +130,9 @@ export function MiniKnob(p: { t: () => number; key: string; title: string; color
 }
 
 /** Segmented choice (catalog `options`): one button per option. */
-export function Segmented(p: { options: string[]; value: () => number; pick: (i: number) => void; title?: string; label?: string; danger?: number; small?: boolean; color?: string; onMenu?: (x: number, y: number) => void }) {
+export function Segmented(p: { options: string[]; value: () => number; pick: (i: number) => void; title?: string; label?: string; danger?: number; small?: boolean; color?: string; onMenu?: (x: number, y: number) => void; locate?: () => boolean }) {
   return (
-    <div class="segp" title={p.title} onContextMenu={e => { e.preventDefault(); p.onMenu?.(e.clientX, e.clientY); }}>
+    <div class={['segp', { 'loc-pulse': !!p.locate?.() }]} title={p.title} onContextMenu={e => { e.preventDefault(); p.onMenu?.(e.clientX, e.clientY); }}>
       <Show when={p.label}><span class="lab">{p.label}</span></Show>
       <div class={['seg2', { small: !!p.small }]}>
         <For each={p.options}>{(o, i) => (

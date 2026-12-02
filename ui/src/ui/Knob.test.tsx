@@ -252,19 +252,23 @@ describe('NumField', () => {
     expect(screen.getByText('1200 Hz')).toBeTruthy();
   });
 
-  it('keyboard: Enter or Space on the focused field opens the typed edit', () => {
+  it('keyboard: Enter or Space on the focused field opens the typed edit', async () => {
     const { apply, el } = field();
     el.focus();
     fireEvent.keyDown(el, { key: 'Enter' });
-    expect(screen.getByRole('textbox')).toBeTruthy();
-    (screen.getByRole('textbox') as HTMLInputElement).value = '9';
-    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    await new Promise(r => setTimeout(r, 5)); // begin()'s focus is delayed: let the input TAKE it
+    expect(document.activeElement).toBe(input); // so the completion keys land in a focused input
+    input.value = '9';
+    fireEvent.keyDown(input, { key: 'Enter' });
     expect(apply).toHaveBeenLastCalledWith(9, 'set');
-    expect(document.activeElement).toBe(el); // the keyboard edit ends back on the field, not on <body>
+    expect(document.activeElement).toBe(el); // the field takes the focus back, not <body>
     el.focus();
     fireEvent.keyDown(el, { key: ' ' });
-    const again = screen.getByRole('textbox');
-    (again as HTMLInputElement).value = '3';
+    const again = screen.getByRole('textbox') as HTMLInputElement;
+    await new Promise(r => setTimeout(r, 5));
+    expect(document.activeElement).toBe(again);
+    again.value = '3';
     fireEvent.keyDown(again, { key: 'Escape' });
     expect(apply).toHaveBeenCalledTimes(1); // the Escape cancelled
     expect(document.activeElement).toBe(el); // a cancelled edit leaves the field focused too

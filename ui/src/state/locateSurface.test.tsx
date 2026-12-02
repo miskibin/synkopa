@@ -150,4 +150,60 @@ describe('the locate openers\u2019 panel state', () => {
     showKeysFace();
     expect(keysView()).toBe('face');
   });
+
+  it('a keys locate with the library open returns to the face and rings the knob', async () => {
+    // the real path (the re-review's demand): the panel IS showing the library when Locate runs
+    const eng = await import('../test/engine');
+    await eng.syncEngine(mock, store, edit);
+    const P = await import('./pattern');
+    if (!P.channels().some(c => c.kind === 'keys')) P.addKeys();
+    await settle();
+    const ch = P.channels().find(c => c.kind === 'keys')!;
+    const { KeysPanel } = await import('../views/KeysPanel');
+    const { render, fireEvent, screen } = await import('@solidjs/testing-library');
+    render(() => <KeysPanel c={ch as never} />);
+    settle();
+    fireEvent.click(screen.getByRole('button', { name: /Instruments/ })); // the library is up
+    settle();
+    expect(document.querySelector('.klib')).not.toBeNull();
+    const target = { kind: 'keys' as const, chanId: ch.id, param: 'release' as const };
+    openLocateSurface({ ...target }); // the window "opens", the face comes back
+    pulseLocate({ ...target });
+    settle();
+    expect(document.querySelector('.klib')).toBeNull(); // the library gave way to the face
+    expect(document.querySelector('.kface')).not.toBeNull();
+    expect(document.querySelector('.knob.loc-pulse')).not.toBeNull(); // the release knob rings
+    clearLocate();
+  });
+
+  it('a synth locate rings the Choice and amount-bar controls, not only knobs', async () => {
+    const eng = await import('../test/engine');
+    await eng.syncEngine(mock, store, edit);
+    store.setS('catalog', await mock.fxCatalog()); // addSynth needs the synth catalog section
+    const P = await import('./pattern');
+    if (!P.channels().some(c => c.kind === 'synth')) P.addSynth(null);
+    await settle();
+    const ch = P.channels().find(c => c.kind === 'synth')!;
+    const { SynthPanel } = await import('../views/SynthPanel');
+    const { render } = await import('@solidjs/testing-library');
+    render(() => <SynthPanel c={ch as never} />);
+    settle();
+    // the matrix amount bar lives on MOD: the opener picks the tab, the pulse rings the bar
+    const amt = { kind: 'synth' as const, chanId: ch.id, param: 'm1_amt' as const };
+    openLocateSurface({ ...amt });
+    pulseLocate({ ...amt });
+    settle();
+    const { synthTab } = await import('../views/SynthPanel');
+    expect(synthTab()).toBe('mod');
+    expect(document.querySelector('.syn-amt.loc-pulse')).not.toBeNull();
+    clearLocate();
+    // a Choice rings too (the sub-octave segmented/select on OSC)
+    const oct = { kind: 'synth' as const, chanId: ch.id, param: 'sub_oct' as const };
+    openLocateSurface({ ...oct });
+    pulseLocate({ ...oct });
+    settle();
+    expect(document.querySelector('.syn .segp.loc-pulse, .syn select.loc-pulse')).not.toBeNull();
+    clearLocate();
+  });
 });
+

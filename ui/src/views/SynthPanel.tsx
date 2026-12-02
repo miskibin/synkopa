@@ -397,12 +397,12 @@ function Choice(props: { ctx: Ctx; id: string; bare?: boolean; select?: boolean;
   return (
     <Show when={d()?.options}>{opts => (
       <Show when={opts().length <= 5 && !props.select} fallback={
-        <select class={['sel syn-sel', { auto: props.ctx.auto(props.id) }]} title={title()} value={String(Math.round(props.ctx.v(props.id)))} onChange={e => props.ctx.set(props.id, +e.currentTarget.value)}
+        <select class={['sel syn-sel', { auto: props.ctx.auto(props.id), 'loc-pulse': locateMatches(props.ctx.target(props.id)) }]} title={title()} value={String(Math.round(props.ctx.v(props.id)))} onChange={e => props.ctx.set(props.id, +e.currentTarget.value)}
           onContextMenu={e => { e.preventDefault(); e.stopPropagation(); props.ctx.menu(props.id, e.clientX, e.clientY); }}>
           <For each={opts()}>{(o, i) => <option value={String(i())}>{tName(o)}</option>}</For>
         </select>}>
         <Segmented small options={opts().map(o => tName(o))} value={() => Math.round(props.ctx.v(props.id))} pick={i => props.ctx.set(props.id, i)} title={title()}
-          onMenu={(x, y) => props.ctx.menu(props.id, x, y)} />
+          onMenu={(x, y) => props.ctx.menu(props.id, x, y)} locate={() => locateMatches(props.ctx.target(props.id))} />
       </Show>
     )}</Show>
   );
@@ -423,7 +423,7 @@ function AmtBar(props: { ctx: Ctx; id: string }) {
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   };
   return (
-    <div class={['syn-amt', { auto: props.ctx.auto(props.id) }]} onPointerDown={down} title={t('b.sp.amtTitle')}
+    <div class={['syn-amt', { auto: props.ctx.auto(props.id), 'loc-pulse': locateMatches(props.ctx.target(props.id)) }]} onPointerDown={down} title={t('b.sp.amtTitle')}
       onContextMenu={e => { e.preventDefault(); e.stopPropagation(); props.ctx.menu(props.id, e.clientX, e.clientY); }}>
       <div class="fill" style={{ left: (v() < 0 ? 50 + v() / 2 : 50) + '%', width: Math.abs(v()) / 2 + '%' }} />
       <span>{(v() > 0 ? '+' : '') + Math.round(v())}%</span>
