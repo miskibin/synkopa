@@ -8,7 +8,7 @@ import { VOL_UNITY, type Automation, type AutoPoint, type Channel, type Clip, ty
 import { boundaries, boundaryXfade, moveBoundary, setBoundaryXfade, takeEnd, toComp, toTimeline, unusedTakes, usedBeats, writeRange } from '../lib/comp';
 import * as CA from '../state/comp';
 import { compById, LANE_H, takeRow, type TakeRow } from '../state/comp';
-import { clampMove, markersAtTransients, moveClips, moveWarp, newClip, newTrack, paintCells, pinWarp, placeClipCopy, removeWarp, resizeClip, resizeClips, sliceAcross, stackPatternClips, stretchClip, stretchClips, sharedSound, TOTAL, warpActive, warpDragBounds, warpedFrom } from '../lib/clipOps';
+import { clampMove, DEFAULT_TRACK_HEIGHT, markersAtTransients, moveClips, moveWarp, newClip, newTrack, paintCells, pinWarp, placeClipCopy, removeWarp, resizeClip, resizeClips, sliceAcross, stackPatternClips, stretchClip, stretchClips, sharedSound, TOTAL, warpActive, warpDragBounds, warpedFrom } from '../lib/clipOps';
 import { be } from '../api/backend';
 import { clamp, fmtPos, volText } from '../lib/format';
 import { EDGE_MAGNET_PX, edgeIndex, magnetEdge, magnetMove, snapFloor, snapRes, snapRound } from '../lib/snap';
@@ -1442,21 +1442,29 @@ export function Playlist() {
       return;
     }
     const all = () => setU('sel', S.project.clips.filter(v => v.kind === c.kind && v.ref === c.ref).map(v => v.id));
+    const rename = {
+      label: tl(isPat ? 'a.pl.renamePat' : 'a.pl.renameAudio'),
+      title: scopeTip(isPat ? 'pat' : 'audio'),
+      act: () => openRename(x, y, src?.name ?? '', v => A.setSrcProp(c, { name: v })),
+    };
+    const splits = [
+      { label: tl('a.pl.splitHere'), act: () => A.sliceAt(c.id, snapAt(p.beat, false)) },
+      { label: tl('a.pl.splitAtHead'), act: () => A.sliceAt(c.id, curBeat()) },
+    ];
     const items: MenuItem[] = [
-      { t: 'title', label: (isPat ? 'Pattern · ' : 'Audio · ') + (src?.name ?? '') },
-      { t: 'item', label: tl(isPat ? 'a.pl.renamePat' : 'a.pl.renameAudio'), title: scopeTip(isPat ? 'pat' : 'audio'), act: () => openRename(x, y, src?.name ?? '', v => A.setSrcProp(c, { name: v })) },
+      { t: 'title', label: (isPat ? 'Pattern · ' : 'Audio · ') + (src?.name ?? ''), rename: isPat ? undefined : rename },
+      ...(isPat ? [{ t: 'item', ...rename } as const] : []),
       { t: 'swatches', current: (src as { color?: string } | undefined)?.color, pick: col => A.setSrcProp(c, { color: col }) },
-      { t: 'sec', label: tl('a.pl.secEdit') },
+      isPat ? { t: 'sec', label: tl('a.pl.secEdit') } : { t: 'sep' },
       { t: 'item', label: c.muted ? tl('a.pl.unmute') : tl('a.pl.mute'), kbd: 'Alt+M', act: A.toggleMuteSel },
       { t: 'item', label: tl('a.pl.duplicate'), kbd: 'Ctrl+B', act: A.duplicate },
       ...(isPat ? [{ t: 'sub', label: tl('a.pl.clipboard'), items: [
         { t: 'item', label: tl('a.pl.copy'), kbd: 'Ctrl+C', act: A.copy },
         { t: 'item', label: tl('a.pl.cut'), kbd: 'Ctrl+X', act: A.cut },
       ] } as MenuItem] : []),
-      { t: 'sub', label: tl('a.pl.split'), items: [
-        { t: 'item', label: tl('a.pl.splitHere'), act: () => A.sliceAt(c.id, snapAt(p.beat, false)) },
-        { t: 'item', label: tl('a.pl.splitAtHead'), act: () => A.sliceAt(c.id, curBeat()) },
-      ] },
+      isPat ? { t: 'sub', label: tl('a.pl.split'), items: splits.map(split => ({ t: 'item', ...split })) }
+        : { t: 'chips', label: tl('a.pl.split'), options: [tl('a.pl.splitChipHere'), tl('a.pl.splitChipHead')],
+            optionLabels: splits.map(split => split.label), active: -1, pick: i => splits[i].act() },
       ...(isPat ? [
         { t: 'sec', label: 'Pattern' } as MenuItem,
         { t: 'item', label: tl('a.pl.editPattern'), kbd: tl('a.pl.dblClick'), act: () => openPattern(c.ref, true) } as MenuItem,
@@ -1464,7 +1472,7 @@ export function Playlist() {
       ] : [
         // the audio clip's own menu holds what is done to the clip from here; its volume, stretch method
         // and editor (double-click) live in the Sample editor
-        { t: 'sec', label: 'Audio' } as MenuItem,
+        { t: 'sep' } as MenuItem,
         ...(c.kind === 'audio' ? [
           ...(c.ref in S.missing ? [{ t: 'item', label: tl('d.miss.menu'), title: S.missing[c.ref], act: () => setU('missingOpen', true) } as MenuItem] : []),
           { t: 'item', label: tl('a.pl.makeUnique'), title: tl('a.pl.makeUniqueAudioTip'), act: () => A.makeUnique(c) } as MenuItem,
@@ -1518,7 +1526,7 @@ export function Playlist() {
           ] } as MenuItem,
         ] : []),
       ]),
-      { t: 'sec', label: tl('a.pl.secMix') },
+      isPat ? { t: 'sec', label: tl('a.pl.secMix') } : { t: 'sep' },
       { t: 'item', label: tl('a.pl.inPlace'), kbd: 'Ctrl+Alt+E', title: tl('a.pl.inPlaceTip'), act: () => void A.exportInPlace(c) },
       ...(S.project.loop ? [{ t: 'item', label: tl('a.pl.inPlaceRange'), title: tl('a.pl.inPlaceRangeTip'), disabled: !A.rangeInPlaceClips().length, act: () => void A.exportRangeInPlace() } as MenuItem] : []),
       { t: 'item', label: tl('a.pl.mixerChannel'), act: () => openRouteMenu(c.track, x, y) },
@@ -1982,13 +1990,14 @@ function routeItems(i: number): MenuItem[] {
   });
 }
 
-function openLaneMenu(x: number, y: number, i: number) {
+function openLaneMenu(x: number, y: number, i: number, suggestedIcon: string | null) {
   const t = S.project.tracks[i];
   openMenu(x, y, [
-    { t: 'title', label: t.name },
-    { t: 'item', label: tl('a.pl.rename'), act: () => openRename(x, y, t.name, v => A.setTrack(i, { name: v }, tl('a.pl.trackName'))) },
+    { t: 'title', label: t.name, rename: {
+      label: tl('a.pl.renameTrack'), act: () => openRename(x, y, t.name, v => A.setTrack(i, { name: v }, tl('a.pl.trackName'))),
+    } },
     { t: 'swatches', current: t.color, pick: col => A.setTrack(i, { color: col }, tl('a.pl.trackColor')) },
-    { t: 'icons', current: t.icon, color: t.color, pick: id => A.setTrack(i, { icon: id }, tl('a.pl.trackIcon')) },
+    { t: 'icons', current: t.icon, suggested: suggestedIcon, color: t.color, pick: id => A.setTrack(i, { icon: id }, tl('a.pl.trackIcon')) },
     { t: 'sep' },
     { t: 'item', label: t.muted ? tl('a.pl.unmute') : tl('a.pl.mute'), act: () => A.toggleTrackMute(i) },
     { t: 'item', label: t.solo ? tl('a.pl.soloOff') : 'Solo', act: () => A.toggleTrackSolo(i) },
@@ -1999,7 +2008,9 @@ function openLaneMenu(x: number, y: number, i: number) {
       { t: 'item', label: U.takesOpen[t.id] ? tl('a.pl.hideTakes') : tl('a.pl.showTakes'), kbd: CA.takesLabel(CA.activeComp(i)!.comp.takes.length), act: () => CA.toggleTakes(i) } as MenuItem,
       { t: 'item', label: tl('a.pl.flattenComp'), title: tl('a.pl.flattenTip'), act: () => CA.flatten(CA.activeComp(i)!.clip.id) } as MenuItem,
     ] : []),
-    { t: 'item', label: tl('a.pl.heightDefault'), act: () => A.setTrack(i, { h: 56 }, tl('a.pl.height')) },
+    ...(t.h !== DEFAULT_TRACK_HEIGHT ? [{
+      t: 'item', label: tl('a.pl.heightDefault'), act: () => A.setTrack(i, { h: DEFAULT_TRACK_HEIGHT }, tl('a.pl.height')),
+    } as const] : []),
     { t: 'sep' },
     { t: 'item', label: tl('a.pl.moveUp'), disabled: i === 0, act: () => A.moveTrack(i, -1) },
     { t: 'item', label: tl('a.pl.moveDown'), disabled: i >= S.project.tracks.length - 1, act: () => A.moveTrack(i, 1) },
@@ -2019,7 +2030,7 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null }) {
   const audible = () => !t().muted && (!anyTrackSolo() || t().solo);
   const routeIdx = () => S.project.inserts.findIndex(m => m.id === t().insert);
   const down = (e: PointerEvent) => {
-    if (e.button === 2) { e.preventDefault(); return openLaneMenu(e.clientX, e.clientY, props.i); }
+    if (e.button === 2) { e.preventDefault(); return openLaneMenu(e.clientX, e.clientY, props.i, icon()); }
     if (e.button === 0) { A.selectInsert(t().insert); laneDragStart?.(e, props.i); }
   };
   const resize = (e: PointerEvent) => {

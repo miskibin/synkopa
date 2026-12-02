@@ -3,6 +3,7 @@ import { STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, VOL_UNITY, WARP_MAX, WARP_SPACIN
 import { clamp } from './format';
 
 export const TOTAL = TOTAL_BEATS;
+export const DEFAULT_TRACK_HEIGHT = 56;
 
 /** A new playlist clip of `kind` with the house defaults; audio callers spread `sharedSound` over it. */
 export function newClip(id: Id, track: number, start: number, len: number, kind: Clip['kind'], ref: Id): Clip {
@@ -233,7 +234,7 @@ export function resizeClips(clips: Clip[], edge: 'l' | 'r', delta: number, minL:
 }
 
 export function newTrack(id: number, n: number): Track {
-  return { id, name: 'Track ' + (n + 1), color: '#8b93a1', muted: false, solo: false, arm: false, vol: VOL_UNITY, h: 56, insert: 0 };
+  return { id, name: 'Track ' + (n + 1), color: '#8b93a1', muted: false, solo: false, arm: false, vol: VOL_UNITY, h: DEFAULT_TRACK_HEIGHT, insert: 0 };
 }
 
 /**

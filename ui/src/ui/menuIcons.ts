@@ -76,6 +76,7 @@ const RULES: [RegExp, IconDefinition][] = [
 const cache = new Map<string, MenuGlyph | null>();
 /** The mark of a toggle item that is on. */
 export const CHECK_GLYPH: MenuGlyph = g(faCheck);
+export const RENAME_GLYPH: MenuGlyph = g(faPen);
 export function menuGlyph(label: string): MenuGlyph | null {
   let v = cache.get(label);
   if (v === undefined) {

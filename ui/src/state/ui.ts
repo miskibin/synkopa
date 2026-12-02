@@ -29,7 +29,7 @@ export interface MusicWin { clipId?: Id; fxId?: Id }
 export interface PatWin { x: number; y: number; w: number; h: number; z: number }
 
 export type MenuItem =
-  | { t: 'title'; label: string }
+  | { t: 'title'; label: string; detail?: string; rename?: { label: string; title?: string; act: () => void } }
   | { t: 'sep' }
   /** Small section heading inside a menu. */
   | { t: 'sec'; label: string }
@@ -45,11 +45,11 @@ export type MenuItem =
       checked?: boolean }
   | { t: 'swatches'; current?: string; pick: (c: string) => void }
   /** Row of instrument icons; picking the current one clears it. */
-  | { t: 'icons'; current?: string | null; color?: string; pick: (id: string | null) => void }
+  | { t: 'icons'; current?: string | null; suggested?: string | null; color?: string; pick: (id: string | null) => void }
   | { t: 'gain'; clipId: Id }
   | { t: 'rename'; value: string; done: (v: string) => void }
   /** A row of small toggle buttons (one click picks, menu stays coherent with the current value). */
-  | { t: 'chips'; label?: string; options: string[]; active: number; pick: (i: number) => void; disabled?: boolean; close?: boolean };
+  | { t: 'chips'; label?: string; options: string[]; optionLabels?: string[]; active: number; pick: (i: number) => void; disabled?: boolean; close?: boolean };
 
 export interface Menu { x: number; y: number; items: MenuItem[] }
 

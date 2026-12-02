@@ -100,25 +100,34 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
   // Fill and Shift work inside the channel's loop cell when it has one (anything past the
   // loop would be stored but never play); without a loop the span is the whole pattern
   const span = channelStepsOf(pt, c.id);
+  const fills = [
+    { step: 2, label: t('b.pe.fill2') },
+    { step: 4, label: t('b.pe.fill4') },
+    { step: 8, label: t('b.pe.fill8') },
+  ];
   const edit = (notes: Note[], label: string) => commit([putNotes(pt, notes)], label);
   openMenu(x, y, [
-    { t: 'title', label: c.name + ' · ' + chanKindLabel(c) },
+    { t: 'title', label: c.name, detail: chanKindLabel(c), rename: {
+      label: t('b.pe.renameChannel'), act: () => openRename(x, y, c.name, v => setChannel(c, { name: v }, t('b.pe.chName'))),
+    } },
     { t: 'item', label: 'Piano roll', kbd: 'F7', act: () => openRoll(c.id) },
     { t: 'sub', label: t('b.pe.replace'), items: instrumentItems(p => replaceChannel(c, p), f => void replaceWithFile(c, f)) },
     ...clipboardItems,
     { t: 'item', label: t('d.midi.mnImportCh'), title: t('d.midi.mnImportChTip'), act: () => void midiImport({ into: { pattern: pt.id, ch: c.id } }) },
     { t: 'sep' },
-    { t: 'item', label: t('b.pe.fill2'), act: () => edit(fillEvery(pt.notes, c.id, span, 2), t('b.pe.fill')) },
-    { t: 'item', label: t('b.pe.fill4'), act: () => edit(fillEvery(pt.notes, c.id, span, 4), t('b.pe.fill')) },
-    { t: 'item', label: t('b.pe.fill8'), act: () => edit(fillEvery(pt.notes, c.id, span, 8), t('b.pe.fill')) },
+    { t: 'chips', label: t('b.pe.fillEvery'), options: fills.map(({ step }) => String(step)), active: -1,
+      optionLabels: fills.map(({ label }) => label),
+      pick: i => edit(fillEvery(pt.notes, c.id, span, fills[i].step), t('b.pe.fill')) },
     { t: 'item', label: t('b.pe.shiftL'), kbd: 'Shift+Ctrl+←', act: () => edit(rotate(pt.notes, c.id, span, -1), t('b.pe.shiftSteps')) },
     { t: 'item', label: t('b.pe.shiftR'), kbd: 'Shift+Ctrl+→', act: () => edit(rotate(pt.notes, c.id, span, 1), t('b.pe.shiftSteps')) },
     { t: 'sub', label: t('b.rk.loop'), items: loopItems(pt, c) },
-    { t: 'item', label: t('b.rk.loopBurn'), title: t('b.rk.loopBurnTip'), disabled: !loopStepsOf(pt, c.id), act: () => { commit([putBurnLoop(pt, c.id)], t('b.rk.loopBurn')); say(t('b.rk.loopBurnSaid', { name: c.name })); } },
+    ...(loopStepsOf(pt, c.id) ? [{
+      t: 'item', label: t('b.rk.loopBurn'), title: t('b.rk.loopBurnTip'),
+      act: () => { commit([putBurnLoop(pt, c.id)], t('b.rk.loopBurn')); say(t('b.rk.loopBurnSaid', { name: c.name })); },
+    } as const] : []),
     { t: 'item', label: t('b.pe.clear'), disabled: !pt.notes.some(n => n.ch === c.id), act: () => edit(clearChannel(pt.notes, c.id), t('b.pe.clearCh')) },
     { t: 'sep' },
     { t: 'item', label: t('b.pe.preview'), kbd: t('b.pe.ctrlClick'), act: () => audition(c.id, undefined, 0.8, true) },
-    { t: 'item', label: t('b.pe.rename'), act: () => openRename(x, y, c.name, v => v.trim() && setChannel(c, { name: v.trim() }, t('b.pe.chName'))) },
     { t: 'sub', label: t('b.rk.groupMenu'), items: groupItems(c, x, y) },
     { t: 'swatches', current: c.color, pick: col => setChannel(c, { color: col }, t('b.pe.chColor')) },
     { t: 'item', label: t('b.pe.clone'), act: () => cloneChannel(c) },
