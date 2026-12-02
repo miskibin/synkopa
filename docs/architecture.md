@@ -684,6 +684,21 @@ Channel Rack's "+" and "Replace" menus list the scanned instruments (`plugin_sca
   track, or the channel's insert), scaled by the channel's gain and pan like the synth's;
   non-finite samples are dropped. It runs every block, even silent (a plugin may sound by
   itself), so its CPU cost is constant; there is no smart-disable yet.
+* **Parameters.** An automation or a learned MIDI controller addresses one with
+  `{kind:"pluginInst", chanId, paramId}` (`AutoTarget::PluginInst`; `paramId` and the
+  normalized 0..1 value as for an effect's `plugin` target, ids from `plugin_params` with the
+  channel id). `apply` refuses one the live instance does not list (`INVALID_TARGET:`). The
+  graph build resolves it to `TargetRt::PluginInstParam`; the audio thread writes it through
+  the same `write_target` seam as every target, into `Instrument::set_plugin_param` (VST3: the
+  lock-free parameter mailbox, drained into the next block's input parameter changes), so
+  envelopes land per block on the live instance and on a render's offline one alike. A
+  controller sends it only when its glide moves, and a generic-slider edit
+  (`plugin_param_manual`, by the channel id) releases the pickup, as for effects. The target
+  names the plugin in the channel by parameter id, so `putChannel` with another plugin class
+  (format + class id; a new state or a moved file keeps them) and `removeChannel` drop its
+  automations, their clips and its MIDI bindings (`ops::drop_plugin_inst_targets`, mirrored
+  in `applyOps.ts`); undo brings them back. In the UI the automation lands beside the first
+  track playing the channel (`homeTrack`).
 * **VST3 host** (`wave_vst3::instantiate_instrument`). The main output bus is asked for stereo
   (a mono output is copied to both sides), extra outputs are discarded, audio inputs
   (side-chains) read silence, event input bus 0 is activated. Notes go into a preallocated

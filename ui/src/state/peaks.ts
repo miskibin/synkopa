@@ -177,6 +177,10 @@ function keepTile(key: string, v: Float32Array | 'loading' | Failed) {
   }
 }
 
+/** Per tile key, the sequence number of its request in flight (see `getTile`). */
+const tileAsked = new Map<string, number>();
+let tileSeq = 0;
+
 /** Tile `i` of a source at `level`, or null while it loads (asked for here, at most
  *  `MAX_TILE_REQUESTS` at once; a failure is asked again after a pause, a few times). */
 export function getTile(id: Id, norm: boolean, rev: boolean, level: number, i: number): Float32Array | null {
@@ -185,13 +189,18 @@ export function getTile(id: Id, norm: boolean, rev: boolean, level: number, i: n
   if (v instanceof Float32Array) { keepTile(key, v); return v; }
   if (v === 'loading' || tileRequests >= MAX_TILE_REQUESTS) return null;
   if (v && (v.fails >= RETRY_ATTEMPTS || Date.now() < v.retryAt)) return null;
-  const fails = v ? v.fails : 0, ep = epoch;
+  const fails = v ? v.fails : 0, ep = epoch, seq = ++tileSeq;
   keepTile(key, 'loading');
+  tileAsked.set(key, seq);
   tileRequests++;
+  // only the latest request of a key may land: a reply to one asked before a relink dropped
+  // the source's tiles would otherwise store the old file's detail over the new request
+  const current = () => ep === epoch && tiles.get(key) === 'loading' && tileAsked.get(key) === seq;
   be().sourceWaveTile(id, norm, rev, level, i)
-    .then(t => { if (ep === epoch && tiles.get(key) === 'loading') { keepTile(key, t); setVersion(x => x + 1); } })
+    .then(t => { if (current()) { tileAsked.delete(key); keepTile(key, t); setVersion(x => x + 1); } })
     .catch(e => {
-      if (ep !== epoch || tiles.get(key) !== 'loading') return;
+      if (!current()) return;
+      tileAsked.delete(key);
       console.warn('[wave] source_wave_tile', id, e);
       keepTile(key, { fails: fails + 1, retryAt: Date.now() + retryDelay(fails + 1) }); // the overview stays
       setVersion(x => x + 1); // a slot is free: tiles skipped while all were busy are asked now
@@ -200,10 +209,10 @@ export function getTile(id: Id, norm: boolean, rev: boolean, level: number, i: n
   return null;
 }
 
-function clearTiles() { tiles.clear(); tileBytes = 0; tileRequests = 0; }
+function clearTiles() { tiles.clear(); tileAsked.clear(); tileBytes = 0; tileRequests = 0; }
 function dropTiles(id: Id) {
   const p = id + '|';
-  for (const [k, v] of tiles) if (k.startsWith(p)) { if (v instanceof Float32Array) tileBytes -= v.byteLength; tiles.delete(k); }
+  for (const [k, v] of tiles) if (k.startsWith(p)) { if (v instanceof Float32Array) tileBytes -= v.byteLength; tiles.delete(k); tileAsked.delete(k); }
 }
 
 /** Bytes of detail tiles held now (tests). */

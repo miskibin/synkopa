@@ -7,7 +7,7 @@ import { t as tl } from '../lib/i18n';
 import { createMemo, createRoot } from 'solid-js';
 import { createSignal } from '../lib/reactive';
 import type { AutoPoint, AutoTarget, Automation, Id, Op } from '../api/types';
-import { automationSpans, autoValueText, createAutomationOps, denormalize, normalize, parseAutoValue, readTarget, spansValue, targetKey, targetLabel, trackForAutomation, writeTargetOps } from '../lib/automation';
+import { automationSpans, isPluginTarget, autoValueText, createAutomationOps, denormalize, normalize, parseAutoValue, readTarget, spansValue, targetKey, targetLabel, trackForAutomation, writeTargetOps } from '../lib/automation';
 import { fmtPos } from '../lib/format';
 import { newClip } from '../lib/clipOps';
 import { addFrameTask } from '../ui/frameLoop';
@@ -125,7 +125,7 @@ export function paramMenu(x: number, y: number, target: AutoTarget, reset: (() =
     // MIDI learn (FL's "Link to controller"): bind the next controller this parameter. Not
     // an audio clip's gain or pan: the knob edits every clip of the sample, a binding would
     // drive one clip (a binding a file already holds can still be removed)
-    ...(clipTarget ? [] : [{ t: 'item' as const, label: tl('a.au.learnCc'), title: tl('a.au.learnCcTip'), act: () => armCcLearn(target, label, target.kind === 'plugin' ? opts?.current : undefined) }]),
+    ...(clipTarget ? [] : [{ t: 'item' as const, label: tl('a.au.learnCc'), title: tl('a.au.learnCcTip'), act: () => armCcLearn(target, label, isPluginTarget(target) ? opts?.current : undefined) }]),
     ...(map ? [
       { t: 'sec' as const, label: tl('a.au.ccTag', { cc: map.cc }) },
       { t: 'item' as const, label: tl('a.au.ccRemove'), act: () => removeCcMap(target, label) },

@@ -3,7 +3,7 @@ import { tempoClipChanges } from './tempoFollow';
 // Parity with the engine is enforced by fixtures, not by discipline: ops.json
 // (`crates/engine/tests/ui_ops_fixture.rs`) pins both the resulting projects and the exact
 // error strings, and opsParity.test.ts / mockParity.test.ts fail when this port drifts.
-import { CLIP_PITCH, MAX_BANDS, MAX_CC_MAPS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, WARP_MAX, WARP_SPACING, type Clip, type ClipTune, type Fx, type Id, type MidiMap, type Op, type Project } from '../api/types';
+import { CLIP_PITCH, MAX_BANDS, MAX_CC_MAPS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, WARP_MAX, WARP_SPACING, type Clip, type ClipTune, type AutoTarget, type Fx, type Id, type MidiMap, type Op, type Project } from '../api/types';
 import { applyCompOp } from './comp';
 import { forgetInsert, keyError, routingError } from './routing';
 import { applyNotebookOp } from './notebook';
@@ -173,9 +173,18 @@ export function applyOp(p: Project, op: Op): void {
       m.fx.splice(Math.min(op.to, m.fx.length), 0, f);
       return;
     }
-    case 'putPattern': case 'putChannel': case 'removeChannel':
+    case 'putPattern': case 'putChannel': case 'removeChannel': {
+      // ops.rs `drop_plugin_inst_targets`: a channel that leaves, or now hosts another plugin,
+      // takes the automations and MIDI bindings of its plugin's parameters with it
+      const id = op.op === 'putChannel' ? op.channel.id : op.op === 'removeChannel' ? op.id : null;
+      const old = id == null ? undefined : (p.channels ?? []).find(c => c.id === id);
+      const now = op.op === 'putChannel' ? op.channel : null;
+      const drop = old?.kind === 'plugin' && (op.op === 'removeChannel'
+        || !(now?.kind === 'plugin' && now.plugin.format === old.plugin.format && now.plugin.cid === old.plugin.cid));
       try { applyPatternOp(p, op, true); } catch (e) { throw new OpError((e as PatternOpError).message); }
+      if (drop && id != null) dropPluginInstTargets(p, id);
       return;
+    }
     case 'putSource': {
       const s = p.sources.find(x => x.id === op.source.id);
       if (!s) throw new OpError(`no source with id ${op.source.id}`);
@@ -344,6 +353,21 @@ export function applyOp(p: Project, op: Op): void {
       p.automations = (p.automations ?? []).filter(a => a.id !== op.id);
       p.clips = p.clips.filter(c => !(c.kind === 'auto' && c.ref === op.id));
       return;
+  }
+}
+
+/** Removes the automations (with their clips) and MIDI bindings of channel `chan`'s plugin
+ * instrument parameters (ops.rs `drop_plugin_inst_targets`). */
+function dropPluginInstTargets(p: Project, chan: Id) {
+  const hit = (t: AutoTarget) => t.kind === 'pluginInst' && t.chanId === chan;
+  const gone = new Set((p.automations ?? []).filter(a => hit(a.target)).map(a => a.id));
+  if (gone.size) {
+    p.automations = (p.automations ?? []).filter(a => !gone.has(a.id));
+    p.clips = p.clips.filter(c => !(c.kind === 'auto' && gone.has(c.ref)));
+  }
+  if (p.ccMaps?.some(m => hit(m.target))) {
+    const left = p.ccMaps.filter(m => !hit(m.target));
+    if (left.length) p.ccMaps = left; else delete p.ccMaps;
   }
 }
 

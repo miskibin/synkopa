@@ -128,6 +128,15 @@
             <figcaption>As the playhead crosses the rising clip, the Cutoff readout climbs. The video is silent.</figcaption>
           </figure>
           <p>Any knob, fader or slider works the same way: right-click it and choose <strong>Automate on the playlist</strong>.</p>
+          <h3 id="plugin-instruments">Automate a plugin instrument (Serum, Vital…)</h3>
+          <p>A VST3 instrument in the Channel Rack is automated from its parameter list, as a plugin effect is:</p>
+          <ol>
+            <li>Click the channel's name to open the plugin, then click the gear in its window's header to show Synkopa's parameter list.</li>
+            <li>Type part of the parameter's name (<em>cutoff</em>, <em>macro</em>, <em>wt pos</em>) in the search box.</li>
+            <li>Right-click the parameter's row and choose <strong>Automate on the playlist</strong>.<span class="result">An automation clip named after the channel and the parameter ("Serum · Filter Cutoff") appears on the lane right below the track that plays the channel, starting at the parameter's current value. A ● in the row shows the parameter is automated.</span></li>
+          </ol>
+          <p>The clip drives the plugin while the song plays and in every export. The plugin's own window follows the parameter as the clip moves it. With the <strong>Automation</strong> record filter on, dragging the row's slider while playing records the move. Dragging it without recording takes over from the clip, as on any other control: <strong>Re-enable automation</strong> in the row's menu hands control back.</p>
+          <p>The automation belongs to the plugin in that channel. If you replace the channel's plugin with another one, or delete the channel, its parameter automations and their clips are removed with it (<strong>Edit → Undo</strong> brings them back). A new preset or state of the same plugin keeps them.</p>
         </section>
 
         <section>

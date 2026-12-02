@@ -255,3 +255,49 @@ pub fn track(id: Id, name: &str, insert: Id) -> Track {
 pub fn take(id: Id, name: &str, source: Id, start: f64, len: f64) -> Take {
     Take { id, name: name.into(), source, start, len, offset: 0.0, color: None }
 }
+
+/// The mock's installed Serum (`mock.ts` `mockVst3`: the class id is a hash of the name).
+pub const SERUM_CID: &str = "0000000000000000000000008edc1637";
+
+/// A Serum channel (id 60), as the Channel Rack's "+" adds it.
+pub fn serum_channel() -> Channel {
+    Channel::new(
+        60,
+        "Serum",
+        "#9b7cf8",
+        ChannelSrc::Plugin {
+            plugin: PluginRef {
+                format: PluginRef::VST3.into(),
+                path: "C:\\Program Files\\Common Files\\VST3\\Serum.vst3".into(),
+                cid: SERUM_CID.into(),
+                name: "Serum".into(),
+                vendor: "Xfer Records".into(),
+                state: None,
+            },
+        },
+    )
+}
+
+/// `base()` with a Serum channel whose parameter 3 an automation (61, played by clip 62 on
+/// track 1) drives and whose parameter 5 a MIDI binding (63, CC 21) moves.
+pub fn serum() -> Project {
+    let mut p = base();
+    p.channels.push(serum_channel());
+    p.automations.push(Automation {
+        id: 61,
+        name: "Serum · Drive".into(),
+        color: "#e0a44a".into(),
+        target: AutoTarget::PluginInst { chan_id: 60, param_id: 3 },
+        points: vec![AutoPoint::at(0.0, 0.2), AutoPoint::at(8.0, 0.9)],
+    });
+    p.clips.push(clip(62, 1, 0.0, 8.0, ClipKind::Auto, 61));
+    p.cc_maps.push(MidiMap {
+        id: 63,
+        cc: 21,
+        target: AutoTarget::PluginInst { chan_id: 60, param_id: 5 },
+        min: 0.0,
+        max: 1.0,
+        enabled: true,
+    });
+    p
+}

@@ -913,8 +913,8 @@ const paramTitle = (p: PluginParam) =>
 
 /**
  * A hosted plugin's controls in Synkopa's window: the button for its own window and the generic parameter list
- * (every format). `id` is the effect's id, or with `instrument` a plugin-instrument channel's (its parameters cannot
- * be automated yet, and a plugin that did not load leaves the channel silent rather than passing audio through).
+ * (every format). `id` is the effect's id, or with `instrument` a plugin-instrument channel's (its parameters are
+ * automated as `pluginInst` targets, and a plugin that did not load leaves the channel silent rather than passing audio through).
  */
 export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boolean }) {
   const [params, setParams] = createSignal<PluginParam[]>([]);
@@ -992,7 +992,7 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
         <For each={shown()} keyed={p => p.id} fallback={<span class="note">{t('c.fx.noParams')}</span>}>
           {p => {
             const id = untrack(() => p().id); // the row's key: the same for the row's whole life
-            const target: AutoTarget = { kind: 'plugin', fxId: props.id, paramId: id };
+            const target: AutoTarget = props.instrument ? { kind: 'pluginInst', chanId: props.id, paramId: id } : { kind: 'plugin', fxId: props.id, paramId: id };
             let cap: Tweak | null = null;
             const done = () => { cap?.end(); cap = null; held.delete(id); };
             // a row removed mid-drag (the search narrowed, the plugin reloaded) loses its
@@ -1000,8 +1000,7 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
             onCleanup(done);
             return (
               <div class="vparam" onContextMenu={e => { e.preventDefault(); e.stopPropagation();
-                if (!props.instrument) paramMenu(e.clientX, e.clientY, target, () => set(id, p().def), undefined, { current: p().value, paramLabel: p().name });
-                else controlMenu(e.clientX, e.clientY, p().name, () => set(id, p().def), t('c.fx.instNoAuto'));
+                paramMenu(e.clientX, e.clientY, target, () => set(id, p().def), undefined, { current: p().value, paramLabel: p().name });
               }}>
                 <span class="ell" style={{ font: '12px var(--sans)', color: 'var(--fg)' }} title={paramTitle(p())}>{p().name}</span>
                 <Show when={p().options?.length} fallback={
@@ -1017,8 +1016,8 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
                       onDblClick={() => set(id, p().def)} aria-label={p().name}
                       onPointerDown={e => {
                         if (e.altKey && e.button === 0) { e.preventDefault(); set(id, p().def); }
-                        else if (!props.instrument && captureArmed()) cap = autoTweak(target, p().name, () => null, { current: p().value, paramLabel: p().name });
-                        else if (e.button === 0 && !props.instrument) noteManualTweak(target); // the tweak wins over the envelope (Ableton's override)
+                        else if (captureArmed()) cap = autoTweak(target, p().name, () => null, { current: p().value, paramLabel: p().name });
+                        else if (e.button === 0) noteManualTweak(target); // the tweak wins over the envelope (Ableton's override)
                       }}
                       onPointerUp={done} onPointerCancel={done} />
                   }>
@@ -1030,8 +1029,8 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
                     <For each={p().options} keyed={false}>{(o, oi) => <option value={String(oi)}>{o().label}</option>}</For>
                   </select>
                 </Show>
-                <span class="mono ell" style={{ 'font-size': '10px', color: 'var(--fg2)', 'text-align': 'right' }} title={!props.instrument && isAutomated(target) ? t('d.ui.knob.auto') : p().display}>
-                  <Show when={!props.instrument && isAutomated(target)}>● </Show>{p().display}
+                <span class="mono ell" style={{ 'font-size': '10px', color: 'var(--fg2)', 'text-align': 'right' }} title={isAutomated(target) ? t('d.ui.knob.auto') : p().display}>
+                  <Show when={isAutomated(target)}>● </Show>{p().display}
                 </span>
               </div>
             );
