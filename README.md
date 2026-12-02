@@ -78,7 +78,7 @@ Download installers and packages from the [latest release](https://github.com/mi
 | --- | --- | --- | --- |
 | **Windows** | Installer (`-setup.exe`) | WASAPI, ASIO; VST3 instruments & effects | Bundled Grand Piano; associates `.synkopa` files in Explorer |
 | **Linux** | `.deb`, `.rpm`, `.AppImage` | ALSA, JACK (incl. PipeWire JACK); VST3 instruments & effects, LV2 effects | `.deb`/`.rpm` pull `liblilv` for LV2; AppImage uses system `liblilv` if installed |
-| **macOS** | `.dmg` (Apple Silicon, macOS 13.4+) | Core Audio; built-in instruments & effects | Not notarized yet (first launch: System Settings → Privacy & Security → **Open Anyway**); no VST3 hosting or Intel build yet |
+| **macOS** | `.dmg` (Apple Silicon, macOS 13.4+) | Core Audio; Apple Silicon VST3 instruments & effects | Not notarized yet (first launch: System Settings → Privacy & Security → **Open Anyway**); native plugin editors and Intel builds are unavailable |
 
 **Windows ASIO note:** If a Focusrite USB interface is disconnected, use **Switch to WASAPI** in the audio notification or Settings → Audio to resume playback through the default output, then switch back to ASIO when reconnected. With Focusrite USB ASIO installed, Synkopa waits for Windows to detect the interface before probing ASIO drivers.
 
@@ -130,7 +130,7 @@ Synkopa borrows FL Studio's workflow, so that is the primary comparison. FL Stud
 | Vocal pitch editing | Included (pitch editor, live tune, Tune to Reference, Auto Vocal) | NewTone and Pitcher in Signature ($269) or higher |
 | Stems & chord detection | Included offline (HTDemucs stems, ChordMini chords → piano roll) | Stem separation in Producer or higher; chord detection panel since FL Studio 2026 |
 | Built-in instruments & effects | Wavetable synth, 11 sampled instruments, sampler, 21 effects | More than a hundred across editions |
-| Third-party plugins | VST3 instruments & effects (Win/Linux); LV2 effects (Linux) | VST/VST3/AU/CLAP and native formats |
+| Third-party plugins | VST3 instruments & effects (Win/macOS/Linux); LV2 effects (Linux) | VST/VST3/AU/CLAP and native formats |
 | Automation & AI agents | Local CLI (`synkopa`) edits the open project and measures renders; the same commands as MCP tools (`synkopa mcp`) | Python scripting (MIDI controllers, piano roll); Gopher, an in-app assistant (experimental); the command line only renders |
 | Maturity | Version 0.9, active development; expect rough edges | Since 1998, huge community, tutorials, sample packs |
 
@@ -154,7 +154,7 @@ Synkopa borrows FL Studio's workflow, so that is the primary comparison. FL Stud
 | **Mixing (24 effects)** | 24-band dynamic EQ, compressor, FET compressor, gate, resonant filter, [saturator](docs/saturator.md), delay, [reverb, limiter](docs/reverb-limiter-v2.md), de-esser, denoiser, pitch correction, voice, vocal rider, halftime, warp, chorus, phaser, stereo imager with bass mono, OTT-style multiband, [Patina](docs/patina.md) lo-fi character (vinyl and tape noise, wobble, drive, bit crushing, tape wear), [Bloom](docs/bloom.md) (a granular cloud, key-tuned resonators and a pitch-shifting shimmer that turn recorded chords into pads, drones, bells and patterns), a Master that listens to the whole song and masters it to a loudness target, loudness analyzer (LUFS, true peak); sidechain routing (`Sidechain to →` with ghost-kick option); saved mixer FX chains; dockable/floating/maximizable mixer (`F9`) with peak and RMS meters; insert-to-insert routing and plugin delay compensation |
 | **Recording & vocals** | Loop recording with takes and comping, measured latency compensation, live monitoring; note-level pitch editor, live pitch correction, Tune to Reference, vocal rider, one-command Auto Vocal |
 | **Offline audio tools** | Local stem separation (HTDemucs, 90 MB MIT) extracting stems onto tracks below the clip; local chord detection (ChordMini, 17 MB MIT) sending voiced chords straight to a piano roll pattern |
-| **Plugins & audio I/O** | VST3 instruments and effects (Windows & Linux); LV2 effects (Linux); native plugin editor windows on Windows and Linux where supported, otherwise Synkopa's parameter UI; out-of-process plugin scanning; WASAPI and ASIO (Windows), ALSA and JACK / PipeWire JACK (Linux), Core Audio (macOS) |
+| **Plugins & audio I/O** | VST3 instruments and effects (Windows, macOS & Linux); LV2 effects (Linux); native plugin editor windows on Windows and Linux where supported, otherwise Synkopa's parameter UI; out-of-process plugin scanning; WASAPI and ASIO (Windows), ALSA and JACK / PipeWire JACK (Linux), Core Audio (macOS) |
 | **Export & sharing** | Offline bounce of song, loop, or single pattern to 16-/24-bit PCM or 32-bit float WAV, lossless FLAC (16/24-bit), or MP3; mix and per-insert stem export; project templates (`File → Save as template…`, `New from template`); portable project ZIP export (`File → Export project as ZIP`) |
 | **Languages** | English and Polish |
 
@@ -189,9 +189,9 @@ There are already excellent open-source DAWs, and I'm not trying to replace them
 
 Version 0.9, developed openly with community contributors and AI-assisted coding. It covers a complete beat and vocal session. What it does not do yet:
 
-- no LV2 instruments or CLAP support yet (VST3 instruments and effects are supported on Windows and Linux); some Linux plugin UIs fall back to Synkopa's parameter list when their native toolkit cannot be hosted;
+- no LV2 instruments or CLAP support yet (VST3 instruments and effects run on Windows, macOS and Linux); some Linux plugin UIs fall back to Synkopa's parameter list when their native toolkit cannot be hosted;
 - LV2 on Linux requires `liblilv` (`liblilv-0-0` on Debian/Ubuntu, `lilv-libs` on Fedora): `.deb` and `.rpm` install it; the AppImage uses it when present and tells you what to install if not. LV2 plugins requiring an unsupported host feature (such as a fixed block size) are listed with the reason;
-- on macOS: Apple Silicon and macOS 13.4+ only, no VST3 hosting yet, and not yet notarized (see Install);
+- on macOS: Apple Silicon and macOS 13.4+ only, VST3 plugins use Synkopa’s parameter controls, and not yet notarized (see Install);
 - no Session view or clip launching;
 - no import of FL Studio projects (`.flp`); bring stems, MIDI, or samples over instead;
 - releases ship often, so things still evolve. The [changelog](CHANGELOG.md) is written for musicians, not developers.
@@ -205,10 +205,10 @@ Questions, beats and feedback: join the [Synkopa Discord](https://discord.gg/zHM
 Yes. AGPL-3.0 covers Synkopa's source code, not the audio, stems, or MIDI you export. Everything you render with the wavetable synth, built-in effects, factory kits, and CC0 instruments requires no attribution. A few sampled instruments in Synkopa Instruments use CC-BY-3.0 recordings; when one does, the exact credit is shown inside that instrument's window and in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 **Can Synkopa replace FL Studio on Linux, Windows, or macOS?**
-For beatmaking, audio recording, vocal tuning, and mixing with built-in tools and compatible VST3/LV2 plugins, it covers the core FL Studio workflow—including on Linux, where FL Studio has no native build. It cannot open `.flp` project files or run FL Studio's proprietary stock plugins, and macOS (Apple Silicon, 13.4+) does not host third-party VST3 plugins yet.
+For beatmaking, audio recording, vocal tuning, and mixing with built-in tools and compatible VST3/LV2 plugins, it covers the core FL Studio workflow—including on Linux, where FL Studio has no native build. It cannot open `.flp` project files or run FL Studio's proprietary stock plugins.
 
 **Which audio interfaces, MIDI controllers, and third-party plugins are supported?**
-Audio I/O uses WASAPI and ASIO on Windows, ALSA and JACK (including PipeWire's JACK) on Linux, and Core Audio on Apple Silicon macOS, with duplex recording and measured latency compensation. Standard MIDI keyboards and controllers work for live input and recording. Plugin hosting covers VST3 instruments and effects on Windows and Linux, plus LV2 effects on Linux (via `liblilv`), with out-of-process scanning and plugin delay compensation. CLAP, LV2 instruments, and macOS VST3/AU are not supported yet.
+Audio I/O uses WASAPI and ASIO on Windows, ALSA and JACK (including PipeWire's JACK) on Linux, and Core Audio on Apple Silicon macOS, with duplex recording and measured latency compensation. Standard MIDI keyboards and controllers work for live input and recording. Plugin hosting covers VST3 instruments and effects on Windows, macOS and Linux, plus LV2 effects on Linux (via `liblilv`), with out-of-process scanning and plugin delay compensation. CLAP, LV2 instruments, and Audio Units are not supported yet.
 
 **Do stem separation, chord detection, and vocal tuning work offline without an API key?**
 Yes. Synkopa is offline by default, with no account, subscription, or cloud API. Stem separation (HTDemucs, ~90 MB, MIT), chord detection to piano roll (ChordMini, ~17 MB, MIT), and pitch analysis run locally on your machine after a one-time on-demand model download.

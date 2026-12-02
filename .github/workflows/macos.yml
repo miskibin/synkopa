@@ -4,7 +4,20 @@ name: macOS
 on:
   push:
     branches: [macos-build]
+  pull_request:
+    paths:
+      - '.github/workflows/macos.yml'
+      - 'crates/vst3-host/**'
+      - 'crates/demo-synth/**'
+      - 'crates/plugin-scan/**'
+      - 'app/src/plugin_folders.rs'
+      - 'app/src/plugin_probe.rs'
+      - 'scripts/build-demo-synth.mjs'
   workflow_dispatch:
+
+concurrency:
+  group: macos-build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -14,8 +27,45 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: "13.4"
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Host a real instrument and effect on Apple Silicon
+        shell: bash
+        env:
+          WAVE_VST3_TEST_INSTRUMENT: ${{ github.workspace }}/app/resources/plugins/WAVE Demo Synth.vst3
+          WAVE_VST3_TEST_BUNDLE: ${{ runner.temp }}/effects/Gain Fixture.vst3
+        run: |
+          test "$(uname -m)" = arm64
+          node scripts/build-demo-synth.mjs --debug
+          cargo build --locked -p vst3 --example gain
+          contents="$WAVE_VST3_TEST_BUNDLE/Contents"
+          mkdir -p "$contents/MacOS"
+          cp target/debug/examples/libgain.dylib "$contents/MacOS/Processor"
+          # The executable name deliberately differs from the name of the bundle.
+          plutil -create xml1 "$contents/Info.plist"
+          plutil -insert CFBundleExecutable -string Processor "$contents/Info.plist"
+          plutil -insert CFBundleIdentifier -string io.synkopa.test-gain "$contents/Info.plist"
+          plutil -insert CFBundlePackageType -string BNDL "$contents/Info.plist"
+          codesign --force --sign - "$WAVE_VST3_TEST_BUNDLE"
+          cargo test --locked -p wave-vst3 -- --nocapture
+      - name: Render a MIDI note with the released Dexed VST3
+        shell: bash
+        run: |
+          scratch="$RUNNER_TEMP/dexed"
+          mkdir -p "$scratch"
+          curl --fail --location --retry 3 https://github.com/asb2m10/dexed/releases/download/v1.1.1/Dexed-1.1.1-macOS.zip -o "$scratch/Dexed.zip"
+          (cd "$scratch" && echo 'd65ec1deea4172dc993aa60e5a96e439702be19e18b72050c4a2243bc7e1fba6  Dexed.zip' | shasum -a 256 -c -)
+          ditto -x -k "$scratch/Dexed.zip" "$scratch"
+          cargo run --locked -p wave-vst3 --example instrument_probe -- "$scratch/Dexed.vst3" 60 "$scratch/Dexed.wav" | tee "$scratch/levels"
+          # The probe measures stereo audio before MIDI, during the held note and after release.
+          awk '/^before the note:/ { quiet = $4 } /^held note:/ { if ($3 > -65 && $3 > quiet + 12) sounded = 1 } END { exit !sounded }' "$scratch/levels"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-vst3-dexed-render
+          path: ${{ runner.temp }}/dexed/Dexed.wav
+          if-no-files-found: error
       - name: Compile everything (all errors at once)
         run: cargo check --workspace --all-targets --keep-going
       - uses: pnpm/action-setup@v4
@@ -25,6 +75,8 @@ jobs:
       - run: pnpm --dir ui install --frozen-lockfile
       - name: Synkopa Keys piano (bundled into the installer)
         run: node scripts/fetch-keys.mjs
+      - name: Bundle the release Demo Synth
+        run: node scripts/build-demo-synth.mjs
       # without a tagName tauri-action only builds (nothing is published)
       - uses: tauri-apps/tauri-action@v0
         with:
@@ -34,7 +86,11 @@ jobs:
       - name: Smoke test (starts and keeps running)
         run: |
           app=target/release/bundle/macos/Synkopa.app
-          codesign --verify --deep --strict "$app" && echo "signature ok"
+          codesign --verify --deep --strict "$app"
+          bundled="$app/Contents/Resources/plugins/WAVE Demo Synth.vst3"
+          test -d "$bundled"
+          WAVE_SCAN_WORKER=vst3 WAVE_SCAN_MODULE="$PWD/$bundled" "$app/Contents/MacOS/wave-app" > scan.log
+          sed -n 's/^WAVE-SCAN-RESULT //p' scan.log | jq -es 'any(.[]; .status == "ok" and any(.plugins[]; .name == "Synkopa Demo Synth"))'
           "$app/Contents/MacOS/wave-app" > smoke.log 2>&1 &
           pid=$!
           sleep 20

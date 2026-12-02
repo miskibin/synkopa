@@ -57,23 +57,10 @@ impl Request {
         let p = Path::new(&self.path);
         if self.format == PluginRef::VST3 && p.is_dir() {
             // a bundle: the binary inside changes on update, the folder's time may not
-            let bin = vst3_binary(p);
-            return bin.as_deref().and_then(Fingerprint::of).or_else(|| Fingerprint::of(p));
+            return Fingerprint::of(&wave_vst3::fingerprint_path(p));
         }
         Fingerprint::of(p)
     }
-}
-
-fn vst3_binary(bundle: &Path) -> Option<PathBuf> {
-    let stem = bundle.file_stem()?.to_owned();
-    let dir = bundle.join("Contents");
-    let candidates = [
-        dir.join("x86_64-linux").join(&stem).with_extension("so"),
-        dir.join("aarch64-linux").join(&stem).with_extension("so"),
-        dir.join("x86_64-win").join(&stem).with_extension("vst3"),
-        dir.join("MacOS").join(&stem),
-    ];
-    candidates.into_iter().find(|c| c.is_file())
 }
 
 /// The verdict on one plugin.

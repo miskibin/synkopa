@@ -128,7 +128,7 @@
           <ol>
             <li>In the Channel Rack, click <strong>+ Channel</strong> below the last channel.</li>
             <li>Pick an instrument from the menu.<span class="result">A new channel appears at the bottom of the Rack.</span></li>
-            <li>The new channel's window opens (a plugin opens its own editor). Later, click the channel's name to open it again, or press <kbd>F7</kbd> to write notes in the <a href="patterns.html#piano-roll">Piano roll</a>.</li>
+            <li>The new channel's window opens. On macOS, VST3 channels open Synkopa’s parameter controls. Later, click the channel's name to open it again, or press <kbd>F7</kbd> to write notes in the <a href="patterns.html#piano-roll">Piano roll</a>.</li>
           </ol>
           <p>Every instrument plays from steps, the Piano roll and a <a href="midi.html#keyboard">MIDI keyboard</a>. To click notes and hear the sound, press the <strong>keyboard</strong> button in the title bar of the Synth, Hybrid, Synkopa Instruments, a Music Box or a plugin's settings window: a keyboard appears along the bottom of every such window, and the same button hides it again. A Sampler's window always shows its keyboard, which also sets the root note. To swap the sound of a channel and keep its notes and mixer routing, right-click the channel and choose <strong>Replace</strong>.</p>
         </section>
@@ -798,7 +798,7 @@
 
         <section>
           <h2 id="plugins">Use a VST3 instrument you own</h2>
-          <p>On Windows and Linux, open <strong>File → Settings… → Plugins → Find installed plugins</strong>. Instruments appear in the Channel Rack and effects in the mixer. For a nonstandard VST3 location, expand <strong>VST3 search folders → Add folder…</strong>. Adding or removing a folder refreshes the list. Removing a folder leaves its files on disk. Linux LV2 effects use the system LV2 search path.</p>
+          <p>Open <strong>File → Settings… → Plugins → Find installed plugins</strong>. Instruments appear in the Channel Rack and effects in the mixer. For a nonstandard VST3 location, expand <strong>VST3 search folders → Add folder…</strong>. Adding or removing a folder refreshes the list. Removing a folder leaves its files on disk. Linux LV2 effects use the system LV2 search path.</p>
           <p>Search by name, vendor, format or category. Instruments and effects are listed separately.</p>
           <p>Each plugin has the same icon in Settings, <strong>+ Channel</strong>, the Channel Rack, the effect picker and the mixer. The shape says what it is: a <strong>circle</strong> is an instrument and a <strong>square</strong> is an effect. Synkopa's own instruments and effects use colour artwork. Other makers' plugins use a thin grey outline with a symbol for their kind (synth, sampler, EQ, delay, reverb…), taken from the category the plugin reports. To show plugin initials instead (EB for EchoBoy), open <strong>File → Settings… → Look → Plugin icons</strong> and choose <strong>Initials</strong>. Samples have no outline, so a sample never looks like a plugin. A Channel Rack row shows what it plays when its name says so (Kick, Lead), and its instrument's icon otherwise. If a VST3 plugin includes a picture of its interface, the effect picker shows it in the side panel when you select that plugin.</p>
           <figure><a class="shot" href="images/settings-plugins.webp"><img src="images/settings-plugins.webp" width="1360" height="947" alt="Plugins settings with searchable instruments and effects." loading="lazy"></a></figure>
@@ -807,7 +807,7 @@
             <li><strong>Just installed one?</strong> Click <strong>Rescan plugins</strong> at the end of that list.</li>
             <li><strong>No VST3 instruments found:</strong> install a VST3 instrument in a standard folder or add its folder in Plugins settings, then rescan.</li>
           </ul>
-          <p>Clicking a plugin channel's name opens the plugin's own window. Its settings are saved with the project. The gear in that window's header opens Synkopa's list of the plugin's parameters: right-click a row to <a href="automation.html#plugin-instruments">automate it on the playlist</a> or <a href="midi.html#midi-learn">link it to a hardware knob</a>. For effect plugins, see the <a href="plugins.html">Plugin guide</a>.</p>
+          <p>Click the plugin channel’s name. On macOS this opens Synkopa’s parameter list. On Windows and Linux, a plugin with a compatible editor opens its own window first; click the gear in its header for the parameter list. The project saves the plugin’s settings. Right-click a parameter to <a href="automation.html#plugin-instruments">automate it on the playlist</a> or <a href="midi.html#midi-learn">link it to a hardware knob</a>. For effect plugins, see the <a href="plugins.html">Plugin guide</a>.</p>
           <h3 id="plugin-window-header">The plugin window's header</h3>
           <p>Synkopa's header above the plugin carries the channel's controls, as FL Studio's plugin wrapper does, so you can mix the instrument without leaving its window. Right of the name:</p>
           <ul>

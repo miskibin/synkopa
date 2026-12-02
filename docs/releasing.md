@@ -29,7 +29,7 @@ show its notes after the restart.
   updater installs. 13.4 is what ONNX Runtime's prebuilt library (stems, pitch) needs; `app/build.rs`
   links clang's runtime for it. The app is ad-hoc signed, not notarized (that needs an Apple
   Developer account): the first start asks for System Settings → Privacy & Security → Open Anyway.
-  VST3 plugins are not hosted on macOS yet. `.github/workflows/macos.yml` builds it on demand.
+  The app bundles the native Demo Synth VST3. `.github/workflows/macos.yml` builds it on demand.
 * A `.sig` beside each (the updater's signature) and `latest.json`.
 * `updater-<installer>`: a byte-for-byte copy of the Windows `-setup.exe` and the Linux
   `.AppImage`, `.deb` and `.rpm`, uploaded by the `updater-assets` job after every platform is

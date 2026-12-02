@@ -32,7 +32,7 @@ pub enum Vst3Error {
     #[error("VST3 module {path} refused to initialise")]
     InitRefused { path: PathBuf },
 
-    /// This platform has no VST3 loader in this build (macOS bundles).
+    /// This platform has no VST3 loader in this build.
     #[error("VST3 modules cannot be loaded on this platform")]
     UnsupportedPlatform,
 
