@@ -1844,7 +1844,8 @@ button.chip { color: var(--fg); }
 .minikeys rect.in { fill: color-mix(in srgb, var(--blue) 62%, var(--bg7)); }
 .minikeys rect.bk.in { fill: var(--blue); }
 .minikeys rect.root { fill: var(--fg-hi); }
-.toolpop.keypop { left: 0; right: auto; width: 448px; gap: 12px; }
+/* above the floating windows (.winlayer 45), below menus (51): the toolbar's picker opens over a Piano roll */
+.toolpop.keypop { left: 0; right: auto; width: 448px; gap: 12px; z-index: 50; }
 .toolpop .tphd { font: 600 12px var(--sans); color: var(--fg-hi); }
 .toolpop .tpnote { font: 11px/1.4 var(--sans); color: var(--fg5); }
 .keypop .keybody { display: flex; align-items: flex-start; gap: 14px; }

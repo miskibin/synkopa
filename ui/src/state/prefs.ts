@@ -18,7 +18,8 @@ export interface Prefs {
   /** the Piano roll shows the song's key (when one is known): rows out of it dimmed, its own lifted,
    *  and the same on the roll's keyboard */
   rollKeyHl: boolean;
-  /** play notes while drawing / clicking them in the step sequencer and piano roll */
+  /** play notes while drawing / dragging them in the piano roll (and the rack's key lane), and presets
+   *  while browsing them; lighting a Channel Rack step is silent, as in FL */
   noteAudition: boolean;
   /** autosave interval in minutes (0 = off): a saved project is saved to its file, one that
    *  was never saved gets a crash-recovery copy (app/src/recovery.rs) */
