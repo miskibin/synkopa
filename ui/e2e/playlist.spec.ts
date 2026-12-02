@@ -14,6 +14,28 @@ const clipsOn = (page: Page, track: number) => engine(page).then(s => s.project.
 const only = (cs: Clip[]) => cs.map(c => ({ start: c.start, kind: c.kind }));
 
 test.describe('Playlist', () => {
+  test('automation clip: double-click adds a point, right-click off the points deletes the clip', async ({ app }) => {
+    const master = (await engine(app)).project.inserts[0].id;
+    await app.evaluate(async id => {
+      const url = '/src/state/automation.ts';
+      ((await import(/* @vite-ignore */ url)) as { automate(t: unknown): void }).automate({ kind: 'insertVol', id });
+    }, master);
+    await pollEngine(app, s => s.project.clips.filter(c => c.kind === 'auto').length).toBe(1);
+    const { project } = await engine(app);
+    const clip = project.clips.find(c => c.kind === 'auto')!;
+    const pointsOf = async () => (await engine(app)).project.automations.find(a => a.id === clip.ref)!.points.length;
+    const n0 = await pointsOf();
+    const h = project.tracks[clip.track].h;
+    // below the clip's header band, away from the points (at its edges) and the bend dots (mid-segment)
+    const mid = await at(app, clip.track, clip.start + clip.len * 0.5);
+    await app.mouse.dblclick(mid.x, mid.y + h / 2 - 8);
+    await pollEngine(app, () => pointsOf()).toBe(n0 + 1);
+    expect((await engine(app)).project.clips.some(c => c.id === clip.id)).toBe(true);
+    const off = await at(app, clip.track, clip.start + clip.len * 0.4);
+    await app.mouse.click(off.x, off.y + h / 2 - 5, { button: 'right' });
+    await pollEngine(app, s => s.project.clips.some(c => c.id === clip.id)).toBe(false);
+  });
+
   test('draw a clip, move it, delete it, with undo and redo', async ({ app }) => {
     const T = 6; // "Track 7": empty in the sketch
     expect(await clipsOn(app, T)).toEqual([]);
