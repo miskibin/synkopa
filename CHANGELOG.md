@@ -4,6 +4,15 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Changed
+
+- **Your sample folders browse as a tree**, as in FL Studio. A folder's sub-folders open level
+  by level instead of as one long list of paths, in name order, with every folder's count
+  including what is inside it.
+- **A sample folder lists up to 50,000 files** (was 5,000), so large libraries show in full.
+
 ## 0.9.44 — 2026-12-02
 
 ### Added

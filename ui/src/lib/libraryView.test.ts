@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LibFile } from '../api/types';
 import { FACTORY_LISTED_FILES } from './factory';
-import { flatten, groupFiles, groupOpen, GHEAD_H, matches, OPEN_UP_TO, ROW_H, searchTerms, stepIndex, windowRange, type LibGroup } from './libraryView';
+import { flatten, groupFiles, groupKeys, groupOpen, GHEAD_H, matches, OPEN_UP_TO, ROW_H, searchTerms, stepIndex, windowRange, type LibGroup } from './libraryView';
 import { libFileGlyph, libGlyph, libGroupGlyph } from '../ui/menuIcons';
 import { INST_ICONS } from '../ui/instIcons';
 
@@ -82,7 +82,7 @@ describe('the drawn row model (virtualized list)', () => {
   });
   it('marks grouped rows as indented and keeps the open state', () => {
     const r = rows();
-    expect(r.filter(x => x.kind === 'frow').every(x => x.sub)).toBe(true);
+    expect(r.filter(x => x.kind === 'frow').every(x => x.depth === 1)).toBe(true);
     const heads = r.filter(x => x.kind === 'ghead');
     expect(heads.map(x => x.g!.name)).toEqual(['Kicks', 'Snares', 'Hats']);
     expect(heads.map(x => x.open)).toEqual([true, false, true]);
@@ -111,8 +111,46 @@ describe('the drawn row model (virtualized list)', () => {
   it('an unnamed group draws its files flat, without a header, always open', () => {
     const r = flatten([{ name: '', files: [f('take 1'), f('take 2')], total: 2 }], () => false);
     expect(r.map(x => x.kind)).toEqual(['frow', 'frow']);
-    expect(r[0].sub).toBe(false);
+    expect(r[0].depth).toBe(0);
     expect(r[0].y).toBe(0);
+  });
+});
+
+describe('a folder drawn as a tree', () => {
+  const g = (name: string, n: number): LibGroup => ({ name, files: Array.from({ length: n }, (_, i) => f(`${name} ${i}`, name)), total: n });
+  // the order the engine walks a folder: its own files, then its sub-folders in name order
+  const groups = [g('', 1), g('Drums\\Kicks', 2), g('Drums\\Snares\\Rim', 1), g('Drums\\Snares', 3), g('Loops/Top', 1)];
+  const label = (it: { kind: string; depth: number; g?: { name: string }; f?: { name: string } }) => '  '.repeat(it.depth) + (it.kind === 'ghead' ? it.g!.name + '/' : it.f!.name);
+  it('draws a header per folder level, sub-folders before the folder files, loose files last', () => {
+    expect(flatten(groups, () => true).map(label)).toEqual([
+      'Drums/',
+      '  Kicks/',
+      '    Drums\\Kicks 0',
+      '    Drums\\Kicks 1',
+      '  Snares/',
+      '    Rim/',
+      '      Drums\\Snares\\Rim 0',
+      '    Drums\\Snares 0',
+      '    Drums\\Snares 1',
+      '    Drums\\Snares 2',
+      'Loops/',
+      '  Top/',
+      '    Loops/Top 0',
+      ' 0',
+    ]);
+  });
+  it('counts every file below a folder and keys it by its whole path', () => {
+    const heads = flatten(groups, () => true).filter(x => x.kind === 'ghead').map(x => [x.g!.key, x.g!.total]);
+    expect(heads).toEqual([['Drums', 6], ['Drums\\Kicks', 2], ['Drums\\Snares', 4], ['Drums\\Snares\\Rim', 1], ['Loops', 1], ['Loops\\Top', 1]]);
+  });
+  it('a closed folder hides everything below it; rows stay packed', () => {
+    const r = flatten(groups, key => key !== 'Drums');
+    expect(r.map(label)).toEqual(['Drums/', 'Loops/', '  Top/', '    Loops/Top 0', ' 0']);
+    expect(r.map(x => x.y)).toEqual([0, GHEAD_H, 2 * GHEAD_H, 3 * GHEAD_H, 3 * GHEAD_H + ROW_H]);
+  });
+  it('names a group and every folder above it', () => {
+    expect(groupKeys('A\\B/C')).toEqual(['A', 'A\\B', 'A\\B\\C']);
+    expect(groupKeys('')).toEqual([]);
   });
 });
 

@@ -22,7 +22,7 @@ import { setPreviewWave } from '../state/previewWave';
 import { addSampler, addSamplerFiles, chanById, channels, loadIntoSampler, newPattern, samplerTarget, openPattern, replaceWithFile, replaceWithSource, showPatternWindow, type SampleFile, type SamplerLoad } from '../state/pattern';
 import { libGroup, STD_KIT } from '../state/library';
 import { browserSources, FACTORY_FILES } from '../lib/factory';
-import { flatten, groupFiles, groupOpen, GHEAD_H, matches, ROW_H, searchTerms, stepIndex, windowRange, type FlatItem } from '../lib/libraryView';
+import { flatten, groupFiles, groupKeys, groupOpen, GHEAD_H, matches, ROW_H, searchTerms, stepIndex, TREE_INDENT, windowRange, type FlatItem, type TreeGroup } from '../lib/libraryView';
 import { noteName } from '../lib/pitch';
 import { libFileGlyph, libGroupGlyph, type MenuGlyph } from '../ui/menuIcons';
 import { patternItemMenu } from './patternShared';
@@ -600,12 +600,16 @@ function loopTip(i: { tempo: SampleTempo; key?: SampleKey }) {
     + (i.key ? t('d.br.info.key', { key: shortKey(i.key), kfrom: from(i.key.from) }) : '');
 }
 
-function FileRow(props: { f: LibFile; k: string; sub: boolean }) {
+/** Indent of a tree row `depth` folders deep (a file lines up under its folder's icon). */
+const folderPad = (depth: number) => 8 + depth * TREE_INDENT;
+const filePad = (depth: number) => (depth ? 30 + (depth - 1) * TREE_INDENT : 10);
+
+function FileRow(props: { f: LibFile; k: string; depth: number }) {
   const f = props.f, color = GROUP_COLOR.get(f.group);
   // a loop shows its tempo and key (from the background analysis) where a one-shot shows its note
   const loopInfo = () => { const i = sampleInfo(f.path); return i?.kind === 'loop' && i.tempo ? { tempo: i.tempo, key: i.key } : null; };
   return (
-    <div class={['fitem', { playing: U.previewing && U.previewPath === f.path, sel: rowSelected(props.k, f.path), sub: props.sub }]} data-path={f.path} title={t('d.br.file.tip')}
+    <div class={['fitem', { playing: U.previewing && U.previewPath === f.path, sel: rowSelected(props.k, f.path) }]} style={props.depth ? { 'padding-left': filePad(props.depth) + 'px' } : undefined} data-path={f.path} title={t('d.br.file.tip')}
       {...middleLoad(() => ({ file: f }))}
       onContextMenu={e => {
         e.preventDefault(); setLib('sel', { key: props.k, path: f.path });
@@ -628,11 +632,11 @@ function FileRow(props: { f: LibFile; k: string; sub: boolean }) {
   );
 }
 
-function GroupHead(props: { k: string; g: { name: string; total: number }; open: boolean }) {
-  const key = () => props.k + '|' + props.g.name;
+function GroupHead(props: { k: string; g: TreeGroup; open: boolean; depth: number }) {
+  const key = () => props.k + '|' + props.g.key;
   const choices = () => (narrowed() ? 'sopen' : 'gopen');
   return (
-    <div class="grow" role="button" aria-expanded={props.open ? 'true' : 'false'} title={t('d.br.group.tip', { n: props.g.total })} style={{ '--c': GROUP_COLOR.get(props.g.name) ?? 'var(--fg3)' }}
+    <div class="grow" role="button" aria-expanded={props.open ? 'true' : 'false'} title={(props.g.key !== props.g.name ? props.g.key + '\n' : '') + t('d.br.group.tip', { n: props.g.total })} style={{ '--c': GROUP_COLOR.get(props.g.key) ?? 'var(--fg3)', 'padding-left': folderPad(props.depth) + 'px' }}
       onClick={() => { setLib(choices(), key(), !props.open); if (!narrowed()) saveBrowserOpen(); }}>
       <Chev open={props.open} />
       <span class="gico"><Glyph g={libGroupGlyph(props.g.name)} size={11} /></span>
@@ -691,14 +695,14 @@ function FileList(props: { k: string }) {
                 <div style={{ position: 'absolute', top: w().f[w().i0]?.y + 'px', left: 0, right: 0 }}>
                   <For each={slice()}>
                     {it => it.kind === 'ghead'
-                      ? <GroupHead k={props.k} g={it.g!} open={!!it.open} />
-                      : <FileRow f={it.f!} k={props.k} sub={!!it.sub} />}
+                      ? <GroupHead k={props.k} g={it.g!} open={!!it.open} depth={it.depth} />
+                      : <FileRow f={it.f!} k={props.k} depth={it.depth} />}
                   </For>
                 </div>
               )}
             </Show>
           </div>
-          <Show when={lib.trunc[props.k]}><div class="fnote">{t('d.br.truncated')}</div></Show>
+          <Show when={lib.trunc[props.k]}><div class="fnote">{t('d.br.truncated', { n: (all()?.length ?? 0).toLocaleString() })}</div></Show>
         </Show>
       </Show>
     </div>
@@ -786,7 +790,7 @@ function LibraryTab() {
         for (const key of Object.keys(draft.gopen)) draft.gopen[key] = false;
         // Small lists default to expanded groups: close those too, even without a saved choice.
         for (const [key, files] of Object.entries(draft.files)) {
-          for (const f of files ?? []) if (f.group) draft.gopen[key + '|' + f.group] = false;
+          for (const f of files ?? []) for (const g of groupKeys(f.group)) draft.gopen[key + '|' + g] = false;
         }
       });
       setU('browserSec', 'std', true);
@@ -871,7 +875,7 @@ function LibraryTab() {
               <Show when={sim().files} fallback={<div class="fnote">{t('d.br.loading')}</div>}>
                 {files => (
                   <Show when={files().length} fallback={<div class="fnote">{t('d.br.similar.none', { n: sim().among })}</div>}>
-                    <div class="flist"><For each={files()}>{f => <FileRow f={f} k="similar" sub={false} />}</For></div>
+                    <div class="flist"><For each={files()}>{f => <FileRow f={f} k="similar" depth={0} />}</For></div>
                     <div class="bnote">{t('d.br.similar.among', { n: sim().among })}</div>
                   </Show>
                 )}
@@ -882,7 +886,7 @@ function LibraryTab() {
         <div ref={contentEl} style={{ display: lib.similar ? 'none' : undefined }}>
         <Show when={lib.error}><div class="bnote" style={{ color: 'var(--danger)' }}>{lib.error}</div></Show>
         <Show when={nothing()}><div class="bnote">{searching() ? t('d.br.nomatch', { q: lib.q.trim() }) : t('d.br.f.none')}</div></Show>
-        <Show when={searchTruncated()}><div class="bnote">{t('d.br.searchtrunc')}</div></Show>
+        <Show when={searchTruncated()}><div class="bnote">{t('d.br.searchtrunc', { n: Math.max(0, ...lib.folders.filter(f => lib.trunc['f:' + f]).map(f => lib.files['f:' + f]?.length ?? 0)).toLocaleString() })}</div></Show>
         <Show when={!narrowed() && favs().length}>
           <div class="bfav">
             <button type="button" class="bhead tog" style={{ width: '100%', background: 'transparent', border: 0, 'text-align': 'left', cursor: 'pointer' }} aria-expanded={favOpen() ? 'true' : 'false'} onClick={toggleFavSec}>
@@ -891,7 +895,7 @@ function LibraryTab() {
               <span class="hmeta">{favs().length}</span>
             </button>
             <Show when={favOpen()}>
-              <div class="flist"><For each={favs()}>{f => <FileRow f={f} k="fav" sub={false} />}</For></div>
+              <div class="flist"><For each={favs()}>{f => <FileRow f={f} k="fav" depth={0} />}</For></div>
             </Show>
           </div>
         </Show>
@@ -903,7 +907,7 @@ function LibraryTab() {
               <span class="hmeta">{recentSamples().length}</span>
             </button>
             <Show when={recentOpen()}>
-              <div class="flist"><For each={recentSamples()}>{f => <FileRow f={f} k="recent" sub={false} />}</For></div>
+              <div class="flist"><For each={recentSamples()}>{f => <FileRow f={f} k="recent" depth={0} />}</For></div>
             </Show>
           </div>
         </Show>
