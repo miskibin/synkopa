@@ -1491,6 +1491,15 @@ impl Instrument for Vst3Instrument {
             done += chunk;
         }
     }
+
+    fn set_plugin_param(&mut self, param_id: u32, normalized: f32) {
+        // as `Vst3Effect::set_plugin_param`: the lock-free mailbox `set_param` uses, drained
+        // into the next block's input parameter changes
+        let v = f64::from(normalized);
+        if v.is_finite() {
+            self.shared.inbox.post(param_id, v.clamp(0.0, 1.0));
+        }
+    }
 }
 
 impl std::fmt::Debug for Vst3Instrument {

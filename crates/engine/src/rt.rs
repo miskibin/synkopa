@@ -739,6 +739,11 @@ pub enum TargetRt {
         fx: Id,
         param_id: u32,
     },
+    /// A hosted plugin instrument's parameter (`chan` is the channel id); normalized 0..1.
+    PluginInstParam {
+        chan: Id,
+        param_id: u32,
+    },
     /// Synkopa Instruments channel (index into `Timeline::chans`): release time, dynamics.
     KeysRelease(usize),
     KeysDynamics(usize),
@@ -1787,7 +1792,7 @@ impl Rt {
     /// Moves every automated target to its value at the playhead at once (no glide from the
     /// previous value). Allocation-free.
     fn settle_automation(&mut self) {
-        apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, self.beat);
+        apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.plugs, self.beat);
         for c in self.timeline.chans.iter_mut() {
             c.gain0 = c.gain;
             c.pan0 = c.pan;
@@ -2786,6 +2791,7 @@ impl Rt {
             &mut self.timeline,
             &mut self.graph,
             &mut self.synths,
+            &mut self.plugs,
             &mut self.cc_state,
             &self.shared,
             n,
@@ -2793,7 +2799,7 @@ impl Rt {
             self.playing.then_some(block_beat),
         );
         if self.playing {
-            apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, block_beat);
+            apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.plugs, block_beat);
         }
         let shared_beat = if self.playing { self.beat } else { block_beat };
         self.shared.beat.store(shared_beat.to_bits(), Relaxed);
@@ -3901,17 +3907,17 @@ fn drive_value(tl: &Timeline, d: &Drive, beat: f64) -> Option<f32> {
 }
 
 /// Moves automated parameters to their value at `beat`. Allocation-free.
-fn apply_automation(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::SynthBank, beat: f64) {
+fn apply_automation(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::SynthBank, plugs: &mut PlugBank, beat: f64) {
     for di in 0..tl.drives.len() {
         let Some(v) = drive_value(tl, &tl.drives[di], beat) else { continue };
-        write_target(tl, g, synths, tl.drives[di].target, v);
+        write_target(tl, g, synths, plugs, tl.drives[di].target, v);
     }
 }
 
 /// Writes one target in the normalized envelope domain (0..1 over the parameter's own
 /// range) — the one place a target kind's units live, shared by the automation envelopes
 /// and the learned MIDI CC bindings. Allocation-free.
-fn write_target(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::SynthBank, target: TargetRt, v: f32) {
+fn write_target(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::SynthBank, plugs: &mut PlugBank, target: TargetRt, v: f32) {
     match target {
         TargetRt::Param { fx, idx, min, max, log } => {
             if let Some(s) = slot(g, fx) {
@@ -3963,6 +3969,7 @@ fn write_target(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::Synt
                 }
             }
         }
+        TargetRt::PluginInstParam { chan, param_id } => plugs.set_param(chan, param_id, v.clamp(0.0, 1.0)),
         TargetRt::InsVol(i) => {
             if let Some(ins) = g.inserts.get_mut(i) {
                 ins.gain = crate::model::fader_gain(v);
@@ -4047,6 +4054,7 @@ fn apply_cc(
     tl: &mut Timeline,
     g: &mut Graph,
     synths: &mut crate::poly::SynthBank,
+    plugs: &mut PlugBank,
     state: &mut [CcState],
     shared: &Shared,
     n: usize,
@@ -4082,8 +4090,8 @@ fn apply_cc(
         // a hosted plugin is told only what changed (its parameter has other writers: its
         // own editor and the generic slider); the rest are cheap and change-checked, and
         // rewritten every block so the held value survives an engine resync
-        if moved || st.overridden || !matches!(target, TargetRt::PluginParam { .. }) {
-            write_target(tl, g, synths, target, st.glide);
+        if moved || st.overridden || !matches!(target, TargetRt::PluginParam { .. } | TargetRt::PluginInstParam { .. }) {
+            write_target(tl, g, synths, plugs, target, st.glide);
         }
         st.overridden = false;
         if moved {

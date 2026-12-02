@@ -263,6 +263,18 @@ describe('MIDI learn', () => {
   });
 
 
+  it('a plugin instrument binding is armed from the instrument channel value', async () => {
+    const A = await import('./edit');
+    const pending: Held[] = [];
+    const spy = holdParams(mock, pending);
+    await landBindings(A, [{ id: 42, cc: 9, target: { kind: 'pluginInst' as const, chanId: 9100, paramId: 7 }, min: 0, max: 1, enabled: true }]);
+    expect(spy).toHaveBeenCalledWith(9100);
+    expect(armSpy).not.toHaveBeenCalled();
+    pending[0]?.([{ id: 7, value: 0.35 }]);
+    await tick();
+    expect(mock.midiCcAnchors()[9]).toBe(0.35);
+  });
+
   it('a project switch while a plugin anchor is being fetched drops the stale anchor', async () => {
     ui.setU('readout', '');
     const A = await import('./edit');

@@ -108,7 +108,7 @@ fn project_value(p: &Project, target: &AutoTarget) -> Option<f32> {
                     _ => return None,
                 }
             }
-            AutoTarget::Plugin { .. } => return None,
+            AutoTarget::Plugin { .. } | AutoTarget::PluginInst { .. } => return None,
         }
         .clamp(0.0, 1.0),
     )
@@ -210,8 +210,14 @@ impl Engine {
             return;
         }
         let mut c = self.core.lock();
-        let target = AutoTarget::Plugin { fx_id, param_id };
-        let Some(m) = c.project.cc_maps.iter().find(|m| m.enabled && m.target == target).cloned() else { return };
+        // `fx_id` is the hosted instance's id: an effect's, or a plugin instrument's channel's
+        let hit = |t: &AutoTarget| match *t {
+            AutoTarget::Plugin { fx_id: f, param_id: q } | AutoTarget::PluginInst { chan_id: f, param_id: q } => {
+                f == fx_id && q == param_id
+            }
+            _ => false,
+        };
+        let Some(m) = c.project.cc_maps.iter().find(|m| m.enabled && hit(&m.target)).cloned() else { return };
         let value = (value as f32).clamp(0.0, 1.0);
         c.cc_anchors[m.cc as usize] = Some(CcAnchor { id: m.id, target: m.target, min: m.min, max: m.max, value });
         send(&mut c, Cmd::CcManual { cc: m.cc, value });
@@ -368,6 +374,6 @@ pub(super) fn set_project_value(p: &mut Project, target: &AutoTarget, v: f32) ->
                 _ => None,
             }
         }
-        AutoTarget::Plugin { .. } => None,
+        AutoTarget::Plugin { .. } | AutoTarget::PluginInst { .. } => None,
     }
 }
