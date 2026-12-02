@@ -78,6 +78,24 @@ export const KNOB_TRAVEL = 150;
 /** Largest locked move (px) taken as real in one pointermove; bigger ones are lock glitches. */
 const MAX_LOCKED_STEP = 80;
 
+/** Longest gap (ms) from releasing a knob to pressing it again that still makes a double click. */
+const KNOB_DBL_MS = 320;
+/** The knob last clicked without turning it (its `knobDrag` key), and when it was released. */
+let lastKnobClick: { key: string; t: number } | null = null;
+/**
+ * Is this left press on the knob `key` the second click of a double click (it then resets the
+ * knob instead of dragging)? Only a press the pointer did not move during counts as the first:
+ * two quick nudges (or a sideways drag and a press) stay two presses. The drag's pointer lock keeps the pointer still, so a
+ * position check (`dblCheck`) cannot tell a nudge from a click; `knobDrag` records the clicks.
+ */
+export function knobDblPress(key: string): boolean {
+  const dbl = !!lastKnobClick && lastKnobClick.key === key && performance.now() - lastKnobClick.t < KNOB_DBL_MS;
+  lastKnobClick = null;
+  return dbl;
+}
+/** Test hook: forget the last knob click. */
+export function resetKnobClick() { lastKnobClick = null; }
+
 /**
  * A knob's drag, as in FL Studio: vertical only (up raises), relative to where the knob was,
  * Ctrl or Shift for fine steps. The pointer is hidden and held where it pressed (pointer lock),
@@ -85,8 +103,9 @@ const MAX_LOCKED_STEP = 80;
  * the release; where the lock is refused, the pointer moves as usual. `move(dy)` gets each
  * frame's travel in px (positive = up), already scaled for fine adjust.
  */
-export function knobDrag(e: PointerEvent, el: Element, move: (dy: number) => void, end?: () => void) {
-  let ly = e.clientY, done = false;
+export function knobDrag(e: PointerEvent, el: Element, move: (dy: number) => void, end?: () => void, key?: string) {
+  let ly = e.clientY, done = false, travel = 0;
+  const sx = e.clientX, sy = e.clientY;
   const doc = el.ownerDocument;
   const release = () => { if (doc.pointerLockElement === el) doc.exitPointerLock(); };
   const off = () => { doc.removeEventListener('pointerlockchange', onLock); doc.removeEventListener('pointerlockerror', off); };
@@ -112,9 +131,13 @@ export function knobDrag(e: PointerEvent, el: Element, move: (dy: number) => voi
     // and any locked move no hand makes in one event.
     if (locked && (!wasLocked || Math.abs(dy) > MAX_LOCKED_STEP)) dy = 0;
     wasLocked = locked;
+    // how far the hand moved, any direction (locked: the reported movement; else: from the press)
+    travel = locked ? travel + Math.hypot(ev.movementX, ev.movementY) : Math.max(travel, Math.hypot(ev.clientX - sx, ev.clientY - sy));
     if (dy) move(dy * fineMul(ev));
   }, () => {
     done = true;
+    // a click (the pointer stayed put) may be the first of a double click (`knobDblPress`)
+    if (key != null && travel <= DBL_SLOP) lastKnobClick = { key, t: performance.now() };
     if (doc.pointerLockElement === el) { release(); off(); }
     end?.();
   }, 'ns-resize');

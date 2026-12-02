@@ -3,7 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { createSignal } from '../lib/reactive';
 import { clamp } from '../lib/format';
 import { t } from '../lib/i18n';
-import { dblCheck, fineMul, KNOB_TRAVEL, knobDrag, track } from './drag';
+import { dblCheck, fineMul, KNOB_TRAVEL, knobDblPress, knobDrag, track } from './drag';
 
 export interface KnobProps {
   /** Normalised position 0..1. */
@@ -46,16 +46,17 @@ const DIM: Record<KnobSize, { s: number; stroke: number; cap: number; ptr: numbe
 };
 
 /**
- * Press on a knob (FL Studio): left = drag up/down from where it is, Alt+left or middle = the
- * default, right = its menu. A double click is two presses, nothing more (FL: two quick nudges
- * never reset the value). The drag hides the pointer and gives it back where it pressed.
+ * Press on a knob: left = drag up/down from where it is (FL Studio), double click, Alt+left or
+ * middle = the default, right = its menu. Two quick nudges are not a double click
+ * (`knobDblPress`). The drag hides the pointer and gives it back where it pressed.
  */
-function knobDown(e: PointerEvent, p: Pick<KnobProps, 't' | 'onStart' | 'onChange' | 'onEnd' | 'onReset' | 'onMenu'>) {
+function knobDown(e: PointerEvent, p: Pick<KnobProps, 't' | 'key' | 'onStart' | 'onChange' | 'onEnd' | 'onReset' | 'onMenu'>) {
   e.stopPropagation();
   if (e.button === 2) { e.preventDefault(); p.onMenu?.(e.clientX, e.clientY); return; }
   if (e.button === 1 || (e.button === 0 && e.altKey)) { e.preventDefault(); p.onReset(); return; }
   if (e.button !== 0) return;
   e.preventDefault();
+  if (knobDblPress('knob:' + p.key)) { p.onReset(); return; }
   let value = clamp(p.t(), 0, 1);
   p.onStart();
   knobDrag(e, e.currentTarget as Element, dy => {
@@ -63,7 +64,7 @@ function knobDown(e: PointerEvent, p: Pick<KnobProps, 't' | 'onStart' | 'onChang
     if (next === value) return;
     value = next;
     p.onChange(value);
-  }, () => p.onEnd());
+  }, () => p.onEnd(), 'knob:' + p.key);
 }
 
 /** The browser's own menu stays shut on a knob; a knob with a menu of its own (opened on the
@@ -74,7 +75,7 @@ function knobContextMenu(e: MouseEvent, p: Pick<KnobProps, 'onMenu'>) {
   if (p.onMenu) e.stopPropagation();
 }
 
-/** Knob in three size tiers (see `KnobSize`): drag ↕ (Ctrl or Shift = fine), wheel, Alt+click or middle click = default, right-click = menu. */
+/** Knob in three size tiers (see `KnobSize`): drag ↕ (Ctrl or Shift = fine), wheel, double click, Alt+click or middle click = default, right-click = menu. */
 export function Knob(p: KnobProps) {
   const d = () => DIM[p.size ?? 'md'];
   const geo = () => { const s = d().s, r = s / 2 - d().stroke / 2 - 1.5; return { s, c: s / 2, r, L: 2 * Math.PI * r * 0.75, C: 2 * Math.PI * r }; };

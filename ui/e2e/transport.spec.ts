@@ -2,7 +2,7 @@ import { VOL_UNITY } from '../src/api/types';
 import { centre, drag, engine, expect, MOD, pollEngine, test } from './fixtures';
 
 test.describe('Transport', () => {
-  test('Main volume turns with a vertical drag only (FL) and Alt+click resets it', async ({ app }) => {
+  test('Main volume turns with a vertical drag only (FL); a double click or Alt+click resets it', async ({ app }) => {
     const knob = app.locator('.mainvol .miniknob');
     const current = () => app.evaluate(() => {
       const mock = (window as unknown as { __waveMock: { programVolume(): Promise<number> } }).__waveMock;
@@ -17,8 +17,11 @@ test.describe('Transport', () => {
     // sideways does nothing
     await drag(app, from, { x: from.x + 40, y: from.y });
     await expect.poll(current).toBeCloseTo(VOL_UNITY - 0.2, 5);
-    // a double click is two presses, not a reset; Alt+click is
+    // the quick drags above were nudges, never a reset; a double click is
     await knob.dblclick();
+    await expect.poll(current).toBe(VOL_UNITY);
+    // a drag straight after it turns the knob again; Alt+click resets too
+    await drag(app, from, { x: from.x, y: from.y + 30 }, { steps: 6 });
     await expect.poll(current).toBeCloseTo(VOL_UNITY - 0.2, 5);
     await knob.click({ modifiers: ['Alt'] });
     await expect.poll(current).toBe(VOL_UNITY);
