@@ -227,7 +227,14 @@ const FOLDER_CAP: usize = 50_000;
 fn folder_walk(root: &Path, cap: usize) -> Listing {
     let mut out = vec![];
     let mut stack = vec![root.to_path_buf()];
+    // every folder once, by its real location: a link (or a Windows junction) back to the folder
+    // itself or to an ancestor would otherwise be walked again and again, filling the cap with
+    // copies of the same files or never ending when it holds no audio
+    let mut seen = std::collections::HashSet::new();
     while let Some(d) = stack.pop() {
+        if !seen.insert(std::fs::canonicalize(&d).unwrap_or_else(|_| d.clone())) {
+            continue;
+        }
         let Ok(rd) = std::fs::read_dir(&d) else { continue };
         // the entry's own type costs no extra file-system call (a `stat` per file made a 50,000-file
         // walk take seconds on Windows); a link is followed to see whether it is a folder
@@ -334,5 +341,25 @@ mod tests {
             assert!(wave_engine::AUDIO_EXTENSIONS.contains(&ext.as_str()), "{ext}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_link_back_to_an_ancestor_is_walked_once() {
+        let dir = std::env::temp_dir().join(format!("wave-library-loop-{}", std::process::id()));
+        let sub = dir.join("Pack");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join("kick.wav"), b"").unwrap();
+        // Pack/all -> the root: without the seen-set the walk lists kick.wav again under every
+        // Pack/all/Pack/all/... until the cap
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&dir, sub.join("all")).is_ok();
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_dir(&dir, sub.join("all")).is_ok();
+        if linked {
+            let listed = super::folder_walk(&dir, 1000);
+            assert_eq!(listed.files.len(), 1, "one kick, not one per lap of the loop");
+            assert!(!listed.truncated);
+        } // (Windows without Developer Mode may refuse to make the link: nothing to test then)
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

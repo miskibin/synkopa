@@ -223,9 +223,9 @@ fn a_smoothing_time_slows_the_landing() {
         (soon, end)
     };
     let (fast_soon, fast_end) = jump(0);
-    let (slow_soon, slow_end) = jump(500);
+    let (slow_soon, slow_end) = jump(2000);
     assert!(fast_soon > 0.8, "the default glide is nearly there within 43 ms: {fast_soon}");
-    assert!(slow_soon < 0.56, "the 0.5 s smoothing barely moved in 43 ms: {slow_soon}");
+    assert!(slow_soon < 0.56, "the 2 s smoothing barely moved in 43 ms: {slow_soon}");
     assert!((fast_end - 0.945).abs() < 5e-3, "the fast glide lands the jump: {fast_end}");
     assert!((slow_end - 0.945).abs() < 5e-3, "the slow glide lands it too, later: {slow_end}");
 }
@@ -285,4 +285,76 @@ fn a_loaded_map_clamps_its_smoothing_time_like_the_op() {
     let e = Engine::new(p, Arc::new(NoPlugins));
     assert_eq!(e.project().cc_maps[0].time_ms, 2000, "the load clamps like the op");
     assert_eq!(e.project().cc_maps[0].curve, CcCurve::LogScale);
+}
+
+#[test]
+fn a_smoothing_time_is_how_long_the_landing_takes() {
+    // 500 ms: well short of it the value is still on its way, a little after it, it is there
+    let (e, mut rt) = bound(CcCurve::Linear, 500, 0.5);
+    run(&mut rt, 8);
+    cc(&e, 10);
+    run(&mut rt, 8);
+    cc(&e, 120); // 0.945
+    run(&mut rt, 47); // ~250 ms
+    let half = landed(&e);
+    assert!(half < 0.93, "halfway through the time it is still gliding: {half}");
+    run(&mut rt, 94); // ~750 ms in all
+    let end = landed(&e);
+    assert!((end - 0.945).abs() < 5e-3, "it lands within about the time: {end}");
+}
+
+#[test]
+fn changing_or_undoing_a_formula_keeps_the_controller_engaged() {
+    let (e, mut rt) = bound(CcCurve::Linear, 0, 0.5);
+    run(&mut rt, 8);
+    cc(&e, 10);
+    run(&mut rt, 8);
+    cc(&e, 100); // across the anchor: picked up
+    run(&mut rt, 60);
+    // a formula edit, then its undo: both rebuild the timeline with the same link
+    e.apply(&[Op::SetCcMaps { maps: vec![map(CcCurve::LogScale, 0)] }], false, None).unwrap();
+    run(&mut rt, 8);
+    assert!(e.undo());
+    run(&mut rt, 8);
+    cc(&e, 40); // linear again: 40/127
+    run(&mut rt, 60);
+    let v = landed(&e);
+    assert!((v - 40.0 / 127.0).abs() < 5e-3, "the controller still drives the fader: {v}");
+}
+
+#[test]
+fn a_linear_partial_range_does_not_pick_up_a_parameter_outside_it() {
+    // range 0.2..0.4, fader at 0.8: the knob resting at its top and nudged down must not
+    // drag the fader down across the gap
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let m = MidiMap { min: 0.2, max: 0.4, ..map(CcCurve::Linear, 0) };
+    e.apply(&[Op::SetCcMaps { maps: vec![m] }], false, None).unwrap();
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.midi_configure(None, true);
+    let before = e.project().inserts[0].vol; // unity, 0.794: outside the range
+    e.cc_learn_arm(CC, before, None);
+    run(&mut rt, 8);
+    cc(&e, 127);
+    run(&mut rt, 8);
+    cc(&e, 126);
+    run(&mut rt, 60);
+    let v = landed(&e);
+    assert!((v - before).abs() < 1e-4, "the fader stays where it was: {v}");
+}
+
+#[test]
+fn a_half_curve_picks_up_on_arriving_at_its_edge_not_on_leaving_it() {
+    // first half, fader at unity (0.794): its reach tops out at 0.5
+    let (e, mut rt) = bound(CcCurve::FirstHalf, 0, 0.7937);
+    let before = e.project().inserts[0].vol;
+    run(&mut rt, 8);
+    cc(&e, 127); // resting at the edge
+    run(&mut rt, 8);
+    cc(&e, 120); // leaving it: no hand-over
+    run(&mut rt, 60);
+    assert!((landed(&e) - before).abs() < 1e-4, "leaving the edge hands nothing over");
+    cc(&e, 127); // arriving at it: the controller takes over
+    run(&mut rt, 60);
+    let v = landed(&e);
+    assert!((v - 0.5).abs() < 5e-3, "arriving at the edge picks up: {v}");
 }

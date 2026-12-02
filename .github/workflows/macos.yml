@@ -91,6 +91,11 @@ jobs:
           test -d "$bundled"
           WAVE_SCAN_WORKER=vst3 WAVE_SCAN_MODULE="$PWD/$bundled" "$app/Contents/MacOS/wave-app" > scan.log
           sed -n 's/^WAVE-SCAN-RESULT //p' scan.log | jq -es 'any(.[]; .status == "ok" and any(.plugins[]; .name == "Synkopa Demo Synth"))'
+          # a vendor-signed plugin loads in the signed app too (the hardened runtime's library
+          # validation would refuse it without app/Entitlements.plist)
+          codesign -d --entitlements - "$app" 2>/dev/null | grep -q disable-library-validation
+          WAVE_SCAN_WORKER=vst3 WAVE_SCAN_MODULE="$RUNNER_TEMP/dexed/Dexed.vst3" "$app/Contents/MacOS/wave-app" > dexed-scan.log
+          sed -n 's/^WAVE-SCAN-RESULT //p' dexed-scan.log | tee /dev/stderr | jq -es 'any(.[]; .status == "ok" and (.plugins | length > 0))'
           "$app/Contents/MacOS/wave-app" > smoke.log 2>&1 &
           pid=$!
           sleep 20

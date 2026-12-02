@@ -4,7 +4,21 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
-## Unreleased
+## 0.9.45 — 2026-12-02
+
+### Added
+
+- **VST3 plugins on Apple Silicon Macs.** Scan the standard or your own VST3 folders from
+  File → Settings… → Plugins, play instruments in the Channel Rack and put effects on the
+  mixer. Plugins need an arm64 or Universal build; their parameters use Synkopa's controls
+  (the plugins' own editor windows don't open on a Mac yet).
+- **Mapping formulas for MIDI links**, as in FL Studio. The curve button on each row of
+  File → <strong>MIDI mappings…</strong> picks **Default, Inverted, Log scale, Inverted log
+  scale, Switch, Steppy, First half** or **Last half**, and a **smoothing** time (0–2000 ms)
+  makes the control glide to the controller's position.
+- **The song's key in the Piano roll.** Rows outside the key are clearly shaded and the key's
+  notes are lettered on the keyboard. Turn it off under File → Settings… → Look →
+  **Highlight the key in the Piano roll**.
 
 ### Changed
 
@@ -12,6 +26,22 @@ shown in the app after an update and is published as the release notes (see
   by level instead of as one long list of paths, in name order, with every folder's count
   including what is inside it.
 - **A sample folder lists up to 50,000 files** (was 5,000), so large libraries show in full.
+- **Silent Channel Rack steps**, as in FL Studio: lighting a step no longer plays the channel.
+  Note preview (Settings → General) covers the Piano roll, the rack's key lane and presets.
+- **A shorter + Channel menu.** The Synthesizer, Synkopa Instruments, Hybrid and Music Box have
+  their own rows, every scanned VST3 instrument is listed directly, and **Browse Samples…**
+  opens the Browser's Library.
+- **Automation clips behave like other clips:** right-click off a point deletes the clip,
+  double-click adds a point, and right-click on a point opens its menu.
+- **Piano roll notes land on the nearest grid line** to the click, not the line before it, and
+  a click on an existing note picks it up instead of stacking a second one.
+
+### Fixed
+
+- **Knobs no longer jump to 0 or full on a tiny drag** (Windows).
+- **The song key picker opens above a floating Piano roll** instead of behind it.
+- **A project with no key** no longer shades the Piano roll as if it were in C major.
+- **The Piano roll repaints when you switch the theme.**
 
 ## 0.9.44 — 2026-12-02
 

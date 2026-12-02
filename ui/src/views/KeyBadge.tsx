@@ -167,9 +167,11 @@ export function KeyBadge(props: { class?: string; onPicked?: (el: HTMLElement) =
     const r = el.getBoundingClientRect();
     setOpen({ x: Math.max(8, Math.min(r.left, window.innerWidth - POP_W - 8)), y: r.bottom + 6 });
   };
-  const pick = (root: number, scale: number, el: HTMLElement) => {
+  const pick = (root: number, scale: number, _el: HTMLElement) => {
     commit([setKeyOp(root, scale)], t('b.pr.keySet'));
-    props.onPicked?.(el);
+    // the badge, not the clicked button: the picker lives on the page's top layer (a Portal),
+    // so only the badge still sits inside the window that should get the keyboard back
+    props.onPicked?.(box);
   };
   const tip = () => sug() ? t('b.sk.upd.tip', { key: sugName() }) : k().from === 'set' ? t('b.pr.songKeyTip') : k().from === 'tune' ? t('b.pe.keyAuto') : t('b.sk.noneTip');
   const hasAudio = () => S.project.clips.some(c => c.kind === 'audio');

@@ -9,7 +9,7 @@ use std::sync::atomic::{
 use std::sync::Arc;
 use std::time::Instant;
 
-use crate::model::{FxKind, Id, SamplerState};
+use crate::model::{CcCurve, FxKind, Id, MidiMap, SamplerState};
 use crate::plug::{PlugBank, PlugInst};
 use crate::poly::{Patch, SynthBank, SynthInst};
 use crate::processor::{ParamBlock, ProcessCtx, Processor, METERS};
@@ -1882,8 +1882,19 @@ impl Rt {
             // parameter travels from where it was, never jumps
             let (a, b) = (m.min + (m.max - m.min) * m.curve.apply(0.0), m.min + (m.max - m.min) * m.curve.apply(1.0));
             let (lo, hi) = (a.min(b), a.max(b));
-            let g = st.glide.clamp(lo, hi);
-            let pass = d != 0 && ((old <= g && pos >= g) || (old >= g && pos <= g));
+            // only a curve whose span stops short of the range (First / Last half) reads
+            // against its reachable edge; a linear partial range keeps refusing a parameter
+            // outside it, as before formulas. And an edge counts only when the step ARRIVES
+            // there from inside: a knob already resting at the edge that is nudged away must
+            // not hand over (it would glide the parameter across the gap)
+            let edge = matches!(m.curve, CcCurve::FirstHalf | CcCurve::LastHalf);
+            let g = if edge { st.glide.clamp(lo, hi) } else { st.glide };
+            let pass = d != 0
+                && if g != st.glide {
+                    (old < g && pos >= g) || (old > g && pos <= g)
+                } else {
+                    (old <= g && pos >= g) || (old >= g && pos <= g)
+                };
             if !pass {
                 return;
             }
@@ -1896,7 +1907,10 @@ impl Rt {
     /// Keep pickup and glide for the same project binding even when its graph index moves.
     fn retain_cc_state(&mut self, next: &Timeline) {
         for old in &self.timeline.ccs {
-            if !next.ccs.iter().any(|new| new.binding == old.binding) {
+            // the link's identity, not its formula or smoothing: those are read live on every
+            // event and block, and comparing them would reset (and leave inert) a binding whose
+            // curve an undo or a CLI edit changed, with nobody re-arming it
+            if !next.ccs.iter().any(|new| same_link(&new.binding, &old.binding)) {
                 let cc = old.binding.cc as usize;
                 self.cc_state[cc] = CcState::default();
                 self.cc_arms[cc] = None;
@@ -4124,7 +4138,8 @@ fn apply_cc(
         }
         // one-pole coefficient for this binding's smoothing over the block: its own time
         // when one is set (FL's Time field), the built-in ~30 ms declick glide otherwise
-        let t = if m.binding.time_ms > 0 { m.binding.time_ms as f32 / 1000.0 } else { CC_GLIDE_S };
+        // the time is how long the glide takes to land (about 5 time constants), not one constant
+        let t = if m.binding.time_ms > 0 { m.binding.time_ms as f32 / 5000.0 } else { CC_GLIDE_S };
         let k = 1.0 - (-(n as f32) / (sr * t)).exp();
         st.glide += (st.target - st.glide) * k;
         if (st.target - st.glide).abs() < 2e-3 {
@@ -4175,6 +4190,12 @@ pub(crate) fn loop_span(range: Option<(f64, f64)>, len: f64) -> (f64, f64) {
         }
         _ => (0.0, len),
     }
+}
+
+/// The same CC link for pickup and glide: identity, range and on/off. The formula and the
+/// smoothing are read live, so changing them keeps the controller engaged.
+fn same_link(a: &MidiMap, b: &MidiMap) -> bool {
+    a.id == b.id && a.cc == b.cc && a.target == b.target && a.min == b.min && a.max == b.max && a.enabled == b.enabled
 }
 
 #[cfg(test)]

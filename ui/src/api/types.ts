@@ -645,6 +645,8 @@ export const MAX_CC_SMOOTH_MS = 2000;
 /** How a controller's travel maps onto the target (engine `model::CcCurve`, FL's mapping
  * formula presets — the absolute family). */
 export type CcCurve = 'linear' | 'inverted' | 'logScale' | 'invertedLog' | 'switch' | 'steppy' | 'firstHalf' | 'lastHalf';
+/** Every mapping formula the engine knows (its `CcCurve`). */
+export const CC_CURVES: readonly CcCurve[] = ['linear', 'inverted', 'logScale', 'invertedLog', 'switch', 'steppy', 'firstHalf', 'lastHalf'];
 
 /** One learned MIDI CC → parameter binding (engine `model::MidiMap`). `min`/`max` are the
  * fraction of the target's own range the CC sweep covers (0..1 = the full range; range

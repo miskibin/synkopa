@@ -355,7 +355,11 @@ function ensure(key: string): Promise<void> {
   if (!p) {
     setLib('errs', key, undefined);
     p = be().libraryFiles(listQuery(key)).then(
-      r => { setLib('files', key, r.files); setLib('trunc', key, r.truncated || undefined); void requestInfo(r.files.map(f => f.path)); },
+      r => {
+        // a folder removed while its walk ran: its listing must not come back (nor be analysed)
+        if (key.startsWith('f:') && !lib.folders.includes(key.slice(2))) return;
+        setLib('files', key, r.files); setLib('trunc', key, r.truncated || undefined); void requestInfo(r.files.map(f => f.path));
+      },
       e => setLib('errs', key, String(e)),
     ).finally(() => loading.delete(key));
     loading.set(key, p);
@@ -763,7 +767,7 @@ function LibraryTab() {
     be().libraryInstall(k.id).catch(e => { setLib('progress', k.id, undefined); say(t('d.br.insterr', { err: String(e) })); });
   };
   const addFolder = async () => { try { setLib('folders', await be().libraryAddFolder()); if (narrowed()) loadAll(); } catch (e) { say(String(e)); } };
-  const removeFolder = async (p: string) => { try { setLib('folders', await be().libraryRemoveFolder(p)); setLib('files', 'f:' + p, undefined); setLib('trunc', 'f:' + p, undefined); setLib('open', 'f:' + p, false); saveBrowserOpen(); } catch (e) { say(String(e)); } };
+  const removeFolder = async (p: string) => { try { setLib('folders', await be().libraryRemoveFolder(p)); loading.delete('f:' + p); setLib('files', 'f:' + p, undefined); setLib('trunc', 'f:' + p, undefined); setLib('open', 'f:' + p, false); saveBrowserOpen(); } catch (e) { say(String(e)); } };
   // browsing: every kit and folder; searching: the installed ones the search found something in
   const kits = () => lib.kits.filter(k => k.id !== STD_KIT && (!narrowed() || (k.installed && matchCount('k:' + k.id) > 0)));
   const mine = () => kits().filter(k => k.installed || lib.progress[k.id]), avail = () => kits().filter(k => !k.installed && !lib.progress[k.id]);

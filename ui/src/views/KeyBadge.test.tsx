@@ -35,6 +35,21 @@ const openPicker = async () => {
 };
 
 describe('KeyBadge picker', () => {
+  it('a pick hands the keyboard back to the window the badge sits in (the picker is portalled)', async () => {
+    const win = document.createElement('div');
+    win.className = 'win';
+    win.tabIndex = -1;
+    document.body.appendChild(win);
+    render(() => <KeyBadge onPicked={el => el.closest<HTMLElement>('.win')?.focus()} />, { container: win });
+    await breathe();
+    fireEvent.click(win.querySelector('.keybadge')!);
+    await breathe();
+    fireEvent.click(document.querySelector('.fifths .wedge')!);
+    await breathe();
+    expect(document.activeElement).toBe(win);
+    win.remove();
+  });
+
   it('a pick keeps the pop open (root, then scale, at your own pace)', async () => {
     await openPicker();
     expect(pop()).not.toBeNull();
