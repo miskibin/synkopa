@@ -1,7 +1,7 @@
 import { For, Match, Show, Switch } from 'solid-js';
 import { createSignal, onCleanup, onMount } from '../lib/reactive';
 import type { MenuItem } from '../state/ui';
-import { CHECK_GLYPH, menuGlyph, type MenuGlyph } from './menuIcons';
+import { CHECK_GLYPH, RENAME_GLYPH, menuGlyph, type MenuGlyph } from './menuIcons';
 import { closeMenu, U } from '../state/ui';
 import { rawOf, S } from '../state/store';
 import { commit } from '../state/edit';
@@ -91,10 +91,20 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
   const [open, setOpen] = createSignal<{ i: number; x: number; y: number } | null>(null);
   let el!: HTMLDivElement;
   const [pos, setPos] = createSignal({ x: props.x, y: props.y });
-  // the opener's height is only an estimate: measure, so a tall menu opened low keeps its bottom rows on screen
+  // Fit the measured menu again when a palette expands.
   onMount(() => {
-    const r = el.getBoundingClientRect();
-    setPos({ x: props.x, y: Math.max(4, Math.min(props.y, window.innerHeight - r.height - 4)) });
+    const fit = () => {
+      const { width, height } = el.getBoundingClientRect();
+      const zoom = parseFloat(document.documentElement.style.getPropertyValue('--ui-zoom')) || 1;
+      setPos({
+        x: clamp(props.x, 4, Math.max(4, (window.innerWidth - width) / zoom - 4)),
+        y: clamp(props.y, 4, Math.max(4, (window.innerHeight - height) / zoom - 4)),
+      });
+    };
+    fit();
+    const resize = new ResizeObserver(fit);
+    resize.observe(el);
+    onCleanup(() => resize.disconnect());
   });
   const openSub = (i: number, b: HTMLElement) => {
     const r = b.getBoundingClientRect(), W = 230;
@@ -107,7 +117,23 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
             <For each={props.items}>
               {it => (
                 <Switch>
-                  <Match when={it.t === 'title' && it}>{i => <div class="mt">{i().label}</div>}</Match>
+                  <Match when={it.t === 'title' && it}>
+                    {i => (
+                      <div class={['mt', { 'rename-title': !!i().rename }]}>
+                        <span class="menu-title-name" title={i().rename ? i().label : undefined}>{i().label}</span>
+                        <Show when={i().rename}>{rename => (
+                          <button type="button" class="menu-rename" aria-label={rename().label}
+                            title={rename().title ? rename().label + ' · ' + rename().title : rename().label}
+                            onPointerEnter={() => setOpen(null)} onClick={() => rename().act()}>
+                            <MenuIco g={RENAME_GLYPH} />
+                          </button>
+                        )}</Show>
+                        <Show when={i().detail}>{detail => (
+                          <span class="menu-title-detail" title={detail()}>· {detail()}</span>
+                        )}</Show>
+                      </div>
+                    )}
+                  </Match>
                   <Match when={it.t === 'sep'}><div class="ms" /></Match>
                   <Match when={it.t === 'sec' && it}>{i => <div class="msec">{i().label}</div>}</Match>
                   <Match when={it.t === 'sub' && it}>
@@ -141,17 +167,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
                     {i => <SwatchRow current={i().current} pick={c => { i().pick(c); closeMenu(); }} />}
                   </Match>
                   <Match when={it.t === 'icons' && it}>
-                    {i => (
-                      <div class="iconpick">
-                        <For each={Object.entries(INST_ICONS)}>{([id, g]) => (
-                          <button title={id === i().current ? t('d.ui.iconremove', { label: g.label }) : g.label} class={{ on: id === i().current }}
-                            style={{ color: id === i().current ? (i().color ?? 'var(--fg-hi)') : undefined }}
-                            onClick={() => { i().pick(id === i().current ? null : id); closeMenu(); }}>
-                            <InstIcon id={id} size={14} />
-                          </button>
-                        )}</For>
-                      </div>
-                    )}
+                    {i => <TrackIconRow item={i()} />}
                   </Match>
                   <Match when={it.t === 'gain' && it}>
                     {i => {
@@ -176,9 +192,10 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
                     {i => (
                       <div class={['chiprow', { dis: !!i().disabled }]}>
                         <Show when={i().label}><span class="cl">{i().label}</span></Show>
-                        <div class="chips">
+                        <div class="chips" role={i().label ? 'group' : undefined} aria-label={i().label}>
                           <For each={i().options}>{(o, k) => (
                             <button class={{ on: i().active === k() }} disabled={i().disabled}
+                              aria-label={i().optionLabels?.[k()]} title={i().optionLabels?.[k()]}
                               onClick={() => { if (i().disabled) return; if (i().close !== false) closeMenu(); i().pick(k()); }}>{o}</button>
                           )}</For>
                         </div>
@@ -222,6 +239,33 @@ function MenuIco(props: { g: MenuGlyph | null }) {
     <span class="mico">
       <Show when={props.g}>{g => <svg viewBox={g().vb} width="12" height="12" fill="currentColor"><path fill-rule={g().eo ? 'evenodd' : 'nonzero'} d={g().d} /></svg>}</Show>
     </span>
+  );
+}
+
+function TrackIconRow(props: { item: Extract<MenuItem, { t: 'icons' }> }) {
+  const [more, setMore] = createSignal(false);
+  const all = Object.keys(INST_ICONS);
+  const current = () => props.item.current ?? props.item.suggested;
+  const suggestions = () => [...new Set([current(), 'drums', 'bass', 'piano', 'vocal'])]
+    .filter((id): id is string => id != null && all.includes(id)).slice(0, 4);
+  const moreLabel = () => t(more() ? 'd.ui.iconsLess' : 'd.ui.iconsMore');
+  return (
+    <div class="iconpick" role="group" aria-label={t('d.ui.trackIcons')}>
+      <For each={more() ? all : suggestions()}>{id => {
+        const label = () => INST_ICONS[id].label;
+        const selected = () => id === current();
+        return (
+          <button type="button" title={id === props.item.current ? t('d.ui.iconremove', { label: label() }) : label()}
+            aria-label={label()} aria-pressed={ariaBool(selected())} class={{ on: selected() }}
+            style={{ color: selected() ? (props.item.color ?? 'var(--fg-hi)') : undefined }}
+            onClick={() => { props.item.pick(id === props.item.current ? null : id); closeMenu(); }}>
+            <InstIcon id={id} size={14} />
+          </button>
+        );
+      }}</For>
+      <button type="button" class="iconmore" title={moreLabel()} aria-label={moreLabel()} aria-expanded={ariaBool(more())}
+        onClick={() => setMore(!more())}>{more() ? '−' : '+'}</button>
+    </div>
   );
 }
 
