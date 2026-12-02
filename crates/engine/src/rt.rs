@@ -3634,6 +3634,8 @@ fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id]) -> Gate {
                 }
             }
         }
+        // the strip EQ runs after the chain and rings on too (its filters most of all)
+        tail = tail.saturating_add(ins.eq.tail_samples());
         if before < tail {
             return Gate::Run;
         }
@@ -3642,6 +3644,7 @@ fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id]) -> Gate {
                 p.park();
             }
         }
+        ins.eq.reset();
         ins.parked = true;
         ins.idle_at = tail.saturating_add(ins.pdc_l.len());
     }

@@ -71,6 +71,9 @@ test.describe('Mixer', () => {
     await pollEngine(app, s => ins(3)(s).eq?.slope).toBe('hard');
     await panel.locator('.eqhd .eqled').click();
     await pollEngine(app, s => ins(3)(s).eq?.on).toBe(false);
+    // bypassed, the strip still draws the curve the EQ is set to (dashed), not a flat line
+    const off = await app.locator('.strip[data-ins="3"] .seq .eqcurve.off .line').getAttribute('d');
+    expect(new Set(off!.split('L').map(p => p.split(' ')[1])).size).toBeGreaterThan(3);
     for (let i = 0; i < 4; i++) await app.keyboard.press(`${MOD}+z`);
     await pollEngine(app, s => ins(3)(s).eq?.lo ?? 0).toBe(0);
     await expect(app.locator('.strip[data-ins="3"] .seq .eqcurve')).toHaveClass(/\bflat\b/);

@@ -210,6 +210,15 @@ describe('the strip light (FL) and its solo', () => {
     A.soloInsertLed(a); await sync();
     expect(store.S.project.inserts.some(m => m.solo)).toBe(false);
   });
+  it('a light of a selected group takes the whole group out, and brings the whole group back', async () => {
+    const [a, b, c] = ids();
+    A.selectInsert(a); A.toggleInsertSelected(b);
+    A.toggleInsertLed(a); await sync();
+    expect([ins(a).muted, ins(b).muted, ins(c).muted]).toEqual([true, true, false]);
+    A.toggleInsertLed(a); await sync();
+    expect([ins(a).muted, ins(b).muted, ins(c).muted]).toEqual([false, false, false]);
+    ui.setU('mixMulti', []);
+  });
   it('a muted track clicked while another is soloed comes back soloed (the click is heard)', async () => {
     const [a, b] = ids();
     A.toggleInsertLed(b); await sync();

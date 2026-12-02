@@ -39,7 +39,13 @@ fn main() {
         name: "Master · LP".into(),
         color: "#e0a44a".into(),
         target: AutoTarget::InsertEq { id: 0, param: "lp".into() },
-        points: vec![AutoPoint::at(0.0, 1.0), AutoPoint::at(2.0, 1.0), AutoPoint::at(8.0, low), AutoPoint::at(10.0, low), AutoPoint::at(14.0, 1.0)],
+        points: vec![
+            AutoPoint::at(0.0, 1.0),
+            AutoPoint::at(2.0, 1.0),
+            AutoPoint::at(8.0, low),
+            AutoPoint::at(10.0, low),
+            AutoPoint::at(14.0, 1.0),
+        ],
     });
     let mut clip = p.clips.iter().find(|c| c.kind == ClipKind::Pat).unwrap().clone();
     clip.id = 9001;

@@ -19,6 +19,9 @@ const GLIDE_S: f32 = 0.02;
 const FADE_S: f32 = 0.01;
 /// A filter that is out glides here (high-pass down) before it is taken out of the path.
 const HP_REST: f32 = 10.0;
+/// How long (seconds) the filters are taken to ring on after the input stops: well past the
+/// ring-down of the steepest high-pass at its lowest corner.
+const TAIL_S: f32 = 1.0;
 /// Butterworth Q of each second-order section for 1, 2 and 4 sections (12/24/48 dB/oct).
 const BUTTER: [[f32; 4]; 3] = [
     [std::f32::consts::FRAC_1_SQRT_2, 0.0, 0.0, 0.0],
@@ -127,6 +130,8 @@ pub struct StripEqRt {
     wet: f32,
     coef: [Coef; SLOTS],
     st: [[State; SLOTS]; 2],
+    /// The sample rate of the last block (for [`Self::tail_samples`]).
+    sr: f32,
 }
 
 impl Default for StripEqRt {
@@ -150,6 +155,7 @@ impl StripEqRt {
             wet: 0.0,
             coef: [Coef::default(); SLOTS],
             st: [[State::default(); SLOTS]; 2],
+            sr: 48_000.0,
         };
         s.snap(48_000.0);
         // a section built on starts on, so a rebuilt graph does not fade the EQ back in
@@ -257,6 +263,7 @@ impl StripEqRt {
 
     /// Filters `l`/`r[..n]` in place.
     pub fn process(&mut self, l: &mut [f32], r: &mut [f32], n: usize, sr: f32) {
+        self.sr = sr;
         if self.idle() {
             return;
         }
@@ -325,7 +332,17 @@ impl StripEqRt {
         self.target = t;
     }
 
-    /// Clears the filters' memory (a parked insert waking up).
+    /// Samples of silent input after which the section puts out silence too (0 while it is
+    /// out of the path): the insert's silence skipping must run it that long.
+    pub fn tail_samples(&self) -> usize {
+        if self.idle() {
+            0
+        } else {
+            (TAIL_S * self.sr) as usize
+        }
+    }
+
+    /// Clears the filters' memory (an insert parked on silence: it wakes up from rest).
     pub fn reset(&mut self) {
         self.st = [[State::default(); SLOTS]; 2];
     }

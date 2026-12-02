@@ -8,8 +8,8 @@ import type { FilterSlope, Id, Insert, Op, StripEqParam } from '../api/types';
 import { EQ_DEFAULT, EQ_GAIN, EQ_PARAM_IDS, EQ_PARAMS, eqDenorm, eqFlat, eqIsDefault, eqNorm, eqOf, eqResponse, eqValueText, HP_OFF, LP_OFF, SLOPES } from '../lib/stripEq';
 import { t as tr, type TranslationKey } from '../lib/i18n';
 import * as A from '../state/actions';
-import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
-import { commit, Gesture } from '../state/edit';
+import { autoDisplay, autoTweak, autoWheel, captureArmed, isAutomated, isOverridden, noteManualTweak, paramMenu, type Tweak } from '../state/automation';
+import { commit } from '../state/edit';
 import { S } from '../state/store';
 import { openMenu, say } from '../state/ui';
 import { track } from '../ui/drag';
@@ -73,7 +73,8 @@ export function EqCurve(props: { m: Insert; w: number; h: number; range?: number
     let d = '';
     for (let i = 0; i <= n; i++) {
       const f = F_MIN * Math.pow(F_MAX / F_MIN, i / n);
-      d += (i ? 'L' : 'M') + (i / n * w).toFixed(1) + ' ' + y(eqResponse(eq, f)).toFixed(1);
+      // what it is set to, also while bypassed (the line's style says that it is)
+      d += (i ? 'L' : 'M') + (i / n * w).toFixed(1) + ' ' + y(eqResponse({ ...eq, on: true }, f)).toFixed(1);
     }
     return d;
   });
@@ -155,7 +156,8 @@ function EqGraph(props: { m: Insert; h: number }) {
   const xOf = (f: number) => GX + Math.log(f / F_MIN) / Math.log(F_MAX / F_MIN) * span();
   const yOf = (db: number) => props.h / 2 - db / EQ_GAIN * half();
   const path = createMemo(() => {
-    const e = { ...eqOf(props.m), ...Object.fromEntries(EQ_PARAM_IDS.map(p => [p, val(p)])) }, n = Math.round(span() / 2);
+    // the curve it is set to, also while bypassed (the graph is dimmed then)
+    const e = { ...eqOf(props.m), ...Object.fromEntries(EQ_PARAM_IDS.map(p => [p, val(p)])), on: true }, n = Math.round(span() / 2);
     let d = '';
     for (let i = 0; i <= n; i++) {
       const f = F_MIN * Math.pow(F_MAX / F_MIN, i / n), db = Math.max(-EQ_GAIN * 1.15, Math.min(EQ_GAIN * 1.15, eqResponse(e, f)));
@@ -166,7 +168,11 @@ function EqGraph(props: { m: Insert; h: number }) {
   const set = (patch: Partial<Record<StripEqParam, number>>) => eqOp(props.m.id, patch);
   const text = (h: Handle) => tr(('c.seq.s.' + h.id) as TranslationKey) + ' ' + eqValueText(h.f, val(h.f)) + (h.g ? ' · ' + eqValueText(h.g, val(h.g)) : '');
   const undoName = (h: Handle) => tr('c.seq.undo', { p: label(h.g ?? h.f) });
-  const reset = (h: Handle) => { const op = set({ [h.f]: EQ_DEFAULT[h.f], ...(h.g ? { [h.g]: 0 } : {}) }); if (op) commit([op], undoName(h)); };
+  /** A point's automation targets: its frequency, and its gain if it has one. */
+  const targets = (h: Handle) => [target(props.m.id, h.f), ...(h.g ? [target(props.m.id, h.g)] : [])];
+  /** A value set by hand wins over the point's envelopes while playing, as on every knob. */
+  const manual = (h: Handle) => { for (const t of targets(h)) noteManualTweak(t); };
+  const reset = (h: Handle) => { manual(h); const op = set({ [h.f]: EQ_DEFAULT[h.f], ...(h.g ? { [h.g]: 0 } : {}) }); if (op) commit([op], undoName(h)); };
   const menu = (x: number, y: number, h: Handle) => openMenu(x, y, [
     { t: 'title', label: label(h.g ?? h.f) },
     ...(h.g ? [{ t: 'item' as const, label: tr('c.seq.autoOf', { p: label(h.g) }), act: () => paramMenu(x, y, target(props.m.id, h.g!), () => reset(h), props.m.color) }] : []),
@@ -187,21 +193,32 @@ function EqGraph(props: { m: Insert; h: number }) {
     if (e.button === 2) return menu(e.clientX, e.clientY, h);
     if (e.button === 1 || (e.button === 0 && e.altKey)) return reset(h);
     if (e.button !== 0) return;
-    const f0 = val(h.f), g0 = h.g ? val(h.g) : 0, g = new Gesture(undoName(h));
+    const f0 = val(h.f), g0 = h.g ? val(h.g) : 0;
+    // as a knob drag does it: while playing, the drag takes over from the point's envelopes;
+    // armed for recording, it writes them instead. The frequency's tweak carries the project
+    // write of the whole point (one undo step); a gain adds its own only to record its envelope.
+    let patch: Partial<Record<StripEqParam, number>> = {};
+    const armed = captureArmed();
+    const tf = autoTweak(target(props.m.id, h.f), undoName(h), () => { const op = set(patch); return op ? [op] : null; });
+    const gp = h.g;
+    const tg = gp ? (armed ? autoTweak(target(props.m.id, gp), undoName(h), () => null) : (noteManualTweak(target(props.m.id, gp)), null)) : null;
     let x = e.clientX, y = e.clientY, dx = 0, dy = 0;
     dragging = true; setHot(h.id);
     track(ev => {
       const k = ev.shiftKey ? 0.2 : 1;
       dx += (ev.clientX - x) * k; dy += (ev.clientY - y) * k; x = ev.clientX; y = ev.clientY;
-      const op = set(moved(h, f0, g0, dx, dy)); if (op) g.update([op]);
+      patch = moved(h, f0, g0, dx, dy);
+      tf.move(eqNorm(h.f, patch[h.f]!));
+      if (tg && gp) tg.move(eqNorm(gp, patch[gp]!));
       say(props.m.name + ' · EQ ' + text(h));
-    }, () => { g.end(); dragging = false; setHot(null); }, 'grabbing');
+    }, () => { tf.end(); tg?.end(); dragging = false; setHot(null); }, 'grabbing');
   };
   const key = (e: KeyboardEvent, h: Handle) => {
     const step = e.shiftKey ? 1 : 6;
     const d = ({ ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] } as Record<string, number[]>)[e.key];
     if (!d) return;
     e.preventDefault();
+    manual(h);
     const op = set(moved(h, val(h.f), h.g ? val(h.g) : 0, d[0], d[1])); if (op) commit([op], undoName(h));
   };
   const pos = (h: Handle) => ({ x: xOf(val(h.f)), y: h.g ? yOf(val(h.g)) : props.h / 2 });

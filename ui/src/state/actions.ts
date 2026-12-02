@@ -653,14 +653,17 @@ export function toggleInsertMute(id: Id) {
 }
 /**
  * The light on a mixer strip (FL): lit = heard. A lit light goes out (a mute, with the strip's
- * group). A dark one comes back on: a muted track unmutes, and one left out by another track's
+ * group). A dark one comes back on (with its group too): a muted track unmutes, and one left out by another track's
  * solo joins the soloed ones, so the click is always heard.
  */
 export function toggleInsertLed(id: Id) {
   const m = S.project.inserts.find(x => x.id === id); if (!m) return;
   if (heardInserts().has(id)) { toggleInsertMute(id); return; }
-  const soloElsewhere = id !== 0 && S.project.inserts.some(x => x.solo && x.id !== id);
-  setInsert(id, soloElsewhere ? { muted: false, solo: true } : { muted: false }, soloElsewhere ? 'Solo' : 'Mute');
+  // a strip of the selected group brings the whole group back, as its mute took the whole group out
+  const group = selectedInserts(), ids = group.length > 1 && group.includes(id) ? group : [id];
+  const soloElsewhere = id !== 0 && S.project.inserts.some(x => x.solo && !ids.includes(x.id));
+  const ops = ids.map(x => insertOp(x, soloElsewhere && x !== 0 ? { muted: false, solo: true } : { muted: false })).filter((o): o is Op => !!o);
+  commit(ops, soloElsewhere ? 'Solo' : 'Mute');
 }
 /**
  * Solo from a strip's light (FL: right-click or Ctrl+click): this track alone. Again while it is
