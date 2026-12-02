@@ -10,6 +10,7 @@ import { t, type TranslationKey } from '../lib/i18n';
 import { envelopeGraph, msText, STAGES, TENSION_KEY, type Bent, type Stage } from '../lib/sampler';
 import * as A from '../state/actions';
 import { autoDisplay, autoTweak, autoWheel, controlMenu, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
+import { locateMatches } from '../state/locate';
 import { openStems } from '../state/stems';
 import { commit, Gesture } from '../state/edit';
 import { audition, chanById, chanOp, chanSource, replaceWithFile } from '../state/pattern';
@@ -371,6 +372,7 @@ function SampleKnob(props: SampleKnobProps) {
     t={props.position} text={props.display} zero={props.zero == null ? undefined : () => props.zero!}
     automated={() => !!props.target && isAutomated(props.target())}
     overridden={() => !!props.target && isOverridden(props.target())}
+    locate={() => !!props.target && locateMatches(props.target())}
     onMenu={props.target || props.menuTip ? (x, y) => {
       if (props.target) paramMenu(x, y, props.target(), reset, props.color?.());
       else if (props.menuTip) controlMenu(x, y, label(), reset, t(props.menuTip));

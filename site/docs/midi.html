@@ -169,17 +169,24 @@
           to see every hardware link of the project in one dialog — Live's Mapping Browser, without
           leaving the arrangement.</p>
           <ul>
-            <li><strong>The range.</strong> A link maps the controller's travel onto the parameter:
-            <em>Min</em> and <em>Max</em> are the controller numbers (0–127) that land on the parameter's
-            lowest and highest value. Type or drag a number to narrow the travel — a knob that only
-            turns halfway then keeps working stays comfortable. Controller 0 sets the parameter to
-            Min, and controller 127 sets it to Max; values between scale linearly.</li>
+            <li><strong>The range.</strong> A link maps the controller's full travel onto a slice of
+            the parameter's range: <em>Min</em> and <em>Max</em> are the parameter values (shown in the
+            same 0–127 steps the controller sends) that the two ends of the travel produce.
+            Controller 0 sets the parameter to Min, and controller 127 sets it to Max; values
+            between scale linearly. Type a number, or drag the handles of the little slider for a
+            picture of the travel. Bringing Min and Max closer together tames a control without
+            touching the controller — with Min 32 and Max 96 the parameter starts a quarter of the
+            way up and never passes three quarters, however far you turn the knob.</li>
             <li><strong>Invert (⇄).</strong> Swapping Min and Max makes the knob work backwards: a
             rising controller sweeps the parameter down — closing a filter as you push the fader up,
             FL's reversed formula without typing a formula.</li>
             <li><strong>On / Off.</strong> Off parks a link without deleting it: the controller stops
             driving the parameter until you switch it on again, which picks up from the control's
             current position (no jump).</li>
+            <li><strong>Locate (◎).</strong> Shows you where a link's control lives: its window
+            opens if it was closed, and the control itself pulses for a moment. A control with no
+            window of its own (a scrolled-away clip's gain or pan) isn't hunted down — the row's
+            <em>Controls</em> label tells you what it is.</li>
             <li><strong>×</strong> removes the link; the parameter keeps the value the controller left
             it at, like <strong>Remove MIDI link</strong> in its own menu.</li>
           </ul>

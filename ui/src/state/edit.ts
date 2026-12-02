@@ -8,6 +8,7 @@ import { be } from '../api/backend';
 import type { Clip, Op, StateDto } from '../api/types';
 import { setGestureProbe } from './peaks';
 import { armArrivedCcBindings, cancelCcLearn, ccBindings } from './ccArm';
+import { clearLocate } from './locate';
 import { applyLocal, replaceMeta, replaceState, S } from './store';
 import { say } from './ui';
 
@@ -38,6 +39,10 @@ export function enqueue<T>(fn: () => Promise<T>): Promise<T> {
  *  Absent from an older backend's states: then nothing is ever taken for a landing. */
 let replacedAt: number | undefined;
 
+/** The mirror's reader (`locate.ts` pulses die when another project replaced this one —
+ *  the ids they hold may mean a different clip or insert now). */
+export const replacedAtOf = () => replacedAt;
+
 /** Installs a whole state. Its learned CC bindings get their pickup anchors — on the audio
  * thread a binding is inert until that arrives, so every state the store takes lands here
  * (see `ccArm.ts`). When another project replaced this one (the engine's `replacedAt` moved)
@@ -50,6 +55,8 @@ export function install(dto: StateDto) {
   const landed = dto.replacedAt !== undefined && dto.replacedAt !== replacedAt;
   replacedAt = dto.replacedAt;
   if (landed) cancelCcLearn();
+  if (landed) clearLocate(); // a pulse raised under the replaced project would keep ringing a
+  // control the new project may give another meaning — the signal set notifies every surface
   replaceState(dto);
   armArrivedCcBindings(cc, landed);
 }

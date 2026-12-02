@@ -13,6 +13,8 @@ shown in the app after an update and is published as the release notes (see
   link's **Min/Max** range in controller numbers, **⇄** makes a knob work backwards (rising =
   falling), **On/Off** parks a link without deleting it, and **×** removes it. Every edit is one
   undo step, and a re-armed link picks up from the hardware's position — no jumps.
+- **Find where a link's control lives.** The list's **◎** button opens the control's window if
+  needed and pulses the control itself — no more hunting for the fader a row drives.
 
 ## 0.9.43 — 2026-12-02
 

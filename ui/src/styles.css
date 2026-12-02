@@ -2330,25 +2330,57 @@ button.chip { color: var(--fg); }
 .a2mdlg .linkbtn { border: 0; background: transparent; color: var(--blue-hi); cursor: pointer; padding: 0; font: inherit; }
 .a2mdlg .linkbtn:hover { text-decoration: underline; }
 
-/* MIDI mappings manager (views/MidiMapsDialog.tsx): one row per hardware link */
-.dialog.mmdlg { width: min(560px, 94vw); padding: 0; display: flex; flex-direction: column; border-radius: 10px; }
+/* MIDI mappings manager (views/MidiMapsDialog.tsx): one row per hardware link — switch, CC,
+   what it drives, the travel as two quiet numbers over a dual-handle slider, locate, invert,
+   remove (miskibin's sketch: a row reads like a sentence). A parked link dims its row. */
+.dialog.mmdlg { width: min(680px, 94vw); padding: 0; display: flex; flex-direction: column; border-radius: 10px; }
 .mm-empty { padding: 26px 20px; color: var(--fg3); font: 400 12.5px "Geist Variable", Geist, sans-serif; line-height: 1.5; }
-.mm-list { padding: 4px 10px 12px; max-height: 50vh; overflow: auto; }
-.mm-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; }
+.mm-list { padding: 4px 10px 4px; max-height: 50vh; overflow: auto; }
+.mm-row { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 6px; }
 .mm-row:hover { background: var(--sep); }
+.mm-row.off .mm-cc, .mm-row.off .mm-name, .mm-row.off .mm-ico, .mm-row.off .mm-range { opacity: .45; }
 .mm-headrow { color: var(--fg5); font: 500 10.5px "Geist Variable", Geist, sans-serif; text-transform: uppercase; letter-spacing: .04em; }
 .mm-headrow:hover { background: none; }
-.mm-cc { width: 34px; flex: none; font: 500 12px "Geist Mono Variable", "Geist Mono", monospace; color: var(--fg2); }
+.mm-switch { flex: none; width: 30px; height: 17px; border-radius: 9px; border: 0; padding: 0; position: relative;
+  background: var(--line); cursor: pointer; transition: background .15s; }
+.mm-switch .mm-knob { position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%;
+  background: var(--fg-hi); transition: left .15s; }
+.mm-switch.on { background: var(--blue); }
+.mm-switch.on .mm-knob { left: 15px; }
+.mm-switch:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--sel-ring); }
+.mm-cc { width: 44px; flex: none; font: 600 12px "Geist Mono Variable", "Geist Mono", monospace; color: var(--fg); }
 .mm-headrow .mm-cc { font: inherit; }
-.mm-name { flex: 1; min-width: 0; text-align: left; font: 400 12.5px "Geist Variable", Geist, sans-serif; color: var(--fg); }
-.mm-range { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.mm-ico { width: 17px; flex: none; color: var(--fg3); display: inline-flex; justify-content: center; }
+.mm-name { width: 158px; flex: none; min-width: 0; text-align: left; font: 400 12.5px "Geist Variable", Geist, sans-serif; color: var(--fg); }
+.mm-range { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+.mm-range .numf { border: 0; background: transparent; min-height: 0; padding: 1px 3px; width: 30px; }
+.mm-range .numf:hover, .mm-range .numf:focus-within { background: var(--sep); }
+.mm-range .numf .lab { display: none; }
 .mm-range .mm-dots { color: var(--fg5); }
+.mm-slider { position: relative; flex: 1 1 130px; height: 22px; min-width: 90px; cursor: pointer; }
+.mm-slider .mm-track, .mm-slider .mm-fill { position: absolute; top: 9px; height: 4px; border-radius: 2px; }
+.mm-slider .mm-track { left: 0; right: 0; background: var(--line); }
+.mm-slider .mm-fill { background: var(--blue); opacity: .8; }
+.mm-slider .mm-hdl { position: absolute; top: 3px; width: 13px; height: 13px; margin-left: -6px; border-radius: 50%;
+  background: var(--fg-hi); border: 0; padding: 0; cursor: ew-resize; }
+.mm-slider .mm-hdl:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--sel-ring); }
+.mm-row.off .mm-slider .mm-fill { opacity: .15; }
+.mm-row.off .mm-slider .mm-hdl { background: var(--fg5); }
 .mm-btn { flex: none; min-width: 26px; height: 22px; border: 1px solid var(--line); border-radius: 5px;
   background: transparent; color: var(--fg2); cursor: pointer; font: 500 11px "Geist Variable", Geist, sans-serif; padding: 0 6px; }
 .mm-btn:hover { background: var(--line); color: var(--fg); }
-.mm-btn.off { color: var(--fg5); border-style: dashed; }
 .mm-del { color: var(--fg5); }
 .mm-del:hover { color: #e5484d; border-color: #e5484d; }
+.mm-foot { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-top: 1px solid var(--sep); }
+.mm-count { color: var(--fg5); font: 500 12px "Geist Mono Variable", "Geist Mono", monospace; }
+.mm-done { margin-left: auto; border: 0; border-radius: 6px; background: var(--blue); color: #fff; cursor: pointer;
+  font: 600 12px "Geist Variable", Geist, sans-serif; padding: 6px 16px; }
+.mm-done:hover { background: var(--blue-hi, var(--blue)); }
+
+/* Locate (the mappings list's ◎ button): the ring rides the control's own box — an outline,
+   so no layout moves while it blinks; the class drops when the pulse dies (state/locate.ts). */
+.loc-pulse { outline: 2px solid var(--blue); outline-offset: 1px; animation: loc-ring 1.1s ease-in-out 2; }
+@keyframes loc-ring { 50% { outline-color: transparent; } }
 
 /* Bloom (views/fx/BloomPanel.tsx): macro pad + ribbons on the left, a card per stage, a strip for
    the Pulse, the colour and the output. Spacing is generous on purpose: few controls, room to read. */

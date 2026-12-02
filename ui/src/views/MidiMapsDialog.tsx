@@ -1,18 +1,26 @@
 // "MIDI mappings" (Ctrl+Alt+M, File menu): every hardware link of the project in one list —
-// Live's Mapping Browser. A row per binding: the CC number, what it drives, the controller
-// range it covers (editable, invertible — min > max makes the knob work backwards), on/off
-// and remove. Every edit is one `setCcMaps` step; the engine re-arms the edited binding from
-// the hardware's current position, so a new range never jumps the mix.
+// Live's Mapping Browser, one row per binding, reading like a sentence (miskibin's sketch):
+// the on/off switch, the CC number, an icon for what it drives, the target's name, the
+// controller travel as two quiet numbers over a dual-handle slider, then locate, invert and
+// remove. min > max is the inverted map (the knob works backwards); every edit is one
+// `setCcMaps` step, and the engine re-arms the edited binding from the hardware's current
+// position, so a new range never jumps the mix. Locate rings the bound control on the screen,
+// so a label in this list answers "where does that live?".
 import { For, Show } from 'solid-js';
-import { createSignal } from '../lib/reactive';
+import { createSignal, effect } from '../lib/reactive';
 import { t } from '../lib/i18n';
 import { targetLabel } from '../lib/automation';
-import type { Id, MidiMap } from '../api/types';
+import type { AutoTarget, Id, MidiMap } from '../api/types';
 import { armBinding } from '../state/ccArm';
-import { commit, projectRevision } from '../state/edit';
-import { S } from '../state/store';
+import { commit, projectRevision, replacedAtOf } from '../state/edit';
+import { clearLocate, pulseLocate } from '../state/locate';
+import { openLocateSurface } from '../state/locateSurface';
+import { findFx, S } from '../state/store';
 import { U, setU } from '../state/ui';
 import { NumField } from '../ui/Knob';
+import { ChannelIcon } from '../ui/ChannelIcon';
+import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
+import { Icon, ICONS } from '../ui/icons';
 import { DialogBoundary, savesOrUndoes } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
 
@@ -35,11 +43,16 @@ const plainMaps = (): MidiMap[] => (S.project.ccMaps ?? []).map(m => ({ ...m, ta
 let chain: Promise<unknown> = Promise.resolve();
 
 /** Replaces one map wholesale: one `setCcMaps` op, one undo step, dropped if the project was
- *  replaced while the op sat in the queue (the maps were read from the old project). The
+ *  replaced while the op sat in the queue. Both checks matter: the revision refuses an edit
+ *  that raced another edit of the SAME project, and the replacedAt watermark — captured when
+ *  the edit was requested, not when the queued task runs — refuses one whose project was
+ *  switched, which would otherwise land on the new project's binding of the same id. The
  *  engine resets an edited binding's pickup (the timeline rebuilds), so the re-arm follows
  *  the commit: the anchor is the parameter's current position, like the learn flow sends. */
 function replace(id: Id, f: (m: MidiMap) => MidiMap, label: string) {
+  const proj = replacedAtOf();
   chain = chain.then(async () => {
+    if (replacedAtOf() !== proj) return; // the edit was asked for the project before this one
     const maps = plainMaps();
     const at = maps.findIndex(m => m.id === id);
     if (at < 0) return;
@@ -56,9 +69,11 @@ function replace(id: Id, f: (m: MidiMap) => MidiMap, label: string) {
 }
 
 /** Removes the binding (the list's delete button — the parameter menu's own remove item is
- *  `removeCcMap`, which names the target instead of the row). */
+ *  `removeCcMap`, which names the target instead of the row). Same project guard as `replace`. */
 function remove(m: MidiMap, label: string) {
+  const proj = replacedAtOf();
   chain = chain.then(async () => {
+    if (replacedAtOf() !== proj) return; // the removal was asked for the project before this one
     const maps = plainMaps().filter(x => x.id !== m.id);
     const rev = S.revision;
     await commit([{ op: 'setCcMaps', maps }], t('a.au.ccRemoved', { label }), {
@@ -74,6 +89,18 @@ const setRange = (m: MidiMap, which: 'min' | 'max', v: number) => {
   replace(m.id, x => ({ ...x, [which]: cc / 127 }), t('a.au.ccRange', { label: labelOf(m) }));
 };
 
+/** The wheel's step, queued as a DELTA against whatever the value is when the edit's turn
+ *  comes: while an earlier commit is still in flight, each further event must add on top of
+ *  it (three notches = three steps), not propose the same absolute twice. */
+const wheelRange = (m: MidiMap, which: 'min' | 'max', v: number) => {
+  const delta = Math.max(0, Math.min(127, Math.round(v))) - Math.round(m[which] * 127);
+  if (!delta) return;
+  replace(m.id, x => {
+    const cc = Math.max(0, Math.min(127, Math.round(x[which] * 127) + delta));
+    return { ...x, [which]: cc / 127 };
+  }, t('a.au.ccRange', { label: labelOf(m) }));
+};
+
 const invert = (m: MidiMap) => {
   if (Math.round(m.min * 127) === Math.round(m.max * 127)) return;
   replace(m.id, x => ({ ...x, min: x.max, max: x.min }), t('a.au.ccRange', { label: labelOf(m) }));
@@ -87,12 +114,136 @@ function labelOf(m: MidiMap): string {
   return targetLabel(S.project, S.catalog, m.target);
 }
 
+/** The row's Locate: put the control's window on the screen when one owns it, then pulse
+ *  the control itself. A surface mounted after the pulse still sees it, so opening and
+ *  ringing need no ordering between them. */
+function locateRow(target: AutoTarget): void {
+  openLocateSurface({ ...target });
+  pulseLocate({ ...target });
+}
+
+// ---- the keyboard edit's focus chase (see the effect in the component) ----
+const chase = { cc: 0, which: 'min' as 'min' | 'max', gen: -1 };
+let chaseGen = 0;
+function chaseFocusNow(): void {
+  setTimeout(() => {
+    if (chase.gen <= 0) return;
+    const ae = document.activeElement;
+    if (ae && ae !== document.body) return; // the user moved on deliberately
+    const row = document.querySelector(`[data-mm-row][data-mm-cc="${chase.cc}"]`);
+    const field = row?.querySelectorAll('.numf')[chase.which === 'min' ? 0 : 1] as HTMLElement | undefined;
+    if (field) { field.focus(); chase.gen = -1; } // done: no further revision re-chases
+  }, 0);
+}
+
+// ---- the row's parts ----
+
+/** A small glyph for what the link drives: the effect's own device icon, the channel's
+ *  instrument icon, a speaker for the volume kinds, the two-way arrows for pan and width. */
+const VOL = 'M4 9h4l5-4v14l-5-4H4z M16.5 8.5a5 5 0 0 1 0 7';
+const PAN = 'M3 12h18 M7 8l-4 4 4 4 M17 8l4 4-4 4';
+function Glyph(props: { target: AutoTarget }) {
+  const t = props.target;
+  if (t.kind === 'fx' || t.kind === 'plugin' || t.kind === 'mix') {
+    const fx = findFx(t.fxId);
+    return fx ? <DeviceIcon d={fxDevice(fx.f)} size={15} /> : <Icon d={ICONS.vst} />;
+  }
+  const chanId = 'chanId' in t ? t.chanId : t.id;
+  const ch = t.kind === 'chanVol' || t.kind === 'chanPan' || t.kind === 'synth' || t.kind === 'keys' || t.kind === 'musicBox' || t.kind === 'pluginInst'
+    ? S.project.channels?.find(c => c.id === chanId) : undefined;
+  if (ch) return <ChannelIcon c={ch} size={13} deviceSize={13} />;
+  const pan = t.kind === 'insertPan' || t.kind === 'clipPan' || t.kind === 'insertWidth';
+  return <Icon d={pan ? PAN : VOL} />;
+}
+
+/** The dual-handle travel (miskibin's sketch): one visual for the pair of numbers beside it.
+ *  An inverted map renders with sorted handles — each end edits the map's field that end
+ *  stands for, so the slider never silently un-inverts a row. Handles are keyboard-operable
+ *  (arrows, Shift = a fifth) like the numbers next to them. */
+function RangeSlider(props: { m: MidiMap }) {
+  const inverted = () => props.m.min > props.m.max;
+  const [at, setAt] = createSignal<[number, number] | null>(null); // the live pair while an end drags
+  let trackEl!: HTMLDivElement;
+  const live = (): [number, number] => at() ?? [Math.round(Math.min(props.m.min, props.m.max) * 127), Math.round(Math.max(props.m.min, props.m.max) * 127)];
+  const whichOf = (end: 'lo' | 'hi'): 'min' | 'max' => ((end === 'lo') === !inverted() ? 'min' : 'max');
+  const ccAt = (clientX: number) => {
+    const r = trackEl.getBoundingClientRect();
+    return Math.max(0, Math.min(127, Math.round((clientX - r.left) / Math.max(1, r.width) * 127)));
+  };
+  const write = (end: 'lo' | 'hi', cc: number) => {
+    const cur = live();
+    setAt(end === 'lo' ? [Math.min(cc, cur[1]), cur[1]] : [cur[0], Math.max(cc, cur[0])]);
+  };
+  const commit = () => {
+    const next = at();
+    setAt(null);
+    if (!next) return;
+    replace(props.m.id, x => ({ ...x, min: next[0] / 127, max: next[1] / 127 }), t('a.au.ccRange', { label: labelOf(props.m) }));
+  };
+  const start = (end: 'lo' | 'hi') => (e: PointerEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    write(end, ccAt(e.clientX));
+    const move = (ev: PointerEvent) => write(end, ccAt(ev.clientX));
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); commit(); };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  /** The keyboard's step, queued as a delta like the wheel's: arrows while an edit flies
+   *  accumulate instead of repeating the same absolute. */
+  const nudge = (end: 'lo' | 'hi', d: number) => {
+    const which = whichOf(end);
+    replace(props.m.id, x => {
+      const cc = Math.max(0, Math.min(127, Math.round(x[which] * 127) + d));
+      return { ...x, [which]: cc / 127 };
+    }, t('a.au.ccRange', { label: labelOf(props.m) }));
+  };
+  const handle = (end: 'lo' | 'hi') => {
+    const cc = live()[end === 'lo' ? 0 : 1];
+    return (
+      <div class="mm-hdl" role="slider" tabindex={0} data-mm-hdl={end}
+        aria-label={t(whichOf(end) === 'min' ? 'd.mm.min' : 'd.mm.max')} aria-valuemin={0} aria-valuemax={127} aria-valuenow={cc}
+        style={{ left: (cc / 127) * 100 + '%' }}
+        onPointerDown={start(end)}
+        onKeyDown={e => {
+          const step = e.shiftKey ? 5 : 1;
+          if (e.key === 'ArrowLeft') { e.preventDefault(); nudge(end, -step); }
+          if (e.key === 'ArrowRight') { e.preventDefault(); nudge(end, step); }
+        }} />
+    );
+  };
+  return (
+    <div class="mm-slider" data-mm-slider ref={trackEl}
+      onPointerDown={e => { // a click on the track moves the nearest end
+        const cc = ccAt(e.clientX);
+        const [lo, hi] = live();
+        start(Math.abs(cc - lo) <= Math.abs(cc - hi) ? 'lo' : 'hi')(e);
+      }}>
+      <div class="mm-track" />
+      <div class="mm-fill" style={{ left: (live()[0] / 127) * 100 + '%', width: ((live()[1] - live()[0]) / 127) * 100 + '%' }} />
+      {handle('lo')}
+      {handle('hi')}
+    </div>
+  );
+}
+
 export function MidiMapsDialog() {
   const maps = () => [...(S.project.ccMaps ?? [])].sort((a, b) => a.cc - b.cc);
+  // the pulse dies with the dialog, by any close route (Esc, ×, the overlay, Ctrl+Alt+M from
+  // the app's chain) — a pulse outliving it would keep ringing a control with no list behind it
+  effect(() => { if (!U.midiMaps) clearLocate(); });
+  // a keyboard edit's commit rebuilds this very row twice — the optimistic copy, then the
+  // engine's reply — and each rebuild kills the field the focus was handed back to. The
+  // chase puts it back: right after the flush and again on the reply's revision, but only
+  // while the focus fell to the body (a user who moved on deliberately is not dragged back).
+  effect(() => {
+    const rev = S.revision;
+    if (chase.gen > 0) chaseFocusNow();
+    return rev;
+  });
   const ccField = (m: MidiMap, which: 'min' | 'max') => {
     const [pending, setPending] = createSignal<number | null>(null);
     return (
-    <NumField label={t(which === 'min' ? 'd.mm.min' : 'd.mm.max')} width={62} title={t('d.mm.rangeTip')}
+    <NumField label={t(which === 'min' ? 'd.mm.min' : 'd.mm.max')} width={30} title={t('d.mm.rangeTip')}
       value={() => pending() ?? Math.round(m[which] * 127)}
       text={v => String(Math.round(v))}
       parse={s => { const t = s.trim(); return /^\d{1,3}$/.test(t) && Number(t) <= 127 ? Number(t) : null; }}
@@ -101,7 +252,14 @@ export function MidiMapsDialog() {
         const cc = Math.max(0, Math.min(127, Math.round(v)));
         if (mode === 'begin' || mode === 'move') { setPending(cc); return; }
         setPending(null);
+        if (mode === 'wheel') { wheelRange(m, which, cc); return; }
         setRange(m, which, cc);
+      }}
+      onKeyboardEnd={() => {
+        chase.cc = m.cc;
+        chase.which = which;
+        chase.gen = ++chaseGen;
+        chaseFocusNow();
       }} />
     );
   };
@@ -123,9 +281,12 @@ export function MidiMapsDialog() {
             }>
               <div class="mm-list" data-mm-list>
                 <div class="mm-row mm-headrow" aria-hidden="true">
-                  <span class="mm-cc mono">{t('d.mm.cc')}</span>
+                  <span class="mm-switch" />
+                  <span class="mm-cc">{t('d.mm.cc')}</span>
+                  <span class="mm-ico" />
                   <span class="mm-name">{t('d.mm.target')}</span>
                   <span class="mm-range" />
+                  <span class="mm-slider" />
                   <span class="mm-btn" />
                   <span class="mm-btn" />
                   <span class="mm-btn" />
@@ -133,13 +294,18 @@ export function MidiMapsDialog() {
                 <For each={maps()}>{m => {
                   const label = () => labelOf(m);
                   return (
-                    <div class="mm-row" data-mm-row data-mm-cc={m.cc}>
-                      <span class="mm-cc mono" title={t('d.mm.ccTip')}>{m.cc}</span>
+                    <div class={['mm-row', { off: !m.enabled }]} data-mm-row data-mm-cc={m.cc}>
+                      <button class={['mm-switch', { on: m.enabled }]} role="switch" aria-checked={m.enabled ? 'true' : 'false'}
+                        aria-label={m.enabled ? t('d.mm.on') : t('d.mm.off')} title={t('d.mm.onTip')}
+                        onClick={() => setOn(m, !m.enabled)}><span class="mm-knob" /></button>
+                      <span class="mm-cc" title={t('d.mm.ccTip')}>CC {m.cc}</span>
+                      <span class="mm-ico"><Glyph target={m.target} /></span>
                       <span class="mm-name ell" title={label()}>{label()}</span>
                       <span class="mm-range">{ccField(m, 'min')}<span class="mm-dots">–</span>{ccField(m, 'max')}</span>
+                      <RangeSlider m={m} />
+                      <button class="mm-btn" data-mm-locate title={t('d.mm.locateTip')} aria-label={t('d.mm.locateTip')}
+                        onClick={() => locateRow(m.target)}>◎</button>
                       <button class="mm-btn" title={t('d.mm.invertTip')} aria-label={t('d.mm.invertTip')} onClick={() => invert(m)}>⇄</button>
-                      <button class={['mm-btn', { off: !m.enabled }]} aria-pressed={m.enabled ? 'true' : 'false'} title={t('d.mm.onTip')}
-                        onClick={() => setOn(m, !m.enabled)}>{m.enabled ? t('d.mm.on') : t('d.mm.off')}</button>
                       <button class="mm-btn mm-del" title={t('d.mm.removeTip')} aria-label={t('d.mm.removeTip')}
                         onClick={() => remove(m, label())}>×</button>
                     </div>
@@ -147,6 +313,10 @@ export function MidiMapsDialog() {
                 }}</For>
               </div>
             </Show>
+            <div class="mm-foot">
+              <span class="mm-count" title={t('d.mm.countTip')}>{maps().length}</span>
+              <button class="mm-done" onClick={close}>{t('d.mm.done')}</button>
+            </div>
           </div>
         </div>
       </DialogBoundary>
