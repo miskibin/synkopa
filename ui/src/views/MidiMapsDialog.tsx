@@ -2,14 +2,17 @@
 // Live's Mapping Browser. A row per binding: the CC number, what it drives, the controller
 // range it covers (editable, invertible — min > max makes the knob work backwards), on/off
 // and remove. Every edit is one `setCcMaps` step; the engine re-arms the edited binding from
-// the hardware's current position, so a new range never jumps the mix.
+// the hardware's current position, so a new range never jumps the mix. Locate rings the
+// bound control on the screen, so a label in this list answers "where does that live?".
 import { For, Show } from 'solid-js';
-import { createSignal } from '../lib/reactive';
+import { createSignal, effect } from '../lib/reactive';
 import { t } from '../lib/i18n';
 import { targetLabel } from '../lib/automation';
-import type { Id, MidiMap } from '../api/types';
+import type { AutoTarget, Id, MidiMap } from '../api/types';
 import { armBinding } from '../state/ccArm';
 import { commit, projectRevision } from '../state/edit';
+import { clearLocate, pulseLocate } from '../state/locate';
+import { openLocateSurface } from '../state/locateSurface';
 import { S } from '../state/store';
 import { U, setU } from '../state/ui';
 import { NumField } from '../ui/Knob';
@@ -87,8 +90,19 @@ function labelOf(m: MidiMap): string {
   return targetLabel(S.project, S.catalog, m.target);
 }
 
+/** The row's Locate: put the control's window on the screen when one owns it, then pulse
+ *  the control itself. A surface mounted after the pulse still sees it, so opening and
+ *  ringing need no ordering between them. */
+function locateRow(target: AutoTarget): void {
+  openLocateSurface({ ...target });
+  pulseLocate({ ...target });
+}
+
 export function MidiMapsDialog() {
   const maps = () => [...(S.project.ccMaps ?? [])].sort((a, b) => a.cc - b.cc);
+  // the pulse dies with the dialog, by any close route (Esc, ×, the overlay, Ctrl+Alt+M from
+  // the app's chain) — a pulse outliving it would keep ringing a control with no list behind it
+  effect(() => { if (!U.midiMaps) clearLocate(); });
   const ccField = (m: MidiMap, which: 'min' | 'max') => {
     const [pending, setPending] = createSignal<number | null>(null);
     return (
@@ -129,6 +143,7 @@ export function MidiMapsDialog() {
                   <span class="mm-btn" />
                   <span class="mm-btn" />
                   <span class="mm-btn" />
+                  <span class="mm-btn" />
                 </div>
                 <For each={maps()}>{m => {
                   const label = () => labelOf(m);
@@ -137,6 +152,8 @@ export function MidiMapsDialog() {
                       <span class="mm-cc mono" title={t('d.mm.ccTip')}>{m.cc}</span>
                       <span class="mm-name ell" title={label()}>{label()}</span>
                       <span class="mm-range">{ccField(m, 'min')}<span class="mm-dots">–</span>{ccField(m, 'max')}</span>
+                      <button class="mm-btn" data-mm-locate title={t('d.mm.locateTip')} aria-label={t('d.mm.locateTip')}
+                        onClick={() => locateRow(m.target)}>◎</button>
                       <button class="mm-btn" title={t('d.mm.invertTip')} aria-label={t('d.mm.invertTip')} onClick={() => invert(m)}>⇄</button>
                       <button class={['mm-btn', { off: !m.enabled }]} aria-pressed={m.enabled ? 'true' : 'false'} title={t('d.mm.onTip')}
                         onClick={() => setOn(m, !m.enabled)}>{m.enabled ? t('d.mm.on') : t('d.mm.off')}</button>

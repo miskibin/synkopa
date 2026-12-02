@@ -39,6 +39,7 @@ import type { ZRange } from '../lib/zoomBar';
 import { laneOverlaps } from '../lib/overlaps';
 import { damageRects, followScroll, planTile, snapPx, type Rect, type Tile } from './playlistTile';
 import { autoDisplay, autoTweak, isAutomated, paramMenu } from '../state/automation';
+import { locateMatches } from '../state/locate';
 import { autoValueText, parseAutoValue, cyclesOf, stairsOf } from '../lib/automation';
 import { addPoint, deletePoints, dragTension, hitEnv, insetGeom, movePoints, pointsInBox, setShape, type EnvHit } from '../lib/envEdit';
 import { autoById } from '../state/store';
@@ -2097,7 +2098,7 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null }) {
         </div>
         <Show when={t().h >= 50}>
           <div class="row" style={{ gap: '6px', 'padding-left': '20px' }}>
-            <div class={['lvol', { auto: isAutomated(volTarget()) }]} onPointerDown={vol} onContextMenu={e => e.preventDefault()} title={tl('a.pl.volTip')}>
+            <div class={['lvol', { auto: isAutomated(volTarget()), 'loc-pulse': locateMatches(volTarget()) }]} onPointerDown={vol} onContextMenu={e => e.preventDefault()} title={tl('a.pl.volTip')}>
               <div class="track">
                 <div class="fill" style={{ width: shownVol() * 100 + '%', background: audible() ? 'var(--fg5)' : 'var(--line2)' }} />
                 <div class="thumb" style={{ left: shownVol() * 100 + '%' }} />

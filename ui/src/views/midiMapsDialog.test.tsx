@@ -70,6 +70,7 @@ const open = async () => {
 };
 
 const rowOf = (cc: number) => document.querySelector(`[data-mm-cc="${cc}"]`) as HTMLElement;
+const invertBtn = (cc: number) => [...rowOf(cc).querySelectorAll('button.mm-btn')].find(b => b.textContent === '\u21c4')!;
 const minFieldOf = (cc: number) => rowOf(cc).querySelector('.numf') as HTMLElement;
 
 /** A drag on a NumField: ±5 CC per 10 px (half-scale drag) and release — the edit commits on end. */
@@ -132,7 +133,7 @@ describe('MIDI mappings manager', () => {
   it('invert swaps the ends and the op keeps the inverted range', async () => {
     await seed([map(101, 7, 0.2, 0.8)]);
     await open();
-    fireEvent.click(rowOf(7).querySelectorAll('button.mm-btn')[0]); // ⇄
+    fireEvent.click(invertBtn(7)); // ⇄
     await tick();
     const m = (await mock.getState()).project.ccMaps![0];
     expect(m.min).toBeCloseTo(0.8, 6);
@@ -235,7 +236,7 @@ describe('MIDI mappings manager', () => {
   it('the optimistic copy keeps inverted endpoints until the engine replies', async () => {
     await seed([map(101, 7, 0.2, 0.8)]);
     await open();
-    fireEvent.click(rowOf(7).querySelectorAll('button.mm-btn')[0]); // ⇄
+    fireEvent.click(invertBtn(7)); // ⇄
     await micro();
     // the local copy is what the row shows until the reply: it must agree with the engine
     expect(store.S.project.ccMaps![0].min).toBeCloseTo(0.8, 6);
@@ -262,6 +263,25 @@ describe('MIDI mappings manager', () => {
     fireEvent.keyDown(dlg, { key: 'Escape' });
     expect(ui.U.midiMaps).toBe(false);
     // (Ctrl+Alt+M closing is the app chain's business — covered in the mounted-App describe)
+  });
+
+  it('Locate raises a pulse for the row\u2019s target; it dies with the dialog', async () => {
+    const locate = await import('../state/locate');
+    const surface = await import('../state/locateSurface');
+    const openSpy = vi.spyOn(surface, 'openLocateSurface');
+    await seed([map(101, 7)]);
+    await open();
+    const btn = rowOf(7).querySelector('[data-mm-locate]') as HTMLElement;
+    expect(btn.getAttribute('aria-label')).toBe(t('d.mm.locateTip'));
+    fireEvent.click(btn);
+    // the surface opener gets the target too (a closed plugin window must open first)
+    expect(openSpy).toHaveBeenCalledWith({ kind: 'insertVol', id: 1 });
+    expect(locate.locateReq()!.target).toEqual({ kind: 'insertVol', id: 1 });
+    expect(locate.locateMatches({ kind: 'insertVol', id: 1 })).toBe(true);
+    expect(locate.locateMatches({ kind: 'insertVol', id: 2 })).toBe(false); // look-alike stays dark
+    ui.setU('midiMaps', false); // any close path unmounts the dialog: the pulse dies with it
+    await settle();
+    expect(locate.locateReq()).toBeNull();
   });
 });
 

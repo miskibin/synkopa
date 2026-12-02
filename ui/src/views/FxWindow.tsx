@@ -13,6 +13,7 @@ import * as A from '../state/actions';
 import { autoDisplay, autoTweak, autoWheel, captureArmed, controlMenu, isAutomated, isOverridden, noteManualTweak, paramMenu, type Tweak } from '../state/automation';
 import { setsLatency } from '../lib/automation';
 import type { AutoTarget } from '../api/types';
+import { locateMatches } from '../state/locate';
 import { commit, Gesture } from '../state/edit';
 import { findFx, insName, plain, S } from '../state/store';
 import { onFxFrame, tele } from '../state/telemetry';
@@ -181,7 +182,7 @@ function MixControl(props: { fx: Fx }) {
   return (
     <div class="mixctl" title={t('c.fx.mixTip')}>
       <span class="lab">MIX</span>
-      <MiniKnob key={'mix' + props.fx.id} title={t('c.fx.mixKnobTip')} t={val} automated={() => isAutomated(target())} overridden={() => isOverridden(target())}
+      <MiniKnob key={'mix' + props.fx.id} title={t('c.fx.mixKnobTip')} t={val} automated={() => isAutomated(target())} overridden={() => isOverridden(target())} locate={() => locateMatches(target())}
         onStart={() => { g = autoTweak(target(), 'Mix', op); }} onChange={t => { g?.move(t); say(A.fxName(props.fx) + ' · Mix ' + Math.round(t * 100) + '%'); }}
         onEnd={() => { g?.end(); g = null; }} onReset={() => commit(op(1), 'Mix')}
         onWheel={t => autoWheel(target(), 'mix' + props.fx.id, 'Mix', t, op)}
@@ -226,6 +227,7 @@ function ParamKnob(props: { fxId: Id; p: ParamDef; ends?: [string, string]; colo
     <Knob key={props.fxId + p.id} label={tName(p.label)} t={() => clamp(pNorm(p, val()), 0, 1)} ends={props.ends} color={props.color} size={props.size}
       automated={() => isAutomated(target())}
       overridden={() => isOverridden(target())}
+      locate={() => locateMatches(target())}
       zero={() => (p.min < 0 && p.max > 0 && !p.log ? pNorm(p, 0) : 0)} text={() => pFmt(p, val())}
       onStart={() => { g = autoTweak(recordable(), tName(p.label), staticOps, { color: props.color }); }}
       onChange={t => { const v = knobVal(p, t); g?.move(t); say(A.fxName(fx()!) + ' · ' + tName(p.label) + ' ' + fmtLong(p, v)); }}
@@ -999,7 +1001,7 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
             // pointer-up handler: the capture closes here instead of leaking the gesture
             onCleanup(done);
             return (
-              <div class="vparam" onContextMenu={e => { e.preventDefault(); e.stopPropagation();
+              <div class={['vparam', { 'loc-pulse': locateMatches(target) }]} onContextMenu={e => { e.preventDefault(); e.stopPropagation();
                 paramMenu(e.clientX, e.clientY, target, () => set(id, p().def), undefined, { current: p().value, paramLabel: p().name });
               }}>
                 <span class="ell" style={{ font: '12px var(--sans)', color: 'var(--fg)' }} title={paramTitle(p())}>{p().name}</span>

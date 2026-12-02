@@ -11,6 +11,7 @@ import { t, tName } from '../lib/i18n';
 import { pFmt, pNorm, pVal } from '../lib/presets';
 import { catalogFor, clampSynth, filterDb, synthOf, synthParam, synthValue, withSynthParam, withSynthPreset } from '../lib/synth';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
+import { locateMatches } from '../state/locate';
 import { commit, Gesture } from '../state/edit';
 import { chanById, chanOp } from '../state/pattern';
 import { prefs } from '../state/prefs';
@@ -363,6 +364,7 @@ function K(props: { ctx: Ctx; id: string; label: string; color?: string; size?: 
         onReset={() => props.ctx.set(props.id, p().def, props.label)}
         automated={() => props.ctx.auto(props.id)}
         overridden={() => isOverridden(props.ctx.target(props.id))}
+        locate={() => locateMatches(props.ctx.target(props.id))}
         onMenu={(x, y) => props.ctx.menu(props.id, x, y)}
         onWheel={t => autoWheel(props.ctx.target(props.id), 'syn' + props.id, props.label, t, t2 => staticOps(p(), t2), { color: props.color })} />
     )}</Show>

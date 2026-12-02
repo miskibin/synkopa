@@ -18,6 +18,7 @@ import { keysInstrument } from '../lib/keysCatalog';
 import { keysDefault, keysDenorm, keysNorm, keysText, keysValue } from '../lib/keysKnobs';
 import { noteName } from '../lib/pitch';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
+import { locateMatches } from '../state/locate';
 import { commit } from '../state/edit';
 import { chanById, chanOp, setKeysArticulation, setKeysInstrument } from '../state/pattern';
 import { say } from '../state/ui';
@@ -124,6 +125,7 @@ export function KeysPanel(props: { c: KeysChannel }) {
         t={() => keysNorm(param, shown(param))} text={text} zero={opts.zero != null ? () => opts.zero! : undefined}
         automated={() => isAutomated(target(param))}
         overridden={() => isOverridden(target(param))}
+        locate={() => locateMatches(target(param))}
         onMenu={(x, y) => paramMenu(x, y, target(param), doReset, props.c.color)}
         onStart={() => { g = autoTweak(target(param), t('b.kp.gest', { name: t(lab) }), op); }}
         onChange={v => { g?.move(v); say(live().name + ' · ' + t(lab).toLowerCase() + ' ' + text()); }}
