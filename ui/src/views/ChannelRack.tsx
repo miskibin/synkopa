@@ -168,7 +168,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     setHold({ cw: G.cw, pad: G.pad, steps: G.steps });
     let notes = setStep(rawOf(pt()).notes, c.id, step, on);
     g.update([putNotes(pt(), notes)]);
-    if (on) audition(c.id, undefined, 0.8);
+    // FL: lighting a step is silent (Ctrl+click on the channel's name plays it); hearing a pitch is the Piano roll's job
     let last = { row, step };
     track(ev => {
       const q = cellAt(ev);

@@ -424,12 +424,13 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
   g.save();
   if (c.muted) g.globalAlpha = 0.38;
   g.beginPath(); g.roundRect(cx, cy, cw, ch, 3); g.clip();
-  // an automation clip is a curve, not a block of material: a faint body and no header band (its
-  // name sits on the body), so the filled area under the curve is what reads; notes and audio keep the band
+  // an automation clip is a curve, not a block of material: a faint body, so the filled area under
+  // the curve is what reads. It keeps the header band like every clip: the envelope spans the body
+  // below it, and without the band its top (the control's maximum) looked like a lower value
   const isAuto = c.kind === 'auto';
   g.fillStyle = mix(color, isAuto ? T.clipBodyPct * 0.4 : T.clipBodyPct, T.clipBase); g.fillRect(cx, cy, cw, ch);
   // header
-  if (!isAuto || sel) { g.fillStyle = sel ? mix(color, T.clipHeadSelPct, T.clipHeadSelTo) : mix(color, T.clipHeadPct, T.clipBase); g.fillRect(cx, cy, cw, 15); }
+  { g.fillStyle = sel ? mix(color, T.clipHeadSelPct, T.clipHeadSelTo) : mix(color, T.clipHeadPct, T.clipBase); g.fillRect(cx, cy, cw, 15); }
   const ink = mix(color, T.clipInkPct, T.clipInkTo);
   const isAudio = c.kind === 'audio';
   const vis0 = Math.max(cx, vx0), vis1 = Math.min(cx + cw, vx1);

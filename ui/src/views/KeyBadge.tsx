@@ -2,6 +2,7 @@
 // brightest), the name beside it; a click opens the root and scale pickers. One key for the whole
 // project. With no key known it says so — the keyboard dims and the picker offers detection.
 import { createMemo, For, Show } from 'solid-js';
+import { Portal } from '@solidjs/web';
 import { createSignal, effect, onCleanup } from '../lib/reactive';
 import { t, type TranslationKey } from '../lib/i18n';
 import { NOTE_NAMES } from '../lib/pitch';
@@ -143,9 +144,10 @@ export function KeyBadge(props: { class?: string; onPicked?: (el: HTMLElement) =
   };
   const [open, setOpen] = createSignal<{ x: number; y: number } | null>(null);
   let box!: HTMLDivElement;
+  let popEl: HTMLDivElement | undefined;
   effect(() => {
     if (!open()) return;
-    const away = (e: PointerEvent) => { if (!box.contains(e.target as Node)) setOpen(null); };
+    const away = (e: PointerEvent) => { const n = e.target as Node; if (!box.contains(n) && !popEl?.contains(n)) setOpen(null); };
     // Esc dismisses the picker no matter where the keyboard lives (after a pick the roll's grid
     // has it, and the window's own Escape clears the note selection): capture here, first
     const esc = (e: KeyboardEvent) => {
@@ -184,8 +186,10 @@ export function KeyBadge(props: { class?: string; onPicked?: (el: HTMLElement) =
           <svg class="kupd" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.7-4.3L3 9m0-6v6h6M4 13a8 8 0 0 0 14.7 4.3L21 15m0 6v-6h-6" /></svg>
         </Show>
       </button>
-      <Show when={open()}>{pos => (
-        <div class="toolpop keypop" role="dialog" aria-label={t('b.pr.songKey')} style={{ position: 'fixed', left: pos().x + 'px', top: pos().y + 'px', right: 'auto' }}>
+      {/* on the page's top layer: the toolbar is a stacking context of its own, so a picker drawn
+          inside it opened behind a floating window (the Piano roll) */}
+      <Show when={open()}>{pos => (<Portal>
+        <div class="toolpop keypop" ref={el => { popEl = el; }} role="dialog" aria-label={t('b.pr.songKey')} style={{ position: 'fixed', left: pos().x + 'px', top: pos().y + 'px', right: 'auto' }}>
           <div class="tphd">{t('b.pr.songKey')}</div>
           <Show when={sug()}>
             <div class="keysug" role="status">
@@ -229,7 +233,7 @@ export function KeyBadge(props: { class?: string; onPicked?: (el: HTMLElement) =
           </div>
           <div class="tpnote">{t('b.pr.songKeyNote')}</div>
         </div>
-      )}</Show>
+      </Portal>)}</Show>
     </div>
   );
 }
