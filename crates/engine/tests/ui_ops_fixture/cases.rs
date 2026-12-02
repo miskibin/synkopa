@@ -936,9 +936,36 @@ pub fn cases() -> Vec<Case> {
         "setCcMaps clamps, keeps an inverted range, dedupes by CC",
         vec![Op::SetCcMaps {
             maps: vec![
-                MidiMap { id: 70, cc: 7, target: AutoTarget::InsertVol { id: 1 }, min: 0.0, max: 1.0, enabled: true },
-                MidiMap { id: 71, cc: 10, target: AutoTarget::InsertPan { id: 1 }, min: 0.8, max: 0.2, enabled: true },
-                MidiMap { id: 72, cc: 7, target: AutoTarget::ChanVol { id: 31 }, min: -2.0, max: 0.5, enabled: true },
+                MidiMap {
+                    id: 70,
+                    cc: 7,
+                    target: AutoTarget::InsertVol { id: 1 },
+                    min: 0.0,
+                    max: 1.0,
+                    enabled: true,
+                    curve: CcCurve::Linear,
+                    time_ms: 0,
+                },
+                MidiMap {
+                    id: 71,
+                    cc: 10,
+                    target: AutoTarget::InsertPan { id: 1 },
+                    min: 0.8,
+                    max: 0.2,
+                    enabled: true,
+                    curve: CcCurve::Linear,
+                    time_ms: 0,
+                },
+                MidiMap {
+                    id: 72,
+                    cc: 7,
+                    target: AutoTarget::ChanVol { id: 31 },
+                    min: -2.0,
+                    max: 0.5,
+                    enabled: true,
+                    curve: CcCurve::Linear,
+                    time_ms: 0,
+                },
             ],
         }],
     ));
@@ -947,7 +974,16 @@ pub fn cases() -> Vec<Case> {
         "main",
         "setCcMaps refuses a reserved cc",
         vec![Op::SetCcMaps {
-            maps: vec![MidiMap { id: 73, cc: 64, target: AutoTarget::InsertVol { id: 1 }, min: 0.0, max: 1.0, enabled: true }],
+            maps: vec![MidiMap {
+                id: 73,
+                cc: 64,
+                target: AutoTarget::InsertVol { id: 1 },
+                min: 0.0,
+                max: 1.0,
+                enabled: true,
+                curve: CcCurve::Linear,
+                time_ms: 0,
+            }],
         }],
     ));
     // a valid map before the refused one: the batch leaves the project untouched (the
@@ -957,8 +993,26 @@ pub fn cases() -> Vec<Case> {
         "setCcMaps refuses mid-batch and keeps the project as it was",
         vec![Op::SetCcMaps {
             maps: vec![
-                MidiMap { id: 74, cc: 11, target: AutoTarget::InsertVol { id: 1 }, min: 0.0, max: 1.0, enabled: true },
-                MidiMap { id: 75, cc: 64, target: AutoTarget::InsertPan { id: 1 }, min: 0.0, max: 1.0, enabled: true },
+                MidiMap {
+                    id: 74,
+                    cc: 11,
+                    target: AutoTarget::InsertVol { id: 1 },
+                    min: 0.0,
+                    max: 1.0,
+                    enabled: true,
+                    curve: CcCurve::Linear,
+                    time_ms: 0,
+                },
+                MidiMap {
+                    id: 75,
+                    cc: 64,
+                    target: AutoTarget::InsertPan { id: 1 },
+                    min: 0.0,
+                    max: 1.0,
+                    enabled: true,
+                    curve: CcCurve::Linear,
+                    time_ms: 0,
+                },
             ],
         }],
     ));
@@ -967,7 +1021,46 @@ pub fn cases() -> Vec<Case> {
         "main",
         "setCcMaps bumps nextId past the maps' ids",
         vec![Op::SetCcMaps {
-            maps: vec![MidiMap { id: 500, cc: 12, target: AutoTarget::InsertVol { id: 1 }, min: 0.0, max: 1.0, enabled: true }],
+            maps: vec![MidiMap {
+                id: 500,
+                cc: 12,
+                target: AutoTarget::InsertVol { id: 1 },
+                min: 0.0,
+                max: 1.0,
+                enabled: true,
+                curve: CcCurve::Linear,
+                time_ms: 0,
+            }],
+        }],
+    ));
+    // the mapping formula and smoothing ride the same op: a curve is stored as sent (the
+    // audio thread bends the travel there), the smoothing time clamps to the cap
+    c.push((
+        "main",
+        "setCcMaps keeps the curve and clamps the smoothing time",
+        vec![Op::SetCcMaps {
+            maps: vec![
+                MidiMap {
+                    id: 76,
+                    cc: 13,
+                    target: AutoTarget::InsertVol { id: 1 },
+                    min: 0.0,
+                    max: 1.0,
+                    enabled: true,
+                    curve: CcCurve::LogScale,
+                    time_ms: 5000,
+                },
+                MidiMap {
+                    id: 77,
+                    cc: 14,
+                    target: AutoTarget::InsertPan { id: 1 },
+                    min: 0.0,
+                    max: 1.0,
+                    enabled: true,
+                    curve: CcCurve::Switch,
+                    time_ms: 250,
+                },
+            ],
         }],
     ));
     // a clip REASSIGNED to another pattern changes neither pattern: each keeps its own

@@ -62,7 +62,9 @@ describe('MIDI learn', () => {
     await tick();
     // the binding lands in the project (id is whatever the allocator gave)
     expect(store.S.project.ccMaps).toEqual([
-      { id: expect.any(Number), cc: 7, target: { kind: 'insertVol', id: 1 }, min: 0, max: 1, enabled: true },
+      // defaults ride along: a fresh learn maps 1:1 with no smoothing (the engine fills
+      // them for maps that predate the fields)
+      { id: expect.any(Number), cc: 7, target: { kind: 'insertVol', id: 1 }, min: 0, max: 1, enabled: true, curve: 'linear', timeMs: 0 },
     ]);
     // the pickup anchor went to the backend after the commit: the Drums insert's fader
     // position is the envelope domain's normalized value (unity sits at 0.7937, the 0.5

@@ -96,7 +96,7 @@ describe('plugin instrument parameters', () => {
     mock.sendMidiCc(21, 90);
     await vi.waitFor(async () => { await flush(); expect(arm).toHaveBeenCalled(); }, { timeout: 5000 });
     expect((await mock.getState()).project.ccMaps).toEqual([
-      { id: expect.any(Number), cc: 21, target: { kind: 'pluginInst', chanId: CH, paramId: params[0].id }, min: 0, max: 1, enabled: true },
+      { id: expect.any(Number), cc: 21, target: { kind: 'pluginInst', chanId: CH, paramId: params[0].id }, min: 0, max: 1, enabled: true, curve: 'linear', timeMs: 0 },
     ]);
     expect(arm.mock.calls[0][1]).toBeCloseTo(params[0].value, 6);
   });

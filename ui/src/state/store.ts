@@ -12,7 +12,7 @@ import { tempoClipChanges } from '../lib/tempoFollow';
 // taken before reads stale data afterwards). `M` never shares an object with the store.
 import { $PROXY, createMemo, createRoot, snapshot, untrack } from 'solid-js';
 import type { Catalog, Clip, Fx, Id, Insert, MidiMap, Note, Op, Pattern, Project, StateDto, TransportDto } from '../api/types';
-import { MAX_CC_MAPS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, TOTAL_BEATS } from '../api/types';
+import { MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, TOTAL_BEATS } from '../api/types';
 import { applyCompOp, compExtent } from '../lib/comp';
 import { batch, createSignal, createStore } from '../lib/reactive';
 import { audibleInserts, forgetInsert } from '../lib/routing';
@@ -471,7 +471,9 @@ function applyInPlace(p: Project, op: Op, raw: Project = p) {
         if (!Number.isInteger(m.cc) || m.cc < 0 || m.cc > 127 || RESERVED_CCS.includes(m.cc)) return;
         const a = Number.isFinite(m.min) ? m.min : 0;
         const b = Number.isFinite(m.max) ? m.max : 1;
-        const norm: MidiMap = { ...clone(m), min: Math.min(Math.max(a, 0), 1), max: Math.min(Math.max(b, 0), 1) };
+        const timeMs = Math.min(m.timeMs ?? 0, MAX_CC_SMOOTH_MS);
+        // the defaults ride along: the optimistic copy matches what the engine replies
+        const norm: MidiMap = { ...clone(m), curve: m.curve ?? 'linear', min: Math.min(Math.max(a, 0), 1), max: Math.min(Math.max(b, 0), 1), timeMs };
         const at = out.findIndex(x => x.cc === m.cc);
         if (at >= 0) out[at] = norm; else out.push(norm);
       }

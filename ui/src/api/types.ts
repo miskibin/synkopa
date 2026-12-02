@@ -639,11 +639,19 @@ export interface Automation { id: Id; name: string; color: string; target: AutoT
  * keyboard meanings and a binding may not take them. */
 export const MAX_CC_MAPS = 128;
 export const RESERVED_CCS = [1, 64, 120, 123];
+/** Cap on a binding's smoothing time in ms (the op clamps, like the engine). */
+export const MAX_CC_SMOOTH_MS = 2000;
+
+/** How a controller's travel maps onto the target (engine `model::CcCurve`, FL's mapping
+ * formula presets — the absolute family). */
+export type CcCurve = 'linear' | 'inverted' | 'logScale' | 'invertedLog' | 'switch' | 'steppy' | 'firstHalf' | 'lastHalf';
 
 /** One learned MIDI CC → parameter binding (engine `model::MidiMap`). `min`/`max` are the
  * fraction of the target's own range the CC sweep covers (0..1 = the full range; range
- * editing comes with the mappings manager). */
-export interface MidiMap { id: Id; cc: number; target: AutoTarget; min: number; max: number; enabled: boolean }
+ * editing comes with the mappings manager). `curve` bends the travel before the range,
+ * `timeMs` smooths the landing (0 = the built-in declick glide); both default for older
+ * projects that lack them. */
+export interface MidiMap { id: Id; cc: number; target: AutoTarget; min: number; max: number; enabled: boolean; curve?: CcCurve; timeMs?: number }
 
 export interface Project {
   version: number; bpm: number;

@@ -1833,7 +1833,10 @@ impl Rt {
         let Some(m) = self.timeline.ccs.iter().find(|m| m.binding.cc == cc && m.target.is_some()).map(|m| &m.binding) else {
             return;
         };
-        let pos = m.min + (m.max - m.min) * (val as f32 / 127.0);
+        // the binding's mapping formula (FL's presets) bends the travel before the range:
+        // both this position and the last one go through the same curve, so the pickup's
+        // crossing test compares like with like
+        let pos = m.min + (m.max - m.min) * m.curve.apply(val as f32 / 127.0);
         let st = &mut self.cc_state[cc as usize];
         // the UI's anchor: the binding starts from the parameter's real position (read at
         // learn or load time), and this first event wakes it up. An anchor that arrives
@@ -1863,7 +1866,7 @@ impl Rt {
             return;
         }
         let d = val as i16 - st.last_raw as i16;
-        let old = m.min + (m.max - m.min) * (st.last_raw as f32 / 127.0);
+        let old = m.min + (m.max - m.min) * m.curve.apply(st.last_raw as f32 / 127.0);
         st.last_raw = val;
         if !st.picked {
             // the controller takes over when this step swept across the parameter's value —
@@ -4103,8 +4106,6 @@ fn apply_cc(
     if tl.ccs.is_empty() {
         return;
     }
-    // one-pole coefficient for a ~30 ms glide over this block
-    let k = 1.0 - (-(n as f32) / (sr * CC_GLIDE_S)).exp();
     for i in 0..tl.ccs.len() {
         let m = &tl.ccs[i];
         let Some(target) = m.target else { continue };
@@ -4113,6 +4114,10 @@ fn apply_cc(
         if !st.active {
             continue;
         }
+        // one-pole coefficient for this binding's smoothing over the block: its own time
+        // when one is set (FL's Time field), the built-in ~30 ms declick glide otherwise
+        let t = if m.binding.time_ms > 0 { m.binding.time_ms as f32 / 1000.0 } else { CC_GLIDE_S };
+        let k = 1.0 - (-(n as f32) / (sr * t)).exp();
         st.glide += (st.target - st.glide) * k;
         if (st.target - st.glide).abs() < 2e-3 {
             // snap, but stay active: the controller keeps writing its value every block,
@@ -4140,8 +4145,9 @@ fn apply_cc(
     }
 }
 
-/// Time constant of the CC glide's one-pole, seconds (a move lands well within ~0.2 s:
-/// the pass holds at its target from there on).
+/// Default time constant of a CC binding's one-pole glide, seconds (a move lands well
+/// within ~0.2 s: the pass holds at its target from there on). A binding with its own
+/// smoothing time (FL's Time field) uses that instead.
 const CC_GLIDE_S: f32 = 0.03;
 
 /// The range an audio clip's gain automation spans, dB (the sample editor's VOL knob).

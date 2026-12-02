@@ -76,8 +76,26 @@ fn clip_rig(sr: f32, block: usize) -> (Arc<Engine>, Rt, f32) {
                 Op::PutClips { clips: vec![audio, auto_a, auto_b] },
                 Op::SetCcMaps {
                     maps: vec![
-                        MidiMap { id: 1, cc: 7, target: AutoTarget::ClipGain { id: 60 }, min: 0.0, max: 1.0, enabled: true },
-                        MidiMap { id: 2, cc: 8, target: AutoTarget::ClipPan { id: 60 }, min: 0.0, max: 1.0, enabled: true },
+                        MidiMap {
+                            id: 1,
+                            cc: 7,
+                            target: AutoTarget::ClipGain { id: 60 },
+                            min: 0.0,
+                            max: 1.0,
+                            enabled: true,
+                            curve: CcCurve::Linear,
+                            time_ms: 0,
+                        },
+                        MidiMap {
+                            id: 2,
+                            cc: 8,
+                            target: AutoTarget::ClipPan { id: 60 },
+                            min: 0.0,
+                            max: 1.0,
+                            enabled: true,
+                            curve: CcCurve::Linear,
+                            time_ms: 0,
+                        },
                     ],
                 },
             ],
