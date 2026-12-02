@@ -4,6 +4,16 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Added
+
+- **Manage your MIDI links in one list.** File → <strong>MIDI mappings…</strong> (or
+  <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd>) shows every hardware link of the project: narrow a
+  link's **Min/Max** range in controller numbers, **⇄** makes a knob work backwards (rising =
+  falling), **On/Off** parks a link without deleting it, and **×** removes it. Every edit is one
+  undo step, and a re-armed link picks up from the hardware's position — no jumps.
+
 ## 0.9.43 — 2026-12-02
 
 ### Fixed

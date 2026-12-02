@@ -252,6 +252,22 @@ describe('NumField', () => {
     expect(screen.getByText('1200 Hz')).toBeTruthy();
   });
 
+  it('keyboard: Enter or Space on the focused field opens the typed edit', () => {
+    const { apply, el } = field();
+    el.focus();
+    fireEvent.keyDown(el, { key: 'Enter' });
+    expect(screen.getByRole('textbox')).toBeTruthy();
+    (screen.getByRole('textbox') as HTMLInputElement).value = '9';
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+    expect(apply).toHaveBeenLastCalledWith(9, 'set');
+    el.focus();
+    fireEvent.keyDown(el, { key: ' ' });
+    const again = screen.getByRole('textbox');
+    (again as HTMLInputElement).value = '3';
+    fireEvent.keyDown(again, { key: 'Escape' });
+    expect(apply).toHaveBeenCalledTimes(1); // the Escape cancelled
+  });
+
   it('disabled: shows a dash and ignores drags and the wheel', () => {
     const { apply, el } = field(true);
     expect(el.textContent).toContain('—');

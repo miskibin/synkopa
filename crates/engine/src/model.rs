@@ -2450,11 +2450,10 @@ impl Project {
             if m.cc > 127 || RESERVED_CCS.contains(&m.cc) {
                 continue;
             }
-            let mut a = if m.min.is_finite() { m.min } else { 0.0 };
-            let mut b = if m.max.is_finite() { m.max } else { 1.0 };
-            if a > b {
-                std::mem::swap(&mut a, &mut b);
-            }
+            let a = if m.min.is_finite() { m.min } else { 0.0 };
+            let b = if m.max.is_finite() { m.max } else { 1.0 };
+            // min > max stays: an inverted map (the mappings manager's swap). Files written
+            // before inverted ranges existed hold none — the op swapped on write back then.
             let m = MidiMap { min: a.clamp(0.0, 1.0), max: b.clamp(0.0, 1.0), ..m };
             match cc_maps.iter_mut().find(|x| x.cc == m.cc) {
                 Some(x) => *x = m,

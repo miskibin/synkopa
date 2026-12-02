@@ -1843,11 +1843,13 @@ impl Rt {
         let old = m.min + (m.max - m.min) * (st.last_raw as f32 / 127.0);
         st.last_raw = val;
         if !st.picked {
-            // the controller takes over when this step swept across the parameter's value
-            // (a knob sitting below moving further down refuses; only a genuine crossing
-            // engages — a repeated value engages nothing, or a far knob position would
-            // drag the parameter over without ever crossing it)
-            let pass = (d > 0 && old <= st.glide && pos >= st.glide) || (d < 0 && old >= st.glide && pos <= st.glide);
+            // the controller takes over when this step swept across the parameter's value —
+            // in value space, whichever way the hardware travels: an inverted map's range
+            // (min > max, the mappings manager's swap) turns a rising sweep into a falling
+            // value. A knob sitting below moving further down refuses; only a genuine
+            // crossing engages — a repeated value (no step) engages nothing, or a far knob
+            // position would drag the parameter over without ever crossing it
+            let pass = d != 0 && ((old <= st.glide && pos >= st.glide) || (old >= st.glide && pos <= st.glide));
             if !pass {
                 return;
             }
