@@ -3,10 +3,10 @@ import { fireEvent, render, screen } from '@solidjs/testing-library';
 import { createSignal } from '../lib/reactive';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { settle } from '../test/settle';
-import { resetDblCheck } from './drag';
+import { resetDblCheck, resetKnobClick } from './drag';
 import { Knob, MiniKnob, NumField, parseNum, Segmented } from './Knob';
 
-beforeEach(() => resetDblCheck());
+beforeEach(() => { resetDblCheck(); resetKnobClick(); });
 
 function knob(extra: Partial<Parameters<typeof Knob>[0]> = {}) {
   const [v, setV] = createSignal(0.5);
@@ -134,7 +134,7 @@ describe('Knob', () => {
     expect(k.onChange).not.toHaveBeenCalled();
   });
 
-  it('Alt+click or a middle click resets to the default; a double click is just two presses (FL)', () => {
+  it('Alt+click, a middle click or a double click resets to the default', () => {
     const k = knob();
     fireEvent.pointerDown(k.dial, { button: 0, altKey: true, clientX: 5, clientY: 5 });
     expect(k.onReset).toHaveBeenCalledOnce();
@@ -144,9 +144,52 @@ describe('Knob', () => {
     fireEvent.pointerDown(k.dial, { button: 0, clientX: 5, clientY: 5 });
     fireEvent.pointerUp(window, {});
     fireEvent.pointerDown(k.dial, { button: 0, clientX: 5, clientY: 5 });
+    expect(k.onReset).toHaveBeenCalledTimes(3);
+    // the second press resets instead of starting a drag
+    expect(k.onStart).toHaveBeenCalledOnce();
+    fireEvent.pointerMove(window, { clientY: -100 });
+    expect(k.onChange).not.toHaveBeenCalled();
+  });
+
+  it('two quick nudges, a sideways drag and a press, or two clicks far apart are not a double click', () => {
+    const k = knob();
+    // a nudge: press, turn, release, then press again at once
+    fireEvent.pointerDown(k.dial, { button: 0, clientY: 100 });
+    fireEvent.pointerMove(window, { clientY: 90 });
     fireEvent.pointerUp(window, {});
-    expect(k.onReset).toHaveBeenCalledTimes(2);
+    fireEvent.pointerDown(k.dial, { button: 0, clientY: 100 });
+    fireEvent.pointerUp(window, {});
+    expect(k.onReset).not.toHaveBeenCalled();
     expect(k.onStart).toHaveBeenCalledTimes(2);
+    // a sideways drag leaves the value alone but is no click either
+    resetKnobClick();
+    fireEvent.pointerDown(k.dial, { button: 0, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(window, { clientX: 140, clientY: 100 });
+    fireEvent.pointerUp(window, {});
+    fireEvent.pointerDown(k.dial, { button: 0, clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(window, {});
+    expect(k.onReset).not.toHaveBeenCalled();
+    // a click, then a second one after the double-click window
+    resetKnobClick();
+    const now = vi.spyOn(performance, 'now');
+    now.mockReturnValue(1000);
+    fireEvent.pointerDown(k.dial, { button: 0, clientY: 100 });
+    fireEvent.pointerUp(window, {});
+    now.mockReturnValue(1500);
+    fireEvent.pointerDown(k.dial, { button: 0, clientY: 100 });
+    fireEvent.pointerUp(window, {});
+    now.mockRestore();
+    expect(k.onReset).not.toHaveBeenCalled();
+  });
+
+  it('a click on one knob and then on another is not a double click', () => {
+    const a = knob(), b = knob({ key: 'other' });
+    fireEvent.pointerDown(a.dial, { button: 0 });
+    fireEvent.pointerUp(window, {});
+    fireEvent.pointerDown(b.dial, { button: 0 });
+    fireEvent.pointerUp(window, {});
+    expect(a.onReset).not.toHaveBeenCalled();
+    expect(b.onReset).not.toHaveBeenCalled();
   });
 
   it('right-click opens its menu at the pointer and does not drag', () => {

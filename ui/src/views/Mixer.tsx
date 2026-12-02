@@ -20,7 +20,7 @@ import { MiniKnob } from '../ui/Knob';
 import { heardInserts, insName, S } from '../state/store';
 import { tele } from '../state/telemetry';
 import { openMenu, openRename, say, setU, U, type MenuItem } from '../state/ui';
-import { dblCheck, dragCursor, fineMul, KNOB_TRAVEL, knobDrag, track } from '../ui/drag';
+import { dblCheck, dragCursor, fineMul, KNOB_TRAVEL, knobDblPress, knobDrag, track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
 import { FXMETA, Icon, ICONS } from '../ui/icons';
 import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
@@ -231,14 +231,14 @@ function Strip(props: { m: Insert; idx: number; full: boolean; lay: StripLayout;
   const widArc = () => { const t = wid() / 2; return { dash: Math.abs(t - 0.5) * L30 + 'px ' + C30 + 'px', off: -Math.min(t, 0.5) * L30 + 'px', angle: -135 + t * 270 }; };
   // the envelope's normalized value is width / 2 (`AutoTarget` insertWidth)
   const widOps = (n: number) => [put({ width: Math.round(clamp(n * 2, 0, 2) * 100) / 100 })];
-  // knobs as in FL: drag ↕ (Ctrl = fine), Alt+click or middle click = default, right-click = automate / MIDI learn / type in
+  // knobs as in FL: drag ↕ (Ctrl = fine); double click, Alt+click or middle click = default; right-click = automate / MIDI learn / type in
   const widDown = (e: PointerEvent) => {
     if (e.button === 2) { e.preventDefault(); e.stopPropagation(); return paramMenu(e.clientX, e.clientY, widT(), () => A.setInsert(m().id, { width: 1 }, tr('c.mix.width')), m().color); }
     if (e.button !== 0 && e.button !== 1) return; e.preventDefault(); e.stopPropagation(); A.selectInsert(m().id);
-    if (e.button === 1 || e.altKey) return A.setInsert(m().id, { width: 1 }, tr('c.mix.width'));
+    if (e.button === 1 || e.altKey || knobDblPress('wid' + m().id)) return A.setInsert(m().id, { width: 1 }, tr('c.mix.width'));
     const g = autoTweak(widT(), tr('c.mix.width'), widOps); let v = wid(), raw = v;
     // 100 % (as is) holds for a few px, so the drag can stop on it
-    knobDrag(e, e.currentTarget as Element, dy => { raw = clamp(raw + dy / KNOB_TRAVEL * 2, 0, 2); v = Math.abs(raw - 1) < 0.03 ? 1 : raw; g.move(v / 2); say(tr('c.mix.sayWidth', { v: widText(v) })); }, () => g.end());
+    knobDrag(e, e.currentTarget as Element, dy => { raw = clamp(raw + dy / KNOB_TRAVEL * 2, 0, 2); v = Math.abs(raw - 1) < 0.03 ? 1 : raw; g.move(v / 2); say(tr('c.mix.sayWidth', { v: widText(v) })); }, () => g.end(), 'wid' + m().id);
   };
   const widWheel = (e: WheelEvent) => {
     const d = e.deltaY || e.deltaX; if (!d) return; e.preventDefault(); e.stopPropagation();
@@ -254,9 +254,9 @@ function Strip(props: { m: Insert; idx: number; full: boolean; lay: StripLayout;
   const panDown = (e: PointerEvent) => {
     if (e.button === 2) { e.preventDefault(); e.stopPropagation(); return paramMenu(e.clientX, e.clientY, panT(), () => A.setInsert(m().id, { pan: 0 }, tr('c.mix.pan')), m().color); }
     if (e.button !== 0 && e.button !== 1) return; e.preventDefault(); e.stopPropagation(); A.selectInsert(m().id);
-    if (e.button === 1 || e.altKey) return A.setInsert(m().id, { pan: 0 }, tr('c.mix.pan'));
+    if (e.button === 1 || e.altKey || knobDblPress('pan' + m().id)) return A.setInsert(m().id, { pan: 0 }, tr('c.mix.pan'));
     const g = autoTweak(panT(), tr('c.mix.pan'), n => [put({ pan: n * 2 - 1 })]); let v = shownPan();
-    knobDrag(e, e.currentTarget as Element, dy => { v = clamp(v + dy / KNOB_TRAVEL * 2, -1, 1); g.move((v + 1) / 2); say('Pan ' + panText(v)); }, () => g.end());
+    knobDrag(e, e.currentTarget as Element, dy => { v = clamp(v + dy / KNOB_TRAVEL * 2, -1, 1); g.move((v + 1) / 2); say('Pan ' + panText(v)); }, () => g.end(), 'pan' + m().id);
   };
   const faderDown = (e: PointerEvent) => {
     if (e.button === 2) { e.preventDefault(); e.stopPropagation(); return paramMenu(e.clientX, e.clientY, volT(), () => A.setInsert(m().id, { vol: VOL_UNITY }, tr('c.mix.volume')), m().color); }
