@@ -106,7 +106,8 @@ const [stampType, setStampType] = createSignal('min');
 const [stampInv, setStampInv] = createSignal(0);
 const [rollSnap, setRollSnap] = createSignal(1);
 
-/** Key and scale to highlight: the song's key (state/songKey.ts; C in the project scale when none is known). */
+/** The song's key (state/songKey.ts; C in the project scale when none is known): the stamp tool's
+ *  key. The grid highlights it only when it is known (`shownKey`). */
 function projectKey(): { root: number; scale: number } {
   const k = songKey();
   return { root: k.root, scale: k.scale };
@@ -171,6 +172,9 @@ function Roll(props: { z: number; docked?: boolean }) {
   const scaleIdx = () => pk().scale;
   const chansMap = createMemo(() => { patternDataVersion(); return new Map(rawOf(channels()).map(c => [c.id, c])); });
   const mask = () => scaleMask(scaleIdx());
+  /** The key the grid shows (root -1: none): only one that is known — set, or detected by a Pitch
+   *  Correct — and only while Settings → Look → Highlight the key is on. */
+  const shownKey = () => prefs().rollKeyHl && songKey().from !== 'none' ? { root: root(), mask: mask() } : { root: -1, mask: 0xfff };
   /** A tool field's name without its "(0..1)" range note: the slider shows the range. */
   const shortLabel = (l: string) => l.replace(/\s*\(.*\)\s*$/, '');
   const numText = (v: number, step: number) => v.toFixed(step >= 1 ? 0 : step >= 0.1 ? 1 : 2);
@@ -257,7 +261,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     const g = cv.getContext('2d')!, dpr = window.devicePixelRatio || 1;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const lit = typingHeld();
-    drawRoll(g, w, h, geo(), layer, { pt: rawOf(pt()), ch: rawOf(ch()), chans: chansMap(), sel: sel(), root: root(), mask: mask(), grid: snapNow(), hoverKey: hoverKey(), lit, marquee: marq(), zoomBox: zbox(), stampGhost: stampGhost(), spb: Math.round(barOf(pt()) * 4) });
+    drawRoll(g, w, h, geo(), layer, { pt: rawOf(pt()), ch: rawOf(ch()), chans: chansMap(), sel: sel(), ...shownKey(), grid: snapNow(), hoverKey: hoverKey(), lit, marquee: marq(), zoomBox: zbox(), stampGhost: stampGhost(), spb: Math.round(barOf(pt()) * 4) });
   };
   const drawVel = () => {
     const { w, h } = laneSize(); if (!w || !h) return;
@@ -269,7 +273,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   };
   let rafMain = 0, rafVel = 0;
   effect(() => {
-    data(); sel(); hoverKey(); marq(); zbox(); root(); mask(); rollSnap(); void fonts.epoch; size(); view(); typingHeld(); ch(); pt().len; barOf(pt()); stampGhost();
+    data(); sel(); hoverKey(); marq(); zbox(); shownKey(); rollSnap(); void fonts.epoch; size(); view(); typingHeld(); ch(); pt().len; barOf(pt()); stampGhost();
     if (U.mixView) return; // repainted on the way back from the Mix view
     if (!rafMain) rafMain = requestAnimationFrame(() => { rafMain = 0; untrack(drawMain); });
   });

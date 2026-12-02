@@ -320,8 +320,11 @@ export function rollPalette() {
   return {
     white: L ? T.viz : mix(T.viz, 35, T.bg5),
     black: L ? mix(T.bg5, 90, T.viz) : mix(T.viz, 70, T.bg0),
-    // out of the song's key: a veil over the row, so black and white keep their order beneath it
-    outKey: L ? rgba(T.fg, 0.02) : rgba('#000000', 0.1),
+    // the song's key (Settings → Look → Highlight the key): rows out of it go back under a veil
+    // (black and white keep their order beneath it) and its own rows come up a touch, so the
+    // scale reads as a pattern without hiding a note written out of it on purpose
+    outKey: L ? rgba(T.fg, 0.045) : rgba('#000000', 0.24),
+    inKey: L ? rgba(T.blue, 0.025) : rgba('#ffffff', 0.025),
     root: rgba(T.blue, L ? 0.12 : 0.13),
     seam: L ? rgba(ink, 0.05) : rgba('#000000', 0.55),
     octave: rgba(ink, L ? 0.2 : 0.13),
@@ -333,14 +336,16 @@ export function rollPalette() {
 
 function rollBg(g: CanvasRenderingContext2D, W: number, H: number, G: RollGeo, root: number, mask: number, grid: number, spb = 16) {
   const k0 = Math.max(0, Math.floor(127 - (G.sy + H) / G.rowH)), k1 = Math.min(127, Math.ceil(127 - G.sy / G.rowH));
-  const P = rollPalette(), scaled = mask !== 0xfff;
+  // root < 0: no key to show (none is known, or the highlight is off in Settings)
+  const P = rollPalette(), keyed = root >= 0, scaled = keyed && mask !== 0xfff;
   g.fillStyle = P.white; g.fillRect(0, 0, W, H);
   for (let k = k0; k <= k1; k++) {
     const y = rollY(G, k);
     if (isBlack(k)) { g.fillStyle = P.black; g.fillRect(G.kw, y, W - G.kw, G.rowH); }
+    if (!keyed) continue;
     const isRoot = (((k - root) % 12) + 12) % 12 === 0;
     if (isRoot) { g.fillStyle = P.root; g.fillRect(G.kw, y, W - G.kw, G.rowH); }
-    else if (scaled && !inScale(k, root, mask)) { g.fillStyle = P.outKey; g.fillRect(G.kw, y, W - G.kw, G.rowH); }
+    else if (scaled) { g.fillStyle = inScale(k, root, mask) ? P.inKey : P.outKey; g.fillRect(G.kw, y, W - G.kw, G.rowH); }
   }
   // vertical lines: the snap grid's own lines (16ths, triplets, ... when there is room), then
   // beats and bars over them. A grid of a beat or longer shows 16ths, like 1/16.
@@ -378,16 +383,24 @@ function rollBg(g: CanvasRenderingContext2D, W: number, H: number, G: RollGeo, r
   // keyboard
   g.fillStyle = T.vizPanel; g.fillRect(0, 0, G.kw, H);
   for (let k = k0; k <= k1; k++) {
-    const y = rollY(G, k), b = isBlack(k);
+    const y = rollY(G, k), b = isBlack(k), kw = b ? G.kw * 0.62 : G.kw - 1;
+    const inKey = keyed && inScale(k, root, mask), isRoot = keyed && (((k - root) % 12) + 12) % 12 === 0;
+    // a key out of the song's key is dimmed into the panel; one in it gets a blue edge (the
+    // root a full one, and a tint), so the scale's shape is on the keyboard at any row height
+    if (scaled && !inKey) g.globalAlpha = b ? 0.6 : 0.66;
     g.fillStyle = b ? T.keyB : T.keyW;
-    g.fillRect(0, y + 0.5, b ? G.kw * 0.62 : G.kw - 1, G.rowH - 1);
+    g.fillRect(0, y + 0.5, kw, G.rowH - 1);
+    g.globalAlpha = 1;
+    if (isRoot) { g.fillStyle = rgba(T.blue, b ? 0.5 : 0.28); g.fillRect(0, y + 0.5, kw, G.rowH - 1); }
+    if (scaled && inKey && G.rowH >= 5) { g.fillStyle = isRoot ? T.blue : rgba(T.blue, 0.75); g.fillRect(kw - 3, y + 1.5, 2, G.rowH - 3); }
+    const tx = (b ? G.kw * 0.62 : G.kw) - (scaled ? 6 : 4);
     if (k % 12 === 0 && G.rowH >= 9) {
       g.fillStyle = T.keyWText; g.font = MONO9; g.textBaseline = 'middle'; g.textAlign = 'right';
-      g.fillText(noteName(k), G.kw - 4, y + G.rowH / 2 + 0.5);
-    } else if (G.rowH >= 11 && inScale(k, root, mask)) {
+      g.fillText(noteName(k), G.kw - (scaled && inKey ? 6 : 4), y + G.rowH / 2 + 0.5);
+    } else if (G.rowH >= 11 && keyed && inKey) {
       // the other notes of the song's key, by letter only (the octave is on the C): where the scale is on the keyboard
       g.fillStyle = b ? rgba(T.keyBText, 0.55) : rgba(T.keyWText, 0.5); g.font = MONO8; g.textBaseline = 'middle'; g.textAlign = 'right';
-      g.fillText(noteName(k).replace(/-?\d+$/, ''), b ? G.kw * 0.62 - 4 : G.kw - 4, y + G.rowH / 2 + 0.5);
+      g.fillText(noteName(k).replace(/-?\d+$/, ''), tx, y + G.rowH / 2 + 0.5);
     }
   }
   g.fillStyle = T.line2; g.fillRect(G.kw - 1, 0, 1, H);

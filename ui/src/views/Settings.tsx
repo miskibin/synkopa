@@ -370,6 +370,7 @@ function LookSection() {
           </select>
         </Row>
         <Row label={t('d.set.clipicons')} desc={t('d.set.clipicons.tip')}><OnOff label={t('d.set.clipicons')} on={() => prefs().clipIcons} set={v => setPref('clipIcons', v)} /></Row>
+        <Row label={t('d.set.rollKeyHl')} desc={t('d.set.rollKeyHl.tip')}><OnOff label={t('d.set.rollKeyHl')} on={() => prefs().rollKeyHl} set={v => setPref('rollKeyHl', v)} /></Row>
         <Row label={t('d.set.fullscreen')} desc={t('d.set.fullscreen.tip')}><OnOff label={t('d.set.fullscreen')} on={() => prefs().startFullscreen} set={v => setPref('startFullscreen', v)} /></Row>
       </div>
     </>
