@@ -46,6 +46,9 @@ export interface Prefs {
    *  on a mixer insert of its own — the first free one, else a new one after the last, named and
    *  coloured after the channel */
   routeFreeInsert: boolean;
+  /** the keyboard at the bottom of an instrument's window (the Synth, Synkopa Instruments, a Music Box, a
+   *  plugin's settings): hidden until the piano button in its title bar shows it, for every such window */
+  chanKeys: boolean;
   /** how wide the Mixer's strips are (right-click the Mixer's title bar): compact leaves the
    *  strip EQ out, normal shows its curve, wide also a knob per band and filter */
   mixStrip: MixStrip;
@@ -62,7 +65,7 @@ export const MIX_STRIPS: MixStrip[] = ['compact', 'normal', 'wide'];
 export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.25, 1.5] as const;
 
 const KEY = 'wave.prefs';
-const DEFAULTS: Prefs = { lang: 'en', uiScale: 1, clipIcons: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackSpacing: 'normal', rackAutoH: true, mixAssistant: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: true };
+const DEFAULTS: Prefs = { lang: 'en', uiScale: 1, clipIcons: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackSpacing: 'normal', rackAutoH: true, mixAssistant: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: true };
 
 function load(): Prefs {
   try { const v = JSON.parse(localStorage.getItem(KEY) ?? '{}'); return { ...DEFAULTS, ...v, lang: v.lang === 'pl' ? 'pl' : 'en', uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph', mixStrip: MIX_STRIPS.includes(v.mixStrip) ? v.mixStrip : 'normal' }; } catch { return { ...DEFAULTS }; }

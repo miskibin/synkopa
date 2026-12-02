@@ -75,6 +75,8 @@ fn comp_with(srcs: &[Id], regions: Vec<CompRegion>) -> Comp {
 fn comp_clip(start: f64) -> Clip {
     Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: 9100,
         track: 0,
         start,
@@ -437,6 +439,8 @@ fn recording_over_a_warped_clip_leaves_its_timing_alone() {
         insert: None,
         root: CLIP_ROOT,
         warp: vec![WarpPoint { at: 1.0, to: 1.4 }],
+        polarity: false,
+        swap_stereo: false,
     };
     p.clips.push(warped.clone());
     wave_engine::comp::land_takes(&mut p, 0, &[(11, 6.0, 2.0)]);

@@ -168,6 +168,8 @@ function KeyRange(props: { lo: () => number; hi: () => number; commit: (lo: numb
   const whites = Array.from({ length: HI - LO + 1 }, (_, i) => LO + i).filter(k => !isBlack(k));
   const pos = (k: number) => { const i = whites.findIndex(w => w >= clamp(k, LO, HI)); return (i < 0 ? whites.length : i) / whites.length; };
   const end = (k: number) => { const i = whites.findIndex(w => w > clamp(k, LO, HI)); return (i < 0 ? whites.length : i) / whites.length; };
+  // the black keys, each over the gap after its white one, as on the windows' keyboards
+  const blacks = whites.flatMap((k, i) => (k + 1 <= HI && isBlack(k + 1) ? [{ key: k + 1, at: (i + 1) / whites.length }] : []));
   const down = (e: PointerEvent, which: 'lo' | 'hi') => {
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
@@ -189,6 +191,7 @@ function KeyRange(props: { lo: () => number; hi: () => number; commit: (lo: numb
       </div>
       <div ref={keys} class="fnkeys">
         <For each={whites}>{k => <i class={{ out: k < props.lo() || k > props.hi(), c: k % 12 === 0 }} data-n={k % 12 === 0 ? noteName(k) : undefined} />}</For>
+        <For each={blacks}>{b => <b class={{ out: b.key < props.lo() || b.key > props.hi() }} style={{ left: b.at * 100 + '%', width: 62 / whites.length + '%' }} />}</For>
       </div>
     </div>
   );

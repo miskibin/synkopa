@@ -53,6 +53,8 @@ fn make_unique_moves_the_clip_to_its_own_analysis() {
 fn pattern_like() -> Clip {
     Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: 0,
         track: 0,
         start: 0.0,
@@ -83,6 +85,8 @@ fn only_audio_clips_have_pitch() {
     assert!(e.pitch_analysis(999_999).is_err(), "an unknown clip is an error");
     let pat = Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: 9002,
         track: 1,
         start: 0.0,

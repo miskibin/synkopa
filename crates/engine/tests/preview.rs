@@ -34,6 +34,8 @@ fn engine_with_tone(name: &str) -> (Arc<Engine>, Id, std::path::PathBuf, std::pa
 fn pattern_clip(id: Id) -> Clip {
     Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id,
         track: 1,
         start: 0.0,

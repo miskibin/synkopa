@@ -1944,6 +1944,9 @@ export class MockBackend implements Backend {
       || long(c.fadeIn) || long(c.fadeOut) || gain > top;
     const name = src.name + ' (clip)';
     const sampler = samplerDefault();
+    // mixed in, not rendered: the sampler carries them in both cases
+    if (c.polarity) sampler.polarity = true;
+    if (c.swapStereo) sampler.swapStereo = true;
     if (render) {
       if (t1 - t0 < 32 / 48000) throw new Error('the clip plays too little of its file for a sampler');
       const prev = structuredClone(this.p), sourceId = this.p.nextId++;

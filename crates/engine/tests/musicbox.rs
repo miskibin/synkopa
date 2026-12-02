@@ -35,6 +35,8 @@ fn project(notes: Vec<Note>, music_box: MusicBoxState) -> Project {
     }];
     p.clips = vec![Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: 1,
         track: 0,
         start: 0.0,

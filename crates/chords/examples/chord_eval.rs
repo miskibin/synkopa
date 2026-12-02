@@ -173,6 +173,8 @@ fn project(instrument: &str, p: &Prog) -> Project {
     }];
     pr.clips = vec![Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: 1,
         track: 0,
         start: 0.0,

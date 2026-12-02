@@ -18,6 +18,8 @@ fn at(beat: f64) -> usize {
 fn auto_clip(id: Id, source: Id, track: u32, len: f64) -> Clip {
     Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id,
         track,
         start: 0.0,
@@ -226,6 +228,8 @@ fn synth_parameter_automation_closes_the_filter() {
     }];
     p.clips = vec![Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: 1,
         track: 0,
         start: 0.0,

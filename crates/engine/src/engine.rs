@@ -2225,7 +2225,7 @@ mod sent_clip_audio_tests {
 
     fn seed(e: &Engine) {
         let a = Arc::new(crate::sources::Audio::from_stereo(vec![0.5; 96], 48000, 2));
-        e.core.lock().sent_clip_audio.insert(1, (a, 1.0, 1));
+        e.core.lock().sent_clip_audio.insert(1, (a, 1.0, 1, false, false));
     }
 
     /// Clip ids are per project: what the old project's clips played must not crossfade into

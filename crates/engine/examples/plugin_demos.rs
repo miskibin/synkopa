@@ -242,6 +242,8 @@ fn slicer_demo(out: &Path) {
     let _ = clip.take();
     let clip = wave_engine::Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: 2,
         track: 0,
         start: 0.0,

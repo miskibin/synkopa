@@ -48,6 +48,8 @@ fn an_open_drag_never_leaks_into_a_replaced_project() {
     e.begin_gesture(None);
     let drag = Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: 9100,
         track: 1,
         start: 20.0,

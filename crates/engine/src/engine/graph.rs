@@ -778,6 +778,8 @@ pub(crate) fn audio_joins(p: &Project) -> HashMap<Id, (bool, bool)> {
             && a.pitch == b.pitch
             && a.rev == b.rev
             && a.norm == b.norm
+            && a.polarity == b.polarity
+            && a.swap_stereo == b.swap_stereo
             && a.gain == b.gain
             && a.pan == b.pan
             && a.warp == b.warp
@@ -810,7 +812,8 @@ pub(crate) fn audio_joins(p: &Project) -> HashMap<Id, (bool, bool)> {
 /// Marks the audio clips of `tl` whose audio differs from what the previous live timeline
 /// played (`sent`: clip id → audio, rate and the source it was made from, updated here): the
 /// audio thread crossfades from the old to the new (`ClipRt::swap`), so a finished stretch or
-/// warp render replaces the audio without a click. A clip whose source changed (Apply Vocal
+/// warp render replaces the audio without a click. A changed polarity or stereo swap is such a
+/// difference too: flipped at a block edge it would step by up to twice the signal. A clip whose source changed (Apply Vocal
 /// Rider keeps the id but plays a new source) is not crossfaded: the old audio is other
 /// material, and read at the clip's new mapping it would play the wrong moment of it.
 pub(crate) fn mark_swaps(tl: &mut Timeline, p: &Project, sent: &mut HashMap<Id, SentClipAudio>) {
@@ -819,18 +822,18 @@ pub(crate) fn mark_swaps(tl: &mut Timeline, p: &Project, sent: &mut HashMap<Id, 
     for c in tl.clips.iter_mut() {
         let ClipSrc::Audio(a) = &c.src else { continue };
         let Some(&source) = source_of.get(&c.id) else { continue };
-        if let Some((old, rate, was)) = sent.get(&c.id) {
-            if *was == source && (!Arc::ptr_eq(old, a) || *rate != c.rate) {
-                c.swap = Some(crate::rt::ClipSwap { audio: old.clone(), rate: *rate, done: 0 });
+        if let Some((old, rate, was, invert, flip)) = sent.get(&c.id) {
+            if *was == source && (!Arc::ptr_eq(old, a) || *rate != c.rate || *invert != c.invert || *flip != c.flip) {
+                c.swap = Some(crate::rt::ClipSwap { audio: old.clone(), rate: *rate, invert: *invert, flip: *flip, done: 0 });
             }
         }
-        now.insert(c.id, (a.clone(), c.rate, source));
+        now.insert(c.id, (a.clone(), c.rate, source, c.invert, c.flip));
     }
     *sent = now;
 }
 
 /// What the live timeline played for an audio clip: its audio, read rate and source id.
-pub(crate) type SentClipAudio = (Arc<Audio>, f64, Id);
+pub(crate) type SentClipAudio = (Arc<Audio>, f64, Id, bool, bool);
 
 pub(crate) fn build_timeline(
     p: &Project,
@@ -901,6 +904,8 @@ pub(crate) fn build_timeline(
             src,
             gain0: c.gain,
             pan0: c.pan,
+            invert: c.kind == ClipKind::Audio && c.polarity,
+            flip: c.kind == ClipKind::Audio && c.swap_stereo,
             swap: None,
         });
     }
@@ -1090,6 +1095,8 @@ mod override_timeline_tests {
             insert: None,
             root: 60,
             warp: Vec::new(),
+            polarity: false,
+            swap_stereo: false,
         });
         let none: HashSet<Id> = Default::default();
         let tl = build_timeline(&p, &mut |_| None, &HashMap::new(), &HashMap::new(), &HashMap::new(), &none, &HashMap::new());
@@ -1139,6 +1146,32 @@ mod swap_tests {
         // the old material read at the new mapping
         p.clips[0].source = 2;
         let mut tl = timeline(&p, &other);
+        mark_swaps(&mut tl, &p, &mut sent);
+        assert!(tl.clips[0].swap.is_none());
+    }
+
+    #[test]
+    fn a_changed_polarity_or_stereo_swap_crossfades_from_the_old_setting() {
+        let mut p = Project::empty();
+        p.clips.push(clip(7, 1));
+        let mut sent = HashMap::new();
+        let a = audio(0.1);
+        mark_swaps(&mut timeline(&p, &a), &p, &mut sent);
+        // the same audio, the polarity inverted while it plays: the old setting fades out under the new
+        p.clips[0].polarity = true;
+        let mut tl = timeline(&p, &a);
+        mark_swaps(&mut tl, &p, &mut sent);
+        assert!(tl.clips[0].invert);
+        let s = tl.clips[0].swap.as_ref().expect("a crossfade from the plain polarity");
+        assert!(Arc::ptr_eq(&s.audio, &a) && !s.invert && !s.flip);
+        // then the stereo swap: it fades from the inverted, unswapped sound
+        p.clips[0].swap_stereo = true;
+        let mut tl = timeline(&p, &a);
+        mark_swaps(&mut tl, &p, &mut sent);
+        let s = tl.clips[0].swap.as_ref().expect("a crossfade from the unswapped sides");
+        assert!(s.invert && !s.flip && tl.clips[0].flip);
+        // nothing changed: nothing to fade
+        let mut tl = timeline(&p, &a);
         mark_swaps(&mut tl, &p, &mut sent);
         assert!(tl.clips[0].swap.is_none());
     }

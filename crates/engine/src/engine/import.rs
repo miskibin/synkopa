@@ -249,6 +249,8 @@ impl Engine {
                         insert: None,
                         root: crate::model::CLIP_ROOT,
                         warp: Vec::new(),
+                        polarity: false,
+                        swap_stereo: false,
                     });
                     clip_ids.push(cid);
                 }

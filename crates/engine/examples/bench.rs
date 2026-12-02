@@ -22,6 +22,8 @@ fn main() {
     p.clips = (0..8u32)
         .map(|t| Clip {
             warp: Vec::new(),
+            polarity: false,
+            swap_stereo: false,
             id: 30_000 + t as u64,
             track: t,
             start: 0.0,

@@ -128,7 +128,7 @@ export function compExtent(comp: Comp): [number, number] {
   return [Math.min(...comp.takes.map(t => t.start)), Math.max(...comp.takes.map(takeEnd))];
 }
 
-const plainAudio = (c: Clip) => c.kind === 'audio' && !c.rev && !c.norm && !(c.tune && (c.tune.notes.length || c.tune.pencil?.length));
+const plainAudio = (c: Clip) => c.kind === 'audio' && !c.rev && !c.norm && !c.polarity && !c.swapStereo && !(c.tune && (c.tune.notes.length || c.tune.pencil?.length));
 
 /**
  * Puts freshly recorded passes — [source, timeline start, length] in beats, oldest first —

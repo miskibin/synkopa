@@ -100,3 +100,189 @@ describe('the Length menu', () => {
     A.closeEditor(); settle();
   });
 });
+
+describe('one window for a sample, from the Playlist or the Channel Rack', () => {
+  const tabs = () => [...document.querySelectorAll('.smpwin .smptabs [role=tab]')].map(e => e.textContent?.trim());
+
+  it('a clip has the Sample page; Play from notes makes a Channel Rack sampler of it and shows it here', async () => {
+    A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
+    // one page, so no tab row; and nothing that only adds an effect to the mixer
+    expect(tabs()).toEqual([]);
+    expect(document.querySelector('.smpwin')!.textContent).not.toContain('Pitch Correct');
+    expect(document.querySelector('.smpwin .smpwavebox')).not.toBeNull();
+    const before = store.S.project.channels!.length;
+    fireEvent.click(document.querySelector<HTMLElement>('.smpwin [data-to-sampler]')!);
+    await new Promise(r => setTimeout(r, 300)); settle();
+    await syncEngine(mock, store, edit); settle();
+    expect(store.S.project.channels!.length).toBe(before + 1);
+    expect(ui.U.editor?.kind).toBe('channel');
+    expect(tabs()).toEqual(['Sample', 'Shape', 'Slice', 'Functions']);
+    expect(document.querySelector('.smpwin [data-to-sampler]')).toBeNull();
+    // how a held key plays it: one line of three choices
+    expect(document.querySelectorAll('.smpwin .smpplay [role=radio]').length).toBe(3);
+    A.closeEditor(); settle();
+  });
+
+  it('a clip has the polarity button of a sampler; a sampler made of it keeps the setting', async () => {
+    A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
+    const btn = () => document.querySelector<HTMLElement>('.smpwin .wtools [data-polarity]')!;
+    expect(btn().getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(btn()); settle();
+    await syncEngine(mock, store, edit); settle();
+    expect(audioClip().polarity).toBe(true);
+    expect(btn().getAttribute('aria-pressed')).toBe('true');
+    const made = await mock.clipSample(audioClip().id);
+    expect(made.sampler.polarity).toBe(true);
+    await syncEngine(mock, store, edit); settle();
+    fireEvent.click(btn()); settle();
+    await syncEngine(mock, store, edit);
+    // off is the default: the field is gone, as the engine writes it
+    expect(audioClip().polarity ?? false).toBe(false);
+    A.closeEditor(); settle();
+  });
+
+  it('a clip has the LED of the channel strip: it mutes the clip', async () => {
+    A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
+    const led = () => document.querySelector<HTMLElement>('.smpwin .winhd [data-clip-led]')!;
+    expect(led().classList.contains('on')).toBe(true);
+    fireEvent.pointerDown(led(), { button: 0 }); settle();
+    await syncEngine(mock, store, edit); settle();
+    expect(audioClip().muted).toBe(true);
+    expect(led().classList.contains('on')).toBe(false);
+    fireEvent.pointerDown(led(), { button: 0 }); settle();
+    await syncEngine(mock, store, edit);
+    expect(audioClip().muted).toBe(false);
+    A.closeEditor(); settle();
+  });
+
+  it('the Length menu starts with As recorded, like the one of a sampler', async () => {
+    edit.commit([{ op: 'putClips', clips: [{ ...store.plain(audioClip()), stretch: 1, offset: 0, len: 3, warp: undefined }] }], 'test'); settle();
+    await syncEngine(mock, store, edit);
+    A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
+    expect(document.querySelector('.smpwin .smplen')!.textContent).toContain('As recorded');
+    fireEvent.click(document.querySelector('.smpwin .smplen')!); settle();
+    expect(menuItem('As recorded')).toBeDefined();
+    fireEvent.click(menuItem('1 bar')!); settle();
+    await syncEngine(mock, store, edit);
+    expect(audioClip().len).toBeCloseTo(4, 6);
+    fireEvent.click(document.querySelector('.smpwin .smplen')!); settle();
+    fireEvent.click(menuItem('As recorded')!); settle();
+    await syncEngine(mock, store, edit);
+    expect(audioClip().len).toBeCloseTo(3, 6);
+    expect(audioClip().stretch ?? 1).toBeCloseTo(1, 6);
+    A.closeEditor(); settle();
+  });
+});
+
+describe('the Quick buttons of a clip', () => {
+  const quick = (text: string) => [...document.querySelectorAll('.smpwin .smpquick .shq')].find(e => e.textContent === text) as HTMLElement;
+  const put = async (patch: Record<string, unknown>) => {
+    edit.commit([{ op: 'putClips', clips: [{ ...store.plain(audioClip()), ...patch }] }], 'test'); settle();
+    await syncEngine(mock, store, edit);
+  };
+
+  it('No clicks is a toggle: a second click takes the fades off again', async () => {
+    await put({ fadeIn: 0, fadeOut: 0 });
+    A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
+    fireEvent.click(quick('No clicks')); settle();
+    await syncEngine(mock, store, edit);
+    expect(audioClip().fadeIn).toBeGreaterThan(0);
+    expect(audioClip().fadeOut).toBeGreaterThan(0);
+    expect(quick('No clicks').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(quick('No clicks')); settle();
+    await syncEngine(mock, store, edit);
+    expect(audioClip().fadeIn).toBe(0);
+    expect(audioClip().fadeOut).toBe(0);
+    expect(quick('No clicks').getAttribute('aria-pressed')).toBe('false');
+    A.closeEditor(); settle();
+  });
+
+  it('Fit names the nearest whole length; a second click gives the clip its own length back', async () => {
+    await put({ stretch: 1, offset: 0, len: 3.5, warp: undefined });
+    A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
+    const fit = () => document.querySelector<HTMLElement>('.smpwin [data-quick="b.q.bar"]')!;
+    expect(fit().textContent).toBe('Fit to 1 bar');
+    expect(fit().getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(fit()); settle();
+    await syncEngine(mock, store, edit); settle();
+    expect(audioClip().len).toBeCloseTo(4, 6);
+    expect(fit().getAttribute('aria-pressed')).toBe('true');
+    // fitted, it still names the length it was fitted to
+    expect(fit().textContent).toBe('Fit to 1 bar');
+    fireEvent.click(fit()); settle();
+    await syncEngine(mock, store, edit); settle();
+    expect(audioClip().len).toBeCloseTo(3.5, 6);
+    expect(audioClip().stretch ?? 1).toBeCloseTo(1, 6);
+    A.closeEditor(); settle();
+  });
+
+  it('Fit is offered for any length: bars for a long clip, a fraction of a beat for a short hit', async () => {
+    const fit = () => document.querySelector<HTMLElement>('.smpwin [data-quick="b.q.bar"]')!;
+    await put({ stretch: 1, offset: 0, len: 15, warp: undefined });
+    A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
+    expect(fit().textContent).toBe('Fit to 4 bars');
+    expect(fit().getAttribute('aria-disabled')).toBeNull();
+    A.closeEditor(); settle();
+    await put({ stretch: 1, offset: 0, len: 0.2, warp: undefined });
+    A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
+    expect(fit().textContent).toBe('Fit to 1/4 beat');
+    expect(fit().getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(fit()); settle();
+    await syncEngine(mock, store, edit); settle();
+    expect(audioClip().len).toBeCloseTo(0.25, 6);
+    A.closeEditor(); settle();
+  });
+});
+
+describe('the key of the sample on the keyboard', () => {
+  it('a quiet dot marks it on the nearest key; a click on its name makes that key the root', async () => {
+    await mock.importAudio({ paths: ['C:/Music/Loops/Guitar loop 120bpm Gmin.wav'], track: 1, beat: 0 });
+    await syncEngine(mock, store, edit);
+    const src = store.S.project.sources.find(s => s.name.startsWith('Guitar loop'))!;
+    const clip = () => store.S.project.clips.find(c => c.kind === 'audio' && c.ref === src.id)!;
+    A.openSampleEditor({ kind: 'clip', id: clip().id }); settle();
+    await new Promise(r => setTimeout(r, 400)); settle();
+    const chip = () => document.querySelector<HTMLElement>('.smpwin [data-sample-key]')!;
+    expect(chip().textContent).toContain('G minor');
+    // the root is C4 (MIDI 60): the nearest G is the one below it
+    const dot = document.querySelector<HTMLElement>('.smpwin .pkeys .hint')!;
+    expect(dot).not.toBeNull();
+    expect(dot.title).toContain('G minor');
+    fireEvent.click(chip()); settle();
+    await syncEngine(mock, store, edit); settle();
+    expect(clip().root).toBe(55);
+    // the root is the key now: nothing left to suggest
+    expect(document.querySelector('.smpwin .pkeys .hint')).toBeNull();
+    expect(chip().hasAttribute('disabled')).toBe(true);
+    A.closeEditor(); settle();
+  });
+});
+
+describe('the Fades and Envelope knobs', () => {
+  const labels = (row: string) => [...document.querySelectorAll('.smpwin [data-' + row + '-row] .knob .lab')].map(e => e.textContent?.toLowerCase());
+
+  it('both windows have Fade in and Fade out; a sampler adds the note envelope, shown once its switch is on', async () => {
+    A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
+    expect(labels('fades')).toEqual(['fade in', 'fade out']);
+    // a clip has no notes: no envelope
+    expect(document.querySelector('.smpwin [data-envelope-row]')).toBeNull();
+    A.closeEditor(); settle();
+
+    const made = await pat.samplerFromClip(audioClip().id);
+    await syncEngine(mock, store, edit); settle();
+    A.openSampleEditor({ kind: 'channel', id: made! }); settle();
+    expect(labels('fades')).toEqual(['fade in', 'fade out']);
+    // off, the envelope is only its switch: no dimmed knobs, and no Keep its pitch until a Length is picked
+    const sw = () => document.querySelector<HTMLElement>('.smpwin [data-envelope-switch]')!;
+    const ch = () => store.S.project.channels!.find(c => c.id === made) as Extract<import('../api/types').Channel, { kind: 'sample' }>;
+    expect(sw().getAttribute('aria-pressed')).toBe('false');
+    expect(document.querySelector('.smpwin [data-envelope-row]')).toBeNull();
+    expect(document.querySelector('.smpwin .smpfit .smpchk')).toBeNull();
+    fireEvent.click(sw()); settle();
+    await syncEngine(mock, store, edit); settle();
+    expect(ch().sampler.env).toBe(true);
+    expect(sw().getAttribute('aria-pressed')).toBe('true');
+    expect(labels('envelope')).toEqual(['delay', 'attack', 'hold', 'decay', 'sustain', 'release']);
+    A.closeEditor(); settle();
+  });
+});

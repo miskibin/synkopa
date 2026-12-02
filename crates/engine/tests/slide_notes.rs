@@ -56,6 +56,8 @@ fn engine(name: &str, notes: &[N], other: &[N]) -> Arc<Engine> {
     };
     let clip = Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: 2,
         track: 0,
         start: 0.0,
