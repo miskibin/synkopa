@@ -11,7 +11,7 @@ import { lfoDefault, modEnvDefault, RATES, SAMPLER, type Lfo, type ModEnv, type 
 import { clamp } from '../lib/format';
 import { t, type TranslationKey } from '../lib/i18n';
 import { attackFromT, attackToT, decayFromT, decayToT, msText, releaseFromT, releaseToT } from '../lib/sampler';
-import { commit, Gesture } from '../state/edit';
+import { commit, Gesture, wheelEdit } from '../state/edit';
 import { S } from '../state/store';
 import { say } from '../state/ui';
 import { track } from '../ui/drag';
@@ -131,7 +131,7 @@ export function ModPage(props: { id: string; name: () => string; s: () => Sample
       onChange={v => { g?.update([props.put(o.patch(v))]); say(props.name() + ' · ' + t(o.label) + ' ' + o.text()); }}
       onEnd={() => { g?.end(); g = null; }}
       onReset={() => commit([props.put(o.patch(o.def))], t(o.label))}
-      onWheel={v => commit([props.put(o.patch(v))], t(o.label))} />;
+      onWheel={v => wheelEdit('smp' + props.id + o.key, t(o.label), [props.put(o.patch(v))])} />;
   };
   // Move and Wobble: the amount is the switch (0 = off; the shape is kept for when it comes back)
   const moveAmt = (k: 'flt' | 'pit' | 'pan') => envOf(s(), k).on ? envOf(s(), k).amount : 0;

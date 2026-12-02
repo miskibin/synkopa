@@ -78,6 +78,24 @@ describe('Functions', () => {
   });
 });
 
+describe('Functions wheel', () => {
+  it('a burst of wheel steps on a knob is one undo step', async () => {
+    const cw = await import('./ChannelWindow');
+    cw.toggleChannelWindow(synth().id, true); settle();
+    const win = document.querySelector('.chanwin')!;
+    fireEvent.click(byText(win, '.smptabs [role=tab]', 'Functions')); settle();
+    const before = JSON.stringify(synth().func ?? null);
+    const dial = win.querySelector<HTMLElement>('.fnpage .dial')!;
+    for (let i = 0; i < 5; i++) { fireEvent.wheel(dial, { deltaY: -100 }); settle(); }
+    await new Promise(r => setTimeout(r, 600)); // the wheel went quiet: the step closes
+    await sync();
+    expect(JSON.stringify(synth().func ?? null)).not.toBe(before);
+    await A.undo(); await sync();
+    expect(JSON.stringify(synth().func ?? null)).toBe(before);
+    cw.closeChannelWindow(); settle();
+  });
+});
+
 describe('the sampler', () => {
   it('Back and forth loops the whole selected part; Once plays it once again', async () => {
     A.openSampleEditor({ kind: 'channel', id: sampler().id }); settle();

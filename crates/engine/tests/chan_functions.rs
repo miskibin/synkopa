@@ -509,6 +509,23 @@ fn live_mono_echo_never_leaves_a_note_ringing() {
 }
 
 #[test]
+fn live_echo_releases_a_key_pushed_out_of_the_held_list() {
+    // more keys than the slot keeps track of: the oldest one still sounds, and its release
+    // must still stop it
+    let f = ChanFunc { echo: Echo { on: true, times: 1, rate: 5, fade: 0.5 }, ..ChanFunc::default() };
+    let (e, mut rt) = live("live-echo-full", f);
+    for k in 0..17u8 {
+        e.midi_event(on(48 + k));
+    }
+    run_rt(&mut rt, secs(0.1));
+    for k in 0..17u8 {
+        e.midi_event(off(48 + k));
+    }
+    run_rt(&mut rt, secs(1.5));
+    assert!(peak(&run_rt(&mut rt, secs(0.2)), 0.0, 0.2) < 1e-4, "a released key still rings");
+}
+
+#[test]
 fn live_mono_returns_to_the_key_still_held() {
     let (e, mut rt) = live("live-mono-back", ChanFunc { mono: true, ..ChanFunc::default() });
     e.midi_event(on(60));

@@ -475,7 +475,14 @@ impl Live {
         let Some(si) = self.slots.iter().position(|s| s.chan == chan) else { return };
         let clock = self.clock;
         let s = &mut self.slots[si];
-        let Some(j) = s.held[..s.n].iter().position(|h| h.key == key) else { return };
+        let Some(j) = s.held[..s.n].iter().position(|h| h.key == key) else {
+            // a key this slot never took (played while the functions were off, its echoes still
+            // pending) or pushed out of a full `held`: its voice sounds all the same, release it
+            o.voices.note_off(chans, chan, key);
+            o.synths.key_up(chan, key);
+            o.plugs.key_up(chan, key);
+            return;
+        };
         let h = s.held[j];
         s.held.copy_within(j + 1..s.n, j);
         s.n -= 1;

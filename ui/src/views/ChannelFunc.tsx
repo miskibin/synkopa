@@ -9,7 +9,7 @@ import { chanFuncDefault, RATES, type ChanFunc, type Channel } from '../api/type
 import { clamp } from '../lib/format';
 import { t, type TranslationKey } from '../lib/i18n';
 import { noteName } from '../lib/pitch';
-import { commit, Gesture } from '../state/edit';
+import { commit, Gesture, wheelEdit } from '../state/edit';
 import { chanOp } from '../state/pattern';
 import { say } from '../state/ui';
 import { track } from '../ui/drag';
@@ -56,7 +56,7 @@ export function FunctionsPage(props: { channel: () => Channel; cut?: JSX.Element
       onChange={v => { g?.update([op(o.patch(v))]); say(c().name + ' · ' + t(o.label) + ' ' + o.text()); }}
       onEnd={() => { g?.end(); g = null; }}
       onReset={() => commit([op(o.patch(o.def))], t(o.label))}
-      onWheel={v => commit([op(o.patch(v))], t(o.label))} />;
+      onWheel={v => wheelEdit('fn' + o.key + c().id, t(o.label), [op(o.patch(v))])} />;
   };
   const rateKnob = (key: string, label: TranslationKey, get: () => number, patch: (i: number) => Partial<ChanFunc>, def: number) =>
     knob({ key, label, position: () => get() / (RATES.length - 1), text: () => RATES[get()].label, patch: v => patch(Math.round(clamp(v, 0, 1) * (RATES.length - 1))), def: def / (RATES.length - 1) });
