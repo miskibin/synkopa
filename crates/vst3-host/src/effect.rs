@@ -1348,9 +1348,9 @@ pub(crate) fn note_event(offset: u32, msg: InstMsg) -> Option<Event> {
     event.busIndex = 0;
     event.sampleOffset = offset as i32;
     match msg {
-        InstMsg::NoteOn { key, vel, id } => {
+        InstMsg::NoteOn { key, vel, id, tuning } => {
             event.r#type = EventTypes_::kNoteOnEvent as u16;
-            event.__field0.noteOn = NoteOnEvent { channel: 0, pitch: i16::from(key), tuning: 0.0, velocity: vel, length: 0, noteId: id };
+            event.__field0.noteOn = NoteOnEvent { channel: 0, pitch: i16::from(key), tuning, velocity: vel, length: 0, noteId: id };
         }
         InstMsg::NoteOff { key, id } => {
             event.r#type = EventTypes_::kNoteOffEvent as u16;
@@ -1597,11 +1597,11 @@ mod tests {
 
     #[test]
     fn notes_become_vst3_events_with_their_offset_and_id() {
-        let on = note_event(17, InstMsg::NoteOn { key: 64, vel: 0.5, id: 9 }).unwrap();
+        let on = note_event(17, InstMsg::NoteOn { key: 64, vel: 0.5, id: 9, tuning: -25.0 }).unwrap();
         assert_eq!((on.sampleOffset, on.r#type, on.busIndex), (17, EventTypes_::kNoteOnEvent as u16, 0));
         // SAFETY: the variant written for this event type.
         let n = unsafe { on.__field0.noteOn };
-        assert_eq!((n.pitch, n.velocity, n.noteId, n.channel), (64, 0.5, 9, 0));
+        assert_eq!((n.pitch, n.velocity, n.noteId, n.channel, n.tuning), (64, 0.5, 9, 0, -25.0));
         let off = note_event(3, InstMsg::NoteOff { key: 64, id: 9 }).unwrap();
         assert_eq!(off.r#type, EventTypes_::kNoteOffEvent as u16);
         // SAFETY: as above.

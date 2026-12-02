@@ -424,7 +424,7 @@ fn play(i: &mut dyn wave_engine::Instrument) {
         for step in 0..8 {
             let (mut l, mut r) = (vec![0.0f32; n], vec![0.0f32; n]);
             let key = 48 + (id % 24) as u8;
-            let msg = if step % 2 == 0 { InstMsg::NoteOn { key, vel: 0.8, id } } else { InstMsg::NoteOff { key, id } };
+            let msg = if step % 2 == 0 { InstMsg::NoteOn { key, vel: 0.8, id, tuning: 0.0 } } else { InstMsg::NoteOff { key, id } };
             i.process(&[InstEvent { offset: (n / 2) as u32, msg }], &mut l, &mut r, &ctx(beat));
             id += i32::from(step % 2 == 1);
             beat += n as f64 / f64::from(SR) * 2.0;

@@ -72,7 +72,8 @@ synkopa render --pattern 1 --out /abs/beat.wav
 
 Step strings: `x` full velocity, `1`-`9` = 10-90 %, `.` empty; spaces are ignored, so group by
 beat. `--steps` writes triggers (drums); `--notes` writes held notes (bass, chords, melody).
-`"slide":true` on a note makes an FL-style glide (808s). `--ch` takes a channel id or name.
+`"slide":true` on a note makes an FL-style glide (808s); `"fine":-50` detunes a note in cents
+(-1200..1200). `--ch` takes a channel id or name.
 `pattern --new --name Fill --bars 1` makes another pattern; its id is in the reply.
 
 ## Useful moves

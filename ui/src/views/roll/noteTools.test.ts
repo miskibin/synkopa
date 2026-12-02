@@ -31,7 +31,8 @@ describe('buildTransformOp scoping', () => {
 describe('buildTransformOp verbs and values', () => {
   it('a numeric field that lost its value (the strip sends 0) does not invent a default', () => {
     const op = buildTransformOp('strum', [0, undefined], '', 7, 64, 16, 3, new Set());
-    expect(op.verb).toEqual({ kind: 'strum', width: 0, ramp: 0.05 });
+    expect(op.verb).toEqual({ kind: 'strum', width: 0, ramp: 0.05, keepEnds: true });
+    expect(buildTransformOp('strum', [0.5, 0, false], '', 7, 64, 16, 3, new Set()).verb).toEqual({ kind: 'strum', width: 0.5, ramp: 0, keepEnds: false });
   });
 
   it('quantize clamps the amount to 0..1 and rejects a zero grid', () => {

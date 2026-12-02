@@ -136,6 +136,9 @@ pub struct Voice {
     slide_at: u32,
     slide_to: f32,
     slide_len: u32,
+    /// The note's fine pitch as a rate factor (2^(cents/1200), 1 = none): constant for the
+    /// voice's life, on top of the slide offset and the pitch bend.
+    tune: f64,
     /// Sampler: the audio the note reads (its address, to notice a replaced one), the part
     /// `[lo, hi)` it played last block and the transpose factor inside `rate`.
     src: usize,
@@ -155,7 +158,8 @@ pub struct Voice {
 }
 
 impl Voice {
-    /// One sample of a slide: the playback-rate factor of the pitch offset now.
+    /// One sample of a slide: the playback-rate factor of the pitch offset now, times the
+    /// note's fine pitch.
     #[inline]
     fn slide_tick(&mut self) -> f64 {
         if self.t == self.slide_at {
@@ -174,9 +178,9 @@ impl Voice {
             self.st = if self.st_left == 0 { self.st_goal } else { self.st + self.st_step };
         }
         if self.st == 0.0 {
-            1.0
+            self.tune
         } else {
-            (self.st as f64 / 12.0).exp2()
+            self.tune * (self.st as f64 / 12.0).exp2()
         }
     }
 }
@@ -229,6 +233,7 @@ impl Voice {
             slide_at: u32::MAX,
             slide_to: 0.0,
             slide_len: 0,
+            tune: 1.0,
             src: 0,
             reg: (0.0, 0.0),
             m_rate: 1.0,
@@ -347,7 +352,7 @@ impl VoicePool {
     pub fn note_on(&mut self, ch: &ChanRt, idx: usize, dest: Dest, key: u8, vel: f32) -> bool {
         // the same key struck again releases its previous note
         self.release_where(|v| v.held && v.chan_id == ch.id && v.key == key);
-        let Some(i) = self.note_slot(ch, idx, dest, 0, NoteEnd::Release(LIVE_SECONDS), key, vel, 1.0, 0.0) else { return false };
+        let Some(i) = self.note_slot(ch, idx, dest, 0, NoteEnd::Release(LIVE_SECONDS), key, vel, 1.0, 0.0, 0.0) else { return false };
         let v = &mut self.voices[i];
         v.held = true;
         v.key = key;
@@ -543,10 +548,23 @@ impl VoicePool {
 
     /// A note of channel `ch` (index `idx` in the table). `key` is a MIDI key, `vel` the
     /// velocity 0..1 and `gain` level on top of it (the track gain when the channel skips the track).
+    /// `fine`: the note's detune in cents, for its whole life (a sampler slice too).
     /// Returns false when nothing can play (a sampler channel without audio).
     #[allow(clippy::too_many_arguments)]
-    pub fn note(&mut self, ch: &ChanRt, idx: usize, dest: Dest, delay: u32, end: NoteEnd, key: u8, vel: f32, gain: f32, pan: f32) -> bool {
-        self.note_slot(ch, idx, dest, delay, end, key, vel, gain, pan).is_some()
+    pub fn note(
+        &mut self,
+        ch: &ChanRt,
+        idx: usize,
+        dest: Dest,
+        delay: u32,
+        end: NoteEnd,
+        key: u8,
+        vel: f32,
+        gain: f32,
+        pan: f32,
+        fine: f32,
+    ) -> bool {
+        self.note_slot(ch, idx, dest, delay, end, key, vel, gain, pan, fine).is_some()
     }
 
     /// A slide note of channel `chan_id`, `delay` samples from now: the channel's sampler and
@@ -613,8 +631,10 @@ impl VoicePool {
         vel: f32,
         gain: f32,
         pan: f32,
+        fine: f32,
     ) -> Option<usize> {
         let level = vel * gain;
+        let tune = if fine.is_finite() && fine != 0.0 { (fine.clamp(-1200.0, 1200.0) as f64 / 1200.0).exp2() } else { 1.0 };
         match ch.kind {
             VoiceKind::Sample => {
                 let a = ch.sample.as_ref()?;
@@ -661,6 +681,7 @@ impl VoicePool {
                 v.key = key;
                 v.slice = slice;
                 v.pan = pan;
+                v.tune = tune;
                 Some(i)
             }
             VoiceKind::Keys => {
@@ -726,6 +747,7 @@ impl VoicePool {
                     let i = self.keys_zone(ch, &bank, idx, dest, delay, end, key, vel, gain, pan, h, false);
                     if let Some(i) = i {
                         self.voices[i].string = string;
+                        self.voices[i].tune = tune;
                     }
                     first = first.or(i);
                 });
@@ -737,6 +759,7 @@ impl VoicePool {
                         bank.pick(crate::sfz::Trigger::Release, key, vel, rr, rand, sw, ch.keys_dynamics, s, |h| {
                             if let Some(i) = self.keys_zone(ch, &bank, idx, dest, at, NoteEnd::Natural, key, vel, gain, pan, h, true) {
                                 self.voices[i].string = string;
+                                self.voices[i].tune = tune;
                             }
                         });
                     }
@@ -770,6 +793,7 @@ impl VoicePool {
                 let v = &mut self.voices[i];
                 v.mb = tine;
                 v.key = key;
+                v.tune = tune;
                 // the pattern's own pan plus the comb's spread across the image
                 v.pan = (pan + tine.pan).clamp(-1.0, 1.0);
                 Some(i)

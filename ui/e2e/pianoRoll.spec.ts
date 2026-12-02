@@ -209,3 +209,79 @@ test('Piano roll: the note properties box — knobs act at once, typed text surv
   await expect(box).toBeHidden();
   await expect.poll(vel).toBe(1);
 });
+
+// Px per 16th step of a one-bar pattern in the test viewport: the roll opens fitted, capped at 48.
+const PPS = 48, KEYS_W = 48;
+
+test('Piano roll lane: a press takes one note, Fine detunes it, the splitter resizes the lane', async ({ app }) => {
+  await app.keyboard.press('F7');
+  const roll = app.locator('.rollwin');
+  await expect(roll.locator('.parea canvas')).toBeVisible();
+  const { project } = await engine(app);
+  const pat = project.patterns[0], ch = (project.channels ?? []).find(c => c.name === 'Kick')!.id;
+  // a strummed pair: two stems 12 px apart, and a third note well away
+  const set: Note[] = [{ ch, step: 8, len: 2, p: 60 }, { ch, step: 8.25, len: 1.75, p: 64 }, { ch, step: 12, len: 1, p: 60 }];
+  await app.evaluate(p => (window as unknown as { __waveMock: { applyOps(o: unknown[]): Promise<unknown> } }).__waveMock.applyOps([{ op: 'putPattern', pattern: p }]),
+    { ...pat, notes: [...pat.notes.filter(n => n.ch !== ch), ...set] });
+  await pollEngine(app, s => s.project.patterns[0].notes.filter(n => n.ch === ch).length).toBe(3);
+  const lane = (await roll.locator('.lanecv canvas').boundingBox())!;
+  const xOf = (step: number) => lane.x + KEYS_W + step * PPS;
+  const by = async (step: number) => (await notesOf(app, pat.id, ch)).find(n => n.step === step)!;
+
+  // press just right of the first stem and pull down, wobbling toward its neighbour: only the first changes
+  await app.mouse.move(xOf(8) + 4, lane.y + 12);
+  await app.mouse.down();
+  await app.mouse.move(xOf(8) + 9, lane.y + lane.height * 0.5, { steps: 5 });
+  await app.mouse.move(xOf(8) + 5, lane.y + lane.height * 0.7, { steps: 5 });
+  await app.mouse.up();
+  await expect.poll(async () => (await by(8)).v ?? 1).toBeLessThan(0.5);
+  expect((await by(8.25)).v ?? 1).toBe(1);
+  expect((await by(12)).v ?? 1).toBe(1);
+
+  // Fine: the lane writes the note's fine pitch (up = sharper); one undo step takes it back
+  await roll.getByRole('radio', { name: 'Fine' }).click();
+  await app.mouse.move(xOf(12) + 3, lane.y + lane.height * 0.5);
+  await app.mouse.down();
+  await app.mouse.move(xOf(12) + 3, lane.y + 10, { steps: 6 });
+  await app.mouse.up();
+  await expect.poll(async () => (await by(12)).fine ?? 0).toBeGreaterThan(600);
+  expect((await by(8)).fine).toBeUndefined();
+  await app.keyboard.press(`${MOD}+z`);
+  await expect.poll(async () => (await by(12)).fine).toBeUndefined();
+
+  // the lane's top edge drags it taller; the height is kept with the layout; right-click = the default
+  const split = (await roll.locator('.lanesplit').boundingBox())!;
+  await drag(app, { x: split.x + split.width / 2, y: split.y + 2 }, { x: split.x + split.width / 2, y: split.y - 98 });
+  await expect.poll(async () => Math.round((await roll.locator('.lanerow').boundingBox())!.height)).toBe(192);
+  await expect.poll(() => app.evaluate(() => JSON.parse(localStorage.getItem('wave.layout') ?? '{}').rollLaneH)).toBe(192);
+  await roll.locator('.lanesplit').click({ button: 'right' });
+  await expect.poll(async () => Math.round((await roll.locator('.lanerow').boundingBox())!.height)).toBe(92);
+});
+
+test('Piano roll: the stretch handle scales the selected notes in time, on the grid', async ({ app }) => {
+  await app.keyboard.press('F7');
+  const roll = app.locator('.rollwin');
+  await expect(roll.locator('.parea canvas')).toBeVisible();
+  const { project } = await engine(app);
+  const pat = project.patterns[0], ch = (project.channels ?? []).find(c => c.name === 'Kick')!.id;
+  const before = await notesOf(app, pat.id, ch);
+  const from = Math.min(...before.map(n => n.step)), to = Math.max(...before.map(n => n.step + n.len));
+  const handle = roll.locator('.stretchh');
+  await expect(handle).toBeHidden(); // nothing selected, nothing to stretch
+  await app.keyboard.press(`${MOD}+a`);
+  await expect(handle).toBeVisible();
+  const h = (await handle.boundingBox())!, at = { x: h.x + h.width / 2, y: h.y + h.height / 2 };
+  // drag the end out until everything is twice as far from the start (a few px off: it lands on the grid);
+  // a step trigger keeps its cell, so the part that scales is up to the last note's start
+  const last = before.reduce((a, n) => (n.step + n.len > a.step + a.len ? n : a));
+  await drag(app, at, { x: at.x + (last.trig ? last.step - from : to - from) * PPS + 7, y: at.y });
+  await expect.poll(async () => (await notesOf(app, pat.id, ch)).map(n => n.step)).toEqual(before.map(n => from + (n.step - from) * 2));
+  const after = await notesOf(app, pat.id, ch);
+  // held notes get twice as long; a step trigger keeps its cell
+  expect(after.map(n => n.len)).toEqual(before.map(n => (n.trig ? n.len : n.len * 2)));
+  // the notes stay selected and the handle follows the new end
+  const end = Math.max(...after.map(n => n.step + n.len));
+  await expect.poll(async () => Math.round((await handle.boundingBox())!.x - h.x)).toBe((end - to) * PPS);
+  await app.keyboard.press(`${MOD}+z`);
+  await expect.poll(async () => (await notesOf(app, pat.id, ch)).map(n => [n.step, n.len])).toEqual(before.map(n => [n.step, n.len]));
+});

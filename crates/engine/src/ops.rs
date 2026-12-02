@@ -235,6 +235,9 @@ fn check_notes(p: &Project, pt: &Pattern) -> Result<(), OpError> {
         if !(n.pan.is_finite() && (-1.0..=1.0).contains(&n.pan)) {
             return Err(OpError::Invalid("note pan `pan` must be -1..1".into()));
         }
+        if !(n.fine.is_finite() && (-1200.0..=1200.0).contains(&n.fine)) {
+            return Err(OpError::Invalid("note fine pitch `fine` must be -1200..1200 cents".into()));
+        }
         if n.p.is_some_and(|k| k > 127) {
             return Err(OpError::Invalid("note key `p` must be 0..127".into()));
         }
@@ -1009,8 +1012,8 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 crate::transform::TransformVerb::EuclidFill { ch, k, n, rotate, vel } => {
                     crate::transform::euclidean_fill(&mut target, *ch, *k, *n, *rotate, *vel, len_steps);
                 }
-                crate::transform::TransformVerb::Strum { width, ramp } => {
-                    crate::transform::strum(&mut target, *width, *ramp);
+                crate::transform::TransformVerb::Strum { width, ramp, keep_ends } => {
+                    crate::transform::strum(&mut target, *width, *ramp, *keep_ends);
                 }
                 crate::transform::TransformVerb::EuclidDrums { voices, bars } => {
                     // the seed shades each voice's velocity ±15 %: same seed, same shading;
@@ -1077,6 +1080,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 }
                 if !(n.pan.is_finite() && (-1.0..=1.0).contains(&n.pan)) {
                     return Err(OpError::Invalid("note pan `pan` must be -1..1".into()));
+                }
+                if !(n.fine.is_finite() && (-1200.0..=1200.0).contains(&n.fine)) {
+                    return Err(OpError::Invalid("note fine pitch `fine` must be -1200..1200 cents".into()));
                 }
                 if n.p.is_some_and(|k| k > 127) {
                     return Err(OpError::Invalid("note key `p` must be 0..127".into()));
@@ -1547,9 +1553,9 @@ mod transform_tests {
     fn project_with_notes() -> Project {
         let mut p = crate::demo::routed_project();
         p.patterns[0].notes = vec![
-            Note { ch: 1001, step: 0.0, len: 1.0, p: Some(61), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false },
-            Note { ch: 1001, step: 4.3, len: 1.0, p: Some(64), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false },
-            Note { ch: 1001, step: 8.0, len: 1.0, p: Some(60), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false },
+            Note { ch: 1001, step: 0.0, len: 1.0, p: Some(61), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
+            Note { ch: 1001, step: 4.3, len: 1.0, p: Some(64), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
+            Note { ch: 1001, step: 8.0, len: 1.0, p: Some(60), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
         ];
         p
     }
@@ -1859,6 +1865,7 @@ mod transform_tests {
             v: 0.8,
             trig: Some(false),
             pan: 0.0,
+            fine: 0.0,
             slide: false,
             muted: false,
         });
@@ -1904,6 +1911,7 @@ mod transform_tests {
             v: 0.8,
             trig: Some(false),
             pan: 0.0,
+            fine: 0.0,
             slide: false,
             muted: false,
         });

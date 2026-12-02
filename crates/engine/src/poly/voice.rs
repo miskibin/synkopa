@@ -427,6 +427,9 @@ pub struct Voice {
     pub on: bool,
     /// The note's own pan (-1..1), added to the patch's pan.
     pub npan: f32,
+    /// The note's fine pitch in semitones: added to the pitch for the voice's whole life, on
+    /// top of glide, slides, bend and pitch modulation (a legato note keeps the voice's).
+    pub fine: f32,
     pub note: u32,
     pub key: u8,
     pub vel: f32,
@@ -486,6 +489,7 @@ impl Default for Voice {
         Self {
             on: false,
             npan: 0.0,
+            fine: 0.0,
             note: 0,
             key: 0,
             vel: 0.0,
@@ -885,7 +889,7 @@ impl Voice {
                     self.st = self.st_target;
                 }
             }
-            let note = self.st + bend + d[dst::PITCH];
+            let note = self.st + self.fine + bend + d[dst::PITCH];
             let dt_note = dt_a4 * ((note - 69.0) / 12.0).exp2();
 
             // oscillators: osc 2 first (it is osc 1's FM modulator, same sample); osc 2's own FM

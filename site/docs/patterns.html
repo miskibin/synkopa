@@ -244,9 +244,33 @@
               <tr><td>Repeat the selection to the right</td><td><kbd>Ctrl</kbd> + <kbd>B</kbd></td></tr>
               <tr><td>Pull note starts onto the grid</td><td><kbd>Ctrl</kbd> + <kbd>Q</kbd> (<dfn>quantize</dfn>)</td></tr>
               <tr><td>Make a note softer or louder</td><td>Drag its bar in the <strong>Vel</strong> lane under the notes</td></tr>
+              <tr><td>Make the selected notes take more or less time</td><td>Drag the <strong>stretch handle</strong>: the double arrow on the ruler at the end of the selection (see <a href="#stretch-notes">below</a>)</td></tr>
             </tbody>
           </table>
           <div class="note"><p>With nothing selected, <kbd>Ctrl</kbd> + <kbd>B</kbd>, <kbd>Ctrl</kbd> + <kbd>Q</kbd> and the arrow-key moves act on every note of the channel in this pattern. If quantize moved too much, undo, select only the notes to fix and try again.</p></div>
+          <h3 id="note-lane">Set each note's velocity, pan and fine pitch</h3>
+          <p>The lane under the notes shows one bar per note. The switch at its left picks what the bars set: <strong>Vel</strong> (how hard the note is played), <strong>Pan</strong> (the note's own place between left and right, added to the channel's pan) or <strong>Fine</strong> (the note's tuning, up to an octave sharper or flatter; the middle line is in tune).</p>
+          <table class="windows">
+            <thead><tr><th>To</th><th>Do this</th></tr></thead>
+            <tbody>
+              <tr><td>Change one note</td><td>Press on or next to its bar and drag up or down. Only the nearest bar is taken, also when the bars sit close together, as after <strong>Strum</strong></td></tr>
+              <tr><td>Draw over several notes</td><td>Keep dragging sideways: every bar the pointer passes takes its height</td></tr>
+              <tr><td>Draw a straight ramp</td><td>Right-drag from the first value to the last</td></tr>
+              <tr><td>Change only some notes of a chord</td><td>Select them in the grid first: the lane then changes the selected notes only. Notes that start together share one bar position</td></tr>
+              <tr><td>Tune by single cents</td><td>In <strong>Fine</strong>, hold <kbd>Ctrl</kbd> while dragging (otherwise the steps are 10 cents)</td></tr>
+              <tr><td>Make the lane taller or shorter</td><td>Drag its top edge. Right-click the edge for the default height</td></tr>
+            </tbody>
+          </table>
+          <p>Synkopa's own instruments (sampler, Synth, Hybrid, Music Box, Synkopa Instruments) always play <strong>Fine</strong>. A VST3 instrument is sent it as the note's tuning, which not every plugin follows: if a plugin's notes stay in tune, it ignores note tuning. <strong>Pan</strong> for single notes is not available on a plugin channel, because a plugin mixes its own notes.</p>
+          <h3 id="stretch-notes">Stretch notes in time</h3>
+          <p>To make a phrase twice as slow, or squeeze it into half a bar, without redrawing it:</p>
+          <ol>
+            <li>Select two or more notes.<span class="result">A double arrow, the <dfn>stretch handle</dfn>, appears on the ruler where the selection ends.</span></li>
+            <li>Drag the handle right to stretch, left to compress.<span class="result">The first selected note stays where it is; every other start and every length scales by the same amount. The status line shows the percentage and the new length of the selection.</span></li>
+          </ol>
+          <p>The end you drag lands on the grid; hold <kbd>Alt</kbd> to place it freely. Channel Rack steps move but keep their one-cell size. <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes the stretch in one step.</p>
+          <h3 id="strum">Strum a chord</h3>
+          <p>Select the chords (or nothing, for the whole channel), open the roll's <strong>Tools</strong> menu and choose <strong>Strum</strong>. Notes that start together are spread from the lowest to the highest: <strong>Width</strong> is the delay between one note and the next in steps, <strong>Velocity ramp</strong> makes each later note louder or softer. <strong>Keep note ends</strong> is on by default, as FL Studio's <em>Preserve end</em> does: a delayed note gets shorter, so the chord still ends together and does not run into the next one. Turn it off to keep every note's length and let the ends move with the starts.</p>
           <h3 id="mute-notes">Mute notes without deleting them</h3>
           <p>A <dfn>muted note</dfn> stays in the pattern, drawn dark with a coloured outline, but it does not play, and MIDI export leaves it out. Use it to try a part without a few notes and keep them for later. In the Channel Rack a muted step shows faint, and pattern clips in the Playlist do not draw muted notes. Note tools keep muted notes silent: Arpeggiate leaves them as they are, Chord adds no tones to a muted note, and Glue joins a muted note only with another muted one.</p>
           <ol>

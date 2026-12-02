@@ -1331,6 +1331,13 @@ pub struct Note {
     /// panning). Sampler and Synkopa Instruments channels play it; Synth and plugin channels ignore it.
     #[serde(default, skip_serializing_if = "is_zero_f32")]
     pub pan: f32,
+    /// Fine pitch of this note in cents, -1200..=1200 (FL's per-note fine pitch): the note
+    /// sounds that far off its key for its whole life, on top of pitch bend and slides.
+    /// Sampler, Synkopa Instruments and Synth channels play it; a plugin instrument gets it as
+    /// the note-on's tuning, which a plugin may ignore. A slide note's own value is ignored
+    /// (the notes it glides keep theirs).
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub fine: f32,
     /// A step-sequencer trigger (FL Studio's zero-length step): a note-on without a note-off.
     /// A sampler plays its part to the end (or until a cut group or its own decay stops it),
     /// whatever its One-shot / Gate mode. Synth and Synkopa Instruments channels hold it for `len`.
@@ -1358,7 +1365,7 @@ fn is_one(v: &f32) -> bool {
 impl Note {
     /// A held note: note-on at `step`, note-off `len` steps later.
     pub fn new(ch: Id, step: f32, len: f32, p: Option<u8>) -> Self {
-        Self { ch, step, len, p, v: 1.0, trig: Some(false), pan: 0.0, slide: false, muted: false }
+        Self { ch, step, len, p, v: 1.0, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false }
     }
     /// A Channel Rack step: a trigger in one grid cell.
     pub fn trigger(ch: Id, step: f32, p: Option<u8>) -> Self {

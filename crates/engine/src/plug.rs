@@ -88,8 +88,10 @@ impl PlugInst {
     }
 
     /// A sequenced note: starts `delay` samples from now and lasts `len` samples. `route`: the
-    /// level of where it plays on top of the channel's (see [`PlugInst::route`]).
-    pub fn note(&mut self, delay: u32, len: u32, key: u8, vel: f32, dest: Dest, route: f32) {
+    /// level of where it plays on top of the channel's (see [`PlugInst::route`]). `fine`: the
+    /// note's detune in cents (see [`InstMsg::NoteOn`]).
+    #[allow(clippy::too_many_arguments)]
+    pub fn note(&mut self, delay: u32, len: u32, key: u8, vel: f32, dest: Dest, route: f32, fine: f32) {
         if self.pending.len() + 2 > self.pending.capacity() {
             return;
         }
@@ -98,7 +100,7 @@ impl PlugInst {
         self.dest = Some(dest);
         self.route = if route.is_finite() { route.max(0.0) } else { 1.0 };
         let key = key.min(127);
-        self.push(at, InstMsg::NoteOn { key, vel: vel.clamp(0.0, 1.0), id });
+        self.push(at, InstMsg::NoteOn { key, vel: vel.clamp(0.0, 1.0), id, tuning: if fine.is_finite() { fine } else { 0.0 } });
         self.push(at + u64::from(len.max(1)), InstMsg::NoteOff { key, id });
     }
 
@@ -116,7 +118,7 @@ impl PlugInst {
         self.live[k] = id;
         self.dest = Some(dest);
         self.route = 1.0;
-        self.push(self.now, InstMsg::NoteOn { key: k as u8, vel: vel.clamp(0.0, 1.0), id });
+        self.push(self.now, InstMsg::NoteOn { key: k as u8, vel: vel.clamp(0.0, 1.0), id, tuning: 0.0 });
     }
 
     pub fn key_up(&mut self, key: u8) {
@@ -393,8 +395,8 @@ mod tests {
     #[test]
     fn notes_arrive_sample_accurate_across_block_boundaries() {
         let (mut p, log) = probe(64);
-        p.note(100, 30, 60, 0.8, Dest::Insert(0), 1.0);
-        p.note(127, 1, 62, 1.0, Dest::Insert(0), 1.0);
+        p.note(100, 30, 60, 0.8, Dest::Insert(0), 1.0, -12.5);
+        p.note(127, 1, 62, 1.0, Dest::Insert(0), 1.0, 0.0);
         for _ in 0..4 {
             p.process(64, &ctx(), 1.0, 1.0, |_, _, _| {});
         }
@@ -402,8 +404,8 @@ mod tests {
         assert_eq!(
             got,
             vec![
-                (100, InstMsg::NoteOn { key: 60, vel: 0.8, id: 1 }),
-                (127, InstMsg::NoteOn { key: 62, vel: 1.0, id: 2 }),
+                (100, InstMsg::NoteOn { key: 60, vel: 0.8, id: 1, tuning: -12.5 }),
+                (127, InstMsg::NoteOn { key: 62, vel: 1.0, id: 2, tuning: 0.0 }),
                 (128, InstMsg::NoteOff { key: 62, id: 2 }),
                 (130, InstMsg::NoteOff { key: 60, id: 1 }),
             ]
@@ -414,7 +416,7 @@ mod tests {
     #[test]
     fn a_long_host_block_is_split_into_the_instruments_block_size() {
         let (mut p, log) = probe(32);
-        p.note(70, 10, 60, 1.0, Dest::Insert(0), 1.0);
+        p.note(70, 10, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
         let mut seen = vec![];
         p.process(100, &ctx(), 1.0, 1.0, |o, a, _| seen.push((o, a.len())));
         assert_eq!(seen, vec![(0, 32), (32, 32), (64, 32), (96, 4)]);
@@ -424,8 +426,8 @@ mod tests {
     #[test]
     fn overlapping_notes_of_one_key_end_by_their_own_ids() {
         let (mut p, log) = probe(256);
-        p.note(0, 100, 60, 1.0, Dest::Insert(0), 1.0);
-        p.note(50, 100, 60, 1.0, Dest::Insert(0), 1.0);
+        p.note(0, 100, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
+        p.note(50, 100, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
         p.process(256, &ctx(), 1.0, 1.0, |_, _, _| {});
         let offs: Vec<_> = times(&log.lock()).into_iter().filter(|(_, m)| matches!(m, InstMsg::NoteOff { .. })).collect();
         assert_eq!(offs, vec![(100, InstMsg::NoteOff { key: 60, id: 1 }), (150, InstMsg::NoteOff { key: 60, id: 2 })]);
@@ -434,8 +436,8 @@ mod tests {
     #[test]
     fn a_stop_ends_sounding_notes_and_drops_scheduled_ones() {
         let (mut p, log) = probe(64);
-        p.note(0, 10_000, 60, 1.0, Dest::Insert(0), 1.0);
-        p.note(5_000, 10, 64, 1.0, Dest::Insert(0), 1.0);
+        p.note(0, 10_000, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
+        p.note(5_000, 10, 64, 1.0, Dest::Insert(0), 1.0, 0.0);
         p.sustain(true);
         p.process(64, &ctx(), 1.0, 1.0, |_, _, _| {});
         assert_eq!(p.sounding(), 1);
@@ -464,9 +466,9 @@ mod tests {
         assert_eq!(
             got,
             vec![
-                InstMsg::NoteOn { key: 60, vel: 0.5, id: 1 },
+                InstMsg::NoteOn { key: 60, vel: 0.5, id: 1, tuning: 0.0 },
                 InstMsg::NoteOff { key: 60, id: 1 },
-                InstMsg::NoteOn { key: 60, vel: 0.7, id: 2 },
+                InstMsg::NoteOn { key: 60, vel: 0.7, id: 2, tuning: 0.0 },
                 InstMsg::Bend(1.0),
                 InstMsg::Control { cc: CC_MOD_WHEEL, value: 0.25 },
                 InstMsg::NoteOff { key: 60, id: 2 },
@@ -499,7 +501,7 @@ mod tests {
     fn a_full_schedule_refuses_rather_than_allocates() {
         let (mut p, _) = probe(64);
         for i in 0..(PENDING as u32) {
-            p.note(i, 1, 60, 1.0, Dest::Insert(0), 1.0);
+            p.note(i, 1, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
         }
         assert_eq!(p.pending.len(), PENDING);
         assert_eq!(p.pending.capacity(), PENDING);

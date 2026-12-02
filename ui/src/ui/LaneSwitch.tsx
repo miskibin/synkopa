@@ -10,6 +10,7 @@ export const LANE_ICONS = {
   pan: 'M9 7l-5 5 5 5 M15 7l5 5-5 5',
   key: 'M6 4v16 M12 4v16 M18 4v16 M4 4h16v16H4z',
   shift: 'M4 12h12 M12 7l5 5-5 5 M4 6v12',
+  fine: 'M4 12h16 M8 8l4-4 4 4 M8 16l4 4 4-4',
 };
 
 /**

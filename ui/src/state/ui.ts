@@ -121,6 +121,8 @@ export interface UiState {
   mixWin: PatWin;
   /** The Channel Rack's graph editor (per-step velocity / key of the selected channel) is shown. */
   rackGraph: 'vel' | 'key' | 'pan' | 'shift' | null;
+  /** Height (px) the user gave the Piano roll's lane (velocity, pan, fine pitch); it stays within what the window leaves. */
+  rollLaneH: number;
   /** True while the engine loops a pattern on its own (telemetry `patBeat` ≥ 0). */
   patPlaying: boolean;
   /** track id → take lanes expanded */
@@ -160,7 +162,7 @@ export const [U, setU] = createStore<UiState>({
   browserSec: { std: undefined, kits: undefined, folders: undefined },
   ghost: null, dragOver: false, eqSel: {}, fetMode: {}, pitchEd: null, pat: 1, selCh: null, chSel: [], patSel: [], rackWin: null, rollWin: null,
   dock: defaultDock(), paneSize: defaultSizes(), dockHome: defaultHomes(), rackFloat: null, rollFloat: null, rollMax: true, mixWin: { x: 120, y: 140, w: 1100, h: 420, z: 0 },
-  rackGraph: null, patPlaying: false, takesOpen: {}, compSel: null, autoSel: null, zTop: 1, marquee: null,
+  rackGraph: null, rollLaneH: 92, patPlaying: false, takesOpen: {}, compSel: null, autoSel: null, zTop: 1, marquee: null,
   playing: false, previewing: false, previewPath: null, stretchMode: false,
 });
 
@@ -175,7 +177,7 @@ try { setU(parseLayout(localStorage.getItem(LAYOUT_KEY))); } catch { /* private 
 const geo = (w: PatWin): Geo => ({ x: w.x, y: w.y, w: w.w, h: w.h });
 createRoot(() => effect(() => {
   const s = JSON.stringify({ tool: U.tool, snap: U.snap, bw: U.bw, follow: U.follow, mixMin: U.mixMin, headW: U.headW, pickW: U.pickW, pickOpen: U.pickOpen, browserTab: U.browserTab, browserSec: U.browserSec,
-    dock: U.dock, paneSize: U.paneSize, dockHome: U.dockHome, rollMax: U.rollMax,
+    dock: U.dock, paneSize: U.paneSize, dockHome: U.dockHome, rollMax: U.rollMax, rollLaneH: U.rollLaneH,
     // the floating place: live while the window is open (a restart with it open keeps it), else where it closed
     rackFloat: U.rackWin ? geo(U.rackWin) : U.rackFloat, rollFloat: U.rollWin ? geo(U.rollWin) : U.rollFloat, mixFloat: geo(U.mixWin) });
   try { localStorage.setItem(LAYOUT_KEY, s); } catch { /* private window */ }

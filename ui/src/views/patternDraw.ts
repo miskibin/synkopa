@@ -9,6 +9,7 @@ import { BEAT_GAP, gridW, inScale, keyOf, loopStepsOf, noteWidth, stepAt, stepSp
 import { isBlack, noteName } from '../lib/pitch';
 import type { Layer } from '../ui/frameLoop';
 import { rgba, T, theme } from '../ui/theme';
+import { FINE_MAX, fineOf } from '../lib/rollEdit';
 
 /** How a muted note (the Piano roll's Mute) shows in the Channel rack: there, but faint. */
 const MUTED_ALPHA = 0.3;
@@ -227,7 +228,9 @@ export function drawLane(g: CanvasRenderingContext2D, W: number, H: number, o: {
 }
 
 /** The colour of the Piano roll lane's handles: one per target, so the lane says what it edits. */
-export const laneColor = (mode: 'vel' | 'pan') => (mode === 'pan' ? T.pan : T.blue);
+/** What the Piano roll's lane edits: the notes' velocity, their own pan, or their fine pitch. */
+export type RollLaneMode = 'vel' | 'pan' | 'fine';
+export const laneColor = (mode: RollLaneMode) => (mode === 'pan' ? T.pan : mode === 'fine' ? T.green : T.blue);
 
 /**
  * The Piano roll's lane (FL's event editor): one handle per note of the channel — a stem from the
@@ -237,10 +240,11 @@ export const laneColor = (mode: 'vel' | 'pan') => (mode === 'pan' ? T.pan : T.bl
  * last, in white: those are the ones a stroke changes.
  */
 export function drawRollLane(g: CanvasRenderingContext2D, W: number, H: number, o: {
-  x0: number; pps: number; sx: number; steps: number; notes: { n: Note; i: number }[]; sel: Set<number>; muted: boolean; mode: 'vel' | 'pan';
+  x0: number; pps: number; sx: number; steps: number; notes: { n: Note; i: number }[]; sel: Set<number>; muted: boolean; mode: RollLaneMode;
 }) {
   g.clearRect(0, 0, W, H);
-  const top = 7, bh = H - top - 5, pan = o.mode === 'pan';
+  // pan and fine pitch grow both ways from a centre line
+  const top = 7, bh = H - top - 5, pan = o.mode !== 'vel';
   const endX = Math.min(W, o.x0 + o.steps * o.pps - o.sx);
   g.fillStyle = T.vizPanel; g.fillRect(0, 0, W, H);
   g.fillStyle = T.viz; g.fillRect(o.x0, 0, endX - o.x0, H);
@@ -251,13 +255,14 @@ export function drawRollLane(g: CanvasRenderingContext2D, W: number, H: number, 
   g.fillRect(o.x0, base, endX - o.x0, 1);
   if (pan) {
     g.fillStyle = T.fg6; g.font = MONO8; g.textAlign = 'left'; g.textBaseline = 'middle';
-    g.fillText('R', o.x0 + 4, top + 7); g.fillText('L', o.x0 + 4, top + bh - 6);
+    const fine = o.mode === 'fine';
+    g.fillText(fine ? '+12 st' : 'R', o.x0 + 4, top + 7); g.fillText(fine ? '−12 st' : 'L', o.x0 + 4, top + bh - 6);
   }
   const col = laneColor(o.mode), some = o.sel.size > 0;
   const one = ({ n, i }: { n: Note; i: number }) => {
     const x = Math.round(o.x0 + n.step * o.pps - o.sx), fw = Math.max(5, n.len * o.pps - 2);
     if (x > W || x + fw < o.x0 - 4) return;
-    const sel = o.sel.has(i), y = pan ? base - (bh / 2) * panOf(n) : top + bh * (1 - velOf(n));
+    const sel = o.sel.has(i), y = pan ? base - (bh / 2) * (o.mode === 'fine' ? fineOf(n) / FINE_MAX : panOf(n)) : top + bh * (1 - velOf(n));
     const a = (o.muted || n.muted ? 0.45 : 1) * (some && !sel ? 0.5 : 1), c = sel ? T.fgHi : col;
     g.fillStyle = rgba(c, 0.3 * a); g.fillRect(x, y - 1, fw, 2); // the flag: the note's length
     g.fillStyle = rgba(c, 0.85 * a); g.fillRect(x, Math.min(y, base), 2, Math.abs(y - base)); // the stem

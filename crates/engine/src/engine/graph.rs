@@ -561,6 +561,7 @@ fn build_patterns(
                         key: n.p.unwrap_or(p.channels[ci].root),
                         vel: n.v.clamp(0.0, 1.0),
                         pan: n.pan.clamp(-1.0, 1.0),
+                        fine: if n.fine.is_finite() { n.fine.clamp(-1200.0, 1200.0) } else { 0.0 },
                         slide: n.slide,
                         origin: 0.0,
                         glide: 0.0,

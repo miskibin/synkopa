@@ -49,7 +49,7 @@ fn a_scanned_instrument_plays_notes_keeps_its_state_and_renders_offline() {
     let (mut inst, handle) = wave_vst3::instantiate_instrument(&info.path, &info.cid, None, SR, BLOCK, false).expect("instantiates");
     assert_eq!(handle.info().cid, info.cid);
     let quiet = play(&mut *inst, &[], 8);
-    let on = [InstEvent { offset: 10, msg: InstMsg::NoteOn { key: 60, vel: 0.9, id: 1 } }];
+    let on = [InstEvent { offset: 10, msg: InstMsg::NoteOn { key: 60, vel: 0.9, id: 1, tuning: 0.0 } }];
     let held = play(&mut *inst, &on, 200);
     assert!(held > 1e-3 && held > quiet * 4.0, "a held C sounds: {held} (silence {quiet})");
     let off = [InstEvent { offset: 0, msg: InstMsg::NoteOff { key: 60, id: 1 } }];

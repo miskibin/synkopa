@@ -849,6 +849,8 @@ pub struct NoteRt {
     pub vel: f32,
     /// The note's own pan (-1..=1), on top of the channel's. Sampler and Keys voices only.
     pub pan: f32,
+    /// The note's fine pitch in cents (-1200..=1200, see [`crate::model::Note::fine`]).
+    pub fine: f32,
     /// A slide note: it glides the channel's sounding notes to `key` over `len` (see
     /// [`crate::model::Note::slide`]) instead of starting a sound.
     pub slide: bool,
@@ -2242,6 +2244,7 @@ impl Rt {
                             vel,
                             1.0,
                             0.0,
+                            0.0,
                             self.sr,
                         );
                     }
@@ -2503,6 +2506,7 @@ impl Rt {
                         nt.vel,
                         1.0,
                         nt.pan,
+                        nt.fine,
                         self.sr,
                     );
                 }
@@ -3257,6 +3261,7 @@ impl Rt {
                                         nt.vel,
                                         gain,
                                         nt.pan,
+                                        nt.fine,
                                         self.sr,
                                     );
                                 }
@@ -3383,7 +3388,7 @@ fn mix_clip(
 
 /// Starts a note on a channel: the voice pool for built-ins and samplers, the channel's
 /// synth instance for synth channels. `gain` is level on top of the velocity (a track
-/// fader the channel's routing skips).
+/// fader the channel's routing skips). `fine`: the note's detune in cents.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn play(
     voices: &mut VoicePool,
@@ -3398,6 +3403,7 @@ pub(crate) fn play(
     vel: f32,
     gain: f32,
     pan: f32,
+    fine: f32,
     sr: f32,
 ) {
     if !crate::chanfunc::in_range(&ch.func, key) {
@@ -3410,16 +3416,16 @@ pub(crate) fn play(
     }
     if ch.kind == VoiceKind::Synth {
         if let Some(s) = synths.get(ch.id) {
-            s.note_pan(delay, (end.seconds().unwrap_or_default().max(0.0) * sr) as u32, key, vel * gain, dest, pan);
+            s.note_fine(delay, (end.seconds().unwrap_or_default().max(0.0) * sr) as u32, key, vel * gain, dest, pan, fine);
         }
     } else if ch.kind == VoiceKind::Plugin {
         // the level on top goes to the instance's output, not into the velocity (a plugin's
         // velocity changes its timbre)
         if let Some(s) = plugs.get(ch.id) {
-            s.note(delay, (end.seconds().unwrap_or_default().max(0.0) * sr) as u32, key, vel, dest, gain);
+            s.note(delay, (end.seconds().unwrap_or_default().max(0.0) * sr) as u32, key, vel, dest, gain, fine);
         }
     } else {
-        voices.note(ch, idx, dest, delay, end, key, vel, gain, pan);
+        voices.note(ch, idx, dest, delay, end, key, vel, gain, pan, fine);
     }
 }
 

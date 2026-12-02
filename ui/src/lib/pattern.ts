@@ -175,7 +175,10 @@ const bump = (p: Project, id: Id) => { if (id >= p.nextId) p.nextId = id + 1; };
  * (`skip_serializing_if`). */
 export function stripPatternDefaults(pt: Pattern): void {
   if (!pt.swing) delete pt.swing;
-  for (const n of pt.notes) if (n.v === 1) delete n.v;
+  for (const n of pt.notes) {
+    if (n.v === 1) delete n.v;
+    if (n.fine === 0) delete n.fine;
+  }
   if (pt.channelLoops && !Object.keys(pt.channelLoops).length) delete pt.channelLoops;
 }
 
@@ -292,6 +295,8 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean, copy: (pt: P
         if (!(n.step >= 0 && n.len > 0 && isFinite(n.step) && isFinite(n.len))) fail(`pattern ${pt.id}: a note has an invalid step/len`);
         if ((n.step + n.len) > TOTAL_BEATS * 4) fail(`pattern ${pt.id}: notes must end within ${TOTAL_BEATS} beats`);
         if (n.v != null && !(n.v >= 0 && n.v <= 1)) fail('note velocity `v` must be 0..1');
+        if (n.pan != null && !(n.pan >= -1 && n.pan <= 1)) fail('note pan `pan` must be -1..1');
+        if (n.fine != null && !(n.fine >= -1200 && n.fine <= 1200)) fail('note fine pitch `fine` must be -1200..1200 cents');
         if (n.p != null && !(n.p >= 0 && n.p <= 127)) fail('note key `p` must be 0..127');
         if (n.trig != null && typeof n.trig !== 'boolean') fail('note `trig` must be a boolean');
         if (!n.ch) fail('every note needs `ch`');

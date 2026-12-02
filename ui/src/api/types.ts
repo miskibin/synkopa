@@ -307,9 +307,12 @@ export type Channel = {
  */
 /** `trig` is true for a step trigger, false for a held note, absent on legacy notes. */
 /** `pan`: the note's own pan, -1..1, added to its channel's (absent = 0). Sampler and Synkopa Instruments channels play it. */
+/** `fine`: the note's fine pitch in cents, -1200..1200 (absent = 0): it sounds that far off its key for its whole
+ * life, on top of pitch bend and slides. Sampler, Synkopa Instruments and Synth channels play it; a plugin gets it
+ * as the note-on's tuning, which it may ignore. A slide note's own `fine` is ignored. */
 /** `slide`: an FL slide note. It starts no sound; the channel's sounding notes glide by the distance
  * from the highest of them to its key, over its length (sampler, Keys and Synth channels; plugins ignore it). */
-export interface Note { ch: Id; step: number; len: number; p?: number; v?: number; pan?: number; trig?: boolean; slide?: boolean; /** Muted (FL's Mute tool, Alt+M): kept and drawn dimmed, never played; absent = sounding. */ muted?: boolean }
+export interface Note { ch: Id; step: number; len: number; p?: number; v?: number; pan?: number; fine?: number; trig?: boolean; slide?: boolean; /** Muted (FL's Mute tool, Alt+M): kept and drawn dimmed, never played; absent = sounding. */ muted?: boolean }
 /** `len` in beats; `swing` 0..1 (absent = 0). Notes at or past `len` are kept but hidden and silent. */
 /**
  * `len` (beats) is derived by the engine: the end of the last note rounded up to a bar, at least
@@ -688,7 +691,7 @@ export type TransformVerb =
   | { kind: 'humanize'; timing?: number; velocity?: number }
   | { kind: 'quantize'; grid?: number; amount?: number; scaleAware?: boolean }
   | { kind: 'euclidFill'; ch: Id; k: number; n: number; rotate?: number; vel?: number }
-  | { kind: 'strum'; width?: number; ramp?: number }
+  | { kind: 'strum'; width?: number; ramp?: number; /** A delayed note gets shorter so its end stays (default true). */ keepEnds?: boolean }
   | { kind: 'euclidDrums'; voices: { ch: Id; k: number; n: number; rotate?: number; vel?: number }[]; bars?: number }
   | { kind: 'melody'; ch: Id; bars?: number; density?: number; repeat?: number }
   | { kind: 'chord'; harmony?: string }
