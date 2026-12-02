@@ -75,6 +75,8 @@ export const fineMul = (e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boole
 
 /** Full travel of a knob drag (px from one end to the other, before the fine factor). */
 export const KNOB_TRAVEL = 150;
+/** Largest locked move (px) taken as real in one pointermove; bigger ones are lock glitches. */
+const MAX_LOCKED_STEP = 80;
 
 /**
  * A knob's drag, as in FL Studio: vertical only (up raises), relative to where the knob was,
@@ -97,11 +99,19 @@ export function knobDrag(e: PointerEvent, el: Element, move: (dy: number) => voi
     if (p && typeof p.then === 'function') p.then(() => { if (done) release(); }, off);
     else if (!('requestPointerLock' in el)) off();
   } catch { off(); /* no lock: an ordinary drag */ }
+  let wasLocked = false;
   track(ev => {
     // locked, the pointer stands still (clientY does not change) and reports only its movement.
     // Asked per event: the lock is in place before its change event arrives
-    const dy = doc.pointerLockElement === el ? -ev.movementY : ly - ev.clientY;
+    const locked = doc.pointerLockElement === el;
+    let dy = locked ? -ev.movementY : ly - ev.clientY;
     ly = ev.clientY;
+    // Chromium on Windows (WebView2) warps the cursor when the lock engages and reports that
+    // warp as the first locked move, and now and then a locked move spikes by hundreds of px:
+    // either one threw the knob to its end on a tiny drag. Skip the move that enters the lock
+    // and any locked move no hand makes in one event.
+    if (locked && (!wasLocked || Math.abs(dy) > MAX_LOCKED_STEP)) dy = 0;
+    wasLocked = locked;
     if (dy) move(dy * fineMul(ev));
   }, () => {
     done = true;
