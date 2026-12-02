@@ -25,6 +25,11 @@ describe('parseLayout', () => {
     expect(p.paneSize!.mix).toEqual(defaultSizes().mix);
     expect(p.dockHome).toEqual({ ...defaultHomes(), rack: { edge: 'right', outer: true } });
   });
+  it('keeps the Piano roll lane height, within bounds', () => {
+    expect(parseLayout('{"rollLaneH":180}')).toEqual({ rollLaneH: 180 });
+    expect(parseLayout('{"rollLaneH":5}')).toEqual({});
+    expect(parseLayout('{"rollLaneH":"tall"}')).toEqual({});
+  });
   it('drops bad values and keeps the good ones', () => {
     const p = parseLayout(JSON.stringify({
       rollMax: null, rackFloat: { x: 'a', y: 0, w: 500, h: 300 }, rollFloat: [1, 2, 3, 4], headW: 300,

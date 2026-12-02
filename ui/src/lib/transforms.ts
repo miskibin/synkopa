@@ -460,7 +460,10 @@ export function applyTransform(notes: Note[], verb: TransformVerb, seed: number,
         g.sort((a, b) => (target[a].p ?? 60) - (target[b].p ?? 60));
         g.forEach((i, k) => {
           const n = target[i];
+          const end = Math.fround(n.step + n.len);
           n.step = Math.fround(n.step + Math.fround(k * width));
+          // FL's "Preserve end" (the default): the delayed note ends where it ended; a step trigger has no end
+          if (verb.keepEnds !== false && n.trig !== true) n.len = Math.max(Math.fround(end - n.step), Math.min(0.25, n.len));
           n.v = Math.min(1, Math.max(0, Math.fround((n.v ?? 1) + Math.fround(k * ramp))));
         });
       }

@@ -428,7 +428,7 @@ impl Live {
                     release(o, chans, ch, v);
                 }
             }
-            crate::rt::play(o.voices, o.synths, o.plugs, ch, idx, dest, 0, NoteEnd::Release(l), key, vel, 1.0, 0.0, o.sr);
+            crate::rt::play(o.voices, o.synths, o.plugs, ch, idx, dest, 0, NoteEnd::Release(l), key, vel, 1.0, 0.0, 0.0, o.sr);
             s.voice = None;
             s.sounding = None;
         } else if f.mono {
@@ -646,6 +646,7 @@ impl Live {
                             vel,
                             1.0,
                             0.0,
+                            0.0,
                             o.sr,
                         );
                         if f.echo.on {
@@ -700,6 +701,7 @@ impl Live {
                     e.key,
                     e.vel,
                     1.0,
+                    0.0,
                     0.0,
                     o.sr,
                 );

@@ -56,7 +56,7 @@ export function parseLayout(raw: string | null): Partial<UiState> {
     // 'project' (Patterns and Audio in one tab, before they were split) opens on Patterns
     browserTab: v.browserTab === 'project' ? 'patterns' : v.browserTab === 'patterns' || v.browserTab === 'audio' || v.browserTab === 'library' ? v.browserTab : undefined,
     browserSec: parseSec(v.browserSec),
-    rackFloat: parseGeo(v.rackFloat), rollFloat: parseGeo(v.rollFloat), rollMax: bool(v.rollMax),
+    rackFloat: parseGeo(v.rackFloat), rollFloat: parseGeo(v.rollFloat), rollMax: bool(v.rollMax), rollLaneH: num(v.rollLaneH, 60, 2000),
     mixWin: ((g: Geo | undefined) => g && { ...g, z: 0 })(parseGeo(v.mixFloat)),
     // where the panels are docked; a layout from before panels could go anywhere is translated
     ...(v.dock !== undefined

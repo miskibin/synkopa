@@ -242,6 +242,7 @@ pub fn layout(notes: &[RecNote], ch: Id, sig: &crate::model::SigMap) -> Option<R
         .iter()
         .map(|n| Note {
             pan: 0.0,
+            fine: 0.0,
             ch: n.ch.unwrap_or(ch),
             step: ((n.start - start) * STEPS_PER_BEAT) as f32,
             len: (((n.end - n.start) * STEPS_PER_BEAT) as f32).max(MIN_NOTE_STEPS),
@@ -270,6 +271,7 @@ pub fn fold_loop(notes: &[RecNote], ch: Id, la: f64, span: f64) -> Vec<Note> {
             let len = (n.end - n.start).clamp(0.0, span);
             Note {
                 pan: 0.0,
+                fine: 0.0,
                 ch: n.ch.unwrap_or(ch),
                 step: (at * STEPS_PER_BEAT) as f32,
                 len: ((len * STEPS_PER_BEAT) as f32).max(MIN_NOTE_STEPS),
@@ -447,7 +449,7 @@ mod tests {
         assert_eq!(c.notes.len(), 2);
         assert_eq!(
             c.notes[0],
-            Note { ch: 7, step: 2.0, len: 2.0, p: Some(60), v: 1.0, trig: Some(false), pan: 0.0, slide: false, muted: false }
+            Note { ch: 7, step: 2.0, len: 2.0, p: Some(60), v: 1.0, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false }
         );
         assert_eq!(c.notes[1].step, 4.0);
         assert_eq!(c.notes[1].len, 5.0);

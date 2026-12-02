@@ -4,6 +4,27 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Added
+
+- **Fine pitch for single notes** in the Piano roll, as in FL Studio. The lane under the notes
+  has a third target, **Fine**: drag a note's bar up or down to detune it by up to an octave
+  (10-cent steps, Ctrl for single cents). Synkopa's own instruments play it; a VST3 plugin is
+  sent it as the note's tuning, which not every plugin follows.
+- **Stretch handle in the Piano roll**, as in FL Studio. Select notes and drag the double arrow
+  that appears right of them: their starts and lengths scale together. It lands on the grid; Alt places it
+  freely.
+
+### Changed
+
+- **Strum keeps the chord's end.** Delayed notes now get shorter instead of ending later
+  (FL Studio's Preserve end), so a strummed chord no longer runs into the next one. Untick
+  **Keep note ends** in Tools → Strum for the old behaviour.
+- **The lane under the Piano roll changes one note at a time.** A press takes only the nearest
+  bar, so the close bars of a strummed chord no longer move together. Drag the lane's top edge
+  to make it taller.
+
 ## 0.9.45 — 2026-12-02
 
 ### Added

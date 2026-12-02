@@ -1962,6 +1962,18 @@ button.chip { color: var(--fg); }
 .laneswitch button.pan.on { background: color-mix(in srgb, var(--pan) 22%, transparent); color: var(--pan); }
 .laneswitch button.key.on { background: color-mix(in srgb, var(--green) 22%, transparent); color: var(--green); }
 .laneswitch button.shift.on { background: color-mix(in srgb, var(--amber) 22%, transparent); color: var(--amber); }
+.laneswitch button.fine.on { background: color-mix(in srgb, var(--green) 22%, transparent); color: var(--green); }
+/* the Piano roll's lane: three targets, one compact row each (icon + name), so they fit the lane at its smallest */
+.roll .laneswitch { left: 2px; top: 4px; gap: 2px; }
+.roll .laneswitch button { width: 44px; height: 24px; flex-direction: row; gap: 2px; font-size: 10px; letter-spacing: 0; }
+/* its top edge is the splitter: drag for a taller lane */
+.lanesplit { flex: none; height: 5px; background: var(--bg3); border-bottom: 1px solid var(--sep); cursor: row-resize; touch-action: none; position: relative; }
+.lanesplit::after { content: ''; position: absolute; left: 50%; top: 1px; width: 28px; height: 2px; margin-left: -14px; border-radius: 1px; background: var(--fg6); }
+.lanesplit:hover { background: var(--bg5); }
+.lanesplit:hover::after { background: var(--fg3); }
+/* FL's stretch handle: a double arrow in the grid, right of the selected notes and level with their middle */
+.stretchh { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; display: grid; place-items: center; border-radius: 6px; color: var(--fg3); cursor: ew-resize; touch-action: none; filter: drop-shadow(0 1px 1px color-mix(in srgb, #000 60%, transparent)); }
+.stretchh:hover { color: var(--fg-hi); background: color-mix(in srgb, var(--fg) 12%, transparent); }
 /* the Channel Rack's graph editor shows the same switch side by side, in its label column */
 .laneswitch.row { position: static; flex-direction: row; gap: 4px; }
 

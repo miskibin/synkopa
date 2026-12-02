@@ -366,6 +366,24 @@ pub fn cases() -> Vec<Case> {
     ));
     c.push((
         "main",
+        "putPattern keeps a note's fine pitch",
+        vec![Op::PutPattern {
+            pattern: pat(
+                20,
+                "Verse",
+                8.0,
+                4.0,
+                vec![Note { fine: -35.0, ..Note::new(30, 0.0, 1.0, None) }, Note { fine: 1200.0, ..Note::new(31, 4.0, 2.0, Some(64)) }],
+            ),
+        }],
+    ));
+    c.push((
+        "main",
+        "putPattern refuses a fine pitch out of range",
+        vec![Op::PutPattern { pattern: pat(20, "Verse", 8.0, 4.0, vec![Note { fine: 1200.5, ..Note::new(30, 0.0, 1.0, None) }]) }],
+    ));
+    c.push((
+        "main",
         "putPattern refuses a key out of range",
         vec![Op::PutPattern { pattern: pat(20, "Verse", 8.0, 4.0, vec![Note::new(30, 0.0, 1.0, Some(200))]) }],
     ));
@@ -757,7 +775,17 @@ pub fn cases() -> Vec<Case> {
         "strum spreads the selected same-start notes",
         vec![Op::TransformNotes {
             pattern: 20,
-            verb: TransformVerb::Strum { width: 1.0, ramp: 0.5 },
+            verb: TransformVerb::Strum { width: 1.0, ramp: 0.5, keep_ends: false },
+            seed: None,
+            select: Some(TransformSelect::Range { from: 0.0, to: 32.0, ch: Some(31) }),
+        }],
+    ));
+    c.push((
+        "main",
+        "strum keeps the ends: delayed notes get shorter",
+        vec![Op::TransformNotes {
+            pattern: 20,
+            verb: TransformVerb::Strum { width: 0.75, ramp: 0.0, keep_ends: true },
             seed: None,
             select: Some(TransformSelect::Range { from: 0.0, to: 32.0, ch: Some(31) }),
         }],
@@ -838,14 +866,19 @@ pub fn cases() -> Vec<Case> {
     c.push((
         "main",
         "transformNotes refuses an unknown pattern",
-        vec![Op::TransformNotes { pattern: 99, verb: TransformVerb::Strum { width: 0.5, ramp: 0.0 }, seed: None, select: None }],
+        vec![Op::TransformNotes {
+            pattern: 99,
+            verb: TransformVerb::Strum { width: 0.5, ramp: 0.0, keep_ends: true },
+            seed: None,
+            select: None,
+        }],
     ));
     c.push((
         "main",
         "transformNotes refuses a selection index out of range",
         vec![Op::TransformNotes {
             pattern: 20,
-            verb: TransformVerb::Strum { width: 0.5, ramp: 0.0 },
+            verb: TransformVerb::Strum { width: 0.5, ramp: 0.0, keep_ends: true },
             seed: None,
             select: Some(TransformSelect::Indices { indices: vec![99] }),
         }],

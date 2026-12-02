@@ -101,11 +101,13 @@ pub trait Processor: Send {
 /// so two overlapping notes of one key end independently.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum InstMsg {
-    /// `vel` 0..1.
+    /// `vel` 0..1. `tuning`: the note's detune in cents (a pattern note's fine pitch; a VST3
+    /// note-on's `tuning` â€” a plugin is free to ignore it).
     NoteOn {
         key: u8,
         vel: f32,
         id: i32,
+        tuning: f32,
     },
     NoteOff {
         key: u8,

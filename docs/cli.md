@@ -313,6 +313,16 @@ it; MIDI export leaves it out). An 808 jumping an octave up for an eighth note:
 synkopa pattern --id 3 --ch 808 --notes '[{"step":0,"len":8,"p":36},{"step":4,"len":2,"p":48,"slide":true}]'
 ```
 
+`"fine":N` is a note's fine pitch in cents (FL's per-note fine pitch), -1200..1200: the note
+sounds that far off its key `p` for its whole length, on top of slides and pitch bend (sampler,
+Synkopa Instruments and Synth channels; a plugin instrument gets it as the note-on's tuning,
+which most plugins ignore; MIDI export leaves it out). A slide note's own `fine` is ignored.
+The reply's `notes` carry `fine` when it is not 0. A quarter tone flat:
+
+```sh
+synkopa pattern --id 3 --ch lead --notes '[{"step":0,"len":4,"p":64,"fine":-50}]'
+```
+
 `"muted":true` makes a muted note (FL's Mute tool): it stays in the pattern and keeps counting
 for its length, but it never sounds and MIDI export leaves it out. The reply's `notes` carry
 `"muted":true` on such notes.
@@ -819,7 +829,7 @@ a favourite.
 synkopa notes humanize --pattern 1 --timing 0.3 --velocity 0.2
 synkopa notes quantize --pattern 1 --grid 1 --amount 1 --scale      # --scale: into the project key
 synkopa notes euclid --pattern 1 --ch 1001 --k 5 --n 16 --rotate 2  # E(k,n) fill for one channel
-synkopa notes strum --pattern 1 --width 0.5 --ramp 0.05
+synkopa notes strum --pattern 1 --width 0.5 --ramp 0.05   # the chord still ends together (delayed notes get shorter); --move-ends keeps the lengths
 synkopa notes chop --pattern 1 --len 1 --select "0:64@1001"         # FL's chop: pieces a 16th long
 synkopa notes glue --pattern 1                                       # FL's glue: touching notes of one key join
 synkopa notes arp --pattern 3 --mode upDown --rate 1 --gate 0.9 --octaves 2   # chords become arpeggios

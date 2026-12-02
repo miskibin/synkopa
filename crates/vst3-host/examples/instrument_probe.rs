@@ -40,7 +40,7 @@ fn main() {
     // silence, a held note, its release
     for b in 0..blocks(0.5) + blocks(2.0) + blocks(1.5) {
         let ev: Vec<InstEvent> = if b == blocks(0.5) {
-            vec![InstEvent { offset: 0, msg: InstMsg::NoteOn { key, vel: 0.8, id: 1 } }]
+            vec![InstEvent { offset: 0, msg: InstMsg::NoteOn { key, vel: 0.8, id: 1, tuning: 0.0 } }]
         } else if b == blocks(2.5) {
             vec![InstEvent { offset: 0, msg: InstMsg::NoteOff { key, id: 1 } }]
         } else {

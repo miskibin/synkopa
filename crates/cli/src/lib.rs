@@ -127,7 +127,7 @@ PATTERNS & CHANNELS  (steps: x = on, 1-9 = velocity 10-90 %, . = off; spaces and
   channels --remove ID|NAME                remove a channel and its notes
   pattern [--id N]                         a pattern as step strings per channel
   pattern --id N --ch C --steps "x... x... x... x..." [--vel 0.8]   replace channel C's notes with step triggers
-  pattern --id N --ch C --notes '[{"step":0,"len":4,"p":36,"v":0.9}]'  piano-roll notes (p = MIDI key, optional trig = true for a trigger)
+  pattern --id N --ch C --notes '[{"step":0,"len":4,"p":36,"v":0.9}]'  piano-roll notes (p = MIDI key, optional fine = cents -1200..1200, trig = true for a trigger)
   pattern --id N --ch C --clear            remove channel C's notes from the pattern
   pattern --id N --ch C --loop N           loop the channel's first N steps to fill the pattern
                                            (its notes from step N go; 0 or "off" clears the loop)
@@ -249,7 +249,7 @@ NOTES  (deterministic transforms and generators for a pattern's notes)
   notes humanize --pattern ID [--timing 0..1 --velocity 0..1]
   notes quantize --pattern ID [--grid 1|2|4 --amount 0..1 --scale]
   notes euclid --pattern ID --ch CH --k K --n N [--rotate INT --vel 0..1]
-  notes strum --pattern ID [--width STEPS --ramp VEL]
+  notes strum --pattern ID [--width STEPS --ramp VEL --move-ends]   delayed notes get shorter (ends stay); --move-ends keeps lengths
   notes drums --pattern ID --bars N --seed S --voice "CH:K:N[:ROT[:VEL]]" (repeatable)
   notes melody --pattern ID --ch CH [--bars N --density 0..1 --repeat N --seed S]
   notes chord --pattern ID [--type diatonic|maj|min|7|maj7|min7]        harmonize single notes
@@ -1367,7 +1367,7 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                     true,
                 ),
                 "strum" => (
-                    json!({"kind": "strum", "width": f("width").map_err(u)?.unwrap_or(0.5), "ramp": f("ramp").map_err(u)?.unwrap_or(0.05)}),
+                    json!({"kind": "strum", "width": f("width").map_err(u)?.unwrap_or(0.5), "ramp": f("ramp").map_err(u)?.unwrap_or(0.05), "keepEnds": !a.has("move-ends")}),
                     false,
                 ),
                 "chop" => (json!({"kind": "chop", "len": f("len").map_err(u)?.unwrap_or(1.0)}), false),

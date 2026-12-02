@@ -84,6 +84,8 @@ enum Ev {
         id: u32,
         live: bool,
         pan: f32,
+        /// The note's detune in semitones.
+        fine: f32,
     },
     Off {
         id: u32,
@@ -321,13 +323,21 @@ impl SynthInst {
 
     /// [`Self::note`] with the note's own pan (-1 = left .. 1 = right), added to the patch's.
     pub fn note_pan(&mut self, delay: u32, len: u32, key: u8, vel: f32, dest: Dest, pan: f32) {
+        self.note_fine(delay, len, key, vel, dest, pan, 0.0);
+    }
+
+    /// [`Self::note_pan`] with the note's fine pitch: `fine` cents off its key for its whole
+    /// life (bend, glide, slides and pitch modulation go on top).
+    #[allow(clippy::too_many_arguments)]
+    pub fn note_fine(&mut self, delay: u32, len: u32, key: u8, vel: f32, dest: Dest, pan: f32, fine: f32) {
         if self.events.len() + 2 > self.events.capacity() {
             return;
         }
         let id = self.new_id();
         let at = self.now + delay as u64;
         self.dest = Some(dest);
-        self.push(Event { at, ev: Ev::On { key, vel, id, live: false, pan } });
+        let fine = if fine.is_finite() { fine.clamp(-1200.0, 1200.0) * 0.01 } else { 0.0 };
+        self.push(Event { at, ev: Ev::On { key, vel, id, live: false, pan, fine } });
         self.push(Event { at: at + len.max(1) as u64, ev: Ev::Off { id } });
     }
 
@@ -362,7 +372,7 @@ impl SynthInst {
         let id = self.new_id();
         self.live[k] = id;
         self.dest = Some(dest);
-        self.push(Event { at: self.now, ev: Ev::On { key, vel, id, live: true, pan: 0.0 } });
+        self.push(Event { at: self.now, ev: Ev::On { key, vel, id, live: true, pan: 0.0, fine: 0.0 } });
     }
 
     pub fn key_up(&mut self, key: u8) {
@@ -474,7 +484,8 @@ impl SynthInst {
         }
     }
 
-    fn note_start(&mut self, key: u8, vel: f32, id: u32, live: bool, pan: f32, keys: Option<&KeysBank>) {
+    #[allow(clippy::too_many_arguments)]
+    fn note_start(&mut self, key: u8, vel: f32, id: u32, live: bool, pan: f32, fine: f32, keys: Option<&KeysBank>) {
         if !self.fresh {
             self.cur = self.target;
             self.fresh = true;
@@ -496,6 +507,7 @@ impl SynthInst {
             let card = self.cards[slot];
             self.voices[slot].start(&p, &card, id, key, vel, live, self.age, seed, from, glide);
             self.voices[slot].npan = pan;
+            self.voices[slot].fine = fine;
             self.start_layers(slot, key, vel, keys);
         } else {
             // mono / legato: one voice, a stack of held keys (last note wins)
@@ -539,6 +551,7 @@ impl SynthInst {
                 let card = self.cards[0];
                 self.voices[0].start(&p, &card, id, key, vel, live, self.age, seed, from, glide);
                 self.voices[0].npan = pan;
+                self.voices[0].fine = fine;
                 self.start_layers(0, key, vel, keys);
                 if sounding && amp > 0.002 {
                     self.voices[0].take_over(amp, menv, STEAL_S * self.sr);
@@ -612,7 +625,7 @@ impl SynthInst {
             }
             self.events.remove(0);
             match e.ev {
-                Ev::On { key, vel, id, live, pan } => self.note_start(key, vel, id, live, pan, keys),
+                Ev::On { key, vel, id, live, pan, fine } => self.note_start(key, vel, id, live, pan, fine, keys),
                 Ev::Off { id } => self.note_stop(id),
                 Ev::Slide { key, len } => self.slide_now(key, len),
             }
