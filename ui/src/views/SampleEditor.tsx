@@ -113,8 +113,8 @@ function EditorFrame(props: {
   functions?: { on: () => boolean; page: () => JSX.Element };
   /** A sampler's slice mode: a third page (FL Slicex, Simpler's Slice); `on` while the channel has slices. */
   slices?: { on: () => boolean; page: () => JSX.Element };
-  /** A Playlist clip: Shape, Slice and Functions work on notes, which a clip has none of. Their tabs are
-   *  there all the same (one window for a sample wherever it plays) and offer the clip as a Channel Rack sampler. */
+  /** A Playlist clip: Shape, Slice and Functions work on notes, which a clip has none of. The tab row
+   *  ends with the way to get them: this clip as a Channel Rack sampler, shown in this window's place. */
   notes?: { make: () => void; busy: () => boolean };
   /** The keyboard at the bottom (FL Channel settings): plays the sample; right-click a key sets its root. */
   keys: { player: KeyPlayer; root: () => number; setRoot: (key: number) => void; range?: () => readonly [number, number] | undefined };
@@ -149,38 +149,40 @@ function EditorFrame(props: {
       </div>
       {/* the body behind an error boundary: a failure shows in the window, whose title bar still moves and closes it */}
       <PanelBoundary name={t('d.ui.pn.sample')}>
-      {/* one window for a sample, from the Channel Rack or the Playlist: the same four tabs in both */}
-      <div class="seg smptabs" role="tablist" aria-label={t('b.sm.tabs')}>
-        <button role="tab" aria-selected={page() === 'sample' ? 'true' : 'false'} class={{ on: page() === 'sample' }} onClick={() => setPage('sample')}>{t('b.sm.tabSample')}</button>
-        <Show when={props.envelope || props.notes}>
-          <button role="tab" aria-selected={page() === 'env' ? 'true' : 'false'} class={{ on: page() === 'env' }} onClick={() => setPage('env')}
-            title={t(props.notes ? 'b.sm.notesTab' : props.envelope!.on() ? 'b.sm.tabEnvOn' : 'b.sm.tabEnvOff')}>
-            {t('b.sm.tabEnv')}<i class={['envdot', { lit: !!props.envelope?.on() }]} />
-          </button>
-        </Show>
-        <Show when={props.slices || props.notes}>
-          <button role="tab" aria-selected={page() === 'slice' ? 'true' : 'false'} class={{ on: page() === 'slice' }} onClick={() => setPage('slice')}
-            title={t(props.notes ? 'b.sm.notesTab' : props.slices!.on() ? 'd.sl.tabOn' : 'd.sl.tabOff')}>
-            {t('d.sl.tab')}<i class={['envdot', { lit: !!props.slices?.on() }]} />
-          </button>
-        </Show>
-        <Show when={props.functions || props.notes}>
-          <button role="tab" aria-selected={page() === 'func' ? 'true' : 'false'} class={{ on: page() === 'func' }} onClick={() => setPage('func')}
-            title={t(props.notes ? 'b.sm.notesTab' : props.functions!.on() ? 'b.fn.tabOn' : 'b.fn.tabOff')}>
-            {t('b.fn.tab')}<i class={['envdot', { lit: !!props.functions?.on() }]} />
-          </button>
-        </Show>
-      </div>
-      <Show when={props.notes && page() !== 'sample'}>
-        <div class="smpnotes" data-needs-notes={page()}>
-          <b>{t(page() === 'env' ? 'b.sm.notesShape' : page() === 'slice' ? 'b.sm.notesSlice' : 'b.sm.notesFunc')}</b>
-          <p>{t('b.sm.notesWhy')}</p>
-          <button class="smallbtn primary" disabled={props.notes!.busy()} onClick={() => props.notes!.make()}>{t(props.notes!.busy() ? 'd.smp.rendering' : 'a.pl.toSampler')}</button>
+      {/* one row for both: a sampler's pages, and for a Playlist clip (which has no notes to shape, slice or
+          arpeggiate) the one way to get them, at the row's end */}
+      <div class="smptabrow">
+        <div class="seg smptabs" role="tablist" aria-label={t('b.sm.tabs')}>
+          <button role="tab" aria-selected={page() === 'sample' ? 'true' : 'false'} class={{ on: page() === 'sample' }} onClick={() => setPage('sample')}>{t('b.sm.tabSample')}</button>
+          <Show when={props.envelope}>{env => (
+            <button role="tab" aria-selected={page() === 'env' ? 'true' : 'false'} class={{ on: page() === 'env' }} onClick={() => setPage('env')}
+              title={t(env().on() ? 'b.sm.tabEnvOn' : 'b.sm.tabEnvOff')}>
+              {t('b.sm.tabEnv')}<i class={['envdot', { lit: env().on() }]} />
+            </button>
+          )}</Show>
+          <Show when={props.slices}>{sl => (
+            <button role="tab" aria-selected={page() === 'slice' ? 'true' : 'false'} class={{ on: page() === 'slice' }} onClick={() => setPage('slice')}
+              title={t(sl().on() ? 'd.sl.tabOn' : 'd.sl.tabOff')}>
+              {t('d.sl.tab')}<i class={['envdot', { lit: sl().on() }]} />
+            </button>
+          )}</Show>
+          <Show when={props.functions}>{fn => (
+            <button role="tab" aria-selected={page() === 'func' ? 'true' : 'false'} class={{ on: page() === 'func' }} onClick={() => setPage('func')}
+              title={t(fn().on() ? 'b.fn.tabOn' : 'b.fn.tabOff')}>
+              {t('b.fn.tab')}<i class={['envdot', { lit: fn().on() }]} />
+            </button>
+          )}</Show>
         </div>
-      </Show>
+        <Show when={props.notes}>{n => (
+          <button class="smpmake" data-to-sampler disabled={n().busy()} title={t('b.sm.toSamplerTip')} onClick={() => n().make()}>
+            <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+            {t(n().busy() ? 'd.smp.rendering' : 'b.sm.toSampler')}
+          </button>
+        )}</Show>
+      </div>
       <Show when={props.slices && page() === 'slice'}>{props.slices!.page()}</Show>
       <Show when={props.functions && page() === 'func'}>{props.functions!.page()}</Show>
-      <Show when={!(props.notes && page() !== 'sample') && !(props.slices && page() === 'slice') && !(props.functions && page() === 'func')}>
+      <Show when={!(props.slices && page() === 'slice') && !(props.functions && page() === 'func')}>
       <Show when={props.envelope && page() === 'env'} fallback={<>
         <div class="shquick smpquick"><span class="shql">{t('b.q.title')}</span>{props.quick}</div>
         <div class="smpwavebox">
@@ -438,7 +440,7 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
   // the clip's own insert (every clip of the sample shares it), else its track's
   const insert = () => { const own = c().insert; return own != null && S.project.inserts.some(m => m.id === own) ? own : trackInsert(); };
   const busy = () => c().id in S.stretching;
-  // a clip opens on its Sample page: the other tabs are about notes, which it does not have
+  // a clip has the Sample page only (the others are about notes, which it does not have)
   onMount(() => setPage('sample'));
   const [making, setMaking] = createSignal(false);
   /** This clip as a Channel Rack sampler, shown in this window's place on the tab that asked for it. */
@@ -738,16 +740,6 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
         t(key === 'reverse' ? (on ? 'b.sm.reverseOn' : 'b.sm.reverseOff') : (on ? 'b.sm.normOn' : 'b.sm.normOff')));
     }}
     details={<>
-      <Show when={!c().slices?.length}>
-        <div class="smptiles" role="radiogroup" aria-label={t('b.sm.play')}>
-          <For each={PLAY_TILES}>{tile => (
-            <button role="radio" aria-checked={loopMode() === tile.mode ? 'true' : 'false'} class={['smptile', { on: loopMode() === tile.mode }]} onClick={() => setLoop(tile.mode)}>
-              <svg viewBox="0 0 36 22" aria-hidden="true"><path d={tile.path} fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
-              <b>{t(tile.label)}</b><span>{t(tile.tip)}</span>
-            </button>
-          )}</For>
-        </div>
-      </Show>
       <div class="smprow smpfit">
         <span class="tag9">{t('d.smp.len')}</span>
         <button class="chip smplen" aria-haspopup="menu" title={t('b.sm.lenTip')} onClick={lengthMenu}>
@@ -756,12 +748,27 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
         </button>
         <Check on={() => !!s().keepPitch} label="b.sm.keepPitch" tip={s().length ? 'd.smp.methodTip' : 'b.sm.methodNeedsLength'} disabled={() => !s().length}
           set={on => set({ keepPitch: on }, 'd.smp.method', t(on ? 'a.pl.keepPitch' : 'a.pl.resample'))} />
-        <Show when={loopMode() === 1}>
-          <span class="smpstat mono" title={t('b.sm.loopXfade')}>{t('b.sm.xfadeShort')} {msText(s().loopXfadeMs ?? 0)}</span>
-        </Show>
         <span class="sp" />
         {samplerKnob('fine', 'ct', 'hd')}
       </div>
+      {/* how a held key plays it: three choices in one line, and what to drag once there is a loop */}
+      <Show when={!c().slices?.length}>
+        <div class="smprow smpplay">
+          <span class="tag9">{t('b.sm.play')}</span>
+          <div class="seg smptiles" role="radiogroup" aria-label={t('b.sm.play')}>
+            <For each={PLAY_TILES}>{tile => (
+              <button role="radio" aria-checked={loopMode() === tile.mode ? 'true' : 'false'} class={['smptile', { on: loopMode() === tile.mode }]} title={t(tile.tip)} onClick={() => setLoop(tile.mode)}>
+                <svg viewBox="0 0 36 22" aria-hidden="true"><path d={tile.path} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+                {t(tile.label)}
+              </button>
+            )}</For>
+          </div>
+          <Show when={loopMode()}><span class="smphint ell" title={t('b.sm.loopHintFull')}>{t('b.sm.loopHint')}</span></Show>
+          <Show when={loopMode() === 1}>
+            <span class="smpstat mono" title={t('b.sm.loopXfade')}>{t('b.sm.xfadeShort')} {msText(s().loopXfadeMs ?? 0)}</span>
+          </Show>
+        </div>
+      </Show>
     </>}
     envelope={{ on: () => (['vol', 'flt', 'pit', 'pan'] as const).some(k => targetOn(s(), k)),
       page: () => <ModPage id={id} name={() => c().name} s={s} put={put} volume={() => <EnvelopePanel id={id} name={() => c().name} color={() => c().color} s={s} put={put} />} /> }}

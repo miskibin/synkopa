@@ -105,25 +105,22 @@ describe('one window for a sample, from the Playlist or the Channel Rack', () =>
   const tabs = () => [...document.querySelectorAll('.smpwin .smptabs [role=tab]')].map(e => e.textContent?.trim());
   const tab = (text: string) => [...document.querySelectorAll<HTMLElement>('.smpwin .smptabs [role=tab]')].find(e => e.textContent?.trim() === text)!;
 
-  it('a clip has the same tabs as a sampler; the ones about notes offer it as a Channel Rack sampler', async () => {
+  it('a clip has the Sample page; Play from notes makes a Channel Rack sampler of it and shows it here', async () => {
     A.openSampleEditor({ kind: 'clip', id: audioClip().id }); settle();
-    expect(tabs()).toEqual(['Sample', 'Shape', 'Slice', 'Functions']);
-    // it opens on Sample, whatever page the last window was left on
+    // the same row as a sampler's tabs: no page a clip cannot use, and the way to get them at its end
+    expect(tabs()).toEqual(['Sample']);
     expect(tab('Sample').getAttribute('aria-selected')).toBe('true');
     expect(document.querySelector('.smpwin .smpwavebox')).not.toBeNull();
-    fireEvent.click(tab('Shape')); settle();
-    expect(document.querySelector('.smpwin [data-needs-notes="env"]')).not.toBeNull();
-    expect(document.querySelector('.smpwin .smpwavebox')).toBeNull();
     const before = store.S.project.channels!.length;
-    fireEvent.click(document.querySelector<HTMLElement>('.smpwin [data-needs-notes] button')!);
+    fireEvent.click(document.querySelector<HTMLElement>('.smpwin [data-to-sampler]')!);
     await new Promise(r => setTimeout(r, 300)); settle();
     await syncEngine(mock, store, edit); settle();
-    // the sampler of the clip is there, and the window shows it on the page that was asked for
     expect(store.S.project.channels!.length).toBe(before + 1);
     expect(ui.U.editor?.kind).toBe('channel');
     expect(tabs()).toEqual(['Sample', 'Shape', 'Slice', 'Functions']);
-    expect(tab('Shape').getAttribute('aria-selected')).toBe('true');
-    expect(document.querySelector('.smpwin [data-needs-notes]')).toBeNull();
+    expect(document.querySelector('.smpwin [data-to-sampler]')).toBeNull();
+    // how a held key plays it: one line of three choices
+    expect(document.querySelectorAll('.smpwin .smpplay [role=radio]').length).toBe(3);
     A.closeEditor(); settle();
   });
 
