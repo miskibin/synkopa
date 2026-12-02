@@ -24,7 +24,7 @@ export function dockKeyAction(open: boolean, focused: boolean): 'show' | 'focus'
 
 /** The fields a layout saved before #90 kept the docked panels in. */
 const OLD_DOCK_KEYS = ['rackDock', 'rollDock', 'mixDock', 'rackDockW', 'rollDockH', 'mixH'];
-const TOOLS_OK: Tool[] = ['draw', 'paint', 'erase', 'mute', 'slice', 'select'];
+const TOOLS_OK: Tool[] = ['draw', 'paint', 'erase', 'mute', 'slip', 'slice', 'select'];
 const num = (v: unknown, lo: number, hi: number): number | undefined => (typeof v === 'number' && isFinite(v) && v >= lo && v <= hi ? v : undefined);
 const bool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined);
 /** Which whole Library sections (STANDARD LIBRARY, KITS, FOLDERS) the user collapsed; `true` = closed. */

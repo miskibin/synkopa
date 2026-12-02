@@ -28,11 +28,21 @@ export function snapRes(snap: number, pxPerBeat: number): number {
   return snap < 0 ? autoSnap(pxPerBeat) : snap;
 }
 
+/**
+ * Positions per beat when nothing snaps (Alt held, or Snap: off): the one place the free
+ * resolution of the Playlist (clip moves, trims, slips, slices) and the Piano roll (`snapStep`)
+ * comes from. A power of two, so every free position is an exact binary fraction and files
+ * written with the coarser 64 (Playlist) and 128 (Piano roll) per beat stay on it.
+ */
+export const FREE_PER_BEAT = 256;
+/** `b` beats on the free resolution. */
+export const freeRound = (b: number): number => Math.round(b * FREE_PER_BEAT) / FREE_PER_BEAT;
+
 export function snapRound(b: number, unit: number): number {
-  return unit ? Math.round(b / unit) * unit : Math.round(b * 64) / 64;
+  return unit ? Math.round(b / unit) * unit : freeRound(b);
 }
 export function snapFloor(b: number, unit: number): number {
-  return unit ? Math.floor(b / unit + 1e-9) * unit : Math.round(b * 64) / 64;
+  return unit ? Math.floor(b / unit + 1e-9) * unit : freeRound(b);
 }
 
 export function snapLabel(snap: number, pxPerBeat: number): string {

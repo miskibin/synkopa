@@ -412,6 +412,26 @@ clip that hides N − 1 clips entirely (`lib/overlaps.ts`). Clicking such a clip
 the status line. The overlay is recomputed with the fades on clip edits and tile moves,
 never per frame.
 
+**Slip (S).** The Playlist's Slip tool (FL's) slides what a clip plays inside its fixed edges:
+it is a `putClips` that changes only `offset`, the field a left-edge trim already moves, so the
+engine, the mock and old files need nothing new (`lib/clipOps.ts` `slipRange` / `slipClip`).
+The offset stays within the content (`0 ..= content − len`, the content being the audio as the
+clip plays it, the comp or the pattern), so a slip never uncovers silence; automation clips do
+not slip. Warp pins and pitch edits sit on the source and travel with it, fades stay on the
+edges. The dragged distance snaps like a move (Alt = free), a selected clip slips the
+selection, Esc restores the clips inside the gesture (no undo step).
+
+**Free positions.** With Alt, or Snap off, positions land on `FREE_PER_BEAT` = 256 per beat
+(`lib/snap.ts`): the one constant behind the Playlist's `snapRound` / `snapFloor` and the
+Piano roll's `snapStep`. It is a power of two, so the 1/64-beat (Playlist) and 1/128-beat
+(Piano roll) positions older versions wrote are on it. The engine stores beats as `f64` and
+rounds nothing. A trim leaves a clip at least `MIN_CLIP_LEN` (1/32 beat).
+
+**Zoom box.** Ctrl + right-drag marks whole lanes (`viewNav.ts` `rowsInSpan`); on release the
+marked time fills the view (`zoomToRange`) and the marked lanes fill it down (`fitRows`: one
+factor for every lane, within the lane-height limits). Lane heights are view state (no undo
+step); the views-back stack keeps them, so Ctrl + right-click restores zoom, scroll and heights.
+
 **The standard library** (`crates/engine/src/factory.rs`). 325 one-shots in eleven groups
 (kicks, snares, claps, hats, cymbals, toms, percussion, 808, tonal, orchestra, FX), 15
 percussion loops (group `Perc Loops`) and 20 melodic loops (group `Loops`) are embedded in the

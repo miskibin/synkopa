@@ -122,12 +122,28 @@
           <h3>Cut a clip in two</h3>
           <p>For a quick cut, right-click the clip's name bar. Under <strong>Split</strong>, choose <strong>Here</strong> to cut at the position you clicked or <strong>At playhead</strong> to cut at the playhead inside the clip.</p>
           <ol>
-            <li>Choose the <strong>Slice</strong> tool in the Playlist toolbar.</li>
+            <li>Choose the <strong>Slice</strong> tool in the Playlist toolbar (the scissors), or press <kbd>C</kbd>.</li>
             <li>Click inside the clip where you want the cut, for example at bar 3.<span class="result">Two clips, one on each side of the cut.</span></li>
             <li>Switch back to the <strong>Draw</strong> tool.</li>
           </ol>
           <p>Drag up or down with the Slice tool to cut every track the line crosses at the same point. Hold <kbd>Alt</kbd> to cut off the grid.</p>
           <p>Cuts do not click. Wherever a clip starts or stops in the middle of its recording, after a cut or a trim, Synkopa fades it in or out over 4 ms while it plays. Two halves left side by side play exactly as the clip did before the cut, and a clip that starts at the very start of its file keeps its sharp attack. The 4 ms fade is not drawn on the clip and does not change its own fades: a longer fade you drag yourself replaces it.</p>
+
+          <h3 id="slip">Slide the audio inside a clip</h3>
+          <p>A trimmed clip plays only part of its file. The <strong>Slip</strong> tool changes which part, without moving the clip: its start and end stay where they are on the timeline and the audio slides underneath. Use it to bring a late snare onto the beat, to choose a different word of a vocal take for the same gap, or to fix a loop that was cut a little early.</p>
+          <ol>
+            <li>Choose the <strong>Slip</strong> tool in the Playlist toolbar (the left-right arrow), or press <kbd>S</kbd>.</li>
+            <li>Drag sideways on the clip.<span class="result">The waveform moves inside the clip as you drag; the clip's edges do not. The status line shows how far the audio has moved and where in the file the clip now starts.</span></li>
+            <li>Switch back to the <strong>Draw</strong> tool (<kbd>P</kbd>).</li>
+          </ol>
+          <ul>
+            <li><strong>Grid:</strong> the distance you slip snaps to the Playlist's <strong>Snap</strong> setting. Hold <kbd>Alt</kbd> to slip freely.</li>
+            <li><strong>Limits:</strong> the audio stops when the file's start reaches the clip's start, or its end reaches the clip's end, so a slip never leaves silence inside the clip. The status line says <em>at its start</em> or <em>at its end</em>. A clip that already shows its whole file has nothing to slip: trim an edge first.</li>
+            <li><strong>Several clips:</strong> select them first (<kbd>Ctrl</kbd> + drag a box, also with the Slip tool), then drag one. All of them slip by the same amount, each within its own file.</li>
+            <li><strong>Cancel and undo:</strong> <kbd>Esc</kbd> during the drag puts the audio back. A finished slip is one step for <kbd>Ctrl</kbd> + <kbd>Z</kbd>.</li>
+            <li><strong>Stretched and pinned clips:</strong> a stretched clip slips the same way, and its warp pins and pitch edits move with the audio. Fades stay at the clip's edges.</li>
+            <li><strong>Other clips:</strong> a pattern clip that shows only part of its pattern slips too. Automation clips do not: move their points instead.</li>
+          </ul>
 
           <h3>Fade in or out</h3>
           <p>A <dfn>fade</dfn> raises or lowers the volume gradually at the start or end of a clip.</p>

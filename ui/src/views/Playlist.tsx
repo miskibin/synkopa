@@ -8,7 +8,7 @@ import { VOL_UNITY, type Automation, type AutoPoint, type Channel, type Clip, ty
 import { boundaries, boundaryXfade, moveBoundary, setBoundaryXfade, takeEnd, toComp, toTimeline, unusedTakes, usedBeats, writeRange } from '../lib/comp';
 import * as CA from '../state/comp';
 import { compById, LANE_H, takeRow, type TakeRow } from '../state/comp';
-import { clampMove, DEFAULT_TRACK_HEIGHT, markersAtTransients, moveClips, moveWarp, newClip, newTrack, paintCells, pinWarp, placeClipCopy, removeWarp, resizeClip, resizeClips, sliceAcross, stackPatternClips, stretchClip, stretchClips, sharedSound, TOTAL, warpActive, warpDragBounds, warpedFrom } from '../lib/clipOps';
+import { clampMove, DEFAULT_TRACK_HEIGHT, markersAtTransients, MIN_CLIP_LEN, moveClips, moveWarp, newClip, newTrack, paintCells, pinWarp, placeClipCopy, removeWarp, resizeClip, resizeClips, sliceAcross, slipClips, slipRange, stackPatternClips, stretchClip, stretchClips, sharedSound, TOTAL, warpActive, warpDragBounds, warpedFrom } from '../lib/clipOps';
 import { be } from '../api/backend';
 import { clamp, fmtPos, volText } from '../lib/format';
 import { EDGE_MAGNET_PX, edgeIndex, magnetEdge, magnetMove, snapFloor, snapRes, snapRound } from '../lib/snap';
@@ -25,7 +25,7 @@ import { showInsert } from '../state/mixView';
 import { openStems } from '../state/stems';
 import { openAudioMidi } from '../state/audioMidi';
 import { dblCheck, dragCursor, edgeScroller, escCancels, fineMul, panDrag, track } from '../ui/drag';
-import { fitSpan, zoomScroll, zoomToRange } from '../lib/viewNav';
+import { fitRows, fitSpan, rowsInSpan, zoomScroll, zoomToRange } from '../lib/viewNav';
 import { barsText } from '../lib/pattern';
 import { addFrameTask, fitCanvas, fonts, shiftCanvas } from '../ui/frameLoop';
 import { drawFades, drawFollowFlash, drawGrid, drawOverlaps, type View } from './playlistDraw';
@@ -233,7 +233,7 @@ export function Playlist() {
   const cw = () => Math.max(1, Math.min(vw() - U.headW, gridW()));
   const ch = () => Math.max(1, Math.min(vh() - rowH(), gridH()));
   const editable = () => U.tool === 'draw' || U.tool === 'paint' || U.tool === 'select';
-  const toolCursor = () => ({ draw: 'crosshair', paint: 'copy', erase: 'not-allowed', mute: 'pointer', slice: 'col-resize', select: 'crosshair' })[U.tool];
+  const toolCursor = () => ({ draw: 'crosshair', paint: 'copy', erase: 'not-allowed', mute: 'pointer', slip: 'default', slice: 'col-resize', select: 'crosshair' })[U.tool];
 
   let dirtyGrid = true, dirtyFade = true, dirtyRuler = true, dirtyOv = true, lastRecV = -1, lastPhX = -1, fontEpoch = 0, themeEpoch = -1, lastDpr = 0;
   /** Where the grid canvases sit in grid coordinates (see playlistTile.ts); null = redraw all. */
@@ -637,8 +637,16 @@ export function Playlist() {
   /** The last pointer position over the playlist (Page Up / Down zoom around it). */
   let lastPtr: { x: number; y: number } | null = null;
   /** Views to go back to with a plain Ctrl+right-click (saved before a range zoom, a preset or a fit). */
-  const views: { bw: number; x: number; y: number }[] = [];
-  const pushView = () => { views.push(viewNow()); if (views.length > 32) views.shift(); };
+  const views: { bw: number; x: number; y: number; hs?: number[] }[] = [];
+  const pushView = (hs?: number[]) => { views.push({ ...viewNow(), hs }); if (views.length > 32) views.shift(); };
+  /** Lane heights (view state, no undo step, like Alt+wheel), one per track; then the scroll once they are laid out. */
+  const setLaneHeights = (hs: readonly number[], y: number) => {
+    const ts = S.project.tracks;
+    if (hs.length !== ts.length) return;
+    if (ts.some((t, i) => t.h !== hs[i])) wheelEdit('heights', tl('a.pl.trackHeights'), ts.map((t, i) => ({ op: 'putTrack', track: { ...plain(t), h: hs[i] } }) as Op));
+    // the queued view scrolls on the next frame; the lanes may be laid out one frame later still
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (!pendingView && Math.abs(scrollEl.scrollTop - y) > 0.5) { scrollEl.scrollTop = y; syncScroll(); } }));
+  };
   const setView = (bw: number, x: number, y = viewNow().y) => {
     holdFollow(); // every user zoom (pointer steps, presets, fit, zoom box) goes through here
     queueView(clamp(bw, A.BW_MIN, A.BW_MAX), x, y);
@@ -664,31 +672,47 @@ export function Playlist() {
   };
   onCleanup(() => { zoomImpl = null; });
   const [zbox, setZbox] = createSignal<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
-  /** Ctrl + right-drag: a box; on release the view zooms horizontally to it. A plain Ctrl+right-click goes back to the previous view. */
+  /**
+   * Ctrl + right-drag: a box over whole lanes (its top and bottom lock to lane boundaries, FL);
+   * on release the view shows exactly the box: the marked time across, the marked lanes down
+   * (as far as the zoom and lane-height limits go). A plain Ctrl+right-click goes back to the
+   * previous view, lane heights included.
+   */
   function zoomBoxDrag(e: PointerEvent) {
     e.preventDefault(); closeMenu();
     const p0 = pt(e);
     let moved = false;
+    const lanes = (q: { y: number }) => rowsInSpan(tops(), p0.y, q.y);
     trackEdge(ev => {
       const q = pt(ev);
-      if (!moved && Math.abs(q.x - p0.x) < 4) return;
+      if (!moved && Math.hypot(q.x - p0.x, q.y - p0.y) < 4) return;
       moved = true;
-      setZbox({ x0: p0.x, y0: p0.y, x1: q.x, y1: q.y });
+      const r = lanes(q), t = tops();
+      setZbox({ x0: p0.x, y0: r ? t[r[0]] : p0.y, x1: q.x, y1: r ? t[r[1] + 1] : q.y });
     }, ev => {
       setZbox(null);
       if (!moved) {
         const v = views.pop();
         if (!v) { say(tl('a.pl.zoomNoBack')); return; }
         setView(v.bw, v.x, v.y);
+        if (v.hs) setLaneHeights(v.hs, v.y);
         say(tl('a.pl.zoomBack'));
         return;
       }
       const q = pt(ev), a = clamp(Math.min(p0.beat, q.beat), 0, TOTAL), b = clamp(Math.max(p0.beat, q.beat), 0, TOTAL);
-      if (b - a < 1e-6) return;
-      pushView();
-      const z = zoomToRange(a, b, viewW(), A.BW_MIN, A.BW_MAX);
-      setView(z.k, z.scroll);
-      say(tl('a.pl.zoomRange', { a: fmtPos(a, sigShown()), b: fmtPos(b, sigShown()) }));
+      const r = lanes(q), ts = S.project.tracks, wide = Math.abs(q.x - p0.x) >= 4;
+      if (!wide && !r) return;
+      const hs0 = ts.map(t => t.h);
+      pushView(hs0);
+      // a box drawn straight down marks lanes only: the time zoom stays
+      const v = viewNow(), z = wide ? zoomToRange(a, b, viewW(), A.BW_MIN, A.BW_MAX) : { k: v.bw, scroll: v.x };
+      if (!r) { setView(z.k, z.scroll); }
+      else {
+        const rs = rows(), fit = fitRows(hs0, ts.map((_, i) => (rs[i]?.comp.takes.length ?? 0) * LANE_H), r[0], r[1], Math.max(1, scrollEl.clientHeight - rowH()), LANE_H_MIN, LANE_H_MAX);
+        setView(z.k, z.scroll, fit.scroll);
+        setLaneHeights(fit.heights, fit.scroll);
+      }
+      say(wide ? tl('a.pl.zoomRange', { a: fmtPos(a, sigShown()), b: fmtPos(b, sigShown()) }) : tl('a.pl.zoomLanes', { n: r![1] - r![0] + 1 }));
     }, 'zoom-in');
   }
 
@@ -811,7 +835,9 @@ export function Playlist() {
     // the first time the pointer is on a clip: where its menu is and where a right-click deletes
     if (h0 && !clipHinted && editable() && !envAt(h0.c, p.x, p.y)) { clipHinted = true; say(tl('a.pl.clipRmbHint')); }
     let cur = toolCursor();
-    if (h) {
+    // Slip: the arrows over a clip whose content can slide, a refusal over one that cannot
+    if (h && U.tool === 'slip') cur = canSlip(h.c) ? 'ew-resize' : 'not-allowed';
+    else if (h) {
       if (h.edge === 'menu') cur = 'pointer';
       else if (h.edge === 'fi' || h.edge === 'fo' || h.edge === 'cb') cur = 'col-resize';
       else if (h.edge) cur = editable() ? 'ew-resize' : toolCursor();
@@ -860,6 +886,7 @@ export function Playlist() {
     if (tool === 'mute') return muteDrag(id);
     if (tool === 'slice') return sliceDrag(e, p, id);
     if (modK || (tool === 'select' && id == null)) return marqueeDrag(e, p, id);
+    if (tool === 'slip') { if (h) slipDrag(e, h.c); else setU('sel', []); return; }
     if (h) {
       const clip = h.c;
       if (clip.kind !== 'comp') setU('cur', { kind: clip.kind, ref: clip.ref, clipId: clip.id });
@@ -964,8 +991,8 @@ export function Playlist() {
     // what a clip shows: its audio, its comp, its pattern (a pattern clip stops at the pattern's end, #245)
     const patLen = (c: Clip) => S.project.patterns.find(x => x.id === c.ref)?.len ?? Infinity;
     const srcLenOf = (c: Clip) => (c.kind === 'audio' || c.kind === 'comp' ? clipSrcLen(c) : c.kind === 'pat' ? patLen(c) : Infinity);
-    // the shortest a trim leaves a clip: one grid unit; with Alt (off the grid) a 64th, whatever the zoom
-    const minOf = (alt: boolean) => (alt ? 1 / 16 : Math.max(1 / 16, snapRes(U.snap, U.bw) || 1 / 16));
+    // the shortest a trim leaves a clip: one grid unit; with Alt (off the grid) a 128th, whatever the zoom
+    const minOf = (alt: boolean) => (alt ? MIN_CLIP_LEN : Math.max(MIN_CLIP_LEN, snapRes(U.snap, U.bw) || MIN_CLIP_LEN));
     // the edge of a selected clip trims the whole selection by the same amount (FL / Ableton)
     const others = U.sel.includes(o.id) ? S.project.clips.filter(c => c.id !== o.id && U.sel.includes(c.id)).map(plain) : [];
     // the edge sticks to the edges of the clips that do not change, on its track
@@ -996,13 +1023,61 @@ export function Playlist() {
     }, () => g.end(), 'ew-resize', { x: true });
   }
 
+  /** What clip `c` shows, in beats: its audio as it plays (stretched), its comp, its pattern; Infinity for automation. */
+  const contentLen = (c: Clip) => (c.kind === 'audio' || c.kind === 'comp' ? clipSrcLen(c) : c.kind === 'pat' ? (S.project.patterns.find(x => x.id === c.ref)?.len ?? Infinity) : Infinity);
+  /** Whether the Slip tool has anything to slide in `c`: content longer than the clip shows. */
+  const canSlip = (c: Clip) => { const r = slipRange(c, contentLen(c)); return !!r && r[1] - r[0] > 1e-9; };
+  /**
+   * Slip (FL's Slip tool, S): a horizontal drag on a clip slides what it plays inside its
+   * edges. Start and length stay; the offset follows the pointer, on the Playlist's snap (the
+   * distance snaps, as in a move; Alt = free), and stops where the clip's content starts or
+   * ends. A selected clip slips the whole selection, each clip within its own content. One
+   * undo step; Esc puts everything back.
+   */
+  function slipDrag(e: PointerEvent, clip: Clip) {
+    if (clip.kind !== 'comp') setU('cur', { kind: clip.kind, ref: clip.ref, clipId: clip.id });
+    const ids = U.sel.includes(clip.id) ? [...U.sel] : [clip.id];
+    setU('sel', ids);
+    const lead = plain(clip), range = slipRange(lead, contentLen(lead));
+    if (!range) { say(tl('a.pl.slipNot')); return; }
+    if (range[1] - range[0] <= 1e-9) { say(tl('a.pl.slipWhole', { name: srcOf(lead)?.name ?? '' })); return; }
+    const idSet = new Set(ids);
+    // the lead first: its offset is what the status line reads
+    const orig = [lead, ...S.project.clips.filter(c => c.id !== lead.id && idSet.has(c.id)).map(plain).filter(canSlip)];
+    const g = new Gesture(tl('a.pl.slipClips'));
+    const sx = e.clientX, gx0 = sx - gridLeft();
+    let moved = false, cancelled = false, last = orig.map(c => c.offset).join('|');
+    const esc = escCancels(() => moved && !cancelled, () => {
+      cancelled = true;
+      g.update([{ op: 'putClips', clips: orig }]);
+      g.end();
+      dragCursor(null);
+      say(tl('a.pl.slipCancel'));
+    });
+    track(ev => {
+      if (cancelled || (!moved && Math.abs(ev.clientX - sx) < 3)) return;
+      moved = true;
+      const d = snapAt((ev.clientX - gridLeft() - gx0) / U.bw, ev.altKey);
+      const all = slipClips(orig, d, contentLen), key = all.map(c => c.offset).join('|');
+      const nc = all[0], done = lead.offset - nc.offset;
+      // the pointer went past where the content starts or ends: say why it stops
+      const held = Math.abs(done - d) > 1e-9;
+      const text = tl('a.pl.slipBy', { name: srcOf(lead)?.name ?? '', d: (done > 0 ? '+' : done < 0 ? '−' : '') + Math.abs(done).toFixed(3), off: nc.offset.toFixed(3) })
+        + (held ? ' · ' + tl(nc.offset <= range[0] + 1e-9 ? 'a.pl.slipAtStart' : 'a.pl.slipAtEnd') : '');
+      if (key === last) { if (held) say(text); return; }
+      last = key;
+      g.update([{ op: 'putClips', clips: all }]);
+      say(text);
+    }, () => { esc.off(); if (!cancelled) g.end(); }, 'ew-resize');
+  }
+
   /** Stretch mode: the edge of an audio clip makes it play longer or shorter (the selected audio
    *  clips by the same factor); the other edge stays. */
   function stretchDrag(e: PointerEvent, clip: Clip, edge: 'l' | 'r') {
     const g = new Gesture(tl('a.pl.stretchClip'));
     const o = plain(clip), sx = e.clientX, gx0 = sx - gridLeft();
-    // the shortest a trim leaves a clip: one grid unit; with Alt (off the grid) a 64th, whatever the zoom
-    const minOf = (alt: boolean) => (alt ? 1 / 16 : Math.max(1 / 16, snapRes(U.snap, U.bw) || 1 / 16));
+    // the shortest a trim leaves a clip: one grid unit; with Alt (off the grid) a 128th, whatever the zoom
+    const minOf = (alt: boolean) => (alt ? MIN_CLIP_LEN : Math.max(MIN_CLIP_LEN, snapRes(U.snap, U.bw) || MIN_CLIP_LEN));
     const others = U.sel.includes(o.id) ? S.project.clips.filter(c => c.id !== o.id && c.kind === 'audio' && U.sel.includes(c.id)).map(plain) : [];
     const durOf = (c: Clip) => S.project.sources.find(s => s.id === c.ref)?.dur ?? 0;
     let last = '', moved = false;

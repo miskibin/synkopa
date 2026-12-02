@@ -193,6 +193,112 @@ test.describe('Playlist', () => {
     await pollEngine(app, s => s.project.clips.some(c => c.id === victim.id)).toBe(false);
   });
 
+  test('Slip tool (S): a drag slides the audio inside the clip, stops at its ends, Esc cancels, one undo step', async ({ app }) => {
+    const T = 6;
+    const ids = await app.evaluate(track => {
+      const mock = (window as unknown as { __waveMock: { importAudio(a: { paths: string[]; track: number; beat: number }): Promise<{ clipIds: number[] }> } }).__waveMock;
+      return mock.importAudio({ paths: ['Drum Loop.wav'], track, beat: 4 });
+    }, T);
+    const id = ids.clipIds[0];
+    const clip = () => engine(app).then(s => s.project.clips.find(c => c.id === id)!);
+    const shape = () => clip().then(c => ({ start: c.start, len: c.len, offset: c.offset }));
+    await expect.poll(shape).toEqual({ start: 4, len: 16, offset: 0 });
+    // the whole sample shows: nothing to slip yet
+    await app.keyboard.press('s');
+    await expect(app.getByRole('radio', { name: /^Slip \(S\)/ })).toHaveAttribute('aria-checked', 'true');
+    const body = async (beat: number) => { const p = await at(app, T, beat); return { x: p.x, y: p.y + 10 }; };
+    await drag(app, await body(10), await body(12));
+    await expect(app.getByText(/Nothing to slip/)).toBeVisible();
+    expect(await shape()).toEqual({ start: 4, len: 16, offset: 0 });
+
+    // trim it to beats 8–16 of the timeline (4 beats into the sample) with the Draw tool
+    await app.keyboard.press('p');
+    const end = await body(20), to = await body(16);
+    await drag(app, { x: end.x - 3, y: end.y }, { x: to.x - 3, y: to.y });
+    await expect.poll(async () => (await clip()).len).toBe(12);
+    const st = await body(4), st2 = await body(8);
+    await drag(app, { x: st.x + 3, y: st.y }, { x: st2.x + 3, y: st2.y });
+    await expect.poll(shape).toEqual({ start: 8, len: 8, offset: 4 });
+
+    // slip two beats later: the clip stays, the offset takes the move
+    await app.keyboard.press('s');
+    await drag(app, await body(12), await body(14));
+    await expect.poll(shape).toEqual({ start: 8, len: 8, offset: 2 });
+    await expect.poll(async () => (await engine(app)).undoLabel).toBe('Slip clips');
+
+    // dragged far past the sample's start and end: held there
+    await drag(app, await body(12), await body(40));
+    await expect.poll(shape).toEqual({ start: 8, len: 8, offset: 0 });
+    const from = await body(12), far = await body(-20);
+    await app.mouse.move(from.x, from.y);
+    await app.mouse.down();
+    await app.mouse.move(Math.max(0, far.x), far.y, { steps: 8 });
+    await expect(app.getByText(/at its end/)).toBeVisible();
+    await expect.poll(shape).toEqual({ start: 8, len: 8, offset: 8 });
+    // Esc mid-drag puts the audio back; the release then changes nothing
+    await app.keyboard.press('Escape');
+    await expect(app.getByText('Slip cancelled')).toBeVisible();
+    await app.mouse.up();
+    await expect.poll(shape).toEqual({ start: 8, len: 8, offset: 0 });
+
+    // each slip is one undo step
+    await app.keyboard.press(`${MOD}+z`);
+    await expect.poll(shape).toEqual({ start: 8, len: 8, offset: 2 });
+    await app.keyboard.press(`${MOD}+z`);
+    await expect.poll(shape).toEqual({ start: 8, len: 8, offset: 4 });
+
+    // Alt slips off the grid, on the fine free grid (1/256 beat)
+    await app.keyboard.down('Alt');
+    const mid = await body(12);
+    await drag(app, mid, { x: mid.x - 5, y: mid.y });
+    await app.keyboard.up('Alt');
+    await expect.poll(async () => (await clip()).offset).not.toBe(4);
+    const off = (await clip()).offset;
+    expect(off).toBeGreaterThan(4);
+    expect(off).toBeLessThan(4.5);
+    expect((off * 256) % 1).toBe(0);
+    expect((off * 8) % 1).not.toBe(0);
+  });
+
+  test('Ctrl+right-drag zoom box: locks to whole lanes, the view shows exactly the box, Ctrl+right-click goes back', async ({ app }) => {
+    const view = () => app.evaluate(() => {
+      const sc = document.querySelector('.plscroll')!, grid = document.querySelector<HTMLElement>('.gridArea')!;
+      const head = document.querySelector('.lanesCol')!.getBoundingClientRect().width, ruler = document.querySelector('.rulerRow')!.getBoundingClientRect().height;
+      return { x: sc.scrollLeft, y: sc.scrollTop, w: sc.clientWidth - head, h: sc.clientHeight - ruler, gridW: grid.getBoundingClientRect().width };
+    });
+    const heights = () => engine(app).then(s => s.project.tracks.map(t => t.h));
+    const v0 = await view(), h0 = await heights();
+    const bw0 = 22, total = v0.gridW / bw0;
+    // from the middle of lane 2 at beat 8 to the middle of lane 4 at beat 20
+    const a = await at(app, 1, 8), b = await at(app, 3, 20);
+    await app.keyboard.down('Control');
+    await app.mouse.move(a.x, a.y);
+    await app.mouse.down({ button: 'right' });
+    await app.mouse.move(b.x, b.y, { steps: 8 });
+    // the box's top and bottom sit on lane boundaries while it is drawn
+    const grid = (await app.locator('.gridArea').boundingBox())!, box = (await app.locator('.zoombox').boundingBox())!;
+    expect(box.y - grid.y).toBeCloseTo(h0[0], 0);
+    expect(box.y + box.height - grid.y).toBeCloseTo(h0[0] + h0[1] + h0[2] + h0[3], 0);
+    await app.mouse.up({ button: 'right' });
+    await app.keyboard.up('Control');
+
+    // the marked time fills the view across, the marked lanes fill it down
+    await expect.poll(async () => { const v = await view(); return Math.round(v.x / (v.gridW / total) * 1000) / 1000; }).toBe(8);
+    const v1 = await view(), bw1 = v1.gridW / total;
+    expect((v1.x + v1.w) / bw1).toBeCloseTo(20, 6);
+    await expect.poll(async () => { const h = await heights(); return h[1] + h[2] + h[3]; }).toBe(v1.h);
+    await expect.poll(async () => (await view()).y).toBe((await heights())[0]);
+    // lane heights are view state: no undo step
+    expect((await engine(app)).undoLabel ?? null).toBeNull();
+
+    // a plain Ctrl+right-click goes back: zoom, scroll and lane heights
+    await app.keyboard.down('Control');
+    await app.mouse.click(a.x, a.y, { button: 'right' });
+    await app.keyboard.up('Control');
+    await expect.poll(async () => { const v = await view(); return [v.x, v.y, Math.round(v.gridW / total)]; }).toEqual([v0.x, v0.y, bw0]);
+    await expect.poll(heights).toEqual(h0);
+  });
+
   test('dragging a lane header reorders the lanes with their clips; Esc cancels; undo restores', async ({ app }) => {
     const names = () => engine(app).then(s => s.project.tracks.map(t => t.name));
     const start = await names();
