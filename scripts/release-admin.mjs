@@ -63,6 +63,20 @@ const REPO =process.env.GITHUB_REPOSITORY || 'miskibin/synkopa';
 const TOKEN = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
 
 async function api(path, init = {}) {
+  // a network failure ("fetch failed": typically a keep-alive connection that went stale while
+  // a long `gh release upload` blocked this process) is retried; an HTTP error answer is not
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await apiOnce(path, init);
+    } catch (e) {
+      if (!(e instanceof TypeError) || attempt >= 4) throw e;
+      console.log(`${init.method ?? 'GET'} ${path}: ${e.message}, retrying (${attempt})`);
+      await new Promise(r => setTimeout(r, 2000 * attempt));
+    }
+  }
+}
+
+async function apiOnce(path, init) {
   const res = await fetch(`https://api.github.com/repos/${REPO}${path}`, {
     ...init,
     headers: {
