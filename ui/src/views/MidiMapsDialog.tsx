@@ -95,7 +95,7 @@ export function MidiMapsDialog() {
     <NumField label={t(which === 'min' ? 'd.mm.min' : 'd.mm.max')} width={62} title={t('d.mm.rangeTip')}
       value={() => pending() ?? Math.round(m[which] * 127)}
       text={v => String(Math.round(v))}
-      parse={s => (/^\d{1,3}$/.test(s.trim()) ? Number(s.trim()) : null)}
+      parse={s => { const t = s.trim(); return /^\d{1,3}$/.test(t) && Number(t) <= 127 ? Number(t) : null; }}
       drag={(v, d) => Math.max(0, Math.min(127, Math.round(v + d / 2)))}
       apply={(v, mode) => {
         const cc = Math.max(0, Math.min(127, Math.round(v)));

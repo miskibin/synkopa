@@ -182,7 +182,9 @@ describe('MIDI mappings manager', () => {
     };
     for (const bad of ['200', '12oops', '-0.5']) {
       await type(bad);
+      await tick(); // the queued edit (had any landed) settles before the check
       expect((await mock.getState()).revision).toBe(rev);
+      expect(((await mock.getState()).project.ccMaps ?? [])[0]?.min ?? 0).toBe(0);
       expect(screen.queryByRole('textbox')).toBeNull();
     }
   });
