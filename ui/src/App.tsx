@@ -51,7 +51,7 @@ import { PluginCrash } from './views/PluginCrash';
 import { MidiImport } from './views/MidiImport';
 import { FxPickerHost, openFxPicker } from './views/FxPicker';
 import { FxChainsHost } from './views/FxChains';
-import { ChannelRack } from './views/ChannelRack';
+import { ChannelRack, rackKeys } from './views/ChannelRack';
 import { PianoRoll } from './views/PianoRoll';
 import { renameCurrent } from './views/patternShared';
 import { NotebookHost } from './views/Notebook';
@@ -185,6 +185,13 @@ function onKey(e: KeyboardEvent) {
   if (e.altKey && !m && !e.shiftKey && (e.code === 'NumpadDivide' || e.code === 'NumpadMultiply' || (!patWinFocused() && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')))) {
     e.preventDefault();
     return MK.jump(e.code === 'NumpadMultiply' || e.key === 'ArrowRight' ? 1 : -1);
+  }
+  // FL: Alt+↑ / ↓ move the selected channel in the Channel Rack. The rack handles them itself while
+  // it has the keyboard; here they reach it from anywhere else it is on screen (after a press in
+  // the playlist or a channel's settings), except the Piano roll, which owns its arrows.
+  if (e.altKey && !m && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && rackKeys.move && !U.mixView && !patWinFocused()) {
+    e.preventDefault();
+    return rackKeys.move(e.key === 'ArrowUp' ? -1 : 1);
   }
   if (e.key === 'F1') { e.preventDefault(); if (!e.repeat) void askChatGPT(); return; }
   if (e.key === 'F8') { e.preventDefault(); return e.altKey ? setU('pickOpen', !U.pickOpen) : toggleNotebook(); }

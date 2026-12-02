@@ -1810,6 +1810,13 @@ impl Rt {
         self.preroll
     }
 
+    /// Tests: the pre-roll's cost estimate as one very slow block would leave it
+    /// (seconds per frame).
+    #[doc(hidden)]
+    pub fn set_pre_roll_cost(&mut self, secs_per_frame: f64) {
+        self.pre_cost = secs_per_frame;
+    }
+
     /// Starts the pre-roll at a transport jump. Not while recording: a take's alignment
     /// assumes the delayed start (`RecBuf::skip` drops the playback latency).
     /// Moves every automated target to its value at the playhead at once (no glide from the
@@ -1923,6 +1930,7 @@ impl Rt {
             return;
         }
         self.preroll = self.graph.click.buf.len();
+        self.pre_cost = 0.0; // every pre-roll measures afresh: an old estimate must not hold this one back
         if self.last.0.abs() > 1e-6 || self.last.1.abs() > 1e-6 {
             // sound was coming out: ramp it away and fade the new music in
             self.dc = self.last;
@@ -2643,6 +2651,7 @@ impl Rt {
         let period = n as f32 / self.sr;
         let pre = self.pre_roll(t0, n, period as f64);
         let mut pos = 0;
+        let own = Instant::now();
         while pos < n {
             let m = (n - pos).min(self.max_block);
             let inp = input.map(|(l, r)| (&l[pos.min(l.len())..(pos + m).min(l.len())], &r[pos.min(r.len())..(pos + m).min(r.len())]));
@@ -2650,6 +2659,15 @@ impl Rt {
             self.block(pos, m, out_l, out_r, inp, mute, false);
             self.preroll -= mute;
             pos += m;
+        }
+        // The pre-roll's cost estimate follows what this callback's own frames cost: one slow
+        // block (a preempted thread, a cold cache, the small measuring block) raises it for a
+        // few callbacks, not for good — held at its peak it would stop the pre-roll, and every
+        // start after it would be silent for the whole playback latency.
+        if self.preroll == 0 {
+            self.pre_cost = 0.0;
+        } else if self.pre_cost > 0.0 && n > 0 {
+            self.pre_cost = (own.elapsed().as_secs_f64() / n as f64).max(self.pre_cost * 0.5);
         }
         // nothing is dispatched until the next callback: the workers park instead of spinning
         if let Some(p) = self.pool.as_ref() {
