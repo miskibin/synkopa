@@ -136,7 +136,8 @@ describe('one window for a sample, from the Playlist or the Channel Rack', () =>
     await syncEngine(mock, store, edit); settle();
     fireEvent.click(btn()); settle();
     await syncEngine(mock, store, edit);
-    expect(audioClip().polarity).toBe(false);
+    // off is the default: the field is gone, as the engine writes it
+    expect(audioClip().polarity ?? false).toBe(false);
     A.closeEditor(); settle();
   });
 
