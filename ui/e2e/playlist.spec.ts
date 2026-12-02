@@ -23,7 +23,7 @@ test.describe('Playlist', () => {
     await pollEngine(app, s => s.project.clips.filter(c => c.kind === 'auto').length).toBe(1);
     const { project } = await engine(app);
     const clip = project.clips.find(c => c.kind === 'auto')!;
-    const pointsOf = async () => (await engine(app)).project.automations.find(a => a.id === clip.ref)!.points.length;
+    const pointsOf = async () => (await engine(app)).project.automations!.find(a => a.id === clip.ref)!.points.length;
     const n0 = await pointsOf();
     const h = project.tracks[clip.track].h;
     // below the clip's header band, away from the points (at its edges) and the bend dots (mid-segment)

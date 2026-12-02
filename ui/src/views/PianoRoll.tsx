@@ -273,14 +273,14 @@ function Roll(props: { z: number; docked?: boolean }) {
   };
   let rafMain = 0, rafVel = 0;
   effect(() => {
-    data(); sel(); hoverKey(); marq(); zbox(); shownKey(); rollSnap(); void fonts.epoch; size(); view(); typingHeld(); ch(); pt().len; barOf(pt()); stampGhost();
+    data(); sel(); hoverKey(); marq(); zbox(); shownKey(); rollSnap(); themeVersion(); void fonts.epoch; size(); view(); typingHeld(); ch(); pt().len; barOf(pt()); stampGhost();
     if (U.mixView) return; // repainted on the way back from the Mix view
     if (!rafMain) rafMain = requestAnimationFrame(() => { rafMain = 0; untrack(drawMain); });
   });
   // the ghost belongs to the stamp tool: gone the moment another tool is picked
   effect(() => { if (rollTool() !== 'stamp') setStampGhost(null); });
   effect(() => {
-    data(); sel(); lane(); laneSize(); view(); size(); ch(); pt().len;
+    data(); sel(); lane(); laneSize(); view(); size(); ch(); pt().len; themeVersion();
     if (U.mixView) return;
     if (!rafVel) rafVel = requestAnimationFrame(() => { rafVel = 0; untrack(drawVel); });
   });

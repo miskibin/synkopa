@@ -385,22 +385,18 @@ function rollBg(g: CanvasRenderingContext2D, W: number, H: number, G: RollGeo, r
   for (let k = k0; k <= k1; k++) {
     const y = rollY(G, k), b = isBlack(k), kw = b ? G.kw * 0.62 : G.kw - 1;
     const inKey = keyed && inScale(k, root, mask), isRoot = keyed && (((k - root) % 12) + 12) % 12 === 0;
-    // a key out of the song's key is dimmed into the panel; one in it gets a blue edge (the
-    // root a full one, and a tint), so the scale's shape is on the keyboard at any row height
-    if (scaled && !inKey) g.globalAlpha = b ? 0.6 : 0.66;
+    // the keyboard stays a plain piano (the grid rows already show the song's key): only the root is
+    // tinted and the key's notes are lettered, so it never reads as a second, busier pattern
     g.fillStyle = b ? T.keyB : T.keyW;
     g.fillRect(0, y + 0.5, kw, G.rowH - 1);
-    g.globalAlpha = 1;
-    if (isRoot) { g.fillStyle = rgba(T.blue, b ? 0.5 : 0.28); g.fillRect(0, y + 0.5, kw, G.rowH - 1); }
-    if (scaled && inKey && G.rowH >= 5) { g.fillStyle = isRoot ? T.blue : rgba(T.blue, 0.75); g.fillRect(kw - 3, y + 1.5, 2, G.rowH - 3); }
-    const tx = (b ? G.kw * 0.62 : G.kw) - (scaled ? 6 : 4);
+    if (isRoot) { g.fillStyle = rgba(T.blue, b ? 0.35 : 0.18); g.fillRect(0, y + 0.5, kw, G.rowH - 1); }
     if (k % 12 === 0 && G.rowH >= 9) {
       g.fillStyle = T.keyWText; g.font = MONO9; g.textBaseline = 'middle'; g.textAlign = 'right';
-      g.fillText(noteName(k), G.kw - (scaled && inKey ? 6 : 4), y + G.rowH / 2 + 0.5);
+      g.fillText(noteName(k), G.kw - 4, y + G.rowH / 2 + 0.5);
     } else if (G.rowH >= 11 && keyed && inKey) {
       // the other notes of the song's key, by letter only (the octave is on the C): where the scale is on the keyboard
-      g.fillStyle = b ? rgba(T.keyBText, 0.55) : rgba(T.keyWText, 0.5); g.font = MONO8; g.textBaseline = 'middle'; g.textAlign = 'right';
-      g.fillText(noteName(k).replace(/-?\d+$/, ''), tx, y + G.rowH / 2 + 0.5);
+      g.fillStyle = b ? rgba(T.keyBText, 0.8) : rgba(T.keyWText, 0.75); g.font = MONO8; g.textBaseline = 'middle'; g.textAlign = 'right';
+      g.fillText(noteName(k).replace(/-?\d+$/, ''), (b ? G.kw * 0.62 : G.kw) - 4, y + G.rowH / 2 + 0.5);
     }
   }
   g.fillStyle = T.line2; g.fillRect(G.kw - 1, 0, 1, H);
