@@ -294,6 +294,11 @@ type Item = { id: string; size?: KnobSize; ends?: [string, string] | ((fx: Fx) =
 /** Titles, labels and ends: keys starting with `c.` (see `L`). `adv`: shown only after the window's "Advanced" toggle (keeps the first view simple). */
 type Section = { title: string; items: Item[]; adv?: boolean };
 const [advOpen, setAdvOpen] = createSignal<Record<number, boolean>>({});
+/** Locate (#416): a parameter under a collapsed Advanced section is not mounted, so the pulse
+ *  would expire unseen — expand this effect's sections before ringing its knob. */
+export const expandFxSections = (fxId: Id) => setAdvOpen(m => ({ ...m, [fxId]: true }));
+/** Whether the effect's Advanced sections are expanded (test/locate). */
+export const isFxAdvanced = (fxId: Id) => !!advOpen()[fxId];
 const LAYOUT: Partial<Record<FxKind, Section[]>> = {
   comp: [
     { title: 'c.fx.sec.compression', items: [{ id: 'thr', size: 'lg' }, { id: 'ratio', size: 'lg' }] },

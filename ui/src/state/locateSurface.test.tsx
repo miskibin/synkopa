@@ -100,4 +100,54 @@ describe('the pulse on a mixer strip', () => {
     expect(strip(id)?.querySelector('.pandial.wdial')!.classList.contains('loc-pulse')).toBe(false);
     expect(strip(id)?.querySelector('.fader')!.classList.contains('loc-pulse')).toBe(false);
   });
+
+  it('another project replacing this one drops the rendered ring at once, not after the timer', async () => {
+    const id = store.S.project.inserts[1].id;
+    const { MixDockPane } = await import('../views/Mixer');
+    render(() => <MixDockPane />);
+    settle();
+    pulseLocate({ kind: 'insertVol', id });
+    settle();
+    expect(strip(id)?.querySelector('.fader')!.classList.contains('loc-pulse')).toBe(true);
+    await mock.projectNew(true); // the replacement lands through `install`
+    edit.install(await mock.getState());
+    settle();
+    // the class binding re-evaluates because the request was CLEARED (the signal moved) —
+    // not merely because `locateMatches` would now answer false
+    expect(strip(id)?.querySelector('.fader')!.classList.contains('loc-pulse')).toBe(false);
+  });
+});
+
+describe('the locate openers\u2019 panel state', () => {
+  it('expands an effect\u2019s Advanced sections (a collapsed section\u2019s knob is not mounted)', async () => {
+    const { expandFxSections, isFxAdvanced } = await import('../views/FxWindow');
+    // 902/903: untouched by the opener tests above (902 = the sketch EQ, 903 = its comp)
+    expandFxSections(902);
+    expect(isFxAdvanced(902)).toBe(true);
+    expect(isFxAdvanced(903)).toBe(false); // per effect, not global
+  });
+
+  it('points the synth panel at the tab that holds the parameter; strip params stay put', async () => {
+    const { showSynthParam, synthTab } = await import('../views/SynthPanel');
+    showSynthParam('flt_cutoff');
+    expect(synthTab()).toBe('osc');
+    showSynthParam('m3_amt');
+    expect(synthTab()).toBe('mod');
+    showSynthParam('fx_reverb');
+    expect(synthTab()).toBe('fx');
+    showSynthParam('l2_rate');
+    expect(synthTab()).toBe('mod');
+    showSynthParam('o2_fine');
+    expect(synthTab()).toBe('osc');
+    showSynthParam('v_glide'); // the always-visible strip: the tab stays as it is
+    expect(synthTab()).toBe('osc');
+    showSynthParam('smp_level'); // a hybrid's layer lives on the strip, not in a tab
+    expect(synthTab()).toBe('osc');
+  });
+
+  it('the keys opener lands on the face, never the library', async () => {
+    const { showKeysFace, keysView } = await import('../views/KeysPanel');
+    showKeysFace();
+    expect(keysView()).toBe('face');
+  });
 });

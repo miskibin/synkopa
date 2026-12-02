@@ -260,12 +260,14 @@ describe('NumField', () => {
     (screen.getByRole('textbox') as HTMLInputElement).value = '9';
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
     expect(apply).toHaveBeenLastCalledWith(9, 'set');
+    expect(document.activeElement).toBe(el); // the keyboard edit ends back on the field, not on <body>
     el.focus();
     fireEvent.keyDown(el, { key: ' ' });
     const again = screen.getByRole('textbox');
     (again as HTMLInputElement).value = '3';
     fireEvent.keyDown(again, { key: 'Escape' });
     expect(apply).toHaveBeenCalledTimes(1); // the Escape cancelled
+    expect(document.activeElement).toBe(el); // a cancelled edit leaves the field focused too
   });
 
   it('disabled: shows a dash and ignores drags and the wheel', () => {

@@ -42,6 +42,27 @@ const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8];
 const C_OSC = '#a78bfa', C_FLT = '#f59e0b', C_ENV = '#34d399', C_LFO = '#60a5fa', C_FX = '#f472b6', C_SMP = '#5fb8a8';
 type Tab = 'osc' | 'mod' | 'fx';
 const [lastTab, setLastTab] = createSignal<Tab>('osc');
+const [browsing, setBrowsing] = createSignal(false);
+
+/** Which tab holds a parameter (the mappings list's Locate needs the knob mounted before it
+ *  can ring): the always-visible strip — voice, glide, output, the macros, a hybrid's sample
+ *  layer — owns no tab, so its params return null and the tab stays as it is. */
+function tabFor(param: string): Tab | null {
+  if (/^mod_/.test(param) || /^l\d+_(rate|rise|wave|sync)$/.test(param) || /^m\d+_/.test(param)) return 'mod';
+  if (/^fx_(drive|chorus|cmode|delay|dfb|dtime|reverb|rsize)$/.test(param)) return 'fx';
+  if (/^(o\d+_|sub_|noise_|flt_|uni_|an_|amp_)/.test(param)) return 'osc';
+  return null;
+}
+
+/** Locate (#416): the tabs mount only their own controls and the preset browser covers the
+ *  tabs — point the panel at the tab that holds `param` and close the browser. */
+export function showSynthParam(param: string): void {
+  setBrowsing(false);
+  const tab = tabFor(param);
+  if (tab) setLastTab(tab);
+}
+/** The shown tab (test/locate: the opener must land on the tab that holds the parameter). */
+export const synthTab = lastTab;
 
 /** `side`: the channel's own knobs (level, pan, root), drawn in the synth's knob strip. */
 export function SynthPanel(props: { c: Channel; side?: JSX.Element }) {
@@ -80,7 +101,6 @@ function Panel(props: { cat: SynthCatalog; c: Channel; side?: JSX.Element }) {
     const i = list().findIndex(p => p.name === presetName());
     load(list()[(i + d + list().length) % list().length].name);
   };
-  const [browsing, setBrowsing] = createSignal(false);
   let latestPreview = 0;
   let previews = Promise.resolve();
   onCleanup(() => { latestPreview++; });

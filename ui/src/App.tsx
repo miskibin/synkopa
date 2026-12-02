@@ -129,8 +129,13 @@ function onKey(e: KeyboardEvent) {
   // a modal dialog has the keyboard: Tab, Esc and its own keys are its business (ui/modal.ts)
   if (modalOwnsKey(e)) return;
   // Live's Mapping Browser homage (Ctrl+Alt+M): every CC binding of the project in one
-  // dialog — before the typing guard, so it opens while a text field has focus too
-  if ((e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey && e.code === 'KeyM') { e.preventDefault(); return setU('midiMaps', !U.midiMaps); }
+  // dialog — before the typing guard, so it opens while a text field has focus too. A held
+  // key repeats: the combo stays swallowed, but the dialog toggles once per press.
+  if ((e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey && e.code === 'KeyM') {
+    e.preventDefault();
+    if (e.repeat) return;
+    return setU('midiMaps', !U.midiMaps);
+  }
   if (typingIn(e.target as HTMLElement)) return;
   const k = e.key.toLowerCase(), m = e.ctrlKey || e.metaKey;
   if (e.code === 'Space') {

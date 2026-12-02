@@ -45,6 +45,12 @@ export function instDesc(i: Pick<KeysInstrument, 'id' | 'description'>) {
 type Filter = KeysCategory | 'all';
 /** The library's filter, kept while the window closes and opens again. */
 const [filter, setFilter] = createSignal<Filter>('all');
+/** The instrument's face, or the library (it stays open while you click through instruments). */
+const [view, setView] = createSignal<'face' | 'lib'>('face');
+/** Locate (#416): the knobs live on the face — the library covers them. */
+export const showKeysFace = () => setView('face');
+/** The shown view (test/locate: the opener must land on the face). */
+export const keysView = view;
 
 export function KeysPanel(props: { c: KeysChannel }) {
   const live = () => (chanById(props.c.id) as KeysChannel | undefined) ?? props.c;
@@ -55,8 +61,6 @@ export function KeysPanel(props: { c: KeysChannel }) {
   /** A kit download's failure, kept apart from `err`: a successful status fetch (which clears
    *  `err`) must not dismiss a download that still needs its Retry. */
   const [dlErr, setDlErr] = createSignal<string | null>(null);
-  /** The instrument's face, or the library (it stays open while you click through instruments). */
-  const [view, setView] = createSignal<'face' | 'lib'>('face');
   // a successful status fetch clears a stale error (a Retry that lands must dismiss the banner)
   const refresh = () => void be().keysStatus().then(s => { setErr(null); setSt(s); }).catch(e => setErr(String(e)));
   const setKit = (kit: string, p: number | null) => setDl(d => {

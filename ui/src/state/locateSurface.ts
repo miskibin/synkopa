@@ -10,6 +10,9 @@ import { openRack } from './pattern';
 import { revealInPlaylist } from './ui';
 import { win } from './winOrder';
 import { toggleChannelWindow } from '../views/ChannelWindow';
+import { expandFxSections } from '../views/FxWindow';
+import { showKeysFace } from '../views/KeysPanel';
+import { showSynthParam } from '../views/SynthPanel';
 import { S } from './store';
 
 /** Bring the surface owning `target` onto the screen (idempotent: an open window stays, a
@@ -22,7 +25,9 @@ export function openLocateSurface(target: AutoTarget): void {
       break;
     case 'fx': case 'plugin':
       // Synkopa's window holds the controls (a native plugin window shows none) — the gear's
-      // "settings" swap, then untuck and raise so the pulse is actually visible
+      // "settings" swap, then untuck and raise so the pulse is actually visible. A parameter
+      // under a collapsed Advanced section is not mounted: expand the sections first.
+      expandFxSections(target.fxId);
       plugSettings(target.fxId);
       showPlugs();
       plugFront(target.fxId);
@@ -41,6 +46,11 @@ export function openLocateSurface(target: AutoTarget): void {
       break;
     case 'synth': case 'keys': case 'musicBox':
       if (win()?.id !== target.chanId) toggleChannelWindow(target.chanId); // open, never toggle shut
+      // the knob must be mounted for the pulse to reach it: a synth param sits on one of the
+      // panel's tabs (the preset browser covers them all), a Keys param on the face, not the
+      // library — both openers put the panel where the knob is
+      if (target.kind === 'synth') showSynthParam(target.param);
+      if (target.kind === 'keys') showKeysFace();
       break;
     case 'chanVol': case 'chanPan':
       openRack();

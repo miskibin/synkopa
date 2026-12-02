@@ -10,7 +10,7 @@ import { t } from '../lib/i18n';
 import { targetLabel } from '../lib/automation';
 import type { AutoTarget, Id, MidiMap } from '../api/types';
 import { armBinding } from '../state/ccArm';
-import { commit, projectRevision } from '../state/edit';
+import { commit, projectRevision, replacedAtOf } from '../state/edit';
 import { clearLocate, pulseLocate } from '../state/locate';
 import { openLocateSurface } from '../state/locateSurface';
 import { S } from '../state/store';
@@ -38,11 +38,16 @@ const plainMaps = (): MidiMap[] => (S.project.ccMaps ?? []).map(m => ({ ...m, ta
 let chain: Promise<unknown> = Promise.resolve();
 
 /** Replaces one map wholesale: one `setCcMaps` op, one undo step, dropped if the project was
- *  replaced while the op sat in the queue (the maps were read from the old project). The
+ *  replaced while the op sat in the queue. Both checks matter: the revision refuses an edit
+ *  that raced another edit of the SAME project, and the replacedAt watermark — captured when
+ *  the edit was requested, not when the queued task runs — refuses one whose project was
+ *  switched, which would otherwise land on the new project's binding of the same id. The
  *  engine resets an edited binding's pickup (the timeline rebuilds), so the re-arm follows
  *  the commit: the anchor is the parameter's current position, like the learn flow sends. */
 function replace(id: Id, f: (m: MidiMap) => MidiMap, label: string) {
+  const proj = replacedAtOf();
   chain = chain.then(async () => {
+    if (replacedAtOf() !== proj) return; // the edit was asked for the project before this one
     const maps = plainMaps();
     const at = maps.findIndex(m => m.id === id);
     if (at < 0) return;
@@ -59,9 +64,11 @@ function replace(id: Id, f: (m: MidiMap) => MidiMap, label: string) {
 }
 
 /** Removes the binding (the list's delete button — the parameter menu's own remove item is
- *  `removeCcMap`, which names the target instead of the row). */
+ *  `removeCcMap`, which names the target instead of the row). Same project guard as `replace`. */
 function remove(m: MidiMap, label: string) {
+  const proj = replacedAtOf();
   chain = chain.then(async () => {
+    if (replacedAtOf() !== proj) return; // the removal was asked for the project before this one
     const maps = plainMaps().filter(x => x.id !== m.id);
     const rev = S.revision;
     await commit([{ op: 'setCcMaps', maps }], t('a.au.ccRemoved', { label }), {
@@ -75,6 +82,18 @@ const setRange = (m: MidiMap, which: 'min' | 'max', v: number) => {
   const cc = Math.max(0, Math.min(127, Math.round(v)));
   if (Math.round(m[which] * 127) === cc) return;
   replace(m.id, x => ({ ...x, [which]: cc / 127 }), t('a.au.ccRange', { label: labelOf(m) }));
+};
+
+/** The wheel's step, queued as a DELTA against whatever the value is when the edit's turn
+ *  comes: while an earlier commit is still in flight, each further event must add on top of
+ *  it (three notches = three steps), not propose the same absolute twice. */
+const wheelRange = (m: MidiMap, which: 'min' | 'max', v: number) => {
+  const delta = Math.max(0, Math.min(127, Math.round(v))) - Math.round(m[which] * 127);
+  if (!delta) return;
+  replace(m.id, x => {
+    const cc = Math.max(0, Math.min(127, Math.round(x[which] * 127) + delta));
+    return { ...x, [which]: cc / 127 };
+  }, t('a.au.ccRange', { label: labelOf(m) }));
 };
 
 const invert = (m: MidiMap) => {
@@ -115,6 +134,7 @@ export function MidiMapsDialog() {
         const cc = Math.max(0, Math.min(127, Math.round(v)));
         if (mode === 'begin' || mode === 'move') { setPending(cc); return; }
         setPending(null);
+        if (mode === 'wheel') { wheelRange(m, which, cc); return; }
         setRange(m, which, cc);
       }} />
     );

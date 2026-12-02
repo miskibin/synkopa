@@ -156,6 +156,7 @@ export function NumField(p: {
 }): JSX.Element {
   const [edit, setEdit] = createSignal(false);
   let input!: HTMLInputElement;
+  let box!: HTMLDivElement;
   // the typed edit: double-click, or Enter / Space on the focused field — the input commits
   // on Enter and blur, cancels on Escape, so the value is reachable without a pointer
   const begin = () => { setEdit(true); setTimeout(() => { input?.focus(); input?.select(); }, 0); };
@@ -179,18 +180,21 @@ export function NumField(p: {
     e.preventDefault(); e.stopPropagation();
     p.apply(p.drag(p.value(), (d < 0 ? 1 : -1) * (e.shiftKey ? 1 : 5)), 'wheel');
   };
-  const done = (ok: boolean) => {
+  const done = (ok: boolean, viaKey = false) => {
     if (ok) { const v = p.parse(input.value); if (v != null && isFinite(v)) p.apply(v, 'set'); }
     setEdit(false);
+    // a keyboard edit ends on the keyboard: the field takes the focus back, so the next
+    // Enter / arrows reach it instead of tabbing from the top of the page (blur commits as before)
+    if (viaKey) box.focus();
   };
   return (
-    <div class={['numf', { dis: !!p.disabled?.() }]} title={p.title ?? t('d.ui.num.tip')} style={p.width ? { width: p.width + 'px' } : {}}
+    <div ref={box} class={['numf', { dis: !!p.disabled?.() }]} title={p.title ?? t('d.ui.num.tip')} style={p.width ? { width: p.width + 'px' } : {}}
       tabindex={p.disabled?.() ? undefined : 0} aria-label={p.label}
       onKeyDown={e => { if (edit() || p.disabled?.()) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); begin(); } }}
       onPointerDown={down} onWheel={wheel} onContextMenu={e => e.preventDefault()}>
       <span class="lab">{p.label}</span>
       <Show when={edit()} fallback={<span class="v" style={p.color ? { color: p.color } : {}}>{p.disabled?.() ? '—' : p.text(p.value())}</span>}>
-        <input ref={input} value={p.text(p.value()).replace(/[^\d.,+\-k]/gi, '')} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); }}
+        <input ref={input} value={p.text(p.value()).replace(/[^\d.,+\-k]/gi, '')} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') done(true, true); if (e.key === 'Escape') done(false, true); }}
           onBlur={() => done(true)} onPointerDown={e => e.stopPropagation()} />
       </Show>
     </div>

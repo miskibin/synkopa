@@ -223,6 +223,37 @@ describe('MIDI mappings manager', () => {
     }, { timeout: 5000, interval: 25 });
   });
 
+  it('wheel notches accumulate while commits are still settling', async () => {
+    await seed([map(101, 7)]);
+    await open();
+    // three quick notches: each is a DELTA queued behind the previous commit, so the value
+    // walks 3, 6, 9 — absolute proposals would repeat 6 and lose the third notch
+    for (const _ of [1, 2, 3]) {
+      fireEvent.wheel(minFieldOf(7), { deltaY: -100 });
+      await new Promise(r => setTimeout(r, 30)); // a wheel's own cadence, replies still crossing
+    }
+    await vi.waitFor(async () => {
+      const m = (await mock.getState()).project.ccMaps![0];
+      expect(m.min).toBeCloseTo(9 / 127, 6);
+    }, { timeout: 5000, interval: 25 });
+  });
+
+  it('a queued edit refused when the project switched never touches the new project\u2019s binding', async () => {
+    await seed([map(101, 7, 0, 0.8)]);
+    await open();
+    dragMin(minFieldOf(7), 10); // edit 1: in flight against THIS project
+    fireEvent.click(invertBtn(7)); // edit 2: queued while edit 1 flies, asked for THIS project
+    // the project switches while edit 1 is still going; the new project happens to hold a
+    // binding with the SAME id — edit 2 must be refused whole, not swap the new project's ends
+    await mock.projectNew(true);
+    await mock.applyOps([{ op: 'setCcMaps', maps: [{ ...map(101, 7, 0, 0.5) }] }]);
+    edit.install(await mock.getState());
+    await tick();
+    const m = (await mock.getState()).project.ccMaps![0];
+    expect(m.min).toBe(0);
+    expect(m.max).toBeCloseTo(0.5, 6); // un-swapped: the queued invert died with its project
+  });
+
   it('the shown number follows the drag before release', async () => {
     await seed([map(101, 7)]);
     await open();
@@ -317,6 +348,12 @@ describe('MIDI mappings shortcut in the app key chain', () => {
     input2.focus();
     fireEvent.keyDown(input2, { key: 'm', code: 'KeyM' });
     expect(ui.U.midiMaps).toBe(false);
+    // a held key repeats: the repeats must not toggle the dialog back and forth
+    fireEvent.keyDown(input, { key: 'm', code: 'KeyM', ctrlKey: true, altKey: true, repeat: true });
+    fireEvent.keyDown(input, { key: 'm', code: 'KeyM', ctrlKey: true, altKey: true, repeat: true });
+    expect(ui.U.midiMaps).toBe(false);
+    fireEvent.keyDown(input, { key: 'm', code: 'KeyM', ctrlKey: true, altKey: true });
+    expect(ui.U.midiMaps).toBe(true);
     input.remove();
     input2.remove();
   });
