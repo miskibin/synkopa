@@ -29,7 +29,7 @@ pub fn custom() -> io::Result<Vec<PathBuf>> {
 }
 
 pub fn folders(path: Option<PathBuf>, remove: bool) -> Result<Folders, String> {
-    let supported = cfg!(any(windows, target_os = "linux"));
+    let supported = cfg!(any(windows, target_os = "linux", target_os = "macos"));
     if !supported {
         return Ok(Folders { supported, standard: Vec::new(), custom: Vec::new() });
     }

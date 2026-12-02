@@ -123,9 +123,8 @@
 //!
 //! # Platforms
 //!
-//! Windows is the target: module loading, COM apartment, editor windows.
-//! Linux loads `.vst3` bundles (`Contents/x86_64-linux/*.so`) and hosts them
-//! headless (no editor windows). macOS bundles are not loadable in this build.
+//! Windows and Linux support native editors. macOS loads native VST3 bundles
+//! with Core Foundation and uses the host parameter controls.
 
 mod editor;
 mod effect;
