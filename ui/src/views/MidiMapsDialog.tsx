@@ -1,9 +1,11 @@
 // "MIDI mappings" (Ctrl+Alt+M, File menu): every hardware link of the project in one list —
-// Live's Mapping Browser. A row per binding: the CC number, what it drives, the controller
-// range it covers (editable, invertible — min > max makes the knob work backwards), on/off
-// and remove. Every edit is one `setCcMaps` step; the engine re-arms the edited binding from
-// the hardware's current position, so a new range never jumps the mix. Locate rings the
-// bound control on the screen, so a label in this list answers "where does that live?".
+// Live's Mapping Browser, one row per binding, reading like a sentence (miskibin's sketch):
+// the on/off switch, the CC number, an icon for what it drives, the target's name, the
+// controller travel as two quiet numbers over a dual-handle slider, then locate, invert and
+// remove. min > max is the inverted map (the knob works backwards); every edit is one
+// `setCcMaps` step, and the engine re-arms the edited binding from the hardware's current
+// position, so a new range never jumps the mix. Locate rings the bound control on the screen,
+// so a label in this list answers "where does that live?".
 import { For, Show } from 'solid-js';
 import { createSignal, effect } from '../lib/reactive';
 import { t } from '../lib/i18n';
@@ -13,9 +15,12 @@ import { armBinding } from '../state/ccArm';
 import { commit, projectRevision, replacedAtOf } from '../state/edit';
 import { clearLocate, pulseLocate } from '../state/locate';
 import { openLocateSurface } from '../state/locateSurface';
-import { S } from '../state/store';
+import { findFx, S } from '../state/store';
 import { U, setU } from '../state/ui';
 import { NumField } from '../ui/Knob';
+import { ChannelIcon } from '../ui/ChannelIcon';
+import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
+import { Icon, ICONS } from '../ui/icons';
 import { DialogBoundary, savesOrUndoes } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
 
@@ -117,6 +122,96 @@ function locateRow(target: AutoTarget): void {
   pulseLocate({ ...target });
 }
 
+// ---- the row's parts ----
+
+/** A small glyph for what the link drives: the effect's own device icon, the channel's
+ *  instrument icon, a speaker for the volume kinds, the two-way arrows for pan and width. */
+const VOL = 'M4 9h4l5-4v14l-5-4H4z M16.5 8.5a5 5 0 0 1 0 7';
+const PAN = 'M3 12h18 M7 8l-4 4 4 4 M17 8l4 4-4 4';
+function Glyph(props: { target: AutoTarget }) {
+  const t = props.target;
+  if (t.kind === 'fx' || t.kind === 'plugin' || t.kind === 'mix') {
+    const fx = findFx(t.fxId);
+    return fx ? <DeviceIcon d={fxDevice(fx.f)} size={15} /> : <Icon d={ICONS.vst} />;
+  }
+  const chanId = 'chanId' in t ? t.chanId : t.id;
+  const ch = t.kind === 'chanVol' || t.kind === 'chanPan' || t.kind === 'synth' || t.kind === 'keys' || t.kind === 'musicBox' || t.kind === 'pluginInst'
+    ? S.project.channels?.find(c => c.id === chanId) : undefined;
+  if (ch) return <ChannelIcon c={ch} size={13} deviceSize={13} />;
+  const pan = t.kind === 'insertPan' || t.kind === 'clipPan' || t.kind === 'insertWidth';
+  return <Icon d={pan ? PAN : VOL} />;
+}
+
+/** The dual-handle travel (miskibin's sketch): one visual for the pair of numbers beside it.
+ *  An inverted map renders with sorted handles — each end edits the map's field that end
+ *  stands for, so the slider never silently un-inverts a row. Handles are keyboard-operable
+ *  (arrows, Shift = a fifth) like the numbers next to them. */
+function RangeSlider(props: { m: MidiMap }) {
+  const inverted = () => props.m.min > props.m.max;
+  const [at, setAt] = createSignal<[number, number] | null>(null); // the live pair while an end drags
+  let trackEl!: HTMLDivElement;
+  const live = (): [number, number] => at() ?? [Math.round(Math.min(props.m.min, props.m.max) * 127), Math.round(Math.max(props.m.min, props.m.max) * 127)];
+  const whichOf = (end: 'lo' | 'hi'): 'min' | 'max' => ((end === 'lo') === !inverted() ? 'min' : 'max');
+  const ccAt = (clientX: number) => {
+    const r = trackEl.getBoundingClientRect();
+    return Math.max(0, Math.min(127, Math.round((clientX - r.left) / Math.max(1, r.width) * 127)));
+  };
+  const write = (end: 'lo' | 'hi', cc: number) => {
+    const cur = live();
+    setAt(end === 'lo' ? [Math.min(cc, cur[1]), cur[1]] : [cur[0], Math.max(cc, cur[0])]);
+  };
+  const commit = () => {
+    const next = at();
+    setAt(null);
+    if (!next) return;
+    replace(props.m.id, x => ({ ...x, min: next[0] / 127, max: next[1] / 127 }), t('a.au.ccRange', { label: labelOf(props.m) }));
+  };
+  const start = (end: 'lo' | 'hi') => (e: PointerEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    write(end, ccAt(e.clientX));
+    const move = (ev: PointerEvent) => write(end, ccAt(ev.clientX));
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); commit(); };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  /** The keyboard's step, queued as a delta like the wheel's: arrows while an edit flies
+   *  accumulate instead of repeating the same absolute. */
+  const nudge = (end: 'lo' | 'hi', d: number) => {
+    const which = whichOf(end);
+    replace(props.m.id, x => {
+      const cc = Math.max(0, Math.min(127, Math.round(x[which] * 127) + d));
+      return { ...x, [which]: cc / 127 };
+    }, t('a.au.ccRange', { label: labelOf(props.m) }));
+  };
+  const handle = (end: 'lo' | 'hi') => {
+    const cc = live()[end === 'lo' ? 0 : 1];
+    return (
+      <div class="mm-hdl" role="slider" tabindex={0} data-mm-hdl={end}
+        aria-label={t(whichOf(end) === 'min' ? 'd.mm.min' : 'd.mm.max')} aria-valuemin={0} aria-valuemax={127} aria-valuenow={cc}
+        style={{ left: (cc / 127) * 100 + '%' }}
+        onPointerDown={start(end)}
+        onKeyDown={e => {
+          const step = e.shiftKey ? 5 : 1;
+          if (e.key === 'ArrowLeft') { e.preventDefault(); nudge(end, -step); }
+          if (e.key === 'ArrowRight') { e.preventDefault(); nudge(end, step); }
+        }} />
+    );
+  };
+  return (
+    <div class="mm-slider" data-mm-slider ref={trackEl}
+      onPointerDown={e => { // a click on the track moves the nearest end
+        const cc = ccAt(e.clientX);
+        const [lo, hi] = live();
+        start(Math.abs(cc - lo) <= Math.abs(cc - hi) ? 'lo' : 'hi')(e);
+      }}>
+      <div class="mm-track" />
+      <div class="mm-fill" style={{ left: (live()[0] / 127) * 100 + '%', width: ((live()[1] - live()[0]) / 127) * 100 + '%' }} />
+      {handle('lo')}
+      {handle('hi')}
+    </div>
+  );
+}
+
 export function MidiMapsDialog() {
   const maps = () => [...(S.project.ccMaps ?? [])].sort((a, b) => a.cc - b.cc);
   // the pulse dies with the dialog, by any close route (Esc, ×, the overlay, Ctrl+Alt+M from
@@ -125,7 +220,7 @@ export function MidiMapsDialog() {
   const ccField = (m: MidiMap, which: 'min' | 'max') => {
     const [pending, setPending] = createSignal<number | null>(null);
     return (
-    <NumField label={t(which === 'min' ? 'd.mm.min' : 'd.mm.max')} width={62} title={t('d.mm.rangeTip')}
+    <NumField label={t(which === 'min' ? 'd.mm.min' : 'd.mm.max')} width={30} title={t('d.mm.rangeTip')}
       value={() => pending() ?? Math.round(m[which] * 127)}
       text={v => String(Math.round(v))}
       parse={s => { const t = s.trim(); return /^\d{1,3}$/.test(t) && Number(t) <= 127 ? Number(t) : null; }}
@@ -157,10 +252,12 @@ export function MidiMapsDialog() {
             }>
               <div class="mm-list" data-mm-list>
                 <div class="mm-row mm-headrow" aria-hidden="true">
-                  <span class="mm-cc mono">{t('d.mm.cc')}</span>
+                  <span class="mm-switch" />
+                  <span class="mm-cc">{t('d.mm.cc')}</span>
+                  <span class="mm-ico" />
                   <span class="mm-name">{t('d.mm.target')}</span>
                   <span class="mm-range" />
-                  <span class="mm-btn" />
+                  <span class="mm-slider" />
                   <span class="mm-btn" />
                   <span class="mm-btn" />
                   <span class="mm-btn" />
@@ -168,15 +265,18 @@ export function MidiMapsDialog() {
                 <For each={maps()}>{m => {
                   const label = () => labelOf(m);
                   return (
-                    <div class="mm-row" data-mm-row data-mm-cc={m.cc}>
-                      <span class="mm-cc mono" title={t('d.mm.ccTip')}>{m.cc}</span>
+                    <div class={['mm-row', { off: !m.enabled }]} data-mm-row data-mm-cc={m.cc}>
+                      <button class={['mm-switch', { on: m.enabled }]} role="switch" aria-checked={m.enabled ? 'true' : 'false'}
+                        aria-label={m.enabled ? t('d.mm.on') : t('d.mm.off')} title={t('d.mm.onTip')}
+                        onClick={() => setOn(m, !m.enabled)}><span class="mm-knob" /></button>
+                      <span class="mm-cc" title={t('d.mm.ccTip')}>CC {m.cc}</span>
+                      <span class="mm-ico"><Glyph target={m.target} /></span>
                       <span class="mm-name ell" title={label()}>{label()}</span>
                       <span class="mm-range">{ccField(m, 'min')}<span class="mm-dots">–</span>{ccField(m, 'max')}</span>
+                      <RangeSlider m={m} />
                       <button class="mm-btn" data-mm-locate title={t('d.mm.locateTip')} aria-label={t('d.mm.locateTip')}
                         onClick={() => locateRow(m.target)}>◎</button>
                       <button class="mm-btn" title={t('d.mm.invertTip')} aria-label={t('d.mm.invertTip')} onClick={() => invert(m)}>⇄</button>
-                      <button class={['mm-btn', { off: !m.enabled }]} aria-pressed={m.enabled ? 'true' : 'false'} title={t('d.mm.onTip')}
-                        onClick={() => setOn(m, !m.enabled)}>{m.enabled ? t('d.mm.on') : t('d.mm.off')}</button>
                       <button class="mm-btn mm-del" title={t('d.mm.removeTip')} aria-label={t('d.mm.removeTip')}
                         onClick={() => remove(m, label())}>×</button>
                     </div>
@@ -184,6 +284,10 @@ export function MidiMapsDialog() {
                 }}</For>
               </div>
             </Show>
+            <div class="mm-foot">
+              <span class="mm-count" title={t('d.mm.countTip')}>{maps().length}</span>
+              <button class="mm-done" onClick={close}>{t('d.mm.done')}</button>
+            </div>
           </div>
         </div>
       </DialogBoundary>

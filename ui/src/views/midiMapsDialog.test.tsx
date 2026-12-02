@@ -96,7 +96,8 @@ describe('MIDI mappings manager', () => {
     expect(rows.map(r => (r as HTMLElement).dataset.mmCc)).toEqual(['7', '10']);
     expect(rowOf(10).querySelector('.mm-name')!.textContent).toContain('·');
     expect(rowOf(10).querySelector('.numf')!.textContent).toContain('25'); // 0.2 × 127
-    expect(rowOf(10)!.textContent).toContain(t('d.mm.off'));
+    expect(rowOf(10).querySelector('[role="switch"]')!.getAttribute('aria-checked')).toBe('false');
+    expect(rowOf(7).querySelector('[role="switch"]')!.getAttribute('aria-checked')).toBe('true');
   });
 
   it('a range edit is one undo step with the normalized value', async () => {
@@ -147,15 +148,17 @@ describe('MIDI mappings manager', () => {
     expect(m0.max).toBeCloseTo(0.8, 6);
   });
 
-  it('off parks the link, on brings it back', async () => {
+  it('off parks the link, on brings it back (the row switch)', async () => {
     await seed([map(101, 7)]);
     await open();
-    const toggle = () => [...rowOf(7).querySelectorAll('button.mm-btn')].find(b => b.textContent === t('d.mm.on') || b.textContent === t('d.mm.off'))!;
+    const toggle = () => rowOf(7).querySelector('[role="switch"]')!;
     fireEvent.click(toggle());
     await tick();
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
     expect((await mock.getState()).project.ccMaps![0].enabled).toBe(false);
     fireEvent.click(toggle());
     await tick();
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
     expect((await mock.getState()).project.ccMaps![0].enabled).toBe(true);
   });
 
@@ -204,7 +207,7 @@ describe('MIDI mappings manager', () => {
     expect(since).toBe(rev);
     // parking the link arms nothing
     arm.mockClear();
-    fireEvent.click([...rowOf(7).querySelectorAll('button.mm-btn')].find(b => /^On$/.test(b.textContent!.trim()))!);
+    fireEvent.click(rowOf(7).querySelector('[role="switch"]')!);
     await tick();
     expect(arm).not.toHaveBeenCalled();
     expect((await mock.getState()).project.ccMaps![0].enabled).toBe(false);
@@ -313,6 +316,54 @@ describe('MIDI mappings manager', () => {
     ui.setU('midiMaps', false); // any close path unmounts the dialog: the pulse dies with it
     await settle();
     expect(locate.locateReq()).toBeNull();
+  });
+});
+
+describe('the range slider', () => {
+  const hdl = (cc: number, end: string) => rowOf(cc).querySelector(`[data-mm-hdl="${end}"]`) as HTMLElement;
+
+  it('drags an end and commits once, both numbers following', async () => {
+    await seed([map(101, 7)]);
+    await open();
+    // jsdom rects are zero: the slider maps a pointer x by x / width × 127 with width 1
+    fireEvent.pointerDown(hdl(7, 'lo'), { button: 0, clientX: 0 });
+    fireEvent.pointerMove(window, { clientX: 0.5 });
+    expect(hdl(7, 'lo').getAttribute('aria-valuenow')).toBe('64'); // the live pair during the drag
+    fireEvent.pointerUp(window, {});
+    await tick();
+    const m = (await mock.getState()).project.ccMaps![0];
+    expect(m.min).toBeCloseTo(64 / 127, 6);
+    expect(m.max).toBe(1);
+    // one undo step puts the whole pair back
+    await mock.undo();
+    store.replaceState(await mock.getState());
+    await settle();
+    expect((store.S.project.ccMaps ?? [])[0].min).toBe(0);
+  });
+
+  it('an inverted map renders sorted handles; an end edits the field it stands for', async () => {
+    await seed([map(101, 7, 0.8, 0.2)]); // inverted: min 102, max 25
+    await open();
+    const lo = hdl(7, 'lo'), hi = hdl(7, 'hi');
+    expect(Number(lo.getAttribute('aria-valuenow'))).toBeLessThan(Number(hi.getAttribute('aria-valuenow')));
+    expect(lo.getAttribute('aria-label')).toBe(t('d.mm.max')); // the low end edits the map's max
+    fireEvent.keyDown(lo, { key: 'ArrowRight' }); // arrows queue a delta on the map's own field
+    await tick();
+    const m = (await mock.getState()).project.ccMaps![0];
+    expect(m.max).toBeCloseTo(26 / 127, 6);
+    expect(m.min).toBeCloseTo(0.8, 6);
+  });
+
+  it('a click on the track moves the nearest end', async () => {
+    await seed([map(101, 7)]);
+    await open();
+    const slider = rowOf(7).querySelector('[data-mm-slider]') as HTMLElement;
+    fireEvent.pointerDown(slider, { button: 0, clientX: 0.7 }); // → CC 89: the high end is nearer
+    fireEvent.pointerUp(window, {});
+    await tick();
+    const m = (await mock.getState()).project.ccMaps![0];
+    expect(m.max).toBeCloseTo(89 / 127, 6); // the near-high end jumped to the click
+    expect(m.min).toBe(0);
   });
 });
 
