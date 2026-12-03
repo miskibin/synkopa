@@ -111,4 +111,42 @@ describe('a strip shows less in a shorter mixer', () => {
       for (let h = 100; h <= 1200; h++) { const r = rank(stripLayout(size, h, full)); expect(r, `${size} ${h}`).toBeGreaterThanOrEqual(last); last = r; }
     }
   });
+
+  it('leaves out what the Mixer menu switched off, and gives the room to what comes next', async () => {
+    const { stripLayout } = await import('./Mixer');
+    const all = { fx: true, eq: true, vals: true, foot: true, routing: true };
+    // effects only in the rack: no rows however tall the mixer (the fader takes the room)
+    expect(stripLayout('normal', 900, false, { ...all, fx: false })).toMatchObject({ knobs: 'full', eq: 'line', fx: false });
+    // the EQ off the strips: none on any width, and the effect rows come sooner
+    expect(stripLayout('wide', 900, false, { ...all, eq: false })).toMatchObject({ eq: 'none', fx: true });
+    expect(stripLayout('normal', 370, false, all).fx).toBe(false);
+    expect(stripLayout('normal', 370, false, { ...all, eq: false }).fx).toBe(true);
+    // no dB readout: the full knobs do not wait for it, and come 20 px sooner
+    expect(stripLayout('normal', 236, false, all)).toMatchObject({ knobs: 'mini', foot: true });
+    expect(stripLayout('normal', 236, false, { ...all, foot: false })).toMatchObject({ knobs: 'full', foot: false });
+    // knobs without their values are 12 px lower
+    expect(stripLayout('normal', 240, false, all).knobs).toBe('mini');
+    expect(stripLayout('normal', 240, false, { ...all, vals: false }).knobs).toBe('full');
+    // the maximized mixer without its send dots: that row's room goes to the strip
+    expect(stripLayout('normal', 450, true, all).fx).toBe(false);
+    expect(stripLayout('normal', 450, true, { ...all, routing: false }).fx).toBe(true);
+    // not measured yet: everything that is switched on
+    expect(stripLayout('wide', 0, false, { ...all, fx: false, foot: false, eq: false })).toEqual({ knobs: 'full', foot: false, scale: true, eq: 'none', fx: false });
+  });
+
+  it('keeps the track EQ under a short effect chain, and drops it only when the effects need the room', async () => {
+    const { eqRoom } = await import('./StripEq');
+    expect(eqRoom(0, 3)).toBe('graph'); // not measured yet
+    // tall panels: as before, whatever the chain (its list scrolls)
+    expect(eqRoom(410, 12)).toBe('graph');
+    expect(eqRoom(200, 12)).toBe('head');
+    // a short panel: the header stays while the effects and "+ Add effect" fit above it
+    expect(eqRoom(170, 2)).toBe('head');
+    expect(eqRoom(170, 3)).toBe('none');
+    expect(eqRoom(100, 0)).toBe('head');
+    expect(eqRoom(90, 0)).toBe('none');
+    // a short chain leaves the graph its room well under 410 px
+    expect(eqRoom(260, 1)).toBe('graph');
+    expect(eqRoom(260, 4)).toBe('head');
+  });
 });

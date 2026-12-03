@@ -424,10 +424,15 @@ export interface WindowCtl {
   /** The webview's own zoom (the View menu's scale; keeps text crisp). False = not supported
    *  here, the caller falls back to CSS zoom. */
   setZoom(z: number): Promise<boolean>;
+  /** Put the system pointer at a client position (CSS px) of the main window: a drag that hid
+   *  the pointer gives it back on the control's grip. Absent or failing: the pointer stays. */
+  setCursor?(x: number, y: number): Promise<void>;
 }
 
 function tauriWindow(): WindowCtl {
   const w = () => import('@tauri-apps/api/window').then(m => m.getCurrentWindow());
+  // the webview's zoom, as last set here: a client px is that many logical px of the window
+  let zoom = 1;
   return {
     minimize: async () => (await w()).minimize(),
     toggleMaximize: async () => (await w()).toggleMaximize(),
@@ -457,10 +462,17 @@ function tauriWindow(): WindowCtl {
       try {
         const { getCurrentWebview } = await import('@tauri-apps/api/webview');
         await getCurrentWebview().setZoom(z);
+        zoom = z;
         return true;
       } catch {
         return false;
       }
+    },
+    setCursor: async (x, y) => {
+      try {
+        const { LogicalPosition } = await import('@tauri-apps/api/dpi');
+        await (await w()).setCursorPosition(new LogicalPosition(x * zoom, y * zoom));
+      } catch { /* not supported here (Wayland): the pointer stays where the drag began */ }
     },
   };
 }
