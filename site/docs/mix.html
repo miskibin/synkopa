@@ -187,11 +187,12 @@
             <li>Click <strong>+</strong> after the last strip in the Mixer to add an insert.</li>
             <li>Double-click its name and call it <strong>Drum Bus</strong>.</li>
             <li>Right-click the kick's strip and choose <strong>Send to → Drum Bus</strong>. Do the same for the snare and the hats.</li>
-            <li>Maximize the Mixer: double-click its title bar, or choose <strong>View → Maximize mixer</strong>.<span class="result">A lane of cables under the strips shows every send. (If there is none, right-click the Mixer's title bar and switch on <strong>Routing cables</strong>.)</span></li>
+            <li>Look under the strips: a lane of cables shows every send — docked as well as maximized (for more room, maximize the Mixer: double-click its title bar, or choose <strong>View → Maximize mixer</strong>). If there is none, switch <strong>Routing cables</strong> on: the <strong>Cables</strong> chip in the Mixer's title bar, or right-click the title bar → <strong>Show</strong>.<span class="result">A lane of cables under the strips shows every send.</span></li>
             <li>Under each drum strip, beside the cable dot, click <strong>M</strong> to turn off its direct output to the Master. (This is not the mute button above the fader.)<span class="result">The drums now reach the Master only through the bus.</span></li>
             <li>Pull the Drum Bus fader down.<span class="result">All the drums get quieter together. If one stays loud, its <strong>M</strong> is still on.</span></li>
           </ol>
           <p>Right-click a cable for <strong>Only here (not to the Master)</strong>, which does the same as turning off <strong>M</strong>, or for <strong>Remove send</strong>. Drag a cable up or down to change how much is sent. Synkopa refuses a send that would loop back on itself.</p>
+          <p>The cables show while the Mixer is docked as well, in a shallower lane: hover a cable to read the route, and select an insert to see level chips on its cables (drag or wheel them as in the maximized Mixer). The <strong>Cables</strong> chip in the Mixer's title bar — the same switch as the Show menu's <strong>Routing cables</strong> — hides the cables when you would rather have the strips' room back; the routing dot and <strong>M</strong> switch go with them, and the maximized Mixer shows no lane while they are off. One click brings them back.</p>
           <p>You can turn off <strong>M</strong> on any insert, even one that sends nowhere else. It is then unrouted and heard nowhere, as in FL Studio: its <strong>M</strong> turns red, and the insert's header reads <strong>→ nowhere</strong>. This is useful for a kick that only drives a sidechain compressor. Click <strong>M</strong> again to route it back to the Master.</p>
           <h3>Share one reverb between several sounds</h3>
           <p>Put a single reverb on its own insert and send several sounds to it. They sound like they are in the same room, and one fader sets the amount of reverb for all of them.</p>
@@ -253,6 +254,7 @@
             <li>Adjust <strong>Release</strong> so the bass comes back up before the next kick.</li>
           </ol>
           <p>If the meter does not move, check that the kick plays in that section. In the Compressor window, the sidechain box (<strong>Own input</strong> or a source name) shows what it listens to; click it to pick the kick insert yourself. The <a href="dynamics.html#compressor">Compressor</a> section explains Thresh, Attack and Release.</p>
+          <p>Every sidechain is drawn as its own cable under the strips: dashed, with an <strong>SC</strong> tag, in the docked Mixer as well as the maximized one. Hover it to see which insert ducks under which sound and which effect listens; click it to open that effect; right-click it for <strong>Remove sidechain</strong>. A send pulled to 0% is not a sidechain, and is not drawn as one: it is still a send, and you can raise it again.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
               <a class="shot" href="images/mixer-sidechain-menu.webp"><img src="images/mixer-sidechain-menu.webp" width="610" height="315" alt="Kick insert menu with Sidechain to open and the 808 insert in the destination list." loading="lazy"></a>

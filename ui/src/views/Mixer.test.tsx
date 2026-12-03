@@ -19,12 +19,16 @@ let store: typeof import('../state/store');
 let edit: typeof import('../state/edit');
 let A: typeof import('../state/actions');
 let ui: typeof import('../state/ui');
+let prefs: typeof import('../state/prefs');
+let SC: typeof import('../state/sidechain');
 let MixDockPane: typeof import('./Mixer').MixDockPane;
+let MixView: typeof import('./Mixer').MixView;
 
 /** Errors reported on a microtask (the boundary's report, as an uncaught error). */
 let reported: unknown[] = [];
 beforeEach(async () => {
   reported = []; bug.on = true;
+  localStorage.clear();
   vi.spyOn(globalThis, 'queueMicrotask').mockImplementation(cb => { Promise.resolve().then(() => { try { cb(); } catch (e) { reported.push(e); } }); });
   const backend = await import('../api/backend');
   mock = (await backend.getBackend()) as MockBackend;
@@ -32,7 +36,10 @@ beforeEach(async () => {
   edit = await import('../state/edit');
   A = await import('../state/actions');
   ui = await import('../state/ui');
-  ({ MixDockPane } = await import('./Mixer'));
+  prefs = await import('../state/prefs');
+  SC = await import('../state/sidechain');
+  ({ MixDockPane, MixView } = await import('./Mixer'));
+  store.setS('catalog', await mock.fxCatalog());
   await syncEngine(mock, store, edit);
   ui.setU({ mixView: false });
 });
@@ -148,5 +155,124 @@ describe('a strip shows less in a shorter mixer', () => {
     // a short chain leaves the graph its room well under 410 px
     expect(eqRoom(260, 1)).toBe('graph');
     expect(eqRoom(260, 4)).toBe('head');
+  });
+
+  it('the send port row costs the next thing down when the docked lane shows (#437)', async () => {
+    const { stripLayout } = await import('./Mixer');
+    const all = { fx: true, eq: true, vals: true, foot: true, routing: true };
+    // at 248 px the docked strips keep their full knobs without the lane; with it, the port row (26 px) drops them to the small row
+    expect(stripLayout('normal', 248, false, all)).toMatchObject({ knobs: 'full' });
+    expect(stripLayout('normal', 248, false, all, true)).toMatchObject({ knobs: 'mini', foot: true });
+    // routing switched off: no port row is carried, however tall the lane setting
+    expect(stripLayout('normal', 248, false, { ...all, routing: false }, true)).toMatchObject({ knobs: 'full' });
+    // and the ladder stays monotonic with the port row too
+    const rank = (l: ReturnType<typeof stripLayout>) => +l.foot + ['none', 'mini', 'full'].indexOf(l.knobs) + +l.scale + +l.fx + ['none', 'line', 'knobs'].indexOf(l.eq);
+    for (const size of ['compact', 'normal', 'wide'] as const) {
+      let last = -1;
+      for (let h = 100; h <= 1200; h++) { const r = rank(stripLayout(size, h, false, all, true)); expect(r, `${size} ${h}`).toBeGreaterThanOrEqual(last); last = r; }
+    }
+  });
+});
+
+describe("the docked mixer's cable lane (#437)", () => {
+  /** The first two inserts, named plainly (the boundary tests above leave a strip named
+   *  'Boom', their render bug), with a send kick → bass and a Compressor on bass listening to kick. */
+  async function routedPair() {
+    const [kick, bass] = store.S.project.inserts.filter(m => m.id !== 0).slice(0, 2).map(m => m.id);
+    A.setInsert(kick, { name: 'Kick' }, 'Rename');
+    A.setInsert(bass, { name: 'Bass' }, 'Rename');
+    A.addFx(bass, 'comp');
+    await syncEngine(mock, store, edit);
+    const comp = store.S.project.inserts.find(m => m.id === bass)!.fx.find(f => f.type === 'comp')!;
+    await SC.setKey(comp.id, kick);
+    const { sendTo } = await import('../state/routing');
+    sendTo(kick, bass);
+    await syncEngine(mock, store, edit);
+    return { kick, bass };
+  }
+  const cables = (sel = '') => document.querySelectorAll(`.routelane .cable${sel}`);
+
+  it('shows the routing under the strips: sends, the SC cable with its tag, and the send port on the strips', async () => {
+    const { kick } = await routedPair();
+    render(() => <MixDockPane />);
+    settle();
+    expect(document.querySelector('.mixdock .routelane')).not.toBeNull();
+    // one solid cable per send and one dashed per sidechain (kick → bass, both here)
+    expect(cables().length).toBeGreaterThanOrEqual(2);
+    expect(document.querySelector('.routelane .cable.sc')).not.toBeNull();
+    // hovering the SC cable names the effect that listens (the issue's ask)
+    const scTip = document.querySelector('.routelane .cable.sc title')?.textContent ?? '';
+    expect(scTip).toMatch(/Compressor/);
+    expect(scTip).toContain('Kick');
+    // the docked strips carry the drag dot and the M switch while the lane shows
+    expect(document.querySelector(`.strip[data-ins="${kick}"] .rtdot`)).not.toBeNull();
+    expect(document.querySelector(`.strip[data-ins="${kick}"] .rtm`)).not.toBeNull();
+    // and the SC tag reads SC, as in the maximized mixer
+    expect(document.querySelector('.routelane .cable.sc text')?.textContent).toBe('SC');
+  });
+
+  it('the compact lane keeps its level chips to the selected insert; the SC tag always shows', async () => {
+    const { kick } = await routedPair();
+    ui.setU({ mixSel: 0 });
+    render(() => <MixDockPane />);
+    settle();
+    // nothing selected (the Master is): no level chips on the compact lane, the curves still show
+    expect(cables(':not(.sc)').length).toBeGreaterThanOrEqual(1);
+    expect(cables(':not(.sc) .clabel').length).toBe(0);
+    expect(cables('.sc .clabel').length).toBeGreaterThanOrEqual(1);
+    // selecting an insert lights its cables' chips, editable as in the maximized mixer
+    A.selectInsert(kick);
+    settle();
+    expect(cables(':not(.sc) .clabel').length).toBeGreaterThanOrEqual(1);
+    // a send cable's own hover names the route even without a chip
+    const tip = cables(':not(.sc) path title')[0]?.textContent ?? '';
+    expect(tip).toMatch(/→/);
+  });
+
+  it('right-click on the SC cable offers Remove sidechain (and click opens the effect)', async () => {
+    const { bass } = await routedPair();
+    render(() => <MixDockPane />);
+    settle();
+    const label = document.querySelector('.routelane .cable.sc .clabel')!;
+    fireEvent.pointerDown(label, { button: 2, clientX: 30, clientY: 30 });
+    expect(ui.U.menu).not.toBeNull();
+    expect(ui.U.menu!.items.some(i => i.t === 'item' && i.label === 'Remove sidechain')).toBe(true);
+    // removing it clears the key: the cable (and its menu) goes away
+    const remove = ui.U.menu!.items.find(i => i.t === 'item' && i.label === 'Remove sidechain') as { act: () => void };
+    ui.closeMenu();
+    // left-click opens the first effect that listens
+    fireEvent.pointerDown(label, { button: 0, clientX: 30, clientY: 30 });
+    expect(ui.U.fxSel).not.toBeNull();
+    expect(ui.U.plugs.some(w => w.fxId === ui.U.fxSel)).toBe(true);
+    remove.act();
+    await syncEngine(mock, store, edit);
+    expect(store.S.project.inserts.find(m => m.id === bass)!.fx.every(f => f.key == null)).toBe(true);
+  });
+
+  it("the title bar's Cables chip hides the lane docked and maximized, and the choice sticks", async () => {
+    const { kick } = await routedPair();
+    render(() => <MixDockPane />);
+    settle();
+    expect(prefs.prefs().mixRouting).toBe(true);
+    const chip = document.querySelector('.mvcables')!;
+    expect(chip.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(chip);
+    settle();
+    expect(prefs.prefs().mixRouting).toBe(false);
+    expect(document.querySelector('.mixdock .routelane')).toBeNull();
+    expect(document.querySelector('.mixdock .strips.routed')).toBeNull();
+    // the strips keep no send port without routing
+    expect(document.querySelector(`.strip[data-ins="${kick}"] .rtdot`)).toBeNull();
+    expect(JSON.parse(localStorage.getItem('wave.prefs')!).mixRouting).toBe(false);
+    // the maximized mixer hides its lane with it (one switch, as the Show menu's Routing cables)
+    ui.setU({ mixView: true });
+    render(() => <MixView />);
+    settle();
+    expect(document.querySelector('.mixview .routelane')).toBeNull();
+    expect(document.querySelector('.mixview .mvcables')).toBeNull();
+    // back on: the maximized lane returns, without a chip in its title bar
+    prefs.setPref('mixRouting', true);
+    settle();
+    expect(document.querySelector('.mixview .routelane')).not.toBeNull();
   });
 });
