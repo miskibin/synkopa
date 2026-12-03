@@ -3301,11 +3301,13 @@ impl Rt {
                     let Some((tl_l, tl_r)) = self.graph.track_bufs.get_mut(c.track) else { continue };
                     let from = tempo.seconds_at(b0);
                     let start = tempo.seconds_at(c.start);
-                    let end = tempo.seconds_at(c.end);
                     let sr = f64::from(sr);
-                    let sample = |s: f64| (((s - from) * sr - 1e-8).ceil().max(0.0) as usize).min(n);
-                    let i0 = sample(start);
-                    let i1 = sample(end);
+                    let (mut i0, i1) = crate::clipmix::clip_frame_range(c, b0, bps, n);
+                    // A flattened file starts at the clip's left edge. Match its source
+                    // boundary when floating-point rounding puts a sample just before it.
+                    while i0 < i1 && from - start + i0 as f64 * bps * spb < 0.0 {
+                        i0 += 1;
+                    }
                     if i1 <= i0 {
                         continue;
                     }
@@ -3316,11 +3318,11 @@ impl Rt {
                     br.fill(0.0);
                     let first = from + i0 as f64 / sr;
                     cp.render_add(first, c.start - c.offset, sr, bl, br, tempo);
-                    let dur = end - start;
+                    let dur = (c.end - c.start) * spb;
                     let g = 10f32.powf(c.gain / 20.0);
                     let (pl, pr) = (if c.pan > 0.0 { 1.0 - c.pan } else { 1.0 }, if c.pan < 0.0 { 1.0 + c.pan } else { 1.0 });
                     for k in 0..m {
-                        let t = first - start + k as f64 / sr;
+                        let t = (b0 + (i0 + k) as f64 * bps - c.start) * spb;
                         let mut env = g;
                         if c.fade_in > 0.0 && t < c.fade_in as f64 {
                             env *= (t / c.fade_in as f64).max(0.0) as f32;

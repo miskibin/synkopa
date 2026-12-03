@@ -8,6 +8,19 @@
 use crate::rt::ClipRt;
 use crate::sources::Audio;
 
+/// Samples of a block inside an audio or comp clip, with a half-open end.
+pub(crate) fn clip_frame_range(c: &ClipRt, b0: f64, bps: f64, n: usize) -> (usize, usize) {
+    let mut i0 = (((c.start - b0) / bps).ceil().max(0.0) as usize).min(n);
+    let mut i1 = (((c.end - b0) / bps).ceil().max(0.0) as usize).min(n);
+    while i1 > i0 && b0 + (i1 - 1) as f64 * bps >= c.end {
+        i1 -= 1;
+    }
+    while i0 < i1 && b0 + i0 as f64 * bps < c.start {
+        i0 += 1;
+    }
+    (i0, i1)
+}
+
 /// Mixes `c` (an audio clip) into `out_l`/`out_r`, which start at the first sample of the
 /// block; the block's first sample sits at beat `b0`, `bps` beats per sample, `spb` seconds
 /// per beat, and `sec0` is the time already spent of the clip when the block starts (the
@@ -38,16 +51,7 @@ pub(crate) fn mix_audio_clip_at(
     // pan gain of the side it lands on (the swap comes before the pan)
     let (out_l, out_r) = if flip { (out_r, out_l) } else { (out_l, out_r) };
     let n = out_l.len().min(out_r.len());
-    // samples of this block inside the clip: start <= beat < end (the same per-sample test
-    // as always, so the edges land on the same samples)
-    let mut i0 = (((c.start - b0) / bps).ceil().max(0.0) as usize).min(n);
-    let mut i1 = (((c.end - b0) / bps).ceil().max(0.0) as usize).min(n);
-    while i1 > i0 && b0 + (i1 - 1) as f64 * bps >= c.end {
-        i1 -= 1;
-    }
-    while i0 < i1 && b0 + i0 as f64 * bps < c.start {
-        i0 += 1;
-    }
+    let (i0, i1) = clip_frame_range(c, b0, bps, n);
     if i1 <= i0 {
         return;
     }
