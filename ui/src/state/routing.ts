@@ -1,6 +1,6 @@
 // Mixer routing edits (lib/routing.ts has the rules): sends between inserts and the output into
 // the master, each one undo step, with a status line saying what changed.
-import type { Id, Op } from '../api/types';
+import type { Id, Insert, Op } from '../api/types';
 import { t, tName } from '../lib/i18n';
 import { canSend, depends, reaches, sendsOf, SEND_MAX, toMaster, withoutSend, withSend } from '../lib/routing';
 import { insertOp } from './actions';
@@ -10,6 +10,13 @@ import { say } from './ui';
 
 const nameOf = (id: Id) => { const m = S.project.inserts.find(x => x.id === id); return m ? tName(m.name) || 'Insert ' + id : String(id); };
 export const pct = (g: number) => Math.round(g * 100) + '%';
+
+/**
+ * The insert's sends as plain objects: an op that carries the store's send proxies cannot be
+ * cloned by the mock (`structuredClone`), so its edit dies with "could not be cloned" — a
+ * strip's first send worked (an empty array is plain), the second never landed.
+ */
+const plainSends = (m: Insert) => sendsOf(m).map(s => ({ to: s.to, gain: s.gain }));
 
 /** Why `from` cannot send to `to`, or null when it can. */
 export function sendBlock(from: Id, to: Id): string | null {
@@ -25,7 +32,7 @@ export function sendBlock(from: Id, to: Id): string | null {
 export function sendTo(from: Id, to: Id, gain = 1) {
   if (!canSend(S.project, from, to)) { const why = sendBlock(from, to); if (why) say(why); return; }
   const m = S.project.inserts.find(x => x.id === from); if (!m) return;
-  const op = insertOp(from, { sends: withSend(m, to, gain).sends });
+  const op = insertOp(from, { sends: withSend({ ...m, sends: plainSends(m) }, to, gain).sends });
   if (!op) return;
   commit([op], t('c.rt.undoSend'));
   say(t('c.rt.sent', { a: nameOf(from), b: nameOf(to), v: pct(gain) }));
@@ -34,7 +41,7 @@ export function sendTo(from: Id, to: Id, gain = 1) {
 /** Removes `from`'s send to `to` (left with no output, `from` goes to the master again). */
 export function removeSend(from: Id, to: Id) {
   const m = S.project.inserts.find(x => x.id === from); if (!m) return;
-  const next = withoutSend(m, to);
+  const next = withoutSend({ ...m, sends: plainSends(m) }, to);
   const op = insertOp(from, { sends: next.sends, master: next.master });
   if (!op) return;
   commit([op], t('c.rt.undoUnsend'));
@@ -61,7 +68,7 @@ export function setToMaster(id: Id, on: boolean) {
 export function sendGainOp(from: Id, to: Id, gain: number): Op | null {
   const m = S.project.inserts.find(x => x.id === from); if (!m) return null;
   const g = Math.round(Math.min(SEND_MAX, Math.max(0, gain)) * 100) / 100;
-  return insertOp(from, { sends: sendsOf(m).map(s => (s.to === to ? { to, gain: g } : s)) });
+  return insertOp(from, { sends: plainSends(m).map(s => (s.to === to ? { to, gain: g } : s)) });
 }
 
 /** Where an insert's output goes, for a header: "→ Master", "→ Drums", "→ Master · Reverb 35%". */

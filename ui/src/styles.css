@@ -281,9 +281,9 @@ a { color: var(--blue); }
 .dialog.faildlg .panelerr { padding: 4px 0 0; }
 .panelerr.apperr { position: fixed; inset: 0; z-index: 1000; background: var(--bg1); }
 .strips { flex: 1; min-width: 0; display: flex; overflow-x: auto; overflow-y: hidden; }
-/* the Master stays in view while the inserts scroll under it (docked row; the routed Mix view keeps
-   it in place, where its cables are drawn) */
-.strips:not(.routed) > .strip:first-child { position: sticky; left: 0; z-index: 2; }
+/* the Master stays in view while the inserts scroll under it (docked row, with or without the
+   cable lane #437; the routed Mix view keeps it in place, where its cables are drawn) */
+.strips:not(.routed) > .strip:first-child, .mixer:not(.full) .strips.routed > .striprow > .strip:first-child { position: sticky; left: 0; z-index: 2; }
 .strip { width: 86px; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 0 6px 8px; background: var(--bg4); border-right: 1px solid var(--sep); min-height: 0; }
 .strip.on { background: var(--sel-bg2); box-shadow: inset 0 0 0 1px var(--sel-ring); }
 /* also selected (Ctrl+Shift+click): part of the group, without being the strip whose effects are shown */
@@ -1457,18 +1457,48 @@ select option { background: var(--bg4); color: var(--fg); }
 /* EQ quick low/high cut knobs */
 
 /* mixer: pan + stereo width side by side */
-/* routing (the maximized mixer, Mixer.tsx RouteLane): the strips' row, the cable lane under it */
+/* routing (Mixer.tsx RouteLane): the strips' row, the cable lane under it — maximized, and docked
+   while the title bar's Cables chip is on (#437) */
 .strips.routed { flex-direction: column; }
 .strips.routed > .striprow { display: flex; flex: 1; min-height: 0; }
-.routelane { flex: none; position: relative; background: var(--bg3); border-top: 1px solid var(--sep); }
+/* docked, the row is as wide as its content (a viewport at least): the sticky Master rides the
+   whole scroll range — stuck inside a viewport-wide row it would slide out once the inserts
+   scroll past the row's right edge */
+.mixer:not(.full) .strips.routed > .striprow { width: max-content; min-width: 100%; }
+/* the lane reads as a glass shelf under the strips: a static diagonal sheen and a lit top edge —
+   gradients only, no backdrop blur (that would pin a compositing layer for every frame of playback) */
+.routelane {
+  flex: none; position: relative; border-top: 1px solid var(--sep);
+  background:
+    linear-gradient(115deg, rgba(255, 255, 255, 0) 34%, rgba(255, 255, 255, .032) 47%, rgba(255, 255, 255, 0) 62%),
+    var(--bg3);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 7%, transparent);
+  transform-origin: top;
+  animation: laneIn .18s ease-out;
+}
+@keyframes laneIn { from { opacity: 0; transform: scaleY(.7); } }
 .routelane svg { position: absolute; left: 0; top: 0; overflow: visible; }
+/* the strips' traces in the lane's plate: a hairline under each strip's centre, a pad at its end */
+.routelane .trace line, .routelane .trace circle { stroke: var(--fg); stroke-opacity: .07; fill: none; }
+.routelane .trace circle { fill: var(--fg); fill-opacity: .1; stroke: none; }
+/* fresh cables draw themselves in (a new send does too); labels and the dashed sidechains fade.
+   pathLength=1 on the solid paths normalizes the draw; the SC keeps its dash pattern */
+.routelane .cable:not(.sc) path { stroke-dasharray: 1; animation: cableDraw .32s ease-out forwards; }
+@keyframes cableDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.routelane .cable.sc, .routelane .clabel { animation: laneFade .28s ease-out .08s backwards; }
+@keyframes laneFade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .routelane, .routelane .cable:not(.sc) path, .routelane .cable.sc, .routelane .clabel { animation: none; }
+  .routelane .cable:not(.sc) path { stroke-dasharray: none; }
+}
 .routelane .cable.dim { opacity: .35; }
 .routelane .clabel { cursor: ns-resize; }
 .routelane .clabel rect { fill: var(--bg5); stroke-width: 1; }
 .routelane .clabel text { font: 500 10px var(--mono); fill: var(--fg-hi); pointer-events: none; }
 .routelane .clabel:hover rect { fill: var(--bg6); }
 .routelane .rtghost { stroke: var(--blue); }
-.routelane .lanehint { position: absolute; left: 12px; top: 34px; font-size: 11px; color: var(--fg4); pointer-events: none; white-space: nowrap; }
+/* the hint rides mid-lane: the docked lane is half as tall as the maximized one */
+.routelane .lanehint { position: absolute; left: 12px; top: calc(50% - 7px); font-size: 11px; color: var(--fg4); pointer-events: none; white-space: nowrap; }
 .strip .rtport { flex: none; height: 18px; display: flex; align-items: center; justify-content: center; gap: 6px; }
 .strip .rtdot { width: 12px; height: 12px; border-radius: 50%; box-sizing: border-box; border: 2px solid var(--fg4); background: var(--bg1); cursor: crosshair; }
 .strip .rtdot:hover, .strip.on .rtdot { border-color: var(--blue); }
@@ -2035,6 +2065,10 @@ button.chip { color: var(--fg); }
 .fader .tick.u { background: var(--fg5); }
 .mvroute { height: 22px; margin-left: 10px; gap: 8px; color: var(--fg); font-size: 11.5px; }
 .mvroute kbd { padding: 0 5px; border: 1px solid var(--line2); border-radius: 4px; color: var(--fg4); font: 500 10px var(--sans); }
+/* the Mixer's Cables chip (the docked cable lane): lit while the lane shows */
+.mvcables { height: 22px; margin-left: 10px; transition: background .12s, transform .08s; }
+.mvcables:active { transform: scale(.96); }
+.mvcables.on { background: var(--on-bg); color: var(--blue-hi); }
 /* fader scale, quieter: short marks beside the slot; only 0 dB is a full line */
 .fader .tick { left: 15px; right: auto; width: 4px; background: color-mix(in srgb, var(--fg6) 45%, transparent); }
 .fader .tick.u { left: 5px; width: 14px; background: var(--fg6); }
