@@ -230,6 +230,33 @@ impl Safety {
         });
     }
 
+    /// The plugin (`format`, `cid`, module `path`; as effect and as instrument) was loaded when
+    /// the last session died. One the user loaded anyway after it failed the check is the
+    /// likely cause: it is refused again, so reopening the project does not crash once more
+    /// (the user can still load it anyway). Plugins that passed the check keep loading: a
+    /// Synkopa killed from the Task Manager says nothing against them. `true` when one was
+    /// refused.
+    pub fn distrust_after_crash(&self, format: &str, cid: &str, path: &str) -> bool {
+        let hit: Vec<(String, Entry)> = self
+            .known
+            .lock()
+            .iter()
+            .filter(|(k, e)| {
+                matches!(e.verdict, Verdict::Trusted)
+                    && [true, false]
+                        .iter()
+                        .any(|&instrument| **k == Request { format: format.into(), path: path.into(), cid: cid.into(), instrument }.key())
+            })
+            .map(|(k, e)| (k.clone(), Entry { fp: e.fp, verdict: Verdict::Crashed { why: DIED_IN_WAVE.into() } }))
+            .collect();
+        for (k, e) in &hit {
+            log::warn!("plugin {k}: loaded anyway and live when Synkopa crashed; it is not loaded again");
+            self.known.lock().insert(k.clone(), e.clone());
+            self.save(k, e);
+        }
+        !hit.is_empty()
+    }
+
     /// Synkopa exits normally: every trial this process runs ended well.
     pub fn survived_all(&self) {
         let me = std::process::id();
@@ -532,6 +559,34 @@ mod tests {
         s.trust(&r);
         s.survived_all();
         assert_eq!(Safety::with(Some(file), child(PASS)).verdict(&r), Some(Verdict::Trusted));
+    }
+
+    /// A plugin loaded anyway that survived its trial, then crashed Synkopa later (reopening the
+    /// last project at start): without this every start crashed until the project was deleted.
+    #[test]
+    fn a_trusted_plugin_live_in_a_crash_is_refused_again_but_one_that_passed_is_not() {
+        let dir = scratch("distrust");
+        let (bad, good) = (dir.join("bad.lv2"), dir.join("good.lv2"));
+        std::fs::write(&bad, b"v1").unwrap();
+        std::fs::write(&good, b"v1").unwrap();
+        let file = dir.join("safety.json");
+        let s = std::sync::Arc::new(Safety::with(Some(file.clone()), child(CRASH)));
+        let (rb, rg) = (req(&bad), req(&good));
+        assert!(s.check(&rb).is_err());
+        s.trust(&rb);
+        s.survived(&rb);
+        assert_eq!(s.verdict(&rb), Some(Verdict::Trusted));
+        let p = Safety::with(Some(file.clone()), child(PASS));
+        assert!(p.check(&rg).is_ok());
+
+        let next = Safety::with(Some(file.clone()), child(PASS));
+        assert!(next.distrust_after_crash(&rb.format, &rb.cid, &rb.path));
+        assert!(!next.distrust_after_crash(&rg.format, &rg.cid, &rg.path), "a plugin that passed the check is not blamed");
+        let e = next.check(&rb).unwrap_err();
+        assert!(e.contains("crashed Synkopa when it was loaded anyway"), "{e}");
+        assert!(next.check(&rg).is_ok());
+        let after = Safety::with(Some(file), child(PASS));
+        assert!(after.check(&rb).is_err(), "kept across starts until loaded anyway again");
     }
 
     #[test]
