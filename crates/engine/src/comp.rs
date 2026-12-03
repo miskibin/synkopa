@@ -125,8 +125,10 @@ pub(crate) fn build(comp: &Comp, tempo: &crate::engine::tempo::TempoMap, auditio
     CompRt { segs }
 }
 
-/// Puts freshly recorded passes — `(source, timeline start, length)` in beats, oldest
-/// first — on `track`:
+/// Puts freshly recorded passes — `(source, timeline start, length, source offset)` in
+/// beats, oldest first — on `track`. The offset skips a loop pass's lead-in handle: its
+/// file also holds the audio recorded around the loop range (see `finalize_take`), so
+/// crossfades and slipped takes read what was really sung there:
 ///
 /// * over a comp clip: they become new takes of its comp (the clip grows to show them);
 /// * over plain audio clips (an earlier single take): those become the first takes of a
@@ -135,7 +137,7 @@ pub(crate) fn build(comp: &Comp, tempo: &crate::engine::tempo::TempoMap, auditio
 ///
 /// The newest take becomes active: the comp plays it over its whole range (a last pass
 /// cut short by Stop leaves the rest of the range to the pass before it).
-pub fn land_takes(p: &mut Project, track: u32, passes: &[(Id, f64, f64)]) {
+pub fn land_takes(p: &mut Project, track: u32, passes: &[(Id, f64, f64, f64)]) {
     if passes.is_empty() {
         return;
     }
@@ -150,7 +152,7 @@ pub fn land_takes(p: &mut Project, track: u32, passes: &[(Id, f64, f64)]) {
         let origin = p.clips[ci].start - p.clips[ci].offset;
         let mut comp = p.comps.iter().find(|x| x.id == comp_id).unwrap().clone();
         let mut fresh = vec![];
-        for &(src, start, len) in passes {
+        for &(src, start, len, offset) in passes {
             let id = p.alloc_id();
             fresh.push(id);
             comp.takes.push(Take {
@@ -159,7 +161,7 @@ pub fn land_takes(p: &mut Project, track: u32, passes: &[(Id, f64, f64)]) {
                 source: src,
                 start: start - origin,
                 len,
-                offset: 0.0,
+                offset,
                 color: None,
             });
         }
@@ -204,14 +206,14 @@ pub fn land_takes(p: &mut Project, track: u32, passes: &[(Id, f64, f64)]) {
         .collect();
     old.sort_by(|a, b| a.start.total_cmp(&b.start));
     if old.is_empty() && passes.len() == 1 {
-        let (src, start, len) = passes[0];
+        let (src, start, len, offset) = passes[0];
         let id = p.alloc_id();
         p.clips.push(Clip {
             id,
             track,
             start,
             len,
-            offset: 0.0,
+            offset,
             kind: ClipKind::Audio,
             source: src,
             muted: false,
@@ -236,7 +238,7 @@ pub fn land_takes(p: &mut Project, track: u32, passes: &[(Id, f64, f64)]) {
     }
     // (source, timeline start, len, source offset)
     let mut all: Vec<(Id, f64, f64, f64)> = old.iter().map(|c| (c.source, c.start, c.len, c.offset)).collect();
-    all.extend(passes.iter().map(|&(s, a, l)| (s, a, l, 0.0)));
+    all.extend(passes.iter().copied());
     let origin = all.iter().map(|x| x.1).fold(f64::INFINITY, f64::min);
     let end = all.iter().map(|x| x.1 + x.2).fold(f64::NEG_INFINITY, f64::max);
     let id = p.alloc_id();

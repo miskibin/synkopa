@@ -7,7 +7,7 @@ import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
 import { InstIcon, laneAutoIcons, trackIcon } from '../ui/instIcons';
 import { VOL_UNITY, type Automation, type AutoPoint, type Channel, type Clip, type Comp, type CurveShape, type Id, type Marker, type Op, type Take, type Track } from '../api/types';
-import { boundaries, boundaryXfade, moveBoundary, setBoundaryXfade, takeEnd, toComp, toTimeline, unusedTakes, usedBeats, writeRange } from '../lib/comp';
+import { boundaries, boundaryXfade, moveBoundary, setBoundaryXfade, slipTakes, takeEnd, toComp, toTimeline, unusedTakes, usedBeats, writeRange } from '../lib/comp';
 import * as CA from '../state/comp';
 import { compById, LANE_H, takeRow, type TakeRow } from '../state/comp';
 import { clampMove, DEFAULT_TRACK_HEIGHT, markersAtTransients, MIN_CLIP_LEN, moveClips, moveWarp, newClip, newTrack, paintCells, pinWarp, quantizeWarp, snapWarpTime, placeClipCopy, removeWarp, resizeClip, resizeClips, sliceAcross, slipClips, slipRange, stackPatternClips, stretchClip, stretchClips, sharedSound, TOTAL, warpActive, warpDragBounds, warpedFrom } from '../lib/clipOps';
@@ -920,6 +920,7 @@ export function Playlist() {
     if (L) {
       e.preventDefault(); closeMenu();
       if (e.button === 2) { const sx = e.clientX, sy = e.clientY; track(() => {}, () => openTakeMenu(sx, sy, L, L.take)); return; }
+      if (e.button === 0 && (e.shiftKey || U.tool === 'slip')) return takeSlipDrag(e, L, e.ctrlKey || e.metaKey);
       if (e.button === 0) return swipeDrag(e, L);
       return;
     }
@@ -1517,6 +1518,29 @@ export function Playlist() {
       setU('compSel', null);
       say(tl('a.pl.swipeHint'));
     }, 'text');
+  }
+  /**
+   * Shift+drag on a take lane slides the take's audio under it — the fix for a take that
+   * came out late or early (Ctrl+Shift: every take of the comp, for a recording offset
+   * that was off). Not snapped: timing fixes are milliseconds.
+   */
+  function takeSlipDrag(e: PointerEvent, L: LaneHit, all: boolean) {
+    const comp = plain(L.comp), take = plain(L.take), spb = 60 / S.project.bpm;
+    const ids = all ? comp.takes.map(t => t.id) : [take.id];
+    const srcBeats = (t: Take) => (S.project.sources.find(s => s.id === t.ref)?.dur ?? 0) / spb;
+    const b0 = pt(e).beat, sx = e.clientX;
+    let g: Gesture | null = null;
+    track(ev => {
+      if (!g && Math.abs(ev.clientX - sx) < 3) return;
+      const r = slipTakes(comp, ids, pt(ev).beat - b0, srcBeats);
+      if (!g) g = new Gesture(tl('a.pl.takeSlip'));
+      g.update([{ op: 'putComp', comp: r.comp }]);
+      const ms = Math.round(r.d * spb * 1000);
+      say(tl(all ? 'a.pl.takeSlipAll' : 'a.pl.takeSlipOne', { name: take.name, ms: (ms > 0 ? '+' : '') + ms }));
+    }, () => {
+      if (g) g.end();
+      else say(tl('a.pl.takeSlipHint'));
+    }, 'ew-resize');
   }
   function boundaryDrag(e: PointerEvent, clip: Clip, i: number) {
     const cp = compById(clip.ref); if (!cp) return;

@@ -56,6 +56,14 @@ fn take_audio(p: &Project, source: Id) -> Vec<f32> {
     a.content().chunks(2).map(|f| f[0]).collect()
 }
 
+/// What a take plays: its file from `offset` for `len` beats (a loop pass's file also holds
+/// the handles around it).
+fn played_audio(p: &Project, t: &Take, bpm: f64) -> Vec<f32> {
+    let a = take_audio(p, t.source);
+    let from = frames(t.offset, bpm).min(a.len());
+    a[from..(from + frames(t.len, bpm)).min(a.len())].to_vec()
+}
+
 #[test]
 fn a_take_lines_up_with_the_beat_the_singer_heard() {
     // a pitch corrector on another track delays all playback (PDC); the device adds its own
@@ -108,14 +116,28 @@ fn loop_passes_keep_their_boundaries_with_latency() {
     assert_eq!(comp.takes.len(), 3, "the short tail is not a take");
     for (k, t) in comp.takes.iter().enumerate() {
         assert!((t.len - 4.0).abs() < 0.01, "take {k} is {} beats", t.len);
-        let a = take_audio(&p, t.source);
+        let a = played_audio(&p, t, bpm);
         let want = 0.1 * (k + 1) as f32;
         // (the audio thread wraps on the frame at or just after the loop end, so passes
         // drift by ≤ 1 frame each against this ideal input: allow a few at the edges; a
         // misplaced boundary would be off by the whole latency, 777 frames)
         let bad = (4..a.len() - 4).find(|&i| (a[i] - want).abs() > 1e-4);
-        assert_eq!(bad.map(|i| (i, a[i], a.len())), None, "take {k} holds audio of another pass (want {want})");
+        assert_eq!(bad.map(|i| (i, a[i], a.len())), None, "take {k} plays audio of another pass (want {want})");
     }
+    // ... and nothing recorded is thrown away at the wraps: each file keeps a second of the
+    // performance on both sides (the last one: the short tail after its wrap, until Stop)
+    let handle = SR as usize;
+    for (k, t) in comp.takes.iter().enumerate() {
+        let file = take_audio(&p, t.source);
+        let lead = frames(t.offset, bpm);
+        assert_eq!(lead, if k == 0 { 0 } else { handle }, "take {k} lead-in");
+        if k > 0 {
+            assert!((file[lead - 100] - 0.1 * k as f32).abs() < 1e-4, "take {k} starts with the end of the pass before");
+        }
+        let after = lead + frames(t.len, bpm) + 100;
+        assert!((file[after] - 0.1 * (k + 2) as f32).abs() < 1e-4, "take {k} goes on into what came next");
+    }
+    assert_eq!(take_audio(&p, comp.takes[2].source).len(), handle + pass + 2000 - io, "the last pass keeps its tail");
 }
 
 #[test]
@@ -387,7 +409,7 @@ fn stopping_on_the_wrap_keeps_the_delayed_last_sample_of_each_pass() {
     assert_eq!(takes[0].len, 3.0);
     assert_eq!(takes[1].len, 4.0);
     for (take, expected) in takes.iter().zip([(partial, 0.5, 0.6), (full, 0.7, 0.8)]) {
-        let audio = take_audio(&p, take.source);
+        let audio = played_audio(&p, take, 120.0);
         assert_eq!((audio.len(), audio[0], *audio.last().unwrap()), expected);
         assert!(audio[1..audio.len() - 1].iter().all(|&sample| sample == 0.0));
     }

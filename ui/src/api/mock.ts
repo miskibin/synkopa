@@ -488,23 +488,26 @@ export class MockBackend implements Backend {
     if (!r) return;
     const total = r.peaks.length / 2, spb = this.spb();
     const bounds = [0, ...this.passMarks(r, total), total];
-    const passes: [Float32Array, number][] = [];
+    // like the engine: a loop pass's file keeps a second of the performance on each side
+    const handle = r.lap ? 100 : 0;
+    const passes: [Float32Array, number, number, number][] = [];
     for (let k = 0; k < bounds.length - 1; k++) {
       const n = bounds[k + 1] - bounds[k];
       const cutShort = k > 0 && k === bounds.length - 2;
       if (n < (cutShort ? 100 * spb : 10)) continue; // a pass cut off right after the wrap is not a take
-      passes.push([Float32Array.from(r.peaks.slice(bounds[k] * 2, bounds[k + 1] * 2)), k === 0 ? r.clipStart : r.lap![0]]);
+      const a = Math.max(0, bounds[k] - handle), b = Math.min(total, bounds[k + 1] + handle);
+      passes.push([Float32Array.from(r.peaks.slice(a * 2, b * 2)), k === 0 ? r.clipStart : r.lap![0], n, bounds[k] - a]);
     }
     if (!passes.length) return this.settleRecTrack();
     const prev = structuredClone(this.p);
-    const landed: [Id, number, number][] = [];
-    for (const [pk, start] of passes) {
+    const landed: [Id, number, number, number][] = [];
+    for (const [pk, start, n, lead] of passes) {
       const id = this.p.nextId++, dur = pk.length / 2 / 100;
       const src: MockSource = { id, name: 'Take ' + (++this.takeN), color: '#d9678f', path: 'recordings/take' + this.takeN + '.wav', dur, sr: 48000, ch: 1, peakDb: -6, seed: id };
       this.srcMeta.set(id, src);
       this.recPeaks.set(id, pk);
       this.p.sources.push(strip(src));
-      landed.push([id, start, dur / spb]);
+      landed.push([id, start, n / 100 / spb, lead / 100 / spb]);
     }
     landTakes(this.p, r.track, landed, () => this.p.nextId++);
     this.pushUndo(prev); this.changed();

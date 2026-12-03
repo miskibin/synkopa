@@ -128,13 +128,35 @@ export function compExtent(comp: Comp): [number, number] {
   return [Math.min(...comp.takes.map(t => t.start)), Math.max(...comp.takes.map(takeEnd))];
 }
 
+/** The least of its file a slipped take keeps playing, beats. */
+const SLIP_KEEP = 1 / 16;
+
+/**
+ * Slides the audio of takes `ids` under them by `d` beats (> 0 = later, < 0 = earlier):
+ * each take's `offset` changes, its place, length and regions stay — the fix for a take
+ * recorded late or early. All move by one shift, limited so each keeps reading its file
+ * (`srcBeats(t)`: the length of `t`'s file in beats); a loop pass's file holds a second
+ * of the performance on each side to slide into. Returns the comp and the shift applied.
+ */
+export function slipTakes(comp: Comp, ids: Id[], d: number, srcBeats: (t: Take) => number): { comp: Comp; d: number } {
+  const moved = comp.takes.filter(t => ids.includes(t.id));
+  if (!moved.length || !isFinite(d)) return { comp, d: 0 };
+  // later: the offset falls to 0 at most; earlier: it rises while the take still plays some of its file
+  const hi = Math.min(...moved.map(t => t.offset));
+  const lo = Math.max(...moved.map(t => t.offset - Math.max(t.offset, srcBeats(t) - SLIP_KEEP)));
+  const dd = Math.min(Math.max(d, lo), hi);
+  if (dd === 0) return { comp, d: 0 };
+  return { comp: { ...comp, takes: comp.takes.map(t => ids.includes(t.id) ? { ...t, offset: Math.max(0, t.offset - dd) } : t) }, d: dd };
+}
+
 const plainAudio = (c: Clip) => c.kind === 'audio' && !c.rev && !c.norm && !c.polarity && !c.swapStereo && !(c.tune && (c.tune.notes.length || c.tune.pencil?.length));
 
 /**
- * Puts freshly recorded passes — [source, timeline start, length] in beats, oldest first —
- * on `track` (mutates `p`; mirrors `comp::land_takes`). `alloc` hands out new ids.
+ * Puts freshly recorded passes — [source, timeline start, length, source offset] in beats,
+ * oldest first — on `track` (mutates `p`; mirrors `comp::land_takes`). The offset skips a
+ * loop pass's lead-in handle (0 when left out). `alloc` hands out new ids.
  */
-export function landTakes(p: Project, track: number, passes: [Id, number, number][], alloc: () => Id) {
+export function landTakes(p: Project, track: number, passes: ([Id, number, number] | [Id, number, number, number])[], alloc: () => Id) {
   if (!passes.length) return;
   const comps = p.comps ?? (p.comps = []);
   const r0 = Math.min(...passes.map(x => x[1])), r1 = Math.max(...passes.map(x => x[1] + x[2]));
@@ -144,9 +166,9 @@ export function landTakes(p: Project, track: number, passes: [Id, number, number
     const comp = comps.find(x => x.id === hit.ref)!;
     const origin = hit.start - hit.offset;
     const fresh: Id[] = [];
-    for (const [src, start, len] of passes) {
+    for (const [src, start, len, offset = 0] of passes) {
       const id = alloc(); fresh.push(id);
-      comp.takes.push({ id, name: 'Take ' + (comp.takes.length + 1), ref: src, start: start - origin, len, offset: 0 });
+      comp.takes.push({ id, name: 'Take ' + (comp.takes.length + 1), ref: src, start: start - origin, len, offset });
     }
     const lo = compExtent(comp)[0];
     if (lo < 0) {
@@ -162,11 +184,11 @@ export function landTakes(p: Project, track: number, passes: [Id, number, number
   }
   const old = p.clips.filter(c => plainAudio(c) && overlaps(c)).sort((a, b) => a.start - b.start);
   if (!old.length && passes.length === 1) {
-    const [src, start, len] = passes[0];
-    p.clips.push({ ...newClip(alloc(), track, start, len, 'audio', src), followTempo: true });
+    const [src, start, len, offset = 0] = passes[0];
+    p.clips.push({ ...newClip(alloc(), track, start, len, 'audio', src), offset, followTempo: true });
     return;
   }
-  const all: [Id, number, number, number][] = [...old.map(c => [c.ref, c.start, c.len, c.offset] as [Id, number, number, number]), ...passes.map(([s, a, l]) => [s, a, l, 0] as [Id, number, number, number])];
+  const all: [Id, number, number, number][] = [...old.map(c => [c.ref, c.start, c.len, c.offset] as [Id, number, number, number]), ...passes.map(([s, a, l, o = 0]) => [s, a, l, o] as [Id, number, number, number])];
   const origin = Math.min(...all.map(x => x[1])), end = Math.max(...all.map(x => x[1] + x[2]));
   const comp: Comp = { id: alloc(), name: 'Comp ' + (comps.length + 1), takes: [], regions: [], xfade: DEFAULT_XFADE };
   all.forEach(([src, start, len, offset], k) => comp.takes.push({ id: alloc(), name: 'Take ' + (k + 1), ref: src, start: start - origin, len, offset }));

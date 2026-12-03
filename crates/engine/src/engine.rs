@@ -619,6 +619,8 @@ static SIDE_FILE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsiz
 /// buffers in memory, so an hour would hold ~1.4 GB. When a take reaches it, the take ends
 /// (as when the song reaches its end) and what was captured lands as the clip.
 const TAKE_MAX_SECONDS: usize = 30 * 60;
+/// Audio a loop pass keeps on each side of its loop range (see `finalize_take`).
+const TAKE_HANDLE_SECONDS: f64 = 1.0;
 
 impl Engine {
     pub fn new(mut project: Project, factory: Arc<dyn PluginFactory>) -> Arc<Self> {
