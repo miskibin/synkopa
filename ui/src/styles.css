@@ -811,11 +811,6 @@ select option { background: var(--bg4); color: var(--fg); }
 .tbmenus .projName { flex: 0 1 auto; min-width: 0; max-width: none; }
 .tbstatus .hled { width: 6px; height: 6px; flex: none; border-radius: 50%; }
 .tbstatus .readout { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
-/* a long readout (a project's name and key) leaves the tool hint at least half the line */
-.tbstatus .readout:has(+ .hinttxt) { max-width: 50%; }
-.tbstatus .hinttxt { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg5); }
-/* what the last action did and what the tool does are two messages: a rule between them */
-.tbstatus .readout:not(:empty) + .hinttxt { margin-left: 4px; padding-left: 12px; border-left: 1px solid var(--line2); }
 .tbstatus .offgrid { flex: none; }
 .tbstatus .inrow { flex: none; }
 .mainvol { display: flex; align-items: center; height: 30px; }
@@ -1818,6 +1813,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .askbtn { flex: none; display: flex; align-items: center; gap: 5px; height: 22px; margin-left: 0; padding: 0 7px; border: 0; border-radius: 6px; background: transparent; color: var(--blue-hi); font: 600 11px var(--sans); cursor: pointer; white-space: nowrap; }
 .askbtn:hover { background: color-mix(in srgb, var(--blue) 18%, transparent); color: var(--fg-hi); }
 .askbtn:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.askbtn.askslot { visibility: hidden; pointer-events: none; }
 
 /* an effect (or a whole chain) dragged over a mixer strip: where it lands */
 .strip[data-fx-drop] { outline: 2px solid var(--blue); outline-offset: -2px; background: color-mix(in srgb, var(--blue) 10%, transparent); }

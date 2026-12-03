@@ -48,3 +48,13 @@ export function AskButton() {
     </button>
   );
 }
+
+/** The Ask button's room when it is turned off: invisible and out of reach, as wide as the button. */
+export function AskSlot() {
+  return (
+    <span class="askbtn askslot" aria-hidden="true">
+      <svg width="13" height="13" viewBox={APP_GLYPH.ask.vb}><path d={APP_GLYPH.ask.d} /></svg>
+      <span>{t('d.ask.button')}</span>
+    </span>
+  );
+}

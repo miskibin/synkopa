@@ -14,7 +14,6 @@ import { be } from '../api/backend';
 import { notify } from '../state/notice';
 import { baseName, clamp, fmtPos, TapTracker } from '../lib/format';
 import { compiledSig } from '../lib/signatures';
-import { snapLabel } from '../lib/snap';
 
 /** Bar numbers follow the song's meters. */
 const sigs = createMemo(() => compiledSig(S.project.sigPoints));
@@ -33,7 +32,7 @@ import { track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
 import { Icon } from '../ui/icons';
 import { UpdateChip } from './Updates';
-import { AskButton, askChatGPT } from './Ask';
+import { AskButton, AskSlot, askChatGPT } from './Ask';
 import { openAbout } from './About';
 import { setCommandMenus, setPaletteOpen } from './Palette';
 import { MissingChip } from './MissingAudio';
@@ -219,7 +218,6 @@ export function Toolbar() {
     void win.startDragging();
   };
   const wins = () => U.plugs.length + (rackFloating() ? 1 : 0) + (rollFloating() ? 1 : 0);
-  const hint = () => t('a.tb.statusHint', { tool: t(TOOLS.find(x => x[0] === U.tool)![2]), hint: t(TOOL_HINT[U.tool]), snap: U.alt ? 'off' : snapLabel(U.snap, U.bw).replace('Snap: ', '') });
   // Two rows on shared columns (FL's bar): row 1 holds what is used all the time — menus, transport,
   // tempo and key, pattern, output, panels — at one height; row 2, quieter, holds what belongs to
   // the control above it: the status line under the menus, the song position under the transport,
@@ -235,7 +233,9 @@ export function Toolbar() {
             <button class="cmdbtn" title={t('a.cmd.title') + ' (Ctrl+K)'} aria-label={t('a.cmd.title')} onClick={() => setPaletteOpen(true)}>
               <Icon d="M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14z M20 20l-4-4" size={13} /><kbd>Ctrl K</kbd>
             </button>
-            <Show when={prefs().askButton}><AskButton /></Show>
+            {/* turned off, the button keeps its room (an empty slot of its width), so the status line under the menus stays as wide;
+                when the bar runs out of room it gives the room up with the button (f5) */}
+            <Show when={prefs().askButton} fallback={<AskSlot />}><AskButton /></Show>
             <MissingChip />
             {/* the project's name is the window's (taskbar) title; here only the unsaved mark, with the path on hover */}
             <Show when={S.dirty}><span data-drag class="projName" title={(S.path ?? t('a.tb.unsavedProj')) + t('a.tb.unsavedChanges')}><span data-drag class="dirty">•</span></span></Show>
@@ -247,7 +247,6 @@ export function Toolbar() {
             <span class="hled" style={{ background: S.transport.rec && U.playing ? 'var(--red)' : U.playing ? 'var(--green)' : 'var(--fg6)' }} />
             <Show when={shownPreview()} fallback={<>
               <span class="readout" data-readout title={U.readout}>{U.readout}</span>
-              <Show when={prefs().hints}><span class="hinttxt" title={hint()}>{hint()}</span></Show>
             </>}>
               <PreviewLine />
             </Show>
@@ -356,10 +355,10 @@ export function Toolbar() {
             </Show>
           </ChipBoundary>
         </div>
-        {/* under the output and the panels: the loop range (when there is one) and Follow (F) */}
+        {/* under the output and the panels: the loop range (when there is one) and Follow (F); what a tool does is on its button's hover */}
         <div class="tbc tbview" data-drag>
           <ChipBoundary name={t('d.ui.pn.panels')}>
-            {/* a found, downloading or downloaded update: a quiet row 2 switch here, so the status line keeps its room for the hint */}
+            {/* a found, downloading or downloaded update: a quiet row 2 switch here, so the status line keeps its room */}
             <UpdateChip />
             <Show when={S.project.loop}>{l => (
               <span data-drag class="loopText" title={t('a.tb.loopTip')}
