@@ -69,7 +69,7 @@ export function Toolbar() {
     const refit = () => { raf = 0; if (barEl.isConnected && barEl.clientWidth > 0) fitLevel(apply, fits); };
     const later = () => { if (!raf) raf = requestAnimationFrame(refit); };
     // what ticks while playing (the position, the status line, the meters) never changes what fits
-    const ticking = (n: Node) => !!(n.nodeType === 1 ? (n as Element) : n.parentElement)?.closest('.clock, .clockbox, .tbstatus, .cpumeter, .inmeter, .songpos');
+    const ticking = (n: Node) => !!(n.nodeType === 1 ? (n as Element) : n.parentElement)?.closest('.clock, .clockbox, .tbstatus, .hinttxt, .cpumeter, .inmeter, .songpos');
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(later) : null;
     ro?.observe(barEl);
     const mo = typeof MutationObserver !== 'undefined' ? new MutationObserver(rs => { if (rs.some(r => !ticking(r.target))) later(); }) : null;
@@ -247,7 +247,6 @@ export function Toolbar() {
             <span class="hled" style={{ background: S.transport.rec && U.playing ? 'var(--red)' : U.playing ? 'var(--green)' : 'var(--fg6)' }} />
             <Show when={shownPreview()} fallback={<>
               <span class="readout" data-readout title={U.readout}>{U.readout}</span>
-              <Show when={prefs().hints}><span class="hinttxt" title={hint()}>{hint()}</span></Show>
             </>}>
               <PreviewLine />
             </Show>
@@ -356,10 +355,12 @@ export function Toolbar() {
             </Show>
           </ChipBoundary>
         </div>
-        {/* under the output and the panels: the loop range (when there is one) and Follow (F) */}
+        {/* under the output and the panels: what the tool does (the status line keeps its whole width for what the
+            last action did), the loop range (when there is one) and Follow (F) */}
         <div class="tbc tbview" data-drag>
           <ChipBoundary name={t('d.ui.pn.panels')}>
-            {/* a found, downloading or downloaded update: a quiet row 2 switch here, so the status line keeps its room for the hint */}
+            <Show when={prefs().hints}><span class="hinttxt" data-drag title={hint()}>{hint()}</span></Show>
+            {/* a found, downloading or downloaded update: a quiet row 2 switch here, so the status line keeps its room */}
             <UpdateChip />
             <Show when={S.project.loop}>{l => (
               <span data-drag class="loopText" title={t('a.tb.loopTip')}
