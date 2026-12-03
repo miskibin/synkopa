@@ -402,7 +402,7 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 .midiled { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--fg5); transition: background .12s, box-shadow .12s; }
 .midiled.on { background: color-mix(in srgb, var(--green) 55%, var(--bg6)); }
 .midiled.on.hit { background: var(--green); box-shadow: 0 0 6px var(--green); transition: none; }
-.midibtn .midinote { width: 7ch; display: flex; align-items: center; gap: 3px; overflow: hidden; white-space: nowrap; color: var(--green); }
+.midibtn .midinote { width: calc(6.5ch + 14px); font: 600 11px var(--mono); display: flex; align-items: center; gap: 3px; overflow: hidden; white-space: nowrap; color: var(--green); }
 .midibtn .midinote svg { flex: none; }
 .midibtn .midinote .mono { font: 600 11px var(--mono); color: var(--fg-hi); overflow: hidden; text-overflow: ellipsis; }
 .midibtn .midinote .mono.chord { color: var(--green); }
