@@ -6,7 +6,8 @@ import { keyOf } from '../lib/pattern';
 import { valueAt } from '../lib/automation';
 import { EDGE_INSET, handleAt, HANDLE_MIN_W, type EnvHit } from '../lib/envEdit';
 import type { LaneOverlaps } from '../lib/overlaps';
-import { boundaries, takeEnd, toComp } from '../lib/comp';
+import { boundaries, takeEnd, toTimeline } from '../lib/comp';
+import type { tempoClock } from '../lib/tempoLane';
 import { warpActive } from '../lib/clipOps';
 import { mix } from '../lib/color';
 import { rgba, T } from '../ui/theme';
@@ -47,6 +48,7 @@ export interface View {
   ver?: number;
   /** device pixels per CSS pixel of the canvas: waveforms draw one column per device pixel */
   dpr?: number;
+  compTempo?: ReturnType<typeof tempoClock>;
 }
 
 interface Lookups { ver: number; pats: Map<Id, Pattern>; chans: Map<Id, Channel>; sigs: Map<Id, string>; srcs: Map<Id, Source>; autos: Map<Id, Automation>; comps: Map<Id, Comp>; patIcons: Map<number, string | null> }
@@ -207,14 +209,23 @@ export function drawGrid(g: CanvasRenderingContext2D, v: View, p: Project, rec: 
 /** Waveform of `take` between timeline px `xa`..`xb`, centred on `mid`. */
 function takeWave(g: CanvasRenderingContext2D, v: View, clip: Clip, t: Take, xa: number, xb: number, mid: number, half: number, gain: number) {
   const pk = getPeaks(t.ref); if (!pk) { g.fillRect(xa, mid, xb - xa, 1); return; }
-  const dpr = v.dpr ?? 1, w = 1 / dpr, rate = 100 * v.spb, src = (x: number) => (toComp(clip, x / v.bw) - t.start + t.offset) * rate;
-  const wave = waveRange(t.ref, false, false, pk, rate / v.bw / dpr), n = pk.length / 2;
+  const dpr = v.dpr ?? 1, w = 1 / dpr;
+  const start = toTimeline(clip, t.start), clock = v.compTempo;
+  const sourceStart = t.offset * (clock?.secondsPerBeat(start) ?? v.spb);
+  const takeTime = clock?.secondsAt(start) ?? start * v.spb;
+  const src = (x: number) => 100 * ((clock?.secondsAt(x / v.bw) ?? x / v.bw * v.spb) - takeTime + sourceStart);
+  // Use one detail level for the take so repainting a strip matches a full paint.
+  const spb = clock ? (clock.secondsAt(start + t.len) - takeTime) / t.len : v.spb;
+  const wave = waveRange(t.ref, false, false, pk, 100 * spb / v.bw / dpr), n = pk.length / 2;
   g.beginPath();
+  let c0 = src(Math.floor(xa * dpr) / dpr);
   for (let k = Math.floor(xa * dpr), ke = Math.ceil(xb * dpr); k < ke; k++) {
-    const x = k / dpr, c0 = src(x), c1 = src(x + w);
+    const x = k / dpr, c1 = src((k + 1) / dpr);
     if (c0 >= n) break;
-    if (c1 < 0) continue;
-    const [mn, mx] = wave(c0, c1);
+    const from = c0;
+    c0 = c1;
+    if (c1 <= 0) continue;
+    const [mn, mx] = wave(Math.max(0, from), c1);
     const ya = mid - clamp(mx * gain, 0, 1) * half, yb = mid - clamp(mn * gain, -1, 0) * half;
     g.rect(x, ya, w, Math.max(0.6, yb - ya));
   }

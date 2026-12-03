@@ -7,7 +7,7 @@ import type { BeatRange } from '../lib/patLoop';
 import type { MidiMap, 
   ClipSample, PreviewWave,
   AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Relinked, RelinkSearch,
-  KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiStatus, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect,
+  KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect,
   AudioToMidiArgs, AudioToMidiResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress, ChordAnalysis, ChordDetail, ChordModelStatus, ChordsToPatternResult,
 } from './types';
 
@@ -278,6 +278,8 @@ export interface Backend {
   midiSetTarget(channel: Id | null): Promise<MidiStatus>;
   /** Plays every key at `fixed` (1..127), or at the keyboard's velocity (null); saved across sessions. */
   midiSetVelocity(fixed: number | null): Promise<MidiStatus>;
+  /** Shape the keyboard's own velocity (touch curve + output range); the engine sanitizes it. Saved with the app settings. */
+  midiSetVelocityCurve(curve: VelocityCurve): Promise<MidiStatus>;
   /** Arms a learned CC binding's pickup anchor: the parameter's normalized value. A binding is inert
    * on the audio thread until this arrives. `sinceRevision` is the project revision that value was
    * read at: the engine drops the anchor once a project was opened or created after it (an ordinary
@@ -638,6 +640,7 @@ export function tauriBackend(): Backend {
     midiStatus: () => invoke('midi_status'),
     midiSetTarget: channel => invoke('midi_set_target', { channel }),
     midiSetVelocity: fixed => invoke('midi_set_velocity', { fixed }),
+    midiSetVelocityCurve: curve => invoke('midi_set_velocity_curve', { curve }),
     armMidiCc: (cc, anchor, sinceRevision) => invoke('midi_arm_cc', { cc, anchor, sinceRevision }),
     midiLearnListen: on => invoke('midi_learn_listen', { on }),
     libraryList: () => invoke('library_list'),

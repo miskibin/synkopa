@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use wave_audio_io::AudioConfig;
 use wave_engine::synth::MetronomeSound;
-use wave_midi_in::MidiDevice;
+use wave_midi_in::{MidiDevice, VelocityCurve};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -15,6 +15,8 @@ pub struct Settings {
     pub midi_device: Option<MidiDevice>,
     /// The MIDI keyboard plays every key at this velocity (`None` = the keyboard's own).
     pub midi_fixed_velocity: Option<u8>,
+    /// How the MIDI keyboard's own velocity is shaped (touch curve and output range).
+    pub midi_velocity_curve: VelocityCurve,
     pub folders: Vec<String>,
     pub last_project: Option<String>,
     /// Projects opened or saved lately, newest first, at most [`RECENT_MAX`] (File → Open recent).

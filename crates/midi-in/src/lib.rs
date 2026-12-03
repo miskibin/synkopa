@@ -4,7 +4,7 @@
 //! activity) is tested without hardware; [`MidirBackend`] is the real one.
 
 use std::any::Any;
-use std::sync::atomic::{AtomicU64, AtomicU8, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicU8, Ordering::Relaxed};
 use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::Duration;
@@ -27,9 +27,68 @@ pub struct MidiDevice {
 #[serde(rename_all = "camelCase")]
 pub struct LastNote {
     pub key: u8,
-    /// 1..127 (0 for a release).
+    /// 1..127 as the instrument plays it, after the velocity curve or the fixed velocity
+    /// (0 for a release).
     pub velocity: u8,
+    /// 1..127 as the keyboard sent it, before any mapping (0 for a release).
+    #[serde(default)]
+    pub in_velocity: u8,
     pub on: bool,
+}
+
+/// How hard you play becomes how loud it sounds: a touch curve plus an output range, applied
+/// to every note-on from the keyboard (live and recorded), like FL Studio's note-on velocity
+/// curve and Ableton's Velocity device (Out Low / Out Hi).
+///
+/// The input `v` (1..127) is normalised to `x = (v - 1) / 126`, bent to `x ^ (4 ^ (-curve / 100))`
+/// and scaled into `min..=max`. `curve` > 0 is a soft touch (light playing comes out louder),
+/// < 0 a hard one; the default (0, 1, 127) changes nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VelocityCurve {
+    /// -100 (hard) ..= 100 (soft).
+    pub curve: i8,
+    /// The quietest note-on that comes out (1..=127).
+    pub min: u8,
+    /// The loudest note-on that comes out (1..=127, at least `min`).
+    pub max: u8,
+}
+
+impl Default for VelocityCurve {
+    fn default() -> Self {
+        Self { curve: 0, min: 1, max: 127 }
+    }
+}
+
+impl VelocityCurve {
+    /// In range: curve -100..=100, 1 <= min <= max <= 127 (a reversed range is swapped).
+    pub fn sanitized(self) -> Self {
+        let (a, b) = (self.min.clamp(1, 127), self.max.clamp(1, 127));
+        Self { curve: self.curve.clamp(-100, 100), min: a.min(b), max: a.max(b) }
+    }
+
+    pub fn is_identity(self) -> bool {
+        self == Self::default()
+    }
+
+    /// The velocity an instrument gets for a key struck at `v` (1..127). Pure arithmetic:
+    /// safe on the driver callback (no allocation, no lock).
+    pub fn map(self, v: u8) -> u8 {
+        let c = self.sanitized();
+        let x = (v.clamp(1, 127) - 1) as f64 / 126.0;
+        let y = x.powf(4f64.powf(-(c.curve as f64) / 100.0));
+        let out = c.min as f64 + (c.max - c.min) as f64 * y;
+        (out.round() as u8).clamp(c.min, c.max)
+    }
+
+    fn pack(self) -> u32 {
+        let c = self.sanitized();
+        (c.curve as u8 as u32) << 16 | (c.min as u32) << 8 | c.max as u32
+    }
+
+    fn unpack(v: u32) -> Self {
+        Self { curve: (v >> 16) as u8 as i8, min: (v >> 8) as u8, max: v as u8 }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -49,6 +108,8 @@ pub struct MidiStatus {
     /// Every key plays at this velocity (1..127) whatever the keyboard sends; `None` = the
     /// keyboard's own velocity.
     pub fixed_velocity: Option<u8>,
+    /// How the keyboard's own velocity is shaped (ignored while `fixed_velocity` is set).
+    pub velocity_curve: VelocityCurve,
 }
 
 /// What to tell the UI about a key event as it happens.
@@ -122,18 +183,22 @@ pub struct MidiInput {
     last: Arc<AtomicU64>,
     /// The fixed note-on velocity (0 = the keyboard's own); read by the driver callback.
     fixed: Arc<AtomicU8>,
+    /// The packed [`VelocityCurve`]; read by the driver callback.
+    curve: Arc<AtomicU32>,
 }
 
+/// Packed last key event: count in the top 32 bits, then input velocity, on, key, velocity.
 fn pack(count: u64, n: LastNote) -> u64 {
-    count << 24 | (n.on as u64) << 16 | (n.key as u64) << 8 | n.velocity as u64
+    count << 32 | (n.in_velocity as u64) << 24 | (n.on as u64) << 16 | (n.key as u64) << 8 | n.velocity as u64
 }
 
 fn unpack(v: u64) -> (u64, Option<LastNote>) {
-    let count = v >> 24;
+    let count = v >> 32;
     if count == 0 {
         return (0, None);
     }
-    (count, Some(LastNote { key: (v >> 8) as u8 & 0x7F, velocity: v as u8, on: v >> 16 & 1 == 1 }))
+    let n = LastNote { key: (v >> 8) as u8 & 0x7F, velocity: v as u8, in_velocity: (v >> 24) as u8, on: v >> 16 & 1 == 1 };
+    (count, Some(n))
 }
 
 impl MidiInput {
@@ -149,6 +214,7 @@ impl MidiInput {
             inner: Mutex::new(Inner { wanted: None, open: None, error: None, target: None }),
             last: Arc::new(AtomicU64::new(0)),
             fixed: Arc::new(AtomicU8::new(0)),
+            curve: Arc::new(AtomicU32::new(VelocityCurve::default().pack())),
         });
         let weak: Weak<Self> = Arc::downgrade(&m);
         thread::Builder::new()
@@ -181,6 +247,7 @@ impl MidiInput {
             note_count,
             target: g.target,
             fixed_velocity: Some(self.fixed.load(Relaxed)).filter(|v| *v > 0),
+            velocity_curve: VelocityCurve::unpack(self.curve.load(Relaxed)),
         }
     }
 
@@ -216,6 +283,13 @@ impl MidiInput {
     /// Takes effect on the next key, live and when recording.
     pub fn set_fixed_velocity(&self, vel: Option<u8>) -> MidiStatus {
         self.fixed.store(vel.map_or(0, |v| v.clamp(1, 127)), Relaxed);
+        self.status()
+    }
+
+    /// Shapes the keyboard's own velocity (sanitized); takes effect on the next key, live and
+    /// when recording. A fixed velocity, while set, wins over it.
+    pub fn set_velocity_curve(&self, c: VelocityCurve) -> MidiStatus {
+        self.curve.store(c.pack(), Relaxed);
         self.status()
     }
 
@@ -272,6 +346,7 @@ impl MidiInput {
             note: self.hooks.note.clone(),
             last: self.last.clone(),
             fixed: self.fixed.clone(),
+            curve: self.curve.clone(),
         };
         match self.backend.connect(id, Box::new(move |raw: &[u8]| sink.handle(raw))) {
             Ok(conn) => {
@@ -292,24 +367,27 @@ struct CallbackState {
     note: Arc<dyn Fn(&MidiNoteEvent) + Send + Sync>,
     last: Arc<AtomicU64>,
     fixed: Arc<AtomicU8>,
+    curve: Arc<AtomicU32>,
 }
 
 impl CallbackState {
     fn handle(&self, raw: &[u8]) {
         let Some(mut m) = MidiMsg::parse(raw) else { return };
+        let mut in_vel = 0;
         if let MidiMsg::NoteOn { vel, .. } = &mut m {
-            match self.fixed.load(Relaxed) {
-                0 => {}
-                f => *vel = f,
-            }
+            in_vel = *vel;
+            *vel = match self.fixed.load(Relaxed) {
+                0 => VelocityCurve::unpack(self.curve.load(Relaxed)).map(*vel),
+                f => f,
+            };
         }
         (self.message)(m);
         let n = match m {
-            MidiMsg::NoteOn { key, vel, .. } => LastNote { key, velocity: vel, on: true },
-            MidiMsg::NoteOff { key, .. } => LastNote { key, velocity: 0, on: false },
+            MidiMsg::NoteOn { key, vel, .. } => LastNote { key, velocity: vel, in_velocity: in_vel, on: true },
+            MidiMsg::NoteOff { key, .. } => LastNote { key, velocity: 0, in_velocity: 0, on: false },
             _ => return,
         };
-        let count = (self.last.load(Relaxed) >> 24) + 1;
+        let count = (self.last.load(Relaxed) >> 32) + 1;
         self.last.store(pack(count, n), Relaxed);
         (self.note)(&MidiNoteEvent { note: n, count });
     }

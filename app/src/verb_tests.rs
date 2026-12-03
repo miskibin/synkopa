@@ -55,7 +55,7 @@ fn with_a_comp(d: &std::path::Path) -> (Headless, u64, u64, [u64; 2]) {
         srcs.push(h.engine().project().clips.iter().find(|c| c.id == clip).unwrap().source);
     }
     let mut p = h.engine().project();
-    wave_engine::comp::land_takes(&mut p, 0, &[(srcs[1], 0.0, 2.0)]);
+    wave_engine::comp::land_takes(&mut p, 0, &[(srcs[1], 0.0, 2.0, 0.0)]);
     control(&h, "set_project", &json!({ "project": serde_json::to_value(&p).unwrap() }), None, None).unwrap();
     let p = h.engine().project();
     let clip = p.clips.iter().find(|c| c.kind == ClipKind::Comp).expect("the passes became a comp clip");

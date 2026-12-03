@@ -872,8 +872,12 @@ export interface LatencyReport {
 
 /** A MIDI input port. `id` is stable per port and is what `midiSelectDevice` takes. */
 export interface MidiDevice { id: string; name: string }
-/** The last key event, for an activity light. `velocity` is 1..127 (0 on a release). */
-export interface MidiLastNote { key: number; velocity: number; on: boolean }
+/** The last key event, for an activity light. `velocity` is what the instrument plays, 1..127 after
+ *  the velocity curve or fixed velocity (0 on a release); `inVelocity` what the keyboard sent. */
+export interface MidiLastNote { key: number; velocity: number; inVelocity: number; on: boolean }
+/** How hard you play becomes how loud it sounds (crates/midi-in `VelocityCurve`): `curve` -100 (hard)
+ *  ..100 (soft, light playing comes out louder), output range `min..max` (1..127). 0/1/127 = unchanged. */
+export interface VelocityCurve { curve: number; min: number; max: number }
 export interface MidiStatus {
   /** The device that is open and feeding notes right now. */
   connected: MidiDevice | null;
@@ -888,6 +892,8 @@ export interface MidiStatus {
   target: Id | null;
   /** Every key plays at this velocity (1..127); null = the keyboard's own velocity. */
   fixedVelocity: number | null;
+  /** How the keyboard's own velocity is shaped (ignored while `fixedVelocity` is set). */
+  velocityCurve: VelocityCurve;
 }
 /** Event `midi-note`: one key down/up as it happens. */
 export interface MidiNoteEvent { note: MidiLastNote; count: number }

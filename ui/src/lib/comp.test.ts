@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Comp, Project } from '../api/types';
-import { boundaries, landTakes, moveBoundary, removeTake, setBoundaryXfade, swapRange, unusedTakes, validateComp, writeRange } from './comp';
+import { boundaries, landTakes, moveBoundary, removeTake, setBoundaryXfade, slipTakes, swapRange, unusedTakes, validateComp, writeRange } from './comp';
+import { tempoClock } from './tempoLane';
 
 const comp = (regions: Comp['regions'], n = 3): Comp => ({
   id: 100, name: 'Comp 1', xfade: 0.01, regions,
@@ -97,6 +98,13 @@ describe('landing recorded passes', () => {
     const c = p.comps![0];
     expect(c.regions).toEqual([{ take: c.takes[2].id, from: 0, to: 1.5 }, { take: c.takes[1].id, from: 1.5, to: 4 }]);
   });
+  it('a loop pass plays past its lead-in handle', () => {
+    const p = base(); let id = 2000;
+    landTakes(p, 0, [[1, 8, 4, 0], [2, 8, 4, 2]], () => id++);
+    expect(p.comps![0].takes.map(t => [t.start, t.len, t.offset])).toEqual([[0, 4, 0], [0, 4, 2]]);
+    landTakes(p, 0, [[3, 8, 4, 2]], () => id++);
+    expect(p.comps![0].takes[2]).toMatchObject({ start: 0, len: 4, offset: 2 });
+  });
   it('one pass over a plain clip turns both into takes; over a comp it adds a take', () => {
     const p = base(); let id = 2000;
     landTakes(p, 0, [[1, 4, 4]], () => id++);
@@ -109,5 +117,41 @@ describe('landing recorded passes', () => {
     expect(c.takes.map(t => t.start)).toEqual([2, 2, 0]);
     expect(clip).toMatchObject({ start: 2, len: 6, offset: 0 });
     expect(c.regions).toEqual([{ take: c.takes[2].id, from: 0, to: 4 }, { take: c.takes[1].id, from: 4, to: 6 }]);
+  });
+});
+
+describe('slipping takes', () => {
+  // three 8-beat takes in files with a 2-beat handle on each side (12 beats of audio)
+  const handled = () => { const c = comp([r(1, 0, 8)]); c.takes = c.takes.map(t => ({ ...t, offset: 2 })); return c; };
+  const file = () => ({ spb: 0.5, source: 6, span: 4 });
+  it('moves the audio of one take and keeps its place, length and regions', () => {
+    const c = handled(), out = slipTakes(c, [2], -0.25, file);
+    expect(out.d).toBe(-0.25);
+    expect(out.comp.takes.map(t => t.offset)).toEqual([2, 2.5, 2]);
+    expect(out.comp.takes[1]).toMatchObject({ start: 0, len: 8 });
+    expect(out.comp.regions).toEqual(c.regions);
+  });
+  it('moves every take later by one shift even if the first take has no lead-in', () => {
+    const c = handled(); c.takes[0].offset = 0;
+    const out = slipTakes(c, [1, 2, 3], 2, file);
+    expect(out.d).toBe(1);
+    expect(out.comp.takes.map(t => t.offset)).toEqual([-2, 0, 0]);
+    const project = { sources: c.takes.map(t => ({ id: t.ref })) } as Project;
+    expect(() => validateComp(project, out.comp)).not.toThrow();
+  });
+  it('preserves the full audio window at the end of the source', () => {
+    expect(slipTakes(handled(), [1], -50, file).comp.takes[0].offset).toBe(4);
+    const plain = comp([r(1, 0, 8)]);
+    expect(slipTakes(plain, [1], -0.1, () => ({ spb: 0.5, source: 4, span: 4 })).d).toBe(0);
+  });
+  it('uses the take start tempo for its offset and the entire tempo map for its window', () => {
+    const c = handled();
+    const tempo = tempoClock([{ beat: 4, bpm: 60, ramp: false }], 120);
+    const out = slipTakes(c, [1], -2, t => ({
+      spb: tempo.secondsPerBeat(t.start), source: 7.25,
+      span: tempo.secondsAt(t.start + t.len) - tempo.secondsAt(t.start),
+    }));
+    expect(out.d).toBe(-0.25);
+    expect(out.comp.takes[0].offset).toBe(2.5);
   });
 });

@@ -22,10 +22,12 @@ const MOCK_REVERB_MIX = 37.2;
 import { ERR_EXISTS, ERR_INVALID_TARGET, ERR_NO_CHORD_MODEL, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_REVISION_CONFLICT } from './errors';
 import { chordName, chordsIn, keyUsesFlats, simpleQuality, voiceChord } from '../lib/chords';
 import { projectEq } from '../lib/projectEq';
+import { LINEAR_CURVE, mapVelocity, sanitizeCurve } from '../lib/velocityCurve';
 import { applyAll, stripClipDefaults } from '../lib/applyOps';
 import { barOf, stripPatternDefaults } from '../lib/pattern';
 import { barAt, barBeatsAt, beatAtBar, compiledSig, type SigPoint } from '../lib/signatures';
 import { landTakes, takeEnd } from '../lib/comp';
+import { tempoClock } from '../lib/tempoLane';
 import { dropEmptyTrack, recTarget } from '../lib/recTarget';
 import { newTrack } from '../lib/clipOps';
 import { satDriveDb } from '../lib/saturator';
@@ -48,7 +50,7 @@ import { synthVocal, vocalAt, vocalPeaks, type VocalSample } from './mockVocal';
 import type {
   AudioToMidiArgs, ClipSample, AudioToMidiResult,
   PreviewWave,
-  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, MusicAnalysis, ChordAnalysis, ChordDetail, ChordModelStatus, ChordQuality, ChordSegment, ChordsToPatternResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
+  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, ChordModelStatus, ChordQuality, ChordSegment, ChordsToPatternResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
 } from './types';
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
@@ -236,7 +238,7 @@ export class MockBackend implements Backend {
   private wasapiOutputPresent = true;
 
   private midiPorts: MidiDevice[] = [{ id: 'mock-keys', name: 'Mock Keystation 61' }, { id: 'mock-pads', name: 'Mock Pad Controller' }];
-  private midi: MidiStatus = { connected: null, selected: null, error: null, lastNote: null, noteCount: 0, target: null, fixedVelocity: null };
+  private midi: MidiStatus = { connected: null, selected: null, error: null, lastNote: null, noteCount: 0, target: null, fixedVelocity: null, velocityCurve: { ...LINEAR_CURVE } };
 
   private clock: ReturnType<typeof setInterval>;
   constructor() {
@@ -493,34 +495,42 @@ export class MockBackend implements Backend {
     if (dropEmptyTrack(this.p, id)) this.changed();
   }
   /** Peak-pair index where each pass after the first begins (100 pairs per second). */
-  private passMarks(r: NonNullable<MockBackend['rec']>, total: number): number[] {
+  private passMarks(r: NonNullable<MockBackend['rec']>, total: number, tempo = tempoClock(this.p.tempoPoints, this.p.bpm)): number[] {
     if (!r.lap) return [];
-    const spb = this.spb(), first = (r.lap[1] - r.clipStart) * spb * 100, lapLen = (r.lap[1] - r.lap[0]) * spb * 100, out: number[] = [];
+    const end = tempo.secondsAt(r.lap[1]);
+    const first = (end - tempo.secondsAt(r.clipStart)) * 100, lapLen = (end - tempo.secondsAt(r.lap[0])) * 100;
+    const out: number[] = [];
+    if (lapLen <= 0) return out;
     for (let m = first; m < total; m += lapLen) out.push(Math.round(m));
     return out;
   }
   private finishRec() {
     const r = this.rec; this.rec = null;
     if (!r) return;
-    const total = r.peaks.length / 2, spb = this.spb();
-    const bounds = [0, ...this.passMarks(r, total), total];
-    const passes: [Float32Array, number][] = [];
+    const total = r.peaks.length / 2;
+    const tempo = tempoClock(this.p.tempoPoints, this.p.bpm);
+    const bounds = [0, ...this.passMarks(r, total, tempo), total];
+    // like the engine: a loop pass's file keeps a second of the performance on each side
+    const handle = r.lap ? 100 : 0;
+    const passes: [Float32Array, number, number, number][] = [];
     for (let k = 0; k < bounds.length - 1; k++) {
       const n = bounds[k + 1] - bounds[k];
       const cutShort = k > 0 && k === bounds.length - 2;
-      if (n < (cutShort ? 100 * spb : 10)) continue; // a pass cut off right after the wrap is not a take
-      passes.push([Float32Array.from(r.peaks.slice(bounds[k] * 2, bounds[k + 1] * 2)), k === 0 ? r.clipStart : r.lap![0]]);
+      if (n < (cutShort ? 100 * tempo.secondsPerBeat(r.clipStart) : 10)) continue;
+      const a = Math.max(0, bounds[k] - handle), b = Math.min(total, bounds[k + 1] + handle);
+      passes.push([Float32Array.from(r.peaks.slice(a * 2, b * 2)), k === 0 ? r.clipStart : r.lap![0], n, bounds[k] - a]);
     }
     if (!passes.length) return this.settleRecTrack();
     const prev = structuredClone(this.p);
-    const landed: [Id, number, number][] = [];
-    for (const [pk, start] of passes) {
+    const landed: [Id, number, number, number][] = [];
+    for (const [pk, start, n, lead] of passes) {
       const id = this.p.nextId++, dur = pk.length / 2 / 100;
       const src: MockSource = { id, name: 'Take ' + (++this.takeN), color: '#d9678f', path: 'recordings/take' + this.takeN + '.wav', dur, sr: 48000, ch: 1, peakDb: -6, seed: id };
       this.srcMeta.set(id, src);
       this.recPeaks.set(id, pk);
       this.p.sources.push(strip(src));
-      landed.push([id, start, dur / spb]);
+      const end = tempo.beatAt(tempo.secondsAt(start) + n / 100);
+      landed.push([id, start, end - start, lead / 100 / tempo.secondsPerBeat(start)]);
     }
     landTakes(this.p, r.track, landed, () => this.p.nextId++);
     this.pushUndo(prev); this.changed();
@@ -2336,6 +2346,19 @@ export class MockBackend implements Backend {
   async midiSetVelocity(fixed: number | null) {
     this.midi = { ...this.midi, fixedVelocity: fixed == null ? null : Math.min(127, Math.max(1, Math.round(fixed))) };
     return { ...this.midi };
+  }
+  async midiSetVelocityCurve(curve: VelocityCurve) {
+    this.midi = { ...this.midi, velocityCurve: sanitizeCurve(curve) };
+    return { ...this.midi, velocityCurve: { ...this.midi.velocityCurve } };
+  }
+  /** A key struck on the mock keyboard at `vel` (1..127): mapped like crates/midi-in's driver callback
+   *  (fixed velocity, else the curve) and reported as a `midi-note` event (tests and the demo). */
+  mockMidiKey(key: number, vel: number) {
+    const out = this.midi.fixedVelocity ?? mapVelocity(this.midi.velocityCurve, vel);
+    const note = { key, velocity: out, inVelocity: vel, on: true };
+    this.midi = { ...this.midi, lastNote: note, noteCount: this.midi.noteCount + 1 };
+    this.emit('midi-note', { note, count: this.midi.noteCount });
+    return out;
   }
   async midiSetTarget(channel: Id | null) {
     this.midi = { ...this.midi, target: channel };

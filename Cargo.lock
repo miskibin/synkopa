@@ -6192,6 +6192,7 @@ dependencies = [
  "midir",
  "parking_lot",
  "serde",
+ "serde_json",
  "wave-engine",
 ]
 
