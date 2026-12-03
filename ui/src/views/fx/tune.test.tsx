@@ -44,9 +44,13 @@ const draw = (steps: Array<[FxFrame, number]>, params: Record<string, number> = 
 describe('TuneViz.update', () => {
   it('reacts to a new voiced frame, and not to the same seq twice', () => {
     const v = new TuneViz();
-    const a = sung(1, 440);
-    expect(v.update(fx(), a, 1000)).toBe(true);
-    expect(v.update(fx(), a, 1100)).toBe(true); // held live for 250 ms, so still redrawing
+    expect(v.update(fx(), sung(1, 440), 1000)).toBe(true);
+    // the same seq is ignored even when the pitch under it changed: the kept target stays 440's
+    expect(v.update(fx(), sung(1, 550), 1100)).toBe(true); // held live for 250 ms, so still redrawing
+    expect((v as unknown as { target: number }).target).toBe(Math.round(hzToMidi(440)));
+    // the new pitch only lands with a new seq
+    expect(v.update(fx(), sung(2, 550), 1150)).toBe(true);
+    expect((v as unknown as { target: number }).target).toBe(Math.round(hzToMidi(550)));
     expect(v.update(fx(), null, 1200)).toBe(true);
   });
   it('holds the last note briefly after a phrase, then sends everything home', () => {

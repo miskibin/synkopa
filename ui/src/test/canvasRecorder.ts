@@ -12,8 +12,11 @@ export interface RecCtx extends CanvasRenderingContext2D {
 
 export function recordingCtx(): RecCtx {
   const calls: RecCalls = [];
-  const ctx = new Proxy({}, {
+  const props: Record<string | symbol, unknown> = {};
+  const ctx = new Proxy(props, {
     get(_t, k) {
+      // assigned properties (textAlign, font, fillStyle, …) read back what was set
+      if (k in props) return props[k];
       if (k === 'calls') return calls;
       if (k === 'measureText') return () => ({ width: 0 });
       return (...args: unknown[]) => {
@@ -21,8 +24,11 @@ export function recordingCtx(): RecCtx {
         return { addColorStop() {}, data: new Uint8ClampedArray(4) };
       };
     },
-    set: () => true,
-  }) as RecCtx;
+    set(_t, k, v) {
+      props[k] = v;
+      return true;
+    },
+  }) as unknown as RecCtx;
   return ctx;
 }
 

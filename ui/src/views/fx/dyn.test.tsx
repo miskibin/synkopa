@@ -13,8 +13,9 @@ beforeAll(() => {
   };
 });
 
+// valid compressor defaults, each test overrides only what it cares about
 const fx = (type = 'comp', params: Record<string, number> = {}, key: number | null = null, bypass = false): Fx =>
-  ({ type, bypass, params, key, name: 'Comp' } as unknown as Fx);
+  ({ type, bypass, params: { thr: -24, ratio: 4, gain: 0, ...params }, key, name: 'Comp' } as unknown as Fx);
 
 const frame = (seq: number, meters: Float32Array, loud = true, inPeak = 0.5, grDb = 0): FxFrame => ({
   id: 1, inPeak: loud ? inPeak : 0, outPeak: loud ? 0.4 : 0, grDb, meters,
@@ -98,6 +99,18 @@ describe('DynViz.draw', () => {
     const t = texts(draw(fx('comp', {}, 7), compMeters(-14, 1)));
     expect(t).toContain('SC -14.0 dB');
     expect(t).not.toContain('IN -14.0 dB');
+  });
+  it('records only finite numbers', () => {
+    for (const f of [
+      fx(),
+      fx('limit', { gain: 24, ceil: 0, ratio: 20 }),
+      fx('comp', { thr: -60, ratio: 1, gain: 12 }),
+      fx('comp', { thr: 0, ratio: 0.1 }),
+    ]) {
+      const c = draw(f, compMeters(-10, 1), true, 0.25, -3.2);
+      for (const [name, args] of c.calls)
+        for (const a of args) if (typeof a === 'number') expect(Number.isFinite(a), `${f.type} ${name}(${args})`).toBe(true);
+    }
   });
   it('draws the level and GR histories once two samples exist, not before', () => {
     const drawWith = (n: number) => {

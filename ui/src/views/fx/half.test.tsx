@@ -111,10 +111,12 @@ describe('HalfViz.update (the loop window)', () => {
     const f = fx();
     playing(0.5);
     v.update(f, frame(1));
+    const s = v as unknown as { envIn: Float32Array };
+    expect(s.envIn[20]).toBeCloseTo(0.5, 5); // beat 0.5 of a 4-beat window: bin 20 of 160
     f.params.loop = 2; // one beat window now
     v.update(f, frame(2));
-    const s = v as unknown as { envIn: Float32Array };
     expect(s.envIn[0]).toBe(0); // the old loop is gone
+    expect(s.envIn[20]).toBe(0); // the old window's bin, too
     expect(s.envIn[80]).toBeCloseTo(0.5, 5); // the new window starts writing at the head
   });
 });

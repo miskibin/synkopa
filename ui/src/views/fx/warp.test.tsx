@@ -145,8 +145,14 @@ describe('WarpViz.draw', () => {
     expect(texts(draw(fx()))).not.toContain(t('c.fx.warp.holdRecording'));
   });
   it('survives a missing map, a deleted map and extreme depths', () => {
-    expect(() => texts(draw(fx({ time: [[]] })))).not.toThrow();
-    expect(() => texts(draw(fx({ params: { tslot: 15, vslot: 15 } })))).not.toThrow();
+    expect(() => texts(draw(fx({ time: [[]] })))).not.toThrow(); // a slot with no points yet
+    // no maps at all on the fx
+    const bare = { type: 'warp', bypass: false, params: {}, name: 'Warp' } as unknown as Fx;
+    expect(() => texts(draw(bare))).not.toThrow();
+    // the edited slot points past the maps (deleted elsewhere): nothing to draw, no throw
+    expect(() => texts(draw(fx(), undefined, v => { v.edit.time = 15; v.edit.vol = 15; }))).not.toThrow();
+    // extreme depths: the curve maths must stay sane at the rails
+    expect(() => texts(draw(fx({ time: [pts([[0, 1e9], [BAR, -1e9]])] })))).not.toThrow();
   });
   it('the grid depth stays inside what the time axis spans', () => {
     // the y axis runs 0..1 = DEPTH beats back over one BAR; the maths the guides draw on

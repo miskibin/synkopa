@@ -658,18 +658,29 @@ fn comp_regions_replace_the_comp_clipped_to_their_takes() {
 #[test]
 fn comp_crossfade_and_unused_takes() {
     let d = tmp("comp-xfade");
-    let (h, clip, _, _) = with_a_comp(&d);
+    let (h, clip, _, [t1, _]) = with_a_comp(&d);
     let r = control(&h, "comp", &json!({ "clip": clip, "xfadeMs": 40 }), None, None).unwrap();
     assert_eq!(r["changed"], json!(["xfade"]), "{r}");
     let p = h.engine().project();
     let c = p.clips.iter().find(|c| c.id == clip).unwrap();
     assert_eq!(p.comp(c.source).unwrap().xfade, 0.04);
 
-    // both takes still play: removing the unused ones finds nothing to remove, but says so
+    // only take 1 plays: removing the unused ones drops take 2 and says so
+    control(&h, "comp", &json!({ "clip": clip, "regions": [{ "take": t1, "from": 0.0, "to": 100.0 }] }), None, None).unwrap();
+    let r = control(&h, "comp", &json!({ "clip": clip, "removeUnused": true }), None, None).unwrap();
+    assert_eq!(r["changed"], json!(["removeUnused"]), "{r}");
+    let p = h.engine().project();
+    let c = p.clips.iter().find(|c| c.id == clip).unwrap();
+    let cp = p.comp(c.source).unwrap();
+    assert_eq!(cp.takes.iter().map(|t| t.id).collect::<Vec<_>>(), [t1], "{:?}", cp.takes);
+    assert!(cp.regions.iter().all(|rg| rg.take == t1), "{:?}", cp.regions);
+
+    // nothing is unused any more: it says so instead of removing
     let r = control(&h, "comp", &json!({ "clip": clip, "removeUnused": true }), None, None).unwrap();
     assert_eq!(r["changed"], json!(["nothingUnused"]), "{r}");
-    // once only one take plays, the other can go
-    control(&h, "comp", &json!({ "clip": clip, "take": r["clipId"].as_u64().unwrap() }), None, None).ok();
+    // an unknown take is named
+    let e = control(&h, "comp", &json!({ "clip": clip, "take": 4242 }), None, None).unwrap_err();
+    assert_eq!(e, "the comp has no take 4242", "{e}");
     let r = control(&h, "comp", &json!({ "clip": clip, "regions": [{ "take": 0, "from": 0.0, "to": 1.0 }] }), None, None);
     let _ = r; // regions with an unknown take are simply dropped by the clipping rule
     let e = control(&h, "comp", &json!({ "clip": clip }), None, None).unwrap_err();

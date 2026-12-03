@@ -53,11 +53,20 @@ describe('AnalyzerViz.update (the redraw gate)', () => {
     expect(last).toBe(91); // the loud frame, then ninety quiet ones (frames 2..91)
   });
   it('keeps scrolling the loudness history while sound plays, even on a repeated frame', () => {
+    // gate-silent frames (no peaks) with real meters and a black spectrum, so a repeated frame
+    // can only redraw because the history scrolls — not because of a fresh frame or the spectrum
+    const meters = new Float32Array(10).fill(-12);
+    const quiet = (seq: number) => frame(seq, meters, false, -140);
     const v = new AnalyzerViz();
     const f = fx();
-    v.update(f, frame(1), 16);
-    expect(v.update(f, frame(1), 32)).toBe(true); // the history glides, not just the spectrum
+    v.ingest(quiet(1), 1000); // the decoded frames filled the loudness history
+    expect(v.update(f, quiet(1), 16)).toBe(true);
+    expect(v.update(f, quiet(1), 32)).toBe(true); // the history glides, not just the spectrum
     expect(v.update(f, null, 60000)).toBe(true); // one last goodbye as it goes quiet
+    // control: the same repeated frame on a viz whose history is empty does not redraw
+    const empty = new AnalyzerViz();
+    expect(empty.update(fx(), quiet(1), 16)).toBe(true); // still a fresh frame
+    expect(empty.update(fx(), quiet(1), 32)).toBe(false); // nothing to scroll
   });
   it('copies the ten loudness meters, keeping "no data" for the slots the frame lacks', () => {
     const v = new AnalyzerViz();

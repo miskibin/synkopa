@@ -71,11 +71,17 @@ describe('EqViz.update (the redraw gate)', () => {
     meters[0] = -6;
     draw(f, v); // sync the hover bookkeeping so the gate speaks for the animation alone
     expect(v.update(f, frame(1, { meters }), 0)).toBe(true);
-    // the gain glides toward the telemetry: true for a while, then settled
-    let live = 0;
-    for (let n = 2; n < 200; n++) if (v.update(f, frame(n, { inPeak: 0, outPeak: 0 }), n * 16)) live++;
-    expect(live).toBeGreaterThan(0);
-    expect(v.update(f, frame(300, { inPeak: 0, outPeak: 0 }), 300 * 16)).toBe(false);
+    // the gain glides toward the telemetry: the SAME frame (same seq) keeps redrawing
+    // while the dynamic gain moves, then the viz settles and parks
+    const again = frame(1, { meters });
+    let live = 0, n = 0;
+    for (; n < 200; n++) {
+      if (!v.update(f, again, (n + 1) * 16)) break;
+      live++;
+    }
+    expect(live).toBeGreaterThan(0); // it glided, it did not just park
+    expect(live).toBeLessThanOrEqual(30); // …and settled in bounded time
+    expect(v.update(f, again, 9999)).toBe(false); // converged: nothing new to draw
   });
 });
 
