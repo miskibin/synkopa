@@ -3,7 +3,7 @@
 // the range inputs clamp and swap like the engine, a struck key shows where it lands, and Reset
 // goes back to the keyboard's own velocity.
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTask, settle } from '../test/settle';
 import { t } from '../lib/i18n';
 import type { MockBackend } from '../api/mock';
@@ -21,6 +21,13 @@ beforeAll(async () => {
   midi = await import('../state/midi');
   view = await import('./VelocityCurveEditor');
   midi.startMidi();
+  await tick();
+});
+
+// every test starts from the keyboard's own velocity, whatever the one before it saved
+beforeEach(async () => {
+  await midi.setMidiVelocity(null);
+  await midi.setMidiVelocityCurve({ curve: 0, min: 1, max: 127 });
   await tick();
 });
 
@@ -67,6 +74,7 @@ describe('velocity curve rows', () => {
   });
 
   it('the output range clamps, swaps a reversed pair and resets', async () => {
+    await midi.setMidiVelocityCurve({ curve: 50, min: 1, max: 127 });
     await mount();
     minIn().value = '0';
     fireEvent.change(minIn());
@@ -94,7 +102,6 @@ describe('velocity curve rows', () => {
   });
 
   it('edits made while a save is pending keep each other and land in order', async () => {
-    await midi.setMidiVelocityCurve({ curve: 0, min: 1, max: 127 });
     await mount();
     const real = mock.midiSetVelocityCurve.bind(mock);
     const gates: (() => void)[] = [];
