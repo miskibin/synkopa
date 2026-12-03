@@ -138,6 +138,25 @@ test('Piano roll: draw, move, transpose and delete a note, with undo', async ({ 
   for (const n of before) expect((await notesOf(app, pat, ch)).some(same(n))).toBe(true);
 });
 
+test('Piano roll: a drawn note shows no stretch handle until the Select tool picks it', async ({ app }) => {
+  await app.keyboard.press('F7');
+  const roll = app.locator('.rollwin');
+  await expect(roll.locator('.parea canvas')).toBeVisible();
+  const s0 = await engine(app);
+  const pattern = s0.project.patterns[0];
+  const grid = (await roll.locator('.parea > canvas').boundingBox())!;
+  const keyboardWidth = (await roll.locator('.rollruler .corner').boundingBox())!.width;
+  const stepWidth = Math.max(6, Math.min(48, (grid.width - keyboardWidth) / (pattern.len * 4)));
+  const at = { x: grid.x + keyboardWidth + 5.25 * stepWidth, y: grid.y + grid.height * 0.3 };
+  const handle = roll.locator('.stretchh');
+  await app.mouse.click(at.x, at.y);
+  await pollEngine(app, s => s.project.patterns[0].notes.length).toBe(pattern.notes.length + 1);
+  await expect(handle).toBeHidden();
+  await roll.getByRole('radio', { name: 'Select (E)' }).click();
+  await app.mouse.click(at.x, at.y);
+  await expect(handle).toBeVisible();
+});
+
 test('Piano roll: the note properties box — knobs act at once, typed text survives, Reset, Accept, Esc', async ({ app }) => {
   await app.keyboard.press('F7');
   const roll = app.locator('.rollwin');
