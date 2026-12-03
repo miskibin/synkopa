@@ -3,7 +3,8 @@
 //!
 //! [`PlugInst`] mirrors the built-in synth's instance API (`poly::SynthInst`): sequenced
 //! notes are scheduled with a delay and a length in samples, live keys go down and up, and
-//! the output lands where the latest note was played, scaled by the channel's gain and pan.
+//! the output lands where the latest note was played, or on the channel's audition insert before
+//! any host note, scaled by the channel's gain and pan.
 //! Everything is preallocated when the instance is made (off the audio thread); the audio
 //! thread only moves events between fixed-capacity buffers.
 
@@ -313,9 +314,8 @@ impl PlugBank {
         self.insts.iter_mut().for_each(|s| s.stop_all());
     }
 
-    /// Adds every instance's output into where its notes were played (a track buffer or an
-    /// insert input), scaled by its channel's gain and pan. An instance that has not played
-    /// a note yet still runs (a plugin may sound by itself), into nowhere.
+    /// Mixes each instance where its notes were played. Before the first host note, use the
+    /// channel's audition route so the plugin's own keyboard can sound.
     pub fn render(
         &mut self,
         n: usize,
@@ -326,9 +326,11 @@ impl PlugBank {
         track_dirty: &mut [bool],
     ) {
         for s in self.insts.iter_mut() {
-            let (g, pan) = chans.iter().find(|c| c.id == s.chan).map(|c| (if c.on { c.gain } else { 0.0 }, c.pan)).unwrap_or((0.0, 0.0));
+            let chan = chans.iter().find(|c| c.id == s.chan);
+            let (g, pan) = chan.map(|c| (if c.on { c.gain } else { 0.0 }, c.pan)).unwrap_or((0.0, 0.0));
             let (pl, pr) = pan_gains(pan);
-            let out: Option<(&mut [f32], &mut [f32])> = match s.dest {
+            let dest = s.dest.or_else(|| chan.map(|c| Dest::Insert(c.home)));
+            let out: Option<(&mut [f32], &mut [f32])> = match dest {
                 Some(Dest::Track(t)) => tracks.get_mut(t).map(|(l, r)| {
                     track_dirty[t] = true;
                     (&mut l[..], &mut r[..])
