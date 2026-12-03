@@ -631,8 +631,10 @@ function Strips(props: { full: boolean }) {
   const [view, setView] = createSignal({ x: 0, w: window.innerWidth, h: 0 });
   const sync = () => { stripScroll[key] = el.scrollLeft; if (el.scrollLeft !== view().x || el.clientWidth !== view().w || el.clientHeight !== view().h) setView({ x: el.scrollLeft, w: el.clientWidth, h: el.clientHeight }); };
   // the cable lane: on wherever the Mixer is (maximized, docked, floating) while routing shows —
-  // the Show menu's "Routing cables", which the title bar's Cables chip flips too (#437)
-  const routed = () => prefs().mixRouting;
+  // the Show menu's "Routing cables", which the title bar's Cables chip and Settings flip too (#437).
+  // Docked it asks for room first: below the breakpoint it would cost the strips their knob row,
+  // so it waits for a taller Mixer (the maximized Mixer always shows its lane)
+  const routed = () => prefs().mixRouting && (props.full || !view().h || view().h >= LANE_DOCK_FROM);
   // the strip row's own height (the Mix view's routing lane is under it; docked, its compact lane)
   const lay = createMemo(() => stripLayout(prefs().mixStrip, view().h && Math.max(1, view().h - (routed() ? (props.full ? LANE_H : LANE_DOCK) : 0)), props.full, stripShow(), routed()), { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
   onMount(() => {
@@ -684,6 +686,10 @@ const LANE_H = 86;
 /** Height (px) of the docked cable lane: the same curves with room for their depth steps (a busy
  *  routing must not draw its cables on top of each other), shallower so the strips keep their room. */
 const LANE_DOCK = 64;
+/** Docked, the lane shows from this strips' height up: below it, it would cost the strips their
+ *  knob row, so it waits for a taller Mixer (a docked Mixer of 305 px carries the lane and keeps
+ *  the rungs it had without cables). */
+const LANE_DOCK_FROM = 305;
 /** A send being dragged from a strip's dot: lane coordinates, and the strip under the pointer. */
 const [routeDrag, setRouteDrag] = createSignal<{ from: Id; x: number; y: number; over: Id | null } | null>(null);
 /** Width (px) of one strip in the maximized mixer, as laid out (measured by the lane). */
@@ -744,6 +750,13 @@ function RouteLane(props: { compact?: boolean }) {
   return (
     <div ref={el} class={['routelane', { compact: props.compact }]} style={{ height: laneH() + 'px', width: (S.project.inserts.length * stripW()) + 'px' }}>
       <svg width={S.project.inserts.length * stripW()} height={laneH()}>
+        {/* a faint trace per strip, under its centre (the lane as the strips' circuit board) */}
+        <For each={S.project.inserts}>{(_, i) => (
+          <g class="trace">
+            <line x1={cx(i()) + 0.5} y1={0} x2={cx(i()) + 0.5} y2={laneH() - 3} />
+            <circle cx={cx(i()) + 0.5} cy={laneH() - 3} r="1.6" />
+          </g>
+        )}</For>
         <For each={cables()}>{key => {
           const [fromId, to, k] = key.split(':').map(Number);
           const src = () => S.project.inserts[index().get(fromId) ?? 0];
@@ -754,7 +767,7 @@ function RouteLane(props: { compact?: boolean }) {
           const g = () => geo(index().get(fromId) ?? 0, index().get(to) ?? 0, k);
           return (
             <g class={['cable', { dim: !lit(c.from.id, c.to) }]}>
-              <path d={g().d} fill="none" stroke={c.from.color} stroke-width={lit(c.from.id, c.to) ? 2.5 : 1.5} stroke-linecap="round">
+              <path d={g().d} fill="none" stroke={c.from.color} stroke-width={lit(c.from.id, c.to) ? 2.5 : 1.5} stroke-linecap="round" pathLength="1">
                 {/* the curve itself names the route (compact lane: the level chip shows only while lit) */}
                 <title>{tr('c.rt.cableTip', { a: nameOf(c.from.id), b: nameOf(c.to), v: pct(c.gain) })}</title>
               </path>

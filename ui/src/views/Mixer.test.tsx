@@ -237,6 +237,8 @@ describe("the docked mixer's cable lane (#437)", () => {
     // and no two cables of the lane ever render one curve (the depth step survives the clamp)
     const ds = [...document.querySelectorAll('.routelane .cable path')].map(p => p.getAttribute('d'));
     expect(new Set(ds).size).toBe(ds.length);
+    // the lane's plate carries a faint trace under every strip's centre
+    expect(document.querySelectorAll('.routelane .trace').length).toBe(store.S.project.inserts.length);
   });
 
   it('the compact lane keeps its level chips to the selected insert; the SC tag always shows', async () => {
