@@ -516,11 +516,17 @@ fn clip_notes(c: &Clip, pat: &Pattern, out: &mut Vec<(Id, SmfNote, Option<u8>)>)
 /// A MIDI file's time: tempo events `(beat, bpm)` and signature events `(beat, num, den)`.
 type FileMaps = (Vec<(f64, f64)>, Vec<(f64, u8, u8)>);
 
-/// `midi_export {out, pattern?}`: the song (pattern clips on the Playlist, muted ones left out)
-/// or one pattern, as a format 1 file.
+/// `midi_export {out, pattern?, channel?}`: the song (pattern clips on the Playlist, muted ones
+/// left out), one pattern, or one channel's notes in that pattern (the Piano roll's export), as a
+/// format 1 file.
 pub fn export(app: &dyn Host, a: &Value) -> R<Value> {
     let p = app.engine().project();
     let out = PathBuf::from(need_str(a, "out")?);
+    let only = match arg(a, "channel").and_then(as_index) {
+        Some(_) if arg(a, "pattern").is_none() => return Err("`channel` needs `pattern`: a channel is exported from one pattern".into()),
+        Some(id) => Some(p.channels.iter().find(|c| c.id == id).ok_or(format!("no channel {id}"))?),
+        None => None,
+    };
     let mut raw: Vec<(Id, SmfNote, Option<u8>)> = vec![];
     // a pattern plays at the base tempo (the map is the song's) and in the meter of the place
     // it first plays: its file starts at its own beat 0, so the song's maps would misplace it
@@ -536,7 +542,13 @@ pub fn export(app: &dyn Host, a: &Value) -> R<Value> {
             let pat = p.patterns.iter().find(|x| x.id == pid).ok_or(format!("no pattern {pid}"))?;
             let clip = Clip { start: 0.0, len: pat.len, offset: 0.0, ..placeholder_clip(pid) };
             clip_notes(&clip, pat, &mut raw);
-            pat.name.clone()
+            match only {
+                Some(c) => {
+                    raw.retain(|(ch, ..)| *ch == c.id);
+                    format!("{} · {}", pat.name, c.name)
+                }
+                None => pat.name.clone(),
+            }
         }
         None => {
             for c in p.clips.iter().filter(|c| c.kind == ClipKind::Pat && !c.muted) {

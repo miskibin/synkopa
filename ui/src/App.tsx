@@ -353,7 +353,7 @@ export function App() {
     be().onOsDrop(ev => {
       if (U.openingProject) return;
       // over the Channel Rack the row it lands on is marked; anywhere else the Playlist's drop hint shows
-      if (ev.type === 'over') { const rack = osDragOver(ev.x, ev.y); if (U.dragOver === rack) setU('dragOver', !rack); }
+      if (ev.type === 'over') { const rack = osDragOver(ev.x, ev.y, ev.paths); if (U.dragOver === rack) setU('dragOver', !rack); }
       else if (ev.type === 'leave') { osDragEnd(); setU('dragOver', false); }
       else { setU('dragOver', false); if (ev.paths.length) osDrop(ev.paths, ev.x, ev.y, U.alt); else osDragEnd(); }
     }).then(u => { offDrop = u; });

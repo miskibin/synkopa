@@ -169,7 +169,9 @@ MIDI FILES  (standard .mid, format 0 and 1)
                                            --tempo takes the file's BPM
   midi import FILE --parts I --pattern P --ch C [--replace]
                                            one part's notes into channel C of pattern P
-  midi export --out FILE.mid [--pattern P] the song (pattern clips as placed) or one pattern, with tempo
+  midi export --out FILE.mid [--pattern P [--ch C]]
+                                           the song (pattern clips as placed), one pattern, or
+                                           channel C of that pattern, with tempo
 
 MIX ASSISTANT  (inserts that cover each other: loud in the same frequencies at the same time)
   mix [--from B --to B] [--scan]           collisions, worst first: masker, protect, Hz range; in the
@@ -1619,11 +1621,14 @@ fn midi(cx: &Cx, a: &Args) -> Result<Value, Fail> {
             send(cx, a, "midi_import", args)
         }
         Some("export") => {
-            let out = a.get("out").ok_or_else(|| u("midi export --out FILE.mid [--pattern P]".into()))?;
+            let out = a.get("out").ok_or_else(|| u("midi export --out FILE.mid [--pattern P [--ch C]]".into()))?;
             let out = std::path::absolute(out).map(|p| p.display().to_string()).unwrap_or_else(|_| out.to_string());
             let mut args = json!({ "out": out });
             if let Some(p) = a.num("pattern").map_err(u)? {
                 args["pattern"] = json!(p as u64);
+            }
+            if let Some(c) = a.num("ch").map_err(u)? {
+                args["channel"] = json!(c as u64);
             }
             send(cx, a, "midi_export", args)
         }

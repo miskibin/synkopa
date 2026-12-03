@@ -335,8 +335,9 @@
           <p>When you use the file's time, its tempo changes and time signatures move with the notes to the point where you import the clip. The imported time can replace your existing tempo or meter map. If the grid or tempo changes unexpectedly, undo the import and try again with the option off.</p>
           <p>With <strong>Route new channels to a free mixer insert</strong> on (<strong>File → Settings… → General → Editing</strong>), every part the import turns into a channel also gets a mixer insert of its own, named after the part — inside the same import, so one <kbd>Ctrl</kbd> + <kbd>Z</kbd> takes the channels, the routing and the pattern back together.</p>
           <h3>Import one part into an instrument you already set up</h3>
+          <p>Use this when the instrument is already loaded (a VST, a sampler) and you only want the notes — no new <em>Synkopa Piano</em> channel to copy from and delete.</p>
           <ol>
-            <li>Right-click the channel in the Channel Rack and choose <strong>Import MIDI into this channel…</strong>.</li>
+            <li>Open the channel in the Piano roll and choose <strong>MIDI → Import MIDI file into …</strong> in its title bar. Or drop the <code>.mid</code> from Explorer onto the Piano roll, or onto the channel's row in the Channel Rack (the label says <em>MIDI notes into …</em> while you hover). Or right-click the channel in the Channel Rack and choose <strong>Import MIDI into this channel…</strong>.</li>
             <li>Pick one part of the file.</li>
             <li>Tick <strong>Replace the channel's notes in this pattern</strong> to overwrite, or leave it off to add to them.</li>
             <li>Click <strong>Import</strong>.</li>
@@ -347,10 +348,11 @@
           <h2 id="export-midi">Export a pattern or the song as MIDI</h2>
           <p>Export MIDI to continue a part in another DAW or share an editable melody. MIDI carries note data and musical timing. The other app plays the notes with its own instruments. To share your recorded audio and mix, use <a href="export.html">audio export</a>.</p>
           <ul>
-            <li><strong>One pattern:</strong> right-click it in the Browser's <strong>PATTERNS</strong> tab and choose <strong>Export pattern as MIDI…</strong>.</li>
+            <li><strong>One channel:</strong> in the Piano roll, choose <strong>MIDI → Export … as MIDI file…</strong>. It writes that channel's notes in the current pattern as a one-track file.</li>
+            <li><strong>One pattern:</strong> right-click it in the Browser's <strong>PATTERNS</strong> tab and choose <strong>Export pattern as MIDI…</strong> (also in the Piano roll's <strong>MIDI</strong> menu).</li>
             <li><strong>The whole song:</strong> choose <strong>File → Export song as MIDI…</strong>. It writes the notes from the pattern clips as placed on the Playlist, along with the song's tempo and time-signature changes. A tempo glide is written as tempo changes spaced one quarter note apart.</li>
           </ul>
-          <p>To check the file, import it into a new project. If a pattern's export is greyed out, the pattern has no notes.</p>
+          <p>To check the file, import it into a new project. If an export is greyed out, the pattern (or the channel in it) has no notes.</p>
         </section>
       </article>
     </main>
