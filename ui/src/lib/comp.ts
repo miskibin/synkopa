@@ -128,25 +128,26 @@ export function compExtent(comp: Comp): [number, number] {
   return [Math.min(...comp.takes.map(t => t.start)), Math.max(...comp.takes.map(takeEnd))];
 }
 
-/** The least of its file a slipped take keeps playing, beats. */
-const SLIP_KEEP = 1 / 16;
-
 /**
- * Slides the audio of takes `ids` under them by `d` beats (> 0 = later, < 0 = earlier):
- * each take's `offset` changes, its place, length and regions stay — the fix for a take
- * recorded late or early. All move by one shift, limited so each keeps reading its file
- * (`srcBeats(t)`: the length of `t`'s file in beats); a loop pass's file holds a second
- * of the performance on each side to slide into. Returns the comp and the shift applied.
+ * Slides the audio by `d` seconds (> 0 = later). Each take keeps its place, length and
+ * regions. An earlier shift uses the available tail. A later shift may leave a short
+ * silent lead-in when the recorder had no earlier audio, including on the first pass.
  */
-export function slipTakes(comp: Comp, ids: Id[], d: number, srcBeats: (t: Take) => number): { comp: Comp; d: number } {
-  const moved = comp.takes.filter(t => ids.includes(t.id));
+export function slipTakes(
+  comp: Comp,
+  ids: Id[],
+  d: number,
+  window: (t: Take) => { spb: number; source: number; span: number },
+): { comp: Comp; d: number } {
+  const moved = comp.takes.filter(t => ids.includes(t.id)).map(t => ({ t, ...window(t) }));
   if (!moved.length || !isFinite(d)) return { comp, d: 0 };
-  // later: the offset falls to 0 at most; earlier: it rises while the take still plays some of its file
-  const hi = Math.min(...moved.map(t => t.offset));
-  const lo = Math.max(...moved.map(t => t.offset - Math.max(t.offset, srcBeats(t) - SLIP_KEEP)));
+  if (moved.some(t => !(t.source > 0 && t.span > 0 && t.spb > 0))) return { comp, d: 0 };
+  const hi = Math.min(...moved.map(({ t, spb, span }) => Math.max(0, t.offset * spb + Math.min(1, span / 2))));
+  const lo = Math.max(...moved.map(({ t, spb, source, span }) => Math.min(0, t.offset * spb - Math.max(0, source - span))));
   const dd = Math.min(Math.max(d, lo), hi);
-  if (dd === 0) return { comp, d: 0 };
-  return { comp: { ...comp, takes: comp.takes.map(t => ids.includes(t.id) ? { ...t, offset: Math.max(0, t.offset - dd) } : t) }, d: dd };
+  if (Math.abs(dd) < 1e-9) return { comp, d: 0 };
+  const offsets = new Map(moved.map(({ t, spb }) => [t.id, t.offset - dd / spb]));
+  return { comp: { ...comp, takes: comp.takes.map(t => offsets.has(t.id) ? { ...t, offset: offsets.get(t.id)! } : t) }, d: dd };
 }
 
 const plainAudio = (c: Clip) => c.kind === 'audio' && !c.rev && !c.norm && !c.polarity && !c.swapStereo && !(c.tune && (c.tune.notes.length || c.tune.pencil?.length));
@@ -231,7 +232,7 @@ export function validateComp(p: Project, comp: Comp): Comp {
   if (!(comp.xfade >= 0 && comp.xfade <= 0.5)) throw new Error('crossfade must be 0..0.5 s');
   const ids = new Set<Id>();
   for (const t of comp.takes) {
-    if (!(isFinite(t.start) && t.len > 0 && t.offset >= 0)) throw new Error(`take ${t.id} has an invalid range`);
+    if (!(isFinite(t.start) && isFinite(t.len) && t.len > 0 && isFinite(t.offset))) throw new Error(`take ${t.id} has an invalid range`);
     if (ids.has(t.id)) throw new Error(`take id ${t.id} is used twice`);
     ids.add(t.id);
     if (!p.sources.some(s => s.id === t.ref)) throw new Error(`no take source with id ${t.ref}`);

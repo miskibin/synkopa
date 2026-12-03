@@ -24,6 +24,7 @@ import { applyAll, stripClipDefaults } from '../lib/applyOps';
 import { stripPatternDefaults } from '../lib/pattern';
 import { barAt, barBeatsAt, beatAtBar, compiledSig, type SigPoint } from '../lib/signatures';
 import { landTakes, takeEnd } from '../lib/comp';
+import { tempoClock } from '../lib/tempoLane';
 import { dropEmptyTrack, recTarget } from '../lib/recTarget';
 import { newTrack } from '../lib/clipOps';
 import { satDriveDb } from '../lib/saturator';
@@ -477,24 +478,28 @@ export class MockBackend implements Backend {
     if (dropEmptyTrack(this.p, id)) this.changed();
   }
   /** Peak-pair index where each pass after the first begins (100 pairs per second). */
-  private passMarks(r: NonNullable<MockBackend['rec']>, total: number): number[] {
+  private passMarks(r: NonNullable<MockBackend['rec']>, total: number, tempo = tempoClock(this.p.tempoPoints, this.p.bpm)): number[] {
     if (!r.lap) return [];
-    const spb = this.spb(), first = (r.lap[1] - r.clipStart) * spb * 100, lapLen = (r.lap[1] - r.lap[0]) * spb * 100, out: number[] = [];
+    const end = tempo.secondsAt(r.lap[1]);
+    const first = (end - tempo.secondsAt(r.clipStart)) * 100, lapLen = (end - tempo.secondsAt(r.lap[0])) * 100;
+    const out: number[] = [];
+    if (lapLen <= 0) return out;
     for (let m = first; m < total; m += lapLen) out.push(Math.round(m));
     return out;
   }
   private finishRec() {
     const r = this.rec; this.rec = null;
     if (!r) return;
-    const total = r.peaks.length / 2, spb = this.spb();
-    const bounds = [0, ...this.passMarks(r, total), total];
+    const total = r.peaks.length / 2;
+    const tempo = tempoClock(this.p.tempoPoints, this.p.bpm);
+    const bounds = [0, ...this.passMarks(r, total, tempo), total];
     // like the engine: a loop pass's file keeps a second of the performance on each side
     const handle = r.lap ? 100 : 0;
     const passes: [Float32Array, number, number, number][] = [];
     for (let k = 0; k < bounds.length - 1; k++) {
       const n = bounds[k + 1] - bounds[k];
       const cutShort = k > 0 && k === bounds.length - 2;
-      if (n < (cutShort ? 100 * spb : 10)) continue; // a pass cut off right after the wrap is not a take
+      if (n < (cutShort ? 100 * tempo.secondsPerBeat(r.clipStart) : 10)) continue;
       const a = Math.max(0, bounds[k] - handle), b = Math.min(total, bounds[k + 1] + handle);
       passes.push([Float32Array.from(r.peaks.slice(a * 2, b * 2)), k === 0 ? r.clipStart : r.lap![0], n, bounds[k] - a]);
     }
@@ -507,7 +512,8 @@ export class MockBackend implements Backend {
       this.srcMeta.set(id, src);
       this.recPeaks.set(id, pk);
       this.p.sources.push(strip(src));
-      landed.push([id, start, n / 100 / spb, lead / 100 / spb]);
+      const end = tempo.beatAt(tempo.secondsAt(start) + n / 100);
+      landed.push([id, start, end - start, lead / 100 / tempo.secondsPerBeat(start)]);
     }
     landTakes(this.p, r.track, landed, () => this.p.nextId++);
     this.pushUndo(prev); this.changed();

@@ -58,6 +58,50 @@ export function compiledTempo(points: readonly TempoPoint[] | undefined): TempoP
   })).sort((a, b) => a.beat - b.beat).slice(0, MAX_TEMPO_POINTS);
 }
 
+/** Project beats and elapsed seconds, using the same linear BPM ramps as the engine. */
+export function tempoClock(points: readonly TempoPoint[] | undefined, bpm: number) {
+  const pts = compiledTempo(points);
+  if (pts[0]?.beat !== 0) pts.unshift({ beat: 0, bpm, ramp: false });
+  const segments = pts.map((p, i) => {
+    const next = pts[i + 1], span = (next?.beat ?? p.beat) - p.beat;
+    const change = (next?.bpm ?? p.bpm) - p.bpm;
+    const slope = p.ramp && span > 0 && Math.abs(change) >= 1e-9 ? change / span : 0;
+    return { ...p, slope, seconds: 0 };
+  });
+  const elapsed = (s: (typeof segments)[number], beats: number) =>
+    s.slope === 0 ? 60 * beats / s.bpm : 60 * Math.log1p(s.slope * beats / s.bpm) / s.slope;
+  for (let i = 1; i < segments.length; i++) {
+    const prev = segments[i - 1], cur = segments[i];
+    cur.seconds = prev.seconds + elapsed(prev, cur.beat - prev.beat);
+  }
+  const at = (key: 'beat' | 'seconds', value: number) => {
+    let lo = 0, hi = segments.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (segments[mid][key] <= value) lo = mid + 1;
+      else hi = mid;
+    }
+    return segments[Math.max(0, lo - 1)];
+  };
+  const secondsPerBeat = (beat: number) => {
+    const s = at('beat', Math.max(0, beat));
+    return 60 / (s.bpm + s.slope * (Math.max(0, beat) - s.beat));
+  };
+  return {
+    secondsPerBeat,
+    secondsAt(beat: number): number {
+      if (beat < 0) return beat * secondsPerBeat(0);
+      const s = at('beat', beat);
+      return s.seconds + elapsed(s, beat - s.beat);
+    },
+    beatAt(seconds: number): number {
+      if (seconds < 0) return seconds / secondsPerBeat(0);
+      const s = at('seconds', seconds), rem = seconds - s.seconds;
+      return s.beat + (s.slope === 0 ? rem * s.bpm / 60 : s.bpm * Math.expm1(s.slope * rem / 60) / s.slope);
+    },
+  };
+}
+
 // The toolbar's readout asks for the playhead BPM every frame. Compiling per frame would sort
 // the whole map each time, and a cache keyed on the points ARRAY is wrong: the store's state
 // merges (`mergeInto` in state/store.ts) update an id-less list POSITIONALLY IN PLACE — after

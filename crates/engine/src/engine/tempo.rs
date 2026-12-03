@@ -25,7 +25,7 @@ impl crate::model::Project {
 }
 
 /// The tempo map of one timeline snapshot.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TempoMap {
     /// `(beat, bpm, ramps to the next point)`, sorted by beat; the first entry is beat 0.
     points: Vec<(f64, f64, bool)>,

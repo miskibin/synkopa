@@ -14,7 +14,8 @@ async function loopTakes(page: Page) {
     }
     m.rec = { track: 0, clipStart: 8, t0: 0, peaks, sent: 0, lap: [8, 12], pass: 3 };
     m.finishRec();
-    const st = (await import(/* @vite-ignore */ '/src/state/ui.ts')) as { setU: (...a: unknown[]) => void };
+    const url = '/src/state/ui.ts';
+    const st = (await import(/* @vite-ignore */ url)) as { setU: (...a: unknown[]) => void };
     const { project } = await (window as unknown as { __waveMock: { getState(): Promise<{ project: { tracks: { id: number }[] } }> } }).__waveMock.getState();
     st.setU('takesOpen', project.tracks[0].id, true);
   });
@@ -68,15 +69,18 @@ test.describe('Take slip', () => {
     const all = await offsets(app);
     [before[0] + 0.25, before[1] + 0.75, before[2] + 0.25].forEach((o, i) => expect(all[i]).toBeCloseTo(o, 2));
 
-    // later than its file starts it cannot go: take 1 has nothing before the loop
+    // The full comp can move later even though the first pass has no recorded lead-in.
     const c = await lane(app, 0, 10);
+    await app.keyboard.down(MOD);
     await app.keyboard.down('Shift');
     await app.mouse.move(c.x, c.y);
     await app.mouse.down();
-    await app.mouse.move(c.x + c.bw * 2, c.y, { steps: 8 });
+    await app.mouse.move(c.x + c.bw / 2, c.y, { steps: 8 });
     await app.mouse.up();
     await app.keyboard.up('Shift');
-    await pollEngine(app, s => s.project.comps![0].takes[0].offset).toBe(0);
+    await app.keyboard.up(MOD);
+    await pollEngine(app, s => s.project.comps![0].takes[0].offset).toBeCloseTo(-0.25, 2);
+    (await offsets(app)).forEach((offset, i) => expect(offset).toBeCloseTo(all[i] - 0.5, 2));
 
     for (let i = 0; i < 3; i++) await app.keyboard.press(`${MOD}+z`);
     await pollEngine(app, s => s.project.comps![0].takes.map(t => t.offset)).toEqual(before);

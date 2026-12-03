@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Comp, Project } from '../api/types';
 import { boundaries, landTakes, moveBoundary, removeTake, setBoundaryXfade, slipTakes, swapRange, unusedTakes, validateComp, writeRange } from './comp';
+import { tempoClock } from './tempoLane';
 
 const comp = (regions: Comp['regions'], n = 3): Comp => ({
   id: 100, name: 'Comp 1', xfade: 0.01, regions,
@@ -122,26 +123,35 @@ describe('landing recorded passes', () => {
 describe('slipping takes', () => {
   // three 8-beat takes in files with a 2-beat handle on each side (12 beats of audio)
   const handled = () => { const c = comp([r(1, 0, 8)]); c.takes = c.takes.map(t => ({ ...t, offset: 2 })); return c; };
-  const file = () => 12;
+  const file = () => ({ spb: 0.5, source: 6, span: 4 });
   it('moves the audio of one take and keeps its place, length and regions', () => {
-    const c = handled(), out = slipTakes(c, [2], -0.5, file);
-    expect(out.d).toBe(-0.5);
+    const c = handled(), out = slipTakes(c, [2], -0.25, file);
+    expect(out.d).toBe(-0.25);
     expect(out.comp.takes.map(t => t.offset)).toEqual([2, 2.5, 2]);
     expect(out.comp.takes[1]).toMatchObject({ start: 0, len: 8 });
     expect(out.comp.regions).toEqual(c.regions);
   });
-  it('moves every take by one shift, limited by the take with the least room', () => {
-    const c = handled(); c.takes[0].offset = 0.25;
-    const out = slipTakes(c, [1, 2, 3], 1, file);
-    expect(out.d).toBe(0.25);
-    expect(out.comp.takes.map(t => t.offset)).toEqual([0, 1.75, 1.75]);
+  it('moves every take later by one shift even if the first take has no lead-in', () => {
+    const c = handled(); c.takes[0].offset = 0;
+    const out = slipTakes(c, [1, 2, 3], 2, file);
+    expect(out.d).toBe(1);
+    expect(out.comp.takes.map(t => t.offset)).toEqual([-2, 0, 0]);
+    const project = { sources: c.takes.map(t => ({ id: t.ref })) } as Project;
+    expect(() => validateComp(project, out.comp)).not.toThrow();
   });
-  it('never reads before its file, nor past what is left of it', () => {
-    expect(slipTakes(handled(), [1], 5, file).comp.takes[0].offset).toBe(0);
-    expect(slipTakes(handled(), [1], -50, file).comp.takes[0].offset).toBe(12 - 1 / 16);
-    // a take recorded without handles can still be pulled earlier (the end then plays silence)
-    const plain = comp([r(1, 0, 8)]), out = slipTakes(plain, [1], -0.1, () => 8);
-    expect(out.comp.takes[0].offset).toBeCloseTo(0.1);
-    expect(slipTakes(plain, [1], 0.1, () => 8).d).toBe(0);
+  it('preserves the full audio window at the end of the source', () => {
+    expect(slipTakes(handled(), [1], -50, file).comp.takes[0].offset).toBe(4);
+    const plain = comp([r(1, 0, 8)]);
+    expect(slipTakes(plain, [1], -0.1, () => ({ spb: 0.5, source: 4, span: 4 })).d).toBe(0);
+  });
+  it('uses the take start tempo for its offset and the entire tempo map for its window', () => {
+    const c = handled();
+    const tempo = tempoClock([{ beat: 4, bpm: 60, ramp: false }], 120);
+    const out = slipTakes(c, [1], -2, t => ({
+      spb: tempo.secondsPerBeat(t.start), source: 7.25,
+      span: tempo.secondsAt(t.start + t.len) - tempo.secondsAt(t.start),
+    }));
+    expect(out.d).toBe(-0.25);
+    expect(out.comp.takes[0].offset).toBe(2.5);
   });
 });

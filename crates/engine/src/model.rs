@@ -2429,7 +2429,8 @@ pub struct Take {
     pub start: f64,
     /// Length in beats.
     pub len: f64,
-    /// Beats into the source where the take begins.
+    /// Offset into the source, in beats at the take's start tempo. Negative offsets
+    /// leave silence before the start of the source.
     #[serde(default)]
     pub offset: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -193,7 +193,7 @@
             <li>After a full pass, press <kbd>Space</kbd> to stop, then <kbd>R</kbd> to turn Record off.<span class="result">One comp clip holds the recorded takes.</span></li>
           </ol>
           <p>When reusing a loop, make sure the playhead is at the left edge before you start. If you start partway through, the first pass begins there. Synkopa drops the final partial pass if it lasts less than a quarter note.</p>
-          <p>A loop recording is one continuous performance. Each take plays its own pass, but Synkopa also keeps about one second of what you sang before and after that pass. A note held over the end of the loop is still there, and joins between takes blend real audio instead of silence.</p>
+          <p>A loop recording is one continuous performance. Each take plays its own pass, but Synkopa also keeps up to one second of available audio before and after each pass. A note held over the end of the loop is still there, and joins between takes blend real audio instead of silence.</p>
 
           <h3>Pick the best parts</h3>
           <ol>
@@ -218,7 +218,7 @@
           </figure>
           <ul>
             <li><strong>A join clicks or sounds abrupt:</strong> right-click the boundary and pick a longer <strong>Crossfade</strong> (a short blend between the two takes). <strong>Crossfade</strong> in the comp clip's menu sets it for every join.</li>
-            <li><strong>A take comes in late or early, or its last word is cut at the loop end:</strong> hold <kbd>Shift</kbd> and drag the take in its lane (or drag it with the <strong>Slip</strong> tool, <kbd>S</kbd>). Drag left to move the audio earlier, right to move it later; the status bar shows the shift in milliseconds. Add <kbd>Ctrl</kbd> (<kbd>Ctrl</kbd> + <kbd>Shift</kbd> + drag) to move every take of the comp together, which fixes a whole session recorded with a wrong <a href="#latency">Recording offset</a>. A take can move up to about one second each way. If every take is off by the same amount, measure the latency again so new takes land on time.</li>
+            <li><strong>A take comes in late or early, or its last word is cut at the loop end:</strong> hold <kbd>Shift</kbd> and drag the take in its lane (or drag it with the <strong>Slip</strong> tool, <kbd>S</kbd>). Drag left to move the audio earlier, right to move it later; the status bar shows the shift in milliseconds. Add <kbd>Ctrl</kbd> (<kbd>Ctrl</kbd> + <kbd>Shift</kbd> + drag) to move every take of the comp together, which fixes a whole session recorded with a wrong <a href="#latency">Recording offset</a>. Dragging left is limited by the recorded audio after the take. Dragging right can add a short silence at the start if there is no recorded lead-in, as on the first pass. If every take is off by the same amount, measure the latency again so new takes land on time.</li>
             <li><strong>Try another take for one section:</strong> point at it in the comp and press <kbd>Ctrl</kbd> + <kbd>↑</kbd> or <kbd>Ctrl</kbd> + <kbd>↓</kbd> to step through the takes.</li>
             <li><strong>Tidy up:</strong> <strong>Delete unused takes</strong> in the comp clip's menu removes takes the comp does not play.</li>
           </ul>

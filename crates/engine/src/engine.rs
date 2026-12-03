@@ -1984,7 +1984,7 @@ impl Engine {
     /// back and the flatten refuses ("try again") if any of them changed in the meantime.
     /// The id and the final name are only taken then, from the project as it stands then.
     pub fn flatten_comp(&self, clip_id: Id) -> Result<Id, EngineError> {
-        let (clip, comp, map, tempo, spb, sr, ch, frames, name, tmp) = {
+        let (clip, comp, map, tempo, sr, ch, frames, name, tmp) = {
             let c = self.core.lock();
             let clip = c.project.clips.iter().find(|x| x.id == clip_id).cloned().ok_or(EngineError::Msg("no such clip".into()))?;
             if clip.kind != ClipKind::Comp {
@@ -1996,7 +1996,6 @@ impl Engine {
                 comp.takes.iter().find_map(|t| map.get(&t.source)).ok_or(EngineError::Msg("the takes' audio is not loaded".into()))?;
             let (sr, ch) = (first.sr, comp.takes.iter().filter_map(|t| map.get(&t.source)).map(|a| a.channels).max().unwrap_or(1));
             let tempo = c.project.tempo_map();
-            let spb = 60.0 / tempo.bpm_at(clip.start);
             let frames = (tempo.seconds_between(clip.start, clip.start + clip.len) * sr as f64).round() as usize;
             if frames < 16 {
                 return Err(EngineError::Msg("the clip is empty".into()));
@@ -2005,11 +2004,11 @@ impl Engine {
             let frames = frames + 2;
             let name = format!("{} (flat)", comp.name);
             let tmp = audio_dir(&c).join(format!(".tmp-{}-{}.wav", std::process::id(), SIDE_FILE.fetch_add(1, Relaxed)));
-            (clip, comp, map, tempo, spb, sr, ch, frames, name, tmp)
+            (clip, comp, map, tempo, sr, ch, frames, name, tmp)
         };
         let rt = crate::comp::build(&comp, &tempo, None, &map);
         let (mut l, mut r) = (vec![0f32; frames], vec![0f32; frames]);
-        rt.render_add(clip.offset, 1.0 / (spb * sr as f64), &mut l, &mut r, spb);
+        rt.render_add(tempo.seconds_at(clip.start), clip.start - clip.offset, f64::from(sr), &mut l, &mut r, &tempo);
         let data: Vec<f32> = l.iter().zip(&r).flat_map(|(a, b)| [*a, *b]).collect();
         write_wav(&tmp, &data, sr)?;
         let audio = Audio::from_stereo(data, sr, ch);
@@ -2017,7 +2016,7 @@ impl Engine {
         let now = c.project.clips.iter().find(|x| x.id == clip_id).cloned();
         let now_map = comp_audio(&c.sources, std::slice::from_ref(&comp));
         let takes_same = now_map.len() == map.len() && map.iter().all(|(k, a)| now_map.get(k).is_some_and(|b| Arc::ptr_eq(a, b)));
-        if now.as_ref() != Some(&clip) || c.project.comp(clip.source) != Some(&comp) || 60.0 / spb != c.project.bpm || !takes_same {
+        if now.as_ref() != Some(&clip) || c.project.comp(clip.source) != Some(&comp) || c.project.tempo_map() != tempo || !takes_same {
             // the half-written file is ours alone: no flatten, no file
             let _ = std::fs::remove_file(&tmp);
             return Err(EngineError::Msg(if takes_same {
