@@ -14,7 +14,7 @@ import { clamp, fmtPos, volText } from '../lib/format';
 import { EDGE_MAGNET_PX, edgeIndex, magnetEdge, magnetMove, snapFloor, snapRes, snapRound } from '../lib/snap';
 import * as A from '../state/actions';
 import { insertBoxClick, insertBoxDown, wheelInsert, type InsertChoice } from '../ui/InsertPicker';
-import { MuteSolo } from '../ui/MuteSolo';
+import { AudibilityLight } from '../ui/AudibilityLight';
 import { commit, Gesture, wheelEdit } from '../state/edit';
 import { peaksVersion } from '../state/peaks';
 import { allocId, anyTrackSolo, arrVersion, clipSrcLen, insName, onArrangementChange, plain, rawOf, S, srcLenBeats, srcOf } from '../state/store';
@@ -2183,8 +2183,8 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null }) {
               </button>
             )}</Show>
             <Show when={t().h < 50}>{route()}</Show>
-            <MuteSolo muted={t().muted} solo={t().solo} muteTip={tl('a.pl.muteTip')} soloTip={tl('a.pl.soloTip')}
-              onMute={() => A.toggleTrackMute(props.i)} onSolo={add => A.toggleTrackSolo(props.i, add)} />
+            <AudibilityLight class="laneled" name={t().name} audible={audible()} muted={t().muted} solo={t().solo}
+              onToggle={() => A.toggleTrackLed(props.i)} onSolo={() => A.soloTrackLed(props.i)} />
             {/* recordings go to the first free track (FL); only a track picked with "Record into this track" shows it */}
             <Show when={t().arm}>
               <button class="mini r on" title={tl('a.pl.armedTip')} onPointerDown={stop} onClick={() => A.armTrack(props.i)}>

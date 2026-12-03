@@ -16,6 +16,7 @@ import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECH
 import { baseName, clamp, mod } from '../lib/format';
 import { barBeatsAt, compiledSig } from '../lib/signatures';
 import { barOf, barsText, burnChannelLoop, cloneNotes, loopStepsOf, notesText, setChannelLoop, stepsOf } from '../lib/pattern';
+import { exclusiveSoloOps, toggleLight } from '../lib/audibility';
 import { fitOnScreen, rackFitWidth } from '../lib/rack';
 import { dockKeyAction } from '../lib/layout';
 import { commit, enqueue, resync } from './edit';
@@ -477,36 +478,22 @@ export function chanOp(c: Channel, patch: Partial<Channel> = {}, index?: number)
   return { op: 'putChannel', channel: ch, ...(index != null ? { index } : {}) };
 }
 export function setChannel(c: Channel, patch: Partial<Channel>, label: string) { commit([chanOp(c, patch)], label); }
-/**
- * Whether the rack plays channel `c`: its LED is lit. Solo in the rack is FL's — it mutes the
- * others — so a project only carries a `solo` flag from before; while one does, the channels
- * without it are silent too.
- */
+/** Channel audition uses the same mute and solo flags as the audio engine. */
 export const chanAudible = (c: Channel, all: readonly Channel[] = channels()) => !c.mute && (!all.some(x => x.solo) || !!c.solo);
 
-/** Each channel to `audible(x)`, as plain mutes (an old solo flag is dropped), in one undo step. */
-function setAudible(all: readonly Channel[], audible: (x: Channel) => boolean, label: string) {
-  const ops = all.filter(x => x.mute === audible(x) || !!x.solo).map(x => chanOp(x, { mute: !audible(x), solo: false }));
-  commit(ops, label);
-}
-
-/** The LED, clicked (FL): this channel on or off; the others keep what they are. */
 export function toggleChanMute(c: Channel) {
-  const all = channels(), on = !chanAudible(c, all);
-  setAudible(all, x => x.id === c.id ? on : chanAudible(x, all), t('b.st.muteCh'));
-  say(c.name + t(on ? 'b.st.unmuted' : 'b.st.muted'));
+  const anySolo = channels().some(x => x.solo);
+  const audible = !c.mute && (!anySolo || c.solo);
+  const { muted, solo } = toggleLight(audible, anySolo);
+  setChannel(c, { mute: muted, solo }, t('b.st.muteCh'));
+  say(c.name + t(muted ? 'b.st.muted' : 'b.st.unmuted'));
 }
 
-/**
- * Solo (FL: Ctrl+click or right-click the LED): only this channel stays on, every other LED goes
- * out. Solo it again while it is the only one on and every channel comes back on. To hear two,
- * solo one and click the other's LED.
- */
 export function toggleChanSolo(c: Channel) {
-  const all = channels();
-  const alone = all.length > 1 && chanAudible(c, all) && all.every(x => x.id === c.id || !chanAudible(x, all));
-  setAudible(all, x => alone || x.id === c.id, t('b.st.soloCh'));
-  say(alone ? t('b.st.soloAllOn') : c.name + t('b.st.soloOn'));
+  const ops = exclusiveSoloOps(channels(), c, (item, solo) =>
+    chanOp(item, { solo, mute: solo ? false : item.mute }));
+  commit(ops, t('b.st.soloCh'));
+  say(channels().some(x => x.solo) ? c.name + t('b.st.soloOn') : t('b.st.soloOff'));
 }
 
 /**
