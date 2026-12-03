@@ -1,0 +1,413 @@
+//! The CLI verb layer on its own: every `synkopa` verb builds the JSON request its action
+//! answers. A spy `Doc` records what each verb sends, so the marshalling — flag names, id
+//! parsing, defaults, and the usage errors that must not silently skip a flag — is pinned
+//! without an app running.
+
+use super::*;
+
+fn args(s: &[&str]) -> Args {
+    Args::parse(s.iter().map(|x| x.to_string()).collect())
+}
+
+/// Records the last (command, args) pair the verb layer sent.
+struct Spy {
+    last: std::cell::RefCell<Option<(String, Value)>>,
+}
+
+impl Spy {
+    fn new() -> Self {
+        Self { last: std::cell::RefCell::new(None) }
+    }
+    fn sent(&self) -> (String, Value) {
+        self.last.borrow().clone().unwrap()
+    }
+}
+
+impl Doc for Spy {
+    fn call(&self, command: &str, args: &Value, _: Option<u64>) -> Result<Value, String> {
+        *self.last.borrow_mut() = Some((command.to_string(), args.clone()));
+        Ok(json!({}))
+    }
+    fn revision(&self) -> u64 {
+        1
+    }
+    fn dirty(&self) -> bool {
+        false
+    }
+    fn save(&self, _: &Path) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+fn cx<'a>(spy: &'a dyn Doc) -> Cx<'a> {
+    Cx { doc: Some(spy) }
+}
+
+fn sent_for(argv: &[&str]) -> (String, Value) {
+    let spy = Spy::new();
+    run(&cx(&spy), argv[0], &args(argv)).expect("the verb runs");
+    spy.sent()
+}
+
+fn usage_of(argv: &[&str]) -> String {
+    match run(&cx(&Spy::new()), argv[0], &args(argv)) {
+        Err(Fail::Usage(m)) => m,
+        other => panic!("expected a usage error, got {other:?}"),
+    }
+}
+
+#[test]
+fn analyze_apply_and_bpm_build_their_requests() {
+    // analyze: --clip and --exclude-fx travel as ids, absent as null
+    let (c, v) = sent_for(&["analyze", "--clip", "5", "--exclude-fx", "2"]);
+    assert_eq!(c, "music_analyze");
+    assert_eq!(v, json!({ "clipId": 5, "excludeFx": 2 }));
+    let (_, v) = sent_for(&["analyze"]);
+    assert_eq!(v, json!({ "clipId": null, "excludeFx": null }));
+    // apply: a JSON array, an object with ops, a bare object, and the refusals
+    let (c, v) = sent_for(&["apply", "--json", r#"[{"op":"setBpm","bpm":90}]"#]);
+    assert_eq!(c, "apply");
+    assert_eq!(v, json!({ "ops": [{ "op": "setBpm", "bpm": 90 }] }));
+    let (_, v) = sent_for(&["apply", "--json", r#"{"ops":[{"op":"x"}]}"#]);
+    assert_eq!(v, json!({ "ops": [{ "op": "x" }] }));
+    let (_, v) = sent_for(&["apply", "--json", r#"{"op":"x"}"#]);
+    assert_eq!(v, json!({ "ops": [{ "op": "x" }] }), "a single op object is wrapped");
+    assert_eq!(usage_of(&["apply"]), "apply needs --file ops.json or --json '[...]'");
+    assert!(usage_of(&["apply", "--json", "{not json"]).contains("not valid JSON"));
+    // bpm: the value is the op's, a non-number is a usage error
+    let (c, v) = sent_for(&["bpm", "140"]);
+    assert_eq!((c, v), ("apply".into(), json!({ "ops": [{ "op": "setBpm", "bpm": 140.0 }] })));
+    assert_eq!(usage_of(&["bpm"]), "bpm <value>");
+}
+
+#[test]
+fn routing_and_fx_verbs_demand_the_ids_they_need() {
+    let (c, v) = sent_for(&["route", "--from", "1", "--to", "2", "--gain", "-3", "--only"]);
+    assert_eq!(c, "route");
+    assert_eq!(v, json!({ "from": 1, "to": 2, "gain": -3.0, "only": true }));
+    let (c, v) = sent_for(&["unroute", "--from", "1", "--to", "2"]);
+    assert_eq!((c, v), ("unroute".into(), json!({ "from": 1, "to": 2 })));
+    let (c, v) = sent_for(&["sidechain", "--fx", "3", "--from", "1", "--off"]);
+    assert_eq!(c, "sidechain");
+    assert_eq!(v, json!({ "fxId": 3, "from": 1, "to": null, "off": true, "label": "Sidechain" }), "the verb layer defaults the undo label");
+    let (c, v) = sent_for(&["add-fx", "--insert", "1", "--type", "delay", "--preset", "2"]);
+    assert_eq!(c, "add_fx");
+    assert_eq!(v, json!({ "insertId": 1, "type": "delay", "preset": 2.0 }));
+    let (c, v) = sent_for(&["set-param", "--fx", "5", "--param", "mix", "--value", "80"]);
+    assert_eq!(c, "set_param");
+    assert_eq!(v, json!({ "fxId": 5, "param": "mix", "value": 80.0 }));
+    let (c, v) = sent_for(&["preset", "--fx", "5", "--index", "3"]);
+    assert_eq!((c, v), ("load_preset".into(), json!({ "fxId": 5, "index": 3 })));
+    // each missing id is a usage error, not a silent default
+    for bad in [
+        vec!["route", "--to", "2"],
+        vec!["route", "--from", "1"],
+        vec!["unroute", "--from", "1"],
+        vec!["add-fx", "--type", "delay"],
+        vec!["set-param", "--param", "mix", "--value", "1"],
+        vec!["set-param", "--fx", "5", "--value", "1"],
+        vec!["preset", "--fx", "5"],
+    ] {
+        assert!(!usage_of(&bad).is_empty(), "{bad:?}");
+    }
+}
+
+#[test]
+fn channels_args_marshall_every_kind_of_channel_edit() {
+    let (c, v) = sent_for(&["channels", "--add", "kick-808"]);
+    assert_eq!(c, "channels");
+    assert_eq!(v, json!({ "add": "kick-808" }));
+    let (_, v) = sent_for(&["channels", "--sample", "7", "--remove", "Kick", "--ch", "3", "--group", "Drums", "--value", "-3"]);
+    assert_eq!(v, json!({ "sample": 7, "remove": "Kick", "ch": 3, "group": "Drums", "value": -3.0 }));
+    let (_, v) = sent_for(&["channels", "--keys", "--musicbox"]);
+    assert_eq!(v, json!({ "keys": true, "musicbox": true }));
+    // a switch with a value and the bare form both arrive
+    let (_, v) = sent_for(&["channels", "--synth"]);
+    assert_eq!(v, json!({ "synth": "" }));
+    let (_, v) = sent_for(&["channels", "--synth", "Saw", "--hybrid"]);
+    assert_eq!(v, json!({ "synth": "Saw", "hybrid": "" }));
+    let (_, v) = sent_for(&["channels", "--ch", "Bass", "--instrument", "wurlitzer", "--articulation", "Fall"]);
+    assert_eq!(v["ch"], json!("Bass"), "a name travels as a name");
+    assert_eq!(v["instrument"], json!("wurlitzer"));
+    assert_eq!(v["articulation"], json!("Fall"));
+    let (_, v) = sent_for(&["channels", "--remove", "12"]);
+    assert_eq!(v["remove"], json!(12), "a whole number travels as an id");
+    // a bad number is a usage error, not a truncation
+    assert!(!usage_of(&["channels", "--sample", "x"]).is_empty(), "a bad sample id is a usage error");
+}
+
+#[test]
+fn markers_args_keep_names_and_ids_apart() {
+    let (c, v) = sent_for(&["markers", "--add", "Hook", "--at", "8"]);
+    assert_eq!(c, "markers");
+    assert_eq!(v, json!({ "add": "Hook", "at": 8.0 }));
+    let (_, v) = sent_for(&["markers", "--marker", "3", "--name", "Intro", "--bar", "9"]);
+    assert_eq!(v, json!({ "marker": 3, "name": "Intro", "bar": 9.0 }));
+    let (_, v) = sent_for(&["markers", "--remove", "Hook", "--loop", "12"]);
+    assert_eq!(v, json!({ "remove": "Hook", "loop": 12 }));
+}
+
+#[test]
+fn pattern_edit_sends_new_clear_and_the_step_args() {
+    let (c, v) = sent_for(&["pattern", "--new", "--name", "Drop", "--color", "#fff", "--bars", "2", "--swing", "12"]);
+    assert_eq!(c, "pattern");
+    assert_eq!(v["new"], json!(true));
+    assert_eq!(v["name"], json!("Drop"));
+    assert_eq!(v["color"], json!("#fff"));
+    assert_eq!(v["bars"], json!(2.0));
+    assert_eq!(v["swing"], json!(12.0));
+    let (_, v) = sent_for(&["pattern", "--id", "1", "--ch", "Kick", "--steps", "x... x...", "--vel", "0.5"]);
+    assert_eq!(v["steps"], json!("x... x..."));
+    assert_eq!(v["vel"], json!(0.5));
+    assert_eq!(v["ch"], json!("Kick"));
+    let (_, v) = sent_for(&["pattern", "--id", "1", "--clear"]);
+    assert_eq!(v["clear"], json!(true));
+    let (_, v) = sent_for(&["pattern", "--id", "1", "--ch", "7", "--notes", r#"[{"step":0,"len":2}]"#]);
+    assert_eq!(v["notes"], json!([{ "step": 0, "len": 2 }]));
+    // --notes that is not JSON is a usage error; --loop without a value too
+    assert!(usage_of(&["pattern", "--id", "1", "--notes", "{"]).contains("not JSON"));
+    assert!(usage_of(&["pattern", "--id", "1", "--loop"]).contains("step count"));
+    // --play is pattern_play with an id; --stop needs none
+    let (c, v) = sent_for(&["pattern", "--play", "--id", "3", "--from", "2", "--loop", "0:8"]);
+    assert_eq!(c, "pattern_play");
+    assert_eq!(v, json!({ "id": 3, "from": 2.0, "range": [0.0, 8.0] }));
+    let (c, v) = sent_for(&["pattern", "--stop"]);
+    assert_eq!(c, "pattern_play");
+    assert_eq!(v["id"], Value::Null);
+    assert_eq!(usage_of(&["pattern", "--play"]), "--play needs --id");
+    assert!(usage_of(&["pattern", "--play", "--id", "1", "--loop", "x"]).contains("A:B"));
+}
+
+#[test]
+fn relink_takes_a_folder_or_a_source_and_a_path() {
+    let (c, v) = sent_for(&["relink", "--folder", "samples"]);
+    assert_eq!(c, "relink");
+    assert_eq!(v["folder"], json!(std::path::absolute("samples").unwrap().display().to_string()), "the folder is made absolute");
+    let (c, v) = sent_for(&["relink", "--source", "5", "--path", "a/b.wav"]);
+    assert_eq!(c, "relink");
+    assert_eq!(v["sourceId"], json!(5));
+    assert_eq!(v["path"], json!(std::path::absolute("a/b.wav").unwrap().display().to_string()), "the path is made absolute");
+    // exactly one of the two shapes
+    for bad in [
+        vec!["relink"],
+        vec!["relink", "--source", "5"],
+        vec!["relink", "--path", "x"],
+        vec!["relink", "--folder", "d", "--source", "5", "--path", "x"],
+    ] {
+        assert!(!usage_of(&bad).is_empty(), "{bad:?}");
+    }
+}
+
+#[test]
+fn clip_verbs_take_comma_lists_and_demand_their_ids() {
+    let (c, v) = sent_for(&["sampler-from-clip", "--clip", "9", "--index", "2"]);
+    assert_eq!(c, "sampler_from_clip");
+    assert_eq!(v, json!({ "clipId": 9, "index": 2 }));
+    assert_eq!(usage_of(&["sampler-from-clip"]), "missing --clip");
+    let (c, v) = sent_for(&["make-unique", "--clip", " 1 , 2 ,3 "]);
+    assert_eq!(c, "make_unique");
+    assert_eq!(v, json!({ "clipIds": [1, 2, 3] }));
+    assert!(usage_of(&["make-unique", "--clip", "1,x"]).contains("--clip takes clip ids"));
+    let (c, v) = sent_for(&["export-in-place", "--clip", "1,2"]);
+    assert_eq!(c, "export_in_place");
+    assert_eq!(v, json!({ "clipIds": [1, 2] }));
+    let (_, v) = sent_for(&["export-in-place", "--from", "0", "--to", "8"]);
+    assert_eq!(v, json!({ "fromBeat": 0.0, "toBeat": 8.0 }));
+    // half a range is refused, not half-applied
+    assert_eq!(usage_of(&["export-in-place"]), "export-in-place needs --clip, or --from and --to");
+    assert_eq!(usage_of(&["export-in-place", "--from", "1"]), "--from and --to go together");
+    assert!(usage_of(&["export-in-place", "--clip", "1,x"]).contains("--clip takes clip ids"));
+}
+
+#[test]
+fn takes_and_comp_demand_a_track_or_a_clip() {
+    let (c, v) = sent_for(&["takes", "--track", "2"]);
+    assert_eq!(c, "takes");
+    assert_eq!(v, json!({ "track": 2 }));
+    assert_eq!(usage_of(&["takes"]), "missing --track");
+    let (c, v) = sent_for(&["comp", "--track", "1", "--take", "5", "--xfade", "40", "--remove-unused"]);
+    assert_eq!(c, "comp");
+    assert_eq!(v, json!({ "track": 1, "clip": null, "take": 5, "xfadeMs": 40.0, "removeUnused": true }));
+    let (c, v) = sent_for(&["comp", "--clip", "9", "--set", r#"[{"take":1,"from":0,"to":2}]"#]);
+    assert_eq!(c, "comp");
+    assert_eq!(v["clip"], json!(9));
+    assert_eq!(v["regions"], json!([{ "take": 1, "from": 0, "to": 2 }]));
+    let (c, v) = sent_for(&["comp", "--track", "1", "--flatten"]);
+    assert_eq!(c, "flatten_comp");
+    assert_eq!(v["track"], json!(1));
+    // audition off arrives as an explicit null take
+    let (c, v) = sent_for(&["comp", "--track", "1", "--audition", "off"]);
+    assert_eq!(c, "comp_audition");
+    assert_eq!(v["take"], Value::Null);
+    let (c, v) = sent_for(&["comp", "--track", "1", "--audition", "7"]);
+    assert_eq!(c, "comp_audition");
+    assert_eq!(v["take"], json!(7));
+    // no target at all, a bad audition value and bad --set JSON are usage errors
+    assert_eq!(usage_of(&["comp"]), "comp needs --track N (or --clip ID)");
+    assert!(usage_of(&["comp", "--track", "1", "--audition", "x"]).contains("--audition takes a take id"));
+    assert!(usage_of(&["comp", "--track", "1", "--set", "{"]).contains("not JSON"));
+}
+
+#[test]
+fn render_sends_the_whole_format_matrix() {
+    let (c, v) = sent_for(&["render", "--out", "mix.wav", "--format", "flac", "--wav-bits", "16", "--dither", "--stems", "--pattern", "2"]);
+    assert_eq!(c, "render");
+    assert_eq!(v["format"], json!("flac"));
+    assert_eq!(v["wavBits"], json!(16));
+    assert_eq!(v["dither"], json!(true));
+    assert_eq!(v["stems"], json!(true));
+    assert_eq!(v["master"], json!(true));
+    assert_eq!(v["pattern"], json!(2.0));
+    let (_, v) = sent_for(&["render", "--out", "x.wav", "--tail", "auto"]);
+    assert_eq!(v["tail"], json!("auto"));
+    let (_, v) = sent_for(&["render", "--out", "x.wav", "--tail", "3"]);
+    assert_eq!(v["tail"], json!(3.0));
+    let (_, v) = sent_for(&["render", "--out", "x.wav", "--no-master"]);
+    assert_eq!(v["master"], json!(false));
+    assert_eq!(usage_of(&["render", "--out", "x.wav", "--wav-bits", "8"]), "--wav-bits must be 16, 24 or 32");
+    assert_eq!(usage_of(&["render"]), missing_out_message());
+}
+
+fn missing_out_message() -> String {
+    usage_of(&["render"])
+}
+
+#[test]
+fn plugin_and_zip_verbs_demand_their_ids() {
+    let (c, v) = sent_for(&["plugin-add", "--insert", "1", "--cid", "abc", "--path", "p.vst3", "--format", "vst3"]);
+    assert_eq!(c, "plugin_add");
+    assert_eq!(v, json!({ "insertId": 1, "format": "vst3", "path": "p.vst3", "cid": "abc" }));
+    let (c, v) = sent_for(&["plugin-params", "--fx", "4", "--query", "gain"]);
+    assert_eq!(c, "plugin_params");
+    assert_eq!(v, json!({ "fxId": 4, "query": "gain" }));
+    let (c, v) = sent_for(&["plugin-set", "--fx", "4", "--id", "2", "--value", "0.5"]);
+    assert_eq!(c, "plugin_set_param");
+    assert_eq!(v, json!({ "fxId": 4, "id": 2, "value": 0.5 }));
+    let (c, v) = sent_for(&["plugin-load-anyway", "--fx", "4"]);
+    assert_eq!(c, "plugin_load_anyway");
+    assert_eq!(v, json!({ "fxId": 4 }));
+    let (c, v) = sent_for(&["vst3-add", "--insert", "1", "--path", "p", "--cid", "c"]);
+    assert_eq!(c, "vst3_add");
+    assert_eq!(v["path"], json!("p"));
+    assert_eq!(usage_of(&["plugin-add", "--insert", "1"]), "missing --cid");
+    assert_eq!(usage_of(&["plugin-params"]), "missing --fx");
+    assert_eq!(usage_of(&["plugin-set", "--fx", "4", "--value", "1"]), "missing --id");
+    assert_eq!(usage_of(&["plugin-load-anyway"]), "missing --fx");
+    // export-project: --dry-run is refused here (a ZIP cannot be a dry run)
+    let spy = Spy::new();
+    match run(&cx(&spy), "export-project", &args(&["export-project", "--out", "s.zip", "--dry-run"])) {
+        Err(Fail::Usage(m)) => assert_eq!(m, "export-project writes a ZIP; omit --dry-run"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn notes_drums_voices_parse_strictly() {
+    let (c, v) = sent_for(&["notes", "drums", "--pattern", "1", "--voice", "1:4:16", "--voice", "3:8:8:2:0.9", "--bars", "4"]);
+    assert_eq!(c, "apply");
+    let op = &v["ops"][0];
+    assert_eq!(op["op"], json!("transformNotes"));
+    assert_eq!(
+        op["verb"],
+        json!({ "kind": "euclidDrums", "bars": 4, "voices": [
+        { "ch": 1, "k": 4, "n": 16, "rotate": 0, "vel": 0.7 },
+        { "ch": 3, "k": 8, "n": 8, "rotate": 2, "vel": 0.9 },
+    ] })
+    );
+    // a voice with fewer than three parts, or a malformed number, is a usage error
+    assert!(usage_of(&["notes", "drums", "--pattern", "1", "--voice", "1:4"]).contains("--voice is CH:K:N"));
+    assert!(usage_of(&["notes", "drums", "--pattern", "1", "--voice", "1:x:4"]).contains("bad number"));
+    assert!(usage_of(&["notes", "drums", "--pattern", "1"]).contains("at least one --voice"));
+}
+
+#[test]
+fn tune_ref_marshals_percentages_octaves_and_the_melody_channel() {
+    let (c, v) = sent_for(&[
+        "tune-ref",
+        "--clip",
+        "5",
+        "--reference",
+        "3",
+        "--correction",
+        "80",
+        "--speed",
+        "200",
+        "--octave",
+        "auto",
+        "--melody",
+        "7",
+    ]);
+    assert_eq!(c, "tune_ref");
+    assert_eq!(v["clipId"], json!(5));
+    assert_eq!(v["reference"], json!(3.0));
+    assert_eq!(v["correction"], json!(80.0));
+    assert_eq!(v["speed"], json!(200.0));
+    assert_eq!(v["octave"], json!("auto"));
+    assert_eq!(v["melodyChannel"], json!(7.0));
+    let (_, v) = sent_for(&["tune-ref", "--clip", "5", "--off", "--octave", "-12"]);
+    assert_eq!(v["off"], json!(true));
+    assert_eq!(v["octave"], json!(-12));
+    assert_eq!(usage_of(&["tune-ref"]), "missing --clip");
+    assert_eq!(usage_of(&["tune-ref", "--clip", "5", "--octave", "up"]), "--octave is auto or semitones (-12, 0, 12…)");
+}
+
+#[test]
+fn auto_add_builds_the_envelope_and_its_clip_from_the_context() {
+    struct CtxSpy {
+        last: std::cell::RefCell<Option<(String, Value)>>,
+    }
+    impl Doc for CtxSpy {
+        fn call(&self, command: &str, args: &Value, _: Option<u64>) -> Result<Value, String> {
+            *self.last.borrow_mut() = Some((command.to_string(), args.clone()));
+            if command == "context" {
+                return Ok(json!({ "nextId": 7 }));
+            }
+            Ok(json!({}))
+        }
+        fn revision(&self) -> u64 {
+            1
+        }
+        fn dirty(&self) -> bool {
+            false
+        }
+        fn save(&self, _: &Path) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    let spy = CtxSpy { last: std::cell::RefCell::new(None) };
+    run(
+        &cx(&spy),
+        "auto-add",
+        &args(&["auto-add", "--fx", "4", "--param", "2", "--points", "0:0.2,4:0.8", "--track", "1", "--name", "Sweep"]),
+    )
+    .unwrap();
+    let (c, v) = spy.last.borrow().clone().unwrap();
+    assert_eq!(c, "apply");
+    let auto = &v["ops"][0]["automation"];
+    assert_eq!(auto["target"], json!({ "kind": "plugin", "fxId": 4, "paramId": 2 }));
+    assert_eq!(auto["name"], json!("Sweep"));
+    assert_eq!(auto["points"], json!([{ "t": 0.0, "v": 0.2 }, { "t": 4.0, "v": 0.8 }]));
+    let clip = &v["ops"][1]["clips"][0];
+    assert_eq!(
+        (clip["id"].clone(), clip["kind"].clone(), clip["ref"].clone(), clip["track"].clone()),
+        (json!(8), json!("auto"), json!(7), json!(1))
+    );
+
+    // --value without points: one point at t 0
+    run(&cx(&spy), "auto-add", &args(&["auto-add", "--fx", "4", "--param", "2", "--value", "0.5"])).unwrap();
+    let (_, sent) = spy.last.borrow().clone().unwrap();
+    assert_eq!(sent["ops"][0]["automation"]["points"], json!([{ "t": 0.0, "v": 0.5 }]));
+
+    // the other targets, and the refusals
+    run(&cx(&spy), "auto-add", &args(&["auto-add", "--target", "mix", "--fx", "4", "--value", "0.5"])).unwrap();
+    assert_eq!(spy.last.borrow().as_ref().unwrap().1["ops"][0]["automation"]["target"], json!({ "kind": "mix", "fxId": 4 }));
+    run(&cx(&spy), "auto-add", &args(&["auto-add", "--target", "chanVol", "--id", "9", "--value", "0.5"])).unwrap();
+    assert_eq!(spy.last.borrow().as_ref().unwrap().1["ops"][0]["automation"]["target"], json!({ "kind": "chanVol", "id": 9 }));
+    assert!(usage_of(&["auto-add", "--target", "loudness"]).contains("unknown --target"));
+    assert!(usage_of(&["auto-add"]).contains("missing --fx"));
+    assert!(usage_of(&["auto-add", "--fx", "4", "--param", "2"]).contains("--points"));
+    assert!(usage_of(&["auto-add", "--fx", "4", "--param", "2", "--points", "0:2"]).contains("outside 0..1"));
+    assert!(usage_of(&["auto-add", "--fx", "4", "--param", "2", "--points", "0-1"]).contains("t:v pairs"));
+    assert!(usage_of(&["auto-add", "--target", "mix", "--value", "0.5"]).contains("needs --fx"));
+    assert!(usage_of(&["auto-add", "--target", "chanVol", "--value", "0.5"]).contains("needs --id"));
+}

@@ -2496,3 +2496,7 @@ mod auto_vocal_args_tests {
         assert_eq!(a.get("session"), Some("1"));
     }
 }
+
+#[cfg(test)]
+#[path = "dispatch_tests.rs"]
+mod dispatch_tests;

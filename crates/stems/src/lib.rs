@@ -452,6 +452,23 @@ mod tests {
     }
 
     #[test]
+    fn errors_name_cancel_and_failure() {
+        assert_eq!(Error::Cancelled.to_string(), "stem separation cancelled");
+        assert_eq!(Error::Failed("boom".into()).to_string(), "boom");
+    }
+
+    #[test]
+    fn resample_passes_through_when_nothing_changes() {
+        let x = vec![0.25f32, -0.5, 0.75];
+        assert_eq!(resample(&x, 44100.0, 44100.0), x);
+        assert!(resample(&[], 48000.0, 44100.0).is_empty());
+        // upsampling only lengthens: a silent input stays silent, sample for sample
+        let y = resample(&[0.0f32; 100], 44100.0, 88200.0);
+        assert_eq!(y.len(), 200);
+        assert!(y.iter().all(|&v| v == 0.0));
+    }
+
+    #[test]
     fn resample_keeps_a_tone() {
         let x: Vec<f32> = (0..48000).map(|i| (2.0 * std::f32::consts::PI * 1000.0 * i as f32 / 48000.0).sin()).collect();
         let y = resample(&x, 48000.0, 44100.0);
