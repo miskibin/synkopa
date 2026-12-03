@@ -885,7 +885,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .toolbar .seg.patsong > button.pat.on { background: var(--amber); color: var(--on-warm); }
 .toolbar .seg.patsong > button.song.on { background: var(--green); color: var(--on-warm); }
 .toolbar .clockbox { height: 26px; box-sizing: border-box; gap: 6px; padding: 0 3px 0 10px; }
-.toolbar .clockbox .bpm { font: 600 15px var(--mono); flex: 0 0 6ch; width: 6ch; text-align: right; }
+.toolbar .clockbox .bpm { font: 600 15px/20px var(--mono); height: 20px; flex: 0 0 6ch; width: 6ch; text-align: right; }
 .toolbar .clockbox .bpm-input { box-sizing: border-box; padding: 0; border: 0; border-radius: 2px; background: var(--tone1); cursor: text; outline: 1px solid var(--blue); }
 .toolbar .tapbtn { height: 22px; }
 .toolbar .keybadge { display: inline-flex; align-items: center; gap: 8px; height: 26px; box-sizing: border-box; padding: 0 9px 0 7px; border: 0; border-radius: 6px; background: var(--well, var(--bg0)); color: var(--fg4); cursor: pointer; }
