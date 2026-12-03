@@ -30,11 +30,13 @@ impl GlobalMaps {
     }
 
     /// Replaces the list with `maps` (already normalized and legality-checked by the
-    /// engine) and writes the file.
-    pub fn set(&mut self, maps: Vec<MidiMap>) {
+    /// engine) and writes the file. The error travels to the caller: the engine has
+    /// already changed, and the UI must say the save failed instead of showing success
+    /// while the file still holds the old links.
+    pub fn set(&mut self, maps: Vec<MidiMap>) -> Result<(), String> {
         self.version = VERSION;
         self.maps = maps;
-        self.save();
+        self.save()
     }
 
     pub fn load() -> Self {
@@ -45,24 +47,16 @@ impl GlobalMaps {
         })
     }
 
-    fn save(&self) {
+    fn save(&self) -> Result<(), String> {
         let p = path();
         if let Some(d) = p.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        let Ok(t) = serde_json::to_string_pretty(self) else {
-            log::warn!("could not serialize the global MIDI links");
-            return;
-        };
+        let t = serde_json::to_string_pretty(self).map_err(|e| format!("could not serialize the global MIDI links: {e}"))?;
         // write beside the file and rename: a crash mid-write must not lose the links
         let tmp = p.with_extension("json.tmp");
-        if let Err(e) = std::fs::write(&tmp, t) {
-            log::warn!("could not write the global MIDI links: {e}");
-            return;
-        }
-        if let Err(e) = std::fs::rename(&tmp, &p) {
-            log::warn!("could not replace the global MIDI links: {e}");
-        }
+        std::fs::write(&tmp, t).map_err(|e| format!("could not write the global MIDI links: {e}"))?;
+        std::fs::rename(&tmp, &p).map_err(|e| format!("could not replace the global MIDI links: {e}"))
     }
 }
 

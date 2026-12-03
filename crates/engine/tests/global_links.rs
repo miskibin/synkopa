@@ -216,12 +216,21 @@ fn a_selection_change_hands_the_binding_to_the_new_channel() {
     cc(&e, 127);
     let (l, r) = stereo_peaks(&mut rt, 40);
     assert!(l > r * 1.5, "the selected channel A (left) swept up: {l} vs {r}");
-    // the selection moves to B: the binding hands over at once — B (right) rises to the
-    // controller's position too, while A keeps the value that was written into it
+    // the selection moves to B: the binding hands over INERT — the old channel's glide and
+    // anchor must not fire on the new one, so B keeps its own value until the controller
+    // crosses it (FL pickup), then rises
     e.set_selected_channel(Some(b));
-    let (l2, r2) = stereo_peaks(&mut rt, 40);
-    assert!(r2 > base * 1.3, "B now carries the controller's position: {r2} vs base {base}");
-    let _ = (l2, a);
+    let (_, r2) = stereo_peaks(&mut rt, 40);
+    assert!(r2 < base * 1.15, "B keeps its own value across the hand-over: {r2} vs base {base}");
+    // arm at B's own position (its fader is 0.25) and cross it: the last raw was 1.0, so
+    // 1.0 -> 0.866 travels down through 0.25 and the pickup engages
+    e.cc_learn_arm(CC, 0.25, None);
+    cc(&e, 20); // the first step after an anchor only records the direction reference — below it
+    let _ = stereo_peaks(&mut rt, 6);
+    cc(&e, 127); // rising through 0.25 crosses the parameter: the pickup engages
+    let (_, r3) = stereo_peaks(&mut rt, 60);
+    assert!(r3 > base * 1.2, "B picked up from its own crossing and rose: {r3} vs base {base}");
+    let _ = (r2, a);
 }
 
 #[test]
@@ -250,6 +259,10 @@ fn a_disabled_project_link_releases_the_cc_to_its_global_twin() {
     let mut rt = e.create_rt(SR, BLOCK);
     e.midi_configure(None, true);
     e.play(0.0);
+    // the baseline: the global fader must drive the volume PAST unity, not merely leave the
+    // tone audible (a blocked global map would keep both channels centred and unchanged)
+    let base = peak_of(&mut rt, 20);
+    assert!(base > 0.05, "the tone plays: {base}");
     e.cc_learn_arm(CC, 0.8, None);
     cc(&e, 100);
     let _ = stereo_peaks(&mut rt, 6);
@@ -257,7 +270,7 @@ fn a_disabled_project_link_releases_the_cc_to_its_global_twin() {
     let (l, r) = stereo_peaks(&mut rt, 40);
     assert!((l - r).abs() < (l + r) * 0.3, "pan must stay centred: {l} vs {r}");
     let loud = l.max(r);
-    assert!(loud > 0.05, "the tone plays: {loud}");
+    assert!(loud > base * 1.3, "the global fader drove past unity: {base} -> {loud}");
     std::mem::forget(dir);
 }
 
@@ -331,4 +344,50 @@ fn normalize_cc_maps_clamps_like_migrate_and_drops_bad_ccs() {
     assert_eq!(out.len(), 1, "reserved CC drops, the repeat replaces: {out:?}");
     // the surviving map is the last one on its CC: its own endpoints clamp, its own time cap
     assert_eq!((out[0].min, out[0].max, out[0].time_ms), (0.0, 1.0, 40));
+}
+
+#[test]
+fn a_dormant_selected_channel_link_does_not_engage_from_the_stale_anchor() {
+    let dir = tempdir().unwrap();
+    let wav = a440_wav(dir.path());
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let (a, b) = routed_pair(&e, &wav);
+    e.set_global_cc_maps(vec![map_on(1, AutoTarget::SelChanVol)]).unwrap();
+    // B sits well below unity: engaging on it must move it, refusing must leave it
+    let p = e.project();
+    let mut low = p.channels.iter().find(|c| c.id == b).cloned().unwrap();
+    low.vol = 0.25;
+    e.apply(&[Op::PutChannel { channel: low, index: None }], false, None).unwrap();
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.midi_configure(None, true);
+    e.play(0.0);
+    // A (left) is selected: the link engages upward past the anchor and A sweeps to the top
+    e.set_selected_channel(Some(a));
+    e.cc_learn_arm(CC, 0.8, None);
+    cc(&e, 100);
+    let _ = stereo_peaks(&mut rt, 6);
+    cc(&e, 127);
+    let _ = stereo_peaks(&mut rt, 60);
+    // dormancy: no selection — nothing may move
+    e.set_selected_channel(None);
+    let before = stereo_peaks(&mut rt, 40);
+    // the selection moves to B (fader 0.25): the old channel's glide/anchor must not fire on
+    // it — a controller move that crosses nothing of B's own position leaves it alone
+    e.set_selected_channel(Some(b));
+    let _ = stereo_peaks(&mut rt, 20);
+    cc(&e, 110);
+    let _ = stereo_peaks(&mut rt, 40);
+    let (l, r) = stereo_peaks(&mut rt, 40);
+    assert!(r < 0.45, "B must not take the stale glide/anchor: {r}");
+    let _ = before;
+    // the link still works on B once armed at B's own position (0.25): the controller's
+    // travel from 0.866 down through the anchor engages, and B follows the controller down
+    e.cc_learn_arm(CC, 0.25, None);
+    cc(&e, 20); // record the reference below the anchor…
+    let _ = stereo_peaks(&mut rt, 6);
+    cc(&e, 127); // …then rise through it: the crossing engages
+    let (_, r2) = stereo_peaks(&mut rt, 60);
+    assert!(r2 > 0.45, "B picked up from its own crossing and rose: {r2}");
+    let _ = l;
+    std::mem::forget(dir);
 }

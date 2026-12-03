@@ -14,7 +14,7 @@ import { t } from '../lib/i18n';
 import { resolveSelTarget, targetLabel } from '../lib/automation';
 import { MAX_CC_SMOOTH_MS, type AutoTarget, type CcCurve, type Id, type MidiMap } from '../api/types';
 import { armBinding } from '../state/ccArm';
-import { setGlobal } from '../state/ccLearn';
+import { enqueueGlobal, setGlobal } from '../state/ccLearn';
 import { commit, projectRevision, replacedAtOf } from '../state/edit';
 import { clearLocate, locateReq, pulseLocate } from '../state/locate';
 import { openLocateSurface } from '../state/locateSurface';
@@ -180,7 +180,7 @@ function chaseFocusNow(): void {
  *  is app state and survives project switches by design). The same chain serializes it with
  *  the project edits, so an edit always reads the list its predecessor left. */
 function replaceGlobal(id: Id, f: (m: MidiMap) => MidiMap, label: string) {
-  chain = chain.then(async () => {
+  void enqueueGlobal(async () => {
     const maps = (S.globalMaps ?? []).map(m => ({ ...m, target: { ...m.target } }));
     const at = maps.findIndex(m => m.id === id);
     if (at < 0) return;
@@ -202,7 +202,7 @@ function replaceGlobal(id: Id, f: (m: MidiMap) => MidiMap, label: string) {
 
 /** Removes a GLOBAL map on the backend, mirroring the project remove. */
 function removeGlobal(m: MidiMap, label: string) {
-  chain = chain.then(async () => {
+  void enqueueGlobal(async () => {
     const maps = (S.globalMaps ?? []).map(x => ({ ...x, target: { ...x.target } })).filter(x => x.id !== m.id);
     try {
       const out = await be().setGlobalMidiMaps(maps);

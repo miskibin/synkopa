@@ -877,6 +877,10 @@ impl Engine {
         }
         let maps = crate::model::normalize_cc_maps(maps);
         let mut c = self.core.lock();
+        // a controller value that landed just before the swap belongs to the OUTGOING
+        // binding: commit it first, or unlinking drops the write the controller already made
+        // (the landed word names the map id, and that map is gone after the swap)
+        let _ = self.commit_cc(&mut c);
         c.global_cc_maps = maps.clone();
         self.sync(&mut c, Dirty { timeline: true, ..Default::default() });
         self.changed(c);
@@ -891,6 +895,10 @@ impl Engine {
         if c.selected_channel == id {
             return;
         }
+        // a landed value waiting in the publish ring was captured under the OLD selection
+        // (the word carries the value, not the target): commit it against that channel
+        // before the swap, or the write lands on the newly selected one
+        let _ = self.commit_cc(&mut c);
         c.selected_channel = id;
         self.sync(&mut c, Dirty { timeline: true, ..Default::default() });
         self.changed(c);

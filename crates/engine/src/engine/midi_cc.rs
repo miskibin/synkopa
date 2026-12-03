@@ -60,6 +60,15 @@ pub(super) fn sync_manual_values(c: &mut Core) {
     for (cc, present) in present.into_iter().enumerate() {
         if !present {
             c.cc_manual_values[cc] = None;
+            // a selected-channel target went dormant (no selection, or the channel is gone):
+            // its anchor names the previous channel's position and must not re-engage the
+            // link when a new channel is selected. A project binding's anchor stays — its
+            // target may be back (a clip re-appearing via undo) and the pickup survives the gap
+            if let Some(a) = &c.cc_anchors[cc] {
+                if matches!(a.target, AutoTarget::SelChanVol | AutoTarget::SelChanPan) {
+                    c.cc_anchors[cc] = None;
+                }
+            }
         }
         if let Some(value) = changes[cc] {
             send(c, Cmd::CcManual { cc: cc as u8, value });

@@ -1631,7 +1631,7 @@ async fn global_midi_maps(app: St<'_>) -> R<Vec<wave_engine::model::MidiMap>> {
 async fn set_global_midi_maps(app: St<'_>, maps: Vec<wave_engine::model::MidiMap>) -> R<Vec<wave_engine::model::MidiMap>> {
     let normalized = app.engine.set_global_cc_maps(maps)?;
     let mut g = global_maps::GlobalMaps::load();
-    g.set(normalized.clone());
+    g.set(normalized.clone())?;
     Ok(normalized)
 }
 

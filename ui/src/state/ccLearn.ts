@@ -30,6 +30,17 @@ export function globalLearnTarget(target: AutoTarget): AutoTarget | null {
 /** The GLOBAL map that drives `target` (the menu's global tag + remove item). */
 export const ccMapOfGlobal = (target: AutoTarget) => (S.globalMaps ?? []).find(m => targetKey(m.target) === targetKey(globalLearnTarget(target) ?? target));
 
+/** Every mutation of the global list runs on ONE queue — the learn, the menu's remove and
+ * the mappings dialog's edits alike. Each edit is a WHOLESALE list replacement built from
+ * the list its predecessor left: two rapid global learns outside the queue would both read
+ * the old list and the second would drop the first's binding. */
+let globalChain: Promise<unknown> = Promise.resolve();
+export function enqueueGlobal<T>(task: () => Promise<T>): Promise<T> {
+  const run = globalChain.then(task, task);
+  globalChain = run.catch(() => {});
+  return run;
+}
+
 /** Global maps live outside the project: their ids come from their own counter over the
  * list (stability across edits is what the engine's pickup state keys on). */
 const allocGlobalId = (maps: MidiMap[]): Id => (maps.reduce((x, m) => Math.max(x, m.id), 0) + 1) as Id;
@@ -127,16 +138,27 @@ async function finishGlobal(arm: ArmedCcLearn, cc: number) {
       if (cur != null) anchor = normalize(S.project, S.catalog, concrete, cur);
     }
   }
-  const rest = (S.globalMaps ?? []).map(m => ({ ...m, target: { ...m.target } })).filter(m => m.cc !== cc && targetKey(m.target) !== targetKey(arm.target));
-  const maps: MidiMap[] = [...rest, { id: allocGlobalId(rest), cc, target: { ...arm.target }, min: 0, max: 1, enabled: true }];
-  try {
-    const next = await be().setGlobalMidiMaps(maps);
-    setGlobal(next);
-    if (anchor != null && Number.isFinite(anchor)) await be().armMidiCc(cc, Math.min(Math.max(anchor, 0), 1), S.revision);
-    say(tl('a.au.ccLearned', { label: arm.label, cc }));
-  } catch (e) {
-    say(String(e).replace(/^Error:\s*/, ''));
-  }
+  await enqueueGlobal(async () => {
+    const rest = (S.globalMaps ?? []).map(m => ({ ...m, target: { ...m.target } })).filter(m => m.cc !== cc && targetKey(m.target) !== targetKey(arm.target));
+    const maps: MidiMap[] = [...rest, { id: allocGlobalId(rest), cc, target: { ...arm.target }, min: 0, max: 1, enabled: true }];
+    try {
+      const next = await be().setGlobalMidiMaps(maps).catch(async e => {
+        // the engine may hold the new list while the FILE could not be saved (a read-only
+        // disk): re-sync the store from the engine's truth, then surface the save failure
+        setGlobal(await be().globalMidiMaps());
+        throw e;
+      });
+      setGlobal(next);
+      // a shadowed global twin drives nothing while the project link holds the CC: arming
+      // its anchor here would hand the PROJECT binding this target's position (the engine
+      // arms the per-CC winner) — arm only when the global binding is the active one
+      const shadowed = (S.project.ccMaps ?? []).some(m => m.enabled && m.cc === cc);
+      if (!shadowed && anchor != null && Number.isFinite(anchor)) await be().armMidiCc(cc, Math.min(Math.max(anchor, 0), 1), S.revision);
+      say(tl('a.au.ccLearned', { label: arm.label, cc }));
+    } catch (e) {
+      say(String(e).replace(/^Error:\s*/, ''));
+    }
+  });
 }
 
 /** Writes the store's copy of the global list from a backend reply (the engine normalized
@@ -148,12 +170,14 @@ export function setGlobal(maps: MidiMap[]) {
 /** Removes the GLOBAL binding that drives `target` (the parameter menu's global remove
  * item; the target is the converted one `globalLearnTarget` built). */
 export function removeCcMapGlobal(target: AutoTarget, label: string) {
-  const rest = (S.globalMaps ?? []).map(m => ({ ...m, target: { ...m.target } })).filter(m => targetKey(m.target) !== targetKey(target));
-  void be()
-    .setGlobalMidiMaps(rest)
-    .then(next => {
+  void enqueueGlobal(async () => {
+    const rest = (S.globalMaps ?? []).map(m => ({ ...m, target: { ...m.target } })).filter(m => targetKey(m.target) !== targetKey(target));
+    try {
+      const next = await be().setGlobalMidiMaps(rest);
       setGlobal(next);
       say(tl('a.au.ccRemoved', { label }));
-    })
-    .catch(e => say(String(e).replace(/^Error:\s*/, '')));
+    } catch (e) {
+      say(String(e).replace(/^Error:\s*/, ''));
+    }
+  });
 }

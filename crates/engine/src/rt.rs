@@ -1919,7 +1919,11 @@ impl Rt {
             // the link's identity, not its formula or smoothing: those are read live on every
             // event and block, and comparing them would reset (and leave inert) a binding whose
             // curve an undo or a CLI edit changed, with nobody re-arming it
-            if !next.ccs.iter().any(|new| same_link(&new.binding, &old.binding)) {
+            if !next.ccs.iter().any(|new| {
+                same_link(&new.binding, &old.binding)
+                    && (!matches!(old.binding.target, crate::model::AutoTarget::SelChanVol | crate::model::AutoTarget::SelChanPan)
+                        || new.target == old.target)
+            }) {
                 let cc = old.binding.cc as usize;
                 self.cc_state[cc] = CcState::default();
                 self.cc_arms[cc] = None;
