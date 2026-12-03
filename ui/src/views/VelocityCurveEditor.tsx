@@ -19,18 +19,20 @@ export function VelocityCurveRows(props: { run: (p: Promise<void>) => void }) {
   /** The curve while the slider is dragged or a save is in flight; null = the saved one. */
   const [draft, setDraft] = createSignal<VelocityCurve | null>(null);
   const cur = () => draft() ?? saved();
+  /** The newest save: only its completion hands the display back to the saved status. */
+  let seq = 0;
   const commit = (c: VelocityCurve) => {
-    const s = sanitizeCurve(c);
+    const s = sanitizeCurve(c), mine = ++seq;
     setDraft(s);
-    props.run(setMidiVelocityCurve(s).finally(() => setDraft(null)));
+    props.run(setMidiVelocityCurve(s).finally(() => { if (mine === seq) setDraft(null); }));
   };
   const word = () => t(`d.set.vcurve.${curveWord(cur().curve)}`);
   const hit = () => midiLastHit();
   let slider!: HTMLInputElement, minIn!: HTMLInputElement, maxIn!: HTMLInputElement;
   const num = (el: HTMLInputElement, key: 'min' | 'max') => {
     const v = Math.round(+el.value);
-    if (el.value === '' || !Number.isFinite(v)) { el.value = String(saved()[key]); return; }
-    const next = sanitizeCurve({ ...saved(), [key]: v });
+    if (el.value === '' || !Number.isFinite(v)) { el.value = String(cur()[key]); return; }
+    const next = sanitizeCurve({ ...cur(), [key]: v });
     el.value = String(next[key]);
     commit(next);
   };
@@ -42,9 +44,9 @@ export function VelocityCurveRows(props: { run: (p: Promise<void>) => void }) {
         <input id="vcurve" ref={slider} type="range" min="-100" max="100" step="1" style={{ flex: 1, 'min-width': 0 }}
           value={kept(slider, cur().curve)}
           aria-valuetext={cur().curve === 0 ? word() : `${word()} ${Math.abs(cur().curve)}`}
-          onInput={e => setDraft({ ...saved(), curve: +e.currentTarget.value })}
-          onChange={e => commit({ ...saved(), curve: +e.currentTarget.value })}
-          onDblClick={() => commit({ ...saved(), curve: 0 })} />
+          onInput={e => setDraft({ ...cur(), curve: +e.currentTarget.value })}
+          onChange={e => commit({ ...cur(), curve: +e.currentTarget.value })}
+          onDblClick={() => commit({ ...cur(), curve: 0 })} />
         <span class="note">{t('d.set.vcurve.soft')}</span>
         <span class="note mono" style={{ flex: 'none', width: '44px', 'text-align': 'right' }}>{cur().curve === 0 ? word() : `${cur().curve > 0 ? '+' : '−'}${Math.abs(cur().curve)}`}</span>
       </div>

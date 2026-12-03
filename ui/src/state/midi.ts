@@ -55,7 +55,14 @@ export async function setMidiTarget(ch: Id | null) { setStatus(await be().midiSe
 /** FL's default note velocity (100 of 127). */
 export const DEFAULT_FIXED_VELOCITY = 100;
 export async function setMidiVelocity(fixed: number | null) { setStatus(await be().midiSetVelocity(fixed)); }
-export async function setMidiVelocityCurve(c: VelocityCurve) { setStatus(await be().midiSetVelocityCurve(c)); }
+/** Curve saves run one after another: they reach the engine (and settings.json) in the order they
+ *  were made, and the status of an older one never lands after a newer one. */
+let curveQueue: Promise<unknown> = Promise.resolve();
+export function setMidiVelocityCurve(c: VelocityCurve): Promise<void> {
+  const next = curveQueue.catch(() => {}).then(() => be().midiSetVelocityCurve(c)).then(setStatus);
+  curveQueue = next;
+  return next.then(() => {});
+}
 export function setMidiFollow(on: boolean) {
   setFollowSig(on);
   try { localStorage.setItem(FOLLOW_KEY, on ? '1' : '0'); } catch { /* private window */ }

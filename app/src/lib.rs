@@ -916,8 +916,10 @@ async fn midi_status(app: St<'_>) -> R<MidiStatus> {
 /// Plays every key at one velocity (`None` = the keyboard's own); saved and restored at startup.
 #[tauri::command]
 async fn midi_set_velocity(app: St<'_>, fixed: Option<u8>) -> R<MidiStatus> {
-    let st = app.midi.set_fixed_velocity(fixed);
+    // the settings lock is held across the live change and the save: two overlapping calls
+    // apply and persist in the same order, so the saved value is the one that plays
     let mut s = app.settings.lock();
+    let st = app.midi.set_fixed_velocity(fixed);
     s.midi_fixed_velocity = st.fixed_velocity;
     s.save();
     Ok(st)
@@ -926,8 +928,9 @@ async fn midi_set_velocity(app: St<'_>, fixed: Option<u8>) -> R<MidiStatus> {
 /// Shapes the keyboard's own velocity (touch curve and output range); saved and restored at startup.
 #[tauri::command]
 async fn midi_set_velocity_curve(app: St<'_>, curve: VelocityCurve) -> R<MidiStatus> {
-    let st = app.midi.set_velocity_curve(curve);
+    // held across the live change and the save, as in `midi_set_velocity`
     let mut s = app.settings.lock();
+    let st = app.midi.set_velocity_curve(curve);
     s.midi_velocity_curve = st.velocity_curve;
     s.save();
     Ok(st)

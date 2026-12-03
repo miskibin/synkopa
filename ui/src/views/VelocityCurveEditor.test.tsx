@@ -3,10 +3,11 @@
 // the range inputs clamp and swap like the engine, a struck key shows where it lands, and Reset
 // goes back to the keyboard's own velocity.
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { nextTask, settle } from '../test/settle';
 import { t } from '../lib/i18n';
 import type { MockBackend } from '../api/mock';
+import type { VelocityCurve } from '../api/types';
 
 let mock: MockBackend;
 let midi: typeof import('../state/midi');
@@ -90,6 +91,39 @@ describe('velocity curve rows', () => {
     expect((await mock.midiStatus()).velocityCurve).toEqual({ curve: 0, min: 1, max: 127 });
     expect(slider().value).toBe('0');
     expect(errors).toEqual([]);
+  });
+
+  it('edits made while a save is pending keep each other and land in order', async () => {
+    await midi.setMidiVelocityCurve({ curve: 0, min: 1, max: 127 });
+    await mount();
+    const real = mock.midiSetVelocityCurve.bind(mock);
+    const gates: (() => void)[] = [];
+    const sent: VelocityCurve[] = [];
+    const spy = vi.spyOn(mock, 'midiSetVelocityCurve').mockImplementation(c => {
+      sent.push({ ...c });
+      return new Promise(res => gates.push(() => res(real(c))));
+    });
+    slider().value = '30';
+    fireEvent.input(slider());
+    fireEvent.change(slider());
+    minIn().value = '40'; // before the slider's save came back
+    fireEvent.change(minIn());
+    await tick();
+    expect(slider().value).toBe('30'); // the pending slider edit stays on screen
+    expect(sent).toEqual([{ curve: 30, min: 1, max: 127 }]); // the second waits for the first
+    gates.shift()!();
+    await tick();
+    // the first save is back but the newer edit is still showing and is sent with the slider value
+    expect(slider().value).toBe('30');
+    expect(minIn().value).toBe('40');
+    expect(sent[1]).toEqual({ curve: 30, min: 40, max: 127 });
+    gates.shift()!();
+    await tick();
+    expect((await mock.midiStatus()).velocityCurve).toEqual({ curve: 30, min: 40, max: 127 });
+    expect(midi.midiStatus()?.velocityCurve).toEqual({ curve: 30, min: 40, max: 127 });
+    expect(slider().value).toBe('30');
+    expect(minIn().value).toBe('40');
+    spy.mockRestore();
   });
 
   it('double-clicking the slider goes back to linear, and a fixed velocity overrides the curve', async () => {
