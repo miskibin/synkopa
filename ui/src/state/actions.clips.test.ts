@@ -44,12 +44,14 @@ describe('copy and paste chains', () => {
   it('the first paste lands after the copied block, the second after the first paste', async () => {
     const src = store.S.project.clips.find(c => c.track === 0)!; // 0..16
     ui.setU('sel', [src.id]);
+    const before = new Set(trackClips(0).map(c => c.id)); // the track already holds another clip
 
     A.copy();
     expect(ui.U.readout).toContain('1');
     A.paste();
     await sync();
-    const first = trackClips(0).find(c => c.id !== src.id)!;
+    const first = store.S.project.clips.find(c => c.id === ui.U.sel[0])!; // paste selects what it put
+    expect(before.has(first.id), 'the pasted clip is a new one, not the other clip the track already had').toBe(false);
     expect(first.start).toBe(16); // right after the copied block
     expect(first.len).toBe(src.len);
 

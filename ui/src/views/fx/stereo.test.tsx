@@ -99,7 +99,7 @@ describe('StereoViz.draw', () => {
     const t = texts(draw(meters8(0.9, 0, 0.95, 0))); // in-correlation slot 0.9, out slot 0.9
     const changed = texts(draw((() => { const m = meters8(0.9, 0, 0.95, 0); m[0] = 0.3; return m; })()));
     expect(changed.some(s => s.includes(tr('c.st.from', { v: '+0.90' })))).toBe(true);
-    expect(t.some(s => s.includes(tr('c.st.from')))).toBe(false);
+    expect(t.some(s => s.includes(tr('c.st.from', { v: '+0.90' })))).toBe(false);
   });
   it('draws with an all-zero frame and an empty point list, and never throws', () => {
     const v = new StereoViz();

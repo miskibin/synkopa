@@ -140,7 +140,8 @@ describe('the crash-recovery draft', () => {
   });
 
   it('a backup for a different notebook baseline is not restored', async () => {
-    saved['wave.notebook.backup:(bez nazwy)'] = JSON.stringify({ base: 'stale-hash', nb: { pages: [] }, t: Date.now() });
+    // the backup of THIS project (the one beforeEach opened), so the stale baseline is the only reason for false
+    saved[`wave.notebook.backup:${store.S.path}`] = JSON.stringify({ base: 'stale-hash', nb: { pages: [] }, t: Date.now() });
     expect(NB.restoreBackup()).toBe(false);
   });
 

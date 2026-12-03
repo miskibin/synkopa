@@ -10,6 +10,7 @@ import type { MockBackend } from '../../api/mock';
 import type { EqBand, Fx } from '../../api/types';
 import { t as tr } from '../../lib/i18n';
 import { newFx } from '../../lib/presets';
+import { inGesture } from '../../state/edit';
 import { nextTask, settle } from '../../test/settle';
 import { resetDblCheck } from '../../ui/drag';
 import { EQ_PAD, eqInnerW, handleX, dbY, yDb, EqViz } from './eq';
@@ -130,9 +131,11 @@ describe('band bookkeeping', () => {
     expect((await mock.getState()).revision).toBe(rev);
     ui.setU('eqSel', FXID, 0);
     eqEdit.eqWheel(wheelEvt(-100), FXID, viz);
-    // a wheel gesture closes itself after 450 ms: wait for its commit to land
+    // the Q reaches the engine on the next frame; the gesture closes itself 450 ms after the last
+    // tick — wait for both, or the next test starts while this gesture is still open
     await vi.waitFor(async () => {
       expect((await engineFx()).bands![0].q).toBeCloseTo(1 * Math.pow(2, 0.15), 3);
+      expect(inGesture()).toBe(false);
     }, { timeout: 5000, interval: 25 });
   });
 

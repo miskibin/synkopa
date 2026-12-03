@@ -220,7 +220,7 @@ fn a_sampler_channel_from_a_clip_plays_what_the_clip_played() {
 #[test]
 fn a_comp_flattens_to_one_audio_source() {
     let d = tmp("flatten");
-    let (h, clip, _, _) = with_a_comp(&d);
+    let (h, clip, comp_id, _) = with_a_comp(&d);
     let rev = h.engine().revision();
     let r = control(&h, "flatten_comp", &json!({ "clip": clip }), None, None).unwrap();
     let source = r["sourceId"].as_u64().unwrap();
@@ -230,8 +230,8 @@ fn a_comp_flattens_to_one_audio_source() {
     let c = p.clips.iter().find(|c| c.id == clip).unwrap();
     assert_eq!(c.kind, ClipKind::Audio, "the comp clip now plays plain audio");
     assert_eq!(c.source, source, "and it plays the render");
-    // the comp itself is gone from the project
-    assert!(!p.comps.iter().any(|cp| cp.id == source));
+    // the original comp itself is gone from the project
+    assert!(!p.comps.iter().any(|cp| cp.id == comp_id), "{:?}", p.comps);
 }
 
 // ---------------------------------------------------------------- fx parameters and presets

@@ -67,7 +67,13 @@ describe('the update dialog', () => {
     expect(dlg()!.textContent).toContain('2026-11-10');
   });
 
+  const toAvailable = async () => {
+    await upd.checkUpdates(true);
+    await tick(() => { expect(upd.upd().phase).toBe('available'); });
+  };
+
   it('a failed download shows the error and the button becomes Retry', async () => {
+    await toAvailable();
     vi.spyOn(mock, 'updateDownload').mockRejectedValue(new Error('network gone'));
     fireEvent.click(downloadBtn());
     await tick(() => { expect(upd.upd().error).toBe('network gone'); });
@@ -77,6 +83,7 @@ describe('the update dialog', () => {
   });
 
   it('a finished download offers Restart to update', async () => {
+    await toAvailable();
     vi.spyOn(mock, 'updateDownload').mockResolvedValue(undefined);
     fireEvent.click(downloadBtn());
     await tick(() => { expect(upd.upd().phase).toBe('ready'); });
@@ -86,6 +93,14 @@ describe('the update dialog', () => {
   });
 
   it('a failed install returns to ready with the error, the old version still running', async () => {
+    // reach 'ready' on its own; a check refuses from 'ready' (the controller's only way forward
+    // from there is the restart), so the download leg is skipped when one already completed
+    if (upd.upd().phase !== 'ready') {
+      await toAvailable();
+      vi.spyOn(mock, 'updateDownload').mockResolvedValue(undefined);
+      fireEvent.click(downloadBtn());
+      await tick(() => { expect(upd.upd().phase).toBe('ready'); });
+    }
     vi.spyOn(mock, 'updateInstall').mockRejectedValue(new Error('restart failed'));
     fireEvent.click(restartBtn());
     await tick(() => { expect(upd.upd().error).toBe('restart failed'); });
