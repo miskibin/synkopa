@@ -811,8 +811,6 @@ select option { background: var(--bg4); color: var(--fg); }
 .tbmenus .projName { flex: 0 1 auto; min-width: 0; max-width: none; }
 .tbstatus .hled { width: 6px; height: 6px; flex: none; border-radius: 50%; }
 .tbstatus .readout { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
-/* the tool hint: right-aligned before the loop and Follow, it gives way first */
-.tbview .hinttxt { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg5); font: 500 11px var(--sans); white-space: nowrap; }
 .tbstatus .offgrid { flex: none; }
 .tbstatus .inrow { flex: none; }
 .mainvol { display: flex; align-items: center; height: 30px; }
@@ -873,9 +871,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .tbfill { grid-area: 1 / 5 / 3 / 6; align-self: stretch; }
 .tbout { grid-area: 1 / 6; gap: 8px; padding: 0 8px; height: 26px; border-radius: 6px; background: var(--well, var(--bg0)); }
 .tbpanels { grid-area: 1 / 7; gap: 8px; justify-content: flex-end; }
-/* row 2 from the free column to the right edge; sized by row 1 (contain), so the hint never widens the bar */
-.tbview { grid-area: 2 / 5 / 3 / 8; contain: inline-size; overflow: hidden; justify-content: flex-end; gap: 12px; }
-.tbview > :not(.hinttxt) { flex: none; }
+.tbview { grid-area: 2 / 6 / 3 / 8; justify-content: flex-end; gap: 12px; }
 .toolbar .winbtns { align-self: flex-start; height: 32px; position: relative; z-index: 1; }
 /* row 1: one height */
 .toolbar .seg { height: 26px; box-sizing: border-box; align-items: center; }

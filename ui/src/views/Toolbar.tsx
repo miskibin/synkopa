@@ -14,7 +14,6 @@ import { be } from '../api/backend';
 import { notify } from '../state/notice';
 import { baseName, clamp, fmtPos, TapTracker } from '../lib/format';
 import { compiledSig } from '../lib/signatures';
-import { snapLabel } from '../lib/snap';
 
 /** Bar numbers follow the song's meters. */
 const sigs = createMemo(() => compiledSig(S.project.sigPoints));
@@ -69,7 +68,7 @@ export function Toolbar() {
     const refit = () => { raf = 0; if (barEl.isConnected && barEl.clientWidth > 0) fitLevel(apply, fits); };
     const later = () => { if (!raf) raf = requestAnimationFrame(refit); };
     // what ticks while playing (the position, the status line, the meters) never changes what fits
-    const ticking = (n: Node) => !!(n.nodeType === 1 ? (n as Element) : n.parentElement)?.closest('.clock, .clockbox, .tbstatus, .hinttxt, .cpumeter, .inmeter, .songpos');
+    const ticking = (n: Node) => !!(n.nodeType === 1 ? (n as Element) : n.parentElement)?.closest('.clock, .clockbox, .tbstatus, .cpumeter, .inmeter, .songpos');
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(later) : null;
     ro?.observe(barEl);
     const mo = typeof MutationObserver !== 'undefined' ? new MutationObserver(rs => { if (rs.some(r => !ticking(r.target))) later(); }) : null;
@@ -219,7 +218,6 @@ export function Toolbar() {
     void win.startDragging();
   };
   const wins = () => U.plugs.length + (rackFloating() ? 1 : 0) + (rollFloating() ? 1 : 0);
-  const hint = () => t('a.tb.statusHint', { tool: t(TOOLS.find(x => x[0] === U.tool)![2]), hint: t(TOOL_HINT[U.tool]), snap: U.alt ? 'off' : snapLabel(U.snap, U.bw).replace('Snap: ', '') });
   // Two rows on shared columns (FL's bar): row 1 holds what is used all the time — menus, transport,
   // tempo and key, pattern, output, panels — at one height; row 2, quieter, holds what belongs to
   // the control above it: the status line under the menus, the song position under the transport,
@@ -355,11 +353,9 @@ export function Toolbar() {
             </Show>
           </ChipBoundary>
         </div>
-        {/* under the output and the panels: what the tool does (the status line keeps its whole width for what the
-            last action did), the loop range (when there is one) and Follow (F) */}
+        {/* under the output and the panels: the loop range (when there is one) and Follow (F); what a tool does is on its button's hover */}
         <div class="tbc tbview" data-drag>
           <ChipBoundary name={t('d.ui.pn.panels')}>
-            <Show when={prefs().hints}><span class="hinttxt" data-drag title={hint()}>{hint()}</span></Show>
             {/* a found, downloading or downloaded update: a quiet row 2 switch here, so the status line keeps its room */}
             <UpdateChip />
             <Show when={S.project.loop}>{l => (
