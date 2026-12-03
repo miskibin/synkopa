@@ -14,7 +14,7 @@ const clipsOn = (page: Page, track: number) => engine(page).then(s => s.project.
 const only = (cs: Clip[]) => cs.map(c => ({ start: c.start, kind: c.kind }));
 
 test.describe('Playlist', () => {
-  test('automation clip: double-click adds a point, right-click off the points deletes the clip', async ({ app }) => {
+  test('right-click adds and removes automation points, with undo and a separate clip menu', async ({ app }) => {
     const master = (await engine(app)).project.inserts[0].id;
     await app.evaluate(async id => {
       const url = '/src/state/automation.ts';
@@ -23,16 +23,51 @@ test.describe('Playlist', () => {
     await pollEngine(app, s => s.project.clips.filter(c => c.kind === 'auto').length).toBe(1);
     const { project } = await engine(app);
     const clip = project.clips.find(c => c.kind === 'auto')!;
-    const pointsOf = async () => (await engine(app)).project.automations!.find(a => a.id === clip.ref)!.points.length;
-    const n0 = await pointsOf();
+    const points = (s: Awaited<ReturnType<typeof engine>>) => s.project.automations!.find(a => a.id === clip.ref)!.points;
+    const initial = project.automations!.find(a => a.id === clip.ref)!.points;
     const h = project.tracks[clip.track].h;
-    // below the clip's header band, away from the points (at its edges) and the bend dots (mid-segment)
-    const mid = await at(app, clip.track, clip.start + clip.len * 0.5);
-    await app.mouse.dblclick(mid.x, mid.y + h / 2 - 8);
-    await pollEngine(app, () => pointsOf()).toBe(n0 + 1);
-    expect((await engine(app)).project.clips.some(c => c.id === clip.id)).toBe(true);
-    const off = await at(app, clip.track, clip.start + clip.len * 0.4);
-    await app.mouse.click(off.x, off.y + h / 2 - 5, { button: 'right' });
+    const envelopeAt = async (t: number, value: number) => {
+      const { x, y } = await at(app, clip.track, clip.start + t);
+      // One pixel of clip border, 15 of header and three of envelope padding.
+      return { x, y: y - h / 2 + 19 + (1 - value) * (h - 23) };
+    };
+    const added = await envelopeAt(4, 0.25);
+    await app.mouse.click(added.x, added.y, { button: 'right' });
+    await pollEngine(app, s => points(s).map(p => p.t)).toEqual([0, 4, clip.len]);
+    const afterClick = points(await engine(app));
+    expect(afterClick[1].v).toBeCloseTo(0.25, 1);
+
+    await drag(app, await envelopeAt(6, 0.25), await envelopeAt(8, 0.75), { button: 'right' });
+    await pollEngine(app, s => points(s).map(p => p.t)).toEqual([0, 4, 8, clip.len]);
+    expect(points(await engine(app))[2].v).toBeCloseTo(0.75, 1);
+    await app.keyboard.press(`${MOD}+z`);
+    await pollEngine(app, points).toEqual(afterClick);
+
+    await app.keyboard.down('Shift');
+    await app.mouse.click(added.x, added.y, { button: 'right' });
+    await app.keyboard.up('Shift');
+    await expect(app.getByText('Type in value…', { exact: true })).toBeVisible();
+    await app.keyboard.press('Escape');
+
+    await app.mouse.click(added.x, added.y, { button: 'right' });
+    await pollEngine(app, points).toEqual(initial);
+    expect((await engine(app)).project.clips).toContainEqual(clip);
+    await app.keyboard.press(`${MOD}+z`);
+    await pollEngine(app, points).toEqual(afterClick);
+    await app.keyboard.press(`${MOD}+y`);
+    await pollEngine(app, points).toEqual(initial);
+
+    const start = await envelopeAt(0, initial[0].v);
+    await app.mouse.click(start.x + 5, start.y, { button: 'right' });
+    await pollEngine(app, points).toEqual(initial.slice(1));
+    const end = await envelopeAt(clip.len, initial[1].v);
+    await app.mouse.click(end.x - 6, end.y, { button: 'right' });
+    await expect(app.getByText('An automation needs at least one point')).toBeVisible();
+    expect(points(await engine(app))).toEqual(initial.slice(1));
+
+    const header = await at(app, clip.track, clip.start + 4);
+    await app.mouse.click(header.x, header.y - h / 2 + 8, { button: 'right' });
+    await app.getByText('Delete clip', { exact: true }).click();
     await pollEngine(app, s => s.project.clips.some(c => c.id === clip.id)).toBe(false);
   });
 

@@ -381,7 +381,9 @@ tension handles halfway along each segment (shown on the clip under the pointer)
   bend the segment (Ctrl: finer);
 - double-click: a point deletes it, a handle straightens it, empty envelope adds a point;
 - right-click: empty envelope adds a point that stays under the pointer until release, a point
-  opens its menu (type in a value in the control's unit, curve type, delete);
+  deletes it, and a handle straightens its segment;
+- Shift+right-click a point opens its menu (type in a value in the control's unit, curve type,
+  delete);
 - Ctrl+drag selects points (Shift adds); a selection moves together and Delete removes it.
 Each `AutoPoint` may carry `tension` (−1..1) and `shape` (`curve`, `double`, `hold`, `stairs`,
 default `curve`) for the segment that ends at it. They are omitted when default, so older

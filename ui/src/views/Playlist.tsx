@@ -833,7 +833,7 @@ export function Playlist() {
       if (hv) { const c = hv.kind === 'point' ? 'move' : 'ns-resize'; if (gridCv.style.cursor !== c) gridCv.style.cursor = c; return; }
     } else if (prevEnv) setEnvHover(null);
     // the first time the pointer is on a clip: where its menu is and where a right-click deletes
-    if (h0 && !clipHinted && editable() && !envAt(h0.c, p.x, p.y)) { clipHinted = true; say(tl('a.pl.clipRmbHint')); }
+    if (h0 && h0.c.kind !== 'auto' && !clipHinted && editable()) { clipHinted = true; say(tl('a.pl.clipRmbHint')); }
     let cur = toolCursor();
     // Slip: the arrows over a clip whose content can slide, a refusal over one that cannot
     if (h && U.tool === 'slip') cur = canSlip(h.c) ? 'ew-resize' : 'not-allowed';
@@ -852,7 +852,7 @@ export function Playlist() {
     const modK = e.ctrlKey || e.metaKey;
     if (e.button === 2 && modK) return zoomBoxDrag(e);
     const p = pt(e), h = hit(p.x, p.y), id = h?.c.id ?? null;
-    // right-click on a clip's name bar: its menu; on the rest of the clip: delete (FL)
+    // Right-click opens the name bar menu. On the body, envelopes edit points and other clips delete.
     if (e.button === 2 && h?.head && h.edge !== 'cb') {
       e.preventDefault(); closeMenu();
       return openClipMenu(e.clientX, e.clientY, h.c, p);
@@ -1285,7 +1285,7 @@ export function Playlist() {
     if (h.c.kind === 'pat') openPattern(h.c.ref, true);
   };
 
-  // ---------- automation envelope editing (inline, after a double-click on an automation clip) ----------
+  // ---------- inline automation envelope editing ----------
   const envGeom = (c: Clip) => {
     const t = tops(), tr = S.project.tracks[c.track], cy = t[c.track] + 1, by = cy + 15, bh = tr.h - 2 - 15, pad = 3;
     return { by, bh, X: (tt: number) => (c.start + tt - c.offset) * U.bw, Y: (v: number) => by + pad + (1 - v) * (bh - 2 * pad), T: (x: number) => x / U.bw - c.start + c.offset, V: (y: number) => clamp(1 - (y - by - pad) / (bh - 2 * pad), 0, 1) };
@@ -1307,31 +1307,23 @@ export function Playlist() {
     commit([putEnv(a, plain(a.points).map((q, i) => (idx.includes(i) ? withTension(q, 0) : q)))], tl('a.pl.straighten'));
     say(tl('a.pl.straighten'));
   };
-  /**
-   * A press on an automation clip's envelope (below its header). Points and handles work without
-   * an edit mode, as in FL: drag a point (Shift locks the value, Ctrl the time, Alt skips the
-   * snap); drag a handle to bend (Ctrl: finer); double-click a point to delete it, a handle to
-   * straighten, empty envelope to add a point (held: placed by the drag); Ctrl+drag selects points;
-   * right-click opens a point's menu or straightens a handle. False: not ours (the clip moves, and
-   * a right-click deletes it, as any clip).
-   */
+  /** Edits points and tension handles below the clip header. Returns false for clip-level gestures. */
   const envDown = (e: PointerEvent, c: Clip, x: number, y: number): boolean => {
     const a = autoById(c.ref); if (!a) return false;
     const G = envGeom(c);
     if (y < G.by || G.bh < 14) return false;
     if (e.button === 0 && (U.tool === 'erase' || U.tool === 'mute' || U.tool === 'slice')) return false;
     const pts = plain(a.points), hit = hitEnv(pts, pickGeom(c), x, y), modK = e.ctrlKey || e.metaKey;
-    // right-click off the points deletes the clip, as on every other clip (FL); points are added by a double-click
-    if (e.button === 2 && !hit) return false;
+    const right = e.button === 2;
     e.preventDefault(); closeMenu();
     if (!U.sel.includes(c.id)) setU('sel', [c.id]);
-    if (e.button === 2) {
-      if (hit?.kind === 'point') { const sx = e.clientX, sy = e.clientY, i = hit.i; track(() => {}, () => openPointMenu(sx, sy, c, i)); return true; }
-      straighten(a, [hit!.i]);
-      return true;
-    }
     if (hit?.kind === 'point') {
-      if (dblCheck('ap' + c.id + ':' + hit.i)) {
+      if (right && e.shiftKey) {
+        const { clientX, clientY } = e;
+        track(() => {}, () => openPointMenu(clientX, clientY, c, hit.i));
+        return true;
+      }
+      if (right || dblCheck('ap' + c.id + ':' + hit.i)) {
         const left = deletePoints(pts, new Set([hit.i]));
         if (!left) { say(tl('a.pl.autoMinPoint')); return true; }
         commit([putEnv(a, left)], tl('a.pl.deletePoint')); setU('autoSel', null); say(tl('a.pl.pointDeleted'));
@@ -1351,12 +1343,12 @@ export function Playlist() {
       return true;
     }
     if (hit?.kind === 'handle') {
-      if (dblCheck('ah' + c.id + ':' + hit.i)) { straighten(a, [hit.i]); return true; }
+      if (right || dblCheck('ah' + c.id + ':' + hit.i)) { straighten(a, [hit.i]); return true; }
       tensionDrag(e, a, pts, hit.i);
       return true;
     }
     if (modK) { pointMarquee(e, c, a, G, e.shiftKey); return true; }
-    if (dblCheck('ab' + c.id)) { addAndDrag(e, c, a, G, x, y); return true; }
+    if (right || dblCheck('ab' + c.id)) { addAndDrag(e, c, a, G, x, y); return true; }
     setU('autoSel', null);
     return false;
   };
