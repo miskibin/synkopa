@@ -35,6 +35,8 @@ function position(): { at: number; pat: number | null } {
     const pt = curPat();
     if (!pt) return { at: 0, pat: null };
     const playing = U.patPlaying && previewPattern() === pt.id && tele.frame.patBeat >= 0;
+    // a pattern recording's count-in reads like the song's: COUNT n, before the pattern starts
+    if (playing && tele.frame.patCount > 0) return { at: -tele.frame.patCount, pat: pt.id };
     return { at: playing ? tele.frame.patBeat : patStartOf(pt.id), pat: pt.id };
   }
   return { at: curBeat(), pat: null };

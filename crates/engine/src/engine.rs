@@ -526,6 +526,10 @@ struct MidiTake {
     played: bool,
     /// Set when the take records into the looping pattern (PAT mode) instead of the song.
     pat: Option<PatLoopRec>,
+    /// Counts the pattern takes begun: the live notes the telemetry shows name their take.
+    serial: u32,
+    /// Finished notes of the pattern take the telemetry has already sent.
+    sent: usize,
 }
 
 /// A MIDI take over the pattern loop: its notes are added to pattern `id` (FL's pattern-mode
@@ -535,6 +539,9 @@ struct PatLoopRec {
     /// The loop: from beat `la` of the pattern, `span` beats long.
     la: f64,
     span: f64,
+    /// No loop range: the pattern plays on past its end and the take extends it (beats are
+    /// pattern beats as they are, nothing folds).
+    grow: bool,
     /// The loop generation this recorder is for (notes of other loops are not captured).
     gen: u64,
     /// The last pattern beat seen, and the beats of the passes completed before it.
@@ -546,21 +553,35 @@ impl PatLoopRec {
     /// Pattern beat `b` counted on from the first pass (a jump back is the loop wrapping);
     /// a stopped loop (`b` < 0) stays where it was.
     fn unwrap(&mut self, b: f64) -> f64 {
+        let at = self.peek(b);
+        if b >= 0.0 {
+            if !self.grow && b + 1e-9 < self.prev {
+                self.laps += self.span;
+            }
+            self.prev = b;
+        }
+        at
+    }
+
+    /// [`Self::unwrap`] without moving on: where pattern beat `b` is counted from the first pass.
+    fn peek(&self, b: f64) -> f64 {
         if b < 0.0 {
             return self.prev.max(self.la) + self.laps;
         }
-        if b + 1e-9 < self.prev {
-            self.laps += self.span;
+        if !self.grow && b + 1e-9 < self.prev {
+            return b + self.laps + self.span;
         }
-        self.prev = b;
         b + self.laps
     }
 }
 
 impl MidiTake {
-    /// The beat a keyboard event lands on: the song's, or the pattern loop's while recording into it.
-    fn beat(&mut self, song: f64, pat: f64) -> f64 {
+    /// The beat a keyboard event lands on: the song's, or the pattern loop's while recording
+    /// into it. During the pattern's count-in (`count` beats left) it is before the take's
+    /// start, so the recorder drops it, as the song's count-in does.
+    fn beat(&mut self, song: f64, pat: f64, count: f64) -> f64 {
         match self.pat.as_mut() {
+            Some(p) if count > 0.0 => p.la - count,
             Some(p) => p.unwrap(pat),
             None => song,
         }
@@ -1459,9 +1480,14 @@ impl Engine {
             }
             self.begin_midi_take(&mut c, track, at);
         }
-        // Record turned on while a pattern loops (PAT mode): the keyboard records into it
-        if c.transport.rec && !c.transport.playing {
-            self.begin_pat_take(&mut c);
+        // Record turned on while a pattern loops (PAT mode): the keyboard records into it from
+        // here (no count-in: it already plays), and without a loop range the pattern plays on
+        // past its end. The loop's generation stays: keys count at once, and a growing take
+        // never counts a wrap, so one the audio thread makes before it grows lands where heard.
+        if c.transport.rec && !c.transport.playing && c.pat_loop.is_some() && self.midi_take.lock().rec.is_none() {
+            let gen = c.pat_gen;
+            let grow = self.begin_pat_take(&mut c).unwrap_or(false);
+            send(&mut c, Cmd::PatGrow(grow, gen));
         }
         let f = Cmd::Flags { metro: c.transport.metro, monitor: c.transport.monitor };
         send(&mut c, f);
@@ -1881,7 +1907,9 @@ impl Engine {
                 t.peaks_sent = t.peaks.len();
                 (t.track as u32, t.pass_start_beat(), (t.frames() - t.pass_start_frame()) as f32 / t.sr as f32, off as u32, new)
             });
-            frame_parts = Some((ids, analysis, rec));
+            // a pattern recording's notes, only for a frame that goes out: each is sent once
+            let pat_rec = if self.sink.lock().is_some() { self.pat_rec_frame_in(c) } else { None };
+            frame_parts = Some((ids, analysis, rec, pat_rec));
             // the mix assistant learns which pairs to compare when the project changed
             if self.assist.load(Relaxed) {
                 if let Some(m) = self.mask.lock().as_mut().filter(|m| m.rev != c.revision) {
@@ -1939,11 +1967,11 @@ impl Engine {
                 self.changed(c);
             }
         }
-        if let Some((ids, analysis, rec)) = frame_parts {
+        if let Some((ids, analysis, rec, pat_rec)) = frame_parts {
             let sink = self.sink.lock();
             if let Some(sink) = sink.as_ref() {
                 let found = self.collisions();
-                let frame = crate::telemetry::frame(tick, &shared, &ids, analysis.as_deref(), rec.as_ref(), &found);
+                let frame = crate::telemetry::frame(tick, &shared, &ids, analysis.as_deref(), rec.as_ref(), &found, pat_rec.as_ref());
                 sink(frame);
             } else {
                 // still consume meters so the first frame after subscribing is fresh

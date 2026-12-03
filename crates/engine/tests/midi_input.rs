@@ -284,7 +284,10 @@ fn with_pattern() -> (Project, Id) {
 }
 
 #[test]
-fn pat_mode_recording_overdubs_the_looping_pattern() {
+fn pat_mode_recording_extends_the_pattern_instead_of_wrapping() {
+    // FL's pattern recording: without a loop range the pattern plays on past its end while
+    // the take runs, so what is played in bar 2 lands in bar 2 (it used to wrap and overdub
+    // bar 1); when recording stops the pattern is whole bars over what was played
     let (p, pid) = with_pattern();
     let bpm = p.bpm;
     let e = engine(p);
@@ -293,6 +296,47 @@ fn pat_mode_recording_overdubs_the_looping_pattern() {
     e.midi_configure(None, true);
     e.set_transport(None, Some(false), Some(true), None);
     e.pattern_play(Some(pid), 0.0, None).unwrap();
+    run(&mut rt, beat(1.0));
+    e.midi_event(on(48)); // beat 1
+    run(&mut rt, beat(0.5));
+    e.midi_event(off(48));
+    run(&mut rt, beat(4.0)); // beat 5.5: past the 4-beat pattern's end
+    assert!(e.shared().pat_beat() > 5.0, "the loop did not wrap: {}", e.shared().pat_beat());
+    e.midi_event(on(50));
+    run(&mut rt, beat(0.25));
+    e.midi_event(off(50));
+    run(&mut rt, beat(4.0)); // into the third bar, playing nothing
+    assert!(e.shared().pat_beat() > 9.0, "still extending: {}", e.shared().pat_beat());
+    e.pattern_play(None, 0.0, None).unwrap();
+    let p = e.project();
+    assert!(p.clips.is_empty(), "PAT mode records into the pattern, not the playlist");
+    let pat = p.patterns.iter().find(|x| x.id == pid).unwrap();
+    assert_eq!(pat.notes.len(), 3, "the kick stays and the two notes join it");
+    let at = |key: u8| pat.notes.iter().find(|n| n.p == Some(key)).map(|n| (n.step, n.len)).expect("a recorded note");
+    let (s48, l48) = at(48);
+    assert!((s48 - 4.0).abs() < 0.2 && (l48 - 2.0).abs() < 0.2, "48 at step {s48}, {l48} long");
+    let (s50, _) = at(50);
+    assert!((s50 - 22.0).abs() < 0.2, "the note of bar 2 stays in bar 2, at step {s50}");
+    assert_eq!(pat.len, 8.0, "two whole bars over the notes (the silent third bar is not kept)");
+    // one undo step takes the recording back: the kick and the one-bar length return
+    assert!(e.undo());
+    let back = e.project().patterns.into_iter().find(|x| x.id == pid).unwrap();
+    assert_eq!(back.notes.len(), 1);
+    assert_eq!(back.len, 4.0);
+}
+
+#[test]
+fn pat_mode_recording_with_a_loop_range_overdubs_the_range() {
+    // a loop range set on the Piano roll's ruler: the recording cycles over it (one pass after
+    // another, overdubbing), as FL loops a time selection
+    let (p, pid) = with_pattern();
+    let bpm = p.bpm;
+    let e = engine(p);
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    let beat = |b: f64| (b * 60.0 / bpm * SR as f64) as usize;
+    e.midi_configure(None, true);
+    e.set_transport(None, Some(false), Some(true), None);
+    e.pattern_play(Some(pid), 0.0, Some((0.0, 4.0))).unwrap();
     run(&mut rt, beat(1.0));
     e.midi_event(on(48)); // beat 1 of the first pass
     run(&mut rt, beat(0.5));
@@ -303,18 +347,138 @@ fn pat_mode_recording_overdubs_the_looping_pattern() {
     e.midi_event(off(50));
     run(&mut rt, beat(0.25));
     e.pattern_play(None, 0.0, None).unwrap();
-    let p = e.project();
-    assert!(p.clips.is_empty(), "PAT mode records into the pattern, not the playlist");
-    let pat = p.patterns.iter().find(|x| x.id == pid).unwrap();
-    assert_eq!(pat.notes.len(), 3, "the kick stays and the two notes join it");
-    let at = |key: u8| pat.notes.iter().find(|n| n.p == Some(key)).map(|n| (n.step, n.len)).expect("a recorded note");
-    let (s48, l48) = at(48);
-    assert!((s48 - 4.0).abs() < 0.2 && (l48 - 2.0).abs() < 0.2, "48 at step {s48}, {l48} long");
-    let (s50, _) = at(50);
-    assert!((s50 - 6.0).abs() < 0.2, "the second pass's note lands at step {s50}, not past the loop");
-    // one undo step takes the recording back, the kick stays
+    let pat = e.project().patterns.into_iter().find(|x| x.id == pid).unwrap();
+    assert_eq!(pat.notes.len(), 3);
+    let s50 = pat.notes.iter().find(|n| n.p == Some(50)).unwrap().step;
+    assert!((s50 - 6.0).abs() < 0.2, "the second pass's note folds into the range, at step {s50}");
+    assert_eq!(pat.len, 4.0);
     assert!(e.undo());
     assert_eq!(e.project().patterns[0].notes.len(), 1);
+}
+
+#[test]
+fn pat_mode_recording_counts_in_one_bar_first() {
+    // the toolbar's count-in (1 BAR) works for pattern recording as for the song: one bar of
+    // clicks with the pattern silent and parked at its start, keys played then are dropped
+    let (p, pid) = with_pattern();
+    let bpm = p.bpm;
+    let e = engine(p);
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    let beat = |b: f64| (b * 60.0 / bpm * SR as f64) as usize;
+    e.midi_configure(None, true);
+    e.set_transport(None, Some(true), Some(true), None);
+    e.pattern_play(Some(pid), 0.0, None).unwrap();
+    let click = run(&mut rt, beat(0.5));
+    assert!(click > 0.0, "the count-in clicks");
+    let shared = e.shared();
+    assert!((shared.pat_count() - 3.5).abs() < 0.05, "3.5 beats of count-in left, got {}", shared.pat_count());
+    assert_eq!(shared.pat_beat(), 0.0, "the pattern waits at its start");
+    e.midi_event(on(40)); // during the count-in: not recorded
+    run(&mut rt, beat(0.5));
+    e.midi_event(off(40));
+    run(&mut rt, beat(3.0) + BLOCK); // the count-in is over
+    assert_eq!(shared.pat_count(), 0.0);
+    assert!(shared.pat_beat() < 0.1, "the pattern starts from its start after the count-in, at {}", shared.pat_beat());
+    run(&mut rt, beat(1.0));
+    e.midi_event(on(48)); // pattern beat ~1
+    run(&mut rt, beat(0.5));
+    e.midi_event(off(48));
+    e.pattern_play(None, 0.0, None).unwrap();
+    let pat = e.project().patterns.into_iter().find(|x| x.id == pid).unwrap();
+    assert!(pat.notes.iter().all(|n| n.p != Some(40)), "a key played during the count-in is not recorded");
+    let s48 = pat.notes.iter().find(|n| n.p == Some(48)).expect("the take after the count-in").step;
+    assert!((s48 - 4.0).abs() < 0.3, "counted from the end of the count-in, at step {s48}");
+}
+
+#[test]
+fn stopping_during_the_count_in_records_nothing_and_a_ruler_jump_does_not_count_again() {
+    let (p, pid) = with_pattern();
+    let bpm = p.bpm;
+    let e = engine(p);
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    let beat = |b: f64| (b * 60.0 / bpm * SR as f64) as usize;
+    e.midi_configure(None, true);
+    e.set_transport(None, Some(true), Some(true), None);
+    e.pattern_play(Some(pid), 0.0, None).unwrap();
+    run(&mut rt, beat(1.0));
+    e.midi_event(on(40));
+    e.pattern_play(None, 0.0, None).unwrap();
+    run(&mut rt, BLOCK);
+    assert_eq!(e.shared().pat_count(), 0.0, "stopped: no count-in left");
+    assert_eq!(e.project().patterns[0].notes.len(), 1, "nothing recorded");
+    assert!(!e.undo(), "and no undo step");
+    // a click on the ruler while the recording loop plays jumps without counting in again
+    e.pattern_play(Some(pid), 0.0, None).unwrap();
+    run(&mut rt, beat(4.0) + BLOCK);
+    assert_eq!(e.shared().pat_count(), 0.0);
+    e.pattern_play(Some(pid), 2.0, None).unwrap();
+    run(&mut rt, BLOCK);
+    assert_eq!(e.shared().pat_count(), 0.0, "a jump carries on at once");
+    assert!(e.shared().pat_beat() >= 2.0);
+    e.pattern_play(None, 0.0, None).unwrap();
+}
+
+#[test]
+fn the_live_view_gets_finished_notes_once_and_held_ones_growing() {
+    let (p, pid) = with_pattern();
+    let bpm = p.bpm;
+    let e = engine(p);
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    let beat = |b: f64| (b * 60.0 / bpm * SR as f64) as usize;
+    e.midi_configure(None, true);
+    e.set_transport(None, Some(false), Some(true), None);
+    assert!(e.pat_rec_frame().is_none(), "no take, nothing to show");
+    e.pattern_play(Some(pid), 0.0, None).unwrap();
+    run(&mut rt, beat(1.0));
+    e.midi_event(on(48));
+    run(&mut rt, beat(1.0));
+    let f = e.pat_rec_frame().expect("a take runs");
+    assert_eq!(f.pattern, pid);
+    assert!(f.done.is_empty());
+    assert_eq!(f.held.len(), 1, "the held key shows before it is let go");
+    assert!((f.held[0].step - 4.0).abs() < 0.2 && (f.held[0].len - 4.0).abs() < 0.3, "grows with the playhead: {:?}", f.held[0]);
+    e.midi_event(off(48));
+    run(&mut rt, beat(4.0)); // past the pattern's first bar
+    e.midi_event(on(50));
+    run(&mut rt, beat(0.5));
+    e.midi_event(off(50));
+    let f2 = e.pat_rec_frame().unwrap();
+    assert_eq!((f2.serial, f2.offset, f2.done.len()), (f.serial, 0, 2), "both finished notes, from the take's start");
+    assert!((f2.done[1].step - 24.0).abs() < 0.3, "where it lands in the extended pattern: {}", f2.done[1].step);
+    let f3 = e.pat_rec_frame().unwrap();
+    assert_eq!((f3.offset, f3.done.len()), (2, 0), "sent once");
+    // nothing is in the project until the take ends
+    assert_eq!(e.project().patterns[0].notes.len(), 1);
+    e.pattern_play(None, 0.0, None).unwrap();
+    assert!(e.pat_rec_frame().is_none());
+    assert_eq!(e.project().patterns[0].notes.len(), 3);
+}
+
+#[test]
+fn record_turned_off_while_the_pattern_extends_lands_the_take_and_loops_again() {
+    let (p, pid) = with_pattern();
+    let bpm = p.bpm;
+    let e = engine(p);
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    let beat = |b: f64| (b * 60.0 / bpm * SR as f64) as usize;
+    e.midi_configure(None, true);
+    e.set_transport(None, Some(false), Some(false), None);
+    e.pattern_play(Some(pid), 0.0, None).unwrap();
+    run(&mut rt, beat(1.0));
+    // punch in: Record on while the loop plays (no count-in), the pattern extends from here
+    e.set_transport(None, None, Some(true), None);
+    run(&mut rt, beat(4.0)); // pattern beat 5
+    e.midi_event(on(52));
+    run(&mut rt, beat(0.5));
+    e.midi_event(off(52));
+    assert!(e.shared().pat_beat() > 5.0, "extending, not wrapping");
+    e.set_transport(None, None, Some(false), None);
+    let pat = e.project().patterns.into_iter().find(|x| x.id == pid).unwrap();
+    assert_eq!(pat.len, 8.0);
+    assert!((pat.notes.iter().find(|n| n.p == Some(52)).unwrap().step - 20.0).abs() < 0.3);
+    // the loop plays on and wraps at the new end
+    run(&mut rt, beat(4.0));
+    assert!(e.shared().pat_beat() < 8.0, "loops the 8 beats again: {}", e.shared().pat_beat());
 }
 
 #[test]

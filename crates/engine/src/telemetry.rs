@@ -1,7 +1,7 @@
 //! The binary frame the UI draws from. Layout is documented in docs/architecture.md.
 
 use crate::analysis::FxAnalysis;
-use crate::model::Id;
+use crate::model::{Id, Note};
 use crate::rt::{Shared, MAX_INSERTS};
 
 pub const MAGIC: u32 = 0x5456_4157;
@@ -30,7 +30,22 @@ impl W {
     }
 }
 
-/// `rec` = (track, clipStart, seconds, peakOffset, new peaks).
+/// The notes of a pattern recording so far, for the Piano roll to draw while it runs: in the
+/// pattern's steps as they will land (see `Engine::pat_rec_frame`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PatRecFrame {
+    pub pattern: Id,
+    /// Which take (a new one starts over).
+    pub serial: u32,
+    /// Index in the take of the first of `done`: finished notes are sent once, in order.
+    pub offset: u32,
+    pub done: Vec<Note>,
+    /// Keys still held, each as long as it has been held so far.
+    pub held: Vec<Note>,
+}
+
+/// `rec` = (track, clipStart, seconds, peakOffset, new peaks); `pat_rec` = the pattern
+/// recording's notes so far.
 pub fn frame(
     seq: u32,
     shared: &Shared,
@@ -38,6 +53,7 @@ pub fn frame(
     fx: Option<&[FxAnalysis]>,
     rec: Option<&(u32, f64, f32, u32, Vec<f32>)>,
     collisions: &[crate::masking::Collision],
+    pat_rec: Option<&PatRecFrame>,
 ) -> Vec<u8> {
     let nfx = fx.map(|f| f.len()).unwrap_or(0);
     let mut w = W(Vec::with_capacity(
@@ -113,6 +129,29 @@ pub fn frame(
         w.f32(x.center);
         w.f32(x.overlap);
         w.f32(x.key_db);
+    }
+    // trailing: beats of count-in left before the pattern loop starts (0 = none)
+    w.f64(shared.pat_count());
+    // trailing: the pattern recording's notes (0 | 1 + pattern, serial, offset, the new
+    // finished notes, the held ones), each {u32 channel, u32 key, f32 velocity, f32 step, f32 len}
+    match pat_rec {
+        None => w.u32(0),
+        Some(r) => {
+            w.u32(1);
+            w.u32(r.pattern as u32);
+            w.u32(r.serial);
+            w.u32(r.offset);
+            for list in [&r.done, &r.held] {
+                w.u32(list.len() as u32);
+                for n in list.iter() {
+                    w.u32(n.ch as u32);
+                    w.u32(n.p.unwrap_or(60) as u32);
+                    w.f32(n.v);
+                    w.f32(n.step);
+                    w.f32(n.len);
+                }
+            }
+        }
     }
     w.0
 }

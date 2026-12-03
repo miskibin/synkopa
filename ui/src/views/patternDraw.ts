@@ -517,3 +517,34 @@ export function drawRoll(g: CanvasRenderingContext2D, W: number, H: number, G: R
     g.fillStyle = rgba(T.blue, 0.45); g.fillRect(0, y + 0.5, G.kw - 1, G.rowH - 1);
   }
 }
+
+/** A note of a pattern recording that runs (telemetry `RecNoteF`): steps, MIDI key, velocity 0..1. */
+export interface LiveRecNote { ch: Id; key: number; vel: number; step: number; len: number }
+
+/**
+ * The pattern recording's notes over the roll, as they are played (FL shows a take while it is
+ * recorded): the shown channel's like its notes with a record-red outline, a held key's note
+ * growing to the playhead with a red end; other channels' faint, like ghost notes. Drawn on
+ * top of the roll (`drawRoll` drew it just before).
+ */
+export function drawRecNotes(g: CanvasRenderingContext2D, W: number, H: number, G: RollGeo, chId: Id, chans: Map<Id, Channel>, done: readonly (LiveRecNote | undefined)[], held: readonly LiveRecNote[]) {
+  if (!done.length && !held.length) return;
+  g.save();
+  g.beginPath(); g.rect(G.kw, 0, W - G.kw, H); g.clip();
+  g.font = SANS10; g.textBaseline = 'middle'; g.textAlign = 'left';
+  const one = (n: LiveRecNote, open: boolean) => {
+    const c = chans.get(n.ch); if (!c) return;
+    const x = rollX(G, n.step), y = rollY(G, n.key), w = Math.max(3, n.len * G.pps - 1);
+    if (x > W || x + w < G.kw || y > H || y + G.rowH < 0) return;
+    if (n.ch !== chId) { g.fillStyle = rgba(c.color, 0.22); g.fillRect(x, y + 1, w, G.rowH - 2); return; }
+    g.fillStyle = mix(c.color, Math.round(45 + 55 * Math.min(1, Math.max(0, n.vel))), T.viz);
+    g.beginPath(); rr(g, x, y + 0.5, w, G.rowH - 1, 2.5); g.fill();
+    g.strokeStyle = T.red; g.lineWidth = 1.5;
+    g.beginPath(); rr(g, x + 0.75, y + 1.25, w - 1.5, G.rowH - 2.5, 2.5); g.stroke();
+    if (open) { g.fillStyle = T.red; g.fillRect(x + w - 2, y + 1, 2, G.rowH - 2); }
+    if (w > 26 && G.rowH >= 11) { g.fillStyle = rgba(T.onFill, 0.85); g.fillText(noteName(n.key), x + 4, y + G.rowH / 2 + 0.5); }
+  };
+  for (const n of done) if (n) one(n, false);
+  for (const n of held) one(n, true);
+  g.restore();
+}

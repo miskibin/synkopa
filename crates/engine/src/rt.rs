@@ -60,6 +60,9 @@ pub struct Shared {
     /// Which loop the pattern playhead answers for (bumped on every PatPlay/PatRange): a
     /// pattern recorder armed before the switch ignores beats of the loop still running.
     pat_gen: AtomicU64,
+    /// Beats of count-in left before the pattern loop starts (f64 bits; 0 = none): a pattern
+    /// recording with the count-in on clicks one bar before the loop plays.
+    pat_count: AtomicU64,
     /// Per insert *index*: (L, R) peak since last read.
     meters: Vec<(AtomicU32, AtomicU32)>,
     /// Per insert *index*: (L, R) smoothed mean-square (RMS²). A one-pole on the block
@@ -140,6 +143,7 @@ impl Shared {
             preview_pos: AtomicU32::new((-1f32).to_bits()),
             pat_beat: AtomicU64::new((-1f64).to_bits()),
             pat_gen: AtomicU64::new(0),
+            pat_count: AtomicU64::new(0f64.to_bits()),
             meters: (0..MAX_INSERTS).map(|_| (AtomicU32::new(0), AtomicU32::new(0))).collect(),
             rms_sq: (0..MAX_INSERTS).map(|_| (AtomicU32::new(0), AtomicU32::new(0))).collect(),
             gr: (0..WATCH_SLOTS).map(|_| AtomicU32::new(0)).collect(),
@@ -221,6 +225,11 @@ impl Shared {
     /// that loop (the audio thread publishes the loop's position before its generation).
     pub fn pat_gen(&self) -> u64 {
         self.pat_gen.load(Acquire)
+    }
+
+    /// Beats of count-in left before the pattern loop starts (0 = none counting).
+    pub fn pat_count(&self) -> f64 {
+        f64::from_bits(self.pat_count.load(Relaxed))
     }
     pub fn fx_meters(&self, slot: usize) -> [f32; METERS] {
         std::array::from_fn(|i| fget(&self.fx_meters[slot][i]))
@@ -1486,16 +1495,24 @@ pub enum Cmd {
     /// (beats; `None` = the whole pattern). Exclusive with the song transport. `gen`: the
     /// loop's generation — the audio thread publishes it once this command runs, so a
     /// pattern-recorder armed before the switch knows when its loop is live.
+    /// `count_in`: beats of clicks before the loop starts (a pattern recording's count-in;
+    /// 0 = none). `grow`: the pattern plays on past its end instead of wrapping (a pattern
+    /// recording that extends it).
     PatPlay {
         id: Option<Id>,
         from: f64,
         range: Option<(f64, f64)>,
         gen: u64,
+        count_in: f64,
+        grow: bool,
     },
     /// The pattern loop's range changed while it plays (`None` = the whole pattern): the
     /// position stays, or goes to the range's start when it falls outside it. `gen` as in
-    /// [`Cmd::PatPlay`].
-    PatRange(Option<(f64, f64)>, u64),
+    /// [`Cmd::PatPlay`], `grow` as there.
+    PatRange(Option<(f64, f64)>, u64, bool),
+    /// A pattern recording began or ended while the loop plays: whether the pattern plays on
+    /// past its end (`grow`). `gen` as in [`Cmd::PatPlay`].
+    PatGrow(bool, u64),
     /// Live MIDI key down/up on a channel. It plays where the song plays the channel (its own
     /// insert, else the track of its pattern); `ins` (the armed track's insert) only for a
     /// channel the song does not play yet, else the master.
@@ -1656,6 +1673,12 @@ pub struct Rt {
     /// Pattern loop passes played since it started: an echo of a pass before the first is
     /// never heard.
     pat_pass: i64,
+    /// A pattern recording without a loop range: the pattern plays on past its end instead of
+    /// wrapping, so the take extends it (FL's pattern recording with loop recording off).
+    pat_grow: bool,
+    /// Count-in before the pattern loop starts: beats left, and the whole count (one bar).
+    pat_count: f64,
+    pat_count_len: f64,
 }
 
 /// Pickup/glide state of one CC number. `glide` is the normalized value this map last
@@ -1794,6 +1817,9 @@ impl Rt {
             live: crate::chanfunc::Live::default(),
             free_beat: 0.0,
             pat_pass: 0,
+            pat_grow: false,
+            pat_count: 0.0,
+            pat_count_len: 0.0,
         }
     }
 
@@ -2391,7 +2417,7 @@ impl Rt {
                         self.trash(Garbage::Synth(old));
                     }
                 }
-                Cmd::PatPlay { id, from, range, gen } => {
+                Cmd::PatPlay { id, from, range, gen, count_in, grow } => {
                     if id.is_some() && self.playing {
                         self.stop(false);
                     }
@@ -2404,6 +2430,11 @@ impl Rt {
                     }
                     self.set_pat_play(id);
                     self.pat_range = range;
+                    self.pat_grow = id.is_some() && grow;
+                    let count = if id.is_some() && count_in.is_finite() && count_in > 0.0 { count_in } else { 0.0 };
+                    self.pat_count = count;
+                    self.pat_count_len = count;
+                    self.shared.pat_count.store(count.to_bits(), Relaxed);
                     if id.is_some() {
                         self.stop_preset_preview();
                         self.pat_beat = if from.is_finite() { from.max(0.0) } else { 0.0 };
@@ -2414,18 +2445,23 @@ impl Rt {
                     // new loop's position, never the previous loop's beat under the new name
                     self.shared.pat_gen.store(gen, Release);
                 }
-                Cmd::PatRange(range, gen) => {
+                Cmd::PatRange(range, gen, grow) => {
                     self.pat_range = range;
+                    self.pat_grow = self.pat_play.is_some() && grow;
                     // a position outside the new range moves to its start now (as the next
                     // block would), so the beat published with the generation is in range
                     let len = self.pat_play.and_then(|pid| self.timeline.pats.iter().find(|p| p.id == pid)).map(|p| p.len);
                     if let Some(len) = len.filter(|l| *l > 0.0) {
-                        let (la, lb) = loop_span(range, len);
+                        let (la, lb) = pat_span(range, len, self.pat_grow);
                         if !(la..lb).contains(&self.pat_beat) {
                             self.pat_beat = la;
                             self.shared.pat_beat.store(self.pat_beat.to_bits(), Relaxed);
                         }
                     }
+                    self.shared.pat_gen.store(gen, Release);
+                }
+                Cmd::PatGrow(grow, gen) => {
+                    self.pat_grow = self.pat_play.is_some() && grow;
                     self.shared.pat_gen.store(gen, Release);
                 }
             }
@@ -2456,23 +2492,51 @@ impl Rt {
         self.pat_pass = 0;
         self.pat_beat = 0.0;
         self.pat_range = None;
+        self.pat_grow = false;
+        self.pat_count = 0.0;
+        self.pat_count_len = 0.0;
+        self.shared.pat_count.store(0f64.to_bits(), Relaxed);
         self.shared.pat_beat.store((if id.is_some() { 0f64 } else { -1f64 }).to_bits(), Relaxed);
     }
 
     /// The pattern loop preview: schedules the notes of `[pat_beat, +n samples)` and wraps at
     /// the end of the loop range (the whole pattern without one). Notes starting before the
-    /// range are not played; one starting inside it plays its full length.
+    /// range are not played; one starting inside it plays its full length. A count-in plays
+    /// its clicks first (the loop starts inside the block where it ends); a growing pattern
+    /// (a recording extending it) plays on past its end.
     fn schedule_pattern(&mut self, n: usize, bps: f64, spb: f64) {
         let Some(pid) = self.pat_play else { return };
-        let tl = &*self.timeline;
-        let Some(pat) = tl.pats.iter().find(|p| p.id == pid) else {
+        if self.timeline.pats.iter().all(|p| p.id != pid) {
             self.set_pat_play(None);
             return;
-        };
-        if pat.len <= 0.0 {
+        }
+        // the count-in: a click on each of its beats (the first accented), nothing of the
+        // pattern until it is over; `skip` = the samples of this block it still takes
+        let mut skip = 0u32;
+        if self.pat_count > 0.0 {
+            let total = self.pat_count_len;
+            let (e0, e1) = (total - self.pat_count, total - self.pat_count + n as f64 * bps);
+            let mut k = (e0 - 1e-9).ceil().max(0.0);
+            while k < e1 && k < total - 1e-9 {
+                self.voices.click(k < 0.5, ((k - e0) / bps).max(0.0) as u32);
+                k += 1.0;
+            }
+            if e1 < total {
+                self.pat_count = total - e1;
+                self.shared.pat_count.store(self.pat_count.to_bits(), Relaxed);
+                return;
+            }
+            skip = (((total - e0) / bps).ceil() as u32).min(n as u32);
+            self.pat_count = 0.0;
+            self.shared.pat_count.store(0f64.to_bits(), Relaxed);
+        }
+        let n = n - skip as usize;
+        let tl = &*self.timeline;
+        let Some(pat) = tl.pats.iter().find(|p| p.id == pid) else { return };
+        if pat.len <= 0.0 || n == 0 {
             return;
         }
-        let (la, lb) = loop_span(self.pat_range, pat.len);
+        let (la, lb) = pat_span(self.pat_range, pat.len, self.pat_grow);
         let span = lb - la;
         if !(la..lb).contains(&self.pat_beat) {
             self.pat_beat = la;
@@ -2504,7 +2568,7 @@ impl Rt {
                     // an insert of its own goes to the master, not through the insert (and effects) of
                     // the playlist track its clip is on
                     let ins = ch.insert.unwrap_or(0);
-                    let delay = ((nb - b0) / bps) as u32;
+                    let delay = skip + ((nb - b0) / bps) as u32;
                     if slides {
                         let len = if nt.glide > 0.0 { nt.glide * self.sr } else { (nt.len * spb) as f32 * self.sr };
                         slide(&mut self.voices, &mut self.synths, ch, delay, nt.key, len);
@@ -2543,7 +2607,7 @@ impl Rt {
                 while p < hi {
                     let k = (p / bar).round();
                     let accent = (k * bar - p).abs() < 1e-6;
-                    self.voices.click(accent, ((off + p - b0) / bps).max(0.0) as u32);
+                    self.voices.click(accent, skip + ((off + p - b0) / bps).max(0.0) as u32);
                     p += 1.0;
                 }
                 // the fractional bar starts the beat walk misses (7/8's 3.5)
@@ -2551,7 +2615,7 @@ impl Rt {
                 while k * bar < hi {
                     let s = k * bar;
                     if (s - s.round()).abs() > 1e-6 {
-                        self.voices.click(true, ((off + s - b0) / bps).max(0.0) as u32);
+                        self.voices.click(true, skip + ((off + s - b0) / bps).max(0.0) as u32);
                     }
                     k += 1.0;
                 }
@@ -4215,6 +4279,16 @@ pub const CLIP_GAIN_DB: (f32, f32) = (-24.0, 12.0);
 
 /// The part of a pattern `len` beats long that its loop preview plays: `range` kept inside the
 /// pattern, or the whole pattern when there is none or it is too short to loop (< 1/64 beat).
+/// The span the pattern loop plays: [`loop_span`], or — while a recording extends the
+/// pattern (`grow`) — from the start on to the end of the song, never wrapping.
+pub(crate) fn pat_span(range: Option<(f64, f64)>, len: f64, grow: bool) -> (f64, f64) {
+    if grow {
+        (0.0, crate::model::TOTAL_BEATS)
+    } else {
+        loop_span(range, len)
+    }
+}
+
 pub(crate) fn loop_span(range: Option<(f64, f64)>, len: f64) -> (f64, f64) {
     match range {
         Some((a, b)) if a.is_finite() && b.is_finite() => {

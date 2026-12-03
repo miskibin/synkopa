@@ -999,6 +999,11 @@ f64 patBeat         // beats into the pattern the loop preview plays; −1 = sto
 u32 underruns       // output underruns since the engine started: callbacks slower than their period + driver xruns (missing = 0)
 u32 nCol  × { u32 masker, u32 protect, f32 lo, f32 hi,         // mix assistant collisions (missing = none), worst first:
               f32 center, f32 overlap, f32 keyDb }              // Hz, Hz, Hz, 0..1, the protected insert's recent peak dBFS in lo..hi
+f64 patCount        // beats of count-in left before the pattern loop starts (a PAT-mode recording); 0 = none (missing = 0)
+u32 patRec          // 0, or 1 followed by the PAT-mode recording's notes so far (`Engine::pat_rec_frame`):
+    u32 pattern, u32 serial, u32 offset,                        // take `serial`; `done` starts at index `offset` of the take
+    u32 nDone × note, u32 nHeld × note                          // finished notes once each, held keys as long as held so far
+    // note = { u32 channel, u32 key, f32 velocity 0..1, f32 step, f32 len } — in the pattern's steps, as the take will land
 ```
 
 ## Performance budget
@@ -1054,10 +1059,21 @@ keyboard or from the computer keyboard as piano (`Engine::typing_note` feeds the
 same recorder, each note on the channel it played); `recQuantize` (beats, 0 = as
 played) moves recorded note starts to the grid and keeps their lengths
 (`midi::quantize`). In **PAT mode** with Notes on and a MIDI keyboard connected
-or the computer keyboard on, Record + Play loops the current pattern
-and adds what is played to it (`Engine::begin_pat_take`; notes are counted on
-across loop passes and folded back into the loop by `midi::fold_loop`; one undo
-step when the loop stops, Record turns off or another pattern starts). Any other
+or the computer keyboard on, Record + Play plays the current pattern
+and adds what is played to it (`Engine::begin_pat_take`; one undo step when the loop
+stops, Record turns off or another pattern starts). Like FL Studio's pattern recording
+(loop recording off), the pattern does not wrap while the take runs: the audio thread
+plays on past its end (`Cmd::PatPlay { grow }`, `rt::pat_span`), notes keep the beat
+they were played on (`midi::place`), and the pattern's length is fitted to whole bars
+over them when the take lands (`Pattern::fit_len`; the undo step restores the old
+length). With a loop range set on the Piano roll's ruler the take cycles over it
+instead and overdubs: notes are counted on across passes and folded back into the
+range by `midi::fold_loop`. With the count-in on, a take that starts the loop counts
+one bar of the pattern's own meter first (`Cmd::PatPlay { count_in }`; the pattern
+stays at its start, `Shared::pat_count` is published, keys played then are dropped);
+a jump inside the playing loop or Record turned on while it plays starts at once.
+While it runs, the telemetry frame carries the take's notes (`patRec`) so the Piano
+roll draws them as they are played; nothing enters the project until it lands. Any other
 recording runs the song (the UI switches to SONG so the lit mode says so).
 Monitoring goes through the armed track, else the track being recorded on, else
 the input is heard dry on the master.

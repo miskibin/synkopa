@@ -9,6 +9,10 @@
 //   f64 patBeat (beats into the pattern the loop preview plays; −1 = stopped; absent in old frames)
 //   u32 underruns (output underruns since the engine started: late callbacks + driver xruns; absent in old frames)
 //   u32 nCol × {u32 masker, u32 protect, f32 lo, f32 hi, f32 center, f32 overlap, f32 keyDb} (mix assistant; absent = none)
+//   f64 patCount (beats of count-in left before the pattern loop starts; 0 = none; absent in old frames)
+//   u32 patRec (0 | 1 + {u32 pattern, u32 serial, u32 offset, u32 nDone × note, u32 nHeld × note}): a pattern
+//       recording's notes — the finished ones not sent before (from index `offset` of the take) and the held ones,
+//       each note {u32 channel, u32 key, f32 velocity 0..1, f32 step, f32 len (steps)}
 //
 // The decoder writes into long-lived objects so a 60 Hz stream does not allocate per frame.
 
@@ -38,6 +42,11 @@ export interface RecFrame {
   peaks: Float32Array; // view of length 2*nPeaks (reused buffer)
 }
 
+/** A note of a pattern recording, in the pattern's steps as it will land (engine `PatRecFrame`). */
+export interface RecNoteF { ch: number; key: number; vel: number; step: number; len: number }
+/** A pattern recording's notes in one frame: `done` are the finished notes from index `offset` of take `serial`. */
+export interface PatRecF { pattern: number; serial: number; offset: number; done: RecNoteF[]; held: RecNoteF[] }
+
 /** A mix assistant collision: `masker` covers `protect` in `lo`..`hi` Hz (crates/engine/src/masking.rs). */
 export interface Collision { masker: number; protect: number; lo: number; hi: number; center: number; overlap: number; keyDb: number }
 
@@ -51,6 +60,10 @@ export interface Frame {
   underruns: number;
   /** Mix assistant collisions, worst first. A new array only when they changed (compare by identity). */
   collisions: Collision[];
+  /** Beats of count-in left before the pattern loop starts (a pattern recording), 0 = none. */
+  patCount: number;
+  /** The pattern recording's notes in this frame, or null when none runs. */
+  patRec: PatRecF | null;
   /** Per insert: peak L/R since the last frame, and the smoothed RMS L/R (engine-side ballistics). */
   ins: Map<number, { l: number; r: number; rl: number; rr: number }>;
   /** fx present in *this* frame (analysis frames only). */
@@ -61,7 +74,7 @@ export interface Frame {
 export class TelemetryDecoder {
   frame: Frame = {
     seq: 0, beat: 0, playing: false, recording: false, previewing: false,
-    inLevel: 0, previewPos: -1, cpu: 0, patBeat: -1, underruns: 0, collisions: [], ins: new Map(), fxIds: [], rec: null,
+    inLevel: 0, previewPos: -1, cpu: 0, patBeat: -1, underruns: 0, collisions: [], patCount: 0, patRec: null, ins: new Map(), fxIds: [], rec: null,
   };
   /** Latest analysis per fx id (persists across frames that carry no fx). */
   fx = new Map<number, FxFrame>();
@@ -168,6 +181,22 @@ export class TelemetryDecoder {
         // overlap and key level drift slowly: refresh them in place (no new array)
         for (let i = 0; i < nCol; i++) { const b = o + i * 28; cur[i].center = v.getFloat32(b + 16, true); cur[i].overlap = v.getFloat32(b + 20, true); cur[i].keyDb = v.getFloat32(b + 24, true); }
       }
+      o += nCol * 28;
+      f.patCount = o + 8 <= buf.byteLength ? v.getFloat64(o, true) : 0; o += 8;
+      const pr = o + 4 <= buf.byteLength ? v.getUint32(o, true) : 0; o += 4;
+      if (pr === 1) {
+        if (o + 16 > buf.byteLength) return false;
+        const r: PatRecF = { pattern: v.getUint32(o, true), serial: v.getUint32(o + 4, true), offset: v.getUint32(o + 8, true), done: [], held: [] };
+        o += 12;
+        for (const list of [r.done, r.held]) {
+          const n = v.getUint32(o, true); o += 4;
+          if (o + n * 20 > buf.byteLength) return false;
+          for (let i = 0; i < n; i++, o += 20) {
+            list.push({ ch: v.getUint32(o, true), key: v.getUint32(o + 4, true), vel: v.getFloat32(o + 8, true), step: v.getFloat32(o + 12, true), len: v.getFloat32(o + 16, true) });
+          }
+        }
+        f.patRec = r;
+      } else f.patRec = null;
     } catch {
       return false;
     }
@@ -194,6 +223,8 @@ export interface EncFrame {
   patBeat?: number;
   underruns?: number;
   collisions?: Collision[];
+  patCount?: number;
+  patRec?: PatRecF | null;
   ins: { id: number; l: number; r: number; rl?: number; rr?: number }[];
   fx: EncFx[];
   rec: null | { track: number; clipStart: number; seconds: number; peakOffset: number; peaks: ArrayLike<number> };
@@ -203,7 +234,8 @@ export function encodeFrame(f: EncFrame): ArrayBuffer {
   const recBytes = f.rec ? 24 + f.rec.peaks.length * 4 : 0;
   const xyBytes = f.fx.reduce((a, e) => a + (e.xy?.length ?? 0) * 4, 0);
   const nCol = f.collisions?.length ?? 0;
-  const size = 36 + f.ins.length * 20 + 4 + f.fx.length * FX_BYTES + xyBytes + 4 + recBytes + 8 + 4 + 4 + nCol * 28;
+  const prBytes = f.patRec ? 12 + 8 + (f.patRec.done.length + f.patRec.held.length) * 20 : 0;
+  const size = 36 + f.ins.length * 20 + 4 + f.fx.length * FX_BYTES + xyBytes + 4 + recBytes + 8 + 4 + 4 + nCol * 28 + 8 + 4 + prBytes;
   const buf = new ArrayBuffer(size);
   const v = new DataView(buf);
   v.setUint32(0, MAGIC, true);
@@ -250,6 +282,19 @@ export function encodeFrame(f: EncFrame): ArrayBuffer {
     v.setUint32(o, c.masker, true); v.setUint32(o + 4, c.protect, true); v.setFloat32(o + 8, c.lo, true); v.setFloat32(o + 12, c.hi, true);
     v.setFloat32(o + 16, c.center, true); v.setFloat32(o + 20, c.overlap, true); v.setFloat32(o + 24, c.keyDb, true);
     o += 28;
+  }
+  v.setFloat64(o, f.patCount ?? 0, true); o += 8;
+  const pr = f.patRec;
+  v.setUint32(o, pr ? 1 : 0, true); o += 4;
+  if (pr) {
+    v.setUint32(o, pr.pattern, true); v.setUint32(o + 4, pr.serial >>> 0, true); v.setUint32(o + 8, pr.offset, true); o += 12;
+    for (const list of [pr.done, pr.held]) {
+      v.setUint32(o, list.length, true); o += 4;
+      for (const n of list) {
+        v.setUint32(o, n.ch, true); v.setUint32(o + 4, n.key, true); v.setFloat32(o + 8, n.vel, true); v.setFloat32(o + 12, n.step, true); v.setFloat32(o + 16, n.len, true);
+        o += 20;
+      }
+    }
   }
   return buf;
 }

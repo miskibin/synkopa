@@ -122,17 +122,38 @@ describe('telemetry decoder', () => {
   });
   it('carries the output underrun count last, like the engine, and reads 0 from older frames', () => {
     const base = { seq: 1, beat: 0, playing: false, recording: false, previewing: false, inLevel: 0, previewPos: -1, cpu: 0.5, ins: [], fx: [], rec: null };
-    // the same 60-byte layout crates/engine/tests/underruns.rs checks on the writer's side
+    // the same 72-byte layout crates/engine/tests/underruns.rs checks on the writer's side
     const buf = encodeFrame({ ...base, underruns: 2 });
-    expect(buf.byteLength).toBe(60);
+    expect(buf.byteLength).toBe(72);
     expect(new DataView(buf).getFloat64(44, true)).toBe(-1);
     expect(new DataView(buf).getUint32(52, true)).toBe(2);
+    expect(new DataView(buf).getFloat64(60, true)).toBe(0);
+    expect(new DataView(buf).getUint32(68, true)).toBe(0);
     const d = new TelemetryDecoder();
     expect(d.decode(buf)).toBe(true);
     expect(d.frame.underruns).toBe(2);
     expect(d.decode(buf.slice(0, 52))).toBe(true);
     expect(d.frame.underruns).toBe(0);
     expect(d.frame.cpu).toBeCloseTo(0.5);
+    expect(d.frame.patCount).toBe(0);
+    expect(d.frame.patRec).toBeNull();
+  });
+  it('carries a pattern count-in and the pattern recording notes after the collisions (engine layout)', () => {
+    const base = { seq: 1, beat: 0, playing: false, recording: false, previewing: false, inLevel: 0, previewPos: -1, cpu: 0, ins: [], fx: [], rec: null };
+    const n = (step: number, len: number) => ({ ch: 77, key: 61, vel: 0.5, step, len });
+    const patRec = { pattern: 9, serial: 3, offset: 1, done: [n(4, 2)], held: [n(20, 6.5)] };
+    const buf = encodeFrame({ ...base, patCount: 2.5, patRec });
+    // crates/engine/tests/underruns.rs `a_pattern_recordings_notes_ride_at_the_end_of_the_frame`
+    expect(buf.byteLength).toBe(68 + 4 + 12 + 4 + 20 + 4 + 20);
+    const v = new DataView(buf);
+    expect([v.getUint32(68, true), v.getUint32(72, true), v.getUint32(76, true), v.getUint32(80, true), v.getUint32(84, true)]).toEqual([1, 9, 3, 1, 1]);
+    expect([v.getUint32(88, true), v.getUint32(92, true), v.getFloat32(96, true), v.getFloat32(100, true), v.getFloat32(104, true)]).toEqual([77, 61, 0.5, 4, 2]);
+    const d = new TelemetryDecoder();
+    expect(d.decode(buf)).toBe(true);
+    expect(d.frame.patCount).toBe(2.5);
+    expect(d.frame.patRec).toEqual(patRec);
+    // a truncated note list is a malformed frame
+    expect(d.decode(buf.slice(0, buf.byteLength - 4))).toBe(false);
   });
 });
 

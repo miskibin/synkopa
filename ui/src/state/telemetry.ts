@@ -1,7 +1,8 @@
 // Telemetry stream → plain mutable objects read by the frame loop (no per-frame Solid churn).
 // Only edges (play/stop, preview on/off) are written into the reactive UI store.
 import { be } from '../api/backend';
-import { TelemetryDecoder, type FxFrame } from '../api/telemetry';
+import { createSignal } from '../lib/reactive';
+import { TelemetryDecoder, type FxFrame, type PatRecF, type RecNoteF } from '../api/telemetry';
 import { noteMasterPeak } from './masterClip';
 import { noteUnderruns } from './underruns';
 import { noteCollisions } from './mixAssist';
@@ -27,6 +28,40 @@ export const recState = {
   pass: 0,
 };
 
+/**
+ * The notes of the pattern recording that runs (the Piano roll draws them as they are played):
+ * the finished ones by their index in the take, the held ones as long as they have been held.
+ * `version` moves whenever something to draw changed.
+ */
+export const patRecState = {
+  active: false, pattern: -1, serial: -1,
+  notes: [] as (RecNoteF | undefined)[], held: [] as RecNoteF[], version: 0,
+};
+/** How many steps the running pattern recording reaches (whole 4/4 bars over its notes and the
+ *  playhead; 0 = none): the Piano roll lets its view scroll that far while the pattern extends. */
+const [patRecSteps, setPatRecSteps] = createSignal(0);
+export { patRecSteps };
+
+/** Takes a frame's pattern-recording notes in (exported for tests). */
+export function notePatRec(r: PatRecF | null, patBeat: number) {
+  const st = patRecState;
+  if (!r) {
+    if (st.active) { st.active = false; st.pattern = -1; st.notes = []; st.held = []; st.version++; setPatRecSteps(0); }
+    return;
+  }
+  if (!st.active || r.serial !== st.serial || r.pattern !== st.pattern) {
+    st.active = true; st.serial = r.serial; st.pattern = r.pattern; st.notes = []; st.held = []; st.version++;
+  }
+  r.done.forEach((n, i) => { st.notes[r.offset + i] = n; });
+  if (r.done.length || r.held.length || st.held.length) st.version++;
+  st.held = r.held;
+  let end = Math.max(0, patBeat) * 4;
+  for (const n of st.notes) if (n) end = Math.max(end, n.step + n.len);
+  for (const n of st.held) end = Math.max(end, n.step + n.len);
+  const steps = Math.ceil((end + 1e-6) / 16) * 16;
+  if (steps !== patRecSteps()) setPatRecSteps(steps);
+}
+
 /** Per-effect frame listeners: called for every decoded analysis frame (bursts included), not once per animation frame. */
 const fxListeners = new Map<number, Set<(a: FxFrame, at: number) => void>>();
 export function onFxFrame(id: number, cb: (a: FxFrame, at: number) => void): () => void {
@@ -50,6 +85,7 @@ function onFrame() {
   if (settled && f.playing !== U.playing) setU('playing', f.playing);
   if (f.previewing !== U.previewing) setU('previewing', f.previewing);
   if (settled && (f.patBeat >= 0) !== U.patPlaying) setU('patPlaying', f.patBeat >= 0);
+  notePatRec(f.patRec, f.patBeat);
   const r = f.rec;
   if (r) {
     if (!recState.active || r.clipStart !== recState.clipStart || r.track !== recState.track) {
