@@ -144,7 +144,7 @@ function Body(props: { w: Win; c: Channel }) {
       lead={<FuncGear open={() => chPage() === 'func'} active={() => funcActive(c())} toggle={() => setChPage(chPage() === 'func' ? 'inst' : 'func')} />}
       // a plugin's and a Music Box's root (the pitch of their steps) has no other home while the
       // keyboard is hidden: a Root knob beside the levels, as the Synth's beside its panel
-      strip={<ChannelHeadStrip channel={c} pitch={<Show when={c().kind === 'plugin' || c().kind === 'musicbox'}><ChannelRootKnob channel={c()} /></Show>} insert={
+      strip={<ChannelHeadStrip channel={c} pitch={<Show when={c().kind === 'plugin' || c().kind === 'musicbox'}><ChannelRootKnob channel={c()} head /></Show>} insert={
         <InsertPicker value={c().insert} nullLabel={t('b.cw.likeClipTrack')} ops={id => [chanOp(live(), { insert: id })]} label={t('b.pe.mixCh')} free={{ name: c().name, color: c().color }}
           wheelKey={'cwroute' + props.c.id} title={t('b.cw.mixerTip')} />} />}
       // the keyboard under the instrument, off until asked for, for every instrument window (a tall synth wants the room)
@@ -248,8 +248,9 @@ export function ChannelLevelKnobs(props: { channel: Channel; sample?: boolean; h
   </>;
 }
 
-export function ChannelRootKnob(props: { channel: Channel }) {
+/** The channel's root note (`head`: the header's small knob, beside pan and volume). */
+export function ChannelRootKnob(props: { channel: Channel; head?: boolean }) {
   const lo = 24, hi = 96;
-  return <ChannelKnob channel={props.channel} lab="b.cw.root" undoLab="b.cw.rootCh" position={() => (props.channel.root - lo) / (hi - lo)}
+  return <ChannelKnob channel={props.channel} size={props.head ? 'hd' : undefined} lab={props.head ? 'b.cw.rootHd' : 'b.cw.root'} undoLab="b.cw.rootCh" position={() => (props.channel.root - lo) / (hi - lo)}
     text={() => noteName(props.channel.root)} patch={t => ({ root: Math.round(lo + clamp(t, 0, 1) * (hi - lo)) })} def={(60 - lo) / (hi - lo)} />;
 }
