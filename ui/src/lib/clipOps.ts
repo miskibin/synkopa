@@ -1,6 +1,7 @@
 // Pure builders for playlist edits. They return new clips / ops; nothing here touches the store.
 import { STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, VOL_UNITY, WARP_MAX, WARP_SPACING, type Clip, type Id, type Op, type Project, type Track } from '../api/types';
 import { clamp } from './format';
+import { threshold } from './slicer';
 
 export const TOTAL = TOTAL_BEATS;
 export const DEFAULT_TRACK_HEIGHT = 56;
@@ -134,18 +135,65 @@ export function warpScaleBounds(c: Clip, dur: number): [number, number] | null {
 /** The stretched-second bounds a drag may move marker `i` into: its neighbours' spacing and
  *  the ratio limits of both adjacent segments (including the implicit ends), so the map the
  *  drag submits is always one the engine accepts. */
-export function warpDragBounds(c: Clip, i: number, dur: number): [number, number] {
+export function warpDragBounds(c: Clip, i: number, dur: number, minSlope = STRETCH_MIN, maxSlope = STRETCH_MAX): [number, number] {
   const ws = c.warp ?? [], s = c.stretch ?? 1;
   const at = ws[i]?.at ?? 0, to0 = ws[i]?.to ?? 0;
   const left: [number, number] = i > 0 ? [ws[i - 1].at, ws[i - 1].to] : [0, 0];
   const right: [number, number] = i + 1 < ws.length ? [ws[i + 1].at, ws[i + 1].to] : [dur, dur * s];
-  let lo = left[1] + STRETCH_MIN * (at - left[0]);
-  let hi = left[1] + STRETCH_MAX * (at - left[0]);
-  lo = Math.max(lo, right[1] - STRETCH_MAX * (right[0] - at));
-  hi = Math.min(hi, right[1] - STRETCH_MIN * (right[0] - at));
+  let lo = left[1] + minSlope * (at - left[0]);
+  let hi = left[1] + maxSlope * (at - left[0]);
+  lo = Math.max(lo, right[1] - maxSlope * (right[0] - at));
+  hi = Math.min(hi, right[1] - minSlope * (right[0] - at));
   lo = Math.max(lo, WARP_SPACING, (i > 0 ? ws[i - 1].to : 0) + WARP_SPACING);
   hi = Math.min(hi, right[1] - WARP_SPACING);
   return [Math.min(lo, to0), Math.max(hi, to0)];
+}
+
+/** Snap in song beats. A trimmed clip's stretched-audio origin may lie off the grid. */
+export function snapWarpTime(c: Clip, to: number, spb: number, snap: (beat: number) => number): number {
+  const origin = c.start - c.offset;
+  return (snap(origin + to / spb) - origin) * spb;
+}
+
+export function quantizeWarp(c: Clip, pairs: Float32Array, dur: number, bpm: number, unit: number) {
+  const spb = 60 / bpm, start = c.offset * spb, end = (c.offset + c.len) * spb;
+  const playable = (to: number) => to >= start && to < end;
+  const stretch = c.stretch ?? 1;
+  const existing = !!c.warp?.length;
+  // Measure salience inside the trim: a loud event elsewhere in the source must
+  // not hide a quiet phrase. Ignore weak fluctuations within sustained notes.
+  const onsets: { at: number; strength: number }[] = [];
+  let peak = 0;
+  if (!existing) for (let i = 0; i + 1 < pairs.length; i += 2) {
+    const at = pairs[i] * dur, strength = pairs[i + 1];
+    if (!playable(at * stretch)) continue;
+    onsets.push({ at, strength });
+    peak = Math.max(peak, strength);
+  }
+  const cutoff = peak * threshold(0.5);
+  const pins = existing ? c : markersAtTransients(c, onsets.filter(o => o.strength > cutoff).map(o => o.at), dur);
+  const warp = [...(pins?.warp ?? [])];
+  const result = { ...c, warp };
+  const closest = new Map<number, { index: number; distance: number }>();
+  const grid = (beat: number) => Math.round(beat / unit) * unit;
+  warp.forEach(({ to }, index) => {
+    if (!playable(to)) return;
+    const target = snapWarpTime(c, to, spb, grid);
+    if (!playable(target)) return;
+    const distance = Math.abs(target - to);
+    if (distance < (closest.get(target)?.distance ?? Infinity)) closest.set(target, { index, distance });
+  });
+  let moved = 0;
+  for (const [target, { index, distance }] of [...closest].sort((a, b) => a[1].distance - b[1].distance)) {
+    // Automatic detection can also find consonants and string noise. Avoid abrupt
+    // changes of speed around those guesses. Hand-picked pins use the full range.
+    const [lo, hi] = existing ? warpDragBounds(result, index, dur) : warpDragBounds(result, index, dur,
+      Math.max(STRETCH_MIN, stretch * 0.75), Math.min(STRETCH_MAX, stretch / 0.75));
+    if (distance < 1e-9 || target < lo || target > hi) continue;
+    warp[index] = { ...warp[index], to: target };
+    moved++;
+  }
+  return { clip: result, moved, changed: moved > 0 || (!existing && warp.length > 0) };
 }
 
 /** Span to shift a duplicate by: the selection length rounded up to the snap unit. */

@@ -4,7 +4,8 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { MockBackend } from '../api/mock';
 import { applyAll, OpError } from './applyOps';
 import { type Clip, type WarpPoint } from '../api/types';
-import { fitClip, markersAtTransients, moveWarp, pinWarp, removeWarp, stretchClip, warpActive, warpDragBounds, warpedFrom, warpedTo } from './clipOps';
+import { fitClip, markersAtTransients, moveWarp, pinWarp, quantizeWarp, snapWarpTime, removeWarp, stretchClip, warpActive, warpDragBounds, warpedFrom, warpedTo } from './clipOps';
+import { snapToBar } from './signatures';
 
 const marker = (at: number, to: number): WarpPoint => ({ at, to });
 
@@ -37,6 +38,32 @@ describe('the warp map', () => {
 });
 
 describe('editing the map', () => {
+  it('converts through a trimmed off-grid origin, including 7/8 bars', () => {
+    const c = clip({ start: 5.25, offset: 1 });
+    const snapped = snapWarpTime(c, 1.31, 0.5, b => snapToBar([{ beat: 0, num: 7, den: 8 }], b));
+    expect(snapped).toBe(1.375); // beat 7
+    expect(snapWarpTime(c, 1.31, 0.5, b => b)).toBeCloseTo(1.31);
+  });
+
+  it('gives the closest hi-hat priority and ignores inaudible pins and blocked moves', () => {
+    const c = clip({ start: 4, offset: 1, len: 2, warp: [
+      marker(0.35, 0.35), marker(0.94, 0.94), marker(1.02, 1.02), marker(1.65, 1.65),
+    ] });
+    const result = quantizeWarp(c, new Float32Array(), 2, 120, 1);
+    expect(result.clip.warp.map(w => w.to)).toEqual([0.35, 0.94, 1, 1.65]);
+    expect(c.warp![2].to).toBe(1.02);
+    const blocked = clip({ warp: [marker(0.44, 0.44), marker(0.45, 0.45)] });
+    expect(quantizeWarp(blocked, new Float32Array(), 2, 120, 1).changed).toBe(false);
+  });
+
+  it('detects prominent hits only inside the stretched playable range', () => {
+    const c = clip({ start: 4, offset: 1, len: 2, stretch: 2 });
+    const pairs = new Float32Array([0.02, 1, 0.26, 0.12, 0.29, 0.001, 0.6, 1]);
+    const q = quantizeWarp(c, pairs, 2, 120, 0.25);
+    expect(q.clip.warp).toHaveLength(1);
+    expect(q.clip.warp[0].to).toBe(1);
+    expect(q.moved).toBe(1);
+  });
   it('pins sorted, landing where the current map puts the moment', () => {
     const c = clip({ warp: [marker(1, 2)] });
     const p = pinWarp(c, 1.5, 2)!;

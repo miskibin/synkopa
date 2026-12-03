@@ -5,6 +5,7 @@
 //! and does work proportional to the buffer.
 
 use std::os::raw::c_int;
+mod splice;
 
 extern "C" {
     fn wave_stretch_exact(
@@ -117,6 +118,9 @@ pub fn stretch_warp_stereo(input: &[f32], sr: u32, anchors: &[WarpAnchor], semit
         let (a, b) = (ol[i], or[i]);
         out.push(if a.is_finite() { a } else { 0.0 });
         out.push(if b.is_finite() { b } else { 0.0 });
+    }
+    if semitones == 0.0 {
+        splice::preserve_waveform(&audio, &mut out, sr, &anchors);
     }
     Ok(out)
 }

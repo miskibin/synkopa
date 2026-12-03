@@ -14,6 +14,79 @@ const clipsOn = (page: Page, track: number) => engine(page).then(s => s.project.
 const only = (cs: Clip[]) => cs.map(c => ({ start: c.start, kind: c.kind }));
 
 test.describe('Playlist', () => {
+  test('a trimmed warp pin follows 7/8 bars, Alt and Snap off', async ({ app }) => {
+    const track = 6;
+    await app.evaluate(async track => {
+      const mock = (window as unknown as { __waveMock: import('../src/api/backend').Backend }).__waveMock;
+      const { clipIds } = await mock.importAudio({ paths: ['Trimmed.wav'], track, beat: 4.25 });
+      const { project } = await mock.getState();
+      const c = project.clips.find(x => x.id === clipIds[0])!;
+      const t = 3 * 60 / project.bpm;
+      await mock.applyOps([
+        { op: 'setSigPoints', points: [{ beat: 0, num: 7, den: 8 }] },
+        { op: 'putClips', clips: [{ ...c, offset: 1.25, len: 8, warp: [{ at: t, to: t }] }] },
+      ]);
+      const url = '/src/state/ui.ts';
+      (await import(/* @vite-ignore */ url)).setU('snap', 4);
+    }, track);
+    const { project } = await engine(app);
+    const beat = async () => {
+      const c = (await clipsOn(app, track))[0];
+      return c.start - c.offset + c.warp![0].to * project.bpm / 60;
+    };
+    const point = async (b: number) => {
+      const p = await at(app, track, b);
+      return { x: p.x, y: p.y - project.tracks[track].h / 2 + 22 };
+    };
+    await drag(app, await point(6), await point(6.8));
+    await expect.poll(beat).toBeCloseTo(7, 6);
+    await app.keyboard.down('Alt');
+    await drag(app, await point(7), await point(7.5));
+    await app.keyboard.up('Alt');
+    await expect.poll(beat).toBeCloseTo(7.5, 1);
+    await app.evaluate(async () => {
+      const url = '/src/state/ui.ts';
+      (await import(/* @vite-ignore */ url)).setU('snap', 0);
+    });
+    await drag(app, await point(7.5), await point(8.5));
+    await expect.poll(beat).toBeCloseTo(8.5, 1);
+  });
+
+  test('quantize audio detects pins and restores the entire map in one undo and redo', async ({ app }) => {
+    const track = 6;
+    await app.evaluate(async track => {
+      const mock = (window as unknown as { __waveMock: {
+        importAudio(a: { paths: string[]; track: number; beat: number }): Promise<unknown>;
+        sourceOnsets(id: number): Promise<Float32Array>;
+      } }).__waveMock;
+      await mock.importAudio({ paths: ['Late hits.wav'], track, beat: 4 });
+      mock.sourceOnsets = async () => new Float32Array([0.131, 1, 0.258, 0.9, 0.377, 0.8]);
+    }, track);
+    const h = (await engine(app)).project.tracks[track].h;
+    const quantize = async () => {
+      const pos = await at(app, track, 5);
+      await app.mouse.click(pos.x, pos.y - h / 2 + 8, { button: 'right' });
+      await app.getByText('Quantize audio to grid', { exact: true }).hover();
+      await app.locator('.ctxmenu').getByText('1/16', { exact: true }).click();
+    };
+    await quantize();
+    const read = () => clipsOn(app, track).then(cs => cs[0].warp);
+    await expect.poll(read).toHaveLength(3);
+    const pins = await read();
+    expect(pins!.some(w => Math.abs(w.at - w.to) > 0.001)).toBe(true);
+    await app.keyboard.press(`${MOD}+z`);
+    await expect.poll(read).toBeUndefined();
+    await app.keyboard.press(`${MOD}+y`);
+    await expect.poll(read).toEqual(pins);
+    await app.keyboard.press(`${MOD}+z`);
+    const anchor = await at(app, track, 5);
+    await app.mouse.move(anchor.x, anchor.y);
+    await app.keyboard.press('Shift+Digit1');
+    await expect.poll(() => app.evaluate(() => JSON.parse(localStorage.getItem('wave.layout') ?? '{}').bw)).toBe(64);
+    await quantize();
+    await expect.poll(read).toEqual(pins);
+  });
+
   test('track lights distinguish manual mute, solo and silence through solo', async ({ app }) => {
     const lights = app.locator('.lane .audibility-light');
     await lights.nth(0).click();
