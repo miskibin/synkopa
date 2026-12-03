@@ -124,13 +124,18 @@ describe('velocity curve rows', () => {
     expect(slider().value).toBe('30');
     expect(minIn().value).toBe('40');
     expect(sent[1]).toEqual({ curve: 30, min: 40, max: 127 });
+    slider().value = '60';
+    fireEvent.input(slider());
     gates.shift()!();
     await tick();
     expect((await mock.midiStatus()).velocityCurve).toEqual({ curve: 30, min: 40, max: 127 });
     expect(midi.midiStatus()?.velocityCurve).toEqual({ curve: 30, min: 40, max: 127 });
-    expect(slider().value).toBe('30');
+    expect(slider().value).toBe('60');
     expect(minIn().value).toBe('40');
     spy.mockRestore();
+    fireEvent.change(slider());
+    await tick();
+    expect((await mock.midiStatus()).velocityCurve).toEqual({ curve: 60, min: 40, max: 127 });
   });
 
   it('double-clicking the slider goes back to linear, and a fixed velocity overrides the curve', async () => {

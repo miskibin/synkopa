@@ -44,7 +44,10 @@ export function VelocityCurveRows(props: { run: (p: Promise<void>) => void }) {
         <input id="vcurve" ref={slider} type="range" min="-100" max="100" step="1" style={{ flex: 1, 'min-width': 0 }}
           value={kept(slider, cur().curve)}
           aria-valuetext={cur().curve === 0 ? word() : `${word()} ${Math.abs(cur().curve)}`}
-          onInput={e => setDraft({ ...cur(), curve: +e.currentTarget.value })}
+          onInput={e => {
+            ++seq;
+            setDraft({ ...cur(), curve: +e.currentTarget.value });
+          }}
           onChange={e => commit({ ...cur(), curve: +e.currentTarget.value })}
           onDblClick={() => commit({ ...cur(), curve: 0 })} />
         <span class="note">{t('d.set.vcurve.soft')}</span>
