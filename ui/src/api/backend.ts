@@ -210,8 +210,8 @@ export interface Backend {
   midiInspect(path: string): Promise<MidiInfo>;
   /** Imports parts as a new pattern on the Playlist (or one part into a channel): one undo step. */
   midiImport(args: MidiImportArgs): Promise<MidiImportResult>;
-  /** Writes the song (pattern clips as placed) or one pattern as a .mid file. */
-  midiExport(args: { out: string; pattern?: Id }): Promise<MidiExportResult>;
+  /** Writes the song (pattern clips as placed), one pattern, or one channel of a pattern (`channel` needs `pattern`) as a .mid file. */
+  midiExport(args: { out: string; pattern?: Id; channel?: Id }): Promise<MidiExportResult>;
   /** Mix assistant (app/src/mix_assist.rs): `mix_assistant` {on?} → {on}; `masking` {from?, to?, scan?}
    *  → {collisions}; `unmask` {masker, protect, lo, hi, keyDb} → {fxId, insert, revision} (one undo
    *  step); `mask_ignore` {a, b} → {revision}. */
