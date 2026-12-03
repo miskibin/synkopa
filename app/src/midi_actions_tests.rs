@@ -156,6 +156,11 @@ fn one_channel_of_a_pattern_exports_alone() {
     assert_eq!(total, 12, "every note of the pattern, each in its own channel's file");
     assert!(doc.call("midi_export", &json!({ "out": out, "channel": ids[0] }), None).is_err(), "a channel needs its pattern");
     assert!(doc.call("midi_export", &json!({ "out": out, "pattern": pid, "channel": 999_999 }), None).is_err());
+    // a malformed id never widens the export to the whole pattern or the song
+    for bad in [json!(-1), json!(1.5), json!("x")] {
+        assert!(doc.call("midi_export", &json!({ "out": out, "pattern": pid, "channel": bad }), None).is_err(), "channel {bad}");
+        assert!(doc.call("midi_export", &json!({ "out": out, "pattern": bad }), None).is_err(), "pattern {bad}");
+    }
     std::fs::remove_dir_all(&d).ok();
 }
 

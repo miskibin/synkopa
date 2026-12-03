@@ -1624,11 +1624,13 @@ fn midi(cx: &Cx, a: &Args) -> Result<Value, Fail> {
             let out = a.get("out").ok_or_else(|| u("midi export --out FILE.mid [--pattern P [--ch C]]".into()))?;
             let out = std::path::absolute(out).map(|p| p.display().to_string()).unwrap_or_else(|_| out.to_string());
             let mut args = json!({ "out": out });
+            // passed on as given: the app refuses an id that is not a whole number, rather than
+            // a cast quietly turning it into another channel
             if let Some(p) = a.num("pattern").map_err(u)? {
-                args["pattern"] = json!(p as u64);
+                args["pattern"] = json!(p);
             }
             if let Some(c) = a.num("ch").map_err(u)? {
-                args["channel"] = json!(c as u64);
+                args["channel"] = json!(c);
             }
             send(cx, a, "midi_export", args)
         }

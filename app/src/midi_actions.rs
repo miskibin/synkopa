@@ -522,8 +522,13 @@ type FileMaps = (Vec<(f64, f64)>, Vec<(f64, u8, u8)>);
 pub fn export(app: &dyn Host, a: &Value) -> R<Value> {
     let p = app.engine().project();
     let out = PathBuf::from(need_str(a, "out")?);
-    let only = match arg(a, "channel").and_then(as_index) {
-        Some(_) if arg(a, "pattern").is_none() => return Err("`channel` needs `pattern`: a channel is exported from one pattern".into()),
+    // a malformed id is an error, never a wider export (the pattern, the song)
+    let id_of = |k: &str| -> R<Option<u64>> {
+        arg(a, k).filter(|v| !v.is_null()).map(|v| as_index(v).ok_or(format!("`{k}` must be a whole number id, got {v}"))).transpose()
+    };
+    let pattern_id = id_of("pattern")?;
+    let only = match id_of("channel")? {
+        Some(_) if pattern_id.is_none() => return Err("`channel` needs `pattern`: a channel is exported from one pattern".into()),
         Some(id) => Some(p.channels.iter().find(|c| c.id == id).ok_or(format!("no channel {id}"))?),
         None => None,
     };
@@ -531,7 +536,7 @@ pub fn export(app: &dyn Host, a: &Value) -> R<Value> {
     // a pattern plays at the base tempo (the map is the song's) and in the meter of the place
     // it first plays: its file starts at its own beat 0, so the song's maps would misplace it
     let mut pattern_maps: Option<FileMaps> = None;
-    let what = match arg(a, "pattern").and_then(as_index) {
+    let what = match pattern_id {
         Some(pid) => {
             let at = p.clips.iter().filter(|c| c.kind == ClipKind::Pat && c.source == pid).map(|c| c.start).fold(f64::INFINITY, f64::min);
             let at = if at.is_finite() { at } else { 0.0 };

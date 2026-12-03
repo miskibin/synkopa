@@ -1010,7 +1010,7 @@ function Roll(props: { z: number; docked?: boolean }) {
           openMenu(r.left, r.bottom + 4, [
             { t: 'item', label: t('b.pr.midiImport', { name: c.name }), title: t('b.pr.midiImportTip'), glyph: G.midiImport, act: () => void midiImport({ into: { pattern: p.id, ch: c.id } }) },
             { t: 'item', label: t('b.pr.midiExport', { name: c.name }), title: t('b.pr.midiExportTip'), glyph: G.midiExport, disabled: !chanNotes().some(x => !x.n.slide && !x.n.muted), act: () => void midiExport(p.id, c.id) },
-            { t: 'item', label: t('d.midi.mnExportPat'), glyph: G.midiExport, disabled: !rawOf(p).notes.length, act: () => void midiExport(p.id) },
+            { t: 'item', label: t('d.midi.mnExportPat'), glyph: G.midiExport, disabled: !rawOf(p).notes.some(n => !n.slide && !n.muted), act: () => void midiExport(p.id) },
           ]);
         }}>
           {t('b.pr.midi')}<svg width="8" height="8" viewBox="0 0 8 8"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>

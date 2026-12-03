@@ -46,6 +46,12 @@ describe('dropping a MIDI file', () => {
     expect(ui.U.midiWin?.into?.ch).toBe(store.S.project.channels![1].id);
   });
 
+  it('several files, or MIDI with audio, go to the import dialog as before (nothing lost or replaced)', () => {
+    at('row');
+    expect(osDragOver(10, 10, [MID, 'C:\Music\Kick.wav'])).toBe(false);
+    expect(osDragOver(10, 10, [MID, 'C:\Music\Lead.mid'])).toBe(false);
+  });
+
   it('anywhere else is not taken for a channel (the Playlist drop makes a new pattern, as before)', () => {
     at('elsewhere');
     expect(osDragOver(10, 10, [MID])).toBe(false);

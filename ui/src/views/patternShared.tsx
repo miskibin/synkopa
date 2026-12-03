@@ -291,7 +291,7 @@ export function patItems(p: Pattern, x: number, y: number): MenuItem[] {
     { t: 'item', label: t('b.pm.rename'), kbd: p.id === curPat()?.id ? 'F2' : undefined, act: () => openRename(x, y, p.name, v => renamePattern(p, v)) },
     { t: 'item', label: t('b.pm.clone'), kbd: p.id === curPat()?.id ? 'Shift+Ctrl+C' : undefined, act: () => clonePattern(p) },
     { t: 'item', label: t('b.pm.split'), disabled: new Set(p.notes.map(n => n.ch)).size < 2, title: t('b.pm.splitTitle'), act: () => splitByChannel(p) },
-    { t: 'item', label: t('d.midi.mnExportPat'), disabled: !p.notes.length, act: () => void midiExport(p.id) },
+    { t: 'item', label: t('d.midi.mnExportPat'), disabled: !p.notes.some(n => !n.slide && !n.muted), act: () => void midiExport(p.id) },
     { t: 'item', label: t('b.pm.addBar'), kbd: barsText(p.len / barOf(p)), act: () => addBar(p) },
     { t: 'item', label: t('b.pm.removeBar'), disabled: p.len <= 4, title: t('b.pm.removeBarTitle'), act: () => removeBar(p) },
     { t: 'swatches', current: p.color, pick: col => recolorPattern(p, col) },

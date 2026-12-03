@@ -512,6 +512,8 @@ function midiTarget(x: number, y: number): { pattern: Id; ch: Channel; row?: HTM
   const row = el.closest<HTMLElement>('.rackwin [data-ch]'), ch = row ? chanById(Number(row.dataset.ch)) : undefined;
   return ch && row ? { pattern: pat.id, ch, row } : null;
 }
+/** The channel a drop of `paths` at `x, y` imports into: only a single MIDI file goes in. */
+const midiIntoDrop = (paths: string[], x: number, y: number) => (paths.length === 1 && isMidi(paths[0]) ? midiTarget(x, y) : null);
 let marked: HTMLElement | undefined;
 function markRow(row?: HTMLElement, kind?: 'replace' | 'before' | 'after') {
   if (marked === row && marked?.dataset.sampleDrop === kind) return;
@@ -546,14 +548,11 @@ const dropIndex = (d: { kind: 'before' | 'after'; channel: Channel }) => () => {
  * the sample (the other files follow it as new channels); elsewhere they go to the Playlist / the project.
  */
 function dropFiles(files: SampleFile[], x: number, y: number, alt: boolean, fromLibrary = false) {
-  const midi = files.find(f => isMidi(f.path)), into = midi && midiTarget(x, y);
-  if (midi && into) {
-    // into the channel under the pointer, not a new "Synkopa Piano" channel; audio dropped with it
-    // goes where audio goes
-    void A.midiImport({ path: midi.path, into: { pattern: into.pattern, ch: into.ch.id } });
-    files = files.filter(f => !isMidi(f.path));
-    if (!files.length) return;
-  }
+  // one MIDI file alone goes into the channel under the pointer, not a new "Synkopa Piano"
+  // channel; several files, or MIDI with audio, open the import dialog as before (nothing is
+  // dropped silently, and no channel's sound is replaced by a drop that says "MIDI notes into")
+  const into = midiIntoDrop(files.map(f => f.path), x, y);
+  if (into) return void A.midiImport({ path: files[0].path, into: { pattern: into.pattern, ch: into.ch.id } });
   const d = fileTarget(x, y);
   const audio = files.filter(f => !isMidi(f.path));
   // a MIDI file is never a sample: the import dialog handles it (and whatever came with it) as before
@@ -578,8 +577,8 @@ function dropSource(src: Source, x: number, y: number, alt: boolean) {
 }
 
 /** What a MIDI file dragged to `x, y` would do: the ghost's label, or null (the Playlist / a new pattern take it). */
-function midiOver(x: number, y: number): string | null {
-  const into = midiTarget(x, y);
+function midiOver(x: number, y: number, paths: string[]): string | null {
+  const into = midiIntoDrop(paths, x, y);
   markRow(into?.row, into?.row ? 'replace' : undefined);
   return into ? t('d.br.dropMidiInto', { name: into.ch.name }) : null;
 }
@@ -592,7 +591,8 @@ let osPaths: string[] = [];
 export function osDragOver(x: number, y: number, paths: string[] = []): boolean {
   // the files are named when the drag enters the window, not on every move
   if (paths.length) osPaths = paths;
-  const label = osPaths.some(isMidi) ? midiOver(x, y) : sampleOver(x, y);
+  // a drop with MIDI in it never replaces a sample: one file goes into a channel, more open the dialog
+  const label = osPaths.some(isMidi) ? midiOver(x, y, osPaths) : sampleOver(x, y);
   setU('ghost', label ? { x: x + 12, y: y + 8, name: label, color: '#47b8a8' } : null);
   return label != null;
 }
@@ -657,7 +657,7 @@ function FileRow(props: { f: LibFile; k: string; depth: number }) {
         e.preventDefault(); setLib('sel', { key: props.k, path: f.path }); listEl?.focus({ preventScroll: true });
         // FL: the press itself plays the sample, from the top every time (a second click never stops it; Esc does)
         startPreview(f);
-        dragGhost(e, f.name, color ?? '#47b8a8', () => {}, (x, y, alt) => dropFiles([f], x, y, alt, true), isMidi(f.path) ? midiOver : sampleOver);
+        dragGhost(e, f.name, color ?? '#47b8a8', () => {}, (x, y, alt) => dropFiles([f], x, y, alt, true), isMidi(f.path) ? (x, y) => midiOver(x, y, [f.path]) : sampleOver);
       }}>
       <span class="fico" style={{ color: color ?? 'var(--fg4)' }}><Glyph g={libFileGlyph(f)} size={11} /></span>
       <span class="ell nm">{f.name.replace(/\.[^.]+$/, '')}</span>
