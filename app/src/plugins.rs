@@ -366,6 +366,11 @@ impl Plugins {
         self.safety.trust(&self.request(p, instrument));
     }
 
+    /// Open the next project without its plugins (`true`), or with them as usual.
+    pub fn hold(&self, on: bool) {
+        self.safety.hold(on);
+    }
+
     /// Every installed effect of every format this platform hosts (VST3; LV2 on Linux).
     /// A cold `rescan` is slow: call it from a worker thread.
     pub fn scan(&self, rescan: bool) -> ScanResult {

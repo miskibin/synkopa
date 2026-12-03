@@ -284,8 +284,13 @@ export class MockBackend implements Backend {
   private fxErrors(): Record<string, string> {
     const out: Record<string, string> = {};
     const installed = new Set(MOCK_INSTRUMENTS.map(([name, vendor, category]) => mockVst3(name, vendor, category).cid));
+    const heldMsg = (name: string) => `${name}: ${UNSAFE_PLUGIN}not loaded: Synkopa closed while it was opening this project, so it was opened without plugins. Load anyway to try this one.`;
     for (const c of this.p.channels ?? []) {
       if (c.kind === 'plugin' && !installed.has(c.plugin.cid)) out[c.id] = `${c.plugin.name}: VST3 plugin module not found: ${c.plugin.path}`;
+      else if (c.kind === 'plugin' && this.held && !this.held.has(c.plugin.cid)) out[c.id] = heldMsg(c.plugin.name);
+    }
+    for (const f of this.p.inserts.flatMap(m => m.fx)) {
+      if (f.type === 'plugin' && f.plugin && this.held && !this.held.has(f.plugin.cid)) out[f.id] = heldMsg(f.plugin.name);
     }
     for (const f of this.p.inserts.flatMap(m => m.fx)) {
       if (f.type !== 'plugin' || f.plugin?.format !== 'lv2') continue;
@@ -2527,6 +2532,7 @@ export class MockBackend implements Backend {
     if (this.rec || this.patRec) throw new Error('recording: stop it first');
     await this.draftKeep();
     this.activeDraft = undefined;
+    this.held = null;
     this.resetTo(demo ? demoProject() : emptyProject(), null); this.recovery = null; return this.dto();
   }
   // the user's templates: named snapshots of whole projects (a same-name save replaces)
@@ -2561,7 +2567,7 @@ export class MockBackend implements Backend {
   /** Tests: the next native file dialog is dismissed, as when the user presses Cancel. */
   dismissNextDialog = false;
   private dialog(): boolean { const ok = !this.dismissNextDialog; this.dismissNextDialog = false; return ok; }
-  async projectOpen(path?: string, ifRevision?: number, draftId?: string): Promise<OpenResult> {
+  async projectOpen(path?: string, ifRevision?: number, draftId?: string, withoutPlugins = false): Promise<OpenResult> {
     if (draftId && draftId === this.activeDraft) return { cancelled: true };
     if (path == null && !draftId && !this.dialog()) return { cancelled: true };
     // the engine's `open_at_revision`: a take in progress first, then the approved revision
@@ -2571,6 +2577,8 @@ export class MockBackend implements Backend {
     const draft = draftId ? this.drafts.get(draftId) : undefined;
     if (draftId && !draft) throw new Error('draft no longer exists');
     await this.draftKeep(draftId);
+    // like the engine's hold: set as the old project goes; a draft opens as usual
+    this.held = draft || !withoutPlugins ? null : new Set();
     if (draft) {
       this.resetTo(structuredClone(draft.project), null);
       this.activeDraft = draftId;
@@ -2650,6 +2658,7 @@ export class MockBackend implements Backend {
     await this.draftKeep();
     this.orphans.delete(id);
     this.activeDraft = undefined;
+    this.held = null;
     this.resetTo(o.project, o.path);
     this.revision++; // unsaved changes: Save writes them to the project (or asks where, for one never saved)
     this.recovery = o;
@@ -2870,6 +2879,12 @@ export class MockBackend implements Backend {
   async pluginEditorOpen(fxId: Id) { return this.editors.has(fxId); }
   /** Like the engine: the mock's sessions always exit cleanly, so nobody is ever a suspect. */
   async pluginCrashSuspects(): Promise<PluginCrashSuspect[]> { return []; }
+  /** Test hook: the project the last (pretend) session closed on while opening it. */
+  openingCrashPath: string | null = null;
+  async openingCrash() { return this.openingCrashPath; }
+  async openingCrashDismiss() { this.openingCrashPath = null; }
+  /** A project opened without plugins: the plugins (by class id) loaded anyway since; null: no hold. */
+  private held: Set<string> | null = null;
   async pluginBlock(_format: string, _path: string) { /* nothing to block in the mock */ }
   /** Plugins loaded although the safety check refused them (the engine keeps this per user, not per project). */
   private trusted = new Set<string>();
@@ -2880,6 +2895,7 @@ export class MockBackend implements Backend {
     const plugin = f?.plugin ?? (c?.kind === 'plugin' ? c.plugin : undefined);
     if (!plugin) throw new Error(`no plugin effect or plugin channel has id ${fxId}`);
     this.trusted.add(plugin.cid);
+    this.held?.add(plugin.cid);
     // not an edit: the state is sent again without a new revision
     this.emit('state', this.dto());
   }

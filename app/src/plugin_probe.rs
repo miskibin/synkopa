@@ -104,6 +104,9 @@ pub struct Safety {
     /// fingerprint): not checked again on every graph rebuild. Not saved: a missing file or
     /// library may be installed before the next start.
     refused: Mutex<HashMap<String, Option<Fingerprint>>>,
+    /// A project opened without its plugins (it closed Synkopa while opening): every plugin is
+    /// refused but those the user loaded anyway since (by key). `None`: no hold.
+    held: Mutex<Option<std::collections::HashSet<String>>>,
 }
 
 impl Safety {
@@ -122,6 +125,7 @@ impl Safety {
             running: Mutex::new(Default::default()),
             done: parking_lot::Condvar::new(),
             refused: Mutex::new(HashMap::new()),
+            held: Mutex::new(None),
         };
         // a plugin loaded anyway that did not see its trial through took Synkopa down with it
         let died: Vec<(String, Entry)> = s
@@ -174,6 +178,9 @@ impl Safety {
     /// the check too, which loading it here will say again). `Err` with the sentence its
     /// slot shows, starting with [`UNSAFE`], when it crashed or hung.
     pub fn check(&self, req: &Request) -> Result<(), String> {
+        if self.held.lock().as_ref().is_some_and(|ok| !ok.contains(&req.key())) {
+            return Err(held());
+        }
         if let Some(v) = self.verdict(req) {
             return refusal(&v);
         }
@@ -222,6 +229,9 @@ impl Safety {
     /// Load it from now on, whatever the check said ("Load anyway"): provisionally, until it
     /// has kept Synkopa alive for [`PROVISIONAL`] (see [`Verdict::Trying`]).
     pub fn trust(self: &std::sync::Arc<Self>, req: &Request) {
+        if let Some(ok) = self.held.lock().as_mut() {
+            ok.insert(req.key());
+        }
         self.remember(req, Verdict::Trying { pid: std::process::id() });
         let (me, req) = (std::sync::Arc::clone(self), req.clone());
         let _ = std::thread::Builder::new().name("wave-plugin-trial".into()).spawn(move || {
@@ -255,6 +265,12 @@ impl Safety {
             self.save(k, e);
         }
         !hit.is_empty()
+    }
+
+    /// Hold every plugin back (a project opened without plugins) or end the hold (`false`: the
+    /// next project opens as usual).
+    pub fn hold(&self, on: bool) {
+        *self.held.lock() = on.then(Default::default);
     }
 
     /// Synkopa exits normally: every trial this process runs ended well.
@@ -334,6 +350,14 @@ fn process_alive(pid: u32) -> bool {
         let _ = pid;
         true
     }
+}
+
+/// The slot's sentence while the project is open without plugins.
+fn held() -> String {
+    format!(
+        "{UNSAFE}not loaded: Synkopa closed while it was opening this project, so it was opened without plugins. \
+         Load anyway to try this one."
+    )
 }
 
 /// The reason kept for a plugin that Synkopa did not survive after it was loaded anyway.
@@ -559,6 +583,28 @@ mod tests {
         s.trust(&r);
         s.survived_all();
         assert_eq!(Safety::with(Some(file), child(PASS)).verdict(&r), Some(Verdict::Trusted));
+    }
+
+    /// A project opened without plugins: every plugin is refused, even one that passed, until
+    /// the user loads it anyway; the next project opens as usual.
+    #[test]
+    fn a_hold_refuses_every_plugin_until_it_is_loaded_anyway() {
+        let dir = scratch("hold");
+        let (a, b) = (dir.join("a.lv2"), dir.join("b.lv2"));
+        std::fs::write(&a, b"v1").unwrap();
+        std::fs::write(&b, b"v1").unwrap();
+        let s = std::sync::Arc::new(Safety::with(None, child(PASS)));
+        let (ra, rb) = (req(&a), req(&b));
+        assert!(s.check(&ra).is_ok());
+        s.hold(true);
+        let e = s.check(&ra).unwrap_err();
+        assert!(e.starts_with(UNSAFE) && e.contains("opened without plugins"), "{e}");
+        assert!(s.check(&rb).is_err());
+        s.trust(&ra);
+        assert!(s.check(&ra).is_ok(), "loaded anyway");
+        assert!(s.check(&rb).is_err(), "the others stay held");
+        s.hold(false);
+        assert!(s.check(&rb).is_ok());
     }
 
     /// A plugin loaded anyway that survived its trial, then crashed Synkopa later (reopening the

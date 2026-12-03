@@ -1,27 +1,44 @@
-// "Synkopa did not exit cleanly": the plugins that were loaded when the last session died (one of
-// them may be why). Offered once at start: keep a plugin out of future scans, or let it be —
-// the crash may have had nothing to do with it.
+// "Synkopa did not exit cleanly": offered once at start.
+// - A project that closed Synkopa while it was opening is not reopened at start: it is offered
+//   back here, without its plugins (each slot then offers Load anyway), with its plugins, or later.
+// - The plugins that were loaded when the last session died (one of them may be why): keep a
+//   plugin out of future scans, or let it be — the crash may have had nothing to do with it.
 import { For, Show } from 'solid-js';
 import { createSignal, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
 import type { PluginCrashSuspect } from '../api/types';
 import { t } from '../lib/i18n';
+import { projectOpen } from '../state/actions';
 import { say } from '../state/ui';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
 
 export function PluginCrash() {
   const [suspects, setSuspects] = createSignal<PluginCrashSuspect[]>([]);
+  const [opening, setOpening] = createSignal<string | null>(null);
   const [blocked, setBlocked] = createSignal<string[]>([]);
   const [err, setErr] = createSignal('');
   onMount(async () => {
     try {
-      const s = await be().pluginCrashSuspects();
+      const [s, o] = await Promise.all([be().pluginCrashSuspects(), be().openingCrash()]);
       if (s.length) setSuspects(s);
+      if (o) setOpening(o);
     } catch (e) {
       console.warn('crash suspects:', e);
     }
   });
+  const title = () => t(opening() != null ? 'd.ocrash.title' : 'd.pcrash.title');
+  /** Answered or dismissed: the engine does not offer the project again this session. */
+  const done = () => {
+    if (opening() != null) void be().openingCrashDismiss().catch(() => {});
+    setSuspects([]);
+    setOpening(null);
+  };
+  const open = (withoutPlugins: boolean) => {
+    const path = opening();
+    done();
+    if (path) void projectOpen(path, undefined, withoutPlugins);
+  };
   const block = async (s: PluginCrashSuspect) => {
     try {
       await be().pluginBlock(s.format, s.path);
@@ -31,36 +48,48 @@ export function PluginCrash() {
       setErr(String(e));
     }
   };
+  const fileName = (p: string) => p.split(/[\\/]/).pop()?.replace(/\.(synkopa|wave)$/i, '') ?? p;
   return (
-    <Show when={suspects().length}>
-      <DialogBoundary name={t('d.pcrash.title')} close={() => setSuspects([])}>
-      <div class="overlay" onPointerDown={() => setSuspects([])}>
-        <div class="dialog" aria-label={t('d.pcrash.title')} ref={el => modal(el, { close: () => setSuspects([]) })} onPointerDown={e => e.stopPropagation()}>
+    <Show when={suspects().length > 0 || opening() != null}>
+      <DialogBoundary name={title()} close={done}>
+      <div class="overlay" onPointerDown={done}>
+        <div class="dialog" aria-label={title()} ref={el => modal(el, { close: done })} onPointerDown={e => e.stopPropagation()}>
           <div class="hd">
-            <span>{t('d.pcrash.title')}</span>
-            <button onClick={() => setSuspects([])} aria-label={t('d.pcrash.dismiss')}>×</button>
+            <span>{title()}</span>
+            <button onClick={done} aria-label={t('d.pcrash.dismiss')}>×</button>
           </div>
-          <p class="note">{t('d.pcrash.intro')}</p>
-          <ul class="misslist">
-            <For each={suspects()}>
-              {s => (
-                <li>
-                  <div class="row misshd">
-                    <span class="missname" title={s.name}>{s.name}</span>
-                    <span class="tag9">{s.format.toUpperCase()}</span>
-                    <div style={{ flex: 1 }} />
-                    <Show when={!blocked().includes(s.cid)} fallback={<span class="note">{t('d.pcrash.isBlocked')}</span>}>
-                      <button class="smallbtn" onClick={() => void block(s)} title={s.path}>{t('d.pcrash.block')}</button>
-                    </Show>
-                  </div>
-                  <div class="misspath mono" title={s.path}><bdi>{s.path}</bdi></div>
-                </li>
-              )}
-            </For>
-          </ul>
+          <Show when={opening()}>
+            {p => <p class="note" title={p()}>{t('d.ocrash.intro', { name: fileName(p()) })}</p>}
+          </Show>
+          <Show when={suspects().length}>
+            <p class="note">{t('d.pcrash.intro')}</p>
+            <ul class="misslist">
+              <For each={suspects()}>
+                {s => (
+                  <li>
+                    <div class="row misshd">
+                      <span class="missname" title={s.name}>{s.name}</span>
+                      <span class="tag9">{s.format.toUpperCase()}</span>
+                      <div style={{ flex: 1 }} />
+                      <Show when={!blocked().includes(s.cid)} fallback={<span class="note">{t('d.pcrash.isBlocked')}</span>}>
+                        <button class="smallbtn" onClick={() => void block(s)} title={s.path}>{t('d.pcrash.block')}</button>
+                      </Show>
+                    </div>
+                    <div class="misspath mono" title={s.path}><bdi>{s.path}</bdi></div>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
           <Show when={err()}><p class="note warn" role="alert">{err()}</p></Show>
           <div class="dlgfoot">
-            <button class="smallbtn primary" data-autofocus onClick={() => setSuspects([])}>{t('d.pcrash.dismiss')}</button>
+            <Show when={opening() != null} fallback={
+              <button class="smallbtn primary" data-autofocus onClick={done}>{t('d.pcrash.dismiss')}</button>
+            }>
+              <button class="smallbtn" onClick={done}>{t('d.ocrash.later')}</button>
+              <button class="smallbtn" onClick={() => open(false)}>{t('d.ocrash.normal')}</button>
+              <button class="smallbtn primary" data-autofocus onClick={() => open(true)}>{t('d.ocrash.safe')}</button>
+            </Show>
           </div>
         </div>
       </div>

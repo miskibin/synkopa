@@ -24,6 +24,7 @@ mod midi_actions;
 mod mix_assist;
 mod models;
 mod net;
+mod open_guard;
 mod pitch_actions;
 mod plugin_folders;
 mod plugin_header;
@@ -87,6 +88,8 @@ pub struct App {
     pub handle: std::sync::OnceLock<AppHandle>,
     /// Crash-recovery copy of a project that was never saved.
     pub recovery: recovery::Recovery,
+    /// The project being opened, kept on disk until Synkopa survives it (a crash loop guard).
+    pub open_guard: Arc<open_guard::OpenGuard>,
     drafts: drafts::Drafts,
     templates: templates::Templates,
     /// The library's loop / one-shot / tempo / key analysis, in the background.
@@ -1091,6 +1094,7 @@ async fn project_new(app: St<'_>, demo: Option<bool>) -> R<StateDto> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         a.drafts.switch(&a.engine, None, || {
+            a.plugins.hold(false);
             a.engine.new_project(if demo.unwrap_or(false) { Project::demo() } else { Project::empty() }).map_err(es)
         })
     })
@@ -1113,14 +1117,19 @@ async fn project_open(
     path: Option<String>,
     if_revision: Option<u64>,
     draft_id: Option<String>,
+    without_plugins: Option<bool>,
 ) -> R<Value> {
     let revision = if_revision.unwrap_or_else(|| app.engine.revision());
     if let Some(id) = draft_id {
         let a = app.inner().clone();
-        let warnings =
-            tauri::async_runtime::spawn_blocking(move || a.drafts.switch(&a.engine, Some(&id), || a.drafts.open(&a.engine, &id, revision)))
-                .await
-                .map_err(es)??;
+        let warnings = tauri::async_runtime::spawn_blocking(move || {
+            a.drafts.switch(&a.engine, Some(&id), || {
+                a.plugins.hold(false);
+                a.drafts.open(&a.engine, &id, revision)
+            })
+        })
+        .await
+        .map_err(es)??;
         let Some(warnings) = warnings else { return Ok(json!({ "cancelled": true })) };
         app.recovery.clear();
         return Ok(open_reply(app.engine.state(), warnings));
@@ -1134,12 +1143,24 @@ async fn project_open(
     let Some(path) = path else { return Ok(json!({ "cancelled": true })) };
     let a = app.inner().clone();
     let p2 = path.clone();
+    let held = without_plugins.unwrap_or(false);
+    let shown = path.display().to_string();
     let warnings = tauri::async_runtime::spawn_blocking(move || {
-        a.drafts.switch(&a.engine, None, || a.engine.open_at_revision(&p2, Some(revision)).map_err(es))
+        a.drafts.switch(&a.engine, None, || {
+            // the hold is set as the old project goes, so its plugins never see it
+            a.plugins.hold(held);
+            let guard = a.open_guard.opening(&shown);
+            let res = a.engine.open_at_revision(&p2, Some(revision)).map_err(es);
+            a.open_guard.opened(guard, res.is_ok());
+            res
+        })
     })
     .await
     .map_err(es)??;
     let Some(warnings) = warnings else { return Ok(json!({ "cancelled": true })) };
+    if app.open_guard.is_crashed(&path.display().to_string()) {
+        app.open_guard.clear_crashed();
+    }
     app.recovery.clear();
     let mut s = app.settings.lock();
     s.remember(&path.display().to_string());
@@ -1282,10 +1303,15 @@ async fn recovery_list(app: St<'_>) -> R<Vec<recovery::Orphan>> {
 #[tauri::command]
 async fn recovery_restore(app: St<'_>, id: String) -> R<Value> {
     let a = app.inner().clone();
-    let warnings = tauri::async_runtime::spawn_blocking(move || a.drafts.switch(&a.engine, None, || a.recovery.restore(&a.engine, &id)))
-        .await
-        .map_err(es)??
-        .unwrap_or_default();
+    let warnings = tauri::async_runtime::spawn_blocking(move || {
+        a.drafts.switch(&a.engine, None, || {
+            a.plugins.hold(false);
+            a.recovery.restore(&a.engine, &id)
+        })
+    })
+    .await
+    .map_err(es)??
+    .unwrap_or_default();
     Ok(open_reply(app.engine.state(), warnings))
 }
 
@@ -1555,6 +1581,20 @@ async fn plugin_editor_show(handle: AppHandle, fx_id: u64, visible: bool, x: Opt
 
 /// The plugins that were loaded when the last session ended without exiting: the UI asks
 /// once at start, and offers to keep them out of future scans.
+/// The project Synkopa closed on while opening it last time (it was not reopened at start), if
+/// the user has not answered yet: the UI offers it back without its plugins.
+#[tauri::command]
+async fn opening_crash(app: St<'_>) -> R<Option<String>> {
+    Ok(app.open_guard.crashed())
+}
+
+/// The offer is answered or dismissed: not asked again this session.
+#[tauri::command]
+async fn opening_crash_dismiss(app: St<'_>) -> R<()> {
+    app.open_guard.clear_crashed();
+    Ok(())
+}
+
 #[tauri::command]
 async fn plugin_crash_suspects(app: St<'_>) -> R<Vec<plugins::CrashSuspect>> {
     Ok(app.plugins.crash_suspects())
@@ -1773,6 +1813,7 @@ fn shutdown(h: &AppHandle, app: &App) {
     app.recovery.close();
     // nothing is suspect when Synkopa left the front door
     app.plugins.clean_exit();
+    app.open_guard.clear();
 }
 
 /// Keeps `LC_NUMERIC` in the C locale. `gtk_init` runs `setlocale(LC_ALL, "")`,
@@ -1967,6 +2008,8 @@ pub fn run(project_arg: Option<&str>) {
             plugin_editor_show,
             plugin_typing_keys,
             plugin_crash_suspects,
+            opening_crash,
+            opening_crash_dismiss,
             plugin_block,
             plugin_load_anyway,
             plugin_params,
@@ -2009,7 +2052,11 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     let settings = settings::Settings::load();
     net::init(settings.ignore_cert_errors);
     // reopened on a thread of its own once the window exists (decoding its audio is slow)
-    let last_project = settings.last_project.as_ref().filter(|p| reopen_last && std::path::Path::new(p).is_file()).cloned();
+    // ... unless it closed Synkopa while it was opening last time: the UI offers it back then
+    // (`opening_crash`), without plugins
+    let open_guard = open_guard::OpenGuard::load();
+    let last_project =
+        settings.last_project.as_ref().filter(|p| reopen_last && std::path::Path::new(p).is_file() && !open_guard.is_crashed(p)).cloned();
     let engine = Engine::new(Project::empty(), plugins.factory());
     let startup_revision = engine.revision();
     let loading = boot.loading();
@@ -2085,6 +2132,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         samples: sample_index::Index::new(),
         templates: templates::Templates::new(wave_engine::engine::scratch_dir().parent().unwrap().join("Templates")),
         recovery: recovery::Recovery::start(recovery::default_dir()),
+        open_guard,
         boot: boot.clone(),
     });
     boot.mark("app state built");
@@ -2214,9 +2262,11 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         .spawn(move || {
             let _loading = loading; // released when this thread ends, however it ends
             if let Some(p) = last_project {
-                match a.engine.open_at_revision(std::path::Path::new(&p), Some(startup_revision)) {
-                    Ok(_) => {}
-                    Err(e) => log::warn!("could not reopen {p}: {e}"),
+                let guard = a.open_guard.opening(&p);
+                let res = a.engine.open_at_revision(std::path::Path::new(&p), Some(startup_revision));
+                a.open_guard.opened(guard, res.is_ok());
+                if let Err(e) = res {
+                    log::warn!("could not reopen {p}: {e}");
                 }
                 a.boot.mark("last project loaded");
             }

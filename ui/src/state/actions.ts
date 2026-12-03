@@ -270,7 +270,9 @@ export async function projectNew(demo = false): Promise<boolean> {
     return true;
   } catch (e) { say(t('d.act.newfail', { err: String(e) })); return false; }
 }
-export async function projectOpen(path?: string, draftId?: string) {
+/** `withoutPlugins`: the project's plugins stay unloaded, each slot offering Load anyway (a
+ *  project that closed Synkopa while it was opening). */
+export async function projectOpen(path?: string, draftId?: string, withoutPlugins = false) {
   if (path && samePath(path, S.path)) return;
   endWheelGestures();
   flushNotebook();
@@ -286,7 +288,7 @@ export async function projectOpen(path?: string, draftId?: string) {
     if (answer === 'save' && !(await projectSave(false))) return;
     if (answer === 'save' && S.dirty) { say(t('d.act.guard.busy.open')); return; }
     const approvedRevision = answer === 'save' ? projectRevision() : revision;
-    const r = await enqueue(() => be().projectOpen(path, approvedRevision, draftId));
+    const r = await enqueue(() => be().projectOpen(path, approvedRevision, draftId, withoutPlugins || undefined));
     if (r.cancelled) return;
     acceptReply(r.state); afterProjectLoad();
     const openedPath = S.path ?? t('d.ui.unnamed');

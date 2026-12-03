@@ -83,3 +83,41 @@ describe('Plugin crash suspects dialog', () => {
     expect(block).not.toHaveBeenCalled();
   });
 });
+
+describe('a project that closed Synkopa while it was opening', () => {
+  const SONG = 'C:/Music/Song.synkopa';
+  const offer = async () => {
+    vi.spyOn(mock, 'pluginCrashSuspects').mockResolvedValue([]);
+    vi.spyOn(mock, 'openingCrash').mockResolvedValue(SONG);
+    const dismiss = vi.spyOn(mock, 'openingCrashDismiss');
+    const opened = vi.spyOn(mock, 'projectOpen').mockResolvedValue({ cancelled: true } as never);
+    render(() => view.PluginCrash());
+    await vi.waitFor(() => { expect(btnOf(t('d.ocrash.safe'))).toBeTruthy(); }, { timeout: 5000, interval: 25 });
+    expect(dlg()!.textContent).toContain('Song');
+    return { dismiss, opened };
+  };
+
+  it('Open without plugins opens it with every plugin held, and answers the offer', async () => {
+    const { dismiss, opened } = await offer();
+    fireEvent.click(btnOf(t('d.ocrash.safe')));
+    await vi.waitFor(() => { expect(opened).toHaveBeenCalled(); }, { timeout: 5000, interval: 25 });
+    expect(opened.mock.calls[0][0]).toBe(SONG);
+    expect(opened.mock.calls[0][3]).toBe(true);
+    expect(dismiss).toHaveBeenCalled();
+    expect(dlg()).toBeNull();
+  });
+
+  it('Open with plugins opens it as usual; Not now opens nothing', async () => {
+    const { opened } = await offer();
+    fireEvent.click(btnOf(t('d.ocrash.normal')));
+    await vi.waitFor(() => { expect(opened).toHaveBeenCalled(); }, { timeout: 5000, interval: 25 });
+    expect(opened.mock.calls[0][3]).toBeFalsy();
+    cleanup(); vi.restoreAllMocks();
+    const again = await offer();
+    fireEvent.click(btnOf(t('d.ocrash.later')));
+    await settle();
+    expect(again.opened).not.toHaveBeenCalled();
+    expect(again.dismiss).toHaveBeenCalled();
+    expect(dlg()).toBeNull();
+  });
+});
