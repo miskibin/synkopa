@@ -13,6 +13,7 @@ mod chords_actions_tests;
 mod cli_shim;
 mod drafts;
 mod fx_chains;
+mod global_maps;
 mod headless;
 mod keys;
 mod library;
@@ -1615,6 +1616,34 @@ async fn set_program_volume(app: St<'_>, vol: f32, save: bool) -> R<f32> {
     Ok(vol)
 }
 
+/// The app-level global MIDI links (the mappings manager's Global list): CC bindings
+/// that survive opening another project. They live beside `settings.json`, not in the
+/// song.
+#[tauri::command]
+async fn global_midi_maps(app: St<'_>) -> R<Vec<wave_engine::model::MidiMap>> {
+    Ok(app.engine.global_cc_maps())
+}
+
+/// Replaces the app-level global MIDI links and persists them. The engine normalizes
+/// like `Project::migrate` and refuses the whole batch when a target cannot be global
+/// (only the master insert and the selected channel survive a project switch).
+#[tauri::command]
+async fn set_global_midi_maps(app: St<'_>, maps: Vec<wave_engine::model::MidiMap>) -> R<Vec<wave_engine::model::MidiMap>> {
+    let normalized = app.engine.set_global_cc_maps(maps)?;
+    let mut g = global_maps::GlobalMaps::load();
+    g.set(normalized.clone())?;
+    Ok(normalized)
+}
+
+/// The Channel Rack channel the UI selects: what the global links' selected-channel
+/// targets address right now. UI state, not project state — a change re-resolves those
+/// bindings on the audio thread.
+#[tauri::command]
+async fn set_selected_channel(app: St<'_>, id: Option<wave_engine::Id>) -> R<()> {
+    app.engine.set_selected_channel(id);
+    Ok(())
+}
+
 #[tauri::command]
 async fn update_set_auto(app: St<'_>, on: bool) -> R<()> {
     let mut s = app.settings.lock();
@@ -1866,6 +1895,9 @@ pub fn run(project_arg: Option<&str>) {
             midi_learn_listen,
             program_volume,
             set_program_volume,
+            global_midi_maps,
+            set_global_midi_maps,
+            set_selected_channel,
             library_list,
             library_install,
             keys_status,
@@ -2112,6 +2144,15 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     let a = app.clone();
     a.midi.set_fixed_velocity(a.settings.lock().midi_fixed_velocity);
     a.engine.set_program_volume(a.settings.lock().program_volume.unwrap_or(wave_engine::VOL_UNITY));
+    // reopen the global MIDI links (they survive projects). A target that cannot be
+    // global drops here, the way a hand-edited file's bad entries drop on project load.
+    {
+        let mut maps = global_maps::GlobalMaps::load().maps().to_vec();
+        maps.retain(|m| wave_engine::is_global_target(&m.target));
+        if let Err(e) = a.engine.set_global_cc_maps(maps) {
+            log::warn!("global MIDI links: {e}");
+        }
+    }
     std::thread::spawn(move || {
         let saved = a.settings.lock().midi_device.clone();
         if let Some(d) = saved {

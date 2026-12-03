@@ -11,14 +11,16 @@
 import { For, Show } from 'solid-js';
 import { createSignal, effect } from '../lib/reactive';
 import { t } from '../lib/i18n';
-import { targetLabel } from '../lib/automation';
+import { resolveSelTarget, targetLabel } from '../lib/automation';
 import { MAX_CC_SMOOTH_MS, type AutoTarget, type CcCurve, type Id, type MidiMap } from '../api/types';
 import { armBinding } from '../state/ccArm';
+import { enqueueGlobal, setGlobal } from '../state/ccLearn';
 import { commit, projectRevision, replacedAtOf } from '../state/edit';
 import { clearLocate, locateReq, pulseLocate } from '../state/locate';
 import { openLocateSurface } from '../state/locateSurface';
 import { findFx, S } from '../state/store';
-import { U, openMenu, setU, type MenuItem } from '../state/ui';
+import { be } from '../api/backend';
+import { U, openMenu, say as U_setSay, setU, type MenuItem } from '../state/ui';
 import { NumField } from '../ui/Knob';
 import { ChannelIcon } from '../ui/ChannelIcon';
 import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
@@ -90,50 +92,66 @@ function remove(m: MidiMap, label: string) {
   });
 }
 
-const setRange = (m: MidiMap, which: 'min' | 'max', v: number) => {
+/** The row's scope decides where its edit lands: the project's list (an op, one undo step)
+ *  or the app-level global one (the backend, no undo). */
+type Scope = 'project' | 'global';
+const put = (m: MidiMap, f: (x: MidiMap) => MidiMap, label: string, scope: Scope) =>
+  scope === 'global' ? replaceGlobal(m.id, f, label) : replace(m.id, f, label);
+
+const setRange = (m: MidiMap, which: 'min' | 'max', v: number, scope: Scope) => {
   const cc = Math.max(0, Math.min(127, Math.round(v)));
   // the no-op check runs against the value the queued edits left (`replace` drops an unchanged
   // map), not the store's: typing the old value back over a still-queued edit must land
-  replace(m.id, x => ({ ...x, [which]: cc / 127 }), t('a.au.ccRange', { label: labelOf(m) }));
+  put(m, x => ({ ...x, [which]: cc / 127 }), t('a.au.ccRange', { label: labelOf(m) }), scope);
 };
 
 /** The wheel's step, queued as a DELTA against whatever the value is when the edit's turn
  *  comes: while an earlier commit is still in flight, each further event must add on top of
  *  it (three notches = three steps), not propose the same absolute twice. */
-const wheelRange = (m: MidiMap, which: 'min' | 'max', v: number) => {
+const wheelRange = (m: MidiMap, which: 'min' | 'max', v: number, scope: Scope) => {
   const delta = Math.max(0, Math.min(127, Math.round(v))) - Math.round(m[which] * 127);
   if (!delta) return;
-  replace(m.id, x => {
+  put(m, x => {
     const cc = Math.max(0, Math.min(127, Math.round(x[which] * 127) + delta));
     return { ...x, [which]: cc / 127 };
-  }, t('a.au.ccRange', { label: labelOf(m) }));
+  }, t('a.au.ccRange', { label: labelOf(m) }), scope);
 };
 
-const invert = (m: MidiMap) => {
+const invert = (m: MidiMap, scope: Scope) => {
   if (Math.round(m.min * 127) === Math.round(m.max * 127)) return;
-  replace(m.id, x => ({ ...x, min: x.max, max: x.min }), t('a.au.ccRange', { label: labelOf(m) }));
+  put(m, x => ({ ...x, min: x.max, max: x.min }), t('a.au.ccRange', { label: labelOf(m) }), scope);
 };
 
-const setOn = (m: MidiMap, on: boolean) => {
-  replace(m.id, x => ({ ...x, enabled: on }), t(on ? 'a.au.ccOn' : 'a.au.ccOff', { label: labelOf(m) }));
+const setOn = (m: MidiMap, on: boolean, scope: Scope) => {
+  put(m, x => ({ ...x, enabled: on }), t(on ? 'a.au.ccOn' : 'a.au.ccOff', { label: labelOf(m) }), scope);
 };
 
 const curveOf = (m: MidiMap): CcCurve => m.curve ?? 'linear';
 
-const setCurve = (m: MidiMap, curve: CcCurve) => {
+const setCurve = (m: MidiMap, curve: CcCurve, scope: Scope) => {
   if (curveOf(m) === curve) return;
-  replace(m.id, x => ({ ...x, curve }), t('a.au.ccCurve', { label: labelOf(m) }));
+  put(m, x => ({ ...x, curve }), t('a.au.ccCurve', { label: labelOf(m) }), scope);
 };
 
-const setSmooth = (m: MidiMap, ms: number) => {
+const setSmooth = (m: MidiMap, ms: number, scope: Scope) => {
   const v = Math.max(0, Math.min(Math.round(ms), MAX_CC_SMOOTH_MS));
   if ((m.timeMs ?? 0) === v) return;
-  replace(m.id, x => ({ ...x, timeMs: v }), t('a.au.ccSmooth', { label: labelOf(m) }));
+  put(m, x => ({ ...x, timeMs: v }), t('a.au.ccSmooth', { label: labelOf(m) }), scope);
 };
 
 function labelOf(m: MidiMap): string {
   return targetLabel(S.project, S.catalog, m.target);
 }
+
+/** The selected channel a global link's sel target names right now (`null`: dormant —
+ *  the locate then says nothing rings, the rack is the closest surface). */
+function locateTargetOf(target: AutoTarget): AutoTarget {
+  return resolveSelTarget(S.project, target, U.selCh) ?? target;
+}
+
+/** True while the project holds an enabled binding on this CC: it wins, the global twin
+ *  waits (FL's shadow rule — removing the project link restores the global one). */
+const shadowed = (m: MidiMap) => (S.project.ccMaps ?? []).some(x => x.enabled && x.cc === m.cc);
 
 /** The row's Locate: put the control's window on the screen when one owns it, then pulse
  *  the control itself. A surface mounted after the pulse still sees it, so opening and
@@ -142,6 +160,7 @@ function locateRow(target: AutoTarget): void {
   openLocateSurface({ ...target });
   pulseLocate({ ...target });
 }
+
 
 // ---- the keyboard edit's focus chase (see the effect in the component) ----
 const chase = { cc: 0, which: 'min' as 'min' | 'max', gen: -1 };
@@ -155,6 +174,43 @@ function chaseFocusNow(): void {
     const field = row?.querySelectorAll('.numf')[chase.which === 'min' ? 0 : 1] as HTMLElement | undefined;
     if (field) { field.focus(); chase.gen = -1; } // done: no further revision re-chases
   }, 0);
+}
+
+/** Replaces one GLOBAL map wholesale on the backend (no undo, no revision guard: the list
+ *  is app state and survives project switches by design). The same chain serializes it with
+ *  the project edits, so an edit always reads the list its predecessor left. */
+function replaceGlobal(id: Id, f: (m: MidiMap) => MidiMap, label: string) {
+  void enqueueGlobal(async () => {
+    const maps = (S.globalMaps ?? []).map(m => ({ ...m, target: { ...m.target } }));
+    const at = maps.findIndex(m => m.id === id);
+    if (at < 0) return;
+    const next = f(maps[at]);
+    if (
+      next.min === maps[at].min && next.max === maps[at].max && next.enabled === maps[at].enabled &&
+      (next.curve ?? 'linear') === (maps[at].curve ?? 'linear') && (next.timeMs ?? 0) === (maps[at].timeMs ?? 0)
+    ) return;
+    maps[at] = next;
+    try {
+      const out = await be().setGlobalMidiMaps(maps);
+      setGlobal(out);
+      if (next.enabled) armBinding(next, S.revision); // off parks it — nothing to arm
+    } catch (e) {
+      U_setSay(String(e).replace(/^Error:\s*/, ''));
+    }
+  });
+}
+
+/** Removes a GLOBAL map on the backend, mirroring the project remove. */
+function removeGlobal(m: MidiMap, label: string) {
+  void enqueueGlobal(async () => {
+    const maps = (S.globalMaps ?? []).map(x => ({ ...x, target: { ...x.target } })).filter(x => x.id !== m.id);
+    try {
+      const out = await be().setGlobalMidiMaps(maps);
+      setGlobal(out);
+    } catch (e) {
+      U_setSay(String(e).replace(/^Error:\s*/, ''));
+    }
+  });
 }
 
 // ---- the row's parts ----
@@ -186,14 +242,14 @@ const CURVES: { k: CcCurve; label: () => string; tip: () => string }[] = [
 /** The row's formula button: the current curve's glyph; the menu holds the eight presets
  *  (FL's mapping-formula menu) and, under a section of their own, the smoothing time
  *  (FL's Time field) as a type-in. */
-function CurveBtn(props: { m: MidiMap }) {
+function CurveBtn(props: { m: MidiMap; scope: Scope }) {
   const open = (e: MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const items: MenuItem[] = [
       { t: 'title', label: t('d.mm.curve') },
       ...CURVES.map(c => ({
         t: 'item' as const, label: c.label(), title: c.tip(), checked: curveOf(props.m) === c.k,
-        act: () => setCurve(props.m, c.k),
+        act: () => setCurve(props.m, c.k, props.scope),
       })),
       { t: 'sec', label: t('d.mm.smooth') },
       { t: 'rename', value: String(props.m.timeMs ?? 0), done: v => {
@@ -203,7 +259,7 @@ function CurveBtn(props: { m: MidiMap }) {
         if (!/^\d{1,4}$/.test(s)) return;
         const ms = Number(s);
         if (ms > MAX_CC_SMOOTH_MS) return;
-        setSmooth(props.m, ms);
+        setSmooth(props.m, ms, props.scope);
       } },
     ];
     openMenu(r.left, r.bottom + 4, items, 420);
@@ -229,6 +285,9 @@ function Glyph(props: { target: AutoTarget }) {
     const fx = findFx(t.fxId);
     return fx ? <DeviceIcon d={fxDevice(fx.f)} size={15} /> : <Icon d={ICONS.vst} />;
   }
+  // the selected-channel targets follow whatever the rack selects: a generic glyph, not a
+  // channel icon that would go stale with the selection
+  if (t.kind === 'selChanVol' || t.kind === 'selChanPan') return <Icon d={t.kind === 'selChanPan' ? PAN : VOL} />;
   const chanId = 'chanId' in t ? t.chanId : t.id;
   const ch = t.kind === 'chanVol' || t.kind === 'chanPan' || t.kind === 'synth' || t.kind === 'keys' || t.kind === 'musicBox' || t.kind === 'pluginInst'
     ? S.project.channels?.find(c => c.id === chanId) : undefined;
@@ -241,7 +300,7 @@ function Glyph(props: { target: AutoTarget }) {
  *  An inverted map renders with sorted handles — each end edits the map's field that end
  *  stands for, so the slider never silently un-inverts a row. Handles are keyboard-operable
  *  (arrows, Shift = a fifth) like the numbers next to them. */
-function RangeSlider(props: { m: MidiMap }) {
+function RangeSlider(props: { m: MidiMap; scope: Scope }) {
   const inverted = () => props.m.min > props.m.max;
   const [at, setAt] = createSignal<[number, number] | null>(null); // the live pair while an end drags
   let trackEl!: HTMLDivElement;
@@ -260,9 +319,9 @@ function RangeSlider(props: { m: MidiMap }) {
     setAt(null);
     if (!next) return;
     // each end keeps the field it stands for: an inverted map stays inverted
-    replace(props.m.id, x => (x.min > x.max
+    put(props.m, x => (x.min > x.max
       ? { ...x, min: next[1] / 127, max: next[0] / 127 }
-      : { ...x, min: next[0] / 127, max: next[1] / 127 }), t('a.au.ccRange', { label: labelOf(props.m) }));
+      : { ...x, min: next[0] / 127, max: next[1] / 127 }), t('a.au.ccRange', { label: labelOf(props.m) }), props.scope);
   };
   const start = (end: 'lo' | 'hi') => (e: PointerEvent) => {
     if (e.button !== 0) return; // only the primary button drags (a right-click is not an edit)
@@ -284,10 +343,10 @@ function RangeSlider(props: { m: MidiMap }) {
    *  accumulate instead of repeating the same absolute. */
   const nudge = (end: 'lo' | 'hi', d: number) => {
     const which = whichOf(end);
-    replace(props.m.id, x => {
+    put(props.m, x => {
       const cc = Math.max(0, Math.min(127, Math.round(x[which] * 127) + d));
       return { ...x, [which]: cc / 127 };
-    }, t('a.au.ccRange', { label: labelOf(props.m) }));
+    }, t('a.au.ccRange', { label: labelOf(props.m) }), props.scope);
   };
   const handle = (end: 'lo' | 'hi') => {
     const cc = live()[end === 'lo' ? 0 : 1];
@@ -318,8 +377,62 @@ function RangeSlider(props: { m: MidiMap }) {
   );
 }
 
+const ccField = (m: MidiMap, which: 'min' | 'max', scope: Scope) => {
+  const [pending, setPending] = createSignal<number | null>(null);
+  return (
+  <NumField label={t(which === 'min' ? 'd.mm.min' : 'd.mm.max')} width={30} title={t('d.mm.rangeTip')}
+    value={() => pending() ?? Math.round(m[which] * 127)}
+    text={v => String(Math.round(v))}
+    parse={s => { const t = s.trim(); return /^\d{1,3}$/.test(t) && Number(t) <= 127 ? Number(t) : null; }}
+    drag={(v, d) => Math.max(0, Math.min(127, Math.round(v + d / 2)))}
+    apply={(v, mode) => {
+      const cc = Math.max(0, Math.min(127, Math.round(v)));
+      if (mode === 'begin' || mode === 'move') { setPending(cc); return; }
+      setPending(null);
+      if (mode === 'wheel') { wheelRange(m, which, cc, scope); return; }
+      setRange(m, which, cc, scope);
+    }}
+    onKeyboardEnd={() => {
+      chase.cc = m.cc;
+      chase.which = which;
+      chase.gen = ++chaseGen;
+      chaseFocusNow();
+    }} />
+  );
+};
+
+/** One row, either scope: the switch, the CC, the glyph, the target's name, the travel as
+ *  two quiet numbers over the dual-handle slider, the formula, locate, invert and remove.
+ *  A global row can wear the shadowed mark: the project binds its CC right now, so the
+ *  project's link wins and this one waits (FL's rule — removing the project link restores it). */
+function row(m: MidiMap, scope: Scope) {
+  const label = () => labelOf(m);
+  return (
+    <div class={['mm-row', { off: !m.enabled }]} data-mm-row data-mm-cc={m.cc} data-mm-scope={scope}>
+      <button class={['mm-switch', { on: m.enabled }]} role="switch" aria-checked={m.enabled ? 'true' : 'false'}
+        aria-label={m.enabled ? t('d.mm.on') : t('d.mm.off')} title={t('d.mm.onTip')}
+        onClick={() => setOn(m, !m.enabled, scope)}><span class="mm-knob" /></button>
+      <span class="mm-cc" title={t('d.mm.ccTip')}>CC {m.cc}</span>
+      <span class="mm-ico"><Glyph target={m.target} /></span>
+      <span class={['mm-name', 'ell']} title={shadowed(m) ? t('d.mm.shadowed') : label()}>
+        {shadowed(m) ? <span class="mm-shad" title={t('d.mm.shadowed')}>{t('d.mm.shadowedShort')}</span> : null}
+        {label()}
+      </span>
+      <span class="mm-range">{ccField(m, 'min', scope)}<span class="mm-dots">–</span>{ccField(m, 'max', scope)}</span>
+      <RangeSlider m={m} scope={scope} />
+      <CurveBtn m={m} scope={scope} />
+      <button class="mm-btn" data-mm-locate title={t('d.mm.locateTip')} aria-label={t('d.mm.locateTip')}
+        onClick={() => locateRow(locateTargetOf(m.target))}>◎</button>
+      <button class="mm-btn" title={t('d.mm.invertTip')} aria-label={t('d.mm.invertTip')} onClick={() => invert(m, scope)}>⇄</button>
+      <button class="mm-btn mm-del" title={t('d.mm.removeTip')} aria-label={t('d.mm.removeTip')}
+        onClick={() => (scope === 'global' ? removeGlobal(m, label()) : remove(m, label()))}>×</button>
+    </div>
+  );
+}
+
 export function MidiMapsDialog() {
   const maps = () => [...(S.project.ccMaps ?? [])].sort((a, b) => a.cc - b.cc);
+  const globals = () => [...(S.globalMaps ?? [])].sort((a, b) => a.cc - b.cc);
   // the pulse dies with the dialog, by any close route (Esc, ×, the overlay, Ctrl+Alt+M from
   // the app's chain) — a pulse outliving it would keep ringing a control with no list behind it
   effect(() => { if (!U.midiMaps) clearLocate(); });
@@ -332,29 +445,6 @@ export function MidiMapsDialog() {
     if (chase.gen > 0) chaseFocusNow();
     return rev;
   });
-  const ccField = (m: MidiMap, which: 'min' | 'max') => {
-    const [pending, setPending] = createSignal<number | null>(null);
-    return (
-    <NumField label={t(which === 'min' ? 'd.mm.min' : 'd.mm.max')} width={30} title={t('d.mm.rangeTip')}
-      value={() => pending() ?? Math.round(m[which] * 127)}
-      text={v => String(Math.round(v))}
-      parse={s => { const t = s.trim(); return /^\d{1,3}$/.test(t) && Number(t) <= 127 ? Number(t) : null; }}
-      drag={(v, d) => Math.max(0, Math.min(127, Math.round(v + d / 2)))}
-      apply={(v, mode) => {
-        const cc = Math.max(0, Math.min(127, Math.round(v)));
-        if (mode === 'begin' || mode === 'move') { setPending(cc); return; }
-        setPending(null);
-        if (mode === 'wheel') { wheelRange(m, which, cc); return; }
-        setRange(m, which, cc);
-      }}
-      onKeyboardEnd={() => {
-        chase.cc = m.cc;
-        chase.which = which;
-        chase.gen = ++chaseGen;
-        chaseFocusNow();
-      }} />
-    );
-  };
   return (
     <Show when={U.midiMaps}>
       <DialogBoundary name={t('d.mm.title')} close={close}>
@@ -370,7 +460,7 @@ export function MidiMapsDialog() {
               </div>
               <button class="stems-x" onClick={close} title={t('d.mm.close')} aria-label={t('d.mm.close')}>×</button>
             </div>
-            <Show when={maps().length} fallback={
+            <Show when={maps().length || globals().length} fallback={
               <div class="mm-empty" data-mm-empty>{t('d.mm.empty')}</div>
             }>
               <div class="mm-list" data-mm-list>
@@ -386,31 +476,15 @@ export function MidiMapsDialog() {
                   <span class="mm-btn" />
                   <span class="mm-btn" />
                 </div>
-                <For each={maps()}>{m => {
-                  const label = () => labelOf(m);
-                  return (
-                    <div class={['mm-row', { off: !m.enabled }]} data-mm-row data-mm-cc={m.cc}>
-                      <button class={['mm-switch', { on: m.enabled }]} role="switch" aria-checked={m.enabled ? 'true' : 'false'}
-                        aria-label={m.enabled ? t('d.mm.on') : t('d.mm.off')} title={t('d.mm.onTip')}
-                        onClick={() => setOn(m, !m.enabled)}><span class="mm-knob" /></button>
-                      <span class="mm-cc" title={t('d.mm.ccTip')}>CC {m.cc}</span>
-                      <span class="mm-ico"><Glyph target={m.target} /></span>
-                      <span class="mm-name ell" title={label()}>{label()}</span>
-                      <span class="mm-range">{ccField(m, 'min')}<span class="mm-dots">–</span>{ccField(m, 'max')}</span>
-                      <RangeSlider m={m} />
-                      <CurveBtn m={m} />
-                      <button class="mm-btn" data-mm-locate title={t('d.mm.locateTip')} aria-label={t('d.mm.locateTip')}
-                        onClick={() => locateRow(m.target)}>◎</button>
-                      <button class="mm-btn" title={t('d.mm.invertTip')} aria-label={t('d.mm.invertTip')} onClick={() => invert(m)}>⇄</button>
-                      <button class="mm-btn mm-del" title={t('d.mm.removeTip')} aria-label={t('d.mm.removeTip')}
-                        onClick={() => remove(m, label())}>×</button>
-                    </div>
-                  );
-                }}</For>
+                <For each={maps()}>{m => row(m, 'project')}</For>
+                <Show when={globals().length}>
+                  <div class="mm-glob-hd" title={t('d.mm.globalTip')}>{t('d.mm.globalHd')}</div>
+                  <For each={globals()}>{m => row(m, 'global')}</For>
+                </Show>
               </div>
             </Show>
             <div class="mm-foot">
-              <span class="mm-count" title={t('d.mm.countTip')}>{maps().length}</span>
+              <span class="mm-count" title={t('d.mm.countTip')}>{maps().length + globals().length}</span>
               <button class="mm-done" onClick={close}>{t('d.mm.done')}</button>
             </div>
           </div>

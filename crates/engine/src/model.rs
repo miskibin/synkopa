@@ -1780,6 +1780,52 @@ pub enum AutoTarget {
     ClipPan {
         id: Id,
     },
+    /// Global-scope bindings only ([`is_global_target`]): the Channel Rack channel the UI
+    /// currently selects. The binding follows the selection — with none, or a selected
+    /// channel that no longer exists, it stays dormant. A project's own maps may not use
+    /// it (the op refuses; [`Project::migrate`] drops it from a file).
+    SelChanVol,
+    /// Global-scope bindings only: the selected channel's pan, as [`AutoTarget::SelChanVol`].
+    SelChanPan,
+}
+
+/// Whether `target` may address a GLOBAL binding (the app-level maps that survive
+/// projects): only what means the same thing in every project — the master mixer insert
+/// (`inserts[0]`, always id 0) and the selected-channel targets. Everything else names a
+/// project-scoped thing (a channel, an effect instance, a clip) whose id the next project
+/// gives to something else.
+pub fn is_global_target(t: &AutoTarget) -> bool {
+    match t {
+        AutoTarget::InsertVol { id } | AutoTarget::InsertPan { id } | AutoTarget::InsertWidth { id } | AutoTarget::InsertEq { id, .. } => {
+            *id == 0
+        }
+        AutoTarget::SelChanVol | AutoTarget::SelChanPan => true,
+        _ => false,
+    }
+}
+
+/// Normalizes a list of CC maps with [`Project::migrate`]'s laws: an out-of-range or
+/// reserved CC drops, non-finite endpoints read as the default full range, endpoints
+/// clamp to 0..1 (min > max stays — the inverted map), the smoothing time caps, one map
+/// per CC (a repeat replaces — the learn flow moves a binding), the list caps. The
+/// global maps use the same rules; the project's op path refuses bad input outright
+/// instead of dropping it, so a learn's whole batch fails loudly.
+pub fn normalize_cc_maps(maps: Vec<MidiMap>) -> Vec<MidiMap> {
+    let mut out: Vec<MidiMap> = vec![];
+    for m in maps {
+        if m.cc > 127 || RESERVED_CCS.contains(&m.cc) {
+            continue;
+        }
+        let a = if m.min.is_finite() { m.min } else { 0.0 };
+        let b = if m.max.is_finite() { m.max } else { 1.0 };
+        let m = MidiMap { min: a.clamp(0.0, 1.0), max: b.clamp(0.0, 1.0), time_ms: m.time_ms.min(MAX_CC_SMOOTH_MS), ..m };
+        match out.iter_mut().find(|x| x.cc == m.cc) {
+            Some(x) => *x = m,
+            None => out.push(m),
+        }
+    }
+    out.truncate(MAX_CC_MAPS);
+    out
 }
 
 /// At most this many MIDI CC maps per project (one per CC number).
@@ -2681,28 +2727,14 @@ impl Project {
         // ranges clamped into the normalized envelope domain (non-finite reads as the
         // default full range — clamp passes NaN through) and out-of-range CC numbers
         // dropped (a file is data: nothing here can refuse)
-        let mut cc_maps: Vec<MidiMap> = vec![];
-        for m in std::mem::take(&mut self.cc_maps) {
-            // the op path refuses these outright; a hand-edited file's entry is dropped so
-            // a later learn (whose whole list must pass the op) is not poisoned by it
-            if m.cc > 127 || RESERVED_CCS.contains(&m.cc) {
-                continue;
-            }
-            let a = if m.min.is_finite() { m.min } else { 0.0 };
-            let b = if m.max.is_finite() { m.max } else { 1.0 };
-            // min > max stays: an inverted map (the mappings manager's swap). Files written
-            // before inverted ranges existed hold none — the op swapped on write back then.
-            // The smoothing time clamps like the op's: a hand-edited 4_294_967_295 ms would
-            // otherwise glide for weeks and read as a dead binding.
-            let time_ms = m.time_ms.min(MAX_CC_SMOOTH_MS);
-            let m = MidiMap { min: a.clamp(0.0, 1.0), max: b.clamp(0.0, 1.0), time_ms, ..m };
-            match cc_maps.iter_mut().find(|x| x.cc == m.cc) {
-                Some(x) => *x = m,
-                None => cc_maps.push(m),
-            }
-        }
-        cc_maps.truncate(MAX_CC_MAPS);
-        self.cc_maps = cc_maps;
+        // A global-only target (the selected channel) cannot address a project's binding:
+        // the op refuses it, so a hand-edited file's entry drops here — a later learn
+        // (whose whole list must pass the op) is not poisoned by it.
+        let incoming: Vec<MidiMap> = std::mem::take(&mut self.cc_maps)
+            .into_iter()
+            .filter(|m| !matches!(m.target, AutoTarget::SelChanVol | AutoTarget::SelChanPan))
+            .collect();
+        self.cc_maps = normalize_cc_maps(incoming);
         self.version = self.version.max(PROJECT_VERSION);
         // ids the file used must stay taken (the CC maps' ids too: a retained binding's
         // id must not be handed out again)

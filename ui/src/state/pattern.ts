@@ -283,6 +283,9 @@ export function selectChannel(id: Id) {
   if (U.chSel.length) setU('chSel', []);
   if (U.selCh === id) return;
   setU('selCh', id);
+  // the global MIDI links' selected-channel targets follow the selection: the boot-time
+  // watcher on U.selCh (App onMount) tells the engine — other writers of selCh (project
+  // restore, channel removal, multi-select bookkeeping) reach it the same way
   const ins = chanById(id)?.insert, m = ins ? S.project.inserts.find(x => x.id === ins) : undefined;
   if (m && U.mixSel !== m.id) setU({ mixSel: m.id, fxSel: m.fx[0]?.id ?? null });
 }

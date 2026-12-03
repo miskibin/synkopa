@@ -12,7 +12,7 @@ import { fmtPos } from '../lib/format';
 import { newClip } from '../lib/clipOps';
 import { addFrameTask } from '../ui/frameLoop';
 import { commit, enqueue, Gesture, wheelEdit } from './edit';
-import { armCcLearn, ccMapOf, removeCcMap } from './ccLearn';
+import { armCcLearn, ccMapOf, ccMapOfGlobal, globalLearnTarget, removeCcMap, removeCcMapGlobal } from './ccLearn';
 import { be } from '../api/backend';
 import { allocId, rawOf, S } from './store';
 import { curBeat } from './telemetry';
@@ -115,6 +115,8 @@ export function paramMenu(x: number, y: number, target: AutoTarget, reset: (() =
   };
   const ovr = overriddenIds(target);
   const map = ccMapOf(target);
+  const gtarget = globalLearnTarget(target);
+  const gmap = gtarget ? ccMapOfGlobal(target) : undefined;
   const clipTarget = target.kind === 'clipGain' || target.kind === 'clipPan';
   openMenu(x, y, [
     { t: 'title', label },
@@ -126,9 +128,16 @@ export function paramMenu(x: number, y: number, target: AutoTarget, reset: (() =
     // an audio clip's gain or pan: the knob edits every clip of the sample, a binding would
     // drive one clip (a binding a file already holds can still be removed)
     ...(clipTarget ? [] : [{ t: 'item' as const, label: tl('a.au.learnCc'), title: tl('a.au.learnCcTip'), act: () => armCcLearn(target, label, isPluginTarget(target) ? opts?.current : undefined) }]),
+    // the global twin (FL's "Override global link", said plainly): only where the target
+    // means the same thing in every project — the master insert, or the selected channel
+    ...(clipTarget || !gtarget || gmap ? [] : [{ t: 'item' as const, label: tl('a.au.learnCcGlobal'), title: tl('a.au.learnCcGlobalTip'), act: () => armCcLearn(gtarget, label, undefined, 'global') }]),
     ...(map ? [
       { t: 'sec' as const, label: tl('a.au.ccTag', { cc: map.cc }) },
       { t: 'item' as const, label: tl('a.au.ccRemove'), act: () => removeCcMap(target, label) },
+    ] : []),
+    ...(gmap ? [
+      { t: 'sec' as const, label: tl('a.au.ccTagGlobal', { cc: gmap.cc }) },
+      { t: 'item' as const, label: tl('a.au.ccRemoveGlobal'), act: () => gtarget && removeCcMapGlobal(gtarget, label) },
     ] : []),
     { t: 'sep' },
     { t: 'item', label: tl('a.au.typeIn'), disabled: !canType || auto, title: auto ? tl('a.au.typeAuto') : !canType ? tl('a.au.typePlugin') : '', act: typeIn },

@@ -391,11 +391,18 @@ pub(crate) struct CcAnchor {
 }
 
 impl CcAnchor {
-    /// True while `cc` still carries the enabled binding this anchor was armed for.
-    fn still_bound(&self, p: &Project, cc: u8) -> bool {
-        p.cc_maps
+    /// True while `cc` still carries the enabled binding this anchor was armed for — the
+    /// binding that drives now: a project's map shadows the app-level global one on the
+    /// same CC, so only the winner counts (an anchor whose binding is shadowed must not
+    /// arm the binding that replaced it).
+    fn still_bound(&self, c: &Core, cc: u8) -> bool {
+        let active = c
+            .project
+            .cc_maps
             .iter()
-            .any(|m| m.enabled && m.cc == cc && m.id == self.id && m.target == self.target && m.min == self.min && m.max == self.max)
+            .find(|m| m.enabled && m.cc == cc)
+            .or_else(|| c.global_cc_maps.iter().find(|m| m.enabled && m.cc == cc));
+        active.is_some_and(|m| m.id == self.id && m.target == self.target && m.min == self.min && m.max == self.max)
     }
 }
 
@@ -442,6 +449,16 @@ pub(crate) struct Core {
     /// The targets of the enabled bindings when the audio thread was last synced: one that
     /// loses its binding is sent its project value again (the controller wrote it live).
     cc_bound: Vec<AutoTarget>,
+    /// App-level CC bindings that survive projects (`global-midi-maps.json`, see the app
+    /// crate): merged into the timeline under the project's own maps — a CC the project
+    /// binds shadows its global twin until the project link is gone. Not part of the
+    /// project: no undo step, no save with the song, nothing for an offline render — like
+    /// `program_volume`. Targets are restricted to what means the same thing in every
+    /// project (`model::is_global_target`): the master insert and the selected channel.
+    global_cc_maps: Vec<MidiMap>,
+    /// The Channel Rack channel the UI selects: what the global maps' `SelChan*` targets
+    /// address right now. UI state, not project state.
+    selected_channel: Option<Id>,
     transport: TransportDto,
     /// Effect ids the audio thread currently holds a processor for, with their kind: a kind
     /// change under the same id is a different effect, and its processor must be rebuilt.
@@ -628,6 +645,8 @@ impl Engine {
                 cc_resets: 0,
                 cc_burst: None,
                 cc_bound: vec![],
+                global_cc_maps: vec![],
+                selected_channel: None,
                 transport: TransportDto {
                     playing: false,
                     rec: false,
@@ -809,7 +828,7 @@ impl Engine {
         // binding it was armed for; one whose CC was re-learned meanwhile is dropped
         for cc in 0..c.cc_anchors.len() {
             if let Some(a) = c.cc_anchors[cc].clone() {
-                if a.still_bound(&c.project, cc as u8) {
+                if a.still_bound(&c, cc as u8) {
                     send(&mut c, Cmd::CcArm { cc: cc as u8, anchor: a.value });
                 } else {
                     c.cc_anchors[cc] = None;
@@ -836,6 +855,53 @@ impl Engine {
         let g = fader_gain(if vol.is_finite() { vol.clamp(0.0, 1.0) } else { VOL_UNITY }) / fader_gain(VOL_UNITY);
         self.program_gain.store(g.to_bits(), Relaxed);
         self.shared().set_program_gain(g);
+    }
+
+    /// The app-level global CC bindings (a copy: the caller may persist them to
+    /// `global-midi-maps.json`).
+    pub fn global_cc_maps(&self) -> Vec<MidiMap> {
+        self.core.lock().global_cc_maps.clone()
+    }
+
+    /// Replaces the app-level global CC bindings (the mappings manager's Global list).
+    /// Normalizes like [`crate::model::normalize_cc_maps`] and refuses the whole batch
+    /// when a target is not one a global link may address ([`crate::model::is_global_target`])
+    /// — like the ops, an error leaves the engine exactly as it was. Nothing is persisted
+    /// here: the caller (the app layer) owns the file. Returns the normalized list.
+    pub fn set_global_cc_maps(&self, maps: Vec<MidiMap>) -> Result<Vec<MidiMap>, String> {
+        if let Some(m) = maps.iter().find(|m| !crate::model::is_global_target(&m.target)) {
+            return Err(format!(
+                "cc {}: this target cannot be a global link — only the master insert and the selected channel survive a project switch",
+                m.cc
+            ));
+        }
+        let maps = crate::model::normalize_cc_maps(maps);
+        let mut c = self.core.lock();
+        // a controller value that landed just before the swap belongs to the OUTGOING
+        // binding: commit it first, or unlinking drops the write the controller already made
+        // (the landed word names the map id, and that map is gone after the swap)
+        let _ = self.commit_cc(&mut c);
+        c.global_cc_maps = maps.clone();
+        self.sync(&mut c, Dirty { timeline: true, ..Default::default() });
+        self.changed(c);
+        Ok(maps)
+    }
+
+    /// The Channel Rack channel the UI selects: what the global maps' selected-channel
+    /// targets address. A change re-resolves those bindings (timeline rebuild) and re-syncs
+    /// the manual values, so the pickup follows the newly selected channel.
+    pub fn set_selected_channel(&self, id: Option<Id>) {
+        let mut c = self.core.lock();
+        if c.selected_channel == id {
+            return;
+        }
+        // a landed value waiting in the publish ring was captured under the OLD selection
+        // (the word carries the value, not the target): commit it against that channel
+        // before the swap, or the write lands on the newly selected one
+        let _ = self.commit_cc(&mut c);
+        c.selected_channel = id;
+        self.sync(&mut c, Dirty { timeline: true, ..Default::default() });
+        self.changed(c);
     }
 
     pub fn shared(&self) -> Arc<Shared> {

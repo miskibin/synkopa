@@ -44,7 +44,7 @@ impl Engine {
             // hand it to whatever rides the CC then
             for cc in 0..c.cc_anchors.len() {
                 if let Some(a) = c.cc_anchors[cc].clone() {
-                    if !a.still_bound(&c.project, cc as u8) {
+                    if !a.still_bound(c, cc as u8) {
                         c.cc_anchors[cc] = None;
                     }
                 }
@@ -109,7 +109,7 @@ impl Engine {
         }
         // A mixer rebuild can shift insert indices without changing the song timeline.
         // Refresh MIDI addresses with that graph before a held controller writes again.
-        if d.timeline || (d.mixer && !defer && !c.project.cc_maps.is_empty()) {
+        if d.timeline || (d.mixer && !defer && (!c.project.cc_maps.is_empty() || !c.global_cc_maps.is_empty())) {
             let gesture_open = c.gesture.is_some();
             let audition = live_audition(c);
             let Core { project, sources, keys, auto_overrides, .. } = c;
@@ -118,8 +118,11 @@ impl Engine {
             takes.extend(sample_audio(sources, &project.channels));
             let bpm = project.bpm;
             let stretched = sampler_stretches(sources, &project.channels, bpm, stale);
+            let active_maps = super::midi_cc::active_cc_maps(project, &c.global_cc_maps);
             let mut tl = build_timeline(
                 project,
+                &active_maps,
+                c.selected_channel,
                 &mut |clip| sources.clip_play(clip, stale, bpm),
                 &takes,
                 &audition,
@@ -836,8 +839,11 @@ pub(crate) fn mark_swaps(tl: &mut Timeline, p: &Project, sent: &mut HashMap<Id, 
 /// What the live timeline played for an audio clip: its audio, read rate and source id.
 pub(crate) type SentClipAudio = (Arc<Audio>, f64, Id, bool, bool);
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn build_timeline(
     p: &Project,
+    cc_maps: &[MidiMap],
+    selected: Option<Id>,
     audio: &mut ClipAudioFn<'_>,
     takes: &HashMap<Id, Arc<Audio>>,
     audition: &HashMap<Id, Id>,
@@ -931,19 +937,21 @@ pub(crate) fn build_timeline(
     }
     // Keep an unresolved binding in the timeline so its pickup survives a target
     // disappearing temporarily (e.g. deleting a clip and undoing the deletion).
-    let ccs = p
-        .cc_maps
+    let ccs = cc_maps
         .iter()
         .filter(|m| m.enabled && m.cc < 128)
         .map(|m| {
             let clip_index = |id| clips.iter().position(|c| c.id == id && matches!(c.src, ClipSrc::Audio(_)));
-            let target = match m.target {
-                AutoTarget::ClipGain { id } => clip_index(id).map(TargetRt::ClipGain),
-                AutoTarget::ClipPan { id } => clip_index(id).map(TargetRt::ClipPan),
-                _ => resolve_target(p, &m.target),
+            // a global map's selected-channel target resolves against the selection of the
+            // moment; the caller decided which maps are active (project over global)
+            let target = match &m.target {
+                AutoTarget::ClipGain { id } => clip_index(*id).map(TargetRt::ClipGain),
+                AutoTarget::ClipPan { id } => clip_index(*id).map(TargetRt::ClipPan),
+                t => super::midi_cc::resolve_scope_target(p, t, selected).and_then(|t| resolve_target(p, &t)),
             };
             let drive = target.and_then(|t| drives.iter().position(|d| d.target == t));
-            CcMapRt { binding: m.clone(), target, drive }
+            let tag = if matches!(m.target, AutoTarget::SelChanVol | AutoTarget::SelChanPan) { selected.unwrap_or(u64::MAX) } else { m.id };
+            CcMapRt { binding: m.clone(), target, drive, tag }
         })
         .collect();
     Timeline {
@@ -1052,6 +1060,9 @@ pub(super) fn resolve_target(p: &Project, t: &AutoTarget) -> Option<TargetRt> {
         // the clip id for now: `build_timeline` turns it into the clip's index once sorted
         AutoTarget::ClipGain { id } => TargetRt::ClipGain(p.clips.iter().find(|c| c.id == *id && c.kind == ClipKind::Audio)?.id as usize),
         AutoTarget::ClipPan { id } => TargetRt::ClipPan(p.clips.iter().find(|c| c.id == *id && c.kind == ClipKind::Audio)?.id as usize),
+        // the selected-channel targets are global-scope only: the timeline resolves them
+        // to a channel's own target first (see `midi_cc::resolve_scope_target`)
+        AutoTarget::SelChanVol | AutoTarget::SelChanPan => return None,
     })
 }
 
@@ -1100,11 +1111,13 @@ mod override_timeline_tests {
             swap_stereo: false,
         });
         let none: HashSet<Id> = Default::default();
-        let tl = build_timeline(&p, &mut |_| None, &HashMap::new(), &HashMap::new(), &HashMap::new(), &none, &HashMap::new());
+        let tl =
+            build_timeline(&p, &p.cc_maps, None, &mut |_| None, &HashMap::new(), &HashMap::new(), &HashMap::new(), &none, &HashMap::new());
         assert_eq!(tl.autos.len(), 1, "without an override the envelope drives");
         assert_eq!(tl.drives.len(), 1);
         let one: HashSet<Id> = [aid].into();
-        let tl = build_timeline(&p, &mut |_| None, &HashMap::new(), &HashMap::new(), &HashMap::new(), &one, &HashMap::new());
+        let tl =
+            build_timeline(&p, &p.cc_maps, None, &mut |_| None, &HashMap::new(), &HashMap::new(), &HashMap::new(), &one, &HashMap::new());
         assert!(tl.autos.is_empty() && tl.drives.is_empty() && tl.clips.is_empty(), "the override drops envelope, clip and drive");
     }
 }
@@ -1123,7 +1136,17 @@ mod swap_tests {
 
     fn timeline(p: &Project, audio: &Arc<Audio>) -> Timeline {
         let none: HashSet<Id> = Default::default();
-        build_timeline(p, &mut |_| Some((audio.clone(), 1.0)), &HashMap::new(), &HashMap::new(), &HashMap::new(), &none, &HashMap::new())
+        build_timeline(
+            p,
+            &p.cc_maps,
+            None,
+            &mut |_| Some((audio.clone(), 1.0)),
+            &HashMap::new(),
+            &HashMap::new(),
+            &HashMap::new(),
+            &none,
+            &HashMap::new(),
+        )
     }
 
     fn audio(v: f32) -> Arc<Audio> {

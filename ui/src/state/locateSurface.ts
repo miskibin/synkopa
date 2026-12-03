@@ -20,6 +20,11 @@ import { S } from './store';
  *  row's fader, a track header's volume — only makes sure its panel is showing. */
 export function openLocateSurface(target: AutoTarget): void {
   switch (target.kind) {
+    // a global link's selected-channel target follows the rack's selection: the rack is
+    // its surface (the pulse rings the selected channel's own control, resolved by the row)
+    case 'selChanVol': case 'selChanPan':
+      openRack();
+      break;
     case 'insertVol': case 'insertPan': case 'insertWidth': case 'insertEq':
       showInsert(target.id); // opens the mixer when hidden, selects the strip, scrolls it into view
       break;
