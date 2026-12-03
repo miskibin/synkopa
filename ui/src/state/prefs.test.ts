@@ -73,3 +73,16 @@ describe('plugin icons preference', () => {
     expect((await boot({ pluginIcons: 'logos' })).prefs().pluginIcons).toBe('glyph');
   });
 });
+
+describe('channel rack icons preference', () => {
+  it('icons show unless the user turned them off, and an off stays for the next start', async () => {
+    expect((await boot({})).prefs().rackIcons).toBe(true);
+    expect((await boot({ rackIcons: false })).prefs().rackIcons).toBe(false);
+  });
+
+  it('saves a change for the next start', async () => {
+    const m = await boot({});
+    m.setPref('rackIcons', false);
+    expect(JSON.parse(store.get('wave.prefs')!).rackIcons).toBe(false);
+  });
+});
