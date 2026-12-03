@@ -92,6 +92,7 @@ pub fn prefer_x11() {
 
 const DISABLE_DMABUF: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
 const FORCE_SHM: &str = "WEBKIT_DMABUF_RENDERER_FORCE_SHM";
+const AUTO_SHM: &str = "SYNKOPA_AUTO_WEBKIT_SHM";
 const RENDERER_OVERRIDES: [&str; 4] = [DISABLE_DMABUF, FORCE_SHM, "WEBKIT_FORCE_DMABUF_RENDERER", "WEBKIT_DISABLE_COMPOSITING_MODE"];
 
 /// Keep compositing with shared-memory transport on WebKitGTK 2.52 and later. This mode also
@@ -112,10 +113,21 @@ fn webkit_renderer_default(version: Option<&str>, has_override: bool) -> Option<
 /// WebKitGTK library for its version without creating a webview. Returns whether to configure
 /// synchronous overflow scrolling on the main webview when it is created.
 pub fn webkit_renderer() -> bool {
-    let has_override = RENDERER_OVERRIDES.iter().any(|name| std::env::var_os(name).is_some());
+    let inherited_auto_shm = std::env::var(AUTO_SHM).ok().as_deref() == Some("1")
+        && std::env::var(FORCE_SHM).ok().as_deref() == Some("1");
+    let has_override = RENDERER_OVERRIDES
+        .iter()
+        .any(|&name| std::env::var_os(name).is_some() && !(name == FORCE_SHM && inherited_auto_shm));
+    if inherited_auto_shm && !has_override {
+        return true;
+    }
     let version = tauri::webview_version().ok();
     if let Some(name) = webkit_renderer_default(version.as_deref(), has_override) {
         std::env::set_var(name, "1");
+        if name == FORCE_SHM {
+            // Tauri restarts inherit our environment. Keep the overflow policy paired with SHM.
+            std::env::set_var(AUTO_SHM, "1");
+        }
         return name == FORCE_SHM;
     }
     false
