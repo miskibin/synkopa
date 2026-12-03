@@ -11,6 +11,37 @@ struct Splice {
     join: usize,
 }
 
+// Zero slope at each end avoids a sudden change in the waveform derivative
+// when switching between the two recordings or between dry and spectral audio.
+fn smooth_fade(frame: usize, duration: usize) -> f32 {
+    let t = frame.min(duration) as f32 / duration as f32;
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// A timing edit can end on a nonzero sample (e.g. a held vowel). The
+/// timeline declicks trims, but the ends of a whole source also meet silence.
+/// Treat those two exposed edges only, never individual warp pins.
+pub(super) fn soften_cut_edges(out: &mut [f32], sr: u32) {
+    let frames = out.len() / 2;
+    let ramp = (sr as usize * 4 / 1000).min(frames / 2);
+    if ramp == 0 {
+        return;
+    }
+    let cut = |i: usize| out[2 * i].abs().max(out[2 * i + 1].abs()) > 1e-5;
+    let (head, tail) = (cut(0), cut(frames - 1));
+    for i in 0..ramp {
+        let gain = smooth_fade(i, ramp);
+        for ch in 0..2 {
+            if head {
+                out[2 * i + ch] *= gain;
+            }
+            if tail {
+                out[2 * (frames - 1 - i) + ch] *= gain;
+            }
+        }
+    }
+}
+
 fn plan(input: &[f32], sr: u32, pair: &[WarpAnchor], fade: usize) -> Option<Splice> {
     let start = pair[0].at.round() as usize;
     let stop = pair[1].at.round() as usize;
@@ -51,6 +82,12 @@ fn plan(input: &[f32], sr: u32, pair: &[WarpAnchor], fade: usize) -> Option<Spli
         }
         let score = if aa + bb < 1e-10 { 1.0 } else { 2.0 * ab / (aa + bb) };
         if score > best && score >= 0.92 {
+            // A glottal pulse or a consonant can fall between the coarse
+            // samples. Check the full-band slopes before accepting the join:
+            // mixing two mismatched sharp edges produces a little double hit.
+            if !matching_attacks(&input[a..a + 2 * fade], &input[b..b + 2 * fade]) {
+                continue;
+            }
             // Matching silence on either side of a hit must not erase (or
             // repeat) that hit. Check the intervening energy in short blocks.
             let block = (sr as usize / 1000).max(1);
@@ -72,6 +109,24 @@ fn plan(input: &[f32], sr: u32, pair: &[WarpAnchor], fade: usize) -> Option<Spli
     (best >= 0.92).then_some(splice)
 }
 
+fn matching_attacks(a: &[f32], b: &[f32]) -> bool {
+    let mut power = 0.0;
+    let mut residual = 0.0;
+    let mut peak: f32 = 0.0;
+    for i in 2..a.len() {
+        let da = a[i] - a[i - 2];
+        let db = b[i] - b[i - 2];
+        power += da * da + db * db;
+        let difference = (da - db) * (da - db);
+        residual += difference;
+        peak = peak.max(difference);
+    }
+    // Both distributed phase disagreement and a single unmatched spike matter.
+    // The absolute floor avoids rejecting equivalent near-silent windows.
+    let n = a.len() as f32;
+    residual <= 0.5 * power + 1e-8 * n && peak <= 16.0 * power / n + 1e-8
+}
+
 pub(super) fn preserve_waveform(input: &[f32], out: &mut [f32], sr: u32, anchors: &[WarpAnchor]) {
     let fade = (sr as usize * 12 / 1000).max(1);
     let spans: Vec<_> = anchors.windows(2).map(|p| plan(input, sr, p, fade)).collect();
@@ -82,9 +137,9 @@ pub(super) fn preserve_waveform(input: &[f32], out: &mut [f32], sr: u32, anchors
         let n = s.end - s.output;
         for pos in 0..n {
             let a = s.input + pos;
-            let mix = (pos.saturating_sub(s.join) as f32 / fade as f32).min(1.0);
+            let mix = smooth_fade(pos.saturating_sub(s.join), fade);
             let edge = (if blend_in { pos } else { fade }).min(if blend_out { n - 1 - pos } else { fade });
-            let wet = edge.min(fade) as f32 / fade as f32;
+            let wet = smooth_fade(edge, fade);
             for ch in 0..2 {
                 let sample = if s.delta == 0 || mix == 0.0 {
                     input[2 * a + ch]
@@ -109,6 +164,40 @@ pub(super) fn preserve_waveform(input: &[f32], out: &mut [f32], sr: u32, anchors
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_narrow_unmatched_pulse_rules_out_a_coarse_waveform_match() {
+        let a = vec![0.1; 1024];
+        let mut b = a.clone();
+        b[133] += 0.09;
+        assert!(!matching_attacks(&a, &b));
+        assert!(matching_attacks(&b, &b));
+    }
+
+    #[test]
+    fn cut_vowel_edges_meet_silence_without_changing_the_body_or_an_intact_attack() {
+        for sr in [44_100, 48_000, 96_000] {
+            let ramp = sr as usize * 4 / 1000;
+            let frames = ramp * 8;
+            let input: Vec<f32> = (0..frames)
+                .flat_map(|i| {
+                    let phase = i as f32 * 220.0 * std::f32::consts::TAU / sr as f32;
+                    [phase.cos() * 0.3, phase.sin() * 0.2]
+                })
+                .collect();
+            let mut out = input.clone();
+            soften_cut_edges(&mut out, sr);
+            assert_eq!(out[..2], [0.0; 2]);
+            assert_eq!(out[2 * frames - 2..], [0.0; 2]);
+            assert_eq!(out[2 * ramp..2 * (frames - ramp)], input[2 * ramp..2 * (frames - ramp)]);
+            assert!(out[2].abs() < 0.001 && out[2 * frames - 4].abs() < 0.001);
+            out[..2 * ramp].copy_from_slice(&input[..2 * ramp]);
+            out[..2].fill(0.0);
+            let intact = out.clone();
+            soften_cut_edges(&mut out, sr);
+            assert_eq!(out, intact);
+        }
+    }
 
     #[test]
     fn gentle_periodic_corrections_preserve_stereo_attacks_and_decay() {

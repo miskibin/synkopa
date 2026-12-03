@@ -122,6 +122,9 @@ pub fn stretch_warp_stereo(input: &[f32], sr: u32, anchors: &[WarpAnchor], semit
     if semitones == 0.0 {
         splice::preserve_waveform(&audio, &mut out, sr, &anchors);
     }
+    if anchors.iter().any(|a| a.at != a.to) {
+        splice::soften_cut_edges(&mut out, sr);
+    }
     Ok(out)
 }
 
