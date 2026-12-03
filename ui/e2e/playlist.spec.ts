@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { Clip } from '../src/api/types';
-import { drag, engine, expect, MOD, pollEngine, test } from './fixtures';
+import { centre, drag, engine, expect, MOD, pollEngine, test } from './fixtures';
 
 /** Page coordinates of beat `beat` on track `track`, from the grid's box, the zoom and the lane heights. */
 async function at(page: Page, track: number, beat: number) {
@@ -31,7 +31,7 @@ test.describe('Playlist', () => {
     await expect(app.locator('.menu')).toHaveCount(0);
   });
 
-  test('automation clip: double-click adds a point, right-click off the points deletes the clip', async ({ app }) => {
+  test('right-click edits automation points and the name bar button deletes the clip', async ({ app }) => {
     const master = (await engine(app)).project.inserts[0].id;
     await app.evaluate(async id => {
       const url = '/src/state/automation.ts';
@@ -40,17 +40,82 @@ test.describe('Playlist', () => {
     await pollEngine(app, s => s.project.clips.filter(c => c.kind === 'auto').length).toBe(1);
     const { project } = await engine(app);
     const clip = project.clips.find(c => c.kind === 'auto')!;
-    const pointsOf = async () => (await engine(app)).project.automations!.find(a => a.id === clip.ref)!.points.length;
-    const n0 = await pointsOf();
+    const points = (s: Awaited<ReturnType<typeof engine>>) => s.project.automations!.find(a => a.id === clip.ref)!.points;
+    const initial = project.automations!.find(a => a.id === clip.ref)!.points;
     const h = project.tracks[clip.track].h;
-    // below the clip's header band, away from the points (at its edges) and the bend dots (mid-segment)
-    const mid = await at(app, clip.track, clip.start + clip.len * 0.5);
-    await app.mouse.dblclick(mid.x, mid.y + h / 2 - 8);
-    await pollEngine(app, () => pointsOf()).toBe(n0 + 1);
-    expect((await engine(app)).project.clips.some(c => c.id === clip.id)).toBe(true);
-    const off = await at(app, clip.track, clip.start + clip.len * 0.4);
-    await app.mouse.click(off.x, off.y + h / 2 - 5, { button: 'right' });
-    await pollEngine(app, s => s.project.clips.some(c => c.id === clip.id)).toBe(false);
+    const envelopeAt = async (t: number, value: number) => {
+      const { x, y } = await at(app, clip.track, clip.start + t);
+      // One pixel of clip border, 15 of header and three of envelope padding.
+      return { x, y: y - h / 2 + 19 + (1 - value) * (h - 23) };
+    };
+    const added = await envelopeAt(4, 0.25);
+    await app.mouse.click(added.x, added.y, { button: 'right' });
+    await pollEngine(app, s => points(s).map(p => p.t)).toEqual([0, 4, clip.len]);
+    const afterClick = points(await engine(app));
+    expect(afterClick[1].v).toBeCloseTo(0.25, 1);
+
+    await drag(app, await envelopeAt(6, 0.25), await envelopeAt(8, 0.75), { button: 'right' });
+    await pollEngine(app, s => points(s).map(p => p.t)).toEqual([0, 4, 8, clip.len]);
+    expect(points(await engine(app))[2].v).toBeCloseTo(0.75, 1);
+    await app.keyboard.press(`${MOD}+z`);
+    await pollEngine(app, points).toEqual(afterClick);
+
+    await app.keyboard.down('Shift');
+    await app.mouse.click(added.x, added.y, { button: 'right' });
+    await app.keyboard.up('Shift');
+    await expect(app.getByText('Type in value…', { exact: true })).toBeVisible();
+    await app.keyboard.press('Escape');
+
+    await app.mouse.click(added.x, added.y, { button: 'right' });
+    await pollEngine(app, points).toEqual(initial);
+    expect((await engine(app)).project.clips).toContainEqual(clip);
+    await app.keyboard.press(`${MOD}+z`);
+    await pollEngine(app, points).toEqual(afterClick);
+    await app.keyboard.press(`${MOD}+y`);
+    await pollEngine(app, points).toEqual(initial);
+
+    const start = await envelopeAt(0, initial[0].v);
+    await app.mouse.click(start.x + 5, start.y, { button: 'right' });
+    await pollEngine(app, points).toEqual(initial.slice(1));
+    const end = await envelopeAt(clip.len, initial[1].v);
+    await app.mouse.click(end.x - 6, end.y, { button: 'right' });
+    await expect(app.getByText('An automation needs at least one point')).toBeVisible();
+    expect(points(await engine(app))).toEqual(initial.slice(1));
+
+    // At minimum track height, the envelope still cannot be used to erase the clip.
+    const lane = app.locator('.lanesCol .lane').nth(clip.track);
+    const handle = await centre(lane.locator('.lresize'));
+    await drag(app, handle, { ...handle, y: handle.y - h });
+    const minHeight = 28;
+    await pollEngine(app, s => s.project.tracks[clip.track].h).toBe(minHeight);
+    const pos = await at(app, clip.track, clip.start + 4);
+    await app.mouse.click(pos.x, pos.y + 7, { button: 'right' });
+
+    const nameY = pos.y - minHeight / 2 + 8;
+    await app.mouse.click(pos.x, nameY, { button: 'right' });
+    await expect(app.getByText('Delete clip', { exact: true })).toBeVisible();
+    await app.keyboard.press('Escape');
+
+    const hasClip = (s: Awaited<ReturnType<typeof engine>>) => s.project.clips.some(c => c.id === clip.id);
+    const grid = app.locator('.gridArea .gridCanvas').first();
+    // The × is inset from the edge so the right trim grip can still be grabbed.
+    await app.mouse.move(end.x - 3, nameY);
+    await expect(grid).toHaveCSS('cursor', 'ew-resize');
+    await app.mouse.move(end.x - 60, nameY);
+    await expect(grid).not.toHaveAttribute('title', 'Delete clip');
+    const remove = { x: end.x - 45, y: nameY };
+    await app.mouse.move(remove.x, remove.y);
+    await expect(grid).toHaveAttribute('title', 'Delete clip');
+    await drag(app, remove, { x: end.x - 18, y: nameY });
+    await app.mouse.move(pos.x, nameY);
+    await app.mouse.move(remove.x, remove.y);
+    await expect(grid).toHaveAttribute('title', 'Delete clip');
+    await app.mouse.click(remove.x, remove.y);
+    await pollEngine(app, hasClip).toBe(false);
+    expect(points(await engine(app))).toEqual(initial.slice(1));
+    await app.keyboard.press(`${MOD}+z`);
+    await pollEngine(app, hasClip).toBe(true);
+    expect(points(await engine(app))).toEqual(initial.slice(1));
   });
 
   test('draw a clip, move it, delete it, with undo and redo', async ({ app }) => {

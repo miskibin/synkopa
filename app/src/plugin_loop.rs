@@ -118,8 +118,7 @@ fn renderer_restart_policy(inherited_auto_shm: bool, is_set: impl Fn(&str) -> bo
 /// WebKitGTK library for its version without creating a webview. Returns whether to configure
 /// synchronous overflow scrolling on the main webview when it is created.
 pub fn webkit_renderer() -> bool {
-    let inherited_auto_shm = std::env::var(AUTO_SHM).ok().as_deref() == Some("1")
-        && std::env::var(FORCE_SHM).ok().as_deref() == Some("1");
+    let inherited_auto_shm = std::env::var(AUTO_SHM).ok().as_deref() == Some("1") && std::env::var(FORCE_SHM).ok().as_deref() == Some("1");
     let (has_override, resume_auto_shm) = renderer_restart_policy(inherited_auto_shm, |name| std::env::var_os(name).is_some());
     if resume_auto_shm {
         return true;

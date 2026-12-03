@@ -25,8 +25,8 @@ export interface View {
   orgX?: number; orgY?: number;
   bw: number; snap: number; spb: number;
   tops: number[]; sel: Set<number>; editable: boolean; recArmedBg: boolean;
-  /** the automation clip under the pointer and the point / handle there */
-  env?: { clip: number; hover: EnvHit | null } | null;
+  /** The automation clip and control under the pointer. */
+  env?: { clip: number; hover: EnvHit | null; deleteHover: boolean } | null;
   /** selected envelope points of one automation clip */
   autoSel?: { clip: number; idx: number[] } | null;
   /** per track: the comp whose take lanes are expanded below it (null = none) */
@@ -69,6 +69,15 @@ function lookupsOf(p: Project, ver: number | undefined): Lookups {
 const FONT = '500 10px "Geist Variable", Geist, system-ui, sans-serif';
 const MONO9 = '500 9px "Geist Mono Variable", "Geist Mono", monospace';
 const OFFLINE = () => t('d.miss.offline');
+
+export const CLIP_MENU_W = 20;
+const AUTO_CLIP_DELETE_W = 48;
+const AUTO_CLIP_DELETE_ICON_W = 16;
+export const autoClipDeleteRight = (width: number) => width - 8;
+/** Widen the button toward the name while leaving the menu and right trim grip reachable. */
+export const autoClipDeleteLeft = (width: number) => width >= 48
+  ? Math.max(CLIP_MENU_W, autoClipDeleteRight(width) - AUTO_CLIP_DELETE_W)
+  : null;
 
 const patCache = new Map<string, Float32Array>();
 type PreviewPattern = Pick<Pattern, 'id' | 'len' | 'notes'>;
@@ -434,6 +443,7 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
   // the curve is what reads. It keeps the header band like every clip: the envelope spans the body
   // below it, and without the band its top (the control's maximum) looked like a lower value
   const isAuto = c.kind === 'auto';
+  const deleteLeft = isAuto && v.editable ? autoClipDeleteLeft(cw) : null;
   g.fillStyle = mix(color, isAuto ? T.clipBodyPct * 0.4 : T.clipBodyPct, T.clipBase); g.fillRect(cx, cy, cw, ch);
   // header
   { g.fillStyle = sel ? mix(color, T.clipHeadSelPct, T.clipHeadSelTo) : mix(color, T.clipHeadPct, T.clipBase); g.fillRect(cx, cy, cw, 15); }
@@ -441,6 +451,9 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
   const isAudio = c.kind === 'audio';
   const vis0 = Math.max(cx, vx0), vis1 = Math.min(cx + cw, vx1);
   if (cw > 14) {
+    if (deleteLeft !== null) {
+      g.save(); g.beginPath(); g.rect(cx, cy, deleteLeft - 1, 15); g.clip();
+    }
     g.fillStyle = sel ? T.clipTextSel : T.clipText;
     let tx = cx + 5;
     if (c.muted) { g.font = '600 10px "Geist Mono Variable", monospace'; g.fillText('M', tx, cy + 11); tx += 10; }
@@ -470,6 +483,21 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
       g.font = MONO9; g.globalAlpha *= 0.85; g.fillText((c.gain >= 0 ? '+' : '') + c.gain.toFixed(1) + ' dB', ax, cy + 11);
       g.globalAlpha = c.muted ? 0.38 : prevAlpha;
     }
+    if (deleteLeft !== null) g.restore();
+  }
+  if (deleteLeft !== null) {
+    const deleteRight = autoClipDeleteRight(cw);
+    const mx = cx + deleteRight - AUTO_CLIP_DELETE_ICON_W / 2, my = cy + 7.5;
+    const text = sel ? T.clipTextSel : T.clipText;
+    const hot = v.env?.clip === c.id && v.env.deleteHover;
+    g.save();
+    g.fillStyle = rgba(text, hot ? 0.2 : 0.12);
+    g.fillRect(cx + deleteLeft, cy, deleteRight - deleteLeft, 15);
+    g.fillStyle = hot ? text : rgba(text, 0.75);
+    g.font = '500 12px "Geist Variable", Geist, system-ui, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('×', mx, my);
+    g.restore();
   }
   const by = cy + 15;
   if (c.kind === 'auto') {
