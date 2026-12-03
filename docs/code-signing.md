@@ -6,12 +6,14 @@ publisher instead of "Unknown publisher", and SmartScreen and Defender treat the
 better. The public policy is [CODE_SIGNING_POLICY.md](../CODE_SIGNING_POLICY.md); the terms are
 at <https://signpath.org/terms>.
 
-Signing is off until the repository variable `SIGNPATH_ORGANIZATION_ID` is set. Until then the
-release workflow builds Windows with `tauri-action` exactly as before, unsigned.
+Release signing is off until the repository variable `SIGNPATH_RELEASE_SIGNING` is `true`.
+Until then the release workflow builds Windows with `tauri-action` exactly as before, unsigned.
+The signing steps live in `.github/actions/windows-signed-build`, shared by the release and the
+test workflow; the SignPath organization ID (`af153599-…`) is written there, it is not secret.
 
 ## How a signed release is built
 
-`.github/workflows/release.yml`, Windows job, when `SIGNPATH_ORGANIZATION_ID` is set:
+`.github/workflows/release.yml`, Windows job, when `SIGNPATH_RELEASE_SIGNING` is `true`:
 
 1. `tauri build --no-bundle` builds `target/release/wave-app.exe`.
 2. The exe is uploaded as the workflow artifact `unsigned-app` and sent to SignPath
@@ -30,30 +32,34 @@ release workflow builds Windows with `tauri-action` exactly as before, unsigned.
 So each release asks for **two approvals** in SignPath: the app, then the installer, a few
 minutes apart. SignPath emails the approvers when a request waits.
 
-## One-time setup
+## Setup
 
-After SignPath Foundation accepts the project:
+SignPath Foundation creates the organization "Synkopa [OSS]" with the project `synkopa`, the
+GitHub.com trusted build system, a CI user ("CI builds") and two signing policies:
+`test-signing` (SignPath's test certificate, usable at once) and `release-signing` (the
+Foundation's certificate, ordered only after a test signing has worked). Then:
 
-1. In SignPath, create the project with the slug `synkopa`, linked to the GitHub repository
-   `miskibin/synkopa` as its trusted build system (GitHub.com).
-2. Add two artifact configurations, pasting the files from `.signpath/artifact-configurations/`:
-   slug `app` (`app.xml`) and slug `installer` (`installer.xml`). Both require the release's
-   version, which the workflow passes, and check that the file says "Synkopa" and that version.
-3. Use the signing policy `release-signing` (the Foundation's release certificate), with manual
-   approval and the approvers named in `CODE_SIGNING_POLICY.md`.
-4. Install the SignPath GitHub App on the repository.
-5. Create an API token for a CI user that may submit to `release-signing`, and save it as the
-   repository secret `SIGNPATH_API_TOKEN` (Settings → Secrets and variables → Actions → Secrets).
-6. Save the SignPath organization ID as the repository **variable** `SIGNPATH_ORGANIZATION_ID`
-   (same page → Variables). This turns signing on for the next release.
+1. Confirm the CI user's notification e-mail (the link SignPath sends).
+2. In the project, add two artifact configurations, pasting the files from
+   `.signpath/artifact-configurations/`: slug `app` (`app.xml`) and slug `installer`
+   (`installer.xml`). Both require the release's version, which the workflow passes, and check
+   that the file says "Synkopa" and that version.
+3. Install the SignPath GitHub App on the repository, if SignPath asks for it.
+4. Create an API token for the CI user (Users → CI builds → API token) and save it as the
+   repository secret `SIGNPATH_API_TOKEN` (GitHub: Settings → Secrets and variables → Actions).
+5. Run **Actions → Windows signing test → Run workflow** and approve both requests in SignPath.
+   The run keeps the test-signed installer and app as its artifact `signed-windows-test`;
+   Windows does not trust the test certificate, so they still warn when started. Tell SignPath
+   Foundation that the test signing worked; they then issue the release certificate.
+6. When `release-signing` is valid, set the repository **variable** `SIGNPATH_RELEASE_SIGNING`
+   to `true` (same page → Variables). The next release is signed.
 
-If a slug differs, change it in `release.yml` (`project-slug`, `signing-policy-slug`,
-`artifact-configuration-slug`).
+If a slug differs, change it in `.github/actions/windows-signed-build/action.yml`.
 
 ## When something fails
 
 * **The job timed out waiting:** nobody approved within 2 hours (each wait is capped so both fit in GitHub's 6-hour job limit). Re-run the job and approve.
 * **SignPath rejected the request:** its page (linked from the job log) says which rule failed,
   for example a product name or version that does not match the artifact configuration.
-* **To publish unsigned in an emergency:** delete the `SIGNPATH_ORGANIZATION_ID` variable and
+* **To publish unsigned in an emergency:** set `SIGNPATH_RELEASE_SIGNING` to `false` and
   re-run the workflow; Windows is built with `tauri-action` again.

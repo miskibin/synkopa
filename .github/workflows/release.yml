@@ -45,8 +45,8 @@ jobs:
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.4"
       # Windows builds are Authenticode-signed through SignPath once the repository variable
-      # SIGNPATH_ORGANIZATION_ID is set (docs/code-signing.md); until then they are published unsigned.
-      SIGNPATH: ${{ startsWith(matrix.os, 'windows') && vars.SIGNPATH_ORGANIZATION_ID != '' }}
+      # SIGNPATH_RELEASE_SIGNING is "true" (docs/code-signing.md); until then they are published unsigned.
+      SIGNPATH: ${{ startsWith(matrix.os, 'windows') && vars.SIGNPATH_RELEASE_SIGNING == 'true' }}
     steps:
       - uses: actions/checkout@v4
       - name: App version
@@ -136,102 +136,25 @@ jobs:
           releaseDraft: false
           prerelease: false
 
-      # Windows with SignPath (docs/code-signing.md). The app is signed before it goes into the
-      # installer, then the installer itself; each signing request waits for an approver in SignPath.
-      # The updater's minisign signature is made last, over the Authenticode-signed installer.
-      - name: "Windows: build the app"
+      # Windows with SignPath (docs/code-signing.md): the app and then the installer are signed,
+      # each waiting for an approver in SignPath, then signed for the updater and published.
+      - name: "Windows: build and sign through SignPath"
+        id: signed
         if: env.SIGNPATH == 'true'
-        working-directory: app
-        run: npx --yes @tauri-apps/cli@2 build --ci --no-bundle --config tauri.release.conf.json --features ${{ matrix.features }}
-      - name: "Windows: upload the app for signing"
-        id: unsigned-app
-        if: env.SIGNPATH == 'true'
-        uses: actions/upload-artifact@v4
+        uses: ./.github/actions/windows-signed-build
         with:
-          name: unsigned-app
-          path: target/release/wave-app.exe
-          if-no-files-found: error
-          retention-days: 7
-      - name: "Windows: sign the app (approve it in SignPath)"
-        if: env.SIGNPATH == 'true'
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
+          version: ${{ steps.version.outputs.version }}
+          features: ${{ matrix.features }}
+          signing-policy: release-signing
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: synkopa
-          signing-policy-slug: release-signing
-          artifact-configuration-slug: app
-          github-artifact-id: ${{ steps.unsigned-app.outputs.artifact-id }}
-          wait-for-completion: true
-          # time for an approver to click Approve; both waits and the build must fit in the 6 h job limit
-          wait-for-completion-timeout-in-seconds: 7200
-          output-artifact-directory: signed-app
-          parameters: |
-            version: ${{ toJSON(steps.version.outputs.version) }}
-      - name: "Windows: build the installer around the signed app"
-        if: env.SIGNPATH == 'true'
-        shell: pwsh
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: |
-          Copy-Item signed-app/wave-app.exe target/release/wave-app.exe -Force
-          # --no-binary-patching: the bundler would otherwise write the bundle type into the exe
-          # before packing it, breaking the SignPath signature of the app people install (the
-          # updater then reads the plain windows-x86_64 entry, which latest.json carries too)
-          Push-Location app
-          npx --yes @tauri-apps/cli@2 bundle --ci --no-binary-patching --bundles nsis --config tauri.release.conf.json --features ${{ matrix.features }}
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Pop-Location
-          $setup = "target/release/bundle/nsis/Synkopa_${{ steps.version.outputs.version }}_x64-setup.exe"
-          if (-not (Test-Path $setup)) { Write-Error "$setup was not built"; exit 1 }
-      - name: "Windows: upload the installer for signing"
-        id: unsigned-installer
-        if: env.SIGNPATH == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: unsigned-installer
-          path: target/release/bundle/nsis/Synkopa_${{ steps.version.outputs.version }}_x64-setup.exe
-          if-no-files-found: error
-          retention-days: 7
-      - name: "Windows: sign the installer (approve it in SignPath)"
-        if: env.SIGNPATH == 'true'
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: synkopa
-          signing-policy-slug: release-signing
-          artifact-configuration-slug: installer
-          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
-          wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 7200
-          output-artifact-directory: signed-installer
-          parameters: |
-            version: ${{ toJSON(steps.version.outputs.version) }}
-      - name: "Windows: check the signatures and sign for the updater"
-        if: env.SIGNPATH == 'true'
-        shell: pwsh
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: |
-          $name = "Synkopa_${{ steps.version.outputs.version }}_x64-setup.exe"
-          New-Item -ItemType Directory -Force publish | Out-Null
-          Copy-Item "signed-installer/$name" "publish/$name" -Force
-          foreach ($f in @("publish/$name", "target/release/wave-app.exe")) {
-            $sig = Get-AuthenticodeSignature $f
-            if ($sig.Status -ne 'Valid') { Write-Error "$f is not validly signed: $($sig.Status) $($sig.StatusMessage)"; exit 1 }
-            Write-Host "$f signed by $($sig.SignerCertificate.Subject)"
-          }
-          npx --yes @tauri-apps/cli@2 signer sign -k "$env:TAURI_SIGNING_PRIVATE_KEY" -p "$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "publish/$name"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          updater-key: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          updater-key-password: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - name: "Windows: publish"
         if: env.SIGNPATH == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/release-admin.mjs publish-windows "v${{ steps.version.outputs.version }}" "publish/Synkopa_${{ steps.version.outputs.version }}_x64-setup.exe" release-body.md
+        run: node scripts/release-admin.mjs publish-windows "v${{ steps.version.outputs.version }}" "${{ steps.signed.outputs.installer }}" release-body.md
 
   # Installed copies update from their own copy of each installer (the same signed file under an
   # `updater-` name), so a download count says whether a person or the updater fetched it.
