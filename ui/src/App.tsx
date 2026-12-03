@@ -5,7 +5,7 @@ import { closeNotebook, NB } from './state/notebook';
 import { ConfirmDialog } from './ui/Confirm';
 import { modalOpen, modalOwnsKey } from './ui/modal';
 import { For, Show } from 'solid-js';
-import { effect, onCleanup, onMount } from './lib/reactive';
+import { effect, onCleanup, onMount, watch } from './lib/reactive';
 import { be } from './api/backend';
 import { baseName } from './lib/format';
 import { typingIn } from './lib/keys';
@@ -305,12 +305,18 @@ export function App() {
     if (s !== selSeen && s) clipKeysAway = null;
     selSeen = s;
   });
+  // the global links' selected-channel targets follow the rack selection: every change of
+  // U.selCh — a click, a project restore, a channel's removal — re-resolves the engine's
+  // bindings. ONE watcher in the component body (effects cannot be created inside onMount),
+  // so no writer of the field can bypass it and none double-sends
+  watch(() => U.selCh, id => { void be().setSelectedChannel(id ?? null).catch(() => {}); });
   onMount(() => {
     startMidi();
     startCcLearn();
     // the global MIDI links (they survive projects): load the app-level list once; a
     // failed read leaves it empty and the mappings manager explains how learn works
     void be().globalMidiMaps().then(m => setS('globalMaps', m)).catch(() => {});
+
     // the gear in a plugin window's header: Synkopa's own window for that plugin channel (in the plugin window's
     // place, which hides until its Plugin button) or effect
     const offSettings = be().on('plugin-settings', ({ id }) => {

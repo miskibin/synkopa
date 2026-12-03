@@ -141,6 +141,11 @@ async function finishGlobal(arm: ArmedCcLearn, cc: number) {
   await enqueueGlobal(async () => {
     const rest = (S.globalMaps ?? []).map(m => ({ ...m, target: { ...m.target } })).filter(m => m.cc !== cc && targetKey(m.target) !== targetKey(arm.target));
     const maps: MidiMap[] = [...rest, { id: allocGlobalId(rest), cc, target: { ...arm.target }, min: 0, max: 1, enabled: true }];
+    // the anchor's revision is read NOW, before the send: the engine drops an anchor whose
+    // project was replaced after the revision it names, and the list's await can span a
+    // project switch — pairing the new revision with the old project's value would vouch
+    // for an anchor it never read
+    const anchorRev = S.revision;
     try {
       const next = await be().setGlobalMidiMaps(maps).catch(async e => {
         // the engine may hold the new list while the FILE could not be saved (a read-only
@@ -153,7 +158,7 @@ async function finishGlobal(arm: ArmedCcLearn, cc: number) {
       // its anchor here would hand the PROJECT binding this target's position (the engine
       // arms the per-CC winner) — arm only when the global binding is the active one
       const shadowed = (S.project.ccMaps ?? []).some(m => m.enabled && m.cc === cc);
-      if (!shadowed && anchor != null && Number.isFinite(anchor)) await be().armMidiCc(cc, Math.min(Math.max(anchor, 0), 1), S.revision);
+      if (!shadowed && anchor != null && Number.isFinite(anchor)) await be().armMidiCc(cc, Math.min(Math.max(anchor, 0), 1), anchorRev);
       say(tl('a.au.ccLearned', { label: arm.label, cc }));
     } catch (e) {
       say(String(e).replace(/^Error:\s*/, ''));
