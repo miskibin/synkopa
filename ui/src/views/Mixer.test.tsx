@@ -180,24 +180,30 @@ describe("the docked mixer's cable lane (#437)", () => {
    *  on bass listening to kick. Each call adds its own bass (the store outlives the tests here),
    *  named uniquely so a test can tell its SC cable from an earlier pair's. */
   let pairN = 0;
-  async function routedPair(): Promise<{ kick: number; bass: number; bassName: string }> {
+  /** Kick (the first insert, renamed so the boundary tests' leftover 'Boom' strip cannot trip their
+   *  bug mock), then two fresh inserts two strips past it: kick sends to both, and the SECOND target
+   *  also sidechains from kick — the reviewed worst case (two sends and a sidechain of one source,
+   *  far enough that the depth formula clamps). */
+  async function routedPair(): Promise<{ kick: number; bass: number; bass2: number; bass2Name: string }> {
     const [kick] = store.S.project.inserts.filter(m => m.id !== 0).slice(0, 1).map(m => m.id);
-    // the target sits two strips past the source: at that distance the compact depth formula
-    // clamps, which is where two cables between the same strips used to share one curve (#444 review)
+    A.addInsert();
     A.addInsert();
     await syncEngine(mock, store, edit);
-    const bass = store.S.project.inserts.filter(m => m.id !== 0).slice(-1)[0].id;
-    const bassName = 'Bass ' + ++pairN;
+    const nonMaster = store.S.project.inserts.filter(m => m.id !== 0);
+    const bass = nonMaster[nonMaster.length - 2].id, bass2 = nonMaster[nonMaster.length - 1].id;
+    const bass2Name = 'Side target ' + ++pairN;
     A.setInsert(kick, { name: 'Kick' }, 'Rename');
-    A.setInsert(bass, { name: bassName }, 'Rename');
-    A.addFx(bass, 'comp');
+    A.setInsert(bass2, { name: bass2Name }, 'Rename');
+    A.addFx(bass2, 'comp');
     await syncEngine(mock, store, edit);
-    const comp = store.S.project.inserts.find(m => m.id === bass)!.fx.find(f => f.type === 'comp')!;
+    const comp = store.S.project.inserts.find(m => m.id === bass2)!.fx.find(f => f.type === 'comp')!;
     await SC.setKey(comp.id, kick);
     const { sendTo } = await import('../state/routing');
     sendTo(kick, bass);
     await syncEngine(mock, store, edit);
-    return { kick, bass, bassName };
+    sendTo(kick, bass2);
+    await syncEngine(mock, store, edit);
+    return { kick, bass, bass2, bass2Name };
   }
   const cables = (sel = '') => document.querySelectorAll(`.routelane .cable${sel}`);
 
@@ -219,12 +225,18 @@ describe("the docked mixer's cable lane (#437)", () => {
     // and the SC tag reads SC, as in the maximized mixer
     expect(document.querySelector('.routelane .cable.sc text')?.textContent).toBe('SC');
     // a send and a sidechain between the same strips never share a curve in the compact lane (#444 review)
-    const sendPath = [...document.querySelectorAll('.routelane .cable:not(.sc)')]
-      .find(c => (c.querySelector('title')?.textContent ?? '').includes('Kick → Bass'))
-      ?.querySelector('path')?.getAttribute('d');
+    const byTitle = (t: string) => [...document.querySelectorAll('.routelane .cable')]
+      .find(c => (c.querySelector('title')?.textContent ?? '').includes(t))?.querySelector('path')?.getAttribute('d');
+    // the reviewed worst case: a second send of the same source, whose target also sidechains —
+    // the second send and the sidechain sit between the SAME strips, one depth step apart
+    const send2Path = byTitle('Kick → Side target');
     const scPath = document.querySelector('.routelane .cable.sc path')?.getAttribute('d');
-    expect(sendPath).toBeTruthy();
-    expect(sendPath).not.toBe(scPath);
+    expect(send2Path).toBeTruthy();
+    expect(scPath).toBeTruthy();
+    expect(send2Path).not.toBe(scPath);
+    // and no two cables of the lane ever render one curve (the depth step survives the clamp)
+    const ds = [...document.querySelectorAll('.routelane .cable path')].map(p => p.getAttribute('d'));
+    expect(new Set(ds).size).toBe(ds.length);
   });
 
   it('the compact lane keeps its level chips to the selected insert; the SC tag always shows', async () => {
@@ -240,18 +252,25 @@ describe("the docked mixer's cable lane (#437)", () => {
     A.selectInsert(kick);
     settle();
     expect(cables(':not(.sc) .clabel').length).toBeGreaterThanOrEqual(1);
+    // a send chip and the SC tag of the same strips keep their hit areas apart (re-review of #444)
+    const chip = [...document.querySelectorAll('.routelane .cable:not(.sc) .clabel')]
+      .find(el => (el.querySelector('title')?.textContent ?? '').includes('Kick → Side target'))
+      ?.querySelector('rect');
+    const tag = document.querySelector('.routelane .cable.sc .clabel rect')!;
+    expect(chip).toBeTruthy();
+    expect(Number(tag.getAttribute('y'))).toBeGreaterThanOrEqual(Number(chip!.getAttribute('y')) + 16);
     // a send cable's own hover names the route even without a chip
     const tip = cables(':not(.sc) path title')[0]?.textContent ?? '';
     expect(tip).toMatch(/→/);
   });
 
   it('right-click on the SC cable offers Remove sidechain (and click opens the effect)', async () => {
-    const { bass, bassName } = await routedPair();
+    const { bass2, bass2Name } = await routedPair();
     render(() => <MixDockPane />);
     settle();
     // this pair's cable: earlier pairs' sidechains still hang in the lane (the store outlives the tests)
     const label = [...document.querySelectorAll('.routelane .cable.sc .clabel')]
-      .find(el => (el.querySelector('title')?.textContent ?? '').includes(bassName))!;
+      .find(el => (el.querySelector('title')?.textContent ?? '').includes(bass2Name))!;
     expect(label).toBeTruthy();
     fireEvent.pointerDown(label, { button: 2, clientX: 30, clientY: 30 });
     expect(ui.U.menu).not.toBeNull();
@@ -265,7 +284,24 @@ describe("the docked mixer's cable lane (#437)", () => {
     expect(ui.U.plugs.some(w => w.fxId === ui.U.fxSel)).toBe(true);
     remove.act();
     await syncEngine(mock, store, edit);
-    expect(store.S.project.inserts.find(m => m.id === bass)!.fx.every(f => f.key == null)).toBe(true);
+    expect(store.S.project.inserts.find(m => m.id === bass2)!.fx.every(f => f.key == null)).toBe(true);
+  });
+
+  it("a strip's second send lands: the op's sends are plain objects, not store proxies", async () => {
+    const [kick] = store.S.project.inserts.filter(m => m.id !== 0).slice(0, 1).map(m => m.id);
+    A.addInsert();
+    A.addInsert();
+    await syncEngine(mock, store, edit);
+    const nonMaster = store.S.project.inserts.filter(m => m.id !== 0);
+    const t1 = nonMaster[nonMaster.length - 2].id, t2 = nonMaster[nonMaster.length - 1].id;
+    const { sendTo } = await import('../state/routing');
+    sendTo(kick, t1);
+    await syncEngine(mock, store, edit);
+    sendTo(kick, t2); // used to die: the op carried the first send's store proxy ("could not be cloned")
+    await syncEngine(mock, store, edit);
+    const tos = store.S.project.inserts.find(m => m.id === kick)!.sends?.map(s => s.to) ?? [];
+    expect(tos).toContain(t1);
+    expect(tos).toContain(t2);
   });
 
   it("the title bar's Cables chip hides the lane docked and maximized, and the choice sticks", async () => {

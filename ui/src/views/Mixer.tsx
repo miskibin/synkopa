@@ -681,8 +681,9 @@ function Strips(props: { full: boolean }) {
 
 /** Height (px) of the cable lane under the strips. */
 const LANE_H = 86;
-/** Height (px) of the docked cable lane: the same curves, shallower dips so the strips keep their room. */
-const LANE_DOCK = 48;
+/** Height (px) of the docked cable lane: the same curves with room for their depth steps (a busy
+ *  routing must not draw its cables on top of each other), shallower so the strips keep their room. */
+const LANE_DOCK = 64;
 /** A send being dragged from a strip's dot: lane coordinates, and the strip under the pointer. */
 const [routeDrag, setRouteDrag] = createSignal<{ from: Id; x: number; y: number; over: Id | null } | null>(null);
 /** Width (px) of one strip in the maximized mixer, as laid out (measured by the lane). */
@@ -707,13 +708,15 @@ function RouteLane(props: { compact?: boolean }) {
   const scCables = createMemo(() => S.project.inserts.flatMap(t => sidechainSources(t).filter(k => index().has(k.id)).map(k => `${k.id}:${t.id}`)));
   const cx = (i: number) => i * stripW() + stripW() / 2;
   // a cable dips lower the farther it goes, and one more step per send of the same strip (no stacking).
-  // Compact: sends keep the upper track, the source's sidechain (and later cables) the lower one, so
-  // a pair connected both ways never shares a curve nor covers its level chip (#444 review)
+  // Compact: the dip is bounded by the room LEFT AFTER the depth step, so the step survives even
+  // where the distance term would clamp — two cables of one strip never land on one curve (a busy
+  // docked lane must stay readable, #444 review, then the user's "cables on top of each other")
   const geo = (a: number, b: number, k: number) => {
-    const x1 = cx(a), x2 = cx(b);
-    const cap = props.compact ? (k === 0 ? laneH() - 22 : laneH() - 10) : laneH() - 14;
-    const depth = Math.min(cap, 16 + Math.min(44, Math.abs(x2 - x1) * 0.12) + k * 9);
-    return { d: `M${x1} 0 C${x1} ${depth} ${x2} ${depth} ${x2} 0`, mx: (x1 + x2) / 2, my: depth * 0.75 };
+    const x1 = cx(a), x2 = cx(b), dip = Math.min(44, Math.abs(x2 - x1) * 0.12);
+    const depth = props.compact
+      ? Math.min(laneH() - 6, 16 + k * 9 + Math.min(26, dip))
+      : Math.min(laneH() - 14, 16 + dip + k * 9);
+    return { d: `M${x1} 0 C${x1} ${depth} ${x2} ${depth} ${x2} 0`, mx: (x1 + x2) / 2, my: depth * 0.75, depth };
   };
   const labelDown = (e: PointerEvent, from: Id, to: Id) => {
     e.stopPropagation(); A.selectInsert(from);
@@ -771,13 +774,17 @@ function RouteLane(props: { compact?: boolean }) {
           const src = () => S.project.inserts[index().get(fromId) ?? 0];
           // below the source's sends, so the two never share a curve
           const g = () => geo(index().get(fromId) ?? 0, index().get(to) ?? 0, sendsOf(src()).length);
+          // compact, sharing the pair with a send: the tag drops under that send's level chip
+          const ly = () => props.compact && sendsOf(src()).some(s => s.to === to)
+            ? Math.min(g().depth * 0.75 + 12, laneH() - 8)
+            : g().my;
           return (
             <g class={['cable sc', { dim: !lit(fromId, to) }]}>
               <path d={g().d} fill="none" stroke={src().color} stroke-width={lit(fromId, to) ? 2 : 1.25} stroke-dasharray="4 3" stroke-linecap="round" />
               <g class="clabel" onPointerDown={e => scLabelDown(e, fromId, to)} onContextMenu={e => e.preventDefault()}>
                 <title>{tr('c.sc.cableTip', { a: nameOf(fromId), b: nameOf(to), fx: scFx(fromId, to) })}</title>
-                <rect x={g().mx - 13} y={g().my - 8} width="26" height="16" rx="3" stroke={src().color} stroke-dasharray="3 2" />
-                <text x={g().mx} y={g().my + 3.5} text-anchor="middle">SC</text>
+                <rect x={g().mx - 13} y={ly() - 8} width="26" height="16" rx="3" stroke={src().color} stroke-dasharray="3 2" />
+                <text x={g().mx} y={ly() + 3.5} text-anchor="middle">SC</text>
               </g>
             </g>
           );
