@@ -626,10 +626,9 @@ function ChanRow(props: { c: Channel; onMenu: (c: Channel, e: MouseEvent) => voi
         onPointerDown={nameDown}>
         <span class="cicon" style={{ color: c().color }}><ChannelIcon c={c()} size={11} deviceSize={15} /></span>
         <span class="ell">{c().name}</span>
-        <Show when={c().kind === 'keys'}><span class="ckind">INST</span></Show>
-        <Show when={c().kind === 'musicbox'}><span class="ckind">MBOX</span></Show>
-        <Show when={c().kind === 'hybrid'}><span class="ckind">HYB</span></Show>
-        <Show when={c().kind === 'plugin'}><span class={['ckind', { err: !!S.fxErrors[c().id] }]}>{S.fxErrors[c().id] ? '! VST3' : 'VST3'}</span></Show>
+        {/* the icon and the tooltip already say what kind of channel this is: the name gets the room,
+            and only a plugin that failed to load is flagged */}
+        <Show when={S.fxErrors[c().id]}><span class="ckind err" aria-label={t('c.fx.instNotLoaded', { e: S.fxErrors[c().id] })}>!</span></Show>
       </button>
     </div>
   );

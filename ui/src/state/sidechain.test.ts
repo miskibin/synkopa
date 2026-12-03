@@ -102,11 +102,13 @@ describe('Sidechain to ▸', () => {
     expect(ins(bass).fx.every(f => f.key == null)).toBe(true);
   });
 
-  it('lets a key insert go nowhere (a ghost kick), but not one that drives nothing', async () => {
+  it('lets any insert go nowhere, as an unrouted insert in FL Studio (a ghost kick, or plain silence)', async () => {
     const { kick, bass } = await pair();
     const R = await import('./routing');
     R.setToMaster(kick, false); await sync();
-    expect(ins(kick).master).not.toBe(false); // sends nowhere, drives nothing: it would just fall silent
+    expect(ins(kick).master).toBe(false); // sends nowhere, drives nothing: heard nowhere, by choice
+    R.setToMaster(kick, true); await sync();
+    expect(ins(kick).master).not.toBe(false);
     SC.sidechainTo(kick, bass); await sync();
     R.setToMaster(kick, false); await sync();
     expect(ins(kick).master).toBe(false);
