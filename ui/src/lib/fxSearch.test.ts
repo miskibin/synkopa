@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest';
+import { FX_ALIASES, matchScore, prepare, soundKey, type SearchDoc } from './fxSearch';
+import type { BuiltinKind } from '../api/types';
+
+const builtin = (k: BuiltinKind, name: string, keywords = ''): [string, SearchDoc] => [k, { name, keywords, aliases: FX_ALIASES[k] }];
+const DOCS: [string, SearchDoc][] = [
+  builtin('eq', 'EQ', 'equalizer filter'),
+  builtin('comp', 'Compressor', 'dynamics'),
+  builtin('warp', 'Warp', 'stutter glitch'),
+  builtin('half', 'Half-time'),
+  builtin('tune', 'Pitch Correct', 'autotune pitch'),
+  builtin('phaser', 'Phaser'),
+  builtin('patina', 'Patina', 'lofi vinyl'),
+  builtin('multiband', 'Multiband'),
+  builtin('reverb', 'Reverb', 'space hall'),
+  ['vst:proq', { name: 'Pro-Q 3', vendor: 'FabFilter', category: 'Fx|EQ' }],
+  ['vst:proc', { name: 'Pro-C 2', vendor: 'FabFilter', category: 'Fx|Dynamics' }],
+  ['vst:ott', { name: 'OTT', vendor: 'Xfer Records', category: 'Fx|Dynamics' }],
+  ['vst:vv', { name: 'Valhalla VintageVerb', vendor: 'Valhalla DSP', category: 'Fx|Reverb' }],
+];
+const P = DOCS.map(([k, d]) => [k, prepare(d)] as const);
+/** Keys in ranked order (stable for ties: the list order). */
+const search = (q: string) => P.map(([k, p]) => [k, matchScore(q, p)] as const).filter(([, s]) => s >= 0).sort((a, b) => a[1] - b[1]).map(([k]) => k);
+
+describe('effect search', () => {
+  it('finds our effect by the name of the plugin people know', () => {
+    expect(search('grossbeat')[0]).toBe('warp');
+    expect(search('gross beat')[0]).toBe('warp');
+    expect(search('melodyne')[0]).toBe('tune');
+    expect(search('rc-20')[0]).toBe('patina');
+    expect(search('rc20')[0]).toBe('patina');
+  });
+
+  it('forgives typos and spelling by ear', () => {
+    expect(search('grosbit')[0]).toBe('warp');
+    expect(search('grossbet')[0]).toBe('warp');
+    expect(search('melodajn')[0]).toBe('tune');
+    expect(search('autotjun')[0]).toBe('tune');
+    expect(search('fazer')[0]).toBe('phaser');
+    expect(search('kompresor')[0]).toBe('comp');
+  });
+
+  it('lists the plugins you own by that maker or name before our stand-in', () => {
+    const fab = search('fabfilter');
+    expect(fab.slice(0, 2).sort()).toEqual(['vst:proc', 'vst:proq']);
+    expect(fab).toContain('eq');
+    expect(fab.indexOf('eq')).toBeGreaterThan(1);
+    const proq = search('pro-q');
+    expect(proq[0]).toBe('vst:proq');
+    expect(proq[1]).toBe('eq');
+    expect(search('ott')[0]).toBe('vst:ott');
+    expect(search('ott')).toContain('multiband');
+  });
+
+  it('a word starting the name beats the same word found elsewhere', () => {
+    expect(search('reverb')[0]).toBe('reverb');
+    expect(search('eq')[0]).toBe('eq');
+  });
+
+  it('every word must match; nonsense finds nothing', () => {
+    expect(search('fabfilter eq')[0]).toBe('vst:proq');
+    expect(search('qqqzzz')).toEqual([]);
+    expect(search('   ')).toEqual([]);
+  });
+
+  it('a typo never outranks an exact match', () => {
+    // "warp" is exact for Warp; nothing reached only by a typo may come first
+    expect(search('warp')[0]).toBe('warp');
+  });
+});
+
+describe('soundKey', () => {
+  it('maps words that sound alike to one key', () => {
+    expect(soundKey('grossbeat')).toBe(soundKey('grosbit'));
+    expect(soundKey('phaser')).toBe(soundKey('fazer'));
+    expect(soundKey('melodyne')).toBe(soundKey('melodajn'));
+  });
+});
+
+describe('aliases', () => {
+  it('cover every built-in effect', () => {
+    for (const [k, list] of Object.entries(FX_ALIASES)) expect(list.length, k).toBeGreaterThan(0);
+  });
+});

@@ -9,7 +9,7 @@ test('add Patina from the picker, turn a module and change preset', async ({ app
   await app.locator('.strip[data-ins="1"] .nmrow').click();
   const n0 = ins(1)(await engine(app)).fx.length;
   await app.getByText('Add effect', { exact: true }).click();
-  const search = app.getByPlaceholder('Search for an effect, plugin or tool…');
+  const search = app.getByPlaceholder('Search effects, presets and plugins');
   // the name of the classic it stands in for finds it
   await search.fill('rc-20');
   await search.press('Enter');

@@ -181,7 +181,7 @@ test.describe('Mixer', () => {
     await app.locator('.strip[data-ins="1"] .nmrow').click();
     const n0 = ins(1)(await engine(app)).fx.length;
     await app.getByText('Add effect', { exact: true }).click();
-    const search = app.getByPlaceholder('Search for an effect, plugin or tool…');
+    const search = app.getByPlaceholder('Search effects, presets and plugins');
     await expect(search).toBeFocused();
     await search.fill('delay');
     await search.press('Enter');
@@ -212,7 +212,7 @@ test.describe('Mixer', () => {
     await app.locator('.strip[data-ins="1"] .nmrow').click();
     const n0 = ins(1)(await engine(app)).fx.length;
     await app.getByText('Add effect', { exact: true }).click();
-    const search = app.getByPlaceholder('Search for an effect, plugin or tool…');
+    const search = app.getByPlaceholder('Search effects, presets and plugins');
     await search.fill('Decapitator');
     await search.press('Enter');
     await pollEngine(app, s => ins(1)(s).fx.length).toBe(n0 + 1);

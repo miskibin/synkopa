@@ -164,13 +164,37 @@
           <p>Effects change a sound: EQ shapes its tone, a compressor evens its level, reverb gives it space. Each insert runs its effects from top to bottom. Not sure which effect you need? <a href="plugins.html">Pick one by what you hear</a>.</p>
           <ol>
             <li>Select the insert, for example the vocal.</li>
-            <li>Press <kbd>Shift</kbd> + <kbd>F9</kbd>, or click <strong>Add effect</strong> under the insert's effect list.<span class="result">The effect picker opens. Type to search, or pick a category. Search forgives typos: <em>kompresr</em> still finds the Compressor, listed after any exact matches.</span></li>
+            <li>Press <kbd>Shift</kbd> + <kbd>F9</kbd>, or click <strong>Add effect</strong> under the insert's effect list.<span class="result">The effect picker opens with the cursor in its search field. See <a href="#find-effect">Find an effect fast</a> below.</span></li>
             <li>Choose <strong>Reverb</strong>.<span class="result">Its window opens, already set to its first preset.</span></li>
             <li>Play a phrase and listen to the end of it.<span class="result">You hear the reverb tail after the last word.</span></li>
             <li>Click the dot on the effect's row in the Mixer to bypass it, then click again to turn it back on. Compare the two.</li>
           </ol>
           <p>To try other settings, step through presets with <strong>‹</strong> and <strong>›</strong> at the top right of the effect window, or click the preset name for the full list.</p>
           <p class="why">Order matters. With an EQ before a reverb, the reverb receives the already-shaped sound. With the EQ after it, the EQ shapes the voice and its tail together. Drag an effect up or down to change the order.</p>
+          <h3 id="find-effect">Find an effect fast</h3>
+          <figure class="annotated-shot">
+            <div class="shot-frame">
+              <a class="shot" href="images/fx-picker.webp"><img src="images/fx-picker.webp" width="880" height="560" alt="The effect picker on the Vocal insert: Suggested shows Pitch Correct, Delay, De-esser and more with why each is there, All effects lists every effect by name in category columns, and the right column lists Pitch Correct's presets." loading="lazy"></a>
+              <span class="shot-pin" style="--x: 9%; --y: 25%" aria-hidden="true">1</span>
+              <span class="shot-pin" style="--x: 9%; --y: 63%" aria-hidden="true">2</span>
+              <span class="shot-pin" style="--x: 86%; --y: 25%" aria-hidden="true">3</span>
+            </div>
+            <figcaption>
+              <ol>
+                <li><strong>Suggested</strong>: what this insert most likely needs next, and why.</li>
+                <li><strong>All effects</strong>, by name in category columns; your plugins follow below.</li>
+                <li>The presets of the highlighted effect.</li>
+              </ol>
+            </figcaption>
+          </figure>
+          <ul>
+            <li><strong>Suggested</strong> reads what the insert carries from its name and from the channels and clips that play into it, for example <em>vocals</em> or <em>drums</em>. It starts from what engineers commonly use on that sound and learns what you add: an effect you keep putting on drums moves up on every drum insert (<em>used 5× on drums</em>), recent habits count more than old ones, and effects already on the insert are left out. Press <kbd>Enter</kbd> to add the first suggestion, or <kbd>Alt</kbd> + <kbd>1</kbd>…<kbd>6</kbd> for any of them.</li>
+            <li><strong>Right-click</strong> any effect or plugin, or press <kbd>Alt</kbd> + <kbd>P</kbd> on the highlighted one, to pin it to Suggested on every insert. Do it again to unpin it.</li>
+            <li><strong>Type to search</strong> effects, your plugins and presets in one list. Type the name of a plugin you know from elsewhere and Synkopa's counterpart comes up: <em>gross beat</em> finds Warp, <em>melodyne</em> finds Pitch Correct, <em>rc-20</em> finds Patina, <em>ott</em> finds Multiband. Plugins you own come first: <em>fabfilter</em> lists your FabFilter plugins, then the Synkopa effects that do the same job.</li>
+            <li>Search forgives typos and spelling by ear: <em>grosbit</em> finds Warp and <em>kompresr</em> finds the Compressor, always after any exact matches.</li>
+            <li>A preset is found by its name: <em>snare no bleed</em> lists <strong>Gate › Snare — no bleed</strong>, and <kbd>Enter</kbd> adds the Gate with that preset. To pick from any effect's presets, press <kbd>Shift</kbd> + <kbd>Enter</kbd> on it, or <kbd>→</kbd> when it is in the rightmost column, then <kbd>↑</kbd> / <kbd>↓</kbd> and <kbd>Enter</kbd>.</li>
+            <li>Drag any row onto a mixer strip to add it there.</li>
+          </ul>
           <h3>Blend, move and reuse effects</h3>
           <ul>
             <li>Each effect row has a <strong>Mix</strong> control that blends the effect with the unprocessed sound (<dfn>dry/wet</dfn>: dry is the original, wet is the effect). Effects with their own Mix knob, such as Reverb, are easier to set there.</li>
