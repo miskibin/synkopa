@@ -480,14 +480,13 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
     if (deleteLeft !== null) g.restore();
   }
   if (deleteLeft !== null) {
-    const mx = cx + autoClipDeleteRight(cw) - AUTO_CLIP_DELETE_ICON_W / 2, my = cy + 7.5;
+    const deleteRight = autoClipDeleteRight(cw);
+    const mx = cx + deleteRight - AUTO_CLIP_DELETE_ICON_W / 2, my = cy + 7.5;
     const text = sel ? T.clipTextSel : T.clipText;
     const hot = v.env?.clip === c.id && v.env.deleteHover;
     g.save();
-    if (hot) {
-      g.fillStyle = rgba(text, 0.1);
-      g.beginPath(); g.roundRect(mx - 6, my - 5.5, 12, 11, 2); g.fill();
-    }
+    g.fillStyle = rgba(text, hot ? 0.2 : 0.12);
+    g.fillRect(cx + deleteLeft, cy, deleteRight - deleteLeft, 15);
     g.fillStyle = hot ? text : rgba(text, 0.75);
     g.font = '500 12px "Geist Variable", Geist, system-ui, sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';
