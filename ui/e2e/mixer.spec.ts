@@ -103,9 +103,9 @@ test.describe('Mixer', () => {
     const w0 = (await strip.boundingBox())!.width;
     const bar = app.locator('.mixhd');
     // this test walks the strip rungs the cable lane would shed (#437): routing off, the docked
-    // strips keep them — the Cables chip or Show → Routing cables puts the lane back
+    // strips keep them — the Cables chip or Show → Cables in docked Mixer puts the lane back
     await bar.click({ button: 'right', position: { x: 700, y: 12 } });
-    await app.getByRole('menuitemcheckbox', { name: 'Routing cables' }).click();
+    await app.getByRole('menuitemcheckbox', { name: 'Cables in docked Mixer' }).click();
     // the docked mixer at its default height: full knobs and the dB readout; the EQ comes with its switch
     await expect(strip.locator('.sctl.k-full')).toBeVisible();
     await expect(strip.locator('.db')).toBeVisible();
@@ -136,7 +136,7 @@ test.describe('Mixer', () => {
     const bar = app.locator('.mixhd');
     const sw = async (name: string) => { await bar.click({ button: 'right', position: { x: 700, y: 12 } }); await app.getByRole('menuitemcheckbox', { name }).click(); };
     // the rungs asserted below are the cable-free ones: the docked lane (#437) would shed them
-    await sw('Routing cables');
+    await sw('Cables in docked Mixer');
     // left and right in one frame, the same width on every strip, on whole pixels
     const frames = await app.locator('.strip[data-ins] .meters').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return [r.left % 1, r.width]; }));
     expect(new Set(frames.map(f => f.join(':'))).size).toBe(1);
@@ -156,14 +156,9 @@ test.describe('Mixer', () => {
     await app.getByRole('menuitemcheckbox', { name: 'Effects on tracks' }).click();
     await expect(full.locator('.sfx')).toHaveCount(0);
     expect((await full.locator('.fwrap').boundingBox())!.height).toBeGreaterThan(h0 + 100);
-    // the cables, send dots and M buttons go together: switched on, the Mix view's lane is there; off, it goes
-    await app.locator('.mixview .mixhd').click({ button: 'right', position: { x: 700, y: 12 } });
-    await app.getByRole('menuitemcheckbox', { name: 'Routing cables' }).click();
+    // the Mix view keeps its cables and send dots while the docked switch is off
     await expect(app.locator('.mixview .routelane')).toBeVisible();
-    await app.locator('.mixview .mixhd').click({ button: 'right', position: { x: 700, y: 12 } });
-    await app.getByRole('menuitemcheckbox', { name: 'Routing cables' }).click();
-    await expect(app.locator('.mixview .routelane')).toHaveCount(0);
-    await expect(full.locator('.rtport')).toHaveCount(0);
+    await expect(full.locator('.rtport')).toHaveCount(1);
     await app.locator('.mixview .mixhd').dblclick({ position: { x: 700, y: 12 } });
     // docked: the values under the knobs and the dB readout
     await expect(strip.locator('.pantxt').first()).toBeAttached();
