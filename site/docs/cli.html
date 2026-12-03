@@ -109,7 +109,7 @@ synkopa undo</code></pre>
           <p>With <code>-p</code> and a file name, the command works on a project file directly. The app does not need to be running and no audio device is used. This is useful for rendering variations in a batch.</p>
           <ol>
             <li>In an empty folder, create a project from the demo song: <code>synkopa new walkthrough.synkopa --template demo</code>.</li>
-            <li>Render it to a WAV file: <code>synkopa -p walkthrough.synkopa render --out walkthrough.wav</code>.<span class="result">The result lists the peak and loudness of the file and whether it clipped.</span></li>
+            <li>Render it to a WAV file: <code>synkopa -p walkthrough.synkopa render --out walkthrough.wav</code>.<span class="result">The result lists the peak, RMS and crest of the file and whether it clipped.</span></li>
             <li>Make a faster copy without touching the original: <code>synkopa -p walkthrough.synkopa bpm 144 --save-as faster.synkopa</code>.</li>
             <li>Render the copy and listen to both files.</li>
           </ol>

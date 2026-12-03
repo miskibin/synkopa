@@ -127,7 +127,7 @@
             <li>Switch back to the <strong>Draw</strong> tool.</li>
           </ol>
           <p>Drag up or down with the Slice tool to cut every track the line crosses at the same point. Hold <kbd>Alt</kbd> to cut off the grid.</p>
-          <p>Cuts do not click. Wherever a clip starts or stops in the middle of its recording, after a cut or a trim, Synkopa fades it in or out over 4 ms while it plays. Two halves left side by side play exactly as the clip did before the cut, and a clip that starts at the very start of its file keeps its sharp attack. The 4 ms fade is not drawn on the clip and does not change its own fades: a longer fade you drag yourself replaces it.</p>
+          <p>Cuts do not click. Wherever a clip starts or stops in the middle of its recording, after a cut or a trim, Synkopa fades it in or out over 1.5 ms while it plays. Two halves left side by side play exactly as the clip did before the cut, and a clip that starts at the very start of its file keeps its sharp attack. The 1.5 ms fade is not drawn on the clip and does not change its own fades: a longer fade you drag yourself replaces it.</p>
 
           <h3 id="slip">Slide the audio inside a clip</h3>
           <p>A trimmed clip plays only part of its file. The <strong>Slip</strong> tool changes which part, without moving the clip: its start and end stay where they are on the timeline and the audio slides underneath. Use it to bring a late snare onto the beat, to choose a different word of a vocal take for the same gap, or to fix a loop that was cut a little early.</p>
@@ -259,7 +259,7 @@
           <ol>
             <li>Open the audio clip's menu and choose <strong>Add as sampler channel</strong>.<span class="result">A new channel with the sample appears in the Channel Rack.</span></li>
             <li>Click the channel's name in the Channel Rack to open its settings, then select <strong>Slice</strong>.</li>
-            <li>Choose <strong>Transients</strong> to cut at every hit, or <strong>Equal</strong> to cut into equal parts. A <dfn>transient</dfn> is the sharp start of a sound, such as a drum hit.</li>
+            <li>Choose <strong>Hits</strong> to cut at every hit, <strong>Beats</strong> to cut at every beat of the song's tempo, or <strong>Equal</strong> to cut into equal parts. <strong>Hits</strong> listens for a <dfn>transient</dfn> — the sharp start of a sound, such as a drum hit — and the <strong>fewer…more</strong> slider sets how quiet a hit may be and still get one.</li>
             <li>Click a slice to hear it.<span class="result">The slice plays from the sampler.</span></li>
             <li>Fix the cuts: drag a marker to move it, double-click to add or remove one.</li>
             <li>Click <strong>Dump to pattern</strong>.<span class="result">The current pattern gets one note per slice, in the original timing, so it plays the sample back as it was.</span></li>
