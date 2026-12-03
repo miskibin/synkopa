@@ -63,3 +63,5 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 glib = "0.18"
 gtk = "0.18"
 gdkx11 = "0.18"
+libloading = "0.9"
+webkit2gtk = "2"
