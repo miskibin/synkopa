@@ -4,7 +4,7 @@ import type { AskService } from '../lib/askLink';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { BeatRange } from '../lib/patLoop';
-import type {
+import type { MidiMap, 
   ClipSample, PreviewWave,
   AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Relinked, RelinkSearch,
   KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiStatus, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect,
@@ -286,6 +286,14 @@ export interface Backend {
   /** The MIDI learn banner is up (`true`) or gone: the app forwards controller moves as
    * `midi-cc` events only while it is. */
   midiLearnListen(on: boolean): Promise<void>;
+  /** The app-level global MIDI links (they survive opening another project; the mappings
+   * manager's Global list). The engine normalizes like a project load and refuses targets
+   * that cannot be global (only the master insert and the selected channel survive). */
+  globalMidiMaps(): Promise<MidiMap[]>;
+  setGlobalMidiMaps(maps: MidiMap[]): Promise<MidiMap[]>;
+  /** The Channel Rack channel the UI selects: what the global links' selected-channel
+   * targets address right now. A change re-resolves those bindings on the audio thread. */
+  setSelectedChannel(id: Id | null): Promise<void>;
   libraryList(): Promise<LibraryList>;
   libraryInstall(id: string): Promise<void>;
   /** Synkopa Instruments: whether the piano's recordings are on this computer and loaded. */
@@ -669,6 +677,9 @@ export function tauriBackend(): Backend {
     updateInstall: () => invoke('update_install'),
     updateSetAuto: on => invoke('update_set_auto', { on }),
     netIgnoreCertErrors: () => invoke('net_ignore_cert_errors'),
+    globalMidiMaps: () => invoke('global_midi_maps'),
+    setGlobalMidiMaps: maps => invoke('set_global_midi_maps', { maps }),
+    setSelectedChannel: id => invoke('set_selected_channel', { id: id ?? null }),
     programVolume: () => invoke('program_volume'),
     setProgramVolume: (vol, save) => invoke('set_program_volume', { vol, save }),
     netSetIgnoreCertErrors: on => invoke('net_set_ignore_cert_errors', { on }),

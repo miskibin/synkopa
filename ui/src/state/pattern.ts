@@ -283,6 +283,9 @@ export function selectChannel(id: Id) {
   if (U.chSel.length) setU('chSel', []);
   if (U.selCh === id) return;
   setU('selCh', id);
+  // the global MIDI links' selected-channel targets follow the selection (the engine
+  // re-resolves its bindings); a missing channel or backend is not a user-facing problem
+  void be().setSelectedChannel(id).catch(() => {});
   const ins = chanById(id)?.insert, m = ins ? S.project.inserts.find(x => x.id === ins) : undefined;
   if (m && U.mixSel !== m.id) setU({ mixSel: m.id, fxSel: m.fx[0]?.id ?? null });
 }

@@ -13,7 +13,7 @@ import { awayZone, releasesFocus } from './lib/focusZone';
 import { snapRes } from './lib/snap';
 import * as A from './state/actions';
 import * as MK from './state/markers';
-import { findFx, S } from './state/store';
+import { findFx, setS, S } from './state/store';
 import { swapTake } from './state/comp';
 import { closeMenu, docked, openRename, say, setU, tucked, U } from './state/ui';
 import { ContextMenu } from './ui/Menu';
@@ -308,6 +308,9 @@ export function App() {
   onMount(() => {
     startMidi();
     startCcLearn();
+    // the global MIDI links (they survive projects): load the app-level list once; a
+    // failed read leaves it empty and the mappings manager explains how learn works
+    void be().globalMidiMaps().then(m => setS('globalMaps', m)).catch(() => {});
     // the gear in a plugin window's header: Synkopa's own window for that plugin channel (in the plugin window's
     // place, which hides until its Plugin button) or effect
     const offSettings = be().on('plugin-settings', ({ id }) => {

@@ -78,6 +78,7 @@
         <a href="#keyboard">Connect a controller</a>
         <a href="#midi-learn">Link a hardware knob</a>
         <a href="#midi-maps">Manage every link</a>
+        <a href="#midi-global">Links that survive projects</a>
         <a href="#record-notes">Record notes</a>
         <a href="#import-midi">Import a MIDI file</a>
         <a href="#export-midi">Export MIDI</a>
@@ -207,6 +208,37 @@
           <p><span class="result">Every edit here is one step in <strong>Edit → Undo</strong>, and the
           list follows the project: learn, re-learn or remove a link anywhere in the app and the row is
           already here.</span></p>
+        </section>
+
+        <section>
+          <h2 id="midi-global">Links that survive projects</h2>
+          <p>A project's links die with it. A <strong>global link</strong> (FL Studio's
+          <em>global link</em>) keeps working whichever song is open: right-click the
+          parameter and pick <strong>Link to controller (all projects)</strong>. The menu
+          offers it only where a link can mean the same thing in every project:</p>
+          <ul>
+            <li><strong>The master strip's fader, pan, EQ and width knobs</strong> — they drive
+            the master mixer strip of whatever project is open.</li>
+            <li><strong>A Channel Rack channel's volume or pan knob</strong> — the link follows
+            the channel the rack currently selects, so one hardware fader rides whatever
+            instrument you are editing. With nothing selected (or the channel deleted) the link
+            simply does nothing.</li>
+          </ul>
+          <p>Everything else names one project's own thing (a channel, an effect, a clip), so it
+          only takes an ordinary project link. Global links are saved beside the app's settings
+          (<code>global-midi-maps.json</code>), not in the song, and edits to them have no undo
+          step.</p>
+          <h3>Project links win</h3>
+          <p>While the open project holds its own link on the same controller number, that link
+          drives and the global one waits — removing the project link hands the controller back
+          to the global one. The mappings dialog marks such a waiting row
+          <strong>shadowed</strong>, and the <strong>All projects</strong> group lists every
+          global link under the project's own. The pickup rule is the same as everywhere: a
+          global link takes a parameter over only after the controller's position crosses the
+          value the parameter sits at, so opening a project never snaps the mix.</p>
+          <p><span class="result">A global learn confirms like any other ("Master · Volume ← CC 7"),
+          and the parameter's menu shows <strong>CC 7 · all projects</strong> with
+          <strong>Remove global link</strong>.</span></p>
         </section>
 
         <section>

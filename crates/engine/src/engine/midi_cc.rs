@@ -3,12 +3,46 @@
 
 use super::*;
 
+/// The bindings that drive now: the project's maps win per CC; the app-level global maps
+/// fill the CCs no enabled project map holds (FL: a project link shadows the global one
+/// until it is removed). Global maps keep their raw targets — the selected-channel ones
+/// resolve per use through [`resolve_scope_target`], against the selection of the moment.
+pub(super) fn active_cc_maps(p: &Project, global: &[MidiMap]) -> Vec<MidiMap> {
+    let mut out = p.cc_maps.clone();
+    for m in global {
+        if m.enabled && !out.iter().any(|x| x.enabled && x.cc == m.cc) {
+            out.push(m.clone());
+        }
+    }
+    out
+}
+
+/// Resolves a binding's target for the current moment: a global map's selected-channel
+/// target becomes the selected channel's own target (dormant — `None` — without a
+/// selection or when the channel is gone); everything else is itself. The timeline, the
+/// manual values and the landed-value write-back all read through this, so one global
+/// binding moves whatever the selection names right now.
+pub(super) fn resolve_scope_target(p: &Project, t: &AutoTarget, sel: Option<Id>) -> Option<AutoTarget> {
+    match t {
+        AutoTarget::SelChanVol => {
+            let id = sel?;
+            p.channels.iter().any(|c| c.id == id).then_some(AutoTarget::ChanVol { id })
+        }
+        AutoTarget::SelChanPan => {
+            let id = sel?;
+            p.channels.iter().any(|c| c.id == id).then_some(AutoTarget::ChanPan { id })
+        }
+        _ => Some(t.clone()),
+    }
+}
+
 pub(super) fn sync_manual_values(c: &mut Core) {
     let mut present = [false; 128];
     let mut changes = [None; 128];
-    for map in c.project.cc_maps.iter().filter(|m| m.enabled && m.cc < 128) {
+    for map in active_cc_maps(&c.project, &c.global_cc_maps).iter().filter(|m| m.enabled && m.cc < 128) {
         let cc = map.cc as usize;
-        let Some(value) = project_value(&c.project, &map.target).filter(|v| v.is_finite()) else { continue };
+        let Some(resolved) = resolve_scope_target(&c.project, &map.target, c.selected_channel) else { continue };
+        let Some(value) = project_value(&c.project, &resolved).filter(|v| v.is_finite()) else { continue };
         present[cc] = true;
         let previous = &mut c.cc_manual_values[cc];
         if let Some((old, before)) = previous.as_mut().filter(|(old, _)| old == map) {
@@ -43,6 +77,9 @@ fn project_value(p: &Project, target: &AutoTarget) -> Option<f32> {
     let clip = |id| p.clips.iter().find(|c| c.id == id && c.kind == ClipKind::Audio);
     Some(
         match target {
+            // the selected-channel targets are global-scope only: callers resolve them to
+            // a channel's own target first, so a raw one has no project value
+            AutoTarget::SelChanVol | AutoTarget::SelChanPan => return None,
             AutoTarget::InsertVol { id } => p.insert(*id)?.vol,
             AutoTarget::InsertPan { id } => pan(p.insert(*id)?.pan),
             AutoTarget::InsertEq { id, param } => {
@@ -138,7 +175,7 @@ impl Engine {
     /// controller. Not a manual edit: the pickup stays engaged. Returns whether the project
     /// changed (listeners are not told here).
     pub(super) fn commit_cc(&self, c: &mut Core) -> bool {
-        if c.wires.is_none() || c.project.cc_maps.is_empty() {
+        if c.wires.is_none() || (c.project.cc_maps.is_empty() && c.global_cc_maps.is_empty()) {
             return false;
         }
         let shared = self.shared();
@@ -158,11 +195,15 @@ impl Engine {
             if ep != epoch || !value.is_finite() {
                 continue;
             }
-            let Some(map) = c.project.cc_maps.iter().find(|m| m.enabled && m.cc == cc && m.id & 0xff_ffff == id).cloned() else {
+            let active = active_cc_maps(&c.project, &c.global_cc_maps);
+            let Some(map) = active.iter().find(|m| m.enabled && m.cc == cc && m.id & 0xff_ffff == id).cloned() else {
                 continue;
             };
+            // a global map's selected-channel target writes through to the channel it names
+            // right now; with none the binding is dormant and nothing lands
+            let Some(resolved) = resolve_scope_target(&c.project, &map.target, c.selected_channel) else { continue };
             let snapshot = (c.cc_burst.is_none() && c.gesture.is_none()).then(|| c.project.clone());
-            let Some(dd) = set_project_value(&mut c.project, &map.target, value) else { continue };
+            let Some(dd) = set_project_value(&mut c.project, &resolved, value) else { continue };
             d.merge(dd);
             any = true;
             let now = std::time::Instant::now();
@@ -172,7 +213,7 @@ impl Engine {
             }
             // the controller's own edit: what `sync_manual_values` compares against (so the
             // pickup stays engaged), and the anchor a rebuilt stream picks up from
-            if let Some(v) = project_value(&c.project, &map.target) {
+            if let Some(v) = project_value(&c.project, &resolved) {
                 c.cc_manual_values[cc as usize] = Some((map.clone(), v));
                 if let Some(a) = c.cc_anchors[cc as usize].as_mut().filter(|a| a.id == map.id) {
                     a.value = v;
@@ -244,7 +285,11 @@ pub(super) fn close_cc_burst(c: &mut Core) -> bool {
 /// nothing does, so the project and what plays must agree. True when the mixer's fast path
 /// (`Cmd::Mix` and the changed effect parameters) must run.
 pub(super) fn resend_unbound(c: &mut Core) -> bool {
-    let now: Vec<AutoTarget> = c.project.cc_maps.iter().filter(|m| m.enabled).map(|m| m.target.clone()).collect();
+    let now: Vec<AutoTarget> = active_cc_maps(&c.project, &c.global_cc_maps)
+        .iter()
+        .filter(|m| m.enabled)
+        .filter_map(|m| resolve_scope_target(&c.project, &m.target, c.selected_channel))
+        .collect();
     let gone: Vec<AutoTarget> = c.cc_bound.iter().filter(|t| !now.contains(t)).cloned().collect();
     c.cc_bound = now;
     let mut params = false;
@@ -295,6 +340,9 @@ pub(super) fn set_project_value(p: &mut Project, target: &AutoTarget, v: f32) ->
     let timeline_d = Dirty { timeline: true, ..Default::default() };
     let rt_target = graph::resolve_target(p, target);
     match target {
+        // the selected-channel targets are global-scope only: the landed-value write-back
+        // resolves them to a channel's own target first (see `resolve_scope_target`)
+        AutoTarget::SelChanVol | AutoTarget::SelChanPan => None,
         AutoTarget::InsertVol { id } => put(&mut p.inserts.iter_mut().find(|m| m.id == *id)?.vol, v, params_d),
         AutoTarget::InsertPan { id } => put(&mut p.inserts.iter_mut().find(|m| m.id == *id)?.pan, pan, params_d),
         AutoTarget::InsertWidth { id } => put(&mut p.inserts.iter_mut().find(|m| m.id == *id)?.width, v * 2.0, params_d),

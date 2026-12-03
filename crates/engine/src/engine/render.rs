@@ -416,9 +416,12 @@ impl Engine {
         let mut errs = HashMap::new();
         let mut hosted = HashMap::new();
         let graph = build_graph(&project, &HashMap::new(), sr, block, &*self.factory, false, &mut errs, &mut hosted);
-        // the offline render is the song itself: a live tweak's override does not apply to it
+        // the offline render is the song itself: a live tweak's override does not apply to it,
+        // and neither do the app-level global bindings (a render has no controller, no selection)
         let mut tl = build_timeline(
             &project,
+            &project.cc_maps,
+            None,
             &mut |clip| store_snapshot.get(&clip.id).cloned(),
             &takes,
             &HashMap::new(),

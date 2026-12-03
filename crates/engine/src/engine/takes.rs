@@ -288,8 +288,16 @@ impl Engine {
         // an anchor is the position of ONE binding: with no enabled binding on this CC there
         // is nothing to arm (a learn whose op was refused, a binding removed meanwhile), and
         // what is remembered is the binding it answers for — a stream rebuilt after the CC
-        // was re-learned must not be handed this anchor for the new binding
-        let Some(m) = c.project.cc_maps.iter().find(|m| m.enabled && m.cc == cc) else {
+        // was re-learned must not be handed this anchor for the new binding. The active
+        // binding: a project's map shadows the global one on the same CC (the anchor arms
+        // the winner, a shadowed global twin must not steal it back)
+        let Some(m) = c
+            .project
+            .cc_maps
+            .iter()
+            .find(|m| m.enabled && m.cc == cc)
+            .or_else(|| c.global_cc_maps.iter().find(|m| m.enabled && m.cc == cc))
+        else {
             return;
         };
         let value = anchor.clamp(0.0, 1.0);

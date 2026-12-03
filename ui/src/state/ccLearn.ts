@@ -1,10 +1,10 @@
 import { be } from '../api/backend';
-import { RESERVED_CCS, type AutoTarget, type MidiMap } from '../api/types';
+import { RESERVED_CCS, isGlobalTarget, type AutoTarget, type Id, type MidiMap } from '../api/types';
 import { commit, projectRevision, settled } from './edit';
 import { ccLearning, setCcLearning, type ArmedCcLearn } from './ccArm';
-import { allocId, S } from './store';
-import { say } from './ui';
-import { readTarget, normalize, targetKey } from '../lib/automation';
+import { allocId, setS, S } from './store';
+import { U, say } from './ui';
+import { readTarget, normalize, resolveSelTarget, targetKey } from '../lib/automation';
 import { t as tl } from '../lib/i18n';
 
 /**
@@ -17,6 +17,22 @@ export { cancelCcLearn, ccLearning } from './ccArm';
 
 /** The CC map that drives `target` (the menu shows its number and a remove item). */
 export const ccMapOf = (target: AutoTarget) => S.project.ccMaps?.find(m => targetKey(m.target) === targetKey(target));
+
+/** The global-scope target a control's target maps to (`null`: this control cannot take a
+ * global link): the master insert's targets are themselves (`inserts[0]` is the master in
+ * every project); a channel fader becomes the selected-channel target — the link follows
+ * whatever channel the rack selects. */
+export function globalLearnTarget(target: AutoTarget): AutoTarget | null {
+  const t: AutoTarget = target.kind === 'chanVol' ? { kind: 'selChanVol' } : target.kind === 'chanPan' ? { kind: 'selChanPan' } : target;
+  return isGlobalTarget(t) ? t : null;
+}
+
+/** The GLOBAL map that drives `target` (the menu's global tag + remove item). */
+export const ccMapOfGlobal = (target: AutoTarget) => (S.globalMaps ?? []).find(m => targetKey(m.target) === targetKey(globalLearnTarget(target) ?? target));
+
+/** Global maps live outside the project: their ids come from their own counter over the
+ * list (stability across edits is what the engine's pickup state keys on). */
+const allocGlobalId = (maps: MidiMap[]): Id => (maps.reduce((x, m) => Math.max(x, m.id), 0) + 1) as Id;
 
 let started = false;
 /** Call once at app start (App onMount): listens for controller changes. Esc is App's own
@@ -34,9 +50,12 @@ export async function startCcLearn() {
 
 /** Arms the learn for one parameter: the banner waits for a controller move. A hosted
  * plugin parameter keeps its value out of the project, so its menu passes the live
- * normalized value as `anchor` (project targets read their own). */
-export function armCcLearn(target: AutoTarget, label: string, anchor?: number) {
-  setCcLearning({ target, label, anchor });
+ * normalized value as `anchor` (project targets read their own). `scope` 'global' binds
+ * the next controller app-wide (the link survives projects; the target must be one
+ * `globalLearnTarget` allows). */
+export function armCcLearn(target: AutoTarget, label: string, anchor?: number, scope: 'project' | 'global' = 'project') {
+  // the project scope stays the shape it always was (tests key on it); the global one tags it
+  setCcLearning(scope === 'global' ? { target, label, anchor, scope } : { target, label, anchor });
 }
 
 /** The plain-object CC maps of the current project (store proxies do not survive being
@@ -53,6 +72,7 @@ async function finish(arm: ArmedCcLearn, cc: number) {
     return;
   }
   setCcLearning(null);
+  if (arm.scope === 'global') return finishGlobal(arm, cc);
   // the pickup anchor: the engine keeps it per CC number until the binding's first event,
   // so queueing it after the op is as good as before (no S.project read past an await —
   // a project change mid-learn cannot poison the op)
@@ -92,4 +112,48 @@ export function removeCcMap(target: AutoTarget, label: string) {
     guard: () => S.revision === rev,
     ifRevision: projectRevision(),
   });
+}
+
+/** The global learn's landing: no op, no undo — the list is app state (like the settings),
+ * replaced wholesale on the backend and mirrored into the store from its normalized reply. */
+async function finishGlobal(arm: ArmedCcLearn, cc: number) {
+  // the anchor: the selected channel's position right now (dormant without one — the
+  // binding arms nothing and the first crossing picks up instead)
+  let anchor = arm.anchor;
+  if (anchor == null) {
+    const concrete = resolveSelTarget(S.project, arm.target, U.selCh);
+    if (concrete) {
+      const cur = readTarget(S.project, concrete);
+      if (cur != null) anchor = normalize(S.project, S.catalog, concrete, cur);
+    }
+  }
+  const rest = (S.globalMaps ?? []).map(m => ({ ...m, target: { ...m.target } })).filter(m => m.cc !== cc && targetKey(m.target) !== targetKey(arm.target));
+  const maps: MidiMap[] = [...rest, { id: allocGlobalId(rest), cc, target: { ...arm.target }, min: 0, max: 1, enabled: true }];
+  try {
+    const next = await be().setGlobalMidiMaps(maps);
+    setGlobal(next);
+    if (anchor != null && Number.isFinite(anchor)) await be().armMidiCc(cc, Math.min(Math.max(anchor, 0), 1), S.revision);
+    say(tl('a.au.ccLearned', { label: arm.label, cc }));
+  } catch (e) {
+    say(String(e).replace(/^Error:\s*/, ''));
+  }
+}
+
+/** Writes the store's copy of the global list from a backend reply (the engine normalized
+ * it — clamped endpoints, deduped CCs — and the UI keeps the engine's word). */
+export function setGlobal(maps: MidiMap[]) {
+  setS('globalMaps', maps);
+}
+
+/** Removes the GLOBAL binding that drives `target` (the parameter menu's global remove
+ * item; the target is the converted one `globalLearnTarget` built). */
+export function removeCcMapGlobal(target: AutoTarget, label: string) {
+  const rest = (S.globalMaps ?? []).map(m => ({ ...m, target: { ...m.target } })).filter(m => targetKey(m.target) !== targetKey(target));
+  void be()
+    .setGlobalMidiMaps(rest)
+    .then(next => {
+      setGlobal(next);
+      say(tl('a.au.ccRemoved', { label }));
+    })
+    .catch(e => say(String(e).replace(/^Error:\s*/, '')));
 }

@@ -37,8 +37,22 @@ export const isPluginTarget = (t: AutoTarget): t is Extract<AutoTarget, { kind: 
 /** The id `pluginParams` / `pluginSetParam` take for a plugin target: the effect's, or the instrument channel's. */
 export const pluginHostId = (t: Extract<AutoTarget, { kind: 'plugin' | 'pluginInst' }>): Id => (t.kind === 'plugin' ? t.fxId : t.chanId);
 
+/** The concrete target a global link's selected-channel target addresses right now (`null`:
+ * no selection, or the channel is gone — the binding is dormant). The arm anchors and the
+ * read paths resolve through this, exactly like the engine's `resolve_scope_target`; every
+ * other target is itself. */
+export function resolveSelTarget(p: Project, t: AutoTarget, sel: Id | null): AutoTarget | null {
+  if (t.kind === 'selChanVol' || t.kind === 'selChanPan') {
+    if (sel == null || !(p.channels ?? []).some(c => c.id === sel)) return null;
+    return t.kind === 'selChanVol' ? { kind: 'chanVol', id: sel } : { kind: 'chanPan', id: sel };
+  }
+  return t;
+}
+
 export function targetKey(t: AutoTarget): string {
   switch (t.kind) {
+    case 'selChanVol': return 'selVol';
+    case 'selChanPan': return 'selPan';
     case 'fx': return 'fx:' + t.fxId + ':' + t.param;
     case 'mix': return 'mix:' + t.fxId;
     case 'insertVol': return 'iv:' + t.id;
@@ -83,8 +97,10 @@ function fxOf(p: Project, id: Id) {
 export function normalize(p: Project, cat: Catalog | null, t: AutoTarget, x: number): number {
   switch (t.kind) {
     case 'mix': case 'insertVol': case 'trackVol': case 'chanVol': return c01(x);
+    case 'selChanVol': return c01(x);
     case 'plugin': case 'pluginInst': return c01(x);
     case 'insertPan': case 'chanPan': case 'clipPan': return c01((x + 1) / 2);
+    case 'selChanPan': return c01((x + 1) / 2);
     case 'insertWidth': return c01(x / 2);
     case 'clipGain': return lin(x, CLIP_GAIN_DB.min, CLIP_GAIN_DB.max);
     case 'insertEq': return eqNorm(t.param, x);
@@ -110,8 +126,10 @@ export function denormalize(p: Project, cat: Catalog | null, t: AutoTarget, v: n
   v = c01(v);
   switch (t.kind) {
     case 'mix': case 'insertVol': case 'trackVol': case 'chanVol': return v;
+    case 'selChanVol': return v;
     case 'plugin': case 'pluginInst': return v;
     case 'insertPan': case 'chanPan': case 'clipPan': return v * 2 - 1;
+    case 'selChanPan': return v * 2 - 1;
     case 'insertWidth': return v * 2;
     case 'clipGain': return unlin(v, CLIP_GAIN_DB.min, CLIP_GAIN_DB.max);
     case 'insertEq': return eqDenorm(t.param, v);
@@ -137,6 +155,7 @@ export function denormalize(p: Project, cat: Catalog | null, t: AutoTarget, v: n
 /** The control's current (static) value in its own unit, or null if the target is gone. */
 export function readTarget(p: Project, t: AutoTarget): number | null {
   switch (t.kind) {
+    case 'selChanVol': case 'selChanPan': return null; // global links only: callers resolve them to the selected channel first
     case 'plugin': case 'pluginInst': return null; // lives in the plugin, not the project; the fx window passes it
     case 'mix': return fxOf(p, t.fxId)?.f.mix ?? (fxOf(p, t.fxId) ? 1 : null);
     case 'insertVol': return p.inserts.find(m => m.id === t.id)?.vol ?? null;
@@ -184,6 +203,7 @@ export function writeTargetOps(p: Project, t: AutoTarget, x: number): Op[] | nul
     return ff && n ? [{ op: 'putFx', insertId: ff.m.id, fx: n }] : null;
   };
   switch (t.kind) {
+    case 'selChanVol': case 'selChanPan': return null; // global links only: the engine resolves them to the selected channel
     case 'plugin': case 'pluginInst': return null;
     case 'mix': return fx(t.fxId, f => ({ ...f, mix: x }));
     case 'insertVol': return insert(t.id, { vol: x });
@@ -362,6 +382,7 @@ export function homeTrack(p: Project, target: AutoTarget): number | null {
     return routed >= 0 ? routed : null;
   };
   switch (target.kind) {
+    case 'selChanVol': case 'selChanPan': return null; // global links only: never an automation target
     case 'fx': case 'mix': case 'plugin': { const ff = fxOf(p, target.fxId); return ff ? feeding(ff.m.id) : null; }
     case 'insertVol': case 'insertPan': case 'insertWidth': case 'insertEq': return feeding(target.id);
     case 'trackVol': { const i = p.tracks.findIndex(t => t.id === target.id); return i >= 0 ? i : null; }
@@ -448,6 +469,8 @@ export function targetLabel(p: Project, cat: Catalog | null, t: AutoTarget, para
       const pn = paramLabel ?? tl('a.au.pluginParam', { id: String(t.paramId) });
       return (chanOf(p, t.chanId)?.name ?? '?') + ' · ' + pn;
     }
+    case 'selChanVol': return tl('a.au.selVol');
+    case 'selChanPan': return tl('a.au.selPan');
     case 'insertVol': return insName(t.id) + ' · ' + tl('a.au.vol');
     case 'insertPan': return insName(t.id) + ' · ' + tl('a.au.pan');
     case 'insertEq': return insName(t.id) + ' · EQ ' + tl(('c.seq.p.' + t.param) as TranslationKey);
@@ -482,6 +505,8 @@ export function sortPoints(pts: AutoPoint[]): AutoPoint[] {
 export function autoValueText(p: Project, cat: Catalog | null, t: AutoTarget, v: number): string {
   const x = denormalize(p, cat, t, v);
   switch (t.kind) {
+    case 'selChanVol': return volText(x);
+    case 'selChanPan': return panText(x);
     case 'insertVol': case 'trackVol': case 'chanVol': return volText(x);
     case 'insertPan': case 'chanPan': case 'clipPan': return panText(x);
     case 'insertWidth': return widthText(x);

@@ -36,7 +36,9 @@ beforeEach(async () => {
   // each case starts from the sketch on both sides (an earlier case's bindings must not leak)
   await mock.projectOpen();
   await mock.applyOps([{ op: 'setCcMaps', maps: [] }]);
+  await mock.setGlobalMidiMaps([]); // the app-level list outlives a project: clear it per case
   store.replaceState(await mock.getState());
+  store.setS('globalMaps', []); // not in the engine state: clear the store's copy too
   await settle();
 });
 
@@ -483,5 +485,57 @@ describe('MIDI mappings shortcut in the app key chain', () => {
     expect(ui.U.midiMaps).toBe(true);
     input.remove();
     input2.remove();
+  });
+
+  const globalMap = (over: Partial<MidiMap> = {}): MidiMap =>
+    ({ id: 500, cc: 30, target: { kind: 'insertVol', id: 0 }, min: 0, max: 1, enabled: true, ...over });
+
+  const openDialog = async () => {
+    ui.setU('midiMaps', true);
+    render(() => dialog.MidiMapsDialog());
+    await tick();
+  };
+
+  it('the All projects section lists the global links; the count covers both scopes', async () => {
+    await mock.setGlobalMidiMaps([globalMap()]);
+    store.setS('globalMaps', await mock.globalMidiMaps());
+    await openDialog();
+    expect(screen.getByText(t('d.mm.globalHd'))).toBeTruthy();
+    expect(document.querySelectorAll('[data-mm-row][data-mm-scope="global"]').length).toBe(1);
+    expect(document.querySelector('.mm-count')?.textContent).toBe(String(1));
+  });
+
+  it('a global row whose CC the project binds wears the shadowed mark', async () => {
+    await mock.setGlobalMidiMaps([globalMap({ id: 501, cc: 31 })]);
+    store.setS('globalMaps', await mock.globalMidiMaps());
+    await mock.applyOps([{ op: 'setCcMaps', maps: [{ id: 7, cc: 31, target: { kind: 'insertVol', id: 1 }, min: 0, max: 1, enabled: true }] }]);
+    store.replaceState(await mock.getState());
+    await openDialog();
+    expect(document.querySelector('.mm-shad')).toBeTruthy();
+    // the un-shadowed row (cc 30) has none
+    const rows = document.querySelectorAll('[data-mm-row][data-mm-scope="global"]');
+    expect(rows.length).toBe(1); // only the cc-31 row is in this case's list
+  });
+
+  it('a global row’s switch and delete ride the app-level list, not an op', async () => {
+    await mock.setGlobalMidiMaps([globalMap()]);
+    store.setS('globalMaps', await mock.globalMidiMaps());
+    const applySpy = vi.spyOn(mock, 'applyOps');
+    const setSpy = vi.spyOn(mock, 'setGlobalMidiMaps');
+    await openDialog();
+    const row = document.querySelector('[data-mm-row][data-mm-scope="global"]')!;
+    (row.querySelector('.mm-switch') as HTMLElement).click();
+    await tick();
+    expect(applySpy).not.toHaveBeenCalled();
+    expect(setSpy).toHaveBeenCalled();
+    const sent = setSpy.mock.calls[setSpy.mock.calls.length - 1][0];
+    expect(sent.find(m => m.cc === 30)?.enabled).toBe(false);
+    // the commit rebuilt this very row (optimistic copy, then the reply): query the live one
+    const live = document.querySelector('[data-mm-row][data-mm-scope="global"]')!;
+    (live.querySelector('.mm-del') as HTMLElement).click();
+    await tick();
+    const gone = setSpy.mock.calls[setSpy.mock.calls.length - 1][0];
+    expect(gone.some(m => m.cc === 30)).toBe(false);
+    expect(store.S.globalMaps.some(m => m.cc === 30)).toBe(false);
   });
 });

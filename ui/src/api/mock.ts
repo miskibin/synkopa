@@ -52,7 +52,7 @@ import type {
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
 import { MockUpdates } from './mockUpdates';
 import { MOCK_LV2 } from './mockPlugins';
-import { STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, UNSAFE_PLUGIN, VOL_UNITY } from './types';
+import { MAX_CC_MAPS, MAX_CC_SMOOTH_MS, RESERVED_CCS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, UNSAFE_PLUGIN, VOL_UNITY, isGlobalTarget } from './types';
 /** engine `sample_info::FIT_MAX_BEATS`: the longest file a drop stretches to the song. */
 const FIT_MAX_BEATS = 64.5;
 import { fromNormalized, lv2Param } from '../lib/pluginParam';
@@ -2823,6 +2823,32 @@ export class MockBackend implements Backend {
   async netSetIgnoreCertErrors(on: boolean) { this.ignoreCertErrors = on; }
   private programVol = VOL_UNITY;
   async programVolume() { return this.programVol; }
+  private globalMaps: MidiMap[] = [];
+  private selChan: Id | null = null;
+  async globalMidiMaps() { return this.globalMaps; }
+  async setGlobalMidiMaps(maps: MidiMap[]) {
+    // like the engine: the whole batch refuses when a target cannot be global, then the
+    // list normalizes (bad/reserved CCs drop, endpoints clamp, one per CC, the cap holds)
+    for (const m of maps) {
+      if (!isGlobalTarget(m.target)) throw new Error(`cc ${m.cc}: this target cannot be a global link`);
+    }
+    const out: MidiMap[] = [];
+    for (const m of maps) {
+      if (m.cc > 127 || RESERVED_CCS.includes(m.cc)) continue;
+      const a = Number.isFinite(m.min) ? m.min : 0;
+      const b = Number.isFinite(m.max) ? m.max : 1;
+      const found = out.find(x => x.cc === m.cc);
+      const norm: MidiMap = { ...m, min: Math.min(1, Math.max(0, a)), max: Math.min(1, Math.max(0, b)), timeMs: Math.min(MAX_CC_SMOOTH_MS, m.timeMs ?? 0) };
+      if (found) Object.assign(found, norm);
+      else out.push(norm);
+    }
+    out.length = Math.min(out.length, MAX_CC_MAPS);
+    this.globalMaps = out;
+    return out;
+  }
+  async setSelectedChannel(id: Id | null) { this.selChan = id; }
+  /** Test/inspection hook: the channel the global links' selected-channel targets address. */
+  selectedChannel() { return this.selChan; }
   async setProgramVolume(vol: number, _save: boolean) {
     this.programVol = Number.isFinite(vol) ? Math.min(1, Math.max(0, vol)) : VOL_UNITY;
     return this.programVol;

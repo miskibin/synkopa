@@ -8,6 +8,13 @@ shown in the app after an update and is published as the release notes (see
 
 ### Added
 
+- **Global MIDI links** (FL Studio's global links): bind a controller once, keep it in every
+  project. Right-click the master strip's fader, pan, EQ or width knob — or a Channel Rack
+  channel's volume or pan — and pick **Link to controller (all projects)**. Master knobs drive
+  the master strip of whatever project is open; a channel knob follows the channel the rack
+  selects. The project's own link on the same CC wins while it exists, and the mappings dialog
+  (Ctrl+Alt+M) lists the app-wide links in an **All projects** group, marking the ones a
+  project currently shadows. Saved with the app's settings, not with the song.
 - **Fine pitch for single notes** in the Piano roll, as in FL Studio. The lane under the notes
   has a third target, **Fine**: drag a note's bar up or down to detune it by up to an octave
   (10-cent steps, Ctrl for single cents). Synkopa's own instruments play it; a VST3 plugin is

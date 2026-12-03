@@ -628,7 +628,12 @@ export type AutoTarget =
   | { kind: 'pluginInst'; chanId: Id; paramId: number }
   /** An audio clip's own gain (−24..+12 dB, `CLIP_GAIN_DB`) and pan. */
   | { kind: 'clipGain'; id: Id }
-  | { kind: 'clipPan'; id: Id };
+  | { kind: 'clipPan'; id: Id }
+  /** Global links only (`isGlobalTarget`): the Channel Rack channel the UI selects. The
+   * binding follows the selection; with none it stays dormant. A project's maps may not
+   * use it (the op refuses). */
+  | { kind: 'selChanVol' }
+  | { kind: 'selChanPan' };
 /** The span of an audio clip's gain automation, dB (the sample editor's VOL knob; rt.rs `CLIP_GAIN_DB`). */
 export const CLIP_GAIN_DB = { min: -24, max: 12 } as const;
 /** `t` beats from the start of the automation, `v` normalised 0..1. */
@@ -644,6 +649,14 @@ export const MAX_CC_MAPS = 128;
 export const RESERVED_CCS = [1, 64, 120, 123];
 /** Cap on a binding's smoothing time in ms (the op clamps, like the engine). */
 export const MAX_CC_SMOOTH_MS = 2000;
+/** Whether `target` may address a GLOBAL link (the app-level maps that survive projects):
+ * only what means the same thing in every project — the master mixer insert (`inserts[0]`,
+ * always id 0) and the selected-channel targets. Everything else names a project-scoped
+ * thing whose id the next project gives to something else. */
+export const isGlobalTarget = (t: AutoTarget): boolean =>
+  t.kind === 'insertVol' || t.kind === 'insertPan' || t.kind === 'insertWidth' || t.kind === 'insertEq'
+    ? t.id === 0
+    : t.kind === 'selChanVol' || t.kind === 'selChanPan';
 
 /** How a controller's travel maps onto the target (engine `model::CcCurve`, FL's mapping
  * formula presets — the absolute family). */

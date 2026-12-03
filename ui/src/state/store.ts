@@ -45,6 +45,9 @@ export interface EngineState {
   fxErrors: Record<string, string>;
   /** Automation ids a manual tweak overrode while playing (knobs show the override; re-enable or stop clears). */
   overriddenAutos: Id[];
+  /** The app-level global MIDI links (they survive projects; `global-midi-maps.json`).
+   * Not part of the project: no undo, no revision, loaded at boot and replaced on set. */
+  globalMaps: MidiMap[];
 }
 
 const emptyProject = (): Project => ({ version: 2, bpm: 128, tracks: [], inserts: [], patterns: [], sources: [], clips: [], loop: null, nextId: 1 });
@@ -52,7 +55,7 @@ const emptyProject = (): Project => ({ version: 2, bpm: 128, tracks: [], inserts
 export const [S, setS] = createStore<EngineState>({
   ready: false, project: emptyProject(), revision: 0, canUndo: false, canRedo: false, undoLabel: null, redoLabel: null,
   transport: { playing: false, rec: false, monitor: false, metro: false, countIn: true, startBeat: 0, recAudio: true, recNotes: true, recQuantize: 0, recAutomation: true, recAutoLatch: false },
-  path: null, dirty: false, catalog: null, audition: {}, stretching: {}, missing: {}, fxErrors: {}, overriddenAutos: [],
+  path: null, dirty: false, catalog: null, audition: {}, stretching: {}, missing: {}, fxErrors: {}, overriddenAutos: [], globalMaps: [],
 });
 
 /** The project as plain objects, equal to `S.project` (see the header). Read only: never mutate it. */

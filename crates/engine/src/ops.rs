@@ -1278,6 +1278,14 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 if m.cc > 127 {
                     return Err(OpError::Invalid(format!("cc {} is out of range 0..127", m.cc)));
                 }
+                // the selected channel is a global-links target (the app-level maps): it
+                // names no project-scoped thing, so a project's binding cannot use it
+                if matches!(m.target, AutoTarget::SelChanVol | AutoTarget::SelChanPan) {
+                    return Err(OpError::Invalid(format!(
+                        "cc {}: the selected channel is a global-link target — a project's maps cannot use it",
+                        m.cc
+                    )));
+                }
                 if crate::model::RESERVED_CCS.contains(&m.cc) {
                     return Err(OpError::Invalid(format!("cc {} is reserved (mod wheel, pedal, all notes off)", m.cc)));
                 }
