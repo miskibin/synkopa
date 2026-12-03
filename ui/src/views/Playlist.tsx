@@ -328,7 +328,17 @@ export function Playlist() {
   const editedPats = new Map<Id, number>();
   // clip edits: the old and the new box of each clip; pattern edits: the clips of that pattern;
   // edits of fields the grid does not draw (a fader, a channel's knobs): nothing; anything else redraws the view
-  onCleanup(onArrangementChange((ops, before) => {
+  let overlaps: ReturnType<typeof laneOverlaps> | undefined;
+  onCleanup(onArrangementChange((ops, before, changedClips) => {
+    overlaps = undefined;
+    if (changedClips) {
+      dirtyFade = dirtyOv = true;
+      for (const clip of changedClips) {
+        damageClip(clip.before, before);
+        damageClip(clip.after, before);
+      }
+      return;
+    }
     if (!ops) { dirtyGrid = dirtyFade = dirtyOv = true; lookVer++; editedPats.clear(); return; }
     let byId: Map<Id, Clip> | null = null;
     const old = (id: Id) => (byId ??= new Map(before.clips.map(c => [c.id, c]))).get(id);
@@ -511,8 +521,8 @@ export function Playlist() {
       if (P.loop) { g.fillStyle = rgba(T.green, 0.05); g.fillRect(P.loop.a * U.bw - t.x, 0, (P.loop.b - P.loop.a) * U.bw, Math.min(t.h, gridH() - t.y)); }
       const fv = at(frameView(), t, { x: 0, y: 0, w: t.w, h: t.h });
       drawFades(g, fv, P);
-      // stacked clips: recomputed with the overlay, i.e. on clip edits and tile moves, never per frame
-      drawOverlaps(g, fv, P, laneOverlaps(P.clips));
+      // Stacking is in project coordinates and survives scrolling and zooming.
+      drawOverlaps(g, fv, P, overlaps ??= laneOverlaps(P.clips));
       if (fl && flashK > 0) drawFollowFlash(g, fv, P, fl.ids, fl.stopped, Math.min(1, flashK * 1.5));
     }
     // the ruler is cheap: redrawn whole whenever its tile moves
