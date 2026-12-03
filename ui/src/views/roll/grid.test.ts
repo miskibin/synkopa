@@ -103,6 +103,7 @@ function makeCtx(notes: Note[], tool: Tool = 'draw') {
     say: msg => rec.says.push(msg),
     setMarq: m => { rec.marq = m; },
     setZoomBox: () => {},
+    stampAccent: () => {},
     setStampGhost: g => { rec.ghost = g; },
     stampGhost: () => null,
     setHoverChord: s => { rec.chord = s; },

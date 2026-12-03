@@ -1,3 +1,4 @@
+import { motionOK, rowPreview } from '../ui/reorderMotion';
 // The Channel Rack (F6), as in FL Studio: one row per channel of the project — mute LED, pan,
 // volume, mixer insert, name — and the current pattern's steps for it. A channel whose notes are
 // more than steps (lengths, chords, off-grid) shows a mini piano roll; a click opens the Piano
@@ -337,9 +338,23 @@ function Rack(props: { z: number; docked?: boolean }) {
       { t: 'item', label: t('b.rk.gestPaste'), kbd: 'Ctrl+V', disabled: rackClip == null, act: () => editClipboard(c, 'v') },
     ]);
   };
+  let shiftPreview: ReturnType<typeof rowPreview> | undefined;
+  let shiftTimer: ReturnType<typeof setTimeout>;
+  const clearShift = () => { clearTimeout(shiftTimer); shiftPreview?.remove(); shiftPreview = undefined; };
+  onCleanup(clearShift);
   const moveChannelTo = (c: Channel, to: number) => {
     // `to` is a row of the shown rack; filtered, it lands next to the shown channel it now sits by
     const full = fullIndexFor(channels().map(x => x.id), chans().map(x => x.id), c.id, to);
+    clearShift();
+    const from = chans().findIndex(row => row.id === c.id);
+    const body = gridWrap.parentElement;
+    if (body && from >= 0 && Math.abs(from - to) === 1 && motionOK() &&
+        Math.min(from, to) * RACK_ROW >= scroll().y && (Math.max(from, to) + 1) * RACK_ROW <= scroll().y + size().h) {
+      shiftPreview = rowPreview([...body.querySelectorAll<HTMLElement>('.crow[data-ch]')], cv, body);
+      shiftPreview.move(from, from, 0, false);
+      shiftPreview.move(from, to, (to - from) * RACK_ROW, false);
+      shiftTimer = setTimeout(clearShift, 110);
+    }
     commit([chanOp(c, {}, full)], t('b.rk.gestMove'));
     say(t('b.rk.moved', { name: c.name, n: to + 1, of: chans().length }));
     const top = to * RACK_ROW, h = size().h;

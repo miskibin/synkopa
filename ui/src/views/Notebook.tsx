@@ -1,3 +1,4 @@
+import { motionOK, rowOffset } from '../ui/reorderMotion';
 import { t as tl } from '../lib/i18n';
 // The lyrics notebook ("Notatnik", F8): pages of lyrics where one line is one bar.
 //
@@ -318,20 +319,37 @@ function Tabs() {
     selectPage(pg.id);
     const sx = e.clientX;
     let dragging = false;
-    const slot = (x: number) => {
-      const tabs = [...strip.querySelectorAll<HTMLElement>('.nb-tab')];
-      let i = tabs.length;
-      for (let k = 0; k < tabs.length; k++) { const r = tabs[k].getBoundingClientRect(); if (x < r.left + r.width / 2) { i = k; break; } }
-      return i;
-    };
+    const from = pages().findIndex(p => p.id === pg.id);
+    let tabs: HTMLElement[] = [], boxes: DOMRect[] = [];
+    const animate = motionOK();
+    let lastGap = -1;
     track(ev => {
       if (!dragging && Math.abs(ev.clientX - sx) < 5) return;
-      dragging = true;
-      setDrop(slot(ev.clientX));
+      if (!dragging) {
+        tabs = [...strip.querySelectorAll<HTMLElement>('.nb-tab')];
+        boxes = tabs.map(tab => tab.getBoundingClientRect());
+        dragging = true;
+      }
+      let gap = boxes.findIndex(r => ev.clientX < r.left + r.width / 2);
+      if (gap < 0) gap = boxes.length;
+      const to = gap > from ? gap - 1 : gap;
+      if (animate && tabs[from]) {
+        if (gap !== lastGap) {
+          const extent = boxes[from].width + (parseFloat(getComputedStyle(strip).columnGap) || 0);
+          tabs.forEach((tab, i) => {
+            if (i === from) return;
+            tab.style.transition = 'translate 100ms ease-out';
+            tab.style.translate = rowOffset(i, from, to, extent) + 'px 0';
+          });
+        }
+        tabs[from].style.zIndex = '1';
+        tabs[from].style.translate = ev.clientX - sx + 'px 0';
+      }
+      lastGap = gap; setDrop(gap);
     }, ev => {
+      for (const tab of tabs) { tab.style.removeProperty('transition'); tab.style.removeProperty('translate'); tab.style.removeProperty('z-index'); }
       const to = drop(); setDrop(null);
-      if (!dragging || to == null) return;
-      const from = pages().findIndex(p => p.id === pg.id);
+      if (!dragging || ev.type !== 'pointerup' || to == null) return;
       reorderPage(pg.id, to > from ? to - 1 : to);
       void ev;
     }, undefined);

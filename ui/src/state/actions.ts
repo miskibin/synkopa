@@ -524,9 +524,10 @@ export function nudge(db: number, dt: number) {
 export function sliceAt(id: Id, b: number, withSel = true) {
   const ids = withSel && U.sel.includes(id) ? U.sel : [id];
   const r = S.project.clips.filter(x => ids.includes(x.id)).flatMap(c => sliceClip(plain(c), b, allocId()) ?? []);
-  if (!r.length) return;
+  if (!r.length) return r;
   commit([{ op: 'putClips', clips: r }], t('d.act.op.split'));
   say(t('d.act.cut', { pos: fmtPos(b, sigs()) }));
+  return r;
 }
 export function selectAll() { setU('sel', S.project.clips.map(c => c.id)); }
 export function makeUnique(clip: Clip) {
@@ -830,6 +831,7 @@ export async function moveFxTo(fxIds: Id[], toIns: Id, copy: boolean) {
   commit(ops, t(copy ? 'd.act.op.copyfx' : 'd.act.op.movefx'));
   setU({ mixSel: toIns, fxSel: copy ? (ops[ops.length - 1] as { fx: Fx }).fx.id : list[list.length - 1].f.id });
   say(t(copy ? 'd.act.fxCopied' : 'd.act.fxMoved', { name: one, to: insName(target) }));
+  return true;
 }
 export function removeFx(fxId: Id) {
   closePlug(fxId);

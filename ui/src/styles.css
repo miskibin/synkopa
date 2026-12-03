@@ -2781,3 +2781,13 @@ button.chip { color: var(--fg); }
 .smpwave .smploopbar { position: absolute; bottom: 0; height: 12px; cursor: grab; }
 .smpwave .smploopedge { position: absolute; top: 0; bottom: 0; width: 10px; margin-left: -5px; cursor: ew-resize; }
 .smpwave .smpxfade { position: absolute; bottom: 1px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 1.5px var(--viz); cursor: ew-resize; }
+.reorder-overlay { position: fixed; z-index: 9999; pointer-events: none; overflow: hidden; contain: strict; }
+.reorder-piece { position: absolute; width: 100%; background: var(--bg2); transition: transform 100ms ease-out; }
+
+.strip .nmrow { position: relative; }
+.edit-mark { position: absolute; z-index: 3; pointer-events: none; background: var(--fg-hi); border-radius: 2px; }
+.edit-mark.ring { border: 1.5px solid var(--fg-hi); border-radius: 50%; background: transparent; }
+@media (prefers-reduced-motion: no-preference) {
+  .audibility-light > span, .sfxled::after, .ledbtn .led { transition: background-color 85ms ease-out; }
+  .toolbar .tsw, .toolbar .panelbtn, .toolbar .seg.patsong > button { transition: background-color 85ms ease-out, color 85ms ease-out; }
+}
