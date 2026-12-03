@@ -1271,12 +1271,24 @@ Projects without `comps` open unchanged (`#[serde(default)]`).
   panic in the output callback would unwind into the driver (on ALSA it ends
   cpal's thread silently). The callback runs the engine under `catch_unwind`
   (no cost unless one happens) and plays silence after a crash; the audio-io
-  thread checks every 500 ms and reopens a dead output with the same config
-  and a fresh `Rt` (input errors only drop the microphone). When reopening
-  fails it retries after 1, 2, 4 … 30 s until it works or the user changes the
-  settings. `AudioStatus.restarts` counts the reopenings, the reason is in
+  thread (`crates/audio-io/src/control.rs`) checks every 500 ms. A dead output
+  is reopened with the same config and a fresh `Rt` once the device has had
+  1 s to settle (an unplug or a default-device change arrives as a burst of
+  notifications, and every reopen rebuilds the engine graph). A reopen that
+  fails, or a stream that dies again within 10 s, backs off 2, 4 … 30 s, and
+  after 8 attempts in a row the thread gives up (finishing a take, stopping
+  monitoring) and the status says so. While given up it only looks at the
+  device list every 5 s (no open) and reopens once when the chosen output is
+  listed again; `set_input` with no device open only records the wish and
+  never opens the device by itself. A lost input (its errors are kept apart from the
+  output's) is closed and reported once in `AudioStatus.inputError`; the output
+  plays on. `AudioStatus.restarts` counts the reopenings, the reason is in
   `note`, and each change is pushed as an `audio-status` event that the UI
-  shows in its status line. A callback that *blocks* is not reopened, because
+  shows in its status line. `AudioIo::status` reads a snapshot the thread
+  publishes, so status reads never wait behind a slow device open, and the app
+  never holds its settings lock while a device opens. Changing only the input
+  device or channel (non-ASIO) swaps the input without reopening the output or
+  rebuilding the engine. A callback that *blocks* is not reopened, because
   dropping a stream whose callback is stuck can hang the thread that drops it.
   On Windows, the audio thread also checks the Focusrite USB Plug and Play device
   before ASIO opens and while that interface is active. If it disappears, Synkopa

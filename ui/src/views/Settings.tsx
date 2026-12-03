@@ -172,6 +172,7 @@ function SettingsDialog() {
               </div></>}</Show>
               <Show when={s().error}><span /><span class="note err">{s().host === 'wasapi' && s().error === 'no output device'
                 ? t('d.audio.wasapi.nooutput') : s().error}</span></Show>
+              <Show when={s().inputError}>{e => <><span /><span class="note warn">{t('d.audio.inputLost', { err: e() })}</span></>}</Show>
               <Show when={s().note}><span /><span class="note">{s().note}</span></Show>
               <Show when={audioApplyError() ?? err()}>{error => <><span /><span class="note err">{error()}</span></>}</Show>
             </div>
