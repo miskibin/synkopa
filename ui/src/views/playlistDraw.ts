@@ -214,11 +214,13 @@ function takeWave(g: CanvasRenderingContext2D, v: View, clip: Clip, t: Take, xa:
   const sourceStart = t.offset * (clock?.secondsPerBeat(start) ?? v.spb);
   const takeTime = clock?.secondsAt(start) ?? start * v.spb;
   const src = (x: number) => 100 * ((clock?.secondsAt(x / v.bw) ?? x / v.bw * v.spb) - takeTime + sourceStart);
-  const wave = waveRange(t.ref, false, false, pk, (src(xb) - src(xa)) / ((xb - xa) * dpr)), n = pk.length / 2;
+  // Use one detail level for the take so repainting a strip matches a full paint.
+  const spb = clock ? (clock.secondsAt(start + t.len) - takeTime) / t.len : v.spb;
+  const wave = waveRange(t.ref, false, false, pk, 100 * spb / v.bw / dpr), n = pk.length / 2;
   g.beginPath();
   let c0 = src(Math.floor(xa * dpr) / dpr);
   for (let k = Math.floor(xa * dpr), ke = Math.ceil(xb * dpr); k < ke; k++) {
-    const x = k / dpr, c1 = src(x + w);
+    const x = k / dpr, c1 = src((k + 1) / dpr);
     if (c0 >= n) break;
     const from = c0;
     c0 = c1;
