@@ -28,7 +28,7 @@ import { dblCheck, dragCursor, edgeScroller, escCancels, fineMul, panDrag, track
 import { fitRows, fitSpan, rowsInSpan, zoomScroll, zoomToRange } from '../lib/viewNav';
 import { barsText } from '../lib/pattern';
 import { addFrameTask, fitCanvas, fonts, shiftCanvas } from '../ui/frameLoop';
-import { drawFades, drawFollowFlash, drawGrid, drawOverlaps, type View } from './playlistDraw';
+import { AUTO_CLIP_DELETE_W, autoClipDeleteLeft, drawFades, drawFollowFlash, drawGrid, drawOverlaps, type View } from './playlistDraw';
 import { FOLLOW_FLASH_MS, followFlash } from '../state/patternFollow';
 import { drawRuler, drawSigChips, rulerCursor, rulerDown as rulerPress, sigHit, RULER_H, type RulerHost } from '../ui/timeRuler';
 import { ZoomScrollbar } from '../ui/ZoomScrollbar';
@@ -134,7 +134,7 @@ function sameDrawnChannel(a: Channel | undefined, b: Channel): boolean {
 /** `cb`: a comp region boundary (`bnd` = its index in `boundaries(comp.regions)`). */
 /** `head`: on the clip's name bar (the top CLIP_HEAD px). */
 /** `warp`: a warp pin under the pointer (its index in `Clip.warp`); drag re-times around it. */
-interface Hit { c: Clip; edge: 'l' | 'r' | 'fi' | 'fo' | 'cb' | 'menu' | null; bnd?: number; head?: boolean; warp?: number }
+interface Hit { c: Clip; edge: 'l' | 'r' | 'fi' | 'fo' | 'cb' | 'menu' | 'delete' | null; bnd?: number; head?: boolean; warp?: number }
 /** Height (px) of a clip's name bar. */
 const CLIP_HEAD = 15;
 /** Trim zone of a clip's edge (px): this far inside the clip, and this far outside it. Together
@@ -281,7 +281,7 @@ export function Playlist() {
   const laneIcons = createMemo((): (string | null)[] => { arrVersion(); return laneAutoIcons(rawOf(S.project)); },
     { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) });
   /** The automation clip under the pointer, and the point / tension handle there. */
-  const [envHover, setEnvHover] = createSignal<{ clip: Id; hover: EnvHit | null } | null>(null);
+  const [envHover, setEnvHover] = createSignal<NonNullable<View['env']> | null>(null);
   // what the grid canvas depends on (not mixer state), split so a zoom does not re-walk every clip.
   // The view's size is not here either: `planTile` asks for a full paint only when the tile's size changes.
   // Scrolling is not here: the canvases scroll with the content and redraw only strips (`draw`)
@@ -768,6 +768,7 @@ export function Playlist() {
   /** What a press inside clip `c` lands on: a fade or comp handle, a trim edge, its menu icon, or its body. */
   function clipHit(c: Clip, x: number, y: number, cx: number, cwid: number, cy: number, spb: number): Hit {
     const bw = U.bw;
+    const head = y - cy < CLIP_HEAD;
     let edge: Hit['edge'] = null;
     {
       if ((c.kind === 'audio' || c.kind === 'comp') && editable() && cwid > 36 && y - cy >= 15 && y - cy <= 25) {
@@ -798,10 +799,13 @@ export function Playlist() {
       const inClipBody = y - cy >= CLIP_HEAD && (c.kind === 'audio' || c.kind === 'pat');
       const ez = cwid < 14 ? 0 : Math.min(inClipBody ? CLIP_BODY_EDGE_IN : EDGE_IN, cwid / 4);
       if (!edge) edge = x - cx < ez ? 'l' : cx + cwid - x < ez ? 'r' : null;
-      // the icon in the clip's top-left corner opens its menu (FL), with either button
-      if (!edge && cwid >= 36 && x - cx < 20 && y - cy < CLIP_HEAD) edge = 'menu';
+      if (!edge && head) {
+        const deleteLeft = c.kind === 'auto' && editable() ? autoClipDeleteLeft(cwid) : null;
+        if (deleteLeft !== null && x - cx >= deleteLeft && x - cx < deleteLeft + AUTO_CLIP_DELETE_W) edge = 'delete';
+        else if (cwid >= 36 && x - cx < 20) edge = 'menu';
+      }
     }
-    return { c, edge, head: y - cy < CLIP_HEAD };
+    return { c, edge, head };
   }
 
   /** The take lane under a grid point, if any. */
@@ -818,6 +822,8 @@ export function Playlist() {
     if (e.buttons) return;
     const p = pt(e), L = laneHit(p.x, p.y), h0 = L ? null : hit(p.x, p.y);
     const near = L || h0 ? null : nearEdge(p.x, p.y), h: Hit | null = h0 ?? near;
+    const deleteHover = h?.edge === 'delete', title = deleteHover ? tl('a.pl.deleteClip') : '';
+    if (gridCv.title !== title) gridCv.title = title;
     if (L) { CA.compHover.clipId = L.clip.id; CA.compHover.cb = L.cb; }
     else if (h?.c.kind === 'comp') { CA.compHover.clipId = h.c.id; CA.compHover.cb = toComp(h.c, p.beat); }
     else CA.compHover.clipId = null;
@@ -828,7 +834,9 @@ export function Playlist() {
     const prevEnv = envHover();
     if (h?.c.kind === 'auto' && editable()) {
       const hv = envAt(h.c, p.x, p.y);
-      if (!prevEnv || prevEnv.clip !== h.c.id || !sameHit(prevEnv.hover, hv)) setEnvHover({ clip: h.c.id, hover: hv });
+      if (!prevEnv || prevEnv.clip !== h.c.id || !sameHit(prevEnv.hover, hv) || prevEnv.deleteHover !== deleteHover) {
+        setEnvHover({ clip: h.c.id, hover: hv, deleteHover });
+      }
       if (!prevEnv || prevEnv.clip !== h.c.id) say(tl('a.pl.autoEditHint'));
       if (hv) { const c = hv.kind === 'point' ? 'move' : 'ns-resize'; if (gridCv.style.cursor !== c) gridCv.style.cursor = c; return; }
     } else if (prevEnv) setEnvHover(null);
@@ -838,7 +846,7 @@ export function Playlist() {
     // Slip: the arrows over a clip whose content can slide, a refusal over one that cannot
     if (h && U.tool === 'slip') cur = canSlip(h.c) ? 'ew-resize' : 'not-allowed';
     else if (h) {
-      if (h.edge === 'menu') cur = 'pointer';
+      if (h.edge === 'menu' || h.edge === 'delete') cur = 'pointer';
       else if (h.edge === 'fi' || h.edge === 'fo' || h.edge === 'cb') cur = 'col-resize';
       else if (h.edge) cur = editable() ? 'ew-resize' : toolCursor();
       else cur = editable() ? 'grab' : toolCursor();
@@ -853,18 +861,24 @@ export function Playlist() {
     if (e.button === 2 && modK) return zoomBoxDrag(e);
     const p = pt(e), h = hit(p.x, p.y), id = h?.c.id ?? null;
     if (e.button === 2 && h?.head && h.edge !== 'cb') {
-      closeMenu();
-      // The automation name bar erases the clip. Its body uses right-click to edit points.
-      if (h.c.kind === 'auto' && !e.shiftKey) {
-        if (U.autoSel) setU('autoSel', null);
-        return rightDown(e, h);
-      }
-      e.preventDefault();
+      e.preventDefault(); closeMenu();
       return openClipMenu(e.clientX, e.clientY, h.c, p);
+    }
+    if (e.button === 0 && h?.edge === 'delete') {
+      e.preventDefault(); closeMenu();
+      const clipId = h.c.id;
+      track(() => {}, ev => {
+        if (ev.type !== 'pointerup') return;
+        const q = pt(ev), release = hit(q.x, q.y);
+        if (release?.edge !== 'delete' || release.c.id !== clipId) return;
+        if (U.autoSel?.clip === clipId) setU('autoSel', null);
+        A.delIds([clipId]);
+      });
+      return;
     }
     if (h?.c.kind === 'auto' && editable() && (e.button === 0 || e.button === 2)) {
       if (envDown(e, h.c, p.x, p.y)) return;
-      // Even if the lane is too short to show editable points, the name bar is the erase target.
+      // Short lanes still reserve the envelope for editing points.
       if (e.button === 2) { e.preventDefault(); closeMenu(); return; }
     }
     const near = h || modK || laneHit(p.x, p.y) ? null : nearEdge(p.x, p.y);
@@ -876,7 +890,7 @@ export function Playlist() {
         return resizeDrag(e, near.c, near.edge);
       }
     }
-    if (U.autoSel && (!h || h.c.id !== U.autoSel.clip)) setU('autoSel', null);
+    if (U.autoSel && (!h || h.c.id !== U.autoSel.clip || (h.head && e.button === 0))) setU('autoSel', null);
     const L = laneHit(p.x, p.y);
     if (L) {
       e.preventDefault(); closeMenu();
@@ -2031,7 +2045,8 @@ export function Playlist() {
             <div ref={gridEl} class="gridArea" style={{ width: gridW() + 'px', height: gridH() + 'px' }}>
               <div class="phtile"><div ref={phGrid} class="phead" style={{ height: gridH() + 'px' }} /></div>
               <canvas ref={gridCv} class="gridCanvas" style={{ cursor: toolCursor() }}
-                onPointerDown={gridDown} onPointerMove={hover} onDblClick={gridDbl} onContextMenu={e => e.preventDefault()} />
+                onPointerDown={gridDown} onPointerMove={hover} onPointerLeave={() => setEnvHover(null)}
+                onDblClick={gridDbl} onContextMenu={e => e.preventDefault()} />
               <canvas ref={fadeCv} class="gridCanvas gridOverlay" />
               <Show when={mq()}>{m => <div class="marquee" style={{ left: m().x + 'px', top: m().y + 'px', width: m().w + 'px', height: m().h + 'px' }} />}</Show>
               <Show when={zbox()}>{z => <div class="zoombox" style={{ left: Math.min(z().x0, z().x1) + 'px', top: Math.min(z().y0, z().y1) + 'px', width: Math.abs(z().x1 - z().x0) + 'px', height: Math.abs(z().y1 - z().y0) + 'px' }} />}</Show>

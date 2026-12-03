@@ -386,7 +386,7 @@ tension handles halfway along each segment (shown on the clip under the pointer)
   delete);
 - Ctrl+drag selects points (Shift adds); a selection moves together and Delete removes it.
 
-A right-click on the name bar starts the Playlist clip erase gesture. Shift+right-click on
+The × button at the right end of the name bar removes the clip instance. Right-clicking
 the name bar opens the clip menu.
 
 Each `AutoPoint` may carry `tension` (−1..1) and `shape` (`curve`, `double`, `hold`, `stairs`,

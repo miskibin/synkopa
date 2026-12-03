@@ -14,7 +14,7 @@ const clipsOn = (page: Page, track: number) => engine(page).then(s => s.project.
 const only = (cs: Clip[]) => cs.map(c => ({ start: c.start, kind: c.kind }));
 
 test.describe('Playlist', () => {
-  test('right-click edits automation points in the body and erases the clip on its name bar', async ({ app }) => {
+  test('right-click edits automation points and the name bar button deletes the clip', async ({ app }) => {
     const master = (await engine(app)).project.inserts[0].id;
     await app.evaluate(async id => {
       const url = '/src/state/automation.ts';
@@ -75,14 +75,21 @@ test.describe('Playlist', () => {
     await app.mouse.click(pos.x, pos.y + 7, { button: 'right' });
 
     const nameY = pos.y - minHeight / 2 + 8;
-    await app.keyboard.down('Shift');
     await app.mouse.click(pos.x, nameY, { button: 'right' });
-    await app.keyboard.up('Shift');
     await expect(app.getByText('Delete clip', { exact: true })).toBeVisible();
     await app.keyboard.press('Escape');
 
     const hasClip = (s: Awaited<ReturnType<typeof engine>>) => s.project.clips.some(c => c.id === clip.id);
-    await app.mouse.click(pos.x, nameY, { button: 'right' });
+    const grid = app.locator('.gridArea .gridCanvas').first();
+    // The × is inset from the edge so the right trim grip can still be grabbed.
+    await app.mouse.move(end.x - 3, nameY);
+    await expect(grid).toHaveCSS('cursor', 'ew-resize');
+    const remove = { x: end.x - 17, y: nameY };
+    await app.mouse.move(remove.x, remove.y);
+    await expect(grid).toHaveAttribute('title', 'Delete clip');
+    await drag(app, remove, { x: pos.x, y: nameY });
+    expect(hasClip(await engine(app))).toBe(true);
+    await app.mouse.click(remove.x, remove.y);
     await pollEngine(app, hasClip).toBe(false);
     expect(points(await engine(app))).toEqual(initial.slice(1));
     await app.keyboard.press(`${MOD}+z`);
