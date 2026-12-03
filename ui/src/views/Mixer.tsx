@@ -713,10 +713,10 @@ function RouteLane(props: { compact?: boolean; scrollX?: number }) {
     const m = S.project.inserts.find(x => x.id === U.mixSel);
     const mi = index().get(0);
     if (!m || m.id === 0 || !toMaster(m) || mi == null) return null;
-    const a = index().get(m.id) ?? 0;
     const x2 = props.compact && mi === 0 ? Math.max(cx(0), (props.scrollX ?? 0) + stripW() / 2) : cx(mi);
-    const x1 = cx(a), depth = Math.min(laneH() - 6, 12 + Math.min(18, Math.abs(x2 - x1) * 0.06));
-    return { id: m.id, color: m.color, d: `M${x1} 0 C${x1} ${depth} ${x2} ${depth} ${x2} 0` };
+    // drawn as a send is, one depth step below the strip's sends and sidechain (no shared curve)
+    const sc = S.project.inserts.some(t => t.id !== m.id && sidechainSources(t).some(k => k.id === m.id)) ? 1 : 0;
+    return { id: m.id, color: m.color, ...geo(index().get(m.id) ?? 0, mi, sendsOf(m).length + sc, x2) };
   });
   const masterMenu = (e: MouseEvent, id: Id) => {
     e.preventDefault(); e.stopPropagation();
@@ -724,20 +724,21 @@ function RouteLane(props: { compact?: boolean; scrollX?: number }) {
     const sends = sendsOf(m).length > 0;
     openMenu(e.clientX, e.clientY, [
       { t: 'title', label: nameOf(id) + ' → Master' },
-      { t: 'item', label: tr('c.rt.masterCut'), title: sends ? tr('c.rt.toMasterTip') : tr('c.rt.masterCutNo'), act: () => setToMaster(id, false) },
+      { t: 'sep' },
+      { t: 'item', label: tr('c.rt.masterCut'), danger: true, title: sends ? tr('c.rt.toMasterTip') : tr('c.rt.masterCutNo'), act: () => setToMaster(id, false) },
     ], 220);
   };
   // a cable dips lower the farther it goes, and one more step per send of the same strip (no stacking).
   // Compact: the dip is bounded by the room LEFT AFTER the depth step, so the step survives even
   // where the distance term would clamp — two cables of one strip never land on one curve (a busy
   // docked lane must stay readable, #444 review, then the user's "cables on top of each other")
-  const geo = (a: number, b: number, k: number) => {
-    const x1 = cx(a), x2 = cx(b), dip = Math.min(44, Math.abs(x2 - x1) * 0.12);
+  function geo(a: number, b: number, k: number, bx?: number) {
+    const x1 = cx(a), x2 = bx ?? cx(b), dip = Math.min(44, Math.abs(x2 - x1) * 0.12);
     const depth = props.compact
       ? Math.min(laneH() - 6, 16 + k * 9 + Math.min(26, dip))
       : Math.min(laneH() - 14, 16 + dip + k * 9);
     return { d: `M${x1} 0 C${x1} ${depth} ${x2} ${depth} ${x2} 0`, mx: (x1 + x2) / 2, my: depth * 0.75, depth };
-  };
+  }
   const labelDown = (e: PointerEvent, from: Id, to: Id) => {
     e.stopPropagation(); A.selectInsert(from);
     if (e.button === 2) { e.preventDefault(); return cableMenu(e.clientX, e.clientY, from, to); }
@@ -772,10 +773,17 @@ function RouteLane(props: { compact?: boolean; scrollX?: number }) {
           </g>
         )}</For>
         <Show when={masterCable()}>{mc => (
+          // the same cable as a send's (lit: it belongs to the selected insert); its chip names the
+          // Master — the route has no level of its own — and a click or right-click offers Disconnect
           <g class="cable master">
-            <path d={mc().d} fill="none" stroke={mc().color} stroke-width="2" stroke-linecap="round" pathLength="1" onContextMenu={e => masterMenu(e, mc().id)}>
+            <path d={mc().d} fill="none" stroke={mc().color} stroke-width={2.5} stroke-linecap="round" pathLength="1" onContextMenu={e => masterMenu(e, mc().id)}>
               <title>{tr('c.rt.masterTip', { a: nameOf(mc().id) })}</title>
             </path>
+            <g class="clabel mlabel" onPointerDown={e => { e.stopPropagation(); if (e.button === 0 || e.button === 2) masterMenu(e, mc().id); }} onContextMenu={e => e.preventDefault()}>
+              <title>{tr('c.rt.masterTip', { a: nameOf(mc().id) })}</title>
+              <rect x={mc().mx - 23} y={mc().my - 8} width="46" height="16" rx="3" stroke={mc().color} />
+              <text x={mc().mx} y={mc().my + 3.5} text-anchor="middle">Master</text>
+            </g>
           </g>
         )}</Show>
         <For each={cables()}>{key => {

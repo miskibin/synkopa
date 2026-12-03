@@ -347,9 +347,18 @@ describe("the docked mixer's cable lane (#437)", () => {
     settle();
     expect(master().length).toBe(1);
     expect(master()[0].querySelector('title')?.textContent).toContain('Kick');
-    // right-click: cut from the Master (the kick still sends to its bass inserts)
+    // drawn like a send: the same chip, here naming the Master; a click on it offers Disconnect too
+    expect(master()[0].querySelector('.clabel text')?.textContent).toBe('Master');
+    fireEvent.pointerDown(master()[0].querySelector('.clabel')!, { button: 0, clientX: 40, clientY: 40 });
+    expect(ui.U.menu!.items.some(i => i.t === 'item' && i.label === 'Disconnect from the Master')).toBe(true);
+    ui.closeMenu();
+    // the master cable never shares a curve with the strip's sends or sidechain
+    const md = master()[0].querySelector('path')!.getAttribute('d');
+    const others = [...document.querySelectorAll('.mixview .routelane .cable:not(.master) path')].map(p => p.getAttribute('d'));
+    expect(others).not.toContain(md);
+    // right-click: disconnect from the Master (the kick still sends to its bass inserts)
     fireEvent.contextMenu(master()[0].querySelector('path')!, { clientX: 40, clientY: 40 });
-    const cut = ui.U.menu!.items.find(i => i.t === 'item' && i.label === 'Cut from the Master') as { act: () => void };
+    const cut = ui.U.menu!.items.find(i => i.t === 'item' && i.label === 'Disconnect from the Master') as { act: () => void };
     expect(cut).toBeTruthy();
     ui.closeMenu();
     cut.act();

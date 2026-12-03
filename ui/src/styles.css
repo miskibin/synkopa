@@ -1486,6 +1486,7 @@ select option { background: var(--bg4); color: var(--fg); }
 }
 .routelane .cable.dim { opacity: .35; }
 .routelane .clabel { cursor: ns-resize; }
+.routelane .clabel.mlabel { cursor: pointer; }
 .routelane .clabel rect { fill: var(--bg5); stroke-width: 1; }
 .routelane .clabel text { font: 500 10px var(--mono); fill: var(--fg-hi); pointer-events: none; }
 .routelane .clabel:hover rect { fill: var(--bg6); }
