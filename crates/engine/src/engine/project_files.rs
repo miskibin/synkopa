@@ -15,7 +15,7 @@ impl Engine {
         send(&mut c, Cmd::Stop);
         c.pat_gen += 1;
         let gen = c.pat_gen;
-        send(&mut c, Cmd::PatPlay { id: None, from: 0.0, range: None, gen });
+        send(&mut c, Cmd::PatPlay { id: None, from: 0.0, range: None, gen, count_in: 0.0, grow: false });
         c.transport.playing = false;
         let mut project = project;
         project.migrate();
@@ -223,7 +223,7 @@ impl Engine {
         send(&mut c, Cmd::Stop);
         c.pat_gen += 1;
         let gen = c.pat_gen;
-        send(&mut c, Cmd::PatPlay { id: None, from: 0.0, range: None, gen });
+        send(&mut c, Cmd::PatPlay { id: None, from: 0.0, range: None, gen, count_in: 0.0, grow: false });
         c.transport.playing = false;
         c.sources = store;
         c.source_errors = errors;

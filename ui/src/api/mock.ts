@@ -8,7 +8,8 @@ import { foldTempo } from '../lib/loopFit';
 import { projectKeyFromNotes } from '../lib/projectKey';
 import { mockSampleInfo, mockSimilar, nameTags } from './mockSamples';
 import { delayMs, loopGain } from '../lib/delay';
-import { loopPos, type BeatRange } from '../lib/patLoop';
+import { loopPos, loopSpan, type BeatRange } from '../lib/patLoop';
+import { patTakeNotes, type PlayedNote } from '../lib/patTake';
 import type { Backend, EventMap, OsDropEvent, PluginChan, PluginStrip } from './backend';
 import type { Json } from '../lib/projectEq';
 import { encodeFrame, SCOPE_LEN, SPEC_BANDS, type EncFx } from './telemetry';
@@ -21,7 +22,7 @@ import { ERR_EXISTS, ERR_INVALID_TARGET, ERR_NO_CHORD_MODEL, ERR_NO_EDITOR, ERR_
 import { chordName, chordsIn, keyUsesFlats, simpleQuality, voiceChord } from '../lib/chords';
 import { projectEq } from '../lib/projectEq';
 import { applyAll, stripClipDefaults } from '../lib/applyOps';
-import { stripPatternDefaults } from '../lib/pattern';
+import { barOf, stripPatternDefaults } from '../lib/pattern';
 import { barAt, barBeatsAt, beatAtBar, compiledSig, type SigPoint } from '../lib/signatures';
 import { landTakes, takeEnd } from '../lib/comp';
 import { dropEmptyTrack, recTarget } from '../lib/recTarget';
@@ -188,8 +189,13 @@ export class MockBackend implements Backend {
   private audition: Record<string, Id> = {};
   private preview: null | { t0: number; dur: number; off: number; rate?: number } = null;
   /** Pattern loop preview (engine `pattern_play`) and recent auditions (insert id → time) for the meters. */
-  /** The pattern loop: since `t0` (ms) it plays on from `from` beats, within `range`. */
-  private patPlay: null | { id: Id; t0: number; from: number; range: BeatRange | null } = null;
+  /** The pattern loop: since `t0` (ms) it plays on from `from` beats, within `range`, after
+   *  `count` beats of count-in; `grow` = a recording extends it (no wrap), like the engine. */
+  private patPlay: null | { id: Id; t0: number; from: number; range: BeatRange | null; count: number; grow: boolean } = null;
+  /** A pattern recording (engine takes.rs `begin_pat_take`): keys typed while the loop plays
+   *  land in the pattern when it ends. Beats counted on from the loop's first pass. */
+  private patRec: null | { id: Id; grow: boolean; la: number; span: number; serial: number; done: PlayedNote[]; open: PlayedNote[]; sent: number } = null;
+  private patRecSerial = 0;
   private flash = new Map<Id, number>();
   private srcMeta = new Map<Id, MockSource>();
   private takeN = 0;
@@ -411,6 +417,7 @@ export class MockBackend implements Backend {
   }
   async transportPlay(fromBeat: number) {
     if (this.tr.playing) this.finishRec();
+    this.finishPatRec(); // notes recorded over the pattern loop join it before the song starts
     this.patPlay = null; // the song and the pattern preview are exclusive (like the engine)
     // one bar of count-in — the signature at the record start, like the engine
     const pre = this.tr.rec && this.tr.countIn ? barBeatsAt(compiledSig(this.p.sigPoints), fromBeat) : 0;
@@ -436,8 +443,16 @@ export class MockBackend implements Backend {
     const au = patch.recAutomation ?? this.tr.recAutomation;
     if (!ra && !rn && !au) patch = { ...patch, recAudio: this.tr.recAudio, recNotes: this.tr.recNotes, recAutomation: this.tr.recAutomation };
     this.tr = { ...this.tr, ...patch };
-    if (wasRec && !this.tr.rec) this.finishRec();
+    if (wasRec && !this.tr.rec) { this.finishRec(); this.finishPatRec(); }
     if (!wasRec && this.tr.rec && this.tr.playing) this.startRec(this.beatNow());
+    // Record on while a pattern loops: the keys record into it from here (no count-in)
+    if (!wasRec && this.tr.rec && !this.tr.playing && this.patPlay && !this.patRec) {
+      const pp = this.patPlay, pt = this.p.patterns.find(x => x.id === pp.id);
+      if (pt) {
+        this.patPlay = { ...pp, ...this.patNow(pt.len) };
+        if (this.beginPatRec()) this.patPlay.grow = this.patRec!.grow;
+      }
+    }
     this.changedTransport();
     return { ...this.tr };
   }
@@ -586,7 +601,18 @@ export class MockBackend implements Backend {
     if (playing && this.assist) this.assistHeard += 1 / 60;
     this.teleCb(encodeFrame({ seq, beat, playing, recording: !!this.rec && this.rawBeat() >= (this.rec?.clipStart ?? 0), previewing: !!this.preview,
       inLevel, previewPos, cpu: playing ? 0.12 + 0.03 * Math.random() : 0.02, ins, fx, rec, patBeat, underruns: this.underrunTotal,
-      collisions: this.fakeCollisions() }));
+      collisions: this.fakeCollisions(), patCount: this.patPlay ? this.patCount() : 0, patRec: this.patRecFrame() }));
+  }
+  /** The pattern recording's notes for this frame (engine `pat_rec_frame`): finished ones once, held ones growing. */
+  private patRecFrame() {
+    const r = this.patRec; if (!r || !this.patPlay) return null;
+    const pt = this.p.patterns.find(x => x.id === r.id); if (!pt) return null;
+    const now = this.patRecBeat(), loops = pt.channelLoops ?? {}, offset = r.sent;
+    const f = (ns: Note[]) => ns.map(n => ({ ch: n.ch, key: n.p ?? 60, vel: n.v ?? 1, step: n.step, len: n.len }));
+    const done = f(patTakeNotes(r.done.slice(offset), r, this.tr.recQuantize, loops));
+    const held = f(patTakeNotes(r.open.map(n => ({ ...n, end: Math.max(n.start, now) })), r, this.tr.recQuantize, loops));
+    r.sent = r.done.length;
+    return { pattern: r.id, serial: r.serial, offset, done, held };
   }
 
   /** A kick and a bass/808 insert that do not feed each other, after 3 s of playing: the bass
@@ -2145,25 +2171,95 @@ export class MockBackend implements Backend {
     const ins = this.patPlay ? c.insert ?? 0 : c.insert ?? (a.pattern != null ? this.patHome(a.pattern) : null) ?? (heard ? this.patHome(heard.id) : null) ?? 0;
     this.flash.set(ins, performance.now());
   }
-  async typingNote(a: { ch: Id; key: number; vel?: number; on: boolean }) { if (a.on) await this.noteAudition({ ch: a.ch, key: a.key, vel: a.vel }); }
+  async typingNote(a: { ch: Id; key: number; vel?: number; on: boolean }) {
+    // like the engine: while a pattern recording runs, the computer keyboard plays into it
+    const r = this.patRec;
+    if (r && this.patPlay?.id === r.id) {
+      const at = this.patRecBeat(), i = r.open.findIndex(n => n.key === a.key && n.ch === a.ch);
+      if (i >= 0) { const [n] = r.open.splice(i, 1); r.done.push({ ...n, end: Math.max(n.start, at) }); }
+      if (a.on && at >= r.la) r.open.push({ ch: a.ch, key: a.key, vel: Math.round(Math.min(1, Math.max(0, a.vel ?? 0.8)) * 127), start: at, end: at });
+    }
+    if (a.on) await this.noteAudition({ ch: a.ch, key: a.key, vel: a.vel });
+  }
   async patternPlay(id: Id | null, o?: { from?: number; range?: BeatRange | null }) {
     const from = o?.from ?? 0, r = o?.range ?? null;
     if (!Number.isFinite(from) || (r && (!Number.isFinite(r.a) || !Number.isFinite(r.b)))) throw new Error('pattern position: not a number');
     if (id != null && !this.p.patterns.some(x => x.id === id)) throw new Error('no pattern ' + id);
     if (id != null && this.tr.playing) { this.finishRec(); this.tr = { ...this.tr, playing: false }; this.changedTransport(); }
-    this.patPlay = id == null ? null : { id, t0: performance.now(), from: Math.max(0, from), range: r ? { a: r.a, b: r.b } : null };
+    // like the engine: a jump inside the loop that plays does not count in again
+    const jump = id != null && this.patPlay?.id === id;
+    this.finishPatRec();
+    this.patPlay = id == null ? null : { id, t0: performance.now(), from: Math.max(0, from), range: r ? { a: r.a, b: r.b } : null, count: 0, grow: false };
+    if (this.patPlay && this.beginPatRec()) {
+      const pt = this.p.patterns.find(x => x.id === id)!;
+      this.patPlay.grow = this.patRec!.grow;
+      if (this.tr.countIn && !jump) this.patPlay.count = barOf(pt);
+    }
   }
   async patternLoop(range: BeatRange | null) {
     if (range && (!Number.isFinite(range.a) || !Number.isFinite(range.b))) throw new Error('pattern loop: not a number');
     const pp = this.patPlay; if (!pp) return;
     const pt = this.p.patterns.find(x => x.id === pp.id); if (!pt) return;
-    // like the engine: the position stays (outside the new range it goes to its start)
-    this.patPlay = { ...pp, t0: performance.now(), from: this.patPos(pt.len, this.spb()), range: range ? { a: range.a, b: range.b } : null };
+    // like the engine: notes recorded over the old range land first, then a new take begins;
+    // the position stays (outside the new range it goes to its start)
+    const now = this.patNow(pt.len);
+    this.finishPatRec();
+    const len = this.p.patterns.find(x => x.id === pp.id)?.len ?? pt.len;
+    this.patPlay = { ...pp, ...now, from: loopPos(now.from, 0, range, len), range: range ? { a: range.a, b: range.b } : null, grow: false };
+    if (this.beginPatRec()) this.patPlay.grow = this.patRec!.grow;
   }
-  /** The pattern loop's position now (beats into the pattern). */
+  /** The pattern loop's position now (beats into the pattern); at its start during a count-in. */
   private patPos(len: number, spb: number) {
-    const pp = this.patPlay!;
-    return loopPos(pp.from, (performance.now() - pp.t0) / 1000 / spb, pp.range, len);
+    const pp = this.patPlay!, el = (performance.now() - pp.t0) / 1000 / spb - pp.count;
+    if (pp.grow) return Math.min(Math.max(0, pp.from) + Math.max(0, el), TOTAL_BEATS);
+    return loopPos(pp.from, Math.max(0, el), pp.range, len);
+  }
+  /** The playing loop re-based to now: its position, and the count-in it still has (the
+   *  engine keeps counting through Record and range changes; until it ends, the position stays). */
+  private patNow(len: number) {
+    const count = this.patCount();
+    return { t0: performance.now(), from: count > 0 ? this.patPlay!.from : this.patPos(len, this.spb()), count };
+  }
+  /** Beats of count-in left before the pattern loop starts (0 = none). */
+  private patCount() {
+    const pp = this.patPlay; if (!pp || pp.count <= 0) return 0;
+    return Math.max(0, pp.count - (performance.now() - pp.t0) / 1000 / this.spb());
+  }
+  /** Where a key lands in the pattern recording: beats counted on from the loop's first pass
+   *  (the engine's `PatLoopRec::unwrap`); during the count-in, before the take (dropped). */
+  private patRecBeat(): number {
+    const pp = this.patPlay!, pt = this.p.patterns.find(x => x.id === pp.id);
+    const el = (performance.now() - pp.t0) / 1000 / this.spb() - pp.count;
+    if (el < 0 || !pt) return -Infinity;
+    if (pp.grow) return Math.max(0, pp.from) + el;
+    const { a, b } = loopSpan(pp.range, pt.len), p0 = pp.from >= a && pp.from < b ? pp.from : a;
+    return p0 + el;
+  }
+  /** Begins a pattern recording over the loop that plays, when Record captures notes (engine `begin_pat_take`). */
+  private beginPatRec(): boolean {
+    const pp = this.patPlay; if (!pp || this.patRec || !this.tr.rec || !this.tr.recNotes) return false;
+    const pt = this.p.patterns.find(x => x.id === pp.id); if (!pt) return false;
+    const grow = pp.range == null, { a, b } = loopSpan(pp.range, pt.len);
+    this.patRec = { id: pp.id, grow, la: grow ? 0 : a, span: b - a, serial: ++this.patRecSerial, done: [], open: [], sent: 0 };
+    return true;
+  }
+  /** Ends the pattern recording: its notes join the pattern as one undo step, the pattern fitted
+   *  to whole bars over them; a loop that grew wraps at the pattern's end again (engine `finish_pat_take`). */
+  private finishPatRec() {
+    const r = this.patRec; if (!r) return;
+    const pp = this.patPlay;
+    const end = pp && pp.id === r.id ? this.patRecBeat() : -Infinity;
+    this.patRec = null;
+    const played = [...r.done, ...r.open.map(n => ({ ...n, end: Math.max(n.start, end) }))];
+    const pt = this.p.patterns.find(x => x.id === r.id);
+    if (pp && r.grow && pt) this.patPlay = { ...pp, ...this.patNow(pt.len), grow: false };
+    if (!pt || !played.length) return;
+    const notes = patTakeNotes(played, r, this.tr.recQuantize, pt.channelLoops ?? {});
+    if (!notes.length) return;
+    const prev = this.p;
+    this.p = applyAll(this.p, [{ op: 'putPattern', pattern: { ...structuredClone(pt), notes: [...pt.notes, ...notes] } }]);
+    this.pushUndo(prev, 'Record notes');
+    this.changed();
   }
 
   // ---------- audio device ----------
@@ -2367,7 +2463,7 @@ export class MockBackend implements Backend {
 
   // ---------- project files ----------
   private resetTo(p: Project, path: string | null) {
-    this.patPlay = null;
+    this.patPlay = null; this.patRec = null; // a pattern take never reaches another project
     // ids start over in a new project: the audio of the previous one must not answer to them
     this.srcMeta.clear(); this.recPeaks.clear();
     this.overriddenAutos.clear(); // overrides of the previous project are gone with it
@@ -2399,7 +2495,7 @@ export class MockBackend implements Backend {
   }
   async projectNew(demo?: boolean) {
     // like the engine: a refused reset (recording) keeps the project and its recovery copy
-    if (this.rec) throw new Error('recording: stop it first');
+    if (this.rec || this.patRec) throw new Error('recording: stop it first');
     await this.draftKeep();
     this.activeDraft = undefined;
     this.resetTo(demo ? demoProject() : emptyProject(), null); this.recovery = null; return this.dto();
@@ -2420,7 +2516,7 @@ export class MockBackend implements Backend {
   }
   async templateOpen(name: string, ifRevision?: number) {
     // like the engine: a refused reset (recording) keeps the project and its recovery copy
-    if (this.rec) throw new Error('recording: stop it first');
+    if (this.rec || this.patRec) throw new Error('recording: stop it first');
     if (ifRevision != null && ifRevision !== this.revision) throw new Error(`${ERR_REVISION_CONFLICT} project changed`);
     const stem = safeFileStem(name.trim());
     const key = [...this.templates.keys()].find(k => k.toLowerCase() === stem.toLowerCase());
@@ -2440,7 +2536,7 @@ export class MockBackend implements Backend {
     if (draftId && draftId === this.activeDraft) return { cancelled: true };
     if (path == null && !draftId && !this.dialog()) return { cancelled: true };
     // the engine's `open_at_revision`: a take in progress first, then the approved revision
-    if (this.rec) throw new Error('recording: stop it first');
+    if (this.rec || this.patRec) throw new Error('recording: stop it first');
     if (ifRevision != null && ifRevision !== this.revision) throw new Error(`${ERR_REVISION_CONFLICT} project changed`);
     if (path != null && this.gone.has(path)) throw new Error(`could not open ${path}: the file is not there`);
     const draft = draftId ? this.drafts.get(draftId) : undefined;
@@ -2500,7 +2596,7 @@ export class MockBackend implements Backend {
 
   async projectExportZip(ifRevision: number): Promise<SaveResult> {
     if (!this.dialog()) return { cancelled: true };
-    if (this.rec) throw new Error('recording: stop it first');
+    if (this.rec || this.patRec) throw new Error('recording: stop it first');
     if (ifRevision !== this.revision) throw new Error(`${ERR_REVISION_CONFLICT} project changed`);
     return { path: this.path?.replace(/\.(synkopa|wave)$/i, '.zip') ?? 'Song.zip' };
   }

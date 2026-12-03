@@ -333,6 +333,103 @@ describe('pattern loop in the mock (like the engine)', () => {
   });
 });
 
+describe('pattern recording in the mock (like the engine: tests/midi_input.rs)', () => {
+  type Inner = { patPos(len: number, spb: number): number; patCount(): number; patRecFrame(): { done: { step: number; len: number }[]; held: { step: number; len: number }[]; offset: number } | null };
+  const setup = async () => {
+    const be = new MockBackend();
+    const p = (await be.projectNew()).project;
+    const pt = p.patterns[0], ch = p.channels![0].id, spb = 60 / p.bpm;
+    let now = 1000;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const at = (beats: number) => { now += 1000 * spb * beats; };
+    const key = (k: number, on: boolean) => be.typingNote({ ch, key: k, vel: 0.8, on });
+    const inner = be as unknown as Inner;
+    const pat = async () => (await be.getState()).project.patterns.find(x => x.id === pt.id)!;
+    return { be, pt, spb, at, key, inner, pat, done: () => clock.mockRestore() };
+  };
+  it('counts in a bar, then extends the pattern while recording and lands the take as one undo step', async () => {
+    const { be, pt, spb, at, key, inner, pat, done } = await setup();
+    try {
+      const len0 = pt.len, notes0 = pt.notes.length;
+      await be.transportSet({ rec: true, countIn: true, recNotes: true });
+      await be.patternPlay(pt.id, { from: 0 });
+      expect(inner.patCount()).toBe(4);
+      at(1); await key(40, true); at(0.5); await key(40, false); // during the count-in: dropped
+      expect(inner.patCount()).toBeCloseTo(2.5);
+      expect(inner.patPos(len0, spb)).toBe(0);
+      at(2.5 + 1); await key(48, true); at(0.5);
+      expect(inner.patRecFrame()!.held[0]).toMatchObject({ step: 4, len: 2 });
+      await key(48, false);
+      at(len0 + 0.5); // past the pattern's end: no wrap
+      expect(inner.patPos(len0, spb)).toBeCloseTo(len0 + 2);
+      await key(50, true); at(0.25); await key(50, false);
+      const f = inner.patRecFrame()!;
+      expect(f.done.map(n => n.step)).toEqual([4, (len0 + 2) * 4]);
+      expect(inner.patRecFrame()!.done).toEqual([]); // finished notes go once
+      await be.patternPlay(null);
+      const after = await pat();
+      expect(after.notes).toHaveLength(notes0 + 2);
+      expect(after.notes.some(n => n.p === 40)).toBe(false);
+      expect(after.len).toBe(Math.ceil((len0 + 2.25) / 4) * 4);
+      expect((await be.getState()).undoLabel).toBe('Record notes');
+      await be.undo();
+      expect((await pat()).notes).toHaveLength(notes0);
+    } finally { done(); }
+  });
+  it('a running pattern take refuses another project, so it never lands in it (like the engine)', async () => {
+    const { be, pt, at, key, done } = await setup();
+    try {
+      await be.transportSet({ rec: true, countIn: false, recNotes: true });
+      await be.patternPlay(pt.id, { from: 0 });
+      at(1); await key(48, true); at(0.5); await key(48, false);
+      await expect(be.projectNew()).rejects.toThrow(/recording/);
+      await expect(be.templateOpen('x')).rejects.toThrow(/recording/);
+      await be.patternPlay(null);
+      expect((await be.getState()).undoLabel).toBe('Record notes');
+    } finally { done(); }
+  });
+  it('Record turned off and on during the count-in keeps counting (like the engine)', async () => {
+    const { be, pt, spb, at, key, inner, pat, done } = await setup();
+    try {
+      await be.transportSet({ rec: true, countIn: true, recNotes: true });
+      await be.patternPlay(pt.id, { from: 0 });
+      at(1);
+      await be.transportSet({ rec: false });
+      expect(inner.patCount()).toBeCloseTo(3);
+      expect(inner.patPos(pt.len, spb)).toBe(0);
+      at(1);
+      await be.transportSet({ rec: true });
+      expect(inner.patCount()).toBeCloseTo(2);
+      await key(40, true); at(0.5); await key(40, false); // still counting: dropped
+      at(1.5 + 1); await key(48, true); at(0.5); await key(48, false);
+      await be.patternPlay(null);
+      const notes = (await pat()).notes;
+      expect(notes.some(n => n.p === 40)).toBe(false);
+      expect(notes.find(n => n.p === 48)!.step).toBeCloseTo(4);
+    } finally { done(); }
+  });
+  it('a loop range overdubs it; stopping in the count-in records nothing; a ruler jump does not count in again', async () => {
+    const { be, pt, at, key, inner, pat, done } = await setup();
+    try {
+      const notes0 = pt.notes.length;
+      await be.transportSet({ rec: true, countIn: true, recNotes: true });
+      await be.patternPlay(pt.id, { from: 0 });
+      at(1); await key(40, true);
+      await be.patternPlay(null);
+      expect((await pat()).notes).toHaveLength(notes0);
+      expect((await be.getState()).undoLabel).not.toBe('Record notes');
+      await be.patternPlay(pt.id, { from: 0, range: { a: 0, b: 4 } });
+      at(4); // the count-in
+      await be.patternPlay(pt.id, { from: 1, range: { a: 0, b: 4 } }); // a jump
+      expect(inner.patCount()).toBe(0);
+      at(3.5); await key(50, true); at(0.25); await key(50, false); // beat 0.5 of the next pass
+      await be.patternPlay(null);
+      const n50 = (await pat()).notes.find(n => n.p === 50)!;
+      expect(n50.step).toBeCloseTo(2);
+    } finally { done(); }
+  });
+});
+
 describe('recording in the mock (like the engine)', () => {
   const recordOneSecond = async (be: MockBackend) => {
     await be.transportSet({ rec: true, countIn: false });

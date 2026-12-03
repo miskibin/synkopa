@@ -112,9 +112,9 @@ fn rms_decays_while_the_song_plays_past_its_last_note() {
 #[test]
 fn the_frame_carries_the_rms_pair_per_insert() {
     let s = rt::Shared::new();
-    let f = telemetry::frame(1, &s, &[0], None, None, &[]);
-    // the 60-byte empty frame plus one insert: id + peak pair + rms pair
-    assert_eq!(f.len(), 80);
+    let f = telemetry::frame(1, &s, &[0], None, None, &[], None);
+    // the 72-byte empty frame plus one insert: id + peak pair + rms pair
+    assert_eq!(f.len(), 92);
     let base = 32 + 4;
     assert_eq!(u32::from_le_bytes(f[base..base + 4].try_into().unwrap()), 0, "insert id 0");
     let rms_at = base + 12;

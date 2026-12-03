@@ -142,6 +142,16 @@ impl MidiRecorder {
         self.open.is_empty() && self.done.is_empty()
     }
 
+    /// The notes finished so far, in the order they ended (new ones are only ever appended).
+    pub fn done(&self) -> &[RecNote] {
+        &self.done
+    }
+
+    /// The notes still held (a key down, or let go under the pedal), each ending where it starts.
+    pub fn held(&self) -> impl Iterator<Item = RecNote> + '_ {
+        self.open.iter().map(|o| RecNote { key: o.key, vel: o.vel, start: o.start, end: o.start, ch: o.ch })
+    }
+
     pub fn note_on(&mut self, beat: f64, key: u8, vel: u8) {
         self.note_on_ch(beat, key, vel, None);
     }
@@ -264,25 +274,39 @@ pub fn fold_loop(notes: &[RecNote], ch: Id, la: f64, span: f64) -> Vec<Note> {
     if span <= 0.0 {
         return vec![];
     }
+    notes.iter().map(|n| pattern_note(n, ch, la + (n.start - la).rem_euclid(span), (n.end - n.start).clamp(0.0, span))).collect()
+}
+
+/// Notes played into a pattern that grew while they were played (pattern recording without a
+/// loop range): each lands at the pattern beat it was played on, as long as it was held.
+/// Notes are kept within the song ([`crate::model::TOTAL_BEATS`]): one starting past it is
+/// dropped, one running past it is cut there.
+pub fn place(notes: &[RecNote], ch: Id) -> Vec<Note> {
+    let end = crate::model::TOTAL_BEATS - MIN_NOTE_STEPS as f64 / STEPS_PER_BEAT;
     notes
         .iter()
+        .filter(|n| n.start.is_finite() && n.start < end)
         .map(|n| {
-            let at = la + (n.start - la).rem_euclid(span);
-            let len = (n.end - n.start).clamp(0.0, span);
-            Note {
-                pan: 0.0,
-                fine: 0.0,
-                ch: n.ch.unwrap_or(ch),
-                step: (at * STEPS_PER_BEAT) as f32,
-                len: ((len * STEPS_PER_BEAT) as f32).max(MIN_NOTE_STEPS),
-                p: Some(n.key),
-                v: MidiMsg::vel_gain(n.vel),
-                trig: Some(false),
-                slide: false,
-                muted: false,
-            }
+            let at = n.start.max(0.0);
+            pattern_note(n, ch, at, (n.end - at).clamp(0.0, crate::model::TOTAL_BEATS - at))
         })
         .collect()
+}
+
+/// One recorded note in a pattern at beat `at`, `len` beats long (at least [`MIN_NOTE_STEPS`]).
+fn pattern_note(n: &RecNote, ch: Id, at: f64, len: f64) -> Note {
+    Note {
+        pan: 0.0,
+        fine: 0.0,
+        ch: n.ch.unwrap_or(ch),
+        step: (at * STEPS_PER_BEAT) as f32,
+        len: ((len * STEPS_PER_BEAT) as f32).max(MIN_NOTE_STEPS),
+        p: Some(n.key),
+        v: MidiMsg::vel_gain(n.vel),
+        trig: Some(false),
+        slide: false,
+        muted: false,
+    }
 }
 
 #[cfg(test)]

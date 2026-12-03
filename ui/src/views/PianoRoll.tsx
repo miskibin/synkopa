@@ -16,7 +16,7 @@ import { FitViewButton } from '../ui/FitViewButton';
 import { drawRuler, rulerCursor, rulerDown, RULER_H, type RulerHost } from '../ui/timeRuler';
 import { clipOfPattern, patBeatAt, songBeatIn } from '../lib/patLoop';
 import { rgba, T, themeVersion } from '../ui/theme';
-import { curBeat } from '../state/telemetry';
+import { curBeat, patRecState, patRecSteps } from '../state/telemetry';
 import { clamp, panText } from '../lib/format';
 import { autoRollSnap, barOf, duplicateRight, barLenMap, keyOf, noteAt, noteWidth, notesText, ROLL_SNAPS, ROLL_SNAPS_TRIPLET, rollSnapName, scaleMask, stepsOf, transpose, velOf } from '../lib/pattern';
 import { compiledSig } from '../lib/signatures';
@@ -45,7 +45,7 @@ import { typingHeld } from '../state/typingKeys';
 import { noteClip, setNoteClip } from '../state/noteClipboard';
 import { addFrameTask, fitCanvas, fonts, Layer } from '../ui/frameLoop';
 import { Icon } from '../ui/icons';
-import { drawRollLane, drawRoll, rollX, rollY, type RollGeo, type RollLaneMode } from './patternDraw';
+import { drawRecNotes, drawRollLane, drawRoll, rollX, rollY, type RollGeo, type RollLaneMode } from './patternDraw';
 import { noteEndNear, onNoteEdge } from './roll/edge';
 import { patGeom, PatternChip, useDataVersion, useSize } from './patternShared';
 import { KeyBadge } from './KeyBadge';
@@ -227,7 +227,13 @@ function Roll(props: { z: number; docked?: boolean }) {
     return { pps: basePps() * view().zoom, sx: view().sx, sy: view().sy, rowH: Math.max(view().rowH, rowMin()), kw: KW, steps };
   };
   /** Steps the view scrolls over: the pattern plus room to draw on (the pattern grows to fit). */
-  const hTotal = () => Math.min(MAX_STEP, stepsOf(pt()) + ROOM);
+  // a recording that extends this pattern reaches past its end before the take lands: the view
+  // scrolls (and follows the playhead) that far
+  // (the signal read first, always: the extent must follow a take that starts after this runs)
+  const hTotal = () => {
+    const rec = patRecSteps();
+    return Math.min(MAX_STEP, Math.max(stepsOf(pt()), patRecState.pattern === pt().id ? rec : 0) + ROOM);
+  };
   const maxSxAt = (pps: number) => Math.max(0, hTotal() * pps - gridW());
   const maxSx = () => maxSxAt(geo().pps);
   /** Zoom-out limit: half the fitted width, or further when that is needed to see all the steps the view scrolls over (pattern + room). */
@@ -287,7 +293,13 @@ function Roll(props: { z: number; docked?: boolean }) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const lit = typingHeld();
     drawRoll(g, w, h, geo(), layer, { pt: rawOf(pt()), ch: rawOf(ch()), chans: chansMap(), sel: sel(), ...shownKey(), grid: snapNow(), hoverKey: hoverKey(), lit, marquee: marq(), zoomBox: zbox(), stampGhost: stampGhost(), spb: Math.round(barOf(pt()) * 4) });
+    // a pattern recording of this pattern: its notes as they are played, over the roll
+    const st = patRecState, rec = st.active && st.pattern === pt().id;
+    // how many it shows (the journeys read it: canvas pixels are not asserted)
+    cv.dataset.recNotes = rec ? String(st.notes.filter(Boolean).length + st.held.length) : '0';
+    if (rec) drawRecNotes(g, w, h, geo(), ch().id, chansMap(), st.notes, st.held);
   };
+  const [recV, setRecV] = createSignal(0);
   const drawVel = () => {
     const { w, h } = laneSize(); if (!w || !h) return;
     fitCanvas(laneCv, w, h);
@@ -298,7 +310,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   };
   let rafMain = 0, rafVel = 0;
   effect(() => {
-    data(); sel(); hoverKey(); marq(); zbox(); shownKey(); rollSnap(); themeVersion(); void fonts.epoch; size(); view(); typingHeld(); ch(); pt().len; barOf(pt()); stampGhost();
+    data(); sel(); hoverKey(); marq(); zbox(); shownKey(); rollSnap(); themeVersion(); void fonts.epoch; size(); view(); typingHeld(); ch(); pt().len; barOf(pt()); stampGhost(); recV();
     if (U.mixView) return; // repainted on the way back from the Mix view
     if (!rafMain) rafMain = requestAnimationFrame(() => { rafMain = 0; untrack(drawMain); });
   });
@@ -310,6 +322,14 @@ function Roll(props: { z: number; docked?: boolean }) {
     if (!rafVel) rafVel = requestAnimationFrame(() => { rafVel = 0; untrack(drawVel); });
   });
   onCleanup(() => { cancelAnimationFrame(rafMain); cancelAnimationFrame(rafVel); });
+  // a pattern recording's notes are drawn over the roll as they are played: the frame task asks
+  // for a repaint only when the take changed (while a key is held, it does every frame)
+  let recSeen = -1;
+  onMount(() => onCleanup(addFrameTask(() => {
+    if (!U.rollWin || U.mixView) return;
+    const st = patRecState, v = st.active && st.pattern === pt().id ? st.version : -1;
+    if (v !== recSeen) { recSeen = v; setRecV(x => x + 1); }
+  })));
   onMount(() => onCleanup(addFrameTask(() => {
     const p = curPat(); if (!p || !phead || !U.rollWin || U.mixView) return;
     const b = patPlayhead(p);

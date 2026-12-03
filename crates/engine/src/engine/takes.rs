@@ -171,10 +171,14 @@ impl Engine {
         let key = key.min(127);
         self.midi_fast.send(Cmd::MidiNote { chan, key, vel, on, ins: if on { ins } else { None } });
         // while a take records notes, the computer keyboard plays into it like a MIDI keyboard
-        let (song, pat) = (self.shared().beat(), self.shared().pat_beat());
+        // one snapshot, the loop generation first (as in `midi_event`): a pattern take armed
+        // before the audio thread runs its loop must not timestamp keys on the previous loop
+        let shared = self.shared();
+        let (gen, song, pat, count) = (shared.pat_gen(), shared.beat(), shared.pat_beat(), shared.pat_count());
         let mut t = self.midi_take.lock();
-        let beat = t.beat(song, pat);
-        if let Some((r, _, _)) = t.rec.as_mut() {
+        let beat = t.beat(song, pat, count);
+        let this_loop = t.pat.as_ref().is_none_or(|p| p.gen == gen);
+        if let Some((r, _, _)) = t.rec.as_mut().filter(|_| this_loop || !on) {
             if on {
                 r.note_on_ch(beat, key, (vel * 127.0).round() as u8, Some(chan));
                 t.played = true;
@@ -217,13 +221,13 @@ impl Engine {
         // on that same generation (a recorder just armed — the audio thread still plays the
         // previous loop — must not timestamp anything on the wrong loop)
         let shared = self.shared();
-        let (gen, song, pat) = (shared.pat_gen(), shared.beat(), shared.pat_beat());
+        let (gen, song, pat, count) = (shared.pat_gen(), shared.beat(), shared.pat_beat(), shared.pat_count());
         match m {
             MidiMsg::NoteOn { key, vel, .. } => {
                 let Some(chan) = chan else { return };
                 mf.send(Cmd::MidiNote { chan, key, vel: MidiMsg::vel_gain(vel), on: true, ins });
                 let mut t = self.midi_take.lock();
-                let beat = t.beat(song, pat);
+                let beat = t.beat(song, pat, count);
                 let this_loop = t.pat.as_ref().is_none_or(|p| p.gen == gen);
                 if let Some((r, _, _)) = t.rec.as_mut() {
                     if this_loop {
@@ -236,7 +240,7 @@ impl Engine {
                 let Some(chan) = chan else { return };
                 mf.send(Cmd::MidiNote { chan, key, vel: 0.0, on: false, ins: None });
                 let mut t = self.midi_take.lock();
-                let beat = t.beat(song, pat);
+                let beat = t.beat(song, pat, count);
                 let this_loop = t.pat.as_ref().is_none_or(|p| p.gen == gen);
                 if let Some((r, _, _)) = t.rec.as_mut() {
                     if this_loop {
@@ -247,7 +251,7 @@ impl Engine {
             MidiMsg::Sustain { down, .. } => {
                 mf.send(Cmd::MidiSustain(down));
                 let mut t = self.midi_take.lock();
-                let beat = t.beat(song, pat);
+                let beat = t.beat(song, pat, count);
                 let this_loop = t.pat.as_ref().is_none_or(|p| p.gen == gen);
                 if let Some((r, _, _)) = t.rec.as_mut() {
                     if this_loop {
@@ -307,25 +311,35 @@ impl Engine {
 
     /// PAT mode with Record on and Notes ticked: what the keyboard plays over the pattern loop
     /// goes into that pattern (on the channel the keyboard plays), added to what it holds.
-    pub(crate) fn begin_pat_take(&self, c: &mut Core) {
-        let Some((id, range)) = c.pat_loop else { return };
+    /// Without a loop range the pattern plays on past its end while the take runs, so the
+    /// take extends it (FL's pattern recording); with one, the passes overdub that range.
+    /// `Some(grow)` when a take began (the caller tells the audio thread whether to grow).
+    pub(crate) fn begin_pat_take(&self, c: &mut Core) -> Option<bool> {
+        let (id, range) = c.pat_loop?;
         if !(c.transport.rec && c.transport.rec_notes) {
-            return;
+            return None;
         }
-        let Some(len) = c.project.patterns.iter().find(|p| p.id == id).map(|p| p.len) else { return };
-        let Some(ch) = midi_channel(c) else { return };
+        let len = c.project.patterns.iter().find(|p| p.id == id).map(|p| p.len)?;
+        let ch = midi_channel(c)?;
+        let grow = range.is_none();
         let (la, lb) = crate::rt::loop_span(range, len);
+        let la = if grow { 0.0 } else { la };
         let mut t = self.midi_take.lock();
         if t.rec.is_some() {
-            return;
+            return None;
         }
         t.played = false;
-        t.rec = Some((MidiRecorder::new(f64::NEG_INFINITY), usize::MAX, ch));
-        t.pat = Some(PatLoopRec { id, la, span: lb - la, prev: f64::NEG_INFINITY, laps: 0.0, gen: c.pat_gen });
+        t.serial = t.serial.wrapping_add(1);
+        t.sent = 0;
+        // events before the take's start (a count-in) are dropped
+        t.rec = Some((MidiRecorder::new(la), usize::MAX, ch));
+        t.pat = Some(PatLoopRec { id, la, span: lb - la, grow, prev: f64::NEG_INFINITY, laps: 0.0, gen: c.pat_gen });
+        Some(grow)
     }
 
-    /// Ends a take over the pattern loop: the notes played join the pattern (one undo step).
-    /// False when no such take runs.
+    /// Ends a take over the pattern loop: the notes played join the pattern (one undo step;
+    /// its length is fitted to whole bars over them, so a take that extended the pattern
+    /// leaves it as long as what was played). False when no such take runs.
     pub(crate) fn finish_pat_take(&self, c: &mut Core) -> bool {
         let shared = self.shared();
         // the playhead counts as this loop's end only while the audio thread plays it
@@ -335,39 +349,44 @@ impl Engine {
             let mut t = self.midi_take.lock();
             let Some(pl) = t.pat.take() else { return false };
             t.played = false;
+            t.sent = 0;
             let Some((rec, _, ch)) = t.rec.take() else { return true };
             (rec, ch, pl)
         };
         let end = pl.unwrap(pb);
-        let mut played = rec.finish(end);
-        // quantize in pattern beats: unwrapped beats are off the grid after the first pass
-        // whenever the loop is not a whole number of grid steps
-        if pl.span > 0.0 {
-            for n in &mut played {
-                let at = pl.la + (n.start - pl.la).rem_euclid(pl.span);
-                n.end += at - n.start;
-                n.start = at;
-            }
+        let played = rec.finish(end);
+        self.land_pat_take(c, played, &pl, ch);
+        // a growing loop plays on: it wraps at the pattern's end again from here. Sent after
+        // the landed pattern's timeline (same ring), so the audio thread never wraps against
+        // the old length; with the controller's generation, so a PatPlay/PatRange still
+        // queued keeps its own
+        if pl.grow && c.pat_loop.is_some() {
+            let gen = c.pat_gen;
+            send(c, Cmd::PatGrow(false, gen));
         }
-        midi::quantize(&mut played, c.transport.rec_quantize);
-        let mut notes = midi::fold_loop(&played, ch, pl.la, pl.span);
-        let Some(pat_loops) = c.project.patterns.iter().find(|p| p.id == pl.id).map(|p| p.channel_loops.clone()) else { return true };
-        // a channel whose loop is set folds what was played into its cell, so the take
-        // joins the loop it was heard with instead of writing notes past it (which would
-        // not play)
-        if !pat_loops.is_empty() {
-            for n in notes.iter_mut() {
-                if let Some(&l) = pat_loops.get(&n.ch) {
-                    if l > 0 {
-                        n.step = n.step.rem_euclid(l as f32);
-                    }
-                }
-            }
+        true
+    }
+
+    /// Follows the pattern loop's passes from the playhead (each housekeeping tick), so a key
+    /// held across a wrap, and the take's end, count the passes even while no key moves.
+    pub(crate) fn track_pat_take(&self) {
+        let shared = self.shared();
+        let (gen, pb) = (shared.pat_gen(), shared.pat_beat());
+        let mut t = self.midi_take.lock();
+        if let Some(p) = t.pat.as_mut().filter(|p| p.gen == gen && !p.grow) {
+            p.unwrap(pb);
         }
-        let Some(mut pat) = c.project.patterns.iter().find(|p| p.id == pl.id).cloned() else { return true };
+    }
+
+    /// Adds a finished pattern take's notes to its pattern as one undo step (nothing played,
+    /// or the pattern gone: nothing).
+    fn land_pat_take(&self, c: &mut Core, played: Vec<midi::RecNote>, pl: &PatLoopRec, ch: Id) {
+        let Some(pat) = c.project.patterns.iter().find(|p| p.id == pl.id) else { return };
+        let notes = pat_take_notes(played, pl, ch, c.transport.rec_quantize, &pat.channel_loops);
         if notes.is_empty() {
-            return true;
+            return;
         }
+        let mut pat = pat.clone();
         pat.notes.extend(notes);
         let before = c.project.clone();
         match ops::apply_all(&mut c.project, &[Op::PutPattern { pattern: pat }]) {
@@ -378,7 +397,44 @@ impl Engine {
             }
             Err(e) => log::error!("could not add the recorded notes to the pattern: {e}"),
         }
-        true
+    }
+
+    /// The pattern take's notes as the pattern will hold them, for the live view (the
+    /// telemetry frame carries them): the finished ones not handed out yet (from index
+    /// `offset` of the take) and the held ones, each as long as it has been held so far.
+    /// `None` while no pattern take runs.
+    pub fn pat_rec_frame(&self) -> Option<crate::telemetry::PatRecFrame> {
+        let c = self.core.lock();
+        self.pat_rec_frame_in(&c)
+    }
+
+    pub(crate) fn pat_rec_frame_in(&self, c: &Core) -> Option<crate::telemetry::PatRecFrame> {
+        let shared = self.shared();
+        let (gen, pb) = (shared.pat_gen(), shared.pat_beat());
+        let mut t = self.midi_take.lock();
+        let t = &mut *t;
+        // where the take is now, its passes counted (a key held across a wrap keeps growing);
+        // the playhead of another loop (this one not live yet) says nothing about this take
+        let now = {
+            let pl = t.pat.as_mut()?;
+            if pl.gen == gen {
+                pl.unwrap(pb)
+            } else {
+                pl.peek(-1.0)
+            }
+        };
+        let (pl, (rec, _, ch)) = (t.pat.as_ref()?, t.rec.as_ref()?);
+        let loops = &c.project.patterns.iter().find(|p| p.id == pl.id)?.channel_loops;
+        let done = rec.done();
+        let offset = t.sent.min(done.len());
+        let fresh = pat_take_notes(done[offset..].to_vec(), pl, *ch, c.transport.rec_quantize, loops);
+        let held = rec.held().map(|mut n| {
+            n.end = now.max(n.start);
+            n
+        });
+        let held = pat_take_notes(held.collect(), pl, *ch, c.transport.rec_quantize, loops);
+        t.sent = done.len();
+        Some(crate::telemetry::PatRecFrame { pattern: pl.id, serial: t.serial, offset: offset as u32, done: fresh, held })
     }
 
     /// Starts collecting keyboard notes for a take on armed track `track` from beat `from`.
@@ -462,4 +518,46 @@ impl Engine {
 /// belongs to a project that is gone (see [`Core::replaced_at`]).
 fn read_before_replacement(c: &Core, since_revision: Option<u64>) -> bool {
     since_revision.is_some_and(|rev| rev < c.replaced_at)
+}
+
+/// Notes played over a pattern loop (beats counted on from its first pass), as they land in the
+/// pattern: input-quantized in pattern beats, folded back into the loop range (a take that
+/// extended the pattern keeps them where they were played), and into their channel's loop cell.
+fn pat_take_notes(
+    mut played: Vec<midi::RecNote>,
+    pl: &PatLoopRec,
+    ch: Id,
+    grid: f64,
+    loops: &std::collections::BTreeMap<Id, u32>,
+) -> Vec<Note> {
+    if pl.grow {
+        midi::quantize(&mut played, grid);
+        return clamp_loops(midi::place(&played, ch), loops);
+    }
+    // quantize in pattern beats: unwrapped beats are off the grid after the first pass
+    // whenever the loop is not a whole number of grid steps
+    if pl.span > 0.0 {
+        for n in &mut played {
+            let at = pl.la + (n.start - pl.la).rem_euclid(pl.span);
+            n.end += at - n.start;
+            n.start = at;
+        }
+    }
+    midi::quantize(&mut played, grid);
+    clamp_loops(midi::fold_loop(&played, ch, pl.la, pl.span), loops)
+}
+
+/// A channel whose loop is set folds what was played into its cell, so the take joins the
+/// loop it was heard with instead of writing notes past it (which would not play).
+fn clamp_loops(mut notes: Vec<Note>, loops: &std::collections::BTreeMap<Id, u32>) -> Vec<Note> {
+    if !loops.is_empty() {
+        for n in notes.iter_mut() {
+            if let Some(&l) = loops.get(&n.ch) {
+                if l > 0 {
+                    n.step = n.step.rem_euclid(l as f32);
+                }
+            }
+        }
+    }
+    notes
 }
