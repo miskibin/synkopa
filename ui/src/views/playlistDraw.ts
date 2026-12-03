@@ -70,9 +70,14 @@ const FONT = '500 10px "Geist Variable", Geist, system-ui, sans-serif';
 const MONO9 = '500 9px "Geist Mono Variable", "Geist Mono", monospace';
 const OFFLINE = () => t('d.miss.offline');
 
-export const AUTO_CLIP_DELETE_W = 16;
-/** Inset the button from the right trim grip and leave room for the name on short clips. */
-export const autoClipDeleteLeft = (width: number) => width >= 48 ? width - AUTO_CLIP_DELETE_W - 8 : null;
+export const CLIP_MENU_W = 20;
+const AUTO_CLIP_DELETE_W = 48;
+const AUTO_CLIP_DELETE_ICON_W = 16;
+export const autoClipDeleteRight = (width: number) => width - 8;
+/** Widen the button toward the name while leaving the menu and right trim grip reachable. */
+export const autoClipDeleteLeft = (width: number) => width >= 48
+  ? Math.max(CLIP_MENU_W, autoClipDeleteRight(width) - AUTO_CLIP_DELETE_W)
+  : null;
 
 const patCache = new Map<string, Float32Array>();
 /** Channels that play more than one key in the pattern (a bass line, chords): the others are one-note parts, i.e. drums. */
@@ -475,7 +480,7 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
     if (deleteLeft !== null) g.restore();
   }
   if (deleteLeft !== null) {
-    const mx = cx + deleteLeft + AUTO_CLIP_DELETE_W / 2, my = cy + 7.5;
+    const mx = cx + autoClipDeleteRight(cw) - AUTO_CLIP_DELETE_ICON_W / 2, my = cy + 7.5;
     const text = sel ? T.clipTextSel : T.clipText;
     const hot = v.env?.clip === c.id && v.env.deleteHover;
     g.save();

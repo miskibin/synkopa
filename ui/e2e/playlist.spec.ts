@@ -84,11 +84,15 @@ test.describe('Playlist', () => {
     // The × is inset from the edge so the right trim grip can still be grabbed.
     await app.mouse.move(end.x - 3, nameY);
     await expect(grid).toHaveCSS('cursor', 'ew-resize');
-    const remove = { x: end.x - 17, y: nameY };
+    await app.mouse.move(end.x - 60, nameY);
+    await expect(grid).not.toHaveAttribute('title', 'Delete clip');
+    const remove = { x: end.x - 45, y: nameY };
     await app.mouse.move(remove.x, remove.y);
     await expect(grid).toHaveAttribute('title', 'Delete clip');
-    await drag(app, remove, { x: pos.x, y: nameY });
-    expect(hasClip(await engine(app))).toBe(true);
+    await drag(app, remove, { x: end.x - 18, y: nameY });
+    await app.mouse.move(pos.x, nameY);
+    await app.mouse.move(remove.x, remove.y);
+    await expect(grid).toHaveAttribute('title', 'Delete clip');
     await app.mouse.click(remove.x, remove.y);
     await pollEngine(app, hasClip).toBe(false);
     expect(points(await engine(app))).toEqual(initial.slice(1));

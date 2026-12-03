@@ -28,7 +28,7 @@ import { dblCheck, dragCursor, edgeScroller, escCancels, fineMul, panDrag, track
 import { fitRows, fitSpan, rowsInSpan, zoomScroll, zoomToRange } from '../lib/viewNav';
 import { barsText } from '../lib/pattern';
 import { addFrameTask, fitCanvas, fonts, shiftCanvas } from '../ui/frameLoop';
-import { AUTO_CLIP_DELETE_W, autoClipDeleteLeft, drawFades, drawFollowFlash, drawGrid, drawOverlaps, type View } from './playlistDraw';
+import { CLIP_MENU_W, autoClipDeleteLeft, autoClipDeleteRight, drawFades, drawFollowFlash, drawGrid, drawOverlaps, type View } from './playlistDraw';
 import { FOLLOW_FLASH_MS, followFlash } from '../state/patternFollow';
 import { drawRuler, drawSigChips, rulerCursor, rulerDown as rulerPress, sigHit, RULER_H, type RulerHost } from '../ui/timeRuler';
 import { ZoomScrollbar } from '../ui/ZoomScrollbar';
@@ -801,8 +801,8 @@ export function Playlist() {
       if (!edge) edge = x - cx < ez ? 'l' : cx + cwid - x < ez ? 'r' : null;
       if (!edge && head) {
         const deleteLeft = c.kind === 'auto' && editable() ? autoClipDeleteLeft(cwid) : null;
-        if (deleteLeft !== null && x - cx >= deleteLeft && x - cx < deleteLeft + AUTO_CLIP_DELETE_W) edge = 'delete';
-        else if (cwid >= 36 && x - cx < 20) edge = 'menu';
+        if (deleteLeft !== null && x - cx >= deleteLeft && x - cx < autoClipDeleteRight(cwid)) edge = 'delete';
+        else if (cwid >= 36 && x - cx < CLIP_MENU_W) edge = 'menu';
       }
     }
     return { c, edge, head };
@@ -866,9 +866,9 @@ export function Playlist() {
     }
     if (e.button === 0 && h?.edge === 'delete') {
       e.preventDefault(); closeMenu();
-      const clipId = h.c.id;
+      const clipId = h.c.id, { clientX, clientY } = e;
       track(() => {}, ev => {
-        if (ev.type !== 'pointerup') return;
+        if (ev.type !== 'pointerup' || Math.hypot(ev.clientX - clientX, ev.clientY - clientY) > 5) return;
         const q = pt(ev), release = hit(q.x, q.y);
         if (release?.edge !== 'delete' || release.c.id !== clipId) return;
         if (U.autoSel?.clip === clipId) setU('autoSel', null);
