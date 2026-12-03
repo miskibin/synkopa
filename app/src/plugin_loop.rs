@@ -109,16 +109,19 @@ fn webkit_renderer_default(version: Option<&str>, has_override: bool) -> Option<
     Some(if supports_shm { FORCE_SHM } else { DISABLE_DMABUF })
 }
 
+fn renderer_restart_policy(inherited_auto_shm: bool, is_set: impl Fn(&str) -> bool) -> (bool, bool) {
+    let has_override = RENDERER_OVERRIDES.iter().any(|&name| is_set(name) && !(name == FORCE_SHM && inherited_auto_shm));
+    (has_override, inherited_auto_shm && !has_override)
+}
+
 /// Pick a transport before GTK or any other thread starts. On Linux Tauri queries the linked
 /// WebKitGTK library for its version without creating a webview. Returns whether to configure
 /// synchronous overflow scrolling on the main webview when it is created.
 pub fn webkit_renderer() -> bool {
     let inherited_auto_shm = std::env::var(AUTO_SHM).ok().as_deref() == Some("1")
         && std::env::var(FORCE_SHM).ok().as_deref() == Some("1");
-    let has_override = RENDERER_OVERRIDES
-        .iter()
-        .any(|&name| std::env::var_os(name).is_some() && !(name == FORCE_SHM && inherited_auto_shm));
-    if inherited_auto_shm && !has_override {
+    let (has_override, resume_auto_shm) = renderer_restart_policy(inherited_auto_shm, |name| std::env::var_os(name).is_some());
+    if resume_auto_shm {
         return true;
     }
     let version = tauri::webview_version().ok();
@@ -180,7 +183,15 @@ pub fn owner_xid(window: &tauri::WebviewWindow) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{wants_x11, webkit_renderer_default, DISABLE_DMABUF, FORCE_SHM};
+    use super::{renderer_restart_policy, wants_x11, webkit_renderer_default, DISABLE_DMABUF, FORCE_SHM};
+
+    #[test]
+    fn automatic_shm_survives_restart_without_overriding_explicit_settings() {
+        assert_eq!(renderer_restart_policy(true, |name| name == FORCE_SHM), (false, true));
+        assert_eq!(renderer_restart_policy(false, |name| name == FORCE_SHM), (true, false));
+        assert_eq!(renderer_restart_policy(true, |name| name == FORCE_SHM || name == DISABLE_DMABUF), (true, false));
+        assert_eq!(renderer_restart_policy(false, |_| false), (false, false));
+    }
 
     #[test]
     fn new_webkit_uses_shared_memory_and_old_webkit_keeps_the_fallback() {
