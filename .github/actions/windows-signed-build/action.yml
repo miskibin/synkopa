@@ -37,12 +37,12 @@ outputs:
 runs:
   using: composite
   steps:
+    # bash, not pwsh: PowerShell 7 hands its PSModulePath to the Windows PowerShell that
+    # asio-sys's build script runs to unpack the ASIO SDK, which then fails to load Expand-Archive
     - name: Build the app
-      shell: pwsh
+      shell: bash
       working-directory: app
-      run: |
-        npx --yes @tauri-apps/cli@2 build --ci --no-bundle --config tauri.release.conf.json --features "${{ inputs.features }}"
-        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      run: npx --yes @tauri-apps/cli@2 build --ci --no-bundle --config tauri.release.conf.json --features "${{ inputs.features }}"
     - name: Upload the app for signing
       id: unsigned-app
       uses: actions/upload-artifact@v4
