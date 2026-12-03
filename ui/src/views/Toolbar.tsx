@@ -27,7 +27,7 @@ import { anyTucked } from '../state/winOrder';
 import { checkUpdates, showWhatsNew } from '../state/updates';
 import { toggleMixer, toggleMixView } from '../state/mixView';
 import { dockMenu, resetLayout } from '../state/docking';
-import { midiFlash, midiStatus } from '../state/midi';
+import { heldLabel, midiFlash, midiHeld, midiStatus } from '../state/midi';
 import { track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
 import { Icon } from '../ui/icons';
@@ -68,7 +68,7 @@ export function Toolbar() {
     const refit = () => { raf = 0; if (barEl.isConnected && barEl.clientWidth > 0) fitLevel(apply, fits); };
     const later = () => { if (!raf) raf = requestAnimationFrame(refit); };
     // what ticks while playing (the position, the status line, the meters) never changes what fits
-    const ticking = (n: Node) => !!(n.nodeType === 1 ? (n as Element) : n.parentElement)?.closest('.clock, .clockbox, .tbstatus, .cpumeter, .inmeter, .songpos');
+    const ticking = (n: Node) => !!(n.nodeType === 1 ? (n as Element) : n.parentElement)?.closest('.clock, .clockbox, .tbstatus, .midinote, .cpumeter, .inmeter, .songpos');
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(later) : null;
     ro?.observe(barEl);
     const mo = typeof MutationObserver !== 'undefined' ? new MutationObserver(rs => { if (rs.some(r => !ticking(r.target))) later(); }) : null;
@@ -350,7 +350,14 @@ export function Toolbar() {
             <Show when={midiStatus()?.selected}>
               <button class="ibtn midibtn" onClick={() => setU('settings', true)}
                 title={midiStatus()?.connected ? t('a.tb.midiOn', { name: midiStatus()!.connected!.name }) : t('a.tb.midiOff')}>
-                <span class={['midiled', { on: !!midiStatus()?.connected, hit: midiFlash() }]} /><span class="tag9">MIDI</span>
+                <span class={['midiled', { on: !!midiStatus()?.connected, hit: midiFlash() }]} />
+                {/* what is played right now (a key, or the chord), else the MIDI tag: a fixed width, so the bar never shifts */}
+                <span class="midinote" aria-live="off">
+                  <Show when={heldLabel(midiHeld())} fallback={<span class="tag9">MIDI</span>}>{l => <>
+                    <Show when={l().chord}><Icon d="M4 7h9 M4 12h9 M4 17h9 M17 4v15" size={11} /></Show>
+                    <span class={['mono', { chord: l().chord }]} title={l().chord ? t('a.tb.midiChord') : undefined}>{l().text}</span>
+                  </>}</Show>
+                </span>
               </button>
             </Show>
           </ChipBoundary>
