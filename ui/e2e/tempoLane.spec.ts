@@ -78,6 +78,21 @@ test.describe('Playlist tempo lane visibility', () => {
   });
 });
 
+test('a time signature chip menu also offers the Tempo lane toggle', async ({ app }) => {
+  await app.mouse.click(await xOf(app, 8.05), await rulerY(app), { button: 'right' });
+  await app.locator('.menu').getByText('Add time signature…').click();
+  const box = app.locator('.menu input');
+  await expect(box).toBeFocused();
+  await box.fill('7/8');
+  await box.press('Enter');
+  await pollEngine(app, s => s.project.sigPoints?.length ?? 0).toBe(1);
+  const sig = (await engine(app)).project.sigPoints![0];
+  await app.mouse.click(await xOf(app, sig.beat) + 6, await rulerY(app), { button: 'right' });
+  await expect(app.locator('.menu').getByText('Set meter…')).toBeVisible();
+  await app.locator('.menu').getByText('Tempo lane', { exact: true }).click();
+  await expect(app.locator('canvas.tpstrip')).toBeVisible();
+});
+
 test.describe('Playlist tempo lane', () => {
   test.beforeEach(async ({ app }) => {
     await viewTempoLane(app);

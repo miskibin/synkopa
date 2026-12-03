@@ -1766,6 +1766,8 @@ export function Playlist() {
         { t: 'item', label: tl('a.sig.setMeter'), act: () => askSig(e.clientX, e.clientY, p.beat, i) },
         { t: 'sep' },
         { t: 'item', label: tl('a.sig.delete'), danger: true, act: () => { commit([putSig(deleteSigPoint(sigList(), i))], tl('a.sig.delete')); say(tl('a.sig.deleted')); } },
+        { t: 'sep' },
+        tempoLaneMenuItem(),
       ], 110);
       return;
     }
