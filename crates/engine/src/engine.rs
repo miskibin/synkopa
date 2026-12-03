@@ -1996,19 +1996,18 @@ impl Engine {
                 comp.takes.iter().find_map(|t| map.get(&t.source)).ok_or(EngineError::Msg("the takes' audio is not loaded".into()))?;
             let (sr, ch) = (first.sr, comp.takes.iter().filter_map(|t| map.get(&t.source)).map(|a| a.channels).max().unwrap_or(1));
             let tempo = c.project.tempo_map();
-            let frames = (tempo.seconds_between(clip.start, clip.start + clip.len) * sr as f64).round() as usize;
+            let frames = (tempo.seconds_between(clip.start, clip.start + clip.len) * sr as f64 - 1e-8).ceil() as usize;
             if frames < 16 {
                 return Err(EngineError::Msg("the clip is empty".into()));
             }
-            // two guard frames: the playhead's beat may land a hair before the clip end
-            let frames = frames + 2;
             let name = format!("{} (flat)", comp.name);
             let tmp = audio_dir(&c).join(format!(".tmp-{}-{}.wav", std::process::id(), SIDE_FILE.fetch_add(1, Relaxed)));
             (clip, comp, map, tempo, sr, ch, frames, name, tmp)
         };
         let rt = crate::comp::build(&comp, &tempo, None, &map);
-        let (mut l, mut r) = (vec![0f32; frames], vec![0f32; frames]);
-        rt.render_add(tempo.seconds_at(clip.start), clip.start - clip.offset, f64::from(sr), &mut l, &mut r, &tempo);
+        // Keep two silent guard frames for interpolation at the half-open clip boundary.
+        let (mut l, mut r) = (vec![0f32; frames + 2], vec![0f32; frames + 2]);
+        rt.render_add(tempo.seconds_at(clip.start), clip.start - clip.offset, f64::from(sr), &mut l[..frames], &mut r[..frames], &tempo);
         let data: Vec<f32> = l.iter().zip(&r).flat_map(|(a, b)| [*a, *b]).collect();
         write_wav(&tmp, &data, sr)?;
         let audio = Audio::from_stereo(data, sr, ch);
