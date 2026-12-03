@@ -240,7 +240,7 @@
             <dt>REF. INFLUENCE</dt>
             <dd>Where note centers come from: 100% from the reference, 0% from the nearest note of the key.</dd>
           </dl>
-          <p>Parts where the take and the reference do not clearly match are left as sung. If you change the melody in the Piano roll later, click <strong>Update</strong>. To go back to the singer's pitch while keeping your manual edits, click <strong>Turn off</strong>.</p>
+          <p>Parts where the take and the reference do not clearly match are left as sung. If you change the melody in the Piano roll later, click <strong>Update</strong>. To go back to the singer's pitch while keeping your manual edits, click <strong>Turn off reference</strong>.</p>
           <p>Shortcut from the Piano roll: select the melody's notes and click <strong>Vocal reference</strong> to open the pitch editor of the vocal under them, with that melody as its reference.</p>
           <details class="listen-check">
             <summary>Hear the reference pull the melody into tune</summary>
@@ -282,7 +282,7 @@
             <li>Right-click the vocal clip's name and choose <strong>Auto vocal → Auto vocal — singing</strong>, or <strong>Auto vocal — rap</strong> for faster leveling and harder tuning.<span class="result">Synkopa analyzes the take, may even out its volume in the recording itself, and adds effects to the insert: leveling, compression, a de-esser, pitch correction in the song's key, a little reverb and a limiter.</span></li>
             <li>Play the vocal in the full mix and adjust or bypass effects you do not need.</li>
           </ol>
-          <p>The track must play through its own insert, not the Master. On a comp, Auto vocal flattens it first. One <kbd>Ctrl</kbd> + <kbd>Z</kbd> removes everything it added.</p>
+          <p>The track must play through its own insert, not the Master. On a comp, Auto vocal flattens it first. When it bakes the volume-evening — normally the first time on a clip — it adds <strong>two undo steps</strong>: the bake, and the inserted effect chain, so <kbd>Ctrl</kbd> + <kbd>Z</kbd> removes the chain first and a second press removes the bake. When the audio was already baked, only the chain changes and a single <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes it.</p>
           <dl class="terms">
             <dt>Compression</dt>
             <dd>Turns down the loudest moments so the quiet and loud words sit closer together.</dd>
