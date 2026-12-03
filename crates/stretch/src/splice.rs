@@ -1,5 +1,5 @@
-//! For small timing corrections, a single crossfade between matching waveform
-//! periods keeps the attack and decay on both sides sample-for-sample intact.
+//! For small timing corrections, crossfades between matching waveform
+//! periods keep the attack and decay on both sides sample-for-sample intact.
 //! Uncorrelated or heavily stretched segments keep the spectral render.
 use crate::WarpAnchor;
 
@@ -8,7 +8,7 @@ struct Splice {
     output: usize,
     end: usize,
     delta: isize,
-    join: usize,
+    join: Option<usize>,
 }
 
 // Zero slope at each end avoids a sudden change in the waveform derivative
@@ -52,12 +52,18 @@ fn plan(input: &[f32], sr: u32, pair: &[WarpAnchor], fade: usize) -> Option<Spli
         return None;
     }
     let delta = (stop - start) as isize - n as isize;
-    let mut splice = Splice { input: start, output, end, delta, join: 0 };
+    let mut splice = Splice { input: start, output, end, delta, join: Some(0) };
     if delta == 0 {
         return Some(splice);
     }
     if delta.unsigned_abs() > (sr as usize * 75 / 1000).min(n / 3) {
         return None;
+    }
+    // At less than two cents of speed change, following the original waveform
+    // avoids a spectral transition for a correction of a few samples.
+    if delta.unsigned_abs() as f64 <= n as f64 * 0.001 {
+        splice.join = None;
+        return Some(splice);
     }
     // Both windows must fit between pins, including an untouched attack on
     // either side. Search the stereo waveform jointly to keep the image stable.
@@ -100,7 +106,7 @@ fn plan(input: &[f32], sr: u32, pair: &[WarpAnchor], fade: usize) -> Option<Spli
                 continue;
             }
             best = score;
-            splice.join = pos;
+            splice.join = Some(pos);
             if best >= 0.999 {
                 break;
             }
@@ -127,9 +133,46 @@ fn matching_attacks(a: &[f32], b: &[f32]) -> bool {
     residual <= 0.5 * power + 1e-8 * n && peak <= 16.0 * power / n + 1e-8
 }
 
+fn interpolated_frame(input: &[f32], frame: f64, ch: usize) -> f32 {
+    let i = frame as usize;
+    let last = input.len() / 2 - 1;
+    let t = (frame - i as f64) as f32;
+    let sample = |j: usize| input[2 * j.min(last) + ch];
+    let (a, b, c, d) = (sample(i.saturating_sub(1)), sample(i), sample(i + 1), sample(i + 2));
+    b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)))
+}
+
+/// A fixed edit length can fall between vocal periods. Try two smaller edits
+/// whose lengths add up to the exact pin displacement. Each join must pass
+/// the same waveform and transient checks as a single edit.
+fn plan_span(input: &[f32], sr: u32, pair: &[WarpAnchor], fade: usize, spans: &mut Vec<Option<Splice>>) {
+    if let Some(splice) = plan(input, sr, pair, fade) {
+        spans.push(Some(splice));
+        return;
+    }
+    let [a, b] = [pair[0], pair[1]];
+    let len = b.to.round() - a.to.round();
+    let delta = b.at.round() - a.at.round() - len;
+    if len >= (8 * fade) as f64 && delta.abs() <= (sr as f64 * 0.075).min(len / 3.0) {
+        let half = (len * 0.5).round();
+        // Keep the search bounded even on long recordings.
+        for fraction in [0.5, 0.25, 0.75, 0.375, 0.625, 0.125, 0.875] {
+            let mid = WarpAnchor { at: a.at.round() + half + (fraction * delta).round(), to: a.to.round() + half };
+            let Some(first) = plan(input, sr, &[a, mid], fade) else { continue };
+            if let Some(second) = plan(input, sr, &[mid, b], fade) {
+                spans.extend([Some(first), Some(second)]);
+                return;
+            }
+        }
+    }
+    spans.push(None);
+}
 pub(super) fn preserve_waveform(input: &[f32], out: &mut [f32], sr: u32, anchors: &[WarpAnchor]) {
     let fade = (sr as usize * 12 / 1000).max(1);
-    let spans: Vec<_> = anchors.windows(2).map(|p| plan(input, sr, p, fade)).collect();
+    let mut spans = Vec::with_capacity(anchors.len());
+    for pair in anchors.windows(2) {
+        plan_span(input, sr, pair, fade, &mut spans);
+    }
     for (i, span) in spans.iter().enumerate() {
         let Some(s) = span else { continue };
         let blend_in = i > 0 && spans[i - 1].is_none();
@@ -137,11 +180,14 @@ pub(super) fn preserve_waveform(input: &[f32], out: &mut [f32], sr: u32, anchors
         let n = s.end - s.output;
         for pos in 0..n {
             let a = s.input + pos;
-            let mix = smooth_fade(pos.saturating_sub(s.join), fade);
+            let mix = smooth_fade(pos.saturating_sub(s.join.unwrap_or(0)), fade);
             let edge = (if blend_in { pos } else { fade }).min(if blend_out { n - 1 - pos } else { fade });
             let wet = smooth_fade(edge, fade);
             for ch in 0..2 {
-                let sample = if s.delta == 0 || mix == 0.0 {
+                let sample = if s.join.is_none() {
+                    let frame = a as f64 + pos as f64 * s.delta as f64 / n as f64;
+                    interpolated_frame(input, frame, ch)
+                } else if s.delta == 0 || mix == 0.0 {
                     input[2 * a + ch]
                 } else {
                     let b = a.checked_add_signed(s.delta).unwrap();
@@ -165,6 +211,38 @@ pub(super) fn preserve_waveform(input: &[f32], out: &mut [f32], sr: u32, anchors
 mod tests {
     use super::*;
 
+    #[test]
+    fn two_different_periods_can_make_one_exact_edit() {
+        let input: Vec<f32> = (0..4160)
+            .flat_map(|i| {
+                let period = if i < 2060 { 60 } else { 100 };
+                let x = if i % period < period / 3 { 0.8 } else { -0.05 };
+                [x, -x]
+            })
+            .collect();
+        let pair = [WarpAnchor { at: 0.0, to: 0.0 }, WarpAnchor { at: 4160.0, to: 4000.0 }];
+        let fade = 120;
+        assert!(plan(&input, 10000, &pair, fade).is_none());
+        let mut spans = Vec::new();
+        plan_span(&input, 10000, &pair, fade, &mut spans);
+        let edits: Vec<_> = spans.into_iter().map(|s| s.unwrap().delta).collect();
+        assert_eq!(edits, [60, 100]);
+    }
+
+    #[test]
+    fn tiny_corrections_follow_both_channels_through_the_last_sample() {
+        for frames in [4001, 3999] {
+            let input: Vec<f32> = (0..frames).flat_map(|i| [i as f32 * 0.001, -(i as f32) * 0.001]).collect();
+            let pair = [WarpAnchor { at: 0.0, to: 0.0 }, WarpAnchor { at: frames as f64, to: 4000.0 }];
+            let mut out = vec![0.0; 8000];
+            preserve_waveform(&input, &mut out, 44100, &pair);
+            for (i, sample) in out.as_chunks::<2>().0.iter().enumerate() {
+                let expected = i as f32 * frames as f32 / 4000.0 * 0.001;
+                assert!((sample[0] - expected).abs() < 0.00001);
+                assert_eq!(sample[1], -sample[0]);
+            }
+        }
+    }
     #[test]
     fn a_narrow_unmatched_pulse_rules_out_a_coarse_waveform_match() {
         let a = vec![0.1; 1024];
