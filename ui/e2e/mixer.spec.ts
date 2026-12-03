@@ -46,6 +46,20 @@ test.describe('Mixer', () => {
     await pollEngine(app, s => s.project.inserts.some(m => m.solo)).toBe(false);
   });
 
+  test('soloing a bus keeps its source light green', async ({ app }) => {
+    await app.evaluate(async () => {
+      const url = '/src/state/actions.ts';
+      const actions = await import(/* @vite-ignore */ url);
+      actions.setInsert(1, { sends: [{ to: 2, gain: 1 }] }, 'Route source to bus');
+    });
+    const source = app.locator('.strip[data-ins="1"] .mixled');
+    const bus = app.locator('.strip[data-ins="2"] .mixled');
+    await bus.click({ button: 'right' });
+    await expect(bus).toHaveClass(/\bsolo\b/);
+    await expect(source).toHaveClass(/\bon\b/);
+    await expect(source).not.toHaveClass(/\bsolo\b/);
+  });
+
   test('the track EQ: knobs, slope, light and undo, heard by the engine', async ({ app }) => {
     // the EQ's curve on the strips is a switch in the Mixer's menu (off until asked for)
     await app.locator('.mixhd').click({ button: 'right', position: { x: 700, y: 12 } });

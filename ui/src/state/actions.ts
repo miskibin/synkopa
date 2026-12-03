@@ -13,6 +13,7 @@ import { createMemo } from 'solid-js';
 import { loadPreset as loadPresetFx, newFx, presetInfo, presetList } from '../lib/presets';
 import { snapName, snapRes } from '../lib/snap';
 import { samePath } from '../lib/paths';
+import { exclusiveSoloOps, toggleLight } from '../lib/audibility';
 import { keyError } from '../lib/routing';
 import { deletePoints } from '../lib/envEdit';
 import { MASTER_TARGETS } from '../lib/master';
@@ -20,7 +21,7 @@ import { acceptReply, commit, endWheelGestures, enqueue, inGesture, projectRevis
 import { flushNotebook } from './notebook';
 import { clearPeaks } from './peaks';
 import { forgetAuditioned, modePattern, openRack, patMode, setPatMode, stopPreview, togglePreview } from './pattern';
-import { allocId, findFx, heardInserts, insName, plain, S, setTransport } from './store';
+import { allocId, anyTrackSolo, findFx, heardInserts, insName, plain, S, setTransport } from './store';
 import { say, setU, shiftTakesOpen, tucked, U, type SampleTarget } from './ui';
 import { notify } from './notice';
 import { warnIfNoAudio } from './audioWatch';
@@ -643,6 +644,20 @@ export function toggleTrackSolo(i: number, add = false) {
   const ops = S.project.tracks.map((x, j) => j === i ? trackOp(j, { solo: true, muted: false }) : (!add && x.solo ? trackOp(j, { solo: false }) : null)).filter((o): o is Op => !!o);
   commit(ops, 'Solo');
 }
+export function toggleTrackLed(i: number) {
+  const track = S.project.tracks[i];
+  if (!track) return;
+  const anySolo = anyTrackSolo();
+  const audible = !track.muted && (!anySolo || track.solo);
+  setTrack(i, toggleLight(audible, anySolo), anySolo ? 'Solo' : 'Mute');
+}
+
+export function soloTrackLed(i: number) {
+  const track = S.project.tracks[i];
+  if (track) commit(exclusiveSoloOps(S.project.tracks, track, (item, solo, index) =>
+    trackOp(index, { solo, muted: solo ? false : item.muted })), 'Solo');
+}
+
 export function toggleInsertMute(id: Id) {
   const m = S.project.inserts.find(x => x.id === id); if (!m) return;
   // a strip of the selected group mutes or unmutes the whole group
@@ -673,9 +688,8 @@ export function toggleInsertLed(id: Id) {
  */
 export function soloInsertLed(id: Id) {
   const m = S.project.inserts.find(x => x.id === id); if (!m || id === 0) return;
-  if (m.solo && !S.project.inserts.some(x => x.solo && x.id !== id)) { setInsert(id, { solo: false }, 'Solo'); return; }
-  const ops = S.project.inserts.map(x => x.id === id ? insertOp(x.id, { solo: true, muted: false }) : (x.solo ? insertOp(x.id, { solo: false }) : null)).filter((o): o is Op => !!o);
-  commit(ops, 'Solo');
+  commit(exclusiveSoloOps(S.project.inserts, m, (item, solo) =>
+    insertOp(item.id, { solo, muted: solo ? false : item.muted })), 'Solo');
 }
 export function toggleInsertSolo(id: Id, add = false) {
   const m = S.project.inserts.find(x => x.id === id); if (!m || id === 0) return;

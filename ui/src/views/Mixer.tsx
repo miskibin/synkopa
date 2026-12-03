@@ -1,3 +1,4 @@
+import { AudibilityLight } from '../ui/AudibilityLight';
 import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { PLUGIN_FORMAT_LABEL, unsafeReason, VOL_UNITY, type Fx, type Id, type Insert, type Op } from '../api/types';
@@ -221,7 +222,6 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
   onCleanup(() => { meterEls.delete(props.m.id); rmsEls.delete(props.m.id); });
   // solo follows the routing: a soloed bus keeps what feeds it (lib/routing.ts)
   const audible = () => heardInserts().has(m().id);
-  const ledState = () => tr(m().solo ? 'c.mix.ledSolo' : m().muted ? 'c.mix.ledMuted' : audible() ? 'c.mix.ledOn' : 'c.mix.ledQuiet');
   // what plays into this insert: tracks, channels, samples routed to it ('' when nothing is)
   const sources = () => m().id === 0 ? '' : [...new Set([...S.project.tracks.filter(t => t.insert === m().id).map(t => t.name), ...channels().filter(c => c.insert === m().id).map(c => c.name), ...samplesOn(m().id)])].join(', ');
   const route = () => m().id === 0 ? 'OUT' : sources() || '—';
@@ -359,17 +359,8 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
       <Show when={lay().knobs !== 'none'}>
       <div class={['sctl', 'k-' + lay().knobs]}>
         <div class="ledg">
-          {/* the track's light (FL): lit = it is heard. Click = on / off; right-click, middle click or Ctrl+click = solo */}
-          <button class={['mixled', { on: audible(), solo: m().solo }]} aria-pressed={audible() ? 'true' : 'false'} aria-label={tr('c.mix.ledLabel', { name: insName(m()) })}
-            title={tr(m().id === 0 ? 'c.mix.ledMasterTip' : 'c.mix.ledTip', { state: ledState() })}
-            onPointerDown={e => {
-              e.stopPropagation(); e.preventDefault();
-              if (m().id !== 0 && (e.button === 2 || e.button === 1 || (e.button === 0 && (e.ctrlKey || e.metaKey)))) A.soloInsertLed(m().id);
-              else if (e.button === 0) A.toggleInsertLed(m().id);
-            }}
-            // Enter / Space on the focused light (a pointer press already acted on pointerdown)
-            onClick={e => { if (e.detail === 0) { if ((e.ctrlKey || e.metaKey) && m().id !== 0) A.soloInsertLed(m().id); else A.toggleInsertLed(m().id); } }}
-            onContextMenu={e => { e.preventDefault(); e.stopPropagation(); }}><span /></button>
+          <AudibilityLight class="mixled" name={insName(m())} audible={audible()} muted={m().muted} solo={m().solo}
+            onToggle={() => A.toggleInsertLed(m().id)} onSolo={m().id === 0 ? undefined : () => A.soloInsertLed(m().id)} />
           {/* the master's clip LED: latched over 0 dBFS, where an export clips */}
           <Show when={m().id === 0}>
             <button class={['clipcap', { on: !!masterClip() }]} onPointerDown={stop}
