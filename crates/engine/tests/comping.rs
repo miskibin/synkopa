@@ -172,7 +172,7 @@ fn a_last_pass_cut_short_leaves_the_rest_to_the_previous_one() {
             peak_db: 0.0,
         })
         .collect();
-    wave_engine::comp::land_takes(&mut p, 0, &[(1, 8.0, 4.0), (2, 8.0, 4.0), (3, 8.0, 1.5)]);
+    wave_engine::comp::land_takes(&mut p, 0, &[(1, 8.0, 4.0, 0.0), (2, 8.0, 4.0, 0.0), (3, 8.0, 1.5, 0.0)]);
     let c = &p.comps[0];
     let (t2, t3) = (c.takes[1].id, c.takes[2].id);
     assert_eq!(c.regions, vec![r(t3, 0.0, 1.5), r(t2, 1.5, 4.0)]);
@@ -443,7 +443,7 @@ fn recording_over_a_warped_clip_leaves_its_timing_alone() {
         swap_stereo: false,
     };
     p.clips.push(warped.clone());
-    wave_engine::comp::land_takes(&mut p, 0, &[(11, 6.0, 2.0)]);
+    wave_engine::comp::land_takes(&mut p, 0, &[(11, 6.0, 2.0, 0.0)]);
     let got = p.clips.iter().find(|c| c.id == 40).unwrap();
     assert_eq!(got.warp, warped.warp, "the map survived untouched");
     assert_eq!(got.kind, ClipKind::Audio);

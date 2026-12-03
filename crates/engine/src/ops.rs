@@ -1422,7 +1422,7 @@ pub fn validate_comp(p: &Project, comp: &Comp) -> Result<Comp, OpError> {
         return bad(format!("crossfade must be 0..{} s", MAX_XFADE));
     }
     for (i, t) in comp.takes.iter().enumerate() {
-        if !(t.start.is_finite() && t.len.is_finite() && t.offset.is_finite()) || t.len <= 0.0 || t.offset < 0.0 {
+        if !(t.start.is_finite() && t.len.is_finite() && t.offset.is_finite()) || t.len <= 0.0 {
             return bad(format!("take {} has an invalid range", t.id));
         }
         if comp.takes[..i].iter().any(|x| x.id == t.id) {

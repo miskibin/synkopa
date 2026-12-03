@@ -69,7 +69,7 @@ impl Engine {
                     (beats, (tempo.seconds_between(from.max(0.0), from.max(0.0) + beats) * sr).round() as usize)
                 })
                 .filter(|(_, frames)| *frames > 0 && frames.abs_diff(f1 - f0) <= 1);
-            passes.push((start, exact, &data[f0 * 2..f1 * 2]));
+            passes.push((start, exact, f0, f1));
         }
         if passes.is_empty() {
             return Ok(());
@@ -79,11 +79,24 @@ impl Engine {
         let mut landed = vec![];
         let mut failed = 0usize;
         let mut failures = vec![];
-        for (start, exact, data) in passes {
-            let mut data = data.to_vec();
+        // A loop recording is one continuous performance cut at the wraps. Each pass's file
+        // keeps up to a handle of it on both sides (the end of the pass before, the start
+        // of the next, what came in after the last wrap until Stop); the take plays only its
+        // pass (`offset` skips the lead-in). A note held over the loop end, a crossfade at a
+        // comp boundary and a take slipped to fix its timing then read what was really
+        // recorded there instead of silence.
+        let handle = if take.lap.is_some() { (TAKE_HANDLE_SECONDS * sr).round() as usize } else { 0 };
+        for (start, exact, f0, f1) in passes {
+            let (a, b) = (f0.saturating_sub(handle), (f1 + handle).min(total));
+            let mut data = data[a * 2..b * 2].to_vec();
             if let Some((_, frames)) = exact {
-                data.resize(frames * 2, 0.0);
+                let want = (f0 - a + frames) * 2;
+                if data.len() < want {
+                    data.resize(want, 0.0);
+                }
             }
+            let pass_secs = (f1 - f0) as f64 / sr;
+            let offset = (f0 - a) as f64 / sr * tempo.bpm_at(start.max(0.0)) / 60.0;
             let secs = data.len() as f64 / 2.0 / sr;
             let id = c.project.alloc_id();
             let n = c.project.sources.iter().filter(|s| s.name.starts_with("Take")).count() + 1;
@@ -112,9 +125,9 @@ impl Engine {
             c.sources.insert(id, Arc::new(audio));
             // the take's length in beats: its seconds laid on the map from where it plays
             let beats = exact
-                .map_or(tempo.beat_at(tempo.seconds_at(start.max(0.0)) + secs) - start.max(0.0), |(beats, _)| beats)
+                .map_or(tempo.beat_at(tempo.seconds_at(start.max(0.0)) + pass_secs) - start.max(0.0), |(beats, _)| beats)
                 .min(TOTAL_BEATS - start);
-            landed.push((id, start, beats));
+            landed.push((id, start, beats, offset));
         }
         if landed.is_empty() {
             // nothing landed: no undo step for a recording that never made it to disk

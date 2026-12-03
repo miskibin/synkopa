@@ -128,13 +128,36 @@ export function compExtent(comp: Comp): [number, number] {
   return [Math.min(...comp.takes.map(t => t.start)), Math.max(...comp.takes.map(takeEnd))];
 }
 
+/**
+ * Slides the audio by `d` seconds (> 0 = later). Each take keeps its place, length and
+ * regions. An earlier shift uses the available tail. A later shift may leave a short
+ * silent lead-in when the recorder had no earlier audio, including on the first pass.
+ */
+export function slipTakes(
+  comp: Comp,
+  ids: Id[],
+  d: number,
+  window: (t: Take) => { spb: number; source: number; span: number },
+): { comp: Comp; d: number } {
+  const moved = comp.takes.filter(t => ids.includes(t.id)).map(t => ({ t, ...window(t) }));
+  if (!moved.length || !isFinite(d)) return { comp, d: 0 };
+  if (moved.some(t => !(t.source > 0 && t.span > 0 && t.spb > 0))) return { comp, d: 0 };
+  const hi = Math.min(...moved.map(({ t, spb, span }) => Math.max(0, t.offset * spb + Math.min(1, span / 2))));
+  const lo = Math.max(...moved.map(({ t, spb, source, span }) => Math.min(0, t.offset * spb - Math.max(0, source - span))));
+  const dd = Math.min(Math.max(d, lo), hi);
+  if (Math.abs(dd) < 1e-9) return { comp, d: 0 };
+  const offsets = new Map(moved.map(({ t, spb }) => [t.id, t.offset - dd / spb]));
+  return { comp: { ...comp, takes: comp.takes.map(t => offsets.has(t.id) ? { ...t, offset: offsets.get(t.id)! } : t) }, d: dd };
+}
+
 const plainAudio = (c: Clip) => c.kind === 'audio' && !c.rev && !c.norm && !c.polarity && !c.swapStereo && !(c.tune && (c.tune.notes.length || c.tune.pencil?.length));
 
 /**
- * Puts freshly recorded passes — [source, timeline start, length] in beats, oldest first —
- * on `track` (mutates `p`; mirrors `comp::land_takes`). `alloc` hands out new ids.
+ * Puts freshly recorded passes — [source, timeline start, length, source offset] in beats,
+ * oldest first — on `track` (mutates `p`; mirrors `comp::land_takes`). The offset skips a
+ * loop pass's lead-in handle (0 when left out). `alloc` hands out new ids.
  */
-export function landTakes(p: Project, track: number, passes: [Id, number, number][], alloc: () => Id) {
+export function landTakes(p: Project, track: number, passes: ([Id, number, number] | [Id, number, number, number])[], alloc: () => Id) {
   if (!passes.length) return;
   const comps = p.comps ?? (p.comps = []);
   const r0 = Math.min(...passes.map(x => x[1])), r1 = Math.max(...passes.map(x => x[1] + x[2]));
@@ -144,9 +167,9 @@ export function landTakes(p: Project, track: number, passes: [Id, number, number
     const comp = comps.find(x => x.id === hit.ref)!;
     const origin = hit.start - hit.offset;
     const fresh: Id[] = [];
-    for (const [src, start, len] of passes) {
+    for (const [src, start, len, offset = 0] of passes) {
       const id = alloc(); fresh.push(id);
-      comp.takes.push({ id, name: 'Take ' + (comp.takes.length + 1), ref: src, start: start - origin, len, offset: 0 });
+      comp.takes.push({ id, name: 'Take ' + (comp.takes.length + 1), ref: src, start: start - origin, len, offset });
     }
     const lo = compExtent(comp)[0];
     if (lo < 0) {
@@ -162,11 +185,11 @@ export function landTakes(p: Project, track: number, passes: [Id, number, number
   }
   const old = p.clips.filter(c => plainAudio(c) && overlaps(c)).sort((a, b) => a.start - b.start);
   if (!old.length && passes.length === 1) {
-    const [src, start, len] = passes[0];
-    p.clips.push({ ...newClip(alloc(), track, start, len, 'audio', src), followTempo: true });
+    const [src, start, len, offset = 0] = passes[0];
+    p.clips.push({ ...newClip(alloc(), track, start, len, 'audio', src), offset, followTempo: true });
     return;
   }
-  const all: [Id, number, number, number][] = [...old.map(c => [c.ref, c.start, c.len, c.offset] as [Id, number, number, number]), ...passes.map(([s, a, l]) => [s, a, l, 0] as [Id, number, number, number])];
+  const all: [Id, number, number, number][] = [...old.map(c => [c.ref, c.start, c.len, c.offset] as [Id, number, number, number]), ...passes.map(([s, a, l, o = 0]) => [s, a, l, o] as [Id, number, number, number])];
   const origin = Math.min(...all.map(x => x[1])), end = Math.max(...all.map(x => x[1] + x[2]));
   const comp: Comp = { id: alloc(), name: 'Comp ' + (comps.length + 1), takes: [], regions: [], xfade: DEFAULT_XFADE };
   all.forEach(([src, start, len, offset], k) => comp.takes.push({ id: alloc(), name: 'Take ' + (k + 1), ref: src, start: start - origin, len, offset }));
@@ -209,7 +232,7 @@ export function validateComp(p: Project, comp: Comp): Comp {
   if (!(comp.xfade >= 0 && comp.xfade <= 0.5)) throw new Error('crossfade must be 0..0.5 s');
   const ids = new Set<Id>();
   for (const t of comp.takes) {
-    if (!(isFinite(t.start) && t.len > 0 && t.offset >= 0)) throw new Error(`take ${t.id} has an invalid range`);
+    if (!(isFinite(t.start) && isFinite(t.len) && t.len > 0 && isFinite(t.offset))) throw new Error(`take ${t.id} has an invalid range`);
     if (ids.has(t.id)) throw new Error(`take id ${t.id} is used twice`);
     ids.add(t.id);
     if (!p.sources.some(s => s.id === t.ref)) throw new Error(`no take source with id ${t.ref}`);
