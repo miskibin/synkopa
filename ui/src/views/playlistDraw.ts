@@ -475,15 +475,19 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
     if (deleteLeft !== null) g.restore();
   }
   if (deleteLeft !== null) {
-    const x = cx + deleteLeft, mx = x + AUTO_CLIP_DELETE_W / 2, my = cy + 7.5;
+    const mx = cx + deleteLeft + AUTO_CLIP_DELETE_W / 2, my = cy + 7.5;
+    const text = sel ? T.clipTextSel : T.clipText;
     const hot = v.env?.clip === c.id && v.env.deleteHover;
-    if (hot) { g.fillStyle = rgba(T.red, 0.18); g.fillRect(x, cy + 1, AUTO_CLIP_DELETE_W, 13); }
-    g.strokeStyle = hot ? T.red : (sel ? T.clipTextSel : T.clipText);
-    g.lineWidth = 1.15;
-    g.beginPath();
-    g.moveTo(mx - 2.5, my - 2.5); g.lineTo(mx + 2.5, my + 2.5);
-    g.moveTo(mx + 2.5, my - 2.5); g.lineTo(mx - 2.5, my + 2.5);
-    g.stroke();
+    g.save();
+    if (hot) {
+      g.fillStyle = rgba(text, 0.1);
+      g.beginPath(); g.roundRect(mx - 6, my - 5.5, 12, 11, 2); g.fill();
+    }
+    g.fillStyle = hot ? text : rgba(text, 0.75);
+    g.font = '500 12px "Geist Variable", Geist, system-ui, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('×', mx, my);
+    g.restore();
   }
   const by = cy + 15;
   if (c.kind === 'auto') {
