@@ -1701,6 +1701,8 @@ async fn update_install(app: St<'_>, handle: AppHandle) -> R<()> {
             // the old version keeps running: audio comes back
             let a = app.inner().clone();
             let st = tauri::async_runtime::spawn_blocking(move || {
+                // in order with Settings → Audio changes: never re-apply an older choice
+                let _one = a.audio_apply.lock();
                 let cfg = a.settings.lock().audio.clone();
                 a.audio.start(cfg)
             })
@@ -2150,6 +2152,8 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     let a = app.clone();
     // (the settings are not locked while it opens: the setup below reads them on the UI thread)
     std::thread::spawn(move || {
+        // in order with Settings → Audio changes: never re-apply an older choice
+        let _one = a.audio_apply.lock();
         let cfg = a.settings.lock().audio.clone();
         let st = a.audio.start(cfg);
         *a.status.lock() = st;

@@ -155,6 +155,10 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
     /// The device was lost (or reopening failed): the next attempt, or giving up.
     fn schedule_reopen(&mut self, why: String) {
         if self.streak >= MAX_REOPENS {
+            // nothing plays any more: keep the part of a take already captured, and do not
+            // let a later device choice carry on recording or monitoring a different mic
+            finish_interrupted_audio(&self.engine);
+            self.want_input = false;
             drop(self.cur.take());
             self.lost = None;
             self.status = AudioStatus {
@@ -219,6 +223,13 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
         if let Some(e) = self.cur.as_ref().and_then(Device::input_failure) {
             let name = self.status.actual_input.clone().unwrap_or_else(|| "the recording input".into());
             let cfg = self.cfg_now.clone();
+            // a take would go on recording silence, and re-arming later must not resume it on
+            // another microphone: punch out and stop monitoring (the song keeps playing)
+            let t = self.engine.state().transport;
+            if t.rec || t.monitor {
+                self.engine.set_transport(None, None, Some(false), Some(false));
+            }
+            self.want_input = false;
             if let Some(r) = self.cur.as_mut() {
                 r.set_input(false, &cfg, &mut self.status);
             }
@@ -261,7 +272,8 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
             let old = std::mem::replace(&mut self.cfg_now, cfg.clone());
             let r = self.cur.as_mut().expect("checked above");
             r.set_offset(cfg.rec_offset_ms.unwrap_or(0.0));
-            if !same_streams(&cfg, &old) {
+            // a lost input is opened again by choosing the devices again
+            if !same_streams(&cfg, &old) || self.status.input_error.is_some() {
                 r.set_input(false, &old, &mut self.status);
                 self.status.input_error = None;
                 if self.want_input {
@@ -292,10 +304,12 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
         let cfg = self.cfg_now.clone();
         if let Some(r) = self.cur.as_mut() {
             r.set_input(on, &cfg, &mut self.status);
-            if on && r.input_open() {
-                self.status.input_error = None;
+            if on && r.input_open() && self.status.input_error.take().is_some() {
+                // the input is back: the warning goes away wherever it is shown
+                self.announce();
+            } else {
+                self.publish();
             }
-            self.publish();
             return self.status.clone();
         }
         if self.lost.is_some() {

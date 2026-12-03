@@ -517,7 +517,8 @@ fn open(engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool) -> Result<(Ru
     let input = if is_asio {
         if out_dev.supports_input() {
             // ASIO delivers the input immediately before the matching output callback.
-            build_device_input(&out_dev, cfg, rate, buffer, in_error.clone(), stats.clone(), &host_name).map(Some)
+            // ... so an error of theirs is the driver's: it counts as the output's
+            build_device_input(&out_dev, cfg, rate, buffer, error.clone(), stats.clone(), &host_name).map(Some)
         } else {
             Ok(None)
         }

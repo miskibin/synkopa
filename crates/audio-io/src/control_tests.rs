@@ -89,13 +89,18 @@ impl Backend for Fake {
 }
 
 fn rig() -> (Arc<Rig>, AudioIo, mpsc::Receiver<AudioStatus>) {
+    let (rig, io, rx, _) = rig_with_engine();
+    (rig, io, rx)
+}
+
+fn rig_with_engine() -> (Arc<Rig>, AudioIo, mpsc::Receiver<AudioStatus>, Arc<Engine>) {
     let rig = Arc::new(Rig::default());
     let engine = Engine::new(Project::empty(), Arc::new(NoPlugins));
     let (tx, rx) = mpsc::channel();
-    let io = AudioIo::spawn_with(engine, Fake(rig.clone()), move |s| {
+    let io = AudioIo::spawn_with(engine.clone(), Fake(rig.clone()), move |s| {
         let _ = tx.send(s.clone());
     });
-    (rig, io, rx)
+    (rig, io, rx, engine)
 }
 
 fn wasapi() -> AudioConfig {
@@ -158,15 +163,16 @@ fn reopening_gives_up_after_a_bounded_number_of_attempts() {
     // the delays add up to a couple of minutes, so the schedule is checked directly
     let engine = Engine::new(Project::empty(), Arc::new(NoPlugins));
     let rig = Arc::new(Rig::default());
+    engine.set_transport(None, None, None, Some(true)); // monitoring the mic
     let mut c = Control {
-        engine,
+        engine: engine.clone(),
         backend: Fake(rig.clone()),
         changed: |_: &AudioStatus| {},
         snapshot: Arc::new(Mutex::new(AudioStatus::default())),
         cur: None,
         status: AudioStatus::default(),
         cfg_now: wasapi(),
-        want_input: false,
+        want_input: true,
         lost: None,
         streak: 0,
         opened_at: Instant::now(),
@@ -189,6 +195,9 @@ fn reopening_gives_up_after_a_bounded_number_of_attempts() {
     let e = c.status.error.clone().unwrap();
     assert!(e.contains("Settings → Audio") && e.contains(&MAX_REOPENS.to_string()), "{e}");
     assert!(waited > Duration::from_secs(60) && waited < Duration::from_secs(200), "{waited:?}");
+    // with no device left, monitoring stops and a later device choice does not reopen the mic
+    assert!(!engine.state().transport.monitor);
+    assert!(!c.want_input);
 }
 
 #[test]
@@ -205,10 +214,36 @@ fn a_lost_microphone_is_closed_and_reported_while_the_output_plays_on() {
     assert!(st.input_error.as_deref().is_some_and(|e| e.contains("Mic") && e.contains("unplugged")), "{st:?}");
     assert_eq!(rig.opens.load(SeqCst), 1, "the output was not reopened");
     assert_eq!(rx.try_iter().filter(|s| s.input_error.is_some()).count(), 1, "reported once");
-    // recording again opens it again and clears the report
+    // recording again opens it again and clears the report, also in the UI (announced)
     let st = io.set_input(true);
     assert_eq!(st.actual_input.as_deref(), Some("Mic"));
     assert_eq!(st.input_error, None);
+    assert!(rx.try_iter().any(|s| s.input_error.is_none() && s.actual_input.is_some()), "the recovery is announced");
+}
+
+#[test]
+fn losing_the_microphone_while_monitoring_punches_out() {
+    let (rig, io, _rx, engine) = rig_with_engine();
+    io.start(wasapi());
+    engine.set_transport(None, None, None, Some(true));
+    io.set_input(true);
+    rig.input_dies.store(true, SeqCst);
+    thread::sleep(WATCH * 2 + WATCH / 2);
+    assert!(io.status().input_error.is_some());
+    assert!(!engine.state().transport.monitor, "monitoring stops with its input");
+}
+
+#[test]
+fn choosing_the_same_devices_again_clears_a_lost_input() {
+    let (rig, io, _rx) = rig();
+    io.start(wasapi());
+    io.set_input(true);
+    rig.input_dies.store(true, SeqCst);
+    thread::sleep(WATCH * 2 + WATCH / 2);
+    assert!(io.status().input_error.is_some());
+    let st = io.start(wasapi());
+    assert_eq!(st.input_error, None);
+    assert_eq!(rig.opens.load(SeqCst), 1, "the output keeps playing");
 }
 
 #[test]
