@@ -17,7 +17,88 @@ const rulerY = async (page: Page) => {
   return b.y + b.height / 2;
 };
 
+/** View → Tempo lane: the menu toggle (the same preference as Settings → Look). */
+async function viewTempoLane(page: Page) {
+  await page.getByRole('menuitem', { name: 'View', exact: true }).click();
+  await page.locator('.menu').getByText('Tempo lane', { exact: true }).click();
+}
+
+/** Settings → Look → "Tempo lane on the Playlist": shows it was the other way, flips it, closes. */
+async function settingsSwitch(page: Page, on: boolean) {
+  await page.getByRole('menuitem', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings…', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await settings.getByRole('tab', { name: 'Look' }).click();
+  const sw = settings.getByRole('switch', { name: 'Tempo lane on the Playlist' });
+  await expect(sw).toHaveAttribute('aria-checked', String(!on));
+  await sw.click();
+  await expect(sw).toHaveAttribute('aria-checked', String(on));
+  await page.keyboard.press('Escape');
+  await expect(settings).toBeHidden();
+}
+
+test.describe('Playlist tempo lane visibility', () => {
+  test('hidden by default; View → Tempo lane shows it, remembered, and Settings agrees', async ({ app }) => {
+    await expect(app.locator('canvas.tpstrip')).toHaveCount(0);
+    await expect(app.locator('.tphead')).toHaveCount(0);
+    const rulerTop0 = (await app.locator('canvas.ruler:not(.mkstrip):not(.tpstrip)').boundingBox())!.y;
+    const trackTop0 = (await app.locator('.lanesCol').boundingBox())!.y;
+    await viewTempoLane(app);
+    await expect(app.locator('canvas.tpstrip')).toBeVisible();
+    await expect(app.locator('.tpnow')).toHaveText(await baseText(app));
+    // the row pushes the ruler and the tracks down by its own height
+    await expect.poll(async () => (await app.locator('.lanesCol').boundingBox())!.y - trackTop0).toBe(20);
+    expect((await app.locator('canvas.ruler:not(.mkstrip):not(.tpstrip)').boundingBox())!.y).toBe(rulerTop0 + 20);
+    expect(await app.evaluate(() => JSON.parse(localStorage.getItem('wave.prefs') ?? '{}').tempoLane)).toBe(true);
+    // Settings → Look holds the same preference: turning it off there hides the lane again
+    await settingsSwitch(app, false);
+    await expect(app.locator('canvas.tpstrip')).toHaveCount(0);
+  });
+
+  test('a song with tempo changes keeps the lane shown until its points are gone', async ({ app }) => {
+    await viewTempoLane(app);
+    const b = await tpBox(app);
+    await app.mouse.dblclick(await xOf(app, 8.05), b.y + 10);
+    await pollEngine(app, tempoPts).toEqual([{ beat: 8, bpm: await base(app), ramp: false }]);
+    // the preference off (Settings → Look): the map still shows, and the View item says why it
+    // cannot hide it
+    await settingsSwitch(app, false);
+    await expect(app.locator('canvas.tpstrip')).toBeVisible();
+    await app.getByRole('menuitem', { name: 'View', exact: true }).click();
+    await expect(app.locator('.menu').getByText('Tempo lane', { exact: true })).toBeDisabled();
+    await app.keyboard.press('Escape');
+    // deleting the last point removes the map, and with it the lane
+    await app.mouse.dblclick(await xOf(app, 8.05) + 1, b.y + 10);
+    await pollEngine(app, tempoPts).toEqual([]);
+    await expect(app.locator('canvas.tpstrip')).toHaveCount(0);
+    // the ruler's right-click menu brings it back
+    await app.mouse.click(await xOf(app, 4.05), await rulerY(app), { button: 'right' });
+    await app.locator('.menu').getByText('Tempo lane', { exact: true }).click();
+    await expect(app.locator('canvas.tpstrip')).toBeVisible();
+  });
+});
+
+test('a time signature chip menu also offers the Tempo lane toggle', async ({ app }) => {
+  await app.mouse.click(await xOf(app, 8.05), await rulerY(app), { button: 'right' });
+  await app.locator('.menu').getByText('Add time signature…').click();
+  const box = app.locator('.menu input');
+  await expect(box).toBeFocused();
+  await box.fill('7/8');
+  await box.press('Enter');
+  await pollEngine(app, s => s.project.sigPoints?.length ?? 0).toBe(1);
+  const sig = (await engine(app)).project.sigPoints![0];
+  await app.mouse.click(await xOf(app, sig.beat) + 6, await rulerY(app), { button: 'right' });
+  await expect(app.locator('.menu').getByText('Set meter…')).toBeVisible();
+  await app.locator('.menu').getByText('Tempo lane', { exact: true }).click();
+  await expect(app.locator('canvas.tpstrip')).toBeVisible();
+});
+
 test.describe('Playlist tempo lane', () => {
+  test.beforeEach(async ({ app }) => {
+    await viewTempoLane(app);
+    await expect(app.locator('canvas.tpstrip')).toBeVisible();
+  });
+
   test('the strip shows the base tempo and a double-click adds a point', async ({ app }) => {
     await expect(app.locator('.tpnow')).toHaveText(await baseText(app));
     const b = await tpBox(app);

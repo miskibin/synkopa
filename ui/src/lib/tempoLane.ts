@@ -8,6 +8,16 @@ import { MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, TOTAL_BEATS, type Tempo
 
 /** Strip height (px), like MARKER_H for the marker strip above it. */
 export const TEMPO_H = 20;
+
+/**
+ * Whether the Playlist shows the lane: the user's choice (Settings → Look, View → Tempo lane,
+ * the ruler's menu; off by default — a constant-tempo song does not need the row), and always
+ * while the song HAS a tempo map — a hidden map would change the speed with no visible cause
+ * (FL shows tempo automation as a clip on the Playlist, so it is never out of sight either).
+ */
+export function tempoLaneShown(pref: boolean, points: readonly TempoPoint[] | undefined): boolean {
+  return pref || (points?.length ?? 0) > 0;
+}
 /** Pointer radius (px) that picks a point. */
 export const TEMPO_POINT_R = 9;
 /** The value axis never shows less than this many BPM, so a flat map still has room to drag. */
