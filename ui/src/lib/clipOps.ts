@@ -4,6 +4,8 @@ import { clamp } from './format';
 
 export const TOTAL = TOTAL_BEATS;
 export const DEFAULT_TRACK_HEIGHT = 56;
+/** The shortest a trim or a stretch leaves a clip, in beats (a 128th note). */
+export const MIN_CLIP_LEN = 1 / 32;
 
 /** A new playlist clip of `kind` with the house defaults; audio callers spread `sharedSound` over it. */
 export function newClip(id: Id, track: number, start: number, len: number, kind: Clip['kind'], ref: Id): Clip {
@@ -231,6 +233,37 @@ export function stretchClips(clips: Clip[], edge: 'l' | 'r', k: number, minL: nu
  */
 export function resizeClips(clips: Clip[], edge: 'l' | 'r', delta: number, minL: number, srcLenOf: (c: Clip) => number): Clip[] {
   return clips.map(o => resizeClip(o, edge, (edge === 'r' ? o.start + o.len : o.start) + delta, minL, srcLenOf(o)));
+}
+
+/**
+ * The offsets the Slip tool may give clip `c` (beats into what it shows, `srcLen` beats long:
+ * the audio as the clip plays it, the comp, the pattern): from the start of that content to
+ * where the clip's end meets its end, so a slip never uncovers silence. Null for a clip with
+ * no bounded content to slide (automation). A clip that already reaches past its content
+ * keeps the offset it has as a bound (the range may then be one point: nothing to slip).
+ */
+export function slipRange(c: Clip, srcLen: number): [number, number] | null {
+  if (c.kind !== 'audio' && c.kind !== 'comp' && c.kind !== 'pat') return null;
+  if (!Number.isFinite(srcLen)) return null;
+  return [Math.min(0, c.offset), Math.max(srcLen - c.len, c.offset)];
+}
+
+/**
+ * Slip: the clip's content moved `d` beats along the timeline (positive = later) inside its
+ * fixed bounds. Start and length stay, the offset takes the move, held within `slipRange`.
+ * Warp pins and pitch edits are placed on the source, so they travel with the content; the
+ * fades belong to the clip's edges and stay.
+ */
+export function slipClip(o: Clip, d: number, srcLen: number): Clip {
+  const r = slipRange(o, srcLen);
+  if (!r) return o;
+  const offset = clamp(o.offset - d, r[0], r[1]);
+  return offset === o.offset ? o : { ...o, offset };
+}
+
+/** Slip several clips together by the same `d`, each within its own content. */
+export function slipClips(clips: Clip[], d: number, srcLenOf: (c: Clip) => number): Clip[] {
+  return clips.map(o => slipClip(o, d, srcLenOf(o)));
 }
 
 export function newTrack(id: number, n: number): Track {

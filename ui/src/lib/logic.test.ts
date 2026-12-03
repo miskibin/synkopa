@@ -3,12 +3,13 @@ import { encodeFrame, MAGIC, SCOPE_LEN, SPEC_BANDS, TelemetryDecoder } from '../
 import { sketchProject, mockCatalog } from '../api/mockData';
 import { TOTAL_BEATS, type Clip } from '../api/types';
 import { applyAll, OpError } from './applyOps';
-import { clampMove, duplicateSpan, insertTrackOps, moveClips, paintCells, pasteClips, placeClipCopy, resizeClip, resizeClips, sliceAcross, sliceClip, stretchClip, stretchClips, swapTrackOps, moveTrackOps } from './clipOps';
+import { clampMove, duplicateSpan, insertTrackOps, moveClips, paintCells, pasteClips, placeClipCopy, resizeClip, resizeClips, sliceAcross, sliceClip, slipClip, slipClips, slipRange, MIN_CLIP_LEN, stretchClip, stretchClips, swapTrackOps, moveTrackOps } from './clipOps';
 import { eqCurve } from './eq';
 import { exportRange, exportSeconds, fmtExportLen, songEnd } from './export';
 import { fmtClock, fmtPos, panText, TapTracker, volText } from './format';
 import { loadPreset, newFx, paramsMatch, presetInfo, presetList, pFmt, pNorm, pVal, resolvePreset } from './presets';
-import { autoSnap, snapFloor, snapLabel, snapRes, snapRound } from './snap';
+import { autoSnap, FREE_PER_BEAT, freeRound, snapFloor, snapLabel, snapRes, snapRound } from './snap';
+import { snapStep } from './pattern';
 
 const cat = mockCatalog();
 const clip = (o: Partial<Clip>): Clip => ({ id: 1, track: 0, start: 0, len: 4, offset: 0, kind: 'pat', ref: 1, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false, ...o });
@@ -60,7 +61,25 @@ describe('snap', () => {
     expect(snapRound(1.3, 0.5)).toBe(1.5);
     expect(snapFloor(1.9, 0.5)).toBe(1.5);
     expect(snapFloor(2, 0.5)).toBe(2);
-    expect(snapRound(1.30001, 0)).toBeCloseTo(1.296875);
+    expect(snapRound(1.30001, 0)).toBe(1.30078125);
+  });
+  it('free positions (Alt, Snap: off) are 1/256 beat apart, in the Playlist and the Piano roll alike', () => {
+    expect(FREE_PER_BEAT).toBe(256);
+    const step = 1 / FREE_PER_BEAT;
+    // every step of the free grid is reachable, and nothing lands between two of them
+    expect(snapRound(2 + step, 0)).toBe(2 + step);
+    expect(snapRound(2 + step * 0.4, 0)).toBe(2);
+    expect(snapRound(2 + step * 0.6, 0)).toBe(2 + step);
+    expect(snapFloor(2 + step * 3, 0)).toBe(2 + step * 3);
+    // at least twice as fine as the 1/64 beat the Playlist had and the 1/128 the Piano roll had
+    expect(step).toBeLessThanOrEqual(1 / 128 / 2);
+    // positions written on the old grids are positions of the new one: old projects edit cleanly
+    for (const old of [5 / 64, 7 / 128, 1001 / 64]) expect(freeRound(old)).toBe(old);
+    // the roll counts steps (quarter beats): the same resolution
+    expect(snapStep(1 + 1 / 64, 0)).toBe(1 + 1 / 64);
+    expect(snapStep(1.3, 0) * 64 % 1).toBe(0);
+    // a negative distance (a drag to the left) lands on the grid too
+    expect(snapRound(-step * 2.6, 0)).toBe(-step * 3);
   });
 });
 
@@ -173,6 +192,63 @@ describe('op builders', () => {
     const [a, z] = sliceClip(c, 6, 9)!;
     expect([a.start, a.len, a.fadeOut]).toEqual([4, 2, 0]);
     expect([z.id, z.start, z.len, z.offset, z.fadeIn]).toEqual([9, 6, 6, 3, 0]);
+  });
+  it('slips the content inside the clip: start and length stay, the offset moves against the drag', () => {
+    // 4 beats shown of a 10-beat sample, from beat 3 of it
+    const c = clip({ kind: 'audio', start: 8, len: 4, offset: 3 });
+    expect(slipRange(c, 10)).toEqual([0, 6]);
+    // content dragged 1 beat later: the clip starts 1 beat earlier in the sample
+    expect(slipClip(c, 1, 10)).toMatchObject({ start: 8, len: 4, offset: 2 });
+    expect(slipClip(c, -2.5, 10)).toMatchObject({ start: 8, len: 4, offset: 5.5 });
+    // nothing else changes, and a slip of nothing returns the clip itself
+    expect({ ...slipClip(c, 1, 10), offset: 3 }).toEqual(c);
+    expect(slipClip(c, 0, 10)).toBe(c);
+  });
+  it('a slip stops at the start and at the end of the content: no silence is uncovered', () => {
+    const c = clip({ kind: 'audio', start: 8, len: 4, offset: 3 });
+    expect(slipClip(c, 50, 10).offset).toBe(0); // the sample's start at the clip's start
+    expect(slipClip(c, -50, 10).offset).toBe(6); // the sample's end at the clip's end
+    // a clip that shows all of its content has nowhere to go
+    const whole = clip({ kind: 'audio', start: 0, len: 10, offset: 0 });
+    expect(slipRange(whole, 10)).toEqual([0, 0]);
+    expect(slipClip(whole, 2, 10)).toBe(whole);
+    // one that already reaches past its content (an older project) keeps its offset as the bound: it only moves back in
+    const over = clip({ kind: 'audio', start: 0, len: 8, offset: 4 });
+    expect(slipRange(over, 10)).toEqual([0, 4]);
+    expect(slipClip(over, -3, 10)).toBe(over);
+    expect(slipClip(over, 1, 10).offset).toBe(3);
+  });
+  it('a stretched clip slips in its stretched beats: the content is the stretched sample', () => {
+    // a 10-beat sample at x2 is 20 beats of content; offset and length are on that axis
+    const c = clip({ kind: 'audio', start: 0, len: 4, offset: 12, stretch: 2, warp: [{ at: 1, to: 2 }] });
+    expect(slipRange(c, 20)).toEqual([0, 16]);
+    const s = slipClip(c, -10, 20);
+    expect(s).toMatchObject({ offset: 16, stretch: 2, len: 4 });
+    expect(s.warp).toBe(c.warp); // pins sit on the source: they travel with the content, untouched
+  });
+  it('pattern and comp clips slip within their content; automation does not', () => {
+    const pat = clip({ kind: 'pat', start: 4, len: 2, offset: 1 });
+    expect(slipClip(pat, 0.5, 8).offset).toBe(0.5);
+    expect(slipClip(pat, -100, 8).offset).toBe(6);
+    expect(slipClip(clip({ kind: 'comp', start: 0, len: 2, offset: 0 }), -1, 6).offset).toBe(1);
+    const au = clip({ kind: 'auto', start: 0, len: 4, offset: 0 });
+    expect(slipRange(au, Infinity)).toBeNull();
+    expect(slipClip(au, 1, Infinity)).toBe(au);
+    // a pattern that is gone (no known length) is left alone too
+    expect(slipRange(pat, Infinity)).toBeNull();
+  });
+  it('a selection slips by the same distance, each clip within its own content', () => {
+    const a = clip({ id: 1, kind: 'audio', len: 4, offset: 3 }), b = clip({ id: 2, kind: 'audio', len: 4, offset: 0.5 }), p = clip({ id: 3, kind: 'pat', len: 2, offset: 1 });
+    const lens: Record<number, number> = { 1: 10, 2: 10, 3: 8 };
+    const out = slipClips([a, b, p], 1, c => lens[c.id]);
+    expect(out.map(c => c.offset)).toEqual([2, 0, 0]); // b had only half a beat before its start
+    expect(out.map(c => [c.start, c.len])).toEqual([a, b, p].map(c => [c.start, c.len]));
+  });
+  it('the shortest trim is a 128th note (half the old 1/16 beat)', () => {
+    expect(MIN_CLIP_LEN).toBe(1 / 32);
+    const c = clip({ kind: 'audio', start: 4, len: 1, offset: 0 });
+    expect(resizeClip(c, 'r', 4, MIN_CLIP_LEN, 8).len).toBe(1 / 32);
+    expect(resizeClip(c, 'l', 5, MIN_CLIP_LEN, 8)).toMatchObject({ start: 5 - 1 / 32, len: 1 / 32 });
   });
   it('resizes audio clips within the source', () => {
     const c = clip({ kind: 'audio', start: 4, len: 4, offset: 1 });

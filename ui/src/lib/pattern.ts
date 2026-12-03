@@ -4,6 +4,7 @@
 // Units: pattern `len` in beats; note `step`/`len` in 16ths ("steps"); `p` MIDI key
 // (absent = the channel's root); `v` velocity 0..1 (absent = 1).
 import { t, type TranslationKey } from './i18n';
+import { freeRound } from './snap';
 import { migrateSatParams } from './saturator';
 import { keysRange } from './keysKnobs';
 import { keysInstrument } from './keysCatalog';
@@ -533,7 +534,7 @@ export const rollSnapName = (steps: number) => [...ROLL_SNAPS, ...ROLL_SNAPS_TRI
 export const autoRollSnap = (pps: number) => [0.25, 0.5, 1, 2, 4, 8, 16].find(u => u * pps >= 24) ?? 16;
 /** Round (or floor) `x` steps to the grid; `unit` 0 = free (1/128 resolution). */
 export function snapStep(x: number, unit: number, floor = false): number {
-  if (!unit) return Math.round(x * 32) / 32;
+  if (!unit) return freeRound(x / 4) * 4; // steps are quarter beats
   // rounded to 1e-6: a triplet grid (2/3 step) would otherwise leave float noise in the step
   return Math.round((floor ? Math.floor(x / unit + 1e-6) : Math.round(x / unit)) * unit * 1e6) / 1e6;
 }

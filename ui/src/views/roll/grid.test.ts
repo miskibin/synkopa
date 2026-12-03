@@ -343,7 +343,7 @@ describe('Shift-draw on empty grid (Draw tool, FL)', () => {
     down(c, 0, at(4.4, 60), { shift: true, alt: true });
     expect(c.live[0].step).toBeCloseTo(4.40625, 6); // the free start, like a plain Alt create
     c.drag()?.move(mv(c, at(6.7, 60), { alt: true }));
-    expect(c.live[0].len).toBeCloseTo(2.28125, 6); // snapStep(6.7, 0) − snapStep(4.4, 0)
+    expect(c.live[0].len).toBeCloseTo(2.296875, 6); // snapStep(6.7, 0) − snapStep(4.4, 0)
     c.drag()?.move(mv(c, at(4.1, 60), { alt: true }));
     expect(c.live[0].len).toBeCloseTo(0.25, 6); // never below a 1/64, the free floor
     c.drag()?.up(mv(c, at(4.1, 60), { alt: true }));

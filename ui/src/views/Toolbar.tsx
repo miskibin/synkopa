@@ -53,9 +53,9 @@ import { ChipBoundary, DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
 
 export const TOOLS: [Tool, string, TranslationKey][] = [
-  ['draw', 'P', 'a.tb.toolDraw'], ['paint', 'B', 'a.tb.toolPaint'], ['erase', 'D', 'a.tb.toolErase'], ['mute', 'T', 'a.tb.toolMute'], ['slice', 'C', 'a.tb.toolSlice'], ['select', 'E', 'a.tb.toolSelect'],
+  ['draw', 'P', 'a.tb.toolDraw'], ['paint', 'B', 'a.tb.toolPaint'], ['erase', 'D', 'a.tb.toolErase'], ['mute', 'T', 'a.tb.toolMute'], ['slip', 'S', 'a.tb.toolSlip'], ['slice', 'C', 'a.tb.toolSlice'], ['select', 'E', 'a.tb.toolSelect'],
 ];
-export const TOOL_HINT: Record<Tool, TranslationKey> = { draw: 'a.tb.hint_draw', paint: 'a.tb.hint_paint', erase: 'a.tb.hint_erase', mute: 'a.tb.hint_mute', slice: 'a.tb.hint_slice', select: 'a.tb.hint_select' };
+export const TOOL_HINT: Record<Tool, TranslationKey> = { draw: 'a.tb.hint_draw', paint: 'a.tb.hint_paint', erase: 'a.tb.hint_erase', mute: 'a.tb.hint_mute', slip: 'a.tb.hint_slip', slice: 'a.tb.hint_slice', select: 'a.tb.hint_select' };
 
 const clampBpm = (v: number) => clamp(Math.round(v * 100) / 100, 20, 999);
 
@@ -627,7 +627,7 @@ const shortcuts = (): [string, string][] => [
   [t('a.sc.15'), t('a.sc.16')],
   [t('a.sc.17'), 'Esc'],
   [t('a.sc.18'), 'P · B · D'],
-  [t('a.sc.19'), 'T · C · E'],
+  [t('a.sc.19'), 'T · S · C · E'],
   [t('a.sc.20'), t('a.sc.21')],
   [t('a.sc.22'), t('a.sc.23')],
   [t('a.sc.24'), 'Ctrl+A'],

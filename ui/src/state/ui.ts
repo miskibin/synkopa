@@ -9,7 +9,7 @@ import { parseLayout, type Geo } from '../lib/layout';
 import { defaultDock, defaultHomes, defaultSizes, isDocked, type DockHomes, type DockLayout, type PaneId, type PaneSizes } from '../lib/dock';
 export { parseLayout } from '../lib/layout';
 
-export type Tool = 'draw' | 'paint' | 'erase' | 'mute' | 'slice' | 'select';
+export type Tool = 'draw' | 'paint' | 'erase' | 'mute' | 'slip' | 'slice' | 'select';
 
 /** `z`: stacking order — the most recently opened/focused window has the highest. */
 export interface PlugWin { fxId: Id; x: number; y: number; w: number; z: number }

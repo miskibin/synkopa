@@ -4,7 +4,7 @@ import type { JSX } from '@solidjs/web';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
 import { CLIP_PITCH, SAMPLE_ROOT, SAMPLER, samplerDefault, type AutoTarget, type Channel, type Clip, type Id, type Op, type SamplerState, type Source } from '../api/types';
-import { fitClip, muteOps, nearestFit, putSoundClips, TOTAL, warpActive } from '../lib/clipOps';
+import { fitClip, MIN_CLIP_LEN, muteOps, nearestFit, putSoundClips, TOTAL, warpActive } from '../lib/clipOps';
 import { baseName, clamp, dbg, dbText, panText } from '../lib/format';
 import { t, type TranslationKey } from '../lib/i18n';
 import { envelopeGraph, msText, STAGES, TENSION_KEY, type Bent, type Stage } from '../lib/sampler';
@@ -552,11 +552,11 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
     return (delta: number) => {
       const d = delta * duration, next = { ...old };
       if (handle === 'start') {
-        next.offset = clamp(old.offset + d, Math.max(0, old.offset - old.start), old.offset + old.len - 1 / 16);
+        next.offset = clamp(old.offset + d, Math.max(0, old.offset - old.start), old.offset + old.len - MIN_CLIP_LEN);
         next.start += next.offset - old.offset;
         next.len -= next.offset - old.offset;
       } else if (handle === 'end') {
-        next.len = clamp(old.len + d, 1 / 16, Math.min(duration - old.offset, TOTAL - old.start));
+        next.len = clamp(old.len + d, MIN_CLIP_LEN, Math.min(duration - old.offset, TOTAL - old.start));
       } else {
         const other = handle === 'fadeIn' ? old.fadeOut : old.fadeIn;
         next[handle] = clamp(old[handle] + d * beatSec * (handle === 'fadeIn' ? 1 : -1), 0, Math.max(0, old.len * beatSec - other));
@@ -662,7 +662,7 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
       trim: () => {
         const sp = audibleSpan(src().id); if (!sp) return;
         const old = plain(c()), duration = durB(), off = sp[0] * duration, end = sp[1] * duration;
-        const next = { ...old, offset: off, start: old.start + (off - old.offset), len: Math.max(1 / 16, end - off) };
+        const next = { ...old, offset: off, start: old.start + (off - old.offset), len: Math.max(MIN_CLIP_LEN, end - off) };
         commit([{ op: 'putClips', clips: [next] }], t('b.q.trim')); say(t('b.q.trimSay'));
       },
       fades: {

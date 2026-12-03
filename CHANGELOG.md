@@ -16,8 +16,20 @@ shown in the app after an update and is published as the release notes (see
   that appears right of them: their starts and lengths scale together. It lands on the grid; Alt places it
   freely.
 
+- **Slip tool in the Playlist (S)**, as in FL Studio. Drag sideways on an audio, pattern or
+  comp clip to slide what it plays inside its edges: the clip stays where it is on the timeline.
+  It follows the snap (Alt places freely), stops at the start and end of the content, slips a
+  whole selection together, and Esc cancels.
+
 ### Changed
 
+- **Ctrl + right-drag zooms to exactly what you marked** in the Playlist. The box locks to
+  whole tracks while you mark, and on release the marked time and tracks fill the view.
+  Ctrl + right-click goes back, track heights included.
+- **Finer free positioning with Alt**: clips, edges and slips in the Playlist land on 1/256 of
+  a beat (was 1/64), notes in the Piano roll too (was 1/128). The shortest clip a trim leaves
+  is half as long.
+- **Slice has a scissors icon**, as has Chop in the Piano roll's Tools menu.
 - **Strum keeps the chord's end.** Delayed notes now get shorter instead of ending later
   (FL Studio's Preserve end), so a strummed chord no longer runs into the next one. Untick
   **Keep note ends** in Tools → Strum for the old behaviour.
