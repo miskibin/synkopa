@@ -227,8 +227,9 @@
 
         <section>
           <h2 id="tempo-map">Change tempo during the song</h2>
-          <p>The <strong>Tempo</strong> lane sits just above the Playlist ruler. Try a gradual rise from 110 BPM at bar 5 to 140 BPM at bar 9.</p>
+          <p>Tempo changes are drawn in the <strong>Tempo</strong> lane, a thin row just above the Playlist ruler. A song with one tempo does not need it, so it is hidden until you show it. Try a gradual rise from 110 BPM at bar 5 to 140 BPM at bar 9.</p>
           <ol>
+            <li>Show the lane: choose <strong>View → Tempo lane</strong>, or right-click the ruler and choose <strong>Tempo lane</strong>.<span class="result">A row labelled <strong>Tempo</strong> with the current BPM appears above the ruler.</span></li>
             <li>In a project with no tempo points, set the toolbar's base tempo to <strong>110 BPM</strong>.</li>
             <li>Right-click in the <strong>Tempo</strong> lane at bar 5 and choose <strong>Add tempo point here</strong>. The new point uses the base tempo.</li>
             <li>Add a second point at bar 9. Right-click that point, choose <strong>Type a BPM…</strong> and enter <code>140</code>.</li>
@@ -240,6 +241,7 @@
             <figcaption>The Tempo lane is above the ruler. The 7/8 and 4/4 labels sit on the ruler itself.</figcaption>
           </figure>
           <p>Leave <strong>Glide to the next point</strong> off for an instant change at the next point. Drag a point to move it or change its BPM. Double-click a point to remove it.</p>
+          <p>While a song has tempo points, the lane is always shown, even when you hid it, so a speed change never happens without a visible cause; <strong>View → Tempo lane</strong> is then greyed out. Remove every point and the lane hides again. To keep it shown in every project, turn on <strong>File → Settings… → Look → Tempo lane on the Playlist</strong>; it is the same setting as the View menu item.</p>
           <aside class="note"><p>Changing <strong>BPM</strong> in the toolbar clears the tempo map. Press <kbd>Ctrl</kbd> + <kbd>Z</kbd> to restore it. <a href="audio-editing.html#stretch">Follow project tempo</a> on audio clips applies to constant BPM changes.</p></aside>
           <details>
             <summary>Set the same tempo map from the command line</summary>

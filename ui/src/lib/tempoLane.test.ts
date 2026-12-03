@@ -1,8 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { TOTAL_BEATS, type TempoPoint } from '../api/types';
-import { addTempoPoint, bpmAt, bpmLabel, compiledTempo, deleteTempoPoint, dedupeTempo, hitTempo, moveTempoPoint, setTempoBpm, setTempoRamp, tempoGeom, tempoScale, tempoSegments } from './tempoLane';
+import { addTempoPoint, bpmAt, bpmLabel, compiledTempo, deleteTempoPoint, dedupeTempo, hitTempo, moveTempoPoint, setTempoBpm, setTempoRamp, tempoGeom, tempoLaneShown, tempoScale, tempoSegments } from './tempoLane';
 
 const pt = (beat: number, bpm: number, ramp = false): TempoPoint => ({ beat, bpm, ramp });
+
+describe('tempoLaneShown', () => {
+  it('follows the preference while the song has no tempo map', () => {
+    expect(tempoLaneShown(false, undefined)).toBe(false);
+    expect(tempoLaneShown(false, [])).toBe(false);
+    expect(tempoLaneShown(true, [])).toBe(true);
+  });
+  it('always shows a song that has tempo changes, preference off or not', () => {
+    expect(tempoLaneShown(false, [pt(8, 90)])).toBe(true);
+    expect(tempoLaneShown(true, [pt(8, 90)])).toBe(true);
+  });
+});
 
 describe('bpmAt', () => {
   it('plays the base tempo before the first point and holds the last one beyond the map', () => {

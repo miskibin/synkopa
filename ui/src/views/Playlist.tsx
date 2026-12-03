@@ -24,6 +24,7 @@ import { curBeat, recState, tele } from '../state/telemetry';
 import { recTarget, recUntil } from '../lib/recTarget';
 import { closeMenu, openMenu, openRename, revealReq, say, setU, U, type MenuItem } from '../state/ui';
 import { showInsert } from '../state/mixView';
+import { tempoLaneMenuItem, tempoLaneOn as tpOn } from '../state/tempoLaneView';
 import { openStems } from '../state/stems';
 import { openAudioMidi } from '../state/audioMidi';
 import { dblCheck, dragCursor, edgeScroller, escCancels, fineMul, panDrag, track } from '../ui/drag';
@@ -239,9 +240,12 @@ export function Playlist() {
     syncScroll();
   }), { defer: true });
   // the marker strip shows above the ruler while the song has markers; the tempo lane sits
-  // between them, always (the song's tempo map is what the strip edits)
+  // between them when the user shows it, or while the song has a tempo map (lib/tempoLane)
   const mkH = () => (S.project.markers?.length ? MARKER_H : 0);
-  const rowH = () => RULER_H + mkH() + TEMPO_H;
+  const tpH = () => (tpOn() ? TEMPO_H : 0);
+  // a strip that leaves (its last point deleted, the setting off) gets no pointerleave: drop its hover
+  watch(tpOn, on => { if (!on) setTpHover(null); }, { defer: true });
+  const rowH = () => RULER_H + mkH() + tpH();
   effect(() => { geom.top = rowH(); });
   const gridW = () => TOTAL * U.bw;
   const gridH = () => tops()[tops().length - 1];
@@ -558,7 +562,7 @@ export function Playlist() {
     drawSigChips(g, t.x, t.w, U.bw, sigShown(), sigHover());
     rulerCv.style.width = t.w + 'px';
     rulerCv.style.transform = `translateX(${t.x}px)`;
-    if (tpCv) {
+    if (tpCv && tpOn()) {
       const sc = tpDragScale ?? tempoScale(tpShown(), S.project.bpm);
       fitCanvas(tpCv, t.w, TEMPO_H);
       const tg = tpCv.getContext('2d')!;
@@ -586,7 +590,7 @@ export function Playlist() {
   };
   /** The head cell's live BPM: what the map plays at the playhead (the draw loop runs per frame). */
   const updateTpHead = (beat: number) => {
-    if (!tpNowEl) return;
+    if (!tpNowEl || !tpOn()) return;
     const txt = bpmAt(tpShown(), S.project.bpm, Math.max(0, beat)).toFixed(2);
     if (tpNowEl.textContent !== txt) tpNowEl.textContent = txt;
   };
@@ -1770,6 +1774,8 @@ export function Playlist() {
       { t: 'item', label: tl('a.mk.addHere'), act: () => void MK.addMarker(at) },
       { t: 'item', label: tl('a.mk.add'), kbd: 'Alt+T', title: tl('a.mk.addTip'), act: () => void MK.addMarker() },
       { t: 'item', label: tl('a.sig.add'), act: () => askSig(e.clientX, e.clientY, at, null) },
+      { t: 'sep' },
+      tempoLaneMenuItem(),
     ], 110);
   };
 
@@ -2071,10 +2077,12 @@ export function Playlist() {
           <div class="rulerRow" style={{ height: rowH() + 'px' }}>
             <div class="plhead" style={{ width: U.headW + 'px' }}>
               <Show when={mkH()}><div class="mkhead" style={{ height: MARKER_H + 'px' }}>{tl('a.mk.menu')}</div></Show>
-              <div class="tphead" style={{ top: mkH() + 'px', height: TEMPO_H + 'px' }}>
-                <span>{tl('a.tp.head')}</span>
-                <span class="tpnow" ref={el => (tpNowEl = el)} />
-              </div>
+              <Show when={tpOn()}>
+                <div class="tphead" style={{ top: mkH() + 'px', height: TEMPO_H + 'px' }}>
+                  <span>{tl('a.tp.head')}</span>
+                  <span class="tpnow" ref={el => (tpNowEl = el)} />
+                </div>
+              </Show>
             </div>
             <div ref={mkRow} style={{ position: 'relative', width: gridW() + 'px', height: rowH() + 'px', flex: 'none' }}>
               <div class="phtile"><div ref={phRuler} class="phead" style={{ height: rowH() + 'px' }} /></div>
@@ -2082,9 +2090,11 @@ export function Playlist() {
                 <canvas ref={el => { mkCv = el; dirtyRuler = true; }} class="ruler mkstrip" title={tl('a.mk.stripTip')} style={{ height: MARKER_H + 'px' }}
                   onPointerDown={markerDown} onPointerMove={markerHover} onPointerLeave={() => setMkHover(null)} onContextMenu={markerMenu} />
               </Show>
-              <canvas ref={el => { tpCv = el; dirtyRuler = true; }} class="ruler tpstrip" title={tl('a.tp.stripTip')} style={{ top: mkH() + 'px', height: TEMPO_H + 'px' }}
-                onPointerDown={tempoDown} onPointerMove={tempoHover} onPointerLeave={tempoLeave} onContextMenu={tempoMenu} />
-              <canvas ref={rulerCv} class="ruler" title={tl('a.pl.rulerTip')} style={{ top: mkH() + TEMPO_H + 'px' }}
+              <Show when={tpOn()}>
+                <canvas ref={el => { tpCv = el; dirtyRuler = true; }} class="ruler tpstrip" title={tl('a.tp.stripTip')} style={{ top: mkH() + 'px', height: TEMPO_H + 'px' }}
+                  onPointerDown={tempoDown} onPointerMove={tempoHover} onPointerLeave={tempoLeave} onContextMenu={tempoMenu} />
+              </Show>
+              <canvas ref={rulerCv} class="ruler" title={tl('a.pl.rulerTip')} style={{ top: mkH() + tpH() + 'px' }}
                 onPointerDown={rulerDown} onPointerMove={rulerHover} onContextMenu={e => { e.preventDefault(); if (e.button !== 2) timelineMenu(e); }} />
 
             </div>
