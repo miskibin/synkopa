@@ -6038,6 +6038,7 @@ dependencies = [
  "hound",
  "image",
  "libc",
+ "libloading 0.9.1",
  "log",
  "parking_lot",
  "serde",
@@ -6064,6 +6065,7 @@ dependencies = [
  "wave-session",
  "wave-stems",
  "wave-vst3",
+ "webkit2gtk",
  "windows-sys 0.61.2",
 ]
 
