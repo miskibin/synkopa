@@ -3,7 +3,7 @@
 //! channels come and go, sample-accurate notes from patterns, live keys and auditions, the
 //! render's own offline instance, saved state, and a plugin that does not load.
 
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
 use wave_engine::midi::MidiMsg;
@@ -18,6 +18,7 @@ struct Toy {
     level: f32,
     on: Vec<(i32, f32)>,
     events: Arc<Mutex<Vec<InstMsg>>>,
+    editor_key: Arc<AtomicBool>,
     /// What the host set through `set_plugin_param` (parameter 0 is `level`).
     params: Arc<Mutex<Vec<(u32, f32)>>>,
 }
@@ -26,6 +27,7 @@ impl Instrument for Toy {
     fn prepare(&mut self, _: f32, _: usize) {}
     fn process(&mut self, events: &[InstEvent], l: &mut [f32], r: &mut [f32], _: &ProcessCtx) {
         let mut next = 0;
+        let editor_level = if self.editor_key.load(Relaxed) { self.level } else { 0.0 };
         for i in 0..l.len() {
             while next < events.len() && events[next].offset as usize == i {
                 let e = events[next];
@@ -37,7 +39,7 @@ impl Instrument for Toy {
                 }
                 next += 1;
             }
-            let v: f32 = self.on.iter().map(|n| n.1 * self.level).sum();
+            let v = editor_level + self.on.iter().map(|n| n.1 * self.level).sum::<f32>();
             l[i] = v;
             r[i] = v;
         }
@@ -58,6 +60,7 @@ struct Factory {
     /// What `state` reports for a live channel (as if its editor had changed it).
     state: Mutex<Option<String>>,
     events: Arc<Mutex<Vec<InstMsg>>>,
+    editor_key: Arc<AtomicBool>,
     params: Arc<Mutex<Vec<(u32, f32)>>>,
 }
 
@@ -71,7 +74,13 @@ impl PluginFactory for Factory {
         }
         let level = p.state.as_deref().and_then(|s| s.strip_prefix("level=")).and_then(|v| v.parse().ok()).unwrap_or(1.0);
         if live { &self.live } else { &self.offline }.fetch_add(1, Relaxed);
-        Ok(Box::new(Toy { level, on: vec![], events: Arc::clone(&self.events), params: Arc::clone(&self.params) }))
+        Ok(Box::new(Toy {
+            level,
+            on: vec![],
+            events: Arc::clone(&self.events),
+            editor_key: Arc::clone(&self.editor_key),
+            params: Arc::clone(&self.params),
+        }))
     }
     fn release(&self, id: Id) {
         self.released.lock().unwrap().push(id);
@@ -244,6 +253,25 @@ fn live_keys_auditions_and_the_wheel_reach_the_live_instance() {
     // a Channel Rack / piano-roll audition
     e.note_audition(id, Some(64), 1.0, None).unwrap();
     assert!(first_sound(&run(&mut rt, BLOCK * 2)).is_some(), "the audition sounds");
+}
+
+#[test]
+fn the_plugin_editors_keyboard_sounds_before_any_host_note() {
+    let (mut p, id) = song(None, &[], 4.0);
+    let insert = p.inserts[1].id;
+    let fader = 0.5;
+    p.inserts[1].vol = fader;
+    p.channels.iter_mut().find(|c| c.id == id).unwrap().insert = Some(insert);
+    let f = Arc::new(Factory::default());
+    let e = Engine::new(p, f.clone());
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    assert!(first_sound(&run(&mut rt, BLOCK * 2)).is_none());
+    // The editor plays a note inside the plugin without sending a note to the host.
+    f.editor_key.store(true, Relaxed);
+    let out = run(&mut rt, BLOCK * 4);
+    let last = *out.last().unwrap();
+    assert!((last - fader_gain(fader)).abs() < 1e-5, "the editor reaches the channel's assigned mixer insert: {last}");
+    assert!(f.events.lock().unwrap().is_empty());
 }
 
 #[test]
