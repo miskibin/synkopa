@@ -92,7 +92,7 @@
             <li>Plug in the controller and choose <strong>File → Settings… → MIDI</strong>.</li>
             <li>In <strong>Device</strong>, pick your controller. Plugged it in after opening Settings? Click <strong>Refresh</strong>.</li>
             <li>Leave <strong>Plays on</strong> at <strong>Selected channel (Channel Rack / piano roll)</strong>. The keyboard then plays whichever channel you select. Pick one instrument instead if the keyboard should always play that sound.</li>
-            <li>Leave <strong>Velocity</strong> at <strong>From keyboard</strong> so soft and hard playing sound different. Choose <strong>Fixed</strong> and a value from 1 to 127 if every note should be equally loud.</li>
+            <li>Leave <strong>Velocity</strong> at <strong>From keyboard</strong> so soft and hard playing sound different. Choose <strong>Fixed</strong> and a value from 1 to 127 if every note should be equally loud. Have to play too hard to get a loud note? See <a href="#velocity-curve">Make the keyboard easier to play loud</a>.</li>
             <li>Select a melodic channel in the Channel Rack and play a key.<span class="result">Settings shows the last note it received, and you hear the instrument. While you hold keys, the <strong>MIDI</strong> button at the right of the toolbar shows what you are playing: the key (<strong>C3</strong>), the chord in green with a chord mark (<strong>Cmaj7</strong>), or the lowest key and how many more (<strong>C3+3</strong>) for a cluster it cannot name.</span></li>
           </ol>
           <figure class="annotated-shot">
@@ -110,6 +110,35 @@
               </ol>
             </figcaption>
           </figure>
+          <h3 id="velocity-curve">Make the keyboard easier (or harder) to play loud</h3>
+          <p>Every keyboard responds differently to touch. On a stiff or small keybed you may have to hit the keys hard before a note sounds loud. The velocity curve fixes that for every instrument at once, live and while recording, without touching notes you already recorded. These rows appear while <strong>Velocity</strong> is set to <strong>From keyboard</strong>.</p>
+          <ol>
+            <li>Open <strong>File → Settings… → MIDI</strong> and play a few notes the way you normally play.<span class="result">The small graph puts a dot where your last key landed, and the text under it reads, for example, <em>struck 40 → plays 40</em>.</span></li>
+            <li>Drag <strong>Velocity curve</strong> toward <strong>Soft</strong> if you have to play too hard, or toward <strong>Hard</strong> if everything comes out too loud. The graph and the readout follow while you drag; the setting is saved when you let go. At <strong>+50</strong>, a key struck at 40 plays at 71 and one struck at 64 plays at 90.</li>
+            <li>Optional: set <strong>Output range</strong>. Raise the lowest value (for example to 40) so soft notes never vanish, or lower the highest value to tame accents. Every key still plays between the two numbers in the order you played them.</li>
+          </ol>
+          <figure class="annotated-shot">
+            <div class="shot-frame">
+              <a class="shot" href="images/compose-midi-velocity-curve.webp"><img src="images/compose-midi-velocity-curve.webp" width="544" height="415" alt="Settings MIDI tab with the velocity curve slider at +41, an output range of 20 to 127, and the curve graph marking a key struck at 48 that plays at 81." loading="lazy"></a>
+              <span class="shot-pin" style="--x: 72%; --y: 48.5%" aria-hidden="true">1</span>
+              <span class="shot-pin" style="--x: 60%; --y: 59%" aria-hidden="true">2</span>
+              <span class="shot-pin" style="--x: 62%; --y: 74%" aria-hidden="true">3</span>
+            </div>
+            <figcaption>
+              <ol>
+                <li><strong>Velocity curve</strong>: toward Soft, light playing comes out louder.</li>
+                <li><strong>Output range</strong>: here no key plays below 20.</li>
+                <li>The dashed line is your keyboard unchanged; the dot is the last key you played (struck at 48, plays at 81).</li>
+              </ol>
+            </figcaption>
+          </figure>
+          <ul>
+            <li><strong>Back to normal:</strong> double-click the slider to make the curve linear, or click <strong>Reset</strong> to restore both the curve and the full range (1–127).</li>
+            <li><strong>It applies to the keyboard only:</strong> notes you draw in the piano roll, typing-piano notes and imported MIDI files keep their own velocities. Recorded notes store the velocity after the curve, which is the velocity you heard.</li>
+            <li><strong>Fixed wins:</strong> with <strong>Velocity</strong> set to <strong>Fixed</strong>, every key plays at that one value and the curve rows are hidden.</li>
+            <li>The curve is an app setting, not part of a project: it stays when you open another song and when you restart Synkopa.</li>
+            <li>Many keyboards also have velocity curves of their own (the Nektar Impact LX+ offers soft, linear and hard ones, for example). Use one or the other, not both, so you know which one is shaping your playing.</li>
+          </ul>
           <h3>If it doesn't work</h3>
           <ul>
             <li><strong>No device listed:</strong> reconnect it, click <strong>Refresh</strong>, and check that your operating system sees the device.</li>

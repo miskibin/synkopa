@@ -20,6 +20,7 @@ import { t } from '../lib/i18n';
 import { UpdatesSettings } from './Updates';
 import { requestPluginScan } from '../state/pluginScan';
 import { PluginSettings } from './PluginSettings';
+import { VelocityCurveRows } from './VelocityCurveEditor';
 import type { TranslationKey } from '../lib/i18n';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
@@ -435,6 +436,7 @@ function MidiSection() {
               }} />
           </Show>
         </div>
+        <Show when={st()?.fixedVelocity == null}><VelocityCurveRows run={run} /></Show>
         <label>{t('d.set.state')}</label>
         <span class="note mono row" style={{ gap: '6px' }}>
           <span class={['midiled', { on: !!st()?.connected, hit: midiFlash() }]} />

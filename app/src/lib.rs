@@ -58,7 +58,7 @@ use tauri_plugin_dialog::DialogExt;
 use wave_audio_io::{AudioConfig, AudioIo, AudioStatus, LatencyReport};
 use wave_engine::midi::MidiMsg;
 use wave_engine::{Engine, Op, Project, StateDto};
-use wave_midi_in::{MidiDevice, MidiInput, MidiStatus};
+use wave_midi_in::{MidiDevice, MidiInput, MidiStatus, VelocityCurve};
 
 pub use cli_shim::CliStatus;
 
@@ -919,6 +919,16 @@ async fn midi_set_velocity(app: St<'_>, fixed: Option<u8>) -> R<MidiStatus> {
     let st = app.midi.set_fixed_velocity(fixed);
     let mut s = app.settings.lock();
     s.midi_fixed_velocity = st.fixed_velocity;
+    s.save();
+    Ok(st)
+}
+
+/// Shapes the keyboard's own velocity (touch curve and output range); saved and restored at startup.
+#[tauri::command]
+async fn midi_set_velocity_curve(app: St<'_>, curve: VelocityCurve) -> R<MidiStatus> {
+    let st = app.midi.set_velocity_curve(curve);
+    let mut s = app.settings.lock();
+    s.midi_velocity_curve = st.velocity_curve;
     s.save();
     Ok(st)
 }
@@ -1897,6 +1907,7 @@ pub fn run(project_arg: Option<&str>) {
             midi_status,
             midi_set_target,
             midi_set_velocity,
+            midi_set_velocity_curve,
             midi_arm_cc,
             midi_learn_listen,
             program_volume,
@@ -2149,6 +2160,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     // reopen the saved keyboard (it may be unplugged: the status says so, and it opens when it returns)
     let a = app.clone();
     a.midi.set_fixed_velocity(a.settings.lock().midi_fixed_velocity);
+    a.midi.set_velocity_curve(a.settings.lock().midi_velocity_curve);
     a.engine.set_program_volume(a.settings.lock().program_volume.unwrap_or(wave_engine::VOL_UNITY));
     // reopen the global MIDI links (they survive projects). A target that cannot be
     // global drops here, the way a hand-edited file's bad entries drop on project load.

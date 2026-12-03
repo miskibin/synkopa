@@ -1,6 +1,6 @@
 import { createDetachedRoot, createSignal, effect } from '../lib/reactive';
 import { be } from '../api/backend';
-import type { Id, MidiStatus } from '../api/types';
+import type { Id, MidiStatus, VelocityCurve } from '../api/types';
 import { U } from './ui';
 import { chordName } from '../lib/transforms';
 
@@ -21,6 +21,9 @@ export const midiStatus = status;
 export const midiFlash = flash;
 export const midiHeld = held;
 export const midiFollow = follow;
+/** How hard the last key was struck (1..127, before the velocity curve); null = no key since the app started. */
+const [lastHit, setLastHit] = createSignal<number | null>(null);
+export const midiLastHit = lastHit;
 
 let started = false;
 let flashTimer: ReturnType<typeof setTimeout> | undefined;
@@ -28,7 +31,7 @@ let flashTimer: ReturnType<typeof setTimeout> | undefined;
 /** Call once at app start: loads status and listens for device and note events. */
 export function startMidi() {
   if (started) return; started = true;
-  be().midiStatus().then(setStatus).catch(() => {});
+  be().midiStatus().then(s => { setStatus(s); if (s.lastNote?.on && s.lastNote.inVelocity) setLastHit(s.lastNote.inVelocity); }).catch(() => {});
   void be().on('midi-status', st => {
     const before = status()?.connected?.id ?? null;
     setStatus(st);
@@ -37,6 +40,7 @@ export function startMidi() {
   void be().on('midi-note', ev => {
     setStatus(s => (s ? { ...s, lastNote: ev.note, noteCount: ev.count } : s));
     setHeld(h => heldAfter(h, ev.note.key, ev.note.on));
+    if (ev.note.on) setLastHit(ev.note.inVelocity);
     if (ev.note.on) { setFlash(true); clearTimeout(flashTimer); flashTimer = setTimeout(() => setFlash(false), 120); }
   });
   // called from App's onMount: a root of its own (Solid 2 creates no primitive in a callback)
@@ -51,6 +55,7 @@ export async function setMidiTarget(ch: Id | null) { setStatus(await be().midiSe
 /** FL's default note velocity (100 of 127). */
 export const DEFAULT_FIXED_VELOCITY = 100;
 export async function setMidiVelocity(fixed: number | null) { setStatus(await be().midiSetVelocity(fixed)); }
+export async function setMidiVelocityCurve(c: VelocityCurve) { setStatus(await be().midiSetVelocityCurve(c)); }
 export function setMidiFollow(on: boolean) {
   setFollowSig(on);
   try { localStorage.setItem(FOLLOW_KEY, on ? '1' : '0'); } catch { /* private window */ }

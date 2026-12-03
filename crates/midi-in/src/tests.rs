@@ -126,12 +126,12 @@ fn status_reports_the_last_note_and_a_running_count() {
     r.fake.send(&[0x90, 64, 90]);
     let st = r.input.status();
     assert_eq!(st.note_count, 1);
-    assert_eq!(st.last_note, Some(LastNote { key: 64, velocity: 90, on: true }));
+    assert_eq!(st.last_note, Some(LastNote { key: 64, velocity: 90, in_velocity: 90, on: true }));
     r.fake.send(&[0x80, 64, 0]);
     r.fake.send(&[0xB0, 64, 127]); // not a key event: no activity
     let st = r.input.status();
     assert_eq!(st.note_count, 2);
-    assert_eq!(st.last_note, Some(LastNote { key: 64, velocity: 0, on: false }));
+    assert_eq!(st.last_note, Some(LastNote { key: 64, velocity: 0, in_velocity: 0, on: false }));
 }
 
 #[test]
@@ -231,7 +231,11 @@ fn target_is_part_of_the_status() {
 
 #[test]
 fn last_note_packing_round_trips() {
-    for (count, n) in [(1u64, LastNote { key: 0, velocity: 0, on: false }), (999_999, LastNote { key: 127, velocity: 127, on: true })] {
+    for (count, n) in [
+        (1u64, LastNote { key: 0, velocity: 0, in_velocity: 0, on: false }),
+        (4_000_000_000, LastNote { key: 127, velocity: 127, in_velocity: 127, on: true }),
+        (7, LastNote { key: 60, velocity: 110, in_velocity: 40, on: true }),
+    ] {
         assert_eq!(unpack(pack(count, n)), (count, Some(n)));
     }
     assert_eq!(unpack(0), (0, None));
@@ -259,11 +263,95 @@ fn a_fixed_velocity_replaces_the_keyboards_on_every_note_on() {
     );
     // the activity readout shows what was played
     r.fake.send(&[0x90, 64, 5]);
-    assert_eq!(r.input.status().last_note, Some(LastNote { key: 64, velocity: 100, on: true }));
+    assert_eq!(r.input.status().last_note, Some(LastNote { key: 64, velocity: 100, in_velocity: 5, on: true }));
     // back to the keyboard's own; out-of-range values are clamped
     assert_eq!(r.input.set_fixed_velocity(None).fixed_velocity, None);
     r.fake.send(&[0x90, 65, 33]);
     assert_eq!(r.msgs.lock().last(), Some(&MidiMsg::NoteOn { ch: 0, key: 65, vel: 33 }));
     assert_eq!(r.input.set_fixed_velocity(Some(0)).fixed_velocity, Some(1));
     assert_eq!(r.input.set_fixed_velocity(Some(200)).fixed_velocity, Some(127));
+}
+
+/// Reference points of the curve, shared with the UI's preview (`ui/src/lib/velocityCurve.test.ts`).
+const CURVE_FIXTURE: &[(i8, u8, u8, [u8; 6])] = &[
+    // curve, min, max, outputs for inputs 1, 20, 40, 64, 100, 127
+    (0, 1, 127, [1, 20, 40, 64, 100, 127]),
+    (50, 1, 127, [1, 50, 71, 90, 113, 127]),
+    (100, 1, 127, [1, 80, 95, 107, 120, 127]),
+    (-50, 1, 127, [1, 4, 13, 33, 79, 127]),
+    (-100, 1, 127, [1, 1, 2, 9, 49, 127]),
+    (0, 40, 110, [40, 51, 62, 75, 95, 110]),
+    (30, 64, 127, [64, 82, 93, 104, 118, 127]),
+];
+
+#[test]
+fn the_velocity_curve_matches_its_reference_points() {
+    for &(curve, min, max, want) in CURVE_FIXTURE {
+        let c = VelocityCurve { curve, min, max };
+        let got: Vec<u8> = [1, 20, 40, 64, 100, 127].iter().map(|v| c.map(*v)).collect();
+        assert_eq!(got, want, "curve {curve} range {min}..{max}");
+    }
+}
+
+#[test]
+fn the_velocity_curve_is_monotonic_in_range_and_identity_by_default() {
+    for curve in [-100i8, -37, 0, 1, 64, 100] {
+        for (min, max) in [(1u8, 127u8), (30, 90), (100, 100)] {
+            let c = VelocityCurve { curve, min, max };
+            let mut prev = 0;
+            for v in 1..=127u8 {
+                let o = c.map(v);
+                assert!((min..=max).contains(&o), "{c:?} {v} -> {o}");
+                assert!(o >= prev, "{c:?} not monotonic at {v}");
+                prev = o;
+            }
+            assert_eq!(c.map(127), max);
+            assert_eq!(c.map(1), min);
+        }
+    }
+    let id = VelocityCurve::default();
+    assert!(id.is_identity());
+    assert!((1..=127u8).all(|v| id.map(v) == v));
+    // a soft curve makes every touch at least as loud, a hard one at most as loud
+    let (soft, hard) = (VelocityCurve { curve: 60, ..id }, VelocityCurve { curve: -60, ..id });
+    assert!((1..=127u8).all(|v| soft.map(v) >= v && hard.map(v) <= v));
+}
+
+#[test]
+fn a_velocity_curve_is_sanitized_and_packs_losslessly() {
+    let c = VelocityCurve { curve: 127, min: 0, max: 200 }.sanitized();
+    assert_eq!(c, VelocityCurve { curve: 100, min: 1, max: 127 });
+    assert_eq!(VelocityCurve { curve: -128, min: 90, max: 20 }.sanitized(), VelocityCurve { curve: -100, min: 20, max: 90 });
+    for c in [VelocityCurve::default(), VelocityCurve { curve: -100, min: 5, max: 6 }, VelocityCurve { curve: 73, min: 64, max: 127 }] {
+        assert_eq!(VelocityCurve::unpack(c.pack()), c);
+    }
+    // a settings file from before the curve, or a partial one, reads as the default
+    let partial: VelocityCurve = serde_json::from_str(r#"{"curve":40}"#).unwrap();
+    assert_eq!(partial, VelocityCurve { curve: 40, min: 1, max: 127 });
+}
+
+#[test]
+fn the_velocity_curve_shapes_live_note_ons_and_a_fixed_velocity_wins() {
+    let r = rig();
+    *r.fake.ports.lock() = vec![dev("a", "Keys")];
+    r.input.select(Some("a"), None);
+    assert_eq!(r.input.status().velocity_curve, VelocityCurve::default());
+    let soft = VelocityCurve { curve: 50, min: 1, max: 127 };
+    assert_eq!(r.input.set_velocity_curve(soft).velocity_curve, soft);
+    r.fake.send(&[0x90, 60, 40]);
+    r.fake.send(&[0x90, 60, 0]); // a release: untouched
+    assert_eq!(*r.msgs.lock(), vec![MidiMsg::NoteOn { ch: 0, key: 60, vel: 71 }, MidiMsg::NoteOff { ch: 0, key: 60 }]);
+    r.fake.send(&[0x90, 62, 64]);
+    // the readout keeps both what was struck and what plays
+    assert_eq!(r.input.status().last_note, Some(LastNote { key: 62, velocity: 90, in_velocity: 64, on: true }));
+    // a fixed velocity overrides the curve; clearing it brings the curve back
+    r.input.set_fixed_velocity(Some(100));
+    r.fake.send(&[0x90, 62, 64]);
+    assert_eq!(r.msgs.lock().last(), Some(&MidiMsg::NoteOn { ch: 0, key: 62, vel: 100 }));
+    r.input.set_fixed_velocity(None);
+    r.fake.send(&[0x90, 62, 64]);
+    assert_eq!(r.msgs.lock().last(), Some(&MidiMsg::NoteOn { ch: 0, key: 62, vel: 90 }));
+    // the stored curve is the sanitized one
+    let st = r.input.set_velocity_curve(VelocityCurve { curve: 120, min: 110, max: 40 });
+    assert_eq!(st.velocity_curve, VelocityCurve { curve: 100, min: 40, max: 110 });
 }
