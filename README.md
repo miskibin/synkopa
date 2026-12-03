@@ -1,7 +1,8 @@
 <p align="center"><img src="site/img/icon.png" width="96" alt="Synkopa logo"></p>
 <h1 align="center">Synkopa</h1>
 <p align="center">
-  A free, open-source DAW for Windows, macOS and Linux that works the FL Studio way:<br>
+  A free, open-source DAW for Windows, macOS and Linux that works the FL Studio way (not fl studio clone):<br>
+  
   patterns, Channel Rack, piano roll, playlist, audio recording, vocal tuning, offline stems &amp; chords, and a live CLI for scripts and AI agents.
 </p>
 <p align="center">
