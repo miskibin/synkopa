@@ -1,14 +1,17 @@
-// Add-effect picker (issue #18): opens at the slot it adds to, search-first and keyboard-complete
-// (type, ↑↓←→, Enter adds, Shift+Enter / → on the preset column picks a preset, Esc closes).
-// Category rail on the left, tiles with icon + one-line description + preset count, a preset
-// column for the focused effect, Recent and Favourites at the top, built-in and VST3 separated.
-// A tile can also be dragged onto any mixer strip or the effect rack to add it there.
-import { fold, typoOf } from '../lib/fuzzy';
+// Add-effect picker (issue #18): opens over the app, search-first and keyboard-complete.
+// Empty search: "Suggested" (what this insert most likely needs next, from what it carries, the
+// user's own habits and its chain; Alt+1…6 adds one), then every effect by name in category
+// columns, then the hosted plugins. Typing: one ranked list of effects, plugins and presets that
+// also finds our effects by the names of the plugins they stand in for ("grossbeat" → Warp) and
+// forgives typos. A preset column follows the focused effect; anything can be dragged onto a
+// mixer strip. Right-click pins an effect to Suggested.
 import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
-import { PLUGIN_FORMAT_LABEL, type BuiltinKind, type Id, type PluginInfo } from '../api/types';
-import { lang, t as tr, tName, type TranslationKey } from '../lib/i18n';
+import { PLUGIN_FORMAT_LABEL, type BuiltinKind, type Fx, type Id, type PluginInfo } from '../api/types';
+import { t as tr, tName, type TranslationKey } from '../lib/i18n';
 import { presetList } from '../lib/presets';
+import { FX_ALIASES, matchScore, prepare, type Prepared } from '../lib/fxSearch';
+import { decayed, insertSound, parseUsage, recordUse, suggest, type Sound, type Usage, type Why } from '../lib/fxSuggest';
 import * as A from '../state/actions';
 import { S } from '../state/store';
 import { ensurePluginScan, pluginScan, runPluginScan } from '../state/pluginScan';
@@ -21,35 +24,17 @@ import { pluginThumb } from '../state/pluginThumbs';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
 
-/** What each built-in effect is for, in one line. */
+/** What each built-in effect is for, in one line (the tooltip of its row). */
 const DESC: Record<BuiltinKind, TranslationKey> = {
-  denoise: 'c.picker.desc.denoise',
-  tune: 'c.picker.desc.tune',
-  voice: 'c.picker.desc.voice',
-  eq: 'c.picker.desc.eq',
-  rider: 'c.picker.desc.rider',
-  deess: 'c.picker.desc.deess',
-  comp: 'c.picker.desc.comp',
-  gate: 'c.picker.desc.gate',
-  filter: 'c.picker.desc.filter',
-  fet: 'c.picker.desc.fet',
-  sat: 'c.picker.desc.sat',
-  delay: 'c.picker.desc.delay',
-  half: 'c.picker.desc.half',
-  warp: 'c.picker.desc.warp',
-  chorus: 'c.picker.desc.chorus',
-  phaser: 'c.picker.desc.phaser',
-  stereo: 'c.picker.desc.stereo',
-  multiband: 'c.picker.desc.multiband',
-  patina: 'c.picker.desc.patina',
-  bloom: 'c.picker.desc.bloom',
-  master: 'c.picker.desc.master',
-  analyzer: 'c.picker.desc.analyzer',
-  reverb: 'c.picker.desc.reverb',
-  limit: 'c.picker.desc.limit',
+  denoise: 'c.picker.desc.denoise', tune: 'c.picker.desc.tune', voice: 'c.picker.desc.voice', eq: 'c.picker.desc.eq',
+  rider: 'c.picker.desc.rider', deess: 'c.picker.desc.deess', comp: 'c.picker.desc.comp', gate: 'c.picker.desc.gate',
+  filter: 'c.picker.desc.filter', fet: 'c.picker.desc.fet', sat: 'c.picker.desc.sat', delay: 'c.picker.desc.delay',
+  half: 'c.picker.desc.half', warp: 'c.picker.desc.warp', chorus: 'c.picker.desc.chorus', phaser: 'c.picker.desc.phaser',
+  stereo: 'c.picker.desc.stereo', multiband: 'c.picker.desc.multiband', patina: 'c.picker.desc.patina', bloom: 'c.picker.desc.bloom',
+  master: 'c.picker.desc.master', analyzer: 'c.picker.desc.analyzer', reverb: 'c.picker.desc.reverb', limit: 'c.picker.desc.limit',
 };
 
-/** Extra search words (names people type; the Polish UI also lists Polish ones). */
+/** Describing words people search by, translated (the plugin names they stand in for are `FX_ALIASES`). */
 const KW: Record<BuiltinKind, TranslationKey> = {
   denoise: 'c.picker.kw.denoise', tune: 'c.picker.kw.tune', voice: 'c.picker.kw.voice',
   eq: 'c.picker.kw.eq', deess: 'c.picker.kw.deess', rider: 'c.picker.kw.rider', comp: 'c.picker.kw.comp', gate: 'c.picker.kw.gate', filter: 'c.picker.kw.filter',
@@ -59,54 +44,65 @@ const KW: Record<BuiltinKind, TranslationKey> = {
   reverb: 'c.picker.kw.reverb', limit: 'c.picker.kw.limit',
 };
 
-type Cat = { id: string; label: TranslationKey; types?: BuiltinKind[] };
-const CATS: Cat[] = [
-  { id: 'all', label: 'c.picker.cat.all' },
-  { id: 'recent', label: 'c.picker.cat.recent' },
-  { id: 'fav', label: 'c.picker.cat.fav' },
-  { id: 'vocal', label: 'c.picker.cat.vocal', types: ['tune', 'voice', 'rider', 'deess'] },
-  { id: 'repair', label: 'c.picker.cat.repair', types: ['denoise', 'gate', 'deess'] },
-  { id: 'dyn', label: 'c.picker.cat.dyn', types: ['rider', 'comp', 'fet', 'gate', 'multiband', 'limit', 'master'] },
-  { id: 'tone', label: 'c.picker.cat.tone', types: ['eq', 'filter', 'sat', 'patina'] },
-  { id: 'mod', label: 'c.picker.cat.mod', types: ['chorus', 'phaser', 'filter'] },
-  { id: 'space', label: 'c.picker.cat.space', types: ['delay', 'half', 'warp', 'reverb', 'bloom'] },
-  { id: 'image', label: 'c.picker.cat.image', types: ['stereo', 'analyzer'] },
-  { id: 'vst', label: 'c.picker.cat.vst' },
-  { id: 'tools', label: 'c.picker.cat.tools' },
+/** "All effects": each built-in once, in category columns (the FET compressor lives inside Compressor). */
+const GROUPS: { label: TranslationKey; types: BuiltinKind[] }[] = [
+  { label: 'c.picker.cat.dyn', types: ['comp', 'gate', 'multiband', 'limit', 'master'] },
+  { label: 'c.picker.cat.tone', types: ['eq', 'filter', 'sat', 'patina'] },
+  { label: 'c.picker.cat.space', types: ['reverb', 'delay', 'half', 'warp', 'bloom'] },
+  { label: 'c.picker.cat.mod', types: ['chorus', 'phaser'] },
+  { label: 'c.picker.cat.vocal', types: ['tune', 'voice', 'deess', 'rider'] },
+  { label: 'c.picker.cat.repair', types: ['denoise'] },
+  { label: 'c.picker.cat.image', types: ['stereo', 'analyzer'] },
 ];
 
-/**
- * The section an entry is listed under in "All": the first effect category holding it (an effect
- * in two categories is listed once), then hosted plugins (VST3, LV2), then project tools.
- */
-const sectionOf = (e: { builtin?: BuiltinKind; plugin?: unknown; tool?: string }): string =>
-  e.tool ? 'tools' : e.plugin ? 'vst' : CATS.find(c => c.types?.includes(e.builtin!))?.id ?? 'vst';
+const SOUND_LABEL: Record<Exclude<Sound, 'other'>, TranslationKey> = {
+  vocal: 'c.picker.sound.vocal', drums: 'c.picker.sound.drums', bass: 'c.picker.sound.bass', piano: 'c.picker.sound.piano',
+  guitar: 'c.picker.sound.guitar', synth: 'c.picker.sound.synth', fx: 'c.picker.sound.fx', sample: 'c.picker.sound.sample',
+  bus: 'c.picker.sound.bus', master: 'c.picker.sound.master',
+};
+const soundLabel = (s: Sound) => (s === 'other' ? '' : tr(SOUND_LABEL[s]));
 
-/** An entry in the grid: a built-in effect or a scanned plugin (one that cannot run here says why in `desc`). */
-type Entry = { key: string; builtin?: BuiltinKind; plugin?: PluginInfo; tool?: 'notebook'; name: string; desc: string; presets: number };
+/** A row or tile: a built-in effect, a scanned plugin, a project tool, or (in search) one preset of a built-in. */
+type Entry = { key: string; builtin?: BuiltinKind; plugin?: PluginInfo; tool?: 'notebook'; name: string; desc: string; preset?: number; presetName?: string };
+/** What a list position holds: the entry, and under a suggestion, why it is there. */
+type Item = { e: Entry; why?: Why };
 
 // ---- per-user conveniences (best effort, never required)
-const LS_RECENT = 'wave.fxpicker.recent', LS_FAV = 'wave.fxpicker.fav';
-const load = (k: string): string[] => { try { const v = JSON.parse(localStorage.getItem(k) ?? '[]'); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : []; } catch { return []; } };
-const save = (k: string, v: string[]) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } };
-const [recent, setRecent] = createSignal<string[]>(load(LS_RECENT));
-const [favs, setFavs] = createSignal<string[]>(load(LS_FAV));
-const remember = (key: string) => { const r = [key, ...recent().filter(k => k !== key)].slice(0, 8); setRecent(r); save(LS_RECENT, r); };
-const toggleFav = (key: string) => { const f = favs().includes(key) ? favs().filter(k => k !== key) : [...favs(), key]; setFavs(f); save(LS_FAV, f); };
-
-// the plugin list is scanned once per session; "Rescan" in the Plugins category looks again
-// (new or updated plugins: a VST3 rescan opens only modules it has not seen)
-const scan = pluginScan;
-const runScan = (rescan: boolean) => void runPluginScan(rescan);
-const ensureScan = ensurePluginScan;
+const LS_USAGE = 'wave.fxpicker.usage', LS_PINS = 'wave.fxpicker.pins', LS_FAV = 'wave.fxpicker.fav', LS_RECENT = 'wave.fxpicker.recent';
+const loadJson = (k: string): unknown => { try { return JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { return null; } };
+const loadKeys = (k: string): string[] | null => { const v = loadJson(k); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : null; };
+const save = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } };
+/** Usage starts from the old "Recent" list, so suggestions are not blank after the update. */
+const firstUsage = (): Usage => {
+  const stored = loadJson(LS_USAGE);
+  if (stored) return parseUsage(stored);
+  const now = Date.now();
+  return (loadKeys(LS_RECENT) ?? []).reduceRight<Usage>((u, key) => recordUse(u, 'other', key, now), {});
+};
+const [usage, setUsage] = createSignal<Usage>(firstUsage());
+/** Pins start from the old Favourites. */
+const [pins, setPins] = createSignal<string[]>(loadKeys(LS_PINS) ?? loadKeys(LS_FAV) ?? []);
+const remember = (sound: Sound, key: string) => { const u = recordUse(usage(), sound, key, Date.now()); setUsage(u); save(LS_USAGE, u); };
+const togglePin = (key: string, name: string) => {
+  const on = pins().includes(key);
+  const p = on ? pins().filter(k => k !== key) : [...pins(), key];
+  setPins(p); save(LS_PINS, p);
+  say(tr(on ? 'c.picker.unpinned' : 'c.picker.pinned', { name }));
+};
 
 /** Project tools that open their own window instead of adding an effect. */
-const tools = (): Entry[] => [{ key: 'tool:notebook', tool: 'notebook', name: tr('c.picker.notebook'), desc: tr('c.picker.notebookDesc'), presets: 0 }];
+const tools = (): Entry[] => [{ key: 'tool:notebook', tool: 'notebook', name: tr('c.picker.notebook'), desc: tr('c.picker.notebookDesc') }];
 
-/** Recent/favourite key (VST3 keeps the key it had before LV2 support). */
-const pluginKey = (p: PluginInfo) => (p.format === 'lv2' ? 'lv2:' : 'vst:') + p.cid;
-/** "N presets": Polish has three forms, English two. */
-const presetsWord = (n: number) => lang() === 'pl' ? tr(n === 1 ? 'c.picker.preset1' : n < 5 ? 'c.picker.preset2' : 'c.picker.preset5') : tr(n === 1 ? 'c.picker.preset1' : 'c.picker.preset5');
+/** Usage/pin key of a plugin (VST3 keeps the key it had before LV2 support). */
+const pluginKey = (p: { format: string; cid: string }) => (p.format === 'lv2' ? 'lv2:' : 'vst:') + p.cid;
+/** Usage key of an effect on an insert ('fet' counts as the Compressor it is listed under). */
+const fxKey = (f: Fx) => (f.type === 'plugin' ? (f.plugin ? pluginKey(f.plugin) : 'plugin') : f.type === 'fet' ? 'comp' : f.type);
+
+/** A built-in's presets as the picker lists them: the Compressor also holds the FET (1176) ones. */
+const presetsOf = (t: BuiltinKind) => {
+  const one = (k: BuiltinKind) => presetList(S.catalog, k).map((p, i) => ({ name: tName(p.name), type: k, idx: i }));
+  return t === 'comp' ? [...one('comp'), ...one('fet').map(p => ({ ...p, name: 'FET · ' + p.name }))] : one(t);
+};
 
 /** Opens the picker for an insert, anchored at (x, y) — or centred when no point is given (F8). */
 export function openFxPicker(insId: Id, x?: number, y?: number) {
@@ -114,102 +110,117 @@ export function openFxPicker(insId: Id, x?: number, y?: number) {
 }
 
 export function FxPickerHost() {
-  return <Show when={U.fxPicker}>{p => <DialogBoundary name={tr('d.ui.pn.fxPicker')} close={() => setU('fxPicker', null)}><FxPicker insId={p().insId} x={p().x} y={p().y} /></DialogBoundary>}</Show>;
+  return <Show when={U.fxPicker}>{p => <DialogBoundary name={tr('d.ui.pn.fxPicker')} close={() => setU('fxPicker', null)}><FxPicker insId={p().insId} /></DialogBoundary>}</Show>;
 }
 
-const W = 900, H = 520;
+const W = 880, H = 560;
+/** Presets shown in search results at most (the effect's full list is in the preset column). */
+const MAX_PRESET_HITS = 8;
 
-function FxPicker(props: { insId: Id; x: number; y: number }) {
+function FxPicker(props: { insId: Id }) {
   const [q, setQ] = createSignal('');
-  const [cat, setCat] = createSignal('all');
   const [focus, setFocus] = createSignal(0);
-  const [presetFocus, setPresetFocus] = createSignal(-1); // -1: grid has the keyboard
-  let input!: HTMLInputElement, grid!: HTMLDivElement;
+  const [presetFocus, setPresetFocus] = createSignal(-1); // -1: the list has the keyboard
+  let input!: HTMLInputElement, list!: HTMLDivElement;
   const close = () => setU('fxPicker', null);
-  onMount(() => { ensureScan(); setTimeout(() => input?.focus(), 0); });
+  onMount(() => { ensurePluginScan(); setTimeout(() => input?.focus(), 0); });
 
-  const insName = () => { const m = S.project.inserts.find(i => i.id === props.insId); return m ? (m.id === 0 ? 'Master' : m.name) : ''; };
+  const ins = () => S.project.inserts.find(i => i.id === props.insId);
+  const insName = () => { const m = ins(); return m ? (m.id === 0 ? 'Master' : m.name) : ''; };
+  const sound = createMemo(() => insertSound(S.project, props.insId));
 
   const builtins = createMemo<Entry[]>(() => FX_ORDER.filter(t => t !== 'fet' && S.catalog?.types[t]).map(t => ({
     key: t, builtin: t, name: t === 'comp' ? tr('c.picker.compressor') : tName(S.catalog!.types[t]!.name), desc: DESC[t] ? tr(DESC[t]) : tr(FXMETA[t].tag),
-    presets: presetList(S.catalog, t).length + (t === 'comp' ? presetList(S.catalog, 'fet').length : 0),
   })));
-  const plugins = createMemo<Entry[]>(() => (scan()?.plugins ?? []).map(p => ({
-    key: pluginKey(p), plugin: p, name: p.name, presets: 0,
+  const plugins = createMemo<Entry[]>(() => (pluginScan()?.plugins ?? []).map(p => ({
+    key: pluginKey(p), plugin: p, name: p.name,
     desc: p.unsupported ? tr('c.picker.unsupported') : [p.vendor, p.category].filter(Boolean).join(' · '),
-  })));
+  })).sort((a, b) => a.name.localeCompare(b.name)));
+  const all = createMemo(() => [...builtins(), ...plugins(), ...tools()]);
+  const byKey = createMemo(() => new Map(all().map(e => [e.key, e] as const)));
   /** Why a plugin format is missing on this machine (LV2 without liblilv), shown above the plugin list. */
-  const unavailable = () => Object.values(scan()?.unavailable ?? {}).filter((s): s is string => !!s);
+  const unavailable = () => Object.values(pluginScan()?.unavailable ?? {}).filter((s): s is string => !!s);
 
-  const shown = createMemo(() => {
-    const s = q().trim().toLowerCase();
-    const c = CATS.find(x => x.id === cat())!;
-    const all = [...builtins(), ...plugins(), ...tools()];
-    let list: Entry[];
-    if (s) list = all; // search always covers everything; the active category is shown as a chip
-    else if (c.id === 'recent') list = recent().map(k => all.find(e => e.key === k)).filter((e): e is Entry => !!e);
-    else if (c.id === 'fav') list = favs().map(k => all.find(e => e.key === k)).filter((e): e is Entry => !!e);
-    else if (c.id === 'vst') list = plugins();
-    else if (c.id === 'tools') list = tools();
-    else if (c.types) list = builtins().filter(e => c.types!.includes(e.builtin!));
-    else list = CATS.flatMap(sc => all.filter(e => sectionOf(e) === sc.id)); // All: in sections, in the rail's order
-    if (!s) return list;
-    const words = fold(s).split(/\s+/);
-    // rank: name, then keywords/tag, then description; then the same with a typo ("kompresr"),
-    // always after every exact match (a word with a typo costs more than any exact one)
-    const score = (e: Entry) => {
-      const name = fold(e.name), kw = fold(e.builtin ? tr(FXMETA[e.builtin].tag) + ' ' + tr(KW[e.builtin]) : e.tool ? tr('c.picker.kwTool') : tr('c.picker.kwVst')), desc = fold(e.desc);
-      let sc = 0;
-      for (const w of words) {
-        if (name.startsWith(w)) sc += 0; else if (name.includes(w)) sc += 1; else if (kw.includes(w)) sc += 2; else if (desc.includes(w)) sc += 4;
-        else if (typoOf(w, name)) sc += 100; else if (typoOf(w, kw)) sc += 101; else return -1;
-      }
-      return sc;
-    };
-    return list.map(e => [e, score(e)] as const).filter(([, sc]) => sc >= 0).sort((a, b) => a[1] - b[1]).map(([e]) => e);
+  // ---- empty search: Suggested, All effects, Plugins
+  const suggested = createMemo<Item[]>(() => {
+    const avail = [...builtins().map(e => e.key), ...plugins().filter(e => !e.plugin!.unsupported).map(e => e.key)];
+    return suggest({ sound: sound(), chain: (ins()?.fx ?? []).map(fxKey), available: avail, usage: usage(), pins: pins(), now: Date.now() })
+      .map(s => ({ e: byKey().get(s.key)!, why: s.why })).filter(i => i.e);
   });
-  effect(() => { shown(); setFocus(0); setPresetFocus(-1); });
-  /** "All" without a search is drawn in sections, with a subtle divider (the section's name) before each. */
-  const sectioned = () => cat() === 'all' && !q().trim();
-  const sectionStart = (i: number) => sectioned() && (i === 0 || sectionOf(shown()[i]) !== sectionOf(shown()[i - 1]));
-  const cur = () => shown()[Math.min(focus(), shown().length - 1)];
-  // "Kompresor" covers both compressors: its preset list holds the clean ones and the FET (1176) ones
-  const curPresets = () => {
-    const e = cur(); if (!e?.builtin) return [];
-    const one = (t: BuiltinKind) => presetList(S.catalog, t).map((p, i) => ({ name: tName(p.name), type: t, idx: i }));
-    return e.builtin === 'comp' ? [...one('comp'), ...one('fet').map(p => ({ ...p, name: 'FET · ' + p.name }))] : one(e.builtin);
-  };
+  const groups = createMemo(() => [
+    ...GROUPS.map(g => ({ label: tr(g.label), items: g.types.map(t => byKey().get(t)).filter((e): e is Entry => !!e) })).filter(g => g.items.length),
+    { label: tr('c.picker.cat.tools'), items: tools() },
+  ]);
 
-  const add = (e: Entry | undefined, preset?: number) => {
+  // ---- search: one ranked list of effects, plugins and matching presets
+  const docs = createMemo(() => new Map<string, Prepared>(all().map(e => [e.key, prepare(
+    e.builtin ? { name: e.name, category: tr(FXMETA[e.builtin].tag), keywords: tr(KW[e.builtin]) + (e.builtin === 'comp' ? ' ' + tr(KW.fet) : ''), aliases: e.builtin === 'comp' ? [...FX_ALIASES.comp, ...FX_ALIASES.fet] : FX_ALIASES[e.builtin], desc: e.desc }
+      : e.plugin ? { name: e.name, vendor: e.plugin.vendor, category: e.plugin.category, keywords: tr('c.picker.kwVst') }
+        : { name: e.name, keywords: tr('c.picker.kwTool'), desc: e.desc },
+  )] as const)));
+  /** Each built-in's presets, built once per catalog and language (stable rows for the preset column). */
+  const presetCache = createMemo(() => new Map(builtins().map(e => [e.builtin!, presetsOf(e.builtin!)] as const)));
+  const presetDocs = createMemo(() => builtins().flatMap(e => presetCache().get(e.builtin!)!.map((p, i) => ({ e: { ...e, key: e.key + '#' + i, preset: i, presetName: p.name } as Entry, doc: prepare({ name: p.name }) }))));
+  const useOf = (key: string) => decayed(usage()['*']?.[key.split('#')[0]], Date.now());
+  const results = createMemo<Entry[]>(() => {
+    const s = q().trim();
+    if (!s) return [];
+    const hits: [Entry, number][] = [];
+    for (const e of all()) { const sc = matchScore(s, docs().get(e.key)!); if (sc >= 0) hits.push([e, sc]); }
+    // presets by their own name only, never by a typo (there are hundreds); after an effect that matches as well
+    const ph: [Entry, number][] = [];
+    for (const p of presetDocs()) { const sc = matchScore(s, p.doc); if (sc >= 0 && sc < 3000) ph.push([p.e, sc + 0.5]); }
+    ph.sort((a, b) => a[1] - b[1]);
+    hits.push(...ph.slice(0, MAX_PRESET_HITS));
+    return hits.sort((a, b) => a[1] - b[1] || useOf(b[0].key) - useOf(a[0].key) || Number(!!a[0].plugin) - Number(!!b[0].plugin) || a[0].name.localeCompare(b[0].name))
+      .map(([e]) => e);
+  });
+
+  /** Every focusable position, in reading order. */
+  const items = createMemo<Item[]>(() => q().trim() ? results().map(e => ({ e })) : [...suggested(), ...groups().flatMap(g => g.items.map(e => ({ e }))), ...plugins().map(e => ({ e }))]);
+  const base = { groups: () => suggested().length, plugins: () => suggested().length + groups().reduce((n, g) => n + g.items.length, 0) };
+  effect(() => { q(); setFocus(0); setPresetFocus(-1); });
+  const cur = () => items()[Math.min(focus(), items().length - 1)]?.e;
+  const curPresets = () => { const e = cur(); return e?.builtin ? presetCache().get(e.builtin) ?? [] : []; };
+
+  const add = (e: Entry | undefined, preset?: number, to = props.insId) => {
     if (!e) return;
-    if (e.tool === 'notebook') { openNotebook(); remember(e.key); close(); return; }
-    if (e.builtin) { const p = preset != null ? curPresets()[preset] : undefined; A.addFx(props.insId, p?.type ?? e.builtin, p?.idx); }
-    else if (e.plugin) { if (!A.addPlugin(props.insId, e.plugin)) return; say(tr('c.picker.added', { name: e.plugin.name })); }
-    remember(e.key);
+    if (e.tool === 'notebook') { openNotebook(); close(); return; }
+    if (e.builtin) { const p = preset != null ? presetCache().get(e.builtin)?.[preset] : undefined; A.addFx(to, p?.type ?? e.builtin, p?.idx); }
+    else if (e.plugin) { if (!A.addPlugin(to, e.plugin)) return; }
+    remember(insertSound(S.project, to), e.builtin ?? e.key);
     close();
   };
+  const addItem = (i: number) => { const e = items()[i]?.e; add(e, e?.preset); };
 
-  // arrow keys follow the tiles on screen (rows end early before a section divider)
-  const tileRect = (i: number) => grid?.querySelector(`[data-i="${i}"]`)?.getBoundingClientRect();
-  /** The tile in the row below (dir 1) or above (-1) nearest the current one horizontally; itself when there is none. */
-  const vertical = (dir: 1 | -1) => {
-    const r = tileRect(focus()); if (!r) return focus();
-    let best = focus(), bestRow = Infinity, bestDx = Infinity;
-    shown().forEach((_, i) => {
-      const t = tileRect(i); if (!t) return;
-      const dy = (t.top - r.top) * dir; if (dy < 4) return;
-      const dx = Math.abs(t.left - r.left);
-      if (dy < bestRow - 4 || (Math.abs(dy - bestRow) <= 4 && dx < bestDx)) { best = i; bestRow = dy; bestDx = dx; }
-    });
+  // ---- keyboard: arrows move by what is on screen (tiles, columns, rows)
+  const rect = (i: number) => list?.querySelector(`[data-i="${i}"]`)?.getBoundingClientRect();
+  const step = (dx: number, dy: number) => {
+    const r = rect(focus()); if (!r) return focus();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let best = focus(), bestD = Infinity;
+    for (let i = 0; i < items().length; i++) {
+      if (i === focus()) continue;
+      const t = rect(i); if (!t) continue;
+      const tx = t.left + t.width / 2, ty = t.top + t.height / 2;
+      const along = dx ? (tx - cx) * dx : (ty - cy) * dy;
+      if (along < 4) continue;
+      const d = along + 3 * (dx ? Math.abs(ty - cy) : Math.abs(tx - cx));
+      if (d < bestD) { bestD = d; best = i; }
+    }
     return best;
   };
-  /** The current tile is the last one in its row. */
-  const rowEnd = () => { const a = tileRect(focus()), b = tileRect(focus() + 1); return !a || !b || Math.abs(b.top - a.top) > 4; };
-  const keep = (i: number) => { setFocus(i); queueMicrotask(() => grid?.querySelector(`[data-i="${i}"]`)?.scrollIntoView({ block: 'nearest' })); };
+  const keep = (i: number) => { setFocus(i); queueMicrotask(() => list?.querySelector(`[data-i="${i}"]`)?.scrollIntoView({ block: 'nearest' })); };
   const onKey = (e: KeyboardEvent) => {
     e.stopPropagation();
-    const n = shown().length;
-    if (e.key === 'Escape') { e.preventDefault(); if (presetFocus() >= 0) return setPresetFocus(-1); return close(); }
+    const n = items().length;
+    if (e.key === 'Escape') { e.preventDefault(); if (presetFocus() >= 0) return setPresetFocus(-1); if (q()) return setQ(''); return close(); }
+    // Alt+1…6: add a suggestion without moving to it
+    if (e.altKey && /^Digit[1-9]$/.test(e.code) && !q().trim()) {
+      const i = Number(e.code.slice(5)) - 1;
+      if (i < suggested().length) { e.preventDefault(); addItem(i); }
+      return;
+    }
     if (presetFocus() >= 0) {
       const np = curPresets().length;
       if (e.key === 'ArrowDown') { e.preventDefault(); setPresetFocus(Math.min(np - 1, presetFocus() + 1)); }
@@ -220,30 +231,32 @@ function FxPicker(props: { insId: Id; x: number; y: number }) {
     }
     if (!n) return;
     if (e.key === 'ArrowRight') {
-      // at the end of a row, → steps into the preset column
-      if (rowEnd() && curPresets().length) { e.preventDefault(); return setPresetFocus(0); }
-      if (input.selectionStart === input.value.length) { e.preventDefault(); keep(Math.min(n - 1, focus() + 1)); }
+      if (q() && input.selectionStart !== input.value.length) return; // moving the caret in the search text
+      e.preventDefault();
+      const next = step(1, 0);
+      // nothing further right: step into the preset column
+      if (next === focus() && curPresets().length) return setPresetFocus(Math.max(0, cur()?.preset ?? 0));
+      keep(next);
     } else if (e.key === 'ArrowLeft') {
-      if (input.selectionStart === 0 || !q()) { e.preventDefault(); keep(Math.max(0, focus() - 1)); }
-    } else if (e.key === 'ArrowDown') { e.preventDefault(); keep(vertical(1)); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); keep(vertical(-1)); }
+      if (q() && input.selectionStart !== 0) return;
+      e.preventDefault(); keep(step(-1, 0));
+    } else if (e.key === 'ArrowDown') { e.preventDefault(); keep(step(0, 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); keep(step(0, -1)); }
     else if (e.key === 'Enter') {
       e.preventDefault();
-      if (e.shiftKey && curPresets().length) setPresetFocus(0); else add(cur());
-    } else if (e.key === 'Tab') {
-      e.preventDefault();
-      const i = CATS.findIndex(c => c.id === cat()); setCat(CATS[(i + (e.shiftKey ? CATS.length - 1 : 1)) % CATS.length].id); setQ('');
-    }
+      if (e.shiftKey && curPresets().length) setPresetFocus(Math.max(0, cur()?.preset ?? 0)); else addItem(focus());
+    } else if (e.key === 'Tab') e.preventDefault(); // focus stays in the search field
   };
 
-  // drag a tile onto a mixer strip / effect rack
+  // ---- drag a row onto a mixer strip / the effect rack
   const [drag, setDrag] = createSignal<{ e: Entry; x: number; y: number; over: Id | null } | null>(null);
   const insAt = (x: number, y: number): Id | null => {
     const el = document.elementFromPoint(x, y)?.closest('[data-ins]') as HTMLElement | null;
     return el ? Number(el.dataset.ins) : null;
   };
-  const tileDown = (ev: PointerEvent, e: Entry, i: number) => {
+  const down = (ev: PointerEvent, i: number) => {
     if (ev.button !== 0) return;
+    const e = items()[i].e;
     setFocus(i); setPresetFocus(-1);
     const x0 = ev.clientX, y0 = ev.clientY;
     let dragging = false;
@@ -257,25 +270,45 @@ function FxPicker(props: { insId: Id; x: number; y: number }) {
       // find the drop target while the picker is still click-through, then end the drag
       const target = dragging ? insAt(u.clientX, u.clientY) : null;
       setDrag(null);
-      if (!dragging) return add(e);
-      if (e.tool) return;
-      if (target != null) {
-        if (e.builtin) A.addFx(target, e.builtin); else if (e.plugin && !A.addPlugin(target, e.plugin)) return;
-        remember(e.key); close();
-      }
+      if (!dragging) return add(e, e.preset);
+      if (e.tool || target == null) return;
+      add(e, e.preset, target);
     };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   };
   onCleanup(() => setDrag(null));
+  const pin = (ev: MouseEvent, e: Entry) => { ev.preventDefault(); if (!e.tool) togglePin(e.key.split('#')[0], e.name); };
 
-  // centred over the app, like the command palette: wherever it was opened from (a slot, a strip,
-  // the master), it is in the same place and never cut by a window edge
+  // centred over the app, like the command palette: wherever it was opened from it is in the same
+  // place and never cut by a window edge
   const pos = () => {
     const vw = window.innerWidth, vh = window.innerHeight, m = 12;
     const w = Math.min(W, vw - 2 * m), h = Math.min(H, vh - 2 * m);
     return { left: (vw - w) / 2, top: Math.max(m, (vh - h) / 2.4), w, h };
   };
-  const activeCat = () => CATS.find(c => c.id === cat())!;
+
+  const whyText = (w: Why | undefined) => {
+    if (!w) return '';
+    const s = soundLabel(sound());
+    switch (w.kind) {
+      case 'pinned': return tr('c.picker.why.pinned');
+      case 'sound': return tr('c.picker.why.sound', { n: w.n, sound: s });
+      case 'often': return tr('c.picker.why.often', { n: w.n });
+      case 'after': return tr('c.picker.why.after', { fx: byKey().get(w.key)?.name ?? '' });
+      case 'common': return s ? tr('c.picker.why.common', { sound: s }) : tr('c.picker.why.start');
+    }
+  };
+  const tip = (e: Entry) => e.plugin?.unsupported ? tr('c.picker.unsupportedTip', { why: e.plugin.unsupported })
+    : (e.desc ? e.desc + '\n' : '') + (e.tool ? tr('c.picker.tipOpen') : tr('c.picker.tipAdd'));
+  /** The props every focusable row and tile shares. */
+  const row = (i: number, e: Entry) => ({
+    'data-i': i,
+    title: tip(e),
+    onPointerDown: (ev: PointerEvent) => down(ev, i),
+    onPointerEnter: () => presetFocus() < 0 && setFocus(i),
+    onContextMenu: (ev: MouseEvent) => pin(ev, e),
+  });
+  const isPinned = (e: Entry) => pins().includes(e.key);
 
   return (
     <div class="fxpick-veil" style={{ 'pointer-events': drag() ? 'none' : 'auto' }} onPointerDown={close}>
@@ -284,59 +317,94 @@ function FxPicker(props: { insId: Id; x: number; y: number }) {
         <div class="fxp-hd">
           <span class="fxp-search">
             <Icon d="M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15z M21 21l-5.2-5.2" size={14} />
-            <input ref={input} data-autofocus placeholder={tr('c.picker.search')} value={q()} onInput={e => setQ(e.currentTarget.value)} onKeyDown={onKey} spellcheck="false" />
+            <input ref={input} data-autofocus placeholder={tr('c.picker.search')} value={q()} onInput={e => setQ(e.currentTarget.value)} onKeyDown={onKey} spellcheck="false" aria-label={tr('c.picker.search')} />
             <Show when={q()}><button class="fxp-clear" title={tr('c.picker.clear')} onClick={() => { setQ(''); input.focus(); }}>×</button></Show>
           </span>
           <span class="fxp-dest">{tr('c.picker.to')} <b>{insName()}</b></span>
           <button class="fxp-x" onClick={close} title={tr('c.fx.close')}>×</button>
         </div>
         <div class="fxp-body">
-          <nav class="fxp-rail">
-            <For each={CATS}>
-              {(c, i) => (
-                <>
-                  <Show when={i() === 3 || i() === 8 || i() === 9}><div class="fxp-sep" /></Show>
-                  <button class={{ on: cat() === c.id && !q() }} onClick={() => { setCat(c.id); setQ(''); input.focus(); }}>
-                    <span>{tr(c.label)}</span>
-                    <span class="n">{c.id === 'recent' ? recent().length || '' : c.id === 'fav' ? favs().length || '' : c.id === 'vst' ? (scan() ? plugins().length : '…') : c.id === 'tools' ? tools().length : c.types ? c.types.length : builtins().length + plugins().length + tools().length}</span>
-                  </button>
-                </>
-              )}
-            </For>
-          </nav>
-          <div class="fxp-main">
-            <div class="fxp-title">
-              <Show when={q()} fallback={<span>{tr(activeCat().label)}</span>}>
-                <span>{tr('c.picker.results', { q: q() })}</span><span class="fxp-chip">{shown().length}</span>
-              </Show>
-            </div>
-            <div class="fxp-grid" ref={grid}>
-              <Show when={cat() === 'vst' && !q()}>
-                <div class="row" style={{ 'grid-column': '1 / -1', gap: '8px', 'align-items': 'flex-start' }}>
-                  <div style={{ flex: 1, 'min-width': 0 }}>
-                    <For each={unavailable()}>{s => <div class="fxp-note" title={s}>{s}</div>}</For>
+          <div class="fxp-main" ref={list}>
+            <Show when={q().trim()} fallback={
+              <>
+                <Show when={suggested().length}>
+                  <div class="fxp-h">{tr('c.picker.suggested')}<Show when={soundLabel(sound())}><span> · {soundLabel(sound())}</span></Show></div>
+                  <div class="fxp-sug">
+                    <For each={suggested()}>
+                      {(it, i) => (
+                        <div class={['fxp-s', { focus: focus() === i() && presetFocus() < 0 }]} {...row(i(), it.e)}>
+                          <Show when={i() < 9}><span class="fxp-k">{i() + 1}</span></Show>
+                          <EntryIcon e={it.e} size={34} />
+                          <span class="fxp-sn ell">{it.e.name}</span>
+                          <span class={['fxp-why ell', { pin: it.why?.kind === 'pinned' }]}>{whyText(it.why)}</span>
+                        </div>
+                      )}
+                    </For>
                   </div>
-                  <button class="smallbtn" style={{ height: '24px', flex: 'none' }} disabled={!scan()} title={tr('d.set.rescan.tip')} onClick={() => runScan(true)}>{tr('d.set.rescan')}</button>
+                </Show>
+                <div class="fxp-h">{tr('c.picker.allFx')}</div>
+                <div class="fxp-cols">
+                  <For each={groups()}>
+                    {(g, gi) => (
+                      <div class="fxp-grp">
+                        <div class="fxp-gn">{g.label}</div>
+                        <For each={g.items}>
+                          {(e, j) => {
+                            const i = () => base.groups() + groups().slice(0, gi()).reduce((n, x) => n + x.items.length, 0) + j();
+                            return (
+                              <div class={['fxp-li', { focus: focus() === i() && presetFocus() < 0 }]} {...row(i(), e)}>
+                                <EntryIcon e={e} size={18} /><span class="ell">{e.name}</span>
+                                <Show when={isPinned(e)}><PinMark /></Show>
+                              </div>
+                            );
+                          }}
+                        </For>
+                      </div>
+                    )}
+                  </For>
                 </div>
-              </Show>
-              <For each={shown()} fallback={<div class="fxp-empty">{cat() === 'fav' && !q() ? tr('c.picker.emptyFav') : cat() === 'recent' && !q() ? tr('c.picker.emptyRecent') : cat() === 'vst' && !scan() ? tr('c.picker.scanning') : tr('c.picker.noMatch')}</div>}>
-                {(e, i) => (<>
-                  <Show when={sectionStart(i())}><div class="fxp-sect">{tr(CATS.find(c => c.id === sectionOf(e))!.label)}</div></Show>
-                  <div class={['fxp-tile', { focus: i() === focus() && presetFocus() < 0, cur: i() === focus() }]} data-i={i()} style={e.plugin?.unsupported ? { opacity: 0.55 } : undefined}
-                    onPointerDown={ev => tileDown(ev, e, i())} onPointerEnter={() => presetFocus() < 0 && setFocus(i())}
-                    title={e.plugin ? (e.plugin.unsupported ? tr('c.picker.unsupportedTip', { why: e.plugin.unsupported }) : e.plugin.path || e.plugin.cid) : e.tool ? tr('c.picker.tipOpen') : tr('c.picker.tipAdd')}>
-                    <EntryIcon e={e} size={40} />
-                    <div class="fxp-txt">
-                      <div class="fxp-name"><span class="ell">{e.name}</span>{e.plugin && <span class="fxp-badge">{PLUGIN_FORMAT_LABEL[e.plugin.format]}</span>}</div>
-                      <div class="fxp-desc">{e.desc}</div>
-                      <Show when={e.presets}><div class="fxp-meta">{e.presets} {presetsWord(e.presets)}</div></Show>
+                <div class="fxp-h">
+                  {tr('c.picker.cat.vst')}<Show when={pluginScan()}><span> · {plugins().length}</span></Show>
+                  <span class="grow" />
+                  <button class="fxp-link" disabled={!pluginScan()} title={tr('d.set.rescan.tip')} onClick={() => void runPluginScan(true)}>{tr('d.set.rescan')}</button>
+                </div>
+                <For each={unavailable()}>{s => <div class="fxp-note" title={s}>{s}</div>}</For>
+                <Show when={pluginScan()} fallback={<div class="fxp-note">{tr('c.picker.scanning')}</div>}>
+                  <Show when={plugins().length} fallback={<div class="fxp-note">{tr('c.picker.noPlugins')}</div>}>
+                    <div class="fxp-plugs">
+                      <For each={plugins()}>
+                        {(e, j) => (
+                          <div class={['fxp-li', { focus: focus() === base.plugins() + j() && presetFocus() < 0, off: !!e.plugin?.unsupported }]} {...row(base.plugins() + j(), e)}>
+                            <EntryIcon e={e} size={18} /><span class="ell">{e.name}</span>
+                            <Show when={isPinned(e)}><PinMark /></Show>
+                            <span class="fxp-ctx ell">{e.plugin!.vendor}</span>
+                          </div>
+                        )}
+                      </For>
                     </div>
-                    <button class={['fxp-star', { on: favs().includes(e.key) }]} title={favs().includes(e.key) ? tr('c.picker.favRemove') : tr('c.picker.favAdd')}
-                      onPointerDown={ev => { ev.stopPropagation(); }} onClick={ev => { ev.stopPropagation(); toggleFav(e.key); }}>{favs().includes(e.key) ? '★' : '☆'}</button>
+                  </Show>
+                </Show>
+              </>
+            }>
+              <For each={results()} fallback={<div class="fxp-empty">{tr('c.picker.noMatch')}</div>}>
+                {(e, i) => (
+                  <div class={['fxp-row', { focus: focus() === i() && presetFocus() < 0, off: !!e.plugin?.unsupported }]} {...row(i(), e)}>
+                    <EntryIcon e={e} size={22} />
+                    <Show when={e.presetName != null} fallback={<span class="fxp-rn ell">{e.name}</span>}>
+                      <span class="fxp-rn ell"><span class="fxp-of">{e.name} ›</span> {e.presetName}</span>
+                    </Show>
+                    <span class="fxp-ctx ell">{e.presetName != null ? tr('c.picker.preset')
+                      : e.plugin ? [e.plugin.vendor, PLUGIN_FORMAT_LABEL[e.plugin.format]].filter(Boolean).join(' · ')
+                        : e.builtin ? tr(FXMETA[e.builtin].tag) : ''}</span>
+                    <Show when={isPinned(e)}><PinMark /></Show>
+                    <span class="grow" />
+                    <Show when={e.presetName == null && (usage()['*']?.[e.builtin ?? e.key]?.n ?? 0) >= 2}>
+                      <span class="fxp-ctx">{tr('c.picker.why.often', { n: usage()['*']![e.builtin ?? e.key].n })}</span>
+                    </Show>
                   </div>
-                </>)}
+                )}
               </For>
-            </div>
+            </Show>
           </div>
           <aside class="fxp-presets">
             <Show when={cur()} fallback={<div class="fxp-empty">—</div>}>
@@ -347,11 +415,11 @@ function FxPicker(props: { insId: Id; x: number; y: number }) {
                     <span class="ell">{e().name}</span>
                   </div>
                   <Show when={e().plugin}>{pl => <PluginThumb plugin={pl()} />}</Show>
-                  <Show when={curPresets().length} fallback={<div class="fxp-note">{e().plugin?.unsupported ? tr('c.picker.unsupportedTip', { why: e().plugin!.unsupported! }) : e().plugin ? tr('c.picker.pluginPresets') : tr('c.picker.noPresets')}</div>}>
+                  <Show when={curPresets().length} fallback={<div class="fxp-note">{e().plugin?.unsupported ? tr('c.picker.unsupportedTip', { why: e().plugin!.unsupported! }) : e().plugin ? tr('c.picker.pluginPresets') : e().tool ? e().desc : tr('c.picker.noPresets')}</div>}>
                     <div class="fxp-plabel">{tr('c.picker.addWithPreset')}</div>
                     <For each={curPresets()}>
                       {(p, pi) => (
-                        <button class={['fxp-pi', { focus: presetFocus() === pi() }]} onClick={() => add(e(), pi())} onPointerEnter={() => setPresetFocus(pi())} onPointerLeave={() => setPresetFocus(-1)}>
+                        <button class={['fxp-pi', { focus: presetFocus() === pi(), hit: presetFocus() < 0 && e().preset === pi() }]} onClick={() => add(e(), pi())} onPointerEnter={() => setPresetFocus(pi())} onPointerLeave={() => setPresetFocus(-1)}>
                           <span class="ell">{p.name}</span>{pi() === 0 && <span class="fxp-def">{tr('c.picker.default')}</span>}
                         </button>
                       )}
@@ -363,21 +431,27 @@ function FxPicker(props: { insId: Id; x: number; y: number }) {
           </aside>
         </div>
         <div class="fxp-ft">
-          <span><kbd>↑↓←→</kbd> {tr('c.picker.kSelect')}</span><span><kbd>Enter</kbd> {tr('c.picker.kAdd')}</span><span><kbd>⇧ Enter</kbd> / <kbd>→</kbd> {tr('c.picker.kPresets')}</span><span><kbd>Tab</kbd> {tr('c.picker.kCategory')}</span><span><kbd>Esc</kbd> {tr('c.picker.kClose')}</span>
-          <span class="grow" /><span>{tr('c.picker.dragHint')}</span>
+          <Show when={!q().trim() && suggested().length}><span><kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>{Math.min(9, suggested().length)}</kbd> {tr('c.picker.kSuggest')}</span></Show>
+          <span><kbd>↑↓←→</kbd> {tr('c.picker.kSelect')}</span><span><kbd>Enter</kbd> {tr('c.picker.kAdd')}</span><span><kbd>→</kbd> {tr('c.picker.kPresets')}</span>
+          <span class="grow" /><span>{tr('c.picker.kPin')}</span>
         </div>
       </div>
       <Show when={drag()}>
         {d => (
           <div class="fxp-ghost" style={{ left: d().x + 12 + 'px', top: d().y + 8 + 'px' }}>
             <EntryIcon e={d().e} size={20} />
-            <span>{d().e.name}</span>
+            <span>{d().e.presetName != null ? d().e.name + ' › ' + d().e.presetName : d().e.name}</span>
             <span class="to">{d().over != null ? '→ ' + (d().over === 0 ? 'Master' : S.project.inserts.find(i => i.id === d().over)?.name ?? '') : tr('c.picker.dropHere')}</span>
           </div>
         )}
       </Show>
     </div>
   );
+}
+
+/** Marks an effect pinned to Suggested. */
+function PinMark() {
+  return <span class="fxp-pin" title={tr('c.picker.why.pinned')}><Icon d="M9 4h6l-1 5 3 3v2H7v-2l3-3z M12 14v6" size={11} /></span>;
 }
 
 /** A picker entry's icon: a built-in effect's artwork, a plugin's outline, the Notebook's tile. */
