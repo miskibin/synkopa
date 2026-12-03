@@ -111,6 +111,8 @@ test('Piano roll: draw, move, transpose and delete a note, with undo', async ({ 
   await pollEngine(app, s => s.project.patterns.find(p => p.id === pat)!.notes.filter(n => n.ch === ch).length).toBe(before.length + 1);
   const drawn = (await notesOf(app, pat, ch)).find(n => !before.some(same(n)))!;
   expect(drawn.len).toBeGreaterThan(0);
+  // the pencil's own pick is no selection: FL's stretch handle shows only for notes the user selects
+  await expect(roll.locator('.stretchh')).toBeHidden();
 
   // drag right: later, same key
   await drag(app, { x: xAtStep(drawn.step), y: p0.y }, { x: xAtStep(drawn.step + 3), y: p0.y });

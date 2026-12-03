@@ -99,7 +99,7 @@ const noteToolDown = (ctx: RollCtx, e: RollPtr, i: number, paint: boolean, lenDr
     ctx.setLastLen(n.len, !!n.trig);
     ctx.setLastVel(n.v ?? 1);
     const idx = dragIdx(ctx, i, false);
-    if (!ctx.sel().has(i)) ctx.setSel(new Set([i]));
+    if (!ctx.sel().has(i)) ctx.setSel(new Set([i]), true);
     if (ctx.edgeHit(i, e.p.x)) return moveDrag(ctx, e, idx, 'resize');
     ctx.hold(keyOf(n, ctx.ch()), n.v ?? 1);
     return moveDrag(ctx, e, idx, 'move');
@@ -123,7 +123,7 @@ const noteToolDown = (ctx: RollCtx, e: RollPtr, i: number, paint: boolean, lenDr
   const g = ctx.gest(paint ? t('b.pe.gestPaint') : t('b.pe.gestNew'));
   g.update([ctx.notesOp(notes)]);
   grewSay(ctx, lenBefore);
-  ctx.setSel(new Set([notes.length - 1]));
+  ctx.setSel(new Set([notes.length - 1]), true);
   // heard at the velocity it is written with, for as long as the button is held
   if (paint) ctx.audition(e.p.key, ctx.lastVel()); else ctx.hold(e.p.key, ctx.lastVel());
   if (lenDraw) return lenFollowDrag(ctx, e, g, notes.length - 1, notes);

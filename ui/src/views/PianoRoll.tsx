@@ -5,7 +5,7 @@ import { editMark } from '../ui/editMotion';
 // switch to its channel. Drawing past the end makes the pattern longer (its length follows the
 // notes). Every edit is an op and one undo step.
 import { createMemo, For, Show, untrack } from 'solid-js';
-import { createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
+import { batch, createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
 import { be } from '../api/backend';
 import type { Id, Note } from '../api/types';
 import { prefs } from '../state/prefs';
@@ -151,12 +151,16 @@ function Roll(props: { z: number; docked?: boolean }) {
   };
   const data = useDataVersion(patternDataVersion);
   const layer = new Layer();
-  const [sel, setSel] = createSignal<Set<number>>(new Set(), { equals: (before, after) => {
+  const [sel, setSelRaw] = createSignal<Set<number>>(new Set(), { equals: (before, after) => {
     if (before.size !== after.size) return false;
     const next = after.values();
     for (const i of before) if (i !== next.next().value) return false;
     return true;
   } });
+  // the draw tool's own selection (the note just drawn or grabbed with the pencil) is not a selection the user
+  // made, so FL's stretch handle stays hidden for it
+  const [drawnSel, setDrawnSel] = createSignal(false);
+  const setSel = (s: Set<number>, drawn = false) => batch(() => { setDrawnSel(drawn && s.size > 0); setSelRaw(s); });
   const [hoverKey, setHoverKey] = createSignal<number | null>(null);
   const [marq, setMarq] = createSignal<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   /** The chord name under the pointer (status bar): every note of the channel at the hovered note's step. */
@@ -645,7 +649,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   }, { equals: (a, b) => a?.from === b?.from && a?.to === b?.to && a?.lo === b?.lo && a?.hi === b?.hi });
   /** Where the handle's centre sits in the grid area (px), or null when the selection's end is out of view. Vertically it stays inside the view. */
   const stretchAt = () => {
-    const sp = stretchSpan(); if (!sp) return null;
+    const sp = stretchSpan(); if (!sp || drawnSel()) return null;
     const G = geo(), x = rollX(G, sp.to) + STRETCH_GAP;
     if (x < KW + 8 || x > size().w - 8) return null;
     const y = (rollY(G, sp.hi) + rollY(G, sp.lo) + G.rowH) / 2;
