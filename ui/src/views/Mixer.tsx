@@ -1,4 +1,6 @@
+import { editMark } from '../ui/editMotion';
 import { AudibilityLight } from '../ui/AudibilityLight';
+import { motionOK } from '../ui/reorderMotion';
 import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { PLUGIN_FORMAT_LABEL, unsafeReason, VOL_UNITY, type Fx, type Id, type Insert, type Op } from '../api/types';
@@ -454,6 +456,12 @@ const fxDropEnd = () => { if (fxTarget) delete fxTarget.dataset.fxDrop; fxTarget
 const fxGhost = (x: number, y: number, m: Insert | null, copy: boolean, color: string) =>
   setU('ghost', m ? { x: x + 12, y: y + 8, name: tr(copy ? 'c.mix.dropCopy' : 'c.mix.dropMove', { name: insName(m) }), color } : null);
 
+async function dropFx(ids: Id[], target: Id, copy: boolean) {
+  if (!await A.moveFxTo(ids, target, copy)) return;
+  const header = document.querySelector<HTMLElement>(`.strip[data-ins="${target}"] .nmrow`);
+  if (header) editMark(header, 2, header.clientHeight - 2, Math.max(1, header.clientWidth - 4), 2);
+}
+
 function FxSlot(props: { f: Fx; n: number; insId: Id }) {
   const f = () => props.f;
   const info = () => presetInfo(S.catalog, f(), S.project.bpm);
@@ -464,7 +472,12 @@ function FxSlot(props: { f: Fx; n: number; insId: Id }) {
   const down = (e: PointerEvent) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button,.miniknob')) return;
     e.preventDefault();
-    const sy = e.clientY, rowH = 34, ins0 = S.project.inserts.find(m => m.id === props.insId)!;
+    const slot = e.currentTarget as HTMLElement, list = slot.parentElement!;
+    const next = slot.nextElementSibling as HTMLElement | null;
+    const rowH = next ? next.offsetTop - slot.offsetTop || 34 : 34;
+    const animate = motionOK();
+    const heldRow = () => list.querySelector<HTMLElement>(`[data-motion-fx="${fxId}"]`);
+    const sy = e.clientY, ins0 = S.project.inserts.find(m => m.id === props.insId)!;
     const i0 = ins0.fx.findIndex(x => x.id === f().id), fxId = f().id;
     let g: Gesture | null = null;
     setU('fxSel', fxId);
@@ -477,20 +490,41 @@ function FxSlot(props: { f: Fx; n: number; insId: Id }) {
       copy = ev.ctrlKey || ev.metaKey;
       onto = fxDropAt(ev.clientX, ev.clientY, props.insId);
       fxGhost(ev.clientX, ev.clientY, onto, copy, color);
-      if (onto) return;
+      const held = animate ? heldRow() : null;
+      if (onto) { held?.style.removeProperty('translate'); return; }
       const ins = S.project.inserts.find(m => m.id === props.insId); if (!ins) return;
       const cur = ins.fx.findIndex(x => x.id === fxId), to = clamp(i0 + Math.round(dy / rowH), 0, ins.fx.length - 1);
-      if (cur >= 0 && to !== cur) { g ??= new Gesture(tr('c.mix.fxOrder')); g.update([{ op: 'moveFx', fxId, to }]); }
+      if (cur >= 0 && to !== cur) {
+        const offsets = new Map<string, number>();
+        if (animate) for (const row of list.querySelectorAll<HTMLElement>('[data-motion-fx]')) {
+          offsets.set(row.dataset.motionFx!, row.getBoundingClientRect().top);
+        }
+        g ??= new Gesture(tr('c.mix.fxOrder')); g.update([{ op: 'moveFx', fxId, to }]);
+        if (offsets.size) queueMicrotask(() => {
+          for (const row of list.querySelectorAll<HTMLElement>('[data-motion-fx]')) {
+            const start = offsets.get(row.dataset.motionFx!);
+            if (start == null || row.dataset.motionFx === String(fxId)) continue;
+            for (const animation of row.getAnimations()) if (animation.id === 'fx-order') animation.cancel();
+            const dy = start - row.getBoundingClientRect().top;
+            if (dy) row.animate([{ translate: '0 ' + dy + 'px' }, { translate: '0 0' }], { id: 'fx-order', duration: 100, easing: 'ease-out' });
+          }
+        });
+      }
+      if (animate) {
+        const node = heldRow();
+        if (node) node.style.translate = '0 ' + (dy - (to - i0) * rowH) + 'px';
+      }
     }, ev => {
+      heldRow()?.style.removeProperty('translate');
       fxDropEnd();
       if (!moved) return A.openPlug(fxId);
       dragCursor(null); setU('fxDrag', null);
       if (g) { g.end(); if (!onto) say(tr('c.mix.fxOrderDone')); }
-      if (onto && ev.type === 'pointerup') void A.moveFxTo([fxId], onto.id, copy);
+      if (onto && ev.type === 'pointerup') void dropFx([fxId], onto.id, copy);
     });
   };
   return (
-    <div class={['slot', { on: U.fxSel === f().id, drag: U.fxDrag === f().id }]} onPointerDown={down} title={tr('c.mix.slotTip')}>
+    <div data-motion-fx={f().id} class={['slot', { on: U.fxSel === f().id, drag: U.fxDrag === f().id }]} onPointerDown={down} title={tr('c.mix.slotTip')}>
       {/* the row drags by its grip (and anywhere else on it): the order is the signal path */}
       <span class="grip" aria-hidden="true"><svg width="8" height="14" viewBox="0 0 8 14"><g fill="currentColor"><circle cx="2" cy="2" r="1.2" /><circle cx="6" cy="2" r="1.2" /><circle cx="2" cy="7" r="1.2" /><circle cx="6" cy="7" r="1.2" /><circle cx="2" cy="12" r="1.2" /><circle cx="6" cy="12" r="1.2" /></g></svg></span>
       <DeviceIcon d={fxDevice(f())} size={22} dim={f().bypass} />
@@ -888,7 +922,7 @@ function chainDown(e: PointerEvent, ins: Insert) {
     fxGhost(ev.clientX, ev.clientY, onto, copy, ins.color);
   }, ev => {
     fxDropEnd();
-    if (moved && onto && ev.type === 'pointerup') void A.moveFxTo(ids, onto.id, copy);
+    if (moved && onto && ev.type === 'pointerup') void dropFx(ids, onto.id, copy);
   }, 'grabbing');
 }
 

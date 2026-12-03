@@ -92,6 +92,7 @@ export interface RollCtx {
   setMarq(m: Box | null): void;
   setZoomBox(b: Box | null): void;
   setStampGhost(g: StampGhost | null): void;
+  stampAccent(step: number, pitches: number[]): void;
   stampGhost(): StampGhost | null;
   setHoverChord(s: string): void;
   setHoverKey(k: number | null): void;

@@ -1,3 +1,5 @@
+import { editMark } from '../ui/editMotion';
+import { motionOK, rowPreview } from '../ui/reorderMotion';
 import { prefs } from '../state/prefs';
 import { segmentHitsBox } from '../lib/segment';
 import { t as tl } from '../lib/i18n';
@@ -178,33 +180,46 @@ export function Playlist() {
   const [bndHover, setBndHover] = createSignal<{ clipId: Id; i: number } | null>(null);
   // dragging a lane header: past a few px it lifts; the line shows the gap it lands in, the view
   // scrolls at its top and bottom edge, Esc puts it back
+  let clearLanePreview: (() => void) | undefined;
   laneDragStart = (e, from) => {
     const col = (e.currentTarget as HTMLElement).closest<HTMLElement>('.lanesCol');
     if (!col) return;
-    const y0 = e.clientY;
+    const y0 = e.clientY, initialScroll = scrollEl.scrollTop;
+    let preview: ReturnType<typeof rowPreview> | undefined;
+    let lastScroll = scrollEl.scrollTop, lastX = scrollEl.scrollLeft;
+    const clearPreview = () => { preview?.remove(); preview = undefined; };
+    clearLanePreview = clearPreview;
+    const animate = motionOK();
     let lifted = false, cancelled = false, to = from;
     const run = (ev: PointerEvent) => {
-      if (cancelled) return;
+      if (cancelled || !col.isConnected) return;
       if (!lifted) { if (Math.abs(ev.clientY - y0) < 5) return; lifted = true; dragCursor('grabbing'); }
       const y = ev.clientY - col.getBoundingClientRect().top, ts = tops(), n = S.project.tracks.length;
       // the gap nearest the pointer: 0 = above the first lane, n = below the last
       let gap = 0;
       for (let k = 1; k <= n; k++) if (Math.abs(ts[k] - y) < Math.abs(ts[gap] - y)) gap = k;
       to = gap > from ? gap - 1 : gap;
+      if (lastScroll !== scrollEl.scrollTop || lastX !== scrollEl.scrollLeft) {
+        clearPreview(); lastScroll = scrollEl.scrollTop; lastX = scrollEl.scrollLeft;
+      }
+      if (animate) {
+        preview ??= rowPreview([...col.querySelectorAll<HTMLElement>(':scope > .trackBlock')], gridCv, scrollEl);
+        preview.move(from, to, clamp(ev.clientY - y0 + scrollEl.scrollTop - initialScroll, -ts[from], ts[n] - ts[from + 1]));
+      }
       setLaneDrag({ from, to, y: ts[gap] });
       say(to === from ? tl('a.pl.dragTrackSame') : tl('a.pl.dragTrackTo', { name: S.project.tracks[from].name, n: to + 1 }));
     };
     const es = edgeScroller(() => scrollEl.getBoundingClientRect(), (_dx, dy) => { const b = scrollEl.scrollTop; scrollEl.scrollTop += dy; return scrollEl.scrollTop !== b; }, run, { y: true });
-    const esc = escCancels(() => lifted, () => { cancelled = true; setLaneDrag(null); es.stop(); dragCursor(null); say(tl('a.pl.dragTrackCancel')); });
-    track(ev => { run(ev); if (lifted) es.move(ev); }, () => {
-      esc.off();
+    const esc = escCancels(() => lifted, () => { cancelled = true; clearPreview(); setLaneDrag(null); es.stop(); dragCursor(null); say(tl('a.pl.dragTrackCancel')); });
+    track(ev => { run(ev); if (lifted) es.move(ev); }, ev => {
+      clearPreview(); clearLanePreview = undefined; esc.off();
       es.stop();
       if (lifted) dragCursor(null);
       setLaneDrag(null);
-      if (lifted && !cancelled && to !== from) A.moveTrackTo(from, to);
+      if (ev.type === 'pointerup' && lifted && !cancelled && to !== from) A.moveTrackTo(from, to);
     });
   };
-  onCleanup(() => { laneDragStart = null; });
+  onCleanup(() => { clearLanePreview?.(); laneDragStart = null; });
   effect(() => { geom.tops = tops(); });
   // recording starts: make sure the armed track is on screen (a tall mixer can hide it)
   watch(() => S.transport.rec && U.playing, rec => {
@@ -1196,6 +1211,20 @@ export function Playlist() {
     }, () => g.end(), 'copy');
   }
 
+  function markCuts(clips: Clip[], beat: number) {
+    const seen = new Set<number>();
+    for (const clip of clips) {
+      if (seen.has(clip.track)) continue;
+      seen.add(clip.track);
+      const top = tops()[clip.track], height = S.project.tracks[clip.track].h;
+      if (top + height >= scrollEl.scrollTop && top <= scrollEl.scrollTop + scrollEl.clientHeight)
+        editMark(gridEl, beat * U.bw, top + 1, 2, Math.max(1, height - 2));
+    }
+  }
+  function splitClip(id: Id, beat: number, withSelection = true) {
+    markCuts(A.sliceAt(id, beat, withSelection), beat);
+  }
+
   /**
    * Slice (FL): a click cuts the clip under the pointer; dragged down or up, the line cuts every
    * clip it crosses on the lanes in between, as one undo step.
@@ -1214,11 +1243,12 @@ export function Playlist() {
     }, ev => {
       setU('marquee', null);
       if (ev.type !== 'pointerup') return;
-      if (!dragged) { if (id) A.sliceAt(id, b, false); return; }
+      if (!dragged) { if (id) splitClip(id, b, false); return; }
       if (t0 < 0) return;
       const cut = sliceAcross(S.project.clips.map(plain), b, t0, t1, allocId);
       if (!cut.length) return;
       commit([{ op: 'putClips', clips: cut }], tl('a.pl.sliceClips'));
+      markCuts(cut, b);
       say(tl('a.pl.sliceLine', { pos: fmtPos(b, sigShown()), n: cut.length / 2 }));
     }, 'col-resize', { y: true });
   }
@@ -1416,6 +1446,7 @@ export function Playlist() {
     const { points, i } = addPoint(plain(a.points), Math.max(0, envT(c, G, x, e.altKey)), G.V(y));
     const g = new Gesture(tl('a.pl.addPoint'));
     g.update([putEnv(a, points)]);
+    editMark(gridEl, G.X(points[i].t) - 6, G.Y(points[i].v) - 6, 12, 12, true);
     setU('autoSel', { clip: c.id, idx: [i] });
     say(a.name + ' · ' + valText(a, points[i].v) + ' · ' + fmtPos(c.start + points[i].t - c.offset, sigShown()));
     pointDrag(e, c, a, G, points, [i], i, g);
@@ -1533,7 +1564,7 @@ export function Playlist() {
         { t: 'sep' },
         { t: 'item', label: c.muted ? tl('a.pl.unmute') : tl('a.pl.mute'), kbd: 'Alt+M', act: A.toggleMuteSel },
         { t: 'item', label: tl('a.pl.duplicate'), kbd: 'Ctrl+B', act: A.duplicate },
-        { t: 'item', label: tl('a.pl.splitHere'), act: () => A.sliceAt(c.id, snapAt(p.beat, false)) },
+        { t: 'item', label: tl('a.pl.splitHere'), act: () => splitClip(c.id, snapAt(p.beat, false)) },
         { t: 'item', label: tl('a.pl.selAllAuto'), act: () => setU('sel', S.project.clips.filter(v => v.kind === 'auto' && v.ref === c.ref).map(v => v.id)) },
         { t: 'sep' },
         { t: 'item', label: tl('a.pl.deleteClip'), kbd: 'Del', danger: true, act: () => A.delIds(U.sel.includes(c.id) ? [...U.sel] : [c.id]) },
@@ -1548,8 +1579,8 @@ export function Playlist() {
       act: () => openRename(x, y, src?.name ?? '', v => A.setSrcProp(c, { name: v })),
     };
     const splits = [
-      { label: tl('a.pl.splitHere'), act: () => A.sliceAt(c.id, snapAt(p.beat, false)) },
-      { label: tl('a.pl.splitAtHead'), act: () => A.sliceAt(c.id, curBeat()) },
+      { label: tl('a.pl.splitHere'), act: () => splitClip(c.id, snapAt(p.beat, false)) },
+      { label: tl('a.pl.splitAtHead'), act: () => splitClip(c.id, curBeat()) },
     ];
     const items: MenuItem[] = [
       { t: 'title', label: (isPat ? 'Pattern · ' : 'Audio · ') + (src?.name ?? ''), rename: isPat ? undefined : rename },
@@ -1651,7 +1682,7 @@ export function Playlist() {
       { t: 'item', label: tl('a.pl.duplicate'), kbd: 'Ctrl+B', act: A.duplicate, title: tl('a.pl.dupCompTip') },
       { t: 'item', label: tl('a.pl.copy'), kbd: 'Ctrl+C', act: A.copy },
       { t: 'item', label: tl('a.pl.cut'), kbd: 'Ctrl+X', act: A.cut },
-      { t: 'item', label: tl('a.pl.splitHere'), act: () => A.sliceAt(c.id, snapAt(p.beat, false)) },
+      { t: 'item', label: tl('a.pl.splitHere'), act: () => splitClip(c.id, snapAt(p.beat, false)) },
       { t: 'gain', clipId: c.id },
       { t: 'item', label: tl('a.pl.mixerChannel'), act: () => openRouteMenu(c.track, x, y) },
       { t: 'sep' },
@@ -1823,7 +1854,10 @@ export function Playlist() {
       if (!lifted) { MK.jumpTo(m.id); return; }
       if (cancelled || at === from) return;
       const cur = S.project.markers?.find(x => x.id === m.id);
-      if (cur) commit([{ op: 'putMarker', marker: { ...plain(cur), at } }], tl('a.mk.undoMove'));
+      if (cur) {
+        commit([{ op: 'putMarker', marker: { ...plain(cur), at } }], tl('a.mk.undoMove'));
+        if (mkRow) editMark(mkRow, at * U.bw, 0, 2, MARKER_H);
+      }
     }, 'grabbing', { x: true });
   };
   const markerMenu = (e: MouseEvent) => {
@@ -1889,6 +1923,7 @@ export function Playlist() {
     const { points, i } = addTempoPoint(tpList(), beat, G0.V(y));
     const g = new Gesture(tl('a.tp.addPoint'));
     g.update([putTempo(points)]);
+    if (mkRow) editMark(mkRow, G0.X(points[i].beat) - 6, mkH() + G0.Y(points[i].bpm) - 6, 12, 12, true);
     say(`${bpmLabel(points[i].bpm)} BPM · ${fmtPos(points[i].beat, sigShown())}`);
     tempoPointDrag(e, points, i, g);
   }
@@ -2048,7 +2083,7 @@ export function Playlist() {
           <div style={{ display: 'flex', position: 'relative' }}>
             <Show when={laneDrag()}>{d => <div class="laneDropLine" style={{ top: d().y - 1 + 'px', width: U.headW + gridW() + 'px' }} />}</Show>
             <div class="lanesCol" style={{ width: U.headW + 'px' }}>
-              <For each={S.project.tracks}>{(t, i) => <><LaneHeader t={t} i={i()} auto={laneIcons()[i()] ?? null} /><TakeHeaders i={i()} /></>}</For>
+              <For each={S.project.tracks}>{(t, i) => <div class="trackBlock"><LaneHeader t={t} i={i()} auto={laneIcons()[i()] ?? null} /><TakeHeaders i={i()} /></div>}</For>
               <button class="addTrack" onClick={A.addTrack}>{tl('a.pl.addTrack')}</button>
               <div class="hsplit" onPointerDown={headSplit} title={tl('a.pl.headSplitTip')} />
             </div>

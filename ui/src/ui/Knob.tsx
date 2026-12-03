@@ -1,3 +1,4 @@
+import { resetAccent } from './editMotion';
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createSignal } from '../lib/reactive';
@@ -53,10 +54,11 @@ const DIM: Record<KnobSize, { s: number; stroke: number; cap: number; ptr: numbe
 function knobDown(e: PointerEvent, p: Pick<KnobProps, 't' | 'key' | 'onStart' | 'onChange' | 'onEnd' | 'onReset' | 'onMenu'>) {
   e.stopPropagation();
   if (e.button === 2) { e.preventDefault(); p.onMenu?.(e.clientX, e.clientY); return; }
-  if (e.button === 1 || (e.button === 0 && e.altKey)) { e.preventDefault(); p.onReset(); return; }
+  const reset = () => { p.onReset(); resetAccent(e.currentTarget as HTMLElement); };
+  if (e.button === 1 || (e.button === 0 && e.altKey)) { e.preventDefault(); reset(); return; }
   if (e.button !== 0) return;
   e.preventDefault();
-  if (knobDblPress('knob:' + p.key)) { p.onReset(); return; }
+  if (knobDblPress('knob:' + p.key)) { reset(); return; }
   let value = clamp(p.t(), 0, 1);
   p.onStart();
   knobDrag(e, e.currentTarget as Element, dy => {

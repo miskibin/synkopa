@@ -1,3 +1,4 @@
+import { editMark } from '../ui/editMotion';
 // The Piano roll (F7), as in FL Studio: a floating window, or a panel docked under the Playlist, that edits the selected channel's
 // notes in the current pattern — every channel, drums included (built-in drums and samplers
 // follow the key). The pattern's other channels show as ghost notes; double right-click one to
@@ -507,6 +508,11 @@ function Roll(props: { z: number; docked?: boolean }) {
       else be().typingNote({ ch: ch().id, key, on: false }).catch(() => {});
     },
     say,
+    stampAccent(step, pitches) {
+      const g = geo(), x = KW + step * g.pps - g.sx;
+      if (x < KW) return;
+      for (const key of pitches) editMark(wrap, x, (127 - key) * g.rowH - g.sy + 1, 2, Math.max(1, g.rowH - 2));
+    },
     setMarq, setZoomBox: setZbox, setStampGhost, stampGhost: () => stampGhost(), setHoverChord, setHoverKey,
     propsOpen: () => !!propsFor(), closeProps: () => setPropsFor(null), openProps: idx => setPropsFor(idx),
     stamp: () => ({ type: stampType(), inv: stampInv() }),

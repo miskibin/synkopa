@@ -1,3 +1,4 @@
+import { settleSelection } from '../ui/editMotion';
 // The song's key as a badge (toolbar and Piano roll): a tiny keyboard marks the scale's notes (root
 // brightest), the name beside it; a click opens the root and scale pickers. One key for the whole
 // project. With no key known it says so — the keyboard dims and the picker offers detection.
@@ -167,8 +168,10 @@ export function KeyBadge(props: { class?: string; onPicked?: (el: HTMLElement) =
     const r = el.getBoundingClientRect();
     setOpen({ x: Math.max(8, Math.min(r.left, window.innerWidth - POP_W - 8)), y: r.bottom + 6 });
   };
-  const pick = (root: number, scale: number, _el: HTMLElement) => {
+  const pick = (root: number, scale: number, el: HTMLElement) => {
+    const changed = k().from === 'none' || root !== k().root || scale !== k().scale;
     commit([setKeyOp(root, scale)], t('b.pr.keySet'));
+    if (changed) settleSelection(el.matches('.wedge') ? el.querySelector('text') : el);
     // the badge, not the clicked button: the picker lives on the page's top layer (a Portal),
     // so only the badge still sits inside the window that should get the keyboard back
     props.onPicked?.(box);

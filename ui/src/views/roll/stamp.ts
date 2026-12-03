@@ -36,6 +36,7 @@ export function stampAt(ctx: RollCtx, e: RollPtr) {
   // the replacement moves notes around: the selection becomes the fresh chord, so a
   // stale index can never point at an unrelated note (Delete would eat the wrong one)
   ctx.setSel(new Set(stamped.map((_, j) => kept.length + j)));
+  ctx.stampAccent(s, pitches);
   stamped.forEach(n => ctx.audition(n.p ?? p.key, n.v ?? 1));
   ctx.say(grew ? `${label} · ${grew}` : label);
 }
