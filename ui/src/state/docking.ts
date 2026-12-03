@@ -77,6 +77,9 @@ export function dockMenu(id: PaneId): MenuItem[] {
     ...(id === 'rack' ? [{ t: 'sep' } as MenuItem, {
       t: 'item', label: t('b.dk.autoH'), title: t('b.dk.autoHTip'), checked: prefs().rackAutoH,
       act: () => { const on = !prefs().rackAutoH; setPref('rackAutoH', on); say(t(on ? 'b.dk.autoHOn' : 'b.dk.autoHOff')); },
+    } as MenuItem, {
+      t: 'item', label: t('b.dk.icons'), title: t('b.dk.iconsTip'), checked: prefs().rackIcons,
+      act: () => { const on = !prefs().rackIcons; setPref('rackIcons', on); say(t(on ? 'b.dk.iconsOn' : 'b.dk.iconsOff')); },
     } as MenuItem] : []),
   ];
 }
