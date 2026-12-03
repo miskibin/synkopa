@@ -10,10 +10,10 @@ import { VOL_UNITY, type Automation, type AutoPoint, type Channel, type Clip, ty
 import { boundaries, boundaryXfade, moveBoundary, setBoundaryXfade, takeEnd, toComp, toTimeline, unusedTakes, usedBeats, writeRange } from '../lib/comp';
 import * as CA from '../state/comp';
 import { compById, LANE_H, takeRow, type TakeRow } from '../state/comp';
-import { clampMove, DEFAULT_TRACK_HEIGHT, markersAtTransients, MIN_CLIP_LEN, moveClips, moveWarp, newClip, newTrack, paintCells, pinWarp, placeClipCopy, removeWarp, resizeClip, resizeClips, sliceAcross, slipClips, slipRange, stackPatternClips, stretchClip, stretchClips, sharedSound, TOTAL, warpActive, warpDragBounds, warpedFrom } from '../lib/clipOps';
+import { clampMove, DEFAULT_TRACK_HEIGHT, markersAtTransients, MIN_CLIP_LEN, moveClips, moveWarp, newClip, newTrack, paintCells, pinWarp, quantizeWarp, snapWarpTime, placeClipCopy, removeWarp, resizeClip, resizeClips, sliceAcross, slipClips, slipRange, stackPatternClips, stretchClip, stretchClips, sharedSound, TOTAL, warpActive, warpDragBounds, warpedFrom } from '../lib/clipOps';
 import { be } from '../api/backend';
 import { clamp, fmtPos, volText } from '../lib/format';
-import { EDGE_MAGNET_PX, edgeIndex, magnetEdge, magnetMove, snapFloor, snapRes, snapRound } from '../lib/snap';
+import { EDGE_MAGNET_PX, edgeIndex, magnetEdge, magnetMove, snapName, snapFloor, snapRes, snapRound } from '../lib/snap';
 import * as A from '../state/actions';
 import { insertBoxClick, insertBoxDown, wheelInsert, type InsertChoice } from '../ui/InsertPicker';
 import { AudibilityLight } from '../ui/AudibilityLight';
@@ -1148,10 +1148,6 @@ export function Playlist() {
     }, () => g.end(), 'ew-resize', { x: true });
   }
 
-  /** A warp pin dragged: the moment it pins stays, the place it lands follows the pointer (free,
-   *  not snapped — lining a transient up with the grid is done by eye, as in Live). The bounds
-   *  keep the map one the engine accepts: the neighbours' spacing and both adjacent segments'
-   *  stretch range (including the implicit ends). */
   function warpDrag(e: PointerEvent, clip: Clip, i: number) {
     const g = new Gesture(tl('a.pl.warpMove'));
     const o = plain(clip), spb = 60 / S.project.bpm, sx = e.clientX;
@@ -1163,7 +1159,9 @@ export function Playlist() {
       if (!moved && Math.abs(ev.clientX - sx) < 3) return;
       moved = true;
       const d = (ev.clientX - sx) / U.bw;
-      const to = clamp(to0 + d * spb, lo, Math.max(lo, hi));
+      const free = to0 + d * spb;
+      const to = unit(ev.altKey) ? snapWarpTime(o, free, spb, beat => snapAt(beat, false)) : clamp(free, lo, hi);
+      if (to < lo || to > hi) return;
       if (Math.abs(to - last) < 1e-9) return;
       last = to;
       g.update([{ op: 'putClips', clips: [moveWarp(o, i, to)] }]);
@@ -1545,6 +1543,31 @@ export function Playlist() {
     ], 130);
   }
 
+  async function editWarpPins(c: Clip, subdivision?: number) {
+    const { id, ref } = c;
+    try {
+      const detect = subdivision == null || !c.warp?.length;
+      const pairs = detect ? await be().sourceOnsets(ref) : new Float32Array();
+      const now = S.project.clips.find(x => x.id === id);
+      if (!now || now.ref !== ref || now.kind !== 'audio' || now.resample || (detect && now.rev)) {
+        say(tl('a.pl.warpGone')); return;
+      }
+      const o = plain(now), dur = S.project.sources.find(s => s.id === ref)?.dur ?? 0;
+      if (subdivision != null) {
+        const result = quantizeWarp(o, pairs, dur, S.project.bpm, subdivision);
+        if (result.changed) commit([{ op: 'putClips', clips: [result.clip] }], tl('a.pl.quantizeAudio'));
+        say(tl('a.pl.quantizedPins', { n: result.moved }));
+      } else {
+        const seconds: number[] = [];
+        for (let i = 0; i + 1 < pairs.length; i += 2) seconds.push(pairs[i] * dur);
+        const pinned = markersAtTransients(o, seconds, dur);
+        if (!pinned) { say(tl('a.pl.warpFull')); return; }
+        commit([{ op: 'putClips', clips: [pinned] }], tl('a.pl.warpTransients'));
+        say(tl('a.pl.warpPins', { n: pinned.warp?.length ?? 0 }));
+      }
+    } catch { say(tl('a.pl.warpOnsetsFail')); }
+  }
+
   function openClipMenu(x: number, y: number, c: Clip, p: { beat: number }) {
     if (!U.sel.includes(c.id)) setU('sel', [c.id]);
     if (c.kind === 'comp') return openCompMenu(x, y, c, p);
@@ -1624,25 +1647,11 @@ export function Playlist() {
               commit([{ op: 'putClips', clips: [nc] }], tl('a.pl.warpAdd'));
               say(tl('a.pl.warpPins', { n: nc.warp?.length ?? 0 }));
             } } as MenuItem,
-            { t: 'item', label: tl('a.pl.warpTransients'), title: tl(c.rev ? 'a.pl.warpTransientsRev' : 'a.pl.warpTransientsTip'), disabled: !!c.rev, act: () => void (async () => {
-              const ref = c.ref, id = c.id;
-              try {
-                const pairs = await be().sourceOnsets(ref);
-                // the analysis ran off-thread: the clip may have moved, changed its source or
-                // been deleted meanwhile — build on what is there NOW, never on the stale copy
-                const now = S.project.clips.find(x => x.id === id);
-                // the analysis ran on the keep-pitch audio: a clip that switched kind or to
-                // resampling meanwhile cannot take the map
-                if (!now || now.ref !== ref || now.kind !== 'audio' || now.resample) { say(tl('a.pl.warpGone')); return; }
-                const o = plain(now), dur = S.project.sources.find(s => s.id === ref)?.dur ?? 0;
-                const secs: number[] = [];
-                for (let i = 0; i + 1 < pairs.length; i += 2) secs.push(pairs[i] * dur);
-                const nc = markersAtTransients(o, secs, dur);
-                if (!nc) { say(tl('a.pl.warpFull')); return; }
-                commit([{ op: 'putClips', clips: [nc] }], tl('a.pl.warpTransients'));
-                say(tl('a.pl.warpPins', { n: nc.warp?.length ?? 0 }));
-              } catch { say(tl('a.pl.warpOnsetsFail')); }
-            })() } as MenuItem,
+            { t: 'item', label: tl('a.pl.warpTransients'), title: tl(c.rev ? 'a.pl.warpTransientsRev' : 'a.pl.warpTransientsTip'), disabled: !!c.rev, act: () => void editWarpPins(c) } as MenuItem,
+            { t: 'sub', label: tl('a.pl.quantizeAudio'), items: [1, 0.5, 1 / 3, 0.25, 0.125, 1 / 16].map(u => ({
+              t: 'item', label: snapName(u), disabled: !!c.rev && !c.warp?.length,
+              act: () => void editWarpPins(c, u),
+            })) } as MenuItem,
             ...(c.warp?.length ? [{ t: 'item', label: tl('a.pl.warpClear'), act: () => {
               commit([{ op: 'putClips', clips: [{ ...plain(c), warp: [] }] }], tl('a.pl.warpClear'));
               say(tl('a.pl.warpClearDone'));
