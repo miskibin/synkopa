@@ -7,6 +7,14 @@ export function resetAccent(dial: HTMLElement) {
   dial.animate([{ scale: '0.93' }, { scale: '1' }], { id: 'knob-reset', duration: 100, easing: 'ease-out' });
 }
 
+/** A small, interruptible settle on the visual part of a discrete selector. */
+export function settleSelection(element: Element | null) {
+  if (!element?.animate || !motionOK()) return;
+  for (const effect of element.getAnimations()) if (effect.id === 'selection-settle') effect.cancel();
+  element.animate([{ scale: '0.94' }, { scale: '1.035', offset: 0.62 }, { scale: '1' }],
+    { id: 'selection-settle', duration: 145, easing: 'ease-out' });
+}
+
 /** Coordinates are local to the same positioned surface as the edited object. */
 export function editMark(surface: HTMLElement, x: number, y: number, width: number, height: number, ring = false) {
   if (!motionOK() || !surface.animate) return;

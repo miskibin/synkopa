@@ -1,3 +1,4 @@
+import { settleSelection } from '../ui/editMotion';
 // Export: what to render (pattern, song or the ruler selection, drawn as a small overview with the
 // tail), as one mix or stems, how the tail ends, and one quality slider from MP3 128 kbps to WAV
 // 32-bit float with the file size. Sample rate and dither sit under More. While it renders, the dialog shows the engine's progress: the file in progress, a live peak waveform,
@@ -298,24 +299,24 @@ function ExportDialog() {
 
             <div class="expair">
               <div class="exseg tall" role="radiogroup" aria-label={t('a.ex.output')}>
-                <button role="radio" aria-checked={ck(!stems())} class={{ on: !stems() }} title={t('a.ex.mixTip')} onClick={() => { setStems(false); remember(); }}>
+                <button role="radio" aria-checked={ck(!stems())} class={{ on: !stems() }} title={t('a.ex.mixTip')} onClick={e => { if (stems() !== false) settleSelection(e.currentTarget.querySelector('svg')); setStems(false); remember(); }}>
                   <svg viewBox="0 0 30 14" aria-hidden="true"><path d="M2 7h2l1.5-4 2 8 2-6 2 4 2-5 2 7 2-6 2 5 2-3 1.5 2H28" /></svg>{t('a.ex.mix')}
                 </button>
-                <button role="radio" aria-checked={ck(stems())} class={{ on: stems() }} title={t('a.ex.outputTip')} onClick={() => { setStems(true); remember(); }}>
+                <button role="radio" aria-checked={ck(stems())} class={{ on: stems() }} title={t('a.ex.outputTip')} onClick={e => { if (stems() !== true) settleSelection(e.currentTarget.querySelector('svg')); setStems(true); remember(); }}>
                   <svg viewBox="0 0 30 14" aria-hidden="true"><path d="M4 2.5h22M4 7h22M4 11.5h22" /></svg>{t('a.ex.stems')}
                 </button>
               </div>
               <div class="exseg tall" role="radiogroup" aria-label={t('a.ex.tail')}>
                 <button role="radio" aria-checked={ck(tailChoice() === 'cut')} class={{ on: tailChoice() === 'cut' }} title={t('a.ex.cutTip')}
-                  onClick={() => { setTailMode('cut'); remember(); }}>
+                  onClick={e => { if (tailChoice() !== 'cut') settleSelection(e.currentTarget.querySelector('svg')); setTailMode('cut'); remember(); }}>
                   <svg viewBox="0 0 30 14" aria-hidden="true"><path d="M3 7l2-4 2 8 2-6 2 5 2-6 2 7 2-4M19 1v12" /></svg>{t('a.ex.cut')}
                 </button>
                 <button role="radio" aria-checked={ck(tailChoice() === 'auto')} class={{ on: tailChoice() === 'auto' }} title={t('a.ex.tailTip')}
-                  onClick={() => { setTailMode('auto'); remember(); }}>
+                  onClick={e => { if (tailChoice() !== 'auto') settleSelection(e.currentTarget.querySelector('svg')); setTailMode('auto'); remember(); }}>
                   <svg viewBox="0 0 30 14" aria-hidden="true"><path d="M2 7l2-4 2 8 2-6 2 5 2-5 2 4 2-3 2 2 2-1.5 2 1 2-.5 2 .3H28" /></svg>{t('a.ex.auto')}
                 </button>
                 <button role="radio" aria-checked={ck(tailChoice() === 'wrap')} class={{ on: tailChoice() === 'wrap' }} disabled={!canWrap()}
-                  title={canWrap() ? t('a.ex.wrapTip') : wrapWhy()} onClick={() => { setTailMode('wrap'); remember(); }}>
+                  title={canWrap() ? t('a.ex.wrapTip') : wrapWhy()} onClick={e => { if (tailChoice() !== 'wrap') settleSelection(e.currentTarget.querySelector('svg')); setTailMode('wrap'); remember(); }}>
                   <svg viewBox="0 0 30 14" aria-hidden="true"><path d="M2 5l2-3.5 2 7 2-5 2 3.5 2-2.5 2 1.8 2-1 2 .6h3a3.3 3.3 0 0 1 0 6.6H5.5M8 9.4 5.5 12 8 14.6" /></svg>{t('a.ex.wrap')}
                 </button>
               </div>
@@ -372,9 +373,16 @@ function Quality(p: { index: () => number; pick: (i: number) => void; size: stri
   const pos = (i: number) => 5 + i * 90 / (n - 1);
   const groups = [['MP3', 0, 2, 2], ['FLAC', 3, 4, 4], ['WAV', 5, 7, 6]] as const;
   let track!: HTMLDivElement;
+  let thumb!: HTMLDivElement;
+  const pick = (index: number) => {
+    const next = Math.max(0, Math.min(n - 1, index));
+    if (next === p.index()) return;
+    p.pick(next);
+    settleSelection(thumb);
+  };
   const at = (x: number) => {
     const r = track.getBoundingClientRect();
-    if (r.width > 0) p.pick(Math.round(((x - r.left) / r.width * 100 - 5) / (90 / (n - 1))));
+    if (r.width > 0) pick(Math.round(((x - r.left) / r.width * 100 - 5) / (90 / (n - 1))));
   };
   const enc = () => QUALITY_STOPS[p.index()];
   return (
@@ -387,17 +395,17 @@ function Quality(p: { index: () => number; pick: (i: number) => void; size: stri
         onPointerMove={e => { if (track.hasPointerCapture(e.pointerId)) at(e.clientX); }}
         onKeyDown={e => {
           const d = e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : 0;
-          if (d) { e.preventDefault(); e.stopPropagation(); p.pick(p.index() + d); }
-          else if (e.key === 'Home') { e.preventDefault(); p.pick(0); }
-          else if (e.key === 'End') { e.preventDefault(); p.pick(n - 1); }
+          if (d) { e.preventDefault(); e.stopPropagation(); pick(p.index() + d); }
+          else if (e.key === 'Home') { e.preventDefault(); pick(0); }
+          else if (e.key === 'End') { e.preventDefault(); pick(n - 1); }
         }}>
         <div class="fill" style={{ width: `calc(${pos(p.index())}% + 13px)` }} />
         <For each={QUALITY_STOPS}>{(_, i) => <i style={{ left: pos(i()) + '%' }} />}</For>
-        <div class="thumb" style={{ left: pos(p.index()) + '%' }} />
+        <div class="thumb" ref={thumb} style={{ left: pos(p.index()) + '%' }} />
       </div>
       <div class="exqgroups">
         <For each={groups}>{([g, a, b, i]) => (
-          <button tabindex="-1" class={{ on: enc().format === g.toLowerCase() }} style={{ left: (pos(a) + pos(b)) / 2 + '%' }} onClick={() => p.pick(i)}>{g}</button>
+          <button tabindex="-1" class={{ on: enc().format === g.toLowerCase() }} style={{ left: (pos(a) + pos(b)) / 2 + '%' }} onClick={() => pick(i)}>{g}</button>
         )}</For>
       </div>
     </div>

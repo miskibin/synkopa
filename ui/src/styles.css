@@ -2791,3 +2791,15 @@ button.chip { color: var(--fg); }
   .audibility-light > span, .sfxled::after, .ledbtn .led { transition: background-color 85ms ease-out; }
   .toolbar .tsw, .toolbar .panelbtn, .toolbar .seg.patsong > button { transition: background-color 85ms ease-out, color 85ms ease-out; }
 }
+
+.fifths .wedge text { transform-box: fill-box; transform-origin: center; }
+@media (prefers-reduced-motion: no-preference) {
+  .exqtrack .thumb { transition: left 135ms cubic-bezier(.2, .95, .38, 1.1); }
+  .keypop .scalekeys rect { transition: fill 95ms ease-out; }
+  .keypop .scalelist button { transition: background-color 95ms ease-out, color 95ms ease-out; }
+  .nb-font-size { animation: nb-size-in 100ms ease-out; }
+}
+@keyframes nb-size-in { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .exqtrack .thumb, .exqtrack .fill, .fifths .wedge path { transition: none; }
+}

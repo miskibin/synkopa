@@ -1854,7 +1854,10 @@ export function Playlist() {
       if (!lifted) { MK.jumpTo(m.id); return; }
       if (cancelled || at === from) return;
       const cur = S.project.markers?.find(x => x.id === m.id);
-      if (cur) commit([{ op: 'putMarker', marker: { ...plain(cur), at } }], tl('a.mk.undoMove'));
+      if (cur) {
+        commit([{ op: 'putMarker', marker: { ...plain(cur), at } }], tl('a.mk.undoMove'));
+        if (mkRow) editMark(mkRow, at * U.bw, 0, 2, MARKER_H);
+      }
     }, 'grabbing', { x: true });
   };
   const markerMenu = (e: MouseEvent) => {

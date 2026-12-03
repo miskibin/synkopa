@@ -1,3 +1,4 @@
+import { editMark } from '../ui/editMotion';
 import { motionOK, rowPreview } from '../ui/reorderMotion';
 // The Channel Rack (F6), as in FL Studio: one row per channel of the project — mute LED, pan,
 // volume, mixer insert, name — and the current pattern's steps for it. A channel whose notes are
@@ -10,7 +11,7 @@ import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { t } from '../lib/i18n';
 import { TOTAL_BEATS, VOL_UNITY, type Channel } from '../api/types';
 import { clamp, panText, volText } from '../lib/format';
-import { barsText, cellsBetween, channelStepsOf, clearChannel, copyChannelNotes, gridW, pasteChannelNotes, stepAt, stepsIn, isRollRow, keyOf, loopStepsOf, notesText, barOf, rotate, setKeyAt, setPanAt, setShiftAt, setStep, setVelAt, shiftOf, MAX_SHIFT, stepsOf, type ChannelClip } from '../lib/pattern';
+import { barsText, cellsBetween, channelStepsOf, clearChannel, copyChannelNotes, gridW, pasteChannelNotes, stepAt, stepX, stepsIn, isRollRow, keyOf, loopStepsOf, notesText, barOf, rotate, setKeyAt, setPanAt, setShiftAt, setStep, setVelAt, shiftOf, MAX_SHIFT, stepsOf, type ChannelClip } from '../lib/pattern';
 import { moveIndex, rackMoveIndex, rackSnapWidth } from '../lib/rack';
 import { noteName } from '../lib/pitch';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
@@ -173,7 +174,9 @@ function Rack(props: { z: number; docked?: boolean }) {
     const g = new Gesture(on ? t('b.pe.gestSteps') : t('b.pe.gestDelSteps'));
     // freeze the grid (and the window's width) before the first step can make the pattern longer
     setHold({ cw: G.cw, pad: G.pad, steps: G.steps });
-    let notes = setStep(rawOf(pt()).notes, c.id, step, on);
+    const before = rawOf(pt()).notes;
+    let notes = setStep(before, c.id, step, on);
+    if (notes !== before) editMark(gridWrap, stepX(step, G.cw) - G.sx + 2, row * RACK_ROW - G.sy + RACK_ROW - 5, Math.max(2, G.cw - 4), 2);
     g.update([putNotes(pt(), notes)]);
     // FL: lighting a step is silent (Ctrl+click on the channel's name plays it); hearing a pitch is the Piano roll's job
     let last = { row, step };

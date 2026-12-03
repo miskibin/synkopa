@@ -182,12 +182,20 @@ function NotebookWindow() {
     if (e.altKey && !e.ctrlKey && k === 'z') { e.preventDefault(); toggleWrap(); return; }
     queueMicrotask(keepCaretVisible);
   };
+  const [showFontSize, setShowFontSize] = createSignal(false);
+  let fontTimer: ReturnType<typeof setTimeout>;
+  onCleanup(() => clearTimeout(fontTimer));
   const onWheel = (e: WheelEvent) => {
     touched();
     if (!(e.ctrlKey || e.metaKey)) return;
     e.preventDefault();
     const f = clamp(NB.font + (e.deltaY < 0 ? 1 : -1), FONT_MIN, FONT_MAX);
-    if (f !== NB.font) { setNB('font', f); savePrefs(); say(tl('a.nb.font', { px: f })); }
+    if (f !== NB.font) {
+      setNB('font', f); savePrefs(); say(tl('a.nb.font', { px: f }));
+      setShowFontSize(true);
+      clearTimeout(fontTimer);
+      fontTimer = setTimeout(() => setShowFontSize(false), 700);
+    }
   };
 
   // ------------------------------------------------ window
@@ -212,7 +220,9 @@ function NotebookWindow() {
         <span class="tile" style={{ width: '20px', height: '20px', background: 'color-mix(in srgb, var(--blue) 18%, transparent)', color: 'var(--blue)' }}><Icon d={NOTEBOOK_ICON} size={12} /></span>
         <span class="title">{tl('a.nb.title')}</span>
         <Show when={page()}>
-          <span class="sub">{range()[1] >= range()[0] ? tl('a.nb.bars', { a: range()[0], b: range()[1] }) : tl('a.nb.noBars')}</span>
+          <Show when={showFontSize()} fallback={<span class="sub">{range()[1] >= range()[0] ? tl('a.nb.bars', { a: range()[0], b: range()[1] }) : tl('a.nb.noBars')}</span>}>
+            <span class="sub nb-font-size">{NB.font} px</span>
+          </Show>
         </Show>
         <div style={{ flex: 1 }} />
         <Show when={pages().length}><button class={['nb-tog', { on: NB.rhymes }]} title={tl('a.nb.rhymesTip')} onClick={() => { setNB('rhymes', !NB.rhymes); savePrefs(); }}>{tl('a.nb.rhymes')}</button></Show>
