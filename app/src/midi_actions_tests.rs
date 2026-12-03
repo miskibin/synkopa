@@ -134,6 +134,31 @@ fn import_makes_one_pattern_with_drum_samplers_and_round_trips_through_export() 
     std::fs::remove_dir_all(&d).ok();
 }
 
+/// The Piano roll's export: one channel of one pattern, one track, nothing of the other channels.
+#[test]
+fn one_channel_of_a_pattern_exports_alone() {
+    let d = tmp("onechan");
+    let (path, _) = song_file(&d);
+    let doc = Files.create("empty").unwrap();
+    let r = call(&*doc, "midi_import", json!({ "path": path }));
+    let pid = r["patternId"].as_u64().unwrap();
+    let ids: Vec<u64> = r["channelIds"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap()).collect();
+    let out = d.join("one.mid");
+    let mut total = 0;
+    for ch in &ids {
+        let x = call(&*doc, "midi_export", json!({ "out": out, "pattern": pid, "channel": ch }));
+        assert_eq!(x["tracks"], 1, "channel {ch}: {x}");
+        let back = midi_file::parse(&std::fs::read(&out).unwrap()).unwrap();
+        let notes: usize = back.parts.iter().map(|p| p.notes.len()).sum();
+        assert_eq!(x["notes"].as_u64().unwrap() as usize, notes);
+        total += notes;
+    }
+    assert_eq!(total, 12, "every note of the pattern, each in its own channel's file");
+    assert!(doc.call("midi_export", &json!({ "out": out, "channel": ids[0] }), None).is_err(), "a channel needs its pattern");
+    assert!(doc.call("midi_export", &json!({ "out": out, "pattern": pid, "channel": 999_999 }), None).is_err());
+    std::fs::remove_dir_all(&d).ok();
+}
+
 #[test]
 fn a_part_goes_into_a_channel_of_a_pattern_adding_or_replacing() {
     let d = tmp("into");
