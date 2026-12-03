@@ -2463,7 +2463,7 @@ export class MockBackend implements Backend {
 
   // ---------- project files ----------
   private resetTo(p: Project, path: string | null) {
-    this.patPlay = null;
+    this.patPlay = null; this.patRec = null; // a pattern take never reaches another project
     // ids start over in a new project: the audio of the previous one must not answer to them
     this.srcMeta.clear(); this.recPeaks.clear();
     this.overriddenAutos.clear(); // overrides of the previous project are gone with it
@@ -2495,7 +2495,7 @@ export class MockBackend implements Backend {
   }
   async projectNew(demo?: boolean) {
     // like the engine: a refused reset (recording) keeps the project and its recovery copy
-    if (this.rec) throw new Error('recording: stop it first');
+    if (this.rec || this.patRec) throw new Error('recording: stop it first');
     await this.draftKeep();
     this.activeDraft = undefined;
     this.resetTo(demo ? demoProject() : emptyProject(), null); this.recovery = null; return this.dto();
@@ -2516,7 +2516,7 @@ export class MockBackend implements Backend {
   }
   async templateOpen(name: string, ifRevision?: number) {
     // like the engine: a refused reset (recording) keeps the project and its recovery copy
-    if (this.rec) throw new Error('recording: stop it first');
+    if (this.rec || this.patRec) throw new Error('recording: stop it first');
     if (ifRevision != null && ifRevision !== this.revision) throw new Error(`${ERR_REVISION_CONFLICT} project changed`);
     const stem = safeFileStem(name.trim());
     const key = [...this.templates.keys()].find(k => k.toLowerCase() === stem.toLowerCase());
@@ -2536,7 +2536,7 @@ export class MockBackend implements Backend {
     if (draftId && draftId === this.activeDraft) return { cancelled: true };
     if (path == null && !draftId && !this.dialog()) return { cancelled: true };
     // the engine's `open_at_revision`: a take in progress first, then the approved revision
-    if (this.rec) throw new Error('recording: stop it first');
+    if (this.rec || this.patRec) throw new Error('recording: stop it first');
     if (ifRevision != null && ifRevision !== this.revision) throw new Error(`${ERR_REVISION_CONFLICT} project changed`);
     if (path != null && this.gone.has(path)) throw new Error(`could not open ${path}: the file is not there`);
     const draft = draftId ? this.drafts.get(draftId) : undefined;
@@ -2596,7 +2596,7 @@ export class MockBackend implements Backend {
 
   async projectExportZip(ifRevision: number): Promise<SaveResult> {
     if (!this.dialog()) return { cancelled: true };
-    if (this.rec) throw new Error('recording: stop it first');
+    if (this.rec || this.patRec) throw new Error('recording: stop it first');
     if (ifRevision !== this.revision) throw new Error(`${ERR_REVISION_CONFLICT} project changed`);
     return { path: this.path?.replace(/\.(synkopa|wave)$/i, '.zip') ?? 'Song.zip' };
   }

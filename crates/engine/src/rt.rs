@@ -2538,12 +2538,17 @@ impl Rt {
         }
         let (la, lb) = pat_span(self.pat_range, pat.len, self.pat_grow);
         let span = lb - la;
+        // a growing pattern that reached the end of the song stops there: wrapping would put
+        // the take's next notes at its start
+        if self.pat_grow && self.pat_beat >= lb {
+            return;
+        }
         if !(la..lb).contains(&self.pat_beat) {
             self.pat_beat = la;
         }
         // positions in the loop, from its start
         let b0 = self.pat_beat - la;
-        let b1 = b0 + n as f64 * bps;
+        let b1 = if self.pat_grow { (b0 + n as f64 * bps).min(span) } else { b0 + n as f64 * bps };
         let (r0, r1) = ((b0 / span).floor() as i64, (b1 / span).floor() as i64);
         // echo repeats of the passes before this one (never of a pass before the first)
         let r_echo = ((b0 - pat.tail) / span).floor() as i64;
@@ -2622,7 +2627,7 @@ impl Rt {
             }
         }
         self.pat_pass += r1;
-        self.pat_beat = la + b1.rem_euclid(span);
+        self.pat_beat = if self.pat_grow { la + b1 } else { la + b1.rem_euclid(span) };
         self.shared.pat_beat.store(self.pat_beat.to_bits(), Relaxed);
     }
 

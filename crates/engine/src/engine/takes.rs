@@ -367,6 +367,17 @@ impl Engine {
         true
     }
 
+    /// Follows the pattern loop's passes from the playhead (each housekeeping tick), so a key
+    /// held across a wrap, and the take's end, count the passes even while no key moves.
+    pub(crate) fn track_pat_take(&self) {
+        let shared = self.shared();
+        let (gen, pb) = (shared.pat_gen(), shared.pat_beat());
+        let mut t = self.midi_take.lock();
+        if let Some(p) = t.pat.as_mut().filter(|p| p.gen == gen && !p.grow) {
+            p.unwrap(pb);
+        }
+    }
+
     /// Adds a finished pattern take's notes to its pattern as one undo step (nothing played,
     /// or the pattern gone: nothing).
     fn land_pat_take(&self, c: &mut Core, played: Vec<midi::RecNote>, pl: &PatLoopRec, ch: Id) {
@@ -398,15 +409,25 @@ impl Engine {
     }
 
     pub(crate) fn pat_rec_frame_in(&self, c: &Core) -> Option<crate::telemetry::PatRecFrame> {
-        let pb = self.shared().pat_beat();
+        let shared = self.shared();
+        let (gen, pb) = (shared.pat_gen(), shared.pat_beat());
         let mut t = self.midi_take.lock();
         let t = &mut *t;
+        // where the take is now, its passes counted (a key held across a wrap keeps growing);
+        // the playhead of another loop (this one not live yet) says nothing about this take
+        let now = {
+            let pl = t.pat.as_mut()?;
+            if pl.gen == gen {
+                pl.unwrap(pb)
+            } else {
+                pl.peek(-1.0)
+            }
+        };
         let (pl, (rec, _, ch)) = (t.pat.as_ref()?, t.rec.as_ref()?);
         let loops = &c.project.patterns.iter().find(|p| p.id == pl.id)?.channel_loops;
         let done = rec.done();
         let offset = t.sent.min(done.len());
         let fresh = pat_take_notes(done[offset..].to_vec(), pl, *ch, c.transport.rec_quantize, loops);
-        let now = pl.peek(pb);
         let held = rec.held().map(|mut n| {
             n.end = now.max(n.start);
             n

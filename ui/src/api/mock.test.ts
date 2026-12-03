@@ -376,6 +376,18 @@ describe('pattern recording in the mock (like the engine: tests/midi_input.rs)',
       expect((await pat()).notes).toHaveLength(notes0);
     } finally { done(); }
   });
+  it('a running pattern take refuses another project, so it never lands in it (like the engine)', async () => {
+    const { be, pt, at, key, done } = await setup();
+    try {
+      await be.transportSet({ rec: true, countIn: false, recNotes: true });
+      await be.patternPlay(pt.id, { from: 0 });
+      at(1); await key(48, true); at(0.5); await key(48, false);
+      await expect(be.projectNew()).rejects.toThrow(/recording/);
+      await expect(be.templateOpen('x')).rejects.toThrow(/recording/);
+      await be.patternPlay(null);
+      expect((await be.getState()).undoLabel).toBe('Record notes');
+    } finally { done(); }
+  });
   it('Record turned off and on during the count-in keeps counting (like the engine)', async () => {
     const { be, pt, spb, at, key, inner, pat, done } = await setup();
     try {

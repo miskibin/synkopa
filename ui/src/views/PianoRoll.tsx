@@ -225,7 +225,11 @@ function Roll(props: { z: number; docked?: boolean }) {
   /** Steps the view scrolls over: the pattern plus room to draw on (the pattern grows to fit). */
   // a recording that extends this pattern reaches past its end before the take lands: the view
   // scrolls (and follows the playhead) that far
-  const hTotal = () => Math.min(MAX_STEP, Math.max(stepsOf(pt()), patRecState.pattern === pt().id ? patRecSteps() : 0) + ROOM);
+  // (the signal read first, always: the extent must follow a take that starts after this runs)
+  const hTotal = () => {
+    const rec = patRecSteps();
+    return Math.min(MAX_STEP, Math.max(stepsOf(pt()), patRecState.pattern === pt().id ? rec : 0) + ROOM);
+  };
   const maxSxAt = (pps: number) => Math.max(0, hTotal() * pps - gridW());
   const maxSx = () => maxSxAt(geo().pps);
   /** Zoom-out limit: half the fitted width, or further when that is needed to see all the steps the view scrolls over (pattern + room). */

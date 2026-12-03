@@ -488,6 +488,54 @@ fn a_typed_key_before_the_new_loop_is_live_is_not_recorded() {
 }
 
 #[test]
+fn a_key_held_across_the_loop_wrap_keeps_its_length() {
+    // a loop range: the playhead wraps while the key stays down and nothing else is played;
+    // the live view and the landed note must count that pass
+    let (p, pid) = with_pattern();
+    let bpm = p.bpm;
+    let e = engine(p);
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    let beat = |b: f64| (b * 60.0 / bpm * SR as f64) as usize;
+    e.midi_configure(None, true);
+    e.set_transport(None, Some(false), Some(true), None);
+    e.pattern_play(Some(pid), 0.0, Some((0.0, 4.0))).unwrap();
+    run(&mut rt, beat(1.0));
+    e.midi_event(on(48));
+    // the telemetry tick reads the take about every half beat here
+    let mut held = 0.0;
+    for _ in 0..7 {
+        run(&mut rt, beat(0.5));
+        held = e.pat_rec_frame().unwrap().held[0].len;
+    }
+    assert!((held - 14.0).abs() < 0.5, "held 3.5 beats across the wrap, shows {held} steps");
+    run(&mut rt, beat(0.5));
+    e.midi_event(off(48));
+    e.pattern_play(None, 0.0, None).unwrap();
+    let pat = e.project().patterns.into_iter().find(|x| x.id == pid).unwrap();
+    let n = pat.notes.iter().find(|n| n.p == Some(48)).unwrap();
+    assert!((n.step - 4.0).abs() < 0.3 && (n.len - 16.0).abs() < 0.3, "held for the whole loop: {n:?}");
+}
+
+#[test]
+fn an_extending_take_stops_at_the_end_of_the_song() {
+    let (p, pid) = with_pattern();
+    let bpm = p.bpm;
+    let e = engine(p);
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    let beat = |b: f64| (b * 60.0 / bpm * SR as f64) as usize;
+    e.midi_configure(None, true);
+    e.set_transport(None, Some(false), Some(true), None);
+    e.pattern_play(Some(pid), TOTAL_BEATS - 0.5, None).unwrap();
+    run(&mut rt, beat(1.0));
+    assert_eq!(e.shared().pat_beat(), TOTAL_BEATS, "held at the song's end, not wrapped to its start");
+    e.midi_event(on(48));
+    run(&mut rt, beat(0.25));
+    e.midi_event(off(48));
+    e.pattern_play(None, 0.0, None).unwrap();
+    assert!(e.project().patterns[0].notes.iter().all(|n| n.p != Some(48)), "nothing lands past the song");
+}
+
+#[test]
 fn a_new_telemetry_subscriber_gets_the_whole_take_again() {
     let (p, pid) = with_pattern();
     let bpm = p.bpm;

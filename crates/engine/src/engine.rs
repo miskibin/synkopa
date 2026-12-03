@@ -555,10 +555,12 @@ impl PatLoopRec {
     fn unwrap(&mut self, b: f64) -> f64 {
         let at = self.peek(b);
         if b >= 0.0 {
-            if !self.grow && b + 1e-9 < self.prev {
+            if self.wrapped(b) {
                 self.laps += self.span;
+                self.prev = b;
+            } else {
+                self.prev = self.prev.max(b);
             }
-            self.prev = b;
         }
         at
     }
@@ -568,10 +570,17 @@ impl PatLoopRec {
         if b < 0.0 {
             return self.prev.max(self.la) + self.laps;
         }
-        if !self.grow && b + 1e-9 < self.prev {
+        if self.wrapped(b) {
             return b + self.laps + self.span;
         }
         b + self.laps
+    }
+
+    /// `b` is on the next pass: the playhead went back more than half the loop. A smaller step
+    /// back is a position read a moment before the last one seen (the MIDI thread, the typing
+    /// keyboard and the housekeeping tick read it each on their own), not a wrap.
+    fn wrapped(&self, b: f64) -> bool {
+        !self.grow && b + self.span * 0.5 < self.prev
     }
 }
 
@@ -1864,6 +1873,7 @@ impl Engine {
             self.refresh_plugin_latency();
         }
         let shared = self.shared();
+        self.track_pat_take();
         let frame_parts;
         let mut take_capped = false;
         {
