@@ -145,7 +145,7 @@ function sendItems(m: Insert): MenuItem[] {
   const sends = sendsOf(m);
   const targets = S.project.inserts.filter(x => x.id !== 0 && x.id !== m.id);
   // the master is the first target: unticking it is FL's "route to this track only"
-  const master: MenuItem = { t: 'item', label: 'Master', checked: toMaster(m), disabled: toMaster(m) && !sends.length && !drivesKey(m.id), title: tr('c.rt.toMasterTip'), act: () => setToMaster(m.id, !toMaster(m)) };
+  const master: MenuItem = { t: 'item', label: 'Master', checked: toMaster(m), title: tr('c.rt.toMasterTip'), act: () => setToMaster(m.id, !toMaster(m)) };
   return [
     { t: 'sub', label: tr('c.rt.sendTo'), items: [master, { t: 'sep' }, ...(targets.length ? targets.map(x => {
       const s = sends.find(v => v.to === x.id), why = s ? null : sendBlock(m.id, x.id);
@@ -422,7 +422,9 @@ function Strip(props: { m: Insert; idx: number; full: boolean; lay: StripLayout;
         <div class="rtport">
           <Show when={m().id !== 0}>
             <span class="rtdot" title={tr('c.rt.portTip')} onPointerDown={portDown} />
-            <button class={['rtm', { on: toMaster(m()) }]} title={tr('c.rt.mTip')} aria-pressed={toMaster(m()) ? 'true' : 'false'} aria-label={tr('c.rt.toMaster')}
+            {/* heard nowhere (no master, no send, no sidechain it drives): the M warns, as FL's unrouted insert */}
+            <button class={['rtm', { on: toMaster(m()), silent: !toMaster(m()) && !sendsOf(m()).length && !drivesKey(m().id) }]}
+              title={!toMaster(m()) && !sendsOf(m()).length && !drivesKey(m().id) ? tr('c.rt.unroutedTip') : tr('c.rt.mTip')} aria-pressed={toMaster(m()) ? 'true' : 'false'} aria-label={tr('c.rt.toMaster')}
               onPointerDown={stop} onClick={() => setToMaster(m().id, !toMaster(m()))}>M</button>
           </Show>
         </div>

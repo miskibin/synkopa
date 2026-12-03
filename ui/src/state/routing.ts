@@ -45,16 +45,16 @@ export function removeSend(from: Id, to: Id) {
 export const drivesKey = (id: Id) => S.project.inserts.some(x => x.fx.some(f => f.key === id));
 
 /**
- * The insert's output into the master on or off. Off only while it sends somewhere, or while it
- * drives a sidechain: a "ghost kick", heard nowhere, still ducks the bass (as in FL Studio).
+ * The insert's output into the master on or off. With no send left it goes nowhere, as an
+ * unrouted insert in FL Studio: silent, or a "ghost kick" that still ducks the bass through a
+ * sidechain. The strip's M and its route line say so.
  */
 export function setToMaster(id: Id, on: boolean) {
   const m = S.project.inserts.find(x => x.id === id); if (!m || id === 0) return;
-  if (!on && !sendsOf(m).length && !drivesKey(id)) { say(t('c.rt.wouldSilence')); return; }
   const op = insertOp(id, { master: on });
   if (!op) return;
   commit([op], t('c.rt.undoMaster'));
-  say(t(on ? 'c.rt.masterOn' : sendsOf(m).length ? 'c.rt.masterOff' : 'c.rt.ghost', { a: nameOf(id) }));
+  say(t(on ? 'c.rt.masterOn' : sendsOf(m).length ? 'c.rt.masterOff' : drivesKey(id) ? 'c.rt.ghost' : 'c.rt.unrouted', { a: nameOf(id) }));
 }
 
 /** The op setting `from`'s send level to `to` (for a drag: one gesture, many updates). */
