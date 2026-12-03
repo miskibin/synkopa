@@ -32,6 +32,38 @@ describe('insertSound', () => {
     expect(insertSound(p, 4)).toBe('bass');
     expect(insertSound(p, 6)).toBe('other');
   });
+  it('follows routing: a clip or channel with its own insert sounds there, not on its track insert', () => {
+    const p = project({
+      inserts: [ins(0, 'Master'), ins(3, 'Insert 3'), ins(4, 'Insert 4'), ins(5, 'Insert 5')],
+      channels: [
+        { id: 10, name: 'Kick', kind: 'sample', source: 1, insert: 5 } as never,
+        { id: 11, name: 'Pluck', kind: 'synth', insert: null } as never,
+      ],
+      sources: [{ id: 1, name: 'take', path: 'C:/rec/t.wav' } as never, { id: 2, name: 'Lead Vox take', path: 'C:/rec/v.wav' } as never],
+      tracks: [{ id: 50, name: 'Track 1', insert: 3 } as never, { id: 51, name: 'Track 2', insert: 4 } as never],
+      patterns: [{ id: 70, name: 'Beat', notes: [{ ch: 10 }, { ch: 11 }] } as never],
+      clips: [
+        // the vocal clip plays into insert 4 although its track goes to 3
+        { id: 60, track: 0, kind: 'audio', ref: 2, insert: 4 } as never,
+        // the pattern's kick goes to insert 5 by its channel; only the pluck sounds on track 2's insert
+        { id: 61, track: 1, kind: 'pat', ref: 70 } as never,
+      ],
+    });
+    expect(insertSound(p, 3)).toBe('other');
+    expect(insertSound(p, 4)).toBe('vocal');
+    expect(insertSound(p, 5)).toBe('drums');
+  });
+  it('a comp clip counts by its comp name, else its takes', () => {
+    const p = project({
+      inserts: [ins(0, 'Master'), ins(3, 'Insert 3'), ins(4, 'Insert 4')],
+      sources: [{ id: 1, name: 'Bass DI', path: 'C:/rec/b1.wav' } as never],
+      tracks: [{ id: 50, name: 'Track 1', insert: 3 } as never, { id: 51, name: 'Track 2', insert: 4 } as never],
+      comps: [{ id: 80, name: 'Lead vocal comp', takes: [], regions: [], xfade: 0.01 }, { id: 81, name: 'Comp 2', takes: [{ id: 1, name: 't', ref: 1, start: 0, len: 4, offset: 0 }], regions: [], xfade: 0.01 }],
+      clips: [{ id: 60, track: 0, kind: 'comp', ref: 80 } as never, { id: 61, track: 1, kind: 'comp', ref: 81 } as never],
+    });
+    expect(insertSound(p, 3)).toBe('vocal');
+    expect(insertSound(p, 4)).toBe('bass');
+  });
   it('an insert others send to, with nothing of its own, is a bus', () => {
     const p = project({ inserts: [ins(0, 'Master'), ins(1, 'Insert 1', { sends: [{ to: 2, gain: 1 }] }), ins(2, 'Insert 2')] });
     expect(insertSound(p, 2)).toBe('bus');

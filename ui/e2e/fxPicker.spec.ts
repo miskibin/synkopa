@@ -65,6 +65,31 @@ test.describe('Effect picker', () => {
     await expect(app.locator('.fxp-s').filter({ hasText: 'OTT' })).toContainText('used 2× on drums');
   });
 
+  test('Alt+P pins the highlighted plugin, also an LV2 one whose URI holds a #', async ({ app }) => {
+    const search = await open(app, 3);
+    await search.fill('x42');
+    await expect(app.locator('.fxp-row').first()).toContainText('x42-dpl');
+    await app.keyboard.press('Alt+P');
+    await expect(app.locator('.fxp-row').first().locator('.fxp-pin')).toBeVisible();
+    await search.fill('');
+    await expect(app.locator('.fxp-s').first()).toContainText('x42-dpl');
+    await expect(app.locator('.fxp-s').first()).toContainText('pinned');
+    // and off again
+    await app.keyboard.press('Alt+P');
+    await expect(app.locator('.fxp-s').filter({ hasText: 'x42-dpl' })).toHaveCount(0);
+  });
+
+  test('Shift+Enter opens the presets of the highlighted effect', async ({ app }) => {
+    await open(app, 1);
+    await app.keyboard.press('Shift+Enter');
+    await expect(app.locator('.fxp-pi.focus')).toHaveCount(1);
+    await app.keyboard.press('ArrowDown');
+    const n0 = ins(1)(await engine(app)).fx.length;
+    await app.keyboard.press('Enter');
+    await pollEngine(app, s => ins(1)(s).fx.length).toBe(n0 + 1);
+    expect((await lastFx(app, 1)).preset).toBe(1);
+  });
+
   test('right-click pins an effect to Suggested; arrows and Enter add what is focused', async ({ app }) => {
     await open(app, 3);
     await app.locator('.fxp-li').filter({ hasText: 'Chorus' }).click({ button: 'right' });

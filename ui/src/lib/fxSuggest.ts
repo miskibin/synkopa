@@ -12,8 +12,10 @@ const asSound = (id: string | null | undefined): Sound | null => (id && (SOUNDS 
 
 /**
  * What insert `insId` carries: the master is the master; else its own name ("Lead Vox"), else the
- * most common kind among the channels routed to it and the tracks (and their clips) that play into
- * it; an insert nothing plays into but others send to is a bus.
+ * most common kind among what actually plays into it: channels routed to it, audio clips (their own
+ * insert, else their track's), comp clips (the comp's name, else its takes' samples), and pattern
+ * clips' channels that follow their track; a track's own icon or name counts double while the track
+ * sends something here. An insert nothing plays into but others send to is a bus.
  */
 export function insertSound(p: Project, insId: Id): Sound {
   if (insId === 0) return 'master';
@@ -25,16 +27,36 @@ export function insertSound(p: Project, insId: Id): Sound {
   const chans = new Map((p.channels ?? []).map(c => [c.id, c] as const));
   const votes = new Map<Sound, number>();
   const vote = (id: string | null | undefined, w = 1) => { const s = asSound(id); if (s && s !== 'other') votes.set(s, (votes.get(s) ?? 0) + w); };
+  // channels with their own insert play there whatever the clip's track says
   for (const c of p.channels ?? []) if (c.insert === insId) vote(channelIcon(c, src));
+  const feeds = new Set<number>(); // tracks with at least one clip sounding here
+  for (const c of p.clips) {
+    const track = p.tracks[c.track];
+    if (!track) continue;
+    if (c.kind === 'audio' || c.kind === 'comp') {
+      if ((c.insert ?? track.insert) !== insId) continue;
+      feeds.add(c.track);
+      if (c.kind === 'audio') { const s = src(c.ref); if (s) vote(sampleIcon(s)); continue; }
+      const comp = p.comps?.find(x => x.id === c.ref);
+      const named = comp && guessIcon(comp.name);
+      if (named) { vote(named); continue; }
+      for (const id of new Set(comp?.takes.map(t => t.ref) ?? [])) { const s = src(id); if (s) vote(sampleIcon(s)); }
+    } else if (c.kind === 'pat' && track.insert === insId) {
+      const pat = p.patterns.find(x => x.id === c.ref);
+      if (!pat) continue;
+      // only the channels that follow the clip's track sound on its insert
+      const here = new Set(pat.notes.map(n => n.ch).filter(ch => chans.has(ch) && chans.get(ch)!.insert == null));
+      if (!here.size && pat.notes.length) continue;
+      feeds.add(c.track);
+      for (const ch of here) vote(channelIcon(chans.get(ch)!, src));
+      if (!pat.notes.length) vote(patternIcon(pat, chans, src));
+    }
+  }
+  // a track's own icon or name says what it is for, while it plays here or holds nothing yet
   p.tracks.forEach((t, ti) => {
     if (t.insert !== insId) return;
-    const own = trackIcon(t);
-    if (own) { vote(own, 2); return; }
-    for (const c of p.clips) {
-      if (c.track !== ti) continue;
-      if (c.kind === 'audio') { const s = src(c.ref); if (s) vote(sampleIcon(s)); }
-      else if (c.kind === 'pat') { const pat = p.patterns.find(x => x.id === c.ref); if (pat) vote(patternIcon(pat, chans, src)); }
-    }
+    if (!feeds.has(ti) && p.clips.some(c => c.track === ti)) return;
+    vote(trackIcon(t), 2);
   });
   let best: Sound | null = null, bn = 0;
   for (const [s, n] of votes) if (n > bn) { best = s; bn = n; }

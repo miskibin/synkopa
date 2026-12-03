@@ -63,7 +63,10 @@ const SOUND_LABEL: Record<Exclude<Sound, 'other'>, TranslationKey> = {
 const soundLabel = (s: Sound) => (s === 'other' ? '' : tr(SOUND_LABEL[s]));
 
 /** A row or tile: a built-in effect, a scanned plugin, a project tool, or (in search) one preset of a built-in. */
-type Entry = { key: string; builtin?: BuiltinKind; plugin?: PluginInfo; tool?: 'notebook'; name: string; desc: string; preset?: number; presetName?: string };
+/** `base`: a preset row's effect key (usage and pins belong to the effect; plugin keys may hold any character, so it is never parsed out of `key`). */
+type Entry = { key: string; base?: string; builtin?: BuiltinKind; plugin?: PluginInfo; tool?: 'notebook'; name: string; desc: string; preset?: number; presetName?: string };
+/** The key usage and pins are kept under: the effect's, also for one of its preset rows. */
+const effectKey = (e: Entry) => e.base ?? e.key;
 /** What a list position holds: the entry, and under a suggestion, why it is there. */
 type Item = { e: Entry; why?: Why };
 
@@ -160,8 +163,8 @@ function FxPicker(props: { insId: Id }) {
   )] as const)));
   /** Each built-in's presets, built once per catalog and language (stable rows for the preset column). */
   const presetCache = createMemo(() => new Map(builtins().map(e => [e.builtin!, presetsOf(e.builtin!)] as const)));
-  const presetDocs = createMemo(() => builtins().flatMap(e => presetCache().get(e.builtin!)!.map((p, i) => ({ e: { ...e, key: e.key + '#' + i, preset: i, presetName: p.name } as Entry, doc: prepare({ name: p.name }) }))));
-  const useOf = (key: string) => decayed(usage()['*']?.[key.split('#')[0]], Date.now());
+  const presetDocs = createMemo(() => builtins().flatMap(e => presetCache().get(e.builtin!)!.map((p, i) => ({ e: { ...e, key: e.key + '#' + i, base: e.key, preset: i, presetName: p.name } as Entry, doc: prepare({ name: p.name }) }))));
+  const useOf = (e: Entry) => decayed(usage()['*']?.[effectKey(e)], Date.now());
   const results = createMemo<Entry[]>(() => {
     const s = q().trim();
     if (!s) return [];
@@ -172,7 +175,7 @@ function FxPicker(props: { insId: Id }) {
     for (const p of presetDocs()) { const sc = matchScore(s, p.doc); if (sc >= 0 && sc < 3000) ph.push([p.e, sc + 0.5]); }
     ph.sort((a, b) => a[1] - b[1]);
     hits.push(...ph.slice(0, MAX_PRESET_HITS));
-    return hits.sort((a, b) => a[1] - b[1] || useOf(b[0].key) - useOf(a[0].key) || Number(!!a[0].plugin) - Number(!!b[0].plugin) || a[0].name.localeCompare(b[0].name))
+    return hits.sort((a, b) => a[1] - b[1] || useOf(b[0]) - useOf(a[0]) || Number(!!a[0].plugin) - Number(!!b[0].plugin) || a[0].name.localeCompare(b[0].name))
       .map(([e]) => e);
   });
 
@@ -221,6 +224,8 @@ function FxPicker(props: { insId: Id }) {
       if (i < suggested().length) { e.preventDefault(); addItem(i); }
       return;
     }
+    // Alt+P: pin or unpin the focused effect (right-click does the same)
+    if (e.altKey && e.code === 'KeyP') { e.preventDefault(); return pin(cur()); }
     if (presetFocus() >= 0) {
       const np = curPresets().length;
       if (e.key === 'ArrowDown') { e.preventDefault(); setPresetFocus(Math.min(np - 1, presetFocus() + 1)); }
@@ -277,7 +282,7 @@ function FxPicker(props: { insId: Id }) {
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   };
   onCleanup(() => setDrag(null));
-  const pin = (ev: MouseEvent, e: Entry) => { ev.preventDefault(); if (!e.tool) togglePin(e.key.split('#')[0], e.name); };
+  const pin = (e: Entry | undefined) => { if (e && !e.tool) togglePin(effectKey(e), e.name); };
 
   // centred over the app, like the command palette: wherever it was opened from it is in the same
   // place and never cut by a window edge
@@ -306,7 +311,7 @@ function FxPicker(props: { insId: Id }) {
     title: tip(e),
     onPointerDown: (ev: PointerEvent) => down(ev, i),
     onPointerEnter: () => presetFocus() < 0 && setFocus(i),
-    onContextMenu: (ev: MouseEvent) => pin(ev, e),
+    onContextMenu: (ev: MouseEvent) => { ev.preventDefault(); pin(e); },
   });
   const isPinned = (e: Entry) => pins().includes(e.key);
 
@@ -432,8 +437,8 @@ function FxPicker(props: { insId: Id }) {
         </div>
         <div class="fxp-ft">
           <Show when={!q().trim() && suggested().length}><span><kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>{Math.min(9, suggested().length)}</kbd> {tr('c.picker.kSuggest')}</span></Show>
-          <span><kbd>↑↓←→</kbd> {tr('c.picker.kSelect')}</span><span><kbd>Enter</kbd> {tr('c.picker.kAdd')}</span><span><kbd>→</kbd> {tr('c.picker.kPresets')}</span>
-          <span class="grow" /><span>{tr('c.picker.kPin')}</span>
+          <span><kbd>↑↓←→</kbd> {tr('c.picker.kSelect')}</span><span><kbd>Enter</kbd> {tr('c.picker.kAdd')}</span><span><kbd>⇧ Enter</kbd> {tr('c.picker.kPresets')}</span>
+          <span class="grow" /><span><kbd>Alt</kbd>+<kbd>P</kbd> / {tr('c.picker.kPin')}</span>
         </div>
       </div>
       <Show when={drag()}>
