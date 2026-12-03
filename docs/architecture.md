@@ -385,6 +385,10 @@ tension handles halfway along each segment (shown on the clip under the pointer)
 - Shift+right-click a point opens its menu (type in a value in the control's unit, curve type,
   delete);
 - Ctrl+drag selects points (Shift adds); a selection moves together and Delete removes it.
+
+A right-click on the name bar starts the Playlist clip erase gesture. Shift+right-click on
+the name bar opens the clip menu.
+
 Each `AutoPoint` may carry `tension` (−1..1) and `shape` (`curve`, `double`, `hold`, `stairs`,
 default `curve`) for the segment that ends at it. They are omitted when default, so older
 projects load and play unchanged. `curve_at` (model.rs) and `curveAt` (`lib/automation.ts`) are

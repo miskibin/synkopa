@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { Clip } from '../src/api/types';
-import { drag, engine, expect, MOD, pollEngine, test } from './fixtures';
+import { centre, drag, engine, expect, MOD, pollEngine, test } from './fixtures';
 
 /** Page coordinates of beat `beat` on track `track`, from the grid's box, the zoom and the lane heights. */
 async function at(page: Page, track: number, beat: number) {
@@ -14,7 +14,7 @@ const clipsOn = (page: Page, track: number) => engine(page).then(s => s.project.
 const only = (cs: Clip[]) => cs.map(c => ({ start: c.start, kind: c.kind }));
 
 test.describe('Playlist', () => {
-  test('right-click adds and removes automation points, with undo and a separate clip menu', async ({ app }) => {
+  test('right-click edits automation points in the body and erases the clip on its name bar', async ({ app }) => {
     const master = (await engine(app)).project.inserts[0].id;
     await app.evaluate(async id => {
       const url = '/src/state/automation.ts';
@@ -65,10 +65,29 @@ test.describe('Playlist', () => {
     await expect(app.getByText('An automation needs at least one point')).toBeVisible();
     expect(points(await engine(app))).toEqual(initial.slice(1));
 
-    const header = await at(app, clip.track, clip.start + 4);
-    await app.mouse.click(header.x, header.y - h / 2 + 8, { button: 'right' });
-    await app.getByText('Delete clip', { exact: true }).click();
-    await pollEngine(app, s => s.project.clips.some(c => c.id === clip.id)).toBe(false);
+    // At minimum track height, the envelope still cannot be used to erase the clip.
+    const lane = app.locator('.lanesCol .lane').nth(clip.track);
+    const handle = await centre(lane.locator('.lresize'));
+    await drag(app, handle, { ...handle, y: handle.y - h });
+    const minHeight = 28;
+    await pollEngine(app, s => s.project.tracks[clip.track].h).toBe(minHeight);
+    const pos = await at(app, clip.track, clip.start + 4);
+    await app.mouse.click(pos.x, pos.y + 7, { button: 'right' });
+
+    const nameY = pos.y - minHeight / 2 + 8;
+    await app.keyboard.down('Shift');
+    await app.mouse.click(pos.x, nameY, { button: 'right' });
+    await app.keyboard.up('Shift');
+    await expect(app.getByText('Delete clip', { exact: true })).toBeVisible();
+    await app.keyboard.press('Escape');
+
+    const hasClip = (s: Awaited<ReturnType<typeof engine>>) => s.project.clips.some(c => c.id === clip.id);
+    await app.mouse.click(pos.x, nameY, { button: 'right' });
+    await pollEngine(app, hasClip).toBe(false);
+    expect(points(await engine(app))).toEqual(initial.slice(1));
+    await app.keyboard.press(`${MOD}+z`);
+    await pollEngine(app, hasClip).toBe(true);
+    expect(points(await engine(app))).toEqual(initial.slice(1));
   });
 
   test('draw a clip, move it, delete it, with undo and redo', async ({ app }) => {

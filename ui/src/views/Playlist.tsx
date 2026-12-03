@@ -132,7 +132,7 @@ function sameDrawnChannel(a: Channel | undefined, b: Channel): boolean {
 }
 
 /** `cb`: a comp region boundary (`bnd` = its index in `boundaries(comp.regions)`). */
-/** `head`: on the clip's name bar (the top CLIP_HEAD px), where a right-click opens its menu. */
+/** `head`: on the clip's name bar (the top CLIP_HEAD px). */
 /** `warp`: a warp pin under the pointer (its index in `Clip.warp`); drag re-times around it. */
 interface Hit { c: Clip; edge: 'l' | 'r' | 'fi' | 'fo' | 'cb' | 'menu' | null; bnd?: number; head?: boolean; warp?: number }
 /** Height (px) of a clip's name bar. */
@@ -852,12 +852,21 @@ export function Playlist() {
     const modK = e.ctrlKey || e.metaKey;
     if (e.button === 2 && modK) return zoomBoxDrag(e);
     const p = pt(e), h = hit(p.x, p.y), id = h?.c.id ?? null;
-    // Right-click opens the name bar menu. On the body, envelopes edit points and other clips delete.
     if (e.button === 2 && h?.head && h.edge !== 'cb') {
-      e.preventDefault(); closeMenu();
+      closeMenu();
+      // The automation name bar erases the clip. Its body uses right-click to edit points.
+      if (h.c.kind === 'auto' && !e.shiftKey) {
+        if (U.autoSel) setU('autoSel', null);
+        return rightDown(e, h);
+      }
+      e.preventDefault();
       return openClipMenu(e.clientX, e.clientY, h.c, p);
     }
-    if (h?.c.kind === 'auto' && editable() && (e.button === 0 || e.button === 2) && envDown(e, h.c, p.x, p.y)) return;
+    if (h?.c.kind === 'auto' && editable() && (e.button === 0 || e.button === 2)) {
+      if (envDown(e, h.c, p.x, p.y)) return;
+      // Even if the lane is too short to show editable points, the name bar is the erase target.
+      if (e.button === 2) { e.preventDefault(); closeMenu(); return; }
+    }
     const near = h || modK || laneHit(p.x, p.y) ? null : nearEdge(p.x, p.y);
     if (near && (e.button === 0 || e.button === 2)) {
       // an automation point drawn on the clip's edge reaches past it: the point, not a trim
@@ -1247,8 +1256,7 @@ export function Playlist() {
     const sx = e.clientX, sy = e.clientY;
     const ev = (x: PointerEvent): PlRightEv => ({ clientX: x.clientX, clientY: x.clientY, ...pt(x) });
     // FL: right-click deletes, right-drag deletes what it crosses, a double right-click on
-    // empty space held and swept mutes (playlistRight.ts). A clip's name bar opens the menu
-    // (handled before this); a comp boundary keeps its menu.
+    // empty space held and swept mutes (playlistRight.ts). A comp boundary keeps its menu.
     playlistRightDown({
       clips: () => rawOf(S.project).clips,
       onSegment: clipsOnSegment,
