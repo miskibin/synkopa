@@ -134,9 +134,9 @@ describe('a strip shows less in a shorter mixer', () => {
     // knobs without their values are 12 px lower
     expect(stripLayout('normal', 240, false, all).knobs).toBe('mini');
     expect(stripLayout('normal', 240, false, { ...all, vals: false }).knobs).toBe('full');
-    // the maximized mixer without its send dots: that row's room goes to the strip
+    // the maximized mixer always keeps its send dots: the docked cables switch does not free that row
     expect(stripLayout('normal', 450, true, all).fx).toBe(false);
-    expect(stripLayout('normal', 450, true, { ...all, routing: false }).fx).toBe(true);
+    expect(stripLayout('normal', 450, true, { ...all, routing: false }).fx).toBe(false);
     // not measured yet: everything that is switched on
     expect(stripLayout('wide', 0, false, { ...all, fx: false, foot: false, eq: false })).toEqual({ knobs: 'full', foot: false, scale: true, eq: 'none', fx: false });
   });
@@ -219,9 +219,9 @@ describe("the docked mixer's cable lane (#437)", () => {
     const scTip = document.querySelector('.routelane .cable.sc title')?.textContent ?? '';
     expect(scTip).toMatch(/Compressor/);
     expect(scTip).toContain('Kick');
-    // the docked strips carry the drag dot and the M switch while the lane shows
+    // the docked strips carry the drag dot while the lane shows (no M button: the master route is a cable)
     expect(document.querySelector(`.strip[data-ins="${kick}"] .rtdot`)).not.toBeNull();
-    expect(document.querySelector(`.strip[data-ins="${kick}"] .rtm`)).not.toBeNull();
+    expect(document.querySelector('.strip .rtm')).toBeNull();
     // and the SC tag reads SC, as in the maximized mixer
     expect(document.querySelector('.routelane .cable.sc text')?.textContent).toBe('SC');
     // a send and a sidechain between the same strips never share a curve in the compact lane (#444 review)
@@ -321,15 +321,47 @@ describe("the docked mixer's cable lane (#437)", () => {
     // the strips keep no send port without routing
     expect(document.querySelector(`.strip[data-ins="${kick}"] .rtdot`)).toBeNull();
     expect(JSON.parse(localStorage.getItem('wave.prefs')!).mixRouting).toBe(false);
-    // the maximized mixer hides its lane with it (one switch, as the Show menu's Routing cables)
+    // the maximized mixer keeps its lane and dots: the switch is the docked Mixer's
     ui.setU({ mixView: true });
     render(() => <MixView />);
     settle();
-    expect(document.querySelector('.mixview .routelane')).toBeNull();
-    expect(document.querySelector('.mixview .mvcables')).toBeNull();
-    // back on: the maximized lane returns, without a chip in its title bar
-    prefs.setPref('mixRouting', true);
-    settle();
     expect(document.querySelector('.mixview .routelane')).not.toBeNull();
+    expect(document.querySelector(`.mixview .strip[data-ins="${kick}"] .rtdot`)).not.toBeNull();
+    expect(document.querySelector('.mixview .mvcables')).toBeNull();
+    prefs.setPref('mixRouting', true);
+  });
+
+  it("draws only the selected insert's cable to the Master; right-click cuts it, a drag onto the Master restores it", async () => {
+    const { kick, bass } = await routedPair();
+    ui.setU({ mixView: true, mixSel: 0 });
+    render(() => <MixView />);
+    settle();
+    const master = () => document.querySelectorAll('.mixview .routelane .cable.master');
+    // the Master selected: no cable to itself, and none for the unselected inserts
+    expect(master().length).toBe(0);
+    A.selectInsert(bass);
+    settle();
+    expect(master().length).toBe(1);
+    expect(master()[0].querySelector('title')?.textContent).toMatch(/→ Master/);
+    A.selectInsert(kick);
+    settle();
+    expect(master().length).toBe(1);
+    expect(master()[0].querySelector('title')?.textContent).toContain('Kick');
+    // right-click: cut from the Master (the kick still sends to its bass inserts)
+    fireEvent.contextMenu(master()[0].querySelector('path')!, { clientX: 40, clientY: 40 });
+    const cut = ui.U.menu!.items.find(i => i.t === 'item' && i.label === 'Cut from the Master') as { act: () => void };
+    expect(cut).toBeTruthy();
+    ui.closeMenu();
+    cut.act();
+    await syncEngine(mock, store, edit);
+    settle();
+    expect(store.S.project.inserts.find(m => m.id === kick)!.master).toBe(false);
+    expect(master().length).toBe(0);
+    // undo brings the cable back
+    await A.undo();
+    await syncEngine(mock, store, edit);
+    settle();
+    expect(store.S.project.inserts.find(m => m.id === kick)!.master).not.toBe(false);
+    expect(master().length).toBe(1);
   });
 });

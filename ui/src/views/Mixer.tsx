@@ -318,7 +318,10 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
     setRouteDrag(at(e)); say(tr('c.rt.dragHint'));
     track(ev => setRouteDrag(at(ev)), ev => {
       const d = at(ev); setRouteDrag(null);
-      if (d?.over != null && ev.type === 'pointerup') sendTo(from, d.over);
+      if (d?.over == null || ev.type !== 'pointerup') return;
+      // onto the Master: the output into the master (a send cannot go there; FL's master route)
+      if (d.over === 0) { const src = S.project.inserts.find(x => x.id === from); if (src && !toMaster(src)) setToMaster(from, true); else say(tr('c.rt.alreadyMaster', { a: tName(src?.name ?? '') || 'Insert ' + from })); }
+      else sendTo(from, d.over);
     }, 'copy');
   };
   return (
@@ -420,16 +423,16 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
       </div>
       <Show when={lay().foot}><span class={['db', { unity: Math.abs(shownVol() - VOL_UNITY) < 1e-4 }]}>{volText(shownVol())}</span></Show>
       <Show when={props.full}><span class="route" title={route()}>{route()}</span></Show>
-      {/* routing (the cables below the strips): drag the dot onto another strip = a send; M = into the master.
-          Docked too, while the cable lane shows (#437): the lane's hint and drags assume the dot is there */}
-      <Show when={(props.full || props.routed) && prefs().mixRouting}>
+      {/* routing (the cables below the strips): drag the dot onto another strip = a send, onto the
+          Master = its output back into the master. Always maximized; docked while the cable lane
+          shows (#437): the lane's hint and drags assume the dot is there. The output into the
+          master is the selected insert's cable to the Master (FL), not a button per strip */}
+      <Show when={props.full || props.routed}>
         <div class="rtport">
           <Show when={m().id !== 0}>
-            <span class="rtdot" title={tr('c.rt.portTip')} onPointerDown={portDown} />
-            {/* heard nowhere (no master, no send, no sidechain it drives): the M warns, as FL's unrouted insert */}
-            <button class={['rtm', { on: toMaster(m()), silent: !toMaster(m()) && !sendsOf(m()).length && !drivesKey(m().id) }]}
-              title={!toMaster(m()) && !sendsOf(m()).length && !drivesKey(m().id) ? tr('c.rt.unroutedTip') : tr('c.rt.mTip')} aria-pressed={toMaster(m()) ? 'true' : 'false'} aria-label={tr('c.rt.toMaster')}
-              onPointerDown={stop} onClick={() => setToMaster(m().id, !toMaster(m()))}>M</button>
+            {/* heard nowhere (no master, no send, no sidechain it drives): the dot warns, as FL's unrouted insert */}
+            <span class={['rtdot', { silent: !toMaster(m()) && !sendsOf(m()).length && !drivesKey(m().id) }]}
+              title={!toMaster(m()) && !sendsOf(m()).length && !drivesKey(m().id) ? tr('c.rt.unroutedTip') : tr('c.rt.portTip')} onPointerDown={portDown} />
           </Show>
         </div>
       </Show>
@@ -550,7 +553,7 @@ export function stripLayout(size: MixStrip, h: number, full = false, show: Strip
   const L = LAY;
   // the fader's length with the least a strip shows: its name (the Mix view's strips carry the
   // route row and, while routing shows, the send port; docked with the cable lane (#437), just the port)
-  let f = h - L.head - L.gap - L.pad - (full ? L.route + (show.routing ? L.port : 0) : routed && show.routing ? L.port : 0);
+  let f = h - L.head - L.gap - L.pad - (full ? L.route + L.port : routed && show.routing ? L.port : 0);
   /** Show a section that costs the fader `cost` px, if the fader still has `keep` px after it. */
   const take = (cost: number, keep: number) => (f - cost >= keep ? (f -= cost, true) : false);
   const mini = take(L.mini + L.gap, 96);
@@ -621,11 +624,11 @@ function Strips(props: { full: boolean }) {
   const key = props.full ? 'full' : 'dock';
   const [view, setView] = createSignal({ x: 0, w: window.innerWidth, h: 0 });
   const sync = () => { stripScroll[key] = el.scrollLeft; if (el.scrollLeft !== view().x || el.clientWidth !== view().w || el.clientHeight !== view().h) setView({ x: el.scrollLeft, w: el.clientWidth, h: el.clientHeight }); };
-  // the cable lane: on wherever the Mixer is (maximized, docked, floating) while routing shows —
-  // the Show menu's "Routing cables", which the title bar's Cables chip and Settings flip too (#437).
-  // Docked it asks for room first: below the breakpoint it would cost the strips their knob row,
-  // so it waits for a taller Mixer (the maximized Mixer always shows its lane)
-  const routed = () => prefs().mixRouting && (props.full || !view().h || view().h >= LANE_DOCK_FROM);
+  // the cable lane: always in the maximized Mixer (it is where routing is done); docked and
+  // floating while the Show menu's "Cables in docked Mixer" is on — the title bar's Cables chip
+  // and Settings flip it too (#437). Docked it asks for room first: below the breakpoint it would
+  // cost the strips their knob row, so it waits for a taller Mixer
+  const routed = () => props.full || (prefs().mixRouting && (!view().h || view().h >= LANE_DOCK_FROM));
   // the strip row's own height (the Mix view's routing lane is under it; docked, its compact lane)
   const lay = createMemo(() => stripLayout(prefs().mixStrip, view().h && Math.max(1, view().h - (routed() ? (props.full ? LANE_H : LANE_DOCK) : 0)), props.full, stripShow(), routed()), { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
   onMount(() => {
@@ -664,7 +667,7 @@ function Strips(props: { full: boolean }) {
     <div ref={el} class={['strips', 'sw-' + prefs().mixStrip, { routed: props.full || routed(), noscale: !lay().scale, bare: lay().knobs === 'none', novals: !prefs().mixKnobVals }]} style={{ '--strip-w': stripPx() + 'px' }}>
       <Show when={props.full || routed()} fallback={row()}>
         <div class="striprow">{row()}</div>
-        <Show when={routed()}><RouteLane compact={!props.full} /></Show>
+        <Show when={routed()}><RouteLane compact={!props.full} scrollX={view().x} /></Show>
       </Show>
     </div>
   );
@@ -688,7 +691,7 @@ const [stripW, setStripW] = createSignal(112);
 let laneEl: HTMLDivElement | undefined;
 
 /** The cable lane under the strips. `compact`: docked / floating (shallower curves; a send's level chip only on the selected insert's cables). */
-function RouteLane(props: { compact?: boolean }) {
+function RouteLane(props: { compact?: boolean; scrollX?: number }) {
   const laneH = () => props.compact ? LANE_DOCK : LANE_H;
   let el!: HTMLDivElement;
   onMount(() => {
@@ -704,6 +707,26 @@ function RouteLane(props: { compact?: boolean }) {
   // sidechains (a Compressor on "to" listening to "from"): dashed, they carry no sound into the mix
   const scCables = createMemo(() => S.project.inserts.flatMap(t => sidechainSources(t).filter(k => index().has(k.id)).map(k => `${k.id}:${t.id}`)));
   const cx = (i: number) => i * stripW() + stripW() / 2;
+  // the selected insert's output into the master (FL shows only the selected one's, so a big
+  // project's lane stays readable): docked, the Master is pinned at the left of the scrolled row
+  const masterCable = createMemo(() => {
+    const m = S.project.inserts.find(x => x.id === U.mixSel);
+    const mi = index().get(0);
+    if (!m || m.id === 0 || !toMaster(m) || mi == null) return null;
+    const a = index().get(m.id) ?? 0;
+    const x2 = props.compact && mi === 0 ? Math.max(cx(0), (props.scrollX ?? 0) + stripW() / 2) : cx(mi);
+    const x1 = cx(a), depth = Math.min(laneH() - 6, 12 + Math.min(18, Math.abs(x2 - x1) * 0.06));
+    return { id: m.id, color: m.color, d: `M${x1} 0 C${x1} ${depth} ${x2} ${depth} ${x2} 0` };
+  });
+  const masterMenu = (e: MouseEvent, id: Id) => {
+    e.preventDefault(); e.stopPropagation();
+    const m = S.project.inserts.find(x => x.id === id); if (!m) return;
+    const sends = sendsOf(m).length > 0;
+    openMenu(e.clientX, e.clientY, [
+      { t: 'title', label: nameOf(id) + ' → Master' },
+      { t: 'item', label: tr('c.rt.masterCut'), title: sends ? tr('c.rt.toMasterTip') : tr('c.rt.masterCutNo'), act: () => setToMaster(id, false) },
+    ], 220);
+  };
   // a cable dips lower the farther it goes, and one more step per send of the same strip (no stacking).
   // Compact: the dip is bounded by the room LEFT AFTER the depth step, so the step survives even
   // where the distance term would clamp — two cables of one strip never land on one curve (a busy
@@ -748,6 +771,13 @@ function RouteLane(props: { compact?: boolean }) {
             <circle cx={cx(i()) + 0.5} cy={laneH() - 3} r="1.6" />
           </g>
         )}</For>
+        <Show when={masterCable()}>{mc => (
+          <g class="cable master">
+            <path d={mc().d} fill="none" stroke={mc().color} stroke-width="2" stroke-linecap="round" pathLength="1" onContextMenu={e => masterMenu(e, mc().id)}>
+              <title>{tr('c.rt.masterTip', { a: nameOf(mc().id) })}</title>
+            </path>
+          </g>
+        )}</Show>
         <For each={cables()}>{key => {
           const [fromId, to, k] = key.split(':').map(Number);
           const src = () => S.project.inserts[index().get(fromId) ?? 0];
@@ -798,7 +828,7 @@ function RouteLane(props: { compact?: boolean }) {
           return <path class="rtghost" d={`M${x1()} 0 C${x1()} 36 ${d().x} 36 ${d().x} ${d().y}`} fill="none" stroke-width="2" stroke-dasharray="5 4" />;
         }}</Show>
       </svg>
-      <Show when={!cables().length && !scCables().length && !routeDrag()}><div class="lanehint">{tr('c.rt.laneEmpty')}</div></Show>
+      <Show when={!cables().length && !scCables().length && !masterCable() && !routeDrag()}><div class="lanehint">{tr('c.rt.laneEmpty')}</div></Show>
     </div>
   );
 }
@@ -898,7 +928,7 @@ function MixHead() {
     <>
       <span class="tile" style={{ width: '20px', height: '20px', background: 'var(--line)', color: 'var(--fg2)' }}><Icon d={MIX_ICON} size={12} /></span>
       <span class="wintitle">{tr('c.mv.mixer')}</span>
-      {/* the cable lane docked and floating: the same "Routing cables" switch as the Show menu, one click closer */}
+      {/* the cable lane docked and floating: the same "Cables in docked Mixer" switch as the Show menu, one click closer */}
       <Show when={!U.mixView}>
         <button class={['chip mvcables', { on: prefs().mixRouting }]} title={tr('c.mv.cablesTip')} aria-pressed={prefs().mixRouting ? 'true' : 'false'} aria-label={tr('c.mv.cablesTip')}
           onPointerDown={e => e.stopPropagation()} onClick={() => { const on = !prefs().mixRouting; setPref('mixRouting', on); say(tr(on ? 'c.mv.cablesOn' : 'c.mv.cablesOff')); }}>
