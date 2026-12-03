@@ -53,3 +53,26 @@ test('the Browser pattern preview follows a local note edit and an engine restor
   }, state);
   await expect(preview).toHaveAttribute('src', original!);
 });
+
+test('reordering drum channels updates the rows of an otherwise unchanged Browser preview', async ({ app }) => {
+  const state = await engine(app);
+  const [a, b] = state.project.channels!;
+  const pattern = state.project.patterns[0];
+  pattern.notes = [{ ch: a.id, step: 0, len: 1 }, { ch: b.id, step: 4, len: 1 }];
+  const apply = () => app.evaluate(async dto => {
+    const url = '/src/state/store.ts';
+    const { replaceState } = await import(/* @vite-ignore */ url);
+    replaceState(dto);
+  }, state);
+  const preview = app.locator('.browser .pitem .pprev').first();
+  await apply();
+  await expect(preview).toHaveAttribute('src', /^data:image\/png/);
+  const original = await preview.getAttribute('src');
+  const channels = state.project.channels!;
+  [channels[0], channels[1]] = [b, a];
+  await apply();
+  await expect(preview).not.toHaveAttribute('src', original!);
+  [channels[0], channels[1]] = [a, b];
+  await apply();
+  await expect(preview).toHaveAttribute('src', original!);
+});
