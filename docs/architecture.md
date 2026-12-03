@@ -1260,8 +1260,11 @@ Projects without `comps` open unchanged (`#[serde(default)]`).
   1 s to settle (an unplug or a default-device change arrives as a burst of
   notifications, and every reopen rebuilds the engine graph). A reopen that
   fails, or a stream that dies again within 10 s, backs off 2, 4 … 30 s, and
-  after 8 attempts in a row the thread gives up and the status asks the user
-  to choose the device again. A lost input (its errors are kept apart from the
+  after 8 attempts in a row the thread gives up (finishing a take, stopping
+  monitoring) and the status says so. While given up it only looks at the
+  device list every 5 s (no open) and reopens once when the chosen output is
+  listed again; `set_input` with no device open only records the wish and
+  never opens the device by itself. A lost input (its errors are kept apart from the
   output's) is closed and reported once in `AudioStatus.inputError`; the output
   plays on. `AudioStatus.restarts` counts the reopenings, the reason is in
   `note`, and each change is pushed as an `audio-status` event that the UI

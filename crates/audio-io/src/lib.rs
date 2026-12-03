@@ -270,6 +270,22 @@ impl Backend for Cpal {
     fn focusrite_present(&self) -> Option<bool> {
         asio::focusrite_usb_present()
     }
+    fn output_listed(&self, cfg: &AudioConfig) -> bool {
+        output_listed(cfg)
+    }
+}
+
+/// Whether the output `cfg` names is listed right now, without opening anything (ASIO: the
+/// driver is registered and, for a Focusrite, its USB device is present).
+fn output_listed(cfg: &AudioConfig) -> bool {
+    if cfg.host == "asio" && asio_compiled() {
+        return check_asio_output(cfg, &asio::driver_names(), asio::focusrite_usb_present).is_none();
+    }
+    let (host, _) = pick_host(&cfg.host);
+    match cfg.output.as_deref().filter(|n| !n.is_empty()) {
+        Some(name) => find(host.output_devices(), name).is_some(),
+        None => host.default_output_device().is_some(),
+    }
 }
 
 impl Device for Running {

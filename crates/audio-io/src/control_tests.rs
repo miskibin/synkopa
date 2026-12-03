@@ -17,6 +17,10 @@ struct Rig {
     /// The open input reports an error.
     input_dies: AtomicBool,
     input_opens: AtomicU32,
+    /// Looks at the device list.
+    listed: AtomicU32,
+    /// The output is unplugged: it is not listed and cannot be opened.
+    absent: AtomicBool,
     /// Opens fall back to the default output (the named one is missing).
     fallback: AtomicBool,
     /// The input device each input open used.
@@ -73,6 +77,10 @@ impl Backend for Fake {
     fn open(&mut self, _: &Arc<Engine>, cfg: &AudioConfig, want_input: bool, restarts: u32) -> (Option<FakeDev>, AudioStatus) {
         self.0.opens.fetch_add(1, SeqCst);
         thread::sleep(Duration::from_millis(self.0.open_ms.load(SeqCst).into()));
+        if self.0.absent.load(SeqCst) {
+            let error = Some("no output device".into());
+            return (None, AudioStatus { config: cfg.clone(), error, restarts, ..Default::default() });
+        }
         let mut st = AudioStatus { config: cfg.clone(), running: true, actual_output: "Speakers".into(), restarts, ..Default::default() };
         if self.0.fallback.load(SeqCst) {
             st.unavailable_output = cfg.output.clone();
@@ -85,6 +93,10 @@ impl Backend for Fake {
     }
     fn focusrite_present(&self) -> Option<bool> {
         None
+    }
+    fn output_listed(&self, _: &AudioConfig) -> bool {
+        self.0.listed.fetch_add(1, SeqCst);
+        !self.0.absent.load(SeqCst)
     }
 }
 
@@ -158,38 +170,38 @@ fn a_device_that_keeps_dying_is_reopened_with_backoff_not_every_check() {
     assert!((1..=2).contains(&reopens), "{reopens} reopens in 3.5 s");
 }
 
+/// A control loop driven by hand (no thread), for schedules too long to wait for.
+fn control(rig: &Arc<Rig>, engine: Arc<Engine>) -> Control<Fake, impl Fn(&AudioStatus)> {
+    let mut c = Control::new(engine, Fake(rig.clone()), |_: &AudioStatus| {}, Arc::new(Mutex::new(AudioStatus::default())));
+    c.cfg_now = wasapi();
+    c
+}
+
+/// Runs the automatic reopens of a lost device until the loop gives up; returns the waits.
+fn give_up(c: &mut Control<Fake, impl Fn(&AudioStatus)>) -> Duration {
+    let mut waited = Duration::ZERO;
+    c.schedule_reopen("unplugged".into());
+    while let Some(l) = c.lost.take() {
+        waited += l.at.saturating_duration_since(Instant::now());
+        c.reopen(l.why);
+        // a reopened stream dies before it is STABLE
+        if c.lost.is_none() && c.cur.is_some() {
+            c.schedule_reopen("unplugged".into());
+        }
+    }
+    waited
+}
+
 #[test]
 fn reopening_gives_up_after_a_bounded_number_of_attempts() {
     // the delays add up to a couple of minutes, so the schedule is checked directly
     let engine = Engine::new(Project::empty(), Arc::new(NoPlugins));
     let rig = Arc::new(Rig::default());
     engine.set_transport(None, None, None, Some(true)); // monitoring the mic
-    let mut c = Control {
-        engine: engine.clone(),
-        backend: Fake(rig.clone()),
-        changed: |_: &AudioStatus| {},
-        snapshot: Arc::new(Mutex::new(AudioStatus::default())),
-        cur: None,
-        status: AudioStatus::default(),
-        cfg_now: wasapi(),
-        want_input: true,
-        lost: None,
-        streak: 0,
-        opened_at: Instant::now(),
-        restarts: 0,
-        next_presence_check: Instant::now(),
-    };
+    let mut c = control(&rig, engine.clone());
+    c.want_input = true;
     rig.dying.store(true, SeqCst);
-    let mut waited = Duration::ZERO;
-    c.schedule_reopen("unplugged".into());
-    while let Some(l) = c.lost.take() {
-        waited += l.at.saturating_duration_since(Instant::now());
-        c.reopen(l.why);
-        // the reopened stream dies before it is STABLE
-        if c.lost.is_none() && c.cur.is_some() {
-            c.schedule_reopen("unplugged".into());
-        }
-    }
+    let waited = give_up(&mut c);
     assert_eq!(rig.opens.load(SeqCst), MAX_REOPENS);
     assert!(c.cur.is_none() && !c.status.running);
     let e = c.status.error.clone().unwrap();
@@ -198,6 +210,54 @@ fn reopening_gives_up_after_a_bounded_number_of_attempts() {
     // with no device left, monitoring stops and a later device choice does not reopen the mic
     assert!(!engine.state().transport.monitor);
     assert!(!c.want_input);
+}
+
+#[test]
+fn after_giving_up_the_input_requests_never_open_the_device() {
+    let rig = Arc::new(Rig::default());
+    let mut c = control(&rig, Engine::new(Project::empty(), Arc::new(NoPlugins)));
+    rig.absent.store(true, SeqCst);
+    give_up(&mut c);
+    let opens = rig.opens.load(SeqCst);
+    let error = c.status.error.clone();
+    assert!(error.is_some());
+    // transport Stop closes the input, arming / monitoring opens it, the latency dialog too:
+    // none may block on a device open or undo the give-up
+    for on in [false, true, false] {
+        let st = c.input(on);
+        assert_eq!(st.error, error);
+    }
+    assert_eq!(rig.opens.load(SeqCst), opens, "no implicit open");
+    assert!(c.gave_up.is_some(), "still given up");
+}
+
+#[test]
+fn a_device_connected_again_after_giving_up_is_reopened_once() {
+    let rig = Arc::new(Rig::default());
+    let mut c = control(&rig, Engine::new(Project::empty(), Arc::new(NoPlugins)));
+    rig.absent.store(true, SeqCst);
+    give_up(&mut c);
+    let opens = rig.opens.load(SeqCst);
+    // not listed yet: only the device list is looked at, once per REAPPEAR_POLL
+    c.watch(false);
+    assert_eq!(rig.listed.load(SeqCst), 0, "not before REAPPEAR_POLL");
+    c.gave_up = Some(Instant::now());
+    c.watch(false);
+    c.watch(false);
+    assert_eq!(rig.listed.load(SeqCst), 1);
+    assert_eq!(rig.opens.load(SeqCst), opens, "no open while it is absent");
+    // plugged in again
+    rig.absent.store(false, SeqCst);
+    c.gave_up = Some(Instant::now());
+    c.watch(false);
+    assert_eq!(rig.opens.load(SeqCst), opens + 1, "exactly one reopen");
+    assert!(c.status.running && c.status.error.is_none(), "{:?}", c.status);
+    assert!(c.status.note.as_deref().is_some_and(|n| n.contains("connected again")));
+    assert!(c.gave_up.is_none());
+    for _ in 0..3 {
+        c.watch(false);
+    }
+    assert_eq!(rig.opens.load(SeqCst), opens + 1);
 }
 
 #[test]

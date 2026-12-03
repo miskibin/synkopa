@@ -39,6 +39,10 @@ pub(crate) const STABLE: Duration = Duration::from_secs(10);
 /// Automatic reopens in a row (failed, or dying before [`STABLE`]) before giving up.
 pub(crate) const MAX_REOPENS: u32 = 8;
 
+/// After giving up, how often the thread looks whether the chosen output is listed again
+/// (a cheap device-list check, no open): a replugged interface comes back by itself.
+pub(crate) const REAPPEAR_POLL: Duration = Duration::from_secs(5);
+
 /// Delay before the `n`-th consecutive attempt to reopen a lost output (1, 2, 4 … 30 s).
 pub(crate) fn retry_delay(n: u32) -> Duration {
     Duration::from_secs(1u64 << n.min(5)).min(Duration::from_secs(30))
@@ -76,6 +80,8 @@ pub(crate) trait Backend: Send + 'static {
     fn open(&mut self, engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool, restarts: u32) -> (Option<Self::Dev>, AudioStatus);
     /// `Some(false)` when the Focusrite USB interface is known to be unplugged.
     fn focusrite_present(&self) -> Option<bool>;
+    /// Whether the output `cfg` names is listed by the system right now (nothing is opened).
+    fn output_listed(&self, cfg: &AudioConfig) -> bool;
 }
 
 enum Req {
@@ -136,9 +142,31 @@ struct Control<B: Backend, F: Fn(&AudioStatus)> {
     opened_at: Instant,
     restarts: u32,
     next_presence_check: Instant,
+    /// Automatic reopening gave up: the next look at the device list, if any.
+    gave_up: Option<Instant>,
 }
 
 impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
+    fn new(engine: Arc<Engine>, backend: B, changed: F, snapshot: Arc<Mutex<AudioStatus>>) -> Self {
+        let status = snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        Self {
+            engine,
+            backend,
+            changed,
+            snapshot,
+            cur: None,
+            status,
+            cfg_now: AudioConfig::default(),
+            want_input: false,
+            lost: None,
+            streak: 0,
+            opened_at: Instant::now(),
+            restarts: 0,
+            next_presence_check: Instant::now(),
+            gave_up: None,
+        }
+    }
+
     fn publish(&mut self) {
         if let Some(r) = self.cur.as_ref() {
             r.read_stats(&mut self.status);
@@ -161,13 +189,14 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
             self.want_input = false;
             drop(self.cur.take());
             self.lost = None;
+            self.gave_up = Some(Instant::now() + REAPPEAR_POLL);
             self.status = AudioStatus {
                 config: self.cfg_now.clone(),
                 asio_compiled: asio_compiled(),
                 restarts: self.restarts,
                 unavailable_output: self.status.unavailable_output.take(),
                 error: Some(format!(
-                    "Audio stopped ({why}). Reopening the device failed {} times in a row; choose it again in Settings → Audio.",
+                    "Audio stopped ({why}). Reopening the device failed {} times in a row; it reopens when it is connected again, or choose a device in Settings → Audio.",
                     self.streak
                 )),
                 ..Default::default()
@@ -197,6 +226,18 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
             return;
         }
         if changing {
+            return;
+        }
+        if self.gave_up.is_some_and(|at| now >= at) {
+            // given up: only a cheap look at the device list, and one reopen when it is back
+            if self.backend.output_listed(&self.cfg_now) {
+                self.gave_up = None;
+                self.streak = 0;
+                self.reopen("the device is connected again".into());
+                self.announce();
+            } else {
+                self.gave_up = Some(now + REAPPEAR_POLL);
+            }
             return;
         }
         if let (Some(why), None) = (why.as_ref(), self.lost.as_ref()) {
@@ -285,6 +326,7 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
             return self.status.clone();
         }
         self.cfg_now = cfg.clone();
+        self.gave_up = None;
         self.lost = None; // the user chose (or re-chose) the devices: no automatic retries pending
         self.streak = 0;
         drop(self.cur.take()); // stop the old streams before opening new ones (ASIO is exclusive)
@@ -312,11 +354,10 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
             }
             return self.status.clone();
         }
-        if self.lost.is_some() {
-            // reopening is pending: it opens the input with the output
-            return self.status.clone();
-        }
-        self.start(cfg)
+        // no device open (failed, given up, or a reopen pending): the wish is kept for the
+        // next open; never an implicit device open here (Stop and the monitor button wait on
+        // this answer, and a give-up must stay given up until the user chooses a device)
+        self.status.clone()
     }
 
     fn handle(&mut self, req: Req) {
@@ -372,27 +413,12 @@ impl AudioIo {
 
     pub(crate) fn spawn_with<B: Backend>(engine: Arc<Engine>, backend: B, changed: impl Fn(&AudioStatus) + Send + 'static) -> Self {
         let (tx, rx) = mpsc::channel::<Req>();
-        let initial = AudioStatus { asio_compiled: asio_compiled(), ..Default::default() };
-        let snapshot = Arc::new(Mutex::new(initial.clone()));
+        let snapshot = Arc::new(Mutex::new(AudioStatus { asio_compiled: asio_compiled(), ..Default::default() }));
         let snap = snapshot.clone();
         thread::Builder::new()
             .name("wave-audio-io".into())
             .spawn(move || {
-                let mut c = Control {
-                    engine,
-                    backend,
-                    changed,
-                    snapshot: snap,
-                    cur: None,
-                    status: initial,
-                    cfg_now: AudioConfig::default(),
-                    want_input: false,
-                    lost: None,
-                    streak: 0,
-                    opened_at: Instant::now(),
-                    restarts: 0,
-                    next_presence_check: Instant::now(),
-                };
+                let mut c = Control::new(engine, backend, changed, snap);
                 loop {
                     // wake up for the next reopen on time, and at least every WATCH
                     let wait = c.lost.as_ref().map_or(WATCH, |l| l.at.saturating_duration_since(Instant::now()).min(WATCH));
