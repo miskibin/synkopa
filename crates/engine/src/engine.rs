@@ -19,6 +19,7 @@ use crate::errors::{ERR_INVALID_TARGET, ERR_REVISION_CONFLICT};
 use crate::midi::{self, MidiMsg, MidiRecorder};
 use crate::model::*;
 use crate::ops::{self, Dirty, Op};
+use crate::synth::MetronomeSound;
 
 mod analysis;
 mod clip_sampler;
@@ -814,7 +815,11 @@ impl Engine {
         }
         // ...and a MIDI take (keyboard or computer keyboard) ends at its playhead
         self.finish_midi_take();
-        *self.shared.lock() = shared.clone();
+        {
+            let mut current = self.shared.lock();
+            shared.set_metronome_sound(current.metronome_sound());
+            *current = shared.clone();
+        }
         let mut rt = Rt::new(sample_rate, max_block, cmd_rx, gb_tx, shared, Taps { input: inputs, output: outputs }, rec_tx);
         rt.set_skip_silent(self.skip_silent.load(Relaxed));
         // synth instances and insert chains spread over several cores while playing too
@@ -885,6 +890,10 @@ impl Engine {
         let g = fader_gain(if vol.is_finite() { vol.clamp(0.0, 1.0) } else { VOL_UNITY }) / fader_gain(VOL_UNITY);
         self.program_gain.store(g.to_bits(), Relaxed);
         self.shared().set_program_gain(g);
+    }
+
+    pub fn set_metronome_sound(&self, sound: MetronomeSound) {
+        self.shared.lock().set_metronome_sound(sound);
     }
 
     /// The app-level global CC bindings (a copy: the caller may persist them to

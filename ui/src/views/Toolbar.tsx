@@ -20,7 +20,7 @@ import { compiledSig } from '../lib/signatures';
 const sigs = createMemo(() => compiledSig(S.project.sigPoints));
 import * as A from '../state/actions';
 import * as MK from '../state/markers';
-import { commit, Gesture, wheelEdit } from '../state/edit';
+import { commit, enqueue, Gesture, wheelEdit } from '../state/edit';
 import { S } from '../state/store';
 import { curBeat, tele } from '../state/telemetry';
 import { closeMenu, openMenu, openRename, say, setU, U, type MenuItem, type Tool } from '../state/ui';
@@ -38,7 +38,7 @@ import { openAbout } from './About';
 import { setCommandMenus, setPaletteOpen } from './Palette';
 import { MissingChip } from './MissingAudio';
 import { MiniKnob } from '../ui/Knob';
-import { VOL_UNITY } from '../api/types';
+import { VOL_UNITY, type MetronomeSound } from '../api/types';
 import { volText } from '../lib/format';
 import { loadProgramVolume, programVolume, setProgramVolume } from '../state/programVolume';
 import { bpmAt, compiledTempo } from '../lib/tempoLane';
@@ -58,6 +58,9 @@ export const TOOLS: [Tool, string, TranslationKey][] = [
 export const TOOL_HINT: Record<Tool, TranslationKey> = { draw: 'a.tb.hint_draw', paint: 'a.tb.hint_paint', erase: 'a.tb.hint_erase', mute: 'a.tb.hint_mute', slip: 'a.tb.hint_slip', slice: 'a.tb.hint_slice', select: 'a.tb.hint_select' };
 
 const clampBpm = (v: number) => clamp(Math.round(v * 100) / 100, 20, 999);
+const METRONOME_SOUNDS: [MetronomeSound, TranslationKey][] = [
+  ['classic', 'a.tb.metroClassic'], ['wood', 'a.tb.metroWood'], ['softPulse', 'a.tb.metroSoftPulse'],
+];
 
 export function Toolbar() {
   let inEl!: HTMLDivElement, barEl!: HTMLDivElement, gridEl!: HTMLDivElement;
@@ -90,15 +93,16 @@ export function Toolbar() {
   });
   const bpmDown = (e: PointerEvent) => {
     if (e.button !== 0) return; e.preventDefault();
-    const g = new Gesture('Tempo');
+    let g: Gesture | undefined;
     let v = S.project.bpm, lx = e.clientX, ly = e.clientY;
     track(ev => {
       const d = (ev.clientX - lx) + (ly - ev.clientY); lx = ev.clientX; ly = ev.clientY;
+      if (!d) return;
       v = clamp(v + d * (ev.shiftKey ? 0.05 : 0.5), 20, 999);
       const b = clampBpm(ev.shiftKey ? v : Math.round(v));
-      if (b !== S.project.bpm) g.update([{ op: 'setBpm', bpm: b }]);
+      if (b !== S.project.bpm) (g ??= new Gesture('Tempo')).update([{ op: 'setBpm', bpm: b }]);
       say('Tempo ' + b.toFixed(2) + ' BPM');
-    }, () => g.end(), 'ns-resize');
+    }, () => g?.end(), 'ns-resize');
   };
   const bpmWheel = (e: WheelEvent) => {
     const d = e.deltaY || e.deltaX; if (!d) return;
@@ -126,6 +130,45 @@ export function Toolbar() {
     lastBpmTxt = txt;
     setBpmShown(txt);
   })));
+  const [bpmEditing, setBpmEditing] = createSignal(false);
+  let bpmField!: HTMLSpanElement;
+  let bpmInput!: HTMLInputElement;
+  const editBpm = () => {
+    setBpmEditing(true);
+    bpmInput.focus();
+    bpmInput.select();
+  };
+  const finishBpm = (save: boolean, keyboard = false) => {
+    if (!bpmEditing()) return;
+    if (save) {
+      const raw = bpmInput.value.trim();
+      const bpm = /^\d+(?:[.,]\d{1,2})?$/.test(raw) ? Number(raw.replace(',', '.')) : NaN;
+      if (bpm >= 20 && bpm <= 999) {
+        if (bpm !== S.project.bpm) void commit([{ op: 'setBpm', bpm }], 'Tempo');
+      } else if (keyboard) {
+        bpmInput.setCustomValidity(t('a.tb.bpmInvalid'));
+        bpmInput.reportValidity();
+        return;
+      }
+    }
+    setBpmEditing(false);
+    if (keyboard) bpmField.focus();
+  };
+  const [metroSound, setMetroSound] = createSignal<MetronomeSound>('classic');
+  onMount(() => {
+    void enqueue(() => be().metronomeSound()).then(setMetroSound).catch(() => {});
+  });
+  const metroMenu = (e: MouseEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    openMenu(e.clientX, e.clientY, [
+      { t: 'title', label: t('a.tb.metroSound') },
+      ...METRONOME_SOUNDS.map(([sound, key]): MenuItem => ({
+        t: 'item', label: t(key), checked: metroSound() === sound,
+        act: () => void enqueue(() => be().metronomeSound(sound)).then(setMetroSound)
+          .catch(error => notify(t('a.tb.metroSoundError', { error: String(error) }))),
+      })),
+    ]);
+  };
   const tapper = new TapTracker();
   const [tapping, setTapping] = createSignal(false);
   let tapTimer = 0;
@@ -184,6 +227,7 @@ export function Toolbar() {
     const hasAudio = S.project.clips.some(c => c.kind === 'audio');
     openMenu(e.clientX, e.clientY, [
       { t: 'title', label: 'Tempo · ' + b.toFixed(2) + ' BPM' + (mapped() ? ' · ' + t('a.tb.baseTag') : '') },
+      { t: 'item', label: t('a.tb.bpmEnter'), act: editBpm },
       { t: 'item', label: t('a.tb.tapMenu'), kbd: t('a.tb.tapKbd'), act: () => doTap() },
       { t: 'item', label: t('a.tb.detectProj'), disabled: !hasAudio, act: () => A.openMusicAnalysis({}) },
       { t: 'sep' },
@@ -283,7 +327,24 @@ export function Toolbar() {
         <div class="tbc tbtempo">
           <ChipBoundary name={t('d.ui.pn.transport')}>
             <div class="clockbox" onContextMenu={bpmMenu}>
-              <span class="bpm" title={bpmTip()} onPointerDown={bpmDown} onWheel={bpmWheel}>{bpmShown() || S.project.bpm.toFixed(2)}</span>
+              <Show when={bpmEditing()} fallback={
+                <span ref={bpmField} class="bpm" role="button" tabindex={0} title={bpmTip()}
+                  onPointerDown={bpmDown} onWheel={bpmWheel} onDblClick={editBpm}
+                  onKeyDown={e => {
+                    if (e.key !== 'Enter' && e.key !== ' ') return;
+                    e.preventDefault(); e.stopPropagation(); editBpm();
+                  }}>{bpmShown() || S.project.bpm.toFixed(2)}</span>
+              }>
+                <input ref={bpmInput} class="bpm bpm-input" type="text" inputmode="decimal" aria-label="BPM"
+                  value={S.project.bpm.toFixed(2)} onInput={e => e.currentTarget.setCustomValidity('')}
+                  onBlur={() => finishBpm(true)} onContextMenu={e => e.stopPropagation()}
+                  onKeyDown={e => {
+                    e.stopPropagation();
+                    if (e.key === 'Enter' || e.key === 'Escape') {
+                      e.preventDefault(); finishBpm(e.key === 'Enter', true);
+                    }
+                  }} />
+              </Show>
               <span class="tag9">BPM</span>
               <button class={['tapbtn', { on: tapping() }]} data-tap title={t('a.tb.tapTip')} onClick={e => doTap(e)}>TAP</button>
             </div>
@@ -298,7 +359,7 @@ export function Toolbar() {
             <button title={t('a.tb.monTip')} class={['tsw monbtn', { on: T().monitor }]} aria-pressed={T().monitor ? 'true' : 'false'} onClick={A.toggleMonitor}>
               <Icon d="M4 15v-3a8 8 0 0 1 16 0v3 M3 14h4v7H3z M17 14h4v7h-4z" size={13} />
             </button>
-            <button title={t('a.tb.metroTip')} class={['tsw metrobtn', { on: T().metro }]} aria-pressed={T().metro ? 'true' : 'false'} onClick={() => void A.setTransportFlag('metro', !T().metro)}>
+            <button title={t('a.tb.metroTip')} class={['tsw metrobtn', { on: T().metro }]} aria-pressed={T().metro ? 'true' : 'false'} onClick={() => void A.setTransportFlag('metro', !T().metro)} onContextMenu={metroMenu}>
               <Icon d="M9 3h6l4 18H5z M12 16l6-9" size={13} />
             </button>
             <button class={['tsw count', { on: T().countIn }]} aria-pressed={T().countIn ? 'true' : 'false'} title={t('a.tb.countTip')} onClick={() => void A.setTransportFlag('countIn', !T().countIn)}>1 BAR</button>

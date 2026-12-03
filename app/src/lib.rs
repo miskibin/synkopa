@@ -1624,6 +1624,18 @@ async fn set_program_volume(app: St<'_>, vol: f32, save: bool) -> R<f32> {
     Ok(vol)
 }
 
+/// Read or change the app-wide sound used by the metronome and count-in.
+#[tauri::command]
+async fn metronome_sound(app: St<'_>, sound: Option<wave_engine::synth::MetronomeSound>) -> R<wave_engine::synth::MetronomeSound> {
+    let mut settings = app.settings.lock();
+    if let Some(sound) = sound {
+        app.engine.set_metronome_sound(sound);
+        settings.metronome_sound = sound;
+        settings.save();
+    }
+    Ok(settings.metronome_sound)
+}
+
 /// The app-level global MIDI links (the mappings manager's Global list): CC bindings
 /// that survive opening another project. They live beside `settings.json`, not in the
 /// song.
@@ -1911,6 +1923,7 @@ pub fn run(project_arg: Option<&str>) {
             midi_learn_listen,
             program_volume,
             set_program_volume,
+            metronome_sound,
             global_midi_maps,
             set_global_midi_maps,
             set_selected_channel,
@@ -2148,6 +2161,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     }));
     tapp.manage(plugin_windows);
     let _ = events.set(tapp.handle().clone());
+    app.engine.set_metronome_sound(app.settings.lock().metronome_sound);
     // open the audio device off the UI thread
     let a = app.clone();
     // (the settings are not locked while it opens: the setup below reads them on the UI thread)
