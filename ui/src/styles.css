@@ -1797,6 +1797,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .askbtn { flex: none; display: flex; align-items: center; gap: 5px; height: 22px; margin-left: 0; padding: 0 7px; border: 0; border-radius: 6px; background: transparent; color: var(--blue-hi); font: 600 11px var(--sans); cursor: pointer; white-space: nowrap; }
 .askbtn:hover { background: color-mix(in srgb, var(--blue) 18%, transparent); color: var(--fg-hi); }
 .askbtn:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.askbtn.askslot { visibility: hidden; pointer-events: none; }
 
 /* an effect (or a whole chain) dragged over a mixer strip: where it lands */
 .strip[data-fx-drop] { outline: 2px solid var(--blue); outline-offset: -2px; background: color-mix(in srgb, var(--blue) 10%, transparent); }

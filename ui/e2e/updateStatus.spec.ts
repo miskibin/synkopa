@@ -65,3 +65,15 @@ test('a long readout (the demo project) has the whole status line', async ({ pag
   const r = (await readout.boundingBox())!;
   expect(r.x + r.width).toBeGreaterThan(line.x + line.width * 0.9); // the readout fills the line
 });
+
+test('turning the Ask ChatGPT button off keeps the status line as wide', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/');
+  await page.getByRole('dialog', { name: 'Welcome to Synkopa' }).getByRole('button', { name: 'Open demo project' }).click();
+  const line = page.locator('.tbstatus');
+  await expect(page.getByRole('button', { name: 'Ask ChatGPT', exact: true })).toBeVisible();
+  const on = (await line.boundingBox())!.width;
+  await page.evaluate(async path => { const m = await import(/* @vite-ignore */ path); m.setPref('askButton', false); }, '/src/state/prefs.ts');
+  await expect(page.getByRole('button', { name: 'Ask ChatGPT', exact: true })).toHaveCount(0); // gone for the mouse and screen readers
+  expect(Math.round((await line.boundingBox())!.width)).toBe(Math.round(on));
+});
