@@ -78,6 +78,21 @@ fn stem_names_parse_from_a_list_or_the_cli_string() {
     assert!(crate::stems_actions::stems_arg(&json!({ "stems": 3 })).is_err());
 }
 
+/// The download the model installer follows, and the reply shape a placed extraction gets.
+#[test]
+fn the_model_download_is_pinned_and_the_placed_reply_keeps_its_shape() {
+    let dl = crate::stems_actions::download();
+    assert_eq!(dl.url, wave_stems::MODEL_URL);
+    assert_eq!(dl.sha256, wave_stems::MODEL_SHA256);
+    assert_eq!(dl.bytes, wave_stems::MODEL_BYTES);
+    assert_eq!(dl.dst, wave_stems::model_path());
+    let v = crate::stems_actions::placed_json(
+        &wave_engine::PlacedStems { source_ids: vec![7, 8], clip_ids: vec![70, 80], track: 3, muted_clip: 9 },
+        12,
+    );
+    assert_eq!(v, json!({ "sourceIds": [7, 8], "clipIds": [70, 80], "track": 3, "mutedClip": 9, "revision": 12 }));
+}
+
 /// The whole journey with the real model: 48 kHz source, a stretched region in the middle of the
 /// file, two stems; they land below the clip, the files sit with the project's media and survive a
 /// save and reopen, and one undo takes it all back.

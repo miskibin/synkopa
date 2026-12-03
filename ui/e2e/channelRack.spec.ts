@@ -98,7 +98,8 @@ test('Channel rack lights (FL): a click turns a channel off, a right-click solos
   await leds.nth(1).click({ button: 'right' });
   await expect(rack.locator('.rkled.on')).toHaveCount(1);
   await expect(leds.nth(1)).toHaveClass(/\bon\b/);
-  await expect.poll(mutes).toEqual(Array.from({ length: n }, (_, i) => i !== 1));
+  await expect(leds.nth(1)).toHaveClass(/\bsolo\b/);
+  await expect.poll(mutes).toEqual(Array(n).fill(false));
   // a second sound joins it
   await leds.nth(2).click();
   await expect(rack.locator('.rkled.on')).toHaveCount(2);

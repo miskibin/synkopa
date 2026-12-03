@@ -80,8 +80,9 @@ export const autoClipDeleteLeft = (width: number) => width >= 48
   : null;
 
 const patCache = new Map<string, Float32Array>();
+type PreviewPattern = Pick<Pattern, 'id' | 'len' | 'notes'>;
 /** Channels that play more than one key in the pattern (a bass line, chords): the others are one-note parts, i.e. drums. */
-function melodic(p: Pattern, chans: Map<Id, Channel>): Set<Id> {
+function melodic(p: PreviewPattern, chans: Map<Id, Channel>): Set<Id> {
   const first = new Map<Id, number>(), multi = new Set<Id>();
   for (const n of p.notes) {
     const k = keyOf(n, chans.get(n.ch)), f = first.get(n.ch);
@@ -91,10 +92,15 @@ function melodic(p: Pattern, chans: Map<Id, Channel>): Set<Id> {
 }
 /** Row of a note in the clip preview: one row per key of a melodic channel, one row per channel for the rest. */
 const rowKey = (n: Note, chans: Map<Id, Channel>, multi: Set<Id>) => (multi.has(n.ch) ? 'p' + keyOf(n, chans.get(n.ch)) : 'c' + n.ch);
-const patSig = (p: Pattern, chans: Map<Id, Channel>) => { const multi = melodic(p, chans); return p.notes.map(n => rowKey(n, chans, multi) + '@' + n.step + ':' + n.len + (n.muted ? 'm' : '')).join(','); };
+function patSig(p: PreviewPattern, chans: Map<Id, Channel>): string {
+  const multi = melodic(p, chans);
+  const notes = p.notes.map(n => rowKey(n, chans, multi) + '@' + n.step + ':' + n.len + (n.muted ? 'm' : ''));
+  // Drum rows follow channel order even when their notes stay the same.
+  return [...chans.keys()].join(',') + '|' + notes.join(',');
+}
 let curChans = new Map<Id, Channel>();
 /** Note rectangles [beat, y, lenBeats, h]* of a pattern clip body, cached by geometry (zoom-independent). */
-function patRects(p: Pattern, sig: string, offset: number, len: number, h: number, chans = curChans): Float32Array {
+function patRects(p: PreviewPattern, sig: string, offset: number, len: number, h: number, chans = curChans): Float32Array {
   const key = p.id + '|' + offset + '|' + len + '|' + h + '|' + p.len + '|' + sig;
   let r = patCache.get(key);
   if (r) return r;
@@ -127,7 +133,7 @@ function patRects(p: Pattern, sig: string, offset: number, len: number, h: numbe
  * (the Project tab's pattern list): note rectangles [beat, y, lenBeats, h]* in a box `h` px
  * tall and `p.len` beats wide. Cached with the clip previews (same key, same invalidation).
  */
-export function patternPreview(p: Pattern, chans: Map<Id, Channel>, h: number): Float32Array {
+export function patternPreview(p: PreviewPattern, chans: Map<Id, Channel>, h: number): Float32Array {
   return patRects(p, patSig(p, chans), 0, p.len, h, chans);
 }
 

@@ -10,7 +10,7 @@ import { rackSampleDrop } from '../lib/rack';
 import { snapFloor } from '../lib/snap';
 import * as A from '../state/actions';
 import { getPeaks, peaksVersion, waveRange } from '../state/peaks';
-import { S } from '../state/store';
+import { patternDataVersion, rawOf, S } from '../state/store';
 import { barOf } from '../lib/pattern';
 import { openMenu, say, setU, U, type MenuItem } from '../state/ui';
 import { track } from '../ui/drag';
@@ -152,7 +152,7 @@ let scratch: HTMLCanvasElement | null = null;
  * row each, melodic parts by key), one pass across the full width. Empty patterns draw a
  * faint baseline. Redraws when the notes, the channels or the panel width change.
  */
-function PatPreview(props: { pat: Pattern; chans: Map<Id, Channel> }) {
+function PatPreview(props: { pat: Pattern; notes: Pattern['notes']; chans: Map<Id, Channel> }) {
   let el!: HTMLImageElement;
   const [w, setW] = createSignal(0);
   onMount(() => {
@@ -163,7 +163,7 @@ function PatPreview(props: { pat: Pattern; chans: Map<Id, Channel> }) {
   const src = createMemo(() => {
     const W = w(), p = props.pat;
     if (!W) return '';
-    const r = patternPreview(p, props.chans, PREVIEW_H); // reads every note: tracks edits
+    const r = patternPreview({ id: p.id, len: p.len, notes: props.notes }, props.chans, PREVIEW_H);
     const dpr = window.devicePixelRatio || 1;
     const cv = (scratch ??= document.createElement('canvas'));
     fitCanvas(cv, W, PREVIEW_H);
@@ -230,20 +230,23 @@ function PatternsTab() {
       </div>
       <div class="plist">
         <For each={S.project.patterns}>
-          {p => (
-            <div class={['pitem', { on: U.patSel.length ? U.patSel.includes(p.id) : U.cur?.kind === 'pat' && U.cur.ref === p.id }]} title={t('d.br.pat.tip')} style={{ '--c': p.color }}
+          {p => {
+            // Follow note-array replacement in the plain mirror without subscribing to each
+            // note field. During a local note drag only the edited row gets a new array.
+            const notes = createMemo(() => { patternDataVersion(); return rawOf(p).notes; });
+            return <div class={['pitem', { on: U.patSel.length ? U.patSel.includes(p.id) : U.cur?.kind === 'pat' && U.cur.ref === p.id }]} title={t('d.br.pat.tip')} style={{ '--c': p.color }}
               onContextMenu={e => { e.preventDefault(); patternItemMenu(p, e.clientX, e.clientY); }}
               onPointerDown={e => pressPattern(p, e)}>
               <div class="prow">
-                <Show when={patternIcon(p, chanMap(), (id: number) => S.project.sources.find(s => s.id === id))} fallback={<span style={{ width: '8px', height: '8px', 'border-radius': '2px', flex: 'none', background: p.color }} />}>
+                <Show when={patternIcon({ name: p.name, notes: notes() }, chanMap(), (id: number) => S.project.sources.find(s => s.id === id))} fallback={<span style={{ width: '8px', height: '8px', 'border-radius': '2px', flex: 'none', background: p.color }} />}>
                   {id => <span class="picon" style={{ color: p.color }}><InstIcon id={id()} size={12} /></span>}
                 </Show>
                 <span class="nm">{p.name}</span>
                 <span class="meta">{t('d.br.bars', { n: p.len / barOf(p) })}</span>
               </div>
-              <PatPreview pat={p} chans={chanMap()} />
-            </div>
-          )}
+              <PatPreview pat={p} notes={notes()} chans={chanMap()} />
+            </div>;
+          }}
         </For>
       </div>
     </div>

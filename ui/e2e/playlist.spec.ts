@@ -14,6 +14,23 @@ const clipsOn = (page: Page, track: number) => engine(page).then(s => s.project.
 const only = (cs: Clip[]) => cs.map(c => ({ start: c.start, kind: c.kind }));
 
 test.describe('Playlist', () => {
+  test('track lights distinguish manual mute, solo and silence through solo', async ({ app }) => {
+    const lights = app.locator('.lane .audibility-light');
+    await lights.nth(0).click();
+    await lights.nth(1).click({ button: 'right' });
+    await expect(lights.nth(0)).toHaveClass(/\bmuted\b/);
+    await expect(lights.nth(1)).toHaveClass(/\bsolo\b/);
+    await expect(lights.nth(2)).not.toHaveClass(/\b(on|solo|muted)\b/);
+    await lights.nth(2).click();
+    await expect(lights.nth(2)).toHaveClass(/\bsolo\b/);
+    await lights.nth(1).click({ button: 'right' });
+    await lights.nth(1).click({ button: 'right' });
+    await expect(lights.nth(2)).toHaveAttribute('aria-pressed', 'true');
+    await pollEngine(app, s => s.project.tracks.slice(0, 3).map(t => [t.muted, t.solo]))
+      .toEqual([[true, false], [false, false], [false, false]]);
+    await expect(app.locator('.menu')).toHaveCount(0);
+  });
+
   test('right-click edits automation points and the name bar button deletes the clip', async ({ app }) => {
     const master = (await engine(app)).project.inserts[0].id;
     await app.evaluate(async id => {

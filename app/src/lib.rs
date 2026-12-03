@@ -1773,9 +1773,9 @@ pub fn run(project_arg: Option<&str>) {
     // plugin windows are X11: keep them above Synkopa's window under Wayland too
     #[cfg(target_os = "linux")]
     plugin_loop::prefer_x11();
-    // WebKitGTK's DMA-BUF renderer lets the Playlist's scroll lag its canvases while zooming
+    // Choose a WebKitGTK transport before GTK initializes, for responsive input and stable zoom.
     #[cfg(target_os = "linux")]
-    plugin_loop::webkit_renderer();
+    let sync_webkit_overflow = plugin_loop::webkit_renderer();
     let boot = boot::Boot::new();
     boot.mark("run() entered");
     let setup_boot = boot.clone();
@@ -1811,6 +1811,12 @@ pub fn run(project_arg: Option<&str>) {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |tapp| {
+            #[cfg(target_os = "linux")]
+            if let Some(window) = tapp.get_webview_window("main").filter(|_| sync_webkit_overflow) {
+                if let Err(error) = plugin_loop::sync_webkit_overflow(&window) {
+                    log::warn!("Could not configure WebKitGTK scrolling: {error}");
+                }
+            }
             start_app(tapp, setup_boot, reopen_last);
             Ok(())
         })

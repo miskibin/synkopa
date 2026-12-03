@@ -522,8 +522,8 @@ describe('channel lights (FL): click = on / off, solo = only this one plays', ()
     P.toggleChanSolo(ch(1));
     expect(lit()).toEqual(Array.from({ length: n }, (_, i) => i === 1));
     await sync();
-    expect(await engineMutes()).toEqual(Array.from({ length: n }, (_, i) => i !== 1));
-    expect((await mock.getState()).project.channels!.some(c => c.solo)).toBe(false);
+    expect(await engineMutes()).toEqual(Array(n).fill(false));
+    expect((await mock.getState()).project.channels!.map(c => c.solo)).toEqual(Array.from({ length: n }, (_, i) => i === 1));
     P.toggleChanSolo(ch(1));
     expect(lit().every(Boolean)).toBe(true);
     await sync();
@@ -531,6 +531,16 @@ describe('channel lights (FL): click = on / off, solo = only this one plays', ()
     // undo takes back the un-solo as a whole: one light again
     await A.undo(); await sync();
     expect(lit()).toEqual(Array.from({ length: n }, (_, i) => i === 1));
+  });
+
+  it('keeps a manually muted hi-hat muted after soloing and unsoloing the kick', async () => {
+    P.toggleChanMute(ch(2));
+    P.toggleChanSolo(ch(0));
+    P.toggleChanSolo(ch(0));
+    await sync();
+    expect((await engineMutes()).filter(Boolean)).toHaveLength(1);
+    expect(ch(2).mute).toBe(true);
+    expect(ch(0).solo).toBe(false);
   });
 
   it('two channels: solo one, click the other on; soloing a channel that is not alone solos it', async () => {
@@ -545,7 +555,7 @@ describe('channel lights (FL): click = on / off, solo = only this one plays', ()
     await sync();
   });
 
-  it('a project saved with the old solo flags shows them as lights and turns them into mutes on the next click', async () => {
+  it('a channel can join a solo loaded from a saved project', async () => {
     const all = store.S.project.channels!;
     await mock.applyOps(all.map((c, i) => ({ op: 'putChannel' as const, channel: { ...JSON.parse(JSON.stringify(c)), solo: i === 0, mute: false } })));
     await sync();
@@ -553,8 +563,8 @@ describe('channel lights (FL): click = on / off, solo = only this one plays', ()
     P.toggleChanMute(ch(1));
     await sync();
     const after = (await mock.getState()).project.channels!;
-    expect(after.some(c => c.solo)).toBe(false);
-    expect(after.map(c => !c.mute)).toEqual(all.map((_, i) => i === 0 || i === 1));
+    expect(after.every(c => !c.mute)).toBe(true);
+    expect(after.map(c => c.solo)).toEqual(all.map((_, i) => i === 0 || i === 1));
   });
 });
 

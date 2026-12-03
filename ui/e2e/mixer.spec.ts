@@ -46,6 +46,20 @@ test.describe('Mixer', () => {
     await pollEngine(app, s => s.project.inserts.some(m => m.solo)).toBe(false);
   });
 
+  test('soloing a bus keeps its source light green', async ({ app }) => {
+    await app.evaluate(async () => {
+      const url = '/src/state/actions.ts';
+      const actions = await import(/* @vite-ignore */ url);
+      actions.setInsert(1, { sends: [{ to: 2, gain: 1 }] }, 'Route source to bus');
+    });
+    const source = app.locator('.strip[data-ins="1"] .mixled');
+    const bus = app.locator('.strip[data-ins="2"] .mixled');
+    await bus.click({ button: 'right' });
+    await expect(bus).toHaveClass(/\bsolo\b/);
+    await expect(source).toHaveClass(/\bon\b/);
+    await expect(source).not.toHaveClass(/\bsolo\b/);
+  });
+
   test('the track EQ: knobs, slope, light and undo, heard by the engine', async ({ app }) => {
     // the EQ's curve on the strips is a switch in the Mixer's menu (off until asked for)
     await app.locator('.mixhd').click({ button: 'right', position: { x: 700, y: 12 } });
@@ -88,6 +102,10 @@ test.describe('Mixer', () => {
     const strip = app.locator('.strip[data-ins="1"]');
     const w0 = (await strip.boundingBox())!.width;
     const bar = app.locator('.mixhd');
+    // this test walks the strip rungs the cable lane would shed (#437): routing off, the docked
+    // strips keep them — the Cables chip or Show → Routing cables puts the lane back
+    await bar.click({ button: 'right', position: { x: 700, y: 12 } });
+    await app.getByRole('menuitemcheckbox', { name: 'Routing cables' }).click();
     // the docked mixer at its default height: full knobs and the dB readout; the EQ comes with its switch
     await expect(strip.locator('.sctl.k-full')).toBeVisible();
     await expect(strip.locator('.db')).toBeVisible();
@@ -117,6 +135,8 @@ test.describe('Mixer', () => {
     const strip = app.locator('.strip[data-ins="1"]');
     const bar = app.locator('.mixhd');
     const sw = async (name: string) => { await bar.click({ button: 'right', position: { x: 700, y: 12 } }); await app.getByRole('menuitemcheckbox', { name }).click(); };
+    // the rungs asserted below are the cable-free ones: the docked lane (#437) would shed them
+    await sw('Routing cables');
     // left and right in one frame, the same width on every strip, on whole pixels
     const frames = await app.locator('.strip[data-ins] .meters').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return [r.left % 1, r.width]; }));
     expect(new Set(frames.map(f => f.join(':'))).size).toBe(1);
@@ -136,7 +156,9 @@ test.describe('Mixer', () => {
     await app.getByRole('menuitemcheckbox', { name: 'Effects on tracks' }).click();
     await expect(full.locator('.sfx')).toHaveCount(0);
     expect((await full.locator('.fwrap').boundingBox())!.height).toBeGreaterThan(h0 + 100);
-    // the cables, send dots and M buttons go together
+    // the cables, send dots and M buttons go together: switched on, the Mix view's lane is there; off, it goes
+    await app.locator('.mixview .mixhd').click({ button: 'right', position: { x: 700, y: 12 } });
+    await app.getByRole('menuitemcheckbox', { name: 'Routing cables' }).click();
     await expect(app.locator('.mixview .routelane')).toBeVisible();
     await app.locator('.mixview .mixhd').click({ button: 'right', position: { x: 700, y: 12 } });
     await app.getByRole('menuitemcheckbox', { name: 'Routing cables' }).click();

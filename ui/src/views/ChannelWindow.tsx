@@ -1,3 +1,4 @@
+import { AudibilityLight } from '../ui/AudibilityLight';
 // Channel settings window (FL "Channel settings"): click a Channel Rack name to see what makes
 // the sound — the synth, Synkopa Instruments or a hosted VST3 instrument (its editor and parameters) — plus level,
 // pan, root key, mixer routing and a keyboard to play it.
@@ -187,17 +188,8 @@ function Body(props: { w: Win; c: Channel }) {
 export function ChannelLed(props: { channel: () => Channel }) {
   const c = props.channel;
   const audible = () => chanAudible(c(), channels());
-  return (
-    <button class={['rkled', { on: audible() }]} aria-pressed={audible() ? 'true' : 'false'} aria-label={t('b.pe.ledLabel', { name: c().name })}
-      title={t('b.pe.ledTitle', { state: t(audible() ? 'b.pe.ledActive' : 'b.pe.ledMuted') })}
-      onPointerDown={e => {
-        e.stopPropagation(); e.preventDefault();
-        if (e.button === 2 || (e.button === 0 && (e.ctrlKey || e.metaKey))) toggleChanSolo(c()); else if (e.button === 0) toggleChanMute(c());
-      }}
-      // Enter / Space on the focused LED (a pointer press already acted on pointerdown)
-      onClick={e => { if (e.detail === 0) { if (e.ctrlKey || e.metaKey) toggleChanSolo(c()); else toggleChanMute(c()); } }}
-      onContextMenu={e => { e.preventDefault(); e.stopPropagation(); }}><span /></button>
-  );
+  return <AudibilityLight class="rkled" name={c().name} audible={audible()} muted={!!c().mute} solo={!!c().solo}
+    onToggle={() => toggleChanMute(c())} onSolo={() => toggleChanSolo(c())} />;
 }
 
 /**
