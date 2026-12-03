@@ -782,6 +782,11 @@ pub struct CcMapRt {
     pub binding: crate::model::MidiMap,
     pub target: Option<TargetRt>,
     pub drive: Option<usize>,
+    /// What a landed value of this binding publishes as: its own id, except a
+    /// selected-channel binding publishes the selection its timeline was built with —
+    /// the word may sit in the slot across a selection swap, and the commit must tell a
+    /// word produced for the old channel from one produced for the new one.
+    pub tag: Id,
 }
 
 /// Every automation clip that drives one target (indices into `Timeline::clips`, by start).
@@ -4159,7 +4164,11 @@ fn apply_cc(
     for i in 0..tl.ccs.len() {
         let m = &tl.ccs[i];
         let Some(target) = m.target else { continue };
-        let (cc, id) = (m.binding.cc, m.binding.id);
+        let (cc, id) = (m.binding.cc, m.tag);
+        // the tag: a selected-channel binding publishes under the selection its timeline was
+        // built with (the word may sit in the slot across a selection swap, and the commit
+        // must tell a word produced for the old channel from one for the new one); every
+        // other binding publishes its own id
         let st = &mut state[cc as usize];
         if !st.active {
             continue;

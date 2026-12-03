@@ -950,7 +950,8 @@ pub(crate) fn build_timeline(
                 t => super::midi_cc::resolve_scope_target(p, t, selected).and_then(|t| resolve_target(p, &t)),
             };
             let drive = target.and_then(|t| drives.iter().position(|d| d.target == t));
-            CcMapRt { binding: m.clone(), target, drive }
+            let tag = if matches!(m.target, AutoTarget::SelChanVol | AutoTarget::SelChanPan) { selected.unwrap_or(u64::MAX) } else { m.id };
+            CcMapRt { binding: m.clone(), target, drive, tag }
         })
         .collect();
     Timeline {

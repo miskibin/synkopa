@@ -391,3 +391,43 @@ fn a_dormant_selected_channel_link_does_not_engage_from_the_stale_anchor() {
     let _ = l;
     std::mem::forget(dir);
 }
+
+#[test]
+fn a_mid_glide_hand_over_leaves_the_new_channel_alone() {
+    let dir = tempdir().unwrap();
+    let wav = a440_wav(dir.path());
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let (a, b) = routed_pair(&e, &wav);
+    // a slow glide: A publishes changing landed values block after block, so words of its
+    // glide are in flight right up to the selection swap
+    let mut slow = map_on(1, AutoTarget::SelChanVol);
+    slow.time_ms = 1900;
+    e.set_global_cc_maps(vec![slow]).unwrap();
+    let p = e.project();
+    let mut low = p.channels.iter().find(|c| c.id == b).cloned().unwrap();
+    low.vol = 0.25;
+    e.apply(&[Op::PutChannel { channel: low, index: None }], false, None).unwrap();
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.midi_configure(None, true);
+    e.play(0.0);
+    e.set_selected_channel(Some(a));
+    e.cc_learn_arm(CC, 0.25, None);
+    cc(&e, 20); // direction reference below the anchor
+    let _ = stereo_peaks(&mut rt, 6);
+    cc(&e, 127); // crossing engages; A glides toward the top over ~2 s
+    let _ = stereo_peaks(&mut rt, 25); // hand over mid-glide
+    e.set_selected_channel(Some(b));
+    let _ = stereo_peaks(&mut rt, 80);
+    let (l, r) = stereo_peaks(&mut rt, 40);
+    assert!(r < 0.45, "B must not receive the hand-over's in-flight glide: {r}");
+    // B still picks up from its own crossing afterwards
+    e.cc_learn_arm(CC, 0.25, None);
+    cc(&e, 20);
+    let _ = stereo_peaks(&mut rt, 6);
+    cc(&e, 127);
+    // the binding's own smoothing is 1900 ms: give the glide most of its travel
+    let (_, r2) = stereo_peaks(&mut rt, 130);
+    assert!(r2 > 0.45, "B picked up from its own crossing: {r2}");
+    let _ = (a, l);
+    std::mem::forget(dir);
+}

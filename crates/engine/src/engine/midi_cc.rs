@@ -205,7 +205,22 @@ impl Engine {
                 continue;
             }
             let active = active_cc_maps(&c.project, &c.global_cc_maps);
-            let Some(map) = active.iter().find(|m| m.enabled && m.cc == cc && m.id & 0xff_ffff == id).cloned() else {
+            // a selected-channel binding's word names the selection that PRODUCED it, not a
+            // map id: a value the audio thread published for the old channel while its last
+            // blocks were still in flight must not resolve against the newly selected one
+            let Some(map) = active
+                .iter()
+                .find(|m| {
+                    m.enabled && m.cc == cc && {
+                        if matches!(m.target, AutoTarget::SelChanVol | AutoTarget::SelChanPan) {
+                            c.selected_channel.map(|s| s & 0xff_ffff) == Some(id)
+                        } else {
+                            m.id & 0xff_ffff == id
+                        }
+                    }
+                })
+                .cloned()
+            else {
                 continue;
             };
             // a global map's selected-channel target writes through to the channel it names
