@@ -164,6 +164,34 @@ describe('replaceState (a whole state from the engine)', () => {
     expect(seen).toEqual([[null, 3]]);
   });
 
+  it('includes old and new bounds for a clip-only engine update', () => {
+    store.replaceState(dto(project()));
+    const heard = vi.fn();
+    store.onArrangementChange(heard);
+    const next = project();
+    next.clips[1].start = 6;
+    store.replaceState(dto(next));
+    expect(heard).toHaveBeenCalledOnce();
+    expect(heard.mock.calls[0][2]).toEqual([{ index: 1, before: clip(11, { track: 1, start: 4 }), after: next.clips[1] }]);
+  });
+
+  it.each([
+    ['z-order', (p: Project) => p.clips.reverse()],
+    ['removal', (p: Project) => p.clips.pop()],
+    ['comp lanes', (p: Project) => { p.clips[0].kind = 'comp'; }],
+    ['track layout', (p: Project) => { p.tracks[0].h += 10; p.clips[0].start++; }],
+    ['many clips', (p: Project) => p.clips.forEach(c => c.start++)],
+  ] as const)('requests a full redraw for %s changes from the engine', (_, edit) => {
+    const next = project({ clips: Array.from({ length: 20 }, (_, i) => clip(i + 10)) });
+    store.replaceState(dto(structuredClone(next)));
+    const heard = vi.fn();
+    store.onArrangementChange(heard);
+    edit(next);
+    store.replaceState(dto(next));
+    expect(heard).toHaveBeenCalledOnce();
+    expect(heard.mock.calls[0][2]).toBeUndefined();
+  });
+
   it('replaces the live-only maps instead of merging them', () => {
     store.replaceState(dto(project(), { missing: { 50: 'gone' }, fxErrors: { 901: 'not installed' }, stretching: [10], stretchErrors: { 11: 'failed' } }));
     expect(store.S.missing).toEqual({ 50: 'gone' });

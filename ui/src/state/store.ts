@@ -95,20 +95,37 @@ const MIXER_ONLY = new Set<Op['op']>(['putFx', 'removeFx', 'moveFx', 'putInsert'
  *  range is read directly by the views that show it (a loop drag must not redraw every clip). */
 const NOT_ARRANGEMENT = new Set<Op['op']>([...MIXER_ONLY, 'setLoop', 'putMarker', 'removeMarker', 'setTempoPoints', 'setSigPoints', 'setCcMaps']);
 
+type ChangedClip = { index: number; before: Clip; after: Clip };
+
+/** A small engine update can reuse the same damage rectangles as a local clip edit. Adding,
+ * removing or reordering clips (z-order), or editing comp lanes, needs the full redraw path. */
+function clipChanges(before: Clip[], after: Clip[]): ChangedClip[] | undefined {
+  if (before.length !== after.length) return;
+  const changes: ChangedClip[] = [];
+  for (let i = 0; i < before.length; i++) {
+    const a = before[i], b = after[i];
+    if (a.id !== b.id) return;
+    if (same(a, b)) continue;
+    if (a.kind === 'comp' || b.kind === 'comp' || changes.length === 16) return;
+    changes.push({ index: i, before: a, after: b });
+  }
+  return changes;
+}
+
 /**
  * Told about every arrangement change before it is applied: the local ops (with the project as it
  * is before them, plain), or `null` when the whole project was replaced from the engine. The
  * playlist uses it to repaint only the clips an edit touched instead of the whole view.
  */
-export type ArrangementListener = (ops: readonly Op[] | null, before: Project) => void;
+export type ArrangementListener = (ops: readonly Op[] | null, before: Project, changedClips?: readonly ChangedClip[]) => void;
 const arrListeners = new Set<ArrangementListener>();
 export function onArrangementChange(f: ArrangementListener): () => void {
   arrListeners.add(f);
   return () => { arrListeners.delete(f); };
 }
-const tellArrangement = (ops: readonly Op[] | null) => {
+const tellArrangement = (ops: readonly Op[] | null, changedClips?: readonly ChangedClip[]) => {
   if (!arrListeners.size) return;
-  for (const f of arrListeners) f(ops, M);
+  for (const f of arrListeners) f(ops, M, changedClips);
 };
 
 // ---- plain copies ----
@@ -306,7 +323,8 @@ export function replaceState(dto: StateDto) {
   const changed: string[] = [];
   for (const k of new Set([...Object.keys(old), ...Object.keys(next)])) if (old[k] !== next[k] && !same(old[k], next[k])) changed.push(k);
   const arrangement = changed.some(k => !NOT_ARRANGEMENT_KEYS.has(k));
-  if (arrangement) tellArrangement(null);
+  const changedClips = changed.length === 1 && changed[0] === 'clips' ? clipChanges(M.clips, dto.project.clips) : undefined;
+  if (arrangement) tellArrangement(null, changedClips);
   // a relink (or its undo) gives a source other audio under the same id: its waveform is redrawn
   const was = new Map(M.sources.map(s => [s.id, s.path]));
   for (const s of dto.project.sources) { const p = was.get(s.id); if (p != null && p !== s.path) dropSourcePeaks(s.id); }
@@ -317,7 +335,15 @@ export function replaceState(dto: StateDto) {
   for (const k of Object.keys(old)) if (!changed.includes(k)) kept[k] = old[k];
   M = kept as unknown as Project;
   batch(() => {
-    if (changed.length) setS(d => { const p = d.project as unknown as Obj; for (const k of changed) mergeInto(p, k, old[k], next[k]); });
+    if (changedClips) {
+      // The scan above already proved every other clip equal and at the same index.
+      setS(d => {
+        const clips = d.project.clips as unknown as Obj;
+        for (const c of changedClips) mergeInto(clips, c.index, c.before, c.after);
+      });
+    } else if (changed.length) {
+      setS(d => { const p = d.project as unknown as Obj; for (const k of changed) mergeInto(p, k, old[k], next[k]); });
+    }
     mChanged(); // nothing cached while the store was half merged
     if (changed.length) bumpProject(arrangement, changed.includes('patterns') || changed.includes('channels'));
     setMeta(dto);
