@@ -1,3 +1,4 @@
+import type { MetronomeSound } from './types';
 // In-browser fake engine, used when the page is not running inside Tauri.
 // Holds the demo project, applies ops with undo/gestures, plays a fake transport and
 // streams binary telemetry frames (encoded exactly like the real ones).
@@ -2949,6 +2950,15 @@ export class MockBackend implements Backend {
   private ignoreCertErrors = false;
   async netIgnoreCertErrors() { return this.ignoreCertErrors; }
   async netSetIgnoreCertErrors(on: boolean) { this.ignoreCertErrors = on; }
+  async metronomeSound(sound?: MetronomeSound): Promise<MetronomeSound> {
+    const key = 'synkopa.metronomeSound';
+    if (sound) {
+      localStorage.setItem(key, sound);
+      return sound;
+    }
+    const saved = localStorage.getItem(key);
+    return saved === 'wood' || saved === 'softPulse' ? saved : 'classic';
+  }
   private programVol = VOL_UNITY;
   async programVolume() { return this.programVol; }
   private globalMaps: MidiMap[] = [];

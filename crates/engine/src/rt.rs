@@ -3,7 +3,7 @@
 //! leave through [`Garbage`] so they are freed elsewhere.
 
 use std::sync::atomic::{
-    AtomicBool, AtomicU32, AtomicU64,
+    AtomicBool, AtomicU32, AtomicU64, AtomicU8,
     Ordering::{Acquire, Relaxed, Release},
 };
 use std::sync::Arc;
@@ -14,7 +14,7 @@ use crate::plug::{PlugBank, PlugInst};
 use crate::poly::{Patch, SynthBank, SynthInst};
 use crate::processor::{ParamBlock, ProcessCtx, Processor, METERS};
 use crate::sources::Audio;
-use crate::synth::{Dest, NoteEnd, VoiceKind, VoicePool};
+use crate::synth::{Dest, MetronomeSound, NoteEnd, VoiceKind, VoicePool};
 
 pub const MAX_INSERTS: usize = 128;
 pub const WATCH_SLOTS: usize = 8;
@@ -88,6 +88,7 @@ pub struct Shared {
     /// scales everything the app plays by it — the mix, the click, sample and pattern previews —
     /// after the Master insert. Not part of the project and not applied to offline renders.
     program_gain: AtomicU32,
+    metronome_sound: AtomicU8,
     /// Per CC number, the value a learned binding last LANDED on its parameter (written by
     /// the audio thread when its glide moves, packed by [`pack_cc`]; `u64::MAX` = nothing):
     /// the engine commits it to the project, so the knob on screen, the saved file and an
@@ -154,6 +155,7 @@ impl Shared {
             take_lat_n: AtomicU32::new(0),
             rec_start: AtomicU64::new(f64::NAN.to_bits()),
             program_gain: AtomicU32::new(1f32.to_bits()),
+            metronome_sound: AtomicU8::new(MetronomeSound::default() as u8),
             cc_landed: (0..128).map(|_| AtomicU64::new(u64::MAX)).collect(),
             cc_epoch: AtomicU32::new(0),
         }
@@ -174,6 +176,12 @@ impl Shared {
     }
     pub fn set_program_gain(&self, g: f32) {
         fset(&self.program_gain, if g.is_finite() { g.max(0.0) } else { 1.0 });
+    }
+    pub(crate) fn metronome_sound(&self) -> MetronomeSound {
+        MetronomeSound::from_byte(self.metronome_sound.load(Relaxed))
+    }
+    pub(crate) fn set_metronome_sound(&self, sound: MetronomeSound) {
+        self.metronome_sound.store(sound as u8, Relaxed);
     }
     /// The beat the audio thread is rendering (the timeline position of the next block).
     pub fn beat(&self) -> f64 {
@@ -2518,7 +2526,7 @@ impl Rt {
             let (e0, e1) = (total - self.pat_count, total - self.pat_count + n as f64 * bps);
             let mut k = (e0 - 1e-9).ceil().max(0.0);
             while k < e1 && k < total - 1e-9 {
-                self.voices.click(k < 0.5, ((k - e0) / bps).max(0.0) as u32);
+                self.voices.click(k < 0.5, ((k - e0) / bps).max(0.0) as u32, self.shared.metronome_sound());
                 k += 1.0;
             }
             if e1 < total {
@@ -2612,7 +2620,7 @@ impl Rt {
                 while p < hi {
                     let k = (p / bar).round();
                     let accent = (k * bar - p).abs() < 1e-6;
-                    self.voices.click(accent, skip + ((off + p - b0) / bps).max(0.0) as u32);
+                    self.voices.click(accent, skip + ((off + p - b0) / bps).max(0.0) as u32, self.shared.metronome_sound());
                     p += 1.0;
                 }
                 // the fractional bar starts the beat walk misses (7/8's 3.5)
@@ -2620,7 +2628,7 @@ impl Rt {
                 while k * bar < hi {
                     let s = k * bar;
                     if (s - s.round()).abs() > 1e-6 {
-                        self.voices.click(true, skip + ((off + s - b0) / bps).max(0.0) as u32);
+                        self.voices.click(true, skip + ((off + s - b0) / bps).max(0.0) as u32, self.shared.metronome_sound());
                     }
                     k += 1.0;
                 }
@@ -3270,7 +3278,7 @@ impl Rt {
         while b < b1 {
             if self.metro || b < self.count_end {
                 let accent = sig.is_bar_start(b);
-                self.voices.click(accent, delay_of(b));
+                self.voices.click(accent, delay_of(b), self.shared.metronome_sound());
             }
             b += 1.0;
         }
@@ -3280,7 +3288,7 @@ impl Rt {
             let (mut bar, mut start) = sig.next_bar_start(b0);
             while start < b1 {
                 if (start - start.round()).abs() > 1e-6 && (self.metro || start < self.count_end) {
-                    self.voices.click(true, delay_of(start));
+                    self.voices.click(true, delay_of(start), self.shared.metronome_sound());
                 }
                 bar += 1.0;
                 start = sig.beat_at_bar(bar);

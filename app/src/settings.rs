@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use wave_audio_io::AudioConfig;
+use wave_engine::synth::MetronomeSound;
 use wave_midi_in::{MidiDevice, VelocityCurve};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -29,6 +30,7 @@ pub struct Settings {
     /// The toolbar's main volume (FL Studio's): a fader position, `None` = 0 dB. How loud the
     /// app plays, not part of any project.
     pub program_volume: Option<f32>,
+    pub metronome_sound: MetronomeSound,
 }
 
 /// How many projects File → Open recent keeps.
