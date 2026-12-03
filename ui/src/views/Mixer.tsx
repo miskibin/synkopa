@@ -706,9 +706,13 @@ function RouteLane(props: { compact?: boolean }) {
   // sidechains (a Compressor on "to" listening to "from"): dashed, they carry no sound into the mix
   const scCables = createMemo(() => S.project.inserts.flatMap(t => sidechainSources(t).filter(k => index().has(k.id)).map(k => `${k.id}:${t.id}`)));
   const cx = (i: number) => i * stripW() + stripW() / 2;
-  // a cable dips lower the farther it goes, and one more step per send of the same strip (no stacking)
+  // a cable dips lower the farther it goes, and one more step per send of the same strip (no stacking).
+  // Compact: sends keep the upper track, the source's sidechain (and later cables) the lower one, so
+  // a pair connected both ways never shares a curve nor covers its level chip (#444 review)
   const geo = (a: number, b: number, k: number) => {
-    const x1 = cx(a), x2 = cx(b), depth = Math.min(laneH() - 14, 16 + Math.min(44, Math.abs(x2 - x1) * 0.12) + k * 9);
+    const x1 = cx(a), x2 = cx(b);
+    const cap = props.compact ? (k === 0 ? laneH() - 22 : laneH() - 10) : laneH() - 14;
+    const depth = Math.min(cap, 16 + Math.min(44, Math.abs(x2 - x1) * 0.12) + k * 9);
     return { d: `M${x1} 0 C${x1} ${depth} ${x2} ${depth} ${x2} 0`, mx: (x1 + x2) / 2, my: depth * 0.75 };
   };
   const labelDown = (e: PointerEvent, from: Id, to: Id) => {

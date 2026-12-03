@@ -1461,6 +1461,10 @@ select option { background: var(--bg4); color: var(--fg); }
    while the title bar's Cables chip is on (#437) */
 .strips.routed { flex-direction: column; }
 .strips.routed > .striprow { display: flex; flex: 1; min-height: 0; }
+/* docked, the row is as wide as its content (a viewport at least): the sticky Master rides the
+   whole scroll range — stuck inside a viewport-wide row it would slide out once the inserts
+   scroll past the row's right edge */
+.mixer:not(.full) .strips.routed > .striprow { width: max-content; min-width: 100%; }
 .routelane { flex: none; position: relative; background: var(--bg3); border-top: 1px solid var(--sep); }
 .routelane svg { position: absolute; left: 0; top: 0; overflow: visible; }
 .routelane .cable.dim { opacity: .35; }
