@@ -171,11 +171,14 @@ impl Engine {
         let key = key.min(127);
         self.midi_fast.send(Cmd::MidiNote { chan, key, vel, on, ins: if on { ins } else { None } });
         // while a take records notes, the computer keyboard plays into it like a MIDI keyboard
+        // one snapshot, the loop generation first (as in `midi_event`): a pattern take armed
+        // before the audio thread runs its loop must not timestamp keys on the previous loop
         let shared = self.shared();
-        let (song, pat, count) = (shared.beat(), shared.pat_beat(), shared.pat_count());
+        let (gen, song, pat, count) = (shared.pat_gen(), shared.beat(), shared.pat_beat(), shared.pat_count());
         let mut t = self.midi_take.lock();
         let beat = t.beat(song, pat, count);
-        if let Some((r, _, _)) = t.rec.as_mut() {
+        let this_loop = t.pat.as_ref().is_none_or(|p| p.gen == gen);
+        if let Some((r, _, _)) = t.rec.as_mut().filter(|_| this_loop || !on) {
             if on {
                 r.note_on_ch(beat, key, (vel * 127.0).round() as u8, Some(chan));
                 t.played = true;
@@ -350,16 +353,27 @@ impl Engine {
             let Some((rec, _, ch)) = t.rec.take() else { return true };
             (rec, ch, pl)
         };
-        // a growing loop plays on: it wraps at the pattern's end again from here
-        if pl.grow && c.pat_loop.is_some() {
-            send(c, Cmd::PatGrow(false, shared.pat_gen()));
-        }
         let end = pl.unwrap(pb);
         let played = rec.finish(end);
-        let Some(pat) = c.project.patterns.iter().find(|p| p.id == pl.id) else { return true };
-        let notes = pat_take_notes(played, &pl, ch, c.transport.rec_quantize, &pat.channel_loops);
+        self.land_pat_take(c, played, &pl, ch);
+        // a growing loop plays on: it wraps at the pattern's end again from here. Sent after
+        // the landed pattern's timeline (same ring), so the audio thread never wraps against
+        // the old length; with the controller's generation, so a PatPlay/PatRange still
+        // queued keeps its own
+        if pl.grow && c.pat_loop.is_some() {
+            let gen = c.pat_gen;
+            send(c, Cmd::PatGrow(false, gen));
+        }
+        true
+    }
+
+    /// Adds a finished pattern take's notes to its pattern as one undo step (nothing played,
+    /// or the pattern gone: nothing).
+    fn land_pat_take(&self, c: &mut Core, played: Vec<midi::RecNote>, pl: &PatLoopRec, ch: Id) {
+        let Some(pat) = c.project.patterns.iter().find(|p| p.id == pl.id) else { return };
+        let notes = pat_take_notes(played, pl, ch, c.transport.rec_quantize, &pat.channel_loops);
         if notes.is_empty() {
-            return true;
+            return;
         }
         let mut pat = pat.clone();
         pat.notes.extend(notes);
@@ -372,7 +386,6 @@ impl Engine {
             }
             Err(e) => log::error!("could not add the recorded notes to the pattern: {e}"),
         }
-        true
     }
 
     /// The pattern take's notes as the pattern will hold them, for the live view (the

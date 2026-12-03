@@ -455,6 +455,62 @@ fn the_live_view_gets_finished_notes_once_and_held_ones_growing() {
 }
 
 #[test]
+fn a_typed_key_before_the_new_loop_is_live_is_not_recorded() {
+    // switching from one looping pattern to another with Record armed: until the audio thread
+    // runs the new loop (and its count-in), the shared position is the old loop's — a key
+    // typed in that gap must not land in the new take
+    let (mut p, pid) = with_pattern();
+    let mut other = p.patterns[0].clone();
+    other.id = 7001;
+    other.name = "Other".into();
+    p.patterns.push(other);
+    let ch = p.channels[1].id;
+    let bpm = p.bpm;
+    let e = engine(p);
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    let beat = |b: f64| (b * 60.0 / bpm * SR as f64) as usize;
+    e.set_transport(None, Some(true), Some(false), None);
+    e.pattern_play(Some(pid), 0.0, None).unwrap();
+    run(&mut rt, beat(2.0));
+    e.set_transport(None, None, Some(true), None);
+    e.pattern_play(None, 0.0, None).unwrap();
+    e.pattern_play(Some(7001), 0.0, None).unwrap();
+    // no block has run: the audio thread still answers for the first loop
+    e.typing_note(ch, 64, 0.8, true);
+    run(&mut rt, beat(0.5));
+    e.typing_note(ch, 64, 0.0, false);
+    e.pattern_play(None, 0.0, None).unwrap();
+    let p = e.project();
+    for id in [pid, 7001] {
+        let pat = p.patterns.iter().find(|x| x.id == id).unwrap();
+        assert!(pat.notes.iter().all(|n| n.p != Some(64)), "the early key landed in pattern {id}");
+    }
+}
+
+#[test]
+fn a_new_telemetry_subscriber_gets_the_whole_take_again() {
+    let (p, pid) = with_pattern();
+    let bpm = p.bpm;
+    let e = engine(p);
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    let beat = |b: f64| (b * 60.0 / bpm * SR as f64) as usize;
+    e.midi_configure(None, true);
+    e.set_transport(None, Some(false), Some(true), None);
+    e.pattern_play(Some(pid), 0.0, None).unwrap();
+    run(&mut rt, beat(1.0));
+    e.midi_event(on(48));
+    run(&mut rt, beat(0.5));
+    e.midi_event(off(48));
+    assert_eq!(e.pat_rec_frame().unwrap().done.len(), 1);
+    assert!(e.pat_rec_frame().unwrap().done.is_empty(), "sent once");
+    // the UI reloaded: its new channel has seen nothing of this take
+    e.set_frame_sink(None);
+    let f = e.pat_rec_frame().unwrap();
+    assert_eq!((f.offset, f.done.len()), (0, 1));
+    e.pattern_play(None, 0.0, None).unwrap();
+}
+
+#[test]
 fn record_turned_off_while_the_pattern_extends_lands_the_take_and_loops_again() {
     let (p, pid) = with_pattern();
     let bpm = p.bpm;
@@ -473,6 +529,9 @@ fn record_turned_off_while_the_pattern_extends_lands_the_take_and_loops_again() 
     e.midi_event(off(52));
     assert!(e.shared().pat_beat() > 5.0, "extending, not wrapping");
     e.set_transport(None, None, Some(false), None);
+    // the playhead past the old end carries on into the landed, longer pattern
+    run(&mut rt, BLOCK);
+    assert!(e.shared().pat_beat() > 5.0, "not snapped back to bar 1: {}", e.shared().pat_beat());
     let pat = e.project().patterns.into_iter().find(|x| x.id == pid).unwrap();
     assert_eq!(pat.len, 8.0);
     assert!((pat.notes.iter().find(|n| n.p == Some(52)).unwrap().step - 20.0).abs() < 0.3);

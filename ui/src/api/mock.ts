@@ -449,8 +449,7 @@ export class MockBackend implements Backend {
     if (!wasRec && this.tr.rec && !this.tr.playing && this.patPlay && !this.patRec) {
       const pp = this.patPlay, pt = this.p.patterns.find(x => x.id === pp.id);
       if (pt) {
-        const from = this.patPos(pt.len, this.spb());
-        this.patPlay = { ...pp, t0: performance.now(), from, count: 0 };
+        this.patPlay = { ...pp, ...this.patNow(pt.len) };
         if (this.beginPatRec()) this.patPlay.grow = this.patRec!.grow;
       }
     }
@@ -2203,10 +2202,10 @@ export class MockBackend implements Backend {
     const pt = this.p.patterns.find(x => x.id === pp.id); if (!pt) return;
     // like the engine: notes recorded over the old range land first, then a new take begins;
     // the position stays (outside the new range it goes to its start)
-    const at = this.patPos(pt.len, this.spb());
+    const now = this.patNow(pt.len);
     this.finishPatRec();
     const len = this.p.patterns.find(x => x.id === pp.id)?.len ?? pt.len;
-    this.patPlay = { ...pp, t0: performance.now(), from: loopPos(at, 0, range, len), range: range ? { a: range.a, b: range.b } : null, count: 0, grow: false };
+    this.patPlay = { ...pp, ...now, from: loopPos(now.from, 0, range, len), range: range ? { a: range.a, b: range.b } : null, grow: false };
     if (this.beginPatRec()) this.patPlay.grow = this.patRec!.grow;
   }
   /** The pattern loop's position now (beats into the pattern); at its start during a count-in. */
@@ -2214,6 +2213,12 @@ export class MockBackend implements Backend {
     const pp = this.patPlay!, el = (performance.now() - pp.t0) / 1000 / spb - pp.count;
     if (pp.grow) return Math.min(Math.max(0, pp.from) + Math.max(0, el), TOTAL_BEATS);
     return loopPos(pp.from, Math.max(0, el), pp.range, len);
+  }
+  /** The playing loop re-based to now: its position, and the count-in it still has (the
+   *  engine keeps counting through Record and range changes; until it ends, the position stays). */
+  private patNow(len: number) {
+    const count = this.patCount();
+    return { t0: performance.now(), from: count > 0 ? this.patPlay!.from : this.patPos(len, this.spb()), count };
   }
   /** Beats of count-in left before the pattern loop starts (0 = none). */
   private patCount() {
@@ -2247,7 +2252,7 @@ export class MockBackend implements Backend {
     this.patRec = null;
     const played = [...r.done, ...r.open.map(n => ({ ...n, end: Math.max(n.start, end) }))];
     const pt = this.p.patterns.find(x => x.id === r.id);
-    if (pp && r.grow && pt) this.patPlay = { ...pp, t0: performance.now(), from: this.patPos(pt.len, this.spb()), count: 0, grow: false };
+    if (pp && r.grow && pt) this.patPlay = { ...pp, ...this.patNow(pt.len), grow: false };
     if (!pt || !played.length) return;
     const notes = patTakeNotes(played, r, this.tr.recQuantize, pt.channelLoops ?? {});
     if (!notes.length) return;

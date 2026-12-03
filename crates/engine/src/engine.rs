@@ -936,6 +936,9 @@ impl Engine {
     }
 
     pub fn set_frame_sink(&self, f: Option<FrameSink>) {
+        // a new subscriber (a reloaded UI) has none of the running pattern take's notes:
+        // its next frame sends them all again from the take's start
+        self.midi_take.lock().sent = 0;
         *self.sink.lock() = f;
     }
 

@@ -376,6 +376,26 @@ describe('pattern recording in the mock (like the engine: tests/midi_input.rs)',
       expect((await pat()).notes).toHaveLength(notes0);
     } finally { done(); }
   });
+  it('Record turned off and on during the count-in keeps counting (like the engine)', async () => {
+    const { be, pt, spb, at, key, inner, pat, done } = await setup();
+    try {
+      await be.transportSet({ rec: true, countIn: true, recNotes: true });
+      await be.patternPlay(pt.id, { from: 0 });
+      at(1);
+      await be.transportSet({ rec: false });
+      expect(inner.patCount()).toBeCloseTo(3);
+      expect(inner.patPos(pt.len, spb)).toBe(0);
+      at(1);
+      await be.transportSet({ rec: true });
+      expect(inner.patCount()).toBeCloseTo(2);
+      await key(40, true); at(0.5); await key(40, false); // still counting: dropped
+      at(1.5 + 1); await key(48, true); at(0.5); await key(48, false);
+      await be.patternPlay(null);
+      const notes = (await pat()).notes;
+      expect(notes.some(n => n.p === 40)).toBe(false);
+      expect(notes.find(n => n.p === 48)!.step).toBeCloseTo(4);
+    } finally { done(); }
+  });
   it('a loop range overdubs it; stopping in the count-in records nothing; a ruler jump does not count in again', async () => {
     const { be, pt, at, key, inner, pat, done } = await setup();
     try {
