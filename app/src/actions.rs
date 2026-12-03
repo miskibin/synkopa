@@ -3100,6 +3100,10 @@ mod export_in_place_tests;
 mod read_verb_tests;
 
 #[cfg(test)]
+#[path = "verb_tests.rs"]
+mod verb_tests;
+
+#[cfg(test)]
 #[path = "sidechain_actions_tests.rs"]
 mod sidechain_tests;
 
