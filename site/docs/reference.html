@@ -335,7 +335,7 @@
           </ol>
           <p>To add a folder outside the standard ones, open <strong>File → Settings… → Plugins → VST3 search folders → Add folder…</strong>. On Linux, “LV2 is unavailable” means the <code>lilv</code> library is missing: install <code>liblilv-0-0</code> (Debian, Ubuntu), <code>lilv-libs</code> (Fedora) or <code>lilv</code> (Arch) and restart Synkopa.</p>
           <h3>A plugin says it is not loaded</h3>
-          <p>Synkopa tests each new plugin in a separate process first. If the test crashes, the plugin is not loaded: an effect lets the sound pass through unchanged, an instrument stays silent, and its settings stay in the project. Update the plugin, or choose <strong>Load anyway</strong> to load it from now on. If Synkopa closed while a plugin was loaded, the next start lists the loaded plugins; <strong>Block</strong> keeps one out of future scans.</p>
+          <p>Synkopa tests each new plugin in a separate process first. If the test crashes, the plugin is not loaded: an effect lets the sound pass through unchanged, an instrument stays silent, and its settings stay in the project. Update the plugin, or choose <strong>Load anyway</strong> to load it from now on. If Synkopa closed while a plugin was loaded, the next start lists the loaded plugins; <strong>Block</strong> keeps one out of future scans. A plugin you loaded anyway that was loaded during that crash is not loaded again, so the project (also when it reopens at start) opens without it instead of crashing once more; choose <strong>Load anyway</strong> again to retry it.</p>
         </section>
 
         <section>

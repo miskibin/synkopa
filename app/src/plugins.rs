@@ -273,6 +273,10 @@ impl Plugins {
         if let Some(p) = &marker {
             write_marker_at(p, &[]);
         }
+        // before anything (the last project, reopened at start) loads them again
+        for s in &crash_suspects {
+            safety.distrust_after_crash(&s.format, &s.cid, &s.path);
+        }
         Plugins {
             handles: Mutex::new(HashMap::new()),
             known: Mutex::new(None),
