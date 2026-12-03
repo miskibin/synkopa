@@ -4,7 +4,7 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
-## Unreleased
+## 0.9.46 — 2026-12-03
 
 ### Added
 
@@ -22,13 +22,40 @@ shown in the app after an update and is published as the release notes (see
 - **Stretch handle in the Piano roll**, as in FL Studio. Select notes and drag the double arrow
   that appears right of them: their starts and lengths scale together. It lands on the grid; Alt places it
   freely.
-
 - **Slip tool in the Playlist (S)**, as in FL Studio. Drag sideways on an audio, pattern or
   comp clip to slide what it plays inside its edges: the clip stays where it is on the timeline.
   It follows the snap (Alt places freely), stops at the start and end of the content, slips a
   whole selection together, and Esc cancels.
+- **Routing cables in the docked Mixer.** A compact cable lane sits under the strips of the
+  docked and floating Mixer, so sends can be dragged out without maximizing it; the **Cables**
+  chip in its title bar hides the lane when the strips need the room. Sidechains are drawn as
+  **SC**, their tooltip names the listening effect, and right-click → **Remove sidechain** works
+  docked too.
+- **Channel Rack: an Icons switch.** Right-click the rack's title bar (or View → Channel rack)
+  and turn off **Icons**: names take the room and are centred. Remembered for the next start.
+- **Automation clips are quicker to edit.** Right-click empty space in an envelope to add a
+  point (hold and drag to place it), right-click a point to delete it, Shift + right-click for
+  its exact value and curve. A **×** at the end of the clip's name bar removes the clip.
 
 ### Changed
+
+- **Mute and solo lights work the same in the Playlist, Mixer and Channel Rack.** Green is on,
+  amber with a ring is solo, dim red is muted by you, grey is silent because something else is
+  soloed. Right-click a light to solo it alone, click another to add it; ending the solo keeps
+  the mutes you set.
+- **Any mixer insert can leave the Master**, as in FL Studio, not only one that sends
+  elsewhere. The maximized Mixer always shows the routing cables, and instead of an **M** under
+  every strip the selected insert shows its cable into the Master: click it → **Disconnect from
+  the Master**, or drag a strip's dot onto the Master to route it back. An insert heard nowhere
+  has a red dot.
+- **Channel names in the rack get the room**: the VST3 / INST badges are gone (the icon says
+  what a channel is); a plugin that failed to load keeps its red **!**.
+- **Alt+Up / Alt+Down move the selected rack channel** whenever the Channel Rack is on screen,
+  not only while it has the keyboard focus.
+- **Smoother editing in large projects**: dragging many notes in the Piano roll and moving a
+  clip in the Playlist redraw several times faster.
+- **Linux: less input lag** on WebKitGTK 2.52 and newer, without the Playlist zoom drawing
+  out of step.
 
 - **Ctrl + right-drag zooms to exactly what you marked** in the Playlist. The box locks to
   whole tracks while you mark, and on release the marked time and tracks fill the view.
@@ -59,6 +86,13 @@ shown in the app after an update and is published as the release notes (see
 
 ### Fixed
 
+- **Double-click resets knobs again** (channel volume and pan, the sampler's pitch, Main volume,
+  the Mixer's pan and width). A quick nudge still only nudges.
+- **Play starts at once again.** With a long look-ahead effect in the mix, Play could light up
+  while the position stayed put and nothing played for seconds, on every later Play until a
+  restart.
+- **A VST3 instrument plays from its own window** before the first note from Synkopa (Vital's
+  on-screen keyboard was silent).
 - **The root-note knob of a plugin or Music Box window sits in the title bar** with pan and
   volume. It was a larger knob that hung below the bar.
 - **Linux: knobs are dragged with a visible pointer.** Dragging a knob could freeze the app on
