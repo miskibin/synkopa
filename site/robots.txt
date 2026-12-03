@@ -1,3 +1,4 @@
 User-agent: *
 Allow: /
 Sitemap: https://miskibin.github.io/synkopa/sitemap.xml
+Sitemap: https://miskibin.github.io/synkopa/docs/sitemap.xml
