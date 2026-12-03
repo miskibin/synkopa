@@ -68,7 +68,8 @@ export interface RollCtx {
   tool(): Tool;
   // selection: indices into the pattern's notes, the shown channel's only
   sel(): ReadonlySet<number>;
-  setSel(s: Set<number>): void;
+  /** `drawn`: the drawing tools' own pick (a note just drawn or grabbed with the pencil, a stamped chord), which shows no stretch handle. */
+  setSel(s: Set<number>, drawn?: boolean): void;
   // new-note defaults: the last touched length and velocity (FL). `trig`: the last touched note
   // was a Channel Rack step (a zero-length trigger), so new notes are steps too.
   lastLen(): number;
