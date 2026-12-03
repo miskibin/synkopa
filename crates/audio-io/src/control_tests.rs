@@ -1,0 +1,244 @@
+//! The control thread against a fake device whose opening is slow and whose streams die on
+//! demand: reading the status never waits for an open, a lost device is reopened once per
+//! burst and a bounded number of times, a lost microphone leaves the output alone.
+
+use super::*;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
+use wave_engine::{NoPlugins, Project};
+
+/// What the test controls and observes, shared with every fake device.
+#[derive(Default)]
+struct Rig {
+    opens: AtomicU32,
+    /// Opening takes this long (ms), like WASAPI while an interface is being unplugged.
+    open_ms: AtomicU32,
+    /// Every device opened from now on reports its output lost.
+    dying: AtomicBool,
+    /// The open input reports an error.
+    input_dies: AtomicBool,
+    input_opens: AtomicU32,
+    /// Opens fall back to the default output (the named one is missing).
+    fallback: AtomicBool,
+    /// The input device each input open used.
+    last_input: Mutex<Option<String>>,
+}
+
+struct FakeDev {
+    rig: Arc<Rig>,
+    input: bool,
+}
+
+impl Device for FakeDev {
+    fn failure(&self) -> Option<String> {
+        self.rig.dying.load(SeqCst).then(|| "The requested device is no longer available".into())
+    }
+    fn input_failure(&self) -> Option<String> {
+        (self.input && self.rig.input_dies.load(SeqCst)).then(|| "device unplugged".into())
+    }
+    fn asio(&self) -> bool {
+        false
+    }
+    fn input_open(&self) -> bool {
+        self.input
+    }
+    fn read_stats(&self, _: &mut AudioStatus) {}
+    fn collect_garbage(&mut self) {}
+    fn set_input(&mut self, on: bool, cfg: &AudioConfig, st: &mut AudioStatus) {
+        if on == self.input {
+            return;
+        }
+        self.input = on;
+        if on {
+            self.rig.input_opens.fetch_add(1, SeqCst);
+            *self.rig.last_input.lock().unwrap() = cfg.input.clone();
+            st.actual_input = Some(cfg.input.clone().unwrap_or_else(|| "Mic".into()));
+        } else {
+            self.rig.input_dies.store(false, SeqCst);
+            st.actual_input = None;
+        }
+    }
+    fn set_offset(&self, _: f32) {}
+    fn start_probe(&mut self, _: Box<Probe>) -> Result<(), String> {
+        Ok(())
+    }
+    fn probe_result(&mut self, _: u64) -> Option<Box<Probe>> {
+        None
+    }
+}
+
+struct Fake(Arc<Rig>);
+
+impl Backend for Fake {
+    type Dev = FakeDev;
+    fn open(&mut self, _: &Arc<Engine>, cfg: &AudioConfig, want_input: bool, restarts: u32) -> (Option<FakeDev>, AudioStatus) {
+        self.0.opens.fetch_add(1, SeqCst);
+        thread::sleep(Duration::from_millis(self.0.open_ms.load(SeqCst).into()));
+        let mut st = AudioStatus { config: cfg.clone(), running: true, actual_output: "Speakers".into(), restarts, ..Default::default() };
+        if self.0.fallback.load(SeqCst) {
+            st.unavailable_output = cfg.output.clone();
+        }
+        let mut dev = FakeDev { rig: self.0.clone(), input: false };
+        if want_input {
+            dev.set_input(true, cfg, &mut st);
+        }
+        (Some(dev), st)
+    }
+    fn focusrite_present(&self) -> Option<bool> {
+        None
+    }
+}
+
+fn rig() -> (Arc<Rig>, AudioIo, mpsc::Receiver<AudioStatus>) {
+    let rig = Arc::new(Rig::default());
+    let engine = Engine::new(Project::empty(), Arc::new(NoPlugins));
+    let (tx, rx) = mpsc::channel();
+    let io = AudioIo::spawn_with(engine, Fake(rig.clone()), move |s| {
+        let _ = tx.send(s.clone());
+    });
+    (rig, io, rx)
+}
+
+fn wasapi() -> AudioConfig {
+    AudioConfig { host: "wasapi".into(), output: Some("Speakers".into()), ..Default::default() }
+}
+
+#[test]
+fn reading_the_status_never_waits_for_a_device_being_opened() {
+    let (rig, io, _rx) = rig();
+    assert!(io.start(wasapi()).running);
+    rig.open_ms.store(1500, SeqCst);
+    let switching = io.clone();
+    let switch = thread::spawn(move || switching.start(AudioConfig { buffer_size: Some(256), ..wasapi() }));
+    thread::sleep(Duration::from_millis(100)); // the switch is inside the slow open now
+    let t = Instant::now();
+    let st = io.status();
+    let took = t.elapsed();
+    assert!(took < Duration::from_millis(50), "status() waited {took:?} for the open");
+    assert!(st.running, "the last published status: {st:?}");
+    assert_eq!(switch.join().unwrap().config.buffer_size, Some(256));
+    assert_eq!(io.status().config.buffer_size, Some(256), "the finished switch is published");
+}
+
+#[test]
+fn a_burst_of_failures_reopens_the_device_once_after_it_settles() {
+    let (rig, io, rx) = rig();
+    io.start(wasapi());
+    rig.dying.store(true, SeqCst);
+    // the device stays "lost" for a while (Windows tearing an interface down); the next check
+    // (within WATCH) sees it, the reopen waits SETTLE after that
+    thread::sleep(WATCH + Duration::from_millis(200));
+    assert_eq!(rig.opens.load(SeqCst), 1, "no reopen before the device settled");
+    let lost = io.status();
+    assert!(!lost.running);
+    assert!(lost.error.as_deref().is_some_and(|e| e.contains("reopening")), "{lost:?}");
+    rig.dying.store(false, SeqCst); // the replacement device works
+    thread::sleep(SETTLE + WATCH * 2);
+    assert_eq!(rig.opens.load(SeqCst), 2, "exactly one reopen");
+    let st = io.status();
+    assert!(st.running && st.error.is_none(), "{st:?}");
+    assert_eq!(st.restarts, 1);
+    assert!(st.note.as_deref().is_some_and(|n| n.contains("restarted by itself")));
+    let seen: Vec<_> = rx.try_iter().collect();
+    assert_eq!(seen.iter().filter(|s| s.restarts == 1).count(), 1, "one restart announced: {seen:?}");
+}
+
+#[test]
+fn a_device_that_keeps_dying_is_reopened_with_backoff_not_every_check() {
+    let (rig, io, _rx) = rig();
+    io.start(wasapi());
+    rig.dying.store(true, SeqCst);
+    // every reopened stream dies at once; checking every WATCH used to reopen ~7 times here
+    thread::sleep(Duration::from_millis(3500));
+    let reopens = rig.opens.load(SeqCst) - 1;
+    assert!((1..=2).contains(&reopens), "{reopens} reopens in 3.5 s");
+}
+
+#[test]
+fn reopening_gives_up_after_a_bounded_number_of_attempts() {
+    // the delays add up to a couple of minutes, so the schedule is checked directly
+    let engine = Engine::new(Project::empty(), Arc::new(NoPlugins));
+    let rig = Arc::new(Rig::default());
+    let mut c = Control {
+        engine,
+        backend: Fake(rig.clone()),
+        changed: |_: &AudioStatus| {},
+        snapshot: Arc::new(Mutex::new(AudioStatus::default())),
+        cur: None,
+        status: AudioStatus::default(),
+        cfg_now: wasapi(),
+        want_input: false,
+        lost: None,
+        streak: 0,
+        opened_at: Instant::now(),
+        restarts: 0,
+        next_presence_check: Instant::now(),
+    };
+    rig.dying.store(true, SeqCst);
+    let mut waited = Duration::ZERO;
+    c.schedule_reopen("unplugged".into());
+    while let Some(l) = c.lost.take() {
+        waited += l.at.saturating_duration_since(Instant::now());
+        c.reopen(l.why);
+        // the reopened stream dies before it is STABLE
+        if c.lost.is_none() && c.cur.is_some() {
+            c.schedule_reopen("unplugged".into());
+        }
+    }
+    assert_eq!(rig.opens.load(SeqCst), MAX_REOPENS);
+    assert!(c.cur.is_none() && !c.status.running);
+    let e = c.status.error.clone().unwrap();
+    assert!(e.contains("Settings → Audio") && e.contains(&MAX_REOPENS.to_string()), "{e}");
+    assert!(waited > Duration::from_secs(60) && waited < Duration::from_secs(200), "{waited:?}");
+}
+
+#[test]
+fn a_lost_microphone_is_closed_and_reported_while_the_output_plays_on() {
+    let (rig, io, rx) = rig();
+    io.start(wasapi());
+    assert_eq!(io.set_input(true).actual_input.as_deref(), Some("Mic"));
+    rx.try_iter().count();
+    rig.input_dies.store(true, SeqCst);
+    thread::sleep(WATCH * 2 + WATCH / 2);
+    let st = io.status();
+    assert!(st.running && st.error.is_none(), "the output plays on: {st:?}");
+    assert_eq!(st.actual_input, None, "the dead input is closed");
+    assert!(st.input_error.as_deref().is_some_and(|e| e.contains("Mic") && e.contains("unplugged")), "{st:?}");
+    assert_eq!(rig.opens.load(SeqCst), 1, "the output was not reopened");
+    assert_eq!(rx.try_iter().filter(|s| s.input_error.is_some()).count(), 1, "reported once");
+    // recording again opens it again and clears the report
+    let st = io.set_input(true);
+    assert_eq!(st.actual_input.as_deref(), Some("Mic"));
+    assert_eq!(st.input_error, None);
+}
+
+#[test]
+fn choosing_another_input_does_not_reopen_the_output() {
+    let (rig, io, _rx) = rig();
+    io.start(wasapi());
+    io.set_input(true);
+    let st = io.start(AudioConfig { input: Some("Focusrite In".into()), input_channel: Some(1), ..wasapi() });
+    assert_eq!(rig.opens.load(SeqCst), 1, "the output (and the engine) were not rebuilt");
+    assert_eq!(rig.input_opens.load(SeqCst), 2);
+    assert_eq!(rig.last_input.lock().unwrap().as_deref(), Some("Focusrite In"));
+    assert_eq!(st.actual_input.as_deref(), Some("Focusrite In"));
+    assert_eq!(st.config.input_channel, Some(1));
+    // the output side changing still reopens
+    io.start(AudioConfig { output: Some("Headphones".into()), ..st.config });
+    assert_eq!(rig.opens.load(SeqCst), 2);
+}
+
+#[test]
+fn choosing_the_same_devices_again_retries_a_fallback_and_nothing_else() {
+    let (rig, io, _rx) = rig();
+    io.start(wasapi());
+    io.start(wasapi());
+    assert_eq!(rig.opens.load(SeqCst), 1, "the same devices again: nothing to do");
+    // the named output was missing and the default device plays instead
+    rig.fallback.store(true, SeqCst);
+    io.start(AudioConfig { output: Some("Focusrite".into()), ..wasapi() });
+    assert_eq!(rig.opens.load(SeqCst), 2);
+    rig.fallback.store(false, SeqCst);
+    let st = io.start(AudioConfig { output: Some("Focusrite".into()), ..wasapi() });
+    assert_eq!(rig.opens.load(SeqCst), 3, "choosing it again tries the named output again");
+    assert_eq!(st.unavailable_output, None);
+}

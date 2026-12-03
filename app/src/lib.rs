@@ -69,6 +69,8 @@ pub struct App {
     pub plugins: Arc<plugins::Plugins>,
     pub settings: Mutex<settings::Settings>,
     pub status: Mutex<AudioStatus>,
+    /// Serializes Settings → Audio changes (opening a device can take seconds).
+    pub audio_apply: Mutex<()>,
     pub cli: Mutex<CliStatus>,
     /// Set while an offline bounce is running; flipped by `export_cancel`.
     pub export_cancel: AtomicBool,
@@ -844,15 +846,21 @@ async fn audio_get_config(app: St<'_>) -> R<AudioStatus> {
 async fn audio_set_config(app: St<'_>, mut config: AudioConfig) -> R<AudioStatus> {
     let a = app.inner().clone();
     let st = tauri::async_runtime::spawn_blocking(move || {
-        let mut s = a.settings.lock();
+        // one device change at a time, saved in the order applied; the settings lock is not
+        // held while the device opens (seconds on WASAPI during an unplug): everything else
+        // that reads the settings must not wait for it
+        let _one = a.audio_apply.lock();
         // a config sent without `recOffsetMs` keeps the calibration (a device change does
         // not lose it); changing only the offset does not restart the streams
         if config.rec_offset_ms.is_none() {
-            config.rec_offset_ms = s.audio.rec_offset_ms;
+            config.rec_offset_ms = a.settings.lock().audio.rec_offset_ms;
         }
         let st = a.audio.start(config.clone());
-        s.audio = config;
-        s.save();
+        {
+            let mut s = a.settings.lock();
+            s.audio = config;
+            s.save();
+        }
         *a.status.lock() = st.clone();
         st
     })
@@ -1693,8 +1701,8 @@ async fn update_install(app: St<'_>, handle: AppHandle) -> R<()> {
             // the old version keeps running: audio comes back
             let a = app.inner().clone();
             let st = tauri::async_runtime::spawn_blocking(move || {
-                let settings = a.settings.lock();
-                a.audio.start(settings.audio.clone())
+                let cfg = a.settings.lock().audio.clone();
+                a.audio.start(cfg)
             })
             .await
             .map_err(es)?;
@@ -2047,6 +2055,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         midi,
         plugins,
         status: Mutex::new(AudioStatus::default()),
+        audio_apply: Mutex::new(()),
         settings: Mutex::new(settings),
         cli: Mutex::new(cli_shim::install()),
         export_cancel: AtomicBool::new(false),
@@ -2139,9 +2148,10 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     let _ = events.set(tapp.handle().clone());
     // open the audio device off the UI thread
     let a = app.clone();
+    // (the settings are not locked while it opens: the setup below reads them on the UI thread)
     std::thread::spawn(move || {
-        let settings = a.settings.lock();
-        let st = a.audio.start(settings.audio.clone());
+        let cfg = a.settings.lock().audio.clone();
+        let st = a.audio.start(cfg);
         *a.status.lock() = st;
     });
     let _ = app.handle.set(tapp.handle().clone());

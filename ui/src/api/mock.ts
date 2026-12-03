@@ -216,7 +216,7 @@ export class MockBackend implements Backend {
     host: 'wasapi', output: 'Głośniki (Realtek High Definition Audio)', input: 'Mikrofon (USB Audio)', sampleRate: null, bufferSize: null, inputChannel: null,
     running: true, actualRate: 48000, actualBuffer: 480, latencyMs: 20, inputChannels: 2, error: null, note: t('d.mock.noaudio'), asioCompiled: true,
     unavailableOutput: null,
-    recOffsetMs: 0, inputUnderruns: 0, inputOverruns: 0, inputDriftPpm: 0, restarts: 0,
+    recOffsetMs: 0, inputUnderruns: 0, inputOverruns: 0, inputDriftPpm: 0, restarts: 0, inputError: null,
   };
   /** Output underruns since the engine started (telemetry `underruns`): the browser renders
    *  nothing, so none happen unless a test injects them with {@link mockUnderrun}. */
@@ -2182,7 +2182,7 @@ export class MockBackend implements Backend {
       ? cfg.output || 'Focusrite USB ASIO' : null;
     const error = cfg.host === 'wasapi' && !this.wasapiOutputPresent ? 'no output device' : null;
     const running = !unavailableOutput && !error;
-    this.audio = { ...this.audio, ...cfg, running, error, unavailableOutput,
+    this.audio = { ...this.audio, ...cfg, running, error, unavailableOutput, inputError: null,
       actualRate: running ? cfg.sampleRate ?? 48000 : 0, actualBuffer: running ? cfg.bufferSize ?? 480 : 0,
       latencyMs: running ? Math.round(((cfg.bufferSize ?? 480) * 2 / (cfg.sampleRate ?? 48000)) * 10000) / 10 : 0,
       inputChannels: running ? 2 : 0 };
@@ -2210,6 +2210,12 @@ export class MockBackend implements Backend {
   /** Dev tools / tests: the device stops by itself and the audio thread reopens it, as in the app. */
   audioDeviceLost(why = 'The requested device is no longer available') {
     this.audio = { ...this.audio, running: true, error: null, restarts: this.audio.restarts + 1, note: `Audio restarted by itself: ${why}.` };
+    this.emit('audio-status', { ...this.audio });
+  }
+
+  /** Dev tools / tests: the recording input is unplugged; the app closes it and the output plays on. */
+  audioInputLost(why = 'The requested device is no longer available') {
+    this.audio = { ...this.audio, inputError: `${this.audio.input ?? 'The recording input'} stopped (${why}).` };
     this.emit('audio-status', { ...this.audio });
   }
 
