@@ -1,0 +1,42 @@
+.showcase-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.showcase-head h2, #demos h2 { margin: 0 0 1.15rem; }
+#device-nav { flex: none; margin-bottom: 1rem; }
+#device-nav button {
+  width: 2.75rem; height: 2.75rem; border: 1px solid var(--rule); border-radius: 50%;
+  color: var(--ink); background: var(--face-hi); font: 1.6rem/1 var(--sans); cursor: pointer;
+}
+#device-nav button:disabled { opacity: .4; cursor: default; }
+.devices {
+  display: grid; grid-auto-flow: column; grid-auto-columns: min(81%, 40rem); gap: 1rem;
+  overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;
+  padding-bottom: .75rem; scrollbar-color: var(--dim) var(--face-lo); scrollbar-width: thin;
+}
+.device { scroll-snap-align: start; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; background: var(--face-hi); }
+.device-image { display: grid; place-items: center; padding: 1rem; height: clamp(13rem, 27vw, 18rem); background: #15191f; }
+.device-image:focus-visible { outline: 3px solid var(--amber); outline-offset: -4px; }
+.device-image img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.device-copy { padding: 1rem 1.2rem 1.2rem; }
+.device-copy small { color: var(--dim); font: 500 .875rem var(--mono); }
+.device-copy h3, .edit-demo h3 { margin: .15rem 0 .4rem; font: 700 1.55rem/1.1 var(--display); color: var(--ink); }
+.device-copy > a { display: inline-block; margin-top: .65rem; font-size: .95rem; }
+.edit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; }
+.edit-demo { min-width: 0; }
+.edit-demo h3 a { text-decoration-color: var(--rule); }
+.edit-demo h3 a:hover { text-decoration-color: currentColor; }
+.edit-demo img { width: 100%; height: auto; border-radius: 5px; margin: .85rem 0; }
+.auditions { display: flex; gap: .4rem; flex-wrap: wrap; }
+.auditions a {
+  display: inline-flex; align-items: center; padding: .5rem .9rem; border: 1px solid var(--rule);
+  border-radius: 5px; text-decoration: none; background: var(--face-hi); font: 600 .9375rem var(--sans);
+}
+.auditions a[aria-current] { background: var(--ink); color: var(--key); border-color: var(--ink); }
+.edit-demo audio { width: 100%; height: 2.65rem; margin-top: .5rem; display: block; }
+.audio-error { font-size: .875rem; }
+@media (max-width: 760px) {
+  header.top { flex-wrap: wrap; }
+  header.top nav { gap: .75rem; }
+  .edit-grid { grid-template-columns: 1fr; gap: 2rem; }
+  .devices { grid-auto-columns: 90%; gap: .6rem; }
+  .device-image { height: clamp(10rem, 54vw, 18rem); padding: .55rem; }
+}
+.device-image picture { display: contents; }

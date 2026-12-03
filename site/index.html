@@ -85,21 +85,15 @@
   .hero .label { margin-top: 16px; }
   .video { position: relative; aspect-ratio: 16 / 9; max-width: 100%; margin-top: 38px; border: 1.5px solid var(--ink); border-radius: 8px; overflow: hidden; background: var(--screen); box-shadow: 0 5px 0 var(--ink); }
   .video button { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; background: var(--screen); cursor: pointer; display: grid; place-items: center; }
-  .video button img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; opacity: .38; }
+  .video button img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; opacity: .84; }
   .video button .key { position: relative; text-align: left; }
   .video button:hover .key { transform: translateY(1px); box-shadow: 0 2px 0 var(--ink); }
   .video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 
-  .ask { background: var(--amber); border-block: 2px solid var(--ink); padding: 52px 0 56px; }
-  .ask .label { color: var(--ink); }
-  .ask h2 { margin: 8px 0 0; font: 800 clamp(36px, 6.4vw, 78px)/.98 var(--display); letter-spacing: -.03em; max-width: none; }
-  .answer { max-width: 33em; margin-top: 24px; font: 500 clamp(18px, 2vw, 22px)/1.45 var(--display); color: var(--ink); }
-  .answer + .answer { margin-top: 12px; }
   .body { max-width: 64ch; }
   .body + .body { margin-top: 14px; }
 
   section { padding: 46px 0; border-top: 1px solid var(--rule); scroll-margin-top: 10px; }
-  .ask + .wrap > section:first-child { border-top: 0; }
   h2 { margin: 6px 0 14px; font: 700 clamp(27px, 3.7vw, 42px)/1.06 var(--display); letter-spacing: -.02em; color: var(--ink); max-width: 20em; text-wrap: balance; }
   .reason { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 0 20px; }
   .reason > b { font: 800 84px/.8 var(--display); letter-spacing: -.05em; color: var(--c); }
@@ -137,9 +131,7 @@
   .tape h3 { margin: 2px 0 2px; font: 700 20px var(--display); color: var(--ink); }
   .tape p { font-size: 14.5px; }
   .tape audio { width: 100%; height: 40px; }
-  .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; margin-top: 26px; }
   figure { margin: 0; }
-  .pair img { width: 100%; height: auto; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--screen); }
   figcaption { margin-top: 10px; font-size: 14.5px; }
   figcaption b { color: var(--ink); }
   pre.term { margin: 24px 0 0; padding: 16px 18px; background: var(--screen); color: var(--screen-fg); border: 1.5px solid var(--ink); border-radius: 8px; overflow-x: auto; font: 13px/1.75 var(--mono); }
@@ -237,10 +229,9 @@
     .star .keys { flex-direction: column; gap: 10px; }
     .star .key { width: 100%; min-height: 46px; }
     .hero { padding: 26px 0 44px; }
-    .ask { padding: 38px 0 42px; }
     .reason { grid-template-columns: 1fr; }
     .reason > b { font-size: 60px; margin-bottom: 12px; }
-    .tape, .pair { grid-template-columns: 1fr; }
+    .tape { grid-template-columns: 1fr; }
     .row { grid-template-columns: 44px minmax(0, 1fr); gap: 6px; }
     .row > span { font-size: 10.5px; letter-spacing: 0; }
     .steps { gap: 2px; } .steps button { height: 32px; } .steps button:nth-child(4n+1):not(:first-child) { margin-left: 2px; }
@@ -260,6 +251,8 @@
   }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 </style>
+<link rel="stylesheet" href="showcase.css">
+<script defer src="showcase.js"></script>
 <script data-goatcounter="https://miskibin.goatcounter.com/count"
         async src="https://gc.zgo.at/count.js"></script>
 </head>
@@ -269,9 +262,9 @@
   <header class="top">
     <nav aria-label="Sections">
       <a class="opt" href="#try">Try it</a>
-      <a class="opt" href="#why">Why install it</a>
+      <a href="#plugins">Plugins</a>
+      <a href="#demos">Demos</a>
       <a class="opt" href="#speed">Speed</a>
-      <a class="opt" href="#rules">Philosophy</a>
       <a class="opt" href="#compare">Compare</a>
       <a class="opt" href="https://github.com/miskibin/synkopa/blob/main/CHANGELOG.md">Changelog</a>
       <a href="docs/">Docs</a>
@@ -293,7 +286,7 @@
       </svg>
       <h1>Synkopa</h1>
     </div>
-    <p class="tag">A free, open-source DAW that works <mark>the FL Studio way.</mark></p>
+    <p class="tag">A free, open-source DAW for <mark>beats and live takes.</mark></p>
     <p class="label">Patterns · Channel Rack · piano roll · playlist · recording · vocal tuning</p>
     <div class="keys dl" id="download">
       <a class="key amber" data-installer="_x64-setup.exe" href="https://github.com/miskibin/synkopa/releases/latest"><span><span class="dl-for">Download for </span>Windows</span><small>x64 · installer with ASIO</small></a>
@@ -310,20 +303,101 @@
   </div>
 </div>
 
-<div class="ask">
-  <div class="wrap">
-    <div class="label">The first comment under every post about Synkopa</div>
-    <h2>“Another FL&nbsp;Studio clone. Why?”</h2>
-    <p class="answer">Fair. The workflow is copied on purpose: patterns, Channel Rack, piano roll, playlist, down to right-click-deletes. I have made beats in FL Studio since 2010 and I did not want to relearn my hands.</p>
-    <p class="answer">The reasons to install it are the parts that are not copied. There are six. Each one is below with something you can click, hear or check.</p>
-  </div>
-</div>
-
 <main class="wrap">
+<section id="plugins" aria-labelledby="plugin-heading">
+  <div class="showcase-head">
+    <h2 id="plugin-heading">Built-in instruments &amp; effects</h2>
+    <div id="device-nav" hidden>
+      <button type="button" aria-label="Previous plugin" aria-controls="devices">‹</button>
+      <button type="button" aria-label="Next plugin" aria-controls="devices">›</button>
+    </div>
+  </div>
+  <div class="devices" id="devices" tabindex="0" role="region" aria-label="Plugin carousel">
+      <article class="device">
+        <a class="device-image" href="docs/creative-effects.html#bloom" aria-label="Bloom guide"><img src="docs/images/plugin-bloom.webp" alt="Bloom’s grain display, resonators and Motion and Density pad" loading="lazy"></a>
+        <div class="device-copy"><small>Granular effect</small><h3>Bloom</h3><p>Turn a guitar chord into a pad. Bloom replays fragments of the last four seconds through tuned resonators and a pitch-shifting reverb.</p><a href="docs/creative-effects.html#bloom">Explore Bloom</a></div>
+      </article>
+      <article class="device">
+        <a class="device-image" href="docs/instruments.html#hybrid" aria-label="Hybrid guide"><img src="docs/images/plugin-hybrid.webp" alt="Hybrid with the Glass Bell preset and its sample and oscillator layers" loading="lazy"></a>
+        <div class="device-copy"><small>Sample + synth</small><h3>Hybrid</h3><p>Start with a recorded instrument, then blend in an oscillator. Both layers share one filter and envelope.</p><a href="docs/instruments.html#hybrid">Explore Hybrid</a></div>
+      </article>
+      <article class="device">
+        <a class="device-image" href="docs/instruments.html#sampler" aria-label="Sampler guide"><img src="docs/images/plugin-sampler-slice.webp" alt="Sampler slice boundaries and their keys on the keyboard" loading="lazy"></a>
+        <div class="device-copy"><small>Sliced instrument</small><h3>Sampler</h3><p>Cut a loop at its transients and play the slices from the keys. Each hit becomes a note you can rearrange.</p><a href="docs/instruments.html#sampler">Explore Sampler</a></div>
+      </article>
+      <article class="device">
+        <a class="device-image" href="docs/creative-effects.html#delay" aria-label="Delay guide"><img src="docs/images/plugin-delay.webp" alt="Delay tap display and stereo feedback controls" loading="lazy"></a>
+        <div class="device-copy"><small>Stereo effect</small><h3>Delay</h3><p>Follow each repeat across the stereo field and hear what the echoes add to a dry phrase.</p><a href="docs/creative-effects.html#delay">Explore Delay</a></div>
+      </article>
+      <article class="device">
+        <a class="device-image" href="docs/creative-effects.html#reverb" aria-label="Reverb guide">
+          <picture>
+            <source media="(prefers-reduced-motion: no-preference)" srcset="img/reverb-live.gif">
+            <img src="docs/images/plugin-reverb.webp" alt="A piano’s reverb tail across frequencies" loading="lazy">
+          </picture>
+        </a>
+        <div class="device-copy"><small>Space and decay</small><h3>Reverb</h3><p>Watch the tail fade across frequencies as you shape the room around a sound.</p><a href="docs/creative-effects.html#reverb">Explore Reverb</a></div>
+      </article>
+      <article class="device">
+        <a class="device-image" href="docs/creative-effects.html#saturator" aria-label="Saturator guide">
+          <picture>
+            <source media="(prefers-reduced-motion: no-preference)" srcset="img/sat-live.gif">
+            <img src="docs/images/plugin-saturator.webp" alt="Saturator transfer curve and added harmonics" loading="lazy">
+          </picture>
+        </a>
+        <div class="device-copy"><small>Harmonic distortion</small><h3>Saturator</h3><p>Drive the drums and watch the pink spectrum fill with the harmonics the effect adds.</p><a href="docs/creative-effects.html#saturator">Explore Saturator</a></div>
+      </article>
+      <article class="device">
+        <a class="device-image" href="docs/dynamics.html#compressor" aria-label="Compressor guide">
+          <picture>
+            <source media="(prefers-reduced-motion: no-preference)" srcset="img/comp-live.gif">
+            <img src="docs/images/plugin-compressor.webp" alt="Gain reduction on a drum bus" loading="lazy">
+          </picture>
+        </a>
+        <div class="device-copy"><small>Dynamics</small><h3>Compressor</h3><p>Follow the red gain-reduction trace as each hit on the drum bus crosses the threshold.</p><a href="docs/dynamics.html#compressor">Explore Compressor</a></div>
+      </article>
+      <article class="device">
+        <a class="device-image" href="docs/dynamics.html#parametric-eq" aria-label="Parametric EQ guide">
+          <picture>
+            <source media="(prefers-reduced-motion: no-preference)" srcset="img/eq-live.gif">
+            <img src="docs/images/plugin-eq.webp" alt="Parametric EQ with the input and output spectra" loading="lazy">
+          </picture>
+        </a>
+        <div class="device-copy"><small>Equalizer</small><h3>Parametric EQ</h3><p>Compare the spectrum going in with the spectrum after the filter curve.</p><a href="docs/dynamics.html#parametric-eq">Explore Parametric EQ</a></div>
+      </article>
+  </div>
+</section>
+<section id="demos" aria-labelledby="demos-heading">
+  <h2 id="demos-heading">Hear the edit</h2>
+  <div class="edit-grid">
+    <article class="edit-demo">
+      <h3><a href="docs/record.html#comp">Take comping</a></h3>
+      <p>Two phrases from the same nylon-guitar loop. The comp keeps the first bar of A and the second bar of B. Listen for the handoff halfway through.</p>
+      <img src="img/guitar-comp.svg" width="480" height="110" alt="Guitar waveforms with the first half of take A and the second half of take B highlighted." loading="lazy">
+      <div class="auditions" aria-label="Guitar comp recordings" role="group">
+          <a href="audio/guitar-take-a.mp3">Take A</a>
+          <a href="audio/guitar-take-b.mp3">Take B</a>
+          <a href="audio/guitar-comp.mp3" aria-current="true">Comp</a>
+      </div>
+      <audio controls preload="none" src="audio/guitar-comp.mp3" aria-label="Guitar comp, Comp"></audio>
+      <p class="audio-error" role="status"></p>
+    </article>
+    <article class="edit-demo">
+      <h3><a href="docs/audio-editing.html#warp-markers">Transient warp markers</a></h3>
+      <p>The last snare in each bar lands late. Pin the transients and pull those two hits onto the grid. The kick and hats stay put.</p>
+      <img src="img/snare-warp.svg" width="480" height="110" alt="Original and aligned snare waveforms against the beat grid. The second and fourth hits move left." loading="lazy">
+      <div class="auditions" aria-label="Snare timing recordings" role="group">
+          <a href="audio/drums-late.mp3">Original</a>
+          <a href="audio/drums-aligned.mp3" aria-current="true">Aligned</a>
+      </div>
+      <audio controls preload="none" src="audio/drums-aligned.mp3" aria-label="Snare timing, Aligned"></audio>
+      <p class="audio-error" role="status"></p>
+    </article>
+  </div>
+</section>
 
 <section id="try">
-  <div class="label">First, the copied part</div>
-  <h2>If you know FL Studio, you can already use this.</h2>
+  <h2>Try the Channel Rack</h2>
   <p class="body">Click adds a step, right-click deletes it, Alt+wheel changes its velocity, Space plays. These are the same gestures as in the app, on TR-808 samples from its library.</p>
   <div class="rack" id="rack">
     <div class="rack-top">
@@ -404,26 +478,10 @@
   </div>
 </section>
 
-<section class="reason" id="plugins" style="--c:var(--violet)">
+<section class="reason" id="speed" style="--c:var(--green)">
   <b aria-hidden="true">4</b>
   <div>
     <div class="label">Reason four</div>
-    <h2>The effects show their work.</h2>
-    <p class="body">My day job is noise cancellation DSP for telecom radios. I wanted every built-in effect to draw what it does to the signal passing through it, with the same controls everywhere. These were captured while a beat played.</p>
-    <div class="pair">
-      <figure><img src="img/sat-live.gif" loading="lazy" alt="Saturator window while drums play"><figcaption><b>Saturator.</b> The trace is input against output. The pink layer in the spectrum is the harmonics it adds.</figcaption></figure>
-      <figure><img src="img/comp-live.gif" loading="lazy" alt="Compressor window on a drum bus"><figcaption><b>Compressor.</b> Level over time, with the gain reduction drawn in red from the top.</figcaption></figure>
-      <figure><img src="img/reverb-live.gif" loading="lazy" alt="Reverb window on a piano"><figcaption><b>Reverb.</b> Each line is the tail at a later moment. The orange surface is the decay the knobs ask for.</figcaption></figure>
-      <figure><img src="img/eq-live.gif" loading="lazy" alt="Parametric EQ with a live spectrum"><figcaption><b>EQ.</b> The spectrum before and after moves under the curve you drag.</figcaption></figure>
-    </div>
-    <p class="cap">16 effects, a wavetable synth, a sampled grand piano and a sampler are built in. The audio thread does not allocate or lock, and a benchmark checks that on every change. <a href="blog/rust-audio-engine-web-ui.html">How the engine and the interface talk</a> · <a href="https://github.com/miskibin/synkopa/blob/main/docs/architecture.md">Architecture notes</a></p>
-  </div>
-</section>
-
-<section class="reason" id="speed" style="--c:var(--green)">
-  <b aria-hidden="true">5</b>
-  <div>
-    <div class="label">Reason five</div>
     <h2>It does not make you wait.</h2>
     <p class="body">I timed both apps on the same PC, the way you wait for them: from the key press or click to the moment the screen stops changing. FL Studio opened its demo song <i>WiseLabs – Nahash</i>; Synkopa opened a song generated to the same size: 89 channels, 82 patterns, about 5,500 notes, 440 playlist clips and 120 mixer effects.</p>
     <div class="race">
@@ -449,9 +507,9 @@
 </section>
 
 <section class="reason" style="--c:var(--orange)">
-  <b aria-hidden="true">6</b>
+  <b aria-hidden="true">5</b>
   <div>
-    <div class="label">Reason six</div>
+    <div class="label">Reason five</div>
     <h2>It started in August 2026, and you can still change where it goes.</h2>
     <p class="body">New versions come out most weeks, and the app updates itself. The latest is <b data-ver>in the changelog</b>; every one is described in the <a href="https://github.com/miskibin/synkopa/blob/main/CHANGELOG.md">changelog</a>. An issue you open is read by the person who writes the code.</p>
     <p class="body" style="margin-top:24px">It is version 0.9, so expect rough edges. It is written with AI coding tools, by a musician who knows what the code is doing, together with contributors. Thank you <a href="https://github.com/rebizu">@rebizu</a> for the architecture reviews and the Piano Roll work, and <a href="https://github.com/miskibin/synkopa/graphs/contributors">everyone who has contributed</a>.</p>
@@ -622,16 +680,20 @@
     if (playing) { playing = false; clearInterval(timer); light(-1); btn(); return; }
     ready().then(function () {
       if (playing) return;
-      ctx.resume(); playing = true; step = 0; nextT = ctx.currentTime + 0.06; tick(); timer = setInterval(tick, 25); btn();
+      pauseAudio(); ctx.resume(); playing = true; step = 0; nextT = ctx.currentTime + 0.06; tick(); timer = setInterval(tick, 25); btn();
     }, function () {});
   }
   function btn() { var p = $('play'); p.setAttribute('aria-pressed', playing ? 'true' : 'false'); p.textContent = playing ? '■ Stop' : '▶ Play'; }
   $('play').addEventListener('click', toggle);
   $('swing').addEventListener('input', function () { $('swingv').textContent = $('swing').value + ' %'; });
-  function typing(e) { var t = e.target.tagName; return t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT' || t === 'AUDIO' || t === 'A' || !!e.target.closest('#gate'); }
+  function typing(e) { var t = e.target.tagName; return t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT' || t === 'BUTTON' || t === 'AUDIO' || t === 'A' || !!e.target.closest('#gate'); }
   document.addEventListener('keydown', function (e) { if (e.code === 'Space' && !typing(e)) { e.preventDefault(); if (!e.repeat) toggle(); } });
   document.addEventListener('keyup', function (e) { if (e.code === 'Space' && !typing(e)) e.preventDefault(); });
-  ['a-demo', 'a-pazur'].forEach(function (id) { $(id).addEventListener('play', function () { if (playing) toggle(); }); });
+  var media = Array.from(document.querySelectorAll('audio'));
+  function pauseAudio(except) { media.forEach(function (audio) { if (audio !== except) audio.pause(); }); }
+  media.forEach(function (audio) {
+    audio.addEventListener('play', function () { if (playing) toggle(); pauseAudio(audio); });
+  });
 
   // The video loads from YouTube only when asked for, so the page itself makes no request to it.
   $('video-play').addEventListener('click', function () {
@@ -642,6 +704,7 @@
     f.allowFullscreen = true;
     f.referrerPolicy = 'strict-origin-when-cross-origin';
     if (playing) toggle();
+    pauseAudio();
     $('video').replaceChildren(f);
   });
 
