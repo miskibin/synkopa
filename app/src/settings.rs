@@ -17,6 +17,8 @@ pub struct Settings {
     pub midi_fixed_velocity: Option<u8>,
     /// How the MIDI keyboard's own velocity is shaped (touch curve and output range).
     pub midi_velocity_curve: VelocityCurve,
+    /// The MIDI output ports transport sync goes out on (by exact name; issue #477).
+    pub midi_clock_ports: Vec<String>,
     pub folders: Vec<String>,
     pub last_project: Option<String>,
     /// Projects opened or saved lately, newest first, at most [`RECENT_MAX`] (File → Open recent).

@@ -61,6 +61,7 @@ use wave_audio_io::{AudioConfig, AudioIo, AudioStatus, LatencyReport};
 use wave_engine::midi::MidiMsg;
 use wave_engine::{Engine, Op, Project, StateDto};
 use wave_midi_in::{MidiDevice, MidiInput, MidiStatus, VelocityCurve};
+use wave_midi_out::{MidiOutManager, MidirOutBackend, OutMsg};
 
 pub use cli_shim::CliStatus;
 
@@ -68,6 +69,8 @@ pub struct App {
     pub engine: Arc<Engine>,
     pub audio: AudioIo,
     pub midi: Arc<MidiInput>,
+    /// MIDI out: the port manager the engine's drained messages go to (issue #477).
+    pub midi_out: Arc<MidiOutManager>,
     pub plugins: Arc<plugins::Plugins>,
     pub settings: Mutex<settings::Settings>,
     pub status: Mutex<AudioStatus>,
@@ -996,6 +999,26 @@ async fn midi_set_target(app: St<'_>, channel: Option<u64>) -> R<MidiStatus> {
     let st = app.midi.set_target(channel);
     app.engine.midi_configure(channel, st.connected.is_some());
     Ok(st)
+}
+
+/// The MIDI output ports the system offers right now (Settings ▸ Outputs).
+#[tauri::command]
+async fn midi_list_outputs(app: St<'_>) -> R<Vec<wave_midi_out::MidiDevice>> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || a.midi_out.list()).await.map_err(es)
+}
+
+/// Which output ports transport sync goes out on (by exact name); saved and applied at once.
+#[tauri::command]
+async fn midi_set_clock_ports(app: St<'_>, names: Vec<String>) -> R<()> {
+    app.midi_out.set_clock_ports(names.clone());
+    app.midi_out.reconcile();
+    {
+        let mut s = app.settings.lock();
+        s.midi_clock_ports = names;
+        s.save();
+    }
+    Ok(())
 }
 
 /// Arms a learned CC binding's pickup anchor: the parameter's normalized value read by
@@ -2034,6 +2057,8 @@ pub fn run(project_arg: Option<&str>) {
             audio_set_config,
             audio_measure_latency,
             midi_list_devices,
+            midi_list_outputs,
+            midi_set_clock_ports,
             midi_select_device,
             midi_status,
             midi_set_target,
@@ -2144,6 +2169,29 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         settings.last_project.as_ref().filter(|p| reopen_last && std::path::Path::new(p).is_file() && !open_guard.is_crashed(p)).cloned();
     let engine = Engine::new(Project::empty(), plugins.factory());
     let startup_revision = engine.revision();
+    // MIDI out (issue #477): the engine's paced messages go to the port manager; the
+    // watcher opens/reconnects the ports the routes and the clock switches want
+    let midi_out = MidiOutManager::new(Arc::new(MidirOutBackend));
+    midi_out.start();
+    {
+        let m = midi_out.clone();
+        engine.set_midi_out_sink(Box::new(move |ev| {
+            m.sink(OutMsg { chan: ev.chan, bytes: ev.bytes });
+        }));
+    }
+    {
+        let m = midi_out.clone();
+        engine.on_change(move |dto| {
+            // state changes re-resolve the routes (no I/O here — the watcher does that)
+            let routes: Vec<(u64, String)> = dto
+                .project
+                .channels
+                .iter()
+                .filter_map(|c| c.midi_out.as_ref().map(|o| (c.id, o.device.clone())))
+                .collect();
+            m.set_routes(routes);
+        });
+    }
     let loading = boot.loading();
     let events: Arc<std::sync::OnceLock<AppHandle>> = Arc::new(std::sync::OnceLock::new());
     // Audio status changes are published in the order processed by the audio thread.
@@ -2201,6 +2249,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         engine: engine.clone(),
         audio,
         midi,
+        midi_out,
         plugins,
         status: Mutex::new(AudioStatus::default()),
         audio_apply: Mutex::new(()),
@@ -2322,6 +2371,9 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
             log::warn!("global MIDI links: {e}");
         }
     }
+    // MIDI out: reopen the clock switches' ports (routes re-resolve on the first state)
+    a.midi_out.set_clock_ports(a.settings.lock().midi_clock_ports.clone());
+    a.midi_out.reconcile();
     std::thread::spawn(move || {
         let saved = a.settings.lock().midi_device.clone();
         if let Some(d) = saved {
