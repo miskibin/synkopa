@@ -190,16 +190,21 @@ export function readTarget(p: Project, t: AutoTarget): number | null {
  */
 export function writeTargetOps(p: Project, t: AutoTarget, x: number): Op[] | null {
   if (!isFinite(x)) return null;
+  // a plain copy of one small project node: `p` may be the store's proxy, which structuredClone
+  // refuses on the way to the engine. Cloning the one object an op carries (and deriving from
+  // the copy) keeps every payload plain whatever the caller passes — `createAutomationOps`
+  // clones whole `p` for the same reason.
+  const node = <V,>(v: V): V => JSON.parse(JSON.stringify(v)) as V;
   const chan = (id: Id, f: (c: Channel) => Channel | null): Op[] | null => {
-    const c = chanOf(p, id), n = c && f(c);
+    const c = chanOf(p, id), n = c && f(node(c));
     return n ? [{ op: 'putChannel', channel: n }] : null;
   };
   const insert = (id: Id, patch: Partial<Project['inserts'][number]>): Op[] | null => {
     const m = p.inserts.find(q => q.id === id);
-    return m ? [{ op: 'putInsert', insert: { ...m, ...patch } }] : null;
+    return m ? [{ op: 'putInsert', insert: { ...node(m), ...patch } }] : null;
   };
   const fx = (id: Id, f: (fx: Project['inserts'][number]['fx'][number]) => Project['inserts'][number]['fx'][number] | null): Op[] | null => {
-    const ff = fxOf(p, id), n = ff && f(ff.f);
+    const ff = fxOf(p, id), n = ff && f(node(ff.f));
     return ff && n ? [{ op: 'putFx', insertId: ff.m.id, fx: n }] : null;
   };
   switch (t.kind) {
@@ -208,14 +213,14 @@ export function writeTargetOps(p: Project, t: AutoTarget, x: number): Op[] | nul
     case 'mix': return fx(t.fxId, f => ({ ...f, mix: x }));
     case 'insertVol': return insert(t.id, { vol: x });
     case 'insertPan': return insert(t.id, { pan: x });
-    case 'insertEq': { const m = p.inserts.find(q => q.id === t.id); return m ? insert(t.id, { eq: { ...eqOf(m), [t.param]: x } }) : null; }
+    case 'insertEq': { const m = p.inserts.find(q => q.id === t.id); return m ? insert(t.id, { eq: { ...node(eqOf(m)), [t.param]: x } }) : null; }
     case 'insertWidth': return insert(t.id, { width: Math.min(2, Math.max(0, x)) });
-    case 'trackVol': { const tr = p.tracks.find(q => q.id === t.id); return tr ? [{ op: 'putTrack', track: { ...tr, vol: x } }] : null; }
+    case 'trackVol': { const tr = p.tracks.find(q => q.id === t.id); return tr ? [{ op: 'putTrack', track: { ...node(tr), vol: x } }] : null; }
     case 'chanVol': return chan(t.id, c => ({ ...c, vol: x }));
     case 'chanPan': return chan(t.id, c => ({ ...c, pan: x }));
     case 'clipGain': case 'clipPan': {
       const c = clipOf(p, t.id);
-      return c ? [{ op: 'putClips', clips: [{ ...c, [t.kind === 'clipGain' ? 'gain' : 'pan']: x }] }] : null;
+      return c ? [{ op: 'putClips', clips: [{ ...node(c), [t.kind === 'clipGain' ? 'gain' : 'pan']: x }] }] : null;
     }
     case 'keys': return chan(t.chanId, c => (c.kind === 'keys' ? { ...c, keys: { ...c.keys, [t.param]: x } } : null));
     case 'musicBox': return chan(t.chanId, c => (c.kind === 'musicbox' ? { ...c, musicBox: { ...c.musicBox, [t.param]: x } } : null));
