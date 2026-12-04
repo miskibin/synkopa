@@ -34,7 +34,7 @@ export function estimateKey(c: number[]): { root: number; minor: boolean; confid
 /** engine `project_key::mode_of`: by the scale's third. */
 export const modeOf = (scale: number): boolean | null => ([1, 3, 9, 10, 11].includes(scale) ? false : [2, 4, 5, 6, 7, 8].includes(scale) ? true : null);
 
-function pitchClass(p: Project, ch: Channel, key: number): number | null {
+export function pitchClass(p: Project, ch: Channel, key: number): number | null {
   if (ch.kind !== 'sample') return ((key % 12) + 12) % 12;
   if (ch.slices?.length) return null;
   const src = p.sources.find(s => s.id === ch.source);
@@ -44,7 +44,7 @@ function pitchClass(p: Project, ch: Channel, key: number): number | null {
 }
 
 /** engine `model::played_notes`: channel loops repeat their cell across the pattern, muted notes never sound. */
-function playedNotes(pat: Pattern): Note[] {
+export function playedNotes(pat: Pattern): Note[] {
   const steps = Math.round(pat.len * 4), loops = pat.channelLoops ?? {};
   const out: Note[] = pat.notes.filter(n => !n.muted && !loops[String(n.ch)]);
   for (const [ch, l] of Object.entries(loops)) {

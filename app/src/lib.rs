@@ -697,11 +697,11 @@ async fn chords_to_pattern(app: St<'_>, args: Value) -> R<Value> {
 
 #[tauri::command]
 fn sketch_open(app: St<'_>, id: String) -> R<Value> {
-    sketchpad::open(&app, id)
+    sketchpad::open(&**app, id, sketchpad::bundled(&app))
 }
 #[tauri::command]
 fn sketch_close(app: St<'_>, id: String) {
-    sketchpad::close(&app, &id);
+    sketchpad::close(&**app, &id);
 }
 #[tauri::command]
 fn sketch_cancel(id: String) {
@@ -712,13 +712,29 @@ async fn sketch_generate(id: String, request: wave_loop_sketchpad::Request) -> R
     tauri::async_runtime::spawn_blocking(move || sketchpad::generate(&id, request)).await.map_err(es)?
 }
 #[tauri::command]
-fn sketch_audition(app: St<'_>, id: String, index: Option<usize>, anchor: Option<f64>) -> R<()> {
-    sketchpad::audition(&app, &id, index, anchor)
+async fn sketch_install(app: St<'_>, handle: AppHandle, id: String) -> R<()> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        sketchpad::install(sketchpad::bundled(&a), &id, |done, total| {
+            let _ = handle.emit("sketch-install-progress", serde_json::json!({"id":id,"done":done,"total":total}));
+        })
+    })
+    .await
+    .map_err(es)?
+}
+#[tauri::command]
+async fn sketch_slip(id: String, index: usize, start: usize) -> R<Value> {
+    tauri::async_runtime::spawn_blocking(move || sketchpad::slip(&id, index, start)).await.map_err(es)?
+}
+#[tauri::command]
+async fn sketch_audition(app: St<'_>, id: String, index: Option<usize>, anchor: Option<f64>) -> R<()> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || sketchpad::audition(&*a, &id, index, anchor)).await.map_err(es)?
 }
 #[tauri::command]
 async fn sketch_place(app: St<'_>, id: String, index: usize, track: u32, beat: f64) -> R<Value> {
     let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || sketchpad::place(&a, &id, index, track, beat)).await.map_err(es)?
+    tauri::async_runtime::spawn_blocking(move || sketchpad::place(&*a, &id, index, track, beat)).await.map_err(es)?
 }
 
 /// Convert to MIDI (preview or convert): see `audio_midi_actions::audio_to_midi`.
@@ -1978,6 +1994,8 @@ pub fn run(project_arg: Option<&str>) {
             sketch_cancel,
             sketch_generate,
             sketch_audition,
+            sketch_install,
+            sketch_slip,
             sketch_place,
             audio_to_midi,
             stems_model_status,

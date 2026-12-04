@@ -19,10 +19,12 @@ it('explains why the browser cannot generate audio', async () => {
 
 it('renders three takes with the project tempo, auditions and places only the chosen take', async () => {
   const b = await getBackend();
-  replaceState(await b.getState());
-  vi.spyOn(b, 'sketchOpen').mockResolvedValue({ ready: true, root: '/models' });
+  const state = await b.getState();
+  state.project.loop = { a: 12, b: 24 };
+  replaceState(state);
+  vi.spyOn(b, 'sketchOpen').mockResolvedValue({ ready: true, root: '/models', installable:true });
   let n = 0;
-  const gen = vi.spyOn(b, 'sketchGenerate').mockImplementation(async () => ({index:n++,peaks:[.2,.7,.5]}));
+  const gen = vi.spyOn(b, 'sketchGenerate').mockImplementation(async () => ({index:n++,peaks:[.2,.7,.5],start:480,maxStart:4800}));
   const preview = vi.spyOn(b, 'sketchAudition').mockResolvedValue();
   const place = vi.spyOn(b, 'sketchPlace').mockResolvedValue({ sourceIds:[4],clipIds:[5],errors:[] });
   const close = vi.fn();
@@ -32,12 +34,20 @@ it('renders three takes with the project tempo, auditions and places only the ch
   settle();
   fireEvent.click(document.querySelector('.sk-form button')!);
   await wait(() => expect(document.querySelectorAll('.sk-take')).toHaveLength(3));
-  expect(gen.mock.calls[0][1]).toMatchObject({prompt:'dry Rhodes', bars:4,bpm:(await b.getState()).project.bpm});
+  expect(gen.mock.calls[0][1]).toMatchObject({prompt:expect.stringContaining('dry Rhodes'), bars:3,bpm:(await b.getState()).project.bpm});
   fireEvent.click(document.querySelector('.sk-preview input')!);
   settle();
   fireEvent.click(document.querySelectorAll('.sk-take')[2]);
   await wait(() => expect(preview).toHaveBeenLastCalledWith(expect.any(String),2,null));
+  const calls = preview.mock.calls.length;
+  fireEvent.click(document.querySelector('.sk-form button')!);
+  await wait(() => expect(document.querySelectorAll('.sk-take')).toHaveLength(4));
+  expect(preview).toHaveBeenCalledTimes(calls);
+  const slip = vi.spyOn(b, 'sketchSlip').mockResolvedValue({start:960,peaks:[.4,.8]});
+  fireEvent.input(document.querySelector('.sk-trim input')!, {target:{value:'960'}});
+  await wait(() => expect(slip).toHaveBeenCalledWith(expect.any(String),2,960));
+  await wait(() => expect(document.querySelector('.sk-trim output')?.textContent).toBe('10 ms'));
   fireEvent.click(document.querySelector('.sketchdlg .primary')!);
   await wait(() => expect(close).toHaveBeenCalledOnce());
-  expect(place).toHaveBeenCalledWith(expect.any(String),2,expect.any(Number),expect.any(Number));
+  expect(place).toHaveBeenCalledWith(expect.any(String),2,expect.any(Number),12);
 });

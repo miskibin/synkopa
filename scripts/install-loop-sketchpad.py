@@ -37,6 +37,27 @@ def digest(path):
     return result.hexdigest()
 
 
+def build_renderer(work, dest, name):
+    source, build = work / "source", work / "build"
+    subprocess.run(["git", "init", "-q", str(source)], check=True)
+    for args in [
+        ["fetch", "--depth", "1", "https://github.com/ServeurpersoCom/acestep.cpp.git", ACE],
+        ["checkout", "--detach", "FETCH_HEAD"],
+        ["submodule", "update", "--init", "--recursive", "--depth", "1"],
+    ]:
+        subprocess.run(["git", "-C", str(source), *args], check=True)
+    subprocess.run(["cmake", "-S", str(source), "-B", str(build), "-DCMAKE_BUILD_TYPE=Release",
+                    "-DBUILD_SHARED_LIBS=OFF", "-DGGML_NATIVE=OFF", "-DGGML_OPENMP=OFF", "-DGGML_METAL=OFF", "-DGGML_BLAS=OFF"], check=True)
+    subprocess.run(["cmake", "--build", str(build), "--target", "ace-synth", "--config", "Release", "--parallel", "4"], check=True)
+    binary = next(build.rglob(name))
+    shutil.copy2(binary, dest / name)
+    for src, label in [(source / "LICENSE", "ACE-Step"), (source / "ggml/LICENSE", "ggml")]:
+        shutil.copy2(src, dest / (label + "-LICENSE.txt"))
+    for rel, label in [("vendor/minimp3/minimp3.h", "minimp3"), ("vendor/yyjson/yyjson.h", "yyjson")]:
+        header = (source / rel).read_text(encoding="utf-8").split("*/", 1)[0]
+        (dest / (label + "-NOTICE.txt")).write_text(header + "*/", encoding="utf-8")
+
+
 def install():
     root = runtime_dir()
     models = root / "models"
@@ -45,18 +66,7 @@ def install():
     print(f"Installing local CPU renderer and 2.57 GB of weights in {root}", flush=True)
     with tempfile.TemporaryDirectory(dir=root) as work:
         work = Path(work)
-        source, build = work / "source", work / "build"
-        subprocess.run(["git", "init", "-q", str(source)], check=True)
-        for args in [
-            ["fetch", "--depth", "1", "https://github.com/ServeurpersoCom/acestep.cpp.git", ACE],
-            ["checkout", "--detach", "FETCH_HEAD"],
-            ["submodule", "update", "--init", "--recursive", "--depth", "1"],
-        ]:
-            subprocess.run(["git", "-C", str(source), *args], check=True)
-        subprocess.run(["cmake", "-S", str(source), "-B", str(build), "-DCMAKE_BUILD_TYPE=Release",
-                        "-DBUILD_SHARED_LIBS=OFF", "-DGGML_METAL=OFF", "-DGGML_BLAS=OFF"], check=True)
-        subprocess.run(["cmake", "--build", str(build), "--target", "ace-synth", "--config", "Release", "--parallel", "4"], check=True)
-        binary = next(build.rglob(name))
+        build_renderer(work, work, name)
         for filename, sha in FILES.items():
             dest = models / filename
             if dest.is_file() and digest(dest) == sha:
@@ -68,10 +78,15 @@ def install():
             if digest(partial) != sha:
                 raise RuntimeError(f"Checksum mismatch: {filename}")
             partial.replace(dest)
-        shutil.copy2(binary, work / name)
         (work / name).replace(root / name)
     print("Ready. Open Library → Loop Sketchpad in Synkopa.")
 
 
 if __name__ == "__main__":
-    install()
+    if sys.argv[1:] == ["--bundle"]:
+        dest = Path(__file__).resolve().parents[1] / "app/resources/sketchpad"
+        dest.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory() as work:
+            build_renderer(Path(work), dest, "ace-synth.exe" if os.name == "nt" else "ace-synth")
+    else:
+        install()

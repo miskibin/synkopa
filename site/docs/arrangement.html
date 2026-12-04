@@ -282,11 +282,11 @@
         </section>
         <section id="loop-sketchpad">
           <h2>Make a loop for the current beat</h2>
-          <p>In the desktop app, open <strong>Library → Loop Sketchpad</strong>. Describe one part, such as “dry, syncopated Rhodes chords with space between hits”. Choose 1, 2, 4 or 8 bars and click <strong>Generate</strong>. The local renderer makes up to three audio takes. The first is available while the others render. Cancel keeps completed takes.</p>
-          <p>Click a take to hear it loop. With <strong>Preview with project</strong> enabled, it follows the song playhead. Switch takes to compare them against the same drums. <strong>Add to Playlist</strong> puts the selected WAV at the start marker captured when generation began, on the first track with room. Undo removes the clip. Closing the window discards unused takes.</p>
-          <p>The prototype targets constant 4/4 at 30–300 BPM. Tempo and key guide the model. The cut has an exact bar length, although a generated performance can drift rhythmically or miss the requested harmony.</p>
-          <h3>Install the optional renderer</h3>
-          <p>From a checkout of this version of Synkopa, run <code>python scripts/install-loop-sketchpad.py</code>. Use <code>python3</code> where needed. The installer requires Git, CMake and a C++17 compiler (on Windows, Visual Studio Build Tools with Desktop development with C++). It builds the CPU version of ace-synth and downloads 2.57 GB of checksum-verified ACE-Step Turbo, Qwen3 and VAE weights. After setup, generation runs offline. Click <strong>Check installation</strong> if the window was already open.</p>
+          <p>Select 1–8 whole bars on the Playlist ruler, then open <strong>Library → Loop Sketchpad</strong>. With no selection, pick 1, 2, 4 or 8 bars and the loop starts at the play marker. Describe a single part, such as “dry Rhodes, short offbeat chords”. The model receives the project tempo, key if known, and any recognizable MIDI chords in that section. It supports constant 4/4 at 30–300 BPM. Check the harmony by ear.</p>
+          <p>Click <strong>Generate</strong> for three takes. Play the first while the next two render. <strong>Preview with project</strong> repeats the section and switches takes in phase. Preview levels are matched. <strong>One more</strong> adds another take without interrupting playback. Cancel keeps finished takes. A session can hold 16.</p>
+          <p>Move <strong>Loop start</strong> to slip the audio inside the fixed-length window. The arrow keys adjust it by one millisecond. <strong>Auto</strong> restores the suggested downbeat. <strong>Add to Playlist</strong> places the chosen edit at its original level on the first free track. Undo removes the clip. Closing Sketchpad discards the unused takes.</p>
+          <h3>First use</h3>
+          <p>In a release build, click <strong>Install · 2.57 GB</strong> once. The app downloads and verifies three model files. You can cancel and resume with the files already completed. All generation runs locally after setup. For an unbundled source build, run <code>python scripts/install-loop-sketchpad.py</code> (Python 3, Git, CMake and a C++17 compiler).</p>
         </section>
       </article>
     </main>

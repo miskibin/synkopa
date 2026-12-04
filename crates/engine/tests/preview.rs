@@ -245,5 +245,16 @@ fn switching_sketch_takes_follows_the_running_song_phase() {
     rt.process(&mut l, &mut r, None);
     let second_pos = e.shared().preview_pos();
     assert!((second_pos - first_pos - BLOCK as f32 / SR).abs() < 0.001, "switch changed phase: {first_pos} to {second_pos}");
+    let revision = e.revision();
+    for _ in 0..400 {
+        rt.process(&mut l, &mut r, None);
+        assert!(e.shared().beat() < take_beats);
+    }
+    e.preview_stop();
+    for _ in 0..200 {
+        rt.process(&mut l, &mut r, None);
+    }
+    assert!(e.shared().beat() > take_beats);
+    assert_eq!(e.revision(), revision);
     std::fs::remove_dir_all(dir).unwrap();
 }

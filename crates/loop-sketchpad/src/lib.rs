@@ -24,8 +24,8 @@ impl Request {
         if self.prompt.trim().is_empty() || self.prompt.len() > 2000 {
             return Err("Describe the instrument or texture in 1–2000 bytes.".into());
         }
-        if !(30.0..=300.0).contains(&self.bpm) || !matches!(self.bars, 1 | 2 | 4 | 8) {
-            return Err("Choose 1, 2, 4 or 8 bars at 30–300 BPM.".into());
+        if !(30.0..=300.0).contains(&self.bpm) || !(1..=8).contains(&self.bars) {
+            return Err("Choose 1–8 whole bars at 30–300 BPM.".into());
         }
         if self.key.as_ref().is_some_and(|s| s.len() > 40) {
             return Err("Invalid project key.".into());
@@ -51,6 +51,8 @@ impl Runtime {
 pub struct Rendered {
     pub peaks: Vec<f32>,
     pub frames: usize,
+    pub start: usize,
+    pub max_start: usize,
 }
 
 fn err(e: impl std::fmt::Display) -> String {
@@ -59,6 +61,17 @@ fn err(e: impl std::fmt::Display) -> String {
 
 /// Write a single take to a caller-owned fresh directory. On error the caller drops the directory.
 pub fn render(runtime: &Runtime, req: &Request, dir: &Path, cancelled: impl Fn() -> bool) -> Result<Rendered, String> {
+    render_with_reference(runtime, req, dir, cancelled, None)
+}
+
+/// Offline comparison harness: ACE uses the reference as timbre conditioning.
+pub fn render_with_reference(
+    runtime: &Runtime,
+    req: &Request,
+    dir: &Path,
+    cancelled: impl Fn() -> bool,
+    reference: Option<&Path>,
+) -> Result<Rendered, String> {
     let frames = req.frames()?;
     if !runtime.ready() {
         return Err("Install the Loop Sketchpad runtime and three GGUF models first.".into());
@@ -83,6 +96,9 @@ pub fn render(runtime: &Runtime, req: &Request, dir: &Path, cancelled: impl Fn()
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(File::create(&log_path).map_err(err)?);
+    if let Some(path) = reference {
+        command.arg("--ref-audio").arg(path);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -115,17 +131,26 @@ pub fn render(runtime: &Runtime, req: &Request, dir: &Path, cancelled: impl Fn()
         return Err("Unexpected ACE-Step output format or duration.".into());
     }
     let samples = wav.samples::<i16>().collect::<Result<Vec<_>, _>>().map_err(err)?;
-    let (audio, peaks) = cut(&samples, frames, req.bpm)?;
+    let start = best_start(&samples, frames, req.bpm)?;
+    let max_start = samples.len() / 2 - frames;
+    let (audio, peaks) = crop(&samples, frames, start)?;
     let mut out = hound::WavWriter::create(dir.join("loop.wav"), spec).map_err(err)?;
     for s in audio {
         out.write_sample(s).map_err(err)?;
     }
     out.finalize().map_err(err)?;
-    Ok(Rendered { peaks, frames })
+    drop(wav);
+    fs::rename(scratch.path().join("take0.wav"), dir.join("source.wav")).map_err(err)?;
+    Ok(Rendered { peaks, frames, start, max_start })
 }
 
-/// Pick a beat-aligned window using positive energy flux. Wrap a few milliseconds of tail across the seam.
-fn cut(pcm: &[i16], frames: usize, bpm: f64) -> Result<(Vec<i16>, Vec<f32>), String> {
+pub fn slip(dir: &Path, frames: usize, start: usize) -> Result<(Vec<i16>, Vec<f32>), String> {
+    let mut wav = hound::WavReader::open(dir.join("source.wav")).map_err(err)?;
+    let pcm = wav.samples().collect::<Result<Vec<i16>, _>>().map_err(err)?;
+    crop(&pcm, frames, start)
+}
+
+fn best_start(pcm: &[i16], frames: usize, bpm: f64) -> Result<usize, String> {
     const HOP: usize = 240;
     let available = pcm.len() / 2;
     if frames < HOP || available < frames {
@@ -148,9 +173,28 @@ fn cut(pcm: &[i16], frames: usize, bpm: f64) -> Result<(Vec<i16>, Vec<f32>), Str
             }
             s += [next - 1, next, next + 1].into_iter().map(flux).fold(0.0, f64::max) / (b as f64).sqrt();
         }
-        s
+        // A downbeat can recur in the same position in later bars. Also compare
+        // the envelope across the proposed seam, so one loud stray hit doesn't decide it.
+        for bar in 1..=3 {
+            let at = i + (4.0 * beat * bar as f64).round() as usize;
+            if at + 1 < envelope.len() {
+                s += flux(at).max(flux(at + 1)) / bar as f64;
+            }
+        }
+        let tail = i + frames / HOP;
+        let mismatch: f64 = (1..=4)
+            .filter(|&j| tail >= j && tail - j < envelope.len())
+            .map(|j| (envelope[i.saturating_sub(j)] - envelope[tail - j]).abs())
+            .sum();
+        s - 0.18 * mismatch
     };
-    let start = (0..=end).max_by(|&a, &b| score(a).total_cmp(&score(b))).unwrap_or(0) * HOP;
+    Ok((0..=end).max_by(|&a, &b| score(a).total_cmp(&score(b))).unwrap_or(0) * HOP)
+}
+
+fn crop(pcm: &[i16], frames: usize, start: usize) -> Result<(Vec<i16>, Vec<f32>), String> {
+    if frames == 0 || frames > pcm.len() / 2 || start > pcm.len() / 2 - frames {
+        return Err("Loop start outside source.".into());
+    }
     let mut out = pcm[start * 2..(start + frames) * 2].to_vec();
     let fade = (SR / 125).min(frames / 4);
     // Keep the first transient intact. If the source has pre-roll, blend into its lead-in.
@@ -176,15 +220,17 @@ mod tests {
     fn rejects_invalid_or_short_or_silent_audio() {
         let r = Request { prompt: "keys".into(), bpm: f64::NAN, key: None, bars: 4, seed: 1 };
         assert!(r.frames().is_err());
-        assert!(cut(&[0; 20], 500, 90.0).is_err());
-        assert!(cut(&[0; 2000], 500, 90.0).is_err());
+        assert!(best_start(&[0; 20], 500, 90.0).is_err());
+        assert!(best_start(&[0; 2000], 500, 90.0).is_err());
     }
     #[test]
     fn fractional_tempo_exact_length_and_bounded_peaks() {
         let r = Request { prompt: "keys".into(), bpm: 93.5, key: None, bars: 1, seed: 1 };
         let n = r.frames().unwrap();
         let data: Vec<_> = (0..(n + 1000) * 2).map(|i| ((i / 2) % 5000) as i16).collect();
-        let (x, p) = cut(&data, n, r.bpm).unwrap();
+        let start = best_start(&data, n, r.bpm).unwrap();
+        let (x, p) = crop(&data, n, start).unwrap();
+        assert!(crop(&data, n, 1001).is_err());
         assert_eq!(x.len(), n * 2);
         assert!(p.len() <= 256);
         assert!(x[x.len() - 2].abs_diff(x[0]) <= 1);

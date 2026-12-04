@@ -2827,7 +2827,10 @@ button.chip { color: var(--fg); }
 .sk-form input { flex: 1; min-width: 0; }
 .sk-form .smallbtn, .sk-form input { height: 32px; }
 .sk-context { justify-content: space-between; font-size: 11px; color: var(--fg3); }
-.sk-takes { overflow: hidden; border-radius: 6px; background: var(--viz); }
+.sk-trim { display: flex; align-items: center; gap: 8px; margin: 0 18px 12px; color: var(--fg3); font-size: 11px; }
+.sk-trim input { flex: 1; min-width: 40px; }
+.sk-trim output { min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+.sk-takes { overflow: auto; max-height: 192px; border-radius: 6px; background: var(--viz); }
 .sk-take { border: 0; border-top: 1px solid var(--tone1); width: 100%; padding: 0 8px; display: flex; align-items: center; background: transparent; color: var(--fg4); cursor: pointer; }
 .sk-take.on { background: var(--sel-bg); color: var(--blue-hi); box-shadow: inset 2px 0 var(--blue); }
 .sk-take span { width: 80px; flex: none; text-align: left; }

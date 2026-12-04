@@ -2897,7 +2897,10 @@ impl Rt {
                         _ => (0.0, crate::model::TOTAL_BEATS),
                     }
                 } else {
-                    self.timeline.loop_range.unwrap_or((0.0, self.timeline.song_end))
+                    self.loop_preview
+                        .and_then(|(beats, anchor)| anchor.map(|a| (a, a + beats)))
+                        .or(self.timeline.loop_range)
+                        .unwrap_or((0.0, self.timeline.song_end))
                 };
                 // one schedule call sees one tempo: split the block at the next tempo point.
                 // Frames to every boundary are integrated through the map — with a ramp, the

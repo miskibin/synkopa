@@ -2163,10 +2163,12 @@ export class MockBackend implements Backend {
     const rate = 2 ** ((Math.min(127, a.key) - (c.root ?? SAMPLE_ROOT) + (c.pitch ?? 0)) / 12);
     this.preview = { t0: performance.now(), dur: (b0 - a0) / rate, off: a0, rate };
   }
-  async sketchOpen() { return { ready: false, root: '' }; }
+  async sketchOpen() { return { ready: false, root: '', installable: false }; }
+  async sketchInstall() { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
+  async sketchSlip(): Promise<{peaks:number[]; start:number}> { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
   async sketchClose() {}
   async sketchCancel() {}
-  async sketchGenerate(): Promise<{ index:number; peaks:number[] }> { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
+  async sketchGenerate(): Promise<{ index:number; peaks:number[]; start:number; maxStart:number }> { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
   async sketchAudition() { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
   async sketchPlace(): Promise<ImportResult> { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
   async previewFile(path: string): Promise<PreviewWave> {
