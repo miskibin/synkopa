@@ -346,7 +346,7 @@ fn stopping_audio_after_giving_up_keeps_it_stopped_when_the_device_returns() {
     give_up(&mut c);
     let opens = rig.opens.load(SeqCst);
     c.gave_up = Some(Instant::now()); // the next look at the device list is due
-    // the app shuts down (or the user stops audio)
+                                      // the app shuts down (or the user stops audio)
     let (tx, _rx) = mpsc::channel();
     c.handle(Req::Stop(tx));
     rig.absent.store(false, SeqCst);
