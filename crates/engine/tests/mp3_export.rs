@@ -44,3 +44,28 @@ fn dither_clips_and_survives_nan() {
     assert!(q[1] <= -32766);
     assert!(q[2].abs() <= 1 && q[3].abs() <= 1);
 }
+
+#[test]
+fn mp3_reimport_preserves_length_and_transient_alignment() {
+    // Nota #1074: a valid MP3 can still be late and too long on reimport.
+    for sr in [44_100u32, 48_000] {
+        let path = std::env::temp_dir().join("wave_mp3_test").join(format!("alignment_{sr}_{}.mp3", std::process::id()));
+        let mut input = vec![0.0f32; sr as usize * 2];
+        let positions = [sr as usize / 8, sr as usize * 5 / 8];
+        for (ch, &at) in positions.iter().enumerate() {
+            input[at * 2 + ch] = 0.8;
+        }
+        write_mp3(&path, &input, sr, 192, Some("Alignment")).unwrap();
+        let decoded = wave_audio_file::decode_stereo(&path, |_| None).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(decoded.frames, sr as usize, "gapless length at {sr} Hz");
+        for (ch, &expected) in positions.iter().enumerate() {
+            let (at, peak) = decoded.data.chunks_exact(2).enumerate()
+                .map(|(i, frame)| (i, frame[ch].abs()))
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .unwrap();
+            assert!(peak > 0.05, "missing transient in channel {ch}");
+            assert!(at.abs_diff(expected) <= 32, "channel {ch} at {sr} Hz: peak {at}, expected {expected}");
+        }
+    }
+}
