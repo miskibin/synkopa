@@ -2719,6 +2719,29 @@ impl Rt {
                         continue;
                     }
                     if slides {
+                        // a routed channel's slide note still plays, as a plain note
+                        if let Some(och) = ch.midi_out {
+                            if self.preroll == 0 {
+                                let vel = (nt.vel * 127.0).round().clamp(1.0, 127.0) as u8;
+                                let off = delay + ((nt.len * spb) * f64::from(self.sr)) as u32;
+                                mout(
+                                    &mut self.midi_out_tx,
+                                    self.block_t0,
+                                    self.sr,
+                                    delay,
+                                    ch.id,
+                                    crate::midi::MidiOutEv::note_on(och, nt.key, vel),
+                                );
+                                if self.mout_offs.len() < MOUT_OFFS_MAX {
+                                    self.mout_offs.push((
+                                        self.abs_frames + off as u64,
+                                        ch.id,
+                                        crate::midi::MidiOutEv::note_off(och, nt.key),
+                                    ));
+                                }
+                            }
+                            continue;
+                        }
                         let len = if nt.glide > 0.0 { nt.glide * self.sr } else { (nt.len * spb) as f32 * self.sr };
                         slide(&mut self.voices, &mut self.synths, ch, delay, nt.key, len);
                         continue;
@@ -2795,6 +2818,8 @@ impl Rt {
         mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, crate::midi::MIDI_OUT_ALL, [0xFC, 0, 0]);
         for n in 0u8..16 {
             mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, crate::midi::MIDI_OUT_ALL, crate::midi::MidiOutEv::all_notes_off(n));
+            // a pedal held down on the gear would keep the notes sounding past CC 123
+            mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, crate::midi::MIDI_OUT_ALL, [0xB0 | n, 64, 0]);
         }
         self.mout_offs.clear();
         self.clock_started = false;
@@ -3603,6 +3628,30 @@ impl Rt {
                                         } else {
                                             (tempo.seconds_between(nb, nb + nlen) * f64::from(sr)) as f32
                                         };
+                                        // a routed channel's slide note still plays — as a plain
+                                        // note (the pitch glide itself is not part of v1)
+                                        if let Some(och) = ch.midi_out {
+                                            if self.preroll == 0 && self.graph.tracks.get(c.track).is_some_and(|t| t.on) {
+                                                let vel = (nt.vel * 127.0).round().clamp(1.0, 127.0) as u8;
+                                                let dur = tempo.seconds_between(nb, nb + nlen) as f32;
+                                                mout(
+                                                    &mut self.midi_out_tx,
+                                                    self.block_t0,
+                                                    self.sr,
+                                                    delay,
+                                                    ch.id,
+                                                    crate::midi::MidiOutEv::note_on(och, nt.key, vel),
+                                                );
+                                                if self.mout_offs.len() < MOUT_OFFS_MAX {
+                                                    self.mout_offs.push((
+                                                        self.abs_frames + delay as u64 + (dur * sr) as u64,
+                                                        ch.id,
+                                                        crate::midi::MidiOutEv::note_off(och, nt.key),
+                                                    ));
+                                                }
+                                            }
+                                            continue;
+                                        }
                                         slide(&mut self.voices, &mut self.synths, ch, delay, nt.key, len);
                                         continue;
                                     }

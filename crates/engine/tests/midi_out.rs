@@ -167,13 +167,14 @@ fn playing_from_zero_sends_start_then_24ppq_clock_and_stop_flushes() {
     // (the pulse CADENCE itself is the drain thread's pacing contract; a test render runs
     // faster than the wall clock, so absolute due deltas mean nothing here)
     // stop: two FCs in the whole stream (the create-time flush and the transport stop),
-    // then all-notes-off on all 16 channels
+    // then all-notes-off AND sustain-off on all 16 channels from both
     assert_eq!(got.iter().filter(|(_, _, b)| b[0] == 0xFC).count(), 2, "create flush + transport stop");
     for n in 0..16u8 {
         assert!(
             got.iter().filter(|(_, _, b)| *b == midi::MidiOutEv::all_notes_off(n)).count() >= 2,
             "CC 123 on channel {n} from both flushes"
         );
+        assert!(got.iter().filter(|(_, _, b)| *b == [0xB0 | n, 64, 0]).count() >= 2, "sustain off on channel {n} from both flushes");
     }
 }
 

@@ -917,6 +917,7 @@ impl Engine {
                 sink(&ev([0xFC, 0, 0]));
                 for n in 0u8..16 {
                     sink(&ev(crate::midi::MidiOutEv::all_notes_off(n)));
+                    sink(&ev([0xB0 | n, 64, 0]));
                 }
             }
             *self.midi_out_rx.lock() = Some(mout_rx);
