@@ -121,18 +121,49 @@ test('Channel rack: the mouse wheel over a row\'s mixer box steps its insert; on
   const box = rack.locator('.cins').first();
   await expect(box).toHaveText('—');
   const kick = (await engine(app)).project.channels![0];
-  const p = await centre(box);
-  await app.mouse.move(p.x, p.y);
-  for (let k = 0; k < 3; k++) await app.mouse.wheel(0, -100);
-  await expect(box).toHaveText('3');
   const ins = (await engine(app)).project.inserts;
-  await pollEngine(app, s => s.project.channels!.find(c => c.id === kick.id)!.insert).toBe(ins[3].id);
-  await app.mouse.wheel(0, 100);
+  // the whole burst goes out in ONE synchronous evaluate: four wheel dispatches back to back.
+  // Each handler steps from the channel's current insert, and the previous step's op is already
+  // applied to the store draft in place (applyLocal runs synchronously in wheelEdit), so the
+  // walk is exact with no waiting between steps. The 450 ms quiet timer is a macrotask: it
+  // cannot fire inside the synchronous burst, so the four updates ride one gesture however
+  // loaded the runner is — the frames may only flush late, and the quiet's end() flushes the
+  // rest; one begin, one end, one undo step.
+  await app.evaluate(async want => {
+    type Mock = { __waveMock: { getState(): Promise<{ project: { channels: { id: number; insert: number | null }[] } }>; endGesture(): Promise<void> } };
+    const mock = (window as unknown as Mock).__waveMock;
+    const insertOf = async () => (await mock.getState()).project.channels.find(c => c.id === want.kick)!.insert;
+    // the burst is one undo step only while all four steps stay in one gesture, so wait for the
+    // quiet's actual close (endGesture), not for a wall-clock guess — a stalled runner delays
+    // timers and frames alike. While the gesture is open the landed state events are stashed
+    // (edit.onStateEvent), so the store — and undo()'s canUndo guard with it — only settles
+    // once the close is done: pressing Ctrl+Z earlier would silently undo nothing.
+    let closed = false;
+    const endGesture = mock.endGesture.bind(mock);
+    mock.endGesture = async () => { await endGesture(); closed = true; };
+    try {
+      const tick = () => new Promise<void>(r => queueMicrotask(() => queueMicrotask(() => r())));
+      for (const dy of [-100, -100, -100, 100]) {
+        // re-query per step: a putChannel replaces the channel object, and the row may be
+        // re-keyed with it — the fresh node's handler is the one that sees the stepped insert.
+        // The between-step wait is microtasks only: they cannot let the quiet timer fire.
+        const b = document.querySelector('.rackwin .cins')!;
+        b.dispatchEvent(new WheelEvent('wheel', { deltaY: dy, bubbles: true, cancelable: true }));
+        await tick();
+      }
+      const t0 = Date.now();
+      while (!closed || (await insertOf()) !== want.walk[3]) {
+        if (Date.now() - t0 > 3000) throw new Error('the wheel burst never settled');
+        await new Promise(r => setTimeout(r, 10));
+      }
+    } finally { mock.endGesture = endGesture; }
+  }, { kick: kick.id, walk: [ins[1].id, ins[2].id, ins[3].id, ins[2].id] });
   await expect(box).toHaveText('2');
   // the mixer selects the insert the box walked to
   await expect(app.locator('.strip.on').first()).toContainText(ins[2].name);
-  // the burst is one undo step (the wheel gesture closes after a short quiet)
-  await app.waitForTimeout(700);
+  await pollEngine(app, s => s.project.channels!.find(c => c.id === kick.id)!.insert).toBe(ins[2].id);
+  // the burst is one undo step (the synchronous dispatch above kept it inside one gesture) and
+  // the quiet has already closed it — undo() would end an open gesture first regardless
   await app.keyboard.press(`${MOD}+z`);
   await pollEngine(app, s => s.project.channels!.find(c => c.id === kick.id)!.insert).toBe(null);
 });

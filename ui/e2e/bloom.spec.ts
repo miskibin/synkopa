@@ -77,8 +77,16 @@ test('add Bloom from the picker, move a macro, drag the spray, change preset', a
   await app.getByRole('button', { name: 'SONG', exact: true }).click();
   await app.locator('[data-act="play"]').click();
   await pollEngine(app, s => s.transport.playing).toBe(true);
-  await app.waitForTimeout(1500);
-  if (process.env.BLOOM_SHOT) await win.screenshot({ path: process.env.BLOOM_SHOT });
+  if (process.env.BLOOM_SHOT) {
+    await app.waitForTimeout(1500); // the docs shot wants the bloom fully lit
+    await win.screenshot({ path: process.env.BLOOM_SHOT });
+  } else {
+    // no fixed sleep: playback ran once the position readout left its stopped value (a playback
+    // error would surface to the fixture's uncaught-error guard either way)
+    const clock = app.locator('.clock[role="button"]');
+    const at0 = await clock.textContent();
+    await expect.poll(async () => await clock.textContent()).not.toBe(at0);
+  }
   await app.locator('[data-act="play"]').click();
 
   // the next preset replaces the whole set

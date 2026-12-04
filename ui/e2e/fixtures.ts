@@ -21,6 +21,17 @@ export async function centre(l: Locator) {
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 }
 
+/** The locator's box stays within a pixel of `box0`: polled, so a refit that is still landing
+ *  resolves instead of racing the read, and tolerant, because sub-pixel text layout varies a
+ *  hair between machines (a 1/16 px of width). A real move — a part shown or hidden — is
+ *  way past a pixel and still fails this. */
+export async function boxStays(l: Locator, box0: { x: number; y: number; width: number; height: number }) {
+  await expect.poll(async () => {
+    const b = await l.boundingBox();
+    return !!b && Math.abs(b.x - box0.x) < 1 && Math.abs(b.y - box0.y) < 1 && Math.abs(b.width - box0.width) < 1 && Math.abs(b.height - box0.height) < 1;
+  }).toBe(true);
+}
+
 /** A press-move-release drag with intermediate moves (canvas views act on pointermove, not on the jump). */
 export async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, opts: { button?: 'left' | 'right'; steps?: number } = {}) {
   await page.mouse.move(from.x, from.y);
