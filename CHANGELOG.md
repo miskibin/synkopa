@@ -4,6 +4,60 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## 0.9.47 — 2026-12-04
+
+### Added
+
+- **MIDI files in the Piano roll**, as in FL Studio. The Piano roll's new **MIDI** menu imports
+  a .mid file into the channel it edits (pick one part, replace or add) and exports that channel,
+  or the whole pattern, as a MIDI file. Dropping a .mid onto the Piano roll or a Channel Rack row
+  puts its notes into that channel instead of making a new piano channel.
+- **Type the tempo**: double-click the BPM readout and enter a value with up to two decimals
+  (a comma works too); Enter confirms, Esc cancels, Ctrl+Z undoes it.
+- **Metronome sounds**: right-click the metronome button and pick **Classic**, **Wood** or
+  **Soft pulse**. The count-in uses it too, and it is remembered for the next start.
+- **MIDI keyboard velocity curve**: File → Settings… → MIDI has a curve from Hard to Soft and an
+  output range, with a live graph of the last key you played. For keyboards where you have to
+  hit hard before a note sounds loud.
+- **The toolbar's MIDI button shows what you play**: the key name, the chord (in green), or the
+  lowest key and how many more.
+- **Pattern recording like FL Studio**: the 1 BAR count-in works in PAT mode, notes appear in
+  the Piano roll while you play, and the pattern grows past its end instead of looping back over
+  bar 1.
+- **Loop takes keep handles**: each loop-recorded take keeps up to a second of audio before and
+  after its pass, so a late phrase ending is not cut off. Shift+drag a take lane (or use the Slip
+  tool) to slide one take's audio; Ctrl+Shift+drag slides every take of the comp.
+- **Quantize audio to the grid**: drag a warp marker onto the Playlist grid (Alt places it by
+  ear), or use **Quantize audio to grid** in an audio clip's menu. Small timing fixes on vocals
+  stay free of clicks and keep their natural texture.
+- **Faster effect picker**: **Suggested** shows the six effects this insert most likely needs
+  next, from the kind of sound it carries and what you usually add (Enter or Alt+1…6 adds,
+  right-click pins). Search finds effects, plugins and presets, also by the names of well-known
+  plugins (*ott*, *pro-q*, *gross beat*) and despite typos.
+
+### Changed
+
+- **The Playlist tempo lane is hidden** until you want it: View → Tempo lane, right-click the
+  ruler, or Settings → Look. A song with tempo changes always shows it.
+- **The status line gets its whole width**; the tool hint left the toolbar (each tool still
+  explains itself on hover).
+- **The stretch handle in the Piano roll** appears only for notes you selected, not next to
+  every note you draw.
+- **Quick visual feedback** while reordering tracks, effects, tabs and rack channels, cutting
+  clips and placing points.
+- **TAP stays under the mouse** whatever the tempo's number of digits.
+
+### Fixed
+
+- **A project that closes Synkopa while opening is no longer reopened at every start.** The next
+  start offers it back: **Open without plugins** (each plugin waits for **Load anyway**, so you
+  can find the one that crashes), **Open with plugins**, or **Not now**.
+- **A plugin you loaded anyway that crashed Synkopa** is not loaded again at the next start: its
+  slot is bypassed and says why.
+- **Unplugging or switching an audio device no longer freezes the app.** A lost output is
+  reopened once it settles, a lost microphone stops the recording but playback goes on, and
+  changing only the input keeps the song playing.
+
 ## 0.9.46 — 2026-12-03
 
 ### Added
