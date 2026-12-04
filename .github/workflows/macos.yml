@@ -13,6 +13,8 @@ on:
       - 'app/src/plugin_folders.rs'
       - 'app/src/plugin_probe.rs'
       - 'scripts/build-demo-synth.mjs'
+      - 'scripts/install-loop-sketchpad.py'
+      - '.github/actions/sketchpad-runtime/**'
   workflow_dispatch:
 
 concurrency:
@@ -29,6 +31,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: ./.github/actions/sketchpad-runtime
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Host a real instrument and effect on Apple Silicon

@@ -183,6 +183,39 @@ impl Engine {
         Ok(wave)
     }
 
+    /// Audition a prepared loop without inserting a clip or touching undo.
+    pub fn preview_loop(&self, audio: Arc<Audio>, beats: f64, anchor: Option<f64>) -> Result<(), EngineError> {
+        self.preview_loop_at_gain(audio, beats, anchor, 0.8)
+    }
+
+    pub fn preview_loop_at_gain(&self, audio: Arc<Audio>, beats: f64, anchor: Option<f64>, gain: f32) -> Result<(), EngineError> {
+        if !gain.is_finite()
+            || !(0.0..=4.0).contains(&gain)
+            || audio.frames == 0
+            || !beats.is_finite()
+            || beats <= 0.0
+            || anchor.is_some_and(|x| !x.is_finite())
+        {
+            return Err(EngineError::Msg("invalid loop preview".into()));
+        }
+        let end = audio.frames as f64;
+        let p = Preview {
+            audio,
+            pos: 0.0,
+            start: 0.0,
+            end,
+            gain,
+            rate: 1.0,
+            fade_in: 0.002,
+            fade_out: 0.002,
+            preset: false,
+            invert: false,
+            flip: false,
+        };
+        send(&mut self.core.lock(), Cmd::LoopPreview(Box::new(p), beats, anchor));
+        Ok(())
+    }
+
     pub fn preview_stop(&self) {
         let mut c = self.core.lock();
         send(&mut c, Cmd::Preview(None));

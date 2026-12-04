@@ -1,6 +1,8 @@
 // Chords of audio, UI side: the voicing the engine writes (crates/engine/src/chords.rs `voice`, mirrored
 // for the in-browser mock), chord names, and the dialog's range helpers.
-import type { ChordQuality, ChordSegment } from '../api/types';
+import type { ChordQuality, ChordSegment, Project } from '../api/types';
+
+import { pitchClass, playedNotes } from './projectKey';
 
 const CHORD_INTERVALS: Record<ChordQuality, number[]> = {
   maj: [0, 4, 7], min: [0, 3, 7], '7': [0, 4, 7, 10], maj7: [0, 4, 7, 11], m7: [0, 3, 7, 10], sus2: [0, 2, 7], sus4: [0, 5, 7], dim: [0, 3, 6],
@@ -52,4 +54,51 @@ export function chordsIn(segs: readonly ChordSegment[], from: number, to: number
 export function defaultChordRange(clip: { start: number; end: number }, loop: { a: number; b: number } | null | undefined): [number, number] {
   if (loop && loop.b > clip.start + 1e-6 && loop.a < clip.end - 1e-6) return [Math.max(loop.a, clip.start), Math.min(loop.b, clip.end)];
   return [clip.start, clip.end];
+}
+
+/** Read actual simultaneous MIDI notes on each sixteenth of the selected arrangement.
+ * Exact pitch-class matches only. A drum pattern or a monophonic melody gives no hint. */
+export function sketchHarmony(p: Project, start: number, bars: number): string {
+  const count = bars * 4;
+  if (!Number.isInteger(count) || count < 4 || count > 32) return '';
+  const sounding = Array.from({length: count * 4}, () => new Set<number>());
+  const trackSolo = p.tracks.some(t => t.solo), allChannels = p.channels ?? [], channelSolo = allChannels.some(c => c.solo);
+  const channels = new Map(allChannels.filter(c => !c.mute && (!channelSolo || c.solo)).map(c => [c.id, c]));
+  for (const clip of p.clips) {
+    const track = p.tracks[clip.track];
+    if (clip.kind !== 'pat' || clip.muted || !track || track.muted || (trackSolo && !track.solo) ||
+        clip.start >= start + count || clip.start + clip.len <= start) continue;
+    const pattern = p.patterns.find(pat => pat.id === clip.ref);
+    if (!pattern || pattern.len < .25) continue;
+    for (const note of playedNotes(pattern)) {
+      const ch = channels.get(note.ch);
+      if (!ch || note.slide || note.trig) continue;
+      const pc = pitchClass(p, ch, note.p ?? ch.root);
+      if (pc == null) continue;
+      const from = Math.max(start, clip.start), end = Math.min(start + count, clip.start + clip.len);
+      const origin = clip.start - clip.offset;
+      const first = Math.floor((from - origin) / pattern.len);
+      const last = Math.ceil((end - origin) / pattern.len);
+      for (let rep = first; rep < last; rep++) {
+        const repStart = origin + rep * pattern.len;
+        const on = Math.max(from, repStart + note.step / 4);
+        const off = Math.min(end, repStart + Math.min(pattern.len, (note.step + note.len) / 4));
+        for (let i = Math.ceil((on-start)*4); i < (off-start)*4; i++) sounding[i].add(pc);
+      }
+    }
+  }
+  const names: string[] = [];
+  let previous = '';
+  for (const pcs of sounding) {
+    let name = '';
+    if (pcs.size >= 3) {
+      for (const [q, intervals] of Object.entries(CHORD_INTERVALS)) {
+        const root = [...pcs].find(r => intervals.length === pcs.size && intervals.every(i => pcs.has((r + i) % 12)));
+        if (root !== undefined) { name = chordName(root, q as ChordQuality, false); break; }
+      }
+    }
+    if (name && name !== previous) names.push(name);
+    if (name) previous = name;
+  }
+  return names.join(' → ');
 }

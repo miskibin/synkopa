@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Channel, Project } from '../api/types';
 import { emptyProject } from '../api/mockData';
+import { sketchHarmony } from './chords';
 import { projectKeyFromNotes } from './projectKey';
 
 // The same songs as crates/engine/src/project_key_tests.rs: the preview decides like the engine.
@@ -68,4 +69,17 @@ describe('review: a mode is not nagged towards its parent major', () => {
     p.key = 1;
     expect(projectKeyFromNotes(p).suggestion).not.toBeNull();
   });
+});
+
+it('reads only the chords heard in the selected region, including trimmed and muted patterns', () => {
+  const p = song();
+  chords(p, 1, C_MAJOR);
+  place(p, 10, 1, 8);
+  p.clips[0].offset = 4;
+  expect(sketchHarmony(p, 8, 2)).toBe('F → G');
+  expect(sketchHarmony(p, 0, 2)).toBe('');
+  for (const n of p.patterns[0].notes) { n.step += 2; n.len = 1; }
+  expect(sketchHarmony(p, 8, 2)).toBe('F → G');
+  p.clips[0].muted = true;
+  expect(sketchHarmony(p, 8, 2)).toBe('');
 });

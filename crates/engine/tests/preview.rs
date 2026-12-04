@@ -202,3 +202,59 @@ fn pattern_loop_range_validates_and_needs_a_loop() {
     assert!((2.0..4.0).contains(&beat), "the playhead must follow the new range, got {beat}");
     e.pattern_play(None, 0.0, None).unwrap();
 }
+
+#[test]
+fn sketch_loops_across_blocks_and_stopping_preserves_undo() {
+    let (e, _, wav, dir) = engine_with_tone("sketch");
+    let audio = Arc::new(wave_engine::sources::Audio::load(&wav).unwrap());
+    let mut rt = e.create_rt(SR, BLOCK);
+    let rev = e.revision();
+    let (mut l, mut r) = (vec![0.0; BLOCK], vec![0.0; BLOCK]);
+    assert!(e.preview_loop(audio.clone(), 0.0, None).is_err());
+    e.preview_loop(audio, 1.0, None).unwrap();
+    // Two full periods by now; a one-shot would be silent.
+    for _ in 0..196 {
+        rt.process(&mut l, &mut r, None);
+    }
+    assert!(peak(&l) > 0.01);
+    e.preview_stop();
+    for _ in 0..6 {
+        rt.process(&mut l, &mut r, None);
+    }
+    assert!(peak(&l) < 1e-5);
+    assert_eq!(e.revision(), rev);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn switching_sketch_takes_follows_the_running_song_phase() {
+    let (e, _, wav, dir) = engine_with_tone("sketch-phase");
+    let audio = Arc::new(wave_engine::sources::Audio::load(&wav).unwrap());
+    let mut rt = e.create_rt(SR, BLOCK);
+    let (mut l, mut r) = (vec![0.0; BLOCK], vec![0.0; BLOCK]);
+    let take_beats = audio.seconds() * e.state().project.bpm / 60.0;
+    e.play(0.0);
+    for _ in 0..28 {
+        rt.process(&mut l, &mut r, None);
+    }
+    e.preview_loop(audio.clone(), take_beats, Some(0.0)).unwrap();
+    rt.process(&mut l, &mut r, None);
+    let first_pos = e.shared().preview_pos();
+    assert!(first_pos > 0.1, "late entry starts inside the loop: {first_pos}");
+    e.preview_loop(audio, take_beats, Some(0.0)).unwrap();
+    rt.process(&mut l, &mut r, None);
+    let second_pos = e.shared().preview_pos();
+    assert!((second_pos - first_pos - BLOCK as f32 / SR).abs() < 0.001, "switch changed phase: {first_pos} to {second_pos}");
+    let revision = e.revision();
+    for _ in 0..400 {
+        rt.process(&mut l, &mut r, None);
+        assert!(e.shared().beat() < take_beats);
+    }
+    e.preview_stop();
+    for _ in 0..200 {
+        rt.process(&mut l, &mut r, None);
+    }
+    assert!(e.shared().beat() > take_beats);
+    assert_eq!(e.revision(), revision);
+    std::fs::remove_dir_all(dir).unwrap();
+}

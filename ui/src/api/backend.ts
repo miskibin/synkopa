@@ -244,6 +244,14 @@ export interface Backend {
   /** The notes `channel` plays over the clip as a melody reference (a copy; `span`: seconds of the source). */
   melodyReference(clipId: Id, channel: Id, span?: [number, number] | null): Promise<{ melody: Melody; fit: number }>;
   /** Play a file alone (the Browser's preview); resolves with its length and waveform (the toolbar's status line). */
+  sketchOpen(id: string): Promise<{ ready: boolean; root: string; installable: boolean }>;
+  sketchInstall(id: string, progress: (fraction: number) => void): Promise<void>;
+  sketchSlip(id: string, index: number, start: number): Promise<{peaks:number[]; start:number}>;
+  sketchClose(id: string): Promise<void>;
+  sketchCancel(id: string): Promise<void>;
+  sketchGenerate(id: string, request: { prompt: string; bpm: number; bars: number; key: string | null; seed: number }): Promise<{ index: number; peaks: number[]; start: number; maxStart: number }>;
+  sketchAudition(id: string, index: number | null, anchor: number | null): Promise<void>;
+  sketchPlace(id: string, index: number, track: number, beat: number): Promise<ImportResult>;
   previewFile(path: string): Promise<PreviewWave>;
   /** Hear the loaded factory preset on a short phrase while the transport is stopped. */
   previewSynthPreset(ch: Id, name: string): Promise<void>;
@@ -626,6 +634,20 @@ export function tauriBackend(): Backend {
     previewClipKey: a => invoke('preview_clip_key', { clipId: a.clipId, key: a.key, vel: a.vel ?? null }),
     melodyChannels: clipId => invoke('melody_channels', { clipId }),
     melodyReference: (clipId, channel, span) => invoke('melody_reference', { clipId, channel, span: span ?? null }),
+    sketchOpen: id => invoke('sketch_open', { id }),
+    sketchInstall: async (id, progress) => {
+      const off = await listen('sketch-install-progress', e => {
+        const p = e.payload as { id:string; done:number; total:number };
+        if (p.id === id && p.total > 0) progress(p.done / p.total);
+      });
+      try { await invoke('sketch_install', { id }); } finally { off(); }
+    },
+    sketchSlip: (id,index,start) => invoke('sketch_slip', {id,index,start}),
+    sketchClose: id => invoke('sketch_close', { id }),
+    sketchCancel: id => invoke('sketch_cancel', { id }),
+    sketchGenerate: (id, request) => invoke('sketch_generate', { id, request }),
+    sketchAudition: (id, index, anchor) => invoke('sketch_audition', { id, index, anchor }),
+    sketchPlace: (id, index, track, beat) => invoke('sketch_place', { id, index, track, beat }),
     previewFile: path => invoke('preview_file', { path }),
     previewSynthPreset: (ch, name) => invoke('preview_synth_preset', { ch, name }),
     previewStop: () => invoke('preview_stop'),

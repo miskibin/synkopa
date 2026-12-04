@@ -37,6 +37,8 @@ jobs:
         run: node scripts/fetch-keys.mjs
       - name: Synkopa Demo Synth (VST3 instrument bundled into the installer)
         run: node scripts/build-demo-synth.mjs
+      - name: Loop Sketchpad CPU renderer
+        run: python scripts/install-loop-sketchpad.py --bundle
       - name: Build and sign with SignPath's test certificate
         uses: ./.github/actions/windows-signed-build
         with:

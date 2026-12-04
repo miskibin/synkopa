@@ -474,6 +474,19 @@ pub fn research_stages(xr: &[f32], sr: f32) -> [Vec<f32>; 3] {
 /// Integrated loudness, ITU-R BS.1770 (mono, 400 ms blocks, 75 % overlap, both gates).
 pub fn integrated_lufs(x: &[f32], sr: f32) -> f64 {
     let k: Vec<f64> = k_weight(x, sr).iter().map(|v| v * v).collect();
+    gated_lufs(&k, sr)
+}
+
+/// Integrated loudness of interleaved stereo PCM, for level-matched auditions.
+pub fn stereo_lufs(pcm: &[f32], sr: u32) -> f64 {
+    let (mut ll, mut lh) = crate::dsp::loudness::k_weighting(sr as f64);
+    let (mut rl, mut rh) = crate::dsp::loudness::k_weighting(sr as f64);
+    let power: Vec<_> =
+        pcm.as_chunks::<2>().0.iter().map(|p| lh.run(ll.run(p[0] as f64)).powi(2) + rh.run(rl.run(p[1] as f64)).powi(2)).collect();
+    gated_lufs(&power, sr as f32)
+}
+
+fn gated_lufs(k: &[f64], sr: f32) -> f64 {
     let (w, h) = ((sr * 0.4) as usize, (sr * 0.1) as usize);
     if k.len() < w || h == 0 {
         return -70.0;

@@ -21,6 +21,7 @@ members = [
     "crates/stems",
     "crates/chords",
     "crates/game",
+    "crates/loop-sketchpad",
     # the vendored automation bridge: a member so its handshake regression test runs in CI
     "crates/vendor/mcp-bridge",
 ]
