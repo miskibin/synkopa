@@ -1661,6 +1661,9 @@ pub struct Rt {
     mout_offs: Vec<(u64, u64, [u8; 3])>,
     /// Frames this callback chain has rendered: the time base for [`Self::mout_offs`].
     abs_frames: u64,
+    /// A transport flush that could not enter a full ring: retried each callback (and
+    /// flushed before a new start) until the drain thread frees the room for it.
+    mout_flush_pending: Option<Vec<[u8; 3]>>,
     /// The beat playback was asked for: MIDI clock start/continue fires when the walk
     /// reaches it (a count-in runs first, silent to the slave).
     clock_from: f64,
@@ -1840,6 +1843,7 @@ impl Rt {
             midi_out_tx: None,
             mout_offs: Vec::with_capacity(MOUT_OFFS_MAX),
             abs_frames: 0,
+            mout_flush_pending: None,
             clock_from: 0.0,
             clock_started: false,
             block_t0: std::time::Instant::now(),
@@ -2273,6 +2277,9 @@ impl Rt {
                 Cmd::Play { from, count_in, rec, rec_loop } => {
                     self.stop_preset_preview();
                     self.rec_drain = 0;
+                    // a stop flush still waiting on a full ring goes out BEFORE the new
+                    // start, so the slave hears release-then-start in that order
+                    self.mout_retry_flush();
                     self.voices.clear();
                     self.synths.stop_all();
                     self.plugs.stop_all();
@@ -2815,14 +2822,34 @@ impl Rt {
     /// whether this transport was running (the song's `playing` is already false by the
     /// time a stop lands here; the pattern loop never sets it).
     fn mout_stop_flush(&mut self) {
-        mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, crate::midi::MIDI_OUT_ALL, [0xFC, 0, 0]);
+        // one flat list: FC, then all-notes-off and sustain-off per channel (a pedal held
+        // down on the gear would keep the notes sounding past CC 123). What a full ring
+        // refuses stays pending — retried each callback, and before a new start — so a
+        // stalled sink cannot lose the release work. The parked note-offs clear now: the
+        // pending flush supersedes them.
+        let mut msgs = vec![[0xFC, 0, 0]];
         for n in 0u8..16 {
-            mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, crate::midi::MIDI_OUT_ALL, crate::midi::MidiOutEv::all_notes_off(n));
-            // a pedal held down on the gear would keep the notes sounding past CC 123
-            mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, crate::midi::MIDI_OUT_ALL, [0xB0 | n, 64, 0]);
+            msgs.push(crate::midi::MidiOutEv::all_notes_off(n));
+            msgs.push([0xB0 | n, 64, 0]);
         }
+        let mut pending = Vec::new();
+        for bytes in msgs {
+            if !mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, crate::midi::MIDI_OUT_ALL, bytes) {
+                pending.push(bytes);
+            }
+        }
+        self.mout_flush_pending = (!pending.is_empty()).then_some(pending);
         self.mout_offs.clear();
         self.clock_started = false;
+    }
+
+    /// Sends the transport flush a full ring refused, best effort at the callback's start.
+    fn mout_retry_flush(&mut self) {
+        let Some(pending) = self.mout_flush_pending.as_mut() else { return };
+        pending.retain(|bytes| !mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, crate::midi::MIDI_OUT_ALL, *bytes));
+        if pending.is_empty() {
+            self.mout_flush_pending = None;
+        }
     }
 
     fn stop(&mut self, at_end: bool) {
@@ -2934,6 +2961,7 @@ impl Rt {
         let _no_denormals = crate::processor::NoDenormals::new();
         self.drain();
         let n = out_l.len();
+        self.mout_retry_flush();
         // MIDI out note-offs whose time has come (see `mout_offs`): due ones join the ring
         // with their exact frame offset, later ones stay parked. A failed push keeps the
         // entry (the ring is FIFO-full: this pass stops, the next callback retries).

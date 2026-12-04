@@ -27,6 +27,19 @@ fn wire_sink(e: &Engine, events: &Events) {
     }));
 }
 
+/// A sink whose FIRST message stalls the drain thread for `ms` milliseconds: the ring fills
+/// while it sleeps, which is how a full ring at transport stop is built deterministically.
+fn wire_stalled_sink(e: &Engine, events: &Events, ms: u64) {
+    let ev = events.clone();
+    let first = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    e.set_midi_out_sink(Box::new(move |out| {
+        if first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+        }
+        ev.lock().unwrap().push((out.due, out.chan, out.bytes));
+    }));
+}
+
 /// Waits until `want` holds (the sink runs on its own thread) or panics after 2 s.
 fn until(want: impl Fn() -> bool) {
     for _ in 0..200 {
@@ -306,4 +319,100 @@ fn a_channel_route_validates_and_survives_a_round_trip() {
     loaded.open(&path).unwrap();
     let out = loaded.project().channels[0].midi_out.clone().expect("the route round-trips");
     assert_eq!(out, MidiOut { device: "Synth".into(), chan: 5 });
+}
+
+#[test]
+fn a_stop_flush_survives_a_full_ring_and_delivers_when_the_sink_resumes() {
+    // the review's scenario: the sink stalls, the ring fills with routed notes, the
+    // transport stops inside that window — the flush cannot enter, and the old code
+    // dropped it along with the parked note-offs, leaving the gear sounding forever.
+    // A dense pattern (a note per step per key) keeps the ring full for as long as the
+    // sink stays stalled.
+    let dir = tempdir().unwrap();
+    let wav = a440_wav(dir.path());
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let (srcs, ..) = e.import_audio(&[wav.to_path_buf()], None).unwrap();
+    let p = e.project();
+    let id = p.next_id;
+    let ch = Channel {
+        func: Default::default(),
+        id,
+        name: "A440".into(),
+        color: "#47b8a8".into(),
+        src: ChannelSrc::Sample { source: srcs[0], sampler: SamplerState::default(), slices: vec![] },
+        vol: VOL_UNITY,
+        pan: 0.0,
+        mute: false,
+        solo: false,
+        insert: None,
+        root: SAMPLE_ROOT,
+        group: None,
+        midi_out: Some(MidiOut { device: "Test Out".into(), chan: 0 }),
+    };
+    let notes: Vec<Note> = (0..3000).flat_map(|step| [60, 61, 62, 63].map(|key| Note::new(id, step as f32, 1.0, Some(key)))).collect();
+    let pat = Pattern {
+        id: 50,
+        name: "wall".into(),
+        color: "#fff".into(),
+        len: 750.0,
+        min_len: 750.0,
+        bar: 4.0,
+        notes,
+        swing: 0.0,
+        channel_loops: std::collections::BTreeMap::new(),
+    };
+    let clip = Clip {
+        id: 60,
+        track: 0,
+        start: 0.0,
+        len: 750.0,
+        offset: 0.0,
+        kind: ClipKind::Pat,
+        source: 50,
+        muted: false,
+        gain: 0.0,
+        fade_in: 0.0,
+        fade_out: 0.0,
+        pan: 0.0,
+        norm: false,
+        rev: false,
+        tune: None,
+        stretch: 1.0,
+        resample: false,
+        follow_tempo: false,
+        pitch: 0.0,
+        insert: None,
+        warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
+        root: 60,
+    };
+    e.apply(
+        &[Op::PutChannel { channel: ch, index: None }, Op::PutPattern { pattern: pat }, Op::PutClips { clips: vec![clip] }],
+        false,
+        None,
+    )
+    .unwrap();
+    let events = sink_events();
+    wire_stalled_sink(&e, &events, 2500);
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.play(0.0);
+    // render through the stall (2.5 s) and past it: the ring fills, the transport stops
+    // inside that window, and the pending flush delivers once the drain thread resumes
+    let mut flushed = false;
+    for _ in 0..600 {
+        peak_of(&mut rt, 50);
+        e.stop().unwrap(); // idempotent for the transport; keeps arming the flush retry
+        e.play(0.0);
+        let l = events.lock().unwrap();
+        flushed = l.iter().filter(|(_, _, b)| b[0] == 0xFC).count() >= 2
+            && (0..16u8).all(|n| l.iter().any(|(_, _, b)| *b == midi::MidiOutEv::all_notes_off(n)));
+        drop(l);
+        if flushed {
+            break;
+        }
+    }
+    assert!(flushed, "the stop flush reaches the gear despite the full ring");
+    e.stop().unwrap();
+    let _ = peak_of(&mut rt, 4);
 }
