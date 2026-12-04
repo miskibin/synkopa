@@ -1201,8 +1201,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                                 )));
                             }
                         }
-                    } else if ratio > 1.0 && c.start + c.len * ratio > TOTAL_BEATS + 1e-9 {
-                        return Err(OpError::Invalid(format!("clip {}: tempo change would extend audio beyond the Playlist", c.id)));
+
                     }
                 }
                 for c in p.clips.iter_mut().filter(|c| c.kind == ClipKind::Audio) {
@@ -1217,7 +1216,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                         c.stretch = new;
                     } else {
                         c.offset *= ratio;
-                        c.len *= ratio;
+                        c.len = (c.len * ratio).min(TOTAL_BEATS - c.start);
                     }
                 }
                 // A take's offset (its kept lead-in, a slip) is beats into audio that plays

@@ -20,10 +20,12 @@ describe('constant tempo edits', () => {
   it('rejects a tempo outside the stretch range rather than losing part of the recording', () => {
     expect(() => tempoClipChanges(project({ ...clip(true), stretch: 0.25 }), 160)).toThrow('tempo change exceeds stretch range');
   });
-  it('allows a clip to end at the Playlist boundary and rejects an increase past it', () => {
+  it('trims a clip that would cross the Playlist boundary', () => {
     const c = { ...clip(false), start: TOTAL_BEATS - 5 };
     expect(tempoClipChanges(project(c), 100)[0][1].len).toBe(5);
-    expect(() => tempoClipChanges(project(c), 120)).toThrow('beyond the Playlist');
+    const trimmed = tempoClipChanges(project(c), 120)[0][1];
+    expect(trimmed.start + trimmed.len).toBe(TOTAL_BEATS);
+    expect(trimmed.offset).toBeCloseTo(1.5);
     expect(c.len).toBe(4);
   });
   it('rejects a tempo change that would push a warp segment out of range (like the engine)', () => {

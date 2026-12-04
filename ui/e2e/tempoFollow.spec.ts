@@ -36,3 +36,29 @@ test('a trimmed audio clip follows global BPM without changing its source region
   expect(free.offset).toBeCloseTo(0.8);
   expect(free.stretch).toBeCloseTo(0.8);
 });
+
+test('TAP changes tempo with audio at the Playlist end', async ({ app }) => {
+  const { TOTAL_BEATS } = await import('../src/api/types');
+  const clipId = await app.evaluate(async end => {
+    const mock = (window as unknown as { __waveMock: {
+      importAudio(a: { paths: string[]; track: number; beat: number }): Promise<{ clipIds: number[] }>;
+      applyOps(ops: Op[]): Promise<unknown>;
+    } }).__waveMock;
+    await mock.applyOps([{ op: 'setBpm', bpm: 80 }]);
+    const added = await mock.importAudio({ paths: ['Vocal.wav'], track: 6, beat: end - 4 });
+    return added.clipIds[0];
+  }, TOTAL_BEATS);
+  await pollEngine(app, s => s.project.clips.find(c => c.id === clipId)?.len).toBe(4);
+  const tap = app.locator('[data-tap]');
+  const originalTap = await tap.elementHandle();
+  await app.clock.install();
+  await app.clock.pauseAt(new Date(Date.now() + 1000));
+  await tap.dispatchEvent('click');
+  await app.clock.fastForward(500);
+  await tap.dispatchEvent('click');
+  await app.clock.runFor(2100);
+  await app.clock.resume();
+  await pollEngine(app, s => s.project.bpm).toBe(120);
+  expect((await engine(app)).project.clips.find(c => c.id === clipId)?.len).toBe(4);
+  expect(await originalTap!.evaluate(el => el.isConnected)).toBe(true);
+});

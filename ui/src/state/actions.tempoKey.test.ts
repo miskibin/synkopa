@@ -66,10 +66,7 @@ describe('applyDetectedTempo', () => {
     expect(ui.U.readout).toContain('64');
   });
 
-  it('a clip at the song end cannot take an upward tempo change: the engine refuses and the whole edit rolls back', async () => {
-    // the action clamps the scaled length at the song end locally, but its setBpm is checked
-    // first (tempoFollow refuses any clip that would reach past the Playlist), so the clamped
-    // putClips never runs: suspicious — the clamp branch looks unreachable against the engine
+  it('applies a faster detected tempo and trims the clip at the song end', async () => {
     const TOTAL = (await import('../lib/clipOps')).TOTAL;
     const clipId = await audioClip(TOTAL - 8);
     const before = store.plain(store.S.project.clips.find(x => x.id === clipId)!);
@@ -77,8 +74,8 @@ describe('applyDetectedTempo', () => {
     A.applyDetectedTempo(256, clipId);
     await sync();
 
-    expect(store.S.project.bpm, 'the BPM stayed').toBe(128);
-    expect(store.plain(store.S.project.clips.find(x => x.id === clipId)!)).toEqual(before);
+    expect(store.S.project.bpm).toBe(256);
+    expect(store.S.project.clips.find(x => x.id === clipId)).toMatchObject({ start: before.start, len: TOTAL - before.start });
   });
 
   it('a pattern clip only takes the BPM: it has no audio to rescale', async () => {

@@ -11,8 +11,7 @@ export function tempoClipChanges(p: Project, bpm: number): [number, Clip][] {
   return p.clips.flatMap((c, i): [number, Clip][] => {
     if (c.kind !== 'audio') return [];
     if (!c.followTempo) {
-      const len = c.len * ratio;
-      if (ratio > 1 && c.start + len > TOTAL_BEATS + 1e-9) throw new Error(`clip ${c.id}: tempo change would extend audio beyond the Playlist`);
+      const len = Math.min(c.len * ratio, TOTAL_BEATS - c.start);
       return [[i, { ...c, offset: c.offset * ratio, len }]];
     }
     const oldStretch = c.stretch ?? 1;
