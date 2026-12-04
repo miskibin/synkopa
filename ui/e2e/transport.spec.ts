@@ -1,5 +1,5 @@
 import { VOL_UNITY } from '../src/api/types';
-import { centre, drag, engine, expect, MOD, pollEngine, test, toolbarSettled } from './fixtures';
+import { boxStays, centre, drag, engine, expect, MOD, pollEngine, test, toolbarSettled } from './fixtures';
 
 test.describe('Transport', () => {
   test('Main volume turns with a vertical drag only (FL); a double click or Alt+click resets it', async ({ app }) => {
@@ -41,14 +41,25 @@ test.describe('Transport', () => {
     await expect(app.locator('.toolbar .dirty')).toBeVisible();
     await toolbarSettled(app);
     const tapBox = await tap.boundingBox();
+    // the bar's fit level (.toolbar.fN): when content grows the bar may legitimately step a
+    // level and move parts aside (the Ctrl+K key cap alone is 20 px) — the fit system working,
+    // not the input wiggling. So TAP may only be asked to stay put while the level holds; the
+    // edit box itself must hold its size either way (that is the typed-BPM feature).
+    const fit = () => app.evaluate(() => /\bf\d{1,2}\b/.exec(document.querySelector('.toolbar')?.className ?? '')?.[0] ?? '');
+    const fit0 = await fit();
 
     await bpm.dblclick();
-    expect(await tap.boundingBox()).toEqual(tapBox);
+    await expect(input).toBeFocused();
+    await toolbarSettled(app); // the input's opening may itself refit: let it land before measuring
+    if ((await fit()) === fit0) await boxStays(tap, tapBox!);
+    const openBox = await input.boundingBox();
     await input.fill('100,25');
+    await boxStays(input, openBox!); // more digits, same box: the input never grows with its text
     await input.press('Enter');
     await pollEngine(app, s => s.project.bpm).toBe(100.25);
     await expect(bpm).toHaveText('100.25');
-    expect(await tap.boundingBox()).toEqual(tapBox);
+    await toolbarSettled(app);
+    if ((await fit()) === fit0) await boxStays(tap, tapBox!);
     await tap.click();
     await expect(tap).toHaveClass(/\bon\b/);
 

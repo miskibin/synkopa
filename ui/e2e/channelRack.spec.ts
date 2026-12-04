@@ -121,18 +121,21 @@ test('Channel rack: the mouse wheel over a row\'s mixer box steps its insert; on
   const box = rack.locator('.cins').first();
   await expect(box).toHaveText('—');
   const kick = (await engine(app)).project.channels![0];
-  const p = await centre(box);
-  await app.mouse.move(p.x, p.y);
-  for (let k = 0; k < 3; k++) await app.mouse.wheel(0, -100);
-  await expect(box).toHaveText('3');
+  // the burst goes out in one evaluate — one JS turn, so the four steps always land inside the
+  // wheel gesture's 450 ms quiet window. Trusted wheel events travel one CDP round trip each,
+  // and under a loaded runner they can straddle the window: the burst then splits into two
+  // undo steps and one Ctrl+Z could never undo it.
   const ins = (await engine(app)).project.inserts;
-  await pollEngine(app, s => s.project.channels!.find(c => c.id === kick.id)!.insert).toBe(ins[3].id);
-  await app.mouse.wheel(0, 100);
+  await app.evaluate(() => {
+    const b = document.querySelector('.rackwin .cins')!;
+    for (const dy of [-100, -100, -100, 100]) b.dispatchEvent(new WheelEvent('wheel', { deltaY: dy, bubbles: true, cancelable: true }));
+  });
   await expect(box).toHaveText('2');
   // the mixer selects the insert the box walked to
   await expect(app.locator('.strip.on').first()).toContainText(ins[2].name);
-  // the burst is one undo step (the wheel gesture closes after a short quiet)
-  await app.waitForTimeout(700);
+  await pollEngine(app, s => s.project.channels!.find(c => c.id === kick.id)!.insert).toBe(ins[2].id);
+  // the burst is one undo step: Ctrl+Z itself closes an open wheel gesture before it undoes
+  // (undo() runs endWheelGestures first), so the gesture's quiet period needs no waiting here
   await app.keyboard.press(`${MOD}+z`);
   await pollEngine(app, s => s.project.channels!.find(c => c.id === kick.id)!.insert).toBe(null);
 });

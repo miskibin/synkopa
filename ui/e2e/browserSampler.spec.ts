@@ -104,6 +104,8 @@ test('right-click a library sample: Send to selected sampler replaces the select
   // a middle-click changes nothing either (the status line says why)
   const before = (await engine(app)).project.channels;
   await browser.locator('.fitem').nth(0).click({ button: 'middle' });
-  await app.waitForTimeout(300); // a no-op leaves nothing to wait for
+  // the click is answered on the status line: wait for that answer, so the nothing-changed
+  // comparison only runs once the no-op has actually been handled
+  await expect(app.locator('[data-readout]')).toContainText('Several channels are selected');
   expect((await engine(app)).project.channels).toEqual(before);
 });

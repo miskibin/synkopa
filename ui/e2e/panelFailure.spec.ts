@@ -6,7 +6,7 @@
 // page without its text (the engine's validation lets it through), which the Notebook cannot lay out.
 import { expect, test as base } from '@playwright/test';
 import type { StateDto } from '../src/api/types';
-import { MOD, pollEngine } from './fixtures';
+import { boxStays, MOD, pollEngine } from './fixtures';
 
 /** The booted app (welcome closed), with the page's uncaught errors collected instead of failing the test. */
 const test = base.extend<{ errors: string[] }>({
@@ -46,7 +46,7 @@ test('a window that fails to render shows it in place, the app keeps working, it
   await expect(alert).toContainText('Notebook stopped because of an error');
   await expect(alert).toContainText('saving still works');
   // in its place, with a title bar that still closes it
-  expect((await nb.boundingBox())!).toEqual(box0);
+  await boxStays(nb, box0);
   await expect(nb.locator('.winhd .closebtn')).toBeVisible();
   await expect.poll(() => errors.length).toBeGreaterThan(0); // still reported as uncaught
 
@@ -77,7 +77,7 @@ test('a window that fails to render shows it in place, the app keeps working, it
   await retry.click();
   await expect(nb.getByRole('alert')).toHaveCount(0);
   await expect(ta).toHaveValue('first line');
-  expect((await nb.boundingBox())!).toEqual(box0);
+  await boxStays(nb, box0);
   // and it edits again
   await ta.fill('first line' + NL + 'second line');
   await pollEngine(page, s => pages(s)[0]?.text).toBe('first line' + NL + 'second line');
