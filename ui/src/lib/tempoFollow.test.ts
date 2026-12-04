@@ -20,13 +20,13 @@ describe('constant tempo edits', () => {
   it('rejects a tempo outside the stretch range rather than losing part of the recording', () => {
     expect(() => tempoClipChanges(project({ ...clip(true), stretch: 0.25 }), 160)).toThrow('tempo change exceeds stretch range');
   });
-  it('trims a clip that would cross the Playlist boundary', () => {
-    const c = { ...clip(false), start: TOTAL_BEATS - 5 };
-    expect(tempoClipChanges(project(c), 100)[0][1].len).toBe(5);
-    const trimmed = tempoClipChanges(project(c), 120)[0][1];
-    expect(trimmed.start + trimmed.len).toBe(TOTAL_BEATS);
-    expect(trimmed.offset).toBeCloseTo(1.5);
-    expect(c.len).toBe(4);
+  it.each([TOTAL_BEATS - 5, TOTAL_BEATS, TOTAL_BEATS + 1])('preserves the source span near the Playlist end (%s)', start => {
+    const c = { ...clip(false), start };
+    const faster = tempoClipChanges(project(c), 120)[0][1];
+    expect(faster.len).toBe(6);
+    expect(faster.offset).toBe(1.5);
+    const restored = tempoClipChanges({ ...project(faster), bpm: 120 }, 80)[0][1];
+    expect(restored).toEqual(c);
   });
   it('rejects a tempo change that would push a warp segment out of range (like the engine)', () => {
     // 2 s source, head segment 0.3; ×1.25 BPM scales every slope by 0.8 → 0.24 < 0.25

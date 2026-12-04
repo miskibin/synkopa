@@ -59,6 +59,6 @@ test('TAP changes tempo with audio at the Playlist end', async ({ app }) => {
   await app.clock.runFor(2100);
   await app.clock.resume();
   await pollEngine(app, s => s.project.bpm).toBe(120);
-  expect((await engine(app)).project.clips.find(c => c.id === clipId)?.len).toBe(4);
+  expect((await engine(app)).project.clips.find(c => c.id === clipId)?.len).toBe(6);
   expect(await originalTap!.evaluate(el => el.isConnected)).toBe(true);
 });

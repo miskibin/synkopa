@@ -1179,7 +1179,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 return Err(OpError::Invalid("bpm must be 20..999".into()));
             }
             // The clip's source span is offset/len × seconds-per-beat / stretch.
-            // At a constant tempo, preserve that span where it fits in the Playlist.
+            // At a constant tempo, preserve that span even if the clip extends past the Playlist.
             if p.tempo_points.is_empty() && p.bpm != *bpm {
                 let ratio = *bpm / p.bpm;
                 for c in p.clips.iter().filter(|c| c.kind == ClipKind::Audio) {
@@ -1215,7 +1215,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                         c.stretch = new;
                     } else {
                         c.offset *= ratio;
-                        c.len = (c.len * ratio).min(TOTAL_BEATS - c.start);
+                        c.len *= ratio;
                     }
                 }
                 // A take's offset (its kept lead-in, a slip) is beats into audio that plays

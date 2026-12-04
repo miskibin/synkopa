@@ -1,4 +1,4 @@
-import { STRETCH_MIN, STRETCH_MAX, TOTAL_BEATS, type Clip, type Project } from '../api/types';
+import { STRETCH_MIN, STRETCH_MAX, type Clip, type Project } from '../api/types';
 
 /** Changes for a constant global BPM edit. Mirror engine ops.rs.
  * In both modes preserve source seconds = beats × 60 / BPM / stretch.
@@ -11,8 +11,7 @@ export function tempoClipChanges(p: Project, bpm: number): [number, Clip][] {
   return p.clips.flatMap((c, i): [number, Clip][] => {
     if (c.kind !== 'audio') return [];
     if (!c.followTempo) {
-      const len = Math.min(c.len * ratio, TOTAL_BEATS - c.start);
-      return [[i, { ...c, offset: c.offset * ratio, len }]];
+      return [[i, { ...c, offset: c.offset * ratio, len: c.len * ratio }]];
     }
     const oldStretch = c.stretch ?? 1;
     const stretch = oldStretch / ratio;
