@@ -235,6 +235,9 @@ fn check_notes(p: &Project, pt: &Pattern) -> Result<(), OpError> {
         if !(n.pan.is_finite() && (-1.0..=1.0).contains(&n.pan)) {
             return Err(OpError::Invalid("note pan `pan` must be -1..1".into()));
         }
+        if !(n.fine.is_finite() && (-1200.0..=1200.0).contains(&n.fine)) {
+            return Err(OpError::Invalid("note fine pitch `fine` must be -1200..1200 cents".into()));
+        }
         if n.p.is_some_and(|k| k > 127) {
             return Err(OpError::Invalid("note key `p` must be 0..127".into()));
         }
@@ -408,9 +411,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                     if [r.correction, r.vibrato, r.influence].iter().any(|v| !(0.0..=1.0).contains(v)) {
                         return Err(OpError::Invalid(format!("clip {}: reference correction, vibrato and influence must be 0..1", c.id)));
                     }
-                    if r.octave.is_some_and(|o| o % 12 != 0 || o.abs() > 36) || r.key > 11 || r.scale > 4 {
+                    if r.octave.is_some_and(|o| o % 12 != 0 || o.abs() > 36) || r.key > 11 || r.scale > crate::pitch::LAST_SCALE {
                         return Err(OpError::Invalid(format!(
-                            "clip {}: reference octave must be a multiple of 12 within ±36, key 0..11, scale 0..4",
+                            "clip {}: reference octave must be a multiple of 12 within ±36, key 0..11, scale 0..11",
                             c.id
                         )));
                     }
@@ -621,6 +624,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             if c.group.as_deref().is_some_and(|g| g.trim().is_empty() || g.chars().count() > 40) {
                 return Err(OpError::Invalid("channel group: 1..40 characters (absent = unsorted)".into()));
             }
+            c.func.check().map_err(OpError::Invalid)?;
             if let ChannelSrc::Sample { source, sampler, slices } = &c.src {
                 if !p.sources.iter().any(|s| s.id == *source) {
                     return Err(OpError::Missing { what: "source", id: *source });
@@ -711,6 +715,14 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             bump(p, c.id);
             match p.channels.iter().position(|x| x.id == c.id) {
                 Some(i) => {
+                    // another plugin (or no plugin) in the channel: parameter ids mean nothing to
+                    // it, so what drove the old plugin's parameters goes
+                    let replaced = p.channels[i]
+                        .plugin()
+                        .is_some_and(|old| !c.plugin().is_some_and(|new| new.format == old.format && new.cid == old.cid));
+                    if replaced {
+                        drop_plugin_inst_targets(p, c.id);
+                    }
                     let x = &p.channels[i];
                     // knobs and mute/solo take the fast path; what a note plays or where it goes rebuilds
                     // a synth's sound (its parameters) takes the fast path too
@@ -723,7 +735,8 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                         _ => false,
                     };
                     // (a piano's knobs are read from the channel table, which the timeline carries)
-                    if (x.src != c.src && !same_kind) || x.insert != c.insert || x.root != c.root {
+                    // the channel functions change the notes the timeline schedules
+                    if (x.src != c.src && !same_kind) || x.insert != c.insert || x.root != c.root || x.func != c.func {
                         d.timeline = true;
                     } else {
                         d.params = true;
@@ -752,6 +765,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 pt.notes.retain(|n| n.ch != *id);
                 pt.channel_loops.remove(id);
             }
+            drop_plugin_inst_targets(p, *id);
             d.timeline = true;
         }
         Op::PutSource { source } => {
@@ -998,8 +1012,8 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 crate::transform::TransformVerb::EuclidFill { ch, k, n, rotate, vel } => {
                     crate::transform::euclidean_fill(&mut target, *ch, *k, *n, *rotate, *vel, len_steps);
                 }
-                crate::transform::TransformVerb::Strum { width, ramp } => {
-                    crate::transform::strum(&mut target, *width, *ramp);
+                crate::transform::TransformVerb::Strum { width, ramp, keep_ends } => {
+                    crate::transform::strum(&mut target, *width, *ramp, *keep_ends);
                 }
                 crate::transform::TransformVerb::EuclidDrums { voices, bars } => {
                     // the seed shades each voice's velocity ±15 %: same seed, same shading;
@@ -1067,6 +1081,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 if !(n.pan.is_finite() && (-1.0..=1.0).contains(&n.pan)) {
                     return Err(OpError::Invalid("note pan `pan` must be -1..1".into()));
                 }
+                if !(n.fine.is_finite() && (-1200.0..=1200.0).contains(&n.fine)) {
+                    return Err(OpError::Invalid("note fine pitch `fine` must be -1200..1200 cents".into()));
+                }
                 if n.p.is_some_and(|k| k > 127) {
                     return Err(OpError::Invalid("note key `p` must be 0..127".into()));
                 }
@@ -1098,8 +1115,8 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                     return Err(OpError::Invalid("key must be 0..11 (0 = C)".into()));
                 }
             }
-            if *scale > 4 {
-                return Err(OpError::Invalid("scale must be 0..4 (see pitch::scale_mask)".into()));
+            if *scale > crate::pitch::LAST_SCALE {
+                return Err(OpError::Invalid("scale must be 0..11 (see pitch::scale_mask)".into()));
             }
             p.key = *key;
             p.scale = *scale;
@@ -1203,6 +1220,12 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                         c.len *= ratio;
                     }
                 }
+                // A take's offset (its kept lead-in, a slip) is beats into audio that plays
+                // in real time: keep the same seconds skipped, or the take shifts against
+                // what was recorded under it.
+                for t in p.comps.iter_mut().flat_map(|c| c.takes.iter_mut()) {
+                    t.offset *= ratio;
+                }
             }
             p.bpm = *bpm;
             // the knob edits the constant case: a tempo map would be overwritten by it
@@ -1250,16 +1273,24 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             let mut out: Vec<crate::model::MidiMap> = vec![];
             for m in maps {
                 // a non-finite endpoint reads as the default full range: clamp passes NaN
-                // through, and a NaN would glide a parameter into NaN on the audio thread
-                let mut a = if m.min.is_finite() { m.min } else { 0.0 };
-                let mut b = if m.max.is_finite() { m.max } else { 1.0 };
-                if a > b {
-                    std::mem::swap(&mut a, &mut b);
-                }
+                // through, and a NaN would glide a parameter into NaN on the audio thread.
+                // min > max stays: an inverted map (the mappings manager's swap), a rising
+                // controller sweeps the parameter down (the pickup crosses in value space)
+                let a = if m.min.is_finite() { m.min } else { 0.0 };
+                let b = if m.max.is_finite() { m.max } else { 1.0 };
                 let (min, max) = (a.clamp(0.0, 1.0), b.clamp(0.0, 1.0));
-                let m = crate::model::MidiMap { min, max, ..m.clone() };
+                let time_ms = m.time_ms.min(crate::model::MAX_CC_SMOOTH_MS);
+                let m = crate::model::MidiMap { min, max, time_ms, ..m.clone() };
                 if m.cc > 127 {
                     return Err(OpError::Invalid(format!("cc {} is out of range 0..127", m.cc)));
+                }
+                // the selected channel is a global-links target (the app-level maps): it
+                // names no project-scoped thing, so a project's binding cannot use it
+                if matches!(m.target, AutoTarget::SelChanVol | AutoTarget::SelChanPan) {
+                    return Err(OpError::Invalid(format!(
+                        "cc {}: the selected channel is a global-link target — a project's maps cannot use it",
+                        m.cc
+                    )));
                 }
                 if crate::model::RESERVED_CCS.contains(&m.cc) {
                     return Err(OpError::Invalid(format!("cc {} is reserved (mod wheel, pedal, all notes off)", m.cc)));
@@ -1397,7 +1428,7 @@ pub fn validate_comp(p: &Project, comp: &Comp) -> Result<Comp, OpError> {
         return bad(format!("crossfade must be 0..{} s", MAX_XFADE));
     }
     for (i, t) in comp.takes.iter().enumerate() {
-        if !(t.start.is_finite() && t.len.is_finite() && t.offset.is_finite()) || t.len <= 0.0 || t.offset < 0.0 {
+        if !(t.start.is_finite() && t.len.is_finite() && t.offset.is_finite()) || t.len <= 0.0 {
             return bad(format!("take {} has an invalid range", t.id));
         }
         if comp.takes[..i].iter().any(|x| x.id == t.id) {
@@ -1505,6 +1536,19 @@ fn validate_maps(m: &crate::model::WarpMaps) -> Result<(), OpError> {
     Ok(())
 }
 
+/// Removes what addresses the plugin instrument of channel `chan` by parameter id (its
+/// automations with their clips, its MIDI bindings): the channel left, or now hosts another
+/// plugin, whose parameter ids mean something else.
+fn drop_plugin_inst_targets(p: &mut Project, chan: Id) {
+    let hit = |t: &AutoTarget| matches!(t, AutoTarget::PluginInst { chan_id, .. } if *chan_id == chan);
+    let gone: Vec<Id> = p.automations.iter().filter(|a| hit(&a.target)).map(|a| a.id).collect();
+    if !gone.is_empty() {
+        p.automations.retain(|a| !gone.contains(&a.id));
+        p.clips.retain(|c| !(c.kind == ClipKind::Auto && gone.contains(&c.source)));
+    }
+    p.cc_maps.retain(|m| !hit(&m.target));
+}
+
 /// Applies a batch atomically: all ops or none.
 pub fn apply_all(p: &mut Project, ops: &[Op]) -> Result<Dirty, OpError> {
     let mut work = p.clone();
@@ -1523,9 +1567,9 @@ mod transform_tests {
     fn project_with_notes() -> Project {
         let mut p = crate::demo::routed_project();
         p.patterns[0].notes = vec![
-            Note { ch: 1001, step: 0.0, len: 1.0, p: Some(61), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false },
-            Note { ch: 1001, step: 4.3, len: 1.0, p: Some(64), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false },
-            Note { ch: 1001, step: 8.0, len: 1.0, p: Some(60), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false },
+            Note { ch: 1001, step: 0.0, len: 1.0, p: Some(61), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
+            Note { ch: 1001, step: 4.3, len: 1.0, p: Some(64), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
+            Note { ch: 1001, step: 8.0, len: 1.0, p: Some(60), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
         ];
         p
     }
@@ -1835,6 +1879,7 @@ mod transform_tests {
             v: 0.8,
             trig: Some(false),
             pan: 0.0,
+            fine: 0.0,
             slide: false,
             muted: false,
         });
@@ -1880,6 +1925,7 @@ mod transform_tests {
             v: 0.8,
             trig: Some(false),
             pan: 0.0,
+            fine: 0.0,
             slide: false,
             muted: false,
         });

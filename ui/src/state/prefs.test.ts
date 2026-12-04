@@ -62,3 +62,27 @@ describe('interface scale preference', () => {
     expect(JSON.parse(store.get('wave.prefs')!).uiScale).toBe(1.1);
   });
 });
+
+describe('plugin icons preference', () => {
+  it('draws plugins by their kind unless the user picked initials', async () => {
+    expect((await boot({})).prefs().pluginIcons).toBe('glyph');
+    expect((await boot({ pluginIcons: 'letters' })).prefs().pluginIcons).toBe('letters');
+  });
+
+  it('falls back to the kind of plugin for a value it does not know', async () => {
+    expect((await boot({ pluginIcons: 'logos' })).prefs().pluginIcons).toBe('glyph');
+  });
+});
+
+describe('channel rack icons preference', () => {
+  it('icons show unless the user turned them off, and an off stays for the next start', async () => {
+    expect((await boot({})).prefs().rackIcons).toBe(true);
+    expect((await boot({ rackIcons: false })).prefs().rackIcons).toBe(false);
+  });
+
+  it('saves a change for the next start', async () => {
+    const m = await boot({});
+    m.setPref('rackIcons', false);
+    expect(JSON.parse(store.get('wave.prefs')!).rackIcons).toBe(false);
+  });
+});

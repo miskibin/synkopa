@@ -1,3 +1,5 @@
+import { editMark } from '../ui/editMotion';
+import { motionOK, rowPreview } from '../ui/reorderMotion';
 // The Channel Rack (F6), as in FL Studio: one row per channel of the project — mute LED, pan,
 // volume, mixer insert, name — and the current pattern's steps for it. A channel whose notes are
 // more than steps (lengths, chords, off-grid) shows a mini piano roll; a click opens the Piano
@@ -9,14 +11,15 @@ import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { t } from '../lib/i18n';
 import { TOTAL_BEATS, VOL_UNITY, type Channel } from '../api/types';
 import { clamp, panText, volText } from '../lib/format';
-import { barsText, cellsBetween, channelStepsOf, clearChannel, copyChannelNotes, gridW, pasteChannelNotes, stepAt, stepsIn, isRollRow, keyOf, loopStepsOf, notesText, barOf, rotate, setKeyAt, setPanAt, setShiftAt, setStep, setVelAt, shiftOf, MAX_SHIFT, stepsOf, type ChannelClip } from '../lib/pattern';
+import { barsText, cellsBetween, channelStepsOf, clearChannel, copyChannelNotes, gridW, pasteChannelNotes, stepAt, stepX, stepsIn, isRollRow, keyOf, loopStepsOf, notesText, barOf, rotate, setKeyAt, setPanAt, setShiftAt, setStep, setVelAt, shiftOf, MAX_SHIFT, stepsOf, type ChannelClip } from '../lib/pattern';
 import { moveIndex, rackMoveIndex, rackSnapWidth } from '../lib/rack';
 import { noteName } from '../lib/pitch';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
+import { locateMatches } from '../state/locate';
 import { commit, Gesture } from '../state/edit';
 import {
   addBar, RACK_MIN_W, stepPad, stepW, audition, chanById, chanKindLabel, chanOp, channels, closeRack, curPat, openRoll, patOp, playStep, putNotes, RACK_LEFT, RACK_FRAME_X, RACK_ROW, RACK_SEL_W,
-  rackFront, rackPlaceFor, removeBar, selChan, selectChannel, selectChannelRange, toggleChannelSelected, isChannelSelected, scrollPattern, toggleChanMute, toggleChanSolo, chanAudible,
+  rackFront, rackPlaceFor, removeBar, selChan, selectChannel, selectChannelRange, toggleChannelSelected, isChannelSelected, scrollPattern, chanAudible,
   rackChannels, rackFilter, setRackFilter,
 } from '../state/pattern';
 import { arrVersion, rawOf, S } from '../state/store';
@@ -29,14 +32,14 @@ import { Icon } from '../ui/icons';
 import { cleanGroup, fullIndexFor, rackGroups } from '../lib/rackGroups';
 import { LANE_ICONS, LaneSwitch } from '../ui/LaneSwitch';
 import { T } from '../ui/theme';
-import { channelIcon, InstIcon } from '../ui/instIcons';
+import { ChannelIcon } from '../ui/ChannelIcon';
 import { MiniKnob, NumField, parseNum } from '../ui/Knob';
 import { PanelFrame, WinControls } from './PanelFrame';
 import { paneDock } from '../state/docking';
 import { findPane, PANE_MIN } from '../lib/dock';
 import { prefs } from '../state/prefs';
 import { insertBoxClick, insertBoxDown, wheelInsert } from '../ui/InsertPicker';
-import { toggleChannelWindow } from './ChannelWindow';
+import { ChannelLed, toggleChannelWindow } from './ChannelWindow';
 import { drawKeyGraph, drawLane, drawRack, drawRackHead, type RackGeo, laneColor } from './patternDraw';
 import { addChannelMenu, chanMenu, chanInsertChoice, insertMenu, insLabel, insTitle, patGeom, PatternChip, useDataVersion, useSize } from './patternShared';
 
@@ -49,6 +52,12 @@ const KEY_SPAN = 12;
 let rackClip: ChannelClip | null = null;
 
 /** The Channel Rack window (shown while `U.rackWin` is set and the project has a pattern). `docked`: laid out left of the Playlist. */
+/**
+ * The open rack's Alt+↑ / ↓ (move the selected channel a row), for the app's key handler: the
+ * shortcut works while the rack is on screen, not only while the keyboard focus sits inside it.
+ */
+export const rackKeys: { move: ((d: number) => void) | null } = { move: null };
+
 export function ChannelRack(props: { z: number; docked?: boolean }) {
   // a failure of the window itself (its title bar, its body) keeps a frame that moves and closes
   return (
@@ -165,9 +174,11 @@ function Rack(props: { z: number; docked?: boolean }) {
     const g = new Gesture(on ? t('b.pe.gestSteps') : t('b.pe.gestDelSteps'));
     // freeze the grid (and the window's width) before the first step can make the pattern longer
     setHold({ cw: G.cw, pad: G.pad, steps: G.steps });
-    let notes = setStep(rawOf(pt()).notes, c.id, step, on);
+    const before = rawOf(pt()).notes;
+    let notes = setStep(before, c.id, step, on);
+    if (notes !== before) editMark(gridWrap, stepX(step, G.cw) - G.sx + 2, row * RACK_ROW - G.sy + RACK_ROW - 5, Math.max(2, G.cw - 4), 2);
     g.update([putNotes(pt(), notes)]);
-    if (on) audition(c.id, undefined, 0.8);
+    // FL: lighting a step is silent (Ctrl+click on the channel's name plays it); hearing a pitch is the Piano roll's job
     let last = { row, step };
     track(ev => {
       const q = cellAt(ev);
@@ -330,9 +341,23 @@ function Rack(props: { z: number; docked?: boolean }) {
       { t: 'item', label: t('b.rk.gestPaste'), kbd: 'Ctrl+V', disabled: rackClip == null, act: () => editClipboard(c, 'v') },
     ]);
   };
+  let shiftPreview: ReturnType<typeof rowPreview> | undefined;
+  let shiftTimer: ReturnType<typeof setTimeout>;
+  const clearShift = () => { clearTimeout(shiftTimer); shiftPreview?.remove(); shiftPreview = undefined; };
+  onCleanup(clearShift);
   const moveChannelTo = (c: Channel, to: number) => {
     // `to` is a row of the shown rack; filtered, it lands next to the shown channel it now sits by
     const full = fullIndexFor(channels().map(x => x.id), chans().map(x => x.id), c.id, to);
+    clearShift();
+    const from = chans().findIndex(row => row.id === c.id);
+    const body = gridWrap.parentElement;
+    if (body && from >= 0 && Math.abs(from - to) === 1 && motionOK() &&
+        Math.min(from, to) * RACK_ROW >= scroll().y && (Math.max(from, to) + 1) * RACK_ROW <= scroll().y + size().h) {
+      shiftPreview = rowPreview([...body.querySelectorAll<HTMLElement>('.crow[data-ch]')], cv, body);
+      shiftPreview.move(from, from, 0, false);
+      shiftPreview.move(from, to, (to - from) * RACK_ROW, false);
+      shiftTimer = setTimeout(clearShift, 110);
+    }
     commit([chanOp(c, {}, full)], t('b.rk.gestMove'));
     say(t('b.rk.moved', { name: c.name, n: to + 1, of: chans().length }));
     const top = to * RACK_ROW, h = size().h;
@@ -346,6 +371,8 @@ function Rack(props: { z: number; docked?: boolean }) {
     if (to == null) { say(t(d < 0 ? 'b.rk.moveTop' : 'b.rk.moveBottom', { name: c.name })); return; }
     moveChannelTo(c, to);
   };
+  rackKeys.move = moveChannel;
+  onCleanup(() => { if (rackKeys.move === moveChannel) rackKeys.move = null; });
   const startChannelMove = (c: Channel, e: PointerEvent) => {
     if (e.button !== 0 || !e.isPrimary) return;
     e.preventDefault();
@@ -598,38 +625,28 @@ function ChanRow(props: { c: Channel; onMenu: (c: Channel, e: MouseEvent) => voi
       onPointerDown={e => { if (e.button === 0 && !e.shiftKey) selectChannel(c().id); }}
       onContextMenu={e => props.onMenu(c(), e)}>
       <span class="cstrip" style={{ color: c().color }} title={t('b.rk.dragChannel')} onPointerDown={e => props.onMove(c(), e)} />
-      {/* the channel's LED (FL): lit = it plays. Click = on / off, Ctrl+click or right-click = solo */}
-      <button class={['rkled', { on: audible() }]} aria-pressed={audible() ? 'true' : 'false'} aria-label={t('b.pe.ledLabel', { name: c().name })}
-        title={t('b.pe.ledTitle', { state: t(audible() ? 'b.pe.ledActive' : 'b.pe.ledMuted') })}
-        onPointerDown={e => {
-          e.stopPropagation(); e.preventDefault();
-          if (e.button === 2 || (e.button === 0 && (e.ctrlKey || e.metaKey))) toggleChanSolo(c()); else if (e.button === 0) toggleChanMute(c());
-        }}
-        // Enter / Space on the focused LED (a pointer press already acted on pointerdown)
-        onClick={e => { if (e.detail === 0) { if (e.ctrlKey || e.metaKey) toggleChanSolo(c()); else toggleChanMute(c()); } }}
-        onContextMenu={e => { e.preventDefault(); e.stopPropagation(); }}><span /></button>
+      <ChannelLed channel={c} />
       <MiniKnob key={'cp' + c().id} color="var(--pan)" t={() => ((autoDisplay(panT()) ?? c().pan) + 1) / 2} title={t('b.pe.panTitle', { v: panText(autoDisplay(panT()) ?? c().pan) })}
-        automated={() => isAutomated(panT())} overridden={() => isOverridden(panT())} onMenu={(x, y) => paramMenu(x, y, panT(), () => commit([panOp(0.5)], t('b.cw.panCh')), c().color)}
+        automated={() => isAutomated(panT())} overridden={() => isOverridden(panT())} locate={() => locateMatches(panT())} onMenu={(x, y) => paramMenu(x, y, panT(), () => commit([panOp(0.5)], t('b.cw.panCh')), c().color)}
         onStart={() => { pg = autoTweak(panT(), t('b.cw.panCh'), v => [panOp(v)]); }} onChange={v => { pg?.move(v); say(c().name + ' · pan ' + panText(v * 2 - 1)); }}
         onEnd={() => { pg?.end(); pg = null; }} onReset={() => commit([panOp(0.5)], t('b.cw.panCh'))}
         onWheel={v => autoWheel(panT(), 'cp' + c().id, t('b.cw.panCh'), v, vv => [panOp(vv)])} />
       <MiniKnob key={'cv' + c().id} t={() => autoDisplay(volT()) ?? c().vol} title={t('b.pe.volTitle', { v: volText(autoDisplay(volT()) ?? c().vol) })}
-        automated={() => isAutomated(volT())} overridden={() => isOverridden(volT())} onMenu={(x, y) => paramMenu(x, y, volT(), () => commit([volOp(VOL_UNITY)], t('b.cw.volCh')), c().color)}
+        automated={() => isAutomated(volT())} overridden={() => isOverridden(volT())} locate={() => locateMatches(volT())} onMenu={(x, y) => paramMenu(x, y, volT(), () => commit([volOp(VOL_UNITY)], t('b.cw.volCh')), c().color)}
         onStart={() => { vg = autoTweak(volT(), t('b.cw.volCh'), v => [volOp(v)]); }} onChange={v => { vg?.move(v); say(c().name + ' · ' + volText(v)); }}
         onEnd={() => { vg?.end(); vg = null; }} onReset={() => commit([volOp(VOL_UNITY)], t('b.cw.volCh'))}
         onWheel={v => autoWheel(volT(), 'cv' + c().id, t('b.cw.volCh'), v, vv => [volOp(vv)])} />
       <button class={['cins', { auto: c().insert == null }]} title={insTitle(c())}
         onPointerDown={insertBoxDown(() => chanInsertChoice(live()))} onClick={insClick}
         onWheel={e => wheelInsert(chanInsertChoice(c()), e)}>{insLabel(c())}</button>
-      <button class={['cname', { sel: sel() }]}
+      <button class={['cname', { sel: sel(), noicon: !prefs().rackIcons }]}
         title={t(c().kind === 'plugin' ? 'b.pe.cnameTitlePlugin' : 'b.pe.cnameTitle', { name: c().name, kind: chanKindLabel(c()) }) + (S.fxErrors[c().id] ? '\n' + t('c.fx.instNotLoaded', { e: S.fxErrors[c().id] }) : '')}
         onPointerDown={nameDown}>
-        <span class="cicon" style={{ color: c().color }}><InstIcon id={channelIcon(c(), (id: number) => S.project.sources.find(s => s.id === id))} size={11} /></span>
+        <Show when={prefs().rackIcons}><span class="cicon" style={{ color: c().color }}><ChannelIcon c={c()} size={11} deviceSize={15} /></span></Show>
         <span class="ell">{c().name}</span>
-        <Show when={c().kind === 'keys'}><span class="ckind">INST</span></Show>
-        <Show when={c().kind === 'musicbox'}><span class="ckind">MBOX</span></Show>
-        <Show when={c().kind === 'hybrid'}><span class="ckind">HYB</span></Show>
-        <Show when={c().kind === 'plugin'}><span class={['ckind', { err: !!S.fxErrors[c().id] }]}>{S.fxErrors[c().id] ? '! VST3' : 'VST3'}</span></Show>
+        {/* the icon and the tooltip already say what kind of channel this is: the name gets the room,
+            and only a plugin that failed to load is flagged */}
+        <Show when={S.fxErrors[c().id]}><span class="ckind err" aria-label={t('c.fx.instNotLoaded', { e: S.fxErrors[c().id] })}>!</span></Show>
       </button>
     </div>
   );

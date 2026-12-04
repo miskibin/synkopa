@@ -75,39 +75,104 @@ export const fineMul = (e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boole
 
 /** Full travel of a knob drag (px from one end to the other, before the fine factor). */
 export const KNOB_TRAVEL = 150;
+/** Largest locked move (px) taken as real in one pointermove; bigger ones are lock glitches. */
+const MAX_LOCKED_STEP = 80;
+
+/** Longest gap (ms) from releasing a knob to pressing it again that still makes a double click. */
+const KNOB_DBL_MS = 320;
+/** The knob last clicked without turning it (its `knobDrag` key), and when it was released. */
+let lastKnobClick: { key: string; t: number } | null = null;
+/**
+ * Is this left press on the knob `key` the second click of a double click (it then resets the
+ * knob instead of dragging)? Only a press the pointer did not move during counts as the first:
+ * two quick nudges (or a sideways drag and a press) stay two presses. The drag's pointer lock keeps the pointer still, so a
+ * position check (`dblCheck`) cannot tell a nudge from a click; `knobDrag` records the clicks.
+ */
+export function knobDblPress(key: string): boolean {
+  const dbl = !!lastKnobClick && lastKnobClick.key === key && performance.now() - lastKnobClick.t < KNOB_DBL_MS;
+  lastKnobClick = null;
+  return dbl;
+}
+/** Test hook: forget the last knob click. */
+export function resetKnobClick() { lastKnobClick = null; }
+
+/** Where a locked drag puts the pointer back (client px), or null to leave it where it pressed. */
+export type DragLand = () => { x: number; y: number } | null;
+/** Puts the system pointer at a client position (the desktop app; a browser cannot). Set by `main.tsx`. */
+let warp: ((x: number, y: number) => void) | null = null;
+export function setPointerWarp(fn: ((x: number, y: number) => void) | null) { warp = fn; }
+/** Pointer lock is used for drags here (off where the webview's lock misbehaves). */
+let lockOk = true;
+export function setPointerLock(on: boolean) { lockOk = on; }
 
 /**
- * A knob's drag, as in FL Studio: vertical only (up raises), relative to where the knob was,
- * Ctrl or Shift for fine steps. The pointer is hidden and held where it pressed (pointer lock),
- * so a long drag never stops at the screen's edge and the pointer is back on the knob after
- * the release; where the lock is refused, the pointer moves as usual. `move(dy)` gets each
- * frame's travel in px (positive = up), already scaled for fine adjust.
+ * A drag with the pointer hidden and held where it pressed (pointer lock), as FL Studio's
+ * controls do it: a long or a fine (Ctrl / Shift) drag never runs the pointer away from the
+ * control or into the screen's edge. `move(dx, dy, ev)` gets each event's travel in px (right and
+ * down positive), already scaled for fine adjust. After the release the pointer is back where it
+ * pressed, or at `land()` for a control whose grip moved with the drag (a fader's cap, an EQ
+ * point) where the app can place the pointer. Where the lock is refused, the pointer moves as usual.
+ * `key`: the control's name for `knobDblPress`.
  */
-export function knobDrag(e: PointerEvent, el: Element, move: (dy: number) => void, end?: () => void) {
-  let ly = e.clientY, done = false;
+export function lockDrag(e: PointerEvent, el: Element, move: (dx: number, dy: number, ev: PointerEvent) => void, end?: () => void, opts: { key?: string; land?: DragLand; cursor?: string } = {}) {
+  let lx = e.clientX, ly = e.clientY, done = false, travel = 0, everLocked = false;
+  const sx = e.clientX, sy = e.clientY, key = opts.key;
   const doc = el.ownerDocument;
   const release = () => { if (doc.pointerLockElement === el) doc.exitPointerLock(); };
   const off = () => { doc.removeEventListener('pointerlockchange', onLock); doc.removeEventListener('pointerlockerror', off); };
+  // the pointer comes back where it pressed when the lock ends: only then can it be put on the grip
+  const landNow = () => {
+    const at = everLocked ? opts.land?.() : null;
+    if (at && warp && Math.hypot(at.x - sx, at.y - sy) > 2) warp(at.x, at.y);
+  };
   // the lock is granted asynchronously: one that lands after a quick click is let go at once
-  const onLock = () => { if (done) { release(); off(); } };
+  const onLock = () => {
+    if (!done) return;
+    if (doc.pointerLockElement === el) return release();
+    off(); landNow();
+  };
   doc.addEventListener('pointerlockchange', onLock);
   doc.addEventListener('pointerlockerror', off);
   try {
-    const p = (el as Element & { requestPointerLock?: () => Promise<void> | void }).requestPointerLock?.();
-    if (p && typeof p.then === 'function') p.then(() => { if (done) release(); }, off);
-    else if (!('requestPointerLock' in el)) off();
+    if (!lockOk) off();
+    else {
+      const p = (el as Element & { requestPointerLock?: () => Promise<void> | void }).requestPointerLock?.();
+      if (p && typeof p.then === 'function') p.then(() => { if (done) release(); }, off);
+      else if (!('requestPointerLock' in el)) off();
+    }
   } catch { off(); /* no lock: an ordinary drag */ }
+  let wasLocked = false;
   track(ev => {
-    // locked, the pointer stands still (clientY does not change) and reports only its movement.
-    // Asked per event: the lock is in place before its change event arrives
-    const dy = doc.pointerLockElement === el ? -ev.movementY : ly - ev.clientY;
-    ly = ev.clientY;
-    if (dy) move(dy * fineMul(ev));
+    // locked, the pointer stands still (clientX / clientY do not change) and reports only its
+    // movement. Asked per event: the lock is in place before its change event arrives
+    const locked = doc.pointerLockElement === el;
+    let dx = locked ? ev.movementX : ev.clientX - lx, dy = locked ? ev.movementY : ev.clientY - ly;
+    lx = ev.clientX; ly = ev.clientY;
+    // Chromium on Windows (WebView2) warps the cursor when the lock engages and reports that
+    // warp as the first locked move, and now and then a locked move spikes by hundreds of px:
+    // either one threw the control to its end on a tiny drag. Skip the move that enters the lock
+    // and any locked move no hand makes in one event.
+    if (locked && (!wasLocked || Math.abs(dx) > MAX_LOCKED_STEP || Math.abs(dy) > MAX_LOCKED_STEP)) dx = dy = 0;
+    wasLocked = locked; everLocked ||= locked;
+    // how far the hand moved, any direction (locked: the reported movement; else: from the press)
+    travel = locked ? travel + Math.hypot(ev.movementX, ev.movementY) : Math.max(travel, Math.hypot(ev.clientX - sx, ev.clientY - sy));
+    if (dx || dy) { const k = fineMul(ev); move(dx * k, dy * k, ev); }
   }, () => {
     done = true;
-    if (doc.pointerLockElement === el) { release(); off(); }
+    // a click (the pointer stayed put) may be the first of a double click (`knobDblPress`)
+    if (key != null && travel <= DBL_SLOP) lastKnobClick = { key, t: performance.now() };
+    if (doc.pointerLockElement === el) release();
     end?.();
-  }, 'ns-resize');
+  }, opts.cursor ?? 'ns-resize');
+}
+
+/**
+ * A knob's drag, as in FL Studio: vertical only (up raises), relative to where the knob was,
+ * Ctrl or Shift for fine steps, the pointer hidden and held where it pressed (`lockDrag`).
+ * `move(dy)` gets each event's travel in px (positive = up), already scaled for fine adjust.
+ */
+export function knobDrag(e: PointerEvent, el: Element, move: (dy: number) => void, end?: () => void, key?: string) {
+  lockDrag(e, el, (_dx, dy) => { if (dy) move(-dy); }, end, { key });
 }
 
 /** `track` with the moves coalesced to one per animation frame (high-rate mice and touchpads send

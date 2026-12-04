@@ -123,9 +123,8 @@
 //!
 //! # Platforms
 //!
-//! Windows is the target: module loading, COM apartment, editor windows.
-//! Linux loads `.vst3` bundles (`Contents/x86_64-linux/*.so`) and hosts them
-//! headless (no editor windows). macOS bundles are not loadable in this build.
+//! Windows and Linux support native editors. macOS loads native VST3 bundles
+//! with Core Foundation and uses the host parameter controls.
 
 mod editor;
 mod effect;
@@ -146,6 +145,12 @@ pub use scan::{
     add_bundled_dir, default_search_paths, run_scan_worker_if_requested, scan, scan_both, scan_instruments, search_folders, PluginInfo,
     SCAN_WORKER_BIN,
 };
+
+/// Path to fingerprint when caching a scan or an instantiation verdict.
+/// If a bundle is incomplete, watch its directory until it can be resolved.
+pub fn fingerprint_path(module: &std::path::Path) -> std::path::PathBuf {
+    module::resolve_binary(module).unwrap_or_else(|_| module.to_path_buf())
+}
 
 /// Test seams. Not part of the API; used by this crate's integration tests.
 #[doc(hidden)]

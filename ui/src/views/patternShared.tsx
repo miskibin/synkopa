@@ -13,13 +13,14 @@ import { commit } from '../state/edit';
 import { pickInsert, type InsertChoice } from '../ui/InsertPicker';
 import { toggleChannelWindow } from './ChannelWindow';
 import {
-  addBar, addHybrid, addKeys, addMusicBox, addPlugin, addSampler, addSamplerFiles, addSynth, audition, chanKindLabel, chanOp, channels, clonePattern, cloneChannel, curPat, deleteChannel,
+  addBar, addHybrid, addKeys, addMusicBox, addPlugin, addSynth, audition, chanKindLabel, chanOp, channels, clonePattern, cloneChannel, curPat, deleteChannel,
   deletePattern, type InstrumentPick, newPattern, nextEmptyPattern, openPattern, openRack, openRoll, putBurnLoop, putChannelLoop, putNotes, recolorPattern, removeBar, renamePattern, scrollPattern, replaceChannel, replaceWithFile, setChannel, setCurPattern, splitByChannel,
   rollMoved,
 } from '../state/pattern';
 import { arrVersion, insName, S } from '../state/store';
 import { openMenu, openRename, say, setU, U, type MenuItem, type PatWin } from '../state/ui';
-import { libGlyph, PICK_GLYPH, synthCategoryGlyph } from '../ui/menuIcons';
+import { APP_GLYPH, libGlyph, PICK_GLYPH, synthCategoryGlyph } from '../ui/menuIcons';
+import { pluginDevice } from '../ui/deviceIcons';
 import { theme } from '../ui/theme';
 import { midiExport, midiImport } from '../state/actions';
 
@@ -96,25 +97,34 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
   // Fill and Shift work inside the channel's loop cell when it has one (anything past the
   // loop would be stored but never play); without a loop the span is the whole pattern
   const span = channelStepsOf(pt, c.id);
+  const fills = [
+    { step: 2, label: t('b.pe.fill2') },
+    { step: 4, label: t('b.pe.fill4') },
+    { step: 8, label: t('b.pe.fill8') },
+  ];
   const edit = (notes: Note[], label: string) => commit([putNotes(pt, notes)], label);
   openMenu(x, y, [
-    { t: 'title', label: c.name + ' · ' + chanKindLabel(c) },
+    { t: 'title', label: c.name, detail: chanKindLabel(c), rename: {
+      label: t('b.pe.renameChannel'), act: () => openRename(x, y, c.name, v => setChannel(c, { name: v }, t('b.pe.chName'))),
+    } },
     { t: 'item', label: 'Piano roll', kbd: 'F7', act: () => openRoll(c.id) },
-    { t: 'sub', label: t('b.pe.replace'), items: instrumentItems(p => replaceChannel(c, p), f => void replaceWithFile(c, f)) },
+    { t: 'sub', label: t('b.pe.replace'), items: replacementItems(p => replaceChannel(c, p), f => void replaceWithFile(c, f)) },
     ...clipboardItems,
     { t: 'item', label: t('d.midi.mnImportCh'), title: t('d.midi.mnImportChTip'), act: () => void midiImport({ into: { pattern: pt.id, ch: c.id } }) },
     { t: 'sep' },
-    { t: 'item', label: t('b.pe.fill2'), act: () => edit(fillEvery(pt.notes, c.id, span, 2), t('b.pe.fill')) },
-    { t: 'item', label: t('b.pe.fill4'), act: () => edit(fillEvery(pt.notes, c.id, span, 4), t('b.pe.fill')) },
-    { t: 'item', label: t('b.pe.fill8'), act: () => edit(fillEvery(pt.notes, c.id, span, 8), t('b.pe.fill')) },
+    { t: 'chips', label: t('b.pe.fillEvery'), options: fills.map(({ step }) => String(step)), active: -1,
+      optionLabels: fills.map(({ label }) => label),
+      pick: i => edit(fillEvery(pt.notes, c.id, span, fills[i].step), t('b.pe.fill')) },
     { t: 'item', label: t('b.pe.shiftL'), kbd: 'Shift+Ctrl+←', act: () => edit(rotate(pt.notes, c.id, span, -1), t('b.pe.shiftSteps')) },
     { t: 'item', label: t('b.pe.shiftR'), kbd: 'Shift+Ctrl+→', act: () => edit(rotate(pt.notes, c.id, span, 1), t('b.pe.shiftSteps')) },
     { t: 'sub', label: t('b.rk.loop'), items: loopItems(pt, c) },
-    { t: 'item', label: t('b.rk.loopBurn'), title: t('b.rk.loopBurnTip'), disabled: !loopStepsOf(pt, c.id), act: () => { commit([putBurnLoop(pt, c.id)], t('b.rk.loopBurn')); say(t('b.rk.loopBurnSaid', { name: c.name })); } },
+    ...(loopStepsOf(pt, c.id) ? [{
+      t: 'item', label: t('b.rk.loopBurn'), title: t('b.rk.loopBurnTip'),
+      act: () => { commit([putBurnLoop(pt, c.id)], t('b.rk.loopBurn')); say(t('b.rk.loopBurnSaid', { name: c.name })); },
+    } as const] : []),
     { t: 'item', label: t('b.pe.clear'), disabled: !pt.notes.some(n => n.ch === c.id), act: () => edit(clearChannel(pt.notes, c.id), t('b.pe.clearCh')) },
     { t: 'sep' },
     { t: 'item', label: t('b.pe.preview'), kbd: t('b.pe.ctrlClick'), act: () => audition(c.id, undefined, 0.8, true) },
-    { t: 'item', label: t('b.pe.rename'), act: () => openRename(x, y, c.name, v => v.trim() && setChannel(c, { name: v.trim() }, t('b.pe.chName'))) },
     { t: 'sub', label: t('b.rk.groupMenu'), items: groupItems(c, x, y) },
     { t: 'swatches', current: c.color, pick: col => setChannel(c, { color: col }, t('b.pe.chColor')) },
     { t: 'item', label: t('b.pe.clone'), act: () => cloneChannel(c) },
@@ -161,11 +171,28 @@ function groupItems(c: Channel, x: number, y: number): MenuItem[] {
   ];
 }
 
-/**
- * The instruments a channel can play, as menu items: `pick` adds a channel or replaces one;
- * `file` does it with a library file, or with nothing given a file picked from disk.
- */
-function instrumentItems(pick: (p: InstrumentPick) => void, file: (f?: LibFile) => void): MenuItem[] {
+/** Presets and an initialized patch for each of the two editable synth engines. */
+function presetItems(kind: 'synth' | 'hybrid', pick: (p: InstrumentPick) => void): MenuItem[] {
+  const synth = S.catalog?.[kind];
+  if (!synth) return [];
+  const items: MenuItem[] = [];
+  for (const category of synth.categories) {
+    const presets = synth.presets.filter(p => p.category === category);
+    if (!presets.length) continue;
+    const glyph = synthCategoryGlyph(category);
+    items.push({ t: 'sub', label: tName(category), glyph, items: presets.map(p => ({
+      t: 'item', label: tName(p.name), glyph, act: () => pick({ kind, preset: p.name }),
+    })) });
+  }
+  items.push({
+    t: 'item', label: t(kind === 'synth' ? 'b.pe.menuSynthEmpty' : 'b.pe.menuHybridEmpty'),
+    device: { t: 'inst', kind }, act: () => pick({ kind, preset: null }),
+  });
+  return items;
+}
+
+/** Replace also needs the audio sources that can take over an existing channel. */
+function replacementItems(pick: (p: InstrumentPick) => void, file: (f?: LibFile) => void): MenuItem[] {
   // samplers first: the samples that ship with the program, the project's own audio, a file
   const items: MenuItem[] = [{ t: 'title', label: t('b.pe.menuStdLib') }];
   void loadStdLib();
@@ -176,29 +203,14 @@ function instrumentItems(pick: (p: InstrumentPick) => void, file: (f?: LibFile) 
     items.push({ t: 'sub', label: t('b.pe.menuSampler'), glyph: PICK_GLYPH.source, items: own.slice(0, 24).map(s => ({ t: 'item', label: s.name, glyph: PICK_GLYPH.source, kbd: s.dur.toFixed(1) + ' s', act: () => pick({ kind: 'sample', source: s.id }) }) as MenuItem) });
   }
   items.push({ t: 'item', label: t('b.pe.menuFile'), act: () => file() });
-  const syn = S.catalog?.synth;
-  if (syn) {
-    items.push({ t: 'sep' }, { t: 'title', label: t('b.pe.menuSynth') });
-    for (const g of syn.categories) {
-      const ps = syn.presets.filter(p => p.category === g);
-      const glyph = synthCategoryGlyph(g);
-      if (ps.length) items.push({ t: 'sub', label: tName(g), glyph, items: ps.map(p => ({ t: 'item', label: tName(p.name), glyph, act: () => pick({ kind: 'synth', preset: p.name }) }) as MenuItem) });
-    }
-    items.push({ t: 'item', label: t('b.pe.menuSynthEmpty'), glyph: PICK_GLYPH.emptySynth, act: () => pick({ kind: 'synth', preset: null }) });
-  }
-  const hyb = S.catalog?.hybrid;
-  if (hyb) {
-    // the Hybrid: recordings layered with the synth, by what the sound is for
-    items.push({ t: 'sep' }, { t: 'title', label: t('b.pe.menuHybrid') });
-    for (const g of hyb.categories) {
-      const ps = hyb.presets.filter(p => p.category === g);
-      if (ps.length) items.push({ t: 'sub', label: tName(g), glyph: PICK_GLYPH.keys, items: ps.map(p => ({ t: 'item', label: tName(p.name), glyph: PICK_GLYPH.keys, act: () => pick({ kind: 'hybrid', preset: p.name }) }) as MenuItem) });
-    }
-    items.push({ t: 'item', label: t('b.pe.menuHybridEmpty'), glyph: PICK_GLYPH.keys, act: () => pick({ kind: 'hybrid', preset: null }) });
-  }
-  items.push({ t: 'sep' }, { t: 'title', label: t('b.pe.menuSampled') }, { t: 'item', label: t('b.pe.menuKeys'), glyph: PICK_GLYPH.keys, act: () => pick({ kind: 'keys' }) });
-  items.push({ t: 'item', label: t('b.pe.menuMusicBox'), glyph: PICK_GLYPH.musicBox, act: () => pick({ kind: 'musicbox' }) });
-  items.push({ t: 'sep' }, { t: 'title', label: t('b.pe.menuPlugins') }, ...pluginItems(pick));
+  const synth = presetItems('synth', pick);
+  if (synth.length) items.push({ t: 'sep' }, { t: 'title', label: t('b.pe.menuSynth') }, ...synth);
+  const hybrid = presetItems('hybrid', pick);
+  if (hybrid.length) items.push({ t: 'sep' }, { t: 'title', label: t('b.pe.menuHybrid') }, ...hybrid);
+  items.push({ t: 'sep' }, { t: 'title', label: t('b.pe.menuSampled') }, { t: 'item', label: t('b.pe.menuKeys'), device: { t: 'inst', kind: 'keys' }, act: () => pick({ kind: 'keys' }) });
+  items.push({ t: 'item', label: t('b.pe.menuMusicBox'), device: { t: 'inst', kind: 'musicbox' }, act: () => pick({ kind: 'musicbox' }) });
+  ensurePluginScan();
+  items.push({ t: 'sep' }, { t: 'title', label: t('b.pe.menuPlugins') }, ...pluginItems(pick, true));
   return items;
 }
 
@@ -206,21 +218,21 @@ function instrumentItems(pick: (p: InstrumentPick) => void, file: (f?: LibFile) 
 const FLAT_PLUGINS = 12;
 
 /** The scanned VST3 instruments (FL's generators), and a rescan for new ones. */
-function pluginItems(pick: (p: InstrumentPick) => void): MenuItem[] {
+function pluginItems(pick: (p: InstrumentPick) => void, groupByVendor: boolean): MenuItem[] {
   const r = pluginScan();
-  if (!r) { ensurePluginScan(); return [{ t: 'item', label: t('b.pe.menuPluginsScanning'), disabled: true, act: () => {} }]; }
+  if (!r) return [{ t: 'item', label: t('b.pe.menuPluginsScanning'), disabled: true, act: () => {} }];
   const list = r.instruments ?? [];
   const item = (p: (typeof list)[number]): MenuItem => ({
-    t: 'item', label: p.name, glyph: PICK_GLYPH.plugin, title: [p.vendor, p.category, p.path].filter(Boolean).join(' · '),
+    t: 'item', label: p.name, device: pluginDevice(p, true), title: [p.vendor, p.category, p.path].filter(Boolean).join(' · '),
     act: () => pick({ kind: 'plugin', plugin: p }),
   });
   const items: MenuItem[] = [];
   if (!list.length) items.push({ t: 'item', label: t('b.pe.menuPluginsNone'), title: t('b.pe.menuPluginsNoneTip'), disabled: true, act: () => {} });
-  else if (list.length <= FLAT_PLUGINS) items.push(...list.map(item));
+  else if (!groupByVendor || list.length <= FLAT_PLUGINS) items.push(...list.map(item));
   else {
     const vendors = new Map<string, typeof list>();
     for (const p of list) { const v = p.vendor || '—'; vendors.set(v, [...(vendors.get(v) ?? []), p]); }
-    for (const [v, ps] of [...vendors].sort((a, b) => a[0].localeCompare(b[0]))) items.push({ t: 'sub', label: v, glyph: PICK_GLYPH.plugin, items: ps.map(item) });
+    for (const [v, ps] of [...vendors].sort((a, b) => a[0].localeCompare(b[0]))) items.push({ t: 'sub', label: v, device: { t: 'plugin', instrument: true, name: v }, items: ps.map(item) });
   }
   items.push({ t: 'item', label: t('b.pe.menuRescan'), title: t('b.pe.menuRescanTip'), act: () => {
     say(t('b.pe.rescanning'));
@@ -237,15 +249,30 @@ export function addChannelMenu(x: number, y: number) {
     else if (p.kind === 'keys') addKeys();
     else if (p.kind === 'musicbox') addMusicBox();
     else if (p.kind === 'plugin') addPlugin(p.plugin);
-    else addSampler(p.source);
-    // FL: an instrument picked from the menu opens its window (a plugin its editor) to shape it
-    // right away. Samples dragged onto the rack in bulk do not: that would be a stack of windows.
+    // Open the instrument immediately so it can be played and edited.
     if (U.selCh != null && U.selCh !== before) toggleChannelWindow(U.selCh);
   };
-  // one sample picked from the menu (library or file dialog) opens like any instrument; several files do not
-  const items = instrumentItems(add, f => void addSamplerFiles(f ? [f] : null).then(n => { if (n === 1 && U.selCh != null) toggleChannelWindow(U.selCh); }));
-  const h = Math.min(window.innerHeight - 20, 80 + items.length * 26);
-  openMenu(x, Math.min(y, window.innerHeight - h - 8), items, h);
+  const stock: MenuItem[] = [];
+  const synth = presetItems('synth', add);
+  if (synth.length) stock.push({ t: 'sub', label: t('b.pe.menuSynth'), device: { t: 'inst', kind: 'synth' }, items: synth });
+  stock.push({ t: 'item', label: 'Synkopa Instruments', device: { t: 'inst', kind: 'keys' }, act: () => add({ kind: 'keys' }) });
+  const hybrid = presetItems('hybrid', add);
+  if (hybrid.length) stock.push({ t: 'sub', label: 'Hybrid', device: { t: 'inst', kind: 'hybrid' }, items: hybrid });
+  stock.push(
+    { t: 'item', label: t('b.pe.menuMusicBoxShort'), device: { t: 'inst', kind: 'musicbox' }, act: () => add({ kind: 'musicbox' }) },
+    { t: 'sep' },
+    { t: 'item', label: t('b.pe.menuBrowseSamples'), glyph: APP_GLYPH.open, act: () => setU({ pickOpen: true, browserTab: 'library' }) },
+    { t: 'sep' },
+    { t: 'sec', label: t('b.pe.menuPlugins') },
+  );
+  openMenu(x, y, [...stock, ...pluginItems(add, false)], 0);
+  const menu = U.menu;
+  if (!pluginScan()) {
+    // The rack starts scanning on mount. Keep this menu open and update it when that scan arrives.
+    void runPluginScan(false).then(() => {
+      if (menu && U.menu === menu) setU('menu', 'items', [...stock, ...pluginItems(add, false)]);
+    });
+  }
 }
 
 // ---------------------------------------------------------------- pattern menu

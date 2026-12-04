@@ -77,6 +77,7 @@
       <nav class="contents" aria-label="On this page">
         <a href="#routing">Give a sound its own fader</a>
         <a href="#levels">Balance the levels</a>
+        <a href="#track-eq">Shape a track with its EQ</a>
         <a href="#effects">Add an effect</a>
         <a href="#sends">Group sounds on a bus</a>
         <a href="#masking">Fix two sounds that clash</a>
@@ -95,19 +96,21 @@
           </ol>
           <p>To pick an existing insert instead, click the box and choose one. For an audio clip on the Playlist, right-click the clip and choose <strong>Mixer channel…</strong>, or right-click the track name and open <strong>Mixer channel</strong>.</p>
           <p>Many channels at once: <kbd>Shift</kbd>-click their names in the Channel Rack, select an insert in the Mixer, then press <kbd>Ctrl</kbd> + <kbd>L</kbd> to send them all there, or <kbd>Shift</kbd> + <kbd>Ctrl</kbd> + <kbd>L</kbd> to give each its own insert from that one on.</p>
-          <p>Building a beat of many channels? Turn on <strong>Route new channels to a free mixer insert</strong> (<strong>File → Settings… → General → Editing</strong>): every channel you add then lands on the first <em>free</em> insert — unused (nothing plays into it, no sidechain listens to it) and still pristine (its default name, no effects or automation on it, fader and knobs untouched) — renamed and coloured after the channel, or on a new insert after the last, in the same undo step as the channel itself. Off (the default), a new channel follows the Playlist track until you route it.</p>
+          <p>Building a beat of many channels? Turn on <strong>Route new channels to a free mixer insert</strong> (<strong>File → Settings… → General → Editing</strong>): every channel you add then lands on the first <em>free</em> insert — unused (nothing plays into it, no sidechain listens to it) and still pristine (its default name, no effects, EQ or automation on it, fader and knobs untouched) — renamed and coloured after the channel, or on a new insert after the last, in the same undo step as the channel itself. Off (the default), a new channel follows the Playlist track until you route it.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/mixer.webp"><img src="images/mixer.webp" width="1600" height="900" alt="Synkopa Mixer with the Master, selected insert, and effect rack." loading="lazy"></a>
-              <span class="shot-pin" style="--x: 5%; --y: 53%" aria-hidden="true">1</span>
-              <span class="shot-pin" style="--x: 35%; --y: 49%" aria-hidden="true">2</span>
-              <span class="shot-pin" style="--x: 82%; --y: 17.5%" aria-hidden="true">3</span>
+              <a class="shot" href="images/mixer.webp"><img src="images/mixer.webp" width="1600" height="900" alt="Synkopa Mixer in the Mix view: strips with their effects, EQ curves, lights, meters and faders, the selected insert's effects and track EQ on the right." loading="lazy"></a>
+              <span class="shot-pin" style="--x: 3.2%; --y: 60%" aria-hidden="true">1</span>
+              <span class="shot-pin" style="--x: 8.5%; --y: 60%" aria-hidden="true">2</span>
+              <span class="shot-pin" style="--x: 85%; --y: 26.5%" aria-hidden="true">3</span>
+              <span class="shot-pin" style="--x: 82%; --y: 85%" aria-hidden="true">4</span>
             </div>
             <figcaption>
               <ol>
                 <li>The Master fader and meter: the whole song.</li>
-                <li>The selected insert. Its fader sets the level of everything routed into it.</li>
+                <li>The selected insert. Its fader sets the level of everything routed into it; the green light above it turns it on or off.</li>
                 <li><strong>Add effect</strong> adds an effect to the selected insert.</li>
+                <li>The selected insert's own EQ and filter. The small curve on each strip shows its EQ (<strong>EQ on tracks</strong>, see <a href="#mixer-layout">what the strips show</a>).</li>
               </ol>
             </figcaption>
           </figure>
@@ -120,11 +123,40 @@
             <li>Switch to <strong>SONG</strong> and drag across the Playlist ruler over the busiest section, where the kick, bass and lead all play.<span class="result">That section loops.</span></li>
             <li>Pull every fader down a little, then bring up the kick and the bass until they sit well together.</li>
             <li>Raise the lead or vocal until you can follow it easily, then bring in the rest.</li>
-            <li>Watch the Master meter on the loudest hits.<span class="result">If <strong>CLIP</strong> lights red above it, the mix is too loud: lower the faders that feed it, not just the Master.</span> The dimmer fill of each meter is the average loudness (RMS); the bright top is the peak. A pad and a snare can peak equally while the pad's fill sits much higher.</li>
+            <li>Watch the Master meter on the loudest hits.<span class="result">If <strong>CLIP</strong> lights red above it, the mix is too loud: lower the faders that feed it, not just the Master.</span> Each strip's meter is its left and right channel side by side in one frame. The thin line near the top is 0 dB; the meter turns red above it. The numbers left of the Master's meter are its dB scale (0, 6, 12, 24 and 48 below 0 dB); point at any other strip to see the scale on its meter. The dimmer fill of each meter is the average loudness (RMS); the bright top is the peak. A pad and a snare can peak equally while the pad's fill sits much higher.</li>
             <li>Loop a quieter section and check the balance there too.</li>
           </ol>
-          <p>Double-click a fader to reset it to 0 dB; <kbd>Alt</kbd>-click a pan knob (or click it with the middle button) to center it. <strong>M</strong> mutes a strip and <strong>S</strong> solos it; <kbd>Ctrl</kbd>-click or right-click <strong>M</strong> also solos. When there are more strips than fit, the mouse wheel over the Mixer scrolls them sideways; over a fader or knob it changes that control instead. In the docked Mixer the <strong>Master</strong> strip stays pinned at the left while the others scroll; the maximized Mix view scrolls it with the rest.</p>
+          <p>Double-click a fader to reset it to 0 dB, or a pan knob to center it (<kbd>Alt</kbd>-click and a middle click do the same). Hold <kbd>Ctrl</kbd> or <kbd>Shift</kbd> while dragging a fader or knob for fine steps. The pointer hides while you drag and comes back on the control when you let go, so a long or a fine drag never runs off the control or into the edge of the screen. (On Linux the pointer stays visible and moves with the drag.) Click the light above each fader to toggle the strip. Green means on, and dim red means manually muted. Right-click, middle-click or <kbd>Ctrl</kbd>-click to solo a strip. Its light turns amber with a ring. Strips silenced by solo turn grey. When you solo a bus, its audible sources stay green. Click another dark light to add that strip to the solo. Right-click the last soloed strip to release solo. Other manual mutes stay in place. The Master light only controls mute. When there are more strips than fit, the mouse wheel over the Mixer scrolls them sideways; over a fader or knob it changes that control instead. In the docked Mixer the <strong>Master</strong> strip stays pinned at the left while the others scroll; the maximized Mix view scrolls it with the rest.</p>
           <p>If moving one fader also changes a sound you did not mean to touch, both sounds share that insert. Give one of them its own insert.</p>
+        </section>
+
+        <section>
+          <h2 id="track-eq">Shape a track with its EQ</h2>
+          <p>Every mixer insert has its own EQ and filter, so you can fix the tone of a track without adding an effect. It runs after the insert's effects and before its fader. It has three bands (a low shelf, a mid bell and a high shelf, each up to ±18 dB), a high-pass and a low-pass filter.</p>
+          <ol>
+            <li>Select the insert, then click the <strong>EQ</strong> header under its effect list, below <strong>Add effect</strong>.<span class="result">The EQ graph opens. If the header does not open, the Mixer is too short for the graph: maximize it (double-click its title bar) or drag a docked Mixer taller.</span></li>
+            <li>On the EQ graph, drag a band's point: <strong>L</strong> (low shelf), <strong>M</strong> (mid) or <strong>H</strong> (high shelf). Drag sideways to set its frequency, up or down to boost or cut it.<span class="result">The curve shows what the EQ does.</span></li>
+            <li>To clean up rumble, drag <strong>HP</strong> to the right until the low end you don't need is gone. To make a sound darker or further away, drag <strong>LP</strong> to the left. Drag a filter back to the edge of the graph to turn it off.</li>
+            <li>Choose how steep both filters are: <strong>12</strong>, <strong>24</strong> or <strong>48</strong> dB per octave. 48 cuts hardest.</li>
+          </ol>
+          <p>Hold <kbd>Ctrl</kbd> or <kbd>Shift</kbd> while dragging for fine moves; the pointer hides during the drag and comes back on the point. <kbd>Alt</kbd>-click a point to reset it, or right-click it to automate its gain or frequency. The arrow keys move the point that has focus. The green light beside <strong>EQ</strong> bypasses the whole section, so you can compare with and without it. <strong>Flat</strong> sets every band back to 0 dB and turns both filters off. A filter sweep automated on the Playlist (a low-pass closing into a drop, for example) moves smoothly. Every change is one undo step.</p>
+          <p>The EQ starts folded: its header shows the bypass light and a small curve. Click the header to open or fold the editor; Synkopa remembers the choice. A short docked Mixer keeps the effect list's room for the effects: the graph needs a Mixer about 440 px tall, or less when the insert has only a few effects. Below that the EQ is its header alone (its bypass light still works), and it leaves the list only when the effects and <strong>Add effect</strong> would no longer fit above it.</p>
+          <h3 id="mixer-layout">Strip width and what the strips show</h3>
+          <p>Right-click the Mixer's title bar, or right-click a strip and open <strong>Mixer layout</strong>. Pick a width under <strong>Track width</strong>:</p>
+          <ul>
+            <li><strong>Compact</strong> fits the most strips.</li>
+            <li><strong>Normal</strong> is the default.</li>
+            <li><strong>Wide</strong> has wider meters and keeps the light beside the pan and width knobs.</li>
+          </ul>
+          <p>Under <strong>Show</strong>, switch parts of the strips on or off. What you switch off gives its room to the faders and meters:</p>
+          <ul>
+            <li><strong>Effects on tracks</strong>: each strip lists its effects above its knobs. Switch it off to keep effects only in the list beside the strips; the faders and meters then use the full height of the Mixer.</li>
+            <li><strong>EQ on tracks</strong> (off by default): a strip's EQ as a small display above its knobs: a flat line until the EQ changes the sound, then its curve (dashed while it is bypassed). Click it to select the insert. Wide strips also get a knob for <strong>LO</strong>, <strong>MID</strong>, <strong>HI</strong>, <strong>HP</strong> and <strong>LP</strong>. Compact strips have no room for it.</li>
+            <li><strong>Pan and stereo values</strong>: the numbers under the two knobs. The hint bar shows the value while you turn a knob either way.</li>
+            <li><strong>Volume in dB</strong>: the fader's level under each strip.</li>
+            <li><strong>Cables in docked Mixer</strong>: the lane of cables under the docked strips (the maximized Mixer always shows it), with each strip's cable dot. Sends still work from a strip's right-click menu while it is off.</li>
+          </ul>
+          <p>The width and these switches are saved on this computer, not in the project. A strip shows less in a shorter Mixer, so the fader always keeps a usable length. At its shortest, a docked Mixer is names, meters and faders only. As you make it taller it adds, in this order: the light with a small pan knob, the fader's dB readout, full pan and width knobs with their values, the EQ display, the effect rows, and (on Wide strips) the EQ knobs. Mute, solo and stereo width therefore need a Mixer about 200 px tall or more (width about 275 px, or less on Wide strips). With the routing cables shown, the lane under the strips asks for about 90 px more at every step; switching them off hands that room straight back.</p>
         </section>
 
         <section>
@@ -132,13 +164,37 @@
           <p>Effects change a sound: EQ shapes its tone, a compressor evens its level, reverb gives it space. Each insert runs its effects from top to bottom. Not sure which effect you need? <a href="plugins.html">Pick one by what you hear</a>.</p>
           <ol>
             <li>Select the insert, for example the vocal.</li>
-            <li>Press <kbd>Shift</kbd> + <kbd>F9</kbd>, or click <strong>Add effect</strong> under the insert's effect list.<span class="result">The effect picker opens. Type to search, or pick a category.</span></li>
+            <li>Press <kbd>Shift</kbd> + <kbd>F9</kbd>, or click <strong>Add effect</strong> under the insert's effect list.<span class="result">The effect picker opens with the cursor in its search field. See <a href="#find-effect">Find an effect fast</a> below.</span></li>
             <li>Choose <strong>Reverb</strong>.<span class="result">Its window opens, already set to its first preset.</span></li>
             <li>Play a phrase and listen to the end of it.<span class="result">You hear the reverb tail after the last word.</span></li>
             <li>Click the dot on the effect's row in the Mixer to bypass it, then click again to turn it back on. Compare the two.</li>
           </ol>
           <p>To try other settings, step through presets with <strong>‹</strong> and <strong>›</strong> at the top right of the effect window, or click the preset name for the full list.</p>
           <p class="why">Order matters. With an EQ before a reverb, the reverb receives the already-shaped sound. With the EQ after it, the EQ shapes the voice and its tail together. Drag an effect up or down to change the order.</p>
+          <h3 id="find-effect">Find an effect fast</h3>
+          <figure class="annotated-shot">
+            <div class="shot-frame">
+              <a class="shot" href="images/fx-picker.webp"><img src="images/fx-picker.webp" width="880" height="560" alt="The effect picker on the Vocal insert: Suggested shows Pitch Correct, Delay, De-esser and more with why each is there, All effects lists every effect by name in category columns, and the right column lists Pitch Correct's presets." loading="lazy"></a>
+              <span class="shot-pin" style="--x: 9%; --y: 25%" aria-hidden="true">1</span>
+              <span class="shot-pin" style="--x: 9%; --y: 63%" aria-hidden="true">2</span>
+              <span class="shot-pin" style="--x: 86%; --y: 25%" aria-hidden="true">3</span>
+            </div>
+            <figcaption>
+              <ol>
+                <li><strong>Suggested</strong>: what this insert most likely needs next, and why.</li>
+                <li><strong>All effects</strong>, by name in category columns; your plugins follow below.</li>
+                <li>The presets of the highlighted effect.</li>
+              </ol>
+            </figcaption>
+          </figure>
+          <ul>
+            <li><strong>Suggested</strong> reads what the insert carries from its name and from the channels and clips that play into it, for example <em>vocals</em> or <em>drums</em>. It starts from what engineers commonly use on that sound and learns what you add: an effect you keep putting on drums moves up on every drum insert (<em>used 5× on drums</em>), recent habits count more than old ones, and effects already on the insert are left out. Press <kbd>Enter</kbd> to add the first suggestion, or <kbd>Alt</kbd> + <kbd>1</kbd>…<kbd>6</kbd> for any of them.</li>
+            <li><strong>Right-click</strong> any effect or plugin, or press <kbd>Alt</kbd> + <kbd>P</kbd> on the highlighted one, to pin it to Suggested on every insert. Do it again to unpin it.</li>
+            <li><strong>Type to search</strong> effects, your plugins and presets in one list. Type the name of a plugin you know from elsewhere and Synkopa's counterpart comes up: <em>gross beat</em> finds Warp, <em>melodyne</em> finds Pitch Correct, <em>rc-20</em> finds Patina, <em>ott</em> finds Multiband. Plugins you own come first: <em>fabfilter</em> lists your FabFilter plugins, then the Synkopa effects that do the same job.</li>
+            <li>Search forgives typos and spelling by ear: <em>grosbit</em> finds Warp and <em>kompresr</em> finds the Compressor, always after any exact matches.</li>
+            <li>A preset is found by its name: <em>snare no bleed</em> lists <strong>Gate › Snare — no bleed</strong>, and <kbd>Enter</kbd> adds the Gate with that preset. To pick from any effect's presets, press <kbd>Shift</kbd> + <kbd>Enter</kbd> on it, or <kbd>→</kbd> when it is in the rightmost column, then <kbd>↑</kbd> / <kbd>↓</kbd> and <kbd>Enter</kbd>.</li>
+            <li>Drag any row onto a mixer strip to add it there.</li>
+          </ul>
           <h3>Blend, move and reuse effects</h3>
           <ul>
             <li>Each effect row has a <strong>Mix</strong> control that blends the effect with the unprocessed sound (<dfn>dry/wet</dfn>: dry is the original, wet is the effect). Effects with their own Mix knob, such as Reverb, are easier to set there.</li>
@@ -155,11 +211,13 @@
             <li>Click <strong>+</strong> after the last strip in the Mixer to add an insert.</li>
             <li>Double-click its name and call it <strong>Drum Bus</strong>.</li>
             <li>Right-click the kick's strip and choose <strong>Send to → Drum Bus</strong>. Do the same for the snare and the hats.</li>
-            <li>Maximize the Mixer: double-click its title bar, or choose <strong>View → Maximize mixer</strong>.<span class="result">A lane of cables under the strips shows every send.</span></li>
-            <li>Under each drum strip, beside the cable dot, click <strong>M</strong> to turn off its direct output to the Master. (This is not the mute button above the fader.)<span class="result">The drums now reach the Master only through the bus.</span></li>
-            <li>Pull the Drum Bus fader down.<span class="result">All the drums get quieter together. If one stays loud, its <strong>M</strong> is still on.</span></li>
+            <li>Look under the strips: a lane of cables shows every send — docked as well as maximized (for more room, maximize the Mixer: double-click its title bar, or choose <strong>View → Maximize mixer</strong>). The maximized Mixer always shows it; docked, if there is none, switch <strong>Cables in docked Mixer</strong> on: the <strong>Cables</strong> chip in the Mixer's title bar, or right-click the title bar → <strong>Show</strong>.<span class="result">A lane of cables under the strips shows every send.</span></li>
+            <li>Click a drum strip to select it: a cable from it to the <strong>Master</strong> shows its direct output (only the selected insert's, so the lane stays readable). It looks like every other cable, with a <strong>Master</strong> tag: click or right-click it → <strong>Disconnect from the Master</strong>, or right-click its cable to the bus → <strong>Only here (not to the Master)</strong>. Do the same for each drum.<span class="result">The drums now reach the Master only through the bus.</span></li>
+            <li>Pull the Drum Bus fader down.<span class="result">All the drums get quieter together. If one stays loud, select it: its cable to the Master is still there.</span></li>
           </ol>
-          <p>Right-click a cable for <strong>Only here (not to the Master)</strong>, which does the same as turning off <strong>M</strong>, or for <strong>Remove send</strong>. Drag a cable up or down to change how much is sent. Synkopa refuses a send that would loop back on itself.</p>
+          <p>Right-click a cable for <strong>Only here (not to the Master)</strong>, which does the same as disconnecting its cable to the Master, or for <strong>Remove send</strong>. Drag a cable up or down to change how much is sent. Synkopa refuses a send that would loop back on itself.</p>
+          <p>The cables show while the Mixer is docked as well, in a shallower lane: hover a cable to read the route, and select an insert to see level chips on its cables (drag or wheel them as in the maximized Mixer). Docked, the lane asks for room first: it appears once the Mixer is tall enough that the strips keep their knobs, and hands that room back below that height. The <strong>Cables</strong> chip in the Mixer's title bar — the same switch as the Show menu's <strong>Cables in docked Mixer</strong> and <strong>File → Settings… → General</strong> — hides the docked cables when you would rather have the strips' room back; the routing dots go with them. The maximized Mixer always shows its cables. One click brings them back.</p>
+          <p>You can disconnect any insert from the Master, even one that sends nowhere else. It is then unrouted and heard nowhere, as in FL Studio: its routing dot turns red, and the insert's header reads <strong>→ nowhere</strong>. This is useful for a kick that only drives a sidechain compressor. Drag its dot onto the Master strip (or right-click the strip → <strong>Master</strong>) to route it back.</p>
           <h3>Share one reverb between several sounds</h3>
           <p>Put a single reverb on its own insert and send several sounds to it. They sound like they are in the same room, and one fader sets the amount of reverb for all of them.</p>
           <ol>
@@ -220,6 +278,7 @@
             <li>Adjust <strong>Release</strong> so the bass comes back up before the next kick.</li>
           </ol>
           <p>If the meter does not move, check that the kick plays in that section. In the Compressor window, the sidechain box (<strong>Own input</strong> or a source name) shows what it listens to; click it to pick the kick insert yourself. The <a href="dynamics.html#compressor">Compressor</a> section explains Thresh, Attack and Release.</p>
+          <p>Every sidechain is drawn as its own cable under the strips: dashed, with an <strong>SC</strong> tag, in the docked Mixer as well as the maximized one. Hover it to see which insert ducks under which sound and which effect listens; click it to open that effect; right-click it for <strong>Remove sidechain</strong>. A send pulled to 0% is not a sidechain, and is not drawn as one: it is still a send, and you can raise it again.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
               <a class="shot" href="images/mixer-sidechain-menu.webp"><img src="images/mixer-sidechain-menu.webp" width="610" height="315" alt="Kick insert menu with Sidechain to open and the 808 insert in the destination list." loading="lazy"></a>

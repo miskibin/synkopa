@@ -78,6 +78,7 @@
         <a href="#import">Put audio on the Playlist</a>
         <a href="#trim-split">Shorten, cut and fade a clip</a>
         <a href="#stretch">Fit a loop to the tempo</a>
+        <a href="#clip-sampler">Play a clip from the Channel Rack</a>
         <a href="#warp-markers">Warp markers</a>
         <a href="#chop">Chop a sample into playable hits</a>
       </nav>
@@ -91,6 +92,7 @@
             <li>Click the ruler at the start of the clip and press <kbd>Space</kbd>.<span class="result">The clip plays with the rest of the song.</span></li>
           </ol>
           <p>Every clip has a menu: right-click its name, or click the small icon at its top left. To follow the pictures below, choose <strong>File → Open demo project</strong> and find the first clip on the <strong>Dark Vox</strong> track.</p>
+          <p>Click the pencil next to the sample name in an audio clip's menu to rename the sample. All clips that use that sample show the new name.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
               <a class="shot" href="images/audio-edit-before.webp"><img src="images/audio-edit-before.webp" width="1350" height="468" alt="Dark Vox and adjacent audio tracks on the Playlist." loading="lazy"></a>
@@ -118,12 +120,30 @@
           <p>Drag the middle of a clip to move it.</p>
 
           <h3>Cut a clip in two</h3>
+          <p>For a quick cut, right-click the clip's name bar. Under <strong>Split</strong>, choose <strong>Here</strong> to cut at the position you clicked or <strong>At playhead</strong> to cut at the playhead inside the clip.</p>
           <ol>
-            <li>Choose the <strong>Slice</strong> tool in the Playlist toolbar.</li>
+            <li>Choose the <strong>Slice</strong> tool in the Playlist toolbar (the scissors), or press <kbd>C</kbd>.</li>
             <li>Click inside the clip where you want the cut, for example at bar 3.<span class="result">Two clips, one on each side of the cut.</span></li>
             <li>Switch back to the <strong>Draw</strong> tool.</li>
           </ol>
           <p>Drag up or down with the Slice tool to cut every track the line crosses at the same point. Hold <kbd>Alt</kbd> to cut off the grid.</p>
+          <p>Cuts do not click. Wherever a clip starts or stops in the middle of its recording, after a cut or a trim, Synkopa fades it in or out over 4 ms while it plays. Two halves left side by side play exactly as the clip did before the cut, and a clip that starts at the very start of its file keeps its sharp attack. The 4 ms fade is not drawn on the clip and does not change its own fades: a longer fade you drag yourself replaces it.</p>
+
+          <h3 id="slip">Slide the audio inside a clip</h3>
+          <p>A trimmed clip plays only part of its file. The <strong>Slip</strong> tool changes which part, without moving the clip: its start and end stay where they are on the timeline and the audio slides underneath. Use it to bring a late snare onto the beat, to choose a different word of a vocal take for the same gap, or to fix a loop that was cut a little early.</p>
+          <ol>
+            <li>Choose the <strong>Slip</strong> tool in the Playlist toolbar (the left-right arrow), or press <kbd>S</kbd>.</li>
+            <li>Drag sideways on the clip.<span class="result">The waveform moves inside the clip as you drag; the clip's edges do not. The status line shows how far the audio has moved and where in the file the clip now starts.</span></li>
+            <li>Switch back to the <strong>Draw</strong> tool (<kbd>P</kbd>).</li>
+          </ol>
+          <ul>
+            <li><strong>Grid:</strong> the distance you slip snaps to the Playlist's <strong>Snap</strong> setting. Hold <kbd>Alt</kbd> to slip freely.</li>
+            <li><strong>Limits:</strong> the audio stops when the file's start reaches the clip's start, or its end reaches the clip's end, so a slip never leaves silence inside the clip. The status line says <em>at its start</em> or <em>at its end</em>. A clip that already shows its whole file has nothing to slip: trim an edge first.</li>
+            <li><strong>Several clips:</strong> select them first (<kbd>Ctrl</kbd> + drag a box, also with the Slip tool), then drag one. All of them slip by the same amount, each within its own file.</li>
+            <li><strong>Cancel and undo:</strong> <kbd>Esc</kbd> during the drag puts the audio back. A finished slip is one step for <kbd>Ctrl</kbd> + <kbd>Z</kbd>.</li>
+            <li><strong>Stretched and pinned clips:</strong> a stretched clip slips the same way, and its warp pins and pitch edits move with the audio. Fades stay at the clip's edges.</li>
+            <li><strong>Other clips:</strong> a pattern clip that shows only part of its pattern slips too. Automation clips do not: move their points instead.</li>
+          </ul>
 
           <h3>Fade in or out</h3>
           <p>A <dfn>fade</dfn> raises or lowers the volume gradually at the start or end of a clip.</p>
@@ -189,20 +209,20 @@
             <li><strong>Keep pitch</strong> changes only the speed. Use it for vocals and melodic loops.</li>
             <li><strong>Resample</strong> changes speed and pitch together, like a record played faster or slower.</li>
           </ul>
-          <p>If you know the length you want, pick it under <strong>Fit to</strong> (1 or 2 beats, or 1 to 8 bars) instead of dragging. <strong>Reverse</strong> plays the audio backward.</p>
+          <p>If you know the length you want, open the <strong>Length</strong> menu and pick 1 or 2 beats, or 1, 2, 3, 4 or 8 bars, instead of dragging. Each choice shows how long it lasts at the project tempo; a length that needs more than a 4× stretch is greyed out. <strong>Reverse</strong> plays the audio backward.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/audio-edit-sample-editor.webp"><img src="images/audio-edit-sample-editor.webp" width="930" height="743" alt="Sample editor with waveform, Reverse, stretch method and Fit to." loading="lazy"></a>
-              <span class="shot-pin" style="--x: 49.3%; --y: 22%" aria-hidden="true">1</span>
-              <span class="shot-pin" style="--x: 8.5%; --y: 67%" aria-hidden="true">2</span>
-              <span class="shot-pin" style="--x: 38.5%; --y: 75%" aria-hidden="true">3</span>
-              <span class="shot-pin" style="--x: 6.8%; --y: 42%" aria-hidden="true">4</span>
+              <a class="shot" href="images/audio-edit-sample-editor.webp"><img src="images/audio-edit-sample-editor.webp" width="837" height="716" alt="Sample editor of an audio clip with its waveform, Reverse, the stretch method and the Length menu." loading="lazy"></a>
+              <span class="shot-pin" style="--x: 50%; --y: 19.2%" aria-hidden="true">1</span>
+              <span class="shot-pin" style="--x: 14.2%; --y: 63.2%" aria-hidden="true">2</span>
+              <span class="shot-pin" style="--x: 17.2%; --y: 77%" aria-hidden="true">3</span>
+              <span class="shot-pin" style="--x: 6.9%; --y: 40.2%" aria-hidden="true">4</span>
             </div>
             <figcaption>
               <ol>
                 <li>Drag the markers to choose the part that plays.</li>
                 <li><strong>Keep pitch</strong> or <strong>Resample</strong>.</li>
-                <li><strong>Fit to</strong> stretches the part to an exact number of beats or bars.</li>
+                <li><strong>Length</strong> stretches the part to an exact number of beats or bars.</li>
                 <li><strong>Reverse</strong> plays the audio backward.</li>
               </ol>
             </figcaption>
@@ -214,11 +234,25 @@
           <ol>
             <li>Set the clip to <strong>Keep pitch</strong> (warp markers do not work with <strong>Resample</strong>).</li>
             <li>Right-click the clip and choose <strong>Pin markers at transients</strong>, or right-click where a hit sounds and choose <strong>Add warp marker here</strong>.<span class="result">A small triangle at the top of the clip and a thin line mark each pinned moment. Pinning does not move the audio.</span></li>
-            <li>Drag a triangle left or right until its line sits on the beat. The status bar shows where it lands.</li>
+            <li>Drag a triangle to snap the hit to the Playlist grid. Hold <kbd>Alt</kbd> or set <strong>Snap: off</strong> to place it by ear. The status bar shows where it lands.</li>
+            <li>To align several hits, right-click the clip's name bar, choose <strong>Quantize audio to grid</strong> and select a note value. For example, 1/16 always uses sixteenth notes at any zoom. Only markers in the playable part participate. With no markers, Synkopa detects prominent transients there first and uses gentler stretch limits to preserve attacks and sustained notes. When hits compete for a grid line, the closest has priority. Hits that cannot safely move stay in place. Undo restores the previous markers in one step.</li>
             <li>Double-click a triangle to remove it, or choose <strong>Clear warp markers</strong> to remove them all.</li>
           </ol>
+          <p>Listen to <a href="audio/warp-belting.mp3">belting</a> and <a href="audio/warp-vocal-fry.mp3">vocal fry</a> before and after quantizing to 1/16 at 100 BPM. Each MP3 plays the original phrase first, then repeats it with the timing correction. Excerpts adapted from <a href="https://doi.org/10.5281/zenodo.1193957">VocalSet</a> by Julia Wilkins, Prem Seetharaman, Alison Wahl and Bryan Pardo, licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
           <p>A marker cannot be dragged past its neighbours, and the audio between two markers can be at most four times faster or slower. <strong>Pin markers at transients</strong> is not available on a reversed clip. Markers stay with the audio when you change the tempo, trim or split the clip. Each drag is one undo step.</p>
+          <p>While a marker's new position is being rendered, the clip keeps playing its previous version, so it never sounds slower or lower for a moment. When the new render is ready it fades in over 30 ms, so you can adjust markers during playback without clicks.</p>
           <p>For rhythmic speed effects such as a tape stop, add the <a href="creative-effects.html#warp">Warp</a> effect to the clip's insert after fitting it.</p>
+        </section>
+
+        <section>
+          <h2 id="clip-sampler">Play a clip from the Channel Rack</h2>
+          <p>Turn the part of a recording you trimmed on the Playlist into an instrument you can play from the keyboard or the Piano roll, for example one guitar chord or a vocal word.</p>
+          <p>A clip's window is the same window as a Sampler's: the same title bar (the light mutes the clip) and the same page with <strong>Quick</strong>, the waveform with <strong>Reverse</strong>, <strong>Polarity</strong> and, for a stereo file, <strong>Swap left and right</strong>, and <strong>Length</strong> (<strong>As recorded</strong>, or beats and bars). Polarity and the swap apply to every clip of the sample, like Reverse. A Sampler adds what needs notes: how a held key plays the sound, and the <strong>Shape</strong>, <strong>Slice</strong> and <strong>Functions</strong> tabs. To get those for a clip, click <strong>Play from notes</strong> beside the file name: it does the same as <strong>Add as sampler channel</strong> below and shows the new sampler in the window.</p>
+          <ol>
+            <li>Trim the clip to the part you want.</li>
+            <li>Drag the clip onto the Channel Rack and release it there, or open the clip's menu and choose <strong>Add as sampler channel</strong>.<span class="result">A new sampler channel named after the sample with <em>(clip)</em> plays exactly what the clip plays. The clip itself stays where it was.</span></li>
+          </ol>
+          <p>The sampler plays the clip's part of the file, reversed or normalized like the clip, from the clip's root key. A clip stretched with <strong>Resample</strong> becomes the same pitch change in the sampler, and you can still widen the region in the sampler. A clip stretched with <strong>Keep pitch</strong>, transposed, warped or pitch-edited is rendered into a new audio file of the project first, so the sampler sounds like the clip. The channel's volume and pan start at the clip's gain and pan; a clip gain above the channel fader's +6&nbsp;dB is rendered into a new file too. One <kbd>Ctrl</kbd> + <kbd>Z</kbd> removes the channel (and the rendered file from the project).</p>
         </section>
 
         <section>
@@ -227,13 +261,13 @@
           <ol>
             <li>Open the audio clip's menu and choose <strong>Add as sampler channel</strong>.<span class="result">A new channel with the sample appears in the Channel Rack.</span></li>
             <li>Click the channel's name in the Channel Rack to open its settings, then select <strong>Slice</strong>.</li>
-            <li>Choose <strong>Transients</strong> to cut at every hit, or <strong>Equal</strong> to cut into equal parts. A <dfn>transient</dfn> is the sharp start of a sound, such as a drum hit.</li>
+            <li>Choose <strong>Hits</strong> to cut at every hit, <strong>Beats</strong> to cut at every beat of the song's tempo, or <strong>Equal</strong> to cut into equal parts. <strong>Hits</strong> listens for a <dfn>transient</dfn> — the sharp start of a sound, such as a drum hit — and the <strong>fewer…more</strong> slider sets how quiet a hit may be and still get one.</li>
             <li>Click a slice to hear it.<span class="result">The slice plays from the sampler.</span></li>
             <li>Fix the cuts: drag a marker to move it, double-click to add or remove one.</li>
             <li>Click <strong>Dump to pattern</strong>.<span class="result">The current pattern gets one note per slice, in the original timing, so it plays the sample back as it was.</span></li>
             <li>Open the pattern in the Piano roll and move the notes to make a new rhythm.</li>
           </ol>
-          <p>The root note plays slice 1; each key above it plays the next slice.</p>
+          <p>The root note plays slice 1; each key above it plays the next slice. Slices always cover the whole file, not the region a trimmed clip gave the sampler.</p>
           <p class="why">Don't confuse the two slice features: the Playlist's <strong>Slice</strong> tool cuts a clip on the timeline, while the Sampler's <strong>Slice</strong> mode turns one file into many playable keys.</p>
           <p>Next: <a href="audio-analysis.html">find the tempo, chords or stems of a recording</a>, <a href="arrangement.html">arrange the song</a> or <a href="export.html">export it</a>.</p>
         </section>

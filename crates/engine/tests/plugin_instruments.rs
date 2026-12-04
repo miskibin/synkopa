@@ -3,7 +3,7 @@
 //! channels come and go, sample-accurate notes from patterns, live keys and auditions, the
 //! render's own offline instance, saved state, and a plugin that does not load.
 
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
 use wave_engine::midi::MidiMsg;
@@ -18,12 +18,16 @@ struct Toy {
     level: f32,
     on: Vec<(i32, f32)>,
     events: Arc<Mutex<Vec<InstMsg>>>,
+    editor_key: Arc<AtomicBool>,
+    /// What the host set through `set_plugin_param` (parameter 0 is `level`).
+    params: Arc<Mutex<Vec<(u32, f32)>>>,
 }
 
 impl Instrument for Toy {
     fn prepare(&mut self, _: f32, _: usize) {}
     fn process(&mut self, events: &[InstEvent], l: &mut [f32], r: &mut [f32], _: &ProcessCtx) {
         let mut next = 0;
+        let editor_level = if self.editor_key.load(Relaxed) { self.level } else { 0.0 };
         for i in 0..l.len() {
             while next < events.len() && events[next].offset as usize == i {
                 let e = events[next];
@@ -35,9 +39,15 @@ impl Instrument for Toy {
                 }
                 next += 1;
             }
-            let v: f32 = self.on.iter().map(|n| n.1 * self.level).sum();
+            let v = editor_level + self.on.iter().map(|n| n.1 * self.level).sum::<f32>();
             l[i] = v;
             r[i] = v;
+        }
+    }
+    fn set_plugin_param(&mut self, param_id: u32, normalized: f32) {
+        self.params.lock().unwrap().push((param_id, normalized));
+        if param_id == 0 {
+            self.level = normalized;
         }
     }
 }
@@ -50,6 +60,8 @@ struct Factory {
     /// What `state` reports for a live channel (as if its editor had changed it).
     state: Mutex<Option<String>>,
     events: Arc<Mutex<Vec<InstMsg>>>,
+    editor_key: Arc<AtomicBool>,
+    params: Arc<Mutex<Vec<(u32, f32)>>>,
 }
 
 impl PluginFactory for Factory {
@@ -62,13 +74,23 @@ impl PluginFactory for Factory {
         }
         let level = p.state.as_deref().and_then(|s| s.strip_prefix("level=")).and_then(|v| v.parse().ok()).unwrap_or(1.0);
         if live { &self.live } else { &self.offline }.fetch_add(1, Relaxed);
-        Ok(Box::new(Toy { level, on: vec![], events: Arc::clone(&self.events) }))
+        Ok(Box::new(Toy {
+            level,
+            on: vec![],
+            events: Arc::clone(&self.events),
+            editor_key: Arc::clone(&self.editor_key),
+            params: Arc::clone(&self.params),
+        }))
     }
     fn release(&self, id: Id) {
         self.released.lock().unwrap().push(id);
     }
     fn state(&self, _: Id) -> Option<String> {
         self.state.lock().unwrap().clone()
+    }
+    /// The toy lists parameters 0 (level) and 1.
+    fn has_plugin_param(&self, _: Id, param_id: u32) -> bool {
+        param_id <= 1
     }
 }
 
@@ -104,6 +126,8 @@ fn song(state: Option<&str>, notes: &[(f32, f32, u8)], beats: f64) -> (Project, 
     let cid = p.alloc_id();
     p.clips = vec![Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: cid,
         track: 0,
         start: 0.0,
@@ -232,6 +256,25 @@ fn live_keys_auditions_and_the_wheel_reach_the_live_instance() {
 }
 
 #[test]
+fn the_plugin_editors_keyboard_sounds_before_any_host_note() {
+    let (mut p, id) = song(None, &[], 4.0);
+    let insert = p.inserts[1].id;
+    let fader = 0.5;
+    p.inserts[1].vol = fader;
+    p.channels.iter_mut().find(|c| c.id == id).unwrap().insert = Some(insert);
+    let f = Arc::new(Factory::default());
+    let e = Engine::new(p, f.clone());
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    assert!(first_sound(&run(&mut rt, BLOCK * 2)).is_none());
+    // The editor plays a note inside the plugin without sending a note to the host.
+    f.editor_key.store(true, Relaxed);
+    let out = run(&mut rt, BLOCK * 4);
+    let last = *out.last().unwrap();
+    assert!((last - fader_gain(fader)).abs() < 1e-5, "the editor reaches the channel's assigned mixer insert: {last}");
+    assert!(f.events.lock().unwrap().is_empty());
+}
+
+#[test]
 fn instances_follow_the_channel_and_its_plugin_not_its_name_or_state() {
     let (p, id) = song(None, &[], 4.0);
     let f = Arc::new(Factory::default());
@@ -319,4 +362,209 @@ fn a_stop_and_replay_ends_every_sounding_note() {
     let ev = f.events.lock().unwrap().clone();
     assert!(ev.iter().any(|m| matches!(m, InstMsg::NoteOff { key: 60, .. })), "the jump ended the held note: {ev:?}");
     assert!(first_sound(&run(&mut rt, BLOCK * 4)).is_none(), "nothing plays from beat 8");
+}
+
+// ---- automation and MIDI learn of the instrument's parameters (`AutoTarget::PluginInst`) ----
+
+/// An automation of parameter `param_id` of channel `chan`'s plugin from `from` to `to` over
+/// `beats`, played by a clip on track 0 from the song start.
+fn automate(p: &mut Project, chan: Id, param_id: u32, from: f32, to: f32, beats: f64) -> (Id, Id) {
+    let aid = p.alloc_id();
+    p.automations.push(Automation {
+        id: aid,
+        name: "Level".into(),
+        color: "#e0a44a".into(),
+        target: AutoTarget::PluginInst { chan_id: chan, param_id },
+        points: vec![AutoPoint::at(0.0, from), AutoPoint::at(beats, to)],
+    });
+    let cid = p.alloc_id();
+    let mut clip = p.clips[0].clone();
+    clip.id = cid;
+    clip.kind = ClipKind::Auto;
+    clip.source = aid;
+    clip.len = beats;
+    p.clips.push(clip);
+    (aid, cid)
+}
+
+#[test]
+fn the_target_round_trips_as_plugin_inst_and_older_targets_still_load() {
+    let t = AutoTarget::PluginInst { chan_id: 12, param_id: 7 };
+    let v = serde_json::to_value(&t).unwrap();
+    assert_eq!(v, serde_json::json!({"kind": "pluginInst", "chanId": 12, "paramId": 7}));
+    assert_eq!(serde_json::from_value::<AutoTarget>(v).unwrap(), t);
+    let old: AutoTarget = serde_json::from_value(serde_json::json!({"kind": "plugin", "fxId": 3, "paramId": 1})).unwrap();
+    assert_eq!(old, AutoTarget::Plugin { fx_id: 3, param_id: 1 });
+}
+
+#[test]
+fn an_export_plays_the_envelope_into_the_instruments_parameter() {
+    // one held note over 4 beats; the envelope ramps the toy's level 0 -> 1 under it
+    let (mut p, id) = song(None, &[(0.0, 16.0, 60)], 4.0);
+    automate(&mut p, id, 0, 0.0, 1.0, 4.0);
+    let beat = (60.0 / p.bpm * f64::from(SR)).round() as usize;
+    let f = Arc::new(Factory::default());
+    let e = Engine::new(p.clone(), f.clone());
+    let x = e.render(0.0, 4.0, 0.0, SR).unwrap();
+    let l: Vec<f32> = x.chunks(2).map(|s| s[0]).collect();
+    assert_eq!(f.offline.load(Relaxed), 1, "the export's own instance played it");
+    for k in 1..4 {
+        let want = k as f32 / 4.0;
+        let got = l[k * beat];
+        assert!((got - want).abs() < 0.02, "beat {k}: level {got}, the envelope says {want}");
+    }
+    assert!(l[100] < 0.02, "it starts where the envelope does: {}", l[100]);
+    // without the clip the level is the state's (1), all the way
+    let mut q = p.clone();
+    q.clips.retain(|c| c.kind != ClipKind::Auto);
+    let x = Engine::new(q, Arc::new(Factory::default())).render(0.0, 4.0, 0.0, SR).unwrap();
+    assert!((x[2 * beat * 2] - 1.0).abs() < 1e-5);
+}
+
+#[test]
+fn the_envelope_reaches_the_live_instance_while_playing() {
+    let (mut p, id) = song(None, &[(0.0, 16.0, 60)], 4.0);
+    automate(&mut p, id, 1, 0.25, 0.25, 4.0);
+    let f = Arc::new(Factory::default());
+    let e = Engine::new(p, f.clone());
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    run(&mut rt, BLOCK * 4);
+    assert!(f.params.lock().unwrap().is_empty(), "stopped: the envelope writes nothing");
+    e.play(0.0);
+    run(&mut rt, BLOCK * 8);
+    let sent = f.params.lock().unwrap().clone();
+    assert!(!sent.is_empty() && sent.iter().all(|&(q, v)| q == 1 && (v - 0.25).abs() < 1e-6), "{sent:?}");
+}
+
+#[test]
+fn an_automation_of_a_parameter_the_plugin_does_not_list_is_refused() {
+    let (p, id) = song(None, &[], 4.0);
+    let e = Engine::new(p, Arc::new(Factory::default()));
+    let _rt = e.create_rt(SR as f32, BLOCK);
+    let a = |chan_id, param_id| Op::PutAutomation {
+        automation: Automation {
+            id: 9000,
+            name: "x".into(),
+            color: "#e0a44a".into(),
+            target: AutoTarget::PluginInst { chan_id, param_id },
+            points: vec![AutoPoint::at(0.0, 0.5)],
+        },
+    };
+    let err = e.apply(&[a(id, 5)], false, None).unwrap_err().to_string();
+    assert!(err.starts_with(errors::ERR_INVALID_TARGET), "{err}");
+    let err = e.apply(&[a(424242, 0)], false, None).unwrap_err().to_string();
+    assert!(err.starts_with(errors::ERR_INVALID_TARGET), "not a plugin channel: {err}");
+    e.apply(&[a(id, 0)], false, None).unwrap();
+}
+
+#[test]
+fn a_lane_on_a_parameter_the_plugin_does_not_list_now_can_still_be_edited() {
+    // saved where the plugin listed parameter 5; here it does not (missing or failed to load)
+    let (mut p, id) = song(None, &[], 4.0);
+    let (aid, _) = automate(&mut p, id, 5, 0.0, 1.0, 4.0);
+    let e = Engine::new(p, Arc::new(Factory::default()));
+    let _rt = e.create_rt(SR as f32, BLOCK);
+    let mut a = e.project().automations.iter().find(|a| a.id == aid).unwrap().clone();
+    a.points.push(AutoPoint::at(2.0, 0.3));
+    a.name = "Renamed".into();
+    e.apply(&[Op::PutAutomation { automation: a.clone() }], false, None).unwrap();
+    assert_eq!(e.project().automations.iter().find(|x| x.id == aid).unwrap().points.len(), 3);
+    // aiming the lane at another unlisted parameter is still refused
+    a.target = AutoTarget::PluginInst { chan_id: id, param_id: 6 };
+    let err = e.apply(&[Op::PutAutomation { automation: a }], false, None).unwrap_err().to_string();
+    assert!(err.starts_with(errors::ERR_INVALID_TARGET), "{err}");
+}
+
+#[test]
+fn removing_the_channel_or_replacing_its_plugin_drops_its_automations_and_bindings() {
+    let (mut p, id) = song(None, &[(0.0, 16.0, 60)], 4.0);
+    let (aid, clip) = automate(&mut p, id, 0, 0.0, 1.0, 4.0);
+    // a channel volume automation stays: it does not name a plugin parameter
+    let vol = p.alloc_id();
+    p.automations.push(Automation {
+        id: vol,
+        name: "Vol".into(),
+        color: "#e0a44a".into(),
+        target: AutoTarget::ChanVol { id },
+        points: vec![AutoPoint::at(0.0, 0.5)],
+    });
+    p.cc_maps.push(MidiMap {
+        id: 77,
+        cc: 20,
+        target: AutoTarget::PluginInst { chan_id: id, param_id: 1 },
+        min: 0.0,
+        max: 1.0,
+        enabled: true,
+        curve: CcCurve::Linear,
+        time_ms: 0,
+    });
+    let e = Engine::new(p, Arc::new(Factory::default()));
+    let gone = |e: &Engine| {
+        let p = e.project();
+        !p.automations.iter().any(|a| a.id == aid) && !p.clips.iter().any(|c| c.id == clip) && p.cc_maps.is_empty()
+    };
+    // a new state (or a moved file) of the same plugin keeps them
+    let mut c = e.project().channel(id).unwrap().clone();
+    if let ChannelSrc::Plugin { plugin } = &mut c.src {
+        plugin.state = Some("level=0.3".into());
+        plugin.path = "D:\\Moved\\Toy.vst3".into();
+    }
+    e.apply(&[Op::PutChannel { channel: c.clone(), index: None }], false, None).unwrap();
+    assert!(!gone(&e), "the same plugin class keeps its automation");
+    // another plugin in the channel: its parameter ids mean something else
+    if let ChannelSrc::Plugin { plugin } = &mut c.src {
+        plugin.cid = "0022".into();
+    }
+    e.apply(&[Op::PutChannel { channel: c, index: None }], false, None).unwrap();
+    assert!(gone(&e), "replaced plugin: automation, its clip and the binding are gone");
+    assert!(e.project().automations.iter().any(|a| a.id == vol), "the channel's own volume automation stays");
+    assert!(e.undo());
+    assert!(!gone(&e), "undo brings them back");
+    // removing the channel takes them too
+    e.apply(&[Op::RemoveChannel { id }], false, None).unwrap();
+    assert!(gone(&e));
+    assert!(e.undo());
+    assert!(!gone(&e));
+}
+
+#[test]
+fn a_learned_controller_drives_the_instruments_parameter_with_pickup() {
+    let (p, id) = song(None, &[], 4.0);
+    let f = Arc::new(Factory::default());
+    let e = Engine::new(p, f.clone());
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    let target = AutoTarget::PluginInst { chan_id: id, param_id: 1 };
+    e.apply(
+        &[Op::SetCcMaps {
+            maps: vec![MidiMap { id: 1, cc: 20, target, min: 0.0, max: 1.0, enabled: true, curve: CcCurve::Linear, time_ms: 0 }],
+        }],
+        false,
+        None,
+    )
+    .unwrap();
+    e.midi_configure(None, true);
+    e.cc_learn_arm(20, 0.5, None);
+    let cc = |v: u8| e.midi_event(MidiMsg::Controller { ch: 0, cc: 20, value: v });
+    cc(40); // below the parameter's 0.5: no pickup yet
+    run(&mut rt, BLOCK * 4);
+    assert!(f.params.lock().unwrap().is_empty(), "no write before the knob crosses the value");
+    cc(100); // crosses 0.5: picks up and glides to 100/127
+    run(&mut rt, BLOCK * 80);
+    let last = f.params.lock().unwrap().last().copied();
+    let (q, v) = last.expect("the glide reached the instrument");
+    assert_eq!(q, 1);
+    assert!((v - 100.0 / 127.0).abs() < 0.01, "landed at {v}");
+    let n = f.params.lock().unwrap().len();
+    run(&mut rt, BLOCK * 20);
+    assert_eq!(f.params.lock().unwrap().len(), n, "a held value is not resent every block");
+    // a hand on the generic slider (its handle id is the channel's) lets the controller go
+    e.plugin_param_manual(id, 1, 0.2);
+    run(&mut rt, BLOCK * 4);
+    let n = f.params.lock().unwrap().len();
+    cc(101);
+    run(&mut rt, BLOCK * 20);
+    assert_eq!(f.params.lock().unwrap().len(), n, "no crossing of the manual value, no write");
+    cc(10);
+    run(&mut rt, BLOCK * 20);
+    assert!(f.params.lock().unwrap().len() > n, "pickup at the manual value");
 }

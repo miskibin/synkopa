@@ -12,7 +12,7 @@ import { tempoClipChanges } from '../lib/tempoFollow';
 // taken before reads stale data afterwards). `M` never shares an object with the store.
 import { $PROXY, createMemo, createRoot, snapshot, untrack } from 'solid-js';
 import type { Catalog, Clip, Fx, Id, Insert, MidiMap, Note, Op, Pattern, Project, StateDto, TransportDto } from '../api/types';
-import { MAX_CC_MAPS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, TOTAL_BEATS } from '../api/types';
+import { CC_CURVES, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, TOTAL_BEATS } from '../api/types';
 import { applyCompOp, compExtent } from '../lib/comp';
 import { batch, createSignal, createStore } from '../lib/reactive';
 import { audibleInserts, forgetInsert } from '../lib/routing';
@@ -45,6 +45,9 @@ export interface EngineState {
   fxErrors: Record<string, string>;
   /** Automation ids a manual tweak overrode while playing (knobs show the override; re-enable or stop clears). */
   overriddenAutos: Id[];
+  /** The app-level global MIDI links (they survive projects; `global-midi-maps.json`).
+   * Not part of the project: no undo, no revision, loaded at boot and replaced on set. */
+  globalMaps: MidiMap[];
 }
 
 const emptyProject = (): Project => ({ version: 2, bpm: 128, tracks: [], inserts: [], patterns: [], sources: [], clips: [], loop: null, nextId: 1 });
@@ -52,7 +55,7 @@ const emptyProject = (): Project => ({ version: 2, bpm: 128, tracks: [], inserts
 export const [S, setS] = createStore<EngineState>({
   ready: false, project: emptyProject(), revision: 0, canUndo: false, canRedo: false, undoLabel: null, redoLabel: null,
   transport: { playing: false, rec: false, monitor: false, metro: false, countIn: true, startBeat: 0, recAudio: true, recNotes: true, recQuantize: 0, recAutomation: true, recAutoLatch: false },
-  path: null, dirty: false, catalog: null, audition: {}, stretching: {}, missing: {}, fxErrors: {}, overriddenAutos: [],
+  path: null, dirty: false, catalog: null, audition: {}, stretching: {}, missing: {}, fxErrors: {}, overriddenAutos: [], globalMaps: [],
 });
 
 /** The project as plain objects, equal to `S.project` (see the header). Read only: never mutate it. */
@@ -92,20 +95,37 @@ const MIXER_ONLY = new Set<Op['op']>(['putFx', 'removeFx', 'moveFx', 'putInsert'
  *  range is read directly by the views that show it (a loop drag must not redraw every clip). */
 const NOT_ARRANGEMENT = new Set<Op['op']>([...MIXER_ONLY, 'setLoop', 'putMarker', 'removeMarker', 'setTempoPoints', 'setSigPoints', 'setCcMaps']);
 
+type ChangedClip = { index: number; before: Clip; after: Clip };
+
+/** A small engine update can reuse the same damage rectangles as a local clip edit. Adding,
+ * removing or reordering clips (z-order), or editing comp lanes, needs the full redraw path. */
+function clipChanges(before: Clip[], after: Clip[]): ChangedClip[] | undefined {
+  if (before.length !== after.length) return;
+  const changes: ChangedClip[] = [];
+  for (let i = 0; i < before.length; i++) {
+    const a = before[i], b = after[i];
+    if (a.id !== b.id) return;
+    if (same(a, b)) continue;
+    if (a.kind === 'comp' || b.kind === 'comp' || changes.length === 16) return;
+    changes.push({ index: i, before: a, after: b });
+  }
+  return changes;
+}
+
 /**
  * Told about every arrangement change before it is applied: the local ops (with the project as it
  * is before them, plain), or `null` when the whole project was replaced from the engine. The
  * playlist uses it to repaint only the clips an edit touched instead of the whole view.
  */
-export type ArrangementListener = (ops: readonly Op[] | null, before: Project) => void;
+export type ArrangementListener = (ops: readonly Op[] | null, before: Project, changedClips?: readonly ChangedClip[]) => void;
 const arrListeners = new Set<ArrangementListener>();
 export function onArrangementChange(f: ArrangementListener): () => void {
   arrListeners.add(f);
   return () => { arrListeners.delete(f); };
 }
-const tellArrangement = (ops: readonly Op[] | null) => {
+const tellArrangement = (ops: readonly Op[] | null, changedClips?: readonly ChangedClip[]) => {
   if (!arrListeners.size) return;
-  for (const f of arrListeners) f(ops, M);
+  for (const f of arrListeners) f(ops, M, changedClips);
 };
 
 // ---- plain copies ----
@@ -303,7 +323,8 @@ export function replaceState(dto: StateDto) {
   const changed: string[] = [];
   for (const k of new Set([...Object.keys(old), ...Object.keys(next)])) if (old[k] !== next[k] && !same(old[k], next[k])) changed.push(k);
   const arrangement = changed.some(k => !NOT_ARRANGEMENT_KEYS.has(k));
-  if (arrangement) tellArrangement(null);
+  const changedClips = changed.length === 1 && changed[0] === 'clips' ? clipChanges(M.clips, dto.project.clips) : undefined;
+  if (arrangement) tellArrangement(null, changedClips);
   // a relink (or its undo) gives a source other audio under the same id: its waveform is redrawn
   const was = new Map(M.sources.map(s => [s.id, s.path]));
   for (const s of dto.project.sources) { const p = was.get(s.id); if (p != null && p !== s.path) dropSourcePeaks(s.id); }
@@ -314,7 +335,15 @@ export function replaceState(dto: StateDto) {
   for (const k of Object.keys(old)) if (!changed.includes(k)) kept[k] = old[k];
   M = kept as unknown as Project;
   batch(() => {
-    if (changed.length) setS(d => { const p = d.project as unknown as Obj; for (const k of changed) mergeInto(p, k, old[k], next[k]); });
+    if (changedClips) {
+      // The scan above already proved every other clip equal and at the same index.
+      setS(d => {
+        const clips = d.project.clips as unknown as Obj;
+        for (const c of changedClips) mergeInto(clips, c.index, c.before, c.after);
+      });
+    } else if (changed.length) {
+      setS(d => { const p = d.project as unknown as Obj; for (const k of changed) mergeInto(p, k, old[k], next[k]); });
+    }
     mChanged(); // nothing cached while the store was half merged
     if (changed.length) bumpProject(arrangement, changed.includes('patterns') || changed.includes('channels'));
     setMeta(dto);
@@ -462,15 +491,21 @@ function applyInPlace(p: Project, op: Op, raw: Project = p) {
     case 'setCcMaps': {
       // a refused binding (over the cap, a reserved CC) is left to the engine's reply; the
       // rest mirrors the op applier: non-finite endpoints read as the default full range,
-      // clamp + swap, one map per CC (last wins), omit when empty
+      // each end clamped with an inverted pair kept (min > max is the manager's swap — a
+      // local copy that un-inverts would flip the row back and poison a queued edit), one
+      // map per CC (last wins), omit when empty
       if (op.maps.length > MAX_CC_MAPS) return;
       const out: MidiMap[] = [];
       for (const m of op.maps) {
         if (!Number.isInteger(m.cc) || m.cc < 0 || m.cc > 127 || RESERVED_CCS.includes(m.cc)) return;
-        let a = Number.isFinite(m.min) ? m.min : 0;
-        let b = Number.isFinite(m.max) ? m.max : 1;
-        if (a > b) [a, b] = [b, a];
-        const norm: MidiMap = { ...clone(m), min: Math.min(Math.max(a, 0), 1), max: Math.min(Math.max(b, 0), 1) };
+        const a = Number.isFinite(m.min) ? m.min : 0;
+        const b = Number.isFinite(m.max) ? m.max : 1;
+        // what the engine refuses (the whole op), the optimistic copy does not take either
+        if (m.timeMs !== undefined && (!Number.isInteger(m.timeMs) || m.timeMs < 0)) return;
+        if (m.curve !== undefined && !CC_CURVES.includes(m.curve)) return;
+        const timeMs = Math.min(m.timeMs ?? 0, MAX_CC_SMOOTH_MS);
+        // the defaults ride along: the optimistic copy matches what the engine replies
+        const norm: MidiMap = { ...clone(m), curve: m.curve ?? 'linear', min: Math.min(Math.max(a, 0), 1), max: Math.min(Math.max(b, 0), 1), timeMs };
         const at = out.findIndex(x => x.cc === m.cc);
         if (at >= 0) out[at] = norm; else out.push(norm);
       }

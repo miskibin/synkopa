@@ -9,6 +9,10 @@ on:
 
 permissions:
   contents: write
+  # SignPath reads the unsigned build from this run's artifacts
+  actions: read
+  # the release thanks read the issues closed since the previous release (scripts/release-thanks.mjs)
+  issues: read
 
 jobs:
   build:
@@ -33,16 +37,22 @@ jobs:
             features: ""
             bundles: deb,rpm,appimage
           # Apple Silicon, macOS 13.4+ (ONNX Runtime's prebuilt library needs it). Ad-hoc signed, not
-          # notarized: the first start needs System Settings → Privacy & Security → Open Anyway. No VST3
-          # hosting on macOS yet (the VST3 host and plugin windows are Windows/Linux only).
+          # notarized: the first start needs System Settings → Privacy & Security → Open Anyway.
           - os: macos-latest
             features: ""
             bundles: app,dmg
     runs-on: ${{ matrix.os }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.4"
+      # Windows builds are Authenticode-signed through SignPath once the repository variable
+      # SIGNPATH_RELEASE_SIGNING is "true" (docs/code-signing.md); until then they are published unsigned.
+      SIGNPATH: ${{ startsWith(matrix.os, 'windows') && vars.SIGNPATH_RELEASE_SIGNING == 'true' }}
     steps:
       - uses: actions/checkout@v4
+      - name: App version
+        id: version
+        shell: bash
+        run: echo "version=$(node -p "require('./app/tauri.conf.json').version")" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Linux libraries
@@ -63,7 +73,6 @@ jobs:
       - name: Synkopa Keys piano (bundled into the installer)
         run: node scripts/fetch-keys.mjs
       - name: Synkopa Demo Synth (VST3 instrument bundled into the installer)
-        if: runner.os != 'macOS'
         run: node scripts/build-demo-synth.mjs
       - name: ONNX Runtime (Linux; loaded at run time, bundled into the packages)
         if: runner.os == 'Linux'
@@ -80,13 +89,36 @@ jobs:
           [ "$newest" = "GLIBC_2.35" ] || { echo "::error::wave-app needs $need, newer than Ubuntu 22.04's glibc 2.35"; exit 1; }
       # The release notes are the CHANGELOG.md section of this version (fails when it is missing). They
       # become the release body and the "notes" the in-app updater shows; see docs/releasing.md.
+      # The app shows only what is above the rule; the install tips under it stay on the release page.
       - name: Release notes from CHANGELOG.md
         id: notes
         shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          node scripts/changelog-section.mjs > release-notes.md
-          { echo 'notes<<NOTES_EOF'; cat release-notes.md; echo 'NOTES_EOF'; } >> "$GITHUB_OUTPUT"
+          node scripts/changelog-section.mjs > release-body.md
+          # a "Thanks" section below the changelog: who committed since the previous release and who reported
+          # the issues it closed. Optional: a failed lookup only leaves the section out (see docs/releasing.md).
+          thanks=$(node scripts/release-thanks.mjs) || thanks=""
+          if [ -n "$thanks" ]; then printf '\n%s\n' "$thanks" >> release-body.md; fi
+          cat >> release-body.md <<'TIPS_EOF'
+
+          ---
+          Synkopa (formerly WAVE): a fast, FL-Studio-style DAW. Website and audio examples: https://miskibin.github.io/synkopa/
+          **Which file to download:** the Windows `-setup.exe`, the macOS `.dmg` or a Linux `.AppImage` / `.deb` / `.rpm`. Files starting with `updater-`, the `.app.tar.gz`, the `.sig` files and `latest.json` are what installed copies download when they update themselves; you do not need them.
+          * The Windows installer is built **with ASIO** (Settings → Audio → ASIO) and includes the Synkopa Keys piano.
+          * Windows: there is no `.msi` any more. If you installed it from an `.msi`, uninstall it and install `Synkopa_…_x64-setup.exe` once; updates then arrive by themselves.
+          * Linux: `.AppImage` (any distribution), `.deb` (Ubuntu, Debian, Mint) or `.rpm` (Fedora, openSUSE).
+          * macOS (Apple Silicon, 13.4 or newer): the `.dmg`. It is not notarized yet: the first time, open it, then System Settings → Privacy & Security → Open Anyway. VST3 plugins need an Apple Silicon or Universal build.
+          * The interface is English by default; Polish is in Settings.
+          * The `synkopa` command line works after the first start (open a new terminal): `synkopa status`, `synkopa context` (the old `wave` name still works), see docs/cli.md.
+          * VST3 effects: Add effect → VST3… (the first scan may take a while).
+          * [Code signing policy](https://github.com/miskibin/synkopa/blob/main/CODE_SIGNING_POLICY.md)
+          TIPS_EOF
+          { echo 'body<<BODY_EOF'; cat release-body.md; echo 'BODY_EOF'; } >> "$GITHUB_OUTPUT"
       - uses: tauri-apps/tauri-action@v0
+        if: env.SIGNPATH != 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # signs the installers for the in-app updater (the public half is plugins.updater.pubkey in tauri.conf.json)
@@ -100,22 +132,29 @@ jobs:
           updaterJsonPreferNsis: true
           tagName: v__VERSION__
           releaseName: "Synkopa v__VERSION__"
-          # the notes end at the rule: the app shows only what is above it
-          releaseBody: |
-            ${{ steps.notes.outputs.notes }}
-
-            ---
-            Synkopa (formerly WAVE): a fast, FL-Studio-style DAW. Website and audio examples: https://miskibin.github.io/synkopa/
-            **Which file to download:** the Windows `-setup.exe`, the macOS `.dmg` or a Linux `.AppImage` / `.deb` / `.rpm`. Files starting with `updater-`, the `.app.tar.gz`, the `.sig` files and `latest.json` are what installed copies download when they update themselves; you do not need them.
-            * The Windows installer is built **with ASIO** (Settings → Audio → ASIO) and includes the Synkopa Keys piano.
-            * Windows: there is no `.msi` any more. If you installed it from an `.msi`, uninstall it and install `Synkopa_…_x64-setup.exe` once; updates then arrive by themselves.
-            * Linux: `.AppImage` (any distribution), `.deb` (Ubuntu, Debian, Mint) or `.rpm` (Fedora, openSUSE).
-            * macOS (Apple Silicon, 13.4 or newer): the `.dmg`. It is not notarized yet: the first time, open it, then System Settings → Privacy & Security → Open Anyway. VST3 plugins are not hosted on macOS yet.
-            * The interface is English by default; Polish is in Settings.
-            * The `synkopa` command line works after the first start (open a new terminal): `synkopa status`, `synkopa context` (the old `wave` name still works), see docs/cli.md.
-            * VST3 effects: Add effect → VST3… (the first scan may take a while).
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
+
+      # Windows with SignPath (docs/code-signing.md): the app and then the installer are signed,
+      # each waiting for an approver in SignPath, then signed for the updater and published.
+      - name: "Windows: build and sign through SignPath"
+        id: signed
+        if: env.SIGNPATH == 'true'
+        uses: ./.github/actions/windows-signed-build
+        with:
+          version: ${{ steps.version.outputs.version }}
+          features: ${{ matrix.features }}
+          signing-policy: release-signing
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          updater-key: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          updater-key-password: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - name: "Windows: publish"
+        if: env.SIGNPATH == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/release-admin.mjs publish-windows "v${{ steps.version.outputs.version }}" "${{ steps.signed.outputs.installer }}" release-body.md
 
   # Installed copies update from their own copy of each installer (the same signed file under an
   # `updater-` name), so a download count says whether a person or the updater fetched it.

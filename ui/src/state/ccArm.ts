@@ -1,11 +1,20 @@
 import { be } from '../api/backend';
 import type { AutoTarget, MidiMap } from '../api/types';
 import { createSignal } from '../lib/reactive';
-import { normalize, readTarget, targetKey } from '../lib/automation';
+import { isPluginTarget, normalize, pluginHostId, readTarget, resolveSelTarget, targetKey } from '../lib/automation';
 import { S } from './store';
+import { U } from './ui';
 
-export type ArmedCcLearn = { target: AutoTarget; label: string; anchor?: number };
-export const [ccLearning, setCcLearning] = createSignal<ArmedCcLearn | null>(null);
+export type ArmedCcLearn = { target: AutoTarget; label: string; anchor?: number; scope?: 'project' | 'global' };
+const [ccLearning, setArmed] = createSignal<ArmedCcLearn | null>(null);
+export { ccLearning };
+/** Arms (or with `null` cancels) the learn. The app forwards controller moves to the UI
+ * only while one is armed, so it is told here, on every change. */
+export function setCcLearning(arm: ArmedCcLearn | null) {
+  const was = ccLearning() != null;
+  setArmed(arm);
+  if (was !== (arm != null)) void be().midiLearnListen(arm != null).catch(() => {});
+}
 export const cancelCcLearn = () => setCcLearning(null);
 
 /**
@@ -21,8 +30,19 @@ const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1);
 /** What identifies a binding: an anchor is the position of ONE binding. */
 const bindingKey = (m: MidiMap) => `${m.id}:${m.cc}:${targetKey(m.target)}:${m.min}:${m.max}:${m.enabled}`;
 
-/** The project's bindings by CC number (see `armArrivedCcBindings`). */
-export const ccBindings = (): Map<number, string> => new Map((S.project.ccMaps ?? []).map(m => [m.cc, bindingKey(m)]));
+/** The bindings that drive now: the project's maps win per CC; the app-level global maps
+ * fill the CCs no enabled project map holds (FL: a project link shadows the global one
+ * until it is gone). Plain objects: a store proxy does not survive a clone. */
+export const activeCcMaps = (): MidiMap[] => {
+  const out = (S.project.ccMaps ?? []).map(m => ({ ...m, target: { ...m.target } }));
+  for (const m of S.globalMaps ?? []) {
+    if (m.enabled && !out.some(x => x.enabled && x.cc === m.cc)) out.push({ ...m, target: { ...m.target } });
+  }
+  return out;
+};
+
+/** The active bindings by CC number (see `armArrivedCcBindings`). */
+export const ccBindings = (): Map<number, string> => new Map(activeCcMaps().map(m => [m.cc, bindingKey(m)]));
 
 /** Per CC, how many times the binding on it came, went or changed between two states. A
  *  binding removed and restored by undo has the same key as before but is another
@@ -33,18 +53,21 @@ const incarnation = new Map<number, number>();
  * anchor once a project was opened or created after it. A hosted plugin parameter keeps its
  * value out of the project, so it is fetched — the binding stays inert meanwhile, and is
  * re-checked after the fetch. */
-function armBinding(m: MidiMap, projRev: number) {
+export function armBinding(m: MidiMap, projRev: number) {
   const incarnationAtRead = incarnation.get(m.cc) ?? 0;
-  const cur = readTarget(S.project, m.target);
+  // a global map's selected-channel target arms against the selected channel's position;
+  // with none the binding is dormant and arms nothing
+  const t = resolveSelTarget(S.project, m.target, U.selCh);
+  if (!t) return;
+  const cur = readTarget(S.project, t);
   if (cur != null) {
-    const anchor = normalize(S.project, S.catalog, m.target, cur);
+    const anchor = normalize(S.project, S.catalog, t, cur);
     if (Number.isFinite(anchor)) void be().armMidiCc(m.cc, clamp01(anchor), projRev);
     return;
   }
-  if (m.target.kind !== 'plugin') return;
-  const t = m.target;
+  if (!isPluginTarget(t)) return;
   void be()
-    .pluginParams(t.fxId)
+    .pluginParams(pluginHostId(t))
     .then(ps => {
       const p = ps.find(q => q.id === t.paramId);
       if (!p || !Number.isFinite(p.value)) return;
@@ -53,7 +76,7 @@ function armBinding(m: MidiMap, projRev: number) {
       // binding): this value is then not its anchor — the flow that changed it armed its
       // own. `projRev` is the revision read BEFORE the fetch: one read now would vouch for
       // whatever project is on screen
-      const live = (S.project.ccMaps ?? []).some(q => q.enabled && q.cc === m.cc && bindingKey(q) === bindingKey(m));
+      const live = activeCcMaps().some(q => q.enabled && q.cc === m.cc && bindingKey(q) === bindingKey(m));
       const sameIncarnation = (incarnation.get(m.cc) ?? 0) === incarnationAtRead;
       if (live && sameIncarnation) void be().armMidiCc(m.cc, clamp01(p.value), projRev);
     })
@@ -76,7 +99,7 @@ export function armArrivedCcBindings(prev: Map<number, string>, all = false) {
     if (prev.get(cc) !== now.get(cc)) incarnation.set(cc, (incarnation.get(cc) ?? 0) + 1);
   }
   const projRev = S.revision;
-  for (const m of S.project.ccMaps ?? []) {
+  for (const m of activeCcMaps()) {
     if (m.enabled && (all || prev.get(m.cc) !== now.get(m.cc))) armBinding(m, projRev);
   }
 }

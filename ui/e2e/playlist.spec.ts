@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { Clip } from '../src/api/types';
-import { drag, engine, expect, MOD, pollEngine, test } from './fixtures';
+import { centre, drag, engine, expect, MOD, pollEngine, test } from './fixtures';
 
 /** Page coordinates of beat `beat` on track `track`, from the grid's box, the zoom and the lane heights. */
 async function at(page: Page, track: number, beat: number) {
@@ -14,6 +14,183 @@ const clipsOn = (page: Page, track: number) => engine(page).then(s => s.project.
 const only = (cs: Clip[]) => cs.map(c => ({ start: c.start, kind: c.kind }));
 
 test.describe('Playlist', () => {
+  test('a trimmed warp pin follows 7/8 bars, Alt and Snap off', async ({ app }) => {
+    const track = 6;
+    await app.evaluate(async track => {
+      const mock = (window as unknown as { __waveMock: import('../src/api/backend').Backend }).__waveMock;
+      const { clipIds } = await mock.importAudio({ paths: ['Trimmed.wav'], track, beat: 4.25 });
+      const { project } = await mock.getState();
+      const c = project.clips.find(x => x.id === clipIds[0])!;
+      const t = 3 * 60 / project.bpm;
+      await mock.applyOps([
+        { op: 'setSigPoints', points: [{ beat: 0, num: 7, den: 8 }] },
+        { op: 'putClips', clips: [{ ...c, offset: 1.25, len: 8, warp: [{ at: t, to: t }] }] },
+      ]);
+      const url = '/src/state/ui.ts';
+      (await import(/* @vite-ignore */ url)).setU('snap', 4);
+    }, track);
+    const { project } = await engine(app);
+    const beat = async () => {
+      const c = (await clipsOn(app, track))[0];
+      return c.start - c.offset + c.warp![0].to * project.bpm / 60;
+    };
+    const point = async (b: number) => {
+      const p = await at(app, track, b);
+      return { x: p.x, y: p.y - project.tracks[track].h / 2 + 22 };
+    };
+    await drag(app, await point(6), await point(6.8));
+    await expect.poll(beat).toBeCloseTo(7, 6);
+    await app.keyboard.down('Alt');
+    await drag(app, await point(7), await point(7.5));
+    await app.keyboard.up('Alt');
+    await expect.poll(beat).toBeCloseTo(7.5, 1);
+    await app.evaluate(async () => {
+      const url = '/src/state/ui.ts';
+      (await import(/* @vite-ignore */ url)).setU('snap', 0);
+    });
+    await drag(app, await point(7.5), await point(8.5));
+    await expect.poll(beat).toBeCloseTo(8.5, 1);
+  });
+
+  test('quantize audio detects pins and restores the entire map in one undo and redo', async ({ app }) => {
+    const track = 6;
+    await app.evaluate(async track => {
+      const mock = (window as unknown as { __waveMock: {
+        importAudio(a: { paths: string[]; track: number; beat: number }): Promise<unknown>;
+        sourceOnsets(id: number): Promise<Float32Array>;
+      } }).__waveMock;
+      await mock.importAudio({ paths: ['Late hits.wav'], track, beat: 4 });
+      mock.sourceOnsets = async () => new Float32Array([0.131, 1, 0.258, 0.9, 0.377, 0.8]);
+    }, track);
+    const h = (await engine(app)).project.tracks[track].h;
+    const quantize = async () => {
+      const pos = await at(app, track, 5);
+      await app.mouse.click(pos.x, pos.y - h / 2 + 8, { button: 'right' });
+      await app.getByText('Quantize audio to grid', { exact: true }).hover();
+      await app.locator('.ctxmenu').getByText('1/16', { exact: true }).click();
+    };
+    await quantize();
+    const read = () => clipsOn(app, track).then(cs => cs[0].warp);
+    await expect.poll(read).toHaveLength(3);
+    const pins = await read();
+    expect(pins!.some(w => Math.abs(w.at - w.to) > 0.001)).toBe(true);
+    await app.keyboard.press(`${MOD}+z`);
+    await expect.poll(read).toBeUndefined();
+    await app.keyboard.press(`${MOD}+y`);
+    await expect.poll(read).toEqual(pins);
+    await app.keyboard.press(`${MOD}+z`);
+    const anchor = await at(app, track, 5);
+    await app.mouse.move(anchor.x, anchor.y);
+    await app.keyboard.press('Shift+Digit1');
+    await expect.poll(() => app.evaluate(() => JSON.parse(localStorage.getItem('wave.layout') ?? '{}').bw)).toBe(64);
+    await quantize();
+    await expect.poll(read).toEqual(pins);
+  });
+
+  test('track lights distinguish manual mute, solo and silence through solo', async ({ app }) => {
+    const lights = app.locator('.lane .audibility-light');
+    await lights.nth(0).click();
+    await lights.nth(1).click({ button: 'right' });
+    await expect(lights.nth(0)).toHaveClass(/\bmuted\b/);
+    await expect(lights.nth(1)).toHaveClass(/\bsolo\b/);
+    await expect(lights.nth(2)).not.toHaveClass(/\b(on|solo|muted)\b/);
+    await lights.nth(2).click();
+    await expect(lights.nth(2)).toHaveClass(/\bsolo\b/);
+    await lights.nth(1).click({ button: 'right' });
+    await lights.nth(1).click({ button: 'right' });
+    await expect(lights.nth(2)).toHaveAttribute('aria-pressed', 'true');
+    await pollEngine(app, s => s.project.tracks.slice(0, 3).map(t => [t.muted, t.solo]))
+      .toEqual([[true, false], [false, false], [false, false]]);
+    await expect(app.locator('.menu')).toHaveCount(0);
+  });
+
+  test('right-click edits automation points and the name bar button deletes the clip', async ({ app }) => {
+    const master = (await engine(app)).project.inserts[0].id;
+    await app.evaluate(async id => {
+      const url = '/src/state/automation.ts';
+      ((await import(/* @vite-ignore */ url)) as { automate(t: unknown): void }).automate({ kind: 'insertVol', id });
+    }, master);
+    await pollEngine(app, s => s.project.clips.filter(c => c.kind === 'auto').length).toBe(1);
+    const { project } = await engine(app);
+    const clip = project.clips.find(c => c.kind === 'auto')!;
+    const points = (s: Awaited<ReturnType<typeof engine>>) => s.project.automations!.find(a => a.id === clip.ref)!.points;
+    const initial = project.automations!.find(a => a.id === clip.ref)!.points;
+    const h = project.tracks[clip.track].h;
+    const envelopeAt = async (t: number, value: number) => {
+      const { x, y } = await at(app, clip.track, clip.start + t);
+      // One pixel of clip border, 15 of header and three of envelope padding.
+      return { x, y: y - h / 2 + 19 + (1 - value) * (h - 23) };
+    };
+    const added = await envelopeAt(4, 0.25);
+    await app.mouse.click(added.x, added.y, { button: 'right' });
+    await pollEngine(app, s => points(s).map(p => p.t)).toEqual([0, 4, clip.len]);
+    const afterClick = points(await engine(app));
+    expect(afterClick[1].v).toBeCloseTo(0.25, 1);
+
+    await drag(app, await envelopeAt(6, 0.25), await envelopeAt(8, 0.75), { button: 'right' });
+    await pollEngine(app, s => points(s).map(p => p.t)).toEqual([0, 4, 8, clip.len]);
+    expect(points(await engine(app))[2].v).toBeCloseTo(0.75, 1);
+    await app.keyboard.press(`${MOD}+z`);
+    await pollEngine(app, points).toEqual(afterClick);
+
+    await app.keyboard.down('Shift');
+    await app.mouse.click(added.x, added.y, { button: 'right' });
+    await app.keyboard.up('Shift');
+    await expect(app.getByText('Type in value…', { exact: true })).toBeVisible();
+    await app.keyboard.press('Escape');
+
+    await app.mouse.click(added.x, added.y, { button: 'right' });
+    await pollEngine(app, points).toEqual(initial);
+    expect((await engine(app)).project.clips).toContainEqual(clip);
+    await app.keyboard.press(`${MOD}+z`);
+    await pollEngine(app, points).toEqual(afterClick);
+    await app.keyboard.press(`${MOD}+y`);
+    await pollEngine(app, points).toEqual(initial);
+
+    const start = await envelopeAt(0, initial[0].v);
+    await app.mouse.click(start.x + 5, start.y, { button: 'right' });
+    await pollEngine(app, points).toEqual(initial.slice(1));
+    const end = await envelopeAt(clip.len, initial[1].v);
+    await app.mouse.click(end.x - 6, end.y, { button: 'right' });
+    await expect(app.getByText('An automation needs at least one point')).toBeVisible();
+    expect(points(await engine(app))).toEqual(initial.slice(1));
+
+    // At minimum track height, the envelope still cannot be used to erase the clip.
+    const lane = app.locator('.lanesCol .lane').nth(clip.track);
+    const handle = await centre(lane.locator('.lresize'));
+    await drag(app, handle, { ...handle, y: handle.y - h });
+    const minHeight = 28;
+    await pollEngine(app, s => s.project.tracks[clip.track].h).toBe(minHeight);
+    const pos = await at(app, clip.track, clip.start + 4);
+    await app.mouse.click(pos.x, pos.y + 7, { button: 'right' });
+
+    const nameY = pos.y - minHeight / 2 + 8;
+    await app.mouse.click(pos.x, nameY, { button: 'right' });
+    await expect(app.getByText('Delete clip', { exact: true })).toBeVisible();
+    await app.keyboard.press('Escape');
+
+    const hasClip = (s: Awaited<ReturnType<typeof engine>>) => s.project.clips.some(c => c.id === clip.id);
+    const grid = app.locator('.gridArea .gridCanvas').first();
+    // The × is inset from the edge so the right trim grip can still be grabbed.
+    await app.mouse.move(end.x - 3, nameY);
+    await expect(grid).toHaveCSS('cursor', 'ew-resize');
+    await app.mouse.move(end.x - 60, nameY);
+    await expect(grid).not.toHaveAttribute('title', 'Delete clip');
+    const remove = { x: end.x - 45, y: nameY };
+    await app.mouse.move(remove.x, remove.y);
+    await expect(grid).toHaveAttribute('title', 'Delete clip');
+    await drag(app, remove, { x: end.x - 18, y: nameY });
+    await app.mouse.move(pos.x, nameY);
+    await app.mouse.move(remove.x, remove.y);
+    await expect(grid).toHaveAttribute('title', 'Delete clip');
+    await app.mouse.click(remove.x, remove.y);
+    await pollEngine(app, hasClip).toBe(false);
+    expect(points(await engine(app))).toEqual(initial.slice(1));
+    await app.keyboard.press(`${MOD}+z`);
+    await pollEngine(app, hasClip).toBe(true);
+    expect(points(await engine(app))).toEqual(initial.slice(1));
+  });
+
   test('draw a clip, move it, delete it, with undo and redo', async ({ app }) => {
     const T = 6; // "Track 7": empty in the sketch
     expect(await clipsOn(app, T)).toEqual([]);
@@ -169,6 +346,112 @@ test.describe('Playlist', () => {
     await app.keyboard.press('Escape');
     await app.mouse.click(p.x, p.y, { button: 'right' });
     await pollEngine(app, s => s.project.clips.some(c => c.id === victim.id)).toBe(false);
+  });
+
+  test('Slip tool (S): a drag slides the audio inside the clip, stops at its ends, Esc cancels, one undo step', async ({ app }) => {
+    const T = 6;
+    const ids = await app.evaluate(track => {
+      const mock = (window as unknown as { __waveMock: { importAudio(a: { paths: string[]; track: number; beat: number }): Promise<{ clipIds: number[] }> } }).__waveMock;
+      return mock.importAudio({ paths: ['Drum Loop.wav'], track, beat: 4 });
+    }, T);
+    const id = ids.clipIds[0];
+    const clip = () => engine(app).then(s => s.project.clips.find(c => c.id === id)!);
+    const shape = () => clip().then(c => ({ start: c.start, len: c.len, offset: c.offset }));
+    await expect.poll(shape).toEqual({ start: 4, len: 16, offset: 0 });
+    // the whole sample shows: nothing to slip yet
+    await app.keyboard.press('s');
+    await expect(app.getByRole('radio', { name: /^Slip \(S\)/ })).toHaveAttribute('aria-checked', 'true');
+    const body = async (beat: number) => { const p = await at(app, T, beat); return { x: p.x, y: p.y + 10 }; };
+    await drag(app, await body(10), await body(12));
+    await expect(app.getByText(/Nothing to slip/)).toBeVisible();
+    expect(await shape()).toEqual({ start: 4, len: 16, offset: 0 });
+
+    // trim it to beats 8–16 of the timeline (4 beats into the sample) with the Draw tool
+    await app.keyboard.press('p');
+    const end = await body(20), to = await body(16);
+    await drag(app, { x: end.x - 3, y: end.y }, { x: to.x - 3, y: to.y });
+    await expect.poll(async () => (await clip()).len).toBe(12);
+    const st = await body(4), st2 = await body(8);
+    await drag(app, { x: st.x + 3, y: st.y }, { x: st2.x + 3, y: st2.y });
+    await expect.poll(shape).toEqual({ start: 8, len: 8, offset: 4 });
+
+    // slip two beats later: the clip stays, the offset takes the move
+    await app.keyboard.press('s');
+    await drag(app, await body(12), await body(14));
+    await expect.poll(shape).toEqual({ start: 8, len: 8, offset: 2 });
+    await expect.poll(async () => (await engine(app)).undoLabel).toBe('Slip clips');
+
+    // dragged far past the sample's start and end: held there
+    await drag(app, await body(12), await body(40));
+    await expect.poll(shape).toEqual({ start: 8, len: 8, offset: 0 });
+    const from = await body(12), far = await body(-20);
+    await app.mouse.move(from.x, from.y);
+    await app.mouse.down();
+    await app.mouse.move(Math.max(0, far.x), far.y, { steps: 8 });
+    await expect(app.getByText(/at its end/)).toBeVisible();
+    await expect.poll(shape).toEqual({ start: 8, len: 8, offset: 8 });
+    // Esc mid-drag puts the audio back; the release then changes nothing
+    await app.keyboard.press('Escape');
+    await expect(app.getByText('Slip cancelled')).toBeVisible();
+    await app.mouse.up();
+    await expect.poll(shape).toEqual({ start: 8, len: 8, offset: 0 });
+
+    // each slip is one undo step
+    await app.keyboard.press(`${MOD}+z`);
+    await expect.poll(shape).toEqual({ start: 8, len: 8, offset: 2 });
+    await app.keyboard.press(`${MOD}+z`);
+    await expect.poll(shape).toEqual({ start: 8, len: 8, offset: 4 });
+
+    // Alt slips off the grid, on the fine free grid (1/256 beat)
+    await app.keyboard.down('Alt');
+    const mid = await body(12);
+    await drag(app, mid, { x: mid.x - 5, y: mid.y });
+    await app.keyboard.up('Alt');
+    await expect.poll(async () => (await clip()).offset).not.toBe(4);
+    const off = (await clip()).offset;
+    expect(off).toBeGreaterThan(4);
+    expect(off).toBeLessThan(4.5);
+    expect((off * 256) % 1).toBe(0);
+    expect((off * 8) % 1).not.toBe(0);
+  });
+
+  test('Ctrl+right-drag zoom box: locks to whole lanes, the view shows exactly the box, Ctrl+right-click goes back', async ({ app }) => {
+    const view = () => app.evaluate(() => {
+      const sc = document.querySelector('.plscroll')!, grid = document.querySelector<HTMLElement>('.gridArea')!;
+      const head = document.querySelector('.lanesCol')!.getBoundingClientRect().width, ruler = document.querySelector('.rulerRow')!.getBoundingClientRect().height;
+      return { x: sc.scrollLeft, y: sc.scrollTop, w: sc.clientWidth - head, h: sc.clientHeight - ruler, gridW: grid.getBoundingClientRect().width };
+    });
+    const heights = () => engine(app).then(s => s.project.tracks.map(t => t.h));
+    const v0 = await view(), h0 = await heights();
+    const bw0 = 22, total = v0.gridW / bw0;
+    // from the middle of lane 2 at beat 8 to the middle of lane 4 at beat 20
+    const a = await at(app, 1, 8), b = await at(app, 3, 20);
+    await app.keyboard.down('Control');
+    await app.mouse.move(a.x, a.y);
+    await app.mouse.down({ button: 'right' });
+    await app.mouse.move(b.x, b.y, { steps: 8 });
+    // the box's top and bottom sit on lane boundaries while it is drawn
+    const grid = (await app.locator('.gridArea').boundingBox())!, box = (await app.locator('.zoombox').boundingBox())!;
+    expect(box.y - grid.y).toBeCloseTo(h0[0], 0);
+    expect(box.y + box.height - grid.y).toBeCloseTo(h0[0] + h0[1] + h0[2] + h0[3], 0);
+    await app.mouse.up({ button: 'right' });
+    await app.keyboard.up('Control');
+
+    // the marked time fills the view across, the marked lanes fill it down
+    await expect.poll(async () => { const v = await view(); return Math.round(v.x / (v.gridW / total) * 1000) / 1000; }).toBe(8);
+    const v1 = await view(), bw1 = v1.gridW / total;
+    expect((v1.x + v1.w) / bw1).toBeCloseTo(20, 6);
+    await expect.poll(async () => { const h = await heights(); return h[1] + h[2] + h[3]; }).toBe(v1.h);
+    await expect.poll(async () => (await view()).y).toBe((await heights())[0]);
+    // lane heights are view state: no undo step
+    expect((await engine(app)).undoLabel ?? null).toBeNull();
+
+    // a plain Ctrl+right-click goes back: zoom, scroll and lane heights
+    await app.keyboard.down('Control');
+    await app.mouse.click(a.x, a.y, { button: 'right' });
+    await app.keyboard.up('Control');
+    await expect.poll(async () => { const v = await view(); return [v.x, v.y, Math.round(v.gridW / total)]; }).toEqual([v0.x, v0.y, bw0]);
+    await expect.poll(heights).toEqual(h0);
   });
 
   test('dragging a lane header reorders the lanes with their clips; Esc cancels; undo restores', async ({ app }) => {

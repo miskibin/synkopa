@@ -5,7 +5,7 @@ import { closeNotebook, NB } from './state/notebook';
 import { ConfirmDialog } from './ui/Confirm';
 import { modalOpen, modalOwnsKey } from './ui/modal';
 import { For, Show } from 'solid-js';
-import { effect, onCleanup, onMount } from './lib/reactive';
+import { effect, onCleanup, onMount, watch } from './lib/reactive';
 import { be } from './api/backend';
 import { baseName } from './lib/format';
 import { typingIn } from './lib/keys';
@@ -13,7 +13,7 @@ import { awayZone, releasesFocus } from './lib/focusZone';
 import { snapRes } from './lib/snap';
 import * as A from './state/actions';
 import * as MK from './state/markers';
-import { findFx, S } from './state/store';
+import { findFx, setS, S } from './state/store';
 import { swapTake } from './state/comp';
 import { closeMenu, docked, openRename, say, setU, tucked, U } from './state/ui';
 import { ContextMenu } from './ui/Menu';
@@ -24,6 +24,7 @@ import { hideMixer, leaveMixView, mixFront, toggleMixer } from './state/mixView'
 import { WindowBoundary } from './ui/PanelBoundary';
 import { chanById, routeSelectedChannels } from './state/pattern';
 import { reportKeys, reportPin } from './state/pluginWindows';
+import { flipToSettings, onPluginChan, startHeaderSync } from './state/pluginHeader';
 import { playlistZoom } from './views/Playlist';
 import { DockGuides, Workspace } from './views/PatDock';
 import { SampleEditor } from './views/SampleEditor';
@@ -43,13 +44,14 @@ import { channels } from './state/pattern';
 import { MusicDialog } from './views/MusicDialog';
 import { StemsDialog } from './views/StemsDialog';
 import { AudioMidiDialog } from './views/AudioMidiDialog';
+import { MidiMapsDialog } from './views/MidiMapsDialog';
 import { closeStems, STEMS } from './state/stems';
 import { MissingAudio } from './views/MissingAudio';
 import { PluginCrash } from './views/PluginCrash';
 import { MidiImport } from './views/MidiImport';
 import { FxPickerHost, openFxPicker } from './views/FxPicker';
 import { FxChainsHost } from './views/FxChains';
-import { ChannelRack } from './views/ChannelRack';
+import { ChannelRack, rackKeys } from './views/ChannelRack';
 import { PianoRoll } from './views/PianoRoll';
 import { renameCurrent } from './views/patternShared';
 import { NotebookHost } from './views/Notebook';
@@ -126,6 +128,14 @@ function onKey(e: KeyboardEvent) {
   if (e.key === 'Alt') { e.preventDefault(); if (!U.alt) setU('alt', true); return; }
   // a modal dialog has the keyboard: Tab, Esc and its own keys are its business (ui/modal.ts)
   if (modalOwnsKey(e)) return;
+  // Live's Mapping Browser homage (Ctrl+Alt+M): every CC binding of the project in one
+  // dialog — before the typing guard, so it opens while a text field has focus too. A held
+  // key repeats: the combo stays swallowed, but the dialog toggles once per press.
+  if ((e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey && e.code === 'KeyM' && !e.getModifierState?.('AltGraph')) {
+    e.preventDefault();
+    if (e.repeat) return;
+    return setU('midiMaps', !U.midiMaps);
+  }
   if (typingIn(e.target as HTMLElement)) return;
   const k = e.key.toLowerCase(), m = e.ctrlKey || e.metaKey;
   if (e.code === 'Space') {
@@ -175,6 +185,13 @@ function onKey(e: KeyboardEvent) {
   if (e.altKey && !m && !e.shiftKey && (e.code === 'NumpadDivide' || e.code === 'NumpadMultiply' || (!patWinFocused() && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')))) {
     e.preventDefault();
     return MK.jump(e.code === 'NumpadMultiply' || e.key === 'ArrowRight' ? 1 : -1);
+  }
+  // FL: Alt+↑ / ↓ move the selected channel in the Channel Rack. The rack handles them itself while
+  // it has the keyboard; here they reach it from anywhere else it is on screen (after a press in
+  // the playlist or a channel's settings), except the Piano roll, which owns its arrows.
+  if (e.altKey && !m && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && rackKeys.move && !U.mixView && !patWinFocused()) {
+    e.preventDefault();
+    return rackKeys.move(e.key === 'ArrowUp' ? -1 : 1);
   }
   if (e.key === 'F1') { e.preventDefault(); if (!e.repeat) void askChatGPT(); return; }
   if (e.key === 'F8') { e.preventDefault(); return e.altKey ? setU('pickOpen', !U.pickOpen) : toggleNotebook(); }
@@ -288,15 +305,29 @@ export function App() {
     if (s !== selSeen && s) clipKeysAway = null;
     selSeen = s;
   });
+  // the global links' selected-channel targets follow the rack selection: every change of
+  // U.selCh — a click, a project restore, a channel's removal — re-resolves the engine's
+  // bindings. ONE watcher in the component body (effects cannot be created inside onMount),
+  // so no writer of the field can bypass it and none double-sends
+  watch(() => U.selCh, id => { void be().setSelectedChannel(id ?? null).catch(() => {}); });
   onMount(() => {
     startMidi();
     startCcLearn();
-    // the gear in a plugin window's header: Synkopa's own window for that plugin channel or effect
+    // the global MIDI links (they survive projects): load the app-level list once; a
+    // failed read leaves it empty and the mappings manager explains how learn works
+    void be().globalMidiMaps().then(m => setS('globalMaps', m)).catch(() => {});
+
+    // the gear in a plugin window's header: Synkopa's own window for that plugin channel (in the plugin window's
+    // place, which hides until its Plugin button) or effect
     const offSettings = be().on('plugin-settings', ({ id }) => {
-      if (chanById(id)) toggleChannelWindow(id, true);
-      else if (findFx(id)) A.openPlug(id, true);
+      if (chanById(id)) void flipToSettings(id, ch => toggleChannelWindow(ch, true));
+      else if (findFx(id)) A.plugSettings(id);
     });
     onCleanup(() => void offSettings.then(off => off()));
+    // the strip in a plugin window's header (LED, pan, volume, mixer box; an effect's mix): ops, and the values back
+    startHeaderSync();
+    const offChan = be().on('plugin-chan', onPluginChan);
+    onCleanup(() => void offChan.then(off => off()));
     // the pin in a plugin window's header: remember the choice for its next window
     const offPin = be().on('plugin-pin', ({ id, pinned }) => reportPin(id, pinned));
     onCleanup(() => void offPin.then(off => off()));
@@ -322,7 +353,7 @@ export function App() {
     be().onOsDrop(ev => {
       if (U.openingProject) return;
       // over the Channel Rack the row it lands on is marked; anywhere else the Playlist's drop hint shows
-      if (ev.type === 'over') { const rack = osDragOver(ev.x, ev.y); if (U.dragOver === rack) setU('dragOver', !rack); }
+      if (ev.type === 'over') { const rack = osDragOver(ev.x, ev.y, ev.paths); if (U.dragOver === rack) setU('dragOver', !rack); }
       else if (ev.type === 'leave') { osDragEnd(); setU('dragOver', false); }
       else { setU('dragOver', false); if (ev.paths.length) osDrop(ev.paths, ev.x, ev.y, U.alt); else osDragEnd(); }
     }).then(u => { offDrop = u; });
@@ -412,6 +443,7 @@ export function App() {
       <MusicDialog />
       <StemsDialog />
       <AudioMidiDialog />
+      <MidiMapsDialog />
       <MidiImport />
       <AudioToast />
       <Notice />

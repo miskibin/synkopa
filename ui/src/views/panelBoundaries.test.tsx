@@ -353,7 +353,7 @@ describe('windows', () => {
       open: () => A.openSampleEditor({ kind: 'clip', id: audioClip().id }),
       cause: { make: () => engineSends(p => { for (const c of p.clips) if (c.kind === 'audio') Object.assign(c, { offset: null, gain: null }); }), undo: engineFixed },
       where: '.smpwin', frame: '.smpwin .winhd .closebtn', text: 'Sample editor stopped because of an error',
-      ok: () => { expect(document.querySelector('.smpwin .smpknobs')).not.toBeNull(); },
+      ok: () => { expect(document.querySelector('.smpwin .smpwavebox')).not.toBeNull(); },
     });
     A.closeEditor(); settle();
   });
@@ -383,14 +383,19 @@ describe('windows', () => {
 describe('dialogs: a failed dialog says so, closes with Esc, and opens again working', () => {
   const dialogs: [string, string, () => void | Promise<void>, () => boolean][] = [
     ['Settings', 'd.set.tab.general.desc', () => ui.setU('settings', true), () => !!document.querySelector('.setdlg')],
-    ['Export', 'a.ex.what', () => ui.setU('exportOpen', true), () => !!document.querySelector('.exdlg')],
+    ['Export', 'a.ex.more', () => ui.setU('exportOpen', true), () => !!document.querySelector('.exdlg')],
     ['Keyboard shortcuts', 'a.sc.1', () => ui.setU('help', true), () => !!document.querySelector('.helpdlg')],
     ['Find a command', 'a.cmd.placeholder', async () => (await import('./Palette')).setPaletteOpen(true), () => !!document.querySelector('.cmddlg')],
     ['Effect picker', 'c.picker.compressor', () => ui.setU('fxPicker', { insId: 1, x: 100, y: 100 }), () => !!document.querySelector('.fxpick, [data-fxpicker], .dialog:not(.faildlg)')],
     ['Effect chains', 'e.fxc.search', () => ui.setU('fxChainWin', { insId: 1, x: 100, y: 100 }), () => !document.querySelector('.faildlg')],
     ['Add plugin', 'd.set.search', () => ui.setU('vstPicker', { insId: 1 }), () => !document.querySelector('.faildlg')],
     ['Missing audio', 'd.miss.allFound', () => ui.setU('missingOpen', true), () => !!document.querySelector('.missdlg')],
-    ['Tempo and key analysis', 'd.music.analyzing', () => A.openMusicAnalysis({ clipId: audioClip().id }), () => !!document.querySelector('[data-music-dialog]')],
+    // the first open holds the analysis back, so the dialog renders its "analysing" line (the one
+    // that fails here) however fast the mock answers; the reopen analyses normally
+    ['Tempo and key analysis', 'd.music.analyzing', () => {
+      if (bomb.keys.size) vi.spyOn(mock, 'musicAnalyze').mockImplementationOnce(() => new Promise(() => {}));
+      A.openMusicAnalysis({ clipId: audioClip().id });
+    }, () => !!document.querySelector('[data-music-dialog]')],
     ['Extract stems', 'd.stems.what', async () => (await import('../state/stems')).openStems(audioClip().id), () => !!document.querySelector('[data-stems-dialog]')],
     ['MIDI import', 'd.midi.cancel', () => ui.setU('midiWin', { path: 'C:/Music/Groove.mid' }), () => !!document.querySelector('[data-midi-dialog]')],
   ];

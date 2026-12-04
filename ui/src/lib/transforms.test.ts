@@ -8,7 +8,7 @@ const notes = () => [note(1, 0, 61), note(1, 4.3, 64), note(1, 8, 60)];
 
 describe('scale ids (engine id space, pitch::scale_mask)', () => {
   it('list engine ids, not list positions', () => {
-    expect(SCALES.map(s => s[1])).toEqual([1, 2, 3, 4, 0]);
+    expect(SCALES.map(s => s[1])).toEqual([1, 2, 5, 3, 4, 6, 7, 8, 9, 10, 11, 0]);
   });
 
   it('masks match pitch.rs', () => {
@@ -119,6 +119,19 @@ describe('transformNotes (TS mirror)', () => {
       expect(by(60).step).toBe(f(4.25));
       expect(by(64).step).toBe(f(4.5));
       expect(by(64).v).toBe(f(0.90000004));
+    });
+
+    it('strum keeps the ends unless told to move them', () => {
+      const chord = () => [60, 64, 67].map(p => ({ ...noteF(1, 4, p, 0.8), len: 4, trig: false }));
+      const kept = chord(), moved = chord();
+      applyTransform(kept, { kind: 'strum', width: 0.5, ramp: 0 }, 0, null, roots, null, 1, 16);
+      expect(kept.map(n => [n.step, n.len])).toEqual([[4, 4], [4.5, 3.5], [5, 3]]);
+      applyTransform(moved, { kind: 'strum', width: 0.5, ramp: 0, keepEnds: false }, 0, null, roots, null, 1, 16);
+      expect(moved.map(n => [n.step, n.len])).toEqual([[4, 4], [4.5, 4], [5, 4]]);
+      // a note shorter than its delay keeps a 64th; a step trigger keeps its cell
+      const short = [{ ...noteF(1, 0, 60, 0.8), len: 0.5, trig: false }, { ...noteF(1, 0, 64, 0.8), len: 0.5, trig: false }, { ...noteF(1, 0, 67, 0.8), len: 1, trig: true }];
+      applyTransform(short, { kind: 'strum', width: 1 }, 0, null, roots, null, 1, 16);
+      expect(short.map(n => n.len)).toEqual([0.5, 0.25, 1]);
     });
 
     it('euclidFill (accent on every fourth emitted onset)', () => {

@@ -32,6 +32,16 @@ export async function drag(page: Page, from: { x: number; y: number }, to: { x: 
 /** Ctrl on Windows/Linux, Meta on macOS: the app accepts either for its shortcuts. */
 export const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
+/**
+ * The toolbar has refit (lib/toolbarFit.ts). A change outside its ticking parts (the unsaved-
+ * changes dot after an edit, a button shown or hidden) refits it on the next animation frame,
+ * and near a fit level's edge that hides or shows a part (the Ctrl+K key cap is 20 px): a box
+ * measured before that frame is not where it ends up. Two frames: the refit's, then its layout.
+ */
+export async function toolbarSettled(page: Page) {
+  await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+}
+
 export const test = base.extend<{ app: Page }>({
   app: async ({ page }, use) => {
     const errors: string[] = [];

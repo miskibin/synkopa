@@ -1,7 +1,10 @@
+import { editMark } from '../ui/editMotion';
+import { AudibilityLight } from '../ui/AudibilityLight';
+import { motionOK } from '../ui/reorderMotion';
 import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { PLUGIN_FORMAT_LABEL, unsafeReason, VOL_UNITY, type Fx, type Id, type Insert, type Op } from '../api/types';
-import { clamp, panText, volText } from '../lib/format';
+import { clamp, panText, volText, widthText as widText } from '../lib/format';
 import { stripLabel } from '../lib/mixer';
 import { t as tr, tName } from '../lib/i18n';
 import { masterClip, masterClipTip, resetMasterClip } from '../state/masterClip';
@@ -12,17 +15,18 @@ import { findPane } from '../lib/dock';
 import { PanelFrame, WinControls } from './PanelFrame';
 import { presetInfo } from '../lib/presets';
 import * as A from '../state/actions';
-import { MuteSolo } from '../ui/MuteSolo';
 import { PanelBoundary } from '../ui/PanelBoundary';
 import { commit, Gesture, wheelEdit } from '../state/edit';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, noteManualTweak, paramMenu, type Tweak } from '../state/automation';
+import { locateMatches } from '../state/locate';
 import { MiniKnob } from '../ui/Knob';
 import { heardInserts, insName, S } from '../state/store';
 import { tele } from '../state/telemetry';
 import { openMenu, openRename, say, setU, U, type MenuItem } from '../state/ui';
-import { dblCheck, dragCursor, fineMul, KNOB_TRAVEL, knobDrag, track } from '../ui/drag';
+import { dragCursor, KNOB_TRAVEL, knobDblPress, knobDrag, lockDrag, track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
-import { FXMETA, FxTile, Icon, ICONS } from '../ui/icons';
+import { FXMETA, Icon, ICONS } from '../ui/icons';
+import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
 import { guessIcon, InstIcon, trackIcon } from '../ui/instIcons';
 import { openFxPicker } from './FxPicker';
 import { openFxChains, saveFxChain } from './FxChains';
@@ -32,6 +36,9 @@ import { drivesKey, pct, removeSend, routeSummary, sendBlock, sendGainOp, sendTo
 import { listening, sidechainItems, sidechainSources, unkey } from '../state/sidechain';
 import { collisionText, fixCollision, ignoreCollision, maskedBy } from '../state/mixAssist';
 import { keyedEffects } from '../lib/mixAssist';
+import { MIX_STRIPS, prefs, setPref, type MixStrip } from '../state/prefs';
+import { setPaneMenuExtra } from '../state/docking';
+import { EqPanel, StripEqMini } from './StripEq';
 
 const L30 = 51.84, C30 = 69.12;
 
@@ -50,7 +57,7 @@ function meterTask() {
     if (l === h[0] && r === h[1] && rl === h[2] && rr === h[3] && hold.has(id)) continue;
     hold.set(id, [l, r, rl, rr]);
     // 0..1 of the strip's height for a level (0 at −60 dB)
-    const p = (v: number) => { const db = v > 1e-5 ? 20 * Math.log10(v) : -90; return clamp((db + 60) / 66, 0, 1); };
+    const p = (v: number) => { const db = v > 1e-5 ? 20 * Math.log10(v) : -90; return clamp((db + METER_SPAN - METER_TOP) / METER_SPAN, 0, 1); };
     // the RMS is the body; the peak rides above it as a bright line, held briefly (the ×0.9
     // decay above) so fast transients stay readable
     const rms = rmsEls.get(id);
@@ -106,6 +113,8 @@ function openStripMenu(x: number, y: number, id: Id) {
     // only while channels are selected in the Channel Rack (the header's chip says so too)
     ...(selectedChannels().length ? routeItems(id) : []),
     ...(id === 0 ? [] : sendItems(m)),
+    { t: 'sep' },
+    { t: 'sub', label: tr('c.mix.layout'), items: stripSizeItems() },
     ...(id === 0 ? [] : [{ t: 'sep' }, { t: 'item', label: tr('c.mix.removeInsert'), danger: true, act: () => A.removeInsert(id) }] as MenuItem[]),
   ], 330);
 }
@@ -141,7 +150,7 @@ function sendItems(m: Insert): MenuItem[] {
   const sends = sendsOf(m);
   const targets = S.project.inserts.filter(x => x.id !== 0 && x.id !== m.id);
   // the master is the first target: unticking it is FL's "route to this track only"
-  const master: MenuItem = { t: 'item', label: 'Master', checked: toMaster(m), disabled: toMaster(m) && !sends.length && !drivesKey(m.id), title: tr('c.rt.toMasterTip'), act: () => setToMaster(m.id, !toMaster(m)) };
+  const master: MenuItem = { t: 'item', label: 'Master', checked: toMaster(m), title: tr('c.rt.toMasterTip'), act: () => setToMaster(m.id, !toMaster(m)) };
   return [
     { t: 'sub', label: tr('c.rt.sendTo'), items: [master, { t: 'sep' }, ...(targets.length ? targets.map(x => {
       const s = sends.find(v => v.to === x.id), why = s ? null : sendBlock(m.id, x.id);
@@ -153,10 +162,12 @@ function sendItems(m: Insert): MenuItem[] {
 }
 
 /** One insert's strip. `full`: in the Mix view (with the level readout and what plays through it); docked it stays lean. */
-/** Height (px) of a strip's meters and fader: the strip keeps it however tall the mixer is. */
-const FADER_H = 140;
+/** The least height (px) of a docked strip's meters and fader once its effect rows show. */
+const FADER_H = 150;
 /** The fader's dB marks as [dB, fader position 0..1]; the gain law is 2t³ (`gainLin`), so 0 dB sits at 0.7937. */
 const FADER_MARKS: [number, number][] = [6, 0, -6, -12, -24, -48].map(db => [db, Math.cbrt(Math.pow(10, db / 20) / 2)]);
+/** The meters' scale: -60…+6 dB, linear in dB (`meterTask`); the marks its numbers sit at. */
+const METER_TOP = 6, METER_SPAN = 66, METER_MARKS = [0, -6, -12, -24, -48];
 /** Effect rows the maximized mixer always has room for (and the "+ effect" row after them). */
 const FX_ROWS_FULL = 5;
 /** One effect row in a strip, its 2 px gap included. */
@@ -170,7 +181,7 @@ const SFX_EMPTY_PULL = 6;
  * fit; the last row then says how many more there are (click = the chain beside the strips), or
  * offers to add one when there is room.
  */
-function StripFx(props: { m: Insert; full: boolean }) {
+function StripFx(props: { m: Insert; full: boolean; rows: number }) {
   let el!: HTMLDivElement;
   const size = useSize(() => el);
   // `.sfx:empty` pulls the strip 6 px up, which makes the empty box 6 px taller: measured as is,
@@ -180,12 +191,12 @@ function StripFx(props: { m: Insert; full: boolean }) {
   const fit = () => { const r = room(), n = props.m.fx.length; return n + 1 <= r ? n : Math.max(0, r - 1); };
   const stop = (e: Event) => e.stopPropagation();
   return (
-    <div ref={el} class="sfx" style={props.full ? { flex: `0 0 ${(FX_ROWS_FULL + 1) * FX_ROW}px` } : undefined}>
+    <div ref={el} class="sfx" style={{ flex: props.full ? `0 0 ${(FX_ROWS_FULL + 1) * FX_ROW}px` : `0 1 ${props.rows * FX_ROW}px` }}>
       <Show when={room() > 0}>
         <For each={props.m.fx.slice(0, fit())}>{f => (
           <div class={['sfxr', { off: f.bypass, on: U.fxSel === f.id }]} title={A.fxName(f) + ' · ' + tr('c.mix.fxRowTip')}
             onClick={() => { setU('fxSel', f.id); A.openPlug(f.id); }}>
-            <FxTile type={f.type} size={14} dim={f.bypass} />
+            <DeviceIcon d={fxDevice(f)} size={14} dim={f.bypass} />
             <span class="ell">{A.fxName(f)}</span>
             <button class="sfxled" title={f.bypass ? tr('c.fx.bypassOn') : tr('c.fx.bypassOff')} aria-label={f.bypass ? tr('c.fx.bypassOn') : tr('c.fx.bypassOff')}
               onPointerDown={stop} onClick={e => { e.stopPropagation(); A.toggleBypass(f.id); }} />
@@ -201,8 +212,9 @@ function StripFx(props: { m: Insert; full: boolean }) {
   );
 }
 
-function Strip(props: { m: Insert; idx: number; full: boolean }) {
+function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean; lay: StripLayout; fxRows: number }) {
   const m = () => props.m;
+  const lay = () => props.lay, wide = () => prefs().mixStrip === 'wide';
   let fl!: HTMLDivElement, fr!: HTMLDivElement, rl!: HTMLDivElement, rr!: HTMLDivElement;
   onMount(() => {
     meterEls.set(props.m.id, [fl, fr]);
@@ -220,21 +232,24 @@ function Strip(props: { m: Insert; idx: number; full: boolean }) {
   const pan = () => { const t = (shownPan() + 1) / 2; return { dash: Math.abs(t - 0.5) * L30 + 'px ' + C30 + 'px', off: -Math.min(t, 0.5) * L30 + 'px', angle: -135 + t * 270 }; };
   const put = (patch: Partial<Insert>) => A.insertOp(m().id, patch)!;
   // stereo width: 0 = mono, 100 % = as is, 200 % = extra wide (arc grows from the 100 % centre)
-  const wid = () => m().width ?? 1;
+  const widT = () => ({ kind: 'insertWidth' as const, id: m().id });
+  const wid = () => autoDisplay(widT()) ?? m().width ?? 1;
   const widArc = () => { const t = wid() / 2; return { dash: Math.abs(t - 0.5) * L30 + 'px ' + C30 + 'px', off: -Math.min(t, 0.5) * L30 + 'px', angle: -135 + t * 270 }; };
-  const widText = (w: number) => (w <= 0.005 ? 'mono' : Math.round(w * 100) + '%');
-  // knobs as in FL: drag ↕ (Ctrl = fine), Alt+click or middle click = default
+  // the envelope's normalized value is width / 2 (`AutoTarget` insertWidth)
+  const widOps = (n: number) => [put({ width: Math.round(clamp(n * 2, 0, 2) * 100) / 100 })];
+  // knobs as in FL: drag ↕ (Ctrl = fine); double click, Alt+click or middle click = default; right-click = automate / MIDI learn / type in
   const widDown = (e: PointerEvent) => {
+    if (e.button === 2) { e.preventDefault(); e.stopPropagation(); return paramMenu(e.clientX, e.clientY, widT(), () => A.setInsert(m().id, { width: 1 }, tr('c.mix.width')), m().color); }
     if (e.button !== 0 && e.button !== 1) return; e.preventDefault(); e.stopPropagation(); A.selectInsert(m().id);
-    if (e.button === 1 || e.altKey) return A.setInsert(m().id, { width: 1 }, tr('c.mix.width'));
-    const g = new Gesture(tr('c.mix.width')); let v = wid(), raw = v;
+    if (e.button === 1 || e.altKey || knobDblPress('wid' + m().id)) return A.setInsert(m().id, { width: 1 }, tr('c.mix.width'));
+    const g = autoTweak(widT(), tr('c.mix.width'), widOps); let v = wid(), raw = v;
     // 100 % (as is) holds for a few px, so the drag can stop on it
-    knobDrag(e, e.currentTarget as Element, dy => { raw = clamp(raw + dy / KNOB_TRAVEL * 2, 0, 2); v = Math.abs(raw - 1) < 0.03 ? 1 : raw; g.update([put({ width: Math.round(v * 100) / 100 })]); say(tr('c.mix.sayWidth', { v: widText(v) })); }, () => g.end());
+    knobDrag(e, e.currentTarget as Element, dy => { raw = clamp(raw + dy / KNOB_TRAVEL * 2, 0, 2); v = Math.abs(raw - 1) < 0.03 ? 1 : raw; g.move(v / 2); say(tr('c.mix.sayWidth', { v: widText(v) })); }, () => g.end(), 'wid' + m().id);
   };
   const widWheel = (e: WheelEvent) => {
     const d = e.deltaY || e.deltaX; if (!d) return; e.preventDefault(); e.stopPropagation();
     const v = clamp(Math.round((wid() + (d < 0 ? 1 : -1) * 0.05 * (e.shiftKey ? 0.2 : 1)) * 100) / 100, 0, 2);
-    wheelEdit('wid' + m().id, tr('c.mix.width'), [put({ width: v })]); say(tName(m().name) + ' · ' + tr('c.mix.widthLc') + ' ' + widText(v));
+    autoWheel(widT(), 'wid' + m().id, tr('c.mix.width'), v / 2, widOps); say(tName(m().name) + ' · ' + tr('c.mix.widthLc') + ' ' + widText(v));
   };
   const select = (e: PointerEvent) => {
     if (e.button === 2) { e.preventDefault(); return openStripMenu(e.clientX, e.clientY, m().id); }
@@ -245,15 +260,15 @@ function Strip(props: { m: Insert; idx: number; full: boolean }) {
   const panDown = (e: PointerEvent) => {
     if (e.button === 2) { e.preventDefault(); e.stopPropagation(); return paramMenu(e.clientX, e.clientY, panT(), () => A.setInsert(m().id, { pan: 0 }, tr('c.mix.pan')), m().color); }
     if (e.button !== 0 && e.button !== 1) return; e.preventDefault(); e.stopPropagation(); A.selectInsert(m().id);
-    if (e.button === 1 || e.altKey) return A.setInsert(m().id, { pan: 0 }, tr('c.mix.pan'));
+    if (e.button === 1 || e.altKey || knobDblPress('pan' + m().id)) return A.setInsert(m().id, { pan: 0 }, tr('c.mix.pan'));
     const g = autoTweak(panT(), tr('c.mix.pan'), n => [put({ pan: n * 2 - 1 })]); let v = shownPan();
-    knobDrag(e, e.currentTarget as Element, dy => { v = clamp(v + dy / KNOB_TRAVEL * 2, -1, 1); g.move((v + 1) / 2); say('Pan ' + panText(v)); }, () => g.end());
+    knobDrag(e, e.currentTarget as Element, dy => { v = clamp(v + dy / KNOB_TRAVEL * 2, -1, 1); g.move((v + 1) / 2); say('Pan ' + panText(v)); }, () => g.end(), 'pan' + m().id);
   };
   const faderDown = (e: PointerEvent) => {
     if (e.button === 2) { e.preventDefault(); e.stopPropagation(); return paramMenu(e.clientX, e.clientY, volT(), () => A.setInsert(m().id, { vol: VOL_UNITY }, tr('c.mix.volume')), m().color); }
     if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); A.selectInsert(m().id);
-    if (e.altKey || dblCheck('vol' + m().id)) return A.setInsert(m().id, { vol: VOL_UNITY }, tr('c.mix.volume'));
-    const h = Math.max(40, (e.currentTarget as HTMLElement).getBoundingClientRect().height - 14);
+    if (e.altKey || knobDblPress('vol' + m().id)) return A.setInsert(m().id, { vol: VOL_UNITY }, tr('c.mix.volume'));
+    const el = e.currentTarget as HTMLElement, h = Math.max(40, el.getBoundingClientRect().height - 14);
     // the other selected strips move by the same fader travel, each from where it was (only
     // while writing static values: a capture records the grabbed fader's envelope)
     const v0 = shownVol(), group = A.selectedInserts().includes(m().id) ? A.selectedInserts().filter(id => id !== m().id).map(id => ({ id, vol: S.project.inserts.find(x => x.id === id)?.vol ?? VOL_UNITY })) : [];
@@ -263,11 +278,13 @@ function Strip(props: { m: Insert; idx: number; full: boolean }) {
       const linked = group.map(o => A.insertOp(o.id, { vol: clamp(o.vol + (n - v0), 0, 1) })).filter((o): o is Op => !!o);
       return [put({ vol: n }), ...linked];
     });
-    let v = shownVol(), ly = e.clientY;
-    track(ev => {
-      v = clamp(v + (ly - ev.clientY) / h * fineMul(ev), 0, 1); ly = ev.clientY;
+    let v = shownVol();
+    // the pointer is hidden and held for the drag (a fine drag would leave the cap behind), then put back on the cap
+    lockDrag(e, el, (_dx, dy) => {
+      if (!dy) return;
+      v = clamp(v - dy / h, 0, 1);
       g.move(v); say(tr('c.mix.volume') + ' ' + volText(v) + (group.length ? ' · +' + group.length : ''));
-    }, () => g.end(), 'ns-resize');
+    }, () => g.end(), { key: 'vol' + m().id, land: () => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 7 + (1 - v) * (r.height - 14) }; } });
   };
   const wheel = (k: 'pan' | 'vol') => (e: WheelEvent) => {
     const d = e.deltaY || e.deltaX; if (!d) return;
@@ -303,7 +320,10 @@ function Strip(props: { m: Insert; idx: number; full: boolean }) {
     setRouteDrag(at(e)); say(tr('c.rt.dragHint'));
     track(ev => setRouteDrag(at(ev)), ev => {
       const d = at(ev); setRouteDrag(null);
-      if (d?.over != null && ev.type === 'pointerup') sendTo(from, d.over);
+      if (d?.over == null || ev.type !== 'pointerup') return;
+      // onto the Master: the output into the master (a send cannot go there; FL's master route)
+      if (d.over === 0) { const src = S.project.inserts.find(x => x.id === from); if (src && !toMaster(src)) setToMaster(from, true); else say(tr('c.rt.alreadyMaster', { a: tName(src?.name ?? '') || 'Insert ' + from })); }
+      else sendTo(from, d.over);
     }, 'copy');
   };
   return (
@@ -334,65 +354,87 @@ function Strip(props: { m: Insert; idx: number; full: boolean }) {
             <span class="fxdot" /><span class="fxt">{m().fx.length}<span class="fxw"> FX</span></span></button>
         </Show>
       </div>
-      <StripFx m={m()} full={props.full} />
-      <div class="knobrow">
-      <div style={{ display: 'flex', 'flex-direction': 'column', 'align-items': 'center', gap: '2px' }}>
-        <div class={['pandial', { auto: isAutomated(panT()) }]} onPointerDown={panDown} onWheel={wheel('pan')} onContextMenu={e => e.preventDefault()} title={tr('c.mix.panTip')}>
-          <svg width="30" height="30" viewBox="0 0 30 30" style={{ position: 'absolute', inset: 0 }}>
-            <circle cx="15" cy="15" r="11" fill="none" transform="rotate(135 15 15)" style={{ stroke: 'var(--knob-track)', 'stroke-width': '2.5px', 'stroke-linecap': 'round', 'stroke-dasharray': '51.84px 69.12px' }} />
-            <circle cx="15" cy="15" r="11" fill="none" transform="rotate(135 15 15)" style={{ stroke: 'var(--pan)', 'stroke-width': '2.5px', 'stroke-linecap': 'round', 'stroke-dasharray': pan().dash, 'stroke-dashoffset': pan().off }} />
-          </svg>
-          <div class="pcap" />
-          <div class="pptr" style={{ transform: `rotate(${pan().angle}deg)` }} />
+      <Show when={lay().fx}><StripFx m={m()} full={props.full} rows={props.fxRows} /></Show>
+      <Show when={lay().eq !== 'none'}>
+        <StripEqMini m={m()} wide={lay().eq === 'knobs'} w={stripPx() - 14} />
+      </Show>
+      {/* the light, pan and width. The shortest mixer leaves them out (faders and meters only). A short mixer: one row of small controls (light and pan; a wide
+          strip has room for width too, the master shows its clip light instead of pan). With room:
+          full knobs with their values, the light on a row of its own (beside them on a wide strip) */}
+      <Show when={lay().knobs !== 'none'}>
+      <div class={['sctl', 'k-' + lay().knobs]}>
+        <div class="ledg">
+          <AudibilityLight class="mixled" name={insName(m())} audible={audible()} muted={m().muted} solo={m().solo}
+            onToggle={() => A.toggleInsertLed(m().id)} onSolo={m().id === 0 ? undefined : () => A.soloInsertLed(m().id)} />
+          {/* the master's clip LED: latched over 0 dBFS, where an export clips */}
+          <Show when={m().id === 0}>
+            <button class={['clipcap', { on: !!masterClip() }]} onPointerDown={stop}
+              title={masterClipTip()}
+              onClick={() => resetMasterClip()}>{masterClip() ? '+' + masterClip()!.overDb.toFixed(1) : 'CLIP'}</button>
+          </Show>
         </div>
-        <span class={['pantxt', { def: Math.abs(shownPan()) < 1e-4 }]}>{panText(shownPan())}</span>
-      </div>
-      <div style={{ display: 'flex', 'flex-direction': 'column', 'align-items': 'center', gap: '2px' }}>
-        <div class="pandial wdial" onPointerDown={widDown} onWheel={widWheel} onContextMenu={e => e.preventDefault()} title={tr('c.mix.widthTip')}>
-          <svg width="30" height="30" viewBox="0 0 30 30" style={{ position: 'absolute', inset: 0 }}>
-            <circle cx="15" cy="15" r="11" fill="none" transform="rotate(135 15 15)" style={{ stroke: 'var(--knob-track)', 'stroke-width': '2.5px', 'stroke-linecap': 'round', 'stroke-dasharray': '51.84px 69.12px' }} />
-            <circle cx="15" cy="15" r="11" fill="none" transform="rotate(135 15 15)" style={{ stroke: 'var(--green)', 'stroke-width': '2.5px', 'stroke-linecap': 'round', 'stroke-dasharray': widArc().dash, 'stroke-dashoffset': widArc().off }} />
-          </svg>
-          <div class="pcap" />
-          <div class="pptr" style={{ transform: `rotate(${widArc().angle}deg)` }} />
-        </div>
-        <span class={['pantxt', { def: widText(wid()) === widText(1) }]}>{widText(wid())}</span>
-      </div>
-      </div>
-      <div class="row" style={{ gap: '2px', 'justify-content': 'center' }}>
-        <MuteSolo class="mute" muted={m().muted} solo={m().solo} noSolo={m().id === 0} muteTip={tr('c.mix.muteTip')} soloTip={tr('c.mix.soloTip')}
-          onMute={() => A.toggleInsertMute(m().id)} onSolo={add => A.toggleInsertSolo(m().id, add)} />
-        {/* the master's clip LED (its meter's red cap): latched over 0 dBFS, where an export clips */}
-        <Show when={m().id === 0}>
-          <button class={['clipcap', { on: !!masterClip() }]} onPointerDown={stop}
-            title={masterClipTip()}
-            onClick={() => resetMasterClip()}>{masterClip() ? '+' + masterClip()!.overDb.toFixed(1) : 'CLIP'}</button>
+        <Show when={lay().knobs === 'full' || wide() || m().id !== 0}>
+          <div class="kn">
+            <div class={['pandial', { auto: isAutomated(panT()), 'loc-pulse': locateMatches(panT()) }]} onPointerDown={panDown} onWheel={wheel('pan')} onContextMenu={e => e.preventDefault()} title={tr('c.mix.panTip')}>
+              <svg width="30" height="30" viewBox="0 0 30 30" style={{ position: 'absolute', inset: 0 }}>
+                <circle cx="15" cy="15" r="11" fill="none" transform="rotate(135 15 15)" style={{ stroke: 'var(--knob-track)', 'stroke-width': '2.5px', 'stroke-linecap': 'round', 'stroke-dasharray': '51.84px 69.12px' }} />
+                <circle cx="15" cy="15" r="11" fill="none" transform="rotate(135 15 15)" style={{ stroke: 'var(--pan)', 'stroke-width': '2.5px', 'stroke-linecap': 'round', 'stroke-dasharray': pan().dash, 'stroke-dashoffset': pan().off }} />
+              </svg>
+              <div class="pcap" />
+              <div class="pptr" style={{ transform: `rotate(${pan().angle}deg)` }} />
+            </div>
+            <span class={['pantxt', { def: Math.abs(shownPan()) < 1e-4 }]}>{panText(shownPan())}</span>
+          </div>
+        </Show>
+        <Show when={lay().knobs === 'full' || (wide() && m().id !== 0)}>
+          <div class="kn">
+            <div class={['pandial wdial', { auto: isAutomated(widT()), 'loc-pulse': locateMatches(widT()) }]} onPointerDown={widDown} onWheel={widWheel} onContextMenu={e => e.preventDefault()} title={tr('c.mix.widthTip')}>
+              <svg width="30" height="30" viewBox="0 0 30 30" style={{ position: 'absolute', inset: 0 }}>
+                <circle cx="15" cy="15" r="11" fill="none" transform="rotate(135 15 15)" style={{ stroke: 'var(--knob-track)', 'stroke-width': '2.5px', 'stroke-linecap': 'round', 'stroke-dasharray': '51.84px 69.12px' }} />
+                <circle cx="15" cy="15" r="11" fill="none" transform="rotate(135 15 15)" style={{ stroke: 'var(--green)', 'stroke-width': '2.5px', 'stroke-linecap': 'round', 'stroke-dasharray': widArc().dash, 'stroke-dashoffset': widArc().off }} />
+              </svg>
+              <div class="pcap" />
+              <div class="pptr" style={{ transform: `rotate(${widArc().angle}deg)` }} />
+            </div>
+            <span class={['pantxt', { def: widText(wid()) === widText(1) }]}>{widText(wid())}</span>
+          </div>
         </Show>
       </div>
-      {/* docked, the fader keeps one height (a taller mixer shows effect rows above the knobs instead,
-          StripFx); maximized, the effect rows have a fixed room (five and "+ effect") and the fader
-          takes all the rest, for fine moves */}
-      <div style={{ flex: props.full ? '1 1 0' : `0 1 ${FADER_H}px`, 'min-height': '50px', display: 'flex', 'justify-content': 'center', gap: '3px' }}>
-        <div class="meter"><div class="rms" ref={rl} /><div class="peakcap" ref={fl} /></div>
-        <div class="meter"><div class="rms" ref={rr} /><div class="peakcap" ref={fr} /></div>
-        <div class={['fader', { auto: isAutomated(volT()) }]} onPointerDown={faderDown} onWheel={wheel('vol')} onContextMenu={e => e.preventDefault()} title={tr('c.mix.faderTip')}>
+      </Show>
+      {/* the fader takes the room the rest leaves. Docked, the effect rows first get the room the
+          longest chain needs (the fader keeps at least `FADER_H`), a taller mixer then lengthens
+          the fader; maximized, the rows have a fixed room (five and "+ effect") */}
+      <div class="fwrap" style={!props.full && lay().fx ? { flex: `1 0 ${FADER_H}px` } : { flex: '1 1 0' }}>
+        {/* 0 dBFS on the meters themselves (the scale is −60…+6 dB): above it, the signal clips at the output */}
+        {/* left and right in one frame; the level's dB scale beside them (numbers on the master and under the pointer) */}
+        <div class="meters">
+          <div class="mscale" aria-hidden="true">
+            <For each={METER_MARKS}>{db => <span class={{ u: db === 0 }} style={{ top: `${(METER_TOP - db) / METER_SPAN * 100}%` }}>{db === 0 ? '0' : String(-db)}</span>}</For>
+          </div>
+          <div class="meter"><div class="rms" ref={rl} /><div class="peakcap" ref={fl} /><div class="m0" /></div>
+          <div class="meter"><div class="rms" ref={rr} /><div class="peakcap" ref={fr} /><div class="m0" /></div>
+        </div>
+        <div class={['fader', { auto: isAutomated(volT()), 'loc-pulse': locateMatches(volT()) }]} onPointerDown={faderDown} onWheel={wheel('vol')} onContextMenu={e => e.preventDefault()} title={tr('c.mix.faderTip') + ' · ' + volText(shownVol())}>
           <div class="fslot" />
-          {/* the dB scale: a tick per mark on every fader; the numbers on the master and under the pointer */}
+          {/* the fader's travel: a tick per mark (0 dB the long one); the numbers are the meters' */}
           <For each={FADER_MARKS}>{([db, t]) => (
-            <div class={['tick', { u: db === 0 }]} style={{ top: `calc(${1 - t} * (100% - 14px) + 7px)` }}><span>{db > 0 ? '+' + db : db === 0 ? '0' : String(-db)}</span></div>
+            <div class={['tick', { u: db === 0 }]} style={{ top: `calc(${1 - t} * (100% - 14px) + 7px)` }} />
           )}</For>
           <div class="cap" style={{ top: `calc(${1 - shownVol()} * (100% - 14px))` }}><div /></div>
         </div>
       </div>
-      <span class={['db', { unity: Math.abs(shownVol() - VOL_UNITY) < 1e-4 }]}>{volText(shownVol())}</span>
-      <Show when={props.full}>
-        <span class="route" title={route()}>{route()}</span>
-        {/* routing (the cables below the strips): drag the dot onto another strip = a send; M = into the master */}
+      <Show when={lay().foot}><span class={['db', { unity: Math.abs(shownVol() - VOL_UNITY) < 1e-4 }]}>{volText(shownVol())}</span></Show>
+      <Show when={props.full}><span class="route" title={route()}>{route()}</span></Show>
+      {/* routing (the cables below the strips): drag the dot onto another strip = a send, onto the
+          Master = its output back into the master. Always maximized; docked while the cable lane
+          shows (#437): the lane's hint and drags assume the dot is there. The output into the
+          master is the selected insert's cable to the Master (FL), not a button per strip */}
+      <Show when={props.full || props.routed}>
         <div class="rtport">
           <Show when={m().id !== 0}>
-            <span class="rtdot" title={tr('c.rt.portTip')} onPointerDown={portDown} />
-            <button class={['rtm', { on: toMaster(m()) }]} title={tr('c.rt.mTip')} aria-pressed={toMaster(m()) ? 'true' : 'false'} aria-label={tr('c.rt.toMaster')}
-              onPointerDown={stop} onClick={() => setToMaster(m().id, !toMaster(m()))}>M</button>
+            {/* heard nowhere (no master, no send, no sidechain it drives): the dot warns, as FL's unrouted insert */}
+            <span class={['rtdot', { silent: !toMaster(m()) && !sendsOf(m()).length && !drivesKey(m().id) }]}
+              title={!toMaster(m()) && !sendsOf(m()).length && !drivesKey(m().id) ? tr('c.rt.unroutedTip') : tr('c.rt.portTip')} onPointerDown={portDown} />
           </Show>
         </div>
       </Show>
@@ -414,6 +456,12 @@ const fxDropEnd = () => { if (fxTarget) delete fxTarget.dataset.fxDrop; fxTarget
 const fxGhost = (x: number, y: number, m: Insert | null, copy: boolean, color: string) =>
   setU('ghost', m ? { x: x + 12, y: y + 8, name: tr(copy ? 'c.mix.dropCopy' : 'c.mix.dropMove', { name: insName(m) }), color } : null);
 
+async function dropFx(ids: Id[], target: Id, copy: boolean) {
+  if (!await A.moveFxTo(ids, target, copy)) return;
+  const header = document.querySelector<HTMLElement>(`.strip[data-ins="${target}"] .nmrow`);
+  if (header) editMark(header, 2, header.clientHeight - 2, Math.max(1, header.clientWidth - 4), 2);
+}
+
 function FxSlot(props: { f: Fx; n: number; insId: Id }) {
   const f = () => props.f;
   const info = () => presetInfo(S.catalog, f(), S.project.bpm);
@@ -424,7 +472,12 @@ function FxSlot(props: { f: Fx; n: number; insId: Id }) {
   const down = (e: PointerEvent) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button,.miniknob')) return;
     e.preventDefault();
-    const sy = e.clientY, rowH = 34, ins0 = S.project.inserts.find(m => m.id === props.insId)!;
+    const slot = e.currentTarget as HTMLElement, list = slot.parentElement!;
+    const next = slot.nextElementSibling as HTMLElement | null;
+    const rowH = next ? next.offsetTop - slot.offsetTop || 34 : 34;
+    const animate = motionOK();
+    const heldRow = () => list.querySelector<HTMLElement>(`[data-motion-fx="${fxId}"]`);
+    const sy = e.clientY, ins0 = S.project.inserts.find(m => m.id === props.insId)!;
     const i0 = ins0.fx.findIndex(x => x.id === f().id), fxId = f().id;
     let g: Gesture | null = null;
     setU('fxSel', fxId);
@@ -437,23 +490,44 @@ function FxSlot(props: { f: Fx; n: number; insId: Id }) {
       copy = ev.ctrlKey || ev.metaKey;
       onto = fxDropAt(ev.clientX, ev.clientY, props.insId);
       fxGhost(ev.clientX, ev.clientY, onto, copy, color);
-      if (onto) return;
+      const held = animate ? heldRow() : null;
+      if (onto) { held?.style.removeProperty('translate'); return; }
       const ins = S.project.inserts.find(m => m.id === props.insId); if (!ins) return;
       const cur = ins.fx.findIndex(x => x.id === fxId), to = clamp(i0 + Math.round(dy / rowH), 0, ins.fx.length - 1);
-      if (cur >= 0 && to !== cur) { g ??= new Gesture(tr('c.mix.fxOrder')); g.update([{ op: 'moveFx', fxId, to }]); }
+      if (cur >= 0 && to !== cur) {
+        const offsets = new Map<string, number>();
+        if (animate) for (const row of list.querySelectorAll<HTMLElement>('[data-motion-fx]')) {
+          offsets.set(row.dataset.motionFx!, row.getBoundingClientRect().top);
+        }
+        g ??= new Gesture(tr('c.mix.fxOrder')); g.update([{ op: 'moveFx', fxId, to }]);
+        if (offsets.size) queueMicrotask(() => {
+          for (const row of list.querySelectorAll<HTMLElement>('[data-motion-fx]')) {
+            const start = offsets.get(row.dataset.motionFx!);
+            if (start == null || row.dataset.motionFx === String(fxId)) continue;
+            for (const animation of row.getAnimations()) if (animation.id === 'fx-order') animation.cancel();
+            const dy = start - row.getBoundingClientRect().top;
+            if (dy) row.animate([{ translate: '0 ' + dy + 'px' }, { translate: '0 0' }], { id: 'fx-order', duration: 100, easing: 'ease-out' });
+          }
+        });
+      }
+      if (animate) {
+        const node = heldRow();
+        if (node) node.style.translate = '0 ' + (dy - (to - i0) * rowH) + 'px';
+      }
     }, ev => {
+      heldRow()?.style.removeProperty('translate');
       fxDropEnd();
       if (!moved) return A.openPlug(fxId);
       dragCursor(null); setU('fxDrag', null);
       if (g) { g.end(); if (!onto) say(tr('c.mix.fxOrderDone')); }
-      if (onto && ev.type === 'pointerup') void A.moveFxTo([fxId], onto.id, copy);
+      if (onto && ev.type === 'pointerup') void dropFx([fxId], onto.id, copy);
     });
   };
   return (
-    <div class={['slot', { on: U.fxSel === f().id, drag: U.fxDrag === f().id }]} onPointerDown={down} title={tr('c.mix.slotTip')}>
+    <div data-motion-fx={f().id} class={['slot', { on: U.fxSel === f().id, drag: U.fxDrag === f().id }]} onPointerDown={down} title={tr('c.mix.slotTip')}>
       {/* the row drags by its grip (and anywhere else on it): the order is the signal path */}
       <span class="grip" aria-hidden="true"><svg width="8" height="14" viewBox="0 0 8 14"><g fill="currentColor"><circle cx="2" cy="2" r="1.2" /><circle cx="6" cy="2" r="1.2" /><circle cx="2" cy="7" r="1.2" /><circle cx="6" cy="7" r="1.2" /><circle cx="2" cy="12" r="1.2" /><circle cx="6" cy="12" r="1.2" /></g></svg></span>
-      <FxTile type={f().type} size={22} dim={f().bypass} />
+      <DeviceIcon d={fxDevice(f())} size={22} dim={f().bypass} />
       <div style={{ flex: 1, 'min-width': 0, display: 'flex', 'flex-direction': 'column', gap: '1px' }}>
         <span class="ell" style={{ font: '500 12px var(--sans)', color: f().bypass ? 'var(--fg4)' : 'var(--fg-hi)' }}>{A.fxName(f())}</span>
         <Show when={S.fxErrors[f().id]} fallback={
@@ -464,7 +538,7 @@ function FxSlot(props: { f: Fx; n: number; insId: Id }) {
       </div>
       <Show when={f().type !== 'plugin'}>
         <div class="slotmix" title={'Mix ' + Math.round(mixV() * 100) + '%'}>
-          <MiniKnob key={'smix' + f().id} title={tr('c.mix.slotMixTip', { v: Math.round(mixV() * 100) })} t={mixV} automated={() => isAutomated(mixT())} overridden={() => isOverridden(mixT())}
+          <MiniKnob key={'smix' + f().id} title={tr('c.mix.slotMixTip', { v: Math.round(mixV() * 100) })} t={mixV} automated={() => isAutomated(mixT())} overridden={() => isOverridden(mixT())} locate={() => locateMatches(mixT())}
             onStart={() => { mg = autoTweak(mixT(), 'Mix', mixOp); }} onChange={t => { mg?.move(t); say(A.fxName(f()) + ' · Mix ' + Math.round(t * 100) + '%'); }}
             onEnd={() => { mg?.end(); mg = null; }} onReset={() => commit(mixOp(1), 'Mix')} onWheel={t => autoWheel(mixT(), 'smix' + f().id, 'Mix', t, mixOp)}
             onMenu={(x, y) => paramMenu(x, y, mixT(), () => commit(mixOp(1), 'Mix'), FXMETA[f().type].color)} />
@@ -479,8 +553,74 @@ function FxSlot(props: { f: Fx; n: number; insId: Id }) {
   );
 }
 
-/** Strip width (`.strip`, border-box) and how many strips past each edge stay built. */
-const STRIP_W = 86, STRIP_MARGIN = 4;
+/** A strip's pitch (its width and the 2 px between strips) per strip size; how many strips past each edge stay built. */
+const STRIP_PX: Record<MixStrip, number> = { compact: 64, normal: 86, wide: 124 };
+export const stripPx = () => STRIP_PX[prefs().mixStrip];
+const STRIP_MARGIN = 4;
+
+/** What of the strip EQ a strip shows: nothing, its line, or its line and knobs. */
+type EqRoom = 'none' | 'line' | 'knobs';
+/**
+ * What a strip shows in the height it has. `knobs`: nothing (the shortest mixer is faders and
+ * meters only), the light with pan (and width) as one row of small controls, or full knobs with
+ * their values. `foot`: the fader's dB readout. `scale`: the
+ * numbers on the fader's dB scale. `eq`: the strip EQ. `fx`: the effect rows.
+ */
+export interface StripLayout { knobs: 'none' | 'mini' | 'full'; foot: boolean; scale: boolean; eq: EqRoom; fx: boolean }
+/** What the user keeps on the strips (the Mixer's menu, `prefs`): each one left out gives its room to the faders and meters. */
+export interface StripShow { fx: boolean; eq: boolean; vals: boolean; foot: boolean; routing: boolean }
+const SHOW_ALL: StripShow = { fx: true, eq: true, vals: true, foot: true, routing: true };
+const stripShow = (): StripShow => { const p = prefs(); return { fx: p.mixFxRows, eq: p.mixStripEq, vals: p.mixKnobVals, foot: p.mixDbFoot, routing: p.mixRouting }; };
+/** Heights (px) the layout counts with; they match styles.css (`.strip`, `.sctl`, `.seq`). `knobsBare`: full knobs without their values; `route` / `port`: the Mix view's foot (what plays into the insert; the send dot and "M"). */
+const LAY = { gap: 8, head: 26, pad: 8, mini: 24, foot: 12, knobs: 42, knobsBare: 30, led: 19, eqLine: 24, eqKnobs: 32, route: 20, port: 26 };
+/**
+ * The strip's layout for a strip row `h` px tall (0 = not measured yet: everything). One list in
+ * the order a mix needs it: the fader always; then, each only while the fader keeps a good
+ * length after it, the light with pan, the dB readout, full pan and width knobs, the EQ's line,
+ * the effect rows, and the EQ's knobs (Wide). A short mixer is thus a simpler one, never a
+ * squeezed one. `full`: the Mix view (its effect rows have a fixed room, its strips a routing foot).
+ * `routed` (docked with the cable lane, #437): the strips also carry the send port row.
+ */
+export function stripLayout(size: MixStrip, h: number, full = false, show: StripShow = SHOW_ALL, routed = false): StripLayout {
+  const want: EqRoom = !show.eq || size === 'compact' ? 'none' : size === 'wide' ? 'knobs' : 'line';
+  if (!h) return { knobs: 'full', foot: show.foot, scale: true, eq: want, fx: show.fx };
+  const L = LAY;
+  // the fader's length with the least a strip shows: its name (the Mix view's strips carry the
+  // route row and, while routing shows, the send port; docked with the cable lane (#437), just the port)
+  let f = h - L.head - L.gap - L.pad - (full ? L.route + L.port : routed && show.routing ? L.port : 0);
+  /** Show a section that costs the fader `cost` px, if the fader still has `keep` px after it. */
+  const take = (cost: number, keep: number) => (f - cost >= keep ? (f -= cost, true) : false);
+  const mini = take(L.mini + L.gap, 96);
+  const foot = show.foot && mini && take(L.foot + L.gap, 88);
+  // full knobs replace the small row; a wide strip keeps the light beside them, the others give it a row of its own
+  const kh = show.vals ? L.knobs : L.knobsBare;
+  const knobs = mini && (foot || !show.foot) && take(size === 'wide' ? kh - L.mini : kh + L.gap + L.led - L.mini, 104);
+  const line = want !== 'none' && knobs && take(L.eqLine + L.gap, 96);
+  const fx = show.fx && knobs && (full ? take((FX_ROWS_FULL + 1) * FX_ROW + L.gap, 120) : take(3 * FX_ROW + L.gap, FADER_H));
+  const eqKnobs = want === 'knobs' && line && fx && take(L.eqKnobs + 3, full ? 120 : FADER_H);
+  return { knobs: knobs ? 'full' : mini ? 'mini' : 'none', foot, scale: f >= 112, eq: eqKnobs ? 'knobs' : line ? 'line' : 'none', fx };
+}
+
+/** The strip sizes (FL's mixer layouts): the Mixer's title-bar menu. Compact leaves the EQ out. */
+export function stripSizeItems(): MenuItem[] {
+  const name: Record<MixStrip, string> = { compact: tr('c.mix.stripCompact'), normal: tr('c.mix.stripNormal'), wide: tr('c.mix.stripWide') };
+  return [{ t: 'sec', label: tr('c.mix.stripW') }, ...MIX_STRIPS.map(k => ({ t: 'item' as const, label: name[k], checked: prefs().mixStrip === k, act: () => setPref('mixStrip', k) })), ...stripShowItems()];
+}
+/** What the strips show (the Mixer's title-bar menu and a strip's): each is a switch, kept on this computer. */
+export function stripShowItems(): MenuItem[] {
+  const sw = (k: 'mixFxRows' | 'mixStripEq' | 'mixKnobVals' | 'mixDbFoot' | 'mixRouting', label: string, title: string, disabled = false): MenuItem =>
+    ({ t: 'item', label, title, checked: prefs()[k], disabled, act: () => setPref(k, !prefs()[k]) });
+  const compact = prefs().mixStrip === 'compact';
+  return [
+    { t: 'sec', label: tr('c.mix.show') },
+    sw('mixFxRows', tr('c.mix.showFx'), tr('c.mix.showFxTip')),
+    sw('mixStripEq', tr('c.mix.showEq'), tr(compact ? 'c.mix.showEqCompact' : 'c.mix.showEqTip'), compact),
+    sw('mixKnobVals', tr('c.mix.showVals'), tr('c.mix.showValsTip')),
+    sw('mixDbFoot', tr('c.mix.showDb'), tr('c.mix.showDbTip')),
+    sw('mixRouting', tr('c.mix.showRouting'), tr('c.mix.showRoutingTip')),
+  ];
+}
+setPaneMenuExtra('mix', () => [...stripSizeItems(), { t: 'sep' }]);
 /** Where each strip row was scrolled (the docked row is built again after the Mix view, and the other way round). */
 const stripScroll = { dock: 0, full: 0 };
 
@@ -498,7 +638,7 @@ export function wheelStrips(row: HTMLElement, e: WheelEvent) {
     if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight) return;
   }
   e.preventDefault();
-  row.scrollLeft += e.deltaMode === 1 ? d * STRIP_W / 3 : e.deltaMode === 2 ? d * row.clientWidth : d;
+  row.scrollLeft += e.deltaMode === 1 ? d * stripPx() / 3 : e.deltaMode === 2 ? d * row.clientWidth : d;
 }
 
 /** Names of the samples whose clips play into insert `id` on their own (the clip editor's MIXER). */
@@ -516,8 +656,15 @@ function samplesOn(id: Id): string[] {
 function Strips(props: { full: boolean }) {
   let el!: HTMLDivElement;
   const key = props.full ? 'full' : 'dock';
-  const [view, setView] = createSignal({ x: 0, w: window.innerWidth });
-  const sync = () => { stripScroll[key] = el.scrollLeft; if (el.scrollLeft !== view().x || el.clientWidth !== view().w) setView({ x: el.scrollLeft, w: el.clientWidth }); };
+  const [view, setView] = createSignal({ x: 0, w: window.innerWidth, h: 0 });
+  const sync = () => { stripScroll[key] = el.scrollLeft; if (el.scrollLeft !== view().x || el.clientWidth !== view().w || el.clientHeight !== view().h) setView({ x: el.scrollLeft, w: el.clientWidth, h: el.clientHeight }); };
+  // the cable lane: always in the maximized Mixer (it is where routing is done); docked and
+  // floating while the Show menu's "Cables in docked Mixer" is on — the title bar's Cables chip
+  // and Settings flip it too (#437). Docked it asks for room first: below the breakpoint it would
+  // cost the strips their knob row, so it waits for a taller Mixer
+  const routed = () => props.full || (prefs().mixRouting && (!view().h || view().h >= LANE_DOCK_FROM));
+  // the strip row's own height (the Mix view's routing lane is under it; docked, its compact lane)
+  const lay = createMemo(() => stripLayout(prefs().mixStrip, view().h && Math.max(1, view().h - (routed() ? (props.full ? LANE_H : LANE_DOCK) : 0)), props.full, stripShow(), routed()), { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
   onMount(() => {
     el.scrollLeft = stripScroll[key];
     sync();
@@ -528,6 +675,8 @@ function Strips(props: { full: boolean }) {
     const stop = addFrameTask(meterTask);
     onCleanup(() => { el.removeEventListener('scroll', sync); el.removeEventListener('wheel', wheel); ro.disconnect(); stop(); });
   });
+  // docked, every strip's effect area is as tall as the longest chain needs (and "+ effect"), up to ten rows
+  const fxRows = createMemo(() => Math.min(10, Math.max(3, ...S.project.inserts.map(m => m.fx.length + 1))));
   // an insert asked for elsewhere (double-click on a window's header, a track's number): scroll its strip into view
   // (a request already shown is not repeated when the row mounts again: it keeps its own scroll)
   let seen = revealed()?.n;
@@ -536,39 +685,48 @@ function Strips(props: { full: boolean }) {
     seen = r.n;
     const i = S.project.inserts.findIndex(m => m.id === r.id); if (i < 0) return;
     // docked, the pinned Master covers the row's first strip width: an insert under it is hidden
-    const pin = !props.full && i > 0 ? STRIP_W : 0;
-    const left = i * STRIP_W, w = el.clientWidth;
-    if (left < el.scrollLeft + pin || left + STRIP_W > el.scrollLeft + w) el.scrollTo({ left: Math.max(0, left - pin - (w - pin - STRIP_W) / 2), behavior: 'smooth' });
+    const sw = stripPx(), pin = !props.full && i > 0 ? sw : 0;
+    const left = i * sw, w = el.clientWidth;
+    if (left < el.scrollLeft + pin || left + sw > el.scrollLeft + w) el.scrollTo({ left: Math.max(0, left - pin - (w - pin - sw) / 2), behavior: 'smooth' });
   });
   // the Master (first) strip is always built: the docked row keeps it pinned at the left while the rest scrolls
-  const near = (i: number) => { if (i === 0) return true; const v = view(), m = STRIP_MARGIN * STRIP_W; return (i + 1) * STRIP_W > v.x - m && i * STRIP_W < v.x + v.w + m; };
+  const near = (i: number) => { if (i === 0) return true; const v = view(), sw = stripPx(), m = STRIP_MARGIN * sw; return (i + 1) * sw > v.x - m && i * sw < v.x + v.w + m; };
   const row = () => (
     <>
-      <For each={S.project.inserts}>{(m, i) => <Show when={near(i())} fallback={<div class="strip" />}><Strip m={m} idx={i()} full={props.full} /></Show>}</For>
+      <For each={S.project.inserts}>{(m, i) => <Show when={near(i())} fallback={<div class="strip" />}><Strip m={m} idx={i()} full={props.full} routed={routed()} lay={lay()} fxRows={fxRows()} /></Show>}</For>
       <button class="addIns" onClick={A.addInsert} title={tr('c.mix.addInsert')}>+</button>
     </>
   );
   return (
-    <div ref={el} class={['strips', { routed: props.full }]}>
-      <Show when={props.full} fallback={row()}>
+    <div ref={el} class={['strips', 'sw-' + prefs().mixStrip, { routed: props.full || routed(), noscale: !lay().scale, bare: lay().knobs === 'none', novals: !prefs().mixKnobVals }]} style={{ '--strip-w': stripPx() + 'px' }}>
+      <Show when={props.full || routed()} fallback={row()}>
         <div class="striprow">{row()}</div>
-        <RouteLane />
+        <Show when={routed()}><RouteLane compact={!props.full} scrollX={view().x} /></Show>
       </Show>
     </div>
   );
 }
 
-// ---- routing cables (the maximized mixer): one per send, from the source strip to the target's
+// ---- routing cables (the maximized mixer, and docked while the Cables chip is on #437): one per send, from the source strip to the target's
 
 /** Height (px) of the cable lane under the strips. */
 const LANE_H = 86;
+/** Height (px) of the docked cable lane: the same curves with room for their depth steps (a busy
+ *  routing must not draw its cables on top of each other), shallower so the strips keep their room. */
+const LANE_DOCK = 64;
+/** Docked, the lane shows from this strips' height up: below it, it would cost the strips their
+ *  knob row, so it waits for a taller Mixer (a docked Mixer of 305 px carries the lane and keeps
+ *  the rungs it had without cables). */
+const LANE_DOCK_FROM = 305;
 /** A send being dragged from a strip's dot: lane coordinates, and the strip under the pointer. */
 const [routeDrag, setRouteDrag] = createSignal<{ from: Id; x: number; y: number; over: Id | null } | null>(null);
 /** Width (px) of one strip in the maximized mixer, as laid out (measured by the lane). */
 const [stripW, setStripW] = createSignal(112);
 let laneEl: HTMLDivElement | undefined;
 
-function RouteLane() {
+/** The cable lane under the strips. `compact`: docked / floating (shallower curves; a send's level chip only on the selected insert's cables). */
+function RouteLane(props: { compact?: boolean; scrollX?: number }) {
+  const laneH = () => props.compact ? LANE_DOCK : LANE_H;
   let el!: HTMLDivElement;
   onMount(() => {
     laneEl = el;
@@ -583,24 +741,52 @@ function RouteLane() {
   // sidechains (a Compressor on "to" listening to "from"): dashed, they carry no sound into the mix
   const scCables = createMemo(() => S.project.inserts.flatMap(t => sidechainSources(t).filter(k => index().has(k.id)).map(k => `${k.id}:${t.id}`)));
   const cx = (i: number) => i * stripW() + stripW() / 2;
-  // a cable dips lower the farther it goes, and one more step per send of the same strip (no stacking)
-  const geo = (a: number, b: number, k: number) => {
-    const x1 = cx(a), x2 = cx(b), depth = Math.min(LANE_H - 14, 16 + Math.min(44, Math.abs(x2 - x1) * 0.12) + k * 9);
-    return { d: `M${x1} 0 C${x1} ${depth} ${x2} ${depth} ${x2} 0`, mx: (x1 + x2) / 2, my: depth * 0.75 };
+  // the selected insert's output into the master (FL shows only the selected one's, so a big
+  // project's lane stays readable): docked, the Master is pinned at the left of the scrolled row
+  const masterCable = createMemo(() => {
+    const m = S.project.inserts.find(x => x.id === U.mixSel);
+    const mi = index().get(0);
+    if (!m || m.id === 0 || !toMaster(m) || mi == null) return null;
+    const x2 = props.compact && mi === 0 ? Math.max(cx(0), (props.scrollX ?? 0) + stripW() / 2) : cx(mi);
+    // drawn as a send is, one depth step below the strip's sends and sidechain (no shared curve)
+    const sc = S.project.inserts.some(t => t.id !== m.id && sidechainSources(t).some(k => k.id === m.id)) ? 1 : 0;
+    return { id: m.id, color: m.color, ...geo(index().get(m.id) ?? 0, mi, sendsOf(m).length + sc, x2) };
+  });
+  const masterMenu = (e: MouseEvent, id: Id) => {
+    e.preventDefault(); e.stopPropagation();
+    const m = S.project.inserts.find(x => x.id === id); if (!m) return;
+    const sends = sendsOf(m).length > 0;
+    openMenu(e.clientX, e.clientY, [
+      { t: 'title', label: nameOf(id) + ' → Master' },
+      { t: 'sep' },
+      { t: 'item', label: tr('c.rt.masterCut'), danger: true, title: sends ? tr('c.rt.toMasterTip') : tr('c.rt.masterCutNo'), act: () => setToMaster(id, false) },
+    ], 220);
   };
+  // a cable dips lower the farther it goes, and one more step per send of the same strip (no stacking).
+  // Compact: the dip is bounded by the room LEFT AFTER the depth step, so the step survives even
+  // where the distance term would clamp — two cables of one strip never land on one curve (a busy
+  // docked lane must stay readable, #444 review, then the user's "cables on top of each other")
+  function geo(a: number, b: number, k: number, bx?: number) {
+    const x1 = cx(a), x2 = bx ?? cx(b), dip = Math.min(44, Math.abs(x2 - x1) * 0.12);
+    const depth = props.compact
+      ? Math.min(laneH() - 6, 16 + k * 9 + Math.min(26, dip))
+      : Math.min(laneH() - 14, 16 + dip + k * 9);
+    return { d: `M${x1} 0 C${x1} ${depth} ${x2} ${depth} ${x2} 0`, mx: (x1 + x2) / 2, my: depth * 0.75, depth };
+  }
   const labelDown = (e: PointerEvent, from: Id, to: Id) => {
     e.stopPropagation(); A.selectInsert(from);
     if (e.button === 2) { e.preventDefault(); return cableMenu(e.clientX, e.clientY, from, to); }
     if (e.button !== 0) return;
     e.preventDefault();
-    if (e.altKey || dblCheck('rt' + from + ':' + to)) { const op = sendGainOp(from, to, 1); if (op) commit([op], tr('c.rt.undoLevel')); return say(levelText(from, to, 1)); }
+    if (e.altKey || knobDblPress('rt' + from + ':' + to)) { const op = sendGainOp(from, to, 1); if (op) commit([op], tr('c.rt.undoLevel')); return say(levelText(from, to, 1)); }
     const g = new Gesture(tr('c.rt.undoLevel'));
-    let v = sendsOf(S.project.inserts.find(m => m.id === from)!).find(s => s.to === to)?.gain ?? 1, ly = e.clientY;
-    track(ev => {
-      v = clamp(v + (ly - ev.clientY) / 100 * fineMul(ev), 0, 2); if (Math.abs(v - 1) < 0.03) v = 1; ly = ev.clientY;
+    let v = sendsOf(S.project.inserts.find(m => m.id === from)!).find(s => s.to === to)?.gain ?? 1, raw = v;
+    // 100 % holds for a few px, so the drag can stop on it
+    knobDrag(e, e.currentTarget as Element, dy => {
+      raw = clamp(raw + dy / 100, 0, 2); v = Math.abs(raw - 1) < 0.03 ? 1 : raw;
       const op = sendGainOp(from, to, v); if (op) g.update([op]);
       say(levelText(from, to, v));
-    }, () => g.end(), 'ns-resize');
+    }, () => g.end(), 'rt' + from + ':' + to);
   };
   const labelWheel = (e: WheelEvent, from: Id, to: Id, gain: number) => {
     const dy = e.deltaY || e.deltaX; if (!dy) return;
@@ -611,8 +797,29 @@ function RouteLane() {
   };
   const lit = (from: Id, to: Id) => U.mixSel === from || U.mixSel === to;
   return (
-    <div ref={el} class="routelane" style={{ height: LANE_H + 'px', width: (S.project.inserts.length * stripW()) + 'px' }}>
-      <svg width={S.project.inserts.length * stripW()} height={LANE_H}>
+    <div ref={el} class={['routelane', { compact: props.compact }]} style={{ height: laneH() + 'px', width: (S.project.inserts.length * stripW()) + 'px' }}>
+      <svg width={S.project.inserts.length * stripW()} height={laneH()}>
+        {/* a faint trace per strip, under its centre (the lane as the strips' circuit board) */}
+        <For each={S.project.inserts}>{(_, i) => (
+          <g class="trace">
+            <line x1={cx(i()) + 0.5} y1={0} x2={cx(i()) + 0.5} y2={laneH() - 3} />
+            <circle cx={cx(i()) + 0.5} cy={laneH() - 3} r="1.6" />
+          </g>
+        )}</For>
+        <Show when={masterCable()}>{mc => (
+          // the same cable as a send's (lit: it belongs to the selected insert); its chip names the
+          // Master — the route has no level of its own — and a click or right-click offers Disconnect
+          <g class="cable master">
+            <path d={mc().d} fill="none" stroke={mc().color} stroke-width={2.5} stroke-linecap="round" pathLength="1" onContextMenu={e => masterMenu(e, mc().id)}>
+              <title>{tr('c.rt.masterTip', { a: nameOf(mc().id) })}</title>
+            </path>
+            <g class="clabel mlabel" onPointerDown={e => { e.stopPropagation(); if (e.button === 0 || e.button === 2) masterMenu(e, mc().id); }} onContextMenu={e => e.preventDefault()}>
+              <title>{tr('c.rt.masterTip', { a: nameOf(mc().id) })}</title>
+              <rect x={mc().mx - 23} y={mc().my - 8} width="46" height="16" rx="3" stroke={mc().color} />
+              <text x={mc().mx} y={mc().my + 3.5} text-anchor="middle">Master</text>
+            </g>
+          </g>
+        )}</Show>
         <For each={cables()}>{key => {
           const [fromId, to, k] = key.split(':').map(Number);
           const src = () => S.project.inserts[index().get(fromId) ?? 0];
@@ -623,12 +830,18 @@ function RouteLane() {
           const g = () => geo(index().get(fromId) ?? 0, index().get(to) ?? 0, k);
           return (
             <g class={['cable', { dim: !lit(c.from.id, c.to) }]}>
-              <path d={g().d} fill="none" stroke={c.from.color} stroke-width={lit(c.from.id, c.to) ? 2.5 : 1.5} stroke-linecap="round" />
-              <g class="clabel" onPointerDown={e => labelDown(e, c.from.id, c.to)} onWheel={e => labelWheel(e, c.from.id, c.to, c.gain)} onContextMenu={e => e.preventDefault()}>
+              <path d={g().d} fill="none" stroke={c.from.color} stroke-width={lit(c.from.id, c.to) ? 2.5 : 1.5} stroke-linecap="round" pathLength="1">
+                {/* the curve itself names the route (compact lane: the level chip shows only while lit) */}
                 <title>{tr('c.rt.cableTip', { a: nameOf(c.from.id), b: nameOf(c.to), v: pct(c.gain) })}</title>
-                <rect x={g().mx - 19} y={g().my - 8} width="38" height="16" rx="3" stroke={c.from.color} />
-                <text x={g().mx} y={g().my + 3.5} text-anchor="middle">{pct(c.gain)}</text>
-              </g>
+              </path>
+              {/* compact: a level chip on the selected insert's cables only — the rest stay readable curves */}
+              <Show when={!props.compact || lit(c.from.id, c.to)}>
+                <g class="clabel" onPointerDown={e => labelDown(e, c.from.id, c.to)} onWheel={e => labelWheel(e, c.from.id, c.to, c.gain)} onContextMenu={e => e.preventDefault()}>
+                  <title>{tr('c.rt.cableTip', { a: nameOf(c.from.id), b: nameOf(c.to), v: pct(c.gain) })}</title>
+                  <rect x={g().mx - 19} y={g().my - 8} width="38" height="16" rx="3" stroke={c.from.color} />
+                  <text x={g().mx} y={g().my + 3.5} text-anchor="middle">{pct(c.gain)}</text>
+                </g>
+              </Show>
             </g>
           );
         }}</For>
@@ -637,13 +850,17 @@ function RouteLane() {
           const src = () => S.project.inserts[index().get(fromId) ?? 0];
           // below the source's sends, so the two never share a curve
           const g = () => geo(index().get(fromId) ?? 0, index().get(to) ?? 0, sendsOf(src()).length);
+          // compact, sharing the pair with a send: the tag drops under that send's level chip
+          const ly = () => props.compact && sendsOf(src()).some(s => s.to === to)
+            ? Math.min(g().depth * 0.75 + 12, laneH() - 8)
+            : g().my;
           return (
             <g class={['cable sc', { dim: !lit(fromId, to) }]}>
               <path d={g().d} fill="none" stroke={src().color} stroke-width={lit(fromId, to) ? 2 : 1.25} stroke-dasharray="4 3" stroke-linecap="round" />
               <g class="clabel" onPointerDown={e => scLabelDown(e, fromId, to)} onContextMenu={e => e.preventDefault()}>
-                <title>{tr('c.sc.cableTip', { a: nameOf(fromId), b: nameOf(to) })}</title>
-                <rect x={g().mx - 13} y={g().my - 8} width="26" height="16" rx="3" stroke={src().color} stroke-dasharray="3 2" />
-                <text x={g().mx} y={g().my + 3.5} text-anchor="middle">SC</text>
+                <title>{tr('c.sc.cableTip', { a: nameOf(fromId), b: nameOf(to), fx: scFx(fromId, to) })}</title>
+                <rect x={g().mx - 13} y={ly() - 8} width="26" height="16" rx="3" stroke={src().color} stroke-dasharray="3 2" />
+                <text x={g().mx} y={ly() + 3.5} text-anchor="middle">SC</text>
               </g>
             </g>
           );
@@ -653,12 +870,14 @@ function RouteLane() {
           return <path class="rtghost" d={`M${x1()} 0 C${x1()} 36 ${d().x} 36 ${d().x} ${d().y}`} fill="none" stroke-width="2" stroke-dasharray="5 4" />;
         }}</Show>
       </svg>
-      <Show when={!cables().length && !scCables().length && !routeDrag()}><div class="lanehint">{tr('c.rt.laneEmpty')}</div></Show>
+      <Show when={!cables().length && !scCables().length && !masterCable() && !routeDrag()}><div class="lanehint">{tr('c.rt.laneEmpty')}</div></Show>
     </div>
   );
 }
 
 const nameOf = (id: Id) => { const m = S.project.inserts.find(x => x.id === id); return m ? tName(m.name) || 'Insert ' + id : String(id); };
+/** The effects on `to` that listen to `from` (the sidechain cable's hover names them: they are what to open). */
+const scFx = (from: Id, to: Id) => { const dst = S.project.inserts.find(m => m.id === to); return dst ? listening(dst, from).map(f => A.fxName(f)).join(', ') : ''; };
 const levelText = (from: Id, to: Id, v: number) => tr('c.rt.level', { a: nameOf(from), b: nameOf(to), v: pct(v) });
 
 /** A sidechain cable's tag: click opens the effect that listens; right-click offers removing it. */
@@ -703,7 +922,7 @@ function chainDown(e: PointerEvent, ins: Insert) {
     fxGhost(ev.clientX, ev.clientY, onto, copy, ins.color);
   }, ev => {
     fxDropEnd();
-    if (moved && onto && ev.type === 'pointerup') void A.moveFxTo(ids, onto.id, copy);
+    if (moved && onto && ev.type === 'pointerup') void dropFx(ids, onto.id, copy);
   }, 'grabbing');
 }
 
@@ -728,6 +947,8 @@ function FxChain() {
               <span style={{ flex: 1, font: '500 12px var(--sans)', color: 'var(--fg2)' }}>{tr('c.mix.addFxLabel')}</span>
             </div>
           </div>
+          {/* the track's own EQ, after the effects above (the signal path reads top to bottom) */}
+          <EqPanel m={ins()} fxCount={ins().fx.length} />
         </div>
       )}
     </Show>
@@ -749,6 +970,13 @@ function MixHead() {
     <>
       <span class="tile" style={{ width: '20px', height: '20px', background: 'var(--line)', color: 'var(--fg2)' }}><Icon d={MIX_ICON} size={12} /></span>
       <span class="wintitle">{tr('c.mv.mixer')}</span>
+      {/* the cable lane docked and floating: the same "Cables in docked Mixer" switch as the Show menu, one click closer */}
+      <Show when={!U.mixView}>
+        <button class={['chip mvcables', { on: prefs().mixRouting }]} title={tr('c.mv.cablesTip')} aria-pressed={prefs().mixRouting ? 'true' : 'false'} aria-label={tr('c.mv.cablesTip')}
+          onPointerDown={e => e.stopPropagation()} onClick={() => { const on = !prefs().mixRouting; setPref('mixRouting', on); say(tr(on ? 'c.mv.cablesOn' : 'c.mv.cablesOff')); }}>
+          {tr('c.mv.cables')}
+        </button>
+      </Show>
       {/* channels picked in the Channel rack can be sent to the selected insert from here (Ctrl+L); nothing picked, nothing shown */}
       <Show when={n()}>
         <button class="chip mvroute" title={tr('c.mv.selHint', { n: n() })} onPointerDown={e => e.stopPropagation()} onClick={e => routeSelectedChannels(U.mixSel, e.shiftKey)}>
@@ -771,7 +999,11 @@ function MixBar(props: { docked?: boolean }) {
   return (
     <div class="winhd mixhd" style={{ height: MIXHD_H + 'px' }}
       onPointerDown={e => { if (props.docked) paneHeadDown(e, 'mix'); }}
-      onContextMenu={e => { if (props.docked) openDockMenu(e, 'mix'); }}
+      onContextMenu={e => {
+        if (props.docked) return openDockMenu(e, 'mix');
+        if ((e.target as HTMLElement).closest('button')) return;
+        e.preventDefault(); openMenu(e.clientX, e.clientY, [{ t: 'title', label: tr('c.mv.mixer') }, ...stripSizeItems()], 170);
+      }}
       onDblClick={e => { if (!(e.target as HTMLElement).closest('button')) toggleMixView(); }}>
       <MixHead />
       <div style={{ flex: 1 }} />

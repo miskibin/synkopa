@@ -4,10 +4,10 @@ import type { AskService } from '../lib/askLink';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { BeatRange } from '../lib/patLoop';
-import type {
-  PreviewWave,
+import type { MidiMap, 
+  ClipSample, PreviewWave,
   AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Relinked, RelinkSearch,
-  KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiStatus, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect,
+  KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect,
   AudioToMidiArgs, AudioToMidiResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress, ChordAnalysis, ChordDetail, ChordModelStatus, ChordsToPatternResult,
 } from './types';
 
@@ -15,6 +15,34 @@ import type {
 export interface PluginKey { id: Id; code: string; key: string; down: boolean; shift: boolean; ctrl: boolean; alt: boolean }
 
 export interface OsDropEvent { type: 'over' | 'drop' | 'leave'; paths: string[]; x: number; y: number }
+
+/** A rectangle in the main window's client area, logical pixels (CSS pixels at 100 % zoom). */
+export interface LogicalRect { x: number; y: number; w: number; h: number }
+
+/**
+ * What the strip in a plugin window's header reported (FL's wrapper: an instrument channel's LED, pan, volume and
+ * mixer box; an effect's mix). Knobs (`vol` / `pan` / `mix`): `start` / `move` / `end` of a drag with the new
+ * position 0..1 in `value`, `wheel` (one step, the new position) or `reset`. `mute` / `solo`: the LED.
+ * `insertStep`: the mixer box dragged (`value`: inserts from where it was pressed, up = higher) or wheeled (±1).
+ * `insertMenu`: the box clicked (`box` / `window`: the box and the plugin window in the main window's logical
+ * coordinates, `view` that area's logical size). `insertShow`: the box double-clicked.
+ */
+export type PluginChan =
+  | { id: Id; what: 'vol' | 'pan' | 'mix'; phase: 'start' | 'move' | 'end' | 'wheel' | 'reset'; value: number }
+  | { id: Id; what: 'mute' | 'solo' }
+  | { id: Id; what: 'insertStep'; phase: 'start' | 'move' | 'end' | 'wheel'; value: number }
+  | { id: Id; what: 'insertMenu'; box: LogicalRect | null; window: LogicalRect | null; view: { w: number; h: number } | null }
+  | { id: Id; what: 'insertShow' };
+
+/** The strip a plugin window's header shows (`pluginHeaderState`): labels and value texts in the UI's language. */
+export interface PluginStrip {
+  /** The channel's LED (lit = audible); effects have none. */
+  led?: boolean;
+  /** Pan, volume (instrument channels) or mix (effects): `pos` 0..1, the arc from `zero`. */
+  knobs: { ctl: 'pan' | 'vol' | 'mix'; label: string; pos: number; zero: number; text: string }[];
+  /** The mixer box: the insert's number, M for the master, — for "follows the clip's track" (`auto`). */
+  insert?: { label: string; auto: boolean };
+}
 
 export interface EventMap {
   state: StateDto;
@@ -27,6 +55,8 @@ export interface EventMap {
   'plugin-keys': { id: Id; toPlugin: boolean };
   /** A key Synkopa took from a focused plugin window (typing keyboard, Space, global shortcuts): handle it as if pressed in the main window. */
   'plugin-key': PluginKey;
+  /** The strip in a plugin window's header: commit it as project ops (one undo step per gesture). */
+  'plugin-chan': PluginChan;
   'library-progress': LibraryProgress;
   /** The background sample analysis finished some files (`libraryAnalyze`). */
   'library-analysis': SampleAnalysisBatch;
@@ -72,10 +102,11 @@ export interface Backend {
   /** Native "open files" dialog for audio; null when cancelled. */
   pickAudioFiles(): Promise<string[] | null>;
   sourcePeaks(id: Id, norm?: boolean, rev?: boolean): Promise<Float32Array>;
-  /** The sampler's waveform: [min,max] pairs in exactly `bins` columns (1..8192) over the whole
-   *  source, from its samples, so a short sample is as sharp as the screen (the 100/s
-   *  `sourcePeaks` give a one-shot only a few dozen columns). */
-  sourceWave(id: Id, norm: boolean, rev: boolean, bins: number): Promise<Float32Array>;
+  /** Waveform detail finer than `sourcePeaks` (100/s), for a zoomed-in or short sound drawn as
+   *  sharp as the screen: tile `tile` of [min,max] pairs at `level`, where a column is 1/2^level
+   *  of an overview column (level 0 is the overview). At most 1024 pairs; fewer at the end of
+   *  the sound, none past it. */
+  sourceWaveTile(id: Id, norm: boolean, rev: boolean, level: number, tile: number): Promise<Float32Array>;
   /** Candidate slice points of a source (the sampler's slice mode): [position 0..1, strength 0..1] pairs. */
   sourceOnsets(id: Id): Promise<Float32Array>;
   /** Like sourcePeaks, but of what the clip actually plays (norm/rev/pitch edits applied); whole source length. */
@@ -145,6 +176,12 @@ export interface Backend {
    *  insert (no track or channel routed to it, no effects; a new one when none is free), named after the copy.
    *  One undo step; other clips of the source are untouched. Rejects other clip kinds and mixed sources/tracks. */
   makeUnique(clipIds: Id[]): Promise<{ sourceId: Id; track: number; insertId: Id }>;
+  /** What a sampler channel playing exactly what audio clip `clipId` plays needs: its part of the file (region), reversed or
+   *  normalized like it, a turntable stretch as the sampler's pitch, its fades. A clip with a pitch-keeping stretch, warp
+   *  markers, a transposition, pitch edits or fades longer than the sampler's has its part (fades included) rendered into a
+   *  new source first (`rendered`); that source is no undo step of its own: the channel added next takes it with it.
+   *  Named "<sample> (clip)", rooted at the clip's root key. The caller adds the channel. */
+  clipSample(clipId: Id): Promise<ClipSample>;
   /** FL's *Export in place*: the clips rendered (through their inserts and effects, not the master's, tails kept) over the span
    *  they cover into one audio clip on a new track right below them, routed to the master; the originals are muted.
    *  With `range` (the playlist's time selection, beats `[from, to]`) only that span is rendered: the given clips that overlap
@@ -173,8 +210,8 @@ export interface Backend {
   midiInspect(path: string): Promise<MidiInfo>;
   /** Imports parts as a new pattern on the Playlist (or one part into a channel): one undo step. */
   midiImport(args: MidiImportArgs): Promise<MidiImportResult>;
-  /** Writes the song (pattern clips as placed) or one pattern as a .mid file. */
-  midiExport(args: { out: string; pattern?: Id }): Promise<MidiExportResult>;
+  /** Writes the song (pattern clips as placed), one pattern, or one channel of a pattern (`channel` needs `pattern`) as a .mid file. */
+  midiExport(args: { out: string; pattern?: Id; channel?: Id }): Promise<MidiExportResult>;
   /** Mix assistant (app/src/mix_assist.rs): `mix_assistant` {on?} → {on}; `masking` {from?, to?, scan?}
    *  → {collisions}; `unmask` {masker, protect, lo, hi, keyDb} → {fxId, insert, revision} (one undo
    *  step); `mask_ignore` {a, b} → {revision}. */
@@ -241,11 +278,24 @@ export interface Backend {
   midiSetTarget(channel: Id | null): Promise<MidiStatus>;
   /** Plays every key at `fixed` (1..127), or at the keyboard's velocity (null); saved across sessions. */
   midiSetVelocity(fixed: number | null): Promise<MidiStatus>;
+  /** Shape the keyboard's own velocity (touch curve + output range); the engine sanitizes it. Saved with the app settings. */
+  midiSetVelocityCurve(curve: VelocityCurve): Promise<MidiStatus>;
   /** Arms a learned CC binding's pickup anchor: the parameter's normalized value. A binding is inert
    * on the audio thread until this arrives. `sinceRevision` is the project revision that value was
    * read at: the engine drops the anchor once a project was opened or created after it (an ordinary
    * edit does not drop it), and refuses it when the project holds no enabled binding on that CC. */
   armMidiCc(cc: number, anchor: number, sinceRevision: number): Promise<void>;
+  /** The MIDI learn banner is up (`true`) or gone: the app forwards controller moves as
+   * `midi-cc` events only while it is. */
+  midiLearnListen(on: boolean): Promise<void>;
+  /** The app-level global MIDI links (they survive opening another project; the mappings
+   * manager's Global list). The engine normalizes like a project load and refuses targets
+   * that cannot be global (only the master insert and the selected channel survive). */
+  globalMidiMaps(): Promise<MidiMap[]>;
+  setGlobalMidiMaps(maps: MidiMap[]): Promise<MidiMap[]>;
+  /** The Channel Rack channel the UI selects: what the global links' selected-channel
+   * targets address right now. A change re-resolves those bindings on the audio thread. */
+  setSelectedChannel(id: Id | null): Promise<void>;
   libraryList(): Promise<LibraryList>;
   libraryInstall(id: string): Promise<void>;
   /** Synkopa Instruments: whether the piano's recordings are on this computer and loaded. */
@@ -262,7 +312,8 @@ export interface Backend {
   /** A new project: empty (eight tracks, the starter kit in the Channel Rack), or with `demo` the built-in demo project. */
   projectNew(demo?: boolean): Promise<StateDto>;
   /** The file dialog when `path` is omitted. */
-  projectOpen(path?: string, ifRevision?: number, draftId?: string): Promise<OpenResult>;
+  /** `withoutPlugins`: every plugin of the project stays unloaded (its slot offers Load anyway) — a project that closed Synkopa while opening. */
+  projectOpen(path?: string, ifRevision?: number, draftId?: string, withoutPlugins?: boolean): Promise<OpenResult>;
   /** File → Open recent: projects opened or saved lately, newest first (at most 10). */
   draftList(): Promise<RecentDraft[]>;
   draftKeep(): Promise<void>;
@@ -307,11 +358,22 @@ export interface Backend {
    *  `NO_EDITOR: …` when the plugin has no window of its own, and with the reason when none can be shown here. */
   pluginEditor(fxId: Id, open: boolean, label?: { title: string; subtitle: string }, pinned?: boolean, keysToPlugin?: boolean): Promise<void>;
   /** Tell plugin windows whether the typing keyboard is on: its piano keys then play from a focused plugin window too (`plugin-key`). */
-  pluginTypingKeys(on: boolean): Promise<void>;
+  /** `scale`: the typing keyboard plays the song scale (its middle letter row plays too). */
+  pluginTypingKeys(on: boolean, scale?: boolean): Promise<void>;
   /** Whether the plugin's own window is open (it may have been closed with its X). */
   pluginEditorOpen(fxId: Id): Promise<boolean>;
+  /** What the strip in the header of the plugin window of `fxId` shows (`null`: none); pushed whenever its channel or effect changes. */
+  pluginHeaderState(fxId: Id, state: PluginStrip | null): Promise<void>;
+  /** The plugin window of `fxId` in the main window's logical client coordinates, and that area's logical size; null when it is not open. */
+  pluginEditorRect(fxId: Id): Promise<{ rect: LogicalRect; view: { w: number; h: number } } | null>;
+  /** Hide the plugin window of `fxId` (it stays open) or show it again, first moved to `at` (logical client coordinates). Whether it is open. */
+  pluginEditorShow(fxId: Id, visible: boolean, at?: { x: number; y: number }): Promise<boolean>;
   /** The plugins that were loaded when the last session ended without exiting (usually empty): Synkopa did not leave through the front door, and one of these may be why. */
   pluginCrashSuspects(): Promise<PluginCrashSuspect[]>;
+  /** The project Synkopa closed on while opening it last time (it was not reopened at start), until answered; null when none. */
+  openingCrash(): Promise<string | null>;
+  /** The offer of `openingCrash` was answered or dismissed. */
+  openingCrashDismiss(): Promise<void>;
   /** Keep a plugin's module out of future scans (the follow-up to `pluginCrashSuspects`). */
   pluginBlock(format: string, path: string): Promise<void>;
   /** Load a plugin Synkopa's safety check refused (its `fxErrors` entry contains `UNSAFE_PLUGIN`), from now on; every slot with it is retried. */
@@ -335,6 +397,7 @@ export interface Backend {
   /** The toolbar's main volume (a fader position, `VOL_UNITY` = 0 dB): how loud the app plays,
    *  independent of the Master fader and of the project. A per-user setting. */
   programVolume(): Promise<number>;
+  metronomeSound(sound?: MetronomeSound): Promise<MetronomeSound>;
   /** Sets the main volume at once; `save` writes it to the settings. Returns the clamped value. */
   setProgramVolume(vol: number, save: boolean): Promise<number>;
   netSetIgnoreCertErrors(on: boolean): Promise<void>;
@@ -377,10 +440,15 @@ export interface WindowCtl {
   /** The webview's own zoom (the View menu's scale; keeps text crisp). False = not supported
    *  here, the caller falls back to CSS zoom. */
   setZoom(z: number): Promise<boolean>;
+  /** Put the system pointer at a client position (CSS px) of the main window: a drag that hid
+   *  the pointer gives it back on the control's grip. Absent or failing: the pointer stays. */
+  setCursor?(x: number, y: number): Promise<void>;
 }
 
 function tauriWindow(): WindowCtl {
   const w = () => import('@tauri-apps/api/window').then(m => m.getCurrentWindow());
+  // the webview's zoom, as last set here: a client px is that many logical px of the window
+  let zoom = 1;
   return {
     minimize: async () => (await w()).minimize(),
     toggleMaximize: async () => (await w()).toggleMaximize(),
@@ -410,10 +478,17 @@ function tauriWindow(): WindowCtl {
       try {
         const { getCurrentWebview } = await import('@tauri-apps/api/webview');
         await getCurrentWebview().setZoom(z);
+        zoom = z;
         return true;
       } catch {
         return false;
       }
+    },
+    setCursor: async (x, y) => {
+      try {
+        const { LogicalPosition } = await import('@tauri-apps/api/dpi');
+        await (await w()).setCursorPosition(new LogicalPosition(x * zoom, y * zoom));
+      } catch { /* not supported here (Wayland): the pointer stays where the drag began */ }
     },
   };
 }
@@ -460,7 +535,7 @@ export function tauriBackend(): Backend {
       return r == null ? null : Array.isArray(r) ? r : [r];
     },
     sourcePeaks: async (id, norm, rev) => toF32(await invoke('source_peaks', { id, norm: !!norm, rev: !!rev })),
-    sourceWave: async (id, norm, rev, bins) => toF32(await invoke('source_wave', { id, norm, rev, bins: Math.round(bins) })),
+    sourceWaveTile: async (id, norm, rev, level, tile) => toF32(await invoke('source_wave_tile', { id, norm, rev, level, tile })),
     sourceOnsets: async id => toF32(await invoke('source_onsets', { id })),
     clipPeaks: async clipId => toF32(await invoke('clip_peaks', { clipId })),
     pitchAnalyze: clipId => invoke('pitch_analyze', { clipId }),
@@ -511,6 +586,7 @@ export function tauriBackend(): Backend {
     sidechain: a => invoke('sidechain', { fxId: a.fxId ?? null, from: a.from ?? null, to: a.to ?? null, off: a.off ?? null, ifRevision: a.ifRevision ?? null, label: a.label ?? null }),
     trimClip: clipId => invoke('trim_clip', { clipId }),
     makeUnique: clipIds => invoke('make_unique', { clipIds }),
+    clipSample: clipId => invoke('clip_sample', { clipId }),
     exportInPlace: (clipIds, range) => invoke('export_in_place', { clipIds, range: range ?? null }),
     stemsModelStatus: () => invoke('stems_model_status'),
     stemsModelInstall: () => invoke('stems_model_install'),
@@ -569,7 +645,9 @@ export function tauriBackend(): Backend {
     midiStatus: () => invoke('midi_status'),
     midiSetTarget: channel => invoke('midi_set_target', { channel }),
     midiSetVelocity: fixed => invoke('midi_set_velocity', { fixed }),
+    midiSetVelocityCurve: curve => invoke('midi_set_velocity_curve', { curve }),
     armMidiCc: (cc, anchor, sinceRevision) => invoke('midi_arm_cc', { cc, anchor, sinceRevision }),
+    midiLearnListen: on => invoke('midi_learn_listen', { on }),
     libraryList: () => invoke('library_list'),
     libraryInstall: id => invoke('library_install', { id }),
     keysStatus: () => invoke('keys_status'),
@@ -580,7 +658,7 @@ export function tauriBackend(): Backend {
     libraryAddFolder: () => invoke('library_add_folder'),
     libraryRemoveFolder: path => invoke('library_remove_folder', { path }),
     projectNew: demo => invoke('project_new', { demo: !!demo }),
-    projectOpen: (path, ifRevision, draftId) => invoke('project_open', { path: path ?? null, ifRevision, draftId }),
+    projectOpen: (path, ifRevision, draftId, withoutPlugins) => invoke('project_open', { path: path ?? null, ifRevision, draftId, withoutPlugins: withoutPlugins ?? false }),
     draftList: () => invoke('draft_list'),
     draftKeep: () => invoke('draft_keep'),
     templateList: () => invoke('template_list'),
@@ -602,9 +680,14 @@ export function tauriBackend(): Backend {
     pluginSearchFolders: (path, remove) => invoke('plugin_search_folders', { path: path ?? null, remove: remove ?? false }),
     pluginScan: rescan => invoke('plugin_scan', { rescan }),
     pluginEditor: (fxId, open, label, pinned, keysToPlugin) => invoke('plugin_editor', { fxId, open, title: label?.title, subtitle: label?.subtitle, pinned, keysToPlugin }),
-    pluginTypingKeys: on => invoke('plugin_typing_keys', { on }),
+    pluginTypingKeys: (on, scale) => invoke('plugin_typing_keys', { on, scale: scale ?? false }),
     pluginEditorOpen: fxId => invoke('plugin_editor_open', { fxId }),
+    pluginHeaderState: (fxId, state) => invoke('plugin_header_state', { fxId, state }),
+    pluginEditorRect: fxId => invoke('plugin_editor_rect', { fxId }),
+    pluginEditorShow: (fxId, visible, at) => invoke('plugin_editor_show', { fxId, visible, x: at?.x, y: at?.y }),
     pluginCrashSuspects: () => invoke('plugin_crash_suspects'),
+    openingCrash: () => invoke('opening_crash'),
+    openingCrashDismiss: () => invoke('opening_crash_dismiss'),
     pluginBlock: (format, path) => invoke('plugin_block', { format, path }),
     pluginLoadAnyway: fxId => invoke('plugin_load_anyway', { fxId }),
     pluginParams: fxId => invoke('plugin_params', { fxId }),
@@ -617,7 +700,11 @@ export function tauriBackend(): Backend {
     updateInstall: () => invoke('update_install'),
     updateSetAuto: on => invoke('update_set_auto', { on }),
     netIgnoreCertErrors: () => invoke('net_ignore_cert_errors'),
+    globalMidiMaps: () => invoke('global_midi_maps'),
+    setGlobalMidiMaps: maps => invoke('set_global_midi_maps', { maps }),
+    setSelectedChannel: id => invoke('set_selected_channel', { id: id ?? null }),
     programVolume: () => invoke('program_volume'),
+    metronomeSound: sound => invoke('metronome_sound', { sound }),
     setProgramVolume: (vol, save) => invoke('set_program_volume', { vol, save }),
     netSetIgnoreCertErrors: on => invoke('net_set_ignore_cert_errors', { on }),
     updateMarkSeen: version => invoke('update_mark_seen', { version }),

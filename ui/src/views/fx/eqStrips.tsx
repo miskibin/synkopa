@@ -9,9 +9,10 @@ import { BTYPE_LABEL, defaultFreq, defaultQ, f2t, hasGain, q2t, SHAPE_STEPS, sha
 import { clamp, dbText, hzText } from '../../lib/format';
 import { t as tr } from '../../lib/i18n';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../../state/automation';
+import { locateMatches } from '../../state/locate';
 import { commit, Gesture, wheelEdit } from '../../state/edit';
 import { say, setU, U } from '../../state/ui';
-import { dblCheck, fineMul, track } from '../../ui/drag';
+import { knobDblPress, lockDrag, track } from '../../ui/drag';
 import { MiniKnob } from '../../ui/Knob';
 import { bandColor } from './common';
 import { eqRange } from './eq';
@@ -79,17 +80,19 @@ function BandStrip(props: { fx: Fx; i: number; band: () => EqBand }) {
     if (e.button === 2) { e.preventDefault(); paramMenu(e.clientX, e.clientY, target('g'), resetGain, col()); return; }
     if (e.button !== 0) return;
     e.preventDefault();
-    if (e.altKey || dblCheck('eqfader' + fxId() + i())) { resetGain(); return; }
+    const key = 'eqfader' + fxId() + i();
+    if (e.altKey || knobDblPress(key)) { resetGain(); return; }
     const h = Math.max(40, slot.getBoundingClientRect().height);
-    let v = b().g, ly = e.clientY;
+    let v = b().g;
     // capture normalises against the fixed ±30 dB band scale playback uses (BAND_RANGE.g),
     // not the band's display range — or a recorded point would replay at another gain
     const g = autoTweak(target('g'), tr('c.eq.gain'), n => { const op = edit(fxId(), i(), { g: Math.round((n * 2 * 30 - 30) * 10) / 10 }); return op ? [op] : null; }, { color: col() });
-    track(ev => {
-      v = clamp(v + (ly - ev.clientY) / h * 60 * fineMul(ev), -30, 30); ly = ev.clientY;
+    lockDrag(e, slot, (_dx, dy) => {
+      if (!dy) return;
+      v = clamp(v - dy / h * 60, -30, 30);
       g.move((v + 30) / 60);
       say(name() + ' · ' + dbText(v));
-    }, () => g.end(), 'ns-resize');
+    }, () => g.end(), { key, land: () => { const r = slot.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + (1 - (v + 30) / 60) * r.height }; } });
   };
   const faderWheel = (e: WheelEvent) => {
     if (!gainOk()) return;
@@ -115,6 +118,7 @@ function BandStrip(props: { fx: Fx; i: number; band: () => EqBand }) {
         title={name() + ' · ' + label + ' ' + (disabled() ? '—' : txt(k === 'f' ? b().f : b().q)) + ' — ' + (k === 'f' ? tr('c.eq.freqTip') : disabled() ? tr('c.eq.bwTilt') : tr('c.eq.bwTip'))}
         automated={() => isAutomated(target(k))}
         overridden={() => isOverridden(target(k))}
+        locate={() => locateMatches(target(k))}
         onStart={() => { select(); if (!disabled()) g = autoTweak(target(k), label, t => { const op = edit(fxId(), i(), { [k]: val(t) }); return op ? [op] : null; }, { color: col() }); }}
         onChange={t => { if (disabled()) return; const v = val(t); g?.move(t); show(v); }}
         onEnd={() => { g?.end(); g = null; }}
@@ -131,7 +135,7 @@ function BandStrip(props: { fx: Fx; i: number; band: () => EqBand }) {
           <path d={b().on ? SHAPE_PATH[b().type] : 'M3 5 L11 5'} />
         </svg>
       </button>
-      <div class={['eqfader', { dis: !gainOk(), auto: isAutomated(target('g')) }]} onPointerDown={faderDown} onWheel={faderWheel} onContextMenu={e => e.preventDefault()}
+      <div class={['eqfader', { dis: !gainOk(), auto: isAutomated(target('g')), 'loc-pulse': locateMatches(target('g')) }]} onPointerDown={faderDown} onWheel={faderWheel} onContextMenu={e => e.preventDefault()}
         title={gainOk() ? name() + ' · ' + dbText(b().g) + ' — ' + tr('c.eq.gainTip') : tr('c.eq.noGain', { type: BTYPE_LABEL[b().type] })}>
         <div class="fslot" ref={slot}>
           {gainOk() && b().on && <div class="fill" style={{ top: Math.min(50, capY() * 100) + '%', bottom: Math.min(50, (1 - capY()) * 100) + '%' }} />}
@@ -159,15 +163,17 @@ function OutStrip(props: { fx: Fx }) {
     if (e.button === 2) { e.preventDefault(); paramMenu(e.clientX, e.clientY, target(), reset); return; }
     if (e.button !== 0) return;
     e.preventDefault();
-    if (e.altKey || dblCheck('eqout' + props.fx.id)) { reset(); return; }
+    const key = 'eqout' + props.fx.id;
+    if (e.altKey || knobDblPress(key)) { reset(); return; }
     const h = Math.max(40, slot.getBoundingClientRect().height);
-    let v = val(), ly = e.clientY;
+    let v = val();
     const g = new Gesture(label());
-    track(ev => {
-      v = clamp(v + (ly - ev.clientY) / h * 2 * OUT_MAX * fineMul(ev), -OUT_MAX, OUT_MAX); ly = ev.clientY;
+    lockDrag(e, slot, (_dx, dy) => {
+      if (!dy) return;
+      v = clamp(v - dy / h * 2 * OUT_MAX, -OUT_MAX, OUT_MAX);
       const o = op(Math.round(v * 10) / 10); if (o) g.update([o]);
       say(label() + ' ' + dbText(v));
-    }, () => g.end(), 'ns-resize');
+    }, () => g.end(), { key, land: () => { const r = slot.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + (1 - (v + OUT_MAX) / (2 * OUT_MAX)) * r.height }; } });
   };
   const wheel = (e: WheelEvent) => {
     const d = e.deltaY || e.deltaX; if (!d) return;
@@ -179,7 +185,7 @@ function OutStrip(props: { fx: Fx }) {
   return (
     <div class="eqstrip eqout" style={{ '--c': 'var(--fg4)' }}>
       <span class="outlab">OUT</span>
-      <div class={['eqfader', { auto: isAutomated(target()) }]} onPointerDown={down} onWheel={wheel} onContextMenu={e => e.preventDefault()}
+      <div class={['eqfader', { auto: isAutomated(target()), 'loc-pulse': locateMatches(target()) }]} onPointerDown={down} onWheel={wheel} onContextMenu={e => e.preventDefault()}
         title={label() + ' ' + dbText(val()) + ' — ' + tr('c.eq.gainTip')}>
         <div class="fslot" ref={slot} />
         <div class="fcap" style={{ top: `calc(${capY() * 100}% - 4px)` }} />

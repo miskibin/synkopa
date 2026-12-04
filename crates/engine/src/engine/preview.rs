@@ -112,6 +112,8 @@ impl Engine {
             rate: 1.0,
             audio,
             preset: false,
+            invert: clip.polarity,
+            flip: clip.swap_stereo,
         };
         send(&mut c, Cmd::Preview(Some(Box::new(pv))));
         Ok(())
@@ -146,6 +148,8 @@ impl Engine {
             rate: 2f64.powf(semis / 12.0),
             audio,
             preset: false,
+            invert: clip.polarity,
+            flip: clip.swap_stereo,
         };
         send(&mut c, Cmd::Preview(Some(Box::new(pv))));
         Ok(())
@@ -172,6 +176,8 @@ impl Engine {
                 fade_out: 0.0,
                 rate: 1.0,
                 preset: false,
+                invert: false,
+                flip: false,
             }))),
         );
         Ok(wave)
@@ -201,6 +207,8 @@ impl Engine {
                 fade_out: 0.0,
                 rate: 1.0,
                 preset: false,
+                invert: false,
+                flip: false,
             }))),
         );
         Ok(wave)
@@ -246,6 +254,8 @@ impl Engine {
             fade_out: 0.035,
             rate: 1.0,
             preset: true,
+            invert: false,
+            flip: false,
         };
         send(&mut c, Cmd::Preview(Some(Box::new(preview))));
     }
@@ -290,13 +300,24 @@ impl Engine {
         if !from.is_finite() || range.is_some_and(|(a, b)| !a.is_finite() || !b.is_finite()) {
             return Err(EngineError::Msg("pattern position: not a number".into()));
         }
+        // a jump inside the loop that plays (a click on the ruler) carries on at once: only a
+        // loop starting from silence counts in
+        let jump = pattern.is_some() && c.pat_loop.map(|p| p.0) == pattern;
         // notes recorded over the loop so far join their pattern before it stops or restarts
         let recorded = self.finish_pat_take(&mut c);
         c.pat_gen += 1; // the recorder armed below accepts notes only once this loop is live
         let gen = c.pat_gen;
-        send(&mut c, Cmd::PatPlay { id: pattern, from: from.max(0.0), range, gen });
         c.pat_loop = pattern.map(|id| (id, range));
-        self.begin_pat_take(&mut c);
+        let take = self.begin_pat_take(&mut c);
+        // a pattern recording counts in like the song's: one bar of the pattern's own meter
+        let count_in = match (take, pattern) {
+            (Some(_), Some(id)) if c.transport.count_in && !jump => {
+                c.project.patterns.iter().find(|p| p.id == id).map_or(0.0, |p| p.bar_beats())
+            }
+            _ => 0.0,
+        };
+        let grow = take.unwrap_or(false);
+        send(&mut c, Cmd::PatPlay { id: pattern, from: from.max(0.0), range, gen, count_in, grow });
         if pattern.is_some() && c.transport.playing {
             c.transport.playing = false;
             self.changed(c);
@@ -318,11 +339,11 @@ impl Engine {
         let recorded = self.finish_pat_take(&mut c);
         c.pat_gen += 1;
         let gen = c.pat_gen;
-        send(&mut c, Cmd::PatRange(range, gen));
         if let Some(p) = c.pat_loop.as_mut() {
             p.1 = range;
         }
-        self.begin_pat_take(&mut c);
+        let grow = self.begin_pat_take(&mut c).unwrap_or(false);
+        send(&mut c, Cmd::PatRange(range, gen, grow));
         if recorded {
             self.changed(c);
         }

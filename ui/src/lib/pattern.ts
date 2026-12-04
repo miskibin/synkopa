@@ -4,10 +4,11 @@
 // Units: pattern `len` in beats; note `step`/`len` in 16ths ("steps"); `p` MIDI key
 // (absent = the channel's root); `v` velocity 0..1 (absent = 1).
 import { t, type TranslationKey } from './i18n';
+import { freeRound } from './snap';
 import { migrateSatParams } from './saturator';
 import { keysRange } from './keysKnobs';
 import { keysInstrument } from './keysCatalog';
-import { KEYS_DEFAULT_INSTRUMENT, KEYS_RELEASE, SAMPLE_ROOT, SAMPLER, samplerDefault, TOTAL_BEATS, type Channel, type Id, type Note, type Op, type Pattern, type Project, type SamplerState, type SigPoint } from '../api/types';
+import { KEYS_DEFAULT_INSTRUMENT, KEYS_RELEASE, RATES, SAMPLE_ROOT, SAMPLER, samplerDefault, type ChanFunc, TOTAL_BEATS, type Channel, type Id, type Note, type Op, type Pattern, type Project, type SamplerState, type SigPoint } from '../api/types';
 
 import { addStarterKit } from './factory';
 import { SYNTH_CATALOG } from '../api/synthCatalog';
@@ -30,6 +31,34 @@ export function samplerError(s: SamplerState | undefined): string | null {
   if (![s.attackTension, s.decayTension, s.releaseTension].every(k => within(k, -1, 1))) return 'sampler envelope tensions are -1..1';
   if (!(within(s.fadeInMs ?? 0, 0, SAMPLER.fadeMaxMs) && within(s.fadeOutMs ?? 0, 0, SAMPLER.fadeMaxMs))) return 'sampler fades must be 0..5000 ms';
   if (!(Number.isInteger(s.cut) && within(s.cut, 0, SAMPLER.cutGroups))) return 'sampler cut group is 0 (none) or 1..8';
+  // the rest mirrors model.rs `SamplerState::check` (absent = the defaults)
+  const ls = s.loopStart ?? 0, le = s.loopEnd ?? 1;
+  const int = (v: number | undefined) => v == null || Number.isInteger(v);
+  if (!(int(s.loopMode) && within(s.loopMode ?? 0, 0, 2) && within(ls, 0, 1) && within(le, 0, 1) && le - ls >= SAMPLER.minSpan - 1e-6 && within(s.loopXfadeMs ?? 0, 0, SAMPLER.loopXfadeMs)))
+    return 'sampler loop: mode 0..2, start before end (fractions 0..1), crossfade 0..1000 ms';
+  if (!(int(s.filterType) && within(s.filterType ?? 0, 0, 3) && within(s.cutoff ?? SAMPLER.cutoff.max, SAMPLER.cutoff.min, SAMPLER.cutoff.max) && within(s.res ?? 0, 0, 1)))
+    return 'sampler filter: type 0..3, cutoff 20..20000 Hz, resonance 0..1';
+  for (const e of [s.filterEnv, s.pitchEnv, s.panEnv]) {
+    if (e && !(within(e.attack, SAMPLER.attack.min, SAMPLER.attack.max) && within(e.hold, SAMPLER.hold.min, SAMPLER.hold.max) && within(e.decay, SAMPLER.decay.min, SAMPLER.decay.max)
+      && within(e.sustain, 0, 1) && within(e.release, SAMPLER.release.min, SAMPLER.release.max) && within(e.amount, -1, 1)))
+      return 'sampler modulation envelope: attack 0..2000 ms, hold and decay 0..5000 ms, sustain 0..1, release 1..5000 ms, amount -1..1';
+  }
+  for (const l of [s.volLfo, s.filterLfo, s.pitchLfo, s.panLfo]) {
+    if (l && !(Number.isInteger(l.shape) && Number.isInteger(l.rate) && within(l.shape, 0, 3) && within(l.rate, 0, RATES.length - 1) && within(l.amount, -1, 1) && within(l.delayMs, SAMPLER.delay.min, SAMPLER.delay.max)))
+      return 'sampler LFO: shape 0..3, rate 0..7, amount -1..1, delay 0..5000 ms';
+  }
+  if (!within(s.length ?? 0, 0, SAMPLER.lengthBeats)) return 'sampler length is 0 (as recorded) .. 128 beats';
+  return null;
+}
+/** Why a channel's functions cannot be used (model.rs `ChanFunc::check`), or null. */
+export function chanFuncError(f: ChanFunc | undefined): string | null {
+  if (!f) return null;
+  const within = (v: number, lo: number, hi: number) => Number.isFinite(v) && v >= lo && v <= hi;
+  if (!(Number.isInteger(f.keyLo) && Number.isInteger(f.keyHi) && f.keyLo >= 0 && f.keyLo <= f.keyHi && f.keyHi <= 127)) return 'channel key range: low key 0..127, at most the high key';
+  if (!(within(f.glide, 0, SAMPLER.glideMs) && within(f.swing, 0, 1))) return 'channel glide is 0..2000 ms and swing 0..1';
+  const a = f.arp, e = f.echo;
+  if (!([a.mode, a.rate, a.range].every(Number.isInteger) && within(a.mode, 0, 4) && within(a.rate, 0, RATES.length - 1) && within(a.range, 1, 4) && within(a.gate, 0.05, 1))) return 'arpeggiator: mode 0..4, rate 0..7, range 1..4 octaves, gate 0.05..1';
+  if (!(Number.isInteger(e.times) && Number.isInteger(e.rate) && within(e.times, 1, 8) && within(e.rate, 0, RATES.length - 1) && within(e.fade, 0, 1))) return 'echo: 1..8 times, rate 0..7, fade 0..1';
   return null;
 }
 export const keyOf = (n: Note, c: Channel | undefined) => n.p ?? c?.root ?? SAMPLE_ROOT;
@@ -147,7 +176,10 @@ const bump = (p: Project, id: Id) => { if (id >= p.nextId) p.nextId = id + 1; };
  * (`skip_serializing_if`). */
 export function stripPatternDefaults(pt: Pattern): void {
   if (!pt.swing) delete pt.swing;
-  for (const n of pt.notes) if (n.v === 1) delete n.v;
+  for (const n of pt.notes) {
+    if (n.v === 1) delete n.v;
+    if (n.fine === 0) delete n.fine;
+  }
   if (pt.channelLoops && !Object.keys(pt.channelLoops).length) delete pt.channelLoops;
 }
 
@@ -264,6 +296,8 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean, copy: (pt: P
         if (!(n.step >= 0 && n.len > 0 && isFinite(n.step) && isFinite(n.len))) fail(`pattern ${pt.id}: a note has an invalid step/len`);
         if ((n.step + n.len) > TOTAL_BEATS * 4) fail(`pattern ${pt.id}: notes must end within ${TOTAL_BEATS} beats`);
         if (n.v != null && !(n.v >= 0 && n.v <= 1)) fail('note velocity `v` must be 0..1');
+        if (n.pan != null && !(n.pan >= -1 && n.pan <= 1)) fail('note pan `pan` must be -1..1');
+        if (n.fine != null && !(n.fine >= -1200 && n.fine <= 1200)) fail('note fine pitch `fine` must be -1200..1200 cents');
         if (n.p != null && !(n.p >= 0 && n.p <= 127)) fail('note key `p` must be 0..127');
         if (n.trig != null && typeof n.trig !== 'boolean') fail('note `trig` must be a boolean');
         if (!n.ch) fail('every note needs `ch`');
@@ -288,6 +322,7 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean, copy: (pt: P
       if (!(c.pan >= -1 && c.pan <= 1)) fail('channel pan must be -1..1');
       if (c.root > 127) fail('channel root must be 0..127');
       if (c.group != null && (!c.group.trim() || [...c.group].length > 40)) fail('channel group: 1..40 characters (absent = unsorted)');
+      { const e = chanFuncError(c.func); if (e) fail(e); }
       if (c.kind === 'sample') {
         if (!p.sources.some(s => s.id === c.source)) fail(`no source with id ${c.source}`);
         const e = samplerError(c.sampler); if (e) fail(e);
@@ -499,7 +534,7 @@ export const rollSnapName = (steps: number) => [...ROLL_SNAPS, ...ROLL_SNAPS_TRI
 export const autoRollSnap = (pps: number) => [0.25, 0.5, 1, 2, 4, 8, 16].find(u => u * pps >= 24) ?? 16;
 /** Round (or floor) `x` steps to the grid; `unit` 0 = free (1/128 resolution). */
 export function snapStep(x: number, unit: number, floor = false): number {
-  if (!unit) return Math.round(x * 32) / 32;
+  if (!unit) return freeRound(x / 4) * 4; // steps are quarter beats
   // rounded to 1e-6: a triplet grid (2/3 step) would otherwise leave float noise in the step
   return Math.round((floor ? Math.floor(x / unit + 1e-6) : Math.round(x / unit)) * unit * 1e6) / 1e6;
 }
@@ -575,11 +610,25 @@ export function noteAt(notes: readonly Note[], ch: Id, chan: Channel | undefined
 export const SCALES: [TranslationKey, number, number][] = [
   ['b.sc.major', 1, 0b101010110101],
   ['b.sc.minor', 2, 0b010110101101],
+  ['b.sc.harmonicMin', 5, 0b100110101101],
   ['b.sc.pentatonicMaj', 3, 0b001010010101],
   ['b.sc.pentatonicMin', 4, 0b010010101001],
+  ['b.sc.blues', 6, 0b010011101001],
+  ['b.sc.dorian', 7, 0b011010101101],
+  ['b.sc.phrygian', 8, 0b010110101011],
+  ['b.sc.phrygianDom', 9, 0b010110110011],
+  ['b.sc.lydian', 10, 0b101011010101],
+  ['b.sc.mixolydian', 11, 0b011010110101],
   ['b.sc.chromatic', 0, 0xfff],
 ];
-/** Mask for an engine scale id (0 = chromatic, 1 = major, 2 = natural minor, 3/4 = pentatonics). */
+/** engine `pitch::parent_major`: semitones from a scale's root up to the major key with the same
+ *  notes (D dorian → C major); null outside the major scale's family (harmonic minor, blues…). */
+export function parentMajor(scale: number): number | null {
+  return ({ 1: 0, 3: 0, 2: 3, 4: 3, 7: 10, 8: 8, 10: 7, 11: 5 } as Record<number, number>)[scale] ?? null;
+}
+/** The scales most songs use, shown first; the rest (modes, chromatic) wait behind "More scales". */
+export const COMMON_SCALES = new Set([1, 2, 5, 3, 4, 6]);
+/** Mask for an engine scale id (0 = chromatic, 1 = major, 2 = natural minor, 3/4 = pentatonics, 5–11 as `SCALES`). */
 export const scaleMask = (id: number): number => SCALES.find(s => s[1] === id)?.[2] ?? 0xfff;
 /** "3 bars" in the current language. */
 export const barsText = (n: number): string => t(n === 1 ? 'b.pat.bar1' : n < 5 ? 'b.pat.bar2' : 'b.pat.bar5', { n });

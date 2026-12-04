@@ -77,6 +77,8 @@
       <nav class="contents" aria-label="On this page">
         <a href="#keyboard">Connect a controller</a>
         <a href="#midi-learn">Link a hardware knob</a>
+        <a href="#midi-maps">Manage every link</a>
+        <a href="#midi-global">Links that survive projects</a>
         <a href="#record-notes">Record notes</a>
         <a href="#import-midi">Import a MIDI file</a>
         <a href="#export-midi">Export MIDI</a>
@@ -90,8 +92,8 @@
             <li>Plug in the controller and choose <strong>File → Settings… → MIDI</strong>.</li>
             <li>In <strong>Device</strong>, pick your controller. Plugged it in after opening Settings? Click <strong>Refresh</strong>.</li>
             <li>Leave <strong>Plays on</strong> at <strong>Selected channel (Channel Rack / piano roll)</strong>. The keyboard then plays whichever channel you select. Pick one instrument instead if the keyboard should always play that sound.</li>
-            <li>Leave <strong>Velocity</strong> at <strong>From keyboard</strong> so soft and hard playing sound different. Choose <strong>Fixed</strong> and a value from 1 to 127 if every note should be equally loud.</li>
-            <li>Select a melodic channel in the Channel Rack and play a key.<span class="result">Settings shows the last note it received, and you hear the instrument.</span></li>
+            <li>Leave <strong>Velocity</strong> at <strong>From keyboard</strong> so soft and hard playing sound different. Choose <strong>Fixed</strong> and a value from 1 to 127 if every note should be equally loud. Have to play too hard to get a loud note? See <a href="#velocity-curve">Make the keyboard easier to play loud</a>.</li>
+            <li>Select a melodic channel in the Channel Rack and play a key.<span class="result">Settings shows the last note it received, and you hear the instrument. While you hold keys, the <strong>MIDI</strong> button at the right of the toolbar shows what you are playing: the key (<strong>C3</strong>), the chord in green with a chord mark (<strong>Cmaj7</strong>), or the lowest key and how many more (<strong>C3+3</strong>) for a cluster it cannot name.</span></li>
           </ol>
           <figure class="annotated-shot">
             <div class="shot-frame">
@@ -108,6 +110,35 @@
               </ol>
             </figcaption>
           </figure>
+          <h3 id="velocity-curve">Make the keyboard easier (or harder) to play loud</h3>
+          <p>Every keyboard responds differently to touch. On a stiff or small keybed you may have to hit the keys hard before a note sounds loud. The velocity curve fixes that for every instrument at once, live and while recording, without touching notes you already recorded. These rows appear while <strong>Velocity</strong> is set to <strong>From keyboard</strong>.</p>
+          <ol>
+            <li>Open <strong>File → Settings… → MIDI</strong> and play a few notes the way you normally play.<span class="result">The small graph puts a dot where your last key landed, and the text under it reads, for example, <em>struck 40 → plays 40</em>.</span></li>
+            <li>Drag <strong>Velocity curve</strong> toward <strong>Soft</strong> if you have to play too hard, or toward <strong>Hard</strong> if everything comes out too loud. The graph and the readout follow while you drag; the setting is saved when you let go. At <strong>+50</strong>, a key struck at 40 plays at 71 and one struck at 64 plays at 90.</li>
+            <li>Optional: set <strong>Output range</strong>. Raise the lowest value (for example to 40) so soft notes never vanish, or lower the highest value to tame accents. Every key still plays between the two numbers in the order you played them.</li>
+          </ol>
+          <figure class="annotated-shot">
+            <div class="shot-frame">
+              <a class="shot" href="images/compose-midi-velocity-curve.webp"><img src="images/compose-midi-velocity-curve.webp" width="544" height="415" alt="Settings MIDI tab with the velocity curve slider at +41, an output range of 20 to 127, and the curve graph marking a key struck at 48 that plays at 81." loading="lazy"></a>
+              <span class="shot-pin" style="--x: 72%; --y: 48.5%" aria-hidden="true">1</span>
+              <span class="shot-pin" style="--x: 60%; --y: 59%" aria-hidden="true">2</span>
+              <span class="shot-pin" style="--x: 62%; --y: 74%" aria-hidden="true">3</span>
+            </div>
+            <figcaption>
+              <ol>
+                <li><strong>Velocity curve</strong>: toward Soft, light playing comes out louder.</li>
+                <li><strong>Output range</strong>: here no key plays below 20.</li>
+                <li>The dashed line is your keyboard unchanged; the dot is the last key you played (struck at 48, plays at 81).</li>
+              </ol>
+            </figcaption>
+          </figure>
+          <ul>
+            <li><strong>Back to normal:</strong> double-click the slider to make the curve linear, or click <strong>Reset</strong> to restore both the curve and the full range (1–127).</li>
+            <li><strong>It applies to the keyboard only:</strong> notes you draw in the piano roll, typing-piano notes and imported MIDI files keep their own velocities. Recorded notes store the velocity after the curve, which is the velocity you heard.</li>
+            <li><strong>Fixed wins:</strong> with <strong>Velocity</strong> set to <strong>Fixed</strong>, every key plays at that one value and the curve rows are hidden.</li>
+            <li>The curve is an app setting, not part of a project: it stays when you open another song and when you restart Synkopa.</li>
+            <li>Many keyboards also have velocity curves of their own (the Nektar Impact LX+ offers soft, linear and hard ones, for example). Use one or the other, not both, so you know which one is shaping your playing.</li>
+          </ul>
           <h3>If it doesn't work</h3>
           <ul>
             <li><strong>No device listed:</strong> reconnect it, click <strong>Refresh</strong>, and check that your operating system sees the device.</li>
@@ -115,17 +146,21 @@
           </ul>
           <h3 id="typing-piano">No controller? Use the computer keyboard</h3>
           <p>Press <kbd>Ctrl</kbd> + <kbd>T</kbd> or click <strong>Typing piano</strong> in the toolbar. The bottom letter row plays from C4 (<kbd>Z</kbd> = C4, <kbd>S</kbd> = C♯4, <kbd>X</kbd> = D4…) and the top row an octave higher, starting at <kbd>Q</kbd>. <kbd>Page Up</kbd> and <kbd>Page Down</kbd> change the octave. While it is on, those letters play notes instead of running their shortcuts, so turn it off when you are done. It stays on or off the way you left it the next time you start Synkopa.</p>
+          <p><strong>Play only notes of the song's scale:</strong> right-click <strong>Typing piano</strong> and choose <strong>Song scale</strong>. Every key then plays a note of the song key (set it on the key badge next to the BPM), so no key plays a wrong note. Each letter row climbs the scale from its root: in A minor, <kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd>… play A B C D…, the <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> row starts an octave higher and the <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> row two octaves higher. Pentatonics, Blues and the modes work the same way, and the layout follows the song key when you change it. With no song key it plays C major. <strong>Piano layout</strong> in the same menu brings every note back.</p>
           <p>The letters keep playing while a plugin's own window is in front (on Windows), unless you lit the keyboard button in its header to give that plugin every key: see <a href="instruments.html#plugin-window-keys">Play and use shortcuts while a plugin window is in front</a>.</p>
         </section>
 
         <section>
           <h2 id="midi-learn">Link a hardware knob to any parameter</h2>
           <p>MIDI learn (FL Studio's <em>Link to controller</em>) binds a knob or slider on your
-          controller to a mixer fader, an effect knob or a plugin parameter, so you can ride it
+          controller to a mixer fader, pan or stereo width knob, a Channel Rack volume or pan knob,
+          an effect knob or a plugin parameter, so you can ride it
           while the song plays. The binding is saved with the project.</p>
           <ol>
-            <li>Right-click the parameter — a mixer fader, a knob in an effect window, a row in a
-            plugin's parameter list.</li>
+            <li>Right-click the parameter — a mixer fader or knob, a knob in a Channel Rack row or an
+            effect window, a row in a plugin's parameter list. A plugin instrument in the Channel Rack
+            (Serum, Vital…) works the same: open it, click the gear in its window's header and
+            right-click a row of the list.</li>
             <li>Pick <strong>Learn MIDI CC…</strong>.</li>
             <li>Move the knob or slider on your controller. A banner names the parameter while
             Synkopa waits; <kbd>Esc</kbd> or <strong>Cancel</strong> backs out.</li>
@@ -136,15 +171,103 @@
           <ul>
             <li><strong>No jumps.</strong> The knob takes over only after its own position crosses
             the parameter's value (FL's pickup), then glides smoothly. Linking never snaps the mix.</li>
-            <li><strong>Manual mixer and project edits take priority.</strong> When you change a linked
-            fader or another saved project parameter, the controller picks up again at the edited value.</li>
+            <li><strong>The real parameter moves.</strong> The fader or knob on screen follows your
+            controller, and the value you leave it at is what Save writes and Export renders. Each
+            twist of the controller is one step in <strong>Edit → Undo</strong> ("MIDI controller"),
+            like dragging the knob. After <strong>Remove MIDI link</strong> the parameter stays where
+            the controller left it.</li>
+            <li><strong>Manual edits take priority.</strong> When you change a linked fader, knob or
+            plugin parameter by hand (including a hosted plugin's slider in its parameter list), the
+            controller lets go and picks up again once it crosses the edited value.</li>
             <li><strong>One knob, one parameter.</strong> Learning onto a bound knob moves the
             binding; removing is in the same menu. The mod wheel, the damper pedal and the
             all-notes and all-sound-off messages keep their fixed keyboard meanings and cannot be learned.</li>
-            <li><strong>Saved with the project.</strong> Reopen the song and the links are back.</li>
+            <li><strong>Not on an audio clip's volume or pan.</strong> Those knobs in the sample editor
+            change every clip of the sample, so their menu offers no <strong>Learn MIDI CC…</strong>;
+            link the track's mixer fader instead.</li>
+            <li><strong>Saved with the project.</strong> Reopen the song and the links are back. A
+            link to a plugin instrument's parameter is removed when you replace that channel's plugin
+            with another one or delete the channel.</li>
             <li><strong>While an automation clip drives the parameter</strong>, the envelope wins —
             stop or remove the clip to hand the parameter to your controller.</li>
           </ul>
+        </section>
+
+        <section>
+          <h2 id="midi-maps">Manage every link in one list</h2>
+          <p>Open <strong>File → MIDI mappings…</strong> (or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd>)
+          to see every hardware link of the project in one dialog — Live's Mapping Browser, without
+          leaving the arrangement.</p>
+          <ul>
+            <li><strong>The range.</strong> A link maps the controller's full travel onto a slice of
+            the parameter's range: <em>Min</em> and <em>Max</em> are the parameter values (shown in the
+            same 0–127 steps the controller sends) that the two ends of the travel produce.
+            Controller 0 sets the parameter to Min, and controller 127 sets it to Max; values
+            between scale linearly. Type a number, or drag the handles of the little slider for a
+            picture of the travel. Bringing Min and Max closer together tames a control without
+            touching the controller — with Min 32 and Max 96 the parameter starts a quarter of the
+            way up and never passes three quarters, however far you turn the knob.</li>
+            <li><strong>Invert (⇄).</strong> Swapping Min and Max makes the knob work backwards: a
+            rising controller sweeps the parameter down — closing a filter as you push the fader up,
+            FL's reversed formula without typing a formula.</li>
+            <li><strong>The mapping formula.</strong> The curve button next to the travel opens
+            FL's formula presets: <em>Default</em> maps one-to-one, <em>Inverted</em> reverses the
+            travel, <em>Log scale</em> is sensitive in the low range — big jumps per
+            knob step at the bottom, fine steps toward the top — and <em>Inverted log
+            scale</em> the mirror (fine at the bottom, big jumps at the top), <em>Switch</em> jumps from off to full past the halfway point
+            (a mute or a sync toggle under one button), <em>Steppy</em> quantizes to ten even
+            steps, and <em>First half</em>/<em>Last half</em> drive only the lower or upper half of
+            the parameter's range. The button shows the shape of the chosen curve, so a row tells
+            you at a glance that this knob is logarithmic and that one is a switch.</li>
+            <li><strong>Smoothing.</strong> At the bottom of the same menu, a time in milliseconds
+            slows the landing: the value glides to the controller's position in about that long, which
+            tames steppy encoders and quantized jumps. 0 keeps the built-in declick glide (~30 ms);
+            the field takes up to 2000 ms.</li>
+            <li><strong>On / Off.</strong> Off parks a link without deleting it: the controller stops
+            driving the parameter until you switch it on again, which picks up from the control's
+            current position (no jump).</li>
+            <li><strong>Locate (◎).</strong> Shows you where a link's control lives: its window
+            opens if it was closed (a clip's gain or pan opens its sample window), and the control
+            itself pulses for a moment. A control that only lives on a row of a panel (a channel's
+            or a track's volume) is brought into view, and the row's <em>Controls</em> label tells
+            you what it is.</li>
+            <li><strong>×</strong> removes the link; the parameter keeps the value the controller left
+            it at, like <strong>Remove MIDI link</strong> in its own menu.</li>
+          </ul>
+          <p><span class="result">Every edit here is one step in <strong>Edit → Undo</strong>, and the
+          list follows the project: learn, re-learn or remove a link anywhere in the app and the row is
+          already here.</span></p>
+        </section>
+
+        <section>
+          <h2 id="midi-global">Links that survive projects</h2>
+          <p>A project's links die with it. A <strong>global link</strong> (FL Studio's
+          <em>global link</em>) keeps working whichever song is open: right-click the
+          parameter and pick <strong>Link to controller (all projects)</strong>. The menu
+          offers it only where a link can mean the same thing in every project:</p>
+          <ul>
+            <li><strong>The master strip's fader, pan, EQ and width knobs</strong> — they drive
+            the master mixer strip of whatever project is open.</li>
+            <li><strong>A Channel Rack channel's volume or pan knob</strong> — the link follows
+            the channel the rack currently selects, so one hardware fader rides whatever
+            instrument you are editing. With nothing selected (or the channel deleted) the link
+            simply does nothing.</li>
+          </ul>
+          <p>Everything else names one project's own thing (a channel, an effect, a clip), so it
+          only takes an ordinary project link. Global links are saved beside the app's settings
+          (<code>global-midi-maps.json</code>), not in the song, and edits to them have no undo
+          step.</p>
+          <h3>Project links win</h3>
+          <p>While the open project holds its own link on the same controller number, that link
+          drives and the global one waits — removing the project link hands the controller back
+          to the global one. The mappings dialog marks such a waiting row
+          <strong>shadowed</strong>, and the <strong>All projects</strong> group lists every
+          global link under the project's own. The pickup rule is the same as everywhere: a
+          global link takes a parameter over only after the controller's position crosses the
+          value the parameter sits at, so opening a project never snaps the mix.</p>
+          <p><span class="result">A global learn confirms like any other ("Master · Volume ← CC 7"),
+          and the parameter's menu shows <strong>CC 7 · all projects</strong> with
+          <strong>Remove global link</strong>.</span></p>
         </section>
 
         <section>
@@ -170,15 +293,20 @@
               </ol>
             </figcaption>
           </figure>
-          <h3>Add to a loop (PAT)</h3>
-          <p>Use this to build up a pattern layer by layer while it loops.</p>
+          <h3>Record into a pattern (PAT)</h3>
+          <p>Use this to play a part straight into the current pattern, as long as you like.</p>
           <ol>
-            <li>Select the instrument channel and the pattern you want to record into.</li>
-            <li>Switch the toolbar to <strong>PAT</strong>. Turn on the metronome if you want a click.</li>
-            <li>Click <strong>Record</strong> (or press <kbd>R</kbd>), then press <kbd>Space</kbd> and play.</li>
-            <li>Press <kbd>Space</kbd> to stop.</li>
-            <li>Press <kbd>F7</kbd>.<span class="result">Your notes are in the current pattern, on the channel you played.</span></li>
+            <li>Select the instrument channel and the pattern you want to record into. Press <kbd>F7</kbd> to open the Piano roll so you can watch the notes arrive.</li>
+            <li>Switch the toolbar to <strong>PAT</strong>. Turn on the metronome if you want a click, and <strong>1 BAR</strong> for a one-bar count-in.</li>
+            <li>Click <strong>Record</strong> (or press <kbd>R</kbd>), then press <kbd>Space</kbd>.<span class="result">With <strong>1 BAR</strong> on, you hear one bar of clicks first (the position shows <strong>COUNT 4 … 1</strong>), then the pattern starts from its beginning.</span></li>
+            <li>Play. Each note appears in the Piano roll as you play it, outlined in red; a key you are still holding grows with the playhead.</li>
+            <li>Keep playing for as long as you need: the pattern does not jump back to its first bar while you record, it keeps going past its end.</li>
+            <li>Press <kbd>Space</kbd> to stop.<span class="result">The notes join the current pattern, on the channel you played, and the pattern becomes as many whole bars as your notes need (silence you recorded after the last note is not kept).</span></li>
           </ol>
+          <p>The whole take is one undo step: <kbd>Ctrl</kbd> + <kbd>Z</kbd> removes every note of it and gives the pattern back its old length. Stopping during the count-in records nothing. Clicking the Piano roll ruler while recording jumps there without counting in again; the notes so far are kept and become their own undo step, so after a jump <kbd>Ctrl</kbd> + <kbd>Z</kbd> first removes only the notes played since the jump.</p>
+          <h3>Layer over a loop (PAT with a loop range)</h3>
+          <p>To build up a short pattern layer by layer, drag across the Piano roll's ruler first to set a loop range. While you record, that range repeats: notes you play on the second and later passes land inside it, on top of what is there, and you hear them on the next pass after you stop. Double-click the ruler to clear the range and record by extending again.</p>
+          <p>Turning <strong>Record</strong> on while a pattern is already playing starts recording at once, without a count-in. Turning it off lands the notes and the pattern loops again at its new length.</p>
           <h3>Record against the song (SONG)</h3>
           <p>Use this to play a part over the whole arrangement. The notes land in a new pattern on the Playlist.</p>
           <ol>
@@ -191,7 +319,7 @@
           <ul>
             <li>Check that <strong>Record</strong> was lit and <strong>Notes</strong> was ticked.</li>
             <li>With a count-in, play only after the count bar.</li>
-            <li>In PAT, look in the current pattern on the channel you played, not on the Playlist.</li>
+            <li>In PAT, look in the current pattern on the channel you played, not on the Playlist. Notes you played past the pattern's old end are there too: scroll the Piano roll right.</li>
           </ul>
           <p>Unwanted take? <kbd>Ctrl</kbd> + <kbd>Z</kbd> removes it. To tighten timing afterwards, select just the late notes and press <kbd>Ctrl</kbd> + <kbd>Q</kbd> in the <a href="patterns.html#piano-roll">Piano roll</a>. Recording a microphone or guitar instead? See <a href="record.html">Record &amp; comp</a>. Turning a sung or played audio melody into notes is <a href="audio-analysis.html#midi">Convert to MIDI</a>.</p>
         </section>
@@ -236,8 +364,9 @@
           <p>When you use the file's time, its tempo changes and time signatures move with the notes to the point where you import the clip. The imported time can replace your existing tempo or meter map. If the grid or tempo changes unexpectedly, undo the import and try again with the option off.</p>
           <p>With <strong>Route new channels to a free mixer insert</strong> on (<strong>File → Settings… → General → Editing</strong>), every part the import turns into a channel also gets a mixer insert of its own, named after the part — inside the same import, so one <kbd>Ctrl</kbd> + <kbd>Z</kbd> takes the channels, the routing and the pattern back together.</p>
           <h3>Import one part into an instrument you already set up</h3>
+          <p>Use this when the instrument is already loaded (a VST, a sampler) and you only want the notes — no new <em>Synkopa Piano</em> channel to copy from and delete.</p>
           <ol>
-            <li>Right-click the channel in the Channel Rack and choose <strong>Import MIDI into this channel…</strong>.</li>
+            <li>Open the channel in the Piano roll and choose <strong>MIDI → Import MIDI file into …</strong> in its title bar. Or drop the <code>.mid</code> from Explorer onto the Piano roll, or onto the channel's row in the Channel Rack (the label says <em>MIDI notes into …</em> while you hover). Or right-click the channel in the Channel Rack and choose <strong>Import MIDI into this channel…</strong>.</li>
             <li>Pick one part of the file.</li>
             <li>Tick <strong>Replace the channel's notes in this pattern</strong> to overwrite, or leave it off to add to them.</li>
             <li>Click <strong>Import</strong>.</li>
@@ -248,10 +377,11 @@
           <h2 id="export-midi">Export a pattern or the song as MIDI</h2>
           <p>Export MIDI to continue a part in another DAW or share an editable melody. MIDI carries note data and musical timing. The other app plays the notes with its own instruments. To share your recorded audio and mix, use <a href="export.html">audio export</a>.</p>
           <ul>
-            <li><strong>One pattern:</strong> right-click it in the Browser's <strong>PATTERNS</strong> tab and choose <strong>Export pattern as MIDI…</strong>.</li>
+            <li><strong>One channel:</strong> in the Piano roll, choose <strong>MIDI → Export … as MIDI file…</strong>. It writes that channel's notes in the current pattern as a one-track file.</li>
+            <li><strong>One pattern:</strong> right-click it in the Browser's <strong>PATTERNS</strong> tab and choose <strong>Export pattern as MIDI…</strong> (also in the Piano roll's <strong>MIDI</strong> menu).</li>
             <li><strong>The whole song:</strong> choose <strong>File → Export song as MIDI…</strong>. It writes the notes from the pattern clips as placed on the Playlist, along with the song's tempo and time-signature changes. A tempo glide is written as tempo changes spaced one quarter note apart.</li>
           </ul>
-          <p>To check the file, import it into a new project. If a pattern's export is greyed out, the pattern has no notes.</p>
+          <p>To check the file, import it into a new project. If an export is greyed out, the pattern (or the channel in it) has no notes.</p>
         </section>
       </article>
     </main>

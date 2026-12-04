@@ -22,6 +22,33 @@ describe('audio that stops or returns by itself', () => {
     expect(audioNotice(base, down)).toContain('Retrying');
     expect(audioNotice(down, { ...down })).toBeNull();
   });
+  it('says once when the recording input is lost while playback goes on', () => {
+    const lost = { ...base, inputError: 'Mic (USB) stopped (device unplugged).' };
+    expect(audioNotice(base, lost)).toContain('Mic (USB)');
+    expect(audioNotice(lost, { ...lost })).toBeNull();
+    expect(audioNotice(lost, { ...lost, inputError: null })).toBeNull();
+  });
+  it('reports a lost input from the mock backend like the app', async () => {
+    const be = new MockBackend(); const said: string[] = [];
+    await watchAudio(() => be.audioGetConfig(), cb => be.on('audio-status', cb), m => said.push(m));
+    be.audioInputLost();
+    await tick();
+    expect(said).toHaveLength(1);
+    expect(audioStatus()?.running).toBe(true);
+    expect(audioStatus()?.inputError).toContain('no longer available');
+    await be.audioSetConfig({ ...(await be.audioGetConfig()), input: 'Line In (Realtek)' });
+    await tick();
+    expect(audioStatus()?.inputError).toBeNull();
+  });
+  it('a lost input punches out and stops monitoring in the mock, as the engine does', async () => {
+    const be = new MockBackend();
+    await be.transportSet({ rec: true, monitor: true });
+    be.audioInputLost();
+    await tick();
+    const tr = (await be.getState()).transport;
+    expect(tr.rec).toBe(false);
+    expect(tr.monitor).toBe(false);
+  });
   it('follows the mock backend like the app', async () => {
     const be = new MockBackend(); const said: string[] = [];
     await watchAudio(() => be.audioGetConfig(), cb => be.on('audio-status', cb), m => said.push(m));

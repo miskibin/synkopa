@@ -182,7 +182,8 @@ describe('piano roll math', () => {
     expect(snapStep(5.4, 1)).toBe(5);
     expect(snapStep(5.6, 2)).toBe(6);
     expect(snapStep(7.9, 4, true)).toBe(4);
-    expect(snapStep(3.3, 0)).toBeCloseTo(3.3125);
+    expect(snapStep(3.3, 0)).toBe(3.296875); // free: a 64th of a step (1/256 beat)
+    expect(snapStep(3.3125, 0)).toBe(3.3125); // a position on the old free grid (1/32 step) stays where it is
   });
   it('moves a selection keeping relative positions, snapped and clamped', () => {
     const m = moveNotes(line, [0, 1], 2.4, 3, 1, bass);
@@ -191,7 +192,7 @@ describe('piano roll math', () => {
     expect(moveNotes(line, [1], -10, 0, 1, bass)[1].step).toBe(0);
     expect(moveNotes(line, [0], 0, 200, 1, bass)[0].p).toBe(127);
     // free (Alt): no rounding
-    expect(moveNotes(line, [1], 0.3, 0, 0, bass)[1].step).toBeCloseTo(4.3125);
+    expect(moveNotes(line, [1], 0.3, 0, 0, bass)[1].step).toBe(4.296875);
   });
   it('resizes with a snapped end and a minimum of one grid unit', () => {
     expect(resizeNotes(line, [0], 1.6, 1)[0].len).toBe(5);

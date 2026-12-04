@@ -97,12 +97,15 @@ pub enum TransformVerb {
         #[serde(default = "drum_vel")]
         vel: f32,
     },
-    /// Spread same-start notes by pitch (chords become strums).
+    /// Spread same-start notes by pitch (chords become strums). `keepEnds` (the default, FL's
+    /// "Preserve end"): a delayed note gets shorter, so the chord still ends together.
     Strum {
         #[serde(default = "eighth")]
         width: f32,
         #[serde(default)]
         ramp: f32,
+        #[serde(default = "yes")]
+        keep_ends: bool,
     },
     /// Generate one Euclidean drum voice per entry across `bars` bars.
     EuclidDrums {
@@ -185,6 +188,10 @@ fn one_f() -> f32 {
 fn one_u() -> u32 {
     1
 }
+fn yes() -> bool {
+    true
+}
+
 fn eighth() -> f32 {
     0.5
 }
@@ -244,6 +251,12 @@ fn untouched(n: &Note) -> bool {
     n.trig == Some(true) || n.slide
 }
 
+/// Notes the arpeggiator leaves as they are: [`untouched`] ones and muted ones (a muted
+/// chord stays silent rather than turning into a sounding arpeggio).
+fn arp_kept(n: &Note) -> bool {
+    untouched(n) || n.muted
+}
+
 /// How many notes [`chop`] makes of `notes` (for a bound checked before anything allocates).
 pub fn chop_count(notes: &[Note], len: f32) -> usize {
     let len = len.max(MIN_PIECE);
@@ -273,8 +286,9 @@ pub fn chop(notes: &mut Vec<Note>, len: f32) {
 }
 
 /// FL's glue (see [`TransformVerb::Glue`]). A note that starts at (or within a 1/1000 step of)
-/// the end of the one before it on the same channel and key, or inside it, joins it; the
-/// rest keep their order.
+/// the end of the one before it on the same channel and key, or inside it, joins it — when both
+/// are muted or both sound (a muted note never silences or unmutes its neighbour); the rest
+/// keep their order.
 pub fn glue(notes: &mut Vec<Note>, roots: &[(Id, u8)]) {
     let key = |n: &Note| n.p.unwrap_or_else(|| roots.iter().find(|(id, _)| *id == n.ch).map(|(_, r)| *r).unwrap_or(60));
     let mut order: Vec<usize> = (0..notes.len()).filter(|&i| !untouched(&notes[i])).collect();
@@ -289,6 +303,7 @@ pub fn glue(notes: &mut Vec<Note>, roots: &[(Id, u8)]) {
             Some(c)
                 if notes[c].ch == notes[j].ch
                     && key(&notes[c]) == key(&notes[j])
+                    && notes[c].muted == notes[j].muted
                     && notes[j].step <= notes[c].step + notes[c].len + 1e-3 =>
             {
                 let end = (notes[c].step + notes[c].len).max(notes[j].step + notes[j].len);
@@ -338,14 +353,14 @@ pub fn arpeggiate_count(notes: &[Note], rate: f32) -> usize {
             (dur / rate).ceil() as usize
         })
         .sum::<usize>()
-        + notes.iter().filter(|n| untouched(n)).count()
+        + notes.iter().filter(|n| arp_kept(n)).count()
 }
 
 /// Held notes grouped by (channel, start), the groups in that order (as [`chord`] does).
 fn arp_groups(notes: &[Note]) -> Vec<Vec<usize>> {
     let mut groups: std::collections::BTreeMap<(Id, u32), Vec<usize>> = std::collections::BTreeMap::new();
     for (i, n) in notes.iter().enumerate() {
-        if !untouched(n) {
+        if !arp_kept(n) {
             groups.entry((n.ch, n.step.to_bits())).or_default().push(i);
         }
     }
@@ -353,14 +368,14 @@ fn arp_groups(notes: &[Note]) -> Vec<Vec<usize>> {
     groups.into_values().collect()
 }
 
-/// FL's arpeggiator (see [`TransformVerb::Arpeggiate`]). Step triggers and slide notes stay as they are;
-/// the arpeggios follow them, group by group.
+/// FL's arpeggiator (see [`TransformVerb::Arpeggiate`]). Step triggers, slide notes and muted
+/// notes stay as they are; the arpeggios follow them, group by group.
 #[allow(clippy::too_many_arguments)]
 pub fn arpeggiate(notes: &mut Vec<Note>, roots: &[(Id, u8)], mode: &str, rate: f32, gate: f32, octaves: u32, rng: &mut SplitMix64) {
     let rate = rate.max(MIN_PIECE);
     let gate = gate.clamp(0.05, 1.0);
     let key = |n: &Note| n.p.unwrap_or_else(|| roots.iter().find(|(id, _)| *id == n.ch).map(|(_, r)| *r).unwrap_or(60));
-    let mut out: Vec<Note> = notes.iter().filter(|n| untouched(n)).cloned().collect();
+    let mut out: Vec<Note> = notes.iter().filter(|n| arp_kept(n)).cloned().collect();
     for g in arp_groups(notes) {
         let mut keys: Vec<u8> = g.iter().map(|&i| key(&notes[i])).collect();
         keys.sort_unstable();
@@ -387,6 +402,7 @@ pub fn arpeggiate(notes: &mut Vec<Note>, roots: &[(Id, u8)], mode: &str, rate: f
                 v: from[j].v,
                 trig: Some(false),
                 pan: from[j].pan,
+                fine: from[j].fine,
                 slide: false,
                 muted: false,
             });
@@ -447,6 +463,7 @@ pub fn euclidean_fill(notes: &mut Vec<Note>, ch: Id, k: u32, n: u32, rotate: i32
         if *on {
             notes.push(Note {
                 pan: 0.0,
+                fine: 0.0,
                 ch,
                 step: i as f32 * slot,
                 len: slot.clamp(0.25, 1.0),
@@ -463,8 +480,11 @@ pub fn euclidean_fill(notes: &mut Vec<Note>, ch: Id, k: u32, n: u32, rotate: i32
 
 /// Spread simultaneous notes (same channel, same start — wherever they sit in the
 /// array) by pitch, offsetting the i-th by `width` steps and nudging velocity by `ramp`
-/// per note: chords become strums.
-pub fn strum(notes: &mut [Note], width: f32, ramp: f32) {
+/// per note: chords become strums. `keep_ends`: a held note that starts later ends where it
+/// ended (it gets shorter, never below [`MIN_PIECE`]), so the chord is released together and
+/// does not run into the next one; a step trigger has no end to keep. Without it the notes
+/// keep their lengths and their ends move with their starts.
+pub fn strum(notes: &mut [Note], width: f32, ramp: f32, keep_ends: bool) {
     let mut groups: std::collections::HashMap<(Id, u64), Vec<usize>> = std::collections::HashMap::new();
     for (i, n) in notes.iter().enumerate() {
         groups.entry((n.ch, n.step.to_bits() as u64)).or_default().push(i);
@@ -474,7 +494,11 @@ pub fn strum(notes: &mut [Note], width: f32, ramp: f32) {
         g.sort_by_key(|&i| notes[i].p.unwrap_or(60));
         for (k, &i) in g.iter().enumerate() {
             let n = &mut notes[i];
+            let end = n.step + n.len;
             n.step += k as f32 * width;
+            if keep_ends && n.trig != Some(true) {
+                n.len = (end - n.step).max(MIN_PIECE.min(n.len));
+            }
             n.v = (n.v + k as f32 * ramp).clamp(0.0, 1.0);
         }
     }
@@ -534,6 +558,7 @@ pub fn melody(notes: &mut Vec<Note>, ch: Id, key_scale: (u8, u32), bars: u32, sp
                 v: 0.8,
                 trig: Some(false),
                 pan: 0.0,
+                fine: 0.0,
                 slide: false,
                 muted: false,
             });
@@ -757,6 +782,7 @@ pub fn progression(notes: &mut Vec<Note>, ch: Id, key: u8, scale_id: u32, degree
                 v: 0.75,
                 trig: Some(false),
                 pan: 0.0,
+                fine: 0.0,
                 slide: false,
                 muted: false,
             });
@@ -793,6 +819,9 @@ pub fn chord(notes: &mut Vec<Note>, all: &[Note], key_scale: Option<(u8, u32)>, 
             continue; // a step that already has a chord is not a root
         }
         let i = g[0];
+        if notes[i].muted {
+            continue; // a muted note stays a silent single note, not the root of a sounding chord
+        }
         let step = notes[i].step;
         let len = notes[i].len;
         let vel = (notes[i].v * 0.9).clamp(0.05, 1.0);
@@ -821,7 +850,18 @@ pub fn chord(notes: &mut Vec<Note>, all: &[Note], key_scale: Option<(u8, u32)>, 
                 .chain(all.iter())
                 .any(|x| x.step == step && x.p.or_else(|| roots.iter().find(|(id, _)| *id == x.ch).map(|(_, r)| *r)) == Some(p))
             {
-                notes.push(Note { ch: cid, step, len, p: Some(p), v: vel, trig: Some(false), pan: 0.0, slide: false, muted: false });
+                notes.push(Note {
+                    ch: cid,
+                    step,
+                    len,
+                    p: Some(p),
+                    v: vel,
+                    trig: Some(false),
+                    pan: 0.0,
+                    fine: 0.0,
+                    slide: false,
+                    muted: false,
+                });
             }
         }
     }
@@ -836,7 +876,7 @@ mod tests {
     use super::*;
 
     fn note(ch: Id, step: f32, v: f32) -> Note {
-        Note { ch, step, len: 1.0, p: Some(60), v, trig: Some(false), pan: 0.0, slide: false, muted: false }
+        Note { ch, step, len: 1.0, p: Some(60), v, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false }
     }
 
     #[test]
@@ -886,16 +926,49 @@ mod tests {
     #[test]
     fn scale_aware_quantize_snaps_pitch_into_the_scale() {
         // C major: the C# is equidistant from C and D; pitch::snap keeps the lower
-        let a = &mut [Note { ch: 1, step: 4.0, len: 1.0, p: Some(61), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false }];
+        let a = &mut [Note {
+            ch: 1,
+            step: 4.0,
+            len: 1.0,
+            p: Some(61),
+            v: 0.8,
+            trig: Some(false),
+            pan: 0.0,
+            fine: 0.0,
+            slide: false,
+            muted: false,
+        }];
         quantize(a, 1.0, 1.0, Some((0, 1)), &[(1, 60)]);
         assert_eq!(a[0].p, Some(60));
         // the D# is equidistant from D and E; pitch::snap keeps the lower
-        let b = &mut [Note { ch: 1, step: 4.0, len: 1.0, p: Some(63), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false }];
+        let b = &mut [Note {
+            ch: 1,
+            step: 4.0,
+            len: 1.0,
+            p: Some(63),
+            v: 0.8,
+            trig: Some(false),
+            pan: 0.0,
+            fine: 0.0,
+            slide: false,
+            muted: false,
+        }];
         quantize(b, 1.0, 1.0, Some((0, 1)), &[(1, 60)]);
         assert_eq!(b[0].p, Some(62));
         // every out-of-scale chromatic note ties between its in-scale neighbours;
         // pitch::snap keeps the lower — F# (66) lands on F (65)
-        let c = &mut [Note { ch: 1, step: 4.0, len: 1.0, p: Some(66), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false }];
+        let c = &mut [Note {
+            ch: 1,
+            step: 4.0,
+            len: 1.0,
+            p: Some(66),
+            v: 0.8,
+            trig: Some(false),
+            pan: 0.0,
+            fine: 0.0,
+            slide: false,
+            muted: false,
+        }];
         quantize(c, 1.0, 1.0, Some((0, 1)), &[(1, 60)]);
         assert_eq!(c[0].p, Some(65));
     }
@@ -908,9 +981,9 @@ mod tests {
         assert_eq!(h[0].v, 0.02);
         let s = &mut [
             note(1, 4.0, 0.02),
-            Note { ch: 1, step: 4.0, len: 1.0, p: Some(64), v: 0.02, trig: Some(false), pan: 0.0, slide: false, muted: false },
+            Note { ch: 1, step: 4.0, len: 1.0, p: Some(64), v: 0.02, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
         ];
-        strum(s, 0.25, 0.0);
+        strum(s, 0.25, 0.0, false);
         assert!(s.iter().all(|n| n.v == 0.02));
         // and a full nudge still stays inside 0..=1
         let h = &mut [note(1, 4.0, 0.02), note(1, 5.0, 1.0)];
@@ -921,11 +994,33 @@ mod tests {
     #[test]
     fn scale_aware_quantize_stays_in_midi_range() {
         // C# major pentatonic (key 1, scale 3): 127 would snap up to 128
-        let a = &mut [Note { ch: 1, step: 0.0, len: 1.0, p: Some(127), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false }];
+        let a = &mut [Note {
+            ch: 1,
+            step: 0.0,
+            len: 1.0,
+            p: Some(127),
+            v: 0.8,
+            trig: Some(false),
+            pan: 0.0,
+            fine: 0.0,
+            slide: false,
+            muted: false,
+        }];
         quantize(a, 1.0, 1.0, Some((1, 3)), &[]);
         assert_eq!(a[0].p, Some(125));
         // the bottom edge: 0 (C) in B major pentatonic (B C# D# F# G#) — nearest in-range is 1
-        let b = &mut [Note { ch: 1, step: 0.0, len: 1.0, p: Some(0), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false }];
+        let b = &mut [Note {
+            ch: 1,
+            step: 0.0,
+            len: 1.0,
+            p: Some(0),
+            v: 0.8,
+            trig: Some(false),
+            pan: 0.0,
+            fine: 0.0,
+            slide: false,
+            muted: false,
+        }];
         quantize(b, 1.0, 1.0, Some((11, 3)), &[]);
         assert_eq!(b[0].p, Some(1));
         // everywhere in range, the bounded snap agrees with pitch::snap
@@ -971,10 +1066,10 @@ mod tests {
     fn strum_spreads_a_chord_by_pitch() {
         let notes = &mut [
             note(1, 4.0, 0.8),
-            Note { ch: 1, step: 4.0, len: 1.0, p: Some(64), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false },
-            Note { ch: 1, step: 4.0, len: 1.0, p: Some(57), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false },
+            Note { ch: 1, step: 4.0, len: 1.0, p: Some(64), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
+            Note { ch: 1, step: 4.0, len: 1.0, p: Some(57), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
         ];
-        strum(notes, 0.25, 0.05);
+        strum(notes, 0.25, 0.05, false);
         // array positions stay, offsets follow pitch rank: lowest starts first
         let by = |p: u8| notes.iter().find(|n| n.p == Some(p)).unwrap().step;
         assert_eq!(by(57), 4.0);
@@ -1016,13 +1111,43 @@ mod tests {
     }
 
     #[test]
+    fn strum_keeps_the_ends_of_held_notes() {
+        let mut held = vec![note(1, 4.0, 0.8), note(1, 4.0, 0.8), note(1, 4.0, 0.8)];
+        for (n, (p, len)) in held.iter_mut().zip([(60, 4.0), (64, 4.0), (67, 0.5)]) {
+            n.p = Some(p);
+            n.len = len;
+            n.trig = Some(false);
+        }
+        let mut moved = held.clone();
+        strum(&mut held, 0.5, 0.0, true);
+        // starts spread, ends stay: the delayed notes are shorter
+        assert_eq!(held.iter().map(|n| n.step).collect::<Vec<_>>(), [4.0, 4.5, 5.0]);
+        assert_eq!(held[0].len, 4.0);
+        assert_eq!(held[1].len, 3.5);
+        // a note shorter than its delay keeps a minimal length instead of vanishing
+        assert_eq!(held[2].len, MIN_PIECE);
+        // without it the lengths stay and the ends move
+        strum(&mut moved, 0.5, 0.0, false);
+        assert_eq!(moved.iter().map(|n| n.len).collect::<Vec<_>>(), [4.0, 4.0, 0.5]);
+        // a step trigger has no note-off to keep
+        let mut steps = vec![note(1, 0.0, 0.8), note(1, 0.0, 0.8)];
+        steps[1].p = Some(72);
+        steps.iter_mut().for_each(|n| n.trig = Some(true));
+        strum(&mut steps, 0.5, 0.0, true);
+        assert_eq!(steps[1].len, steps[0].len);
+        // the wire default is on
+        let v: TransformVerb = serde_json::from_str(r#"{"kind":"strum"}"#).unwrap();
+        assert!(matches!(v, TransformVerb::Strum { keep_ends: true, .. }));
+    }
+
+    #[test]
     fn strum_groups_nonadjacent_same_step_notes() {
         let notes = &mut [
             note(1, 4.0, 0.8),
-            Note { ch: 1, step: 8.0, len: 1.0, p: Some(64), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false },
-            Note { ch: 1, step: 4.0, len: 1.0, p: Some(57), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false },
+            Note { ch: 1, step: 8.0, len: 1.0, p: Some(64), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
+            Note { ch: 1, step: 4.0, len: 1.0, p: Some(57), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
         ];
-        strum(notes, 0.25, 0.0);
+        strum(notes, 0.25, 0.0, false);
         // the two step-4 notes form one chord (lowest first) even though they are
         // separated by the step-8 note; the lone step-8 note does not move
         assert!(notes.iter().any(|n| n.p == Some(57) && (n.step - 4.0).abs() < 1e-4));
@@ -1104,14 +1229,34 @@ mod tests {
     #[test]
     fn chord_harmonizes_diatonic_triads_and_skips_out_of_scale_roots() {
         // E3 in A natural minor is degree v: E G B
-        let notes =
-            &mut vec![Note { ch: 1, step: 0.0, len: 2.0, p: Some(52), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false }];
+        let notes = &mut vec![Note {
+            ch: 1,
+            step: 0.0,
+            len: 2.0,
+            p: Some(52),
+            v: 0.8,
+            trig: Some(false),
+            pan: 0.0,
+            fine: 0.0,
+            slide: false,
+            muted: false,
+        }];
         chord(notes, &notes.clone(), Some(a_minor()), "diatonic", &[(1, 60)]);
         let ps: Vec<u8> = notes.iter().map(|n| n.p.unwrap()).collect();
         assert_eq!(ps, [52, 55, 59]);
         // a chromatic root stays unharmonized — diatonic mode leaves passing notes alone
-        let notes =
-            &mut vec![Note { ch: 1, step: 0.0, len: 1.0, p: Some(61), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false }];
+        let notes = &mut vec![Note {
+            ch: 1,
+            step: 0.0,
+            len: 1.0,
+            p: Some(61),
+            v: 0.8,
+            trig: Some(false),
+            pan: 0.0,
+            fine: 0.0,
+            slide: false,
+            muted: false,
+        }];
         chord(notes, &notes.clone(), Some(a_minor()), "diatonic", &[(1, 60)]);
         assert_eq!(notes.len(), 1);
     }
@@ -1119,8 +1264,18 @@ mod tests {
     #[test]
     fn chord_harmonizes_named_types_by_interval_anywhere() {
         // C#3 + minor 7th = C#m7, spelled by the table whatever the project key is
-        let notes =
-            &mut vec![Note { ch: 1, step: 0.0, len: 1.0, p: Some(49), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false }];
+        let notes = &mut vec![Note {
+            ch: 1,
+            step: 0.0,
+            len: 1.0,
+            p: Some(49),
+            v: 0.8,
+            trig: Some(false),
+            pan: 0.0,
+            fine: 0.0,
+            slide: false,
+            muted: false,
+        }];
         chord(notes, &notes.clone(), Some(a_minor()), "min7", &[(1, 60)]);
         let ps: Vec<u8> = notes.iter().map(|n| n.p.unwrap()).collect();
         assert_eq!(ps, [49, 52, 56, 59]);
@@ -1131,8 +1286,8 @@ mod tests {
         // E3 (ch 1) and B3 (ch 2) share step 0; groups are (channel, step), so both are
         // roots — but E's chord must not double the B that is already sounding
         let notes = &mut vec![
-            Note { ch: 1, step: 0.0, len: 2.0, p: Some(52), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false },
-            Note { ch: 2, step: 0.0, len: 2.0, p: Some(59), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false },
+            Note { ch: 1, step: 0.0, len: 2.0, p: Some(52), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
+            Note { ch: 2, step: 0.0, len: 2.0, p: Some(59), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
         ];
         chord(notes, &notes.clone(), Some(a_minor()), "diatonic", &[(1, 60), (2, 60)]);
         // E gains G (B exists → skipped); B (degree ii°) gains D and F
@@ -1145,9 +1300,9 @@ mod tests {
     #[test]
     fn chord_ignores_steps_that_already_hold_a_chord() {
         let notes = &mut vec![
-            Note { ch: 1, step: 0.0, len: 1.0, p: Some(52), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false },
-            Note { ch: 1, step: 0.0, len: 1.0, p: Some(55), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false },
-            Note { ch: 1, step: 4.0, len: 1.0, p: Some(57), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false },
+            Note { ch: 1, step: 0.0, len: 1.0, p: Some(52), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
+            Note { ch: 1, step: 0.0, len: 1.0, p: Some(55), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
+            Note { ch: 1, step: 4.0, len: 1.0, p: Some(57), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
         ];
         chord(notes, &notes.clone(), Some(a_minor()), "diatonic", &[(1, 60)]);
         // step 0 has two notes (not a single root) and stays; step 4 becomes Am (+C, +E)
@@ -1161,8 +1316,18 @@ mod tests {
     fn chord_resolves_a_missing_pitch_to_the_channel_root() {
         // the root note keeps `p: None` (it still follows the channel root); the added
         // tones are spelled out explicitly
-        let notes =
-            &mut vec![Note { ch: 1, step: 0.0, len: 1.0, p: None, v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false }];
+        let notes = &mut vec![Note {
+            ch: 1,
+            step: 0.0,
+            len: 1.0,
+            p: None,
+            v: 0.8,
+            trig: Some(false),
+            pan: 0.0,
+            fine: 0.0,
+            slide: false,
+            muted: false,
+        }];
         chord(notes, &notes.clone(), Some(a_minor()), "maj", &[(1, 60)]);
         assert_eq!(notes[0].p, None);
         let ps: Vec<u8> = notes.iter().skip(1).map(|n| n.p.unwrap()).collect();
@@ -1174,8 +1339,8 @@ mod tests {
         // ch 2 has `p: None` with root 59 (B3) — it sounds B3 without spelling it, so
         // E3's chord must not add an explicit B3
         let notes = &mut vec![
-            Note { ch: 1, step: 0.0, len: 2.0, p: Some(52), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false },
-            Note { ch: 2, step: 0.0, len: 2.0, p: None, v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false },
+            Note { ch: 1, step: 0.0, len: 2.0, p: Some(52), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
+            Note { ch: 2, step: 0.0, len: 2.0, p: None, v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
         ];
         chord(notes, &notes.clone(), Some(a_minor()), "diatonic", &[(1, 60), (2, 59)]);
         assert_eq!(notes.len(), 5); // E gains G only; B (implicit) gains D and F
@@ -1278,10 +1443,10 @@ mod tests {
         assert_eq!(q[0].step, 4.0);
         let s = &mut [
             note(1, 4.0, 0.8),
-            Note { ch: 1, step: 4.0, len: 1.0, p: Some(64), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false },
-            Note { ch: 1, step: 4.0, len: 1.0, p: Some(57), v: 0.8, trig: Some(false), pan: 0.0, slide: false, muted: false },
+            Note { ch: 1, step: 4.0, len: 1.0, p: Some(64), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
+            Note { ch: 1, step: 4.0, len: 1.0, p: Some(57), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
         ];
-        strum(s, 0.25, 0.05);
+        strum(s, 0.25, 0.05, false);
         // array positions stay; the lowest pitch starts first, each next +width
         let by = |p: u8| s.iter().find(|n| n.p == Some(p)).unwrap();
         assert_eq!(by(57).step, 4.0);
@@ -1336,6 +1501,29 @@ mod chop_glue_arp {
         let mut n = vec![held(1, 0.0, 1.0, 60)];
         chop(&mut n, 0.01);
         assert_eq!(n.len(), 4);
+    }
+
+    #[test]
+    fn muted_notes_stay_silent_through_arpeggiate_glue_and_chord() {
+        let n = |step: f32, len: f32, p: u8, muted: bool| Note { muted, ..Note::new(1, step, len, Some(p)) };
+        // arpeggiate: the muted chord is kept as it is, the sounding one becomes an arpeggio
+        let mut a = vec![n(0.0, 4.0, 60, true), n(0.0, 4.0, 64, true), n(8.0, 4.0, 62, false), n(8.0, 4.0, 65, false)];
+        assert_eq!(arpeggiate_count(&a, 1.0), 2 + 4);
+        arpeggiate(&mut a, &[], "up", 1.0, 0.5, 1, &mut SplitMix64::new(1));
+        assert_eq!(a.iter().filter(|x| x.muted).count(), 2);
+        assert!(a.iter().filter(|x| x.muted).all(|x| x.step == 0.0 && x.len == 4.0));
+        assert_eq!(a.iter().filter(|x| !x.muted).count(), 4);
+        assert!(a.iter().filter(|x| !x.muted).all(|x| x.step >= 8.0));
+        // glue: a muted note between sounding ones of its key joins neither; muted neighbours join
+        let mut g =
+            vec![n(0.0, 2.0, 67, false), n(2.0, 2.0, 67, true), n(4.0, 2.0, 67, false), n(8.0, 2.0, 69, true), n(10.0, 2.0, 69, true)];
+        glue(&mut g, &[]);
+        assert_eq!(g, vec![n(0.0, 2.0, 67, false), n(2.0, 2.0, 67, true), n(4.0, 2.0, 67, false), n(8.0, 4.0, 69, true)]);
+        // chord: a muted root gets no sounding tones
+        let mut c = vec![n(0.0, 1.0, 60, true), n(4.0, 1.0, 62, false)];
+        chord(&mut c, &[], None, "maj", &[]);
+        assert_eq!(c.iter().filter(|x| x.step == 0.0).count(), 1);
+        assert_eq!(c.iter().filter(|x| x.step == 4.0).count(), 3);
     }
 
     #[test]

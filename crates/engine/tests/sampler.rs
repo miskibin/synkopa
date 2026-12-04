@@ -56,6 +56,8 @@ fn engine(name: &str, set: impl Fn(&mut SamplerState), notes: &[(f32, f32, Optio
     };
     let clip = Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: 2,
         track: 0,
         start: 0.0,
@@ -628,6 +630,8 @@ fn a_new_project_does_not_inherit_audio_from_the_previous_one() {
     };
     let clip = Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: 2,
         track: 0,
         start: 0.0,
@@ -783,6 +787,8 @@ fn an_audio_clip_plays_from_its_keyboard_relative_to_its_root() {
     let (srcs, ..) = e.import_audio(&[two_level_wav("cliproot")], None).unwrap();
     let clip = |root: u8, pitch: f32| Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: 7,
         track: 0,
         start: 0.0,

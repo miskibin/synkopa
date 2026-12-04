@@ -3,18 +3,18 @@
 //! leave through [`Garbage`] so they are freed elsewhere.
 
 use std::sync::atomic::{
-    AtomicBool, AtomicU32, AtomicU64,
+    AtomicBool, AtomicU32, AtomicU64, AtomicU8,
     Ordering::{Acquire, Relaxed, Release},
 };
 use std::sync::Arc;
 use std::time::Instant;
 
-use crate::model::{FxKind, Id, SamplerState};
+use crate::model::{CcCurve, FxKind, Id, MidiMap, SamplerState};
 use crate::plug::{PlugBank, PlugInst};
 use crate::poly::{Patch, SynthBank, SynthInst};
 use crate::processor::{ParamBlock, ProcessCtx, Processor, METERS};
 use crate::sources::Audio;
-use crate::synth::{Dest, NoteEnd, VoiceKind, VoicePool};
+use crate::synth::{Dest, MetronomeSound, NoteEnd, VoiceKind, VoicePool};
 
 pub const MAX_INSERTS: usize = 128;
 pub const WATCH_SLOTS: usize = 8;
@@ -60,6 +60,9 @@ pub struct Shared {
     /// Which loop the pattern playhead answers for (bumped on every PatPlay/PatRange): a
     /// pattern recorder armed before the switch ignores beats of the loop still running.
     pat_gen: AtomicU64,
+    /// Beats of count-in left before the pattern loop starts (f64 bits; 0 = none): a pattern
+    /// recording with the count-in on clicks one bar before the loop plays.
+    pat_count: AtomicU64,
     /// Per insert *index*: (L, R) peak since last read.
     meters: Vec<(AtomicU32, AtomicU32)>,
     /// Per insert *index*: (L, R) smoothed mean-square (RMS²). A one-pole on the block
@@ -85,6 +88,26 @@ pub struct Shared {
     /// scales everything the app plays by it — the mix, the click, sample and pattern previews —
     /// after the Master insert. Not part of the project and not applied to offline renders.
     program_gain: AtomicU32,
+    metronome_sound: AtomicU8,
+    /// Per CC number, the value a learned binding last LANDED on its parameter (written by
+    /// the audio thread when its glide moves, packed by [`pack_cc`]; `u64::MAX` = nothing):
+    /// the engine commits it to the project, so the knob on screen, the saved file and an
+    /// export follow the controller (FL Studio moves the real parameter).
+    cc_landed: Vec<AtomicU64>,
+    /// How many `Cmd::CcReset`s (another project replaced the last one) the audio thread has
+    /// processed: a landed value names the project it belongs to by this count.
+    cc_epoch: AtomicU32,
+}
+
+/// A landed CC value as one atomic word: the value's bits, the low 8 bits of the reset
+/// epoch it was written in and the low 24 bits of the binding's id.
+pub fn pack_cc(value: f32, epoch: u32, id: Id) -> u64 {
+    ((value.to_bits() as u64) << 32) | (((epoch & 0xff) as u64) << 24) | (id & 0xff_ffff)
+}
+
+/// [`pack_cc`] taken apart: (value, epoch & 0xff, id & 0xffffff).
+pub fn unpack_cc(w: u64) -> (f32, u32, Id) {
+    (f32::from_bits((w >> 32) as u32), ((w >> 24) & 0xff) as u32, w & 0xff_ffff)
 }
 
 /// A callback that took longer (seconds) than the audio it rendered lasts: the device played
@@ -121,6 +144,7 @@ impl Shared {
             preview_pos: AtomicU32::new((-1f32).to_bits()),
             pat_beat: AtomicU64::new((-1f64).to_bits()),
             pat_gen: AtomicU64::new(0),
+            pat_count: AtomicU64::new(0f64.to_bits()),
             meters: (0..MAX_INSERTS).map(|_| (AtomicU32::new(0), AtomicU32::new(0))).collect(),
             rms_sq: (0..MAX_INSERTS).map(|_| (AtomicU32::new(0), AtomicU32::new(0))).collect(),
             gr: (0..WATCH_SLOTS).map(|_| AtomicU32::new(0)).collect(),
@@ -131,6 +155,19 @@ impl Shared {
             take_lat_n: AtomicU32::new(0),
             rec_start: AtomicU64::new(f64::NAN.to_bits()),
             program_gain: AtomicU32::new(1f32.to_bits()),
+            metronome_sound: AtomicU8::new(MetronomeSound::default() as u8),
+            cc_landed: (0..128).map(|_| AtomicU64::new(u64::MAX)).collect(),
+            cc_epoch: AtomicU32::new(0),
+        }
+    }
+    /// The packed value a learned binding on `cc` last landed (see [`pack_cc`]); `u64::MAX`
+    /// while none has.
+    pub fn cc_landed(&self, cc: u8) -> u64 {
+        self.cc_landed.get(cc as usize).map_or(u64::MAX, |a| a.load(Acquire))
+    }
+    fn publish_cc(&self, cc: u8, id: Id, value: f32) {
+        if let Some(a) = self.cc_landed.get(cc as usize) {
+            a.store(pack_cc(value, self.cc_epoch.load(Relaxed), id), Release);
         }
     }
     /// The program volume's linear gain (see the field); the device layer reads it every callback.
@@ -139,6 +176,12 @@ impl Shared {
     }
     pub fn set_program_gain(&self, g: f32) {
         fset(&self.program_gain, if g.is_finite() { g.max(0.0) } else { 1.0 });
+    }
+    pub(crate) fn metronome_sound(&self) -> MetronomeSound {
+        MetronomeSound::from_byte(self.metronome_sound.load(Relaxed))
+    }
+    pub(crate) fn set_metronome_sound(&self, sound: MetronomeSound) {
+        self.metronome_sound.store(sound as u8, Relaxed);
     }
     /// The beat the audio thread is rendering (the timeline position of the next block).
     pub fn beat(&self) -> f64 {
@@ -190,6 +233,11 @@ impl Shared {
     /// that loop (the audio thread publishes the loop's position before its generation).
     pub fn pat_gen(&self) -> u64 {
         self.pat_gen.load(Acquire)
+    }
+
+    /// Beats of count-in left before the pattern loop starts (0 = none counting).
+    pub fn pat_count(&self) -> f64 {
+        f64::from_bits(self.pat_count.load(Relaxed))
     }
     pub fn fx_meters(&self, slot: usize) -> [f32; METERS] {
         std::array::from_fn(|i| fget(&self.fx_meters[slot][i]))
@@ -339,6 +387,8 @@ pub struct InsertRt {
     w_cur: f32,
     pub on: bool,
     pub fx: Vec<FxSlot>,
+    /// The insert's own EQ and filter, after the chain (`dsp::strip_eq`).
+    pub eq: crate::dsp::strip_eq::StripEqRt,
     g_cur: f32,
     pub(crate) l: Vec<f32>,
     pub(crate) r: Vec<f32>,
@@ -417,6 +467,7 @@ impl InsertRt {
             w_cur: width,
             on,
             fx,
+            eq: Default::default(),
             g_cur: if on { gain } else { 0.0 },
             l: vec![0.0; max_block],
             r: vec![0.0; max_block],
@@ -444,6 +495,12 @@ impl InsertRt {
             is_key: false,
             want_post: false,
         }
+    }
+
+    /// Its strip EQ's settings (built on: no fade-in when the graph is rebuilt).
+    pub fn with_eq(mut self, eq: crate::model::StripEq) -> Self {
+        self.eq = crate::dsp::strip_eq::StripEqRt::new(eq);
+        self
     }
 
     /// Wires the insert into the routing (allocates; call off the audio thread): its level,
@@ -646,7 +703,8 @@ fn carry_pdc(new: &mut InsertRt, old: &mut InsertRt) -> bool {
 
 /// Fader/pan/mute for everything, sent when only those changed.
 pub struct MixState {
-    pub inserts: Vec<(Id, f32, f32, f32, bool)>,
+    /// (id, gain, pan, width, audible, strip EQ).
+    pub inserts: Vec<(Id, f32, f32, f32, bool, crate::model::StripEq)>,
     /// Send levels: (from insert, to insert, gain).
     pub sends: Vec<(Id, Id, f32)>,
     pub tracks: Vec<(f32, bool)>,
@@ -686,6 +744,10 @@ pub enum TargetRt {
     },
     InsVol(usize),
     InsPan(usize),
+    /// A mixer insert's strip EQ parameter (`StripEq::PARAMS` index).
+    InsEq(usize, usize),
+    /// Stereo width 0..2 (the insert ramps it across the block, `process_insert`).
+    InsWidth(usize),
     TrackVol(usize),
     /// Channel Rack channel (index into `Timeline::chans`): fader position, pan.
     ChanVol(usize),
@@ -704,6 +766,11 @@ pub enum TargetRt {
     /// plugin's normalized 0..1.
     PluginParam {
         fx: Id,
+        param_id: u32,
+    },
+    /// A hosted plugin instrument's parameter (`chan` is the channel id); normalized 0..1.
+    PluginInstParam {
+        chan: Id,
         param_id: u32,
     },
     /// Synkopa Instruments channel (index into `Timeline::chans`): release time, dynamics.
@@ -732,6 +799,11 @@ pub struct CcMapRt {
     pub binding: crate::model::MidiMap,
     pub target: Option<TargetRt>,
     pub drive: Option<usize>,
+    /// What a landed value of this binding publishes as: its own id, except a
+    /// selected-channel binding publishes the selection its timeline was built with —
+    /// the word may sit in the slot across a selection swap, and the commit must tell a
+    /// word produced for the old channel from one produced for the new one.
+    pub tag: Id,
 }
 
 /// Every automation clip that drives one target (indices into `Timeline::clips`, by start).
@@ -761,6 +833,30 @@ pub struct ClipRt {
     /// across the block instead of stepping (a zipper at every block edge).
     pub gain0: f32,
     pub pan0: f32,
+    /// Audio clips: polarity inverted; left and right swapped before the pan.
+    pub invert: bool,
+    pub flip: bool,
+    /// Audio clips whose audio changed since the previous timeline (a time-stretch or warp
+    /// render arrived, a stand-in was replaced): what they played before, faded out over
+    /// [`SWAP_XFADE_S`] while the new audio fades in, so the swap does not click.
+    pub swap: Option<ClipSwap>,
+}
+
+/// Length of the crossfade when a playing clip's audio is replaced.
+pub const SWAP_XFADE_S: f64 = 0.03;
+
+/// The audio a clip played before its new audio arrived (see [`ClipRt::swap`]). Never
+/// dropped on the audio thread: it leaves with the timeline it belongs to.
+#[derive(Clone)]
+pub struct ClipSwap {
+    pub audio: Arc<Audio>,
+    /// The rate the clip read it at.
+    pub rate: f64,
+    /// The polarity and stereo swap it played with.
+    pub invert: bool,
+    pub flip: bool,
+    /// Frames of the crossfade already played.
+    pub done: u32,
 }
 
 /// A pattern note, ready to schedule: swing applied, channel resolved to an index.
@@ -775,9 +871,18 @@ pub struct NoteRt {
     pub vel: f32,
     /// The note's own pan (-1..=1), on top of the channel's. Sampler and Keys voices only.
     pub pan: f32,
+    /// The note's fine pitch in cents (-1200..=1200, see [`crate::model::Note::fine`]).
+    pub fine: f32,
     /// A slide note: it glides the channel's sounding notes to `key` over `len` (see
     /// [`crate::model::Note::slide`]) instead of starting a sound.
     pub slide: bool,
+    /// The beat of the note this one was made from (see [`crate::chanfunc::apply`]): an echo
+    /// repeat's source; every other note its own `beat`. A repeat plays in the pass (and the
+    /// clip) its source plays in, even past the pattern's end.
+    pub origin: f64,
+    /// A mono channel's glide (see [`crate::model::ChanFunc::glide`]): a slide note made of a
+    /// legato note glides over this many seconds instead of over `len`. 0 = over `len`.
+    pub glide: f32,
 }
 
 impl NoteRt {
@@ -799,8 +904,12 @@ pub struct PatRt {
     /// The bar length in beats the pattern's bars use (the signature at its first clip;
     /// [`crate::model::BAR_BEATS`] standalone): where its metronome accents fall.
     pub bar: f64,
-    /// Only the notes that start before `len` (later ones are kept in the project, hidden).
+    /// Only the notes that start before `len` (later ones are kept in the project, hidden),
+    /// and what the channel functions make of them (arpeggios, echoes: see
+    /// [`crate::chanfunc::apply`]).
     pub notes: Vec<NoteRt>,
+    /// How far past its source the latest echo repeat plays, in beats (0 without echoes).
+    pub tail: f64,
     /// Insert index of the track of the first clip that plays this pattern (where auditions
     /// of track-routed channels go while no pattern loops; the loop itself skips it).
     pub home: Option<usize>,
@@ -832,6 +941,198 @@ pub struct SmpRt {
     pub cut: u8,
     pub fade_in: f64,
     pub fade_out: f64,
+    /// Whether the part starts / ends inside the file (its edges are declicked). Kept apart
+    /// from `start`/`end` so a time-stretched copy of the part (which spans its whole file)
+    /// still fades where the original was cut.
+    pub edge_in: bool,
+    pub edge_out: bool,
+    /// The loop: 0 once, 1 forward, 2 ping-pong; its ends as fractions of the file (inside
+    /// `start..end`); the forward loop's crossfade in seconds of the file.
+    pub loop_mode: u8,
+    pub loop_start: f32,
+    pub loop_end: f32,
+    pub loop_xfade: f64,
+    /// Polarity inverted, left and right swapped.
+    pub invert: bool,
+    pub swap: bool,
+    /// The filter: 0 off, 1 low pass, 2 band pass, 3 high pass; cutoff in Hz and the
+    /// state-variable filter's damping `k` (1/Q: √2 at no resonance).
+    pub filter: u8,
+    pub cutoff: f32,
+    pub damping: f32,
+    /// Envelopes of the cutoff and the pitch (amounts in semitones) and of the pan.
+    pub filter_env: EnvRt,
+    pub pitch_env: EnvRt,
+    pub pan_env: EnvRt,
+    /// LFOs: tremolo (amount = depth 0..1), cutoff and pitch (semitones), pan.
+    pub vol_lfo: LfoRt,
+    pub filter_lfo: LfoRt,
+    pub pitch_lfo: LfoRt,
+    pub pan_lfo: LfoRt,
+    /// Fit to tempo: the part lasts `length` beats (0 = as recorded).
+    pub length: f64,
+    /// Whether the channel wants a pitch-keeping time-stretch for `length` (played resampled
+    /// until it is rendered), and whether the audio it has is that stretch.
+    pub keep_pitch: bool,
+    pub stretched: bool,
+}
+
+/// A sampler modulation envelope for the audio thread: stage times in seconds, the sustain
+/// level and the amount in the target's unit (semitones or pan). Off = amount 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EnvRt {
+    pub attack: f32,
+    pub hold: f32,
+    pub decay: f32,
+    pub sustain: f32,
+    pub release: f32,
+    pub amount: f32,
+}
+
+impl EnvRt {
+    fn new(e: &crate::model::ModEnv, scale: f32) -> Self {
+        Self {
+            attack: e.attack.max(0.0) / 1000.0,
+            hold: e.hold.max(0.0) / 1000.0,
+            decay: e.decay.max(0.0) / 1000.0,
+            sustain: e.sustain.clamp(0.0, 1.0),
+            release: e.release.max(1.0) / 1000.0,
+            amount: if e.on && e.amount.is_finite() { e.amount.clamp(-1.0, 1.0) * scale } else { 0.0 },
+        }
+    }
+
+    pub fn on(&self) -> bool {
+        self.amount != 0.0
+    }
+
+    /// [`Self::level`] times the amount (0 when off).
+    #[inline]
+    pub fn level_by(&self, t: f32, len: u32, sr: f32) -> f32 {
+        if self.on() {
+            self.level(t, len, sr) * self.amount
+        } else {
+            0.0
+        }
+    }
+
+    /// The envelope 0..1 at `t` samples into the note, whose note-off is at `len` samples
+    /// (`u32::MAX` = none): attack, hold, decay to the sustain, and from the note-off a
+    /// linear release from wherever it was.
+    #[inline]
+    pub fn level(&self, t: f32, len: u32, sr: f32) -> f32 {
+        let (a, h, d) = (self.attack * sr, self.hold * sr, self.decay * sr);
+        let held = |t: f32| {
+            if t < a {
+                t / a
+            } else if t < a + h {
+                1.0
+            } else if t < a + h + d {
+                1.0 - (1.0 - self.sustain) * (t - a - h) / d
+            } else {
+                self.sustain
+            }
+        };
+        if len != u32::MAX && t >= len as f32 {
+            let x = (t - len as f32) / (self.release * sr).max(1.0);
+            if x >= 1.0 {
+                0.0
+            } else {
+                held(len as f32) * (1.0 - x)
+            }
+        } else {
+            held(t)
+        }
+    }
+}
+
+/// A sampler LFO for the audio thread. Off = amount 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LfoRt {
+    pub shape: u8,
+    /// Beats per cycle.
+    pub beats: f64,
+    /// In the target's unit (depth, semitones or pan).
+    pub amount: f32,
+    /// Seconds of silence after the note-on; it then fades in over half that time.
+    pub delay: f32,
+}
+
+impl LfoRt {
+    fn new(l: &crate::model::Lfo, scale: f32) -> Self {
+        Self {
+            shape: l.shape.min(3),
+            beats: crate::model::RATE_BEATS[(l.rate as usize).min(crate::model::RATE_BEATS.len() - 1)],
+            amount: if l.on && l.amount.is_finite() { l.amount.clamp(-1.0, 1.0) * scale } else { 0.0 },
+            delay: l.delay_ms.max(0.0) / 1000.0,
+        }
+    }
+
+    pub fn on(&self) -> bool {
+        self.amount != 0.0
+    }
+
+    /// [`Self::value`] times the amount (0 when off).
+    #[inline]
+    pub fn value_by(&self, beats: f64, t: f32, sr: f32, bpm: f64) -> f32 {
+        if self.on() {
+            self.value(beats, t, sr, bpm) * self.amount
+        } else {
+            0.0
+        }
+    }
+
+    /// How far the LFO has faded in `t` samples after the note-on: 0 during its delay, then
+    /// up to 1 over half the delay.
+    #[inline]
+    pub fn ramp(&self, t: f32, sr: f32) -> f32 {
+        let d = self.delay * sr;
+        if d <= 0.0 {
+            1.0
+        } else if t < d {
+            0.0
+        } else {
+            ((t - d) / (0.5 * d)).min(1.0)
+        }
+    }
+
+    /// The LFO -1..1 (times its fade-in) `beats` beats and `t` samples after the note-on, at
+    /// `bpm`. Sine and triangle start at 0 rising, the saw at +1 falling, the square at +1.
+    #[inline]
+    pub fn value(&self, beats: f64, t: f32, sr: f32, bpm: f64) -> f32 {
+        let ramp = self.ramp(t, sr);
+        if ramp <= 0.0 {
+            return 0.0;
+        }
+        let p = (beats / self.beats).fract() as f32;
+        // the jumps of the square and the saw take 1 ms (a hard step clicks)
+        let w = (1e-3 * bpm / (60.0 * self.beats)).clamp(1e-6, 0.25) as f32;
+        let y = match self.shape {
+            0 => (std::f32::consts::TAU * p).sin(),
+            1 => 4.0 * ((p + 0.75).fract() - 0.5).abs() - 1.0,
+            2 => {
+                if p > 1.0 - w {
+                    let lo = 1.0 - 2.0 * (1.0 - w);
+                    lo + (1.0 - lo) * (p - (1.0 - w)) / w
+                } else {
+                    1.0 - 2.0 * p
+                }
+            }
+            _ => {
+                if (p - 0.5).abs() < w {
+                    (0.5 - p) / w
+                } else if p < w {
+                    p / w
+                } else if p > 1.0 - w {
+                    (p - 1.0) / w
+                } else if p < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+        };
+        y * ramp
+    }
 }
 
 impl Default for SmpRt {
@@ -867,9 +1168,73 @@ impl SmpRt {
             cut: s.cut,
             fade_in: s.fade_in_ms.clamp(0.0, SamplerState::FADE_MS.1) as f64 / 1000.0,
             fade_out: s.fade_out_ms.clamp(0.0, SamplerState::FADE_MS.1) as f64 / 1000.0,
+            edge_in: s.start > 0.0,
+            edge_out: s.end < 1.0,
+            loop_mode: s.loop_mode.min(2),
+            loop_start: s.loop_start.clamp(0.0, 1.0),
+            loop_end: s.loop_end.clamp(0.0, 1.0),
+            loop_xfade: s.loop_xfade_ms.clamp(0.0, SamplerState::LOOP_XFADE_MS.1) as f64 / 1000.0,
+            invert: s.polarity,
+            swap: s.swap_stereo,
+            filter: if s.filter_type <= 3 { s.filter_type } else { 0 },
+            cutoff: s.cutoff.clamp(SamplerState::CUTOFF_HZ.0, SamplerState::CUTOFF_HZ.1),
+            damping: std::f32::consts::SQRT_2 - (std::f32::consts::SQRT_2 - MIN_DAMPING) * s.res.clamp(0.0, 1.0),
+            filter_env: EnvRt::new(&s.filter_env, ENV_CUTOFF_ST),
+            pitch_env: EnvRt::new(&s.pitch_env, ENV_PITCH_ST),
+            pan_env: EnvRt::new(&s.pan_env, 1.0),
+            // tremolo depth: the sign does not matter
+            vol_lfo: {
+                let l = LfoRt::new(&s.vol_lfo, 1.0);
+                LfoRt { amount: l.amount.abs(), ..l }
+            },
+            filter_lfo: LfoRt::new(&s.filter_lfo, LFO_CUTOFF_ST),
+            pitch_lfo: LfoRt::new(&s.pitch_lfo, LFO_PITCH_ST),
+            pan_lfo: LfoRt::new(&s.pan_lfo, 1.0),
+            length: if s.length.is_finite() { s.length.clamp(0.0, SamplerState::LENGTH_BEATS.1) as f64 } else { 0.0 },
+            keep_pitch: s.keep_pitch,
+            stretched: false,
+        }
+    }
+
+    /// Whether any modulation envelope or LFO is on (the voice then computes them per sample).
+    pub fn modulated(&self) -> bool {
+        self.filter_env.on()
+            || self.pitch_env.on()
+            || self.pan_env.on()
+            || self.vol_lfo.on()
+            || self.filter_lfo.on()
+            || self.pitch_lfo.on()
+            || self.pan_lfo.on()
+    }
+
+    /// These settings for a pitch-keeping time-stretch of the part `start..end` by `ratio`
+    /// (output / input length) with the transpose rendered in: the part is now the whole
+    /// file, the loop is moved into it and the transpose is not applied again.
+    pub fn stretched(&self, ratio: f64) -> Self {
+        let span = (self.end - self.start).max(SamplerState::MIN_SPAN);
+        let at = |x: f32| ((x - self.start) / span).clamp(0.0, 1.0);
+        Self {
+            start: 0.0,
+            end: 1.0,
+            loop_start: at(self.loop_start),
+            loop_end: at(self.loop_end),
+            rate: 1.0,
+            fade_in: self.fade_in * ratio,
+            fade_out: self.fade_out * ratio,
+            loop_xfade: self.loop_xfade * ratio,
+            stretched: true,
+            ..*self
         }
     }
 }
+
+/// Damping of the sampler filter at full resonance (Q ≈ 18).
+const MIN_DAMPING: f32 = 0.055;
+/// Semitones of the sampler's modulation at amount ±1 (see `SamplerState`).
+pub const ENV_CUTOFF_ST: f32 = 60.0;
+pub const ENV_PITCH_ST: f32 = 24.0;
+pub const LFO_CUTOFF_ST: f32 = 48.0;
+pub const LFO_PITCH_ST: f32 = 12.0;
 
 /// A Synkopa Instruments knob an automation drives (besides release and dynamics).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -997,6 +1362,8 @@ pub struct ChanRt {
     /// Where auditions go when nothing else decides: `insert`, else the insert of a track
     /// that plays a pattern with this channel's notes, else the master.
     pub home: usize,
+    /// Key range, mono / glide, arpeggiator, echo and swing (see [`crate::chanfunc`]).
+    pub func: crate::model::ChanFunc,
 }
 
 pub struct Timeline {
@@ -1029,6 +1396,9 @@ pub struct Preview {
     pub rate: f64,
     /// Synth preset previews have no waveform UI and stop when the transport starts.
     pub preset: bool,
+    /// An audio clip's polarity and stereo swap, heard as the clip plays them.
+    pub invert: bool,
+    pub flip: bool,
 }
 
 impl Preview {
@@ -1059,8 +1429,10 @@ impl Preview {
                 env *= left / self.fade_out;
             }
             let (a, b) = self.audio.sample(self.pos);
-            *l += a * env as f32;
-            *r += b * env as f32;
+            let (a, b) = if self.flip { (b, a) } else { (a, b) };
+            let env = if self.invert { -env } else { env } as f32;
+            *l += a * env;
+            *r += b * env;
             self.pos += rate;
         }
     }
@@ -1131,16 +1503,24 @@ pub enum Cmd {
     /// (beats; `None` = the whole pattern). Exclusive with the song transport. `gen`: the
     /// loop's generation — the audio thread publishes it once this command runs, so a
     /// pattern-recorder armed before the switch knows when its loop is live.
+    /// `count_in`: beats of clicks before the loop starts (a pattern recording's count-in;
+    /// 0 = none). `grow`: the pattern plays on past its end instead of wrapping (a pattern
+    /// recording that extends it).
     PatPlay {
         id: Option<Id>,
         from: f64,
         range: Option<(f64, f64)>,
         gen: u64,
+        count_in: f64,
+        grow: bool,
     },
     /// The pattern loop's range changed while it plays (`None` = the whole pattern): the
     /// position stays, or goes to the range's start when it falls outside it. `gen` as in
-    /// [`Cmd::PatPlay`].
-    PatRange(Option<(f64, f64)>, u64),
+    /// [`Cmd::PatPlay`], `grow` as there.
+    PatRange(Option<(f64, f64)>, u64, bool),
+    /// A pattern recording began or ended while the loop plays: whether the pattern plays on
+    /// past its end (`grow`). `gen` as in [`Cmd::PatPlay`].
+    PatGrow(bool, u64),
     /// Live MIDI key down/up on a channel. It plays where the song plays the channel (its own
     /// insert, else the track of its pattern); `ins` (the armed track's insert) only for a
     /// channel the song does not play yet, else the master.
@@ -1233,6 +1613,9 @@ pub struct Rt {
     tmp_l: Vec<f32>,
     tmp_r: Vec<f32>,
     comp_l: Vec<f32>,
+    /// Scratch for a clip swap's crossfade (the audio before the swap; `comp_*` holds the new).
+    swap_l: Vec<f32>,
+    swap_r: Vec<f32>,
     comp_r: Vec<f32>,
     playing: bool,
     beat: f64,
@@ -1291,6 +1674,19 @@ pub struct Rt {
     /// when that binding was learned): consumed by the binding's first CC event. One slot
     /// per CC, so learning a second parameter never drops the first anchor.
     cc_arms: Vec<Option<f32>>,
+    /// Live notes through the channel functions (arpeggiator, echo, mono: see
+    /// [`crate::chanfunc::Live`]), and the beat clock their arpeggios follow while stopped.
+    live: crate::chanfunc::Live,
+    free_beat: f64,
+    /// Pattern loop passes played since it started: an echo of a pass before the first is
+    /// never heard.
+    pat_pass: i64,
+    /// A pattern recording without a loop range: the pattern plays on past its end instead of
+    /// wrapping, so the take extends it (FL's pattern recording with loop recording off).
+    pat_grow: bool,
+    /// Count-in before the pattern loop starts: beats left, and the whole count (one bar).
+    pat_count: f64,
+    pat_count_len: f64,
 }
 
 /// Pickup/glide state of one CC number. `glide` is the normalized value this map last
@@ -1307,11 +1703,28 @@ struct CcState {
     /// starts here (a learn, a project load, a rebuilt stream, a replacement) and its
     /// anchor's arrival — the UI's `CcArm` — is what makes it pick up.
     inert: bool,
+    /// The value this binding last wrote and published (NaN = nothing yet): a hosted
+    /// plugin's parameter is only sent again when the glide moves, so an edit in the
+    /// plugin's own editor or the generic slider is not overwritten every block.
+    written: f32,
+    /// An envelope drove the target during the last block: the controller's held value is
+    /// written again once it stops.
+    overridden: bool,
 }
 
 impl Default for CcState {
     fn default() -> Self {
-        Self { seen: false, picked: false, last_raw: 0, glide: 0.5, target: 0.5, active: false, inert: true }
+        Self {
+            seen: false,
+            picked: false,
+            last_raw: 0,
+            glide: 0.5,
+            target: 0.5,
+            active: false,
+            inert: true,
+            written: f32::NAN,
+            overridden: false,
+        }
     }
 }
 
@@ -1326,6 +1739,8 @@ fn rearm(st: &mut CcState) {
     st.active = false;
     st.inert = true;
     st.target = st.glide;
+    st.written = f32::NAN;
+    st.overridden = false;
 }
 
 /// Declick ramp of a transport jump while sound is coming out.
@@ -1369,6 +1784,8 @@ impl Rt {
             tmp_l: vec![0.0; max_block],
             tmp_r: vec![0.0; max_block],
             comp_l: vec![0.0; max_block],
+            swap_l: vec![0.0; max_block],
+            swap_r: vec![0.0; max_block],
             comp_r: vec![0.0; max_block],
             cc_state: vec![CcState::default(); 128],
             cc_arms: vec![None; 128],
@@ -1405,6 +1822,12 @@ impl Rt {
             dc_pos: usize::MAX,
             fade_pos: usize::MAX,
             mask_taps: vec![],
+            live: crate::chanfunc::Live::default(),
+            free_beat: 0.0,
+            pat_pass: 0,
+            pat_grow: false,
+            pat_count: 0.0,
+            pat_count_len: 0.0,
         }
     }
 
@@ -1428,12 +1851,19 @@ impl Rt {
         self.preroll
     }
 
+    /// Tests: the pre-roll's cost estimate as one very slow block would leave it
+    /// (seconds per frame).
+    #[doc(hidden)]
+    pub fn set_pre_roll_cost(&mut self, secs_per_frame: f64) {
+        self.pre_cost = secs_per_frame;
+    }
+
     /// Starts the pre-roll at a transport jump. Not while recording: a take's alignment
     /// assumes the delayed start (`RecBuf::skip` drops the playback latency).
     /// Moves every automated target to its value at the playhead at once (no glide from the
     /// previous value). Allocation-free.
     fn settle_automation(&mut self) {
-        apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, self.beat);
+        apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.plugs, self.beat);
         for c in self.timeline.chans.iter_mut() {
             c.gain0 = c.gain;
             c.pan0 = c.pan;
@@ -1451,7 +1881,10 @@ impl Rt {
         let Some(m) = self.timeline.ccs.iter().find(|m| m.binding.cc == cc && m.target.is_some()).map(|m| &m.binding) else {
             return;
         };
-        let pos = m.min + (m.max - m.min) * (val as f32 / 127.0);
+        // the binding's mapping formula (FL's presets) bends the travel before the range:
+        // both this position and the last one go through the same curve, so the pickup's
+        // crossing test compares like with like
+        let pos = m.min + (m.max - m.min) * m.curve.apply(val as f32 / 127.0);
         let st = &mut self.cc_state[cc as usize];
         // the UI's anchor: the binding starts from the parameter's real position (read at
         // learn or load time), and this first event wakes it up. An anchor that arrives
@@ -1481,14 +1914,35 @@ impl Rt {
             return;
         }
         let d = val as i16 - st.last_raw as i16;
-        let old = m.min + (m.max - m.min) * (st.last_raw as f32 / 127.0);
+        let old = m.min + (m.max - m.min) * m.curve.apply(st.last_raw as f32 / 127.0);
         st.last_raw = val;
         if !st.picked {
-            // the controller takes over when this step swept across the parameter's value
-            // (a knob sitting below moving further down refuses; only a genuine crossing
-            // engages — a repeated value engages nothing, or a far knob position would
-            // drag the parameter over without ever crossing it)
-            let pass = (d > 0 && old <= st.glide && pos >= st.glide) || (d < 0 && old >= st.glide && pos <= st.glide);
+            // the controller takes over when this step swept across the parameter's value —
+            // in value space, whichever way the hardware travels: an inverted map's range
+            // (min > max, the mappings manager's swap) turns a rising sweep into a falling
+            // value. A knob sitting below moving further down refuses; only a genuine
+            // crossing engages — a repeated value (no step) engages nothing, or a far knob
+            // position would drag the parameter over without ever crossing it.
+            // A curve may not reach the parameter at all (First half with the fader at
+            // unity: the map's span tops out at half): the crossing then reads against the
+            // nearest reachable endpoint, so a deliberate sweep to the edge still hands
+            // over — the glide itself keeps the true value as its starting point, so the
+            // parameter travels from where it was, never jumps
+            let (a, b) = (m.min + (m.max - m.min) * m.curve.apply(0.0), m.min + (m.max - m.min) * m.curve.apply(1.0));
+            let (lo, hi) = (a.min(b), a.max(b));
+            // only a curve whose span stops short of the range (First / Last half) reads
+            // against its reachable edge; a linear partial range keeps refusing a parameter
+            // outside it, as before formulas. And an edge counts only when the step ARRIVES
+            // there from inside: a knob already resting at the edge that is nudged away must
+            // not hand over (it would glide the parameter across the gap)
+            let edge = matches!(m.curve, CcCurve::FirstHalf | CcCurve::LastHalf);
+            let g = if edge { st.glide.clamp(lo, hi) } else { st.glide };
+            let pass = d != 0
+                && if g != st.glide {
+                    (old < g && pos >= g) || (old > g && pos <= g)
+                } else {
+                    (old <= g && pos >= g) || (old >= g && pos <= g)
+                };
             if !pass {
                 return;
             }
@@ -1501,7 +1955,14 @@ impl Rt {
     /// Keep pickup and glide for the same project binding even when its graph index moves.
     fn retain_cc_state(&mut self, next: &Timeline) {
         for old in &self.timeline.ccs {
-            if !next.ccs.iter().any(|new| new.binding == old.binding) {
+            // the link's identity, not its formula or smoothing: those are read live on every
+            // event and block, and comparing them would reset (and leave inert) a binding whose
+            // curve an undo or a CLI edit changed, with nobody re-arming it
+            if !next.ccs.iter().any(|new| {
+                same_link(&new.binding, &old.binding)
+                    && (!matches!(old.binding.target, crate::model::AutoTarget::SelChanVol | crate::model::AutoTarget::SelChanPan)
+                        || new.target == old.target)
+            }) {
                 let cc = old.binding.cc as usize;
                 self.cc_state[cc] = CcState::default();
                 self.cc_arms[cc] = None;
@@ -1514,6 +1975,7 @@ impl Rt {
             return;
         }
         self.preroll = self.graph.click.buf.len();
+        self.pre_cost = 0.0; // every pre-roll measures afresh: an old estimate must not hold this one back
         if self.last.0.abs() > 1e-6 || self.last.1.abs() > 1e-6 {
             // sound was coming out: ramp it away and fade the new music in
             self.dc = self.last;
@@ -1658,6 +2120,8 @@ impl Rt {
                         ins.pdc_on = self.playing || self.pat_play.is_some() || self.instant.is_none();
                         if let Some(old) = self.graph.inserts.iter_mut().find(|i| i.id == ins.id) {
                             ins.g_cur = old.g_cur;
+                            // the EQ's filters and crossfade go on where they were (the new settings glide in)
+                            ins.eq.carry(&old.eq);
                             pdc_carried = carry_pdc(ins, old);
                             // a send that stays keeps its level ramp and what is in flight in its delay
                             for s in ins.sends.iter_mut() {
@@ -1681,17 +2145,19 @@ impl Rt {
                 Cmd::Timeline(mut t) => {
                     self.voices.remap(&t.chans);
                     carry_automated(&mut t, &self.timeline);
+                    carry_swaps(&mut t, &mut self.timeline, (SWAP_XFADE_S * f64::from(self.sr)) as u32);
                     self.retain_cc_state(&t);
                     let old = std::mem::replace(&mut self.timeline, t);
                     self.trash(Garbage::Timeline(old));
                 }
                 Cmd::Mix(m) => {
-                    for (id, gain, pan, width, on) in m.inserts.iter().copied() {
+                    for (id, gain, pan, width, on, eq) in m.inserts.iter().copied() {
                         if let Some(i) = self.graph.inserts.iter_mut().find(|i| i.id == id) {
                             i.gain = gain;
                             i.pan = pan;
                             i.width = width;
                             i.on = on;
+                            i.eq.set(eq);
                         }
                     }
                     for &(from, to, gain) in &m.sends {
@@ -1748,6 +2214,7 @@ impl Rt {
                     self.voices.clear();
                     self.synths.stop_all();
                     self.plugs.stop_all();
+                    self.live.voices_gone();
                     // the song and the pattern preview are exclusive (FL's SONG / PAT)
                     self.set_pat_play(None);
                     self.beat = from - count_in;
@@ -1803,6 +2270,18 @@ impl Rt {
                         let home = pattern.and_then(|id| tl.pats.iter().find(|p| p.id == id)).and_then(|p| p.home);
                         // over a pattern loop it sounds like the loop: no playlist track's insert
                         let ins = if self.pat_play.is_some() { ch.insert.unwrap_or(0) } else { ch.insert.or(home).unwrap_or(ch.home) };
+                        if crate::chanfunc::follows(&ch.func) && crate::chanfunc::in_range(&ch.func, key) {
+                            let bps = self.live_bps();
+                            let mut o = crate::chanfunc::Out {
+                                voices: &mut self.voices,
+                                synths: &mut self.synths,
+                                plugs: &mut self.plugs,
+                                sr: self.sr,
+                            };
+                            if self.live.key_down(&mut o, &tl.chans, i, Dest::Insert(ins), key, vel, Some(len), bps) {
+                                return;
+                            }
+                        }
                         play(
                             &mut self.voices,
                             &mut self.synths,
@@ -1815,6 +2294,7 @@ impl Rt {
                             key,
                             vel,
                             1.0,
+                            0.0,
                             0.0,
                             self.sr,
                         );
@@ -1832,6 +2312,21 @@ impl Rt {
                             } else {
                                 ch.insert.or(ch.heard).or(ins).unwrap_or(ch.home)
                             };
+                            if !crate::chanfunc::in_range(&ch.func, key) {
+                                return;
+                            }
+                            if crate::chanfunc::follows(&ch.func) {
+                                let bps = self.live_bps();
+                                let mut o = crate::chanfunc::Out {
+                                    voices: &mut self.voices,
+                                    synths: &mut self.synths,
+                                    plugs: &mut self.plugs,
+                                    sr: self.sr,
+                                };
+                                if self.live.key_down(&mut o, &tl.chans, i, Dest::Insert(ins), key, vel, None, bps) {
+                                    return;
+                                }
+                            }
                             if ch.kind == VoiceKind::Synth {
                                 if let Some(s) = self.synths.get(chan) {
                                     s.key_down(key, vel, Dest::Insert(ins));
@@ -1844,6 +2339,14 @@ impl Rt {
                                 self.voices.note_on(ch, i, Dest::Insert(ins), key, vel);
                             }
                         }
+                    } else if self.live.owns(chan) {
+                        let mut o = crate::chanfunc::Out {
+                            voices: &mut self.voices,
+                            synths: &mut self.synths,
+                            plugs: &mut self.plugs,
+                            sr: self.sr,
+                        };
+                        self.live.key_up(&mut o, &tl.chans, chan, key);
                     } else {
                         self.voices.note_off(&tl.chans, chan, key);
                         self.synths.key_up(chan, key);
@@ -1861,6 +2364,7 @@ impl Rt {
                     self.plugs.set_bend(st);
                 }
                 Cmd::MidiOff => {
+                    self.live.all_off();
                     self.voices.all_notes_off();
                     self.synths.all_notes_off();
                     self.plugs.all_notes_off();
@@ -1880,6 +2384,7 @@ impl Rt {
                     st.picked = false;
                     st.active = false;
                     st.inert = false;
+                    st.written = f32::NAN;
                     self.cc_arms[cc as usize] = None;
                 }
                 Cmd::CcReset => {
@@ -1891,6 +2396,8 @@ impl Rt {
                         rearm(st);
                     }
                     self.cc_arms.fill(None);
+                    // what lands from now on belongs to the new project
+                    self.shared.cc_epoch.fetch_add(1, Relaxed);
                 }
                 Cmd::PlugAdd(s) => {
                     if let Some(old) = self.plugs.add(s) {
@@ -1918,7 +2425,7 @@ impl Rt {
                         self.trash(Garbage::Synth(old));
                     }
                 }
-                Cmd::PatPlay { id, from, range, gen } => {
+                Cmd::PatPlay { id, from, range, gen, count_in, grow } => {
                     if id.is_some() && self.playing {
                         self.stop(false);
                     }
@@ -1927,9 +2434,15 @@ impl Rt {
                         self.voices.clear();
                         self.synths.stop_all();
                         self.plugs.stop_all();
+                        self.live.voices_gone();
                     }
                     self.set_pat_play(id);
                     self.pat_range = range;
+                    self.pat_grow = id.is_some() && grow;
+                    let count = if id.is_some() && count_in.is_finite() && count_in > 0.0 { count_in } else { 0.0 };
+                    self.pat_count = count;
+                    self.pat_count_len = count;
+                    self.shared.pat_count.store(count.to_bits(), Relaxed);
                     if id.is_some() {
                         self.stop_preset_preview();
                         self.pat_beat = if from.is_finite() { from.max(0.0) } else { 0.0 };
@@ -1940,13 +2453,14 @@ impl Rt {
                     // new loop's position, never the previous loop's beat under the new name
                     self.shared.pat_gen.store(gen, Release);
                 }
-                Cmd::PatRange(range, gen) => {
+                Cmd::PatRange(range, gen, grow) => {
                     self.pat_range = range;
+                    self.pat_grow = self.pat_play.is_some() && grow;
                     // a position outside the new range moves to its start now (as the next
                     // block would), so the beat published with the generation is in range
                     let len = self.pat_play.and_then(|pid| self.timeline.pats.iter().find(|p| p.id == pid)).map(|p| p.len);
                     if let Some(len) = len.filter(|l| *l > 0.0) {
-                        let (la, lb) = loop_span(range, len);
+                        let (la, lb) = pat_span(range, len, self.pat_grow);
                         if !(la..lb).contains(&self.pat_beat) {
                             self.pat_beat = la;
                             self.shared.pat_beat.store(self.pat_beat.to_bits(), Relaxed);
@@ -1954,44 +2468,105 @@ impl Rt {
                     }
                     self.shared.pat_gen.store(gen, Release);
                 }
+                Cmd::PatGrow(grow, gen) => {
+                    self.pat_grow = self.pat_play.is_some() && grow;
+                    self.shared.pat_gen.store(gen, Release);
+                }
             }
+        }
+    }
+
+    /// Beats per sample of the clock live notes follow now (see [`Self::live_clock`]).
+    fn live_bps(&self) -> f64 {
+        self.live_clock().1
+    }
+
+    /// The clock live arpeggios and echoes follow: the song position while it plays, the
+    /// pattern loop's while that plays (at the base tempo, as it does), else a free-running
+    /// count at the base tempo. (beat now, beats per sample, steps locked to its grid)
+    fn live_clock(&self) -> (f64, f64, bool) {
+        let sr = f64::from(self.sr);
+        if self.playing {
+            (self.beat, self.timeline.tempo.bpm_at(self.beat) / 60.0 / sr, true)
+        } else if self.pat_play.is_some() {
+            (self.pat_beat, self.timeline.bpm / 60.0 / sr, true)
+        } else {
+            (self.free_beat, self.timeline.bpm / 60.0 / sr, false)
         }
     }
 
     fn set_pat_play(&mut self, id: Option<Id>) {
         self.pat_play = id;
+        self.pat_pass = 0;
         self.pat_beat = 0.0;
         self.pat_range = None;
+        self.pat_grow = false;
+        self.pat_count = 0.0;
+        self.pat_count_len = 0.0;
+        self.shared.pat_count.store(0f64.to_bits(), Relaxed);
         self.shared.pat_beat.store((if id.is_some() { 0f64 } else { -1f64 }).to_bits(), Relaxed);
     }
 
     /// The pattern loop preview: schedules the notes of `[pat_beat, +n samples)` and wraps at
     /// the end of the loop range (the whole pattern without one). Notes starting before the
-    /// range are not played; one starting inside it plays its full length.
+    /// range are not played; one starting inside it plays its full length. A count-in plays
+    /// its clicks first (the loop starts inside the block where it ends); a growing pattern
+    /// (a recording extending it) plays on past its end.
     fn schedule_pattern(&mut self, n: usize, bps: f64, spb: f64) {
         let Some(pid) = self.pat_play else { return };
-        let tl = &*self.timeline;
-        let Some(pat) = tl.pats.iter().find(|p| p.id == pid) else {
+        if self.timeline.pats.iter().all(|p| p.id != pid) {
             self.set_pat_play(None);
             return;
-        };
-        if pat.len <= 0.0 {
+        }
+        // the count-in: a click on each of its beats (the first accented), nothing of the
+        // pattern until it is over; `skip` = the samples of this block it still takes
+        let mut skip = 0u32;
+        if self.pat_count > 0.0 {
+            let total = self.pat_count_len;
+            let (e0, e1) = (total - self.pat_count, total - self.pat_count + n as f64 * bps);
+            let mut k = (e0 - 1e-9).ceil().max(0.0);
+            while k < e1 && k < total - 1e-9 {
+                self.voices.click(k < 0.5, ((k - e0) / bps).max(0.0) as u32, self.shared.metronome_sound());
+                k += 1.0;
+            }
+            if e1 < total {
+                self.pat_count = total - e1;
+                self.shared.pat_count.store(self.pat_count.to_bits(), Relaxed);
+                return;
+            }
+            skip = (((total - e0) / bps).ceil() as u32).min(n as u32);
+            self.pat_count = 0.0;
+            self.shared.pat_count.store(0f64.to_bits(), Relaxed);
+        }
+        let n = n - skip as usize;
+        let tl = &*self.timeline;
+        let Some(pat) = tl.pats.iter().find(|p| p.id == pid) else { return };
+        if pat.len <= 0.0 || n == 0 {
             return;
         }
-        let (la, lb) = loop_span(self.pat_range, pat.len);
+        let (la, lb) = pat_span(self.pat_range, pat.len, self.pat_grow);
         let span = lb - la;
+        // a growing pattern that reached the end of the song stops there: wrapping would put
+        // the take's next notes at its start
+        if self.pat_grow && self.pat_beat >= lb {
+            return;
+        }
         if !(la..lb).contains(&self.pat_beat) {
             self.pat_beat = la;
         }
         // positions in the loop, from its start
         let b0 = self.pat_beat - la;
-        let b1 = b0 + n as f64 * bps;
+        let b1 = if self.pat_grow { (b0 + n as f64 * bps).min(span) } else { b0 + n as f64 * bps };
         let (r0, r1) = ((b0 / span).floor() as i64, (b1 / span).floor() as i64);
+        // echo repeats of the passes before this one (never of a pass before the first)
+        let r_echo = ((b0 - pat.tail) / span).floor() as i64;
+        let first = -self.pat_pass;
         // slide notes after the notes they bend (a slide moves what has started by then)
         for slides in [false, true] {
-            for r in r0..=r1 {
+            for r in r_echo.min(r0).max(first)..=r1 {
                 for nt in pat.notes.iter().filter(|nt| nt.slide == slides) {
-                    if nt.beat < la || nt.beat >= lb {
+                    // a note plays in the loop when its source is inside the range
+                    if nt.origin < la || nt.origin >= lb {
                         continue;
                     }
                     let nb = r as f64 * span + nt.beat - la;
@@ -2006,9 +2581,10 @@ impl Rt {
                     // an insert of its own goes to the master, not through the insert (and effects) of
                     // the playlist track its clip is on
                     let ins = ch.insert.unwrap_or(0);
-                    let delay = ((nb - b0) / bps) as u32;
+                    let delay = skip + ((nb - b0) / bps) as u32;
                     if slides {
-                        slide(&mut self.voices, &mut self.synths, ch, delay, nt.key, (nt.len * spb) as f32 * self.sr);
+                        let len = if nt.glide > 0.0 { nt.glide * self.sr } else { (nt.len * spb) as f32 * self.sr };
+                        slide(&mut self.voices, &mut self.synths, ch, delay, nt.key, len);
                         continue;
                     }
                     play(
@@ -2024,6 +2600,7 @@ impl Rt {
                         nt.vel,
                         1.0,
                         nt.pan,
+                        nt.fine,
                         self.sr,
                     );
                 }
@@ -2043,7 +2620,7 @@ impl Rt {
                 while p < hi {
                     let k = (p / bar).round();
                     let accent = (k * bar - p).abs() < 1e-6;
-                    self.voices.click(accent, ((off + p - b0) / bps).max(0.0) as u32);
+                    self.voices.click(accent, skip + ((off + p - b0) / bps).max(0.0) as u32, self.shared.metronome_sound());
                     p += 1.0;
                 }
                 // the fractional bar starts the beat walk misses (7/8's 3.5)
@@ -2051,13 +2628,14 @@ impl Rt {
                 while k * bar < hi {
                     let s = k * bar;
                     if (s - s.round()).abs() > 1e-6 {
-                        self.voices.click(true, ((off + s - b0) / bps).max(0.0) as u32);
+                        self.voices.click(true, skip + ((off + s - b0) / bps).max(0.0) as u32, self.shared.metronome_sound());
                     }
                     k += 1.0;
                 }
             }
         }
-        self.pat_beat = la + b1.rem_euclid(span);
+        self.pat_pass += r1;
+        self.pat_beat = if self.pat_grow { la + b1 } else { la + b1.rem_euclid(span) };
         self.shared.pat_beat.store(self.pat_beat.to_bits(), Relaxed);
     }
 
@@ -2099,6 +2677,7 @@ impl Rt {
     /// See [`Cmd::Silence`]. Allocation-free: buffers are zeroed in place, the preview goes to
     /// the garbage queue. Hosted plugins get note-offs (their own effect tails are theirs).
     fn silence(&mut self) {
+        self.live.all_off();
         self.voices.clear();
         self.synths.silence();
         self.plugs.stop_all();
@@ -2162,6 +2741,7 @@ impl Rt {
         let period = n as f32 / self.sr;
         let pre = self.pre_roll(t0, n, period as f64);
         let mut pos = 0;
+        let own = Instant::now();
         while pos < n {
             let m = (n - pos).min(self.max_block);
             let inp = input.map(|(l, r)| (&l[pos.min(l.len())..(pos + m).min(l.len())], &r[pos.min(r.len())..(pos + m).min(r.len())]));
@@ -2169,6 +2749,15 @@ impl Rt {
             self.block(pos, m, out_l, out_r, inp, mute, false);
             self.preroll -= mute;
             pos += m;
+        }
+        // The pre-roll's cost estimate follows what this callback's own frames cost: one slow
+        // block (a preempted thread, a cold cache, the small measuring block) raises it for a
+        // few callbacks, not for good — held at its peak it would stop the pre-roll, and every
+        // start after it would be silent for the whole playback latency.
+        if self.preroll == 0 {
+            self.pre_cost = 0.0;
+        } else if self.pre_cost > 0.0 && n > 0 {
+            self.pre_cost = (own.elapsed().as_secs_f64() / n as f64).max(self.pre_cost * 0.5);
         }
         // nothing is dispatched until the next callback: the workers park instead of spinning
         if let Some(p) = self.pool.as_ref() {
@@ -2264,6 +2853,8 @@ impl Rt {
         // the block-start tempo: what ProcessCtx reports (the preview overrides it with its
         // own playhead's tempo below; time itself flows through the map, not this value)
         let bpm = self.timeline.tempo.bpm_at(block_beat);
+        // where live arpeggios and echoes are at this block's start
+        let (live_beat, live_bps, live_grid) = self.live_clock();
 
         if self.rec_drain > 0 && !ahead {
             if self.shared.finishing_take.load(Acquire) {
@@ -2348,13 +2939,28 @@ impl Rt {
             for c in self.timeline.clips.iter_mut() {
                 c.gain0 = c.gain;
                 c.pan0 = c.pan;
+                // a swap's crossfade advances with the played audio (it ends, its audio
+                // stays until the timeline is replaced: nothing is freed here)
+                if let Some(s) = c.swap.as_mut() {
+                    s.done = s.done.saturating_add(n as u32);
+                }
             }
         }
         // MIDI keeps gliding while an envelope owns the target, but only the envelope writes
         // to it. The controller's held value is available when playback stops.
-        apply_cc(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.cc_state, n, self.sr, self.playing.then_some(block_beat));
+        apply_cc(
+            &mut self.timeline,
+            &mut self.graph,
+            &mut self.synths,
+            &mut self.plugs,
+            &mut self.cc_state,
+            &self.shared,
+            n,
+            self.sr,
+            self.playing.then_some(block_beat),
+        );
         if self.playing {
-            apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, block_beat);
+            apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.plugs, block_beat);
         }
         let shared_beat = if self.playing { self.beat } else { block_beat };
         self.shared.beat.store(shared_beat.to_bits(), Relaxed);
@@ -2370,6 +2976,11 @@ impl Rt {
         let pat_spb = 60.0 / pat_bpm;
         let ctx_bpm = if pat_ctx.is_some() { pat_bpm } else { bpm };
         self.schedule_pattern(n, 1.0 / (pat_spb * sr as f64), pat_spb);
+        {
+            let mut o = crate::chanfunc::Out { voices: &mut self.voices, synths: &mut self.synths, plugs: &mut self.plugs, sr };
+            self.live.run(&mut o, &self.timeline.chans, n, live_beat, live_bps, live_grid);
+        }
+        self.free_beat += n as f64 * live_bps;
         self.voices.render(
             n,
             &mut self.graph.track_bufs,
@@ -2377,6 +2988,7 @@ impl Rt {
             &mut self.click[..n],
             &self.timeline.chans,
             &mut self.graph.track_dirty,
+            ctx_bpm,
         );
         self.synths.render(
             n,
@@ -2525,6 +3137,8 @@ impl Rt {
                     let watched = |ins: &InsertRt| !watch.is_empty() && ins.fx.iter().any(|s| watch.contains(&s.id));
                     pool.for_each_mut(&mut g.inserts[1..], &|j, ins| {
                         if ins.level == lv && !watched(ins) {
+                            // allocation-free: run_chain pushes taps only for ids found in the
+                            // watch slice, and this one is empty, so both Vecs stay zero-capacity
                             let mut no_taps = Taps { input: Vec::new(), output: Vec::new() };
                             process_insert(ins, j + 1, n, &ctx, aligned, enabled, &[], &mut no_taps, shared, keys);
                         }
@@ -2666,7 +3280,7 @@ impl Rt {
         while b < b1 {
             if self.metro || b < self.count_end {
                 let accent = sig.is_bar_start(b);
-                self.voices.click(accent, delay_of(b));
+                self.voices.click(accent, delay_of(b), self.shared.metronome_sound());
             }
             b += 1.0;
         }
@@ -2676,15 +3290,21 @@ impl Rt {
             let (mut bar, mut start) = sig.next_bar_start(b0);
             while start < b1 {
                 if (start - start.round()).abs() > 1e-6 && (self.metro || start < self.count_end) {
-                    self.voices.click(true, delay_of(start));
+                    self.voices.click(true, delay_of(start), self.shared.metronome_sound());
                 }
                 bar += 1.0;
                 start = sig.beat_at_bar(bar);
             }
         }
         let tl = &*self.timeline;
+        let swap_frames = (SWAP_XFADE_S * f64::from(sr)) as u32;
         for c in tl.clips.iter() {
-            if c.end <= b0 || c.start >= b1 {
+            // a pattern's echo repeats ring on past its clip's end
+            let tail = match &c.src {
+                ClipSrc::Pat(pi) => tl.pats.get(*pi).map_or(0.0, |p| p.tail),
+                _ => 0.0,
+            };
+            if c.end + tail <= b0 || c.start >= b1 {
                 continue;
             }
             match &c.src {
@@ -2695,28 +3315,37 @@ impl Rt {
                     }
                     let base = c.start - c.offset;
                     let lo = b0.max(c.start);
-                    let hi = b1.min(c.end);
-                    let r0 = ((lo - base) / pat.len).floor() as i64 - 1;
+                    let hi = b1.min(c.end + tail);
+                    let r0 = ((lo - base - tail) / pat.len).floor() as i64 - 1;
                     let r1 = ((hi - base) / pat.len).floor() as i64;
                     // slide notes after the notes they bend (a slide moves what has started by then)
                     for slides in [false, true] {
                         for r in r0..=r1 {
                             for nt in pat.notes.iter().filter(|nt| nt.slide == slides) {
                                 let nb = base + r as f64 * pat.len + nt.beat;
-                                if nb >= lo && nb < hi {
+                                // where its source plays: inside the clip (an echo of a note
+                                // the clip plays may sound after the clip's end)
+                                let src = nb - (nt.beat - nt.origin);
+                                if nb >= lo && nb < hi && src >= c.start && src < c.end {
                                     let Some(ch) = tl.chans.get(nt.chan) else { continue };
                                     if !ch.on {
                                         continue;
                                     }
                                     let delay = delay_of(nb);
+                                    // as long as its source plays: up to the clip's end
+                                    let nlen = nt.len.min(c.end - src);
                                     if slides {
                                         // the glide's length is the real time across its clipped
                                         // beat interval, not its beats at the onset's tempo
-                                        let len = (tempo.seconds_between(nb, nb + nt.len.min(c.end - nb)) * f64::from(sr)) as f32;
+                                        let len = if nt.glide > 0.0 {
+                                            nt.glide * sr
+                                        } else {
+                                            (tempo.seconds_between(nb, nb + nlen) * f64::from(sr)) as f32
+                                        };
                                         slide(&mut self.voices, &mut self.synths, ch, delay, nt.key, len);
                                         continue;
                                     }
-                                    let end = nt.end(tempo.seconds_between(nb, nb + nt.len.min(c.end - nb)) as f32);
+                                    let end = nt.end(tempo.seconds_between(nb, nb + nlen) as f32);
                                     let (dest, gain) = match ch.insert {
                                         None => (Dest::Track(c.track), 1.0),
                                         // routed past the track: the track still mutes and scales it
@@ -2738,6 +3367,7 @@ impl Rt {
                                         nt.vel,
                                         gain,
                                         nt.pan,
+                                        nt.fine,
                                         self.sr,
                                     );
                                 }
@@ -2748,14 +3378,13 @@ impl Rt {
                 ClipSrc::Auto(_) => {}
                 ClipSrc::Comp(cp) => {
                     let Some((tl_l, tl_r)) = self.graph.track_bufs.get_mut(c.track) else { continue };
-                    // samples of this block inside the clip
-                    // (same per-sample test as audio clips: start ≤ beat < end)
-                    let mut i0 = (((c.start - b0) / bps).ceil().max(0.0) as usize).min(n);
-                    let mut i1 = (((c.end - b0) / bps).ceil().max(0.0) as usize).min(n);
-                    while i1 > i0 && b0 + (i1 - 1) as f64 * bps >= c.end {
-                        i1 -= 1;
-                    }
-                    while i0 < i1 && b0 + i0 as f64 * bps < c.start {
+                    let from = tempo.seconds_at(b0);
+                    let start = tempo.seconds_at(c.start);
+                    let sr = f64::from(sr);
+                    let (mut i0, i1) = crate::clipmix::clip_frame_range(c, b0, bps, n);
+                    // A flattened file starts at the clip's left edge. Match its source
+                    // boundary when floating-point rounding puts a sample just before it.
+                    while i0 < i1 && from - start + i0 as f64 * bps * spb < 0.0 {
                         i0 += 1;
                     }
                     if i1 <= i0 {
@@ -2766,13 +3395,13 @@ impl Rt {
                     let (bl, br) = (&mut self.comp_l[..m], &mut self.comp_r[..m]);
                     bl.fill(0.0);
                     br.fill(0.0);
-                    let bt0 = b0 + i0 as f64 * bps;
-                    cp.render_add(c.offset + bt0 - c.start, bps, bl, br, spb);
+                    let first = from + i0 as f64 / sr;
+                    cp.render_add(first, c.start - c.offset, sr, bl, br, tempo);
                     let dur = (c.end - c.start) * spb;
                     let g = 10f32.powf(c.gain / 20.0);
                     let (pl, pr) = (if c.pan > 0.0 { 1.0 - c.pan } else { 1.0 }, if c.pan < 0.0 { 1.0 + c.pan } else { 1.0 });
                     for k in 0..m {
-                        let t = (bt0 + k as f64 * bps - c.start) * spb;
+                        let t = (b0 + (i0 + k) as f64 * bps - c.start) * spb;
                         let mut env = g;
                         if c.fade_in > 0.0 && t < c.fade_in as f64 {
                             env *= (t / c.fade_in as f64).max(0.0) as f32;
@@ -2795,7 +3424,9 @@ impl Rt {
                         // and left-trims at any tempo); negative before that origin
                         let origin = c.start - c.offset;
                         let sec0 = if b0 < origin { -tempo.seconds_between(b0, origin) } else { tempo.seconds_between(origin, b0) };
-                        crate::clipmix::mix_audio_clip(c, a, b0, bps, spb, sec0, &mut tl_l[at..at + n], &mut tl_r[at..at + n]);
+                        let (out_l, out_r) = (&mut tl_l[at..at + n], &mut tl_r[at..at + n]);
+                        let scratch = (&mut self.comp_l[..n], &mut self.comp_r[..n], &mut self.swap_l[..n], &mut self.swap_r[..n]);
+                        mix_clip(c, a, swap_frames, b0, bps, spb, sec0, out_l, out_r, 1.0, scratch);
                     }
                     // its own insert: past the track's insert, still muted and scaled by the track (as a routed channel)
                     Some(k) => {
@@ -2805,16 +3436,11 @@ impl Rt {
                         };
                         let Some(ins) = self.graph.inserts.get_mut(k) else { continue };
                         ins.dirty = true;
-                        let (bl, br) = (&mut self.comp_l[..n], &mut self.comp_r[..n]);
-                        bl.fill(0.0);
-                        br.fill(0.0);
                         let origin = c.start - c.offset;
                         let sec0 = if b0 < origin { -tempo.seconds_between(b0, origin) } else { tempo.seconds_between(origin, b0) };
-                        crate::clipmix::mix_audio_clip(c, a, b0, bps, spb, sec0, bl, br);
-                        for i in 0..n {
-                            ins.l[at + i] += bl[i] * gain;
-                            ins.r[at + i] += br[i] * gain;
-                        }
+                        let (out_l, out_r) = (&mut ins.l[at..at + n], &mut ins.r[at..at + n]);
+                        let scratch = (&mut self.comp_l[..n], &mut self.comp_r[..n], &mut self.swap_l[..n], &mut self.swap_r[..n]);
+                        mix_clip(c, a, swap_frames, b0, bps, spb, sec0, out_l, out_r, gain, scratch);
                     }
                 },
             }
@@ -2822,11 +3448,54 @@ impl Rt {
     }
 }
 
+/// Adds audio clip `c` (its audio `a`) times `gain` into `out_l`/`out_r`. While a swap's
+/// crossfade runs (`swap_frames` long), the clip's previous audio fades out under the new one,
+/// both read at the same clip position: equal-gain, as the two are takes of the same material.
+#[allow(clippy::too_many_arguments)]
+fn mix_clip(
+    c: &ClipRt,
+    a: &Audio,
+    swap_frames: u32,
+    b0: f64,
+    bps: f64,
+    spb: f64,
+    sec0: f64,
+    out_l: &mut [f32],
+    out_r: &mut [f32],
+    gain: f32,
+    (nl, nr, ol, or): (&mut [f32], &mut [f32], &mut [f32], &mut [f32]),
+) {
+    let swap = c.swap.as_ref().filter(|s| s.done < swap_frames);
+    if swap.is_none() && gain == 1.0 {
+        crate::clipmix::mix_audio_clip(c, a, b0, bps, spb, sec0, out_l, out_r);
+        return;
+    }
+    nl.fill(0.0);
+    nr.fill(0.0);
+    crate::clipmix::mix_audio_clip(c, a, b0, bps, spb, sec0, nl, nr);
+    let Some(s) = swap else {
+        for i in 0..out_l.len() {
+            out_l[i] += nl[i] * gain;
+            out_r[i] += nr[i] * gain;
+        }
+        return;
+    };
+    ol.fill(0.0);
+    or.fill(0.0);
+    crate::clipmix::mix_audio_clip_at(c, &s.audio, s.rate, (s.invert, s.flip), b0, bps, spb, sec0, ol, or);
+    let inv = 1.0 / swap_frames.max(1) as f32;
+    for i in 0..out_l.len() {
+        let k = ((s.done as usize + i) as f32 * inv).min(1.0);
+        out_l[i] += (nl[i] * k + ol[i] * (1.0 - k)) * gain;
+        out_r[i] += (nr[i] * k + or[i] * (1.0 - k)) * gain;
+    }
+}
+
 /// Starts a note on a channel: the voice pool for built-ins and samplers, the channel's
 /// synth instance for synth channels. `gain` is level on top of the velocity (a track
-/// fader the channel's routing skips).
+/// fader the channel's routing skips). `fine`: the note's detune in cents.
 #[allow(clippy::too_many_arguments)]
-fn play(
+pub(crate) fn play(
     voices: &mut VoicePool,
     synths: &mut SynthBank,
     plugs: &mut PlugBank,
@@ -2839,20 +3508,29 @@ fn play(
     vel: f32,
     gain: f32,
     pan: f32,
+    fine: f32,
     sr: f32,
 ) {
+    if !crate::chanfunc::in_range(&ch.func, key) {
+        return;
+    }
+    // mono: the new note stops what the channel sounds (a synth or plugin channel's pattern
+    // notes are cut short when the timeline is built: see `chanfunc::apply`)
+    if ch.func.mono && matches!(ch.kind, VoiceKind::Sample | VoiceKind::Keys | VoiceKind::MusicBox) {
+        voices.cut_chan(ch.id, delay);
+    }
     if ch.kind == VoiceKind::Synth {
         if let Some(s) = synths.get(ch.id) {
-            s.note_pan(delay, (end.seconds().unwrap_or_default().max(0.0) * sr) as u32, key, vel * gain, dest, pan);
+            s.note_fine(delay, (end.seconds().unwrap_or_default().max(0.0) * sr) as u32, key, vel * gain, dest, pan, fine);
         }
     } else if ch.kind == VoiceKind::Plugin {
         // the level on top goes to the instance's output, not into the velocity (a plugin's
         // velocity changes its timbre)
         if let Some(s) = plugs.get(ch.id) {
-            s.note(delay, (end.seconds().unwrap_or_default().max(0.0) * sr) as u32, key, vel, dest, gain);
+            s.note(delay, (end.seconds().unwrap_or_default().max(0.0) * sr) as u32, key, vel, dest, gain, fine);
         }
     } else {
-        voices.note(ch, idx, dest, delay, end, key, vel, gain, pan);
+        voices.note(ch, idx, dest, delay, end, key, vel, gain, pan, fine);
     }
 }
 
@@ -2952,6 +3630,9 @@ fn process_insert(
     ins.dirty = true;
     if gate == Gate::Run {
         run_chain(ins, n, ctx, watch, taps, shared, keys);
+        // the strip EQ (FL's track EQ): after the effects, before width, pan and fader
+        let InsertRt { eq, l, r, .. } = ins;
+        eq.process(l, r, n, ctx.sample_rate);
     }
     // stereo width: M/S side gain, ramped across the block; exactly 1 is a bit-exact bypass
     if gate == Gate::Run && (ins.width != 1.0 || ins.w_cur != 1.0) {
@@ -3100,6 +3781,8 @@ fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id]) -> Gate {
                 }
             }
         }
+        // the strip EQ runs after the chain and rings on too (its filters most of all)
+        tail = tail.saturating_add(ins.eq.tail_samples());
         if before < tail {
             return Gate::Run;
         }
@@ -3108,6 +3791,7 @@ fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id]) -> Gate {
                 p.park();
             }
         }
+        ins.eq.reset();
         ins.parked = true;
         ins.idle_at = tail.saturating_add(ins.pdc_l.len());
     }
@@ -3281,6 +3965,25 @@ fn mb_set(ch: &mut ChanRt, t: &TargetRt, v: f32) {
 /// automation drives keep the value they were playing (the next block glides from there to the
 /// automated one; jumping back to the static value for a block was an audible blip on every edit
 /// during playback). Allocation-free; quadratic only in the number of automations.
+/// Moves an unfinished swap crossfade (see [`ClipRt::swap`]) into the timeline replacing
+/// `old`: a timeline that arrives within the crossfade gives the clip the same audio with no
+/// swap of its own (the engine already sent that audio), and would cut the fade short (a
+/// click). Moved, not cloned: the old timeline leaves through the trash, so nothing is
+/// allocated or freed here. Bounded by the swaps still running (rare, each 30 ms long).
+pub(crate) fn carry_swaps(new: &mut Timeline, old: &mut Timeline, swap_frames: u32) {
+    for o in old.clips.iter_mut() {
+        if !o.swap.as_ref().is_some_and(|s| s.done < swap_frames) {
+            continue;
+        }
+        let ClipSrc::Audio(oa) = &o.src else { continue };
+        let Some(c) = new.clips.iter_mut().find(|c| c.id == o.id) else { continue };
+        let ClipSrc::Audio(na) = &c.src else { continue };
+        if c.swap.is_none() && Arc::ptr_eq(oa, na) && c.rate == o.rate {
+            c.swap = o.swap.take();
+        }
+    }
+}
+
 fn carry_automated(new: &mut Timeline, old: &Timeline) {
     for a in new.autos.iter() {
         match a.target {
@@ -3374,17 +4077,17 @@ fn drive_value(tl: &Timeline, d: &Drive, beat: f64) -> Option<f32> {
 }
 
 /// Moves automated parameters to their value at `beat`. Allocation-free.
-fn apply_automation(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::SynthBank, beat: f64) {
+fn apply_automation(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::SynthBank, plugs: &mut PlugBank, beat: f64) {
     for di in 0..tl.drives.len() {
         let Some(v) = drive_value(tl, &tl.drives[di], beat) else { continue };
-        write_target(tl, g, synths, tl.drives[di].target, v);
+        write_target(tl, g, synths, plugs, tl.drives[di].target, v);
     }
 }
 
 /// Writes one target in the normalized envelope domain (0..1 over the parameter's own
 /// range) — the one place a target kind's units live, shared by the automation envelopes
 /// and the learned MIDI CC bindings. Allocation-free.
-fn write_target(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::SynthBank, target: TargetRt, v: f32) {
+fn write_target(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::SynthBank, plugs: &mut PlugBank, target: TargetRt, v: f32) {
     match target {
         TargetRt::Param { fx, idx, min, max, log } => {
             if let Some(s) = slot(g, fx) {
@@ -3436,6 +4139,7 @@ fn write_target(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::Synt
                 }
             }
         }
+        TargetRt::PluginInstParam { chan, param_id } => plugs.set_param(chan, param_id, v.clamp(0.0, 1.0)),
         TargetRt::InsVol(i) => {
             if let Some(ins) = g.inserts.get_mut(i) {
                 ins.gain = crate::model::fader_gain(v);
@@ -3444,6 +4148,16 @@ fn write_target(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::Synt
         TargetRt::InsPan(i) => {
             if let Some(ins) = g.inserts.get_mut(i) {
                 ins.pan = v * 2.0 - 1.0;
+            }
+        }
+        TargetRt::InsEq(i, p) => {
+            if let Some(ins) = g.inserts.get_mut(i) {
+                ins.eq.set_param(p, crate::model::StripEq::denorm(p, v));
+            }
+        }
+        TargetRt::InsWidth(i) => {
+            if let Some(ins) = g.inserts.get_mut(i) {
+                ins.width = v.clamp(0.0, 1.0) * 2.0;
             }
         }
         TargetRt::TrackVol(i) => {
@@ -3508,12 +4222,16 @@ fn write_target(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::Synt
 
 /// Smooths a learned CC's value into its target (FL Studio's smoothing): a one-pole glide
 /// toward the mapped position, written through the same seam automation uses. Runs every
-/// block whether or not the transport plays; allocation-free.
+/// block whether or not the transport plays. Each value that moves is published to
+/// [`Shared`] for the engine to commit to the project. Allocation-free.
+#[allow(clippy::too_many_arguments)]
 fn apply_cc(
     tl: &mut Timeline,
     g: &mut Graph,
     synths: &mut crate::poly::SynthBank,
+    plugs: &mut PlugBank,
     state: &mut [CcState],
+    shared: &Shared,
     n: usize,
     sr: f32,
     beat: Option<f64>,
@@ -3521,15 +4239,23 @@ fn apply_cc(
     if tl.ccs.is_empty() {
         return;
     }
-    // one-pole coefficient for a ~30 ms glide over this block
-    let k = 1.0 - (-(n as f32) / (sr * CC_GLIDE_S)).exp();
     for i in 0..tl.ccs.len() {
         let m = &tl.ccs[i];
         let Some(target) = m.target else { continue };
-        let st = &mut state[m.binding.cc as usize];
+        let (cc, id) = (m.binding.cc, m.tag);
+        // the tag: a selected-channel binding publishes under the selection its timeline was
+        // built with (the word may sit in the slot across a selection swap, and the commit
+        // must tell a word produced for the old channel from one for the new one); every
+        // other binding publishes its own id
+        let st = &mut state[cc as usize];
         if !st.active {
             continue;
         }
+        // one-pole coefficient for this binding's smoothing over the block: its own time
+        // when one is set (FL's Time field), the built-in ~30 ms declick glide otherwise
+        // the time is how long the glide takes to land (about 5 time constants), not one constant
+        let t = if m.binding.time_ms > 0 { m.binding.time_ms as f32 / 5000.0 } else { CC_GLIDE_S };
+        let k = 1.0 - (-(n as f32) / (sr * t)).exp();
         st.glide += (st.target - st.glide) * k;
         if (st.target - st.glide).abs() < 2e-3 {
             // snap, but stay active: the controller keeps writing its value every block,
@@ -3538,14 +4264,28 @@ fn apply_cc(
             st.glide = st.target;
         }
         let automated = beat.zip(m.drive).is_some_and(|(beat, i)| drive_value(tl, &tl.drives[i], beat).is_some());
-        if !automated {
-            write_target(tl, g, synths, target, st.glide);
+        if automated {
+            st.overridden = true;
+            continue;
+        }
+        let moved = st.glide != st.written;
+        // a hosted plugin is told only what changed (its parameter has other writers: its
+        // own editor and the generic slider); the rest are cheap and change-checked, and
+        // rewritten every block so the held value survives an engine resync
+        if moved || st.overridden || !matches!(target, TargetRt::PluginParam { .. } | TargetRt::PluginInstParam { .. }) {
+            write_target(tl, g, synths, plugs, target, st.glide);
+        }
+        st.overridden = false;
+        if moved {
+            st.written = st.glide;
+            shared.publish_cc(cc, id, st.glide);
         }
     }
 }
 
-/// Time constant of the CC glide's one-pole, seconds (a move lands well within ~0.2 s:
-/// the pass holds at its target from there on).
+/// Default time constant of a CC binding's one-pole glide, seconds (a move lands well
+/// within ~0.2 s: the pass holds at its target from there on). A binding with its own
+/// smoothing time (FL's Time field) uses that instead.
 const CC_GLIDE_S: f32 = 0.03;
 
 /// The range an audio clip's gain automation spans, dB (the sample editor's VOL knob).
@@ -3553,6 +4293,16 @@ pub const CLIP_GAIN_DB: (f32, f32) = (-24.0, 12.0);
 
 /// The part of a pattern `len` beats long that its loop preview plays: `range` kept inside the
 /// pattern, or the whole pattern when there is none or it is too short to loop (< 1/64 beat).
+/// The span the pattern loop plays: [`loop_span`], or — while a recording extends the
+/// pattern (`grow`) — from the start on to the end of the song, never wrapping.
+pub(crate) fn pat_span(range: Option<(f64, f64)>, len: f64, grow: bool) -> (f64, f64) {
+    if grow {
+        (0.0, crate::model::TOTAL_BEATS)
+    } else {
+        loop_span(range, len)
+    }
+}
+
 pub(crate) fn loop_span(range: Option<(f64, f64)>, len: f64) -> (f64, f64) {
     match range {
         Some((a, b)) if a.is_finite() && b.is_finite() => {
@@ -3565,6 +4315,12 @@ pub(crate) fn loop_span(range: Option<(f64, f64)>, len: f64) -> (f64, f64) {
         }
         _ => (0.0, len),
     }
+}
+
+/// The same CC link for pickup and glide: identity, range and on/off. The formula and the
+/// smoothing are read live, so changing them keeps the controller engaged.
+fn same_link(a: &MidiMap, b: &MidiMap) -> bool {
+    a.id == b.id && a.cc == b.cc && a.target == b.target && a.min == b.min && a.max == b.max && a.enabled == b.enabled
 }
 
 #[cfg(test)]

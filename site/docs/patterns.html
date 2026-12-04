@@ -86,10 +86,10 @@
       <article class="prose">
         <section>
           <h2 id="patterns">Program a beat in the Channel Rack</h2>
-          <p>The <strong>Channel Rack</strong> is the fastest way to write drums. Each row is one sound (a <dfn>channel</dfn>), and each of its 16 buttons (<dfn>steps</dfn>) is one sixteenth note of a bar. A lit step plays the sound at that moment.</p>
+          <p>The <strong>Channel Rack</strong> is the fastest way to write drums. Each row is one sound (a <dfn>channel</dfn>), and each of its 16 buttons (<dfn>steps</dfn>) is one sixteenth note of a bar. A lit step plays the sound at that moment. Each row also shows the channel's <strong>icon</strong> before its name. If long names are tight — a hosted plugin such as <em>Kontakt 7</em> — right-click the Rack's title bar and turn off <strong>Icons</strong>: the name takes the icon's room and is centred, and the choice is remembered for the next time you start Synkopa.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/compose-rack-before.webp"><img src="images/compose-rack-before.webp" width="909" height="229" alt="Empty one-bar Channel Rack with Kick, Clap, Hat and Snare channels." loading="lazy"></a>
+              <a class="shot" href="images/compose-rack-before.webp"><img src="images/compose-rack-before.webp" width="909" height="239" alt="Empty one-bar Channel Rack with Kick, Clap, Hat and Snare channels." loading="lazy"></a>
               <span class="shot-pin" style="--x: 25.5%; --y: 23.8%" aria-hidden="true">1</span>
               <span class="shot-pin" style="--x: 34.5%; --y: 37.6%" aria-hidden="true">2</span>
               <span class="shot-pin" style="--x: 29.9%; --y: 51.5%" aria-hidden="true">3</span>
@@ -111,7 +111,7 @@
           </ol>
           <figure class="annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/compose-rack-after.webp"><img src="images/compose-rack-after.webp" width="909" height="229" alt="The same Channel Rack with four kicks, two claps and eight hi-hat hits." loading="lazy"></a>
+              <a class="shot" href="images/compose-rack-after.webp"><img src="images/compose-rack-after.webp" width="909" height="239" alt="The same Channel Rack with four kicks, two claps and eight hi-hat hits." loading="lazy"></a>
               <span class="shot-pin" style="--x: 25.5%; --y: 23.8%" aria-hidden="true">1</span>
               <span class="shot-pin" style="--x: 34.5%; --y: 37.6%" aria-hidden="true">2</span>
               <span class="shot-pin" style="--x: 29.9%; --y: 51.5%" aria-hidden="true">3</span>
@@ -126,8 +126,9 @@
           </figure>
           <ul>
             <li><strong>Remove a step:</strong> right-click it. Drag across steps to light or clear several. <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes any edit.</li>
+            <li><strong>Fill a row:</strong> right-click the channel name and choose <strong>2</strong>, <strong>4</strong> or <strong>8</strong> under <strong>Fill every … steps</strong>. Click the pencil next to the name in the same menu to rename the channel.</li>
             <li><strong>Hear one sound:</strong> <kbd>Ctrl</kbd>-click the channel's name.</li>
-            <li><strong>Turn channels off and on:</strong> the green light left of a channel is lit while it plays; click it to switch the channel off or on. Right-click it (or <kbd>Ctrl</kbd>-click) to <dfn>solo</dfn> the channel: every other light goes out. Right-click it again to bring them all back. To hear two channels, solo one and click the other's light.</li>
+            <li><strong>Turn channels off and on:</strong> click the light to toggle the channel. Green means on and dim red means manually muted. Right-click, middle-click or <kbd>Ctrl</kbd>-click the light to <dfn>solo</dfn> the channel. Its light turns amber with a ring, and channels silenced by the solo turn grey. Click another dark light to add that channel. Right-click the last soloed channel to release solo. Your other manual mutes stay in place.</li>
             <li><strong>Add groove:</strong> drag <strong>SWING</strong> in the Rack's title bar. <dfn>Swing</dfn> delays every second sixteenth, so straight hats start to bounce.</li>
           </ul>
 
@@ -147,7 +148,7 @@
           </ol>
           <p>Loop lengths go from 1 step to 1 bar, always shorter than the pattern. Setting a loop deletes that channel's notes past it, as one undo step.</p>
           <ul>
-            <li><strong>Edit one repeat on its own:</strong> right-click the channel and choose <strong>Burn repeats into steps</strong>. Every repeat becomes a real step and the loop ends.</li>
+            <li><strong>Edit one repeat on its own:</strong> right-click the looped channel and choose <strong>Burn repeats into steps</strong>. Every repeat becomes a real step and the loop ends.</li>
             <li><strong>Stop looping:</strong> choose <strong>Loop → Off</strong>. Only your original steps remain.</li>
             <li><strong>− will not shorten the pattern:</strong> a channel loop would stick out of the shorter pattern, and the status line says so. Shorten the loop or burn its repeats first.</li>
           </ul>
@@ -186,7 +187,7 @@
           <p>Click the four-corner <strong>Fit whole pattern and notes</strong> icon at the right of the overview (or press <kbd>Shift</kbd>+<kbd>4</kbd>) to show the pattern in time and the current channel’s note range in pitch. The wider vertical scrollbar also supports dragging either end to zoom the keys.</p>
           <p>Steps only say <em>when</em> a sound plays. For notes with pitch and length (bass lines, chords, melodies), use the <strong>Piano roll</strong>: keys run bottom to top, time runs left to right.</p>
           <ol>
-            <li>In the Channel Rack, click <strong>+ Channel</strong> and choose an instrument, for example <strong>Empty synth</strong>. <a href="instruments.html">Play instruments</a> helps you pick one.</li>
+            <li>In the Channel Rack, click <strong>+ Channel</strong> and choose an instrument, for example <strong>Synthesizer → Empty synth</strong>. <a href="instruments.html">Play instruments</a> helps you pick one.</li>
             <li>With the new channel selected, press <kbd>F7</kbd>.<span class="result">The Piano roll opens. Its top bar names the pattern and the channel you are writing for.</span></li>
             <li>Set <strong>Snap</strong> to <strong>1/16</strong> and pick the <strong>Draw</strong> tool (<kbd>P</kbd>).</li>
             <li>Click three times in bar 1, on different rows.<span class="result">Three notes appear.</span></li>
@@ -232,6 +233,7 @@
           <table class="windows">
             <thead><tr><th>To</th><th>Do this</th></tr></thead>
             <tbody>
+              <tr><td>Place a note on the grid</td><td>Click empty grid: the note starts on the grid line nearest the pointer (past the middle of a cell, the next line). <kbd>Alt</kbd> + click places it free of the grid, and <kbd>Alt</kbd> while dragging moves or resizes notes freely, in steps of 1/256 of a beat</td></tr>
               <tr><td>Move a note</td><td>Drag its body</td></tr>
               <tr><td>Lengthen or shorten it</td><td>Drag its right edge</td></tr>
               <tr><td>Draw a note of any length</td><td>With <strong>Draw</strong> (<kbd>P</kbd>), <kbd>Shift</kbd> + drag on empty grid: the note starts on the grid one step long and its end follows the pointer, snapped (<kbd>Alt</kbd> draws it free, never below a 1/64). <kbd>Shift</kbd> + click leaves a note one grid step long and keeps the current default; completing a drag sets the default to the length you drew</td></tr>
@@ -242,11 +244,35 @@
               <tr><td>Repeat the selection to the right</td><td><kbd>Ctrl</kbd> + <kbd>B</kbd></td></tr>
               <tr><td>Pull note starts onto the grid</td><td><kbd>Ctrl</kbd> + <kbd>Q</kbd> (<dfn>quantize</dfn>)</td></tr>
               <tr><td>Make a note softer or louder</td><td>Drag its bar in the <strong>Vel</strong> lane under the notes</td></tr>
+              <tr><td>Make the selected notes take more or less time</td><td>Drag the <strong>stretch handle</strong>: the double arrow that appears right of the selected notes (see <a href="#stretch-notes">below</a>)</td></tr>
             </tbody>
           </table>
           <div class="note"><p>With nothing selected, <kbd>Ctrl</kbd> + <kbd>B</kbd>, <kbd>Ctrl</kbd> + <kbd>Q</kbd> and the arrow-key moves act on every note of the channel in this pattern. If quantize moved too much, undo, select only the notes to fix and try again.</p></div>
+          <h3 id="note-lane">Set each note's velocity, pan and fine pitch</h3>
+          <p>The lane under the notes shows one bar per note. The switch at its left picks what the bars set: <strong>Vel</strong> (how hard the note is played), <strong>Pan</strong> (the note's own place between left and right, added to the channel's pan) or <strong>Fine</strong> (the note's tuning, up to an octave sharper or flatter; the middle line is in tune).</p>
+          <table class="windows">
+            <thead><tr><th>To</th><th>Do this</th></tr></thead>
+            <tbody>
+              <tr><td>Change one note</td><td>Press on or next to its bar and drag up or down. Only the nearest bar is taken, also when the bars sit close together, as after <strong>Strum</strong></td></tr>
+              <tr><td>Draw over several notes</td><td>Keep dragging sideways: every bar the pointer passes takes its height</td></tr>
+              <tr><td>Draw a straight ramp</td><td>Right-drag from the first value to the last</td></tr>
+              <tr><td>Change only some notes of a chord</td><td>Select them in the grid first: the lane then changes the selected notes only. Notes that start together share one bar position</td></tr>
+              <tr><td>Tune by single cents</td><td>In <strong>Fine</strong>, hold <kbd>Ctrl</kbd> while dragging (otherwise the steps are 10 cents)</td></tr>
+              <tr><td>Make the lane taller or shorter</td><td>Drag its top edge. Right-click the edge for the default height</td></tr>
+            </tbody>
+          </table>
+          <p>Synkopa's own instruments (sampler, Synth, Hybrid, Music Box, Synkopa Instruments) always play <strong>Fine</strong>. A VST3 instrument is sent it as the note's tuning, which not every plugin follows: if a plugin's notes stay in tune, it ignores note tuning. <strong>Pan</strong> for single notes is not available on a plugin channel, because a plugin mixes its own notes.</p>
+          <h3 id="stretch-notes">Stretch notes in time</h3>
+          <p>To make a phrase twice as slow, or squeeze it into half a bar, without redrawing it:</p>
+          <ol>
+            <li>Select the notes.<span class="result">A double arrow, the <dfn>stretch handle</dfn>, appears in the grid just right of the selection, level with its middle. A note you just drew or dragged with the pencil does not count as a selection, so the handle stays hidden while you draw.</span></li>
+            <li>Drag the handle right to stretch, left to compress.<span class="result">The first selected note stays where it is; every other start and every length scales by the same amount. The status line shows the percentage and the new length of the selection.</span></li>
+          </ol>
+          <p>The end you drag lands on the grid; hold <kbd>Alt</kbd> to place it freely. Channel Rack steps move but keep their one-cell size. <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes the stretch in one step.</p>
+          <h3 id="strum">Strum a chord</h3>
+          <p>Select the chords (or nothing, for the whole channel), open the roll's <strong>Tools</strong> menu and choose <strong>Strum</strong>. Notes that start together are spread from the lowest to the highest: <strong>Width</strong> is the delay between one note and the next in steps, <strong>Velocity ramp</strong> makes each later note louder or softer. <strong>Keep note ends</strong> is on by default, as FL Studio's <em>Preserve end</em> does: a delayed note gets shorter, so the chord still ends together and does not run into the next one. Turn it off to keep every note's length and let the ends move with the starts.</p>
           <h3 id="mute-notes">Mute notes without deleting them</h3>
-          <p>A <dfn>muted note</dfn> stays in the pattern, drawn dark with a coloured outline, but it does not play, and MIDI export leaves it out. Use it to try a part without a few notes and keep them for later. In the Channel Rack a muted step shows faint, and pattern clips in the Playlist do not draw muted notes.</p>
+          <p>A <dfn>muted note</dfn> stays in the pattern, drawn dark with a coloured outline, but it does not play, and MIDI export leaves it out. Use it to try a part without a few notes and keep them for later. In the Channel Rack a muted step shows faint, and pattern clips in the Playlist do not draw muted notes. Note tools keep muted notes silent: Arpeggiate leaves them as they are, Chord adds no tones to a muted note, and Glue joins a muted note only with another muted one.</p>
           <ol>
             <li>Right-click empty grid next to the first note to mute, then right-click again at the same spot and keep the button down.<span class="result">The status line says the mute sweep has started.</span></li>
             <li>Drag over the notes.<span class="result">Each note the pointer crosses turns dark at once.</span></li>
@@ -278,8 +304,9 @@
           <ol>
             <li>In <strong>LIBRARY</strong>, click <strong>+</strong> (<strong>More sounds to download</strong>) at the bottom of the list.</li>
             <li>Click <strong>Install</strong> on a kit.<span class="result">When it finishes, the kit appears in the list next to <strong>Standard library</strong>.</span></li>
-            <li>For your own samples, click <strong>Add</strong> under <strong>FOLDERS</strong> and choose the folder.</li>
+            <li>For your own samples, click <strong>Add</strong> under <strong>FOLDERS</strong> and choose the folder.<span class="result">Click the folder to open it. Its sub-folders show as a tree, as in FL Studio's browser: each level opens and closes on its own, sub-folders come first in name order, then the folder's own files. The number beside a folder counts every sample inside it, sub-folders included; point at a nested folder to see its whole path.</span></li>
           </ol>
+          <p>A folder lists up to 50,000 audio files. A bigger one (a whole drive, say) shows the first 50,000 and says so under the list; add its sub-folders separately to browse the rest.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
               <a class="shot" href="images/compose-library-install.webp"><img src="images/compose-library-install.webp" width="220" height="595" alt="Browser Library with downloadable kits expanded and an Install button visible." loading="lazy"></a>
@@ -298,7 +325,7 @@
             <li>Type part of a name in the library search, for example <code>hat</code>.</li>
             <li>Clear the search to see <strong>Recent</strong> at the top of the Library: up to 30 samples you last added to a project, newest first. Click its header to collapse it. Previewing a sample alone does not add it to Recent.</li>
             <li>To keep a sample at hand, right-click it and choose <strong>Add to favourites</strong>.<span class="result">It gets a star, and <strong>Favourites</strong> lists it at the top of the Library when the search is empty.</span> Right-click it again to remove it.</li>
-            <li>Click the double up-chevron beside the search field to clear the search and collapse all library sections, kits, folders and expanded groups. Click a section or group to open it again.</li>
+            <li>Click the double up-chevron beside the search field to clear the search and collapse all library sections, kits, folders and the folders open inside them. Click a section or group to open it again.</li>
             <li>Click a result to hear it. <kbd>↑</kbd> and <kbd>↓</kbd> preview the next one, <kbd>Esc</kbd> stops.</li>
             <li>Press <kbd>Enter</kbd>, or drag the sample onto the Channel Rack between two rows.<span class="result">A new sampler channel plays it.</span></li>
             <li>To swap the sample of an existing Sampler instead, select that channel in the Channel Rack and <strong>middle-click</strong> the sample (or right-click it → <strong>Send to selected sampler</strong>). See <a href="instruments.html#sampler-audition">Try other samples in a Sampler</a>.</li>
@@ -326,7 +353,7 @@
           <ol>
             <li>Under the search, click <strong>Loops</strong> or <strong>One-shots</strong> to see only those. <strong>All</strong> shows everything again.</li>
             <li>Click <strong>Fits</strong> (it shows the song tempo and key, for example <strong>Fits 128 · Am</strong>).<span class="result">Only loops within 5 % of the song tempo stay, half and double time included (a 64 BPM loop fits a 128 BPM song). If the song has a key, a loop must be in that key or its relative (A minor or C major); loops with no key, such as drum loops, always fit. One-shots stay.</span></li>
-            <li>Drag a loop onto a Playlist track.<span class="result">It is stretched to the song tempo with its pitch kept, exactly as many beats long as the loop, and follows later tempo changes. The status bar says so, for example <strong>Hat Top 128 plays at the song tempo: 128 → 123 BPM</strong>. <kbd>Ctrl</kbd> + <kbd>Z</kbd> takes the drop back.</span></li>
+            <li>Drag a loop onto a Playlist track.<span class="result">It is stretched to the song tempo with its pitch kept, exactly as many beats long as the loop, and follows later tempo changes. The status bar says so, for example <strong>Hat Top 128 plays at the song tempo: 128 → 123 BPM</strong>. <kbd>Ctrl</kbd> + <kbd>Z</kbd> takes the drop back. Only loops dragged from the Library are stretched: a file dragged in from Explorer, and a file longer than 16 bars (a stem such as <code>Song_Vox_128BPM.wav</code>), land at their own tempo.</span></li>
             <li>Right-click any analysed sample and choose <strong>Find similar</strong>.<span class="result">The list shows up to 30 files that sound most like it: kicks for a kick, loops for a loop. <kbd>↑</kbd> and <kbd>↓</kbd> preview them one after another; <strong>×</strong> returns to the library.</span></li>
           </ol>
           <figure class="annotated-shot">

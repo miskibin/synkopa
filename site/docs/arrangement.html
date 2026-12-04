@@ -128,13 +128,21 @@
               <tr><td>Place the current pattern</td><td><strong>Draw</strong> tool (<kbd>P</kbd>), click a track</td></tr>
               <tr><td>Repeat a clip many times</td><td><strong>Paint</strong> tool (<kbd>B</kbd>), drag along the track</td></tr>
               <tr><td>Duplicate the selection after itself</td><td><kbd>Ctrl</kbd> + <kbd>B</kbd></td></tr>
-              <tr><td>Delete a clip</td><td>Right-click it below its name bar; right-drag deletes every clip the stroke crosses</td></tr>
+              <tr><td>Delete a clip</td><td>Right-click a pattern or audio clip below its name bar. Hold the button and drag to delete clips along the stroke. On an <a href="automation.html#shape">automation clip</a>, click <strong>×</strong> at the right end of its name bar.</td></tr>
               <tr><td>Mute or unmute many clips</td><td>Double right-click empty space, hold the second click and drag over the clips. If the first clip it crosses is muted, the sweep unmutes</td></tr>
               <tr><td>Shorten what a clip plays</td><td>Drag its right edge</td></tr>
-              <tr><td>Place a clip off the grid</td><td>Hold <kbd>Alt</kbd> while dragging</td></tr>
+              <tr><td>Place a clip off the grid</td><td>Hold <kbd>Alt</kbd> while dragging. The clip then moves in steps of 1/256 of a beat; zoom in to place it that finely</td></tr>
+              <tr><td>Change which part of its sound or pattern a clip plays</td><td><strong>Slip</strong> tool (<kbd>S</kbd>), drag sideways on the clip: its edges stay, the content slides inside them. See <a href="audio-editing.html#slip">Slide the audio inside a clip</a></td></tr>
+              <tr><td>Zoom to a few bars and tracks</td><td><kbd>Ctrl</kbd> + right-drag a box over them. The box locks to whole tracks, and on release exactly that area fills the Playlist. <kbd>Ctrl</kbd> + right-click (without dragging) returns to the previous view, track heights included</td></tr>
+              <tr><td>Butt a clip against its neighbour</td><td>Drag it within a few pixels of the neighbour's edge: it lands exactly on it, even between grid lines (the status line says <em>edge to edge</em>). Trimming an edge sticks the same way. <kbd>Alt</kbd> turns it off.</td></tr>
             </tbody>
           </table>
+          <p>Drag a track header to reorder the track. Its clips follow the header, and the neighboring rows make room as you drag. Release to place the track or press <kbd>Esc</kbd> to cancel. <a href="videos/reorder-feedback.mp4">Watch a 14-second desktop recording of reordering tracks, effects, notebook pages and rack channels.</a></p>
+          <p>A short line shows the new clip edge after a split. New automation and tempo points show a brief ring at their snapped position. These cues respect your system’s reduced-motion preference.</p>
           <p>With <strong>Edges</strong> set to <strong>Trim</strong>, drag a clip near its left or right edge to trim it. The clip body below the name offers a wider grip for pattern and audio clips. To resize the track headers, grab the divider from inside the header column.</p>
+          <p>Click a track’s light to mute or unmute it. Right-click, middle-click or <kbd>Ctrl</kbd>-click to solo it. Click another dark light to add that track to the solo. Right-click a soloed track to isolate it, then right-click again to release the last solo. Tracks you muted separately stay muted.</p>
+          <figure><img src="images/playlist-track-lights.png" width="376" height="224" loading="lazy" alt="Playlist with Drums manually muted in dim red, Hats soloed in amber, and Bass and Pad silenced by solo in grey"><figcaption>Green means on, amber with a ring means solo, dim red means manually muted, and grey means silent because another track is soloed.</figcaption></figure>
+          <p>Right-click a track header to organize the track. Click the pencil next to its name to rename it, or pick a color and one of the four suggested icons. Click <strong>+</strong> next to the icons for the full selection. If you have changed the track's height, <strong>Height: default</strong> restores it.</p>
           <p>Making a pattern longer stretches its clips on the Playlist up to the next clip on the track. For audio clips (trimming, fades, fitting a loop to the tempo with <strong>Stretch</strong>), see <a href="audio-editing.html">Edit audio clips</a>.</p>
         </section>
 
@@ -183,17 +191,19 @@
           <h3>Tempo</h3>
           <ul>
             <li>Drag up or down on the <strong>BPM</strong> value in the toolbar, or scroll over it.</li>
+            <li>Double-click <strong>BPM</strong> to type a tempo such as <code>123.45</code> or <code>123,45</code>. Press <kbd>Enter</kbd> to apply it or <kbd>Esc</kbd> to cancel. Changing the base tempo this way clears the tempo map. Undo restores it.</li>
             <li>Right-click it for preset tempos and half or double tempo.</li>
             <li>Know the feel but not the number? Click <strong>TAP</strong> on every beat.</li>
           </ul>
-          <p>Press <kbd>Ctrl</kbd> + <kbd>M</kbd> to turn on the metronome, then play a few bars to check the speed.</p>
+          <p>Press <kbd>Ctrl</kbd> + <kbd>M</kbd> to turn on the metronome, then play a few bars to check the speed. Right-click the metronome in the toolbar and choose <strong>Classic</strong>, <strong>Wood</strong>, or <strong>Soft pulse</strong>. Synkopa remembers the sound across projects and uses it for the recording count-in as well.</p>
           <h3>Song key</h3>
           <ol>
             <li>Click <strong>No key</strong> next to the BPM.</li>
             <li>Click a key on the circle of fifths: major keys are on the outer ring, each one's relative minor (the same notes) just inside it, for example <strong>Cm</strong>.<span class="result">The Piano roll shades the notes of C minor, and the keyboard beside the circle shows them. Notes you already wrote keep their pitch.</span></li>
-            <li>For a pentatonic or chromatic scale, click it in the list beside the circle. Neighbours on the circle are the closely related keys; the key that shares your notes in the other mode is tinted.</li>
+            <li>To change the scale, click it beside the circle. <strong>Common scales</strong> lists Major, Minor, Harmonic minor, Major and Minor pentatonic and Blues; click <strong>More scales</strong> for Dorian, Phrygian, Phrygian dominant, Lydian, Mixolydian and Chromatic. Picking a major or minor key on the circle keeps the kind of scale you use where it can (a Dorian song stays Dorian).<span class="result">Neighbours on the circle are the closely related keys, and the keys that share your notes are tinted (for D Dorian: C major and A minor).</span></li>
           </ol>
-          <p>To remove the guide, open the picker again and choose <strong>No key</strong>.</p>
+          <p>In the Piano roll, the rows of notes outside the key are dimmed and the rows of the key are lifted a little. On the roll's keyboard, the notes of the key are lettered and the root (C in C minor) is tinted blue. Notes you write outside the key keep their full colour, so a passing note is easy to see but never looks like a mistake. To turn the highlight off, open <strong>File → Settings… → Look</strong> and switch off <strong>Highlight the key in the Piano roll</strong>.</p>
+          <p>To remove the guide (the Piano roll then shows every note the same), open the picker again and choose <strong>No key</strong>.</p>
           <h3 id="key-update">Let Synkopa notice the key</h3>
           <p>As you write, Synkopa listens to the song a moment after each edit: the notes of melodic channels (synths, instruments, plugins and pitched library samples) in the patterns on the Playlist, or in all patterns while the Playlist is still empty, and the audio clips on audible tracks. Drums are left out. When the song clearly sounds in a key other than the one set, or when no key is set yet, a blue update arrow appears on the key badge.</p>
           <ol>
@@ -218,8 +228,9 @@
 
         <section>
           <h2 id="tempo-map">Change tempo during the song</h2>
-          <p>The <strong>Tempo</strong> lane sits just above the Playlist ruler. Try a gradual rise from 110 BPM at bar 5 to 140 BPM at bar 9.</p>
+          <p>Tempo changes are drawn in the <strong>Tempo</strong> lane, a thin row just above the Playlist ruler. A song with one tempo does not need it, so it is hidden until you show it. Try a gradual rise from 110 BPM at bar 5 to 140 BPM at bar 9.</p>
           <ol>
+            <li>Show the lane: choose <strong>View → Tempo lane</strong>, or right-click the ruler and choose <strong>Tempo lane</strong>.<span class="result">A row labelled <strong>Tempo</strong> with the current BPM appears above the ruler.</span></li>
             <li>In a project with no tempo points, set the toolbar's base tempo to <strong>110 BPM</strong>.</li>
             <li>Right-click in the <strong>Tempo</strong> lane at bar 5 and choose <strong>Add tempo point here</strong>. The new point uses the base tempo.</li>
             <li>Add a second point at bar 9. Right-click that point, choose <strong>Type a BPM…</strong> and enter <code>140</code>.</li>
@@ -231,6 +242,7 @@
             <figcaption>The Tempo lane is above the ruler. The 7/8 and 4/4 labels sit on the ruler itself.</figcaption>
           </figure>
           <p>Leave <strong>Glide to the next point</strong> off for an instant change at the next point. Drag a point to move it or change its BPM. Double-click a point to remove it.</p>
+          <p>While a song has tempo points, the lane is always shown, even when you hid it, so a speed change never happens without a visible cause; <strong>View → Tempo lane</strong> is then greyed out. Remove every point and the lane hides again. To keep it shown in every project, turn on <strong>File → Settings… → Look → Tempo lane on the Playlist</strong>; it is the same setting as the View menu item.</p>
           <aside class="note"><p>Changing <strong>BPM</strong> in the toolbar clears the tempo map. Press <kbd>Ctrl</kbd> + <kbd>Z</kbd> to restore it. <a href="audio-editing.html#stretch">Follow project tempo</a> on audio clips applies to constant BPM changes.</p></aside>
           <details>
             <summary>Set the same tempo map from the command line</summary>

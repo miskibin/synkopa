@@ -15,8 +15,8 @@ test('a trimmed audio clip follows global BPM without changing its source region
   const tracks = (await engine(app)).project.tracks;
   const top = tracks.slice(0, 6).reduce((y, t) => y + t.h, 0);
   await app.mouse.dblclick(grid.x + 3.5 * bw, grid.y + top + 8);
-  const toggle = app.getByRole('button', { name: 'Follow project tempo', exact: true });
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  const toggle = app.getByRole('checkbox', { name: "Follow the song's tempo", exact: true });
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await toggle.click();
   await pollEngine(app, s => s.project.clips.find(c => c.id === id)?.followTempo).toBe(true);
   await app.screenshot({ path: testInfo.outputPath('tempo-follow-before.png') });
@@ -25,7 +25,7 @@ test('a trimmed audio clip follows global BPM without changing its source region
   await pollEngine(app, s => s.project.clips.find(c => c.id === id)?.stretch).toBeCloseTo(0.8);
   const changed = (await engine(app)).project.clips.find(c => c.id === id)!;
   expect([changed.start, changed.offset, changed.len]).toEqual([2, 1, 4]);
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
   await app.screenshot({ path: testInfo.outputPath('tempo-follow-after.png') });
 
   await toggle.click();

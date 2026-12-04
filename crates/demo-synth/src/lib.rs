@@ -619,13 +619,13 @@ extern "system" fn ExitDll() -> bool {
 
 #[cfg(target_os = "macos")]
 #[no_mangle]
-extern "system" fn BundleEntry(_bundle_ref: *mut c_void) -> bool {
-    true
+extern "system" fn bundleEntry(bundle: *mut c_void) -> bool {
+    !bundle.is_null()
 }
 
 #[cfg(target_os = "macos")]
 #[no_mangle]
-extern "system" fn BundleExit() -> bool {
+extern "system" fn bundleExit() -> bool {
     true
 }
 

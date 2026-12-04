@@ -219,32 +219,105 @@ export function nudgeNotes(notes: readonly Note[], idx: readonly number[], d: nu
   return out;
 }
 
+/** A point of a lane stroke: where (steps) and how high (0 = the lane's floor, 1 = its top). */
+export interface LanePt { step: number; v: number }
+
 /**
- * The velocity lane's stroke from `a` to `b` (steps, velocity 0..1): every note of channel `ch`
- * starting between the two points (± `tol` steps) takes the line's value at its start. One call per
- * pointer sample draws freehand without skipping notes on a fast drag; from the press point it is
- * FL's right-drag ramp. With a selection only the selected notes change.
+ * A lane stroke from `a` to `b`: which notes of channel `ch` it changes, and the line's height at
+ * each. Those are the notes starting between the two points, plus the ones whose stem is nearest
+ * to an end of the stroke (within `tol` steps) — only the nearest, so a press between two close
+ * stems (a strummed chord) takes one of them, not both. Notes starting together share a stem and
+ * change together. One call per pointer sample draws freehand without skipping notes on a fast
+ * drag; from the press point it is FL's right-drag ramp. With a selection only the selected
+ * notes change.
  */
-export function velocityLine(notes: readonly Note[], ch: Id, sel: ReadonlySet<number>, a: { step: number; v: number }, b: { step: number; v: number }, tol: number): Note[] {
-  const lo = Math.min(a.step, b.step) - tol, hi = Math.max(a.step, b.step) + tol, span = b.step - a.step;
+/** The start (steps) of the editable note whose stem is nearest to `at`, within `tol` steps; NaN when none is. */
+export function laneStemAt(notes: readonly Note[], ch: Id, sel: ReadonlySet<number>, at: number, tol: number): number {
+  let best = NaN, bd = tol;
+  notes.forEach((n, i) => { const d = Math.abs(n.step - at); if (n.ch === ch && !n.slide && (!sel.size || sel.has(i)) && d <= bd) { bd = d; best = n.step; } });
+  return best;
+}
+
+function laneStroke(notes: readonly Note[], ch: Id, sel: ReadonlySet<number>, a: LanePt, b: LanePt, tol: number, set: (n: Note, v: number) => Note): Note[] {
+  const lo = Math.min(a.step, b.step), hi = Math.max(a.step, b.step), span = b.step - a.step;
+  const mine = (n: Note, i: number) => n.ch === ch && !n.slide && (!sel.size || sel.has(i));
+  const na = laneStemAt(notes, ch, sel, a.step, tol), nb = laneStemAt(notes, ch, sel, b.step, tol);
   return notes.map((n, i) => {
-    if (n.ch !== ch || n.step < lo || n.step > hi || (sel.size && !sel.has(i))) return n;
+    if (!mine(n, i) || !((n.step >= lo && n.step <= hi) || n.step === na || n.step === nb)) return n;
     const f = Math.abs(span) < 1e-9 ? 1 : Math.min(1, Math.max(0, (n.step - a.step) / span));
-    return { ...n, v: Math.round(Math.min(1, Math.max(0, a.v + (b.v - a.v) * f)) * 100) / 100 };
+    return set(n, Math.min(1, Math.max(0, a.v + (b.v - a.v) * f)));
   });
 }
 
+/** The velocity lane's stroke (see `laneStroke`): `v` is the velocity, 0..1. */
+export function velocityLine(notes: readonly Note[], ch: Id, sel: ReadonlySet<number>, a: LanePt, b: LanePt, tol: number): Note[] {
+  return laneStroke(notes, ch, sel, a, b, tol, (n, v) => ({ ...n, v: Math.round(v * 100) / 100 }));
+}
+
 /**
- * The pan lane's stroke, as `velocityLine` but for the notes' own pan: `v` 0..1 is the lane's
- * height (0 = hard left, 0.5 = centre, 1 = hard right). Near the middle it snaps to the centre.
+ * The pan lane's stroke, for the notes' own pan: `v` 0..1 is the lane's height (0 = hard left,
+ * 0.5 = centre, 1 = hard right). Near the middle it snaps to the centre.
  */
-export function panLine(notes: readonly Note[], ch: Id, sel: ReadonlySet<number>, a: { step: number; v: number }, b: { step: number; v: number }, tol: number): Note[] {
-  const lo = Math.min(a.step, b.step) - tol, hi = Math.max(a.step, b.step) + tol, span = b.step - a.step;
-  return notes.map((n, i) => {
-    if (n.ch !== ch || n.step < lo || n.step > hi || (sel.size && !sel.has(i))) return n;
-    const f = Math.abs(span) < 1e-9 ? 1 : Math.min(1, Math.max(0, (n.step - a.step) / span));
-    const pan = Math.round((Math.min(1, Math.max(0, a.v + (b.v - a.v) * f)) * 2 - 1) * 100) / 100;
+export function panLine(notes: readonly Note[], ch: Id, sel: ReadonlySet<number>, a: LanePt, b: LanePt, tol: number): Note[] {
+  return laneStroke(notes, ch, sel, a, b, tol, (n, v) => {
+    const pan = Math.round((v * 2 - 1) * 100) / 100;
     const { pan: _old, ...rest } = n;
     return Math.abs(pan) < 0.05 ? rest : { ...rest, pan };
   });
+}
+
+/** A note's fine pitch reaches this far either way, in cents (the engine's bound). */
+export const FINE_MAX = 1200;
+/** A note's fine pitch in cents (absent = in tune). */
+export const fineOf = (n: Note) => n.fine ?? 0;
+/** "+25 ct", "−100 ct", "in tune". */
+export const fineText = (cents: number) => (Math.abs(cents) < 0.5 ? '0 ct' : (cents > 0 ? '+' : '−') + Math.abs(Math.round(cents)) + ' ct');
+
+/**
+ * The fine pitch lane's stroke: `v` 0..1 is the lane's height (0 = −1200 ct, 0.5 = in tune,
+ * 1 = +1200 ct), rounded to `unit` cents (10, or 1 for fine work). Near the middle it snaps in tune.
+ */
+export function fineLine(notes: readonly Note[], ch: Id, sel: ReadonlySet<number>, a: LanePt, b: LanePt, tol: number, unit = 10): Note[] {
+  return laneStroke(notes, ch, sel, a, b, tol, (n, v) => {
+    const fine = Math.abs(v - 0.5) < 0.015 ? 0 : Math.round((v * 2 - 1) * FINE_MAX / unit) * unit;
+    const { fine: _old, ...rest } = n;
+    return fine === 0 ? rest : { ...rest, fine };
+  });
+}
+
+/** Where a set of notes starts and ends (steps): the span the stretch handle scales. */
+export function notesSpan(notes: readonly Note[], idx: Iterable<number>): { from: number; to: number } | null {
+  let from = Infinity, to = -Infinity;
+  for (const i of idx) { const n = notes[i]; if (!n) continue; from = Math.min(from, n.step); to = Math.max(to, n.step + n.len); }
+  return from < to ? { from, to } : null;
+}
+
+/** The shortest a stretched note gets (steps): 1/64 of a beat's 16th would vanish on screen and in the engine's f32 steps. */
+const STRETCH_MIN_LEN = 1 / 16;
+
+/**
+ * FL's stretch handle: notes `idx` scaled in time so their span ends at step `to` instead of
+ * where it ended, the start staying put — every start moves and every length changes by the same
+ * factor. A step trigger keeps its cell (it has no note-off to move), so when one ends the span
+ * the factor is the one that puts that cell's end at `to`: the handle stays under the pointer.
+ * The span never gets shorter than `minSpan` steps and never ends past the song. Returns the
+ * notes and the factor used.
+ */
+export function stretchNotes(notes: readonly Note[], idx: readonly number[], to: number, minSpan = STRETCH_MIN_LEN): { notes: Note[]; factor: number } {
+  const span = notesSpan(notes, idx);
+  if (!span) return { notes: notes.slice(), factor: 1 };
+  const want = Math.min(MAX_STEP - span.from, Math.max(minSpan, to - span.from));
+  // the note the span ends with; the part of the span that does not scale (a trigger's cell)
+  const last = idx.map(i => notes[i]).filter(Boolean).reduce((a, n) => (n.step + n.len > a.step + a.len ? n : a));
+  const fixed = last.trig ? last.len : 0, len0 = span.to - span.from - fixed;
+  if (len0 < 1e-9) return { notes: notes.slice(), factor: 1 }; // triggers on one step: nothing to scale
+  const f = Math.max(STRETCH_MIN_LEN / len0, (want - fixed) / len0);
+  if (Math.abs(f - 1) < 1e-9) return { notes: notes.slice(), factor: 1 };
+  const out = notes.slice();
+  for (const i of idx) {
+    const n = notes[i]; if (!n) continue;
+    const step = r6(span.from + (n.step - span.from) * f);
+    out[i] = { ...n, step, len: n.trig ? n.len : Math.min(MAX_STEP - step, Math.max(STRETCH_MIN_LEN, r6(n.len * f))) };
+  }
+  return { notes: out, factor: f };
 }

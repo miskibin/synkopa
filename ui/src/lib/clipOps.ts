@@ -1,8 +1,12 @@
 // Pure builders for playlist edits. They return new clips / ops; nothing here touches the store.
 import { STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, VOL_UNITY, WARP_MAX, WARP_SPACING, type Clip, type Id, type Op, type Project, type Track } from '../api/types';
 import { clamp } from './format';
+import { threshold } from './slicer';
 
 export const TOTAL = TOTAL_BEATS;
+export const DEFAULT_TRACK_HEIGHT = 56;
+/** The shortest a trim or a stretch leaves a clip, in beats (a 128th note). */
+export const MIN_CLIP_LEN = 1 / 32;
 
 /** A new playlist clip of `kind` with the house defaults; audio callers spread `sharedSound` over it. */
 export function newClip(id: Id, track: number, start: number, len: number, kind: Clip['kind'], ref: Id): Clip {
@@ -131,18 +135,65 @@ export function warpScaleBounds(c: Clip, dur: number): [number, number] | null {
 /** The stretched-second bounds a drag may move marker `i` into: its neighbours' spacing and
  *  the ratio limits of both adjacent segments (including the implicit ends), so the map the
  *  drag submits is always one the engine accepts. */
-export function warpDragBounds(c: Clip, i: number, dur: number): [number, number] {
+export function warpDragBounds(c: Clip, i: number, dur: number, minSlope = STRETCH_MIN, maxSlope = STRETCH_MAX): [number, number] {
   const ws = c.warp ?? [], s = c.stretch ?? 1;
   const at = ws[i]?.at ?? 0, to0 = ws[i]?.to ?? 0;
   const left: [number, number] = i > 0 ? [ws[i - 1].at, ws[i - 1].to] : [0, 0];
   const right: [number, number] = i + 1 < ws.length ? [ws[i + 1].at, ws[i + 1].to] : [dur, dur * s];
-  let lo = left[1] + STRETCH_MIN * (at - left[0]);
-  let hi = left[1] + STRETCH_MAX * (at - left[0]);
-  lo = Math.max(lo, right[1] - STRETCH_MAX * (right[0] - at));
-  hi = Math.min(hi, right[1] - STRETCH_MIN * (right[0] - at));
+  let lo = left[1] + minSlope * (at - left[0]);
+  let hi = left[1] + maxSlope * (at - left[0]);
+  lo = Math.max(lo, right[1] - maxSlope * (right[0] - at));
+  hi = Math.min(hi, right[1] - minSlope * (right[0] - at));
   lo = Math.max(lo, WARP_SPACING, (i > 0 ? ws[i - 1].to : 0) + WARP_SPACING);
   hi = Math.min(hi, right[1] - WARP_SPACING);
   return [Math.min(lo, to0), Math.max(hi, to0)];
+}
+
+/** Snap in song beats. A trimmed clip's stretched-audio origin may lie off the grid. */
+export function snapWarpTime(c: Clip, to: number, spb: number, snap: (beat: number) => number): number {
+  const origin = c.start - c.offset;
+  return (snap(origin + to / spb) - origin) * spb;
+}
+
+export function quantizeWarp(c: Clip, pairs: Float32Array, dur: number, bpm: number, unit: number) {
+  const spb = 60 / bpm, start = c.offset * spb, end = (c.offset + c.len) * spb;
+  const playable = (to: number) => to >= start && to < end;
+  const stretch = c.stretch ?? 1;
+  const existing = !!c.warp?.length;
+  // Measure salience inside the trim: a loud event elsewhere in the source must
+  // not hide a quiet phrase. Ignore weak fluctuations within sustained notes.
+  const onsets: { at: number; strength: number }[] = [];
+  let peak = 0;
+  if (!existing) for (let i = 0; i + 1 < pairs.length; i += 2) {
+    const at = pairs[i] * dur, strength = pairs[i + 1];
+    if (!playable(at * stretch)) continue;
+    onsets.push({ at, strength });
+    peak = Math.max(peak, strength);
+  }
+  const cutoff = peak * threshold(0.5);
+  const pins = existing ? c : markersAtTransients(c, onsets.filter(o => o.strength > cutoff).map(o => o.at), dur);
+  const warp = [...(pins?.warp ?? [])];
+  const result = { ...c, warp };
+  const closest = new Map<number, { index: number; distance: number }>();
+  const grid = (beat: number) => Math.round(beat / unit) * unit;
+  warp.forEach(({ to }, index) => {
+    if (!playable(to)) return;
+    const target = snapWarpTime(c, to, spb, grid);
+    if (!playable(target)) return;
+    const distance = Math.abs(target - to);
+    if (distance < (closest.get(target)?.distance ?? Infinity)) closest.set(target, { index, distance });
+  });
+  let moved = 0;
+  for (const [target, { index, distance }] of [...closest].sort((a, b) => a[1].distance - b[1].distance)) {
+    // Automatic detection can also find consonants and string noise. Avoid abrupt
+    // changes of speed around those guesses. Hand-picked pins use the full range.
+    const [lo, hi] = existing ? warpDragBounds(result, index, dur) : warpDragBounds(result, index, dur,
+      Math.max(STRETCH_MIN, stretch * 0.75), Math.min(STRETCH_MAX, stretch / 0.75));
+    if (distance < 1e-9 || target < lo || target > hi) continue;
+    warp[index] = { ...warp[index], to: target };
+    moved++;
+  }
+  return { clip: result, moved, changed: moved > 0 || (!existing && warp.length > 0) };
 }
 
 /** Span to shift a duplicate by: the selection length rounded up to the snap unit. */
@@ -232,8 +283,39 @@ export function resizeClips(clips: Clip[], edge: 'l' | 'r', delta: number, minL:
   return clips.map(o => resizeClip(o, edge, (edge === 'r' ? o.start + o.len : o.start) + delta, minL, srcLenOf(o)));
 }
 
+/**
+ * The offsets the Slip tool may give clip `c` (beats into what it shows, `srcLen` beats long:
+ * the audio as the clip plays it, the comp, the pattern): from the start of that content to
+ * where the clip's end meets its end, so a slip never uncovers silence. Null for a clip with
+ * no bounded content to slide (automation). A clip that already reaches past its content
+ * keeps the offset it has as a bound (the range may then be one point: nothing to slip).
+ */
+export function slipRange(c: Clip, srcLen: number): [number, number] | null {
+  if (c.kind !== 'audio' && c.kind !== 'comp' && c.kind !== 'pat') return null;
+  if (!Number.isFinite(srcLen)) return null;
+  return [Math.min(0, c.offset), Math.max(srcLen - c.len, c.offset)];
+}
+
+/**
+ * Slip: the clip's content moved `d` beats along the timeline (positive = later) inside its
+ * fixed bounds. Start and length stay, the offset takes the move, held within `slipRange`.
+ * Warp pins and pitch edits are placed on the source, so they travel with the content; the
+ * fades belong to the clip's edges and stay.
+ */
+export function slipClip(o: Clip, d: number, srcLen: number): Clip {
+  const r = slipRange(o, srcLen);
+  if (!r) return o;
+  const offset = clamp(o.offset - d, r[0], r[1]);
+  return offset === o.offset ? o : { ...o, offset };
+}
+
+/** Slip several clips together by the same `d`, each within its own content. */
+export function slipClips(clips: Clip[], d: number, srcLenOf: (c: Clip) => number): Clip[] {
+  return clips.map(o => slipClip(o, d, srcLenOf(o)));
+}
+
 export function newTrack(id: number, n: number): Track {
-  return { id, name: 'Track ' + (n + 1), color: '#8b93a1', muted: false, solo: false, arm: false, vol: VOL_UNITY, h: 56, insert: 0 };
+  return { id, name: 'Track ' + (n + 1), color: '#8b93a1', muted: false, solo: false, arm: false, vol: VOL_UNITY, h: DEFAULT_TRACK_HEIGHT, insert: 0 };
 }
 
 /**
@@ -277,6 +359,27 @@ export function muteOps(cs: Clip[], val: boolean): Op[] {
 export const FIT_BEATS = [1, 2, 4, 8, 16, 32] as const;
 
 /**
+ * The whole length nearest to `beats` (the Quick fix "Fit to …"): a quarter or half beat, 1 or 2 beats, or a
+ * whole number of bars (4 beats each). Never longer than `maxBeats` (the room left before the song's end, or the
+ * longest length there is), whichever kind it is; with less room than a quarter beat, a quarter beat all the same
+ * (the caller's fit then says why it cannot be done). Nearest by ratio, so the stretch it takes is the smallest;
+ * a tie goes to the longer one (slower reads better than rushed).
+ */
+export function nearestFit(beats: number, maxBeats = 128): number {
+  if (!(beats > 0)) return Math.min(4, Math.max(0.25, maxBeats));
+  let best = 0.25, cost = Infinity;
+  const tryIt = (c: number) => {
+    if (c > maxBeats + 1e-9) return;
+    const k = Math.abs(Math.log(c / beats));
+    if (k < cost - 1e-9 || (Math.abs(k - cost) <= 1e-9 && c > best)) { best = c; cost = k; }
+  };
+  for (const c of [0.25, 0.5, 1, 2]) tryIt(c);
+  const bars = beats / 4;
+  for (const n of [Math.floor(bars), Math.ceil(bars), Math.floor(maxBeats / 4)]) if (n >= 1) tryIt(n * 4);
+  return best;
+}
+
+/**
  * The audio clip stretched so the part of its audio it plays lasts `beats` (FL's TIME → Beat/Bar #):
  * the stretch scales by `beats / len`, the offset with it (so the same audio plays), the start stays.
  * `dur` is the source's length in seconds (its marker map is in source seconds). Null when that
@@ -296,10 +399,10 @@ export function fitClip(c: Clip, beats: number, dur: number): Clip | null {
 
 /**
  * What every audio clip of one source shares, as FL's audio clips share their channel: volume,
- * pan, pitch, normalize, reverse and the mixer insert. Editing one clip's sound edits them all; the region, the
+ * pan, pitch, normalize, reverse, polarity, the stereo swap and the mixer insert. Editing one clip's sound edits them all; the region, the
  * fades, the stretch and pitch-editor notes stay the clip's own ("Make unique" splits a clip off).
  */
-export const SHARED_SOUND = ['gain', 'pan', 'pitch', 'norm', 'rev', 'insert', 'root'] as const;
+export const SHARED_SOUND = ['gain', 'pan', 'pitch', 'norm', 'rev', 'polarity', 'swapStereo', 'insert', 'root'] as const;
 type SoundKey = typeof SHARED_SOUND[number];
 
 /** The shared sound of `ref`'s audio clips (from the first one), for a new clip of it; empty when it has none yet. */

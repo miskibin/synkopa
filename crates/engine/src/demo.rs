@@ -31,6 +31,7 @@ fn base(names: &[&str], ins_names: &[&str]) -> Project {
             fx: vec![],
             sends: vec![],
             master: true,
+            eq: Default::default(),
         }],
         patterns: vec![],
         sources: vec![],
@@ -59,6 +60,7 @@ fn base(names: &[&str], ins_names: &[&str]) -> Project {
             fx: vec![],
             sends: vec![],
             master: true,
+            eq: Default::default(),
         });
     }
     for (i, name) in names.iter().enumerate() {
@@ -238,6 +240,8 @@ pub fn sketch_project() -> Project {
         insert: None,
         root: crate::model::CLIP_ROOT,
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
     };
     p.clips = vec![clip(1, 0, 0.0, 16.0, 1), clip(2, 0, 16.0, 16.0, 1), clip(3, 1, 8.0, 24.0, 2), clip(4, 2, 0.0, 32.0, 3)];
     // Vocal chain: EQ (custom) → comp → reverb, drum bus comp.

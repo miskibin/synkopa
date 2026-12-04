@@ -3,6 +3,7 @@ import type { Channel, Note } from '../api/types';
 import {
   applyProps, fitRange, fmtLen, fmtStart, followPage, invertSelection, legato, MAX_STEP, notesOfKey, nudgeNotes, nudgeVelocity, pasteStart,
   parseKey, parseLen, parseStart, panLine, quantizeStarts, readProps, velocityLine, wheelNotches,
+  fineLine, fineText, laneStemAt, notesSpan, stretchNotes,
 } from './rollEdit';
 
 const CH = { id: 1, root: 60 } as Channel;
@@ -199,6 +200,87 @@ describe('velocity lane strokes', () => {
     const mixed: Note[] = [...hats.slice(0, 3), { ch: 2, step: 1, len: 1, p: 60 }];
     const out = velocityLine(mixed, 1, new Set([0, 2]), { step: 0, v: 0.4 }, { step: 2, v: 0.4 }, 0.25);
     expect(out.map(n => n.v)).toEqual([0.4, undefined, 0.4, undefined]);
+  });
+});
+
+describe('a lane press between close stems (a strummed chord)', () => {
+  // three notes half a step apart, as the Strum tool leaves a chord
+  const chord: Note[] = [{ ch: 1, step: 4, len: 4, p: 60 }, { ch: 1, step: 4.5, len: 3.5, p: 64 }, { ch: 1, step: 5, len: 3, p: 67 }];
+  const none = new Set<number>();
+  it('takes only the nearest stem, not every stem within reach', () => {
+    // 0.2 steps right of the first stem, with a reach that covers the second too
+    const out = velocityLine(chord, 1, none, { step: 4.2, v: 0.3 }, { step: 4.2, v: 0.3 }, 0.4);
+    expect(out.map(n => n.v)).toEqual([0.3, undefined, undefined]);
+    expect(laneStemAt(chord, 1, none, 4.3, 0.4)).toBe(4.5);
+    expect(laneStemAt(chord, 1, none, 7, 0.4)).toBeNaN();
+  });
+  it('a held stem changes alone however far the pointer wobbles (tol 0 on its own step)', () => {
+    const out = velocityLine(chord, 1, none, { step: 4.5, v: 0.6 }, { step: 4.5, v: 0.6 }, 0);
+    expect(out.map(n => n.v)).toEqual([undefined, 0.6, undefined]);
+  });
+  it('notes that start together share a stem and change together; a selection narrows it', () => {
+    const stack: Note[] = [{ ch: 1, step: 2, len: 1, p: 60 }, { ch: 1, step: 2, len: 1, p: 64 }];
+    expect(velocityLine(stack, 1, none, { step: 2, v: 0.5 }, { step: 2, v: 0.5 }, 0.1).map(n => n.v)).toEqual([0.5, 0.5]);
+    expect(velocityLine(stack, 1, new Set([1]), { step: 2, v: 0.5 }, { step: 2, v: 0.5 }, 0.1).map(n => n.v)).toEqual([undefined, 0.5]);
+  });
+  it('a sweep still takes every stem it passes', () => {
+    const out = velocityLine(chord, 1, none, { step: 3.9, v: 0.2 }, { step: 5.1, v: 0.2 }, 0.05);
+    expect(out.map(n => n.v)).toEqual([0.2, 0.2, 0.2]);
+  });
+  it('never touches a slide note', () => {
+    const out = velocityLine([{ ch: 1, step: 0, len: 1, slide: true }], 1, none, { step: 0, v: 0.2 }, { step: 0, v: 0.2 }, 0.1);
+    expect(out[0].v).toBeUndefined();
+  });
+});
+
+describe('fineLine', () => {
+  const ns: Note[] = [0, 2, 4].map(step => ({ ch: 1, step, len: 1 }));
+  it('maps the lane height to cents either way, in 10-cent steps (1 with a finer unit)', () => {
+    const up = fineLine(ns, 1, new Set(), { step: 0, v: 1 }, { step: 4, v: 0 }, 0.1);
+    expect(up.map(n => n.fine)).toEqual([1200, undefined, -1200]);
+    expect(fineLine(ns, 1, new Set(), { step: 0, v: 0.5131 }, { step: 0, v: 0.5131 }, 0.1)[0].fine).toBeUndefined(); // the middle snaps in tune
+    expect(fineLine(ns, 1, new Set(), { step: 0, v: 0.5531 }, { step: 0, v: 0.5531 }, 0.1)[0].fine).toBe(130);
+    expect(fineLine(ns, 1, new Set(), { step: 0, v: 0.5531 }, { step: 0, v: 0.5531 }, 0.1, 1)[0].fine).toBe(127);
+  });
+  it('back in tune drops the field', () => {
+    const sharp = fineLine(ns, 1, new Set(), { step: 0, v: 1 }, { step: 0, v: 1 }, 0.1);
+    expect('fine' in fineLine(sharp, 1, new Set(), { step: 0, v: 0.5 }, { step: 0, v: 0.5 }, 0.1)[0]).toBe(false);
+  });
+  it('names values', () => {
+    expect([fineText(0), fineText(25), fineText(-100)]).toEqual(['0 ct', '+25 ct', '−100 ct']);
+  });
+});
+
+describe('stretchNotes (the stretch handle)', () => {
+  const ns: Note[] = [{ ch: 1, step: 4, len: 2, p: 60 }, { ch: 1, step: 6, len: 2, p: 62 }, { ch: 1, step: 8, len: 4, p: 64 }, { ch: 1, step: 0, len: 1, p: 50 }];
+  const idx = [0, 1, 2];
+  it('measures the selection', () => {
+    expect(notesSpan(ns, idx)).toEqual({ from: 4, to: 12 });
+    expect(notesSpan(ns, [])).toBeNull();
+  });
+  it('scales starts and lengths around the first start; other notes stay', () => {
+    const { notes, factor } = stretchNotes(ns, idx, 20);
+    expect(factor).toBe(2);
+    expect(notes.map(n => [n.step, n.len])).toEqual([[4, 4], [8, 4], [12, 8], [0, 1]]);
+    const half = stretchNotes(ns, idx, 8).notes;
+    expect(half.map(n => [n.step, n.len])).toEqual([[4, 1], [5, 1], [6, 2], [0, 1]]);
+  });
+  it('never collapses and never passes the end of the song', () => {
+    const tiny = stretchNotes(ns, idx, 0, 1);
+    expect(tiny.factor).toBe(1 / 8);
+    expect(notesSpan(tiny.notes, idx)).toEqual({ from: 4, to: 5 });
+    const far = stretchNotes(ns, idx, MAX_STEP * 2);
+    expect(notesSpan(far.notes, idx)!.to).toBeLessThanOrEqual(MAX_STEP + 1e-6);
+  });
+  it('a step trigger moves but keeps its cell', () => {
+    const steps: Note[] = [{ ch: 1, step: 0, len: 1, trig: true }, { ch: 1, step: 4, len: 1, trig: true }];
+    // the last cell's end lands where the handle was dragged to
+    expect(stretchNotes(steps, [0, 1], 10).notes.map(n => [n.step, n.len])).toEqual([[0, 1], [9, 1]]);
+    const stack: Note[] = [{ ch: 1, step: 2, len: 1, trig: true, p: 60 }, { ch: 1, step: 2, len: 1, trig: true, p: 64 }];
+    expect(stretchNotes(stack, [0, 1], 9)).toEqual({ notes: stack, factor: 1 });
+  });
+  it('the same end is no change', () => {
+    expect(stretchNotes(ns, idx, 12)).toEqual({ notes: ns, factor: 1 });
   });
 });
 

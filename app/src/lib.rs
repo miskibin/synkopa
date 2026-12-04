@@ -13,6 +13,7 @@ mod chords_actions_tests;
 mod cli_shim;
 mod drafts;
 mod fx_chains;
+mod global_maps;
 mod headless;
 mod keys;
 mod library;
@@ -23,8 +24,10 @@ mod midi_actions;
 mod mix_assist;
 mod models;
 mod net;
+mod open_guard;
 mod pitch_actions;
 mod plugin_folders;
+mod plugin_header;
 #[cfg(target_os = "linux")]
 mod plugin_loop;
 pub mod plugin_probe;
@@ -56,7 +59,7 @@ use tauri_plugin_dialog::DialogExt;
 use wave_audio_io::{AudioConfig, AudioIo, AudioStatus, LatencyReport};
 use wave_engine::midi::MidiMsg;
 use wave_engine::{Engine, Op, Project, StateDto};
-use wave_midi_in::{MidiDevice, MidiInput, MidiStatus};
+use wave_midi_in::{MidiDevice, MidiInput, MidiStatus, VelocityCurve};
 
 pub use cli_shim::CliStatus;
 
@@ -67,6 +70,8 @@ pub struct App {
     pub plugins: Arc<plugins::Plugins>,
     pub settings: Mutex<settings::Settings>,
     pub status: Mutex<AudioStatus>,
+    /// Serializes Settings → Audio changes (opening a device can take seconds).
+    pub audio_apply: Mutex<()>,
     pub cli: Mutex<CliStatus>,
     /// Set while an offline bounce is running; flipped by `export_cancel`.
     pub export_cancel: AtomicBool,
@@ -83,6 +88,8 @@ pub struct App {
     pub handle: std::sync::OnceLock<AppHandle>,
     /// Crash-recovery copy of a project that was never saved.
     pub recovery: recovery::Recovery,
+    /// The project being opened, kept on disk until Synkopa survives it (a crash loop guard).
+    pub open_guard: Arc<open_guard::OpenGuard>,
     drafts: drafts::Drafts,
     templates: templates::Templates,
     /// The library's loop / one-shot / tempo / key analysis, in the background.
@@ -317,10 +324,14 @@ async fn source_onsets(app: St<'_>, id: u64) -> R<Response> {
     Ok(Response::new(b))
 }
 
-/// The sampler's waveform: [min,max] pairs in `bins` columns, from the samples.
+/// Waveform detail finer than the 100/s overview: one tile of [min,max] pairs (`Audio::wave_tile`).
 #[tauri::command]
-async fn source_wave(app: St<'_>, id: u64, norm: Option<bool>, rev: Option<bool>, bins: usize) -> R<Response> {
-    let p = app.engine.source_wave(id, norm.unwrap_or(false), rev.unwrap_or(false), bins).ok_or("no such source")?;
+async fn source_wave_tile(app: St<'_>, id: u64, norm: bool, rev: bool, level: u32, tile: usize) -> R<Response> {
+    let e = app.engine.clone();
+    let p = tauri::async_runtime::spawn_blocking(move || e.source_wave_tile(id, norm, rev, level, tile))
+        .await
+        .map_err(es)?
+        .ok_or("no such source")?;
     let mut b = Vec::with_capacity(p.len() * 4);
     for x in p {
         b.extend_from_slice(&x.to_le_bytes());
@@ -604,6 +615,12 @@ async fn relink_search(app: St<'_>, args: Value) -> R<Value> {
 }
 
 #[tauri::command]
+async fn clip_sample(app: St<'_>, clip_id: u64) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::clip_sample(&*a, clip_id)).await.map_err(es)?
+}
+
+#[tauri::command]
 async fn make_unique(app: St<'_>, clip_ids: Vec<u64>) -> R<Value> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || actions::make_unique(&*a, &clip_ids)).await.map_err(es)?
@@ -832,15 +849,21 @@ async fn audio_get_config(app: St<'_>) -> R<AudioStatus> {
 async fn audio_set_config(app: St<'_>, mut config: AudioConfig) -> R<AudioStatus> {
     let a = app.inner().clone();
     let st = tauri::async_runtime::spawn_blocking(move || {
-        let mut s = a.settings.lock();
+        // one device change at a time, saved in the order applied; the settings lock is not
+        // held while the device opens (seconds on WASAPI during an unplug): everything else
+        // that reads the settings must not wait for it
+        let _one = a.audio_apply.lock();
         // a config sent without `recOffsetMs` keeps the calibration (a device change does
         // not lose it); changing only the offset does not restart the streams
         if config.rec_offset_ms.is_none() {
-            config.rec_offset_ms = s.audio.rec_offset_ms;
+            config.rec_offset_ms = a.settings.lock().audio.rec_offset_ms;
         }
         let st = a.audio.start(config.clone());
-        s.audio = config;
-        s.save();
+        {
+            let mut s = a.settings.lock();
+            s.audio = config;
+            s.save();
+        }
         *a.status.lock() = st.clone();
         st
     })
@@ -904,9 +927,22 @@ async fn midi_status(app: St<'_>) -> R<MidiStatus> {
 /// Plays every key at one velocity (`None` = the keyboard's own); saved and restored at startup.
 #[tauri::command]
 async fn midi_set_velocity(app: St<'_>, fixed: Option<u8>) -> R<MidiStatus> {
-    let st = app.midi.set_fixed_velocity(fixed);
+    // the settings lock is held across the live change and the save: two overlapping calls
+    // apply and persist in the same order, so the saved value is the one that plays
     let mut s = app.settings.lock();
+    let st = app.midi.set_fixed_velocity(fixed);
     s.midi_fixed_velocity = st.fixed_velocity;
+    s.save();
+    Ok(st)
+}
+
+/// Shapes the keyboard's own velocity (touch curve and output range); saved and restored at startup.
+#[tauri::command]
+async fn midi_set_velocity_curve(app: St<'_>, curve: VelocityCurve) -> R<MidiStatus> {
+    // held across the live change and the save, as in `midi_set_velocity`
+    let mut s = app.settings.lock();
+    let st = app.midi.set_velocity_curve(curve);
+    s.midi_velocity_curve = st.velocity_curve;
     s.save();
     Ok(st)
 }
@@ -924,6 +960,17 @@ async fn midi_set_target(app: St<'_>, channel: Option<u64>) -> R<MidiStatus> {
 /// takeover then starts exactly where the parameter sits (FL's pickup, without jumping
 /// the value). `since_revision` is the revision that value was read at: the anchor is
 /// dropped once a project was opened or created after it.
+/// The MIDI learn banner is up: controller moves are sent to the webview (`midi-cc`) only
+/// while it is, so an unarmed app does no per-message UI work.
+static CC_LEARN_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Arms or cancels the MIDI learn's controller listening (the UI's learn banner).
+#[tauri::command]
+async fn midi_learn_listen(on: bool) -> R<()> {
+    CC_LEARN_ARMED.store(on, std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+}
+
 #[tauri::command]
 async fn midi_arm_cc(app: St<'_>, cc: u8, anchor: f32, since_revision: Option<u64>) -> R<()> {
     app.engine.cc_learn_arm(cc, anchor, since_revision);
@@ -1047,13 +1094,29 @@ async fn project_new(app: St<'_>, demo: Option<bool>) -> R<StateDto> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         a.drafts.switch(&a.engine, None, || {
-            a.engine.new_project(if demo.unwrap_or(false) { Project::demo() } else { Project::empty() }).map_err(es)
+            opening_hold(&a, false, || {
+                a.engine.new_project(if demo.unwrap_or(false) { Project::demo() } else { Project::empty() }).map_err(es)
+            })
         })
     })
     .await
     .map_err(es)??;
     app.recovery.clear();
     Ok(app.engine.state())
+}
+
+/// Replace the open project (`open`) with or without its plugins: the hold changes as the old
+/// project goes, so its plugins never see it; a failed open leaves the project still open with
+/// the hold it had; a project opened without plugins then holds only its own plugins.
+fn opening_hold<T>(a: &App, without_plugins: bool, open: impl FnOnce() -> R<T>) -> R<T> {
+    let before = a.plugins.begin_open(without_plugins);
+    let res = open();
+    match &res {
+        Err(_) => a.plugins.restore_hold(before),
+        Ok(_) if without_plugins => a.plugins.hold_project(&a.engine.project()),
+        Ok(_) => {}
+    }
+    res
 }
 
 /// `project_open`'s reply: the opened project's whole state (the UI replaces its own with it)
@@ -1069,14 +1132,16 @@ async fn project_open(
     path: Option<String>,
     if_revision: Option<u64>,
     draft_id: Option<String>,
+    without_plugins: Option<bool>,
 ) -> R<Value> {
     let revision = if_revision.unwrap_or_else(|| app.engine.revision());
     if let Some(id) = draft_id {
         let a = app.inner().clone();
-        let warnings =
-            tauri::async_runtime::spawn_blocking(move || a.drafts.switch(&a.engine, Some(&id), || a.drafts.open(&a.engine, &id, revision)))
-                .await
-                .map_err(es)??;
+        let warnings = tauri::async_runtime::spawn_blocking(move || {
+            a.drafts.switch(&a.engine, Some(&id), || opening_hold(&a, false, || a.drafts.open(&a.engine, &id, revision)))
+        })
+        .await
+        .map_err(es)??;
         let Some(warnings) = warnings else { return Ok(json!({ "cancelled": true })) };
         app.recovery.clear();
         return Ok(open_reply(app.engine.state(), warnings));
@@ -1090,15 +1155,31 @@ async fn project_open(
     let Some(path) = path else { return Ok(json!({ "cancelled": true })) };
     let a = app.inner().clone();
     let p2 = path.clone();
+    let held = without_plugins.unwrap_or(false);
+    let shown = path.display().to_string();
     let warnings = tauri::async_runtime::spawn_blocking(move || {
-        a.drafts.switch(&a.engine, None, || a.engine.open_at_revision(&p2, Some(revision)).map_err(es))
+        a.drafts.switch(&a.engine, None, || {
+            opening_hold(&a, held, || {
+                let guard = a.open_guard.opening(&shown);
+                let res = a.engine.open_at_revision(&p2, Some(revision)).map_err(es);
+                a.open_guard.opened(guard, res.is_ok());
+                res
+            })
+        })
     })
     .await
     .map_err(es)??;
     let Some(warnings) = warnings else { return Ok(json!({ "cancelled": true })) };
+    if app.open_guard.is_crashed(&path.display().to_string()) {
+        app.open_guard.clear_crashed();
+    }
     app.recovery.clear();
     let mut s = app.settings.lock();
     s.remember(&path.display().to_string());
+    if held {
+        // still the project that crashed: not reopened at the next start before it is saved
+        s.last_project = None;
+    }
     s.save();
     Ok(open_reply(app.engine.state(), warnings))
 }
@@ -1219,7 +1300,7 @@ async fn template_open(app: St<'_>, name: String, if_revision: Option<u64>) -> R
     tauri::async_runtime::spawn_blocking(move || {
         a.drafts.switch(&a.engine, None, || {
             let revision = if_revision.unwrap_or_else(|| a.engine.revision());
-            a.templates.open(&a.engine, &name, revision).map(|_| ())
+            opening_hold(&a, false, || a.templates.open(&a.engine, &name, revision).map(|_| ()))
         })
     })
     .await
@@ -1238,10 +1319,12 @@ async fn recovery_list(app: St<'_>) -> R<Vec<recovery::Orphan>> {
 #[tauri::command]
 async fn recovery_restore(app: St<'_>, id: String) -> R<Value> {
     let a = app.inner().clone();
-    let warnings = tauri::async_runtime::spawn_blocking(move || a.drafts.switch(&a.engine, None, || a.recovery.restore(&a.engine, &id)))
-        .await
-        .map_err(es)??
-        .unwrap_or_default();
+    let warnings = tauri::async_runtime::spawn_blocking(move || {
+        a.drafts.switch(&a.engine, None, || opening_hold(&a, false, || a.recovery.restore(&a.engine, &id)))
+    })
+    .await
+    .map_err(es)??
+    .unwrap_or_default();
     Ok(open_reply(app.engine.state(), warnings))
 }
 
@@ -1286,6 +1369,7 @@ async fn export_audio(
     wav_bits: Option<u32>,
     dither: Option<bool>,
     wrap_tail: Option<bool>,
+    auto_tail: Option<bool>,
 ) -> R<Value> {
     let fmt = actions::ExportFormat::parse(format.as_deref(), mp3_kbps, wav_bits, dither.unwrap_or(false))?;
     let wrap = wrap_tail.unwrap_or(false);
@@ -1294,12 +1378,16 @@ async fn export_audio(
     if !(sample_rate == 44_100 || sample_rate == 48_000) {
         return Err("sample rate must be 44100 or 48000".into());
     }
+    let auto_tail = auto_tail.unwrap_or(false);
+    if auto_tail && wrap {
+        return Err("an automatic tail and a wrapped one exclude each other".into());
+    }
     if !(tail == 0.0 || tail == 2.0 || tail == 8.0) {
         return Err("tail must be 0, 2 or 8 seconds".into());
     }
     let st = app.engine.state();
     let (from, to) = export_span(&st.project, use_loop, wrap, pattern)?;
-    let bounce = actions::Bounce { from, to, tail, rate: sample_rate, wrap, pattern };
+    let bounce = actions::Bounce { from, to, tail, rate: sample_rate, wrap, auto_tail, pattern };
     let suggested = st
         .path
         .as_deref()
@@ -1361,6 +1449,7 @@ async fn export_stems(
     wav_bits: Option<u32>,
     dither: Option<bool>,
     wrap_tail: Option<bool>,
+    auto_tail: Option<bool>,
 ) -> R<Value> {
     let fmt = actions::ExportFormat::parse(format.as_deref(), mp3_kbps, wav_bits, dither.unwrap_or(false))?;
     let wrap = wrap_tail.unwrap_or(false);
@@ -1368,12 +1457,16 @@ async fn export_stems(
     if !(sample_rate == 44_100 || sample_rate == 48_000) {
         return Err("sample rate must be 44100 or 48000".into());
     }
+    let auto_tail = auto_tail.unwrap_or(false);
+    if auto_tail && wrap {
+        return Err("an automatic tail and a wrapped one exclude each other".into());
+    }
     if !(tail == 0.0 || tail == 2.0 || tail == 8.0) {
         return Err("tail must be 0, 2 or 8 seconds".into());
     }
     let project = app.engine.project();
     let (from, to) = export_span(&project, use_loop, wrap, pattern)?;
-    let bounce = actions::Bounce { from, to, tail, rate: sample_rate, wrap, pattern };
+    let bounce = actions::Bounce { from, to, tail, rate: sample_rate, wrap, auto_tail, pattern };
     let Some(dir) = handle.dialog().file().blocking_pick_folder().and_then(|p| p.into_path().ok()) else {
         return Ok(json!({ "cancelled": true }));
     };
@@ -1458,9 +1551,11 @@ async fn plugin_editor(
 
 /// Whether the typing keyboard is on (the UI's Ctrl+T): its piano keys then play from a focused
 /// plugin window too (`plugin-key`), unless that window sends its keys to the plugin.
+/// `scale`: the song scale layout, whose middle letter row plays too.
 #[tauri::command]
-fn plugin_typing_keys(on: bool) {
+fn plugin_typing_keys(on: bool, scale: Option<bool>) {
     wave_plugin_windows::set_typing_keyboard(on);
+    wave_plugin_windows::set_scale_layout(scale.unwrap_or(false));
 }
 
 /// "Load anyway": the effect or plugin channel `fx_id` loads although Synkopa's safety check
@@ -1475,8 +1570,44 @@ async fn plugin_editor_open(app: St<'_>, fx_id: u64) -> R<bool> {
     app.plugins.editor_open(fx_id)
 }
 
+/// What the strip in the header of the plugin window of `fx_id` shows (`null`: none): the UI
+/// pushes it whenever the channel or effect changes. Answers `plugin-chan`.
+#[tauri::command]
+async fn plugin_header_state(handle: AppHandle, fx_id: u64, state: Option<plugin_header::StripDto>) -> R<()> {
+    plugin_header::set_state(&handle, fx_id, state)
+}
+
+/// The plugin window of `fx_id` in the main window's logical client coordinates (`rect`), and
+/// that area's logical size (`view`); `null` when it is not open.
+#[tauri::command]
+async fn plugin_editor_rect(handle: AppHandle, fx_id: u64) -> R<Option<Value>> {
+    plugin_header::editor_rect(&handle, fx_id)
+}
+
+/// Hide the plugin window of `fx_id` (it stays open) or show it again, first moved to (`x`, `y`)
+/// (the main window's logical client coordinates): the header's gear flips between it and
+/// Synkopa's settings window. Whether the window is open.
+#[tauri::command]
+async fn plugin_editor_show(handle: AppHandle, fx_id: u64, visible: bool, x: Option<f64>, y: Option<f64>) -> R<bool> {
+    plugin_header::editor_show(&handle, fx_id, visible, x.zip(y))
+}
+
 /// The plugins that were loaded when the last session ended without exiting: the UI asks
 /// once at start, and offers to keep them out of future scans.
+/// The project Synkopa closed on while opening it last time (it was not reopened at start), if
+/// the user has not answered yet: the UI offers it back without its plugins.
+#[tauri::command]
+async fn opening_crash(app: St<'_>) -> R<Option<String>> {
+    Ok(app.open_guard.crashed())
+}
+
+/// The offer is answered or dismissed: not asked again this session.
+#[tauri::command]
+async fn opening_crash_dismiss(app: St<'_>) -> R<()> {
+    app.open_guard.clear_crashed();
+    Ok(())
+}
+
 #[tauri::command]
 async fn plugin_crash_suspects(app: St<'_>) -> R<Vec<plugins::CrashSuspect>> {
     Ok(app.plugins.crash_suspects())
@@ -1559,6 +1690,46 @@ async fn set_program_volume(app: St<'_>, vol: f32, save: bool) -> R<f32> {
     Ok(vol)
 }
 
+/// Read or change the app-wide sound used by the metronome and count-in.
+#[tauri::command]
+async fn metronome_sound(app: St<'_>, sound: Option<wave_engine::synth::MetronomeSound>) -> R<wave_engine::synth::MetronomeSound> {
+    let mut settings = app.settings.lock();
+    if let Some(sound) = sound {
+        app.engine.set_metronome_sound(sound);
+        settings.metronome_sound = sound;
+        settings.save();
+    }
+    Ok(settings.metronome_sound)
+}
+
+/// The app-level global MIDI links (the mappings manager's Global list): CC bindings
+/// that survive opening another project. They live beside `settings.json`, not in the
+/// song.
+#[tauri::command]
+async fn global_midi_maps(app: St<'_>) -> R<Vec<wave_engine::model::MidiMap>> {
+    Ok(app.engine.global_cc_maps())
+}
+
+/// Replaces the app-level global MIDI links and persists them. The engine normalizes
+/// like `Project::migrate` and refuses the whole batch when a target cannot be global
+/// (only the master insert and the selected channel survive a project switch).
+#[tauri::command]
+async fn set_global_midi_maps(app: St<'_>, maps: Vec<wave_engine::model::MidiMap>) -> R<Vec<wave_engine::model::MidiMap>> {
+    let normalized = app.engine.set_global_cc_maps(maps)?;
+    let mut g = global_maps::GlobalMaps::load();
+    g.set(normalized.clone())?;
+    Ok(normalized)
+}
+
+/// The Channel Rack channel the UI selects: what the global links' selected-channel
+/// targets address right now. UI state, not project state — a change re-resolves those
+/// bindings on the audio thread.
+#[tauri::command]
+async fn set_selected_channel(app: St<'_>, id: Option<wave_engine::Id>) -> R<()> {
+    app.engine.set_selected_channel(id);
+    Ok(())
+}
+
 #[tauri::command]
 async fn update_set_auto(app: St<'_>, on: bool) -> R<()> {
     let mut s = app.settings.lock();
@@ -1608,8 +1779,10 @@ async fn update_install(app: St<'_>, handle: AppHandle) -> R<()> {
             // the old version keeps running: audio comes back
             let a = app.inner().clone();
             let st = tauri::async_runtime::spawn_blocking(move || {
-                let settings = a.settings.lock();
-                a.audio.start(settings.audio.clone())
+                // in order with Settings → Audio changes: never re-apply an older choice
+                let _one = a.audio_apply.lock();
+                let cfg = a.settings.lock().audio.clone();
+                a.audio.start(cfg)
             })
             .await
             .map_err(es)?;
@@ -1665,6 +1838,7 @@ fn shutdown(h: &AppHandle, app: &App) {
     app.recovery.close();
     // nothing is suspect when Synkopa left the front door
     app.plugins.clean_exit();
+    app.open_guard.clear();
 }
 
 /// Keeps `LC_NUMERIC` in the C locale. `gtk_init` runs `setlocale(LC_ALL, "")`,
@@ -1688,9 +1862,9 @@ pub fn run(project_arg: Option<&str>) {
     // plugin windows are X11: keep them above Synkopa's window under Wayland too
     #[cfg(target_os = "linux")]
     plugin_loop::prefer_x11();
-    // WebKitGTK's DMA-BUF renderer lets the Playlist's scroll lag its canvases while zooming
+    // Choose a WebKitGTK transport before GTK initializes, for responsive input and stable zoom.
     #[cfg(target_os = "linux")]
-    plugin_loop::webkit_renderer();
+    let sync_webkit_overflow = plugin_loop::webkit_renderer();
     let boot = boot::Boot::new();
     boot.mark("run() entered");
     let setup_boot = boot.clone();
@@ -1726,6 +1900,12 @@ pub fn run(project_arg: Option<&str>) {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |tapp| {
+            #[cfg(target_os = "linux")]
+            if let Some(window) = tapp.get_webview_window("main").filter(|_| sync_webkit_overflow) {
+                if let Err(error) = plugin_loop::sync_webkit_overflow(&window) {
+                    log::warn!("Could not configure WebKitGTK scrolling: {error}");
+                }
+            }
             start_app(tapp, setup_boot, reopen_last);
             Ok(())
         })
@@ -1750,7 +1930,7 @@ pub fn run(project_arg: Option<&str>) {
             watch_fx,
             import_audio,
             source_peaks,
-            source_wave,
+            source_wave_tile,
             source_onsets,
             clip_peaks,
             pitch_analyze,
@@ -1776,6 +1956,7 @@ pub fn run(project_arg: Option<&str>) {
             bake_rider,
             trim_clip,
             make_unique,
+            clip_sample,
             missing_sources,
             relink_sources,
             relink_search,
@@ -1805,9 +1986,15 @@ pub fn run(project_arg: Option<&str>) {
             midi_status,
             midi_set_target,
             midi_set_velocity,
+            midi_set_velocity_curve,
             midi_arm_cc,
+            midi_learn_listen,
             program_volume,
             set_program_volume,
+            metronome_sound,
+            global_midi_maps,
+            set_global_midi_maps,
+            set_selected_channel,
             library_list,
             library_install,
             keys_status,
@@ -1842,8 +2029,13 @@ pub fn run(project_arg: Option<&str>) {
             plugin_add,
             plugin_editor,
             plugin_editor_open,
+            plugin_header_state,
+            plugin_editor_rect,
+            plugin_editor_show,
             plugin_typing_keys,
             plugin_crash_suspects,
+            opening_crash,
+            opening_crash_dismiss,
             plugin_block,
             plugin_load_anyway,
             plugin_params,
@@ -1886,7 +2078,18 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     let settings = settings::Settings::load();
     net::init(settings.ignore_cert_errors);
     // reopened on a thread of its own once the window exists (decoding its audio is slow)
-    let last_project = settings.last_project.as_ref().filter(|p| reopen_last && std::path::Path::new(p).is_file()).cloned();
+    // ... unless it closed Synkopa while it was opening last time: the UI offers it back then
+    // (`opening_crash`), without plugins
+    let open_guard = open_guard::OpenGuard::load();
+    let mut settings = settings;
+    // not reopened at the next start either until it opens and Synkopa survives it (File → Open
+    // remembers it again); it stays in Open recent
+    if settings.last_project.as_deref().is_some_and(|p| open_guard.is_crashed(p)) {
+        settings.last_project = None;
+        settings.save();
+    }
+    let last_project =
+        settings.last_project.as_ref().filter(|p| reopen_last && std::path::Path::new(p).is_file() && !open_guard.is_crashed(p)).cloned();
     let engine = Engine::new(Project::empty(), plugins.factory());
     let startup_revision = engine.revision();
     let loading = boot.loading();
@@ -1910,6 +2113,10 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
                 // armed the toast explains they stay what they are (nothing binds)
                 message: Arc::new(move |m| {
                     e1.midi_event(m);
+                    // nothing listens unless a learn is armed: no webview event per controller move
+                    if !CC_LEARN_ARMED.load(std::sync::atomic::Ordering::Relaxed) {
+                        return;
+                    }
                     let learnable = match m {
                         MidiMsg::Controller { cc, value, .. } => Some((cc, value)),
                         MidiMsg::ModWheel { value, .. } => Some((1, value)),
@@ -1944,6 +2151,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         midi,
         plugins,
         status: Mutex::new(AudioStatus::default()),
+        audio_apply: Mutex::new(()),
         settings: Mutex::new(settings),
         cli: Mutex::new(cli_shim::install()),
         export_cancel: AtomicBool::new(false),
@@ -1957,6 +2165,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         samples: sample_index::Index::new(),
         templates: templates::Templates::new(wave_engine::engine::scratch_dir().parent().unwrap().join("Templates")),
         recovery: recovery::Recovery::start(recovery::default_dir()),
+        open_guard,
         boot: boot.clone(),
     });
     boot.mark("app state built");
@@ -2016,13 +2225,33 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     plugin_windows.set_keys_to_plugin_handler(std::rc::Rc::new(move |id, on| {
         let _ = kp.emit("plugin-keys", json!({ "id": id, "toPlugin": on }));
     }));
+    // the strip in a plugin window's header (an instrument's LED, pan, volume and mixer box; an
+    // effect's mix): the UI commits each gesture as ops and pushes the values back
+    let ch = tapp.handle().clone();
+    plugin_windows.set_channel_handler(std::rc::Rc::new(move |id, e: &wave_plugin_windows::ChanEvent| {
+        let (main, window) = match e {
+            wave_plugin_windows::ChanEvent::InsertMenu { .. } => {
+                // the list opens in the main window: bring it up under the plugin window
+                if let Some(w) = ch.get_webview_window("main") {
+                    let _ = w.set_focus();
+                }
+                (plugin_header::MainArea::of(&ch), ch.try_state::<wave_plugin_windows::Service>().and_then(|s| s.window_rect(id)))
+            }
+            _ => (None, None),
+        };
+        let _ = ch.emit("plugin-chan", plugin_header::chan_payload(id, e, main, window));
+    }));
     tapp.manage(plugin_windows);
     let _ = events.set(tapp.handle().clone());
+    app.engine.set_metronome_sound(app.settings.lock().metronome_sound);
     // open the audio device off the UI thread
     let a = app.clone();
+    // (the settings are not locked while it opens: the setup below reads them on the UI thread)
     std::thread::spawn(move || {
-        let settings = a.settings.lock();
-        let st = a.audio.start(settings.audio.clone());
+        // in order with Settings → Audio changes: never re-apply an older choice
+        let _one = a.audio_apply.lock();
+        let cfg = a.settings.lock().audio.clone();
+        let st = a.audio.start(cfg);
         *a.status.lock() = st;
     });
     let _ = app.handle.set(tapp.handle().clone());
@@ -2030,7 +2259,17 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     // reopen the saved keyboard (it may be unplugged: the status says so, and it opens when it returns)
     let a = app.clone();
     a.midi.set_fixed_velocity(a.settings.lock().midi_fixed_velocity);
+    a.midi.set_velocity_curve(a.settings.lock().midi_velocity_curve);
     a.engine.set_program_volume(a.settings.lock().program_volume.unwrap_or(wave_engine::VOL_UNITY));
+    // reopen the global MIDI links (they survive projects). A target that cannot be
+    // global drops here, the way a hand-edited file's bad entries drop on project load.
+    {
+        let mut maps = global_maps::GlobalMaps::load().maps().to_vec();
+        maps.retain(|m| wave_engine::is_global_target(&m.target));
+        if let Err(e) = a.engine.set_global_cc_maps(maps) {
+            log::warn!("global MIDI links: {e}");
+        }
+    }
     std::thread::spawn(move || {
         let saved = a.settings.lock().midi_device.clone();
         if let Some(d) = saved {
@@ -2057,9 +2296,11 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         .spawn(move || {
             let _loading = loading; // released when this thread ends, however it ends
             if let Some(p) = last_project {
-                match a.engine.open_at_revision(std::path::Path::new(&p), Some(startup_revision)) {
-                    Ok(_) => {}
-                    Err(e) => log::warn!("could not reopen {p}: {e}"),
+                let guard = a.open_guard.opening(&p);
+                let res = a.engine.open_at_revision(std::path::Path::new(&p), Some(startup_revision));
+                a.open_guard.opened(guard, res.is_ok());
+                if let Err(e) = res {
+                    log::warn!("could not reopen {p}: {e}");
                 }
                 a.boot.mark("last project loaded");
             }

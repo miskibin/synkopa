@@ -26,6 +26,14 @@ describe('Piano roll grid palette', () => {
       expect(lstar(P.white) - lstar(P.black)).toBeGreaterThanOrEqual(th.id === 'oled' ? 2.4 : 3.3);
     });
 
+    it(`${th.id}: the song's key reads: rows out of it under a clear veil, its own lifted less`, () => {
+      setTheme(th.id);
+      const P = rollPalette();
+      expect(alpha(P.outKey)).toBeGreaterThanOrEqual(th.light ? 0.04 : 0.2);
+      expect(alpha(P.inKey)).toBeGreaterThan(0);
+      expect(alpha(P.inKey)).toBeLessThan(alpha(P.outKey));
+    });
+
     it(`${th.id}: lines rank bar > beat > subdivision, octave seam > row seam`, () => {
       setTheme(th.id);
       const P = rollPalette();

@@ -49,7 +49,7 @@ impl Request {
     pub fn of(p: &PluginRef, path: String, instrument: bool) -> Self {
         Self { format: p.format.clone(), path, cid: p.cid.clone(), instrument }
     }
-    fn key(&self) -> String {
+    pub(crate) fn key(&self) -> String {
         format!("{}|{}|{}|{}", self.format, if self.instrument { "inst" } else { "fx" }, self.cid, self.path)
     }
     /// The file whose change means "check again": the VST3 module, the LV2 bundle.
@@ -57,23 +57,10 @@ impl Request {
         let p = Path::new(&self.path);
         if self.format == PluginRef::VST3 && p.is_dir() {
             // a bundle: the binary inside changes on update, the folder's time may not
-            let bin = vst3_binary(p);
-            return bin.as_deref().and_then(Fingerprint::of).or_else(|| Fingerprint::of(p));
+            return Fingerprint::of(&wave_vst3::fingerprint_path(p));
         }
         Fingerprint::of(p)
     }
-}
-
-fn vst3_binary(bundle: &Path) -> Option<PathBuf> {
-    let stem = bundle.file_stem()?.to_owned();
-    let dir = bundle.join("Contents");
-    let candidates = [
-        dir.join("x86_64-linux").join(&stem).with_extension("so"),
-        dir.join("aarch64-linux").join(&stem).with_extension("so"),
-        dir.join("x86_64-win").join(&stem).with_extension("vst3"),
-        dir.join("MacOS").join(&stem),
-    ];
-    candidates.into_iter().find(|c| c.is_file())
 }
 
 /// The verdict on one plugin.
@@ -117,6 +104,18 @@ pub struct Safety {
     /// fingerprint): not checked again on every graph rebuild. Not saved: a missing file or
     /// library may be installed before the next start.
     refused: Mutex<HashMap<String, Option<Fingerprint>>>,
+    /// A project opened without its plugins (it closed Synkopa while opening).
+    held: Mutex<Hold>,
+}
+
+/// Which plugins a project opened without plugins keeps unloaded.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Hold {
+    /// While the project opens: every plugin is refused.
+    pub all: bool,
+    /// Once it is open: the plugins it holds (by key), until each is loaded anyway. A plugin the
+    /// user adds afterwards is not among them and loads as usual.
+    pub keys: std::collections::HashSet<String>,
 }
 
 impl Safety {
@@ -135,6 +134,7 @@ impl Safety {
             running: Mutex::new(Default::default()),
             done: parking_lot::Condvar::new(),
             refused: Mutex::new(HashMap::new()),
+            held: Mutex::new(Hold::default()),
         };
         // a plugin loaded anyway that did not see its trial through took Synkopa down with it
         let died: Vec<(String, Entry)> = s
@@ -187,6 +187,12 @@ impl Safety {
     /// the check too, which loading it here will say again). `Err` with the sentence its
     /// slot shows, starting with [`UNSAFE`], when it crashed or hung.
     pub fn check(&self, req: &Request) -> Result<(), String> {
+        {
+            let h = self.held.lock();
+            if h.all || h.keys.contains(&req.key()) {
+                return Err(held());
+            }
+        }
         if let Some(v) = self.verdict(req) {
             return refusal(&v);
         }
@@ -235,12 +241,46 @@ impl Safety {
     /// Load it from now on, whatever the check said ("Load anyway"): provisionally, until it
     /// has kept Synkopa alive for [`PROVISIONAL`] (see [`Verdict::Trying`]).
     pub fn trust(self: &std::sync::Arc<Self>, req: &Request) {
+        self.held.lock().keys.remove(&req.key());
         self.remember(req, Verdict::Trying { pid: std::process::id() });
         let (me, req) = (std::sync::Arc::clone(self), req.clone());
         let _ = std::thread::Builder::new().name("wave-plugin-trial".into()).spawn(move || {
             std::thread::sleep(PROVISIONAL);
             me.survived(&req);
         });
+    }
+
+    /// The plugin (`format`, `cid`, module `path`; as effect and as instrument) was loaded when
+    /// the last session died. One the user loaded anyway after it failed the check is the
+    /// likely cause: it is refused again, so reopening the project does not crash once more
+    /// (the user can still load it anyway). Plugins that passed the check keep loading: a
+    /// Synkopa killed from the Task Manager says nothing against them. `true` when one was
+    /// refused.
+    pub fn distrust_after_crash(&self, format: &str, cid: &str, path: &str) -> bool {
+        let hit: Vec<(String, Entry)> = self
+            .known
+            .lock()
+            .iter()
+            .filter(|(k, e)| {
+                matches!(e.verdict, Verdict::Trusted)
+                    && [true, false]
+                        .iter()
+                        .any(|&instrument| **k == Request { format: format.into(), path: path.into(), cid: cid.into(), instrument }.key())
+            })
+            .map(|(k, e)| (k.clone(), Entry { fp: e.fp, verdict: Verdict::Crashed { why: DIED_IN_WAVE.into() } }))
+            .collect();
+        for (k, e) in &hit {
+            log::warn!("plugin {k}: loaded anyway and live when Synkopa crashed; it is not loaded again");
+            self.known.lock().insert(k.clone(), e.clone());
+            self.save(k, e);
+        }
+        !hit.is_empty()
+    }
+
+    /// Replace the hold (a project opens with or without plugins), returning the one before so
+    /// a failed open can put it back.
+    pub fn set_hold(&self, hold: Hold) -> Hold {
+        std::mem::replace(&mut *self.held.lock(), hold)
     }
 
     /// Synkopa exits normally: every trial this process runs ended well.
@@ -320,6 +360,14 @@ fn process_alive(pid: u32) -> bool {
         let _ = pid;
         true
     }
+}
+
+/// The slot's sentence while the project is open without plugins.
+fn held() -> String {
+    format!(
+        "{UNSAFE}not loaded: Synkopa closed while it was opening this project, so it was opened without plugins. \
+         Load anyway to try this one."
+    )
 }
 
 /// The reason kept for a plugin that Synkopa did not survive after it was loaded anyway.
@@ -437,7 +485,7 @@ fn play(i: &mut dyn wave_engine::Instrument) {
         for step in 0..8 {
             let (mut l, mut r) = (vec![0.0f32; n], vec![0.0f32; n]);
             let key = 48 + (id % 24) as u8;
-            let msg = if step % 2 == 0 { InstMsg::NoteOn { key, vel: 0.8, id } } else { InstMsg::NoteOff { key, id } };
+            let msg = if step % 2 == 0 { InstMsg::NoteOn { key, vel: 0.8, id, tuning: 0.0 } } else { InstMsg::NoteOff { key, id } };
             i.process(&[InstEvent { offset: (n / 2) as u32, msg }], &mut l, &mut r, &ctx(beat));
             id += i32::from(step % 2 == 1);
             beat += n as f64 / f64::from(SR) * 2.0;
@@ -545,6 +593,65 @@ mod tests {
         s.trust(&r);
         s.survived_all();
         assert_eq!(Safety::with(Some(file), child(PASS)).verdict(&r), Some(Verdict::Trusted));
+    }
+
+    /// A project opened without plugins: every plugin is refused, even one that passed, until
+    /// the user loads it anyway; the next project opens as usual.
+    #[test]
+    fn a_hold_refuses_every_plugin_until_it_is_loaded_anyway() {
+        let dir = scratch("hold");
+        let (a, b) = (dir.join("a.lv2"), dir.join("b.lv2"));
+        std::fs::write(&a, b"v1").unwrap();
+        std::fs::write(&b, b"v1").unwrap();
+        let s = std::sync::Arc::new(Safety::with(None, child(PASS)));
+        let (ra, rb) = (req(&a), req(&b));
+        assert!(s.check(&ra).is_ok());
+        let before = s.set_hold(Hold { all: true, keys: Default::default() });
+        assert_eq!(before, Hold::default());
+        let e = s.check(&ra).unwrap_err();
+        assert!(e.starts_with(UNSAFE) && e.contains("opened without plugins"), "{e}");
+        assert!(s.check(&rb).is_err(), "while the project opens, every plugin is held");
+        // open: only the project's plugins stay held; one added afterwards loads
+        s.set_hold(Hold { all: false, keys: [ra.key()].into() });
+        assert!(s.check(&rb).is_ok(), "a plugin added later is not held");
+        assert!(s.check(&ra).is_err());
+        s.trust(&ra);
+        assert!(s.check(&ra).is_ok(), "loaded anyway");
+        // a failed open puts the hold before it back
+        s.set_hold(Hold { all: false, keys: [rb.key()].into() });
+        let prev = s.set_hold(Hold { all: true, keys: Default::default() });
+        s.set_hold(prev);
+        assert!(s.check(&rb).is_err() && s.check(&ra).is_ok());
+        s.set_hold(Hold::default());
+        assert!(s.check(&rb).is_ok());
+    }
+
+    /// A plugin loaded anyway that survived its trial, then crashed Synkopa later (reopening the
+    /// last project at start): without this every start crashed until the project was deleted.
+    #[test]
+    fn a_trusted_plugin_live_in_a_crash_is_refused_again_but_one_that_passed_is_not() {
+        let dir = scratch("distrust");
+        let (bad, good) = (dir.join("bad.lv2"), dir.join("good.lv2"));
+        std::fs::write(&bad, b"v1").unwrap();
+        std::fs::write(&good, b"v1").unwrap();
+        let file = dir.join("safety.json");
+        let s = std::sync::Arc::new(Safety::with(Some(file.clone()), child(CRASH)));
+        let (rb, rg) = (req(&bad), req(&good));
+        assert!(s.check(&rb).is_err());
+        s.trust(&rb);
+        s.survived(&rb);
+        assert_eq!(s.verdict(&rb), Some(Verdict::Trusted));
+        let p = Safety::with(Some(file.clone()), child(PASS));
+        assert!(p.check(&rg).is_ok());
+
+        let next = Safety::with(Some(file.clone()), child(PASS));
+        assert!(next.distrust_after_crash(&rb.format, &rb.cid, &rb.path));
+        assert!(!next.distrust_after_crash(&rg.format, &rg.cid, &rg.path), "a plugin that passed the check is not blamed");
+        let e = next.check(&rb).unwrap_err();
+        assert!(e.contains("crashed Synkopa when it was loaded anyway"), "{e}");
+        assert!(next.check(&rg).is_ok());
+        let after = Safety::with(Some(file), child(PASS));
+        assert!(after.check(&rb).is_err(), "kept across starts until loaded anyway again");
     }
 
     #[test]

@@ -135,9 +135,8 @@ impl Engine {
                         Ok(a) => {
                             if let Some((path, _, slot)) = loaded.iter_mut().find(|(_, s, _)| s == stored) {
                                 if fit && place.is_some() {
-                                    let info = crate::sample_info::analyze(&a, path);
-                                    if let (crate::sample_info::SampleKind::Loop, Some(t)) = (info.kind, info.tempo) {
-                                        loop_bpm.insert(stored.clone(), t.bpm);
+                                    if let Some(bpm) = crate::sample_info::loop_tempo(&a, path) {
+                                        loop_bpm.insert(stored.clone(), bpm);
                                     }
                                 }
                                 *slot = Some(a);
@@ -250,6 +249,8 @@ impl Engine {
                         insert: None,
                         root: crate::model::CLIP_ROOT,
                         warp: Vec::new(),
+                        polarity: false,
+                        swap_stereo: false,
                     });
                     clip_ids.push(cid);
                 }

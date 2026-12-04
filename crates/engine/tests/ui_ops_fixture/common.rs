@@ -77,6 +77,8 @@ pub fn pat(id: Id, name: &str, len: f64, min_len: f64, notes: Vec<Note>) -> Patt
 pub fn clip(id: Id, track: u32, start: f64, len: f64, kind: ClipKind, source: Id) -> Clip {
     Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id,
         track,
         start,
@@ -143,6 +145,7 @@ pub fn base() -> Project {
                 fx: vec![fx(900, FxKind::Limit)],
                 sends: vec![],
                 master: true,
+                eq: Default::default(),
             },
             Insert {
                 id: 1,
@@ -156,6 +159,7 @@ pub fn base() -> Project {
                 fx: vec![delay_fx(902, &[("fb", 0.3)]), eq_fx(901, vec![eq_band(100.0, 3.0), eq_band(8000.0, -2.0)])],
                 sends: vec![],
                 master: true,
+                eq: Default::default(),
             },
             Insert {
                 id: 2,
@@ -169,6 +173,7 @@ pub fn base() -> Project {
                 fx: vec![plugin_fx(903, "C:\\Program Files\\Common Files\\VST3\\Serum.vst3")],
                 sends: vec![],
                 master: true,
+                eq: Default::default(),
             },
         ],
         patterns: vec![
@@ -179,7 +184,18 @@ pub fn base() -> Project {
                 4.0,
                 vec![
                     Note::new(30, 0.0, 1.0, None),
-                    Note { ch: 30, step: 4.0, len: 1.0, p: None, v: 0.8, trig: Some(true), pan: 0.0, slide: false, muted: false },
+                    Note {
+                        ch: 30,
+                        step: 4.0,
+                        len: 1.0,
+                        p: None,
+                        v: 0.8,
+                        trig: Some(true),
+                        pan: 0.0,
+                        fine: 0.0,
+                        slide: false,
+                        muted: false,
+                    },
                     Note::new(31, 4.0, 4.0, Some(57)),
                     Note::new(31, 8.0, 4.0, Some(60)),
                     Note::new(31, 12.0, 4.0, Some(62)),
@@ -254,4 +270,52 @@ pub fn track(id: Id, name: &str, insert: Id) -> Track {
 
 pub fn take(id: Id, name: &str, source: Id, start: f64, len: f64) -> Take {
     Take { id, name: name.into(), source, start, len, offset: 0.0, color: None }
+}
+
+/// The mock's installed Serum (`mock.ts` `mockVst3`: the class id is a hash of the name).
+pub const SERUM_CID: &str = "0000000000000000000000008edc1637";
+
+/// A Serum channel (id 60), as the Channel Rack's "+" adds it.
+pub fn serum_channel() -> Channel {
+    Channel::new(
+        60,
+        "Serum",
+        "#9b7cf8",
+        ChannelSrc::Plugin {
+            plugin: PluginRef {
+                format: PluginRef::VST3.into(),
+                path: "C:\\Program Files\\Common Files\\VST3\\Serum.vst3".into(),
+                cid: SERUM_CID.into(),
+                name: "Serum".into(),
+                vendor: "Xfer Records".into(),
+                state: None,
+            },
+        },
+    )
+}
+
+/// `base()` with a Serum channel whose parameter 3 an automation (61, played by clip 62 on
+/// track 1) drives and whose parameter 5 a MIDI binding (63, CC 21) moves.
+pub fn serum() -> Project {
+    let mut p = base();
+    p.channels.push(serum_channel());
+    p.automations.push(Automation {
+        id: 61,
+        name: "Serum · Drive".into(),
+        color: "#e0a44a".into(),
+        target: AutoTarget::PluginInst { chan_id: 60, param_id: 3 },
+        points: vec![AutoPoint::at(0.0, 0.2), AutoPoint::at(8.0, 0.9)],
+    });
+    p.clips.push(clip(62, 1, 0.0, 8.0, ClipKind::Auto, 61));
+    p.cc_maps.push(MidiMap {
+        id: 63,
+        cc: 21,
+        target: AutoTarget::PluginInst { chan_id: 60, param_id: 5 },
+        min: 0.0,
+        max: 1.0,
+        enabled: true,
+        curve: CcCurve::Linear,
+        time_ms: 0,
+    });
+    p
 }

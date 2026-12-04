@@ -18,6 +18,8 @@ fn at(beat: f64) -> usize {
 fn auto_clip(id: Id, source: Id, track: u32, len: f64) -> Clip {
     Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id,
         track,
         start: 0.0,
@@ -133,6 +135,59 @@ fn a_clips_gain_automation_glides_without_steps() {
 }
 
 #[test]
+fn insert_width_automation_narrows_and_widens_the_stereo_image_without_steps() {
+    let dir = std::env::temp_dir().join(format!("wave-auto-width-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("left.wav");
+    // 6 s of a 220 Hz sine on the left channel only: all of it is stereo image
+    let tone: Vec<f32> =
+        (0..SR as usize * 6).flat_map(|i| [(i as f32 * 220.0 * std::f32::consts::TAU / SR as f32).sin() * 0.5, 0.0]).collect();
+    sources::write_wav(&wav, &tone, SR).unwrap();
+    let mut p = Project::empty();
+    p.inserts[0].fx.clear();
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    let (_, clips, _) = e.import_audio(std::slice::from_ref(&wav), Some((0, 0.0))).unwrap();
+    let ins = e.project().clips.iter().find(|c| c.id == clips[0]).and_then(|c| c.insert).unwrap_or(e.project().tracks[0].insert);
+    // 100 % for 2 beats, mono for 2, then 200 %
+    let a = Automation {
+        id: 9250,
+        name: "w".into(),
+        color: "#e0a44a".into(),
+        target: AutoTarget::InsertWidth { id: ins },
+        points: vec![
+            AutoPoint::at(0.0, 0.5),
+            AutoPoint::at(1.99, 0.5),
+            AutoPoint::at(2.0, 0.0),
+            AutoPoint::at(3.99, 0.0),
+            AutoPoint::at(4.0, 1.0),
+        ],
+    };
+    e.apply(&[Op::PutAutomation { automation: a }, Op::PutClips { clips: vec![auto_clip(9251, 9250, 1, 6.0)] }], false, None).unwrap();
+    let out = e.render(0.0, 6.0, 0.0, SR).unwrap();
+    // side = (L − R) / 2, mid = (L + R) / 2 over a window
+    let ms = |from: f64, to: f64| {
+        let w = &out[at(from)..at(to)];
+        let side: Vec<f32> = w.chunks(2).map(|f| (f[0] - f[1]) * 0.5).collect();
+        let mid: Vec<f32> = w.chunks(2).map(|f| (f[0] + f[1]) * 0.5).collect();
+        (rms(&mid), rms(&side))
+    };
+    let (mid1, side1) = ms(0.2, 1.8);
+    let (mid2, side2) = ms(2.2, 3.8);
+    let (mid3, side3) = ms(4.2, 5.8);
+    assert!(side1 > 0.1 && (side1 - mid1).abs() < mid1 * 0.02, "100 %: as recorded, mid {mid1} side {side1}");
+    assert!(side2 < side1 * 1e-3, "mono: no side left, {side2}");
+    assert!((mid2 - mid1).abs() < mid1 * 0.02, "mono keeps the mid: {mid2} vs {mid1}");
+    assert!((side3 / side1 - 2.0).abs() < 0.05, "200 %: twice the side, {side3} vs {side1}");
+    assert!((mid3 - mid1).abs() < mid1 * 0.02, "widening keeps the mid: {mid3} vs {mid1}");
+    // the jumps ramp across a block, not a sample: no step beyond what the sine itself moves
+    let right: Vec<f32> = out.iter().skip(1).step_by(2).copied().collect();
+    let max_step = right.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+    let sine_step = 0.5 * 1.5 * 220.0 * std::f32::consts::TAU / SR as f32; // R at 200 %: −0.5·L, at mono +0.5·L
+    assert!(max_step < sine_step * 1.1, "largest step on the right {max_step} (the sine moves {sine_step})");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_muted_clip_ignores_its_automation_and_others_are_unaffected() {
     let mut p = drums_only();
     // a gain automation pointing at a pattern clip (not audio) resolves to nothing
@@ -173,6 +228,8 @@ fn synth_parameter_automation_closes_the_filter() {
     }];
     p.clips = vec![Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: 1,
         track: 0,
         start: 0.0,
@@ -217,8 +274,10 @@ fn new_targets_round_trip_through_the_project_file() {
         AutoTarget::Keys { chan_id: 3, param: "release".into() },
         AutoTarget::ClipGain { id: 4 },
         AutoTarget::ClipPan { id: 4 },
+        AutoTarget::InsertWidth { id: 5 },
     ];
     let json = serde_json::to_string(&targets).unwrap();
+    assert!(json.contains(r#""kind":"insertWidth","id":5"#), "{json}");
     assert!(json.contains(r#""kind":"chanVol""#) && json.contains(r#""chanId":2"#) && json.contains(r#""kind":"clipGain""#), "{json}");
     let back: Vec<AutoTarget> = serde_json::from_str(&json).unwrap();
     assert_eq!(back, targets);

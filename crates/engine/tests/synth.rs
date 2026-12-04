@@ -14,6 +14,7 @@ const BLOCK: usize = 256;
 
 fn synth_channel(id: Id, preset: &str) -> Channel {
     Channel {
+        func: Default::default(),
         id,
         name: preset.into(),
         color: "#9b7cf8".into(),
@@ -49,6 +50,8 @@ fn song(preset: &str, notes: &[(f32, f32, u8)], beats: f64) -> (Project, Id) {
     let cid = p.alloc_id();
     p.clips = vec![Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: cid,
         track: 0,
         start: 0.0,

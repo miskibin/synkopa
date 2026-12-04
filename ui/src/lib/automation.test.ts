@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { sketchProject, mockCatalog } from '../api/mockData';
 import { CLIP_GAIN_DB, KEYS_RELEASE, MB_RELEASE, MB_RING, VOL_UNITY, type AutoTarget, type CurveShape, type Channel, type Clip, type Project } from '../api/types';
 import { applyAll } from './applyOps';
-import { createAutomationOps, curveAt, spansValue, denormalize, normalize, autoValueText, parseAutoValue, readTarget, sortPoints, targetKey, targetLabel, trackForAutomation, valueAt, writeTargetOps } from './automation';
+import { createAutomationOps, homeTrack, placeAutomation, curveAt, spansValue, denormalize, normalize, autoValueText, parseAutoValue, readTarget, sortPoints, targetKey, targetLabel, trackForAutomation, valueAt, writeTargetOps } from './automation';
 import { newSynthChannel, synthParam } from './synth';
+import { createStore } from './reactive';
 import curvesJson from '../../../crates/engine/tests/fixtures/curves.json?raw';
 
 const cat = mockCatalog();
@@ -163,6 +164,78 @@ describe('automation of channels, synth and Keys parameters, and audio clips', (
     expect(applyAll(p, r.ops).tracks.length).toBe(p.tracks.length + 1);
   });
 
+  it('puts the automation of a track’s effect right below that track, in lanes of its own', () => {
+    const p = project();
+    let next = 9700;
+    const clip = (track: number, start: number, len: number, kind: 'pat' | 'audio' = 'pat') => ({ id: next++, track, start, len, offset: 0, kind, ref: kind === 'audio' ? p.sources[0].id : 1, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false });
+    p.clips = [clip(0, 0, 64), clip(1, 0, 64), clip(2, 0, 64, 'audio')];
+    while (p.tracks.length < 6) p.tracks.push({ ...p.tracks[0], id: 8800 + p.tracks.length, name: 'T' + p.tracks.length, insert: 0 });
+    // the vocal (track 2) plays through an insert with a filter on it
+    const ins = p.inserts.find(m => m.id !== 0)!;
+    p.tracks[2] = { ...p.tracks[2], insert: ins.id };
+    for (const [i, t] of p.tracks.entries()) if (i !== 2 && t.insert === ins.id) p.tracks[i] = { ...t, insert: 0 };
+    ins.fx = [{ ...(ins.fx[0] ?? { id: 0, type: 'filter', params: {}, on: true }), id: 8900 } as typeof ins.fx[number]];
+    const cutoff: AutoTarget = { kind: 'fx', fxId: 8900, param: 'cutoff' };
+    expect(homeTrack(p, cutoff)).toBe(2);
+    // tracks 3.. are empty: still a lane is made right under the vocal, not the first empty track
+    expect(placeAutomation(p, 2, 0, 16)).toEqual({ track: 3, insert: true });
+    const r = createAutomationOps(p, cat, cutoff, 'Vocal · Filter · Cutoff', '#e0a44a', 0, 16, () => next++);
+    expect(r.track).toBe(3);
+    const q = applyAll(p, r.ops);
+    expect(q.tracks.length).toBe(p.tracks.length + 1);
+    expect(q.tracks[3]).toMatchObject({ name: 'Vocal · Filter · Cutoff', h: 48 });
+    expect(q.clips.find(c => c.id === r.clipId)!.track).toBe(3);
+    // what was below the vocal moved down one, clips and all
+    expect(q.tracks[4].name).toBe(p.tracks[3].name);
+    // a second automation of the vocal over the same bars gets the next lane; a later span reuses the first
+    expect(placeAutomation(q, 2, 0, 16)).toEqual({ track: 4, insert: true });
+    expect(placeAutomation(q, 2, 32, 16)).toEqual({ track: 3, insert: false });
+    // while a take records, the engine holds its track by index: no lane is inserted above any track
+    const rec = createAutomationOps(p, cat, cutoff, 'Vocal · Filter · Cutoff', '#e0a44a', 0, 16, () => next++, undefined, true);
+    expect(rec.ops.some(o => o.op === 'putTrack')).toBe(false);
+    expect(rec.track).toBe(trackForAutomation(p, 0, 16));
+    const qr = applyAll(p, rec.ops);
+    expect(qr.tracks.map(t => t.id)).toEqual(p.tracks.map(t => t.id));
+    expect(qr.clips.filter(c => c.kind !== 'auto')).toEqual(p.clips.filter(c => c.kind !== 'auto'));
+    // an existing free lane under the home track is still reused; a lane at the very bottom shifts nothing
+    expect(placeAutomation(q, 2, 32, 16, true)).toEqual({ track: 3, insert: false });
+    const last = q.tracks.length - 1;
+    expect(placeAutomation(q, last, 0, 16, true)).toEqual({ track: last + 1, insert: true });
+  });
+
+  it('finds the track that really plays into an insert: past an empty routed track, not through a clip sent elsewhere', () => {
+    const p = project();
+    let next = 9800;
+    const ins = p.inserts.find(m => m.id !== 0)!, other = p.inserts.find(m => m.id !== 0 && m.id !== ins.id)!;
+    while (p.tracks.length < 4) p.tracks.push({ ...p.tracks[0], id: 8900 + p.tracks.length, name: 'T' + p.tracks.length, insert: 0 });
+    p.tracks = p.tracks.map((t, i) => ({ ...t, insert: i === 0 || i === 2 ? ins.id : 0 }));
+    const audio = (track: number, insert?: number) => ({ id: next++, track, start: 0, len: 4, offset: 0, kind: 'audio' as const, ref: p.sources[0].id, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false, ...(insert != null ? { insert } : {}) });
+    // track 0 is routed there but empty; track 2 plays into it
+    p.clips = [audio(2)];
+    expect(homeTrack(p, { kind: 'insertVol', id: ins.id })).toBe(2);
+    // track 2's clip sends to another insert: it no longer counts; track 1 sends a clip to ours
+    p.clips = [audio(2, other.id), audio(1, ins.id)];
+    expect(homeTrack(p, { kind: 'insertVol', id: ins.id })).toBe(1);
+    // nothing plays into it: the first track routed there
+    p.clips = [];
+    expect(homeTrack(p, { kind: 'insertVol', id: ins.id })).toBe(0);
+  });
+
+  it('finds the home of each kind of target, and none for the master or an unplayed channel', () => {
+    const p = project();
+    expect(homeTrack(p, { kind: 'clipGain', id: 7003 })).toBe(0);
+    expect(homeTrack(p, { kind: 'trackVol', id: p.tracks[1].id })).toBe(1);
+    // the Lead synth plays in no pattern on the Playlist
+    expect(homeTrack(p, { kind: 'synth', chanId: 7001, param: 'flt_cutoff' })).toBeNull();
+    expect(homeTrack(p, { kind: 'insertVol', id: 0 })).toBeNull();
+    // a channel that a placed pattern plays lives on that pattern's track
+    const pat = p.clips.find(c => c.kind === 'pat')!;
+    const pt = p.patterns.find(x => x.id === pat.ref)!;
+    if (pt.notes.length) expect(homeTrack(p, { kind: 'chanVol', id: pt.notes[0].ch })).toBe(p.clips.find(c => c.kind === 'pat' && p.patterns.find(x => x.id === c.ref)!.notes.some(n => n.ch === pt.notes[0].ch))!.track);
+    // without a home: the old rule, the first free track
+    expect(placeAutomation(p, null, 0, 4)).toEqual({ track: trackForAutomation(p, 0, 4), insert: trackForAutomation(p, 0, 4) >= p.tracks.length });
+  });
+
   it('labels each target by what it controls', () => {
     const p = project();
     expect(targetLabel(p, cat, { kind: 'chanVol', id: 7001 })).toMatch(/^Lead · /);
@@ -270,5 +343,92 @@ describe('typing a value into a control (writeTargetOps)', () => {
       expect(back, targetKey(t) + ' ' + text).not.toBeNull();
       expect(Math.abs(back! - v), targetKey(t) + ' ' + text).toBeLessThan(0.02);
     }
+  });
+});
+
+describe('automation of a mixer insert\'s stereo width', () => {
+  const p = project();
+  const ins = p.inserts[1];
+  const w: AutoTarget = { kind: 'insertWidth', id: ins.id };
+
+  it('maps width 0..2 onto 0..1 like the engine (midi_cc.rs, rt.rs InsWidth): 100 % is the middle', () => {
+    expect(normalize(p, cat, w, 1)).toBe(0.5);
+    expect(normalize(p, cat, w, 0)).toBe(0);
+    expect(normalize(p, cat, w, 2)).toBe(1);
+    expect(denormalize(p, cat, w, 0.75)).toBe(1.5);
+    expect(targetKey(w)).not.toBe(targetKey({ kind: 'insertPan', id: ins.id }));
+  });
+
+  it('reads, writes, names and types the value as the knob shows it', () => {
+    expect(readTarget(p, w)).toBe(ins.width ?? 1);
+    // an old project without a width reads as unchanged (100 %)
+    const old = { ...p, inserts: p.inserts.map(m => (m.id === ins.id ? { ...m, width: undefined } : m)) };
+    expect(readTarget(old, w)).toBe(1);
+    const next = applyAll(p, writeTargetOps(p, w, 0.4)!);
+    expect(next.inserts.find(m => m.id === ins.id)!.width).toBe(0.4);
+    expect(targetLabel(p, cat, w)).toContain(' · Stereo width');
+    expect(autoValueText(p, cat, w, 0)).toBe('mono');
+    expect(autoValueText(p, cat, w, 0.75)).toBe('150%');
+    expect(parseAutoValue(p, cat, w, '150 %')).toBeCloseTo(0.75, 9);
+    expect(parseAutoValue(p, cat, w, 'mono')).toBe(0);
+    expect(parseAutoValue(p, cat, w, '300')).toBe(1);
+  });
+
+  it('puts its clip with the insert\'s other automation', () => {
+    expect(homeTrack(p, w)).toBe(homeTrack(p, { kind: 'insertPan', id: ins.id }));
+  });
+});
+
+// ---- ops are plain data (a store proxy does not survive structuredClone) ----
+
+/** The sketch with the nested payloads guaranteed: effects, a send, an EQ and a clip warp array.
+ * Wrapped in a real store proxy, every nested object the ops carry stays a proxy — exactly what
+ * the engine boundary refuses ("could not be cloned"). */
+function nestedProject(): Project {
+  const p = project();
+  const m = p.inserts[6];
+  m.fx = [...m.fx, { id: 8001, type: 'delay', params: { fb: 0.3 }, mix: 0.35, bypass: false } as Project['inserts'][number]['fx'][number]];
+  m.sends = [{ to: p.inserts[7].id, gain: 0.4 }];
+  m.eq = { on: true } as Project['inserts'][number]['eq'];
+  (p.clips.find(c => c.id === 7003) as Clip).warp = [];
+  return p;
+}
+
+describe('ops the automate paths send stay plain (structuredClone refuses a store proxy)', () => {
+  it('writeTargetOps payloads clone for every target, with the project a store proxy', () => {
+    const [P] = createStore(nestedProject()) as unknown as [Project];
+    const ins = P.inserts[6];
+    const fxId = ins.fx[0]!.id;
+    const fxParam = cat.types[ins.fx[0]!.type]!.params[0]!.id;
+    const targets: AutoTarget[] = [
+      { kind: 'insertVol', id: ins.id },
+      { kind: 'insertPan', id: ins.id },
+      { kind: 'insertWidth', id: ins.id },
+      { kind: 'insertEq', id: ins.id, param: 'mid' },
+      { kind: 'mix', fxId },
+      { kind: 'fx', fxId, param: fxParam },
+      { kind: 'trackVol', id: P.tracks[0].id },
+      { kind: 'chanVol', id: 7001 },
+      { kind: 'chanPan', id: 7001 },
+      { kind: 'synth', chanId: 7001, param: 'flt_cutoff' },
+      { kind: 'keys', chanId: 7002, param: 'release' },
+      { kind: 'clipGain', id: 7003 },
+      { kind: 'clipPan', id: 7003 },
+    ];
+    for (const t of targets) {
+      const ops = writeTargetOps(P, t, 0.5);
+      expect(ops).not.toBeNull();
+      expect(() => structuredClone(ops)).not.toThrow();
+    }
+  });
+
+  it('createAutomationOps payloads clone from a proxy project and still apply', () => {
+    const [P] = createStore(nestedProject()) as unknown as [Project];
+    let next = 9000;
+    const r = createAutomationOps(P, cat, { kind: 'chanVol', id: 7001 }, 'Lead · Volume', '#e0a44a', 0, 16, () => next++);
+    expect(() => structuredClone(r.ops)).not.toThrow();
+    const q = applyAll(project(), structuredClone(r.ops));
+    expect(q.automations?.length).toBe(1);
+    expect(q.automations?.[0].target).toEqual({ kind: 'chanVol', id: 7001 });
   });
 });

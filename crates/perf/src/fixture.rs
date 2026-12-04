@@ -228,6 +228,7 @@ pub fn build_song(dir: &Path) -> Project {
             fx,
             sends: vec![],
             master: true,
+            eq: Default::default(),
         });
         inserts.push(ins_id);
         let tid = p.alloc_id();
@@ -257,6 +258,7 @@ pub fn build_song(dir: &Path) -> Project {
         let id = p.alloc_id();
         let name = synth_presets[(k * 7) % synth_presets.len()];
         p.channels.push(Channel {
+            func: Default::default(),
             id,
             name: name.to_string(),
             color: color(k),
@@ -276,6 +278,7 @@ pub fn build_song(dir: &Path) -> Project {
         let id = p.alloc_id();
         let sid = p.sources[k % 36].id;
         p.channels.push(Channel {
+            func: Default::default(),
             id,
             name: format!("Hit {k}"),
             color: color(k + 3),
@@ -480,6 +483,8 @@ const VOCAL: &[FxKind] =
 fn new_clip(id: Id, track: u32, start: f64, len: f64, kind: ClipKind, source: Id) -> Clip {
     Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id,
         track,
         start,
@@ -549,6 +554,7 @@ pub fn build(spec: &Spec, dir: &Path) -> Project {
         let id = p.alloc_id();
         let sid = p.sources[di].id;
         p.channels.push(Channel {
+            func: Default::default(),
             id,
             name: format!("Sampler {k}"),
             color: color(k + 3),
@@ -590,6 +596,7 @@ pub fn build(spec: &Spec, dir: &Path) -> Project {
             fx,
             sends: vec![],
             master: true,
+            eq: Default::default(),
         });
         p.tracks.push(Track {
             id: tid,

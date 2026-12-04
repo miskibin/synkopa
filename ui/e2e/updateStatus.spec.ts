@@ -1,8 +1,8 @@
 // Issue #251 (#241 U6): a downloaded update shows as a row 2 switch on the right of the toolbar,
-// beside Follow, and never takes the status line's room: the tool hint keeps its space and its
-// full text is on hover. Not `fixtures.ts`' app: this start is not the first one, so there is
+// beside Follow, and never takes the status line's room (it keeps its whole width for what the last action did). Not `fixtures.ts`' app: this start is not the first one, so there is
 // no welcome and the automatic update check runs (the mock always finds a newer version).
 import { expect, test, type Page } from '@playwright/test';
+import { toolbarSettled } from './fixtures';
 
 async function boot(page: Page, size: { width: number; height: number }) {
   await page.setViewportSize(size);
@@ -18,13 +18,6 @@ for (const size of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 },
     // in row 2's right group, not on the status line
     await expect(page.locator('.tbview').getByRole('button', { name: 'Restart to update' })).toBeVisible();
     await expect(page.locator('.tbstatus button')).toHaveCount(0);
-    const hint = page.locator('.tbstatus .hinttxt');
-    await expect(hint).toBeVisible();
-    const full = await hint.textContent();
-    expect(full).toMatch(/^Draw:/);
-    await expect(hint).toHaveAttribute('title', full!);
-    // the hint keeps a readable share of the line at every width the toolbar supports
-    expect((await hint.boundingBox())!.width).toBeGreaterThan(size.width >= 1366 ? 250 : 120);
     // the button is whole, on screen, and the bar did not grow past the window
     const b = (await update.boundingBox())!;
     expect(b.x + b.width).toBeLessThanOrEqual(size.width);
@@ -59,7 +52,7 @@ test('Restart to update restarts into the new version and shows what is new', as
   await expect(page.getByRole('button', { name: 'Restart to update' })).toHaveCount(0);
 });
 
-test('a long readout (the demo project) leaves the tool hint half the status line', async ({ page }) => {
+test('a long readout (the demo project) has the whole status line', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/');
   const welcome = page.getByRole('dialog', { name: 'Welcome to Synkopa' });
@@ -68,6 +61,22 @@ test('a long readout (the demo project) leaves the tool hint half the status lin
   const readout = page.locator('.tbstatus .readout');
   await expect(readout).toHaveText(/^Demo project/);
   await expect(readout).toHaveAttribute('title', /^Demo project/); // the full readout on hover
-  const line = (await page.locator('.tbstatus').boundingBox())!.width;
-  expect((await page.locator('.tbstatus .hinttxt').boundingBox())!.width).toBeGreaterThan(line * 0.35);
+  await expect(page.locator('.toolbar .hinttxt')).toHaveCount(0);
+  const line = (await page.locator('.tbstatus').boundingBox())!;
+  const r = (await readout.boundingBox())!;
+  expect(r.x + r.width).toBeGreaterThan(line.x + line.width * 0.9); // the readout fills the line
+});
+
+test('turning the Ask ChatGPT button off keeps the status line as wide', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/');
+  await page.getByRole('dialog', { name: 'Welcome to Synkopa' }).getByRole('button', { name: 'Open demo project' }).click();
+  const line = page.locator('.tbstatus');
+  await expect(page.getByRole('button', { name: 'Ask ChatGPT', exact: true })).toBeVisible();
+  await toolbarSettled(page);
+  const on = (await line.boundingBox())!.width;
+  await page.evaluate(async path => { const m = await import(/* @vite-ignore */ path); m.setPref('askButton', false); }, '/src/state/prefs.ts');
+  await expect(page.getByRole('button', { name: 'Ask ChatGPT', exact: true })).toHaveCount(0); // gone for the mouse and screen readers
+  await toolbarSettled(page);
+  expect(Math.round((await line.boundingBox())!.width)).toBe(Math.round(on));
 });

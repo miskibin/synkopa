@@ -1,3 +1,5 @@
+import { editMark } from '../ui/editMotion';
+import { motionOK, rowPreview } from '../ui/reorderMotion';
 import { prefs } from '../state/prefs';
 import { segmentHitsBox } from '../lib/segment';
 import { t as tl } from '../lib/i18n';
@@ -5,15 +7,16 @@ import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
 import { InstIcon, laneAutoIcons, trackIcon } from '../ui/instIcons';
 import { VOL_UNITY, type Automation, type AutoPoint, type Channel, type Clip, type Comp, type CurveShape, type Id, type Marker, type Op, type Take, type Track } from '../api/types';
-import { boundaries, boundaryXfade, moveBoundary, setBoundaryXfade, takeEnd, toComp, toTimeline, unusedTakes, usedBeats, writeRange } from '../lib/comp';
+import { boundaries, boundaryXfade, moveBoundary, setBoundaryXfade, slipTakes, takeEnd, toComp, toTimeline, unusedTakes, usedBeats, writeRange } from '../lib/comp';
 import * as CA from '../state/comp';
 import { compById, LANE_H, takeRow, type TakeRow } from '../state/comp';
-import { clampMove, markersAtTransients, moveClips, moveWarp, newClip, newTrack, paintCells, pinWarp, placeClipCopy, removeWarp, resizeClip, resizeClips, sliceAcross, stackPatternClips, stretchClip, stretchClips, sharedSound, TOTAL, warpActive, warpDragBounds, warpedFrom } from '../lib/clipOps';
+import { clampMove, DEFAULT_TRACK_HEIGHT, markersAtTransients, MIN_CLIP_LEN, moveClips, moveWarp, newClip, newTrack, paintCells, pinWarp, quantizeWarp, snapWarpTime, placeClipCopy, removeWarp, resizeClip, resizeClips, sliceAcross, slipClips, slipRange, stackPatternClips, stretchClip, stretchClips, sharedSound, TOTAL, warpActive, warpDragBounds, warpedFrom } from '../lib/clipOps';
 import { be } from '../api/backend';
 import { clamp, fmtPos, volText } from '../lib/format';
-import { snapFloor, snapRes, snapRound } from '../lib/snap';
+import { EDGE_MAGNET_PX, edgeIndex, magnetEdge, magnetMove, snapName, snapFloor, snapRes, snapRound } from '../lib/snap';
 import * as A from '../state/actions';
-import { MuteSolo } from '../ui/MuteSolo';
+import { insertBoxClick, insertBoxDown, wheelInsert, type InsertChoice } from '../ui/InsertPicker';
+import { AudibilityLight } from '../ui/AudibilityLight';
 import { commit, Gesture, wheelEdit } from '../state/edit';
 import { peaksVersion } from '../state/peaks';
 import { allocId, anyTrackSolo, arrVersion, clipSrcLen, insName, onArrangementChange, plain, rawOf, S, srcLenBeats, srcOf } from '../state/store';
@@ -21,13 +24,14 @@ import { curBeat, recState, tele } from '../state/telemetry';
 import { recTarget, recUntil } from '../lib/recTarget';
 import { closeMenu, openMenu, openRename, revealReq, say, setU, U, type MenuItem } from '../state/ui';
 import { showInsert } from '../state/mixView';
+import { tempoLaneMenuItem, tempoLaneOn as tpOn } from '../state/tempoLaneView';
 import { openStems } from '../state/stems';
 import { openAudioMidi } from '../state/audioMidi';
 import { dblCheck, dragCursor, edgeScroller, escCancels, fineMul, panDrag, track } from '../ui/drag';
-import { fitSpan, zoomScroll, zoomToRange } from '../lib/viewNav';
+import { fitRows, fitSpan, rowsInSpan, zoomScroll, zoomToRange } from '../lib/viewNav';
 import { barsText } from '../lib/pattern';
 import { addFrameTask, fitCanvas, fonts, shiftCanvas } from '../ui/frameLoop';
-import { drawFades, drawFollowFlash, drawGrid, drawOverlaps, type View } from './playlistDraw';
+import { CLIP_MENU_W, autoClipDeleteLeft, autoClipDeleteRight, drawFades, drawFollowFlash, drawGrid, drawOverlaps, type View } from './playlistDraw';
 import { FOLLOW_FLASH_MS, followFlash } from '../state/patternFollow';
 import { drawRuler, drawSigChips, rulerCursor, rulerDown as rulerPress, sigHit, RULER_H, type RulerHost } from '../ui/timeRuler';
 import { ZoomScrollbar } from '../ui/ZoomScrollbar';
@@ -38,15 +42,16 @@ import type { ZRange } from '../lib/zoomBar';
 import { laneOverlaps } from '../lib/overlaps';
 import { damageRects, followScroll, planTile, snapPx, type Rect, type Tile } from './playlistTile';
 import { autoDisplay, autoTweak, isAutomated, paramMenu } from '../state/automation';
+import { locateMatches } from '../state/locate';
 import { autoValueText, parseAutoValue, cyclesOf, stairsOf } from '../lib/automation';
 import { addPoint, deletePoints, dragTension, hitEnv, insetGeom, movePoints, pointsInBox, setShape, type EnvHit } from '../lib/envEdit';
 import { autoById } from '../state/store';
-import { addSampler, openPattern } from '../state/pattern';
+import { openPattern, samplerFromClip } from '../state/pattern';
 import { rgba, T, theme } from '../ui/theme';
 import { markerAtX } from '../lib/markers';
 import * as MK from '../state/markers';
 import { drawMarkers, drawMarkerTicks, MARKER_H, markerBoxes } from './markerDraw';
-import { addTempoPoint, bpmAt, bpmLabel, compiledTempo, deleteTempoPoint, hitTempo, moveTempoPoint, setTempoBpm, setTempoRamp, tempoGeom, tempoScale, TEMPO_H } from '../lib/tempoLane';
+import { addTempoPoint, bpmAt, bpmLabel, compiledTempo, deleteTempoPoint, hitTempo, moveTempoPoint, setTempoBpm, setTempoRamp, tempoClock, tempoGeom, tempoScale, TEMPO_H } from '../lib/tempoLane';
 import { addSigPoint, barBeatsAt, compiledSig, deleteSigPoint, moveSigPoint, parseSig, setSigMeter, sigAt, sigText, snapToBar, type SigPoint } from '../lib/signatures';
 import { drawTempoLane } from './tempoDraw';
 import { MAX_TEMPO_POINTS, type TempoPoint } from '../api/types';
@@ -128,15 +133,11 @@ function sameDrawnTrack(a: Track | undefined, b: Track): boolean {
 function sameDrawnChannel(a: Channel | undefined, b: Channel): boolean {
   return !!a && a.name === b.name && a.kind === b.kind && a.root === b.root;
 }
-/** True when the Channel Rack already has a sampler channel playing this source. */
-function hasSamplerOf(ref: Id): boolean {
-  return !!S.project.channels?.some(ch => ch.kind === 'sample' && ch.source === ref);
-}
 
 /** `cb`: a comp region boundary (`bnd` = its index in `boundaries(comp.regions)`). */
-/** `head`: on the clip's name bar (the top CLIP_HEAD px), where a right-click opens its menu. */
+/** `head`: on the clip's name bar (the top CLIP_HEAD px). */
 /** `warp`: a warp pin under the pointer (its index in `Clip.warp`); drag re-times around it. */
-interface Hit { c: Clip; edge: 'l' | 'r' | 'fi' | 'fo' | 'cb' | 'menu' | null; bnd?: number; head?: boolean; warp?: number }
+interface Hit { c: Clip; edge: 'l' | 'r' | 'fi' | 'fo' | 'cb' | 'menu' | 'delete' | null; bnd?: number; head?: boolean; warp?: number }
 /** Height (px) of a clip's name bar. */
 const CLIP_HEAD = 15;
 /** Trim zone of a clip's edge (px): this far inside the clip, and this far outside it. Together
@@ -180,33 +181,46 @@ export function Playlist() {
   const [bndHover, setBndHover] = createSignal<{ clipId: Id; i: number } | null>(null);
   // dragging a lane header: past a few px it lifts; the line shows the gap it lands in, the view
   // scrolls at its top and bottom edge, Esc puts it back
+  let clearLanePreview: (() => void) | undefined;
   laneDragStart = (e, from) => {
     const col = (e.currentTarget as HTMLElement).closest<HTMLElement>('.lanesCol');
     if (!col) return;
-    const y0 = e.clientY;
+    const y0 = e.clientY, initialScroll = scrollEl.scrollTop;
+    let preview: ReturnType<typeof rowPreview> | undefined;
+    let lastScroll = scrollEl.scrollTop, lastX = scrollEl.scrollLeft;
+    const clearPreview = () => { preview?.remove(); preview = undefined; };
+    clearLanePreview = clearPreview;
+    const animate = motionOK();
     let lifted = false, cancelled = false, to = from;
     const run = (ev: PointerEvent) => {
-      if (cancelled) return;
+      if (cancelled || !col.isConnected) return;
       if (!lifted) { if (Math.abs(ev.clientY - y0) < 5) return; lifted = true; dragCursor('grabbing'); }
       const y = ev.clientY - col.getBoundingClientRect().top, ts = tops(), n = S.project.tracks.length;
       // the gap nearest the pointer: 0 = above the first lane, n = below the last
       let gap = 0;
       for (let k = 1; k <= n; k++) if (Math.abs(ts[k] - y) < Math.abs(ts[gap] - y)) gap = k;
       to = gap > from ? gap - 1 : gap;
+      if (lastScroll !== scrollEl.scrollTop || lastX !== scrollEl.scrollLeft) {
+        clearPreview(); lastScroll = scrollEl.scrollTop; lastX = scrollEl.scrollLeft;
+      }
+      if (animate) {
+        preview ??= rowPreview([...col.querySelectorAll<HTMLElement>(':scope > .trackBlock')], gridCv, scrollEl);
+        preview.move(from, to, clamp(ev.clientY - y0 + scrollEl.scrollTop - initialScroll, -ts[from], ts[n] - ts[from + 1]));
+      }
       setLaneDrag({ from, to, y: ts[gap] });
       say(to === from ? tl('a.pl.dragTrackSame') : tl('a.pl.dragTrackTo', { name: S.project.tracks[from].name, n: to + 1 }));
     };
     const es = edgeScroller(() => scrollEl.getBoundingClientRect(), (_dx, dy) => { const b = scrollEl.scrollTop; scrollEl.scrollTop += dy; return scrollEl.scrollTop !== b; }, run, { y: true });
-    const esc = escCancels(() => lifted, () => { cancelled = true; setLaneDrag(null); es.stop(); dragCursor(null); say(tl('a.pl.dragTrackCancel')); });
-    track(ev => { run(ev); if (lifted) es.move(ev); }, () => {
-      esc.off();
+    const esc = escCancels(() => lifted, () => { cancelled = true; clearPreview(); setLaneDrag(null); es.stop(); dragCursor(null); say(tl('a.pl.dragTrackCancel')); });
+    track(ev => { run(ev); if (lifted) es.move(ev); }, ev => {
+      clearPreview(); clearLanePreview = undefined; esc.off();
       es.stop();
       if (lifted) dragCursor(null);
       setLaneDrag(null);
-      if (lifted && !cancelled && to !== from) A.moveTrackTo(from, to);
+      if (ev.type === 'pointerup' && lifted && !cancelled && to !== from) A.moveTrackTo(from, to);
     });
   };
-  onCleanup(() => { laneDragStart = null; });
+  onCleanup(() => { clearLanePreview?.(); laneDragStart = null; });
   effect(() => { geom.tops = tops(); });
   // recording starts: make sure the armed track is on screen (a tall mixer can hide it)
   watch(() => S.transport.rec && U.playing, rec => {
@@ -226,16 +240,19 @@ export function Playlist() {
     syncScroll();
   }), { defer: true });
   // the marker strip shows above the ruler while the song has markers; the tempo lane sits
-  // between them, always (the song's tempo map is what the strip edits)
+  // between them when the user shows it, or while the song has a tempo map (lib/tempoLane)
   const mkH = () => (S.project.markers?.length ? MARKER_H : 0);
-  const rowH = () => RULER_H + mkH() + TEMPO_H;
+  const tpH = () => (tpOn() ? TEMPO_H : 0);
+  // a strip that leaves (its last point deleted, the setting off) gets no pointerleave: drop its hover
+  watch(tpOn, on => { if (!on) setTpHover(null); }, { defer: true });
+  const rowH = () => RULER_H + mkH() + tpH();
   effect(() => { geom.top = rowH(); });
   const gridW = () => TOTAL * U.bw;
   const gridH = () => tops()[tops().length - 1];
   const cw = () => Math.max(1, Math.min(vw() - U.headW, gridW()));
   const ch = () => Math.max(1, Math.min(vh() - rowH(), gridH()));
   const editable = () => U.tool === 'draw' || U.tool === 'paint' || U.tool === 'select';
-  const toolCursor = () => ({ draw: 'crosshair', paint: 'copy', erase: 'not-allowed', mute: 'pointer', slice: 'col-resize', select: 'crosshair' })[U.tool];
+  const toolCursor = () => ({ draw: 'crosshair', paint: 'copy', erase: 'not-allowed', mute: 'pointer', slip: 'default', slice: 'col-resize', select: 'crosshair' })[U.tool];
 
   let dirtyGrid = true, dirtyFade = true, dirtyRuler = true, dirtyOv = true, lastRecV = -1, lastPhX = -1, fontEpoch = 0, themeEpoch = -1, lastDpr = 0;
   /** Where the grid canvases sit in grid coordinates (see playlistTile.ts); null = redraw all. */
@@ -283,11 +300,14 @@ export function Playlist() {
   const laneIcons = createMemo((): (string | null)[] => { arrVersion(); return laneAutoIcons(rawOf(S.project)); },
     { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) });
   /** The automation clip under the pointer, and the point / tension handle there. */
-  const [envHover, setEnvHover] = createSignal<{ clip: Id; hover: EnvHit | null } | null>(null);
+  const [envHover, setEnvHover] = createSignal<NonNullable<View['env']> | null>(null);
   // what the grid canvas depends on (not mixer state), split so a zoom does not re-walk every clip.
   // The view's size is not here either: `planTile` asks for a full paint only when the tile's size changes.
   // Scrolling is not here: the canvases scroll with the content and redraw only strips (`draw`)
   effect(() => { U.snap; U.tool; S.transport.rec; S.project.bpm; peaksVersion(); dirtyGrid = true; });
+  const compTempo = createMemo(() => S.project.comps?.length && S.project.tempoPoints?.length
+    ? tempoClock(S.project.tempoPoints, S.project.bpm) : undefined);
+  watch(compTempo, () => { dirtyGrid = true; }, { defer: true });
   // back from the Mix view: paint everything again (a webview may have dropped the hidden canvases' pixels)
   effect(() => { if (!U.mixView) { dirtyGrid = dirtyFade = dirtyRuler = dirtyOv = true; tile = null; } });
   // a zoom step is handled in `draw`: a full paint, or the tile stretched until the zoom settles
@@ -330,7 +350,17 @@ export function Playlist() {
   const editedPats = new Map<Id, number>();
   // clip edits: the old and the new box of each clip; pattern edits: the clips of that pattern;
   // edits of fields the grid does not draw (a fader, a channel's knobs): nothing; anything else redraws the view
-  onCleanup(onArrangementChange((ops, before) => {
+  let overlaps: ReturnType<typeof laneOverlaps> | undefined;
+  onCleanup(onArrangementChange((ops, before, changedClips) => {
+    overlaps = undefined;
+    if (changedClips) {
+      dirtyFade = dirtyOv = true;
+      for (const clip of changedClips) {
+        damageClip(clip.before, before);
+        damageClip(clip.after, before);
+      }
+      return;
+    }
     if (!ops) { dirtyGrid = dirtyFade = dirtyOv = true; lookVer++; editedPats.clear(); return; }
     let byId: Map<Id, Clip> | null = null;
     const old = (id: Id) => (byId ??= new Map(before.clips.map(c => [c.id, c]))).get(id);
@@ -378,7 +408,7 @@ export function Playlist() {
   /** The grid view of one frame; `at` places it on a region of the tile (tile-local CSS px). */
   const frameView = (): View => ({
     offX: 0, offY: 0, W: 0, H: 0, bw: U.bw, snap: U.snap, spb: 60 / S.project.bpm, tops: tops(), sel: new Set(U.sel), editable: editable(), recArmedBg: S.transport.rec, env: envHover(), autoSel: U.autoSel ? { clip: U.autoSel.clip, idx: [...U.autoSel.idx] } : null,
-    rows: rows().map(r => r && { clip: rawOf(r.clip), comp: rawOf(r.comp) }), laneH: LANE_H, audition: { ...S.audition }, stretching: { ...S.stretching }, missing: { ...S.missing }, compSel: U.compSel ? { ...U.compSel } : null, bndHover: bndHover(), ver: lookVer,
+    rows: rows().map(r => r && { clip: rawOf(r.clip), comp: rawOf(r.comp) }), laneH: LANE_H, audition: { ...S.audition }, stretching: { ...S.stretching }, missing: { ...S.missing }, compSel: U.compSel ? { ...U.compSel } : null, bndHover: bndHover(), ver: lookVer, compTempo: compTempo(),
   });
   const at = (v: View, t: Tile, r: Rect): View => ({ ...v, offX: t.x + r.x, offY: t.y + r.y, W: r.w, H: r.h });
   /** Draws the grid into `r` of the grid canvas only (clipped to whole device pixels: nothing is painted twice). */
@@ -388,7 +418,7 @@ export function Playlist() {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip();
     g.fillStyle = T.grid; g.fillRect(r.x, r.y, r.w, r.h);
-    drawGrid(g, { ...at(v, t, r), orgX: t.x, orgY: t.y }, rawOf(S.project), rec);
+    drawGrid(g, { ...at(v, t, r), orgX: t.x, orgY: t.y, dpr }, rawOf(S.project), rec);
     g.restore();
   };
   /**
@@ -513,8 +543,8 @@ export function Playlist() {
       if (P.loop) { g.fillStyle = rgba(T.green, 0.05); g.fillRect(P.loop.a * U.bw - t.x, 0, (P.loop.b - P.loop.a) * U.bw, Math.min(t.h, gridH() - t.y)); }
       const fv = at(frameView(), t, { x: 0, y: 0, w: t.w, h: t.h });
       drawFades(g, fv, P);
-      // stacked clips: recomputed with the overlay, i.e. on clip edits and tile moves, never per frame
-      drawOverlaps(g, fv, P, laneOverlaps(P.clips));
+      // Stacking is in project coordinates and survives scrolling and zooming.
+      drawOverlaps(g, fv, P, overlaps ??= laneOverlaps(P.clips));
       if (fl && flashK > 0) drawFollowFlash(g, fv, P, fl.ids, fl.stopped, Math.min(1, flashK * 1.5));
     }
     // the ruler is cheap: redrawn whole whenever its tile moves
@@ -535,7 +565,7 @@ export function Playlist() {
     drawSigChips(g, t.x, t.w, U.bw, sigShown(), sigHover());
     rulerCv.style.width = t.w + 'px';
     rulerCv.style.transform = `translateX(${t.x}px)`;
-    if (tpCv) {
+    if (tpCv && tpOn()) {
       const sc = tpDragScale ?? tempoScale(tpShown(), S.project.bpm);
       fitCanvas(tpCv, t.w, TEMPO_H);
       const tg = tpCv.getContext('2d')!;
@@ -563,7 +593,7 @@ export function Playlist() {
   };
   /** The head cell's live BPM: what the map plays at the playhead (the draw loop runs per frame). */
   const updateTpHead = (beat: number) => {
-    if (!tpNowEl) return;
+    if (!tpNowEl || !tpOn()) return;
     const txt = bpmAt(tpShown(), S.project.bpm, Math.max(0, beat)).toFixed(2);
     if (tpNowEl.textContent !== txt) tpNowEl.textContent = txt;
   };
@@ -639,8 +669,16 @@ export function Playlist() {
   /** The last pointer position over the playlist (Page Up / Down zoom around it). */
   let lastPtr: { x: number; y: number } | null = null;
   /** Views to go back to with a plain Ctrl+right-click (saved before a range zoom, a preset or a fit). */
-  const views: { bw: number; x: number; y: number }[] = [];
-  const pushView = () => { views.push(viewNow()); if (views.length > 32) views.shift(); };
+  const views: { bw: number; x: number; y: number; hs?: number[] }[] = [];
+  const pushView = (hs?: number[]) => { views.push({ ...viewNow(), hs }); if (views.length > 32) views.shift(); };
+  /** Lane heights (view state, no undo step, like Alt+wheel), one per track; then the scroll once they are laid out. */
+  const setLaneHeights = (hs: readonly number[], y: number) => {
+    const ts = S.project.tracks;
+    if (hs.length !== ts.length) return;
+    if (ts.some((t, i) => t.h !== hs[i])) wheelEdit('heights', tl('a.pl.trackHeights'), ts.map((t, i) => ({ op: 'putTrack', track: { ...plain(t), h: hs[i] } }) as Op));
+    // the queued view scrolls on the next frame; the lanes may be laid out one frame later still
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (!pendingView && Math.abs(scrollEl.scrollTop - y) > 0.5) { scrollEl.scrollTop = y; syncScroll(); } }));
+  };
   const setView = (bw: number, x: number, y = viewNow().y) => {
     holdFollow(); // every user zoom (pointer steps, presets, fit, zoom box) goes through here
     queueView(clamp(bw, A.BW_MIN, A.BW_MAX), x, y);
@@ -666,31 +704,47 @@ export function Playlist() {
   };
   onCleanup(() => { zoomImpl = null; });
   const [zbox, setZbox] = createSignal<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
-  /** Ctrl + right-drag: a box; on release the view zooms horizontally to it. A plain Ctrl+right-click goes back to the previous view. */
+  /**
+   * Ctrl + right-drag: a box over whole lanes (its top and bottom lock to lane boundaries, FL);
+   * on release the view shows exactly the box: the marked time across, the marked lanes down
+   * (as far as the zoom and lane-height limits go). A plain Ctrl+right-click goes back to the
+   * previous view, lane heights included.
+   */
   function zoomBoxDrag(e: PointerEvent) {
     e.preventDefault(); closeMenu();
     const p0 = pt(e);
     let moved = false;
+    const lanes = (q: { y: number }) => rowsInSpan(tops(), p0.y, q.y);
     trackEdge(ev => {
       const q = pt(ev);
-      if (!moved && Math.abs(q.x - p0.x) < 4) return;
+      if (!moved && Math.hypot(q.x - p0.x, q.y - p0.y) < 4) return;
       moved = true;
-      setZbox({ x0: p0.x, y0: p0.y, x1: q.x, y1: q.y });
+      const r = lanes(q), t = tops();
+      setZbox({ x0: p0.x, y0: r ? t[r[0]] : p0.y, x1: q.x, y1: r ? t[r[1] + 1] : q.y });
     }, ev => {
       setZbox(null);
       if (!moved) {
         const v = views.pop();
         if (!v) { say(tl('a.pl.zoomNoBack')); return; }
         setView(v.bw, v.x, v.y);
+        if (v.hs) setLaneHeights(v.hs, v.y);
         say(tl('a.pl.zoomBack'));
         return;
       }
       const q = pt(ev), a = clamp(Math.min(p0.beat, q.beat), 0, TOTAL), b = clamp(Math.max(p0.beat, q.beat), 0, TOTAL);
-      if (b - a < 1e-6) return;
-      pushView();
-      const z = zoomToRange(a, b, viewW(), A.BW_MIN, A.BW_MAX);
-      setView(z.k, z.scroll);
-      say(tl('a.pl.zoomRange', { a: fmtPos(a, sigShown()), b: fmtPos(b, sigShown()) }));
+      const r = lanes(q), ts = S.project.tracks, wide = Math.abs(q.x - p0.x) >= 4;
+      if (!wide && !r) return;
+      const hs0 = ts.map(t => t.h);
+      pushView(hs0);
+      // a box drawn straight down marks lanes only: the time zoom stays
+      const v = viewNow(), z = wide ? zoomToRange(a, b, viewW(), A.BW_MIN, A.BW_MAX) : { k: v.bw, scroll: v.x };
+      if (!r) { setView(z.k, z.scroll); }
+      else {
+        const rs = rows(), fit = fitRows(hs0, ts.map((_, i) => (rs[i]?.comp.takes.length ?? 0) * LANE_H), r[0], r[1], Math.max(1, scrollEl.clientHeight - rowH()), LANE_H_MIN, LANE_H_MAX);
+        setView(z.k, z.scroll, fit.scroll);
+        setLaneHeights(fit.heights, fit.scroll);
+      }
+      say(wide ? tl('a.pl.zoomRange', { a: fmtPos(a, sigShown()), b: fmtPos(b, sigShown()) }) : tl('a.pl.zoomLanes', { n: r![1] - r![0] + 1 }));
     }, 'zoom-in');
   }
 
@@ -746,6 +800,7 @@ export function Playlist() {
   /** What a press inside clip `c` lands on: a fade or comp handle, a trim edge, its menu icon, or its body. */
   function clipHit(c: Clip, x: number, y: number, cx: number, cwid: number, cy: number, spb: number): Hit {
     const bw = U.bw;
+    const head = y - cy < CLIP_HEAD;
     let edge: Hit['edge'] = null;
     {
       if ((c.kind === 'audio' || c.kind === 'comp') && editable() && cwid > 36 && y - cy >= 15 && y - cy <= 25) {
@@ -776,10 +831,13 @@ export function Playlist() {
       const inClipBody = y - cy >= CLIP_HEAD && (c.kind === 'audio' || c.kind === 'pat');
       const ez = cwid < 14 ? 0 : Math.min(inClipBody ? CLIP_BODY_EDGE_IN : EDGE_IN, cwid / 4);
       if (!edge) edge = x - cx < ez ? 'l' : cx + cwid - x < ez ? 'r' : null;
-      // the icon in the clip's top-left corner opens its menu (FL), with either button
-      if (!edge && cwid >= 36 && x - cx < 20 && y - cy < CLIP_HEAD) edge = 'menu';
+      if (!edge && head) {
+        const deleteLeft = c.kind === 'auto' && editable() ? autoClipDeleteLeft(cwid) : null;
+        if (deleteLeft !== null && x - cx >= deleteLeft && x - cx < autoClipDeleteRight(cwid)) edge = 'delete';
+        else if (cwid >= 36 && x - cx < CLIP_MENU_W) edge = 'menu';
+      }
     }
-    return { c, edge, head: y - cy < CLIP_HEAD };
+    return { c, edge, head };
   }
 
   /** The take lane under a grid point, if any. */
@@ -796,6 +854,8 @@ export function Playlist() {
     if (e.buttons) return;
     const p = pt(e), L = laneHit(p.x, p.y), h0 = L ? null : hit(p.x, p.y);
     const near = L || h0 ? null : nearEdge(p.x, p.y), h: Hit | null = h0 ?? near;
+    const deleteHover = h?.edge === 'delete', title = deleteHover ? tl('a.pl.deleteClip') : '';
+    if (gridCv.title !== title) gridCv.title = title;
     if (L) { CA.compHover.clipId = L.clip.id; CA.compHover.cb = L.cb; }
     else if (h?.c.kind === 'comp') { CA.compHover.clipId = h.c.id; CA.compHover.cb = toComp(h.c, p.beat); }
     else CA.compHover.clipId = null;
@@ -806,15 +866,19 @@ export function Playlist() {
     const prevEnv = envHover();
     if (h?.c.kind === 'auto' && editable()) {
       const hv = envAt(h.c, p.x, p.y);
-      if (!prevEnv || prevEnv.clip !== h.c.id || !sameHit(prevEnv.hover, hv)) setEnvHover({ clip: h.c.id, hover: hv });
+      if (!prevEnv || prevEnv.clip !== h.c.id || !sameHit(prevEnv.hover, hv) || prevEnv.deleteHover !== deleteHover) {
+        setEnvHover({ clip: h.c.id, hover: hv, deleteHover });
+      }
       if (!prevEnv || prevEnv.clip !== h.c.id) say(tl('a.pl.autoEditHint'));
       if (hv) { const c = hv.kind === 'point' ? 'move' : 'ns-resize'; if (gridCv.style.cursor !== c) gridCv.style.cursor = c; return; }
     } else if (prevEnv) setEnvHover(null);
     // the first time the pointer is on a clip: where its menu is and where a right-click deletes
-    if (h0 && !clipHinted && h0.c.kind !== 'auto' && editable()) { clipHinted = true; say(tl('a.pl.clipRmbHint')); }
+    if (h0 && h0.c.kind !== 'auto' && !clipHinted && editable()) { clipHinted = true; say(tl('a.pl.clipRmbHint')); }
     let cur = toolCursor();
-    if (h) {
-      if (h.edge === 'menu') cur = 'pointer';
+    // Slip: the arrows over a clip whose content can slide, a refusal over one that cannot
+    if (h && U.tool === 'slip') cur = canSlip(h.c) ? 'ew-resize' : 'not-allowed';
+    else if (h) {
+      if (h.edge === 'menu' || h.edge === 'delete') cur = 'pointer';
       else if (h.edge === 'fi' || h.edge === 'fo' || h.edge === 'cb') cur = 'col-resize';
       else if (h.edge) cur = editable() ? 'ew-resize' : toolCursor();
       else cur = editable() ? 'grab' : toolCursor();
@@ -828,12 +892,27 @@ export function Playlist() {
     const modK = e.ctrlKey || e.metaKey;
     if (e.button === 2 && modK) return zoomBoxDrag(e);
     const p = pt(e), h = hit(p.x, p.y), id = h?.c.id ?? null;
-    // right-click on a clip's name bar: its menu; on the rest of the clip: delete (FL)
     if (e.button === 2 && h?.head && h.edge !== 'cb') {
       e.preventDefault(); closeMenu();
       return openClipMenu(e.clientX, e.clientY, h.c, p);
     }
-    if (h?.c.kind === 'auto' && editable() && (e.button === 0 || e.button === 2) && envDown(e, h.c, p.x, p.y)) return;
+    if (e.button === 0 && h?.edge === 'delete') {
+      e.preventDefault(); closeMenu();
+      const clipId = h.c.id, { clientX, clientY } = e;
+      track(() => {}, ev => {
+        if (ev.type !== 'pointerup' || Math.hypot(ev.clientX - clientX, ev.clientY - clientY) > 5) return;
+        const q = pt(ev), release = hit(q.x, q.y);
+        if (release?.edge !== 'delete' || release.c.id !== clipId) return;
+        if (U.autoSel?.clip === clipId) setU('autoSel', null);
+        A.delIds([clipId]);
+      });
+      return;
+    }
+    if (h?.c.kind === 'auto' && editable() && (e.button === 0 || e.button === 2)) {
+      if (envDown(e, h.c, p.x, p.y)) return;
+      // Short lanes still reserve the envelope for editing points.
+      if (e.button === 2) { e.preventDefault(); closeMenu(); return; }
+    }
     const near = h || modK || laneHit(p.x, p.y) ? null : nearEdge(p.x, p.y);
     if (near && (e.button === 0 || e.button === 2)) {
       // an automation point drawn on the clip's edge reaches past it: the point, not a trim
@@ -843,11 +922,12 @@ export function Playlist() {
         return resizeDrag(e, near.c, near.edge);
       }
     }
-    if (U.autoSel && (!h || h.c.id !== U.autoSel.clip)) setU('autoSel', null);
+    if (U.autoSel && (!h || h.c.id !== U.autoSel.clip || (h.head && e.button === 0))) setU('autoSel', null);
     const L = laneHit(p.x, p.y);
     if (L) {
       e.preventDefault(); closeMenu();
       if (e.button === 2) { const sx = e.clientX, sy = e.clientY; track(() => {}, () => openTakeMenu(sx, sy, L, L.take)); return; }
+      if (e.button === 0 && (e.shiftKey || U.tool === 'slip')) return takeSlipDrag(e, L, e.ctrlKey || e.metaKey);
       if (e.button === 0) return swipeDrag(e, L);
       return;
     }
@@ -862,6 +942,7 @@ export function Playlist() {
     if (tool === 'mute') return muteDrag(id);
     if (tool === 'slice') return sliceDrag(e, p, id);
     if (modK || (tool === 'select' && id == null)) return marqueeDrag(e, p, id);
+    if (tool === 'slip') { if (h) slipDrag(e, h.c); else setU('sel', []); return; }
     if (h) {
       const clip = h.c;
       if (clip.kind !== 'comp') setU('cur', { kind: clip.kind, ref: clip.ref, clipId: clip.id });
@@ -901,9 +982,21 @@ export function Playlist() {
     if (hidden) say(tl('a.pl.stacked', { n: hidden + 1 }));
     const sx = e.clientX, sy = e.clientY, n = S.project.tracks.length, gx0 = sx - gridLeft();
     const t0 = trackAtYClamped(sy - gridEl.getBoundingClientRect().top);
-    let moved = false, lastD = NaN, lastDt = NaN;
+    // the edges the moved clips stick to: every clip that stays (a copy also sticks to its original)
+    const edges = edgeIndex(clone ? S.project.clips : S.project.clips.filter(c => !idSet.has(c.id)));
+    let moved = false, lastD = NaN, lastDt = NaN, lastButted = false;
+    // an audio clip dragged (not copied) onto the Channel Rack becomes a sampler channel of it there
+    const toRack = !clone && clip.kind === 'audio';
+    const overRack = (ev: PointerEvent) => toRack && !!document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.rackbody');
+    const putBack = () => { if (lastD !== 0 || lastDt !== 0) g.update([{ op: 'putClips', clips: orig }]); lastD = 0; lastDt = 0; lastButted = false; };
     trackEdge(ev => {
       if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 3) return;
+      if (moved && overRack(ev)) {
+        // over the rack the clip stays where it was: the drop adds a channel, it moves nothing
+        putBack(); lastD = NaN;
+        say(tl('a.pl.dropToSampler'));
+        return;
+      }
       if (!moved && clone) {
         const copies = orig.map(c => ({ ...c, id: allocId() }));
         lead = copies[orig.findIndex(c => c.id === clip.id)].id;
@@ -914,17 +1007,33 @@ export function Playlist() {
       moved = true;
       const o = orig.find(c => c.id === lead)!;
       const raw = (ev.clientX - gridLeft() - gx0) / U.bw;
-      // snap the distance moved, not the start: a clip placed off the grid keeps its offset (as FL Studio does)
-      const d0 = snapAt(raw, ev.altKey);
       const dt0 = trackAtYClamped(ev.clientY - gridEl.getBoundingClientRect().top) - t0;
-      const [d, dt] = clampMove(orig, d0, dt0, n);
+      // an edge a few pixels from a neighbour's edge lands on it, off the grid too (Alt: free);
+      // otherwise snap the distance moved, not the start: a clip placed off the grid keeps its offset (as FL Studio does)
+      // the tracks the group can really move first: the magnet looks on the tracks the clips land on
+      const dtc = clampMove(orig, 0, dt0, n)[1];
+      const mag = ev.altKey ? null : magnetMove(orig, edges, raw, dtc, EDGE_MAGNET_PX / U.bw);
+      const d0 = mag ?? snapAt(raw, ev.altKey);
+      const [d, dt] = clampMove(orig, d0, dtc, n);
+      const butted = mag != null && d === mag;
       // most pointer moves land on the same snapped place: nothing to apply, send or repaint
-      if (d === lastD && dt === lastDt) return;
-      lastD = d; lastDt = dt;
-      g.update([{ op: 'putClips', clips: moveClips(orig, d, dt) }]);
+      // (but the magnet taking hold or letting go at the same place is news for the status line)
+      if (d === lastD && dt === lastDt && butted === lastButted) return;
+      const same = d === lastD && dt === lastDt;
+      lastD = d; lastDt = dt; lastButted = butted;
+      if (!same) g.update([{ op: 'putClips', clips: moveClips(orig, d, dt) }]);
       const src = srcOf(o);
-      say((clone ? tl('a.pl.copyPrefix') : '') + (src ? src.name : '') + ' → ' + fmtPos(o.start + d, sigShown()) + ' · ' + (S.project.tracks[o.track + dt]?.name ?? ''));
-    }, () => g.end(), 'grabbing');
+      say((clone ? tl('a.pl.copyPrefix') : '') + (src ? src.name : '') + ' → ' + fmtPos(o.start + d, sigShown()) + ' · ' + (S.project.tracks[o.track + dt]?.name ?? '')
+        + (butted ? ' · ' + tl('a.pl.butted') : ''));
+    }, ev => {
+      if (moved && overRack(ev)) {
+        putBack();
+        g.end();
+        void samplerFromClip(clip.id);
+        return;
+      }
+      g.end();
+    }, 'grabbing');
   }
 
   function resizeDrag(e: PointerEvent, clip: Clip, edge: 'l' | 'r') {
@@ -938,17 +1047,20 @@ export function Playlist() {
     // what a clip shows: its audio, its comp, its pattern (a pattern clip stops at the pattern's end, #245)
     const patLen = (c: Clip) => S.project.patterns.find(x => x.id === c.ref)?.len ?? Infinity;
     const srcLenOf = (c: Clip) => (c.kind === 'audio' || c.kind === 'comp' ? clipSrcLen(c) : c.kind === 'pat' ? patLen(c) : Infinity);
-    // the shortest a trim leaves a clip: one grid unit; with Alt (off the grid) a 64th, whatever the zoom
-    const minOf = (alt: boolean) => (alt ? 1 / 16 : Math.max(1 / 16, snapRes(U.snap, U.bw) || 1 / 16));
+    // the shortest a trim leaves a clip: one grid unit; with Alt (off the grid) a 128th, whatever the zoom
+    const minOf = (alt: boolean) => (alt ? MIN_CLIP_LEN : Math.max(MIN_CLIP_LEN, snapRes(U.snap, U.bw) || MIN_CLIP_LEN));
     // the edge of a selected clip trims the whole selection by the same amount (FL / Ableton)
     const others = U.sel.includes(o.id) ? S.project.clips.filter(c => c.id !== o.id && U.sel.includes(c.id)).map(plain) : [];
+    // the edge sticks to the edges of the clips that do not change, on its track
+    const edges = edgeIndex(S.project.clips.filter(c => c.track === o.track && c.id !== o.id && !others.some(x => x.id === c.id)));
     let last = [o, ...others].map(c => c.start + ':' + c.len).join('|'), moved = false;
     trackEdge(ev => {
       if (!moved && Math.abs(ev.clientX - sx) < 3) return; // a click on an edge is not a trim
       moved = true;
       const raw = (ev.clientX - gridLeft() - gx0) / U.bw, edge0 = edge === 'r' ? o.start + o.len : o.start;
       const minL = minOf(ev.altKey);
-      const target = snapAt(edge0 + raw, ev.altKey);
+      const mag = ev.altKey ? null : magnetEdge(edge0 + raw, o.track, edges, EDGE_MAGNET_PX / U.bw);
+      const target = mag ?? snapAt(edge0 + raw, ev.altKey);
       const nc = resizeClip(o, edge, target, minL, srcLenOf(o));
       const delta = (edge === 'r' ? nc.start + nc.len : nc.start) - edge0;
       const all = [nc, ...resizeClips(others, edge, delta, minL, srcLenOf)];
@@ -956,7 +1068,9 @@ export function Playlist() {
       const held = o.kind === 'pat' && (edge === 'r'
         ? target > nc.start + nc.len + 1e-9 && nc.start + nc.len < TOTAL - 1e-9
         : target < nc.start - 1e-9 && nc.start > 1e-9);
-      const text = tl(held ? 'a.pl.patEnd' : 'a.pl.startLen', { pos: fmtPos(nc.start, sigShown()), len: nc.len.toFixed(2), name: srcOf(o)?.name ?? '' });
+      const butted = mag != null && Math.abs((edge === 'r' ? nc.start + nc.len : nc.start) - mag) < 1e-9;
+      const text = tl(held ? 'a.pl.patEnd' : 'a.pl.startLen', { pos: fmtPos(nc.start, sigShown()), len: nc.len.toFixed(2), name: srcOf(o)?.name ?? '' })
+        + (butted ? ' · ' + tl('a.pl.butted') : '');
       const key = all.map(c => c.start + ':' + c.len).join('|');
       if (key === last) { if (held) say(text); return; }
       last = key;
@@ -965,13 +1079,61 @@ export function Playlist() {
     }, () => g.end(), 'ew-resize', { x: true });
   }
 
+  /** What clip `c` shows, in beats: its audio as it plays (stretched), its comp, its pattern; Infinity for automation. */
+  const contentLen = (c: Clip) => (c.kind === 'audio' || c.kind === 'comp' ? clipSrcLen(c) : c.kind === 'pat' ? (S.project.patterns.find(x => x.id === c.ref)?.len ?? Infinity) : Infinity);
+  /** Whether the Slip tool has anything to slide in `c`: content longer than the clip shows. */
+  const canSlip = (c: Clip) => { const r = slipRange(c, contentLen(c)); return !!r && r[1] - r[0] > 1e-9; };
+  /**
+   * Slip (FL's Slip tool, S): a horizontal drag on a clip slides what it plays inside its
+   * edges. Start and length stay; the offset follows the pointer, on the Playlist's snap (the
+   * distance snaps, as in a move; Alt = free), and stops where the clip's content starts or
+   * ends. A selected clip slips the whole selection, each clip within its own content. One
+   * undo step; Esc puts everything back.
+   */
+  function slipDrag(e: PointerEvent, clip: Clip) {
+    if (clip.kind !== 'comp') setU('cur', { kind: clip.kind, ref: clip.ref, clipId: clip.id });
+    const ids = U.sel.includes(clip.id) ? [...U.sel] : [clip.id];
+    setU('sel', ids);
+    const lead = plain(clip), range = slipRange(lead, contentLen(lead));
+    if (!range) { say(tl('a.pl.slipNot')); return; }
+    if (range[1] - range[0] <= 1e-9) { say(tl('a.pl.slipWhole', { name: srcOf(lead)?.name ?? '' })); return; }
+    const idSet = new Set(ids);
+    // the lead first: its offset is what the status line reads
+    const orig = [lead, ...S.project.clips.filter(c => c.id !== lead.id && idSet.has(c.id)).map(plain).filter(canSlip)];
+    const g = new Gesture(tl('a.pl.slipClips'));
+    const sx = e.clientX, gx0 = sx - gridLeft();
+    let moved = false, cancelled = false, last = orig.map(c => c.offset).join('|');
+    const esc = escCancels(() => moved && !cancelled, () => {
+      cancelled = true;
+      g.update([{ op: 'putClips', clips: orig }]);
+      g.end();
+      dragCursor(null);
+      say(tl('a.pl.slipCancel'));
+    });
+    track(ev => {
+      if (cancelled || (!moved && Math.abs(ev.clientX - sx) < 3)) return;
+      moved = true;
+      const d = snapAt((ev.clientX - gridLeft() - gx0) / U.bw, ev.altKey);
+      const all = slipClips(orig, d, contentLen), key = all.map(c => c.offset).join('|');
+      const nc = all[0], done = lead.offset - nc.offset;
+      // the pointer went past where the content starts or ends: say why it stops
+      const held = Math.abs(done - d) > 1e-9;
+      const text = tl('a.pl.slipBy', { name: srcOf(lead)?.name ?? '', d: (done > 0 ? '+' : done < 0 ? '−' : '') + Math.abs(done).toFixed(3), off: nc.offset.toFixed(3) })
+        + (held ? ' · ' + tl(nc.offset <= range[0] + 1e-9 ? 'a.pl.slipAtStart' : 'a.pl.slipAtEnd') : '');
+      if (key === last) { if (held) say(text); return; }
+      last = key;
+      g.update([{ op: 'putClips', clips: all }]);
+      say(text);
+    }, () => { esc.off(); if (!cancelled) g.end(); }, 'ew-resize');
+  }
+
   /** Stretch mode: the edge of an audio clip makes it play longer or shorter (the selected audio
    *  clips by the same factor); the other edge stays. */
   function stretchDrag(e: PointerEvent, clip: Clip, edge: 'l' | 'r') {
     const g = new Gesture(tl('a.pl.stretchClip'));
     const o = plain(clip), sx = e.clientX, gx0 = sx - gridLeft();
-    // the shortest a trim leaves a clip: one grid unit; with Alt (off the grid) a 64th, whatever the zoom
-    const minOf = (alt: boolean) => (alt ? 1 / 16 : Math.max(1 / 16, snapRes(U.snap, U.bw) || 1 / 16));
+    // the shortest a trim leaves a clip: one grid unit; with Alt (off the grid) a 128th, whatever the zoom
+    const minOf = (alt: boolean) => (alt ? MIN_CLIP_LEN : Math.max(MIN_CLIP_LEN, snapRes(U.snap, U.bw) || MIN_CLIP_LEN));
     const others = U.sel.includes(o.id) ? S.project.clips.filter(c => c.id !== o.id && c.kind === 'audio' && U.sel.includes(c.id)).map(plain) : [];
     const durOf = (c: Clip) => S.project.sources.find(s => s.id === c.ref)?.dur ?? 0;
     let last = '', moved = false;
@@ -994,10 +1156,6 @@ export function Playlist() {
     }, () => g.end(), 'ew-resize', { x: true });
   }
 
-  /** A warp pin dragged: the moment it pins stays, the place it lands follows the pointer (free,
-   *  not snapped — lining a transient up with the grid is done by eye, as in Live). The bounds
-   *  keep the map one the engine accepts: the neighbours' spacing and both adjacent segments'
-   *  stretch range (including the implicit ends). */
   function warpDrag(e: PointerEvent, clip: Clip, i: number) {
     const g = new Gesture(tl('a.pl.warpMove'));
     const o = plain(clip), spb = 60 / S.project.bpm, sx = e.clientX;
@@ -1009,7 +1167,9 @@ export function Playlist() {
       if (!moved && Math.abs(ev.clientX - sx) < 3) return;
       moved = true;
       const d = (ev.clientX - sx) / U.bw;
-      const to = clamp(to0 + d * spb, lo, Math.max(lo, hi));
+      const free = to0 + d * spb;
+      const to = unit(ev.altKey) ? snapWarpTime(o, free, spb, beat => snapAt(beat, false)) : clamp(free, lo, hi);
+      if (to < lo || to > hi) return;
       if (Math.abs(to - last) < 1e-9) return;
       last = to;
       g.update([{ op: 'putClips', clips: [moveWarp(o, i, to)] }]);
@@ -1057,6 +1217,20 @@ export function Playlist() {
     }, () => g.end(), 'copy');
   }
 
+  function markCuts(clips: Clip[], beat: number) {
+    const seen = new Set<number>();
+    for (const clip of clips) {
+      if (seen.has(clip.track)) continue;
+      seen.add(clip.track);
+      const top = tops()[clip.track], height = S.project.tracks[clip.track].h;
+      if (top + height >= scrollEl.scrollTop && top <= scrollEl.scrollTop + scrollEl.clientHeight)
+        editMark(gridEl, beat * U.bw, top + 1, 2, Math.max(1, height - 2));
+    }
+  }
+  function splitClip(id: Id, beat: number, withSelection = true) {
+    markCuts(A.sliceAt(id, beat, withSelection), beat);
+  }
+
   /**
    * Slice (FL): a click cuts the clip under the pointer; dragged down or up, the line cuts every
    * clip it crosses on the lanes in between, as one undo step.
@@ -1075,11 +1249,12 @@ export function Playlist() {
     }, ev => {
       setU('marquee', null);
       if (ev.type !== 'pointerup') return;
-      if (!dragged) { if (id) A.sliceAt(id, b, false); return; }
+      if (!dragged) { if (id) splitClip(id, b, false); return; }
       if (t0 < 0) return;
       const cut = sliceAcross(S.project.clips.map(plain), b, t0, t1, allocId);
       if (!cut.length) return;
       commit([{ op: 'putClips', clips: cut }], tl('a.pl.sliceClips'));
+      markCuts(cut, b);
       say(tl('a.pl.sliceLine', { pos: fmtPos(b, sigShown()), n: cut.length / 2 }));
     }, 'col-resize', { y: true });
   }
@@ -1141,8 +1316,7 @@ export function Playlist() {
     const sx = e.clientX, sy = e.clientY;
     const ev = (x: PointerEvent): PlRightEv => ({ clientX: x.clientX, clientY: x.clientY, ...pt(x) });
     // FL: right-click deletes, right-drag deletes what it crosses, a double right-click on
-    // empty space held and swept mutes (playlistRight.ts). A clip's name bar opens the menu
-    // (handled before this); a comp boundary keeps its menu.
+    // empty space held and swept mutes (playlistRight.ts). A comp boundary keeps its menu.
     playlistRightDown({
       clips: () => rawOf(S.project).clips,
       onSegment: clipsOnSegment,
@@ -1179,7 +1353,7 @@ export function Playlist() {
     if (h.c.kind === 'pat') openPattern(h.c.ref, true);
   };
 
-  // ---------- automation envelope editing (inline, after a double-click on an automation clip) ----------
+  // ---------- inline automation envelope editing ----------
   const envGeom = (c: Clip) => {
     const t = tops(), tr = S.project.tracks[c.track], cy = t[c.track] + 1, by = cy + 15, bh = tr.h - 2 - 15, pad = 3;
     return { by, bh, X: (tt: number) => (c.start + tt - c.offset) * U.bw, Y: (v: number) => by + pad + (1 - v) * (bh - 2 * pad), T: (x: number) => x / U.bw - c.start + c.offset, V: (y: number) => clamp(1 - (y - by - pad) / (bh - 2 * pad), 0, 1) };
@@ -1201,30 +1375,23 @@ export function Playlist() {
     commit([putEnv(a, plain(a.points).map((q, i) => (idx.includes(i) ? withTension(q, 0) : q)))], tl('a.pl.straighten'));
     say(tl('a.pl.straighten'));
   };
-  /**
-   * A press on an automation clip's envelope (below its header). Points and handles work without
-   * an edit mode, as in FL: drag a point (Shift locks the value, Ctrl the time, Alt skips the
-   * snap); drag a handle to bend (Ctrl: finer); double-click a point to delete it, a handle to
-   * straighten, empty envelope to add a point; Ctrl+drag selects points; right-click adds a point
-   * (held: placed by the drag), opens a point's menu, or straightens a handle. False: not ours
-   * (the clip moves as any clip).
-   */
+  /** Edits points and tension handles below the clip header. Returns false for clip-level gestures. */
   const envDown = (e: PointerEvent, c: Clip, x: number, y: number): boolean => {
     const a = autoById(c.ref); if (!a) return false;
     const G = envGeom(c);
     if (y < G.by || G.bh < 14) return false;
     if (e.button === 0 && (U.tool === 'erase' || U.tool === 'mute' || U.tool === 'slice')) return false;
     const pts = plain(a.points), hit = hitEnv(pts, pickGeom(c), x, y), modK = e.ctrlKey || e.metaKey;
+    const right = e.button === 2;
     e.preventDefault(); closeMenu();
     if (!U.sel.includes(c.id)) setU('sel', [c.id]);
-    if (e.button === 2) {
-      if (hit?.kind === 'point') { const sx = e.clientX, sy = e.clientY, i = hit.i; track(() => {}, () => openPointMenu(sx, sy, c, i)); return true; }
-      if (hit?.kind === 'handle') { straighten(a, [hit.i]); return true; }
-      addAndDrag(e, c, a, G, x, y);
-      return true;
-    }
     if (hit?.kind === 'point') {
-      if (dblCheck('ap' + c.id + ':' + hit.i)) {
+      if (right && e.shiftKey) {
+        const { clientX, clientY } = e;
+        track(() => {}, () => openPointMenu(clientX, clientY, c, hit.i));
+        return true;
+      }
+      if (right || dblCheck('ap' + c.id + ':' + hit.i)) {
         const left = deletePoints(pts, new Set([hit.i]));
         if (!left) { say(tl('a.pl.autoMinPoint')); return true; }
         commit([putEnv(a, left)], tl('a.pl.deletePoint')); setU('autoSel', null); say(tl('a.pl.pointDeleted'));
@@ -1244,12 +1411,12 @@ export function Playlist() {
       return true;
     }
     if (hit?.kind === 'handle') {
-      if (dblCheck('ah' + c.id + ':' + hit.i)) { straighten(a, [hit.i]); return true; }
+      if (right || dblCheck('ah' + c.id + ':' + hit.i)) { straighten(a, [hit.i]); return true; }
       tensionDrag(e, a, pts, hit.i);
       return true;
     }
     if (modK) { pointMarquee(e, c, a, G, e.shiftKey); return true; }
-    if (dblCheck('ab' + c.id)) { addAndDrag(e, c, a, G, x, y); return true; }
+    if (right || dblCheck('ab' + c.id)) { addAndDrag(e, c, a, G, x, y); return true; }
     setU('autoSel', null);
     return false;
   };
@@ -1285,6 +1452,7 @@ export function Playlist() {
     const { points, i } = addPoint(plain(a.points), Math.max(0, envT(c, G, x, e.altKey)), G.V(y));
     const g = new Gesture(tl('a.pl.addPoint'));
     g.update([putEnv(a, points)]);
+    editMark(gridEl, G.X(points[i].t) - 6, G.Y(points[i].v) - 6, 12, 12, true);
     setU('autoSel', { clip: c.id, idx: [i] });
     say(a.name + ' · ' + valText(a, points[i].v) + ' · ' + fmtPos(c.start + points[i].t - c.offset, sigShown()));
     pointDrag(e, c, a, G, points, [i], i, g);
@@ -1358,6 +1526,40 @@ export function Playlist() {
       say(tl('a.pl.swipeHint'));
     }, 'text');
   }
+  /**
+   * Shift+drag on a take lane slides the take's audio under it — the fix for a take that
+   * came out late or early (Ctrl+Shift: every take of the comp, for a recording offset
+   * that was off). Not snapped: timing fixes are milliseconds.
+   */
+  function takeSlipDrag(e: PointerEvent, L: LaneHit, all: boolean) {
+    const comp = plain(L.comp), take = plain(L.take);
+    const tempo = tempoClock(S.project.tempoPoints, S.project.bpm);
+    const ids = all ? comp.takes.map(t => t.id) : [take.id];
+    const origin = L.clip.start - L.clip.offset;
+    const windows = new Map(comp.takes.map(t => {
+      const start = origin + t.start;
+      return [t.id, {
+        spb: tempo.secondsPerBeat(start),
+        source: S.project.sources.find(s => s.id === t.ref)?.dur ?? 0,
+        span: tempo.secondsAt(start + t.len) - tempo.secondsAt(start),
+      }] as const;
+    }));
+    const sourceWindow = (t: Take) => windows.get(t.id)!;
+    const time0 = tempo.secondsAt(pt(e).beat), sx = e.clientX;
+    let g: Gesture | null = null;
+    track(ev => {
+      if (!g && Math.abs(ev.clientX - sx) < 3) return;
+      const r = slipTakes(comp, ids, tempo.secondsAt(pt(ev).beat) - time0, sourceWindow);
+      if (!g && r.d === 0) return;
+      if (!g) g = new Gesture(tl('a.pl.takeSlip'));
+      g.update([{ op: 'putComp', comp: r.comp }]);
+      const ms = Math.round(r.d * 1000);
+      say(tl(all ? 'a.pl.takeSlipAll' : 'a.pl.takeSlipOne', { name: take.name, ms: (ms > 0 ? '+' : '') + ms }));
+    }, () => {
+      if (g) g.end();
+      else say(tl('a.pl.takeSlipHint'));
+    }, 'ew-resize');
+  }
   function boundaryDrag(e: PointerEvent, clip: Clip, i: number) {
     const cp = compById(clip.ref); if (!cp) return;
     const comp = plain(cp), c = plain(clip), b = boundaries(comp.regions)[i]; if (!b) return;
@@ -1383,6 +1585,31 @@ export function Playlist() {
     ], 130);
   }
 
+  async function editWarpPins(c: Clip, subdivision?: number) {
+    const { id, ref } = c;
+    try {
+      const detect = subdivision == null || !c.warp?.length;
+      const pairs = detect ? await be().sourceOnsets(ref) : new Float32Array();
+      const now = S.project.clips.find(x => x.id === id);
+      if (!now || now.ref !== ref || now.kind !== 'audio' || now.resample || (detect && now.rev)) {
+        say(tl('a.pl.warpGone')); return;
+      }
+      const o = plain(now), dur = S.project.sources.find(s => s.id === ref)?.dur ?? 0;
+      if (subdivision != null) {
+        const result = quantizeWarp(o, pairs, dur, S.project.bpm, subdivision);
+        if (result.changed) commit([{ op: 'putClips', clips: [result.clip] }], tl('a.pl.quantizeAudio'));
+        say(tl('a.pl.quantizedPins', { n: result.moved }));
+      } else {
+        const seconds: number[] = [];
+        for (let i = 0; i + 1 < pairs.length; i += 2) seconds.push(pairs[i] * dur);
+        const pinned = markersAtTransients(o, seconds, dur);
+        if (!pinned) { say(tl('a.pl.warpFull')); return; }
+        commit([{ op: 'putClips', clips: [pinned] }], tl('a.pl.warpTransients'));
+        say(tl('a.pl.warpPins', { n: pinned.warp?.length ?? 0 }));
+      }
+    } catch { say(tl('a.pl.warpOnsetsFail')); }
+  }
+
   function openClipMenu(x: number, y: number, c: Clip, p: { beat: number }) {
     if (!U.sel.includes(c.id)) setU('sel', [c.id]);
     if (c.kind === 'comp') return openCompMenu(x, y, c, p);
@@ -1402,7 +1629,7 @@ export function Playlist() {
         { t: 'sep' },
         { t: 'item', label: c.muted ? tl('a.pl.unmute') : tl('a.pl.mute'), kbd: 'Alt+M', act: A.toggleMuteSel },
         { t: 'item', label: tl('a.pl.duplicate'), kbd: 'Ctrl+B', act: A.duplicate },
-        { t: 'item', label: tl('a.pl.splitHere'), act: () => A.sliceAt(c.id, snapAt(p.beat, false)) },
+        { t: 'item', label: tl('a.pl.splitHere'), act: () => splitClip(c.id, snapAt(p.beat, false)) },
         { t: 'item', label: tl('a.pl.selAllAuto'), act: () => setU('sel', S.project.clips.filter(v => v.kind === 'auto' && v.ref === c.ref).map(v => v.id)) },
         { t: 'sep' },
         { t: 'item', label: tl('a.pl.deleteClip'), kbd: 'Del', danger: true, act: () => A.delIds(U.sel.includes(c.id) ? [...U.sel] : [c.id]) },
@@ -1411,21 +1638,29 @@ export function Playlist() {
       return;
     }
     const all = () => setU('sel', S.project.clips.filter(v => v.kind === c.kind && v.ref === c.ref).map(v => v.id));
+    const rename = {
+      label: tl(isPat ? 'a.pl.renamePat' : 'a.pl.renameAudio'),
+      title: scopeTip(isPat ? 'pat' : 'audio'),
+      act: () => openRename(x, y, src?.name ?? '', v => A.setSrcProp(c, { name: v })),
+    };
+    const splits = [
+      { label: tl('a.pl.splitHere'), act: () => splitClip(c.id, snapAt(p.beat, false)) },
+      { label: tl('a.pl.splitAtHead'), act: () => splitClip(c.id, curBeat()) },
+    ];
     const items: MenuItem[] = [
-      { t: 'title', label: (isPat ? 'Pattern · ' : 'Audio · ') + (src?.name ?? '') },
-      { t: 'item', label: tl(isPat ? 'a.pl.renamePat' : 'a.pl.renameAudio'), title: scopeTip(isPat ? 'pat' : 'audio'), act: () => openRename(x, y, src?.name ?? '', v => A.setSrcProp(c, { name: v })) },
+      { t: 'title', label: (isPat ? 'Pattern · ' : 'Audio · ') + (src?.name ?? ''), rename: isPat ? undefined : rename },
+      ...(isPat ? [{ t: 'item', ...rename } as const] : []),
       { t: 'swatches', current: (src as { color?: string } | undefined)?.color, pick: col => A.setSrcProp(c, { color: col }) },
-      { t: 'sec', label: tl('a.pl.secEdit') },
+      isPat ? { t: 'sec', label: tl('a.pl.secEdit') } : { t: 'sep' },
       { t: 'item', label: c.muted ? tl('a.pl.unmute') : tl('a.pl.mute'), kbd: 'Alt+M', act: A.toggleMuteSel },
       { t: 'item', label: tl('a.pl.duplicate'), kbd: 'Ctrl+B', act: A.duplicate },
       ...(isPat ? [{ t: 'sub', label: tl('a.pl.clipboard'), items: [
         { t: 'item', label: tl('a.pl.copy'), kbd: 'Ctrl+C', act: A.copy },
         { t: 'item', label: tl('a.pl.cut'), kbd: 'Ctrl+X', act: A.cut },
       ] } as MenuItem] : []),
-      { t: 'sub', label: tl('a.pl.split'), items: [
-        { t: 'item', label: tl('a.pl.splitHere'), act: () => A.sliceAt(c.id, snapAt(p.beat, false)) },
-        { t: 'item', label: tl('a.pl.splitAtHead'), act: () => A.sliceAt(c.id, curBeat()) },
-      ] },
+      isPat ? { t: 'sub', label: tl('a.pl.split'), items: splits.map(split => ({ t: 'item', ...split })) }
+        : { t: 'chips', label: tl('a.pl.split'), options: [tl('a.pl.splitChipHere'), tl('a.pl.splitChipHead')],
+            optionLabels: splits.map(split => split.label), active: -1, pick: i => splits[i].act() },
       ...(isPat ? [
         { t: 'sec', label: 'Pattern' } as MenuItem,
         { t: 'item', label: tl('a.pl.editPattern'), kbd: tl('a.pl.dblClick'), act: () => openPattern(c.ref, true) } as MenuItem,
@@ -1433,13 +1668,14 @@ export function Playlist() {
       ] : [
         // the audio clip's own menu holds what is done to the clip from here; its volume, stretch method
         // and editor (double-click) live in the Sample editor
-        { t: 'sec', label: 'Audio' } as MenuItem,
+        { t: 'sep' } as MenuItem,
         ...(c.kind === 'audio' ? [
           ...(c.ref in S.missing ? [{ t: 'item', label: tl('d.miss.menu'), title: S.missing[c.ref], act: () => setU('missingOpen', true) } as MenuItem] : []),
           { t: 'item', label: tl('a.pl.makeUnique'), title: tl('a.pl.makeUniqueAudioTip'), act: () => A.makeUnique(c) } as MenuItem,
           { t: 'item', label: tl('a.pl.editPitch'), kbd: c.tune?.notes.length ? tl('a.pl.edited') : '', act: () => A.openPitchEditor(c.id) } as MenuItem,
           // a playlist drop plays the source directly; this adds the rack entry for it (FL's audio clip channel)
-          { t: 'item', label: tl('a.pl.toSampler'), title: tl(hasSamplerOf(c.ref) ? 'a.pl.toSamplerHave' : 'a.pl.toSamplerTip'), disabled: hasSamplerOf(c.ref), act: () => addSampler(c.ref) } as MenuItem,
+          // FL's audio clip channel, of the part the clip plays (its region, pitch and stretch)
+          { t: 'item', label: tl('a.pl.toSampler'), title: tl('a.pl.toSamplerTip'), act: () => void samplerFromClip(c.id) } as MenuItem,
           ...(S.stretching[c.id] ? [{ t: 'item', label: tl('a.pl.stretchFailed'), title: S.stretching[c.id], disabled: true, act: () => {} } as MenuItem] : []),
           { t: 'item', label: tl('a.pl.detectTempoKey'), act: () => A.openMusicAnalysis({ clipId: c.id }) } as MenuItem,
           // warp markers: pin moments of the audio to places of the clip (Live's warp markers)
@@ -1453,25 +1689,11 @@ export function Playlist() {
               commit([{ op: 'putClips', clips: [nc] }], tl('a.pl.warpAdd'));
               say(tl('a.pl.warpPins', { n: nc.warp?.length ?? 0 }));
             } } as MenuItem,
-            { t: 'item', label: tl('a.pl.warpTransients'), title: tl(c.rev ? 'a.pl.warpTransientsRev' : 'a.pl.warpTransientsTip'), disabled: !!c.rev, act: () => void (async () => {
-              const ref = c.ref, id = c.id;
-              try {
-                const pairs = await be().sourceOnsets(ref);
-                // the analysis ran off-thread: the clip may have moved, changed its source or
-                // been deleted meanwhile — build on what is there NOW, never on the stale copy
-                const now = S.project.clips.find(x => x.id === id);
-                // the analysis ran on the keep-pitch audio: a clip that switched kind or to
-                // resampling meanwhile cannot take the map
-                if (!now || now.ref !== ref || now.kind !== 'audio' || now.resample) { say(tl('a.pl.warpGone')); return; }
-                const o = plain(now), dur = S.project.sources.find(s => s.id === ref)?.dur ?? 0;
-                const secs: number[] = [];
-                for (let i = 0; i + 1 < pairs.length; i += 2) secs.push(pairs[i] * dur);
-                const nc = markersAtTransients(o, secs, dur);
-                if (!nc) { say(tl('a.pl.warpFull')); return; }
-                commit([{ op: 'putClips', clips: [nc] }], tl('a.pl.warpTransients'));
-                say(tl('a.pl.warpPins', { n: nc.warp?.length ?? 0 }));
-              } catch { say(tl('a.pl.warpOnsetsFail')); }
-            })() } as MenuItem,
+            { t: 'item', label: tl('a.pl.warpTransients'), title: tl(c.rev ? 'a.pl.warpTransientsRev' : 'a.pl.warpTransientsTip'), disabled: !!c.rev, act: () => void editWarpPins(c) } as MenuItem,
+            { t: 'sub', label: tl('a.pl.quantizeAudio'), items: [1, 0.5, 1 / 3, 0.25, 0.125, 1 / 16].map(u => ({
+              t: 'item', label: snapName(u), disabled: !!c.rev && !c.warp?.length,
+              act: () => void editWarpPins(c, u),
+            })) } as MenuItem,
             ...(c.warp?.length ? [{ t: 'item', label: tl('a.pl.warpClear'), act: () => {
               commit([{ op: 'putClips', clips: [{ ...plain(c), warp: [] }] }], tl('a.pl.warpClear'));
               say(tl('a.pl.warpClearDone'));
@@ -1486,7 +1708,7 @@ export function Playlist() {
           ] } as MenuItem,
         ] : []),
       ]),
-      { t: 'sec', label: tl('a.pl.secMix') },
+      isPat ? { t: 'sec', label: tl('a.pl.secMix') } : { t: 'sep' },
       { t: 'item', label: tl('a.pl.inPlace'), kbd: 'Ctrl+Alt+E', title: tl('a.pl.inPlaceTip'), act: () => void A.exportInPlace(c) },
       ...(S.project.loop ? [{ t: 'item', label: tl('a.pl.inPlaceRange'), title: tl('a.pl.inPlaceRangeTip'), disabled: !A.rangeInPlaceClips().length, act: () => void A.exportRangeInPlace() } as MenuItem] : []),
       { t: 'item', label: tl('a.pl.mixerChannel'), act: () => openRouteMenu(c.track, x, y) },
@@ -1511,7 +1733,7 @@ export function Playlist() {
       { t: 'item', label: tl('a.pl.duplicate'), kbd: 'Ctrl+B', act: A.duplicate, title: tl('a.pl.dupCompTip') },
       { t: 'item', label: tl('a.pl.copy'), kbd: 'Ctrl+C', act: A.copy },
       { t: 'item', label: tl('a.pl.cut'), kbd: 'Ctrl+X', act: A.cut },
-      { t: 'item', label: tl('a.pl.splitHere'), act: () => A.sliceAt(c.id, snapAt(p.beat, false)) },
+      { t: 'item', label: tl('a.pl.splitHere'), act: () => splitClip(c.id, snapAt(p.beat, false)) },
       { t: 'gain', clipId: c.id },
       { t: 'item', label: tl('a.pl.mixerChannel'), act: () => openRouteMenu(c.track, x, y) },
       { t: 'sep' },
@@ -1582,6 +1804,8 @@ export function Playlist() {
         { t: 'item', label: tl('a.sig.setMeter'), act: () => askSig(e.clientX, e.clientY, p.beat, i) },
         { t: 'sep' },
         { t: 'item', label: tl('a.sig.delete'), danger: true, act: () => { commit([putSig(deleteSigPoint(sigList(), i))], tl('a.sig.delete')); say(tl('a.sig.deleted')); } },
+        { t: 'sep' },
+        tempoLaneMenuItem(),
       ], 110);
       return;
     }
@@ -1590,6 +1814,8 @@ export function Playlist() {
       { t: 'item', label: tl('a.mk.addHere'), act: () => void MK.addMarker(at) },
       { t: 'item', label: tl('a.mk.add'), kbd: 'Alt+T', title: tl('a.mk.addTip'), act: () => void MK.addMarker() },
       { t: 'item', label: tl('a.sig.add'), act: () => askSig(e.clientX, e.clientY, at, null) },
+      { t: 'sep' },
+      tempoLaneMenuItem(),
     ], 110);
   };
 
@@ -1683,7 +1909,10 @@ export function Playlist() {
       if (!lifted) { MK.jumpTo(m.id); return; }
       if (cancelled || at === from) return;
       const cur = S.project.markers?.find(x => x.id === m.id);
-      if (cur) commit([{ op: 'putMarker', marker: { ...plain(cur), at } }], tl('a.mk.undoMove'));
+      if (cur) {
+        commit([{ op: 'putMarker', marker: { ...plain(cur), at } }], tl('a.mk.undoMove'));
+        if (mkRow) editMark(mkRow, at * U.bw, 0, 2, MARKER_H);
+      }
     }, 'grabbing', { x: true });
   };
   const markerMenu = (e: MouseEvent) => {
@@ -1749,6 +1978,7 @@ export function Playlist() {
     const { points, i } = addTempoPoint(tpList(), beat, G0.V(y));
     const g = new Gesture(tl('a.tp.addPoint'));
     g.update([putTempo(points)]);
+    if (mkRow) editMark(mkRow, G0.X(points[i].beat) - 6, mkH() + G0.Y(points[i].bpm) - 6, 12, 12, true);
     say(`${bpmLabel(points[i].bpm)} BPM · ${fmtPos(points[i].beat, sigShown())}`);
     tempoPointDrag(e, points, i, g);
   }
@@ -1887,10 +2117,12 @@ export function Playlist() {
           <div class="rulerRow" style={{ height: rowH() + 'px' }}>
             <div class="plhead" style={{ width: U.headW + 'px' }}>
               <Show when={mkH()}><div class="mkhead" style={{ height: MARKER_H + 'px' }}>{tl('a.mk.menu')}</div></Show>
-              <div class="tphead" style={{ top: mkH() + 'px', height: TEMPO_H + 'px' }}>
-                <span>{tl('a.tp.head')}</span>
-                <span class="tpnow" ref={el => (tpNowEl = el)} />
-              </div>
+              <Show when={tpOn()}>
+                <div class="tphead" style={{ top: mkH() + 'px', height: TEMPO_H + 'px' }}>
+                  <span>{tl('a.tp.head')}</span>
+                  <span class="tpnow" ref={el => (tpNowEl = el)} />
+                </div>
+              </Show>
             </div>
             <div ref={mkRow} style={{ position: 'relative', width: gridW() + 'px', height: rowH() + 'px', flex: 'none' }}>
               <div class="phtile"><div ref={phRuler} class="phead" style={{ height: rowH() + 'px' }} /></div>
@@ -1898,9 +2130,11 @@ export function Playlist() {
                 <canvas ref={el => { mkCv = el; dirtyRuler = true; }} class="ruler mkstrip" title={tl('a.mk.stripTip')} style={{ height: MARKER_H + 'px' }}
                   onPointerDown={markerDown} onPointerMove={markerHover} onPointerLeave={() => setMkHover(null)} onContextMenu={markerMenu} />
               </Show>
-              <canvas ref={el => { tpCv = el; dirtyRuler = true; }} class="ruler tpstrip" title={tl('a.tp.stripTip')} style={{ top: mkH() + 'px', height: TEMPO_H + 'px' }}
-                onPointerDown={tempoDown} onPointerMove={tempoHover} onPointerLeave={tempoLeave} onContextMenu={tempoMenu} />
-              <canvas ref={rulerCv} class="ruler" title={tl('a.pl.rulerTip')} style={{ top: mkH() + TEMPO_H + 'px' }}
+              <Show when={tpOn()}>
+                <canvas ref={el => { tpCv = el; dirtyRuler = true; }} class="ruler tpstrip" title={tl('a.tp.stripTip')} style={{ top: mkH() + 'px', height: TEMPO_H + 'px' }}
+                  onPointerDown={tempoDown} onPointerMove={tempoHover} onPointerLeave={tempoLeave} onContextMenu={tempoMenu} />
+              </Show>
+              <canvas ref={rulerCv} class="ruler" title={tl('a.pl.rulerTip')} style={{ top: mkH() + tpH() + 'px' }}
                 onPointerDown={rulerDown} onPointerMove={rulerHover} onContextMenu={e => { e.preventDefault(); if (e.button !== 2) timelineMenu(e); }} />
 
             </div>
@@ -1908,14 +2142,15 @@ export function Playlist() {
           <div style={{ display: 'flex', position: 'relative' }}>
             <Show when={laneDrag()}>{d => <div class="laneDropLine" style={{ top: d().y - 1 + 'px', width: U.headW + gridW() + 'px' }} />}</Show>
             <div class="lanesCol" style={{ width: U.headW + 'px' }}>
-              <For each={S.project.tracks}>{(t, i) => <><LaneHeader t={t} i={i()} auto={laneIcons()[i()] ?? null} /><TakeHeaders i={i()} /></>}</For>
+              <For each={S.project.tracks}>{(t, i) => <div class="trackBlock"><LaneHeader t={t} i={i()} auto={laneIcons()[i()] ?? null} /><TakeHeaders i={i()} /></div>}</For>
               <button class="addTrack" onClick={A.addTrack}>{tl('a.pl.addTrack')}</button>
               <div class="hsplit" onPointerDown={headSplit} title={tl('a.pl.headSplitTip')} />
             </div>
             <div ref={gridEl} class="gridArea" style={{ width: gridW() + 'px', height: gridH() + 'px' }}>
               <div class="phtile"><div ref={phGrid} class="phead" style={{ height: gridH() + 'px' }} /></div>
               <canvas ref={gridCv} class="gridCanvas" style={{ cursor: toolCursor() }}
-                onPointerDown={gridDown} onPointerMove={hover} onDblClick={gridDbl} onContextMenu={e => e.preventDefault()} />
+                onPointerDown={gridDown} onPointerMove={hover} onPointerLeave={() => setEnvHover(null)}
+                onDblClick={gridDbl} onContextMenu={e => e.preventDefault()} />
               <canvas ref={fadeCv} class="gridCanvas gridOverlay" />
               <Show when={mq()}>{m => <div class="marquee" style={{ left: m().x + 'px', top: m().y + 'px', width: m().w + 'px', height: m().h + 'px' }} />}</Show>
               <Show when={zbox()}>{z => <div class="zoombox" style={{ left: Math.min(z().x0, z().x1) + 'px', top: Math.min(z().y0, z().y1) + 'px', width: Math.abs(z().x1 - z().x0) + 'px', height: Math.abs(z().y1 - z().y0) + 'px' }} />}</Show>
@@ -1950,13 +2185,14 @@ function routeItems(i: number): MenuItem[] {
   });
 }
 
-function openLaneMenu(x: number, y: number, i: number) {
+function openLaneMenu(x: number, y: number, i: number, suggestedIcon: string | null) {
   const t = S.project.tracks[i];
   openMenu(x, y, [
-    { t: 'title', label: t.name },
-    { t: 'item', label: tl('a.pl.rename'), act: () => openRename(x, y, t.name, v => A.setTrack(i, { name: v }, tl('a.pl.trackName'))) },
+    { t: 'title', label: t.name, rename: {
+      label: tl('a.pl.renameTrack'), act: () => openRename(x, y, t.name, v => A.setTrack(i, { name: v }, tl('a.pl.trackName'))),
+    } },
     { t: 'swatches', current: t.color, pick: col => A.setTrack(i, { color: col }, tl('a.pl.trackColor')) },
-    { t: 'icons', current: t.icon, color: t.color, pick: id => A.setTrack(i, { icon: id }, tl('a.pl.trackIcon')) },
+    { t: 'icons', current: t.icon, suggested: suggestedIcon, color: t.color, pick: id => A.setTrack(i, { icon: id }, tl('a.pl.trackIcon')) },
     { t: 'sep' },
     { t: 'item', label: t.muted ? tl('a.pl.unmute') : tl('a.pl.mute'), act: () => A.toggleTrackMute(i) },
     { t: 'item', label: t.solo ? tl('a.pl.soloOff') : 'Solo', act: () => A.toggleTrackSolo(i) },
@@ -1967,7 +2203,9 @@ function openLaneMenu(x: number, y: number, i: number) {
       { t: 'item', label: U.takesOpen[t.id] ? tl('a.pl.hideTakes') : tl('a.pl.showTakes'), kbd: CA.takesLabel(CA.activeComp(i)!.comp.takes.length), act: () => CA.toggleTakes(i) } as MenuItem,
       { t: 'item', label: tl('a.pl.flattenComp'), title: tl('a.pl.flattenTip'), act: () => CA.flatten(CA.activeComp(i)!.clip.id) } as MenuItem,
     ] : []),
-    { t: 'item', label: tl('a.pl.heightDefault'), act: () => A.setTrack(i, { h: 56 }, tl('a.pl.height')) },
+    ...(t.h !== DEFAULT_TRACK_HEIGHT ? [{
+      t: 'item', label: tl('a.pl.heightDefault'), act: () => A.setTrack(i, { h: DEFAULT_TRACK_HEIGHT }, tl('a.pl.height')),
+    } as const] : []),
     { t: 'sep' },
     { t: 'item', label: tl('a.pl.moveUp'), disabled: i === 0, act: () => A.moveTrack(i, -1) },
     { t: 'item', label: tl('a.pl.moveDown'), disabled: i >= S.project.tracks.length - 1, act: () => A.moveTrack(i, 1) },
@@ -1987,7 +2225,7 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null }) {
   const audible = () => !t().muted && (!anyTrackSolo() || t().solo);
   const routeIdx = () => S.project.inserts.findIndex(m => m.id === t().insert);
   const down = (e: PointerEvent) => {
-    if (e.button === 2) { e.preventDefault(); return openLaneMenu(e.clientX, e.clientY, props.i); }
+    if (e.button === 2) { e.preventDefault(); return openLaneMenu(e.clientX, e.clientY, props.i, icon()); }
     if (e.button === 0) { A.selectInsert(t().insert); laneDragStart?.(e, props.i); }
   };
   const resize = (e: PointerEvent) => {
@@ -2020,18 +2258,17 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null }) {
   const stop = (e: Event) => e.stopPropagation();
   // tracks play into the master unless the user sends one to a mixer channel (lane menu); only then is it shown.
   // It sits beside the volume, so the name has the whole first row; a track too low for a second row keeps it up there.
-  // one click opens the route menu, a double-click shows that insert in the mixer instead (the menu
-  // waits for the second click: opened at once, it covered the button and swallowed the double-click)
-  let routeTimer = 0;
-  onCleanup(() => clearTimeout(routeTimer));
-  const routeClick = (e: MouseEvent) => {
-    if (routeTimer) { clearTimeout(routeTimer); routeTimer = 0; closeMenu(); showInsert(t().insert ?? 0); return; }
-    const x = e.clientX, y = e.clientY;
-    routeTimer = window.setTimeout(() => { routeTimer = 0; openRouteMenu(props.i, x, y); }, 250);
-  };
+  // the mixer box (the Channel Rack's and the channel windows'): click opens the route menu, a
+  // double-click shows that insert in the mixer, drag up / down or the wheel steps through the inserts
+  const routeChoice = (): InsertChoice => ({
+    value: t().insert ?? 0, master: true, label: tl('a.pl.routing'), wheelKey: 'trkroute' + props.i,
+    ops: id => { const op = A.trackOp(props.i, { insert: id ?? 0 }); return op ? [op] : []; },
+  });
+  const routeClick = insertBoxClick(routeChoice, r => openRouteMenu(props.i, r.left, r.bottom + 2));
   const route = () => (
     <Show when={routeIdx() > 0}>
-              <button class="mini route" title={tl('a.pl.routeTip', { out: 'Insert ' + routeIdx() })} onPointerDown={stop} onClick={routeClick}>{'Ins ' + routeIdx()}</button>
+              <button class="cins trk" title={tl('a.pl.routeTip', { out: routeIdx() + ' · ' + (S.project.inserts[routeIdx()]?.name ?? '') })} aria-label={tl('a.pl.routing') + ' ' + routeIdx()}
+                onPointerDown={insertBoxDown(routeChoice)} onClick={routeClick} onWheel={e => wheelInsert(routeChoice(), e)}>{routeIdx()}</button>
             </Show>
   );
   return (
@@ -2055,8 +2292,8 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null }) {
               </button>
             )}</Show>
             <Show when={t().h < 50}>{route()}</Show>
-            <MuteSolo muted={t().muted} solo={t().solo} muteTip={tl('a.pl.muteTip')} soloTip={tl('a.pl.soloTip')}
-              onMute={() => A.toggleTrackMute(props.i)} onSolo={add => A.toggleTrackSolo(props.i, add)} />
+            <AudibilityLight class="laneled" name={t().name} audible={audible()} muted={t().muted} solo={t().solo}
+              onToggle={() => A.toggleTrackLed(props.i)} onSolo={() => A.soloTrackLed(props.i)} />
             {/* recordings go to the first free track (FL); only a track picked with "Record into this track" shows it */}
             <Show when={t().arm}>
               <button class="mini r on" title={tl('a.pl.armedTip')} onPointerDown={stop} onClick={() => A.armTrack(props.i)}>
@@ -2067,7 +2304,7 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null }) {
         </div>
         <Show when={t().h >= 50}>
           <div class="row" style={{ gap: '6px', 'padding-left': '20px' }}>
-            <div class={['lvol', { auto: isAutomated(volTarget()) }]} onPointerDown={vol} onContextMenu={e => e.preventDefault()} title={tl('a.pl.volTip')}>
+            <div class={['lvol', { auto: isAutomated(volTarget()), 'loc-pulse': locateMatches(volTarget()) }]} onPointerDown={vol} onContextMenu={e => e.preventDefault()} title={tl('a.pl.volTip')}>
               <div class="track">
                 <div class="fill" style={{ width: shownVol() * 100 + '%', background: audible() ? 'var(--fg5)' : 'var(--line2)' }} />
                 <div class="thumb" style={{ left: shownVol() * 100 + '%' }} />

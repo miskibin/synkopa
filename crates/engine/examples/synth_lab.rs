@@ -307,6 +307,7 @@ fn synth_chan(id: Id, preset: &str, root: u8, overrides: &[(&str, f64)]) -> Chan
         synth.params.insert(k.to_string(), v);
     }
     Channel {
+        func: Default::default(),
         id,
         name: preset.into(),
         color: "#9b7cf8".into(),
@@ -378,6 +379,8 @@ fn render_song_with(preset: &str, song: &Song, overrides: &[(&str, f64)]) -> Vec
     let cid = p.alloc_id();
     p.clips = vec![Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: cid,
         track: 0,
         start: 0.0,

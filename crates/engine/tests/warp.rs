@@ -129,6 +129,8 @@ fn markerless_and_empty_maps_map_at_the_baseline() {
         root: CLIP_ROOT,
         follow_tempo: false,
         warp: vec![],
+        polarity: false,
+        swap_stereo: false,
     };
     assert!((clip.warped_to(1.5, 4.0) - 3.0).abs() < 1e-12, "baseline: s·stretch");
     assert!((clip.warped_from(3.0, 4.0) - 1.5).abs() < 1e-12);
@@ -266,6 +268,8 @@ fn the_map_takes_the_stretch_into_account() {
         root: CLIP_ROOT,
         follow_tempo: false,
         warp: vec![marker(1.0, 3.0)],
+        polarity: false,
+        swap_stereo: false,
     };
     assert!(clip.warp_active());
     assert!(clip.needs_stretch());
@@ -429,11 +433,85 @@ fn a_sliced_warped_clip_analyzes_its_true_source_range() {
         insert: None,
         root: CLIP_ROOT,
         warp: vec![marker(2.0, 3.0)],
+        polarity: false,
+        swap_stereo: false,
     };
     let (a, b) = c.warped_source_span(120.0, 4.0);
     assert!((a - 2.0).abs() < 1e-9, "region starts where the pin plays: {a}");
     assert!((b - 4.0).abs() < 1e-9, "region ends at the source end: {b}");
     // and the markerless control stays the linear baseline
-    let plain = Clip { warp: vec![], ..c };
+    let plain = Clip { warp: vec![], polarity: false, swap_stereo: false, ..c };
     assert_eq!(plain.warped_source_span(120.0, 4.0), plain.source_span(120.0));
+}
+
+/// Plays `secs` of the live engine through `rt` (left channel).
+fn play_live(rt: &mut Rt, secs: f64) -> Vec<f32> {
+    const B: usize = 256;
+    let (mut l, mut r) = (vec![0f32; B], vec![0f32; B]);
+    let mut out = vec![];
+    for _ in 0..(secs * SR as f64) as usize / B {
+        rt.process(&mut l, &mut r, None);
+        out.extend_from_slice(&l);
+    }
+    out
+}
+
+fn wait_rendered(e: &Engine, id: u64) {
+    let t = std::time::Instant::now();
+    while e.state().stretching.contains(&id) {
+        assert!(t.elapsed().as_secs() < 60, "the render never finished");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// Moving a marker of a stretched clip while it plays: until the new render is ready the clip
+/// keeps playing the last render (at its pitch), never the resampled stand-in (a fifth lower
+/// here), and the new render takes over through a crossfade, without a jump in the waveform.
+#[test]
+fn a_moved_marker_keeps_the_last_render_playing_until_the_new_one_crossfades_in() {
+    let dir = tmp("keep-last");
+    let path = dir.join("long.wav");
+    // a long file, so the re-render takes a while: 440 Hz throughout
+    write_tones(&path, 440.0, 30.0, 440.0, 30.0);
+    let e = Engine::new(dry_project(), Arc::new(NoPlugins));
+    let (_, clips, _) = e.import_audio(&[path], Some((0, 0.0))).unwrap();
+    let clip = e.project().clips.into_iter().find(|c| c.id == clips[0]).unwrap();
+    // 1.5× slower with the pitch kept: the stand-in would play 440 / 1.5 ≈ 293 Hz
+    let len = clip.len * 1.5;
+    let stretched = Clip { stretch: 1.5, len, warp: vec![marker(10.0, 15.0)], ..clip.clone() };
+    put(&e, stretched.clone()).unwrap();
+    let mut rt = e.create_rt(SR as f32, 256);
+    wait_rendered(&e, clip.id);
+    e.play(0.0);
+    let warm = play_live(&mut rt, 0.5);
+    assert!((freq(&warm, sec(0.1), warm.len()) - 440.0).abs() < 6.0, "the render plays at its pitch");
+    // move the marker: a new render starts, the old one keeps playing meanwhile
+    put(&e, Clip { warp: vec![marker(10.0, 16.0)], ..stretched }).unwrap();
+    assert!(e.state().stretching.contains(&clip.id), "the new render is on its way");
+    let mut out = vec![];
+    let t = std::time::Instant::now();
+    let mut saw_swap = false;
+    while t.elapsed().as_secs() < 60 {
+        let busy = e.state().stretching.contains(&clip.id);
+        out.extend(play_live(&mut rt, 0.1));
+        // about twice real time: the song (45 s) outlasts the render
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(out.len() < sec(40.0), "the render took longer than the clip");
+        if !busy {
+            // a little more after the new render landed: the swap's crossfade plays
+            out.extend(play_live(&mut rt, 0.3));
+            saw_swap = true;
+            break;
+        }
+    }
+    assert!(saw_swap, "the new render never landed");
+    // 100 ms windows: every one at 440, none at the stand-in's 293
+    for w in (0..out.len().saturating_sub(sec(0.1))).step_by(sec(0.1)) {
+        let f = freq(&out, w, w + sec(0.1));
+        assert!((f - 440.0).abs() < 8.0, "at {:.2} s the clip played {f:.0} Hz", w as f64 / SR as f64);
+    }
+    // the largest step between samples stays a sine's (0.5 · 2π · 440 / 48000 ≈ 0.029)
+    let jump = out.windows(2).map(|p| (p[1] - p[0]).abs()).fold(0f32, f32::max);
+    assert!(jump < 0.06, "the swap jumped by {jump}");
+    let _ = std::fs::remove_dir_all(dir);
 }

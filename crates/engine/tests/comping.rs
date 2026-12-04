@@ -75,6 +75,8 @@ fn comp_with(srcs: &[Id], regions: Vec<CompRegion>) -> Comp {
 fn comp_clip(start: f64) -> Clip {
     Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: 9100,
         track: 0,
         start,
@@ -170,7 +172,7 @@ fn a_last_pass_cut_short_leaves_the_rest_to_the_previous_one() {
             peak_db: 0.0,
         })
         .collect();
-    wave_engine::comp::land_takes(&mut p, 0, &[(1, 8.0, 4.0), (2, 8.0, 4.0), (3, 8.0, 1.5)]);
+    wave_engine::comp::land_takes(&mut p, 0, &[(1, 8.0, 4.0, 0.0), (2, 8.0, 4.0, 0.0), (3, 8.0, 1.5, 0.0)]);
     let c = &p.comps[0];
     let (t2, t3) = (c.takes[1].id, c.takes[2].id);
     assert_eq!(c.regions, vec![r(t3, 0.0, 1.5), r(t2, 1.5, 4.0)]);
@@ -437,12 +439,35 @@ fn recording_over_a_warped_clip_leaves_its_timing_alone() {
         insert: None,
         root: CLIP_ROOT,
         warp: vec![WarpPoint { at: 1.0, to: 1.4 }],
+        polarity: false,
+        swap_stereo: false,
     };
     p.clips.push(warped.clone());
-    wave_engine::comp::land_takes(&mut p, 0, &[(11, 6.0, 2.0)]);
+    wave_engine::comp::land_takes(&mut p, 0, &[(11, 6.0, 2.0, 0.0)]);
     let got = p.clips.iter().find(|c| c.id == 40).unwrap();
     assert_eq!(got.warp, warped.warp, "the map survived untouched");
     assert_eq!(got.kind, ClipKind::Audio);
     assert!(p.comps.is_empty(), "no comp consumed the warped clip");
     assert!(p.clips.iter().any(|c| c.start == 6.0 && c.kind == ClipKind::Audio), "the pass landed beside it");
+}
+
+#[test]
+fn a_tempo_change_keeps_the_seconds_a_take_skips() {
+    let e = Engine::new(dry_project(), Arc::new(NoPlugins));
+    e.apply(&[Op::SetBpm { bpm: 120.0 }], false, None).unwrap();
+    let dir = tmp("tempo-offset");
+    let srcs = three_takes(&e, &dir);
+    let mut comp = comp_with(&srcs, vec![r(9001, 0.0, 8.0)]);
+    // 2 beats at 120 BPM = 1 s of lead-in skipped, like a later loop pass keeps
+    comp.takes[0].offset = 2.0;
+    e.apply(&[Op::PutComp { comp }], false, None).unwrap();
+    let secs = |e: &Engine| {
+        let p = e.project();
+        p.comps[0].takes[0].offset * 60.0 / p.bpm
+    };
+    assert!((secs(&e) - 1.0).abs() < 1e-9);
+    e.apply(&[Op::SetBpm { bpm: 90.0 }], false, None).unwrap();
+    assert!((secs(&e) - 1.0).abs() < 1e-9, "skips {} s at 90 BPM", secs(&e));
+    assert!(e.undo());
+    assert!((e.project().comps[0].takes[0].offset - 2.0).abs() < 1e-9);
 }

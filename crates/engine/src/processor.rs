@@ -101,11 +101,13 @@ pub trait Processor: Send {
 /// so two overlapping notes of one key end independently.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum InstMsg {
-    /// `vel` 0..1.
+    /// `vel` 0..1. `tuning`: the note's detune in cents (a pattern note's fine pitch; a VST3
+    /// note-on's `tuning` â€” a plugin is free to ignore it).
     NoteOn {
         key: u8,
         vel: f32,
         id: i32,
+        tuning: f32,
     },
     NoteOff {
         key: u8,
@@ -141,6 +143,12 @@ pub trait Instrument: Send {
     /// Render `l.len()` frames, **overwriting** `l` and `r`. `events` are sorted by `offset`,
     /// every offset `< l.len()`. `l.len() == r.len() <= max_block`.
     fn process(&mut self, events: &[InstEvent], l: &mut [f32], r: &mut [f32], ctx: &ProcessCtx);
+
+    /// The plugin's parameter `param_id` (its own id, as `plugin_params` reports it) to
+    /// `normalized` 0..1 (`AutoTarget::PluginInst` automation, a learned controller), picked up
+    /// by the next [`Instrument::process`]. Called on the audio thread: no allocation, no lock.
+    /// Unknown ids are ignored.
+    fn set_plugin_param(&mut self, _param_id: u32, _normalized: f32) {}
 }
 
 /// Most parameters a built-in effect can have (Bloom has the most).

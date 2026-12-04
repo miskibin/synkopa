@@ -15,7 +15,11 @@ export interface Prefs {
   uiScale: number;
   /** instrument icons on playlist clips */
   clipIcons: boolean;
-  /** play notes while drawing / clicking them in the step sequencer and piano roll */
+  /** the Piano roll shows the song's key (when one is known): rows out of it dimmed, its own lifted,
+   *  and the same on the roll's keyboard */
+  rollKeyHl: boolean;
+  /** play notes while drawing / dragging them in the piano roll (and the rack's key lane), and presets
+   *  while browsing them; lighting a Channel Rack step is silent, as in FL */
   noteAudition: boolean;
   /** autosave interval in minutes (0 = off): a saved project is saved to its file, one that
    *  was never saved gets a crash-recovery copy (app/src/recovery.rs) */
@@ -32,6 +36,9 @@ export interface Prefs {
   /** FL's Channel Rack "Auto resize: Minimum height": the rack is as tall as its channels need
    *  (floating, or alone in a bottom dock strip), up to the room there is */
   rackAutoH: boolean;
+  /** each channel row shows its icon before its name (right-click the rack's title bar). Off: the
+   *  name gets the icon's room — long plugin names fit — and is centred */
+  rackIcons: boolean;
   /** the mix assistant: while playing, inserts covering each other get a badge on their strip */
   mixAssistant: boolean;
   /** the Ask ChatGPT button in the toolbar (F1 and Help → Ask ChatGPT work either way) */
@@ -46,16 +53,44 @@ export interface Prefs {
    *  on a mixer insert of its own — the first free one, else a new one after the last, named and
    *  coloured after the channel */
   routeFreeInsert: boolean;
+  /** the keyboard at the bottom of an instrument's window (the Synth, Synkopa Instruments, a Music Box, a
+   *  plugin's settings): hidden until the piano button in its title bar shows it, for every such window */
+  chanKeys: boolean;
+  /** how wide the Mixer's strips are (right-click the Mixer's title bar): compact leaves the
+   *  strip EQ out, normal shows its curve, wide also a knob per band and filter */
+  mixStrip: MixStrip;
+  /** the strip EQ's editor under the selected insert's effects is open */
+  mixEqOpen: boolean;
+  /** what the Mixer's strips show (right-click the Mixer's title bar or a strip): the insert's
+   *  effects as rows (off: the rack beside the strips is the one place for them, and the faders
+   *  and meters take the room) */
+  mixFxRows: boolean;
+  /** the strip EQ on Normal and Wide strips (its curve; knobs too on Wide) */
+  mixStripEq: boolean;
+  /** the values under the pan and stereo knobs */
+  mixKnobVals: boolean;
+  /** the fader's dB readout at the foot of a strip */
+  mixDbFoot: boolean;
+  /** the routing cables, send dots and "M" buttons of the maximized Mixer */
+  mixRouting: boolean;
+  /** the Playlist's tempo lane above the ruler (Settings → Look, View → Tempo lane); off by
+   *  default. A song with a tempo map shows the lane either way (lib/tempoLane tempoLaneShown) */
+  tempoLane: boolean;
+  /** third-party plugins drawn as a glyph of their category, or as their initials */
+  pluginIcons: 'glyph' | 'letters';
 }
+
+export type MixStrip = 'compact' | 'normal' | 'wide';
+export const MIX_STRIPS: MixStrip[] = ['compact', 'normal', 'wide'];
 
 /** the interface scales offered (Settings → Look, View → Interface scale) */
 export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.25, 1.5] as const;
 
 const KEY = 'wave.prefs';
-const DEFAULTS: Prefs = { lang: 'en', uiScale: 1, clipIcons: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackSpacing: 'normal', rackAutoH: true, mixAssistant: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false };
+const DEFAULTS: Prefs = { lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, tempoLane: false };
 
 function load(): Prefs {
-  try { const v = JSON.parse(localStorage.getItem(KEY) ?? '{}'); return { ...DEFAULTS, ...v, lang: v.lang === 'pl' ? 'pl' : 'en', uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal' }; } catch { return { ...DEFAULTS }; }
+  try { const v = JSON.parse(localStorage.getItem(KEY) ?? '{}'); return { ...DEFAULTS, ...v, lang: v.lang === 'pl' ? 'pl' : 'en', uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph', mixStrip: MIX_STRIPS.includes(v.mixStrip) ? v.mixStrip : 'normal' }; } catch { return { ...DEFAULTS }; }
 }
 
 const [prefs, setPrefsSig] = createSignal<Prefs>(DEFAULTS);

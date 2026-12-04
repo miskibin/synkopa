@@ -102,7 +102,19 @@ export interface Insert {
   sends?: InsertSend[];
   /** The output also goes to the master (absent = true). False: only where it sends. */
   master?: boolean;
+  /** The built-in EQ after the effects (absent or partial = flat defaults, `lib/stripEq.ts`). */
+  eq?: Partial<StripEq>;
 }
+/** How steep the strip EQ's high- and low-pass are: 12, 24, 48 dB/oct. */
+export type FilterSlope = 'gentle' | 'normal' | 'hard';
+/** A mixer insert's EQ (engine `StripEq`): band gains dB, corners Hz, filters Hz (20 / 20000 = off). */
+export interface StripEq {
+  on: boolean;
+  lo: number; loF: number; mid: number; midF: number; hi: number; hiF: number;
+  hp: number; lp: number; slope: FilterSlope;
+}
+/** An automatable strip EQ parameter. */
+export type StripEqParam = 'lo' | 'loF' | 'mid' | 'midF' | 'hi' | 'hiF' | 'hp' | 'lp';
 /** One send of an insert: the insert it feeds, and the level (linear 0..2). */
 export interface InsertSend { to: Id; gain: number }
 
@@ -196,6 +208,10 @@ export const MB_RELEASE = { min: 40, max: 3000, def: 400 } as const;
  * in ms, `sustain` 0..1 (0 = the decay is the whole sound). `cut` 0 = none, 1..8 = a cut group:
  * a new note silences every sounding note of the group's channels.
  */
+/** `Backend.clipSample`: what a sampler channel made from an audio clip plays; `vol` (fader position) and `pan` are the
+ *  new channel's, the clip's gain and pan (gain past the fader's +6 dB is rendered into the file). */
+export interface ClipSample { sourceId: Id; sampler: SamplerState; root: number; name: string; color: string; rendered: boolean; vol: number; pan: number }
+
 export interface SamplerState {
   start: number; end: number; reverse: boolean; norm: boolean; semi: number; fine: number;
   /**
@@ -207,12 +223,53 @@ export interface SamplerState {
   attackTension: number; decayTension: number; releaseTension: number;
   cut: number;
   fadeInMs?: number; fadeOutMs?: number;
+  /** While a note is held: 0 = once, 1 = forward loop, 2 = ping-pong, between `loopStart` and
+   *  `loopEnd` (fractions of the file); `loopXfadeMs` crossfades the seam of a forward loop. */
+  loopMode?: number; loopStart?: number; loopEnd?: number; loopXfadeMs?: number;
+  /** Inverted polarity; left and right swapped. */
+  polarity?: boolean; swapStereo?: boolean;
+  /** 0 off, 1 low pass, 2 band pass, 3 high pass; cutoff 20..20000 Hz, res 0..1. */
+  filterType?: number; cutoff?: number; res?: number;
+  /** Modulation envelopes: amount ±1 = ±60 st of cutoff, ±24 st of pitch, full pan. */
+  filterEnv?: ModEnv; pitchEnv?: ModEnv; panEnv?: ModEnv;
+  /** Tempo-synced LFOs: amount 0..1 tremolo depth, ±1 = ±48 st cutoff, ±12 st pitch, full pan. */
+  volLfo?: Lfo; filterLfo?: Lfo; pitchLfo?: Lfo; panLfo?: Lfo;
+  /** Fit to tempo: the selected part lasts `length` beats (0 = as recorded), resampled or, with
+   *  `keepPitch`, time-stretched at its own pitch. */
+  length?: number; keepPitch?: boolean;
 }
+/** A sampler's filter, pitch or pan envelope (engine `model::ModEnv`); times in ms. */
+export interface ModEnv { on: boolean; attack: number; hold: number; decay: number; sustain: number; release: number; amount: number }
+/** A tempo-synced LFO (engine `model::Lfo`): shape 0 sine, 1 triangle, 2 saw, 3 square; rate an index of `RATES`. */
+export interface Lfo { on: boolean; shape: number; rate: number; amount: number; delayMs: number }
+export const modEnvDefault = (): ModEnv => ({ on: false, attack: 0, hold: 0, decay: 300, sustain: 0, release: 100, amount: 0.5 });
+export const lfoDefault = (): Lfo => ({ on: false, shape: 0, rate: 4, amount: 0.5, delayMs: 0 });
+/** The tempo-synced rates (engine `model::RATE_BEATS`), in beats, with their labels. */
+export const RATES: readonly { beats: number; label: string }[] = [
+  { beats: 16, label: '4 bars' }, { beats: 8, label: '2 bars' }, { beats: 4, label: '1 bar' }, { beats: 2, label: '1/2' },
+  { beats: 1, label: '1/4' }, { beats: 0.5, label: '1/8' }, { beats: 0.25, label: '1/16' }, { beats: 0.125, label: '1/32' },
+];
+/** What a channel does to its notes (engine `model::ChanFunc`, FL's Miscellaneous settings): every kind of channel. */
+export interface ChanFunc {
+  keyLo: number; keyHi: number;
+  /** One note at a time; `glide` ms of portamento (built-in instruments). */
+  mono: boolean; glide: number;
+  /** mode 0 off, 1 up, 2 down, 3 up-down, 4 random; rate an index of `RATES`; range 1..4 octaves; gate 0.05..1. */
+  arp: { mode: number; rate: number; range: number; gate: number };
+  /** Each note repeats `times` every `RATES[rate]`, each `fade` times as loud. */
+  echo: { on: boolean; times: number; rate: number; fade: number };
+  /** 0..1 on top of the pattern's swing. */
+  swing: number;
+}
+export const chanFuncDefault = (): ChanFunc => ({
+  keyLo: 0, keyHi: 127, mono: false, glide: 0, arp: { mode: 0, rate: 6, range: 1, gate: 0.5 }, echo: { on: false, times: 3, rate: 5, fade: 0.5 }, swing: 0,
+});
 export const SAMPLER = {
   semi: { min: -24, max: 24 }, fine: { min: -100, max: 100 },
   delay: { min: 0, max: 5000 }, attack: { min: 0, max: 2000 }, hold: { min: 0, max: 5000 }, decay: { min: 0, max: 5000 },
   release: { min: 1, max: 5000, def: 20 },
   fadeMaxMs: 5000, cutGroups: 8, minSpan: 0.001,
+  cutoff: { min: 20, max: 20000 }, loopXfadeMs: 1000, lengthBeats: 128, glideMs: 2000,
 } as const;
 export const samplerDefault = (): SamplerState => ({
   start: 0, end: 1, reverse: false, norm: false, semi: 0, fine: 0,
@@ -241,6 +298,8 @@ export type Channel = {
   vol: number; pan: number; mute: boolean; solo: boolean; insert: Id | null; root: number;
   /** The Channel Rack filter group (FL's filter groups); absent = unsorted. */
   group?: string;
+  /** Key range, mono / glide, arp, echo and swing; absent = the defaults (`chanFuncDefault`). */
+  func?: ChanFunc;
 } & ChannelSrc;
 /**
  * A pattern note: channel `ch`, `step`/`len` in 16ths, `p` MIDI key (absent = the channel's root),
@@ -248,9 +307,12 @@ export type Channel = {
  */
 /** `trig` is true for a step trigger, false for a held note, absent on legacy notes. */
 /** `pan`: the note's own pan, -1..1, added to its channel's (absent = 0). Sampler and Synkopa Instruments channels play it. */
+/** `fine`: the note's fine pitch in cents, -1200..1200 (absent = 0): it sounds that far off its key for its whole
+ * life, on top of pitch bend and slides. Sampler, Synkopa Instruments and Synth channels play it; a plugin gets it
+ * as the note-on's tuning, which it may ignore. A slide note's own `fine` is ignored. */
 /** `slide`: an FL slide note. It starts no sound; the channel's sounding notes glide by the distance
  * from the highest of them to its key, over its length (sampler, Keys and Synth channels; plugins ignore it). */
-export interface Note { ch: Id; step: number; len: number; p?: number; v?: number; pan?: number; trig?: boolean; slide?: boolean; /** Muted (FL's Mute tool, Alt+M): kept and drawn dimmed, never played; absent = sounding. */ muted?: boolean }
+export interface Note { ch: Id; step: number; len: number; p?: number; v?: number; pan?: number; fine?: number; trig?: boolean; slide?: boolean; /** Muted (FL's Mute tool, Alt+M): kept and drawn dimmed, never played; absent = sounding. */ muted?: boolean }
 /** `len` in beats; `swing` 0..1 (absent = 0). Notes at or past `len` are kept but hidden and silent. */
 /**
  * `len` (beats) is derived by the engine: the end of the last note rounded up to a bar, at least
@@ -328,6 +390,9 @@ export interface Clip {
   /** Audio clips: warp markers pinning source moments to stretched-audio positions, sorted by `at`
    *  (see `WarpPoint`). Absent = the plain `stretch` mapping. */
   warp?: WarpPoint[];
+  /** Audio clips: inverted polarity; left and right swapped (before the pan). Shared by every clip of the
+   *  sample, like `rev`; applied as the clip is mixed (absent = off). */
+  polarity?: boolean; swapStereo?: boolean;
 }
 /** One warp marker: the audio at `at` seconds of the clip's source plays at `to` seconds of the
  *  stretched clip audio. Between two markers the material stretches by their slope, so a marker
@@ -351,6 +416,8 @@ export interface NoteEdit { start: number; end: number; shift: number; drift: nu
 /** `pencil`: hand-drawn `[seconds, midi]` points, sorted; gaps > 30 ms end a run.
  *  `reference`: Tune to Reference — the base pitch comes from another performance; notes and pencil apply on top. */
 export interface ClipTune { notes: NoteEdit[]; pencil?: [number, number][]; reference?: RefTune | null }
+/** engine `ClipTune::is_active`: the clip has pitch edits that change its sound (an empty tune plays as recorded). */
+export const tuneActive = (t?: ClipTune | null) => !!t && (t.notes.length > 0 || !!t.pencil?.length || t.reference != null);
 /** `editTune`: note-level pitch edits (crates/engine/src/tune_edit.rs). Indices name the notes as they were before
  *  the op (`init` when the clip has none yet); parts apply as clear, reset, notes, split, merge, erasePencil, pencil.
  *  `base` = segmentation fingerprint the indices were read from (refused when it changed). */
@@ -541,6 +608,10 @@ export type AutoTarget =
   | { kind: 'mix'; fxId: Id }
   | { kind: 'insertVol'; id: Id }
   | { kind: 'insertPan'; id: Id }
+  /** A mixer insert's built-in EQ parameter (`lib/stripEq.ts` `EQ_PARAMS`). */
+  | { kind: 'insertEq'; id: Id; param: StripEqParam }
+  /** A mixer insert's stereo width (`Insert.width`, 0 mono .. 1 as is .. 2 extra wide); normalized `width / 2`. */
+  | { kind: 'insertWidth'; id: Id }
   | { kind: 'trackVol'; id: Id }
   /** A Channel Rack channel's fader position and pan. */
   | { kind: 'chanVol'; id: Id }
@@ -553,9 +624,16 @@ export type AutoTarget =
   | { kind: 'musicBox'; chanId: Id; param: 'ring' | 'brightness' | 'body' | 'mechanical' | 'spread' | 'release' }
   /** A hosted plugin parameter (`paramId` as `pluginParams` reports it: VST3 id, LV2 port index); values are normalized 0..1. */
   | { kind: 'plugin'; fxId: Id; paramId: number }
+  /** A parameter of the plugin instrument a Channel Rack channel hosts (`chanId`); `paramId` and values as for `plugin`. */
+  | { kind: 'pluginInst'; chanId: Id; paramId: number }
   /** An audio clip's own gain (−24..+12 dB, `CLIP_GAIN_DB`) and pan. */
   | { kind: 'clipGain'; id: Id }
-  | { kind: 'clipPan'; id: Id };
+  | { kind: 'clipPan'; id: Id }
+  /** Global links only (`isGlobalTarget`): the Channel Rack channel the UI selects. The
+   * binding follows the selection; with none it stays dormant. A project's maps may not
+   * use it (the op refuses). */
+  | { kind: 'selChanVol' }
+  | { kind: 'selChanPan' };
 /** The span of an audio clip's gain automation, dB (the sample editor's VOL knob; rt.rs `CLIP_GAIN_DB`). */
 export const CLIP_GAIN_DB = { min: -24, max: 12 } as const;
 /** `t` beats from the start of the automation, `v` normalised 0..1. */
@@ -569,11 +647,29 @@ export interface Automation { id: Id; name: string; color: string; target: AutoT
  * keyboard meanings and a binding may not take them. */
 export const MAX_CC_MAPS = 128;
 export const RESERVED_CCS = [1, 64, 120, 123];
+/** Cap on a binding's smoothing time in ms (the op clamps, like the engine). */
+export const MAX_CC_SMOOTH_MS = 2000;
+/** Whether `target` may address a GLOBAL link (the app-level maps that survive projects):
+ * only what means the same thing in every project — the master mixer insert (`inserts[0]`,
+ * always id 0) and the selected-channel targets. Everything else names a project-scoped
+ * thing whose id the next project gives to something else. */
+export const isGlobalTarget = (t: AutoTarget): boolean =>
+  t.kind === 'insertVol' || t.kind === 'insertPan' || t.kind === 'insertWidth' || t.kind === 'insertEq'
+    ? t.id === 0
+    : t.kind === 'selChanVol' || t.kind === 'selChanPan';
+
+/** How a controller's travel maps onto the target (engine `model::CcCurve`, FL's mapping
+ * formula presets — the absolute family). */
+export type CcCurve = 'linear' | 'inverted' | 'logScale' | 'invertedLog' | 'switch' | 'steppy' | 'firstHalf' | 'lastHalf';
+/** Every mapping formula the engine knows (its `CcCurve`). */
+export const CC_CURVES: readonly CcCurve[] = ['linear', 'inverted', 'logScale', 'invertedLog', 'switch', 'steppy', 'firstHalf', 'lastHalf'];
 
 /** One learned MIDI CC → parameter binding (engine `model::MidiMap`). `min`/`max` are the
  * fraction of the target's own range the CC sweep covers (0..1 = the full range; range
- * editing comes with the mappings manager). */
-export interface MidiMap { id: Id; cc: number; target: AutoTarget; min: number; max: number; enabled: boolean }
+ * editing comes with the mappings manager). `curve` bends the travel before the range,
+ * `timeMs` smooths the landing (0 = the built-in declick glide); both default for older
+ * projects that lack them. */
+export interface MidiMap { id: Id; cc: number; target: AutoTarget; min: number; max: number; enabled: boolean; curve?: CcCurve; timeMs?: number }
 
 export interface Project {
   version: number; bpm: number;
@@ -608,7 +704,7 @@ export type TransformVerb =
   | { kind: 'humanize'; timing?: number; velocity?: number }
   | { kind: 'quantize'; grid?: number; amount?: number; scaleAware?: boolean }
   | { kind: 'euclidFill'; ch: Id; k: number; n: number; rotate?: number; vel?: number }
-  | { kind: 'strum'; width?: number; ramp?: number }
+  | { kind: 'strum'; width?: number; ramp?: number; /** A delayed note gets shorter so its end stays (default true). */ keepEnds?: boolean }
   | { kind: 'euclidDrums'; voices: { ch: Id; k: number; n: number; rotate?: number; vel?: number }[]; bars?: number }
   | { kind: 'melody'; ch: Id; bars?: number; density?: number; repeat?: number }
   | { kind: 'chord'; harmony?: string }
@@ -662,6 +758,8 @@ export type Op =
   | { op: 'putNotebook'; notebook: Notebook }
   | { op: 'putMarker'; marker: Marker }
   | { op: 'removeMarker'; id: Id };
+
+export type MetronomeSound = 'classic' | 'wood' | 'softPulse';
 
 export interface TransportDto {
   playing: boolean; rec: boolean; monitor: boolean; metro: boolean; countIn: boolean; startBeat: number;
@@ -756,6 +854,9 @@ export interface AudioStatus extends AudioConfig {
   inputDriftPpm: number;
   /** Times the output reopened by itself after the device or driver stopped it (reason in `note`). */
   restarts: number;
+  /** The recording input stopped by itself (unplugged) and was closed; the output plays on.
+   *  Cleared when an input opens again or the devices are chosen again. */
+  inputError?: string | null;
 }
 /** Result of `audioMeasureLatency`. */
 export interface LatencyReport {
@@ -771,8 +872,12 @@ export interface LatencyReport {
 
 /** A MIDI input port. `id` is stable per port and is what `midiSelectDevice` takes. */
 export interface MidiDevice { id: string; name: string }
-/** The last key event, for an activity light. `velocity` is 1..127 (0 on a release). */
-export interface MidiLastNote { key: number; velocity: number; on: boolean }
+/** The last key event, for an activity light. `velocity` is what the instrument plays, 1..127 after
+ *  the velocity curve or fixed velocity (0 on a release); `inVelocity` what the keyboard sent. */
+export interface MidiLastNote { key: number; velocity: number; inVelocity: number; on: boolean }
+/** How hard you play becomes how loud it sounds (crates/midi-in `VelocityCurve`): `curve` -100 (hard)
+ *  ..100 (soft, light playing comes out louder), output range `min..max` (1..127). 0/1/127 = unchanged. */
+export interface VelocityCurve { curve: number; min: number; max: number }
 export interface MidiStatus {
   /** The device that is open and feeding notes right now. */
   connected: MidiDevice | null;
@@ -787,6 +892,8 @@ export interface MidiStatus {
   target: Id | null;
   /** Every key plays at this velocity (1..127); null = the keyboard's own velocity. */
   fixedVelocity: number | null;
+  /** How the keyboard's own velocity is shaped (ignored while `fixedVelocity` is set). */
+  velocityCurve: VelocityCurve;
 }
 /** Event `midi-note`: one key down/up as it happens. */
 export interface MidiNoteEvent { note: MidiLastNote; count: number }
@@ -823,6 +930,9 @@ export interface SampleAnalysisBatch { items: SampleAnalyzed[]; pending: number 
 export interface WavExportOptions { wavBits?: 16 | 24 | 32; dither?: boolean; wrapTail?: boolean }
 export interface ExportRangeOptions {
   useLoop: boolean; tail: number; sampleRate: number;
+  /** Keep the tail just as long as it is audible (FL's *Leave remainder*): the render runs on
+   *  until the output stays under -90 dBFS, at most 30 s; `tail` is then ignored. Not with `wrapTail`. */
+  autoTail?: boolean;
   /** Render this pattern alone, as PAT mode plays it (FL's pattern export), instead of the song. */
   pattern?: Id | null;
 }
@@ -841,7 +951,10 @@ export interface ExportStats {
 /** Result of `exportAudio`; `{ cancelled: true }` when the save dialog or render was aborted. */
 export type ExportResult =
   | { cancelled: true }
-  | { cancelled?: false; out: string; fromBeat: number; toBeat: number; tail: number; stats: ExportStats };
+  | { cancelled?: false; out: string; fromBeat: number; toBeat: number; tail: number; stats: ExportStats } & AutoTailResult;
+/** `tail`: the seconds kept after the end. With `autoTail`, `tailLimited` says the tail was cut
+ *  at the 30 s limit because something kept sounding (a delay that never dies out, a plugin's noise). */
+export interface AutoTailResult { autoTail?: boolean; tailLimited?: boolean }
 
 /** One file of a stem export: an insert's stem, or `Master` (the mix with the master's effects). */
 export interface StemFile { name: string; file: string; master: boolean; stats: ExportStats }
@@ -864,7 +977,7 @@ export interface ExportProgress {
  *  `skipped`: inserts that looked busy but rendered silent, so got no file. */
 export type ExportStemsResult =
   | { cancelled: true }
-  | { cancelled?: false; dir: string; fromBeat: number; toBeat: number; tail: number; format: 'wav' | 'flac' | 'mp3'; files: StemFile[]; skipped: string[] };
+  | { cancelled?: false; dir: string; fromBeat: number; toBeat: number; tail: number; format: 'wav' | 'flac' | 'mp3'; files: StemFile[]; skipped: string[] } & AutoTailResult;
 
 /** Result of `projectOpen`; `{ cancelled: true }` when the file dialog was dismissed. */
 export type OpenResult =

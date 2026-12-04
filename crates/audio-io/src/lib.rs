@@ -13,17 +13,18 @@
 //! from stream errors so the UI can offer a different device.
 
 mod asio;
+mod control;
 mod jitter;
 mod probe;
+
+pub use control::AudioIo;
+use control::{Backend, Device};
 
 use std::sync::atomic::{
     AtomicBool, AtomicU32, AtomicU64,
     Ordering::{Acquire, Relaxed, Release},
 };
-use std::sync::mpsc;
 use std::sync::Arc;
-use std::thread;
-use std::time::{Duration, Instant};
 
 use jitter::{CaptureFrame, IoStats, JitterBuf};
 pub use probe::LatencyReport;
@@ -68,6 +69,9 @@ pub struct AudioStatus {
     pub input_channels: u16,
     pub error: Option<String>,
     pub note: Option<String>,
+    /// The recording input stopped by itself (unplugged, driver error) and was closed; the
+    /// output keeps playing. Cleared when an input opens again or the devices are chosen again.
+    pub input_error: Option<String>,
     pub asio_compiled: bool,
     /// Output that could not be opened or a driver that blocks the configured output.
     pub unavailable_output: Option<String>,
@@ -168,34 +172,6 @@ pub fn devices(host: &str) -> DeviceList {
     }
 }
 
-enum Req {
-    Start(AudioConfig, mpsc::Sender<AudioStatus>),
-    Input(bool, mpsc::Sender<AudioStatus>),
-    Stop(mpsc::Sender<()>),
-    Status(mpsc::Sender<AudioStatus>),
-    Probe(Box<Probe>, mpsc::Sender<Result<(), String>>),
-    ProbeResult(u64, mpsc::Sender<Option<Box<Probe>>>),
-}
-
-/// Handle to the audio thread. Cheap to clone.
-#[derive(Clone)]
-pub struct AudioIo {
-    tx: mpsc::Sender<Req>,
-}
-
-/// The same devices and stream settings (everything but the calibration offset).
-fn same_streams(a: &AudioConfig, b: &AudioConfig) -> bool {
-    AudioConfig { rec_offset_ms: None, ..a.clone() } == AudioConfig { rec_offset_ms: None, ..b.clone() }
-}
-
-/// How often the audio thread checks that the output stream is still alive.
-const WATCH: Duration = Duration::from_millis(500);
-
-/// Delay before the `n`-th consecutive attempt to reopen a lost output (1, 2, 4 … 30 s).
-fn retry_delay(n: u32) -> Duration {
-    Duration::from_secs(1u64 << n.min(5)).min(Duration::from_secs(30))
-}
-
 fn is_focusrite_usb(name: &str) -> bool {
     name.eq_ignore_ascii_case(asio::FOCUSRITE_USB)
 }
@@ -207,13 +183,6 @@ fn focusrite_unavailable(cfg: &AudioConfig) -> AudioStatus {
         unavailable_output: Some(asio::FOCUSRITE_USB.into()),
         ..Default::default()
     }
-}
-
-fn finish_interrupted_audio(engine: &Engine) {
-    // Save the part of the take already captured and prevent a subsequent
-    // switch from silently routing recording or monitoring to another mic.
-    let _ = engine.stop();
-    engine.set_transport(None, None, Some(false), Some(false));
 }
 
 fn check_asio_output(cfg: &AudioConfig, drivers: &[String], present: impl FnOnce() -> Option<bool>) -> Option<AudioStatus> {
@@ -263,238 +232,6 @@ fn open_checked(engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool, resta
     }
 }
 
-impl AudioIo {
-    pub fn spawn(engine: Arc<Engine>) -> Self {
-        Self::spawn_watched(engine, |_| {})
-    }
-
-    /// [`AudioIo::spawn`], calling `changed` (on the audio-io thread) whenever the status
-    /// changes after a device request or by itself, for example after a disconnect.
-    ///
-    /// A device that disappears or a driver error (PipeWire/ALSA restarts, a USB interface
-    /// unplugged) ends a cpal stream for good, and so does a panic in the output callback;
-    /// without this the transport would freeze until the user changed the audio settings.
-    pub fn spawn_watched(engine: Arc<Engine>, changed: impl Fn(&AudioStatus) + Send + 'static) -> Self {
-        let (tx, rx) = mpsc::channel::<Req>();
-        thread::Builder::new()
-            .name("wave-audio-io".into())
-            .spawn(move || {
-                let mut cur: Option<Running> = None;
-                let mut status = AudioStatus { asio_compiled: asio_compiled(), ..Default::default() };
-                let mut cfg_now = AudioConfig::default();
-                // The microphone is opened only when it is needed (recording / monitoring):
-                // on Bluetooth headphones an open mic forces the low-quality "headset" profile.
-                // It opens and closes on its own, without restarting the output.
-                let mut want_input = false;
-                // the output was lost and could not be reopened yet: the next attempt and its number
-                let mut lost: Option<(Instant, u32)> = None;
-                let mut restarts = 0u32;
-                let mut next_presence_check = Instant::now();
-                loop {
-                    let req = match rx.recv_timeout(WATCH) {
-                        Ok(r) => Some(r),
-                        Err(mpsc::RecvTimeoutError::Timeout) => None,
-                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                    };
-                    let now = Instant::now();
-                    let changing = matches!(req, Some(Req::Start(..) | Req::Stop(..)));
-                    let why = cur.as_ref().and_then(Running::failure);
-                    let check_presence = now >= next_presence_check || changing || why.is_some();
-                    if check_presence {
-                        next_presence_check = now + WATCH;
-                    }
-                    let focusrite = cur.as_ref().is_some_and(|r| r.asio) && is_focusrite_usb(&status.actual_output);
-                    if focusrite && check_presence && asio::focusrite_usb_present() == Some(false) {
-                        finish_interrupted_audio(&engine);
-                        want_input = false;
-                        drop(cur.take());
-                        lost = None;
-                        status = AudioStatus { restarts, ..focusrite_unavailable(&cfg_now) };
-                        changed(&status);
-                    } else if focusrite && !changing && why.is_some() && lost.is_none() {
-                        // Driver invalidation can arrive before Windows updates its
-                        // PnP tree. Let it settle before trying ASIO again.
-                        lost = Some((now + retry_delay(0), 1));
-                    } else if !changing {
-                        let retry = lost.filter(|(at, _)| now >= *at);
-                        if (why.is_some() && lost.is_none()) || retry.is_some() {
-                            let tries = retry.map_or(0, |(_, n)| n);
-                            drop(cur.take());
-                            let (run, st) = open_checked(&engine, &cfg_now, want_input, restarts);
-                            if let Some(run) = run {
-                                cur = Some(run);
-                                restarts += 1;
-                                lost = None;
-                                let reason = why.as_deref().unwrap_or("the device was unavailable");
-                                status = AudioStatus { note: Some(format!("Audio restarted by itself: {reason}.")), restarts, ..st };
-                            } else if st.unavailable_output.is_some() && cfg_now.host == "asio" {
-                                // an ASIO driver whose device is gone is not probed again:
-                                // the user switches to WASAPI or retries
-                                lost = None;
-                                finish_interrupted_audio(&engine);
-                                want_input = false;
-                                status = st;
-                            } else if st.unavailable_output.is_some() {
-                                // any other named output comes back when it is plugged in again
-                                lost = Some((Instant::now() + retry_delay(tries), tries + 1));
-                                status = st;
-                            } else {
-                                lost = Some((Instant::now() + retry_delay(tries), tries + 1));
-                                let reason = why.as_ref().map(|w| format!("{w}; ")).unwrap_or_default();
-                                status = AudioStatus {
-                                    error: Some(format!(
-                                        "Audio stopped ({reason}reopening failed: {}). Retrying…",
-                                        st.error.as_deref().unwrap_or("unknown error")
-                                    )),
-                                    ..st
-                                };
-                            }
-                            changed(&status);
-                        }
-                    }
-                    let Some(req) = req else { continue };
-                    if let Some(r) = cur.as_mut() {
-                        r.collect_garbage();
-                    }
-                    let (cfg, reply) = match req {
-                        Req::Start(cfg, reply) => {
-                            // only the calibration offset changed: no reason to restart the streams
-                            if let Some(r) = cur.as_ref().filter(|_| why.is_none() && status.running && same_streams(&cfg, &cfg_now)) {
-                                r.offset_ms.store(cfg.rec_offset_ms.unwrap_or(0.0).to_bits(), Relaxed);
-                                cfg_now = cfg.clone();
-                                status.config = cfg;
-                                changed(&status);
-                                let _ = reply.send(status.clone());
-                                continue;
-                            }
-                            (cfg, reply)
-                        }
-                        Req::Input(on, reply) => {
-                            if cur.is_none() && cfg_now.host == "asio" && status.unavailable_output.is_some() {
-                                let _ = reply.send(status.clone());
-                                continue;
-                            }
-                            want_input = on;
-                            if let Some(r) = cur.as_mut() {
-                                r.set_input(on, &cfg_now, &mut status);
-                                r.read_stats(&mut status);
-                                let _ = reply.send(status.clone());
-                                continue;
-                            }
-                            (cfg_now.clone(), reply)
-                        }
-                        Req::Stop(reply) => {
-                            drop(cur.take());
-                            lost = None;
-                            status.running = false;
-                            let _ = reply.send(());
-                            continue;
-                        }
-                        Req::Status(reply) => {
-                            if let Some(r) = cur.as_ref() {
-                                r.read_stats(&mut status);
-                                if let Some(e) = r.error.lock().ok().and_then(|g| g.clone()) {
-                                    // a lost microphone leaves the output playing
-                                    status.running = e.starts_with(INPUT_ERR);
-                                    status.error = Some(e);
-                                }
-                            }
-                            let _ = reply.send(status.clone());
-                            continue;
-                        }
-                        Req::Probe(job, reply) => {
-                            let res = match cur.as_mut() {
-                                None => Err("Audio is not running.".to_string()),
-                                Some(r) if !r.input_open => Err("No recording input is open: choose an input in Settings.".to_string()),
-                                Some(r) => r.probe_tx.push(job).map_err(|_| "A measurement is already running.".to_string()),
-                            };
-                            let _ = reply.send(res);
-                            continue;
-                        }
-                        Req::ProbeResult(id, reply) => {
-                            let mut got = None;
-                            if let Some(r) = cur.as_mut() {
-                                // results of an earlier, abandoned measurement are dropped here
-                                while let Ok(p) = r.probe_back.pop() {
-                                    if p.id == id {
-                                        got = Some(p);
-                                        break;
-                                    }
-                                }
-                            }
-                            let _ = reply.send(got);
-                            continue;
-                        }
-                    };
-                    cfg_now = cfg.clone();
-                    lost = None; // the user chose (or re-chose) the devices: no automatic retries
-                    drop(cur.take()); // stop the old streams before opening new ones (ASIO is exclusive)
-                    (cur, status) = open_checked(&engine, &cfg, want_input, restarts);
-                    changed(&status);
-                    let _ = reply.send(status.clone());
-                }
-            })
-            .expect("spawn audio thread");
-        Self { tx }
-    }
-
-    pub fn start(&self, cfg: AudioConfig) -> AudioStatus {
-        let (tx, rx) = mpsc::channel();
-        let _ = self.tx.send(Req::Start(cfg, tx));
-        rx.recv().unwrap_or_default()
-    }
-
-    /// Opens or closes the input (microphone) without changing the device choice. The
-    /// output keeps running: a punch-in while playing does not interrupt the song.
-    pub fn set_input(&self, on: bool) -> AudioStatus {
-        let (tx, rx) = mpsc::channel();
-        let _ = self.tx.send(Req::Input(on, tx));
-        rx.recv().unwrap_or_default()
-    }
-
-    pub fn stop(&self) {
-        let (tx, rx) = mpsc::channel();
-        let _ = self.tx.send(Req::Stop(tx));
-        let _ = rx.recv();
-    }
-
-    pub fn status(&self) -> AudioStatus {
-        let (tx, rx) = mpsc::channel();
-        let _ = self.tx.send(Req::Status(tx));
-        rx.recv().unwrap_or_default()
-    }
-
-    /// Measures the real round trip: plays a few clicks on the output (instead of the mix)
-    /// while recording the input, then finds them by cross-correlation. The input must be
-    /// open ([`AudioIo::set_input`]) and the transport stopped. Blocks for about 6 s; the
-    /// analysis runs on the calling thread, never on the audio thread.
-    pub fn measure_latency(&self) -> Result<LatencyReport, String> {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        let st = self.status();
-        if !st.running {
-            return Err(st.error.unwrap_or_else(|| "Audio is not running.".into()));
-        }
-        let rate = st.actual_rate.max(1);
-        let plan = probe::click_plan(rate);
-        let id = NEXT.fetch_add(1, Relaxed);
-        let (tx, rx) = mpsc::channel();
-        let _ = self.tx.send(Req::Probe(Box::new(Probe::new(id, plan.signal.clone())), tx));
-        rx.recv().map_err(|_| "The audio thread is gone.".to_string())??;
-        let deadline = Instant::now() + Duration::from_secs_f64(plan.signal.len() as f64 / rate as f64 + 3.0);
-        loop {
-            thread::sleep(Duration::from_millis(50));
-            let (tx, rx) = mpsc::channel();
-            let _ = self.tx.send(Req::ProbeResult(id, tx));
-            if let Ok(Some(p)) = rx.recv() {
-                return probe::report(&plan, &p, rate);
-            }
-            if Instant::now() > deadline {
-                return Err("The measurement did not finish (the audio device stopped or restarted).".into());
-            }
-        }
-    }
-}
-
 /// Field order is drop order: the output stops before the input it reads from.
 struct Running {
     _out: cpal::Stream,
@@ -506,6 +243,9 @@ struct Running {
     rate: u32,
     buffer: cpal::BufferSize,
     error: Arc<std::sync::Mutex<Option<String>>>,
+    /// The input stream's error, kept apart so a lost microphone never hides (or fakes) a
+    /// lost output.
+    in_error: Arc<std::sync::Mutex<Option<String>>>,
     /// Hands a new input (or none) to the output callback.
     swap: rtrb::Producer<Option<InputSide>>,
     /// Inputs the output callback let go of, freed here and not on the audio thread.
@@ -519,13 +259,76 @@ struct Running {
     crashed: Arc<AtomicBool>,
 }
 
-impl Running {
+/// The real devices, through cpal.
+struct Cpal;
+
+impl Backend for Cpal {
+    type Dev = Running;
+    fn open(&mut self, engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool, restarts: u32) -> (Option<Running>, AudioStatus) {
+        open_checked(engine, cfg, want_input, restarts)
+    }
+    fn focusrite_present(&self) -> Option<bool> {
+        asio::focusrite_usb_present()
+    }
+    fn output_listed(&self, cfg: &AudioConfig) -> bool {
+        output_listed(cfg)
+    }
+}
+
+/// Whether the output `cfg` names is listed right now, without opening anything (ASIO: the
+/// driver is registered and, for a Focusrite, its USB device is present).
+fn output_listed(cfg: &AudioConfig) -> bool {
+    if cfg.host == "asio" && asio_compiled() {
+        return check_asio_output(cfg, &asio::driver_names(), asio::focusrite_usb_present).is_none();
+    }
+    let (host, _) = pick_host(&cfg.host);
+    match cfg.output.as_deref().filter(|n| !n.is_empty()) {
+        Some(name) => find(host.output_devices(), name).is_some(),
+        None => host.default_output_device().is_some(),
+    }
+}
+
+impl Device for Running {
     /// Why the output stream is gone for good, if it is: a stream error reported by the driver
     /// (cpal ends the stream after one) or a crash in the callback. Input errors are not
     /// fatal here: the output keeps playing without the microphone.
     fn failure(&self) -> Option<String> {
         let err = self.error.lock().ok().and_then(|g| g.clone());
         output_failure(self.crashed.load(Relaxed), err.as_deref())
+    }
+
+    fn input_failure(&self) -> Option<String> {
+        // ASIO inputs share the output's driver: its failure is the output's
+        if self.asio || self.inp.is_none() {
+            return None;
+        }
+        self.in_error.lock().ok().and_then(|g| g.clone())
+    }
+
+    fn asio(&self) -> bool {
+        self.asio
+    }
+
+    fn input_open(&self) -> bool {
+        self.input_open
+    }
+
+    fn set_offset(&self, ms: f32) {
+        self.offset_ms.store(ms.to_bits(), Relaxed);
+    }
+
+    fn start_probe(&mut self, job: Box<Probe>) -> Result<(), String> {
+        self.probe_tx.push(job).map_err(|_| "A measurement is already running.".to_string())
+    }
+
+    fn probe_result(&mut self, id: u64) -> Option<Box<Probe>> {
+        // results of an earlier, abandoned measurement are dropped here
+        while let Ok(p) = self.probe_back.pop() {
+            if p.id == id {
+                return Some(p);
+            }
+        }
+        None
     }
 
     fn read_stats(&self, st: &mut AudioStatus) {
@@ -542,6 +345,10 @@ impl Running {
         if self.asio || on == self.inp.is_some() {
             return; // ASIO inputs live on the output's driver and are always open
         }
+        // a dead input's error goes with it
+        if let Ok(mut g) = self.in_error.lock() {
+            *g = None;
+        }
         if !on {
             let _ = self.swap.push(None);
             self.inp = None;
@@ -550,7 +357,7 @@ impl Running {
             st.input_channels = 0;
             return;
         }
-        match open_input(&self.host, cfg.input.as_deref(), cfg, self.rate, self.buffer, self.error.clone(), self.stats.clone()) {
+        match open_input(&self.host, cfg.input.as_deref(), cfg, self.rate, self.buffer, self.in_error.clone(), self.stats.clone()) {
             Ok(Some(o)) => {
                 if self.swap.push(Some(o.side)).is_err() {
                     st.note = Some("Recording input could not start (the output is not running).".into());
@@ -713,6 +520,7 @@ fn open(engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool) -> Result<(Ru
     let shared_clock = ["wasapi", "coreaudio"].iter().any(|h| host_name.eq_ignore_ascii_case(h));
 
     let error = Arc::new(std::sync::Mutex::new(None::<String>));
+    let in_error = Arc::new(std::sync::Mutex::new(None::<String>));
     let (mut swap_tx, swap_rx) = rtrb::RingBuffer::<Option<InputSide>>::new(16);
     let (trash_tx, trash_rx) = rtrb::RingBuffer::<InputSide>::new(16);
     let (probe_tx, probe_rx) = rtrb::RingBuffer::<Box<Probe>>::new(1);
@@ -725,12 +533,13 @@ fn open(engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool) -> Result<(Ru
     let input = if is_asio {
         if out_dev.supports_input() {
             // ASIO delivers the input immediately before the matching output callback.
+            // ... so an error of theirs is the driver's: it counts as the output's
             build_device_input(&out_dev, cfg, rate, buffer, error.clone(), stats.clone(), &host_name).map(Some)
         } else {
             Ok(None)
         }
     } else if want_input {
-        open_input(&host, cfg.input.as_deref(), cfg, rate, buffer, error.clone(), stats.clone())
+        open_input(&host, cfg.input.as_deref(), cfg, rate, buffer, in_error.clone(), stats.clone())
     } else {
         Ok(None)
     };
@@ -797,6 +606,7 @@ fn open(engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool) -> Result<(Ru
         rate,
         buffer,
         error,
+        in_error,
         swap: swap_tx,
         trash: trash_rx,
         probe_tx,
@@ -942,21 +752,18 @@ fn with_offset(frames: u32, offset_ms: f32, rate: u32) -> u32 {
     (frames as f64 + offset_ms as f64 * rate as f64 / 1000.0).round().max(0.0) as u32
 }
 
-/// Prefix of the stream errors that come from the input.
-const INPUT_ERR: &str = "input: ";
-
-/// Whether the output stream is dead, and why: a crash in its callback, or a stream error that
-/// is not the input's.
 /// A buffer under- or overrun the driver reported: the stream goes on (cpal recovers it).
 fn is_xrun(e: &cpal::Error) -> bool {
     e.kind() == cpal::ErrorKind::Xrun
 }
 
+/// Whether the output stream is dead, and why: a crash in its callback, or one of its stream
+/// errors (the input's are kept apart).
 fn output_failure(crashed: bool, error: Option<&str>) -> Option<String> {
     if crashed {
         return Some("the audio engine crashed in the output callback".into());
     }
-    error.filter(|e| !e.starts_with(INPUT_ERR)).map(str::to_string)
+    error.map(str::to_string)
 }
 
 /// Runs one output callback's work; a panic in it is caught (it must not unwind into the
@@ -1210,7 +1017,7 @@ fn build_input(
             return;
         }
         if let Ok(mut g) = err.lock() {
-            *g = Some(format!("{INPUT_ERR}{e}"));
+            *g = Some(e.to_string());
         }
     };
     macro_rules! stream {
@@ -1242,6 +1049,7 @@ fn build_input(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::control::{retry_delay, same_streams};
 
     #[test]
     fn the_program_volume_glides_to_its_level_and_leaves_unity_untouched() {
@@ -1689,7 +1497,8 @@ mod tests {
             return;
         }
         let engine = Engine::new(wave_engine::Project::empty(), Arc::new(wave_engine::NoPlugins));
-        let (tx, rx) = mpsc::channel();
+        use crate::control::WATCH;
+        let (tx, rx) = std::sync::mpsc::channel();
         let audio = AudioIo::spawn_watched(engine, move |status| tx.send(status.clone()).unwrap());
         let cfg = AudioConfig { host: "asio".into(), output: Some(asio::FOCUSRITE_USB.into()), ..Default::default() };
         let status = audio.start(cfg.clone());
@@ -1706,14 +1515,11 @@ mod tests {
     #[test]
     fn only_output_errors_and_crashes_kill_the_output() {
         assert_eq!(output_failure(false, None), None);
-        // a lost microphone leaves the output playing
-        assert_eq!(output_failure(false, Some("input: device disconnected")), None);
         assert_eq!(
             output_failure(false, Some("The requested device is no longer available")).as_deref(),
             Some("The requested device is no longer available")
         );
         assert!(output_failure(true, None).unwrap().contains("crashed"));
-        assert!(output_failure(true, Some("input: x")).is_some());
     }
 
     #[test]

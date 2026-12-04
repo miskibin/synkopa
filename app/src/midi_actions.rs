@@ -140,7 +140,10 @@ fn free_inserts(p: &Project) -> Vec<Id> {
     }
     for a in &p.automations {
         match a.target {
-            wave_engine::AutoTarget::InsertVol { id } | wave_engine::AutoTarget::InsertPan { id } => {
+            wave_engine::AutoTarget::InsertVol { id }
+            | wave_engine::AutoTarget::InsertPan { id }
+            | wave_engine::AutoTarget::InsertEq { id, .. }
+            | wave_engine::AutoTarget::InsertWidth { id } => {
                 used.insert(id);
             }
             _ => {}
@@ -159,6 +162,7 @@ fn free_inserts(p: &Project) -> Vec<Id> {
                 && !m.muted
                 && !m.solo
                 && (m.width - 1.0).abs() < 1e-4
+                && m.eq.is_flat_default()
                 && m.master
         })
         .map(|m| m.id)
@@ -210,6 +214,7 @@ impl InsertRouter {
                     fx: Vec::new(),
                     sends: Vec::new(),
                     master: true,
+                    eq: Default::default(),
                 };
                 let id = new.id;
                 (new, id)
@@ -305,7 +310,7 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
             for part in &parts {
                 if part.channel == DRUM_CHANNEL {
                     for n in &part.notes {
-                        notes.push(Note { ch: drum_ch[&n.key], step: steps(n.start), len: steps(n.len).max(0.01), p: None, v: vel(n.vel), trig: Some(false), pan: 0.0, slide: false, muted: false });
+                        notes.push(Note { ch: drum_ch[&n.key], step: steps(n.start), len: steps(n.len).max(0.01), p: None, v: vel(n.vel), trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false });
                     }
                     continue;
                 }
@@ -324,7 +329,7 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
                 ops.push(Op::PutChannel { channel: ch, index: None });
                 channels.push(cid);
                 for n in &part.notes {
-                    notes.push(Note { ch: cid, step: steps(n.start), len: steps(n.len).max(0.01), p: Some(n.key), v: vel(n.vel), trig: Some(false), pan: 0.0, slide: false, muted: false });
+                    notes.push(Note { ch: cid, step: steps(n.start), len: steps(n.len).max(0.01), p: Some(n.key), v: vel(n.vel), trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false });
                 }
             }
             let end = parts.iter().flat_map(|p| &p.notes).map(|n| n.start + n.len).fold(0.0, f64::max);
@@ -350,7 +355,7 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
             if ntracks > 0 {
                 ops.push(Op::PutClips {
                     clips: vec![Clip {
-                        warp: Vec::new(),
+                        warp: Vec::new(), polarity: false, swap_stereo: false,
                         id: clip_id,
                         track,
                         start: beat,
@@ -421,6 +426,7 @@ fn import_into(app: &dyn Host, parts: &[&midi_file::Part], into: &Value, if_revi
     let added = part.notes.len();
     pat.notes.extend(part.notes.iter().map(|n| Note {
         pan: 0.0,
+        fine: 0.0,
         ch,
         step: steps(n.start),
         len: steps(n.len).max(0.01),
@@ -510,11 +516,17 @@ fn clip_notes(c: &Clip, pat: &Pattern, out: &mut Vec<(Id, SmfNote, Option<u8>)>)
 /// A MIDI file's time: tempo events `(beat, bpm)` and signature events `(beat, num, den)`.
 type FileMaps = (Vec<(f64, f64)>, Vec<(f64, u8, u8)>);
 
-/// `midi_export {out, pattern?}`: the song (pattern clips on the Playlist, muted ones left out)
-/// or one pattern, as a format 1 file.
+/// `midi_export {out, pattern?, channel?}`: the song (pattern clips on the Playlist, muted ones
+/// left out), one pattern, or one channel's notes in that pattern (the Piano roll's export), as a
+/// format 1 file.
 pub fn export(app: &dyn Host, a: &Value) -> R<Value> {
     let p = app.engine().project();
     let out = PathBuf::from(need_str(a, "out")?);
+    let only = match arg(a, "channel").and_then(as_index) {
+        Some(_) if arg(a, "pattern").is_none() => return Err("`channel` needs `pattern`: a channel is exported from one pattern".into()),
+        Some(id) => Some(p.channels.iter().find(|c| c.id == id).ok_or(format!("no channel {id}"))?),
+        None => None,
+    };
     let mut raw: Vec<(Id, SmfNote, Option<u8>)> = vec![];
     // a pattern plays at the base tempo (the map is the song's) and in the meter of the place
     // it first plays: its file starts at its own beat 0, so the song's maps would misplace it
@@ -530,7 +542,13 @@ pub fn export(app: &dyn Host, a: &Value) -> R<Value> {
             let pat = p.patterns.iter().find(|x| x.id == pid).ok_or(format!("no pattern {pid}"))?;
             let clip = Clip { start: 0.0, len: pat.len, offset: 0.0, ..placeholder_clip(pid) };
             clip_notes(&clip, pat, &mut raw);
-            pat.name.clone()
+            match only {
+                Some(c) => {
+                    raw.retain(|(ch, ..)| *ch == c.id);
+                    format!("{} · {}", pat.name, c.name)
+                }
+                None => pat.name.clone(),
+            }
         }
         None => {
             for c in p.clips.iter().filter(|c| c.kind == ClipKind::Pat && !c.muted) {
@@ -589,6 +607,8 @@ pub fn export(app: &dyn Host, a: &Value) -> R<Value> {
 fn placeholder_clip(pattern: Id) -> Clip {
     Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: 0,
         track: 0,
         start: 0.0,

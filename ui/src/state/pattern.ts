@@ -12,13 +12,14 @@ import { nextChannelColor } from '../lib/color';
 import { prefs } from './prefs';
 import { be } from '../api/backend';
 import { keysInstrument } from '../lib/keysCatalog';
-import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, VOL_UNITY, type Channel, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo, type Project } from '../api/types';
+import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, tuneActive, VOL_UNITY, type Channel, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo, type Project } from '../api/types';
 import { baseName, clamp, mod } from '../lib/format';
 import { barBeatsAt, compiledSig } from '../lib/signatures';
 import { barOf, barsText, burnChannelLoop, cloneNotes, loopStepsOf, notesText, setChannelLoop, stepsOf } from '../lib/pattern';
+import { exclusiveSoloOps, toggleLight } from '../lib/audibility';
 import { fitOnScreen, rackFitWidth } from '../lib/rack';
 import { dockKeyAction } from '../lib/layout';
-import { commit, enqueue } from './edit';
+import { commit, enqueue, resync } from './edit';
 import { newTrack } from '../lib/clipOps';
 import { planMoveNotes } from '../lib/moveNotes';
 import { allocId, plain, plainNotes, rawOf, S } from './store';
@@ -283,6 +284,9 @@ export function selectChannel(id: Id) {
   if (U.chSel.length) setU('chSel', []);
   if (U.selCh === id) return;
   setU('selCh', id);
+  // the global MIDI links' selected-channel targets follow the selection: the boot-time
+  // watcher on U.selCh (App onMount) tells the engine — other writers of selCh (project
+  // restore, channel removal, multi-select bookkeeping) reach it the same way
   const ins = chanById(id)?.insert, m = ins ? S.project.inserts.find(x => x.id === ins) : undefined;
   if (m && U.mixSel !== m.id) setU({ mixSel: m.id, fxSel: m.fx[0]?.id ?? null });
 }
@@ -474,36 +478,22 @@ export function chanOp(c: Channel, patch: Partial<Channel> = {}, index?: number)
   return { op: 'putChannel', channel: ch, ...(index != null ? { index } : {}) };
 }
 export function setChannel(c: Channel, patch: Partial<Channel>, label: string) { commit([chanOp(c, patch)], label); }
-/**
- * Whether the rack plays channel `c`: its LED is lit. Solo in the rack is FL's — it mutes the
- * others — so a project only carries a `solo` flag from before; while one does, the channels
- * without it are silent too.
- */
+/** Channel audition uses the same mute and solo flags as the audio engine. */
 export const chanAudible = (c: Channel, all: readonly Channel[] = channels()) => !c.mute && (!all.some(x => x.solo) || !!c.solo);
 
-/** Each channel to `audible(x)`, as plain mutes (an old solo flag is dropped), in one undo step. */
-function setAudible(all: readonly Channel[], audible: (x: Channel) => boolean, label: string) {
-  const ops = all.filter(x => x.mute === audible(x) || !!x.solo).map(x => chanOp(x, { mute: !audible(x), solo: false }));
-  commit(ops, label);
-}
-
-/** The LED, clicked (FL): this channel on or off; the others keep what they are. */
 export function toggleChanMute(c: Channel) {
-  const all = channels(), on = !chanAudible(c, all);
-  setAudible(all, x => x.id === c.id ? on : chanAudible(x, all), t('b.st.muteCh'));
-  say(c.name + t(on ? 'b.st.unmuted' : 'b.st.muted'));
+  const anySolo = channels().some(x => x.solo);
+  const audible = !c.mute && (!anySolo || c.solo);
+  const { muted, solo } = toggleLight(audible, anySolo);
+  setChannel(c, { mute: muted, solo }, t('b.st.muteCh'));
+  say(c.name + t(muted ? 'b.st.muted' : 'b.st.unmuted'));
 }
 
-/**
- * Solo (FL: Ctrl+click or right-click the LED): only this channel stays on, every other LED goes
- * out. Solo it again while it is the only one on and every channel comes back on. To hear two,
- * solo one and click the other's LED.
- */
 export function toggleChanSolo(c: Channel) {
-  const all = channels();
-  const alone = all.length > 1 && chanAudible(c, all) && all.every(x => x.id === c.id || !chanAudible(x, all));
-  setAudible(all, x => alone || x.id === c.id, t('b.st.soloCh'));
-  say(alone ? t('b.st.soloAllOn') : c.name + t('b.st.soloOn'));
+  const ops = exclusiveSoloOps(channels(), c, (item, solo) =>
+    chanOp(item, { solo, mute: solo ? false : item.mute }));
+  commit(ops, t('b.st.soloCh'));
+  say(channels().some(x => x.solo) ? c.name + t('b.st.soloOn') : t('b.st.soloOff'));
 }
 
 /**
@@ -647,6 +637,8 @@ let loadSeq = 0;
  * next load, in that load's undo step. A source the user imported, recorded or placed is never here.
  */
 const auditioned = new Set<Id>();
+/** A project was opened or created: ids are per project, so last project's auditions mean nothing here. */
+export function forgetAuditioned() { auditioned.clear(); }
 /** Whether anything in the project plays source `id`: an audio clip, a sampler, a comp's take, a tune reference. */
 export function sourceInUse(p: Pick<Project, 'clips' | 'channels' | 'comps'>, id: Id): boolean {
   return p.clips.some(c => (c.kind === 'audio' && c.ref === id) || (!!c.tune?.reference && !c.tune.reference.melody && c.tune.reference.source === id))
@@ -748,6 +740,36 @@ export function addSampler(sourceId: Id, root?: number, index?: number) {
   commit(addChannelOps([c], () => index), t('b.st.addSampler'));
   selectChannel(c.id);
   say(t('b.st.samplerSay', { name: s.name }));
+}
+/** A sampler channel playing exactly what audio clip `clipId` plays — its part of the file, pitch and stretch
+ *  (`Backend.clipSample`) — at `index` of the rack (default: the end), in the rack's shown group and on a free mixer
+ *  insert when that preference is on, like every new channel. One undo step, a rendered source included.
+ *  Resolves to the new channel's id, null when it could not be made. */
+export async function samplerFromClip(clipId: Id, index?: number): Promise<Id | null> {
+  const c = S.project.clips.find(x => x.id === clipId);
+  if (!c || c.kind !== 'audio') return null;
+  const name = S.project.sources.find(s => s.id === c.ref)?.name ?? '';
+  // a stretched or pitched clip is rendered first: that can take a moment on a long clip
+  const renders = ((c.stretch ?? 1) !== 1 && !c.resample) || (c.pitch ?? 0) !== 0 || (!!c.warp?.length && !c.resample) || tuneActive(c.tune);
+  if (renders) say(t('b.st.clipSamplerBusy', { name }));
+  try {
+    const r = await enqueue(() => be().clipSample(clipId));
+    // a rendered source arrived with the engine's state; the channel below is the undo step that takes it
+    await resync();
+    const src = S.project.sources.find(s => s.id === r.sourceId);
+    if (!src) throw new Error("the clip's sample is missing");
+    // the clip's gain and pan: the channel plays as loud and as placed as the clip did
+    const ch = { ...samplerChannel(allocId(), { id: r.sourceId, name: r.name, color: r.color }, r.root), sampler: r.sampler, vol: r.vol, pan: r.pan } as Channel;
+    // a refused channel is taken back by the commit's recovery: there is no channel to return then
+    if (!await commit(addChannelOps([ch], () => index), t('b.st.addSampler'))) return null;
+    selectChannel(ch.id);
+    say(t(r.rendered ? 'b.st.clipSamplerRendered' : 'b.st.clipSamplerSay', { name }));
+    return ch.id;
+  } catch (e) {
+    say(t('b.st.clipSamplerFail', { err: String(e) }));
+    void resync();
+  }
+  return null;
 }
 /**
  * Import audio files and add one sampler channel per file: library files (which may know their

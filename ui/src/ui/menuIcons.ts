@@ -76,6 +76,7 @@ const RULES: [RegExp, IconDefinition][] = [
 const cache = new Map<string, MenuGlyph | null>();
 /** The mark of a toggle item that is on. */
 export const CHECK_GLYPH: MenuGlyph = g(faCheck);
+export const RENAME_GLYPH: MenuGlyph = g(faPen);
 export function menuGlyph(label: string): MenuGlyph | null {
   let v = cache.get(label);
   if (v === undefined) {
@@ -90,7 +91,7 @@ export function menuGlyph(label: string): MenuGlyph | null {
 // The menu bar names its glyphs explicitly: its labels are translated and too generic to guess from.
 export const APP_GLYPH = {
   new: g(faFileCirclePlus), open: g(faFolderOpen), save: g(faFloppyDisk), saveAs: g(faFilePen),
-  export: g(faFileAudio), exportZip: g(faFileZipper), midiImport: g(faFileImport), midiExport: g(faFileExport),
+  export: g(faFileAudio), exportZip: g(faFileZipper), midiImport: g(faFileImport), midiExport: g(faFileExport), midiMaps: g(faSliders),
   settings: g(faGear), exit: g(faRightFromBracket),
   undo: g(faRotateLeft), redo: g(faRotateRight), cut: g(faScissors), copy: g(faCopy), paste: g(faPaste),
   dup: g(faClone), del: g(faTrashCan), selAll: g(faCheckDouble),
@@ -167,9 +168,5 @@ export const libFileGlyph = (f: { name: string; group: string }): MenuGlyph => L
 
 /** Other instrument-picker rows. */
 export const PICK_GLYPH = {
-  emptySynth: INST_ICONS.synth,
-  plugin: INST_ICONS.synth,
-  keys: INST_ICONS.piano,
-  musicBox: INST_ICONS.synth,
   source: INST_ICONS.sample,
 } satisfies Record<string, MenuGlyph>;

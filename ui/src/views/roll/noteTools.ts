@@ -8,6 +8,7 @@
 import type { Id, TransformSelect, TransformVerb } from '../../api/types';
 import type { TranslationKey } from '../../lib/i18n';
 import { PROGRESSION_TEMPLATES } from '../../lib/transforms';
+import { ICONS } from '../../ui/icons';
 
 export type ToolId = 'humanize' | 'quantize' | 'euclid' | 'strum' | 'chop' | 'glue' | 'arp' | 'drums' | 'melody' | 'chord' | 'progression';
 
@@ -43,8 +44,9 @@ export const TOOL_META: Record<ToolId, { label: TranslationKey; icon: string; fi
   ] },
   strum: { label: 'b.pr.tool.strum', icon: 'M4 18h7 M8 12h7 M12 6h7', fields: [
     { kind: 'num', label: 'b.pr.tool.strumA', def: 0.5, min: 0, max: 4, step: 0.05 }, { kind: 'num', label: 'b.pr.tool.strumB', def: 0.05, min: -0.5, max: 0.5, step: 0.01 },
+    { kind: 'check', label: 'b.pr.tool.strumEnds', def: true },
   ] },
-  chop: { label: 'b.pr.tool.chop', icon: 'M4 12h3 M10.5 12h3 M17 12h3 M8.75 7v10 M15.25 7v10', fields: [
+  chop: { label: 'b.pr.tool.chop', icon: ICONS.slice, fields: [
     { kind: 'num', label: 'b.pr.tool.chopA', def: 1, min: 0.25, max: 8, step: 0.25 },
   ] },
   glue: { label: 'b.pr.tool.glue', icon: 'M4 12h16 M8 8l-4 4 4 4 M16 8l4 4-4 4', fields: [] },
@@ -88,7 +90,7 @@ export function buildTransformOp(
   const verb: TransformVerb = id === 'humanize' ? { kind: 'humanize', timing: num(0, 0.3), velocity: num(1, 0.2) }
     : id === 'quantize' ? { kind: 'quantize', grid: num(0, 1) || 1, amount: Math.min(1, Math.max(0, num(1, 1))), scaleAware: false }
     : id === 'euclid' ? { kind: 'euclidFill', ch: chan, k: Math.max(1, Math.round(num(0, 4))), n: Math.max(1, Math.round(num(1, 16))), rotate: 0 }
-    : id === 'strum' ? { kind: 'strum', width: num(0, 0.5), ramp: num(1, 0.05) }
+    : id === 'strum' ? { kind: 'strum', width: num(0, 0.5), ramp: num(1, 0.05), keepEnds: vals[2] !== false }
     : id === 'drums' ? { kind: 'euclidDrums', voices: [{ ch: chan, k: Math.max(1, Math.round(num(0, 4))), n: Math.max(1, Math.round(num(1, 16))) }], bars: Math.max(1, Math.round(patLen / bar)) }
     : id === 'melody' ? { kind: 'melody', ch: chan, bars: Math.max(1, Math.round(patLen / bar)), density: Math.min(1, Math.max(0.05, num(0, 0.5))), repeat: Math.max(1, Math.round(num(1, 2))) }
     : id === 'chord' ? { kind: 'chord', harmony: str(0) }

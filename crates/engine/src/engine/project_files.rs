@@ -15,7 +15,7 @@ impl Engine {
         send(&mut c, Cmd::Stop);
         c.pat_gen += 1;
         let gen = c.pat_gen;
-        send(&mut c, Cmd::PatPlay { id: None, from: 0.0, range: None, gen });
+        send(&mut c, Cmd::PatPlay { id: None, from: 0.0, range: None, gen, count_in: 0.0, grow: false });
         c.transport.playing = false;
         let mut project = project;
         project.migrate();
@@ -32,6 +32,9 @@ impl Engine {
         c.gesture = None;
         c.gesture_unreported = false;
         c.audition.clear();
+        // clip ids are per project: audio the old project's clips played must not crossfade
+        // into the new project's clips that reuse those ids
+        c.sent_clip_audio.clear();
         c.path = None;
         c.revision += 1;
         c.saved_revision = c.revision;
@@ -41,15 +44,20 @@ impl Engine {
         c.fx_errors.clear();
         // another project's channel may reuse an id: its plugin instruments start fresh
         self.forget_plugs(&mut c);
-        self.sync(&mut c, Dirty { timeline: true, mixer: true, params: true });
         // a learned binding's anchor that was still waiting for its first controller move
-        // belonged to the replaced project: the same CC number may mean another parameter now
-        send(&mut c, Cmd::CcReset);
+        // belonged to the replaced project: the same CC number may mean another parameter
+        // now. Sent BEFORE the new graph and timeline: a binding the new project holds
+        // unchanged keeps its pickup state across the timeline swap, and one block between
+        // them would write the old controller value onto the fresh graph
+        reset_cc(&mut c);
+        self.sync(&mut c, Dirty { timeline: true, mixer: true, params: true });
         self.changed(c);
         Ok(())
     }
 
     pub fn save(&self, path: &Path) -> Result<(), EngineError> {
+        // the file holds what plays: a controller value still on its way is committed first
+        self.flush_midi_cc();
         let mut c = self.core.lock();
         self.snapshot_plugin_states(&mut c.project);
         let dir = path.parent().unwrap_or(Path::new("."));
@@ -92,6 +100,8 @@ impl Engine {
     /// scratch folder, paths are absolute). Crash recovery uses it: the autosave never
     /// writes over the project's own file.
     pub fn save_copy(&self, path: &Path) -> Result<(), EngineError> {
+        // the file holds what plays: a controller value still on its way is committed first
+        self.flush_midi_cc();
         let mut c = self.core.lock();
         self.snapshot_plugin_states(&mut c.project);
         let p = c.project.clone();
@@ -213,12 +223,15 @@ impl Engine {
         send(&mut c, Cmd::Stop);
         c.pat_gen += 1;
         let gen = c.pat_gen;
-        send(&mut c, Cmd::PatPlay { id: None, from: 0.0, range: None, gen });
+        send(&mut c, Cmd::PatPlay { id: None, from: 0.0, range: None, gen, count_in: 0.0, grow: false });
         c.transport.playing = false;
         c.sources = store;
         c.source_errors = errors;
         c.project = p;
         c.audition.clear();
+        // clip ids are per project: audio the old project's clips played must not crossfade
+        // into the new project's clips that reuse those ids
+        c.sent_clip_audio.clear();
         c.undo.clear();
         c.redo.clear();
         // an open drag belongs to the replaced project: its snapshot must not land in the
@@ -241,12 +254,22 @@ impl Engine {
         c.fx_errors.clear();
         // another project's channel may reuse an id: its plugin instruments start fresh
         self.forget_plugs(&mut c);
+        // as in `new_project`: no anchor computed for the replaced project outlives it, and
+        // the reset goes before the new graph and timeline
+        reset_cc(&mut c);
         self.sync(&mut c, Dirty { timeline: true, mixer: true, params: true });
-        // as in `new_project`: no anchor computed for the replaced project outlives it
-        send(&mut c, Cmd::CcReset);
         self.changed(c);
         Ok(warnings)
     }
+}
+
+/// Another project replaced this one: the audio thread's pickups start over, and nothing the
+/// old project's controller landed (or is still committing) carries into the new one.
+fn reset_cc(c: &mut Core) {
+    c.cc_burst = None;
+    c.cc_bound.clear();
+    c.cc_resets = c.cc_resets.wrapping_add(1);
+    send(c, Cmd::CcReset);
 }
 
 /// Decodes the sample-library sources of a project that did not come from a file (a new

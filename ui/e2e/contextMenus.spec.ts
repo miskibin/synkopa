@@ -1,0 +1,119 @@
+import type { MockBackend } from '../src/api/mock';
+import { DEFAULT_TRACK_HEIGHT } from '../src/lib/clipOps';
+import { centre, drag, engine, expect, pollEngine, test, MOD } from './fixtures';
+
+type MockWindow = Window & { __waveMock: MockBackend };
+const contextMenu = '.menu.ctxmenu:not(.submenu)';
+
+test('Playlist track menu: rename, pick a less common icon, and reset a resized lane', async ({ app }) => {
+  const track = (await engine(app)).project.tracks[0];
+  const lane = app.locator('.lanesCol .lane').first();
+  const menu = app.locator(contextMenu);
+  const open = () => lane.locator('.nm').click({ button: 'right' });
+
+  await open();
+  await expect(menu.getByRole('menuitem', { name: 'Height: default' })).toHaveCount(0);
+  const icons = menu.getByRole('group', { name: 'Track icons' });
+  const more = icons.getByRole('button', { name: 'Show all track icons' });
+  await expect(icons.getByRole('button')).toHaveCount(5);
+  await more.click();
+  await expect(icons.getByRole('button', { name: 'Show suggested track icons' })).toHaveAttribute('aria-expanded', 'true');
+  await icons.getByRole('button', { name: 'Guitar', exact: true }).click();
+  await pollEngine(app, s => s.project.tracks.find(t => t.id === track.id)?.icon).toBe('guitar');
+
+  await open();
+  await expect(icons.getByRole('button', { name: 'Guitar', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await menu.getByRole('button', { name: 'Rename track…' }).click();
+  const name = menu.getByRole('textbox');
+  await expect(name).toBeFocused();
+  await name.fill('Guitar layers');
+  await name.press('Enter');
+  await pollEngine(app, s => s.project.tracks.find(t => t.id === track.id)?.name).toBe('Guitar layers');
+
+  const handle = await centre(lane.locator('.lresize'));
+  await drag(app, handle, { ...handle, y: handle.y + 20 });
+  await pollEngine(app, s => s.project.tracks.find(t => t.id === track.id)?.h).toBe(DEFAULT_TRACK_HEIGHT + 20);
+  await open();
+  await menu.getByRole('menuitem', { name: 'Height: default' }).click();
+  await pollEngine(app, s => s.project.tracks.find(t => t.id === track.id)?.h).toBe(DEFAULT_TRACK_HEIGHT);
+});
+
+test('Channel Rack menu: fill steps directly, then burn an active loop', async ({ app }) => {
+  await app.getByRole('button', { name: 'Channel rack', exact: true }).click();
+  const rack = app.locator('.rackwin');
+  const { project } = await engine(app);
+  const hat = project.channels!.find(c => c.name === 'Hat')!;
+  const patternId = project.patterns[0].id;
+  const menu = app.locator(contextMenu);
+  const open = () => rack.getByRole('button', { name: 'Drums Hat', exact: true }).click({ button: 'right' });
+  const burn = menu.getByRole('menuitem', { name: 'Burn repeats into steps' });
+
+  await open();
+  await expect(burn).toHaveCount(0);
+  const fill = menu.getByRole('group', { name: 'Fill every … steps' });
+  await expect(fill.getByRole('button')).toHaveCount(3);
+  await fill.getByRole('button', { name: 'Fill every 4 steps' }).click();
+  const steps = () => pollEngine(app, ({ project }) => project.patterns.find(p => p.id === patternId)!
+    .notes.filter(n => n.ch === hat.id).map(n => n.step).sort((a, b) => a - b));
+  await steps().toEqual([0, 4, 8, 12]);
+
+  // Seed the same one-hit, four-step loop a user can set with Loop → 4 steps.
+  await app.evaluate(async ({ patternId, channelId }) => {
+    const mock = (window as unknown as MockWindow).__waveMock;
+    const pattern = (await mock.getState()).project.patterns.find(p => p.id === patternId)!;
+    await mock.applyOps([{ op: 'putPattern', pattern: {
+      ...pattern,
+      notes: pattern.notes.filter(n => n.ch !== channelId || n.step < 4),
+      channelLoops: { ...pattern.channelLoops, [channelId]: 4 },
+    } }]);
+  }, { patternId, channelId: hat.id });
+  await open();
+  await burn.click();
+  await steps().toEqual([0, 4, 8, 12]);
+  await pollEngine(app, s => s.project.patterns.find(p => p.id === patternId)?.channelLoops?.[hat.id]).toBeFalsy();
+  await open();
+  await expect(burn).toHaveCount(0);
+  await menu.getByRole('button', { name: 'Rename channel…' }).click();
+  const name = menu.getByRole('textbox');
+  await expect(name).toBeFocused();
+  await name.fill('Closed 808');
+  await name.press('Enter');
+  await pollEngine(app, s => s.project.channels?.find(c => c.id === hat.id)?.name).toBe('Closed 808');
+});
+
+test('Audio clip menu: rename the source and split at either position', async ({ app }) => {
+  const track = 3, start = 18;
+  const { clipIds, sourceIds } = await app.evaluate(({ track, start }) =>
+    (window as unknown as MockWindow).__waveMock.importAudio({ paths: ['Guitar Loop.wav'], track, beat: start }), { track, start });
+  const [clipId] = clipIds;
+  const [sourceId] = sourceIds;
+  const grid = (await app.locator('.gridArea').boundingBox())!;
+  const bw = await app.evaluate(() => JSON.parse(localStorage.getItem('wave.layout') ?? '{}').bw ?? 22);
+  const top = (await engine(app)).project.tracks.slice(0, track).reduce((y, t) => y + t.h, 0);
+  const menu = app.locator(contextMenu);
+  const at = (beat: number) => grid.x + beat * bw;
+  const open = () => app.mouse.click(at(start + 2.1), grid.y + top + 8, { button: 'right' });
+
+  await open();
+  await menu.getByRole('button', { name: 'Rename sample…' }).click();
+  const input = menu.getByRole('textbox');
+  await expect(input).toBeFocused();
+  await input.fill('Tracked guitar');
+  await input.press('Enter');
+  await pollEngine(app, s => s.project.sources.find(p => p.id === sourceId)?.name).toBe('Tracked guitar');
+
+  const starts = () => pollEngine(app, s => s.project.clips.filter(c => c.ref === sourceId)
+    .map(c => c.start).sort((a, b) => a - b));
+  await open();
+  await menu.getByRole('group', { name: 'Split', exact: true }).getByRole('button', { name: 'Split here' }).click();
+  await starts().toEqual([start, start + 2]);
+  await app.keyboard.press(`${MOD}+z`);
+  await starts().toEqual([start]);
+
+  const ruler = (await app.locator('canvas.ruler:not(.tpstrip):not(.mkstrip)').boundingBox())!;
+  await app.mouse.click(at(start + 4), ruler.y + ruler.height / 2);
+  await open();
+  await menu.getByRole('button', { name: 'Split at playhead' }).click();
+  await starts().toEqual([start, start + 4]);
+  await pollEngine(app, s => s.project.clips.find(c => c.id === clipId)?.len).toBe(4);
+});

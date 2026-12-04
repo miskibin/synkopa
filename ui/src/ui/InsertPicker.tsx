@@ -146,15 +146,17 @@ export function insertBoxClick(p: () => InsertChoice, menu: (r: DOMRect) => void
   };
 }
 
-/** The MIXER box in the sample and channel window headers: the insert's number in the Channel Rack's box, its name beside it. */
+/**
+ * The mixer box in the channel and sample window headers: the insert's number, the same box as the
+ * Channel Rack's and the Playlist's (FL's FX-track box). Its name is in the tooltip.
+ */
 export function InsertPicker(props: InsertChoice & { title: string }) {
   const name = () => { const m = props.value == null ? undefined : S.project.inserts.find(x => x.id === props.value); return m ? (m.id === 0 ? 'Master' : m.name) : props.nullLabel ?? ''; };
   const click = insertBoxClick(() => props, r => insertChoiceMenu(props, props.label, r.left, r.bottom + 2));
   return (
-    <button class="chip inspick" title={props.title + '\n' + t('d.smp.mixer.boxTip')} aria-haspopup="menu" onPointerDown={insertBoxDown(() => props)} onClick={click} onWheel={e => wheelInsert(props, e)}>
-      {t('a.mn.mixer')}
-      <span class={['cins', { auto: props.value == null }]}>{insertBoxLabel(props)}</span>
-      <span class="insnm ell">{name()}</span>
+    <button class={['cins hd', { auto: props.value == null }]} title={name() + '\n' + props.title + '\n' + t('d.smp.mixer.boxTip')} aria-label={t('a.mn.mixer') + ' ' + insertBoxLabel(props)}
+      aria-haspopup="menu" onPointerDown={insertBoxDown(() => props)} onClick={click} onWheel={e => wheelInsert(props, e)}>
+      {insertBoxLabel(props)}
     </button>
   );
 }

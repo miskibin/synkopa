@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The pointer-drag helpers every control and canvas view uses, on a real (jsdom) window and root.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { dblCheck, dragCursor, fineMul, panDrag, resetDblCheck, track, trackFrame } from './drag';
+import { dblCheck, dragCursor, fineMul, knobDblPress, lockDrag, panDrag, resetDblCheck, resetKnobClick, setPointerLock, setPointerWarp, track, trackFrame } from './drag';
 
 const root = document.documentElement;
 const fire = (type: string, init: PointerEventInit = {}) => window.dispatchEvent(new PointerEvent(type, { bubbles: true, ...init }));
@@ -105,5 +105,78 @@ describe('double click (dblCheck)', () => {
     expect(fineMul({ shiftKey: false, ctrlKey: false, metaKey: false })).toBe(1);
     expect(fineMul({ shiftKey: false, ctrlKey: true, metaKey: false })).toBe(0.2);
     expect(fineMul({ shiftKey: true, ctrlKey: false, metaKey: false })).toBe(0.2);
+  });
+});
+
+describe('a locked drag (the pointer hidden and held where it pressed)', () => {
+  let lockEl: Element | null = null;
+  const el = document.createElement('div');
+  /** `el` grants the lock at once; `exitPointerLock` gives it back and says so. */
+  const grant = () => {
+    Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => lockEl });
+    Object.defineProperty(el, 'requestPointerLock', { configurable: true, value: () => { lockEl = el; } });
+    document.exitPointerLock = () => { lockEl = null; document.dispatchEvent(new Event('pointerlockchange')); };
+  };
+  const down = () => new PointerEvent('pointerdown', { clientX: 100, clientY: 100 });
+  beforeEach(() => { lockEl = null; resetKnobClick(); });
+  afterEach(() => {
+    fire('pointerup');
+    delete (document as { pointerLockElement?: unknown }).pointerLockElement;
+    delete (el as { requestPointerLock?: unknown }).requestPointerLock;
+    setPointerWarp(null); setPointerLock(true);
+  });
+
+  it('reports the hand\'s movement on both axes, fine with Ctrl or Shift, and skips the move that enters the lock', () => {
+    grant();
+    const moves: [number, number][] = [];
+    lockDrag(down(), el, (dx, dy) => moves.push([dx, dy]));
+    fire('pointermove', { clientX: 100, clientY: 100, movementX: 300, movementY: -200 }); // the lock's own warp
+    fire('pointermove', { clientX: 100, clientY: 100, movementX: 10, movementY: -4 });
+    fire('pointermove', { clientX: 100, clientY: 100, movementX: 10, movementY: 20, shiftKey: true });
+    fire('pointermove', { clientX: 100, clientY: 100, movementX: 0, movementY: 400 }); // a spike no hand makes
+    expect(moves).toEqual([[10, -4], [2, 4]]);
+  });
+
+  it('puts the pointer on the grip after the release, once the lock is gone', () => {
+    grant();
+    const warps: [number, number][] = [];
+    setPointerWarp((x, y) => warps.push([x, y]));
+    lockDrag(down(), el, () => {}, undefined, { land: () => ({ x: 140, y: 60 }) });
+    fire('pointermove', { movementX: 1, movementY: 1 });
+    fire('pointermove', { movementX: 40, movementY: -40 });
+    expect(warps).toEqual([]);
+    fire('pointerup');
+    expect(lockEl).toBeNull();
+    expect(warps).toEqual([[140, 60]]);
+  });
+
+  it('leaves the pointer alone when the grip is where it pressed, and when there never was a lock', () => {
+    grant();
+    const warps: unknown[] = [];
+    setPointerWarp((x, y) => warps.push([x, y]));
+    lockDrag(down(), el, () => {}, undefined, { land: () => ({ x: 101, y: 100 }) });
+    fire('pointermove', { movementX: 1, movementY: 1 });
+    fire('pointerup');
+    // no lock here: the pointer moved with the drag, it is already on the grip
+    setPointerLock(false);
+    const moves: [number, number][] = [];
+    lockDrag(down(), el, (dx, dy) => moves.push([dx, dy]), undefined, { land: () => ({ x: 300, y: 300 }) });
+    fire('pointermove', { clientX: 110, clientY: 95 });
+    fire('pointerup');
+    expect(lockEl).toBeNull();
+    expect(moves).toEqual([[10, -5]]);
+    expect(warps).toEqual([]);
+  });
+
+  it('counts two still clicks as a double click, and two nudges as two drags', () => {
+    grant();
+    lockDrag(down(), el, () => {}, undefined, { key: 'vol1' });
+    fire('pointerup');
+    expect(knobDblPress('vol1')).toBe(true);
+    lockDrag(down(), el, () => {}, undefined, { key: 'vol1' });
+    fire('pointermove', { movementX: 0, movementY: 1 });
+    fire('pointermove', { movementX: 0, movementY: 9 });
+    fire('pointerup');
+    expect(knobDblPress('vol1')).toBe(false);
   });
 });

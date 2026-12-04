@@ -109,7 +109,7 @@ pub fn chord_notes(segs: &[ChordSegment], start: f64, ch: u64) -> Vec<Note> {
         let step = ((s.start - start) * 4.0) as f32;
         let len = ((s.end - s.start) * 4.0) as f32;
         for &k in &keys {
-            notes.push(Note { ch, step, len, p: Some(k), v: VELOCITY, trig: Some(false), pan: 0.0, slide: false, muted: false });
+            notes.push(Note { ch, step, len, p: Some(k), v: VELOCITY, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false });
         }
         prev = Some(keys[1..].to_vec());
     }
@@ -231,6 +231,8 @@ pub fn put_pattern_under_clip(e: &Engine, plan: &PatternPlan, if_revision: Optio
                 ops.push(Op::PutClips {
                     clips: vec![Clip {
                         warp: Vec::new(),
+                        polarity: false,
+                        swap_stereo: false,
                         id: pclip,
                         track,
                         start,

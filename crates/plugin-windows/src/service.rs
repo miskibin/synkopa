@@ -22,7 +22,7 @@ use crate::x11 as backend;
 #[cfg(not(any(windows, target_os = "linux")))]
 use crate::unsupported as backend;
 
-use crate::header::Header;
+use crate::header::{Ctl, Header, Part, Strip};
 
 /// Smallest client area a plugin window may be given. A 1x1 window is a way to
 /// lose the close button, not a window.
@@ -234,16 +234,117 @@ impl WindowOptions {
             pinned: false,
             tag: self.tag,
             keys_button: crate::header::KEYS_BUTTON,
+            // what the app last said for this tag (a reopened window shows it at once)
+            strip: STRIPS.with(|s| s.borrow().get(&self.tag).cloned()),
         }
     }
 }
 
 /// What the header's gear calls, with the window's tag.
 type SettingsHandler = Rc<dyn Fn(u64)>;
+/// What the header's strip calls, with the window's tag.
+pub type ChanHandler = Rc<dyn Fn(u64, &ChanEvent)>;
 
 thread_local! {
     static SETTINGS: std::cell::RefCell<Option<SettingsHandler>> = const { std::cell::RefCell::new(None) };
     static PINNED: std::cell::RefCell<Option<PinnedHandler>> = const { std::cell::RefCell::new(None) };
+    static CHAN: std::cell::RefCell<Option<ChanHandler>> = const { std::cell::RefCell::new(None) };
+    /// The strip the app last gave each tag ([`Service::set_strip`]).
+    static STRIPS: std::cell::RefCell<std::collections::HashMap<u64, Strip>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// What a press on the header's strip asks the app for. The app owns the values (and undo):
+/// the header only reports, and shows what the app pushes back ([`Service::set_strip`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ChanEvent {
+    /// A knob: `Start` / `Move` / `End` of a drag (`value`: the new normalised position),
+    /// `Wheel` (one step, `value`: the new position) or `Reset` (to its default).
+    Knob { ctl: Ctl, phase: Phase, value: f64 },
+    /// The LED clicked: mute / unmute.
+    Mute,
+    /// The LED right-clicked (or Ctrl+clicked): solo.
+    Solo,
+    /// The mixer box dragged (`Start`, `Move` with `steps` from where it was pressed: up =
+    /// higher numbers, `End`) or wheeled (`Wheel`, `steps` = +1 up / -1 down).
+    InsertStep { phase: Phase, steps: i32 },
+    /// The mixer box clicked: the list of inserts. `at`: the box on screen (x0, y0, x1, y1,
+    /// device pixels), to put the list beside the window.
+    InsertMenu { at: [i32; 4] },
+    /// The mixer box double-clicked: show that insert in the mixer.
+    InsertShow,
+}
+
+/// The stage of a gesture in a [`ChanEvent`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Start,
+    Move,
+    End,
+    Wheel,
+    Reset,
+}
+
+impl Phase {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Phase::Start => "start",
+            Phase::Move => "move",
+            Phase::End => "end",
+            Phase::Wheel => "wheel",
+            Phase::Reset => "reset",
+        }
+    }
+}
+
+/// A pointer button pressed on the header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    Left,
+    Middle,
+    Right,
+}
+
+/// What the backend does with a press on the header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PressAction {
+    /// Hand it to the window manager: it moves the window.
+    Move,
+    /// Keep the pointer (capture / implicit grab) until the release.
+    Capture,
+    /// Nothing more.
+    None,
+}
+
+/// Knob travel from one end to the other, pixels at 100 % (ui/src/ui/drag.ts `KNOB_TRAVEL`).
+pub const KNOB_TRAVEL: f32 = 150.0;
+/// Vertical travel per insert while dragging the mixer box, at 100 % (`INSERT_DRAG_STEP`).
+pub const INSERT_STEP: f32 = 10.0;
+/// A knob's wheel step (`Knob`'s ±0.02, fine ±0.004).
+pub const WHEEL_STEP: f32 = 0.02;
+/// Two clicks on the mixer box this close are a double-click.
+pub const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(450);
+
+/// A press held on the strip.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Press {
+    part: crate::header::Part,
+    /// Where it went down and where it was last seen (device pixels).
+    y0: i32,
+    y_last: i32,
+    /// The knob's position now (knobs), as the drag moves it.
+    pos: f32,
+    /// The mixer box: a drag started (past a few pixels), so the release is no click.
+    dragging: bool,
+    steps: i32,
+}
+
+/// The app's handler for the strip's events. UI thread (called by backends).
+fn chan_event(tag: u64, event: &ChanEvent) {
+    let handler = CHAN.with(|h| h.borrow().clone());
+    match handler {
+        Some(handler) => handler(tag, event),
+        None => log::debug!("plugin window {tag:#x}: {event:?}, but nobody listens"),
+    }
 }
 
 /// The header's gear was clicked on the window tagged `tag`. UI thread (called by backends).
@@ -336,6 +437,63 @@ impl Service {
     /// Call on the UI thread.
     pub fn set_keys_to_plugin_handler(&self, handler: Rc<dyn Fn(u64, bool)>) {
         crate::keys::set_to_plugin_handler(handler);
+    }
+
+    /// What the header's strip does (its knobs, LED and mixer box): called on the UI thread with
+    /// the window's [`WindowOptions::tag`] and what the user did. Call on the UI thread.
+    pub fn set_channel_handler(&self, handler: ChanHandler) {
+        CHAN.with(|h| *h.borrow_mut() = Some(handler));
+    }
+
+    /// The live windows tagged `tag` (native handles).
+    fn windows_tagged(&self, tag: u64) -> Vec<isize> {
+        let open: Vec<isize> = self.registry.lock().iter().map(|(_, h)| *h).collect();
+        open.into_iter().filter(|h| backend::tag_of(*h) == Some(tag)).collect()
+    }
+
+    /// The strip the header of the window tagged `tag` shows (`None`: none), now and in any
+    /// window opened for that tag later: the app pushes it whenever the channel or effect
+    /// changes, so automation, undo and edits elsewhere show live. UI thread.
+    pub fn set_strip(&self, tag: u64, strip: Option<Strip>) -> Result<(), WindowError> {
+        self.check_thread()?;
+        STRIPS.with(|s| match &strip {
+            Some(strip) => {
+                s.borrow_mut().insert(tag, strip.clone());
+            }
+            None => {
+                s.borrow_mut().remove(&tag);
+            }
+        });
+        for hwnd in self.windows_tagged(tag) {
+            backend::refresh_header(hwnd, &|state| state.apply_strip(strip.clone()));
+        }
+        Ok(())
+    }
+
+    /// The window tagged `tag` on screen: `(x, y, width, height)`, device pixels (the whole
+    /// window, header included). `None` when no such window is open. UI thread.
+    pub fn window_rect(&self, tag: u64) -> Option<(i32, i32, i32, i32)> {
+        self.check_thread().ok()?;
+        self.windows_tagged(tag).into_iter().find_map(backend::outer_rect)
+    }
+
+    /// Hide the window tagged `tag` (`false`) or show it again in front (`true`); it stays
+    /// open either way. `at`: move its top-left corner there first (screen, device pixels).
+    /// Returns whether such a window is open. UI thread.
+    pub fn set_visible(&self, tag: u64, visible: bool, at: Option<(i32, i32)>) -> Result<bool, WindowError> {
+        self.check_thread()?;
+        let found = self.windows_tagged(tag);
+        for &hwnd in &found {
+            if let Some((x, y)) = at {
+                backend::move_window(hwnd, x, y);
+            }
+            if visible {
+                backend::show_window(hwnd);
+            } else {
+                backend::hide_window(hwnd);
+            }
+        }
+        Ok(!found.is_empty())
     }
 
     /// The thread this service (and every window it opens) belongs to.
@@ -611,6 +769,10 @@ pub(crate) struct WindowState {
     pub(crate) resizable: bool,
     /// The native child the plugin embeds into (below the header); 0 until created.
     pub(crate) embed: std::cell::Cell<isize>,
+    /// A press held on the header's strip.
+    press: std::cell::Cell<Option<Press>>,
+    /// When the mixer box was last clicked (a second click soon after is a double-click).
+    last_insert_click: std::cell::Cell<Option<std::time::Instant>>,
 }
 
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
@@ -627,15 +789,17 @@ impl WindowState {
             tag: options.tag,
             resizable: options.resizable,
             embed: std::cell::Cell::new(0),
+            press: std::cell::Cell::new(None),
+            last_insert_click: std::cell::Cell::new(None),
         }
     }
 
     /// A click released on a header button (`part`, the one it was pressed on).
-    pub(crate) fn header_click(&self, part: crate::header::Part) {
+    pub(crate) fn header_click(&self, part: Part) {
         match part {
-            crate::header::Part::Settings => settings_requested(self.tag),
-            crate::header::Part::Close => self.post(WindowEvent::Closed),
-            crate::header::Part::Pin => {
+            Part::Settings => settings_requested(self.tag),
+            Part::Close => self.post(WindowEvent::Closed),
+            Part::Pin => {
                 let pinned = {
                     let mut h = self.header.borrow_mut();
                     h.pinned = !h.pinned;
@@ -643,11 +807,193 @@ impl WindowState {
                 };
                 pinned_requested(self.tag, pinned);
             }
-            crate::header::Part::Keys => {
+            Part::Keys => {
                 crate::keys::toggle_to_plugin(self.tag);
             }
-            crate::header::Part::Drag => {}
+            // the strip acts on press, drag and wheel (`pointer_down` and on)
+            Part::Drag | Part::Led | Part::Knob(_) | Part::Insert => {}
         }
+    }
+
+    /// The app pushed a new strip (`None`: none). A knob being dragged keeps the position the
+    /// drag gave it: the app's answer to an earlier move may arrive after a later one.
+    pub(crate) fn apply_strip(&self, strip: Option<Strip>) {
+        let mut strip = strip;
+        if let (Some(Press { part: Part::Knob(ctl), pos, .. }), Some(st)) = (self.press.get(), strip.as_mut()) {
+            if let Some(k) = st.knobs.iter_mut().find(|k| k.ctl == ctl) {
+                k.pos = pos;
+            }
+        }
+        self.header.borrow_mut().strip = strip;
+    }
+
+    fn part_at(&self, width: u32, x: i32, y: i32, scale: f32) -> Option<Part> {
+        self.header.borrow().hit(width, x, y, scale)
+    }
+
+    /// A pointer button went down at (`x`, `y`) on the header (client device pixels) of a
+    /// `width`-pixel window at `scale`. The strip's LED acts at once (the app's LED does), a
+    /// knob or the mixer box starts a gesture, the window's buttons wait for the release.
+    pub(crate) fn pointer_down(&self, width: u32, x: i32, y: i32, scale: f32, button: Button, mods: crate::Mods) -> PressAction {
+        let Some(part) = self.part_at(width, x, y, scale) else { return PressAction::None };
+        match (part, button) {
+            (Part::Drag, Button::Left) => PressAction::Move,
+            (Part::Led, Button::Left) if mods.ctrl || mods.meta => {
+                chan_event(self.tag, &ChanEvent::Solo);
+                PressAction::None
+            }
+            (Part::Led, Button::Left) => {
+                chan_event(self.tag, &ChanEvent::Mute);
+                PressAction::None
+            }
+            (Part::Led, Button::Right) => {
+                chan_event(self.tag, &ChanEvent::Solo);
+                PressAction::None
+            }
+            // Alt+click or a middle click: the default (the app's knobs)
+            (Part::Knob(ctl), Button::Middle) | (Part::Knob(ctl), Button::Left) if button == Button::Middle || mods.alt => {
+                chan_event(self.tag, &ChanEvent::Knob { ctl, phase: Phase::Reset, value: 0.0 });
+                PressAction::None
+            }
+            (Part::Knob(ctl), Button::Left) => {
+                let Some(pos) = self.header.borrow().knob(ctl).map(|k| k.pos) else { return PressAction::None };
+                self.press.set(Some(Press { part, y0: y, y_last: y, pos, dragging: true, steps: 0 }));
+                self.set_header_state(Some(part), Some(part));
+                chan_event(self.tag, &ChanEvent::Knob { ctl, phase: Phase::Start, value: f64::from(pos) });
+                PressAction::Capture
+            }
+            (Part::Insert, Button::Left) => {
+                self.press.set(Some(Press { part, y0: y, y_last: y, pos: 0.0, dragging: false, steps: 0 }));
+                self.set_header_state(Some(part), Some(part));
+                PressAction::Capture
+            }
+            (Part::Settings | Part::Pin | Part::Keys | Part::Close, Button::Left) => {
+                self.set_header_state(Some(part), Some(part));
+                PressAction::Capture
+            }
+            _ => PressAction::None,
+        }
+    }
+
+    /// The pointer moved to (`x`, `y`) (client device pixels; outside the header too while a
+    /// press is held). Returns whether the header needs repainting.
+    pub(crate) fn pointer_move(&self, width: u32, x: i32, y: i32, scale: f32, mods: crate::Mods) -> bool {
+        let s = scale.max(0.5);
+        if let Some(mut p) = self.press.get() {
+            match p.part {
+                Part::Knob(ctl) => {
+                    // relative to the last move, so Shift can come and go mid-drag (FL)
+                    let fine = if mods.shift || mods.ctrl { 0.2 } else { 1.0 };
+                    let next = (p.pos + (p.y_last - y) as f32 / (KNOB_TRAVEL * s) * fine).clamp(0.0, 1.0);
+                    p.y_last = y;
+                    let moved = next != p.pos;
+                    p.pos = next;
+                    self.press.set(Some(p));
+                    if moved {
+                        self.header.borrow_mut().set_knob_pos(ctl, next);
+                        chan_event(self.tag, &ChanEvent::Knob { ctl, phase: Phase::Move, value: f64::from(next) });
+                    }
+                    return moved;
+                }
+                Part::Insert => {
+                    if !p.dragging && ((p.y0 - y) as f32).abs() < 4.0 * s {
+                        return false;
+                    }
+                    if !p.dragging {
+                        p.dragging = true;
+                        chan_event(self.tag, &ChanEvent::InsertStep { phase: Phase::Start, steps: 0 });
+                    }
+                    let steps = ((p.y0 - y) as f32 / (INSERT_STEP * s)).trunc() as i32;
+                    let changed = steps != p.steps;
+                    p.steps = steps;
+                    self.press.set(Some(p));
+                    if changed {
+                        chan_event(self.tag, &ChanEvent::InsertStep { phase: Phase::Move, steps });
+                    }
+                    return false;
+                }
+                _ => {}
+            }
+        }
+        let pressed = self.header.borrow().pressed;
+        self.set_header_state(self.part_at(width, x, y, scale), pressed)
+    }
+
+    /// The left button went up at (`x`, `y`). `origin`: where the client area's top-left corner
+    /// is on screen (device pixels), for the insert list's place. Returns the window button
+    /// clicked (already acted on; the backend applies a pin).
+    pub(crate) fn pointer_up(&self, width: u32, x: i32, y: i32, scale: f32, origin: (i32, i32)) -> Option<Part> {
+        let now = self.part_at(width, x, y, scale);
+        if let Some(p) = self.press.take() {
+            self.set_header_state(now, None);
+            match p.part {
+                Part::Knob(ctl) => chan_event(self.tag, &ChanEvent::Knob { ctl, phase: Phase::End, value: f64::from(p.pos) }),
+                Part::Insert if p.dragging => chan_event(self.tag, &ChanEvent::InsertStep { phase: Phase::End, steps: p.steps }),
+                Part::Insert if now == Some(Part::Insert) => {
+                    let at = std::time::Instant::now();
+                    if self.last_insert_click.get().is_some_and(|t| at.duration_since(t) <= DOUBLE_CLICK) {
+                        self.last_insert_click.set(None);
+                        chan_event(self.tag, &ChanEvent::InsertShow);
+                    } else {
+                        self.last_insert_click.set(Some(at));
+                        let (x0, x1) = self.header.borrow().layout(width, scale).span(Part::Insert).unwrap_or((x, x));
+                        let (top, bh) = crate::header::box_rows(crate::header::height(scale) as i32, scale);
+                        let at = [origin.0 + x0, origin.1 + top, origin.0 + x1, origin.1 + top + bh];
+                        chan_event(self.tag, &ChanEvent::InsertMenu { at });
+                    }
+                }
+                _ => {}
+            }
+            return None;
+        }
+        let pressed = self.header.borrow().pressed;
+        self.set_header_state(now, None);
+        let part = pressed.filter(|p| Some(*p) == now)?;
+        // may run the app's handlers
+        self.header_click(part);
+        Some(part)
+    }
+
+    /// The pointer left the window or the press was lost (capture taken away): end a gesture
+    /// in progress, so the app's undo step closes (Windows: `WM_CAPTURECHANGED`; X11 keeps an
+    /// implicit grab until the release).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) fn pointer_lost(&self) {
+        if let Some(p) = self.press.take() {
+            match p.part {
+                Part::Knob(ctl) => chan_event(self.tag, &ChanEvent::Knob { ctl, phase: Phase::End, value: f64::from(p.pos) }),
+                Part::Insert if p.dragging => chan_event(self.tag, &ChanEvent::InsertStep { phase: Phase::End, steps: p.steps }),
+                _ => {}
+            }
+        }
+        self.set_header_state(None, None);
+    }
+
+    /// The wheel turned over (`x`, `y`): `up` away from the user, `fine` with Shift. A knob
+    /// steps (the app's ±0.02, fine ±0.004), the mixer box steps through the inserts.
+    /// Returns whether the header needs repainting.
+    pub(crate) fn wheel(&self, width: u32, x: i32, y: i32, scale: f32, up: bool, fine: bool) -> bool {
+        match self.part_at(width, x, y, scale) {
+            Some(Part::Knob(ctl)) => {
+                let Some(pos) = self.header.borrow().knob(ctl).map(|k| k.pos) else { return false };
+                let step = WHEEL_STEP * if fine { 0.2 } else { 1.0 };
+                let next = (pos + if up { step } else { -step }).clamp(0.0, 1.0);
+                self.header.borrow_mut().set_knob_pos(ctl, next);
+                chan_event(self.tag, &ChanEvent::Knob { ctl, phase: Phase::Wheel, value: f64::from(next) });
+                true
+            }
+            Some(Part::Insert) => {
+                chan_event(self.tag, &ChanEvent::InsertStep { phase: Phase::Wheel, steps: if up { 1 } else { -1 } });
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether a press on the strip is held (the backend keeps the pointer).
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+    pub(crate) fn pressing(&self) -> bool {
+        self.press.get().is_some()
     }
 
     /// The pinned state the header shows right now.
@@ -855,5 +1201,178 @@ mod tests {
         assert!(!state.pinned());
         assert_eq!(seen.get(), (9, false));
         assert!(receiver.try_iter().collect::<Vec<_>>().is_empty(), "the pin is not a window event: the handler is the report");
+    }
+
+    /// A window state whose header shows an instrument channel's strip, and what its strip reports.
+    type Seen = Rc<std::cell::RefCell<Vec<(u64, ChanEvent)>>>;
+
+    fn strip_window(tag: u64) -> (WindowState, Seen, crate::header::Layout) {
+        let (sender, _receiver) = channel();
+        let state =
+            WindowState::new(&WindowOptions::new("Vitalium", WindowSize::new(600, 300)).tag(tag), sender, Arc::new(AtomicU64::new(0)));
+        state.header.borrow_mut().keys_button = false;
+        state.apply_strip(Some(crate::header::tests::channel_strip()));
+        let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let s = Rc::clone(&seen);
+        Service::new().set_channel_handler(Rc::new(move |tag, e: &ChanEvent| s.borrow_mut().push((tag, *e))));
+        let layout = state.header.borrow().layout(600, 1.0);
+        (state, seen, layout)
+    }
+
+    const NO_MODS: crate::Mods = crate::Mods { shift: false, ctrl: false, alt: false, meta: false };
+
+    #[test]
+    fn dragging_a_knob_reports_one_gesture_and_shows_the_value_at_once() {
+        let (state, seen, l) = strip_window(5);
+        let (x0, _) = l.span(Part::Knob(Ctl::Vol)).unwrap();
+        let x = x0 + 8;
+        assert_eq!(state.pointer_down(600, x, 15, 1.0, Button::Left, NO_MODS), PressAction::Capture);
+        assert!(state.pressing());
+        // 15 px up = a tenth of the travel; then 15 px with Shift = a fiftieth
+        assert!(state.pointer_move(600, x, 0, 1.0, NO_MODS));
+        assert!(state.pointer_move(600, x, -15, 1.0, crate::Mods { shift: true, ..NO_MODS }));
+        // the app's answer to the first move arrives late: the drag keeps its own position
+        let mut late = crate::header::tests::channel_strip();
+        late.knobs[1].pos = 0.5;
+        late.knobs[1].text = "-6 dB".into();
+        state.apply_strip(Some(late));
+        let shown = state.header.borrow().knob(Ctl::Vol).cloned().unwrap();
+        assert!((shown.pos - (0.7937 + 0.1 + 0.02)).abs() < 1e-4, "{}", shown.pos);
+        assert_eq!(shown.text, "-6 dB", "the value text is the app's");
+        assert_eq!(state.pointer_up(600, x, -15, 1.0, (100, 200)), None);
+        assert!(!state.pressing());
+        let events: Vec<ChanEvent> = seen
+            .borrow()
+            .iter()
+            .map(|(tag, e)| {
+                assert_eq!(*tag, 5);
+                *e
+            })
+            .collect();
+        let phases: Vec<Phase> = events
+            .iter()
+            .map(|e| match e {
+                ChanEvent::Knob { ctl: Ctl::Vol, phase, .. } => *phase,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(phases, vec![Phase::Start, Phase::Move, Phase::Move, Phase::End]);
+        let ChanEvent::Knob { value, .. } = events[3] else { unreachable!() };
+        assert!((value - (0.7937 + 0.12)).abs() < 1e-4, "the end carries the final value: {value}");
+        // a knob does not go past its ends
+        state.pointer_down(600, x, 15, 1.0, Button::Left, NO_MODS);
+        state.pointer_move(600, x, -1000, 1.0, NO_MODS);
+        assert_eq!(state.header.borrow().knob(Ctl::Vol).unwrap().pos, 1.0);
+        state.pointer_lost();
+        assert!(
+            matches!(seen.borrow().last(), Some((_, ChanEvent::Knob { phase: Phase::End, .. }))),
+            "a lost press still ends the gesture"
+        );
+    }
+
+    #[test]
+    fn alt_click_or_middle_click_resets_and_the_wheel_steps() {
+        let (state, seen, l) = strip_window(6);
+        let (x0, _) = l.span(Part::Knob(Ctl::Pan)).unwrap();
+        assert_eq!(state.pointer_down(600, x0 + 5, 15, 1.0, Button::Left, crate::Mods { alt: true, ..NO_MODS }), PressAction::None);
+        assert_eq!(state.pointer_down(600, x0 + 5, 15, 1.0, Button::Middle, NO_MODS), PressAction::None);
+        assert!(!state.pressing());
+        assert!(state.wheel(600, x0 + 5, 15, 1.0, true, false));
+        assert!(state.wheel(600, x0 + 5, 15, 1.0, false, true));
+        let e = seen.borrow().iter().map(|p| p.1).collect::<Vec<_>>();
+        assert_eq!(e[0], ChanEvent::Knob { ctl: Ctl::Pan, phase: Phase::Reset, value: 0.0 });
+        assert_eq!(e[1], e[0]);
+        let wheel = |e: ChanEvent| match e {
+            ChanEvent::Knob { ctl: Ctl::Pan, phase: Phase::Wheel, value } => value,
+            other => panic!("{other:?}"),
+        };
+        assert!((wheel(e[2]) - 0.52).abs() < 1e-6, "up a step");
+        assert!((wheel(e[3]) - 0.516).abs() < 1e-6, "then a fine step down");
+        // the right button on a knob does nothing (its menu lives in the app)
+        assert_eq!(state.pointer_down(600, x0 + 5, 15, 1.0, Button::Right, NO_MODS), PressAction::None);
+        assert_eq!(seen.borrow().len(), 4);
+    }
+
+    #[test]
+    fn the_led_mutes_on_a_click_and_solos_on_a_right_or_ctrl_click() {
+        let (state, seen, l) = strip_window(7);
+        let (x0, _) = l.span(Part::Led).unwrap();
+        state.pointer_down(600, x0 + 4, 15, 1.0, Button::Left, NO_MODS);
+        state.pointer_down(600, x0 + 4, 15, 1.0, Button::Right, NO_MODS);
+        state.pointer_down(600, x0 + 4, 15, 1.0, Button::Left, crate::Mods { ctrl: true, ..NO_MODS });
+        assert_eq!(seen.borrow().iter().map(|p| p.1).collect::<Vec<_>>(), vec![ChanEvent::Mute, ChanEvent::Solo, ChanEvent::Solo]);
+        assert!(!state.pressing(), "the LED acts on the press");
+    }
+
+    #[test]
+    fn the_mixer_box_steps_when_dragged_and_asks_for_its_list_or_the_mixer_when_clicked() {
+        let (state, seen, l) = strip_window(8);
+        let (x0, x1) = l.span(Part::Insert).unwrap();
+        let x = x0 + 4;
+        // a drag: up 25 px = two inserts up, back down past the start = one below
+        assert_eq!(state.pointer_down(600, x, 15, 1.0, Button::Left, NO_MODS), PressAction::Capture);
+        state.pointer_move(600, x, 13, 1.0, NO_MODS);
+        assert!(seen.borrow().is_empty(), "a few pixels are still a click");
+        state.pointer_move(600, x, -10, 1.0, NO_MODS);
+        state.pointer_move(600, x, -11, 1.0, NO_MODS);
+        state.pointer_move(600, x, 30, 1.0, NO_MODS);
+        state.pointer_up(600, x, 30, 1.0, (0, 0));
+        let steps = |p: Phase| {
+            seen.borrow()
+                .iter()
+                .filter_map(|(_, e)| match e {
+                    ChanEvent::InsertStep { phase, steps } if *phase == p => Some(*steps),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(steps(Phase::Start), vec![0]);
+        assert_eq!(steps(Phase::Move), vec![2, -1], "only changes are reported");
+        assert_eq!(steps(Phase::End), vec![-1]);
+        seen.borrow_mut().clear();
+        // a click: the list, placed at the box on screen
+        state.pointer_down(600, x, 15, 1.0, Button::Left, NO_MODS);
+        state.pointer_up(600, x, 15, 1.0, (100, 200));
+        let (top, bh) = crate::header::box_rows(30, 1.0);
+        assert_eq!(seen.borrow()[0].1, ChanEvent::InsertMenu { at: [100 + x0, 200 + top, 100 + x1, 200 + top + bh] });
+        // a second click right after: show the insert in the mixer
+        state.pointer_down(600, x, 15, 1.0, Button::Left, NO_MODS);
+        state.pointer_up(600, x, 15, 1.0, (100, 200));
+        assert_eq!(seen.borrow()[1].1, ChanEvent::InsertShow);
+        // released elsewhere: nothing
+        state.pointer_down(600, x, 15, 1.0, Button::Left, NO_MODS);
+        state.pointer_up(600, 10, 15, 1.0, (100, 200));
+        assert_eq!(seen.borrow().len(), 2);
+        // the wheel steps one at a time
+        state.wheel(600, x, 15, 1.0, true, false);
+        state.wheel(600, x, 15, 1.0, false, false);
+        assert_eq!(
+            seen.borrow()[2..].iter().map(|p| p.1).collect::<Vec<_>>(),
+            vec![ChanEvent::InsertStep { phase: Phase::Wheel, steps: 1 }, ChanEvent::InsertStep { phase: Phase::Wheel, steps: -1 },]
+        );
+    }
+
+    #[test]
+    fn the_window_buttons_still_click_and_the_title_still_moves_the_window() {
+        let (state, seen, l) = strip_window(9);
+        let (p0, _) = l.span(Part::Pin).unwrap();
+        assert_eq!(state.pointer_down(600, 20, 15, 1.0, Button::Left, NO_MODS), PressAction::Move);
+        assert_eq!(state.pointer_down(600, p0 + 3, 15, 1.0, Button::Left, NO_MODS), PressAction::Capture);
+        assert_eq!(state.pointer_up(600, p0 + 3, 15, 1.0, (0, 0)), Some(Part::Pin));
+        assert!(state.pinned());
+        assert!(seen.borrow().is_empty(), "the buttons are not the strip");
+    }
+
+    #[test]
+    fn a_strip_is_remembered_for_the_next_window_of_its_tag() {
+        let service = Service::new();
+        let strip = crate::header::tests::channel_strip();
+        service.set_strip(4242, Some(strip.clone())).unwrap();
+        let options = WindowOptions::new("Vitalium", WindowSize::new(600, 300)).tag(4242);
+        assert_eq!(options.header().strip, Some(strip));
+        service.set_strip(4242, None).unwrap();
+        assert_eq!(options.header().strip, None);
+        assert_eq!(service.window_rect(4242), None, "no window open");
+        assert!(!service.set_visible(4242, false, None).unwrap());
     }
 }

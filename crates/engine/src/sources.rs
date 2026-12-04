@@ -40,6 +40,17 @@ impl Audio {
         Ok(Self::from_stereo(d.data, sr, if mono { 1 } else { 2 }))
     }
 
+    /// The first `seconds` of a file, and the whole file's length in seconds (from its header,
+    /// or counted; the decoded length when neither is known): for looking at a file without
+    /// holding all of it.
+    pub fn load_head(path: &Path, seconds: f64) -> Result<(Self, f64), String> {
+        let d = wave_audio_file::decode_stereo(path, |sr| Some((sr * seconds) as usize)).map_err(|e| e.to_string())?;
+        let sr = d.sample_rate.round() as u32;
+        let total = d.total_frames.map_or(d.frames as f64, |n| (n as f64).max(d.frames as f64)) / d.sample_rate;
+        let mono = d.data.as_chunks::<2>().0.iter().all(|f| f[0] == f[1]);
+        Ok((Self::from_stereo(d.data, sr, if mono { 1 } else { 2 }), total))
+    }
+
     /// Loads a project source by its stored path: a `lib:` path of the sample library (the
     /// standard library is decoded from the program itself, so it is never missing), an
     /// absolute path, or one relative to `base` (the project's folder).
@@ -108,32 +119,39 @@ impl Audio {
     }
 }
 
-/// The most [min,max] pairs `Audio::wave` returns (a 4K screen at 2x is under this).
-pub const MAX_WAVE_BINS: usize = 8192;
+/// Detail columns in one tile of `Audio::wave_tile`.
+pub const WAVE_TILE: usize = 1024;
+/// The finest detail level: 2^10 columns per overview column (finer than a sample even at 96 kHz).
+pub const MAX_WAVE_LEVEL: u32 = 10;
 
 impl Audio {
-    /// [min,max] pairs over the whole sound in exactly `bins` columns (1..=`MAX_WAVE_BINS`),
-    /// from the samples themselves: a waveform as sharp as the screen for a short sample, where
-    /// the 100/s `peaks` give a one-shot only a few dozen columns (a lo-fi staircase when
-    /// stretched over the sampler's width). Columns narrower than a sample repeat it.
-    pub fn wave(&self, bins: usize) -> Vec<f32> {
-        let bins = bins.clamp(1, MAX_WAVE_BINS);
+    /// Frames under one overview column of `peaks` (100 per second).
+    fn overview_frames(&self) -> usize {
+        ((self.sr as f64 / PEAK_RATE) as usize).max(1)
+    }
+
+    /// Waveform detail finer than the 100/s overview, for drawing a zoomed-in or short sound as
+    /// sharp as the screen: [min,max] pairs of tile `tile` at `level`, from the samples. A column
+    /// is 1/2^`level` of an overview column, so overview column `i` splits exactly into detail
+    /// columns `i << level .. (i + 1) << level` (level 0 is the overview itself). At most
+    /// `WAVE_TILE` pairs; fewer at the end of the sound, none past it. Columns narrower than a
+    /// sample repeat it. The work is bounded: a tile spans at most one overview column per pair.
+    pub fn wave_tile(&self, level: u32, tile: usize) -> Vec<f32> {
+        let level = level.min(MAX_WAVE_LEVEL);
+        let per = self.overview_frames();
         let off = wave_audio_file::PAD_LEAD;
-        let mut out = Vec::with_capacity(bins * 2);
-        if self.frames == 0 {
-            out.resize(bins * 2, 0.0);
-            return out;
-        }
-        for b in 0..bins {
-            let a = b * self.frames / bins;
-            let e = ((b + 1) * self.frames / bins).max(a + 1).min(self.frames);
+        let first = tile.saturating_mul(WAVE_TILE);
+        let mut out = Vec::with_capacity(WAVE_TILE * 2);
+        for g in first..first.saturating_add(WAVE_TILE) {
+            let a = g.saturating_mul(per) >> level;
+            if a >= self.frames {
+                break;
+            }
+            let e = (g.saturating_add(1).saturating_mul(per) >> level).max(a + 1).min(self.frames);
             let (mut mn, mut mx) = (0f32, 0f32);
-            for f in a..e {
-                for c in 0..2 {
-                    let v = self.data[(off + f) * 2 + c];
-                    mn = mn.min(v);
-                    mx = mx.max(v);
-                }
+            for v in &self.data[(off + a) * 2..(off + e) * 2] {
+                mn = mn.min(*v);
+                mx = mx.max(*v);
             }
             out.push(mn);
             out.push(mx);
@@ -212,6 +230,8 @@ pub struct SourceStore {
 /// bits, warp-map bits)
 pub type StretchKey = (u64, u64, u64, u32, u64);
 type StretchDone = (StretchKey, Result<Arc<Audio>, String>);
+/// A sampler's stretch, ready (with its ratio) or the job that renders it (`None` while one runs).
+pub type SamplerStretch = Result<(Arc<Audio>, f64), Option<StretchJob>>;
 /// Stretched audio kept, in bytes (least recently played dropped first).
 const STRETCH_CACHE_BYTES: usize = 1 << 30;
 
@@ -250,6 +270,20 @@ impl StretchJob {
     }
 }
 
+/// The normalize/reverse bits every pre-stretch identity carries in its low two bits.
+const VARIANT_BITS: u64 = 0b11;
+
+fn variant_bits(c: &crate::model::Clip) -> u64 {
+    (c.norm as u64) | (c.rev as u64) << 1
+}
+
+/// Whether a render under key `a` plays at the timing and pitch of one under `b`: the same
+/// source variant (normalized, reversed), render ratio and transposition (the warp map or
+/// the pitch edits may differ).
+fn same_render_shape(a: &StretchKey, b: &StretchKey) -> bool {
+    a.0 == b.0 && a.1 & VARIANT_BITS == b.1 & VARIANT_BITS && a.2 == b.2 && a.3 == b.3
+}
+
 fn stretch_key(c: &crate::model::Clip, ident: u64) -> StretchKey {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -279,6 +313,10 @@ struct Stretcher {
     failed: HashMap<StretchKey, String>,
     /// clip id → the stretch it last asked for and did not have
     waiting: HashMap<u64, StretchKey>,
+    /// clip id → the last render it played (its key and audio): while a new render of the
+    /// same source, ratio and pitch is on its way (a warp marker moved), the clip plays this
+    /// one, like Nota, instead of the resampled stand-in that sounds different.
+    last: HashMap<u64, (StretchKey, Arc<Audio>)>,
     jobs: Option<std::sync::mpsc::Sender<StretchJob>>,
     done: Option<std::sync::mpsc::Receiver<StretchDone>>,
 }
@@ -714,14 +752,14 @@ impl SourceStore {
         use std::hash::{Hash, Hasher};
         let base = self.variant(c.source, c.norm, c.rev)?;
         let Some(_) = c.tune.as_ref().filter(|t| t.is_active()) else {
-            return Some((base, (c.norm as u64) | (c.rev as u64) << 1));
+            return Some((base, variant_bits(c)));
         };
         let a = self.tuned_audio(c, base, allow_stale, bpm)?;
         // the hash of the edits the returned render was made with (a stale one in a drag)
         let edits = self.tuned.get(&c.id).map(|t| t.0).unwrap_or_default();
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (c.id, edits).hash(&mut h);
-        Some((a, h.finish() | 1 << 63))
+        Some((a, (h.finish() & !VARIANT_BITS) | 1 << 63 | variant_bits(c)))
     }
 
     /// What a clip plays, in clip time, and the rate to read it at (source seconds per clip
@@ -742,11 +780,21 @@ impl SourceStore {
         let key = stretch_key(c, ident);
         if let Some(a) = self.stretch.get(&key) {
             self.stretch.waiting.remove(&c.id);
+            self.stretch.last.insert(c.id, (key, a.clone()));
             return Some((a, c.rendered_rate()));
         }
         self.stretch.waiting.insert(c.id, key);
-        if !allow_stale && !self.stretch.pending.contains(&key) && !self.stretch.failed.contains_key(&key) {
+        let failed = self.stretch.failed.contains_key(&key);
+        if !allow_stale && !self.stretch.pending.contains(&key) && !failed {
             self.stretch.submit(StretchJob::of(c, ident, pre.clone()));
+        }
+        // the previous render, while it reads at the same rate and pitch: a moved warp marker or
+        // an edited pitch curve shifts a few moments of it, a resampled stand-in all of it
+        if !failed {
+            if let Some((k, a)) = self.stretch.last.get(&c.id).filter(|(k, _)| same_render_shape(k, &key)) {
+                debug_assert!(*k != key);
+                return Some((a.clone(), c.rendered_rate()));
+            }
         }
         Some((pre, rate))
     }
@@ -803,6 +851,76 @@ impl SourceStore {
         self.stretch.failed.contains_key(&stretch_key(c, ident))
     }
 
+    /// A sampler's fit to tempo at its own pitch (`SamplerState::length` with `keep_pitch`):
+    /// the stretch of its part `start..end` to `length` beats at `bpm`, with its transpose
+    /// rendered in. `None` when the sampler does not want one or its audio is missing.
+    pub fn sampler_stretch_job(&self, source: u64, s: &crate::model::SamplerState, bpm: f64) -> Option<StretchJob> {
+        let (key, lo, hi, ratio, semis) = self.sampler_part(source, s, bpm)?;
+        let base = self.audio.get(&source)?;
+        let part = Arc::new(Audio::from_stereo(base.content()[lo * 2..hi * 2].to_vec(), base.sr, base.channels));
+        Some(StretchJob { key, audio: part, ratio, semis, anchors: vec![], rate: 1.0, fallback_rate: 1.0 })
+    }
+
+    /// The cache key, the part's frames, the ratio and the transposition of
+    /// [`Self::sampler_stretch_job`].
+    fn sampler_part(&self, source: u64, s: &crate::model::SamplerState, bpm: f64) -> Option<(StretchKey, usize, usize, f64, f32)> {
+        if !(s.keep_pitch && s.length > 0.0 && s.length.is_finite()) {
+            return None;
+        }
+        let base = self.audio.get(&source)?;
+        if base.frames == 0 {
+            return None;
+        }
+        let (lo, hi) = crate::synth::region(s.start, s.end, base.frames);
+        let (lo, hi) = (lo as usize, (hi as usize).min(base.frames));
+        if hi <= lo {
+            return None;
+        }
+        let ratio = s.length as f64 * 60.0 / bpm.max(1.0) * base.sr as f64 / (hi - lo) as f64;
+        let semis = s.semi as f32 + s.fine / 100.0;
+        // a sampler part's identity: bit 62 set, 63 clear (clips use 63 or small numbers)
+        let ident = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            ("sampler part", lo, hi).hash(&mut h);
+            (h.finish() & !(1 << 63)) | 1 << 62
+        };
+        Some(((source, ident, ratio.to_bits(), semis.to_bits(), 0), lo, hi, ratio, semis))
+    }
+
+    /// The ready render of [`Self::sampler_stretch_job`] and its ratio (`Ok`), else the job
+    /// to render (`Err`; `None` while it is being rendered in the background). `None` when
+    /// there is no stretch to play: not wanted, no audio, or the render failed (the sampler
+    /// then plays resampled).
+    pub fn sampler_stretch_request(&mut self, source: u64, s: &crate::model::SamplerState, bpm: f64) -> Option<SamplerStretch> {
+        let (key, _, _, ratio, _) = self.sampler_part(source, s, bpm)?;
+        if let Some(a) = self.stretch.get(&key) {
+            return Some(Ok((a, ratio)));
+        }
+        if self.stretch.failed.contains_key(&key) {
+            return None;
+        }
+        if self.stretch.pending.contains(&key) {
+            return Some(Err(None));
+        }
+        Some(Err(self.sampler_stretch_job(source, s, bpm)))
+    }
+
+    /// [`Self::sampler_stretch_request`] that never blocks: a missing render is queued for the
+    /// background renderer (if `queue`) and the sampler plays resampled meanwhile (`None`).
+    pub fn sampler_stretch(&mut self, source: u64, s: &crate::model::SamplerState, bpm: f64, queue: bool) -> Option<(Arc<Audio>, f64)> {
+        let (key, _, _, ratio, _) = self.sampler_part(source, s, bpm)?;
+        if let Some(a) = self.stretch.get(&key) {
+            return Some((a, ratio));
+        }
+        if queue && !self.stretch.pending.contains(&key) && !self.stretch.failed.contains_key(&key) {
+            if let Some(job) = self.sampler_stretch_job(source, s, bpm) {
+                self.stretch.submit(job);
+            }
+        }
+        None
+    }
+
     /// Stores a finished (or failed) stretch render.
     pub fn put_stretch(&mut self, key: StretchKey, r: Result<Arc<Audio>, String>) {
         self.stretch.pending.remove(&key);
@@ -827,6 +945,15 @@ impl SourceStore {
             self.put_stretch(k, r);
         }
         any
+    }
+
+    /// Forgets the last renders of clips that are gone or no longer stretched.
+    pub fn prune_last_renders(&mut self, clips: &[crate::model::Clip]) {
+        if self.stretch.last.is_empty() {
+            return;
+        }
+        let live: std::collections::HashSet<u64> = clips.iter().filter(|c| c.needs_stretch()).map(|c| c.id).collect();
+        self.stretch.last.retain(|id, _| live.contains(id));
     }
 
     /// Clips whose time-stretch is being rendered (they play resampled meanwhile), and
@@ -1060,8 +1187,23 @@ pub fn write_flac(path: &Path, interleaved: &[f32], sr: u32, bits: u16, dither: 
 #[cfg(test)]
 mod tests {
     #[test]
-    fn wave_draws_a_short_sample_at_the_screen_resolution() {
-        // a 30 ms click at 48 kHz: 3 overview pairs, but every column of the sampler is its own
+    fn wave_tile_level_zero_is_the_overview() {
+        // 2.5 s of a decaying tone at 44.1 kHz: 250 overview columns
+        let frames = 110_250;
+        let d: Vec<f32> = (0..frames)
+            .flat_map(|f| {
+                let v = (f as f32 / 30.0).sin() * (1.0 - f as f32 / frames as f32);
+                [v, v * 0.5]
+            })
+            .collect();
+        let a = Audio::from_stereo(d, 44_100, 2);
+        assert_eq!(a.wave_tile(0, 0), a.peaks);
+        assert!(a.wave_tile(0, 1).is_empty());
+    }
+
+    #[test]
+    fn wave_tile_splits_each_overview_column_exactly() {
+        // a 30 ms click at 48 kHz: 3 overview columns, 480 frames each
         let frames = 1440;
         let mut d = vec![0f32; frames * 2];
         for f in 0..frames {
@@ -1071,32 +1213,64 @@ mod tests {
         }
         let a = Audio::from_stereo(d.clone(), 48_000, 2);
         assert_eq!(a.peaks.len() / 2, 3);
-        let w = a.wave(480);
-        assert_eq!(w.len(), 960);
-        // each column covers exactly its 3 frames, padding excluded
-        for b in [0usize, 100, 479] {
-            let s = &d[b * 6..b * 6 + 6];
+        // level 5: 32 columns per overview column of 15 frames each, 96 in all, padding excluded
+        let w = a.wave_tile(5, 0);
+        assert_eq!(w.len(), 96 * 2);
+        for b in [0usize, 40, 95] {
+            let s = &d[b * 30..b * 30 + 30];
             assert_eq!(w[b * 2], s.iter().cloned().fold(0f32, f32::min));
             assert_eq!(w[b * 2 + 1], s.iter().cloned().fold(0f32, f32::max));
         }
-        // the decay reads left to right
-        assert!(w[1] > w[959]);
+        // the detail columns of an overview column add up to it
+        for i in 0..3 {
+            let (mn, mx) = w[i * 64..(i + 1) * 64].chunks(2).fold((0f32, 0f32), |(a, b), p| (a.min(p[0]), b.max(p[1])));
+            assert_eq!((mn, mx), (a.peaks[i * 2], a.peaks[i * 2 + 1]));
+        }
+        assert!(w[1] > w[191], "the decay reads left to right");
     }
 
     #[test]
-    fn wave_with_more_columns_than_frames_repeats_samples_and_is_bounded() {
+    fn wave_tile_is_bounded_at_the_end_and_past_it() {
         let a = Audio::from_stereo(vec![0.5, 0.5, -0.5, -0.5], 48_000, 1);
-        let w = a.wave(4);
-        assert_eq!(w, vec![0.0, 0.5, 0.0, 0.5, -0.5, 0.0, -0.5, 0.0]);
-        assert_eq!(a.wave(1_000_000).len(), MAX_WAVE_BINS * 2);
-        assert_eq!(a.wave(0).len(), 2);
-        assert_eq!(Audio::from_stereo(vec![], 48_000, 1).wave(3), vec![0.0; 6]);
+        // the finest level: columns narrower than a sample repeat it, then the sound ends
+        // the finest level (asked finer still): 480/1024 frames a column, so each sample repeats
+        // for two or three columns, then the sound ends
+        let w = a.wave_tile(MAX_WAVE_LEVEL + 5, 0);
+        assert_eq!(w, vec![0.0, 0.5, 0.0, 0.5, 0.0, 0.5, -0.5, 0.0, -0.5, 0.0]);
+        assert!(a.wave_tile(MAX_WAVE_LEVEL, 1).is_empty());
+        assert!(a.wave_tile(3, usize::MAX).is_empty());
+        assert!(Audio::from_stereo(vec![], 48_000, 1).wave_tile(0, 0).is_empty());
     }
 
     use super::*;
 
     fn audio(frames: usize) -> Arc<Audio> {
         Arc::new(Audio::from_stereo(vec![0.0; frames * 2], 48000, 2))
+    }
+
+    #[test]
+    fn a_reversed_or_normalized_clip_never_plays_the_previous_render() {
+        let mut s = SourceStore::default();
+        s.insert(1, audio(4800));
+        let mut c: crate::model::Clip = serde_json::from_value(serde_json::json!({
+            "id": 9, "track": 0, "start": 0.0, "len": 4.0, "offset": 0, "kind": "audio", "ref": 1,
+            "pitch": 2.0, "muted": false, "gain": 0
+        }))
+        .unwrap();
+        let (_, ident) = s.pre_stretch(&c, true, 120.0).unwrap();
+        let render = audio(4800);
+        s.put_stretch(stretch_key(&c, ident), Ok(render.clone()));
+        assert!(Arc::ptr_eq(&s.clip_play(&c, true, 120.0).unwrap().0, &render));
+        // a moved warp marker keeps the render playing until the new one is ready
+        c.warp = vec![crate::model::WarpPoint { at: 0.0, to: 0.0 }, crate::model::WarpPoint { at: 0.05, to: 0.06 }];
+        assert!(Arc::ptr_eq(&s.clip_play(&c, true, 120.0).unwrap().0, &render));
+        c.warp.clear();
+        for (norm, rev) in [(false, true), (true, false), (true, true)] {
+            (c.norm, c.rev) = (norm, rev);
+            let played = s.clip_play(&c, true, 120.0).unwrap().0;
+            assert!(!Arc::ptr_eq(&played, &render), "norm {norm} rev {rev} played the old render");
+            assert!(Arc::ptr_eq(&played, &s.variant(1, norm, rev).unwrap()));
+        }
     }
 
     #[test]

@@ -90,6 +90,8 @@ EDIT  (all edits are one undo step each; --if-revision N refuses to act if the p
   relink --source ID --path FILE           point a source at another file (one undo step)
   make-unique --clip ID[,ID...]            give audio clips (one sample, one track) their own copy of the
                                            sample on a new track below, routed to a free mixer insert
+  sampler-from-clip --clip ID [--index N] a sampler channel playing exactly what the audio clip plays (its part,
+                                           pitch and stretch; a stretched clip's part is rendered to a new file)
   export-in-place --clip ID[,ID...]        render clips (with their mixer effects) to one audio clip on a new
                                            track below them; the originals are muted (one undo step)
   export-in-place --from B --to B [--clip ID[,ID...]]
@@ -125,7 +127,7 @@ PATTERNS & CHANNELS  (steps: x = on, 1-9 = velocity 10-90 %, . = off; spaces and
   channels --remove ID|NAME                remove a channel and its notes
   pattern [--id N]                         a pattern as step strings per channel
   pattern --id N --ch C --steps "x... x... x... x..." [--vel 0.8]   replace channel C's notes with step triggers
-  pattern --id N --ch C --notes '[{"step":0,"len":4,"p":36,"v":0.9}]'  piano-roll notes (p = MIDI key, optional trig = true for a trigger)
+  pattern --id N --ch C --notes '[{"step":0,"len":4,"p":36,"v":0.9}]'  piano-roll notes (p = MIDI key, optional fine = cents -1200..1200, trig = true for a trigger)
   pattern --id N --ch C --clear            remove channel C's notes from the pattern
   pattern --id N --ch C --loop N           loop the channel's first N steps to fill the pattern
                                            (its notes from step N go; 0 or "off" clears the loop)
@@ -147,13 +149,14 @@ TRANSPORT  (running app only)
   play [--from BEAT] | stop
 
 FILES
-  render --out file.wav|.flac|.mp3 [--from B --to B --tail SEC --rate HZ --format wav|flac|mp3 --kbps 128|192|256|320]
+  render --out file.wav|.flac|.mp3 [--from B --to B --tail SEC|auto --rate HZ --format wav|flac|mp3 --kbps 128|192|256|320]
                                            bounce offline (.flac/.mp3 chosen by the extension); prints level stats
-  render --stems --out FOLDER [--no-master] [--from B --to B --tail SEC --rate HZ --format wav|flac|mp3 --kbps 128|192|256|320]
+  render --stems --out FOLDER [--no-master] [--from B --to B --tail SEC|auto --rate HZ --format wav|flac|mp3 --kbps 128|192|256|320]
                                            one file per mixer insert with sound, plus the optional master mix
   WAV options: --wav-bits 16|24|32 (default 32-bit float); --dither (16/24-bit PCM only)
                --wrap-tail (carry effects into the start of the loop)
   FLAC options: --wav-bits 16|24 (default 24); --dither (16/24-bit only); no --wrap-tail
+  --tail auto: keep the tail until the last reverb or delay fades below -90 dBFS (at most 30 s)
   --pattern P: render pattern P alone, as PAT mode plays it (an empty Playlist is fine)
   save [--path FILE] | open <FILE>          (app; with -p the file is saved for you, --save-as copies)
   export-project --out FILE.zip            package the project and its audio sources for sharing
@@ -166,7 +169,9 @@ MIDI FILES  (standard .mid, format 0 and 1)
                                            --tempo takes the file's BPM
   midi import FILE --parts I --pattern P --ch C [--replace]
                                            one part's notes into channel C of pattern P
-  midi export --out FILE.mid [--pattern P] the song (pattern clips as placed) or one pattern, with tempo
+  midi export --out FILE.mid [--pattern P [--ch C]]
+                                           the song (pattern clips as placed), one pattern, or
+                                           channel C of that pattern, with tempo
 
 MIX ASSISTANT  (inserts that cover each other: loud in the same frequencies at the same time)
   mix [--from B --to B] [--scan]           collisions, worst first: masker, protect, Hz range; in the
@@ -239,14 +244,14 @@ PLUGINS  (VST3 everywhere, LV2 on Linux)
   plugin-load-anyway --fx ID               load a plugin Synkopa's safety check refused (it crashed or hung
                                            when tried in a separate process); from now on, every project
   vst3 [--rescan] | vst3-add | vst3-params | vst3-set    the same, VST3 only (older names)
-  auto-add [--fx ID --param ID | --target mix --fx ID | --target insertVol|insertPan|trackVol|chanVol|chanPan --id ID] [--points "0:0.2,4:0.8" | --value V] [--track N --name TEXT]
+  auto-add [--fx ID --param ID | --target mix --fx ID | --target insertVol|insertPan|insertWidth|trackVol|chanVol|chanPan --id ID] [--points "0:0.2,4:0.8" | --value V] [--track N --name TEXT]
                                            automate a hosted plugin parameter (adds the playlist clip too)
 
 NOTES  (deterministic transforms and generators for a pattern's notes)
   notes humanize --pattern ID [--timing 0..1 --velocity 0..1]
   notes quantize --pattern ID [--grid 1|2|4 --amount 0..1 --scale]
   notes euclid --pattern ID --ch CH --k K --n N [--rotate INT --vel 0..1]
-  notes strum --pattern ID [--width STEPS --ramp VEL]
+  notes strum --pattern ID [--width STEPS --ramp VEL --move-ends]   delayed notes get shorter (ends stay); --move-ends keeps lengths
   notes drums --pattern ID --bars N --seed S --voice "CH:K:N[:ROT[:VEL]]" (repeatable)
   notes melody --pattern ID --ch CH [--bars N --density 0..1 --repeat N --seed S]
   notes chord --pattern ID [--type diatonic|maj|min|7|maj7|min7]        harmonize single notes
@@ -257,7 +262,8 @@ NOTES  (deterministic transforms and generators for a pattern's notes)
   notes stamp --pattern ID --ch CH --step S --root R --type maj|min|…|5 [--inv 0..3 --len STEPS]
            write one chord rooted at R (MIDI key or note name like A3); replaces that step
   notes … [--select "FROM:TO[@CH]" | --indices "1,2,5"]                limit the notes a verb touches
-  key [NOTE] [SCALE] [--off]                            project key/scale (major minor pent…) for scale-aware tools;
+  key [NOTE] [SCALE] [--off]                            project key/scale (major, minor, harmonic minor, blues,
+                                                        dorian, phrygian dominant, lydian…) for scale-aware tools;
                                                         bare `key`: the key the notes and audio sound in, and
                                                         whether it is suggested over the set one
 
@@ -1064,6 +1070,10 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                 _ => Err(u("relink --folder DIR | --source ID --path FILE".into())),
             }
         }
+        "sampler-from-clip" => {
+            let clip = a.num("clip").map_err(u)?.ok_or_else(|| u("missing --clip".into()))?;
+            send(cx, a, "sampler_from_clip", json!({ "clipId": clip as u64, "index": a.num("index").map_err(u)?.map(|i| i as u64) }))
+        }
         "make-unique" => {
             let ids = a
                 .need("clip")
@@ -1195,7 +1205,11 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                 json!({
                     "out": out,
                     "from": a.num("from").map_err(u)?, "to": a.num("to").map_err(u)?,
-                    "tail": a.num("tail").map_err(u)?, "rate": a.num("rate").map_err(u)?,
+                    "tail": match a.get("tail") {
+                        Some("auto") => json!("auto"),
+                        _ => json!(a.num("tail").map_err(u)?),
+                    },
+                    "rate": a.num("rate").map_err(u)?,
                     "format": a.get("format"), "mp3Kbps": a.num("kbps").map_err(u)?,
                     "wavBits": wav_bits, "dither": a.has("dither"), "wrapTail": a.has("wrap-tail"),
                     "stems": a.has("stems"), "master": !a.has("no-master"),
@@ -1276,12 +1290,14 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                     let fx = a.num("fx").map_err(u)?.ok_or_else(|| u("--target mix needs --fx".into()))? as u64;
                     json!({"kind": "mix", "fxId": fx})
                 }
-                Some(kind @ ("insertVol" | "insertPan" | "trackVol" | "chanVol" | "chanPan")) => {
+                Some(kind @ ("insertVol" | "insertPan" | "insertWidth" | "trackVol" | "chanVol" | "chanPan")) => {
                     let id = a.num("id").map_err(u)?.ok_or_else(|| u(format!("--target {kind} needs --id")))? as u64;
                     json!({"kind": kind, "id": id})
                 }
                 Some(other) => {
-                    return Err(u(format!("unknown --target `{other}` (plugin, mix, insertVol, insertPan, trackVol, chanVol, chanPan)")))
+                    return Err(u(format!(
+                        "unknown --target `{other}` (plugin, mix, insertVol, insertPan, insertWidth, trackVol, chanVol, chanPan)"
+                    )))
                 }
             };
             let mut points: Vec<Value> = vec![];
@@ -1353,7 +1369,7 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                     true,
                 ),
                 "strum" => (
-                    json!({"kind": "strum", "width": f("width").map_err(u)?.unwrap_or(0.5), "ramp": f("ramp").map_err(u)?.unwrap_or(0.05)}),
+                    json!({"kind": "strum", "width": f("width").map_err(u)?.unwrap_or(0.5), "ramp": f("ramp").map_err(u)?.unwrap_or(0.05), "keepEnds": !a.has("move-ends")}),
                     false,
                 ),
                 "chop" => (json!({"kind": "chop", "len": f("len").map_err(u)?.unwrap_or(1.0)}), false),
@@ -1445,27 +1461,8 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             send(cx, a, "apply", json!({"ops": [op]}))
         }
         "key" => {
-            if a.has("off") {
-                return send(cx, a, "apply", json!({"ops": [{"op": "setKey", "key": null, "scale": 1}]}));
-            }
-            let note_names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-            let scales = ["chromatic", "major", "minor", "major pentatonic", "minor pentatonic"];
-            let Some(note) = a.pos.get(1) else { return send(cx, a, "project_key", json!({})) };
-            let key_id =
-                note_names.iter().position(|n| n.eq_ignore_ascii_case(note)).ok_or_else(|| u(format!("unknown note `{note}` (C…B)")))?
-                    as u64;
-            let scale = a
-                .pos
-                .get(2)
-                .map(|sc| {
-                    scales
-                        .iter()
-                        .position(|n| n.eq_ignore_ascii_case(sc))
-                        .map(|i| i as u64)
-                        .ok_or_else(|| u(format!("unknown scale `{sc}` ({} )", scales.join(", "))))
-                })
-                .transpose()?;
-            send(cx, a, "apply", json!({"ops": [{"op": "setKey", "key": key_id, "scale": scale.unwrap_or(1)}]}))
+            let (command, v) = key_args(a)?;
+            send(cx, a, command, v)
         }
         "call" => {
             let c = a.pos.get(1).ok_or_else(|| u("call <command> [--args JSON]".into()))?;
@@ -1624,11 +1621,14 @@ fn midi(cx: &Cx, a: &Args) -> Result<Value, Fail> {
             send(cx, a, "midi_import", args)
         }
         Some("export") => {
-            let out = a.get("out").ok_or_else(|| u("midi export --out FILE.mid [--pattern P]".into()))?;
+            let out = a.get("out").ok_or_else(|| u("midi export --out FILE.mid [--pattern P [--ch C]]".into()))?;
             let out = std::path::absolute(out).map(|p| p.display().to_string()).unwrap_or_else(|_| out.to_string());
             let mut args = json!({ "out": out });
             if let Some(p) = a.num("pattern").map_err(u)? {
                 args["pattern"] = json!(p as u64);
+            }
+            if let Some(c) = a.num("ch").map_err(u)? {
+                args["channel"] = json!(c as u64);
             }
             send(cx, a, "midi_export", args)
         }
@@ -1694,6 +1694,45 @@ fn pitch(cx: &Cx, a: &Args) -> Result<Value, Fail> {
 /// one call — or, with `--plan`, the read-only `auto_vocal_plan`. Ids are parsed as whole
 /// numbers (`a.num` would truncate `--clip 5.9` to clip 5), and a value flag with no value
 /// (`--style --no-bake`) is a usage error, not a silently dropped option.
+/// `key`: no note asks for the detected key (`project_key`); `--off` clears it; else
+/// `key NOTE [SCALE…]` sets it (a scale of several words is the rest of the line).
+fn key_args(a: &Args) -> Result<(&'static str, Value), Fail> {
+    let u = Fail::Usage;
+    if a.has("off") {
+        return Ok(("apply", json!({"ops": [{"op": "setKey", "key": null, "scale": 1}]})));
+    }
+    let note_names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    let scales = [
+        "chromatic",
+        "major",
+        "minor",
+        "major pentatonic",
+        "minor pentatonic",
+        "harmonic minor",
+        "blues",
+        "dorian",
+        "phrygian",
+        "phrygian dominant",
+        "lydian",
+        "mixolydian",
+    ];
+    let Some(note) = a.pos.get(1) else { return Ok(("project_key", json!({}))) };
+    let key_id =
+        note_names.iter().position(|n| n.eq_ignore_ascii_case(note)).ok_or_else(|| u(format!("unknown note `{note}` (C…B)")))? as u64;
+    let words = a.pos.get(2..).filter(|w| !w.is_empty()).map(|w| w.join(" "));
+    let scale = words
+        .as_ref()
+        .map(|sc| {
+            scales
+                .iter()
+                .position(|n| n.eq_ignore_ascii_case(sc))
+                .map(|i| i as u64)
+                .ok_or_else(|| u(format!("unknown scale `{sc}` ({})", scales.join(", "))))
+        })
+        .transpose()?;
+    Ok(("apply", json!({"ops": [{"op": "setKey", "key": key_id, "scale": scale.unwrap_or(1)}]})))
+}
+
 fn auto_vocal_args(a: &Args) -> Result<(&'static str, Value), Fail> {
     let u = Fail::Usage;
     let clip: u64 =
@@ -2380,6 +2419,21 @@ mod auto_vocal_args_tests {
     }
 
     #[test]
+    fn key_takes_scales_of_several_words() {
+        let op = |v: Value| v["ops"][0].clone();
+        let (c, v) = key_args(&args(&["key", "A", "harmonic", "minor"])).unwrap();
+        assert_eq!((c, op(v)), ("apply", json!({"op": "setKey", "key": 9, "scale": 5})));
+        let (_, v) = key_args(&args(&["key", "D", "Dorian"])).unwrap();
+        assert_eq!(op(v)["scale"], 7);
+        let (_, v) = key_args(&args(&["key", "E", "phrygian", "dominant"])).unwrap();
+        assert_eq!(op(v)["scale"], 9);
+        let (_, v) = key_args(&args(&["key", "C"])).unwrap();
+        assert_eq!(op(v)["scale"], 1);
+        assert_eq!(key_args(&args(&["key"])).unwrap().0, "project_key");
+        assert!(matches!(key_args(&args(&["key", "C", "klingon"])), Err(Fail::Usage(_))));
+    }
+
+    #[test]
     fn flags_build_the_apply_request() {
         let (command, v) = auto_vocal_args(&args(&["auto-vocal", "--clip", "5"])).unwrap();
         assert_eq!(command, "auto_vocal");
@@ -2447,3 +2501,7 @@ mod auto_vocal_args_tests {
         assert_eq!(a.get("session"), Some("1"));
     }
 }
+
+#[cfg(test)]
+#[path = "dispatch_tests.rs"]
+mod dispatch_tests;

@@ -12,8 +12,13 @@ show its notes after the restart.
    `### Changed`, `### Fixed` with bullets written for musicians. The release workflow stops
    when the section is missing or empty, so a release cannot go out without notes.
 3. Push to `main` with `[release]` in the commit message (or push a `v*` tag, or run the
-   workflow by hand). `tauri-action` builds Windows (with ASIO) and Linux one after the other,
-   signs the installers, creates the GitHub release and uploads `latest.json`.
+   workflow by hand). `tauri-action` builds Windows (with ASIO), Linux and macOS one after the
+   other, signs the installers, creates the GitHub release and uploads `latest.json`. The notes
+   end with a **Thanks** section (`scripts/release-thanks.mjs`): everyone who committed since the
+   previous release and everyone who reported an issue it closed, except maintainers and bots
+   (`MAINTAINERS` in the script). If that lookup fails, the section is left out and the release still goes out. Once
+   SignPath signing is set up, Windows is built and Authenticode-signed by the workflow's own
+   steps instead and waits for two approvals in SignPath ([code-signing.md](code-signing.md)).
 
 ## What a release contains
 
@@ -24,7 +29,7 @@ show its notes after the restart.
   updater installs. 13.4 is what ONNX Runtime's prebuilt library (stems, pitch) needs; `app/build.rs`
   links clang's runtime for it. The app is ad-hoc signed, not notarized (that needs an Apple
   Developer account): the first start asks for System Settings → Privacy & Security → Open Anyway.
-  VST3 plugins are not hosted on macOS yet. `.github/workflows/macos.yml` builds it on demand.
+  The app bundles the native Demo Synth VST3. `.github/workflows/macos.yml` builds it on demand.
 * A `.sig` beside each (the updater's signature) and `latest.json`.
 * `updater-<installer>`: a byte-for-byte copy of the Windows `-setup.exe` and the Linux
   `.AppImage`, `.deb` and `.rpm`, uploaded by the `updater-assets` job after every platform is
@@ -48,7 +53,8 @@ largest because it also carries its own WebKit and GTK.
   are not "latest", so they never reach users.
 * The `notes` in `latest.json` are the release body above the first `---` line: the CHANGELOG
   section. The part under the rule (install tips) stays on the release page.
-* Every installer is signed with a minisign key. The app refuses a download whose signature
+* Every installer is signed with a minisign key (the Windows one after its Authenticode
+  signature, see [code-signing.md](code-signing.md)). The app refuses a download whose signature
   does not match `plugins.updater.pubkey` in `app/tauri.conf.json`.
 * After an update, the first start shows the notes of every version since the last one
   shown (`seenVersion` in `settings.json`), read from the `CHANGELOG.md` bundled into the UI.

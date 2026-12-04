@@ -20,6 +20,7 @@ import { t } from '../lib/i18n';
 import { UpdatesSettings } from './Updates';
 import { requestPluginScan } from '../state/pluginScan';
 import { PluginSettings } from './PluginSettings';
+import { VelocityCurveRows } from './VelocityCurveEditor';
 import type { TranslationKey } from '../lib/i18n';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
@@ -172,6 +173,7 @@ function SettingsDialog() {
               </div></>}</Show>
               <Show when={s().error}><span /><span class="note err">{s().host === 'wasapi' && s().error === 'no output device'
                 ? t('d.audio.wasapi.nooutput') : s().error}</span></Show>
+              <Show when={s().inputError}>{e => <><span /><span class="note warn">{t('d.audio.inputLost', { err: e() })}</span></>}</Show>
               <Show when={s().note}><span /><span class="note">{s().note}</span></Show>
               <Show when={audioApplyError() ?? err()}>{error => <><span /><span class="note err">{error()}</span></>}</Show>
             </div>
@@ -281,6 +283,7 @@ function GeneralSection() {
         <Row label={t('d.set.dblRoll')} desc={t('d.set.dblRoll.tip')}><OnOff label={t('d.set.dblRoll')} on={() => prefs().dblPatternRoll} set={v => setPref('dblPatternRoll', v)} /></Row>
         <Row label={t('d.set.mixAssist')} desc={t('d.set.mixAssist.tip')}><OnOff label={t('d.set.mixAssist')} on={() => prefs().mixAssistant} set={v => setPref('mixAssistant', v)} /></Row>
         <Row label={t('d.set.routeFree')} desc={t('d.set.routeFree.tip')}><OnOff label={t('d.set.routeFree')} on={() => prefs().routeFreeInsert} set={v => setPref('routeFreeInsert', v)} /></Row>
+        <Row label={t('d.set.mixRoute')} desc={t('d.set.mixRoute.tip')}><OnOff label={t('d.set.mixRoute')} on={() => prefs().mixRouting} set={v => setPref('mixRouting', v)} /></Row>
         <Row label={t('d.set.hints')} desc={t('d.set.hints.tip')}><OnOff label={t('d.set.hints')} on={() => prefs().hints} set={v => setPref('hints', v)} /></Row>
         <Row label={t('d.set.askBtn')} desc={t('d.set.askBtn.tip')}><OnOff label={t('d.set.askBtn')} on={() => prefs().askButton} set={v => setPref('askButton', v)} /></Row>
       </div>
@@ -332,6 +335,7 @@ function ThemeCard(p: { th: ThemeDef }) {
 function LookSection() {
   let scale: HTMLSelectElement | undefined;
   let spacing: HTMLSelectElement | undefined;
+  let plugIcons: HTMLSelectElement | undefined;
   const dark = THEMES.filter(x => !x.light), light = THEMES.filter(x => x.light);
   return (
     <>
@@ -361,7 +365,16 @@ function LookSection() {
             <For each={RACK_SPACING_KEYS}>{k => <option value={k}>{t(`d.set.rackspacing.${k}`)}</option>}</For>
           </select>
         </Row>
+        <Row label={t('d.set.pluginicons')} desc={t('d.set.pluginicons.tip')}>
+          <select class="sel setchoice" ref={plugIcons} aria-label={t('d.set.pluginicons')}
+            value={kept(plugIcons, prefs().pluginIcons)} onChange={e => setPref('pluginIcons', e.currentTarget.value === 'letters' ? 'letters' : 'glyph')}>
+            <option value="glyph">{t('d.set.pluginicons.glyph')}</option>
+            <option value="letters">{t('d.set.pluginicons.letters')}</option>
+          </select>
+        </Row>
         <Row label={t('d.set.clipicons')} desc={t('d.set.clipicons.tip')}><OnOff label={t('d.set.clipicons')} on={() => prefs().clipIcons} set={v => setPref('clipIcons', v)} /></Row>
+        <Row label={t('d.set.tempoLane')} desc={t('d.set.tempoLane.tip')}><OnOff label={t('d.set.tempoLane')} on={() => prefs().tempoLane} set={v => setPref('tempoLane', v)} /></Row>
+        <Row label={t('d.set.rollKeyHl')} desc={t('d.set.rollKeyHl.tip')}><OnOff label={t('d.set.rollKeyHl')} on={() => prefs().rollKeyHl} set={v => setPref('rollKeyHl', v)} /></Row>
         <Row label={t('d.set.fullscreen')} desc={t('d.set.fullscreen.tip')}><OnOff label={t('d.set.fullscreen')} on={() => prefs().startFullscreen} set={v => setPref('startFullscreen', v)} /></Row>
       </div>
     </>
@@ -424,6 +437,7 @@ function MidiSection() {
               }} />
           </Show>
         </div>
+        <Show when={st()?.fixedVelocity == null}><VelocityCurveRows run={run} /></Show>
         <label>{t('d.set.state')}</label>
         <span class="note mono row" style={{ gap: '6px' }}>
           <span class={['midiled', { on: !!st()?.connected, hit: midiFlash() }]} />

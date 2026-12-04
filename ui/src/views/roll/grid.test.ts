@@ -103,6 +103,7 @@ function makeCtx(notes: Note[], tool: Tool = 'draw') {
     say: msg => rec.says.push(msg),
     setMarq: m => { rec.marq = m; },
     setZoomBox: () => {},
+    stampAccent: () => {},
     setStampGhost: g => { rec.ghost = g; },
     stampGhost: () => null,
     setHoverChord: s => { rec.chord = s; },
@@ -174,6 +175,17 @@ describe('draw tool', () => {
     c.drag()?.up(mv(c, at(6.4, 60)));
     expect(g.ended).toBe(1);
     expect(c.rec.held).toBeNull(); // and stops with it
+  });
+
+  it('a new note snaps to the nearest grid line: past the middle of a cell, the next one', () => {
+    const c = makeCtx([]);
+    down(c, 0, at(4.6, 60));
+    expect(notesOf(c.rec.gestures[0])[0]).toMatchObject({ step: 5, p: 60 });
+    c.drag()?.up(mv(c, at(4.6, 60)));
+    // the same click again lands just left of that note: it grabs it, no duplicate on top
+    down(c, 0, at(4.6, 60));
+    expect(c.live).toHaveLength(1);
+    c.drag()?.up(mv(c, at(4.6, 60)));
   });
 
   it('a note off the grid keeps its offset when dragged to another key or along the grid (FL)', () => {
@@ -257,8 +269,10 @@ describe('draw tool', () => {
     expect(c.live.map(n => n.step)).toEqual([4]);
     c.drag()?.move(mv(c, at(8.4, 60))); // next cell: another note
     expect(c.live.map(n => n.step)).toEqual([4, 8]);
-    c.drag()?.move(mv(c, at(8.6, 60))); // still cell 8: no duplicate
+    c.drag()?.move(mv(c, at(8.45, 60))); // still cell 8: no duplicate
     expect(c.live).toHaveLength(2);
+    c.drag()?.move(mv(c, at(8.6, 60))); // past the cell's middle: the next line, 9
+    expect(c.live.map(n => n.step)).toEqual([4, 8, 9]);
     c.drag()?.up(mv(c, at(8.6, 60)));
     expect(c.rec.gestures[0].label).toBe('Paint notes');
     expect(c.rec.gestures[0].ended).toBe(1);
@@ -330,7 +344,7 @@ describe('Shift-draw on empty grid (Draw tool, FL)', () => {
     down(c, 0, at(4.4, 60), { shift: true, alt: true });
     expect(c.live[0].step).toBeCloseTo(4.40625, 6); // the free start, like a plain Alt create
     c.drag()?.move(mv(c, at(6.7, 60), { alt: true }));
-    expect(c.live[0].len).toBeCloseTo(2.28125, 6); // snapStep(6.7, 0) − snapStep(4.4, 0)
+    expect(c.live[0].len).toBeCloseTo(2.296875, 6); // snapStep(6.7, 0) − snapStep(4.4, 0)
     c.drag()?.move(mv(c, at(4.1, 60), { alt: true }));
     expect(c.live[0].len).toBeCloseTo(0.25, 6); // never below a 1/64, the free floor
     c.drag()?.up(mv(c, at(4.1, 60), { alt: true }));
@@ -484,6 +498,24 @@ describe('modifiers and the shared chain', () => {
     down(c, 0, at(9.5, 62), { shift: true });
     c.drag()?.up(mv(c, at(9.5, 62)));
     expect(c.rec.sels.at(-1)).toEqual([]); // the clone had selected the copy; the click toggles it off
+  });
+
+  it('a pencil Shift+drag clone is the drawing tool pick (no stretch handle), a selection clone is not', () => {
+    const c = makeCtx([note(4, 60), note(12, 64)]);
+    let drawn: boolean | undefined;
+    const set = c.ctx.setSel;
+    c.ctx.setSel = (s, d) => { drawn = d; set(s, d); };
+    down(c, 0, at(5, 60), { shift: true });
+    c.drag()?.move(mv(c, at(9, 62)));
+    c.drag()?.up(mv(c, at(9, 62)));
+    expect(drawn).toBe(true);
+    // a real selection of both notes, cloned with the pencil: the copies keep the handle
+    c.ctx.setSel(new Set([0, 1]));
+    down(c, 0, at(5, 60), { shift: true });
+    c.drag()?.move(mv(c, at(9, 66)));
+    c.drag()?.up(mv(c, at(9, 66)));
+    expect(c.rec.sels.at(-1)).toHaveLength(2);
+    expect(drawn).toBeFalsy();
   });
 
   it('Shift+drag on empty adds a marquee to the selection — every tool but Draw keeps it', () => {

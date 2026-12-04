@@ -24,6 +24,7 @@
 use std::collections::HashMap;
 #[cfg(any(windows, target_os = "linux"))]
 use std::ffi::c_void;
+#[cfg(not(target_os = "macos"))]
 use std::ffi::OsStr;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -36,6 +37,7 @@ use vst3::Steinberg::{char8, IPluginFactory, TUID};
 use crate::Vst3Error;
 
 /// Sub-directory of a bundle holding the platform binaries.
+#[cfg(not(target_os = "macos"))]
 pub(crate) const CONTENTS_DIR: &str = "Contents";
 
 /// The architecture directory inside a bundle for this build. Only the host's
@@ -46,7 +48,7 @@ pub(crate) const ARCH_DIR: &str = "x86_64-win";
 pub(crate) const ARCH_DIR: &str = "arm64-win";
 #[cfg(all(windows, target_arch = "x86"))]
 pub(crate) const ARCH_DIR: &str = "x86-win";
-#[cfg(target_os = "macos")]
+#[cfg(all(test, target_os = "macos"))]
 pub(crate) const ARCH_DIR: &str = "MacOS";
 #[cfg(all(unix, not(target_os = "macos"), target_arch = "x86_64"))]
 pub(crate) const ARCH_DIR: &str = "x86_64-linux";
@@ -58,7 +60,7 @@ pub(crate) const ARCH_DIR: &str = "unsupported";
 /// Extension of the binary inside a bundle: `.vst3` on Windows, `.so` on Linux.
 #[cfg(windows)]
 const BINARY_EXTENSION: &str = "vst3";
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 const BINARY_EXTENSION: &str = "so";
 
 /// The 16-byte class id naming one plugin inside a module.
@@ -140,6 +142,7 @@ impl<'de> serde::Deserialize<'de> for ClassId {
 /// A flat file *is* the library. A directory is a bundle: the binary is
 /// `Contents/<arch>/<bundle stem>.<vst3|so>`, or, failing that, the only
 /// binary in the architecture directory (legal, if rare).
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn resolve_binary(path: &Path) -> Result<PathBuf, Vst3Error> {
     if !path.is_dir() {
         // A file, or nothing at all: let the loader say why in its own words.
@@ -203,8 +206,10 @@ impl Module {
 
     /// Load the module at `path` and take its factory.
     pub(crate) fn open(path: &Path) -> Result<Self, Vst3Error> {
-        let binary = resolve_binary(path)?;
-        let library = LibraryHandle::load(&binary)?;
+        #[cfg(not(target_os = "macos"))]
+        let library = LibraryHandle::load(&resolve_binary(path)?)?;
+        #[cfg(target_os = "macos")]
+        let library = LibraryHandle::load(path)?;
         // SAFETY (whole block): `library` is live, and each symbol is called with
         // the signature the VST3 specification declares for it. A module lying
         // about those corrupts the stack, which only the out-of-process scan
@@ -239,6 +244,14 @@ type GetPluginFactoryFn = unsafe extern "system" fn() -> *mut IPluginFactory;
 // ---------------------------------------------------------------------------
 // The platform loaders. None of them ever unloads.
 // ---------------------------------------------------------------------------
+
+#[cfg(target_os = "macos")]
+#[path = "mac_bundle.rs"]
+mod mac_bundle;
+#[cfg(target_os = "macos")]
+pub(crate) use mac_bundle::resolve_binary;
+#[cfg(target_os = "macos")]
+use mac_bundle::LibraryHandle;
 
 #[cfg(windows)]
 struct LibraryHandle {
@@ -350,10 +363,10 @@ impl LibraryHandle {
     }
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 struct LibraryHandle;
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 impl LibraryHandle {
     fn load(_binary: &Path) -> Result<Self, Vst3Error> {
         Err(Vst3Error::UnsupportedPlatform)
@@ -476,6 +489,7 @@ mod tests {
         assert!(serde_json::from_str::<ClassId>("\"nope\"").is_err());
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn a_flat_file_resolves_to_itself_and_a_missing_path_is_left_to_the_loader() {
         let dir = scratch_dir("flat");
@@ -486,6 +500,7 @@ mod tests {
         assert_eq!(resolve_binary(&missing).unwrap(), missing);
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn a_bundle_resolves_to_the_binary_named_after_it_or_the_only_one_inside() {
         let dir = scratch_dir("bundle");
@@ -506,6 +521,7 @@ mod tests {
         assert_eq!(resolve_binary(&renamed).unwrap(), core);
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn a_bundle_with_no_binary_for_this_platform_says_where_it_looked() {
         let dir = scratch_dir("wrong-arch");

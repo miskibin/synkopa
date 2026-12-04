@@ -11,7 +11,7 @@ import * as A from '../../state/actions';
 import { commit, Gesture, wheelEdit } from '../../state/edit';
 import { findFx, plain } from '../../state/store';
 import { openMenu, say, setU, U, type MenuItem } from '../../state/ui';
-import { dblCheck, fineMul, track } from '../../ui/drag';
+import { dblCheck, fineMul, knobDblPress, lockDrag, track } from '../../ui/drag';
 import { NumField, parseNum } from '../../ui/Knob';
 import { bandColor } from './common';
 import { dbY, EQ_PAD, eqInnerW, eqRange, EqViz, handleX, PLACE_SHORT, yDb } from './eq';
@@ -99,20 +99,23 @@ export function eqPointerDown(e: PointerEvent, cv: HTMLCanvasElement, fxId: Id, 
   e.preventDefault();
   if (hit >= 0) {
     setU('eqSel', fxId, hit);
-    if (dblCheck('band' + fxId + hit)) { updBand(fxId, hit, { on: !bands[hit].on }); return; }
+    if (knobDblPress('band' + fxId + hit)) { updBand(fxId, hit, { on: !bands[hit].on }); return; }
     // from where the handle is drawn (a band below 20 Hz sits at the margin), never past the margins
-    const b0 = { ...bands[hit] }, sx = e.clientX, sy = e.clientY, x0 = handleX(b0.f, W), y0 = dbY(handleDb(b0), H, range);
+    const b0 = { ...bands[hit] }, x0 = handleX(b0.f, W), y0 = dbY(handleDb(b0), H, range);
     const gain = hasGain(b0.type), mul = b0.type === 'tilt' ? 2 : 1;
-    let g: Gesture | null = null;
-    track(ev => {
-      const k = fineMul(ev);
-      if (!g) { if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 2) return; g = new Gesture('Band EQ'); }
-      const dx = (ev.clientX - sx) * k;
-      const nf = dx === 0 ? b0.f : clamp(x2f(clamp(x0 + dx, -EQ_PAD, W + EQ_PAD), W), 10, 22000);
-      const ng = gain ? clamp(yDb(y0 + (ev.clientY - sy) * k, H, range) * mul, -30, 30) : b0.g;
+    let g: Gesture | null = null, dx = 0, dy = 0, nf = b0.f, ng = b0.g;
+    // the pointer is hidden and held for the drag, then put back on the band's point
+    lockDrag(e, cv, (mx, my) => {
+      dx += mx; dy += my;
+      if (!g) { if (Math.hypot(dx, dy) < 2) return; g = new Gesture('Band EQ'); }
+      nf = dx === 0 ? b0.f : clamp(x2f(clamp(x0 + dx, -EQ_PAD, W + EQ_PAD), W), 10, 22000);
+      ng = gain ? clamp(yDb(y0 + dy, H, range) * mul, -30, 30) : b0.g;
       const op = bandOp(fxId, hit, { f: nf, g: Math.round(ng * 100) / 100, on: true }); if (op) g.update([op]);
       say('Band ' + (hit + 1) + ' · ' + hzText(nf) + (gain ? ' · ' + dbText(ng) : '') + ' · ' + tr('c.eq.dragHint'));
-    }, () => g?.end(), 'move');
+    }, () => g?.end(), {
+      key: 'band' + fxId + hit, cursor: 'move',
+      land: () => { const q = cv.getBoundingClientRect(); return g ? { x: q.left + EQ_PAD + clamp(x0 + dx, -EQ_PAD, W + EQ_PAD), y: q.top + clamp(y0 + (gain ? dy : 0), 0, H) } : null; },
+    });
     return;
   }
   // empty area

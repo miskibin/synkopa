@@ -40,7 +40,9 @@ beforeEach(async () => {
   // left behind (as the engine's does)
   await mock.projectOpen();
   await mock.applyOps([{ op: 'setCcMaps', maps: [] }]);
+  await mock.setGlobalMidiMaps([]); // the app-level list outlives a project: clear it per case
   store.replaceState(await mock.getState());
+  store.setS('globalMaps', []); // and the store's copy too (replaceState carries no globals: not in the DTO)
   await settle();
   // the spy exists before the subscription: armMidiCc is the contract to observe
   armSpy = vi.spyOn(mock, 'armMidiCc');
@@ -62,7 +64,9 @@ describe('MIDI learn', () => {
     await tick();
     // the binding lands in the project (id is whatever the allocator gave)
     expect(store.S.project.ccMaps).toEqual([
-      { id: expect.any(Number), cc: 7, target: { kind: 'insertVol', id: 1 }, min: 0, max: 1, enabled: true },
+      // defaults ride along: a fresh learn maps 1:1 with no smoothing (the engine fills
+      // them for maps that predate the fields)
+      { id: expect.any(Number), cc: 7, target: { kind: 'insertVol', id: 1 }, min: 0, max: 1, enabled: true, curve: 'linear', timeMs: 0 },
     ]);
     // the pickup anchor went to the backend after the commit: the Drums insert's fader
     // position is the envelope domain's normalized value (unity sits at 0.7937, the 0.5
@@ -262,6 +266,18 @@ describe('MIDI learn', () => {
     expect(mock.midiCcAnchors()[9]).toBe(0.8);
   });
 
+
+  it('a plugin instrument binding is armed from the instrument channel value', async () => {
+    const A = await import('./edit');
+    const pending: Held[] = [];
+    const spy = holdParams(mock, pending);
+    await landBindings(A, [{ id: 42, cc: 9, target: { kind: 'pluginInst' as const, chanId: 9100, paramId: 7 }, min: 0, max: 1, enabled: true }]);
+    expect(spy).toHaveBeenCalledWith(9100);
+    expect(armSpy).not.toHaveBeenCalled();
+    pending[0]?.([{ id: 7, value: 0.35 }]);
+    await tick();
+    expect(mock.midiCcAnchors()[9]).toBe(0.35);
+  });
 
   it('a project switch while a plugin anchor is being fetched drops the stale anchor', async () => {
     ui.setU('readout', '');
@@ -477,5 +493,110 @@ describe('MIDI learn', () => {
     await settle();
     expect(store.S.project.ccMaps ?? []).toEqual([]);
     expect(learn.ccMapOf({ kind: 'insertVol', id: 1 })).toBeUndefined();
+    // the backend forgets the removed binding's anchor (as the engine does), and undo
+    // restoring the binding does not bring it back: the UI arms it afresh
+    await tick();
+    expect(armSpy).toHaveBeenCalledTimes(1);
+    expect(mock.midiCcAnchors()[7]).toBeUndefined();
+    await mock.undo();
+    expect(mock.midiCcAnchors()[7]).toBeUndefined();
+  });
+
+  it('controller moves reach the UI only while a learn is armed', async () => {
+    const { be } = await import('../api/backend');
+    const heard: number[] = [];
+    await be().on('midi-cc', (ev: { cc: number }) => { heard.push(ev.cc); });
+    mock.sendMidiCc(21, 10);
+    await tick();
+    expect(heard).toEqual([]);
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    mock.sendMidiCc(22, 10);
+    await tick();
+    expect(heard).toEqual([22]);
+    // the learn landed (the arm is gone): the app stops forwarding again
+    expect(learn.ccLearning()).toBeNull();
+    mock.sendMidiCc(23, 10);
+    await tick();
+    expect(heard).toEqual([22]);
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    learn.cancelCcLearn();
+    mock.sendMidiCc(24, 10);
+    await tick();
+    expect(heard).toEqual([22]);
+  });
+
+  it('an audio clip\'s gain and pan offer no Learn MIDI CC (the knob edits every clip of the sample)', async () => {
+    const { paramMenu } = await import('./automation');
+    const learnItem = () => (ui.U.menu?.items ?? []).some(i => 'label' in i && i.label === t('a.au.learnCc'));
+    paramMenu(10, 10, { kind: 'insertVol', id: 1 }, null);
+    expect(learnItem()).toBe(true);
+    const clip = store.S.project.clips[0]?.id ?? 1;
+    paramMenu(10, 10, { kind: 'clipGain', id: clip }, null);
+    expect(learnItem()).toBe(false);
+    paramMenu(10, 10, { kind: 'clipPan', id: clip }, null);
+    expect(learnItem()).toBe(false);
+  });
+
+  it('a global learn lands on the app-level list, not the project', async () => {
+    const setSpy = vi.spyOn(mock, 'setGlobalMidiMaps');
+    learn.armCcLearn({ kind: 'insertVol', id: 0 }, 'Master volume', undefined, 'global');
+    mock.sendMidiCc(20, 100);
+    await tick();
+    expect(setSpy).toHaveBeenCalledTimes(1);
+    const sent = setSpy.mock.calls[0][0];
+    expect(sent.some(m => m.cc === 20 && m.target.kind === 'insertVol')).toBe(true);
+    expect(store.S.globalMaps.some(m => m.cc === 20)).toBe(true);
+    expect(store.S.project.ccMaps ?? []).toEqual([]);
+    expect(armSpy).toHaveBeenCalledWith(20, expect.any(Number), expect.any(Number));
+  });
+
+  it('a global learn of a channel knob follows the selection and reads its anchor there', async () => {
+    // the arm anchor comes from the selected channel's own position; with none, no anchor is
+    // sent and the binding waits for the crossing instead
+    learn.armCcLearn({ kind: 'selChanVol' }, 'Selected volume', undefined, 'global');
+    mock.sendMidiCc(21, 90);
+    await tick();
+    expect(store.S.globalMaps.some(m => m.cc === 21 && m.target.kind === 'selChanVol')).toBe(true);
+    const setSpy = vi.spyOn(mock, 'setGlobalMidiMaps');
+    learn.removeCcMapGlobal({ kind: 'selChanVol' }, 'Selected volume');
+    await tick();
+    expect(setSpy).toHaveBeenCalled();
+    expect(store.S.globalMaps.some(m => m.cc === 21)).toBe(false);
+  });
+
+  it('globalLearnTarget converts what can be global and refuses the rest', () => {
+    expect(learn.globalLearnTarget({ kind: 'insertVol', id: 0 })).toEqual({ kind: 'insertVol', id: 0 });
+    expect(learn.globalLearnTarget({ kind: 'insertEq', id: 0, param: 'lo' })).toEqual({ kind: 'insertEq', id: 0, param: 'lo' });
+    expect(learn.globalLearnTarget({ kind: 'chanVol', id: 1021 })).toEqual({ kind: 'selChanVol' });
+    expect(learn.globalLearnTarget({ kind: 'chanPan', id: 1021 })).toEqual({ kind: 'selChanPan' });
+    expect(learn.globalLearnTarget({ kind: 'insertVol', id: 5 })).toBeNull();
+    expect(learn.globalLearnTarget({ kind: 'fx', fxId: 9, param: 'x' })).toBeNull();
+    expect(learn.globalLearnTarget({ kind: 'trackVol', id: 2 })).toBeNull();
+  });
+
+  it('the parameter menu offers the global link only where it is legal, and the global remove rides the list', async () => {
+    const { paramMenu } = await import('./automation');
+    // the master insert's volume: the global item is there
+    paramMenu(10, 10, { kind: 'insertVol', id: 0 }, null);
+    expect((ui.U.menu?.items ?? []).some(i => 'label' in i && i.label === t('a.au.learnCcGlobal'))).toBe(true);
+    // another insert's volume: not
+    paramMenu(10, 10, { kind: 'insertVol', id: 1 }, null);
+    expect((ui.U.menu?.items ?? []).some(i => 'label' in i && i.label === t('a.au.learnCcGlobal'))).toBe(false);
+    // a channel's pan: offered, and the conversion targets the selection
+    paramMenu(10, 10, { kind: 'chanPan', id: 1021 }, null);
+    expect((ui.U.menu?.items ?? []).some(i => 'label' in i && i.label === t('a.au.learnCcGlobal'))).toBe(true);
+    ui.setU('menu', null);
+    // a global link already on the master volume: the menu tags it app-wide and removes it
+    learn.armCcLearn({ kind: 'insertVol', id: 0 }, 'Master volume', undefined, 'global');
+    mock.sendMidiCc(22, 100);
+    await tick();
+    paramMenu(10, 10, { kind: 'insertVol', id: 0 }, null);
+    expect((ui.U.menu?.items ?? []).some(i => 'label' in i && i.label === t('a.au.ccTagGlobal', { cc: 22 }))).toBe(true);
+    ui.setU('menu', null);
+  });
+
+  it('the mock refuses a global batch whose target cannot be global', async () => {
+    await expect(mock.setGlobalMidiMaps([{ id: 1, cc: 30, target: { kind: 'chanVol', id: 1 }, min: 0, max: 1, enabled: true }])).rejects.toThrow(/cannot be a global link/);
+    expect(store.S.globalMaps).toEqual([]);
   });
 });

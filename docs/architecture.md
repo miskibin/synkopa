@@ -79,11 +79,22 @@ opposite edge stays). Other clip kinds cannot be stretched (`putClips` rejects i
 By default the pitch is kept: `SourceStore` renders the stretch offline with Signalsmith
 Stretch (`crates/stretch`, vendored C++, MIT) on a background thread (`wave-stretch`), caches
 it by (source, pre-stretch audio, `s`) within 1 GiB (least recently played dropped first) and
-rebuilds the timeline when it lands. Until then — and if the render fails — the clip plays
+rebuilds the timeline when it lands. A clip that already played a render of the same source,
+ratio and pitch (only its warp map or pitch edits changed) keeps playing that render meanwhile
+(`Stretcher::last`); and whenever a live clip's audio is replaced, the new timeline carries the
+old one as `ClipRt::swap` and the audio thread crossfades over `SWAP_XFADE_S` (30 ms; the old
+`Arc` leaves with the timeline, never freed on the audio thread). Otherwise, until then — and if the render fails — the clip plays
 resampled (`ClipRt::rate = 1/s`, pitch follows speed), and the state's `stretching` /
 `stretchErrors` name it so the Playlist can show it. A drag never queues renders (the stretch
 is rendered once, on release). Offline bounces render missing stretches themselves, outside
 the project lock. `"resample": true` always plays resampled (turntable-style), no render.
+
+Exposed edges are declicked in the timeline, not the project: `build_timeline` gives an audio
+clip at least a `DECLICK_S` (4 ms) fade in or out where it starts or ends more than 1 ms inside
+its audio, unless the next clip on the track carries the audio on from exactly
+there (same source, origin `start - offset`, stretch, resample, pitch, reverse, warp, no tune).
+So a split left in place renders bit-identically, and a moved half fades. The model's
+`fadeIn` / `fadeOut` stay as the user set them (the larger of the two wins).
 
 ### Warp markers
 
@@ -370,8 +381,14 @@ tension handles halfway along each segment (shown on the clip under the pointer)
   bend the segment (Ctrl: finer);
 - double-click: a point deletes it, a handle straightens it, empty envelope adds a point;
 - right-click: empty envelope adds a point that stays under the pointer until release, a point
-  opens its menu (type in a value in the control's unit, curve type, delete);
+  deletes it, and a handle straightens its segment;
+- Shift+right-click a point opens its menu (type in a value in the control's unit, curve type,
+  delete);
 - Ctrl+drag selects points (Shift adds); a selection moves together and Delete removes it.
+
+The × button at the right end of the name bar removes the clip instance. Right-clicking
+the name bar opens the clip menu.
+
 Each `AutoPoint` may carry `tension` (−1..1) and `shape` (`curve`, `double`, `hold`, `stairs`,
 default `curve`) for the segment that ends at it. They are omitted when default, so older
 projects load and play unchanged. `curve_at` (model.rs) and `curveAt` (`lib/automation.ts`) are
@@ -400,6 +417,26 @@ playlist overlay hatches the header where clips of a track play at once, and put
 clip that hides N − 1 clips entirely (`lib/overlaps.ts`). Clicking such a clip says so in
 the status line. The overlay is recomputed with the fades on clip edits and tile moves,
 never per frame.
+
+**Slip (S).** The Playlist's Slip tool (FL's) slides what a clip plays inside its fixed edges:
+it is a `putClips` that changes only `offset`, the field a left-edge trim already moves, so the
+engine, the mock and old files need nothing new (`lib/clipOps.ts` `slipRange` / `slipClip`).
+The offset stays within the content (`0 ..= content − len`, the content being the audio as the
+clip plays it, the comp or the pattern), so a slip never uncovers silence; automation clips do
+not slip. Warp pins and pitch edits sit on the source and travel with it, fades stay on the
+edges. The dragged distance snaps like a move (Alt = free), a selected clip slips the
+selection, Esc restores the clips inside the gesture (no undo step).
+
+**Free positions.** With Alt, or Snap off, positions land on `FREE_PER_BEAT` = 256 per beat
+(`lib/snap.ts`): the one constant behind the Playlist's `snapRound` / `snapFloor` and the
+Piano roll's `snapStep`. It is a power of two, so the 1/64-beat (Playlist) and 1/128-beat
+(Piano roll) positions older versions wrote are on it. The engine stores beats as `f64` and
+rounds nothing. A trim leaves a clip at least `MIN_CLIP_LEN` (1/32 beat).
+
+**Zoom box.** Ctrl + right-drag marks whole lanes (`viewNav.ts` `rowsInSpan`); on release the
+marked time fills the view (`zoomToRange`) and the marked lanes fill it down (`fitRows`: one
+factor for every lane, within the lane-height limits). Lane heights are view state (no undo
+step); the views-back stack keeps them, so Ctrl + right-click restores zoom, scroll and heights.
 
 **The standard library** (`crates/engine/src/factory.rs`). 325 one-shots in eleven groups
 (kicks, snares, claps, hats, cymbals, toms, percussion, 808, tonal, orchestra, FX), 15
@@ -564,10 +601,25 @@ plugin's window embedded below it. The gear emits `plugin-settings` `{id}`, and 
 Synkopa's window for it (the generic parameter list, level, pan, routing; `ui/src/state/pluginWindows.ts`).
 A second click on the channel closes the plugin window. A plugin with no interface of its own
 (`NO_EDITOR`), one that failed to load, or a session that cannot show plugin windows opens
-Synkopa's window instead. Closing Synkopa's window leaves the plugin's open.
+Synkopa's window instead. Closing Synkopa's window leaves an effect plugin's open.
+
+For a plugin **channel** the gear flips the same window: the UI reads the plugin window's place
+(`plugin_editor_rect`, the main window's logical client coordinates), opens the channel window
+there and hides the plugin window (`plugin_editor_show` `visible: false`); the channel window's
+**Plugin** button shows it again where the channel window is. Closing either closes both
+(`ui/src/state/pluginHeader.ts`).
+
+The header also carries the app's **strip** (`header::Strip`): an instrument channel's LED, pan
+and volume knobs and mixer box, an effect's mix knob. The header owns no values: it reports
+gestures as `plugin-chan` `{id, what, phase?, value?}` (`what`: `vol` / `pan` / `mix` with
+`phase` `start` / `move` / `end` / `wheel` / `reset` and the new position 0..1; `mute`, `solo`;
+`insertStep` with the inserts stepped; `insertMenu` with the box and window rects; `insertShow`),
+the UI commits them with the channel window's helpers (one undo step per gesture), and pushes
+the strip back with `plugin_header_state` whenever it changes, so undo, automation and edits
+elsewhere show live. A knob being dragged keeps its own position until the release.
 
 * **Windows.** A top-level `HWND` without its caption (`WM_NCCALCSIZE`), the header painted
-  with `StretchDIBits` and answering `HTCAPTION` (move, snap) except over its buttons; a
+  with `StretchDIBits` and answering `HTCAPTION` (move, snap) except over its buttons and strip; a
   resizable plugin keeps the system's side and bottom borders. The plugin attaches to a child
   "host" window below the header. Tauri's loop dispatches everything (same thread).
 * **Keys in a plugin window (Windows).** Keys go to the focused window -- the plugin's child --
@@ -594,10 +646,13 @@ Synkopa's window instead. Closing Synkopa's window leaves the plugin's open.
   (`GDK_BACKEND=x11`, set at start by `plugin_loop::prefer_x11`, as Bitwig, REAPER and Ardour run):
   an X11 window cannot stay above a native Wayland window, and every click on Synkopa sent the
   plugin windows behind it. `WAVE_WAYLAND=1`, or a `GDK_BACKEND` the user set, keeps native
-  Wayland. At the same start `plugin_loop::webkit_renderer` sets `WEBKIT_DISABLE_DMABUF_RENDERER=1`
-  unless the user set it (`0` keeps DMA-BUF): with WebKitGTK's DMA-BUF renderer the Playlist's
-  scroll position reached the screen frames after its canvases during a slow zoom, so the view
-  jumped sideways or showed blank strips (#228). The header's pin keeps a window above every other application's too
+  Wayland. At startup `plugin_loop::webkit_renderer` selects shared-memory transport
+  (`WEBKIT_DMABUF_RENDERER_FORCE_SHM=1`) on WebKitGTK 2.52 and later. This keeps compositing
+  available for responsive input (#434). The main webview disables asynchronous overflow
+  scrolling so Playlist zoom updates the scroll position and canvases together (#228).
+  Older or unidentified versions use
+  `WEBKIT_DISABLE_DMABUF_RENDERER=1`. Explicit WebKit renderer settings take precedence.
+  The header's pin keeps a window above every other application's too
   (`_NET_WM_STATE_ABOVE`; `HWND_TOPMOST` on Windows). Scale: `Xft.dpi`. No X display
   (`DISPLAY` unset) makes `app_info.pluginEditors` false with the reason.
 * **The UI thread's loop.** Linux has no global event loop, so the app installs GTK's glib loop
@@ -658,6 +713,21 @@ Channel Rack's "+" and "Replace" menus list the scanned instruments (`plugin_sca
   track, or the channel's insert), scaled by the channel's gain and pan like the synth's;
   non-finite samples are dropped. It runs every block, even silent (a plugin may sound by
   itself), so its CPU cost is constant; there is no smart-disable yet.
+* **Parameters.** An automation or a learned MIDI controller addresses one with
+  `{kind:"pluginInst", chanId, paramId}` (`AutoTarget::PluginInst`; `paramId` and the
+  normalized 0..1 value as for an effect's `plugin` target, ids from `plugin_params` with the
+  channel id). `apply` refuses one the live instance does not list (`INVALID_TARGET:`). The
+  graph build resolves it to `TargetRt::PluginInstParam`; the audio thread writes it through
+  the same `write_target` seam as every target, into `Instrument::set_plugin_param` (VST3: the
+  lock-free parameter mailbox, drained into the next block's input parameter changes), so
+  envelopes land per block on the live instance and on a render's offline one alike. A
+  controller sends it only when its glide moves, and a generic-slider edit
+  (`plugin_param_manual`, by the channel id) releases the pickup, as for effects. The target
+  names the plugin in the channel by parameter id, so `putChannel` with another plugin class
+  (format + class id; a new state or a moved file keeps them) and `removeChannel` drop its
+  automations, their clips and its MIDI bindings (`ops::drop_plugin_inst_targets`, mirrored
+  in `applyOps.ts`); undo brings them back. In the UI the automation lands beside the first
+  track playing the channel (`homeTrack`).
 * **VST3 host** (`wave_vst3::instantiate_instrument`). The main output bus is asked for stereo
   (a mono output is copied to both sides), extra outputs are discarded, audio inputs
   (side-chains) read silence, event input bus 0 is activated. Notes go into a preallocated
@@ -732,7 +802,7 @@ Every effect has `mix` (0..1 dry/wet, default 1). Automation:
 kind `auto` with `ref` = automation id plays it (`offset` in beats into it).
 Targets: `{kind:"fx", fxId, param}` (catalog id, or `band:<i>:f|g|q` for EQ:
 f log 20–20k, g −30..30 dB, q log 0.1–18), `{kind:"mix", fxId}`,
-`{kind:"insertVol"|"insertPan", id}`, `{kind:"trackVol", id}`,
+`{kind:"insertVol"|"insertPan", id}`, `{kind:"insertWidth", id}` (stereo width 0..2, `v` = width / 2), `{kind:"trackVol", id}`,
 `{kind:"chanVol"|"chanPan", id}` (Channel Rack channel), `{kind:"synth", chanId, param}`
 (synth catalog id), `{kind:"keys", chanId, param:"release"|"dynamics"|"attack"|"tone"|"width"|"tune"|"noise"}` (release log
 40–3000 ms, attack 0 at the bottom then log 1–2000 ms, dynamics/noise 0–100 %, width 0–150 %, tone −100..100,
@@ -791,6 +861,7 @@ client: take them from `project.nextId` and increase locally (the engine bumps
 | `fx_chain` | `{cmd: "fx_chain_load", args: {insert, name, mode?: "replace"\|"append"}}` | `{revision, fxIds, replaced, failed: [{fxId, name, error}]}` — one undo step, fresh ids; an insert with effects needs `mode`; a VST3 that will not load keeps its slot and state |
 | `fx_chain` | `{cmd: "fx_chain_rename", args: {name, to}}` / `{cmd: "fx_chain_delete", args: {name}}` | `{name}` / `{deleted}` |
 | `make_unique` | `{clipIds}` | `{sourceId, track, insertId}` — FL's "Make unique" for audio clips (one source, one track): a copy of the source entry (same file and decoded audio, name "Name #n"), a new track right below that plays where the old track does (the master unless the user routed it; no insert is claimed), the clips move there. One undo step |
+| `clip_sample` | `{clipId}` | `{sourceId, sampler, root, name, color, rendered}` — what a sampler channel playing exactly what the audio clip plays needs (`engine/clip_sampler.rs`): a plain or turntable-stretched clip keeps its source, as the sampler's region (mirrored when reversed), `norm`, pitch (`12·log2(rate)`) and fades; a pitch-keeping stretch, warp, transposition, pitch edits or fades past the sampler's 5 s render the clip's part (fades included) into a new media file (stretch rendered outside the lock; refused if the project was replaced meanwhile). The new source is folded into the next edit (`import_base`): the GUI then adds the channel through `addChannelOps` (rack group, free-insert routing) as the one undo step. The CLI's `sampler_from_clip {clipId, index?}` action does both |
 | `export_in_place` | `{clipIds, range?}` | `{sourceId, clipId, track}` or `{cancelled}` — FL's *Export in place*: the clips rendered from the start of their span (through their inserts and effects, not the master's) into a WAV with the project's media, as one audio clip on a new track right below them routed to the master; the originals are muted. Effect tails and releases are kept: the clip runs past the span until the decay stays under -90 dBFS (at most 30 s). With `range` (`[fromBeat, toBeat]`, the playlist's time selection) only that span is rendered: the selected clips overlapping it, or with none selected every clip that plays there; a clip crossing an edge is split, its inside part rendered and muted. One undo step; a silent render is an error. `export_cancel` stops it |
 | `chords_model_status` | – | `{id:"chordmini", name, bytes, installed, licenseNote, licenseUrl, path}` — the chord model (`crates/chords`: URL, size, SHA-256, licence as constants) |
 | `chords_model_install` | – | the status; downloads to `<data>/Models/chordmini.onnx` (`WAVE_CHORDS_MODEL` overrides), size and SHA-256 checked; progress as `model-progress {id:"chordmini",…}` |
@@ -820,12 +891,15 @@ client: take them from `project.nextId` and increase locally (the engine bumps
 | `take_project_open_requests` | – | `string[]`; drains project paths supplied at startup or forwarded to the running Windows instance. The `project-open-requested` event tells the UI to drain again and use its normal guarded open workflow. |
 | `recovery_write` | – | `bool`; the autosave tick for a project with no file: writes its crash-recovery copy (`<data>/WAVE/Recovery/<session>.synkopa`), or removes it once the project has a file or nothing unsaved |
 | `recovery_list` / `recovery_restore` / `recovery_discard` | – / `{id}` / `{id}` | `[{id, savedMs}]` newest first (copies of sessions that did not exit normally) / `{state, warnings}` (opened as an unsaved project) / – |
-| `export_audio` | `{useLoop, tail, sampleRate, format?, mp3Kbps?, wavBits?, dither?, wrapTail?}` | `{out, fromBeat, toBeat, tail, stats}` or `{cancelled:true}`; native save dialog; stereo WAV (32-bit float by default, or 16/24-bit PCM) or MP3; emits `export-progress` |
-| `export_stems` | `{useLoop, tail, sampleRate, includeMaster, format?, mp3Kbps?, wavBits?, dither?, wrapTail?}` | `{dir, fromBeat, toBeat, tail, format, files, skipped}` or `{cancelled:true}`; native folder dialog; one WAV or MP3 per insert with sound, optional master mix; emits `export-progress` |
+| `export_audio` | `{useLoop, tail, sampleRate, format?, mp3Kbps?, wavBits?, dither?, wrapTail?, autoTail?}` | `{out, fromBeat, toBeat, tail, autoTail, tailLimited, stats}` or `{cancelled:true}`; native save dialog; stereo WAV (32-bit float by default, or 16/24-bit PCM) or MP3; emits `export-progress` |
+| `export_stems` | `{useLoop, tail, sampleRate, includeMaster, format?, mp3Kbps?, wavBits?, dither?, wrapTail?, autoTail?}` | `{dir, fromBeat, toBeat, tail, autoTail, tailLimited, format, files, skipped}` or `{cancelled:true}`; native folder dialog; one WAV or MP3 per insert with sound, optional master mix; emits `export-progress`. `autoTail` (FL's *Leave remainder*, `RenderTail::Decay`): the render runs on until the output stays under -90 dBFS for `decay_hold_s` (4 s per Delay in the project + 0.5 s, so chained delays' first echo is waited for), at most `AUTO_TAIL_MAX_S` (30 s), and ends on its last audible frame; `render_bounce_report` returns the range's length from the render's own snapshot and whether the limit cut it. `tail` reports the seconds kept, `tailLimited` that the limit cut it. Each stem rings out on its own (the mix is no bound: muted master, soloed dry insert), staged raw on disk, then every file is padded with silence to the longest |
 | `export_cancel` | – | – (abort an in-flight `export_audio` before a file is written) |
 | `plugin_scan` | `{rescan}` | `{plugins: [{format,path,cid,name,vendor,category,unsupported?}], instruments: [...same], unavailable: {[format]: why}}` — effects: VST3 everywhere, LV2 on Linux; `instruments`: VST3 instruments for the Channel Rack; `unsupported`: why that plugin cannot run here; `unavailable.lv2`: no liblilv |
 | `plugin_add` | `{insertId, format?, path?, cid, index?}` | `{fxId, revision}` — a scanned plugin onto an insert (the UI adds with `putFx` instead) |
 | `plugin_editor` | `{fxId, open, title?, subtitle?}` | – (the plugin's own window under Synkopa's header showing `title` / `subtitle`; its gear emits `plugin-settings` `{id}`). Rejects with `NO_EDITOR: …` for a plugin without one, with the reason when none can be shown (no X11 display). Here and below `fxId` may also be a plugin channel's id |
+| `plugin_header_state` | `{fxId, state}` | – (the strip in the plugin window's header: `{led?, knobs: [{ctl: 'pan'\|'vol'\|'mix', label, pos, zero, text}], insert?: {label, auto}}`, or `null`; kept for windows opened later). Its gestures arrive as `plugin-chan` |
+| `plugin_editor_rect` | `{fxId}` | `{rect: {x,y,w,h}, view: {w,h}}` or `null` — the plugin window in the main window's logical client coordinates, and that area's logical size |
+| `plugin_editor_show` | `{fxId, visible, x?, y?}` | `bool` — hide the plugin window (it stays open) or show it again, first moved to (`x`, `y`); whether it is open |
 | `plugin_params` | `{fxId}` | `[{id,name,value,display,def}]`; LV2 adds `{symbol,real,min,max,unit,steps?,toggle,integer,log,options?:[{value,label}]}` |
 | `plugin_set_param` | `{fxId,id,value}` | – (`value` normalised 0..1) |
 | `plugin_load_anyway` | `{fxId}` | – (an effect or plugin channel the safety check refused, its `fx_errors` entry containing `UNSAFE_PLUGIN: `, loads from now on; every plugin that failed to load is tried again) |
@@ -851,7 +925,7 @@ suggestion folded into the limiter's gain; the insert must not be the master; a 
 `if_revision` refuses before the bake, and the apply's own guard skips the bake's own step),
 `sidechain` (key the target's Compressor or add one set up for ducking), `f0_model_install`
 (install, activate, remember the cause), `export_in_place` (waits for the Synkopa Keys piano; a
-cancelled bounce comes back as the error `"cancelled"`), `bake_rider`, `make_unique`,
+cancelled bounce comes back as the error `"cancelled"`), `bake_rider`, `make_unique`, `sampler_from_clip`,
 `flatten_comp`, and the reads that need a guard (`pitch_analyze`, `pitch_target`,
 `auto_vocal_plan`, `plugin_params` and its family ensure the model or live plugins through the
 host). Callers name the undo step: a Tauri command takes `label`, the session passes its
@@ -925,6 +999,11 @@ f64 patBeat         // beats into the pattern the loop preview plays; −1 = sto
 u32 underruns       // output underruns since the engine started: callbacks slower than their period + driver xruns (missing = 0)
 u32 nCol  × { u32 masker, u32 protect, f32 lo, f32 hi,         // mix assistant collisions (missing = none), worst first:
               f32 center, f32 overlap, f32 keyDb }              // Hz, Hz, Hz, 0..1, the protected insert's recent peak dBFS in lo..hi
+f64 patCount        // beats of count-in left before the pattern loop starts (a PAT-mode recording); 0 = none (missing = 0)
+u32 patRec          // 0, or 1 followed by the PAT-mode recording's notes so far (`Engine::pat_rec_frame`):
+    u32 pattern, u32 serial, u32 offset,                        // take `serial`; `done` starts at index `offset` of the take
+    u32 nDone × note, u32 nHeld × note                          // finished notes once each, held keys as long as held so far
+    // note = { u32 channel, u32 key, f32 velocity 0..1, f32 step, f32 len } — in the pattern's steps, as the take will land
 ```
 
 ## Performance budget
@@ -980,10 +1059,21 @@ keyboard or from the computer keyboard as piano (`Engine::typing_note` feeds the
 same recorder, each note on the channel it played); `recQuantize` (beats, 0 = as
 played) moves recorded note starts to the grid and keeps their lengths
 (`midi::quantize`). In **PAT mode** with Notes on and a MIDI keyboard connected
-or the computer keyboard on, Record + Play loops the current pattern
-and adds what is played to it (`Engine::begin_pat_take`; notes are counted on
-across loop passes and folded back into the loop by `midi::fold_loop`; one undo
-step when the loop stops, Record turns off or another pattern starts). Any other
+or the computer keyboard on, Record + Play plays the current pattern
+and adds what is played to it (`Engine::begin_pat_take`; one undo step when the loop
+stops, Record turns off or another pattern starts). Like FL Studio's pattern recording
+(loop recording off), the pattern does not wrap while the take runs: the audio thread
+plays on past its end (`Cmd::PatPlay { grow }`, `rt::pat_span`), notes keep the beat
+they were played on (`midi::place`), and the pattern's length is fitted to whole bars
+over them when the take lands (`Pattern::fit_len`; the undo step restores the old
+length). With a loop range set on the Piano roll's ruler the take cycles over it
+instead and overdubs: notes are counted on across passes and folded back into the
+range by `midi::fold_loop`. With the count-in on, a take that starts the loop counts
+one bar of the pattern's own meter first (`Cmd::PatPlay { count_in }`; the pattern
+stays at its start, `Shared::pat_count` is published, keys played then are dropped);
+a jump inside the playing loop or Record turned on while it plays starts at once.
+While it runs, the telemetry frame carries the take's notes (`patRec`) so the Piano
+roll draws them as they are played; nothing enters the project until it lands. Any other
 recording runs the song (the UI switches to SONG so the lit mode says so).
 Monitoring goes through the armed track, else the track being recorded on, else
 the input is heard dry on the master.
@@ -992,7 +1082,8 @@ the input is heard dry on the master.
 
 Live MIDI beyond notes: `MidiMsg::parse` decodes every channel-voice
 controller as `MidiMsg::Controller` (CC 1/64/120/123 keep their fixed
-meanings, matched first), the app emits `midi-cc` to the UI, and
+meanings, matched first), the app emits `midi-cc` to the UI only while a learn
+is armed (`midi_learn_listen`, set by the learn banner), and
 `Engine::midi_event` sends `Cmd::MidiCc { cc, val }` through the same
 lock-free ring as the other live messages (guarded by `midi_fast.live`, so
 nothing moves without a device). Bindings live in the project:
@@ -1052,7 +1143,7 @@ forgets one at every project change once that binding is gone or changed
 revive it), clears them all on a replacement, and hands them to every new
 `Rt` (`create_rt`) — only to the binding they answer for — so a rebuilt
 stream picks up where the old one did; a replacement also starts every
-binding's pickup over (`Cmd::CcReset`:
+binding's pickup over (`Cmd::CcReset`, sent before the new graph and timeline:
 no glide or pending anchor of the old project survives, even for a binding
 the new project holds unchanged). A learn op queued behind a project change
 is dropped with the project it was built for. The UI's learn flow
@@ -1061,6 +1152,26 @@ is dropped with the project it was built for. The UI's learn flow
 banner. The in-browser mock mirrors the op in
 `applyOps.ts` and the anchor's guard in `armMidiCc`, and drives learn in
 tests via `sendMidiCc`.
+
+**The controller moves the real parameter** (FL Studio's behavior): each time a
+glide moves, `apply_cc` publishes the landed normalized value per CC into
+`Shared` (one atomic word: value, the low bits of the binding's id and of the
+`CcReset` epoch, so a value of a replaced project or a removed binding is
+ignored). The housekeeping thread commits new values to the project about
+15 times a second (`Engine::commit_cc`, the inverse of the parameter laws in
+`set_project_value`) and emits state, so the knob on screen follows; a burst
+of controller moves is one undo step ("MIDI controller"), closed after
+400 ms without a move, before any other edit, undo or project replacement.
+These commits update `Core.cc_manual_values` themselves, so
+`sync_manual_values` does not mistake them for manual edits (which release
+the pickup). Save flushes first; an export renders the project, which now
+holds the value. When a binding goes away the target is sent its project
+value again after the new timeline (`resend_unbound`), so project and audio
+agree. A hosted plugin keeps its parameter itself: the audio thread sends it
+only when the glide moves (its own editor and the generic slider also write
+it), and a generic-slider edit (`plugin_set_param`) sends `CcManual` like
+any other manual edit. Audio clip gain/pan are not offered for learn (their
+knob edits every clip of the sample).
 
 ## Take lanes and comping
 
@@ -1160,12 +1271,24 @@ Projects without `comps` open unchanged (`#[serde(default)]`).
   panic in the output callback would unwind into the driver (on ALSA it ends
   cpal's thread silently). The callback runs the engine under `catch_unwind`
   (no cost unless one happens) and plays silence after a crash; the audio-io
-  thread checks every 500 ms and reopens a dead output with the same config
-  and a fresh `Rt` (input errors only drop the microphone). When reopening
-  fails it retries after 1, 2, 4 … 30 s until it works or the user changes the
-  settings. `AudioStatus.restarts` counts the reopenings, the reason is in
+  thread (`crates/audio-io/src/control.rs`) checks every 500 ms. A dead output
+  is reopened with the same config and a fresh `Rt` once the device has had
+  1 s to settle (an unplug or a default-device change arrives as a burst of
+  notifications, and every reopen rebuilds the engine graph). A reopen that
+  fails, or a stream that dies again within 10 s, backs off 2, 4 … 30 s, and
+  after 8 attempts in a row the thread gives up (finishing a take, stopping
+  monitoring) and the status says so. While given up it only looks at the
+  device list every 5 s (no open) and reopens once when the chosen output is
+  listed again; `set_input` with no device open only records the wish and
+  never opens the device by itself. A lost input (its errors are kept apart from the
+  output's) is closed and reported once in `AudioStatus.inputError`; the output
+  plays on. `AudioStatus.restarts` counts the reopenings, the reason is in
   `note`, and each change is pushed as an `audio-status` event that the UI
-  shows in its status line. A callback that *blocks* is not reopened, because
+  shows in its status line. `AudioIo::status` reads a snapshot the thread
+  publishes, so status reads never wait behind a slow device open, and the app
+  never holds its settings lock while a device opens. Changing only the input
+  device or channel (non-ASIO) swaps the input without reopening the output or
+  rebuilding the engine. A callback that *blocks* is not reopened, because
   dropping a stream whose callback is stuck can hang the thread that drops it.
   On Windows, the audio thread also checks the Focusrite USB Plug and Play device
   before ASIO opens and while that interface is active. If it disappears, Synkopa
@@ -1453,8 +1576,9 @@ The app updates itself from GitHub Releases (public repository: no token). See
 [releasing.md](releasing.md) for how a release is made and signed.
 
 * `app/src/updater.rs` wraps `tauri-plugin-updater`: `update_check` (finds a newer
-  `latest.json`), `update_download` (progress on the `update-progress` event, signature
-  verified, nothing restarts) and `update_install` (detaches plugin editors, stops audio, runs
+  `latest.json`), `update_download` (its own ureq download, resumed with HTTP ranges after
+  a dropped connection and kept for "Try again"; progress on the `update-progress` event,
+  signature verified with `Update::verify`, nothing restarts) and `update_install` (detaches plugin editors, stops audio, runs
   the installer, restarts; on failure audio comes back and the old version keeps running).
   `app_info` (also `pluginEditors`: plugin windows can be shown in this session, and `pluginEditorsWhy` when not), `update_set_auto` and `update_mark_seen` read and write `settings.json`
   (`seenVersion`, `noAutoUpdate`). Views reach them only through `backend.ts`

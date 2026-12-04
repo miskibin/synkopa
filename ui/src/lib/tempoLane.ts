@@ -8,6 +8,16 @@ import { MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, TOTAL_BEATS, type Tempo
 
 /** Strip height (px), like MARKER_H for the marker strip above it. */
 export const TEMPO_H = 20;
+
+/**
+ * Whether the Playlist shows the lane: the user's choice (Settings → Look, View → Tempo lane,
+ * the ruler's menu; off by default — a constant-tempo song does not need the row), and always
+ * while the song HAS a tempo map — a hidden map would change the speed with no visible cause
+ * (FL shows tempo automation as a clip on the Playlist, so it is never out of sight either).
+ */
+export function tempoLaneShown(pref: boolean, points: readonly TempoPoint[] | undefined): boolean {
+  return pref || (points?.length ?? 0) > 0;
+}
 /** Pointer radius (px) that picks a point. */
 export const TEMPO_POINT_R = 9;
 /** The value axis never shows less than this many BPM, so a flat map still has room to drag. */
@@ -56,6 +66,50 @@ export function compiledTempo(points: readonly TempoPoint[] | undefined): TempoP
     bpm: Math.min(Math.max(p.bpm, MIN_TEMPO_BPM), MAX_TEMPO_BPM),
     ramp: p.ramp ?? false,
   })).sort((a, b) => a.beat - b.beat).slice(0, MAX_TEMPO_POINTS);
+}
+
+/** Project beats and elapsed seconds, using the same linear BPM ramps as the engine. */
+export function tempoClock(points: readonly TempoPoint[] | undefined, bpm: number) {
+  const pts = compiledTempo(points);
+  if (pts[0]?.beat !== 0) pts.unshift({ beat: 0, bpm, ramp: false });
+  const segments = pts.map((p, i) => {
+    const next = pts[i + 1], span = (next?.beat ?? p.beat) - p.beat;
+    const change = (next?.bpm ?? p.bpm) - p.bpm;
+    const slope = p.ramp && span > 0 && Math.abs(change) >= 1e-9 ? change / span : 0;
+    return { ...p, slope, seconds: 0 };
+  });
+  const elapsed = (s: (typeof segments)[number], beats: number) =>
+    s.slope === 0 ? 60 * beats / s.bpm : 60 * Math.log1p(s.slope * beats / s.bpm) / s.slope;
+  for (let i = 1; i < segments.length; i++) {
+    const prev = segments[i - 1], cur = segments[i];
+    cur.seconds = prev.seconds + elapsed(prev, cur.beat - prev.beat);
+  }
+  const at = (key: 'beat' | 'seconds', value: number) => {
+    let lo = 0, hi = segments.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (segments[mid][key] <= value) lo = mid + 1;
+      else hi = mid;
+    }
+    return segments[Math.max(0, lo - 1)];
+  };
+  const secondsPerBeat = (beat: number) => {
+    const s = at('beat', Math.max(0, beat));
+    return 60 / (s.bpm + s.slope * (Math.max(0, beat) - s.beat));
+  };
+  return {
+    secondsPerBeat,
+    secondsAt(beat: number): number {
+      if (beat < 0) return beat * secondsPerBeat(0);
+      const s = at('beat', beat);
+      return s.seconds + elapsed(s, beat - s.beat);
+    },
+    beatAt(seconds: number): number {
+      if (seconds < 0) return seconds / secondsPerBeat(0);
+      const s = at('seconds', seconds), rem = seconds - s.seconds;
+      return s.beat + (s.slope === 0 ? rem * s.bpm / 60 : s.bpm * Math.expm1(s.slope * rem / 60) / s.slope);
+    },
+  };
 }
 
 // The toolbar's readout asks for the playhead BPM every frame. Compiling per frame would sort

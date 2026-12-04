@@ -66,11 +66,12 @@ mod x11;
 
 mod service;
 
-pub use keys::{keys_to_plugin, set_keys_to_plugin, set_typing_keyboard, KeyEvent, Mods};
+pub use keys::{keys_to_plugin, set_keys_to_plugin, set_scale_layout, set_typing_keyboard, KeyEvent, Mods};
 
+pub use header::{Ctl, InsertView, KnobView, Strip};
 pub use service::{
-    Label, Service, Window, WindowError, WindowEvent, WindowId, WindowOptions, WindowSize, MAX_WINDOW_SIZE, MIN_WINDOW_SIZE,
-    PUMP_INTERVAL_MS,
+    Button, ChanEvent, ChanHandler, Label, Phase, Service, Window, WindowError, WindowEvent, WindowId, WindowOptions, WindowSize,
+    MAX_WINDOW_SIZE, MIN_WINDOW_SIZE, PUMP_INTERVAL_MS,
 };
 
 /// Whether this build has a native window backend. `false` means every

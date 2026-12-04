@@ -1,0 +1,129 @@
+name: Windows build signed by SignPath
+description: >
+  Builds the Windows app, has SignPath sign it, builds the NSIS installer around the signed app,
+  has the installer signed and checks both signatures (docs/code-signing.md). With an updater key
+  it also signs the installer for the in-app updater; that must come last, because the
+  Authenticode signature changes the installer's bytes. Leaves the installer in publish/.
+
+inputs:
+  version:
+    description: The app version (app/tauri.conf.json), as the artifact configurations require it.
+    required: true
+  features:
+    description: Cargo features of the Windows build.
+    default: asio
+  signing-policy:
+    description: release-signing (the Foundation certificate) or test-signing (SignPath's test certificate).
+    required: true
+  api-token:
+    description: SignPath API token of the CI user.
+    required: true
+  trusted:
+    description: >
+      "true" requires signatures Windows trusts (release certificate); "false" only requires a
+      signature whose hash matches (the test certificate is not trusted by Windows).
+    default: "true"
+  updater-key:
+    description: The minisign key of the in-app updater; empty skips the updater signature.
+    default: ""
+  updater-key-password:
+    default: ""
+
+outputs:
+  installer:
+    description: Path of the signed installer.
+    value: ${{ steps.result.outputs.installer }}
+
+runs:
+  using: composite
+  steps:
+    # bash, not pwsh: PowerShell 7 hands its PSModulePath to the Windows PowerShell that
+    # asio-sys's build script runs to unpack the ASIO SDK, which then fails to load Expand-Archive
+    - name: Build the app
+      shell: bash
+      working-directory: app
+      run: npx --yes @tauri-apps/cli@2 build --ci --no-bundle --config tauri.release.conf.json --features "${{ inputs.features }}"
+    - name: Upload the app for signing
+      id: unsigned-app
+      uses: actions/upload-artifact@v4
+      with:
+        name: unsigned-app
+        path: target/release/wave-app.exe
+        if-no-files-found: error
+        retention-days: 7
+    - name: Sign the app (approve it in SignPath)
+      uses: signpath/github-action-submit-signing-request@v3
+      with:
+        api-token: ${{ inputs.api-token }}
+        organization-id: af153599-0aa3-460e-8fbf-e4a3d8c52ec2
+        project-slug: synkopa
+        signing-policy-slug: ${{ inputs.signing-policy }}
+        artifact-configuration-slug: app
+        github-artifact-id: ${{ steps.unsigned-app.outputs.artifact-id }}
+        wait-for-completion: true
+        # time for an approver to click Approve; both waits and the build must fit in the 6 h job limit
+        wait-for-completion-timeout-in-seconds: 7200
+        output-artifact-directory: signed-app
+        parameters: |
+          version: ${{ toJSON(inputs.version) }}
+    - name: Build the installer around the signed app
+      shell: pwsh
+      env:
+        TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.updater-key }}
+        TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.updater-key-password }}
+      run: |
+        Copy-Item signed-app/wave-app.exe target/release/wave-app.exe -Force
+        # --no-binary-patching: the bundler would otherwise write the bundle type into the exe
+        # before packing it, breaking the SignPath signature of the app people install (the
+        # updater then reads the plain windows-x86_64 entry, which latest.json carries too)
+        $config = if ("${{ inputs.updater-key }}") { "tauri.release.conf.json" } else { "{}" }
+        Push-Location app
+        npx --yes @tauri-apps/cli@2 bundle --ci --no-binary-patching --bundles nsis --config $config --features "${{ inputs.features }}"
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        Pop-Location
+        $setup = "target/release/bundle/nsis/Synkopa_${{ inputs.version }}_x64-setup.exe"
+        if (-not (Test-Path $setup)) { Write-Error "$setup was not built"; exit 1 }
+    - name: Upload the installer for signing
+      id: unsigned-installer
+      uses: actions/upload-artifact@v4
+      with:
+        name: unsigned-installer
+        path: target/release/bundle/nsis/Synkopa_${{ inputs.version }}_x64-setup.exe
+        if-no-files-found: error
+        retention-days: 7
+    - name: Sign the installer (approve it in SignPath)
+      uses: signpath/github-action-submit-signing-request@v3
+      with:
+        api-token: ${{ inputs.api-token }}
+        organization-id: af153599-0aa3-460e-8fbf-e4a3d8c52ec2
+        project-slug: synkopa
+        signing-policy-slug: ${{ inputs.signing-policy }}
+        artifact-configuration-slug: installer
+        github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+        wait-for-completion: true
+        wait-for-completion-timeout-in-seconds: 7200
+        output-artifact-directory: signed-installer
+        parameters: |
+          version: ${{ toJSON(inputs.version) }}
+    - name: Check the signatures and sign for the updater
+      id: result
+      shell: pwsh
+      env:
+        TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.updater-key }}
+        TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.updater-key-password }}
+      run: |
+        $name = "Synkopa_${{ inputs.version }}_x64-setup.exe"
+        New-Item -ItemType Directory -Force publish | Out-Null
+        Copy-Item "signed-installer/$name" "publish/$name" -Force
+        Copy-Item target/release/wave-app.exe publish/Synkopa.exe -Force
+        foreach ($f in @("publish/$name", "publish/Synkopa.exe")) {
+          $sig = Get-AuthenticodeSignature $f
+          Write-Host "$f : $($sig.Status) ($($sig.StatusMessage)), signer $($sig.SignerCertificate.Subject)"
+          $ok = if ("${{ inputs.trusted }}" -eq "true") { $sig.Status -eq 'Valid' } else { $sig.SignerCertificate -and $sig.Status -notin @('NotSigned', 'HashMismatch') }
+          if (-not $ok) { Write-Error "$f is not signed as required"; exit 1 }
+        }
+        if ($env:TAURI_SIGNING_PRIVATE_KEY) {
+          npx --yes @tauri-apps/cli@2 signer sign -k "$env:TAURI_SIGNING_PRIVATE_KEY" -p "$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "publish/$name"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        }
+        "installer=publish/$name" >> $env:GITHUB_OUTPUT

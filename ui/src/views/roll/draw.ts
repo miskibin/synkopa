@@ -9,8 +9,9 @@ import { noteShape, velProp, unitOf, grewSay, type Mods, type Pt, type RollCtx, 
 
 /** Drags notes `idx` (the last one leads). `clone`: Shift+drag — once the pointer really
  * moves, copies of the notes are made and moved instead (originals stay), one undo step;
- * released without moving, `clone` (the click) runs instead. */
-export function moveDrag(ctx: RollCtx, e: RollPtr, idx0: number[], mode: 'move' | 'resize', g?: RollGesture, clone?: () => void) {
+ * released without moving, `clone` (the click) runs instead. `drawn`: the copies are the
+ * drawing tool's pick (no stretch handle), like the pencil's own note. */
+export function moveDrag(ctx: RollCtx, e: RollPtr, idx0: number[], mode: 'move' | 'resize', g?: RollGesture, clone?: () => void, drawn = false) {
   let idx = idx0;
   let orig = ctx.notes().slice();
   const p0 = e.p, lead = orig[idx[idx.length - 1]] ?? orig[idx[0]];
@@ -29,7 +30,7 @@ export function moveDrag(ctx: RollCtx, e: RollPtr, idx0: number[], mode: 'move' 
       orig = r.notes; idx = r.idx;
       gest = ctx.gest(t('b.pe.gestClone'));
       gest.update([ctx.notesOp(orig)]);
-      ctx.setSel(new Set(idx)); // after the copies exist: the selection drops indices that do not
+      ctx.setSel(new Set(idx), drawn); // after the copies exist: the selection drops indices that do not
       ctx.say(t('b.pe.cloning', { x: notesText(idx.length) }));
     }
     if (!moved) ctx.setDragCursor(mode === 'move' ? 'grabbing' : 'ew-resize');
@@ -68,9 +69,9 @@ export function moveDrag(ctx: RollCtx, e: RollPtr, idx0: number[], mode: 'move' 
 export function paintDrag(ctx: RollCtx, e: RollPtr, g: RollGesture, startNotes: Note[]) {
   let notes = startNotes;
   const p0 = e.p;
-  let lastCell = Math.floor(p0.step / (unitOf(ctx, e) || 1)), moved = false;
+  let lastCell = Math.round(p0.step / (unitOf(ctx, e) || 1)), moved = false;
   const run = (m: RollMove) => {
-    const q = m.p, u = unitOf(ctx, m) || 1, cell = Math.floor(q.step / u);
+    const q = m.p, u = unitOf(ctx, m) || 1, cell = Math.round(q.step / u);
     if (Math.hypot(q.x - p0.x, q.y - p0.y) >= 3) moved = true;
     const shape = noteShape(ctx);
     if (cell === lastCell || q.step < 0 || q.step + shape.len > MAX_STEP) return;
@@ -99,14 +100,19 @@ const noteToolDown = (ctx: RollCtx, e: RollPtr, i: number, paint: boolean, lenDr
     ctx.setLastLen(n.len, !!n.trig);
     ctx.setLastVel(n.v ?? 1);
     const idx = dragIdx(ctx, i, false);
-    if (!ctx.sel().has(i)) ctx.setSel(new Set([i]));
+    if (!ctx.sel().has(i)) ctx.setSel(new Set([i]), true);
     if (ctx.edgeHit(i, e.p.x)) return moveDrag(ctx, e, idx, 'resize');
     ctx.hold(keyOf(n, ctx.ch()), n.v ?? 1);
     return moveDrag(ctx, e, idx, 'move');
   }
-  // a new note: grid start, the row's key. The length is the last touched one's — or one grid
-  // step for the Shift-draw, where the drag sets it (FL); slide mode still draws slide notes.
-  const s = snapStep(e.p.step, unitOf(ctx, e), true);
+  // a new note: the grid line nearest the pointer (past a cell's middle, the next one), the
+  // row's key. The length is the last touched one's — or one grid step for the Shift-draw,
+  // where the drag sets it (FL); slide mode still draws slide notes.
+  const s = snapStep(e.p.step, unitOf(ctx, e));
+  // rounding up can land the start just right of the pointer, on a note already there: a
+  // second click grabs that note instead of stacking a duplicate on it
+  const same = ctx.notes().findIndex(n => n.ch === ctx.ch().id && keyOf(n, ctx.ch()) === e.p.key && Math.abs(n.step - s) < 1e-6);
+  if (same >= 0 && !lenDraw) return noteToolDown(ctx, e, same, paint);
   const u = ctx.snap() || 1;
   const shape = lenDraw
     ? (ctx.slideMode() ? { len: u, trig: false, slide: true as const } : { len: u, trig: false })
@@ -118,7 +124,7 @@ const noteToolDown = (ctx: RollCtx, e: RollPtr, i: number, paint: boolean, lenDr
   const g = ctx.gest(paint ? t('b.pe.gestPaint') : t('b.pe.gestNew'));
   g.update([ctx.notesOp(notes)]);
   grewSay(ctx, lenBefore);
-  ctx.setSel(new Set([notes.length - 1]));
+  ctx.setSel(new Set([notes.length - 1]), true);
   // heard at the velocity it is written with, for as long as the button is held
   if (paint) ctx.audition(e.p.key, ctx.lastVel()); else ctx.hold(e.p.key, ctx.lastVel());
   if (lenDraw) return lenFollowDrag(ctx, e, g, notes.length - 1, notes);

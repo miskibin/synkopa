@@ -1,10 +1,11 @@
+import { editMark } from '../ui/editMotion';
 // The Piano roll (F7), as in FL Studio: a floating window, or a panel docked under the Playlist, that edits the selected channel's
 // notes in the current pattern — every channel, drums included (built-in drums and samplers
 // follow the key). The pattern's other channels show as ghost notes; double right-click one to
 // switch to its channel. Drawing past the end makes the pattern longer (its length follows the
 // notes). Every edit is an op and one undo step.
 import { createMemo, For, Show, untrack } from 'solid-js';
-import { createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
+import { batch, createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
 import { be } from '../api/backend';
 import type { Id, Note } from '../api/types';
 import { prefs } from '../state/prefs';
@@ -15,7 +16,7 @@ import { FitViewButton } from '../ui/FitViewButton';
 import { drawRuler, rulerCursor, rulerDown, RULER_H, type RulerHost } from '../ui/timeRuler';
 import { clipOfPattern, patBeatAt, songBeatIn } from '../lib/patLoop';
 import { rgba, T, themeVersion } from '../ui/theme';
-import { curBeat } from '../state/telemetry';
+import { curBeat, patRecState, patRecSteps } from '../state/telemetry';
 import { clamp, panText } from '../lib/format';
 import { autoRollSnap, barOf, duplicateRight, barLenMap, keyOf, noteAt, noteWidth, notesText, ROLL_SNAPS, ROLL_SNAPS_TRIPLET, rollSnapName, scaleMask, stepsOf, transpose, velOf } from '../lib/pattern';
 import { compiledSig } from '../lib/signatures';
@@ -23,7 +24,7 @@ import { noteName } from '../lib/pitch';
 
 /** The project key/scale as a setKey op (the roll header's key selectors commit it). */
 import {
-  applyProps, fitRange, fmtLen, fmtStart, followPage, invertSelection, legato, MAX_STEP, nudgeNotes, nudgeVelocity, panLine, pasteStart, velocityLine,
+  applyProps, fineLine, fineOf, fineText, fitRange, fmtLen, fmtStart, followPage, invertSelection, laneStemAt, legato, MAX_STEP, notesSpan, nudgeNotes, nudgeVelocity, panLine, pasteStart, stretchNotes, velocityLine,
   parseKey, parseLen, parseStart, quantizeStarts, readProps, wheelNotches,
 } from '../lib/rollEdit';
 import { commit, Gesture, wheelEdit } from '../state/edit';
@@ -37,14 +38,15 @@ import { Knob } from '../ui/Knob';
 import { LANE_ICONS, LaneSwitch } from '../ui/LaneSwitch';
 import { selectionSpan, vocalsUnder } from '../lib/melody';
 import { fmtPos } from '../lib/format';
-import { openPitchEditor, seekSong, switchMode } from '../state/actions';
+import { midiExport, midiImport, openPitchEditor, seekSong, switchMode } from '../state/actions';
+import { APP_GLYPH as G } from '../ui/menuIcons';
 import { dblCheck, dragCursor, edgeScroller, panDrag, track, trackFrame } from '../ui/drag';
 import { WindowBoundary } from '../ui/PanelBoundary';
 import { typingHeld } from '../state/typingKeys';
 import { noteClip, setNoteClip } from '../state/noteClipboard';
 import { addFrameTask, fitCanvas, fonts, Layer } from '../ui/frameLoop';
 import { Icon } from '../ui/icons';
-import { drawRollLane, drawRoll, rollX, rollY, type RollGeo } from './patternDraw';
+import { drawRecNotes, drawRollLane, drawRoll, rollX, rollY, type RollGeo, type RollLaneMode } from './patternDraw';
 import { noteEndNear, onNoteEdge } from './roll/edge';
 import { patGeom, PatternChip, useDataVersion, useSize } from './patternShared';
 import { KeyBadge } from './KeyBadge';
@@ -58,7 +60,15 @@ import { buildTransformOp, TOOL_META, type ToolId } from './roll/noteTools';
 import type { TransformVerb } from '../api/types';
 import { STAMP_INVS, STAMP_TYPES } from './roll/stamp';
 
-const LANE_H = 92;
+/** The lane's height (px): the one it opens with (right-click its top edge to get back to it) and the smallest it gets. */
+const LANE_H = 92, LANE_MIN = 84;
+/** Dragging the lane taller leaves the note grid at least this much height. */
+const GRID_MIN = 140;
+/** A lane press takes the nearest stem within LANE_REACH px and holds it until the pointer has moved LANE_HOLD px sideways; then it draws freehand, taking the stems it passes (within LANE_GRAB px at its ends). */
+const LANE_REACH = 24, LANE_GRAB = 6, LANE_HOLD = 10;
+/** The stretch handle: FL's double arrow, this many px right of the selection's end. */
+const STRETCH_GAP = 30;
+const STRETCH_ICON = 'M8 7l-5 5 5 5 M16 7l5 5-5 5 M3 12h18';
 /** Below this much room for the grid and the velocity lane together, the lane hides so the notes keep the space (Alt+wheel still sets velocity). */
 const LANE_SHOW_AT = 300;
 /** Steps past the pattern's end the roll lets you scroll to and draw in (the pattern grows). */
@@ -106,7 +116,8 @@ const [stampType, setStampType] = createSignal('min');
 const [stampInv, setStampInv] = createSignal(0);
 const [rollSnap, setRollSnap] = createSignal(1);
 
-/** Key and scale to highlight: the song's key (state/songKey.ts; C in the project scale when none is known). */
+/** The song's key (state/songKey.ts; C in the project scale when none is known): the stamp tool's
+ *  key. The grid highlights it only when it is known (`shownKey`). */
 function projectKey(): { root: number; scale: number } {
   const k = songKey();
   return { root: k.root, scale: k.scale };
@@ -124,17 +135,33 @@ function Roll(props: { z: number; docked?: boolean }) {
   const laneSize = useSize(() => laneWrap);
   // grid + lane together stay the same height whether the lane shows or not, so this does not flip back and forth
   const [laneOn, setLaneOn] = createSignal(true);
-  /** What the lane under the grid edits (FL's event editor target): the notes' velocity or their own pan. */
-  const [laneMode, setLaneMode] = createSignal<'vel' | 'pan'>('vel');
-  effect(() => { const h = size().h; if (h > 0) setLaneOn(h + (untrack(laneOn) ? LANE_H : 0) >= LANE_SHOW_AT); });
+  /** What the lane under the grid edits (FL's event editor target): the notes' velocity, their own pan or their fine pitch. */
+  const [laneMode, setLaneMode] = createSignal<RollLaneMode>('vel');
+  /** Height the grid and the lane share. */
+  const laneRoom = () => size().h + (laneOn() ? laneSize().h : 0);
+  effect(() => { const h = size().h; if (h > 0) setLaneOn(h + (untrack(laneOn) ? untrack(laneSize).h : 0) >= LANE_SHOW_AT); });
+  /** The lane's height: what the user dragged it to, as far as the window leaves room for the notes. */
+  const laneH = createMemo(() => { const room = laneRoom(); return clamp(U.rollLaneH, LANE_MIN, Math.max(LANE_MIN, (room > 0 ? room : Infinity) - GRID_MIN)); });
+  /** Drag the lane's top edge: taller or shorter (FL's splitter); right-click = the default height. */
+  const laneResize = (e: PointerEvent) => {
+    e.preventDefault();
+    if (e.button === 2) { setU('rollLaneH', LANE_H); return; }
+    if (e.button !== 0) return;
+    const y0 = e.clientY, h0 = laneH(), max = Math.max(LANE_MIN, laneRoom() - GRID_MIN);
+    track(ev => setU('rollLaneH', clamp(Math.round(h0 - (ev.clientY - y0)), LANE_MIN, max)), null, 'row-resize');
+  };
   const data = useDataVersion(patternDataVersion);
   const layer = new Layer();
-  const [sel, setSel] = createSignal<Set<number>>(new Set(), { equals: (before, after) => {
+  const [sel, setSelRaw] = createSignal<Set<number>>(new Set(), { equals: (before, after) => {
     if (before.size !== after.size) return false;
     const next = after.values();
     for (const i of before) if (i !== next.next().value) return false;
     return true;
   } });
+  // the draw tool's own selection (the note just drawn or grabbed with the pencil) is not a selection the user
+  // made, so FL's stretch handle stays hidden for it
+  const [drawnSel, setDrawnSel] = createSignal(false);
+  const setSel = (s: Set<number>, drawn = false) => batch(() => { setDrawnSel(drawn && s.size > 0); setSelRaw(s); });
   const [hoverKey, setHoverKey] = createSignal<number | null>(null);
   const [marq, setMarq] = createSignal<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   /** The chord name under the pointer (status bar): every note of the channel at the hovered note's step. */
@@ -171,6 +198,9 @@ function Roll(props: { z: number; docked?: boolean }) {
   const scaleIdx = () => pk().scale;
   const chansMap = createMemo(() => { patternDataVersion(); return new Map(rawOf(channels()).map(c => [c.id, c])); });
   const mask = () => scaleMask(scaleIdx());
+  /** The key the grid shows (root -1: none): only one that is known — set, or detected by a Pitch
+   *  Correct — and only while Settings → Look → Highlight the key is on. */
+  const shownKey = () => prefs().rollKeyHl && songKey().from !== 'none' ? { root: root(), mask: mask() } : { root: -1, mask: 0xfff };
   /** A tool field's name without its "(0..1)" range note: the slider shows the range. */
   const shortLabel = (l: string) => l.replace(/\s*\(.*\)\s*$/, '');
   const numText = (v: number, step: number) => v.toFixed(step >= 1 ? 0 : step >= 0.1 ? 1 : 2);
@@ -198,7 +228,13 @@ function Roll(props: { z: number; docked?: boolean }) {
     return { pps: basePps() * view().zoom, sx: view().sx, sy: view().sy, rowH: Math.max(view().rowH, rowMin()), kw: KW, steps };
   };
   /** Steps the view scrolls over: the pattern plus room to draw on (the pattern grows to fit). */
-  const hTotal = () => Math.min(MAX_STEP, stepsOf(pt()) + ROOM);
+  // a recording that extends this pattern reaches past its end before the take lands: the view
+  // scrolls (and follows the playhead) that far
+  // (the signal read first, always: the extent must follow a take that starts after this runs)
+  const hTotal = () => {
+    const rec = patRecSteps();
+    return Math.min(MAX_STEP, Math.max(stepsOf(pt()), patRecState.pattern === pt().id ? rec : 0) + ROOM);
+  };
   const maxSxAt = (pps: number) => Math.max(0, hTotal() * pps - gridW());
   const maxSx = () => maxSxAt(geo().pps);
   /** Zoom-out limit: half the fitted width, or further when that is needed to see all the steps the view scrolls over (pattern + room). */
@@ -257,8 +293,14 @@ function Roll(props: { z: number; docked?: boolean }) {
     const g = cv.getContext('2d')!, dpr = window.devicePixelRatio || 1;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const lit = typingHeld();
-    drawRoll(g, w, h, geo(), layer, { pt: rawOf(pt()), ch: rawOf(ch()), chans: chansMap(), sel: sel(), root: root(), mask: mask(), grid: snapNow(), hoverKey: hoverKey(), lit, marquee: marq(), zoomBox: zbox(), stampGhost: stampGhost(), spb: Math.round(barOf(pt()) * 4) });
+    drawRoll(g, w, h, geo(), layer, { pt: rawOf(pt()), ch: rawOf(ch()), chans: chansMap(), sel: sel(), ...shownKey(), grid: snapNow(), hoverKey: hoverKey(), lit, marquee: marq(), zoomBox: zbox(), stampGhost: stampGhost(), spb: Math.round(barOf(pt()) * 4) });
+    // a pattern recording of this pattern: its notes as they are played, over the roll
+    const st = patRecState, rec = st.active && st.pattern === pt().id;
+    // how many it shows (the journeys read it: canvas pixels are not asserted)
+    cv.dataset.recNotes = rec ? String(st.notes.filter(Boolean).length + st.held.length) : '0';
+    if (rec) drawRecNotes(g, w, h, geo(), ch().id, chansMap(), st.notes, st.held);
   };
+  const [recV, setRecV] = createSignal(0);
   const drawVel = () => {
     const { w, h } = laneSize(); if (!w || !h) return;
     fitCanvas(laneCv, w, h);
@@ -269,18 +311,26 @@ function Roll(props: { z: number; docked?: boolean }) {
   };
   let rafMain = 0, rafVel = 0;
   effect(() => {
-    data(); sel(); hoverKey(); marq(); zbox(); root(); mask(); rollSnap(); void fonts.epoch; size(); view(); typingHeld(); ch(); pt().len; barOf(pt()); stampGhost();
+    data(); sel(); hoverKey(); marq(); zbox(); shownKey(); rollSnap(); themeVersion(); void fonts.epoch; size(); view(); typingHeld(); ch(); pt().len; barOf(pt()); stampGhost(); recV();
     if (U.mixView) return; // repainted on the way back from the Mix view
     if (!rafMain) rafMain = requestAnimationFrame(() => { rafMain = 0; untrack(drawMain); });
   });
   // the ghost belongs to the stamp tool: gone the moment another tool is picked
   effect(() => { if (rollTool() !== 'stamp') setStampGhost(null); });
   effect(() => {
-    data(); sel(); lane(); laneSize(); view(); size(); ch(); pt().len;
+    data(); sel(); lane(); laneSize(); view(); size(); ch(); pt().len; themeVersion();
     if (U.mixView) return;
     if (!rafVel) rafVel = requestAnimationFrame(() => { rafVel = 0; untrack(drawVel); });
   });
   onCleanup(() => { cancelAnimationFrame(rafMain); cancelAnimationFrame(rafVel); });
+  // a pattern recording's notes are drawn over the roll as they are played: the frame task asks
+  // for a repaint only when the take changed (while a key is held, it does every frame)
+  let recSeen = -1;
+  onMount(() => onCleanup(addFrameTask(() => {
+    if (!U.rollWin || U.mixView) return;
+    const st = patRecState, v = st.active && st.pattern === pt().id ? st.version : -1;
+    if (v !== recSeen) { recSeen = v; setRecV(x => x + 1); }
+  })));
   onMount(() => onCleanup(addFrameTask(() => {
     const p = curPat(); if (!p || !phead || !U.rollWin || U.mixView) return;
     const b = patPlayhead(p);
@@ -483,6 +533,11 @@ function Roll(props: { z: number; docked?: boolean }) {
       else be().typingNote({ ch: ch().id, key, on: false }).catch(() => {});
     },
     say,
+    stampAccent(step, pitches) {
+      const g = geo(), x = KW + step * g.pps - g.sx;
+      if (x < KW) return;
+      for (const key of pitches) editMark(wrap, x, (127 - key) * g.rowH - g.sy + 1, 2, Math.max(1, g.rowH - 2));
+    },
     setMarq, setZoomBox: setZbox, setStampGhost, stampGhost: () => stampGhost(), setHoverChord, setHoverKey,
     propsOpen: () => !!propsFor(), closeProps: () => setPropsFor(null), openProps: idx => setPropsFor(idx),
     stamp: () => ({ type: stampType(), inv: stampInv() }),
@@ -560,38 +615,84 @@ function Roll(props: { z: number; docked?: boolean }) {
     const on = !slideMode(); setSlideMode(on);
     say(t(on ? 'b.pr.slideOn' : 'b.pr.slideOff'));
   };
-  const lane = () => (panPlays() ? laneMode() : 'vel');
+  // fine pitch plays on every built-in instrument; a VST3 plugin is sent it as the note's tuning and may or may not follow
+  const lane = (): RollLaneMode => { const m = laneMode(); return m === 'pan' && !panPlays() ? 'vel' : m; };
+  const laneValue = (mode: RollLaneMode, v: number, fineUnit = 10) => (mode === 'pan' ? panText(Math.abs(v * 2 - 1) < 0.05 ? 0 : v * 2 - 1)
+    : mode === 'fine' ? fineText(Math.abs(v - 0.5) < 0.015 ? 0 : Math.round((v * 2 - 1) * 1200 / fineUnit) * fineUnit) : Math.round(v * 100) + '%');
   const laneDown = (e: PointerEvent) => {
     if (pan(e, false)) { dragging = true; return; } // middle-drag: scroll time, as on the grid
     if (e.button !== 0 && e.button !== 2) return;
     e.preventDefault();
     const r = laneCv.getBoundingClientRect();
     const at = (ev: PointerEvent) => { const G = geo(); return { step: (ev.clientX - r.left - KW + G.sx) / G.pps, v: clamp(1 - (ev.clientY - r.top - 6) / (r.height - 9), 0, 1) }; };
-    const isPan = lane() === 'pan';
-    const g = new Gesture(isPan ? 'Pan' : 'Velocity');
+    const mode = lane(), name = mode === 'pan' ? 'pan' : mode === 'fine' ? t('b.pr.laneFineName') : 'velocity';
+    const g = new Gesture(mode === 'pan' ? 'Pan' : mode === 'fine' ? t('b.pr.laneFineGest') : 'Velocity');
     // FL: the left button draws freehand (every note the stroke passes, also on a fast drag), the right
     // one a straight ramp from where it went down. With a selection, only the selected notes.
-    const ramp = e.button === 2, orig = notesRaw(), p0 = at(e);
+    const ramp = e.button === 2, orig = notesRaw(), p0 = at(e), x0 = e.clientX;
+    // A press on a stem holds that one note: dragging up and down changes it alone, however close
+    // its neighbours are (a strummed chord's stems sit a few px apart). Moving sideways lets go and draws.
+    let held = ramp ? NaN : laneStemAt(orig, ch().id, sel(), p0.step, LANE_REACH / geo().pps);
     let notes = orig, prev = p0;
     const apply = (ev: PointerEvent) => {
-      const q = at(ev), tol = Math.max(0.5, 5 / geo().pps);
-      notes = (isPan ? panLine : velocityLine)(ramp ? orig : notes, ch().id, sel(), ramp ? p0 : prev, q, tol);
+      const q = at(ev), tol = LANE_GRAB / geo().pps, unit = ev.ctrlKey || ev.metaKey ? 1 : 10;
+      if (!Number.isNaN(held) && Math.abs(ev.clientX - x0) > LANE_HOLD) { prev = { step: held, v: prev.v }; held = NaN; }
+      const [a, b, tl] = Number.isNaN(held) ? [ramp ? p0 : prev, q, tol] : [{ step: held, v: q.v }, { step: held, v: q.v }, 0];
+      const from = ramp ? orig : notes, id = ch().id;
+      notes = mode === 'pan' ? panLine(from, id, sel(), a, b, tl) : mode === 'fine' ? fineLine(from, id, sel(), a, b, tl, unit) : velocityLine(from, id, sel(), a, b, tl);
       prev = q;
       g.update([putNotes(pt(), notes)]);
-      if (isPan) say(ch().name + ' · pan ' + (ramp ? panText(p0.v * 2 - 1) + ' → ' : '') + panText(Math.abs(q.v * 2 - 1) < 0.05 ? 0 : q.v * 2 - 1));
-      else say(ch().name + ' · velocity ' + (ramp ? Math.round(p0.v * 100) + '% → ' : '') + Math.round(q.v * 100) + '%');
+      say(ch().name + ' · ' + name + ' ' + (ramp ? laneValue(mode, p0.v, unit) + ' → ' : '') + laneValue(mode, q.v, unit));
     };
     apply(e);
     track(apply, () => g.end(), ramp ? 'crosshair' : 'ns-resize');
   };
   const laneHover = (e: PointerEvent) => {
     if (e.buttons) return;
-    const r = laneCv.getBoundingClientRect(), G = geo(), step = (e.clientX - r.left - KW + G.sx) / G.pps, tol = Math.max(0.25, 5 / G.pps);
-    const at = chanNotes().filter(x => !x.n.slide && Math.abs(x.n.step - step) <= tol).sort((a, b) => keyOf(b.n, ch()) - keyOf(a.n, ch()));
-    if (!at.length) return;
-    const val = (n: Note) => (lane() === 'pan' ? panText(n.pan ?? 0) : Math.round(velOf(n) * 100) + '%');
+    const r = laneCv.getBoundingClientRect(), G = geo(), step = (e.clientX - r.left - KW + G.sx) / G.pps;
+    // what a press here would take: the nearest stem, and every note that starts with it
+    const stem = laneStemAt(notesRaw(), ch().id, sel(), step, LANE_REACH / G.pps);
+    if (Number.isNaN(stem)) return;
+    const at = chanNotes().filter(x => !x.n.slide && x.n.step === stem && (!sel().size || sel().has(x.i))).sort((a, b) => keyOf(b.n, ch()) - keyOf(a.n, ch()));
+    const mode = lane(), val = (n: Note) => (mode === 'pan' ? panText(n.pan ?? 0) : mode === 'fine' ? fineText(fineOf(n)) : Math.round(velOf(n) * 100) + '%');
     say(at.slice(0, 6).map(x => noteName(keyOf(x.n, ch())) + ' ' + val(x.n)).join(' · ') + (at.length > 6 ? ' …' : '')
       + (at.length > 1 ? ' — ' + t(sel().size ? 'b.pr.laneSelOnly' : 'b.pr.laneAll') : ''));
+  };
+  // ---- FL's stretch handle: with notes selected, a double arrow floats in the grid just right of the
+  // selection, level with its middle; dragging it scales the selected notes in time (starts and
+  // lengths) around the selection's start.
+  const stretchSpan = createMemo(() => {
+    data(); const sl = sel(), ns = notesRaw(), sp = sl.size ? notesSpan(ns, sl) : null;
+    if (!sp) return null;
+    let lo = 127, hi = 0;
+    for (const i of sl) { const n = ns[i]; if (n) { const k = keyOf(n, ch()); lo = Math.min(lo, k); hi = Math.max(hi, k); } }
+    return { ...sp, lo, hi };
+  }, { equals: (a, b) => a?.from === b?.from && a?.to === b?.to && a?.lo === b?.lo && a?.hi === b?.hi });
+  /** Where the handle's centre sits in the grid area (px), or null when the selection's end is out of view. Vertically it stays inside the view. */
+  const stretchAt = () => {
+    const sp = stretchSpan(); if (!sp || drawnSel()) return null;
+    const G = geo(), x = rollX(G, sp.to) + STRETCH_GAP;
+    if (x < KW + 8 || x > size().w - 8) return null;
+    const y = (rollY(G, sp.hi) + rollY(G, sp.lo) + G.rowH) / 2;
+    return { x, y: clamp(y, 12, Math.max(12, size().h - 12)) };
+  };
+  const stretchDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const idx = [...sel()], orig = notesRaw(), span = notesSpan(orig, idx); if (!span) return;
+    if (propsFor()) setPropsFor(null);
+    const stepAt = (ev: PointerEvent) => { const G = geo(); return (ev.clientX - rulerCv.getBoundingClientRect().left + G.sx) / G.pps; };
+    const off = stepAt(e) - span.to, g = new Gesture(t('b.pr.stretchGest'));
+    dragging = true;
+    track(ev => {
+      // the new end lands on the grid; Alt = anywhere (FL)
+      const unit = ev.altKey ? 0 : snapNow();
+      let to = stepAt(ev) - off;
+      if (unit) to = Math.max(Math.floor(span.from / unit + 1e-6) * unit + unit, Math.round(to / unit) * unit);
+      const res = stretchNotes(orig, idx, to);
+      g.update([putNotes(pt(), res.notes)]);
+      say(t('b.pr.stretchSay', { pct: Math.round(res.factor * 100), len: fmtLen((span.to - span.from) * res.factor) }));
+    }, () => { dragging = false; g.end(); }, 'ew-resize');
   };
   // ---- "Vocal reference": the melody (the selection, else the channel's notes) becomes the target of a vocal sung over it
   const vocals = createMemo(() => vocalsUnder(S.project, patId()));
@@ -904,6 +1005,16 @@ function Roll(props: { z: number; docked?: boolean }) {
           <For each={channels()}>{c => <option value={String(c.id)}>{c.name}</option>}</For>
         </select>
         <PatternChip pat={pt()} />
+        <button class="patname" title={t('b.pr.midiTip')} aria-haspopup="menu" onClick={e => {
+          const r = e.currentTarget.getBoundingClientRect(), p = pt(), c = ch();
+          openMenu(r.left, r.bottom + 4, [
+            { t: 'item', label: t('b.pr.midiImport', { name: c.name }), title: t('b.pr.midiImportTip'), glyph: G.midiImport, act: () => void midiImport({ into: { pattern: p.id, ch: c.id } }) },
+            { t: 'item', label: t('b.pr.midiExport', { name: c.name }), title: t('b.pr.midiExportTip'), glyph: G.midiExport, disabled: !chanNotes().some(x => !x.n.slide && !x.n.muted), act: () => void midiExport(p.id, c.id) },
+            { t: 'item', label: t('d.midi.mnExportPat'), glyph: G.midiExport, disabled: !rawOf(p).notes.length, act: () => void midiExport(p.id) },
+          ]);
+        }}>
+          {t('b.pr.midi')}<svg width="8" height="8" viewBox="0 0 8 8"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>
+        </button>
       </>}>
     <div class="roll">
       <div class="ptools">
@@ -999,17 +1110,22 @@ function Roll(props: { z: number; docked?: boolean }) {
           <canvas ref={cv} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', 'touch-action': 'none' }}
             onPointerDown={e => rollDown(ctx, ptrOf(e))} onPointerMove={onMove} onPointerLeave={() => { ptr = null; setStampGhost(null); setHoverChord(''); }} onWheel={wheel} onContextMenu={e => e.preventDefault()} />
           <div ref={phead} class="pphead" />
+          <Show when={stretchAt()}>{at => (
+            <div class="stretchh" style={{ left: at().x + 'px', top: at().y + 'px' }} title={t('b.pr.stretchTip')} onPointerDown={stretchDown} onContextMenu={e => e.preventDefault()}><Icon d={STRETCH_ICON} size={16} sw={2.6} /></div>
+          )}</Show>
           <Show when={propsFor()} keyed>{idx => <PropsPop idx={idx} />}</Show>
         </div>
         <ZoomScrollbar orient="v" range={vRange} limits={vLimits} onChange={setV} title={t('b.pr.vbarTip')} />
       </div>
-      <div class="lanerow" style={{ height: LANE_H + 'px', display: laneOn() ? undefined : 'none' }}>
+      <div class="lanesplit" title={t('b.pr.laneSplitTip')} style={{ display: laneOn() ? undefined : 'none' }} onPointerDown={laneResize} onContextMenu={e => e.preventDefault()} />
+      <div class="lanerow" style={{ height: laneH() + 'px', display: laneOn() ? undefined : 'none' }}>
         <div ref={laneWrap} class="lanecv">
           <canvas ref={laneCv} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', 'touch-action': 'none', cursor: 'ns-resize' }}
             onPointerDown={laneDown} onPointerMove={laneHover} onContextMenu={e => e.preventDefault()} />
 <LaneSwitch label={t('b.pr.laneTarget')} value={lane()} onPick={(id, el) => { setLaneMode(id); backToRoll(el); }} items={[
             { id: 'vel', cls: 'vel', label: t('b.pr.laneVel'), icon: LANE_ICONS.vel, tip: t('b.pr.laneVelTip') },
             { id: 'pan', cls: 'pan', label: t('b.pr.lanePan'), icon: LANE_ICONS.pan, tip: t(panPlays() ? 'b.pr.lanePanTip' : 'b.pr.lanePanOff'), disabled: !panPlays() },
+            { id: 'fine', cls: 'fine', label: t('b.pr.laneFine'), icon: LANE_ICONS.fine, tip: t(ch().kind === 'plugin' ? 'b.pr.laneFinePlug' : 'b.pr.laneFineTip') },
           ]} />
         </div>
       </div>

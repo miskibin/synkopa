@@ -1,5 +1,5 @@
 // Commands shared by the toolbar, keyboard, menus and views.
-import { newProjectIdentity } from './keySuggest';
+import { newProjectIdentity, projectSavedTo } from './keySuggest';
 import { batch, createSignal } from '../lib/reactive';
 import { shownFloating } from './winOrder';
 import { be } from '../api/backend';
@@ -13,15 +13,16 @@ import { createMemo } from 'solid-js';
 import { loadPreset as loadPresetFx, newFx, presetInfo, presetList } from '../lib/presets';
 import { snapName, snapRes } from '../lib/snap';
 import { samePath } from '../lib/paths';
+import { exclusiveSoloOps, toggleLight } from '../lib/audibility';
 import { keyError } from '../lib/routing';
 import { deletePoints } from '../lib/envEdit';
 import { MASTER_TARGETS } from '../lib/master';
 import { acceptReply, commit, endWheelGestures, enqueue, inGesture, projectRevision, resync } from './edit';
 import { flushNotebook } from './notebook';
 import { clearPeaks } from './peaks';
-import { modePattern, openRack, patMode, setPatMode, stopPreview, togglePreview } from './pattern';
-import { allocId, findFx, insName, plain, S, setTransport } from './store';
-import { say, setU, tucked, U, type SampleTarget } from './ui';
+import { forgetAuditioned, modePattern, openRack, patMode, setPatMode, stopPreview, togglePreview } from './pattern';
+import { allocId, anyTrackSolo, findFx, heardInserts, insName, plain, S, setTransport } from './store';
+import { say, setU, shiftTakesOpen, tucked, U, type SampleTarget } from './ui';
 import { notify } from './notice';
 import { warnIfNoAudio } from './audioWatch';
 import { midiStatus } from './midi';
@@ -29,7 +30,7 @@ import { typingOn } from './typingKeys';
 import { recTarget, recUntil } from '../lib/recTarget';
 import { curBeat, markPlayCmd } from './telemetry';
 import { confirmRecover, confirmUnsaved } from '../ui/Confirm';
-import { showPlugin } from './pluginWindows';
+import { closeEditor as closePluginWindow, editorOpen as pluginWindowOpen, showPlugin } from './pluginWindows';
 
 /** The signature map the song positions read: bar numbers follow the meters. */
 const sigs = createMemo(() => compiledSig(S.project.sigPoints));
@@ -269,7 +270,9 @@ export async function projectNew(demo = false): Promise<boolean> {
     return true;
   } catch (e) { say(t('d.act.newfail', { err: String(e) })); return false; }
 }
-export async function projectOpen(path?: string, draftId?: string) {
+/** `withoutPlugins`: the project's plugins stay unloaded, each slot offering Load anyway (a
+ *  project that closed Synkopa while it was opening). */
+export async function projectOpen(path?: string, draftId?: string, withoutPlugins = false) {
   if (path && samePath(path, S.path)) return;
   endWheelGestures();
   flushNotebook();
@@ -285,7 +288,7 @@ export async function projectOpen(path?: string, draftId?: string) {
     if (answer === 'save' && !(await projectSave(false))) return;
     if (answer === 'save' && S.dirty) { say(t('d.act.guard.busy.open')); return; }
     const approvedRevision = answer === 'save' ? projectRevision() : revision;
-    const r = await enqueue(() => be().projectOpen(path, approvedRevision, draftId));
+    const r = await enqueue(() => be().projectOpen(path, approvedRevision, draftId, withoutPlugins || undefined));
     if (r.cancelled) return;
     acceptReply(r.state); afterProjectLoad();
     const openedPath = S.path ?? t('d.ui.unnamed');
@@ -343,24 +346,27 @@ export async function midiImport(opts: { path?: string; beat?: number; track?: n
     if (path) setU('midiWin', { path, beat: opts.beat ?? U.start, track: opts.track, into: opts.into });
   } catch (e) { say(t('d.midi.fail', { err: String(e) })); }
 }
-/** Writes the song (pattern clips as placed on the Playlist) or one pattern as a .mid file. */
-export async function midiExport(pattern?: Id) {
+/** Writes the song (pattern clips as placed on the Playlist), one pattern, or one channel of a
+ *  pattern (the Piano roll's export) as a .mid file. */
+export async function midiExport(pattern?: Id, channel?: Id) {
   const pat = pattern != null ? S.project.patterns.find(p => p.id === pattern) : undefined;
-  const base = (pat?.name ?? (S.path?.split(/[\\/]/).pop()?.replace(/\.(synkopa|wave)$/i, '') || 'Synkopa')).replace(/[<>:"/\\|?*]+/g, '_');
+  const chan = channel != null ? S.project.channels?.find(c => c.id === channel) : undefined;
+  const base = ((pat && chan ? `${pat.name} - ${chan.name}` : pat?.name) ??(S.path?.split(/[\\/]/).pop()?.replace(/\.(synkopa|wave)$/i, '') || 'Synkopa')).replace(/[<>:"/\\|?*]+/g, '_');
   try {
     const out = await be().pickMidiSave(base + '.mid');
     if (!out) return;
     await enqueue(() => Promise.resolve());
-    const r = await be().midiExport({ out, pattern });
+    const r = await be().midiExport(channel != null ? { out, pattern, channel } : { out, pattern });
     say(t('d.midi.exported', { path: r.out, n: r.notes, tracks: r.tracks }));
   } catch (e) { say(t('d.midi.fail', { err: String(e) })); }
 }
 export async function projectSave(saveAs = false, version = false): Promise<boolean> {
   flushNotebook();
+  const from = S.path ?? null;
   try {
     const r = await enqueue(() => be().projectSave(saveAs, version));
     if (r.cancelled) return false; // the save dialog was dismissed: nothing was written
-    if (r.path) rememberProjView(r.path);
+    if (r.path) { rememberProjView(r.path); projectSavedTo(from, r.path); }
     say(t('d.act.saved', { path: r.path })); void refreshRecent(); await resync(); return true;
   } catch (e) { say(t('d.act.savefail', { err: String(e) })); return false; }
 }
@@ -431,6 +437,7 @@ function rememberProjView(path: string) {
 }
 function afterProjectLoad() {
   clearPeaks();
+  forgetAuditioned();
   newProjectIdentity();
   // an armed learn belonged to the previous project. Its bindings got their pickup anchors
   // when the state landed (the engine's `replacedAt` moved, so `install` armed every one —
@@ -521,9 +528,10 @@ export function nudge(db: number, dt: number) {
 export function sliceAt(id: Id, b: number, withSel = true) {
   const ids = withSel && U.sel.includes(id) ? U.sel : [id];
   const r = S.project.clips.filter(x => ids.includes(x.id)).flatMap(c => sliceClip(plain(c), b, allocId()) ?? []);
-  if (!r.length) return;
+  if (!r.length) return r;
   commit([{ op: 'putClips', clips: r }], t('d.act.op.split'));
   say(t('d.act.cut', { pos: fmtPos(b, sigs()) }));
+  return r;
 }
 export function selectAll() { setU('sel', S.project.clips.map(c => c.id)); }
 export function makeUnique(clip: Clip) {
@@ -641,6 +649,20 @@ export function toggleTrackSolo(i: number, add = false) {
   const ops = S.project.tracks.map((x, j) => j === i ? trackOp(j, { solo: true, muted: false }) : (!add && x.solo ? trackOp(j, { solo: false }) : null)).filter((o): o is Op => !!o);
   commit(ops, 'Solo');
 }
+export function toggleTrackLed(i: number) {
+  const track = S.project.tracks[i];
+  if (!track) return;
+  const anySolo = anyTrackSolo();
+  const audible = !track.muted && (!anySolo || track.solo);
+  setTrack(i, toggleLight(audible, anySolo), anySolo ? 'Solo' : 'Mute');
+}
+
+export function soloTrackLed(i: number) {
+  const track = S.project.tracks[i];
+  if (track) commit(exclusiveSoloOps(S.project.tracks, track, (item, solo, index) =>
+    trackOp(index, { solo, muted: solo ? false : item.muted })), 'Solo');
+}
+
 export function toggleInsertMute(id: Id) {
   const m = S.project.inserts.find(x => x.id === id); if (!m) return;
   // a strip of the selected group mutes or unmutes the whole group
@@ -648,6 +670,31 @@ export function toggleInsertMute(id: Id) {
   const patch = m.muted ? { muted: false } : { muted: true, solo: false };
   const ops = ids.map(x => insertOp(x, patch)).filter((o): o is Op => !!o);
   commit(ops, 'Mute');
+}
+/**
+ * The light on a mixer strip (FL): lit = heard. A lit light goes out (a mute, with the strip's
+ * group). A dark one comes back on (with its group too): a muted track unmutes, and one left out by another track's
+ * solo joins the soloed ones, so the click is always heard.
+ */
+export function toggleInsertLed(id: Id) {
+  const m = S.project.inserts.find(x => x.id === id); if (!m) return;
+  if (heardInserts().has(id)) { toggleInsertMute(id); return; }
+  // a strip of the selected group brings the whole group back, as its mute took the whole group out
+  const group = selectedInserts(), ids = group.length > 1 && group.includes(id) ? group : [id];
+  // any solo counts, the group's own included: a group holding the only soloed strip would
+  // otherwise just unmute strips that are already unmuted, and the clicked one stays dark
+  const soloElsewhere = id !== 0 && S.project.inserts.some(x => x.solo);
+  const ops = ids.map(x => insertOp(x, soloElsewhere && x !== 0 ? { muted: false, solo: true } : { muted: false })).filter((o): o is Op => !!o);
+  commit(ops, soloElsewhere ? 'Solo' : 'Mute');
+}
+/**
+ * Solo from a strip's light (FL: right-click or Ctrl+click): this track alone. Again while it is
+ * the only soloed one: no solo, every track back on.
+ */
+export function soloInsertLed(id: Id) {
+  const m = S.project.inserts.find(x => x.id === id); if (!m || id === 0) return;
+  commit(exclusiveSoloOps(S.project.inserts, m, (item, solo) =>
+    insertOp(item.id, { solo, muted: solo ? false : item.muted })), 'Solo');
 }
 export function toggleInsertSolo(id: Id, add = false) {
   const m = S.project.inserts.find(x => x.id === id); if (!m || id === 0) return;
@@ -660,17 +707,9 @@ export function removeTrack(id: number) {
 }
 
 export function insertTrack(i: number) {
-  const ids = S.project.tracks.map(t => t.id), movedId = allocId(), n = ids.length;
-  // ids stay with their slots while the lanes shift down, so what is keyed by a slot's id
-  // follows the lanes: the open take lanes. The setter merges, so the fresh lane's key is
-  // freed with an undefined, which the store deletes.
-  const open = Object.fromEntries([
-    ...ids.map((id, j) => [id, j === i ? undefined : U.takesOpen[ids[j < i ? j : j - 1]]]),
-    // appending (i = n): every lane keeps its slot, the appended one starts with none
-    [movedId, i < n ? U.takesOpen[ids[n - 1]] : undefined],
-  ]);
+  const ids = S.project.tracks.map(t => t.id), movedId = allocId();
   commit(insertTrackOps(plain(S.project), i, movedId), t('d.act.op.addtrack'));
-  setU('takesOpen', { ...U.takesOpen, ...open });
+  shiftTakesOpen(ids, i, movedId);
 }
 export const addTrack = () => insertTrack(S.project.tracks.length);
 /** Move lane `i` one place up (`d` −1) or down (+1), with its clips. */
@@ -796,6 +835,7 @@ export async function moveFxTo(fxIds: Id[], toIns: Id, copy: boolean) {
   commit(ops, t(copy ? 'd.act.op.copyfx' : 'd.act.op.movefx'));
   setU({ mixSel: toIns, fxSel: copy ? (ops[ops.length - 1] as { fx: Fx }).fx.id : list[list.length - 1].f.id });
   say(t(copy ? 'd.act.fxCopied' : 'd.act.fxMoved', { name: one, to: insName(target) }));
+  return true;
 }
 export function removeFx(fxId: Id) {
   closePlug(fxId);
@@ -894,6 +934,15 @@ export function addPitchCorrect(insId: Id, ks?: { key: number; scale: number }) 
 export function openPlug(fxId: Id, settings = false) {
   if (!settings && findFx(fxId)?.f.type === 'plugin') { void showPlugin(fxId, () => openPlugWindow(fxId)); return; }
   openPlugWindow(fxId);
+}
+/**
+ * The gear in an effect plugin's own window (FL's wrapper settings): Synkopa's window with the
+ * parameter list takes that window's place. The plugin's window stays above the app, so left
+ * open it would hide Synkopa's window; "Show plugin window" there brings it back.
+ */
+export function plugSettings(fxId: Id) {
+  openPlugWindow(fxId);
+  if (pluginWindowOpen(fxId)) void closePluginWindow(fxId);
 }
 /** Synkopa's own window for an effect (for a plugin: its parameters, under the gear). */
 function openPlugWindow(fxId: Id) {

@@ -15,20 +15,165 @@ test.describe('Mixer', () => {
     await app.keyboard.press(`${MOD}+z`);
     await pollEngine(app, s => ins(1)(s).vol).toBeCloseTo(vol0, 6);
 
-    // M mutes (lit), S solos (lit); again turns each off
-    const m = strip.getByRole('button', { name: 'M', exact: true });
-    const sBtn = strip.getByRole('button', { name: 'S', exact: true });
-    await m.click();
+    // the light (FL): lit = heard. Click = off / on; right-click = solo, which turns the others' lights off
+    const led = strip.locator('.mixled');
+    const other = app.locator('.strip[data-ins="2"] .mixled');
+    await expect(led).toHaveClass(/\bon\b/);
+    await led.click();
     await pollEngine(app, s => ins(1)(s).muted).toBe(true);
-    await expect(m).toHaveClass(/\bon\b/);
-    await m.click();
+    await expect(led).not.toHaveClass(/\bon\b/);
+    await led.click();
     await pollEngine(app, s => ins(1)(s).muted).toBe(false);
-    await expect(m).not.toHaveClass(/\bon\b/);
-    await sBtn.click();
+    await expect(led).toHaveClass(/\bon\b/);
+    await led.click({ button: 'right' });
     await pollEngine(app, s => ins(1)(s).solo).toBe(true);
-    await expect(sBtn).toHaveClass(/\bon\b/);
-    await sBtn.click();
-    await pollEngine(app, s => ins(1)(s).solo).toBe(false);
+    await expect(led).toHaveClass(/\bsolo\b/);
+    await expect(other).not.toHaveClass(/\bon\b/);
+    // a dark light clicked while another track is soloed joins the solo (the click is heard)
+    await other.click();
+    await pollEngine(app, s => ins(2)(s).solo).toBe(true);
+    await expect(other).toHaveClass(/\bon\b/);
+    // Ctrl+click solos too: this one alone again; and again = no solo at all
+    await led.click({ modifiers: [MOD === 'Meta' ? 'Meta' : 'Control'] });
+    await pollEngine(app, s => [ins(1)(s).solo, ins(2)(s).solo]).toEqual([true, false]);
+    await led.click({ modifiers: [MOD === 'Meta' ? 'Meta' : 'Control'] });
+    await pollEngine(app, s => s.project.inserts.some(m => m.solo)).toBe(false);
+    await expect(other).toHaveClass(/\bon\b/);
+    // a middle click solos as well (and takes the solo off again)
+    await led.click({ button: 'middle' });
+    await pollEngine(app, s => [ins(1)(s).solo, ins(2)(s).solo]).toEqual([true, false]);
+    await led.click({ button: 'middle' });
+    await pollEngine(app, s => s.project.inserts.some(m => m.solo)).toBe(false);
+  });
+
+  test('soloing a bus keeps its source light green', async ({ app }) => {
+    await app.evaluate(async () => {
+      const url = '/src/state/actions.ts';
+      const actions = await import(/* @vite-ignore */ url);
+      actions.setInsert(1, { sends: [{ to: 2, gain: 1 }] }, 'Route source to bus');
+    });
+    const source = app.locator('.strip[data-ins="1"] .mixled');
+    const bus = app.locator('.strip[data-ins="2"] .mixled');
+    await bus.click({ button: 'right' });
+    await expect(bus).toHaveClass(/\bsolo\b/);
+    await expect(source).toHaveClass(/\bon\b/);
+    await expect(source).not.toHaveClass(/\bsolo\b/);
+  });
+
+  test('the track EQ: knobs, slope, light and undo, heard by the engine', async ({ app }) => {
+    // the EQ's curve on the strips is a switch in the Mixer's menu (off until asked for)
+    await app.locator('.mixhd').click({ button: 'right', position: { x: 700, y: 12 } });
+    await app.getByRole('menuitemcheckbox', { name: 'EQ on tracks' }).click();
+    await app.locator('.strip[data-ins="3"] .nmrow').click();
+    const panel = app.locator('.eqpanel');
+    // the docked mixer at its default height keeps the chain panel for the effects: the EQ is its header alone
+    await expect(panel.locator('.eqhd')).toBeVisible();
+    await expect(panel.locator('.eqgraph')).toHaveCount(0);
+    // the Mix view has the room for the graph: it opens from its header (collapsed until then)
+    await app.locator('.mixhd').dblclick({ position: { x: 700, y: 12 } });
+    await expect(panel.locator('.eqgraph')).toHaveCount(0);
+    await panel.locator('.eqhd .eqt').click();
+    await expect(panel.locator('.eqgraph')).toBeVisible();
+    // the graph's LO point dragged up and right: more low end, a higher corner, one undo step
+    const low = panel.locator('.eqh[data-h="lo"]');
+    const c = await centre(low);
+    await drag(app, c, { x: c.x + 20, y: c.y - 30 });
+    await pollEngine(app, s => ins(3)(s).eq?.lo ?? 0).toBeGreaterThan(3);
+    expect(ins(3)(await engine(app)).eq?.loF).toBeGreaterThan(100);
+    // HP dragged right switches the high-pass on
+    const hp = await centre(panel.locator('.eqh[data-h="hp"]'));
+    await drag(app, hp, { x: hp.x + 60, y: hp.y });
+    await pollEngine(app, s => ins(3)(s).eq?.hp ?? 20).toBeGreaterThan(40);
+    // the strip's curve shows it (no longer the flat line)
+    await expect(app.locator('.strip[data-ins="3"] .seq .eqcurve')).not.toHaveClass(/\bflat\b/);
+    await panel.getByRole('button', { name: '48', exact: true }).click();
+    await pollEngine(app, s => ins(3)(s).eq?.slope).toBe('hard');
+    await panel.locator('.eqhd .eqled').click();
+    await pollEngine(app, s => ins(3)(s).eq?.on).toBe(false);
+    // bypassed, the strip still draws the curve the EQ is set to (dashed), not a flat line
+    const off = await app.locator('.strip[data-ins="3"] .seq .eqcurve.off .line').getAttribute('d');
+    expect(new Set(off!.split('L').map(p => p.split(' ')[1])).size).toBeGreaterThan(3);
+    for (let i = 0; i < 4; i++) await app.keyboard.press(`${MOD}+z`);
+    await pollEngine(app, s => ins(3)(s).eq?.lo ?? 0).toBe(0);
+    await expect(app.locator('.strip[data-ins="3"] .seq .eqcurve')).toHaveClass(/\bflat\b/);
+  });
+
+  test('track width from the Mixer title bar: compact hides the EQ, wide shows its knobs', async ({ app }) => {
+    const strip = app.locator('.strip[data-ins="1"]');
+    const w0 = (await strip.boundingBox())!.width;
+    const bar = app.locator('.mixhd');
+    // this test walks the strip rungs the cable lane would shed (#437): routing off, the docked
+    // strips keep them — the Cables chip or Show → Cables in docked Mixer puts the lane back
+    await bar.click({ button: 'right', position: { x: 700, y: 12 } });
+    await app.getByRole('menuitemcheckbox', { name: 'Cables in docked Mixer' }).click();
+    // the docked mixer at its default height: full knobs and the dB readout; the EQ comes with its switch
+    await expect(strip.locator('.sctl.k-full')).toBeVisible();
+    await expect(strip.locator('.db')).toBeVisible();
+    await expect(strip.locator('.seq')).toHaveCount(0);
+    await bar.click({ button: 'right', position: { x: 700, y: 12 } });
+    await app.getByRole('menuitemcheckbox', { name: 'EQ on tracks' }).click();
+    await expect(strip.locator('.seq')).toBeVisible();
+    await expect(strip.locator('.seqk')).toHaveCount(0);
+    await bar.click({ button: 'right', position: { x: 700, y: 12 } });
+    await app.getByRole('menuitemcheckbox', { name: /Wide/ }).click();
+    expect((await strip.boundingBox())!.width).toBeGreaterThan(w0 + 20);
+    // still too short for the EQ's knobs: they wait for a taller mixer, the fader keeps its room
+    await expect(strip.locator('.seq')).toBeVisible();
+    await expect(strip.locator('.seqk')).toHaveCount(0);
+    // the Mix view has the height: the knobs are there
+    await bar.dblclick({ position: { x: 700, y: 12 } });
+    const full = app.locator('.mixview .strip[data-ins="1"]');
+    await expect(full.locator('.seqk .miniknob')).toHaveCount(5);
+    await app.locator('.mixview .mixhd').dblclick({ position: { x: 700, y: 12 } });
+    await bar.click({ button: 'right', position: { x: 700, y: 12 } });
+    await app.getByRole('menuitemcheckbox', { name: /Compact/ }).click();
+    await expect(strip.locator('.seq')).toHaveCount(0);
+    expect((await strip.boundingBox())!.width).toBeLessThan(w0 - 10);
+  });
+
+  test('what the strips show: effects only in the rack, no values, no dB readout; the meters keep one frame', async ({ app }) => {
+    const strip = app.locator('.strip[data-ins="1"]');
+    const bar = app.locator('.mixhd');
+    const sw = async (name: string) => { await bar.click({ button: 'right', position: { x: 700, y: 12 } }); await app.getByRole('menuitemcheckbox', { name }).click(); };
+    // the rungs asserted below are the cable-free ones: the docked lane (#437) would shed them
+    await sw('Cables in docked Mixer');
+    // left and right in one frame, the same width on every strip, on whole pixels
+    const frames = await app.locator('.strip[data-ins] .meters').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return [r.left % 1, r.width]; }));
+    expect(new Set(frames.map(f => f.join(':'))).size).toBe(1);
+    expect(frames[0][0]).toBe(0);
+    await expect(strip.locator('.meters .meter')).toHaveCount(2);
+    // the level's scale: on the master, and on the strip under the pointer
+    await expect(app.locator('.strip[data-ins="0"] .mscale')).toBeVisible();
+    await expect(app.locator('.strip[data-ins="2"] .mscale')).toBeHidden();
+    await strip.locator('.fwrap').hover();
+    await expect(strip.locator('.mscale')).toBeVisible();
+    // maximized, the strips list their effects; switched off, the fader and meters take that room
+    await bar.dblclick({ position: { x: 700, y: 12 } });
+    const full = app.locator('.mixview .strip[data-ins="1"]');
+    await expect(full.locator('.sfx')).toBeVisible();
+    const h0 = (await full.locator('.fwrap').boundingBox())!.height;
+    await app.locator('.mixview .mixhd').click({ button: 'right', position: { x: 700, y: 12 } });
+    await app.getByRole('menuitemcheckbox', { name: 'Effects on tracks' }).click();
+    await expect(full.locator('.sfx')).toHaveCount(0);
+    expect((await full.locator('.fwrap').boundingBox())!.height).toBeGreaterThan(h0 + 100);
+    // the Mix view keeps its cables and send dots while the docked switch is off
+    await expect(app.locator('.mixview .routelane')).toBeVisible();
+    await expect(full.locator('.rtport')).toHaveCount(1);
+    await app.locator('.mixview .mixhd').dblclick({ position: { x: 700, y: 12 } });
+    // docked: the values under the knobs and the dB readout
+    await expect(strip.locator('.pantxt').first()).toBeAttached();
+    await sw('Pan and stereo values');
+    await expect(strip.locator('.pantxt').first()).toBeHidden();
+    await sw('Volume in dB');
+    await expect(strip.locator('.db')).toHaveCount(0);
+    // a strip's own menu offers the same switches, and they survive a reload
+    await strip.locator('.nmrow').click({ button: 'right' });
+    await app.locator('.menu.ctxmenu').getByText('Mixer layout').hover();
+    await expect(app.getByRole('menuitemcheckbox', { name: 'Volume in dB' })).toHaveAttribute('aria-checked', 'false');
+    await app.keyboard.press('Escape');
+    await app.reload();
+    await expect(app.locator('.strip[data-ins="1"] .fader')).toBeVisible();
+    await expect(app.locator('.strip[data-ins="1"] .db')).toHaveCount(0);
   });
 
   test('add an effect from the picker, open its window, close it', async ({ app }) => {
@@ -36,7 +181,7 @@ test.describe('Mixer', () => {
     await app.locator('.strip[data-ins="1"] .nmrow').click();
     const n0 = ins(1)(await engine(app)).fx.length;
     await app.getByText('Add effect', { exact: true }).click();
-    const search = app.getByPlaceholder('Search for an effect, plugin or tool…');
+    const search = app.getByPlaceholder('Search effects, presets and plugins');
     await expect(search).toBeFocused();
     await search.fill('delay');
     await search.press('Enter');
@@ -67,7 +212,7 @@ test.describe('Mixer', () => {
     await app.locator('.strip[data-ins="1"] .nmrow').click();
     const n0 = ins(1)(await engine(app)).fx.length;
     await app.getByText('Add effect', { exact: true }).click();
-    const search = app.getByPlaceholder('Search for an effect, plugin or tool…');
+    const search = app.getByPlaceholder('Search effects, presets and plugins');
     await search.fill('Decapitator');
     await search.press('Enter');
     await pollEngine(app, s => ins(1)(s).fx.length).toBe(n0 + 1);

@@ -15,8 +15,9 @@ function synthDef(p: Project, cat: Catalog, t: { chanId: Id; param: string }) {
   const c = chanOf(p, t.chanId);
   return synthParam(c ? catalogFor(cat, c) : cat.synth, t.param);
 }
-import { dbText, hzText, panText, volText } from './format';
+import { dbText, hzText, panText, volText, widthText } from './format';
 import { pFmt } from './presets';
+import { eqDenorm, eqNorm, eqOf, eqValueText } from './stripEq';
 
 const lg = (x: number, a: number, b: number) => Math.log(Math.max(a, Math.min(b, x)) / a) / Math.log(b / a);
 const ex = (v: number, a: number, b: number) => a * Math.pow(b / a, v);
@@ -31,12 +32,33 @@ export function parseBandParam(param: string): { i: number; k: 'f' | 'g' | 'q' }
 }
 export const BAND_RANGE = { f: [20, 20000, true], g: [-30, 30, false], q: [0.1, 18, true] } as const;
 
+/** A hosted plugin's parameter (an effect's, or a plugin instrument's): its value lives in the plugin, not the project. */
+export const isPluginTarget = (t: AutoTarget): t is Extract<AutoTarget, { kind: 'plugin' | 'pluginInst' }> => t.kind === 'plugin' || t.kind === 'pluginInst';
+/** The id `pluginParams` / `pluginSetParam` take for a plugin target: the effect's, or the instrument channel's. */
+export const pluginHostId = (t: Extract<AutoTarget, { kind: 'plugin' | 'pluginInst' }>): Id => (t.kind === 'plugin' ? t.fxId : t.chanId);
+
+/** The concrete target a global link's selected-channel target addresses right now (`null`:
+ * no selection, or the channel is gone — the binding is dormant). The arm anchors and the
+ * read paths resolve through this, exactly like the engine's `resolve_scope_target`; every
+ * other target is itself. */
+export function resolveSelTarget(p: Project, t: AutoTarget, sel: Id | null): AutoTarget | null {
+  if (t.kind === 'selChanVol' || t.kind === 'selChanPan') {
+    if (sel == null || !(p.channels ?? []).some(c => c.id === sel)) return null;
+    return t.kind === 'selChanVol' ? { kind: 'chanVol', id: sel } : { kind: 'chanPan', id: sel };
+  }
+  return t;
+}
+
 export function targetKey(t: AutoTarget): string {
   switch (t.kind) {
+    case 'selChanVol': return 'selVol';
+    case 'selChanPan': return 'selPan';
     case 'fx': return 'fx:' + t.fxId + ':' + t.param;
     case 'mix': return 'mix:' + t.fxId;
     case 'insertVol': return 'iv:' + t.id;
     case 'insertPan': return 'ip:' + t.id;
+    case 'insertEq': return 'ie:' + t.id + ':' + t.param;
+    case 'insertWidth': return 'iw:' + t.id;
     case 'trackVol': return 'tv:' + t.id;
     case 'chanVol': return 'cv:' + t.id;
     case 'chanPan': return 'cp:' + t.id;
@@ -44,6 +66,7 @@ export function targetKey(t: AutoTarget): string {
     case 'keys': return 'ky:' + t.chanId + ':' + t.param;
     case 'musicBox': return 'mb:' + t.chanId + ':' + t.param;
     case 'plugin': return 'pl:' + t.fxId + ':' + t.paramId;
+    case 'pluginInst': return 'pi:' + t.chanId + ':' + t.paramId;
     case 'clipGain': return 'cg:' + t.id;
     case 'clipPan': return 'cpn:' + t.id;
   }
@@ -74,9 +97,13 @@ function fxOf(p: Project, id: Id) {
 export function normalize(p: Project, cat: Catalog | null, t: AutoTarget, x: number): number {
   switch (t.kind) {
     case 'mix': case 'insertVol': case 'trackVol': case 'chanVol': return c01(x);
-    case 'plugin': return c01(x);
+    case 'selChanVol': return c01(x);
+    case 'plugin': case 'pluginInst': return c01(x);
     case 'insertPan': case 'chanPan': case 'clipPan': return c01((x + 1) / 2);
+    case 'selChanPan': return c01((x + 1) / 2);
+    case 'insertWidth': return c01(x / 2);
     case 'clipGain': return lin(x, CLIP_GAIN_DB.min, CLIP_GAIN_DB.max);
+    case 'insertEq': return eqNorm(t.param, x);
     case 'keys': return keysNorm(t.param, x);
     case 'musicBox': return musicBoxNorm(t, x);
     case 'synth': {
@@ -99,9 +126,13 @@ export function denormalize(p: Project, cat: Catalog | null, t: AutoTarget, v: n
   v = c01(v);
   switch (t.kind) {
     case 'mix': case 'insertVol': case 'trackVol': case 'chanVol': return v;
-    case 'plugin': return v;
+    case 'selChanVol': return v;
+    case 'plugin': case 'pluginInst': return v;
     case 'insertPan': case 'chanPan': case 'clipPan': return v * 2 - 1;
+    case 'selChanPan': return v * 2 - 1;
+    case 'insertWidth': return v * 2;
     case 'clipGain': return unlin(v, CLIP_GAIN_DB.min, CLIP_GAIN_DB.max);
+    case 'insertEq': return eqDenorm(t.param, v);
     case 'keys': return keysDenorm(t.param, v);
     case 'musicBox': return musicBoxDenorm(t, v);
     case 'synth': {
@@ -124,10 +155,13 @@ export function denormalize(p: Project, cat: Catalog | null, t: AutoTarget, v: n
 /** The control's current (static) value in its own unit, or null if the target is gone. */
 export function readTarget(p: Project, t: AutoTarget): number | null {
   switch (t.kind) {
-    case 'plugin': return null; // lives in the plugin, not the project; the fx window passes it
+    case 'selChanVol': case 'selChanPan': return null; // global links only: callers resolve them to the selected channel first
+    case 'plugin': case 'pluginInst': return null; // lives in the plugin, not the project; the fx window passes it
     case 'mix': return fxOf(p, t.fxId)?.f.mix ?? (fxOf(p, t.fxId) ? 1 : null);
     case 'insertVol': return p.inserts.find(m => m.id === t.id)?.vol ?? null;
     case 'insertPan': return p.inserts.find(m => m.id === t.id)?.pan ?? null;
+    case 'insertEq': { const m = p.inserts.find(q => q.id === t.id); return m ? eqOf(m)[t.param] : null; }
+    case 'insertWidth': { const m = p.inserts.find(q => q.id === t.id); return m ? m.width ?? 1 : null; }
     case 'trackVol': return p.tracks.find(x => x.id === t.id)?.vol ?? null;
     case 'chanVol': return chanOf(p, t.id)?.vol ?? null;
     case 'chanPan': return chanOf(p, t.id)?.pan ?? null;
@@ -156,29 +190,37 @@ export function readTarget(p: Project, t: AutoTarget): number | null {
  */
 export function writeTargetOps(p: Project, t: AutoTarget, x: number): Op[] | null {
   if (!isFinite(x)) return null;
+  // a plain copy of one small project node: `p` may be the store's proxy, which structuredClone
+  // refuses on the way to the engine. Cloning the one object an op carries (and deriving from
+  // the copy) keeps every payload plain whatever the caller passes — `createAutomationOps`
+  // clones whole `p` for the same reason.
+  const node = <V,>(v: V): V => JSON.parse(JSON.stringify(v)) as V;
   const chan = (id: Id, f: (c: Channel) => Channel | null): Op[] | null => {
-    const c = chanOf(p, id), n = c && f(c);
+    const c = chanOf(p, id), n = c && f(node(c));
     return n ? [{ op: 'putChannel', channel: n }] : null;
   };
   const insert = (id: Id, patch: Partial<Project['inserts'][number]>): Op[] | null => {
     const m = p.inserts.find(q => q.id === id);
-    return m ? [{ op: 'putInsert', insert: { ...m, ...patch } }] : null;
+    return m ? [{ op: 'putInsert', insert: { ...node(m), ...patch } }] : null;
   };
   const fx = (id: Id, f: (fx: Project['inserts'][number]['fx'][number]) => Project['inserts'][number]['fx'][number] | null): Op[] | null => {
-    const ff = fxOf(p, id), n = ff && f(ff.f);
+    const ff = fxOf(p, id), n = ff && f(node(ff.f));
     return ff && n ? [{ op: 'putFx', insertId: ff.m.id, fx: n }] : null;
   };
   switch (t.kind) {
-    case 'plugin': return null;
+    case 'selChanVol': case 'selChanPan': return null; // global links only: the engine resolves them to the selected channel
+    case 'plugin': case 'pluginInst': return null;
     case 'mix': return fx(t.fxId, f => ({ ...f, mix: x }));
     case 'insertVol': return insert(t.id, { vol: x });
     case 'insertPan': return insert(t.id, { pan: x });
-    case 'trackVol': { const tr = p.tracks.find(q => q.id === t.id); return tr ? [{ op: 'putTrack', track: { ...tr, vol: x } }] : null; }
+    case 'insertEq': { const m = p.inserts.find(q => q.id === t.id); return m ? insert(t.id, { eq: { ...node(eqOf(m)), [t.param]: x } }) : null; }
+    case 'insertWidth': return insert(t.id, { width: Math.min(2, Math.max(0, x)) });
+    case 'trackVol': { const tr = p.tracks.find(q => q.id === t.id); return tr ? [{ op: 'putTrack', track: { ...node(tr), vol: x } }] : null; }
     case 'chanVol': return chan(t.id, c => ({ ...c, vol: x }));
     case 'chanPan': return chan(t.id, c => ({ ...c, pan: x }));
     case 'clipGain': case 'clipPan': {
       const c = clipOf(p, t.id);
-      return c ? [{ op: 'putClips', clips: [{ ...c, [t.kind === 'clipGain' ? 'gain' : 'pan']: x }] }] : null;
+      return c ? [{ op: 'putClips', clips: [{ ...node(c), [t.kind === 'clipGain' ? 'gain' : 'pan']: x }] }] : null;
     }
     case 'keys': return chan(t.chanId, c => (c.kind === 'keys' ? { ...c, keys: { ...c.keys, [t.param]: x } } : null));
     case 'musicBox': return chan(t.chanId, c => (c.kind === 'musicbox' ? { ...c, musicBox: { ...c.musicBox, [t.param]: x } } : null));
@@ -301,7 +343,6 @@ export function automatedValue(p: Project, target: AutoTarget, beat: number): nu
   return spansValue(automationSpans(p).get(targetKey(target)) ?? [], beat);
 }
 
-/** A track to put a new automation clip on: an empty track (no clips at all), else a new one at the end. */
 /**
  * The track an automation clip over beats [start, start + len) goes on: the first one with nothing
  * in that span (FL's playlist tracks hold any kind of clip; the rest of the track may be in use),
@@ -315,29 +356,108 @@ export function trackForAutomation(p: Project, start: number, len: number): numb
 }
 
 /**
+ * The Playlist track a target belongs to, where its automation should sit: the track whose clips
+ * feed the insert an effect or fader is on (routed there, an audio clip sent there, or a pattern
+ * playing a channel routed there), the track of an automated clip or track fader, the first track
+ * playing a channel. Null when nothing on the Playlist feeds it (a master effect, an unused channel).
+ */
+export function homeTrack(p: Project, target: AutoTarget): number | null {
+  const MASTER = 0;
+  const playing = (ch: Id): number | null => {
+    const pats = new Set(p.patterns.filter(pt => pt.notes.some(n => n.ch === ch)).map(pt => pt.id));
+    const c = p.clips.find(x => x.kind === 'pat' && pats.has(x.ref));
+    return c ? c.track : null;
+  };
+  const chanIns = new Map((p.channels ?? []).map(ch => [ch.id, ch.insert]));
+  // the insert a clip really plays into: an audio clip's own, a pattern's channels' own, else its track's
+  const feeds = (c: Project['clips'][number], ins: Id): boolean => {
+    const via = p.tracks[c.track]?.insert;
+    if (c.kind === 'audio') return (c.insert ?? via) === ins;
+    if (c.kind !== 'pat') return false;
+    const pt = p.patterns.find(x => x.id === c.ref);
+    return !!pt?.notes.some(n => (chanIns.get(n.ch) ?? via) === ins);
+  };
+  const feeding = (ins: Id): number | null => {
+    if (ins === MASTER) return null;
+    // the first track with a clip that plays into the insert, on any track routed there or not
+    const c = [...p.clips].sort((a, b) => a.track - b.track || a.start - b.start).find(x => feeds(x, ins));
+    if (c) return c.track;
+    // nothing plays into it yet: the first track routed to it, if any
+    const routed = p.tracks.findIndex(t => t.insert === ins);
+    return routed >= 0 ? routed : null;
+  };
+  switch (target.kind) {
+    case 'selChanVol': case 'selChanPan': return null; // global links only: never an automation target
+    case 'fx': case 'mix': case 'plugin': { const ff = fxOf(p, target.fxId); return ff ? feeding(ff.m.id) : null; }
+    case 'insertVol': case 'insertPan': case 'insertWidth': case 'insertEq': return feeding(target.id);
+    case 'trackVol': { const i = p.tracks.findIndex(t => t.id === target.id); return i >= 0 ? i : null; }
+    case 'clipGain': case 'clipPan': return clipOf(p, target.id)?.track ?? null;
+    case 'chanVol': case 'chanPan': return playing(target.id);
+    case 'synth': case 'keys': case 'musicBox': case 'pluginInst': return playing(target.chanId);
+  }
+}
+
+/**
+ * The track an automation clip over [start, start + len) goes on, next to the track the target
+ * belongs to (`home`): the first track right below it that holds only automation and is free over
+ * that span, else a new track inserted there (`insert: true`). Without a home: the first free track
+ * anywhere, or a new one at the bottom ([`trackForAutomation`]).
+ *
+ * `recording`: a take is being recorded. The engine holds the index of the track it lands on
+ * (the armed one, a free one or one it appended), so no lane may be inserted in between — that
+ * would land the take on the wrong track. An existing free lane under the home track is still
+ * used; otherwise the clip goes where it would without a home.
+ */
+export function placeAutomation(p: Project, home: number | null, start: number, len: number, recording = false): { track: number; insert: boolean } {
+  const anywhere = () => {
+    const t = trackForAutomation(p, start, len);
+    return { track: t, insert: t >= p.tracks.length };
+  };
+  if (home == null || home < 0 || home >= p.tracks.length) return anywhere();
+  const end = start + len;
+  const on = (i: number) => p.clips.filter(c => c.track === i);
+  let i = home + 1;
+  // the automation lanes already under the home track: clips of automation only, at least one
+  for (; i < p.tracks.length; i++) {
+    const cs = on(i);
+    if (!cs.length || cs.some(c => c.kind !== 'auto') || p.tracks[i].arm) break;
+    if (!cs.some(c => c.start < end - 1e-9 && c.start + c.len > start + 1e-9)) return { track: i, insert: false };
+  }
+  // a lane inserted at the bottom shifts no track; anywhere else it would move a recording's target
+  return recording && i < p.tracks.length ? anywhere() : { track: i, insert: true };
+}
+
+/**
  * Ops that create an automation for `target` holding `value` (plain units): the envelope with two
  * points, a clip of `len` beats at `start`, on a track free over that span or a new one.
+ * `recording`: a take is being recorded, so no lane is inserted above another ([`placeAutomation`]).
  */
-export function createAutomationOps(p: Project, cat: Catalog | null, target: AutoTarget, name: string, color: string, start: number, len: number, alloc: () => Id, current?: number): { ops: Op[]; clipId: Id; autoId: Id; track: number } {
-  const cur = target.kind === 'plugin'
+export function createAutomationOps(p: Project, cat: Catalog | null, target: AutoTarget, name: string, color: string, start: number, len: number, alloc: () => Id, current?: number, recording = false): { ops: Op[]; clipId: Id; autoId: Id; track: number; inserted?: Id } {
+  const cur = isPluginTarget(target)
     ? current ?? 0
     : readTarget(p, target) ?? (target.kind === 'synth' && cat ? synthDef(p, cat, target)?.def : undefined) ?? 0;
   const v = normalize(p, cat, target, cur);
   const autoId = alloc();
   const auto: Automation = { id: autoId, name, color, target, points: [{ t: 0, v }, { t: len, v }] };
   const ops: Op[] = [{ op: 'putAutomation', automation: auto }];
-  let track = trackForAutomation(p, start, len);
-  if (track >= p.tracks.length) {
-    const tid = alloc();
-    ops.push(...insertTrackOps(structuredClone(p), p.tracks.length, tid));
-    const put = ops.find(o => o.op === 'putTrack' && o.track.id === tid) as { op: 'putTrack'; track: Track } | undefined;
-    if (put) { put.track.name = tl('a.au.label'); put.track.color = color; put.track.h = 48; }
-    track = p.tracks.length;
+  const place = placeAutomation(p, homeTrack(p, target), start, len, recording);
+  const track = place.track;
+  let inserted: Id | undefined;
+  if (place.insert) {
+    const tid = alloc(), at = track;
+    inserted = tid;
+    // a plain copy: `p` may be the store's proxy, which structuredClone refuses; the ops must be plain to send
+    const tops = insertTrackOps(JSON.parse(JSON.stringify(p)) as Project, at, tid);
+    ops.push(...tops);
+    // the lane at `at` now holds the new (empty) track's data, whichever id it keeps
+    const lane = at < p.tracks.length ? p.tracks[at].id : tid;
+    const put = tops.find(o => o.op === 'putTrack' && o.track.id === lane) as { op: 'putTrack'; track: Track } | undefined;
+    if (put) { put.track.name = name; put.track.color = color; put.track.h = 48; }
   }
   const clipId = alloc();
   const clip: Clip = { id: clipId, track, start, len, offset: 0, kind: 'auto', ref: autoId, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false };
   ops.push({ op: 'putClips', clips: [clip] });
-  return { ops, clipId, autoId, track };
+  return { ops, clipId, autoId, track, inserted };
 }
 
 /** Human label of a target ("Vocal · EQ · Band 3 Gain"). `paramLabel` names a
@@ -350,8 +470,16 @@ export function targetLabel(p: Project, cat: Catalog | null, t: AutoTarget, para
       const pn = paramLabel ?? tl('a.au.pluginParam', { id: String(t.paramId) });
       return ff ? tName(ff.m.name) + ' · ' + pn : pn;
     }
+    case 'pluginInst': {
+      const pn = paramLabel ?? tl('a.au.pluginParam', { id: String(t.paramId) });
+      return (chanOf(p, t.chanId)?.name ?? '?') + ' · ' + pn;
+    }
+    case 'selChanVol': return tl('a.au.selVol');
+    case 'selChanPan': return tl('a.au.selPan');
     case 'insertVol': return insName(t.id) + ' · ' + tl('a.au.vol');
     case 'insertPan': return insName(t.id) + ' · ' + tl('a.au.pan');
+    case 'insertEq': return insName(t.id) + ' · EQ ' + tl(('c.seq.p.' + t.param) as TranslationKey);
+    case 'insertWidth': return insName(t.id) + ' · ' + tl('a.au.width');
     case 'trackVol': return (p.tracks.find(x => x.id === t.id)?.name ?? '?') + ' · ' + tl('a.au.trackVol');
     case 'chanVol': return (chanOf(p, t.id)?.name ?? '?') + ' · ' + tl('a.au.vol');
     case 'chanPan': return (chanOf(p, t.id)?.name ?? '?') + ' · ' + tl('a.au.pan');
@@ -382,14 +510,18 @@ export function sortPoints(pts: AutoPoint[]): AutoPoint[] {
 export function autoValueText(p: Project, cat: Catalog | null, t: AutoTarget, v: number): string {
   const x = denormalize(p, cat, t, v);
   switch (t.kind) {
+    case 'selChanVol': return volText(x);
+    case 'selChanPan': return panText(x);
     case 'insertVol': case 'trackVol': case 'chanVol': return volText(x);
     case 'insertPan': case 'chanPan': case 'clipPan': return panText(x);
+    case 'insertWidth': return widthText(x);
     case 'clipGain': return dbText(x);
+    case 'insertEq': return eqValueText(t.param, x);
     case 'mix': return Math.round(x * 100) + '%';
     case 'synth': { const d = cat && synthDef(p, cat, t); return d ? pFmt(d, x) : Math.round(v * 100) + '%'; }
     case 'keys': return keysText(t.param, x);
     case 'musicBox': return t.param === 'release' ? Math.round(x) + ' ms' : Math.round(x) + '%'; // release ms, the rest percent (MB_RELEASE, MB_*)
-    case 'plugin': return Math.round(x * 100) + '%';
+    case 'plugin': case 'pluginInst': return Math.round(x * 100) + '%';
     case 'fx': {
       const b = parseBandParam(t.param);
       if (b) return b.k === 'f' ? hzText(x) : b.k === 'g' ? dbText(x) : 'Q ' + x.toFixed(2);
@@ -410,6 +542,8 @@ export function parseAutoValue(p: Project, cat: Catalog | null, t: AutoTarget, t
   const pan = t.kind === 'insertPan' || t.kind === 'chanPan' || t.kind === 'clipPan';
   // a centred pan reads "C" (panText): typing C, centre or center means the middle
   if (pan && /^\s*(c|cent(er|re))\s*$/i.test(text)) return normalize(p, cat, t, 0);
+  // a mono width reads "mono" (widthText)
+  if (t.kind === 'insertWidth' && /^\s*mono\s*$/i.test(text)) return 0;
   // a label in front of the number (an EQ band's "Q 0.71") is read past
   const m = /^\s*(?:[a-z]+\s+)?([-+]?\d*[.,]?\d+)\s*(k)?/i.exec(text);
   if (!m) return null;
@@ -425,6 +559,7 @@ export function parseAutoValue(p: Project, cat: Catalog | null, t: AutoTarget, t
       return normalize(p, cat, t, Math.max(-1, Math.min(1, x / 100)));
     }
     case 'mix': return c01(x / 100);
+    case 'insertWidth': return c01(x / 200); // percent, 100 % = as is
     case 'musicBox': if (t.param === 'ring') return c01((x - MB_RING.min) / (MB_RING.max - MB_RING.min)); if (t.param !== 'release') return c01(x / 100); break;
   }
   return normalize(p, cat, t, x);

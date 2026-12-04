@@ -89,7 +89,7 @@
           <h2 id="shortcuts">Keyboard shortcuts</h2>
           <p>Most keys match FL Studio. On macOS, use <kbd>⌘</kbd> wherever this page says <kbd>Ctrl</kbd>. Press <kbd>?</kbd> in the app for the complete list.</p>
           <p>A key a window uses for itself wins while that window has the keyboard: <kbd>Ctrl</kbd> + <kbd>L</kbd> makes notes legato in the Piano roll but routes channels elsewhere. Click a window to give it the keyboard.</p>
-          <p>On Windows, Synkopa handles typing piano keys when enabled, plus <kbd>Space</kbd>, <kbd>Ctrl</kbd> + <kbd>T</kbd> / <kbd>H</kbd> / <kbd>S</kbd> and <kbd>F5</kbd>–<kbd>F7</kbd>, <kbd>F9</kbd> in a plugin's own window. Other keys go to the plugin. Use the keyboard button in the header to send all keys to the plugin. On Linux, the focused plugin window receives all keys. <a href="instruments.html#plugin-window-keys">Plugin window keyboard details</a>.</p>
+          <p>On Windows, Synkopa handles typing piano keys when enabled, plus <kbd>Space</kbd>, <kbd>Ctrl</kbd> + <kbd>T</kbd> / <kbd>H</kbd> / <kbd>S</kbd> and <kbd>F5</kbd>–<kbd>F7</kbd>, <kbd>F9</kbd> in a plugin's own window. Other keys go to the plugin. Use the keyboard button in the header to send all keys to the plugin. The gear in the vendor editor's header flips back to Synkopa's settings window for the channel; beside its keyboard button sit the window's small <strong>PAN</strong> and <strong>VOL</strong> knobs and — on a Music Box or a plugin's settings window (Synkopa's own window for the channel, not the vendor's editor) — <strong>ROOT</strong>, which sets the channel's root note. On Linux, the focused plugin window receives all keys. <a href="instruments.html#plugin-window-keys">Plugin window keyboard details</a>.</p>
 
           <h3 id="keys-everywhere">Everywhere</h3>
           <div class="table"><table>
@@ -108,6 +108,7 @@
               <tr><td>Notebook (lyrics)</td><td><kbd>F8</kbd></td></tr>
               <tr><td>Browser</td><td><kbd>Alt</kbd> + <kbd>F8</kbd></td></tr>
               <tr><td>Mixer</td><td><kbd>F9</kbd></td></tr>
+              <tr><td>MIDI mappings (every hardware controller link)</td><td><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd></td></tr>
               <tr><td>Full screen</td><td><kbd>F11</kbd></td></tr>
               <tr><td>New empty pattern / rename the current pattern</td><td><kbd>F4</kbd> / <kbd>F2</kbd></td></tr>
               <tr><td>Pick pattern 1–9 / next / previous</td><td>Number pad <kbd>1</kbd>–<kbd>9</kbd> / <kbd>+</kbd> / <kbd>−</kbd></td></tr>
@@ -128,21 +129,24 @@
           <div class="table"><table>
             <thead><tr><th scope="col">Action</th><th scope="col">Key or gesture</th></tr></thead>
             <tbody>
-              <tr><td>Tools: Draw, Paint, Delete, Mute, Slice, Select</td><td><kbd>P</kbd> <kbd>B</kbd> <kbd>D</kbd> <kbd>T</kbd> <kbd>C</kbd> <kbd>E</kbd></td></tr>
+              <tr><td>Tools: Draw, Paint, Delete, Mute, Slip, Slice, Select</td><td><kbd>P</kbd> <kbd>B</kbd> <kbd>D</kbd> <kbd>T</kbd> <kbd>S</kbd> <kbd>C</kbd> <kbd>E</kbd></td></tr>
+              <tr><td>Slide the audio or notes inside a clip without moving its edges</td><td><strong>Slip</strong> tool (<kbd>S</kbd>, the left-right arrow): drag sideways on the clip. <kbd>Alt</kbd> slips off the grid, <kbd>Esc</kbd> cancels the drag</td></tr>
               <tr><td>Delete a clip / every clip a stroke crosses</td><td>Right-click it / right-drag</td></tr>
               <tr><td>Mute or unmute many clips at once</td><td>Double right-click empty space, hold the second click and drag over the clips (the first clip crossed decides mute or unmute)</td></tr>
               <tr><td>Open a clip's menu</td><td>Right-click the bar with its name</td></tr>
               <tr><td>Copy a clip</td><td><kbd>Shift</kbd> + drag it</td></tr>
               <tr><td>Select with a box / add to the selection</td><td><kbd>Ctrl</kbd> + drag / <kbd>Ctrl</kbd> + click</td></tr>
-              <tr><td>Move without snapping to the grid</td><td>Hold <kbd>Alt</kbd> while dragging</td></tr>
+              <tr><td>Move, trim, slip or cut without snapping to the grid</td><td>Hold <kbd>Alt</kbd> while dragging: the position follows the pointer in steps of 1/256 of a beat (zoom in to place it that finely)</td></tr>
               <tr><td>Select all / deselect</td><td><kbd>Ctrl</kbd> + <kbd>A</kbd> / <kbd>Ctrl</kbd> + <kbd>D</kbd></td></tr>
               <tr><td>Duplicate after the selection</td><td><kbd>Ctrl</kbd> + <kbd>B</kbd></td></tr>
               <tr><td>Copy / cut / paste</td><td><kbd>Ctrl</kbd> + <kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd></td></tr>
+              <tr><td>Mute a Playlist track / solo it</td><td>Click its light / right-click, middle-click or <kbd>Ctrl</kbd> + click it</td></tr>
               <tr><td>Mute or unmute the selection</td><td><kbd>Alt</kbd> + <kbd>M</kbd></td></tr>
               <tr><td>Open a pattern clip / an audio clip</td><td>Double-click it</td></tr>
               <tr><td>Set where playback starts</td><td>Click the ruler</td></tr>
               <tr><td>Draw a loop / remove it</td><td>Drag on the ruler / double-click the ruler</td></tr>
               <tr><td>Zoom in or out at the pointer</td><td><kbd>Page Up</kbd> / <kbd>Page Down</kbd>, or <kbd>Ctrl</kbd> + wheel</td></tr>
+              <tr><td>Zoom to a box / go back to the previous view</td><td><kbd>Ctrl</kbd> + right-drag over the bars and tracks to show: the box locks to whole tracks, and on release exactly that area fills the Playlist / <kbd>Ctrl</kbd> + right-click</td></tr>
               <tr><td>Show the whole song</td><td><kbd>Shift</kbd> + <kbd>4</kbd></td></tr>
               <tr><td>Follow the playhead on or off</td><td><kbd>F</kbd></td></tr>
             </tbody>
@@ -156,13 +160,15 @@
               <tr><td>Paint or clear many steps</td><td>Drag / right-drag over them</td></tr>
               <tr><td>Hear one channel</td><td><kbd>Ctrl</kbd> + click its name</td></tr>
               <tr><td>Channel menu (Piano roll, fill, rename…)</td><td>Right-click the channel</td></tr>
-              <tr><td>Turn a channel off or on / solo it (only it plays; again: all back on)</td><td>Click its light / right-click or <kbd>Ctrl</kbd> + click it</td></tr>
+              <tr><td>Turn a channel off or on / solo it (repeat to release solo)</td><td>Click its light / right-click or <kbd>Ctrl</kbd> + click it</td></tr>
               <tr><td>Give the channel its own mixer insert</td><td>Double-click the insert box</td></tr>
               <tr><td>Route the channel to another mixer insert</td><td>Drag the insert box up or down, or turn the mouse wheel over it (up: a higher insert number; the Mixer follows)</td></tr>
               <tr><td>Select a channel to play it (typing keyboard, MIDI, Piano roll) without opening it</td><td>Click the arrow at the right end of its row (<kbd>Shift</kbd>: a range, <kbd>Ctrl</kbd>: add or remove one)</td></tr>
               <tr><td>Open the Piano roll of a row with melodic notes</td><td>Click or right-click its mini piano roll</td></tr>
               <tr><td>Resize the floating Rack</td><td>Drag its corner grip: the width snaps to whole beats; with <strong>Auto height</strong> (title bar menu) the height follows the channels</td></tr>
-              <tr><td>Select the channel above or below / move it</td><td><kbd>↑</kbd> <kbd>↓</kbd> / <kbd>Alt</kbd> + <kbd>↑</kbd> <kbd>↓</kbd></td></tr>
+              <tr><td>Hide the row icons (long names get the room, names centred)</td><td>Right-click the title bar → <strong>Icons</strong></td></tr>
+              <tr><td>Select the channel above or below</td><td><kbd>↑</kbd> <kbd>↓</kbd></td></tr>
+              <tr><td>Move the selected channel up or down (while the rack is open, also after a click elsewhere; not from the Piano roll)</td><td><kbd>Alt</kbd> + <kbd>↑</kbd> <kbd>↓</kbd></td></tr>
               <tr><td>Graph editor (velocity, pan per step)</td><td><kbd>G</kbd></td></tr>
             </tbody>
           </table></div>
@@ -199,8 +205,8 @@
               <tr><td>Rename the selected insert</td><td><kbd>F2</kbd></td></tr>
               <tr><td>Route the selected Channel Rack channels here</td><td><kbd>Ctrl</kbd> + <kbd>L</kbd></td></tr>
               <tr><td>Set a fader to 0 dB</td><td>Double-click or <kbd>Alt</kbd> + click the fader</td></tr>
-              <tr><td>Centre the pan</td><td><kbd>Alt</kbd> + click or middle-click the pan knob</td></tr>
-              <tr><td>Solo an insert</td><td>Right-click its <strong>M</strong></td></tr>
+              <tr><td>Centre the pan</td><td>Double-click, <kbd>Alt</kbd> + click or middle-click the pan knob</td></tr>
+              <tr><td>Solo an insert</td><td>Right-click its light</td></tr>
               <tr><td>Insert menu (send, sidechain, effect chains)</td><td>Right-click the strip</td></tr>
               <tr><td>Reorder effects / move one to another insert</td><td>Drag it (<kbd>Ctrl</kbd>: copy)</td></tr>
             </tbody>
@@ -211,7 +217,7 @@
             <thead><tr><th scope="col">Action</th><th scope="col">Key or gesture</th></tr></thead>
             <tbody>
               <tr><td>Change a knob or fader / fine</td><td>Drag up or down / hold <kbd>Ctrl</kbd> or <kbd>Shift</kbd> while dragging</td></tr>
-              <tr><td>Reset a knob to its default</td><td><kbd>Alt</kbd> + click, or middle click</td></tr>
+              <tr><td>Reset a knob to its default</td><td>Double-click, <kbd>Alt</kbd> + click, or middle click</td></tr>
               <tr><td>Type a value, automate, reset</td><td>Right-click the control</td></tr>
               <tr><td>Preview a sample in the Browser / the next one</td><td>Click it / <kbd>↓</kbd></td></tr>
               <tr><td>Add the selected sample as a channel</td><td><kbd>Enter</kbd></td></tr>
@@ -322,14 +328,15 @@
 
         <section>
           <h2 id="third-party-plugins">A plugin does not show up</h2>
-          <p>Synkopa hosts VST3 instruments and effects on Windows and Linux, and LV2 effects on Linux. macOS does not host third-party plugins yet; use the built-in instruments and effects there. CLAP and AU plugins are not supported.</p>
+          <p>Synkopa hosts VST3 instruments and effects on Windows, macOS and Linux, and LV2 effects on Linux. On a Mac, install the Apple Silicon or Universal version of the plugin. Edit its parameters in Synkopa; the vendor’s editor window is unavailable. Intel-only plugins require an update from the vendor. CLAP and AU plugins are not supported.</p>
           <ol>
-            <li>Install the plugin into a standard folder: <code>C:\Program Files\Common Files\VST3</code> on Windows, or <code>~/.vst3</code>, <code>/usr/lib/vst3</code> or <code>/usr/local/lib/vst3</code> on Linux.</li>
-            <li>Rescan. For an instrument: in the Channel Rack, <strong>+ Channel → Plugin instruments (VST3) → Rescan plugins</strong>. For an effect: select an insert, click <strong>Add effect…</strong> (<kbd>Shift</kbd> + <kbd>F9</kbd>), open <strong>Plugins</strong> and click <strong>Rescan</strong>.<span class="result">The plugin appears in the list. If it shows a reason it cannot run, that reason applies to this plugin.</span></li>
+            <li>Install the plugin into a standard folder: <code>C:\Program Files\Common Files\VST3</code> on Windows, <code>/Library/Audio/Plug-Ins/VST3</code> or <code>~/Library/Audio/Plug-Ins/VST3</code> on macOS, or <code>~/.vst3</code>, <code>/usr/lib/vst3</code> or <code>/usr/local/lib/vst3</code> on Linux.</li>
+            <li>Rescan. For an instrument: in the Channel Rack, <strong>+ Channel → Rescan plugins</strong> (at the end of the plugin instruments). For an effect: select an insert, click <strong>Add effect…</strong> (<kbd>Shift</kbd> + <kbd>F9</kbd>), scroll to <strong>Plugins</strong> and click <strong>Rescan</strong>.<span class="result">The plugin appears in the list. If it shows a reason it cannot run, that reason applies to this plugin.</span></li>
           </ol>
-          <p>To add a folder outside the standard ones, set the <code>VST3_PATH</code> environment variable. On Linux, “LV2 is unavailable” means the <code>lilv</code> library is missing: install <code>liblilv-0-0</code> (Debian, Ubuntu), <code>lilv-libs</code> (Fedora) or <code>lilv</code> (Arch) and restart Synkopa.</p>
+          <p>To add a folder outside the standard ones, open <strong>File → Settings… → Plugins → VST3 search folders → Add folder…</strong>. On Linux, “LV2 is unavailable” means the <code>lilv</code> library is missing: install <code>liblilv-0-0</code> (Debian, Ubuntu), <code>lilv-libs</code> (Fedora) or <code>lilv</code> (Arch) and restart Synkopa.</p>
           <h3>A plugin says it is not loaded</h3>
-          <p>Synkopa tests each new plugin in a separate process first. If the test crashes, the plugin is not loaded: an effect lets the sound pass through unchanged, an instrument stays silent, and its settings stay in the project. Update the plugin, or choose <strong>Load anyway</strong> to load it from now on. If Synkopa closed while a plugin was loaded, the next start lists the loaded plugins; <strong>Block</strong> keeps one out of future scans.</p>
+          <p>Synkopa tests each new plugin in a separate process first. If the test crashes, the plugin is not loaded: an effect lets the sound pass through unchanged, an instrument stays silent, and its settings stay in the project. Update the plugin, or choose <strong>Load anyway</strong> to load it from now on. If Synkopa closed while a plugin was loaded, the next start lists the loaded plugins; <strong>Block</strong> keeps one out of future scans. A plugin you loaded anyway that was loaded during that crash is not loaded again, so the project (also when it reopens at start) opens without it instead of crashing once more; choose <strong>Load anyway</strong> again to retry it.</p>
+          <p>If Synkopa closes while it is opening a project (at start, or from <strong>File → Open</strong>), the next start does not open that project again. Instead it asks what to do: <strong>Open without plugins</strong> opens the project with every plugin unloaded — each plugin slot says why and offers <strong>Load anyway</strong>, so you can load them one at a time, find the one that crashes, remove or replace it, and save. <strong>Open with plugins</strong> tries again as before; <strong>Not now</strong> starts with an empty project (the project stays in <strong>File → Open recent</strong>). Until you open it and save it again, Synkopa does not reopen that project by itself at start. A plugin you add while plugins are held loads as usual.</p>
         </section>
 
         <section>

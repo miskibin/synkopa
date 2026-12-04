@@ -39,4 +39,19 @@ describe('sample info cache', () => {
     expect(S.sampleInfo('f0.wav')).toBeUndefined();
     expect(S.sampleInfo(`f${n - 1}.wav`)).toBeDefined();
   });
+
+  it('never evicts the files of a loaded list (a filter on would hide them for good)', async () => {
+    const S = await import('./sampleInfo');
+    const listed = new Set(['f0.wav', 'f1.wav']);
+    S.keepInfoFor(() => listed);
+    await S.requestInfo(['warm.wav']);
+    const n = S.INFO_CAP + 3;
+    emit!({ items: Array.from({ length: n }, (_, i) => ({ path: `f${i}.wav`, info: loop(120) })), pending: 0 });
+    // the oldest answers are the listed ones: they stay, the next oldest go instead
+    expect(S.infoCount()).toBe(S.INFO_CAP);
+    expect(S.sampleInfo('f0.wav')?.kind).toBe('loop');
+    expect(S.sampleInfo('f1.wav')?.kind).toBe('loop');
+    expect(S.sampleInfo('f2.wav')).toBeUndefined();
+    expect(S.sampleInfo(`f${n - 1}.wav`)).toBeDefined();
+  });
 });

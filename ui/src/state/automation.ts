@@ -7,16 +7,16 @@ import { t as tl } from '../lib/i18n';
 import { createMemo, createRoot } from 'solid-js';
 import { createSignal } from '../lib/reactive';
 import type { AutoPoint, AutoTarget, Automation, Id, Op } from '../api/types';
-import { automationSpans, autoValueText, createAutomationOps, denormalize, normalize, parseAutoValue, readTarget, spansValue, targetKey, targetLabel, trackForAutomation, writeTargetOps } from '../lib/automation';
+import { automationSpans, isPluginTarget, autoValueText, createAutomationOps, denormalize, normalize, parseAutoValue, readTarget, spansValue, targetKey, targetLabel, trackForAutomation, writeTargetOps } from '../lib/automation';
 import { fmtPos } from '../lib/format';
 import { newClip } from '../lib/clipOps';
 import { addFrameTask } from '../ui/frameLoop';
 import { commit, enqueue, Gesture, wheelEdit } from './edit';
-import { armCcLearn, ccMapOf, removeCcMap } from './ccLearn';
+import { armCcLearn, ccMapOf, ccMapOfGlobal, globalLearnTarget, removeCcMap, removeCcMapGlobal } from './ccLearn';
 import { be } from '../api/backend';
 import { allocId, rawOf, S } from './store';
 import { curBeat } from './telemetry';
-import { openMenu, openRename, revealInPlaylist, say, setU, U } from './ui';
+import { openMenu, openRename, revealInPlaylist, say, setU, shiftTakesOpen, U } from './ui';
 
 const [beatSig, setBeatSig] = createSignal(0);
 /**
@@ -52,6 +52,9 @@ export function autoDisplay(t: AutoTarget): number | null {
   return v == null ? null : denormalize(S.project, S.catalog, t, v);
 }
 
+/** A take is being recorded (the engine holds its track by index: see `placeAutomation`). */
+const recordingNow = () => S.transport.rec && (U.playing || U.patPlaying);
+
 /** Create an automation clip for `target` at the start marker (or over the loop), 4 bars long.
  * `current` is a hosted plugin parameter's live normalized value (the project does not know it);
  * `paramLabel` names the parameter ("Decay") for the clip and mixer lane. */
@@ -59,8 +62,10 @@ export function automate(target: AutoTarget, color = '#e0a44a', opts?: { current
   const lp = S.project.loop;
   const start = lp ? lp.a : Math.max(0, U.start), len = lp ? lp.b - lp.a : 16;
   const name = targetLabel(S.project, S.catalog, target, opts?.paramLabel);
-  const r = createAutomationOps(S.project, S.catalog, target, name, color, start, len, allocId, opts?.current);
+  const ids = S.project.tracks.map(t => t.id);
+  const r = createAutomationOps(S.project, S.catalog, target, name, color, start, len, allocId, opts?.current, recordingNow());
   commit(r.ops, tl('a.au.label'));
+  if (r.inserted != null) shiftTakesOpen(ids, r.track, r.inserted);
   setU('sel', [r.clipId]);
   // the clip lands on the first empty track or a new one at the bottom, often off screen
   revealInPlaylist(r.track, start);
@@ -110,17 +115,29 @@ export function paramMenu(x: number, y: number, target: AutoTarget, reset: (() =
   };
   const ovr = overriddenIds(target);
   const map = ccMapOf(target);
+  const gtarget = globalLearnTarget(target);
+  const gmap = gtarget ? ccMapOfGlobal(target) : undefined;
+  const clipTarget = target.kind === 'clipGain' || target.kind === 'clipPan';
   openMenu(x, y, [
     { t: 'title', label },
     { t: 'item', label: tl('a.au.automate'), kbd: S.project.loop ? tl('a.au.loop') : tl('a.au.bars4'), act: () => automate(target, color, opts) },
     ...(auto ? [{ t: 'item' as const, label: tl('a.au.selClips'), act: () => setU('sel', clips().map(c => c.id)) }] : []),
     ...(ovr.length ? [{ t: 'item' as const, label: tl('a.au.reenable'), title: tl('a.au.reenableTip'), act: () => reEnableAutomation(target) }] : []),
     { t: 'sep' },
-    // MIDI learn (FL's "Link to controller"): bind the next controller this parameter
-    { t: 'item', label: tl('a.au.learnCc'), title: tl('a.au.learnCcTip'), act: () => armCcLearn(target, label, target.kind === 'plugin' ? opts?.current : undefined) },
+    // MIDI learn (FL's "Link to controller"): bind the next controller this parameter. Not
+    // an audio clip's gain or pan: the knob edits every clip of the sample, a binding would
+    // drive one clip (a binding a file already holds can still be removed)
+    ...(clipTarget ? [] : [{ t: 'item' as const, label: tl('a.au.learnCc'), title: tl('a.au.learnCcTip'), act: () => armCcLearn(target, label, isPluginTarget(target) ? opts?.current : undefined) }]),
+    // the global twin (FL's "Override global link", said plainly): only where the target
+    // means the same thing in every project — the master insert, or the selected channel
+    ...(clipTarget || !gtarget || gmap ? [] : [{ t: 'item' as const, label: tl('a.au.learnCcGlobal'), title: tl('a.au.learnCcGlobalTip'), act: () => armCcLearn(gtarget, label, undefined, 'global') }]),
     ...(map ? [
       { t: 'sec' as const, label: tl('a.au.ccTag', { cc: map.cc }) },
       { t: 'item' as const, label: tl('a.au.ccRemove'), act: () => removeCcMap(target, label) },
+    ] : []),
+    ...(gmap ? [
+      { t: 'sec' as const, label: tl('a.au.ccTagGlobal', { cc: gmap.cc }) },
+      { t: 'item' as const, label: tl('a.au.ccRemoveGlobal'), act: () => gtarget && removeCcMapGlobal(gtarget, label) },
     ] : []),
     { t: 'sep' },
     { t: 'item', label: tl('a.au.typeIn'), disabled: !canType || auto, title: auto ? tl('a.au.typeAuto') : !canType ? tl('a.au.typePlugin') : '', act: typeIn },
@@ -294,10 +311,13 @@ class CaptureTweak implements Tweak {
       } else {
         // no envelope yet: create it with its clip, like the right-click "Automate" — same undo step
         const name = targetLabel(S.project, S.catalog, target, this.opts?.paramLabel);
-        const r = createAutomationOps(rawOf(S.project), S.catalog, target, name, this.color || '#e0a44a', start, len, allocId, this.opts?.current);
+        const ids = S.project.tracks.map(t => t.id);
+        const r = createAutomationOps(rawOf(S.project), S.catalog, target, name, this.color || '#e0a44a', start, len, allocId, this.opts?.current, recordingNow());
         this.g.update(r.ops);
+        if (r.inserted != null) shiftTakesOpen(ids, r.track, r.inserted);
         this.auto = structuredClone((r.ops.find(o => o.op === 'putAutomation') as { automation: Automation } | undefined)!.automation);
-        const clip = (r.ops.find(o => o.op === 'putClips') as { clips: { id: Id; start: number; len: number }[] } | undefined)?.clips[0];
+        // the new clip by its id: inserting its lane also moves the clips below it (another putClips)
+        const clip = r.ops.flatMap(o => o.op === 'putClips' ? o.clips : []).find(c => c.id === r.clipId);
         this.clip = clip ? { id: clip.id, start: clip.start, len: clip.len, offset: 0 } : null;
         this.local = clip ? beat => beat - clip.start : beat => beat;
         say(tl('a.au.recStart', { name }));

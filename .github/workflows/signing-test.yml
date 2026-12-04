@@ -1,0 +1,51 @@
+name: Windows signing test
+
+# Run by hand (Actions → Windows signing test → Run workflow) to check SignPath end to end with
+# its test certificate: builds Windows, has the app and the installer signed by the test-signing
+# policy and keeps them as the run's artifact "signed-windows-test". Publishes nothing.
+# See docs/code-signing.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # SignPath reads the unsigned build from this run's artifacts
+  actions: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: App version
+        id: version
+        shell: bash
+        run: echo "version=$(node -p "require('./app/tauri.conf.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: LLVM for the ASIO bindings
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "C:\Program Files\LLVM\bin\libclang.dll")) { choco install llvm -y --no-progress }
+          echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: ui/pnpm-lock.yaml }
+      - run: pnpm --dir ui install --frozen-lockfile
+      - name: Synkopa Keys piano (bundled into the installer)
+        run: node scripts/fetch-keys.mjs
+      - name: Synkopa Demo Synth (VST3 instrument bundled into the installer)
+        run: node scripts/build-demo-synth.mjs
+      - name: Build and sign with SignPath's test certificate
+        uses: ./.github/actions/windows-signed-build
+        with:
+          version: ${{ steps.version.outputs.version }}
+          signing-policy: test-signing
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          trusted: "false"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-windows-test
+          path: publish/
+          retention-days: 7

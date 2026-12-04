@@ -6,7 +6,8 @@ import { keyOf } from '../lib/pattern';
 import { valueAt } from '../lib/automation';
 import { EDGE_INSET, handleAt, HANDLE_MIN_W, type EnvHit } from '../lib/envEdit';
 import type { LaneOverlaps } from '../lib/overlaps';
-import { boundaries, takeEnd, toComp } from '../lib/comp';
+import { boundaries, takeEnd, toTimeline } from '../lib/comp';
+import type { tempoClock } from '../lib/tempoLane';
 import { warpActive } from '../lib/clipOps';
 import { mix } from '../lib/color';
 import { rgba, T } from '../ui/theme';
@@ -14,7 +15,7 @@ import { clamp, dbg, mod } from '../lib/format';
 import { t } from '../lib/i18n';
 import { snapRes } from '../lib/snap';
 import { barLines, compiledSig, isBarStart, type SigPoint } from '../lib/signatures';
-import { getClipPeaks, getPeaks, peakRange } from '../state/peaks';
+import { clipWave, getClipPeaks, getPeaks, peakRange, waveRange } from '../state/peaks';
 import { prefs } from '../state/prefs';
 import { drawGlyph, guessIcon, patternIcon, sampleIcon, trackIcon } from '../ui/instIcons';
 
@@ -25,8 +26,8 @@ export interface View {
   orgX?: number; orgY?: number;
   bw: number; snap: number; spb: number;
   tops: number[]; sel: Set<number>; editable: boolean; recArmedBg: boolean;
-  /** the automation clip under the pointer and the point / handle there */
-  env?: { clip: number; hover: EnvHit | null } | null;
+  /** The automation clip and control under the pointer. */
+  env?: { clip: number; hover: EnvHit | null; deleteHover: boolean } | null;
   /** selected envelope points of one automation clip */
   autoSel?: { clip: number; idx: number[] } | null;
   /** per track: the comp whose take lanes are expanded below it (null = none) */
@@ -45,6 +46,9 @@ export interface View {
   /** arrangement version (`arrVersion`): the lookup tables of `drawGrid` are kept while it holds
    *  (the grid is drawn in several strips per frame when it scrolls) */
   ver?: number;
+  /** device pixels per CSS pixel of the canvas: waveforms draw one column per device pixel */
+  dpr?: number;
+  compTempo?: ReturnType<typeof tempoClock>;
 }
 
 interface Lookups { ver: number; pats: Map<Id, Pattern>; chans: Map<Id, Channel>; sigs: Map<Id, string>; srcs: Map<Id, Source>; autos: Map<Id, Automation>; comps: Map<Id, Comp>; patIcons: Map<number, string | null> }
@@ -68,9 +72,19 @@ const FONT = '500 10px "Geist Variable", Geist, system-ui, sans-serif';
 const MONO9 = '500 9px "Geist Mono Variable", "Geist Mono", monospace';
 const OFFLINE = () => t('d.miss.offline');
 
+export const CLIP_MENU_W = 20;
+const AUTO_CLIP_DELETE_W = 48;
+const AUTO_CLIP_DELETE_ICON_W = 16;
+export const autoClipDeleteRight = (width: number) => width - 8;
+/** Widen the button toward the name while leaving the menu and right trim grip reachable. */
+export const autoClipDeleteLeft = (width: number) => width >= 48
+  ? Math.max(CLIP_MENU_W, autoClipDeleteRight(width) - AUTO_CLIP_DELETE_W)
+  : null;
+
 const patCache = new Map<string, Float32Array>();
+type PreviewPattern = Pick<Pattern, 'id' | 'len' | 'notes'>;
 /** Channels that play more than one key in the pattern (a bass line, chords): the others are one-note parts, i.e. drums. */
-function melodic(p: Pattern, chans: Map<Id, Channel>): Set<Id> {
+function melodic(p: PreviewPattern, chans: Map<Id, Channel>): Set<Id> {
   const first = new Map<Id, number>(), multi = new Set<Id>();
   for (const n of p.notes) {
     const k = keyOf(n, chans.get(n.ch)), f = first.get(n.ch);
@@ -80,10 +94,15 @@ function melodic(p: Pattern, chans: Map<Id, Channel>): Set<Id> {
 }
 /** Row of a note in the clip preview: one row per key of a melodic channel, one row per channel for the rest. */
 const rowKey = (n: Note, chans: Map<Id, Channel>, multi: Set<Id>) => (multi.has(n.ch) ? 'p' + keyOf(n, chans.get(n.ch)) : 'c' + n.ch);
-const patSig = (p: Pattern, chans: Map<Id, Channel>) => { const multi = melodic(p, chans); return p.notes.map(n => rowKey(n, chans, multi) + '@' + n.step + ':' + n.len + (n.muted ? 'm' : '')).join(','); };
+function patSig(p: PreviewPattern, chans: Map<Id, Channel>): string {
+  const multi = melodic(p, chans);
+  const notes = p.notes.map(n => rowKey(n, chans, multi) + '@' + n.step + ':' + n.len + (n.muted ? 'm' : ''));
+  // Drum rows follow channel order even when their notes stay the same.
+  return [...chans.keys()].join(',') + '|' + notes.join(',');
+}
 let curChans = new Map<Id, Channel>();
 /** Note rectangles [beat, y, lenBeats, h]* of a pattern clip body, cached by geometry (zoom-independent). */
-function patRects(p: Pattern, sig: string, offset: number, len: number, h: number, chans = curChans): Float32Array {
+function patRects(p: PreviewPattern, sig: string, offset: number, len: number, h: number, chans = curChans): Float32Array {
   const key = p.id + '|' + offset + '|' + len + '|' + h + '|' + p.len + '|' + sig;
   let r = patCache.get(key);
   if (r) return r;
@@ -116,7 +135,7 @@ function patRects(p: Pattern, sig: string, offset: number, len: number, h: numbe
  * (the Project tab's pattern list): note rectangles [beat, y, lenBeats, h]* in a box `h` px
  * tall and `p.len` beats wide. Cached with the clip previews (same key, same invalidation).
  */
-export function patternPreview(p: Pattern, chans: Map<Id, Channel>, h: number): Float32Array {
+export function patternPreview(p: PreviewPattern, chans: Map<Id, Channel>, h: number): Float32Array {
   return patRects(p, patSig(p, chans), 0, p.len, h, chans);
 }
 
@@ -190,15 +209,25 @@ export function drawGrid(g: CanvasRenderingContext2D, v: View, p: Project, rec: 
 /** Waveform of `take` between timeline px `xa`..`xb`, centred on `mid`. */
 function takeWave(g: CanvasRenderingContext2D, v: View, clip: Clip, t: Take, xa: number, xb: number, mid: number, half: number, gain: number) {
   const pk = getPeaks(t.ref); if (!pk) { g.fillRect(xa, mid, xb - xa, 1); return; }
-  const rate = 100 * v.spb, src = (x: number) => (toComp(clip, x / v.bw) - t.start + t.offset) * rate;
+  const dpr = v.dpr ?? 1, w = 1 / dpr;
+  const start = toTimeline(clip, t.start), clock = v.compTempo;
+  const sourceStart = t.offset * (clock?.secondsPerBeat(start) ?? v.spb);
+  const takeTime = clock?.secondsAt(start) ?? start * v.spb;
+  const src = (x: number) => 100 * ((clock?.secondsAt(x / v.bw) ?? x / v.bw * v.spb) - takeTime + sourceStart);
+  // Use one detail level for the take so repainting a strip matches a full paint.
+  const spb = clock ? (clock.secondsAt(start + t.len) - takeTime) / t.len : v.spb;
+  const wave = waveRange(t.ref, false, false, pk, 100 * spb / v.bw / dpr), n = pk.length / 2;
   g.beginPath();
-  for (let x = Math.floor(xa); x < xb; x++) {
-    const i0 = Math.floor(src(x)), i1 = Math.floor(src(x + 1));
-    if (i0 * 2 >= pk.length) break;
-    if (i1 < 0) continue;
-    const [mn, mx] = peakRange(pk, i0, i1);
+  let c0 = src(Math.floor(xa * dpr) / dpr);
+  for (let k = Math.floor(xa * dpr), ke = Math.ceil(xb * dpr); k < ke; k++) {
+    const x = k / dpr, c1 = src((k + 1) / dpr);
+    if (c0 >= n) break;
+    const from = c0;
+    c0 = c1;
+    if (c1 <= 0) continue;
+    const [mn, mx] = wave(Math.max(0, from), c1);
     const ya = mid - clamp(mx * gain, 0, 1) * half, yb = mid - clamp(mn * gain, -1, 0) * half;
-    g.rect(x, ya, 1, Math.max(0.6, yb - ya));
+    g.rect(x, ya, w, Math.max(0.6, yb - ya));
   }
   g.fill();
 }
@@ -421,16 +450,21 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
   g.save();
   if (c.muted) g.globalAlpha = 0.38;
   g.beginPath(); g.roundRect(cx, cy, cw, ch, 3); g.clip();
-  // an automation clip is a curve, not a block of material: a faint body and no header band (its
-  // name sits on the body), so the filled area under the curve is what reads; notes and audio keep the band
+  // an automation clip is a curve, not a block of material: a faint body, so the filled area under
+  // the curve is what reads. It keeps the header band like every clip: the envelope spans the body
+  // below it, and without the band its top (the control's maximum) looked like a lower value
   const isAuto = c.kind === 'auto';
+  const deleteLeft = isAuto && v.editable ? autoClipDeleteLeft(cw) : null;
   g.fillStyle = mix(color, isAuto ? T.clipBodyPct * 0.4 : T.clipBodyPct, T.clipBase); g.fillRect(cx, cy, cw, ch);
   // header
-  if (!isAuto || sel) { g.fillStyle = sel ? mix(color, T.clipHeadSelPct, T.clipHeadSelTo) : mix(color, T.clipHeadPct, T.clipBase); g.fillRect(cx, cy, cw, 15); }
+  { g.fillStyle = sel ? mix(color, T.clipHeadSelPct, T.clipHeadSelTo) : mix(color, T.clipHeadPct, T.clipBase); g.fillRect(cx, cy, cw, 15); }
   const ink = mix(color, T.clipInkPct, T.clipInkTo);
   const isAudio = c.kind === 'audio';
   const vis0 = Math.max(cx, vx0), vis1 = Math.min(cx + cw, vx1);
   if (cw > 14) {
+    if (deleteLeft !== null) {
+      g.save(); g.beginPath(); g.rect(cx, cy, deleteLeft - 1, 15); g.clip();
+    }
     g.fillStyle = sel ? T.clipTextSel : T.clipText;
     let tx = cx + 5;
     if (c.muted) { g.font = '600 10px "Geist Mono Variable", monospace'; g.fillText('M', tx, cy + 11); tx += 10; }
@@ -460,6 +494,21 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
       g.font = MONO9; g.globalAlpha *= 0.85; g.fillText((c.gain >= 0 ? '+' : '') + c.gain.toFixed(1) + ' dB', ax, cy + 11);
       g.globalAlpha = c.muted ? 0.38 : prevAlpha;
     }
+    if (deleteLeft !== null) g.restore();
+  }
+  if (deleteLeft !== null) {
+    const deleteRight = autoClipDeleteRight(cw);
+    const mx = cx + deleteRight - AUTO_CLIP_DELETE_ICON_W / 2, my = cy + 7.5;
+    const text = sel ? T.clipTextSel : T.clipText;
+    const hot = v.env?.clip === c.id && v.env.deleteHover;
+    g.save();
+    g.fillStyle = rgba(text, hot ? 0.2 : 0.12);
+    g.fillRect(cx + deleteLeft, cy, deleteRight - deleteLeft, 15);
+    g.fillStyle = hot ? text : rgba(text, 0.75);
+    g.font = '500 12px "Geist Variable", Geist, system-ui, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('×', mx, my);
+    g.restore();
   }
   const by = cy + 15;
   if (c.kind === 'auto') {
@@ -502,23 +551,18 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
         return n ? pAt + (t - pTo) * (n.at - pAt) / (n.to - pTo) : pAt + (t - pTo) * (endAt - pAt) / (endTo - pTo);
       };
     }
-    if (pk) {
+    // one column per device pixel, on the device grid, from the finest peaks the zoom needs
+    const dpr = v.dpr ?? 1, wave = clipWave(c, rate / v.bw / dpr);
+    if (pk && wave) {
       g.fillStyle = ink; g.beginPath();
-      const xs = Math.floor(vis0 - cx), xe = Math.ceil(vis1 - cx);
-      for (let x = Math.max(0, xs); x < xe; x++) {
-        let i0: number, i1: number;
-        if (warping) {
-          const t0 = (c.offset + x / v.bw) * v.spb, t1 = (c.offset + (x + 1) / v.bw) * v.spb;
-          i0 = Math.floor(fromAt(t0) * 100);
-          i1 = Math.floor(fromAt(t1) * 100);
-        } else {
-          i0 = Math.floor((c.offset + x / v.bw) * rate);
-          i1 = Math.floor((c.offset + (x + 1) / v.bw) * rate);
-        }
-        if (i0 * 2 >= pk.length) break;
-        const [mn, mx] = peakRange(pk, i0, Math.max(i0 + 1, i1));
-        const ya = mid - clamp(mx * gain, 0, 1) * bh / 2 * 0.92, yb = mid - clamp(mn * gain, -1, 0) * bh / 2 * 0.92;
-        g.rect(cx + x, ya, 1, Math.max(0.6, yb - ya));
+      const n = pk.length / 2, half = bh / 2 * 0.92, w = 1 / dpr;
+      const at = (x: number) => warping ? fromAt((c.offset + (x - cx) / v.bw) * v.spb) * 100 : (c.offset + (x - cx) / v.bw) * rate;
+      for (let k = Math.floor(vis0 * dpr), ke = Math.ceil(vis1 * dpr); k < ke; k++) {
+        const x = k / dpr, c0 = at(Math.max(x, cx));
+        if (c0 >= n) break;
+        const [mn, mx] = wave(c0, at(x + w));
+        const ya = mid - clamp(mx * gain, 0, 1) * half, yb = mid - clamp(mn * gain, -1, 0) * half;
+        g.rect(x, ya, w, Math.max(0.6, yb - ya));
       }
       g.fill();
     } else { g.fillStyle = mix(color, 30, T.clipBase); g.fillRect(cx, mid, cw, 1); }

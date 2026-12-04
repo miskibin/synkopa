@@ -261,6 +261,13 @@ impl Plugins {
         Arc::new(Self::open(live_marker(), crate::plugin_probe::Safety::load()))
     }
 
+    /// For the CLI: no crash marker. The marker belongs to the GUI, which may be running
+    /// meanwhile; a CLI command reading it would take the GUI's live plugins for crash
+    /// suspects, and one that exits without a clean exit would leave its own there.
+    pub fn headless() -> Arc<Self> {
+        Arc::new(Self::open(None, crate::plugin_probe::Safety::load()))
+    }
+
     /// With a given safety check (tests: one without a worker process or a file).
     pub fn with_safety(safety: crate::plugin_probe::Safety) -> Arc<Self> {
         Arc::new(Self::open(None, safety))
@@ -272,6 +279,10 @@ impl Plugins {
         let crash_suspects = marker.as_ref().map(|p| read_marker_at(p)).unwrap_or_default();
         if let Some(p) = &marker {
             write_marker_at(p, &[]);
+        }
+        // before anything (the last project, reopened at start) loads them again
+        for s in &crash_suspects {
+            safety.distrust_after_crash(&s.format, &s.cid, &s.path);
         }
         Plugins {
             handles: Mutex::new(HashMap::new()),
@@ -360,6 +371,35 @@ impl Plugins {
     /// Load `p` from now on although the safety check refused it.
     pub fn trust(&self, p: &PluginRef, instrument: bool) {
         self.safety.trust(&self.request(p, instrument));
+    }
+
+    /// The next project opens without its plugins (`true`: every plugin refused until it is
+    /// open, see [`Self::hold_project`]) or as usual. Returns the hold before, for
+    /// [`Self::restore_hold`] when the open fails.
+    pub fn begin_open(&self, without_plugins: bool) -> crate::plugin_probe::Hold {
+        self.safety.set_hold(crate::plugin_probe::Hold { all: without_plugins, keys: Default::default() })
+    }
+
+    /// An open failed: the project still open keeps the hold it had.
+    pub fn restore_hold(&self, hold: crate::plugin_probe::Hold) {
+        self.safety.set_hold(hold);
+    }
+
+    /// A project opened without plugins is open: its own plugins stay held until each is
+    /// loaded anyway; plugins the user adds now load as usual.
+    pub fn hold_project(&self, p: &wave_engine::Project) {
+        let mut keys = std::collections::HashSet::new();
+        for c in &p.channels {
+            if let Some(pl) = c.plugin() {
+                keys.insert(self.request(pl, true).key());
+            }
+        }
+        for f in p.inserts.iter().flat_map(|m| &m.fx) {
+            if let Some(pl) = &f.plugin {
+                keys.insert(self.request(pl, false).key());
+            }
+        }
+        self.safety.set_hold(crate::plugin_probe::Hold { all: false, keys });
     }
 
     /// Every installed effect of every format this platform hosts (VST3; LV2 on Linux).
@@ -554,6 +594,14 @@ impl Plugins {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A CLI command neither reads nor rewrites the GUI's marker: the GUI may be running.
+    #[test]
+    fn the_cli_leaves_the_gui_crash_marker_alone() {
+        let plugins = Plugins::headless();
+        assert!(plugins.marker.is_none());
+        assert!(plugins.crash_suspects().is_empty());
+    }
 
     /// The plugins that were live when the last session died are the next session's crash
     /// suspects; a clean exit names none, and a released plugin leaves the marker.

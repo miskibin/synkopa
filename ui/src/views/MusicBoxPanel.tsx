@@ -5,6 +5,7 @@ import { MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, 
 import { clamp } from '../lib/format';
 import { t, type TranslationKey } from '../lib/i18n';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
+import { locateMatches } from '../state/locate';
 import { commit } from '../state/edit';
 import { chanById, chanOp } from '../state/pattern';
 import { say } from '../state/ui';
@@ -33,6 +34,7 @@ export function MusicBoxPanel(props: { c: MbChannel }) {
       <Knob key={wheelKey(lab)} label={t(lab)} title={t('b.mb.knobTitle', { title: t(titleKey) })} t={tv} text={text}
         automated={() => isAutomated(target())}
         overridden={() => isOverridden(target())}
+        locate={() => locateMatches(target())}
         onMenu={(x, y) => paramMenu(x, y, target(), reset, props.c.color)}
         onStart={() => { g = autoTweak(target(), t('b.mb.gest', { name: t(lab) }), v => op(v)); }}
         onChange={v => { g?.move(v); say(props.c.name + ' · ' + t(lab).toLowerCase() + ' ' + text()); }}

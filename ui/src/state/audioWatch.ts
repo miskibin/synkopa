@@ -12,6 +12,7 @@ export function audioNotice(prev: AudioStatus | null, next: AudioStatus): string
       ? null : t('d.audio.unavailable', { device: next.unavailableOutput });
   }
   if (next.error && (!prev || prev.error !== next.error)) return t('d.audio.stopped', { err: next.error });
+  if (next.inputError && prev?.inputError !== next.inputError) return t('d.audio.inputLost', { err: next.inputError });
   if (prev && next.restarts > prev.restarts) return t('d.audio.restarted', { why: next.note ?? '' });
   return null;
 }

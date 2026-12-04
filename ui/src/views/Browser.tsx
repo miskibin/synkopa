@@ -9,8 +9,8 @@ import { t } from '../lib/i18n';
 import { rackSampleDrop } from '../lib/rack';
 import { snapFloor } from '../lib/snap';
 import * as A from '../state/actions';
-import { getPeaks, peakRange, peaksVersion } from '../state/peaks';
-import { S } from '../state/store';
+import { getPeaks, peaksVersion, waveRange } from '../state/peaks';
+import { patternDataVersion, rawOf, S } from '../state/store';
 import { barOf } from '../lib/pattern';
 import { openMenu, say, setU, U, type MenuItem } from '../state/ui';
 import { track } from '../ui/drag';
@@ -19,16 +19,16 @@ import { dropClipAt, dropPatternsAt, gridPoint } from './Playlist';
 import { rangeSelect, toggleSelect } from '../lib/mixer';
 import { patternPreview } from './playlistDraw';
 import { setPreviewWave } from '../state/previewWave';
-import { addSampler, addSamplerFiles, chanById, channels, loadIntoSampler, newPattern, samplerTarget, openPattern, replaceWithFile, replaceWithSource, showPatternWindow, type SampleFile, type SamplerLoad } from '../state/pattern';
+import { addSampler, addSamplerFiles, chanById, channels, curPat, loadIntoSampler, selChan, newPattern, samplerTarget, openPattern, replaceWithFile, replaceWithSource, showPatternWindow, type SampleFile, type SamplerLoad } from '../state/pattern';
 import { libGroup, STD_KIT } from '../state/library';
 import { browserSources, FACTORY_FILES } from '../lib/factory';
-import { flatten, groupFiles, groupOpen, GHEAD_H, matches, ROW_H, searchTerms, stepIndex, windowRange, type FlatItem } from '../lib/libraryView';
+import { flatten, groupFiles, groupKeys, groupOpen, GHEAD_H, matches, ROW_H, searchTerms, stepIndex, TREE_INDENT, windowRange, type FlatItem, type TreeGroup } from '../lib/libraryView';
 import { noteName } from '../lib/pitch';
 import { libFileGlyph, libGroupGlyph, type MenuGlyph } from '../ui/menuIcons';
 import { patternItemMenu } from './patternShared';
 import { InstIcon, patternIcon, sampleIcon } from '../ui/instIcons';
 import { PanelBoundary } from '../ui/PanelBoundary';
-import { analysisPending, requestInfo, sampleInfo } from '../state/sampleInfo';
+import { analysisPending, keepInfoFor, requestInfo, sampleInfo } from '../state/sampleInfo';
 import { bpmText, fitsSong, relativeKey, shortKey, songMode } from '../lib/loopFit';
 import { songKey } from '../state/songKey';
 
@@ -88,24 +88,26 @@ function previewSource(s: Source) {
   say(t('d.br.prev', { name: s.name }));
 }
 
-export async function importFiles(paths: string[], at?: { track: number; beat: number }, samples: SampleFile[] = []) {
+/** `fit`: a loop placed on the Playlist plays at the song tempo (the engine stretches what it
+ *  takes for a loop). Only drops from the Library ask for it: a file dragged in from the system
+ *  (a stem, a bounce) lands as it is. */
+export async function importFiles(paths: string[], at?: { track: number; beat: number }, samples: SampleFile[] = [], fit = false) {
   if (!paths.length) return;
   try {
-    // a loop placed on the Playlist plays at the song tempo (the engine stretches what it takes for a loop)
-    const r = await be().importAudio({ paths, track: at?.track, beat: at?.beat, fit: !!at });
+    const r = await be().importAudio({ paths, track: at?.track, beat: at?.beat, fit: fit && !!at });
     if (r.sourceIds.length) for (const f of samples) if (!r.errors.some(e => e.path === f.path)) rememberSample(f);
     if (r.sourceIds.length) setU('cur', { kind: 'audio', ref: r.sourceIds[r.sourceIds.length - 1], clipId: null });
     if (r.clipIds.length) setU('sel', r.clipIds);
     // the failed files are named, not swallowed: everything else imported
-    const fit = r.fitted?.[0];
+    const placed = r.fitted?.[0];
     if (r.errors.length) say(t('d.br.partial', { names: r.errors.map(e => baseName(e.path)).join(', ') }));
-    else if (fit && paths.length === 1) say(t('d.br.fitted', { name: paths.map(p => samples.find(f => f.path === p)?.name?.replace(/\.[^.]+$/, '') ?? baseName(p)).join(', '), from: bpmText(fit.from), to: bpmText(fit.to) }));
+    else if (placed && paths.length === 1) say(t('d.br.fitted', { name: paths.map(p => samples.find(f => f.path === p)?.name?.replace(/\.[^.]+$/, '') ?? baseName(p)).join(', '), from: bpmText(placed.from), to: bpmText(placed.to) }));
     else say(t('d.br.loaded', { names: paths.map(baseName).join(', ') }));
   } catch (err) { say(t('d.br.loadfail', { err: String(err) })); }
 }
 
 /** Import at a client point if it is over the playlist grid. */
-export function importAt(paths: string[], x: number, y: number, alt = false, samples: SampleFile[] = []) {
+export function importAt(paths: string[], x: number, y: number, alt = false, samples: SampleFile[] = [], fit = false) {
   const p = gridPoint(x, y);
   // a MIDI file opens the import dialog (its pattern goes where it was dropped); audio is loaded
   const midi = paths.find(f => /\.midi?$/i.test(f));
@@ -115,7 +117,7 @@ export function importAt(paths: string[], x: number, y: number, alt = false, sam
     if (!paths.length) return;
   }
   if (!p.inside || p.track < 0) return importFiles(paths, undefined, samples);
-  return importFiles(paths, { track: p.track, beat: Math.max(0, snapFloor(p.beat, A.snapUnit(alt))) }, samples);
+  return importFiles(paths, { track: p.track, beat: Math.max(0, snapFloor(p.beat, A.snapUnit(alt))) }, samples, fit);
 }
 
 function Thumb(props: { src: Source }) {
@@ -126,12 +128,13 @@ function Thumb(props: { src: Source }) {
     const W = cv.clientWidth || 180, H = 14, dpr = window.devicePixelRatio || 1;
     fitCanvas(cv, W, H);
     const g = cv.getContext('2d')!; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-    const bins = pk.length / 2, mid = H / 2;
+    // one column per device pixel: a one-shot's few dozen overview columns would be a staircase
+    const bins = pk.length / 2, mid = H / 2, cols = Math.max(1, Math.round(W * dpr));
+    const wave = waveRange(props.src.id, false, false, pk, bins / cols);
     g.globalAlpha = 0.7; g.fillStyle = props.src.color; g.beginPath();
-    for (let x = 0; x < W; x++) {
-      const a = Math.floor(x / W * bins), b = Math.max(a + 1, Math.floor((x + 1) / W * bins));
-      const [mn, mx] = peakRange(pk, a, b);
-      g.rect(x, mid - mx * mid, 1, Math.max(0.6, (mx - mn) * mid));
+    for (let k = 0; k < cols; k++) {
+      const [mn, mx] = wave(k / cols * bins, (k + 1) / cols * bins);
+      g.rect(k / dpr, mid - mx * mid, 1 / dpr, Math.max(0.6, (mx - mn) * mid));
     }
     g.fill();
   });
@@ -149,7 +152,7 @@ let scratch: HTMLCanvasElement | null = null;
  * row each, melodic parts by key), one pass across the full width. Empty patterns draw a
  * faint baseline. Redraws when the notes, the channels or the panel width change.
  */
-function PatPreview(props: { pat: Pattern; chans: Map<Id, Channel> }) {
+function PatPreview(props: { pat: Pattern; notes: Pattern['notes']; chans: Map<Id, Channel> }) {
   let el!: HTMLImageElement;
   const [w, setW] = createSignal(0);
   onMount(() => {
@@ -160,7 +163,7 @@ function PatPreview(props: { pat: Pattern; chans: Map<Id, Channel> }) {
   const src = createMemo(() => {
     const W = w(), p = props.pat;
     if (!W) return '';
-    const r = patternPreview(p, props.chans, PREVIEW_H); // reads every note: tracks edits
+    const r = patternPreview({ id: p.id, len: p.len, notes: props.notes }, props.chans, PREVIEW_H);
     const dpr = window.devicePixelRatio || 1;
     const cv = (scratch ??= document.createElement('canvas'));
     fitCanvas(cv, W, PREVIEW_H);
@@ -227,20 +230,23 @@ function PatternsTab() {
       </div>
       <div class="plist">
         <For each={S.project.patterns}>
-          {p => (
-            <div class={['pitem', { on: U.patSel.length ? U.patSel.includes(p.id) : U.cur?.kind === 'pat' && U.cur.ref === p.id }]} title={t('d.br.pat.tip')} style={{ '--c': p.color }}
+          {p => {
+            // Follow note-array replacement in the plain mirror without subscribing to each
+            // note field. During a local note drag only the edited row gets a new array.
+            const notes = createMemo(() => { patternDataVersion(); return rawOf(p).notes; });
+            return <div class={['pitem', { on: U.patSel.length ? U.patSel.includes(p.id) : U.cur?.kind === 'pat' && U.cur.ref === p.id }]} title={t('d.br.pat.tip')} style={{ '--c': p.color }}
               onContextMenu={e => { e.preventDefault(); patternItemMenu(p, e.clientX, e.clientY); }}
               onPointerDown={e => pressPattern(p, e)}>
               <div class="prow">
-                <Show when={patternIcon(p, chanMap(), (id: number) => S.project.sources.find(s => s.id === id))} fallback={<span style={{ width: '8px', height: '8px', 'border-radius': '2px', flex: 'none', background: p.color }} />}>
+                <Show when={patternIcon({ name: p.name, notes: notes() }, chanMap(), (id: number) => S.project.sources.find(s => s.id === id))} fallback={<span style={{ width: '8px', height: '8px', 'border-radius': '2px', flex: 'none', background: p.color }} />}>
                   {id => <span class="picon" style={{ color: p.color }}><InstIcon id={id()} size={12} /></span>}
                 </Show>
                 <span class="nm">{p.name}</span>
                 <span class="meta">{t('d.br.bars', { n: p.len / barOf(p) })}</span>
               </div>
-              <PatPreview pat={p} chans={chanMap()} />
-            </div>
-          )}
+              <PatPreview pat={p} notes={notes()} chans={chanMap()} />
+            </div>;
+          }}
         </For>
       </div>
     </div>
@@ -352,7 +358,11 @@ function ensure(key: string): Promise<void> {
   if (!p) {
     setLib('errs', key, undefined);
     p = be().libraryFiles(listQuery(key)).then(
-      r => { setLib('files', key, r.files); setLib('trunc', key, r.truncated || undefined); void requestInfo(r.files.map(f => f.path)); },
+      r => {
+        // a folder removed while its walk ran: its listing must not come back (nor be analysed)
+        if (key.startsWith('f:') && !lib.folders.includes(key.slice(2))) return;
+        setLib('files', key, r.files); setLib('trunc', key, r.truncated || undefined); void requestInfo(r.files.map(f => f.path));
+      },
       e => setLib('errs', key, String(e)),
     ).finally(() => loading.delete(key));
     loading.set(key, p);
@@ -392,6 +402,8 @@ function setFilter(kind: KindFilter, fits: boolean) {
 const matchCount = (key: string) => (lib.files[key] ?? []).reduce((n, f) => n + (keeps(f) ? 1 : 0), 0);
 /** Every file of the lists loaded so far, by path. */
 const loadedFiles = () => { const m = new Map<string, LibFile>(); for (const fs of Object.values(lib.files)) for (const f of fs ?? []) m.set(f.path, f); return m; };
+// the loaded lists are filtered on their analysis and are not asked again: their answers stay
+keepInfoFor(() => new Set(loadedFiles().keys()));
 /** "Find similar": ranks the analysed files of every list against `f` (all lists are loaded and analysed for it). */
 let similarRequest = 0;
 async function findSimilar(f: LibFile) {
@@ -487,6 +499,19 @@ function fileTarget(x: number, y: number): SampleDrop {
   }
   return { kind: w || el?.closest('.rackwin') ? 'append' : 'import' };
 }
+const isMidi = (path: string) => /\.midi?$/i.test(path);
+/**
+ * Where a MIDI file dropped at `x, y` goes into an existing channel (FL): onto the Piano roll, the
+ * channel it edits; onto a Channel Rack row, that channel — in the current pattern either way.
+ * Anywhere else (null) it becomes a new pattern with channels of its own.
+ */
+function midiTarget(x: number, y: number): { pattern: Id; ch: Channel; row?: HTMLElement } | null {
+  const el = document.elementFromPoint(x, y) as HTMLElement | null, pat = curPat();
+  if (!el || !pat) return null;
+  if (el.closest('.rollwin')) { const ch = selChan(); return ch ? { pattern: pat.id, ch } : null; }
+  const row = el.closest<HTMLElement>('.rackwin [data-ch]'), ch = row ? chanById(Number(row.dataset.ch)) : undefined;
+  return ch && row ? { pattern: pat.id, ch, row } : null;
+}
 let marked: HTMLElement | undefined;
 function markRow(row?: HTMLElement, kind?: 'replace' | 'before' | 'after') {
   if (marked === row && marked?.dataset.sampleDrop === kind) return;
@@ -520,11 +545,19 @@ const dropIndex = (d: { kind: 'before' | 'after'; channel: Channel }) => () => {
  * Channel Rack they become sampler channels (FL) — a row's edge inserts there, its middle replaces
  * the sample (the other files follow it as new channels); elsewhere they go to the Playlist / the project.
  */
-function dropFiles(files: SampleFile[], x: number, y: number, alt: boolean) {
+function dropFiles(files: SampleFile[], x: number, y: number, alt: boolean, fromLibrary = false) {
+  const midi = files.find(f => isMidi(f.path)), into = midi && midiTarget(x, y);
+  if (midi && into) {
+    // into the channel under the pointer, not a new "Synkopa Piano" channel; audio dropped with it
+    // goes where audio goes
+    void A.midiImport({ path: midi.path, into: { pattern: into.pattern, ch: into.ch.id } });
+    files = files.filter(f => !isMidi(f.path));
+    if (!files.length) return;
+  }
   const d = fileTarget(x, y);
-  const audio = files.filter(f => !/\.midi?$/i.test(f.path));
+  const audio = files.filter(f => !isMidi(f.path));
   // a MIDI file is never a sample: the import dialog handles it (and whatever came with it) as before
-  if (d.kind === 'import' || audio.length < files.length) return void importAt(files.map(f => f.path), x, y, alt, audio);
+  if (d.kind === 'import' || audio.length < files.length) return void importAt(files.map(f => f.path), x, y, alt, audio, fromLibrary);
   if (d.kind === 'replace') {
     const [first, ...rest] = audio;
     void replaceWithFile(d.channel, first).then(() => {
@@ -544,17 +577,26 @@ function dropSource(src: Source, x: number, y: number, alt: boolean) {
   dropClipAt(x, y, 'audio', src.id, alt);
 }
 
+/** What a MIDI file dragged to `x, y` would do: the ghost's label, or null (the Playlist / a new pattern take it). */
+function midiOver(x: number, y: number): string | null {
+  const into = midiTarget(x, y);
+  markRow(into?.row, into?.row ? 'replace' : undefined);
+  return into ? t('d.br.dropMidiInto', { name: into.ch.name }) : null;
+}
+let osPaths: string[] = [];
 /**
- * Files dragged in from the system (Explorer, a web browser): while they hover, the rack row they
- * would land on is marked and a label says what the drop does; over anything else the Playlist's
- * drop hint shows. Returns whether the rack is the target.
+ * Files dragged in from the system (Explorer, a web browser): while they hover, the rack row (or
+ * for a MIDI file, the Piano roll's channel) they would land in is marked and a label says what the
+ * drop does; over anything else the Playlist's drop hint shows. Returns whether that is the target.
  */
-export function osDragOver(x: number, y: number): boolean {
-  const label = sampleOver(x, y);
+export function osDragOver(x: number, y: number, paths: string[] = []): boolean {
+  // the files are named when the drag enters the window, not on every move
+  if (paths.length) osPaths = paths;
+  const label = osPaths.some(isMidi) ? midiOver(x, y) : sampleOver(x, y);
   setU('ghost', label ? { x: x + 12, y: y + 8, name: label, color: '#47b8a8' } : null);
   return label != null;
 }
-export function osDragEnd() { markRow(); setU('ghost', null); }
+export function osDragEnd() { osPaths = []; markRow(); setU('ghost', null); }
 export function osDrop(paths: string[], x: number, y: number, alt: boolean) {
   osDragEnd();
   dropFiles(paths.map(path => ({ path })), x, y, alt);
@@ -595,12 +637,16 @@ function loopTip(i: { tempo: SampleTempo; key?: SampleKey }) {
     + (i.key ? t('d.br.info.key', { key: shortKey(i.key), kfrom: from(i.key.from) }) : '');
 }
 
-function FileRow(props: { f: LibFile; k: string; sub: boolean }) {
+/** Indent of a tree row `depth` folders deep (a file lines up under its folder's icon). */
+const folderPad = (depth: number) => 8 + depth * TREE_INDENT;
+const filePad = (depth: number) => (depth ? 30 + (depth - 1) * TREE_INDENT : 10);
+
+function FileRow(props: { f: LibFile; k: string; depth: number }) {
   const f = props.f, color = GROUP_COLOR.get(f.group);
   // a loop shows its tempo and key (from the background analysis) where a one-shot shows its note
   const loopInfo = () => { const i = sampleInfo(f.path); return i?.kind === 'loop' && i.tempo ? { tempo: i.tempo, key: i.key } : null; };
   return (
-    <div class={['fitem', { playing: U.previewing && U.previewPath === f.path, sel: rowSelected(props.k, f.path), sub: props.sub }]} data-path={f.path} title={t('d.br.file.tip')}
+    <div class={['fitem', { playing: U.previewing && U.previewPath === f.path, sel: rowSelected(props.k, f.path) }]} style={props.depth ? { 'padding-left': filePad(props.depth) + 'px' } : undefined} data-path={f.path} title={t('d.br.file.tip')}
       {...middleLoad(() => ({ file: f }))}
       onContextMenu={e => {
         e.preventDefault(); setLib('sel', { key: props.k, path: f.path });
@@ -611,7 +657,7 @@ function FileRow(props: { f: LibFile; k: string; sub: boolean }) {
         e.preventDefault(); setLib('sel', { key: props.k, path: f.path }); listEl?.focus({ preventScroll: true });
         // FL: the press itself plays the sample, from the top every time (a second click never stops it; Esc does)
         startPreview(f);
-        dragGhost(e, f.name, color ?? '#47b8a8', () => {}, (x, y, alt) => dropFiles([f], x, y, alt), sampleOver);
+        dragGhost(e, f.name, color ?? '#47b8a8', () => {}, (x, y, alt) => dropFiles([f], x, y, alt, true), isMidi(f.path) ? midiOver : sampleOver);
       }}>
       <span class="fico" style={{ color: color ?? 'var(--fg4)' }}><Glyph g={libFileGlyph(f)} size={11} /></span>
       <span class="ell nm">{f.name.replace(/\.[^.]+$/, '')}</span>
@@ -623,11 +669,11 @@ function FileRow(props: { f: LibFile; k: string; sub: boolean }) {
   );
 }
 
-function GroupHead(props: { k: string; g: { name: string; total: number }; open: boolean }) {
-  const key = () => props.k + '|' + props.g.name;
+function GroupHead(props: { k: string; g: TreeGroup; open: boolean; depth: number }) {
+  const key = () => props.k + '|' + props.g.key;
   const choices = () => (narrowed() ? 'sopen' : 'gopen');
   return (
-    <div class="grow" role="button" aria-expanded={props.open ? 'true' : 'false'} title={t('d.br.group.tip', { n: props.g.total })} style={{ '--c': GROUP_COLOR.get(props.g.name) ?? 'var(--fg3)' }}
+    <div class="grow" role="button" aria-expanded={props.open ? 'true' : 'false'} title={(props.g.key !== props.g.name ? props.g.key + '\n' : '') + t('d.br.group.tip', { n: props.g.total })} style={{ '--c': GROUP_COLOR.get(props.g.key) ?? 'var(--fg3)', 'padding-left': folderPad(props.depth) + 'px' }}
       onClick={() => { setLib(choices(), key(), !props.open); if (!narrowed()) saveBrowserOpen(); }}>
       <Chev open={props.open} />
       <span class="gico"><Glyph g={libGroupGlyph(props.g.name)} size={11} /></span>
@@ -686,14 +732,14 @@ function FileList(props: { k: string }) {
                 <div style={{ position: 'absolute', top: w().f[w().i0]?.y + 'px', left: 0, right: 0 }}>
                   <For each={slice()}>
                     {it => it.kind === 'ghead'
-                      ? <GroupHead k={props.k} g={it.g!} open={!!it.open} />
-                      : <FileRow f={it.f!} k={props.k} sub={!!it.sub} />}
+                      ? <GroupHead k={props.k} g={it.g!} open={!!it.open} depth={it.depth} />
+                      : <FileRow f={it.f!} k={props.k} depth={it.depth} />}
                   </For>
                 </div>
               )}
             </Show>
           </div>
-          <Show when={lib.trunc[props.k]}><div class="fnote">{t('d.br.truncated')}</div></Show>
+          <Show when={lib.trunc[props.k]}><div class="fnote">{t('d.br.truncated', { n: (all()?.length ?? 0).toLocaleString() })}</div></Show>
         </Show>
       </Show>
     </div>
@@ -754,7 +800,7 @@ function LibraryTab() {
     be().libraryInstall(k.id).catch(e => { setLib('progress', k.id, undefined); say(t('d.br.insterr', { err: String(e) })); });
   };
   const addFolder = async () => { try { setLib('folders', await be().libraryAddFolder()); if (narrowed()) loadAll(); } catch (e) { say(String(e)); } };
-  const removeFolder = async (p: string) => { try { setLib('folders', await be().libraryRemoveFolder(p)); setLib('files', 'f:' + p, undefined); setLib('trunc', 'f:' + p, undefined); setLib('open', 'f:' + p, false); saveBrowserOpen(); } catch (e) { say(String(e)); } };
+  const removeFolder = async (p: string) => { try { setLib('folders', await be().libraryRemoveFolder(p)); loading.delete('f:' + p); setLib('files', 'f:' + p, undefined); setLib('trunc', 'f:' + p, undefined); setLib('open', 'f:' + p, false); saveBrowserOpen(); } catch (e) { say(String(e)); } };
   // browsing: every kit and folder; searching: the installed ones the search found something in
   const kits = () => lib.kits.filter(k => k.id !== STD_KIT && (!narrowed() || (k.installed && matchCount('k:' + k.id) > 0)));
   const mine = () => kits().filter(k => k.installed || lib.progress[k.id]), avail = () => kits().filter(k => !k.installed && !lib.progress[k.id]);
@@ -781,7 +827,7 @@ function LibraryTab() {
         for (const key of Object.keys(draft.gopen)) draft.gopen[key] = false;
         // Small lists default to expanded groups: close those too, even without a saved choice.
         for (const [key, files] of Object.entries(draft.files)) {
-          for (const f of files ?? []) if (f.group) draft.gopen[key + '|' + f.group] = false;
+          for (const f of files ?? []) for (const g of groupKeys(f.group)) draft.gopen[key + '|' + g] = false;
         }
       });
       setU('browserSec', 'std', true);
@@ -866,7 +912,7 @@ function LibraryTab() {
               <Show when={sim().files} fallback={<div class="fnote">{t('d.br.loading')}</div>}>
                 {files => (
                   <Show when={files().length} fallback={<div class="fnote">{t('d.br.similar.none', { n: sim().among })}</div>}>
-                    <div class="flist"><For each={files()}>{f => <FileRow f={f} k="similar" sub={false} />}</For></div>
+                    <div class="flist"><For each={files()}>{f => <FileRow f={f} k="similar" depth={0} />}</For></div>
                     <div class="bnote">{t('d.br.similar.among', { n: sim().among })}</div>
                   </Show>
                 )}
@@ -877,7 +923,7 @@ function LibraryTab() {
         <div ref={contentEl} style={{ display: lib.similar ? 'none' : undefined }}>
         <Show when={lib.error}><div class="bnote" style={{ color: 'var(--danger)' }}>{lib.error}</div></Show>
         <Show when={nothing()}><div class="bnote">{searching() ? t('d.br.nomatch', { q: lib.q.trim() }) : t('d.br.f.none')}</div></Show>
-        <Show when={searchTruncated()}><div class="bnote">{t('d.br.searchtrunc')}</div></Show>
+        <Show when={searchTruncated()}><div class="bnote">{t('d.br.searchtrunc', { n: Math.max(0, ...lib.folders.filter(f => lib.trunc['f:' + f]).map(f => lib.files['f:' + f]?.length ?? 0)).toLocaleString() })}</div></Show>
         <Show when={!narrowed() && favs().length}>
           <div class="bfav">
             <button type="button" class="bhead tog" style={{ width: '100%', background: 'transparent', border: 0, 'text-align': 'left', cursor: 'pointer' }} aria-expanded={favOpen() ? 'true' : 'false'} onClick={toggleFavSec}>
@@ -886,7 +932,7 @@ function LibraryTab() {
               <span class="hmeta">{favs().length}</span>
             </button>
             <Show when={favOpen()}>
-              <div class="flist"><For each={favs()}>{f => <FileRow f={f} k="fav" sub={false} />}</For></div>
+              <div class="flist"><For each={favs()}>{f => <FileRow f={f} k="fav" depth={0} />}</For></div>
             </Show>
           </div>
         </Show>
@@ -898,7 +944,7 @@ function LibraryTab() {
               <span class="hmeta">{recentSamples().length}</span>
             </button>
             <Show when={recentOpen()}>
-              <div class="flist"><For each={recentSamples()}>{f => <FileRow f={f} k="recent" sub={false} />}</For></div>
+              <div class="flist"><For each={recentSamples()}>{f => <FileRow f={f} k="recent" depth={0} />}</For></div>
             </Show>
           </div>
         </Show>

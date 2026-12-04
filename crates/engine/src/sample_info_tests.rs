@@ -33,6 +33,77 @@ fn names_give_tempo_key_and_kind() {
     assert_eq!(name_tags("Fill Loop", "One Shots").kind, Some(SampleKind::Loop));
 }
 
+/// Names that must and must not give a key: short words only count when written the way keys
+/// are (`Am`, `Ebm`, `Bb`), never decibels, radio bands, times of day or letter pairs.
+#[test]
+fn only_words_written_as_keys_are_keys() {
+    let keyed = [
+        ("Drums_124_Am", (9, true)),
+        ("SO_Drums_124_Am", (9, true)),
+        ("pad 128bpm C#m", (1, true)),
+        ("Pad_F#m_120", (6, true)),
+        ("Bass Ebm 140", (3, true)),
+        ("Lead_Cmaj_128", (0, false)),
+        ("Chords_Gm", (7, true)),
+        ("Strings Bb 100", (10, false)),
+        ("Keys Db 90", (1, false)),
+        ("Keys F# 90", (6, false)),
+        ("Chords A minor 120", (9, true)),
+        ("Chords E Major", (4, false)),
+        ("loop-keys-sinister-148-cmin", (0, true)),
+        ("loop-rhodes-suspense-70-csharpmin", (1, true)),
+        ("loop-guitar-acoustic-129-fsharpmin", (6, true)),
+        ("loop-piano-ambient-104-dsharp", (3, false)),
+        ("loop-piano-arp-165-ebmin", (3, true)),
+        ("PAD_AMIN_120", (9, true)),
+        ("Rhodes key E 95", (4, false)),
+    ];
+    for (name, key) in keyed {
+        assert_eq!(tags(name).key, Some(key), "{name}");
+    }
+    let unkeyed = [
+        "Drums_-6dB_Loop",
+        "Drums -12db 124",
+        "FM_Bass_120",
+        "fm bass 120",
+        "3AM_Vibes_Loop",
+        "Vibes am 120",
+        "AB_Test_Loop",
+        "DB_Loop_120",
+        "BB_Kick",
+        "Kick A",
+        "Snare e 02",
+        "Top 120bpm",
+        "Bass ebm 128",
+        "Chords a minor 120",
+        "Abc Loop 120",
+        "Bbpm 120",
+    ];
+    for name in unkeyed {
+        assert_eq!(tags(name).key, None, "{name}");
+    }
+}
+
+/// A hit whose length happens to be a whole number of beats at a number in its name is still
+/// a hit: the bare number is confirmed only for a file that does not sound like a one-shot.
+#[test]
+fn a_bar_long_hit_with_a_number_stays_a_one_shot() {
+    // 4 beats at 64 BPM, dying away like a cymbal
+    let crash: Vec<f32> = (0..(3.75 * SR as f64) as usize)
+        .map(|i| ((i as f32 * 0.7).sin() + (i as f32 * 1.3).sin()) * (-(i as f32) / (SR as f32 * 0.5)).exp())
+        .collect();
+    assert_eq!(analyze_mono(&crash, SR, Path::new("Crash 64.wav")).kind, SampleKind::OneShot);
+    // 8 beats at 150 of a held 808: it does not die away, but it is named for a hit and short
+    let long808: Vec<f32> = (0..(3.2 * SR as f64) as usize).map(|i| (i as f32 * 0.008).sin() * 0.8).collect();
+    assert_eq!(analyze_mono(&long808, SR, Path::new("808 Long 150.wav")).kind, SampleKind::OneShot);
+    // named a loop, the number is the loop's tempo
+    let looped = analyze_mono(&long808, SR, Path::new("808 Loop 150.wav"));
+    assert_eq!(looped.tempo.map(|t| (t.bpm, t.from)), Some((150.0, Origin::Name)));
+    // and a steady loop with a bare number keeps it
+    let top = analyze_mono(&drum_loop(120.0, 8.0), SR, Path::new("Top_120.wav"));
+    assert_eq!(top.tempo.map(|t| (t.bpm, t.from)), Some((120.0, Origin::Name)));
+}
+
 #[test]
 fn a_tempo_folds_to_the_song() {
     assert_eq!(fold_tempo(70.0, 140.0), 140.0);
@@ -231,4 +302,19 @@ fn the_tempo_only_path_decides_like_the_full_analysis() {
         let quick = loop_tempo(&a, Path::new(name));
         assert_eq!(quick, (full.kind == SampleKind::Loop).then(|| full.tempo.unwrap().bpm), "{name}");
     }
+}
+
+/// A long file with a tempo in its name is a stem or a take: it is not stretched on a drop.
+#[test]
+fn a_stem_named_with_a_tempo_is_not_fitted() {
+    let short = drum_loop(128.0, 16.0);
+    let a = Audio::from_stereo(short.iter().flat_map(|v| [*v, *v]).collect(), SR, 1);
+    assert_eq!(loop_tempo(&a, Path::new("Drums_128BPM.wav")), Some(128.0));
+    // 96 beats (24 bars) at 128: longer than any loop
+    let long = drum_loop(128.0, 96.0);
+    let info = analyze_mono(&long, SR, Path::new("Song_Vox_128BPM.wav"));
+    assert_eq!(info.tempo.map(|t| t.bpm), Some(128.0), "the browser still shows its tempo");
+    assert_eq!(fit_tempo(&info), None);
+    let a = Audio::from_stereo(long.iter().flat_map(|v| [*v, *v]).collect(), SR, 1);
+    assert_eq!(loop_tempo(&a, Path::new("Song_Vox_128BPM.wav")), None);
 }

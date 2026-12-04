@@ -3,6 +3,7 @@ import '@fontsource-variable/geist-mono';
 import './styles.css';
 import { render } from '@solidjs/web';
 import { getBackend } from './api/backend';
+import { setPointerLock, setPointerWarp } from './ui/drag';
 import { install, onStateEvent } from './state/edit';
 import { S, setS } from './state/store';
 import { openRack } from './state/pattern';
@@ -33,6 +34,12 @@ if (import.meta.env.VITE_PERF) void import('./perfHook'); // perf harness only; 
 
 async function boot() {
   const be = await getBackend();
+  // a drag that hid the pointer puts it back on the control's grip (a fader's cap, an EQ point)
+  if (be.win?.setCursor) setPointerWarp((x, y) => void be.win!.setCursor!(x, y));
+  // the desktop app on Linux (WebKitGTK): dragging a knob has frozen the app there, and the
+  // pointer lock is the one thing those drags do that no other drag does. Drags run unlocked
+  // (the pointer shows and moves) until the lock is known to be safe there
+  if (be.win && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) setPointerLock(false);
   watchFullscreen();
   if (prefs().startFullscreen) void setFullscreen(true);
   const [catalog, state] = await Promise.all([be.fxCatalog(), be.getState()]);

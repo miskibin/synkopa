@@ -62,6 +62,8 @@ fn project(instrument: &str, articulation: Option<u8>, notes: Vec<Note>) -> Proj
     }];
     p.clips = vec![Clip {
         warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
         id: 1,
         track: 0,
         start: 0.0,

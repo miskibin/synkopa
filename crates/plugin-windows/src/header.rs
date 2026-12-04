@@ -1,6 +1,7 @@
 //! Synkopa's header above a plugin's own interface (FL Studio's wrapper bar): the window's name,
-//! a gear that opens Synkopa's settings for the plugin, and a close button. The OS frame is
-//! off; the header is the title bar (drag it to move the window).
+//! the app's strip for it (an instrument channel's LED, pan, volume and mixer box; an effect's
+//! mix knob; [`Strip`]), a gear that opens Synkopa's settings for the plugin, and a close
+//! button. The OS frame is off; the header is the title bar (drag it to move the window).
 //!
 //! Drawn in software into a `0x00RRGGBB` pixel buffer, identical on every platform: Win32
 //! blits it with `StretchDIBits`, X11 with `PutImage`. Text is Geist (the app's UI font,
@@ -26,6 +27,35 @@ const ICON_HI: u32 = 0xf2f4f7; // --fg-hi
 const HOVER: u32 = 0x252b34; // --line
 const CLOSE_HOVER: u32 = 0xe05263; // --red
 const ACCENT: u32 = 0x4f8ef7; // --blue
+                              // the strip (ui/src/styles.css `.knob.hd`, `.rkled`, `.cins.hd`)
+const KNOB_TRACK: u32 = 0x3c4452; // --line3
+const KNOB_PTR: u32 = 0xf4f6f9; // --fg-hi
+const PAN: u32 = 0xb18cf5; // --pan
+const LABEL: u32 = 0x808a99; // --fg5
+const VALUE: u32 = 0xc0c6cf; // --fg2
+const LED_ON: u32 = 0x4ec08a; // --green
+const LED_OFF: u32 = 0x2f343d; // --fg5 at 30 % over --bg1
+const BOX_BG: u32 = 0x111318; // --bg1
+const BOX_LINE: u32 = 0x2a303b; // --line
+const BOX_LINE_HI: u32 = 0x4a5362; // between --line3 and --fg6: the hovered box
+const BOX_FG: u32 = 0x8fb6ff; // --blue-hi
+
+// the strip's geometry at 100 %
+const LED_W: f32 = 16.0;
+const KNOB_DIAL: f32 = 20.0;
+/// A knob with its label and value beside the dial (`.knob.hd`).
+const KNOB_W: f32 = 74.0;
+/// A knob without them, in a narrow window.
+const KNOB_COMPACT_W: f32 = 24.0;
+const BOX_MIN_W: f32 = 28.0;
+const BOX_H: f32 = 20.0;
+const STRIP_GAP: f32 = 4.0;
+/// Room the title keeps before the strip gives way.
+const TITLE_MIN: f32 = 48.0;
+/// Text sizes of the strip at 100 %.
+const LABEL_PX: f32 = 10.0;
+const VALUE_PX: f32 = 10.5;
+const BOX_PX: f32 = 11.0;
 
 /// A part of the header under the pointer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,13 +71,91 @@ pub enum Part {
     /// (FL Studio's "Typing keyboard priority"; [`crate::keys`]). Lit while on.
     Keys,
     Close,
+    /// The channel's LED: lit = audible. Click mutes / unmutes, right-click (or Ctrl+click) solos.
+    Led,
+    /// A knob of the strip.
+    Knob(Ctl),
+    /// The mixer box: the insert the channel plays into.
+    Insert,
+}
+
+impl Part {
+    /// A part of the app's strip, not one of the window's own buttons.
+    pub fn is_strip(self) -> bool {
+        matches!(self, Part::Led | Part::Knob(_) | Part::Insert)
+    }
+}
+
+/// A knob in the header's strip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Ctl {
+    Pan,
+    Vol,
+    /// An effect's dry / wet.
+    Mix,
+}
+
+impl Ctl {
+    /// Its name in what the app hears and says (`plugin-chan`'s `what`, the strip's `ctl`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Ctl::Pan => "pan",
+            Ctl::Vol => "vol",
+            Ctl::Mix => "mix",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "pan" => Ctl::Pan,
+            "vol" => Ctl::Vol,
+            "mix" => Ctl::Mix,
+            _ => return None,
+        })
+    }
+
+    fn color(self) -> u32 {
+        match self {
+            Ctl::Pan => PAN,
+            Ctl::Vol | Ctl::Mix => ACCENT,
+        }
+    }
+}
+
+/// A knob as the app shows it: the label and value text come from the app (its language, its
+/// units); `pos` is the normalised position 0..1 and `zero` where its arc starts (0.5 for pan).
+#[derive(Debug, Clone, PartialEq)]
+pub struct KnobView {
+    pub ctl: Ctl,
+    pub label: String,
+    pub pos: f32,
+    pub zero: f32,
+    pub text: String,
+}
+
+/// The mixer box: the insert's number ("M" for the master, "—" for "follows the clip's track").
+#[derive(Debug, Clone, PartialEq)]
+pub struct InsertView {
+    pub label: String,
+    /// The channel has no insert of its own (drawn dimmer).
+    pub auto: bool,
+}
+
+/// The app's controls for the plugin's channel or effect, right of the title (FL's wrapper):
+/// what the app last pushed ([`crate::Service::set_strip`]).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Strip {
+    /// The channel's LED (`Some(lit)`); effects have none.
+    pub led: Option<bool>,
+    pub knobs: Vec<KnobView>,
+    pub insert: Option<InsertView>,
 }
 
 /// Whether headers carry the keyboard button: only where the backend routes keys
 /// ([`crate::keys`]; Windows). Elsewhere it would be a button that does nothing.
 pub const KEYS_BUTTON: bool = cfg!(windows);
 
-/// What the header shows. `hover` / `pressed` are the button under the pointer.
+/// What the header shows. `hover` / `pressed` are the part under the pointer.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Header {
     pub title: String,
@@ -60,6 +168,24 @@ pub struct Header {
     pub tag: u64,
     /// Whether the keyboard button is drawn (and hit) at all ([`KEYS_BUTTON`]).
     pub keys_button: bool,
+    /// The app's strip, once the app gave one.
+    pub strip: Option<Strip>,
+}
+
+/// Where the header's parts are, device pixels: `parts` are `(part, x0, x1)` spans across the
+/// full height; the title runs up to `title_end`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Layout {
+    pub parts: Vec<(Part, i32, i32)>,
+    pub title_end: i32,
+    /// The knobs are drawn without their label and value (a narrow window).
+    pub compact: bool,
+}
+
+impl Layout {
+    pub fn span(&self, part: Part) -> Option<(i32, i32)> {
+        self.parts.iter().find(|(p, ..)| *p == part).map(|&(_, a, b)| (a, b))
+    }
 }
 
 /// Header height in device pixels at `scale`.
@@ -67,26 +193,95 @@ pub fn height(scale: f32) -> u32 {
     (HEIGHT * scale.max(0.5)).round() as u32
 }
 
-/// The part of a `width`-pixel header at (`x`, `y`), device pixels; `keys_button`: the
-/// header carries the keyboard button (left of the pin).
+/// The part of a `width`-pixel header without a strip at (`x`, `y`), device pixels;
+/// `keys_button`: the header carries the keyboard button (left of the pin).
 pub fn hit(width: u32, x: i32, y: i32, scale: f32, keys_button: bool) -> Option<Part> {
-    let h = height(scale) as i32;
-    if y < 0 || y >= h || x < 0 || x >= width as i32 {
-        return None;
+    Header { keys_button, ..Header::default() }.hit(width, x, y, scale)
+}
+
+/// The mixer box's height and top edge in a header `h` pixels tall (the rule excluded).
+pub fn box_rows(h: i32, scale: f32) -> (i32, i32) {
+    let bh = (BOX_H * scale.max(0.5)).round() as i32;
+    (((h - 1 - bh) as f32 / 2.0).round() as i32, bh)
+}
+
+impl Header {
+    /// Where everything goes in a `width`-pixel header at `scale`.
+    pub fn layout(&self, width: u32, scale: f32) -> Layout {
+        let s = scale.max(0.5);
+        let px = |v: f32| (v * s).round() as i32;
+        let bw = px(BUTTON_W);
+        let right = width as i32;
+        let mut parts = vec![
+            (Part::Close, right - bw, right),
+            (Part::Settings, right - 2 * bw, right - bw),
+            (Part::Pin, right - 3 * bw, right - 2 * bw),
+        ];
+        if self.keys_button {
+            parts.push((Part::Keys, right - 4 * bw, right - 3 * bw));
+        }
+        let buttons = parts.iter().map(|p| p.1).min().unwrap_or(right);
+        let mut title_end = buttons - px(PAD);
+        let mut compact = false;
+        if let Some(strip) = &self.strip {
+            let box_w = strip.insert.as_ref().map(|b| px(BOX_MIN_W).max((text_width(&b.label, BOX_PX * s) + 10.0 * s).ceil() as i32));
+            let widths = |compact: bool| {
+                let mut w: Vec<(Part, i32)> = Vec::new();
+                if strip.led.is_some() {
+                    w.push((Part::Led, px(LED_W)));
+                }
+                for k in &strip.knobs {
+                    w.push((Part::Knob(k.ctl), px(if compact { KNOB_COMPACT_W } else { KNOB_W })));
+                }
+                if let Some(bw) = box_w {
+                    w.push((Part::Insert, bw));
+                }
+                w
+            };
+            let total = |w: &[(Part, i32)]| w.iter().map(|p| p.1).sum::<i32>() + px(STRIP_GAP) * (w.len() as i32 - 1).max(0);
+            // leftwards from the buttons: a gap, the strip, a gap, at least a short title
+            let room = buttons - 2 * px(PAD) - px(TITLE_MIN);
+            let full = widths(false);
+            let chosen = if total(&full) <= room {
+                Some(full)
+            } else {
+                let small = widths(true);
+                compact = total(&small) <= room;
+                compact.then_some(small)
+            };
+            if let Some(w) = chosen.filter(|w| !w.is_empty()) {
+                let mut x = buttons - px(PAD) - total(&w);
+                title_end = x - px(PAD);
+                for (part, pw) in w {
+                    parts.push((part, x, x + pw));
+                    x += pw + px(STRIP_GAP);
+                }
+            }
+        }
+        Layout { parts, title_end, compact }
     }
-    let bw = (BUTTON_W * scale).round() as i32;
-    let right = width as i32;
-    Some(if x >= right - bw {
-        Part::Close
-    } else if x >= right - 2 * bw {
-        Part::Settings
-    } else if x >= right - 3 * bw {
-        Part::Pin
-    } else if keys_button && x >= right - 4 * bw {
-        Part::Keys
-    } else {
-        Part::Drag
-    })
+
+    /// The part at (`x`, `y`) of a `width`-pixel header, device pixels.
+    pub fn hit(&self, width: u32, x: i32, y: i32, scale: f32) -> Option<Part> {
+        let h = height(scale) as i32;
+        if y < 0 || y >= h || x < 0 || x >= width as i32 {
+            return None;
+        }
+        let layout = self.layout(width, scale);
+        Some(layout.parts.iter().find(|(_, a, b)| x >= *a && x < *b).map_or(Part::Drag, |p| p.0))
+    }
+
+    /// The strip's knob `ctl`.
+    pub fn knob(&self, ctl: Ctl) -> Option<&KnobView> {
+        self.strip.as_ref()?.knobs.iter().find(|k| k.ctl == ctl)
+    }
+
+    /// Show `pos` on the knob `ctl` at once (the app's own value follows when it answers).
+    pub fn set_knob_pos(&mut self, ctl: Ctl, pos: f32) {
+        if let Some(k) = self.strip.as_mut().and_then(|s| s.knobs.iter_mut().find(|k| k.ctl == ctl)) {
+            k.pos = pos.clamp(0.0, 1.0);
+        }
+    }
 }
 
 struct Fonts {
@@ -180,7 +375,7 @@ impl Canvas<'_> {
 
     /// Text with its baseline at `y`, from `x`.
     fn text(&mut self, s: &str, x: f32, baseline: f32, px: f32, color: u32) {
-        let mut pen = x;
+        let mut pen = x.round();
         for c in s.chars() {
             let (font, c) = font_for(c);
             let (m, bitmap) = font.rasterize(c, px);
@@ -211,6 +406,44 @@ impl Canvas<'_> {
                 self.blend(x, y, color, n as f32 / 16.0);
             }
         }
+    }
+
+    /// A rectangle with corners rounded by `r`, filled.
+    fn round_rect(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, r: f32, color: u32) {
+        self.shape(x0.floor() as i32, y0.floor() as i32, x1.ceil() as i32, y1.ceil() as i32, color, |x, y| {
+            if x < x0 || x > x1 || y < y0 || y > y1 {
+                return false;
+            }
+            let cx = x.clamp(x0 + r, x1 - r);
+            let cy = y.clamp(y0 + r, y1 - r);
+            (x - cx).powi(2) + (y - cy).powi(2) <= r * r
+        });
+    }
+
+    /// An arc of a knob: radius `r`, stroke `th`, round ends, from `a0` to `a1` degrees
+    /// clockwise from straight up.
+    #[allow(clippy::too_many_arguments)]
+    fn arc(&mut self, cx: f32, cy: f32, r: f32, th: f32, a0: f32, a1: f32, color: u32) {
+        let end = |a: f32| {
+            let t = a.to_radians();
+            (cx + r * t.sin(), cy - r * t.cos())
+        };
+        let (e0, e1) = (end(a0), end(a1));
+        let half = th / 2.0;
+        let reach = (r + th).ceil() as i32 + 1;
+        self.shape(cx as i32 - reach, cy as i32 - reach, cx as i32 + reach + 1, cy as i32 + reach + 1, color, |x, y| {
+            let (dx, dy) = (x - cx, y - cy);
+            let d = (dx * dx + dy * dy).sqrt();
+            let near = |p: (f32, f32)| (x - p.0).powi(2) + (y - p.1).powi(2) <= half * half;
+            if near(e0) || near(e1) {
+                return true;
+            }
+            if (d - r).abs() > half {
+                return false;
+            }
+            let a = dx.atan2(-dy).to_degrees();
+            a >= a0 && a <= a1
+        });
     }
 }
 
@@ -299,6 +532,30 @@ fn keyboard(c: &mut Canvas, cx: f32, cy: f32, s: f32, color: u32) {
     });
 }
 
+/// A 20 px dial (`.knob.hd`): the track, the value arc from `zero` and the pointer.
+fn dial(c: &mut Canvas, cx: f32, cy: f32, s: f32, k: &KnobView) {
+    let stroke = 2.5 * s;
+    let r = KNOB_DIAL * s / 2.0 - stroke / 2.0 - 1.5 * s;
+    let angle = |t: f32| -135.0 + t.clamp(0.0, 1.0) * 270.0;
+    c.arc(cx, cy, r, stroke, -135.0, 135.0, KNOB_TRACK);
+    let (lo, hi) = (k.pos.min(k.zero), k.pos.max(k.zero));
+    if hi - lo > 0.001 {
+        c.arc(cx, cy, r, stroke, angle(lo), angle(hi), k.ctl.color());
+    }
+    // the pointer: from near the centre towards the arc
+    let a = angle(k.pos).to_radians();
+    let (sin, cos) = (a.sin(), a.cos());
+    let (inner, outer, half) = (1.0 * s, r - 1.2 * s, 1.0 * s);
+    let reach = r.ceil() as i32 + 1;
+    c.shape(cx as i32 - reach, cy as i32 - reach, cx as i32 + reach + 1, cy as i32 + reach + 1, KNOB_PTR, |x, y| {
+        let (dx, dy) = (x - cx, y - cy);
+        // along the pointer and across it
+        let along = dx * sin - dy * cos;
+        let across = dx * cos + dy * sin;
+        along >= inner && along <= outer && across.abs() <= half
+    });
+}
+
 impl Header {
     /// Draw the header across the top `height(scale)` rows of `canvas`.
     pub fn render(&self, canvas: &mut Canvas, scale: f32) {
@@ -307,55 +564,102 @@ impl Header {
         let w = canvas.width as i32;
         canvas.fill(0, 0, w, h, BG);
         canvas.fill(0, h - 1, w, h, RULE);
-        let bw = (BUTTON_W * s).round() as i32;
+        let layout = self.layout(canvas.width, s);
         let state = |p: Part| (self.hover == Some(p), self.pressed == Some(p));
-        // close
-        let (hov, down) = state(Part::Close);
-        if hov || down {
-            canvas.fill(w - bw, 0, w, h - 1, CLOSE_HOVER);
-        }
-        cross(canvas, (w - bw) as f32 + bw as f32 / 2.0, (h - 1) as f32 / 2.0, s, if hov || down { ICON_HI } else { ICON });
-        // settings
-        let (hov, down) = state(Part::Settings);
-        if hov || down {
-            canvas.fill(w - 2 * bw, 0, w - bw, h - 1, if down { ACCENT } else { HOVER });
-        }
-        gear(canvas, (w - 2 * bw) as f32 + bw as f32 / 2.0, (h - 1) as f32 / 2.0, s, if hov || down { ICON_HI } else { ICON });
-        // pin: lit while the window is pinned on top of the app's
-        let (hov, down) = state(Part::Pin);
-        if hov || down {
-            canvas.fill(w - 3 * bw, 0, w - 2 * bw, h - 1, if down { ACCENT } else { HOVER });
-        }
-        let pin_color = if self.pinned {
-            ACCENT
-        } else if hov || down {
-            ICON_HI
-        } else {
-            ICON
-        };
-        pin(canvas, (w - 3 * bw) as f32 + bw as f32 / 2.0, (h - 1) as f32 / 2.0, s, pin_color);
-        // keyboard: lit while every key goes to the plugin
-        let buttons = if self.keys_button {
-            let (hov, down) = state(Part::Keys);
-            if hov || down {
-                canvas.fill(w - 4 * bw, 0, w - 3 * bw, h - 1, if down { ACCENT } else { HOVER });
-            }
-            let color = if crate::keys::keys_to_plugin(self.tag) {
-                ACCENT
-            } else if hov || down {
-                ICON_HI
-            } else {
-                ICON
+        let mid = (h - 1) as f32 / 2.0;
+        for &(part, x0, x1) in &layout.parts {
+            let (hov, down) = state(part);
+            let cx = (x0 + x1) as f32 / 2.0;
+            let plain = if hov || down { ICON_HI } else { ICON };
+            let button_bg = |canvas: &mut Canvas| {
+                if hov || down {
+                    canvas.fill(x0, 0, x1, h - 1, if down { ACCENT } else { HOVER });
+                }
             };
-            keyboard(canvas, (w - 4 * bw) as f32 + bw as f32 / 2.0, (h - 1) as f32 / 2.0, s, color);
-            4
-        } else {
-            3
-        };
+            match part {
+                Part::Close => {
+                    if hov || down {
+                        canvas.fill(x0, 0, x1, h - 1, CLOSE_HOVER);
+                    }
+                    cross(canvas, cx, mid, s, plain);
+                }
+                Part::Settings => {
+                    button_bg(canvas);
+                    gear(canvas, cx, mid, s, plain);
+                }
+                // lit while the window is pinned on top of the app's
+                Part::Pin => {
+                    button_bg(canvas);
+                    pin(canvas, cx, mid, s, if self.pinned { ACCENT } else { plain });
+                }
+                // lit while every key goes to the plugin
+                Part::Keys => {
+                    button_bg(canvas);
+                    keyboard(canvas, cx, mid, s, if crate::keys::keys_to_plugin(self.tag) { ACCENT } else { plain });
+                }
+                Part::Led => {
+                    let lit = self.strip.as_ref().and_then(|st| st.led).unwrap_or(false);
+                    if hov {
+                        canvas.round_rect(x0 as f32, mid - 11.0 * s, x1 as f32, mid + 11.0 * s, 4.0 * s, HOVER);
+                    }
+                    let (lw, lh) = (7.0 * s, 12.0 * s);
+                    if lit {
+                        // the glow round a lit LED
+                        canvas.round_rect(
+                            cx - lw / 2.0 - 2.0 * s,
+                            mid - lh / 2.0 - 2.0 * s,
+                            cx + lw / 2.0 + 2.0 * s,
+                            mid + lh / 2.0 + 2.0 * s,
+                            4.0 * s,
+                            0x24493a,
+                        );
+                    }
+                    canvas.round_rect(
+                        cx - lw / 2.0,
+                        mid - lh / 2.0,
+                        cx + lw / 2.0,
+                        mid + lh / 2.0,
+                        2.0 * s,
+                        if lit { LED_ON } else { LED_OFF },
+                    );
+                }
+                Part::Knob(ctl) => {
+                    let Some(k) = self.knob(ctl) else { continue };
+                    let pad = 2.0 * s;
+                    let dcx = if layout.compact { cx } else { x0 as f32 + pad + KNOB_DIAL * s / 2.0 };
+                    dial(canvas, dcx, mid, s, k);
+                    if !layout.compact {
+                        let tx = x0 as f32 + pad + (KNOB_DIAL + 5.0) * s;
+                        let room = x1 as f32 - tx;
+                        canvas.text(&fit(&k.label, LABEL_PX * s, room), tx, (mid - 1.5 * s).round(), LABEL_PX * s, LABEL);
+                        canvas.text(&fit(&k.text, VALUE_PX * s, room), tx, (mid + 9.5 * s).round(), VALUE_PX * s, VALUE);
+                    }
+                }
+                Part::Insert => {
+                    let Some(b) = self.strip.as_ref().and_then(|st| st.insert.as_ref()) else { continue };
+                    let (top, bh) = box_rows(h, s);
+                    let (fx0, fy0, fx1, fy1) = (x0 as f32, top as f32, x1 as f32, (top + bh) as f32);
+                    canvas.round_rect(fx0, fy0, fx1, fy1, 3.0 * s, if hov || down { BOX_LINE_HI } else { BOX_LINE });
+                    canvas.round_rect(fx0 + s, fy0 + s, fx1 - s, fy1 - s, 2.0 * s, BOX_BG);
+                    let px = BOX_PX * s;
+                    let label = fit(&b.label, px, (x1 - x0) as f32 - 4.0 * s);
+                    let tw = text_width(&label, px);
+                    let color = if hov || down {
+                        ICON_HI
+                    } else if b.auto {
+                        LABEL
+                    } else {
+                        BOX_FG
+                    };
+                    canvas.text(&label, cx - tw / 2.0, (mid + px * 0.36).round(), px, color);
+                }
+                Part::Drag => {}
+            }
+        }
         // title and subtitle
         let px = TEXT_PX * s;
-        let baseline = ((h - 1) as f32 / 2.0 + px * 0.36).round();
-        let room = (w - buttons * bw) as f32 - 2.0 * PAD * s;
+        let baseline = (mid + px * 0.36).round();
+        let room = layout.title_end as f32 - PAD * s;
         let title = fit(&self.title, px, room);
         let tw = text_width(&title, px);
         canvas.text(&title, PAD * s, baseline, px, FG);
@@ -368,7 +672,7 @@ impl Header {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -451,5 +755,120 @@ mod tests {
         header.hover = None;
         header.render(&mut Canvas { px: &mut px2, width: w, height: h }, s);
         assert!(!px2.contains(&ACCENT), "an unpinned window has no accent in its header");
+    }
+
+    pub(crate) fn channel_strip() -> Strip {
+        Strip {
+            led: Some(true),
+            knobs: vec![
+                KnobView { ctl: Ctl::Pan, label: "PAN".into(), pos: 0.5, zero: 0.5, text: "C".into() },
+                KnobView { ctl: Ctl::Vol, label: "VOL".into(), pos: 0.7937, zero: 0.0, text: "0.0 dB".into() },
+            ],
+            insert: Some(InsertView { label: "3".into(), auto: false }),
+        }
+    }
+
+    #[test]
+    fn an_instrument_strip_sits_left_of_the_buttons_in_fl_order() {
+        let header = Header { title: "Vitalium".into(), keys_button: false, strip: Some(channel_strip()), ..Header::default() };
+        let l = header.layout(600, 1.0);
+        assert!(!l.compact);
+        let (led, pan, vol, ins, pin) = (
+            l.span(Part::Led).unwrap(),
+            l.span(Part::Knob(Ctl::Pan)).unwrap(),
+            l.span(Part::Knob(Ctl::Vol)).unwrap(),
+            l.span(Part::Insert).unwrap(),
+            l.span(Part::Pin).unwrap(),
+        );
+        // left to right: LED, pan, volume, mixer box, then the window's buttons
+        assert!(led.1 <= pan.0 && pan.1 <= vol.0 && vol.1 <= ins.0 && ins.1 < pin.0, "{l:?}");
+        assert_eq!(pin.0 - ins.1, 10, "a gap before the buttons");
+        assert_eq!((led.1 - led.0, pan.1 - pan.0, vol.1 - vol.0), (16, 74, 74));
+        assert!(ins.1 - ins.0 >= 28);
+        assert!(l.title_end <= led.0 - 10, "the title stops before the strip");
+        // hit testing follows the layout
+        assert_eq!(header.hit(600, led.0 + 3, 15, 1.0), Some(Part::Led));
+        assert_eq!(header.hit(600, pan.0 + 10, 15, 1.0), Some(Part::Knob(Ctl::Pan)));
+        assert_eq!(header.hit(600, vol.1 - 1, 2, 1.0), Some(Part::Knob(Ctl::Vol)));
+        assert_eq!(header.hit(600, ins.0, 28, 1.0), Some(Part::Insert));
+        assert_eq!(header.hit(600, pan.1 + 1, 15, 1.0), Some(Part::Drag), "the gaps between parts move the window");
+        assert_eq!(header.hit(600, 20, 15, 1.0), Some(Part::Drag), "the title moves the window");
+        assert_eq!(header.hit(600, 599, 15, 1.0), Some(Part::Close), "the buttons do not move");
+    }
+
+    #[test]
+    fn the_strip_scales_with_the_monitor_and_narrows_before_it_goes() {
+        let header = Header { title: "Vitalium".into(), keys_button: true, strip: Some(channel_strip()), ..Header::default() };
+        let one = header.layout(800, 1.0);
+        let two = header.layout(1600, 2.0);
+        let width = |l: &Layout, p: Part| l.span(p).map(|(a, b)| b - a);
+        assert_eq!(width(&two, Part::Knob(Ctl::Vol)), width(&one, Part::Knob(Ctl::Vol)).map(|w| w * 2));
+        assert_eq!(header.hit(1600, two.span(Part::Led).unwrap().0 + 4, 50, 2.0), Some(Part::Led));
+        // a narrow window: dials without their text
+        let narrow = header.layout(380, 1.0);
+        assert!(narrow.compact, "{narrow:?}");
+        assert_eq!(width(&narrow, Part::Knob(Ctl::Pan)), Some(24));
+        // too narrow for even that: the strip goes, the buttons stay
+        let tiny = header.layout(200, 1.0);
+        assert_eq!(tiny.span(Part::Led), None);
+        assert!(tiny.span(Part::Close).is_some() && tiny.span(Part::Keys).is_some());
+    }
+
+    #[test]
+    fn an_effect_strip_is_its_mix_knob_alone() {
+        let strip = Strip {
+            led: None,
+            knobs: vec![KnobView { ctl: Ctl::Mix, label: "MIX".into(), pos: 1.0, zero: 0.0, text: "100%".into() }],
+            insert: None,
+        };
+        let header = Header { title: "Valhalla".into(), strip: Some(strip), ..Header::default() };
+        let l = header.layout(400, 1.0);
+        assert_eq!(l.parts.iter().filter(|p| p.0.is_strip()).count(), 1);
+        let mix = l.span(Part::Knob(Ctl::Mix)).unwrap();
+        assert_eq!(mix.1, l.span(Part::Pin).unwrap().0 - 10);
+        assert_eq!(header.hit(400, mix.0 + 5, 10, 1.0), Some(Part::Knob(Ctl::Mix)));
+    }
+
+    #[test]
+    fn the_strip_draws_the_led_the_arcs_and_the_box() {
+        let (w, s) = (600_u32, 1.0);
+        let h = height(s);
+        let mut header = Header { title: "Vitalium".into(), strip: Some(channel_strip()), ..Header::default() };
+        let draw = |header: &Header| {
+            let mut px = vec![0; (w * h) as usize];
+            header.render(&mut Canvas { px: &mut px, width: w, height: h }, s);
+            px
+        };
+        let l = header.layout(w, s);
+        let px = draw(&header);
+        let any = |px: &[u32], (x0, x1): (i32, i32), c: u32| {
+            (0..h).flat_map(|y| (x0..x1).map(move |x| (y * w + x as u32) as usize)).any(|i| px[i] == c)
+        };
+        assert!(any(&px, l.span(Part::Led).unwrap(), LED_ON), "a lit LED is green");
+        assert!(any(&px, l.span(Part::Knob(Ctl::Vol)).unwrap(), ACCENT), "the volume arc is blue");
+        assert!(!any(&px, l.span(Part::Knob(Ctl::Pan)).unwrap(), PAN), "a centred pan has no arc");
+        assert!(any(&px, l.span(Part::Knob(Ctl::Pan)).unwrap(), KNOB_PTR), "but its pointer");
+        assert!(any(&px, l.span(Part::Insert).unwrap(), BOX_BG), "the mixer box");
+        // muted, panned left
+        let st = header.strip.as_mut().unwrap();
+        st.led = Some(false);
+        st.knobs[0].pos = 0.2;
+        let px = draw(&header);
+        assert!(!any(&px, l.span(Part::Led).unwrap(), LED_ON), "a muted LED is out");
+        assert!(any(&px, l.span(Part::Led).unwrap(), LED_OFF));
+        assert!(any(&px, l.span(Part::Knob(Ctl::Pan)).unwrap(), PAN), "pan left: an arc from the centre");
+        assert!(px.iter().all(|p| p >> 24 == 0));
+    }
+
+    #[test]
+    fn a_knob_shows_a_new_position_at_once() {
+        let mut header = Header { strip: Some(channel_strip()), ..Header::default() };
+        header.set_knob_pos(Ctl::Vol, 1.4);
+        assert_eq!(header.knob(Ctl::Vol).unwrap().pos, 1.0, "clamped");
+        header.set_knob_pos(Ctl::Mix, 0.3);
+        assert_eq!(header.knob(Ctl::Mix), None, "no such knob: nothing happens");
+        assert_eq!(Ctl::parse("pan"), Some(Ctl::Pan));
+        assert_eq!(Ctl::parse(Ctl::Mix.as_str()), Some(Ctl::Mix));
+        assert_eq!(Ctl::parse("wet"), None);
     }
 }

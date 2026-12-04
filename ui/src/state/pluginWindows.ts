@@ -1,6 +1,6 @@
 // A hosted plugin's own window (FL Studio's wrapper): opening an external instrument or effect
 // shows the plugin's interface at once, in a native window under Synkopa's header (name, a gear,
-// close). The gear opens Synkopa's window for it (parameters, level, routing). A plugin with no
+// close). The gear opens Synkopa's window for it (parameters, level, routing) in its place. A plugin with no
 // interface of its own, or a session that cannot show one (no X11 display), opens Synkopa's window
 // instead, as before.
 import { createSignal } from '../lib/reactive';
@@ -22,6 +22,8 @@ export const knownWithoutEditor = (ref?: PluginRef) => !!ref && noEditorCids.has
 const [open, setOpen] = createSignal<ReadonlySet<Id>>(new Set());
 /** Whether Synkopa shows the plugin's own window for this effect or channel now. */
 export const editorOpen = (id: Id) => open().has(id);
+/** Every effect or channel whose plugin window is open (reactive). */
+export const openEditors = () => open();
 
 let editors: Promise<boolean> | null = null;
 /** Whether plugin windows can be shown in this session (Windows; Linux with X11 / XWayland). */

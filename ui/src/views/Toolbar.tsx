@@ -5,22 +5,22 @@ import { APP_GLYPH as G } from '../ui/menuIcons';
 import { drafts, forgetRecent, recent, recentLabels, refreshRecent, templates } from '../state/recent';
 import { samePath } from '../lib/paths';
 import { lang, t, type TranslationKey } from '../lib/i18n';
-import { setTypingOn, typingBase, typingOn } from '../state/typingKeys';
+import { scaleText, setTypingLayout, setTypingOn, typingBase, typingLayout, typingOn, typingQ, typingZ } from '../state/typingKeys';
 import { noteName } from '../lib/pitch';
 import { prefs, setPref, UI_SCALES } from '../state/prefs';
+import { tempoLaneMenuItem } from '../state/tempoLaneView';
 import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
 import { be } from '../api/backend';
 import { notify } from '../state/notice';
 import { baseName, clamp, fmtPos, TapTracker } from '../lib/format';
 import { compiledSig } from '../lib/signatures';
-import { snapLabel } from '../lib/snap';
 
 /** Bar numbers follow the song's meters. */
 const sigs = createMemo(() => compiledSig(S.project.sigPoints));
 import * as A from '../state/actions';
 import * as MK from '../state/markers';
-import { commit, Gesture, wheelEdit } from '../state/edit';
+import { commit, enqueue, Gesture, wheelEdit } from '../state/edit';
 import { S } from '../state/store';
 import { curBeat, tele } from '../state/telemetry';
 import { closeMenu, openMenu, openRename, say, setU, U, type MenuItem, type Tool } from '../state/ui';
@@ -28,17 +28,17 @@ import { anyTucked } from '../state/winOrder';
 import { checkUpdates, showWhatsNew } from '../state/updates';
 import { toggleMixer, toggleMixView } from '../state/mixView';
 import { dockMenu, resetLayout } from '../state/docking';
-import { midiFlash, midiStatus } from '../state/midi';
+import { heldLabel, midiFlash, midiHeld, midiStatus } from '../state/midi';
 import { track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
 import { Icon } from '../ui/icons';
 import { UpdateChip } from './Updates';
-import { AskButton, askChatGPT } from './Ask';
+import { AskButton, AskSlot, askChatGPT } from './Ask';
 import { openAbout } from './About';
 import { setCommandMenus, setPaletteOpen } from './Palette';
 import { MissingChip } from './MissingAudio';
 import { MiniKnob } from '../ui/Knob';
-import { VOL_UNITY } from '../api/types';
+import { VOL_UNITY, type MetronomeSound } from '../api/types';
 import { volText } from '../lib/format';
 import { loadProgramVolume, programVolume, setProgramVolume } from '../state/programVolume';
 import { bpmAt, compiledTempo } from '../lib/tempoLane';
@@ -53,11 +53,14 @@ import { ChipBoundary, DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
 
 export const TOOLS: [Tool, string, TranslationKey][] = [
-  ['draw', 'P', 'a.tb.toolDraw'], ['paint', 'B', 'a.tb.toolPaint'], ['erase', 'D', 'a.tb.toolErase'], ['mute', 'T', 'a.tb.toolMute'], ['slice', 'C', 'a.tb.toolSlice'], ['select', 'E', 'a.tb.toolSelect'],
+  ['draw', 'P', 'a.tb.toolDraw'], ['paint', 'B', 'a.tb.toolPaint'], ['erase', 'D', 'a.tb.toolErase'], ['mute', 'T', 'a.tb.toolMute'], ['slip', 'S', 'a.tb.toolSlip'], ['slice', 'C', 'a.tb.toolSlice'], ['select', 'E', 'a.tb.toolSelect'],
 ];
-export const TOOL_HINT: Record<Tool, TranslationKey> = { draw: 'a.tb.hint_draw', paint: 'a.tb.hint_paint', erase: 'a.tb.hint_erase', mute: 'a.tb.hint_mute', slice: 'a.tb.hint_slice', select: 'a.tb.hint_select' };
+export const TOOL_HINT: Record<Tool, TranslationKey> = { draw: 'a.tb.hint_draw', paint: 'a.tb.hint_paint', erase: 'a.tb.hint_erase', mute: 'a.tb.hint_mute', slip: 'a.tb.hint_slip', slice: 'a.tb.hint_slice', select: 'a.tb.hint_select' };
 
 const clampBpm = (v: number) => clamp(Math.round(v * 100) / 100, 20, 999);
+const METRONOME_SOUNDS: [MetronomeSound, TranslationKey][] = [
+  ['classic', 'a.tb.metroClassic'], ['wood', 'a.tb.metroWood'], ['softPulse', 'a.tb.metroSoftPulse'],
+];
 
 export function Toolbar() {
   let inEl!: HTMLDivElement, barEl!: HTMLDivElement, gridEl!: HTMLDivElement;
@@ -69,7 +72,7 @@ export function Toolbar() {
     const refit = () => { raf = 0; if (barEl.isConnected && barEl.clientWidth > 0) fitLevel(apply, fits); };
     const later = () => { if (!raf) raf = requestAnimationFrame(refit); };
     // what ticks while playing (the position, the status line, the meters) never changes what fits
-    const ticking = (n: Node) => !!(n.nodeType === 1 ? (n as Element) : n.parentElement)?.closest('.clock, .clockbox, .tbstatus, .cpumeter, .inmeter, .songpos');
+    const ticking = (n: Node) => !!(n.nodeType === 1 ? (n as Element) : n.parentElement)?.closest('.clock, .clockbox, .tbstatus, .midinote, .cpumeter, .inmeter, .songpos');
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(later) : null;
     ro?.observe(barEl);
     const mo = typeof MutationObserver !== 'undefined' ? new MutationObserver(rs => { if (rs.some(r => !ticking(r.target))) later(); }) : null;
@@ -90,15 +93,16 @@ export function Toolbar() {
   });
   const bpmDown = (e: PointerEvent) => {
     if (e.button !== 0) return; e.preventDefault();
-    const g = new Gesture('Tempo');
+    let g: Gesture | undefined;
     let v = S.project.bpm, lx = e.clientX, ly = e.clientY;
     track(ev => {
       const d = (ev.clientX - lx) + (ly - ev.clientY); lx = ev.clientX; ly = ev.clientY;
+      if (!d) return;
       v = clamp(v + d * (ev.shiftKey ? 0.05 : 0.5), 20, 999);
       const b = clampBpm(ev.shiftKey ? v : Math.round(v));
-      if (b !== S.project.bpm) g.update([{ op: 'setBpm', bpm: b }]);
+      if (b !== S.project.bpm) (g ??= new Gesture('Tempo')).update([{ op: 'setBpm', bpm: b }]);
       say('Tempo ' + b.toFixed(2) + ' BPM');
-    }, () => g.end(), 'ns-resize');
+    }, () => g?.end(), 'ns-resize');
   };
   const bpmWheel = (e: WheelEvent) => {
     const d = e.deltaY || e.deltaX; if (!d) return;
@@ -126,6 +130,48 @@ export function Toolbar() {
     lastBpmTxt = txt;
     setBpmShown(txt);
   })));
+  const [bpmEditing, setBpmEditing] = createSignal(false);
+  let bpmField!: HTMLSpanElement;
+  let bpmInput!: HTMLInputElement;
+  const editBpm = () => {
+    setBpmEditing(true);
+    bpmInput.focus();
+    bpmInput.select();
+  };
+  const finishBpm = (save: boolean, keyboard = false) => {
+    if (!bpmEditing()) return;
+    if (save) {
+      const raw = bpmInput.value.trim();
+      const bpm = /^\d+(?:[.,]\d{1,2})?$/.test(raw) ? Number(raw.replace(',', '.')) : NaN;
+      if (bpm >= 20 && bpm <= 999) {
+        if (bpm !== S.project.bpm) void commit([{ op: 'setBpm', bpm }], 'Tempo');
+      } else if (keyboard) {
+        bpmInput.setCustomValidity(t('a.tb.bpmInvalid'));
+        bpmInput.reportValidity();
+        return;
+      } else {
+        // clicked away from a tempo it cannot take: it closes, but says why nothing changed
+        say(t('a.tb.bpmInvalid'));
+      }
+    }
+    setBpmEditing(false);
+    if (keyboard) bpmField.focus();
+  };
+  const [metroSound, setMetroSound] = createSignal<MetronomeSound>('classic');
+  onMount(() => {
+    void enqueue(() => be().metronomeSound()).then(setMetroSound).catch(() => {});
+  });
+  const metroMenu = (e: MouseEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    openMenu(e.clientX, e.clientY, [
+      { t: 'title', label: t('a.tb.metroSound') },
+      ...METRONOME_SOUNDS.map(([sound, key]): MenuItem => ({
+        t: 'item', label: t(key), checked: metroSound() === sound,
+        act: () => void enqueue(() => be().metronomeSound(sound)).then(setMetroSound)
+          .catch(error => notify(t('a.tb.metroSoundError', { error: String(error) }))),
+      })),
+    ]);
+  };
   const tapper = new TapTracker();
   const [tapping, setTapping] = createSignal(false);
   let tapTimer = 0;
@@ -162,6 +208,17 @@ export function Toolbar() {
       { t: 'item', label: t('a.tb.recTyping'), kbd: 'Ctrl+T', title: t('a.tb.typOff'), checked: typingOn(), act: () => setTypingOn(!typingOn()) },
     ]);
   };
+  // FL: right-click on the typing keyboard switch chooses its layout
+  const typingMenu = (e: MouseEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    openMenu(e.clientX, e.clientY, [
+      { t: 'title', label: t('a.tb.typMenu') },
+      { t: 'item', label: t('a.tb.typPiano'), title: t('a.tb.typPianoTip'), checked: typingLayout() === 'piano', act: () => setTypingLayout('piano') },
+      { t: 'item', label: t('a.tb.typScale'), title: t('a.tb.typScaleTip'), checked: typingLayout() === 'scale', act: () => setTypingLayout('scale') },
+      { t: 'sep' },
+      { t: 'item', label: t('a.tb.recTyping'), kbd: 'Ctrl+T', checked: typingOn(), act: () => setTypingOn(!typingOn()) },
+    ]);
+  };
   const bpmMenu = (e: MouseEvent) => {
     e.preventDefault(); e.stopPropagation();
     const b = S.project.bpm;
@@ -173,6 +230,7 @@ export function Toolbar() {
     const hasAudio = S.project.clips.some(c => c.kind === 'audio');
     openMenu(e.clientX, e.clientY, [
       { t: 'title', label: 'Tempo · ' + b.toFixed(2) + ' BPM' + (mapped() ? ' · ' + t('a.tb.baseTag') : '') },
+      { t: 'item', label: t('a.tb.bpmEnter'), act: editBpm },
       { t: 'item', label: t('a.tb.tapMenu'), kbd: t('a.tb.tapKbd'), act: () => doTap() },
       { t: 'item', label: t('a.tb.detectProj'), disabled: !hasAudio, act: () => A.openMusicAnalysis({}) },
       { t: 'sep' },
@@ -208,7 +266,6 @@ export function Toolbar() {
     void win.startDragging();
   };
   const wins = () => U.plugs.length + (rackFloating() ? 1 : 0) + (rollFloating() ? 1 : 0);
-  const hint = () => t('a.tb.statusHint', { tool: t(TOOLS.find(x => x[0] === U.tool)![2]), hint: t(TOOL_HINT[U.tool]), snap: U.alt ? 'off' : snapLabel(U.snap, U.bw).replace('Snap: ', '') });
   // Two rows on shared columns (FL's bar): row 1 holds what is used all the time — menus, transport,
   // tempo and key, pattern, output, panels — at one height; row 2, quieter, holds what belongs to
   // the control above it: the status line under the menus, the song position under the transport,
@@ -224,7 +281,9 @@ export function Toolbar() {
             <button class="cmdbtn" title={t('a.cmd.title') + ' (Ctrl+K)'} aria-label={t('a.cmd.title')} onClick={() => setPaletteOpen(true)}>
               <Icon d="M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14z M20 20l-4-4" size={13} /><kbd>Ctrl K</kbd>
             </button>
-            <Show when={prefs().askButton}><AskButton /></Show>
+            {/* turned off, the button keeps its room (an empty slot of its width), so the status line under the menus stays as wide;
+                when the bar runs out of room it gives the room up with the button (f5) */}
+            <Show when={prefs().askButton} fallback={<AskSlot />}><AskButton /></Show>
             <MissingChip />
             {/* the project's name is the window's (taskbar) title; here only the unsaved mark, with the path on hover */}
             <Show when={S.dirty}><span data-drag class="projName" title={(S.path ?? t('a.tb.unsavedProj')) + t('a.tb.unsavedChanges')}><span data-drag class="dirty">•</span></span></Show>
@@ -236,7 +295,6 @@ export function Toolbar() {
             <span class="hled" style={{ background: S.transport.rec && U.playing ? 'var(--red)' : U.playing ? 'var(--green)' : 'var(--fg6)' }} />
             <Show when={shownPreview()} fallback={<>
               <span class="readout" data-readout title={U.readout}>{U.readout}</span>
-              <Show when={prefs().hints}><span class="hinttxt" title={hint()}>{hint()}</span></Show>
             </>}>
               <PreviewLine />
             </Show>
@@ -272,7 +330,24 @@ export function Toolbar() {
         <div class="tbc tbtempo">
           <ChipBoundary name={t('d.ui.pn.transport')}>
             <div class="clockbox" onContextMenu={bpmMenu}>
-              <span class="bpm" title={bpmTip()} onPointerDown={bpmDown} onWheel={bpmWheel}>{bpmShown() || S.project.bpm.toFixed(2)}</span>
+              <Show when={bpmEditing()} fallback={
+                <span ref={bpmField} class="bpm" role="button" tabindex={0} title={bpmTip()}
+                  onPointerDown={bpmDown} onWheel={bpmWheel} onDblClick={editBpm}
+                  onKeyDown={e => {
+                    if (e.key !== 'Enter' && e.key !== ' ') return;
+                    e.preventDefault(); e.stopPropagation(); editBpm();
+                  }}>{bpmShown() || S.project.bpm.toFixed(2)}</span>
+              }>
+                <input ref={bpmInput} class="bpm bpm-input" type="text" inputmode="decimal" aria-label="BPM"
+                  value={S.project.bpm.toFixed(2)} onInput={e => e.currentTarget.setCustomValidity('')}
+                  onBlur={() => finishBpm(true)} onContextMenu={e => e.stopPropagation()}
+                  onKeyDown={e => {
+                    e.stopPropagation();
+                    if (e.key === 'Enter' || e.key === 'Escape') {
+                      e.preventDefault(); finishBpm(e.key === 'Enter', true);
+                    }
+                  }} />
+              </Show>
               <span class="tag9">BPM</span>
               <button class={['tapbtn', { on: tapping() }]} data-tap title={t('a.tb.tapTip')} onClick={e => doTap(e)}>TAP</button>
             </div>
@@ -287,16 +362,16 @@ export function Toolbar() {
             <button title={t('a.tb.monTip')} class={['tsw monbtn', { on: T().monitor }]} aria-pressed={T().monitor ? 'true' : 'false'} onClick={A.toggleMonitor}>
               <Icon d="M4 15v-3a8 8 0 0 1 16 0v3 M3 14h4v7H3z M17 14h4v7h-4z" size={13} />
             </button>
-            <button title={t('a.tb.metroTip')} class={['tsw metrobtn', { on: T().metro }]} aria-pressed={T().metro ? 'true' : 'false'} onClick={() => void A.setTransportFlag('metro', !T().metro)}>
+            <button title={t('a.tb.metroTip')} class={['tsw metrobtn', { on: T().metro }]} aria-pressed={T().metro ? 'true' : 'false'} onClick={() => void A.setTransportFlag('metro', !T().metro)} onContextMenu={metroMenu}>
               <Icon d="M9 3h6l4 18H5z M12 16l6-9" size={13} />
             </button>
             <button class={['tsw count', { on: T().countIn }]} aria-pressed={T().countIn ? 'true' : 'false'} title={t('a.tb.countTip')} onClick={() => void A.setTransportFlag('countIn', !T().countIn)}>1 BAR</button>
             {/* an input mode, like record and monitor: with the transport's switches */}
-            <button class={['tsw typkb', { on: typingOn() }]} aria-pressed={typingOn() ? 'true' : 'false'} title={typingOn() ? t('a.tb.typOn', { z: noteName(typingBase()), q: noteName(typingBase() + 12) }) : t('a.tb.typOff')}
-              onClick={() => setTypingOn(!typingOn())}>
+            <button class={['tsw typkb', { on: typingOn() }]} aria-pressed={typingOn() ? 'true' : 'false'} title={!typingOn() ? t('a.tb.typOff') : typingLayout() === 'scale' ? t('a.tb.typOnScale', { scale: scaleText(), z: noteName(typingZ()), q: noteName(typingQ()) }) : t('a.tb.typOn', { z: noteName(typingBase()), q: noteName(typingBase() + 12) })}
+              onClick={() => setTypingOn(!typingOn())} onContextMenu={typingMenu}>
               <Icon d="M3 6h18v12H3z M7 6v7 M11 6v7 M15 6v7 M19 6v7 M3 13h18" size={13} />
               <span class="lbl">{t('a.tb.typLabel')}</span>
-              <Show when={typingOn()}><span class="mono typoct">{noteName(typingBase())}</span></Show>
+              <Show when={typingOn()}><span class="mono typoct">{noteName(typingZ())}</span></Show>
             </button>
           </ChipBoundary>
         </div>
@@ -340,15 +415,22 @@ export function Toolbar() {
             <Show when={midiStatus()?.selected}>
               <button class="ibtn midibtn" onClick={() => setU('settings', true)}
                 title={midiStatus()?.connected ? t('a.tb.midiOn', { name: midiStatus()!.connected!.name }) : t('a.tb.midiOff')}>
-                <span class={['midiled', { on: !!midiStatus()?.connected, hit: midiFlash() }]} /><span class="tag9">MIDI</span>
+                <span class={['midiled', { on: !!midiStatus()?.connected, hit: midiFlash() }]} />
+                {/* what is played right now (a key, or the chord), else the MIDI tag: a fixed width, so the bar never shifts */}
+                <span class="midinote" aria-live="off">
+                  <Show when={heldLabel(midiHeld())} fallback={<span class="tag9">MIDI</span>}>{l => <>
+                    <Show when={l().chord}><Icon d="M4 7h9 M4 12h9 M4 17h9 M17 4v15" size={11} /></Show>
+                    <span class={['mono', { chord: l().chord }]} title={l().chord ? t('a.tb.midiChord') : undefined}>{l().text}</span>
+                  </>}</Show>
+                </span>
               </button>
             </Show>
           </ChipBoundary>
         </div>
-        {/* under the output and the panels: the loop range (when there is one) and Follow (F) */}
+        {/* under the output and the panels: the loop range (when there is one) and Follow (F); what a tool does is on its button's hover */}
         <div class="tbc tbview" data-drag>
           <ChipBoundary name={t('d.ui.pn.panels')}>
-            {/* a found, downloading or downloaded update: a quiet row 2 switch here, so the status line keeps its room for the hint */}
+            {/* a found, downloading or downloaded update: a quiet row 2 switch here, so the status line keeps its room */}
             <UpdateChip />
             <Show when={S.project.loop}>{l => (
               <span data-drag class="loopText" title={t('a.tb.loopTip')}
@@ -464,6 +546,7 @@ function MenuBar() {
       { t: 'sep' },
       { t: 'item', label: t('d.midi.mnImport'), glyph: G.midiImport, act: () => void A.midiImport() },
       { t: 'item', label: t('d.midi.mnExport'), glyph: G.midiExport, disabled: !S.project.clips.some(c => c.kind === 'pat' && !c.muted), act: () => void A.midiExport() },
+      { t: 'item', label: t('a.mn.midiMaps'), glyph: G.midiMaps, kbd: 'Ctrl+Alt+M', title: t('a.mn.midiMapsTip'), act: () => setU('midiMaps', true) },
       { t: 'sep' },
       { t: 'item', label: t('a.mn.settings'), glyph: G.settings, act: () => setU('settings', true) },
       ...(win ? [{ t: 'sep' } as MenuItem, { t: 'item', label: t('a.mn.exit'), glyph: G.exit, kbd: 'Alt+F4', act: () => void win.close() } as MenuItem] : []),
@@ -504,6 +587,7 @@ function MenuBar() {
       { t: 'item', label: t('a.mn.typing'), checked: typingOn(), act: () => setTypingOn(!typingOn()) },
       { t: 'sep' },
       { t: 'item', label: t('a.mn.follow'), kbd: 'F', checked: U.follow, act: () => setU('follow', !U.follow) },
+      tempoLaneMenuItem(),
       { t: 'item', label: t('a.mn.zoomIn'), glyph: G.zoomIn, kbd: 'Ctrl+=', act: () => A.zoomAt(1.25) },
       { t: 'item', label: t('a.mn.zoomOut'), glyph: G.zoomOut, kbd: 'Ctrl+−', act: () => A.zoomAt(0.8) },
       { t: 'sep' },
@@ -615,7 +699,7 @@ const shortcuts = (): [string, string][] => [
   [t('a.sc.15'), t('a.sc.16')],
   [t('a.sc.17'), 'Esc'],
   [t('a.sc.18'), 'P · B · D'],
-  [t('a.sc.19'), 'T · C · E'],
+  [t('a.sc.19'), 'T · S · C · E'],
   [t('a.sc.20'), t('a.sc.21')],
   [t('a.sc.22'), t('a.sc.23')],
   [t('a.sc.24'), 'Ctrl+A'],

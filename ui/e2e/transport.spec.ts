@@ -1,8 +1,8 @@
 import { VOL_UNITY } from '../src/api/types';
-import { centre, drag, engine, expect, MOD, pollEngine, test } from './fixtures';
+import { centre, drag, engine, expect, MOD, pollEngine, test, toolbarSettled } from './fixtures';
 
 test.describe('Transport', () => {
-  test('Main volume turns with a vertical drag only (FL) and Alt+click resets it', async ({ app }) => {
+  test('Main volume turns with a vertical drag only (FL); a double click or Alt+click resets it', async ({ app }) => {
     const knob = app.locator('.mainvol .miniknob');
     const current = () => app.evaluate(() => {
       const mock = (window as unknown as { __waveMock: { programVolume(): Promise<number> } }).__waveMock;
@@ -17,11 +17,70 @@ test.describe('Transport', () => {
     // sideways does nothing
     await drag(app, from, { x: from.x + 40, y: from.y });
     await expect.poll(current).toBeCloseTo(VOL_UNITY - 0.2, 5);
-    // a double click is two presses, not a reset; Alt+click is
+    // the quick drags above were nudges, never a reset; a double click is
     await knob.dblclick();
+    await expect.poll(current).toBe(VOL_UNITY);
+    // a drag straight after it turns the knob again; Alt+click resets too
+    await drag(app, from, { x: from.x, y: from.y + 30 }, { steps: 6 });
     await expect.poll(current).toBeCloseTo(VOL_UNITY - 0.2, 5);
     await knob.click({ modifiers: ['Alt'] });
     await expect.poll(current).toBe(VOL_UNITY);
+  });
+
+  test('manual BPM accepts decimals and TAP stays under the cursor across digit counts', async ({ app }) => {
+    const bpm = app.locator('.clockbox .bpm[role="button"]');
+    const input = app.getByRole('textbox', { name: 'BPM' });
+    const tap = app.locator('[data-tap]');
+
+    await bpm.dblclick();
+    await expect(input).toBeFocused();
+    await input.fill('90');
+    await input.press('Enter');
+    await pollEngine(app, s => s.project.bpm).toBe(90);
+    // the edit made the project dirty: its dot may refit the toolbar (not what this test is about)
+    await expect(app.locator('.toolbar .dirty')).toBeVisible();
+    await toolbarSettled(app);
+    const tapBox = await tap.boundingBox();
+
+    await bpm.dblclick();
+    expect(await tap.boundingBox()).toEqual(tapBox);
+    await input.fill('100,25');
+    await input.press('Enter');
+    await pollEngine(app, s => s.project.bpm).toBe(100.25);
+    await expect(bpm).toHaveText('100.25');
+    expect(await tap.boundingBox()).toEqual(tapBox);
+    await tap.click();
+    await expect(tap).toHaveClass(/\bon\b/);
+
+    await bpm.dblclick();
+    await input.fill('1000');
+    await input.press('Enter');
+    await expect(input).toBeFocused();
+    await input.press('Escape');
+    await expect(input).toBeHidden();
+    await pollEngine(app, s => s.project.bpm).toBe(100.25);
+
+    await app.keyboard.press(`${MOD}+z`);
+    await pollEngine(app, s => s.project.bpm).toBe(90);
+  });
+
+  test('right-click changes the metronome sound and remembers it across reloads', async ({ app }) => {
+    const metro = app.locator('.metrobtn');
+    const classic = app.getByRole('menuitemcheckbox', { name: 'Classic' });
+    const wood = app.getByRole('menuitemcheckbox', { name: 'Wood' });
+    await metro.click({ button: 'right' });
+    await expect(classic).toBeChecked();
+    await wood.click();
+    await expect(metro).toHaveAttribute('aria-pressed', 'false');
+    await metro.click({ button: 'right' });
+    await expect(wood).toBeChecked();
+
+    await app.reload();
+    await metro.click({ button: 'right' });
+    await expect(wood).toBeChecked();
+    await app.keyboard.press('Escape');
+    await metro.click();
+    await expect(metro).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('in SONG mode play runs the song clock, stop returns it to the start', async ({ app }) => {

@@ -90,7 +90,7 @@
             <thead><tr><th>Your computer</th><th>Download</th><th>What works</th></tr></thead>
             <tbody>
               <tr><td><strong>Windows</strong></td><td>The file ending in <code>-setup.exe</code></td><td>Everything, including VST3 plugins and ASIO audio interfaces</td></tr>
-              <tr><td><strong>Mac</strong> with Apple Silicon (M1 or later), macOS 13.4 or newer</td><td>The <code>.dmg</code> file</td><td>All built-in instruments and effects. No third-party plugins yet, and no build for Intel Macs</td></tr>
+              <tr><td><strong>Mac</strong> with Apple Silicon (M1 or later), macOS 13.4 or newer</td><td>The <code>.dmg</code> file</td><td>Core Audio and Apple Silicon or Universal VST3 instruments and effects, with Synkopa’s parameter controls</td></tr>
               <tr><td><strong>Linux</strong>: Ubuntu 22.04, Debian 12 or a newer distribution</td><td><code>.deb</code>, <code>.rpm</code> or <code>.AppImage</code></td><td>Everything, including VST3 plugins and LV2 effects</td></tr>
             </tbody>
           </table>
@@ -100,7 +100,7 @@
             <li>Double-click the downloaded <code>-setup.exe</code> file.</li>
             <li>Follow the installer.<span class="result">Synkopa is installed, and <code>.synkopa</code> project files open in it from Explorer.</span></li>
           </ol>
-          <p>If Windows shows <strong>Windows protected your PC</strong>, click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+          <p>The Windows installer is code-signed (SignPath), so Windows can verify who published it. The first days, while the installer is still new, Windows may still show <strong>Windows protected your PC</strong>: click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
 
           <h3>macOS</h3>
           <p>Synkopa is not notarized by Apple yet, so macOS blocks it the first time you start it. You allow it once and it opens normally from then on.</p>
@@ -161,7 +161,7 @@
           </ol>
           <figure class="annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/settings-audio.webp"><img src="images/settings-audio.webp" width="1150" height="850" alt="Audio settings with driver, input, output, buffer, status, and recording offset." loading="lazy"></a>
+              <a class="shot" href="images/settings-audio.webp"><img src="images/settings-audio.webp" width="1020" height="710" alt="Audio settings with driver, input, output, buffer, status, and recording offset." loading="lazy"></a>
               <span class="shot-pin" style="--x: 70%; --y: 21%" aria-hidden="true">1</span>
               <span class="shot-pin" style="--x: 70%; --y: 27%" aria-hidden="true">2</span>
               <span class="shot-pin" style="--x: 68%; --y: 75%" aria-hidden="true">3</span>
@@ -178,6 +178,12 @@
             <li><strong>“Windows has no default audio output”:</strong> plug in headphones or speakers, or choose a default output in the Windows sound settings, then try again.</li>
             <li><strong>Your ASIO interface is unplugged:</strong> click <strong>Switch to WASAPI</strong> in the message or in Settings to keep playing through the computer's speakers. After you plug it back in, choose ASIO again or click <strong>Retry ASIO</strong>.</li>
             <li><strong>“ASIO is not compiled into this version”:</strong> this build has no ASIO. Use WASAPI.</li>
+          </ul>
+          <h3>When a device is unplugged</h3>
+          <ul>
+            <li><strong>The output disappears</strong> (you unplug the interface or headphones, or Windows switches its default device): Synkopa waits about a second for Windows to finish the change, then reopens the output once. A message says the audio device was reopened. If the device keeps failing, Synkopa waits longer between tries and stops after eight tries, stopping playback and recording. Synkopa then checks every few seconds whether the device is connected again and reopens it once it is back; you can also choose another device in <strong>Settings → Audio</strong>.</li>
+            <li><strong>The recording input disappears</strong> (you unplug the microphone or USB interface you record from): playback keeps going, but recording and monitoring stop (the part already recorded is kept). Synkopa closes the input and shows “Recording input lost” in a message and under <strong>Status</strong>. Plug it back in and arm recording again, or choose another <strong>Input</strong>.</li>
+            <li><strong>Changing only the Input or Input channel</strong> (WASAPI and the other non-ASIO drivers) switches the recording input without restarting the output, so the song keeps playing. Changing the Output, Driver, sample rate or buffer restarts the audio for a moment.</li>
           </ul>
           <p>Sound works but one project is silent? See <a href="reference.html#playback">The project plays in silence</a>. Ready to record? <a href="record.html#input">Set up a microphone</a> or <a href="midi.html">connect a MIDI keyboard</a>.</p>
         </section>
@@ -218,10 +224,10 @@
             <li>To give the Mixer the whole screen, double-click its title bar.</li>
           </ol>
           <p><kbd>F5</kbd> brings the Playlist to the front and hides floating windows; press it again to show them. <kbd>F11</kbd> switches full screen. If you lose track of a window, <strong>View → Window layout → Reset window layout</strong> docks the Mixer at the bottom, floats the Channel Rack and Piano roll, and shows the Browser.</p>
-          <p>To change how Synkopa looks, open <strong>File → Settings… → Look</strong>: <strong>Theme</strong>, interface <strong>Scale</strong> and <strong>Channel Rack step spacing</strong>. Language, note preview and hints are in <strong>General</strong>. In <strong>General → Project → Transport clock</strong>, choose <strong>Bars and beats</strong> or <strong>Elapsed time</strong>. Clicking the toolbar clock switches the same setting.</p>
+          <p>To change how Synkopa looks, open <strong>File → Settings… → Look</strong>: <strong>Theme</strong>, interface <strong>Scale</strong>, <strong>Channel Rack step spacing</strong>, <strong>Plugin icons</strong> (a symbol for the kind of plugin, or its initials), <strong>Tempo lane on the Playlist</strong> and <strong>Highlight the key in the Piano roll</strong>. Language, note preview and hints are in <strong>General</strong>. In <strong>General → Project → Transport clock</strong>, choose <strong>Bars and beats</strong> or <strong>Elapsed time</strong>. Clicking the toolbar clock switches the same setting.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/settings-look.webp"><img src="images/settings-look.webp" width="1150" height="850" alt="Look settings showing Synkopa’s dark and light theme choices." loading="lazy"></a>
+              <a class="shot" href="images/settings-look.webp"><img src="images/settings-look.webp" width="1020" height="710" alt="Look settings showing Synkopa’s dark and light theme choices." loading="lazy"></a>
               <span class="shot-pin" style="--x: 8%; --y: 16%" aria-hidden="true">1</span>
               <span class="shot-pin" style="--x: 34%; --y: 27%" aria-hidden="true">2</span>
             </div>
@@ -240,7 +246,7 @@
             <li>Save your project if Synkopa asks about unsaved changes.<span class="result">Synkopa restarts in the new version and shows what changed.</span></li>
           </ol>
           <p>To check right now, choose <strong>Help → Check for updates</strong>. If a new version is available, click <strong>Download update</strong>, then <strong>Restart and install</strong> when it is ready. To stop automatic updates, turn off <strong>Update automatically</strong> in <strong>File → Settings… → Updates</strong>; the same page shows your version, as does <strong>Help → About Synkopa</strong>.</p>
-          <p>If an update fails, the version you have keeps working. You can install the newest version from the <a href="../#download">Synkopa downloads</a>.</p>
+          <p>If the connection drops during the download, Synkopa waits a moment and continues where it stopped. If it still cannot finish, <strong>Try again</strong> also continues from there instead of starting over. If an update fails, the version you have keeps working. You can install the newest version from the <a href="../#download">Synkopa downloads</a>.</p>
         </section>
       </article>
     </main>

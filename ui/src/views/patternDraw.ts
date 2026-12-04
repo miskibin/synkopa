@@ -9,6 +9,7 @@ import { BEAT_GAP, gridW, inScale, keyOf, loopStepsOf, noteWidth, stepAt, stepSp
 import { isBlack, noteName } from '../lib/pitch';
 import type { Layer } from '../ui/frameLoop';
 import { rgba, T, theme } from '../ui/theme';
+import { FINE_MAX, fineOf } from '../lib/rollEdit';
 
 /** How a muted note (the Piano roll's Mute) shows in the Channel rack: there, but faint. */
 const MUTED_ALPHA = 0.3;
@@ -227,7 +228,9 @@ export function drawLane(g: CanvasRenderingContext2D, W: number, H: number, o: {
 }
 
 /** The colour of the Piano roll lane's handles: one per target, so the lane says what it edits. */
-export const laneColor = (mode: 'vel' | 'pan') => (mode === 'pan' ? T.pan : T.blue);
+/** What the Piano roll's lane edits: the notes' velocity, their own pan, or their fine pitch. */
+export type RollLaneMode = 'vel' | 'pan' | 'fine';
+export const laneColor = (mode: RollLaneMode) => (mode === 'pan' ? T.pan : mode === 'fine' ? T.green : T.blue);
 
 /**
  * The Piano roll's lane (FL's event editor): one handle per note of the channel — a stem from the
@@ -237,10 +240,11 @@ export const laneColor = (mode: 'vel' | 'pan') => (mode === 'pan' ? T.pan : T.bl
  * last, in white: those are the ones a stroke changes.
  */
 export function drawRollLane(g: CanvasRenderingContext2D, W: number, H: number, o: {
-  x0: number; pps: number; sx: number; steps: number; notes: { n: Note; i: number }[]; sel: Set<number>; muted: boolean; mode: 'vel' | 'pan';
+  x0: number; pps: number; sx: number; steps: number; notes: { n: Note; i: number }[]; sel: Set<number>; muted: boolean; mode: RollLaneMode;
 }) {
   g.clearRect(0, 0, W, H);
-  const top = 7, bh = H - top - 5, pan = o.mode === 'pan';
+  // pan and fine pitch grow both ways from a centre line
+  const top = 7, bh = H - top - 5, pan = o.mode !== 'vel';
   const endX = Math.min(W, o.x0 + o.steps * o.pps - o.sx);
   g.fillStyle = T.vizPanel; g.fillRect(0, 0, W, H);
   g.fillStyle = T.viz; g.fillRect(o.x0, 0, endX - o.x0, H);
@@ -251,13 +255,14 @@ export function drawRollLane(g: CanvasRenderingContext2D, W: number, H: number, 
   g.fillRect(o.x0, base, endX - o.x0, 1);
   if (pan) {
     g.fillStyle = T.fg6; g.font = MONO8; g.textAlign = 'left'; g.textBaseline = 'middle';
-    g.fillText('R', o.x0 + 4, top + 7); g.fillText('L', o.x0 + 4, top + bh - 6);
+    const fine = o.mode === 'fine';
+    g.fillText(fine ? '+12 st' : 'R', o.x0 + 4, top + 7); g.fillText(fine ? '−12 st' : 'L', o.x0 + 4, top + bh - 6);
   }
   const col = laneColor(o.mode), some = o.sel.size > 0;
   const one = ({ n, i }: { n: Note; i: number }) => {
     const x = Math.round(o.x0 + n.step * o.pps - o.sx), fw = Math.max(5, n.len * o.pps - 2);
     if (x > W || x + fw < o.x0 - 4) return;
-    const sel = o.sel.has(i), y = pan ? base - (bh / 2) * panOf(n) : top + bh * (1 - velOf(n));
+    const sel = o.sel.has(i), y = pan ? base - (bh / 2) * (o.mode === 'fine' ? fineOf(n) / FINE_MAX : panOf(n)) : top + bh * (1 - velOf(n));
     const a = (o.muted || n.muted ? 0.45 : 1) * (some && !sel ? 0.5 : 1), c = sel ? T.fgHi : col;
     g.fillStyle = rgba(c, 0.3 * a); g.fillRect(x, y - 1, fw, 2); // the flag: the note's length
     g.fillStyle = rgba(c, 0.85 * a); g.fillRect(x, Math.min(y, base), 2, Math.abs(y - base)); // the stem
@@ -320,8 +325,11 @@ export function rollPalette() {
   return {
     white: L ? T.viz : mix(T.viz, 35, T.bg5),
     black: L ? mix(T.bg5, 90, T.viz) : mix(T.viz, 70, T.bg0),
-    // out of the song's key: a veil over the row, so black and white keep their order beneath it
-    outKey: L ? rgba(T.fg, 0.02) : rgba('#000000', 0.1),
+    // the song's key (Settings → Look → Highlight the key): rows out of it go back under a veil
+    // (black and white keep their order beneath it) and its own rows come up a touch, so the
+    // scale reads as a pattern without hiding a note written out of it on purpose
+    outKey: L ? rgba(T.fg, 0.045) : rgba('#000000', 0.24),
+    inKey: L ? rgba(T.blue, 0.025) : rgba('#ffffff', 0.025),
     root: rgba(T.blue, L ? 0.12 : 0.13),
     seam: L ? rgba(ink, 0.05) : rgba('#000000', 0.55),
     octave: rgba(ink, L ? 0.2 : 0.13),
@@ -333,14 +341,16 @@ export function rollPalette() {
 
 function rollBg(g: CanvasRenderingContext2D, W: number, H: number, G: RollGeo, root: number, mask: number, grid: number, spb = 16) {
   const k0 = Math.max(0, Math.floor(127 - (G.sy + H) / G.rowH)), k1 = Math.min(127, Math.ceil(127 - G.sy / G.rowH));
-  const P = rollPalette(), scaled = mask !== 0xfff;
+  // root < 0: no key to show (none is known, or the highlight is off in Settings)
+  const P = rollPalette(), keyed = root >= 0, scaled = keyed && mask !== 0xfff;
   g.fillStyle = P.white; g.fillRect(0, 0, W, H);
   for (let k = k0; k <= k1; k++) {
     const y = rollY(G, k);
     if (isBlack(k)) { g.fillStyle = P.black; g.fillRect(G.kw, y, W - G.kw, G.rowH); }
+    if (!keyed) continue;
     const isRoot = (((k - root) % 12) + 12) % 12 === 0;
     if (isRoot) { g.fillStyle = P.root; g.fillRect(G.kw, y, W - G.kw, G.rowH); }
-    else if (scaled && !inScale(k, root, mask)) { g.fillStyle = P.outKey; g.fillRect(G.kw, y, W - G.kw, G.rowH); }
+    else if (scaled) { g.fillStyle = inScale(k, root, mask) ? P.inKey : P.outKey; g.fillRect(G.kw, y, W - G.kw, G.rowH); }
   }
   // vertical lines: the snap grid's own lines (16ths, triplets, ... when there is room), then
   // beats and bars over them. A grid of a beat or longer shows 16ths, like 1/16.
@@ -378,16 +388,20 @@ function rollBg(g: CanvasRenderingContext2D, W: number, H: number, G: RollGeo, r
   // keyboard
   g.fillStyle = T.vizPanel; g.fillRect(0, 0, G.kw, H);
   for (let k = k0; k <= k1; k++) {
-    const y = rollY(G, k), b = isBlack(k);
+    const y = rollY(G, k), b = isBlack(k), kw = b ? G.kw * 0.62 : G.kw - 1;
+    const inKey = keyed && inScale(k, root, mask), isRoot = keyed && (((k - root) % 12) + 12) % 12 === 0;
+    // the keyboard stays a plain piano (the grid rows already show the song's key): only the root is
+    // tinted and the key's notes are lettered, so it never reads as a second, busier pattern
     g.fillStyle = b ? T.keyB : T.keyW;
-    g.fillRect(0, y + 0.5, b ? G.kw * 0.62 : G.kw - 1, G.rowH - 1);
+    g.fillRect(0, y + 0.5, kw, G.rowH - 1);
+    if (isRoot) { g.fillStyle = rgba(T.blue, b ? 0.35 : 0.18); g.fillRect(0, y + 0.5, kw, G.rowH - 1); }
     if (k % 12 === 0 && G.rowH >= 9) {
       g.fillStyle = T.keyWText; g.font = MONO9; g.textBaseline = 'middle'; g.textAlign = 'right';
       g.fillText(noteName(k), G.kw - 4, y + G.rowH / 2 + 0.5);
-    } else if (G.rowH >= 11 && inScale(k, root, mask)) {
+    } else if (G.rowH >= 11 && keyed && inKey) {
       // the other notes of the song's key, by letter only (the octave is on the C): where the scale is on the keyboard
-      g.fillStyle = b ? rgba(T.keyBText, 0.55) : rgba(T.keyWText, 0.5); g.font = MONO8; g.textBaseline = 'middle'; g.textAlign = 'right';
-      g.fillText(noteName(k).replace(/-?\d+$/, ''), b ? G.kw * 0.62 - 4 : G.kw - 4, y + G.rowH / 2 + 0.5);
+      g.fillStyle = b ? rgba(T.keyBText, 0.8) : rgba(T.keyWText, 0.75); g.font = MONO8; g.textBaseline = 'middle'; g.textAlign = 'right';
+      g.fillText(noteName(k).replace(/-?\d+$/, ''), (b ? G.kw * 0.62 : G.kw) - 4, y + G.rowH / 2 + 0.5);
     }
   }
   g.fillStyle = T.line2; g.fillRect(G.kw - 1, 0, 1, H);
@@ -502,4 +516,35 @@ export function drawRoll(g: CanvasRenderingContext2D, W: number, H: number, G: R
     if (y > H || y + G.rowH < 0) continue;
     g.fillStyle = rgba(T.blue, 0.45); g.fillRect(0, y + 0.5, G.kw - 1, G.rowH - 1);
   }
+}
+
+/** A note of a pattern recording that runs (telemetry `RecNoteF`): steps, MIDI key, velocity 0..1. */
+export interface LiveRecNote { ch: Id; key: number; vel: number; step: number; len: number }
+
+/**
+ * The pattern recording's notes over the roll, as they are played (FL shows a take while it is
+ * recorded): the shown channel's like its notes with a record-red outline, a held key's note
+ * growing to the playhead with a red end; other channels' faint, like ghost notes. Drawn on
+ * top of the roll (`drawRoll` drew it just before).
+ */
+export function drawRecNotes(g: CanvasRenderingContext2D, W: number, H: number, G: RollGeo, chId: Id, chans: Map<Id, Channel>, done: readonly (LiveRecNote | undefined)[], held: readonly LiveRecNote[]) {
+  if (!done.length && !held.length) return;
+  g.save();
+  g.beginPath(); g.rect(G.kw, 0, W - G.kw, H); g.clip();
+  g.font = SANS10; g.textBaseline = 'middle'; g.textAlign = 'left';
+  const one = (n: LiveRecNote, open: boolean) => {
+    const c = chans.get(n.ch); if (!c) return;
+    const x = rollX(G, n.step), y = rollY(G, n.key), w = Math.max(3, n.len * G.pps - 1);
+    if (x > W || x + w < G.kw || y > H || y + G.rowH < 0) return;
+    if (n.ch !== chId) { g.fillStyle = rgba(c.color, 0.22); g.fillRect(x, y + 1, w, G.rowH - 2); return; }
+    g.fillStyle = mix(c.color, Math.round(45 + 55 * Math.min(1, Math.max(0, n.vel))), T.viz);
+    g.beginPath(); rr(g, x, y + 0.5, w, G.rowH - 1, 2.5); g.fill();
+    g.strokeStyle = T.red; g.lineWidth = 1.5;
+    g.beginPath(); rr(g, x + 0.75, y + 1.25, w - 1.5, G.rowH - 2.5, 2.5); g.stroke();
+    if (open) { g.fillStyle = T.red; g.fillRect(x + w - 2, y + 1, 2, G.rowH - 2); }
+    if (w > 26 && G.rowH >= 11) { g.fillStyle = rgba(T.onFill, 0.85); g.fillText(noteName(n.key), x + 4, y + G.rowH / 2 + 0.5); }
+  };
+  for (const n of done) if (n) one(n, false);
+  for (const n of held) one(n, true);
+  g.restore();
 }

@@ -8,6 +8,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ffi::{c_char, c_int, c_void, CStr};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -89,23 +90,84 @@ pub fn prefer_x11() {
     }
 }
 
-/// Whether to turn off WebKitGTK's DMA-BUF renderer (`WEBKIT_DISABLE_DMABUF_RENDERER=1`), given
-/// the variable as the user set it. With the DMA-BUF renderer, while the Playlist repaints slower
-/// than the display a Ctrl+wheel zoom showed its scroll position several frames behind its
-/// canvases: the view jumped sideways or showed a blank strip on every zoom step (#136, #160,
-/// #228; reproduced on WebKitGTK 2.52 with an NVIDIA GPU, gone with the variable set). It is
-/// Tauri's documented workaround for WebKitGTK rendering faults. Any value the user set (`0`
-/// keeps DMA-BUF) wins.
-pub fn wants_no_dmabuf(user: Option<&str>) -> bool {
-    user.is_none()
+const DISABLE_DMABUF: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+const FORCE_SHM: &str = "WEBKIT_DMABUF_RENDERER_FORCE_SHM";
+const AUTO_SHM: &str = "SYNKOPA_AUTO_WEBKIT_SHM";
+const RENDERER_OVERRIDES: [&str; 4] = [DISABLE_DMABUF, FORCE_SHM, "WEBKIT_FORCE_DMABUF_RENDERER", "WEBKIT_DISABLE_COMPOSITING_MODE"];
+
+/// Keep compositing with shared-memory transport on WebKitGTK 2.52 and later. This mode also
+/// needs synchronous overflow scrolling: otherwise the Playlist can show its new scroll
+/// position before its canvases catch up (#136, #160, #228).
+fn webkit_renderer_default(version: Option<&str>, has_override: bool) -> Option<&'static str> {
+    if has_override {
+        return None;
+    }
+    let mut parts = version.unwrap_or_default().split('.');
+    let major = parts.next().and_then(|part| part.parse::<u32>().ok());
+    let minor = parts.next().and_then(|part| part.parse::<u32>().ok());
+    let supports_shm = major.zip(minor).is_some_and(|version| version >= (2, 52));
+    Some(if supports_shm { FORCE_SHM } else { DISABLE_DMABUF })
 }
 
-/// Apply [`wants_no_dmabuf`] to this process. Call first thing, before GTK starts and before any
-/// other thread exists (it sets an environment variable).
-pub fn webkit_renderer() {
-    if wants_no_dmabuf(std::env::var("WEBKIT_DISABLE_DMABUF_RENDERER").ok().as_deref()) {
-        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+fn renderer_restart_policy(inherited_auto_shm: bool, is_set: impl Fn(&str) -> bool) -> (bool, bool) {
+    let has_override = RENDERER_OVERRIDES.iter().any(|&name| is_set(name) && !(name == FORCE_SHM && inherited_auto_shm));
+    (has_override, inherited_auto_shm && !has_override)
+}
+
+/// Pick a transport before GTK or any other thread starts. On Linux Tauri queries the linked
+/// WebKitGTK library for its version without creating a webview. Returns whether to configure
+/// synchronous overflow scrolling on the main webview when it is created.
+pub fn webkit_renderer() -> bool {
+    let inherited_auto_shm = std::env::var(AUTO_SHM).ok().as_deref() == Some("1") && std::env::var(FORCE_SHM).ok().as_deref() == Some("1");
+    let (has_override, resume_auto_shm) = renderer_restart_policy(inherited_auto_shm, |name| std::env::var_os(name).is_some());
+    if resume_auto_shm {
+        return true;
     }
+    let version = tauri::webview_version().ok();
+    if let Some(name) = webkit_renderer_default(version.as_deref(), has_override) {
+        std::env::set_var(name, "1");
+        if name == FORCE_SHM {
+            // Tauri restarts inherit our environment. Keep the overflow policy paired with SHM.
+            std::env::set_var(AUTO_SHM, "1");
+        }
+        return name == FORCE_SHM;
+    }
+    false
+}
+
+type SetFeature = unsafe extern "C" fn(*mut c_void, *mut c_void, c_int);
+
+/// WebKitGTK's feature API was added after the minimum library version used by Tauri. Resolve it
+/// at runtime so an app built against a newer WebKitGTK still launches on older distributions.
+fn with_async_overflow(apply: impl FnOnce(SetFeature, *mut c_void)) -> Option<()> {
+    let lib = libloading::os::unix::Library::this();
+    // These signatures match WebKitFeature.h and WebKitSettings.h. A feature and its identifier
+    // are borrowed from the list, which stays alive until after the synchronous callback.
+    unsafe {
+        let all = lib.get::<unsafe extern "C" fn() -> *mut c_void>(b"webkit_settings_get_all_features\0").ok()?;
+        let len = lib.get::<unsafe extern "C" fn(*mut c_void) -> usize>(b"webkit_feature_list_get_length\0").ok()?;
+        let get = lib.get::<unsafe extern "C" fn(*mut c_void, usize) -> *mut c_void>(b"webkit_feature_list_get\0").ok()?;
+        let identifier = lib.get::<unsafe extern "C" fn(*mut c_void) -> *const c_char>(b"webkit_feature_get_identifier\0").ok()?;
+        let unref = lib.get::<unsafe extern "C" fn(*mut c_void)>(b"webkit_feature_list_unref\0").ok()?;
+        let set = lib.get::<SetFeature>(b"webkit_settings_set_feature_enabled\0").ok()?;
+        let list = all();
+        let feature =
+            (0..len(list)).map(|index| get(list, index)).find(|&feature| CStr::from_ptr(identifier(feature)) == c"AsyncOverflowScrolling");
+        let result = feature.map(|feature| apply(*set, feature));
+        unref(list);
+        result
+    }
+}
+
+pub fn sync_webkit_overflow(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    use glib::object::ObjectType;
+    use webkit2gtk::WebViewExt;
+    window.with_webview(|webview| {
+        if let Some(settings) = webview.inner().settings() {
+            // `settings` is the WebKitSettings owned by this webview, on the GTK thread.
+            with_async_overflow(|set, feature| unsafe { set(settings.as_ptr().cast(), feature, 0) });
+        }
+    })
 }
 
 /// The X11 id of the app's main window when GTK runs on X11 (plugin windows are then
@@ -120,13 +182,30 @@ pub fn owner_xid(window: &tauri::WebviewWindow) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{wants_no_dmabuf, wants_x11};
+    use super::{renderer_restart_policy, wants_x11, webkit_renderer_default, DISABLE_DMABUF, FORCE_SHM};
 
     #[test]
-    fn the_dmabuf_renderer_is_off_unless_the_user_chose() {
-        assert!(wants_no_dmabuf(None));
-        assert!(!wants_no_dmabuf(Some("0")), "WEBKIT_DISABLE_DMABUF_RENDERER=0 keeps DMA-BUF");
-        assert!(!wants_no_dmabuf(Some("1")), "already off: left as set");
+    fn automatic_shm_survives_restart_without_overriding_explicit_settings() {
+        assert_eq!(renderer_restart_policy(true, |name| name == FORCE_SHM), (false, true));
+        assert_eq!(renderer_restart_policy(false, |name| name == FORCE_SHM), (true, false));
+        assert_eq!(renderer_restart_policy(true, |name| name == FORCE_SHM || name == DISABLE_DMABUF), (true, false));
+        assert_eq!(renderer_restart_policy(false, |_| false), (false, false));
+    }
+
+    #[test]
+    fn new_webkit_uses_shared_memory_and_old_webkit_keeps_the_fallback() {
+        assert_eq!(webkit_renderer_default(Some("2.52.0"), false), Some(FORCE_SHM));
+        assert_eq!(webkit_renderer_default(Some("2.54.1"), false), Some(FORCE_SHM));
+        for version in [Some("2.50.9"), Some("unknown"), None] {
+            assert_eq!(webkit_renderer_default(version, false), Some(DISABLE_DMABUF));
+        }
+    }
+
+    #[test]
+    fn explicit_renderer_settings_take_precedence_at_every_version() {
+        for version in [Some("2.52.6"), Some("2.50.9"), None] {
+            assert_eq!(webkit_renderer_default(version, true), None);
+        }
     }
 
     #[test]
