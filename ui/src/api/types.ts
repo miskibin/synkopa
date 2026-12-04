@@ -759,6 +759,8 @@ export type Op =
   | { op: 'putMarker'; marker: Marker }
   | { op: 'removeMarker'; id: Id };
 
+export type MetronomeSound = 'classic' | 'wood' | 'softPulse';
+
 export interface TransportDto {
   playing: boolean; rec: boolean; monitor: boolean; metro: boolean; countIn: boolean; startBeat: number;
   /** The recording filter (right-click on Record): the input's audio becomes takes; keyboard notes a pattern. One of these two stays on. */

@@ -29,6 +29,28 @@ impl NoteEnd {
     }
 }
 
+/// The app-wide click sound for playback and recording count-ins.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[repr(u8)]
+pub enum MetronomeSound {
+    Wood,
+    SoftPulse,
+    #[default]
+    #[serde(other)]
+    Classic,
+}
+
+impl MetronomeSound {
+    pub(crate) fn from_byte(value: u8) -> Self {
+        match value {
+            x if x == Self::Wood as u8 => Self::Wood,
+            x if x == Self::SoftPulse as u8 => Self::SoftPulse,
+            _ => Self::Classic,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum VoiceKind {
     /// The sample of the voice's channel, pitched by the note and shaped by the channel's
@@ -46,6 +68,7 @@ pub enum VoiceKind {
     Plugin,
     Click {
         accent: bool,
+        sound: MetronomeSound,
     },
 }
 
@@ -542,8 +565,8 @@ impl VoicePool {
     }
 
     /// The metronome click.
-    pub fn click(&mut self, accent: bool, delay: u32) {
-        self.trigger(VoiceKind::Click { accent }, Dest::Click, NO_CHAN, 0, delay, NoteEnd::Release(0.06), 1.0, 1.0);
+    pub fn click(&mut self, accent: bool, delay: u32, sound: MetronomeSound) {
+        self.trigger(VoiceKind::Click { accent, sound }, Dest::Click, NO_CHAN, 0, delay, NoteEnd::Release(0.06), 1.0, 1.0);
     }
 
     /// A note of channel `ch` (index `idx` in the table). `key` is a MIDI key, `vel` the
@@ -1297,20 +1320,36 @@ impl VoicePool {
                 continue;
             }
             // the metronome click
-            let VoiceKind::Click { accent } = v.kind else {
+            let VoiceKind::Click { accent, sound } = v.kind else {
                 v.alive = false;
                 continue;
             };
+            let (freq, attack, decay, peak) = match sound {
+                MetronomeSound::Classic => (if accent { 1760.0 } else { 1320.0 }, 0.002, 0.048, 0.22),
+                MetronomeSound::Wood => (if accent { 1180.0 } else { 850.0 }, 0.001, 0.030, 0.32),
+                MetronomeSound::SoftPulse => (if accent { 880.0 } else { 660.0 }, 0.004, 0.052, 0.23),
+            };
+            let step = freq / sr;
             for i in start..n {
                 let t = v.t as f32 / sr;
-                let f = if accent { 1760.0 } else { 1320.0 };
-                v.phase = (v.phase + f / sr).fract();
-                let sq = if v.phase < 0.5 { 1.0 } else { -1.0 };
-                let a = if t < 0.002 { exp_ramp(0.0001, 0.22, t, 0.002) } else { exp_ramp(0.22, 0.0001, t - 0.002, 0.048) };
+                v.phase = (v.phase + step).fract();
+                let phase = v.phase * std::f32::consts::TAU;
+                let wave = match sound {
+                    MetronomeSound::Classic => {
+                        if v.phase < 0.5 {
+                            1.0
+                        } else {
+                            -1.0
+                        }
+                    }
+                    MetronomeSound::Wood => 0.72 * phase.sin() + 0.28 * (3.0 * phase).sin(),
+                    MetronomeSound::SoftPulse => phase.sin(),
+                };
+                let a = if t < attack { exp_ramp(0.0001, peak, t, attack) } else { exp_ramp(peak, 0.0001, t - attack, decay) };
                 let (gl, gr) = side(i);
-                out_l[i] += sq * a * gl;
+                out_l[i] += wave * a * gl;
                 if stereo {
-                    out_r[i] += sq * a * gr;
+                    out_r[i] += wave * a * gr;
                 }
                 v.t += 1;
                 if t > 0.06 {

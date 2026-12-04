@@ -1,3 +1,4 @@
+import type { MetronomeSound } from './types';
 // In-browser fake engine, used when the page is not running inside Tauri.
 // Holds the demo project, applies ops with undo/gestures, plays a fake transport and
 // streams binary telemetry frames (encoded exactly like the real ones).
@@ -1830,17 +1831,20 @@ export class MockBackend implements Backend {
     // the point cap the engine discloses
     return { patternId, channelIds, clipId, track, beat, len, bar, revision: this.revision, warnings: [], tempoSet: !!(a.setTempo && (f.bpm != null || f.tempoPoints.length || f.sigPoints?.length)) };
   }
-  async midiExport(a: { out: string; pattern?: Id }): Promise<MidiExportResult> {
+  async midiExport(a: { out: string; pattern?: Id; channel?: Id }): Promise<MidiExportResult> {
     await delay(20);
+    if (a.channel != null && a.pattern == null) throw new Error('`channel` needs `pattern`: a channel is exported from one pattern');
+    const chan = a.channel != null ? this.p.channels?.find(c => c.id === a.channel) : undefined;
+    if (a.channel != null && !chan) throw new Error(`no channel ${a.channel}`);
     const pats = a.pattern != null
       ? this.p.patterns.filter(p => p.id === a.pattern)
       : this.p.clips.filter(c => c.kind === 'pat' && !c.muted).map(c => this.p.patterns.find(p => p.id === c.ref)).filter((p): p is Pattern => !!p);
     if (a.pattern != null && !pats.length) throw new Error(`no pattern ${a.pattern}`);
     // slide notes have no sound of their own and no MIDI equivalent, muted notes never sound:
     // both left out, as the engine does
-    const sounding = pats.flatMap(p => p.notes.filter(n => !n.slide && !n.muted));
+    const sounding = pats.flatMap(p => p.notes.filter(n => !n.slide && !n.muted && (!chan || n.ch === chan.id)));
     const notes = sounding.length;
-    const what = a.pattern != null ? pats[0].name : 'song';
+    const what = a.pattern != null ? (chan ? `${pats[0].name} · ${chan.name}` : pats[0].name) : 'song';
     if (!notes) throw new Error(`the ${what} has no notes to export`);
     return { out: a.out, what, tracks: new Set(sounding.map(n => n.ch)).size, notes, bpm: this.p.bpm };
   }
@@ -2973,6 +2977,15 @@ export class MockBackend implements Backend {
   private ignoreCertErrors = false;
   async netIgnoreCertErrors() { return this.ignoreCertErrors; }
   async netSetIgnoreCertErrors(on: boolean) { this.ignoreCertErrors = on; }
+  async metronomeSound(sound?: MetronomeSound): Promise<MetronomeSound> {
+    const key = 'synkopa.metronomeSound';
+    if (sound) {
+      localStorage.setItem(key, sound);
+      return sound;
+    }
+    const saved = localStorage.getItem(key);
+    return saved === 'wood' || saved === 'softPulse' ? saved : 'classic';
+  }
   private programVol = VOL_UNITY;
   async programVolume() { return this.programVol; }
   private globalMaps: MidiMap[] = [];

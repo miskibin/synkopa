@@ -346,15 +346,17 @@ export async function midiImport(opts: { path?: string; beat?: number; track?: n
     if (path) setU('midiWin', { path, beat: opts.beat ?? U.start, track: opts.track, into: opts.into });
   } catch (e) { say(t('d.midi.fail', { err: String(e) })); }
 }
-/** Writes the song (pattern clips as placed on the Playlist) or one pattern as a .mid file. */
-export async function midiExport(pattern?: Id) {
+/** Writes the song (pattern clips as placed on the Playlist), one pattern, or one channel of a
+ *  pattern (the Piano roll's export) as a .mid file. */
+export async function midiExport(pattern?: Id, channel?: Id) {
   const pat = pattern != null ? S.project.patterns.find(p => p.id === pattern) : undefined;
-  const base = (pat?.name ?? (S.path?.split(/[\\/]/).pop()?.replace(/\.(synkopa|wave)$/i, '') || 'Synkopa')).replace(/[<>:"/\\|?*]+/g, '_');
+  const chan = channel != null ? S.project.channels?.find(c => c.id === channel) : undefined;
+  const base = ((pat && chan ? `${pat.name} - ${chan.name}` : pat?.name) ??(S.path?.split(/[\\/]/).pop()?.replace(/\.(synkopa|wave)$/i, '') || 'Synkopa')).replace(/[<>:"/\\|?*]+/g, '_');
   try {
     const out = await be().pickMidiSave(base + '.mid');
     if (!out) return;
     await enqueue(() => Promise.resolve());
-    const r = await be().midiExport({ out, pattern });
+    const r = await be().midiExport(channel != null ? { out, pattern, channel } : { out, pattern });
     say(t('d.midi.exported', { path: r.out, n: r.notes, tracks: r.tracks }));
   } catch (e) { say(t('d.midi.fail', { err: String(e) })); }
 }

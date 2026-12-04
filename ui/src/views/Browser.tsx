@@ -19,7 +19,7 @@ import { dropClipAt, dropPatternsAt, gridPoint } from './Playlist';
 import { rangeSelect, toggleSelect } from '../lib/mixer';
 import { patternPreview } from './playlistDraw';
 import { setPreviewWave } from '../state/previewWave';
-import { addSampler, addSamplerFiles, chanById, channels, loadIntoSampler, newPattern, samplerTarget, openPattern, replaceWithFile, replaceWithSource, showPatternWindow, type SampleFile, type SamplerLoad } from '../state/pattern';
+import { addSampler, addSamplerFiles, chanById, channels, curPat, loadIntoSampler, selChan, newPattern, samplerTarget, openPattern, replaceWithFile, replaceWithSource, showPatternWindow, type SampleFile, type SamplerLoad } from '../state/pattern';
 import { libGroup, STD_KIT } from '../state/library';
 import { browserSources, FACTORY_FILES } from '../lib/factory';
 import { flatten, groupFiles, groupKeys, groupOpen, GHEAD_H, matches, ROW_H, searchTerms, stepIndex, TREE_INDENT, windowRange, type FlatItem, type TreeGroup } from '../lib/libraryView';
@@ -499,6 +499,19 @@ function fileTarget(x: number, y: number): SampleDrop {
   }
   return { kind: w || el?.closest('.rackwin') ? 'append' : 'import' };
 }
+const isMidi = (path: string) => /\.midi?$/i.test(path);
+/**
+ * Where a MIDI file dropped at `x, y` goes into an existing channel (FL): onto the Piano roll, the
+ * channel it edits; onto a Channel Rack row, that channel — in the current pattern either way.
+ * Anywhere else (null) it becomes a new pattern with channels of its own.
+ */
+function midiTarget(x: number, y: number): { pattern: Id; ch: Channel; row?: HTMLElement } | null {
+  const el = document.elementFromPoint(x, y) as HTMLElement | null, pat = curPat();
+  if (!el || !pat) return null;
+  if (el.closest('.rollwin')) { const ch = selChan(); return ch ? { pattern: pat.id, ch } : null; }
+  const row = el.closest<HTMLElement>('.rackwin [data-ch]'), ch = row ? chanById(Number(row.dataset.ch)) : undefined;
+  return ch && row ? { pattern: pat.id, ch, row } : null;
+}
 let marked: HTMLElement | undefined;
 function markRow(row?: HTMLElement, kind?: 'replace' | 'before' | 'after') {
   if (marked === row && marked?.dataset.sampleDrop === kind) return;
@@ -533,8 +546,16 @@ const dropIndex = (d: { kind: 'before' | 'after'; channel: Channel }) => () => {
  * the sample (the other files follow it as new channels); elsewhere they go to the Playlist / the project.
  */
 function dropFiles(files: SampleFile[], x: number, y: number, alt: boolean, fromLibrary = false) {
+  const midi = files.find(f => isMidi(f.path)), into = midi && midiTarget(x, y);
+  if (midi && into) {
+    // into the channel under the pointer, not a new "Synkopa Piano" channel; audio dropped with it
+    // goes where audio goes
+    void A.midiImport({ path: midi.path, into: { pattern: into.pattern, ch: into.ch.id } });
+    files = files.filter(f => !isMidi(f.path));
+    if (!files.length) return;
+  }
   const d = fileTarget(x, y);
-  const audio = files.filter(f => !/\.midi?$/i.test(f.path));
+  const audio = files.filter(f => !isMidi(f.path));
   // a MIDI file is never a sample: the import dialog handles it (and whatever came with it) as before
   if (d.kind === 'import' || audio.length < files.length) return void importAt(files.map(f => f.path), x, y, alt, audio, fromLibrary);
   if (d.kind === 'replace') {
@@ -556,17 +577,26 @@ function dropSource(src: Source, x: number, y: number, alt: boolean) {
   dropClipAt(x, y, 'audio', src.id, alt);
 }
 
+/** What a MIDI file dragged to `x, y` would do: the ghost's label, or null (the Playlist / a new pattern take it). */
+function midiOver(x: number, y: number): string | null {
+  const into = midiTarget(x, y);
+  markRow(into?.row, into?.row ? 'replace' : undefined);
+  return into ? t('d.br.dropMidiInto', { name: into.ch.name }) : null;
+}
+let osPaths: string[] = [];
 /**
- * Files dragged in from the system (Explorer, a web browser): while they hover, the rack row they
- * would land on is marked and a label says what the drop does; over anything else the Playlist's
- * drop hint shows. Returns whether the rack is the target.
+ * Files dragged in from the system (Explorer, a web browser): while they hover, the rack row (or
+ * for a MIDI file, the Piano roll's channel) they would land in is marked and a label says what the
+ * drop does; over anything else the Playlist's drop hint shows. Returns whether that is the target.
  */
-export function osDragOver(x: number, y: number): boolean {
-  const label = sampleOver(x, y);
+export function osDragOver(x: number, y: number, paths: string[] = []): boolean {
+  // the files are named when the drag enters the window, not on every move
+  if (paths.length) osPaths = paths;
+  const label = osPaths.some(isMidi) ? midiOver(x, y) : sampleOver(x, y);
   setU('ghost', label ? { x: x + 12, y: y + 8, name: label, color: '#47b8a8' } : null);
   return label != null;
 }
-export function osDragEnd() { markRow(); setU('ghost', null); }
+export function osDragEnd() { osPaths = []; markRow(); setU('ghost', null); }
 export function osDrop(paths: string[], x: number, y: number, alt: boolean) {
   osDragEnd();
   dropFiles(paths.map(path => ({ path })), x, y, alt);
@@ -627,7 +657,7 @@ function FileRow(props: { f: LibFile; k: string; depth: number }) {
         e.preventDefault(); setLib('sel', { key: props.k, path: f.path }); listEl?.focus({ preventScroll: true });
         // FL: the press itself plays the sample, from the top every time (a second click never stops it; Esc does)
         startPreview(f);
-        dragGhost(e, f.name, color ?? '#47b8a8', () => {}, (x, y, alt) => dropFiles([f], x, y, alt, true), sampleOver);
+        dragGhost(e, f.name, color ?? '#47b8a8', () => {}, (x, y, alt) => dropFiles([f], x, y, alt, true), isMidi(f.path) ? midiOver : sampleOver);
       }}>
       <span class="fico" style={{ color: color ?? 'var(--fg4)' }}><Glyph g={libFileGlyph(f)} size={11} /></span>
       <span class="ell nm">{f.name.replace(/\.[^.]+$/, '')}</span>

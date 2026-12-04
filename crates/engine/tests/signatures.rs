@@ -259,6 +259,49 @@ fn burst(out: &[f32], beat: f64) -> Option<(f32, usize)> {
 }
 
 #[test]
+fn metronome_sound_changes_live_and_survives_an_audio_restart() {
+    use wave_engine::synth::MetronomeSound;
+
+    let e = Engine::new(quiet(), Arc::new(NoPlugins));
+    let render_click = |rt: &mut wave_engine::Rt| {
+        let (mut l, mut r) = ([0.0; BLOCK], [0.0; BLOCK]);
+        let mut out = Vec::new();
+        let mut remaining = frames(1.0, 120.0);
+        while remaining != 0 {
+            let count = remaining.min(BLOCK);
+            rt.process(&mut l[..count], &mut r[..count], None);
+            out.extend_from_slice(&l[..count]);
+            remaining -= count;
+        }
+        out
+    };
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.set_transport(Some(true), Some(false), None, None);
+    e.play(0.0);
+    let classic = render_click(&mut rt);
+    e.set_metronome_sound(MetronomeSound::Wood);
+    let wood = render_click(&mut rt);
+    e.set_metronome_sound(MetronomeSound::SoftPulse);
+    let pulse = render_click(&mut rt);
+
+    for click in [&classic, &wood, &pulse] {
+        assert!(click.iter().any(|s| s.abs() > 0.02), "each sound generates an audible click");
+    }
+    assert_ne!(classic, wood);
+    assert_ne!(wood, pulse);
+
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.play(0.0);
+    let restarted = render_click(&mut rt);
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.set_metronome_sound(MetronomeSound::Classic);
+    e.play(0.0);
+    let original = render_click(&mut rt);
+    assert_eq!(original, classic);
+    assert_ne!(restarted, original);
+}
+
+#[test]
 fn metronome_accents_follow_the_map() {
     // 3/4 from beat 0, 7/8 from beat 9 (a bar line of the 3/4 grid: no fragment)
     let mut p = quiet();

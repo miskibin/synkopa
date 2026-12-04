@@ -27,6 +27,59 @@ test.describe('Transport', () => {
     await expect.poll(current).toBe(VOL_UNITY);
   });
 
+  test('manual BPM accepts decimals and TAP stays under the cursor across digit counts', async ({ app }) => {
+    const bpm = app.locator('.clockbox .bpm[role="button"]');
+    const input = app.getByRole('textbox', { name: 'BPM' });
+    const tap = app.locator('[data-tap]');
+
+    await bpm.dblclick();
+    await expect(input).toBeFocused();
+    await input.fill('90');
+    await input.press('Enter');
+    await pollEngine(app, s => s.project.bpm).toBe(90);
+    const tapBox = await tap.boundingBox();
+
+    await bpm.dblclick();
+    expect(await tap.boundingBox()).toEqual(tapBox);
+    await input.fill('100,25');
+    await input.press('Enter');
+    await pollEngine(app, s => s.project.bpm).toBe(100.25);
+    await expect(bpm).toHaveText('100.25');
+    expect(await tap.boundingBox()).toEqual(tapBox);
+    await tap.click();
+    await expect(tap).toHaveClass(/\bon\b/);
+
+    await bpm.dblclick();
+    await input.fill('1000');
+    await input.press('Enter');
+    await expect(input).toBeFocused();
+    await input.press('Escape');
+    await expect(input).toBeHidden();
+    await pollEngine(app, s => s.project.bpm).toBe(100.25);
+
+    await app.keyboard.press(`${MOD}+z`);
+    await pollEngine(app, s => s.project.bpm).toBe(90);
+  });
+
+  test('right-click changes the metronome sound and remembers it across reloads', async ({ app }) => {
+    const metro = app.locator('.metrobtn');
+    const classic = app.getByRole('menuitemcheckbox', { name: 'Classic' });
+    const wood = app.getByRole('menuitemcheckbox', { name: 'Wood' });
+    await metro.click({ button: 'right' });
+    await expect(classic).toBeChecked();
+    await wood.click();
+    await expect(metro).toHaveAttribute('aria-pressed', 'false');
+    await metro.click({ button: 'right' });
+    await expect(wood).toBeChecked();
+
+    await app.reload();
+    await metro.click({ button: 'right' });
+    await expect(wood).toBeChecked();
+    await app.keyboard.press('Escape');
+    await metro.click();
+    await expect(metro).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('in SONG mode play runs the song clock, stop returns it to the start', async ({ app }) => {
     const play = app.locator('[data-act="play"]');
     const clock = app.getByText('1:1:1', { exact: true });

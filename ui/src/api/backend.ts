@@ -7,7 +7,7 @@ import type { BeatRange } from '../lib/patLoop';
 import type { MidiMap, 
   ClipSample, PreviewWave,
   AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Relinked, RelinkSearch,
-  KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect,
+  KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect,
   AudioToMidiArgs, AudioToMidiResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress, ChordAnalysis, ChordDetail, ChordModelStatus, ChordsToPatternResult,
 } from './types';
 
@@ -210,8 +210,8 @@ export interface Backend {
   midiInspect(path: string): Promise<MidiInfo>;
   /** Imports parts as a new pattern on the Playlist (or one part into a channel): one undo step. */
   midiImport(args: MidiImportArgs): Promise<MidiImportResult>;
-  /** Writes the song (pattern clips as placed) or one pattern as a .mid file. */
-  midiExport(args: { out: string; pattern?: Id }): Promise<MidiExportResult>;
+  /** Writes the song (pattern clips as placed), one pattern, or one channel of a pattern (`channel` needs `pattern`) as a .mid file. */
+  midiExport(args: { out: string; pattern?: Id; channel?: Id }): Promise<MidiExportResult>;
   /** Mix assistant (app/src/mix_assist.rs): `mix_assistant` {on?} → {on}; `masking` {from?, to?, scan?}
    *  → {collisions}; `unmask` {masker, protect, lo, hi, keyDb} → {fxId, insert, revision} (one undo
    *  step); `mask_ignore` {a, b} → {revision}. */
@@ -397,6 +397,7 @@ export interface Backend {
   /** The toolbar's main volume (a fader position, `VOL_UNITY` = 0 dB): how loud the app plays,
    *  independent of the Master fader and of the project. A per-user setting. */
   programVolume(): Promise<number>;
+  metronomeSound(sound?: MetronomeSound): Promise<MetronomeSound>;
   /** Sets the main volume at once; `save` writes it to the settings. Returns the clamped value. */
   setProgramVolume(vol: number, save: boolean): Promise<number>;
   netSetIgnoreCertErrors(on: boolean): Promise<void>;
@@ -703,6 +704,7 @@ export function tauriBackend(): Backend {
     setGlobalMidiMaps: maps => invoke('set_global_midi_maps', { maps }),
     setSelectedChannel: id => invoke('set_selected_channel', { id: id ?? null }),
     programVolume: () => invoke('program_volume'),
+    metronomeSound: sound => invoke('metronome_sound', { sound }),
     setProgramVolume: (vol, save) => invoke('set_program_volume', { vol, save }),
     netSetIgnoreCertErrors: on => invoke('net_set_ignore_cert_errors', { on }),
     updateMarkSeen: version => invoke('update_mark_seen', { version }),
