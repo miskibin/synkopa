@@ -73,6 +73,8 @@ test('turning the Ask ChatGPT button off keeps the status line as wide', async (
   await page.getByRole('dialog', { name: 'Welcome to Synkopa' }).getByRole('button', { name: 'Open demo project' }).click();
   const line = page.locator('.tbstatus');
   await expect(page.getByRole('button', { name: 'Ask ChatGPT', exact: true })).toBeVisible();
+  await expect(line.locator('.readout')).toHaveText(/^Demo project/);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await toolbarSettled(page);
   const on = (await line.boundingBox())!.width;
   await page.evaluate(async path => { const m = await import(/* @vite-ignore */ path); m.setPref('askButton', false); }, '/src/state/prefs.ts');
