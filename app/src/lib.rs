@@ -1001,11 +1001,23 @@ async fn midi_set_target(app: St<'_>, channel: Option<u64>) -> R<MidiStatus> {
     Ok(st)
 }
 
-/// The MIDI output ports the system offers right now (Settings ▸ Outputs).
+/// The ports Settings ▸ Outputs lists plus which have transport sync on (the saved clock set).
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MidiOutputs {
+    devices: Vec<wave_midi_out::MidiDevice>,
+    clock: Vec<String>,
+}
+
 #[tauri::command]
-async fn midi_list_outputs(app: St<'_>) -> R<Vec<wave_midi_out::MidiDevice>> {
+async fn midi_list_outputs(app: St<'_>) -> R<MidiOutputs> {
     let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || a.midi_out.list()).await.map_err(es)
+    tauri::async_runtime::spawn_blocking(move || MidiOutputs {
+        devices: a.midi_out.list(),
+        clock: a.settings.lock().midi_clock_ports.clone(),
+    })
+    .await
+    .map_err(es)
 }
 
 /// Which output ports transport sync goes out on (by exact name); saved and applied at once.
@@ -2183,12 +2195,8 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         let m = midi_out.clone();
         engine.on_change(move |dto| {
             // state changes re-resolve the routes (no I/O here — the watcher does that)
-            let routes: Vec<(u64, String)> = dto
-                .project
-                .channels
-                .iter()
-                .filter_map(|c| c.midi_out.as_ref().map(|o| (c.id, o.device.clone())))
-                .collect();
+            let routes: Vec<(u64, String)> =
+                dto.project.channels.iter().filter_map(|c| c.midi_out.as_ref().map(|o| (c.id, o.device.clone()))).collect();
             m.set_routes(routes);
         });
     }
