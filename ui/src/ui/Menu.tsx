@@ -133,7 +133,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
     const edge = left ? r.right : r.left;
     const dx = edge - from.x;
     if (Math.abs(dx) < 1 || (left ? dx >= 0 : dx <= 0)) return false;
-    if (left ? p.x <= edge || p.x >= previous.x : p.x >= edge || p.x <= previous.x) return false;
+    if (left ? p.x <= edge || p.x > previous.x : p.x >= edge || p.x < previous.x) return false;
     const fraction = (p.x - from.x) / dx;
     if (fraction < 0 || fraction > 1) return false;
     const top = from.y + (r.top - 8 - from.y) * fraction;
@@ -156,7 +156,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
   };
   const trackAim = (e: PointerEvent) => {
     const p = { x: e.clientX, y: e.clientY };
-    if (candidate && origin && (!towardChild(p, origin) || performance.now() - deferredAt >= 300)) {
+    if (candidate && origin && previous && (p.x !== previous.x || p.y !== previous.y) && (!towardChild(p, origin) || performance.now() - deferredAt >= 300)) {
       const next = candidate;
       cancelAim();
       next();
