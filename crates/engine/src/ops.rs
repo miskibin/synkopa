@@ -937,6 +937,14 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                         return Err(OpError::Invalid("arpeggiate octaves must be 1..4".into()));
                     }
                 }
+                crate::transform::TransformVerb::Lfo { rate, phase, fade, .. } => {
+                    if !(rate.is_finite() && *rate >= crate::transform::LFO_MIN_RATE) {
+                        return Err(OpError::Invalid("lfo rate must be at least 0.25 beats (a 16th)".into()));
+                    }
+                    if !(phase.is_finite() && fade.is_finite()) {
+                        return Err(OpError::Invalid("lfo phase and fade must be numbers".into()));
+                    }
+                }
                 crate::transform::TransformVerb::Humanize { .. }
                 | crate::transform::TransformVerb::Quantize { .. }
                 | crate::transform::TransformVerb::Strum { .. }
@@ -1005,6 +1013,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             match verb {
                 crate::transform::TransformVerb::Humanize { timing, velocity } => {
                     crate::transform::humanize(&mut target, *timing, *velocity, rng);
+                }
+                crate::transform::TransformVerb::Lfo { shape, rate, depth, center, phase, fade, lane } => {
+                    crate::transform::lfo(&mut target, *shape, *rate, *depth, *center, *phase, *fade, *lane, seed.unwrap_or(0));
                 }
                 crate::transform::TransformVerb::Quantize { grid, amount, scale_aware } => {
                     crate::transform::quantize(&mut target, *grid, *amount, if *scale_aware { ks } else { None }, &roots);
@@ -1592,6 +1603,32 @@ mod transform_tests {
         };
         assert_eq!(notes_at(41), notes_at(41));
         assert_ne!(notes_at(41), notes_at(42));
+    }
+
+    #[test]
+    fn lfo_bakes_velocity_through_apply_all_and_refuses_an_absurd_rate() {
+        let mut p = project_with_notes();
+        let verb = |rate: f64| crate::transform::TransformVerb::Lfo {
+            shape: crate::transform::LfoShape::Sine,
+            rate,
+            depth: 1.0,
+            center: 0.5,
+            phase: 0.0,
+            fade: 0.0,
+            lane: crate::transform::LfoLane::Velocity,
+        };
+        // a 4-beat cycle over the notes at steps 0 / 4.3 / 8: quarter cycles land on 0, ~.5, 1
+        crate::ops::apply_all(&mut p, &[Op::TransformNotes { pattern: 1, verb: verb(4.0), seed: Some(3), select: None }]).unwrap();
+        let got: Vec<f32> = p.patterns[0].notes.iter().map(|n| n.v).collect();
+        assert_eq!(got[0], 0.0);
+        assert!((got[1] - 0.5).abs() < 0.07); // a 16th past the quarter cycle
+        assert_eq!(got[2], 1.0);
+        // rate below the floor (a 16th) is refused and the pattern is untouched
+        let before = p.patterns[0].notes.clone();
+        let err =
+            crate::ops::apply_all(&mut p, &[Op::TransformNotes { pattern: 1, verb: verb(0.1), seed: Some(3), select: None }]).unwrap_err();
+        assert!(err.to_string().contains("lfo rate"));
+        assert_eq!(p.patterns[0].notes, before);
     }
 
     #[test]

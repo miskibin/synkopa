@@ -41,7 +41,7 @@ import { playlistRightDown, type PlRightEv } from './playlistRight';
 import type { ZRange } from '../lib/zoomBar';
 import { laneOverlaps } from '../lib/overlaps';
 import { damageRects, followScroll, planTile, snapPx, type Rect, type Tile } from './playlistTile';
-import { autoDisplay, autoTweak, isAutomated, paramMenu } from '../state/automation';
+import { autoDisplay, autoTweak, generateLfo, isAutomated, paramMenu } from '../state/automation';
 import { locateMatches } from '../state/locate';
 import { autoValueText, parseAutoValue, cyclesOf, stairsOf } from '../lib/automation';
 import { addPoint, deletePoints, dragTension, hitEnv, insetGeom, movePoints, pointsInBox, setShape, type EnvHit } from '../lib/envEdit';
@@ -1631,6 +1631,7 @@ export function Playlist() {
         { t: 'item', label: tl('a.pl.duplicate'), kbd: 'Ctrl+B', act: A.duplicate },
         { t: 'item', label: tl('a.pl.splitHere'), act: () => splitClip(c.id, snapAt(p.beat, false)) },
         { t: 'item', label: tl('a.pl.selAllAuto'), act: () => setU('sel', S.project.clips.filter(v => v.kind === 'auto' && v.ref === c.ref).map(v => v.id)) },
+        { t: 'item', label: tl('a.pl.lfoGenerate'), title: tl('a.au.lfoRegionClip'), act: () => generateLfo(c.id) },
         { t: 'sep' },
         { t: 'item', label: tl('a.pl.deleteClip'), kbd: 'Del', danger: true, act: () => A.delIds(U.sel.includes(c.id) ? [...U.sel] : [c.id]) },
         { t: 'item', label: tl('a.pl.deleteAutoAll'), danger: true, act: () => { commit([{ op: 'removeAutomation', id: c.ref }], tl('a.pl.deleteAuto')); setU('autoSel', null); } },

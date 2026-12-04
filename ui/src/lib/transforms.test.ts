@@ -149,6 +149,19 @@ describe('transformNotes (TS mirror)', () => {
       expect(of(2)).toEqual([[4, 1], [10, f(0.46679017)], [14, f(0.46679017)]]);
     });
 
+    it('lfo (sine + random + pan/fade, from transform.rs golden_lfo_values)', () => {
+      // steps are dyadic (4.25) so f32 and f64 hold the same number
+      const l = [noteF(1, 0, 60, 0.8), { ...noteF(1, 4.25, 60, 0.8), step: 4.25 }, noteF(1, 8, 60, 0.8)];
+      applyTransform(l, { kind: 'lfo', shape: 'sine', rate: 4, depth: 1, center: 0.5, phase: 0, fade: 0, lane: 'velocity' }, 7, null, roots, null, 1, 16);
+      expect(l.map(n => n.v)).toEqual([0, f(0.54900855), undefined]); // v == 1 is the engine's serde skip
+      const r = [0, 2, 4, 6, 8, 12].map(step => noteF(1, step, 60, 0.8));
+      applyTransform(r, { kind: 'lfo', shape: 'random', rate: 2, depth: 1, center: 0.5, lane: 'velocity' }, 7, null, roots, null, 1, 16);
+      expect(r.map(n => n.v)).toEqual([f(0.016788295), f(0.016788295), f(0.016788295), f(0.016788295), f(0.4463137), f(0.4463137)]);
+      const p = [noteF(1, 0, 60, 0.8), noteF(1, 16, 60, 0.8)];
+      applyTransform(p, { kind: 'lfo', shape: 'square', rate: 1, depth: 0.8, center: 0.5, phase: 0.25, fade: 6, lane: 'pan' }, 7, null, roots, null, 1, 16);
+      expect(p.map(n => n.pan)).toEqual([undefined, f(0.53333336)]); // pan == 0 is the engine's serde skip
+    });
+
     it('melody (A minor, seed 7)', () => {
       const m: Note[] = [];
       applyTransform(m, { kind: 'melody', ch: 3, bars: 2, density: 0.55, repeat: 1 }, 7, null, [{ id: 3, root: 57 }], 9, 2, 32);

@@ -10,7 +10,21 @@ import type { TranslationKey } from '../../lib/i18n';
 import { PROGRESSION_TEMPLATES } from '../../lib/transforms';
 import { ICONS } from '../../ui/icons';
 
-export type ToolId = 'humanize' | 'quantize' | 'euclid' | 'strum' | 'chop' | 'glue' | 'arp' | 'drums' | 'melody' | 'chord' | 'progression';
+export type ToolId = 'humanize' | 'quantize' | 'euclid' | 'strum' | 'chop' | 'glue' | 'arp' | 'drums' | 'melody' | 'chord' | 'progression' | 'lfo';
+
+/** The LFO tool's shapes, in strip order. */
+export const LFO_SHAPES: { v: string; l: import('../../lib/i18n').TranslationKey }[] = [
+  { v: 'sine', l: 'a.au.lfo.sine' }, { v: 'tri', l: 'a.au.lfo.tri' }, { v: 'sawUp', l: 'a.au.lfo.sawUp' },
+  { v: 'sawDown', l: 'a.au.lfo.sawDown' }, { v: 'square', l: 'a.au.lfo.square' }, { v: 'random', l: 'a.au.lfo.random' },
+];
+
+/** The LFO tool's cycle rates (beats per cycle), matching `lib/lfo.ts`. */
+export const LFO_TOOL_RATES: { v: string; l: import('../../lib/i18n').TranslationKey }[] = [
+  { v: '0.25', l: 'a.au.lfo.r16' }, { v: '0.3333333333', l: 'a.au.lfo.r8t' }, { v: '0.5', l: 'a.au.lfo.r8' },
+  { v: '0.6666666667', l: 'a.au.lfo.r4t' }, { v: '1', l: 'a.au.lfo.r4' }, { v: '1.3333333333', l: 'a.au.lfo.r2t' },
+  { v: '1.5', l: 'a.au.lfo.r4d' }, { v: '2', l: 'a.au.lfo.r2' }, { v: '3', l: 'a.au.lfo.r2d' },
+  { v: '4', l: 'a.au.lfo.r1' }, { v: '8', l: 'a.au.lfo.r2bars' }, { v: '16', l: 'a.au.lfo.r4bars' },
+];
 
 export type ToolField =
   | { kind: 'num'; label: TranslationKey; def: number; min: number; max: number; step: number }
@@ -70,6 +84,14 @@ export const TOOL_META: Record<ToolId, { label: TranslationKey; icon: string; fi
     { kind: 'num', label: 'b.pr.tool.progBars', def: 4, min: 1, max: 32, step: 1 },
     { kind: 'check', label: 'b.pr.tool.progVl', def: true },
   ] },
+  lfo: { label: 'b.pr.tool.lfo', icon: 'M3 12c2-6 4-6 6 0s4 6 6 0 4-6 6 0', fields: [
+    { kind: 'select', label: 'b.pr.tool.lfoShape', def: 'sine', options: LFO_SHAPES },
+    { kind: 'select', label: 'b.pr.tool.lfoRate', def: '1', options: LFO_TOOL_RATES },
+    { kind: 'num', label: 'b.pr.tool.lfoDepth', def: 0.7, min: 0, max: 1, step: 0.05 },
+    { kind: 'num', label: 'b.pr.tool.lfoCenter', def: 0.5, min: 0, max: 1, step: 0.05 },
+    { kind: 'num', label: 'b.pr.tool.lfoPhase', def: 0, min: 0, max: 1, step: 0.05 },
+    { kind: 'num', label: 'b.pr.tool.lfoFade', def: 0, min: 0, max: 16, step: 0.5 },
+  ] },
 };
 
 export interface TransformOp {
@@ -83,7 +105,7 @@ export interface TransformOp {
 /** The strip's values as one `transformNotes` op. An empty (or unusable) seed is left to the
  * engine; a numeric field that lost its value takes the tool's default back. */
 export function buildTransformOp(
-  id: ToolId, vals: readonly unknown[], seedStr: string, patId: Id, patLen: number, bar: number, chan: Id, sel: ReadonlySet<number>,
+  id: ToolId, vals: readonly unknown[], seedStr: string, patId: Id, patLen: number, bar: number, chan: Id, sel: ReadonlySet<number>, lane: 'velocity' | 'pan' | 'fine' = 'velocity',
 ): TransformOp {
   const num = (i: number, d: number) => (typeof vals[i] === 'number' ? (vals[i] as number) : d);
   const str = (i: number) => String(vals[i] ?? '');
@@ -98,12 +120,22 @@ export function buildTransformOp(
     : id === 'glue' ? { kind: 'glue' }
     : id === 'arp' ? { kind: 'arpeggiate', mode: (['up', 'down', 'upDown', 'random'].includes(str(0)) ? str(0) : 'up') as 'up', rate: Math.max(0.25, num(1, 1)),
       gate: Math.min(1, Math.max(0.05, num(2, 0.9))), octaves: Math.min(4, Math.max(1, Math.round(num(3, 1)))) }
+    : id === 'lfo' ? {
+      kind: 'lfo',
+      shape: (LFO_SHAPES.some(o => o.v === str(0)) ? str(0) : 'sine') as 'sine',
+      rate: Math.max(0.25, num(1, 1) || 1),
+      depth: Math.min(1, Math.max(0, num(2, 0.7))),
+      center: Math.min(1, Math.max(0, num(3, 0.5))),
+      phase: Math.min(1, Math.max(0, num(4, 0))),
+      fade: Math.max(0, num(5, 0)),
+      lane,
+    }
     : { kind: 'progression', ch: chan, bars: Math.min(32, Math.max(1, Math.round(num(1, 4)))), template: str(0), voiceLead: vals[2] !== false, degrees: [] };
   const seed = seedStr.trim() === '' ? undefined : Math.max(0, Math.floor(+seedStr || 0));
   return {
     op: 'transformNotes', pattern: patId, verb,
     ...(seed !== undefined ? { seed } : {}),
-    ...(id === 'humanize' || id === 'quantize' || id === 'strum' || id === 'chord' || id === 'chop' || id === 'glue' || id === 'arp'
+    ...(id === 'humanize' || id === 'quantize' || id === 'strum' || id === 'chord' || id === 'chop' || id === 'glue' || id === 'arp' || id === 'lfo'
       ? sel.size > 0
         ? { select: { kind: 'indices' as const, indices: Array.from(sel).sort((x, y) => x - y) } }
         : { select: { kind: 'range' as const, from: 0, to: 1e9, ch: chan } }

@@ -714,6 +714,40 @@ pub fn cases() -> Vec<Case> {
     ));
     c.push((
         "main",
+        "lfo bakes the oscillator into velocities (and into note pan)",
+        vec![
+            Op::TransformNotes {
+                pattern: 20,
+                verb: TransformVerb::Lfo {
+                    shape: wave_engine::transform::LfoShape::Sine,
+                    rate: 2.0,
+                    depth: 1.0,
+                    center: 0.5,
+                    phase: 0.0,
+                    fade: 0.0,
+                    lane: wave_engine::transform::LfoLane::Velocity,
+                },
+                seed: Some(7),
+                select: Some(TransformSelect::Range { from: 0.0, to: 32.0, ch: Some(31) }),
+            },
+            Op::TransformNotes {
+                pattern: 20,
+                verb: TransformVerb::Lfo {
+                    shape: wave_engine::transform::LfoShape::Random,
+                    rate: 1.0,
+                    depth: 0.5,
+                    center: 0.5,
+                    phase: 0.25,
+                    fade: 4.0,
+                    lane: wave_engine::transform::LfoLane::Pan,
+                },
+                seed: Some(7),
+                select: Some(TransformSelect::Range { from: 0.0, to: 32.0, ch: Some(31) }),
+            },
+        ],
+    ));
+    c.push((
+        "main",
         "arpeggiate random is seeded",
         vec![
             Op::TransformNotes {
