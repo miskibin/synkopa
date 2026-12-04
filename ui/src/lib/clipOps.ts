@@ -13,7 +13,7 @@ export function newClip(id: Id, track: number, start: number, len: number, kind:
   return { id, track, start, len, offset: 0, kind, ref, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false };
 }
 
-/** Clamp a group move so every clip stays on the timeline and on an existing track. */
+/** Clamp a group move so clips stay on existing tracks and cannot increase existing timeline overflow. */
 export function clampMove(orig: Clip[], d: number, dt: number, nTracks: number): [number, number] {
   if (!orig.length) return [0, 0];
   let minS = Infinity, maxE = -Infinity, minT = Infinity, maxT = -Infinity;
@@ -21,7 +21,7 @@ export function clampMove(orig: Clip[], d: number, dt: number, nTracks: number):
     minS = Math.min(minS, c.start); maxE = Math.max(maxE, c.start + c.len);
     minT = Math.min(minT, c.track); maxT = Math.max(maxT, c.track);
   }
-  return [clamp(d, -minS, TOTAL - maxE), clamp(dt, -minT, nTracks - 1 - maxT)];
+  return [clamp(d, -minS, Math.max(0, TOTAL - maxE)), clamp(dt, -minT, nTracks - 1 - maxT)];
 }
 
 export function moveClips(orig: Clip[], d: number, dt: number): Clip[] {
