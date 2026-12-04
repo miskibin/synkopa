@@ -32,6 +32,13 @@ struct FakeBackend {
     log: Log,
     fail: Arc<AtomicBool>,
 }
+impl FakeBackend {
+    /// What the system offers right now (hot-plug simulation).
+    fn set_ports(&self, names: &[&str]) {
+        *self.ports.lock() = names.iter().map(|n| MidiDevice { id: format!("id-{n}"), name: n.to_string() }).collect();
+    }
+}
+
 impl OutBackend for FakeBackend {
     fn list(&self) -> Vec<MidiDevice> {
         self.ports.lock().clone()
@@ -54,6 +61,12 @@ fn sent_to(log: &Log, id: &str) -> Vec<Vec<u8>> {
     log.lock().iter().filter(|(p, _)| p == id).map(|(_, b)| b.clone()).collect()
 }
 
+/// The bytes a port sent that are NOT the connect/reset flush (CC 123 and CC 64 on all 16
+/// channels — every connection opens with that reset now).
+fn notes_sent_to(log: &Log, id: &str) -> Vec<Vec<u8>> {
+    sent_to(log, id).into_iter().filter(|b| !((b[0] & 0xF0) == 0xB0 && (b[1] == 123 || b[1] == 64))).collect()
+}
+
 #[test]
 fn notes_reach_the_routed_port_by_channel_id() {
     let (be, log) = backend(&["HW Synth", "Other"]);
@@ -63,10 +76,10 @@ fn notes_reach_the_routed_port_by_channel_id() {
     m.reconcile();
     assert_eq!(m.open_ports(), vec!["HW Synth".to_string()], "only the routed port opens");
     m.sink(OutMsg { chan: 7, bytes: [0x92, 60, 100] });
-    assert_eq!(sent_to(&log, "id-HW Synth"), vec![vec![0x92, 60, 100]]);
+    assert_eq!(notes_sent_to(&log, "id-HW Synth"), vec![vec![0x92, 60, 100]]);
     assert!(sent_to(&log, "id-Other").is_empty());
     m.sink(OutMsg { chan: 8, bytes: [0x93, 60, 100] });
-    assert_eq!(sent_to(&log, "id-HW Synth").len(), 1, "an unrouted channel id goes nowhere");
+    assert_eq!(notes_sent_to(&log, "id-HW Synth").len(), 1, "an unrouted channel id goes nowhere");
 }
 
 #[test]
@@ -77,13 +90,13 @@ fn clock_reaches_only_clock_ports_but_the_flush_reaches_all() {
     m.set_routes(vec![(7, "Notes".into())]);
     m.reconcile();
     m.sink(OutMsg { chan: ALL_PORTS, bytes: [0xF8, 0, 0] });
-    assert_eq!(sent_to(&log, "id-Sync").len(), 1, "the clock port hears F8");
-    assert!(sent_to(&log, "id-Notes").is_empty(), "a notes-only port does not");
+    assert_eq!(notes_sent_to(&log, "id-Sync"), vec![vec![0xF8, 0, 0]], "the clock port hears F8");
+    assert!(notes_sent_to(&log, "id-Notes").is_empty(), "a notes-only port does not");
     m.sink(OutMsg { chan: ALL_PORTS, bytes: [0xF2, 0, 0] });
-    assert_eq!(sent_to(&log, "id-Notes").len(), 0);
+    assert_eq!(notes_sent_to(&log, "id-Notes").len(), 0);
     m.sink(OutMsg { chan: ALL_PORTS, bytes: [0xFC, 0, 0] });
-    assert_eq!(sent_to(&log, "id-Notes"), vec![vec![0xFC, 0, 0]], "the stop flush reaches every open port");
-    assert_eq!(sent_to(&log, "id-Sync").last().unwrap(), &vec![0xFC, 0, 0]);
+    assert_eq!(notes_sent_to(&log, "id-Notes"), vec![vec![0xFC, 0, 0]], "the stop flush reaches every open port");
+    assert_eq!(notes_sent_to(&log, "id-Sync").last().unwrap(), &vec![0xFC, 0, 0]);
     m.sink(OutMsg { chan: ALL_PORTS, bytes: [0xB0, 123, 0] });
     assert_eq!(sent_to(&log, "id-Notes").last().unwrap(), &vec![0xB0, 123, 0], "the all-notes-off flush too");
 }
@@ -107,12 +120,12 @@ fn a_dead_port_reconnects_under_its_own_name_and_flushes_first() {
     m.sink(OutMsg { chan: 7, bytes: [0x92, 60, 100] });
     be.fail.store(true, Ordering::SeqCst); // the device disappears mid-note
     m.sink(OutMsg { chan: 7, bytes: [0x92, 62, 100] }); // this one fails: the port is parked
-    assert_eq!(sent_to(&log, "id-HW Synth").len(), 1);
+    assert_eq!(notes_sent_to(&log, "id-HW Synth").len(), 1);
     be.fail.store(false, Ordering::SeqCst);
     m.reconcile(); // the watcher's pass: reconnect + flush
     let after = sent_to(&log, "id-HW Synth");
-    assert_eq!(after[1], vec![0xB0, 123, 0], "the reconnect opens with all-notes-off");
-    assert_eq!(after[2], vec![0xB0, 64, 0], "and sustain off");
+    assert_eq!(after[33], vec![0xB0, 123, 0], "the reconnect opens with all-notes-off");
+    assert_eq!(after[34], vec![0xB0, 64, 0], "and sustain off");
     assert!(m.held_notes("HW Synth").is_empty(), "the book died with the port");
     m.sink(OutMsg { chan: 7, bytes: [0x92, 64, 100] });
     assert_eq!(sent_to(&log, "id-HW Synth").last().unwrap(), &vec![0x92, 64, 100], "new notes leave again");
@@ -127,7 +140,7 @@ fn the_stop_flush_releases_the_owned_notes_and_clears_the_book() {
     m.sink(OutMsg { chan: 7, bytes: [0x92, 60, 100] });
     m.sink(OutMsg { chan: 7, bytes: [0x92, 62, 100] });
     m.sink(OutMsg { chan: 7, bytes: [0x82, 60, 0] });
-    assert_eq!(m.held_notes("HW Synth"), vec![(2, 62)], "one note still held (midi channel 2, key 62)");
+    assert_eq!(m.held_notes("HW Synth"), vec![(7, 2, 62)], "one note still held (chan 7, midi ch 2, key 62)");
     m.sink(OutMsg { chan: ALL_PORTS, bytes: [0xFC, 0, 0] });
     assert!(m.held_notes("HW Synth").is_empty(), "the stop flush clears the book");
 }
@@ -153,4 +166,61 @@ fn a_doubly_offered_name_is_ambiguous_and_sends_to_nothing() {
     assert!(m.open_ports().is_empty(), "an ambiguous name opens nothing");
     m.sink(OutMsg { chan: 7, bytes: [0x92, 60, 100] });
     assert!(log.lock().is_empty(), "and nothing is sent anywhere");
+}
+
+#[test]
+fn moving_a_route_releases_what_it_held_on_the_old_port() {
+    let (be, log) = backend(&["A", "B"]);
+    let m = MidiOutManager::new(be.clone());
+    m.set_routes(vec![(7, "A".into())]);
+    m.reconcile();
+    m.sink(OutMsg { chan: 7, bytes: [0x92, 60, 100] });
+    m.sink(OutMsg { chan: 7, bytes: [0x92, 64, 100] });
+    assert_eq!(m.held_notes("A").len(), 2);
+    // the channel now routes to B: its held notes leave through A before the swap counts
+    m.set_routes(vec![(7, "B".into())]);
+    m.reconcile();
+    let released = notes_sent_to(&log, "id-A").iter().filter(|b| b[0] & 0xF0 == 0x80).count();
+    assert_eq!(released, 2, "both held notes released on the old port");
+    assert!(m.held_notes("A").is_empty());
+    // a second channel still routed to A keeps its own notes there
+    m.set_routes(vec![(7, "B".into()), (8, "A".into())]);
+    m.reconcile();
+    m.sink(OutMsg { chan: 8, bytes: [0x93, 70, 100] });
+    m.set_routes(vec![(8, "B".into())]);
+    m.reconcile();
+    let released = notes_sent_to(&log, "id-A").iter().filter(|b| b[0] & 0xF0 == 0x80 && b[1] == 70).count();
+    assert_eq!(released, 1, "the second channel's note released too, the first channel's stayed released");
+}
+
+#[test]
+fn a_port_that_returns_after_vanishing_is_flushed_before_use() {
+    let (be, log) = backend(&["HW Synth"]);
+    let m = MidiOutManager::new(be.clone());
+    m.set_routes(vec![(7, "HW Synth".into())]);
+    m.reconcile();
+    assert_eq!(m.open_ports().len(), 1);
+    // the device vanishes from the system: the port closes (releasing its notes)
+    be.set_ports(&[]);
+    m.reconcile();
+    assert!(m.open_ports().is_empty());
+    let before = log.lock().len();
+    // the device returns: the reconnect reset (CC 123 + sustain off) precedes any note
+    be.set_ports(&["HW Synth"]);
+    m.reconcile();
+    m.sink(OutMsg { chan: 7, bytes: [0x92, 60, 100] });
+    let after = sent_to(&log, "id-HW Synth")[before..].to_vec();
+    assert_eq!(after[0], vec![0xB0, 123, 0], "the returning port opens with all-notes-off");
+    assert_eq!(after[1], vec![0xB0, 64, 0], "and sustain off");
+    assert_eq!(after.last().unwrap(), &vec![0x92, 60, 100]);
+}
+
+#[test]
+fn system_realtime_messages_leave_as_one_byte() {
+    // the engine pads the ring's fixed width; midir wants the real size
+    assert_eq!(live_len(&[0xF8, 0, 0]), 1);
+    assert_eq!(live_len(&[0xFA, 0, 0]), 1);
+    assert_eq!(live_len(&[0xFC, 0, 0]), 1);
+    assert_eq!(live_len(&[0xF2, 16, 0]), 3, "song position is a real three-byte message");
+    assert_eq!(live_len(&[0x92, 60, 100]), 3);
 }

@@ -147,21 +147,31 @@ fn playing_from_zero_sends_start_then_24ppq_clock_and_stop_flushes() {
     let _ = peak_of(&mut rt, 60); // 0.32 s at routed()'s 128 BPM ≈ 16 pulses (51.2/s)
     e.stop().unwrap();
     let _ = peak_of(&mut rt, 4); // the callback drains Cmd::Stop, which speaks FC
-    until(|| events.lock().unwrap().iter().any(|(_, _, b)| b[0] == 0xFC));
+                                 // wait for the run's OWN start and the whole stop flush (the create-time flush is
+                                 // already in the list, so FC alone proves nothing)
+    until(|| {
+        let l = events.lock().unwrap();
+        l.iter().any(|(_, _, b)| b[0] == 0xFA) && l.iter().filter(|(_, _, b)| b[0] & 0xF0 == 0xB0 && b[1] == 123).count() >= 32
+    });
 
     let got = events.lock().unwrap().clone();
-    let (before, after) = got.split_at(got.iter().position(|(_, _, b)| b[0] == 0xFC).unwrap());
+    // the stream's create-time flush (FC + 16×CC 123) precedes everything: the RUN is the
+    // span from its own FA to the stop's FC
+    let fa = got.iter().position(|(_, _, b)| b[0] == 0xFA).expect("the transport start");
+    let fc = fa + got[fa..].iter().position(|(_, _, b)| b[0] == 0xFC).expect("the transport stop");
+    let run = &got[fa..fc];
+    let flush = &got[fc..];
     // start: FA first, then F8 pulses (no SPP from beat 0)
-    assert_eq!(before[0].2, [0xFA, 0, 0]);
-    assert!(!before.iter().any(|(_, _, b)| b[0] == 0xF2), "no song position from beat 0");
-    let ticks = before[1..].iter().filter(|(_, _, b)| b[0] == 0xF8).count();
+    assert_eq!(run[0].2, [0xFA, 0, 0]);
+    assert!(!run.iter().any(|(_, _, b)| b[0] == 0xF2), "no song position from beat 0");
+    let ticks = run[1..].iter().filter(|(_, _, b)| b[0] == 0xF8).count();
     assert!((13..=19).contains(&ticks), "0.32 s at 128 BPM is ~16 pulses: {ticks}");
     // (the pulse CADENCE itself is the drain thread's pacing contract; a test render runs
     // faster than the wall clock, so absolute due deltas mean nothing here)
     // stop: FC, then all-notes-off on all 16 channels
-    assert_eq!(after[0].2, [0xFC, 0, 0]);
+    assert_eq!(flush[0].2, [0xFC, 0, 0]);
     for n in 0..16u8 {
-        assert!(after[1..].iter().any(|(_, _, b)| *b == midi::MidiOutEv::all_notes_off(n)), "CC 123 on channel {n}");
+        assert!(flush[1..].iter().any(|(_, _, b)| *b == midi::MidiOutEv::all_notes_off(n)), "CC 123 on channel {n}");
     }
 }
 
@@ -178,9 +188,12 @@ fn starting_away_from_zero_announces_the_position() {
     let _ = peak_of(&mut rt, 20);
     e.stop().unwrap();
     until(|| events.lock().unwrap().iter().any(|(_, _, b)| b[0] == 0xF2));
+    // wait for the whole pair before reading (the drain thread sends them one by one)
+    until(|| events.lock().unwrap().iter().any(|(_, _, b)| b[0] == 0xFB));
     let got = events.lock().unwrap().clone();
-    assert_eq!(got[0].2, midi::MidiOutEv::song_position(16), "SPP at 16 sixteenths");
-    assert_eq!(got[1].2, [0xFB, 0, 0], "continue after the position");
+    let f2 = got.iter().position(|(_, _, b)| b[0] == 0xF2).expect("the song position");
+    assert_eq!(got[f2].2, midi::MidiOutEv::song_position(16), "SPP at 16 sixteenths");
+    assert_eq!(got[f2 + 1].2, [0xFB, 0, 0], "continue after the position");
     assert!(!got.iter().any(|(_, _, b)| b[0] == 0xFA), "no plain start away from zero");
 }
 
@@ -198,7 +211,12 @@ fn a_routed_channel_emits_notes_and_renders_silence() {
     let heard = peak_of(&mut rt, 460);
     e.stop().unwrap();
     let _ = peak_of(&mut rt, 4);
-    until(|| events.lock().unwrap().iter().any(|(_, _, b)| b[0] == 0xFC));
+    // wait for the note-on AND its parked note-off (~1.875 s of transport in) before
+    // cloning: the drain thread sends them as their wall time comes
+    until(|| {
+        let l = events.lock().unwrap();
+        l.iter().any(|(_, _, b)| b[0] == 0x92) && l.iter().any(|(_, _, b)| b[0] == 0x82)
+    });
 
     assert!(heard < 1e-4, "the routed channel renders silence locally: {heard}");
     let got = events.lock().unwrap().clone();
@@ -211,7 +229,11 @@ fn a_routed_channel_emits_notes_and_renders_silence() {
     // 128 BPM through the map), not 4 ms of render time — wall deltas mean nothing when
     // a test renders faster than realtime
     let pulses_before = got[..off_at].iter().filter(|(_, _, b)| b[0] == 0xF8).count();
-    assert!((80..=110).contains(&pulses_before), "the off trails ~4 beats of pulses: {pulses_before}");
+    // ~4 beats of pulses (96 at 128 BPM) trail the onset before the off — the point is
+    // transport-relative timing, not wall-clock: an off paced by render time would trail
+    // ~none, one paced a callback late would trail the whole song's. Cross-batch jitter at
+    // the boundary strays a few pulses either side.
+    assert!((70..=115).contains(&pulses_before), "the off trails ~4 beats of pulses: {pulses_before}");
 }
 
 #[test]
@@ -250,8 +272,9 @@ fn live_keys_on_a_routed_channel_leave_as_midi_too() {
     let _ = peak_of(&mut rt, 4); // the callback drains the live-key ring
     until(|| events.lock().unwrap().iter().any(|(_, _, b)| b[0] == 0x90));
     let got = events.lock().unwrap().clone();
-    assert_eq!(got[0].2, [0x90, 64, 100], "live note-on, velocity scaled 0..1 to 1..127");
-    assert_eq!(got[0].1, id);
+    let on = got.iter().find(|(_, _, b)| b[0] == 0x90).unwrap();
+    assert_eq!(on.2, [0x90, 64, 100], "live note-on, velocity scaled 0..1 to 1..127");
+    assert_eq!(on.1, id);
     e.midi_event(midi::MidiMsg::NoteOff { ch: 0, key: 64 });
     let _ = peak_of(&mut rt, 4);
     until(|| events.lock().unwrap().iter().any(|(_, _, b)| b[0] == 0x80));

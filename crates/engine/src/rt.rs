@@ -1838,7 +1838,7 @@ impl Rt {
             skip_silent: true,
             midi: None,
             midi_out_tx: None,
-            mout_offs: Vec::with_capacity(128),
+            mout_offs: Vec::with_capacity(MOUT_OFFS_MAX),
             abs_frames: 0,
             clock_from: 0.0,
             clock_started: false,
@@ -2044,6 +2044,30 @@ impl Rt {
     /// they emit nothing).
     pub fn set_midi_out_ring(&mut self, tx: rtrb::Producer<crate::midi::MidiOutEv>) {
         self.midi_out_tx = Some(tx);
+    }
+
+    /// Sends the parked note-offs whose frame falls within the next `n` frames, at their
+    /// exact offset. A full ring stops the pass with the entries kept: the drain thread
+    /// drains between callbacks, so the next callback retries them.
+    fn mout_release(&mut self, n: usize) {
+        if self.mout_offs.is_empty() || self.midi_out_tx.is_none() {
+            return;
+        }
+        let end = self.abs_frames + n as u64;
+        let mut i = 0;
+        while i < self.mout_offs.len() {
+            if self.mout_offs[i].0 >= end {
+                i += 1;
+                continue;
+            }
+            let (due, ch, bytes) = self.mout_offs[i];
+            let at = due.saturating_sub(self.abs_frames).min(n as u64) as u32;
+            if mout(&mut self.midi_out_tx, self.block_t0, self.sr, at, ch, bytes) {
+                self.mout_offs.remove(i);
+            } else {
+                break;
+            }
+        }
     }
 
     /// Inserts whose chain is parked right now (silent past its tails).
@@ -2323,11 +2347,13 @@ impl Rt {
                         if let Some(och) = ch.midi_out {
                             let v = (vel * 127.0).round().clamp(1.0, 127.0) as u8;
                             mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, chan, crate::midi::MidiOutEv::note_on(och, key, v));
-                            self.mout_offs.push((
-                                self.abs_frames + (len * self.sr) as u64,
-                                chan,
-                                crate::midi::MidiOutEv::note_off(och, key),
-                            ));
+                            if self.mout_offs.len() < MOUT_OFFS_MAX {
+                                self.mout_offs.push((
+                                    self.abs_frames + (len * self.sr) as u64,
+                                    chan,
+                                    crate::midi::MidiOutEv::note_off(och, key),
+                                ));
+                            }
                             return;
                         }
                         let home = pattern.and_then(|id| tl.pats.iter().find(|p| p.id == id)).and_then(|p| p.home);
@@ -2507,6 +2533,12 @@ impl Rt {
                     if id.is_some() && self.playing {
                         self.stop(false);
                     }
+                    // the pattern loop's own transport change: its clock and held notes
+                    // must go (a pat→pat jump and pat→none leave `playing` false, where
+                    // stop() would not flush)
+                    if self.pat_play.is_some() && !self.playing {
+                        self.mout_stop_flush();
+                    }
                     if id.is_some() && self.pat_play == id {
                         // a jump inside a playing loop: what sounds now must not ring on
                         self.voices.clear();
@@ -2676,11 +2708,13 @@ impl Rt {
                                 crate::midi::MidiOutEv::note_on(och, nt.key, vel),
                             );
                             // parked like the song's (a long pattern note must not hold the FIFO)
-                            self.mout_offs.push((
-                                self.abs_frames + delay as u64 + ((nt.len * spb) * f64::from(self.sr)) as u64,
-                                ch.id,
-                                crate::midi::MidiOutEv::note_off(och, nt.key),
-                            ));
+                            if self.mout_offs.len() < MOUT_OFFS_MAX {
+                                self.mout_offs.push((
+                                    self.abs_frames + delay as u64 + ((nt.len * spb) * f64::from(self.sr)) as u64,
+                                    ch.id,
+                                    crate::midi::MidiOutEv::note_off(och, nt.key),
+                                ));
+                            }
                         }
                         continue;
                     }
@@ -2714,7 +2748,7 @@ impl Rt {
             mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, crate::midi::MIDI_OUT_ALL, [0xFA, 0, 0]);
             self.clock_started = true;
         }
-        let mut k = (b0 * crate::midi::CLOCK_PPQ).floor() + 1.0;
+        let mut k = (b0 * crate::midi::CLOCK_PPQ).ceil();
         while k / crate::midi::CLOCK_PPQ < b1 {
             let at = skip + (((k / crate::midi::CLOCK_PPQ) - b0) / bps) as u32;
             mout(&mut self.midi_out_tx, self.block_t0, self.sr, at, crate::midi::MIDI_OUT_ALL, [0xF8, 0, 0]);
@@ -2753,6 +2787,19 @@ impl Rt {
         self.shared.pat_beat.store(self.pat_beat.to_bits(), Relaxed);
     }
 
+    /// The transport stop for MIDI out: `FC`, all-notes-off on all 16 channels, the parked
+    /// note-offs die (the flush released the gear), the clock stops. The caller decides
+    /// whether this transport was running (the song's `playing` is already false by the
+    /// time a stop lands here; the pattern loop never sets it).
+    fn mout_stop_flush(&mut self) {
+        mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, crate::midi::MIDI_OUT_ALL, [0xFC, 0, 0]);
+        for n in 0u8..16 {
+            mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, crate::midi::MIDI_OUT_ALL, crate::midi::MidiOutEv::all_notes_off(n));
+        }
+        self.mout_offs.clear();
+        self.clock_started = false;
+    }
+
     fn stop(&mut self, at_end: bool) {
         let was = self.playing || self.pat_play.is_some();
         if was {
@@ -2768,17 +2815,6 @@ impl Rt {
         self.shared.recording.store(false, Relaxed);
         if at_end {
             self.shared.stopped_at_end.store(true, Relaxed);
-        }
-        // the slave learns the transport stopped (FC) and nothing it holds keeps sounding
-        // (all-notes-off on all 16 channels; FL sends one on stop too)
-        if was {
-            mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, crate::midi::MIDI_OUT_ALL, [0xFC, 0, 0]);
-            for n in 0u8..16 {
-                mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, crate::midi::MIDI_OUT_ALL, crate::midi::MidiOutEv::all_notes_off(n));
-            }
-            // the parked note-offs die with the transport: the flush above released the gear
-            self.mout_offs.clear();
-            self.clock_started = false;
         }
         // tails of instruments keep ringing; effect tails too (a second Stop: `silence`)
     }
@@ -2874,21 +2910,9 @@ impl Rt {
         self.drain();
         let n = out_l.len();
         // MIDI out note-offs whose time has come (see `mout_offs`): due ones join the ring
-        // with their exact frame offset, later ones stay parked
-        if !self.mout_offs.is_empty() && self.midi_out_tx.is_some() {
-            let end = self.abs_frames + n as u64;
-            let mut i = 0;
-            while i < self.mout_offs.len() {
-                if self.mout_offs[i].0 < end {
-                    let (due, ch, bytes) = self.mout_offs.remove(i);
-                    let at = (due - self.abs_frames).min(n as u64) as u32;
-                    mout(&mut self.midi_out_tx, self.block_t0, self.sr, at, ch, bytes);
-                } else {
-                    i += 1;
-                }
-            }
-        }
-        self.abs_frames += n as u64;
+        // with their exact frame offset, later ones stay parked. A failed push keeps the
+        // entry (the ring is FIFO-full: this pass stops, the next callback retries).
+        self.mout_release(n);
         let period = n as f32 / self.sr;
         let pre = self.pre_roll(t0, n, period as f64);
         let mut pos = 0;
@@ -2901,6 +2925,11 @@ impl Rt {
             self.preroll -= mute;
             pos += m;
         }
+        // offs parked by THIS callback's scheduling, due inside it, leave in it; only then
+        // does the frame base advance, so what the walk parks is never measured against
+        // the next callback's start
+        self.mout_release(n);
+        self.abs_frames += n as u64;
         // The pre-roll's cost estimate follows what this callback's own frames cost: one slow
         // block (a preempted thread, a cold cache, the small measuring block) raises it for a
         // few callbacks, not for good — held at its peak it would stop the pre-roll, and every
@@ -3086,7 +3115,10 @@ impl Rt {
                 if self.clock_started && self.preroll == 0 {
                     let pf = if was_started { b0 } else { self.clock_from };
                     let tempo = &self.timeline.tempo; // fresh borrow: the one above ended at `schedule`
-                    let mut k = (pf * crate::midi::CLOCK_PPQ).floor() + 1.0;
+                                                      // the pulse AT the lower bound fires here (the segment before it ended
+                                                      // at `pf` and excluded it): a pulse on a callback or loop boundary is
+                                                      // sent exactly once
+                    let mut k = (pf * crate::midi::CLOCK_PPQ).ceil();
                     while k / crate::midi::CLOCK_PPQ < b1.min(le) {
                         let at = (tempo.seconds_between(pf, k / crate::midi::CLOCK_PPQ) * f64::from(sr)) as u32 + p as u32;
                         mout(&mut self.midi_out_tx, self.block_t0, sr, at, crate::midi::MIDI_OUT_ALL, [0xF8, 0, 0]);
@@ -3555,9 +3587,12 @@ impl Rt {
                                     // of its notated length, no local voice — a slide's glide
                                     // is not part of v1
                                     if let Some(och) = ch.midi_out {
+                                        // a muted (or gone) track silences the audio; it silences the
+                                        // notes too — the mixer cannot reach an external synth
+                                        let audible = self.graph.tracks.get(c.track).is_some_and(|t| t.on);
                                         // muted pre-roll says nothing to the gear (its beats are
                                         // still skipped, like the audio)
-                                        if self.preroll == 0 {
+                                        if self.preroll == 0 && audible {
                                             let vel = (nt.vel * 127.0).round().clamp(1.0, 127.0) as u8;
                                             let dur = tempo.seconds_between(nb, nb + nlen) as f32;
                                             mout(
@@ -3570,11 +3605,13 @@ impl Rt {
                                             );
                                             // the note-off parks until its frame comes (a long note must
                                             // not hold the FIFO against the clock events behind it)
-                                            self.mout_offs.push((
-                                                self.abs_frames + delay as u64 + (dur * sr) as u64,
-                                                ch.id,
-                                                crate::midi::MidiOutEv::note_off(och, nt.key),
-                                            ));
+                                            if self.mout_offs.len() < MOUT_OFFS_MAX {
+                                                self.mout_offs.push((
+                                                    self.abs_frames + delay as u64 + (dur * sr) as u64,
+                                                    ch.id,
+                                                    crate::midi::MidiOutEv::note_off(och, nt.key),
+                                                ));
+                                            }
                                         }
                                         continue;
                                     }
@@ -3950,14 +3987,27 @@ fn process_insert(
     }
 }
 
+/// The parked note-offs cap. Past it the newest off is not parked (the note hangs until the
+/// next flush — the same class as a dropped ring push); the Vec never grows in the callback.
+const MOUT_OFFS_MAX: usize = 4096;
+
 /// Queues one MIDI out message due `at` frames into the callback (a free fn: the scheduler
 /// calls it while `self.timeline` is borrowed, so only the fields it needs are taken). A
 /// full ring drops the message — never blocks the callback; with no ring wired there is
 /// nothing to do.
-fn mout(tx: &mut Option<rtrb::Producer<crate::midi::MidiOutEv>>, t0: std::time::Instant, sr: f32, at: u32, chan: u64, bytes: [u8; 3]) {
-    let Some(tx) = tx.as_mut() else { return };
+fn mout(
+    tx: &mut Option<rtrb::Producer<crate::midi::MidiOutEv>>,
+    t0: std::time::Instant,
+    sr: f32,
+    at: u32,
+    chan: u64,
+    bytes: [u8; 3],
+) -> bool {
+    // a ring with no producer counts as delivered (there is nothing to deliver to —
+    // offline renders); a full ring returns false so the caller can keep the work
+    let Some(tx) = tx.as_mut() else { return true };
     let due = t0 + std::time::Duration::from_secs_f64(f64::from(at) / f64::from(sr));
-    let _ = tx.push(crate::midi::MidiOutEv { due, chan, bytes, len: 3 });
+    tx.push(crate::midi::MidiOutEv { due, chan, bytes, len: 3 }).is_ok()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

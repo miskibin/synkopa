@@ -776,29 +776,47 @@ impl Engine {
             .name("wave-midi-out".into())
             .spawn(move || {
                 // The one place MIDI out bytes leave the engine (issue #477, Nota's shape):
-                // the audio thread only pushes into the ring; this thread paces each event
-                // to its `due` (sample-exact against the callback's wall clock) and hands
-                // it to the app's device manager. Events arrive in due order, so waiting
-                // on the head paces the whole stream. With no sink it just drains.
+                // the audio thread only pushes into the ring; this thread takes a bounded
+                // batch (at most the ring's capacity), orders it by `due` — the producer
+                // pushes per pass, so a note scheduled at frame 960 can sit ahead of the
+                // transport start at frame 0 — and paces each event to its due (sample-exact
+                // against the callback's wall clock) before the app's device manager sends
+                // it. Equal dues keep arrival order, except transport messages, which lead.
+                // With no sink it just drains.
                 loop {
-                    let ev = {
+                    let mut batch = {
                         let Some(e) = weak_out.upgrade() else { return };
-                        let ev = e.midi_out_rx.lock().as_mut().and_then(|rx| rx.pop().ok());
+                        let mut batch: Vec<crate::midi::MidiOutEv> = Vec::new();
+                        {
+                            let rx = &mut *e.midi_out_rx.lock();
+                            while let Some(ev) = rx.as_mut().and_then(|c| c.pop().ok()) {
+                                batch.push(ev);
+                            }
+                        }
                         drop(e);
-                        ev
+                        batch
                     };
-                    let Some(ev) = ev else {
+                    if batch.is_empty() {
                         thread::sleep(Duration::from_millis(2));
                         continue;
-                    };
+                    }
+                    batch.sort_by(|a, b| {
+                        a.due.cmp(&b.due).then_with(|| {
+                            let ta = a.chan == crate::midi::MIDI_OUT_ALL;
+                            let tb = b.chan == crate::midi::MIDI_OUT_ALL;
+                            tb.cmp(&ta)
+                        })
+                    });
                     let Some(e) = weak_out.upgrade() else { return };
                     let mut sink = e.midi_out_sink.lock();
                     if let Some(sink) = sink.as_mut() {
-                        let now = std::time::Instant::now();
-                        if ev.due > now {
-                            thread::sleep(ev.due - now);
+                        for ev in &batch {
+                            let now = std::time::Instant::now();
+                            if ev.due > now {
+                                thread::sleep(ev.due - now);
+                            }
+                            sink(ev);
                         }
-                        sink(&ev);
                     }
                     drop(sink);
                     drop(e);
@@ -885,6 +903,19 @@ impl Engine {
         rt.set_midi_out_ring(mout_tx);
         rt.set_mask_taps(mask_tx);
         *self.midi_fast.tx.lock() = Some(midi_tx);
+        // a stream swap (a device change mid-play) drops the old runtime with its parked
+        // note-offs: flush the gear here, or routed notes keep sounding until the next stop
+        {
+            let mut sink = self.midi_out_sink.lock();
+            if let Some(sink) = sink.as_mut() {
+                let now = std::time::Instant::now();
+                let ev = |bytes| crate::midi::MidiOutEv { due: now, chan: crate::midi::MIDI_OUT_ALL, bytes, len: 3 };
+                sink(&ev([0xFC, 0, 0]));
+                for n in 0u8..16 {
+                    sink(&ev(crate::midi::MidiOutEv::all_notes_off(n)));
+                }
+            }
+        }
         *self.midi_out_rx.lock() = Some(mout_rx);
         *self.mask.lock() = Some(MaskWires { taps: mask_rx, detector: crate::masking::Detector::new(sample_rate), rev: u64::MAX });
         self.collisions.lock().clear();
