@@ -265,6 +265,33 @@ mod tests {
     }
 
     #[test]
+    fn failed_recovery_keeps_the_orphan_for_retry() {
+        // Nota #1035: never discard a recovery copy after a failed open.
+        let dir = tmp("failed-restore");
+        let a = Recovery::start(dir.clone());
+        assert!(a.write(&edited()).unwrap());
+        let copy = a.file.clone();
+        let original = std::fs::read(&copy).unwrap();
+        drop(a);
+        std::fs::write(&copy, b"not a project").unwrap();
+
+        let b = Recovery::start(dir.clone());
+        let id = copy.file_stem().unwrap().to_str().unwrap();
+        let e = Engine::new(Project::empty(), Arc::new(NoPlugins));
+        let before = e.state();
+        assert!(b.restore(&e, id).is_err());
+        assert_eq!(std::fs::read(&copy).unwrap(), b"not a project");
+        assert_eq!(e.state().path, before.path);
+        assert_eq!(e.state().dirty, before.dirty);
+        // Repair the damaged copy, then retry using the same recovery id.
+        std::fs::write(&copy, original).unwrap();
+        b.restore(&e, id).unwrap();
+        assert_eq!(e.state().project.bpm, 137.0);
+        b.close();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn a_copy_left_by_a_version_from_before_the_rename_is_still_offered() {
         let dir = tmp("legacy");
         let a = Recovery::start(dir.clone());
