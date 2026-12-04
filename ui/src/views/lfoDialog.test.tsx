@@ -78,6 +78,11 @@ describe('the LFO tool', () => {
     expect(ui.U.lfo).toBeNull();
   });
 
+  it('the mock refuses the lfo params the engine refuses', async () => {
+    await expect(mock.applyOps([{ op: 'transformNotes', pattern: 1, verb: { kind: 'lfo', rate: 0.1 } }])).rejects.toThrow('lfo rate');
+    await expect(mock.applyOps([{ op: 'transformNotes', pattern: 1, verb: { kind: 'lfo', phase: Number.NaN } }])).rejects.toThrow('lfo phase');
+  });
+
   it('regenerates an existing automation clip from its menu, one undo restores', async () => {
     ui.setU('rackWin', { x: 10, y: 60, w: 700, h: 400, z: 3 });
     render(() => <ChannelRack z={3} />);

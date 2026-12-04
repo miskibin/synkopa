@@ -53,7 +53,7 @@ export function autoDisplay(t: AutoTarget): number | null {
 }
 
 /** A take is being recorded (the engine holds its track by index: see `placeAutomation`). */
-const recordingNow = () => S.transport.rec && (U.playing || U.patPlaying);
+export const recordingNow = () => S.transport.rec && (U.playing || U.patPlaying);
 
 /** Create an automation clip for `target` at the start marker (or over the loop), 4 bars long.
  * `current` is a hosted plugin parameter's live normalized value (the project does not know it);

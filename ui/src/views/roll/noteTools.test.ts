@@ -5,6 +5,17 @@ import { describe, expect, it } from 'vitest';
 import { buildTransformOp } from './noteTools';
 
 describe('buildTransformOp scoping', () => {
+  it('lfo parses the rate select (a string) into beats per cycle', () => {
+    // the strip stores select values as strings: '0.25' must become 0.25, not fall back to 1
+    const op = buildTransformOp('lfo', ['sine', '0.25', 0.7, 0.5, 0, 0], '3', 7, 64, 16, 3, new Set());
+    expect(op.verb).toMatchObject({ kind: 'lfo', shape: 'sine', rate: 0.25, depth: 0.7, lane: 'velocity' });
+    const triplet = buildTransformOp('lfo', ['sine', '1.3333333333', 0.7, 0.5, 0, 0], '3', 7, 64, 16, 3, new Set(), 'pan');
+    expect(triplet.verb).toMatchObject({ rate: 1.3333333333, lane: 'pan' });
+    // a non-numeric string falls back to one beat
+    const fallback = buildTransformOp('lfo', ['sine', 'nope', 0.7, 0.5, 0, 0], '3', 7, 64, 16, 3, new Set());
+    expect(fallback.verb).toMatchObject({ rate: 1 });
+  });
+
   it('humanize scopes to the selection as sorted indices', () => {
     const op = buildTransformOp('humanize', [0.3, 0.2], '', 7, 64, 16, 3, new Set([5, 2, 9]));
     expect(op.op).toBe('transformNotes');

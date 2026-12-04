@@ -25,8 +25,8 @@ export interface LfoParams {
 export const LFO_RATES: readonly { b: number; note: string }[] = [
   { b: 0.25, note: '1/16' }, { b: 1 / 3, note: '1/8T' }, { b: 0.5, note: '1/8' }, { b: 2 / 3, note: '1/4T' },
   { b: 1, note: '1/4' }, { b: 4 / 3, note: '1/2T' }, { b: 1.5, note: '1/4.' }, { b: 2, note: '1/2' },
-  { b: 3, note: '1/2.' }, { b: 4, note: '1/1' }, { b: 6, note: '2 bars' }, { b: 8, note: '3 bars' },
-  { b: 12, note: '4 bars' }, { b: 16, note: '6 bars' }, { b: 24, note: '8 bars' }, { b: 32, note: '12 bars' },
+  { b: 3, note: '1/2.' }, { b: 4, note: '1/1' }, { b: 8, note: '2 bars' }, { b: 12, note: '3 bars' },
+  { b: 16, note: '4 bars' }, { b: 24, note: '6 bars' }, { b: 32, note: '8 bars' }, { b: 48, note: '12 bars' },
 ];
 
 /** Guard: points are plain data, but a 1/16 LFO over a 500-bar region would write tens of
@@ -54,6 +54,7 @@ export function lfoValueAt(p: LfoParams, t: number): number {
 }
 
 const clampPhase = (x: number) => (Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 0);
+const frac = (x: number) => x - Math.floor(x);
 
 /** The envelope points an LFO writes over `len` beats (envelope-local: t 0..len), or `[]`
  * past the point guard. Half-cycle extrema for the continuous shapes (a `wave` segment per
@@ -117,6 +118,20 @@ export function lfoPoints(len: number, p: LfoParams): AutoPoint[] {
     // square: a hold per half cycle (the flip). random: one seeded draw per cycle
     const div = shape === 'square' ? 0.5 : 1;
     for (const t of boundaries(div)) at(t, vAt(t), { shape: 'hold' });
+  }
+  // while the fade-in ramps, the amplitude moves inside each cycle: between boundaries the
+  // segments would otherwise hold a stale amplitude for a whole (slow) cycle, so sample the
+  // formula at quarter-fade steps (with fade 0 none of this runs and holds stay pure holds)
+  if (fade > 0) {
+    for (let k = 1; k < 4; k++) {
+      const t = (fade * k) / 4;
+      if (t >= len - EPS) break;
+      if (pts.some(q => Math.abs(q.t - t) < EPS)) continue;
+      const at = pts.findIndex(q => q.t > t + EPS);
+      const point: AutoPoint = { t, v: clamp01(center + (lfoShapeAt(shape, frac(t / rate + phase), lfoRand(seed, Math.max(0, Math.floor(t / rate + phase)))) - 0.5) * depth * Math.min(1, t / fade)) };
+      if (at === -1) pts.push(point);
+      else pts.splice(at, 0, point);
+    }
   }
   // the envelope ends at its value (a trailing point, unless a boundary already lands there)
   const last = pts[pts.length - 1];

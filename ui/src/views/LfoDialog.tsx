@@ -9,7 +9,9 @@ import { LFO_RATES, lfoPoints, type LfoParams } from '../lib/lfo';
 import { t, type TranslationKey } from '../lib/i18n';
 import { commit } from '../state/edit';
 import { allocId, rawOf, S } from '../state/store';
+import { recordingNow } from '../state/automation';
 import { revealInPlaylist, say, setU, shiftTakesOpen, U } from '../state/ui';
+import { modal } from '../ui/modal';
 
 const SHAPES = ['sine', 'tri', 'sawUp', 'sawDown', 'square', 'random'] as const;
 type Shape = (typeof SHAPES)[number];
@@ -144,7 +146,7 @@ export function LfoDialog() {
       const color = r.color ?? '#e0a44a';
       const name = targetLabel(S.project, S.catalog, target, r.paramLabel);
       const ids = S.project.tracks.map(tr => tr.id);
-      const res = createAutomationOps(rawOf(S.project), S.catalog, target, name, color, r.start, r.len, allocId, r.current, false, pts);
+      const res = createAutomationOps(rawOf(S.project), S.catalog, target, name, color, r.start, r.len, allocId, r.current, recordingNow(), pts);
       commit(res.ops, t('a.au.lfoLabel'));
       if (res.inserted != null) shiftTakesOpen(ids, res.track, res.inserted);
       setU('sel', [res.clipId]);
@@ -165,7 +167,7 @@ export function LfoDialog() {
   return (
     <Show when={req()}>
       <div class="overlay" onClick={e => { if (e.target === e.currentTarget) setU('lfo', null); }}>
-        <div class="dialog lfo-dlg" role="dialog" aria-modal="true">
+        <div class="dialog lfo-dlg" role="dialog" aria-modal="true" ref={el => modal(el, { close: () => setU('lfo', null) })}>
           <div class="hd"><span>{t('a.au.lfoTitle', { name: label() })}</span><button onClick={() => setU('lfo', null)}>×</button></div>
           <canvas ref={el => (cvRef = el)} width="1040" height="190" style={{ width: '100%', height: '95px', display: 'block', 'border-radius': '6px', border: '1px solid var(--line)' }} />
           <div class="lfo-note">{t('a.au.lfoNote', { range: rangeText() })}</div>

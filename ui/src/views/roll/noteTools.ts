@@ -109,6 +109,11 @@ export function buildTransformOp(
 ): TransformOp {
   const num = (i: number, d: number) => (typeof vals[i] === 'number' ? (vals[i] as number) : d);
   const str = (i: number) => String(vals[i] ?? '');
+  // a select field stores its option value as a string: parse before the numeric clamps
+  const snum = (i: number, d: number) => {
+    const v = Number(str(i));
+    return Number.isFinite(v) ? v : d;
+  };
   const verb: TransformVerb = id === 'humanize' ? { kind: 'humanize', timing: num(0, 0.3), velocity: num(1, 0.2) }
     : id === 'quantize' ? { kind: 'quantize', grid: num(0, 1) || 1, amount: Math.min(1, Math.max(0, num(1, 1))), scaleAware: false }
     : id === 'euclid' ? { kind: 'euclidFill', ch: chan, k: Math.max(1, Math.round(num(0, 4))), n: Math.max(1, Math.round(num(1, 16))), rotate: 0 }
@@ -123,7 +128,7 @@ export function buildTransformOp(
     : id === 'lfo' ? {
       kind: 'lfo',
       shape: (LFO_SHAPES.some(o => o.v === str(0)) ? str(0) : 'sine') as 'sine',
-      rate: Math.max(0.25, num(1, 1) || 1),
+      rate: Math.max(0.25, snum(1, 1) || 1),
       depth: Math.min(1, Math.max(0, num(2, 0.7))),
       center: Math.min(1, Math.max(0, num(3, 0.5))),
       phase: Math.min(1, Math.max(0, num(4, 0))),

@@ -86,6 +86,20 @@ describe('lfoPoints', () => {
     }
   });
 
+  it('fade samples between oscillator boundaries when a cycle outlasts the ramp', () => {
+    // the reviewed case: square at 16 beats per cycle over a 4-beat region — no boundary
+    // lands inside, so without fade samples the ramp would be one jump at the end
+    const pts = lfoPoints(4, { ...P, shape: 'square', rate: 16, fade: 4 });
+    const ramp = pts.filter(q => q.t > 0 && q.t < 4).map(q => [Math.round(q.t * 100) / 100, Math.round(q.v * 1000) / 1000]);
+    expect(ramp.length).toBeGreaterThanOrEqual(3);
+    expect(ramp[0]).toEqual([1, 0.625]); // amp .25: 0.5 + 0.5·.25
+    expect(ramp[2][0]).toBe(3);
+    expect(ramp[2][1]).toBeGreaterThan(ramp[0][1]); // the ramp climbs
+    // with fade 0 the same settings keep the pure two-point hold (no sampling)
+    const plain = lfoPoints(4, { ...P, shape: 'square', rate: 16 });
+    expect(plain.map(q => q.t)).toEqual([0, 4]);
+  });
+
   it('guards absurd point counts with an empty list', () => {
     expect(lfoPoints(400, { ...P, rate: 0.25 }).length).toBeGreaterThan(2000); // ~3 200 points
     expect(lfoPoints(20000, { ...P, rate: 0.25 })).toEqual([]); // 160 000 cycles: refuse
