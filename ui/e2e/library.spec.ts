@@ -45,3 +45,32 @@ test('Library collapse all closes the tree, clears search and remembers the clos
   await search.fill('');
   await expect(std).toHaveAttribute('aria-expanded', 'false');
 });
+
+test('Instrument samples stay behind one disclosure, including after a kit is installed', async ({ app }) => {
+  const browser = app.locator('.browser');
+  await browser.getByRole('button', { name: 'LIBRARY', exact: true }).click();
+  const section = browser.getByRole('button', { name: 'Instrument samples', exact: true });
+  await expect(browser.locator('.scroll > :last-child')).toHaveText('Loop Sketchpad…');
+  const upright = browser.locator('.kit').filter({ hasText: 'Upright Piano' });
+  await expect(section).toHaveAttribute('aria-expanded', 'false');
+  await browser.getByRole('button', { name: 'More sounds to download' }).click();
+  await expect(browser.getByText('Synkopa Drums', { exact: true })).toBeVisible();
+  await expect(upright).toHaveCount(0);
+
+  await section.click();
+  await upright.getByRole('button', { name: 'Install', exact: true }).click();
+  await expect(upright.locator('.top')).toHaveAttribute('aria-expanded', 'false');
+  await upright.locator('.top').click();
+  await expect(upright.locator('.fitem').first()).toBeVisible();
+  await section.click();
+  const search = browser.getByRole('textbox', { name: 'Search samples' });
+  await search.fill('Kick');
+  await expect(browser.locator('.fitem').first()).toBeVisible();
+  await expect(upright).toHaveCount(0);
+  await section.click();
+  await expect(upright).toBeVisible();
+  await app.reload();
+  await browser.getByRole('button', { name: 'LIBRARY', exact: true }).click();
+  await expect(section).toHaveAttribute('aria-expanded', 'true');
+  await expect(upright).toBeVisible();
+});
