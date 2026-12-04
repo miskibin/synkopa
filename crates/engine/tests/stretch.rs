@@ -299,15 +299,25 @@ fn tempo_follow_refuses_a_change_outside_stretch_limits() {
 }
 
 #[test]
-fn tempo_increase_refuses_to_move_an_audio_tail_outside_the_playlist() {
+fn tempo_round_trip_preserves_audio_at_the_playlist_end() {
     let (e, clip) = engine_with_clip("tempo-playlist-end");
-    let edge = Clip { id: 70_000, start: wave_engine::model::TOTAL_BEATS - 3.0, len: 2.0, ..clip.clone() };
-    put(&e, edge).unwrap();
-    let before = e.project();
-    assert!(e.apply(&[Op::SetBpm { bpm: before.bpm * 2.0 }], false, None).unwrap_err().to_string().contains("beyond the Playlist"));
-    assert_eq!(e.project(), before);
-    e.apply(&[Op::SetBpm { bpm: before.bpm * 1.5 }], false, None).unwrap();
-    let after = e.project();
-    let c = after.clips.iter().find(|c| c.id == 70_000).unwrap();
-    assert_eq!(c.start + c.len, wave_engine::model::TOTAL_BEATS);
+    let end = wave_engine::model::TOTAL_BEATS;
+    let edge = Clip { id: 70_000, start: end - 3.0, len: 2.0, ..clip };
+    put(&e, edge.clone()).unwrap();
+    let bpm = e.project().bpm;
+
+    e.apply(&[Op::SetBpm { bpm: bpm * 2.0 }], false, None).unwrap();
+    let faster = e.project();
+    let c = faster.clips.iter().find(|c| c.id == edge.id).unwrap();
+    assert_eq!(faster.bpm, bpm * 2.0);
+    assert_eq!(c.start, edge.start);
+    assert_eq!(c.len, 4.0);
+    assert_eq!(c.offset, edge.offset * 2.0);
+    assert_eq!(faster.song_end(), end);
+
+    e.apply(&[Op::SetBpm { bpm }], false, None).unwrap();
+    let restored = e.project();
+    let c = restored.clips.iter().find(|c| c.id == edge.id).unwrap();
+    assert_eq!(c.len, edge.len);
+    assert_eq!(c.offset, edge.offset);
 }

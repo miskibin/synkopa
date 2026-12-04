@@ -281,7 +281,7 @@ export class Gesture {
 
 /** Wheel edits: a gesture that closes itself after the wheel goes quiet. */
 const wheelG = new Map<string, { g: Gesture; t: number }>();
-export function wheelEdit(key: string, label: string, ops: Op[]) {
+export function wheelEdit(key: string, label: string, ops: Op[], idleMs = 450) {
   let w = wheelG.get(key);
   if (!w) {
     for (const k of [...wheelG.keys()]) if (k !== key) closeWheel(k);
@@ -289,7 +289,7 @@ export function wheelEdit(key: string, label: string, ops: Op[]) {
   }
   w.g.update(ops);
   clearTimeout(w.t);
-  w.t = window.setTimeout(() => closeWheel(key), 450);
+  w.t = window.setTimeout(() => closeWheel(key), idleMs);
 }
 function closeWheel(key: string) {
   const w = wheelG.get(key); if (!w) return;

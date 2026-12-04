@@ -1179,7 +1179,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 return Err(OpError::Invalid("bpm must be 20..999".into()));
             }
             // The clip's source span is offset/len × seconds-per-beat / stretch.
-            // At a constant tempo, preserve that span in both playback modes.
+            // At a constant tempo, preserve that span even if the clip extends past the Playlist.
             if p.tempo_points.is_empty() && p.bpm != *bpm {
                 let ratio = *bpm / p.bpm;
                 for c in p.clips.iter().filter(|c| c.kind == ClipKind::Audio) {
@@ -1201,8 +1201,6 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                                 )));
                             }
                         }
-                    } else if ratio > 1.0 && c.start + c.len * ratio > TOTAL_BEATS + 1e-9 {
-                        return Err(OpError::Invalid(format!("clip {}: tempo change would extend audio beyond the Playlist", c.id)));
                     }
                 }
                 for c in p.clips.iter_mut().filter(|c| c.kind == ClipKind::Audio) {

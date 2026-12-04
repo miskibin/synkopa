@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TOTAL_BEATS, type Clip, type Project } from '../api/types';
+import { clampMove } from './clipOps';
 import { tempoClipChanges } from './tempoFollow';
 
 const clip = (followTempo: boolean): Clip => ({ id: 1, track: 0, start: 4, len: 4, offset: 1, kind: 'audio', ref: 9, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false, followTempo });
@@ -20,11 +21,21 @@ describe('constant tempo edits', () => {
   it('rejects a tempo outside the stretch range rather than losing part of the recording', () => {
     expect(() => tempoClipChanges(project({ ...clip(true), stretch: 0.25 }), 160)).toThrow('tempo change exceeds stretch range');
   });
-  it('allows a clip to end at the Playlist boundary and rejects an increase past it', () => {
+  it.each([TOTAL_BEATS - 5, TOTAL_BEATS, TOTAL_BEATS + 1])('preserves the source span near the Playlist end (%s)', start => {
+    const c = { ...clip(false), start };
+    const faster = tempoClipChanges(project(c), 120)[0][1];
+    expect(faster.len).toBe(6);
+    expect(faster.offset).toBe(1.5);
+    const restored = tempoClipChanges({ ...project(faster), bpm: 120 }, 80)[0][1];
+    expect(restored).toEqual(c);
+  });
+  it('preserves timing when moving an overflowing audio clip to another track', () => {
     const c = { ...clip(false), start: TOTAL_BEATS - 5 };
-    expect(tempoClipChanges(project(c), 100)[0][1].len).toBe(5);
-    expect(() => tempoClipChanges(project(c), 120)).toThrow('beyond the Playlist');
-    expect(c.len).toBe(4);
+    const faster = tempoClipChanges(project(c), 120)[0][1];
+    const group = [faster, clip(true)];
+    expect(clampMove(group, 0, 1, 2)).toEqual([0, 1]);
+    expect(clampMove(group, 1, 1, 2)).toEqual([0, 1]);
+    expect(clampMove(group, -1, 1, 2)).toEqual([-1, 1]);
   });
   it('rejects a tempo change that would push a warp segment out of range (like the engine)', () => {
     // 2 s source, head segment 0.3; ×1.25 BPM scales every slope by 0.8 → 0.24 < 0.25

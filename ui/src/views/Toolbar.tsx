@@ -182,7 +182,7 @@ export function Toolbar() {
     clearTimeout(tapTimer);
     tapTimer = window.setTimeout(() => setTapping(false), 2000);
     if (r.bpm != null) {
-      wheelEdit('tap-bpm', 'Tap tempo', [{ op: 'setBpm', bpm: r.bpm }]);
+      wheelEdit('tap-bpm', 'Tap tempo', [{ op: 'setBpm', bpm: r.bpm }], 2000);
       say(`Tap tempo · ${r.bpm.toFixed(2)} BPM (${r.count}×)`);
     } else {
       say(t('a.tb.tapKeep'));
