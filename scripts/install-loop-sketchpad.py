@@ -50,6 +50,10 @@ def build_renderer(work, dest, name):
                     "-DBUILD_SHARED_LIBS=OFF", "-DGGML_NATIVE=OFF", "-DGGML_OPENMP=OFF", "-DGGML_METAL=OFF", "-DGGML_BLAS=OFF"], check=True)
     subprocess.run(["cmake", "--build", str(build), "--target", "ace-synth", "--config", "Release", "--parallel", "4"], check=True)
     binary = next(build.rglob(name))
+    # Exercise the loader on each runner before the installer ships the executable.
+    probe = subprocess.run([str(binary)], capture_output=True)
+    if b"--request" not in probe.stderr or ACE[:7].encode() not in probe.stderr:
+        raise RuntimeError(f"Built renderer failed its startup probe: {probe.stderr[-1000:]!r}")
     shutil.copy2(binary, dest / name)
     for src, label in [(source / "LICENSE", "ACE-Step"), (source / "ggml/LICENSE", "ggml")]:
         shutil.copy2(src, dest / (label + "-LICENSE.txt"))

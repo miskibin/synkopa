@@ -210,6 +210,7 @@ jobs:
           WAVE_VST3_TEST_INSTRUMENT: ${{ github.workspace }}/app/resources/plugins/WAVE Demo Synth.vst3
       - name: ASIO device recovery tests
         run: cargo test --locked -p wave-audio-io --features asio
+      - uses: ./.github/actions/sketchpad-runtime
       - name: Build app with ASIO and the session CLI
         run: |
           cargo build --locked -p wave-app -p wave-cli --features asio,custom-protocol

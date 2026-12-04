@@ -1,0 +1,13 @@
+name: Build the Loop Sketchpad CPU renderer
+description: Reuse the pinned native renderer in CI installer builds.
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      id: runtime
+      with:
+        path: app/resources/sketchpad
+        key: sketchpad-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-loop-sketchpad.py') }}
+    - if: steps.runtime.outputs.cache-hit != 'true'
+      shell: bash
+      run: python scripts/install-loop-sketchpad.py --bundle

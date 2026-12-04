@@ -13,6 +13,8 @@ on:
       - 'app/src/plugin_folders.rs'
       - 'app/src/plugin_probe.rs'
       - 'scripts/build-demo-synth.mjs'
+      - 'scripts/install-loop-sketchpad.py'
+      - '.github/actions/sketchpad-runtime/**'
   workflow_dispatch:
 
 concurrency:
@@ -75,6 +77,7 @@ jobs:
       - run: pnpm --dir ui install --frozen-lockfile
       - name: Synkopa Keys piano (bundled into the installer)
         run: node scripts/fetch-keys.mjs
+      - uses: ./.github/actions/sketchpad-runtime
       - name: Bundle the release Demo Synth
         run: node scripts/build-demo-synth.mjs
       # without a tagName tauri-action only builds (nothing is published)
