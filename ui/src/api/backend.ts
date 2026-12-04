@@ -312,7 +312,8 @@ export interface Backend {
   /** A new project: empty (eight tracks, the starter kit in the Channel Rack), or with `demo` the built-in demo project. */
   projectNew(demo?: boolean): Promise<StateDto>;
   /** The file dialog when `path` is omitted. */
-  projectOpen(path?: string, ifRevision?: number, draftId?: string): Promise<OpenResult>;
+  /** `withoutPlugins`: every plugin of the project stays unloaded (its slot offers Load anyway) — a project that closed Synkopa while opening. */
+  projectOpen(path?: string, ifRevision?: number, draftId?: string, withoutPlugins?: boolean): Promise<OpenResult>;
   /** File → Open recent: projects opened or saved lately, newest first (at most 10). */
   draftList(): Promise<RecentDraft[]>;
   draftKeep(): Promise<void>;
@@ -369,6 +370,10 @@ export interface Backend {
   pluginEditorShow(fxId: Id, visible: boolean, at?: { x: number; y: number }): Promise<boolean>;
   /** The plugins that were loaded when the last session ended without exiting (usually empty): Synkopa did not leave through the front door, and one of these may be why. */
   pluginCrashSuspects(): Promise<PluginCrashSuspect[]>;
+  /** The project Synkopa closed on while opening it last time (it was not reopened at start), until answered; null when none. */
+  openingCrash(): Promise<string | null>;
+  /** The offer of `openingCrash` was answered or dismissed. */
+  openingCrashDismiss(): Promise<void>;
   /** Keep a plugin's module out of future scans (the follow-up to `pluginCrashSuspects`). */
   pluginBlock(format: string, path: string): Promise<void>;
   /** Load a plugin Synkopa's safety check refused (its `fxErrors` entry contains `UNSAFE_PLUGIN`), from now on; every slot with it is retried. */
@@ -653,7 +658,7 @@ export function tauriBackend(): Backend {
     libraryAddFolder: () => invoke('library_add_folder'),
     libraryRemoveFolder: path => invoke('library_remove_folder', { path }),
     projectNew: demo => invoke('project_new', { demo: !!demo }),
-    projectOpen: (path, ifRevision, draftId) => invoke('project_open', { path: path ?? null, ifRevision, draftId }),
+    projectOpen: (path, ifRevision, draftId, withoutPlugins) => invoke('project_open', { path: path ?? null, ifRevision, draftId, withoutPlugins: withoutPlugins ?? false }),
     draftList: () => invoke('draft_list'),
     draftKeep: () => invoke('draft_keep'),
     templateList: () => invoke('template_list'),
@@ -681,6 +686,8 @@ export function tauriBackend(): Backend {
     pluginEditorRect: fxId => invoke('plugin_editor_rect', { fxId }),
     pluginEditorShow: (fxId, visible, at) => invoke('plugin_editor_show', { fxId, visible, x: at?.x, y: at?.y }),
     pluginCrashSuspects: () => invoke('plugin_crash_suspects'),
+    openingCrash: () => invoke('opening_crash'),
+    openingCrashDismiss: () => invoke('opening_crash_dismiss'),
     pluginBlock: (format, path) => invoke('plugin_block', { format, path }),
     pluginLoadAnyway: fxId => invoke('plugin_load_anyway', { fxId }),
     pluginParams: fxId => invoke('plugin_params', { fxId }),
