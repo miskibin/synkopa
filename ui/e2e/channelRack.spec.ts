@@ -121,21 +121,32 @@ test('Channel rack: the mouse wheel over a row\'s mixer box steps its insert; on
   const box = rack.locator('.cins').first();
   await expect(box).toHaveText('—');
   const kick = (await engine(app)).project.channels![0];
-  // the burst goes out in one evaluate — one JS turn, so the four steps always land inside the
-  // wheel gesture's 450 ms quiet window. Trusted wheel events travel one CDP round trip each,
-  // and under a loaded runner they can straddle the window: the burst then splits into two
-  // undo steps and one Ctrl+Z could never undo it.
   const ins = (await engine(app)).project.inserts;
-  await app.evaluate(() => {
+  // the whole burst goes out inside ONE evaluate, each step awaited in-page: a step reads the
+  // channel's current insert, so un-awaited steps would all read the same stale value — while
+  // waiting node-side (one CDP round trip per step) could straddle the wheel gesture's 450 ms
+  // quiet window under a loaded runner and split the burst into two undo steps. In-page there
+  // is no CDP between steps, so the four land together however loaded the machine is.
+  await app.evaluate(async want => {
+    type Mock = { __waveMock: { getState(): Promise<{ project: { channels: { id: number; insert: number | null }[] } }> } };
     const b = document.querySelector('.rackwin .cins')!;
-    for (const dy of [-100, -100, -100, 100]) b.dispatchEvent(new WheelEvent('wheel', { deltaY: dy, bubbles: true, cancelable: true }));
-  });
+    const mock = (window as unknown as Mock).__waveMock;
+    const insertOf = async () => (await mock.getState()).project.channels.find(c => c.id === want.kick)!.insert;
+    for (const [dy, to] of [[-100, want.walk[0]], [-100, want.walk[1]], [-100, want.walk[2]], [100, want.walk[3]]]) {
+      b.dispatchEvent(new WheelEvent('wheel', { deltaY: dy, bubbles: true, cancelable: true }));
+      const t0 = Date.now();
+      while ((await insertOf()) !== to) {
+        if (Date.now() - t0 > 3000) throw new Error(`the wheel step never landed (wanted ${to})`);
+        await new Promise(r => setTimeout(r, 10));
+      }
+    }
+  }, { kick: kick.id, walk: [ins[1].id, ins[2].id, ins[3].id, ins[2].id] });
   await expect(box).toHaveText('2');
   // the mixer selects the insert the box walked to
   await expect(app.locator('.strip.on').first()).toContainText(ins[2].name);
   await pollEngine(app, s => s.project.channels!.find(c => c.id === kick.id)!.insert).toBe(ins[2].id);
-  // the burst is one undo step: Ctrl+Z itself closes an open wheel gesture before it undoes
-  // (undo() runs endWheelGestures first), so the gesture's quiet period needs no waiting here
+  // the burst is one undo step (the in-page waits above kept it inside one gesture); Ctrl+Z
+  // closes an open wheel gesture before it undoes regardless (undo() runs endWheelGestures)
   await app.keyboard.press(`${MOD}+z`);
   await pollEngine(app, s => s.project.channels!.find(c => c.id === kick.id)!.insert).toBe(null);
 });
