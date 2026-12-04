@@ -37,7 +37,7 @@ jobs:
           [ "$newest" = "GLIBC_2.35" ] || { echo "::error::wave-app needs $need, newer than Ubuntu 22.04's glibc 2.35"; exit 1; }
 
   linux:
-    name: Linux — format, lints, engine tests, UI tests
+    name: Linux — format, lints, engine tests, UI unit tests
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -84,6 +84,30 @@ jobs:
       - run: pnpm --dir ui install --frozen-lockfile
       - run: pnpm --dir ui test
       - run: pnpm --dir ui build
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # a real VST3 instrument for crates/vst3-host/tests/instrument.rs
+      - name: Synkopa Demo Synth
+        run: node scripts/build-demo-synth.mjs --debug
+      # under a virtual display: the plugin-window tests open real windows and click them
+      - run: xvfb-run -a -s "-screen 0 1600x900x24" cargo test --workspace
+        env:
+          # the LV2 tests fail instead of skipping when lilv or the plugins above are missing
+          WAVE_REQUIRE_LV2: ${{ env.REQUIRE_LV2 || '1' }}
+          # so do the plugin-window tests without a display or their plugins
+          WAVE_REQUIRE_X11: "1"
+          WAVE_REQUIRE_PLUGIN_GUI: ${{ env.REQUIRE_PLUGIN_GUI || '1' }}
+          WAVE_VST3_TEST_INSTRUMENT: ${{ github.workspace }}/app/resources/plugins/WAVE Demo Synth.vst3
+
+  playwright:
+    name: Linux — UI end-to-end (Playwright)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: ui/pnpm-lock.yaml }
+      - run: pnpm --dir ui install --frozen-lockfile
       # the UI's user journeys in Chromium, against the dev server and the in-browser mock engine
       - name: UI end-to-end (Playwright)
         run: pnpm --dir ui exec playwright install --with-deps chromium && pnpm --dir ui test:e2e
@@ -112,19 +136,19 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with: { name: ui-e2e-results, path: ui/e2e/.results, if-no-files-found: ignore }
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      # a real VST3 instrument for crates/vst3-host/tests/instrument.rs
-      - name: Synkopa Demo Synth
-        run: node scripts/build-demo-synth.mjs --debug
-      # under a virtual display: the plugin-window tests open real windows and click them
-      - run: xvfb-run -a -s "-screen 0 1600x900x24" cargo test --workspace
+
+  linux-checks:
+    # Keep the existing check name and require both jobs to pass.
+    name: Linux — format, lints, engine tests, UI tests
+    if: ${{ always() }}
+    needs: [linux, playwright]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check Linux and Playwright results
         env:
-          # the LV2 tests fail instead of skipping when lilv or the plugins above are missing
-          WAVE_REQUIRE_LV2: ${{ env.REQUIRE_LV2 || '1' }}
-          # so do the plugin-window tests without a display or their plugins
-          WAVE_REQUIRE_X11: "1"
-          WAVE_REQUIRE_PLUGIN_GUI: ${{ env.REQUIRE_PLUGIN_GUI || '1' }}
-          WAVE_VST3_TEST_INSTRUMENT: ${{ github.workspace }}/app/resources/plugins/WAVE Demo Synth.vst3
+          LINUX_RESULT: ${{ needs.linux.result }}
+          PLAYWRIGHT_RESULT: ${{ needs.playwright.result }}
+        run: test "$LINUX_RESULT" = success && test "$PLAYWRIGHT_RESULT" = success
 
   windows:
     name: Windows — ASIO build + installer
