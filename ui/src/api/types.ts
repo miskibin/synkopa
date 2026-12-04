@@ -883,6 +883,8 @@ export interface LatencyReport {
 
 /** A MIDI input port. `id` is stable per port and is what `midiSelectDevice` takes. */
 export interface MidiDevice { id: string; name: string }
+/** Settings ▸ Outputs: the ports the system offers plus the saved clock set. */
+export interface MidiOutputs { devices: MidiDevice[]; clock: string[] }
 /** The last key event, for an activity light. `velocity` is what the instrument plays, 1..127 after
  *  the velocity curve or fixed velocity (0 on a release); `inVelocity` what the keyboard sent. */
 export interface MidiLastNote { key: number; velocity: number; inVelocity: number; on: boolean }

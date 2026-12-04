@@ -1,6 +1,6 @@
 import { createDetachedRoot, createSignal, effect } from '../lib/reactive';
 import { be } from '../api/backend';
-import type { Id, MidiStatus, VelocityCurve } from '../api/types';
+import type { Id, MidiDevice, MidiStatus, VelocityCurve } from '../api/types';
 import { U } from './ui';
 import { chordName } from '../lib/transforms';
 
@@ -19,6 +19,11 @@ const [follow, setFollowSig] = createSignal(readFollow());
 
 export const midiStatus = status;
 export const midiFlash = flash;
+/** MIDI out (issue #477): the ports Settings ▸ Outputs lists, and which have transport sync. */
+const [outs, setOuts] = createSignal<MidiDevice[]>([]);
+const [clockPorts, setClockPorts] = createSignal<string[]>([]);
+export const midiOutputs = outs;
+export const midiClockPorts = clockPorts;
 export const midiHeld = held;
 export const midiFollow = follow;
 /** How hard the last key was struck (1..127, before the velocity curve); null = no key since the app started. */
@@ -32,6 +37,7 @@ let flashTimer: ReturnType<typeof setTimeout> | undefined;
 export function startMidi() {
   if (started) return; started = true;
   be().midiStatus().then(s => { setStatus(s); if (s.lastNote?.on && s.lastNote.inVelocity) setLastHit(s.lastNote.inVelocity); }).catch(() => {});
+  void be().midiListOutputs().then(o => { setOuts(o.devices); setClockPorts(o.clock); }).catch(() => {});
   void be().on('midi-status', st => {
     const before = status()?.connected?.id ?? null;
     setStatus(st);
@@ -51,6 +57,11 @@ export function startMidi() {
 }
 
 export async function selectMidiDevice(id: string | null) { setStatus(await be().midiSelectDevice(id)); }
+export async function refreshMidiOutputs() { const o = await be().midiListOutputs(); setOuts(o.devices); setClockPorts(o.clock); }
+export function setMidiClockPorts(names: string[]) {
+  setClockPorts([...names]);
+  void be().midiSetClockPorts(names).catch(() => {});
+}
 export async function setMidiTarget(ch: Id | null) { setStatus(await be().midiSetTarget(ch)); }
 /** FL's default note velocity (100 of 127). */
 export const DEFAULT_FIXED_VELOCITY = 100;

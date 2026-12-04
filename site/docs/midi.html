@@ -72,13 +72,14 @@
       <header class="intro">
         <nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Docs</a><span aria-hidden="true">›</span><span>Build a song</span></nav>
         <h1>Set up and record MIDI</h1>
-        <p class="lede">Play instruments from a MIDI keyboard or pad controller (or your computer keyboard), record what you play as editable notes, and move note data in and out of Synkopa as <code>.mid</code> files. <dfn>MIDI</dfn> is note data, not sound: which keys were played, when, and how hard.</p>
+        <p class="lede">Play instruments from a MIDI keyboard or pad controller (or your computer keyboard), record what you play as editable notes, play channels out over hardware with MIDI clock sync, and move note data in and out of Synkopa as <code>.mid</code> files. <dfn>MIDI</dfn> is note data, not sound: which keys were played, when, and how hard.</p>
       </header>
       <nav class="contents" aria-label="On this page">
         <a href="#keyboard">Connect a controller</a>
         <a href="#midi-learn">Link a hardware knob</a>
         <a href="#midi-maps">Manage every link</a>
         <a href="#midi-global">Links that survive projects</a>
+        <a href="#midi-out">Hardware out and clock</a>
         <a href="#record-notes">Record notes</a>
         <a href="#import-midi">Import a MIDI file</a>
         <a href="#export-midi">Export MIDI</a>
@@ -271,6 +272,18 @@
         </section>
 
         <section>
+          <h2 id="midi-out">Play a channel out over hardware, and sync gear to Synkopa</h2>
+          <p>A channel can leave Synkopa entirely: its notes go out as MIDI to a hardware synth and the built-in instrument stays silent, so you play the real thing (FL Studio's MIDI Out). Separately, Synkopa can send <dfn>MIDI clock</dfn>, so drum machines and other sequencers follow Synkopa's transport.</p>
+          <h3>Route a channel out</h3>
+          <ol>
+            <li>Open <strong>Settings</strong> and find <strong>Outputs</strong> under the keyboard section: every MIDI output the system offers is listed there (with a <strong>Refresh</strong> button for devices plugged in after the start).</li>
+            <li>Right-click the channel in the Channel Rack, choose <strong>Output over MIDI</strong>, then the device.<span class="result">From now on the channel plays nothing itself: its notes leave as MIDI instead — the ones in patterns and clips as they play, notes you click in the Piano roll, and the live keyboard.</span></li>
+          </ol>
+          <p><strong>Output over MIDI ▸ MIDI channel…</strong> sets the number (1–16) the notes speak on, so a multitimbral synth can take several Synkopa channels on one device at different numbers. <strong>Play locally</strong> goes back to the built-in instrument.</p>
+          <p>The route is saved in the project under the device's exact name. If the device is missing when the project opens — or you unplug it mid-play — nothing is sent, and a similarly named device never takes the route over. Reconnect it and Synkopa picks the route up again, releasing whatever notes the gear still holds first (all-notes-off and sustain off, then your notes).</p>
+          <h3>Sync gear with MIDI clock</h3>
+          <p>Tick a port in <strong>Outputs</strong> to send it the transport: start and stop, the song position when you start from the middle, and 24 pulses per beat while playing — through every tempo change, so the gear follows a tempo map just like the audio does. A count-in runs first without any clock: the slave starts exactly on the downbeat with the music. On stop the port receives stop and all-notes-off on every channel, so nothing hangs.</p>
+          <p>Notes and clock are independent: a port can carry just the clock (a drum machine following along while the song plays on built-in instruments), just notes, or both.</p>
           <h2 id="record-notes">Record a performance as editable notes</h2>
           <p>Recording notes captures what you play into a pattern, so you can fix single notes later in the Piano roll. First tell the Record button to capture notes only.</p>
           <ol>
