@@ -67,7 +67,8 @@ fn a440_wav(dir: &std::path::Path) -> std::path::PathBuf {
 /// its clip on track 0, master limiter removed. `out`: the channel plays OUT over MIDI on
 /// this channel number instead of sounding.
 fn routed_tone(e: &Engine, wav: &std::path::Path, out: Option<u8>) -> Id {
-    let (srcs, ..) = e.import_audio(std::slice::from_ref(&wav), None).unwrap();
+    let owned = wav.to_path_buf();
+    let (srcs, ..) = e.import_audio(std::slice::from_ref(&owned), None).unwrap();
     let p = e.project();
     let id = p.next_id;
     let ch = Channel {
