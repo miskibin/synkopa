@@ -451,6 +451,30 @@ pub fn cases() -> Vec<Case> {
     ));
     c.push((
         "main",
+        "putChannel routes a channel out over MIDI",
+        vec![Op::PutChannel {
+            channel: Channel { midi_out: Some(MidiOut { device: "HW Synth".into(), chan: 2 }), ..chan(Channel::sampler(33, "Kick", "#d9678f", 10)) },
+            index: None,
+        }],
+    ));
+    c.push((
+        "main",
+        "putChannel refuses a MIDI out channel number above 15",
+        vec![Op::PutChannel {
+            channel: Channel { midi_out: Some(MidiOut { device: "HW".into(), chan: 16 }), ..chan(Channel::sampler(33, "Kick", "#d9678f", 10)) },
+            index: None,
+        }],
+    ));
+    c.push((
+        "main",
+        "putChannel refuses a blank MIDI out device",
+        vec![Op::PutChannel {
+            channel: Channel { midi_out: Some(MidiOut { device: "  ".into(), chan: 0 }), ..chan(Channel::sampler(33, "Kick", "#d9678f", 10)) },
+            index: None,
+        }],
+    ));
+    c.push((
+        "main",
         "putChannel refuses a blank or too long group",
         vec![Op::PutChannel {
             channel: Channel { group: Some("  ".into()), ..chan(Channel::sampler(33, "Kick", "#d9678f", 10)) },

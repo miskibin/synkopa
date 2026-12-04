@@ -322,6 +322,10 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean, copy: (pt: P
       if (!(c.pan >= -1 && c.pan <= 1)) fail('channel pan must be -1..1');
       if (c.root > 127) fail('channel root must be 0..127');
       if (c.group != null && (!c.group.trim() || [...c.group].length > 40)) fail('channel group: 1..40 characters (absent = unsorted)');
+      if (c.midiOut != null) {
+        if (!c.midiOut.device.trim() || [...c.midiOut.device].length > 60) fail('channel midi out: the device name is 1..60 characters');
+        if (c.midiOut.chan > 15) fail('channel midi out: the MIDI channel number is 0..15');
+      }
       { const e = chanFuncError(c.func); if (e) fail(e); }
       if (c.kind === 'sample') {
         if (!p.sources.some(s => s.id === c.source)) fail(`no source with id ${c.source}`);

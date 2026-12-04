@@ -293,6 +293,10 @@ export type ChannelSrc =
  * `vol` fader position (0.7937 = 0 dB), `pan` −1..1, `insert` null = the clip's track insert,
  * `root` = the key a step plays (and the sampler's original pitch).
  */
+/** Plays a channel OUT over a MIDI device instead of its instrument (issue #477): the output
+ * port by its exact name (the app resolves the live device; a lookalike never inherits the
+ * route) and the MIDI channel number 0..15 the notes speak on. */
+export type MidiOut = { device: string; chan: number };
 export type Channel = {
   id: Id; name: string; color: string;
   vol: number; pan: number; mute: boolean; solo: boolean; insert: Id | null; root: number;
@@ -300,6 +304,8 @@ export type Channel = {
   group?: string;
   /** Key range, mono / glide, arp, echo and swing; absent = the defaults (`chanFuncDefault`). */
   func?: ChanFunc;
+  /** Out over MIDI instead of the built-in instrument; absent = the instrument as always. */
+  midiOut?: MidiOut;
 } & ChannelSrc;
 /**
  * A pattern note: channel `ch`, `step`/`len` in 16ths, `p` MIDI key (absent = the channel's root),
