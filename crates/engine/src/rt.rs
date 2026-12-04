@@ -3137,6 +3137,8 @@ impl Rt {
                     let watched = |ins: &InsertRt| !watch.is_empty() && ins.fx.iter().any(|s| watch.contains(&s.id));
                     pool.for_each_mut(&mut g.inserts[1..], &|j, ins| {
                         if ins.level == lv && !watched(ins) {
+                            // allocation-free: run_chain pushes taps only for ids found in the
+                            // watch slice, and this one is empty, so both Vecs stay zero-capacity
                             let mut no_taps = Taps { input: Vec::new(), output: Vec::new() };
                             process_insert(ins, j + 1, n, &ctx, aligned, enabled, &[], &mut no_taps, shared, keys);
                         }

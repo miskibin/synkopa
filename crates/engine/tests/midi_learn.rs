@@ -269,6 +269,49 @@ fn an_unrelated_edit_keeps_a_running_glide_going() {
 }
 
 #[test]
+fn a_cc_glide_to_full_zero_that_sweeps_back_revives_the_voice() {
+    // issue #413: with the binding picked up, a glide that drives the fader to the full
+    // bottom (position 0 → gain 0) and then sweeps back up left the level at exactly 0
+    // while a long note was still sounding. One long note on purpose: a loop wrap or a
+    // fresh note-on re-spawns a voice and would mask the stuck one.
+    let dir = tempdir().unwrap();
+    let wav = a440_wav(dir.path());
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    routed_tone(&e, &wav);
+    let chan = e.project().patterns.iter().find(|pt| pt.id == 50).unwrap().notes[0].ch;
+    let mut pat = e.project().patterns.iter().find(|pt| pt.id == 50).unwrap().clone();
+    pat.notes = vec![Note::new(chan, 0.0, 16.0, None)];
+    e.apply(&[Op::PutPattern { pattern: pat }], false, None).unwrap();
+    e.apply(&[Op::SetCcMaps { maps: vec![master_cc7(1)] }], false, None).unwrap();
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.midi_configure(None, true);
+    e.cc_learn_arm(CC, 0.4, None);
+    e.play(0.0);
+    let base = peak_of(&mut rt, 20);
+    assert!(base > 0.005, "the tone plays at the armed fader: {base}");
+    // pick up: a first event records the direction, the second crosses the anchor (0.4 ≈ 50.8)
+    cc(&e, 30);
+    let _ = peak_of(&mut rt, 6);
+    cc(&e, 60);
+    let _ = peak_of(&mut rt, 40); // the glide lands at 60/127 ≈ 0.47
+                                  // drive to the full bottom, let the glide land: the fader is at gain 0
+    cc(&e, 0);
+    let mut last = 1f32;
+    for _ in 0..40 {
+        last = peak_of(&mut rt, 1);
+    }
+    assert!(last < 1e-4, "the full-zero glide lands in silence: {last}");
+    // sweep back up on the same held note: the level must come back with it
+    cc(&e, 100);
+    let mut revived = 0f32;
+    for _ in 0..60 {
+        revived = revived.max(peak_of(&mut rt, 1));
+    }
+    assert!(revived > 0.02, "the voice revives after the sweep back: {revived}");
+    e.stop().unwrap();
+}
+
+#[test]
 fn a_late_anchor_arms_a_restored_binding_after_a_reload() {
     // a project with a binding lands in a running Rt (reload/undo): the UI arms the
     // parameter's position afterwards, and pickup must hold to THAT value, not to the
