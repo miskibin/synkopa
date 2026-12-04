@@ -12,6 +12,44 @@ pub const STEPS_PER_BEAT: f64 = 4.0;
 pub const BEND_RANGE: f32 = 2.0;
 /// Shortest recorded note, in steps (a very quick tap still shows up and plays).
 pub const MIN_NOTE_STEPS: f32 = 0.25;
+/// Pulses per quarter note of MIDI beat clock (`F8`): the standard 24.
+pub const CLOCK_PPQ: f64 = 24.0;
+/// The `chan` of a [`MidiOutEv`] the sink sends to **every** open output port (transport
+/// start/stop/song-position and the stop flush). A channel id means that channel's routed
+/// port only.
+pub const MIDI_OUT_ALL: u64 = u64::MAX;
+
+/// One MIDI message leaving the engine (issue #477). The audio thread pushes these into a
+/// lock-free ring; the MIDI-out thread sends each one no earlier than `due`, so gear hears
+/// the same sub-block timing the audio does. `chan` is the Synkopa channel id whose route
+/// carries the bytes, or [`MIDI_OUT_ALL`] for transport messages. `len` is the real byte
+/// count of `bytes` (3, or 3 with trailing zeros for a two-byte message like `FA`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MidiOutEv {
+    pub due: std::time::Instant,
+    pub chan: u64,
+    pub bytes: [u8; 3],
+    pub len: u8,
+}
+
+impl MidiOutEv {
+    /// `0x9n` note-on on MIDI channel `n` (0..15).
+    pub fn note_on(n: u8, key: u8, vel: u8) -> [u8; 3] {
+        [0x90 | n, key, vel.max(1)]
+    }
+    /// `0x8n` note-off on MIDI channel `n` (0..15).
+    pub fn note_off(n: u8, key: u8) -> [u8; 3] {
+        [0x80 | n, key, 0]
+    }
+    /// `F2` song position pointer at `spp` sixteenths (14-bit, little end first).
+    pub fn song_position(spp: u16) -> [u8; 3] {
+        [0xF2, (spp & 0x7F) as u8, ((spp >> 7) & 0x7F) as u8]
+    }
+    /// `0xBn` all-notes-off (CC 123) on MIDI channel `n` (0..15).
+    pub fn all_notes_off(n: u8) -> [u8; 3] {
+        [0xB0 | n, 123, 0]
+    }
+}
 
 /// A decoded channel-voice message. `ch` is the MIDI channel 0..15.
 #[derive(Clone, Copy, Debug, PartialEq)]

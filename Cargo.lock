@@ -6060,6 +6060,7 @@ dependencies = [
  "wave-loop-sketchpad",
  "wave-lv2",
  "wave-midi-in",
+ "wave-midi-out",
  "wave-plugin-scan",
  "wave-plugin-windows",
  "wave-rmvpe",
@@ -6205,6 +6206,15 @@ dependencies = [
  "serde",
  "serde_json",
  "wave-engine",
+]
+
+[[package]]
+name = "wave-midi-out"
+version = "0.4.0"
+dependencies = [
+ "midir",
+ "parking_lot",
+ "serde",
 ]
 
 [[package]]

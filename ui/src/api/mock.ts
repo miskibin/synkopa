@@ -238,6 +238,8 @@ export class MockBackend implements Backend {
   private wasapiOutputPresent = true;
 
   private midiPorts: MidiDevice[] = [{ id: 'mock-keys', name: 'Mock Keystation 61' }, { id: 'mock-pads', name: 'Mock Pad Controller' }];
+  private midiOutPorts: MidiDevice[] = [{ id: 'mock-out-a', name: 'Mock Out A' }, { id: 'mock-out-b', name: 'Mock Out B' }];
+  private midiOutClock: string[] = [];
   private midi: MidiStatus = { connected: null, selected: null, error: null, lastNote: null, noteCount: 0, target: null, fixedVelocity: null, velocityCurve: { ...LINEAR_CURVE } };
 
   private clock: ReturnType<typeof setInterval>;
@@ -2352,6 +2354,10 @@ export class MockBackend implements Backend {
 
   // ---------- MIDI keyboard ----------
   async midiListDevices() { return this.midiPorts.map(d => ({ ...d })); }
+
+  async midiListOutputs() { return { devices: this.midiOutPorts.map(d => ({ ...d })), clock: [...this.midiOutClock] }; }
+
+  async midiSetClockPorts(names: string[]) { this.midiOutClock = [...names]; }
   async midiSelectDevice(id: string | null) {
     const d = id == null ? null : this.midiPorts.find(x => x.id === id) ?? null;
     if (id != null && !d) this.midi = { ...this.midi, connected: null, selected: { id, name: id }, error: `${id} is not connected` };

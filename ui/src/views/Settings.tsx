@@ -7,7 +7,7 @@ import { PLUGIN_FORMAT_LABEL, type AudioConfig, type AudioDevices, type AudioHos
 import * as A from '../state/actions';
 import { resetUnderruns, underruns } from '../state/underruns';
 import { applyAudioConfig, audioApplyError, audioBusy, audioStatus, audioTabRequested, refreshAudioStatus, switchToWasapi, takeAudioTabRequest } from '../state/audioWatch';
-import { DEFAULT_FIXED_VELOCITY, keyName, midiFlash, midiFollow, midiStatus, selectMidiDevice, setMidiFollow, setMidiTarget, setMidiVelocity } from '../state/midi';
+import { DEFAULT_FIXED_VELOCITY, keyName, midiClockPorts, midiFlash, midiFollow, midiOutputs, midiStatus, refreshMidiOutputs, selectMidiDevice, setMidiClockPorts, setMidiFollow, setMidiTarget, setMidiVelocity } from '../state/midi';
 import { S } from '../state/store';
 import { say, setU, U } from '../state/ui';
 import './Settings.css';
@@ -411,6 +411,26 @@ function MidiSection() {
             <For each={devs()}>{d => <option value={d.id}>{d.name}</option>}</For>
           </select>
           <button class="smallbtn" style={{ height: '26px' }} onClick={refresh} title={t('d.set.refresh.tip')}>{t('d.set.refresh')}</button>
+        </div>
+        <label>{t('d.set.outputs')}</label>
+        <div class="row" style={{ gap: '8px' }} title={t('d.set.clockTip')}>
+          <div style={{ flex: 1, display: 'grid', gap: '2px' }}>
+            <Show when={midiOutputs().length} fallback={<span style={{ color: 'var(--fg4)' }}>{t('d.set.noout')}</span>}>
+              <For each={midiOutputs()}>
+                {d => (
+                  <label class="row" style={{ gap: '6px', 'justify-content': 'flex-start' }}>
+                    <input type="checkbox" checked={midiClockPorts().includes(d.name)} onChange={e => {
+                      const names = e.currentTarget.checked ? [...midiClockPorts(), d.name] : midiClockPorts().filter(n => n !== d.name);
+                      setMidiClockPorts(names);
+                    }} />
+                    <span>{d.name}</span>
+                    <span class="note" style={{ color: 'var(--fg4)' }}>{t('d.set.clock')}</span>
+                  </label>
+                )}
+              </For>
+            </Show>
+          </div>
+          <button class="smallbtn" style={{ height: '26px' }} onClick={() => run(refreshMidiOutputs())} title={t('d.set.refresh.tip')}>{t('d.set.refresh')}</button>
         </div>
         <label>{t('d.set.playson')}</label>
         <div class="ctl"><select aria-label={t('d.set.playson')} ref={targetSel} class="sel" value={kept(targetSel, targetVal())} onChange={e => pickTarget(e.currentTarget.value)}

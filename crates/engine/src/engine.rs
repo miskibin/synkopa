@@ -618,6 +618,10 @@ impl MidiFast {
     }
 }
 
+/// The app's device manager, called with one already-due MIDI out message at a time
+/// (see [`crate::midi::MidiOutEv`]).
+pub type MidiOutSink = Mutex<Option<Box<dyn FnMut(&crate::midi::MidiOutEv) + Send>>>;
+
 pub struct Engine {
     core: Mutex<Core>,
     shared: Mutex<Arc<Shared>>,
@@ -630,6 +634,12 @@ pub struct Engine {
     program_gain: AtomicU32,
     midi_fast: MidiFast,
     midi_take: Mutex<MidiTake>,
+    /// MIDI out (issue #477): the consumer side of the audio thread's out ring, replaced
+    /// per stream; the drain thread below owns it.
+    midi_out_rx: Mutex<Option<rtrb::Consumer<crate::midi::MidiOutEv>>>,
+    /// Where drained MIDI out messages go (the app's device manager). Absent: the thread
+    /// just drains, without pacing.
+    midi_out_sink: MidiOutSink,
     /// Serializes transport changes while the callback drains a stopped take.
     transport_control: Mutex<()>,
     /// Threads an offline render may use for the insert chains.
@@ -732,6 +742,8 @@ impl Engine {
                 tx: Mutex::new(None),
             },
             midi_take: Mutex::new(MidiTake::default()),
+            midi_out_rx: Mutex::new(None),
+            midi_out_sink: Mutex::new(None),
             transport_control: Mutex::new(()),
             render_workers: std::sync::atomic::AtomicUsize::new(
                 std::thread::available_parallelism().map(|n| n.get().saturating_sub(2).clamp(1, 8)).unwrap_or(1),
@@ -759,7 +771,67 @@ impl Engine {
                 }
             })
             .expect("spawn housekeeping thread");
+        let weak_out = Arc::downgrade(&e);
+        thread::Builder::new()
+            .name("wave-midi-out".into())
+            .spawn(move || {
+                // The one place MIDI out bytes leave the engine (issue #477, Nota's shape):
+                // the audio thread only pushes into the ring; this thread takes a bounded
+                // batch (at most the ring's capacity), orders it by `due` — the producer
+                // pushes per pass, so a note scheduled at frame 960 can sit ahead of the
+                // transport start at frame 0 — and paces each event to its due (sample-exact
+                // against the callback's wall clock) before the app's device manager sends
+                // it. Equal dues keep arrival order, except transport messages, which lead.
+                // With no sink it just drains.
+                loop {
+                    // the batch pops and sends under the sink lock: `create_rt`'s stop flush
+                    // takes the same lock around its own flush + receiver swap, so an old
+                    // stream's note-ons can never follow that flush to the gear (they either
+                    // went out before it — and the flush releases them — or their receiver
+                    // is already the new one)
+                    let Some(e) = weak_out.upgrade() else { return };
+                    let mut sink = e.midi_out_sink.lock();
+                    let mut batch: Vec<crate::midi::MidiOutEv> = Vec::new();
+                    {
+                        let rx = &mut *e.midi_out_rx.lock();
+                        while let Some(ev) = rx.as_mut().and_then(|c| c.pop().ok()) {
+                            batch.push(ev);
+                        }
+                    }
+                    if batch.is_empty() {
+                        drop(sink);
+                        drop(e);
+                        thread::sleep(Duration::from_millis(2));
+                        continue;
+                    }
+                    batch.sort_by(|a, b| {
+                        a.due.cmp(&b.due).then_with(|| {
+                            let ta = a.chan == crate::midi::MIDI_OUT_ALL;
+                            let tb = b.chan == crate::midi::MIDI_OUT_ALL;
+                            tb.cmp(&ta)
+                        })
+                    });
+                    if let Some(sink) = sink.as_mut() {
+                        for ev in &batch {
+                            let now = std::time::Instant::now();
+                            if ev.due > now {
+                                thread::sleep(ev.due - now);
+                            }
+                            sink(ev);
+                        }
+                    }
+                    drop(sink);
+                    drop(e);
+                }
+            })
+            .expect("spawn midi-out thread");
         e
+    }
+
+    /// Registers where MIDI out messages go (the app's device manager; see
+    /// [`crate::midi::MidiOutEv`]). Replaces any previous sink.
+    pub fn set_midi_out_sink(&self, sink: Box<dyn FnMut(&crate::midi::MidiOutEv) + Send>) {
+        *self.midi_out_sink.lock() = Some(sink);
     }
 
     /// Turns silence skipping of effect chains on/off for Rts created from now on and for
@@ -784,6 +856,9 @@ impl Engine {
         let max_block = max_block.clamp(16, 8192);
         let (cmd_tx, cmd_rx) = rtrb::RingBuffer::<Cmd>::new(4096);
         let (midi_tx, midi_rx) = rtrb::RingBuffer::<Cmd>::new(1024);
+        // MIDI out: 24-PPQ clock (≤ 96/s at the BPM cap) plus notes, so a quarter of this
+        // is generous headroom for one callback period
+        let (mout_tx, mout_rx) = rtrb::RingBuffer::<crate::midi::MidiOutEv>::new(1024);
         let (gb_tx, gb_rx) = rtrb::RingBuffer::<Garbage>::new(4096);
         let (rec_tx, rec_rx) = rtrb::RingBuffer::<f32>::new(sample_rate as usize * 2 * 20);
         let mut inputs = vec![];
@@ -827,8 +902,26 @@ impl Engine {
         // synth instances and insert chains spread over several cores while playing too
         rt.set_workers(self.render_workers.load(Relaxed));
         rt.set_midi_ring(midi_rx);
+        rt.set_midi_out_ring(mout_tx);
         rt.set_mask_taps(mask_tx);
         *self.midi_fast.tx.lock() = Some(midi_tx);
+        // a stream swap (a device change mid-play) drops the old runtime with its parked
+        // note-offs: flush the gear here — under the same sink lock the drain thread sends
+        // from, with the receiver swapped before the lock lets go, so an old stream's
+        // note-ons can never follow this flush to the gear
+        {
+            let mut sink = self.midi_out_sink.lock();
+            if let Some(sink) = sink.as_mut() {
+                let now = std::time::Instant::now();
+                let ev = |bytes| crate::midi::MidiOutEv { due: now, chan: crate::midi::MIDI_OUT_ALL, bytes, len: 3 };
+                sink(&ev([0xFC, 0, 0]));
+                for n in 0u8..16 {
+                    sink(&ev(crate::midi::MidiOutEv::all_notes_off(n)));
+                    sink(&ev([0xB0 | n, 64, 0]));
+                }
+            }
+            *self.midi_out_rx.lock() = Some(mout_rx);
+        }
         *self.mask.lock() = Some(MaskWires { taps: mask_rx, detector: crate::masking::Detector::new(sample_rate), rev: u64::MAX });
         self.collisions.lock().clear();
         let mut c = self.core.lock();

@@ -18,6 +18,7 @@ import {
   rollMoved,
 } from '../state/pattern';
 import { arrVersion, insName, S } from '../state/store';
+import { midiOutputs } from '../state/midi';
 import { openMenu, openRename, say, setU, U, type MenuItem, type PatWin } from '../state/ui';
 import { APP_GLYPH, libGlyph, PICK_GLYPH, synthCategoryGlyph } from '../ui/menuIcons';
 import { pluginDevice } from '../ui/deviceIcons';
@@ -92,6 +93,37 @@ export function insertMenu(c: Channel, x: number, y: number) {
 }
 
 /** Right-click on a channel: piano roll, step fills, rename / colour / clone / delete. */
+/**
+ * The Output-over-MIDI submenu (issue #477): each detected port plays the channel OUT over
+ * that device (its notes leave as MIDI, the built-in instrument rests), "MIDI channel…"
+ * picks the number the notes speak on, "Play locally" goes back to the instrument.
+ */
+function midiOutItems(c: Channel, x: number, y: number): MenuItem[] {
+  const items: MenuItem[] = [];
+  if (c.midiOut) {
+    items.push({ t: 'item', label: t('b.st.outOff'), act: () => {
+      setChannel(c, { midiOut: undefined }, t('b.st.outMidi'));
+      say(t('b.st.outOff'));
+    } });
+  }
+  for (const d of midiOutputs()) {
+    const on = c.midiOut?.device === d.name;
+    items.push({ t: 'item', label: (on ? '✓ ' : '') + d.name, act: () => {
+      setChannel(c, { midiOut: { device: d.name, chan: c.midiOut?.chan ?? 0 } }, t('b.st.outMidi'));
+      say(t('b.st.outSaid', { name: c.name, device: d.name }));
+    } });
+  }
+  if (c.midiOut) {
+    items.push({ t: 'item', label: t('b.st.outChan'), act: () => openRename(x, y, String(c.midiOut!.chan + 1), v => {
+      const n = Math.round(Number(v.replace(',', '.')));
+      if (!(n >= 1 && n <= 16)) { say(t('b.st.outChanBad')); return; }
+      setChannel(c, { midiOut: { device: c.midiOut!.device, chan: n - 1 } }, t('b.st.outChan'));
+    }, t('b.st.outChan')) });
+  }
+  if (!items.length) items.push({ t: 'item', label: t('d.set.noout'), disabled: true, act: () => {} });
+  return items;
+}
+
 export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuItem[]) {
   const pt = curPat(); if (!pt) return;
   // Fill and Shift work inside the channel's loop cell when it has one (anything past the
@@ -111,6 +143,7 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
     { t: 'sub', label: t('b.pe.replace'), items: replacementItems(p => replaceChannel(c, p), f => void replaceWithFile(c, f)) },
     ...clipboardItems,
     { t: 'item', label: t('d.midi.mnImportCh'), title: t('d.midi.mnImportChTip'), act: () => void midiImport({ into: { pattern: pt.id, ch: c.id } }) },
+    { t: 'sub', label: t('b.st.outMidi'), items: midiOutItems(c, x, y) },
     { t: 'sep' },
     { t: 'chips', label: t('b.pe.fillEvery'), options: fills.map(({ step }) => String(step)), active: -1,
       optionLabels: fills.map(({ label }) => label),
