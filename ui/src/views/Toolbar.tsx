@@ -149,6 +149,9 @@ export function Toolbar() {
         bpmInput.setCustomValidity(t('a.tb.bpmInvalid'));
         bpmInput.reportValidity();
         return;
+      } else {
+        // clicked away from a tempo it cannot take: it closes, but says why nothing changed
+        say(t('a.tb.bpmInvalid'));
       }
     }
     setBpmEditing(false);

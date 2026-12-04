@@ -1220,6 +1220,12 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                         c.len *= ratio;
                     }
                 }
+                // A take's offset (its kept lead-in, a slip) is beats into audio that plays
+                // in real time: keep the same seconds skipped, or the take shifts against
+                // what was recorded under it.
+                for t in p.comps.iter_mut().flat_map(|c| c.takes.iter_mut()) {
+                    t.offset *= ratio;
+                }
             }
             p.bpm = *bpm;
             // the knob edits the constant case: a tempo map would be overwritten by it

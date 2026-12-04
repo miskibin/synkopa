@@ -40,6 +40,15 @@ describe('audio that stops or returns by itself', () => {
     await tick();
     expect(audioStatus()?.inputError).toBeNull();
   });
+  it('a lost input punches out and stops monitoring in the mock, as the engine does', async () => {
+    const be = new MockBackend();
+    await be.transportSet({ rec: true, monitor: true });
+    be.audioInputLost();
+    await tick();
+    const tr = (await be.getState()).transport;
+    expect(tr.rec).toBe(false);
+    expect(tr.monitor).toBe(false);
+  });
   it('follows the mock backend like the app', async () => {
     const be = new MockBackend(); const said: string[] = [];
     await watchAudio(() => be.audioGetConfig(), cb => be.on('audio-status', cb), m => said.push(m));

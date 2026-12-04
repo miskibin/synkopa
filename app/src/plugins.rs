@@ -261,6 +261,13 @@ impl Plugins {
         Arc::new(Self::open(live_marker(), crate::plugin_probe::Safety::load()))
     }
 
+    /// For the CLI: no crash marker. The marker belongs to the GUI, which may be running
+    /// meanwhile; a CLI command reading it would take the GUI's live plugins for crash
+    /// suspects, and one that exits without a clean exit would leave its own there.
+    pub fn headless() -> Arc<Self> {
+        Arc::new(Self::open(None, crate::plugin_probe::Safety::load()))
+    }
+
     /// With a given safety check (tests: one without a worker process or a file).
     pub fn with_safety(safety: crate::plugin_probe::Safety) -> Arc<Self> {
         Arc::new(Self::open(None, safety))
@@ -587,6 +594,14 @@ impl Plugins {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A CLI command neither reads nor rewrites the GUI's marker: the GUI may be running.
+    #[test]
+    fn the_cli_leaves_the_gui_crash_marker_alone() {
+        let plugins = Plugins::headless();
+        assert!(plugins.marker.is_none());
+        assert!(plugins.crash_suspects().is_empty());
+    }
 
     /// The plugins that were live when the last session died are the next session's crash
     /// suspects; a clean exit names none, and a released plugin leaves the marker.

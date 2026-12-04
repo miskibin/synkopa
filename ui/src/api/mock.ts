@@ -2329,6 +2329,8 @@ export class MockBackend implements Backend {
 
   /** Dev tools / tests: the recording input is unplugged; the app closes it and the output plays on. */
   audioInputLost(why = 'The requested device is no longer available') {
+    // like the engine: a take would go on recording silence, so it punches out and stops monitoring
+    if (this.tr.rec || this.tr.monitor) void this.transportSet({ rec: false, monitor: false });
     this.audio = { ...this.audio, inputError: `${this.audio.input ?? 'The recording input'} stopped (${why}).` };
     this.emit('audio-status', { ...this.audio });
   }

@@ -376,6 +376,8 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
             Req::Stop(reply) => {
                 drop(self.cur.take());
                 self.lost = None;
+                // stopped on purpose: a device plugged back in later does not restart audio
+                self.gave_up = None;
                 self.status.running = false;
                 self.publish();
                 let _ = reply.send(());
