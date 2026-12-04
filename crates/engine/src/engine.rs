@@ -784,19 +784,23 @@ impl Engine {
                 // it. Equal dues keep arrival order, except transport messages, which lead.
                 // With no sink it just drains.
                 loop {
-                    let mut batch = {
-                        let Some(e) = weak_out.upgrade() else { return };
-                        let mut batch: Vec<crate::midi::MidiOutEv> = Vec::new();
-                        {
-                            let rx = &mut *e.midi_out_rx.lock();
-                            while let Some(ev) = rx.as_mut().and_then(|c| c.pop().ok()) {
-                                batch.push(ev);
-                            }
+                    // the batch pops and sends under the sink lock: `create_rt`'s stop flush
+                    // takes the same lock around its own flush + receiver swap, so an old
+                    // stream's note-ons can never follow that flush to the gear (they either
+                    // went out before it — and the flush releases them — or their receiver
+                    // is already the new one)
+                    let Some(e) = weak_out.upgrade() else { return };
+                    let mut sink = e.midi_out_sink.lock();
+                    let mut batch: Vec<crate::midi::MidiOutEv> = Vec::new();
+                    {
+                        let rx = &mut *e.midi_out_rx.lock();
+                        while let Some(ev) = rx.as_mut().and_then(|c| c.pop().ok()) {
+                            batch.push(ev);
                         }
-                        drop(e);
-                        batch
-                    };
+                    }
                     if batch.is_empty() {
+                        drop(sink);
+                        drop(e);
                         thread::sleep(Duration::from_millis(2));
                         continue;
                     }
@@ -807,8 +811,6 @@ impl Engine {
                             tb.cmp(&ta)
                         })
                     });
-                    let Some(e) = weak_out.upgrade() else { return };
-                    let mut sink = e.midi_out_sink.lock();
                     if let Some(sink) = sink.as_mut() {
                         for ev in &batch {
                             let now = std::time::Instant::now();
@@ -904,7 +906,9 @@ impl Engine {
         rt.set_mask_taps(mask_tx);
         *self.midi_fast.tx.lock() = Some(midi_tx);
         // a stream swap (a device change mid-play) drops the old runtime with its parked
-        // note-offs: flush the gear here, or routed notes keep sounding until the next stop
+        // note-offs: flush the gear here — under the same sink lock the drain thread sends
+        // from, with the receiver swapped before the lock lets go, so an old stream's
+        // note-ons can never follow this flush to the gear
         {
             let mut sink = self.midi_out_sink.lock();
             if let Some(sink) = sink.as_mut() {
@@ -915,8 +919,8 @@ impl Engine {
                     sink(&ev(crate::midi::MidiOutEv::all_notes_off(n)));
                 }
             }
+            *self.midi_out_rx.lock() = Some(mout_rx);
         }
-        *self.midi_out_rx.lock() = Some(mout_rx);
         *self.mask.lock() = Some(MaskWires { taps: mask_rx, detector: crate::masking::Detector::new(sample_rate), rev: u64::MAX });
         self.collisions.lock().clear();
         let mut c = self.core.lock();
