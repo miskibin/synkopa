@@ -4,6 +4,24 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## 0.9.48 — 2026-12-04
+
+### Added
+
+- **Hardware MIDI output.** Right-click a Channel Rack instrument and choose **Output over MIDI** to play an external synth. Enable clock for a port in MIDI settings to sync a drum machine or sequencer to the transport.
+- **Tempo-synced LFOs.** Right-click an automatable control and choose **Create LFO automation…** to draw an editable repeating curve. In the Piano roll, **Alt+O** applies a shape to note velocity, pan or fine pitch.
+- **Loop Sketchpad.** At the bottom of the Library, describe a part and generate three takes at your project's tempo. Audition them against the song, adjust the loop start, and place the take you want. Generation runs on your CPU after an optional 2.57 GB model download. Supports 1–8 whole bars in constant 4/4 at 30–300 BPM.
+
+### Changed
+
+- Individual recordings used by **Synkopa Instruments** now sit in a collapsed **Instrument samples** section. Expand it to browse the recordings or include them in sample searches.
+
+### Fixed
+
+- TAP tempo works when an audio clip reaches the end of the Playlist.
+- Resizing the Mixer across the routing-lane threshold keeps the channel strips mounted.
+- MIDI ports used only for notes leave external sequencers running independently when you stop Synkopa. Dense passages reserve space for note releases, and a full MIDI queue retries transport messages.
+
 ## 0.9.47 — 2026-12-04
 
 ### Added
