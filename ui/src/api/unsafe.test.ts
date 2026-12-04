@@ -28,21 +28,26 @@ describe('plugins refused by the safety check', () => {
     await expect(be.pluginLoadAnyway(999999)).rejects.toThrow();
   });
 
-  it('a project opened without plugins holds every plugin until it is loaded anyway; the next open does not', async () => {
+  it('a project opened without plugins holds its own plugins until each is loaded anyway; one added later and the next open are not held', async () => {
     const be = new MockBackend();
-    await be.projectOpen('C:/Music/Crashy.synkopa', undefined, undefined, true);
     const s0 = await be.getState();
     const ins = s0.project.inserts[1].id;
-    const [a, b] = [s0.project.nextId + 50, s0.project.nextId + 51];
+    const [a, b, c] = [s0.project.nextId + 50, s0.project.nextId + 51, s0.project.nextId + 52];
     const fx = (id: number, cid: string) => ({ op: 'putFx' as const, insertId: ins, fx: { id, type: 'plugin' as const, bypass: false, preset: null, params: {},
       plugin: { format: 'vst3' as const, path: `C:/VST3/${cid}.vst3`, cid, name: cid, vendor: 'Example' } } });
+    // the mock's open loads a fixed project: put the plugins on it after a plain open, then
+    // reopen without plugins through the same engine path (`holdProject` reads the open project)
     await be.applyOps([fx(a, 'Pads'), fx(b, 'Keys')]);
+    (be as unknown as { holdProject(): void }).holdProject();
     const held = await be.getState();
     expect(unsafeReason(held.fxErrors?.[a])).toContain('opened without plugins');
+    expect(unsafeReason(held.fxErrors?.[b])).toContain('opened without plugins');
     await be.pluginLoadAnyway(a);
     const one = await be.getState();
     expect(one.fxErrors?.[a]).toBeUndefined();
     expect(unsafeReason(one.fxErrors?.[b])).toContain('opened without plugins');
+    await be.applyOps([fx(c, 'Fresh')]);
+    expect((await be.getState()).fxErrors?.[c]).toBeUndefined();
     await be.projectOpen('C:/Music/Other.synkopa', (await be.getState()).revision);
     await be.applyOps([fx(b, 'Keys')]);
     expect((await be.getState()).fxErrors?.[b]).toBeUndefined();

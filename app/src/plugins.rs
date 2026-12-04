@@ -366,9 +366,33 @@ impl Plugins {
         self.safety.trust(&self.request(p, instrument));
     }
 
-    /// Open the next project without its plugins (`true`), or with them as usual.
-    pub fn hold(&self, on: bool) {
-        self.safety.hold(on);
+    /// The next project opens without its plugins (`true`: every plugin refused until it is
+    /// open, see [`Self::hold_project`]) or as usual. Returns the hold before, for
+    /// [`Self::restore_hold`] when the open fails.
+    pub fn begin_open(&self, without_plugins: bool) -> crate::plugin_probe::Hold {
+        self.safety.set_hold(crate::plugin_probe::Hold { all: without_plugins, keys: Default::default() })
+    }
+
+    /// An open failed: the project still open keeps the hold it had.
+    pub fn restore_hold(&self, hold: crate::plugin_probe::Hold) {
+        self.safety.set_hold(hold);
+    }
+
+    /// A project opened without plugins is open: its own plugins stay held until each is
+    /// loaded anyway; plugins the user adds now load as usual.
+    pub fn hold_project(&self, p: &wave_engine::Project) {
+        let mut keys = std::collections::HashSet::new();
+        for c in &p.channels {
+            if let Some(pl) = c.plugin() {
+                keys.insert(self.request(pl, true).key());
+            }
+        }
+        for f in p.inserts.iter().flat_map(|m| &m.fx) {
+            if let Some(pl) = &f.plugin {
+                keys.insert(self.request(pl, false).key());
+            }
+        }
+        self.safety.set_hold(crate::plugin_probe::Hold { all: false, keys });
     }
 
     /// Every installed effect of every format this platform hosts (VST3; LV2 on Linux).

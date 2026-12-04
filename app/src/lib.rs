@@ -1094,14 +1094,29 @@ async fn project_new(app: St<'_>, demo: Option<bool>) -> R<StateDto> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         a.drafts.switch(&a.engine, None, || {
-            a.plugins.hold(false);
-            a.engine.new_project(if demo.unwrap_or(false) { Project::demo() } else { Project::empty() }).map_err(es)
+            opening_hold(&a, false, || {
+                a.engine.new_project(if demo.unwrap_or(false) { Project::demo() } else { Project::empty() }).map_err(es)
+            })
         })
     })
     .await
     .map_err(es)??;
     app.recovery.clear();
     Ok(app.engine.state())
+}
+
+/// Replace the open project (`open`) with or without its plugins: the hold changes as the old
+/// project goes, so its plugins never see it; a failed open leaves the project still open with
+/// the hold it had; a project opened without plugins then holds only its own plugins.
+fn opening_hold<T>(a: &App, without_plugins: bool, open: impl FnOnce() -> R<T>) -> R<T> {
+    let before = a.plugins.begin_open(without_plugins);
+    let res = open();
+    match &res {
+        Err(_) => a.plugins.restore_hold(before),
+        Ok(_) if without_plugins => a.plugins.hold_project(&a.engine.project()),
+        Ok(_) => {}
+    }
+    res
 }
 
 /// `project_open`'s reply: the opened project's whole state (the UI replaces its own with it)
@@ -1123,10 +1138,7 @@ async fn project_open(
     if let Some(id) = draft_id {
         let a = app.inner().clone();
         let warnings = tauri::async_runtime::spawn_blocking(move || {
-            a.drafts.switch(&a.engine, Some(&id), || {
-                a.plugins.hold(false);
-                a.drafts.open(&a.engine, &id, revision)
-            })
+            a.drafts.switch(&a.engine, Some(&id), || opening_hold(&a, false, || a.drafts.open(&a.engine, &id, revision)))
         })
         .await
         .map_err(es)??;
@@ -1147,12 +1159,12 @@ async fn project_open(
     let shown = path.display().to_string();
     let warnings = tauri::async_runtime::spawn_blocking(move || {
         a.drafts.switch(&a.engine, None, || {
-            // the hold is set as the old project goes, so its plugins never see it
-            a.plugins.hold(held);
-            let guard = a.open_guard.opening(&shown);
-            let res = a.engine.open_at_revision(&p2, Some(revision)).map_err(es);
-            a.open_guard.opened(guard, res.is_ok());
-            res
+            opening_hold(&a, held, || {
+                let guard = a.open_guard.opening(&shown);
+                let res = a.engine.open_at_revision(&p2, Some(revision)).map_err(es);
+                a.open_guard.opened(guard, res.is_ok());
+                res
+            })
         })
     })
     .await
@@ -1164,6 +1176,10 @@ async fn project_open(
     app.recovery.clear();
     let mut s = app.settings.lock();
     s.remember(&path.display().to_string());
+    if held {
+        // still the project that crashed: not reopened at the next start before it is saved
+        s.last_project = None;
+    }
     s.save();
     Ok(open_reply(app.engine.state(), warnings))
 }
@@ -1284,7 +1300,7 @@ async fn template_open(app: St<'_>, name: String, if_revision: Option<u64>) -> R
     tauri::async_runtime::spawn_blocking(move || {
         a.drafts.switch(&a.engine, None, || {
             let revision = if_revision.unwrap_or_else(|| a.engine.revision());
-            a.templates.open(&a.engine, &name, revision).map(|_| ())
+            opening_hold(&a, false, || a.templates.open(&a.engine, &name, revision).map(|_| ()))
         })
     })
     .await
@@ -1304,10 +1320,7 @@ async fn recovery_list(app: St<'_>) -> R<Vec<recovery::Orphan>> {
 async fn recovery_restore(app: St<'_>, id: String) -> R<Value> {
     let a = app.inner().clone();
     let warnings = tauri::async_runtime::spawn_blocking(move || {
-        a.drafts.switch(&a.engine, None, || {
-            a.plugins.hold(false);
-            a.recovery.restore(&a.engine, &id)
-        })
+        a.drafts.switch(&a.engine, None, || opening_hold(&a, false, || a.recovery.restore(&a.engine, &id)))
     })
     .await
     .map_err(es)??
@@ -2055,6 +2068,13 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     // ... unless it closed Synkopa while it was opening last time: the UI offers it back then
     // (`opening_crash`), without plugins
     let open_guard = open_guard::OpenGuard::load();
+    let mut settings = settings;
+    // not reopened at the next start either until it opens and Synkopa survives it (File → Open
+    // remembers it again); it stays in Open recent
+    if settings.last_project.as_deref().is_some_and(|p| open_guard.is_crashed(p)) {
+        settings.last_project = None;
+        settings.save();
+    }
     let last_project =
         settings.last_project.as_ref().filter(|p| reopen_last && std::path::Path::new(p).is_file() && !open_guard.is_crashed(p)).cloned();
     let engine = Engine::new(Project::empty(), plugins.factory());

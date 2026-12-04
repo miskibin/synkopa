@@ -120,4 +120,17 @@ describe('a project that closed Synkopa while it was opening', () => {
     expect(again.dismiss).toHaveBeenCalled();
     expect(dlg()).toBeNull();
   });
+
+  it('choosing how to open it leaves the crash suspects on screen to be answered', async () => {
+    vi.spyOn(mock, 'pluginCrashSuspects').mockResolvedValue([suspect()]);
+    vi.spyOn(mock, 'openingCrash').mockResolvedValue(SONG);
+    vi.spyOn(mock, 'projectOpen').mockResolvedValue({ cancelled: true } as never);
+    render(() => view.PluginCrash());
+    await vi.waitFor(() => { expect(btnOf(t('d.ocrash.safe'))).toBeTruthy(); }, { timeout: 5000, interval: 25 });
+    fireEvent.click(btnOf(t('d.ocrash.safe')));
+    await settle();
+    expect(btnOf(t('d.ocrash.safe'))).toBeUndefined();
+    expect(document.querySelector('.misslist li')!.textContent).toContain('Angry synth');
+    expect(btnOf(t('d.pcrash.block'))).toBeTruthy();
+  });
 });

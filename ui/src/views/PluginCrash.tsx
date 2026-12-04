@@ -34,9 +34,11 @@ export function PluginCrash() {
     setSuspects([]);
     setOpening(null);
   };
+  /** The project is answered; the crash suspects, if any, stay on screen to be answered too. */
   const open = (withoutPlugins: boolean) => {
     const path = opening();
-    done();
+    void be().openingCrashDismiss().catch(() => {});
+    setOpening(null);
     if (path) void projectOpen(path, undefined, withoutPlugins);
   };
   const block = async (s: PluginCrashSuspect) => {

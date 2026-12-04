@@ -10,7 +10,6 @@
 //! process, and cannot see a crash that only happens with the project's saved state.)
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -30,8 +29,9 @@ pub struct OpenGuard {
     file: Option<PathBuf>,
     /// The project the last session closed on while opening it.
     crashed: Mutex<Option<String>>,
-    /// The open in progress: a later open makes an earlier one's timer a no-op.
-    open_id: AtomicU64,
+    /// The open in progress: a later open makes an earlier one's timer a no-op. Held across
+    /// each write and removal of the file, so an earlier open can never remove a later one's.
+    open_id: Mutex<u64>,
     survive: Duration,
 }
 
@@ -49,7 +49,7 @@ impl OpenGuard {
         if let Some(f) = &file {
             let _ = std::fs::remove_file(f);
         }
-        Arc::new(Self { file, crashed: Mutex::new(crashed), open_id: AtomicU64::new(0), survive })
+        Arc::new(Self { file, crashed: Mutex::new(crashed), open_id: Mutex::new(0), survive })
     }
 
     /// The project the last session closed on while opening it, if any.
@@ -69,7 +69,8 @@ impl OpenGuard {
 
     /// `path` is about to open: an id for [`Self::opened`].
     pub fn opening(&self, path: &str) -> u64 {
-        let id = self.open_id.fetch_add(1, Ordering::SeqCst) + 1;
+        let mut cur = self.open_id.lock();
+        *cur += 1;
         if let Some(f) = &self.file {
             if let Some(d) = f.parent() {
                 let _ = std::fs::create_dir_all(d);
@@ -78,7 +79,7 @@ impl OpenGuard {
                 let _ = std::fs::write(f, b);
             }
         }
-        id
+        *cur
     }
 
     /// The open `id` finished: failed (`ok` false, cleared now) or opened (cleared once Synkopa
@@ -96,13 +97,19 @@ impl OpenGuard {
     }
 
     fn clear_if(&self, id: u64) {
-        if self.open_id.load(Ordering::SeqCst) == id {
-            self.clear();
+        let cur = self.open_id.lock();
+        if *cur == id {
+            self.remove_file();
         }
     }
 
     /// Synkopa exits normally: nothing it was opening took it down.
     pub fn clear(&self) {
+        let _cur = self.open_id.lock();
+        self.remove_file();
+    }
+
+    fn remove_file(&self) {
         if let Some(f) = &self.file {
             let _ = std::fs::remove_file(f);
         }
