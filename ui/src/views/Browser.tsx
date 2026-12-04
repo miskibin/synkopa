@@ -24,6 +24,7 @@ import { addSampler, addSamplerFiles, chanById, channels, curPat, loadIntoSample
 import { libGroup, STD_KIT } from '../state/library';
 import { browserSources, FACTORY_FILES } from '../lib/factory';
 import { flatten, groupFiles, groupKeys, groupOpen, GHEAD_H, matches, ROW_H, searchTerms, stepIndex, TREE_INDENT, windowRange, type FlatItem, type TreeGroup } from '../lib/libraryView';
+import { KEYS_CATALOG } from '../lib/keysCatalog';
 import { noteName } from '../lib/pitch';
 import { libFileGlyph, libGroupGlyph, type MenuGlyph } from '../ui/menuIcons';
 import { patternItemMenu } from './patternShared';
@@ -295,6 +296,7 @@ function AudioTab() {
 
 // ---------- library ----------
 const STD = 'k:' + STD_KIT;
+const instrumentKitIds = new Set(KEYS_CATALOG.map(i => i.kit));
 // The kits, folders and groups left open are remembered across restarts (FL's browser keeps its tree).
 const OPEN_KEY = 'wave.browser.open';
 type KindFilter = 'all' | 'loop' | 'oneShot';
@@ -384,9 +386,11 @@ function toggleOpen(key: string) {
   if (known) void requestInfo(known.map(f => f.path));
   void ensure(key);
 }
-/** A search looks in everything that is installed, opened before or not. */
+const instrumentSamplesOpen = () => !!lib.open.instrumentSamples;
+const kitVisible = (id: string) => !instrumentKitIds.has(id) || instrumentSamplesOpen();
+/** Search and similarity use the same set of kits as the tree. */
 function loadAll() {
-  for (const k of lib.kits) if (k.installed) void ensure('k:' + k.id);
+  for (const k of lib.kits) if (k.installed && kitVisible(k.id)) void ensure('k:' + k.id);
   for (const f of lib.folders) void ensure('f:' + f);
 }
 function setQuery(q: string) {
@@ -401,10 +405,16 @@ function setFilter(kind: KindFilter, fits: boolean) {
   if (filtering()) loadAll();
 }
 const matchCount = (key: string) => (lib.files[key] ?? []).reduce((n, f) => n + (keeps(f) ? 1 : 0), 0);
-/** Every file of the lists loaded so far, by path. */
-const loadedFiles = () => { const m = new Map<string, LibFile>(); for (const fs of Object.values(lib.files)) for (const f of fs ?? []) m.set(f.path, f); return m; };
-// the loaded lists are filtered on their analysis and are not asked again: their answers stay
-keepInfoFor(() => new Set(loadedFiles().keys()));
+/** Files by path. Similarity follows the visible scope, while the analysis cache retains all loaded lists. */
+function loadedFiles(visibleOnly: boolean) {
+  const files = new Map<string, LibFile>();
+  for (const [key, list] of Object.entries(lib.files)) {
+    if (visibleOnly && key.startsWith('k:') && !kitVisible(key.slice(2))) continue;
+    for (const file of list ?? []) files.set(file.path, file);
+  }
+  return files;
+}
+keepInfoFor(() => new Set(loadedFiles(false).keys()));
 /** "Find similar": ranks the analysed files of every list against `f` (all lists are loaded and analysed for it). */
 let similarRequest = 0;
 async function findSimilar(f: LibFile) {
@@ -413,7 +423,7 @@ async function findSimilar(f: LibFile) {
   setLib('similar', { path: f.path, name, files: null, among: 0 });
   loadAll();
   await Promise.all([...loading.values()]);
-  const all = loadedFiles();
+  const all = loadedFiles(true);
   const among = [...all.keys()].filter(p => sampleInfo(p));
   try {
     const r = await be().librarySimilar(f.path, among, 30);
@@ -754,7 +764,10 @@ function LibraryTab() {
     void ensure(STD);
     // kits and folders left open last time load their lists again; a folder only while it is
     // still in the library (one removed is never walked again), so folders wait for the list
-    const reopen = () => { for (const [key, open] of Object.entries(lib.open)) if (key !== 'recent' && key !== 'fav' && open && (!key.startsWith('f:') || lib.folders.includes(key.slice(2)))) void ensure(key); };
+    const reopen = () => {
+      for (const k of lib.kits) if (k.installed && kitVisible(k.id) && lib.open['k:' + k.id]) void ensure('k:' + k.id);
+      for (const f of lib.folders) if (lib.open['f:' + f]) void ensure('f:' + f);
+    };
     if (lib.loaded) reopen(); else void refreshLib().then(reopen);
     // back where the list was: the rows come in over a few frames, so try until it fits
     if (libScroll > 0) {
@@ -793,8 +806,9 @@ function LibraryTab() {
     if (favOpen()) for (const f of favs()) out.push({ f, k: 'fav' });
     if (recentOpen()) for (const f of recentSamples()) out.push({ f, k: 'recent' });
     if (stdShown() && secOpen('std')) push(STD);
-    for (const k of kits()) if (k.installed && isOpen('k:' + k.id)) push('k:' + k.id);
+    for (const k of mine()) if (k.installed && isOpen('k:' + k.id)) push('k:' + k.id);
     for (const f of folders()) if (secOpen('folders') && isOpen('f:' + f)) push('f:' + f);
+    for (const k of instrumentKits()) if (k.installed && isOpen('k:' + k.id)) push('k:' + k.id);
     walk = out;
   });
   const install = (k: Kit) => {
@@ -804,8 +818,18 @@ function LibraryTab() {
   const addFolder = async () => { try { setLib('folders', await be().libraryAddFolder()); if (narrowed()) loadAll(); } catch (e) { say(String(e)); } };
   const removeFolder = async (p: string) => { try { setLib('folders', await be().libraryRemoveFolder(p)); loading.delete('f:' + p); setLib('files', 'f:' + p, undefined); setLib('trunc', 'f:' + p, undefined); setLib('open', 'f:' + p, false); saveBrowserOpen(); } catch (e) { say(String(e)); } };
   // browsing: every kit and folder; searching: the installed ones the search found something in
-  const kits = () => lib.kits.filter(k => k.id !== STD_KIT && (!narrowed() || (k.installed && matchCount('k:' + k.id) > 0)));
-  const mine = () => kits().filter(k => k.installed || lib.progress[k.id]), avail = () => kits().filter(k => !k.installed && !lib.progress[k.id]);
+  const kits = () => lib.kits.filter(k => k.id !== STD_KIT && kitVisible(k.id) && (!narrowed() || (k.installed && matchCount('k:' + k.id) > 0)));
+  const sampleKits = () => kits().filter(k => !instrumentKitIds.has(k.id));
+  const mine = () => sampleKits().filter(k => k.installed || lib.progress[k.id]);
+  const avail = () => sampleKits().filter(k => !k.installed && !lib.progress[k.id]);
+  const instrumentKits = () => kits().filter(k => instrumentKitIds.has(k.id));
+  const toggleInstrumentSamples = () => {
+    setLib('open', 'instrumentSamples', !instrumentSamplesOpen());
+    saveBrowserOpen();
+    if (!instrumentSamplesOpen()) return;
+    if (narrowed()) loadAll();
+    else for (const k of instrumentKits()) if (k.installed && lib.open['k:' + k.id]) void ensure('k:' + k.id);
+  };
   const recentOpen = () => !narrowed() && lib.open.recent !== false;
   const toggleRecent = () => { setLib('open', 'recent', !recentOpen()); saveBrowserOpen(); };
   const favOpen = () => !narrowed() && lib.open.fav !== false;
@@ -902,8 +926,6 @@ function LibraryTab() {
           {t('d.br.f.fits')} <span class="mono">{bpmText(song().bpm)}<Show when={song().key}>{k => ' · ' + shortKey(k())}</Show></span>
         </button>
       </div>
-      <button class="bhead" onClick={() => setSketch(true)}>Loop Sketchpad…</button>
-      <Show when={sketch()}><LoopSketchpad close={() => setSketch(false)} /></Show>
       <div class="scroll" ref={listEl} tabindex={0} onKeyDown={onListKey}>
         <Show when={filtering() && analysisPending() > 0}><div class="bnote banalyse">{t('d.br.f.analysing', { n: analysisPending() })}</div></Show>
         <Show when={lib.similar}>
@@ -993,8 +1015,17 @@ function LibraryTab() {
           </button>
           <Show when={moreOpen()}><For each={avail()}>{kitRow}</For></Show>
         </Show>
+        <Show when={lib.kits.some(k => instrumentKitIds.has(k.id))}>
+          <button type="button" class="bhead tog" style={{ width: '100%', background: 'transparent', border: 0, 'text-align': 'left' }} aria-expanded={instrumentSamplesOpen() ? 'true' : 'false'} onClick={toggleInstrumentSamples}>
+            <Chev open={instrumentSamplesOpen()} />
+            <span class="ell">{t('d.br.instrumentSamples')}</span>
+          </button>
+          <For each={instrumentKits()}>{kitRow}</For>
+        </Show>
         </div>
+        <button type="button" class="bhead" style={{ width: '100%', background: 'transparent', border: 0 }} onClick={() => setSketch(true)}>Loop Sketchpad…</button>
       </div>
+      <Show when={sketch()}><LoopSketchpad close={() => setSketch(false)} /></Show>
     </>
   );
 }
