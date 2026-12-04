@@ -50,7 +50,12 @@ describe('wheel bursts', () => {
     expect(begin).toHaveBeenCalledTimes(1); // three steps, one gesture
 
     await settle(560); // past the 450 ms quiet: the gesture closes itself
-    expect(end).toHaveBeenCalledTimes(1);
+    // the quiet's end() flushes the rest through the serial queue and every mock call waits its
+    // own timer, so a sleep alone cannot know when the closure finished — wait for the spy (the
+    // endGesture is enqueued behind the final ops, so seeing it proves they went out), then
+    // drain the queue before judging anything
+    await vi.waitFor(() => expect(end).toHaveBeenCalledTimes(1));
+    await sync();
     expect(begin).toHaveBeenCalledTimes(1); // and it stayed one gesture throughout
     expect(apply.mock.calls.length).toBeGreaterThan(0);
     expect(apply.mock.calls.every(([, o]) => (o as { transient: boolean }).transient)).toBe(true);
@@ -59,7 +64,7 @@ describe('wheel bursts', () => {
     const ends = end.mock.calls.length;
     edit.wheelEdit('k1', 'mixer send', volOp(0.8));
     edit.endWheelGestures();
-    await settle();
+    await sync(); // the close rides the queue (final ops, then endGesture): wait for it, not a sleep
     expect(end.mock.calls.length).toBe(ends + 1);
   });
 });
