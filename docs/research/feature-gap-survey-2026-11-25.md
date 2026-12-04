@@ -1,5 +1,11 @@
 # Feature gap survey — Synkopa 0.9.34 (2026-11-25)
 
+> **Superseded by `feature-gap-survey-2026-12-04.md`** — most gaps below shipped
+> between 2026-11-25 and 2026-12-04 (tempo map, time signatures, channel loops,
+> clip warp, MIDI learn + global links, LV2 effects, macOS VST3, punch recording,
+> PDC, plugin-instrument automation, MIDI file import/export). Read that file for
+> the current list; this one is kept for method and competitor research.
+
 What Synkopa is missing compared with the products it competes with. Written as input
 for roadmap planning; every Synkopa verdict is code-sourced on main as of
 2026-11-25 (`file:line`). Competitor claims come from official pages and manuals,

@@ -4,6 +4,7 @@ import { CLIP_GAIN_DB, KEYS_RELEASE, MB_RELEASE, MB_RING, VOL_UNITY, type AutoTa
 import { applyAll } from './applyOps';
 import { createAutomationOps, homeTrack, placeAutomation, curveAt, spansValue, denormalize, normalize, autoValueText, parseAutoValue, readTarget, sortPoints, targetKey, targetLabel, trackForAutomation, valueAt, writeTargetOps } from './automation';
 import { newSynthChannel, synthParam } from './synth';
+import { createStore } from './reactive';
 import curvesJson from '../../../crates/engine/tests/fixtures/curves.json?raw';
 
 const cat = mockCatalog();
@@ -375,5 +376,59 @@ describe('automation of a mixer insert\'s stereo width', () => {
 
   it('puts its clip with the insert\'s other automation', () => {
     expect(homeTrack(p, w)).toBe(homeTrack(p, { kind: 'insertPan', id: ins.id }));
+  });
+});
+
+// ---- ops are plain data (a store proxy does not survive structuredClone) ----
+
+/** The sketch with the nested payloads guaranteed: effects, a send, an EQ and a clip warp array.
+ * Wrapped in a real store proxy, every nested object the ops carry stays a proxy — exactly what
+ * the engine boundary refuses ("could not be cloned"). */
+function nestedProject(): Project {
+  const p = project();
+  const m = p.inserts[6];
+  m.fx = [...m.fx, { id: 8001, type: 'delay', params: { fb: 0.3 }, mix: 0.35, bypass: false } as Project['inserts'][number]['fx'][number]];
+  m.sends = [{ to: p.inserts[7].id, gain: 0.4 }];
+  m.eq = { on: true } as Project['inserts'][number]['eq'];
+  (p.clips.find(c => c.id === 7003) as Clip).warp = [];
+  return p;
+}
+
+describe('ops the automate paths send stay plain (structuredClone refuses a store proxy)', () => {
+  it('writeTargetOps payloads clone for every target, with the project a store proxy', () => {
+    const [P] = createStore(nestedProject()) as unknown as [Project];
+    const ins = P.inserts[6];
+    const fxId = ins.fx[0]!.id;
+    const fxParam = cat.types[ins.fx[0]!.type]!.params[0]!.id;
+    const targets: AutoTarget[] = [
+      { kind: 'insertVol', id: ins.id },
+      { kind: 'insertPan', id: ins.id },
+      { kind: 'insertWidth', id: ins.id },
+      { kind: 'insertEq', id: ins.id, param: 'mid' },
+      { kind: 'mix', fxId },
+      { kind: 'fx', fxId, param: fxParam },
+      { kind: 'trackVol', id: P.tracks[0].id },
+      { kind: 'chanVol', id: 7001 },
+      { kind: 'chanPan', id: 7001 },
+      { kind: 'synth', chanId: 7001, param: 'flt_cutoff' },
+      { kind: 'keys', chanId: 7002, param: 'release' },
+      { kind: 'clipGain', id: 7003 },
+      { kind: 'clipPan', id: 7003 },
+    ];
+    for (const t of targets) {
+      const ops = writeTargetOps(P, t, 0.5);
+      expect(ops).not.toBeNull();
+      expect(() => structuredClone(ops)).not.toThrow();
+    }
+  });
+
+  it('createAutomationOps payloads clone from a proxy project and still apply', () => {
+    const [P] = createStore(nestedProject()) as unknown as [Project];
+    let next = 9000;
+    const r = createAutomationOps(P, cat, { kind: 'chanVol', id: 7001 }, 'Lead · Volume', '#e0a44a', 0, 16, () => next++);
+    expect(() => structuredClone(r.ops)).not.toThrow();
+    const q = applyAll(project(), structuredClone(r.ops));
+    expect(q.automations?.length).toBe(1);
+    expect(q.automations?.[0].target).toEqual({ kind: 'chanVol', id: 7001 });
   });
 });
