@@ -155,6 +155,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/sketchpad-runtime
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       # cpal's asio-sys runs bindgen (needs libclang) and downloads the Steinberg ASIO SDK itself.
@@ -210,7 +211,6 @@ jobs:
           WAVE_VST3_TEST_INSTRUMENT: ${{ github.workspace }}/app/resources/plugins/WAVE Demo Synth.vst3
       - name: ASIO device recovery tests
         run: cargo test --locked -p wave-audio-io --features asio
-      - uses: ./.github/actions/sketchpad-runtime
       - name: Build app with ASIO and the session CLI
         run: |
           cargo build --locked -p wave-app -p wave-cli --features asio,custom-protocol

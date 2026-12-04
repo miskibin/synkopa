@@ -31,6 +31,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: ./.github/actions/sketchpad-runtime
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Host a real instrument and effect on Apple Silicon
@@ -77,7 +78,6 @@ jobs:
       - run: pnpm --dir ui install --frozen-lockfile
       - name: Synkopa Keys piano (bundled into the installer)
         run: node scripts/fetch-keys.mjs
-      - uses: ./.github/actions/sketchpad-runtime
       - name: Bundle the release Demo Synth
         run: node scripts/build-demo-synth.mjs
       # without a tagName tauri-action only builds (nothing is published)

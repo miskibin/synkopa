@@ -46,6 +46,15 @@ def build_renderer(work, dest, name):
         ["submodule", "update", "--init", "--recursive", "--depth", "1"],
     ]:
         subprocess.run(["git", "-C", str(source), *args], check=True)
+    if sys.platform == "darwin":
+        # Xcode can provide a new libc++ while targeting macOS 13.4. Floating
+        # from_chars requires macOS 26, so select upstream's portable parser.
+        ops = source / "src/pipeline-synth-ops.cpp"
+        code = ops.read_text(encoding="utf-8")
+        guard = "#if defined(_LIBCPP_VERSION) && _LIBCPP_VERSION < 200000"
+        if code.count(guard) != 1:
+            raise RuntimeError("Review the ACE-Step portable float parser for this revision")
+        ops.write_text(code.replace(guard, "#if defined(__APPLE__) || (defined(_LIBCPP_VERSION) && _LIBCPP_VERSION < 200000)"), encoding="utf-8")
     subprocess.run(["cmake", "-S", str(source), "-B", str(build), "-DCMAKE_BUILD_TYPE=Release",
                     "-DBUILD_SHARED_LIBS=OFF", "-DGGML_NATIVE=OFF", "-DGGML_OPENMP=OFF", "-DGGML_METAL=OFF", "-DGGML_BLAS=OFF"], check=True)
     subprocess.run(["cmake", "--build", str(build), "--target", "ace-synth", "--config", "Release", "--parallel", "4"], check=True)
