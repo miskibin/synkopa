@@ -618,6 +618,10 @@ impl MidiFast {
     }
 }
 
+/// The app's device manager, called with one already-due MIDI out message at a time
+/// (see [`crate::midi::MidiOutEv`]).
+pub type MidiOutSink = Mutex<Option<Box<dyn FnMut(&crate::midi::MidiOutEv) + Send>>>;
+
 pub struct Engine {
     core: Mutex<Core>,
     shared: Mutex<Arc<Shared>>,
@@ -635,7 +639,7 @@ pub struct Engine {
     midi_out_rx: Mutex<Option<rtrb::Consumer<crate::midi::MidiOutEv>>>,
     /// Where drained MIDI out messages go (the app's device manager). Absent: the thread
     /// just drains, without pacing.
-    midi_out_sink: Mutex<Option<Box<dyn FnMut(&crate::midi::MidiOutEv) + Send>>>,
+    midi_out_sink: MidiOutSink,
     /// Serializes transport changes while the callback drains a stopped take.
     transport_control: Mutex<()>,
     /// Threads an offline render may use for the insert chains.

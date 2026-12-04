@@ -2,9 +2,9 @@
 //! channel id, clock only to clock ports with the flush reaching all, exact-name matching,
 //! reconnect flushes, and the owned-note book.
 
+use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use parking_lot::Mutex;
 use wave_midi_out::*;
 
 /// Every byte every fake port sent, with the port's id.
@@ -142,4 +142,15 @@ fn a_port_nothing_wants_anymore_closes() {
     m.set_routes(vec![]);
     m.reconcile();
     assert!(m.open_ports().is_empty(), "the connection dies with the route");
+}
+
+#[test]
+fn a_doubly_offered_name_is_ambiguous_and_sends_to_nothing() {
+    let (be, log) = backend(&["HW Synth", "HW Synth"]); // two ports, one name
+    let m = MidiOutManager::new(be);
+    m.set_routes(vec![(7, "HW Synth".into())]);
+    m.reconcile();
+    assert!(m.open_ports().is_empty(), "an ambiguous name opens nothing");
+    m.sink(OutMsg { chan: 7, bytes: [0x92, 60, 100] });
+    assert!(log.lock().is_empty(), "and nothing is sent anywhere");
 }

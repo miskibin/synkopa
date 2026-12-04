@@ -1656,6 +1656,8 @@ pub struct Rt {
     midi_out_tx: Option<rtrb::Producer<crate::midi::MidiOutEv>>,
     /// Note-offs parked until their time comes (absolute frames): pushed into the ring only
     /// when due, so a long note never blocks the clock events behind it in the FIFO.
+    /// Pre-reserved for the sane case (every routed voice sounding at once); a pathological
+    /// pattern beyond that grows the Vec once per doubling, off the sample path.
     mout_offs: Vec<(u64, u64, [u8; 3])>,
     /// Frames this callback chain has rendered: the time base for [`Self::mout_offs`].
     abs_frames: u64,
@@ -1836,7 +1838,7 @@ impl Rt {
             skip_silent: true,
             midi: None,
             midi_out_tx: None,
-            mout_offs: vec![],
+            mout_offs: Vec::with_capacity(128),
             abs_frames: 0,
             clock_from: 0.0,
             clock_started: false,
@@ -2322,7 +2324,7 @@ impl Rt {
                             let v = (vel * 127.0).round().clamp(1.0, 127.0) as u8;
                             mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, chan, crate::midi::MidiOutEv::note_on(och, key, v));
                             self.mout_offs.push((
-                                self.abs_frames + (len * f32::from(self.sr)) as u64,
+                                self.abs_frames + (len * self.sr) as u64,
                                 chan,
                                 crate::midi::MidiOutEv::note_off(och, key),
                             ));
@@ -3569,7 +3571,7 @@ impl Rt {
                                             // the note-off parks until its frame comes (a long note must
                                             // not hold the FIFO against the clock events behind it)
                                             self.mout_offs.push((
-                                                self.abs_frames + delay as u64 + (dur * f32::from(sr)) as u64,
+                                                self.abs_frames + delay as u64 + (dur * sr) as u64,
                                                 ch.id,
                                                 crate::midi::MidiOutEv::note_off(och, nt.key),
                                             ));

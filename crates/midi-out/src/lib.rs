@@ -8,8 +8,8 @@
 //! carries the channel's notes, and a per-port *clock* switch carries the transport
 //! (`FA`/`FB`/`F8`/`F2`). A stop flush (`FC` + all-notes-off) reaches every open port.
 
-use std::sync::Arc;
 use parking_lot::Mutex;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// The `chan` of a message that reaches every open port (transport start/stop/position and
@@ -17,7 +17,7 @@ use std::time::Duration;
 pub const ALL_PORTS: u64 = u64::MAX;
 
 /// One detected output port.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct MidiDevice {
     pub id: String,
     pub name: String,
@@ -72,12 +72,7 @@ struct Inner {
 
 impl MidiOutManager {
     pub fn new(backend: Arc<dyn OutBackend>) -> Arc<Self> {
-        Arc::new(Self {
-            backend,
-            inner: Mutex::new(Inner { ports: vec![] }),
-            routes: Mutex::new(vec![]),
-            clock: Mutex::new(vec![]),
-        })
+        Arc::new(Self { backend, inner: Mutex::new(Inner { ports: vec![] }), routes: Mutex::new(vec![]), clock: Mutex::new(vec![]) })
     }
 
     /// The output ports the system offers right now.
@@ -158,7 +153,8 @@ impl MidiOutManager {
     }
 
     /// One reconcile pass: the wanted set (clock ports + routed names) against the open
-    /// ports, by exact name.
+    /// ports, by exact name. A name the system offers twice is ambiguous: nothing opens for
+    /// it, and an open port under that name closes (which endpoint would it even be?).
     pub fn reconcile(&self) {
         let want_clock = self.clock.lock().clone();
         let routes = self.routes.lock().clone();
@@ -168,7 +164,10 @@ impl MidiOutManager {
                 want.push((name, false));
             }
         }
+        let listed = self.backend.list();
         let mut inner = self.inner.lock();
+        want.retain(|(name, _)| listed.iter().filter(|d| &d.name == name).count() == 1);
+        inner.ports.retain(|live| want.iter().any(|(n, _)| n == &live.name));
         // a dead port reconnects only under its own exact name; before anything new leaves,
         // the gear is flushed (CC 123 + sustain off on all 16 channels — Nota's hygiene)
         for (name, clock) in want.iter_mut() {
@@ -177,7 +176,7 @@ impl MidiOutManager {
                 Some(live) => {
                     live.clock = *clock;
                     if live.dead {
-                        if let Some(dev) = self.backend.list().iter().find(|d| &d.name == name) {
+                        if let Some(dev) = listed.iter().find(|d| &d.name == name) {
                             if let Ok(mut port) = self.backend.connect(&dev.id) {
                                 for n in 0u8..16 {
                                     let _ = port.send(&[0xB0 | n, 123, 0]);
@@ -189,7 +188,7 @@ impl MidiOutManager {
                     }
                 }
                 None => {
-                    if let Some(dev) = self.backend.list().iter().find(|d| &d.name == name) {
+                    if let Some(dev) = listed.iter().find(|d| &d.name == name) {
                         if let Ok(port) = self.backend.connect(&dev.id) {
                             inner.ports.push(Live { name: name.clone(), port, clock: *clock, owned: Vec::new(), dead: false });
                         }
@@ -197,8 +196,6 @@ impl MidiOutManager {
                 }
             }
         }
-        // nothing wants these anymore
-        inner.ports.retain(|live| want.iter().any(|(n, _)| n == &live.name));
     }
 
     /// What the watcher holds open right now (tests, and the status line's say).
@@ -219,10 +216,7 @@ pub struct MidirOutBackend;
 impl OutBackend for MidirOutBackend {
     fn list(&self) -> Vec<MidiDevice> {
         let Ok(out) = midir::MidiOutput::new("wave-out-list") else { return vec![] };
-        out.ports()
-            .into_iter()
-            .map(|p| MidiDevice { id: p.id(), name: out.port_name(&p).unwrap_or_default() })
-            .collect()
+        out.ports().into_iter().map(|p| MidiDevice { id: p.id(), name: out.port_name(&p).unwrap_or_default() }).collect()
     }
 
     fn connect(&self, id: &str) -> Result<Box<dyn OutPort>, String> {

@@ -259,6 +259,7 @@ pub fn build_song(dir: &Path) -> Project {
         let name = synth_presets[(k * 7) % synth_presets.len()];
         p.channels.push(Channel {
             func: Default::default(),
+            midi_out: None,
             id,
             name: name.to_string(),
             color: color(k),
@@ -279,6 +280,7 @@ pub fn build_song(dir: &Path) -> Project {
         let sid = p.sources[k % 36].id;
         p.channels.push(Channel {
             func: Default::default(),
+            midi_out: None,
             id,
             name: format!("Hit {k}"),
             color: color(k + 3),
@@ -555,6 +557,7 @@ pub fn build(spec: &Spec, dir: &Path) -> Project {
         let sid = p.sources[di].id;
         p.channels.push(Channel {
             func: Default::default(),
+            midi_out: None,
             id,
             name: format!("Sampler {k}"),
             color: color(k + 3),
