@@ -172,6 +172,17 @@ fn playing_from_zero_sends_start_then_24ppq_clock_and_stop_flushes() {
             && l.iter().filter(|(_, _, b)| b[0] & 0xF0 == 0xB0 && b[1] == 123).count() >= 32
             && l.iter().filter(|(_, _, b)| b[0] & 0xF0 == 0xB0 && b[1] == 64).count() >= 32
     });
+    // the drain's due order can hold the last pulses behind the stop's FC (a fast render
+    // inverts cross-callback dues): wait for the stream to settle before reading counts
+    let mut last = events.lock().unwrap().len();
+    for _ in 0..50 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let now = events.lock().unwrap().len();
+        if now == last {
+            break;
+        }
+        last = now;
+    }
 
     let got = events.lock().unwrap().clone();
     // a fast test render compresses the transport into a few ms of wall, so the drain
@@ -553,21 +564,43 @@ fn the_count_in_downbeat_pulse_fires_with_the_start() {
     // never rounds): 4 beats at 137.5 are 83781.8 frames, so the split overshoots a fifth
     // of a frame past the downbeat — exactly the rounding the review flagged
     e.apply(&[Op::SetBpm { bpm: 137.5 }], false, None).unwrap();
-    e.set_transport(Some(false), Some(true), Some(false), Some(false)); // count-in on
+    // the count-in only arms when a take is (play(): rec_track.is_some() &&
+    // transport.count_in) — without recording, play(0.0) starts AT the downbeat exactly
+    // and the split never runs (greptile's catch on 801f1c12)
+    e.set_transport(Some(false), Some(true), Some(true), Some(false));
     let events = sink_events();
     wire_sink(&e, &events);
     let mut rt = e.create_rt(SR, BLOCK);
     e.play(0.0);
-    // render past the count-in (a bar at 137.5 BPM is ~1.75 s) and a beat beyond
+    // render past the count-in (83782 frames = ~328 blocks of 256) and a beat beyond
     let _ = peak_of(&mut rt, 450);
+    // the drain paces delivery by wall-clock due — wait for the start AND the first pulse
+    // before reading, so sender timing cannot flake the assertions
+    until(|| {
+        let got = events.lock().unwrap();
+        got.iter().any(|(_, _, b)| b[0] == 0xFA) && got.iter().any(|(_, _, b)| b[0] == 0xF8)
+    });
     let got = events.lock().unwrap().clone();
-    let fa = got.iter().position(|(_, _, b)| b[0] == 0xFA).expect("the transport start after the count-in");
-    let Some(f8_at) = got[fa + 1..].iter().position(|(_, _, b)| b[0] == 0xF8) else {
-        panic!("the downbeat pulse fires with the start");
-    };
-    let delta_samples = got[fa + 1 + f8_at].0.duration_since(got[fa].0).as_secs_f64() * f64::from(SR);
-    eprintln!("PROBE delta={delta_samples} fa_at={fa} f8_at={f8_at} total={}", got.len());
-    assert!(delta_samples < 300.0, "the downbeat pulse lands with the start (within a frame): {delta_samples}");
+    let fa = got.iter().position(|(_, _, b)| b[0] == 0xFA).expect("the start at the count-in downbeat");
+    let fa_due = got[fa].0;
+    // transport truth lives in the DUES, not the delivery order: the drain sorts by wall
+    // due, and a fast render compresses transport so a pulse pushed by a LATER callback
+    // can carry an earlier wall due than the start (measured ~44 samples of inversion,
+    // against 300 allowed here). A pulse from the count-in would be due ~84000 samples
+    // before the start; the start itself must own a pulse due at the same instant.
+    let slack = std::time::Duration::from_secs_f64(300.0 / f64::from(SR));
+    let early: Vec<[u8; 3]> = got
+        .iter()
+        .filter(|(_, _, b)| (*b)[0] == 0xF8 || (*b)[0] == 0xFB || (*b)[0] == 0xF2)
+        .filter(|(due, _, _)| *due < fa_due - slack)
+        .map(|(_, _, b)| *b)
+        .collect();
+    assert!(early.is_empty(), "no clock due before the downbeat: {early:?}");
+    // the downbeat pulse is due exactly WITH the start — the same callback, the same frame
+    // offset, so exact equality, never a wall-time window: a fast render compresses a
+    // missed pulse's 1/24-beat lag to ~100 samples, inside any window wide enough to
+    // forgive the drain's cross-callback due inversions
+    assert!(got.iter().any(|(due, _, b)| b[0] == 0xF8 && *due == fa_due), "the downbeat pulse is due exactly with the start");
     e.stop().unwrap();
     let _ = peak_of(&mut rt, 4);
 }

@@ -3172,8 +3172,11 @@ impl Rt {
                     // downbeat) RESUMES from the current playback interval: song position
                     // + continue here — the gear re-syncs to where the song is now, and
                     // the skipped pulses are never retro-scheduled (miskibin's check on
-                    // #481). An on-time start at the downbeat is a plain FA.
-                    let pos = b0.max(self.clock_from);
+                    // #481). An on-time start at the downbeat is a plain FA — including a
+                    // count-in start a fraction of a frame past it (the split rounds to
+                    // whole frames; the same rounding the pulse walk below forgives).
+                    let late = b0 - self.clock_from;
+                    let pos = if late < bps { self.clock_from } else { b0.max(self.clock_from) };
                     let at0 = {
                         let tempo = &self.timeline.tempo;
                         if b0 > pos {
