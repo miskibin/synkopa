@@ -3080,7 +3080,17 @@ impl Rt {
                     seg = seg.min(to_point);
                 }
                 let b0 = self.beat;
-                let b1 = tempo.beat_at(tempo.seconds_at(b0) + seg as f64 / sr as f64);
+                let mut b1 = tempo.beat_at(tempo.seconds_at(b0) + seg as f64 / sr as f64);
+                // the downbeat ends the wait: while the clock has not started (a count-in
+                // runs), the pass splits at it, so the transport start and the first pulses
+                // land exactly on it instead of a block late
+                if !self.clock_started && self.beat < self.clock_from {
+                    let to_down = (tempo.seconds_between(self.beat, self.clock_from) * f64::from(sr)).ceil().max(1.0) as usize;
+                    if to_down < seg {
+                        seg = to_down;
+                        b1 = tempo.beat_at(tempo.seconds_at(b0) + seg as f64 / sr as f64);
+                    }
+                }
 
                 // `seg` is rounded up to whole samples, so `b1` can pass the loop end by up to a
                 // sample; events in `[le, b1)` belong to the beat after the wrap (or after the
@@ -3096,31 +3106,45 @@ impl Rt {
                 // nothing leaves during a muted pre-roll: the transport is not audibly
                 // running yet, and gear would hear its start before Synkopa's
                 if !was_started && b0 >= self.clock_from && self.preroll == 0 {
+                    // the start speaks from the downbeat's own frame (b0 == clock_from
+                    // here: the pass split at it above; a preroll that jumped past the
+                    // downbeat sends it at once, at the block's start)
+                    let at0 = {
+                        let tempo = &self.timeline.tempo;
+                        if b0 > self.clock_from {
+                            p as u32
+                        } else {
+                            p as u32 + (tempo.seconds_between(b0, self.clock_from) * f64::from(sr)) as u32
+                        }
+                    };
                     if self.clock_from > 1e-9 {
                         let spp = ((self.clock_from * 4.0).round() as i64).rem_euclid(16384) as u16;
                         mout(
                             &mut self.midi_out_tx,
                             self.block_t0,
                             sr,
-                            p as u32,
+                            at0,
                             crate::midi::MIDI_OUT_ALL,
                             crate::midi::MidiOutEv::song_position(spp),
                         );
-                        mout(&mut self.midi_out_tx, self.block_t0, sr, p as u32, crate::midi::MIDI_OUT_ALL, [0xFB, 0, 0]);
+                        mout(&mut self.midi_out_tx, self.block_t0, sr, at0, crate::midi::MIDI_OUT_ALL, [0xFB, 0, 0]);
                     } else {
-                        mout(&mut self.midi_out_tx, self.block_t0, sr, p as u32, crate::midi::MIDI_OUT_ALL, [0xFA, 0, 0]);
+                        mout(&mut self.midi_out_tx, self.block_t0, sr, at0, crate::midi::MIDI_OUT_ALL, [0xFA, 0, 0]);
                     }
                     self.clock_started = true;
                 }
                 if self.clock_started && self.preroll == 0 {
-                    let pf = if was_started { b0 } else { self.clock_from };
+                    // pulses are measured from the segment's own start: with the downbeat
+                    // split, the first pass's pf sits inside it and a from-pf offset put
+                    // every first-pass pulse late by the count-in remainder
+                    let (pf, base) = if was_started { (b0, b0) } else { (self.clock_from, self.clock_from) };
                     let tempo = &self.timeline.tempo; // fresh borrow: the one above ended at `schedule`
                                                       // the pulse AT the lower bound fires here (the segment before it ended
                                                       // at `pf` and excluded it): a pulse on a callback or loop boundary is
                                                       // sent exactly once
                     let mut k = (pf * crate::midi::CLOCK_PPQ).ceil();
                     while k / crate::midi::CLOCK_PPQ < b1.min(le) {
-                        let at = (tempo.seconds_between(pf, k / crate::midi::CLOCK_PPQ) * f64::from(sr)) as u32 + p as u32;
+                        let at = (tempo.seconds_between(base, k / crate::midi::CLOCK_PPQ) * f64::from(sr)) as u32 + p as u32;
                         mout(&mut self.midi_out_tx, self.block_t0, sr, at, crate::midi::MIDI_OUT_ALL, [0xF8, 0, 0]);
                         k += 1.0;
                     }
