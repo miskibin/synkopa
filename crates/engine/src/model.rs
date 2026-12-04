@@ -1260,6 +1260,21 @@ pub struct Channel {
     /// Key range, mono / glide, arpeggiator, echo and swing (FL's Miscellaneous settings).
     #[serde(default)]
     pub func: ChanFunc,
+    /// Plays the channel out over a MIDI device instead of its instrument: the channel
+    /// renders silence locally and its notes leave as MIDI (see [`MidiOut`]). `None` = the
+    /// built-in instrument, as every channel behaved before this existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub midi_out: Option<MidiOut>,
+}
+
+/// Where a channel's notes go when they leave as MIDI (issue #477): the output port by its
+/// exact name (the app resolves the live device; a similarly named one never inherits the
+/// route) and the MIDI channel number 0..15 the notes speak on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MidiOut {
+    pub device: String,
+    pub chan: u8,
 }
 
 fn vol_unity() -> f32 {
@@ -1285,6 +1300,7 @@ impl Channel {
             root: SAMPLE_ROOT,
             group: None,
             func: ChanFunc::default(),
+            midi_out: None,
         }
     }
     /// A sampler channel playing `source` with the default settings.

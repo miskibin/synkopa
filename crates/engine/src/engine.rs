@@ -630,6 +630,12 @@ pub struct Engine {
     program_gain: AtomicU32,
     midi_fast: MidiFast,
     midi_take: Mutex<MidiTake>,
+    /// MIDI out (issue #477): the consumer side of the audio thread's out ring, replaced
+    /// per stream; the drain thread below owns it.
+    midi_out_rx: Mutex<Option<rtrb::Consumer<crate::midi::MidiOutEv>>>,
+    /// Where drained MIDI out messages go (the app's device manager). Absent: the thread
+    /// just drains, without pacing.
+    midi_out_sink: Mutex<Option<Box<dyn FnMut(&crate::midi::MidiOutEv) + Send>>>,
     /// Serializes transport changes while the callback drains a stopped take.
     transport_control: Mutex<()>,
     /// Threads an offline render may use for the insert chains.
@@ -732,6 +738,8 @@ impl Engine {
                 tx: Mutex::new(None),
             },
             midi_take: Mutex::new(MidiTake::default()),
+            midi_out_rx: Mutex::new(None),
+            midi_out_sink: Mutex::new(None),
             transport_control: Mutex::new(()),
             render_workers: std::sync::atomic::AtomicUsize::new(
                 std::thread::available_parallelism().map(|n| n.get().saturating_sub(2).clamp(1, 8)).unwrap_or(1),
@@ -759,7 +767,47 @@ impl Engine {
                 }
             })
             .expect("spawn housekeeping thread");
+        let weak_out = Arc::downgrade(&e);
+        thread::Builder::new()
+            .name("wave-midi-out".into())
+            .spawn(move || {
+                // The one place MIDI out bytes leave the engine (issue #477, Nota's shape):
+                // the audio thread only pushes into the ring; this thread paces each event
+                // to its `due` (sample-exact against the callback's wall clock) and hands
+                // it to the app's device manager. Events arrive in due order, so waiting
+                // on the head paces the whole stream. With no sink it just drains.
+                loop {
+                    let ev = {
+                        let Some(e) = weak_out.upgrade() else { return };
+                        let ev = e.midi_out_rx.lock().as_mut().and_then(|rx| rx.pop().ok());
+                        drop(e);
+                        ev
+                    };
+                    let Some(ev) = ev else {
+                        thread::sleep(Duration::from_millis(2));
+                        continue;
+                    };
+                    let Some(e) = weak_out.upgrade() else { return };
+                    let mut sink = e.midi_out_sink.lock();
+                    if let Some(sink) = sink.as_mut() {
+                        let now = std::time::Instant::now();
+                        if ev.due > now {
+                            thread::sleep(ev.due - now);
+                        }
+                        sink(&ev);
+                    }
+                    drop(sink);
+                    drop(e);
+                }
+            })
+            .expect("spawn midi-out thread");
         e
+    }
+
+    /// Registers where MIDI out messages go (the app's device manager; see
+    /// [`crate::midi::MidiOutEv`]). Replaces any previous sink.
+    pub fn set_midi_out_sink(&self, sink: Box<dyn FnMut(&crate::midi::MidiOutEv) + Send>) {
+        *self.midi_out_sink.lock() = Some(sink);
     }
 
     /// Turns silence skipping of effect chains on/off for Rts created from now on and for
@@ -784,6 +832,9 @@ impl Engine {
         let max_block = max_block.clamp(16, 8192);
         let (cmd_tx, cmd_rx) = rtrb::RingBuffer::<Cmd>::new(4096);
         let (midi_tx, midi_rx) = rtrb::RingBuffer::<Cmd>::new(1024);
+        // MIDI out: 24-PPQ clock (≤ 96/s at the BPM cap) plus notes, so a quarter of this
+        // is generous headroom for one callback period
+        let (mout_tx, mout_rx) = rtrb::RingBuffer::<crate::midi::MidiOutEv>::new(1024);
         let (gb_tx, gb_rx) = rtrb::RingBuffer::<Garbage>::new(4096);
         let (rec_tx, rec_rx) = rtrb::RingBuffer::<f32>::new(sample_rate as usize * 2 * 20);
         let mut inputs = vec![];
@@ -827,8 +878,10 @@ impl Engine {
         // synth instances and insert chains spread over several cores while playing too
         rt.set_workers(self.render_workers.load(Relaxed));
         rt.set_midi_ring(midi_rx);
+        rt.set_midi_out_ring(mout_tx);
         rt.set_mask_taps(mask_tx);
         *self.midi_fast.tx.lock() = Some(midi_tx);
+        *self.midi_out_rx.lock() = Some(mout_rx);
         *self.mask.lock() = Some(MaskWires { taps: mask_rx, detector: crate::masking::Detector::new(sample_rate), rev: u64::MAX });
         self.collisions.lock().clear();
         let mut c = self.core.lock();

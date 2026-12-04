@@ -625,6 +625,14 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 return Err(OpError::Invalid("channel group: 1..40 characters (absent = unsorted)".into()));
             }
             c.func.check().map_err(OpError::Invalid)?;
+            if let Some(o) = &c.midi_out {
+                if o.device.trim().is_empty() || o.device.chars().count() > 60 {
+                    return Err(OpError::Invalid("channel midi out: the device name is 1..60 characters".into()));
+                }
+                if o.chan > 15 {
+                    return Err(OpError::Invalid("channel midi out: the MIDI channel number is 0..15".into()));
+                }
+            }
             if let ChannelSrc::Sample { source, sampler, slices } = &c.src {
                 if !p.sources.iter().any(|s| s.id == *source) {
                     return Err(OpError::Missing { what: "source", id: *source });

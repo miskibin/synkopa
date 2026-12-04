@@ -33,6 +33,7 @@ fn a440_wav(dir: &std::path::Path) -> std::path::PathBuf {
 fn channel(id: Id, name: &str, pan: f32, src: ChannelSrc) -> Channel {
     Channel {
         func: Default::default(),
+        midi_out: None,
         id,
         name: name.into(),
         color: "#47b8a8".into(),

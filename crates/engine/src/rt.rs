@@ -1359,6 +1359,10 @@ pub struct ChanRt {
     /// Insert of the track that plays a pattern with this channel's notes (where the song
     /// hears it), if any.
     pub heard: Option<usize>,
+    /// The channel plays OUT over MIDI instead of its instrument ([`crate::model::MidiOut`]):
+    /// the MIDI channel number 0..15 its notes speak on. The app routes the bytes to the
+    /// device by the channel's id; `None` = the built-in instrument as always.
+    pub midi_out: Option<u8>,
     /// Where auditions go when nothing else decides: `insert`, else the insert of a track
     /// that plays a pattern with this channel's notes, else the master.
     pub home: usize,
@@ -1647,6 +1651,22 @@ pub struct Rt {
     skip_silent: bool,
     /// Live MIDI events (see `Engine::midi_event`).
     midi: Option<rtrb::Consumer<Cmd>>,
+    /// MIDI out (issue #477): timestamped bytes leaving to the device thread. `None` (offline
+    /// renders, and streams before wiring) emits nothing.
+    midi_out_tx: Option<rtrb::Producer<crate::midi::MidiOutEv>>,
+    /// Note-offs parked until their time comes (absolute frames): pushed into the ring only
+    /// when due, so a long note never blocks the clock events behind it in the FIFO.
+    mout_offs: Vec<(u64, u64, [u8; 3])>,
+    /// Frames this callback chain has rendered: the time base for [`Self::mout_offs`].
+    abs_frames: u64,
+    /// The beat playback was asked for: MIDI clock start/continue fires when the walk
+    /// reaches it (a count-in runs first, silent to the slave).
+    clock_from: f64,
+    /// Whether the transport start (FA, or SPP + continue) has gone out for this run.
+    clock_started: bool,
+    /// The callback's wall-clock start: MIDI out `due` stamps come from it, so the device
+    /// thread can pace each message to its sample position.
+    block_t0: std::time::Instant,
     /// Worker threads for the synth instances and insert chains (`None` = this thread only).
     pool: Option<crate::pool::RtPool>,
     /// Instant start (live streams, see [`Rt::set_instant_start`]): the share of a callback
@@ -1815,6 +1835,12 @@ impl Rt {
             pat_range: None,
             skip_silent: true,
             midi: None,
+            midi_out_tx: None,
+            mout_offs: vec![],
+            abs_frames: 0,
+            clock_from: 0.0,
+            clock_started: false,
+            block_t0: std::time::Instant::now(),
             pool: None,
             instant: None,
             preroll: 0,
@@ -2010,6 +2036,12 @@ impl Rt {
 
     pub fn set_midi_ring(&mut self, ring: rtrb::Consumer<Cmd>) {
         self.midi = Some(ring);
+    }
+
+    /// Wires the MIDI out ring (`Engine::create_rt`; offline renders never call this, so
+    /// they emit nothing).
+    pub fn set_midi_out_ring(&mut self, tx: rtrb::Producer<crate::midi::MidiOutEv>) {
+        self.midi_out_tx = Some(tx);
     }
 
     /// Inserts whose chain is parked right now (silent past its tails).
@@ -2225,6 +2257,10 @@ impl Rt {
                     self.count_end = if count_in > 0.0 { from } else { f64::NEG_INFINITY };
                     self.run_start = self.beat;
                     self.wrapped = None;
+                    // the slave hears the transport start at the downbeat (see the clock in
+                    // the block walk), not while a count-in is still running
+                    self.clock_from = from;
+                    self.clock_started = false;
                     self.rec = rec;
                     self.rec_loop = rec && rec_loop;
                     self.rec_start = from;
@@ -2280,6 +2316,18 @@ impl Rt {
                     let tl = &*self.timeline;
                     if let Some(i) = tl.chans.iter().position(|c| c.id == chan) {
                         let ch = &tl.chans[i];
+                        // the channel plays OUT: a short blip over MIDI (held sounds audition
+                        // as a 0.35 s note, like the local one)
+                        if let Some(och) = ch.midi_out {
+                            let v = (vel * 127.0).round().clamp(1.0, 127.0) as u8;
+                            mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, chan, crate::midi::MidiOutEv::note_on(och, key, v));
+                            self.mout_offs.push((
+                                self.abs_frames + (len * f32::from(self.sr)) as u64,
+                                chan,
+                                crate::midi::MidiOutEv::note_off(och, key),
+                            ));
+                            return;
+                        }
                         let home = pattern.and_then(|id| tl.pats.iter().find(|p| p.id == id)).and_then(|p| p.home);
                         // over a pattern loop it sounds like the loop: no playlist track's insert
                         let ins = if self.pat_play.is_some() { ch.insert.unwrap_or(0) } else { ch.insert.or(home).unwrap_or(ch.home) };
@@ -2318,6 +2366,12 @@ impl Rt {
                     if on {
                         if let Some(i) = tl.chans.iter().position(|c| c.id == chan) {
                             let ch = &tl.chans[i];
+                            // the channel plays OUT: the key leaves as MIDI instead of a voice
+                            if let Some(och) = ch.midi_out {
+                                let v = (vel * 127.0).round().clamp(1.0, 127.0) as u8;
+                                mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, chan, crate::midi::MidiOutEv::note_on(och, key, v));
+                                return;
+                            }
                             // never through an unrelated armed track: a vocal chain (compressor, pitch
                             // correction) mangles chords that sound right in the piano roll
                             let ins = if self.pat_play.is_some() {
@@ -2352,18 +2406,27 @@ impl Rt {
                                 self.voices.note_on(ch, i, Dest::Insert(ins), key, vel);
                             }
                         }
-                    } else if self.live.owns(chan) {
-                        let mut o = crate::chanfunc::Out {
-                            voices: &mut self.voices,
-                            synths: &mut self.synths,
-                            plugs: &mut self.plugs,
-                            sr: self.sr,
-                        };
-                        self.live.key_up(&mut o, &tl.chans, chan, key);
                     } else {
-                        self.voices.note_off(&tl.chans, chan, key);
-                        self.synths.key_up(chan, key);
-                        self.plugs.key_up(chan, key);
+                        // a routed channel's key-up leaves as MIDI (no local voice to release)
+                        if let Some(ch) = tl.chans.iter().find(|c| c.id == chan) {
+                            if let Some(och) = ch.midi_out {
+                                mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, chan, crate::midi::MidiOutEv::note_off(och, key));
+                                return;
+                            }
+                        }
+                        if self.live.owns(chan) {
+                            let mut o = crate::chanfunc::Out {
+                                voices: &mut self.voices,
+                                synths: &mut self.synths,
+                                plugs: &mut self.plugs,
+                                sr: self.sr,
+                            };
+                            self.live.key_up(&mut o, &tl.chans, chan, key);
+                        } else {
+                            self.voices.note_off(&tl.chans, chan, key);
+                            self.synths.key_up(chan, key);
+                            self.plugs.key_up(chan, key);
+                        }
                     }
                 }
                 Cmd::MidiSustain(down) => {
@@ -2460,6 +2523,8 @@ impl Rt {
                         self.stop_preset_preview();
                         self.pat_beat = if from.is_finite() { from.max(0.0) } else { 0.0 };
                         self.shared.pat_beat.store(self.pat_beat.to_bits(), Relaxed);
+                        // the pattern loop starts its own clock (a jump inside re-sends it)
+                        self.clock_started = false;
                         self.jump();
                     }
                     // last, and Release: a reader that sees this generation also sees the
@@ -2595,6 +2660,28 @@ impl Rt {
                     // the playlist track its clip is on
                     let ins = ch.insert.unwrap_or(0);
                     let delay = skip + ((nb - b0) / bps) as u32;
+                    // the channel plays OUT: note-on now, note-off at the end of its notated
+                    // length, no local voice
+                    if let Some(och) = ch.midi_out {
+                        if self.preroll == 0 {
+                            let vel = (nt.vel * 127.0).round().clamp(1.0, 127.0) as u8;
+                            mout(
+                                &mut self.midi_out_tx,
+                                self.block_t0,
+                                self.sr,
+                                delay,
+                                ch.id,
+                                crate::midi::MidiOutEv::note_on(och, nt.key, vel),
+                            );
+                            // parked like the song's (a long pattern note must not hold the FIFO)
+                            self.mout_offs.push((
+                                self.abs_frames + delay as u64 + ((nt.len * spb) * f64::from(self.sr)) as u64,
+                                ch.id,
+                                crate::midi::MidiOutEv::note_off(och, nt.key),
+                            ));
+                        }
+                        continue;
+                    }
                     if slides {
                         let len = if nt.glide > 0.0 { nt.glide * self.sr } else { (nt.len * spb) as f32 * self.sr };
                         slide(&mut self.voices, &mut self.synths, ch, delay, nt.key, len);
@@ -2618,6 +2705,18 @@ impl Rt {
                     );
                 }
             }
+        }
+        // MIDI clock in PAT mode too: the transport start (a pattern loop always begins at
+        // its start), then pulses on the looped pattern phase
+        if !self.clock_started {
+            mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, crate::midi::MIDI_OUT_ALL, [0xFA, 0, 0]);
+            self.clock_started = true;
+        }
+        let mut k = (b0 * crate::midi::CLOCK_PPQ).floor() + 1.0;
+        while k / crate::midi::CLOCK_PPQ < b1 {
+            let at = skip + (((k / crate::midi::CLOCK_PPQ) - b0) / bps) as u32;
+            mout(&mut self.midi_out_tx, self.block_t0, self.sr, at, crate::midi::MIDI_OUT_ALL, [0xF8, 0, 0]);
+            k += 1.0;
         }
         // the metronome counts the pattern's beats (accent on each of its bars — `pat.bar`,
         // which may land off the beat: 7/8's second bar starts at local beat 3.5), as in the song
@@ -2653,6 +2752,10 @@ impl Rt {
     }
 
     fn stop(&mut self, at_end: bool) {
+        let was = self.playing || self.pat_play.is_some();
+        if was {
+            self.mout_stop_flush();
+        }
         if matches!(self.loop_preview, Some((_, Some(_)))) {
             self.replace_preview(None);
         }
@@ -2663,6 +2766,17 @@ impl Rt {
         self.shared.recording.store(false, Relaxed);
         if at_end {
             self.shared.stopped_at_end.store(true, Relaxed);
+        }
+        // the slave learns the transport stopped (FC) and nothing it holds keeps sounding
+        // (all-notes-off on all 16 channels; FL sends one on stop too)
+        if was {
+            mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, crate::midi::MIDI_OUT_ALL, [0xFC, 0, 0]);
+            for n in 0u8..16 {
+                mout(&mut self.midi_out_tx, self.block_t0, self.sr, 0, crate::midi::MIDI_OUT_ALL, crate::midi::MidiOutEv::all_notes_off(n));
+            }
+            // the parked note-offs die with the transport: the flush above released the gear
+            self.mout_offs.clear();
+            self.clock_started = false;
         }
         // tails of instruments keep ringing; effect tails too (a second Stop: `silence`)
     }
@@ -2752,10 +2866,27 @@ impl Rt {
     /// Renders `out_l.len()` frames. `input` is the device input for the same period, if any.
     pub fn process(&mut self, out_l: &mut [f32], out_r: &mut [f32], input: Option<(&[f32], &[f32])>) {
         let t0 = Instant::now();
+        self.block_t0 = t0;
         // device callback and offline render alike: decaying filters must not crawl through denormals
         let _no_denormals = crate::processor::NoDenormals::new();
         self.drain();
         let n = out_l.len();
+        // MIDI out note-offs whose time has come (see `mout_offs`): due ones join the ring
+        // with their exact frame offset, later ones stay parked
+        if !self.mout_offs.is_empty() && self.midi_out_tx.is_some() {
+            let end = self.abs_frames + n as u64;
+            let mut i = 0;
+            while i < self.mout_offs.len() {
+                if self.mout_offs[i].0 < end {
+                    let (due, ch, bytes) = self.mout_offs.remove(i);
+                    let at = (due - self.abs_frames).min(n as u64) as u32;
+                    mout(&mut self.midi_out_tx, self.block_t0, self.sr, at, ch, bytes);
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        self.abs_frames += n as u64;
         let period = n as f32 / self.sr;
         let pre = self.pre_roll(t0, n, period as f64);
         let mut pos = 0;
@@ -2925,6 +3056,41 @@ impl Rt {
                 // song end), not to this pass: a kick on the next bar's downbeat would sound
                 // here as well as at the loop start
                 self.schedule(b0, b1.min(le), p, seg, bps, spb);
+                // MIDI clock (issue #477): the transport start once the downbeat is reached (a
+                // count-in runs first, silent to the slave), then `F8` at every 24th of a beat
+                // through the map — the slave hears the same tempo curve the audio does. The
+                // pulses follow the loop phase after a wrap, so the downbeat clamp is for the
+                // start gate only.
+                let was_started = self.clock_started;
+                // nothing leaves during a muted pre-roll: the transport is not audibly
+                // running yet, and gear would hear its start before Synkopa's
+                if !was_started && b0 >= self.clock_from && self.preroll == 0 {
+                    if self.clock_from > 1e-9 {
+                        let spp = ((self.clock_from * 4.0).round() as i64).rem_euclid(16384) as u16;
+                        mout(
+                            &mut self.midi_out_tx,
+                            self.block_t0,
+                            sr,
+                            p as u32,
+                            crate::midi::MIDI_OUT_ALL,
+                            crate::midi::MidiOutEv::song_position(spp),
+                        );
+                        mout(&mut self.midi_out_tx, self.block_t0, sr, p as u32, crate::midi::MIDI_OUT_ALL, [0xFB, 0, 0]);
+                    } else {
+                        mout(&mut self.midi_out_tx, self.block_t0, sr, p as u32, crate::midi::MIDI_OUT_ALL, [0xFA, 0, 0]);
+                    }
+                    self.clock_started = true;
+                }
+                if self.clock_started && self.preroll == 0 {
+                    let pf = if was_started { b0 } else { self.clock_from };
+                    let tempo = &self.timeline.tempo; // fresh borrow: the one above ended at `schedule`
+                    let mut k = (pf * crate::midi::CLOCK_PPQ).floor() + 1.0;
+                    while k / crate::midi::CLOCK_PPQ < b1.min(le) {
+                        let at = (tempo.seconds_between(pf, k / crate::midi::CLOCK_PPQ) * f64::from(sr)) as u32 + p as u32;
+                        mout(&mut self.midi_out_tx, self.block_t0, sr, at, crate::midi::MIDI_OUT_ALL, [0xF8, 0, 0]);
+                        k += 1.0;
+                    }
+                }
                 // record input
                 if self.rec && b1 > self.rec_start && input.is_some() {
                     let first = if b0 >= self.rec_start { 0 } else { (((self.rec_start - b0) / bps).ceil() as usize).min(seg) };
@@ -3383,6 +3549,33 @@ impl Rt {
                                         continue;
                                     }
                                     let end = nt.end(tempo.seconds_between(nb, nb + nlen) as f32);
+                                    // the channel plays OUT: note-on now, note-off at the end
+                                    // of its notated length, no local voice — a slide's glide
+                                    // is not part of v1
+                                    if let Some(och) = ch.midi_out {
+                                        // muted pre-roll says nothing to the gear (its beats are
+                                        // still skipped, like the audio)
+                                        if self.preroll == 0 {
+                                            let vel = (nt.vel * 127.0).round().clamp(1.0, 127.0) as u8;
+                                            let dur = tempo.seconds_between(nb, nb + nlen) as f32;
+                                            mout(
+                                                &mut self.midi_out_tx,
+                                                self.block_t0,
+                                                self.sr,
+                                                delay,
+                                                ch.id,
+                                                crate::midi::MidiOutEv::note_on(och, nt.key, vel),
+                                            );
+                                            // the note-off parks until its frame comes (a long note must
+                                            // not hold the FIFO against the clock events behind it)
+                                            self.mout_offs.push((
+                                                self.abs_frames + delay as u64 + (dur * f32::from(sr)) as u64,
+                                                ch.id,
+                                                crate::midi::MidiOutEv::note_off(och, nt.key),
+                                            ));
+                                        }
+                                        continue;
+                                    }
                                     let (dest, gain) = match ch.insert {
                                         None => (Dest::Track(c.track), 1.0),
                                         // routed past the track: the track still mutes and scales it
@@ -3753,6 +3946,16 @@ fn process_insert(
         }
         ins.pdc_on = aligned;
     }
+}
+
+/// Queues one MIDI out message due `at` frames into the callback (a free fn: the scheduler
+/// calls it while `self.timeline` is borrowed, so only the fields it needs are taken). A
+/// full ring drops the message — never blocks the callback; with no ring wired there is
+/// nothing to do.
+fn mout(tx: &mut Option<rtrb::Producer<crate::midi::MidiOutEv>>, t0: std::time::Instant, sr: f32, at: u32, chan: u64, bytes: [u8; 3]) {
+    let Some(tx) = tx.as_mut() else { return };
+    let due = t0 + std::time::Duration::from_secs_f64(f64::from(at) / f64::from(sr));
+    let _ = tx.push(crate::midi::MidiOutEv { due, chan, bytes, len: 3 });
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

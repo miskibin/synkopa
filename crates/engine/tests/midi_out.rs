@@ -1,0 +1,283 @@
+//! MIDI out (issue #477): routed channels leave as note bytes instead of voices, the
+//! transport speaks clock (FA / F2+FB / F8 at 24 PPQ / FC with the stop flush), and the
+//! audio output stays silent for a channel that plays OUT. The sink here is the seam the
+//! app's device manager fills.
+
+use std::sync::{Arc, Mutex};
+use tempfile::tempdir;
+use wave_engine::*;
+
+const SR: f32 = 48000.0;
+const BLOCK: usize = 256;
+
+/// Everything the sink received, in send order.
+type Events = Arc<Mutex<Vec<(std::time::Instant, u64, [u8; 3])>>>;
+
+fn sink_events() -> Events {
+    Arc::new(Mutex::new(vec![]))
+}
+
+fn wire_sink(e: &Engine, events: &Events) {
+    let ev = events.clone();
+    e.set_midi_out_sink(Box::new(move |out| {
+        if std::env::var("MOUT_DEBUG").is_ok() {
+            eprintln!("mout chan={:x} bytes={:x?} due_age={:?}", out.chan, out.bytes, out.due.elapsed());
+        }
+        ev.lock().unwrap().push((out.due, out.chan, out.bytes));
+    }));
+}
+
+/// Waits until `want` holds (the sink runs on its own thread) or panics after 2 s.
+fn until(want: impl Fn() -> bool) {
+    for _ in 0..200 {
+        if want() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the sink never saw it");
+}
+
+/// A 1 s 440 Hz tone (peak 0.5) as `a440.wav` in `dir`.
+fn a440_wav(dir: &std::path::Path) -> std::path::PathBuf {
+    let wav = dir.join("a440.wav");
+    let spec = hound::WavSpec { channels: 1, sample_rate: SR as u32, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let mut w = hound::WavWriter::create(&wav, spec).unwrap();
+    for i in 0..SR as u32 {
+        w.write_sample((i as f64 / SR as f64 * 440.0 * std::f64::consts::TAU).sin() as f32 * 0.5).unwrap();
+    }
+    w.finalize().unwrap();
+    wav
+}
+
+/// A routed song with the tone (its channel is `id`, returned): a 16-beat note, pattern 50,
+/// its clip on track 0, master limiter removed. `out`: the channel plays OUT over MIDI on
+/// this channel number instead of sounding.
+fn routed_tone(e: &Engine, wav: &std::path::Path, out: Option<u8>) -> Id {
+    let (srcs, ..) = e.import_audio(&[wav.to_path_buf()], None).unwrap();
+    let p = e.project();
+    let id = p.next_id;
+    let ch = Channel {
+        func: Default::default(),
+        id,
+        name: "A440".into(),
+        color: "#47b8a8".into(),
+        src: ChannelSrc::Sample { source: srcs[0], sampler: SamplerState::default(), slices: vec![] },
+        vol: VOL_UNITY,
+        pan: 0.0,
+        mute: false,
+        solo: false,
+        insert: None,
+        root: SAMPLE_ROOT,
+        group: None,
+        midi_out: out.map(|n| MidiOut { device: "Test Out".into(), chan: n }),
+    };
+    let pat = Pattern {
+        id: 50,
+        name: "tone".into(),
+        color: "#fff".into(),
+        len: 16.0,
+        min_len: 16.0,
+        bar: 4.0,
+        notes: vec![Note::new(id, 0.0, 16.0, None)],
+        swing: 0.0,
+        channel_loops: std::collections::BTreeMap::new(),
+    };
+    let lim: Vec<Op> = p.inserts[0].fx.iter().map(|f| Op::RemoveFx { fx_id: f.id }).collect();
+    let clip = Clip {
+        id: 60,
+        track: 0,
+        start: 0.0,
+        len: 16.0,
+        offset: 0.0,
+        kind: ClipKind::Pat,
+        source: 50,
+        muted: false,
+        gain: 0.0,
+        fade_in: 0.0,
+        fade_out: 0.0,
+        pan: 0.0,
+        norm: false,
+        rev: false,
+        tune: None,
+        stretch: 1.0,
+        resample: false,
+        follow_tempo: false,
+        pitch: 0.0,
+        insert: None,
+        warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
+        root: 60,
+    };
+    e.apply(
+        &[
+            lim.as_slice(),
+            &[Op::PutChannel { channel: ch, index: None }, Op::PutPattern { pattern: pat }, Op::PutClips { clips: vec![clip] }],
+        ]
+        .concat(),
+        false,
+        None,
+    )
+    .unwrap();
+    id
+}
+
+/// The loudest sample of the next `blocks` output blocks.
+fn peak_of(rt: &mut Rt, blocks: usize) -> f32 {
+    let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+    let mut peak = 0f32;
+    for _ in 0..blocks {
+        rt.process(&mut l, &mut r, None);
+        peak = peak.max(l.iter().fold(0f32, |a, &v| a.max(v.abs())));
+    }
+    peak
+}
+
+#[test]
+fn playing_from_zero_sends_start_then_24ppq_clock_and_stop_flushes() {
+    let dir = tempdir().unwrap();
+    let wav = a440_wav(dir.path());
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let _id = routed_tone(&e, &wav, None);
+    let events = sink_events();
+    wire_sink(&e, &events);
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.play(0.0);
+    let _ = peak_of(&mut rt, 60); // 0.32 s at routed()'s 128 BPM ≈ 16 pulses (51.2/s)
+    e.stop().unwrap();
+    let _ = peak_of(&mut rt, 4); // the callback drains Cmd::Stop, which speaks FC
+    until(|| events.lock().unwrap().iter().any(|(_, _, b)| b[0] == 0xFC));
+
+    let got = events.lock().unwrap().clone();
+    let (before, after) = got.split_at(got.iter().position(|(_, _, b)| b[0] == 0xFC).unwrap());
+    // start: FA first, then F8 pulses (no SPP from beat 0)
+    assert_eq!(before[0].2, [0xFA, 0, 0]);
+    assert!(!before.iter().any(|(_, _, b)| b[0] == 0xF2), "no song position from beat 0");
+    let ticks = before[1..].iter().filter(|(_, _, b)| b[0] == 0xF8).count();
+    assert!((13..=19).contains(&ticks), "0.32 s at 128 BPM is ~16 pulses: {ticks}");
+    // (the pulse CADENCE itself is the drain thread's pacing contract; a test render runs
+    // faster than the wall clock, so absolute due deltas mean nothing here)
+    // stop: FC, then all-notes-off on all 16 channels
+    assert_eq!(after[0].2, [0xFC, 0, 0]);
+    for n in 0..16u8 {
+        assert!(after[1..].iter().any(|(_, _, b)| *b == midi::MidiOutEv::all_notes_off(n)), "CC 123 on channel {n}");
+    }
+}
+
+#[test]
+fn starting_away_from_zero_announces_the_position() {
+    let dir = tempdir().unwrap();
+    let wav = a440_wav(dir.path());
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let _id = routed_tone(&e, &wav, None);
+    let events = sink_events();
+    wire_sink(&e, &events);
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.play(4.0); // 4 beats in = 16 sixteenths
+    let _ = peak_of(&mut rt, 20);
+    e.stop().unwrap();
+    until(|| events.lock().unwrap().iter().any(|(_, _, b)| b[0] == 0xF2));
+    let got = events.lock().unwrap().clone();
+    assert_eq!(got[0].2, midi::MidiOutEv::song_position(16), "SPP at 16 sixteenths");
+    assert_eq!(got[1].2, [0xFB, 0, 0], "continue after the position");
+    assert!(!got.iter().any(|(_, _, b)| b[0] == 0xFA), "no plain start away from zero");
+}
+
+#[test]
+fn a_routed_channel_emits_notes_and_renders_silence() {
+    let dir = tempdir().unwrap();
+    let wav = a440_wav(dir.path());
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let id = routed_tone(&e, &wav, Some(2)); // MIDI channel 3
+    let events = sink_events();
+    wire_sink(&e, &events);
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.play(0.0);
+    // 2.2 s of transport: the 16-step note (4 beats) parks its note-off 1.875 s in
+    let heard = peak_of(&mut rt, 460);
+    e.stop().unwrap();
+    let _ = peak_of(&mut rt, 4);
+    until(|| events.lock().unwrap().iter().any(|(_, _, b)| b[0] == 0xFC));
+
+    assert!(heard < 1e-4, "the routed channel renders silence locally: {heard}");
+    let got = events.lock().unwrap().clone();
+    let on = got.iter().find(|(_, _, b)| b[0] & 0xF0 == 0x90).unwrap();
+    assert_eq!(on.1, id, "the event names the Synkopa channel so the app can route it");
+    assert_eq!(on.2, [0x90 | 2, 60, 127], "note-on, MIDI channel 3, root key, full velocity");
+    let off_at = got.iter().position(|(_, _, b)| b[0] & 0xF0 == 0x80).expect("the note-off leaves");
+    assert_eq!(got[off_at].2, [0x80 | 2, 60, 0]);
+    // transport-relative timing: the off comes after ~4 beats of pulses (24 per beat at
+    // 128 BPM through the map), not 4 ms of render time — wall deltas mean nothing when
+    // a test renders faster than realtime
+    let pulses_before = got[..off_at].iter().filter(|(_, _, b)| b[0] == 0xF8).count();
+    assert!((80..=110).contains(&pulses_before), "the off trails ~4 beats of pulses: {pulses_before}");
+}
+
+#[test]
+fn an_unrouted_channel_still_makes_sound_and_sends_nothing() {
+    let dir = tempdir().unwrap();
+    let wav = a440_wav(dir.path());
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let _id = routed_tone(&e, &wav, None);
+    let events = sink_events();
+    wire_sink(&e, &events);
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.play(0.0);
+    let heard = peak_of(&mut rt, 20);
+    e.stop().unwrap();
+    let _ = peak_of(&mut rt, 4);
+    assert!(heard > 0.05, "the built-in instrument still sounds: {heard}");
+    until(|| events.lock().unwrap().iter().any(|(_, _, b)| b[0] == 0xFC));
+    assert!(
+        !events.lock().unwrap().iter().any(|(_, ch, b)| *ch != midi::MIDI_OUT_ALL && b[0] & 0xF0 == 0x90),
+        "no note bytes leave for an unrouted channel"
+    );
+}
+
+#[test]
+fn live_keys_on_a_routed_channel_leave_as_midi_too() {
+    let dir = tempdir().unwrap();
+    let wav = a440_wav(dir.path());
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let id = routed_tone(&e, &wav, Some(0));
+    let events = sink_events();
+    wire_sink(&e, &events);
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.midi_configure(Some(id), true); // live keys play the routed channel
+                                      // a live note-on while stopped (the typing piano path rides the same ring)
+    e.midi_event(midi::MidiMsg::NoteOn { ch: 0, key: 64, vel: 100 });
+    let _ = peak_of(&mut rt, 4); // the callback drains the live-key ring
+    until(|| events.lock().unwrap().iter().any(|(_, _, b)| b[0] == 0x90));
+    let got = events.lock().unwrap().clone();
+    assert_eq!(got[0].2, [0x90, 64, 100], "live note-on, velocity scaled 0..1 to 1..127");
+    assert_eq!(got[0].1, id);
+    e.midi_event(midi::MidiMsg::NoteOff { ch: 0, key: 64 });
+    let _ = peak_of(&mut rt, 4);
+    until(|| events.lock().unwrap().iter().any(|(_, _, b)| b[0] == 0x80));
+    e.stop().unwrap();
+}
+
+#[test]
+fn a_channel_route_validates_and_survives_a_round_trip() {
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let p = e.project();
+    let mut ch = p.channels[0].clone();
+    ch.midi_out = Some(MidiOut { device: "Synth".into(), chan: 16 });
+    let err = e.apply(&[Op::PutChannel { channel: ch.clone(), index: None }], false, None).unwrap_err();
+    assert!(err.to_string().contains("0..15"), "channel number above 15 refused: {err}");
+    ch.midi_out = Some(MidiOut { device: "  ".into(), chan: 0 });
+    let err = e.apply(&[Op::PutChannel { channel: ch, index: None }], false, None).unwrap_err();
+    assert!(err.to_string().contains("1..60"), "an empty device name refused: {err}");
+    // a valid route saves and loads (serde default keeps old files loading)
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.synkopa");
+    let mut ch = e.project().channels[0].clone();
+    ch.midi_out = Some(MidiOut { device: "Synth".into(), chan: 5 });
+    e.apply(&[Op::PutChannel { channel: ch, index: None }], false, None).unwrap();
+    e.save(&path).unwrap();
+    let loaded = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    loaded.open(&path).unwrap();
+    let out = loaded.project().channels[0].midi_out.clone().expect("the route round-trips");
+    assert_eq!(out, MidiOut { device: "Synth".into(), chan: 5 });
+}

@@ -94,6 +94,7 @@ fn project() -> Project {
         let name = presets[(k * 5) % presets.len()];
         p.channels.push(Channel {
             func: Default::default(),
+            midi_out: None,
             id,
             name: name.into(),
             color: "#9b7cf8".into(),

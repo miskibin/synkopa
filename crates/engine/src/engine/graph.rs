@@ -535,6 +535,7 @@ fn build_patterns(
                 on,
                 insert,
                 heard,
+                midi_out: c.midi_out.as_ref().map(|o| o.chan),
                 home: insert.or(heard).unwrap_or(0),
                 func: c.func,
             }
