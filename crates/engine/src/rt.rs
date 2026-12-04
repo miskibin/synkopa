@@ -3203,7 +3203,19 @@ impl Rt {
                     // (pending flush) resumes at the CURRENT interval — the pulses between
                     // the old downbeat and here are history, not scheduled (see above) —
                     // and with the downbeat split, the first pass's pf sits inside it
-                    let (pf, base) = if was_started { (b0, b0) } else { (b0.max(self.clock_from), b0.max(self.clock_from)) };
+                    // the downbeat split rounds to whole frames: a first pass that starts a
+                    // sub-frame past the downbeat still owns the downbeat pulse (nothing
+                    // fired before the clock started, so this cannot double-fire) — its
+                    // lower bound snaps back to the exact downbeat. A start delayed by a
+                    // pending flush resumes at the CURRENT interval (a full frame or more
+                    // away): its skipped pulses stay history.
+                    let (pf, base) = if was_started {
+                        (b0, b0)
+                    } else {
+                        let late = b0 - self.clock_from;
+                        let pf = if late >= 0.0 && late < bps { self.clock_from } else { b0.max(self.clock_from) };
+                        (pf, pf)
+                    };
                     let tempo = &self.timeline.tempo; // fresh borrow: the one above ended at `schedule`
                                                       // the pulse AT the lower bound fires here (the segment before it ended
                                                       // at `pf` and excluded it): a pulse on a callback or loop boundary is

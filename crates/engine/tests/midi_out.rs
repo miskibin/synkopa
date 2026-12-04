@@ -538,3 +538,36 @@ fn a_delayed_clock_resumes_at_the_current_interval_without_historical_pulses() {
     e.stop().unwrap();
     let _ = peak_of(&mut rt, 4);
 }
+
+#[test]
+fn the_count_in_downbeat_pulse_fires_with_the_start() {
+    // miskibin's follow-up: the pass split at the count-in downbeat rounds to whole
+    // frames, and the next pass could start a sub-frame PAST the downbeat — whose pulse
+    // then fell below the ceil walk's lower bound and never fired. The start and the
+    // downbeat pulse must land together.
+    let dir = tempdir().unwrap();
+    let wav = a440_wav(dir.path());
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    routed_tone(&e, &wav, None);
+    // a tempo whose count-in is NOT a whole number of frames (128/48k divides exactly and
+    // never rounds): 4 beats at 137.5 are 83781.8 frames, so the split overshoots a fifth
+    // of a frame past the downbeat — exactly the rounding the review flagged
+    e.apply(&[Op::SetBpm { bpm: 137.5 }], false, None).unwrap();
+    e.set_transport(Some(false), Some(true), Some(false), Some(false)); // count-in on
+    let events = sink_events();
+    wire_sink(&e, &events);
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.play(0.0);
+    // render past the count-in (a bar at 137.5 BPM is ~1.75 s) and a beat beyond
+    let _ = peak_of(&mut rt, 450);
+    let got = events.lock().unwrap().clone();
+    let fa = got.iter().position(|(_, _, b)| b[0] == 0xFA).expect("the transport start after the count-in");
+    let Some(f8_at) = got[fa + 1..].iter().position(|(_, _, b)| b[0] == 0xF8) else {
+        panic!("the downbeat pulse fires with the start");
+    };
+    let delta_samples = got[fa + 1 + f8_at].0.duration_since(got[fa].0).as_secs_f64() * f64::from(SR);
+    eprintln!("PROBE delta={delta_samples} fa_at={fa} f8_at={f8_at} total={}", got.len());
+    assert!(delta_samples < 300.0, "the downbeat pulse lands with the start (within a frame): {delta_samples}");
+    e.stop().unwrap();
+    let _ = peak_of(&mut rt, 4);
+}
