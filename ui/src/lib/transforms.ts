@@ -27,6 +27,21 @@ export class SplitMix64 {
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
+/** Shape value 0..1 at cycle position `f` 0..1; `rand01` is the `random` shape's per-cycle
+ * draw. The engine (`transform.rs` `lfo_at`) runs the same curves; the automation LFO tool
+ * (`lib/lfo.ts`) draws its envelope points with them too. */
+export function lfoShapeAt(shape: string, f: number, rand01 = 0): number {
+  switch (shape) {
+    case 'sine': return Math.fround(0.5 - 0.5 * Math.cos(2 * Math.PI * f));
+    case 'tri': return Math.fround(f < 0.5 ? 2 * f : 2 - 2 * f);
+    case 'sawUp': return Math.fround(f);
+    case 'sawDown': return Math.fround(1 - f);
+    case 'square': return f < 0.5 ? 1 : 0;
+    case 'random': return rand01;
+    default: return Math.fround(f);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // chord tools — the mirror of transform.rs's chord tables and helpers
 // ---------------------------------------------------------------------------
@@ -523,6 +538,37 @@ export function applyTransform(notes: Note[], verb: TransformVerb, seed: number,
           const midi = 48 + (key ?? 0) + degrees[d % n];
           target.push({ ch: verb.ch, step: bar * spb + slot, len, p: midi, v: 0.8, trig: false });
         }
+      }
+      break;
+    }
+    case 'lfo': {
+      // FL's LFO tool: each note reads the oscillator at its own position, so the shape is
+      // baked into the lane property as if drawn by hand. The engine (`transform.rs` `lfo`)
+      // runs the same formulas — Math.fround only where the engine rounds to f32.
+      const rate = Number.isFinite(verb.rate) && verb.rate! > 0 ? Math.max(0.25, verb.rate!) : 1;
+      const depth = clamp01(verb.depth ?? 0.5);
+      const center = clamp01(verb.center ?? 0.5);
+      const phase = Number.isFinite(verb.phase) ? Math.min(1, Math.max(0, verb.phase ?? 0)) : 0;
+      const fade = Number.isFinite(verb.fade) ? Math.max(0, verb.fade ?? 0) : 0;
+      const lane = verb.lane ?? 'velocity';
+      const seedBig = BigInt(Math.max(0, Math.floor(seed)));
+      for (const n of target) {
+        const beats = n.step / 4;
+        const u = beats / rate + phase;
+        const k = Math.max(0, Math.floor(u));
+        const f = u - k;
+        const rand01 = new SplitMix64(Number(seedBig ^ BigInt(k))).unit();
+        const s = lfoShapeAt(verb.shape ?? 'sine', f, rand01);
+        const amp = fade > 0 ? Math.fround(Math.min(1, beats / fade)) : 1;
+        const d = (s - 0.5) * depth * amp;
+        if (lane === 'pan') n.pan = Math.fround(Math.min(1, Math.max(-1, (center - 0.5) * 2 + 2 * d)));
+        else if (lane === 'fine') n.fine = Math.fround(Math.min(1200, Math.max(-1200, (center - 0.5) * 2400 + 2400 * d)));
+        else n.v = clamp01(Math.fround(center + d));
+        // the engine's serde omits a note's v == 1 / pan == 0 / fine == 0 — the mock must too,
+        // so fixture parity and round-trips stay equal
+        if (lane === 'pan' && n.pan === 0) delete n.pan;
+        else if (lane === 'fine' && n.fine === 0) delete n.fine;
+        else if (lane === 'velocity' && n.v === 1) delete n.v;
       }
       break;
     }

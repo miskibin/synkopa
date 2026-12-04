@@ -65,6 +65,31 @@ use crate::model::Id;
 // verbs (the wire shape of `transformNotes`)
 // ---------------------------------------------------------------------------
 
+/// The oscillator shapes of an `Lfo` (the same set the automation LFO tool draws).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LfoShape {
+    #[default]
+    Sine,
+    Tri,
+    SawUp,
+    SawDown,
+    Square,
+    /// Random sample-and-hold: one value per cycle, drawn deterministically from the seed.
+    Random,
+}
+
+/// What an `Lfo` writes on each note. `pan` and `fine` only sound on sampler and
+/// Synkopa Instruments channels; synth and plugin channels ignore them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LfoLane {
+    #[default]
+    Velocity,
+    Pan,
+    Fine,
+}
+
 /// The note transformation a `transformNotes` op applies. Params clamp into range;
 /// every verb is deterministic in `seed` and the pattern's notes.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -165,6 +190,28 @@ pub enum TransformVerb {
         #[serde(default = "one_u")]
         octaves: u32,
     },
+    /// FL's LFO tool: every note reads the oscillator at its own position, so the shape is
+    /// baked into the note property as if drawn by hand. `rate` is beats per cycle and the
+    /// shape is anchored to the pattern start (`phase` 0..1 shifts it), so re-running with
+    /// the same settings reproduces the same values. `center`/`depth` are normalized 0..1
+    /// like automation values; `pan` maps that range over −1..1 and `fine` over ±1200 cents.
+    /// A `fade` > 0 ramps the depth in over the first beats.
+    Lfo {
+        #[serde(default)]
+        shape: LfoShape,
+        #[serde(default = "lfo_rate_def")]
+        rate: f64,
+        #[serde(default = "half")]
+        depth: f32,
+        #[serde(default = "half")]
+        center: f32,
+        #[serde(default)]
+        phase: f64,
+        #[serde(default)]
+        fade: f64,
+        #[serde(default)]
+        lane: LfoLane,
+    },
 }
 
 /// The arpeggiator's directions.
@@ -177,6 +224,10 @@ fn arp_up() -> String {
 }
 fn arp_gate() -> f32 {
     0.9
+}
+
+fn lfo_rate_def() -> f64 {
+    1.0
 }
 
 fn half() -> f32 {
@@ -225,6 +276,59 @@ pub fn humanize(notes: &mut [Note], timing: f32, velocity: f32, rng: &mut SplitM
         let nudge = 1.0 + rng.pm1() * 0.5 * velocity.clamp(0.0, 1.0);
         // 0..=1 is the whole valid velocity range: amount 0 must leave every note as it was
         n.v = (n.v * nudge).clamp(0.0, 1.0);
+    }
+}
+
+/// Slowest `Lfo` cycle (beats): a 16th note.
+pub const LFO_MIN_RATE: f64 = 0.25;
+
+/// Shape value 0..1 at cycle position `f` 0..1. The `random` shape ignores `f` and takes
+/// `rand01` (one draw per cycle, from the seed — the TS mirror runs the same stream).
+/// The UI's automation LFO tool uses the same curves; keep the two in step.
+pub fn lfo_at(shape: LfoShape, f: f64, rand01: f32) -> f32 {
+    match shape {
+        LfoShape::Sine => (0.5 - 0.5 * (std::f64::consts::TAU * f).cos()) as f32,
+        LfoShape::Tri => (if f < 0.5 { 2.0 * f } else { 2.0 - 2.0 * f }) as f32,
+        LfoShape::SawUp => f as f32,
+        LfoShape::SawDown => (1.0 - f) as f32,
+        LfoShape::Square => {
+            if f < 0.5 {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        LfoShape::Random => rand01,
+    }
+}
+
+/// FL's LFO tool: every note reads the oscillator at its own position (`step` in beats, so
+/// the shape is anchored to the pattern start), `rate` beats per cycle. `center`/`depth`
+/// are normalized 0..1 like automation values; `pan` maps that range over −1..1 and `fine`
+/// over ±1200 cents. A `fade` > 0 ramps the depth in over the first beats. The `random`
+/// shape draws one value per cycle from `seed` (seed XOR cycle index), so the same op
+/// replays identically — the TS mirror (`transforms.ts`) runs the same formula.
+#[allow(clippy::too_many_arguments)]
+pub fn lfo(notes: &mut [Note], shape: LfoShape, rate: f64, depth: f32, center: f32, phase: f64, fade: f64, lane: LfoLane, seed: u64) {
+    let rate = if rate.is_finite() { rate.max(LFO_MIN_RATE) } else { 1.0 };
+    let depth = depth.clamp(0.0, 1.0);
+    let center = center.clamp(0.0, 1.0);
+    let phase = if phase.is_finite() { phase.clamp(0.0, 1.0) } else { 0.0 };
+    let fade = if fade.is_finite() { fade.max(0.0) } else { 0.0 };
+    for n in notes {
+        let beats = f64::from(n.step) / 4.0;
+        let u = beats / rate + phase;
+        let k = u.floor().max(0.0);
+        let f = u - k;
+        let rand01 = SplitMix64::new(seed ^ (k as u64)).unit();
+        let s = f64::from(lfo_at(shape, f, rand01));
+        let amp = if fade > 0.0 { (beats / fade).min(1.0) as f32 } else { 1.0 };
+        let d = (s - 0.5) * f64::from(depth) * f64::from(amp);
+        match lane {
+            LfoLane::Velocity => n.v = (f64::from(center) + d).clamp(0.0, 1.0) as f32,
+            LfoLane::Pan => n.pan = ((f64::from(center) - 0.5) * 2.0 + 2.0 * d).clamp(-1.0, 1.0) as f32,
+            LfoLane::Fine => n.fine = ((f64::from(center) - 0.5) * 2400.0 + 2400.0 * d).clamp(-1200.0, 1200.0) as f32,
+        }
     }
 }
 
@@ -1595,5 +1699,108 @@ mod note_tools_and_slides {
         arpeggiate(&mut n, &[], "up", 1.0, 0.5, 1, &mut SplitMix64::new(1));
         assert!(n.contains(&slide));
         assert_eq!(n.iter().filter(|x| !x.slide).count(), 8);
+    }
+}
+
+#[cfg(test)]
+mod lfo {
+    use super::*;
+
+    /// Notes at whole/half beats (step = 4 steps per beat).
+    fn beat_notes(steps: &[f32]) -> Vec<Note> {
+        steps.iter().map(|&s| Note::new(1, s, 1.0, Some(60))).collect()
+    }
+
+    #[test]
+    fn sine_traces_the_cosine_quarter_cycles() {
+        // one 4-beat cycle over beats 0..4: quarter cycles land on 0, .5, 1, .5
+        let mut n = beat_notes(&[0.0, 4.0, 8.0, 12.0]);
+        lfo(&mut n, LfoShape::Sine, 4.0, 1.0, 0.5, 0.0, 0.0, LfoLane::Velocity, 7);
+        assert_eq!(n.iter().map(|x| x.v).collect::<Vec<_>>(), vec![0.0, 0.5, 1.0, 0.5]);
+    }
+
+    #[test]
+    fn tri_saw_and_square_land_on_their_corner_values() {
+        let mut n = beat_notes(&[0.0, 4.0, 8.0]); // beats 0,1,2 of a 2-beat cycle: f 0, .5, 0
+        lfo(&mut n, LfoShape::Tri, 2.0, 1.0, 0.5, 0.0, 0.0, LfoLane::Velocity, 7);
+        assert_eq!(n.iter().map(|x| x.v).collect::<Vec<_>>(), vec![0.0, 1.0, 0.0]);
+        let mut n = beat_notes(&[0.0, 4.0, 8.0, 12.0]); // beats 0..4 of a 4-beat cycle: a linear fall
+        lfo(&mut n, LfoShape::SawDown, 4.0, 1.0, 0.5, 0.0, 0.0, LfoLane::Velocity, 7);
+        assert_eq!(n.iter().map(|x| x.v).collect::<Vec<_>>(), vec![1.0, 0.75, 0.5, 0.25]);
+        let mut n = beat_notes(&[0.0, 2.0]); // beats 0, .5 of a 1-beat cycle: f 0, .5
+        lfo(&mut n, LfoShape::Square, 1.0, 1.0, 0.5, 0.0, 0.0, LfoLane::Velocity, 7);
+        assert_eq!(n.iter().map(|x| x.v).collect::<Vec<_>>(), vec![1.0, 0.0]);
+    }
+
+    #[test]
+    fn pan_and_fine_map_the_normalized_range_over_theirs() {
+        let mut n = beat_notes(&[0.0, 8.0]); // beats 0,2 of a 4-beat cycle: high then low
+        lfo(&mut n, LfoShape::Square, 4.0, 0.5, 0.5, 0.0, 0.0, LfoLane::Pan, 7);
+        assert_eq!(n.iter().map(|x| x.pan).collect::<Vec<_>>(), vec![0.5, -0.5]); // depth .5 → ±half swing
+        let mut n = beat_notes(&[0.0, 8.0]);
+        lfo(&mut n, LfoShape::Square, 4.0, 0.5, 0.5, 0.0, 0.0, LfoLane::Fine, 7);
+        assert_eq!(n.iter().map(|x| x.fine).collect::<Vec<_>>(), vec![600.0, -600.0]);
+        // an off-center center shifts the whole swing, still clamped to the lane's range
+        let mut n = beat_notes(&[0.0]);
+        lfo(&mut n, LfoShape::Square, 1.0, 1.0, 1.0, 0.0, 0.0, LfoLane::Pan, 7);
+        assert_eq!(n[0].pan, 1.0); // (1−.5)·2 + 1·1 → clamped
+    }
+
+    #[test]
+    fn fade_ramps_the_depth_in_from_the_pattern_start() {
+        let mut n = beat_notes(&[0.0, 16.0]); // beat 0 and beat 4, fade over 8 beats
+        lfo(&mut n, LfoShape::Square, 1.0, 1.0, 0.5, 0.0, 8.0, LfoLane::Velocity, 7);
+        assert_eq!(n[0].v, 0.5); // amp 0 → no swing yet
+                                 // beat 4: amp 0.5, so the high phase sits at 0.5 + 0.5·0.5
+        assert_eq!(n[1].v, 0.75);
+    }
+
+    #[test]
+    fn random_draws_one_value_per_cycle_and_replays_deterministically() {
+        let run = |seed: u64| {
+            let mut n = beat_notes(&[0.0, 2.0, 4.0, 6.0, 8.0, 12.0]);
+            lfo(&mut n, LfoShape::Random, 2.0, 1.0, 0.5, 0.0, 0.0, LfoLane::Velocity, seed);
+            n.iter().map(|x| x.v).collect::<Vec<f32>>()
+        };
+        let a = run(41);
+        assert_eq!(a, run(41)); // same seed, same values
+                                // a 2-beat cycle: notes at beats 0..2 share cycle 0, beats 2..4 share cycle 1
+        assert_eq!(a[0], a[1]);
+        assert_eq!(a[1], a[2]);
+        assert_eq!(a[2], a[3]);
+        assert_eq!(a[4], a[5]);
+        assert_ne!(a[0], a[4]);
+        assert_ne!(a, run(42));
+        // phase shifts which cycle a note lands in: beat 1 alone is cycle 0, with phase .5 it is cycle 1
+        let mut n = beat_notes(&[4.0]);
+        lfo(&mut n, LfoShape::Random, 2.0, 1.0, 0.5, 0.5, 0.0, LfoLane::Velocity, 41);
+        assert_ne!(n[0].v, a[2]);
+    }
+
+    /// Pinned engine values; the TS mirror (`transforms.test.ts`, golden: engine parity)
+    /// asserts the same numbers bit for bit.
+    #[test]
+    fn golden_lfo_values() {
+        let mut n = beat_notes(&[0.0, 4.25, 8.0]); // 4.25 steps: dyadic, exact on both engines
+        lfo(&mut n, LfoShape::Sine, 4.0, 1.0, 0.5, 0.0, 0.0, LfoLane::Velocity, 7);
+        assert_eq!(n.iter().map(|x| x.v).collect::<Vec<_>>(), vec![0.0, 0.54900855, 1.0]);
+        let mut r = beat_notes(&[0.0, 2.0, 4.0, 6.0, 8.0, 12.0]);
+        lfo(&mut r, LfoShape::Random, 2.0, 1.0, 0.5, 0.0, 0.0, LfoLane::Velocity, 7);
+        assert_eq!(
+            r.iter().map(|x| x.v).collect::<Vec<_>>(),
+            vec![0.016788295, 0.016788295, 0.016788295, 0.016788295, 0.4463137, 0.4463137]
+        );
+        // square, phase .25, depth ramped in over 6 beats, on the pan lane (beats 0 and 4)
+        let mut f = beat_notes(&[0.0, 16.0]);
+        lfo(&mut f, LfoShape::Square, 1.0, 0.8, 0.5, 0.25, 6.0, LfoLane::Pan, 7);
+        assert_eq!(f.iter().map(|x| x.pan).collect::<Vec<_>>(), vec![0.0, 0.53333336]);
+    }
+
+    #[test]
+    fn absurd_params_clamp_instead_of_poisoning() {
+        let mut n = beat_notes(&[0.0, 4.0]);
+        lfo(&mut n, LfoShape::Sine, 0.01, 5.0, 3.0, f64::NAN, f64::INFINITY, LfoLane::Velocity, 7);
+        assert!(n.iter().all(|x| x.v.is_finite() && (0.0..=1.0).contains(&x.v)));
+        assert_eq!(n[0].v, 0.5); // center clamped to 1, but f = 0 is the sine's low phase
     }
 }

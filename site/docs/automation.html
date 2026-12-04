@@ -77,6 +77,7 @@
       <nav class="contents" aria-label="On this page">
         <a href="#create">Draw a filter sweep</a>
         <a href="#shape">Change the shape of the movement</a>
+          <a href="#lfo">Draw an LFO</a>
         <a href="#record">Record a knob move</a>
       </nav>
 
@@ -161,6 +162,21 @@
 
           <h3>If the knob stops following the line</h3>
           <p>Moving an automated knob by hand during playback takes over from the line. Right-click the knob and choose <strong>Re-enable automation</strong>, or stop playback, to hand control back. To find a control's automation clip, choose <strong>Select automation clips</strong> in the same menu.</p>
+        </section>
+
+        <section>
+          <h2 id="lfo">Draw an LFO</h2>
+          <p>An LFO (low-frequency oscillator) moves a control up and down on its own — a tremolo, a wobble, a filter pulse. Synkopa writes the shape as ordinary automation points, so what you see is exactly what plays, and every point stays editable afterwards.</p>
+          <ol>
+            <li>Right-click any automatable control and choose <strong>Create LFO automation…</strong> (right under <strong>Automate</strong>).<span class="result">The LFO dialog opens with a preview drawn from the points that will be written.</span></li>
+            <li>Pick a <strong>shape</strong>: sine, triangle, saw up, saw down, square or random (a new value each cycle — <strong>Shuffle</strong> redraws it).</li>
+            <li>Pick a <strong>rate</strong>: how long one cycle takes, from a 1/16 note up to 12 bars, triplets and dotted values included.</li>
+            <li>Set the <strong>range</strong>: <strong>depth</strong> is how far the shape swings, <strong>center</strong> where it sits — both shown in the control's own units under the preview.</li>
+            <li><strong>Phase</strong> shifts where the cycle starts; <strong>fade-in</strong> ramps the depth up over the first beats instead of starting at full swing.</li>
+            <li>Click <strong>Create automation</strong>.<span class="result">A new lane and clip appear, playing the shape — drag its points like any automation afterwards.</span></li>
+          </ol>
+          <p>To re-shape an existing clip, right-click the clip's name bar and choose <strong>Generate LFO…</strong>: the dialog regenerates the whole envelope, and one undo step brings the previous points back.</p>
+          <p>The Piano roll has the same tool for note properties: with the velocity lane (or the pan / fine pitch lane) shown, pick <strong>LFO</strong> in the tool strip — or press <kbd>Alt+O</kbd>, FL Studio's shortcut — set the same shape and rate, and click the tool: every note of the selection (the whole channel when nothing is selected) gets the value its position in the pattern calls for. Notes keep playing through the ordinary sampler, so nothing new runs while the song plays.</p>
         </section>
 
         <section>

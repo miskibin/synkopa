@@ -429,16 +429,17 @@ export function placeAutomation(p: Project, home: number | null, start: number, 
 
 /**
  * Ops that create an automation for `target` holding `value` (plain units): the envelope with two
- * points, a clip of `len` beats at `start`, on a track free over that span or a new one.
+ * points (`points` overrides them — the LFO tool hands its generated shape in), a clip of `len`
+ * beats at `start`, on a track free over that span or a new one.
  * `recording`: a take is being recorded, so no lane is inserted above another ([`placeAutomation`]).
  */
-export function createAutomationOps(p: Project, cat: Catalog | null, target: AutoTarget, name: string, color: string, start: number, len: number, alloc: () => Id, current?: number, recording = false): { ops: Op[]; clipId: Id; autoId: Id; track: number; inserted?: Id } {
+export function createAutomationOps(p: Project, cat: Catalog | null, target: AutoTarget, name: string, color: string, start: number, len: number, alloc: () => Id, current?: number, recording = false, points?: AutoPoint[]): { ops: Op[]; clipId: Id; autoId: Id; track: number; inserted?: Id } {
   const cur = isPluginTarget(target)
     ? current ?? 0
     : readTarget(p, target) ?? (target.kind === 'synth' && cat ? synthDef(p, cat, target)?.def : undefined) ?? 0;
   const v = normalize(p, cat, target, cur);
   const autoId = alloc();
-  const auto: Automation = { id: autoId, name, color, target, points: [{ t: 0, v }, { t: len, v }] };
+  const auto: Automation = { id: autoId, name, color, target, points: points ?? [{ t: 0, v }, { t: len, v }] };
   const ops: Op[] = [{ op: 'putAutomation', automation: auto }];
   const place = placeAutomation(p, homeTrack(p, target), start, len, recording);
   const track = place.track;

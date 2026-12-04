@@ -189,7 +189,9 @@ function Roll(props: { z: number; docked?: boolean }) {
     onCleanup(() => document.removeEventListener('pointerdown', away, true));
   });
   const applyTool = () => {
-    const op = buildTransformOp(toolId(), vals(), toolSeed(), pt().id, pt().len, barOf(pt()), ch().id, sel());
+    // the LFO tool writes what the lane under the grid edits (velocity, note pan or fine pitch)
+    const lfoLane = lane() === 'pan' ? 'pan' : lane() === 'fine' ? 'fine' : 'velocity';
+    const op = buildTransformOp(toolId(), vals(), toolSeed(), pt().id, pt().len, barOf(pt()), ch().id, sel(), lfoLane);
     commit([op], t(TOOL_META[toolId()].label));
     setSel(new Set<number>());
     say(t('b.pr.toolApplied', { verb: t(TOOL_META[toolId()].label) }));
@@ -775,9 +777,9 @@ function Roll(props: { z: number; docked?: boolean }) {
       setSel(new Set<number>());
       return;
     }
-    if (e.altKey && !m && !e.shiftKey && (k === 'u' || k === 'a')) {
+    if (e.altKey && !m && !e.shiftKey && (k === 'u' || k === 'a' || k === 'o')) {
       stop();
-      const id: ToolId = k === 'u' ? 'chop' : 'arp';
+      const id: ToolId = k === 'u' ? 'chop' : k === 'o' ? 'lfo' : 'arp';
       setToolId(id); setVals(TOOL_META[id].fields.map(f => (id === 'chop' && f.kind === 'num' ? Math.max(0.25, snapNow() || 1) : f.def)));
       setToolsOpen(true);
       return;

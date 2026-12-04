@@ -399,6 +399,21 @@ mirrored by `setsLatency` in `lib/automation.ts`) cannot be automated: delay com
 when the mixer graph is built, so the insert would drift out of time. Their right-click menu says so,
 and the engine ignores an automation of one in an older project.
 
+**The LFO tool (issue #478).** A baked generator: it produces ordinary automation points
+(no new runtime concept). The dialog (`views/LfoDialog.tsx`) generates the points
+client-side with `lib/lfo.ts` — one `wave` (tension −1) segment per half cycle carries the
+sine, straight lines carry the triangle, a linear run plus a same-beat `hold` jump carries a
+saw, a `hold` per step carries square and seeded random — and hands them to
+`createAutomationOps`, so lane placement, clip creation, undo and the mock are exactly the
+"Automate" flow's. The preview is drawn from the same points with the playlist's `valueAt`,
+so it cannot disagree with the result. The Piano roll's LFO tool is a
+`TransformVerb::Lfo` (shape sine/tri/sawUp/sawDown/square/random, `rate` beats per cycle,
+normalized `center`/`depth`, `phase`, a fade-in and a `lane`: velocity, note pan or fine
+pitch): each note reads the oscillator at its own position, pattern-anchored, and `random`
+draws one value per cycle from seed XOR cycle index — `transforms.ts` mirrors the formula
+bit for bit (`golden_lfo_values` pins both sides). Latency-affecting targets are refused
+like "Automate"; the engine change is the verb only — playback is the existing envelope path.
+
 **Recording tweaks.** With the record filter's *Automation* ticked (`rec_automation`,
 right-click on Record), a control tweak while the song plays appends points to that
 parameter's envelope — creating it with its playlist clip first, like the right-click

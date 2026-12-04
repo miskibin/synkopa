@@ -714,7 +714,12 @@ export type TransformVerb =
   /** FL's glue: touching / overlapping held notes of one channel and key become one. */
   | { kind: 'glue' }
   /** FL's arpeggiator: each chord (notes starting together, per channel) becomes a run of its keys. */
-  | { kind: 'arpeggiate'; mode?: 'up' | 'down' | 'upDown' | 'random'; rate?: number; gate?: number; octaves?: number };
+  | { kind: 'arpeggiate'; mode?: 'up' | 'down' | 'upDown' | 'random'; rate?: number; gate?: number; octaves?: number }
+  /** FL's LFO tool: the oscillator is baked into a note property at each note's own position.
+   * `rate` is beats per cycle, the shape anchors to the pattern start (`phase` 0..1 shifts it);
+   * `center`/`depth` are normalized 0..1 like automation values, mapped onto the lane's range
+   * (velocity 0..1, pan −1..1, fine ±1200 cents); `fade` beats ramp the depth in. */
+  | { kind: 'lfo'; shape?: 'sine' | 'tri' | 'sawUp' | 'sawDown' | 'square' | 'random'; rate?: number; depth?: number; center?: number; phase?: number; fade?: number; lane?: 'velocity' | 'pan' | 'fine' };
 /** Which notes a `transformNotes` verb touches. */
 export type TransformSelect =
   | { kind: 'indices'; indices: number[] }

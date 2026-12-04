@@ -292,6 +292,11 @@ export function applyOp(p: Project, op: Op): void {
         if (!Number.isInteger(bars) || bars < 1 || bars > 32) throw new OpError('drums bars must be 1..=32');
         if (v.voices.some(x => !sizeOk(x.k) || !sizeOk(x.n))) throw new OpError('drums voice k/n must be 1..=512');
       }
+      // the engine refuses these before touching the notes (ops.rs), so the mock must too
+      if (v.kind === 'lfo') {
+        if (v.rate !== undefined && !(Number.isFinite(v.rate) && v.rate >= 0.25)) throw new OpError('lfo rate must be at least 0.25 beats (a 16th)');
+        if ((v.phase !== undefined && !Number.isFinite(v.phase)) || (v.fade !== undefined && !Number.isFinite(v.fade))) throw new OpError('lfo phase and fade must be numbers');
+      }
       const roots = (p.channels ?? []).map(c => ({ id: c.id, root: c.root ?? 60 }));
       const notes = structuredClone(pt.notes);
       // generator bars are bars of the signature where the pattern plays (steps per bar is

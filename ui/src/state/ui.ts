@@ -2,7 +2,7 @@
 import { createRoot } from 'solid-js';
 import { createSignal, createStore, effect } from '../lib/reactive';
 import { t } from '../lib/i18n';
-import type { ClipKind, Id } from '../api/types';
+import type { AutoTarget, ClipKind, Id } from '../api/types';
 import type { MenuGlyph } from '../ui/menuIcons';
 import type { DeviceRef } from '../ui/deviceIcons';
 import { parseLayout, type Geo } from '../lib/layout';
@@ -10,6 +10,12 @@ import { defaultDock, defaultHomes, defaultSizes, isDocked, type DockHomes, type
 export { parseLayout } from '../lib/layout';
 
 export type Tool = 'draw' | 'paint' | 'erase' | 'mute' | 'slip' | 'slice' | 'select';
+
+/** The LFO dialog's request (`state/automation.ts` opens it, `views/LfoDialog.tsx` renders it):
+ * a new automation for a control over `start`..`start+len`, or a regen of an existing clip. */
+export type LfoRequest =
+  | { mode: 'create'; target: AutoTarget; start: number; len: number; paramLabel?: string; current?: number; color?: string }
+  | { mode: 'clip'; clipId: Id };
 
 /** `z`: stacking order — the most recently opened/focused window has the highest. */
 export interface PlugWin { fxId: Id; x: number; y: number; w: number; z: number }
@@ -72,6 +78,8 @@ export interface UiState {
    */
   plugsHidden: boolean; tuckZ: number;
   editor: EditorWin | null; menu: Menu | null; help: boolean; settings: boolean; exportOpen: boolean;
+  /** The LFO tool dialog (issue #478), when open. */
+  lfo: LfoRequest | null;
   /** The "MIDI mappings" manager (Ctrl+Alt+M): every CC binding of the project in one list. */
   midiMaps: boolean;
   /** True while `exportAudio` is in flight (so Escape can abort and report). */
@@ -154,7 +162,7 @@ export const [U, setU] = createStore<UiState>({
   tool: 'draw', snap: -1, bw: 22, sel: [], cur: { kind: 'pat', ref: 1, clipId: null },
   start: 0, follow: true, alt: false,
   mixMin: false, mixView: false, mixSel: 6, fxSel: 903, fxDrag: null, mixMulti: [],
-  plugs: [], plugsHidden: false, tuckZ: 0, editor: null, menu: null, help: false, settings: false, exportOpen: false, midiMaps: false, exportBusy: false, vstPicker: null, fxPicker: null, fxChainWin: null, musicWin: null, missingOpen: false, midiWin: null,
+  plugs: [], plugsHidden: false, tuckZ: 0, editor: null, menu: null, help: false, settings: false, exportOpen: false, midiMaps: false, exportBusy: false, vstPicker: null, fxPicker: null, fxChainWin: null, musicWin: null, missingOpen: false, midiWin: null, lfo: null,
   openingProject: false,
   projectZipBusy: false,
   readout: t('d.ui.ready'),

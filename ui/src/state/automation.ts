@@ -53,7 +53,7 @@ export function autoDisplay(t: AutoTarget): number | null {
 }
 
 /** A take is being recorded (the engine holds its track by index: see `placeAutomation`). */
-const recordingNow = () => S.transport.rec && (U.playing || U.patPlaying);
+export const recordingNow = () => S.transport.rec && (U.playing || U.patPlaying);
 
 /** Create an automation clip for `target` at the start marker (or over the loop), 4 bars long.
  * `current` is a hosted plugin parameter's live normalized value (the project does not know it);
@@ -70,6 +70,19 @@ export function automate(target: AutoTarget, color = '#e0a44a', opts?: { current
   // the clip lands on the first empty track or a new one at the bottom, often off screen
   revealInPlaylist(r.track, start);
   say(tl('a.au.created', { name, n: r.track + 1, pos: fmtPos(start) }));
+}
+
+/** Open the LFO dialog for a new automation of `target` over the same region "Automate"
+ * uses (the loop, else 4 bars from the start marker). The dialog writes the shape. */
+export function automateLfo(target: AutoTarget, color = '#e0a44a', opts?: { current?: number; paramLabel?: string }) {
+  const lp = S.project.loop;
+  const start = lp ? lp.a : Math.max(0, U.start), len = lp ? lp.b - lp.a : 16;
+  setU('lfo', { mode: 'create', target, start, len, color, paramLabel: opts?.paramLabel, current: opts?.current });
+}
+
+/** Open the LFO dialog to regenerate an existing automation clip's envelope. */
+export function generateLfo(clipId: Id) {
+  setU('lfo', { mode: 'clip', clipId });
 }
 
 /**
@@ -121,6 +134,7 @@ export function paramMenu(x: number, y: number, target: AutoTarget, reset: (() =
   openMenu(x, y, [
     { t: 'title', label },
     { t: 'item', label: tl('a.au.automate'), kbd: S.project.loop ? tl('a.au.loop') : tl('a.au.bars4'), act: () => automate(target, color, opts) },
+    { t: 'item', label: tl('a.au.lfoCreate'), kbd: S.project.loop ? tl('a.au.loop') : tl('a.au.bars4'), act: () => automateLfo(target, color, opts) },
     ...(auto ? [{ t: 'item' as const, label: tl('a.au.selClips'), act: () => setU('sel', clips().map(c => c.id)) }] : []),
     ...(ovr.length ? [{ t: 'item' as const, label: tl('a.au.reenable'), title: tl('a.au.reenableTip'), act: () => reEnableAutomation(target) }] : []),
     { t: 'sep' },
