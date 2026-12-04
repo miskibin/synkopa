@@ -174,7 +174,7 @@ pub fn generate(id: &str, req: Request) -> Result<Value, String> {
                 gain: preview_gain(&audio),
                 beats: f64::from(req.bars) * 4.0,
                 bpm: req.bpm,
-                seed: req.seed,
+                seed: rendered.seed,
             }),
             rendered,
         ))

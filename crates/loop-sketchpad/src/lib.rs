@@ -53,6 +53,7 @@ pub struct Rendered {
     pub frames: usize,
     pub start: usize,
     pub max_start: usize,
+    pub seed: u32,
 }
 
 fn err(e: impl std::fmt::Display) -> String {
@@ -72,6 +73,27 @@ pub fn render_with_reference(
     cancelled: impl Fn() -> bool,
     reference: Option<&Path>,
 ) -> Result<Rendered, String> {
+    let mut attempt = req.clone();
+    for _ in 0..2 {
+        if cancelled() {
+            return Err("Render cancelled.".into());
+        }
+        if let Some(output) = render_once(runtime, &attempt, dir, &cancelled, reference)? {
+            return Ok(output);
+        }
+        // Deterministic retries keep a reported take reproducible.
+        attempt.seed = attempt.seed.wrapping_add(0x9e3779b9);
+    }
+    Err("The model produced two unusable takes. Try another description or seed.".into())
+}
+
+fn render_once(
+    runtime: &Runtime,
+    req: &Request,
+    dir: &Path,
+    cancelled: &impl Fn() -> bool,
+    reference: Option<&Path>,
+) -> Result<Option<Rendered>, String> {
     let frames = req.frames()?;
     if !runtime.ready() {
         return Err("Install the Loop Sketchpad runtime and three GGUF models first.".into());
@@ -134,6 +156,9 @@ pub fn render_with_reference(
     let start = best_start(&samples, frames, req.bpm)?;
     let max_start = samples.len() / 2 - frames;
     let (audio, peaks) = crop(&samples, frames, start)?;
+    if dominated_by_dc(&audio) {
+        return Ok(None);
+    }
     let mut out = hound::WavWriter::create(dir.join("loop.wav"), spec).map_err(err)?;
     for s in audio {
         out.write_sample(s).map_err(err)?;
@@ -141,7 +166,27 @@ pub fn render_with_reference(
     out.finalize().map_err(err)?;
     drop(wav);
     fs::rename(scratch.path().join("take0.wav"), dir.join("source.wav")).map_err(err)?;
-    Ok(Rendered { peaks, frames, start, max_start })
+    Ok(Some(Rendered { peaks, frames, start, max_start, seed: req.seed }))
+}
+
+/// A failed decoder can emit a nearly constant high DC voltage on either
+/// channel. A full-scale waveform then hides an almost inaudible take.
+fn dominated_by_dc(pcm: &[i16]) -> bool {
+    let n = (pcm.len() / 2) as f64;
+    let mut sum = [0.0; 2];
+    let mut squares = [0.0; 2];
+    for frame in pcm.as_chunks::<2>().0 {
+        for (c, &sample) in frame.iter().enumerate() {
+            let x = f64::from(sample) / 32768.0;
+            sum[c] += x;
+            squares[c] += x * x;
+        }
+    }
+    (0..2).any(|c| {
+        let mean = sum[c] / n;
+        let ac = (squares[c] / n - mean * mean).max(0.0);
+        mean.abs() > 0.20 && ac < (mean * 0.15).powi(2)
+    })
 }
 
 pub fn slip(dir: &Path, frames: usize, start: usize) -> Result<(Vec<i16>, Vec<f32>), String> {
@@ -222,6 +267,20 @@ mod tests {
         assert!(r.frames().is_err());
         assert!(best_start(&[0; 20], 500, 90.0).is_err());
         assert!(best_start(&[0; 2000], 500, 90.0).is_err());
+    }
+    #[test]
+    fn rejects_a_stuck_channel_but_keeps_quiet_and_bass_heavy_takes() {
+        let stuck: Vec<_> = (0..96000).flat_map(|i| [31000 + (i % 64) as i16, 14000]).collect();
+        assert!(dominated_by_dc(&stuck));
+        for amplitude in [50.0, 26000.0] {
+            let bass: Vec<_> = (0..96000)
+                .flat_map(|i| {
+                    let x = (amplitude * (2.0 * std::f64::consts::PI * 35.0 * i as f64 / 48000.0).sin()) as i16;
+                    [x, -x]
+                })
+                .collect();
+            assert!(!dominated_by_dc(&bass));
+        }
     }
     #[test]
     fn fractional_tempo_exact_length_and_bounded_peaks() {

@@ -10,6 +10,6 @@ fn main() -> Result<(), String> {
     let req: Request = serde_json::from_slice(&fs::read(&a[1]).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     fs::create_dir(&a[2]).map_err(|e| e.to_string())?;
     let result = render_with_reference(&Runtime::from_dir(Path::new(&a[0])), &req, Path::new(&a[2]), || false, a.get(3).map(Path::new))?;
-    println!("{}", serde_json::json!({"frames":result.frames,"start":result.start,"maxStart":result.max_start}));
+    println!("{}", serde_json::json!({"seed":result.seed,"frames":result.frames,"start":result.start,"maxStart":result.max_start}));
     Ok(())
 }
