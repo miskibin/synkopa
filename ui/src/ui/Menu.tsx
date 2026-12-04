@@ -87,7 +87,7 @@ export function ContextMenu() {
 }
 
 /** One menu panel (`ctxmenu` marks it for the press dismissal; `sub` items open a nested panel on hover). */
-function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolean }) {
+function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolean; panelRef?: (panel: HTMLDivElement) => void; onEnter?: () => void }) {
   const [open, setOpen] = createSignal<{ i: number; x: number; y: number } | null>(null);
   let el!: HTMLDivElement;
   const [pos, setPos] = createSignal({ x: props.x, y: props.y });
@@ -110,10 +110,63 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
     const r = b.getBoundingClientRect(), W = 230;
     setOpen({ i, x: r.right + W > window.innerWidth ? r.left - W : r.right - 2, y: r.top - 5 });
   };
+  // Keep the active submenu while the mouse travels diagonally toward its measured bounds.
+  // Client coordinates match getBoundingClientRect even under UI zoom or viewport fitting.
+  let child: HTMLDivElement | undefined;
+  let previous: { x: number; y: number } | undefined;
+  let origin: { x: number; y: number } | undefined;
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  let deferredAt = 0;
+  let candidate: (() => void) | undefined;
+  const cancelAim = () => {
+    if (pending !== undefined) clearTimeout(pending);
+    pending = undefined;
+    candidate = undefined;
+    origin = undefined;
+    deferredAt = 0;
+  };
+  onCleanup(cancelAim);
+  const towardChild = (p: { x: number; y: number }, from: { x: number; y: number }) => {
+    if (!child?.isConnected || !previous) return false;
+    const r = child.getBoundingClientRect();
+    const left = r.left + r.width / 2 < el.getBoundingClientRect().left + el.getBoundingClientRect().width / 2;
+    const edge = left ? r.right : r.left;
+    const dx = edge - from.x;
+    if (Math.abs(dx) < 1 || (left ? dx >= 0 : dx <= 0)) return false;
+    if (left ? p.x <= edge || p.x >= previous.x : p.x >= edge || p.x <= previous.x) return false;
+    const fraction = (p.x - from.x) / dx;
+    if (fraction < 0 || fraction > 1) return false;
+    const top = from.y + (r.top - 8 - from.y) * fraction;
+    const bottom = from.y + (r.bottom + 8 - from.y) * fraction;
+    return p.y >= top && p.y <= bottom;
+  };
+  const hover = (e: PointerEvent, action: () => void) => {
+    const p = { x: e.clientX, y: e.clientY };
+    if (e.pointerType === 'mouse' && open() && previous && towardChild(p, origin ?? previous)) {
+      origin ??= previous;
+      candidate = action;
+      if (pending === undefined) {
+        deferredAt = performance.now();
+        pending = setTimeout(() => { const next = candidate; cancelAim(); next?.(); }, 300);
+      }
+      return;
+    }
+    cancelAim();
+    action();
+  };
+  const trackAim = (e: PointerEvent) => {
+    const p = { x: e.clientX, y: e.clientY };
+    if (candidate && origin && (!towardChild(p, origin) || performance.now() - deferredAt >= 300)) {
+      const next = candidate;
+      cancelAim();
+      next();
+    }
+    previous = p;
+  };
   const glyph = (it: { label: string; glyph?: MenuGlyph; checked?: boolean }) => it.checked != null ? (it.checked ? CHECK_GLYPH : null) : it.glyph ?? menuGlyph(it.label);
   return (
     <>
-          <div ref={el} class={['menu ctxmenu', { submenu: !!props.sub }]} style={{ left: pos().x + 'px', top: pos().y + 'px' }} onPointerDown={e => e.stopPropagation()}>
+          <div ref={node => { el = node; props.panelRef?.(node); }} onPointerEnter={() => props.onEnter?.()} onPointerMove={trackAim} class={['menu ctxmenu', { submenu: !!props.sub }]} style={{ left: pos().x + 'px', top: pos().y + 'px' }} onPointerDown={e => e.stopPropagation()}>
             <For each={props.items}>
               {it => (
                 <Switch>
@@ -124,7 +177,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
                         <Show when={i().rename}>{rename => (
                           <button type="button" class="menu-rename" aria-label={rename().label}
                             title={rename().title ? rename().label + ' · ' + rename().title : rename().label}
-                            onPointerEnter={() => setOpen(null)} onClick={() => rename().act()}>
+                            onPointerEnter={e => hover(e, () => setOpen(null))} onClick={() => rename().act()}>
                             <MenuIco g={RENAME_GLYPH} />
                           </button>
                         )}</Show>
@@ -140,7 +193,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
                     {i => {
                       const idx = props.items.indexOf(i());
                       return (
-                        <button class={['mi', { hot: open()?.i === idx }]} onPointerEnter={e => openSub(idx, e.currentTarget)} onClick={e => openSub(idx, e.currentTarget)}>
+                        <button class={['mi', { hot: open()?.i === idx }]} onPointerEnter={e => { const row = e.currentTarget; if (open()?.i === idx) cancelAim(); else hover(e, () => openSub(idx, row)); }} onClick={e => { cancelAim(); openSub(idx, e.currentTarget); }}>
                           <span class="row" style={{ gap: '8px' }}><Show when={i().device} fallback={<MenuIco g={glyph(i())} />}>{d => <MenuDev d={d()} />}</Show><span>{i().label}</span></span>
                           <span class="kbd">›</span>
                         </button>
@@ -149,7 +202,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
                   </Match>
                   <Match when={it.t === 'item' && it}>
                     {i => (
-                      <button role={i().checked != null ? 'menuitemcheckbox' : 'menuitem'} aria-checked={ariaBool(i().checked)} aria-disabled={ariaBool(i().disabled)} class={['mi', { danger: !!i().danger, dis: !!i().disabled }]} title={i().title ?? ''} onPointerEnter={() => setOpen(null)}
+                      <button role={i().checked != null ? 'menuitemcheckbox' : 'menuitem'} aria-checked={ariaBool(i().checked)} aria-disabled={ariaBool(i().disabled)} class={['mi', { danger: !!i().danger, dis: !!i().disabled }]} title={i().title ?? ''} onPointerEnter={e => hover(e, () => setOpen(null))}
                         onClick={() => { if (i().disabled) return; closeMenu(); i().act(); }}>
                         <span class="row" style={{ gap: '8px' }}>
                           <Show when={!i().device && i().icon} fallback={<Show when={i().device} fallback={<MenuIco g={glyph(i())} />}>{d => <MenuDev d={d()} />}</Show>}>
@@ -223,7 +276,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
           {/* keyed: hovering another submenu row must swap the panel, not keep the first one */}
           <Show when={open()} keyed>{o => {
             const it = props.items[o.i];
-            return it && it.t === 'sub' ? <MenuList items={it.items} x={o.x} y={o.y} sub /> : null;
+            return it && it.t === 'sub' ? <MenuList items={it.items} x={o.x} y={o.y} sub panelRef={node => { child = node; }} onEnter={cancelAim} /> : null;
           }}</Show>
     </>
   );
