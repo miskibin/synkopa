@@ -3168,19 +3168,22 @@ impl Rt {
                 // nothing leaves during a muted pre-roll: the transport is not audibly
                 // running yet, and gear would hear its start before Synkopa's
                 if !was_started && b0 >= self.clock_from && self.preroll == 0 && self.mout_flush_pending.is_none() {
-                    // the start speaks from the downbeat's own frame (b0 == clock_from
-                    // here: the pass split at it above; a preroll that jumped past the
-                    // downbeat sends it at once, at the block's start)
+                    // a start that waited (pending flush, or a preroll that jumped the
+                    // downbeat) RESUMES from the current playback interval: song position
+                    // + continue here — the gear re-syncs to where the song is now, and
+                    // the skipped pulses are never retro-scheduled (miskibin's check on
+                    // #481). An on-time start at the downbeat is a plain FA.
+                    let pos = b0.max(self.clock_from);
                     let at0 = {
                         let tempo = &self.timeline.tempo;
-                        if b0 > self.clock_from {
+                        if b0 > pos {
                             p as u32
                         } else {
-                            p as u32 + (tempo.seconds_between(b0, self.clock_from) * f64::from(sr)) as u32
+                            p as u32 + (tempo.seconds_between(b0, pos) * f64::from(sr)) as u32
                         }
                     };
-                    if self.clock_from > 1e-9 {
-                        let spp = ((self.clock_from * 4.0).round() as i64).rem_euclid(16384) as u16;
+                    if pos > 1e-9 {
+                        let spp = ((pos * 4.0).round() as i64).rem_euclid(16384) as u16;
                         mout(
                             &mut self.midi_out_tx,
                             self.block_t0,
@@ -3196,10 +3199,11 @@ impl Rt {
                     self.clock_started = true;
                 }
                 if self.clock_started && self.preroll == 0 {
-                    // pulses are measured from the segment's own start: with the downbeat
-                    // split, the first pass's pf sits inside it and a from-pf offset put
-                    // every first-pass pulse late by the count-in remainder
-                    let (pf, base) = if was_started { (b0, b0) } else { (self.clock_from, self.clock_from) };
+                    // pulses are measured from the segment's own start: a start that waited
+                    // (pending flush) resumes at the CURRENT interval — the pulses between
+                    // the old downbeat and here are history, not scheduled (see above) —
+                    // and with the downbeat split, the first pass's pf sits inside it
+                    let (pf, base) = if was_started { (b0, b0) } else { (b0.max(self.clock_from), b0.max(self.clock_from)) };
                     let tempo = &self.timeline.tempo; // fresh borrow: the one above ended at `schedule`
                                                       // the pulse AT the lower bound fires here (the segment before it ended
                                                       // at `pf` and excluded it): a pulse on a callback or loop boundary is

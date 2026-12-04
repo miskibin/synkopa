@@ -423,3 +423,118 @@ fn a_stop_flush_survives_a_full_ring_and_delivers_when_the_sink_resumes() {
     e.stop().unwrap();
     let _ = peak_of(&mut rt, 4);
 }
+
+#[test]
+fn a_delayed_clock_resumes_at_the_current_interval_without_historical_pulses() {
+    // miskibin's check on #481: while a pending flush holds the clock, the transport keeps
+    // playing — when the flush finally clears, the clock must resume from the CURRENT
+    // interval (song position + continue), never retro-firing the pulses the gear missed.
+    // The old code measured from the old downbeat and burst-fired every skipped pulse.
+    let dir = tempdir().unwrap();
+    let wav = a440_wav(dir.path());
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let (srcs, ..) = e.import_audio(std::slice::from_ref(&wav), None).unwrap();
+    let p = e.project();
+    let id = p.next_id;
+    let ch = Channel {
+        func: Default::default(),
+        id,
+        name: "A440".into(),
+        color: "#47b8a8".into(),
+        src: ChannelSrc::Sample { source: srcs[0], sampler: SamplerState::default(), slices: vec![] },
+        vol: VOL_UNITY,
+        pan: 0.0,
+        mute: false,
+        solo: false,
+        insert: None,
+        root: SAMPLE_ROOT,
+        group: None,
+        midi_out: Some(MidiOut { device: "Test Out".into(), chan: 0 }),
+    };
+    // dense enough to refill the ring during the stall
+    let notes: Vec<Note> = (0..3000).flat_map(|step| [60, 61, 62, 63].map(|key| Note::new(id, step as f32, 1.0, Some(key)))).collect();
+    let pat = Pattern {
+        id: 50,
+        name: "wall".into(),
+        color: "#fff".into(),
+        len: 750.0,
+        min_len: 750.0,
+        bar: 4.0,
+        notes,
+        swing: 0.0,
+        channel_loops: std::collections::BTreeMap::new(),
+    };
+    let clip = Clip {
+        id: 60,
+        track: 0,
+        start: 0.0,
+        len: 750.0,
+        offset: 0.0,
+        kind: ClipKind::Pat,
+        source: 50,
+        muted: false,
+        gain: 0.0,
+        fade_in: 0.0,
+        fade_out: 0.0,
+        pan: 0.0,
+        norm: false,
+        rev: false,
+        tune: None,
+        stretch: 1.0,
+        resample: false,
+        follow_tempo: false,
+        pitch: 0.0,
+        insert: None,
+        warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
+        root: 60,
+    };
+    e.apply(
+        &[Op::PutChannel { channel: ch, index: None }, Op::PutPattern { pattern: pat }, Op::PutClips { clips: vec![clip] }],
+        false,
+        None,
+    )
+    .unwrap();
+    let events = sink_events();
+    wire_stalled_sink(&e, &events, 1500, 40);
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.play(0.0);
+    // render for ~1.2 s of wall while the sink is stalled (~1.5 s): the ring fills with
+    // the dense pattern and stays full
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1200);
+    while std::time::Instant::now() < deadline {
+        peak_of(&mut rt, 50);
+    }
+    // stop inside the stalled window: the flush cannot enter the full ring and stays
+    // pending; resume the transport mid-song BEFORE the sink un-stalls, so the transport
+    // runs far past beat 8 while the flush waits — the clock must then re-position to the
+    // CURRENT interval when the pending flush lands
+    e.stop().unwrap();
+    e.play(8.0);
+    let mut resumed = false;
+    for _ in 0..3000 {
+        peak_of(&mut rt, 20);
+        if events.lock().unwrap().iter().any(|(_, _, b)| b[0] == 0xF2) {
+            resumed = true;
+            break;
+        }
+    }
+    assert!(resumed, "the clock resumes once the pending flush lands");
+    let got = events.lock().unwrap().clone();
+    // the initial start (at the downbeat) precedes the resume; the resume itself
+    // re-positions to the CURRENT interval and never sends a stale FA behind it
+    let fa = got.iter().position(|(_, _, b)| b[0] == 0xFA).expect("the initial start");
+    let f2 = got.iter().position(|(_, _, b)| b[0] == 0xF2).expect("the resume");
+    assert!(fa < f2, "the initial start came first");
+    assert!(!got[f2..].iter().any(|(_, _, b)| b[0] == 0xFA), "no stale FA after the resume");
+    let spp_bytes = got[f2].2;
+    let spp = spp_bytes[1] as usize | ((spp_bytes[2] as usize) << 7);
+    assert!(spp > 32, "the position is the current interval, not the old downbeat's 32: {spp}");
+    // no historical burst: the whole stream stays at played-rate (~51 pulses/s of
+    // transport), never the skipped beats' worth
+    let f8 = got.iter().filter(|(_, _, b)| b[0] == 0xF8).count();
+    assert!(f8 < 2000, "no burst of historical pulses: {f8}");
+    e.stop().unwrap();
+    let _ = peak_of(&mut rt, 4);
+}
