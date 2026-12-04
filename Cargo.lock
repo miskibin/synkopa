@@ -6208,6 +6208,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wave-midi-out"
+version = "0.4.0"
+dependencies = [
+ "midir",
+ "parking_lot",
+]
+
+[[package]]
 name = "wave-perf"
 version = "0.4.0"
 dependencies = [
