@@ -679,7 +679,7 @@ pub fn plugin_load_anyway(app: &dyn Host, id: u64) -> R<()> {
             None => return Err(format!("no plugin effect or plugin channel has id {id}")),
         },
     };
-    app.plugins().trust(&plugin, instrument);
+    app.plugins().trust(id, &plugin, instrument);
     app.ensure_live_plugins();
     app.engine().retry_plugins();
     Ok(())
