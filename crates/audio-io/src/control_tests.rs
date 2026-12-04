@@ -337,3 +337,22 @@ fn choosing_the_same_devices_again_retries_a_fallback_and_nothing_else() {
     assert_eq!(rig.opens.load(SeqCst), 3, "choosing it again tries the named output again");
     assert_eq!(st.unavailable_output, None);
 }
+
+#[test]
+fn stopping_audio_after_giving_up_keeps_it_stopped_when_the_device_returns() {
+    let rig = Arc::new(Rig::default());
+    let mut c = control(&rig, Engine::new(Project::empty(), Arc::new(NoPlugins)));
+    rig.absent.store(true, SeqCst);
+    give_up(&mut c);
+    let opens = rig.opens.load(SeqCst);
+    c.gave_up = Some(Instant::now()); // the next look at the device list is due
+    // the app shuts down (or the user stops audio)
+    let (tx, _rx) = mpsc::channel();
+    c.handle(Req::Stop(tx));
+    rig.absent.store(false, SeqCst);
+    for _ in 0..3 {
+        c.watch(false);
+    }
+    assert_eq!(rig.opens.load(SeqCst), opens, "a stopped engine is not reopened");
+    assert!(c.gave_up.is_none());
+}

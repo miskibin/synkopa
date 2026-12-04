@@ -450,3 +450,24 @@ fn recording_over_a_warped_clip_leaves_its_timing_alone() {
     assert!(p.comps.is_empty(), "no comp consumed the warped clip");
     assert!(p.clips.iter().any(|c| c.start == 6.0 && c.kind == ClipKind::Audio), "the pass landed beside it");
 }
+
+#[test]
+fn a_tempo_change_keeps_the_seconds_a_take_skips() {
+    let e = Engine::new(dry_project(), Arc::new(NoPlugins));
+    e.apply(&[Op::SetBpm { bpm: 120.0 }], false, None).unwrap();
+    let dir = tmp("tempo-offset");
+    let srcs = three_takes(&e, &dir);
+    let mut comp = comp_with(&srcs, vec![r(9001, 0.0, 8.0)]);
+    // 2 beats at 120 BPM = 1 s of lead-in skipped, like a later loop pass keeps
+    comp.takes[0].offset = 2.0;
+    e.apply(&[Op::PutComp { comp }], false, None).unwrap();
+    let secs = |e: &Engine| {
+        let p = e.project();
+        p.comps[0].takes[0].offset * 60.0 / p.bpm
+    };
+    assert!((secs(&e) - 1.0).abs() < 1e-9);
+    e.apply(&[Op::SetBpm { bpm: 90.0 }], false, None).unwrap();
+    assert!((secs(&e) - 1.0).abs() < 1e-9, "skips {} s at 90 BPM", secs(&e));
+    assert!(e.undo());
+    assert!((e.project().comps[0].takes[0].offset - 2.0).abs() < 1e-9);
+}

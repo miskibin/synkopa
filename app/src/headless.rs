@@ -52,7 +52,7 @@ pub struct Headless {
 
 impl Headless {
     pub(crate) fn new(project: Project) -> Self {
-        let plugins = Plugins::new();
+        let plugins = Plugins::headless();
         crate::plugins::register_bundled(None);
         let engine = Engine::new(Project::empty(), plugins.factory());
         // a fresh engine has no recording take: this cannot fail

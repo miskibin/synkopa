@@ -104,11 +104,14 @@ export function rollDown(ctx: RollCtx, e: RollPtr): void {
       ctx.say(s.size ? t('b.pe.selCopy', { x: notesText(s.size) }) : t('b.pe.noSel'));
     };
     if (tool.id === 'erase') return toggle();
-    const idx = ctx.sel().has(i)
+    const picked = ctx.sel().has(i);
+    const idx = picked
       ? [...ctx.sel()].filter(k => k !== i && ctx.notes()[k]?.ch === ctx.ch().id).concat(i)
       : [i];
     ctx.setLastLen(ctx.notes()[i].len, !!ctx.notes()[i].trig); ctx.setLastVel(ctx.notes()[i].v ?? 1);
-    return moveDrag(ctx, e, idx, 'move', undefined, toggle);
+    // a note the pencil grabbed (not a selection) stays the drawing tool's pick: no stretch handle
+    const drawn = !picked && (tool.id === 'draw' || tool.id === 'paint');
+    return moveDrag(ctx, e, idx, 'move', undefined, toggle, drawn);
   }
   // the stamp tool's right button: the chord is the unit, so the whole chord at the
   // clicked step goes (the plain eraser keeps its per-note sweep on every other tool)

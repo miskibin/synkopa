@@ -9,8 +9,9 @@ import { noteShape, velProp, unitOf, grewSay, type Mods, type Pt, type RollCtx, 
 
 /** Drags notes `idx` (the last one leads). `clone`: Shift+drag — once the pointer really
  * moves, copies of the notes are made and moved instead (originals stay), one undo step;
- * released without moving, `clone` (the click) runs instead. */
-export function moveDrag(ctx: RollCtx, e: RollPtr, idx0: number[], mode: 'move' | 'resize', g?: RollGesture, clone?: () => void) {
+ * released without moving, `clone` (the click) runs instead. `drawn`: the copies are the
+ * drawing tool's pick (no stretch handle), like the pencil's own note. */
+export function moveDrag(ctx: RollCtx, e: RollPtr, idx0: number[], mode: 'move' | 'resize', g?: RollGesture, clone?: () => void, drawn = false) {
   let idx = idx0;
   let orig = ctx.notes().slice();
   const p0 = e.p, lead = orig[idx[idx.length - 1]] ?? orig[idx[0]];
@@ -29,7 +30,7 @@ export function moveDrag(ctx: RollCtx, e: RollPtr, idx0: number[], mode: 'move' 
       orig = r.notes; idx = r.idx;
       gest = ctx.gest(t('b.pe.gestClone'));
       gest.update([ctx.notesOp(orig)]);
-      ctx.setSel(new Set(idx)); // after the copies exist: the selection drops indices that do not
+      ctx.setSel(new Set(idx), drawn); // after the copies exist: the selection drops indices that do not
       ctx.say(t('b.pe.cloning', { x: notesText(idx.length) }));
     }
     if (!moved) ctx.setDragCursor(mode === 'move' ? 'grabbing' : 'ew-resize');

@@ -500,6 +500,24 @@ describe('modifiers and the shared chain', () => {
     expect(c.rec.sels.at(-1)).toEqual([]); // the clone had selected the copy; the click toggles it off
   });
 
+  it('a pencil Shift+drag clone is the drawing tool pick (no stretch handle), a selection clone is not', () => {
+    const c = makeCtx([note(4, 60), note(12, 64)]);
+    let drawn: boolean | undefined;
+    const set = c.ctx.setSel;
+    c.ctx.setSel = (s, d) => { drawn = d; set(s, d); };
+    down(c, 0, at(5, 60), { shift: true });
+    c.drag()?.move(mv(c, at(9, 62)));
+    c.drag()?.up(mv(c, at(9, 62)));
+    expect(drawn).toBe(true);
+    // a real selection of both notes, cloned with the pencil: the copies keep the handle
+    c.ctx.setSel(new Set([0, 1]));
+    down(c, 0, at(5, 60), { shift: true });
+    c.drag()?.move(mv(c, at(9, 66)));
+    c.drag()?.up(mv(c, at(9, 66)));
+    expect(c.rec.sels.at(-1)).toHaveLength(2);
+    expect(drawn).toBeFalsy();
+  });
+
   it('Shift+drag on empty adds a marquee to the selection — every tool but Draw keeps it', () => {
     const c = makeCtx([note(4, 60), note(8, 62)], 'select');
     down(c, 0, at(1, 40), { shift: true });
