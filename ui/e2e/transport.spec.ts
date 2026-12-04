@@ -1,5 +1,5 @@
 import { VOL_UNITY } from '../src/api/types';
-import { centre, drag, engine, expect, MOD, pollEngine, test } from './fixtures';
+import { centre, drag, engine, expect, MOD, pollEngine, test, toolbarSettled } from './fixtures';
 
 test.describe('Transport', () => {
   test('Main volume turns with a vertical drag only (FL); a double click or Alt+click resets it', async ({ app }) => {
@@ -37,6 +37,9 @@ test.describe('Transport', () => {
     await input.fill('90');
     await input.press('Enter');
     await pollEngine(app, s => s.project.bpm).toBe(90);
+    // the edit made the project dirty: its dot may refit the toolbar (not what this test is about)
+    await expect(app.locator('.toolbar .dirty')).toBeVisible();
+    await toolbarSettled(app);
     const tapBox = await tap.boundingBox();
 
     await bpm.dblclick();
