@@ -282,7 +282,7 @@ a { color: var(--blue); }
 .strips { flex: 1; min-width: 0; display: flex; overflow-x: auto; overflow-y: hidden; }
 /* the Master stays in view while the inserts scroll under it (docked row, with or without the
    cable lane #437; the routed Mix view keeps it in place, where its cables are drawn) */
-.strips:not(.routed) > .strip:first-child, .mixer:not(.full) .strips.routed > .striprow > .strip:first-child { position: sticky; left: 0; z-index: 2; }
+.mixer:not(.full) .strips > .striprow > .strip:first-child { position: sticky; left: 0; z-index: 2; }
 .strip { width: 86px; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 0 6px 8px; background: var(--bg4); border-right: 1px solid var(--sep); min-height: 0; }
 .strip.on { background: var(--sel-bg2); box-shadow: inset 0 0 0 1px var(--sel-ring); }
 /* also selected (Ctrl+Shift+click): part of the group, without being the strip whose effects are shown */
@@ -1473,6 +1473,7 @@ select option { background: var(--bg4); color: var(--fg); }
 /* mixer: pan + stereo width side by side */
 /* routing (Mixer.tsx RouteLane): the strips' row, the cable lane under it — maximized, and docked
    while the title bar's Cables chip is on (#437) */
+.strips:not(.routed) > .striprow { display: contents; }
 .strips.routed { flex-direction: column; }
 .strips.routed > .striprow { display: flex; flex: 1; min-height: 0; }
 /* docked, the row is as wide as its content (a viewport at least): the sticky Master rides the

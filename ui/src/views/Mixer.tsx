@@ -691,18 +691,13 @@ function Strips(props: { full: boolean }) {
   });
   // the Master (first) strip is always built: the docked row keeps it pinned at the left while the rest scrolls
   const near = (i: number) => { if (i === 0) return true; const v = view(), sw = stripPx(), m = STRIP_MARGIN * sw; return (i + 1) * sw > v.x - m && i * sw < v.x + v.w + m; };
-  const row = () => (
-    <>
-      <For each={S.project.inserts}>{(m, i) => <Show when={near(i())} fallback={<div class="strip" />}><Strip m={m} idx={i()} full={props.full} routed={routed()} lay={lay()} fxRows={fxRows()} /></Show>}</For>
-      <button class="addIns" onClick={A.addInsert} title={tr('c.mix.addInsert')}>+</button>
-    </>
-  );
   return (
     <div ref={el} class={['strips', 'sw-' + prefs().mixStrip, { routed: props.full || routed(), noscale: !lay().scale, bare: lay().knobs === 'none', novals: !prefs().mixKnobVals }]} style={{ '--strip-w': stripPx() + 'px' }}>
-      <Show when={props.full || routed()} fallback={row()}>
-        <div class="striprow">{row()}</div>
-        <Show when={routed()}><RouteLane compact={!props.full} scrollX={view().x} /></Show>
-      </Show>
+      <div class="striprow">
+        <For each={S.project.inserts}>{(m, i) => <Show when={near(i())} fallback={<div class="strip" />}><Strip m={m} idx={i()} full={props.full} routed={routed()} lay={lay()} fxRows={fxRows()} /></Show>}</For>
+        <button class="addIns" onClick={A.addInsert} title={tr('c.mix.addInsert')}>+</button>
+      </div>
+      <Show when={routed()}><RouteLane compact={!props.full} scrollX={view().x} /></Show>
     </div>
   );
 }

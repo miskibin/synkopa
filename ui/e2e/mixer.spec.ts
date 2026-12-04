@@ -240,3 +240,25 @@ test.describe('Mixer', () => {
     }, added.id)).toBeGreaterThan(0.9);
   });
 });
+
+test('resizing the docked Mixer keeps channel strips mounted as the cable lane appears and disappears', async ({ app }) => {
+  const panel = app.locator('.mixer.docked');
+  const strips = panel.locator('.strips');
+  const channel = strips.locator('.strip[data-ins="1"]');
+  await expect(channel).toBeVisible();
+  const original = await channel.elementHandle();
+  const splitter = app.locator('.docksplit').last();
+  const resizeTo = async (height: number) => {
+    const start = await centre(splitter);
+    const delta = height - await strips.evaluate(el => el.clientHeight);
+    await drag(app, start, { x: start.x, y: start.y - delta }, { steps: 12 });
+  };
+  await resizeTo(400);
+  await expect(panel.locator('.routelane')).toBeVisible();
+  await resizeTo(220);
+  await expect(panel.locator('.routelane')).toHaveCount(0);
+  expect(await original!.evaluate(el => el.isConnected)).toBe(true);
+  await resizeTo(400);
+  await expect(panel.locator('.routelane')).toBeVisible();
+  expect(await original!.evaluate(el => el.isConnected)).toBe(true);
+});
