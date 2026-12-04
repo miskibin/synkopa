@@ -95,7 +95,7 @@ fn clock_reaches_only_clock_ports_but_the_flush_reaches_all() {
     m.sink(OutMsg { chan: ALL_PORTS, bytes: [0xF2, 0, 0] });
     assert_eq!(notes_sent_to(&log, "id-Notes").len(), 0);
     m.sink(OutMsg { chan: ALL_PORTS, bytes: [0xFC, 0, 0] });
-    assert_eq!(notes_sent_to(&log, "id-Notes"), vec![vec![0xFC, 0, 0]], "the stop flush reaches every open port");
+    assert!(notes_sent_to(&log, "id-Notes").is_empty(), "transport Stop must not stop an independently running sequencer");
     assert_eq!(notes_sent_to(&log, "id-Sync").last().unwrap(), &vec![0xFC, 0, 0]);
     m.sink(OutMsg { chan: ALL_PORTS, bytes: [0xB0, 123, 0] });
     assert_eq!(sent_to(&log, "id-Notes").last().unwrap(), &vec![0xB0, 123, 0], "the all-notes-off flush too");

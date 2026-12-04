@@ -118,10 +118,9 @@ impl MidiOutManager {
         let mut inner = self.inner.lock();
         match msg.chan {
             ALL_PORTS => {
-                // sync bytes (F8/FA/FB/F2) only to the ports that asked for the clock; the
-                // stop flush (FC, CC 123) reaches every open port — stuck notes are nobody's
-                // friend, synced or not
-                let flush = msg.bytes[0] == 0xFC || msg.bytes[0] & 0xF0 == 0xB0;
+                // Only clock-enabled ports follow transport. Every routed port still releases
+                // notes and sustain when playback stops.
+                let flush = msg.bytes[0] & 0xF0 == 0xB0;
                 for live in inner.ports.iter_mut() {
                     if flush || live.clock {
                         Self::deliver(live, &msg.bytes);
