@@ -165,7 +165,9 @@ fn playing_from_zero_sends_start_then_24ppq_clock_and_stop_flushes() {
                                  // already in the list, so FC alone proves nothing)
     until(|| {
         let l = events.lock().unwrap();
-        l.iter().any(|(_, _, b)| b[0] == 0xFA) && l.iter().filter(|(_, _, b)| b[0] & 0xF0 == 0xB0 && b[1] == 123).count() >= 32
+        l.iter().any(|(_, _, b)| b[0] == 0xFA)
+            && l.iter().filter(|(_, _, b)| b[0] & 0xF0 == 0xB0 && b[1] == 123).count() >= 32
+            && l.iter().filter(|(_, _, b)| b[0] & 0xF0 == 0xB0 && b[1] == 64).count() >= 32
     });
 
     let got = events.lock().unwrap().clone();
