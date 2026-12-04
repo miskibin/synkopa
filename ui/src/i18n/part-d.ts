@@ -1,5 +1,19 @@
 // Localization part d: keys of the files owned by one translation pass (see ui/README.md).
 export const en = {
+  'sk.generate': "Generate",
+  'sk.prompt': "Describe an instrument or texture…",
+  'sk.bars': "Bars",
+  'sk.take': "Take {n}",
+  'sk.rendering': "Rendering take {n} of 3…",
+  'sk.setup': "Install the optional local renderer from the Synkopa source folder. The installer builds ace-synth and downloads 2.57 GB of model weights to this folder.",
+  'sk.recheck': "Check installation",
+  'sk.desktop': "Loop generation is available in the desktop app.",
+  'sk.add': "Add to Playlist",
+  'sk.preview': "Preview with project",
+  'sk.noKey': "No key",
+  'sk.meter': "Generation currently supports constant tempo (30–300 BPM) in 4/4.",
+  'sk.transport': "Could not start project playback.",
+
   'd.pitch.tool.main': 'Pitch',
   'd.pitch.tip.main': 'Drag a note ↕ — snaps to the scale, Alt = free (cents) · double-click = split',
   'd.pitch.tool.drift': 'Drift',
@@ -1376,6 +1390,20 @@ export const en = {
 } as const;
 
 export const pl: Record<keyof typeof en, string> = {
+  'sk.generate': "Generuj",
+  'sk.prompt': "Opisz instrument lub teksturę…",
+  'sk.bars': "Takty",
+  'sk.take': "Wariant {n}",
+  'sk.rendering': "Generowanie wariantu {n} z 3…",
+  'sk.setup': "Uruchom instalator w katalogu źródłowym Synkopy. Zbuduje ace-synth i pobierze 2,57 GB wag do tego folderu.",
+  'sk.recheck': "Sprawdź instalację",
+  'sk.desktop': "Generowanie pętli jest dostępne w aplikacji desktopowej.",
+  'sk.add': "Dodaj do Playlisty",
+  'sk.preview': "Odsłuch z projektem",
+  'sk.noKey': "Brak tonacji",
+  'sk.meter': "Generator obsługuje obecnie stałe tempo (30–300 BPM) w metrum 4/4.",
+  'sk.transport': "Nie udało się uruchomić odtwarzania projektu.",
+
   'd.pitch.tool.main': 'Wysokość',
   'd.pitch.tip.main': 'Przeciągnij nutę ↕ — przyciąga do skali, Alt = swobodnie (centy) · 2× klik = podziel',
   'd.pitch.tool.drift': 'Dryf',

@@ -1,3 +1,4 @@
+import { LoopSketchpad } from './LoopSketchpad';
 import { recentSamples, rememberSample } from '../state/recentSamples';
 import { favs, isFav, toggleFav } from '../state/browserFavs';
 import { createMemo, For, Match, Show, Switch } from 'solid-js';
@@ -747,6 +748,7 @@ function FileList(props: { k: string }) {
 }
 
 function LibraryTab() {
+  const [sketch, setSketch] = createSignal(false);
   let contentEl: HTMLDivElement | undefined;
   onMount(() => {
     void ensure(STD);
@@ -900,6 +902,8 @@ function LibraryTab() {
           {t('d.br.f.fits')} <span class="mono">{bpmText(song().bpm)}<Show when={song().key}>{k => ' · ' + shortKey(k())}</Show></span>
         </button>
       </div>
+      <button class="bhead" onClick={() => setSketch(true)}>Loop Sketchpad…</button>
+      <Show when={sketch()}><LoopSketchpad close={() => setSketch(false)} /></Show>
       <div class="scroll" ref={listEl} tabindex={0} onKeyDown={onListKey}>
         <Show when={filtering() && analysisPending() > 0}><div class="bnote banalyse">{t('d.br.f.analysing', { n: analysisPending() })}</div></Show>
         <Show when={lib.similar}>

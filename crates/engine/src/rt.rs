@@ -1490,6 +1490,8 @@ pub enum Cmd {
         n: u8,
     },
     Preview(Option<Box<Preview>>),
+    /// A looping audition. When anchored, its phase follows the song playhead.
+    LoopPreview(Box<Preview>, f64, Option<f64>),
     /// Play one note of a channel now (step clicks, the piano-roll keyboard). `pattern`
     /// decides where a track-routed channel is heard (that pattern's track).
     Audition {
@@ -1636,6 +1638,7 @@ pub struct Rt {
     record: rtrb::Producer<f32>,
     preview: Option<Box<Preview>>,
     preview_tail: Option<Box<Preview>>,
+    loop_preview: Option<(f64, Option<f64>)>,
     /// Pattern loop preview: pattern id, beats into it and the part of it that loops.
     pat_play: Option<Id>,
     pat_beat: f64,
@@ -1806,6 +1809,7 @@ impl Rt {
             record,
             preview: None,
             preview_tail: None,
+            loop_preview: None,
             pat_play: None,
             pat_beat: 0.0,
             pat_range: None,
@@ -2263,6 +2267,15 @@ impl Rt {
                     self.watch_n = n as usize;
                 }
                 Cmd::Preview(p) => self.replace_preview(p),
+                Cmd::LoopPreview(mut p, beats, anchor) => {
+                    if self.loop_preview.is_some() && anchor.is_none() {
+                        if let Some(old) = &self.preview {
+                            p.pos = (old.pos / old.end) * p.end;
+                        }
+                    }
+                    self.replace_preview(Some(p));
+                    self.loop_preview = Some((beats, anchor));
+                }
                 Cmd::Audition { chan, key, vel, len, pattern } => {
                     let tl = &*self.timeline;
                     if let Some(i) = tl.chans.iter().position(|c| c.id == chan) {
@@ -2640,6 +2653,9 @@ impl Rt {
     }
 
     fn stop(&mut self, at_end: bool) {
+        if matches!(self.loop_preview, Some((_, Some(_)))) {
+            self.replace_preview(None);
+        }
         self.playing = false;
         self.rec = false;
         self.rec_loop = false;
@@ -2658,9 +2674,10 @@ impl Rt {
     }
 
     fn replace_preview(&mut self, next: Option<Box<Preview>>) {
+        let was_looping = self.loop_preview.take().is_some();
         let next_is_preset = next.as_ref().is_some_and(|p| p.preset);
         if let Some(mut old) = std::mem::replace(&mut self.preview, next) {
-            if (old.preset || next_is_preset) && old.pos > old.start {
+            if (was_looping || old.preset || next_is_preset) && old.pos > old.start {
                 old.shorten_to_fade();
                 if let Some(tail) = self.preview_tail.replace(old) {
                     self.trash(Garbage::Preview(tail));
@@ -2677,6 +2694,7 @@ impl Rt {
     /// See [`Cmd::Silence`]. Allocation-free: buffers are zeroed in place, the preview goes to
     /// the garbage queue. Hosted plugins get note-offs (their own effect tails are theirs).
     fn silence(&mut self) {
+        self.loop_preview = None;
         self.live.all_off();
         self.voices.clear();
         self.synths.silence();
@@ -3235,8 +3253,24 @@ impl Rt {
                 self.trash(Garbage::Preview(done));
             }
         }
+        let phase = self.loop_preview.and_then(|(beats, anchor)| anchor.map(|a| ((self.heard(block_beat) - a) / beats).rem_euclid(1.0)));
         if let Some(pv) = self.preview.as_mut() {
-            pv.mix(&mut out_l[at..at + n], &mut out_r[at..at + n], sr);
+            if let Some(phase) = phase {
+                pv.pos = phase * pv.end;
+            }
+            if self.loop_preview.is_some() {
+                let step = pv.rate * pv.audio.sr as f64 / f64::from(sr);
+                let mut offset = 0;
+                while offset < n {
+                    pv.pos = pv.pos.rem_euclid(pv.end);
+                    let count = (((pv.end - pv.pos) / step).ceil() as usize).clamp(1, n - offset);
+                    pv.mix(&mut out_l[at + offset..at + offset + count], &mut out_r[at + offset..at + offset + count], sr);
+                    offset += count;
+                }
+                pv.pos = pv.pos.rem_euclid(pv.end);
+            } else {
+                pv.mix(&mut out_l[at..at + n], &mut out_r[at..at + n], sr);
+            }
             if !pv.preset {
                 fset(&self.shared.preview_pos, (pv.pos / pv.audio.sr as f64) as f32);
             }

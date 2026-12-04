@@ -1,0 +1,77 @@
+"""Install the optional local renderer for Synkopa. Requires Python 3, Git, CMake and a C++ compiler."""
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+from urllib.request import urlopen
+
+ACE = "973517be024ff8b6bbd50e0adc9e308ab2ed71b3"
+MODELS = "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/"
+FILES = {
+    "acestep-v15-turbo-Q4_K_M.gguf": "55b4d8514850f3d0f82536f37e99673aaf48df802b5ae5b153eea32a2e2daa5e",
+    "Qwen3-Embedding-0.6B-Q8_0.gguf": "972f23255e46adfe744a0eb9a0039f3c63988f65753b0968d776e8b27168c321",
+    "vae-BF16.gguf": "0599862ac5d15cd308e1d2e368373aea6c02e25ebd1737ad4a4562a0901b0ef8",
+}
+
+
+def runtime_dir():
+    if "SYNKOPA_SKETCHPAD_HOME" in os.environ:
+        return Path(os.environ["SYNKOPA_SKETCHPAD_HOME"]).resolve()
+    if sys.platform == "win32":
+        data = Path(os.environ["LOCALAPPDATA"])
+    elif sys.platform == "darwin":
+        data = Path.home() / "Library/Application Support"
+    else:
+        data = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+    return data / "WAVE/Loop Sketchpad"
+
+
+def digest(path):
+    result = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            result.update(chunk)
+    return result.hexdigest()
+
+
+def install():
+    root = runtime_dir()
+    models = root / "models"
+    models.mkdir(exist_ok=True, parents=True)
+    name = "ace-synth.exe" if os.name == "nt" else "ace-synth"
+    print(f"Installing local CPU renderer and 2.57 GB of weights in {root}", flush=True)
+    with tempfile.TemporaryDirectory(dir=root) as work:
+        work = Path(work)
+        source, build = work / "source", work / "build"
+        subprocess.run(["git", "init", "-q", str(source)], check=True)
+        for args in [
+            ["fetch", "--depth", "1", "https://github.com/ServeurpersoCom/acestep.cpp.git", ACE],
+            ["checkout", "--detach", "FETCH_HEAD"],
+            ["submodule", "update", "--init", "--recursive", "--depth", "1"],
+        ]:
+            subprocess.run(["git", "-C", str(source), *args], check=True)
+        subprocess.run(["cmake", "-S", str(source), "-B", str(build), "-DCMAKE_BUILD_TYPE=Release",
+                        "-DBUILD_SHARED_LIBS=OFF", "-DGGML_METAL=OFF", "-DGGML_BLAS=OFF"], check=True)
+        subprocess.run(["cmake", "--build", str(build), "--target", "ace-synth", "--config", "Release", "--parallel", "4"], check=True)
+        binary = next(build.rglob(name))
+        for filename, sha in FILES.items():
+            dest = models / filename
+            if dest.is_file() and digest(dest) == sha:
+                continue
+            print(f"Downloading {filename}", flush=True)
+            partial = work / filename
+            with urlopen(MODELS + filename, timeout=120) as stream, partial.open("wb") as out:
+                shutil.copyfileobj(stream, out, length=1024 * 1024)
+            if digest(partial) != sha:
+                raise RuntimeError(f"Checksum mismatch: {filename}")
+            partial.replace(dest)
+        shutil.copy2(binary, work / name)
+        (work / name).replace(root / name)
+    print("Ready. Open Library → Loop Sketchpad in Synkopa.")
+
+
+if __name__ == "__main__":
+    install()

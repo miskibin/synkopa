@@ -65,3 +65,6 @@ gtk = "0.18"
 gdkx11 = "0.18"
 libloading = "0.9"
 webkit2gtk = "2"
+
+[dependencies.wave-loop-sketchpad]
+path = "../crates/loop-sketchpad"
