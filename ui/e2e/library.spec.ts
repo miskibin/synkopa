@@ -1,4 +1,35 @@
-import { expect, test } from './fixtures';
+import { expect, MOD, test } from './fixtures';
+
+test('Ctrl+F opens the Library and focuses sample search', async ({ app }) => {
+  const browser = app.locator('.browser');
+  const search = browser.getByRole('textbox', { name: 'Search samples' });
+  const shortcut = `${MOD}+f`;
+
+  await app.keyboard.press('Alt+F8');
+  await expect(browser).toBeHidden();
+  await app.keyboard.press(shortcut);
+  await expect(search).toBeFocused();
+  await app.keyboard.type('snare');
+  await expect(browser.locator('.fitem').first()).toBeVisible();
+
+  await app.keyboard.press('ArrowDown');
+  await expect(browser.locator('.scroll')).toBeFocused();
+  await app.keyboard.press(shortcut);
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('snare');
+
+  await browser.getByRole('button', { name: 'AUDIO', exact: true }).click();
+  await expect(search).toBeHidden();
+  await app.keyboard.press(shortcut);
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('snare');
+
+  await app.locator('.mixhd').dblclick({ position: { x: 700, y: 12 } });
+  await expect(app.locator('.mixview')).toBeVisible();
+  await app.keyboard.press(shortcut);
+  await expect(search).toBeFocused();
+  await expect(app.locator('.mixview')).toBeHidden();
+});
 
 test('Library collapse all closes the tree, clears search and remembers the closed groups', async ({ app }, testInfo) => {
   const browser = app.locator('.browser');
