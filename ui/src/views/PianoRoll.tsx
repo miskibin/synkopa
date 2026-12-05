@@ -18,7 +18,7 @@ import { clipOfPattern, patBeatAt, songBeatIn } from '../lib/patLoop';
 import { rgba, T, themeVersion } from '../ui/theme';
 import { curBeat, patRecState, patRecSteps } from '../state/telemetry';
 import { clamp, panText } from '../lib/format';
-import { autoRollSnap, barOf, duplicateRight, barLenMap, keyOf, noteAt, noteWidth, notesText, ROLL_SNAPS, ROLL_SNAPS_TRIPLET, rollSnapName, scaleMask, stepsOf, transpose, velOf } from '../lib/pattern';
+import { autoRollSnap, barOf, duplicateRight, rotateRollNotes, barLenMap, keyOf, noteAt, noteWidth, notesText, ROLL_SNAPS, ROLL_SNAPS_TRIPLET, rollSnapName, scaleMask, stepsOf, transpose, velOf } from '../lib/pattern';
 import { compiledSig } from '../lib/signatures';
 import { noteName } from '../lib/pitch';
 
@@ -37,6 +37,7 @@ import { GridChip, ToolSeg, type ChipOption } from '../ui/EditorBar';
 import { Knob } from '../ui/Knob';
 import { LANE_ICONS, LaneSwitch } from '../ui/LaneSwitch';
 import { selectionSpan, vocalsUnder } from '../lib/melody';
+import { typingIn } from '../lib/keys';
 import { fmtPos } from '../lib/format';
 import { midiExport, midiImport, openPitchEditor, seekSong, switchMode } from '../state/actions';
 import { APP_GLYPH as G } from '../ui/menuIcons';
@@ -715,18 +716,29 @@ function Roll(props: { z: number; docked?: boolean }) {
   const moveSelToPattern = () => { const idx = [...sel()]; setSel(new Set<number>()); moveNotesToNewPattern(pt(), idx); };
   const onKey = (e: KeyboardEvent) => {
     const tg = (e.target as HTMLElement).tagName;
-    if (tg === 'INPUT' || tg === 'SELECT') return;
+    if (tg === 'INPUT' || tg === 'SELECT' || typingIn(e.target as HTMLElement)) return;
     const k = e.key.toLowerCase(), m = e.ctrlKey || e.metaKey;
     const tl = TOOLS.find(x => x.key === k);
     const stop = () => { e.preventDefault(); e.stopPropagation(); };
-    if (tl && !m && !e.altKey) { stop(); setRollTool(tl.id); say(t('b.pe.rollTool', { tool: t(tl.label) })); return; }
+    const primaryOnly = m && !e.shiftKey && !e.altKey;
+    // Unassigned modified edit keys must not fall through to Playlist paste/delete.
+    if ((m && e.altKey && ['v', 'x', 'c', 'a', 'b', 'd'].includes(k)) ||
+        ((m || e.altKey || e.shiftKey) && (e.key === 'Delete' || e.key === 'Backspace'))) { stop(); return; }
+    if (tl && !m && !e.altKey && !e.shiftKey) { stop(); setRollTool(tl.id); say(t('b.pe.rollTool', { tool: t(tl.label) })); return; }
     if (k === 's' && !m && !e.altKey && !e.shiftKey) { stop(); toggleSlide(); return; }
-    if (m && k === 'a') { stop(); setSel(new Set(chanNotes().map(x => x.i))); say(t('b.pe.selected', { x: notesText(chanNotes().length) })); return; }
+    if (primaryOnly && k === 'a') { stop(); setSel(new Set(chanNotes().map(x => x.i))); say(t('b.pe.selected', { x: notesText(chanNotes().length) })); return; }
     // Shift+I: invert the selection within the channel
     if (e.shiftKey && !m && !e.altKey && e.code === 'KeyI') {
       stop();
       const s = invertSelection(chanNotes().map(x => x.i), sel());
       setSel(s); say(s.size ? t('b.pr.inverted', { x: notesText(s.size) }) : t('b.pe.noSel'));
+      return;
+    }
+    if (e.shiftKey && !m && !e.altKey && e.code === 'Digit0') {
+      stop();
+      const beat = patPlayhead(pt());
+      const sx = clamp((beat >= 0 ? beat : rulerStart() ?? 0) * 4 * geo().pps - gridW() / 2, 0, maxSx());
+      setViewS(v => ({ ...v, sx }));
       return;
     }
     // zoom: Page Up / Down in / out around the pointer; Shift+1/2/3 = 1/4/16 bars, Shift+4 = the whole pattern
@@ -741,6 +753,14 @@ function Roll(props: { z: number; docked?: boolean }) {
     const s = [...sel()].filter(i => notesRaw()[i]?.ch === ch().id);
     /** FL: with nothing selected an edit key takes every note of the channel. */
     const orAll = () => (s.length ? s : chanNotes().map(x => x.i));
+    if (m && e.shiftKey && !e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      stop();
+      const indices = orAll();
+      if (!indices.length) return;
+      const delta = (e.key === 'ArrowLeft' ? -1 : 1) * (snapNow() || 1 / 32);
+      commitNotes(rotateRollNotes(notesRaw(), indices, patBar() * 4, delta), t('b.pr.rotateNotes'));
+      return;
+    }
     // Ctrl+Q quantize / Ctrl+L legato: the selection, or every note of the channel
     if (m && !e.shiftKey && !e.altKey && (k === 'q' || k === 'l')) {
       stop();
@@ -794,8 +814,8 @@ function Roll(props: { z: number; docked?: boolean }) {
       return;
     }
     // Ctrl+Shift+X: cut the selection out to a new pattern, in place (the playlist keeps it)
-    if (m && e.shiftKey && k === 'x') { stop(); if (s.length) moveSelToPattern(); else say(t('b.pe.noSel')); return; }
-    if (m && (k === 'c' || k === 'x') && !e.shiftKey) {
+    if (m && e.shiftKey && !e.altKey && k === 'x') { stop(); if (s.length) moveSelToPattern(); else say(t('b.pe.noSel')); return; }
+    if (primaryOnly && (k === 'c' || k === 'x')) {
       // copy takes every note when nothing is selected (FL); cut only ever removes a selection
       stop(); const w = k === 'x' ? s : orAll(); if (!w.length) { if (k === 'x') say(t('b.pe.noSel')); return; }
       setNoteClip(w.map(i => notesRaw()[i]));
@@ -803,7 +823,7 @@ function Roll(props: { z: number; docked?: boolean }) {
       say(t(k === 'x' ? 'b.pe.cutX' : 'b.pe.copiedX', { x: notesText(w.length) }));
       return;
     }
-    if (m && k === 'v' && !e.shiftKey) {
+    if (primaryOnly && k === 'v') {
       stop(); const clip = noteClip.notes; if (!clip.length) return;
       const a = noteClip.from ?? Math.min(...clip.map(n => n.step)), b = Math.max(...clip.map(n => n.step + n.len));
       // FL: copied notes keep their time, so a bar copied to another pattern or channel lands on the same
@@ -826,8 +846,8 @@ function Roll(props: { z: number; docked?: boolean }) {
       return;
     }
     // FL: Ctrl+D deselects (Ctrl+B duplicates)
-    if (m && k === 'd') { stop(); setSel(new Set<number>()); return; }
-    if (m && k === 'b') {
+    if (primaryOnly && k === 'd') { stop(); setSel(new Set<number>()); return; }
+    if (primaryOnly && k === 'b') {
       stop(); const w = orAll(); if (!w.length) return;
       const r = duplicateRight(notesRaw(), w);
       commitNotes(r.notes, t('b.pe.dupNotes')); setSel(new Set(r.idx));

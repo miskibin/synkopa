@@ -41,6 +41,12 @@ test('Piano roll keeps the edit position across pattern loops and resumes Follow
     }
   });
   await expect(time).toHaveAttribute('aria-valuenow', position!);
+  await app.keyboard.press('Shift+Digit0');
+  await expect(time).toHaveAttribute('aria-valuenow', '0');
+  await app.keyboard.down('Shift');
+  await app.mouse.wheel(0, 1200);
+  await app.keyboard.up('Shift');
+  await expect.poll(async () => Number(await time.getAttribute('aria-valuenow'))).toBeGreaterThan(0);
   await preview(); // stop
   await preview(); // restart
   await expect(time).toHaveAttribute('aria-valuenow', '0');
@@ -150,6 +156,16 @@ test('Piano roll: draw, move, transpose and delete a note, with undo', async ({ 
   // the pencil's own pick is no selection: FL's stretch handle shows only for notes the user selects
   await expect(roll.locator('.stretchh')).toBeHidden();
 
+  await app.keyboard.press(`${MOD}+c`);
+  await app.keyboard.press(`${MOD}+Alt+v`);
+  await app.keyboard.press(`${MOD}+Delete`);
+  await app.keyboard.press('Shift+d');
+  await expect(roll.locator('.ptools [role=radio][title^="Draw (P)"]')).toHaveAttribute('aria-checked', 'true');
+  expect(await notesOf(app, pat, ch)).toEqual([...before, drawn]);
+  await app.keyboard.press(`${MOD}+Shift+ArrowRight`);
+  await expect.poll(async () => (await notesOf(app, pat, ch)).some(same(drawn))).toBe(false);
+  await app.keyboard.press(`${MOD}+z`);
+  await expect.poll(async () => (await notesOf(app, pat, ch)).some(same(drawn))).toBe(true);
   // The drawn note is the active pick. The shortcut repeats it flush to its end.
   await app.keyboard.press(`${MOD}+b`);
   const copy = { ...drawn, step: drawn.step + drawn.len };

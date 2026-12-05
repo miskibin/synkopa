@@ -6,6 +6,7 @@
 import { t, type TranslationKey } from './i18n';
 import { freeRound } from './snap';
 import { migrateSatParams } from './saturator';
+import { mod } from './format';
 import { keysRange } from './keysKnobs';
 import { keysInstrument } from './keysCatalog';
 import { KEYS_DEFAULT_INSTRUMENT, KEYS_RELEASE, RATES, SAMPLE_ROOT, SAMPLER, samplerDefault, type ChanFunc, TOTAL_BEATS, type Channel, type Id, type Note, type Op, type Pattern, type Project, type SamplerState, type SigPoint } from '../api/types';
@@ -423,6 +424,16 @@ export function fillEvery(notes: readonly Note[], ch: Id, steps: number, n: numb
 /** Shift the channel's notes by `d` steps, wrapping around the pattern length. */
 export function rotate(notes: readonly Note[], ch: Id, steps: number, d: number): Note[] {
   return notes.map(n => n.ch === ch ? { ...n, step: ((((n.step + d) % steps) + steps) % steps) } : n);
+}
+
+/** Rotate each selected note start inside its own measure, keeping its length and expression. */
+export function rotateRollNotes(notes: readonly Note[], indices: readonly number[], barSteps: number, delta: number): Note[] {
+  const result = notes.slice();
+  for (const i of indices) {
+    const n = notes[i], start = Math.floor(n.step / barSteps) * barSteps;
+    result[i] = { ...n, step: start + mod(n.step - start + delta, barSteps) };
+  }
+  return result;
 }
 
 export const clearChannel = (notes: readonly Note[], ch: Id) => notes.filter(n => n.ch !== ch);
