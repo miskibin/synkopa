@@ -113,9 +113,9 @@ pub struct Safety {
 pub struct Hold {
     /// While the project opens: every plugin is refused.
     pub all: bool,
-    /// Once it is open: the plugins it holds (by key), until each is loaded anyway. A plugin the
+    /// Once it is open: the plugins it holds (by slot and plugin identity), until each is loaded anyway. A plugin the
     /// user adds afterwards is not among them and loads as usual.
-    pub keys: std::collections::HashSet<String>,
+    pub slots: HashMap<u64, Request>,
 }
 
 impl Safety {
@@ -182,17 +182,23 @@ impl Safety {
         self.save(&req.key(), &entry);
     }
 
+    pub fn is_held(&self, id: u64, req: &Request) -> bool {
+        let hold = self.held.lock();
+        hold.all || hold.slots.get(&id) == Some(req)
+    }
+
+    pub fn check_slot(&self, id: u64, req: &Request) -> Result<(), String> {
+        if self.is_held(id, req) {
+            return Err(held());
+        }
+        self.check(req)
+    }
+
     /// `Ok` when the plugin may be loaded into Synkopa: it passed (now or before), the user
     /// trusts it, or it cannot be checked here (no worker; the plugin refused to load in
     /// the check too, which loading it here will say again). `Err` with the sentence its
     /// slot shows, starting with [`UNSAFE`], when it crashed or hung.
     pub fn check(&self, req: &Request) -> Result<(), String> {
-        {
-            let h = self.held.lock();
-            if h.all || h.keys.contains(&req.key()) {
-                return Err(held());
-            }
-        }
         if let Some(v) = self.verdict(req) {
             return refusal(&v);
         }
@@ -240,8 +246,8 @@ impl Safety {
 
     /// Load it from now on, whatever the check said ("Load anyway"): provisionally, until it
     /// has kept Synkopa alive for [`PROVISIONAL`] (see [`Verdict::Trying`]).
-    pub fn trust(self: &std::sync::Arc<Self>, req: &Request) {
-        self.held.lock().keys.remove(&req.key());
+    pub fn trust(self: &std::sync::Arc<Self>, id: u64, req: &Request) {
+        self.held.lock().slots.remove(&id);
         self.remember(req, Verdict::Trying { pid: std::process::id() });
         let (me, req) = (std::sync::Arc::clone(self), req.clone());
         let _ = std::thread::Builder::new().name("wave-plugin-trial".into()).spawn(move || {
@@ -556,7 +562,7 @@ mod tests {
         // remembered across a restart, without running anything (a passing child would be ignored)
         let again = std::sync::Arc::new(Safety::with(Some(file.clone()), child(PASS)));
         assert!(again.check(&r).is_err(), "the crash verdict is kept");
-        again.trust(&r);
+        again.trust(1, &r);
         assert!(again.check(&r).is_ok(), "load anyway");
         assert_eq!(again.verdict(&r), Some(Verdict::Trying { pid: std::process::id() }), "on trial until it has run a while");
         let other = Safety::with(Some(file.clone()), child(PASS));
@@ -574,7 +580,7 @@ mod tests {
         let s = std::sync::Arc::new(Safety::with(Some(file.clone()), child(CRASH)));
         let r = req(&plugin);
         assert!(s.check(&r).is_err());
-        s.trust(&r);
+        s.trust(1, &r);
         assert!(s.check(&r).is_ok());
         // Synkopa dies before the trial ends (a process that has exited stands for it)
         let dead = {
@@ -590,7 +596,7 @@ mod tests {
         assert!(e.contains("crashed Synkopa when it was loaded anyway"), "{e}");
         assert!(Safety::with(Some(file.clone()), child(PASS)).check(&r).is_err(), "kept as crashed");
         // a trial in a Synkopa that then exits normally is trusted
-        s.trust(&r);
+        s.trust(1, &r);
         s.survived_all();
         assert_eq!(Safety::with(Some(file), child(PASS)).verdict(&r), Some(Verdict::Trusted));
     }
@@ -605,25 +611,27 @@ mod tests {
         std::fs::write(&b, b"v1").unwrap();
         let s = std::sync::Arc::new(Safety::with(None, child(PASS)));
         let (ra, rb) = (req(&a), req(&b));
-        assert!(s.check(&ra).is_ok());
-        let before = s.set_hold(Hold { all: true, keys: Default::default() });
+        assert!(s.check_slot(1, &ra).is_ok());
+        let before = s.set_hold(Hold { all: true, slots: Default::default() });
         assert_eq!(before, Hold::default());
-        let e = s.check(&ra).unwrap_err();
+        let e = s.check_slot(1, &ra).unwrap_err();
         assert!(e.starts_with(UNSAFE) && e.contains("opened without plugins"), "{e}");
-        assert!(s.check(&rb).is_err(), "while the project opens, every plugin is held");
+        assert!(s.check_slot(1, &rb).is_err(), "while the project opens, every plugin is held");
         // open: only the project's plugins stay held; one added afterwards loads
-        s.set_hold(Hold { all: false, keys: [ra.key()].into() });
-        assert!(s.check(&rb).is_ok(), "a plugin added later is not held");
-        assert!(s.check(&ra).is_err());
-        s.trust(&ra);
-        assert!(s.check(&ra).is_ok(), "loaded anyway");
+        s.set_hold(Hold { all: false, slots: [(1, ra.clone()), (2, ra.clone())].into() });
+        assert!(s.check_slot(1, &rb).is_ok(), "a plugin added later is not held");
+        assert!(s.check_slot(1, &ra).is_err());
+        s.trust(1, &ra);
+        assert!(s.check_slot(1, &ra).is_ok(), "loaded anyway");
+        assert!(s.check_slot(2, &ra).is_err(), "other saved instance stays held");
+        assert!(s.check_slot(3, &ra).is_ok(), "fresh instance loads");
         // a failed open puts the hold before it back
-        s.set_hold(Hold { all: false, keys: [rb.key()].into() });
-        let prev = s.set_hold(Hold { all: true, keys: Default::default() });
+        s.set_hold(Hold { all: false, slots: [(1, rb.clone())].into() });
+        let prev = s.set_hold(Hold { all: true, slots: Default::default() });
         s.set_hold(prev);
-        assert!(s.check(&rb).is_err() && s.check(&ra).is_ok());
+        assert!(s.check_slot(1, &rb).is_err() && s.check_slot(1, &ra).is_ok());
         s.set_hold(Hold::default());
-        assert!(s.check(&rb).is_ok());
+        assert!(s.check_slot(1, &rb).is_ok());
     }
 
     /// A plugin loaded anyway that survived its trial, then crashed Synkopa later (reopening the
@@ -638,7 +646,7 @@ mod tests {
         let s = std::sync::Arc::new(Safety::with(Some(file.clone()), child(CRASH)));
         let (rb, rg) = (req(&bad), req(&good));
         assert!(s.check(&rb).is_err());
-        s.trust(&rb);
+        s.trust(1, &rb);
         s.survived(&rb);
         assert_eq!(s.verdict(&rb), Some(Verdict::Trusted));
         let p = Safety::with(Some(file.clone()), child(PASS));
@@ -664,7 +672,7 @@ mod tests {
         let one = Safety::with(Some(file.clone()), child(CRASH));
         let two = std::sync::Arc::new(Safety::with(Some(file.clone()), child(CRASH)));
         assert!(one.check(&req(&a)).is_err());
-        two.trust(&req(&b));
+        two.trust(1, &req(&b));
         two.survived(&req(&b));
         let fresh = Safety::with(Some(file), child(PASS));
         assert!(matches!(fresh.verdict(&req(&a)), Some(Verdict::Crashed { .. })), "the other window's verdict survives");

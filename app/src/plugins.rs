@@ -3,7 +3,7 @@
 //! and channel ids never collide), scanning, editors.
 //!
 //! Threading: VST3 instantiate/params/state block on a UI-thread job, so they are only
-//! ever reached from async commands or worker threads — never from the UI thread itself.
+//! ever reached from async commands or worker threads â€” never from the UI thread itself.
 //! LV2 work runs on the calling thread.
 
 use std::collections::HashMap;
@@ -99,7 +99,7 @@ pub struct ScanResult {
     pub plugins: Vec<ScanEntry>,
     /// Plugin instruments for the Channel Rack (VST3).
     pub instruments: Vec<ScanEntry>,
-    /// Format → the sentence explaining why it is not available (LV2 without liblilv).
+    /// Format â†’ the sentence explaining why it is not available (LV2 without liblilv).
     pub unavailable: HashMap<String, String>,
 }
 
@@ -142,7 +142,7 @@ pub struct Plugins {
     crash_suspects: Mutex<Vec<CrashSuspect>>,
     /// The safety check every plugin passes before it is first loaded into Synkopa.
     safety: Arc<crate::plugin_probe::Safety>,
-    /// Where the live marker file is (`None`: nowhere — a machine without Synkopa's data
+    /// Where the live marker file is (`None`: nowhere â€” a machine without Synkopa's data
     /// folder, and every test).
     marker: Option<std::path::PathBuf>,
 }
@@ -179,7 +179,7 @@ struct Factory(Arc<Plugins>);
 impl PluginFactory for Factory {
     fn create(&self, fx_id: Id, p: &PluginRef, sr: f32, max_block: usize, live: bool) -> Result<Box<dyn Processor>, String> {
         let state = p.state.as_deref().and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok());
-        self.0.safe(p, false).map_err(|e| format!("{}: {e}", p.name))?;
+        self.0.safe(fx_id, p, false).map_err(|e| format!("{}: {e}", p.name))?;
         let (proc, handle) = match p.format.as_str() {
             PluginRef::LV2 => {
                 let (proc, h) =
@@ -205,7 +205,7 @@ impl PluginFactory for Factory {
             return Err(format!("{}: {} instruments are not supported (VST3 only)", p.name, p.format_label()));
         }
         let state = p.state.as_deref().and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok());
-        self.0.safe(p, true).map_err(|e| format!("{}: {e}", p.name))?;
+        self.0.safe(chan_id, p, true).map_err(|e| format!("{}: {e}", p.name))?;
         let path = self.0.vst3_path(p);
         let (inst, h) = wave_vst3::instantiate_instrument(&path, &p.cid, state.as_deref(), sr, max_block, !live)
             .map_err(|e| format!("{}: {e}", p.name))?;
@@ -215,12 +215,15 @@ impl PluginFactory for Factory {
         }
         Ok(inst)
     }
-    fn vet(&self, plugins: &[(&PluginRef, bool)]) {
+    fn vet(&self, plugins: &[(Id, &PluginRef, bool)]) {
         // first-time safety checks, a few at once (a project opening with ten new plugins)
         let mut seen = std::collections::HashSet::new();
         let todo: Vec<crate::plugin_probe::Request> = plugins
             .iter()
-            .map(|(p, inst)| self.0.request(p, *inst))
+            .filter_map(|(id, p, inst)| {
+                let request = self.0.request(p, *inst);
+                (!self.0.safety.is_held(*id, &request)).then_some(request)
+            })
             .filter(|r| self.0.safety.verdict(r).is_none() && seen.insert(r.clone()))
             .collect();
         std::thread::scope(|s| {
@@ -359,8 +362,8 @@ impl Plugins {
 
     /// The safety check for `p` (cached; the first time, the plugin is tried in a worker
     /// process): `Err` when loading it would likely bring Synkopa down.
-    fn safe(&self, p: &PluginRef, instrument: bool) -> Result<(), String> {
-        self.safety.check(&self.request(p, instrument))
+    fn safe(&self, id: Id, p: &PluginRef, instrument: bool) -> Result<(), String> {
+        self.safety.check_slot(id, &self.request(p, instrument))
     }
 
     fn request(&self, p: &PluginRef, instrument: bool) -> crate::plugin_probe::Request {
@@ -369,15 +372,15 @@ impl Plugins {
     }
 
     /// Load `p` from now on although the safety check refused it.
-    pub fn trust(&self, p: &PluginRef, instrument: bool) {
-        self.safety.trust(&self.request(p, instrument));
+    pub fn trust(&self, id: Id, p: &PluginRef, instrument: bool) {
+        self.safety.trust(id, &self.request(p, instrument));
     }
 
     /// The next project opens without its plugins (`true`: every plugin refused until it is
     /// open, see [`Self::hold_project`]) or as usual. Returns the hold before, for
     /// [`Self::restore_hold`] when the open fails.
     pub fn begin_open(&self, without_plugins: bool) -> crate::plugin_probe::Hold {
-        self.safety.set_hold(crate::plugin_probe::Hold { all: without_plugins, keys: Default::default() })
+        self.safety.set_hold(crate::plugin_probe::Hold { all: without_plugins, slots: Default::default() })
     }
 
     /// An open failed: the project still open keeps the hold it had.
@@ -388,18 +391,18 @@ impl Plugins {
     /// A project opened without plugins is open: its own plugins stay held until each is
     /// loaded anyway; plugins the user adds now load as usual.
     pub fn hold_project(&self, p: &wave_engine::Project) {
-        let mut keys = std::collections::HashSet::new();
+        let mut slots = std::collections::HashMap::new();
         for c in &p.channels {
             if let Some(pl) = c.plugin() {
-                keys.insert(self.request(pl, true).key());
+                slots.insert(c.id, self.request(pl, true));
             }
         }
         for f in p.inserts.iter().flat_map(|m| &m.fx) {
             if let Some(pl) = &f.plugin {
-                keys.insert(self.request(pl, false).key());
+                slots.insert(f.id, self.request(pl, false));
             }
         }
-        self.safety.set_hold(crate::plugin_probe::Hold { all: false, keys });
+        self.safety.set_hold(crate::plugin_probe::Hold { all: false, slots });
     }
 
     /// Every installed effect of every format this platform hosts (VST3; LV2 on Linux).
@@ -595,6 +598,37 @@ impl Plugins {
 mod tests {
     use super::*;
 
+    #[test]
+    #[ignore = "requires WAVE_VST3_TEST_INSTRUMENT and its WAVE_VST3_TEST_CID"]
+    fn recovery_allows_a_fresh_instance_of_a_held_instrument() {
+        use wave_engine::{Channel, ChannelSrc, Engine, Op, Project};
+
+        let plugin = PluginRef {
+            format: PluginRef::VST3.into(),
+            path: std::env::var("WAVE_VST3_TEST_INSTRUMENT").unwrap(),
+            cid: std::env::var("WAVE_VST3_TEST_CID").unwrap(),
+            name: "Recovery test instrument".into(),
+            vendor: String::new(),
+            state: None,
+        };
+        let channel = |id| Channel::new(id, "Instrument", "#ffffff", ChannelSrc::Plugin { plugin: plugin.clone() });
+        let plugins = Plugins::with_safety(crate::plugin_probe::Safety::with(None, wave_plugin_scan::WorkerSpawn::InProcess));
+        let mut project = Project::empty();
+        let saved = project.next_id;
+        project.channels.push(channel(saved));
+        project.next_id += 1;
+        plugins.begin_open(true);
+        let engine = Engine::new(project, plugins.factory());
+        let _rt = engine.create_rt(48000.0, 256);
+        plugins.hold_project(&engine.project());
+        let fresh = engine.project().next_id;
+        engine.apply(&[Op::PutChannel { channel: channel(fresh), index: None }], false, None).unwrap();
+        let errors = engine.state().fx_errors;
+        assert!(errors[&saved].contains("opened without plugins"));
+        assert!(!errors.contains_key(&fresh), "{errors:?}");
+        assert!(plugins.handle(fresh).is_ok());
+    }
+
     /// A CLI command neither reads nor rewrites the GUI's marker: the GUI may be running.
     #[test]
     fn the_cli_leaves_the_gui_crash_marker_alone() {
@@ -688,8 +722,8 @@ mod tests {
     }
 
     /// The whole path with a real LV2 plugin (Linux, liblilv and `swh-lv2` installed; CI
-    /// sets `WAVE_REQUIRE_LV2=1`): scan → slot → live instance → parameter → offline render
-    /// at the set gain → save → reopen in a fresh engine → the same sound; and plugin
+    /// sets `WAVE_REQUIRE_LV2=1`): scan â†’ slot â†’ live instance â†’ parameter â†’ offline render
+    /// at the set gain â†’ save â†’ reopen in a fresh engine â†’ the same sound; and plugin
     /// delay compensation from a plugin that reports latency.
     #[cfg(target_os = "linux")]
     #[test]

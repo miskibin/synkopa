@@ -37,19 +37,20 @@ describe('plugins refused by the safety check', () => {
       plugin: { format: 'vst3' as const, path: `C:/VST3/${cid}.vst3`, cid, name: cid, vendor: 'Example' } } });
     // the mock's open loads a fixed project: put the plugins on it after a plain open, then
     // reopen without plugins through the same engine path (`holdProject` reads the open project)
-    await be.applyOps([fx(a, 'Pads'), fx(b, 'Keys')]);
+    await be.applyOps([fx(a, 'Pads'), fx(b, 'Pads')]);
     (be as unknown as { holdProject(): void }).holdProject();
     const held = await be.getState();
     expect(unsafeReason(held.fxErrors?.[a])).toContain('opened without plugins');
     expect(unsafeReason(held.fxErrors?.[b])).toContain('opened without plugins');
+    await be.applyOps([fx(c, 'Pads')]);
+    expect((await be.getState()).fxErrors?.[c]).toBeUndefined();
     await be.pluginLoadAnyway(a);
     const one = await be.getState();
     expect(one.fxErrors?.[a]).toBeUndefined();
     expect(unsafeReason(one.fxErrors?.[b])).toContain('opened without plugins');
-    await be.applyOps([fx(c, 'Fresh')]);
     expect((await be.getState()).fxErrors?.[c]).toBeUndefined();
     await be.projectOpen('C:/Music/Other.synkopa', (await be.getState()).revision);
-    await be.applyOps([fx(b, 'Keys')]);
+    await be.applyOps([fx(b, 'Pads')]);
     expect((await be.getState()).fxErrors?.[b]).toBeUndefined();
   });
 });

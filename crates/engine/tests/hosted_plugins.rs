@@ -219,8 +219,8 @@ impl PluginFactory for Gate {
             Err(format!("{}: UNSAFE_PLUGIN: it crashed in Synkopa's safety check", p.name))
         }
     }
-    fn vet(&self, plugins: &[(&PluginRef, bool)]) {
-        self.vetted.lock().unwrap().extend(plugins.iter().map(|(p, _)| p.cid.clone()));
+    fn vet(&self, plugins: &[(Id, &PluginRef, bool)]) {
+        self.vetted.lock().unwrap().extend(plugins.iter().map(|(_, p, _)| p.cid.clone()));
     }
 }
 

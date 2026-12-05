@@ -69,7 +69,7 @@ pub trait PluginFactory: Send + Sync {
     /// safety check of a plugin used for the first time), so the `create` calls the engine
     /// makes under its lock are quick. Called without the engine lock, before an edit or a
     /// project load that adds them; `instrument` per plugin. Default: nothing.
-    fn vet(&self, _plugins: &[(&PluginRef, bool)]) {}
+    fn vet(&self, _plugins: &[(Id, &PluginRef, bool)]) {}
     /// The effect left the project (or the engine is rebuilding everything).
     fn release(&self, _fx_id: Id) {}
     /// Current opaque state of a live instance (base64), for saving.
@@ -1124,11 +1124,11 @@ impl Engine {
     /// [`Engine::apply`] where the edit is named: the name lands on the undo step and the
     /// Edit menu shows it ("Move clips", a script's `--label`).
     pub fn apply_labeled(&self, ops: &[Op], transient: bool, if_revision: Option<u64>, label: Option<&str>) -> Result<u64, EngineError> {
-        let added: Vec<(&PluginRef, bool)> = ops
+        let added: Vec<(Id, &PluginRef, bool)> = ops
             .iter()
             .filter_map(|op| match op {
-                Op::PutFx { fx, .. } => fx.plugin.as_ref().map(|p| (p, false)),
-                Op::PutChannel { channel, .. } => channel.plugin().map(|p| (p, true)),
+                Op::PutFx { fx, .. } => fx.plugin.as_ref().map(|p| (fx.id, p, false)),
+                Op::PutChannel { channel, .. } => channel.plugin().map(|p| (channel.id, p, true)),
                 _ => None,
             })
             .collect();
@@ -1140,9 +1140,9 @@ impl Engine {
 
     /// [`PluginFactory::vet`] for every hosted plugin of `p` (outside the lock).
     fn vet_project(&self, p: &Project) {
-        let fx = p.inserts.iter().flat_map(|m| m.fx.iter()).filter_map(|f| f.plugin.as_ref().map(|p| (p, false)));
-        let inst = p.channels.iter().filter_map(|c| c.plugin().map(|p| (p, true)));
-        let all: Vec<(&PluginRef, bool)> = fx.chain(inst).collect();
+        let fx = p.inserts.iter().flat_map(|m| m.fx.iter()).filter_map(|f| f.plugin.as_ref().map(|p| (f.id, p, false)));
+        let inst = p.channels.iter().filter_map(|c| c.plugin().map(|p| (c.id, p, true)));
+        let all: Vec<(Id, &PluginRef, bool)> = fx.chain(inst).collect();
         if !all.is_empty() {
             self.factory.vet(&all);
         }
