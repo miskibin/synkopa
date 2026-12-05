@@ -17,7 +17,7 @@ import { findFx, setS, S } from './state/store';
 import { swapTake } from './state/comp';
 import { closeMenu, docked, openRename, say, setU, tucked, U } from './state/ui';
 import { ContextMenu } from './ui/Menu';
-import { osDragEnd, osDragOver, osDrop } from './views/Browser';
+import { openSampleSearch, osDragEnd, osDragOver, osDrop } from './views/Browser';
 import { FxWindow } from './views/FxWindow';
 import { MixerWindow, MixView } from './views/Mixer';
 import { hideMixer, leaveMixView, mixFront, toggleMixer } from './state/mixView';
@@ -137,8 +137,15 @@ function onKey(e: KeyboardEvent) {
     if (e.repeat) return;
     return setU('midiMaps', !U.midiMaps);
   }
-  if (typingIn(e.target as HTMLElement)) return;
   const k = e.key.toLowerCase(), m = e.ctrlKey || e.metaKey;
+  if (m && !e.shiftKey && !e.altKey && k === 'f') {
+    e.preventDefault();
+    if (e.repeat) return;
+    closeMenu();
+    leaveMixView();
+    return openSampleSearch();
+  }
+  if (typingIn(e.target as HTMLElement)) return;
   if (e.code === 'Space') {
     e.preventDefault();
     // Space must not press the focused button; but a pattern window keeps the keyboard (its

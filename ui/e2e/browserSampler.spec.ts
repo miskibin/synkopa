@@ -5,9 +5,7 @@ test('middle-clicking Browser samples loads each into the selected or open Sampl
   const browser = app.locator('.browser');
   await browser.getByRole('button', { name: 'LIBRARY', exact: true }).click();
   const search = browser.getByRole('textbox', { name: 'Search samples' });
-  await search.fill('kick');
   const rows = browser.locator('.fitem');
-  await expect(rows.nth(4)).toBeVisible();
 
   const kick0 = (await engine(app)).project.channels!.find(c => c.name === 'Kick')!;
   const kickId = kick0.id;
@@ -18,7 +16,15 @@ test('middle-clicking Browser samples loads each into the selected or open Sampl
   await app.getByRole('button', { name: 'Channel rack' }).click();
   await app.locator('.rackwin').getByRole('button', { name: 'Select Clap' }).click();
   const clap0 = (await engine(app)).project.channels!.find(c => c.name === 'Clap')!;
+  await search.pressSequentially('kick');
+  await expect(search).toBeFocused();
+  await expect(rows.nth(4)).toBeVisible();
   const firstName = (await rows.nth(0).locator('.nm').textContent())!;
+  await rows.nth(0).click({ button: 'middle' });
+  await pollEngine(app, s => s.project.channels!.find(c => c.id === clap0.id)!.name).toBe(firstName);
+  await app.keyboard.press(`${MOD}+z`);
+  await pollEngine(app, s => s.project.channels!.find(c => c.id === clap0.id)).toEqual(clap0);
+  await expect(search).toHaveValue('kick');
   await rows.nth(0).click({ button: 'middle' });
   await pollEngine(app, s => s.project.channels!.find(c => c.id === clap0.id)!.name).toBe(firstName);
   const clap1 = (await engine(app)).project.channels!.find(c => c.id === clap0.id)!;
@@ -56,7 +62,6 @@ test('middle-clicking Browser samples loads each into the selected or open Sampl
   await app.screenshot({ path: testInfo.outputPath('middle-click-sampler.png') });
 
   // one undo step per load
-  await app.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); // Ctrl+Z in the search box undoes typing
   await app.keyboard.press(`${MOD}+z`);
   await pollEngine(app, s => { const c = s.project.channels!.find(x => x.id === kickId)!; return c.kind === 'sample' && c.source; }).toBe(sources[3]);
 

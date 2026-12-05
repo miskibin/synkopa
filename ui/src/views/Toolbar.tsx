@@ -693,6 +693,7 @@ const shortcuts = (): [string, string][] => [
   [t('a.sc.10'), 'F'],
   [t('a.sc.11'), 'Home'],
   ['Browser', 'Alt+F8'],
+  [t('d.br.search'), 'Ctrl+F'],
   [t('a.sc.12'), 'F8'],
   [t('a.mn.fullscreen'), 'F11'],
   [t('a.sc.13'), t('a.sc.14')],
