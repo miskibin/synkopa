@@ -3,7 +3,7 @@ import { samplerDefault, TOTAL_BEATS, type Channel, type Note, type Pattern, typ
 import { applyAll } from './applyOps';
 import {
   followChanges, migrateSamplerEnvelope,
-  BEAT_GAP, burnChannelLoop, cellStep, channelStepsOf, cellsBetween, fitCw, fitLen, gridW, stepAt, stepsIn, stepX, contentLen, duplicateRight, fillEvery, isRollRow, isStepOn, migrateProject, moveNotes, noteAt, resizeNotes,
+  BEAT_GAP, burnChannelLoop, cellStep, channelStepsOf, cellsBetween, fitCw, fitLen, gridW, stepAt, stepsIn, stepX, contentLen, duplicateRight, rotateRollNotes, fillEvery, isRollRow, isStepOn, migrateProject, moveNotes, noteAt, resizeNotes,
   rotate, samplerError, setChannelLoop, setKeyAt, setPanAt, setShiftAt, shiftOf, MAX_SHIFT, setStep, setVelAt, snapStep, stepSpans, swingOffset, transpose,
 } from './pattern';
 
@@ -31,7 +31,7 @@ describe('step sequencer', () => {
   it('keeps a trigger when copied and converts it only when resized', () => {
     const [step] = setStep([], KICK, 4, true);
     const duplicate = duplicateRight([step], [0]);
-    expect(duplicate.notes[1]).toMatchObject({ step: 8, len: 1, trig: true });
+    expect(duplicate.notes[1]).toMatchObject({ step: 5, len: 1, trig: true });
     expect(resizeNotes([step], [0], 1, 1)[0]).toMatchObject({ step: 4, len: 1, trig: false });
     expect(step.trig).toBe(true);
   });
@@ -200,12 +200,20 @@ describe('piano roll math', () => {
     expect(resizeNotes(line, [0], -10, 0)[0].len).toBe(0.25);
     expect(resizeNotes(line, [0, 1], 2, 2).slice(0, 2).map(n => n.len)).toEqual([6, 4]);
   });
-  it('duplicates the selection right after it, rounded up to beats', () => {
+  it('wraps selected starts within their own 3/4 bars and preserves fractional timing and expression', () => {
+    const notes = [{ ch: BASS, step: 0, len: 4, slide: true }, { ch: BASS, step: 23.75, len: 2, pan: -0.5 }, line[2]];
+    const right = rotateRollNotes(notes, [0, 1], 12, 0.5);
+    expect(right).toEqual([{ ...notes[0], step: 0.5 }, { ...notes[1], step: 12.25 }, notes[2]]);
+    expect(rotateRollNotes(right, [0, 1], 12, -0.5)).toEqual(notes);
+  });
+  it('duplicates the selection right after its last note, preserving the spacing', () => {
     const d = duplicateRight(line, [0, 1]);
     expect(d.idx).toEqual([3, 4]);
-    expect(d.notes.slice(3).map(n => n.step)).toEqual([8, 12]);
+    expect(d.notes.slice(3).map(n => n.step)).toEqual([6, 10]);
     const one = duplicateRight(line, [0]);
-    expect(one.notes[3].step).toBe(4);
+    expect(one.notes[3].step).toBe(3);
+    const again = duplicateRight(d.notes, d.idx);
+    expect(again.notes.slice(5).map(n => n.step)).toEqual([12, 16]);
     expect(duplicateRight(line, []).notes).toBe(line);
   });
   it('transposes as a group within 0..127 and finds notes under the pointer', () => {

@@ -10,6 +10,48 @@ const setLang = (page: Page, lang: 'en' | 'pl') =>
   page.evaluate(async l => { const url = '/src/lib/i18n.ts'; ((await import(/* @vite-ignore */ url)) as { setLang(v: string): void }).setLang(l); }, lang);
 const same = (a: Note) => (b: Note) => b.step === a.step && b.p === a.p;
 
+test('Piano roll keeps the edit position across pattern loops and resumes Follow on restart', async ({ app }) => {
+  await app.keyboard.press('F7');
+  const grid = app.locator('.rollwin .parea canvas');
+  const time = app.locator('.rollwin .ov[role="scrollbar"]');
+  const preview = () => app.evaluate(async () => {
+    const url = '/src/state/pattern.ts';
+    const { curPat, setPatLoop, togglePreview } = await import(url);
+    const id = curPat().id;
+    setPatLoop(id, { a: 0, b: 1 });
+    await togglePreview(id);
+  });
+  await preview();
+  await expect(app.locator('.parea .pphead')).toHaveCSS('opacity', '0.85');
+  await grid.hover();
+  await app.keyboard.down('Shift');
+  await app.mouse.wheel(0, 1200);
+  await app.keyboard.up('Shift');
+  await expect.poll(async () => Number(await time.getAttribute('aria-valuenow'))).toBeGreaterThan(0);
+  const position = await time.getAttribute('aria-valuenow');
+  await app.evaluate(async () => {
+    const url = '/src/state/telemetry.ts';
+    const { tele } = await import(url);
+    let last = tele.frame.patBeat, wraps = 0;
+    while (wraps < 2) {
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      const beat = tele.frame.patBeat;
+      if (beat < last) wraps++;
+      last = beat;
+    }
+  });
+  await expect(time).toHaveAttribute('aria-valuenow', position!);
+  await app.keyboard.press('Shift+Digit0');
+  await expect(time).toHaveAttribute('aria-valuenow', '0');
+  await app.keyboard.down('Shift');
+  await app.mouse.wheel(0, 1200);
+  await app.keyboard.up('Shift');
+  await expect.poll(async () => Number(await time.getAttribute('aria-valuenow'))).toBeGreaterThan(0);
+  await preview(); // stop
+  await preview(); // restart
+  await expect(time).toHaveAttribute('aria-valuenow', '0');
+});
+
 test('Piano roll: moving a Playlist clip leaves the docked roll settled', async ({ app }) => {
   await app.keyboard.press('F9'); // keep the whole upper Playlist visible
   await app.getByRole('button', { name: 'SONG', exact: true }).click();
@@ -113,6 +155,23 @@ test('Piano roll: draw, move, transpose and delete a note, with undo', async ({ 
   expect(drawn.len).toBeGreaterThan(0);
   // the pencil's own pick is no selection: FL's stretch handle shows only for notes the user selects
   await expect(roll.locator('.stretchh')).toBeHidden();
+
+  await app.keyboard.press(`${MOD}+c`);
+  await app.keyboard.press(`${MOD}+Alt+v`);
+  await app.keyboard.press(`${MOD}+Delete`);
+  await app.keyboard.press('Shift+d');
+  await expect(roll.locator('.ptools [role=radio][title^="Draw (P)"]')).toHaveAttribute('aria-checked', 'true');
+  expect(await notesOf(app, pat, ch)).toEqual([...before, drawn]);
+  await app.keyboard.press(`${MOD}+Shift+ArrowRight`);
+  await expect.poll(async () => (await notesOf(app, pat, ch)).some(same(drawn))).toBe(false);
+  await app.keyboard.press(`${MOD}+z`);
+  await expect.poll(async () => (await notesOf(app, pat, ch)).some(same(drawn))).toBe(true);
+  // The drawn note is the active pick. The shortcut repeats it flush to its end.
+  await app.keyboard.press(`${MOD}+b`);
+  const copy = { ...drawn, step: drawn.step + drawn.len };
+  await expect.poll(async () => (await notesOf(app, pat, ch)).some(same(copy))).toBe(true);
+  await app.keyboard.press(`${MOD}+z`);
+  await expect.poll(async () => (await notesOf(app, pat, ch)).length).toBe(before.length + 1);
 
   // drag right: later, same key
   await drag(app, { x: xAtStep(drawn.step), y: p0.y }, { x: xAtStep(drawn.step + 3), y: p0.y });

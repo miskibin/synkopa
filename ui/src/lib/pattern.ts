@@ -6,6 +6,7 @@
 import { t, type TranslationKey } from './i18n';
 import { freeRound } from './snap';
 import { migrateSatParams } from './saturator';
+import { mod } from './format';
 import { keysRange } from './keysKnobs';
 import { keysInstrument } from './keysCatalog';
 import { KEYS_DEFAULT_INSTRUMENT, KEYS_RELEASE, RATES, SAMPLE_ROOT, SAMPLER, samplerDefault, type ChanFunc, TOTAL_BEATS, type Channel, type Id, type Note, type Op, type Pattern, type Project, type SamplerState, type SigPoint } from '../api/types';
@@ -425,6 +426,16 @@ export function rotate(notes: readonly Note[], ch: Id, steps: number, d: number)
   return notes.map(n => n.ch === ch ? { ...n, step: ((((n.step + d) % steps) + steps) % steps) } : n);
 }
 
+/** Rotate each selected note start inside its own measure, keeping its length and expression. */
+export function rotateRollNotes(notes: readonly Note[], indices: readonly number[], barSteps: number, delta: number): Note[] {
+  const result = notes.slice();
+  for (const i of indices) {
+    const n = notes[i], start = Math.floor(n.step / barSteps) * barSteps;
+    result[i] = { ...n, step: start + mod(n.step - start + delta, barSteps) };
+  }
+  return result;
+}
+
 export const clearChannel = (notes: readonly Note[], ch: Id) => notes.filter(n => n.ch !== ch);
 
 /** Copies of `from`'s notes for channel `to`. */
@@ -573,15 +584,14 @@ export function resizeNotes(orig: readonly Note[], idx: readonly number[], dLen:
 }
 
 /**
- * Ctrl+B: copies of the selection right after it. The offset is the selection's extent
- * rounded up to whole beats (4 steps), so a one-bar phrase repeats on the next bar.
+ * Ctrl+B: copies of the selection right after it. The first copy starts exactly where the last selected note ends.
  * Returns the notes and the indices of the copies (the new selection).
  */
 export function duplicateRight(notes: readonly Note[], idx: readonly number[]): { notes: Note[]; idx: number[] } {
   if (!idx.length) return { notes: notes as Note[], idx: [] };
   const sel = idx.map(i => notes[i]);
   const a = Math.min(...sel.map(n => n.step)), b = Math.max(...sel.map(n => n.step + n.len));
-  const span = Math.max(4, Math.ceil((b - a) / 4 - 1e-9) * 4);
+  const span = b - a;
   const copies = sel.map(n => ({ ...n, step: n.step + span }));
   return { notes: [...notes, ...copies], idx: copies.map((_, k) => notes.length + k) };
 }

@@ -241,13 +241,16 @@
               <tr><td>Mute notes (they stay, dimmed, but do not play)</td><td>Double right-click empty grid, hold the second click and drag over the notes, or select them and press <kbd>Alt</kbd> + <kbd>M</kbd></td></tr>
               <tr><td>Select several</td><td>Switch to <strong>Select</strong> (<kbd>E</kbd>) and drag a box, or <kbd>Ctrl</kbd>-drag in any tool; <kbd>Ctrl</kbd> + <kbd>Shift</kbd>-drag adds a box to the selection</td></tr>
               <tr><td>Select all notes in the current channel</td><td><kbd>Ctrl</kbd> + <kbd>A</kbd> on Windows and Linux, <kbd>Cmd</kbd> + <kbd>A</kbd> on macOS</td></tr>
-              <tr><td>Repeat the selection to the right</td><td><kbd>Ctrl</kbd> + <kbd>B</kbd></td></tr>
+              <tr><td>Rotate notes one grid step within their own bars, wrapping at either edge</td><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>←</kbd> or <kbd>→</kbd> (use <kbd>Cmd</kbd> on macOS). Select notes first, or rotate the whole current channel.</td></tr>
+              <tr><td>Center the Piano roll on the playhead once</td><td><kbd>Shift</kbd> + <kbd>0</kbd> (top number row). When stopped, this centers the start marker.</td></tr>
+              <tr><td>Repeat the selection immediately after its last note</td><td><kbd>Ctrl</kbd> + <kbd>B</kbd> (<kbd>Cmd</kbd> + <kbd>B</kbd> on macOS). The copies stay selected for the next repeat.</td></tr>
               <tr><td>Pull note starts onto the grid</td><td><kbd>Ctrl</kbd> + <kbd>Q</kbd> (<dfn>quantize</dfn>)</td></tr>
               <tr><td>Make a note softer or louder</td><td>Drag its bar in the <strong>Vel</strong> lane under the notes</td></tr>
               <tr><td>Make the selected notes take more or less time</td><td>Drag the <strong>stretch handle</strong>: the double arrow that appears right of the selected notes (see <a href="#stretch-notes">below</a>)</td></tr>
             </tbody>
           </table>
           <div class="note"><p>With nothing selected, <kbd>Ctrl</kbd> + <kbd>B</kbd>, <kbd>Ctrl</kbd> + <kbd>Q</kbd> and the arrow-key moves act on every note of the channel in this pattern. If quantize moved too much, undo, select only the notes to fix and try again.</p></div>
+          <p>To edit a later bar while a pattern loops, scroll or zoom horizontally to that bar during playback. The Piano roll stays there across repeats. Restart playback or switch Follow off and on to follow the playhead again. In both the Piano roll and Playlist, hold <kbd>Ctrl</kbd> (<kbd>Cmd</kbd> on macOS) and scroll the wheel down to zoom out around the pointer.</p>
           <h3 id="note-lane">Set each note's velocity, pan and fine pitch</h3>
           <p>The lane under the notes shows one bar per note. The switch at its left picks what the bars set: <strong>Vel</strong> (how hard the note is played), <strong>Pan</strong> (the note's own place between left and right, added to the channel's pan) or <strong>Fine</strong> (the note's tuning, up to an octave sharper or flatter; the middle line is in tune).</p>
           <table class="windows">
