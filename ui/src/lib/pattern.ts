@@ -573,15 +573,14 @@ export function resizeNotes(orig: readonly Note[], idx: readonly number[], dLen:
 }
 
 /**
- * Ctrl+B: copies of the selection right after it. The offset is the selection's extent
- * rounded up to whole beats (4 steps), so a one-bar phrase repeats on the next bar.
+ * Ctrl+B: copies of the selection right after it. The first copy starts exactly where the last selected note ends.
  * Returns the notes and the indices of the copies (the new selection).
  */
 export function duplicateRight(notes: readonly Note[], idx: readonly number[]): { notes: Note[]; idx: number[] } {
   if (!idx.length) return { notes: notes as Note[], idx: [] };
   const sel = idx.map(i => notes[i]);
   const a = Math.min(...sel.map(n => n.step)), b = Math.max(...sel.map(n => n.step + n.len));
-  const span = Math.max(4, Math.ceil((b - a) / 4 - 1e-9) * 4);
+  const span = b - a;
   const copies = sel.map(n => ({ ...n, step: n.step + span }));
   return { notes: [...notes, ...copies], idx: copies.map((_, k) => notes.length + k) };
 }

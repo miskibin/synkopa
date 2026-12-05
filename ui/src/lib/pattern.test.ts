@@ -31,7 +31,7 @@ describe('step sequencer', () => {
   it('keeps a trigger when copied and converts it only when resized', () => {
     const [step] = setStep([], KICK, 4, true);
     const duplicate = duplicateRight([step], [0]);
-    expect(duplicate.notes[1]).toMatchObject({ step: 8, len: 1, trig: true });
+    expect(duplicate.notes[1]).toMatchObject({ step: 5, len: 1, trig: true });
     expect(resizeNotes([step], [0], 1, 1)[0]).toMatchObject({ step: 4, len: 1, trig: false });
     expect(step.trig).toBe(true);
   });
@@ -200,12 +200,14 @@ describe('piano roll math', () => {
     expect(resizeNotes(line, [0], -10, 0)[0].len).toBe(0.25);
     expect(resizeNotes(line, [0, 1], 2, 2).slice(0, 2).map(n => n.len)).toEqual([6, 4]);
   });
-  it('duplicates the selection right after it, rounded up to beats', () => {
+  it('duplicates the selection right after its last note, preserving the spacing', () => {
     const d = duplicateRight(line, [0, 1]);
     expect(d.idx).toEqual([3, 4]);
-    expect(d.notes.slice(3).map(n => n.step)).toEqual([8, 12]);
+    expect(d.notes.slice(3).map(n => n.step)).toEqual([6, 10]);
     const one = duplicateRight(line, [0]);
-    expect(one.notes[3].step).toBe(4);
+    expect(one.notes[3].step).toBe(3);
+    const again = duplicateRight(d.notes, d.idx);
+    expect(again.notes.slice(5).map(n => n.step)).toEqual([12, 16]);
     expect(duplicateRight(line, []).notes).toBe(line);
   });
   it('transposes as a group within 0..127 and finds notes under the pointer', () => {

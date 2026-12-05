@@ -251,11 +251,13 @@ function Roll(props: { z: number; docked?: boolean }) {
     setViewS(v => ({ ...v, zoom, sx: clamp(r.pos * pps, 0, maxSxAt(pps)) }));
   };
   // Follow the playhead (the app-wide Follow toggle): the frame task flips the view a page when
-  // the playhead leaves it. Moving the view by hand while it plays pauses that until the
-  // pattern comes round again (no tug of war); nothing follows during a drag.
-  let playingNow = false, followHold = false, dragging = false, lastBeat = -1;
+  // the playhead leaves it. Manual navigation holds the view across loop boundaries until playback restarts
+  // or the musician enables Follow again.
+  let followHold = false, dragging = false;
+  watch(() => U.follow, () => { followHold = false; }, { defer: true });
+  watch([() => U.playing, () => U.patPlaying], () => { followHold = false; }, { defer: true });
   const userScrolled = () => {
-    if (!playingNow || !U.follow || followHold) return;
+    if ((!U.playing && !U.patPlaying) || !U.follow || followHold) return;
     followHold = true; say(t('b.pr.followPaused'));
   };
   /** The time scrollbar (scrolls or zooms by hand). */
@@ -336,10 +338,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   onMount(() => onCleanup(addFrameTask(() => {
     const p = curPat(); if (!p || !phead || !U.rollWin || U.mixView) return;
     const b = patPlayhead(p);
-    if (b < 0) { phead.style.opacity = phRuler.style.opacity = '0'; playingNow = false; followHold = false; lastBeat = -1; return; }
-    playingNow = true;
-    if (b + 1e-6 < lastBeat) followHold = false; // the pattern came round: a new pass
-    lastBeat = b;
+    if (b < 0) { phead.style.opacity = phRuler.style.opacity = '0'; return; }
     // follow: a store write only when the view flips a page
     if (U.follow && !followHold && !dragging) {
       const to = followPage(b * 4, hRange(), 2);
