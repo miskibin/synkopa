@@ -43,7 +43,10 @@ const middleLoad = (item: () => SamplerLoad) => ({
   onMouseDown: (e: MouseEvent) => {
     if (e.button !== 1) return;
     e.preventDefault(); e.stopPropagation();
-    void loadIntoSampler(item());
+    const sample = item();
+    // Move focus out of the search field so Undo applies to the sample swap.
+    if ('file' in sample && !isMidi(sample.file.path) && samplerTarget().ch) listEl?.focus({ preventScroll: true });
+    void loadIntoSampler(sample);
   },
   onAuxClick: (e: MouseEvent) => { if (e.button === 1) e.preventDefault(); },
 });
@@ -1033,6 +1036,12 @@ function LibraryTab() {
 const BROWSER_TABS = ['patterns', 'audio', 'library'] as const;
 /** A tab as a failure names it: "Browser (Library)" (the tab's label is in capitals). */
 const tabName = (k: typeof BROWSER_TABS[number]) => { const l = t(`d.br.tab.${k}`); return t('d.ui.pn.browserTab', { tab: l[0] + l.slice(1).toLowerCase() }); };
+
+export function openSampleSearch() {
+  setU({ pickOpen: true, browserTab: 'library' });
+  // The Library input may only mount after the tab or the whole Browser opens.
+  requestAnimationFrame(() => searchEl?.focus({ preventScroll: true }));
+}
 
 export function Browser() {
   const split = (e: PointerEvent) => {
