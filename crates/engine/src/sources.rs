@@ -7,6 +7,7 @@ use std::sync::Arc;
 use crate::content::ContentFeatures;
 use crate::pitch::{F0Estimator, PitchAnalysis};
 use crate::reference::{Alignment, PitchTarget};
+use crate::structure::{SourceStructure, StructureModel, StructureStems};
 
 /// Interleaved stereo at the file's own rate, padded for cubic interpolation
 /// (`wave_audio_file::PAD_LEAD` frames before, `PAD_TRAIL` after).
@@ -203,6 +204,10 @@ pub struct SourceStore {
     chords: HashMap<Variant, Arc<crate::chords::ChordFrames>>,
     /// Chord recognizer (`None` until its model is installed).
     chord_model: Option<Arc<dyn crate::chords::ChordModel>>,
+    pub(crate) structure_model: Option<Arc<dyn StructureModel>>,
+    pub(crate) structures: HashMap<Variant, Arc<SourceStructure>>,
+    // One full-source separation, at most 256 MiB of mono PCM.
+    pub(crate) structure_stems: Option<(Variant, Arc<StructureStems>)>,
     /// clip id → (hash of its edits, rendered audio)
     tuned: HashMap<u64, (u64, Arc<Audio>)>,
     /// Pitch-preserving time-stretches of clips' audio.
@@ -407,6 +412,10 @@ impl SourceStore {
         self.aligned.retain(|k, _| k.0 .0 != id && k.1 .0 != id);
         self.music.retain(|k, _| k.0 != id);
         self.chords.retain(|k, _| k.0 != id);
+        self.structures.retain(|k, _| k.0 != id);
+        if self.structure_stems.as_ref().is_some_and(|(key, _)| key.0 == id) {
+            self.structure_stems = None;
+        }
         self.stretch.forget_source(id);
         self.audio.insert(id, a);
     }
@@ -424,6 +433,10 @@ impl SourceStore {
         self.aligned.retain(|k, _| k.0 .0 != id && k.1 .0 != id);
         self.music.retain(|k, _| k.0 != id);
         self.chords.retain(|k, _| k.0 != id);
+        self.structures.retain(|k, _| k.0 != id);
+        if self.structure_stems.as_ref().is_some_and(|(key, _)| key.0 == id) {
+            self.structure_stems = None;
+        }
         self.stretch.forget_source(id);
         self.audio.remove(&id);
     }
@@ -546,6 +559,10 @@ impl SourceStore {
         self.aligned.retain(|k, _| sources.contains(&k.0 .0) && sources.contains(&k.1 .0));
         self.music.retain(|k, _| sources.contains(&k.0));
         self.chords.retain(|k, _| sources.contains(&k.0));
+        self.structures.retain(|k, _| sources.contains(&k.0));
+        if self.structure_stems.as_ref().is_some_and(|(key, _)| !sources.contains(&key.0)) {
+            self.structure_stems = None;
+        }
         self.origin.retain(|k, _| sources.contains(k));
         let mut freed = 0;
         self.parked.retain(|(id, _), (_, a)| {

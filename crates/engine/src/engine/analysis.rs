@@ -237,6 +237,81 @@ impl Engine {
     /// The chords an audio clip plays, on the project's beats (see [`crate::chords::decode`]):
     /// transposed with the clip's own pitch shift, spelled for the clip's key.
     pub fn chord_analysis(&self, clip_id: Id, detail: crate::chords::Detail) -> Result<crate::chords::ChordAnalysis, EngineError> {
+        self.chord_analysis_with_structure(clip_id, detail, false, &|_, _| true)
+    }
+
+    pub fn set_structure_model(&self, model: Arc<dyn crate::structure::StructureModel>) {
+        let mut core = self.core.lock();
+        if core.sources.structure_model.is_none() {
+            core.sources.structure_model = Some(model);
+        }
+    }
+
+    pub fn has_structure_model(&self) -> bool {
+        self.core.lock().sources.structure_model.is_some()
+    }
+
+    /// Shares a full-source extraction. A clip-region extraction has different model
+    /// context and a different time origin.
+    pub fn cache_structure_stems(&self, clip: &Clip, base: &Arc<crate::sources::Audio>, stems: Arc<crate::structure::StructureStems>) {
+        if stems.iter().map(|stem| stem.capacity() * size_of::<f32>()).sum::<usize>() > 256 * 1024 * 1024 {
+            return;
+        }
+        let mut core = self.core.lock();
+        if core.sources.get(clip.source).is_some_and(|current| Arc::ptr_eq(current, base)) {
+            core.sources.structure_stems = Some(((clip.source, clip.norm, clip.rev), stems));
+        }
+    }
+
+    fn source_structure(
+        &self,
+        clip: &Clip,
+        progress: &crate::structure::Progress<'_>,
+    ) -> Result<(&'static str, Arc<crate::structure::SourceStructure>), EngineError> {
+        let key = (clip.source, clip.norm, clip.rev);
+        let (model, base, audio, stems) = {
+            let mut core = self.core.lock();
+            let sources = &mut core.sources;
+            let model = sources
+                .structure_model
+                .clone()
+                .ok_or_else(|| EngineError::Msg(format!("{} section detection needs its model", crate::errors::ERR_NO_STRUCTURE_MODEL)))?;
+            if let Some(result) = sources.structures.get(&key) {
+                return Ok((model.name(), result.clone()));
+            }
+            let missing = || EngineError::Msg("audio not loaded".into());
+            let base = sources.get(clip.source).cloned().ok_or_else(missing)?;
+            let audio = sources.variant(clip.source, clip.norm, clip.rev).ok_or_else(missing)?;
+            let stems = sources.structure_stems.as_ref().filter(|(k, _)| *k == key).map(|(_, stems)| stems.clone());
+            (model, base, audio, stems)
+        };
+        let stems = match stems {
+            Some(stems) => stems,
+            None => {
+                let stems = model.separate(&audio, progress).map_err(EngineError::Msg)?;
+                self.cache_structure_stems(clip, &base, stems.clone());
+                stems
+            }
+        };
+        let result = Arc::new(model.analyze(&stems, progress).map_err(EngineError::Msg)?);
+        let mut core = self.core.lock();
+        let sources = &mut core.sources;
+        if sources.get(clip.source).is_some_and(|current| Arc::ptr_eq(current, &base)) {
+            if sources.structures.len() >= 32 {
+                sources.structures.clear();
+            }
+            sources.structures.insert(key, result.clone());
+        }
+        Ok((model.name(), result))
+    }
+
+    pub fn chord_analysis_with_structure(
+        &self,
+        clip_id: Id,
+        detail: crate::chords::Detail,
+        structure: bool,
+        progress: &crate::structure::Progress<'_>,
+    ) -> Result<crate::chords::ChordAnalysis, EngineError> {
         let (clip, bpm, sig) = {
             let c = self.core.lock();
             let clip = c.project.clips.iter().find(|x| x.id == clip_id).cloned().ok_or(EngineError::Msg("no such clip".into()))?;
@@ -257,9 +332,22 @@ impl Engine {
             c.project.sources.iter().find(|s| s.id == clip.source).map(|s| s.dur).unwrap_or(0.0)
         };
         let mut an = chords_of_clip(&clip, bpm, dur, &frames, detail, flats, model);
-        let bars = whole_bars(&sig, an.start, an.end);
-        let first_bar = bars.first().map_or(0, |b| sig.bar_at(b.0 + 1e-9).max(0.0) as usize);
+        let (bars, first_bar) = if structure {
+            let (model, source) = self.source_structure(&clip, progress)?;
+            let (structure, first_bar) = structure_of_clip(&clip, bpm, dur, model, &source);
+            let bars = downbeat_bars(&structure.downbeats);
+            an.structure = Some(structure);
+            (bars, first_bar)
+        } else {
+            let bars = whole_bars(&sig, an.start, an.end);
+            let first_bar = bars.first().map_or(0, |b| sig.bar_at(b.0 + 1e-9).max(0.0) as usize);
+            (bars, first_bar)
+        };
         an.loops = crate::chord_loops::find_loops(&an.segments, &bars, first_bar, clip.offset > 1e-6, flats);
+        if let Some(structure) = &an.structure {
+            crate::chord_loops::name_loops(&mut an.loops, &structure.sections);
+            crate::structure::report(progress, "complete", 1.0).map_err(EngineError::Msg)?;
+        }
         Ok(an)
     }
 
@@ -665,12 +753,62 @@ pub fn chords_of_clip(
     flats: bool,
     model: String,
 ) -> crate::chords::ChordAnalysis {
-    let spb = 60.0 / bpm.max(1.0);
-    let beat_of = |t: f64| clip.start + clip.warped_to(t, dur) / spb - clip.offset;
+    let beat_of = |t| audio_beat(clip, bpm, dur, t);
     let span = (clip.start, clip.start + clip.len);
     let transpose = clip_transpose(clip);
     let segments = crate::chords::decode(frames, clip.warped_source_span(bpm, dur), beat_of, span, detail, transpose, flats);
-    crate::chords::ChordAnalysis { clip_id: clip.id, start: span.0, end: span.1, detail, transpose, flats, segments, loops: vec![], model }
+    crate::chords::ChordAnalysis {
+        clip_id: clip.id,
+        start: span.0,
+        end: span.1,
+        detail,
+        transpose,
+        flats,
+        segments,
+        loops: vec![],
+        model,
+        structure: None,
+    }
+}
+
+fn audio_beat(clip: &Clip, bpm: f64, dur: f64, time: f64) -> f64 {
+    clip.start + clip.warped_to(time, dur) / (60.0 / bpm.max(1.0)) - clip.offset
+}
+
+fn structure_of_clip(
+    clip: &Clip,
+    bpm: f64,
+    dur: f64,
+    model: &str,
+    source: &crate::structure::SourceStructure,
+) -> (crate::structure::Structure, usize) {
+    use crate::structure::{Section, Structure};
+
+    let (from, to) = (clip.start, clip.start + clip.len);
+    let beat_of = |t| audio_beat(clip, bpm, dur, t);
+    let first_bar = source.downbeats.partition_point(|&t| beat_of(t) < from - 1e-6);
+    let downbeats =
+        source.downbeats[first_bar..].iter().map(|&t| beat_of(t)).take_while(|&b| b <= to + 1e-6).map(|b| b.clamp(from, to)).collect();
+    let sections = source
+        .sections
+        .iter()
+        .filter_map(|s| {
+            let start = beat_of(s.start).max(from);
+            let end = beat_of(s.end).min(to);
+            (end > start).then_some(Section { start, end, ..*s })
+        })
+        .collect();
+    (Structure { model: model.to_owned(), downbeats, sections }, first_bar)
+}
+
+fn downbeat_bars(downbeats: &[f64]) -> Vec<(f64, f64)> {
+    downbeats
+        .windows(2)
+        .filter_map(|pair| {
+            let len = pair[1] - pair[0];
+            (len > 1e-6).then_some((pair[0], len))
+        })
+        .collect()
 }
 
 /// The whole bars of the song inside beats `from..to`, as `(start, len)`.
@@ -705,5 +843,84 @@ mod spelling_tests {
         assert!(transposed_key_uses_flats(0, false, 17));
         // A minor (relative of C) up a semitone: Bb minor, flats
         assert!(transposed_key_uses_flats(9, true, 1));
+    }
+}
+
+#[cfg(test)]
+mod structure_bar_tests {
+    use super::*;
+    use crate::structure::{Progress, Section, SectionLabel, SourceStructure, StructureModel, StructureStems};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn test_clip() -> Clip {
+        serde_json::from_value(serde_json::json!({
+            "id": 1, "track": 0, "start": 5.25, "len": 12.0, "offset": 4.0, "kind": "audio", "ref": 10,
+            "muted": false, "gain": 0.0, "stretch": 2.0, "warp": [{ "at": 1.0, "to": 2.25 }, { "at": 3.0, "to": 6.25 }]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn trims_warped_sections_and_preserves_source_bar_phase() {
+        let source = SourceStructure {
+            downbeats: vec![0.25, 1.0, 2.0, 3.0],
+            sections: vec![Section { start: 0.0, end: 4.0, label: SectionLabel::Verse, confidence: 0.9 }],
+        };
+        let (mapped, first_bar) = structure_of_clip(&test_clip(), 120.0, 4.0, "test", &source);
+        assert_eq!(first_bar, 1);
+        assert_eq!(mapped.downbeats, [5.75, 9.75, 13.75]);
+        assert_eq!((mapped.sections[0].start, mapped.sections[0].end), (5.25, 17.25));
+    }
+
+    #[derive(Default)]
+    struct CountingModel {
+        separates: AtomicUsize,
+        analyzes: AtomicUsize,
+    }
+
+    impl StructureModel for CountingModel {
+        fn name(&self) -> &'static str {
+            "test"
+        }
+        fn separate(&self, _: &crate::sources::Audio, _: &Progress<'_>) -> Result<Arc<StructureStems>, String> {
+            self.separates.fetch_add(1, Ordering::Relaxed);
+            Ok(Arc::new(std::array::from_fn(|_| vec![0.0])))
+        }
+        fn analyze(&self, _: &StructureStems, _: &Progress<'_>) -> Result<SourceStructure, String> {
+            self.analyzes.fetch_add(1, Ordering::Relaxed);
+            Ok(SourceStructure { downbeats: vec![], sections: vec![] })
+        }
+    }
+
+    #[test]
+    fn reuses_full_source_stems_and_invalidates_on_audio_replacement() {
+        use crate::sources::Audio;
+        let engine = Engine::new(Project::sketch(), Arc::new(crate::NoPlugins));
+        let clip = test_clip();
+        let audio = || Arc::new(Audio::from_stereo(vec![0.0; 2], 44100, 2));
+        let original = audio();
+        engine.core.lock().sources.insert(clip.source, original.clone());
+        let model = Arc::new(CountingModel::default());
+        engine.set_structure_model(model.clone());
+        let stems = || Arc::new(std::array::from_fn(|_| vec![0.0]));
+        engine.cache_structure_stems(&clip, &original, stems());
+        for _ in 0..2 {
+            engine.source_structure(&clip, &|_, _| true).unwrap();
+        }
+        assert_eq!(model.separates.load(Ordering::Relaxed), 0);
+        assert_eq!(model.analyzes.load(Ordering::Relaxed), 1);
+
+        engine.core.lock().sources.insert(clip.source, audio());
+        engine.cache_structure_stems(&clip, &original, stems()); // A stale extraction just completed.
+        engine.source_structure(&clip, &|_, _| true).unwrap();
+        assert_eq!(model.separates.load(Ordering::Relaxed), 1);
+        assert_eq!(model.analyzes.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn bars_follow_two_consecutive_detected_downbeats() {
+        let actual = super::downbeat_bars(&[1.25, 5.5, 9.5, 13.25]);
+        assert_eq!(actual, [(1.25, 4.25), (5.5, 4.0), (9.5, 3.75)]);
+        assert!(super::downbeat_bars(&[1.25]).is_empty());
     }
 }

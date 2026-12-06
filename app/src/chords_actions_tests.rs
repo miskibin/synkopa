@@ -74,6 +74,13 @@ fn model_installed() -> bool {
 fn refuses_bad_requests_and_reports_the_model() {
     let d = tmp("refuse");
     let (doc, clip) = project(&d, 0.0);
+    let structure = doc.call("structure_model", &json!({}), None).unwrap();
+    assert_eq!(structure["id"], "allin1");
+    assert_eq!(structure["bytes"], wave_structure::MODEL_BYTES);
+    if !wave_structure::model_path().is_file() {
+        let e = doc.call("chords_analyze", &json!({ "clipId": clip, "structure": true }), None).unwrap_err();
+        assert!(e.starts_with(wave_engine::errors::ERR_NO_STRUCTURE_MODEL), "{e}");
+    }
     let st = doc.call("chords_model", &json!({}), None).unwrap();
     assert_eq!(st["id"], "chordmini");
     assert_eq!(st["bytes"].as_u64().unwrap(), wave_chords::MODEL_BYTES);

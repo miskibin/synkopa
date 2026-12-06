@@ -75,7 +75,9 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>) -
         "chords_model" => Ok(json!(status())),
         // ~17 MB, checked inside `fetch`; session requests run on their own thread
         "chords_model_install" => models::fetch(&download(), None, |_, _| {}).map(|_| json!(status())),
-        "chords_analyze" => (|| Ok(json!(analyze(app.engine(), need_u64(a, "clipId")?, detail_arg(a)?)?)))(),
+        "chords_analyze" => (|| {
+            analyze(app.engine(), need_u64(a, "clipId")?, detail_arg(a)?, structure_arg(a)?, &|_, _| true).map(|analysis| json!(analysis))
+        })(),
         "chords_to_pattern" => to_pattern(app, a, if_revision),
         _ => return None,
     })
@@ -91,9 +93,30 @@ pub fn detail_arg(a: &Value) -> R<Detail> {
 }
 
 /// The chords of audio clip `clip_id` (the model is loaded first if needed).
-pub fn analyze(e: &Engine, clip_id: u64, detail: Detail) -> R<wave_engine::chords::ChordAnalysis> {
+pub fn analyze(
+    e: &Engine,
+    clip_id: u64,
+    detail: Detail,
+    structure: bool,
+    progress: &wave_engine::structure::Progress<'_>,
+) -> R<wave_engine::chords::ChordAnalysis> {
+    let job = structure.then(|| crate::structure_actions::begin(Some(clip_id))).transpose()?;
+    let progress = |stage: &'static str, fraction| {
+        job.as_ref().is_none_or(|job| !job.cancelled.load(std::sync::atomic::Ordering::Relaxed)) && progress(stage, fraction)
+    };
+    if structure {
+        wave_engine::structure::report(&progress, "chords", 0.0)?;
+        crate::structure_actions::ensure_model(e)?;
+    }
     ensure_model(e)?;
-    e.chord_analysis(clip_id, detail).map_err(|x| x.to_string())
+    e.chord_analysis_with_structure(clip_id, detail, structure, &progress).map_err(|x| x.to_string())
+}
+
+pub fn structure_arg(a: &Value) -> R<bool> {
+    match arg(a, "structure") {
+        None | Some(Value::Null) => Ok(false),
+        Some(value) => value.as_bool().ok_or_else(|| "structure must be true or false".into()),
+    }
 }
 
 /// Velocity of the written chords: firm, below full so accents can still be added.
@@ -126,7 +149,7 @@ pub fn to_pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Valu
     let e = app.engine();
     let clip_id = need_u64(a, "clipId")?;
     let detail = detail_arg(a)?;
-    let an = analyze(e, clip_id, detail)?;
+    let an = analyze(e, clip_id, detail, structure_arg(a)?, &|_, _| true)?;
     let (segs, start, end, clip_len) = match arg(a, "loop") {
         None | Some(Value::Null) => {
             let from = opt_f64(a, "from").unwrap_or(an.start).clamp(an.start, an.end);

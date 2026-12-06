@@ -41,6 +41,7 @@ mod sketchpad;
 mod stems_actions;
 #[cfg(test)]
 mod stems_actions_tests;
+mod structure_actions;
 mod templates;
 #[cfg(test)]
 mod ui_prefixes_tests;
@@ -681,11 +682,44 @@ async fn chords_model_install(handle: AppHandle) -> R<chords_actions::ChordModel
 
 /// The chords of an audio clip, off the IPC thread (the first analysis of a source takes a second or two).
 #[tauri::command]
-async fn chords_analyze(app: St<'_>, clip_id: u64, detail: Option<String>) -> R<Value> {
+async fn chords_analyze(app: St<'_>, handle: AppHandle, clip_id: u64, detail: Option<String>, structure: Option<bool>) -> R<Value> {
     let e = app.engine.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let d = chords_actions::detail_arg(&json!({ "detail": detail }))?;
-        chords_actions::analyze(&e, clip_id, d).map(|a| json!(a))
+        let progress = |stage: &'static str, frac| {
+            let _ = handle.emit("structure-progress", json!({ "clipId": clip_id, "stage": stage, "frac": frac }));
+            true
+        };
+        chords_actions::analyze(&e, clip_id, d, structure.unwrap_or(false), &progress).map(|a| json!(a))
+    })
+    .await
+    .map_err(es)?
+}
+
+/// Cancels a structure analysis by clip id, or the model download when omitted.
+#[tauri::command]
+fn structure_cancel(clip_id: Option<u64>) {
+    structure_actions::cancel(clip_id);
+}
+
+#[tauri::command]
+async fn structure_model() -> R<structure_actions::StructureModelStatus> {
+    Ok(structure_actions::status())
+}
+
+#[tauri::command]
+async fn structure_model_install(handle: AppHandle) -> R<structure_actions::StructureModelStatus> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = structure_actions::install(|done, total| {
+            let _ = handle.emit("model-progress", json!({ "id": wave_structure::MODEL_ID, "done": done, "total": total }));
+        });
+        if let Err(error) = &result {
+            if error == wave_engine::errors::ERR_CANCELLED {
+                return result;
+            }
+            let _ = handle.emit("model-progress", json!({ "id": wave_structure::MODEL_ID, "done": 0, "total": 0, "error": error }));
+        }
+        result
     })
     .await
     .map_err(es)?
@@ -2023,6 +2057,9 @@ pub fn run(project_arg: Option<&str>) {
             chords_model_status,
             chords_model_install,
             chords_analyze,
+            structure_model,
+            structure_model_install,
+            structure_cancel,
             chords_to_pattern,
             sketch_open,
             sketch_close,
