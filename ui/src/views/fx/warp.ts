@@ -11,8 +11,8 @@ import type { FxFrame } from '../../api/telemetry';
 import { clamp } from '../../lib/format';
 import { t as tr, tName } from '../../lib/i18n';
 import { valueAt } from '../../lib/automation';
-import { BAR, DEPTH, mapScale, speedAt, speedText } from '../../lib/warp';
-import { cellAt, drawCells, eraseCells, isNeutral, type Bank, type DrawShape } from '../../lib/warpDraw';
+import { BAR, BUFFER_S, DEPTH, mapScale, speedAt, speedText } from '../../lib/warp';
+import { cellAt, drawCells, eraseCells, isNeutral, paintLevels, type Bank, type DrawShape } from '../../lib/warpDraw';
 import { addPoint, deletePoints, dragTension, handleAt, hitEnv, movePoints, setShape, type EnvGeom } from '../../lib/envEdit';
 import * as A from '../../state/actions';
 import { commit, Gesture } from '../../state/edit';
@@ -155,7 +155,7 @@ export class WarpViz implements Viz {
     gc.fillText((this.edit[bank] + 1) + ' · ' + (slot ? tName(slot.name) : '') + (edited ? ' *' : '') + ' · ' + state, g.x0, g.y0 - 9);
     if (bank === 'time' && this.hoverX != null && pts.length) {
       gc.textAlign = 'right'; gc.fillStyle = col; gc.font = MONO10;
-      gc.fillText(speedText(speedAt(pts, this.hoverX, scale)), g.x1, g.y0 - 9); gc.textAlign = 'left';
+      gc.fillText(speedText(speedAt(pts, this.hoverX)), g.x1, g.y0 - 9); gc.textAlign = 'left';
     }
     // ---- the input's level over the bar (behind everything)
     const mid = (g.y0 + g.y1) / 2, bw = g.w / WAVE_BINS;
@@ -178,17 +178,17 @@ export class WarpViz implements Viz {
       for (let b = 0; b <= DEPTH; b++) {
         const y = Math.round(G.Y(1 - b / DEPTH)) + 0.5;
         gc.strokeStyle = b === 4 ? T.vizGrid2 : T.vizGrid; gc.beginPath(); gc.moveTo(g.x0, y); gc.lineTo(g.x1, y); gc.stroke();
-        gc.fillStyle = T.vizLabel; gc.textAlign = 'right'; gc.fillText(b === 0 ? tr('c.fx.warp.now') : '−' + b, g.x0 - 5, y + 3); gc.textAlign = 'left';
+        gc.fillStyle = T.vizLabel; gc.textAlign = 'right'; gc.fillText(b === 0 ? tr('c.fx.warp.now') : '−' + +(b * scale).toFixed(2), g.x0 - 5, y + 3); gc.textAlign = 'left';
       }
       // reverse guides (slope −2 beats per beat) and the safety line (slope −1: stopped)
       gc.save(); gc.beginPath(); gc.rect(g.x0, g.y0, g.w, g.h); gc.clip();
       gc.strokeStyle = rgba(T.vizLabel, 0.25);
-      const run = DEPTH / (2 * scale); // map units the reverse guide takes to fall the whole depth
-      for (let k = 0; k < BAR; k++) { gc.beginPath(); gc.moveTo(G.X(k), G.Y(1)); gc.lineTo(G.X(k + run), G.Y(0)); gc.stroke(); }
+      for (let k = 0; k < BAR; k++) { gc.beginPath(); gc.moveTo(G.X(k), G.Y(1)); gc.lineTo(G.X(k + 4), G.Y(1 - 8 / DEPTH)); gc.stroke(); }
       gc.strokeStyle = rgba(T.ink, 0.45); gc.setLineDash([4, 3]);
-      gc.beginPath(); gc.moveTo(G.X(0), G.Y(1)); gc.lineTo(G.X(BAR), G.Y(1 - BAR * scale / DEPTH)); gc.stroke(); gc.setLineDash([]);
-      // what the buffer does not hold yet (after a start or a playhead jump)
-      const sec = this.m[10], have = sec * S.project.bpm / 60;
+      gc.beginPath(); gc.moveTo(G.X(0), G.Y(1)); gc.lineTo(G.X(BAR), G.Y(1 - BAR / DEPTH)); gc.stroke(); gc.setLineDash([]);
+      // what the buffer does not hold (yet, after a start or a playhead jump; or ever, past its
+      // 16 s at a long Length and a slow tempo), in the map's depth units
+      const sec = Math.min(this.m[10], BUFFER_S), have = sec * S.project.bpm / 60 / scale;
       if (this.m[0] >= 0 && have < DEPTH) {
         const y = G.Y(1 - Math.max(0, have) / DEPTH);
         gc.fillStyle = rgba(T.vizLabel, 0.12); gc.fillRect(g.x0, y, g.w, g.y1 - y);
@@ -282,7 +282,8 @@ function slotOp(fxId: number, bank: Bank, k: number, points: AutoPoint[], name?:
 const SNAP_Y = 0.25 / DEPTH;
 const snapT = (t: number, cell: number, free: boolean) => clamp(free ? t : Math.round(t / cell) * cell, 0, BAR);
 const snapV = (v: number, bank: Bank, free: boolean) => clamp(free || bank === 'vol' ? v : Math.round(v / SNAP_Y) * SNAP_Y, 0, 1);
-function valText(bank: Bank, v: number) { return bank === 'time' ? (v >= 0.9999 ? tr('c.fx.warp.now') : '−' + ((1 - v) * DEPTH).toFixed(2) + ' ' + tr('c.fx.warp.beatsShort')) : Math.round(v * 100) + '%'; }
+/** A map value as said in the status line: time maps in real beats back (`scale`: the Length). */
+function valText(bank: Bank, v: number, scale = 1) { return bank === 'time' ? (v >= 0.9999 ? tr('c.fx.warp.now') : '−' + ((1 - v) * DEPTH * scale).toFixed(2) + ' ' + tr('c.fx.warp.beatsShort')) : Math.round(v * 100) + '%'; }
 
 /** Click a slot: edit it and play it (one undo step), like picking a pattern. */
 export function pickSlot(fxId: number, viz: WarpViz, k: number) {
@@ -343,20 +344,22 @@ export function warpDown(e: PointerEvent, cv: HTMLCanvasElement, fxId: number, v
 function drawDrag(e: PointerEvent, cv: HTMLCanvasElement, fxId: number, viz: WarpViz, pts0: AutoPoint[], G: EnvGeom) {
   const r = cv.getBoundingClientRect();
   const f = findFx(fxId)!.f, scale = mapScale(f.params.len), grid = viz.cellOf(f);
+  pts0 = structuredClone(plain(pts0));
   const bank = viz.bank, slot = viz.edit[bank], shape = viz.shape[bank], erase = viz.tool === 'erase', paint = shape === 'steps' && !erase;
   const g = new Gesture(tr(erase ? 'c.fx.warp.tool.erase' : 'c.fx.warp.tool.draw'));
   const start = cellAt(G.T(e.clientX - r.left), grid), levels = new Map<number, number>();
-  let last = start, full = false;
+  let last = start, lastLv = -1, full = false;
   const at = (ev: PointerEvent) => {
     const kx = cellAt(G.T(ev.clientX - r.left), grid), lv = snapV(G.V(ev.clientY - r.top), bank, ev.altKey);
-    // steps: every cell between the last one and this one takes the level (a fast drag skips none)
-    for (let k = Math.min(last, kx); k <= Math.max(last, kx); k++) levels.set(k, lv);
-    last = kx;
+    // steps: the cell under the pointer takes its level; cells a fast drag skipped take a level
+    // between the two samples; the cell just left keeps the level it was painted with
+    paintLevels(levels, last, lastLv, kx, lv);
+    last = kx; lastLv = lv;
     const lo = paint ? Math.min(...levels.keys()) : start, hi = paint ? Math.max(...levels.keys()) : kx;
-    const np = erase ? eraseCells(pts0, lo, hi, grid) : drawCells(pts0, shape, lo, hi, grid, levels, scale);
+    const np = erase ? eraseCells(pts0, lo, hi, grid) : drawCells(pts0, shape, lo, hi, grid, levels);
     if (!np) { if (!full) say(tr('c.fx.warp.full')); full = true; return; }
     const op = slotOp(fxId, bank, slot, np); if (op) g.update([op]);
-    if (paint) say(valText(bank, lv));
+    if (paint) say(valText(bank, lv, scale));
     viz.hoverX = G.T(ev.clientX - r.left); viz.dirty = true;
   };
   at(e);
@@ -376,7 +379,7 @@ function dragPoints(e: PointerEvent, fxId: number, viz: WarpViz, pts0: AutoPoint
     const m = movePoints(pts0, new Set([i]), t - q0.t, v - q0.v);
     const op = slotOp(fxId, bank, k, m.points); if (op) g.update([op]);
     const p = m.points[i];
-    say(valText(bank, p.v) + ' · ' + tr('c.fx.warp.atBeat', { b: (p.t + 1).toFixed(2) }));
+    say(valText(bank, p.v, mapScale(findFx(fxId)?.f.params.len)) + ' · ' + tr('c.fx.warp.atBeat', { b: (p.t + 1).toFixed(2) }));
   };
   at(e);
   track(at, () => g.end(), 'grabbing');
@@ -387,13 +390,13 @@ function pointMenu(cx: number, cy: number, fxId: number, viz: WarpViz, i: number
   const f = findFx(fxId)?.f; if (!f) return;
   const bank = viz.bank, k = viz.edit[bank], pts = viz.points(f), q = pts[i];
   const put = (np: AutoPoint[], lab: string) => { const op = slotOp(fxId, bank, k, np); if (op) commit([op], lab); };
-  const items: Parameters<typeof openMenu>[2] = [{ t: 'title', label: valText(bank, q.v) + ' · ' + tr('c.fx.warp.atBeat', { b: (q.t + 1).toFixed(2) }) }];
+  const items: Parameters<typeof openMenu>[2] = [{ t: 'title', label: valText(bank, q.v, mapScale(f.params.len)) + ' · ' + tr('c.fx.warp.atBeat', { b: (q.t + 1).toFixed(2) }) }];
   if (i > 0) {
     items.push({ t: 'sec', label: tr('a.pl.curveType') });
     for (const [s, key] of SHAPES) items.push({ t: 'item', label: tr(key as Parameters<typeof tr>[0]), checked: (q.shape ?? 'curve') === s, act: () => put(setShape(pts, [i], s), tr('a.pl.curveType')) });
     if (bank === 'time') {
       // the segment ending here at a musical speed: slope = 2^(n/12) − 1 beats per beat
-      const a = pts[i - 1], dt = q.t - a.t, rdt = dt * mapScale(f.params.len);
+      const a = pts[i - 1], dt = q.t - a.t, rdt = dt;
       const at = (n: number) => () => { const v = clamp(a.v + (Math.pow(2, n / 12) - 1) * rdt / DEPTH, 0, 1); put(pts.map((p, j) => (j === i ? { ...p, v, shape: undefined, tension: undefined } : p)).map(stripZero).map(clean), tr('c.fx.warp.speed')); };
       if (dt > 0) {
         items.push({ t: 'sec', label: tr('c.fx.warp.segSpeed') });

@@ -386,6 +386,8 @@ function assignFx(dst: Fx, src: Fx) {
     });
   }
   if (src.plugin) dst.plugin = { ...src.plugin };
+  // Warp maps: a drawn stroke shows (and is the base of the next edit) before the engine answers
+  if (src.maps && JSON.stringify(dst.maps ?? null) !== JSON.stringify(src.maps)) dst.maps = structuredClone(src.maps);
 }
 const clone = <T,>(v: T): T => structuredClone(v);
 /** `structuredClone` of a pattern, ~5× faster for its notes (flat objects; a 2000-note piano-roll drag copies them per frame). */

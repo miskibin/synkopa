@@ -41,7 +41,7 @@ export class PumpViz implements Viz {
     if (!(ph >= 0)) { this.lastBin = -1; return; }
     const b = Math.min(BINS - 1, Math.floor(ph * BINS));
     // fill every slice the playhead crossed since the last frame (wrapping at the cycle end)
-    let k = this.lastBin < 0 ? b : (this.lastBin + 1) % BINS;
+    let k = this.lastBin < 0 || this.lastBin === b ? b : (this.lastBin + 1) % BINS;
     for (let n = 0; n < BINS; n++) {
       this.pin[k] = a.inPeak; this.pout[k] = a.outPeak;
       if (k === b) break;

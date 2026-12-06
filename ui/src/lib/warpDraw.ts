@@ -24,33 +24,68 @@ export const cellCount = (grid: number) => Math.max(1, Math.round(BAR / grid));
 export const cellAt = (t: number, grid: number) => clamp(Math.floor(t / grid + EPS), 0, cellCount(grid) - 1);
 
 /** The points of one cell (from `c0` to `c1`, map units) of `shape`. `first` = the drag's first
- *  cell (repeat replays it), `level` = the value drawn in this cell (steps), `scale` = real beats
- *  per map unit (the effect's Length; time shapes move in real beats). */
-export function cellPoints(shape: DrawShape, c0: number, c1: number, first: number, level: number, scale = 1): AutoPoint[] {
-  const w = c1 - c0, m = c0 + w / 2, rb = w * scale;
+ *  cell (repeat replays it), `level` = the value drawn in this cell (steps). Map units stretch with
+ *  the Length, depth included, so the same points mean the same speeds at any Length. */
+export function cellPoints(shape: DrawShape, c0: number, c1: number, first: number, level: number): AutoPoint[] {
+  const w = c1 - c0, m = c0 + w / 2;
   switch (shape) {
     case 'steps': return [{ t: c0, v: level }, { t: c1, v: level }];
     // the read position stays on the first cell: Y = c0 − first, constant in the cell
-    case 'repeat': { const v = clamp(1 - (c0 - first) * scale / DEPTH, 0, 1); return [{ t: c0, v }, { t: c1, v }]; }
+    case 'repeat': { const v = clamp(1 - (c0 - first) / DEPTH, 0, 1); return [{ t: c0, v }, { t: c1, v }]; }
     // Y grows 2 beats per beat (backwards at normal speed) / ½ beat per beat (half speed)
-    case 'reverse': return [{ t: c0, v: 1 }, { t: c1, v: clamp(1 - 2 * rb / DEPTH, 0, 1) }];
-    case 'half': return [{ t: c0, v: 1 }, { t: c1, v: clamp(1 - 0.5 * rb / DEPTH, 0, 1) }];
+    case 'reverse': return [{ t: c0, v: 1 }, { t: c1, v: clamp(1 - 2 * w / DEPTH, 0, 1) }];
+    case 'half': return [{ t: c0, v: 1 }, { t: c1, v: clamp(1 - 0.5 * w / DEPTH, 0, 1) }];
     case 'gate': return [{ t: c0, v: 1 }, { t: m, v: 1 }, { t: m, v: 0 }, { t: c1, v: 0 }];
     case 'fadeIn': return [{ t: c0, v: 0 }, { t: c1, v: 1 }];
     case 'fadeOut': return [{ t: c0, v: 1 }, { t: c1, v: 0 }];
   }
 }
 
+/** Whether cutting the segment that ends at `p` keeps its curve exactly (straight or hold). */
+const cutsExactly = (p: AutoPoint) => (p.shape ?? 'curve') === 'hold' || ((p.shape ?? 'curve') === 'curve' && !p.tension);
+/** Interior points following the original map between `from` and `to` (a shaped segment cut in
+ *  two: its kept part is redrawn as short straight pieces, so it sounds as before the cut). */
+function follow(pts: AutoPoint[], from: number, to: number, shape: AutoPoint['shape']): AutoPoint[] {
+  const out: AutoPoint[] = [];
+  if (shape === 'pulse' || shape === 'stairs') {
+    // steps stay steps: a hold point at every change (found to 1/512 of the piece)
+    // a pulse starts on its end value: jump there right at the start of the piece
+    let prev = valueAt(pts, from + 1e-9) ?? 1;
+    out.push({ t: from, v: prev });
+    for (let i = 1; i < STEP_SAMPLES; i++) {
+      const t = from + (to - from) * i / STEP_SAMPLES, v = valueAt(pts, t) ?? 1;
+      if (v !== prev) { out.push({ t, v, shape: 'hold' }); prev = v; }
+    }
+    return out;
+  }
+  for (let i = 1; i < CUT_SAMPLES; i++) { const t = from + (to - from) * i / CUT_SAMPLES; out.push({ t, v: valueAt(pts, t) ?? 1 }); }
+  return out;
+}
+const CUT_SAMPLES = 16, STEP_SAMPLES = 512;
+
 /** `pts` with `t0..t1` replaced by `inner` (which starts at t0 and ends at t1): the map keeps its
- *  value up to t0 and from t1 on, jumping into and out of the new part. Null when the map would
- *  hold more points than the engine takes. */
+ *  value up to t0 and from t1 on, jumping into and out of the new part; a shaped segment the edit
+ *  cuts keeps its sound on the untouched side. Null when the map would hold more points than the
+ *  engine takes. */
 export function stamp(pts: AutoPoint[], t0: number, t1: number, inner: AutoPoint[]): AutoPoint[] | null {
   const vb = valueAt(pts, t0 - 1e-6) ?? 1, va = valueAt(pts, t1 + 1e-6) ?? 1;
   const out: AutoPoint[] = pts.filter(p => p.t < t0 - EPS);
+  // the segment running across t0 (and the one across t1), if any
+  const li = pts.findIndex((p, i) => i > 0 && p.t > t0 + EPS && pts[i - 1].t < t0 - EPS);
+  const ri = pts.findIndex((p, i) => i > 0 && p.t > t1 + EPS && pts[i - 1].t < t1 - EPS);
+  if (li > 0 && !cutsExactly(pts[li])) out.push(...follow(pts, pts[li - 1].t, t0, pts[li].shape));
   if (t0 > EPS) out.push({ t: t0, v: vb });
   out.push(...inner);
   if (t1 < BAR - EPS) out.push({ t: t1, v: va });
-  out.push(...pts.filter(p => p.t > t1 + EPS));
+  const after = pts.filter(p => p.t > t1 + EPS);
+  if (ri > 0 && !cutsExactly(pts[ri])) {
+    const sh = pts[ri].shape, steps = sh === 'pulse' || sh === 'stairs';
+    out.push(...follow(pts, t1, pts[ri].t, sh));
+    // the segment's last piece: straight, or for steps a hold that lands on the end value
+    after[0] = steps ? { t: pts[ri].t, v: valueAt(pts, pts[ri].t - 1e-9) ?? pts[ri].v, shape: 'hold' } : { t: pts[ri].t, v: pts[ri].v };
+    if (steps && after[0].v !== pts[ri].v) after.splice(1, 0, { t: pts[ri].t, v: pts[ri].v });
+  }
+  out.push(...after);
   // drop repeats (a jump to the same value is no jump)
   const clean = out.filter((p, i) => i === 0 || p.t !== out[i - 1].t || p.v !== out[i - 1].v);
   return clean.length > MAX_POINTS ? null : clean;
@@ -58,12 +93,12 @@ export function stamp(pts: AutoPoint[], t0: number, t1: number, inner: AutoPoint
 
 /** The map after drawing `shape` over cells `a..b` (either order) of `grid` map units. `levels`:
  *  the value drawn per cell (steps; other shapes ignore it). */
-export function drawCells(pts: AutoPoint[], shape: DrawShape, a: number, b: number, grid: number, levels: Map<number, number>, scale = 1): AutoPoint[] | null {
+export function drawCells(pts: AutoPoint[], shape: DrawShape, a: number, b: number, grid: number, levels: Map<number, number>): AutoPoint[] | null {
   const k0 = Math.min(a, b), k1 = Math.max(a, b), first = k0 * grid;
   const inner: AutoPoint[] = [];
   for (let k = k0; k <= k1; k++) {
     const c0 = k * grid, c1 = Math.min(BAR, (k + 1) * grid);
-    inner.push(...cellPoints(shape, c0, c1, first, levels.get(k) ?? 1, scale));
+    inner.push(...cellPoints(shape, c0, c1, first, levels.get(k) ?? 1));
   }
   return stamp(pts, k0 * grid, Math.min(BAR, (k1 + 1) * grid), inner);
 }
@@ -72,6 +107,15 @@ export function drawCells(pts: AutoPoint[], shape: DrawShape, a: number, b: numb
 export function eraseCells(pts: AutoPoint[], a: number, b: number, grid: number): AutoPoint[] | null {
   const t0 = Math.min(a, b) * grid, t1 = Math.min(BAR, (Math.max(a, b) + 1) * grid);
   return stamp(pts, t0, t1, [{ t: t0, v: 1 }, { t: t1, v: 1 }]);
+}
+
+/** Steps painting, one pointer move: the cell under the pointer (`kx`) takes level `lv`; cells a
+ *  fast drag skipped since the last move (`last`, at `lastLv`, −1 = the first move) take a level
+ *  between the two; the cell just left keeps the level it was painted with. */
+export function paintLevels(levels: Map<number, number>, last: number, lastLv: number, kx: number, lv: number) {
+  const n = Math.abs(kx - last);
+  for (let j = 1; j < n; j++) levels.set(last + Math.sign(kx - last) * j, lastLv < 0 ? lv : lastLv + (lv - lastLv) * j / n);
+  levels.set(kx, lv);
 }
 
 /** Whether a map is "no change" (empty slot): flat at 1. */

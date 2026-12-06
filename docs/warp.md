@@ -58,7 +58,7 @@ list of "play the source from beat s at speed k" pieces, so it never reads the f
 | `tmix`, `vmix` | 0–100 % | how much of the time manipulation / of the volume map is heard; the dry path is delayed by the latency so a blend has no comb filtering (use these, not the slot's dry/wet) |
 | `att`, `rel`, `tns` | 0–500 ms, 0–1000 ms, ±100 % | volume smoothing and global tension |
 | `click`, `attack`, `dc` | On / On / On | de-click jumps; shorter crossfade that keeps attacks; DC blocker (5 Hz) |
-| `len` | 1/4, 1/2, 1 bar, 2 bars, 4 bars | one pass of the maps. The map's units (`t` 0..4) are scaled to the Length; a time map's `v` stays *beats back*, so its speed is `1 + dv/dx · 8 / scale` (`scale` = real beats per map unit, `lib/warp.ts mapScale`); One-shot lasts one Length. Hold still loops a bar |
+| `len` | 1/4, 1/2, 1 bar, 2 bars, 4 bars | one pass of the maps. The whole map stretches: `x` and the depth (`Y = (1 − v) · 8 · Length / 1 bar`) scale together, so a map keeps the speeds it was drawn with and the editor's maths needs no Length; only the labels and the grid convert (`lib/warp.ts mapScale`). The buffer holds 16 s (32 beats at 120 bpm); deeper reads are silent. One-shot lasts one Length, measured with the Length of the moment. Hold still loops a bar |
 
 ## Real-time behaviour
 

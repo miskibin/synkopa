@@ -12,7 +12,9 @@
 //! * `x` = position in the map, 0..4 (the map's own units): the song's phase in one pass of
 //!   Length (1 beat … 4 bars, Position: Song) or the beats since the slot started (Position:
 //!   Trigger), scaled to the map's width. It comes from `ProcessCtx::beat` per sample, never
-//!   from a free-running counter. A time map's value stays "beats back" whatever the Length.
+//!   from a free-running counter. Length stretches the whole map: `Y` is scaled by
+//!   `Length / 1 bar` too, so a map plays at the speeds it was drawn with (a 1/8 stutter at
+//!   one bar is a 1/4 stutter at two). What lies past the buffer is silent (the safety line).
 //! * A time map's value `v` is how far back the head reads: `Y = (1 − v) · 8` beats. The read
 //!   position is `now − Y`, so a flat line plays at normal speed, a slope of −1 beat/beat stops
 //!   (the "safety line"), −2 plays backwards at normal speed, a vertical step jumps.
@@ -68,8 +70,9 @@ pub const HOLDS: [&str; 3] = ["Off", "Poprzedni takt", "Następny takt"];
 
 /// Samples of latency (the Hermite read needs two samples after the position).
 pub const LATENCY: usize = 2;
-/// The buffer holds this many seconds: two bars down to 40 bpm.
-pub const BUFFER_S: f32 = 12.5;
+/// The buffer holds this many seconds: the full depth of a one-bar map (8 beats) down to 30
+/// bpm, of a 4-bar map (32 beats) down to 120 bpm; deeper reads are silent.
+pub const BUFFER_S: f32 = 16.0;
 /// A slot change arriving this soon after a sync boundary counts as on it, beats.
 const TRIG_TOL: f64 = 1.0 / 32.0;
 /// Click-reduction crossfade, and the shorter one with Attack protect, seconds.
@@ -94,7 +97,9 @@ struct Bank {
     pending: Option<(usize, f64)>,
     param: usize,
     start_beat: f64,
-    oneshot_end: Option<f64>,
+    /// a one-shot runs: back to slot 1 one Length after `start_beat` (the Length of now, so a
+    /// Length change mid-shot moves the end with the phase)
+    shot: bool,
 }
 
 impl Bank {
@@ -104,17 +109,17 @@ impl Bank {
         let b = if song { beat } else { beat - self.start_beat };
         b.rem_euclid(len) * WARP_BAR / len
     }
-    fn activate(&mut self, slot: usize, beat: f64, oneshot: bool, len: f64) {
+    fn activate(&mut self, slot: usize, beat: f64, oneshot: bool) {
         self.active = slot;
         self.start_beat = beat;
-        self.oneshot_end = if oneshot && slot != 0 { Some(beat + len) } else { None };
+        self.shot = oneshot && slot != 0;
     }
     /// A new parameter value: switch now or at the next boundary of `q` beats.
-    fn request(&mut self, slot: usize, beat: f64, q: f64, oneshot: bool, len: f64) {
+    fn request(&mut self, slot: usize, beat: f64, q: f64, oneshot: bool) {
         self.param = slot;
         if q <= 0.0 {
             self.pending = None;
-            self.activate(slot, beat, oneshot, len);
+            self.activate(slot, beat, oneshot);
             return;
         }
         let floor = (beat / q).floor() * q;
@@ -126,15 +131,13 @@ impl Bank {
         if let Some((slot, at)) = self.pending {
             if beat >= at {
                 self.pending = None;
-                self.activate(slot, at, oneshot, len);
+                self.activate(slot, at, oneshot);
             }
         }
-        if let Some(end) = self.oneshot_end {
-            if beat >= end {
-                self.oneshot_end = None;
-                self.active = 0;
-                self.start_beat = end;
-            }
+        if self.shot && beat >= self.start_beat + len {
+            self.shot = false;
+            self.active = 0;
+            self.start_beat += len;
         }
     }
 }
@@ -273,14 +276,13 @@ impl Processor for Warp {
         let beat = self.next_beat;
         let q = TRIG_BEATS[self.choice(idx::TRIG, TRIG_BEATS.len())];
         let one = self.p[idx::ONESHOT] >= 0.5;
-        let len = self.len();
         let t = self.choice(idx::TSLOT, 16);
         if t != self.tb.param {
-            self.tb.request(t, beat, q, one, len);
+            self.tb.request(t, beat, q, one);
         }
         let v = self.choice(idx::VSLOT, 16);
         if v != self.vb.param {
-            self.vb.request(v, beat, q, one, len);
+            self.vb.request(v, beat, q, one);
         }
     }
 
@@ -330,8 +332,8 @@ impl Processor for Warp {
                 self.vb.param = v;
                 self.tb.pending = None;
                 self.vb.pending = None;
-                self.tb.activate(t, ctx.beat, false, self.len());
-                self.vb.activate(v, ctx.beat, false, self.len());
+                self.tb.activate(t, ctx.beat, false);
+                self.vb.activate(v, ctx.beat, false);
             }
         }
         self.was_playing = true;
@@ -413,7 +415,8 @@ impl Processor for Warp {
                 Hold::Looping { start, len } => (start + (beat / WARP_BAR).fract() * len, 0.0),
                 _ => {
                     let v = Self::slot(&maps, true, self.tb.active).map(|s| s.value_at(xt, 0.0)).unwrap_or(1.0).clamp(0.0, 1.0);
-                    let y = (1.0 - v as f64) * WARP_DEPTH;
+                    // the whole map stretches with Length: depth too, so speeds stay as drawn
+                    let y = (1.0 - v as f64) * WARP_DEPTH * mlen / WARP_BAR;
                     let d = (y * spb).max(LATENCY as f64);
                     (self.abs as f64 - 1.0 - d, y)
                 }
@@ -717,6 +720,34 @@ mod tests {
         let mut w = make(flat(), gate, &[(idx::LEN, 0.0)]);
         let out = run(&mut w, |_| 0.5, SPB * 2);
         assert!((out[SPB + SPB / 4] - 0.5).abs() < 1e-2 && out[SPB + SPB * 3 / 4].abs() < 1e-3);
+    }
+
+    #[test]
+    fn length_keeps_a_time_map_at_its_drawn_speed() {
+        // half-time drawn for one bar stays an octave down at two bars (the depth stretches too)
+        let half = vec![AutoPoint::at(0.0, 1.0), AutoPoint::at(4.0, 0.75)];
+        let mut w = make(half, flat(), &[(idx::LEN, 3.0)]);
+        let out = run(&mut w, |i| (i as f32 * 440.0 * std::f32::consts::TAU / SR).sin(), SPB * 8);
+        let f = freq(&out[SPB * 2..SPB * 6]);
+        assert!((f - 220.0).abs() < 1.0, "half speed at 2 bars: {f} Hz");
+    }
+
+    #[test]
+    fn a_one_shot_ends_one_length_after_it_started() {
+        let mut w = Warp::default();
+        w.prepare(SR, 256);
+        w.set_params(&params(&[(idx::ONESHOT, 1.0), (idx::LEN, 1.0)])); // 1/2 bar
+        w.swap_data(with_maps(flat(), flat()));
+        let _ = run(&mut w, |_| 0.0, 256);
+        w.set_params(&params(&[(idx::ONESHOT, 1.0), (idx::LEN, 1.0), (idx::TSLOT, 3.0)]));
+        let bps = 120.0 / 60.0 / SR as f64;
+        let beat = 256.0 * bps;
+        w.tb.tick(beat, true, 2.0);
+        assert_eq!(w.tb.active, 3);
+        w.tb.tick(beat + 1.9, true, 2.0);
+        assert_eq!(w.tb.active, 3, "still in its pass");
+        w.tb.tick(beat + 2.1, true, 2.0);
+        assert_eq!(w.tb.active, 0, "back to slot 1 after one Length (two beats)");
     }
 
     #[test]

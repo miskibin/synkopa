@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AutoPoint } from '../api/types';
 import { valueAt } from './automation';
 import { BAR, DEPTH, mapScale, speedAt } from './warp';
-import { cellAt, cellPoints, drawCells, eraseCells, isNeutral, MAX_POINTS, stamp } from './warpDraw';
+import { cellAt, cellPoints, drawCells, eraseCells, isNeutral, MAX_POINTS, paintLevels, stamp } from './warpDraw';
 
 const flat: AutoPoint[] = [{ t: 0, v: 1 }, { t: BAR, v: 1 }];
 const at = (p: AutoPoint[] | null, t: number) => valueAt(p!, t)!;
@@ -78,13 +78,35 @@ describe('Length (map units vs real beats)', () => {
     expect(mapScale(0)).toBe(0.25);
     expect(mapScale(undefined)).toBe(1);
   });
-  it('time shapes move in real beats whatever the Length: reverse stays reverse, repeat stays ×1', () => {
-    for (const len of [0, 1, 2, 3, 4]) {
-      const sc = mapScale(len), cell = 0.5 / sc; // a 1/8-note cell in map units
-      expect(speedAt(drawCells(flat, 'reverse', 1, 1, cell, new Map(), sc)!, cell * 1.5, sc)).toBeCloseTo(-1);
-      const r = drawCells(flat, 'repeat', 0, 3, cell, new Map(), sc)!;
-      expect(speedAt(r, cell * 1.5, sc)).toBeCloseTo(1);
-      expect(at(r, cell * 1.5)).toBeCloseTo(1 - 0.5 / DEPTH); // one 1/8 back, in beats
+});
+
+describe('cutting a shaped segment', () => {
+  it('erasing the middle of a pulse leaves its edges outside the erased cells where they were', () => {
+    const pulse: AutoPoint[] = [{ t: 0, v: 0 }, { t: BAR, v: 1, shape: 'pulse', tension: 0.2 }];
+    const e = eraseCells(pulse, 7, 8, 0.25)!; // beats 1.75..2.25
+    // (sampled mid-way between its edges, which fall every 0.2 beats)
+    for (const t of [0.1, 0.5, 0.9, 1.3, 2.5, 2.9, 3.3, 3.7]) expect(at(e, t)).toBeCloseTo(at(pulse, t), 5);
+    expect(at(e, 2)).toBe(1);
+  });
+  it('a bent curve keeps its shape on both sides within a small tolerance', () => {
+    const bent: AutoPoint[] = [{ t: 0, v: 1 }, { t: BAR, v: 0.2, tension: 0.8 }];
+    const e = drawCells(bent, 'gate', 4, 4, 0.5, new Map())!; // beats 2..2.5
+    for (const t of [0.3, 1, 1.7, 2.8, 3.3, 3.9]) expect(Math.abs(at(e, t) - at(bent, t))).toBeLessThan(0.02);
+  });
+});
+
+describe('Steps painting', () => {
+  it('the cell just left keeps its level; skipped cells take one in between; both directions', () => {
+    for (const dir of [1, -1]) {
+      const lv = new Map<number, number>();
+      const c0 = dir > 0 ? 2 : 10;
+      paintLevels(lv, c0, -1, c0, 0.2); // press low
+      paintLevels(lv, c0, 0.2, c0 + dir, 0.8); // into the next cell, high
+      expect(lv.get(c0)).toBe(0.2);
+      expect(lv.get(c0 + dir)).toBe(0.8);
+      paintLevels(lv, c0 + dir, 0.8, c0 + 5 * dir, 0.4); // a fast jump over three cells
+      expect([1, 2, 3].map(j => lv.get(c0 + dir + j * dir))).toEqual([0.7, 0.6, 0.5].map(x => expect.closeTo(x, 9)));
+      expect(lv.get(c0 + 5 * dir)).toBe(0.4);
     }
   });
 });

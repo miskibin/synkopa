@@ -258,13 +258,13 @@
             <dt>Grid</dt>
             <dd>The cell Draw and Erase fill and points snap to: 1/4 to 1/32, or triplets (1/8T, 1/16T). A map holds up to 256 points; a very fine grid over a busy map says so instead of drawing.</dd>
             <dt>Length</dt>
-            <dd>How long one pass of the maps lasts: <strong>1/4</strong> (a beat), <strong>1/2</strong>, <strong>1 bar</strong>, <strong>2 bars</strong> or <strong>4 bars</strong>. The map always fills the editor; the beat numbers under it and the grid follow the Length. A Time map still reads "beats back" in real beats, so a stutter or a reverse keeps its speed when you change the Length.</dd>
+            <dd>How long one pass of the maps lasts: <strong>1/4</strong> (a beat), <strong>1/2</strong>, <strong>1 bar</strong>, <strong>2 bars</strong> or <strong>4 bars</strong>. The map always fills the editor and stretches with the Length: a 1/8 stutter at 1 bar becomes a 1/4 stutter at 2 bars, and every map keeps the speeds it was drawn with (half-time stays half-time). The beat numbers, the grid and the depth labels follow the Length. At 2 or 4 bars and a slow tempo, the deepest part of a Time map can reach further back than Warp remembers (16 seconds); that part is shaded and silent.</dd>
             <dt>Switch at</dt>
             <dd>When a clicked or automated slot takes over: <strong>Now</strong>, or at the next 1/16 … bar, so changes land in time.</dd>
             <dt>Hold</dt>
             <dd>Loops the previous bar, or records the next one and loops it, while the Volume map keeps playing.</dd>
             <dt>Mix</dt>
-            <dd>How much of the warped sound you hear, for both maps together. Under <strong>Advanced</strong>: Time mix and Volume mix apart, <strong>Position</strong> (<strong>Song</strong> follows the bar, <strong>Trigger</strong> starts the map when the slot switches), <strong>One-shot</strong> (back to slot 1 after one bar), the volume smoothing and the click clean-up.</dd>
+            <dd>How much of the warped sound you hear, for both maps together. Under <strong>Advanced</strong>: Time mix and Volume mix apart, <strong>Position</strong> (<strong>Song</strong> follows the bar, <strong>Trigger</strong> starts the map when the slot switches), <strong>One-shot</strong> (back to slot 1 after one pass of the Length), the volume smoothing and the click clean-up.</dd>
           </dl>
           <p>The strip, the drawing tools and the Mix sit around the map; <strong>Length</strong>, <strong>Switch at</strong> and <strong>Hold</strong> are the dropdowns under it. Behind the map, the input's level over the bar fills in as the song plays, so you can see where the hits are before you draw over them.</p>
           <figure class="plugin-shot annotated-shot">

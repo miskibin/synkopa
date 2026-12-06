@@ -14,7 +14,7 @@ import { autoDisplay, autoTweak, autoWheel, captureArmed, controlMenu, isAutomat
 import { setsLatency } from '../lib/automation';
 import type { AutoTarget } from '../api/types';
 import { locateMatches } from '../state/locate';
-import { commit, Gesture } from '../state/edit';
+import { commit, Gesture, wheelEdit } from '../state/edit';
 import { findFx, insName, plain, S } from '../state/store';
 import { onFxFrame, tele } from '../state/telemetry';
 import { openMenu, say, U, type PlugWin } from '../state/ui';
@@ -602,7 +602,7 @@ function WarpMix(props: { fx: Fx }) {
     <Knob key={'warpmix' + props.fx.id} size="lg" label={lab()} title={t('c.fx.warp.mixTip')} color={FXMETA.warp.color}
       t={() => clamp(tm() / 100, 0, 1)} text={() => (Math.round(tm()) === Math.round(vm()) ? Math.round(tm()) + '%' : Math.round(tm()) + ' / ' + Math.round(vm()) + '%')}
       onStart={() => { g = new Gesture(lab()); }} onChange={set} onEnd={() => { g?.end(); g = null; }} onReset={reset}
-      onWheel={tt => { const o = ops(Math.round(tt * 100)); if (o) commit(o, lab()); }}
+      onWheel={tt => { const o = ops(Math.round(tt * 100)); if (o) wheelEdit('warpmix' + props.fx.id, lab(), o); }}
       onMenu={(x, y) => controlMenu(x, y, lab(), reset, t('c.fx.warp.mixWhy'))} />
   );
 }
