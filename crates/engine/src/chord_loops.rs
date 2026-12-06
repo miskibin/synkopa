@@ -81,10 +81,10 @@ impl Candidate {
 }
 
 /// The chord loops in `segments` (project beats), on the whole bars `bars` (`(start, len)` in
-/// beats, consecutive, in song order). `cut`: the clip starts inside its audio (not where the
+/// beats, consecutive, in song order; the first is song bar `first_bar`, 0-based). `cut`: the clip starts inside its audio (not where the
 /// recording begins), so a loop running from the clip's start is started on the song's bar grid
 /// instead. `flats` spells the names. Longest-playing first.
-pub fn find_loops(segments: &[ChordSegment], bars: &[(f64, f64)], cut: bool, flats: bool) -> Vec<ChordLoop> {
+pub fn find_loops(segments: &[ChordSegment], bars: &[(f64, f64)], first_bar: usize, cut: bool, flats: bool) -> Vec<ChordLoop> {
     let grid: Vec<Bar> = bars.iter().map(|&(start, len)| sample_bar(segments, start, len)).collect();
     let n = grid.len();
     let mut cands: Vec<Candidate> = vec![];
@@ -120,11 +120,8 @@ pub fn find_loops(segments: &[ChordSegment], bars: &[(f64, f64)], cut: bool, fla
                 continue;
             }
             // the loop starts where the song entered it; a clip cut mid-loop starts on the song's grid
-            let phase = if from == 0 && cut {
-                (0..p).map(|o| from + o).find(|&b| song_bar(&grid, b).is_multiple_of(p)).unwrap_or(from)
-            } else {
-                from
-            };
+            let phase =
+                if from == 0 && cut { (0..p).map(|o| from + o).find(|&b| (first_bar + b).is_multiple_of(p)).unwrap_or(from) } else { from };
             if to - phase < 2 * p {
                 continue;
             }
@@ -189,11 +186,6 @@ pub fn find_loops(segments: &[ChordSegment], bars: &[(f64, f64)], cut: bool, fla
     });
     out.truncate(MAX_LOOPS);
     out
-}
-
-/// Bar `b`'s number in the song (0-based), from its start beat: whole bars of its own length.
-fn song_bar(grid: &[Bar], b: usize) -> usize {
-    (grid[b].start / grid[b].len.max(1e-9)).round().max(0.0) as usize
 }
 
 fn sample_bar(segments: &[ChordSegment], start: f64, len: f64) -> Bar {

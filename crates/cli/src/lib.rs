@@ -1113,11 +1113,18 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                 let detail = if a.has("simple") { "simple" } else { "full" };
                 if a.has("to-pattern") {
                     let channel = a.num("channel").map_err(u)?.map(|v| v as u64);
+                    // --loop N: an index into the analysis' loops (0 is the first)
+                    let lp = if a.has("loop") {
+                        let v = a.get("loop").ok_or_else(|| u("--loop needs a loop number (0 = the first loop)".into()))?;
+                        Some(v.parse::<u64>().map_err(|_| u(format!("--loop: a loop number (0, 1, …), not `{v}`")))?)
+                    } else {
+                        None
+                    };
                     send(
                         cx,
                         a,
                         "chords_to_pattern",
-                        json!({ "clipId": clip as u64, "detail": detail, "from": a.num("from").map_err(u)?, "to": a.num("to").map_err(u)?, "loop": a.num("loop").map_err(u)?.map(|v| v as u64), "channel": channel }),
+                        json!({ "clipId": clip as u64, "detail": detail, "from": a.num("from").map_err(u)?, "to": a.num("to").map_err(u)?, "loop": lp, "channel": channel }),
                     )
                 } else {
                     send(cx, a, "chords_analyze", json!({ "clipId": clip as u64, "detail": detail }))

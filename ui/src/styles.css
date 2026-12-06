@@ -2370,8 +2370,9 @@ button.chip { color: var(--fg); }
 .chords-part-hd { font-weight: 600; color: var(--fg3); }
 .chords-part-seq { font: 12px var(--sans); color: var(--fg4); max-width: 100%; }
 .chords-part.on .chords-part-seq { font-weight: 600; color: var(--fg2); }
-.chords-strip-hd { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-top: 2px; }
-.chords-hint { font: 10.5px var(--sans); color: var(--fg4); text-align: right; }
+.chords-strip-hd { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 2px; }
+.chords-hint { font: 10.5px var(--sans); color: var(--fg4); text-align: right; flex: 1; }
+.chords-strip-hd .chords-whole { height: 22px; padding: 0 8px; font-size: 11px; }
 .chords-strip { overflow-x: auto; overflow-y: hidden; border: 1px solid var(--line); border-radius: 6px; background: var(--bg0); }
 .chords-strip.dim { opacity: .6; }
 .chords-inner { position: relative; height: 74px; cursor: text; user-select: none; touch-action: none; }

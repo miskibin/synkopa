@@ -257,7 +257,9 @@ impl Engine {
             c.project.sources.iter().find(|s| s.id == clip.source).map(|s| s.dur).unwrap_or(0.0)
         };
         let mut an = chords_of_clip(&clip, bpm, dur, &frames, detail, flats, model);
-        an.loops = crate::chord_loops::find_loops(&an.segments, &whole_bars(&sig, an.start, an.end), clip.offset > 1e-6, flats);
+        let bars = whole_bars(&sig, an.start, an.end);
+        let first_bar = bars.first().map_or(0, |b| sig.bar_at(b.0 + 1e-9).max(0.0) as usize);
+        an.loops = crate::chord_loops::find_loops(&an.segments, &bars, first_bar, clip.offset > 1e-6, flats);
         Ok(an)
     }
 

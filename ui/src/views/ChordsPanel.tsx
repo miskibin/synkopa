@@ -17,6 +17,7 @@ import { CHORDS, installChordModel, refreshChordModel, sendChordsToRoll, setChor
 import { channels, selChan } from '../state/pattern';
 import { S } from '../state/store';
 import { Segmented } from '../ui/Knob';
+import { radioKeys } from '../ui/radioKeys';
 
 /** "Bars 5–8" for whole bars, else the positions: "5.3 – 7.1". */
 function spanText(a: number, b: number): string {
@@ -114,7 +115,8 @@ export function ChordsPanel(props: { clipId: Id; keyRoot?: number | null; minor?
     if (!r || !p || !canSend() || busy()) return;
     setBusy(true);
     const where = 'loop' in p ? { loop: p.loop } : { from: p.range[0], to: p.range[1] };
-    await sendChordsToRoll({ clipId: r.clipId, ...where, detail: CHORDS.detail, channel: channel() });
+    // the detail that produced the loops on screen (a Simple/Detailed switch may still be analysing)
+    await sendChordsToRoll({ clipId: r.clipId, ...where, detail: r.detail, channel: channel() });
     setBusy(false);
   };
   const size = () => fmtBytes(CHORDS.model?.bytes ?? 0);
@@ -164,7 +166,7 @@ export function ChordsPanel(props: { clipId: Id; keyRoot?: number | null; minor?
       <Show when={res()}>
         {r => (
           <Show when={r().segments.length} fallback={<span class="note">{t('d.chords.none')}</span>}>
-            <div class={['chords-loops', { dim: loading() }]} role="radiogroup" aria-label={t('d.chords.loops')} data-chords-loops>
+            <div class={['chords-loops', { dim: loading() }]} role="radiogroup" aria-label={t('d.chords.loops')} onKeyDown={radioKeys} data-chords-loops>
               <For each={r().loops}>
                 {(l, i) => <LoopCard loop={l} letter={loopLetter(i())} on={pickedLoop() === l} pick={() => setPick({ loop: i() })} numeral={numeral} />}
               </For>
@@ -183,6 +185,7 @@ export function ChordsPanel(props: { clipId: Id; keyRoot?: number | null; minor?
             <div class="chords-strip-hd">
               <span class="tag9">{t('d.chords.allChords')}</span>
               <span class="chords-hint">{t('d.chords.stripHint')}</span>
+              <button class="smallbtn chords-whole" onClick={() => setRange([r().start, r().end])} data-chords-whole>{t('d.chords.wholeClip')}</button>
             </div>
             <ChordStrip res={r()} range={range} setRange={setRange} loop={pickedLoop} picked={pickedIndex} pickLoop={i => setPick({ loop: i })} dim={loading()} />
 

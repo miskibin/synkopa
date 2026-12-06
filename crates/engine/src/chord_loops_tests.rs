@@ -36,7 +36,7 @@ fn names(l: &ChordLoop) -> Vec<&str> {
 #[test]
 fn a_four_bar_loop_over_the_whole_song() {
     let prog: Vec<_> = (0..24).map(|i| [AM, F, C, G][i % 4]).collect();
-    let loops = find_loops(&song(&prog), &bars(24), false, false);
+    let loops = find_loops(&song(&prog), &bars(24), 0, false, false);
     assert_eq!(loops.len(), 1, "{loops:?}");
     let l = &loops[0];
     assert_eq!(names(l), ["Am", "F", "C", "G"]);
@@ -54,7 +54,7 @@ fn wrong_bars_are_outvoted() {
     prog[6] = E;
     prog[18] = E;
     prog[13] = DM;
-    let loops = find_loops(&song(&prog), &bars(32), false, false);
+    let loops = find_loops(&song(&prog), &bars(32), 0, false, false);
     let l = &loops[0];
     assert_eq!(names(l), ["Am", "F", "C", "G"]);
     assert_eq!(l.spans, vec![[0.0, 128.0]]);
@@ -68,7 +68,7 @@ fn wrong_bars_are_outvoted() {
 fn an_eight_bar_progression_is_not_cut_to_four() {
     let eight = [AM, F, C, G, AM, F, C, E];
     let prog: Vec<_> = (0..32).map(|i| eight[i % 8]).collect();
-    let loops = find_loops(&song(&prog), &bars(32), false, false);
+    let loops = find_loops(&song(&prog), &bars(32), 0, false, false);
     assert_eq!(loops[0].bars, 8, "{loops:?}");
     assert_eq!(names(&loops[0]), ["Am", "F", "C", "G", "Am", "F", "C", "E"]);
 }
@@ -83,7 +83,7 @@ fn two_chords_per_bar_and_held_chords() {
             segs.push(ChordSegment { start: o + a, end: o + b, root, quality: q, name: chord_name(root, q, false), confidence: 0.7 });
         }
     }
-    let loops = find_loops(&segs, &bars(24), false, false);
+    let loops = find_loops(&segs, &bars(24), 0, false, false);
     let l = &loops[0];
     assert_eq!(l.bars, 4);
     assert_eq!(names(l), ["Am", "F", "C", "G"]);
@@ -104,7 +104,7 @@ fn verse_and_chorus_are_two_loops_and_a_returning_verse_joins_its_loop() {
     for _ in 0..4 {
         prog.extend(verse);
     }
-    let loops = find_loops(&song(&prog), &bars(prog.len()), false, false);
+    let loops = find_loops(&song(&prog), &bars(prog.len()), 0, false, false);
     assert_eq!(loops.len(), 2, "{loops:?}");
     assert_eq!(names(&loops[0]), ["Am", "F", "C", "G"]);
     assert_eq!(loops[0].spans, vec![[0.0, 64.0], [96.0, 160.0]]);
@@ -119,7 +119,7 @@ fn a_loop_after_an_intro_starts_where_the_song_enters_it() {
     for _ in 0..6 {
         prog.extend([C, G, AM, F]);
     }
-    let loops = find_loops(&song(&prog), &bars(prog.len()), false, false);
+    let loops = find_loops(&song(&prog), &bars(prog.len()), 0, false, false);
     assert_eq!(names(&loops[0]), ["C", "G", "Am", "F"]);
     assert_eq!(loops[0].start, 8.0);
 }
@@ -131,10 +131,10 @@ fn a_clip_cut_mid_loop_starts_on_the_songs_grid() {
     let segs: Vec<ChordSegment> = song(&prog).into_iter().map(|s| ChordSegment { start: s.start + 4.0, end: s.end + 4.0, ..s }).collect();
     let b: Vec<(f64, f64)> = (1..25).map(|i| (i as f64 * 4.0, 4.0)).collect();
     // the same bars starting where the recording does: the loop starts with the clip
-    let loops = find_loops(&segs, &b, false, false);
+    let loops = find_loops(&segs, &b, 1, false, false);
     assert_eq!(names(&loops[0]), ["F", "C", "G", "Am"]);
     assert_eq!(loops[0].start, 4.0);
-    let loops = find_loops(&segs, &b, true, false);
+    let loops = find_loops(&segs, &b, 1, true, false);
     assert_eq!(names(&loops[0]), ["Am", "F", "C", "G"]);
     assert_eq!(loops[0].start, 16.0);
 }
@@ -142,17 +142,17 @@ fn a_clip_cut_mid_loop_starts_on_the_songs_grid() {
 #[test]
 fn no_loop_in_a_through_composed_part_or_one_held_chord() {
     let prog = [AM, F, C, G, E, DM, C, AM, F, G, E, AM];
-    assert!(find_loops(&song(&prog), &bars(prog.len()), false, false).is_empty());
-    assert!(find_loops(&song(&[AM; 16]), &bars(16), false, false).is_empty());
-    assert!(find_loops(&[], &bars(16), false, false).is_empty());
+    assert!(find_loops(&song(&prog), &bars(prog.len()), 0, false, false).is_empty());
+    assert!(find_loops(&song(&[AM; 16]), &bars(16), 0, false, false).is_empty());
+    assert!(find_loops(&[], &bars(16), 0, false, false).is_empty());
     // too short to repeat twice
-    assert!(find_loops(&song(&[AM, F, C, G, AM, F]), &bars(6), false, false).is_empty());
+    assert!(find_loops(&song(&[AM, F, C, G, AM, F]), &bars(6), 0, false, false).is_empty());
 }
 
 #[test]
 fn flats_spell_the_loop() {
     let prog: Vec<_> = (0..16).map(|i| [(10, Quality::Maj), (3, Quality::Maj)][i % 2]).collect();
-    let l = &find_loops(&song(&prog), &bars(16), false, true)[0];
+    let l = &find_loops(&song(&prog), &bars(16), 0, false, true)[0];
     assert_eq!(names(l), ["Bb", "Eb"]);
     assert_eq!(l.bars, 2);
 }
@@ -170,9 +170,20 @@ fn a_loop_starts_where_it_first_plays_and_votes_over_every_stretch() {
         prog.extend(verse);
     }
     prog[30] = E;
-    let loops = find_loops(&song(&prog), &bars(prog.len()), false, false);
+    let loops = find_loops(&song(&prog), &bars(prog.len()), 0, false, false);
     assert_eq!(names(&loops[0]), ["Am", "F", "C", "G"]);
     assert_eq!(loops[0].start, 0.0);
     assert_eq!(loops[0].spans, vec![[0.0, 32.0], [64.0, 160.0]]);
     assert_eq!(loops[0].repeats, 8);
+}
+
+#[test]
+fn the_song_grid_counts_bars_of_another_signature() {
+    // after four 3/4 bars, 4/4 bars from beat 12 are song bars 4, 5, …: a cut clip of C G C G there keeps both
+    // repetitions (by beats alone, beat 12 would read as bar 3 and shift the loop a bar)
+    let segs = song(&[C, G, C, G]).into_iter().map(|s| ChordSegment { start: s.start + 12.0, end: s.end + 12.0, ..s }).collect::<Vec<_>>();
+    let b: Vec<(f64, f64)> = (0..4).map(|i| (12.0 + i as f64 * 4.0, 4.0)).collect();
+    let loops = find_loops(&segs, &b, 4, true, false);
+    assert_eq!(names(&loops[0]), ["C", "G"]);
+    assert_eq!((loops[0].start, loops[0].repeats), (12.0, 2));
 }

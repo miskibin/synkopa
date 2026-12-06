@@ -221,7 +221,18 @@ pub fn put_pattern_under_clip(e: &Engine, plan: &PatternPlan, if_revision: Optio
             };
             let start = plan.start;
             // whole bars of the signature where the pattern lands
-            let bar = p.sig_map().bar_beats_at(start);
+            let mut bar = p.sig_map().bar_beats_at(start);
+            // a loop over bars of mixed lengths (a 4/4 bar then a 3/4 one) is not whole bars of its
+            // first: the pattern takes the loop as its bar, so its clip repeats it exactly
+            if plan.clip_len.is_some() {
+                let exact = plan.end - start;
+                let whole = ((exact / bar).round() * bar - exact).abs() < 1e-6;
+                if !whole {
+                    if let Some(b) = wave_engine::model::legal_bar(exact) {
+                        bar = b;
+                    }
+                }
+            }
             let len = (((plan.end - start) / bar - 1e-6).ceil().max(1.0) * bar).max(bar);
             let pattern_id = id();
             let name = fresh_name(p, plan.name);

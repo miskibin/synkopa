@@ -1316,7 +1316,8 @@ export class MockBackend implements Backend {
       if (b > end + 1e-6) break;
       bars.push([a, b - a]);
     }
-    const loops = findChordLoops(segs, bars, c.offset > 1e-6, flats);
+    const firstBar = bars.length ? Math.max(0, barAt(sig, bars[0][0] + 1e-9)) : 0;
+    const loops = findChordLoops(segs, bars, firstBar, c.offset > 1e-6, flats);
     return { clipId, start: c.start, end, detail, transpose, flats, segments: segs, loops, model: 'chordmini' };
   }
   async chordsToPattern(a: ChordsToPatternArgs): Promise<ChordsToPatternResult> {
@@ -1372,7 +1373,11 @@ export class MockBackend implements Backend {
     }
     const start = pl.start;
     // whole bars of the signature where the pattern lands; the pattern keeps that grid
-    const bar = barBeatsAt(compiledSig(this.p.sigPoints), start);
+    let bar = barBeatsAt(compiledSig(this.p.sigPoints), start);
+    // a loop over bars of mixed lengths is not whole bars of its first: the pattern takes the loop as its bar, so
+    // its clip repeats it exactly (the engine's `put_pattern_under_clip`)
+    const exact = pl.end - start;
+    if (pl.clipLen != null && Math.abs(Math.round(exact / bar) * bar - exact) > 1e-6 && Math.abs(exact * 4 - Math.round(exact * 4)) < 1e-9) bar = exact;
     const len = Math.max(1, Math.ceil((pl.end - start) / bar - 1e-6)) * bar;
     const taken = (n: string) => this.p.patterns.some(p => p.name === n);
     let name = pl.name;

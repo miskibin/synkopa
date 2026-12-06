@@ -18,7 +18,6 @@ const cls = (root: number, q: ChordQuality) => (((root % 12) + 12) % 12) * QUALI
 const repeats = (c: Cand) => Math.floor((c.to - c.phase) / c.period);
 const distinct = (c: Cand) => new Set(c.cells.flat().filter(x => x !== NO_CHORD)).size;
 const overlap = (a: Cand, b: Cand) => Math.max(0, Math.min(a.to, b.to) - Math.max(a.from, b.from));
-const songBar = (g: Bar[], b: number) => Math.max(0, Math.round(g[b].start / Math.max(1e-9, g[b].len)));
 
 function sampleBar(segs: readonly ChordSegment[], start: number, len: number): Bar {
   const n = Math.max(1, Math.round(len * CELLS_PER_BEAT)), w = len / n;
@@ -90,9 +89,10 @@ function sameLoop(a: number[][], b: number[][]): number {
   return -1;
 }
 
-/** The chord loops in `segments` on the whole bars `bars` (`[start, len]`, consecutive); `cut` = the clip starts
+/** The chord loops in `segments` on the whole bars `bars` (`[start, len]`, consecutive; the first is song bar
+ *  `firstBar`, 0-based); `cut` = the clip starts
  *  inside its audio (a loop from the clip's start then starts on the song's bar grid). Longest-playing first. */
-export function findChordLoops(segments: readonly ChordSegment[], bars: readonly [number, number][], cut: boolean, flats: boolean): ChordLoop[] {
+export function findChordLoops(segments: readonly ChordSegment[], bars: readonly [number, number][], firstBar: number, cut: boolean, flats: boolean): ChordLoop[] {
   const g = bars.map(([s, l]) => sampleBar(segments, s, l));
   const n = g.length;
   let cands: Cand[] = [];
@@ -114,7 +114,7 @@ export function findChordLoops(segments: readonly ChordSegment[], bars: readonly
       const to = k + p;
       if (to - from < 2 * p) continue;
       let phase = from;
-      if (from === 0 && cut) for (let o = 0; o < p; o++) if (songBar(g, from + o) % p === 0) { phase = from + o; break; }
+      if (from === 0 && cut) for (let o = 0; o < p; o++) if ((firstBar + from + o) % p === 0) { phase = from + o; break; }
       if (to - phase < 2 * p) continue;
       const c = consensus(g, p, from, to, phase);
       if (c && distinct(c) >= 2) cands.push(c);

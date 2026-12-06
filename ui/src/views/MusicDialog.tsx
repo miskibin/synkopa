@@ -11,6 +11,7 @@ import { U } from '../state/ui';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { ChordsPanel } from './ChordsPanel';
 import { modal } from '../ui/modal';
+import { radioKeys } from '../ui/radioKeys';
 
 /** "100" for a whole BPM (what the detector settles on for produced music), else "123.40". */
 const fmtBpm = (b: number) => (Number.isInteger(b) ? String(b) : b.toFixed(2));
@@ -105,7 +106,7 @@ export function MusicDialog() {
                   <Show when={r().tempo} fallback={<span class="note">{t('d.music.notempo')}</span>}>
                     {tp => (
                       <>
-                        <div class="mres-cands" role="radiogroup" aria-label={t('d.music.tempo')}>
+                        <div class="mres-cands" role="radiogroup" onKeyDown={radioKeys} aria-label={t('d.music.tempo')}>
                           <For each={[...tp().candidates].sort((a, b) => a.bpm - b.bpm)}>
                             {c => {
                               const tag = () => (c.bpm === tp().bpm ? t('d.music.main') : c.bpm < tp().bpm ? t('d.music.half') : t('d.music.double'));
@@ -152,7 +153,7 @@ export function MusicDialog() {
                   <Show when={r().key} fallback={<span class="note">{t('d.music.nokey')}</span>}>
                     {k => (
                       <>
-                        <div class="mres-cands" role="radiogroup" aria-label={t('d.music.key')}>
+                        <div class="mres-cands" role="radiogroup" onKeyDown={radioKeys} aria-label={t('d.music.key')}>
                           <For each={k().candidates}>
                             {(c, i) => {
                               const on = () => selKey()?.root === c.root && selKey()?.minor === c.minor;
