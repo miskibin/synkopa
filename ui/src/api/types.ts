@@ -349,7 +349,12 @@ export const SIG_DENS = [1, 2, 4, 8, 16];
 
 export interface SigPoint { beat: number; num: number; den: number }
 
+/** Where an automatic channel loop ends after the channel's last note (FL Studio's loop points). */
+export type LoopMode = 'step' | 'beat' | 'bar';
+
 export interface Pattern { id: Id; name: string; color: string; len: number; minLen?: number; notes: Note[]; swing?: number; channelLoops?: Record<string, number>; channelRates?: Record<string, number>
+  /** Channels whose loop follows their notes: it ends at the next step, beat or bar after the last one (FL's loop points; engine `channel_loop_modes`). */
+  channelLoopModes?: Record<string, LoopMode>
   /** The pattern's own bar length in beats: the signature where it was created (4/4 default). Kept stable afterwards (engine `Pattern::bar`). */
   bar?: number }
 

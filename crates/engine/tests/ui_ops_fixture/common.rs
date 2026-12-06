@@ -71,6 +71,7 @@ pub fn pat(id: Id, name: &str, len: f64, min_len: f64, notes: Vec<Note>) -> Patt
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
         channel_rates: std::collections::BTreeMap::new(),
+        channel_loop_modes: std::collections::BTreeMap::new(),
     }
 }
 

@@ -1431,6 +1431,23 @@ pub struct Pattern {
     /// of its loop, so a 1/16-triplet hat can run under a 1/16 kick in one pattern.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty", rename = "channelRates", deserialize_with = "id_map")]
     pub channel_rates: BTreeMap<Id, u32>,
+    /// Channels whose loop follows their own notes (FL Studio's per-channel loop point Bar,
+    /// Beat or Step): the loop ends at the next bar, beat or step after the channel's last
+    /// note, so one bar of hats in a four-bar pattern loops every bar, and a note written in
+    /// the second bar makes it a two-bar loop. [`Pattern::fit_len`] keeps
+    /// [`Self::channel_loops`] in step on every write; a loop set by hand drops the mode.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty", rename = "channelLoopModes", deserialize_with = "id_map")]
+    pub channel_loop_modes: BTreeMap<Id, LoopMode>,
+}
+
+/// Where an automatic channel loop ends: at the next step, beat or bar after the channel's
+/// last note (FL Studio's loop points).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LoopMode {
+    Step,
+    Beat,
+    Bar,
 }
 
 /// A `{channel id: n}` map as JSON writes it: object keys are strings ("1004"). serde_json
@@ -1438,7 +1455,7 @@ pub struct Pattern {
 /// internally tagged enum (`Op` is `#[serde(tag = "op")]`): serde buffers the value first and
 /// the keys stay strings. Every `putPattern` the app sends with a channel loop failed on that.
 /// This accepts a key as a number or as a string holding one, on both paths.
-fn id_map<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<Id, u32>, D::Error> {
+fn id_map<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<BTreeMap<Id, T>, D::Error> {
     #[derive(PartialEq, Eq, PartialOrd, Ord)]
     struct Key(Id);
     impl<'de> Deserialize<'de> for Key {
@@ -1462,7 +1479,7 @@ fn id_map<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<Id, u32>, D
             d.deserialize_any(V)
         }
     }
-    let m = BTreeMap::<Key, u32>::deserialize(d)?;
+    let m = BTreeMap::<Key, T>::deserialize(d)?;
     Ok(m.into_iter().map(|(k, v)| (k.0, v)).collect())
 }
 
@@ -1578,6 +1595,37 @@ impl Pattern {
         let min = if self.min_len.is_finite() { (self.min_len / bar - 1e-6).ceil().max(1.0) * bar } else { bar };
         self.min_len = min.min(TOTAL_BEATS);
         self.len = Self::content_len_in(&self.notes, bar).max(self.min_len);
+        self.fit_auto_loops();
+    }
+
+    /// The loop an automatic channel loop ([`Self::channel_loop_modes`]) has now, in the
+    /// channel's lane steps: the next step, beat or bar after its last note (one unit when it
+    /// has none), never past the pattern.
+    pub fn auto_loop(&self, ch: Id, mode: LoopMode) -> u32 {
+        let rate = self.lane_rate(ch);
+        let unit = match mode {
+            LoopMode::Step => 1,
+            LoopMode::Beat => rate,
+            LoopMode::Bar => ((self.bar_beats() * f64::from(rate)).round() as u32).max(1),
+        };
+        let last = self
+            .notes
+            .iter()
+            .filter(|n| n.ch == ch)
+            .map(|n| (f64::from(n.step) * f64::from(rate) / 4.0 + 1e-3).floor().max(0.0) as u32)
+            .max();
+        let want = last.map_or(unit, |k| (k / unit + 1) * unit);
+        let steps = (self.len * f64::from(rate) + 1e-6).floor().max(1.0) as u32;
+        want.min(steps)
+    }
+
+    /// Sets every automatic channel loop from the channel's notes ([`Self::auto_loop`]).
+    pub fn fit_auto_loops(&mut self) {
+        let modes: Vec<(Id, LoopMode)> = self.channel_loop_modes.iter().map(|(&c, &m)| (c, m)).collect();
+        for (ch, mode) in modes {
+            let l = self.auto_loop(ch, mode);
+            self.channel_loops.insert(ch, l);
+        }
     }
 }
 

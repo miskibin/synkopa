@@ -258,3 +258,31 @@ test('Channel rack lanes: drag the loop line, a step past it stretches the loop,
   expect(tri[2]).toBeCloseTo(10 / 3, 3);
   expect((await live()).channelLoops?.[String(hat.id)]).toBe(6);
 });
+
+test('Channel rack loop button (FL): every channel loops at the next bar after its notes, again turns loops off', async ({ app }) => {
+  await app.getByRole('button', { name: 'Channel rack' }).click();
+  const rack = app.locator('.rackwin');
+  const s = await engine(app);
+  const pat = s.project.patterns[0];
+  const hat = s.project.channels!.find(c => c.name === 'Hat')!;
+  const live = async () => (await engine(app)).project.patterns.find(p => p.id === pat.id)!;
+  // two bars: the Hat has one bar of notes, the kick a note in bar 2
+  await app.evaluate(async ({ pattern, ch }) => {
+    const mock = (window as unknown as { __waveMock: import('../src/api/mock').MockBackend }).__waveMock;
+    await mock.applyOps([{ op: 'putPattern', pattern: { ...pattern, minLen: 8, notes: [...pattern.notes.filter(n => n.ch !== ch), { ch, step: 2, len: 1, trig: true }] } }]);
+  }, { pattern: pat, ch: hat.id });
+  const button = rack.getByRole('button', { name: /^Loop every channel/ });
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await button.click();
+  await expect.poll(async () => (await live()).channelLoops?.[String(hat.id)]).toBe(16);
+  expect((await live()).channelLoopModes?.[String(hat.id)]).toBe('bar');
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  // a hat lit in bar 2 (past the loop) makes it a two-bar loop
+  const grid = (await rack.locator('.rackgrid canvas').first().boundingBox())!;
+  const row = await centre(rack.getByRole('button', { name: 'Drums Hat' }));
+  await app.mouse.click(grid.x + grid.width * 0.6, row.y);
+  await expect.poll(async () => (await live()).channelLoops?.[String(hat.id)]).toBe(32);
+  await button.click();
+  await expect.poll(async () => (await live()).channelLoops).toBeUndefined();
+  expect((await live()).channelLoopModes).toBeUndefined();
+});

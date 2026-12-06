@@ -434,6 +434,23 @@ pub fn cases() -> Vec<Case> {
     ));
     c.push((
         "main",
+        "putPattern fits automatic loops to the notes",
+        vec![Op::PutPattern {
+            pattern: Pattern {
+                channel_rates: std::collections::BTreeMap::from([(31, 3)]),
+                channel_loop_modes: std::collections::BTreeMap::from([(30, LoopMode::Bar), (31, LoopMode::Step)]),
+                ..pat(
+                    20,
+                    "Verse",
+                    8.0,
+                    8.0,
+                    vec![Note::new(30, 0.0, 1.0, None), Note::new(30, 17.0, 1.0, None), Note::new(31, 5.3333, 1.3333, None)],
+                )
+            },
+        }],
+    ));
+    c.push((
+        "main",
         "putPattern refuses a loop past the lane's steps",
         vec![Op::PutPattern {
             pattern: Pattern {

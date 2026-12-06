@@ -9,7 +9,7 @@ import { migrateSatParams } from './saturator';
 import { mod } from './format';
 import { keysRange } from './keysKnobs';
 import { keysInstrument } from './keysCatalog';
-import { KEYS_DEFAULT_INSTRUMENT, KEYS_RELEASE, RATES, SAMPLE_ROOT, SAMPLER, samplerDefault, type ChanFunc, TOTAL_BEATS, type Channel, type Id, type Note, type Op, type Pattern, type Project, type SamplerState, type SigPoint } from '../api/types';
+import { KEYS_DEFAULT_INSTRUMENT, KEYS_RELEASE, RATES, SAMPLE_ROOT, SAMPLER, samplerDefault, type ChanFunc, TOTAL_BEATS, type Channel, type Id, type LoopMode, type Note, type Op, type Pattern, type Project, type SamplerState, type SigPoint } from '../api/types';
 
 import { addStarterKit } from './factory';
 import { SYNTH_CATALOG } from '../api/synthCatalog';
@@ -99,9 +99,9 @@ export function loops16Of(p: Pattern): Record<string, number> {
   return out;
 }
 /** A channel's loop and lane step size as pattern fields, for a copy of its notes elsewhere (split, clone, move). */
-export function laneFieldsOf(p: Pattern, from: Id, to: Id = from): Pick<Pattern, 'channelLoops' | 'channelRates'> {
-  const l = loopStepsOf(p, from), r = laneRateOf(p, from);
-  return { ...(l > 0 ? { channelLoops: { [String(to)]: l } } : {}), ...(r !== DEFAULT_LANE_RATE ? { channelRates: { [String(to)]: r } } : {}) };
+export function laneFieldsOf(p: Pattern, from: Id, to: Id = from): Pick<Pattern, 'channelLoops' | 'channelRates' | 'channelLoopModes'> {
+  const l = loopStepsOf(p, from), r = laneRateOf(p, from), m = loopModeOf(p, from);
+  return { ...(l > 0 ? { channelLoops: { [String(to)]: l } } : {}), ...(r !== DEFAULT_LANE_RATE ? { channelRates: { [String(to)]: r } } : {}), ...(m ? { channelLoopModes: { [String(to)]: m } } : {}) };
 }
 /** The 16ths a channel's own grid occupies: its loop when looped, else the whole pattern. */
 export const channelStepsOf = (p: Pattern, ch: Id) => { const l = loop16Of(p, ch); return l > 0 ? l : stepsOf(p); };
@@ -125,9 +125,42 @@ export function setLaneRate(p: Pattern, ch: Id, rate: number): Pattern {
   if (l > 0) out.minLen = Math.max(out.minLen ?? BAR, l / 4);
   return out;
 }
+/** The channel's automatic loop mode in this pattern, or null when its loop (if any) was set by hand. */
+export const loopModeOf = (p: Pattern, ch: Id): LoopMode | null => p.channelLoopModes?.[String(ch)] ?? null;
+/**
+ * The loop an automatic channel loop has now, in the channel's lane steps (model.rs
+ * `Pattern::auto_loop`): the next step, beat or bar after its last note, one unit when it has
+ * none, never past the pattern.
+ */
+export function autoLoop(p: Pattern, ch: Id, mode: LoopMode): number {
+  const rate = laneRateOf(p, ch);
+  const unit = mode === 'step' ? 1 : mode === 'beat' ? rate : Math.max(1, Math.round(barOf(p) * rate));
+  let last = -1;
+  for (const n of p.notes) if (n.ch === ch) last = Math.max(last, Math.max(0, Math.floor(n.step * rate / 4 + 1e-3)));
+  const want = last < 0 ? unit : (Math.floor(last / unit) + 1) * unit;
+  return Math.min(want, laneStepsOf(p, ch));
+}
+/** Sets every automatic channel loop from its channel's notes (model.rs `fit_auto_loops`); in place. */
+export function fitAutoLoops(p: Pattern): Pattern {
+  const modes = p.channelLoopModes; if (!modes) return p;
+  const loops: Record<string, number> = { ...(p.channelLoops ?? {}) };
+  for (const [k, m] of Object.entries(modes)) loops[k] = autoLoop(p, Number(k), m);
+  p.channelLoops = loops;
+  return p;
+}
+/** Gives the channel an automatic loop (`mode`), or none (null: its loop goes too). */
+export function setLoopMode(p: Pattern, ch: Id, mode: LoopMode | null): Pattern {
+  const modes: Record<string, LoopMode> = { ...(p.channelLoopModes ?? {}) };
+  const loops: Record<string, number> = { ...(p.channelLoops ?? {}) };
+  if (mode) modes[String(ch)] = mode; else { delete modes[String(ch)]; delete loops[String(ch)]; }
+  const out: Pattern = { ...p, channelLoopModes: Object.keys(modes).length ? modes : undefined, channelLoops: Object.keys(loops).length ? loops : undefined };
+  return mode ? fitAutoLoops(out) : out;
+}
 /** Sets the channel's loop to `loop` steps of its lane (FL 20.1's channel looping), 0 clears it. A set keeps
- * only the notes below the loop (what plays), so nothing is ever hidden; a clear keeps the cell. */
+ * only the notes below the loop (what plays), so nothing is ever hidden; a clear keeps the cell. A loop set
+ * by hand ends an automatic one. */
 export function setChannelLoop(p: Pattern, ch: Id, loop: number): Pattern {
+  if (loopModeOf(p, ch)) { const m = { ...p.channelLoopModes }; delete m[String(ch)]; p = { ...p, channelLoopModes: Object.keys(m).length ? m : undefined }; }
   const loops: Record<string, number> = { ...(p.channelLoops ?? {}) };
   if (loop > 0) loops[String(ch)] = loop; else delete loops[String(ch)];
   const end = loop * laneUnitOf(p, ch) - EPS;
@@ -152,7 +185,9 @@ export function burnChannelLoop(p: Pattern, ch: Id): Pattern {
   }
   const loops: Record<string, number> = { ...(p.channelLoops ?? {}) };
   delete loops[String(ch)];
-  return { ...p, notes, channelLoops: Object.keys(loops).length ? loops : undefined };
+  const modes = { ...(p.channelLoopModes ?? {}) };
+  delete modes[String(ch)];
+  return { ...p, notes, channelLoops: Object.keys(loops).length ? loops : undefined, channelLoopModes: Object.keys(modes).length ? modes : undefined };
 }
 /** Channel Rack step grid: extra px between groups of four steps (beats), like FL's. */
 export const BEAT_GAP = 5;
@@ -242,6 +277,7 @@ export function stripPatternDefaults(pt: Pattern): void {
   }
   if (pt.channelLoops && !Object.keys(pt.channelLoops).length) delete pt.channelLoops;
   if (pt.channelRates && !Object.keys(pt.channelRates).length) delete pt.channelRates;
+  if (pt.channelLoopModes && !Object.keys(pt.channelLoopModes).length) delete pt.channelLoopModes;
 }
 
 /** Project.migrate: derived pattern lengths, the starter kit when the Channel Rack is empty. */
@@ -259,7 +295,7 @@ export function migrateSamplerEnvelope(s: SamplerState & { gate?: boolean }) {
 export function migrateProject(p: Project) {
   // whole bars of the pattern's own stored grid (`bar` — the signature where it was
   // created, 4/4 for everything from before the map) — the mirror of the engine's migrate
-  for (const pt of p.patterns) fitLenIn(pt, barOf(pt));
+  for (const pt of p.patterns) fitAutoLoops(fitLenIn(pt, barOf(pt)));
   if (!p.channels?.length) addStarterKit(p);
   for (const c of p.channels ?? []) if (c.kind === 'sample' && c.sampler) migrateSamplerEnvelope(c.sampler);
   // saturator parameters from before the character saturator
@@ -302,6 +338,7 @@ export function checkChannelLoops(p: Project, pt: Pattern, strict: boolean): voi
     if (!(LANE_RATES as readonly number[]).includes(r) || r === DEFAULT_LANE_RATE)
       fail(`pattern ${pt.id}: a lane step size is one of 2, 3, 6, 8 steps per beat (1/8, 1/8 triplet, 1/16 triplet, 1/32; 1/16 is the default, left out)`);
   }
+  for (const k of Object.keys(pt.channelLoopModes ?? {})) if (strict && !(p.channels ?? []).some(c => c.id === Number(k))) fail(`no channel with id ${k}`);
   for (const [k, l] of Object.entries(pt.channelLoops ?? {})) {
     const ch = Number(k);
     if (strict && !(p.channels ?? []).some(c => c.id === ch)) fail(`no channel with id ${ch}`);
@@ -372,7 +409,7 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean, copy: (pt: P
       if (strict) { const bad = pt.notes.find(n => !(p.channels ?? []).some(c => c.id === n.ch)); if (bad) fail(`no channel with id ${bad.ch}`); }
       stripPatternDefaults(pt);
       // the engine fits on the pattern's own bar (model.rs `fit_len`): a 7/8 pattern is 3.5 beats
-      fitLenIn(pt, barOf(pt));
+      fitAutoLoops(fitLenIn(pt, barOf(pt)));
       checkChannelLoops(p, pt, strict);
       bump(p, pt.id);
       const i = p.patterns.findIndex(x => x.id === pt.id);
@@ -439,6 +476,7 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean, copy: (pt: P
         pt.notes = pt.notes.filter(n => n.ch !== op.id);
         if (pt.channelLoops) { delete pt.channelLoops[op.id]; if (!Object.keys(pt.channelLoops).length) delete pt.channelLoops; }
         if (pt.channelRates) { delete pt.channelRates[op.id]; if (!Object.keys(pt.channelRates).length) delete pt.channelRates; }
+        if (pt.channelLoopModes) { delete pt.channelLoopModes[op.id]; if (!Object.keys(pt.channelLoopModes).length) delete pt.channelLoopModes; }
       }
       return true;
     }
@@ -450,7 +488,7 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean, copy: (pt: P
         for (const pt of p.patterns) {
           pt.notes = pt.notes.filter(n => !gone.has(n.ch));
           // their loops and lane step sizes too: a later write would name a missing channel (ops.rs)
-          for (const k of ['channelLoops', 'channelRates'] as const) {
+          for (const k of ['channelLoops', 'channelRates', 'channelLoopModes'] as const) {
             const m = pt[k]; if (!m) continue;
             for (const id of gone) delete m[String(id)];
             if (!Object.keys(m).length) delete pt[k];

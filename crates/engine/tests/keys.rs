@@ -80,6 +80,7 @@ fn project(notes: Vec<Note>, keys: KeysState) -> Project {
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
         channel_rates: std::collections::BTreeMap::new(),
+        channel_loop_modes: std::collections::BTreeMap::new(),
     }];
     p.clips = vec![Clip {
         warp: Vec::new(),

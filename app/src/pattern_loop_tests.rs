@@ -197,3 +197,20 @@ fn rate_sets_the_lane_and_steps_count_in_it() {
     assert!(row["steps"].as_str().unwrap().starts_with("x..x"), "{}", row["steps"]);
     assert!(pattern(&h, &json!({ "id": pid, "ch": "Hat", "rate": "1/12" }), None).is_err());
 }
+
+#[test]
+fn loop_bar_follows_the_notes() {
+    let h = host();
+    let (pid, ch) = (pattern_id(&h), hat(&h));
+    // a two-bar pattern with one bar of hats: --loop bar loops them every bar
+    pattern(&h, &json!({ "id": pid, "bars": 2, "ch": "Hat", "steps": "x.x. x.x." }), None).unwrap();
+    let r = pattern(&h, &json!({ "id": pid, "ch": "Hat", "loop": "bar" }), None).unwrap();
+    assert_eq!(loops_of(&h, pid), std::collections::BTreeMap::from([(ch, 16)]));
+    assert_eq!(r["rows"].as_array().unwrap().iter().find(|row| row["ch"] == json!(ch)).unwrap()["loopMode"], json!("bar"));
+    // a hat in bar 2 makes it a two-bar loop
+    pattern(&h, &json!({ "id": pid, "ch": "Hat", "steps": "x.x. x.x. x.x. x.x. x..." }), None).unwrap();
+    assert_eq!(loops_of(&h, pid), std::collections::BTreeMap::from([(ch, 32)]));
+    // a length by hand ends the automatic loop
+    let r = pattern(&h, &json!({ "id": pid, "ch": "Hat", "loop": 3 }), None).unwrap();
+    assert_eq!(r["rows"].as_array().unwrap().iter().find(|row| row["ch"] == json!(ch)).unwrap()["loopMode"], serde_json::Value::Null);
+}

@@ -282,6 +282,9 @@ synkopa pattern --id 2 --ch shaker --steps "x.x" --loop 3    # the first 3 steps
 synkopa pattern --id 2 --ch hat --rate 1/16T --steps "x.xx.x x.xx.x"    # the hat's lane in 16th
                                              # triplets (1/8, 1/8T, 1/16, 1/16T, 1/32): its steps
                                              # are sixths of a beat, --steps and --loop count them
+synkopa pattern --id 2 --ch hat --loop bar             # loop at the next bar after its notes
+                                             # (FL's loop points: bar, beat or step); it
+                                             # follows the notes as you write more
 synkopa pattern --id 2 --bars 2 --swing 55 --name "Hats B"
 synkopa pattern --new --name Fill --bars 1           # → its id in the reply
 synkopa pattern --id 2 --play                        # loop it on its own (stops the song); --stop

@@ -59,6 +59,7 @@ fn pattern_notes_mark_their_track() {
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
         channel_rates: std::collections::BTreeMap::new(),
+        channel_loop_modes: std::collections::BTreeMap::new(),
         notes: vec![Note::new(kick, 0.0, 0.5, Some(60)), Note::new(kick, 2.0, 0.5, Some(60))],
     }];
     p.clips = vec![clip(10, 1, 0.0, 4.0, 1)];
@@ -89,6 +90,7 @@ fn routed_notes_mark_their_insert() {
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
         channel_rates: std::collections::BTreeMap::new(),
+        channel_loop_modes: std::collections::BTreeMap::new(),
         notes: vec![Note::new(kick, 0.0, 0.5, Some(60))],
     }];
     p.clips = vec![clip(10, 1, 0.0, 4.0, 1)];

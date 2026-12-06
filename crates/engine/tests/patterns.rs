@@ -32,6 +32,7 @@ fn one_pattern(notes: Vec<Note>, len: f64, swing: f32) -> Project {
         swing,
         channel_loops: std::collections::BTreeMap::new(),
         channel_rates: std::collections::BTreeMap::new(),
+        channel_loop_modes: std::collections::BTreeMap::new(),
     }];
     p.clips = vec![clip(1, 0, 0.0, len, 1)];
     p
@@ -199,6 +200,7 @@ fn notes_of_unknown_channels_are_refused() {
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
         channel_rates: std::collections::BTreeMap::new(),
+        channel_loop_modes: std::collections::BTreeMap::new(),
     };
     assert!(e.apply(&[Op::PutPattern { pattern: bad }], false, None).is_err());
 }
@@ -265,6 +267,7 @@ fn sampler_channel_plays_its_sample_at_the_note_pitch() {
             swing: 0.0,
             channel_loops: std::collections::BTreeMap::new(),
             channel_rates: std::collections::BTreeMap::new(),
+            channel_loop_modes: std::collections::BTreeMap::new(),
         };
         let c = clip(60 + k as Id, 0, 0.0, 4.0, pat.id);
         e.apply(
@@ -815,6 +818,7 @@ fn channel_loop_rules_are_checked() {
         swing: 0.0,
         channel_loops: loops,
         channel_rates: std::collections::BTreeMap::new(),
+        channel_loop_modes: std::collections::BTreeMap::new(),
     };
     // zero steps refused
     let mut bad = std::collections::BTreeMap::new();
@@ -956,6 +960,7 @@ fn lane_rates_are_checked_and_stretch_the_notes() {
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
         channel_rates: std::collections::BTreeMap::new(),
+        channel_loop_modes: std::collections::BTreeMap::new(),
     };
     let with = |rate: u32, lp: Option<u32>| {
         let mut p = base.clone();
@@ -1278,6 +1283,7 @@ fn a_held_note_ends_where_its_beats_really_are() {
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
         channel_rates: std::collections::BTreeMap::new(),
+        channel_loop_modes: std::collections::BTreeMap::new(),
     };
     let mut ops: Vec<Op> = p0.inserts[0].fx.iter().map(|f| Op::RemoveFx { fx_id: f.id }).collect();
     ops.extend([
@@ -1441,4 +1447,48 @@ fn a_channel_loop_sent_as_json_by_the_app_is_applied() {
     // and the same through a JSON value (Tauri's command arguments)
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
     let _: Vec<Op> = serde_json::from_value(v).expect("as a value too");
+}
+
+#[test]
+fn an_automatic_loop_follows_the_channels_notes() {
+    // FL's Bar loop point: one bar of hats in a four-bar pattern loops every bar; a hat in
+    // bar 2 makes it two bars; Beat loops at the beat after the last hit
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let (h, k) = (chan(&e.project(), "Hat"), chan(&e.project(), "Kick"));
+    let mut pt = Pattern {
+        id: 41,
+        name: "A".into(),
+        color: "#fff".into(),
+        len: 16.0,
+        min_len: 16.0,
+        bar: 4.0,
+        notes: vec![Note::trigger(h, 0.0, None), Note::trigger(h, 6.0, None), Note::trigger(k, 0.0, None), Note::trigger(k, 60.0, None)],
+        swing: 0.0,
+        channel_loops: std::collections::BTreeMap::new(),
+        channel_rates: std::collections::BTreeMap::new(),
+        channel_loop_modes: std::collections::BTreeMap::from([(h, wave_engine::LoopMode::Bar)]),
+    };
+    e.apply(&[Op::PutPattern { pattern: pt.clone() }], false, None).unwrap();
+    let got = |e: &Engine| e.project().patterns.iter().find(|p| p.id == 41).unwrap().channel_loops.clone();
+    assert_eq!(got(&e).get(&h), Some(&16));
+    assert_eq!(got(&e).get(&k), None, "a channel without a mode does not loop");
+    pt.notes.push(Note::trigger(h, 20.0, None));
+    e.apply(&[Op::PutPattern { pattern: pt.clone() }], false, None).unwrap();
+    assert_eq!(got(&e).get(&h), Some(&32));
+    pt.channel_loop_modes.insert(h, wave_engine::LoopMode::Beat);
+    e.apply(&[Op::PutPattern { pattern: pt.clone() }], false, None).unwrap();
+    assert_eq!(got(&e).get(&h), Some(&24));
+    // in a 1/8-triplet lane a bar is 12 of its steps
+    pt.notes.retain(|n| n.ch != h || n.step < 1.0);
+    pt.channel_rates.insert(h, 3);
+    pt.channel_loop_modes.insert(h, wave_engine::LoopMode::Bar);
+    e.apply(&[Op::PutPattern { pattern: pt }], false, None).unwrap();
+    assert_eq!(got(&e).get(&h), Some(&12));
+    // the app sends the modes as JSON with string channel ids
+    let json = format!(
+        r##"[{{"op":"putPattern","pattern":{{"id":42,"name":"P","color":"#fff","len":4,"minLen":4,"notes":[],"channelLoopModes":{{"{h}":"bar"}}}}}}]"##
+    );
+    let ops: Vec<Op> = serde_json::from_str(&json).unwrap();
+    e.apply(&ops, false, None).unwrap();
+    assert_eq!(e.project().patterns.iter().find(|p| p.id == 42).unwrap().channel_loops.get(&h), Some(&16));
 }

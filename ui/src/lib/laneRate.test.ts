@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { Note, Pattern } from '../api/types';
 import {
   burnChannelLoop, channelStepsOf, fillEvery, isRollRow, laneFieldsOf, laneRateName, laneRateOf, laneStepAt, laneStepsOf, laneUnitOf,
+  autoLoop, fitAutoLoops, loopModeOf, setLoopMode,
   loop16Of, loops16Of, posAt, rotate, setChannelLoop, setLaneRate, setStep, setVelAt, shiftOf, stepX, stepSpans,
 } from './pattern';
 import { playedNotes } from './projectKey';
@@ -87,5 +88,26 @@ describe('lane step size', () => {
     const p = pat([], { channelLoops: { [HAT]: 5 }, channelRates: { [HAT]: 3 } });
     expect(laneFieldsOf(p, HAT, 42)).toEqual({ channelLoops: { 42: 5 }, channelRates: { 42: 3 } });
     expect(laneFieldsOf(pat([]), HAT)).toEqual({});
+  });
+});
+
+describe('automatic loops (FL loop points)', () => {
+  it('a Bar loop ends at the next bar after the last note and grows with the notes', () => {
+    const p = pat([{ ch: HAT, step: 0, len: 1 }, { ch: HAT, step: 6, len: 1 }], { len: 16, minLen: 16 });
+    expect(autoLoop(p, HAT, 'bar')).toBe(16);
+    expect(autoLoop(p, HAT, 'beat')).toBe(8);
+    expect(autoLoop(p, HAT, 'step')).toBe(7);
+    // no notes: one unit
+    expect(autoLoop(p, 99, 'bar')).toBe(16);
+    const on = setLoopMode(p, HAT, 'bar');
+    expect(on.channelLoops).toEqual({ [HAT]: 16 });
+    on.notes = [...on.notes, { ch: HAT, step: 20, len: 1 }];
+    expect(fitAutoLoops(on).channelLoops).toEqual({ [HAT]: 32 });
+    // a length set by hand ends the mode; off clears both
+    const manual = setChannelLoop(on, HAT, 3);
+    expect(loopModeOf(manual, HAT)).toBeNull();
+    const off = setLoopMode(on, HAT, null);
+    expect(off.channelLoops).toBeUndefined();
+    expect(off.channelLoopModes).toBeUndefined();
   });
 });

@@ -2,9 +2,9 @@
 // (move, resize and focus live in PanelFrame; here: keys that must not reach the playlist), channel and pattern menus.
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { t, tName } from '../lib/i18n';
-import type { Channel, LibFile, Note, Pattern } from '../api/types';
+import type { Channel, LibFile, LoopMode, Note, Pattern } from '../api/types';
 import { FACTORY_KIT, LIB_SCHEME } from '../lib/factory';
-import { barOf, barsText, channelStepsOf, clearChannel, fillEvery, LANE_RATES, laneRateName, laneRateOf, laneStepsOf, laneUnitOf, loopStepsOf, notesText, rotate, setChannelLoop } from '../lib/pattern';
+import { barOf, barsText, burnChannelLoop, channelStepsOf, clearChannel, fillEvery, LANE_RATES, laneRateName, laneRateOf, laneStepsOf, laneUnitOf, loopModeOf, loopStepsOf, notesText, rotate, setChannelLoop } from '../lib/pattern';
 import { cleanGroup, rackGroups } from '../lib/rackGroups';
 import { libGroup, loadStdLib, stdLibGroups } from '../state/library';
 import { ensurePluginScan, pluginScan, runPluginScan } from '../state/pluginScan';
@@ -14,7 +14,7 @@ import { pickInsert, type InsertChoice } from '../ui/InsertPicker';
 import { toggleChannelWindow } from './ChannelWindow';
 import {
   addBar, addHybrid, addKeys, addMusicBox, addPlugin, addSynth, audition, chanKindLabel, chanOp, channels, clonePattern, cloneChannel, curPat, deleteChannel,
-  deletePattern, type InstrumentPick, newPattern, nextEmptyPattern, openPattern, openRack, openRoll, putBurnLoop, putLaneRate, putNotes, recolorPattern, removeBar, renamePattern, scrollPattern, replaceChannel, replaceWithFile, setChannel, setCurPattern, splitByChannel,
+  deletePattern, type InstrumentPick, newPattern, nextEmptyPattern, openPattern, openRack, openRoll, putBurnLoop, putLaneRate, putLoopAll, putLoopMode, putNotes, recolorPattern, removeBar, renamePattern, scrollPattern, replaceChannel, replaceWithFile, setChannel, setCurPattern, splitByChannel,
   rollMoved,
 } from '../state/pattern';
 import { arrVersion, insName, plain, rawOf, S } from '../state/store';
@@ -178,6 +178,39 @@ function applyLaneLength(pt: Pattern, c: Channel, at: number) {
   commit([setLaneLength(pt, c, at)], t(at >= max ? 'b.rk.loopClear' : 'b.rk.loopSet'));
   say(at >= max ? t('b.rk.laneFull', { name: c.name, n: max }) : t('b.rk.loopSaid', { n: at, name: c.name }));
 }
+/** FL's loop points: no loop, or the loop ends at the next step, beat or bar after the channel's last note. */
+const LOOP_MODES = ['off', 'step', 'beat', 'bar'] as const;
+const MODE_KEYS = { off: 'b.rk.modeOff', step: 'b.rk.modeStep', beat: 'b.rk.modeBeat', bar: 'b.rk.modeBar' } as const;
+const MODE_TIPS = { off: 'b.rk.modeOffTip', step: 'b.rk.modeStepTip', beat: 'b.rk.modeBeatTip', bar: 'b.rk.modeBarTip' } as const;
+
+/** The Channel Rack's loop button (FL): every channel with notes loops at the next bar after them; again, no loops. */
+export function toggleLoopAll(pt: Pattern) {
+  const on = Object.keys(rawOf(pt).channelLoops ?? {}).length > 0;
+  if (on) { commit([putLoopAll(pt, null)], t('b.rk.loopAllOff')); say(t('b.rk.loopAllOffSaid')); return; }
+  if (!pt.notes.length) { say(t('b.rk.loopAllEmpty')); return; }
+  commit([putLoopAll(pt, 'bar')], t('b.rk.loopAllOn'));
+  say(t('b.rk.loopAllSaid', { unit: t('b.rk.modeBar').toLowerCase() }));
+}
+/** The loop button's right-click menu: every channel at bar, beat or step; off; burn the loops into steps. */
+export function loopAllMenu(pt: Pattern, x: number, y: number) {
+  const any = Object.keys(rawOf(pt).channelLoops ?? {}).length > 0;
+  const all = (mode: LoopMode) => () => { commit([putLoopAll(pt, mode)], t('b.rk.loopAllOn')); say(t('b.rk.loopAllSaid', { unit: t(MODE_KEYS[mode]).toLowerCase() })); };
+  openMenu(x, y, [
+    { t: 'title', label: t('b.rk.loopAll') },
+    { t: 'item', label: t('b.rk.loopAllBar'), disabled: !pt.notes.length, act: all('bar') },
+    { t: 'item', label: t('b.rk.loopAllBeat'), disabled: !pt.notes.length, act: all('beat') },
+    { t: 'item', label: t('b.rk.loopAllStep'), disabled: !pt.notes.length, act: all('step') },
+    { t: 'sep' },
+    { t: 'item', label: t('b.rk.loopAllBurn'), title: t('b.rk.loopBurnTip'), disabled: !any, act: () => {
+      let p = rawOf(pt);
+      for (const k of Object.keys(p.channelLoops ?? {})) p = burnChannelLoop(p, Number(k));
+      commit([{ op: 'putPattern', pattern: plain(p) }], t('b.rk.loopBurn'));
+      say(t('b.rk.loopAllBurnt'));
+    } },
+    { t: 'item', label: t('b.rk.loopAllOff'), disabled: !any, act: () => { commit([putLoopAll(pt, null)], t('b.rk.loopAllOff')); say(t('b.rk.loopAllOffSaid')); } },
+  ]);
+}
+
 /** Lengths offered as chips: short cycles first, then a beat or two of the lane. */
 const lanePresets = (rate: number, max: number) => [...new Set([1, 2, 3, 4, 5, 6, 7, 8, rate * 3, rate * 4])].filter(l => l < max).sort((a, b) => a - b);
 /**
@@ -199,6 +232,14 @@ function laneItems(pt: Pattern, c: Channel, burn = true): MenuItem[] {
         if (rates[i] === rate) return;
         commit([putLaneRate(pt, c.id, rates[i])], t('b.rk.laneStepGest'));
         say(t('b.rk.laneStepSaid', { name: c.name, rate: laneRateName(rates[i]) }));
+      } },
+    { t: 'chips', label: t('b.rk.loopPoint'), options: LOOP_MODES.map(m => t(MODE_KEYS[m])), optionLabels: LOOP_MODES.map(m => t(MODE_TIPS[m])),
+      active: LOOP_MODES.indexOf(loopModeOf(raw, c.id) ?? 'off'), close: true,
+      pick: i => {
+        const m = LOOP_MODES[i], mode = m === 'off' ? null : m;
+        if (mode === loopModeOf(raw, c.id) && (mode || !loop)) return;
+        commit([putLoopMode(pt, c.id, mode)], t(mode ? 'b.rk.loopSet' : 'b.rk.loopClear'));
+        say(mode ? t('b.rk.loopModeSaid', { name: c.name, unit: t(MODE_KEYS[mode]).toLowerCase() }) : t('b.rk.loopOffSaid', { name: c.name }));
       } },
     { t: 'sec', label: t('b.rk.laneLength') },
     { t: 'item', label: t('b.rk.laneWhole', { n: max }), checked: loop === 0, act: () => { if (loop) applyLaneLength(pt, c, max); } },

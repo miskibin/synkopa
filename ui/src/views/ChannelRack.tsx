@@ -11,7 +11,7 @@ import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { t } from '../lib/i18n';
 import { TOTAL_BEATS, VOL_UNITY, type Channel, type Op } from '../api/types';
 import { clamp, panText, volText } from '../lib/format';
-import { barsText, channelStepsOf, clearChannel, copyChannelNotes, gridW, pasteChannelNotes, posAt, stepAt, stepX, stepsIn, isRollRow, keyOf, laneStepsOf, laneUnitOf, loop16Of, loopStepsOf, notesText, barOf, rotate, setKeyAt, setPanAt, setShiftAt, setStep, setVelAt, shiftOf, MAX_SHIFT, stepsOf, type ChannelClip } from '../lib/pattern';
+import { barsText, channelStepsOf, clearChannel, copyChannelNotes, gridW, pasteChannelNotes, posAt, stepAt, stepX, stepsIn, isRollRow, keyOf, laneStepsOf, loopModeOf, laneUnitOf, loop16Of, loopStepsOf, notesText, barOf, rotate, setKeyAt, setPanAt, setShiftAt, setStep, setVelAt, shiftOf, MAX_SHIFT, stepsOf, type ChannelClip } from '../lib/pattern';
 import { moveIndex, rackMoveIndex, rackSnapWidth } from '../lib/rack';
 import { noteName } from '../lib/pitch';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
@@ -41,11 +41,13 @@ import { prefs } from '../state/prefs';
 import { insertBoxClick, insertBoxDown, wheelInsert } from '../ui/InsertPicker';
 import { ChannelLed, toggleChannelWindow } from './ChannelWindow';
 import { drawKeyGraph, drawLane, drawRack, drawRackHead, handleX, laneCellAt, type LaneHandle, type LaneRow, type RackGeo, laneColor } from './patternDraw';
-import { addChannelMenu, chanMenu, chanInsertChoice, insertMenu, insLabel, insTitle, patGeom, PatternChip, setLaneLength, useDataVersion, useSize } from './patternShared';
+import { addChannelMenu, chanMenu, chanInsertChoice, insertMenu, insLabel, insTitle, loopAllMenu, patGeom, PatternChip, setLaneLength, toggleLoopAll, useDataVersion, useSize } from './patternShared';
 
 const GRAPH_H = 92;
 const RACK_ICON = 'M4 5h4v4H4z M10 5h4v4h-4z M16 5h4v4h-4z M4 15h4v4H4z M10 15h4v4h-4z M16 15h4v4h-4z';
 const GRAPH_ICON = 'M4 20V10 M9 20V4 M14 20v-7 M19 20V8';
+/** FL's loop button: two arrows chasing each other. */
+const LOOP_ICON = 'M17 2l4 4-4 4 M3 11V9a3 3 0 0 1 3-3h15 M7 22l-4-4 4-4 M21 13v2a3 3 0 0 1-3 3H3';
 /** Key graph range around the channel's root (FL's note pitch graph: ± one octave). */
 const KEY_SPAN = 12;
 /** The rack's clipboard (Ctrl+C / X / V): one channel's notes, kept apart from the playlist's clips. */
@@ -225,6 +227,8 @@ function Rack(props: { z: number; docked?: boolean }) {
     const loops: Record<string, number> = { ...(rawOf(pt()).channelLoops ?? {}) };
     const grow = (ch: number, k: number) => {
       const l = loops[String(ch)] ?? 0;
+      // an automatic loop (Bar / Beat / Step) follows the notes: the engine moves its end
+      if (loopModeOf(rawOf(pt()), ch)) return on || !(l > 0) || k < l;
       if (!(l > 0) || k < l) return true;
       if (!on) return false;
       const max = laneStepsOf(rawOf(pt()), ch);
@@ -560,6 +564,8 @@ function Rack(props: { z: number; docked?: boolean }) {
     }
     openMenu(x, y, items);
   };
+  /** The loop button is lit while any channel of the pattern loops. */
+  const loopingAll = createMemo(() => { arrVersion(); return Object.keys(rawOf(pt()).channelLoops ?? {}).length > 0; });
   const notesCount = createMemo(() => { arrVersion(); return rawOf(pt()).notes.length; });
   // Shift+wheel over the title bar: previous / next pattern (FL). A plain wheel does nothing here, so
   // scrolling the channel list and drifting onto the title bar no longer switches the pattern
@@ -595,6 +601,8 @@ function Rack(props: { z: number; docked?: boolean }) {
           <NumField label="SWING" width={58} value={() => Math.round((pt().swing ?? 0) * 100)} text={v => Math.round(v) + '%'} parse={parseNum}
             drag={(v, d) => clamp(Math.round(v + d * 0.5), 0, 100)} apply={applySwing} title={t('b.pe.swingTitle')} />
         </div>
+        <button class={['iconbtn', { on: loopingAll() }]} title={t('b.rk.loopAllTip')} aria-pressed={loopingAll() ? 'true' : 'false'}
+          onClick={() => toggleLoopAll(pt())} onContextMenu={e => { e.preventDefault(); loopAllMenu(pt(), e.clientX, e.clientY); }}><Icon d={LOOP_ICON} size={13} /></button>
         <button class={['iconbtn', { on: !!graph() }]} title={t('b.rk.graphTitle')} onClick={toggleGraph}><Icon d={GRAPH_ICON} size={13} /></button>
       </>}>
       <div class="rack">

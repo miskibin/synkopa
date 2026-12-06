@@ -12,10 +12,10 @@ import { nextChannelColor } from '../lib/color';
 import { prefs } from './prefs';
 import { be } from '../api/backend';
 import { keysInstrument } from '../lib/keysCatalog';
-import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, tuneActive, VOL_UNITY, type Channel, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo, type Project } from '../api/types';
+import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, tuneActive, VOL_UNITY, type Channel, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo, type Project, type LoopMode } from '../api/types';
 import { baseName, clamp, mod } from '../lib/format';
 import { barBeatsAt, compiledSig } from '../lib/signatures';
-import { barOf, barsText, burnChannelLoop, cloneNotes, laneFieldsOf, loops16Of, loopStepsOf, notesText, setChannelLoop, setLaneRate, stepsOf } from '../lib/pattern';
+import { barOf, barsText, burnChannelLoop, cloneNotes, laneFieldsOf, loops16Of, loopStepsOf, notesText, setChannelLoop, setLaneRate, setLoopMode, stepsOf } from '../lib/pattern';
 import { exclusiveSoloOps, toggleLight } from '../lib/audibility';
 import { fitOnScreen, rackFitWidth } from '../lib/rack';
 import { dockKeyAction } from '../lib/layout';
@@ -928,6 +928,18 @@ export function patPlayhead(pt: Pattern): number {
 export const playStep = (pt: Pattern) => { const b = patPlayhead(pt); return b < 0 ? -1 : Math.floor(b * 4 + 1e-6) % stepsOf(pt); };
 /** Where the pattern plays, in 16ths (fractional), -1 when it does not: lanes of other step sizes need more than the 16th. */
 export const playPos = (pt: Pattern) => { const b = patPlayhead(pt); return b < 0 ? -1 : (b * 4) % stepsOf(pt); };
+/** Gives the channel an automatic loop (FL's Bar / Beat / Step loop point), or none. */
+export const putLoopMode = (pt: Pattern, ch: Id, mode: LoopMode | null): Op => ({ op: 'putPattern', pattern: plain(setLoopMode(rawOf(pt), ch, mode)) });
+/**
+ * FL's Channel Rack loop button: every channel with notes in the pattern loops at the next
+ * `mode` unit after its last note — or, with null, no channel loops any more.
+ */
+export function putLoopAll(pt: Pattern, mode: LoopMode | null): Op {
+  let p = rawOf(pt);
+  if (mode) for (const ch of new Set(p.notes.map(n => n.ch))) p = setLoopMode(p, ch, mode);
+  else p = { ...p, channelLoops: undefined, channelLoopModes: undefined };
+  return { op: 'putPattern', pattern: plain(p) };
+}
 /** Sets the channel's lane step size in this pattern (its steps keep their numbers, the notes stretch), one undo step. */
 export const putLaneRate = (pt: Pattern, ch: Id, rate: number): Op => ({ op: 'putPattern', pattern: plain(setLaneRate(rawOf(pt), ch, rate)) });
 

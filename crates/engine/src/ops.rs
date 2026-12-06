@@ -267,6 +267,11 @@ pub(crate) fn check_channel_loops(p: &Project, pt: &Pattern) -> Result<(), OpErr
             )));
         }
     }
+    for ch in pt.channel_loop_modes.keys() {
+        if p.channel(*ch).is_none() {
+            return Err(OpError::Missing { what: "channel", id: *ch });
+        }
+    }
     for (ch, &l) in &pt.channel_loops {
         if p.channel(*ch).is_none() {
             return Err(OpError::Missing { what: "channel", id: *ch });
@@ -785,6 +790,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 pt.notes.retain(|n| n.ch != *id);
                 pt.channel_loops.remove(id);
                 pt.channel_rates.remove(id);
+                pt.channel_loop_modes.remove(id);
             }
             drop_plugin_inst_targets(p, *id);
             d.timeline = true;
@@ -804,6 +810,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 // their loops and lane step sizes too: a later write would name a missing channel
                 pt.channel_loops.retain(|ch, _| !gone.contains(ch));
                 pt.channel_rates.retain(|ch, _| !gone.contains(ch));
+                pt.channel_loop_modes.retain(|ch, _| !gone.contains(ch));
             }
             p.clips.retain(|c| !(c.kind == ClipKind::Audio && c.source == *id));
             // takes recorded into this source go too; a comp left without takes goes with its clips

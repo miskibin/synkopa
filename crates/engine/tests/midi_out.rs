@@ -100,6 +100,7 @@ fn routed_tone(e: &Engine, wav: &std::path::Path, out: Option<u8>) -> Id {
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
         channel_rates: std::collections::BTreeMap::new(),
+        channel_loop_modes: std::collections::BTreeMap::new(),
     };
     let lim: Vec<Op> = p.inserts[0].fx.iter().map(|f| Op::RemoveFx { fx_id: f.id }).collect();
     let clip = Clip {
@@ -379,6 +380,7 @@ fn a_stop_flush_survives_a_full_ring_and_delivers_when_the_sink_resumes() {
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
         channel_rates: std::collections::BTreeMap::new(),
+        channel_loop_modes: std::collections::BTreeMap::new(),
     };
     let clip = Clip {
         id: 60,
@@ -477,6 +479,7 @@ fn a_delayed_clock_resumes_at_the_current_interval_without_historical_pulses() {
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
         channel_rates: std::collections::BTreeMap::new(),
+        channel_loop_modes: std::collections::BTreeMap::new(),
     };
     let clip = Clip {
         id: 60,

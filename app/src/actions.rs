@@ -1390,7 +1390,7 @@ pub fn schema() -> Value {
             "putFx": {"insertId": 1, "fx": {"id": 0, "type": "comp", "bypass": false, "params": {"thr": -18}}, "index": null},
             "removeFx": {"fxId": 0},
             "moveFx": {"fxId": 0, "to": 0},
-            "putPattern": {"pattern": {"id": 0, "name": "", "color": "#4f8ef7", "minLen": 4, "swing": 0, "channelLoops": "optional: {channel id: loop length in the channel's own steps} — the channel's steps 0..n repeat to fill the pattern (notes from step n on are ignored)", "channelRates": "optional: {channel id: lane step size in steps per beat, 2 (1/8) | 3 (1/8 triplet) | 6 (1/16 triplet) | 8 (1/32); 1/16 is the default, left out} — notes stay in 16ths, the rate sets the Channel Rack grid and the loop's unit", "notes": [{"ch": "channel id", "step": 0, "len": 1, "p": 36, "v": 1, "fine": "optional: fine pitch in cents, -1200..1200"}]}},
+            "putPattern": {"pattern": {"id": 0, "name": "", "color": "#4f8ef7", "minLen": 4, "swing": 0, "channelLoops": "optional: {channel id: loop length in the channel's own steps} — the channel's steps 0..n repeat to fill the pattern (notes from step n on are ignored)", "channelLoopModes": "optional: {channel id: step | beat | bar} — the loop follows the channel's notes, ending at the next step, beat or bar after the last one (FL's loop points)", "channelRates": "optional: {channel id: lane step size in steps per beat, 2 (1/8) | 3 (1/8 triplet) | 6 (1/16 triplet) | 8 (1/32); 1/16 is the default, left out} — notes stay in 16ths, the rate sets the Channel Rack grid and the loop's unit", "notes": [{"ch": "channel id", "step": 0, "len": 1, "p": 36, "v": 1, "fine": "optional: fine pitch in cents, -1200..1200"}]}},
             "putChannel": {"channel": {"id": 0, "name": "Kick", "color": "#4f8ef7", "kind": "sample|synth|keys|musicbox|hybrid", "hybrid": "kind hybrid, optional: {instrument (Synkopa Instruments catalog id whose recordings are the sample layer, default grand-piano), preset (factory preset name, display only), params (the synth's parameter ids plus the layer's: smp_level 0..200 %, smp_coarse st, smp_fine cents, smp_start ms)}", "source": "source id (kind sample)", "sampler": "kind sample, optional: {start, end (0..1 of the file), reverse, norm, semi, fine, env (volume envelope on), delay, attack, hold, decay, release, fadeInMs, fadeOutMs (ms), sustain (0..1), attackTension, decayTension, releaseTension (-1..1), cut (0 = none, 1..8)}", "slices": "kind sample, optional: slice mode, increasing fractions of the file in 0..1 where each slice starts (at most 128); key root plays slice 1, root+1 slice 2, ...; a slice plays to the next at the file's pitch and cuts the one sounding; omit or [] = off", "keys": "kind keys, optional: {instrument (catalog id, default grand-piano), release (ms; absent = the instrument's own), dynamics (0..100 %), articulation (keyswitch key of the instrument's articulations; absent = its default), attack (0..2000 ms), tone (-100..100), width (0..150 %), tune (-100..100 cents), noise (0..100 %)}", "vol": 0.7937, "pan": 0, "mute": false, "solo": false, "insert": "insert id or null (= the clip's track)", "root": 60, "group": "Channel Rack filter group, optional (absent = unsorted)"}, "index": null},
             "removeChannel": {"id": 0},
             "removePattern": {"id": 0},
@@ -2016,7 +2016,7 @@ fn parse_loop(l: &Value, steps: u32) -> Result<Option<u32>, String> {
         return Ok(None);
     }
     l.as_u64().filter(|n| *n > 0 && *n <= steps as u64).map(|n| Some(n as u32)).ok_or_else(|| {
-        format!("--loop is a step count 1..{steps} here (the pattern's length in the channel's steps), 0 or \"off\" to clear")
+        format!("--loop is a step count 1..{steps} here (the pattern's length in the channel's steps), bar / beat / step to follow the notes, 0 or \"off\" to clear")
     })
 }
 
@@ -2058,6 +2058,9 @@ fn pattern_json(p: &wave_engine::Project, pt: &wave_engine::Pattern) -> Value {
             }
             if let Some(&l) = pt.channel_loops.get(&c.id) {
                 row["loop"] = json!(l);
+            }
+            if let Some(m) = pt.channel_loop_modes.get(&c.id) {
+                row["loopMode"] = json!(m);
             }
             if !simple {
                 row["notes"] = json!(notes
@@ -2105,6 +2108,7 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
             swing: 0.0,
             channel_loops: std::collections::BTreeMap::new(),
             channel_rates: std::collections::BTreeMap::new(),
+            channel_loop_modes: std::collections::BTreeMap::new(),
         }
     } else {
         let id = match arg(a, "id").and_then(as_index) {
@@ -2232,8 +2236,21 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
     // runs after every note write above, so `--loop` + `--steps`/`--stamp` in one call
     // trim the final notes.
     let mut loop_touched = false;
-    if let Some(l) = arg(a, "loop") {
+    // `--loop bar|beat|step`: FL's automatic loop points — the loop follows the channel's notes
+    let auto = arg(a, "loop").and_then(Value::as_str).and_then(|m| match m.trim().to_ascii_lowercase().as_str() {
+        "bar" => Some(wave_engine::LoopMode::Bar),
+        "beat" => Some(wave_engine::LoopMode::Beat),
+        "step" => Some(wave_engine::LoopMode::Step),
+        _ => None,
+    });
+    if let Some(mode) = auto {
         let ch = find_channel(&p, arg(a, "ch").ok_or("--ch (channel id or name) is required with --loop")?)?.id;
+        pt.channel_loop_modes.insert(ch, mode);
+        pt.fit_auto_loops();
+    } else if let Some(l) = arg(a, "loop") {
+        let ch = find_channel(&p, arg(a, "ch").ok_or("--ch (channel id or name) is required with --loop")?)?.id;
+        // a loop length given by hand (or off) ends an automatic one
+        pt.channel_loop_modes.remove(&ch);
         let rate = f64::from(pt.lane_rate(ch));
         let loop_steps = parse_loop(l, (pt.len * rate + 1e-6).floor() as u32)?;
         match loop_steps {
