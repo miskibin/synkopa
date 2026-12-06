@@ -1492,3 +1492,29 @@ fn an_automatic_loop_follows_the_channels_notes() {
     e.apply(&ops, false, None).unwrap();
     assert_eq!(e.project().patterns.iter().find(|p| p.id == 42).unwrap().channel_loops.get(&h), Some(&16));
 }
+
+#[test]
+fn the_loop_bound_counts_a_part_step_at_the_pattern_end() {
+    // a 7/8 bar of 1/8 triplets holds 10.5 lane steps: a one-step loop plays 11 times, not 10
+    // (graph.rs schedules the repeat that starts in the last half step), and the bound must
+    // count that one too: 6000 hits are 66 000 scheduled notes, past MAX_LOOP_NOTES
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let h = chan(&e.project(), "Hat");
+    let pt = |hits: usize| Pattern {
+        id: 43,
+        name: "7/8".into(),
+        color: "#fff".into(),
+        len: 3.5,
+        min_len: 3.5,
+        bar: 3.5,
+        notes: (0..hits).map(|i| Note::trigger(h, i as f32 * 1e-4, None)).collect(),
+        swing: 0.0,
+        channel_loops: std::collections::BTreeMap::from([(h, 1)]),
+        channel_rates: std::collections::BTreeMap::from([(h, 3)]),
+        channel_loop_modes: std::collections::BTreeMap::new(),
+    };
+    let err = e.apply(&[Op::PutPattern { pattern: pt(6000) }], false, None).unwrap_err().to_string();
+    assert!(err.contains("may not repeat into more than"), "{err}");
+    // 5957 hits x 11 = 65 527 notes still fit
+    e.apply(&[Op::PutPattern { pattern: pt(5957) }], false, None).unwrap();
+}

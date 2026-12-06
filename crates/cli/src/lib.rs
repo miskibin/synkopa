@@ -56,10 +56,11 @@ READ
   schema                                   every op `apply` accepts, with an example
   analyze [--clip ID] [--exclude-fx ID]    detect tempo (BPM) and musical key
   chords --clip ID [--simple]              the chords of an audio clip on the project's beats (ChordMini;
-                                           --simple: major and minor only)
-  chords --clip ID --to-pattern [--from B --to B] [--channel ID] [--simple]
+                                           --simple: major and minor only) and the loops it repeats
+  chords --clip ID --to-pattern [--from B --to B | --loop N] [--channel ID] [--simple]
                                            those chords as block chords in a new pattern on the Playlist
-                                           (default: the whole clip, on a new piano channel; one undo step)
+                                           (default: the whole clip, on a new piano channel; --loop N: loop N
+                                           of the analysis as a pattern of its length; one undo step)
   chords [--install]                       chord model install state (--install: downloads ~17 MB, MIT,
                                            SHA-256 checked)
   audio-to-midi --clip ID [--preview] [--quantize STEPS] [--shortest S] [--velocity 0..1]
@@ -1115,11 +1116,18 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                 let detail = if a.has("simple") { "simple" } else { "full" };
                 if a.has("to-pattern") {
                     let channel = a.num("channel").map_err(u)?.map(|v| v as u64);
+                    // --loop N: an index into the analysis' loops (0 is the first)
+                    let lp = if a.has("loop") {
+                        let v = a.get("loop").ok_or_else(|| u("--loop needs a loop number (0 = the first loop)".into()))?;
+                        Some(v.parse::<u64>().map_err(|_| u(format!("--loop: a loop number (0, 1, …), not `{v}`")))?)
+                    } else {
+                        None
+                    };
                     send(
                         cx,
                         a,
                         "chords_to_pattern",
-                        json!({ "clipId": clip as u64, "detail": detail, "from": a.num("from").map_err(u)?, "to": a.num("to").map_err(u)?, "channel": channel }),
+                        json!({ "clipId": clip as u64, "detail": detail, "from": a.num("from").map_err(u)?, "to": a.num("to").map_err(u)?, "loop": lp, "channel": channel }),
                     )
                 } else {
                     send(cx, a, "chords_analyze", json!({ "clipId": clip as u64, "detail": detail }))

@@ -4,6 +4,18 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Added
+
+- **Chord loops.** **Detect tempo, key and chords…** now lists the progressions the song repeats, for example the verse and the chorus, as cards. Each card shows the chords, how many times the loop repeats and where it plays. Each chord is the one most repetitions play, so a bar the detector misheard once is outvoted. **Send loop to piano roll** writes the loop once, into a pattern whose clip repeats it under the song.
+
+### Changed
+
+- Picking chords on the chord strip snaps to whole bars (hold **Alt** for beats). You can drag either edge of the pick and **Shift**+click to extend it. A picked part lists its chords with repeats folded instead of every chord.
+- The **Detect tempo, key and chords…** dialog is redesigned. Tempo and key sit side by side with large readable results. Keys are spelled as they are written (Eb major, not D# major). Loop chords show their Roman numerals in the picked key. The timeline marks the song's form (where loop A, B… play). Click a letter there to pick that loop.
+- A detected tempo a hair off a whole BPM, such as 99.97 for a song made at 100, is shown as that whole BPM when the beat grids would stay within a sixteenth of each other over the clip.
+
 ## 0.9.48 — 2026-12-04
 
 ### Added

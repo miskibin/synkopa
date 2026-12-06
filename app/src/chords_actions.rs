@@ -116,26 +116,45 @@ pub fn chord_notes(segs: &[ChordSegment], start: f64, ch: u64) -> Vec<Note> {
     notes
 }
 
-/// `chords_to_pattern {clipId, from?, to?, detail?, channel?}`: the clip's chords between
+/// `chords_to_pattern {clipId, from?, to?, loop?, detail?, channel?}`: the clip's chords between
 /// project beats `from..to` (default: the whole clip) as a new pattern of block chords on
 /// `channel` (default: a new Synkopa Keys piano), its clip on the Playlist from the bar the
-/// first chord is in, on the first free track below the audio. One undo step.
+/// first chord is in, on the first free track below the audio. With `loop` (an index into the
+/// analysis' `loops`): that progression as a pattern of its own length, its clip repeating it
+/// under every full repetition of the stretch it starts. One undo step.
 pub fn to_pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
     let e = app.engine();
     let clip_id = need_u64(a, "clipId")?;
     let detail = detail_arg(a)?;
     let an = analyze(e, clip_id, detail)?;
-    let from = opt_f64(a, "from").unwrap_or(an.start).clamp(an.start, an.end);
-    let to = opt_f64(a, "to").unwrap_or(an.end).clamp(from, an.end);
-    let segs: Vec<ChordSegment> = an
-        .segments
-        .iter()
-        .filter(|s| s.end > from + 1e-6 && s.start < to - 1e-6)
-        .map(|s| ChordSegment { start: s.start.max(from), end: s.end.min(to), ..s.clone() })
-        .collect();
-    if segs.is_empty() {
-        return Err("no chords were detected in that part of the clip".into());
-    }
+    let (segs, start, end, clip_len) = match arg(a, "loop") {
+        None | Some(Value::Null) => {
+            let from = opt_f64(a, "from").unwrap_or(an.start).clamp(an.start, an.end);
+            let to = opt_f64(a, "to").unwrap_or(an.end).clamp(from, an.end);
+            let segs: Vec<ChordSegment> = an
+                .segments
+                .iter()
+                .filter(|s| s.end > from + 1e-6 && s.start < to - 1e-6)
+                .map(|s| ChordSegment { start: s.start.max(from), end: s.end.min(to), ..s.clone() })
+                .collect();
+            if segs.is_empty() {
+                return Err("no chords were detected in that part of the clip".into());
+            }
+            // the pattern starts on the bar of the first chord, so it lines up with the grid
+            let start = e.project().sig_map().beat_at_bar(e.project().sig_map().bar_at(segs[0].start));
+            let end = segs.last().map(|s| s.end).unwrap_or(start);
+            (segs, start, end, None)
+        }
+        Some(v) => {
+            let i = as_index(v).ok_or("`loop`: an index into the analysis' loops")? as usize;
+            let l = an.loops.get(i).ok_or(format!("the clip has {} chord loops, there is no loop {i}", an.loops.len()))?;
+            let segs: Vec<ChordSegment> =
+                l.chords.iter().map(|s| ChordSegment { start: s.start + l.start, end: s.end + l.start, ..s.clone() }).collect();
+            let span_end = l.spans.iter().find(|s| s[0] <= l.start + 1e-6 && l.start < s[1]).map_or(l.start + l.len, |s| s[1]);
+            let reps = ((span_end - l.start) / l.len + 1e-6).floor().max(1.0);
+            (segs, l.start, l.start + l.len, Some(reps * l.len))
+        }
+    };
     let channel = match arg(a, "channel") {
         None | Some(Value::Null) => None,
         Some(v) => Some(as_index(v).ok_or("`channel`: a channel id")?),
@@ -146,13 +165,10 @@ pub fn to_pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Valu
         p.sources.iter().find(|s| s.id == clip.source).map(|s| s.name.clone()).unwrap_or_default()
     };
     let name = if src_name.is_empty() { "Chords".to_string() } else { format!("Chords – {src_name}") };
-    // the pattern starts on the bar of the first chord, so it lines up with the grid
-    let start = e.project().sig_map().beat_at_bar(e.project().sig_map().bar_at(segs[0].start));
-    let end = segs.last().map(|s| s.end).unwrap_or(start);
     let notes = |ch: u64| chord_notes(&segs, start, ch);
     let mut made = put_pattern_under_clip(
         e,
-        &PatternPlan { clip_id, channel, name: &name, color: "#e0a44a", start, end, label: "Send chords to piano roll" },
+        &PatternPlan { clip_id, channel, name: &name, color: "#e0a44a", start, end, clip_len, label: "Send chords to piano roll" },
         if_revision,
         notes,
     )?;
@@ -170,6 +186,8 @@ pub struct PatternPlan<'a> {
     pub color: &'a str,
     pub start: f64,
     pub end: f64,
+    /// The Playlist clip's length when it repeats the pattern (default: the pattern's).
+    pub clip_len: Option<f64>,
     pub label: &'a str,
 }
 
@@ -203,7 +221,18 @@ pub fn put_pattern_under_clip(e: &Engine, plan: &PatternPlan, if_revision: Optio
             };
             let start = plan.start;
             // whole bars of the signature where the pattern lands
-            let bar = p.sig_map().bar_beats_at(start);
+            let mut bar = p.sig_map().bar_beats_at(start);
+            // a loop over bars of mixed lengths (a 4/4 bar then a 3/4 one) is not whole bars of its
+            // first: the pattern takes the loop as its bar, so its clip repeats it exactly
+            if plan.clip_len.is_some() {
+                let exact = plan.end - start;
+                let whole = ((exact / bar).round() * bar - exact).abs() < 1e-6;
+                if !whole {
+                    if let Some(b) = wave_engine::model::legal_bar(exact) {
+                        bar = b;
+                    }
+                }
+            }
             let len = (((plan.end - start) / bar - 1e-6).ceil().max(1.0) * bar).max(bar);
             let pattern_id = id();
             let name = fresh_name(p, plan.name);
@@ -223,7 +252,8 @@ pub fn put_pattern_under_clip(e: &Engine, plan: &PatternPlan, if_revision: Optio
                 },
             });
             let ntracks = p.tracks.len() as u32;
-            let free = |t: u32| !p.clips.iter().any(|c| c.track == t && c.start < start + len && c.start + c.len > start);
+            let clip_len = plan.clip_len.map_or(len, |l| l.max(len));
+            let free = |t: u32| !p.clips.iter().any(|c| c.track == t && c.start < start + clip_len && c.start + c.len > start);
             let track = (clip.track + 1..ntracks)
                 .chain(0..=clip.track.min(ntracks.saturating_sub(1)))
                 .find(|t| free(*t))
@@ -238,7 +268,7 @@ pub fn put_pattern_under_clip(e: &Engine, plan: &PatternPlan, if_revision: Optio
                         id: pclip,
                         track,
                         start,
-                        len,
+                        len: clip_len,
                         offset: 0.0,
                         kind: ClipKind::Pat,
                         source: pattern_id,

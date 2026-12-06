@@ -146,6 +146,8 @@ pub struct ChordAnalysis {
     /// Spelled with flats (the clip is in a flat key).
     pub flats: bool,
     pub segments: Vec<ChordSegment>,
+    /// The progressions the clip repeats (verse, chorus…), longest-playing first.
+    pub loops: Vec<crate::chord_loops::ChordLoop>,
     /// The model that heard them.
     pub model: String,
 }

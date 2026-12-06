@@ -68,9 +68,9 @@ describe('Music analysis dialog', () => {
     await open(clip.id);
     await waitText(t('d.music.main')); // the candidates are in
     const bpm = Math.round(store.S.project.bpm); // the mock reads the project's tempo (128)
-    expect(btnOf(bpm.toFixed(2)).classList.contains('primary')).toBe(true); // the main pick
-    expect(btnOf((bpm / 2).toFixed(2))).toBeTruthy(); // the half-time candidate
-    expect(dlg().textContent).toContain(t('d.music.settempo', { bpm: bpm.toFixed(2) }));
+    expect(btnOf(String(bpm)).getAttribute('aria-checked')).toBe('true'); // the main pick
+    expect(btnOf(String(bpm / 2))).toBeTruthy(); // the half-time candidate
+    expect(dlg().textContent).toContain(t('d.music.settempo', { bpm: String(bpm) }));
     expect(dlg().textContent).toContain(`C ${t('d.music.minor')}`); // the mock hears C minor
     expect(dlg().querySelectorAll('button').length).toBeGreaterThan(2); // key candidates too
   });
@@ -80,11 +80,11 @@ describe('Music analysis dialog', () => {
     await open(clip.id);
     await waitText(t('d.music.main')); // the candidates are in
     const half = Math.round(store.S.project.bpm) / 2;
-    fireEvent.click(btnOf(half.toFixed(2)));
+    fireEvent.click(btnOf(String(half)));
     await settle();
-    expect(btnOf(half.toFixed(2)).classList.contains('primary')).toBe(true);
-    expect(btnOf(Math.round(store.S.project.bpm).toFixed(2)).classList.contains('primary')).toBe(false);
-    expect(dlg().textContent).toContain(t('d.music.settempo', { bpm: half.toFixed(2) }));
+    expect(btnOf(String(half)).getAttribute('aria-checked')).toBe('true');
+    expect(btnOf(String(Math.round(store.S.project.bpm))).getAttribute('aria-checked')).toBe('false');
+    expect(dlg().textContent).toContain(t('d.music.settempo', { bpm: String(half) }));
   });
 
   it('Set tempo commits the picked bpm as one engine change', async () => {
@@ -92,7 +92,7 @@ describe('Music analysis dialog', () => {
     await open(clip.id);
     await waitText(t('d.music.main')); // the candidates are in
     const bpm = Math.round(store.S.project.bpm);
-    fireEvent.click(btnOf(t('d.music.settempo', { bpm: bpm.toFixed(2) })));
+    fireEvent.click(btnOf(t('d.music.settempo', { bpm: String(bpm) })));
     await waitText(t('d.music.main')); // the candidates are in
     expect((await mock.getState()).project.bpm).toBe(bpm);
   });
@@ -103,9 +103,9 @@ describe('Music analysis dialog', () => {
     await open(clip.id);
     await waitText(t('d.music.main')); // the candidates are in
     const half = Math.round(store.S.project.bpm) / 2;
-    fireEvent.click(btnOf(half.toFixed(2)));
+    fireEvent.click(btnOf(String(half)));
     await settle(); // the pick repaints the Set tempo label before the second click
-    fireEvent.click(btnOf(t('d.music.settempo', { bpm: half.toFixed(2) })));
+    fireEvent.click(btnOf(t('d.music.settempo', { bpm: String(half) })));
     await tick(); // the setBpm op settles
     expect((await mock.getState()).project.bpm).toBe(half);
     expect((await mock.getState()).revision).toBeGreaterThan(rev);

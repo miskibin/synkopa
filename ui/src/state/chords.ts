@@ -2,7 +2,7 @@
 // download, the detail the musician picked (kept between uses), and "Send to piano roll".
 import { createStore } from '../lib/reactive';
 import { be } from '../api/backend';
-import type { ChordDetail, ChordModelStatus, Id } from '../api/types';
+import type { ChordDetail, ChordModelStatus, ChordsToPatternArgs } from '../api/types';
 import { t } from '../lib/i18n';
 import { endWheelGestures, enqueue, resync } from './edit';
 import { openRoll, setCurPattern } from './pattern';
@@ -43,10 +43,11 @@ export async function installChordModel(): Promise<boolean> {
 }
 
 /**
- * "Send to piano roll": the chords between `from..to` as a new pattern (on `channel`, else a new piano), shown in
- * the Piano roll. One undo step. Resolves false (with the reason said) when nothing was written.
+ * "Send to piano roll": the chords between `from..to`, or loop `loop` of the analysis, as a new pattern (on
+ * `channel`, else a new piano), shown in the Piano roll. One undo step. Resolves false (with the reason said) when
+ * nothing was written.
  */
-export async function sendChordsToRoll(a: { clipId: Id; from: number; to: number; detail: ChordDetail; channel: Id | null }): Promise<boolean> {
+export async function sendChordsToRoll(a: ChordsToPatternArgs): Promise<boolean> {
   endWheelGestures();
   try {
     const r = await enqueue(() => be().chordsToPattern(a));
@@ -54,7 +55,9 @@ export async function sendChordsToRoll(a: { clipId: Id; from: number; to: number
     setCurPattern(r.patternId, true);
     setU('musicWin', null);
     openRoll(r.channelId);
-    say(t(r.newChannel ? 'd.chords.say.doneNew' : 'd.chords.say.done', { n: r.chords }));
+    say(a.loop != null
+      ? t(r.newChannel ? 'd.chords.say.loopNew' : 'd.chords.say.loop', { n: r.chords })
+      : t(r.newChannel ? 'd.chords.say.doneNew' : 'd.chords.say.done', { n: r.chords }));
     return true;
   } catch (e) {
     say(t('d.chords.say.fail', { err: String((e as Error)?.message ?? e) }));
