@@ -74,7 +74,7 @@ const BAND_F = new Float32Array(SPEC_BANDS).map((_, k) => 20 * Math.pow(1000, k 
 const delay = (ms = 0) => new Promise<void>(r => setTimeout(r, ms));
 /** The stem model download (crates/stems `MODEL_BYTES`). */
 const MOCK_CHORD_MODEL_BYTES = 17_080_550;
-const MOCK_STRUCTURE_MODEL_BYTES = 12_238_022;
+const MOCK_STRUCTURE_MODEL_BYTES = 11_051_257;
 const MOCK_STEM_MODEL_BYTES = 90_358_774;
 const STEM_IDS: StemId[] = ['drums', 'bass', 'other', 'vocals'];
 /** stems_actions.rs `STEMS` (names and colours of the new tracks); `scale` shapes the mock's fake waveforms. */

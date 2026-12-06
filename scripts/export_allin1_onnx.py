@@ -1,8 +1,9 @@
-"""Export the upstream Harmonix ensemble with standard ONNX operators.
+"""Export the Harmonix ensemble with a fused attention operator and ONNX fallback.
 
 Run in a disposable CPU venv with torch 2.7.1, numpy, onnx, onnxruntime,
 huggingface_hub and hydra-core. Pass a checkout of mir-aidj/all-in-one.
 NATTEN 0.14.x is optional for native parity checking.
+Use Torch 2.7.1 and ONNX 1.23.2 to reproduce the pinned asset.
 """
 
 import argparse
@@ -24,6 +25,8 @@ from torch.nn import functional as F
 
 OUTPUTS = ("beat", "downbeat", "boundary", "function")
 OPS = ("natten1dqkrpb", "natten1dav", "natten2dqkrpb", "natten2dav")
+ATTENTION_DOMAIN = "studio.synkopa"
+ATTENTION_OP = "NeighborhoodAttention"
 
 
 def windows(length, kernel, dilation, device):
@@ -209,6 +212,102 @@ class Logits(torch.nn.Module):
         return output.logits_beat, output.logits_downbeat, output.logits_section, output.logits_function
 
 
+def attention_function():
+    # ORT uses the Rust kernel when registered. Other ONNX consumers can
+    # inline this definition, including the exporter parity check below.
+    def constant(name, values):
+        return helper.make_node("Constant", [], [name],
+                                value=numpy_helper.from_array(np.array(values, dtype=np.int64)))
+
+    def node(op, inputs, output, **attributes):
+        return helper.make_node(op, inputs, [output], **attributes)
+
+    return helper.make_function(
+        ATTENTION_DOMAIN, ATTENTION_OP,
+        ["query", "key", "value", "bias", "keys", "offsets"], ["output"],
+        [
+            constant("flat_shape", [0, 0, -1, 12]),
+            constant("row_axis", [-2]),
+            constant("last_axis", [-1]),
+            node("Reshape", ["query", "flat_shape"], "query_flat"),
+            node("Reshape", ["key", "flat_shape"], "key_flat"),
+            node("Reshape", ["value", "flat_shape"], "value_flat"),
+            node("Unsqueeze", ["query_flat", "row_axis"], "query_rows"),
+            node("Gather", ["key_flat", "keys"], "key_windows", axis=2),
+            node("Mul", ["query_rows", "key_windows"], "product"),
+            node("ReduceSum", ["product", "last_axis"], "dots", keepdims=0),
+            node("Gather", ["bias", "offsets"], "biases", axis=1),
+            node("Add", ["dots", "biases"], "logits"),
+            node("Softmax", ["logits"], "weights", axis=-1),
+            node("Unsqueeze", ["weights", "row_axis"], "weight_rows"),
+            node("Gather", ["value_flat", "keys"], "value_windows", axis=2),
+            node("MatMul", ["weight_rows", "value_windows"], "weighted"),
+            node("Shape", ["query"], "shape"),
+            node("Reshape", ["weighted", "shape"], "output"),
+        ],
+        [helper.make_opsetid("", 17)],
+    )
+
+
+def fuse_attention(graph, expected_count):
+    # Match the eval-mode subgraphs produced by scores() and values(). Keep
+    # padding, dilation indices, projections and the learnt bias unchanged.
+    producers = {output: node for node in graph.node for output in node.output}
+    consumers = {}
+    for node in graph.node:
+        for name in node.input:
+            consumers.setdefault(name, []).append(node)
+
+    def require(node, op):
+        if node.op_type != op:
+            raise ValueError(f"expected {op} in attention trace at {node.name}, got {node.op_type}")
+        return node
+
+    def unwrap(name, *ops):
+        for op in ops:
+            name = require(producers[name], op).input[0]
+        return name
+
+    replacements = {}
+    for node in graph.node:
+        if not (node.op_type == "MatMul" and node.name.endswith("/self/MatMul")):
+            continue
+        scores_output = unwrap(node.input[0], "Unsqueeze", "Reshape", "Softmax", "Reshape")
+        dots, biases = require(producers[scores_output], "Add").input
+        query_rows, key_rows = require(producers[unwrap(dots, "ReduceSum")], "Mul").input
+        key_gather = require(producers[unwrap(key_rows, "Reshape")], "Gather")
+        value_gather = require(producers[unwrap(node.input[1], "Reshape")], "Gather")
+        bias_gather = require(producers[unwrap(biases, "Reshape")], "Gather")
+        if key_gather.input[1] != value_gather.input[1]:
+            raise ValueError("attention keys and values use different windows")
+        (squeeze,) = consumers[node.output[0]]
+        (output,) = consumers[require(squeeze, "Squeeze").output[0]]
+        replacements[require(output, "Reshape").output[0]] = helper.make_node(
+            ATTENTION_OP,
+            [
+                unwrap(query_rows, "Unsqueeze", "Reshape"),
+                unwrap(key_gather.input[0], "Reshape"),
+                unwrap(value_gather.input[0], "Reshape"),
+                bias_gather.input[0],
+                unwrap(key_gather.input[1], "Reshape"),
+                unwrap(bias_gather.input[1], "Reshape"),
+            ],
+            list(output.output), name=node.name, domain=ATTENTION_DOMAIN,
+        )
+    if len(replacements) != expected_count:
+        raise ValueError(f"expected {expected_count} attention blocks, found {len(replacements)}")
+
+    needed = {value.name for value in graph.output}
+    kept = []
+    for node in reversed(graph.node):
+        if needed.intersection(node.output):
+            node = replacements.get(node.output[0], node)
+            needed.update(node.input)
+            kept.append(node)
+    del graph.node[:]
+    graph.node.extend(reversed(kept))
+
+
 def ensemble_graph(dinat, ensemble, sample):
     # Trace the shared fold once with its learned parameters as graph inputs.
     # An ONNX Loop selects one checkpoint per iteration and accumulates logits.
@@ -224,6 +323,9 @@ def ensemble_graph(dinat, ensemble, sample):
     )
     template = onnx.load_model_from_string(stream.getvalue())
     graph = template.graph
+    count = sum(isinstance(layer, (dinat.NeighborhoodAttention1d, dinat.NeighborhoodAttention2d))
+                for layer in fold.modules())
+    fuse_attention(graph, count)
     state = [model.state_dict() for model in ensemble.models]
     initializers = [
         numpy_helper.from_array(np.array(len(state), dtype=np.int64), "fold_count"),
@@ -275,7 +377,10 @@ def ensemble_graph(dinat, ensemble, sample):
     nodes.extend(helper.make_node("Div", [f"sum.{name}", "divisor"], [name]) for name in outputs)
     output_info = [helper.make_tensor_value_info(name, TensorProto.FLOAT, shape) for name, shape in outputs.items()]
     combined = helper.make_graph(nodes, "Harmonix ensemble", [graph.input[0]], output_info, initializer=initializers)
-    return helper.make_model(combined, opset_imports=template.opset_import, ir_version=template.ir_version)
+    return helper.make_model(
+        combined, opset_imports=[*template.opset_import, helper.make_opsetid(ATTENTION_DOMAIN, 1)],
+        ir_version=template.ir_version, functions=[attention_function()],
+    )
 
 
 def parity(expected, actual, description):
@@ -314,7 +419,7 @@ def main():
     options.intra_op_num_threads = 2
     options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
     session = ort.InferenceSession(str(args.output), options, providers=["CPUExecutionProvider"])
-    for spec in [*cases, torch.rand(1, 4, 701, 81)]:
+    for spec in [*cases, *(torch.rand(1, 4, size, 81) for size in (701, 10301))]:
         parity(network(spec), session.run(None, {"spectrogram": spec.numpy()}), f"ONNX Runtime, T={spec.shape[2]}")
     with args.output.open("rb") as model_file:
         print(f"{args.output.stat().st_size} bytes, SHA-256 {hashlib.file_digest(model_file, 'sha256').hexdigest()}")

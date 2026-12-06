@@ -1,6 +1,7 @@
 //! Full-song beat, downbeat and functional-section analysis with the eight
 //! Harmonix all-in-one folds and the existing Synkopa HTDemucs separator.
 
+mod attention;
 mod decode;
 mod spectrogram;
 
@@ -15,8 +16,8 @@ use wave_engine::structure::{report, Progress, SourceStructure, StructureModel, 
 pub const MODEL_ID: &str = "allin1";
 pub const MODEL_NAME: &str = "All-in-one song structure model";
 pub const MODEL_URL: &str = "https://github.com/miskibin/synkopa/releases/download/models-allin1-v1/allin1.onnx";
-pub const MODEL_SHA256: &str = "7153fa8f7f967fa099cbc19cf9abb07ba28bb819e4069e62cfbe993b951c4cf3";
-pub const MODEL_BYTES: u64 = 12_238_022;
+pub const MODEL_SHA256: &str = "b5a3e59974a96d3956925dba277689450cd220f1a9ed53c05f92e8342d893f62";
+pub const MODEL_BYTES: u64 = 11_051_257;
 pub const LICENSE_URL: &str = "https://huggingface.co/taejunkim/allinone";
 pub const LICENSE_NOTE: &str = "All-in-one by Taejun Kim et al. The code is MIT. The checkpoint repository is tagged MIT; distribution of the converted weights is pending confirmation.";
 
@@ -43,11 +44,13 @@ impl AllInOne {
         let fail = |e: ort::Error| format!("the structure model could not be loaded: {e}");
         let session = Session::builder(&env)
             .map_err(fail)?
-            .with_intra_threads(wave_stems::default_threads())
+            .with_operators(attention::domain().map_err(fail)?)
+            .map_err(|e| format!("the structure model could not register its attention kernel: {e}"))?
+            .with_intra_threads(wave_stems::default_threads().min(6))
             .map_err(|e| e.to_string())?
-            // Full graph rewriting spent minutes in startup on the dynamic
-            // eight-fold graph. Run the shared opset-17 fold graph directly.
-            .with_optimization_level(ort::session::builder::GraphOptimizationLevel::Disable)
+            // Fuse the remaining standard operators without machine-specific
+            // layout rewriting on the first analysis.
+            .with_optimization_level(ort::session::builder::GraphOptimizationLevel::Level2)
             .map_err(|e| e.to_string())?
             .with_memory_pattern(false)
             .map_err(|e| e.to_string())?
