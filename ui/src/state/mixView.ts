@@ -8,7 +8,8 @@ import { t } from '../lib/i18n';
 import { restoreArrange, takeArrange, type Arrange } from '../lib/mixer';
 import { insName, S } from './store';
 import { docked, say, setU, tucked, U } from './ui';
-import { topFloating } from './winOrder';
+import { clearOf } from '../lib/winPlace';
+import { setWin, topFloating, win } from './winOrder';
 
 let saved: Arrange | null = null, savedPlugs = new Set<number>();
 
@@ -61,6 +62,25 @@ export function showInsert(id: Id | null | undefined) {
   if (!U.mixView) showMixer();
   setRevealed({ id: m.id, n: (revealed()?.n ?? 0) + 1 });
   say(t('c.mix.shown', { name: insName(m) }));
+  if (!U.mixView && docked('mix') && typeof requestAnimationFrame === 'function') requestAnimationFrame(uncoverMixer);
+}
+
+/**
+ * The docked Mixer just shown stays in sight: the sample and channel windows (where the double-click
+ * on the header or the MIXER box came from) move off it, above, below or beside it, whichever hides
+ * least of it. A floating Mixer comes to the front instead (`mixFront`).
+ */
+function uncoverMixer() {
+  const dock = document.querySelector('.mixdock')?.getBoundingClientRect(), area = document.querySelector('.workcol')?.getBoundingClientRect();
+  if (!dock || !area || !dock.width || !dock.height) return;
+  const bounds = { x: 0, y: area.top, w: window.innerWidth, h: window.innerHeight - area.top };
+  const place = (sel: string, set: (x: number, y: number) => void) => {
+    const r = document.querySelector(sel)?.getBoundingClientRect();
+    const p = r && clearOf({ x: r.left, y: r.top, w: r.width, h: r.height }, { x: dock.left, y: dock.top, w: dock.width, h: dock.height }, bounds);
+    if (p) set(p.x, p.y);
+  };
+  if (U.editor) place('.win[data-editor]', (x, y) => setU('editor', e => e && { ...e, x, y }));
+  if (win()) place('.win.chanwin:not([data-editor])', (x, y) => setWin(v => v && { ...v, x, y }));
 }
 
 // ---- the Mixer as a window (FL: F9 shows / hides it; docked or detached like the other windows)
