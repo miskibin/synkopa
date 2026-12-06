@@ -29,10 +29,28 @@ struct Session {
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 // Superseded jobs must exit before another model is loaded.
 static RENDER: Mutex<()> = Mutex::new(());
+static EXITING: AtomicBool = AtomicBool::new(false);
 fn runtime_dir() -> PathBuf {
     std::env::var_os("SYNKOPA_SKETCHPAD_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| crate::library::library_dir().with_file_name("Loop Sketchpad"))
+}
+pub fn generate_variation(engine: &wave_engine::Engine, clip_id: u64, from: f64, to: f64, direction: &str) -> Result<u64, String> {
+    let _worker = RENDER.try_lock().ok_or("Another ACE-Step render is running.")?;
+    let input = engine.variation_input(clip_id, from, to).map_err(|e| e.to_string())?;
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    input.write_context(&dir.path().join("context.wav")).map_err(|e| e.to_string())?;
+    let caption = if direction.trim().is_empty() {
+        "A variation of this instrumental phrase, retaining its instrument, tone and groove."
+    } else {
+        direction.trim()
+    };
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().subsec_nanos();
+    let path =
+        wave_loop_sketchpad::repaint(&Runtime::from_dir(&runtime_dir()), dir.path(), caption, input.duration, input.mask, seed, || {
+            EXITING.load(Ordering::Acquire)
+        })?;
+    engine.place_variation(input, &path).map_err(|e| e.to_string())
 }
 pub fn bundled(app: &App) -> Option<PathBuf> {
     let dir = app.handle.get()?.path().resource_dir().ok()?;
@@ -132,6 +150,7 @@ pub fn close(app: &dyn actions::Host, id: &str) {
 }
 /// A normal desktop exit must reap the optional child before the process disappears.
 pub fn shutdown() {
+    EXITING.store(true, Ordering::Release);
     let old = SESSION.lock().take();
     if let Some(flag) = old.and_then(|s| s.busy) {
         flag.store(true, Ordering::Release);
@@ -255,6 +274,35 @@ mod tests {
     use super::*;
     use crate::{actions::Host, headless::Headless};
     use wave_engine::Project;
+
+    /// Run with the installed renderer and an isolated source WAV (at least four seconds).
+    #[test]
+    #[ignore = "requires SYNKOPA_SKETCHPAD_HOME and SYNKOPA_TEST_VARIATION_INPUT"]
+    fn native_variation_returns_an_unused_take() {
+        let wav = PathBuf::from(std::env::var_os("SYNKOPA_TEST_VARIATION_INPUT").unwrap());
+        let host = Headless::new(Project::empty());
+        let e = host.engine();
+        let dir = tempfile::tempdir().unwrap();
+        e.save(&dir.path().join("Variation.synkopa")).unwrap();
+        let (_, clips, errors) = e.import_audio(&[wav], Some((0, 0.0))).unwrap();
+        assert!(errors.is_empty());
+        let id = clips[0];
+        let before = e.render(0.0, 8.0, 0.0, 48000).unwrap();
+        let take = generate_variation(e, id, 4.0, 8.0, "Electric bass, syncopated phrase, same tone.").unwrap();
+        let p = e.project();
+        let comp = &p.comps[0];
+        assert!(!comp.regions.iter().any(|r| r.take == take));
+        let t = comp.take(take).unwrap();
+        assert_eq!((t.start, t.len), (4.0, 4.0));
+        assert_eq!(before.len(), e.render(0.0, 8.0, 0.0, 48000).unwrap().len());
+        assert!(e.undo());
+        assert!(e.project().comps.is_empty());
+        assert!(e.redo());
+        let project_path = dir.path().join("Variation.synkopa");
+        e.save(&project_path).unwrap();
+        assert!(e.open(&project_path).unwrap().is_empty());
+        assert!(e.project().comps[0].take(take).is_some());
+    }
 
     // Opt-in: runs the actual packaged renderer and downloads any missing weights to the specified test cache.
     #[test]

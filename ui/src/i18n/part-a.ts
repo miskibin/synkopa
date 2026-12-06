@@ -1,5 +1,14 @@
 // Localization part a: keys of the files owned by one translation pass (see ui/README.md).
 export const en = {
+  'a.var.menu': 'Generate variation…',
+  'a.var.title': 'Generate variation',
+  'a.var.ready': 'Variation ready',
+  'a.var.running': 'Generating variation',
+  'a.var.failed': 'Generation failed',
+  'a.var.details': 'Details',
+  'a.var.show': 'Show take',
+  'a.var.direction': 'Direction (optional)',
+  'a.var.generate': 'Generate take',
   'a.app.followOff': 'Follow playhead: off',
   'a.app.followOn': 'Follow playhead: on',
   'a.app.tool': 'Tool: {name}',
@@ -828,6 +837,15 @@ export const en = {
 } as const;
 
 export const pl: Record<keyof typeof en, string> = {
+  'a.var.menu': 'Wygeneruj wariant…',
+  'a.var.title': 'Wygeneruj wariant',
+  'a.var.ready': 'Wariant gotowy',
+  'a.var.running': 'Generowanie wariantu',
+  'a.var.failed': 'Błąd generowania',
+  'a.var.details': 'Szczegóły',
+  'a.var.show': 'Pokaż take',
+  'a.var.direction': 'Wskazówka (opcjonalna)',
+  'a.var.generate': 'Generuj take',
   'a.app.followOff': 'Podążanie za głowicą: wył.',
   'a.app.followOn': 'Podążanie za głowicą: wł.',
   'a.app.tool': 'Narzędzie: {name}',

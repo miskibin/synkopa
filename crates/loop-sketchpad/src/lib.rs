@@ -108,7 +108,37 @@ fn render_once(
         "synth_model": MODELS[0], "output_format": "wav16"
     });
     fs::write(&input, payload.to_string()).map_err(err)?;
-    let log_path = scratch.path().join("render.log");
+    run_synth(runtime, &input, scratch.path(), reference.map(|p| ("--ref-audio", p)), cancelled)?;
+    let mut wav = hound::WavReader::open(scratch.path().join("take0.wav")).map_err(err)?;
+    let spec = wav.spec();
+    if spec.channels != 2 || spec.sample_rate != SR as u32 || spec.bits_per_sample != 16 || wav.duration() as usize > frames + SR * 16 {
+        return Err("Unexpected ACE-Step output format or duration.".into());
+    }
+    let samples = wav.samples::<i16>().collect::<Result<Vec<_>, _>>().map_err(err)?;
+    let start = best_start(&samples, frames, req.bpm)?;
+    let max_start = samples.len() / 2 - frames;
+    let (audio, peaks) = crop(&samples, frames, start)?;
+    if dominated_by_dc(&audio) {
+        return Ok(None);
+    }
+    let mut out = hound::WavWriter::create(dir.join("loop.wav"), spec).map_err(err)?;
+    for s in audio {
+        out.write_sample(s).map_err(err)?;
+    }
+    out.finalize().map_err(err)?;
+    drop(wav);
+    fs::rename(scratch.path().join("take0.wav"), dir.join("source.wav")).map_err(err)?;
+    Ok(Some(Rendered { peaks, frames, start, max_start, seed: req.seed }))
+}
+
+fn run_synth(
+    runtime: &Runtime,
+    input: &Path,
+    dir: &Path,
+    audio: Option<(&str, &Path)>,
+    cancelled: &impl Fn() -> bool,
+) -> Result<(), String> {
+    let log_path = dir.join("render.log");
     let mut command = Command::new(&runtime.exe);
     command
         .arg("--models")
@@ -118,8 +148,8 @@ fn render_once(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(File::create(&log_path).map_err(err)?);
-    if let Some(path) = reference {
-        command.arg("--ref-audio").arg(path);
+    if let Some((flag, path)) = audio {
+        command.arg(flag).arg(path);
     }
     #[cfg(windows)]
     {
@@ -147,26 +177,58 @@ fn render_once(
         }
         std::thread::sleep(Duration::from_millis(120));
     }
-    let mut wav = hound::WavReader::open(scratch.path().join("take0.wav")).map_err(err)?;
+    Ok(())
+}
+
+/// Repaint accepts clip-local seconds and returns the masked region at its original sample alignment.
+pub fn repaint(
+    runtime: &Runtime,
+    dir: &Path,
+    caption: &str,
+    duration: f64,
+    mask: [f64; 2],
+    seed: u32,
+    cancelled: impl Fn() -> bool,
+) -> Result<PathBuf, String> {
+    if !runtime.ready() {
+        return Err("Install the Loop Sketchpad renderer and models from Loop Sketchpad first.".into());
+    }
+    let [a, b] = mask;
+    if !(0.1..=72.01).contains(&duration)
+        || !a.is_finite()
+        || !b.is_finite()
+        || a < 0.0
+        || b <= a
+        || b > duration + 1e-8
+        || caption.len() > 2000
+    {
+        return Err("Invalid variation range or direction.".into());
+    }
+    let input = dir.join("take.json");
+    let payload = serde_json::json!({"task_type":"repaint","caption":caption,"lyrics":"[Instrumental]","duration":duration,
+        "repainting_start":a,"repainting_end":b,"inference_steps":8,"guidance_scale":1.0,"shift":3.0,"seed":seed,
+        "synth_model":MODELS[0],"output_format":"wav16"});
+    fs::write(&input, payload.to_string()).map_err(err)?;
+    run_synth(runtime, &input, dir, Some(("--src-audio", &dir.join("context.wav"))), &cancelled)?;
+    let mut wav = hound::WavReader::open(dir.join("take0.wav")).map_err(err)?;
     let spec = wav.spec();
-    if spec.channels != 2 || spec.sample_rate != SR as u32 || spec.bits_per_sample != 16 || wav.duration() as usize > frames + SR * 16 {
-        return Err("Unexpected ACE-Step output format or duration.".into());
+    let first = (a * SR as f64).round() as u32;
+    let frames = ((b - a) * SR as f64).round() as u32;
+    if spec.channels != 2 || spec.sample_rate != SR as u32 || spec.bits_per_sample != 16 || wav.duration() < first + frames {
+        return Err("ACE-Step returned an incomplete variation.".into());
     }
-    let samples = wav.samples::<i16>().collect::<Result<Vec<_>, _>>().map_err(err)?;
-    let start = best_start(&samples, frames, req.bpm)?;
-    let max_start = samples.len() / 2 - frames;
-    let (audio, peaks) = crop(&samples, frames, start)?;
-    if dominated_by_dc(&audio) {
-        return Ok(None);
+    wav.seek(first).map_err(err)?;
+    let samples = wav.samples::<i16>().take(frames as usize * 2).collect::<Result<Vec<_>, _>>().map_err(err)?;
+    if samples.iter().all(|v| v.unsigned_abs() < 4) || dominated_by_dc(&samples) {
+        return Err("ACE-Step returned an unusable take. Try again.".into());
     }
-    let mut out = hound::WavWriter::create(dir.join("loop.wav"), spec).map_err(err)?;
-    for s in audio {
-        out.write_sample(s).map_err(err)?;
+    let path = dir.join("variation.wav");
+    let mut out = hound::WavWriter::create(&path, spec).map_err(err)?;
+    for v in samples {
+        out.write_sample(v).map_err(err)?;
     }
     out.finalize().map_err(err)?;
-    drop(wav);
-    fs::rename(scratch.path().join("take0.wav"), dir.join("source.wav")).map_err(err)?;
-    Ok(Some(Rendered { peaks, frames, start, max_start, seed: req.seed }))
+    Ok(path)
 }
 
 /// A failed decoder can emit a nearly constant high DC voltage on either

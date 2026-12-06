@@ -711,6 +711,11 @@ fn sketch_cancel(id: String) {
     sketchpad::cancel(&id);
 }
 #[tauri::command]
+async fn generate_variation(app: St<'_>, clip_id: u64, from: f64, to: f64, direction: String) -> R<u64> {
+    let engine = app.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || sketchpad::generate_variation(&engine, clip_id, from, to, &direction)).await.map_err(es)?
+}
+#[tauri::command]
 async fn sketch_generate(id: String, request: wave_loop_sketchpad::Request) -> R<Value> {
     tauri::async_runtime::spawn_blocking(move || sketchpad::generate(&id, request)).await.map_err(es)?
 }
@@ -2028,6 +2033,7 @@ pub fn run(project_arg: Option<&str>) {
             sketch_close,
             sketch_cancel,
             sketch_generate,
+            generate_variation,
             sketch_audition,
             sketch_install,
             sketch_slip,
