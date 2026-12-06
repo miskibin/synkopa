@@ -311,11 +311,15 @@ fn takes_and_comps_survive_save_and_open() {
 #[test]
 fn flatten_renders_the_comp_to_one_audio_clip() {
     let dir = tmp("flat");
-    let e = Engine::new(dry_project(), Arc::new(NoPlugins));
+    let mut project = dry_project();
+    let insert = project.inserts[1].id;
+    project.inserts[1].vol = 0.4;
+    let e = Engine::new(project, Arc::new(NoPlugins));
     let srcs = three_takes(&e, &dir);
     let comp = comp_with(&srcs, vec![r(9001, 0.0, 2.0), r(9002, 2.0, 5.0), r(9003, 5.5, 8.0)]);
     let mut clip = comp_clip(4.0);
     clip.gain = -6.0;
+    clip.insert = Some(insert);
     e.apply(&[Op::PutComp { comp }, Op::PutClips { clips: vec![clip] }], false, None).unwrap();
     let before = e.render(0.0, 14.0, 0.0, SR).unwrap();
     let src = e.flatten_comp(9100).unwrap();
@@ -323,6 +327,8 @@ fn flatten_renders_the_comp_to_one_audio_clip() {
     assert!(p.comps.is_empty(), "the takes go with the flatten");
     let c = p.clips.iter().find(|c| c.id == 9100).unwrap();
     assert_eq!((c.kind, c.source, c.gain, c.offset), (ClipKind::Audio, src, -6.0, 0.0));
+    assert_eq!(c.insert, Some(insert));
+    assert!(rms(&before) > 0.001);
     let after = e.render(0.0, 14.0, 0.0, SR).unwrap();
     let (worst, diff) =
         before.iter().zip(&after).map(|(a, b)| (a - b).abs()).enumerate().fold((0, 0f32), |m, (i, d)| if d > m.1 { (i, d) } else { m });

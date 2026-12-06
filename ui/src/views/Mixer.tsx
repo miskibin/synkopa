@@ -225,7 +225,7 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
   // solo follows the routing: a soloed bus keeps what feeds it (lib/routing.ts)
   const audible = () => heardInserts().has(m().id);
   // what plays into this insert: tracks, channels, samples routed to it ('' when nothing is)
-  const sources = () => m().id === 0 ? '' : [...new Set([...S.project.tracks.filter(t => t.insert === m().id).map(t => t.name), ...channels().filter(c => c.insert === m().id).map(c => c.name), ...samplesOn(m().id)])].join(', ');
+  const sources = () => m().id === 0 ? '' : [...new Set([...S.project.tracks.filter(t => t.insert === m().id).map(t => t.name), ...channels().filter(c => c.insert === m().id).map(c => c.name), ...clipNamesOn(m().id)])].join(', ');
   const route = () => m().id === 0 ? 'OUT' : sources() || '—';
   const panT = () => ({ kind: 'insertPan' as const, id: m().id }), volT = () => ({ kind: 'insertVol' as const, id: m().id });
   const shownPan = () => autoDisplay(panT()) ?? m().pan, shownVol = () => autoDisplay(volT()) ?? m().vol;
@@ -641,10 +641,12 @@ export function wheelStrips(row: HTMLElement, e: WheelEvent) {
   row.scrollLeft += e.deltaMode === 1 ? d * stripPx() / 3 : e.deltaMode === 2 ? d * row.clientWidth : d;
 }
 
-/** Names of the samples whose clips play into insert `id` on their own (the clip editor's MIXER). */
-function samplesOn(id: Id): string[] {
-  const refs = new Set(S.project.clips.filter(c => c.kind === 'audio' && c.insert === id).map(c => c.ref));
-  return S.project.sources.filter(s => refs.has(s.id)).map(s => s.name);
+/** Names of the samples and comps routed directly to this insert. */
+function clipNamesOn(id: Id): string[] {
+  const routed = S.project.clips.filter(c => c.insert === id);
+  const refs = new Set(routed.filter(c => c.kind === 'audio').map(c => c.ref));
+  const comps = new Set(routed.filter(c => c.kind === 'comp').map(c => c.ref));
+  return [...S.project.sources.filter(s => refs.has(s.id)), ...(S.project.comps ?? []).filter(c => comps.has(c.id))].map(s => s.name);
 }
 
 /**

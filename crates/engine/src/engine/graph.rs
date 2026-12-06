@@ -908,7 +908,11 @@ pub(crate) fn build_timeline(
             pan: c.pan,
             fade_in: c.fade_in,
             fade_out: c.fade_out,
-            insert: if c.kind == ClipKind::Audio { c.insert.and_then(|id| p.inserts.iter().position(|m| m.id == id)) } else { None },
+            insert: if matches!(c.kind, ClipKind::Audio | ClipKind::Comp) {
+                c.insert.and_then(|id| p.inserts.iter().position(|m| m.id == id))
+            } else {
+                None
+            },
             src,
             gain0: c.gain,
             pan0: c.pan,

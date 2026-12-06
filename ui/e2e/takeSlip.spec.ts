@@ -86,3 +86,30 @@ test.describe('Take slip', () => {
     await pollEngine(app, s => s.project.comps![0].takes.map(t => t.offset)).toEqual(before);
   });
 });
+
+test('a comp clip can pick a mixer insert and return to track routing', async ({ app }) => {
+  await loopTakes(app);
+  const { project } = await engine(app);
+  const clip = project.clips.find(c => c.kind === 'comp')!;
+  const track = project.tracks[clip.track];
+  const insert = project.inserts.find(m => m.id !== 0 && m.id !== track.insert)!;
+  const number = project.inserts.findIndex(m => m.id === insert.id);
+  const grid = (await app.locator('.gridArea').boundingBox())!;
+  const { x } = await lane(app, 0, 10);
+  const open = async () => {
+    await app.mouse.click(x, grid.y + 8, { button: 'right' });
+    await app.getByRole('menuitem', { name: 'Mixer channel…' }).click();
+  };
+  await open();
+  await app.getByRole('menuitem', { name: number + ' · ' + insert.name, exact: true }).click();
+  const route = () => pollEngine(app, s => s.project.clips.find(c => c.id === clip.id)?.insert ?? null);
+  await route().toBe(insert.id);
+  await open();
+  await app.getByRole('menuitem', { name: /like track/i }).click();
+  await route().toBeNull();
+  await app.keyboard.press(`${MOD}+z`);
+  await route().toBe(insert.id);
+  const after = (await engine(app)).project;
+  expect(after.tracks[clip.track].insert).toBe(track.insert);
+  expect(after.comps).toEqual(project.comps);
+});

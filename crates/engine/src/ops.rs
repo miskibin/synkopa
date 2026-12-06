@@ -306,8 +306,8 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                     )));
                 }
                 if let Some(ins) = c.insert {
-                    if c.kind != ClipKind::Audio {
-                        return Err(OpError::Invalid(format!("clip {}: only audio clips have their own mixer insert", c.id)));
+                    if !matches!(c.kind, ClipKind::Audio | ClipKind::Comp) {
+                        return Err(OpError::Invalid(format!("clip {}: only audio and comp clips have their own mixer insert", c.id)));
                     }
                     if p.insert(ins).is_none() {
                         return Err(OpError::Missing { what: "insert", id: ins });

@@ -2122,7 +2122,7 @@ pub struct Clip {
     /// way; the length stays. Rendered offline with the stretch, like it.
     #[serde(default, skip_serializing_if = "is_zero_f32")]
     pub pitch: f32,
-    /// Audio clips: the mixer insert this clip plays into, past its track (FL: an audio
+    /// Audio and comp clips: the mixer insert this clip plays into, past its track (FL: an audio
     /// clip's own mixer track; the editor sets it for every clip of the sample). `None` =
     /// the track's insert. The track still mutes it and scales it with its fader.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2876,7 +2876,7 @@ impl Project {
         !t.muted && (!any_solo || t.solo)
     }
 
-    /// The mixer insert a clip is heard on: its own (audio clips), else its track's.
+    /// The mixer insert a clip is heard on: its own (audio and comp clips), else its track's.
     pub fn clip_insert(&self, c: &Clip) -> Id {
         c.insert
             .filter(|id| self.inserts.iter().any(|m| m.id == *id))
