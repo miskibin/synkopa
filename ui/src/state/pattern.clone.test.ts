@@ -44,3 +44,16 @@ it('cloneChannel keeps the loop, so the clone plays like the original', async ()
   // the original keeps its own loop
   expect(p1.channelLoops?.[String(hat.id)]).toBe(3);
 });
+
+it('cloneChannel keeps an automatic loop: the clone grows with its notes too', async () => {
+  const pt = store.S.project.patterns[0];
+  const hat = pattern.channels().find(c => c.name === 'Hat')!;
+  const notes = [{ ch: hat.id, step: 0, len: 1, trig: true }];
+  await mock.applyOps([{ op: 'putPattern', pattern: { ...pt, notes, channelLoopModes: { [String(hat.id)]: 'bar' } } }]);
+  store.replaceState(await mock.getState());
+
+  await pattern.cloneChannel(pattern.channels().find(c => c.id === hat.id)!);
+
+  const clone = pattern.channels().find(c => c.name === 'Hat 2')!;
+  expect(store.S.project.patterns[0].channelLoopModes?.[String(clone.id)]).toBe('bar');
+});
