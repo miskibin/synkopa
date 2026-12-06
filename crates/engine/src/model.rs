@@ -1421,8 +1421,41 @@ pub struct Pattern {
     /// that channel's notes beyond it in the same undo step, so nothing is ever hidden;
     /// clearing the loop keeps the cell. A loop never changes the pattern's length and
     /// never stretches its playlist clips.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty", rename = "channelLoops")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty", rename = "channelLoops", deserialize_with = "id_map")]
     pub channel_loops: BTreeMap<Id, u32>,
+}
+
+/// A `{channel id: n}` map as JSON writes it: object keys are strings ("1004"). serde_json
+/// parses them into `Id` when it reads the map directly, but not once the map sits inside an
+/// internally tagged enum (`Op` is `#[serde(tag = "op")]`): serde buffers the value first and
+/// the keys stay strings. Every `putPattern` the app sent with a channel loop failed on that.
+/// This accepts a key as a number or as a string holding one, on both paths.
+fn id_map<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<Id, u32>, D::Error> {
+    #[derive(PartialEq, Eq, PartialOrd, Ord)]
+    struct Key(Id);
+    impl<'de> Deserialize<'de> for Key {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            struct V;
+            impl serde::de::Visitor<'_> for V {
+                type Value = Key;
+                fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                    f.write_str("a channel id (a number, or a string holding one)")
+                }
+                fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Key, E> {
+                    Ok(Key(v))
+                }
+                fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Key, E> {
+                    Id::try_from(v).map(Key).map_err(|_| E::custom("a channel id is not negative"))
+                }
+                fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Key, E> {
+                    v.trim().parse().map(Key).map_err(|_| E::custom(format!("`{v}` is not a channel id")))
+                }
+            }
+            d.deserialize_any(V)
+        }
+    }
+    let m = BTreeMap::<Key, u32>::deserialize(d)?;
+    Ok(m.into_iter().map(|(k, v)| (k.0, v)).collect())
 }
 
 fn is_zero(v: &f32) -> bool {
