@@ -258,10 +258,14 @@ mod tests {
     fn tracks_offset_four_four_beats_and_downbeats() {
         let mut beat = vec![-10.0; 820];
         let mut downbeat = beat.clone();
-        for (i, frame) in (13..820).step_by(50).enumerate() {
-            beat[frame] = 5.0;
-            if i % 4 == 0 {
-                downbeat[frame] = 7.0;
+        for (i, frame) in (13usize..820).step_by(50).enumerate() {
+            // Madmom tracks a several-frame activation around each beat.
+            for index in frame - 3..=frame + 3 {
+                let falloff = 0.7 * frame.abs_diff(index) as f32;
+                beat[index] = 5.0 - falloff;
+                if i % 4 == 0 {
+                    downbeat[index] = 7.0 - falloff;
+                }
             }
         }
         let tracks = metrical(&beat, &downbeat, 0.19);
