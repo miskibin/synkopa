@@ -1,0 +1,374 @@
+[
+  {
+    "name": "Punch",
+    "group": "Sidechain",
+    "knee": 0.3,
+    "points": [
+      {
+        "t": 0.0,
+        "v": 0.0
+      },
+      {
+        "t": 0.3,
+        "v": 1.0,
+        "tension": -0.35
+      },
+      {
+        "t": 1.0,
+        "v": 1.0
+      }
+    ]
+  },
+  {
+    "name": "Dip",
+    "group": "Sidechain",
+    "knee": 0.42,
+    "points": [
+      {
+        "t": 0.0,
+        "v": 0.0
+      },
+      {
+        "t": 0.06,
+        "v": 0.0,
+        "shape": "hold"
+      },
+      {
+        "t": 0.42,
+        "v": 1.0,
+        "shape": "double"
+      },
+      {
+        "t": 1.0,
+        "v": 1.0
+      }
+    ]
+  },
+  {
+    "name": "Classic",
+    "group": "Sidechain",
+    "knee": 0.5,
+    "points": [
+      {
+        "t": 0.0,
+        "v": 0.0
+      },
+      {
+        "t": 0.5,
+        "v": 1.0,
+        "tension": 0.25,
+        "shape": "double"
+      },
+      {
+        "t": 1.0,
+        "v": 1.0
+      }
+    ]
+  },
+  {
+    "name": "Smooth",
+    "group": "Sidechain",
+    "knee": 0.55,
+    "points": [
+      {
+        "t": 0.0,
+        "v": 0.0
+      },
+      {
+        "t": 0.55,
+        "v": 1.0,
+        "tension": -0.55
+      },
+      {
+        "t": 1.0,
+        "v": 1.0
+      }
+    ]
+  },
+  {
+    "name": "Linear",
+    "group": "Sidechain",
+    "knee": 0.5,
+    "points": [
+      {
+        "t": 0.0,
+        "v": 0.0
+      },
+      {
+        "t": 0.5,
+        "v": 1.0
+      },
+      {
+        "t": 1.0,
+        "v": 1.0
+      }
+    ]
+  },
+  {
+    "name": "Late",
+    "group": "Sidechain",
+    "knee": 0.6,
+    "points": [
+      {
+        "t": 0.0,
+        "v": 0.0
+      },
+      {
+        "t": 0.15,
+        "v": 0.0,
+        "shape": "hold"
+      },
+      {
+        "t": 0.6,
+        "v": 1.0,
+        "tension": 0.1,
+        "shape": "double"
+      },
+      {
+        "t": 1.0,
+        "v": 1.0
+      }
+    ]
+  },
+  {
+    "name": "Tight",
+    "group": "Sidechain",
+    "knee": 0.3,
+    "points": [
+      {
+        "t": 0.0,
+        "v": 0.0
+      },
+      {
+        "t": 0.18,
+        "v": 0.0,
+        "shape": "hold"
+      },
+      {
+        "t": 0.3,
+        "v": 1.0,
+        "shape": "double"
+      },
+      {
+        "t": 1.0,
+        "v": 1.0
+      }
+    ]
+  },
+  {
+    "name": "Wide",
+    "group": "Sidechain",
+    "knee": 0.75,
+    "points": [
+      {
+        "t": 0.0,
+        "v": 0.0
+      },
+      {
+        "t": 0.75,
+        "v": 1.0,
+        "tension": -0.4
+      },
+      {
+        "t": 1.0,
+        "v": 1.0
+      }
+    ]
+  },
+  {
+    "name": "Sub",
+    "group": "Sub bass",
+    "knee": 0.65,
+    "points": [
+      {
+        "t": 0.0,
+        "v": 0.0
+      },
+      {
+        "t": 0.65,
+        "v": 1.0,
+        "shape": "double"
+      },
+      {
+        "t": 0.9,
+        "v": 1.0
+      },
+      {
+        "t": 1.0,
+        "v": 0.25,
+        "tension": 0.3
+      }
+    ]
+  },
+  {
+    "name": "Sub hold",
+    "group": "Sub bass",
+    "knee": 0.7,
+    "points": [
+      {
+        "t": 0.0,
+        "v": 0.0
+      },
+      {
+        "t": 0.22,
+        "v": 0.0,
+        "shape": "hold"
+      },
+      {
+        "t": 0.7,
+        "v": 1.0,
+        "shape": "double"
+      },
+      {
+        "t": 0.92,
+        "v": 1.0
+      },
+      {
+        "t": 1.0,
+        "v": 0.2,
+        "tension": 0.3
+      }
+    ]
+  },
+  {
+    "name": "Trim",
+    "group": "Kick trim",
+    "knee": 0.3,
+    "points": [
+      {
+        "t": 0.0,
+        "v": 1.0
+      },
+      {
+        "t": 0.22,
+        "v": 1.0
+      },
+      {
+        "t": 0.3,
+        "v": 0.0,
+        "tension": 0.3
+      },
+      {
+        "t": 1.0,
+        "v": 0.0
+      }
+    ]
+  },
+  {
+    "name": "Trim fade",
+    "group": "Kick trim",
+    "knee": 0.6,
+    "points": [
+      {
+        "t": 0.0,
+        "v": 1.0
+      },
+      {
+        "t": 0.6,
+        "v": 0.0,
+        "tension": -0.3
+      },
+      {
+        "t": 1.0,
+        "v": 0.0
+      }
+    ]
+  },
+  {
+    "name": "Suck",
+    "group": "Reverse",
+    "knee": 0.55,
+    "points": [
+      {
+        "t": 0.0,
+        "v": 1.0
+      },
+      {
+        "t": 0.3,
+        "v": 1.0
+      },
+      {
+        "t": 0.55,
+        "v": 0.1,
+        "tension": -0.3
+      },
+      {
+        "t": 1.0,
+        "v": 1.0,
+        "tension": 0.6
+      }
+    ]
+  },
+  {
+    "name": "Swell",
+    "group": "Reverse",
+    "knee": 0.15,
+    "points": [
+      {
+        "t": 0.0,
+        "v": 1.0
+      },
+      {
+        "t": 0.15,
+        "v": 0.0,
+        "tension": -0.3
+      },
+      {
+        "t": 1.0,
+        "v": 1.0,
+        "tension": 0.7
+      }
+    ]
+  },
+  {
+    "name": "Pulse",
+    "group": "Rhythm",
+    "knee": 0.75,
+    "points": [
+      {
+        "t": 0.0,
+        "v": 0.0
+      },
+      {
+        "t": 0.45,
+        "v": 0.0
+      },
+      {
+        "t": 0.75,
+        "v": 1.0,
+        "tension": -0.3
+      },
+      {
+        "t": 1.0,
+        "v": 0.0,
+        "tension": 0.3
+      }
+    ]
+  },
+  {
+    "name": "Bounce",
+    "group": "Rhythm",
+    "knee": 0.45,
+    "points": [
+      {
+        "t": 0.0,
+        "v": 0.0
+      },
+      {
+        "t": 0.22,
+        "v": 0.75,
+        "tension": -0.4
+      },
+      {
+        "t": 0.45,
+        "v": 0.2,
+        "tension": 0.2
+      },
+      {
+        "t": 1.0,
+        "v": 1.0,
+        "tension": -0.3
+      }
+    ]
+  }
+]

@@ -31,6 +31,8 @@ import { tempoClock } from '../lib/tempoLane';
 import { dropEmptyTrack, recTarget } from '../lib/recTarget';
 import { newTrack } from '../lib/clipOps';
 import { satDriveDb } from '../lib/saturator';
+import { PUMP_LEN_BEATS, pumpGain } from '../lib/pump';
+import { WarpSim } from './mockWarp';
 import { onsetsFromPeaks } from '../lib/slicer';
 import { songEnd } from '../lib/export';
 import { MASTER_TARGETS, THIRDS, toneDb } from '../lib/master';
@@ -671,6 +673,8 @@ export class MockBackend implements Backend {
     return fx.type === 'tune' || fx.type === 'voice' || fx.type === 'deess' || fx.type === 'fet' ? vocalAt(synthVocal(4242, VOCAL_DUR), t) : null;
   }
 
+  /** Warp's transport state per effect (mockWarp.ts), stepped by the telemetry frames. */
+  private warpSims = new Map<number, WarpSim>();
   private fakeAnalysis(fx: Fx, ins: Id, level: number, t: number, beat: number, playing: boolean, patBeat = -1): EncFx {
     const specIn = new Float32Array(SPEC_BANDS), specOut = new Float32Array(SPEC_BANDS);
     const scopeIn = new Float32Array(SCOPE_LEN), scopeOut = new Float32Array(SCOPE_LEN);
@@ -814,13 +818,21 @@ export class MockBackend implements Backend {
       // harmonics grow with the drive; auto gain keeps the level (dsp/saturator.rs)
       const dd = satDriveDb(pr);
       for (let k = 0; k < SPEC_BANDS; k++) specOut[k] = specIn[k] + (pr.auto ?? 1 ? 0 : dd * 0.5) + (k > 60 ? dd * 0.3 : 0);
+    } else if (fx.type === 'pump') {
+      // dsp::pump meters: [0] phase in the cycle (−1 stopped), [1] the gain applied; the sound ducks like the engine's
+      const b = playing ? beat : patBeat, on = playing || patBeat >= 0, c = this.cat.pump?.[Math.round(pr.curve ?? 0)];
+      const len = PUMP_LEN_BEATS[Math.round(pr.len ?? 1)] ?? 1, ph = on ? (((b / len) % 1) + 1) % 1 : -1;
+      const gain = on && c ? pumpGain(c, ph, (pr.slope ?? 0) / 100, (pr.mix ?? 80) / 100) : 1;
+      meters[0] = ph; meters[1] = gain;
+      const db = 20 * Math.log10(Math.max(1e-4, gain));
+      for (let k = 0; k < SPEC_BANDS; k++) specOut[k] = specIn[k] + db;
     } else if (fx.type === 'warp') {
-      // dsp::warp meters: [0] bar position (−1 stopped), [1]/[2] playing slots, [3]/[4] queued (−1), [9] hold, [10] seconds buffered
+      // dsp::warp meters: [0] map position (−1 stopped), [1]/[2] playing slots, [3]/[4] queued (−1), [9] hold, [10] seconds buffered;
       // like the engine, tempo-locked effects follow the pattern loop preview too
       const b = playing ? beat : patBeat, on = playing || patBeat >= 0;
-      meters[0] = on ? ((b % 4) + 4) % 4 : -1;
-      meters[1] = Math.round(pr.tslot ?? 0); meters[2] = Math.round(pr.vslot ?? 0); meters[3] = -1; meters[4] = -1;
-      meters[9] = Math.round(pr.hold ?? 0) ? 2 : 0; meters[10] = on ? Math.min(12.5, Math.max(0, b) * 60 / this.p.bpm) : 0;
+      let sim = this.warpSims.get(fx.id);
+      if (!sim) { sim = new WarpSim(); this.warpSims.set(fx.id, sim); }
+      sim.step(pr, on ? b : -1, this.p.bpm, meters);
       for (let k = 0; k < SPEC_BANDS; k++) specOut[k] = specIn[k];
     } else if (fx.type === 'chorus' || fx.type === 'phaser') {
       // dsp::modulation meters. Chorus: [0] LFO phase, [1..4]/[4..7] left/right voices' delay ms, [7] voices.
@@ -987,7 +999,9 @@ export class MockBackend implements Backend {
       scopeIn[i] = x;
       scopeOut[i] = fx.type === 'sat' ? Math.tanh(x * drive) / ((pr.auto ?? 1) ? drive : 0.6) * dbg(pr.out ?? 0) : x * dbg(gr);
     }
-    return { id: fx.id, inPeak: level, outPeak: out, grDb: gr, meters, specIn, specOut, scopeIn, scopeOut, xy };
+    // Pump scales its input by the gain it reports
+    const outPk = fx.type === 'pump' ? level * meters[1] : out;
+    return { id: fx.id, inPeak: level, outPeak: outPk, grDb: gr, meters, specIn, specOut, scopeIn, scopeOut, xy };
   }
 
   /** vocal.rs `Tune::process`, stepped every 4 ms hop. */

@@ -2,6 +2,7 @@
 // as playing / queued (live meter vs the parameter fallback), the hover speed readout, the
 // "not heard yet" shading while the buffer fills, and the hold banner.
 import { beforeAll, describe, expect, it } from 'vitest';
+import { flush } from 'solid-js';
 import type { FxFrame } from '../../api/telemetry';
 import type { AutoPoint, Fx } from '../../api/types';
 import { BAR, DEPTH, speedAt, speedText } from '../../lib/warp';
@@ -113,11 +114,9 @@ describe('map speed helpers (lib/warp)', () => {
 });
 
 describe('WarpViz.draw', () => {
-  it('names both banks and the edited slot with its state', () => {
+  it('names the edited slot (number, name) with its state', () => {
     const out = texts(draw(fx()));
-    expect(out).toContain(t('c.fx.warp.time'));
-    expect(out).toContain(t('c.fx.warp.volume'));
-    expect(out.some(s => s.startsWith('Map 0 · '))).toBe(true);
+    expect(out.some(s => s.startsWith('1 · Map 0 · '))).toBe(true);
     // the zeroed meters say slot 0 is the one playing (and running), so it reads "playing"
     expect(out.some(s => s.endsWith(t('c.fx.warp.playing')))).toBe(true);
     expect(out.some(s => s.endsWith(t('c.fx.warp.editing')))).toBe(false);
@@ -157,5 +156,37 @@ describe('WarpViz.draw', () => {
   it('the grid depth stays inside what the time axis spans', () => {
     // the y axis runs 0..1 = DEPTH beats back over one BAR; the maths the guides draw on
     expect(DEPTH / BAR).toBe(2); // the reverse guides' slope
+  });
+});
+
+describe('WarpViz editor state', () => {
+  it('set() switches bank, tool, grid and the edited slot, and bumps the toolbar revision', () => {
+    const v = new WarpViz();
+    const r0 = v.rev();
+    v.set({ bank: 'vol', tool: 'draw', grid: 0.5, slot: 3 });
+    flush();
+    expect([v.bank, v.tool, v.grid, v.edit.vol, v.edit.time]).toEqual(['vol', 'draw', 0.5, 3, 0]);
+    expect(v.rev()).toBe(r0 + 1);
+    v.set({ shape: 'fadeIn' }); // the shape belongs to the edited bank
+    expect(v.shape).toEqual({ time: 'repeat', vol: 'fadeIn' });
+  });
+  it('Draw and Erase hit the plot as a whole (no point dragging), the strip hits slots', () => {
+    const v = new WarpViz(), f = fx({ time: [pts([[0, 1], [2, 0.5], [BAR, 1]])] });
+    v.set({ tool: 'draw' });
+    expect(v.hit(f, 300, 150, 600, 300)).toEqual({ kind: 'plot' });
+    expect(v.hit(f, 8 + 37.25 * 2 + 10, 20, 600, 300)).toEqual({ kind: 'slot', k: 2 });
+  });
+  it('draws the input level only from frames it was fed, under any tool', () => {
+    const v = new WarpViz();
+    const m = new Float32Array(12);
+    m[0] = 1;
+    v.ingest(frame(1, m));
+    m[0] = 1.2;
+    v.ingest(frame(2, m));
+    const wave = (v as unknown as { wave: Float32Array }).wave;
+    // bins 32..38 (beats 1.0..1.2 of 4 over 128 bins) took the level, the rest stayed silent
+    expect(wave[32]).toBeCloseTo(0.5);
+    expect(wave[38]).toBeCloseTo(0.5);
+    expect(wave[60]).toBe(0);
   });
 });

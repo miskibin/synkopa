@@ -7,6 +7,7 @@ const DOCS: [string, SearchDoc][] = [
   builtin('eq', 'EQ', 'equalizer filter'),
   builtin('comp', 'Compressor', 'dynamics'),
   builtin('warp', 'Warp', 'stutter glitch'),
+  builtin('pump', 'Pump', 'sidechain ducking'),
   builtin('half', 'Half-time'),
   builtin('tune', 'Pitch Correct', 'autotune pitch'),
   builtin('phaser', 'Phaser'),
@@ -29,6 +30,8 @@ describe('effect search', () => {
     expect(search('melodyne')[0]).toBe('tune');
     expect(search('rc-20')[0]).toBe('patina');
     expect(search('rc20')[0]).toBe('patina');
+    expect(search('kickstart')[0]).toBe('pump');
+    expect(search('lfotool')[0]).toBe('pump');
   });
 
   it('forgives typos and spelling by ear', () => {

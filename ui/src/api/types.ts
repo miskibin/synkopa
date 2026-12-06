@@ -19,7 +19,7 @@ export interface Track {
 }
 
 /** `plugin`: a hosted VST3 or LV2 effect (`Fx.plugin.format`); projects from before LV2 said `vst3`, which the engine reads as `plugin`. */
-export type FxKind = 'eq' | 'comp' | 'sat' | 'delay' | 'reverb' | 'limit' | 'fet' | 'deess' | 'tune' | 'denoise' | 'voice' | 'rider' | 'half' | 'warp' | 'chorus' | 'phaser' | 'gate' | 'filter' | 'stereo' | 'multiband' | 'patina' | 'bloom' | 'master' | 'analyzer' | 'plugin';
+export type FxKind = 'eq' | 'comp' | 'sat' | 'delay' | 'reverb' | 'limit' | 'fet' | 'deess' | 'tune' | 'denoise' | 'voice' | 'rider' | 'half' | 'warp' | 'pump' | 'chorus' | 'phaser' | 'gate' | 'filter' | 'stereo' | 'multiband' | 'patina' | 'bloom' | 'master' | 'analyzer' | 'plugin';
 /** Built-in kinds the effect picker lists (the views keep a label and blurb per kind). */
 export type BuiltinKind = Exclude<FxKind, 'plugin'>;
 /** Every built-in kind, including ones the picker does not list yet ('rider': added by "Auto wokal"). */
@@ -90,6 +90,9 @@ export interface MasterListenResult { revision: number; fxId: Id; fx: Fx | null;
 export interface WarpSlot { name: string; points: AutoPoint[] }
 export interface WarpMaps { time: WarpSlot[]; vol: WarpSlot[] }
 export interface WarpLibraryMap { cat: string; name: string; points: AutoPoint[] }
+/** A Pump curve (catalog.rs `pump`, dsp::pump::PumpCurve): Warp map points over one cycle (`t` 0..1, `v` gain),
+ *  its group and where its active part ends (`knee`, what Slope moves). */
+export interface PumpCurve { name: string; group: string; knee: number; points: AutoPoint[] }
 
 export interface Insert {
   id: Id; name: string; color: string;
@@ -846,6 +849,8 @@ export interface Catalog {
   warp?: WarpMaps;
   /** Warp's map library by category (catalog.rs `warpLibrary`), loaded into a slot from its menu. */
   warpLibrary?: { time: WarpLibraryMap[]; vol: WarpLibraryMap[] };
+  /** Pump's curves in button order (catalog.rs `pump`). */
+  pump?: PumpCurve[];
 }
 
 export interface AudioHost { id: string; name: string }

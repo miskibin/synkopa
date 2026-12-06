@@ -3,10 +3,17 @@ import type { AutoPoint } from '../api/types';
 import { valueAt } from './automation';
 import { t as tr } from './i18n';
 
-/** A time map's depth, beats (`v` 0 = this far back), and its width (one bar). */
+/** A time map's depth and width in its own units: beats at Length 1 bar (`v` 0 = this far back).
+ *  dsp::warp stretches both with the Length, so a map keeps the speeds it was drawn with. */
 export const DEPTH = 8, BAR = 4;
+/** dsp::warp::BUFFER_S: seconds of input the time maps can reach back into. */
+export const BUFFER_S = 16;
+/** dsp::warp::LENGTH_BEATS: one pass of the maps, beats (param `len`). */
+export const LENGTH_BEATS = [1, 2, 4, 8, 16];
+/** Real beats per map unit for an effect's Length (1 at one bar). */
+export const mapScale = (len: number | undefined) => (LENGTH_BEATS[Math.round(len ?? 2)] ?? 4) / BAR;
 
-/** Playback speed of a time map at `x` beats (1 = normal, 0 = stopped, −1 = reverse). */
+/** Playback speed of a time map at `x` (1 = normal, 0 = stopped, −1 = reverse); the same at any Length. */
 export function speedAt(pts: AutoPoint[], x: number): number {
   const e = 1e-3, a = valueAt(pts, Math.max(0, x - e)) ?? 1, b = valueAt(pts, Math.min(BAR, x + e)) ?? 1;
   return 1 + (b - a) * DEPTH / (Math.min(BAR, x + e) - Math.max(0, x - e));
