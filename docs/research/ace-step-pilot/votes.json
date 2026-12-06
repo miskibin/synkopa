@@ -1,0 +1,150 @@
+{
+  "python_rows": [
+    {
+      "project": "fupi",
+      "role": "bass",
+      "A": "base",
+      "B": "step-0050",
+      "winner": "step-0050",
+      "would_use": "B",
+      "file": "7ecc2ff8514798d52646c72844a8867ab971a559f399a29c328e3ad104d80623.json",
+      "producer": "Fupi",
+      "adapter_score": 1.0
+    },
+    {
+      "project": "copper-step-120",
+      "role": "bass",
+      "A": "step-0050",
+      "B": "base",
+      "winner": "step-0050",
+      "would_use": "A",
+      "file": "98ae8a23caade00763b0b5398307f852b5f646ebc3deb8a579880eead9d2f941.json",
+      "producer": "StudioSphere Pulse",
+      "adapter_score": 1.0
+    },
+    {
+      "project": "glass-orbit-120",
+      "role": "keyboard",
+      "A": "base",
+      "B": "step-0050",
+      "winner": "step-0050",
+      "would_use": "B",
+      "file": "bb284c2375999cc97503b82fd4dff476ca822b9cfa3e6529605627ac9039f6e2.json",
+      "producer": "StudioSphere Pulse",
+      "adapter_score": 1.0
+    }
+  ],
+  "native_rows": [
+    {
+      "project": "Glitch Stairs",
+      "role": "bass",
+      "A": "fupi-base",
+      "B": "fupi-step-0050",
+      "winner": "tie",
+      "would_use": "neither",
+      "file": "0d0f26c66d01522a2f42a362e548aabfafb9e9448778a4c99ce49cc606953364.json",
+      "producer": "Fupi",
+      "adapter_score": 0.5
+    },
+    {
+      "project": "Glitch Stairs",
+      "role": "bass",
+      "A": "fupi-step-0050",
+      "B": "fupi-turbo",
+      "winner": "fupi-turbo",
+      "would_use": "neither",
+      "file": "27e1a51e953e514f4e69bdb499d326ee9bf0ca5f4e5d1b821eb383ce58b111b3.json",
+      "producer": "Fupi",
+      "adapter_score": 0.0
+    },
+    {
+      "project": "copper-step-120",
+      "role": "bass",
+      "A": "step-0050",
+      "B": "turbo",
+      "winner": "turbo",
+      "would_use": "B",
+      "file": "36f3c422441c982b632ae1bf4b8909929bfb17606f61c14108ec013ea2c98768.json",
+      "producer": "StudioSphere Pulse",
+      "adapter_score": 0.0
+    },
+    {
+      "project": "glass-orbit-120",
+      "role": "keyboard",
+      "A": "turbo",
+      "B": "step-0050",
+      "winner": "turbo",
+      "would_use": "A",
+      "file": "4569ccc0ec2e50638f0c0f3669cbe98cb3eab110318986179d390d30fe688b3f.json",
+      "producer": "StudioSphere Pulse",
+      "adapter_score": 0.0
+    },
+    {
+      "project": "copper-step-120",
+      "role": "bass",
+      "A": "base",
+      "B": "step-0050",
+      "winner": "tie",
+      "would_use": "neither",
+      "file": "8f1c87959dba3fd2017192e5ee75130424a3113437a56213be2257e3a3752436.json",
+      "producer": "StudioSphere Pulse",
+      "adapter_score": 0.5
+    },
+    {
+      "project": "glass-orbit-120",
+      "role": "keyboard",
+      "A": "step-0050",
+      "B": "base",
+      "winner": "tie",
+      "would_use": "neither",
+      "file": "e924f22153031fbc30be53507280a18cd4ca9366b4f5b7c7774d389784248f45.json",
+      "producer": "StudioSphere Pulse",
+      "adapter_score": 0.5
+    }
+  ],
+  "python_base": {
+    "n": 3,
+    "W": 3,
+    "T": 0,
+    "L": 0,
+    "mean": 1.0,
+    "project_ci": [
+      1.0,
+      1.0
+    ],
+    "producer_project_ci": [
+      1.0,
+      1.0
+    ]
+  },
+  "native_base": {
+    "n": 3,
+    "W": 0,
+    "T": 3,
+    "L": 0,
+    "mean": 0.5,
+    "project_ci": [
+      0.5,
+      0.5
+    ],
+    "producer_project_ci": [
+      0.5,
+      0.5
+    ]
+  },
+  "native_turbo": {
+    "n": 3,
+    "W": 0,
+    "T": 0,
+    "L": 3,
+    "mean": 0.0,
+    "project_ci": [
+      0.0,
+      0.0
+    ],
+    "producer_project_ci": [
+      0.0,
+      0.0
+    ]
+  }
+}

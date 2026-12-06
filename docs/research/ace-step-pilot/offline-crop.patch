@@ -1,0 +1,55 @@
+diff --git a/crates/loop-sketchpad/src/lib.rs b/crates/loop-sketchpad/src/lib.rs
+index 5bda621c..2e7008f4 100644
+--- a/crates/loop-sketchpad/src/lib.rs
++++ b/crates/loop-sketchpad/src/lib.rs
+@@ -171,7 +171,7 @@ fn render_once(
+
+ /// A failed decoder can emit a nearly constant high DC voltage on either
+ /// channel. A full-scale waveform then hides an almost inaudible take.
+-fn dominated_by_dc(pcm: &[i16]) -> bool {
++pub fn dominated_by_dc(pcm: &[i16]) -> bool {
+     let n = (pcm.len() / 2) as f64;
+     let mut sum = [0.0; 2];
+     let mut squares = [0.0; 2];
+@@ -195,7 +195,7 @@ pub fn slip(dir: &Path, frames: usize, start: usize) -> Result<(Vec<i16>, Vec<f3
+     crop(&pcm, frames, start)
+ }
+
+-fn best_start(pcm: &[i16], frames: usize, bpm: f64) -> Result<usize, String> {
++pub fn best_start(pcm: &[i16], frames: usize, bpm: f64) -> Result<usize, String> {
+     const HOP: usize = 240;
+     let available = pcm.len() / 2;
+     if frames < HOP || available < frames {
+@@ -236,7 +236,7 @@ fn best_start(pcm: &[i16], frames: usize, bpm: f64) -> Result<usize, String> {
+     Ok((0..=end).max_by(|&a, &b| score(a).total_cmp(&score(b))).unwrap_or(0) * HOP)
+ }
+
+-fn crop(pcm: &[i16], frames: usize, start: usize) -> Result<(Vec<i16>, Vec<f32>), String> {
++pub fn crop(pcm: &[i16], frames: usize, start: usize) -> Result<(Vec<i16>, Vec<f32>), String> {
+     if frames == 0 || frames > pcm.len() / 2 || start > pcm.len() / 2 - frames {
+         return Err("Loop start outside source.".into());
+     }
+diff --git a/crates/loop-sketchpad/examples/crop.rs b/crates/loop-sketchpad/examples/crop.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/loop-sketchpad/examples/crop.rs
+@@ -0,0 +1,19 @@
++use std::{env,fs};
++use wave_loop_sketchpad::{best_start,crop,dominated_by_dc};
++fn main() -> Result<(),Box<dyn std::error::Error>> {
++    let a:Vec<_>=env::args().skip(1).collect();
++    let mut wav=hound::WavReader::open(&a[0])?;
++    let spec=wav.spec();
++    assert_eq!((spec.channels,spec.sample_rate,spec.bits_per_sample),(2,48000,16));
++    let samples=wav.samples::<i16>().collect::<Result<Vec<_>,_>>()?;
++    let frames=a[2].parse()?;
++    let start=match a.get(4) { Some(value)=>value.parse()?, None=>best_start(&samples,frames,a[3].parse()?)? };
++    let (audio,_)=crop(&samples,frames,start)?;
++    if dominated_by_dc(&audio){return Err("DC-dominated render".into())}
++    let mut out=hound::WavWriter::create(&a[1],spec)?;
++    for s in audio {out.write_sample(s)?;}
++    out.finalize()?;
++    fs::write(format!("{}.json",&a[1]),serde_json::to_string(&serde_json::json!({"frames":frames,"start":start}))?)?;
++    Ok(())
++}
++
