@@ -282,7 +282,10 @@ pub(crate) fn check_channel_loops(p: &Project, pt: &Pattern) -> Result<(), OpErr
             return Err(OpError::Invalid(format!("pattern {}: a channel loop must be 1..={steps} steps", pt.id)));
         }
         let cell = pt.notes.iter().filter(|n| n.ch == *ch).count() as u64;
-        let reps = ((f64::from(steps) / f64::from(l)).ceil() as u64).saturating_sub(1);
+        // repeats over the whole pattern, as playback counts them (`engine/graph.rs`): a bar
+        // that ends between lane steps (7/8 in 1/8 triplets) still plays the part step
+        let span = pt.len * f64::from(pt.lane_rate(*ch));
+        let reps = ((span / f64::from(l) - 1e-9).ceil() as u64).saturating_sub(1);
         extra += reps * cell;
     }
     // the expansion adds every entry's repeats: the bound is on the sum, not per entry

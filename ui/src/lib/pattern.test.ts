@@ -465,6 +465,11 @@ describe('channel loops (FL 20.1 channel looping)', () => {
     for (let i = 0; i < 200; i++) many.push(hat(i % 4));
     expect(() => applyAll(mk(), [{ op: 'putPattern', pattern: { id: 1, name: 'P', color: '#fff', len: 2048, minLen: 2048, notes: many, channelLoops: { [String(BASS)]: 4 } } }]))
       .toThrow('may not repeat into more than 65536 notes');
+    // a 7/8 bar of 1/8 triplets is 10.5 lane steps: a one-step loop plays 11 times (engine/graph.rs)
+    const tight = (n: number): Note[] => Array.from({ length: n }, (_, i) => ({ ...hat(0), step: i * 1e-4 }));
+    const sevenEight = (n: number) => ({ op: 'putPattern' as const, pattern: { id: 1, name: 'P', color: '#fff', len: 3.5, minLen: 3.5, bar: 3.5, notes: tight(n), channelLoops: { [String(BASS)]: 1 }, channelRates: { [String(BASS)]: 3 } } });
+    expect(() => applyAll(mk(), [sevenEight(6000)])).toThrow('may not repeat into more than 65536 notes');
+    expect(() => applyAll(mk(), [sevenEight(5957)])).not.toThrow();
   });
 
   it('removeChannel removes its loop entries', () => {

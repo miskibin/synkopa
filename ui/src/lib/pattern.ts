@@ -345,7 +345,9 @@ export function checkChannelLoops(p: Project, pt: Pattern, strict: boolean): voi
     const steps = laneStepsOf(pt, ch);
     if (!(l >= 1 && l <= steps && Number.isInteger(l))) fail(`pattern ${pt.id}: a channel loop must be 1..=${steps} steps`);
     const cell = pt.notes.filter(n => n.ch === ch).length;
-    const reps = Math.max(0, Math.ceil(steps / l) - 1);
+    // repeats over the whole pattern, as playback counts them (engine/graph.rs): a bar that
+    // ends between lane steps (7/8 in 1/8 triplets) still plays the part step
+    const reps = Math.max(0, Math.ceil(pt.len * laneRateOf(pt, ch) / l - 1e-9) - 1);
     extra += reps * cell;
   }
   if (pt.notes.length + extra > MAX_LOOP_NOTES) fail(`pattern ${pt.id}: the channel loops may not repeat into more than ${MAX_LOOP_NOTES} notes`);
