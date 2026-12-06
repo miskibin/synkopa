@@ -137,6 +137,18 @@ describe('a locked drag (the pointer hidden and held where it pressed)', () => {
     expect(moves).toEqual([[10, -4], [2, 4]]);
   });
 
+  it('goes on from where the pointer shows up when the lock is lost mid-drag, without jumping', () => {
+    grant();
+    const moves: [number, number][] = [];
+    lockDrag(down(), el, (dx, dy) => moves.push([dx, dy]));
+    fire('pointermove', { clientX: 100, clientY: 100, movementX: 0, movementY: 3 }); // enters the lock
+    fire('pointermove', { clientX: 100, clientY: 100, movementX: 0, movementY: 5 });
+    lockEl = null; // the knob was re-rendered: the webview dropped the lock
+    fire('pointermove', { clientX: 400, clientY: 30, movementX: 0, movementY: 5 }); // the pointer reappears elsewhere
+    fire('pointermove', { clientX: 400, clientY: 36, movementX: 0, movementY: 6 });
+    expect(moves).toEqual([[0, 5], [0, 6]]);
+  });
+
   it('puts the pointer on the grip after the release, once the lock is gone', () => {
     grant();
     const warps: [number, number][] = [];
