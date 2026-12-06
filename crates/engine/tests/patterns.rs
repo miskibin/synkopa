@@ -1422,3 +1422,23 @@ fn muted_notes_stay_in_the_pattern_but_never_sound() {
     }
     assert!(peaks(&render(open, 4.0), 1e-5, (step_frames * 0.75) as usize).len() > 1);
 }
+
+#[test]
+fn a_channel_loop_sent_as_json_by_the_app_is_applied() {
+    // the app sends ops as JSON: a `{channel: n}` map has string keys. Inside the tagged `Op`
+    // enum serde used to refuse them ("invalid type: string, expected u64"), so turning on a
+    // loop in the Channel Rack failed with an error and did nothing
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let h = chan(&e.project(), "Hat");
+    let json = format!(
+        r##"[{{"op":"putPattern","pattern":{{"id":40,"name":"P","color":"#fff","len":4,"minLen":4,"notes":[{{"ch":{h},"step":0,"len":1,"trig":true}}],"channelLoops":{{"{h}":3}},"channelRates":{{"{h}":6}}}}}}]"##
+    );
+    let ops: Vec<Op> = serde_json::from_str(&json).expect("the app's putPattern parses");
+    e.apply(&ops, false, None).unwrap();
+    let pt = e.project().patterns.iter().find(|p| p.id == 40).unwrap().clone();
+    assert_eq!(pt.channel_loops.get(&h), Some(&3));
+    assert_eq!(pt.channel_rates.get(&h), Some(&6));
+    // and the same through a JSON value (Tauri's command arguments)
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let _: Vec<Op> = serde_json::from_value(v).expect("as a value too");
+}

@@ -1423,14 +1423,47 @@ pub struct Pattern {
     /// never stretches its playlist clips.
     /// The loop counts the channel's own steps: with a lane step size ([`Self::channel_rates`])
     /// other than a 16th, 3 steps of 1/8 triplets are 3 × 4⁄3 sixteenths ([`Pattern::loop_16ths`]).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty", rename = "channelLoops")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty", rename = "channelLoops", deserialize_with = "id_map")]
     pub channel_loops: BTreeMap<Id, u32>,
     /// Per-channel step size in the Channel Rack (a lane resolution, as in Studio One's pattern
     /// editor), as steps per beat: one of [`LANE_RATES`]; absent = 4 (1/16). Notes keep their
     /// absolute positions in 16ths: the rate only decides the channel's step grid and the unit
     /// of its loop, so a 1/16-triplet hat can run under a 1/16 kick in one pattern.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty", rename = "channelRates")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty", rename = "channelRates", deserialize_with = "id_map")]
     pub channel_rates: BTreeMap<Id, u32>,
+}
+
+/// A `{channel id: n}` map as JSON writes it: object keys are strings ("1004"). serde_json
+/// parses them into `Id` when it reads the map directly, but not once the map sits inside an
+/// internally tagged enum (`Op` is `#[serde(tag = "op")]`): serde buffers the value first and
+/// the keys stay strings. Every `putPattern` the app sends with a channel loop failed on that.
+/// This accepts a key as a number or as a string holding one, on both paths.
+fn id_map<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<Id, u32>, D::Error> {
+    #[derive(PartialEq, Eq, PartialOrd, Ord)]
+    struct Key(Id);
+    impl<'de> Deserialize<'de> for Key {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            struct V;
+            impl serde::de::Visitor<'_> for V {
+                type Value = Key;
+                fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                    f.write_str("a channel id (a number, or a string holding one)")
+                }
+                fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Key, E> {
+                    Ok(Key(v))
+                }
+                fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Key, E> {
+                    Id::try_from(v).map(Key).map_err(|_| E::custom("a channel id is not negative"))
+                }
+                fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Key, E> {
+                    v.trim().parse().map(Key).map_err(|_| E::custom(format!("`{v}` is not a channel id")))
+                }
+            }
+            d.deserialize_any(V)
+        }
+    }
+    let m = BTreeMap::<Key, u32>::deserialize(d)?;
+    Ok(m.into_iter().map(|(k, v)| (k.0, v)).collect())
 }
 
 /// The lane step sizes a channel may use, in steps per beat: 1/8, 1/8 triplet, 1/16, 1/16
