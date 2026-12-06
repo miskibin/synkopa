@@ -237,10 +237,10 @@ impl Engine {
     /// The chords an audio clip plays, on the project's beats (see [`crate::chords::decode`]):
     /// transposed with the clip's own pitch shift, spelled for the clip's key.
     pub fn chord_analysis(&self, clip_id: Id, detail: crate::chords::Detail) -> Result<crate::chords::ChordAnalysis, EngineError> {
-        let (clip, bpm) = {
+        let (clip, bpm, sig) = {
             let c = self.core.lock();
             let clip = c.project.clips.iter().find(|x| x.id == clip_id).cloned().ok_or(EngineError::Msg("no such clip".into()))?;
-            (clip, c.project.bpm)
+            (clip, c.project.bpm, c.project.sig_map())
         };
         if clip.kind != ClipKind::Audio {
             return Err(EngineError::Msg("only audio clips have chords".into()));
@@ -256,7 +256,9 @@ impl Engine {
             let c = self.core.lock();
             c.project.sources.iter().find(|s| s.id == clip.source).map(|s| s.dur).unwrap_or(0.0)
         };
-        Ok(chords_of_clip(&clip, bpm, dur, &frames, detail, flats, model))
+        let mut an = chords_of_clip(&clip, bpm, dur, &frames, detail, flats, model);
+        an.loops = crate::chord_loops::find_loops(&an.segments, &whole_bars(&sig, an.start, an.end), clip.offset > 1e-6, flats);
+        Ok(an)
     }
 
     fn source_music(&self, id: Id, norm: bool, rev: bool) -> Option<Arc<crate::music::SourceMusic>> {
@@ -666,7 +668,25 @@ pub fn chords_of_clip(
     let span = (clip.start, clip.start + clip.len);
     let transpose = clip_transpose(clip);
     let segments = crate::chords::decode(frames, clip.warped_source_span(bpm, dur), beat_of, span, detail, transpose, flats);
-    crate::chords::ChordAnalysis { clip_id: clip.id, start: span.0, end: span.1, detail, transpose, flats, segments, model }
+    crate::chords::ChordAnalysis { clip_id: clip.id, start: span.0, end: span.1, detail, transpose, flats, segments, loops: vec![], model }
+}
+
+/// The whole bars of the song inside beats `from..to`, as `(start, len)`.
+pub fn whole_bars(sig: &crate::model::SigMap, from: f64, to: f64) -> Vec<(f64, f64)> {
+    let mut out = vec![];
+    let mut bar = sig.bar_at(from - 1e-6);
+    if sig.beat_at_bar(bar) < from - 1e-6 {
+        bar += 1.0;
+    }
+    loop {
+        let (a, b) = (sig.beat_at_bar(bar), sig.beat_at_bar(bar + 1.0));
+        if b > to + 1e-6 || out.len() > 100_000 {
+            break;
+        }
+        out.push((a, b - a));
+        bar += 1.0;
+    }
+    out
 }
 
 #[cfg(test)]

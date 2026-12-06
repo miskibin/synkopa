@@ -56,10 +56,11 @@ READ
   schema                                   every op `apply` accepts, with an example
   analyze [--clip ID] [--exclude-fx ID]    detect tempo (BPM) and musical key
   chords --clip ID [--simple]              the chords of an audio clip on the project's beats (ChordMini;
-                                           --simple: major and minor only)
-  chords --clip ID --to-pattern [--from B --to B] [--channel ID] [--simple]
+                                           --simple: major and minor only) and the loops it repeats
+  chords --clip ID --to-pattern [--from B --to B | --loop N] [--channel ID] [--simple]
                                            those chords as block chords in a new pattern on the Playlist
-                                           (default: the whole clip, on a new piano channel; one undo step)
+                                           (default: the whole clip, on a new piano channel; --loop N: loop N
+                                           of the analysis as a pattern of its length; one undo step)
   chords [--install]                       chord model install state (--install: downloads ~17 MB, MIT,
                                            SHA-256 checked)
   audio-to-midi --clip ID [--preview] [--quantize STEPS] [--shortest S] [--velocity 0..1]
@@ -1116,7 +1117,7 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                         cx,
                         a,
                         "chords_to_pattern",
-                        json!({ "clipId": clip as u64, "detail": detail, "from": a.num("from").map_err(u)?, "to": a.num("to").map_err(u)?, "channel": channel }),
+                        json!({ "clipId": clip as u64, "detail": detail, "from": a.num("from").map_err(u)?, "to": a.num("to").map_err(u)?, "loop": a.num("loop").map_err(u)?.map(|v| v as u64), "channel": channel }),
                     )
                 } else {
                     send(cx, a, "chords_analyze", json!({ "clipId": clip as u64, "detail": detail }))

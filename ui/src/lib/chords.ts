@@ -102,3 +102,45 @@ export function sketchHarmony(p: Project, start: number, bars: number): string {
   }
   return names.join(' → ');
 }
+
+/** A chord sequence with its repeats folded: Am F C G Am F C G Dm → [{Am F C G ×2}, {Dm ×1}]. Each step takes the
+ *  run (up to 8 chords long) that covers the most chords by repeating at least twice; else one chord. */
+export function foldRepeats(names: readonly string[]): { names: string[]; times: number }[] {
+  const out: { names: string[]; times: number }[] = [];
+  let i = 0;
+  while (i < names.length) {
+    let best = { p: 1, times: 1 };
+    for (let p = 1; p <= 8 && i + 2 * p <= names.length; p++) {
+      let t = 1;
+      while (i + (t + 1) * p <= names.length && names.slice(i + t * p, i + (t + 1) * p).every((n, k) => n === names[i + k])) t++;
+      if (t > 1 && t * p > best.times * best.p) best = { p, times: t };
+    }
+    const part = names.slice(i, i + best.p);
+    const last = out[out.length - 1];
+    // single chords run together into one group
+    if (best.times === 1 && last && last.times === 1) last.names.push(...part);
+    else out.push({ names: part, times: best.times });
+    i += best.p * best.times;
+  }
+  return out;
+}
+
+const NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+const MAJOR_STEPS = [0, 2, 4, 5, 7, 9, 11], MINOR_STEPS = [0, 2, 3, 5, 7, 8, 10];
+const NUMERAL_SUFFIX: Record<ChordQuality, string> = { maj: '', min: '', '7': '7', maj7: 'maj7', m7: '7', sus2: 'sus2', sus4: 'sus4', dim: '°' };
+
+/** The chord's Roman numeral in a key: its scale degree (♭/♯ when it is outside the scale, a flat preferred in
+ *  major keys and a sharp in minor ones), upper case for major chords and lower case for minor and diminished ones.
+ *  Am in C major → "vi", Bb in C major → "♭VII", Abmaj7 in C minor → "VImaj7". */
+export function romanNumeral(root: number, q: ChordQuality, keyRoot: number, minor: boolean): string {
+  const steps = minor ? MINOR_STEPS : MAJOR_STEPS;
+  const iv = (((root - keyRoot) % 12) + 12) % 12;
+  let deg = steps.indexOf(iv), acc = '';
+  if (deg < 0) {
+    const flat = steps.indexOf((iv + 1) % 12), sharp = steps.indexOf((iv + 11) % 12);
+    if (minor ? sharp < 0 : flat >= 0) { deg = flat; acc = '♭'; } else { deg = sharp; acc = '♯'; }
+  }
+  const lower = q === 'min' || q === 'm7' || q === 'dim';
+  const n = NUMERALS[deg];
+  return acc + (lower ? n.toLowerCase() : n) + NUMERAL_SUFFIX[q];
+}
