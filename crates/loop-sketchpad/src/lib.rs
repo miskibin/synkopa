@@ -65,10 +65,35 @@ impl Runtime {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x08000000);
         }
-        let Ok(out) = cmd.args(["--device", "__synkopa_probe__", "--request", "probe", "--models"]).arg(&self.models).output() else {
+        let Ok(mut log) = tempfile::tempfile() else { return vec![] };
+        let Ok(stderr) = log.try_clone() else { return vec![] };
+        let Ok(mut child) = cmd
+            .args(["--device", "__synkopa_probe__", "--request", "probe", "--models"])
+            .arg(&self.models)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(stderr)
+            .spawn()
+        else {
             return vec![];
         };
-        String::from_utf8_lossy(&out.stderr)
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(25)),
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return vec![];
+                }
+            }
+        }
+        let mut bytes = Vec::new();
+        if log.rewind().is_err() || log.take(128 * 1024).read_to_end(&mut bytes).is_err() {
+            return vec![];
+        }
+        String::from_utf8_lossy(&bytes)
             .lines()
             .find_map(|s| s.strip_prefix("--device __synkopa_probe__ not found. Available:"))
             .map(|s| s.split_whitespace().map(str::to_owned).collect())
