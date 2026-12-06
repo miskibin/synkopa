@@ -88,25 +88,29 @@
           <p>Matching your project's tempo to a sample keeps it on the grid, and knowing its key tells you which notes fit over it.</p>
           <ol>
             <li>Right-click the audio clip's name and choose <strong>Detect tempo, key and chords…</strong>.<span class="result">The dialog lists tempo candidates, key candidates and a strip of chords.</span></li>
-            <li>Play the clip and count along. Pick the BPM that matches the pulse you feel. Detectors often suggest half or double the real tempo, so the dialog shows those too.</li>
+            <li>Play the clip and count along. Pick the BPM that matches the pulse you feel. Detectors often suggest half or double the real tempo, so the dialog shows those too. A result within a tenth of a whole number, such as 99.97, is shown as that whole number (100) when the difference would move the beat grid by less than a sixteenth note over the clip.</li>
             <li>Click <strong>Set tempo</strong>.<span class="result">The project takes that tempo, and the clip's length is adjusted so it still plays the same audio.</span></li>
             <li>Check the key candidates against a held bass note or chord in the recording.</li>
           </ol>
           <p>To estimate the tempo and key of everything in the project instead, right-click the BPM display in the toolbar and choose <strong>Detect tempo and key from the project…</strong>.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/audio-analysis-tempo.webp"><img src="images/audio-analysis-tempo.webp" width="1080" height="834" alt="Tempo, key and chords dialog showing tempo candidates, key estimates, and a chord timeline." loading="lazy"></a>
-              <span class="shot-pin" style="--x: 12%; --y: 17%" aria-hidden="true">1</span>
-              <span class="shot-pin" style="--x: 84%; --y: 17%" aria-hidden="true">2</span>
-              <span class="shot-pin" style="--x: 11%; --y: 36%" aria-hidden="true">3</span>
-              <span class="shot-pin" style="--x: 51%; --y: 75%" aria-hidden="true">4</span>
+              <a class="shot" href="images/audio-analysis-tempo.webp"><img src="images/audio-analysis-tempo.webp" width="1170" height="990" alt="Tempo, key and chords dialog: tempo and key candidates side by side, the song's two chord loops as cards with Roman numerals, and the clip's chord timeline with the song form above it." loading="lazy"></a>
+              <span class="shot-pin" style="--x: 12%; --y: 15%" aria-hidden="true">1</span>
+              <span class="shot-pin" style="--x: 16%; --y: 24%" aria-hidden="true">2</span>
+              <span class="shot-pin" style="--x: 55%; --y: 15%" aria-hidden="true">3</span>
+              <span class="shot-pin" style="--x: 6%; --y: 48%" aria-hidden="true">4</span>
+              <span class="shot-pin" style="--x: 30%; --y: 81%" aria-hidden="true">5</span>
+              <span class="shot-pin" style="--x: 86%; --y: 93%" aria-hidden="true">6</span>
             </div>
             <figcaption>
               <ol>
                 <li>Tempo candidates: pick the one that matches the pulse.</li>
                 <li><strong>Set tempo</strong> applies it to the project.</li>
-                <li>Key candidates, which can also be sent to Pitch Correct.</li>
-                <li>Detected chords: click one, or drag across several, to send them to the Piano roll.</li>
+                <li>Key candidates, spelled as the key is written (Eb major, not D# major). They can also be sent to Pitch Correct.</li>
+                <li>The chord loops the song repeats, with their Roman numerals in the key and how many times they play.</li>
+                <li>The whole clip: the song's form (where loop A, B… play) above every detected chord.</li>
+                <li><strong>Send loop to piano roll</strong> writes the picked loop or part as a pattern.</li>
               </ol>
             </figcaption>
           </figure>
@@ -124,11 +128,20 @@
           <ol>
             <li>In the same dialog, click <strong>Download model</strong> if asked. Chord detection uses the ChordMini model, downloaded once.</li>
             <li>Choose <strong>Simple</strong> for plain major and minor chords, or <strong>Detailed</strong> to include sevenths, suspended and diminished chords.</li>
-            <li>Click a chord, or drag across the strip to pick a range. <strong>Whole clip</strong> picks everything again.</li>
+            <li>Pick what to send. Most songs repeat a progression, so the dialog lists the <strong>loops</strong> it found as cards: <strong>A</strong> is the one that plays longest (usually the verse), <strong>B</strong> the next (often the chorus). Each card shows the loop's chords in time, with each chord's Roman numeral in the key picked above (for example i – VI – III – VII in C minor), how many times the loop repeats and its length in bars. On the <strong>Whole clip</strong> timeline below the cards, the strip above the chords shows the song's form: where each loop plays, by its letter. Click a letter there, or a card, to pick that loop. Pick another key candidate and the numerals follow it. The longest loop is picked when the dialog opens.<span class="result">Each chord of a loop is the one most repetitions play, so a bar the detector misheard once does not end up in your pattern. A chord shown faded and underlined was played by fewer than 60% of the repetitions; hover it to see the share.</span></li>
+            <li>To send anything else, such as a bridge or a single turnaround, click <strong>Part of the clip</strong> and pick bars on the chord strip below the cards:
+              <ul>
+                <li>Drag across the strip to pick whole bars. Hold <strong>Alt</strong> to pick beats instead.</li>
+                <li>Drag either edge of the pick to move it.</li>
+                <li><strong>Shift</strong>+click a chord to extend the pick to it.</li>
+                <li>Click one chord to pick just that chord. Double-click the strip to pick the whole clip.</li>
+              </ul>
+              The card shows the picked bars and their chords, with repeats folded, for example <em>(Cm7 Abmaj7 Eb Bb7) ×2</em>. If the Playlist has a time selection over the clip when you open the dialog, that selection is picked.</li>
             <li>Choose the instrument that should play the chords: an existing channel or <strong>New piano channel</strong>.</li>
-            <li>Click <strong>Send to piano roll</strong>.<span class="result">A new pattern with the chords is placed on the Playlist under the clip.</span></li>
+            <li>Click <strong>Send loop to piano roll</strong> (or <strong>Send to piano roll</strong> for a part).<span class="result">The loop is written once, into a pattern as long as the loop. Its Playlist clip, placed under the audio, repeats it for the stretch of the song where the loop plays. A part is written as it is, into a pattern that starts on its first bar.</span></li>
             <li>Play both together and fix any wrong chord or octave in the Piano roll.</li>
           </ol>
+          <p>Loops are found on the project's bars. They need at least two clean repetitions, and periods of 1, 2, 3, 4, 6 or 8 bars. A loop starts where it first plays in the clip. If you trimmed the start of the clip, the loop starts on the project's bar grid instead. Set the project's tempo from the clip first, so that its bars line up with the song. If no loop is found, for example in a through-composed piece, pick a part instead.</p>
         </section>
 
         <section>

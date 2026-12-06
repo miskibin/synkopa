@@ -22,6 +22,8 @@ pub const NOTE_NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "
 /// Lowest/highest tempo the detector considers.
 pub const MIN_BPM: f64 = 50.0;
 pub const MAX_BPM: f64 = 240.0;
+/// A fit this close to a whole BPM is that BPM when its grid barely drifts (see [`estimate_tempo`]).
+const WHOLE_BPM_WITHIN: f64 = 0.1;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -319,10 +321,14 @@ pub fn estimate_tempo(env: &[f32], fps: f64, planner: &mut RealFftPlanner<f32>) 
         b += 0.01;
     }
     let (mut bpm, top, mut phase) = best;
-    // produced music is nearly always on a whole BPM: prefer it when it explains the beats as well
+    // produced music is nearly always on a whole BPM: prefer it when it explains the beats as
+    // well, or when it is within a tenth of a BPM and its grid drifts from the fit by under a
+    // sixteenth over the whole file (99.97 for a song made at 100: a fit pulled by an intro,
+    // fades or swing, not a different tempo)
     let whole = bpm.round();
     let (wph, wc) = best_phase(&env, 60.0 * fps / whole);
-    if wc >= top * 0.985 {
+    let drift_beats = env.len() as f64 / fps * (bpm - whole).abs() / 60.0;
+    if wc >= top * 0.985 || ((bpm - whole).abs() <= WHOLE_BPM_WITHIN && drift_beats <= 0.25) {
         bpm = whole;
         phase = wph;
     } else {
@@ -561,6 +567,18 @@ mod tests {
     fn resolves_fractional_tempo() {
         let t = tempo_of(&drums(123.4, 40.0));
         assert!((t.bpm - 123.4).abs() < 0.06, "got {}", t.bpm);
+    }
+
+    #[test]
+    fn a_hair_off_a_whole_bpm_is_that_bpm_unless_the_grid_would_drift() {
+        // three minutes at 99.97 drift under a tenth of a beat from 100: it is 100
+        let t = tempo_of(&drums(99.97, 180.0));
+        assert_eq!(t.bpm, 100.0);
+        // further off, or long enough to drift a sixteenth, the fit stands
+        let t = tempo_of(&drums(99.8, 180.0));
+        assert!((t.bpm - 99.8).abs() < 0.05, "got {}", t.bpm);
+        let t = tempo_of(&drums(99.92, 240.0));
+        assert!((t.bpm - 99.92).abs() < 0.03, "got {}", t.bpm);
     }
 
     #[test]

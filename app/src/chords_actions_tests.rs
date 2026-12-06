@@ -107,6 +107,13 @@ fn detects_a_progression_and_writes_it_to_a_pattern() {
         assert!(s["confidence"].as_f64().unwrap() > 0.3, "{s}");
     }
     assert_eq!(an["flats"], false); // C major
+                                    // the progression twice is one four-bar loop from the clip's start
+    let l = &an["loops"][0];
+    assert_eq!(l["bars"], 4);
+    assert_eq!(l["start"], 4.0);
+    assert_eq!(l["repeats"], 2);
+    let ln: Vec<&str> = l["chords"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(ln, ["C", "Am", "F", "G"]);
 
     // bars 2..4 of the clip (Am F G) to a new pattern on a new piano channel
     let rev0 = doc.revision();
@@ -136,6 +143,18 @@ fn detects_a_progression_and_writes_it_to_a_pattern() {
     let p = doc.call("context", &json!({ "full": true }), None).unwrap();
     let names: Vec<&str> = p["project"]["patterns"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap()).collect();
     assert!(names.contains(&"Chords – keys") && names.contains(&"Chords – keys 2"), "{names:?}");
+
+    // the loop: written once, its clip repeating it under both passes
+    let r3 = doc.call("chords_to_pattern", &json!({ "clipId": clip, "loop": 0 }), None).unwrap();
+    assert_eq!(r3["chords"], 4);
+    assert_eq!(r3["start"], 4.0);
+    let p = doc.call("context", &json!({ "full": true }), None).unwrap();
+    let proj = &p["project"];
+    let pat = proj["patterns"].as_array().unwrap().iter().find(|x| x["id"] == r3["patternId"]).unwrap();
+    assert_eq!(pat["len"], 16.0);
+    let pc = proj["clips"].as_array().unwrap().iter().find(|c| c["id"] == r3["clipId"]).unwrap();
+    assert_eq!(pc["len"], 32.0);
+    assert!(doc.call("chords_to_pattern", &json!({ "clipId": clip, "loop": 3 }), None).unwrap_err().contains("no loop 3"));
 }
 
 #[test]

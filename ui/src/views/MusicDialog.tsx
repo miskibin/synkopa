@@ -2,6 +2,7 @@ import { For, Show } from 'solid-js';
 import { createSignal, effect } from '../lib/reactive';
 import { be } from '../api/backend';
 import type { KeyCandidate, MusicAnalysis } from '../api/types';
+import { keyUsesFlats } from '../lib/chords';
 import { t } from '../lib/i18n';
 import { NOTE_NAMES } from '../lib/pitch';
 import * as A from '../state/actions';
@@ -10,8 +11,15 @@ import { U } from '../state/ui';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { ChordsPanel } from './ChordsPanel';
 import { modal } from '../ui/modal';
+import { radioKeys } from '../ui/radioKeys';
 
-const keyLabel = (root: number, minor: boolean) => `${NOTE_NAMES[root % 12]} ${t(minor ? 'd.music.minor' : 'd.music.major')}`;
+/** "100" for a whole BPM (what the detector settles on for produced music), else "123.40". */
+const fmtBpm = (b: number) => (Number.isInteger(b) ? String(b) : b.toFixed(2));
+/** A note spelled for a key: Eb in Eb major, D# in E major. */
+const noteName = (pc: number, flats: boolean) => (flats ? FLAT_NAMES : NOTE_NAMES)[((pc % 12) + 12) % 12];
+const FLAT_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+/** "Eb major", "F# minor": the tonic spelled as the key writes it. */
+const keyLabel = (root: number, minor: boolean) => `${noteName(root, keyUsesFlats(root, minor))} ${t(minor ? 'd.music.minor' : 'd.music.major')}`;
 
 export function MusicDialog() {
   const [loading, setLoading] = createSignal(false);
@@ -69,7 +77,7 @@ export function MusicDialog() {
       <DialogBoundary name={t('d.ui.pn.music')} close={A.closeMusicAnalysis}>
       <div class="overlay" onPointerDown={A.closeMusicAnalysis}>
         <div class="dialog" aria-label={t(U.musicWin?.clipId != null ? 'd.music.titleClip' : 'd.music.title', { name: srcName() })} ref={el => modal(el, { close: A.closeMusicAnalysis })}
-          style={{ width: U.musicWin?.clipId != null ? 'min(720px, 94vw)' : 'min(520px, 92vw)' }} onPointerDown={e => e.stopPropagation()} data-music-dialog>
+          style={{ width: U.musicWin?.clipId != null ? 'min(780px, 94vw)' : 'min(520px, 92vw)' }} onPointerDown={e => e.stopPropagation()} data-music-dialog>
           <div class="hd">
             <span>{t(U.musicWin?.clipId != null ? 'd.music.titleClip' : 'd.music.title', { name: srcName() })}</span>
             <button aria-label={t('d.upd.btn.close')} onClick={A.closeMusicAnalysis}>×</button>
@@ -85,53 +93,55 @@ export function MusicDialog() {
           </Show>
           <Show when={!loading() && !err() && res()}>
             {r => (
-              <div style={{ display: 'flex', 'flex-direction': 'column', gap: '14px' }}>
+              <div class="mres-body">
+                <div class={['mres-row', { pair: U.musicWin?.clipId != null }]}>
                 {/* ---- TEMPO ---- */}
-                <div style={{ padding: '10px 12px', background: 'var(--bg1)', border: '1px solid var(--line)', 'border-radius': '6px', display: 'flex', 'flex-direction': 'column', gap: '8px' }}>
-                  <div class="row" style={{ 'justify-content': 'space-between' }}>
+                <section class="mres" aria-label={t('d.music.tempoAria')} data-music-tempo>
+                  <div class="mres-hd">
                     <span class="tag9">{t('d.music.tempo')}</span>
                     <Show when={r().tempo}>
-                      {tp => <span class="mono" style={{ 'font-size': '10px', color: 'var(--fg4)' }}>{t('d.music.confidence', { n: Math.round(tp().confidence * 100) })}</span>}
+                      {tp => <span class="mres-conf">{t('d.music.confidence', { n: Math.round(tp().confidence * 100) })}</span>}
                     </Show>
                   </div>
                   <Show when={r().tempo} fallback={<span class="note">{t('d.music.notempo')}</span>}>
                     {tp => (
                       <>
-                        <div class="row" style={{ gap: '6px', 'flex-wrap': 'wrap' }}>
-                          <For each={tp().candidates}>
-                            {(c, i) => {
-                              const tag = () => (i() === 0 ? t('d.music.main') : c.bpm < tp().bpm ? '½×' : '2×');
+                        <div class="mres-cands" role="radiogroup" onKeyDown={radioKeys} aria-label={t('d.music.tempo')}>
+                          <For each={[...tp().candidates].sort((a, b) => a.bpm - b.bpm)}>
+                            {c => {
+                              const tag = () => (c.bpm === tp().bpm ? t('d.music.main') : c.bpm < tp().bpm ? t('d.music.half') : t('d.music.double'));
                               const on = () => selBpm() === c.bpm;
                               return (
-                                <button class={['smallbtn', { primary: on() }]} style={{ height: '28px', padding: '0 10px', display: 'flex', 'align-items': 'center', gap: '6px' }}
+                                <button class={['mres-cand', { on: on(), main: c.bpm === tp().bpm }]} role="radio" aria-checked={on() ? 'true' : 'false'}
                                   onClick={() => setSelBpm(c.bpm)}>
-                                  <span class="mono" style={{ 'font-weight': 600, 'font-size': '13px' }}>{c.bpm.toFixed(2)}</span>
-                                  <span style={{ 'font-size': '10px', opacity: 0.75 }}>{tag()}</span>
+                                  <span class="mres-big mono">{fmtBpm(c.bpm)}</span>
+                                  <span class="mres-tag">{tag()}</span>
                                 </button>
                               );
                             }}
                           </For>
-                          <div style={{ flex: 1 }} />
-                          <button class="smallbtn primary" style={{ height: '28px', padding: '0 12px' }} disabled={selBpm() == null}
-                            onClick={() => { if (selBpm() != null) A.applyDetectedTempo(selBpm()!, U.musicWin?.clipId); }}>
-                            {t('d.music.settempo', { bpm: (selBpm() ?? tp().bpm).toFixed(2) })}
-                          </button>
                         </div>
-                        <Show when={U.musicWin?.clipId != null}>
-                          <span class="note">{t('d.music.fitnote')}</span>
-                        </Show>
+                        <div class="mres-act">
+                          <button class="smallbtn primary" disabled={selBpm() == null} title={U.musicWin?.clipId != null ? t('d.music.fitnote') : undefined}
+                            onClick={() => { if (selBpm() != null) A.applyDetectedTempo(selBpm()!, U.musicWin?.clipId); }}>
+                            {t('d.music.settempo', { bpm: fmtBpm(selBpm() ?? tp().bpm) })}
+                          </button>
+                          <Show when={U.musicWin?.clipId != null}>
+                            <span class="mres-note">{t('d.music.fitnoteShort')}</span>
+                          </Show>
+                        </div>
                       </>
                     )}
                   </Show>
-                </div>
+                </section>
 
                 {/* ---- KEY ---- */}
-                <div style={{ padding: '10px 12px', background: 'var(--bg1)', border: '1px solid var(--line)', 'border-radius': '6px', display: 'flex', 'flex-direction': 'column', gap: '10px' }}>
-                  <div class="row" style={{ 'justify-content': 'space-between' }}>
+                <section class="mres" aria-label={t('d.music.keyAria')} data-music-key>
+                  <div class="mres-hd">
                     <span class="tag9">{t('d.music.key')}</span>
                     <Show when={r().key}>
                       {k => (
-                        <span class="mono" style={{ 'font-size': '10px', color: 'var(--fg4)' }}>
+                        <span class="mres-conf">
                           {t('d.music.confidence', { n: Math.round(k().confidence * 100) })}
                           <Show when={Math.abs(k().tuningCents) >= 3}>
                             {t('d.music.tuning', { sign: k().tuningCents > 0 ? '+' : '−', n: Math.abs(Math.round(k().tuningCents)) })}
@@ -143,47 +153,48 @@ export function MusicDialog() {
                   <Show when={r().key} fallback={<span class="note">{t('d.music.nokey')}</span>}>
                     {k => (
                       <>
-                        <div class="row" style={{ gap: '6px', 'flex-wrap': 'wrap' }}>
+                        <div class="mres-cands" role="radiogroup" onKeyDown={radioKeys} aria-label={t('d.music.key')}>
                           <For each={k().candidates}>
                             {(c, i) => {
                               const on = () => selKey()?.root === c.root && selKey()?.minor === c.minor;
                               return (
-                                <button class={['smallbtn', { primary: on() }]} style={{ height: '28px', padding: '0 10px', display: 'flex', 'align-items': 'center', gap: '6px' }}
+                                <button class={['mres-cand', 'key', { on: on(), main: i() === 0 }]} role="radio" aria-checked={on() ? 'true' : 'false'}
                                   onClick={() => setSelKey(c)}>
-                                  <span style={{ 'font-weight': 600, 'font-size': '13px' }}>{keyLabel(c.root, c.minor)}</span>
-                                  <span class="mono" style={{ 'font-size': '10px', opacity: 0.75 }}>{i() === 0 ? '1.' : i() + 1 + '.'}</span>
+                                  <span class="mres-big">{keyLabel(c.root, c.minor)}</span>
+                                  <span class="mres-tag">{i() === 0 ? t('d.music.main') : t('d.music.alt', { n: i() + 1 })}</span>
                                 </button>
                               );
                             }}
                           </For>
                         </div>
 
-                        {/* 12-note chroma bar chart */}
-                        <div style={{ display: 'grid', 'grid-template-columns': 'repeat(12, 1fr)', gap: '4px', 'align-items': 'end', height: '48px', padding: '6px 4px 0' }}>
+                        {/* how strongly each note sounds: the key's tonic lit */}
+                        <div class="mres-chroma" aria-hidden="true">
                           <For each={NOTE_NAMES}>
-                            {(nm, pc) => {
-                              const v = () => Math.max(0.05, k().chroma[pc()] ?? 0);
+                            {(_, pc) => {
+                              const v = () => Math.max(0.06, k().chroma[pc()] ?? 0);
                               const isRoot = () => selKey()?.root === pc();
+                              const flats = () => { const sk = selKey(); return sk ? keyUsesFlats(sk.root, sk.minor) : false; };
                               return (
-                                <div style={{ display: 'flex', 'flex-direction': 'column', 'align-items': 'center', gap: '3px', height: '100%', 'justify-content': ' flex-end' }}>
-                                  <div style={{ width: '100%', height: Math.round(v() * 28) + 'px', 'border-radius': '2px', background: isRoot() ? 'var(--blue)' : 'var(--line3)' }} />
-                                  <span class="mono" style={{ 'font-size': '10px', color: isRoot() ? 'var(--fg-hi)' : 'var(--fg4)', 'font-weight': isRoot() ? 700 : 500 }}>{nm}</span>
+                                <div class={['mres-pc', { on: isRoot() }]}>
+                                  <i style={{ height: Math.round(v() * 100) + '%' }} />
+                                  <span>{noteName(pc(), flats())}</span>
                                 </div>
                               );
                             }}
                           </For>
                         </div>
 
-                        <Show when={tuneCount() > 0} fallback={<span class="note">{t('d.music.addpc')}</span>}>
-                          <div class="row" style={{ gap: '8px', 'justify-content': 'flex-end', 'flex-wrap': 'wrap' }}>
+                        <Show when={tuneCount() > 0} fallback={<span class="mres-note">{t('d.music.addpc')}</span>}>
+                          <div class="mres-act">
                             <Show when={U.musicWin?.fxId != null}>
-                              <button class="smallbtn primary" style={{ height: '28px', padding: '0 12px' }} disabled={!selKey()}
+                              <button class="smallbtn primary" disabled={!selKey()}
                                 onClick={() => { const sk = selKey(); if (sk) A.applyKeyToTune(sk.root, sk.minor, U.musicWin!.fxId); }}>
                                 {t('d.music.setthis', { key: selKey() ? keyLabel(selKey()!.root, selKey()!.minor) : '' })}
                               </button>
                             </Show>
                             <Show when={U.musicWin?.fxId == null || tuneCount() > 1}>
-                              <button class={['smallbtn', { primary: U.musicWin?.fxId == null }]} style={{ height: '28px', padding: '0 12px' }} disabled={!selKey()}
+                              <button class={['smallbtn', { primary: U.musicWin?.fxId == null }]} disabled={!selKey()}
                                 onClick={() => { const sk = selKey(); if (sk) A.applyKeyToTune(sk.root, sk.minor, 'all'); }}>
                                 {t('d.music.setall', { n: tuneCount() })}
                               </button>
@@ -193,11 +204,12 @@ export function MusicDialog() {
                       </>
                     )}
                   </Show>
+                </section>
                 </div>
 
                 {/* ---- CHORDS (an audio clip) ---- */}
                 <Show when={U.musicWin?.clipId != null}>
-                  <ChordsPanel clipId={U.musicWin!.clipId!} />
+                  <ChordsPanel clipId={U.musicWin!.clipId!} keyRoot={selKey()?.root ?? null} minor={!!selKey()?.minor} />
                 </Show>
               </div>
             )}
