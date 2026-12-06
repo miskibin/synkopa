@@ -376,6 +376,8 @@ pub enum FxKind {
     Half,
     /// Time and volume maps over a two-bar buffer (`dsp::warp`).
     Warp,
+    /// Tempo-synced ducking curves, Warp's volume map behind a Kickstart-style panel (`dsp::pump`).
+    Pump,
     /// Modulated delay voices: Chorus, Ensemble, Vibrato (`dsp::modulation`).
     Chorus,
     /// Swept all-pass stages with feedback (`dsp::modulation`).

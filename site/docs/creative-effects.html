@@ -238,33 +238,45 @@
           <h3>Quick start: a stutter</h3>
           <ol>
             <li>Add <strong>Warp</strong> to a drum loop and play from a downbeat.</li>
-            <li>In <strong>Time</strong>, click slot 5, <strong>Stutter — beat 1 ×4</strong>.<span class="result">The first beat repeats four times while the song carries on.</span></li>
-            <li>Lower <strong>Time mix</strong> to blend the original rhythm back in.</li>
-            <li>Switch to <strong>Volume</strong> to pick or draw a gain pattern, with its own <strong>Volume mix</strong>.</li>
+            <li>In the strip of slot shapes at the top, click the fifth one, <strong>Stutter — beat 1 ×4</strong>.<span class="result">The first beat repeats four times while the song carries on.</span></li>
+            <li>To draw your own: pick <strong>Draw</strong>, open its shape menu and choose <strong>Repeat</strong>, then drag across beats 3 and 4.<span class="result">Every 1/16 cell you crossed replays the first one: a roll into the next bar.</span></li>
+            <li>Switch to <strong>Volume</strong>, keep <strong>Draw</strong> with <strong>Gate</strong> and drag across the bar to chop it in rhythm. The Time map stays visible behind it.</li>
+            <li>Lower <strong>Mix</strong> to blend the original back in.</li>
           </ol>
           <h3>Controls</h3>
           <dl class="terms">
             <dt>Slots</dt>
-            <dd>Sixteen maps for each of Time and Volume. Click one to play and edit it; right-click it for its <strong>Library</strong> of ready-made maps.</dd>
-            <dt>Edit a map</dt>
-            <dd>Click to add a point and drag it; double-click a point to delete it; right-click for shape and speed.</dd>
-            <dt>Trigger sync</dt>
-            <dd>Waits for the next grid step before switching slots, so changes land in time.</dd>
-            <dt>Position</dt>
-            <dd><strong>Song</strong> follows the bar; <strong>Trigger</strong> starts the map when you switch slots.</dd>
-            <dt>One-shot</dt>
-            <dd>Returns to slot 1 after one bar.</dd>
+            <dd>Sixteen maps for each of Time and Volume, drawn as their shapes in the strip (a flat line is a slot that changes nothing). Tinted: playing; white frame: the one you edit; dashed: waiting for <strong>Switch at</strong>. Hover one for its name, click to play and edit it, right-click for the <strong>Library</strong> of ready-made maps, copy and paste, clear, restore, and automating slot changes over the song.</dd>
+            <dt>Time, Volume</dt>
+            <dd>Which map you edit. The other one's playing map shows faintly behind it.</dd>
+            <dt>Point</dt>
+            <dd>Click the map to add a point and drag it (Shift: value only, Ctrl: time only, Alt: no snap); double-click a point to delete it; right-click for its curve shape and, in Time, a musical speed (×0.5, −7 st, stop, reverse).</dd>
+            <dt>Draw</dt>
+            <dd>Drag across the grid: every cell you cross gets the shape. Time: <strong>Steps</strong> (each cell jumps back as far as you draw it), <strong>Repeat</strong> (every cell replays the first), <strong>Reverse</strong>, <strong>Half speed</strong>. Volume: <strong>Steps</strong> (paint levels), <strong>Gate</strong>, <strong>Fade in</strong>, <strong>Fade out</strong>. One drag is one undo step.</dd>
+            <dt>Erase</dt>
+            <dd>Drag to set cells back to no change.</dd>
+            <dt>Grid</dt>
+            <dd>The cell Draw and Erase fill and points snap to: 1/4 to 1/32, or triplets (1/8T, 1/16T). A map holds up to 256 points; a very fine grid over a busy map says so instead of drawing.</dd>
+            <dt>Length</dt>
+            <dd>How long one pass of the maps lasts: <strong>1/4</strong> (a beat), <strong>1/2</strong>, <strong>1 bar</strong>, <strong>2 bars</strong> or <strong>4 bars</strong>. The map always fills the editor and stretches with the Length: a 1/8 stutter at 1 bar becomes a 1/4 stutter at 2 bars, and every map keeps the speeds it was drawn with (half-time stays half-time). The beat numbers, the grid and the depth labels follow the Length. At 2 or 4 bars and a slow tempo, the deepest part of a Time map can reach further back than Warp remembers (16 seconds); that part is shaded and silent.</dd>
+            <dt>Switch at</dt>
+            <dd>When a clicked or automated slot takes over: <strong>Now</strong>, or at the next 1/16 … bar, so changes land in time.</dd>
+            <dt>Hold</dt>
+            <dd>Loops the previous bar, or records the next one and loops it, while the Volume map keeps playing.</dd>
+            <dt>Mix</dt>
+            <dd>How much of the warped sound you hear, for both maps together. Under <strong>Advanced</strong>: Time mix and Volume mix apart, <strong>Position</strong> (<strong>Song</strong> follows the bar, <strong>Trigger</strong> starts the map when the slot switches), <strong>One-shot</strong> (back to slot 1 after one pass of the Length), the volume smoothing and the click clean-up.</dd>
           </dl>
+          <p>The strip, the drawing tools and the Mix sit around the map; <strong>Length</strong>, <strong>Switch at</strong> and <strong>Hold</strong> are the dropdowns under it. Behind the map, the input's level over the bar fills in as the song plays, so you can see where the hits are before you draw over them.</p>
           <figure class="plugin-shot annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/plugin-warp.webp"><img src="images/plugin-warp.webp" width="820" height="565" alt="Warp with the Time map and its slot strip." loading="lazy"></a>
-              <span class="shot-pin" data-pin-side="below" style="--x: 40.7%; --y: 8.7%" aria-hidden="true">1</span>
-              <span class="shot-pin" style="--x: 54%; --y: 83%" aria-hidden="true">2</span>
+              <a class="shot" href="images/plugin-warp.webp"><img src="images/plugin-warp.webp" width="820" height="579" alt="Warp: the toolbar, the strip of slot shapes, the Time map with a drawn roll, and the Length, Switch at, Hold and Mix controls." loading="lazy"></a>
+              <span class="shot-pin" data-pin-side="below" style="--x: 28.3%; --y: 15.5%" aria-hidden="true">1</span>
+              <span class="shot-pin" data-pin-side="below" style="--x: 33.5%; --y: 8.5%" aria-hidden="true">2</span>
             </div>
             <figcaption>
               <ol>
-                <li><strong>Time slot 5</strong> repeats the first beat four times.</li>
-                <li>Lower <strong>Time mix</strong> to blend in some of the original rhythm.</li>
+                <li>The slot strip: each slot drawn as its shape; the fifth repeats the first beat four times.</li>
+                <li><strong>Draw</strong> with <strong>Repeat</strong> stamps a roll into every grid cell you drag across.</li>
               </ol>
             </figcaption>
           </figure>

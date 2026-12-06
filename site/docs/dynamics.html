@@ -80,6 +80,7 @@
         <a href="#compressor">Compressor</a>
         <a href="#fet-compressor">FET Compressor</a>
         <a href="#gate">Gate</a>
+        <a href="#pump">Pump</a>
         <a href="#de-esser">De-esser</a>
         <a href="#vocal-rider">Vocal Rider</a>
         <a href="#multiband">Multiband</a>
@@ -288,6 +289,35 @@
               </ol>
             </figcaption>
           </figure>
+        </section>
+
+        <section>
+          <h2 id="pump" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#pump"></use></svg>Pump</h2>
+          <p><strong>Use it when</strong> a bass, pad or chord part should dip on every beat and swell back, the "sidechain pump" of dance music, without routing the kick anywhere (similar to Kickstart). Pump turns the sound down along a curve that repeats in time with the song. It follows the tempo, not the kick itself: for a kick that plays an irregular pattern, use the <a href="mix.html#sidechain">Compressor with a sidechain</a> or the <a href="#gate">Gate</a> in <strong>Duck</strong> mode.</p>
+          <h3>Quick start</h3>
+          <ol>
+            <li>Add <strong>Pump</strong> to the bass insert and play.<span class="result">The bass dips on every beat and comes back before the next one.</span></li>
+            <li>Click through the curves under the display until the groove feels right.</li>
+            <li>Turn <strong>Mix</strong> down for a duck you feel more than hear (5–25%), up for an obvious pump (75–100%).</li>
+            <li>If the duck is shorter or longer than your kick, drag the display left or right.<span class="result">The shaded slope follows the pointer; the curve buttons show the new length too.</span></li>
+          </ol>
+          <h3>Controls</h3>
+          <dl class="terms">
+            <dt>Curves</dt>
+            <dd>Sixteen shapes in two rows. The first four columns are for sidechaining, from a short punch to a wide pump. Then two each: <strong>Sub bass</strong> (slower fade-up, down again just before the next kick), <strong>Kick trim</strong> (keep the hit, cut its tail: put Pump on the kick), <strong>Reverse</strong> (duck after the beat and swell into the next one) and <strong>Rhythm</strong> (a pulse and a bounce for sustained sounds). Hover a button for its name.</dd>
+            <dt>Length</dt>
+            <dd>How often it ducks: every <strong>1/8</strong>, <strong>1/4</strong> (every beat, the four-on-the-floor default), <strong>1/2</strong> or <strong>1/1</strong> (once a bar).</dd>
+            <dt>Mix</dt>
+            <dd>How deep it ducks. At 0% the sound is untouched, at 100% the curve's lowest point is silence.</dd>
+            <dt>Slope</dt>
+            <dd>Drag the display: moves where the curve is back up, earlier or later, keeping its shape. Double-click the display to go back to the curve as drawn; right-click it to automate Slope.</dd>
+          </dl>
+          <figure class="plugin-shot">
+            <div class="shot-frame">
+              <a class="shot" href="images/plugin-pump.webp"><img src="images/plugin-pump.webp" width="600" height="290" alt="Pump: one cycle of the Classic curve with the shaded slope, the sixteen curve buttons, Length 1/4 and Mix 80%." loading="lazy"></a>
+            </div>
+          </figure>
+          <p>The display shows one cycle of the gain: the dot rides it while the song plays, the number above it is how far the sound is turned down right now, and the bars show what came in (grey) and what goes out (orange) over the cycle. Pump adds no latency.</p>
         </section>
 
         <section>

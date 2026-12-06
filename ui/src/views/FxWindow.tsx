@@ -14,7 +14,7 @@ import { autoDisplay, autoTweak, autoWheel, captureArmed, controlMenu, isAutomat
 import { setsLatency } from '../lib/automation';
 import type { AutoTarget } from '../api/types';
 import { locateMatches } from '../state/locate';
-import { commit, Gesture } from '../state/edit';
+import { commit, Gesture, wheelEdit } from '../state/edit';
 import { findFx, insName, plain, S } from '../state/store';
 import { onFxFrame, tele } from '../state/telemetry';
 import { openMenu, say, U, type PlugWin } from '../state/ui';
@@ -45,6 +45,10 @@ import { ChorusViz, PhaserViz } from './fx/modulation';
 import { GateViz } from './fx/gate';
 import { FilterViz } from './fx/filter';
 import { warpDown, warpHover, WarpViz } from './fx/warp';
+import { WarpToolbar } from './fx/WarpToolbar';
+import { pumpCurve, pumpGeom, pumpSlope, PumpViz } from './fx/pump';
+import { PumpCurves } from './fx/PumpCurves';
+import { kneeAt, slopeFor } from '../lib/pump';
 import { onVoicePad, padParams, padToVoice, VoiceViz } from './fx/voice';
 import { StereoViz } from './fx/stereo';
 import { AnalyzerViz } from './fx/analyzer';
@@ -71,6 +75,7 @@ function makeViz(f: Fx): Viz | null {
     case 'rider': return new RiderViz();
     case 'half': return new HalfViz();
     case 'warp': return new WarpViz();
+    case 'pump': return new PumpViz();
     case 'chorus': return new ChorusViz();
     case 'phaser': return new PhaserViz();
     case 'gate': return new GateViz();
@@ -84,7 +89,7 @@ function makeViz(f: Fx): Viz | null {
     default: return null;
   }
 }
-const VIZ_H: Partial<Record<Fx['type'], number>> = { eq: 300, reverb: 300, tune: 280, fet: 250, sat: 240, deess: 230, denoise: 240, voice: 250, rider: 220, half: 250, delay: 230, warp: 360, chorus: 170, phaser: 220, gate: 210, filter: 220, stereo: 250, analyzer: 360, multiband: 270, patina: 170, bloom: 210, master: 340 };
+const VIZ_H: Partial<Record<Fx['type'], number>> = { eq: 300, reverb: 300, tune: 280, fet: 250, sat: 240, deess: 230, denoise: 240, voice: 250, rider: 220, half: 250, delay: 230, warp: 400, pump: 150, chorus: 170, phaser: 220, gate: 210, filter: 220, stereo: 250, analyzer: 360, multiband: 270, patina: 170, bloom: 210, master: 340 };
 
 const HINTS: Partial<Record<Fx['type'], TranslationKey>> = {
   eq: 'c.fx.hint.eq',
@@ -96,6 +101,7 @@ const HINTS: Partial<Record<Fx['type'], TranslationKey>> = {
   half: 'c.fx.hint.half',
   delay: 'c.fx.hint.delay',
   warp: 'c.fx.hint.warp',
+  pump: 'c.fx.hint.pump',
   voice: 'c.fx.hint.voice',
   chorus: 'c.fx.hint.chorus',
   phaser: 'c.fx.hint.phaser',
@@ -120,6 +126,8 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
         const fx = () => got().f, m = () => got().m;
         const isVst = () => fx().type === 'plugin';
         const info = () => presetInfo(S.catalog, fx(), S.project.bpm);
+        // Warp: one editor state shared by its toolbar and its canvas
+        const warpViz = untrack(() => fx().type === 'warp') ? new WarpViz() : undefined;
         return (
           <div class="win fxwin" style={{ left: props.pw.x + 'px', top: props.pw.y + 'px', width: props.pw.w + 'px', 'z-index': props.z }} data-fxwin={props.pw.fxId}
             ref={captureOn('pointerdown', () => A.plugFront(props.pw.fxId))}>
@@ -155,7 +163,8 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
             {/* the body behind an error boundary: a failure shows in the window, whose title bar still moves and closes it */}
             <PanelBoundary name={t('d.ui.pn.fx')}>
               <Show when={!isVst()} fallback={<PluginBody id={fx().id} plugin={fx().plugin} />}>
-                <Show when={fx().type === 'eq'} fallback={<VizCanvas fxId={props.pw.fxId} pw={props.pw} height={VIZ_H[fx().type] ?? 190} />}>
+                <Show when={warpViz}>{v => <WarpToolbar viz={v()} />}</Show>
+                <Show when={fx().type === 'eq'} fallback={<VizCanvas fxId={props.pw.fxId} pw={props.pw} height={VIZ_H[fx().type] ?? 190} viz={warpViz} />}>
                   {/* EQ: band bank beside the graph, like FL Parametric EQ 2 */}
                   <div class="eqmain">
                     <div class="eqgraph"><VizCanvas fxId={props.pw.fxId} pw={props.pw} height={VIZ_H.eq!} /></div>
@@ -173,7 +182,7 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
 }
 
 /** Dry/wet of the effect (fx.mix), automatable. */
-const OWN_MIX = new Set<string>(['reverb', 'delay', 'sat', 'fet', 'half', 'warp', 'chorus', 'phaser', 'stereo', 'analyzer', 'multiband', 'master']);
+const OWN_MIX = new Set<string>(['reverb', 'delay', 'sat', 'fet', 'half', 'warp', 'pump', 'chorus', 'phaser', 'stereo', 'analyzer', 'multiband', 'master']);
 function MixControl(props: { fx: Fx }) {
   const target = () => ({ kind: 'mix' as const, fxId: props.fx.id });
   const val = () => autoDisplay(target()) ?? props.fx.mix ?? 1;
@@ -290,7 +299,7 @@ const L = (s: string) => (s.startsWith('c.') ? t(s as TranslationKey) : s);
 // Choices render as segmented buttons; `stack` puts items in a column; `x` is a custom widget.
 /** `when`: the control is shown only while it applies (e.g. the delay's Offset vs Pan per model). */
 type Item = { id: string; size?: KnobSize; ends?: [string, string] | ((fx: Fx) => [string, string] | undefined); labels?: string[]; danger?: number; small?: boolean; hideLabel?: boolean; when?: (fx: Fx) => boolean }
-  | { stack: Item[] } | { x: 'fetMeter' | 'key' };
+  | { stack: Item[] } | { x: 'fetMeter' | 'key' | 'pumpCurves' | 'warpMix' };
 /** Titles, labels and ends: keys starting with `c.` (see `L`). `adv`: shown only after the window's "Advanced" toggle (keeps the first view simple). */
 type Section = { title: string; items: Item[]; adv?: boolean };
 const [advOpen, setAdvOpen] = createSignal<Record<number, boolean>>({});
@@ -385,12 +394,16 @@ const LAYOUT: Partial<Record<FxKind, Section[]>> = {
     { title: 'c.fx.sec.shift', items: [{ id: 'transpose', size: 'sm' }, { id: 'formant', size: 'sm' }] },
   ],
   eq: [{ title: 'c.fx.sec.output', items: [{ id: 'out', size: 'sm' }] }],
+  // the first view is its bar (BAR); how slots start and end, the separate mixes, the volume
+  // smoothing and the click clean-up are under "Advanced"
   warp: [
-    { title: 'c.fx.sec.trigger', items: [{ stack: [{ id: 'trig', small: true }, { id: 'pos', small: true }] }, { stack: [{ id: 'oneshot', small: true }, { id: 'hold', small: true, danger: 1 }] }] },
-    { title: 'c.fx.sec.mix', items: [{ id: 'tmix' }, { id: 'vmix' }] },
-    { title: 'c.fx.sec.volEnv', items: [{ id: 'att', size: 'sm' }, { id: 'rel', size: 'sm' }, { id: 'tns', size: 'sm' }] },
+    { title: 'c.fx.sec.trigger', adv: true, items: [{ stack: [{ id: 'pos', small: true }, { id: 'oneshot', small: true }] }] },
+    { title: 'c.fx.warp.mixes', adv: true, items: [{ id: 'tmix', size: 'sm' }, { id: 'vmix', size: 'sm' }] },
+    { title: 'c.fx.sec.volEnv', adv: true, items: [{ id: 'att', size: 'sm' }, { id: 'rel', size: 'sm' }, { id: 'tns', size: 'sm' }] },
     { title: 'c.fx.sec.cleanup', adv: true, items: [{ stack: [{ id: 'click', small: true }, { id: 'attack', small: true }] }, { stack: [{ id: 'dc', small: true }] }] },
   ],
+  // Kickstart-style, all in its bar (BAR); Slope is dragged in the display
+  pump: [],
   chorus: [
     { title: 'c.fx.sec.mode', items: [{ stack: [{ id: 'mode', small: true }] }] },
     { title: 'c.fx.sec.motion', items: [
@@ -495,6 +508,63 @@ const LAYOUT: Partial<Record<FxKind, Section[]>> = {
   ],
 };
 
+/** One row instead of titled cards (less is more): choices as dropdowns, the main knob, the
+ *  Advanced toggle. The effect's LAYOUT then only holds what "Advanced" opens. */
+type BarItem = { dd: string; label?: string; labels?: string[]; danger?: number } | { knob: string; size?: KnobSize } | { x: 'pumpCurves' | 'warpMix' } | { gap: true };
+const BAR: Partial<Record<FxKind, BarItem[]>> = {
+  warp: [{ dd: 'len' }, { dd: 'trig', label: 'c.fx.warp.switchAt', labels: ['c.fx.warp.swNow', '1/16', '1/8', '1/4', '1/2', 'c.fx.warp.swBar'] }, { dd: 'hold', danger: 1 }, { gap: true }, { x: 'warpMix' }],
+  pump: [{ x: 'pumpCurves' }, { dd: 'len' }, { gap: true }, { knob: 'mix', size: 'lg' }],
+};
+const barIds = (k: FxKind) => (BAR[k] ?? []).flatMap(i => ('dd' in i ? [i.dd] : 'knob' in i ? [i.knob] : []));
+
+/** A choice parameter as a dropdown: "Label  Value ▾" (one undo step per pick; right-click = automate). */
+function ParamDropdown(props: { fx: Fx; id: string; label?: string; labels?: string[]; danger?: number }) {
+  const p = () => defOf(props.fx, props.id);
+  const target = () => ({ kind: 'fx' as const, fxId: props.fx.id, param: props.id });
+  const val = () => Math.round(autoDisplay(target()) ?? props.fx.params[props.id] ?? p()?.def ?? 0);
+  const names = () => props.labels?.map(L) ?? p()?.options?.map(tName) ?? [];
+  const label = () => (props.label ? L(props.label) : tName(p()!.label));
+  const pick = (i: number) => {
+    if (i === val()) return;
+    const op = setParam(props.fx.id, props.id, i); if (!op) return;
+    commit([op], label());
+    say(A.fxName(props.fx) + ' · ' + label() + ': ' + names()[i]);
+  };
+  const open = (e: MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    openMenu(r.left, r.bottom + 4, names().map((n, i) => ({ t: 'item' as const, label: n, checked: i === val(), act: () => pick(i) })), 40 + names().length * 26);
+  };
+  return (
+    <Show when={p()}>
+      <button class={['smallbtn fxdd', { warn: props.danger != null && val() >= props.danger, auto: isAutomated(target()) }]} data-fx-dd={props.id}
+        title={label()} onClick={open}
+        onContextMenu={e => { e.preventDefault(); fxParamMenu(e.clientX, e.clientY, props.fx, p()!, target(), () => pick(p()!.def), FXMETA[props.fx.type].color); }}>
+        <span class="lab">{label()}</span><span class="v">{names()[val()] ?? ''}</span>
+        <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style={{ flex: 'none' }}><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+    </Show>
+  );
+}
+
+function FxBar(props: { fx: Fx }) {
+  const hasAdv = () => (LAYOUT[props.fx.type] ?? []).some(s => s.adv);
+  const adv = () => !!advOpen()[props.fx.id];
+  return (
+    <div class="fxbar" style={{ '--fxc': FXMETA[props.fx.type].color }}>
+      <For each={BAR[props.fx.type] ?? []}>
+        {it => 'gap' in it ? <div style={{ flex: 1 }} />
+          : 'dd' in it ? <ParamDropdown fx={props.fx} id={it.dd} label={it.label} labels={it.labels} danger={it.danger} />
+          : 'knob' in it ? <Ctl fx={props.fx} id={it.knob} size={it.size} />
+          : it.x === 'pumpCurves' ? <PumpCurves fx={props.fx} /> : <WarpMix fx={props.fx} />}
+      </For>
+      <Show when={hasAdv()}>
+        <button class={['smallbtn advbtn', { on: adv() }]} title={t('c.fx.advTip')}
+          onClick={() => setAdvOpen(m => ({ ...m, [props.fx.id]: !adv() }))}>{adv() ? t('c.fx.less') : t('c.fx.advanced')}</button>
+      </Show>
+    </div>
+  );
+}
+
 /** Effects laid out as a strip of module columns (under a picture per module), RC-20 style. */
 const COLUMNS = new Set<string>(['patina']);
 /** The Multiband's thresholds: dragged in its display, not knobs. */
@@ -508,12 +578,33 @@ function LayoutItem(props: { fx: Fx; it: Item }) {
   const it = props.it;
   if ('stack' in it) return <div class="stack">{it.stack.map(x => <LayoutItem fx={props.fx} it={x} />)}</div>;
   if ('x' in it && it.x === 'key') return <KeyPicker fx={props.fx} />;
+  if ('x' in it && it.x === 'pumpCurves') return <PumpCurves fx={props.fx} />;
+  if ('x' in it && it.x === 'warpMix') return <WarpMix fx={props.fx} />;
   if ('x' in it) {
     const mode = () => fetModes.get(props.fx.id);
     return <Segmented label={t('c.fx.meter')} small options={['GR', 'OUT']} value={() => (mode() === 'gr' ? 0 : 1)} pick={i => fetModes.set(props.fx.id, i ? 'out' : 'gr')} title={t('c.fx.meterTip')} />;
   }
   const ends = () => { const e = typeof it.ends === 'function' ? it.ends(props.fx) : it.ends; return e ? [L(e[0]), L(e[1])] as [string, string] : undefined; };
   return <Ctl fx={props.fx} id={it.id} size={it.size} ends={ends()} labels={it.labels?.map(L)} danger={it.danger} small={it.small} hideLabel={it.hideLabel} />;
+}
+
+/** Warp's Mix: Time mix and Volume mix moved together (one undo step); when they differ (set
+ *  apart under Advanced) it shows both and a drag brings them back together. Each one alone is
+ *  automated from its own knob under Advanced. */
+function WarpMix(props: { fx: Fx }) {
+  const tm = () => props.fx.params.tmix ?? 100, vm = () => props.fx.params.vmix ?? 100;
+  const ops = (v: number): Op[] | null => { const f = findFx(props.fx.id)?.f; return f ? [A.fxOp({ ...plain(f), params: { ...plain(f.params), tmix: v, vmix: v } })] : null; };
+  const lab = () => t('c.fx.sec.mix');
+  let g: Gesture | null = null;
+  const set = (tt: number) => { const o = ops(Math.round(tt * 100)); if (o) g?.update(o); say(A.fxName(props.fx) + ' · ' + lab() + ' ' + Math.round(tt * 100) + '%'); };
+  const reset = () => { const o = ops(100); if (o) commit(o, lab()); };
+  return (
+    <Knob key={'warpmix' + props.fx.id} size="lg" label={lab()} title={t('c.fx.warp.mixTip')} color={FXMETA.warp.color}
+      t={() => clamp(tm() / 100, 0, 1)} text={() => (Math.round(tm()) === Math.round(vm()) ? Math.round(tm()) + '%' : Math.round(tm()) + ' / ' + Math.round(vm()) + '%')}
+      onStart={() => { g = new Gesture(lab()); }} onChange={set} onEnd={() => { g?.end(); g = null; }} onReset={reset}
+      onWheel={tt => { const o = ops(Math.round(tt * 100)); if (o) wheelEdit('warpmix' + props.fx.id, lab(), o); }}
+      onMenu={(x, y) => controlMenu(x, y, lab(), reset, t('c.fx.warp.mixWhy'))} />
+  );
 }
 
 /** What a keyed source does to each effect that takes one (the hint under the picker, the tooltip). */
@@ -542,7 +633,7 @@ function KeyPicker(props: { fx: Fx }) {
 }
 
 /** Sections of an effect's controls; params the layout doesn't place go to an "Other" section. */
-function Sections(props: { fx: Fx }) {
+function Sections(props: { fx: Fx; advOnly?: boolean }) {
   const secs = () => {
     const lay = LAYOUT[props.fx.type];
     const defs = paramDefs(S.catalog, props.fx.type);
@@ -550,9 +641,10 @@ function Sections(props: { fx: Fx }) {
     const placed = new Set<string>();
     const walk = (xs: Item[]) => xs.forEach(x => ('stack' in x ? walk(x.stack) : 'id' in x ? placed.add(x.id) : null));
     lay.forEach(s => walk(s.items));
+    barIds(props.fx.type).forEach(id => placed.add(id));
     const known = new Set(defs.map(p => p.id));
     // the tuner's key/scale/voice have their own row; Warp's slots are picked on its slot strip
-    const rest = defs.filter(p => !placed.has(p.id) && !(props.fx.type === 'tune' && ['key', 'scale', 'voice'].includes(p.id)) && !(props.fx.type === 'warp' && ['tslot', 'vslot'].includes(p.id))
+    const rest = defs.filter(p => !placed.has(p.id) && !(props.fx.type === 'tune' && ['key', 'scale', 'voice'].includes(p.id)) && !(props.fx.type === 'warp' && ['tslot', 'vslot'].includes(p.id)) && !(props.fx.type === 'pump' && ['curve', 'slope'].includes(p.id))
       && !(props.fx.type === 'multiband' && MB_THRESHOLDS.includes(p.id)));
     // drop layout items the engine does not define (older catalog), then sections left empty
     const keep = (xs: Item[]): Item[] => xs.flatMap((x): Item[] => {
@@ -564,7 +656,7 @@ function Sections(props: { fx: Fx }) {
   };
   const hasAdv = () => secs().some(s => s.adv);
   const adv = () => !!advOpen()[props.fx.id];
-  const shown = () => secs().filter(s => !s.adv || adv());
+  const shown = () => secs().filter(s => (props.advOnly ? !!s.adv && adv() : !s.adv || adv()));
   return (
     <div class={['fxsecs', { 'fxsecs-cols': COLUMNS.has(props.fx.type) }]} style={{ '--fxc': FXMETA[props.fx.type].color }}>
       <For each={shown()}>
@@ -578,7 +670,7 @@ function Sections(props: { fx: Fx }) {
         )}
       </For>
       <div style={{ flex: 1 }} />
-      <Show when={hasAdv()}>
+      <Show when={hasAdv() && !props.advOnly}>
         <button class={['smallbtn advbtn', { on: adv() }]} title={t('c.fx.advTip')}
           onClick={() => setAdvOpen(m => ({ ...m, [props.fx.id]: !adv() }))}>{adv() ? t('c.fx.less') : t('c.fx.advanced')}</button>
       </Show>
@@ -598,7 +690,11 @@ function Body(props: { fx: Fx }): JSX.Element {
       <Show when={kind() === 'tune'}><TuneHeader fx={props.fx} /></Show>
       <Show when={kind() === 'master'}><MasterHeader fx={props.fx} /></Show>
       <Show when={kind() === 'bloom'}><BloomPanel fx={props.fx} /></Show>
-      <Show when={kind() !== 'eq' && kind() !== 'bloom'}><Sections fx={props.fx} /></Show>
+      <Show when={BAR[kind()]}>
+        <FxBar fx={props.fx} />
+        <Show when={advOpen()[props.fx.id]}><Sections fx={props.fx} advOnly /></Show>
+      </Show>
+      <Show when={kind() !== 'eq' && kind() !== 'bloom' && !BAR[kind()]}><Sections fx={props.fx} /></Show>
     </>
   );
 }
@@ -624,10 +720,10 @@ function TuneHeader(props: { fx: Fx }) {
 }
 
 /** The window's canvas: one Viz drawn from the shared frame loop, only when something changed. */
-function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number }) {
+function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) {
   let cv!: HTMLCanvasElement;
   const ff = () => findFx(props.fxId);
-  const viz = makeViz(ff()!.f);
+  const viz = props.viz ?? makeViz(ff()!.f);
   const height = createMemo(() => props.height);
   const pw = createMemo(() => props.pw);
   let version = 0, drawnVersion = -1, lastW = 0, fontEpoch = -1, themeEpoch = -1;
@@ -675,6 +771,7 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number }) {
     else if (got.f.type === 'master') msDown(e, got.f);
     else if (got.f.type === 'warp') warpDown(e, cv, props.fxId, viz as WarpViz, () => version++);
     else if (got.f.type === 'bloom') bloomDown(e, got.f);
+    else if (got.f.type === 'pump') pumpDown(e, got.f);
     else if (got.f.type === 'fet' && e.button === 0) {
       const m = fetModes.get(props.fxId) === 'out' ? 'gr' : 'out';
       fetModes.set(props.fxId, m); version++; say(m === 'gr' ? t('c.fx.meterGr') : t('c.fx.meterOut'));
@@ -697,6 +794,10 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number }) {
       const v = viz as BloomViz, { x, y, W, H } = rel(e), on = bloomHit(got.f, x, y, W, H);
       if (on !== v.hover) { v.hover = on; version++; }
       cv.style.cursor = on === 'gspray' ? 'ew-resize' : on === 'gpitch' ? 'ns-resize' : 'default';
+    } else if (got.f.type === 'pump') {
+      const v = viz as PumpViz, { y, H } = rel(e), G = pumpGeom(1, H), on = y >= G.y0 - 6;
+      if (on !== v.hover) { v.hover = on; version++; }
+      cv.style.cursor = on ? 'ew-resize' : 'default';
     } else if (got.f.type === 'warp') {
       if (warpHover(e, cv, props.fxId, viz as WarpViz)) version++;
     } else if (got.f.type === 'half') {
@@ -731,6 +832,7 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number }) {
     if (got.f.type === 'analyzer') { (viz as AnalyzerViz).hover = null; version++; }
     if (got.f.type === 'multiband') { (viz as MultibandViz).hover = null; version++; }
     if (got.f.type === 'master') { const v = viz as MasterViz; v.hover = null; v.mouse = null; version++; }
+    if (got.f.type === 'pump') { (viz as PumpViz).hover = false; version++; }
     if (got.f.type === 'warp') { const w = viz as WarpViz; w.hover = null; w.hoverX = null; version++; }
   };
   /** Pad: click / drag sets Pitch and Formant together (one undo step), double click resets both. */
@@ -755,6 +857,26 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number }) {
     };
     at(e.clientX, e.clientY);
     track(ev => at(ev.clientX, ev.clientY), () => g.end(), 'grabbing');
+  };
+  /** Pump: drag the display left/right = move the curve's slope so the duck fits the kick (the knee
+   *  follows the pointer); double-click / Alt+click = back to the curve as drawn; right-click = automate. */
+  const pumpDown = (e: PointerEvent, f: Fx) => {
+    const c = pumpCurve(f); if (!c) return;
+    const target = { kind: 'fx' as const, fxId: props.fxId, param: 'slope' };
+    const put = (s: number) => setParam(props.fxId, 'slope', Math.round(s * 1000) / 10);
+    const tell = () => { const v = findFx(props.fxId)?.f.params.slope ?? 0; say(A.fxName(f) + ' · ' + t('c.fx.pump.slope') + ' ' + (v > 0 ? '+' : '') + Math.round(v) + '%'); };
+    if (e.button === 2) { e.preventDefault(); paramMenu(e.clientX, e.clientY, target, () => { const op = put(0); if (op) commit([op], t('c.fx.pump.slope')); }, FXMETA.pump.color); return; }
+    if (e.button !== 0) return;
+    e.preventDefault();
+    if (e.altKey || dblCheck('pump' + props.fxId)) { const op = put(0); if (op) commit([op], t('c.fx.pump.slope')); tell(); return; }
+    const { x, W } = rel(e), G = pumpGeom(W, 1);
+    // grab the knee where it is, wherever the press landed
+    const off = kneeAt(c.knee, pumpSlope(f)) - (x - G.x0) / G.w;
+    const r = cv.getBoundingClientRect(), g = new Gesture(t('c.fx.pump.slope'));
+    track(ev => {
+      const op = put(slopeFor(c, (ev.clientX - r.left - G.x0) / G.w + off)); if (op) g.update([op]);
+      tell();
+    }, () => g.end(), 'ew-resize');
   };
   /** Half-Speed band strip: drag an edge (double-click = that edge back to off). */
   const halfDown = (e: PointerEvent, f: Fx) => {

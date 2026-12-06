@@ -9,6 +9,7 @@ import { SYNTH_CATALOG } from './synthCatalog';
 import { HYBRID_CATALOG } from './hybridCatalog';
 import warpFactoryJson from '../../../crates/engine/src/warp_factory.json?raw';
 import warpLibraryJson from '../../../crates/engine/src/warp_library.json?raw';
+import pumpCurvesJson from '../../../crates/engine/src/pump_curves.json?raw';
 
 /** catalog.rs `warp`: the factory slots, from the same file the engine embeds. */
 function warpFactory(): WarpMaps {
@@ -74,7 +75,11 @@ const PARAMS: Record<AnyBuiltinKind, ParamDef[]> = {
   warp: [choice('tslot', 'Time slot', 0, SLOTS), choice('vslot', 'Volume slot', 0, SLOTS), choice('trig', 'Trigger sync', 0, ['Off', '1/16', '1/8', '1/4', '1/2', '1 takt']),
     choice('pos', 'Position', 0, ['Song', 'Trigger']), choice('oneshot', 'One-shot', 0, ['Off', 'On']), choice('hold', 'Hold', 0, ['Off', 'Poprzedni takt', 'Następny takt']),
     p('tmix', 'Time mix', 0, 100, 100, '%'), p('vmix', 'Volume mix', 0, 100, 100, '%'), p('att', 'Attack', 0, 500, 0, 'ms'), p('rel', 'Release', 0, 1000, 0, 'ms'),
-    p('tns', 'Tension', -100, 100, 0, '%'), choice('click', 'Click reduction', 1, ['Off', 'On']), choice('attack', 'Attack protect', 1, ['Off', 'On']), choice('dc', 'DC removal', 1, ['Off', 'On'])],
+    p('tns', 'Tension', -100, 100, 0, '%'), choice('click', 'Click reduction', 1, ['Off', 'On']), choice('attack', 'Attack protect', 1, ['Off', 'On']), choice('dc', 'DC removal', 1, ['Off', 'On']),
+    choice('len', 'Length', 2, ['1/4', '1/2', '1 takt', '2 takty', '4 takty'])],
+  // catalog.rs PUMP (dsp::pump::idx order)
+  pump: [choice('curve', 'Curve', 0, ['Punch', 'Dip', 'Classic', 'Smooth', 'Linear', 'Late', 'Tight', 'Wide', 'Sub', 'Sub hold', 'Trim', 'Trim fade', 'Suck', 'Swell', 'Pulse', 'Bounce']),
+    choice('len', 'Length', 1, ['1/8', '1/4', '1/2', '1/1']), p('mix', 'Mix', 0, 100, 80, '%'), p('slope', 'Slope', -100, 100, 0, '%')],
   // catalog.rs CHORUS / PHASER (dsp::modulation::chorus_idx / phaser_idx order)
   chorus: [choice('mode', 'Mode', 0, ['Chorus', 'Ensemble', 'Vibrato']), choice('sync', 'Rate', 0, ['Hz', 'Tempo']), p('rate', 'Rate', 0.05, 10, 0.6, 'Hz', true),
     choice('div', 'Rate', 4, ['1/16', '1/8', '1/4', '1/2', '1 takt', '2 takty', '4 takty', '8 taktów']), p('depth', 'Depth', 0, 100, 40, '%'), p('delay', 'Delay', 2, 40, 12, 'ms', true),
@@ -153,7 +158,7 @@ const PARAMS: Record<AnyBuiltinKind, ParamDef[]> = {
     choice('solo', 'Band solo', 0, ['Off', 'On']), p('mix', 'Mix', 0, 100, 100, '%')],
 };
 const NAMES: Record<AnyBuiltinKind, string> = { eq: 'Parametric EQ', comp: 'Compressor', sat: 'Saturator', delay: 'Delay', reverb: 'Reverb', limit: 'Limiter',
-  fet: 'FET Compressor', deess: 'De-esser', tune: 'Pitch Correct', denoise: 'Denoiser', voice: 'Voice', rider: 'Vocal Rider', half: 'Half-Speed', warp: 'Warp', chorus: 'Chorus', phaser: 'Phaser', gate: 'Gate', filter: 'Filter',
+  fet: 'FET Compressor', deess: 'De-esser', tune: 'Pitch Correct', denoise: 'Denoiser', voice: 'Voice', rider: 'Vocal Rider', half: 'Half-Speed', warp: 'Warp', pump: 'Pump', chorus: 'Chorus', phaser: 'Phaser', gate: 'Gate', filter: 'Filter',
   stereo: 'Stereo', analyzer: 'Analyzer', multiband: 'Multiband', patina: 'Patina', bloom: 'Bloom', master: 'Master' };
 
 type BandEdit = [number, boolean | null, number | null, number | null, number | null];
@@ -429,6 +434,8 @@ const PRESETS: Record<AnyBuiltinKind, Preset[]> = {
     pr('Domyślny', {}), pr('Half-time', { tslot: 1 }), pr('Sidechain 1/4', { vslot: 1 }), pr('Tape stop (pół taktu)', { tslot: 8 }),
     pr('Stutter 1/8 + bramka', { tslot: 5, vslot: 4 }), pr('Wyzwalanie na żywo (co ćwierćnutę, one-shot)', { trig: 3, oneshot: 1 }),
   ],
+  // the curves are its presets (the buttons in the window)
+  pump: [],
   half: ([
     ['Half-time — 1 takt', 1, 4, 10, 20, 20000, 0, 100], ['Bębny — ósemki, punch', 1, 1, -12, 20, 20000, 0, 100],
     ['Szesnastki — oktawa w dół', 1, 0, -8, 20, 20000, 0, 100], ['Triola — kwinta niżej', 0, 2, 10, 20, 20000, 0, 100],
@@ -439,7 +446,7 @@ const PRESETS: Record<AnyBuiltinKind, Preset[]> = {
 };
 
 /** catalog.rs `BUILTIN` (also the order of the "add effect" menu). */
-export const BUILTIN: AnyBuiltinKind[] = ['denoise', 'tune', 'voice', 'gate', 'eq', 'filter', 'rider', 'deess', 'comp', 'fet', 'multiband', 'sat', 'delay', 'half', 'warp', 'chorus', 'phaser', 'patina', 'bloom', 'stereo', 'reverb', 'limit', 'master', 'analyzer'];
+export const BUILTIN: AnyBuiltinKind[] = ['denoise', 'tune', 'voice', 'gate', 'eq', 'filter', 'rider', 'deess', 'comp', 'fet', 'multiband', 'sat', 'delay', 'half', 'warp', 'pump', 'chorus', 'phaser', 'patina', 'bloom', 'stereo', 'reverb', 'limit', 'master', 'analyzer'];
 
 export function mockCatalog(): Catalog {
   return {
@@ -449,6 +456,7 @@ export function mockCatalog(): Catalog {
     hybrid: structuredClone(HYBRID_CATALOG),
     warp: warpFactory(),
     warpLibrary: (({ time, vol }) => ({ time, vol }))(JSON.parse(warpLibraryJson)),
+    pump: JSON.parse(pumpCurvesJson),
   };
 }
 

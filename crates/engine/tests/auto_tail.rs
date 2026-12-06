@@ -15,13 +15,13 @@ const SR: u32 = 48000;
 fn builtin_kinds() -> Vec<FxKind> {
     use FxKind::*;
     let all = [
-        Eq, Comp, Sat, Delay, Reverb, Limit, Fet, Deess, Tune, Denoise, Voice, Rider, Half, Warp, Chorus, Phaser, Gate, Filter, Stereo,
-        Analyzer, Multiband, Patina, Bloom, Master,
+        Eq, Comp, Sat, Delay, Reverb, Limit, Fet, Deess, Tune, Denoise, Voice, Rider, Half, Warp, Pump, Chorus, Phaser, Gate, Filter,
+        Stereo, Analyzer, Multiband, Patina, Bloom, Master,
     ];
     for k in all {
         match k {
-            Eq | Comp | Sat | Delay | Reverb | Limit | Fet | Deess | Tune | Denoise | Voice | Rider | Half | Warp | Chorus | Phaser
-            | Gate | Filter | Stereo | Analyzer | Multiband | Patina | Bloom | Master | Plugin => {}
+            Eq | Comp | Sat | Delay | Reverb | Limit | Fet | Deess | Tune | Denoise | Voice | Rider | Half | Warp | Pump | Chorus
+            | Phaser | Gate | Filter | Stereo | Analyzer | Multiband | Patina | Bloom | Master | Plugin => {}
         }
     }
     all.to_vec()

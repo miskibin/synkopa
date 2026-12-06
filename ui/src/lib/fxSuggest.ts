@@ -117,7 +117,7 @@ export function parseUsage(raw: unknown): Usage {
 /** Where an effect usually sits in a chain (clean-up first, then tone, dynamics, colour, space, final loudness). */
 export const STAGE: Record<BuiltinKind, number> = {
   denoise: 0, gate: 1, tune: 1, voice: 2, eq: 2, filter: 2, deess: 3, comp: 3, fet: 3, rider: 3,
-  multiband: 4, sat: 4, patina: 4, chorus: 5, phaser: 5, warp: 5, half: 5,
+  multiband: 4, sat: 4, patina: 4, chorus: 5, phaser: 5, warp: 5, pump: 5, half: 5,
   stereo: 6, delay: 6, reverb: 6, bloom: 6, master: 7, limit: 8, analyzer: 9,
 };
 
@@ -125,7 +125,7 @@ export const STAGE: Record<BuiltinKind, number> = {
 export const COMMON: Record<Sound, readonly BuiltinKind[]> = {
   vocal: ['tune', 'eq', 'comp', 'deess', 'reverb', 'delay', 'rider', 'sat'],
   drums: ['comp', 'eq', 'sat', 'gate', 'reverb', 'filter', 'multiband'],
-  bass: ['eq', 'sat', 'comp', 'multiband', 'filter', 'stereo'],
+  bass: ['eq', 'sat', 'comp', 'pump', 'multiband', 'filter', 'stereo'],
   piano: ['eq', 'comp', 'reverb', 'chorus', 'delay', 'sat'],
   guitar: ['eq', 'comp', 'sat', 'delay', 'reverb', 'chorus'],
   synth: ['eq', 'filter', 'chorus', 'delay', 'reverb', 'sat', 'phaser'],
