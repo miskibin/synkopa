@@ -9,9 +9,10 @@
 //!                                               volume map at x ─ ATT/REL ─ Volume mix
 //! ```
 //!
-//! * `x` = position in the bar, beats 0..4: the song's bar phase (Position: Song) or the beats
-//!   since the slot started (Position: Trigger). It comes from `ProcessCtx::beat` per sample,
-//!   never from a free-running counter.
+//! * `x` = position in the map, 0..4 (the map's own units): the song's phase in one pass of
+//!   Length (1 beat … 4 bars, Position: Song) or the beats since the slot started (Position:
+//!   Trigger), scaled to the map's width. It comes from `ProcessCtx::beat` per sample, never
+//!   from a free-running counter. A time map's value stays "beats back" whatever the Length.
 //! * A time map's value `v` is how far back the head reads: `Y = (1 − v) · 8` beats. The read
 //!   position is `now − Y`, so a flat line plays at normal speed, a slope of −1 beat/beat stops
 //!   (the "safety line"), −2 plays backwards at normal speed, a vertical step jumps.
@@ -52,13 +53,17 @@ pub mod idx {
     pub const CLICK: usize = 11;
     pub const ATTACK: usize = 12;
     pub const DC: usize = 13;
-    pub const COUNT: usize = 14;
+    pub const LEN: usize = 14;
+    pub const COUNT: usize = 15;
 }
 
 pub const SLOT_NAMES: [&str; 16] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"];
 pub const TRIGS: [&str; 6] = ["Off", "1/16", "1/8", "1/4", "1/2", "1 takt"];
 pub const TRIG_BEATS: [f64; 6] = [0.0, 0.25, 0.5, 1.0, 2.0, 4.0];
 pub const POSITIONS: [&str; 2] = ["Song", "Trigger"];
+/// How long one pass of the maps lasts (the map is drawn over its width whatever the length).
+pub const LENGTHS: [&str; 5] = ["1/4", "1/2", "1 takt", "2 takty", "4 takty"];
+pub const LENGTH_BEATS: [f64; 5] = [1.0, 2.0, 4.0, 8.0, 16.0];
 pub const HOLDS: [&str; 3] = ["Off", "Poprzedni takt", "Następny takt"];
 
 /// Samples of latency (the Hermite read needs two samples after the position).
@@ -93,22 +98,23 @@ struct Bank {
 }
 
 impl Bank {
-    /// Position in the bar for this bank at `beat`.
-    fn x(&self, beat: f64, song: bool) -> f64 {
+    /// Position in the map (0..WARP_BAR, the map's own units) for this bank at `beat`, one pass
+    /// lasting `len` beats.
+    fn x(&self, beat: f64, song: bool, len: f64) -> f64 {
         let b = if song { beat } else { beat - self.start_beat };
-        b.rem_euclid(WARP_BAR)
+        b.rem_euclid(len) * WARP_BAR / len
     }
-    fn activate(&mut self, slot: usize, beat: f64, oneshot: bool) {
+    fn activate(&mut self, slot: usize, beat: f64, oneshot: bool, len: f64) {
         self.active = slot;
         self.start_beat = beat;
-        self.oneshot_end = if oneshot && slot != 0 { Some(beat + WARP_BAR) } else { None };
+        self.oneshot_end = if oneshot && slot != 0 { Some(beat + len) } else { None };
     }
     /// A new parameter value: switch now or at the next boundary of `q` beats.
-    fn request(&mut self, slot: usize, beat: f64, q: f64, oneshot: bool) {
+    fn request(&mut self, slot: usize, beat: f64, q: f64, oneshot: bool, len: f64) {
         self.param = slot;
         if q <= 0.0 {
             self.pending = None;
-            self.activate(slot, beat, oneshot);
+            self.activate(slot, beat, oneshot, len);
             return;
         }
         let floor = (beat / q).floor() * q;
@@ -116,11 +122,11 @@ impl Bank {
         self.pending = Some((slot, at));
     }
     /// Advance to `beat`: apply a due pending change or end a one-shot.
-    fn tick(&mut self, beat: f64, oneshot: bool) {
+    fn tick(&mut self, beat: f64, oneshot: bool, len: f64) {
         if let Some((slot, at)) = self.pending {
             if beat >= at {
                 self.pending = None;
-                self.activate(slot, at, oneshot);
+                self.activate(slot, at, oneshot, len);
             }
         }
         if let Some(end) = self.oneshot_end {
@@ -171,7 +177,7 @@ pub struct Warp {
 }
 
 #[inline]
-fn coef(sr: f32, ms: f32) -> f32 {
+pub(crate) fn coef(sr: f32, ms: f32) -> f32 {
     if ms <= 0.0 {
         1.0
     } else {
@@ -182,6 +188,11 @@ fn coef(sr: f32, ms: f32) -> f32 {
 impl Warp {
     fn choice(&self, i: usize, n: usize) -> usize {
         (self.p[i].round().max(0.0) as usize).min(n - 1)
+    }
+
+    /// Beats one pass of the maps lasts.
+    fn len(&self) -> f64 {
+        LENGTH_BEATS[self.choice(idx::LEN, LENGTH_BEATS.len())]
     }
 
     fn slot(maps: &Option<Box<WarpMaps>>, time: bool, i: usize) -> Option<&WarpSlot> {
@@ -262,13 +273,14 @@ impl Processor for Warp {
         let beat = self.next_beat;
         let q = TRIG_BEATS[self.choice(idx::TRIG, TRIG_BEATS.len())];
         let one = self.p[idx::ONESHOT] >= 0.5;
+        let len = self.len();
         let t = self.choice(idx::TSLOT, 16);
         if t != self.tb.param {
-            self.tb.request(t, beat, q, one);
+            self.tb.request(t, beat, q, one, len);
         }
         let v = self.choice(idx::VSLOT, 16);
         if v != self.vb.param {
-            self.vb.request(v, beat, q, one);
+            self.vb.request(v, beat, q, one, len);
         }
     }
 
@@ -318,12 +330,13 @@ impl Processor for Warp {
                 self.vb.param = v;
                 self.tb.pending = None;
                 self.vb.pending = None;
-                self.tb.activate(t, ctx.beat, false);
-                self.vb.activate(v, ctx.beat, false);
+                self.tb.activate(t, ctx.beat, false, self.len());
+                self.vb.activate(v, ctx.beat, false, self.len());
             }
         }
         self.was_playing = true;
         let song = self.choice(idx::POS, 2) == 0;
+        let mlen = self.len();
         let oneshot = self.p[idx::ONESHOT] >= 0.5;
         let tmix = (self.p[idx::TMIX] / 100.0).clamp(0.0, 1.0);
         let vmix = (self.p[idx::VMIX] / 100.0).clamp(0.0, 1.0);
@@ -372,8 +385,8 @@ impl Processor for Warp {
         let maps = self.maps.take();
         for i in 0..l.len() {
             let beat = ctx.beat + i as f64 * bps;
-            self.tb.tick(beat, oneshot);
-            self.vb.tick(beat, oneshot);
+            self.tb.tick(beat, oneshot, mlen);
+            self.vb.tick(beat, oneshot, mlen);
             let (xl, xr) = (l[i], r[i]);
             // record
             if !self.frozen {
@@ -395,7 +408,7 @@ impl Processor for Warp {
                 }
             }
             // where the head reads
-            let xt = self.tb.x(beat, song);
+            let xt = self.tb.x(beat, song, mlen);
             let (pos, y_beats) = match self.hold {
                 Hold::Looping { start, len } => (start + (beat / WARP_BAR).fract() * len, 0.0),
                 _ => {
@@ -444,7 +457,7 @@ impl Processor for Warp {
                 d[LATENCY - 1] = x;
             }
             // volume map
-            let xv = self.vb.x(beat, song);
+            let xv = self.vb.x(beat, song, mlen);
             let g_t = Self::slot(&maps, false, self.vb.active).map(|s| s.value_at(xv, tns)).unwrap_or(1.0).clamp(0.0, 1.0);
             let k = if g_t > self.gain { k_up } else { k_dn };
             self.gain += (g_t - self.gain) * k;
@@ -690,6 +703,20 @@ mod tests {
         let out = run(&mut w, |_| 0.5, SPB * 4);
         assert!((out[SPB] - 0.5).abs() < 1e-2);
         assert!(out[SPB * 2 + 2000].abs() < 1e-3, "second half muted");
+    }
+
+    #[test]
+    fn length_stretches_the_map_over_more_beats() {
+        // the gate's open first half lasts 4 beats at Length 2 bars, then the second bar is muted
+        let gate = vec![AutoPoint::at(0.0, 1.0), AutoPoint::at(2.0, 1.0), AutoPoint::at(2.0, 0.0), AutoPoint::at(4.0, 0.0)];
+        let mut w = make(flat(), gate.clone(), &[(idx::LEN, 3.0)]);
+        let out = run(&mut w, |_| 0.5, SPB * 8);
+        assert!((out[SPB * 3] - 0.5).abs() < 1e-2, "beat 4 still open");
+        assert!(out[SPB * 5].abs() < 1e-3, "the second bar is muted");
+        // a quarter: the same map now gates every 1/8
+        let mut w = make(flat(), gate, &[(idx::LEN, 0.0)]);
+        let out = run(&mut w, |_| 0.5, SPB * 2);
+        assert!((out[SPB + SPB / 4] - 0.5).abs() < 1e-2 && out[SPB + SPB * 3 / 4].abs() < 1e-3);
     }
 
     #[test]

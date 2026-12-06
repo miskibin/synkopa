@@ -231,6 +231,7 @@ pub fn params(kind: FxKind) -> &'static [ParamDef] {
         choice("click", "Click reduction", 1.0, &["Off", "On"]),
         choice("attack", "Attack protect", 1.0, &["Off", "On"]),
         choice("dc", "DC removal", 1.0, &["Off", "On"]),
+        choice("len", "Length", 2.0, &crate::dsp::warp::LENGTHS),
     ];
     // order = dsp::modulation::chorus_idx
     const CHORUS: &[ParamDef] = &[
@@ -440,7 +441,15 @@ pub fn params(kind: FxKind) -> &'static [ParamDef] {
         p("gh", "High level", -12.0, 12.0, 0.0, "dB", false),
         p("gt", "Glue time", 25.0, 400.0, 100.0, "%", true),
     ];
+    // order = dsp::pump::idx
+    const PUMP: &[ParamDef] = &[
+        choice("curve", "Curve", 0.0, &crate::dsp::pump::CURVE_NAMES),
+        choice("len", "Length", 1.0, &crate::dsp::pump::LENGTHS),
+        p("mix", "Mix", 0.0, 100.0, 80.0, "%", false),
+        p("slope", "Slope", -100.0, 100.0, 0.0, "%", false),
+    ];
     match kind {
+        FxKind::Pump => PUMP,
         FxKind::Master => MASTER,
         FxKind::Stereo => STEREO,
         FxKind::Analyzer => ANALYZER,
@@ -485,6 +494,7 @@ pub fn type_name(kind: FxKind) -> &'static str {
         FxKind::Rider => "Vocal Rider",
         FxKind::Half => "Half-Speed",
         FxKind::Warp => "Warp",
+        FxKind::Pump => "Pump",
         FxKind::Chorus => "Chorus",
         FxKind::Phaser => "Phaser",
         FxKind::Gate => "Gate",
@@ -499,7 +509,7 @@ pub fn type_name(kind: FxKind) -> &'static str {
     }
 }
 
-pub const BUILTIN: [FxKind; 24] = [
+pub const BUILTIN: [FxKind; 25] = [
     FxKind::Denoise,
     FxKind::Tune,
     FxKind::Voice,
@@ -515,6 +525,7 @@ pub const BUILTIN: [FxKind; 24] = [
     FxKind::Delay,
     FxKind::Half,
     FxKind::Warp,
+    FxKind::Pump,
     FxKind::Chorus,
     FxKind::Phaser,
     FxKind::Patina,
@@ -912,6 +923,8 @@ pub fn presets(kind: FxKind) -> Vec<Preset> {
                 h("Środek pasma — solo", 1.0, 2.0, 10.0, 300.0, 4000.0, 1.0, 100.0),
             ]
         }
+        // the curves are its presets (the buttons in the window)
+        FxKind::Pump => vec![],
         FxKind::Warp => vec![
             pr("Domyślny", &[]),
             pr("Half-time", &[("tslot", 1.0)]),
@@ -1984,6 +1997,8 @@ pub struct Catalog {
     /// Warp's map library: ready-made maps by category, loaded into a slot from its menu.
     #[serde(rename = "warpLibrary")]
     pub warp_library: crate::dsp::warp::Library,
+    /// Pump's curves, in button order.
+    pub pump: Vec<crate::dsp::pump::PumpCurve>,
 }
 
 pub fn catalog() -> Catalog {
@@ -1994,6 +2009,7 @@ pub fn catalog() -> Catalog {
         hybrid: crate::poly::hybrid::catalog(),
         warp: crate::dsp::warp::factory_maps(),
         warp_library: crate::dsp::warp::library(),
+        pump: crate::dsp::pump::curves(),
     }
 }
 

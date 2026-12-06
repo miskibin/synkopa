@@ -58,6 +58,7 @@ list of "play the source from beat s at speed k" pieces, so it never reads the f
 | `tmix`, `vmix` | 0–100 % | how much of the time manipulation / of the volume map is heard; the dry path is delayed by the latency so a blend has no comb filtering (use these, not the slot's dry/wet) |
 | `att`, `rel`, `tns` | 0–500 ms, 0–1000 ms, ±100 % | volume smoothing and global tension |
 | `click`, `attack`, `dc` | On / On / On | de-click jumps; shorter crossfade that keeps attacks; DC blocker (5 Hz) |
+| `len` | 1/4, 1/2, 1 bar, 2 bars, 4 bars | one pass of the maps. The map's units (`t` 0..4) are scaled to the Length; a time map's `v` stays *beats back*, so its speed is `1 + dv/dx · 8 / scale` (`scale` = real beats per map unit, `lib/warp.ts mapScale`); One-shot lasts one Length. Hold still loops a bar |
 
 ## Real-time behaviour
 
@@ -88,8 +89,17 @@ seconds.
 
 ## Editor
 
-Slot strip (Time / Volume tabs, 16 slots: filled = playing, outlined = queued, white frame =
-edited, `*` after the name = a factory slot that was changed). The map: click empty space to
+Toolbar (`WarpToolbar.tsx`): Time / Volume, the tool (Point / Draw / Erase), Draw's shape and
+the grid. Slot strip: the edited bank's 16 slots drawn as their shapes (tinted = playing,
+dashed = queued, white frame = edited, a flat line = no change; time thumbnails show 0–4 beats
+back), the name on hover and in the header (`*` after it = a factory slot that was changed).
+Behind the map: the other bank's playing map (faint) and the input level over the map, filled in
+from `inPeak` at `meters[0]` as it plays. Under it, one row (no cards): Length, Switch at and
+Hold as dropdowns, Mix (Time and Volume mix together) and Advanced (Position, One-shot, the
+separate mixes, smoothing, clean-up). **Draw** (`lib/warpDraw.ts`) stamps a shape into every
+grid cell a drag covers (Time: Steps, Repeat, Reverse, Half speed; Volume: Steps, Gate, Fade in,
+Fade out; Steps paints the level per cell), **Erase** sets cells back to no change; one undo
+step per drag, refused (with a message) past 256 points. The map: click empty space to
 add a point and drag it; drag a point (Shift = value only, Ctrl = time only, Alt = no snap; the
 grid is a 1/16 note in time and in depth); drag the round handle to bend a segment;
 double-click or Alt+click a point deletes it, a handle straightens it. Right-click a point:
@@ -113,3 +123,23 @@ reduction keeps jump steps near the signal's own (and without it they click); tr
 waits for the boundary; Hold loops the previous bar and never parks; stopped transport passes
 through; factory slots are valid. `tests/warp_and_delay.rs`: a map edit is heard at once on the
 running audio thread; ops refuse bad maps; latency is reported. UI: `ui/src/lib/warp.test.ts`.
+
+## Pump
+
+`pump` (`crates/engine/src/dsp/pump.rs`, window `ui/src/views/fx/pump.ts` + `PumpCurves.tsx`) is
+Warp's volume map behind a Kickstart-style panel: tempo-synced ducking without routing a kick.
+Its 16 curves are Warp map points over one cycle (`t` 0..1), in `crates/engine/src/pump_curves.json`
+(read by the engine, `fx_catalog().pump` and the UI mock) and evaluated with `WarpSlot::value_at`;
+the gain moves with Warp's one-pole smoothing (1 ms). It does **not** instantiate Warp: no ring
+buffer, no latency, `tail_samples` 0.
+
+| id | | |
+|---|---|---|
+| `curve` | 0–15 | the curve (button order: 8 sidechain, 2 sub bass, 2 kick trim, 2 reverse, 2 rhythm) |
+| `len` | 1/8, 1/4, 1/2, 1/1 | one cycle; the phase is `beat mod len` |
+| `mix` | 0–100 % | depth: `g = 1 + (curve − 1) · mix` |
+| `slope` | ±100 % | moves the curve's `knee` to `knee · 2^(slope · 1.5)` (0.02..0.95) with a piecewise-linear phase remap; dragged in the display |
+
+Meters: `[0]` phase in the cycle (−1 stopped), `[1]` the gain applied. Stopped transport: the gain
+glides back to 1. Listening demo: `cargo run -p wave-engine --release --example pump_demo -- out.wav [curve] [mix]`.
+Not yet: audio/MIDI retriggering and two-band ducking (#482).

@@ -153,9 +153,6 @@ export function lockDrag(e: PointerEvent, el: Element, move: (dx: number, dy: nu
     // either one threw the control to its end on a tiny drag. Skip the move that enters the lock
     // and any locked move no hand makes in one event.
     if (locked && (!wasLocked || Math.abs(dx) > MAX_LOCKED_STEP || Math.abs(dy) > MAX_LOCKED_STEP)) dx = dy = 0;
-    // a lock lost mid-drag (the control was re-rendered, the window lost focus) shows the pointer
-    // somewhere else than the press it stood still at: go on from there, without that jump
-    if (!locked && wasLocked) dx = dy = 0;
     wasLocked = locked; everLocked ||= locked;
     // how far the hand moved, any direction (locked: the reported movement; else: from the press)
     travel = locked ? travel + Math.hypot(ev.movementX, ev.movementY) : Math.max(travel, Math.hypot(ev.clientX - sx, ev.clientY - sy));

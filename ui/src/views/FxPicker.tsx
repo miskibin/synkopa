@@ -29,7 +29,7 @@ const DESC: Record<BuiltinKind, TranslationKey> = {
   denoise: 'c.picker.desc.denoise', tune: 'c.picker.desc.tune', voice: 'c.picker.desc.voice', eq: 'c.picker.desc.eq',
   rider: 'c.picker.desc.rider', deess: 'c.picker.desc.deess', comp: 'c.picker.desc.comp', gate: 'c.picker.desc.gate',
   filter: 'c.picker.desc.filter', fet: 'c.picker.desc.fet', sat: 'c.picker.desc.sat', delay: 'c.picker.desc.delay',
-  half: 'c.picker.desc.half', warp: 'c.picker.desc.warp', chorus: 'c.picker.desc.chorus', phaser: 'c.picker.desc.phaser',
+  half: 'c.picker.desc.half', warp: 'c.picker.desc.warp', pump: 'c.picker.desc.pump', chorus: 'c.picker.desc.chorus', phaser: 'c.picker.desc.phaser',
   stereo: 'c.picker.desc.stereo', multiband: 'c.picker.desc.multiband', patina: 'c.picker.desc.patina', bloom: 'c.picker.desc.bloom',
   master: 'c.picker.desc.master', analyzer: 'c.picker.desc.analyzer', reverb: 'c.picker.desc.reverb', limit: 'c.picker.desc.limit',
 };
@@ -38,7 +38,7 @@ const DESC: Record<BuiltinKind, TranslationKey> = {
 const KW: Record<BuiltinKind, TranslationKey> = {
   denoise: 'c.picker.kw.denoise', tune: 'c.picker.kw.tune', voice: 'c.picker.kw.voice',
   eq: 'c.picker.kw.eq', deess: 'c.picker.kw.deess', rider: 'c.picker.kw.rider', comp: 'c.picker.kw.comp', gate: 'c.picker.kw.gate', filter: 'c.picker.kw.filter',
-  fet: 'c.picker.kw.fet', sat: 'c.picker.kw.sat', delay: 'c.picker.kw.delay', half: 'c.picker.kw.half', warp: 'c.picker.kw.warp',
+  fet: 'c.picker.kw.fet', sat: 'c.picker.kw.sat', delay: 'c.picker.kw.delay', half: 'c.picker.kw.half', warp: 'c.picker.kw.warp', pump: 'c.picker.kw.pump',
   chorus: 'c.picker.kw.chorus', phaser: 'c.picker.kw.phaser',
   stereo: 'c.picker.kw.stereo', multiband: 'c.picker.kw.multiband', patina: 'c.picker.kw.patina', bloom: 'c.picker.kw.bloom', master: 'c.picker.kw.master', analyzer: 'c.picker.kw.analyzer',
   reverb: 'c.picker.kw.reverb', limit: 'c.picker.kw.limit',
@@ -46,7 +46,7 @@ const KW: Record<BuiltinKind, TranslationKey> = {
 
 /** "All effects": each built-in once, in category columns (the FET compressor lives inside Compressor). */
 const GROUPS: { label: TranslationKey; types: BuiltinKind[] }[] = [
-  { label: 'c.picker.cat.dyn', types: ['comp', 'gate', 'multiband', 'limit', 'master'] },
+  { label: 'c.picker.cat.dyn', types: ['comp', 'gate', 'pump', 'multiband', 'limit', 'master'] },
   { label: 'c.picker.cat.tone', types: ['eq', 'filter', 'sat', 'patina'] },
   { label: 'c.picker.cat.space', types: ['reverb', 'delay', 'half', 'warp', 'bloom'] },
   { label: 'c.picker.cat.mod', types: ['chorus', 'phaser'] },

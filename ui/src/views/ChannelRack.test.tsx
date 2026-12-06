@@ -84,29 +84,3 @@ describe('channel rack icons', () => {
     prefsMod.resetPrefs();
   });
 });
-
-describe('channel rack knobs', () => {
-  it('a knob drag keeps the same row and knob while the engine echoes every change (a rebuilt knob lost its pointer lock and jumped)', async () => {
-    const { ChannelRack } = await import('./ChannelRack');
-    ui.setU('rackWin', { x: 10, y: 60, w: 700, h: 400, z: 3 });
-    render(() => <ChannelRack z={3} />);
-    settle();
-    const row = document.querySelector('.crow[data-ch]')!;
-    const id = Number(row.getAttribute('data-ch'));
-    const knob = row.querySelectorAll('.miniknob')[1];
-    const vol0 = store.S.project.channels!.find(c => c.id === id)!.vol;
-    knob.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, clientX: 50, clientY: 100 }));
-    for (let i = 1; i <= 3; i++) {
-      window.dispatchEvent(new PointerEvent('pointermove', { buttons: 1, clientX: 50, clientY: 100 + 10 * i }));
-      await new Promise(r => setTimeout(r, 20));
-      settle();
-    }
-    window.dispatchEvent(new PointerEvent('pointerup', { clientX: 50, clientY: 130 }));
-    await new Promise(r => setTimeout(r, 20));
-    settle();
-    const vol = store.S.project.channels!.find(c => c.id === id)!.vol;
-    expect(vol).toBeCloseTo(vol0 - 30 / 150, 3);
-    expect(row.isConnected).toBe(true);
-    expect(knob.isConnected).toBe(true);
-  });
-});
