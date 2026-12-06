@@ -48,6 +48,12 @@ pub const SPLITS: [&str; 2] = ["Full", "Split"];
 pub const MAX_NOTE_ONS: usize = 64;
 /// Split crossfade, seconds.
 const SPLIT_XF_S: f32 = 0.01;
+/// Where the crossover rests while Split is off, Hz: so low that the band path is the input to
+/// within a few degrees of phase above 30 Hz, so the full-band and band paths crossfade without
+/// a notch. Turning Split on glides the crossover from here to its frequency (and back).
+const XO_PARK: f32 = 5.0;
+/// The crossover's glide: the whole way from `XO_PARK` to 1 kHz, seconds.
+const XO_GLIDE_S: f32 = 0.05;
 /// Detector release, seconds.
 const DET_REL_S: f32 = 0.01;
 
@@ -127,7 +133,8 @@ pub struct Pump {
     /// 0 = full band, 1 = split (ramps on a change)
     xs: f32,
     xo: [Lr4; 2],
-    xo_f: f32,
+    /// the crossover's frequency now (gliding to the parameter, or parked)
+    xo_cur: f32,
     /// one-shot: samples since the trigger, `None` = idle (gain 1)
     shot: Option<f64>,
     det: f32,
@@ -170,12 +177,7 @@ impl Pump {
         let rel = (-1.0 / (DET_REL_S * sr)).exp();
         let xs_step = 1.0 / (SPLIT_XF_S * sr);
         let xf = self.p[idx::XOVER].clamp(30.0, 2000.0);
-        if xf != self.xo_f {
-            self.xo_f = xf;
-            for x in &mut self.xo {
-                x.set(xf as f64, sr as f64);
-            }
-        }
+        let glide = (1000.0 / XO_PARK).ln() / (XO_GLIDE_S * sr / 32.0);
         let n_notes = self.notes.len();
         let mut note = 0;
         let (slot, knee) = &self.slots[self.choice(idx::CURVE, self.slots.len())];
@@ -209,9 +211,10 @@ impl Pump {
                         if self.det < rearm {
                             self.armed = true;
                         }
-                        if self.armed && self.det >= thr && self.since >= hold_s {
-                            fire = true;
+                        // a crossing counts once: inside the hold-off it is spent, not saved for later
+                        if self.armed && self.det >= thr {
                             self.armed = false;
+                            fire = self.since >= hold_s;
                         }
                     } else {
                         while note < n_notes && self.notes[note] as usize <= i {
@@ -246,9 +249,30 @@ impl Pump {
             let (t_lo, t_hi) = if split { (1.0 + duck * lo, 1.0 + duck * hi) } else { (1.0 + duck, 1.0 + duck) };
             self.gain += (t_lo - self.gain) * k;
             self.gain_hi += (t_hi - self.gain_hi) * k;
-            let target_xs = if split { 1.0 } else { 0.0 };
+            // Split on: crossfade into the band path at the parked crossover (where it is the input),
+            // then glide the crossover up; off: glide down first, then crossfade back out
+            if i % 32 == 0 {
+                let want = if split && self.xs >= 1.0 { xf } else { XO_PARK };
+                if self.xo_cur != want && self.xs > 0.0 {
+                    let lr = (want / self.xo_cur).ln();
+                    let st = lr.clamp(-glide, glide);
+                    self.xo_cur = if (lr - st).abs() < 1e-6 { want } else { self.xo_cur * st.exp() };
+                    for x in &mut self.xo {
+                        x.set(self.xo_cur as f64, sr as f64);
+                    }
+                }
+            }
+            let target_xs = if split || self.xo_cur > XO_PARK * 1.001 { 1.0 } else { 0.0 };
             if self.xs != target_xs {
-                self.xs = if split { (self.xs + xs_step).min(1.0) } else { (self.xs - xs_step).max(0.0) };
+                if self.xs == 0.0 {
+                    // the band path starts from rest, at the parked crossover
+                    self.xo_cur = XO_PARK;
+                    for x in &mut self.xo {
+                        x.clear();
+                        x.set(XO_PARK as f64, sr as f64);
+                    }
+                }
+                self.xs = if target_xs > 0.5 { (self.xs + xs_step).min(1.0) } else { (self.xs - xs_step).max(0.0) };
             }
             if self.xs > 0.0 {
                 let (g_lo, g_hi, w) = (self.gain as f64, self.gain_hi as f64, self.xs as f64);
@@ -282,7 +306,7 @@ impl Processor for Pump {
         self.gain = 1.0;
         self.gain_hi = 1.0;
         self.m_phase = -1.0;
-        self.xo_f = 0.0;
+        self.xo_cur = XO_PARK;
         self.armed = true;
         self.since = f64::MAX / 2.0;
         self.notes = Vec::with_capacity(MAX_NOTE_ONS);
@@ -298,6 +322,8 @@ impl Processor for Pump {
         let n = offsets.len().min(self.notes.capacity());
         self.notes.extend_from_slice(&offsets[..n]);
         self.notes.sort_unstable();
+        // a chord or stacked layers are one onset
+        self.notes.dedup();
     }
 
     fn process(&mut self, l: &mut [f32], r: &mut [f32], ctx: &ProcessCtx) {
@@ -315,14 +341,21 @@ impl Processor for Pump {
         self.det = 0.0;
         self.armed = true;
         self.since = f64::MAX / 2.0;
+        self.notes.clear();
         for x in &mut self.xo {
             x.clear();
         }
     }
 
     fn tail_samples(&self) -> Option<usize> {
-        // the crossover's state settles within a few ms; the gain has no memory worth keeping
-        Some((self.sr * 0.02) as usize)
+        // following a kick, it must keep listening (and run a started duck out) while its own
+        // input is silent: a bass that enters just after a kick is still ducked
+        if self.choice(idx::TRIG, TRIGGERS.len()) > 0 {
+            None
+        } else {
+            // the crossover's state settles within a few ms; the gain has no memory worth keeping
+            Some((self.sr * 0.02) as usize)
+        }
     }
 
     fn meters(&self, out: &mut [f32; METERS]) {

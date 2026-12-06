@@ -31,7 +31,7 @@ import { tempoClock } from '../lib/tempoLane';
 import { dropEmptyTrack, recTarget } from '../lib/recTarget';
 import { newTrack } from '../lib/clipOps';
 import { satDriveDb } from '../lib/saturator';
-import { PUMP_LEN_BEATS, pumpGain } from '../lib/pump';
+import { notesReach, PUMP_LEN_BEATS, pumpGain } from '../lib/pump';
 import { WarpSim } from './mockWarp';
 import { onsetsFromPeaks } from '../lib/slicer';
 import { songEnd } from '../lib/export';
@@ -824,14 +824,17 @@ export class MockBackend implements Backend {
       // so a one-shot starts on each beat while there is a source (Audio also hears its own input)
       const b = playing ? beat : patBeat, on = playing || patBeat >= 0, c = this.cat.pump?.[Math.round(pr.curve ?? 0)];
       const len = PUMP_LEN_BEATS[Math.round(pr.len ?? 1)] ?? 1, trig = Math.round(pr.trig ?? 0);
-      const since = ((b % 1) + 1) % 1, hits = on && (fx.key != null || trig === 1);
+      // hits like the engine's: MIDI only when notes reach the source insert; Audio when the kick's peak
+      // (0.9, about −1 dBFS) clears the threshold; its own steady bass never re-arms, so it never fires
+      const since = ((b % 1) + 1) % 1;
+      const hits = on && (trig === 2 ? fx.key != null && notesReach(this.p, fx.key) : trig === 1 && fx.key != null && (pr.thr ?? -24) < -1);
       const ph = trig === 0 ? (on ? (((b / len) % 1) + 1) % 1 : -1) : hits && since < len ? since / len : -1;
       const cv = ph >= 0 && c ? pumpGain(c, ph, (pr.slope ?? 0) / 100, 1) : 1, mix = (pr.mix ?? 80) / 100, split = (pr.split ?? 0) >= 0.5;
       const glo = 1 + (cv - 1) * mix * (split ? (pr.lo ?? 100) / 100 : 1), ghi = 1 + (cv - 1) * mix * (split ? (pr.hi ?? 0) / 100 : 1);
       meters[0] = ph; meters[1] = glo; meters[2] = ghi;
       // a held bass in, and a kick on every beat from the source (the mock's insert levels are often silent)
       pumpIn = on ? 0.45 + 0.05 * Math.sin(t * 7) : 0;
-      const kick = on && (fx.key != null || trig === 1) ? 0.9 * Math.exp(-since * 9) : 0;
+      const kick = on && fx.key != null ? 0.9 * Math.exp(-since * 9) : 0;
       meters[3] = fx.key != null || trig === 1 ? 20 * Math.log10(Math.max(1e-6, fx.key != null ? kick : pumpIn)) : -120; meters[4] = hits ? Math.floor(b) : 0; meters[5] = fx.key != null ? 1 : 0;
       const xo = pr.xover ?? 150;
       for (let k = 0; k < SPEC_BANDS; k++) specOut[k] = specIn[k] + 20 * Math.log10(Math.max(1e-4, split && BAND_F[k] > xo ? ghi : glo));

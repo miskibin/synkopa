@@ -127,7 +127,7 @@ export class PumpViz implements Viz {
     if (this.phase >= 0) {
       const db = 20 * Math.log10(Math.max(1e-4, this.gain));
       g.font = MONO11; g.fillStyle = col; g.fillText((db < -0.05 ? db.toFixed(1) : '0.0') + ' dB', G.x1, 19);
-      const px = X(clamp(this.phase, 0, 1)), py = Y(pumpGain(c, this.phase, slope, mix));
+      const px = X(clamp(this.phase, 0, 1)), py = Y(pumpGain(c, this.phase, slope, mix * lo));
       g.fillStyle = T.playhead; g.beginPath(); g.arc(px, py, 4.5, 0, Math.PI * 2); g.fill();
     } else {
       // idle: why nothing moves

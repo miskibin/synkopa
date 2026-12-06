@@ -3433,13 +3433,15 @@ impl Rt {
             for e in 0..taps.n {
                 let (dest, off) = taps.ev[e];
                 if (off as usize) < n {
+                    // a muted track's notes do not play, so they trigger nothing either
                     let k = match dest {
                         Dest::Insert(k) => Some(k),
-                        Dest::Track(t) => g.tracks.get(t).map(|t| t.insert),
+                        Dest::Track(t) => g.tracks.get(t).filter(|t| t.on).map(|t| t.insert),
                         Dest::Click => None,
                     };
                     if let Some(v) = k.and_then(|k| g.note_ons.get_mut(k)) {
-                        if v.len() < v.capacity() {
+                        // a chord is one onset; the list is capped (allocated off the audio thread)
+                        if v.len() < v.capacity() && !v.contains(&off) {
                             v.push(off);
                         }
                     }
@@ -3449,12 +3451,12 @@ impl Rt {
                 }
             }
             taps.n = keep;
+            // every keyed effect gets this block's list, empty included, so one that did not run
+            // last block never fires on a stale note
             for ins in g.inserts.iter_mut() {
                 for slot in ins.fx.iter_mut() {
                     if let (Some(k), Some(p)) = (slot.key, slot.proc.as_mut()) {
-                        if let Some(v) = g.note_ons.get(k).filter(|v| !v.is_empty()) {
-                            p.note_ons(v);
-                        }
+                        p.note_ons(g.note_ons.get(k).map(|v| &v[..]).unwrap_or(&[]));
                     }
                 }
             }

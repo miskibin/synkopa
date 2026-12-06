@@ -138,9 +138,9 @@ smoothing (1 ms). It does **not** instantiate Warp: no ring buffer, no latency.
 | `len` | 1/8, 1/4, 1/2, 1/1 | one cycle (Sync: `beat mod len`) or one one-shot (Audio, MIDI) |
 | `mix` | 0–100 % | depth: `g = 1 + (curve − 1) · mix` |
 | `slope` | ±100 % | moves the curve's `knee` to `knee · 2^(slope · 1.5)` (0.02..0.95) with a piecewise-linear phase remap; dragged in the display |
-| `trig` | Sync / Audio / MIDI | Sync: the song's beat (passes through while stopped). Audio: a peak follower (10 ms release) on the sidechain (`Fx.key`, or the own input without one) fires when it crosses `thr` while armed and `hold` has passed since the last trigger; it re-arms 6 dB under `thr`. MIDI: the note-ons of the channels routed to the key insert, at their frames. A trigger restarts a one-shot of one Length; after it the gain returns to 1. Audio and MIDI run with the transport stopped |
+| `trig` | Sync / Audio / MIDI | Sync: the song's beat (passes through while stopped). Audio: a peak follower (10 ms release) on the sidechain (`Fx.key`, or the own input without one); a crossing of `thr` while armed disarms it and fires only if `hold` has passed since the last trigger (a crossing inside the hold-off is spent, never fired late); it re-arms 6 dB under `thr`. Following a kick, `tail_samples` is `None`: the chain never parks on its own silence. MIDI: the note-ons of the channels routed to the key insert, at their frames. A trigger restarts a one-shot of one Length; after it the gain returns to 1. Audio and MIDI run with the transport stopped |
 | `thr`, `hold` | −60–0 dB, 10–500 ms | the Audio detector |
-| `split` | Full / Split | Split: an LR4 at `xover`, the low band ducked by `lo`, the high band by `hi` (both times Mix); the bands sum to an all-pass. A switch crossfades over 10 ms |
+| `split` | Full / Split | Split: an LR4 at `xover`, the low band ducked by `lo`, the high band by `hi` (both times Mix); the bands sum to an all-pass. Off, the crossover rests at 5 Hz, where the band path is the input to a few degrees: switching crossfades between the two paths there (10 ms, no notch) and glides the crossover to its frequency over up to 50 ms (and back before fading out); Full and settled is the plain input |
 | `xover`, `lo`, `hi` | 40–1000 Hz, 0–100 %, 0–100 % | |
 
 **Window.** One bar: the curves, Length, Mix, then **Follow** (Tempo, or a kick insert: it sets
@@ -154,8 +154,10 @@ Hold-off and the band amounts are under Advanced. The display draws the input (g
 each note-on with its destination and frame into `VoicePool::taps` (`synth::NoteTaps`, 256 per
 block, fixed). Before the insert chains run, `Rt::block` sorts them per insert (a track
 destination through its insert) into `Graph::note_ons` (preallocated for sidechain sources) and
-hands every keyed effect its key insert's list through `Processor::note_ons`; a note scheduled
-past the block waits for its own. Pump is the only effect that uses them.
+hands every keyed effect its key insert's list through `Processor::note_ons` (every block, empty
+included, so an effect that did not run never fires a stale note); a note scheduled past the block
+waits for its own. A muted track's notes count for nothing; equal offsets are one onset; stopping
+or silencing clears the pending ones (`VoicePool::clear`). Pump is the only effect that uses them.
 
 Meters: `[0]` phase in the cycle or one-shot (−1 stopped or idle), `[1]` the gain (the low band's
 with Split), `[2]` the high band's, `[3]` the source's peak dBFS this block (the key; without one, Audio's own-input detector), `[4]` triggers so far,

@@ -91,7 +91,7 @@ pub struct NoteTaps {
     pub ev: [(Dest, u32); NOTE_TAPS],
     pub n: usize,
 }
-pub const NOTE_TAPS: usize = 256;
+pub const NOTE_TAPS: usize = 1024;
 impl Default for NoteTaps {
     fn default() -> Self {
         Self { ev: [(Dest::Click, 0); NOTE_TAPS], n: 0 }
@@ -395,6 +395,8 @@ impl VoicePool {
         self.bend = 1.0;
         self.rr = [0; 128];
         self.switches = [(NO_ID, 0); 16];
+        // the notes it was told about are gone with their voices
+        self.taps.n = 0;
     }
 
     /// A live key went down: the note sounds until [`Self::note_off`] (and the pedal) let it go.

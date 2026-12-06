@@ -289,13 +289,60 @@ fn mix_zero_is_transparent_in_every_mode() {
 }
 
 #[test]
-fn switching_the_split_does_not_click() {
-    let sine = |i: usize| (i as f32 * 200.0 * std::f32::consts::TAU / SR).sin() * 0.5;
-    let mut p = make(&[(idx::MIX, 0.0)]);
-    let mut out = run_with(&mut p, sine, None, &[], 4800, 256, true);
-    p.set_params(&params(&[(idx::MIX, 0.0), (idx::SPLIT, 1.0)]));
-    out.extend(run_with(&mut p, sine, None, &[], 4800, 256, true));
-    let natural = 0.5 * 200.0 * std::f32::consts::TAU / SR;
-    let step = out.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
-    assert!(step < natural * 1.6, "largest step {step} vs {natural}");
+fn switching_the_split_neither_clicks_nor_notches_at_the_crossover() {
+    // a sine at the crossover through Split on and off at Mix 0: the level never dips (the band
+    // path is phase-aligned when it crossfades), no step bigger than the sine's own
+    for f in [150.0f32, 60.0, 400.0] {
+        let sine = |i: usize| (i as f32 * f * std::f32::consts::TAU / SR).sin() * 0.5;
+        let mut p = make(&[(idx::MIX, 0.0)]);
+        let mut out = run_with(&mut p, sine, None, &[], 9600, 256, true);
+        p.set_params(&params(&[(idx::MIX, 0.0), (idx::SPLIT, 1.0)]));
+        out.extend(run_with(&mut p, sine, None, &[], 9600, 256, true));
+        p.set_params(&params(&[(idx::MIX, 0.0)]));
+        out.extend(run_with(&mut p, sine, None, &[], 9600, 256, true));
+        let win = (SR / f * 2.0) as usize; // two periods
+        let rms = |w: &[f32]| (w.iter().map(|x| x * x).sum::<f32>() / w.len() as f32).sqrt();
+        let floor = out[win..].chunks(win).map(rms).fold(f32::MAX, f32::min);
+        // (the crossover gliding through the tone moves its phase: at most a dB or so, never a notch)
+        assert!(floor > 0.5 / 2f32.sqrt() * 0.85, "{f} Hz: the level dips to {floor}");
+        let natural = 0.5 * f * std::f32::consts::TAU / SR;
+        let step = out.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+        assert!(step < natural * 1.6, "{f} Hz: largest step {step} vs {natural}");
+        // and exactly the input again once Split is off and settled
+        let n = out.len();
+        assert!((n - 2000..n).all(|j| (out[j] - sine(j - 19200)).abs() < 1e-6), "{f} Hz: back to the plain input");
+    }
+}
+
+#[test]
+fn a_crossing_inside_the_hold_off_is_spent_not_saved() {
+    // two hits 73 ms apart (past the 60 ms hold-off): two triggers
+    let loud = |i: usize| if (1000..1600).contains(&i) || (4500..5000).contains(&i) { 0.8 } else { 0.0 };
+    let mut p = make(&[(idx::TRIG, 1.0), (idx::MIX, 100.0)]);
+    let _ = run_with(&mut p, |_| 0.5, Some(&loud), &[], 9000, 64, true);
+    let mut m = [0.0; METERS];
+    p.meters(&mut m);
+    assert_eq!(m[4], 2.0, "two onsets, two triggers");
+    let mut p = make(&[(idx::TRIG, 1.0), (idx::MIX, 100.0)]);
+    let held = |i: usize| if (1000..1300).contains(&i) || i >= 1960 { 0.8 } else { 0.0 };
+    let _ = run_with(&mut p, |_| 0.5, Some(&held), &[], 9000, 64, true);
+    p.meters(&mut m);
+    assert_eq!(m[4], 1.0, "the crossing at 1960 (inside the hold-off) is not fired later");
+}
+
+#[test]
+fn a_note_list_from_a_block_it_did_not_run_is_dropped() {
+    let mut p = make(&[(idx::TRIG, 2.0), (idx::MIX, 100.0), (idx::CURVE, 6.0)]);
+    p.note_ons(&[100]);
+    // that block never ran (bypassed, parked); the next block's list is empty
+    p.note_ons(&[]);
+    let out = run_with(&mut p, |_| 0.5, None, &[], 2000, 256, true);
+    assert!(out.iter().all(|x| (x - 0.5).abs() < 1e-4), "no stale trigger");
+}
+
+#[test]
+fn following_a_kick_keeps_it_running_through_silence() {
+    assert!(make(&[(idx::TRIG, 1.0)]).tail_samples().is_none());
+    assert!(make(&[(idx::TRIG, 2.0)]).tail_samples().is_none());
+    assert!(make(&[(idx::TRIG, 0.0)]).tail_samples().is_some());
 }

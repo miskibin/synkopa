@@ -43,9 +43,16 @@ export function buttonOrder(curves: PumpCurve[]): number[][] {
   return [top, bottom];
 }
 
-/** Whether notes reach insert `id` (Pump's Follow then listens to them, MIDI): a channel routed
- *  there, or a pattern clip on a track that plays into it. */
+/** Whether notes reach insert `id` (Pump's Follow then listens to them, MIDI), routed the way the
+ *  engine plays them: a channel with its own insert plays there; a channel without one plays into
+ *  the insert of the track its pattern clip sits on. Muted clips and notes play nothing. */
 export function notesReach(p: Project, id: Id): boolean {
+  const chans = new Map((p.channels ?? []).map(c => [c.id, c]));
   if ((p.channels ?? []).some(c => c.insert === id)) return true;
-  return p.clips.some(c => c.kind === 'pat' && p.tracks[c.track]?.insert === id);
+  for (const c of p.clips) {
+    if (c.kind !== 'pat' || c.muted || p.tracks[c.track]?.insert !== id) continue;
+    const pat = p.patterns.find(x => x.id === c.ref);
+    if (pat?.notes.some(n => !n.muted && (chans.get(n.ch)?.insert ?? null) == null)) return true;
+  }
+  return false;
 }
