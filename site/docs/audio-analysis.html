@@ -142,6 +142,32 @@
             <li>Play both together and fix any wrong chord or octave in the Piano roll.</li>
           </ol>
           <p>Loops are found on the project's bars. They need at least two clean repetitions, and periods of 1, 2, 3, 4, 6 or 8 bars. A loop starts where it first plays in the clip. If you trimmed the start of the clip, the loop starts on the project's bar grid instead. Set the project's tempo from the clip first, so that its bars line up with the song. If no loop is found, for example in a through-composed piece, pick a part instead.</p>
+
+          <h3 id="sections">See the song's sections</h3>
+          <p>Click <strong>Sections</strong> next to Detailed and Simple to hear the song's form: intro, verse, chorus, bridge, instrumental, solo, break and outro, and where each bar really starts.</p>
+          <figure class="annotated-shot">
+            <div class="shot-frame">
+              <a class="shot" href="images/audio-analysis-sections.webp"><img src="images/audio-analysis-sections.webp" width="1098" height="611" alt="Chords section with Sections on: the loops named Verse and Chorus, and the chorus picked on the timeline's section lane." loading="lazy"></a>
+              <span class="shot-pin" style="--x: 78%; --y: 6%" aria-hidden="true">1</span>
+              <span class="shot-pin" style="--x: 7%; --y: 19%" aria-hidden="true">2</span>
+              <span class="shot-pin" style="--x: 81%; --y: 74%" aria-hidden="true">3</span>
+              <span class="shot-pin" style="--x: 11%; --y: 51%" aria-hidden="true">4</span>
+            </div>
+            <figcaption>
+              <ol>
+                <li><strong>Sections</strong> switches song sections on and off.</li>
+                <li>Each loop is named after the section it plays in.</li>
+                <li>The song's sections on the timeline. Click one to pick its bars.</li>
+                <li>The picked section's bars and chords, ready to send.</li>
+              </ol>
+            </figcaption>
+          </figure>
+          <ol>
+            <li>The first time, click <strong>Download model</strong>. Sections use the all-in-one model (about 12 MB), downloaded once. The model listens to the song's drums, bass, vocals and other instruments separately. If the clip's audio is not split into stems yet, it is split first; this needs the stem separation model, which the dialog then offers too (the same model as <strong>Extract stems</strong>).</li>
+            <li>Wait while the dialog shows what it is doing, such as <em>Separating the instruments… 40%</em>. The chords stay usable meanwhile. Click <strong>Cancel</strong> to stop; the chords stay as they were.<span class="result">On the <strong>Whole clip</strong> timeline, the sections replace the loop letters, coloured by role. The loops are now found on the bars the model heard, even where the project's grid drifts from the recording, and each card is named after the section it plays in, for example <strong>Verse</strong> and <strong>Chorus</strong>. A loop that plays across several sections keeps its letter.</span></li>
+            <li>Click a section on the timeline to pick its bars, then send them with <strong>Send to piano roll</strong>.</li>
+          </ol>
+          <p>The first run on a song takes a while: about a minute for a four-minute song with stems, a few minutes when it has to be split first. While Synkopa runs, the result is kept, so opening the dialog again, switching Simple and Detailed or moving the clip is quick. Sections are an estimate: check a boundary by ear before you rely on it. The project's tempo and bars are not changed. Click <strong>Sections</strong> again to switch them off.</p>
         </section>
 
         <section>
@@ -232,7 +258,7 @@
 
         <section>
           <h2 id="offline">When a download or analysis fails</h2>
-          <p>Chord detection, stem separation and the optional note finder each need a model downloaded once. After that, they run on your computer without internet.</p>
+          <p>Chord detection, song sections, stem separation and the optional note finder each need a model downloaded once. After that, they run on your computer without internet.</p>
           <ul>
             <li><strong>Download failed:</strong> the dialog explains why. Reconnect and click <strong>Try again</strong>.</li>
             <li><strong>Audio file missing:</strong> relink the file (clip menu → <strong>Relink missing file…</strong>), then try again.</li>
