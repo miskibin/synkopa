@@ -2216,9 +2216,15 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
         // stamp: a chord past it would be trimmed right after, and a successful reply must
         // not report notes nothing plays
         let rate = f64::from(pt.lane_rate(ch));
-        let eff_loop = match arg(a, "loop").map(|l| parse_loop(l, (pt.len * rate + 1e-6).floor() as u32)).transpose()? {
-            Some(l) => l,
-            None => pt.channel_loops.get(&ch).copied(),
+        // an automatic loop (bar / beat / step, asked now or already set) grows with the chord
+        let auto_loop = arg(a, "loop").and_then(Value::as_str).is_some_and(|m| matches!(m.trim().to_ascii_lowercase().as_str(), "bar" | "beat" | "step"));
+        let eff_loop = if auto_loop || (arg(a, "loop").is_none() && pt.channel_loop_modes.contains_key(&ch)) {
+            None
+        } else {
+            match arg(a, "loop").map(|l| parse_loop(l, (pt.len * rate + 1e-6).floor() as u32)).transpose()? {
+                Some(l) => l,
+                None => pt.channel_loops.get(&ch).copied(),
+            }
         };
         if eff_loop.is_some_and(|l| f64::from(step) >= f64::from(l) * 4.0 / rate - 1e-4) {
             return Err(format!("stamp: the channel loops its first {} steps — stamp inside the cell, or raise or clear the loop", eff_loop.unwrap()));
@@ -2228,6 +2234,7 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
         // re-stamping a step replaces its notes on that channel: no pile-up
         pt.notes.retain(|n| !(n.ch == ch && n.step == step));
         pt.notes.extend(pitches.iter().map(|&k| Note { v: 0.8, ..Note::new(ch, step, len, Some(k)) }));
+        pt.fit_auto_loops();
         Ok(json!({ "notes": pitches.iter().map(|&k| json!({ "step": step, "len": len, "p": k, "v": 0.8 })).collect::<Vec<_>>(), "label": wave_engine::transform::chord_name(&pitches) }))
     }).transpose()?;
     // A per-channel loop (FL Studio 20.1's channel looping): the channel's steps 0..n

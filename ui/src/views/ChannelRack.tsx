@@ -40,7 +40,7 @@ import { findPane, PANE_MIN } from '../lib/dock';
 import { prefs } from '../state/prefs';
 import { insertBoxClick, insertBoxDown, wheelInsert } from '../ui/InsertPicker';
 import { ChannelLed, toggleChannelWindow } from './ChannelWindow';
-import { drawKeyGraph, drawLane, drawRack, drawRackHead, handleX, laneCellAt, type LaneHandle, type LaneRow, type RackGeo, laneColor } from './patternDraw';
+import { drawKeyGraph, drawLane, drawRack, drawRackHead, handleShown, handleX, laneCellAt, type LaneHandle, type LaneRow, type RackGeo, laneColor } from './patternDraw';
 import { addChannelMenu, chanMenu, chanInsertChoice, insertMenu, insLabel, insTitle, loopAllMenu, patGeom, PatternChip, setLaneLength, toggleLoopAll, useDataVersion, useSize } from './patternShared';
 
 const GRAPH_H = 92;
@@ -171,7 +171,10 @@ function Rack(props: { z: number; docked?: boolean }) {
   const handleHit = (e: PointerEvent | MouseEvent): LaneHandle | null => {
     const { row } = cellAt(e), c = chans()[row];
     if (!c || rollRows().has(c.id)) return null;
-    const at = handleAt(c.id), x = handleX(at * unitOf(c.id), geo(), size().w), gx = e.clientX - cv.getBoundingClientRect().left;
+    const at = handleAt(c.id);
+    // a row end scrolled past the right edge has no handle: grabbing a pinned one would jump the loop to the view
+    if (!handleShown(at * unitOf(c.id), geo(), size().w)) return null;
+    const x = handleX(at * unitOf(c.id), geo(), size().w), gx = e.clientX - cv.getBoundingClientRect().left;
     return gx >= x - 4 && gx <= x + 5 ? { row, at, drag: false } : null;
   };
   /**

@@ -186,6 +186,8 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
 
 /** The lane handle's x on screen (px) for a row end after `s` 16ths: kept inside the canvas when the row ends at its edge. */
 export const handleX = (s: number, G: RackGeo, W: number) => Math.min(edgeX(s, G.cw) - G.sx, W - 3);
+/** Whether a row end after `s` 16ths is on screen: a handle scrolled out of view is not pinned to the edge and grabbed there. */
+export const handleShown = (s: number, G: RackGeo, W: number) => edgeX(s, G.cw) - G.sx <= W + BEAT_GAP;
 
 /** The lane-length handle: a grip in the channel's colour at the row's end; dragged, with the step count beside it. */
 function drawHandle(g: CanvasRenderingContext2D, G: RackGeo, y: number, _color: string, x: number, h: LaneHandle) {

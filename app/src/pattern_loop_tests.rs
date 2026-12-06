@@ -214,3 +214,15 @@ fn loop_bar_follows_the_notes() {
     let r = pattern(&h, &json!({ "id": pid, "ch": "Hat", "loop": 3 }), None).unwrap();
     assert_eq!(r["rows"].as_array().unwrap().iter().find(|row| row["ch"] == json!(ch)).unwrap()["loopMode"], serde_json::Value::Null);
 }
+
+#[test]
+fn a_stamp_past_an_automatic_loop_grows_it() {
+    // a one-bar Bar loop: a chord in bar 2 makes it two bars instead of refusing
+    let h = host();
+    let (pid, ch) = (pattern_id(&h), hat(&h));
+    pattern(&h, &json!({ "id": pid, "bars": 2, "ch": "Hat", "steps": "x..." }), None).unwrap();
+    pattern(&h, &json!({ "id": pid, "ch": "Hat", "loop": "bar" }), None).unwrap();
+    assert_eq!(loops_of(&h, pid), std::collections::BTreeMap::from([(ch, 16)]));
+    pattern(&h, &json!({ "id": pid, "ch": "Hat", "stamp": { "step": 16, "root": 60, "type": "min" } }), None).unwrap();
+    assert_eq!(loops_of(&h, pid), std::collections::BTreeMap::from([(ch, 32)]));
+}
