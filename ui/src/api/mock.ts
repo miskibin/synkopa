@@ -19,9 +19,9 @@ import { FACTORY_FILES, FACTORY_KIT, FACTORY_LISTED_FILES, factoryFile, LIB_SCHE
 
 /** Reverb mix (%) the engine computes for the research plate at a -18 dB send (autovocal::reverb_mix_for_send). */
 const MOCK_REVERB_MIX = 37.2;
-import { ERR_EXISTS, ERR_INVALID_TARGET, ERR_NO_CHORD_MODEL, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_REVISION_CONFLICT } from './errors';
+import { ERR_EXISTS, ERR_INVALID_TARGET, ERR_NO_CHORD_MODEL, ERR_NO_STRUCTURE_MODEL, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_REVISION_CONFLICT } from './errors';
 import { chordName, chordsIn, keyUsesFlats, simpleQuality, voiceChord } from '../lib/chords';
-import { findChordLoops } from '../lib/chordLoops';
+import { findChordLoops, nameChordLoops } from '../lib/chordLoops';
 import { projectEq } from '../lib/projectEq';
 import { LINEAR_CURVE, mapVelocity, sanitizeCurve } from '../lib/velocityCurve';
 import { applyAll, stripClipDefaults } from '../lib/applyOps';
@@ -53,7 +53,7 @@ import { synthVocal, vocalAt, vocalPeaks, type VocalSample } from './mockVocal';
 import type {
   AudioToMidiArgs, ClipSample, AudioToMidiResult,
   PreviewWave,
-  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, ChordModelStatus, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
+  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
 } from './types';
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
@@ -74,6 +74,7 @@ const BAND_F = new Float32Array(SPEC_BANDS).map((_, k) => 20 * Math.pow(1000, k 
 const delay = (ms = 0) => new Promise<void>(r => setTimeout(r, ms));
 /** The stem model download (crates/stems `MODEL_BYTES`). */
 const MOCK_CHORD_MODEL_BYTES = 17_080_550;
+const MOCK_STRUCTURE_MODEL_BYTES = 31_426_802;
 const MOCK_STEM_MODEL_BYTES = 90_358_774;
 const STEM_IDS: StemId[] = ['drums', 'bass', 'other', 'vocals'];
 /** stems_actions.rs `STEMS` (names and colours of the new tracks); `scale` shapes the mock's fake waveforms. */
@@ -1274,6 +1275,45 @@ export class MockBackend implements Backend {
   }
   // ---------- chords (app/src/chords_actions.rs, crates/engine/src/chords.rs) ----------
   private chordModel = false;
+  private structureModel = false;
+  private structureInstallJob: AbortController | undefined;
+  private structureAnalysisJob: { clipId: Id; controller: AbortController } | undefined;
+
+  async structureCancel(clipId?: Id): Promise<void> {
+    if (clipId === undefined) this.structureInstallJob?.abort();
+    else if (this.structureAnalysisJob?.clipId === clipId) this.structureAnalysisJob.controller.abort();
+  }
+  async structureModelStatus(): Promise<StructureModelStatus> {
+    return {
+      id: 'allin1', name: 'All-in-one song structure model', bytes: MOCK_STRUCTURE_MODEL_BYTES, installed: this.structureModel,
+      licenseNote: 'All-in-one by Taejun Kim et al. The code is MIT. The checkpoint repository is tagged MIT; distribution of the converted weights is pending confirmation.',
+      licenseUrl: 'https://huggingface.co/taejunkim/allinone',
+      path: 'Models/allin1.onnx',
+    };
+  }
+  async structureModelInstall(): Promise<StructureModelStatus> {
+    if (this.structureInstallJob) throw new Error('a song structure operation is already in progress');
+    if (this.structureModel) return this.structureModelStatus();
+    const job = new AbortController();
+    this.structureInstallJob = job;
+    try {
+      const total = MOCK_STRUCTURE_MODEL_BYTES;
+      for (let k = 0; k <= 10; k++) {
+        if (job.signal.aborted) throw new Error('cancelled');
+        if (this.stemsOffline) {
+          this.emit('model-progress', { id: 'allin1', done: 0, total: 0, error: 'download failed: offline' });
+          throw new Error('download failed: io: offline');
+        }
+        this.emit('model-progress', { id: 'allin1', done: Math.round(total * k / 10), total });
+        await delay(40);
+      }
+      if (job.signal.aborted) throw new Error('cancelled');
+      this.structureModel = true;
+      return this.structureModelStatus();
+    } finally {
+      this.structureInstallJob = undefined;
+    }
+  }
   async chordsModelStatus(): Promise<ChordModelStatus> {
     return {
       id: 'chordmini', name: 'ChordMini chord recognition model', bytes: MOCK_CHORD_MODEL_BYTES, installed: this.chordModel,
@@ -1294,12 +1334,41 @@ export class MockBackend implements Backend {
   }
   /** The demo audio "plays" a bar-long i–VI–III–VII loop in C minor (Cm7 Abmaj7 Eb Bb7) from the source's first beat;
    *  like the engine: on the project's beats, transposed by the clip's pitch, spelled for its key, folded at "simple". */
-  async chordsAnalyze(clipId: Id, detail: ChordDetail = 'full'): Promise<ChordAnalysis> {
+  async chordsAnalyze(clipId: Id, detail: ChordDetail = 'full', structure = false): Promise<ChordAnalysis> {
+    if (!structure) return this.analyzeChords(clipId, detail);
+    if (this.structureAnalysisJob) throw new Error('a song structure operation is already in progress');
+    const controller = new AbortController();
+    this.structureAnalysisJob = { clipId, controller };
+    try {
+      this.emit('structure-progress', { clipId, stage: 'chords', frac: 0 });
+      if (!this.structureModel) throw new Error(ERR_NO_STRUCTURE_MODEL + ' song section detection needs the all-in-one model');
+      return await this.analyzeChords(clipId, detail, controller.signal);
+    } finally {
+      this.structureAnalysisJob = undefined;
+    }
+  }
+
+  private async analyzeChords(clipId: Id, detail: ChordDetail, signal?: AbortSignal): Promise<ChordAnalysis> {
+    const checkCancelled = () => { if (signal?.aborted) throw new Error('cancelled'); };
     await delay(60);
+    checkCancelled();
     const c = this.p.clips.find(x => x.id === clipId);
     if (!c) throw new Error('no such clip');
     if (c.kind !== 'audio') throw new Error('only audio clips have chords');
     if (!this.chordModel) throw new Error(`${ERR_NO_CHORD_MODEL} chord detection needs its model (17 MB), which is not installed`);
+    if (signal) {
+      if (!this.stemModel) throw new Error(ERR_NO_STEM_MODEL + ' structure analysis needs the HTDemucs model to separate this audio');
+      this.emit('structure-progress', { clipId, stage: 'prepare', frac: 0 });
+      for (let k = 0; k <= 10; k++) {
+        checkCancelled();
+        this.emit('structure-progress', { clipId, stage: 'separate', frac: k / 10 });
+        await delay(16);
+      }
+      for (const stage of ['spectrogram', 'infer', 'decode'] as const) {
+        checkCancelled();
+        this.emit('structure-progress', { clipId, stage, frac: 0 });
+      }
+    }
     // a song of 32-bar sections: verse (Cm7 Abmaj7 Eb Bb7) for 16 bars, chorus (Ab Bb Gm Cm) for 8, the verse
     // again; the model mishears two bars (Gm for Eb in bar 7, Fm for Bb7 in bar 12), as a real one does
     const verse: [number, ChordQuality][] = [[0, 'm7'], [8, 'maj7'], [3, 'maj'], [10, '7']];
@@ -1322,20 +1391,43 @@ export class MockBackend implements Backend {
       if (prev && prev.end === a && prev.root === root && prev.quality === q) { prev.end = b; continue; }
       segs.push({ start: a, end: b, root, quality: q, name: chordName(root, q, flats), confidence: 0.62 + 0.08 * ((k * 7) % 5) });
     }
-    // the engine's whole bars of the clip (crates/engine/src/engine/analysis.rs `whole_bars`)
-    const sig = compiledSig(this.p.sigPoints), bars: [number, number][] = [];
-    for (let k = barAt(sig, c.start - 1e-6), guard = 0; guard < 100_000; k++, guard++) {
-      const a = beatAtBar(sig, k), b = beatAtBar(sig, k + 1);
-      if (a < c.start - 1e-6) continue;
-      if (b > end + 1e-6) break;
-      bars.push([a, b - a]);
+    if (!signal) {
+      // The project's whole signature-grid bars when structure is off.
+      const sig = compiledSig(this.p.sigPoints), bars: [number, number][] = [];
+      for (let k = barAt(sig, c.start - 1e-6), guard = 0; guard < 100_000; k++, guard++) {
+        const a = beatAtBar(sig, k), b = beatAtBar(sig, k + 1);
+        if (a < c.start - 1e-6) continue;
+        if (b > end + 1e-6) break;
+        bars.push([a, b - a]);
+      }
+      const firstBar = bars.length ? Math.max(0, barAt(sig, bars[0][0] + 1e-9)) : 0;
+      const loops = findChordLoops(segs, bars, firstBar, c.offset > 1e-6, flats);
+      return { clipId, start: c.start, end, detail, transpose, flats, segments: segs, loops, model: 'chordmini' };
     }
-    const firstBar = bars.length ? Math.max(0, barAt(sig, bars[0][0] + 1e-9)) : 0;
-    const loops = findChordLoops(segs, bars, firstBar, c.offset > 1e-6, flats);
-    return { clipId, start: c.start, end, detail, transpose, flats, segments: segs, loops, model: 'chordmini' };
+    const sourceBar = Math.max(0, Math.ceil((c.start - origin - 1e-6) / 4));
+    const songForm: Structure = { model: 'allin1', downbeats: [], sections: [] };
+    for (let k = sourceBar; origin + 4 * k <= end + 1e-6; k++) {
+      songForm.downbeats.push(Math.min(end, Math.max(c.start, origin + 4 * k)));
+    }
+    const addSection = (startBar: number, endBar: number, label: Section['label'], confidence: number) => {
+      const start = Math.max(c.start, origin + startBar * 4);
+      const stop = Math.min(end, origin + endBar * 4);
+      if (stop > start) songForm.sections.push({ start, end: stop, label, confidence });
+    };
+    for (let k = Math.max(0, Math.floor(c.offset / 128)) * 32; origin + k * 4 < end; k += 32) {
+      addSection(k, k + 16, 'verse', 0.88);
+      addSection(k + 16, k + 24, 'chorus', 0.94);
+      addSection(k + 24, k + 32, 'verse', 0.86);
+    }
+    const downbeatBars: [number, number][] = songForm.downbeats.slice(1).map((b, i) => [songForm.downbeats[i], b - songForm.downbeats[i]]);
+    const named = findChordLoops(segs, downbeatBars, sourceBar, c.offset > 1e-6, flats);
+    nameChordLoops(named, songForm.sections);
+    checkCancelled();
+    this.emit('structure-progress', { clipId, stage: 'complete', frac: 1 });
+    return { clipId, start: c.start, end, detail, transpose, flats, segments: segs, loops: named, model: 'chordmini', structure: songForm };
   }
   async chordsToPattern(a: ChordsToPatternArgs): Promise<ChordsToPatternResult> {
-    const an = await this.chordsAnalyze(a.clipId, a.detail ?? 'full');
+    const an = await this.chordsAnalyze(a.clipId, a.detail ?? 'full', a.structure);
     let segs: ChordSegment[], start: number, end: number, clipLen: number | null = null;
     if (a.loop != null) {
       const l = an.loops[a.loop];

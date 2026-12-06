@@ -575,6 +575,50 @@ describe('chords in the mock (app/src/chords_actions.rs)', () => {
     const simple = await be.chordsAnalyze(clipId, 'simple');
     expect(simple.segments.slice(0, 4).map(s => s.name)).toEqual(['Cm', 'Ab', 'Eb', 'Bb']);
   });
+  it('installs the structure model independently and labels the mock song loops', async () => {
+    const { be, clipId } = await setup();
+    await expect(be.chordsAnalyze(clipId, 'full', true)).rejects.toThrow(/^STRUCTURE_MODEL_MISSING:/);
+    expect(await be.structureModelStatus()).toMatchObject({ id: 'allin1', installed: false });
+    const steps: number[] = [];
+    await be.on('model-progress', event => { if (event.id === 'allin1') steps.push(event.done); });
+    const status = await be.structureModelInstall();
+    expect(status.installed).toBe(true);
+    expect(steps).toEqual(Array.from({ length: 11 }, (_, i) => Math.round(i * status.bytes / 10)));
+    await expect(be.chordsAnalyze(clipId, 'full', true)).rejects.toThrow(/^CHORD_MODEL_MISSING:/);
+    await be.chordsModelInstall();
+    await expect(be.chordsAnalyze(clipId, 'full', true)).rejects.toThrow(/^STEM_MODEL_MISSING:/);
+    await be.stemsModelInstall();
+    const clip = (await be.getState()).project.clips.find(x => x.id === clipId)!;
+    await be.applyOps([{ op: 'putClips', clips: [{ ...clip, start: 5, len: 128 }] }]);
+    const baseline = await be.chordsAnalyze(clipId);
+    expect(baseline.structure).toBeUndefined();
+    expect(baseline.loops.every(loop => loop.name === undefined)).toBe(true);
+    const result = await be.chordsAnalyze(clipId, 'full', true);
+    expect(result.structure?.downbeats.slice(0, 3)).toEqual([5, 9, 13]);
+    expect(result.structure?.sections.map(({ start, end, label }) => [start, end, label])).toEqual([
+      [5, 69, 'verse'], [69, 101, 'chorus'], [101, 133, 'verse'],
+    ]);
+    expect(result.loops.map(loop => loop.name)).toEqual(['Verse', 'Chorus']);
+  });
+  it('cancels the structure download and allows retry', async () => {
+    const { be } = await setup();
+    const install = be.structureModelInstall();
+    const cancelled = expect(install).rejects.toThrow(/^cancelled$/);
+    await be.structureCancel();
+    await cancelled;
+    expect((await be.structureModelStatus()).installed).toBe(false);
+    expect((await be.structureModelInstall()).installed).toBe(true);
+  });
+  it('keeps the structure model unavailable when its download fails offline', async () => {
+    const { be } = await setup();
+    be.stemsOffline = true;
+    let receive!: (error: string | undefined) => void;
+    const failure = new Promise<string | undefined>(resolve => { receive = resolve; });
+    await be.on('model-progress', event => { if (event.id === 'allin1') receive(event.error); });
+    await expect(be.structureModelInstall()).rejects.toThrow(/offline/);
+    expect(await failure).toBe('download failed: offline');
+    expect((await be.structureModelStatus()).installed).toBe(false);
+  });
   it('writes a loop once, its clip repeating it under the stretch where it plays', async () => {
     const { be, clipId } = await setup();
     await be.chordsModelInstall();

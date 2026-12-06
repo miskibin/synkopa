@@ -8,7 +8,7 @@ import type { MidiMap,
   ClipSample, PreviewWave,
   AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Relinked, RelinkSearch,
   KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect,
-  AudioToMidiArgs, AudioToMidiResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress, ChordAnalysis, ChordDetail, ChordModelStatus, ChordsToPatternArgs, ChordsToPatternResult,
+  AudioToMidiArgs, AudioToMidiResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress, ChordAnalysis, ChordDetail, ChordModelStatus, StructureModelStatus, StructureProgress, ChordsToPatternArgs, ChordsToPatternResult,
 } from './types';
 
 /** A key pressed (`down`) or released in a focused plugin window that Synkopa answers (`KeyboardEvent.code` / `.key`). */
@@ -65,6 +65,7 @@ export interface EventMap {
   'model-progress': ModelProgress;
   /** `extractStems` moved on (stage, fraction of the separation done). */
   'stems-progress': StemsProgress;
+  'structure-progress': StructureProgress;
   /** A stem export (`exportStems`) started the next file. */
   'export-progress': ExportProgress;
   /** The update installer is downloading (`updateDownload`). `total` is 0 when the size is unknown. */
@@ -134,7 +135,10 @@ export interface Backend {
   chordsModelInstall(): Promise<ChordModelStatus>;
   /** The chords of an audio clip on the project's beats. Rejects with `ERR_NO_CHORD_MODEL` when the model is missing.
    *  The first call per source takes a second or two; later ones (other detail, moved clip, new tempo) are instant. */
-  chordsAnalyze(clipId: Id, detail?: ChordDetail): Promise<ChordAnalysis>;
+  chordsAnalyze(clipId: Id, detail?: ChordDetail, structure?: boolean): Promise<ChordAnalysis>;
+  structureModelStatus(): Promise<StructureModelStatus>;
+  structureModelInstall(): Promise<StructureModelStatus>;
+  structureCancel(clipId?: Id): Promise<void>;
   /** "Send to piano roll": the clip's chords between project beats `from..to` (default the whole clip) as block chords
    *  (root in the bass, smooth voice leading) in a new pattern on `channel` (default a new Synkopa Keys piano), placed on
    *  the Playlist from the bar of the first chord on a free track below the audio. One undo step. */
@@ -558,7 +562,10 @@ export function tauriBackend(): Backend {
     musicAnalyze: a => invoke('music_analyze', { clipId: a?.clipId ?? null, excludeFx: a?.excludeFx ?? null }),
     chordsModelStatus: () => invoke('chords_model_status'),
     chordsModelInstall: () => invoke('chords_model_install'),
-    chordsAnalyze: (clipId, detail) => invoke('chords_analyze', { clipId, detail: detail ?? null }),
+    chordsAnalyze: (clipId, detail, structure = false) => invoke('chords_analyze', { clipId, detail: detail ?? null, structure }),
+    structureModelStatus: () => invoke('structure_model'),
+    structureModelInstall: () => invoke('structure_model_install'),
+    structureCancel: clipId => invoke('structure_cancel', { clipId: clipId ?? null }),
     chordsToPattern: args => invoke('chords_to_pattern', { args }),
     audioToMidi: args => invoke('audio_to_midi', { args }),
     autoVocalPlan: a => invoke('auto_vocal_plan', { clipId: a.clipId, beatClipId: a.beatClipId ?? null, style: a.style ?? null, bakeRider: a.bakeRider ?? null }),
