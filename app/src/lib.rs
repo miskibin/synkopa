@@ -111,6 +111,9 @@ impl App {
 }
 
 impl actions::Host for App {
+    fn variation_gpu(&self) -> Option<std::path::PathBuf> {
+        sketchpad::packaged_gpu(self)
+    }
     fn engine(&self) -> &Arc<Engine> {
         &self.engine
     }
@@ -728,10 +731,9 @@ async fn generate_variation(
     direction: String,
     options: Option<wave_loop_sketchpad::RepaintOptions>,
 ) -> R<u64> {
-    let engine = app.engine.clone();
-    let gpu = sketchpad::packaged_gpu(&app);
+    let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        sketchpad::generate_variation(&engine, clip_id, from, to, &direction, &options.unwrap_or_default(), gpu.as_deref())
+        actions::generate_variation(&*a, clip_id, from, to, &direction, &options.unwrap_or_default())
     })
     .await
     .map_err(es)?

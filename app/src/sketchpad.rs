@@ -342,19 +342,11 @@ mod tests {
         assert!(errors.is_empty());
         let id = clips[0];
         let before = e.render(0.0, 8.0, 0.0, 48000).unwrap();
-        let take = generate_variation(
-            e,
-            id,
-            4.0,
-            8.0,
-            "Electric bass, syncopated phrase, same tone.",
-            &RepaintOptions {
-                model: std::env::var("SYNKOPA_TEST_MODEL").unwrap_or_default(),
-                device: std::env::var("SYNKOPA_TEST_DEVICE").unwrap_or_default(),
-            },
-            None,
-        )
-        .unwrap();
+        let result = crate::actions::control(&host, "generate_variation", &json!({
+            "clip":id,"from":4.0,"to":8.0,"direction":"Electric bass, syncopated phrase, same tone.",
+            "options":{"model":std::env::var("SYNKOPA_TEST_MODEL").unwrap_or_default(),"device":std::env::var("SYNKOPA_TEST_DEVICE").unwrap_or_default()}
+        }), None, None).unwrap();
+        let take = result["take"].as_u64().unwrap();
         let p = e.project();
         let comp = &p.comps[0];
         assert!(!comp.regions.iter().any(|r| r.take == take));

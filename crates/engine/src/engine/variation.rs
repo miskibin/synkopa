@@ -27,6 +27,10 @@ impl VariationInput {
     }
 }
 
+fn has_clip_automation(p: &Project, id: Id) -> bool {
+    p.automations.iter().any(|a| matches!(a.target, AutoTarget::ClipGain { id: k } | AutoTarget::ClipPan { id: k } if k == id))
+}
+
 impl Engine {
     pub fn variation_input(&self, id: Id, from: f64, to: f64) -> Result<VariationInput, EngineError> {
         let err = |s: &str| EngineError::Msg(s.into());
@@ -54,11 +58,7 @@ impl Engine {
                 {
                     return Err(err("Export this processed clip in place before generating a variation."));
                 }
-                if c.project
-                    .automations
-                    .iter()
-                    .any(|a| matches!(a.target, AutoTarget::ClipGain { id: k } | AutoTarget::ClipPan { id: k } if k == id))
-                {
+                if has_clip_automation(&c.project, id) {
                     return Err(err("Export this automated clip in place before generating a variation."));
                 }
                 let end = clip.offset + clip.len;
@@ -129,6 +129,7 @@ impl Engine {
             || audio_dir(&c) != dir
             || c.project.tempo_map() != input.tempo
             || c.project.clips.iter().find(|x| x.id == input.clip.id) != Some(&input.clip)
+            || (input.clip.kind == ClipKind::Audio && has_clip_automation(&c.project, input.clip.id))
             || (input.clip.kind == ClipKind::Comp && c.project.comp(input.clip.source) != Some(&input.comp))
             || input.audio.iter().any(|(id, old)| c.sources.get(*id).is_none_or(|cur| !Arc::ptr_eq(old, cur)))
         {

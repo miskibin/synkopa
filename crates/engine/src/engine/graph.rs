@@ -747,7 +747,17 @@ fn declick_exposed_edges(p: &Project, clips: &mut [ClipRt]) {
     let tempo = p.tempo_map();
     let joined = audio_joins(p);
     for c in clips.iter_mut() {
-        let ClipSrc::Audio(a) = &c.src else { continue };
+        let a = match &c.src {
+            ClipSrc::Audio(a) => a,
+            ClipSrc::Comp(cp) => {
+                let [s] = cp.segs.as_slice() else { continue };
+                if !s.plays_original(c.offset, c.offset + c.end - c.start) {
+                    continue;
+                }
+                &s.audio
+            }
+            _ => continue,
+        };
         let (join_in, join_out) = joined.get(&c.id).copied().unwrap_or_default();
         let (expose_in, expose_out) = exposed_ends(&tempo, c.start, c.end, c.start - c.offset, c.rate, a);
         if expose_in && !join_in {
@@ -793,8 +803,27 @@ pub(crate) fn audio_joins(p: &Project) -> HashMap<Id, (bool, bool)> {
     };
     // the playing audio clips of each (track, source), by start
     let mut groups: HashMap<(u32, Id), Vec<&Clip>> = HashMap::new();
-    for c in p.clips.iter().filter(|c| c.kind == ClipKind::Audio && !c.muted) {
-        groups.entry((c.track, c.source)).or_default().push(c);
+    for c in p.clips.iter().filter(|c| !c.muted) {
+        let source = match c.kind {
+            ClipKind::Audio => c.source,
+            ClipKind::Comp => {
+                let Some(cp) = p.comp(c.source) else { continue };
+                let [r] = cp.regions.as_slice() else { continue };
+                let Some(t) = cp.take(r.take) else { continue };
+                if r.from > c.offset
+                    || r.to + EPS < c.offset + c.len
+                    || r.xfade != Some(0.0)
+                    || t.start != 0.0
+                    || t.offset != 0.0
+                    || t.len + EPS < c.offset + c.len
+                {
+                    continue;
+                }
+                t.source
+            }
+            _ => continue,
+        };
+        groups.entry((c.track, source)).or_default().push(c);
     }
     let mut out: HashMap<Id, (bool, bool)> = HashMap::new();
     for g in groups.values_mut() {

@@ -30,6 +30,13 @@ pub struct CompSeg {
     offset: f64,
 }
 
+impl CompSeg {
+    /// A single unshifted, unfaded source can use the same timeline declicking as a plain audio clip.
+    pub(crate) fn plays_original(&self, from: f64, to: f64) -> bool {
+        self.take_start == 0.0 && self.offset == 0.0 && self.xin == 0.0 && self.xout == 0.0 && self.a <= from && self.b + 1e-6 >= to
+    }
+}
+
 /// A comp ready to play. Segments are sorted by `a`.
 pub struct CompRt {
     pub segs: Vec<CompSeg>,
