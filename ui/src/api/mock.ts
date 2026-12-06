@@ -21,6 +21,7 @@ import { FACTORY_FILES, FACTORY_KIT, FACTORY_LISTED_FILES, factoryFile, LIB_SCHE
 const MOCK_REVERB_MIX = 37.2;
 import { ERR_EXISTS, ERR_INVALID_TARGET, ERR_NO_CHORD_MODEL, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_REVISION_CONFLICT } from './errors';
 import { chordName, chordsIn, keyUsesFlats, simpleQuality, voiceChord } from '../lib/chords';
+import { findChordLoops } from '../lib/chordLoops';
 import { projectEq } from '../lib/projectEq';
 import { LINEAR_CURVE, mapVelocity, sanitizeCurve } from '../lib/velocityCurve';
 import { applyAll, stripClipDefaults } from '../lib/applyOps';
@@ -52,7 +53,7 @@ import { synthVocal, vocalAt, vocalPeaks, type VocalSample } from './mockVocal';
 import type {
   AudioToMidiArgs, ClipSample, AudioToMidiResult,
   PreviewWave,
-  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, ChordModelStatus, ChordQuality, ChordSegment, ChordsToPatternResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
+  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, ChordModelStatus, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
 } from './types';
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
@@ -1311,7 +1312,12 @@ export class MockBackend implements Backend {
     if (!c) throw new Error('no such clip');
     if (c.kind !== 'audio') throw new Error('only audio clips have chords');
     if (!this.chordModel) throw new Error(`${ERR_NO_CHORD_MODEL} chord detection needs its model (17 MB), which is not installed`);
-    const loop: [number, ChordQuality][] = [[0, 'm7'], [8, 'maj7'], [3, 'maj'], [10, '7']];
+    // a song of 32-bar sections: verse (Cm7 Abmaj7 Eb Bb7) for 16 bars, chorus (Ab Bb Gm Cm) for 8, the verse
+    // again; the model mishears two bars (Gm for Eb in bar 7, Fm for Bb7 in bar 12), as a real one does
+    const verse: [number, ChordQuality][] = [[0, 'm7'], [8, 'maj7'], [3, 'maj'], [10, '7']];
+    const chorus: [number, ChordQuality][] = [[8, 'maj'], [10, 'maj'], [7, 'min'], [0, 'min']];
+    const misheard: Record<number, [number, ChordQuality]> = { 6: [7, 'min'], 11: [5, 'min'] };
+    const songBar = (k: number): [number, ChordQuality] => misheard[k] ?? ((k % 32) >= 16 && (k % 32) < 24 ? chorus : verse)[k % 4];
     const stretch = c.stretch ?? 1;
     const transpose = Math.round((c.pitch ?? 0) + (c.resample ? -12 * Math.log2(Math.max(0.25, stretch)) : 0));
     const flats = keyUsesFlats(0, true);
@@ -1319,28 +1325,50 @@ export class MockBackend implements Backend {
     const origin = c.start - c.offset, end = c.start + c.len;
     const segs: ChordSegment[] = [];
     for (let k = Math.max(0, Math.floor((c.start - origin) / 4)); origin + 4 * k < end - 1e-6; k++) {
-      const [r, q0] = loop[k % 4];
+      const [r, q0] = songBar(k);
       const q = detail === 'simple' ? simpleQuality(q0) : q0;
       const root = (r + transpose + 120) % 12;
       const prev = segs[segs.length - 1];
       const a = Math.max(origin + 4 * k, c.start), b = Math.min(origin + 4 * k + 4, end);
       if (b - a < 0.5 - 1e-9 && prev) { prev.end = b; continue; }
+      if (prev && prev.end === a && prev.root === root && prev.quality === q) { prev.end = b; continue; }
       segs.push({ start: a, end: b, root, quality: q, name: chordName(root, q, flats), confidence: 0.62 + 0.08 * ((k * 7) % 5) });
     }
-    return { clipId, start: c.start, end, detail, transpose, flats, segments: segs, model: 'chordmini' };
+    // the engine's whole bars of the clip (crates/engine/src/engine/analysis.rs `whole_bars`)
+    const sig = compiledSig(this.p.sigPoints), bars: [number, number][] = [];
+    for (let k = barAt(sig, c.start - 1e-6), guard = 0; guard < 100_000; k++, guard++) {
+      const a = beatAtBar(sig, k), b = beatAtBar(sig, k + 1);
+      if (a < c.start - 1e-6) continue;
+      if (b > end + 1e-6) break;
+      bars.push([a, b - a]);
+    }
+    const firstBar = bars.length ? Math.max(0, barAt(sig, bars[0][0] + 1e-9)) : 0;
+    const loops = findChordLoops(segs, bars, firstBar, c.offset > 1e-6, flats);
+    return { clipId, start: c.start, end, detail, transpose, flats, segments: segs, loops, model: 'chordmini' };
   }
-  async chordsToPattern(a: { clipId: Id; from?: number; to?: number; detail?: ChordDetail; channel?: Id | null }): Promise<ChordsToPatternResult> {
+  async chordsToPattern(a: ChordsToPatternArgs): Promise<ChordsToPatternResult> {
     const an = await this.chordsAnalyze(a.clipId, a.detail ?? 'full');
-    const from = Math.min(Math.max(a.from ?? an.start, an.start), an.end), to = Math.min(Math.max(a.to ?? an.end, from), an.end);
-    const segs = chordsIn(an.segments, from, to);
-    if (!segs.length) throw new Error('no chords were detected in that part of the clip');
-    // the pattern starts on the bar of the first chord (the signature map's, like the engine)
-    const sig = compiledSig(this.p.sigPoints);
-    const start = beatAtBar(sig, barAt(sig, segs[0].start));
+    let segs: ChordSegment[], start: number, end: number, clipLen: number | null = null;
+    if (a.loop != null) {
+      const l = an.loops[a.loop];
+      if (!l) throw new Error(`the clip has ${an.loops.length} chord loops, there is no loop ${a.loop}`);
+      segs = l.chords.map(s => ({ ...s, start: s.start + l.start, end: s.end + l.start }));
+      start = l.start; end = l.start + l.len;
+      const spanEnd = l.spans.find(s => s[0] <= l.start + 1e-6 && l.start < s[1])?.[1] ?? l.start + l.len;
+      clipLen = Math.max(1, Math.floor((spanEnd - l.start) / l.len + 1e-6)) * l.len;
+    } else {
+      const from = Math.min(Math.max(a.from ?? an.start, an.start), an.end), to = Math.min(Math.max(a.to ?? an.end, from), an.end);
+      segs = chordsIn(an.segments, from, to);
+      if (!segs.length) throw new Error('no chords were detected in that part of the clip');
+      // the pattern starts on the bar of the first chord (the signature map's, like the engine)
+      const sig = compiledSig(this.p.sigPoints);
+      start = beatAtBar(sig, barAt(sig, segs[0].start));
+      end = segs[segs.length - 1].end;
+    }
     const src = this.p.sources.find(x => x.id === this.p.clips.find(c => c.id === a.clipId)?.ref)?.name ?? '';
     const made = this.putPatternUnderClip({
       clipId: a.clipId, channel: a.channel ?? null, name: src ? `Chords – ${src}` : 'Chords', color: '#e0a44a', start,
-      end: segs[segs.length - 1].end, label: 'Send chords to piano roll',
+      end, clipLen, label: 'Send chords to piano roll',
     }, ch => {
       const notes: Note[] = [];
       let up: number[] | null = null;
@@ -1356,7 +1384,7 @@ export class MockBackend implements Backend {
   /** The engine's `put_pattern_under_clip` (app/src/chords_actions.rs): a pattern from bar beat `start` to at least `end`
    *  on `channel` (else a new Synkopa Keys piano), its clip on the first free track below the audio, one undo step. */
   private putPatternUnderClip(
-    pl: { clipId: Id; channel: Id | null; name: string; color: string; start: number; end: number; label: string },
+    pl: { clipId: Id; channel: Id | null; name: string; color: string; start: number; end: number; clipLen?: number | null; label: string },
     notesFor: (ch: Id) => Note[],
   ): { patternId: Id; channelId: Id; newChannel: boolean; clipId: Id | null; track: number; start: number; revision: number } {
     const clip = this.p.clips.find(x => x.id === pl.clipId);
@@ -1371,7 +1399,11 @@ export class MockBackend implements Backend {
     }
     const start = pl.start;
     // whole bars of the signature where the pattern lands; the pattern keeps that grid
-    const bar = barBeatsAt(compiledSig(this.p.sigPoints), start);
+    let bar = barBeatsAt(compiledSig(this.p.sigPoints), start);
+    // a loop over bars of mixed lengths is not whole bars of its first: the pattern takes the loop as its bar, so
+    // its clip repeats it exactly (the engine's `put_pattern_under_clip`)
+    const exact = pl.end - start;
+    if (pl.clipLen != null && Math.abs(Math.round(exact / bar) * bar - exact) > 1e-6 && Math.abs(exact * 4 - Math.round(exact * 4)) < 1e-9) bar = exact;
     const len = Math.max(1, Math.ceil((pl.end - start) / bar - 1e-6)) * bar;
     const taken = (n: string) => this.p.patterns.some(p => p.name === n);
     let name = pl.name;
@@ -1379,11 +1411,12 @@ export class MockBackend implements Backend {
     const patternId = next++;
     ops.push({ op: 'putPattern', pattern: { id: patternId, name, color: pl.color, len, minLen: bar, ...(Math.abs(bar - 4) > 1e-9 ? { bar } : {}), notes: notesFor(ch) } });
     const nt = this.p.tracks.length;
-    const free = (t: number) => !this.p.clips.some(x => x.track === t && x.start < start + len && x.start + x.len > start);
+    const clipLen = Math.max(len, pl.clipLen ?? len);
+    const free = (t: number) => !this.p.clips.some(x => x.track === t && x.start < start + clipLen && x.start + x.len > start);
     const order = [...Array.from({ length: Math.max(0, nt - clip.track - 1) }, (_, i) => clip.track + 1 + i), ...Array.from({ length: Math.min(clip.track + 1, nt) }, (_, i) => i)];
     const track = order.find(free) ?? Math.max(0, nt - 1);
     const clipId = next++;
-    if (nt > 0) ops.push({ op: 'putClips', clips: [newClip(clipId, track, start, len, 'pat', patternId)] });
+    if (nt > 0) ops.push({ op: 'putClips', clips: [newClip(clipId, track, start, clipLen, 'pat', patternId)] });
     try { this.p = applyAll(this.p, ops); } catch (e) { this.p = prev; throw e; }
     this.p.nextId = Math.max(this.p.nextId, next);
     // the engine commits this through `apply_with_library_labeled` with the same label

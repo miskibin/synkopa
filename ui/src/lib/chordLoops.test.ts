@@ -1,0 +1,68 @@
+// The mock's port of crates/engine/src/chord_loops.rs: the same cases as chord_loops_tests.rs.
+import { describe, expect, it } from 'vitest';
+import type { ChordLoop, ChordQuality, ChordSegment } from '../api/types';
+import { findChordLoops } from './chordLoops';
+import { chordName } from './chords';
+
+type C = [number, ChordQuality];
+const AM: C = [9, 'min'], F: C = [5, 'maj'], Cc: C = [0, 'maj'], G: C = [7, 'maj'], E: C = [4, 'maj'], DM: C = [2, 'min'];
+const bars = (n: number, from = 0): [number, number][] => Array.from({ length: n }, (_, i) => [(from + i) * 4, 4]);
+function song(perBar: C[], at = 0): ChordSegment[] {
+  const out: ChordSegment[] = [];
+  perBar.forEach(([root, quality], i) => {
+    const start = at + i * 4, last = out[out.length - 1];
+    if (last && last.root === root && last.quality === quality) { last.end = start + 4; return; }
+    out.push({ start, end: start + 4, root, quality, name: chordName(root, quality, false), confidence: 0.8 });
+  });
+  return out;
+}
+const names = (l: ChordLoop) => l.chords.map(c => c.name);
+const cycle = (prog: C[], n: number) => Array.from({ length: n }, (_, i) => prog[i % prog.length]);
+
+describe('findChordLoops', () => {
+  it('finds a four-bar loop over the whole song', () => {
+    const loops = findChordLoops(song(cycle([AM, F, Cc, G], 24)), bars(24), 0, false, false);
+    expect(loops).toHaveLength(1);
+    expect(names(loops[0])).toEqual(['Am', 'F', 'C', 'G']);
+    expect(loops[0]).toMatchObject({ start: 0, len: 16, bars: 4, repeats: 6, spans: [[0, 96]] });
+  });
+  it('outvotes misheard bars', () => {
+    const prog = cycle([AM, F, Cc, G], 32);
+    prog[6] = E; prog[18] = E; prog[13] = DM;
+    const l = findChordLoops(song(prog), bars(32), 0, false, false)[0];
+    expect(names(l)).toEqual(['Am', 'F', 'C', 'G']);
+    expect(l.repeats).toBe(8);
+    expect(l.agreement).toBeGreaterThan(0.85);
+    expect(l.agreement).toBeLessThan(1);
+  });
+  it('keeps an eight-bar progression whole', () => {
+    const l = findChordLoops(song(cycle([AM, F, Cc, G, AM, F, Cc, E], 32)), bars(32), 0, false, false)[0];
+    expect(l.bars).toBe(8);
+  });
+  it('splits verse and chorus, joins a returning verse and starts it where it first plays', () => {
+    const v = [AM, F, Cc, G], ch = [F, G, Cc, AM];
+    const prog = [...v, ...v, ...ch, ...ch, ...cycle(v, 24)];
+    prog[30] = E;
+    const loops = findChordLoops(song(prog), bars(prog.length), 0, false, false);
+    expect(loops).toHaveLength(2);
+    expect(names(loops[0])).toEqual(['Am', 'F', 'C', 'G']);
+    expect(loops[0]).toMatchObject({ start: 0, spans: [[0, 32], [64, 160]], repeats: 8 });
+    expect(names(loops[1])).toEqual(['F', 'G', 'C', 'Am']);
+  });
+  it('starts a cut clip on the song grid, an uncut one where it starts', () => {
+    const prog = Array.from({ length: 24 }, (_, i) => [AM, F, Cc, G][(i + 1) % 4]);
+    expect(findChordLoops(song(prog, 4), bars(24, 1), 1, true, false)[0].start).toBe(16);
+    const l = findChordLoops(song(prog, 4), bars(24, 1), 1, false, false)[0];
+    expect([l.start, names(l)]).toEqual([4, ['F', 'C', 'G', 'Am']]);
+  });
+  it('finds nothing in a through-composed part, a held chord or too few bars', () => {
+    expect(findChordLoops(song([AM, F, Cc, G, E, DM, Cc, AM, F, G, E, AM]), bars(12), 0, false, false)).toEqual([]);
+    expect(findChordLoops(song(cycle([AM], 16)), bars(16), 0, false, false)).toEqual([]);
+    expect(findChordLoops(song([AM, F, Cc, G, AM, F]), bars(6), 0, false, false)).toEqual([]);
+  });
+  it('counts song bars from the signature map', () => {
+    const segs = song([Cc, G, Cc, G], 12);
+    const l = findChordLoops(segs, [[12, 4], [16, 4], [20, 4], [24, 4]], 4, true, false)[0];
+    expect([names(l), l.start, l.repeats]).toEqual([['C', 'G'], 12, 2]);
+  });
+});

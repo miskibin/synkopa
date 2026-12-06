@@ -570,8 +570,26 @@ describe('chords in the mock (app/src/chords_actions.rs)', () => {
     expect(a.segments.slice(0, 4).map(s => s.name)).toEqual(['Cm7', 'Abmaj7', 'Eb', 'Bb7']);
     expect(a.segments[0].start).toBe(4);
     expect(a.segments.every(s => s.start >= a.start && s.end <= a.end)).toBe(true);
+    // two repeats of the verse with a misheard bar: too little to tell a loop
+    expect(a.loops).toEqual([]);
     const simple = await be.chordsAnalyze(clipId, 'simple');
     expect(simple.segments.slice(0, 4).map(s => s.name)).toEqual(['Cm', 'Ab', 'Eb', 'Bb']);
+  });
+  it('writes a loop once, its clip repeating it under the stretch where it plays', async () => {
+    const { be, clipId } = await setup();
+    await be.chordsModelInstall();
+    // the song's first 16 bars: four verses, two of their bars misheard
+    const c = (await be.getState()).project.clips.find(x => x.id === clipId)!;
+    await be.applyOps([{ op: 'putClips', clips: [{ ...c, len: 64 }] }]);
+    const a = await be.chordsAnalyze(clipId);
+    expect(a.loops.map(l => l.chords.map(x => x.name))).toEqual([['Cm7', 'Abmaj7', 'Eb', 'Bb7']]);
+    expect(a.loops[0]).toMatchObject({ start: 4, len: 16, bars: 4, repeats: 4, spans: [[4, 68]] });
+    const r = await be.chordsToPattern({ clipId, loop: 0 });
+    expect(r).toMatchObject({ newChannel: true, chords: 4, start: 4 });
+    const p = (await be.getState()).project;
+    expect(p.patterns.find(x => x.id === r.patternId)!.len).toBe(16);
+    expect(p.clips.find(x => x.id === r.clipId)).toMatchObject({ start: 4, len: 64 });
+    await expect(be.chordsToPattern({ clipId, loop: 5 })).rejects.toThrow(/no loop 5/);
   });
   it('writes the picked chords to a new pattern on a new piano in one undo step', async () => {
     const { be, clipId } = await setup();

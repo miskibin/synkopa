@@ -121,7 +121,16 @@ pub fn audio_to_midi(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<V
     let name = if src_name.is_empty() { "Melody".to_string() } else { format!("Melody – {src_name}") };
     let made = put_pattern_under_clip(
         e,
-        &PatternPlan { clip_id, channel, name: &name, color: COLOR, start: bar / 4.0, end: end / 4.0, label: "Convert melody to MIDI" },
+        &PatternPlan {
+            clip_id,
+            channel,
+            name: &name,
+            color: COLOR,
+            start: bar / 4.0,
+            end: end / 4.0,
+            clip_len: None,
+            label: "Convert melody to MIDI",
+        },
         if_revision,
         |ch| {
             notes

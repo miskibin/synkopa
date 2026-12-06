@@ -515,8 +515,20 @@ export interface ChordSegment { start: number; end: number; root: number; qualit
  *  clip's own pitch shift (`transpose`), spelled with flats when the clip is in a flat key. */
 export interface ChordAnalysis {
   clipId: Id; start: number; end: number; detail: ChordDetail; transpose: number; flats: boolean;
-  segments: ChordSegment[]; model: string;
+  segments: ChordSegment[];
+  /** The progressions the clip repeats (verse, chorus…), longest-playing first. */
+  loops: ChordLoop[];
+  model: string;
 }
+/** A repeating chord progression (crates/engine/src/chord_loops.rs): its first full repetition starts at project
+ *  beat `start` and lasts `len` beats (`bars` bars); `chords` in beats from its start, each the chord most
+ *  repetitions play there (`confidence` = the share that agree); `spans` = where it plays `[from, to)`;
+ *  `repeats` = full repetitions; `agreement` 0..1 = how consistently the repetitions match it. */
+export interface ChordLoop {
+  start: number; len: number; bars: number; chords: ChordSegment[]; spans: [number, number][]; repeats: number; agreement: number;
+}
+/** `chords_to_pattern`: `from..to` (project beats, default the whole clip), or `loop` = an index into `loops`. */
+export interface ChordsToPatternArgs { clipId: Id; from?: number; to?: number; loop?: number | null; detail?: ChordDetail; channel?: Id | null }
 /** `chords_model`: the chord recognition model (downloaded on first use). */
 export interface ChordModelStatus { id: string; name: string; bytes: number; installed: boolean; licenseNote: string; licenseUrl: string; path: string }
 /** `audio_to_midi` (Convert to MIDI, melody): `shortest` seconds, `quantize` steps (0 = as sung), `velocity` 0..1

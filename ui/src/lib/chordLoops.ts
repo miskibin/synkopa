@@ -1,0 +1,168 @@
+// The chord loops of a clip, for the in-browser mock: a port of crates/engine/src/chord_loops.rs (keep the two
+// in step). The engine answers `loops` with `chords_analyze`; the dialog only reads them.
+import type { ChordLoop, ChordQuality, ChordSegment } from '../api/types';
+import { chordName } from './chords';
+
+const QUALITIES: ChordQuality[] = ['maj', 'min', '7', 'maj7', 'm7', 'sus2', 'sus4', 'dim'];
+const NO_CHORD = 12 * QUALITIES.length;
+const PERIODS = [1, 2, 3, 4, 6, 8];
+const CELLS_PER_BEAT = 2;
+const BAR_MATCH = 0.75;
+const LONGER_MARGIN = 0.05;
+const MAX_LOOPS = 4;
+
+interface Bar { start: number; len: number; cells: number[] }
+interface Cand { period: number; from: number; to: number; phase: number; cells: number[][]; support: number[][]; agreement: number }
+
+const cls = (root: number, q: ChordQuality) => (((root % 12) + 12) % 12) * QUALITIES.length + QUALITIES.indexOf(q);
+const repeats = (c: Cand) => Math.floor((c.to - c.phase) / c.period);
+const distinct = (c: Cand) => new Set(c.cells.flat().filter(x => x !== NO_CHORD)).size;
+const overlap = (a: Cand, b: Cand) => Math.max(0, Math.min(a.to, b.to) - Math.max(a.from, b.from));
+
+function sampleBar(segs: readonly ChordSegment[], start: number, len: number): Bar {
+  const n = Math.max(1, Math.round(len * CELLS_PER_BEAT)), w = len / n;
+  const cells = Array.from({ length: n }, (_, i) => {
+    const mid = start + (i + 0.5) * w;
+    const s = segs.find(x => x.start <= mid && mid < x.end);
+    return s ? cls(s.root, s.quality) : NO_CHORD;
+  });
+  return { start, len, cells };
+}
+
+function barMatch(a: Bar, b: Bar): number {
+  if (a.cells.length !== b.cells.length) return 0;
+  let heard = 0, same = 0;
+  a.cells.forEach((x, i) => { const y = b.cells[i]; if (x === NO_CHORD && y === NO_CHORD) return; heard++; if (x === y) same++; });
+  return heard ? same / heard : 0;
+}
+
+const consensus = (g: Bar[], p: number, from: number, to: number, phase: number) => vote(g, p, [[from, to, phase, 0]]);
+
+/** The engine's `vote`: bar `b` of stretch `[from, to, phase, rot]` is place `(b - phase - rot) mod p` of the loop. */
+function vote(g: Bar[], p: number, stretches: [number, number, number, number][]): Cand | null {
+  const [from, to, phase] = stretches[0];
+  const cells: number[][] = [], support: number[][] = [];
+  let agree = 0, heard = 0;
+  for (let o = 0; o < p; o++) {
+    const at: Bar[] = [];
+    for (const [f, t, ph, rot] of stretches) for (let b = f; b < t; b++) if ((b + 2 * p - (ph % p) - rot) % p === o) at.push(g[b]);
+    const count = g[phase + o].cells.length;
+    if (at.some(b => b.cells.length !== count)) return null;
+    const row: number[] = [], sup: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const votes: [number, number][] = [];
+      for (const b of at) { const c = b.cells[i]; const v = votes.find(x => x[0] === c); if (v) v[1]++; else votes.push([c, 1]); }
+      const best = votes.reduce<[number, number]>((m, v) => (v[1] > m[1] || (v[1] === m[1] && m[0] === NO_CHORD) ? v : m), [NO_CHORD, 0]);
+      row.push(best[0]); sup.push(best[1] / Math.max(1, at.length));
+      const silent = votes.find(v => v[0] === NO_CHORD)?.[1] ?? 0;
+      if (best[0] !== NO_CHORD) agree += best[1];
+      heard += at.length - silent;
+    }
+    cells.push(row); support.push(sup);
+  }
+  return { period: p, from, to, phase, cells, support, agreement: heard ? agree / heard : 0 };
+}
+
+function tiles(x: Cand, y: Cand): boolean {
+  const shift = (x.phase + y.period - (y.phase % y.period)) % y.period;
+  let same = 0, all = 0;
+  for (let o = 0; o < x.cells.length; o++) {
+    const row = x.cells[o], yr = y.cells[(o + shift) % y.period];
+    if (yr.length !== row.length) return false;
+    row.forEach((a, i) => { all++; if (a === yr[i]) same++; });
+  }
+  return all > 0 && same * 10 >= all * 9;
+}
+
+/** The rotation `r` with `a[o]` ≈ `b[(o + r) % p]` (90 % of cells), or -1 when they are different loops. */
+function sameLoop(a: number[][], b: number[][]): number {
+  const p = a.length;
+  for (let r = 0; r < p; r++) {
+    let same = 0, all = 0, ok = true;
+    for (let o = 0; o < p && ok; o++) {
+      const x = a[o], y = b[(o + r) % p];
+      if (x.length !== y.length) { ok = false; break; }
+      x.forEach((u, i) => { all++; if (u === y[i]) same++; });
+    }
+    if (ok && all > 0 && same * 10 >= all * 9) return r;
+  }
+  return -1;
+}
+
+/** The chord loops in `segments` on the whole bars `bars` (`[start, len]`, consecutive; the first is song bar
+ *  `firstBar`, 0-based); `cut` = the clip starts
+ *  inside its audio (a loop from the clip's start then starts on the song's bar grid). Longest-playing first. */
+export function findChordLoops(segments: readonly ChordSegment[], bars: readonly [number, number][], firstBar: number, cut: boolean, flats: boolean): ChordLoop[] {
+  const g = bars.map(([s, l]) => sampleBar(segments, s, l));
+  const n = g.length;
+  let cands: Cand[] = [];
+  for (const p of PERIODS) {
+    if (2 * p > n) break;
+    const m = (a: number, b: number) => a >= 0 && a < n && b < n && barMatch(g[a], g[b]) >= BAR_MATCH;
+    const misheard = Array.from({ length: n }, (_, j) => {
+      const fits = (j >= p && m(j - p, j)) || m(j, j + p);
+      const around = (j >= p && m(j - p, j + p)) || (j < p && m(j + p, j + 2 * p)) || (j >= 2 * p && j + p >= n && m(j - 2 * p, j - p));
+      return !fits && around;
+    });
+    const lone = (j: number) => misheard[j] && !(j > 0 && misheard[j - 1]) && !(j + 1 < n && misheard[j + 1]);
+    const good = Array.from({ length: n - p }, (_, k) => m(k, k + p) || lone(k) || lone(k + p));
+    let k = 0;
+    while (k < good.length) {
+      if (!good[k]) { k++; continue; }
+      const from = k;
+      while (k < good.length && good[k]) k++;
+      const to = k + p;
+      if (to - from < 2 * p) continue;
+      let phase = from;
+      if (from === 0 && cut) for (let o = 0; o < p; o++) if ((firstBar + from + o) % p === 0) { phase = from + o; break; }
+      if (to - phase < 2 * p) continue;
+      const c = consensus(g, p, from, to, phase);
+      if (c && distinct(c) >= 2) cands.push(c);
+    }
+  }
+  cands = cands.filter(x => !cands.some(y => y.period < x.period && x.period % y.period === 0 && overlap(x, y) * 2 >= x.to - x.from
+    && (tiles(x, y) || x.agreement < y.agreement + LONGER_MARGIN)));
+  const score = (c: Cand) => (c.to - c.from) * c.agreement;
+  cands.sort((a, b) => score(b) - score(a) || a.period - b.period || a.from - b.from);
+  const chosen: Cand[] = [];
+  for (const c of cands) if (chosen.every(y => overlap(c, y) * 2 < c.to - c.from)) chosen.push(c);
+  chosen.sort((a, b) => a.from - b.from);
+  const groups: [Cand, number][][] = [];
+  for (const c of chosen) {
+    const grp = groups.find(x => x[0][0].period === c.period && sameLoop(x[0][0].cells, c.cells) >= 0);
+    if (grp) grp.push([c, sameLoop(grp[0][0].cells, c.cells)]); else groups.push([[c, 0]]);
+  }
+  const out: ChordLoop[] = [];
+  for (const grp of groups) {
+    const joint = vote(g, grp[0][0].period, grp.map(([c, r]) => [c.from, c.to, c.phase, r]));
+    if (joint) out.push(toLoop(g, joint, grp.map(([c]) => [c.from, c.to]), grp.reduce((s, [c]) => s + repeats(c), 0), flats));
+  }
+  const cover = (l: ChordLoop) => l.spans.reduce((s, x) => s + x[1] - x[0], 0);
+  out.sort((a, b) => cover(b) - cover(a) || a.start - b.start);
+  return out.slice(0, MAX_LOOPS);
+}
+
+function toLoop(g: Bar[], c: Cand, spans: [number, number][], repeats: number, flats: boolean): ChordLoop {
+  const chords: ChordSegment[] = [];
+  let at = 0;
+  c.cells.forEach((row, o) => {
+    const len = g[c.phase + o].len, w = len / row.length;
+    row.forEach((k, i) => {
+      const a = at + i * w, b = at + (i + 1) * w, s = c.support[o][i];
+      const last = chords[chords.length - 1];
+      if (k === NO_CHORD) return;
+      if (last && cls(last.root, last.quality) === k && Math.abs(last.end - a) < 1e-9) {
+        const la = last.end - last.start, lb = b - a;
+        last.confidence = (last.confidence * la + s * lb) / (la + lb); last.end = b;
+        return;
+      }
+      const root = Math.floor(k / QUALITIES.length), quality = QUALITIES[k % QUALITIES.length];
+      chords.push({ start: a, end: b, root, quality, name: chordName(root, quality, flats), confidence: s });
+    });
+    at += len;
+  });
+  return {
+    start: g[c.phase].start, len: at, bars: c.period, chords,
+    spans: spans.map(([f, t]) => [g[f].start, g[t - 1].start + g[t - 1].len] as [number, number]), repeats, agreement: c.agreement,
+  };
+}

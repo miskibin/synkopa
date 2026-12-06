@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChordSegment } from '../api/types';
-import { chordName, chordsIn, defaultChordRange, keyUsesFlats, simpleQuality, voiceChord } from './chords';
+import { chordName, chordsIn, defaultChordRange, keyUsesFlats, simpleQuality, voiceChord, foldRepeats, romanNumeral } from './chords';
 
 describe('chord helpers (mirror crates/engine/src/chords.rs)', () => {
   it('names chords for the key', () => {
@@ -42,5 +42,29 @@ describe('chord helpers (mirror crates/engine/src/chords.rs)', () => {
     expect(defaultChordRange(clip, null)).toEqual([4, 36]);
     expect(defaultChordRange(clip, { a: 0, b: 12 })).toEqual([4, 12]);
     expect(defaultChordRange(clip, { a: 40, b: 48 })).toEqual([4, 36]);
+  });
+});
+
+describe('foldRepeats', () => {
+  it('folds a repeating run and keeps the rest together', () => {
+    const r = foldRepeats(['Am', 'F', 'C', 'G', 'Am', 'F', 'C', 'G', 'Dm', 'E']);
+    expect(r).toEqual([{ names: ['Am', 'F', 'C', 'G'], times: 2 }, { names: ['Dm', 'E'], times: 1 }]);
+    expect(foldRepeats(['C', 'C', 'C'])).toEqual([{ names: ['C'], times: 3 }]);
+    expect(foldRepeats([])).toEqual([]);
+  });
+});
+
+describe('romanNumeral', () => {
+  it('names degrees, case and accidentals for the key', () => {
+    expect(romanNumeral(9, 'min', 0, false)).toBe('vi');
+    expect(romanNumeral(7, '7', 0, false)).toBe('V7');
+    expect(romanNumeral(10, 'maj', 0, false)).toBe('♭VII');
+    expect(romanNumeral(11, 'dim', 0, false)).toBe('vii°');
+    // C minor: Cm7 Abmaj7 Eb Bb7, and the raised leading-tone chord G
+    expect(['m7', 'maj7', 'maj', '7'].map((q, i) => romanNumeral([0, 8, 3, 10][i], q as never, 0, true))).toEqual(['i7', 'VImaj7', 'III', 'VII7']);
+    expect(romanNumeral(7, 'maj', 0, true)).toBe('V');
+    expect(romanNumeral(11, 'dim', 0, true)).toBe('♯vii°');
+    // transposed keys wrap
+    expect(romanNumeral(2, 'maj', 7, false)).toBe('V');
   });
 });
