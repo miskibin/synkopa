@@ -411,7 +411,7 @@ impl FxKind {
     /// Gate's detectors, the Filter's envelope follower, the EQ's dynamic bands (each through its
     /// own band-pass: a band ducks while the key is loud *there*).
     pub fn takes_key(self) -> bool {
-        matches!(self, FxKind::Comp | FxKind::Gate | FxKind::Filter | FxKind::Eq)
+        matches!(self, FxKind::Comp | FxKind::Gate | FxKind::Filter | FxKind::Eq | FxKind::Pump)
     }
 }
 

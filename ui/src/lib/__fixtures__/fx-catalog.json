@@ -6224,6 +6224,78 @@
           "max": 100.0,
           "min": -100.0,
           "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "trig",
+          "label": "Trigger",
+          "log": false,
+          "max": 2.0,
+          "min": 0.0,
+          "options": [
+            "Sync",
+            "Audio",
+            "MIDI"
+          ],
+          "unit": ""
+        },
+        {
+          "def": -24.0,
+          "id": "thr",
+          "label": "Threshold",
+          "log": false,
+          "max": 0.0,
+          "min": -60.0,
+          "unit": "dB"
+        },
+        {
+          "def": 60.0,
+          "id": "hold",
+          "label": "Hold-off",
+          "log": true,
+          "max": 500.0,
+          "min": 10.0,
+          "unit": "ms"
+        },
+        {
+          "def": 0.0,
+          "id": "split",
+          "label": "Bands",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Full",
+            "Split"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 150.0,
+          "id": "xover",
+          "label": "Crossover",
+          "log": true,
+          "max": 1000.0,
+          "min": 40.0,
+          "unit": "Hz"
+        },
+        {
+          "def": 100.0,
+          "id": "lo",
+          "label": "Low",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "hi",
+          "label": "High",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
         }
       ]
     },

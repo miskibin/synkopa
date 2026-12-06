@@ -1,5 +1,5 @@
 // Pump's curve maths, the same as dsp::pump (the window draws it, the mock plays it).
-import type { PumpCurve } from '../api/types';
+import type { Id, Project, PumpCurve } from '../api/types';
 import { clamp } from './format';
 import { valueAt } from './automation';
 
@@ -41,4 +41,18 @@ export function buttonOrder(curves: PumpCurve[]): number[][] {
     top.push(...ids.slice(0, half)); bottom.push(...ids.slice(half));
   }
   return [top, bottom];
+}
+
+/** Whether notes reach insert `id` (Pump's Follow then listens to them, MIDI), routed the way the
+ *  engine plays them: a channel with its own insert plays there; a channel without one plays into
+ *  the insert of the track its pattern clip sits on. Muted clips and notes play nothing. */
+export function notesReach(p: Project, id: Id): boolean {
+  const chans = new Map((p.channels ?? []).map(c => [c.id, c]));
+  if ((p.channels ?? []).some(c => c.insert === id)) return true;
+  for (const c of p.clips) {
+    if (c.kind !== 'pat' || c.muted || p.tracks[c.track]?.insert !== id) continue;
+    const pat = p.patterns.find(x => x.id === c.ref);
+    if (pat?.notes.some(n => !n.muted && (chans.get(n.ch)?.insert ?? null) == null)) return true;
+  }
+  return false;
 }

@@ -447,6 +447,13 @@ pub fn params(kind: FxKind) -> &'static [ParamDef] {
         choice("len", "Length", 1.0, &crate::dsp::pump::LENGTHS),
         p("mix", "Mix", 0.0, 100.0, 80.0, "%", false),
         p("slope", "Slope", -100.0, 100.0, 0.0, "%", false),
+        choice("trig", "Trigger", 0.0, &crate::dsp::pump::TRIGGERS),
+        p("thr", "Threshold", -60.0, 0.0, -24.0, "dB", false),
+        p("hold", "Hold-off", 10.0, 500.0, 60.0, "ms", true),
+        choice("split", "Bands", 0.0, &crate::dsp::pump::SPLITS),
+        p("xover", "Crossover", 40.0, 1000.0, 150.0, "Hz", true),
+        p("lo", "Low", 0.0, 100.0, 100.0, "%", false),
+        p("hi", "High", 0.0, 100.0, 0.0, "%", false),
     ];
     match kind {
         FxKind::Pump => PUMP,
