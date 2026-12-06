@@ -130,6 +130,16 @@ test('generate a variation in the background, reveal it in the take lanes and un
   await app.getByRole('menuitem', { name: 'Generate variation…' }).click();
   const dialog = app.getByRole('dialog', { name: 'Generate variation' });
   await expect(dialog).toBeVisible();
+  await dialog.getByText('Render settings', { exact: false }).click();
+  const model = dialog.getByRole('combobox', { name: 'Model' });
+  await model.selectOption({label: 'Base'});
+  await dialog.getByRole('combobox', {name: 'Device'}).selectOption('CPU');
+  await expect(dialog.getByRole('button', {name: 'Generate take'})).toBeDisabled();
+  await dialog.getByRole('button', {name: /Download.*Base/}).click();
+  await dialog.getByRole('button', {name: 'Close', exact: true}).last().click();
+  await app.mouse.click(x, grid.y + 8, {button: 'right'});
+  await app.getByRole('menuitem', {name: 'Generate variation…'}).click();
+  await expect(dialog.locator('summary')).toContainText('Base · CPU');
   await dialog.getByRole('button', { name: 'Generate take' }).click();
   await expect(dialog).toBeHidden();
   await app.getByRole('button', { name: 'Show take' }).click();

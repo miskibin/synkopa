@@ -1,4 +1,5 @@
-import { be } from '../api/backend';
+import { be, type VariationChoices } from '../api/backend';
+import { prefs } from './prefs';
 import type { Clip } from '../api/types';
 import { createStore } from '../lib/reactive';
 import { barAt, beatAtBar, compiledSig } from '../lib/signatures';
@@ -13,6 +14,29 @@ interface Variation {
   open: boolean; take?: number;
 }
 const [view, set] = createStore<{ job: Variation | null }>({ job: null });
+const [setup, setSetup] = createStore<{choices: VariationChoices | null; error: string; downloading: string}>({ choices: null, error: '', downloading: '' });
+export const variationSetup = setup;
+let discovery = 0;
+async function refreshChoices() {
+  const request = ++discovery;
+  try {
+    const choices = await be().variationChoices();
+    if (request === discovery) setSetup({choices, error: ''});
+  } catch (e) {
+    if (request === discovery) setSetup({choices: null, error: String(e)});
+  }
+}
+export async function downloadSelectedModel() {
+  if (setup.downloading) return;
+  const model = prefs().variationModel;
+  setSetup({downloading: model, error: ''});
+  try { await be().downloadVariationModel(model); await refreshChoices(); }
+  catch (e) { setSetup('error', String(e)); }
+  finally { setSetup('downloading', ''); }
+}
+export const selectedModel = () => setup.choices?.models.find(m => m.id === prefs().variationModel);
+export const renderAvailable = () => setup.choices?.ready && selectedModel()?.installed &&
+  (!prefs().variationDevice || setup.choices.devices.includes(prefs().variationDevice));
 export const variation = () => view.job;
 export const editDirection = (direction: string) => set('job', { direction });
 export function hideVariation() {
@@ -21,6 +45,8 @@ export function hideVariation() {
 }
 export function openVariation(c: Clip, beat: number) {
   if (view.job?.phase === 'running') { set('job', { open: true }); return; }
+  setSetup({choices: null, error: ''});
+  void refreshChoices();
   const map = compiledSig(S.project.sigPoints);
   const bar = barAt(map, beat);
   const range = U.compSel?.clipId === c.id ? { a: c.start - c.offset + U.compSel.from, b: c.start - c.offset + U.compSel.to } : S.project.loop;
@@ -32,14 +58,15 @@ export function openVariation(c: Clip, beat: number) {
 }
 export async function generateVariation() {
   const j = view.job;
-  if (!j || j.phase === 'running' || j.phase === 'ready') return;
+  if (!j || !renderAvailable() || j.phase === 'running' || j.phase === 'ready') return;
   const { clip, epoch, from, to, direction } = j;
+  const options = {model: prefs().variationModel, device: prefs().variationDevice};
   set('job', { phase: 'running', open: false, error: '' });
   try {
     endWheelGestures();
     await enqueue(async () => {});
     if (replacedAtOf() !== epoch) { set('job', null); return; }
-    const take = await be().generateVariation(clip, from, to, direction);
+    const take = await be().generateVariation(clip, from, to, direction, options);
     await enqueue(async () => {});
     await resync();
     if (replacedAtOf() !== epoch) { set('job', null); return; }

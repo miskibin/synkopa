@@ -1474,6 +1474,18 @@ export class MockBackend implements Backend {
     if (takeId == null) delete this.audition[compId]; else this.audition[compId] = takeId;
     this.emit('state', this.dto());
   }
+  private variationModels = new Set(['Turbo']);
+  async variationChoices() {
+    return {ready: true, devices: ['CPU'], models: ['Turbo','Base','XL Turbo','XL Base'].map(name => ({
+      name, id: 'acestep-v15-' + name.toLowerCase().replace(' ','-') + '-Q4_K_M.gguf',
+      bytes: name.startsWith('XL') ? 2989922688 : 1445710272, installed: this.variationModels.has(name),
+    }))};
+  }
+  async downloadVariationModel(id: string) {
+    const model = (await this.variationChoices()).models.find(m => m.id === id);
+    if (!model) throw new Error('Unknown variation model.');
+    this.variationModels.add(model.name);
+  }
   async generateVariation(clipId: Id, from: number, to: number, _direction: string) {
     const epoch = this.replacedAt;
     const c = this.p.clips.find(x => x.id === clipId);
