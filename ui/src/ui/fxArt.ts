@@ -6,6 +6,10 @@ import type { FxKind } from '../api/types';
 const svg = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" width="100%" height="100%">${body}</svg>`;
 
 export const FX_ART: Record<FxKind, string> = {
+  pump: svg(`
+  <rect x="10" y="18" width="80" height="64" rx="12" fill="#FFEDD5"/>
+  <path d="M18 70c8 0 9-40 16-40h0c-1 0 0 40 0 40c8 0 9-40 16-40c0 0 0 40 0 40c8 0 9-40 16-40v40" stroke="#C2410C" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M18 30h66" stroke="#FDBA74" stroke-width="3" stroke-linecap="round"/>`),
   stereo: svg(`
   <rect x="10" y="18" width="80" height="64" rx="12" fill="#FCE7F3"/>
   <circle cx="40" cy="50" r="20" fill="#F9A8D4" opacity=".75"/>

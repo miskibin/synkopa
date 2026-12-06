@@ -34,7 +34,8 @@ export const FX_ALIASES: Record<BuiltinKind, readonly string[]> = {
   voice: ['Little AlterBoy', 'AlterBoy', 'VocalSynth', 'Graillon', 'Pitch Shifter', 'Pitcher', 'Vocoder', 'Fruity Vocoder', 'Transposer', 'Harmony Engine', 'Formant'],
   rider: ['Vocal Rider', 'Waves Vocal Rider', 'AutoRider', 'Level Rider', 'Vocal Leveler'],
   denoise: ['RX', 'iZotope RX', 'Voice De-noise', 'Dialogue Isolate', 'Clarity Vx', 'Goyo', 'NS1', 'X-Noise', 'Z-Noise', 'De-hum', 'Noise Reduction'],
-  warp: ['Gross Beat', 'GrossBeat', 'Effectrix', 'Stutter Edit', 'Beat Repeat', 'BeatRepeat', 'dBlue Glitch', 'ShaperBox', 'VolumeShaper', 'LFOTool', 'Kickstart', 'Trance Gate', 'Tape Stop', 'Sidechain'],
+  warp: ['Gross Beat', 'GrossBeat', 'Effectrix', 'Stutter Edit', 'Beat Repeat', 'BeatRepeat', 'dBlue Glitch', 'ShaperBox', 'Trance Gate', 'Tape Stop'],
+  pump: ['Kickstart', 'Kickstart 2', 'VolumeShaper', 'LFOTool', 'Duck', 'Sidechain', 'Pump', 'Ducking'],
   half: ['HalfTime', 'Cableguys HalfTime', 'Half Time', 'Time Stretch', 'Slowdown'],
 };
 

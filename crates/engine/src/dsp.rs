@@ -14,6 +14,7 @@ pub mod master;
 pub mod modulation;
 pub mod multiband;
 pub mod patina;
+pub mod pump;
 pub mod reverb_v2;
 pub mod saturator;
 pub mod stereo;
@@ -72,6 +73,7 @@ pub fn create(kind: FxKind) -> Option<Box<dyn Processor>> {
         FxKind::Delay => Box::new(delay::Delay::default()),
         FxKind::Half => Box::new(halftime::HalfTime::default()),
         FxKind::Warp => Box::new(warp::Warp::default()),
+        FxKind::Pump => Box::new(pump::Pump::default()),
         FxKind::Chorus => Box::new(modulation::Chorus::default()),
         FxKind::Phaser => Box::new(modulation::Phaser::default()),
         FxKind::Gate => Box::new(gate::Gate::default()),
