@@ -15,8 +15,8 @@ use wave_engine::structure::{report, Progress, SourceStructure, StructureModel, 
 pub const MODEL_ID: &str = "allin1";
 pub const MODEL_NAME: &str = "All-in-one song structure model";
 pub const MODEL_URL: &str = "https://github.com/miskibin/synkopa/releases/download/models-allin1-v1/allin1.onnx";
-pub const MODEL_SHA256: &str = "a788c2de34bd7f2a539b3412d35cc1332691891c469a1d6d5929e9be3c5fed31";
-pub const MODEL_BYTES: u64 = 31_426_802;
+pub const MODEL_SHA256: &str = "7153fa8f7f967fa099cbc19cf9abb07ba28bb819e4069e62cfbe993b951c4cf3";
+pub const MODEL_BYTES: u64 = 12_238_022;
 pub const LICENSE_URL: &str = "https://huggingface.co/taejunkim/allinone";
 pub const LICENSE_NOTE: &str = "All-in-one by Taejun Kim et al. The code is MIT. The checkpoint repository is tagged MIT; distribution of the converted weights is pending confirmation.";
 
@@ -46,7 +46,7 @@ impl AllInOne {
             .with_intra_threads(wave_stems::default_threads())
             .map_err(|e| e.to_string())?
             // Full graph rewriting spent minutes in startup on the dynamic
-            // eight-fold graph. Run the already folded opset-17 graph directly.
+            // eight-fold graph. Run the shared opset-17 fold graph directly.
             .with_optimization_level(ort::session::builder::GraphOptimizationLevel::Disable)
             .map_err(|e| e.to_string())?
             .with_memory_pattern(false)

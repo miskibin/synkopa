@@ -7,12 +7,15 @@ NATTEN 0.14.x is optional for native parity checking.
 
 import argparse
 import hashlib
+import io
 import importlib.machinery
 import sys
 import types
 from pathlib import Path
 
 import onnx
+import numpy as np
+from onnx import TensorProto, helper, numpy_helper
 import onnxruntime as ort
 import torch
 from huggingface_hub import hf_hub_download
@@ -34,30 +37,54 @@ def windows(length, kernel, dilation, device):
     return keys, bias
 
 
-def indices(x, kernel, dilation):
-    time, time_bias = windows(x.shape[-2], kernel, dilation, x.device)
-    if x.ndim == 4:
-        return time, time_bias
-    height, height_bias = windows(x.shape[-3], kernel, dilation, x.device)
-    shape = (x.shape[-3] * x.shape[-2], kernel * kernel)
-    keys = height[:, None, :, None] * x.shape[-2] + time[None, :, None, :]
-    bias = height_bias[:, None, :, None] * (2 * kernel - 1) + time_bias[None, :, None, :]
-    return keys.reshape(shape), bias.reshape(shape)
+def gather_windows(x, keys):
+    flat = x.flatten(2, -2)
+    selected = flat.index_select(2, keys.flatten())
+    return selected.reshape(*flat.shape[:2], *keys.shape, x.shape[-1])
 
 
-def scores(query, key, rpb, kernel, dilation):
-    keys, bias = indices(query, kernel, dilation)
-    query_flat = query.flatten(2, -2)
-    neighbours = key.flatten(2, -2)[:, :, keys, :]
-    logits = (query_flat.unsqueeze(-2) * neighbours).sum(-1)
-    return (logits + rpb.flatten(1)[:, bias]).reshape(*query.shape[:-1], -1)
+def scores(query, key, rpb, keys, bias):
+    logits = (query.flatten(2, -2).unsqueeze(-2) * gather_windows(key, keys)).sum(-1)
+    biases = rpb.flatten(1).index_select(1, bias.flatten()).reshape(rpb.shape[0], *bias.shape)
+    return (logits + biases).reshape(*query.shape[:-1], -1)
 
 
-def values(attention, value, kernel, dilation):
-    keys, _ = indices(value, kernel, dilation)
-    neighbours = value.flatten(2, -2)[:, :, keys, :]
+def values(attention, value, keys):
     weights = attention.flatten(2, -2).unsqueeze(-2)
-    return (weights @ neighbours).squeeze(-2).reshape_as(value)
+    return (weights @ gather_windows(value, keys)).squeeze(-2).reshape_as(value)
+
+
+def extent(size, minimum):
+    if isinstance(size, torch.Tensor):
+        return size.clamp_min(minimum)
+    return max(size, minimum)
+
+
+class WindowTables:
+    # Every fold operates at the same resolution. Trace one shared set of
+    # indices from the graph input, never from an intermediate layer's shape.
+    def begin(self, spec):
+        self.spec = spec
+        self.tables = {}
+
+    def table(self, is_2d, kernel, dilation, minimum):
+        key = is_2d, kernel, dilation, minimum
+        if key not in self.tables:
+            width = extent(self.spec.shape[2], minimum)
+            time, time_bias = windows(width, kernel, dilation, self.spec.device)
+            if is_2d:
+                height_size = extent(self.spec.shape[1], minimum)
+                height, height_bias = windows(height_size, kernel, dilation, self.spec.device)
+                shape = (height_size * width, kernel * kernel)
+                indices = height[:, None, :, None] * width + time[None, :, None, :]
+                bias = height_bias[:, None, :, None] * (2 * kernel - 1) + time_bias[None, :, None, :]
+                time, time_bias = indices.reshape(shape), bias.reshape(shape)
+            self.tables[key] = time, time_bias
+        return self.tables[key]
+
+    def end(self):
+        self.tables.clear()
+        self.spec = None
 
 
 def reference_indices(position, length, kernel, dilation):
@@ -127,12 +154,6 @@ def load_upstream(checkout, cache):
 def replace_attention(dinat, network):
     # Upstream Python branches on the padding length. Always pad and slice to
     # preserve the same behaviour when the exported time dimension changes.
-    # Legacy ONNX tracing represents shape entries as scalar tensors.
-    def extent(size, minimum):
-        if isinstance(size, torch.Tensor):
-            return size.clamp_min(minimum)
-        return max(size, minimum)
-
     def dynamic_pad1(layer, x, frames):
         tail = x.new_zeros((x.shape[0], layer.window_size, x.shape[-1]))
         return torch.cat((x, tail), dim=1)[:, :extent(frames, layer.window_size)], (0, 0, 0, 1)
@@ -146,20 +167,115 @@ def replace_attention(dinat, network):
 
     dinat.DinatLayer1d.maybe_pad = dynamic_pad1
     dinat.DinatLayer2d.maybe_pad = dynamic_pad2
+    network.windows = WindowTables()
+
+    def attach(attention, is_2d, minimum):
+        def table(kernel, dilation):
+            return network.windows.table(is_2d, kernel, dilation, minimum)
+
+        def score(query, key, rpb, kernel, dilation):
+            keys, bias = table(kernel, dilation)
+            return scores(query, key, rpb, keys, bias)
+
+        def value(weights, vectors, kernel, dilation):
+            keys, _ = table(kernel, dilation)
+            return values(weights, vectors, keys)
+
+        attention.nattendqkrpb = score
+        attention.nattendav = value
+
     for layer in network.modules():
-        if isinstance(layer, (dinat.NeighborhoodAttention1d, dinat.NeighborhoodAttention2d)):
-            layer.nattendqkrpb = scores
-            layer.nattendav = values
+        if isinstance(layer, (dinat.DinatLayer1d, dinat.DinatLayer2d)):
+            is_2d = isinstance(layer, dinat.DinatLayer2d)
+            for module in (layer.attention, layer.attention2):
+                if module is not None:
+                    attach(module.self, is_2d, layer.window_size)
 
 
 class Logits(torch.nn.Module):
     def __init__(self, ensemble):
         super().__init__()
         self.ensemble = ensemble
+        self.windows = None
 
     def forward(self, spec):
-        output = self.ensemble(spec)
+        if self.windows is not None:
+            self.windows.begin(spec)
+        try:
+            output = self.ensemble(spec)
+        finally:
+            if self.windows is not None:
+                self.windows.end()
         return output.logits_beat, output.logits_downbeat, output.logits_section, output.logits_function
+
+
+def ensemble_graph(dinat, ensemble, sample):
+    # Trace the shared fold once with its learned parameters as graph inputs.
+    # An ONNX Loop selects one checkpoint per iteration and accumulates logits.
+    fold = Logits(ensemble.models[0]).eval()
+    replace_attention(dinat, fold)
+    stream = io.BytesIO()
+    torch.onnx.export(
+        fold, (sample,), stream, opset_version=17, dynamo=False,
+        export_params=False, keep_initializers_as_inputs=True, do_constant_folding=False,
+        input_names=["spectrogram"], output_names=list(OUTPUTS),
+        dynamic_axes={"spectrogram": {2: "time"}, "beat": {1: "time"},
+                      "downbeat": {1: "time"}, "boundary": {1: "time"}, "function": {2: "time"}},
+    )
+    template = onnx.load_model_from_string(stream.getvalue())
+    graph = template.graph
+    state = [model.state_dict() for model in ensemble.models]
+    initializers = [
+        numpy_helper.from_array(np.array(len(state), dtype=np.int64), "fold_count"),
+        numpy_helper.from_array(np.array(len(state), dtype=np.float32), "divisor"),
+        numpy_helper.from_array(np.array(True), "iterate"),
+        numpy_helper.from_array(np.array([0, 2], dtype=np.int64), "scalar_head_axes"),
+        numpy_helper.from_array(np.array([0], dtype=np.int64), "batch_axis"),
+        numpy_helper.from_array(np.array([2], dtype=np.int64), "time_axis"),
+        numpy_helper.from_array(np.array([ensemble.models[0].cfg.data.num_labels], dtype=np.int64), "classes"),
+    ]
+    body_nodes = []
+    for weight in graph.input[1:]:
+        parameter = weight.name.removeprefix("ensemble.")
+        packed = torch.stack([fold_state[parameter] for fold_state in state]).numpy()
+        name = f"stacked.{parameter}"
+        initializers.append(numpy_helper.from_array(packed, name))
+        body_nodes.append(helper.make_node("Gather", [name, "fold_index"], [weight.name], axis=0))
+    outputs = {"beat": [1, "time"], "downbeat": [1, "time"],
+               "boundary": [1, "time"], "function": [1, ensemble.models[0].cfg.data.num_labels, "time"]}
+    rename = {name: f"fold.{name}" for name in outputs}
+    for node in graph.node:
+        for i, name in enumerate(node.input):
+            node.input[i] = rename.get(name, name)
+        for i, name in enumerate(node.output):
+            node.output[i] = rename.get(name, name)
+        body_nodes.append(node)
+    body_inputs = [
+        helper.make_tensor_value_info("fold_index", TensorProto.INT64, []),
+        helper.make_tensor_value_info("condition", TensorProto.BOOL, []),
+    ]
+    body_outputs = [helper.make_tensor_value_info("keep_going", TensorProto.BOOL, [])]
+    body_nodes.append(helper.make_node("Identity", ["condition"], ["keep_going"]))
+    for name, shape in outputs.items():
+        body_inputs.append(helper.make_tensor_value_info(f"previous.{name}", TensorProto.FLOAT, shape))
+        body_outputs.append(helper.make_tensor_value_info(f"next.{name}", TensorProto.FLOAT, shape))
+        body_nodes.append(helper.make_node("Add", [f"previous.{name}", f"fold.{name}"], [f"next.{name}"]))
+    body = helper.make_graph(body_nodes, "Harmonix fold", body_inputs, body_outputs, initializer=list(graph.initializer))
+    nodes = [
+        helper.make_node("Shape", ["spectrogram"], ["input_shape"]),
+        helper.make_node("Gather", ["input_shape", "scalar_head_axes"], ["scalar_head_shape"], axis=0),
+        helper.make_node("Gather", ["input_shape", "batch_axis"], ["batch_shape"], axis=0),
+        helper.make_node("Gather", ["input_shape", "time_axis"], ["time_shape"], axis=0),
+        helper.make_node("Concat", ["batch_shape", "classes", "time_shape"], ["function_shape"], axis=0),
+        helper.make_node("ConstantOfShape", ["scalar_head_shape"], ["scalar_zero"]),
+        helper.make_node("ConstantOfShape", ["function_shape"], ["function_zero"]),
+        helper.make_node("Loop", ["fold_count", "iterate", "scalar_zero", "scalar_zero", "scalar_zero", "function_zero"],
+                         [f"sum.{name}" for name in outputs], body=body),
+    ]
+    nodes.extend(helper.make_node("Div", [f"sum.{name}", "divisor"], [name]) for name in outputs)
+    output_info = [helper.make_tensor_value_info(name, TensorProto.FLOAT, shape) for name, shape in outputs.items()]
+    combined = helper.make_graph(nodes, "Harmonix ensemble", [graph.input[0]], output_info, initializer=initializers)
+    return helper.make_model(combined, opset_imports=template.opset_import, ir_version=template.ir_version)
 
 
 def parity(expected, actual, description):
@@ -186,13 +302,8 @@ def main():
     replace_attention(dinat, network)
     for spec, logits in zip(cases, expected):
         parity(logits, network(spec), f"{reference_name}, T={spec.shape[2]}")
-    torch.onnx.export(
-        network, (cases[-1],), str(args.output), opset_version=17, dynamo=False,
-        input_names=["spectrogram"], output_names=list(OUTPUTS),
-        dynamic_axes={"spectrogram": {2: "time"}, "beat": {1: "time"},
-                      "downbeat": {1: "time"}, "boundary": {1: "time"}, "function": {2: "time"}},
-    )
-    model = onnx.load(args.output)
+    model = ensemble_graph(dinat, ensemble, cases[-1])
+    replace_attention(dinat, network)
     for head in ("beat", "downbeat"):
         item = model.metadata_props.add()
         item.key = f"threshold_{head}"
@@ -201,6 +312,7 @@ def main():
     onnx.save(model, args.output)
     options = ort.SessionOptions()
     options.intra_op_num_threads = 2
+    options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
     session = ort.InferenceSession(str(args.output), options, providers=["CPUExecutionProvider"])
     for spec in [*cases, torch.rand(1, 4, 701, 81)]:
         parity(network(spec), session.run(None, {"spectrogram": spec.numpy()}), f"ONNX Runtime, T={spec.shape[2]}")
