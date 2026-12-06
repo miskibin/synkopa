@@ -53,6 +53,8 @@ fn engine(name: &str, notes: &[N], other: &[N]) -> Arc<Engine> {
         notes: all,
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
+        channel_rates: std::collections::BTreeMap::new(),
+        channel_loop_modes: std::collections::BTreeMap::new(),
     };
     let clip = Clip {
         warp: Vec::new(),

@@ -5,7 +5,7 @@ import { shadeBands, shadeUnit } from '../lib/gridShade';
 import type { Channel, Id, Note, Pattern } from '../api/types';
 import { t } from '../lib/i18n';
 import { mix } from '../lib/color';
-import { BEAT_GAP, gridW, inScale, keyOf, loopStepsOf, noteWidth, stepAt, stepSpans, stepX, panOf, velOf } from '../lib/pattern';
+import { BEAT_GAP, edgeX, gridW, inScale, keyOf, loop16Of, laneUnitOf, noteWidth, stepAt, stepSpans, stepX, panOf, velOf } from '../lib/pattern';
 import { isBlack, noteName } from '../lib/pitch';
 import type { Layer } from '../ui/frameLoop';
 import { rgba, T, theme } from '../ui/theme';
@@ -63,7 +63,31 @@ function rackBg(g: CanvasRenderingContext2D, W: number, H: number, G: RackGeo) {
   }
 }
 
-export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: RackGeo, layer: Layer, pt: Pattern, chans: Channel[], selCh: Id | null, roll: Set<Id>, anySolo: boolean) {
+/** The loop end's colour: a bright yellow that reads on every channel colour and theme. */
+const LOOP_LINE = () => (theme.light ? '#d6a100' : '#ffd23f');
+
+/**
+ * A row's lane-length handle as the rack shows it: the row, the lane step it sits after, and
+ * whether it is being dragged (or only hovered). Drawn over the row's end — the loop's end, or
+ * the pattern's when the row has no loop.
+ */
+export interface LaneHandle { row: number; at: number; drag: boolean }
+
+/** A lane row's own step cells (its step size is not a 16th): the shared 16th background is cleared under it. */
+function laneCells(g: CanvasRenderingContext2D, W: number, G: RackGeo, y: number, u: number) {
+  g.clearRect(0, y, W, G.rh);
+  const k0 = Math.max(0, Math.floor(stepAt(G.sx, G.cw) / u)), k1 = Math.ceil(G.steps / u);
+  for (let k = k0; k < k1; k++) {
+    const s = k * u, x = stepX(s, G.cw) - G.sx;
+    if (x > W) break;
+    g.globalAlpha = s >= G.end - 1e-4 ? 0.35 : 1;
+    g.fillStyle = stepOff(Math.floor(s + 1e-4));
+    g.beginPath(); rr(g, x + G.pad, y + STEP_VPAD, Math.max(3, u * G.cw - 2 * G.pad), G.rh - 2 * STEP_VPAD, STEP_R); g.fill();
+  }
+  g.globalAlpha = 1;
+}
+
+export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: RackGeo, layer: Layer, pt: Pattern, chans: Channel[], selCh: Id | null, roll: Set<Id>, anySolo: boolean, handle: LaneHandle | null = null) {
   g.clearRect(0, 0, W, H);
   const bg = layer.get(W, H, ['rack', G.cw, G.pad, G.sx, G.sy, G.rh, G.steps, G.end, G.rows].join('|'), (gg, w, h) => rackBg(gg, w, h, G));
   g.drawImage(bg, 0, 0, W, H);
@@ -72,16 +96,27 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
   for (let r = r0; r <= r1; r++) {
     const c = chans[r], y = r * G.rh - G.sy;
     const dim = c.mute || (anySolo && !c.solo);
+    // a lane with its own step size (1/8T, 1/32 …): its cells are as wide as they last, so its
+    // hits line up in time with every other row
+    const u = laneUnitOf(pt, c.id);
+    if (Math.abs(u - 1) > 1e-6) laneCells(g, W, G, y, u);
     if (c.id === selCh) { g.fillStyle = rgba(T.blue, theme.light ? 0.07 : 0.06); g.fillRect(0, y, W, G.rh); }
     // FL 20.1's channel looping: the tail dims and a line in the channel's colour marks the
     // loop's end, on every kind of row — steps, a mini roll, or an empty looped channel
-    const loop = loopStepsOf(pt, c.id);
-    if (loop > 0) {
-      g.fillStyle = rgba('#000000', theme.light ? 0.07 : 0.14);
-      g.fillRect(stepX(loop, G.cw) - G.sx, y, W, G.rh);
-      g.fillStyle = rgba(c.color, 0.85);
-      g.fillRect(stepX(loop, G.cw) - G.sx - 1, y + 2, 2, G.rh - 4);
-    }
+    const loop = loop16Of(pt, c.id);
+    // the loop's end: one bright line (FL's looping channel), and the tiles past it greyed out —
+    // they do not play; a step lit there stretches the loop to it
+    const loopEnd = () => {
+      if (!(loop > 0)) return;
+      const x = edgeX(loop, G.cw) - G.sx;
+      g.fillStyle = rgba(T.bg2, theme.light ? 0.72 : 0.78);
+      g.fillRect(x, y, W, G.rh);
+      g.fillStyle = LOOP_LINE();
+      g.fillRect(x - 1, y + 1, 2, G.rh - 2);
+    };
+    loopEnd();
+    const hx = () => handleX(handle!.at * u, G, W);
+    if (handle?.row === r) drawHandle(g, G, y, c.color, hx(), handle);
     const notes = pt.notes.filter(n => n.ch === c.id);
     if (!notes.length) continue;
     if (roll.has(c.id)) {
@@ -93,12 +128,7 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
       g.fillStyle = T.bg2; g.beginPath(); rr(g, -G.sx, y + vpad - 1, gridW(G.end, G.cw), G.rh - 2 * vpad + 2, 2); g.fill();
       // the mini roll's background painted over the row's early boundary: redraw the tail
       // dim and the loop line above it
-      if (loop > 0) {
-        g.fillStyle = rgba('#000000', theme.light ? 0.07 : 0.14);
-        g.fillRect(stepX(loop, G.cw) - G.sx, y, W, G.rh);
-        g.fillStyle = rgba(c.color, 0.85);
-        g.fillRect(stepX(loop, G.cw) - G.sx - 1, y + 2, 2, G.rh - 4);
-      }
+      loopEnd();
       g.save(); g.beginPath(); g.rect(0, y + vpad, W, ih); g.clip();
       for (const n of notes) {
         const x = stepX(n.step, G.cw) - G.sx, w = Math.max(2, stepX(n.step + n.len, G.cw) - G.sx - x - 1);
@@ -111,13 +141,13 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
       }
       // the loop's repeats, faint like the step rows show them
       if (loop > 0) {
-        const cell = notes.filter(n => n.step < loop && !n.muted);
+        const cell = notes.filter(n => n.step < loop - 1e-4 && !n.muted);
         for (let k = 1; ; k++) {
           const s0 = k * loop;
           if (s0 >= G.end) break;
           if (stepX(s0, G.cw) - G.sx > W) break;
           for (const n of cell) {
-            if (n.step + s0 >= G.end) continue;
+            if (n.step + s0 >= G.end - 1e-4) continue;
             const x = stepX(n.step + s0, G.cw) - G.sx, w = Math.max(2, stepX(n.step + n.len + s0, G.cw) - G.sx - x - 1);
             if (x > W || x + w < 0) continue;
             g.globalAlpha = 0.38;
@@ -131,10 +161,10 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
       continue;
     }
     // a trigger off the grid (a triplet) sits at its place inside the cell, as wide as the gap to the next one
-    const spans = stepSpans(notes);
+    const spans = stepSpans(notes, u);
     const spanOf = new Map(notes.map((n, i) => [n, spans[i]]));
     const drawStepAt = (n: Note, step: number, alpha = 1) => {
-      const x = stepX(step, G.cw) - G.sx, cw = G.cw * (spanOf.get(n) ?? 1);
+      const x = stepX(step, G.cw) - G.sx, cw = G.cw * (spanOf.get(n) ?? u);
       if (x > W || x + cw < 0) return;
       g.globalAlpha = alpha;
       g.fillStyle = stepOn(velOf(n), dim);
@@ -148,47 +178,67 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
       g.globalAlpha = 1;
     };
     notes.forEach(n => drawStepAt(n, n.step, n.muted ? MUTED_ALPHA : 1));
-    // FL 20.1's channel looping: the cell repeats as faint ghost steps — exactly what the
-    // engine plays (repeats land inside the pattern only; the boundary and the dim are
-    // drawn above, on every kind of row)
-    if (loop > 0) {
-      const cellSteps = notes.filter(n => n.step < loop && !n.muted);
-      for (let k = 1; ; k++) {
-        const s0 = k * loop;
-        if (s0 >= G.end) break;
-        if (stepX(s0, G.cw) - G.sx > W) break;
-        for (const n of cellSteps) if (n.step + s0 < G.end) drawStepAt(n, n.step + s0, 0.38);
-      }
-    }
+    // the tiles past a loop stay greyed out, as in FL: the yellow line says where the cell repeats
+    // the hovered or dragged handle stays above the steps it sits between
+    if (handle?.row === r) drawHandle(g, G, y, c.color, hx(), handle);
   }
 }
 
-/** The playhead column of the step grid (separate overlay canvas, redrawn only when the step changes).
- * `loopRows`: the looped channels' row indices and loop lengths — those rows show their cell position. */
-export function drawRackHead(g: CanvasRenderingContext2D, W: number, H: number, G: RackGeo, step: number, loopRows: { row: number; loop: number }[] = []) {
+/** The lane handle's x on screen (px) for a row end after `s` 16ths: kept inside the canvas when the row ends at its edge. */
+export const handleX = (s: number, G: RackGeo, W: number) => Math.min(edgeX(s, G.cw) - G.sx, W - 3);
+/** Whether a row end after `s` 16ths is on screen: a handle scrolled out of view is not pinned to the edge and grabbed there. */
+export const handleShown = (s: number, G: RackGeo, W: number) => edgeX(s, G.cw) - G.sx <= W + BEAT_GAP;
+
+/** The lane-length handle: a grip in the channel's colour at the row's end; dragged, with the step count beside it. */
+function drawHandle(g: CanvasRenderingContext2D, G: RackGeo, y: number, _color: string, x: number, h: LaneHandle) {
+  const color = LOOP_LINE();
+  g.fillStyle = color;
+  g.beginPath(); rr(g, x - 3, y + 3, 6, G.rh - 6, 2); g.fill();
+  g.fillStyle = rgba('#000000', 0.45);
+  for (const dy of [-3, 0, 3]) g.fillRect(x - 1.5, y + G.rh / 2 + dy - 0.5, 3, 1);
+  if (!h.drag) return;
+  const label = String(h.at);
+  g.font = MONO9;
+  const w = g.measureText(label).width + 8;
+  g.fillStyle = color; g.beginPath(); rr(g, x + 6, y + G.rh / 2 - 7, w, 14, 3); g.fill();
+  g.fillStyle = mix(color, 25, '#000000'); g.textAlign = 'left'; g.textBaseline = 'middle';
+  g.fillText(label, x + 10, y + G.rh / 2 + 0.5);
+}
+
+/** A row whose playhead is not the pattern's 16th: a looped row (its cell wraps) or a lane with its own step size. */
+export interface LaneRow { row: number; /** loop in 16ths, 0 = none */ loop: number; /** lane step in 16ths */ u: number }
+/** The lane cell (its start in 16ths) a row plays at pattern position `pos` (16ths, fractional). */
+export const laneCellAt = (pos: number, l: LaneRow) => { const p = l.loop > 0 ? pos % l.loop : pos; return Math.floor(p / l.u + 1e-6) * l.u; };
+
+/** The playhead column of the step grid (separate overlay canvas, redrawn only when a cell changes).
+ * `pos`: the pattern position in 16ths (fractional); `laneRows`: rows that show their own cell
+ * (looped, or a lane step size other than 1/16). */
+export function drawRackHead(g: CanvasRenderingContext2D, W: number, H: number, G: RackGeo, pos: number, laneRows: LaneRow[] = []) {
   g.clearRect(0, 0, W, H);
-  if (step < 0) return;
+  if (pos < 0) return;
+  const step = Math.floor(pos + 1e-6);
   const x = stepX(step, G.cw) - G.sx, h = Math.min(H, G.rows * G.rh - G.sy);
   g.fillStyle = rgba(T.playhead, theme.light ? 0.10 : 0.09);
   g.fillRect(x, 0, G.cw, h);
   g.fillStyle = rgba(T.playhead, 0.55);
   g.fillRect(x + 1, 0, G.cw - 2, 2);
-  // a looped row plays its cell, not the pattern: its playhead is the wrapped position
-  for (const { row, loop } of loopRows) {
-    const y = row * G.rh - G.sy;
+  for (const l of laneRows) {
+    const y = l.row * G.rh - G.sy;
     if (y + G.rh < 0 || y > H) continue;
     g.clearRect(0, y, W, G.rh);
-    const cx = stepX(step % loop, G.cw) - G.sx;
+    const cx = stepX(laneCellAt(pos, l), G.cw) - G.sx, cw = l.u * G.cw;
     g.fillStyle = rgba(T.playhead, theme.light ? 0.10 : 0.09);
-    g.fillRect(cx, y + 1, G.cw, G.rh - 2);
+    g.fillRect(cx, y + 1, cw, G.rh - 2);
     g.fillStyle = rgba(T.playhead, 0.55);
-    g.fillRect(cx + 1, y + 1, G.cw - 2, 2);
+    g.fillRect(cx + 1, y + 1, cw - 2, 2);
   }
 }
 
 /** One velocity bar per note of the selected channel. `x0`: where step 0 is (px), `cw` px per step. */
 export function drawLane(g: CanvasRenderingContext2D, W: number, H: number, o: {
   x0: number; cw: number; sx: number; steps: number; notes: { n: Note; i: number }[]; color: string; sel?: Set<number>; cells: boolean; muted: boolean; beatGap?: boolean;
+  /** The cell width in steps (a Channel Rack lane's step size: 4/3 for 1/8T); default 1. */
+  unit?: number;
   /** What a bar shows, 0..1 (default: the velocity); `bipolar` bars grow from the centre line (pan). */
   value?: (n: Note) => number; bipolar?: boolean;
 }) {
@@ -205,11 +255,12 @@ export function drawLane(g: CanvasRenderingContext2D, W: number, H: number, o: {
   if (o.bipolar) {
     g.fillRect(o.x0, Math.round(mid) + 0.5, endX - o.x0, 1);
   }
-  const spans = o.cells ? stepSpans(o.notes.map(x => x.n)) : [];
+  const u = o.unit ?? 1;
+  const spans = o.cells ? stepSpans(o.notes.map(x => x.n), u) : [];
   o.notes.forEach(({ n, i }, k) => {
     const v = valueOf(n);
     // in cells a bar stays in its step's column, wherever in the cell the note starts (its shift)
-    const x = o.x0 + px(o.cells ? Math.floor(n.step + 1e-3) : n.step) - o.sx, cw = o.cw * (spans[k] ?? 1);
+    const x = o.x0 + px(o.cells ? Math.floor(n.step / u + 1e-3) * u : n.step) - o.sx, cw = o.cw * (spans[k] ?? u);
     const w = o.cells ? Math.max(2, cw - 6) : Math.max(3, Math.min(8, n.len * o.cw - 2));
     const bx = o.cells ? x + (cw - w) / 2 : x;
     if (bx > W || bx + w < o.x0 - 4) return;
@@ -278,7 +329,7 @@ export function drawRollLane(g: CanvasRenderingContext2D, W: number, H: number, 
  * melodic line (edit it in the piano roll) — the lane says so instead.
  */
 export function drawKeyGraph(g: CanvasRenderingContext2D, W: number, H: number, o: {
-  cw: number; sx: number; steps: number; notes: { n: Note; i: number }[]; color: string; root: number; span: number; off: boolean;
+  cw: number; sx: number; steps: number; notes: { n: Note; i: number }[]; color: string; root: number; span: number; off: boolean; unit?: number;
 }) {
   g.clearRect(0, 0, W, H);
   const top = 6, bh = H - top - 3, endX = Math.min(W, gridW(o.steps, o.cw) - o.sx);
@@ -294,7 +345,7 @@ export function drawKeyGraph(g: CanvasRenderingContext2D, W: number, H: number, 
     return;
   }
   g.font = MONO8; g.textAlign = 'center'; g.textBaseline = 'bottom';
-  const spans = stepSpans(o.notes.map(x => x.n));
+  const spans = stepSpans(o.notes.map(x => x.n), o.unit ?? 1);
   for (const [j, { n }] of o.notes.entries()) {
     const k = n.p ?? o.root, cw = o.cw * spans[j];
     const x = stepX(n.step, o.cw) - o.sx, w = Math.max(2, cw - 6), bx = x + (cw - w) / 2;
@@ -433,11 +484,11 @@ export function drawRoll(g: CanvasRenderingContext2D, W: number, H: number, G: R
   }
   // this channel's loop (FL 20.1's channel looping): its cell repeats, faint like the
   // other ghosts — what actually sounds past the step you are editing
-  const loop = loopStepsOf(o.pt, o.ch.id);
+  const loop = loop16Of(o.pt, o.ch.id);
   if (loop > 0) {
     const end = Math.round(o.pt.len * 4);
     for (const n of o.pt.notes) {
-      if (n.ch !== o.ch.id || n.step >= loop) continue;
+      if (n.ch !== o.ch.id || n.step >= loop - 1e-4) continue;
       const y = rollY(G, keyOf(n, o.ch)), w = noteWidth(n, G.pps);
       for (let k = 1; ; k++) {
         const s = n.step + k * loop;

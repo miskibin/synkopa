@@ -3,7 +3,7 @@
 // (cut, new pattern, paste lands elsewhere; a playlist slice made unique keeps every note), and
 // doing it by hand silently drops the part from every place the pattern is used.
 import type { Clip, Id, Note, Op, Pattern, Project } from '../api/types';
-import { barOf, minLenOfIn } from './pattern';
+import { barOf, laneFieldsOf, minLenOfIn } from './pattern';
 import { newTrack } from './clipOps';
 
 const EPS = 1e-6;
@@ -36,11 +36,16 @@ export function planMoveNotes(p: Project, src: Pattern, idx: readonly number[], 
   // (single-channel moves only: mixed notes carry no one channel's loop)
   const movedChs = new Set(moved.map(n => n.ch));
   // every moved channel keeps its loop, so what the notes sound like does not change
-  const loops: Record<string, number> = {};
-  for (const id of movedChs) { const l = src.channelLoops?.[String(id)]; if (l != null && l > 0) loops[String(id)] = l; }
-  const pattern: Pattern = { id: newId(), name, color, len: src.len, minLen, notes: moved, ...(src.bar != null ? { bar: src.bar } : {}), ...(src.swing != null ? { swing: src.swing } : {}), ...(Object.keys(loops).length ? { channelLoops: loops } : {}) };
+  // (and its lane step size: the loop counts those steps)
+  const loops: Record<string, number> = {}, rates: Record<string, number> = {};
+  for (const id of movedChs) { const f = laneFieldsOf(src, id); Object.assign(loops, f.channelLoops); Object.assign(rates, f.channelRates); }
+  const pattern: Pattern = { id: newId(), name, color, len: src.len, minLen, notes: moved, ...(src.bar != null ? { bar: src.bar } : {}), ...(src.swing != null ? { swing: src.swing } : {}), ...(Object.keys(loops).length ? { channelLoops: loops } : {}), ...(Object.keys(rates).length ? { channelRates: rates } : {}) };
+  // an automatic loop would refit to the notes left behind and change how they repeat: the
+  // source keeps the length it has now (the new pattern gets that fixed length too)
+  const modes = { ...(src.channelLoopModes ?? {}) };
+  for (const id of movedChs) delete modes[String(id)];
   const ops: Op[] = [
-    { op: 'putPattern', pattern: { ...src, minLen, notes: kept } },
+    { op: 'putPattern', pattern: { ...src, minLen, notes: kept, channelLoopModes: Object.keys(modes).length ? modes : undefined } },
     { op: 'putPattern', pattern },
   ];
   // ---- playlist: a clip of the new pattern beside every clip of the source

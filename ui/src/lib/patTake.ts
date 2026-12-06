@@ -42,7 +42,7 @@ export function patTakeNotes(played: readonly PlayedNote[], shape: TakeShape, gr
   }
   for (const n of out) {
     const l = loops[String(n.ch)];
-    if (l && l > 0) n.step = ((n.step % l) + l) % l;
+    if (l && l > 0) n.step = Math.round((((n.step % l) + l) % l) * 1e4) / 1e4;
   }
   return out;
 }

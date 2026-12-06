@@ -3,7 +3,7 @@
 // The app asks the engine (`projectKey`), which also hears the audio clips.
 import type { Channel, Note, Pattern, Project, ProjectKey } from '../api/types';
 import { factoryFile } from './factory';
-import { parentMajor } from './pattern';
+import { loops16Of, parentMajor } from './pattern';
 
 const MAJOR = [0.238, 0.006, 0.111, 0.006, 0.137, 0.094, 0.016, 0.214, 0.009, 0.080, 0.008, 0.081];
 const MINOR = [0.220, 0.006, 0.104, 0.123, 0.019, 0.103, 0.012, 0.214, 0.062, 0.022, 0.061, 0.052];
@@ -45,13 +45,12 @@ export function pitchClass(p: Project, ch: Channel, key: number): number | null 
 
 /** engine `model::played_notes`: channel loops repeat their cell across the pattern, muted notes never sound. */
 export function playedNotes(pat: Pattern): Note[] {
-  const steps = Math.round(pat.len * 4), loops = pat.channelLoops ?? {};
+  const steps = Math.round(pat.len * 4), loops = loops16Of(pat);
   const out: Note[] = pat.notes.filter(n => !n.muted && !loops[String(n.ch)]);
   for (const [ch, l] of Object.entries(loops)) {
-    if (!l) continue;
-    const cell = pat.notes.filter(n => !n.muted && String(n.ch) === ch && n.step < l);
+    const cell = pat.notes.filter(n => !n.muted && String(n.ch) === ch && n.step < l - 1e-4);
     out.push(...cell);
-    for (let k = 1; k <= Math.ceil(steps / l); k++) for (const n of cell) if (n.step + k * l < steps) out.push({ ...n, step: n.step + k * l });
+    for (let k = 1; k <= Math.ceil(steps / l); k++) for (const n of cell) if (n.step + k * l < steps - 1e-4) out.push({ ...n, step: n.step + k * l });
   }
   return out;
 }

@@ -61,6 +61,8 @@ fn engine(name: &str, kind: Kind, notes: &[N]) -> Arc<Engine> {
         notes: notes.iter().map(|&(s, l, k, slide, fine)| Note { slide, fine, ..Note::new(ch, s, l, Some(k)) }).collect(),
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
+        channel_rates: std::collections::BTreeMap::new(),
+        channel_loop_modes: std::collections::BTreeMap::new(),
     };
     let clip = Clip {
         warp: Vec::new(),

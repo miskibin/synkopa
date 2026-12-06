@@ -59,6 +59,8 @@ fn routed_tone(e: &Engine, wav: &std::path::Path) -> Id {
         notes: vec![Note::new(id, 0.0, 8.0, None)],
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
+        channel_rates: std::collections::BTreeMap::new(),
+        channel_loop_modes: std::collections::BTreeMap::new(),
     };
     let lim: Vec<Op> = p.inserts[0].fx.iter().map(|f| Op::RemoveFx { fx_id: f.id }).collect();
     let clip = Clip {
@@ -354,6 +356,8 @@ fn a_late_anchor_arms_a_restored_binding_after_a_reload() {
         notes: vec![Note::new(id, 0.0, 8.0, None)],
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
+        channel_rates: std::collections::BTreeMap::new(),
+        channel_loop_modes: std::collections::BTreeMap::new(),
     };
     let clip = Clip {
         id: 60,

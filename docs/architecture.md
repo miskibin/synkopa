@@ -214,6 +214,12 @@ the kit and its mixer routing in every pattern.
   delayed by `swing × ½` step. 100 % puts the off-beat 16th at 75 % of its 8th (MPC 75 %),
   ~67 % is close to triplet feel; 0 is straight. Even 16ths and off-grid notes never move.
   Swing is applied when the timeline is built (schedule time), never written into the notes.
+* `pattern.channelRates` `{channel id: steps per beat}` — the channel's lane step size in the
+  Channel Rack (Studio One's lane resolution): 2 (1/8), 3 (1/8T), 6 (1/16T) or 8 (1/32);
+  1/16 is the default and never stored. Notes stay at absolute 16ths, so playback, the Piano
+  roll, swing and export need nothing new: the rate only sets the rack grid for that row and
+  the unit of its loop (`Pattern::loop_16ths`). Changing it keeps step numbers and stretches
+  the channel's notes (`Pattern::set_lane_rate`, mirrored by `setLaneRate` in `ui/src/lib/pattern.ts`).
 * `pattern.channelLoops` `{channel id: steps}` — FL Studio 20.1's channel looping: a
   channel's steps 0..n repeat to fill the pattern, phase-anchored to the pattern start, so
   a 3-step shaker sits under a 16-step kick. The repeats live in the timeline build only

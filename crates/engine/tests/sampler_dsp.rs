@@ -62,6 +62,8 @@ fn engine_with(file: PathBuf, bpm: f64, set: impl Fn(&mut SamplerState), notes: 
         notes: notes.iter().map(|n| Note { ch, ..*n }).collect(),
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
+        channel_rates: std::collections::BTreeMap::new(),
+        channel_loop_modes: std::collections::BTreeMap::new(),
     };
     let clip = Clip {
         warp: Vec::new(),

@@ -423,6 +423,74 @@ pub fn cases() -> Vec<Case> {
     ));
     c.push((
         "main",
+        "putPattern stores lane step sizes, a loop counting lane steps",
+        vec![Op::PutPattern {
+            pattern: Pattern {
+                channel_rates: std::collections::BTreeMap::from([(30, 6), (31, 2)]),
+                channel_loops: std::collections::BTreeMap::from([(30, 20)]),
+                ..pat(20, "Verse", 8.0, 4.0, vec![Note::new(30, 0.6667, 0.6667, None), Note::new(31, 2.0, 2.0, None)])
+            },
+        }],
+    ));
+    c.push((
+        "main",
+        "putPattern fits automatic loops to the notes",
+        vec![Op::PutPattern {
+            pattern: Pattern {
+                channel_rates: std::collections::BTreeMap::from([(31, 3)]),
+                channel_loop_modes: std::collections::BTreeMap::from([(30, LoopMode::Bar), (31, LoopMode::Step)]),
+                ..pat(
+                    20,
+                    "Verse",
+                    8.0,
+                    8.0,
+                    vec![Note::new(30, 0.0, 1.0, None), Note::new(30, 17.0, 1.0, None), Note::new(31, 5.3333, 1.3333, None)],
+                )
+            },
+        }],
+    ));
+    c.push((
+        "main",
+        "putPattern refuses a loop past the lane's steps",
+        vec![Op::PutPattern {
+            pattern: Pattern {
+                channel_rates: std::collections::BTreeMap::from([(30, 2)]),
+                channel_loops: std::collections::BTreeMap::from([(30, 9)]),
+                ..pat(20, "Verse", 8.0, 4.0, vec![])
+            },
+        }],
+    ));
+    c.push((
+        "main",
+        "putPattern refuses an unknown lane step size",
+        vec![Op::PutPattern {
+            pattern: Pattern { channel_rates: std::collections::BTreeMap::from([(30, 5)]), ..pat(20, "Verse", 8.0, 4.0, vec![]) },
+        }],
+    ));
+    c.push((
+        "main",
+        "putPattern refuses the default lane step size written out",
+        vec![Op::PutPattern {
+            pattern: Pattern { channel_rates: std::collections::BTreeMap::from([(30, 4)]), ..pat(20, "Verse", 8.0, 4.0, vec![]) },
+        }],
+    ));
+    c.push((
+        "main",
+        "removeChannel and removeSource drop the lane settings",
+        vec![
+            Op::PutPattern {
+                pattern: Pattern {
+                    channel_rates: std::collections::BTreeMap::from([(30, 6), (31, 3)]),
+                    channel_loops: std::collections::BTreeMap::from([(30, 4), (31, 2)]),
+                    ..pat(20, "Verse", 8.0, 4.0, vec![])
+                },
+            },
+            Op::RemoveChannel { id: 31 },
+            Op::RemoveSource { id: 10 },
+        ],
+    ));
+    c.push((
+        "main",
         "putChannel appends and moves",
         vec![
             Op::PutChannel {

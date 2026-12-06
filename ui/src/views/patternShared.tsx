@@ -2,9 +2,9 @@
 // (move, resize and focus live in PanelFrame; here: keys that must not reach the playlist), channel and pattern menus.
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { t, tName } from '../lib/i18n';
-import type { Channel, LibFile, Note, Pattern } from '../api/types';
+import type { Channel, LibFile, LoopMode, Note, Pattern } from '../api/types';
 import { FACTORY_KIT, LIB_SCHEME } from '../lib/factory';
-import { barOf, barsText, channelStepsOf, clearChannel, fillEvery, loopStepsOf, notesText, rotate, stepsOf } from '../lib/pattern';
+import { barOf, barsText, burnChannelLoop, channelStepsOf, clearChannel, fillEvery, LANE_RATES, laneRateName, laneRateOf, laneStepsOf, laneUnitOf, loopModeOf, loopStepsOf, notesText, rotate, setChannelLoop } from '../lib/pattern';
 import { cleanGroup, rackGroups } from '../lib/rackGroups';
 import { libGroup, loadStdLib, stdLibGroups } from '../state/library';
 import { ensurePluginScan, pluginScan, runPluginScan } from '../state/pluginScan';
@@ -14,10 +14,10 @@ import { pickInsert, type InsertChoice } from '../ui/InsertPicker';
 import { toggleChannelWindow } from './ChannelWindow';
 import {
   addBar, addHybrid, addKeys, addMusicBox, addPlugin, addSynth, audition, chanKindLabel, chanOp, channels, clonePattern, cloneChannel, curPat, deleteChannel,
-  deletePattern, type InstrumentPick, newPattern, nextEmptyPattern, openPattern, openRack, openRoll, putBurnLoop, putChannelLoop, putNotes, recolorPattern, removeBar, renamePattern, scrollPattern, replaceChannel, replaceWithFile, setChannel, setCurPattern, splitByChannel,
+  deletePattern, type InstrumentPick, newPattern, nextEmptyPattern, openPattern, openRack, openRoll, putBurnLoop, putLaneRate, putLoopAll, putLoopMode, putNotes, recolorPattern, removeBar, renamePattern, scrollPattern, replaceChannel, replaceWithFile, setChannel, setCurPattern, splitByChannel,
   rollMoved,
 } from '../state/pattern';
-import { arrVersion, insName, S } from '../state/store';
+import { arrVersion, insName, plain, rawOf, S } from '../state/store';
 import { midiOutputs } from '../state/midi';
 import { openMenu, openRename, say, setU, U, type MenuItem, type PatWin } from '../state/ui';
 import { APP_GLYPH, libGlyph, PICK_GLYPH, synthCategoryGlyph } from '../ui/menuIcons';
@@ -128,7 +128,7 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
   const pt = curPat(); if (!pt) return;
   // Fill and Shift work inside the channel's loop cell when it has one (anything past the
   // loop would be stored but never play); without a loop the span is the whole pattern
-  const span = channelStepsOf(pt, c.id);
+  const span = channelStepsOf(pt, c.id), u = laneUnitOf(pt, c.id);
   const fills = [
     { step: 2, label: t('b.pe.fill2') },
     { step: 4, label: t('b.pe.fill4') },
@@ -147,14 +147,11 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
     { t: 'sep' },
     { t: 'chips', label: t('b.pe.fillEvery'), options: fills.map(({ step }) => String(step)), active: -1,
       optionLabels: fills.map(({ label }) => label),
-      pick: i => edit(fillEvery(pt.notes, c.id, span, fills[i].step), t('b.pe.fill')) },
-    { t: 'item', label: t('b.pe.shiftL'), kbd: 'Shift+Ctrl+←', act: () => edit(rotate(pt.notes, c.id, span, -1), t('b.pe.shiftSteps')) },
-    { t: 'item', label: t('b.pe.shiftR'), kbd: 'Shift+Ctrl+→', act: () => edit(rotate(pt.notes, c.id, span, 1), t('b.pe.shiftSteps')) },
-    { t: 'sub', label: t('b.rk.loop'), items: loopItems(pt, c) },
-    ...(loopStepsOf(pt, c.id) ? [{
-      t: 'item', label: t('b.rk.loopBurn'), title: t('b.rk.loopBurnTip'),
-      act: () => { commit([putBurnLoop(pt, c.id)], t('b.rk.loopBurn')); say(t('b.rk.loopBurnSaid', { name: c.name })); },
-    } as const] : []),
+      pick: i => edit(fillEvery(pt.notes, c.id, span, fills[i].step, u), t('b.pe.fill')) },
+    { t: 'item', label: t('b.pe.shiftL'), kbd: 'Shift+Ctrl+←', act: () => edit(rotate(pt.notes, c.id, span, -1, u), t('b.pe.shiftSteps')) },
+    { t: 'item', label: t('b.pe.shiftR'), kbd: 'Shift+Ctrl+→', act: () => edit(rotate(pt.notes, c.id, span, 1, u), t('b.pe.shiftSteps')) },
+    { t: 'sub', label: t('b.rk.lane'), items: laneItems(pt, c, false) },
+    ...(loopStepsOf(pt, c.id) ? [burnItem(pt, c)] : []),
     { t: 'item', label: t('b.pe.clear'), disabled: !pt.notes.some(n => n.ch === c.id), act: () => edit(clearChannel(pt.notes, c.id), t('b.pe.clearCh')) },
     { t: 'sep' },
     { t: 'item', label: t('b.pe.preview'), kbd: t('b.pe.ctrlClick'), act: () => audition(c.id, undefined, 0.8, true) },
@@ -166,26 +163,90 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
   ], 520);
 }
 
-/** FL 20.1's channel looping, as menu items: off, or the cell repeats to fill the pattern.
- * Counts stay below the pattern's length (looping the whole pattern is a no-op). */
-function loopItems(pt: Pattern, c: Channel): MenuItem[] {
-  const cur = loopStepsOf(pt, c.id), steps = stepsOf(pt);
-  const set = (l: number) => {
-    commit([putChannelLoop(pt, c.id, l)], t('b.rk.loopSet'));
-    say(t('b.rk.loopSaid', { n: l, name: c.name }));
-  };
-  const clear = () => {
-    commit([putChannelLoop(pt, c.id, 0)], t('b.rk.loopClear'));
-    say(t('b.rk.loopOffSaid', { name: c.name }));
-  };
+/**
+ * The op that gives a row a lane length of `at` of its own steps (FL 20.1's channel looping,
+ * Studio One's lane length): shorter than the pattern loops the first `at` steps, the whole
+ * pattern clears the loop. `from`: the pattern to start from (a drag starts from where it began,
+ * so notes a shorter loop trimmed come back when it grows again).
+ */
+export function setLaneLength(pt: Pattern, c: Channel, at: number, from: Pattern = rawOf(pt)) {
+  const loop = at >= laneStepsOf(from, c.id) ? 0 : at;
+  return { op: 'putPattern' as const, pattern: plain(setChannelLoop(from, c.id, loop)) };
+}
+function applyLaneLength(pt: Pattern, c: Channel, at: number) {
+  const max = laneStepsOf(rawOf(pt), c.id);
+  commit([setLaneLength(pt, c, at)], t(at >= max ? 'b.rk.loopClear' : 'b.rk.loopSet'));
+  say(at >= max ? t('b.rk.laneFull', { name: c.name, n: max }) : t('b.rk.loopSaid', { n: at, name: c.name }));
+}
+/** FL's loop points: no loop, or the loop ends at the next step, beat or bar after the channel's last note. */
+const LOOP_MODES = ['off', 'step', 'beat', 'bar'] as const;
+const MODE_KEYS = { off: 'b.rk.modeOff', step: 'b.rk.modeStep', beat: 'b.rk.modeBeat', bar: 'b.rk.modeBar' } as const;
+const MODE_TIPS = { off: 'b.rk.modeOffTip', step: 'b.rk.modeStepTip', beat: 'b.rk.modeBeatTip', bar: 'b.rk.modeBarTip' } as const;
+
+/** The Channel Rack's loop button (FL): every channel with notes loops at the next bar after them; again, no loops. */
+export function toggleLoopAll(pt: Pattern) {
+  const on = Object.keys(rawOf(pt).channelLoops ?? {}).length > 0;
+  if (on) { commit([putLoopAll(pt, null)], t('b.rk.loopAllOff')); say(t('b.rk.loopAllOffSaid')); return; }
+  if (!pt.notes.length) { say(t('b.rk.loopAllEmpty')); return; }
+  commit([putLoopAll(pt, 'bar')], t('b.rk.loopAllOn'));
+  say(t('b.rk.loopAllSaid', { unit: t('b.rk.modeBar').toLowerCase() }));
+}
+/** The loop button's right-click menu: every channel at bar, beat or step; off; burn the loops into steps. */
+export function loopAllMenu(pt: Pattern, x: number, y: number) {
+  const any = Object.keys(rawOf(pt).channelLoops ?? {}).length > 0;
+  const all = (mode: LoopMode) => () => { commit([putLoopAll(pt, mode)], t('b.rk.loopAllOn')); say(t('b.rk.loopAllSaid', { unit: t(MODE_KEYS[mode]).toLowerCase() })); };
+  openMenu(x, y, [
+    { t: 'title', label: t('b.rk.loopAll') },
+    { t: 'item', label: t('b.rk.loopAllBar'), disabled: !pt.notes.length, act: all('bar') },
+    { t: 'item', label: t('b.rk.loopAllBeat'), disabled: !pt.notes.length, act: all('beat') },
+    { t: 'item', label: t('b.rk.loopAllStep'), disabled: !pt.notes.length, act: all('step') },
+    { t: 'sep' },
+    { t: 'item', label: t('b.rk.loopAllBurn'), title: t('b.rk.loopBurnTip'), disabled: !any, act: () => {
+      let p = rawOf(pt);
+      for (const k of Object.keys(p.channelLoops ?? {})) p = burnChannelLoop(p, Number(k));
+      commit([{ op: 'putPattern', pattern: plain(p) }], t('b.rk.loopBurn'));
+      say(t('b.rk.loopAllBurnt'));
+    } },
+    { t: 'item', label: t('b.rk.loopAllOff'), disabled: !any, act: () => { commit([putLoopAll(pt, null)], t('b.rk.loopAllOff')); say(t('b.rk.loopAllOffSaid')); } },
+  ]);
+}
+
+/** Lengths offered as chips: short cycles first, then a beat or two of the lane. */
+const lanePresets = (rate: number, max: number) => [...new Set([1, 2, 3, 4, 5, 6, 7, 8, rate * 3, rate * 4])].filter(l => l < max).sort((a, b) => a - b);
+/**
+ * A row's lane (its length and step size), as menu items: the step size (1/8 … 1/32, triplets
+ * included), the length in its own steps, and, for a loop, burning its repeats into steps.
+ */
+const burnItem = (pt: Pattern, c: Channel): MenuItem => ({
+  t: 'item', label: t('b.rk.loopBurn'), title: t('b.rk.loopBurnTip'),
+  act: () => { commit([putBurnLoop(pt, c.id)], t('b.rk.loopBurn')); say(t('b.rk.loopBurnSaid', { name: c.name })); },
+});
+/** `burn`: offer burning a loop's repeats here too (the row menu has its own entry). */
+function laneItems(pt: Pattern, c: Channel, burn = true): MenuItem[] {
+  const raw = rawOf(pt), rate = laneRateOf(raw, c.id), loop = loopStepsOf(raw, c.id), max = laneStepsOf(raw, c.id);
+  const presets = lanePresets(rate, max);
+  const rates = [...LANE_RATES];
   return [
-    { t: 'item', label: t('b.rk.loopOff'), checked: cur === 0, act: () => { if (cur) clear(); } },
-    ...[1, 2, 3, 4, 6, 8, 16].filter(l => l < steps).map((l): MenuItem => ({
-      t: 'item',
-      label: l === 16 ? t('b.rk.loopBar') : l === 1 ? t('b.rk.loopN1') : l <= 4 ? t('b.rk.loopN2', { n: l }) : t('b.rk.loopN5', { n: l }),
-      checked: cur === l,
-      act: () => set(l),
-    })),
+    { t: 'chips', label: t('b.rk.laneStep'), options: rates.map(laneRateName), active: rates.indexOf(rate as typeof rates[number]), close: true,
+      pick: i => {
+        if (rates[i] === rate) return;
+        commit([putLaneRate(pt, c.id, rates[i])], t('b.rk.laneStepGest'));
+        say(t('b.rk.laneStepSaid', { name: c.name, rate: laneRateName(rates[i]) }));
+      } },
+    { t: 'chips', label: t('b.rk.loopPoint'), options: LOOP_MODES.map(m => t(MODE_KEYS[m])), optionLabels: LOOP_MODES.map(m => t(MODE_TIPS[m])),
+      active: LOOP_MODES.indexOf(loopModeOf(raw, c.id) ?? 'off'), close: true,
+      pick: i => {
+        const m = LOOP_MODES[i], mode = m === 'off' ? null : m;
+        if (mode === loopModeOf(raw, c.id) && (mode || !loop)) return;
+        commit([putLoopMode(pt, c.id, mode)], t(mode ? 'b.rk.loopSet' : 'b.rk.loopClear'));
+        say(mode ? t('b.rk.loopModeSaid', { name: c.name, unit: t(MODE_KEYS[mode]).toLowerCase() }) : t('b.rk.loopOffSaid', { name: c.name }));
+      } },
+    { t: 'sec', label: t('b.rk.laneLength') },
+    { t: 'item', label: t('b.rk.laneWhole', { n: max }), checked: loop === 0, act: () => { if (loop) applyLaneLength(pt, c, max); } },
+    ...(presets.length ? [{ t: 'chips', label: t('b.rk.loop'), options: presets.map(String), active: presets.indexOf(loop), close: true,
+      pick: (i: number) => { if (presets[i] !== loop) applyLaneLength(pt, c, presets[i]); } } as MenuItem] : []),
+    ...(loop && burn ? [burnItem(pt, c)] : []),
+    { t: 'sec', label: t('b.rk.laneHint') },
   ];
 }
 

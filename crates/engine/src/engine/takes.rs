@@ -395,7 +395,7 @@ impl Engine {
     /// or the pattern gone: nothing).
     fn land_pat_take(&self, c: &mut Core, played: Vec<midi::RecNote>, pl: &PatLoopRec, ch: Id) {
         let Some(pat) = c.project.patterns.iter().find(|p| p.id == pl.id) else { return };
-        let notes = pat_take_notes(played, pl, ch, c.transport.rec_quantize, &pat.channel_loops);
+        let notes = pat_take_notes(played, pl, ch, c.transport.rec_quantize, &pat.loops_16ths());
         if notes.is_empty() {
             return;
         }
@@ -437,7 +437,7 @@ impl Engine {
             }
         };
         let (pl, (rec, _, ch)) = (t.pat.as_ref()?, t.rec.as_ref()?);
-        let loops = &c.project.patterns.iter().find(|p| p.id == pl.id)?.channel_loops;
+        let loops = &c.project.patterns.iter().find(|p| p.id == pl.id)?.loops_16ths();
         let done = rec.done();
         let offset = t.sent.min(done.len());
         let fresh = pat_take_notes(done[offset..].to_vec(), pl, *ch, c.transport.rec_quantize, loops);
@@ -494,6 +494,8 @@ impl Engine {
             notes: laid.notes,
             swing: 0.0,
             channel_loops: std::collections::BTreeMap::new(),
+            channel_rates: std::collections::BTreeMap::new(),
+            channel_loop_modes: std::collections::BTreeMap::new(),
         };
         let clip = Clip {
             id: cid,
@@ -541,7 +543,7 @@ fn pat_take_notes(
     pl: &PatLoopRec,
     ch: Id,
     grid: f64,
-    loops: &std::collections::BTreeMap<Id, u32>,
+    loops: &std::collections::BTreeMap<Id, f64>,
 ) -> Vec<Note> {
     if pl.grow {
         midi::quantize(&mut played, grid);
@@ -562,12 +564,13 @@ fn pat_take_notes(
 
 /// A channel whose loop is set folds what was played into its cell, so the take joins the
 /// loop it was heard with instead of writing notes past it (which would not play).
-fn clamp_loops(mut notes: Vec<Note>, loops: &std::collections::BTreeMap<Id, u32>) -> Vec<Note> {
+/// `loops`: each looped channel's loop in 16ths ([`Pattern::loops_16ths`]).
+fn clamp_loops(mut notes: Vec<Note>, loops: &std::collections::BTreeMap<Id, f64>) -> Vec<Note> {
     if !loops.is_empty() {
         for n in notes.iter_mut() {
             if let Some(&l) = loops.get(&n.ch) {
-                if l > 0 {
-                    n.step = n.step.rem_euclid(l as f32);
+                if l > 0.0 {
+                    n.step = (f64::from(n.step).rem_euclid(l) * 1e4).round() as f32 / 1e4;
                 }
             }
         }

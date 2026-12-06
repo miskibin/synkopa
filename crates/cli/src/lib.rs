@@ -1030,7 +1030,7 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             if let Some(id) = a.num("id").map_err(u)? {
                 args["id"] = json!(id as u64);
             }
-            for k in ["name", "color", "steps"] {
+            for k in ["name", "color", "steps", "rate"] {
                 if let Some(v) = a.get(k) {
                     args[k] = json!(v);
                 }
@@ -1041,16 +1041,19 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                 }
             }
             if a.has("loop") {
-                // here (without --play) it is a channel loop: a step count, 0 or "off" to clear.
-                // A bare --loop is a usage error, not a silent skip
-                let v = a.get("loop").ok_or_else(|| u("--loop needs a step count (0 or \"off\" clears the loop)".into()))?;
-                let n = v
-                    .trim()
-                    .parse::<u64>()
-                    .ok()
-                    .or(if v.trim().eq_ignore_ascii_case("off") { Some(0) } else { None })
-                    .ok_or_else(|| u(format!("--loop is a step count, 0 or \"off\" (with --play it is A:B in beats), not `{v}`")))?;
-                args["loop"] = json!(n);
+                // here (without --play) it is a channel loop: a step count, bar / beat / step to
+                // follow the notes, 0 or "off" to clear. A bare --loop is a usage error, not a silent skip
+                let v =
+                    a.get("loop").ok_or_else(|| u("--loop needs a step count, bar, beat or step (0 or \"off\" clears the loop)".into()))?;
+                let t = v.trim().to_ascii_lowercase();
+                if matches!(t.as_str(), "bar" | "beat" | "step") {
+                    args["loop"] = json!(t);
+                } else {
+                    let n = t.parse::<u64>().ok().or(if t == "off" { Some(0) } else { None }).ok_or_else(|| {
+                        u(format!("--loop is a step count, bar, beat, step, 0 or \"off\" (with --play it is A:B in beats), not `{v}`"))
+                    })?;
+                    args["loop"] = json!(n);
+                }
             }
             if let Some(c) = a.get("ch") {
                 args["ch"] = id_or_name(c);
@@ -2146,6 +2149,10 @@ mod tests {
         // "off" (any case) clears as 0
         run(&cx, "pattern", &args(&["pattern", "--id", "1", "--ch", "Kick", "--loop", "OFF"])).unwrap();
         assert_eq!(spy.last.borrow().as_ref().unwrap()["loop"], json!(0));
+        // bar / beat / step follow the notes; --rate reaches the app
+        run(&cx, "pattern", &args(&["pattern", "--id", "1", "--ch", "Hat", "--loop", "Bar", "--rate", "1/16T"])).unwrap();
+        assert_eq!(spy.last.borrow().as_ref().unwrap()["loop"], json!("bar"));
+        assert_eq!(spy.last.borrow().as_ref().unwrap()["rate"], json!("1/16T"));
         // a bare --loop, a fraction and a negative are usage errors, not silent skips
         assert!(matches!(run(&cx, "pattern", &args(&["pattern", "--id", "1", "--ch", "Kick", "--loop"])), Err(Fail::Usage(_))));
         assert!(matches!(run(&cx, "pattern", &args(&["pattern", "--id", "1", "--ch", "Kick", "--loop", "3.5"])), Err(Fail::Usage(_))));

@@ -237,6 +237,8 @@ fn slicer_demo(out: &Path) {
         notes,
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
+        channel_rates: std::collections::BTreeMap::new(),
+        channel_loop_modes: std::collections::BTreeMap::new(),
     };
     let mut clip = e2.project().clips.first().cloned();
     let _ = clip.take();
