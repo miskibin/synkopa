@@ -96,6 +96,10 @@ describe('step sequencer', () => {
     // shifting again or back works from the cell, not from where the note sits now
     expect(setShiftAt(shifted, KICK, 2, 0)[0].step).toBe(2);
     expect(setShiftAt(shifted, KICK, 3, 0.5)[1].step).toBe(3.5);
+    // the last 1/16T cell of a bar: a shift never moves the note's end past the bar
+    const tri = setShiftAt([{ ch: KICK, step: 15.3333, len: 0.6667, trig: true } as Note], KICK, 15.3333, 0.03, 2 / 3);
+    expect(tri[0].step).toBeGreaterThan(15.3333);
+    expect(tri[0].step + tri[0].len).toBeLessThanOrEqual(16);
   });
   it('a shifted step keeps its end, so shifting the last step does not lengthen the pattern', () => {
     const last: Note[] = [{ ch: KICK, step: 15, len: 1, trig: true }];

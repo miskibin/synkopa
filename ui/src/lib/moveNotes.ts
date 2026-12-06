@@ -40,8 +40,12 @@ export function planMoveNotes(p: Project, src: Pattern, idx: readonly number[], 
   const loops: Record<string, number> = {}, rates: Record<string, number> = {};
   for (const id of movedChs) { const f = laneFieldsOf(src, id); Object.assign(loops, f.channelLoops); Object.assign(rates, f.channelRates); }
   const pattern: Pattern = { id: newId(), name, color, len: src.len, minLen, notes: moved, ...(src.bar != null ? { bar: src.bar } : {}), ...(src.swing != null ? { swing: src.swing } : {}), ...(Object.keys(loops).length ? { channelLoops: loops } : {}), ...(Object.keys(rates).length ? { channelRates: rates } : {}) };
+  // an automatic loop would refit to the notes left behind and change how they repeat: the
+  // source keeps the length it has now (the new pattern gets that fixed length too)
+  const modes = { ...(src.channelLoopModes ?? {}) };
+  for (const id of movedChs) delete modes[String(id)];
   const ops: Op[] = [
-    { op: 'putPattern', pattern: { ...src, minLen, notes: kept } },
+    { op: 'putPattern', pattern: { ...src, minLen, notes: kept, channelLoopModes: Object.keys(modes).length ? modes : undefined } },
     { op: 'putPattern', pattern },
   ];
   // ---- playlist: a clip of the new pattern beside every clip of the source

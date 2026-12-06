@@ -812,13 +812,13 @@ export async function cloneChannel(c: Channel) {
   for (const pt of S.project.patterns) {
     // the clone keeps the loop and the lane step size too
     const f = laneFieldsOf(rawOf(pt), c.id, id);
-    const lane = { ...(f.channelLoops ? { channelLoops: { ...rawOf(pt).channelLoops, ...f.channelLoops } } : {}), ...(f.channelRates ? { channelRates: { ...rawOf(pt).channelRates, ...f.channelRates } } : {}) };
+    const lane = { ...(f.channelLoops ? { channelLoops: { ...rawOf(pt).channelLoops, ...f.channelLoops } } : {}), ...(f.channelRates ? { channelRates: { ...rawOf(pt).channelRates, ...f.channelRates } } : {}), ...(f.channelLoopModes ? { channelLoopModes: { ...rawOf(pt).channelLoopModes, ...f.channelLoopModes } } : {}) };
     if (pt.notes.some(n => n.ch === c.id)) {
       const notes = cloneNotes(pt.notes, c.id, id);
       const op = putNotes(pt, notes) as Extract<Op, { op: 'putPattern' }>;
       Object.assign(op.pattern, lane);
       ops.push(op);
-    } else if (f.channelLoops || f.channelRates) {
+    } else if (f.channelLoops || f.channelRates || f.channelLoopModes) {
       ops.push(patOp(pt, lane));
     }
   }

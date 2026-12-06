@@ -645,7 +645,9 @@ export function setShiftAt(notes: readonly Note[], ch: Id, s: number, shift: num
   return notes.map(n => {
     if (n.ch !== ch || n.step < s - EPS || n.step >= s + u - EPS) return n;
     const start = r4(s + d), end = n.step + n.len;
-    const len = Math.round(Math.max(end - start, Math.min(n.len, s + u - start)) * 1000) / 1000;
+    // rounded down, so a shifted note never ends past where it ended (a 1/16T cell's end is not a
+    // whole thousandth: rounding up would push the last one past the bar and grow the pattern)
+    const len = Math.floor(Math.max(end - start, Math.min(n.len, s + u - start)) * 1000 + 1e-6) / 1000;
     return { ...n, step: start, len, ...(d > 0 && n.trig == null ? { trig: true } : {}) };
   });
 }

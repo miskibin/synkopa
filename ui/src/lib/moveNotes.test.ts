@@ -84,3 +84,16 @@ describe('moving notes to a new pattern', () => {
     expect(fitLenIn(structuredClone(made), 3.5).len).toBe(3.5);
   });
 });
+
+describe('moving notes from an automatically looped channel', () => {
+  it('freezes the loop: the notes left behind keep repeating as before', () => {
+    // hits at 16ths 0 and 20 (beats 0 and 5) with a Bar loop: a 32-step loop
+    const src = { ...pat(1, [note(0, 36), note(5, 36)], 8, 8), channelLoops: { 1: 32 }, channelLoopModes: { 1: 'bar' } } as Pattern;
+    const plan = planMoveNotes(project(1, [src], []), src, [1], 'B', '#f00', ids())!;
+    const [kept, made] = putPats(plan.ops);
+    expect(kept.channelLoopModes).toBeUndefined();
+    expect(kept.channelLoops).toEqual({ 1: 32 });
+    expect(made.channelLoops).toEqual({ 1: 32 });
+    expect(made.channelLoopModes).toBeUndefined();
+  });
+});
