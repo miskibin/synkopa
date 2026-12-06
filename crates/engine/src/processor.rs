@@ -53,6 +53,11 @@ pub trait Processor: Send {
         Some(data)
     }
 
+    /// The frame offsets (sorted or not, at most `MAX_NOTE_ONS` used) of this block's note-ons on
+    /// the channels routed to the effect's sidechain insert, before `process`. Effects a note can
+    /// trigger (Pump) keep them for the block; the rest ignore them. Audio thread: copy only.
+    fn note_ons(&mut self, _offsets: &[u32]) {}
+
     /// Forget tails and envelopes (transport jump, bypass toggled on).
     fn reset(&mut self) {}
 

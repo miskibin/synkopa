@@ -695,7 +695,7 @@ export class MockBackend implements Backend {
       }
     }
     const pr = fx.params;
-    let gr = 0, out = level;
+    let gr = 0, out = level, pumpIn = 0;
     if (fx.type === 'eq' && fx.bands) {
       // dynamic bands: the band's level vs its threshold, 6 dB soft knee, full range 12 dB over (dsp.rs)
       fx.bands.forEach((b, k) => {
@@ -819,13 +819,22 @@ export class MockBackend implements Backend {
       const dd = satDriveDb(pr);
       for (let k = 0; k < SPEC_BANDS; k++) specOut[k] = specIn[k] + (pr.auto ?? 1 ? 0 : dd * 0.5) + (k > 60 ? dd * 0.3 : 0);
     } else if (fx.type === 'pump') {
-      // dsp::pump meters: [0] phase in the cycle (−1 stopped), [1] the gain applied; the sound ducks like the engine's
+      // dsp::pump meters: [0] phase in the cycle (−1 stopped / idle), [1] gain (the low band's with Split), [2] the high band's,
+      // [3] detector level dBFS (Audio), [4] triggers so far, [5] keyed. Audio/MIDI: the mock's drums hit on every beat,
+      // so a one-shot starts on each beat while there is a source (Audio also hears its own input)
       const b = playing ? beat : patBeat, on = playing || patBeat >= 0, c = this.cat.pump?.[Math.round(pr.curve ?? 0)];
-      const len = PUMP_LEN_BEATS[Math.round(pr.len ?? 1)] ?? 1, ph = on ? (((b / len) % 1) + 1) % 1 : -1;
-      const gain = on && c ? pumpGain(c, ph, (pr.slope ?? 0) / 100, (pr.mix ?? 80) / 100) : 1;
-      meters[0] = ph; meters[1] = gain;
-      const db = 20 * Math.log10(Math.max(1e-4, gain));
-      for (let k = 0; k < SPEC_BANDS; k++) specOut[k] = specIn[k] + db;
+      const len = PUMP_LEN_BEATS[Math.round(pr.len ?? 1)] ?? 1, trig = Math.round(pr.trig ?? 0);
+      const since = ((b % 1) + 1) % 1, hits = on && (fx.key != null || trig === 1);
+      const ph = trig === 0 ? (on ? (((b / len) % 1) + 1) % 1 : -1) : hits && since < len ? since / len : -1;
+      const cv = ph >= 0 && c ? pumpGain(c, ph, (pr.slope ?? 0) / 100, 1) : 1, mix = (pr.mix ?? 80) / 100, split = (pr.split ?? 0) >= 0.5;
+      const glo = 1 + (cv - 1) * mix * (split ? (pr.lo ?? 100) / 100 : 1), ghi = 1 + (cv - 1) * mix * (split ? (pr.hi ?? 0) / 100 : 1);
+      meters[0] = ph; meters[1] = glo; meters[2] = ghi;
+      // a held bass in, and a kick on every beat from the source (the mock's insert levels are often silent)
+      pumpIn = on ? 0.45 + 0.05 * Math.sin(t * 7) : 0;
+      const kick = on && (fx.key != null || trig === 1) ? 0.9 * Math.exp(-since * 9) : 0;
+      meters[3] = fx.key != null || trig === 1 ? 20 * Math.log10(Math.max(1e-6, fx.key != null ? kick : pumpIn)) : -120; meters[4] = hits ? Math.floor(b) : 0; meters[5] = fx.key != null ? 1 : 0;
+      const xo = pr.xover ?? 150;
+      for (let k = 0; k < SPEC_BANDS; k++) specOut[k] = specIn[k] + 20 * Math.log10(Math.max(1e-4, split && BAND_F[k] > xo ? ghi : glo));
     } else if (fx.type === 'warp') {
       // dsp::warp meters: [0] map position (−1 stopped), [1]/[2] playing slots, [3]/[4] queued (−1), [9] hold, [10] seconds buffered;
       // like the engine, tempo-locked effects follow the pattern loop preview too
@@ -1000,8 +1009,8 @@ export class MockBackend implements Backend {
       scopeOut[i] = fx.type === 'sat' ? Math.tanh(x * drive) / ((pr.auto ?? 1) ? drive : 0.6) * dbg(pr.out ?? 0) : x * dbg(gr);
     }
     // Pump scales its input by the gain it reports
-    const outPk = fx.type === 'pump' ? level * meters[1] : out;
-    return { id: fx.id, inPeak: level, outPeak: outPk, grDb: gr, meters, specIn, specOut, scopeIn, scopeOut, xy };
+    const outPk = fx.type === 'pump' ? pumpIn * meters[1] : out;
+    return { id: fx.id, inPeak: fx.type === 'pump' ? pumpIn : level, outPeak: outPk, grDb: gr, meters, specIn, specOut, scopeIn, scopeOut, xy };
   }
 
   /** vocal.rs `Tune::process`, stepped every 4 ms hop. */

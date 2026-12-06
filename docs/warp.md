@@ -127,19 +127,36 @@ running audio thread; ops refuse bad maps; latency is reported. UI: `ui/src/lib/
 ## Pump
 
 `pump` (`crates/engine/src/dsp/pump.rs`, window `ui/src/views/fx/pump.ts` + `PumpCurves.tsx`) is
-Warp's volume map behind a Kickstart-style panel: tempo-synced ducking without routing a kick.
-Its 16 curves are Warp map points over one cycle (`t` 0..1), in `crates/engine/src/pump_curves.json`
-(read by the engine, `fx_catalog().pump` and the UI mock) and evaluated with `WarpSlot::value_at`;
-the gain moves with Warp's one-pole smoothing (1 ms). It does **not** instantiate Warp: no ring
-buffer, no latency, `tail_samples` 0.
+Warp's volume map behind a Kickstart-style panel. Its 16 curves are Warp map points over one
+cycle (`t` 0..1), in `crates/engine/src/pump_curves.json` (read by the engine, `fx_catalog().pump`
+and the UI mock) and evaluated with `WarpSlot::value_at`; the gain moves with Warp's one-pole
+smoothing (1 ms). It does **not** instantiate Warp: no ring buffer, no latency.
 
 | id | | |
 |---|---|---|
 | `curve` | 0–15 | the curve (button order: 8 sidechain, 2 sub bass, 2 kick trim, 2 reverse, 2 rhythm) |
-| `len` | 1/8, 1/4, 1/2, 1/1 | one cycle; the phase is `beat mod len` |
+| `len` | 1/8, 1/4, 1/2, 1/1 | one cycle (Sync: `beat mod len`) or one one-shot (Audio, MIDI) |
 | `mix` | 0–100 % | depth: `g = 1 + (curve − 1) · mix` |
 | `slope` | ±100 % | moves the curve's `knee` to `knee · 2^(slope · 1.5)` (0.02..0.95) with a piecewise-linear phase remap; dragged in the display |
+| `trig` | Sync / Audio / MIDI | Sync: the song's beat (passes through while stopped). Audio: a peak follower (10 ms release) on the sidechain (`Fx.key`, or the own input without one) fires when it crosses `thr` while armed and `hold` has passed since the last trigger; it re-arms 6 dB under `thr`. MIDI: the note-ons of the channels routed to the key insert, at their frames. A trigger restarts a one-shot of one Length; after it the gain returns to 1. Audio and MIDI run with the transport stopped |
+| `thr`, `hold` | −60–0 dB, 10–500 ms | the Audio detector |
+| `split` | Full / Split | Split: an LR4 at `xover`, the low band ducked by `lo`, the high band by `hi` (both times Mix); the bands sum to an all-pass. A switch crossfades over 10 ms |
+| `xover`, `lo`, `hi` | 40–1000 Hz, 0–100 %, 0–100 % | |
 
-Meters: `[0]` phase in the cycle (−1 stopped), `[1]` the gain applied. Stopped transport: the gain
-glides back to 1. Listening demo: `cargo run -p wave-engine --release --example pump_demo -- out.wav [curve] [mix]`.
-Not yet: audio/MIDI retriggering and two-band ducking (#482).
+**Window.** One bar: the curves, Length, Mix, then **Follow** (Tempo, or a kick insert: it sets
+`key` and picks MIDI when notes reach that insert — a channel routed there or a pattern clip on a
+track that plays into it, `lib/pump.ts notesReach` — Audio otherwise; *Its own hits* = Audio
+without a key) and **Lows only** (`split`) with its Crossover. Trigger by hand, Threshold,
+Hold-off and the band amounts are under Advanced. The display draws the input (grey), the output
+(orange) and the source (`meters[3]`, yellow) over the cycle.
+
+**MIDI to effects.** `rt::play` and the live-note paths (`Cmd::MidiNote`, `chanfunc::key_on`) push
+each note-on with its destination and frame into `VoicePool::taps` (`synth::NoteTaps`, 256 per
+block, fixed). Before the insert chains run, `Rt::block` sorts them per insert (a track
+destination through its insert) into `Graph::note_ons` (preallocated for sidechain sources) and
+hands every keyed effect its key insert's list through `Processor::note_ons`; a note scheduled
+past the block waits for its own. Pump is the only effect that uses them.
+
+Meters: `[0]` phase in the cycle or one-shot (−1 stopped or idle), `[1]` the gain (the low band's
+with Split), `[2]` the high band's, `[3]` the source's peak dBFS this block (the key; without one, Audio's own-input detector), `[4]` triggers so far,
+`[5]` 1 while keyed. Listening demo: `cargo run -p wave-engine --release --example pump_demo -- out.wav [curve] [mix]`.

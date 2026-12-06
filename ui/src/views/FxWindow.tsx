@@ -48,6 +48,7 @@ import { warpDown, warpHover, WarpViz } from './fx/warp';
 import { WarpToolbar } from './fx/WarpToolbar';
 import { pumpCurve, pumpGeom, pumpSlope, PumpViz } from './fx/pump';
 import { PumpCurves } from './fx/PumpCurves';
+import { PumpFollow, PumpLows } from './fx/PumpFollow';
 import { kneeAt, slopeFor } from '../lib/pump';
 import { onVoicePad, padParams, padToVoice, VoiceViz } from './fx/voice';
 import { StereoViz } from './fx/stereo';
@@ -402,8 +403,12 @@ const LAYOUT: Partial<Record<FxKind, Section[]>> = {
     { title: 'c.fx.sec.volEnv', adv: true, items: [{ id: 'att', size: 'sm' }, { id: 'rel', size: 'sm' }, { id: 'tns', size: 'sm' }] },
     { title: 'c.fx.sec.cleanup', adv: true, items: [{ stack: [{ id: 'click', small: true }, { id: 'attack', small: true }] }, { stack: [{ id: 'dc', small: true }] }] },
   ],
-  // Kickstart-style, all in its bar (BAR); Slope is dragged in the display
-  pump: [],
+  // Kickstart-style: the bar (BAR) has the curve, Length, Mix, what it follows and Lows only;
+  // Slope is dragged in the display; the trigger's detail and the band amounts are under Advanced
+  pump: [
+    { title: 'c.fx.sec.trigger', adv: true, items: [{ stack: [{ id: 'trig', small: true }] }, { id: 'thr', size: 'sm', when: fx => pumpTrig(fx) === 1 }, { id: 'hold', size: 'sm', when: fx => pumpTrig(fx) === 1 }] },
+    { title: 'c.fx.pump.bands', adv: true, items: [{ id: 'lo', size: 'sm' }, { id: 'hi', size: 'sm' }] },
+  ],
   chorus: [
     { title: 'c.fx.sec.mode', items: [{ stack: [{ id: 'mode', small: true }] }] },
     { title: 'c.fx.sec.motion', items: [
@@ -510,10 +515,16 @@ const LAYOUT: Partial<Record<FxKind, Section[]>> = {
 
 /** One row instead of titled cards (less is more): choices as dropdowns, the main knob, the
  *  Advanced toggle. The effect's LAYOUT then only holds what "Advanced" opens. */
-type BarItem = { dd: string; label?: string; labels?: string[]; danger?: number } | { knob: string; size?: KnobSize } | { x: 'pumpCurves' | 'warpMix' } | { gap: true };
+/** `when`: shown only while it applies (Pump's source with a trigger, its band amounts with Split). */
+type BarItem = ({ dd: string; label?: string; labels?: string[]; danger?: number } | { knob: string; size?: KnobSize } | { x: 'pumpCurves' | 'warpMix' | 'key' | 'pumpFollow' | 'pumpLows' } | { gap: true } | { br: true }) & { when?: (fx: Fx) => boolean };
+const pumpTrig = (fx: Fx) => Math.round(fx.params.trig ?? 0);
+const pumpSplit = (fx: Fx) => (fx.params.split ?? 0) >= 0.5;
 const BAR: Partial<Record<FxKind, BarItem[]>> = {
   warp: [{ dd: 'len' }, { dd: 'trig', label: 'c.fx.warp.switchAt', labels: ['c.fx.warp.swNow', '1/16', '1/8', '1/4', '1/2', 'c.fx.warp.swBar'] }, { dd: 'hold', danger: 1 }, { gap: true }, { x: 'warpMix' }],
-  pump: [{ x: 'pumpCurves' }, { dd: 'len' }, { gap: true }, { knob: 'mix', size: 'lg' }],
+  pump: [
+    { x: 'pumpCurves' }, { dd: 'len' }, { gap: true }, { knob: 'mix', size: 'lg' }, { br: true },
+    { x: 'pumpFollow' }, { x: 'pumpLows' }, { knob: 'xover', size: 'sm', when: pumpSplit },
+  ],
 };
 const barIds = (k: FxKind) => (BAR[k] ?? []).flatMap(i => ('dd' in i ? [i.dd] : 'knob' in i ? [i.knob] : []));
 
@@ -552,10 +563,11 @@ function FxBar(props: { fx: Fx }) {
   return (
     <div class="fxbar" style={{ '--fxc': FXMETA[props.fx.type].color }}>
       <For each={BAR[props.fx.type] ?? []}>
-        {it => 'gap' in it ? <div style={{ flex: 1 }} />
+        {it => <Show when={!it.when || it.when(props.fx)}>{'gap' in it ? <div style={{ flex: 1 }} /> : 'br' in it ? <div class="fxbar-br" />
           : 'dd' in it ? <ParamDropdown fx={props.fx} id={it.dd} label={it.label} labels={it.labels} danger={it.danger} />
           : 'knob' in it ? <Ctl fx={props.fx} id={it.knob} size={it.size} />
-          : it.x === 'pumpCurves' ? <PumpCurves fx={props.fx} /> : <WarpMix fx={props.fx} />}
+          : it.x === 'pumpCurves' ? <PumpCurves fx={props.fx} /> : it.x === 'pumpFollow' ? <PumpFollow fx={props.fx} /> : it.x === 'pumpLows' ? <PumpLows fx={props.fx} />
+          : it.x === 'key' ? <KeyPicker fx={props.fx} compact /> : <WarpMix fx={props.fx} />}</Show>}
       </For>
       <Show when={hasAdv()}>
         <button class={['smallbtn advbtn', { on: adv() }]} title={t('c.fx.advTip')}
@@ -611,13 +623,28 @@ function WarpMix(props: { fx: Fx }) {
 function keyText(fx: Fx): { tip: TranslationKey; on: TranslationKey } {
   if (fx.type === 'gate') return { tip: 'c.sc.tipGate', on: (fx.params.mode ?? 0) >= 0.5 ? 'c.sc.duckOn' : 'c.sc.gateOn' };
   if (fx.type === 'filter') return { tip: 'c.sc.tipFilter', on: 'c.sc.filterOn' };
+  if (fx.type === 'pump') return { tip: Math.round(fx.params.trig ?? 0) === 2 ? 'c.sc.tipPumpMidi' : 'c.sc.tipPump', on: 'c.sc.pumpOn' };
   if (fx.type === 'eq') return { tip: 'c.sc.tipEq', on: (fx.bands ?? []).some(b => b.on && b.dynamic) ? 'c.sc.eqOn' : 'c.sc.eqIdle' };
   return { tip: 'c.sc.tip', on: 'c.sc.ducks' };
 }
 
 /** A sidechain picker (Compressor, Gate, Filter, EQ): what its detector hears (its own input, or another insert's sound). */
-function KeyPicker(props: { fx: Fx }) {
+function KeyPicker(props: { fx: Fx; compact?: boolean }) {
   const src = () => (props.fx.key == null ? undefined : S.project.inserts.find(m => m.id === props.fx.key));
+  const open = (e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); openMenu(r.left, r.bottom + 4, keyMenu(props.fx.id), 260); };
+  // a dropdown in a one-row bar (Pump): "Source  Kick ▾"; MIDI has no own input to fall back to
+  if (props.compact) {
+    const none = () => (props.fx.type === 'pump' && Math.round(props.fx.params.trig ?? 0) === 2 ? t('c.sc.pickSource') : t('c.sc.own'));
+    return (
+      <button class={['smallbtn fxdd', { warn: !src() && none() === t('c.sc.pickSource') }]} data-sidechain title={t(keyText(props.fx).tip)} onClick={open}>
+        <span class="lab">{t('c.sc.source')}</span>
+        <Show when={src()} fallback={<span class="v">{none()}</span>}>
+          {m => <><span class="scdot" style={{ background: m().color }} /><span class="v ell">{insName(m())}</span></>}
+        </Show>
+        <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style={{ flex: 'none' }}><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+    );
+  }
   return (
     <div class="scpick">
       <button class={['smallbtn', { on: !!src() }]} data-sidechain title={t(keyText(props.fx).tip)}
@@ -644,7 +671,7 @@ function Sections(props: { fx: Fx; advOnly?: boolean }) {
     barIds(props.fx.type).forEach(id => placed.add(id));
     const known = new Set(defs.map(p => p.id));
     // the tuner's key/scale/voice have their own row; Warp's slots are picked on its slot strip
-    const rest = defs.filter(p => !placed.has(p.id) && !(props.fx.type === 'tune' && ['key', 'scale', 'voice'].includes(p.id)) && !(props.fx.type === 'warp' && ['tslot', 'vslot'].includes(p.id)) && !(props.fx.type === 'pump' && ['curve', 'slope'].includes(p.id))
+    const rest = defs.filter(p => !placed.has(p.id) && !(props.fx.type === 'tune' && ['key', 'scale', 'voice'].includes(p.id)) && !(props.fx.type === 'warp' && ['tslot', 'vslot'].includes(p.id)) && !(props.fx.type === 'pump' && ['curve', 'slope', 'split'].includes(p.id))
       && !(props.fx.type === 'multiband' && MB_THRESHOLDS.includes(p.id)));
     // drop layout items the engine does not define (older catalog), then sections left empty
     const keep = (xs: Item[]): Item[] => xs.flatMap((x): Item[] => {

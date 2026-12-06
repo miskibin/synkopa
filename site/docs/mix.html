@@ -277,7 +277,14 @@
             <li>For more ducking, lower <strong>Thresh</strong>. For less, raise it.</li>
             <li>Adjust <strong>Release</strong> so the bass comes back up before the next kick.</li>
           </ol>
-          <p>For the classic dance pump on a four-on-the-floor kick you do not need the routing: <a href="dynamics.html#pump">Pump</a> ducks in time with the song from a curve you pick. Use the sidechain when the kick pattern is irregular and the bass should follow each hit.</p>
+          <h3 id="pump-kick">With Pump instead of a compressor</h3>
+          <p>A Compressor reacts to how loud the kick is; <a href="dynamics.html#pump">Pump</a> plays a drawn curve, so the duck has exactly the shape you pick, every time.</p>
+          <ol>
+            <li>Add <strong>Pump</strong> to the bass insert.<span class="result">Following the <strong>Tempo</strong>, it already ducks on every beat: enough for a four-on-the-floor kick.</span></li>
+            <li>For a kick that is not on every beat, open <strong>Follow</strong> and pick the kick's insert.<span class="result">The bass ducks on every kick, fills and breaks included. With a kick pattern Pump follows its notes; with a recorded kick, its sound.</span></li>
+            <li>To keep the bass's upper harmonics, turn on <strong>Lows only</strong>: only the low end under the crossover ducks.</li>
+            <li>For a <dfn>ghost kick</dfn> (a kick that only drives the ducking), put a kick pattern on its own insert, untick <strong>Output to Master</strong> in that strip's right-click menu, and pick it in Follow.</li>
+          </ol>
           <p>If the meter does not move, check that the kick plays in that section. In the Compressor window, the sidechain box (<strong>Own input</strong> or a source name) shows what it listens to; click it to pick the kick insert yourself. The <a href="dynamics.html#compressor">Compressor</a> section explains Thresh, Attack and Release.</p>
           <p>Every sidechain is drawn as its own cable under the strips: dashed, with an <strong>SC</strong> tag, in the docked Mixer as well as the maximized one. Hover it to see which insert ducks under which sound and which effect listens; click it to open that effect; right-click it for <strong>Remove sidechain</strong>. A send pulled to 0% is not a sidechain, and is not drawn as one: it is still a send, and you can raise it again.</p>
           <figure class="annotated-shot">

@@ -83,6 +83,30 @@ pub enum Dest {
     Click,
 }
 
+/// Every note-on of the block with where it plays and its frame offset, for effects that a
+/// note triggers (Pump's MIDI trigger: `Processor::note_ons`). Fixed size, filled by `rt::play`
+/// and the live-note paths; `rt` hands each insert its own after scheduling. A full list drops
+/// the rest of the block's notes.
+pub struct NoteTaps {
+    pub ev: [(Dest, u32); NOTE_TAPS],
+    pub n: usize,
+}
+pub const NOTE_TAPS: usize = 256;
+impl Default for NoteTaps {
+    fn default() -> Self {
+        Self { ev: [(Dest::Click, 0); NOTE_TAPS], n: 0 }
+    }
+}
+impl NoteTaps {
+    #[inline]
+    pub fn push(&mut self, dest: Dest, delay: u32) {
+        if self.n < NOTE_TAPS && dest != Dest::Click {
+            self.ev[self.n] = (dest, delay);
+            self.n += 1;
+        }
+    }
+}
+
 /// Voice without a channel (the metronome).
 pub const NO_CHAN: usize = usize::MAX;
 
@@ -288,6 +312,8 @@ pub struct VoicePool {
     rr: [u32; 128],
     rng: u32,
     switches: [(Id, u8); 16],
+    /// The block's note-ons and where they play (see [`NoteTaps`]).
+    pub taps: NoteTaps,
 }
 
 /// A live note's length: it lasts until its key comes up.
@@ -354,6 +380,7 @@ impl VoicePool {
             rr: [0; 128],
             rng: 0x9e37_79b9,
             switches: [(NO_ID, 0); 16],
+            taps: NoteTaps::default(),
         }
     }
 

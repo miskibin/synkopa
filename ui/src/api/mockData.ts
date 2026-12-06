@@ -79,7 +79,9 @@ const PARAMS: Record<AnyBuiltinKind, ParamDef[]> = {
     choice('len', 'Length', 2, ['1/4', '1/2', '1 takt', '2 takty', '4 takty'])],
   // catalog.rs PUMP (dsp::pump::idx order)
   pump: [choice('curve', 'Curve', 0, ['Punch', 'Dip', 'Classic', 'Smooth', 'Linear', 'Late', 'Tight', 'Wide', 'Sub', 'Sub hold', 'Trim', 'Trim fade', 'Suck', 'Swell', 'Pulse', 'Bounce']),
-    choice('len', 'Length', 1, ['1/8', '1/4', '1/2', '1/1']), p('mix', 'Mix', 0, 100, 80, '%'), p('slope', 'Slope', -100, 100, 0, '%')],
+    choice('len', 'Length', 1, ['1/8', '1/4', '1/2', '1/1']), p('mix', 'Mix', 0, 100, 80, '%'), p('slope', 'Slope', -100, 100, 0, '%'),
+    choice('trig', 'Trigger', 0, ['Sync', 'Audio', 'MIDI']), p('thr', 'Threshold', -60, 0, -24, 'dB'), p('hold', 'Hold-off', 10, 500, 60, 'ms', true),
+    choice('split', 'Bands', 0, ['Full', 'Split']), p('xover', 'Crossover', 40, 1000, 150, 'Hz', true), p('lo', 'Low', 0, 100, 100, '%'), p('hi', 'High', 0, 100, 0, '%')],
   // catalog.rs CHORUS / PHASER (dsp::modulation::chorus_idx / phaser_idx order)
   chorus: [choice('mode', 'Mode', 0, ['Chorus', 'Ensemble', 'Vibrato']), choice('sync', 'Rate', 0, ['Hz', 'Tempo']), p('rate', 'Rate', 0.05, 10, 0.6, 'Hz', true),
     choice('div', 'Rate', 4, ['1/16', '1/8', '1/4', '1/2', '1 takt', '2 takty', '4 takty', '8 taktów']), p('depth', 'Depth', 0, 100, 40, '%'), p('delay', 'Delay', 2, 40, 12, 'ms', true),

@@ -584,6 +584,9 @@ pub struct Graph {
     /// Per insert index: its post-fader output as a mono sidechain, filled right after its
     /// level is processed (empty for inserts nothing listens to).
     pub keys: Vec<Vec<f32>>,
+    /// Per insert index: the frame offsets of this block's note-ons on channels routed to it
+    /// (capacity `pump::MAX_NOTE_ONS`, only for inserts something listens to).
+    pub note_ons: Vec<Vec<u32>>,
 }
 
 impl Graph {
@@ -603,6 +606,7 @@ impl Graph {
             click: Ring::default(),
             depth,
             keys: vec![],
+            note_ons: vec![],
         }
     }
 
@@ -610,6 +614,9 @@ impl Graph {
     /// inserts some effect listens to.
     pub fn with_keys(mut self, sources: &[usize], max_block: usize) -> Self {
         self.keys = (0..self.inserts.len()).map(|k| if sources.contains(&k) { vec![0.0; max_block] } else { vec![] }).collect();
+        self.note_ons = (0..self.inserts.len())
+            .map(|k| if sources.contains(&k) { Vec::with_capacity(crate::dsp::pump::MAX_NOTE_ONS) } else { vec![] })
+            .collect();
         for &k in sources {
             if let Some(ins) = self.inserts.get_mut(k) {
                 ins.is_key = true;
@@ -2448,6 +2455,7 @@ impl Rt {
                                     return;
                                 }
                             }
+                            self.voices.taps.push(Dest::Insert(ins), 0);
                             if ch.kind == VoiceKind::Synth {
                                 if let Some(s) = self.synths.get(chan) {
                                     s.key_down(key, vel, Dest::Insert(ins));
@@ -3414,6 +3422,43 @@ impl Rt {
             Some(b) => ProcessCtx { sample_rate: sr, bpm: ctx_bpm, beat: b, playing: true },
             None => ProcessCtx { sample_rate: sr, bpm: ctx_bpm, beat: block_beat, playing: self.playing },
         };
+        // this block's note-ons, per insert they play into, for effects a note triggers (Pump's
+        // MIDI trigger, keyed to that insert); a note scheduled past this block waits for its own
+        {
+            let taps = &mut self.voices.taps;
+            for v in g.note_ons.iter_mut() {
+                v.clear();
+            }
+            let mut keep = 0;
+            for e in 0..taps.n {
+                let (dest, off) = taps.ev[e];
+                if (off as usize) < n {
+                    let k = match dest {
+                        Dest::Insert(k) => Some(k),
+                        Dest::Track(t) => g.tracks.get(t).map(|t| t.insert),
+                        Dest::Click => None,
+                    };
+                    if let Some(v) = k.and_then(|k| g.note_ons.get_mut(k)) {
+                        if v.len() < v.capacity() {
+                            v.push(off);
+                        }
+                    }
+                } else {
+                    taps.ev[keep] = (dest, off - n as u32);
+                    keep += 1;
+                }
+            }
+            taps.n = keep;
+            for ins in g.inserts.iter_mut() {
+                for slot in ins.fx.iter_mut() {
+                    if let (Some(k), Some(p)) = (slot.key, slot.proc.as_mut()) {
+                        if let Some(v) = g.note_ons.get(k).filter(|v| !v.is_empty()) {
+                            p.note_ons(v);
+                        }
+                    }
+                }
+            }
+        }
         let count = g.inserts.len();
         if count > 0 {
             let (enabled, watch) = (self.skip_silent, &self.watch[..self.watch_n]);
@@ -3890,6 +3935,7 @@ pub(crate) fn play(
     if !crate::chanfunc::in_range(&ch.func, key) {
         return;
     }
+    voices.taps.push(dest, delay);
     // mono: the new note stops what the channel sounds (a synth or plugin channel's pattern
     // notes are cut short when the timeline is built: see `chanfunc::apply`)
     if ch.func.mono && matches!(ch.kind, VoiceKind::Sample | VoiceKind::Keys | VoiceKind::MusicBox) {
