@@ -350,6 +350,7 @@ pub fn build_song(dir: &Path) -> Project {
             notes,
             swing: 0.0,
             channel_loops: std::collections::BTreeMap::new(),
+            channel_rates: std::collections::BTreeMap::new(),
         });
     }
 
@@ -645,6 +646,7 @@ pub fn build(spec: &Spec, dir: &Path) -> Project {
             notes,
             swing: 0.0,
             channel_loops: std::collections::BTreeMap::new(),
+            channel_rates: std::collections::BTreeMap::new(),
         });
         pats.push(id);
     }
@@ -666,6 +668,7 @@ pub fn build(spec: &Spec, dir: &Path) -> Project {
             notes,
             swing: 0.0,
             channel_loops: std::collections::BTreeMap::new(),
+            channel_rates: std::collections::BTreeMap::new(),
         });
     }
 

@@ -32,6 +32,7 @@ fn project(notes: Vec<Note>, music_box: MusicBoxState) -> Project {
         notes,
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
+        channel_rates: std::collections::BTreeMap::new(),
     }];
     p.clips = vec![Clip {
         warp: Vec::new(),

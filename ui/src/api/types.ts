@@ -323,9 +323,11 @@ export interface Note { ch: Id; step: number; len: number; p?: number; v?: numbe
 /**
  * `len` (beats) is derived by the engine: the end of the last note rounded up to a bar, at least
  * `minLen` (whole bars the user keeps on purpose, ≥ 1 bar). A `len` sent in `putPattern` is ignored.
- * `channelLoops` maps a channel id to a loop length in whole steps (the engine's `channel_loops`):
- * the channel's steps 0..n repeat to fill the pattern, phase-anchored to the start; notes of that
- * channel from step n on are not played.
+ * `channelLoops` maps a channel id to a loop length in the channel's own steps (the engine's
+ * `channel_loops`): the channel's steps 0..n repeat to fill the pattern, phase-anchored to the
+ * start; notes of that channel from step n on are not played.
+ * `channelRates` maps a channel id to its lane step size in steps per beat (the engine's
+ * `channel_rates`): 2 = 1/8, 3 = 1/8T, 6 = 1/16T, 8 = 1/32; absent = 4 (1/16). Notes stay in 16ths.
  */
 /** A tempo point on the song's timeline (engine `model::TempoPoint`): from this beat, the
  * tempo is `bpm` — or, when `ramp`, it glides linearly in beats to the next point's BPM.
@@ -347,7 +349,7 @@ export const SIG_DENS = [1, 2, 4, 8, 16];
 
 export interface SigPoint { beat: number; num: number; den: number }
 
-export interface Pattern { id: Id; name: string; color: string; len: number; minLen?: number; notes: Note[]; swing?: number; channelLoops?: Record<string, number>
+export interface Pattern { id: Id; name: string; color: string; len: number; minLen?: number; notes: Note[]; swing?: number; channelLoops?: Record<string, number>; channelRates?: Record<string, number>
   /** The pattern's own bar length in beats: the signature where it was created (4/4 default). Kept stable afterwards (engine `Pattern::bar`). */
   bar?: number }
 

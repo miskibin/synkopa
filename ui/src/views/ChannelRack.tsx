@@ -9,16 +9,16 @@ import { motionOK, rowPreview } from '../ui/reorderMotion';
 import { createMemo, For, Show, untrack } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { t } from '../lib/i18n';
-import { TOTAL_BEATS, VOL_UNITY, type Channel } from '../api/types';
+import { TOTAL_BEATS, VOL_UNITY, type Channel, type Op } from '../api/types';
 import { clamp, panText, volText } from '../lib/format';
-import { barsText, cellsBetween, channelStepsOf, clearChannel, copyChannelNotes, gridW, pasteChannelNotes, stepAt, stepX, stepsIn, isRollRow, keyOf, loopStepsOf, notesText, barOf, rotate, setKeyAt, setPanAt, setShiftAt, setStep, setVelAt, shiftOf, MAX_SHIFT, stepsOf, type ChannelClip } from '../lib/pattern';
+import { barsText, channelStepsOf, clearChannel, copyChannelNotes, gridW, pasteChannelNotes, posAt, stepAt, stepX, stepsIn, isRollRow, keyOf, laneStepsOf, laneUnitOf, loop16Of, loopStepsOf, notesText, barOf, rotate, setKeyAt, setPanAt, setShiftAt, setStep, setVelAt, shiftOf, MAX_SHIFT, stepsOf, type ChannelClip } from '../lib/pattern';
 import { moveIndex, rackMoveIndex, rackSnapWidth } from '../lib/rack';
 import { noteName } from '../lib/pitch';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
 import { locateMatches } from '../state/locate';
 import { commit, Gesture } from '../state/edit';
 import {
-  addBar, RACK_MIN_W, stepPad, stepW, audition, chanById, chanKindLabel, chanOp, channels, closeRack, curPat, openRoll, patOp, playStep, putNotes, RACK_LEFT, RACK_FRAME_X, RACK_ROW, RACK_SEL_W,
+  addBar, RACK_MIN_W, stepPad, stepW, audition, chanById, chanKindLabel, chanOp, channels, closeRack, curPat, openRoll, patOp, playPos, putNotes, RACK_LEFT, RACK_FRAME_X, RACK_ROW, RACK_SEL_W,
   rackFront, rackPlaceFor, removeBar, selChan, selectChannel, selectChannelRange, toggleChannelSelected, isChannelSelected, scrollPattern, chanAudible,
   rackChannels, rackFilter, setRackFilter,
 } from '../state/pattern';
@@ -40,8 +40,8 @@ import { findPane, PANE_MIN } from '../lib/dock';
 import { prefs } from '../state/prefs';
 import { insertBoxClick, insertBoxDown, wheelInsert } from '../ui/InsertPicker';
 import { ChannelLed, toggleChannelWindow } from './ChannelWindow';
-import { drawKeyGraph, drawLane, drawRack, drawRackHead, type RackGeo, laneColor } from './patternDraw';
-import { addChannelMenu, chanMenu, chanInsertChoice, insertMenu, insLabel, insTitle, patGeom, PatternChip, useDataVersion, useSize } from './patternShared';
+import { drawKeyGraph, drawLane, drawRack, drawRackHead, handleX, laneCellAt, type LaneHandle, type LaneRow, type RackGeo, laneColor } from './patternDraw';
+import { addChannelMenu, chanMenu, chanInsertChoice, insertMenu, insLabel, insTitle, patGeom, PatternChip, setLaneLength, useDataVersion, useSize } from './patternShared';
 
 const GRAPH_H = 92;
 const RACK_ICON = 'M4 5h4v4H4z M10 5h4v4h-4z M16 5h4v4h-4z M4 15h4v4H4z M10 15h4v4h-4z M16 15h4v4h-4z';
@@ -100,7 +100,11 @@ function Rack(props: { z: number; docked?: boolean }) {
   const contentH = () => (chans().length + 1) * RACK_ROW;
   const maxScroll = () => { const G = geo(); return { x: Math.max(0, gridW(G.steps, G.cw) - size().w), y: Math.max(0, contentH() - size().h) }; };
   effect(() => { const m = maxScroll(), s = scroll(); if (s.x > m.x || s.y > m.y) setScroll({ x: Math.min(s.x, m.x), y: Math.min(s.y, m.y) }); });
-  const rollRowsM = createMemo(() => { arrVersion(); const notes = rawOf(pt()).notes; return new Set(rawOf(chans()).filter(c => isRollRow(notes, c)).map(c => c.id)); });
+  const rollRowsM = createMemo(() => { arrVersion(); const p = rawOf(pt()), notes = p.notes; return new Set(rawOf(chans()).filter(c => isRollRow(notes, c, laneUnitOf(p, c.id))).map(c => c.id)); });
+  /** A row's lane step in 16ths (1 for 1/16, 4/3 for 1/8T). */
+  const unitOf = (ch: number) => laneUnitOf(rawOf(pt()), ch);
+  /** The lane-length handle under the pointer or being dragged (drawn over its row's end). */
+  const [handle, setHandle] = createSignal<LaneHandle | null>(null);
   const rollRows = () => rollRowsM();
   const graph = () => U.rackGraph;
 
@@ -110,8 +114,8 @@ function Rack(props: { z: number; docked?: boolean }) {
     fitCanvas(cv, w, h); fitCanvas(head, w, h);
     const g = cv.getContext('2d')!, dpr = window.devicePixelRatio || 1;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawRack(g, w, h, G, layer, rawOf(pt()), rawOf(chans()), selCh()?.id ?? null, rollRows(), chans().some(c => c.solo));
-    lastHead = -2;
+    drawRack(g, w, h, G, layer, rawOf(pt()), rawOf(chans()), selCh()?.id ?? null, rollRows(), chans().some(c => c.solo), handle());
+    lastHead = '';
   });
   effect(() => {
     const mode = graph(); if (!mode || U.mixView) return;
@@ -121,32 +125,84 @@ function Rack(props: { z: number; docked?: boolean }) {
     const g = graphCv.getContext('2d')!, dpr = window.devicePixelRatio || 1;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const p = rawOf(pt()), notes = c ? p.notes.map((n, i) => ({ n, i })).filter(x => x.n.ch === c.id) : [];
-    const roll = !!c && rollRows().has(c.id);
-    if (mode === 'vel') drawLane(g, w, h, { x0: 0, cw: G.cw, sx: G.sx, steps: G.steps, notes, color: laneColor('vel'), cells: !roll, beatGap: true, muted: !!c?.mute });
-    else if (mode === 'pan') drawLane(g, w, h, { x0: 0, cw: G.cw, sx: G.sx, steps: G.steps, notes, color: laneColor('pan'), cells: !roll, beatGap: true, muted: !!c?.mute || !panPlays(), value: n => ((n.pan ?? 0) + 1) / 2, bipolar: true });
-    else if (mode === 'shift') drawLane(g, w, h, { x0: 0, cw: G.cw, sx: G.sx, steps: G.steps, notes, color: T.amber, cells: true, beatGap: true, muted: !!c?.mute || roll, value: n => shiftOf(n) / MAX_SHIFT });
-    else drawKeyGraph(g, w, h, { cw: G.cw, sx: G.sx, steps: G.steps, notes, color: c?.color ?? '#4f8ef7', root: c?.root ?? 60, span: KEY_SPAN, off: roll });
+    const roll = !!c && rollRows().has(c.id), unit = c ? laneUnitOf(p, c.id) : 1;
+    if (mode === 'vel') drawLane(g, w, h, { x0: 0, cw: G.cw, sx: G.sx, steps: G.steps, notes, color: laneColor('vel'), cells: !roll, beatGap: true, muted: !!c?.mute, unit });
+    else if (mode === 'pan') drawLane(g, w, h, { x0: 0, cw: G.cw, sx: G.sx, steps: G.steps, notes, color: laneColor('pan'), cells: !roll, beatGap: true, muted: !!c?.mute || !panPlays(), value: n => ((n.pan ?? 0) + 1) / 2, bipolar: true, unit });
+    else if (mode === 'shift') drawLane(g, w, h, { x0: 0, cw: G.cw, sx: G.sx, steps: G.steps, notes, color: T.amber, cells: true, beatGap: true, muted: !!c?.mute || roll, value: n => shiftOf(n, unit) / MAX_SHIFT, unit });
+    else drawKeyGraph(g, w, h, { cw: G.cw, sx: G.sx, steps: G.steps, notes, color: c?.color ?? '#4f8ef7', root: c?.root ?? 60, span: KEY_SPAN, off: roll, unit });
   });
   // playhead column: only when the step changes
-  let lastHead = -2;
+  let lastHead = '';
   // the cached plugin list (opens no plugin), so "+" lists the VST3 instruments at once
   onMount(ensurePluginScan);
   onMount(() => onCleanup(addFrameTask(() => {
     const p = curPat(); if (!p || !head || U.mixView) return;
-    const s = playStep(p);
-    if (s === lastHead) return;
-    lastHead = s;
+    const pos = playPos(p), raw = rawOf(p);
+    // rows that play their own cell: looped, or a lane step size other than 1/16
+    const laneRows: LaneRow[] = [];
+    rawOf(chans()).forEach((c, row) => { const loop = loop16Of(raw, c.id), u = laneUnitOf(raw, c.id); if (loop > 0 || Math.abs(u - 1) > 1e-6) laneRows.push({ row, loop, u }); });
+    // repaint only when a highlighted cell changes
+    const key = pos < 0 ? '-' : Math.floor(pos + 1e-6) + laneRows.map(l => ':' + laneCellAt(pos, l)).join('');
+    if (key === lastHead) return;
+    lastHead = key;
     const { w, h } = size(); if (!w) return;
-    const loops = rawOf(pt()).channelLoops ?? {};
-    const loopRows = chans().map((c, i) => ({ row: i, loop: loops[String(c.id)] ?? 0 })).filter(x => x.loop > 0);
     const g = head.getContext('2d')!, dpr = window.devicePixelRatio || 1;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawRackHead(g, w, h, geo(), s, loopRows);
+    drawRackHead(g, w, h, geo(), pos, laneRows);
   })));
 
   const cellAt = (e: PointerEvent | MouseEvent) => {
     const r = cv.getBoundingClientRect(), G = geo();
     return { row: Math.floor((e.clientY - r.top + G.sy) / RACK_ROW), step: stepAt(e.clientX - r.left + G.sx, G.cw) };
+  };
+  /** The grid x (px, scrolled in) under the pointer. */
+  const gridX = (e: PointerEvent | MouseEvent) => e.clientX - cv.getBoundingClientRect().left + geo().sx;
+  /** The lane cell of row `row` under grid x: its start in 16ths and its width. */
+  const laneCell = (row: number, x: number) => {
+    const c = chans()[row], u = c ? unitOf(c.id) : 1;
+    const k = Math.max(0, Math.floor(posAt(x, geo().cw) / u + 1e-6));
+    return { k, s: Math.round(k * u * 1e4) / 1e4, u };
+  };
+  /** The row's end the handle sits on, in lane steps: its loop, else the pattern's last step. */
+  const handleAt = (ch: number) => { const p = rawOf(pt()), l = loopStepsOf(p, ch); return l > 0 ? l : laneStepsOf(p, ch); };
+  /** The lane-length handle the pointer is on (within a few px of a row's end), or null. */
+  const handleHit = (e: PointerEvent | MouseEvent): LaneHandle | null => {
+    const { row } = cellAt(e), c = chans()[row];
+    if (!c || rollRows().has(c.id)) return null;
+    const at = handleAt(c.id), x = handleX(at * unitOf(c.id), geo(), size().w), gx = e.clientX - cv.getBoundingClientRect().left;
+    return gx >= x - 4 && gx <= x + 5 ? { row, at, drag: false } : null;
+  };
+  /**
+   * Drags a row's lane-length handle (Studio One's lane length, FL's per-channel loop): the row
+   * loops its first N steps; back at the pattern's end, the loop goes. One undo step; each move
+   * is computed from the pattern as it was, so notes a shorter loop trims come back.
+   */
+  const dragHandle = (e: PointerEvent, h: LaneHandle) => {
+    const c = chans()[h.row]; if (!c) return;
+    const orig = rawOf(pt()), u = unitOf(c.id), max = laneStepsOf(orig, c.id);
+    const g = new Gesture(t('b.rk.loopSet'));
+    let moved = false, cur = h.at;
+    setHandle({ ...h, drag: true });
+    track(ev => {
+      if (!moved && Math.abs(ev.clientX - e.clientX) < 3) return;
+      moved = true;
+      const at = clamp(Math.round(posAt(gridX(ev), geo().cw) / u), 1, max);
+      if (at === cur) return;
+      cur = at;
+      setHandle({ row: h.row, at, drag: true });
+      g.update([setLaneLength(pt(), c, at, orig)]);
+      say(at >= max ? t('b.rk.laneFull', { name: c.name, n: max }) : t('b.rk.loopSaid', { n: at, name: c.name }));
+    }, () => {
+      setHandle(null);
+      if (!moved) { g.end(); say(t('b.rk.laneHandleTip', { name: c.name })); return; }
+      g.end();
+    }, 'ew-resize');
+  };
+  const gridMove = (e: PointerEvent) => {
+    if (e.buttons) return;
+    const h = handleHit(e), cur = handle();
+    cv.style.cursor = h ? 'ew-resize' : 'pointer';
+    if (h?.row !== cur?.row || h?.at !== cur?.at) setHandle(h);
   };
   const gridDown = (e: PointerEvent) => {
     if (e.button !== 0 && e.button !== 2) return;
@@ -154,6 +210,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     const G = geo(), { row, step } = cellAt(e), c = chans()[row];
     if (!c || step < 0 || step >= G.steps) return;
     selectChannel(c.id);
+    if (e.button === 0) { const h = handleHit(e); if (h) { dragHandle(e, h); return; } }
     if (rollRows().has(c.id) && step < G.end) {
       // a melodic line (lengths / chords): the steps cannot show it — the piano roll does (FL: click the mini roll)
       // stop here: the rack's own pointerdown would bring the rack back over the roll. Either
@@ -161,37 +218,52 @@ function Rack(props: { z: number; docked?: boolean }) {
       e.stopPropagation(); openRoll(c.id);
       return;
     }
-    // a looped row is editable only inside its cell: the rest does not play (FL's looping
-    // channel), and the honest answer is the say, not a silent no-op
-    const loop = loopStepsOf(rawOf(pt()), c.id);
-    if (loop > 0 && step >= loop) {
-      if (e.button === 0) say(t('b.rk.loopGridTip', { n: loop }));
-      return;
-    }
+    // a looped row plays only its cell (FL's looping channel): a step lit past the loop's end
+    // stretches the loop to take it in, as FL does; clearing past it has nothing to clear
+    const cell = laneCell(row, gridX(e));
+    const on = e.button === 0;
+    const loops: Record<string, number> = { ...(rawOf(pt()).channelLoops ?? {}) };
+    const grow = (ch: number, k: number) => {
+      const l = loops[String(ch)] ?? 0;
+      if (!(l > 0) || k < l) return true;
+      if (!on) return false;
+      const max = laneStepsOf(rawOf(pt()), ch);
+      if (k + 1 >= max) delete loops[String(ch)]; else loops[String(ch)] = k + 1;
+      return true;
+    };
+    if (!grow(c.id, cell.k)) return;
     // FL: the left button lights steps, the right one clears them. A left press on a lit step keeps it
     // (and a drag from it paints, never erases a run you only meant to extend)
-    const on = e.button === 0;
     const g = new Gesture(on ? t('b.pe.gestSteps') : t('b.pe.gestDelSteps'));
     // freeze the grid (and the window's width) before the first step can make the pattern longer
     setHold({ cw: G.cw, pad: G.pad, steps: G.steps });
     const before = rawOf(pt()).notes;
-    let notes = setStep(before, c.id, step, on);
-    if (notes !== before) editMark(gridWrap, stepX(step, G.cw) - G.sx + 2, row * RACK_ROW - G.sy + RACK_ROW - 5, Math.max(2, G.cw - 4), 2);
-    g.update([putNotes(pt(), notes)]);
+    let notes = setStep(before, c.id, cell.s, on, cell.u);
+    if (notes !== before) editMark(gridWrap, stepX(cell.s, G.cw) - G.sx + 2, row * RACK_ROW - G.sy + RACK_ROW - 5, Math.max(2, cell.u * G.cw - 4), 2);
+    // the notes and the loops (a step past a loop stretched it) in one op, one undo step
+    const put = () => {
+      const op = putNotes(pt(), notes) as Extract<Op, { op: 'putPattern' }>;
+      op.pattern.channelLoops = Object.keys(loops).length ? { ...loops } : undefined;
+      g.update([op]);
+    };
+    put();
     // FL: lighting a step is silent (Ctrl+click on the channel's name plays it); hearing a pitch is the Piano roll's job
-    let last = { row, step };
+    const endX = gridW(G.steps, G.cw) - 1;
+    let last = { row, x: gridX(e) };
     track(ev => {
-      const q = cellAt(ev);
-      const r = clamp(q.row, 0, chans().length - 1), s = clamp(q.step, 0, G.steps - 1);
-      if (r === last.row && s === last.step) return;
-      for (const [rr, ss] of cellsBetween(last.row, last.step, r, s)) {
-        const cc = chans()[rr];
-        const l = cc ? loopStepsOf(rawOf(pt()), cc.id) : 0;
-        if (!cc || (l > 0 && ss >= l)) continue;
-        if (!rollRows().has(cc.id) || ss >= G.end) notes = setStep(notes, cc.id, ss, on);
+      const r = clamp(cellAt(ev).row, 0, chans().length - 1), x = clamp(gridX(ev), 0, endX);
+      if (r === last.row && x === last.x) return;
+      // the path in small slices: rows of different step sizes each take the cells it crosses
+      const n = Math.max(Math.abs(r - last.row), Math.ceil(Math.abs(x - last.x) / Math.max(2, G.cw / 3)), 1);
+      for (let i = 1; i <= n; i++) {
+        const rr = Math.round(last.row + (r - last.row) * i / n), xx = last.x + (x - last.x) * i / n;
+        const cc = chans()[rr]; if (!cc) continue;
+        const q = laneCell(rr, xx);
+        if (q.s >= G.steps - 1e-4 || !grow(cc.id, q.k)) continue;
+        if (!rollRows().has(cc.id) || q.s >= G.end) notes = setStep(notes, cc.id, q.s, on, q.u);
       }
-      last = { row: r, step: s };
-      g.update([putNotes(pt(), notes)]);
+      last = { row: r, x };
+      put();
     }, () => { g.end(); setHold(null); }, on ? 'copy' : 'not-allowed');
   };
   const wheel = (e: WheelEvent) => {
@@ -211,23 +283,28 @@ function Rack(props: { z: number; docked?: boolean }) {
     if (mode === 'key' && roll) { say(t('b.rk.keyRoll', { name: c.name })); return; }
     if (mode === 'shift' && roll) { say(t('b.rk.shiftRoll', { name: c.name })); return; }
     if (mode === 'pan' && !panPlays()) { say(t('b.rk.panPlugin', { name: c.name })); return; }
+    // the cells are the channel's lane steps (1/8T, 1/32 …), like its row
+    const u = unitOf(c.id), cellK = (x: number) => Math.max(0, Math.floor(posAt(x, geo().cw) / u + 1e-6));
     if (e.altKey && mode !== 'key') {
-      const G0 = geo(), r0 = graphCv.getBoundingClientRect(), s = stepAt(e.clientX - r0.left + G0.sx, G0.cw), ns = rawOf(pt()).notes;
-      const out = mode === 'vel' ? setVelAt(ns, c.id, s, 1) : mode === 'pan' ? setPanAt(ns, c.id, s, 0) : setShiftAt(ns, c.id, s, 0);
+      const G0 = geo(), r0 = graphCv.getBoundingClientRect(), k = cellK(e.clientX - r0.left + G0.sx), s = Math.round(k * u * 1e4) / 1e4, ns = rawOf(pt()).notes;
+      const out = mode === 'vel' ? setVelAt(ns, c.id, s, 1, u) : mode === 'pan' ? setPanAt(ns, c.id, s, 0, u) : setShiftAt(ns, c.id, s, 0, u);
       commit([putNotes(pt(), out)], t('b.rk.resetStep'));
-      say(t('b.rk.resetStepDone', { name: c.name, n: s + 1 }));
+      say(t('b.rk.resetStepDone', { name: c.name, n: k + 1 }));
       return;
     }
     const G = geo(), r = graphCv.getBoundingClientRect();
-    const at = (ev: PointerEvent) => ({ s: stepAt(ev.clientX - r.left + G.sx, G.cw), f: clamp(1 - (ev.clientY - r.top - 6) / (r.height - 9), 0, 1) });
+    // `s`: the cell's lane step (its start is s·u 16ths)
+    const at = (ev: PointerEvent) => ({ s: cellK(ev.clientX - r.left + G.sx), f: clamp(1 - (ev.clientY - r.top - 6) / (r.height - 9), 0, 1) });
+    const at16 = (k: number) => Math.round(k * u * 1e4) / 1e4;
     const g = new Gesture(mode === 'vel' ? 'Velocity' : mode === 'pan' ? t('b.rk.panGest') : mode === 'shift' ? t('b.rk.shiftGest') : t('b.rk.keyGest'));
     let notes = rawOf(pt()).notes, last = at(e);
     const keyFor = (f: number) => clamp(Math.round(c.root - KEY_SPAN + f * 2 * KEY_SPAN), 0, 127);
-    const apply = (s: number, f: number) => {
-      if (mode === 'key') { notes = setKeyAt(notes, c, s, keyFor(f)); return; }
-      if (mode === 'pan') { notes = setPanAt(notes, c.id, s, f * 2 - 1); return; }
-      if (mode === 'shift') { notes = setShiftAt(notes, c.id, s, f * MAX_SHIFT); return; }
-      notes = roll ? notes.map(n => n.ch === c.id && Math.floor(n.step + 1e-3) === s ? { ...n, v: Math.round(f * 100) / 100 } : n) : setVelAt(notes, c.id, s, f);
+    const apply = (k: number, f: number) => {
+      const s = at16(k);
+      if (mode === 'key') { notes = setKeyAt(notes, c, s, keyFor(f), u); return; }
+      if (mode === 'pan') { notes = setPanAt(notes, c.id, s, f * 2 - 1, u); return; }
+      if (mode === 'shift') { notes = setShiftAt(notes, c.id, s, f * MAX_SHIFT, u); return; }
+      notes = roll ? notes.map(n => n.ch === c.id && Math.floor(n.step / u + 1e-3) === k ? { ...n, v: Math.round(f * 100) / 100 } : n) : setVelAt(notes, c.id, s, f, u);
     };
     const tell = (f: number) => say(c.name + ' · ' + (mode === 'vel' ? 'velocity ' + Math.round(f * 100) + '%'
       : mode === 'pan' ? 'pan ' + panText(Math.abs(f * 2 - 1) < 0.03 ? 0 : f * 2 - 1)
@@ -235,7 +312,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     apply(last.s, last.f);
     g.update([putNotes(pt(), notes)]);
     tell(last.f);
-    if (mode === 'key') { const n = notes.find(x => x.ch === c.id && Math.floor(x.step + 1e-3) === last.s); if (n) audition(c.id, keyOf(n, c), 0.8); }
+    if (mode === 'key') { const n = notes.find(x => x.ch === c.id && Math.floor(x.step / u + 1e-3) === last.s); if (n) audition(c.id, keyOf(n, c), 0.8); }
     let lastKey = keyFor(last.f);
     track(ev => {
       const q = at(ev);
@@ -244,7 +321,7 @@ function Rack(props: { z: number; docked?: boolean }) {
       last = q;
       g.update([putNotes(pt(), notes)]);
       tell(q.f);
-      if (mode === 'key' && keyFor(q.f) !== lastKey) { lastKey = keyFor(q.f); if (notes.some(x => x.ch === c.id && Math.floor(x.step + 1e-3) === q.s)) audition(c.id, lastKey, 0.8); }
+      if (mode === 'key' && keyFor(q.f) !== lastKey) { lastKey = keyFor(q.f); if (notes.some(x => x.ch === c.id && Math.floor(x.step / u + 1e-3) === q.s)) audition(c.id, lastKey, 0.8); }
     }, () => g.end(), 'ns-resize');
   };
   const hbar = () => { const m = maxScroll(), w = size().w, G = geo(); if (!m.x) return null; const total = gridW(G.steps, G.cw); return { left: scroll().x / total * w, width: Math.max(24, w / total * w) }; };
@@ -423,7 +500,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     }
     const shiftSteps = (d: number) => {
       const c = selCh(); if (!c) return;
-      commit([putNotes(pt(), rotate(rawOf(pt()).notes, c.id, channelStepsOf(rawOf(pt()), c.id), d))], t('b.pe.shiftSteps'));
+      commit([putNotes(pt(), rotate(rawOf(pt()).notes, c.id, channelStepsOf(rawOf(pt()), c.id), d, unitOf(c.id)))], t('b.pe.shiftSteps'));
       say(c.name + ' · ' + t(d < 0 ? 'b.pe.shiftL' : 'b.pe.shiftR'));
     };
     // FL: Shift+Ctrl+← / → shifts the selected channel's steps by one, wrapping around its cell or pattern
@@ -535,7 +612,7 @@ function Rack(props: { z: number; docked?: boolean }) {
           </div>
           <div ref={gridWrap} class="rackgrid">
             <canvas ref={cv} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', 'touch-action': 'none', cursor: 'pointer' }}
-              onPointerDown={gridDown} onContextMenu={e => e.preventDefault()} />
+              onPointerDown={gridDown} onPointerMove={gridMove} onPointerLeave={() => { if (!handle()?.drag) setHandle(null); }} onContextMenu={e => e.preventDefault()} />
             <canvas ref={head} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', 'pointer-events': 'none' }} />
             <Show when={!chans().length}><div class="pstate">{t('b.pe.noChannels')}</div></Show>
             <Show when={hbar()}>{b => <div class="hbar"><div style={{ left: b().left + 'px', width: b().width + 'px' }} onPointerDown={hbarDown} /></div>}</Show>

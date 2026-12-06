@@ -206,3 +206,55 @@ test('Add Channel lists every VST3 instrument and opens the sample library separ
   await expect(library.getByRole('textbox', { name: 'Search samples' })).toBeVisible();
   await expect(menu).toHaveCount(0);
 });
+
+test('Channel rack lanes: drag the loop line, a step past it stretches the loop, a triplet step size from the row menu', async ({ app }) => {
+  await app.getByRole('button', { name: 'Channel rack' }).click();
+  const rack = app.locator('.rackwin');
+  const s = await engine(app);
+  const pat = s.project.patterns[0];
+  const hat = s.project.channels!.find(c => c.name === 'Hat')!;
+  const live = async () => (await engine(app)).project.patterns.find(p => p.id === pat.id)!;
+  const hatSteps = async () => (await live()).notes.filter(n => n.ch === hat.id).map(n => n.step).sort((a, b) => a - b);
+  await app.evaluate(async ({ pattern, ch }) => {
+    const mock = (window as unknown as { __waveMock: import('../src/api/mock').MockBackend }).__waveMock;
+    await mock.applyOps([{ op: 'putPattern', pattern: { ...pattern, notes: [...pattern.notes.filter(n => n.ch !== ch), { ch, step: 0, len: 1, trig: true }, { ch, step: 2, len: 1, trig: true }, { ch, step: 9, len: 1, trig: true }] } }]);
+  }, { pattern: pat, ch: hat.id });
+
+  // the row's end is a handle: find it by its cursor, sweeping in from the right
+  const canvas = rack.locator('.rackgrid canvas').first();
+  const grid = (await canvas.boundingBox())!;
+  const row = await centre(rack.getByRole('button', { name: 'Drums Hat' }));
+  let end = -1;
+  for (let x = grid.x + grid.width - 1; x > grid.x; x -= 2) {
+    await app.mouse.move(x, row.y);
+    if (await canvas.evaluate(c => (c as HTMLElement).style.cursor) === 'ew-resize') { end = x; break; }
+  }
+  expect(end).toBeGreaterThan(grid.x);
+  const stepPx = (end - grid.x) / 16;
+  // drag it back to about step 3: a 3-step loop; the step past it (9) goes
+  await drag(app, { x: end, y: row.y }, { x: grid.x + stepPx * 3, y: row.y }, { steps: 12 });
+  await expect.poll(async () => (await live()).channelLoops?.[String(hat.id)]).toBe(3);
+  expect(await hatSteps()).toEqual([0, 2]);
+  // one undo step brings the loop and the trimmed note back
+  await app.keyboard.press(`${MOD}+z`);
+  await expect.poll(async () => (await live()).channelLoops?.[String(hat.id)]).toBeUndefined();
+  await expect.poll(hatSteps).toEqual([0, 2, 9]);
+  await app.keyboard.press(`${MOD}+Shift+z`);
+  await expect.poll(async () => (await live()).channelLoops?.[String(hat.id)]).toBe(3);
+
+  // FL: lighting a step past the loop stretches the loop to take it in (one undo step)
+  await app.mouse.click(grid.x + stepPx * 5.5, row.y);
+  await expect.poll(async () => (await live()).channelLoops?.[String(hat.id)]).toBe(6);
+  expect(await hatSteps()).toEqual([0, 2, 5]);
+
+  // the row menu: 1/16 triplets — the steps keep their numbers, now 4/6 of a 16th apart
+  await rack.getByRole('button', { name: 'Drums Hat', exact: true }).click({ button: 'right' });
+  await app.getByRole('button', { name: /^Loop and step size/ }).hover();
+  await app.getByRole('group', { name: 'Step' }).getByRole('button', { name: '1/16T' }).click();
+  await expect.poll(async () => (await live()).channelRates?.[String(hat.id)]).toBe(6);
+  const tri = await hatSteps();
+  expect(tri[0]).toBe(0);
+  expect(tri[1]).toBeCloseTo(4 / 3, 3);
+  expect(tri[2]).toBeCloseTo(10 / 3, 3);
+  expect((await live()).channelLoops?.[String(hat.id)]).toBe(6);
+});

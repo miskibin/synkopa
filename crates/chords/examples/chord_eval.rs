@@ -170,6 +170,7 @@ fn project(instrument: &str, p: &Prog) -> Project {
         notes: p.notes.clone(),
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
+        channel_rates: std::collections::BTreeMap::new(),
     }];
     pr.clips = vec![Clip {
         warp: Vec::new(),

@@ -70,18 +70,68 @@ export const panOf = (n: Note) => n.pan ?? 0;
 export const stepsOf = (p: Pattern) => Math.max(1, Math.round(p.len * 4));
 /** A channel loop may not expand into more scheduled notes than this (model.rs `MAX_LOOP_NOTES`). */
 export const MAX_LOOP_NOTES = 65_536;
-/** A channel's loop length in steps in this pattern (FL 20.1's channel looping), 0 = none. */
+/**
+ * Lane step sizes a Channel Rack row may use, in steps per beat (model.rs `LANE_RATES`): each
+ * divides the beat. 4 (1/16) is the default and never stored.
+ */
+export const LANE_RATES = [2, 3, 4, 6, 8] as const;
+export const DEFAULT_LANE_RATE = 4;
+/** A lane step size's name: 1/8, 1/8T, 1/16, 1/16T, 1/32. */
+export const laneRateName = (r: number) => ({ 2: '1/8', 3: '1/8T', 6: '1/16T', 8: '1/32' } as Record<number, string>)[r] ?? '1/16';
+/** The channel's lane step size in this pattern, in steps per beat (model.rs `Pattern::lane_rate`). */
+export const laneRateOf = (p: Pattern, ch: Id): number => { const r = p.channelRates?.[String(ch)]; return r != null && (LANE_RATES as readonly number[]).includes(r) ? r : DEFAULT_LANE_RATE; };
+/** One step of the channel's lane, in 16ths (1 for 1/16, 4/3 for 1/8T, 1/2 for 1/32). */
+export const laneUnitOf = (p: Pattern, ch: Id) => 4 / laneRateOf(p, ch);
+/** Steps of the channel's lane the pattern holds (a bar of 1/16T is 24). */
+export const laneStepsOf = (p: Pattern, ch: Id) => Math.max(1, Math.floor(p.len * laneRateOf(p, ch) + 1e-6));
+/** A 16th position, 4 decimals: a triplet step stays one float however it was reached (model.rs `set_lane_rate`). */
+const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
+/** Lane step `k` of a lane `u` 16ths wide, as a 16th position. */
+export const laneStepAt = (k: number, u: number) => r4(k * u);
+/** A channel's loop length in steps in this pattern (FL 20.1's channel looping), 0 = none. Steps of its own lane. */
 export const loopStepsOf = (p: Pattern, ch: Id) => p.channelLoops?.[String(ch)] ?? 0;
-/** The steps of the pattern a channel's own grid occupies: its loop length when looped, else the whole pattern. */
-export const channelStepsOf = (p: Pattern, ch: Id) => { const l = loopStepsOf(p, ch); return l > 0 ? l : stepsOf(p); };
-/** The cell step a looped channel plays at absolute step `s` (its content repeats to fill the pattern). */
-export const cellStep = (p: Pattern, ch: Id, s: number) => { const l = loopStepsOf(p, ch); return l > 0 ? s % l : s; };
-/** Sets the channel's loop to `loop` steps (FL 20.1's channel looping), 0 clears it. A set keeps
+/** The channel's loop in 16ths (its loop counts its own lane steps), 0 = none (model.rs `loop_16ths`). */
+export const loop16Of = (p: Pattern, ch: Id) => loopStepsOf(p, ch) * laneUnitOf(p, ch);
+/** Every looped channel's loop in 16ths (model.rs `loops_16ths`): what playback and recording fold by. */
+export function loops16Of(p: Pattern): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const k of Object.keys(p.channelLoops ?? {})) { const l = loop16Of(p, Number(k)); if (l > 0) out[k] = l; }
+  return out;
+}
+/** A channel's loop and lane step size as pattern fields, for a copy of its notes elsewhere (split, clone, move). */
+export function laneFieldsOf(p: Pattern, from: Id, to: Id = from): Pick<Pattern, 'channelLoops' | 'channelRates'> {
+  const l = loopStepsOf(p, from), r = laneRateOf(p, from);
+  return { ...(l > 0 ? { channelLoops: { [String(to)]: l } } : {}), ...(r !== DEFAULT_LANE_RATE ? { channelRates: { [String(to)]: r } } : {}) };
+}
+/** The 16ths a channel's own grid occupies: its loop when looped, else the whole pattern. */
+export const channelStepsOf = (p: Pattern, ch: Id) => { const l = loop16Of(p, ch); return l > 0 ? l : stepsOf(p); };
+/** The cell step a looped channel plays at absolute 16th `s` (its content repeats to fill the pattern). */
+export const cellStep = (p: Pattern, ch: Id, s: number) => { const l = loop16Of(p, ch); return l > 0 ? s % l : s; };
+/**
+ * Changes the channel's lane step size, keeping its steps: step k stays step k, so its notes
+ * stretch by old/new step length (model.rs `Pattern::set_lane_rate`). The loop keeps its step
+ * count; the pattern keeps room for the whole loop cell.
+ */
+export function setLaneRate(p: Pattern, ch: Id, rate: number): Pattern {
+  const old = laneRateOf(p, ch);
+  if (old === rate || !(LANE_RATES as readonly number[]).includes(rate)) return p;
+  const ou = 4 / old, nu = 4 / rate;
+  const toNew = (x: number) => { let k = x / ou; if (Math.abs(k - Math.round(k)) < 1e-3) k = Math.round(k); return r4(k * nu); };
+  const notes = p.notes.map(n => n.ch === ch ? { ...n, step: toNew(n.step), len: Math.max(1e-3, toNew(n.len)) } : n);
+  const rates: Record<string, number> = { ...(p.channelRates ?? {}) };
+  if (rate === DEFAULT_LANE_RATE) delete rates[String(ch)]; else rates[String(ch)] = rate;
+  const out: Pattern = { ...p, notes, channelRates: Object.keys(rates).length ? rates : undefined };
+  const l = loop16Of(out, ch);
+  if (l > 0) out.minLen = Math.max(out.minLen ?? BAR, l / 4);
+  return out;
+}
+/** Sets the channel's loop to `loop` steps of its lane (FL 20.1's channel looping), 0 clears it. A set keeps
  * only the notes below the loop (what plays), so nothing is ever hidden; a clear keeps the cell. */
 export function setChannelLoop(p: Pattern, ch: Id, loop: number): Pattern {
   const loops: Record<string, number> = { ...(p.channelLoops ?? {}) };
   if (loop > 0) loops[String(ch)] = loop; else delete loops[String(ch)];
-  const notes = loop > 0 ? p.notes.filter(n => !(n.ch === ch && n.step >= loop)) : p.notes;
+  const end = loop * laneUnitOf(p, ch) - EPS;
+  const notes = loop > 0 ? p.notes.filter(n => !(n.ch === ch && n.step >= end)) : p.notes;
   // the length the pattern had becomes the minimum only when the trim would otherwise
   // shorten it: if the remaining notes still reach that length, minLen stays the user's
   // (deleting the late note that holds it shrinks the pattern again)
@@ -91,14 +141,14 @@ export function setChannelLoop(p: Pattern, ch: Id, loop: number): Pattern {
 /** The channel's loop materialized: every repeat becomes a real step, the loop goes (FL's
  * "Burn to pattern"). Notes already past the old loop are cleared first (they never played). */
 export function burnChannelLoop(p: Pattern, ch: Id): Pattern {
-  const l = loopStepsOf(p, ch);
+  const l = loop16Of(p, ch);
   if (!(l > 0)) return p;
   const steps = stepsOf(p);
-  const cell = p.notes.filter(n => n.ch === ch && n.step < l);
-  const notes = p.notes.filter(n => n.ch !== ch || n.step < l);
-  for (let k = 1; k * l < steps; k++) for (const n of cell) {
-    const s = n.step + k * l;
-    if (s < steps) notes.push({ ...n, step: s, len: Math.min(n.len, steps - s) });
+  const cell = p.notes.filter(n => n.ch === ch && n.step < l - EPS);
+  const notes = p.notes.filter(n => n.ch !== ch || n.step < l - EPS);
+  for (let k = 1; k * l < steps - EPS; k++) for (const n of cell) {
+    const s = r4(n.step + k * l);
+    if (s < steps - EPS) notes.push({ ...n, step: s, len: Math.min(n.len, steps - s) });
   }
   const loops: Record<string, number> = { ...(p.channelLoops ?? {}) };
   delete loops[String(ch)];
@@ -108,6 +158,8 @@ export function burnChannelLoop(p: Pattern, ch: Id): Pattern {
 export const BEAT_GAP = 5;
 /** Left edge (px) of a step in the Channel Rack grid, `cw` px per step; fractional steps interpolate inside their cell. */
 export const stepX = (step: number, cw: number) => step * cw + Math.floor(step / 4 + 1e-6) * BEAT_GAP;
+/** Where a row ends after `step` 16ths (px): mid-gap on a beat line, else the next cell's left edge. Loop ends and the lane handle sit here. */
+export const edgeX = (step: number, cw: number) => (step > 0 && Math.abs(step / 4 - Math.round(step / 4)) < 1e-6 ? stepX(step, cw) - BEAT_GAP / 2 : stepX(step, cw));
 /** Width (px) of `steps` steps including the beat gaps between them. */
 export const gridW = (steps: number, cw: number) => steps * cw + Math.max(0, Math.ceil(steps / 4) - 1) * BEAT_GAP;
 /** The most whole steps (with their beat gaps) that fit into `w` px: `gridW(stepsIn(w, cw), cw) <= w`. */
@@ -121,6 +173,13 @@ export function stepAt(x: number, cw: number): number {
   const gw = 4 * cw + BEAT_GAP, b = Math.floor(x / gw);
   return b * 4 + Math.min(3, Math.floor((x - b * gw) / cw));
 }
+/** The 16th position (fractional) under grid x (px); a point in a beat gap is the end of the beat on its left. */
+export function posAt(x: number, cw: number): number {
+  const gw = 4 * cw + BEAT_GAP, b = Math.floor(x / gw);
+  return b * 4 + Math.min(4, Math.max(0, (x - b * gw) / cw));
+}
+/** The lane step (a cell `u` 16ths wide) under grid x (px). */
+export const laneStepAtX = (x: number, cw: number, u: number) => Math.floor(posAt(x, cw) / u + 1e-6);
 /** Widest cell (px) at which `steps` steps and their beat gaps fit into `w` px. */
 export const fitCw = (w: number, steps: number) => Math.floor((w - (Math.ceil(steps / 4) - 1) * BEAT_GAP) / steps);
 /** Beats the notes need: the end of the last one rounded up to a bar, ≥ 1 bar, ≤ the song (model.rs `content_len`). */
@@ -182,6 +241,7 @@ export function stripPatternDefaults(pt: Pattern): void {
     if (n.fine === 0) delete n.fine;
   }
   if (pt.channelLoops && !Object.keys(pt.channelLoops).length) delete pt.channelLoops;
+  if (pt.channelRates && !Object.keys(pt.channelRates).length) delete pt.channelRates;
 }
 
 /** Project.migrate: derived pattern lengths, the starter kit when the Channel Rack is empty. */
@@ -235,11 +295,17 @@ export function followPatternLength(p: Project, id: Id, oldLen: number, len: num
  * inside the pattern, and the repeats of all entries together stay bounded. */
 export function checkChannelLoops(p: Project, pt: Pattern, strict: boolean): void {
   const fail = (m: string) => { if (strict) throw new PatternOpError(m); };
-  const steps = Math.round(pt.len * 4);
   let extra = 0;
+  for (const [k, r] of Object.entries(pt.channelRates ?? {})) {
+    const ch = Number(k);
+    if (strict && !(p.channels ?? []).some(c => c.id === ch)) fail(`no channel with id ${ch}`);
+    if (!(LANE_RATES as readonly number[]).includes(r) || r === DEFAULT_LANE_RATE)
+      fail(`pattern ${pt.id}: a lane step size is one of 2, 3, 6, 8 steps per beat (1/8, 1/8 triplet, 1/16 triplet, 1/32; 1/16 is the default, left out)`);
+  }
   for (const [k, l] of Object.entries(pt.channelLoops ?? {})) {
     const ch = Number(k);
     if (strict && !(p.channels ?? []).some(c => c.id === ch)) fail(`no channel with id ${ch}`);
+    const steps = laneStepsOf(pt, ch);
     if (!(l >= 1 && l <= steps && Number.isInteger(l))) fail(`pattern ${pt.id}: a channel loop must be 1..=${steps} steps`);
     const cell = pt.notes.filter(n => n.ch === ch).length;
     const reps = Math.max(0, Math.ceil(steps / l) - 1);
@@ -372,6 +438,7 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean, copy: (pt: P
       for (const pt of p.patterns) {
         pt.notes = pt.notes.filter(n => n.ch !== op.id);
         if (pt.channelLoops) { delete pt.channelLoops[op.id]; if (!Object.keys(pt.channelLoops).length) delete pt.channelLoops; }
+        if (pt.channelRates) { delete pt.channelRates[op.id]; if (!Object.keys(pt.channelRates).length) delete pt.channelRates; }
       }
       return true;
     }
@@ -380,7 +447,15 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean, copy: (pt: P
       const gone = new Set((p.channels ?? []).filter(c => c.kind === 'sample' && c.source === op.id).map(c => c.id));
       if (gone.size) {
         p.channels = (p.channels ?? []).filter(c => !gone.has(c.id));
-        for (const pt of p.patterns) pt.notes = pt.notes.filter(n => !gone.has(n.ch));
+        for (const pt of p.patterns) {
+          pt.notes = pt.notes.filter(n => !gone.has(n.ch));
+          // their loops and lane step sizes too: a later write would name a missing channel (ops.rs)
+          for (const k of ['channelLoops', 'channelRates'] as const) {
+            const m = pt[k]; if (!m) continue;
+            for (const id of gone) delete m[String(id)];
+            if (!Object.keys(m).length) delete pt[k];
+          }
+        }
       }
       return false;
     }
@@ -390,15 +465,18 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean, copy: (pt: P
 
 // ---------------------------------------------------------------- step sequencer
 
-/** A note of channel `ch` starting in cell [s, s+1): on the step, or off the grid inside it (a triplet). */
-const onStep = (n: Note, ch: Id, s: number) => n.ch === ch && n.step >= s - EPS && n.step < s + 1 - EPS;
-export const isStepOn = (notes: readonly Note[], ch: Id, s: number) => notes.some(n => onStep(n, ch, s));
+/**
+ * A note of channel `ch` starting in cell [s, s+u): on the step, or off the grid inside it (a
+ * triplet). `s` is the cell's start in 16ths, `u` its width (a lane step, 1 for 1/16).
+ */
+const onStep = (n: Note, ch: Id, s: number, u = 1) => n.ch === ch && n.step >= s - EPS && n.step < s + u - EPS;
+export const isStepOn = (notes: readonly Note[], ch: Id, s: number, u = 1) => notes.some(n => onStep(n, ch, s, u));
 
-/** Notes with step `s` of channel `ch` set on (a trigger at the root) or off (every note starting in its cell). */
-export function setStep(notes: readonly Note[], ch: Id, s: number, on: boolean): Note[] {
-  const has = isStepOn(notes, ch, s);
+/** Notes with the step at 16th `s` (a cell `u` 16ths wide) of channel `ch` set on (a trigger at the root, the cell long) or off (every note starting in its cell). */
+export function setStep(notes: readonly Note[], ch: Id, s: number, on: boolean, u = 1): Note[] {
+  const has = isStepOn(notes, ch, s, u);
   if (on === has) return notes as Note[];
-  return on ? [...notes, { ch, step: s, len: 1, trig: true }] : notes.filter(n => !onStep(n, ch, s));
+  return on ? [...notes, { ch, step: r4(s), len: r4(u), trig: true }] : notes.filter(n => !onStep(n, ch, s, u));
 }
 
 /** Every grid cell the pointer passes going from (r0, s0) to (r1, s1), both ends included, in order. */
@@ -414,16 +492,18 @@ export function cellsBetween(r0: number, s0: number, r1: number, s1: number): [n
   return out;
 }
 
-/** "Fill each N steps": the channel's steps become 0, N, 2N … up to `steps` (its other notes go). */
-export function fillEvery(notes: readonly Note[], ch: Id, steps: number, n: number): Note[] {
+/** "Fill each N steps": the channel's steps (each `u` 16ths) become 0, N, 2N … up to `steps` 16ths (its other notes go). */
+export function fillEvery(notes: readonly Note[], ch: Id, steps: number, n: number, u = 1): Note[] {
   const keep = notes.filter(x => x.ch !== ch);
-  for (let s = 0; s < steps; s += n) keep.push({ ch, step: s, len: 1, trig: true });
+  for (let k = 0; k * u < steps - EPS; k += n) keep.push({ ch, step: r4(k * u), len: r4(u), trig: true });
   return keep;
 }
 
-/** Shift the channel's notes by `d` steps, wrapping around the pattern length. */
-export function rotate(notes: readonly Note[], ch: Id, steps: number, d: number): Note[] {
-  return notes.map(n => n.ch === ch ? { ...n, step: ((((n.step + d) % steps) + steps) % steps) } : n);
+/** Shift the channel's notes by `d` steps of `u` 16ths, wrapping around `steps` 16ths (its cell or the pattern). */
+export function rotate(notes: readonly Note[], ch: Id, steps: number, d: number, u = 1): Note[] {
+  // snapped back onto the lane's grid: a triplet step stays the float it was written as
+  const snap = (x: number) => { const k = x / u; return r4(Math.abs(k - Math.round(k)) < 1e-3 ? Math.round(k) * u : x); };
+  return notes.map(n => n.ch === ch ? { ...n, step: snap((((n.step + d * u) % steps) + steps) % steps) } : n);
 }
 
 /** Rotate each selected note start inside its own measure, keeping its length and expression. */
@@ -459,12 +539,12 @@ export function pasteChannelNotes(notes: readonly Note[], ch: Id, clip: ChannelC
  * triplet written in the Piano roll) stay steps, drawn at their place inside the cell.
  * Legacy rows (no `trig` flag) keep their previous layout: off the grid, they are a roll.
  */
-export function isRollRow(notes: readonly Note[], c: Channel): boolean {
+export function isRollRow(notes: readonly Note[], c: Channel, u = 1): boolean {
   const seen = new Set<number>();
   for (const n of notes) {
     if (n.ch !== c.id) continue;
-    const isStep = n.trig ?? Math.abs(n.len - 1) <= EPS;
-    const onGrid = Math.abs(n.step - Math.round(n.step)) <= EPS;
+    const isStep = n.trig ?? Math.abs(n.len - u) <= EPS;
+    const k = n.step / u, onGrid = Math.abs(k - Math.round(k)) <= EPS;
     const at = Math.round(n.step * 1000);
     if (!isStep || (!onGrid && n.trig !== true) || seen.has(at)) return true;
     seen.add(at);
@@ -476,58 +556,58 @@ export function isRollRow(notes: readonly Note[], c: Channel): boolean {
  * How wide each of a step row's triggers is drawn, in steps: its whole cell, or less when the
  * row's next trigger comes sooner (a 16th triplet puts two in one cell).
  */
-export function stepSpans(notes: readonly Note[]): number[] {
+export function stepSpans(notes: readonly Note[], u = 1): number[] {
   const starts = notes.map(n => n.step).sort((a, b) => a - b);
   return notes.map(n => {
     // the first start after this one (binary search; starts within EPS are the same time)
     let lo = 0, hi = starts.length;
     while (lo < hi) { const m = (lo + hi) >> 1; if (starts[m] <= n.step + EPS) lo = m + 1; else hi = m; }
-    return lo < starts.length ? Math.min(1, starts[lo] - n.step) : 1;
+    return lo < starts.length ? Math.min(u, starts[lo] - n.step) : u;
   });
 }
 
-/** Set the key of the channel's notes that start in cell [s, s+1) (`root` = no key of its own). */
-export function setKeyAt(notes: readonly Note[], c: Channel, s: number, key: number): Note[] {
+/** Set the key of the channel's notes that start in cell [s, s+u) (`root` = no key of its own). */
+export function setKeyAt(notes: readonly Note[], c: Channel, s: number, key: number, u = 1): Note[] {
   const k = Math.round(Math.min(127, Math.max(0, key)));
   return notes.map(n => {
-    if (n.ch !== c.id || n.step < s - EPS || n.step >= s + 1 - EPS) return n;
+    if (n.ch !== c.id || n.step < s - EPS || n.step >= s + u - EPS) return n;
     const { p: _p, ...rest } = n;
     return k === c.root ? rest : { ...rest, p: k };
   });
 }
 
-/** Set the velocity of the channel's notes that start in cell [s, s+1). */
-export function setVelAt(notes: readonly Note[], ch: Id, s: number, v: number): Note[] {
+/** Set the velocity of the channel's notes that start in cell [s, s+u). */
+export function setVelAt(notes: readonly Note[], ch: Id, s: number, v: number, u = 1): Note[] {
   const vv = Math.round(Math.min(1, Math.max(0, v)) * 100) / 100;
-  return notes.map(n => n.ch === ch && n.step >= s - EPS && n.step < s + 1 - EPS ? { ...n, v: vv } : n);
+  return notes.map(n => n.ch === ch && n.step >= s - EPS && n.step < s + u - EPS ? { ...n, v: vv } : n);
 }
 
 /** The latest a step may be shifted inside its cell (FL's graph editor Shift), in steps. */
 export const MAX_SHIFT = 0.9;
-/** How far into its cell a note starts (0 = on the grid), in steps. */
-export const shiftOf = (n: Note) => Math.max(0, n.step - Math.floor(n.step + EPS));
+/** How far into its cell (`u` 16ths wide) a note starts (0 = on the grid), in steps of the cell. */
+export const shiftOf = (n: Note, u = 1) => Math.max(0, n.step / u - Math.floor(n.step / u + EPS));
 
-/** Set the pan (−1 left … 1 right) of the channel's notes that start in cell [s, s+1); centre clears it. */
-export function setPanAt(notes: readonly Note[], ch: Id, s: number, pan: number): Note[] {
+/** Set the pan (−1 left … 1 right) of the channel's notes that start in cell [s, s+u); centre clears it. */
+export function setPanAt(notes: readonly Note[], ch: Id, s: number, pan: number, u = 1): Note[] {
   const p = Math.round(Math.min(1, Math.max(-1, pan)) * 100) / 100;
   return notes.map(n => {
-    if (n.ch !== ch || n.step < s - EPS || n.step >= s + 1 - EPS) return n;
+    if (n.ch !== ch || n.step < s - EPS || n.step >= s + u - EPS) return n;
     const { pan: _p, ...rest } = n;
     return Math.abs(p) < 0.03 ? rest : { ...rest, pan: p };
   });
 }
 
-/** Shift the channel's notes in cell [s, s+1) to start `shift` steps (0 … MAX_SHIFT) after the cell's start. */
-export function setShiftAt(notes: readonly Note[], ch: Id, s: number, shift: number): Note[] {
-  const d = Math.round(Math.min(MAX_SHIFT, Math.max(0, shift)) * 100) / 100;
+/** Shift the channel's notes in cell [s, s+u) to start `shift` cells (0 … MAX_SHIFT) after the cell's start. */
+export function setShiftAt(notes: readonly Note[], ch: Id, s: number, shift: number, u = 1): Note[] {
+  const d = Math.round(Math.min(MAX_SHIFT, Math.max(0, shift)) * 100) / 100 * u;
   // an old step without the trigger flag becomes an explicit trigger: off the grid, a plain note
   // would turn the row into a Piano roll row (`isRollRow`)
   // the note keeps its end (a step's end is its cell's end), so shifting the last step does not
   // make the pattern a bar longer; a note that ended earlier stays inside its cell
   return notes.map(n => {
-    if (n.ch !== ch || n.step < s - EPS || n.step >= s + 1 - EPS) return n;
-    const start = s + d, end = n.step + n.len;
-    const len = Math.round(Math.max(end - start, Math.min(n.len, s + 1 - start)) * 1000) / 1000;
+    if (n.ch !== ch || n.step < s - EPS || n.step >= s + u - EPS) return n;
+    const start = r4(s + d), end = n.step + n.len;
+    const len = Math.round(Math.max(end - start, Math.min(n.len, s + u - start)) * 1000) / 1000;
     return { ...n, step: start, len, ...(d > 0 && n.trig == null ? { trig: true } : {}) };
   });
 }

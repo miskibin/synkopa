@@ -279,6 +279,9 @@ synkopa pattern --id 2 --ch hat --clear
 synkopa pattern --id 2 --ch shaker --steps "x.x" --loop 3    # the first 3 steps loop to fill the
                                              # pattern (FL 20.1's channel looping); the notes
                                              # from step 3 on go; --loop 0 or "off" clears it
+synkopa pattern --id 2 --ch hat --rate 1/16T --steps "x.xx.x x.xx.x"    # the hat's lane in 16th
+                                             # triplets (1/8, 1/8T, 1/16, 1/16T, 1/32): its steps
+                                             # are sixths of a beat, --steps and --loop count them
 synkopa pattern --id 2 --bars 2 --swing 55 --name "Hats B"
 synkopa pattern --new --name Fill --bars 1           # → its id in the reply
 synkopa pattern --id 2 --play                        # loop it on its own (stops the song); --stop
@@ -303,6 +306,13 @@ it removes that channel's notes from step `N` on (one undo step, nothing hidden)
 `"off"` clears the loop and keeps the cell. A looped channel shows `"loop": N` in the reply's
 rows, the pattern's length and its playlist clips never change because of a loop, and with
 `--play` `--loop A:B` keeps its other meaning (the beat range of the preview).
+
+`--rate R` (with `--ch`) sets the channel's lane step size in this pattern: `1/8`, `1/8T`,
+`1/16` (the default), `1/16T` or `1/32`. Its steps keep their numbers, so the channel's
+notes stretch to the new step length (step 3 of a 1/16 row is step 3 of the 1/16T row) and
+the pattern grows if they now run past its end. `--steps` and `--loop` count the lane's own
+steps, and the reply shows `"rate": "1/16T"` on the row with its step string grouped a beat
+at a time. Notes themselves stay in 16ths (`--notes` and `apply` use absolute 16ths).
 
 `"slide":true` makes an FL slide note: it starts no sound; the channel's notes sounding when it
 starts glide by the distance from the highest of them to its key `p`, over its `len`, and keep

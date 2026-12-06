@@ -172,3 +172,28 @@ fn a_stamp_past_the_loop_refuses() {
     // inside the cell it works
     pattern(&h, &json!({ "id": pid, "ch": "Hat", "stamp": { "step": 1, "root": 60, "type": "min" } }), None).unwrap();
 }
+
+#[test]
+fn rate_sets_the_lane_and_steps_count_in_it() {
+    let h = host();
+    let (pid, ch) = (pattern_id(&h), hat(&h));
+    // a 1/16-triplet hat: six steps a beat, written and shown in that lane
+    let r = pattern(&h, &json!({ "id": pid, "ch": "Hat", "rate": "1/16T", "steps": "x..x.." }), None).unwrap();
+    let row = r["rows"].as_array().unwrap().iter().find(|row| row["ch"] == json!(ch)).unwrap().clone();
+    assert_eq!(row["rate"], json!("1/16T"));
+    assert!(row["steps"].as_str().unwrap().starts_with("x..x.. "), "{}", row["steps"]);
+    assert!(row.get("notes").is_none(), "a lane-grid row is a plain step string");
+    let pt = h.engine().project().patterns.iter().find(|p| p.id == pid).unwrap().clone();
+    let mut steps: Vec<f32> = pt.notes.iter().filter(|n| n.ch == ch).map(|n| n.step).collect();
+    steps.sort_by(f32::total_cmp);
+    assert!((steps[0] - 0.0).abs() < 1e-3 && (steps[1] - 2.0).abs() < 1e-3, "{steps:?}");
+    // --loop counts lane steps: 4 triplet 16ths
+    pattern(&h, &json!({ "id": pid, "ch": "Hat", "loop": 4 }), None).unwrap();
+    assert_eq!(loops_of(&h, pid), std::collections::BTreeMap::from([(ch, 4)]));
+    // back to 1/16: step 3 is step 3 again, and the rate entry goes
+    let r = pattern(&h, &json!({ "id": pid, "ch": "Hat", "rate": "1/16" }), None).unwrap();
+    let row = r["rows"].as_array().unwrap().iter().find(|row| row["ch"] == json!(ch)).unwrap().clone();
+    assert_eq!(row["rate"], serde_json::Value::Null);
+    assert!(row["steps"].as_str().unwrap().starts_with("x..x"), "{}", row["steps"]);
+    assert!(pattern(&h, &json!({ "id": pid, "ch": "Hat", "rate": "1/12" }), None).is_err());
+}

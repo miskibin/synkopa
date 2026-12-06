@@ -15,7 +15,7 @@ import { keysInstrument } from '../lib/keysCatalog';
 import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, tuneActive, VOL_UNITY, type Channel, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo, type Project } from '../api/types';
 import { baseName, clamp, mod } from '../lib/format';
 import { barBeatsAt, compiledSig } from '../lib/signatures';
-import { barOf, barsText, burnChannelLoop, cloneNotes, loopStepsOf, notesText, setChannelLoop, stepsOf } from '../lib/pattern';
+import { barOf, barsText, burnChannelLoop, cloneNotes, laneFieldsOf, loops16Of, loopStepsOf, notesText, setChannelLoop, setLaneRate, stepsOf } from '../lib/pattern';
 import { exclusiveSoloOps, toggleLight } from '../lib/audibility';
 import { fitOnScreen, rackFitWidth } from '../lib/rack';
 import { dockKeyAction } from '../lib/layout';
@@ -397,7 +397,7 @@ export function splitByChannel(pt = curPat()) {
   if (used.length < 2) { say(t('b.st.splitOne')); return; }
   const ops: Op[] = [], made: Pattern[] = [];
   for (const c of used) {
-    const np: Pattern = { id: allocId(), name: freshName(pt.name + ' – ' + c.name), color: c.color, len: pt.len, minLen: pt.minLen ?? barOf(pt), bar: barOf(pt), swing: pt.swing, notes: plain(pt.notes.filter(n => n.ch === c.id)), ...(loopStepsOf(pt, c.id) > 0 ? { channelLoops: { [String(c.id)]: loopStepsOf(pt, c.id) } } : {}) };
+    const np: Pattern = { id: allocId(), name: freshName(pt.name + ' – ' + c.name), color: c.color, len: pt.len, minLen: pt.minLen ?? barOf(pt), bar: barOf(pt), swing: pt.swing, notes: plain(pt.notes.filter(n => n.ch === c.id)), ...laneFieldsOf(rawOf(pt), c.id) };
     made.push(np); ops.push({ op: 'putPattern', pattern: np });
   }
   const old = S.project.clips.filter(c => c.kind === 'pat' && c.ref === pt.id);
@@ -447,9 +447,9 @@ export function removeBar(pt = curPat()) {
   const bar = patBar(pt);
   if (pt.len <= bar) return;
   const newSteps = Math.round((pt.len - bar) * 4);
-  const sticking = Object.entries(pt.channelLoops ?? {}).find(([, l]) => l > newSteps);
+  const sticking = Object.entries(loops16Of(rawOf(pt))).find(([, l]) => l > newSteps + 1e-4);
   if (sticking) {
-    say(t('b.rk.loopBarTip', { n: sticking[1] }));
+    say(t('b.rk.loopBarTip', { n: loopStepsOf(pt, Number(sticking[0])) }));
     return;
   }
   const end = (pt.len - bar) * 4;
@@ -810,14 +810,16 @@ export async function cloneChannel(c: Channel) {
   // FL clones the channel's steps too: in every pattern — and the clone keeps the loop, so
   // it plays exactly like the original
   for (const pt of S.project.patterns) {
-    const l = rawOf(pt).channelLoops?.[String(c.id)];
+    // the clone keeps the loop and the lane step size too
+    const f = laneFieldsOf(rawOf(pt), c.id, id);
+    const lane = { ...(f.channelLoops ? { channelLoops: { ...rawOf(pt).channelLoops, ...f.channelLoops } } : {}), ...(f.channelRates ? { channelRates: { ...rawOf(pt).channelRates, ...f.channelRates } } : {}) };
     if (pt.notes.some(n => n.ch === c.id)) {
       const notes = cloneNotes(pt.notes, c.id, id);
       const op = putNotes(pt, notes) as Extract<Op, { op: 'putPattern' }>;
-      if (l != null) op.pattern.channelLoops = { ...op.pattern.channelLoops, [String(id)]: l };
+      Object.assign(op.pattern, lane);
       ops.push(op);
-    } else if (l != null) {
-      ops.push(patOp(pt, { channelLoops: { ...rawOf(pt).channelLoops, [String(id)]: l } }));
+    } else if (f.channelLoops || f.channelRates) {
+      ops.push(patOp(pt, lane));
     }
   }
   commit(ops, t('b.st.cloneCh'));
@@ -924,6 +926,10 @@ export function patPlayhead(pt: Pattern): number {
   return -1;
 }
 export const playStep = (pt: Pattern) => { const b = patPlayhead(pt); return b < 0 ? -1 : Math.floor(b * 4 + 1e-6) % stepsOf(pt); };
+/** Where the pattern plays, in 16ths (fractional), -1 when it does not: lanes of other step sizes need more than the 16th. */
+export const playPos = (pt: Pattern) => { const b = patPlayhead(pt); return b < 0 ? -1 : (b * 4) % stepsOf(pt); };
+/** Sets the channel's lane step size in this pattern (its steps keep their numbers, the notes stretch), one undo step. */
+export const putLaneRate = (pt: Pattern, ch: Id, rate: number): Op => ({ op: 'putPattern', pattern: plain(setLaneRate(rawOf(pt), ch, rate)) });
 
 // The Channel Rack grows with its channels (a new channel and the "+ Channel" row used to land
 // below the window's edge), and both pattern windows stay reachable when the app window shrinks.

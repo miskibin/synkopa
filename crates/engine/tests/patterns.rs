@@ -31,6 +31,7 @@ fn one_pattern(notes: Vec<Note>, len: f64, swing: f32) -> Project {
         notes,
         swing,
         channel_loops: std::collections::BTreeMap::new(),
+        channel_rates: std::collections::BTreeMap::new(),
     }];
     p.clips = vec![clip(1, 0, 0.0, len, 1)];
     p
@@ -197,6 +198,7 @@ fn notes_of_unknown_channels_are_refused() {
         notes: vec![Note::new(424242, 0.0, 1.0, None)],
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
+        channel_rates: std::collections::BTreeMap::new(),
     };
     assert!(e.apply(&[Op::PutPattern { pattern: bad }], false, None).is_err());
 }
@@ -262,6 +264,7 @@ fn sampler_channel_plays_its_sample_at_the_note_pitch() {
             notes: vec![Note::trigger(id, 0.0, key)],
             swing: 0.0,
             channel_loops: std::collections::BTreeMap::new(),
+            channel_rates: std::collections::BTreeMap::new(),
         };
         let c = clip(60 + k as Id, 0, 0.0, 4.0, pat.id);
         e.apply(
@@ -811,6 +814,7 @@ fn channel_loop_rules_are_checked() {
         notes,
         swing: 0.0,
         channel_loops: loops,
+        channel_rates: std::collections::BTreeMap::new(),
     };
     // zero steps refused
     let mut bad = std::collections::BTreeMap::new();
@@ -910,6 +914,105 @@ fn removing_a_channel_removes_its_loop_entries() {
     let e = Engine::new(pt, Arc::new(NoPlugins));
     e.apply(&[Op::RemoveChannel { id: h }], false, None).unwrap();
     assert!(e.project().patterns.iter().all(|p| p.channel_loops.is_empty()));
+}
+
+#[test]
+fn a_triplet_lane_plays_its_loop_in_its_own_steps() {
+    // a 1/16-triplet hat (6 steps a beat) with one hit looped every 2 of its steps: the
+    // repeats fall every 4/3 of a 16th — 12 hits a bar, off the 16th grid — while a 1/16
+    // kick in the same pattern stays on it
+    let p0 = Project::routed();
+    let (h, k) = (chan(&p0, "Hat"), chan(&p0, "Kick"));
+    let mut pt = one_pattern(vec![Note { len: 0.6667, ..Note::trigger(h, 0.0, None) }, Note::trigger(k, 0.0, None)], 4.0, 0.0);
+    pt.patterns[0].channel_rates.insert(h, 6);
+    pt.patterns[0].channel_loops.insert(h, 2);
+    let hats: Vec<f64> =
+        wave_engine::model::played_notes(&pt.patterns[0]).iter().filter(|n| n.ch == h).map(|n| f64::from(n.step)).collect();
+    assert_eq!(hats.len(), 12, "{hats:?}");
+    for (i, s) in hats.iter().enumerate() {
+        assert!((s - i as f64 * 4.0 / 3.0).abs() < 1e-3, "hit {i} at 16th {s}");
+    }
+    let out = render(pt, 4.0);
+    let step_frames = 60.0 / 128.0 / 4.0 * SR as f64;
+    let got: Vec<f64> = peaks(&out, 1e-4, (step_frames * 0.9) as usize).iter().map(|x| *x as f64 / step_frames).collect();
+    assert_eq!(got.len(), 12, "onsets at 16ths {got:?}");
+    for (i, g) in got.iter().enumerate() {
+        assert!((g - i as f64 * 4.0 / 3.0).abs() <= 0.25, "onset {i} at 16th {g}");
+    }
+}
+
+#[test]
+fn lane_rates_are_checked_and_stretch_the_notes() {
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let h = chan(&e.project(), "Hat");
+    let base = Pattern {
+        id: 31,
+        name: "R".into(),
+        color: "#fff".into(),
+        len: 4.0,
+        min_len: 4.0,
+        bar: 4.0,
+        notes: vec![Note::trigger(h, 3.0, None)],
+        swing: 0.0,
+        channel_loops: std::collections::BTreeMap::new(),
+        channel_rates: std::collections::BTreeMap::new(),
+    };
+    let with = |rate: u32, lp: Option<u32>| {
+        let mut p = base.clone();
+        p.channel_rates.insert(h, rate);
+        if let Some(l) = lp {
+            p.channel_loops.insert(h, l);
+        }
+        p
+    };
+    // not a lane step size, or the default written out: refused
+    assert!(e.apply(&[Op::PutPattern { pattern: with(5, None) }], false, None).is_err());
+    assert!(e.apply(&[Op::PutPattern { pattern: with(4, None) }], false, None).is_err());
+    // a loop counts the lane's steps: a bar of 1/16 triplets has 24 of them
+    e.apply(&[Op::PutPattern { pattern: with(6, Some(24)) }], false, None).unwrap();
+    assert!(e.apply(&[Op::PutPattern { pattern: with(6, Some(25)) }], false, None).is_err());
+    // a rate entry for a channel the project does not have: refused
+    let mut ghost = base.clone();
+    ghost.channel_rates.insert(424242, 6);
+    assert!(e.apply(&[Op::PutPattern { pattern: ghost }], false, None).is_err());
+
+    // set_lane_rate keeps the step number: step 3 of 1/16 is step 3 of 1/8 (16th 6)
+    let mut p = base.clone();
+    p.set_lane_rate(h, 2).unwrap();
+    assert_eq!((p.notes[0].step, p.notes[0].len), (6.0, 2.0));
+    assert_eq!(p.lane_rate(h), 2);
+    // to triplets and back lands on the same floats, and 1/16 is stored as nothing
+    p.set_lane_rate(h, 6).unwrap();
+    assert!((p.notes[0].step - 2.0).abs() < 1e-3);
+    p.set_lane_rate(h, 4).unwrap();
+    assert_eq!((p.notes[0].step, p.notes[0].len), (3.0, 1.0));
+    assert!(p.channel_rates.is_empty());
+    assert!(p.set_lane_rate(h, 7).is_err());
+    // slower steps carry a loop past the bar: the pattern grows to hold the whole cell
+    let mut p = base.clone();
+    p.channel_loops.insert(h, 12);
+    p.set_lane_rate(h, 2).unwrap();
+    assert_eq!(p.len, 8.0);
+    e.apply(&[Op::PutPattern { pattern: p }], false, None).unwrap();
+}
+
+#[test]
+fn removing_a_channel_or_its_sample_removes_its_lane_settings() {
+    let p0 = Project::routed();
+    let h = chan(&p0, "Hat");
+    let mut pt = one_pattern(vec![Note::trigger(h, 0.0, None)], 4.0, 0.0);
+    pt.patterns[0].channel_loops.insert(h, 3);
+    pt.patterns[0].channel_rates.insert(h, 6);
+    let e = Engine::new(pt.clone(), Arc::new(NoPlugins));
+    e.apply(&[Op::RemoveChannel { id: h }], false, None).unwrap();
+    assert!(e.project().patterns.iter().all(|p| p.channel_loops.is_empty() && p.channel_rates.is_empty()));
+    // removing the sample a sampler channel plays removes that channel, and its lane settings
+    let src = pt.channels.iter().find(|c| c.id == h).and_then(|c| c.sample_source());
+    if let Some(src) = src {
+        let e = Engine::new(pt, Arc::new(NoPlugins));
+        e.apply(&[Op::RemoveSource { id: src }], false, None).unwrap();
+        assert!(e.project().patterns.iter().all(|p| p.channel_loops.is_empty() && p.channel_rates.is_empty()));
+    }
 }
 
 #[test]
@@ -1174,6 +1277,7 @@ fn a_held_note_ends_where_its_beats_really_are() {
         notes: vec![Note::new(cid, 12.0, 8.0, None)],
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
+        channel_rates: std::collections::BTreeMap::new(),
     };
     let mut ops: Vec<Op> = p0.inserts[0].fx.iter().map(|f| Op::RemoveFx { fx_id: f.id }).collect();
     ops.extend([

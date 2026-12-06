@@ -24,7 +24,7 @@ import { chordName, chordsIn, keyUsesFlats, simpleQuality, voiceChord } from '..
 import { projectEq } from '../lib/projectEq';
 import { LINEAR_CURVE, mapVelocity, sanitizeCurve } from '../lib/velocityCurve';
 import { applyAll, stripClipDefaults } from '../lib/applyOps';
-import { barOf, stripPatternDefaults } from '../lib/pattern';
+import { barOf, loops16Of, stripPatternDefaults } from '../lib/pattern';
 import { barAt, barBeatsAt, beatAtBar, compiledSig, type SigPoint } from '../lib/signatures';
 import { landTakes, takeEnd } from '../lib/comp';
 import { tempoClock } from '../lib/tempoLane';
@@ -624,7 +624,7 @@ export class MockBackend implements Backend {
   private patRecFrame() {
     const r = this.patRec; if (!r || !this.patPlay) return null;
     const pt = this.p.patterns.find(x => x.id === r.id); if (!pt) return null;
-    const now = this.patRecBeat(), loops = pt.channelLoops ?? {}, offset = r.sent;
+    const now = this.patRecBeat(), loops = loops16Of(pt), offset = r.sent;
     const f = (ns: Note[]) => ns.map(n => ({ ch: n.ch, key: n.p ?? 60, vel: n.v ?? 1, step: n.step, len: n.len }));
     const done = f(patTakeNotes(r.done.slice(offset), r, this.tr.recQuantize, loops));
     const held = f(patTakeNotes(r.open.map(n => ({ ...n, end: Math.max(n.start, now) })), r, this.tr.recQuantize, loops));
@@ -2282,7 +2282,7 @@ export class MockBackend implements Backend {
     const pt = this.p.patterns.find(x => x.id === r.id);
     if (pp && r.grow && pt) this.patPlay = { ...pp, ...this.patNow(pt.len), grow: false };
     if (!pt || !played.length) return;
-    const notes = patTakeNotes(played, r, this.tr.recQuantize, pt.channelLoops ?? {});
+    const notes = patTakeNotes(played, r, this.tr.recQuantize, loops16Of(pt));
     if (!notes.length) return;
     const prev = this.p;
     this.p = applyAll(this.p, [{ op: 'putPattern', pattern: { ...structuredClone(pt), notes: [...pt.notes, ...notes] } }]);

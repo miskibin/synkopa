@@ -256,11 +256,23 @@ fn check_notes(p: &Project, pt: &Pattern) -> Result<(), OpError> {
 /// scheduled notes.
 pub(crate) fn check_channel_loops(p: &Project, pt: &Pattern) -> Result<(), OpError> {
     let mut extra = 0u64;
+    for (ch, &r) in &pt.channel_rates {
+        if p.channel(*ch).is_none() {
+            return Err(OpError::Missing { what: "channel", id: *ch });
+        }
+        if !crate::model::LANE_RATES.contains(&r) || r == crate::model::DEFAULT_LANE_RATE {
+            return Err(OpError::Invalid(format!(
+                "pattern {}: a lane step size is one of 2, 3, 6, 8 steps per beat (1/8, 1/8 triplet, 1/16 triplet, 1/32; 1/16 is the default, left out)",
+                pt.id
+            )));
+        }
+    }
     for (ch, &l) in &pt.channel_loops {
         if p.channel(*ch).is_none() {
             return Err(OpError::Missing { what: "channel", id: *ch });
         }
-        let steps = (pt.len * 4.0).round() as u32;
+        // a loop counts the channel's own lane steps; it fits in the pattern
+        let steps = (pt.len * f64::from(pt.lane_rate(*ch)) + 1e-6).floor() as u32;
         if l == 0 || l > steps {
             return Err(OpError::Invalid(format!("pattern {}: a channel loop must be 1..={steps} steps", pt.id)));
         }
@@ -772,6 +784,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             for pt in p.patterns.iter_mut() {
                 pt.notes.retain(|n| n.ch != *id);
                 pt.channel_loops.remove(id);
+                pt.channel_rates.remove(id);
             }
             drop_plugin_inst_targets(p, *id);
             d.timeline = true;
@@ -788,6 +801,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             p.channels.retain(|c| !gone.contains(&c.id));
             for pt in p.patterns.iter_mut() {
                 pt.notes.retain(|n| !gone.contains(&n.ch));
+                // their loops and lane step sizes too: a later write would name a missing channel
+                pt.channel_loops.retain(|ch, _| !gone.contains(ch));
+                pt.channel_rates.retain(|ch, _| !gone.contains(ch));
             }
             p.clips.retain(|c| !(c.kind == ClipKind::Audio && c.source == *id));
             // takes recorded into this source go too; a comp left without takes goes with its clips

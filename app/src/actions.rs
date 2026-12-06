@@ -1390,7 +1390,7 @@ pub fn schema() -> Value {
             "putFx": {"insertId": 1, "fx": {"id": 0, "type": "comp", "bypass": false, "params": {"thr": -18}}, "index": null},
             "removeFx": {"fxId": 0},
             "moveFx": {"fxId": 0, "to": 0},
-            "putPattern": {"pattern": {"id": 0, "name": "", "color": "#4f8ef7", "minLen": 4, "swing": 0, "channelLoops": "optional: {channel id: loop length in whole steps} — the channel's steps 0..n repeat to fill the pattern (notes from step n on are ignored)", "notes": [{"ch": "channel id", "step": 0, "len": 1, "p": 36, "v": 1, "fine": "optional: fine pitch in cents, -1200..1200"}]}},
+            "putPattern": {"pattern": {"id": 0, "name": "", "color": "#4f8ef7", "minLen": 4, "swing": 0, "channelLoops": "optional: {channel id: loop length in the channel's own steps} — the channel's steps 0..n repeat to fill the pattern (notes from step n on are ignored)", "channelRates": "optional: {channel id: lane step size in steps per beat, 2 (1/8) | 3 (1/8 triplet) | 6 (1/16 triplet) | 8 (1/32); 1/16 is the default, left out} — notes stay in 16ths, the rate sets the Channel Rack grid and the loop's unit", "notes": [{"ch": "channel id", "step": 0, "len": 1, "p": 36, "v": 1, "fine": "optional: fine pitch in cents, -1200..1200"}]}},
             "putChannel": {"channel": {"id": 0, "name": "Kick", "color": "#4f8ef7", "kind": "sample|synth|keys|musicbox|hybrid", "hybrid": "kind hybrid, optional: {instrument (Synkopa Instruments catalog id whose recordings are the sample layer, default grand-piano), preset (factory preset name, display only), params (the synth's parameter ids plus the layer's: smp_level 0..200 %, smp_coarse st, smp_fine cents, smp_start ms)}", "source": "source id (kind sample)", "sampler": "kind sample, optional: {start, end (0..1 of the file), reverse, norm, semi, fine, env (volume envelope on), delay, attack, hold, decay, release, fadeInMs, fadeOutMs (ms), sustain (0..1), attackTension, decayTension, releaseTension (-1..1), cut (0 = none, 1..8)}", "slices": "kind sample, optional: slice mode, increasing fractions of the file in 0..1 where each slice starts (at most 128); key root plays slice 1, root+1 slice 2, ...; a slice plays to the next at the file's pitch and cuts the one sounding; omit or [] = off", "keys": "kind keys, optional: {instrument (catalog id, default grand-piano), release (ms; absent = the instrument's own), dynamics (0..100 %), articulation (keyswitch key of the instrument's articulations; absent = its default), attack (0..2000 ms), tone (-100..100), width (0..150 %), tune (-100..100 cents), noise (0..100 %)}", "vol": 0.7937, "pan": 0, "mute": false, "solo": false, "insert": "insert id or null (= the clip's track)", "root": 60, "group": "Channel Rack filter group, optional (absent = unsorted)"}, "index": null},
             "removeChannel": {"id": 0},
             "removePattern": {"id": 0},
@@ -1983,14 +1983,41 @@ pub fn parse_steps(s: &str, vel: f32) -> R<Vec<(f32, f32)>> {
 
 /// Parses `--loop`: a step count sets the loop, `0` or `"off"` clears it (`Ok(None)`), and
 /// anything else — including a bare value-less flag — is a usage error naming the bounds.
+/// A lane step size as given on the command line: `1/8`, `1/8T`, `1/16`, `1/16T`, `1/32`, or
+/// steps per beat (2, 3, 4, 6, 8).
+fn parse_rate(v: &Value) -> Result<u32, String> {
+    let r = match v.as_str().map(|s| s.trim().to_ascii_lowercase()) {
+        Some(s) => match s.as_str() {
+            "1/8" => Some(2),
+            "1/8t" => Some(3),
+            "1/16" => Some(4),
+            "1/16t" => Some(6),
+            "1/32" => Some(8),
+            n => n.parse::<u32>().ok(),
+        },
+        None => v.as_u64().map(|n| n as u32),
+    };
+    r.filter(|r| wave_engine::LANE_RATES.contains(r)).ok_or_else(|| "--rate is 1/8, 1/8T, 1/16, 1/16T or 1/32".into())
+}
+
+/// The name of a lane step size (`1/16T`).
+pub fn rate_name(r: u32) -> &'static str {
+    match r {
+        2 => "1/8",
+        3 => "1/8T",
+        6 => "1/16T",
+        8 => "1/32",
+        _ => "1/16",
+    }
+}
+
 fn parse_loop(l: &Value, steps: u32) -> Result<Option<u32>, String> {
     if l.as_str() == Some("off") || l.as_str() == Some("0") || l.as_u64() == Some(0) {
         return Ok(None);
     }
-    l.as_u64()
-        .filter(|n| *n > 0 && *n <= steps as u64)
-        .map(|n| Some(n as u32))
-        .ok_or_else(|| format!("--loop is a step count 1..{steps} here (the pattern's length), 0 or \"off\" to clear"))
+    l.as_u64().filter(|n| *n > 0 && *n <= steps as u64).map(|n| Some(n as u32)).ok_or_else(|| {
+        format!("--loop is a step count 1..{steps} here (the pattern's length in the channel's steps), 0 or \"off\" to clear")
+    })
 }
 
 fn pattern_json(p: &wave_engine::Project, pt: &wave_engine::Pattern) -> Value {
@@ -1998,22 +2025,37 @@ fn pattern_json(p: &wave_engine::Project, pt: &wave_engine::Pattern) -> Value {
     let rows: Vec<Value> = p
         .channels
         .iter()
-        .filter(|c| pt.notes.iter().any(|n| n.ch == c.id) || pt.channel_loops.contains_key(&c.id))
+        .filter(|c| pt.notes.iter().any(|n| n.ch == c.id) || pt.channel_loops.contains_key(&c.id) || pt.channel_rates.contains_key(&c.id))
         .map(|c| {
-            let mut line = vec!['.'; steps];
+            // the row in the channel's own steps: a 1/16-triplet lane has six to a beat
+            let rate = pt.lane_rate(c.id);
+            let unit = 4.0 / rate as f32;
+            let lane_steps =
+                if rate == wave_engine::DEFAULT_LANE_RATE { steps } else { (pt.len * f64::from(rate) + 1e-6).floor().max(1.0) as usize };
+            let group = (rate as usize).max(2);
+            let mut line = vec!['.'; lane_steps];
             let notes: Vec<_> = pt.notes.iter().filter(|n| n.ch == c.id).collect();
             for n in &notes {
-                let i = n.step.round() as usize;
-                if i < steps {
+                let i = (n.step / unit).round() as usize;
+                if i < lane_steps {
                     line[i] = step_char(n.v);
                 }
             }
-            let s: String = line.chunks(4).map(|g| g.iter().collect::<String>()).collect::<Vec<_>>().join(" ");
+            let group = if rate == wave_engine::DEFAULT_LANE_RATE { 4 } else { group };
+            let s: String = line.chunks(group).map(|g| g.iter().collect::<String>()).collect::<Vec<_>>().join(" ");
             let mut occupied = std::collections::HashSet::new();
             let simple = notes.iter().all(|n| {
-                n.trig == Some(true) && n.len == 1.0 && n.p.is_none() && n.step.fract() == 0.0 && occupied.insert(n.step as usize)
+                let k = n.step / unit;
+                n.trig == Some(true)
+                    && (n.len - unit).abs() < 1e-3
+                    && n.p.is_none()
+                    && (k - k.round()).abs() < 1e-3
+                    && occupied.insert(k.round() as usize)
             });
             let mut row = json!({ "ch": c.id, "name": c.name, "steps": s });
+            if rate != wave_engine::DEFAULT_LANE_RATE {
+                row["rate"] = json!(rate_name(rate));
+            }
             if let Some(&l) = pt.channel_loops.get(&c.id) {
                 row["loop"] = json!(l);
             }
@@ -2062,6 +2104,7 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
             notes: vec![],
             swing: 0.0,
             channel_loops: std::collections::BTreeMap::new(),
+            channel_rates: std::collections::BTreeMap::new(),
         }
     } else {
         let id = match arg(a, "id").and_then(as_index) {
@@ -2099,6 +2142,11 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
         }
         pt.swing = (s / 100.0) as f32;
     }
+    // the lane step size first: it stretches what is there, and `--steps` below writes in it
+    if let Some(r) = arg(a, "rate") {
+        let ch = find_channel(&p, arg(a, "ch").ok_or("--ch (channel id or name) is required with --rate")?)?.id;
+        pt.set_lane_rate(ch, parse_rate(r)?)?;
+    }
     let steps = arg(a, "steps").and_then(Value::as_str);
     let notes = arg(a, "notes");
     let stamp = arg(a, "stamp");
@@ -2112,7 +2160,15 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
             if !(0.0..=1.0).contains(&vel) {
                 return Err("--vel is 0..1".into());
             }
-            pt.notes.extend(parse_steps(s, vel)?.into_iter().map(|(k, v)| Note { v, ..Note::trigger(ch, k, None) }));
+            // one character per step of the channel's lane (a 16th unless `--rate` says otherwise)
+            let unit = 4.0 / pt.lane_rate(ch) as f32;
+            let r4 = |x: f32| (x * 1e4).round() / 1e4;
+            pt.notes.extend(parse_steps(s, vel)?.into_iter().map(|(k, v)| Note {
+                v,
+                step: r4(k * unit),
+                len: r4(unit),
+                ..Note::trigger(ch, 0.0, None)
+            }));
         }
         if let Some(ns) = notes {
             let list = ns.as_array().ok_or("--notes is a JSON array of {step, len, p?, v?, fine?, trig?, slide?, muted?}")?;
@@ -2155,11 +2211,12 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
         // an effective loop (an explicit --loop wins, else the channel's own) bounds the
         // stamp: a chord past it would be trimmed right after, and a successful reply must
         // not report notes nothing plays
-        let eff_loop = match arg(a, "loop").map(|l| parse_loop(l, (pt.len * 4.0).round() as u32)).transpose()? {
+        let rate = f64::from(pt.lane_rate(ch));
+        let eff_loop = match arg(a, "loop").map(|l| parse_loop(l, (pt.len * rate + 1e-6).floor() as u32)).transpose()? {
             Some(l) => l,
             None => pt.channel_loops.get(&ch).copied(),
         };
-        if eff_loop.is_some_and(|l| step >= l as f32) {
+        if eff_loop.is_some_and(|l| f64::from(step) >= f64::from(l) * 4.0 / rate - 1e-4) {
             return Err(format!("stamp: the channel loops its first {} steps — stamp inside the cell, or raise or clear the loop", eff_loop.unwrap()));
         }
         let pitches = wave_engine::transform::chord_pitches(root, ty, inv as u32)
@@ -2177,13 +2234,15 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
     let mut loop_touched = false;
     if let Some(l) = arg(a, "loop") {
         let ch = find_channel(&p, arg(a, "ch").ok_or("--ch (channel id or name) is required with --loop")?)?.id;
-        let loop_steps = parse_loop(l, (pt.len * 4.0).round() as u32)?;
+        let rate = f64::from(pt.lane_rate(ch));
+        let loop_steps = parse_loop(l, (pt.len * rate + 1e-6).floor() as u32)?;
         match loop_steps {
             None => {
                 pt.channel_loops.remove(&ch);
             }
             Some(n) => {
-                pt.notes.retain(|note| !(note.ch == ch && note.step >= n as f32));
+                let end = (f64::from(n) * 4.0 / rate - 1e-4) as f32;
+                pt.notes.retain(|note| !(note.ch == ch && note.step >= end));
                 pt.channel_loops.insert(ch, n);
                 loop_touched = true;
             }
@@ -2193,9 +2252,9 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
     // an already-set loop would never play, so they go in the same op
     if let Some(chv) = arg(a, "ch") {
         if let Ok(c) = find_channel(&p, chv) {
-            if let Some(&l) = pt.channel_loops.get(&c.id) {
+            if let Some(l) = pt.loop_16ths(c.id) {
                 let had = pt.notes.len();
-                pt.notes.retain(|note| !(note.ch == c.id && note.step >= l as f32));
+                pt.notes.retain(|note| !(note.ch == c.id && f64::from(note.step) >= l - 1e-4));
                 loop_touched |= pt.notes.len() != had;
             }
         }

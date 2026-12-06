@@ -211,6 +211,7 @@ fn engine(name: &str, notes: &[N], f: ChanFunc) -> (Arc<Engine>, Id) {
         notes: notes.iter().map(|&(s, l, k)| Note::new(a, s, l, Some(k))).collect(),
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
+        channel_rates: std::collections::BTreeMap::new(),
     };
     let clip = Clip {
         warp: Vec::new(),

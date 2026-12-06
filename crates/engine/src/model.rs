@@ -1421,9 +1421,23 @@ pub struct Pattern {
     /// that channel's notes beyond it in the same undo step, so nothing is ever hidden;
     /// clearing the loop keeps the cell. A loop never changes the pattern's length and
     /// never stretches its playlist clips.
+    /// The loop counts the channel's own steps: with a lane step size ([`Self::channel_rates`])
+    /// other than a 16th, 3 steps of 1/8 triplets are 3 × 4⁄3 sixteenths ([`Pattern::loop_16ths`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty", rename = "channelLoops")]
     pub channel_loops: BTreeMap<Id, u32>,
+    /// Per-channel step size in the Channel Rack (a lane resolution, as in Studio One's pattern
+    /// editor), as steps per beat: one of [`LANE_RATES`]; absent = 4 (1/16). Notes keep their
+    /// absolute positions in 16ths: the rate only decides the channel's step grid and the unit
+    /// of its loop, so a 1/16-triplet hat can run under a 1/16 kick in one pattern.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty", rename = "channelRates")]
+    pub channel_rates: BTreeMap<Id, u32>,
 }
+
+/// The lane step sizes a channel may use, in steps per beat: 1/8, 1/8 triplet, 1/16, 1/16
+/// triplet, 1/32. Each divides the beat, so a step never straddles a beat.
+pub const LANE_RATES: [u32; 5] = [2, 3, 4, 6, 8];
+/// A lane without its own step size: 1/16.
+pub const DEFAULT_LANE_RATE: u32 = 4;
 
 fn is_zero(v: &f32) -> bool {
     *v == 0.0
@@ -1471,6 +1485,59 @@ impl Pattern {
         legal_bar(self.bar).unwrap_or(BAR_BEATS)
     }
 
+    /// The channel's lane step size in steps per beat ([`Self::channel_rates`], 4 when unset
+    /// or not one of [`LANE_RATES`]).
+    pub fn lane_rate(&self, ch: Id) -> u32 {
+        self.channel_rates.get(&ch).copied().filter(|r| LANE_RATES.contains(r)).unwrap_or(DEFAULT_LANE_RATE)
+    }
+
+    /// The channel's loop length in 16ths (its loop counts its own lane steps), or `None`.
+    pub fn loop_16ths(&self, ch: Id) -> Option<f64> {
+        self.channel_loops.get(&ch).filter(|l| **l > 0).map(|&l| f64::from(l) * 4.0 / f64::from(self.lane_rate(ch)))
+    }
+
+    /// Every looped channel's loop length in 16ths ([`Self::loop_16ths`]).
+    pub fn loops_16ths(&self) -> BTreeMap<Id, f64> {
+        self.channel_loops.keys().filter_map(|&ch| Some((ch, self.loop_16ths(ch)?))).collect()
+    }
+
+    /// Changes the channel's lane step size, keeping its steps: step k stays step k, so the
+    /// channel's notes (positions and lengths) stretch by old/new step length, as a pattern
+    /// editor's lane resolution does. The loop keeps its step count; the pattern grows to hold
+    /// what now runs past its end (never shrinks).
+    pub fn set_lane_rate(&mut self, ch: Id, rate: u32) -> Result<(), String> {
+        if !LANE_RATES.contains(&rate) {
+            return Err(format!("a lane step size is one of {LANE_RATES:?} steps per beat"));
+        }
+        let old = self.lane_rate(ch);
+        if old == rate {
+            return Ok(());
+        }
+        // through the lane's own step count, snapped when it is a whole step: a triplet step
+        // lands on the same float however often the rate goes back and forth
+        let (old_u, new_u) = (4.0 / f64::from(old), 4.0 / f64::from(rate));
+        let to_new = |x: f32| {
+            let k = f64::from(x) / old_u;
+            let k = if (k - k.round()).abs() < 1e-3 { k.round() } else { k };
+            ((k * new_u * 1e4).round() / 1e4) as f32
+        };
+        for n in self.notes.iter_mut().filter(|n| n.ch == ch) {
+            n.step = to_new(n.step);
+            n.len = to_new(n.len).max(1e-3);
+        }
+        if rate == DEFAULT_LANE_RATE {
+            self.channel_rates.remove(&ch);
+        } else {
+            self.channel_rates.insert(ch, rate);
+        }
+        // the loop's cell now spans a different time: the pattern holds it whole
+        if let Some(l) = self.loop_16ths(ch) {
+            self.min_len = self.min_len.max(l / 4.0);
+        }
+        self.fit_len();
+        Ok(())
+    }
+
     /// Sets `len` from the notes and `min_len` (whole bars of [`Pattern::bar`]), and
     /// normalises `min_len`.
     pub fn fit_len(&mut self) {
@@ -1488,19 +1555,16 @@ impl Pattern {
 /// raw notes. Muted notes are left out.
 pub fn played_notes(pat: &Pattern) -> Vec<Note> {
     let steps = (pat.len * 4.0).round();
-    let loops = pat.channel_loops.clone();
+    let loops = pat.loops_16ths();
     let (mut base, mut extra): (Vec<Note>, Vec<Note>) = (vec![], vec![]);
     for (ch, &l) in &loops {
-        if l == 0 {
-            continue;
-        }
-        let cell: Vec<Note> = pat.notes.iter().filter(|n| !n.muted && n.ch == *ch && (n.step as f64) < f64::from(l)).cloned().collect();
+        let cell: Vec<Note> = pat.notes.iter().filter(|n| !n.muted && n.ch == *ch && (n.step as f64) < l - 1e-4).cloned().collect();
         base.extend(cell.iter().cloned());
-        let reps = (steps / f64::from(l)).ceil() as u32;
+        let reps = (steps / l).ceil() as u32;
         for k in 1..=reps {
             for n in &cell {
-                let step = n.step + (k * l) as f32;
-                if f64::from(step) >= steps {
+                let step = (f64::from(n.step) + f64::from(k) * l) as f32;
+                if f64::from(step) >= steps - 1e-4 {
                     continue;
                 }
                 extra.push(Note { step, ..*n });

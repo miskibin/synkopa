@@ -577,24 +577,22 @@ fn build_patterns(
             // were validated when the pattern was written (bounded note count), and swing is
             // applied to the absolute step below, so repeats rotate through the swing like
             // any other note on the grid.
-            for (ch, &loop_steps) in &pt.channel_loops {
-                // ops validation refuses 0, but a hand-edited file skips it: a zero loop
-                // would divide by zero below and repeat to nowhere
-                if loop_steps == 0 {
-                    continue;
-                }
-                let Some(ci) = p.channels.iter().position(|c| c.id == *ch) else { continue };
+            // `loops_16ths` leaves out a zero loop (ops validation refuses one, a hand-edited file
+            // does not), which would divide by zero below and repeat to nowhere; a loop counts the
+            // channel's own lane steps, so a triplet lane's loop is a fraction of 16ths
+            for (ch, loop_steps) in pt.loops_16ths() {
+                let Some(ci) = p.channels.iter().position(|c| c.id == ch) else { continue };
                 // the cell is the steps below the loop. Anything the pattern still carries
                 // from the loop step on (the UI and the CLI trim it, but a script or a
                 // recording can write it) does not play: keeping it would double-trigger
                 // with the repeat that lands on the same step. The repeats themselves stay
                 // inside the pattern: the cycle re-anchors at every pattern pass, like the
                 // ghosts the rack draws.
-                notes.retain(|n| !(n.chan == ci && n.beat * 4.0 >= f64::from(loop_steps)));
+                notes.retain(|n| !(n.chan == ci && n.beat * 4.0 >= loop_steps - 1e-4));
                 let cell: Vec<NoteRt> = notes.iter().filter(|n| n.chan == ci).cloned().collect();
-                let reps = (end / loop_steps as f32).ceil() as u32 - 1;
+                let reps = ((f64::from(end) / loop_steps).ceil() as u32).saturating_sub(1);
                 for k in 1..=reps {
-                    let shift = (k as f32 * loop_steps as f32) as f64 / 4.0;
+                    let shift = f64::from(k) * loop_steps / 4.0;
                     for nt in &cell {
                         let beat = nt.beat + shift;
                         if beat * 4.0 < f64::from(end) - 1e-4 {
