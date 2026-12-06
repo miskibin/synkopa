@@ -524,7 +524,9 @@ function Rack(props: { z: number; docked?: boolean }) {
         <div class="rackbody" onWheel={wheel}>
           <div class="rackleft" style={{ width: RACK_LEFT + 'px' }}>
             <div style={{ transform: `translateY(${-scroll().y}px)` }}>
-              <For each={chans()}>{c => <ChanRow c={c} onMenu={openChannelMenu} onMove={startChannelMove} />}</For>
+              {/* keyed by id: every engine state brings new channel objects, and a row rebuilt under a
+                  knob drag drops the knob's pointer lock mid-drag (the knob jumped) */}
+              <For each={chans()} keyed={c => c.id}>{c => <ChanRow c={c()} onMenu={openChannelMenu} onMove={startChannelMove} />}</For>
               <div class="crow addrow" style={{ height: RACK_ROW + 'px' }}>
                 <button class="smallbtn addch" title={t('b.pe.addChTitle')}
                   onClick={e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); addChannelMenu(r.left, r.bottom + 4); }}>
@@ -544,7 +546,7 @@ function Rack(props: { z: number; docked?: boolean }) {
               (typing keyboard, MIDI, the piano roll) without opening its window */}
           <div class="racksel" style={{ width: RACK_SEL_W + 'px' }}>
             <div style={{ transform: `translateY(${-scroll().y}px)` }}>
-              <For each={chans()}>{c => <SelLight c={c} />}</For>
+              <For each={chans()} keyed={c => c.id}>{c => <SelLight c={c()} />}</For>
             </div>
           </div>
           <Show when={moveSlot() != null}>
