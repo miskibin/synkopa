@@ -95,20 +95,31 @@ it('a project opened during refreshRecent never receives the sketch', async () =
   expect(importAudio).not.toHaveBeenCalled(); // the opened project does not even get the samples
 });
 
-it('a project opened during the import never receives the sketch', async () => {
-  const { b, apply, A } = await raceSetup();
+it('the open queues behind the import: the opened project receives neither samples nor sketch', async () => {
+  const { b, A } = await raceSetup();
   let releaseImport!: (v: { sourceIds: number[]; clipIds: number[]; errors: never[] }) => void;
   const gatedImport = new Promise<{ sourceIds: number[]; clipIds: number[]; errors: never[] }>(res => { releaseImport = res; });
   const importAudio = vi.spyOn(b, 'importAudio').mockReturnValue(gatedImport);
-  vi.spyOn(b, 'projectOpen').mockResolvedValue({
-    state: { ...(await b.getState()), revision: 9 }, cancelled: false, warnings: [],
+  const openDto = await b.getState();
+  const openBackend = vi.spyOn(b, 'projectOpen').mockResolvedValue({
+    state: {
+      ...openDto, revision: 9, canUndo: false, canRedo: false,
+      project: { ...openDto.project, sources: [{ id: 4242, name: 'Replacement', color: '#112233', path: 'other/take.flac', dur: 1, sr: 44100, ch: 1, peakDb: -1 }] },
+    },
+    cancelled: false, warnings: [],
   });
   const creating = A.starterCreate('trap', 0);
   await wait(() => expect(importAudio).toHaveBeenCalled()); // parked on the gated import
-  const opening = A.projectOpen('other.synk'); // races the import
-  await wait(() => { expect(U.openingProject).toBe(false); expect(S.revision).toBe(9); }); // the open won
-  await expect(opening).resolves.toBeUndefined();
-  releaseImport({ sourceIds: [3010], clipIds: [], errors: [] }); // the import lands into the race
-  await expect(creating).resolves.toBe(false); // the sketch is dropped anyway
-  expect(apply).not.toHaveBeenCalled();
+  void A.projectOpen('other.synk');
+  await new Promise(r => setTimeout(r, 25)); // the open's whole confirm path can run while the import parks
+  expect(openBackend).not.toHaveBeenCalled(); // the open waits behind the import (mutating queue):
+  // the engine's import commits onto whatever project is live when the decode finishes,
+  // so it must have resolved before the open can reach it
+  releaseImport({ sourceIds: [3010], clipIds: [], errors: [] });
+  await wait(() => expect(S.revision).toBe(9)); // the open landed
+  await creating; // dropped by the identity check/guard, or landed on its own (now replaced) project
+  expect(S.project.sources.map(s => s.name)).toEqual(['Replacement']); // no starter samples on the opened project
+  expect(S.canUndo).toBe(false); // and no sketch undo step there either
+  expect(S.canRedo).toBe(false);
+  expect(S.project.patterns).toEqual(openDto.project.patterns); // and no sketch patterns
 });

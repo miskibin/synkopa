@@ -300,7 +300,9 @@ export async function starterCreate(id: StarterId, seed: number): Promise<boolea
     let src: StarterSources = {};
     if (projectInstanceId() !== mine) return false; // an open during refreshRecent
     if (files.length) {
-      const r = await be().importAudio({ paths: files.map(libPath), step: false });
+      // through the mutating queue: the engine's import commits onto whatever project is
+      // live when the decode finishes, so an open must wait for the samples, not race them
+      const r = await enqueue(() => be().importAudio({ paths: files.map(libPath), step: false }));
       if (r.errors.length) { say(t('d.starter.importFail', { err: r.errors[0]?.error ?? '?' })); return false; }
       await resync(); // the source ids the ops below name must be in the store too
       const byPath = new Map(r.sourceIds.map((sid, k) => [files[k], sid]));
