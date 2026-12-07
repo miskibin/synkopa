@@ -1,7 +1,7 @@
 //! The browser mock must apply ops like the engine: `ui/src/lib/applyOps.ts` is a hand port
 //! of `ops::apply`, and this test is their contract. It runs canonical command sequences
 //! through the real engine and writes `ui/src/lib/__fixtures__/ops.json`; the UI replays the
-//! same rows through its port (`opsParity.test.ts`) and through `MockBackend`
+//! same rows through the port called by `MockBackend.applyOps`
 //! (`mockParity.test.ts`). Every run regenerates the expected text and compares, so an
 //! engine change the port has not caught up with fails CI — the same ritual as
 //! `tune_edit.rs`'s fixture. `WAVE_WRITE_FIXTURES=1 cargo test -p wave-engine

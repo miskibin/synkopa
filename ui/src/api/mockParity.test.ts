@@ -1,7 +1,4 @@
-// deep-3: the mock's command layer against the engine's contract. The ops.json rows that
-// `opsParity.test.ts` replays through the strict port are replayed here through the whole
-// MockBackend command path: accept/reject, the exact error strings, revision and undo
-// semantics (the engine skips undo/revision/state events for an unchanged batch).
+// Replay the engine's fixtures through MockBackend.applyOps, including revision and undo.
 // The mock builds its initial project from `window.__waveFixture` (the perf harness hook);
 // node has no window, so it is stubbed per test.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -46,6 +43,13 @@ function withRawDefaults(): MockBackend {
 }
 
 describe('MockBackend parity with the engine (ops.json)', () => {
+  it('keeps the fixture broad across operation kinds, accepts and rejections', () => {
+    const kinds = new Set(rows.flatMap(r => r.ops.map(o => o.op)));
+    expect(kinds.size).toBe(31);
+    expect(rows.filter(r => r.error).length).toBeGreaterThanOrEqual(50);
+    expect(rows.filter(r => !r.error).length).toBeGreaterThanOrEqual(30);
+  });
+
   it('refuses short, processed and stale variation requests without adding a take', async () => {
     const be = withBase('main'), c = bases.main.clips.find(x => x.kind === 'audio')!;
     await expect(be.generateVariation(c.id, c.start, c.start + 0.001, '')).rejects.toThrow('0.1 and 60');
@@ -84,18 +88,11 @@ describe('MockBackend parity with the engine (ops.json)', () => {
       const st = await be.getState();
       expect(st.revision).toBe(revision);
       close(st.project, row.result);
-      expect(st.canUndo).toBe(!projectEq(bases[row.base] as unknown as Json, row.result as unknown as Json));
+      const changed = !projectEq(bases[row.base] as unknown as Json, row.result as unknown as Json);
+      expect(st.revision).toBe(changed ? 2 : 1);
+      expect(st.canUndo).toBe(changed);
     });
   }
-
-  it('an empty batch is not an edit, like the engine', async () => {
-    const be = withBase('main');
-    const r = await be.applyOps([]);
-    const st = await be.getState();
-    expect(r.revision).toBe(1);
-    expect(st.revision).toBe(1);
-    expect(st.canUndo).toBe(false);
-  });
 
   it('a fixture carrying explicit defaults is normalized at the door, so identical re-puts stay no-ops', async () => {
     const be = withRawDefaults();

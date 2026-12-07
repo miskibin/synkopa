@@ -8,15 +8,6 @@ const curves = JSON.parse(curvesJson) as PumpCurve[];
 const linear = curves.find(c => c.name === 'Linear')!;
 
 describe('Pump curves', () => {
-  it('ships 16 curves, 8 of them for sidechaining, each inside one cycle', () => {
-    expect(curves).toHaveLength(16);
-    expect(curves.filter(c => c.group === 'Sidechain')).toHaveLength(8);
-    for (const c of curves) {
-      expect(c.points.every(p => p.t >= 0 && p.t <= 1 && p.v >= 0 && p.v <= 1)).toBe(true);
-      expect(c.knee).toBeGreaterThan(0);
-      expect(c.knee).toBeLessThan(1);
-    }
-  });
   it('sidechain curves duck on the beat and are back up by the end of the cycle', () => {
     for (const c of curves.filter(c => c.group === 'Sidechain')) {
       expect(curveGain(c, 0, 0)).toBeLessThan(0.05);

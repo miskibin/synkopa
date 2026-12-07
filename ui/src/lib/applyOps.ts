@@ -1,8 +1,8 @@
 import { tempoClipChanges } from './tempoFollow';
 // A TS port of crates/engine/src/ops.rs `apply` — used by the in-browser mock backend.
 // Parity with the engine is enforced by fixtures, not by discipline: ops.json
-// (`crates/engine/tests/ui_ops_fixture.rs`) pins both the resulting projects and the exact
-// error strings, and opsParity.test.ts / mockParity.test.ts fail when this port drifts.
+// (`crates/engine/tests/ui_ops_fixture/main.rs`) pins both the resulting projects and the exact
+// error strings, and mockParity.test.ts fails when this port drifts.
 import { CC_CURVES, CLIP_PITCH, MAX_BANDS, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, WARP_MAX, WARP_SPACING, type Clip, type ClipTune, type AutoTarget, type Fx, type Id, type MidiMap, type Op, type Project } from '../api/types';
 import { applyCompOp } from './comp';
 import { forgetInsert, keyError, routingError } from './routing';

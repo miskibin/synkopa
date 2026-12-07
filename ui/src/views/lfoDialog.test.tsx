@@ -73,7 +73,7 @@ describe('the LFO tool', () => {
     expect(waves.some(q => Math.abs(q.v - 0.15) < 1e-6)).toBe(true);
     const clip = store.S.project.clips.find(c => c.kind === 'auto' && c.ref === a!.id);
     expect(clip).toBeDefined();
-    // engine-side agreement for these ops rides the ops.json fixture rows (opsParity);
+    // engine-side agreement for these ops rides the ops.json fixture rows (mockParity);
     // here the journey is the point: the clip exists and drives, and the dialog closed
     expect(ui.U.lfo).toBeNull();
   });

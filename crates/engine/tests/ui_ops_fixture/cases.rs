@@ -905,25 +905,35 @@ pub fn cases() -> Vec<Case> {
             select: Some(TransformSelect::Range { from: 0.0, to: 32.0, ch: Some(31) }),
         }],
     ));
+    let put_chord = || {
+        let notes = [60, 64, 67].into_iter().map(|pitch| Note::new(31, 4.0, 4.0, Some(pitch))).collect();
+        Op::PutPattern { pattern: pat(20, "Verse", 8.0, 4.0, notes) }
+    };
     c.push((
         "main",
         "strum spreads the selected same-start notes",
-        vec![Op::TransformNotes {
-            pattern: 20,
-            verb: TransformVerb::Strum { width: 1.0, ramp: 0.5, keep_ends: false },
-            seed: None,
-            select: Some(TransformSelect::Range { from: 0.0, to: 32.0, ch: Some(31) }),
-        }],
+        vec![
+            put_chord(),
+            Op::TransformNotes {
+                pattern: 20,
+                verb: TransformVerb::Strum { width: 1.0, ramp: 0.5, keep_ends: false },
+                seed: None,
+                select: Some(TransformSelect::Range { from: 0.0, to: 32.0, ch: Some(31) }),
+            },
+        ],
     ));
     c.push((
         "main",
         "strum keeps the ends: delayed notes get shorter",
-        vec![Op::TransformNotes {
-            pattern: 20,
-            verb: TransformVerb::Strum { width: 0.75, ramp: 0.0, keep_ends: true },
-            seed: None,
-            select: Some(TransformSelect::Range { from: 0.0, to: 32.0, ch: Some(31) }),
-        }],
+        vec![
+            put_chord(),
+            Op::TransformNotes {
+                pattern: 20,
+                verb: TransformVerb::Strum { width: 0.75, ramp: 0.0, keep_ends: true },
+                seed: None,
+                select: Some(TransformSelect::Range { from: 0.0, to: 32.0, ch: Some(31) }),
+            },
+        ],
     ));
     c.push((
         "main",
