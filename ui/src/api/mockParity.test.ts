@@ -50,22 +50,68 @@ describe('MockBackend parity with the engine (ops.json)', () => {
     expect(rows.filter(r => !r.error).length).toBeGreaterThanOrEqual(30);
   });
 
-  it('refuses short, processed and stale variation requests without adding a take', async () => {
-    const be = withBase('main'), c = bases.main.clips.find(x => x.kind === 'audio')!;
-    await expect(be.generateVariation(c.id, c.start, c.start + 0.001, '')).rejects.toThrow('0.1 and 60');
-    await be.applyOps([{op:'putClips',clips:[{...c, rev:true}]}]);
-    await expect(be.generateVariation(c.id, c.start, c.start + 1, '')).rejects.toThrow('processed clip');
+  it('variations replace the range like the engine (engine tests/variation.rs) and touch no comp', async () => {
+    const be = withBase('main'), c = bases.main.clips.find(x => x.kind === 'audio' && x.len >= 4)!;
+    await expect(be.sketchVarySource('s', c.id, c.start, c.start + 0.001)).rejects.toThrow('0.1 and 60');
+    await expect(be.sketchVarySource('s', c.id, c.start - 1, c.start + 1)).rejects.toThrow('inside the clip');
+    const auto = bases.main.clips.find(x => x.kind === 'auto');
+    if (auto) await expect(be.sketchVarySource('s', auto.id, auto.start, auto.start + 1)).rejects.toThrow('pattern clip');
+    await expect(be.sketchVary('s', '', {model:'', device:''})).rejects.toThrow('Choose a clip range');
+    const from = c.start + 1, to = c.start + 2;
+    await be.sketchVarySource('s', c.id, from, to);
+    await expect(be.sketchVary('s', '', {model:'', device:'GPU'})).rejects.toThrow('unavailable');
+    expect((await be.sketchVary('s', '', {model:'', device:''})).index).toBe(1);
+    await expect(be.sketchVaryReplace('s', 0)).rejects.toThrow('Choose a variation');
+    const { clipId } = await be.sketchVaryReplace('s', 1);
+    const st = (await be.getState()).project;
+    const lane = st.clips.filter(x => x.track === c.track && x.start >= c.start - 1e-9 && x.start < c.start + c.len).sort((x, y) => x.start - y.start);
+    expect(lane.map(x => [x.start, x.len, x.kind])).toEqual([[c.start, 1, 'audio'], [from, 1, 'audio'], [to, c.len - 2, 'audio']]);
+    expect(lane[0].id).toBe(c.id);
+    expect(lane[1].id).toBe(clipId);
+    expect(lane[2].offset).toBeCloseTo(c.offset + 2);
+    expect(st.comps).toEqual(bases.main.comps);
     await be.undo();
-    const comp = bases.main.clips.find(x => x.kind === 'comp')!;
-    await expect(be.generateVariation(comp.id, comp.start, comp.start + 1, '', {model:'', device:'GPU'})).rejects.toThrow('unavailable');
-    const pending = be.generateVariation(comp.id, comp.start, comp.start + 1, '');
-    const takeSource = bases.main.comps!.find(cp => cp.id === comp.ref)!.takes[0].ref;
-    await be.relinkSources([{sourceId:takeSource, path:'/relinked.wav'}]);
-    await expect(pending).rejects.toThrow('changed during generation');
-    const render = be.generateVariation(comp.id, comp.start, comp.start + 1, '');
-    await be.applyOps([{op:'setBpm',bpm:140}]);
-    await expect(render).rejects.toThrow('changed during generation');
-    expect((await be.getState()).project.comps).toEqual(bases.main.comps);
+    expect((await be.getState()).project.clips).toEqual(bases.main.clips);
+    // a clip changed since the takes were made refuses the replace and drops them
+    await be.sketchVarySource('s', c.id, from, to);
+    await be.sketchVary('s', '', {model:'', device:''});
+    await be.applyOps([{op:'putClips',clips:[{...c, start: c.start + 0.5}]}]);
+    await expect(be.sketchVaryReplace('s', 1)).rejects.toThrow('changed since');
+    await expect(be.sketchVaryReplace('s', 1)).rejects.toThrow('Choose a clip range');
+    // so does a tempo change (the engine compares the tempo map)
+    const now = (await be.getState()).project.clips.find(x => x.id === c.id)!;
+    await be.sketchVarySource('s', c.id, now.start + 1, now.start + 2);
+    await be.sketchVary('s', '', {model:'', device:''});
+    await be.applyOps([{op:'setBpm', bpm: bases.main.bpm + 10}]);
+    await expect(be.sketchVaryReplace('s', 1)).rejects.toThrow('changed since');
+  });
+  it('a variation refuses an edited pattern and copies clip automation to the part after the range', async () => {
+    const be = withBase('main'), pc = bases.main.clips.find(x => x.kind === 'pat' && x.len >= 2)!;
+    await be.sketchVarySource('p', pc.id, pc.start, pc.start + 1);
+    await be.sketchVary('p', '', {model:'', device:''});
+    const pat = structuredClone(bases.main.patterns.find(x => x.id === pc.ref)!);
+    pat.notes[0] = { ...pat.notes[0], step: pat.notes[0].step + 1 };
+    await be.applyOps([{op:'putPattern', pattern: pat}]);
+    await expect(be.sketchVaryReplace('p', 1)).rejects.toThrow('changed since');
+    const c = bases.main.clips.find(x => x.kind === 'audio' && x.len >= 4)!;
+    await be.applyOps([{op:'putAutomation', automation:{id: 99001, name:'g', color:'#fff', target:{kind:'clipGain', id: c.id}, points:[{t:0, v:0.3}]}},
+      {op:'putClips', clips:[{...c, id: 99002, kind:'auto', ref: 99001, track: c.track === 0 ? 1 : 0, insert: undefined}]}]);
+    await be.sketchVarySource('s', c.id, c.start + 1, c.start + 2);
+    await be.sketchVary('s', '', {model:'', device:''});
+    await be.sketchVaryReplace('s', 1);
+    const st = (await be.getState()).project;
+    const right = st.clips.find(x => x.track === c.track && Math.abs(x.start - (c.start + 2)) < 1e-9)!;
+    const copy = st.automations!.find(a => a.target.kind === 'clipGain' && a.target.id === right.id)!;
+    expect(copy).toBeTruthy();
+    expect(st.clips.filter(x => x.kind === 'auto' && x.ref === copy.id)).toHaveLength(1);
+  });
+  it('a pattern range is replaced by audio, the pattern keeps playing around it', async () => {
+    const be = withBase('main'), c = bases.main.clips.find(x => x.kind === 'pat' && x.len >= 2)!;
+    await be.sketchVarySource('p', c.id, c.start + c.len / 2, c.start + c.len);
+    await be.sketchVary('p', 'busier', {model:'', device:''});
+    await be.sketchVaryReplace('p', 1);
+    const lane = (await be.getState()).project.clips.filter(x => x.track === c.track && x.start >= c.start - 1e-9 && x.start < c.start + c.len).sort((x, y) => x.start - y.start);
+    expect(lane.map(x => x.kind)).toEqual(['pat', 'audio']);
   });
   for (const row of rows) {
     it(`applyOps: ${row.name}`, async () => {

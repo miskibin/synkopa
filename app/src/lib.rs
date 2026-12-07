@@ -780,20 +780,29 @@ fn cancel_variation_download() {
     sketchpad::cancel_variation_download();
 }
 #[tauri::command]
-async fn generate_variation(
-    app: St<'_>,
-    clip_id: u64,
-    from: f64,
-    to: f64,
-    direction: String,
-    options: Option<wave_loop_sketchpad::RepaintOptions>,
-) -> R<u64> {
+async fn sketch_vary_source(app: St<'_>, id: String, clip_id: u64, from: f64, to: f64) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || sketchpad::vary_source(&*a, &id, clip_id, from, to)).await.map_err(es)?
+}
+#[tauri::command]
+async fn sketch_vary(app: St<'_>, id: String, direction: String, options: Option<wave_loop_sketchpad::RepaintOptions>) -> R<Value> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        actions::generate_variation(&*a, clip_id, from, to, &direction, &options.unwrap_or_default(), None)
+        use actions::Host;
+        sketchpad::vary(&id, &direction, &options.unwrap_or_default(), a.variation_gpu().as_deref())
     })
     .await
     .map_err(es)?
+}
+#[tauri::command]
+async fn sketch_vary_audition(app: St<'_>, id: String, index: Option<usize>) -> R<()> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || sketchpad::vary_audition(&*a, &id, index)).await.map_err(es)?
+}
+#[tauri::command]
+async fn sketch_vary_replace(app: St<'_>, id: String, index: usize) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || sketchpad::vary_replace(&*a, &id, index)).await.map_err(es)?
 }
 #[tauri::command]
 async fn sketch_generate(id: String, request: wave_loop_sketchpad::Request) -> R<Value> {
@@ -2118,7 +2127,10 @@ pub fn run(project_arg: Option<&str>) {
             sketch_close,
             sketch_cancel,
             sketch_generate,
-            generate_variation,
+            sketch_vary_source,
+            sketch_vary,
+            sketch_vary_audition,
+            sketch_vary_replace,
             variation_choices,
             download_variation_model,
             cancel_variation_download,

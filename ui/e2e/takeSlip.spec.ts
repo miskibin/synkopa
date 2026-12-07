@@ -114,7 +114,7 @@ test('a comp clip can pick a mixer insert and return to track routing', async ({
   expect(after.comps).toEqual(project.comps);
 });
 
-test('generate a variation in the background, reveal it in the take lanes and undo', async ({ app }) => {
+test('AI variations list in the Generate window and Replace swaps the range without touching the comp', async ({ app }) => {
   await loopTakes(app);
   await app.evaluate(async () => {
     const { setU } = await import('/src/state/ui.ts' as string);
@@ -124,6 +124,7 @@ test('generate a variation in the background, reveal it in the take lanes and un
   });
   const { project } = await engine(app);
   const original = project.comps![0];
+  const compClip = project.clips.find(c => c.kind === 'comp')!;
   const grid = (await app.locator('.gridArea').boundingBox())!;
   const { x } = await lane(app, 0, 10);
   await app.mouse.click(x, grid.y + 8, { button: 'right' });
@@ -133,33 +134,45 @@ test('generate a variation in the background, reveal it in the take lanes and un
   await expect(dialog.getByRole('tab', { name: 'Variation' })).toHaveAttribute('aria-selected', 'true');
   await dialog.getByRole('combobox', { name: 'Model' }).selectOption({ index: 1 });
   await dialog.getByRole('combobox', {name: 'Device'}).selectOption('CPU');
-  await expect(dialog.getByRole('button', {name: 'Generate take'})).toBeDisabled();
+  await expect(dialog.getByRole('button', {name: 'Generate 3 takes'})).toBeDisabled();
   await dialog.getByRole('button', {name: /Download.*GB/}).click();
   await expect(dialog.getByRole('progressbar')).toBeVisible();
-  await expect(dialog.getByRole('button', {name: 'Generate take'})).toBeEnabled();
-  await dialog.getByRole('button', {name: 'Close'}).click();
-  await app.mouse.click(x, grid.y + 8, {button: 'right'});
-  await app.getByRole('menuitem', {name: 'Generate variation…'}).click();
-  await expect(dialog.getByRole('combobox', { name: 'Model' })).toHaveValue(/base/);
-  await expect(dialog.getByRole('combobox', { name: 'Device' })).toHaveValue('CPU');
-  await dialog.getByRole('button', { name: 'Generate take' }).click();
+  await expect(dialog.getByRole('button', {name: 'Generate 3 takes'})).toBeEnabled();
+  await dialog.getByRole('textbox').fill('brighter, more breath');
+  await dialog.getByRole('button', { name: 'Generate 3 takes' }).click();
+  await expect(dialog.locator('.gen-take:not(.pending)')).toHaveCount(4);
+  await expect(dialog.locator('.gen-take-name')).toHaveText(['Original', 'Variation 1', 'Variation 2', 'Variation 3']);
+  await dialog.locator('.gen-take').nth(2).click();
+  await dialog.screenshot({ path: 'e2e/.results/variation-takes.png' });
+  await dialog.getByRole('button', { name: 'Replace' }).click();
   await expect(dialog).toBeHidden();
-  await app.getByRole('button', { name: 'Show take' }).click();
-  await expect(app.getByText('Variation 3', { exact: true }).first()).toBeVisible();
-  const comp = (await engine(app)).project.comps![0];
-  expect(comp.regions).toEqual(original.regions);
-  expect(comp.takes.slice(0,-1)).toEqual(original.takes);
-  await app.screenshot({ path: 'e2e/.results/generated-take.png' });
-  const generated = comp.takes.at(-1)!;
-  expect(generated.len).toBe(2);
-  await app.getByText('Variation 3', { exact: true }).first().click();
-  const regionAt = (regions: typeof comp.regions, beat: number) => regions.find(r => r.from <= beat && beat < r.to)?.take;
-  await pollEngine(app, s => regionAt(s.project.comps![0].regions, generated.start + 1)).toBe(generated.id);
-  const applied = (await engine(app)).project.comps![0].regions;
-  for (const beat of [generated.start - 0.5, generated.start + 2.5])
-    expect(regionAt(applied, beat)).toBe(regionAt(original.regions, beat));
+  const after = (await engine(app)).project;
+  expect(after.comps).toEqual(project.comps);
+  const lane0 = after.clips.filter(c => c.track === compClip.track && c.start >= compClip.start && c.start < compClip.start + compClip.len).sort((a, b) => a.start - b.start);
+  expect(lane0.map(c => [c.kind, c.start, c.len])).toEqual([
+    ['comp', compClip.start, 1], ['audio', compClip.start + 1, 2], ['comp', compClip.start + 3, compClip.len - 3],
+  ]);
   await app.keyboard.press(`${MOD}+z`);
-  await pollEngine(app, s => s.project.comps![0]).toEqual(comp);
-  await app.keyboard.press(`${MOD}+z`);
-  await pollEngine(app, s => s.project.comps![0]).toEqual(original);
+  await pollEngine(app, s => s.project.clips).toEqual(project.clips);
+  expect((await engine(app)).project.comps![0]).toEqual(original);
+});
+
+test('a pattern clip gets AI variations and Replace puts audio in its bar', async ({ app }) => {
+  const { project } = await engine(app);
+  const pat = project.clips.find(c => c.kind === 'pat' && c.len >= 8)!;
+  await app.evaluate(async id => {
+    const { openVariation } = await import('/src/state/variation.ts' as string);
+    const mock = (window as unknown as { __waveMock: import('../src/api/mock').MockBackend }).__waveMock;
+    const c = (await mock.getState()).project.clips.find(c => c.id === id)!;
+    openVariation(c, c.start + 4.5);
+  }, pat.id);
+  const dialog = app.getByRole('dialog', { name: 'Generate audio' });
+  await dialog.getByRole('button', { name: 'Generate 3 takes' }).click();
+  await expect(dialog.locator('.gen-take:not(.pending)')).toHaveCount(4);
+  await dialog.getByRole('button', { name: 'Replace' }).click();
+  await expect(dialog).toBeHidden();
+  const lane0 = (await engine(app)).project.clips.filter(c => c.track === pat.track && c.start >= pat.start && c.start < pat.start + pat.len).sort((a, b) => a.start - b.start);
+  expect(lane0.map(c => [c.kind, c.start, c.len])).toEqual([
+    ['pat', pat.start, 4], ['audio', pat.start + 4, 4], ...(pat.len > 8 ? [['pat', pat.start + 8, pat.len - 8]] : []),
+  ]);
 });
