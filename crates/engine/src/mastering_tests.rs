@@ -291,3 +291,27 @@ fn the_glue_leaves_the_song_s_dynamics() {
     assert!(gap_in - gap_out < 1.0, "intro-to-chorus distance {gap_in:.1} dB in, {gap_out:.1} out");
     let _ = or;
 }
+
+#[test]
+fn wide_percussion_still_reads_as_noise() {
+    // hits opposite in the two channels (they cancel in a mid sum) over a centred tone
+    let n = (4.0 * SR) as usize;
+    let mut s = 99u32;
+    let (mut l, mut r) = (vec![0f32; n], vec![0f32; n]);
+    for i in 0..n {
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        let t = i as f32 / SR;
+        let hit = (s as f32 / u32::MAX as f32 * 2.0 - 1.0) * 0.3 * (-(t % 0.5) * 40.0).exp();
+        let tone = (std::f32::consts::TAU * 440.0 * t).sin() * 0.2;
+        l[i] = tone + hit;
+        r[i] = tone - hit;
+    }
+    let mut onsets = vec![0f32; 400];
+    for k in 1..8 {
+        onsets[k * 50] = 9.0;
+    }
+    let v = hit_noisiness(&l, &r, SR, &onsets);
+    assert!(v > 0.12, "noisiness {v}");
+}

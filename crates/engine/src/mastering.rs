@@ -506,6 +506,7 @@ pub fn hit_noisiness(l: &[f32], r: &[f32], sr: f32, onsets: &[f32]) -> f64 {
     let mut planner = realfft::RealFftPlanner::<f32>::new();
     let fft = planner.plan_fft_forward(N);
     let (mut buf, mut spec) = (fft.make_input_vec(), fft.make_output_vec());
+    let win: Vec<f32> = (0..N).map(|k| 0.5 - 0.5 * (std::f32::consts::TAU * k as f32 / N as f32).cos()).collect();
     let (b0, b1) = ((3000.0 * N as f32 / sr) as usize, ((12_000.0 * N as f32 / sr) as usize).min(N / 2));
     let mut flat: Vec<f64> = vec![];
     for &i in peaks.iter().step_by(step) {
@@ -513,14 +514,25 @@ pub fn hit_noisiness(l: &[f32], r: &[f32], sr: f32, onsets: &[f32]) -> f64 {
         if a + N > n || b1 <= b0 + 4 {
             continue;
         }
-        for k in 0..N {
-            let w = 0.5 - 0.5 * (std::f32::consts::TAU * k as f32 / N as f32).cos();
-            buf[k] = 0.5 * (l[a + k] + r[a + k]) * w;
+        // each channel's power, summed: wide percussion (opposite in the two channels) must not
+        // cancel out of the check the way it would in a mid sum
+        let mut p = vec![1e-24f64; b1 - b0];
+        let mut ok = true;
+        for x in [l, r] {
+            for k in 0..N {
+                buf[k] = x[a + k] * win[k];
+            }
+            if fft.process(&mut buf, &mut spec).is_err() {
+                ok = false;
+                break;
+            }
+            for (acc, c) in p.iter_mut().zip(&spec[b0..b1]) {
+                *acc += f64::from(c.norm_sqr());
+            }
         }
-        if fft.process(&mut buf, &mut spec).is_err() {
+        if !ok {
             continue;
         }
-        let p: Vec<f64> = spec[b0..b1].iter().map(|c| f64::from(c.norm_sqr()) + 1e-24).collect();
         let mean = p.iter().sum::<f64>() / p.len() as f64;
         let geo = (p.iter().map(|v| v.ln()).sum::<f64>() / p.len() as f64).exp();
         flat.push(geo / mean);
