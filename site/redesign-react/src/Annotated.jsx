@@ -65,6 +65,20 @@ function scrollToStep(track, stage, count, i) {
   scrollTo({top: y, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'})
 }
 
+// Phones get no pinning: a wide screenshot pinned on a tall screen leaves half of it
+// empty, so there the walkthrough is a plain figure stepped by tapping the numbers.
+const PIN_QUERY = '(min-width: 701px)'
+function usePinnable() {
+  const [ok, setOk] = useState(() => typeof matchMedia === 'undefined' || matchMedia(PIN_QUERY).matches)
+  useEffect(() => {
+    const mq = matchMedia(PIN_QUERY)
+    const on = () => setOk(mq.matches)
+    on(); mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return ok
+}
+
 const box = s => ({left: s.x + '%', top: s.y + '%', width: s.w + '%', height: s.h + '%'})
 // Pins sit inside the top-left corner of a region; thin toolbar regions get theirs
 // just below, so the pin does not cover the control it explains.
@@ -99,7 +113,10 @@ export function Annotated({src, gif, alt, spots, variant = 'tour', priority = fa
   const tour = variant === 'tour'
   const [moving, setMoving] = useState(false)
   const [hover, setHover] = useState(null)
-  const scroll = usePinnedStep(track, stage, spots.length, tour && !moving)
+  const pinned = usePinnable()
+  const [picked, setPicked] = useState(0)
+  const pinnedStep = usePinnedStep(track, stage, spots.length, tour && pinned && !moving)
+  const scroll = pinned ? pinnedStep : {step: picked, frac: 0}
 
   // Scrolling always wins over a hover, or a mouse resting on the legend would freeze the tour.
   useEffect(() => setHover(null), [scroll.step])
@@ -111,7 +128,11 @@ export function Annotated({src, gif, alt, spots, variant = 'tour', priority = fa
     onFocus: () => setHover(i),
     onBlur: () => setHover(null),
   })
-  const go = i => { setHover(null); setMoving(false); scrollToStep(track, stage, spots.length, i) }
+  const go = i => {
+    setHover(null); setMoving(false)
+    if (pinned) scrollToStep(track, stage, spots.length, i)
+    else setPicked(i)
+  }
 
   const figure = (
     <figure ref={root} className={'annotated annotated-' + variant + (view.once ? ' is-seen' : '') + (moving ? ' is-moving' : '')}
@@ -160,7 +181,7 @@ export function Annotated({src, gif, alt, spots, variant = 'tour', priority = fa
                 {moving ? <Tags size={14} /> : <Film size={14} />}{moving ? 'Show labels' : 'Watch it in motion'}
               </button>
             )}
-            <button type="button" className="skip-tour" onClick={() => go(spots.length)}><ChevronsDown size={14} />Skip</button>
+            {pinned && <button type="button" className="skip-tour" onClick={() => go(spots.length)}><ChevronsDown size={14} />Skip</button>}
           </div>
         </div>
       )}
@@ -169,7 +190,7 @@ export function Annotated({src, gif, alt, spots, variant = 'tour', priority = fa
 
   if (!tour) return figure
   return (
-    <div ref={track} className="scrolly" style={{'--n': spots.length}}>
+    <div ref={track} className={'scrolly' + (pinned ? '' : ' unpinned')} style={{'--n': spots.length}}>
       <div ref={stage} className="stage">{figure}</div>
     </div>
   )
