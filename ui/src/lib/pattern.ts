@@ -3,7 +3,7 @@
 //
 // Units: pattern `len` in beats; note `step`/`len` in 16ths ("steps"); `p` MIDI key
 // (absent = the channel's root); `v` velocity 0..1 (absent = 1).
-import { t, type TranslationKey } from './i18n';
+import { pluralForm, t, type TranslationKey } from './i18n';
 import { freeRound } from './snap';
 import { migrateSatParams } from './saturator';
 import { mod } from './format';
@@ -767,7 +767,13 @@ export const COMMON_SCALES = new Set([1, 2, 5, 3, 4, 6]);
 /** Mask for an engine scale id (0 = chromatic, 1 = major, 2 = natural minor, 3/4 = pentatonics, 5–11 as `SCALES`). */
 export const scaleMask = (id: number): number => SCALES.find(s => s[1] === id)?.[2] ?? 0xfff;
 /** "3 bars" in the current language. */
-export const barsText = (n: number): string => t(n === 1 ? 'b.pat.bar1' : n < 5 ? 'b.pat.bar2' : 'b.pat.bar5', { n });
+export const barsText = (n: number): string => {
+  const form = pluralForm(n);
+  return t(form === 'one' ? 'b.pat.bar1' : form === 'few' ? 'b.pat.bar2' : 'b.pat.bar5', { n });
+};
 /** "3 notes" in the current language. */
-export const notesText = (n: number): string => t(n === 1 ? 'b.pat.note1' : 'b.pat.noteN', { n });
+export const notesText = (n: number): string => {
+  const form = pluralForm(n);
+  return t(form === 'one' ? 'b.pat.note1' : form === 'few' ? 'b.pat.noteFew' : 'b.pat.noteN', { n });
+};
 export const inScale = (key: number, root: number, mask: number) => (mask & (1 << ((((key - root) % 12) + 12) % 12))) !== 0;

@@ -1,7 +1,7 @@
 // User preferences kept on this computer (localStorage), applied live. The theme lives in
 // ui/theme.ts; audio and MIDI devices are saved by the engine.
 import { createSignal } from '../lib/reactive';
-import { setLang, type Lang } from '../lib/i18n';
+import { parseLang, setLang, type Lang } from '../lib/i18n';
 import { getBackend } from '../api/backend';
 import * as A from './actions';
 import { U } from './ui';
@@ -92,7 +92,7 @@ const KEY = 'wave.prefs';
 const DEFAULTS: Prefs = { variationModel: 'acestep-v15-turbo-Q4_K_M.gguf', variationDevice: '', lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, tempoLane: false };
 
 function load(): Prefs {
-  try { const v = JSON.parse(localStorage.getItem(KEY) ?? '{}'); return { ...DEFAULTS, ...v, lang: v.lang === 'pl' ? 'pl' : 'en', uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph', mixStrip: MIX_STRIPS.includes(v.mixStrip) ? v.mixStrip : 'normal' }; } catch { return { ...DEFAULTS }; }
+  try { const v = JSON.parse(localStorage.getItem(KEY) ?? '{}'); return { ...DEFAULTS, ...v, lang: parseLang(v.lang), uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph', mixStrip: MIX_STRIPS.includes(v.mixStrip) ? v.mixStrip : 'normal' }; } catch { return { ...DEFAULTS }; }
 }
 
 const [prefs, setPrefsSig] = createSignal<Prefs>(DEFAULTS);

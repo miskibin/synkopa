@@ -10,14 +10,15 @@
 }
 
 .setdlg .setpane .form .setchoice {
-  width: 128px;
+  width: auto;
+  min-width: min(128px, 100%);
   max-width: 100%;
   cursor: pointer;
 }
 
 @media (min-width: 641px) {
   .setdlg .setpane .form:has(> .lab):has(.setchoice) {
-    grid-template-columns: minmax(0, 1fr) 144px;
+    grid-template-columns: minmax(0, 1fr) minmax(144px, max-content);
   }
 }
 
@@ -68,6 +69,14 @@
 }
 [data-flag="en"]::before { content: '🇬🇧' / ''; }
 [data-flag="pl"]::before { content: '🇵🇱' / ''; }
+[data-flag="de"]::before, [data-flag="ru"]::before {
+  content: '';
+  width: 16px;
+  height: 11px;
+  border-radius: 1px;
+}
+[data-flag="de"]::before { background: linear-gradient(#181818 33.33%, #d00 33.33% 66.67%, #fc0 66.67%); }
+[data-flag="ru"]::before { background: linear-gradient(white 33.33%, #1644a2 33.33% 66.67%, #cf2534 66.67%); }
 .setdlg .setpane .form select.setlanguage { padding-left: 35px; }
 
 .menu.settings-menu { padding: 3px; }

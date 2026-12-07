@@ -16,7 +16,7 @@ import { prefs, resetPrefs, setPref, UI_SCALES } from '../state/prefs';
 import { RACK_SPACINGS, type RackSpacing } from '../state/pattern';
 import { setTheme, THEMES, themeMode, themeName, type ThemeDef } from '../ui/theme';
 import { mix } from '../lib/color';
-import { t } from '../lib/i18n';
+import { parseLang, t } from '../lib/i18n';
 import { UpdatesSettings } from './Updates';
 import { requestPluginScan } from '../state/pluginScan';
 import { PluginSettings } from './PluginSettings';
@@ -255,9 +255,11 @@ function GeneralSection() {
       <div class="form">
         <Row label={t('settings.language')}>
           <div class="language-field" data-flag={prefs().lang}><select class="sel setchoice setlanguage" aria-label={t('settings.language')} ref={language}
-            value={kept(language, prefs().lang)} onChange={e => setPref('lang', e.currentTarget.value === 'pl' ? 'pl' : 'en')}>
+            value={kept(language, prefs().lang)} onChange={e => setPref('lang', parseLang(e.currentTarget.value))}>
             <option value="en">{t('settings.english')}</option>
             <option value="pl">{t('settings.polish')}</option>
+            <option value="de">Deutsch</option>
+            <option value="ru">Русский</option>
           </select></div>
         </Row>
       </div>

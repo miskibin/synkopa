@@ -1,7 +1,7 @@
 // Update dialog, "What's new" dialog, the toolbar button and the Settings → Updates rows.
 import { createMemo, For, Match, Show, Switch } from 'solid-js';
 import { createSignal, onCleanup } from '../lib/reactive';
-import { lang, t } from '../lib/i18n';
+import { dateLocale, lang, t } from '../lib/i18n';
 import { parseNotes, type Block, type Inline } from '../lib/changelog';
 import type { Release } from '../lib/changelog';
 import { projectNew } from '../state/actions';
@@ -45,7 +45,7 @@ function Notes(p: { md: string | null; class?: string }) {
 export const fmtDate = (d: string | null) => {
   const m = d ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(d) : null;
   if (!m) return d ?? '';
-  try { return new Intl.DateTimeFormat(lang() === 'pl' ? 'pl-PL' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(Date.UTC(+m[1], +m[2] - 1, +m[3])); } catch { return d ?? ''; }
+  try { return new Intl.DateTimeFormat(dateLocale(), { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(Date.UTC(+m[1], +m[2] - 1, +m[3])); } catch { return d ?? ''; }
 };
 
 const pct = () => { const s = upd(); return s.total > 0 ? Math.min(100, Math.floor(s.done * 100 / s.total)) : null; };
@@ -202,7 +202,7 @@ function WhatsNew(p: { news: Release[]; from: string | null }) {
         </div>
         <footer class="newsfoot dlgfoot">
           <ReleaseLink version={active() || (p.news[0]?.version ?? null)} />
-          <Show when={lang() === 'pl'}><span class="newsen">{t('d.news.enonly')}</span></Show>
+          <Show when={lang() !== 'en'}><span class="newsen">{t('d.news.enonly')}</span></Show>
           <div style={{ flex: 1 }} />
           <button class="smallbtn primary" data-autofocus onClick={() => void closeWhatsNew()}>{t('d.news.ok')}</button>
         </footer>
