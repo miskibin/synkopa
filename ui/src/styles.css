@@ -2452,7 +2452,7 @@ button.chip { color: var(--fg); }
 /* the button row */
 .dlgfoot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 /* the Song Starter's genre rows: name over description, the row clickable end to end */
-.sk-gen { display: block; width: 100%; text-align: left; height: auto; min-height: 40px; padding: 6px 12px; }
+.sk-gen { display: block; width: 100%; text-align: left; height: auto; min-height: 40px; padding: 6px 12px; white-space: normal; }
 .sk-gen b { display: block; font: 600 13px var(--sans); }
 .sk-gen .sk-desc { display: block; margin-top: 2px; font: 400 11.5px var(--sans); opacity: 0.75; }
 .newsfoot.dlgfoot { margin-top: 0; }

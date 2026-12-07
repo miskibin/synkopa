@@ -42,3 +42,26 @@ it('lists every genre and creates the picked one through the starter action', as
   expect(chords).toBeTruthy(); // trap's pad preset
   expect(U.starterWin).toBe(false); // the dialog closed on success
 });
+
+it('a second Create while one is in flight is refused, not stacked', async () => {
+  const b = await getBackend();
+  const apply = vi.spyOn(b, 'applyOps').mockResolvedValue({ revision: 2 });
+  let release!: (v: { sourceIds: number[]; clipIds: number[]; errors: never[] }) => void;
+  const gated = new Promise<{ sourceIds: number[]; clipIds: number[]; errors: never[] }>(res => { release = res; });
+  vi.spyOn(b, 'importAudio').mockReturnValue(gated);
+  vi.spyOn(b, 'projectNew').mockResolvedValue({ ...(await b.getState()), revision: 1 });
+  setU('starterWin', true);
+  render(() => <SketchDialog />);
+  await wait(() => expect(document.querySelectorAll('[aria-pressed]')).toHaveLength(5));
+
+  fireEvent.click(buttons().find(el => el.textContent!.includes(t('d.starter.trap')))!); // trap imports one sample
+  settle();
+  fireEvent.click(buttons().find(el => el.textContent === t('d.starter.create'))!);
+  settle(); // the first create is parked on the import
+  fireEvent.click(buttons().find(el => el.textContent === t('d.starter.create'))!); // in flight: refused
+  settle();
+  expect(U.readout).toContain('Finish the current action'); // the refusal, before any success toast
+  release({ sourceIds: [3010], clipIds: [], errors: [] });
+  await wait(() => expect(apply).toHaveBeenCalledOnce()); // exactly one sketch landed
+  expect(U.starterWin).toBe(false); // the first create still completed
+});

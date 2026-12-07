@@ -278,12 +278,16 @@ export async function projectNew(demo = false): Promise<boolean> {
  *  same guard and draft handling as `projectNew`), then the recipe's recorded one-shots
  *  are imported as sources (`importAudio`, like every sample import — sources are not
  *  undoable state), and the sketch lands as the first undo step: undo takes the whole
- *  sketch back, redo brings it back. */
+ *  sketch back, redo brings it back. Single-flight across reset, import and commit: a
+ *  second Create (or a project replacement) during the awaits cannot stack a second
+ *  sketch onto the project the first one is building for. */
+let starterRunning = false;
 export async function starterCreate(id: StarterId, seed: number): Promise<boolean> {
   endWheelGestures();
-  if (U.openingProject || inGesture()) { say(t('d.act.guard.busy')); return false; }
-  if (!(await guardUnsaved(t('d.act.guard.new'), { archiveDraft: false }))) return false;
+  if (starterRunning || U.openingProject || inGesture()) { say(t('d.act.guard.busy')); return false; }
+  starterRunning = true; // set before the first await: a second Create must not slip in
   try {
+    if (!(await guardUnsaved(t('d.act.guard.new'), { archiveDraft: false }))) return false;
     acceptReply(await enqueue(() => be().projectNew(false)));
     afterProjectLoad();
     await refreshRecent();
@@ -299,11 +303,16 @@ export async function starterCreate(id: StarterId, seed: number): Promise<boolea
         if (lane?.file) (src as Record<string, Id>)[key] = byPath.get(lane.file)!;
       }
     }
-    if (!await commit(starterOps(S.project, id, seed, src), t('d.starter.created'))) return false;
+    // the sketch lands only on the project it was built for: an open that raced the
+    // import replaces the revision, and the commit drops instead of sketching over it
+    const projRev = S.revision;
+    const ops = starterOps(S.project, id, seed, src);
+    if (!await commit(ops, t('d.starter.created'), { guard: () => S.revision === projRev, ifRevision: projectRevision() })) return false;
     setPatMode(false); // the sketch is an arrangement: show the playlist, not the rack
     say(t('d.starter.createdSay', { name: t(`d.starter.${id}`), bpm: starterStyle(id).bpm }));
     return true;
   } catch (e) { say(t('d.act.newfail', { err: String(e) })); return false; }
+  finally { starterRunning = false; }
 }
 /** `withoutPlugins`: the project's plugins stay unloaded, each slot offering Load anyway (a
  *  project that closed Synkopa while it was opening). */

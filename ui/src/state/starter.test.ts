@@ -62,11 +62,11 @@ function kickSteps(id: 'lofi' | 'pop' | 'trap' | 'house' | 'ambient', bars: numb
     trap: { k: 6, n: 16, shift: 0 }, house: { k: 4, n: 16, shift: 0 },
   };
   const r = recipes[id];
-  if (!r) return Array.from({ length: bars }, (_, b) => b * 4);
+  if (!r) return Array.from({ length: bars }, (_, b) => b * 16); // ambient: one root a bar, in steps
   const out: number[] = [];
   const onsets = euclideanOnsets(r.k, r.n, 0);
   for (let bar = 0; bar < bars; bar++) {
-    onsets.forEach((on, i) => { if (on) out.push(bar * 4 + i * (4 / r.n)); });
+    onsets.forEach((on, i) => { if (on) out.push(bar * 16 + i * (16 / r.n)); });
   }
   return out;
 }
@@ -149,14 +149,14 @@ describe('starterOps composition', () => {
       const kick = kickSteps(id, id === 'ambient' ? 8 : 4);
       expect(bass).toBeTruthy();
       for (const n of bass!.notes) {
-        expect(kick.some(k => Math.abs(k - n.step) < 0.01)).toBe(true);
+        expect(kick.some(k => Math.abs(k - n.step) < 0.01)).toBe(true); // both in sixteenth steps
         expect(n.p).toBeLessThan(68); // below the chords, plus house's jack-bounce octave
       }
       const chords = pat('Chords')!;
       const stabSteps = { lofi: [0], pop: [0], trap: [0], house: [0.5, 1.5, 2.5, 3.5], ambient: [0] }[id];
       for (const n of chords.notes) {
-        const inBar = n.step % 4;
-        expect(stabSteps.some(s => Math.abs(s - inBar) < 0.01)).toBe(true);
+        const inBar = (n.step % 16) / 4; // back to beats within the bar
+        expect(stabSteps.some(st => Math.abs(st - inBar) < 0.01)).toBe(true);
       }
       const melodyPreset = { lofi: null, pop: 'Pluck Nylon', trap: 'FM Bell', house: null, ambient: null }[id];
       const mel = pat('Melody');
@@ -185,7 +185,7 @@ describe('starterOps composition', () => {
       const perBar: Record<number, Set<number>> = {};
       for (const n of chords.notes) {
         if (n.p == null) continue;
-        (perBar[Math.floor(n.step / 4)] ??= new Set()).add(n.p % 12);
+        (perBar[Math.floor(n.step / 16)] ??= new Set()).add(n.p % 12);
       }
       expect(Object.keys(perBar).length).toBe(bars);
       for (let bar = 0; bar < bars; bar++) {

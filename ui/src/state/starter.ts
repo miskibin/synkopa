@@ -96,7 +96,7 @@ export const STYLES: (StarterStyle & { id: StarterId })[] = [
     chords: { preset: 'Pad Dark' }, melody: { preset: 'FM Bell' }, bass: { file: 'bass-808-sub.flac', oct: -1 },
     stabs: [[0, 3.75]],
     melodySteps: [
-      { step: 0, tone: 4, len: 1.5 }, { step: 2.5, tone: 1, len: 1 }, { step: 4, tone: 2, len: 2 },
+      { step: 0, tone: 4, len: 1.5 }, { step: 1.5, tone: 1, len: 1 }, { step: 2.5, tone: 2, len: 1.5 },
     ],
     melodyRest: 0.4,
     drums: [
@@ -114,7 +114,7 @@ export const STYLES: (StarterStyle & { id: StarterId })[] = [
     drums: [
       { kit: 'Kick', k: 4, n: 16, vel: 1.0 },
       { kit: 'Clap', k: 2, n: 16, shift: 1, vel: 0.85 },
-      { kit: 'Hat', k: 8, n: 16, shift: 0.5, vel: 0.5 },
+      { kit: 'Hat', k: 4, n: 16, shift: 0.5, vel: 0.5 },
     ],
     passes: 2,
   },
@@ -123,7 +123,7 @@ export const STYLES: (StarterStyle & { id: StarterId })[] = [
     chords: { file: 'strings-tremolo.flac' }, melody: { file: 'harp.flac', oct: 1 }, bass: { preset: 'Sub Clean' },
     stabs: [[0, 3.9]],
     melodySteps: [
-      { step: 0, tone: 4, len: 3.5 }, { step: 4, tone: 2, len: 3.5 },
+      { step: 0, tone: 4, len: 3.5 }, { step: 2, tone: 2, len: 1.75 },
     ],
     melodyRest: 0.25,
     drums: [],
@@ -232,8 +232,10 @@ const seeded = (seed: number, salt: number) => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
+/** The recipe math thinks in beats; `Note.step`/`len` are sixteenth steps (model.rs),
+ *  so this is the one place beats become steps. Pattern and clip lengths stay in beats. */
 const note = (ch: Id, step: number, len: number, p: number | undefined, v: number, trig = false): Note =>
-  ({ ch, step, len, p, v, trig, pan: 0, fine: 0, slide: false, muted: false });
+  ({ ch: ch, step: step * 4, len: len * 4, p, v, trig, pan: 0, fine: 0, slide: false, muted: false });
 
 const clip = (id: Id, track: number, start: number, len: number, ref: Id) =>
   ({ id, track, start, len, offset: 0, kind: 'pat' as const, ref, muted: false, gain: 1, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false });
