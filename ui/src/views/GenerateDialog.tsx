@@ -3,7 +3,7 @@ import { Portal, type JSX } from '@solidjs/web';
 import { be } from '../api/backend';
 import type { Clip } from '../api/types';
 import { t } from '../lib/i18n';
-import { createSignal, onCleanup, onMount } from '../lib/reactive';
+import { createSignal, onCleanup, onMount, watch } from '../lib/reactive';
 import { sketchHarmony } from '../lib/chords';
 import { songMode } from '../lib/loopFit';
 import { fmtBytes, fmtPos } from '../lib/format';
@@ -15,13 +15,14 @@ import { setU, U } from '../state/ui';
 import { prefs, setPref } from '../state/prefs';
 import { closeGenerate, generateView, setGenerateMode, type GenerateMode } from '../state/generate';
 import {
-  variation, editDirection, dismissVariation, dropUnstartedVariation, generateVariation, openVariation, revisitVariation,
-  variationSetup, selectedModel, renderAvailable, downloadSelectedModel, cancelModelDownload, refreshVariationSetup, variationShown,
+  variation, clearVariation, openVariation, variationSetup, selectedModel, renderAvailable, downloadSelectedModel, cancelModelDownload, refreshVariationSetup,
 } from '../state/variation';
 import { modal } from '../ui/modal';
 import { DialogBoundary } from '../ui/PanelBoundary';
 
 type Take = { index: number; peaks: number[]; start: number; autoStart: number; maxStart: number; bars: number; anchor: number };
+/** A variation take of the session's source range; index 0 is the original. */
+type VarTake = { index: number; peaks: number[] };
 type Setup = { ready: boolean; root: string; installable: boolean };
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 function projectKey() {
@@ -40,9 +41,9 @@ const MODEL_NOTE: Record<string, 'gen.m.Turbo' | 'gen.m.Base' | 'gen.m.XL Turbo'
   { Turbo: 'gen.m.Turbo', Base: 'gen.m.Base', 'XL Turbo': 'gen.m.XL Turbo', 'XL Base': 'gen.m.XL Base' };
 /** XL Turbo when the renderer found a GPU, otherwise Turbo. */
 const recommendedModel = () => variationSetup.choices?.devices.some(d => d !== 'CPU') ? 'XL Turbo' : 'Turbo';
-/** The single audio or comp clip the user has selected, the source a Variation tab opened from the Library uses. */
-function selectedAudioClip(): Clip | undefined {
-  const picked = S.project.clips.filter(c => U.sel.includes(c.id) && (c.kind === 'audio' || c.kind === 'comp'));
+/** The single audio, comp or pattern clip the user has selected, the source a Variation tab opened from the Library uses. */
+function selectedSourceClip(): Clip | undefined {
+  const picked = S.project.clips.filter(c => U.sel.includes(c.id) && c.kind !== 'auto');
   return picked.length === 1 ? picked[0] : undefined;
 }
 
@@ -64,27 +65,7 @@ function Chips(props: { items: (string | null | undefined | false)[]; children?:
 }
 
 export function GenerateHost() {
-  return <>
-    <Show when={generateView.open}><GenerateWindow /></Show>
-    <VariationToast />
-  </>;
-}
-
-function VariationToast() {
-  const range = () => {
-    const j = variation(); if (!j) return '';
-    const sig = compiledSig(S.project.sigPoints);
-    return j.name + ' · ' + fmtPos(j.from, sig) + ' – ' + fmtPos(j.to, sig);
-  };
-  const status = () => t(variation()?.phase === 'ready' ? 'a.var.ready' : variation()?.phase === 'error' ? 'a.var.failed' : 'a.var.running');
-  return <Show when={variation() && variation()!.phase !== 'edit' && !variationShown()}>
-    <div class="notice-toast variation-toast">
-      <Show when={variation()?.phase === 'running'}><span class="spin" aria-hidden="true" /></Show>
-      <span class="audio-toast-message" role="status">{status()} · {range()}</span>
-      <button class="smallbtn" onClick={revisitVariation}>{t(variation()?.phase === 'ready' ? 'a.var.show' : 'a.var.details')}</button>
-      <Show when={variation()?.phase !== 'running'}><button class="ibtn" aria-label={t('d.stems.close')} onClick={dismissVariation}>×</button></Show>
-    </div>
-  </Show>;
+  return <Show when={generateView.open}><GenerateWindow /></Show>;
 }
 
 function GenerateWindow() {
@@ -119,7 +100,7 @@ function GenerateWindow() {
   const focusPrompt = () => queueMicrotask(() => (mode() === 'loop' ? loopInput : varInput)?.focus());
 
   const close = () => {
-    dropUnstartedVariation();
+    clearVariation();
     closeGenerate();
   };
   const refresh = async () => {
@@ -142,10 +123,11 @@ function GenerateWindow() {
   });
 
   const switchMode = (next: GenerateMode) => {
-    if (next === mode()) return;
+    if (next === mode() || busy()) return;
     setError('');
+    void stopAll();
     if (next === 'variation' && !variation()) {
-      const c = selectedAudioClip();
+      const c = selectedSourceClip();
       const loop = S.project.loop;
       if (c) { openVariation(c, loop && loop.a >= c.start && loop.a < c.start + c.len ? loop.a : c.start); focusPrompt(); return; }
     }
@@ -241,15 +223,84 @@ function GenerateWindow() {
     finally { setSwitching(false); }
   };
 
-  // ---- variation ----
+  // ---- variation takes (same session; the original is take 0) ----
+  const [direction, setDirection] = createSignal('');
+  const [original, setOriginal] = createSignal<VarTake | null>(null);
+  const [varTakes, setVarTakes] = createSignal<VarTake[]>([]);
+  const [varSel, setVarSel] = createSignal<number | null>(null);
+  const [varPlaying, setVarPlaying] = createSignal<number | null>(null);
+  const [preparing, setPreparing] = createSignal(false);
+  // a new source range starts a new list (the engine renders it again)
+  watch(() => { const j = variation(); return j ? j.clip + ':' + j.from + ':' + j.to : ''; }, (key, prev) => {
+    if (prev === undefined || key === prev) return;
+    setOriginal(null); setVarTakes([]); setVarSel(null);
+    if (varPlaying() != null) { setVarPlaying(null); void be().sketchVaryAudition(id, null).catch(() => {}); }
+  });
   const varRange = () => {
     const j = variation(); if (!j) return '';
     const sig = compiledSig(S.project.sigPoints);
     return fmtPos(j.from, sig) + ' – ' + fmtPos(j.to, sig);
   };
-  const varEditable = () => variation()?.phase === 'edit' || variation()?.phase === 'error';
-  const varCanGenerate = () => !!renderAvailable() && !busy();
-  const runVariation = () => { if (varCanGenerate()) void generateVariation(); };
+  const varCanGenerate = () => !!variation() && !!renderAvailable() && !switching() && varTakes().length < 16;
+  const stopVar = async () => {
+    if (varPlaying() == null) return;
+    setVarPlaying(null);
+    await be().sketchVaryAudition(id, null);
+  };
+  const stopAll = async () => { try { if (playing() != null) await stopAudition(); await stopVar(); } catch (e) { fail(e); } };
+  const generateVar = async () => {
+    const j = variation();
+    if (busy() || !j || !varCanGenerate()) return;
+    setBusy(true); setError(''); cancelled = false;
+    const options = { model: prefs().variationModel, device: prefs().variationDevice };
+    try {
+      if (!original()) {
+        setPreparing(true);
+        const src = await be().sketchVarySource(id, j.clip, j.from, j.to);
+        if (disposed || cancelled) return;
+        setOriginal({ index: 0, peaks: src.peaks });
+      }
+      setPreparing(false);
+      const count = varTakes().length ? 1 : 3;
+      for (let n = 0; n < count && !disposed && !cancelled; n++) {
+        setRenderNumber(varTakes().length + 1);
+        const take = await be().sketchVary(id, direction().trim(), options);
+        if (disposed) return;
+        setVarTakes(list => [...list, take]);
+        if (varSel() == null || varSel() === 0) setVarSel(take.index);
+      }
+    } catch (e) { if (!cancelled && !disposed) fail(e); }
+    finally { setBusy(false); setPreparing(false); }
+  };
+  const auditionVar = async (index: number) => {
+    if (switching() || S.transport.rec) return;
+    setSwitching(true); setError('');
+    try {
+      setVarSel(index);
+      if (varPlaying() === index) { await stopVar(); return; }
+      if (playing() != null) await stopAudition();
+      // the take plays alone: the song would play the original under it
+      if (U.playing) await stop();
+      await be().sketchVaryAudition(id, index);
+      if (!disposed) setVarPlaying(index);
+    } catch (e) { fail(e); }
+    finally { setSwitching(false); }
+  };
+  const replace = async () => {
+    const index = varSel();
+    if (!index || switching() || busy()) return;
+    setSwitching(true); setError('');
+    try {
+      await stopVar();
+      const result = await be().sketchVaryReplace(id, index);
+      setU('sel', [result.clipId]);
+      close();
+    } catch (e) {
+      fail(e);
+      // the engine dropped its takes (the clip changed): the list goes too
+      setOriginal(null); setVarTakes([]); setVarSel(null);
+    } finally { setSwitching(false); }
+  };
 
   /** Shared first-time setup: the renderer and its three shared weight files. */
   const SetupPanel = () => <div class="gen-body">
@@ -266,9 +317,8 @@ function GenerateWindow() {
   </div>;
 
   const loopReady = () => !!setup()?.ready;
-  const primaryLabel = () => mode() === 'loop'
-    ? (busy() ? t('d.pitch.cancel') : takes().length ? t('sk.another') : t('gen.generate3'))
-    : t('a.var.generate');
+  const primaryLabel = () => busy() ? t('d.pitch.cancel')
+    : (mode() === 'loop' ? takes().length : varTakes().length) ? t('sk.another') : t('gen.generate3');
 
   return <Portal mount={document.querySelector('.app') ?? document.body}><DialogBoundary name="Generate audio" close={close}>
     <div class="overlay" onPointerDown={close}><div class="dialog gendlg" ref={el => modal(el, { close })} role="dialog" aria-modal="true" aria-label={t('gen.title')}
@@ -316,32 +366,37 @@ function GenerateWindow() {
       <Show when={mode() === 'variation'}>
         <Show when={variation()} fallback={<div class="gen-body"><p class="gen-note">{t('gen.varEmpty')}</p></div>}>{j => <>
           <Chips items={[j().name, varRange(), S.project.bpm + ' BPM']} />
-          <Show when={varEditable()} fallback={<div class="gen-body">
-            <Show when={j().phase === 'running'} fallback={<p class="gen-note">{t('a.var.ready')}</p>}>
-              <p class="gen-note" role="status"><span class="spin" aria-hidden="true" />{t('gen.varRunning')}</p></Show></div>}>
-            <div class="gen-body">
-              <input class="textin gen-prompt" ref={el => { varInput = el; }} value={j().direction} maxlength={500} placeholder={t('gen.varPrompt')} aria-label={t('a.var.direction')}
-                onInput={e => editDirection(e.currentTarget.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.isComposing) runVariation(); }} />
-              <div class="gen-hint">{t('gen.varHint')}</div>
-              <Show when={variationSetup.choices} fallback={<Show when={!variationSetup.error}><p class="gen-note"><span class="spin" aria-hidden="true" />{t('gen.checking')}</p></Show>}>{choices =>
-                <Show when={choices().ready} fallback={<Show when={setup() && !setup()!.ready} fallback={<div class="gen-line"><p class="gen-note">{t('gen.noDevice')}</p>
-                  <button class="smallbtn" onClick={refreshVariationSetup}>{t('sk.recheck')}</button></div>}><SetupPanel /></Show>}>
-                  <Show when={selectedModel() && !selectedModel()!.installed}>
-                    <Show when={variationSetup.downloading} fallback={<div class="gen-line"><p class="gen-note">{t('gen.needModel', { name: selectedModel()!.name })}</p>
-                      <button class="smallbtn primary" onClick={() => void downloadSelectedModel()}>{t('a.var.download')} · {fmtBytes(selectedModel()!.bytes)}</button></div>}>
-                      <Progress label={t('gen.downloading', { name: selectedModel()!.name })} done={variationSetup.done} total={variationSetup.total} cancel={cancelModelDownload} />
-                    </Show>
+          <div class="gen-body">
+            <input class="textin gen-prompt" ref={el => { varInput = el; }} value={direction()} maxlength={500} placeholder={t('gen.varPrompt')} aria-label={t('a.var.direction')}
+              disabled={busy()} onInput={e => setDirection(e.currentTarget.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.isComposing) void generateVar(); }} />
+            <div class="gen-hint">{t('gen.varHint')}</div>
+            <Show when={variationSetup.choices} fallback={<Show when={!variationSetup.error}><p class="gen-note"><span class="spin" aria-hidden="true" />{t('gen.checking')}</p></Show>}>{choices =>
+              <Show when={choices().ready} fallback={<Show when={setup() && !setup()!.ready} fallback={<div class="gen-line"><p class="gen-note">{t('gen.noDevice')}</p>
+                <button class="smallbtn" onClick={refreshVariationSetup}>{t('sk.recheck')}</button></div>}><SetupPanel /></Show>}>
+                <Show when={selectedModel() && !selectedModel()!.installed}>
+                  <Show when={variationSetup.downloading} fallback={<div class="gen-line"><p class="gen-note">{t('gen.needModel', { name: selectedModel()!.name })}</p>
+                    <button class="smallbtn primary" onClick={() => void downloadSelectedModel()}>{t('a.var.download')} · {fmtBytes(selectedModel()!.bytes)}</button></div>}>
+                    <Progress label={t('gen.downloading', { name: selectedModel()!.name })} done={variationSetup.done} total={variationSetup.total} cancel={cancelModelDownload} />
                   </Show>
-                </Show>}
-              </Show>
-              <Show when={variationSetup.choices?.ready && selectedModel() && MODEL_NOTE[selectedModel()!.name]}>{key =>
-                <p class="gen-model"><strong>{selectedModel()!.name}</strong>{selectedModel()!.name === recommendedModel() ? <span class="gen-rec">{t('gen.rec')}</span> : null}{t(key())}</p>}</Show>
-              <Show when={busy()}><p class="gen-note">{t('gen.busy')}</p></Show>
-              <p class="gen-hint gen-fine">{t('gen.varNote')}</p>
-              <Show when={variationSetup.error}><p class="stems-box err" role="alert">{variationSetup.error}</p></Show>
-              <Show when={j().error}><p class="stems-box err" role="alert">{j().error}</p></Show>
-            </div>
-          </Show>
+                </Show>
+              </Show>}
+            </Show>
+            <Show when={!original() && !busy() && variationSetup.choices?.ready && selectedModel() && MODEL_NOTE[selectedModel()!.name]}>{key =>
+              <p class="gen-model"><strong>{selectedModel()!.name}</strong>{selectedModel()!.name === recommendedModel() ? <span class="gen-rec">{t('gen.rec')}</span> : null}{t(key())}</p>}</Show>
+            <Show when={original() || busy()}><div class="gen-takes">
+              <For each={[...(original() ? [original()!] : []), ...varTakes()]}>{take =>
+                <button type="button" class={['gen-take', { on: take.index === varSel(), orig: take.index === 0 }]} disabled={switching() || S.transport.rec}
+                  onClick={() => auditionVar(take.index)} aria-pressed={varPlaying() === take.index ? 'true' : 'false'}>
+                  <span class="gen-play" aria-hidden="true">{varPlaying() === take.index ? 'Ⅱ' : '▶'}</span>
+                  <span class="gen-take-name">{take.index ? t('gen.var', { n: take.index }) : t('gen.original')}</span>
+                  <svg viewBox={`0 0 ${take.peaks.length} 36`} preserveAspectRatio="none" aria-hidden="true"><path d={waveform(take.peaks)} stroke="currentColor" /></svg>
+                </button>}</For>
+              <Show when={busy()}><div class="gen-take pending" role="status"><span class="spin" aria-hidden="true" />
+                <span>{preparing() ? t('gen.preparing') : t('gen.varRendering', { n: renderNumber() })}</span></div></Show>
+            </div></Show>
+            <p class="gen-hint gen-fine">{t('gen.varNote')}</p>
+            <Show when={variationSetup.error}><p class="stems-box err" role="alert">{variationSetup.error}</p></Show>
+          </div>
         </>}</Show>
       </Show>
 
@@ -354,11 +409,11 @@ function GenerateWindow() {
             if (playing() != null) { try { await stopAudition(); } catch (err) { fail(err); } }
           }} />{t('gen.withSong')}</label>
         </Show>
-        <Show when={mode() === 'variation' && varEditable() && variationSetup.choices?.ready}>
-          <select class="sel gen-sel" aria-label={t('a.var.model')} disabled={!!variationSetup.downloading} onChange={e => setPref('variationModel', e.currentTarget.value)}>
+        <Show when={mode() === 'variation' && variation() && variationSetup.choices?.ready}>
+          <select class="sel gen-sel" aria-label={t('a.var.model')} disabled={!!variationSetup.downloading || busy()} onChange={e => setPref('variationModel', e.currentTarget.value)}>
             <For each={variationSetup.choices?.models}>{m => <option value={m.id} selected={prefs().variationModel === m.id}>{m.name}{m.name === recommendedModel() ? ' · ' + t('gen.rec') : ''}{m.installed ? '' : ' · ' + fmtBytes(m.bytes)}</option>}</For>
           </select>
-          <select class="sel gen-sel" aria-label={t('a.var.device')} onChange={e => setPref('variationDevice', e.currentTarget.value)}>
+          <select class="sel gen-sel" aria-label={t('a.var.device')} disabled={busy()} onChange={e => setPref('variationDevice', e.currentTarget.value)}>
             <option value="" selected={!prefs().variationDevice}>Auto</option>
             <For each={variationSetup.choices?.devices}>{d => <option value={d} selected={prefs().variationDevice === d}>{d}</option>}</For>
             <Show when={prefs().variationDevice && !variationSetup.choices?.devices.includes(prefs().variationDevice)}>
@@ -374,11 +429,12 @@ function GenerateWindow() {
             <button type="button" class="smallbtn primary" disabled={switching() || adjusting()} onClick={place}>{t('sk.add')}</button>
           </Show>
         </Show>
-        <Show when={mode() === 'variation' && varEditable()}>
-          <button type="button" class="smallbtn primary" disabled={!varCanGenerate()} onClick={runVariation}>{primaryLabel()}</button>
-        </Show>
-        <Show when={mode() === 'variation' && variation()?.phase === 'ready'}>
-          <button type="button" class="smallbtn primary" onClick={revisitVariation}>{t('a.var.show')}</button>
+        <Show when={mode() === 'variation' && variation()}>
+          <button type="button" class={['smallbtn', { primary: !varTakes().length && !busy() }]} disabled={!busy() && !varCanGenerate()}
+            onClick={() => busy() ? cancel() : generateVar()}>{primaryLabel()}</button>
+          <Show when={varTakes().length > 0}>
+            <button type="button" class="smallbtn primary" disabled={!varSel() || switching() || busy()} title={t('gen.replaceTip')} onClick={replace}>{t('gen.replace')}</button>
+          </Show>
         </Show>
       </div>
     </div></div>

@@ -659,6 +659,8 @@ pub fn clip_sample(app: &dyn Host, clip: u64) -> R<Value> {
 }
 
 /// Capture the requested revision before running blocking renderer discovery.
+/// Renders an AI variation of `from..to` of clip `clip` (audio, comp or pattern) and replaces
+/// that range of the clip with it (one undo step). Returns the new audio clip's id.
 pub fn generate_variation(
     app: &dyn Host,
     clip: u64,
@@ -668,8 +670,10 @@ pub fn generate_variation(
     options: &wave_loop_sketchpad::RepaintOptions,
     if_revision: Option<u64>,
 ) -> R<u64> {
-    let input = app.engine().variation_input(clip, from, to, if_revision).map_err(|e| e.to_string())?;
-    crate::sketchpad::generate_variation(app.engine(), input, direction, options, app.variation_gpu().as_deref())
+    let never = std::sync::atomic::AtomicBool::new(false);
+    let input = app.engine().variation_input(clip, from, to, if_revision, &never).map_err(|e| e.to_string())?;
+    let (_dir, file) = crate::sketchpad::render_variation(&input, direction, options, app.variation_gpu().as_deref(), || false)?;
+    app.engine().replace_with_variation(&input, &file).map_err(|e| e.to_string())
 }
 
 pub fn flatten_comp(app: &dyn Host, clip: u64) -> R<Value> {
@@ -2705,7 +2709,7 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
         "flatten_comp" => flatten_comp(app, comp_clip(&e.project(), a)?.id),
         "generate_variation" => {
             let options = serde_json::from_value(a.get("options").cloned().unwrap_or_else(|| json!({}))).map_err(|e| e.to_string())?;
-            let take = generate_variation(
+            let clip_id = generate_variation(
                 app,
                 need_u64(a, "clip")?,
                 opt_f64(a, "from").ok_or("missing from beat")?,
@@ -2714,7 +2718,7 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
                 &options,
                 if_revision,
             )?;
-            Ok(json!({"take": take, "revision": e.revision()}))
+            Ok(json!({"clipId": clip_id, "revision": e.revision()}))
         }
         "comp_audition" => {
             let clip = comp_clip(&e.project(), a)?;

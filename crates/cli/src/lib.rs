@@ -151,7 +151,7 @@ TAKES & COMPING  (times in timeline beats; add --clip ID when a track has severa
   comp --track N --remove-unused           drop takes the comp does not play
   comp --track N --flatten                 render the comp to one audio clip (removes the takes)
   variation --clip ID --from BEAT --to BEAT [--direction TEXT] [--model GGUF] [--device DEVICE]
-                                           generate an unused comp take for this beat range
+                                           replace this beat range of an audio, comp or pattern clip with an AI variation
   comp --track N --audition ID|off         play one take instead of the comp (not an edit)
 
 TRANSPORT  (running app only)

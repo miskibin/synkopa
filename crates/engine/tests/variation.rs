@@ -1,0 +1,193 @@
+//! AI variations: the clip's range is rendered alone (before its insert), and a chosen take
+//! replaces that range with a plain audio clip on the same track. No comps are made.
+
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+use wave_engine::engine::VariationInput;
+use wave_engine::*;
+
+const SR: u32 = 48000;
+
+fn audio_clip(id: Id, source: Id, start: f64, len: f64) -> Clip {
+    Clip {
+        warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
+        id,
+        track: 0,
+        start,
+        len,
+        offset: 0.0,
+        kind: ClipKind::Audio,
+        source,
+        muted: false,
+        gain: 0.0,
+        fade_in: 0.0,
+        fade_out: 0.0,
+        pan: 0.0,
+        norm: false,
+        rev: false,
+        tune: None,
+        stretch: 1.0,
+        resample: false,
+        follow_tempo: false,
+        pitch: 0.0,
+        insert: None,
+        root: 60,
+    }
+}
+
+/// A project with no effects, one 0.4-level source of 8 beats as a clip on track 0 at `start`.
+fn project_with_audio(dir: &std::path::Path, start: f64) -> (Arc<Engine>, Clip) {
+    let mut p = Project::empty();
+    for m in p.inserts.iter_mut() {
+        m.fx.clear();
+    }
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    e.save(&dir.join("v.synkopa")).unwrap();
+    let secs = 8.0 * 60.0 / e.project().bpm;
+    let path = dir.join("src.wav");
+    wave_engine::sources::write_wav(&path, &vec![0.4; (secs * SR as f64) as usize * 2], SR).unwrap();
+    let src = e.import_audio(&[path], None).unwrap().0[0];
+    let clip = audio_clip(7000, src, start, 8.0);
+    e.apply(&[Op::PutClips { clips: vec![clip.clone()] }], false, None).unwrap();
+    (e, clip)
+}
+
+fn take(dir: &std::path::Path, input: &VariationInput, level: f32) -> std::path::PathBuf {
+    let frames = ((input.mask[1] - input.mask[0]) * SR as f64).round() as usize;
+    let path = dir.join(format!("take{level}.wav"));
+    wave_engine::sources::write_wav(&path, &vec![level; frames * 2], SR).unwrap();
+    path
+}
+
+fn at(x: &[f32], beat: f64, bpm: f64) -> f32 {
+    x[(beat * 60.0 / bpm * SR as f64) as usize * 2]
+}
+
+#[test]
+fn replace_cuts_the_clip_and_plays_the_take_in_the_range_in_one_undo_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let (e, clip) = project_with_audio(dir.path(), 4.0);
+    let never = AtomicBool::new(false);
+    let input = e.variation_input(clip.id, 6.0, 8.0, None, &never).unwrap();
+    // the context holds the clip only, so the original is its level
+    let orig = input.original();
+    assert!(!orig.is_empty() && orig.iter().all(|v| (v - 0.4).abs() < 1e-3));
+    let before = e.project();
+    let path = take(dir.path(), &input, 0.1);
+    let id = e.replace_with_variation(&input, &path).unwrap();
+    let p = e.project();
+    assert!(p.comps.is_empty(), "a variation makes no comp");
+    let mut on_track: Vec<_> = p.clips.iter().filter(|c| c.track == 0).map(|c| (c.start, c.len, c.kind)).collect();
+    on_track.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(on_track, vec![(4.0, 2.0, ClipKind::Audio), (6.0, 2.0, ClipKind::Audio), (8.0, 4.0, ClipKind::Audio)]);
+    assert!(p.clips.iter().any(|c| c.id == clip.id && c.start == 4.0), "the part before keeps the id");
+    let after = p.clips.iter().find(|c| c.start == 8.0).unwrap();
+    assert_eq!(after.offset, 4.0);
+    let bpm = p.bpm;
+    let r = e.render(0.0, 12.0, 0.0, SR).unwrap();
+    assert!((at(&r, 5.0, bpm) - 0.4).abs() < 1e-3);
+    assert!((at(&r, 7.0, bpm) - 0.1).abs() < 1e-3);
+    assert!((at(&r, 10.0, bpm) - 0.4).abs() < 1e-3);
+    assert_eq!(p.clips.iter().find(|c| c.id == id).unwrap().kind, ClipKind::Audio);
+    // one undo step brings the whole clip back
+    assert!(e.undo());
+    assert_eq!(e.project().clips, before.clips);
+    // and a replace of a range at the clip's start leaves no part before it
+    let input = e.variation_input(clip.id, 4.0, 5.0, None, &never).unwrap();
+    e.replace_with_variation(&input, &take(dir.path(), &input, 0.2)).unwrap();
+    assert_eq!(e.project().clips.iter().filter(|c| c.track == 0).count(), 2);
+}
+
+#[test]
+fn the_render_is_taken_before_the_clips_insert_and_the_take_goes_back_into_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (e, clip) = project_with_audio(dir.path(), 0.0);
+    // the track's insert at -12 dB: the context ignores it, the replacement plays through it again
+    let p = e.project();
+    let ins = p.clip_insert(&clip);
+    let mut m = p.inserts.iter().find(|m| m.id == ins).unwrap().clone();
+    m.vol *= 0.25;
+    e.apply(&[Op::PutInsert { insert: m }], false, None).unwrap();
+    let input = e.variation_input(clip.id, 2.0, 4.0, None, &AtomicBool::new(false)).unwrap();
+    assert!(input.original().iter().all(|v| (v - 0.4).abs() < 1e-3));
+    let id = e.replace_with_variation(&input, &take(dir.path(), &input, 0.4)).unwrap();
+    let p = e.project();
+    assert_eq!(p.clip_insert(p.clips.iter().find(|c| c.id == id).unwrap()), ins);
+    let bpm = p.bpm;
+    let r = e.render(0.0, 8.0, 0.0, SR).unwrap();
+    assert!((at(&r, 1.0, bpm) - at(&r, 3.0, bpm)).abs() < 1e-3, "same level through the same insert");
+}
+
+#[test]
+fn a_changed_clip_refuses_the_replace() {
+    let dir = tempfile::tempdir().unwrap();
+    let (e, clip) = project_with_audio(dir.path(), 0.0);
+    let input = e.variation_input(clip.id, 2.0, 4.0, None, &AtomicBool::new(false)).unwrap();
+    let path = take(dir.path(), &input, 0.1);
+    e.apply(&[Op::PutClips { clips: vec![Clip { start: 1.0, ..clip }] }], false, None).unwrap();
+    let moved = e.project();
+    assert!(e.replace_with_variation(&input, &path).unwrap_err().to_string().contains("changed"));
+    assert_eq!(e.project(), moved);
+    // a take of the wrong length is refused too
+    let input = e.variation_input(7000, 2.0, 4.0, None, &AtomicBool::new(false)).unwrap();
+    let short = dir.path().join("short.wav");
+    wave_engine::sources::write_wav(&short, &[0.1; 200], SR).unwrap();
+    assert!(e.replace_with_variation(&input, &short).is_err());
+}
+
+#[test]
+fn ranges_outside_the_clip_silence_and_automation_clips_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (e, clip) = project_with_audio(dir.path(), 0.0);
+    let never = AtomicBool::new(false);
+    assert!(e.variation_input(clip.id, 6.0, 10.0, None, &never).is_err());
+    assert!(e.variation_input(clip.id, 2.0, 2.01, None, &never).is_err());
+    assert!(e.variation_input(9999, 0.0, 1.0, None, &never).is_err());
+    let rev = e.revision();
+    assert!(matches!(e.variation_input(clip.id, 0.0, 2.0, Some(rev - 1), &never), Err(x) if x.to_string().contains("REVISION_CONFLICT")));
+    let silent = dir.path().join("silent.wav");
+    wave_engine::sources::write_wav(&silent, &vec![0.0; SR as usize * 8], SR).unwrap();
+    let src = e.import_audio(&[silent], None).unwrap().0[0];
+    let mut quiet = audio_clip(7001, src, 0.0, 4.0);
+    quiet.track = 1;
+    e.apply(&[Op::PutClips { clips: vec![quiet] }], false, None).unwrap();
+    assert!(e.variation_input(7001, 0.0, 2.0, None, &never).err().unwrap().to_string().contains("silent"));
+}
+
+#[test]
+fn a_pattern_range_is_replaced_by_audio_and_the_pattern_keeps_playing_around_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::routed();
+    p.inserts[0].fx.clear();
+    let kick = p.channels.iter().find(|c| c.name == "Kick").unwrap().id;
+    p.patterns = vec![Pattern {
+        id: 1,
+        name: "Beat".into(),
+        color: "#4f8ef7".into(),
+        len: 8.0,
+        min_len: 8.0,
+        bar: 4.0,
+        notes: (0..8).map(|b| Note::trigger(kick, b as f32 * 4.0, None)).collect(),
+        swing: 0.0,
+        channel_loops: Default::default(),
+        channel_rates: Default::default(),
+        channel_loop_modes: Default::default(),
+    }];
+    let mut pc = audio_clip(1, 1, 0.0, 8.0);
+    pc.kind = ClipKind::Pat;
+    p.clips = vec![pc];
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    e.save(&dir.path().join("pat.synkopa")).unwrap();
+    let input = e.variation_input(1, 4.0, 8.0, None, &AtomicBool::new(false)).unwrap();
+    assert!(input.original().iter().any(|v| v.abs() > 1e-3), "the pattern renders");
+    e.replace_with_variation(&input, &take(dir.path(), &input, 0.05)).unwrap();
+    let p = e.project();
+    let mut kinds: Vec<_> = p.clips.iter().map(|c| (c.start, c.len, c.kind)).collect();
+    kinds.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(kinds, vec![(0.0, 4.0, ClipKind::Pat), (4.0, 4.0, ClipKind::Audio)]);
+    assert!(e.undo());
+    assert_eq!(e.project().clips.len(), 1);
+}

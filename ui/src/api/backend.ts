@@ -247,7 +247,14 @@ export interface Backend {
   /** Downloads one variation model; `progress` gets bytes done and total. Rejects with "download cancelled" after `cancelVariationDownload`. */
   downloadVariationModel(id: string, progress?: (done: number, total: number) => void): Promise<void>;
   cancelVariationDownload(): Promise<void>;
-  generateVariation(clipId: Id, from: number, to: number, direction: string, options: {model: string; device: string}): Promise<Id>;
+  /** Renders `from..to` of an audio, comp or pattern clip once for variations; take 0 is the original. */
+  sketchVarySource(id: string, clipId: Id, from: number, to: number): Promise<{ peaks: number[]; takes: number }>;
+  /** One more AI variation of the session's source range. */
+  sketchVary(id: string, direction: string, options: {model: string; device: string}): Promise<{ index: number; peaks: number[] }>;
+  /** Plays take `index` (0 = the original) alone and looped; null stops. */
+  sketchVaryAudition(id: string, index: number | null): Promise<void>;
+  /** Replaces the source range of the clip with variation `index` (one undo step). */
+  sketchVaryReplace(id: string, index: number): Promise<{ clipId: Id; revision: number }>;
   flattenComp(clipId: Id): Promise<{ sourceId: Id }>;
   /** Plays one whole take instead of the comp (null = back to the comp). Live only, not undone. */
   compAudition(compId: Id, takeId: Id | null): Promise<void>;
@@ -637,7 +644,10 @@ export function tauriBackend(): Backend {
       } finally { off(); }
     },
     cancelVariationDownload: () => { variationDownloadCancelled = variationDownloadStart; return invoke('cancel_variation_download'); },
-    generateVariation: (clipId, from, to, direction, options) => invoke('generate_variation', { clipId, from, to, direction, options }),
+    sketchVarySource: (id, clipId, from, to) => invoke('sketch_vary_source', { id, clipId, from, to }),
+    sketchVary: (id, direction, options) => invoke('sketch_vary', { id, direction, options }),
+    sketchVaryAudition: (id, index) => invoke('sketch_vary_audition', { id, index }),
+    sketchVaryReplace: (id, index) => invoke('sketch_vary_replace', { id, index }),
     extractStems: (clipId, stems) => invoke('extract_stems', { clipId, stems }),
     stemsCancel: () => invoke('stems_cancel'),
     relinkSources: async items => (await invoke<{ relinked: Relinked[] }>('relink_sources', { args: { items } })).relinked,

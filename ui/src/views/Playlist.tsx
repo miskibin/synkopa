@@ -1673,6 +1673,7 @@ export function Playlist() {
         { t: 'sec', label: 'Pattern' } as MenuItem,
         { t: 'item', label: tl('a.pl.editPattern'), kbd: tl('a.pl.dblClick'), act: () => openPattern(c.ref, true) } as MenuItem,
         { t: 'item', label: tl('a.pl.makeUnique'), act: () => A.makeUnique(c) } as MenuItem,
+        { t: 'item', label: tl('a.var.menu'), act: () => openVariation(c, p.beat) } as MenuItem,
       ] : [
         // the audio clip's own menu holds what is done to the clip from here; its volume, stretch method
         // and editor (double-click) live in the Sample editor

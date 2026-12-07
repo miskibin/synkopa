@@ -24,6 +24,7 @@ struct Take {
 struct Session {
     id: String,
     takes: Vec<Arc<Take>>,
+    vary: Option<Vary>,
     busy: Option<Arc<AtomicBool>>,
 }
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
@@ -95,14 +96,18 @@ pub fn cancel_variation_download() {
 pub fn packaged_gpu(app: &App) -> Option<PathBuf> {
     Some(app.handle.get()?.path().resource_dir().ok()?.join("sketchpad").join(format!("ace-synth-gpu{}", std::env::consts::EXE_SUFFIX)))
 }
-pub fn generate_variation(
-    engine: &wave_engine::Engine,
-    input: wave_engine::engine::VariationInput,
+/// Repaints `input`'s range with ACE-Step. The file lives in the returned directory.
+pub fn render_variation(
+    input: &wave_engine::engine::VariationInput,
     direction: &str,
     options: &RepaintOptions,
     gpu: Option<&std::path::Path>,
-) -> Result<u64, String> {
-    let _worker = RENDER.try_lock().ok_or("Another ACE-Step render is running.")?;
+    cancelled: impl Fn() -> bool,
+) -> Result<(tempfile::TempDir, PathBuf), String> {
+    let _worker = RENDER.lock();
+    if cancelled() {
+        return Err("Cancelled.".into());
+    }
     let (runtime, devices) = Runtime::variation_runtime(&runtime_dir(), gpu);
     if !options.device.is_empty() && !devices.contains(&options.device) {
         return Err(format!("Device {} is unavailable. Select Auto or another device.", options.device));
@@ -116,9 +121,143 @@ pub fn generate_variation(
     };
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().subsec_nanos();
     let path = wave_loop_sketchpad::repaint(&runtime, dir.path(), caption, input.duration, input.mask, seed, options, || {
-        EXITING.load(Ordering::Acquire)
+        EXITING.load(Ordering::Acquire) || cancelled()
     })?;
-    engine.place_variation(input, &path).map_err(|e| e.to_string())
+    Ok((dir, path))
+}
+
+/// The variation source of a session: the clip's range rendered once, the original as take 0.
+struct Vary {
+    key: (u64, u64, u64),
+    input: Arc<wave_engine::engine::VariationInput>,
+    takes: Vec<Arc<Take>>,
+    gain: f32,
+}
+
+fn peaks_of(audio: &Audio) -> Vec<f32> {
+    let data = audio.content();
+    let n = 240usize;
+    let frames = data.len() / 2;
+    let peak = audio.peak().max(1e-4);
+    (0..n)
+        .map(|i| {
+            let (a, b) = (i * frames / n, ((i + 1) * frames / n).max(i * frames / n + 1).min(frames));
+            data[a * 2..b * 2].iter().fold(0f32, |m, v| m.max(v.abs())) / peak
+        })
+        .collect()
+}
+
+fn take_of(dir: tempfile::TempDir, file: PathBuf, beats: f64) -> Result<(Arc<Take>, Audio), String> {
+    let file = Arc::new(tempfile::TempPath::try_from_path(file).map_err(|e| e.to_string())?);
+    let audio = Audio::load(&file).map_err(|e| e.to_string())?;
+    Ok((Arc::new(Take { dir: Arc::new(dir), file, frames: audio.frames, gain: 1.0, beats, bpm: 0.0, seed: 0 }), audio))
+}
+
+fn mark_busy(id: &str) -> Result<Arc<AtomicBool>, String> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut slot = SESSION.lock();
+    let s = current(&mut slot, id)?;
+    if s.busy.is_some() {
+        return Err("A render is already running.".into());
+    }
+    s.busy = Some(stop.clone());
+    Ok(stop)
+}
+
+/// Renders clip `clip` over `from..to` beats for variations (once per range), returns the original's waveform.
+pub fn vary_source(app: &dyn actions::Host, id: &str, clip: u64, from: f64, to: f64) -> Result<Value, String> {
+    let key = (clip, from.to_bits(), to.to_bits());
+    {
+        let mut slot = SESSION.lock();
+        let s = current(&mut slot, id)?;
+        if let Some(v) = s.vary.as_ref().filter(|v| v.key == key) {
+            let audio = Audio::load(&v.takes[0].file).map_err(|e| e.to_string())?;
+            return Ok(json!({"peaks": peaks_of(&audio), "takes": v.takes.len() - 1}));
+        }
+    }
+    let stop = mark_busy(id)?;
+    let result = (|| {
+        let input = app.engine().variation_input(clip, from, to, None, &stop).map_err(|e| e.to_string())?;
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let file = dir.path().join("original.wav");
+        wave_engine::sources::write_wav(&file, &input.original(), 48000)?;
+        let (take, audio) = take_of(dir, file, input.to - input.from)?;
+        Ok::<_, String>((input, take, audio))
+    })();
+    let mut slot = SESSION.lock();
+    let s = current(&mut slot, id)?;
+    s.busy = None;
+    let (input, take, audio) = result?;
+    if stop.load(Ordering::Acquire) {
+        return Err("Cancelled.".into());
+    }
+    let peaks = peaks_of(&audio);
+    s.vary = Some(Vary { key, input: Arc::new(input), takes: vec![take], gain: preview_gain(&audio) });
+    Ok(json!({"peaks": peaks, "takes": 0}))
+}
+
+/// One more variation of the session's source (call [`vary_source`] first).
+pub fn vary(id: &str, direction: &str, options: &RepaintOptions, gpu: Option<&std::path::Path>) -> Result<Value, String> {
+    let input = {
+        let mut slot = SESSION.lock();
+        let s = current(&mut slot, id)?;
+        let v = s.vary.as_ref().ok_or("Choose a clip range first.")?;
+        if v.takes.len() > 16 {
+            return Err("All 16 take slots are used.".into());
+        }
+        v.input.clone()
+    };
+    let stop = mark_busy(id)?;
+    let result = render_variation(&input, direction, options, gpu, || stop.load(Ordering::Acquire))
+        .and_then(|(dir, file)| take_of(dir, file, input.to - input.from));
+    let mut slot = SESSION.lock();
+    let s = current(&mut slot, id)?;
+    s.busy = None;
+    let (take, audio) = result?;
+    if stop.load(Ordering::Acquire) {
+        return Err("Cancelled.".into());
+    }
+    let v = s.vary.as_mut().filter(|v| Arc::ptr_eq(&v.input, &input)).ok_or("The range changed during generation.")?;
+    v.takes.push(take);
+    Ok(json!({"index": v.takes.len() - 1, "peaks": peaks_of(&audio)}))
+}
+
+/// Plays take `index` of the variations (0 = the original) alone, looped; `None` stops.
+pub fn vary_audition(app: &dyn actions::Host, id: &str, index: Option<usize>) -> Result<(), String> {
+    let Some(index) = index else {
+        current(&mut SESSION.lock(), id)?;
+        app.engine().preview_stop();
+        return Ok(());
+    };
+    let (take, gain) = {
+        let mut slot = SESSION.lock();
+        let v = current(&mut slot, id)?.vary.as_ref().ok_or("Choose a clip range first.")?;
+        (v.takes.get(index).cloned().ok_or("Unknown take")?, v.gain)
+    };
+    let audio = Audio::load(&take.file).map_err(|e| e.to_string())?;
+    // one level for every take, so the original and its variations compare fairly
+    let gain = gain.min(0.89 / audio.peak().max(1e-4));
+    current(&mut SESSION.lock(), id)?;
+    app.engine().preview_loop_at_gain(Arc::new(audio), take.beats, None, gain).map_err(|e| e.to_string())
+}
+
+/// Replaces the source range of the clip with variation `index` (one undo step).
+pub fn vary_replace(app: &dyn actions::Host, id: &str, index: usize) -> Result<Value, String> {
+    let (input, take) = {
+        let mut slot = SESSION.lock();
+        let v = current(&mut slot, id)?.vary.as_ref().ok_or("Choose a clip range first.")?;
+        if index == 0 {
+            return Err("Choose a variation.".into());
+        }
+        (v.input.clone(), v.takes.get(index).cloned().ok_or("Unknown take")?)
+    };
+    app.engine().preview_stop();
+    let result = app.engine().replace_with_variation(&input, &take.file).map_err(|e| e.to_string());
+    // replaced, or the clip changed under the takes: either way the next generate renders the range again
+    if let Ok(s) = current(&mut SESSION.lock(), id) {
+        s.vary = None;
+    }
+    Ok(json!({"clipId": result?, "revision": app.engine().revision()}))
 }
 pub fn bundled(app: &App) -> Option<PathBuf> {
     let dir = app.handle.get()?.path().resource_dir().ok()?;
@@ -202,7 +341,7 @@ pub fn open(app: &dyn actions::Host, id: String, packaged: Option<PathBuf>) -> R
         }
         app.engine().preview_stop();
     }
-    *slot = Some(Session { id, takes: vec![], busy: None });
+    *slot = Some(Session { id, takes: vec![], vary: None, busy: None });
     Ok(
         json!({"ready":Runtime::from_dir(&root).ready(),"root": root,"installable":Runtime::from_dir(&root).exe.is_file() || packaged.is_some()}),
     )
@@ -351,7 +490,7 @@ mod tests {
     /// Run with the installed renderer and an isolated source WAV (at least four seconds).
     #[test]
     #[ignore = "requires SYNKOPA_SKETCHPAD_HOME and SYNKOPA_TEST_VARIATION_INPUT"]
-    fn native_variation_returns_an_unused_take() {
+    fn native_variation_replaces_the_range() {
         let wav = PathBuf::from(std::env::var_os("SYNKOPA_TEST_VARIATION_INPUT").unwrap());
         let host = Headless::new(Project::empty());
         let e = host.engine();
@@ -360,25 +499,75 @@ mod tests {
         let (_, clips, errors) = e.import_audio(&[wav], Some((0, 0.0))).unwrap();
         assert!(errors.is_empty());
         let id = clips[0];
-        let before = e.render(0.0, 8.0, 0.0, 48000).unwrap();
+        let before = e.project();
         let result = crate::actions::control(&host, "generate_variation", &json!({
             "clip":id,"from":4.0,"to":8.0,"direction":"Electric bass, syncopated phrase, same tone.",
             "options":{"model":std::env::var("SYNKOPA_TEST_MODEL").unwrap_or_default(),"device":std::env::var("SYNKOPA_TEST_DEVICE").unwrap_or_default()}
         }), None, None).unwrap();
-        let take = result["take"].as_u64().unwrap();
+        let new_id = result["clipId"].as_u64().unwrap();
         let p = e.project();
-        let comp = &p.comps[0];
-        assert!(!comp.regions.iter().any(|r| r.take == take));
-        let t = comp.take(take).unwrap();
-        assert_eq!((t.start, t.len), (4.0, 4.0));
-        assert_eq!(before.len(), e.render(0.0, 8.0, 0.0, 48000).unwrap().len());
+        assert!(p.comps.is_empty());
+        let c = p.clips.iter().find(|c| c.id == new_id).unwrap();
+        assert_eq!((c.start, c.len), (4.0, 4.0));
         assert!(e.undo());
-        assert!(e.project().comps.is_empty());
-        assert!(e.redo());
-        let project_path = dir.path().join("Variation.synkopa");
-        e.save(&project_path).unwrap();
-        assert!(e.open(&project_path).unwrap().is_empty());
-        assert!(e.project().comps[0].take(take).is_some());
+        assert_eq!(e.project().clips, before.clips);
+    }
+
+    /// A starter-kit beat: bar 2 of an 8-bar pattern is replaced by a real ACE-Step variation.
+    /// Writes `before.wav` and `after.wav` (bars 1–4) to `SYNKOPA_TEST_OUT` for listening.
+    #[test]
+    #[ignore = "requires SYNKOPA_SKETCHPAD_HOME and SYNKOPA_TEST_OUT"]
+    fn native_pattern_variation_replaces_a_bar() {
+        use wave_engine::{Clip, ClipKind, Note, Pattern};
+        let out = PathBuf::from(std::env::var_os("SYNKOPA_TEST_OUT").unwrap());
+        let mut p = Project::routed();
+        let ch = |n: &str| p.channels.iter().find(|c| c.name == n).unwrap().id;
+        let (kick, clap, hat) = (ch("Kick"), ch("Clap"), ch("Hat"));
+        let mut notes = vec![];
+        for bar in 0..8 {
+            let b = bar as f32 * 16.0;
+            notes.extend([0.0, 6.0, 10.0].map(|s| Note::trigger(kick, b + s, None)));
+            notes.extend([4.0, 12.0].map(|s| Note::trigger(clap, b + s, None)));
+            notes.extend((0..8).map(|s| Note::trigger(hat, b + s as f32 * 2.0, None)));
+        }
+        p.patterns = vec![Pattern {
+            id: 1,
+            name: "Beat".into(),
+            color: "#4f8ef7".into(),
+            len: 32.0,
+            min_len: 32.0,
+            bar: 4.0,
+            notes,
+            swing: 0.0,
+            channel_loops: Default::default(),
+            channel_rates: Default::default(),
+            channel_loop_modes: Default::default(),
+        }];
+        let clip: Clip = serde_json::from_value(
+            json!({"id":1,"track":0,"start":0.0,"len":32.0,"offset":0.0,"kind":"pat","ref":1,"muted":false,"gain":0.0}),
+        )
+        .unwrap();
+        p.clips = vec![clip];
+        let host = Headless::new(p);
+        let e = host.engine();
+        let dir = tempfile::tempdir().unwrap();
+        e.save(&dir.path().join("Beat.synkopa")).unwrap();
+        let before = e.render(0.0, 16.0, 0.0, 48000).unwrap();
+        let result = crate::actions::control(&host, "generate_variation", &json!({
+            "clip":1,"from":4.0,"to":8.0,"direction":"Drum break variation, busier hi-hats, same kit and groove.",
+            "options":{"model":std::env::var("SYNKOPA_TEST_MODEL").unwrap_or_default(),"device":std::env::var("SYNKOPA_TEST_DEVICE").unwrap_or_default()}
+        }), None, None).unwrap();
+        let id = result["clipId"].as_u64().unwrap();
+        let p = e.project();
+        let mut lane: Vec<_> = p.clips.iter().map(|c| (c.start, c.len, c.kind)).collect();
+        lane.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(lane, vec![(0.0, 4.0, ClipKind::Pat), (4.0, 4.0, ClipKind::Audio), (8.0, 24.0, ClipKind::Pat)]);
+        assert!(p.clips.iter().any(|c| c.id == id));
+        let after = e.render(0.0, 16.0, 0.0, 48000).unwrap();
+        wave_engine::sources::write_wav(&out.join("before.wav"), &before, 48000).unwrap();
+        wave_engine::sources::write_wav(&out.join("after.wav"), &after, 48000).unwrap();
+        let bar2 = 2 * (48000.0 * 4.0 * 60.0 / p.bpm) as usize;
+        assert!(after[bar2..bar2 * 2].iter().any(|v| v.abs() > 0.01), "the variation sounds");
     }
 
     // Opt-in: runs the actual packaged renderer and downloads any missing weights to the specified test cache.

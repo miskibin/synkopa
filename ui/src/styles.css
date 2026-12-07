@@ -417,7 +417,6 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 .overlay { position: fixed; inset: 0; z-index: 70; background: var(--shadow2); display: flex; align-items: center; justify-content: center; }
 .audio-toast { position: fixed; z-index: 71; bottom: 16px; right: 16px; max-width: min(420px, calc(100% - 32px)); display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; color: var(--fg-hi); background: var(--dialog-bg); border: 1px solid var(--line3); border-left: 3px solid var(--amber); border-radius: 6px; box-shadow: 0 4px 20px var(--shadow); }
 .recdest { flex: none; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border-radius: 3px; font: 600 10px var(--sans); color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); }
-.notice-toast.variation-toast { top: 16px; bottom: auto; }
 .notice-toast { position: fixed; z-index: 70; bottom: 16px; left: 50%; transform: translateX(-50%); max-width: min(520px, calc(100% - 32px)); display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 10px 8px 12px; color: var(--fg-hi); background: var(--dialog-bg); border: 1px solid var(--line3); border-left: 3px solid var(--blue); border-radius: 6px; box-shadow: 0 4px 20px var(--shadow); }
 .audio-toast-message { flex: 1 1 140px; overflow-wrap: anywhere; }
 .audio-warning { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--fg-hi); }
@@ -2959,7 +2958,8 @@ button.chip { color: var(--fg); }
 .gen-take.on { background: var(--sel-bg); color: var(--blue-hi); box-shadow: inset 2px 0 var(--blue); }
 .gen-take.pending { cursor: default; color: var(--fg3); }
 .gen-play { width: 14px; flex: none; text-align: center; }
-.gen-take-name { width: 64px; flex: none; }
+.gen-take-name { width: 84px; flex: none; }
+.gen-take.orig:not(.on) { color: var(--fg3); }
 .gen-take svg { flex: 1; min-width: 0; height: 30px; }
 .gen-trim { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--tone1); color: var(--fg3); font-size: 11px; }
 .gen-trim input { flex: 1; min-width: 40px; }
@@ -2971,7 +2971,6 @@ button.chip { color: var(--fg); }
 .gen-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg2); cursor: pointer; }
 .gen-check input { margin: 0; accent-color: var(--blue); }
 .gen-sel { height: 26px; }
-.variation-toast .spin { flex: none; }
 
 /* Pump: curve buttons (two rows, a gap after the sidechain columns) */
 .pumpcurves { display: flex; flex-direction: column; gap: 4px; }

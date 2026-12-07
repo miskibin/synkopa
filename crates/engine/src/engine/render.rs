@@ -265,7 +265,7 @@ impl Engine {
 
     /// Renders what `scope` makes of the current project (a stem, the selected clips alone …).
     #[allow(clippy::too_many_arguments)]
-    fn render_scoped(
+    pub(super) fn render_scoped(
         &self,
         scope: &dyn Fn(Project) -> Project,
         from: f64,
@@ -856,7 +856,7 @@ pub const IN_PLACE_MAX_TAIL_S: f64 = super::AUTO_TAIL_MAX_S;
 
 /// `x` cut down to the beats `a..b` of the timeline (both inside it), the way the playlist's
 /// slice tool cuts a clip: the content stays where it plays, a fade at a cut edge goes.
-fn crop_clip(x: &mut Clip, a: f64, b: f64) {
+pub(super) fn crop_clip(x: &mut Clip, a: f64, b: f64) {
     let (start, end) = (x.start, x.start + x.len);
     let (a, b) = (a.max(start), b.min(end));
     if a > start {
@@ -872,7 +872,7 @@ fn crop_clip(x: &mut Clip, a: f64, b: f64) {
 
 /// The inserts clip `x` plays into: its own or its track's, and for a pattern each of its
 /// channels' own (the track's only for a channel without one).
-fn clip_sources(p: &Project, x: &Clip) -> Vec<Id> {
+pub(super) fn clip_sources(p: &Project, x: &Clip) -> Vec<Id> {
     let pat = (x.kind == ClipKind::Pat).then(|| p.patterns.iter().find(|pt| pt.id == x.source)).flatten();
     let Some(pt) = pat else { return vec![p.clip_insert(x)] };
     let mut v: Vec<Id> = vec![];
@@ -889,7 +889,7 @@ fn clip_sources(p: &Project, x: &Clip) -> Vec<Id> {
 /// keyed from other inserts (a bass ducked by the kick), and those keys must sound in the render
 /// as they do in the mix, heard nowhere (like a stem's, see [`stem_project`]). Adds back the
 /// clips that only feed such keys, and mutes every insert neither path needs.
-fn keep_keys(p: &mut Project, picked: &HashSet<Id>) {
+pub(super) fn keep_keys(p: &mut Project, picked: &HashSet<Id>) {
     let reach = |p: &Project, from: &[Id]| -> Vec<Id> {
         p.inserts.iter().filter(|m| from.iter().any(|&a| crate::routing::reaches(p, a, m.id))).map(|m| m.id).collect()
     };

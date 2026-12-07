@@ -1711,46 +1711,88 @@ export class MockBackend implements Backend {
     } finally { this.variationDownload = null; }
   }
   async cancelVariationDownload() { if (this.variationDownload) this.variationDownload.stop = true; }
-  async generateVariation(clipId: Id, from: number, to: number, _direction: string, options = {model:'', device:''}) {
-    if (options.device && options.device !== 'CPU') throw new Error(`Device ${options.device} is unavailable. Select Auto or another device.`);
-    const epoch = this.replacedAt;
+  // ---------- AI variations (app/src/sketchpad.rs `vary_*`, engine/variation.rs) ----------
+  private vary: { session: string; key: string; clip: Clip; from: number; to: number; epoch: number; takes: number; busy: { stop: boolean } | null; insert?: Id | null } | null = null;
+  private varyPeaks(seed: number) { return Array.from({ length: 240 }, (_, i) => 0.25 + 0.6 * Math.abs(Math.sin(i * 0.21 + seed))); }
+  private varyCurrent(id: string) {
+    const v = this.vary;
+    if (!v || v.session !== id) throw new Error('Choose a clip range first.');
+    return v;
+  }
+  async sketchVarySource(id: string, clipId: Id, from: number, to: number) {
+    const key = clipId + ':' + from + ':' + to;
+    if (this.vary?.session === id && this.vary.key === key) return { peaks: this.varyPeaks(0), takes: this.vary.takes };
+    if (this.vary?.session === id && this.vary.busy) throw new Error('A render is already running.');
     const c = this.p.clips.find(x => x.id === clipId);
-    if (!c || (c.kind !== 'audio' && c.kind !== 'comp') || !Number.isFinite(from) || !Number.isFinite(to)
-      || from < c.start || to > c.start+c.len+1e-8 || from >= to) throw new Error('Select a range inside the clip.');
-    const tempoState = () => JSON.stringify([this.p.bpm, this.p.tempoPoints ?? []]);
-    const tempoBefore = tempoState(), clock = tempoClock(this.p.tempoPoints, this.p.bpm);
-    const duration = clock.secondsAt(to) - clock.secondsAt(from);
+    if (!c) throw new Error('Clip no longer exists.');
+    if (c.kind === 'auto') throw new Error('Select an audio, comp or pattern clip.');
+    if (!Number.isFinite(from) || !Number.isFinite(to) || from < c.start - 1e-8 || to > c.start + c.len + 1e-8 || from >= to) throw new Error('Select a range inside the clip.');
+    from = Math.max(from, c.start); to = Math.min(to, c.start + c.len);
+    const clock = tempoClock(this.p.tempoPoints, this.p.bpm), duration = clock.secondsAt(to) - clock.secondsAt(from);
     if (duration < 0.1 || duration > 60) throw new Error('Select between 0.1 and 60 seconds inside the clip.');
-    const automated = () => c.kind === 'audio' && this.p.automations?.some(({target}) =>
-      (target.kind === 'clipGain' || target.kind === 'clipPan') && target.id === clipId);
-    if (automated()) throw new Error('Export this automated clip in place before generating a variation.');
-    if (c.kind === 'audio' && ((c.stretch ?? 1) !== 1 || (c.pitch ?? 0) !== 0 || (!c.resample && c.warp?.length)
-      || c.followTempo || tuneActive(c.tune) || c.norm || c.rev || c.polarity || c.swapStereo))
-      throw new Error('Export this processed clip in place before generating a variation.');
-    const clip = structuredClone(c);
-    const cp = c.kind === 'comp' ? this.p.comps?.find(x => x.id === c.ref) : undefined;
-    const sources = [...new Set(cp ? cp.takes.map(t => t.ref) : [c.ref])].map(id => [id, this.srcMeta.get(id)] as const);
-    const original = JSON.stringify(cp);
-    await delay(350);
-    if (this.replacedAt !== epoch || tempoState() !== tempoBefore || automated() || JSON.stringify(this.p.clips.find(x => x.id === clipId)) !== JSON.stringify(clip)
-      || sources.some(([id, source]) => this.srcMeta.get(id) !== source)
-      || (cp && JSON.stringify(this.p.comps?.find(x => x.id === cp.id)) !== original)) throw new Error('The source clip changed during generation.');
-    const prev = structuredClone(this.p);
-    const live = this.p.clips.find(x => x.id === clipId)!;
-    let comp = this.p.comps?.find(x => x.id === cp?.id);
-    if (!comp) {
-      const first = this.p.nextId++, end = c.offset + c.len;
-      comp = {id:this.p.nextId++,name:this.srcMeta.get(c.ref)?.name ?? 'Audio',xfade:0.01,
-        takes:[{id:first,name:'Original',ref:c.ref,start:0,len:end,offset:0}],regions:[{take:first,from:0,to:end,xfade:0}]};
-      (this.p.comps ??= []).push(comp);
-      Object.assign(live,{kind:'comp',ref:comp.id,followTempo:false,resample:false});
+    // engine: one destination insert renders before it; a pattern spread over several goes to the master
+    let insert = c.kind === 'pat' ? undefined : c.insert;
+    if (c.kind === 'pat') {
+      const pat = this.p.patterns.find(x => x.id === c.ref);
+      const own = c.insert ?? this.p.tracks[c.track]?.insert ?? 0;
+      const dests = [...new Set((this.p.channels ?? []).filter(ch => pat?.notes.some(n => n.ch === ch.id)).map(ch => ch.insert ?? own))];
+      insert = dests.length > 1 ? 0 : dests[0] !== undefined && dests[0] !== own ? dests[0] : c.insert;
     }
-    const source = this.p.nextId++, take = this.p.nextId++, name = 'Variation ' + comp.takes.length;
-    const meta: MockSource = {id:source,name,color:this.p.tracks[c.track].color,path:'recordings/'+source+'.wav',dur:duration,sr:48000,ch:2,peakDb:-3,seed:source};
-    this.srcMeta.set(source,meta); this.p.sources.push(strip(meta));
-    comp.takes.push({id:take,name,ref:source,start:c.offset+from-c.start,len:to-from,offset:0});
+    const busy = { stop: false };
+    const v = this.vary = { session: id, key, clip: structuredClone(c), from, to, epoch: this.replacedAt, takes: 0, busy: busy as { stop: boolean } | null, insert };
+    await delay(120);
+    v.busy = null;
+    if (busy.stop) { if (this.vary === v) this.vary = null; throw new Error('Cancelled.'); }
+    return { peaks: this.varyPeaks(0), takes: 0 };
+  }
+  async sketchVary(id: string, _direction: string, options = { model: '', device: '' }) {
+    const v = this.varyCurrent(id);
+    if (v.busy) throw new Error('A render is already running.');
+    if (v.takes >= 16) throw new Error('All 16 take slots are used.');
+    if (options.device && options.device !== 'CPU') throw new Error(`Device ${options.device} is unavailable. Select Auto or another device.`);
+    const busy = v.busy = { stop: false };
+    await delay(350);
+    v.busy = null;
+    if (busy.stop) throw new Error('Cancelled.');
+    if (this.vary !== v) throw new Error('The range changed during generation.');
+    const index = ++v.takes;
+    return { index, peaks: this.varyPeaks(index) };
+  }
+  async sketchVaryAudition(id: string, index: number | null) {
+    if (index == null) return;
+    const v = this.varyCurrent(id);
+    if (index > v.takes) throw new Error('Unknown take');
+  }
+  async sketchVaryReplace(id: string, index: number) {
+    const v = this.varyCurrent(id);
+    if (index === 0) throw new Error('Choose a variation.');
+    if (index > v.takes) throw new Error('Unknown take');
+    this.vary = null;
+    const cur = this.p.clips.find(x => x.id === v.clip.id);
+    if (this.replacedAt !== v.epoch || JSON.stringify(cur) !== JSON.stringify(v.clip)) throw new Error('The clip changed since the variation was made. Generate again.');
+    const prev = structuredClone(this.p), c = v.clip, { from, to } = v;
+    const baseName = (c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref)?.name : c.kind === 'comp' ? this.p.comps?.find(x => x.id === c.ref)?.name : this.srcMeta.get(c.ref)?.name) ?? 'Render';
+    const color = (c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref)?.color : this.srcMeta.get(c.ref)?.color) ?? '#47b8a8';
+    const clock = tempoClock(this.p.tempoPoints, this.p.bpm), name = baseName + ' variation';
+    const source = this.p.nextId++;
+    const meta: MockSource = { id: source, name, color, path: 'C:\\Users\\michal\\Music\\' + name + '.wav', dur: clock.secondsAt(to) - clock.secondsAt(from), sr: 48000, ch: 2, peakDb: -3, seed: source };
+    this.srcMeta.set(source, meta); this.p.sources.push(strip(meta));
+    const crop = (x: Clip, a: number, b: number): Clip => {
+      const s0 = Math.max(a, x.start), e0 = Math.min(b, x.start + x.len), r = { ...x, start: s0, len: e0 - s0 };
+      if (s0 > x.start) { r.offset = x.offset + (s0 - x.start); r.fadeIn = 0; }
+      if (e0 < x.start + x.len) r.fadeOut = 0;
+      return r;
+    };
+    const SEAM = 0.003, end = c.start + c.len, parts: Clip[] = [];
+    if (c.start < from - 1e-6) parts.push({ ...crop(c, c.start, from), fadeOut: SEAM });
+    if (end > to + 1e-6) parts.push({ ...crop(c, to, end), fadeIn: SEAM });
+    this.p.clips = this.p.clips.filter(x => x.id !== c.id);
+    parts.forEach((x, i) => this.p.clips.push(i ? { ...x, id: this.p.nextId++ } : x));
+    const clipId = this.p.nextId++;
+    this.p.clips.push({ ...newClip(clipId, c.track, from, to - from, 'audio', source), muted: c.muted,
+      fadeIn: from > c.start + 1e-6 ? SEAM : 0, fadeOut: to < end - 1e-6 ? SEAM : 0, ...(v.insert !== undefined ? { insert: v.insert } : {}) });
     this.pushUndo(prev); this.changed();
-    return take;
+    return { clipId, revision: this.revision };
   }
   async flattenComp(clipId: Id) {
     const c = this.p.clips.find(x => x.id === clipId);
@@ -2454,8 +2496,8 @@ export class MockBackend implements Backend {
   async sketchOpen() { return { ready: false, root: '', installable: false }; }
   async sketchInstall() { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
   async sketchSlip(): Promise<{peaks:number[]; start:number}> { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
-  async sketchClose() {}
-  async sketchCancel() {}
+  async sketchClose(id: string) { const v = this.vary; if (v && v.session === id) { if (v.busy) v.busy.stop = true; this.vary = null; } }
+  async sketchCancel(id: string) { const v = this.vary; if (v && v.session === id && v.busy) v.busy.stop = true; }
   async sketchGenerate(): Promise<{ index:number; peaks:number[]; start:number; maxStart:number }> { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
   async sketchAudition() { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
   async sketchPlace(): Promise<ImportResult> { throw new Error('Loop Sketchpad requires the desktop runtime.'); }

@@ -5,15 +5,15 @@ import { getBackend } from '../api/backend';
 import { t } from '../lib/i18n';
 import { replaceState } from '../state/store';
 import { closeGenerate, generateView, openGenerate } from '../state/generate';
-import { dismissVariation, hideVariation, openVariation, variation } from '../state/variation';
+import { clearVariation, openVariation, variation } from '../state/variation';
 import { setPref } from '../state/prefs';
 import { setU } from '../state/ui';
 import { settle } from '../test/settle';
 import { resync } from '../state/edit';
 import { GenerateHost } from './GenerateDialog';
 
-afterEach(() => { hideVariation(); dismissVariation(); closeGenerate(); setU('sel', []); cleanup(); vi.restoreAllMocks(); });
-const wait = (fn: () => void) => vi.waitFor(() => { settle(); fn(); });
+afterEach(() => { clearVariation(); closeGenerate(); setU('sel', []); cleanup(); vi.restoreAllMocks(); });
+const wait = (fn: () => void, timeout = 1000) => vi.waitFor(() => { settle(); fn(); }, { timeout });
 /** A plain audio clip in the store: the dialog only reads the project; the backend call is stubbed where it matters. */
 async function audioClip() {
   const state = await (await getBackend()).getState();
@@ -101,10 +101,10 @@ it('opens a variation of the selected clip, recommends a model and streams its d
   await wait(() => expect(variation()?.clip).toBe(clip.id));
   await wait(() => expect(document.querySelector('.gen-model')?.textContent).toContain(t('gen.m.XL Base')));
   expect([...document.querySelectorAll('option')].map(o => o.textContent)).toContain('Turbo · ' + t('gen.rec'));
-  expect(button(t('a.var.generate')).disabled).toBe(true);
+  expect(button(t('gen.generate3')).disabled).toBe(true);
   fireEvent.click(document.querySelector<HTMLButtonElement>('.gen-line .primary')!);
   await wait(() => expect(document.querySelector('.gen-bar')).toBeTruthy());
-  await wait(() => expect(button(t('a.var.generate')).disabled).toBe(false));
+  await wait(() => expect(button(t('gen.generate3')).disabled).toBe(false));
   setPref('variationModel', 'acestep-v15-turbo-Q4_K_M.gguf');
 });
 
@@ -118,26 +118,45 @@ it('the Variation tab explains how to pick a source when no clip is selected', a
   expect(variation()).toBeNull();
 });
 
-it('a variation opened from the clip menu survives as a toast after Generate', async () => {
+it('variations of a pattern list under the original in the window, audition alone and Replace the range', async () => {
   const b = await getBackend();
   vi.spyOn(b, 'sketchOpen').mockResolvedValue({ ready: true, root: '/models', installable: true });
-  await resync(); // the job remembers which project it belongs to
-  const clip = await audioClip();
-  vi.spyOn(b, 'generateVariation').mockResolvedValue(77);
+  await resync();
+  const pat = (await b.getState()).project.clips.find(c => c.kind === 'pat' && c.len >= 4)!;
+  const source = vi.spyOn(b, 'sketchVarySource');
+  const vary = vi.spyOn(b, 'sketchVary');
+  const audition = vi.spyOn(b, 'sketchVaryAudition');
+  const replaceSpy = vi.spyOn(b, 'sketchVaryReplace');
   render(() => <GenerateHost />);
-  openVariation(clip, clip.start);
-  await wait(() => expect(button(t('a.var.generate'))?.disabled).toBe(false));
-  fireEvent.click(button(t('a.var.generate')));
-  await wait(() => expect(document.querySelector('.variation-toast')).toBeTruthy());
-  expect(document.querySelector('.gendlg')).toBeNull();
-  // reopened while ready, Show take in the window reveals the take and closes the window
-  await wait(() => expect(variation()?.phase).toBe('ready'));
-  openGenerate('variation');
-  await wait(() => expect(button(t('a.var.show'))).toBeTruthy());
-  fireEvent.click(button(t('a.var.show')));
-  settle();
-  expect(generateView.open).toBe(false);
-  openGenerate('variation');
-  settle();
+  openVariation(pat, pat.start);
+  await wait(() => expect(button(t('gen.generate3'))?.disabled).toBe(false));
+  fireEvent.input(document.querySelector('.gen-prompt')!, { target: { value: 'busier hats' } });
+  fireEvent.click(button(t('gen.generate3')));
+  await wait(() => expect(document.querySelectorAll('.gen-take:not(.pending)').length).toBe(4), 4000);
+  expect(source).toHaveBeenCalledTimes(1);
+  expect(source.mock.calls[0].slice(1)).toEqual([pat.id, variation()!.from, variation()!.to]);
+  expect(vary).toHaveBeenCalledTimes(3);
+  expect(vary.mock.calls[0][1]).toBe('busier hats');
+  const names = [...document.querySelectorAll('.gen-take-name')].map(x => x.textContent);
+  expect(names).toEqual([t('gen.original'), t('gen.var', { n: 1 }), t('gen.var', { n: 2 }), t('gen.var', { n: 3 })]);
+  // the first variation is selected; the original plays alone for A/B
+  expect(document.querySelector('.gen-take.on .gen-take-name')?.textContent).toBe(t('gen.var', { n: 1 }));
+  fireEvent.click(document.querySelectorAll('.gen-take')[0]);
+  await wait(() => expect(audition).toHaveBeenLastCalledWith(expect.any(String), 0));
+  expect(button(t('gen.replace')).disabled).toBe(true);
+  fireEvent.click(document.querySelectorAll('.gen-take')[2]);
+  await wait(() => expect(button(t('gen.replace')).disabled).toBe(false));
+  // one more adds a single take
+  fireEvent.click(button(t('sk.another')));
+  await wait(() => expect(vary).toHaveBeenCalledTimes(4));
+  await wait(() => expect(document.querySelectorAll('.gen-take:not(.pending)').length).toBe(5), 2000);
+  await wait(() => expect(button(t('gen.replace')).disabled).toBe(false));
+  fireEvent.click(button(t('gen.replace')));
+  await wait(() => expect(generateView.open).toBe(false));
+  expect(replaceSpy).toHaveBeenCalledWith(expect.any(String), 2);
+  await resync();
+  const { clipId } = await (replaceSpy.mock.results[0].value as Promise<{ clipId: number }>);
+  const placed = (await b.getState()).project.clips.find(c => c.id === clipId)!;
+  expect([placed.kind, placed.track]).toEqual(['audio', pat.track]);
   expect(variation()).toBeNull();
 });
