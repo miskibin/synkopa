@@ -11,15 +11,16 @@ import { createMemo, For, Show, untrack } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
 import { ERR_NO_CHORD_MODEL, ERR_NO_STEM_MODEL, ERR_NO_STRUCTURE_MODEL } from '../api/errors';
-import type { ChordAnalysis, ChordLoop, ChordSegment, Id, Section, SectionLabel, StructureProgressStage } from '../api/types';
+import type { ChordAnalysis, ChordAuditionArgs, ChordAuditionMix, ChordLoop, ChordSegment, Id, Section, SectionLabel, StructureProgressStage } from '../api/types';
 import { chordsIn, defaultChordRange, foldRepeats, romanNumeral } from '../lib/chords';
 import { fmtBytes, fmtPos } from '../lib/format';
 import { t } from '../lib/i18n';
 import { barAt, beatAtBar, compiledSig } from '../lib/signatures';
 import {
   cancelStructureDownload, CHORDS, installChordModel, installStructureModels, refreshChordModel, refreshStructureModels, sendChordsToRoll,
-  setChordDetail, setSections, STRUCT_STAGES,
+  setAuditionMix, setChordDetail, setSections, STRUCT_STAGES,
 } from '../state/chords';
+import { say, U } from '../state/ui';
 import { channels, selChan } from '../state/pattern';
 import { S } from '../state/store';
 import { Segmented } from '../ui/Knob';
@@ -235,6 +236,76 @@ export function ChordsPanel(props: { clipId: Id; keyRoot?: number | null; minor?
   };
   const pickedIndex = () => { const p = pick(); return p && 'loop' in p ? p.loop : -1; };
 
+  // ---- hearing a loop: the song's own bars, its chords on the picked instrument, or both, looped ----
+  /** The loop that plays (`loop` into the shown analysis), since when (`t0`, ms) and how long one pass lasts. */
+  const [playing, setPlaying] = createSignal<{ loop: number; t0: number; secs: number; from: number; to: number } | null>(null);
+  // 0..1 through the loop's pass, for the moving line and the lit chord (only while a loop plays)
+  const [phase, setPhase] = createSignal(0);
+  let raf = 0, playReq = 0;
+  const frame = () => {
+    const p = playing();
+    if (!p) return;
+    setPhase((((performance.now() - p.t0) / 1000) % p.secs) / p.secs);
+    raf = requestAnimationFrame(frame);
+  };
+  const auditionArgs = (r: ChordAnalysis, where: { loop?: number; from?: number; to?: number }, mix: ChordAuditionMix, once = false): ChordAuditionArgs =>
+    ({ clipId: r.clipId, ...where, detail: r.detail, channel: channel(), mix, ...(r.structure ? { structure: true } : {}), ...(once ? { once } : {}) });
+  const stopPlaying = () => {
+    playReq++;
+    cancelAnimationFrame(raf);
+    if (playing()) { setPlaying(null); void be().previewStop(); }
+  };
+  /** ▶ on a card: loop `i` (again: stop it). It becomes the picked loop, what Send writes. */
+  const playLoop = async (i: number, keep = false) => {
+    const r = shown();
+    if (!r) return;
+    if (!keep && playing()?.loop === i) { stopPlaying(); return; }
+    setPick({ loop: i });
+    const id = ++playReq;
+    try {
+      const a = await be().chordsAudition(auditionArgs(r, { loop: i }, CHORDS.auditionMix));
+      if (id !== playReq) return;
+      // a new mix of the same loop goes on where it was; anything else starts from the top
+      const was = playing();
+      const t0 = keep && was && was.loop === i && Math.abs(was.secs - a.secs) < 1e-6 ? was.t0 : performance.now();
+      setPlaying({ loop: i, t0, secs: Math.max(1e-3, a.secs), from: a.from, to: a.to });
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(frame);
+    } catch (e) {
+      if (id !== playReq) return;
+      setPlaying(null);
+      say(t('d.chords.play.fail', { err: String((e as Error)?.message ?? e) }));
+    }
+  };
+  const pickMix = (m: ChordAuditionMix) => {
+    setAuditionMix(m);
+    const p = playing();
+    if (p) void playLoop(p.loop, true);
+  };
+  /** One chord, once, on the instrument (a click on it while no loop plays). */
+  const playChord = (from: number, to: number) => {
+    const r = shown();
+    if (!r || playing()) return;
+    void be().chordsAudition(auditionArgs(r, { from, to }, 'chords', true)).catch(e => say(t('d.chords.play.fail', { err: String((e as Error)?.message ?? e) })));
+  };
+  // another instrument: what plays is heard on it at once
+  effect(() => { channel(); const p = untrack(playing); if (p) void untrack(() => playLoop(p.loop, true)); });
+  // the analysis changed (detail, sections, the clip): the loop that played may be gone
+  effect(() => { shown(); untrack(stopPlaying); });
+  // the preview ended elsewhere (the song started, another preview, Stop)
+  let heard = false;
+  effect(() => {
+    const on = U.previewing;
+    if (!untrack(playing)) { heard = false; return; }
+    if (on) heard = true;
+    else if (heard) { heard = false; cancelAnimationFrame(raf); setPlaying(null); }
+  });
+  effect(() => { if (!playing()) heard = false; });
+  // Esc stops the loop (and leaves the dialog open)
+  const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && playing()) { e.preventDefault(); e.stopImmediatePropagation(); stopPlaying(); } };
+  window.addEventListener('keydown', esc, true);
+  onCleanup(() => { window.removeEventListener('keydown', esc, true); stopPlaying(); });
+
   return (
     <div class="chords" data-chords>
       <div class="row" style={{ 'justify-content': 'space-between', gap: '8px' }}>
@@ -336,7 +407,22 @@ export function ChordsPanel(props: { clipId: Id; keyRoot?: number | null; minor?
           <Show when={r().segments.length} fallback={<span class="note">{t('d.chords.none')}</span>}>
             <div class={['chords-loops', { dim: loading() }]} role="radiogroup" aria-label={t('d.chords.loops')} onKeyDown={radioKeys} data-chords-loops>
               <For each={r().loops}>
-                {(l, i) => <LoopCard loop={l} letter={loopLetter(i())} name={loopName(l, i())} on={pickedLoop() === l} pick={() => setPick({ loop: i() })} numeral={numeral} />}
+                {(l, i) => (
+                  <>
+                    <LoopCard loop={l} letter={loopLetter(i())} name={loopName(l, i())} on={pickedLoop() === l} pick={() => setPick({ loop: i() })} numeral={numeral}
+                      playing={playing()?.loop === i()} phase={phase} play={() => void playLoop(i())}
+                      playChord={s => playChord(l.start + s.start, l.start + s.end)} />
+                    <Show when={playing()?.loop === i()}>
+                      <div class="chords-hear" data-chords-hear>
+                        <span>{t('d.chords.play.hear')}</span>
+                        <Segmented small options={[t('d.chords.play.song'), t('d.chords.play.chords'), t('d.chords.play.both')]}
+                          value={() => (['song', 'chords', 'both'] as const).indexOf(CHORDS.auditionMix)}
+                          pick={k => pickMix((['song', 'chords', 'both'] as const)[k])} title={t('d.chords.play.mixTip')} />
+                        <span class="chords-hear-where">{t('d.chords.play.where', { at: spanText(playing()!.from, playing()!.to) })}</span>
+                      </div>
+                    </Show>
+                  </>
+                )}
               </For>
               <Show when={!r().loops.length}>
                 <span class="note">{t('d.chords.noLoop')}</span>
@@ -356,7 +442,7 @@ export function ChordsPanel(props: { clipId: Id; keyRoot?: number | null; minor?
               <button class="smallbtn chords-whole" onClick={() => setRange([r().start, r().end])} data-chords-whole>{t('d.chords.wholeClip')}</button>
             </div>
             <ChordStrip res={r()} range={range} setRange={setRange} loop={pickedLoop} picked={pickedIndex} pickLoop={i => setPick({ loop: i })}
-              dim={loading() || !!secRun()} />
+              dim={loading() || !!secRun()} playChord={playChord} />
 
             <div class="row chords-foot">
               <span class="mono chords-range" data-chords-range>
@@ -387,11 +473,21 @@ export function ChordsPanel(props: { clipId: Id; keyRoot?: number | null; minor?
 
 /** One loop: its chords drawn in time over its bars (each with its Roman numeral in the key), its length and how
  *  often it plays. Where it plays is lit on the timeline below. */
-function LoopCard(p: { loop: ChordLoop; letter: string; name: string; on: boolean; pick: () => void; numeral: (s: ChordSegment) => string }) {
+function LoopCard(p: {
+  loop: ChordLoop; letter: string; name: string; on: boolean; pick: () => void; numeral: (s: ChordSegment) => string;
+  playing: boolean; phase: () => number; play: () => void; playChord: (s: ChordSegment) => void;
+}) {
   const l = () => p.loop;
   const pct = (b: number) => (b / Math.max(1e-6, l().len)) * 100 + '%';
   const unsure = (s: ChordSegment) => s.confidence < 0.6;
+  const now = (s: ChordSegment) => p.playing && p.phase() * l().len >= s.start - 1e-6 && p.phase() * l().len < s.end;
   return (
+    <div class={['chords-loop-row', { playing: p.playing }]}>
+    <button class="chords-play" data-chords-play={p.letter} aria-pressed={p.playing ? 'true' : 'false'}
+      aria-label={t(p.playing ? 'd.chords.play.stopAria' : 'd.chords.play.aria', { x: p.name })}
+      title={t(p.playing ? 'd.chords.play.stopTip' : 'd.chords.play.tip')} onClick={() => p.play()}>
+      <svg viewBox="0 0 16 16" aria-hidden="true">{p.playing ? <rect x="4" y="4" width="8" height="8" rx="1" /> : <path d="M5 3.5v9l8-4.5z" />}</svg>
+    </button>
     <button class={['chords-loop', { on: p.on }]} role="radio" aria-checked={p.on ? 'true' : 'false'} onClick={() => p.pick()} data-chords-loop={p.letter}
       title={spansText(l())}
       aria-label={t('d.chords.loopAria', { x: p.name, chords: l().chords.map(s => s.name).join(' '), bars: l().bars, n: l().repeats })}>
@@ -402,20 +498,22 @@ function LoopCard(p: { loop: ChordLoop; letter: string; name: string; on: boolea
         </For>
         <For each={l().chords}>
           {s => (
-            <span class={['chords-loop-chord', minor(s) ? 'minor' : 'major', { unsure: unsure(s) }]}
-              style={{ left: pct(s.start), width: `calc(${pct(s.end)} - ${pct(s.start)})` }}
-              title={unsure(s) ? t('d.chords.unsure', { name: s.name, n: Math.round(s.confidence * 100) }) : s.name}>
+            <span class={['chords-loop-chord', minor(s) ? 'minor' : 'major', { unsure: unsure(s), now: now(s) }]} data-chords-loop-chord
+              style={{ left: pct(s.start), width: `calc(${pct(s.end)} - ${pct(s.start)})` }} onClick={() => p.playChord(s)}
+              title={(unsure(s) ? t('d.chords.unsure', { name: s.name, n: Math.round(s.confidence * 100) }) : s.name) + ' · ' + t('d.chords.play.chordTip')}>
               <b>{s.name}</b>
               <Show when={p.numeral(s)}><small>{p.numeral(s)}</small></Show>
             </span>
           )}
         </For>
+        <Show when={p.playing}><i class="chords-loop-head" style={{ left: p.phase() * 100 + '%' }} /></Show>
       </span>
       <span class="chords-loop-meta">
         <b>×{l().repeats}</b>
         <span>{t(l().bars === 1 ? 'd.chords.loopBars1' : 'd.chords.loopBars', { n: l().bars })}</span>
       </span>
     </button>
+    </div>
   );
 }
 
@@ -424,7 +522,7 @@ function LoopCard(p: { loop: ChordLoop; letter: string; name: string; on: boolea
  *  repetitions. */
 function ChordStrip(p: {
   res: ChordAnalysis; range: () => [number, number] | null; setRange: (r: [number, number]) => void; loop: () => ChordLoop | null;
-  picked: () => number; pickLoop: (i: number) => void; dim: boolean;
+  picked: () => number; pickLoop: (i: number) => void; dim: boolean; playChord: (from: number, to: number) => void;
 }) {
   let inner!: HTMLDivElement;
   const [width, setWidth] = createSignal(0);
@@ -500,7 +598,11 @@ function ChordStrip(p: {
       const hit: [number, number] = s ? [s.start, s.end] : cell(at, u.altKey);
       // Shift: grow the pick to take in what was clicked
       if (u.shiftKey && g) p.setRange([Math.min(g[0], hit[0]), Math.max(g[1], hit[1])]);
-      else p.setRange(hit);
+      else {
+        p.setRange(hit);
+        // a click on one chord: hear it
+        if (s) p.playChord(s.start, s.end);
+      }
     };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   };

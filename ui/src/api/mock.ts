@@ -53,7 +53,7 @@ import { synthVocal, vocalAt, vocalPeaks, type VocalSample } from './mockVocal';
 import type {
   AudioToMidiArgs, ClipSample, AudioToMidiResult,
   PreviewWave,
-  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
+  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
 } from './types';
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
@@ -1440,6 +1440,33 @@ export class MockBackend implements Backend {
     this.emit('structure-progress', { clipId, stage: 'complete', frac: 1 });
     return { clipId, start: c.start, end, detail, transpose, flats, segments: segs, loops: named, model: 'chordmini', structure: songForm };
   }
+  /** What `chords_audition` plays (app/src/chords_actions.rs): the mix may change while it loops, the rest restarts it. */
+  chordAudition: null | { key: string; mix: ChordAuditionArgs['mix']; once: boolean } = null;
+  async chordsAudition(a: ChordAuditionArgs): Promise<ChordAuditionResult> {
+    const an = await this.chordsAnalyze(a.clipId, a.detail ?? 'full', a.structure);
+    if (a.channel != null) {
+      const ch = (this.p.channels ?? []).find(c => c.id === a.channel);
+      if (!ch) throw new Error(`no channel ${a.channel}`);
+      if (ch.kind === 'sample') throw new Error(`channel ${a.channel} plays a sample, not notes: pick a melodic channel`);
+    }
+    let from: number, to: number;
+    if (a.loop != null) {
+      const l = an.loops[a.loop];
+      if (!l) throw new Error(`the clip has ${an.loops.length} chord loops, there is no loop ${a.loop}`);
+      from = l.start; to = l.start + l.len;
+    } else {
+      from = Math.min(Math.max(a.from ?? an.start, an.start), an.end); to = Math.min(Math.max(a.to ?? an.end, from), an.end);
+      if (!(to > from) || !chordsIn(an.segments, from, to).length) throw new Error('no chords were detected in that part of the clip');
+    }
+    const beats = to - from, secs = beats * this.spb(), once = !!a.once;
+    const key = [a.clipId, from, to, a.channel ?? null, an.detail, !!a.structure, once].join('|');
+    const cur = this.chordAudition;
+    // the same span looping: only the mix changes, the position goes on
+    const keep = !once && cur && !cur.once && cur.key === key && this.preview;
+    this.chordAudition = { key, mix: a.mix, once };
+    if (!keep) this.preview = { t0: performance.now(), dur: once ? secs : Number.POSITIVE_INFINITY, off: 0 };
+    return { from, to, beats, secs };
+  }
   async chordsToPattern(a: ChordsToPatternArgs): Promise<ChordsToPatternResult> {
     const an = await this.chordsAnalyze(a.clipId, a.detail ?? 'full', a.structure);
     let segs: ChordSegment[], start: number, end: number, clipLen: number | null = null;
@@ -2391,7 +2418,7 @@ export class MockBackend implements Backend {
   }
   // The mock has no synth audio or preset-preview position to report.
   async previewSynthPreset(_ch: Id, _name: string) {}
-  async previewStop() { this.preview = null; }
+  async previewStop() { this.preview = null; this.chordAudition = null; }
   async previewSource(id: Id) {
     const src = this.p.sources.find(s => s.id === id);
     if (!src) throw new Error('audio not loaded');

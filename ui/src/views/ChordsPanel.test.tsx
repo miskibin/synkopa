@@ -8,6 +8,7 @@ import { cleanup, fireEvent, render } from '@solidjs/testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTask, settle } from '../test/settle';
 import type { MockBackend } from '../api/mock';
+import { KEYS_DEFAULT_INSTRUMENT } from '../api/types';
 import type { ChordAnalysis, ChordDetail, Id } from '../api/types';
 
 let mock: MockBackend;
@@ -183,5 +184,110 @@ describe('song sections in the Chords panel', () => {
     await until(() => expect(q('[data-chords-sec-run]')).toBeTruthy());
     cleanup();
     expect(cancel).toHaveBeenCalledWith(clipId);
+  });
+});
+
+// Hearing a loop: ▶ on a card loops the song's bars, its chords on the picked instrument, or both, until stopped; a
+// chord clicked alone plays once. Nothing in the project changes.
+describe('hearing a chord loop', () => {
+  const ui = () => import('../state/ui');
+  it('▶ plays the loop (picking it) with the song and its chords; ▶ again stops it', async () => {
+    const play = vi.spyOn(mock, 'chordsAudition');
+    const stop = vi.spyOn(mock, 'previewStop');
+    const rev = (await mock.getState()).revision;
+    await mount();
+    await click(q('[data-chords-play="B"]'));
+    await until(() => expect(q('[data-chords-hear]')).toBeTruthy());
+    expect(play.mock.calls[0][0]).toMatchObject({ clipId, loop: 1, mix: 'both', channel: null });
+    expect(q('[data-chords-loop="B"]')!.getAttribute('aria-checked')).toBe('true');
+    expect(q('[data-chords-play="B"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect(q('[data-chords-hear]')!.textContent).toContain('Bars 17–20 on repeat');
+    expect((await mock.getState()).revision).toBe(rev);
+    await click(q('[data-chords-play="B"]'));
+    expect(stop).toHaveBeenCalled();
+    expect(q('[data-chords-hear]')).toBeNull();
+    expect(q('[data-chords-play="B"]')!.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('a new mix keeps the loop going where it was; the choice is kept for the next loop', async () => {
+    await mount();
+    await click(q('[data-chords-play="A"]'));
+    await until(() => expect(q('[data-chords-hear]')).toBeTruthy());
+    const started = (mock as unknown as { preview: { t0: number } }).preview.t0;
+    const play = vi.spyOn(mock, 'chordsAudition');
+    await click(btn('Chords'));
+    await until(() => expect(play).toHaveBeenCalled());
+    expect(play.mock.calls[0][0]).toMatchObject({ loop: 0, mix: 'chords' });
+    expect((mock as unknown as { preview: { t0: number } }).preview.t0).toBe(started);
+    expect(chords.CHORDS.auditionMix).toBe('chords');
+    await click(q('[data-chords-play="B"]'));
+    await until(() => expect(play.mock.calls.at(-1)![0]).toMatchObject({ loop: 1, mix: 'chords' }));
+    chords.setAuditionMix('both');
+  });
+
+  it('plays on the channel picked for sending; another channel is heard at once', async () => {
+    const id = 9001;
+    await mock.applyOps([{ op: 'putChannel', channel: { id, name: 'Keys', color: '#e0a44a', kind: 'keys', keys: { instrument: KEYS_DEFAULT_INSTRUMENT, dynamics: 0.5 }, vol: 0.8, pan: 0, mute: false, solo: false, insert: null, root: 60 } } as never]);
+    store.replaceState(await mock.getState());
+    await mount();
+    await click(q('[data-chords-play="A"]'));
+    await until(() => expect(q('[data-chords-hear]')).toBeTruthy());
+    const play = vi.spyOn(mock, 'chordsAudition');
+    const sel = q('[data-chords-channel]') as unknown as HTMLSelectElement;
+    sel.value = String(id);
+    fireEvent.change(sel);
+    await until(() => expect(play).toHaveBeenCalled());
+    expect(play.mock.calls[0][0]).toMatchObject({ loop: 0, channel: id });
+  });
+
+  it('Esc stops the loop and nothing else', async () => {
+    const stop = vi.spyOn(mock, 'previewStop');
+    await mount();
+    await click(q('[data-chords-play="A"]'));
+    await until(() => expect(q('[data-chords-hear]')).toBeTruthy());
+    const other = vi.fn();
+    window.addEventListener('keydown', other);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    window.removeEventListener('keydown', other);
+    expect(stop).toHaveBeenCalled();
+    expect(other).not.toHaveBeenCalled();
+    expect(q('[data-chords-hear]')).toBeNull();
+    // with nothing playing, Esc goes on as before (it closes the dialog)
+    fireEvent.keyDown(window, { key: 'Escape' });
+  });
+
+  it('a chord clicked alone plays once on the instrument', async () => {
+    const play = vi.spyOn(mock, 'chordsAudition');
+    await mount();
+    await click(qa('[data-chords-loop="B"] [data-chords-loop-chord]')[2]);
+    await until(() => expect(play).toHaveBeenCalled());
+    // loop B starts at bar 17 (beat 64); its third chord is beats 8..12 of it
+    expect(play.mock.calls[0][0]).toMatchObject({ clipId, from: 72, to: 76, mix: 'chords', once: true });
+    expect(q('[data-chords-hear]')).toBeNull();
+  });
+
+  it('a preview that ends elsewhere (the song started) ends the loop on screen; closing the dialog stops it', async () => {
+    const { setU } = await ui();
+    const stop = vi.spyOn(mock, 'previewStop');
+    await mount();
+    await click(q('[data-chords-play="A"]'));
+    await until(() => expect(q('[data-chords-hear]')).toBeTruthy());
+    setU('previewing', true); settle();
+    setU('previewing', false); settle();
+    expect(q('[data-chords-hear]')).toBeNull();
+    await click(q('[data-chords-play="A"]'));
+    await until(() => expect(q('[data-chords-hear]')).toBeTruthy());
+    stop.mockClear();
+    cleanup();
+    expect(stop).toHaveBeenCalled();
+  });
+
+  it('a failure says why and leaves nothing playing', async () => {
+    const { U } = await ui();
+    vi.spyOn(mock, 'chordsAudition').mockRejectedValue(new Error('no channel 99'));
+    await mount();
+    await click(q('[data-chords-play="A"]'));
+    await until(() => expect(U.readout).toContain('Could not play the chords: no channel 99'));
+    expect(q('[data-chords-hear]')).toBeNull();
   });
 });
