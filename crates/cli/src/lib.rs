@@ -55,12 +55,14 @@ READ
   catalog                                  effect types, parameters and presets
   schema                                   every op `apply` accepts, with an example
   analyze [--clip ID] [--exclude-fx ID]    detect tempo (BPM) and musical key
-  chords --clip ID [--simple]              the chords of an audio clip on the project's beats (ChordMini;
+  chords --clip ID [--simple] [--structure]              the chords of an audio clip on the project's beats (ChordMini;
                                            --simple: major and minor only) and the loops it repeats
+                                           --structure: use detected downbeats and label song sections
   chords --clip ID --to-pattern [--from B --to B | --loop N] [--channel ID] [--simple]
                                            those chords as block chords in a new pattern on the Playlist
                                            (default: the whole clip, on a new piano channel; --loop N: loop N
                                            of the analysis as a pattern of its length; one undo step)
+  structure-model [--install]              song structure model status or download (SHA-256 checked)
   chords [--install]                       chord model install state (--install: downloads ~17 MB, MIT,
                                            SHA-256 checked)
   audio-to-midi --clip ID [--preview] [--quantize STEPS] [--shortest S] [--velocity 0..1]
@@ -319,6 +321,7 @@ const SWITCHES: &[&str] = &[
     "replace",
     "rescan",
     "simple",
+    "structure",
     "stems",
     "stop",
     "tempo",
@@ -1107,6 +1110,8 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             }
             send(cx, a, "export_in_place", args)
         }
+        "structure-model" if a.has("install") => send(cx, a, "structure_model_install", json!({})),
+        "structure-model" => send(cx, a, "structure_model", json!({})),
         "chords" if a.has("install") => {
             eprintln!("downloading the ChordMini chord model (~17 MB; MIT licence)");
             send(cx, a, "chords_model_install", json!({}))
@@ -1127,10 +1132,10 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                         cx,
                         a,
                         "chords_to_pattern",
-                        json!({ "clipId": clip as u64, "detail": detail, "from": a.num("from").map_err(u)?, "to": a.num("to").map_err(u)?, "loop": lp, "channel": channel }),
+                        json!({ "clipId": clip as u64, "detail": detail, "from": a.num("from").map_err(u)?, "to": a.num("to").map_err(u)?, "loop": lp, "channel": channel, "structure": a.has("structure") }),
                     )
                 } else {
-                    send(cx, a, "chords_analyze", json!({ "clipId": clip as u64, "detail": detail }))
+                    send(cx, a, "chords_analyze", json!({ "clipId": clip as u64, "detail": detail, "structure": a.has("structure") }))
                 }
             }
             None => send(cx, a, "chords_model", json!({})),

@@ -4,16 +4,22 @@
 // whose clip repeats it under the song. For anything else (a bridge, a turnaround) the strip below shows every
 // chord on the clip's bars: drag to pick bars (Alt: beats), drag a picked edge to move it, Shift+click to extend,
 // click a chord to pick it, double-click for the whole clip.
+// Sections (opt-in, a download): the all-in-one model hears the song's form (intro, verse, chorus…) and its
+// downbeats; the strip shows the sections (click one to pick its bars), the loops are found on the downbeats and
+// named after the section they play in.
 import { createMemo, For, Show, untrack } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
-import { ERR_NO_CHORD_MODEL } from '../api/errors';
-import type { ChordAnalysis, ChordLoop, ChordSegment, Id } from '../api/types';
+import { ERR_NO_CHORD_MODEL, ERR_NO_STEM_MODEL, ERR_NO_STRUCTURE_MODEL } from '../api/errors';
+import type { ChordAnalysis, ChordLoop, ChordSegment, Id, Section, SectionLabel, StructureProgressStage } from '../api/types';
 import { chordsIn, defaultChordRange, foldRepeats, romanNumeral } from '../lib/chords';
 import { fmtBytes, fmtPos } from '../lib/format';
 import { t } from '../lib/i18n';
 import { barAt, beatAtBar, compiledSig } from '../lib/signatures';
-import { CHORDS, installChordModel, refreshChordModel, sendChordsToRoll, setChordDetail } from '../state/chords';
+import {
+  cancelStructureDownload, CHORDS, installChordModel, installStructureModels, refreshChordModel, refreshStructureModels, sendChordsToRoll,
+  setChordDetail, setSections, STRUCT_STAGES,
+} from '../state/chords';
 import { channels, selChan } from '../state/pattern';
 import { S } from '../state/store';
 import { Segmented } from '../ui/Knob';
@@ -41,6 +47,18 @@ const foldedText = (segs: readonly ChordSegment[]) =>
 
 /** A, B, C…: the loops are named like song sections. */
 const loopLetter = (i: number) => String.fromCharCode(65 + i);
+
+const SECTION_LABELS: readonly SectionLabel[] = ['intro', 'verse', 'chorus', 'bridge', 'inst', 'solo', 'break', 'outro'];
+/** A section's name in the musician's language: "Chorus". */
+const sectionName = (l: SectionLabel) => t(`d.chords.sec.label.${l}` as const);
+/** A loop's name: the section it plays in ("Verse", "Verse 2", from the engine, said in the musician's language),
+ *  else its letter. */
+function loopName(l: ChordLoop | undefined, i: number): string {
+  const m = l?.name ? /^(\w+)(?: (\d+))?$/.exec(l.name) : null;
+  const label = m?.[1].toLowerCase() as SectionLabel | undefined;
+  if (!m || !label || !SECTION_LABELS.includes(label)) return l?.name ?? loopLetter(i);
+  return m[2] ? `${sectionName(label)} ${m[2]}` : sectionName(label);
+}
 const minor = (s: ChordSegment) => s.quality === 'min' || s.quality === 'm7' || s.quality === 'dim';
 
 /** Fewest pixels per beat on the strip: a one-bar chord keeps room for its name (the strip scrolls). */
@@ -75,6 +93,27 @@ export function ChordsPanel(props: { clipId: Id; keyRoot?: number | null; minor?
   });
   // bumped when the model has been installed
   const [installed, setInstalled] = createSignal(0);
+  /** Keeps the musician's pick on a new analysis while it still applies (a loop by where it plays and its chords);
+   *  else a Playlist time selection over the clip, the longest-playing loop, or the whole clip. */
+  const adopt = (r: ChordAnalysis) => {
+    const prev = shown();
+    const fits = (g: [number, number]) => g[0] >= r.start - 1e-6 && g[1] <= r.end + 1e-6;
+    const loop = S.project.loop;
+    const last = lastRange();
+    if (!last || !fits(last)) setLastRange(defaultChordRange(r, loop));
+    const cur = pick();
+    if (cur && 'range' in cur && fits(cur.range)) return;
+    if (cur && 'loop' in cur) {
+      const was = prev?.loops[cur.loop];
+      const names = (l: ChordLoop) => l.chords.map(s => s.name).join(' ');
+      const k = !was ? cur.loop : Math.max(
+        r.loops.findIndex(l => Math.abs(l.start - was.start) < 1e-3 && Math.abs(l.len - was.len) < 1e-3),
+        r.loops.findIndex(l => names(l) === names(was)));
+      if (k >= 0 && k < r.loops.length) { if (k !== cur.loop) setPick({ loop: k }); return; }
+    }
+    const sel = !!loop && loop.b > r.start + 1e-6 && loop.a < r.end - 1e-6;
+    setPick(!sel && r.loops.length ? { loop: 0 } : { range: defaultChordRange(r, loop) });
+  };
   let req = 0;
   effect(() => {
     if (!key()) return;
@@ -84,18 +123,9 @@ export function ChordsPanel(props: { clipId: Id; keyRoot?: number | null; minor?
     be().chordsAnalyze(props.clipId, CHORDS.detail)
       .then(r => {
         if (id !== req) return;
-        setNeedModel(false); setRes(r);
-        const fits = (g: [number, number]) => g[0] >= r.start - 1e-6 && g[1] <= r.end + 1e-6;
-        const loop = S.project.loop;
-        const last = lastRange();
-        if (!last || !fits(last)) setLastRange(defaultChordRange(r, loop));
-        // keep the musician's pick while it still applies; else a Playlist time selection over the clip, the
-        // longest-playing loop, or the whole clip
-        const cur = pick();
-        if (cur && 'range' in cur && fits(cur.range)) return;
-        if (cur && 'loop' in cur && cur.loop < r.loops.length) return;
-        const sel = !!loop && loop.b > r.start + 1e-6 && loop.a < r.end - 1e-6;
-        setPick(!sel && r.loops.length ? { loop: 0 } : { range: defaultChordRange(r, loop) });
+        setNeedModel(false);
+        if (!untrack(withSections)) adopt(r);
+        setRes(r);
       })
       .catch(e => {
         if (id !== req) return;
@@ -105,24 +135,102 @@ export function ChordsPanel(props: { clipId: Id; keyRoot?: number | null; minor?
       .finally(() => { if (id === req) setLoading(false); });
   });
 
-  const pickedLoop = () => { const p = pick(), r = res(); return p && 'loop' in p && r ? r.loops[p.loop] ?? null : null; };
+  // ---- sections: a second, slower analysis over the chords (the stems and the all-in-one model) ----
+  refreshStructureModels();
+  const [sec, setSec] = createSignal<{ key: string; r: ChordAnalysis } | null>(null);
+  const [secRun, setSecRun] = createSignal<{ stage: StructureProgressStage; frac: number } | null>(null);
+  const [secErr, setSecErr] = createSignal<string | null>(null);
+  // the song is not separated yet and the stem model is missing (known only once the engine says so)
+  const [needStems, setNeedStems] = createSignal(false);
+  // bumped when the sections' models have been installed, or to try again
+  const [secTry, setSecTry] = createSignal(0);
+  const needAllin1 = () => CHORDS.sections && CHORDS.structModel != null && !CHORDS.structModel.installed;
+  const secReady = () => CHORDS.sections && !!CHORDS.structModel?.installed && !needStems();
+  /** The sections analysis of what is on screen, when the musician wants sections and it is done. */
+  const withSections = () => { const s = sec(); return CHORDS.sections && s && s.key === key() ? s.r : null; };
+  const shown = () => withSections() ?? res();
+  let secReq = 0;
+  let secJob: Promise<unknown> | null = null;
+  const offProgress = be().on('structure-progress', p => {
+    if (p.clipId === props.clipId && secRun() && p.stage !== 'complete') setSecRun({ stage: p.stage, frac: p.frac });
+  });
+  onCleanup(() => {
+    void offProgress.then(f => f());
+    // the dialog closed: a run still going is stopped (opening it again starts over, or answers from the cache)
+    secReq++;
+    if (secJob) void be().structureCancel(props.clipId);
+  });
+  const runSections = async (id: number, k: string) => {
+    // one analysis at a time: a run for the clip as it was is stopped first
+    if (secJob) { void be().structureCancel(props.clipId); await secJob.catch(() => {}); }
+    if (id !== secReq) return;
+    setSecErr(null);
+    setSecRun({ stage: 'prepare', frac: 0 });
+    const job = be().chordsAnalyze(props.clipId, CHORDS.detail, true);
+    secJob = job;
+    try {
+      const r = await job;
+      if (id !== secReq) return;
+      adopt(r);
+      setSec({ key: k, r });
+    } catch (e) {
+      if (id !== secReq) return;
+      const msg = String((e as Error)?.message ?? e);
+      if (msg.startsWith(ERR_NO_STEM_MODEL)) setNeedStems(true);
+      else if (msg.startsWith(ERR_NO_STRUCTURE_MODEL)) refreshStructureModels();
+      else if (msg !== 'cancelled') setSecErr(msg);
+    } finally {
+      if (secJob === job) secJob = null;
+      if (id === secReq) setSecRun(null);
+    }
+  };
+  effect(() => {
+    const k = key();
+    secTry();
+    if (!k || !secReady() || !res()) return;
+    if (untrack(sec)?.key === k) return;
+    const id = ++secReq;
+    void untrack(() => runSections(id, k));
+  });
+  /** "Sections" switched off, or the run cancelled: the chords stay, the sections go. */
+  const stopSections = () => {
+    secReq++;
+    if (secJob) void be().structureCancel(props.clipId);
+    setSecRun(null); setSecErr(null);
+    const r = res();
+    if (r && withSections()) adopt(r);
+    setSections(false);
+  };
+  const toggleSections = () => {
+    if (CHORDS.sections) { stopSections(); return; }
+    setNeedStems(false); setSecErr(null);
+    setSections(true);
+    refreshStructureModels();
+  };
+  const downloadSections = async () => {
+    if (await installStructureModels(needStems())) { setNeedStems(false); setSecTry(n => n + 1); }
+  };
+  const secSize = () => fmtBytes((needAllin1() ? CHORDS.structModel?.bytes ?? 0 : 0) + (needStems() ? CHORDS.stemModel?.bytes ?? 0 : 0));
+
+  const pickedLoop = () => { const p = pick(), r = shown(); return p && 'loop' in p && r ? r.loops[p.loop] ?? null : null; };
   const range = () => { const p = pick(); return p && 'range' in p ? p.range : null; };
   const setRange = (g: [number, number]) => { setPick({ range: g }); setLastRange(g); };
-  const picked = () => { const r = res(), g = range(); return r && g ? chordsIn(r.segments, g[0], g[1]) : []; };
+  const picked = () => { const r = shown(), g = range(); return r && g ? chordsIn(r.segments, g[0], g[1]) : []; };
   const canSend = () => !!pickedLoop() || picked().length > 0;
   const send = async () => {
-    const r = res(), p = pick();
+    const r = shown(), p = pick();
     if (!r || !p || !canSend() || busy()) return;
     setBusy(true);
     const where = 'loop' in p ? { loop: p.loop } : { from: p.range[0], to: p.range[1] };
     // the detail that produced the loops on screen (a Simple/Detailed switch may still be analysing)
-    await sendChordsToRoll({ clipId: r.clipId, ...where, detail: r.detail, channel: channel() });
+    // with sections the loops were found on the song's downbeats: the engine looks them up the same way (cached)
+    await sendChordsToRoll({ clipId: r.clipId, ...where, detail: r.detail, channel: channel(), ...(r.structure ? { structure: true } : {}) });
     setBusy(false);
   };
   const size = () => fmtBytes(CHORDS.model?.bytes ?? 0);
   /** The chord's Roman numeral in the picked key, as the clip sounds. */
   const numeral = (s: ChordSegment) => {
-    const r = res();
+    const r = shown();
     return props.keyRoot == null || !r ? '' : romanNumeral(s.root, s.quality, props.keyRoot + r.transpose, !!props.minor);
   };
   const pickedIndex = () => { const p = pick(); return p && 'loop' in p ? p.loop : -1; };
@@ -132,10 +240,70 @@ export function ChordsPanel(props: { clipId: Id; keyRoot?: number | null; minor?
       <div class="row" style={{ 'justify-content': 'space-between', gap: '8px' }}>
         <span class="tag9">{t('d.chords.title')}</span>
         <Show when={res()}>
-          <Segmented small options={[t('d.chords.full'), t('d.chords.simple')]} value={() => (CHORDS.detail === 'simple' ? 1 : 0)}
-            pick={i => setChordDetail(i === 1 ? 'simple' : 'full')} title={t('d.chords.detailTip')} />
+          <div class="row" style={{ gap: '8px' }}>
+            <button class={['smallbtn chords-secbtn', { on: CHORDS.sections }]} aria-pressed={CHORDS.sections ? 'true' : 'false'} data-chords-sections
+              title={t('d.chords.sec.tip')} onClick={toggleSections}>
+              {t('d.chords.sec.button')}
+            </button>
+            <Segmented small options={[t('d.chords.full'), t('d.chords.simple')]} value={() => (CHORDS.detail === 'simple' ? 1 : 0)}
+              pick={i => setChordDetail(i === 1 ? 'simple' : 'full')} title={t('d.chords.detailTip')} />
+          </div>
         </Show>
       </div>
+
+      <Show when={res() && CHORDS.sections && (needAllin1() || needStems() || CHORDS.structDownload)}>
+        <div class="chords-box" data-chords-sec-consent>
+          <span>{needAllin1() && needStems() ? t('d.chords.sec.needBoth', { size: secSize() })
+            : needStems() ? t('d.chords.sec.needStems', { size: secSize() }) : t('d.chords.sec.needModel', { size: secSize() })}</span>
+          <Show when={needAllin1()}>
+            <span class="mono sel-text chords-lic ell" title={CHORDS.structModel?.licenseNote}>{t('d.stems.license')}: {CHORDS.structModel?.licenseUrl?.replace(/^https?:\/\//, '')}</span>
+          </Show>
+          <Show when={CHORDS.structDownload} fallback={
+            <div class="row" style={{ 'justify-content': 'flex-end', gap: '8px' }}>
+              <Show when={CHORDS.structError}><span class="chords-err" role="alert">{CHORDS.structError}</span></Show>
+              <button class="smallbtn" onClick={stopSections}>{t('d.chords.sec.notNow')}</button>
+              <button class="smallbtn primary" data-chords-sec-download onClick={() => void downloadSections()}>
+                {CHORDS.structError ? t('d.stems.retry') : t('d.chords.download', { size: secSize() })}
+              </button>
+            </div>
+          }>
+            {d => (
+              <div class="row chords-secrun">
+                <span class="chords-secrun-txt">{t(d().model === 'allin1' ? 'd.chords.sec.dlModel' : 'd.chords.sec.dlStems', { pct: Math.round(d().frac * 100) + '%' })}</span>
+                <div class="stems-bar" role="progressbar" aria-label={t('d.chords.sec.downloading')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(d().frac * 100)}>
+                  <div style={{ width: d().frac * 100 + '%' }} />
+                </div>
+                <button class="smallbtn" onClick={cancelStructureDownload}>{t('d.stems.cancel')}</button>
+              </div>
+            )}
+          </Show>
+        </div>
+      </Show>
+      <Show when={secRun()}>
+        {s => (
+          <div class="chords-box" data-chords-sec-run>
+            <div class="row chords-secrun">
+              <div class="spin" />
+              <span class="chords-secrun-txt">{t(STRUCT_STAGES[s().stage], { pct: Math.round(s().frac * 100) + '%' })}</span>
+              <Show when={s().stage === 'separate'}>
+                <div class="stems-bar" role="progressbar" aria-label={t('d.chords.sec.separating')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(s().frac * 100)}>
+                  <div style={{ width: s().frac * 100 + '%' }} />
+                </div>
+              </Show>
+              <button class="smallbtn" data-chords-sec-cancel onClick={stopSections}>{t('d.stems.cancel')}</button>
+            </div>
+            <span class="chords-lic">{t('d.chords.sec.slow')}</span>
+          </div>
+        )}
+      </Show>
+      <Show when={secErr()}>
+        <div class="chords-box" role="alert">
+          <div class="row" style={{ gap: '8px' }}>
+            <span class="chords-err">{t('d.chords.sec.failed', { err: secErr()! })}</span>
+            <button class="smallbtn" onClick={() => { setSecErr(null); setSecTry(n => n + 1); }}>{t('d.stems.retry')}</button>
+          </div>
+        </div>
+      </Show>
 
       <Show when={needModel()}>
         <div class="chords-box">
@@ -163,12 +331,12 @@ export function ChordsPanel(props: { clipId: Id; keyRoot?: number | null; minor?
         <div class="note err">{err()}</div>
       </Show>
 
-      <Show when={res()}>
+      <Show when={shown()}>
         {r => (
           <Show when={r().segments.length} fallback={<span class="note">{t('d.chords.none')}</span>}>
             <div class={['chords-loops', { dim: loading() }]} role="radiogroup" aria-label={t('d.chords.loops')} onKeyDown={radioKeys} data-chords-loops>
               <For each={r().loops}>
-                {(l, i) => <LoopCard loop={l} letter={loopLetter(i())} on={pickedLoop() === l} pick={() => setPick({ loop: i() })} numeral={numeral} />}
+                {(l, i) => <LoopCard loop={l} letter={loopLetter(i())} name={loopName(l, i())} on={pickedLoop() === l} pick={() => setPick({ loop: i() })} numeral={numeral} />}
               </For>
               <Show when={!r().loops.length}>
                 <span class="note">{t('d.chords.noLoop')}</span>
@@ -187,12 +355,13 @@ export function ChordsPanel(props: { clipId: Id; keyRoot?: number | null; minor?
               <span class="chords-hint">{t('d.chords.stripHint')}</span>
               <button class="smallbtn chords-whole" onClick={() => setRange([r().start, r().end])} data-chords-whole>{t('d.chords.wholeClip')}</button>
             </div>
-            <ChordStrip res={r()} range={range} setRange={setRange} loop={pickedLoop} picked={pickedIndex} pickLoop={i => setPick({ loop: i })} dim={loading()} />
+            <ChordStrip res={r()} range={range} setRange={setRange} loop={pickedLoop} picked={pickedIndex} pickLoop={i => setPick({ loop: i })}
+              dim={loading() || !!secRun()} />
 
             <div class="row chords-foot">
               <span class="mono chords-range" data-chords-range>
                 {pickedLoop()
-                  ? t('d.chords.loopFoot', { x: loopLetter(pickedIndex()), bars: pickedLoop()!.bars, bar: barAt(compiledSig(S.project.sigPoints), pickedLoop()!.start + 1e-6) + 1 })
+                  ? t('d.chords.loopFoot', { x: loopName(pickedLoop()!, pickedIndex()), bars: pickedLoop()!.bars, bar: barAt(compiledSig(S.project.sigPoints), pickedLoop()!.start + 1e-6) + 1 })
                   : range() ? (picked().length === 1 ? t('d.chords.count1') : t('d.chords.count', { n: picked().length })) : ''}
               </span>
               <div style={{ flex: 1 }} />
@@ -218,15 +387,15 @@ export function ChordsPanel(props: { clipId: Id; keyRoot?: number | null; minor?
 
 /** One loop: its chords drawn in time over its bars (each with its Roman numeral in the key), its length and how
  *  often it plays. Where it plays is lit on the timeline below. */
-function LoopCard(p: { loop: ChordLoop; letter: string; on: boolean; pick: () => void; numeral: (s: ChordSegment) => string }) {
+function LoopCard(p: { loop: ChordLoop; letter: string; name: string; on: boolean; pick: () => void; numeral: (s: ChordSegment) => string }) {
   const l = () => p.loop;
   const pct = (b: number) => (b / Math.max(1e-6, l().len)) * 100 + '%';
   const unsure = (s: ChordSegment) => s.confidence < 0.6;
   return (
     <button class={['chords-loop', { on: p.on }]} role="radio" aria-checked={p.on ? 'true' : 'false'} onClick={() => p.pick()} data-chords-loop={p.letter}
       title={spansText(l())}
-      aria-label={t('d.chords.loopAria', { x: p.letter, chords: l().chords.map(s => s.name).join(' '), bars: l().bars, n: l().repeats })}>
-      <span class="chords-loop-letter">{p.letter}</span>
+      aria-label={t('d.chords.loopAria', { x: p.name, chords: l().chords.map(s => s.name).join(' '), bars: l().bars, n: l().repeats })}>
+      <span class={['chords-loop-letter', { named: p.name !== p.letter }]} title={p.name}>{p.name}</span>
       <span class="chords-loop-bars">
         <For each={Array.from({ length: l().bars - 1 }, (_, i) => i + 1)}>
           {k => <i class="chords-loop-barline" style={{ left: pct((k * l().len) / l().bars) }} />}
@@ -336,6 +505,7 @@ function ChordStrip(p: {
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   };
   const hover = (e: PointerEvent) => { inner.style.cursor = edgeAt(beatAt(e.clientX), p.range()) >= 0 ? 'ew-resize' : ''; };
+  const isPicked = (s: Section) => { const g = p.range(); return !!g && Math.abs(g[0] - s.start) < 1e-6 && Math.abs(g[1] - s.end) < 1e-6; };
   const tip = (s: ChordSegment) => t('d.chords.segTip', { name: s.name, from: fmtPos(s.start), beats: +(s.end - s.start).toFixed(2), n: Math.round(s.confidence * 100) });
   // the picked loop's full repetitions inside its stretches
   const reps = createMemo(() => {
@@ -356,23 +526,39 @@ function ChordStrip(p: {
         <div class="chords-ruler">
           <For each={bars()}>{b => <span style={{ left: pct(b.beat) }}>{b.n}</span>}</For>
         </div>
-        {/* the song's form: where each loop plays, by its letter */}
-        <div class="chords-form">
-          <For each={p.res.loops}>
-            {(l, i) => (
-              <For each={l.spans}>
-                {sp => (
-                  <button class={['chords-form-band', { on: p.picked() === i() }]} tabindex={-1} data-chords-band={loopLetter(i())}
-                    style={{ left: pct(sp[0]), width: `calc(${pct(sp[1])} - ${pct(sp[0])})` }}
-                    title={t('d.chords.bandTip', { x: loopLetter(i()) })}
-                    onPointerDown={e => { e.stopPropagation(); }} onClick={() => p.pickLoop(i())}>
-                    {loopLetter(i())}
-                  </button>
-                )}
-              </For>
-            )}
-          </For>
-        </div>
+        {/* the song's sections as the all-in-one model hears them (click one to pick its bars); without them, the
+            song's form as the loops make it: where each loop plays, by its letter */}
+        <Show when={p.res.structure?.sections.length} fallback={
+          <div class="chords-form">
+            <For each={p.res.loops}>
+              {(l, i) => (
+                <For each={l.spans}>
+                  {sp => (
+                    <button class={['chords-form-band', { on: p.picked() === i() }]} tabindex={-1} data-chords-band={loopLetter(i())}
+                      style={{ left: pct(sp[0]), width: `calc(${pct(sp[1])} - ${pct(sp[0])})` }}
+                      title={t('d.chords.bandTip', { x: loopName(l, i()) })}
+                      onPointerDown={e => { e.stopPropagation(); }} onClick={() => p.pickLoop(i())}>
+                      {loopName(l, i())}
+                    </button>
+                  )}
+                </For>
+              )}
+            </For>
+          </div>
+        }>
+          <div class="chords-form" data-chords-secs>
+            <For each={p.res.structure!.sections}>
+              {s => (
+                <button class={['chords-sec', s.label, { on: isPicked(s) }]} tabindex={-1} data-chords-sec={s.label}
+                  style={{ left: pct(s.start), width: `calc(${pct(s.end)} - ${pct(s.start)})` }}
+                  title={t('d.chords.sec.bandTip', { name: sectionName(s.label), at: spanText(s.start, s.end), n: Math.round(s.confidence * 100) })}
+                  onPointerDown={e => { e.stopPropagation(); }} onClick={() => p.setRange([s.start, s.end])}>
+                  <span>{sectionName(s.label)}</span>
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
         <div class="chords-lane">
           <For each={p.res.segments}>
             {s => (

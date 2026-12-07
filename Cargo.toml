@@ -21,6 +21,7 @@ members = [
     "crates/demo-synth",
     "crates/stems",
     "crates/chords",
+    "crates/structure",
     "crates/game",
     "crates/loop-sketchpad",
     # the vendored automation bridge: a member so its handshake regression test runs in CI
@@ -66,6 +67,7 @@ wave-session = { path = "crates/session" }
 wave-rmvpe = { path = "crates/rmvpe" }
 wave-stems = { path = "crates/stems" }
 wave-chords = { path = "crates/chords" }
+wave-structure = { path = "crates/structure" }
 wave-game = { path = "crates/game" }
 wave-midi-in = { path = "crates/midi-in" }
 wave-stretch = { path = "crates/stretch" }

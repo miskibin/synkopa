@@ -1,7 +1,7 @@
 // The mock's port of crates/engine/src/chord_loops.rs: the same cases as chord_loops_tests.rs.
 import { describe, expect, it } from 'vitest';
-import type { ChordLoop, ChordQuality, ChordSegment } from '../api/types';
-import { findChordLoops } from './chordLoops';
+import type { ChordLoop, ChordQuality, ChordSegment, Section } from '../api/types';
+import { findChordLoops, nameChordLoops } from './chordLoops';
 import { chordName } from './chords';
 
 type C = [number, ChordQuality];
@@ -64,5 +64,28 @@ describe('findChordLoops', () => {
     const segs = song([Cc, G, Cc, G], 12);
     const l = findChordLoops(segs, [[12, 4], [16, 4], [20, 4], [24, 4]], 4, true, false)[0];
     expect([names(l), l.start, l.repeats]).toEqual([['C', 'G'], 12, 2]);
+  });
+});
+
+describe('section names', () => {
+  const loopAt = (spans: [number, number][]): ChordLoop => ({ start: 0, len: 4, bars: 1, chords: [], spans, repeats: 2, agreement: 1 });
+  const section = (start: number, end: number, label: Section['label']): Section => ({ start, end, label, confidence: 1 });
+
+  it('sums disjoint occurrences and numbers shared labels', () => {
+    const loops = [loopAt([[0, 5], [20, 25]]), loopAt([[30, 40]])];
+    nameChordLoops(loops, [section(0, 3, 'verse'), section(22, 25, 'verse'), section(30, 40, 'verse')]);
+    expect(loops.map(loop => loop.name)).toEqual(['Verse', 'Verse 2']);
+  });
+
+  it('leaves ties and missing coverage unnamed', () => {
+    const loops = [loopAt([[0, 10]])];
+    nameChordLoops(loops, [section(0, 5, 'verse'), section(5, 10, 'chorus')]);
+    expect(loops[0].name).toBeUndefined();
+    nameChordLoops(loops, [section(0, 8, 'verse'), section(0, 8, 'chorus')]);
+    expect(loops[0].name).toBeUndefined();
+    nameChordLoops(loops, [section(0, 10, 'chorus')]);
+    expect(loops[0].name).toBe('Chorus');
+    nameChordLoops(loops, []);
+    expect(loops[0].name).toBeUndefined();
   });
 });

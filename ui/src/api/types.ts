@@ -525,19 +525,29 @@ export interface ChordAnalysis {
   segments: ChordSegment[];
   /** The progressions the clip repeats (verse, chorus…), longest-playing first. */
   loops: ChordLoop[];
+  structure?: Structure;
   model: string;
 }
+export type SectionLabel = 'intro' | 'verse' | 'chorus' | 'bridge' | 'inst' | 'solo' | 'break' | 'outro';
+/** Section range in project beats, with the mean probability of the label. */
+export interface Section { start: number; end: number; label: SectionLabel; confidence: number }
+/** Detected downbeats and sections, clipped to the analyzed audio clip. */
+export interface Structure { model: string; downbeats: number[]; sections: Section[] }
+export type StructureProgressStage = 'chords' | 'prepare' | 'separate' | 'spectrogram' | 'infer' | 'decode' | 'complete';
+export interface StructureProgress { clipId: Id; stage: StructureProgressStage; frac: number }
 /** A repeating chord progression (crates/engine/src/chord_loops.rs): its first full repetition starts at project
  *  beat `start` and lasts `len` beats (`bars` bars); `chords` in beats from its start, each the chord most
  *  repetitions play there (`confidence` = the share that agree); `spans` = where it plays `[from, to)`;
  *  `repeats` = full repetitions; `agreement` 0..1 = how consistently the repetitions match it. */
 export interface ChordLoop {
   start: number; len: number; bars: number; chords: ChordSegment[]; spans: [number, number][]; repeats: number; agreement: number;
+  name?: string;
 }
 /** `chords_to_pattern`: `from..to` (project beats, default the whole clip), or `loop` = an index into `loops`. */
-export interface ChordsToPatternArgs { clipId: Id; from?: number; to?: number; loop?: number | null; detail?: ChordDetail; channel?: Id | null }
+export interface ChordsToPatternArgs { clipId: Id; from?: number; to?: number; loop?: number | null; detail?: ChordDetail; channel?: Id | null; structure?: boolean }
 /** `chords_model`: the chord recognition model (downloaded on first use). */
 export interface ChordModelStatus { id: string; name: string; bytes: number; installed: boolean; licenseNote: string; licenseUrl: string; path: string }
+export type StructureModelStatus = ChordModelStatus;
 /** `audio_to_midi` (Convert to MIDI, melody): `shortest` seconds, `quantize` steps (0 = as sung), `velocity` 0..1
  *  (null = follow the singing), `low`/`high` MIDI keys (null = no limit), `channel` (null = a new piano),
  *  `preview` = answer the notes without changing the project. */

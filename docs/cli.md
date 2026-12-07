@@ -188,7 +188,9 @@ steps is read once.
 | `synkopa schema` | every op `apply` accepts, with units and an example |
 | `synkopa analyze [--clip ID] [--exclude-fx ID]` | detect tempo (BPM, ½×/2× candidates) and musical key (top 3 candidates, 12-note chroma, tuning offset) |
 | `synkopa chords --clip ID [--simple]` | the chords of an audio clip on the project's beats: per chord `start`/`end` (beats), `root` (0 = C), `quality` (`maj`, `min`, `7`, `maj7`, `m7`, `sus2`, `sus4`, `dim`), `name` ("Bbmaj7", spelled for the clip's key) and `confidence`; transposed with the clip's own pitch shift. `--simple`: major and minor only. Needs the ChordMini model (`synkopa chords --install`, ~17 MB, MIT) |
-| `synkopa chords --clip ID --to-pattern [--from B --to B] [--channel ID] [--simple]` | those chords as block chords in a new pattern on the Playlist (default: the whole clip, on a new piano channel); one undo step |
+| `synkopa chords --clip ID --to-pattern [--from B --to B \| --loop N] [--channel ID] [--simple] [--structure]` | those chords as block chords in a new pattern on the Playlist (default: the whole clip, on a new piano channel); `--loop N`: loop N of the analysis (0 = the longest-playing) once, in a pattern of its length whose clip repeats it where it plays; one undo step |
+| `synkopa chords --clip ID --structure` | also the song's sections and downbeats (all-in-one model): `structure.sections` (`start`/`end` in beats, `label` `intro`/`verse`/`chorus`/`bridge`/`inst`/`solo`/`break`/`outro`, `confidence`) and `structure.downbeats`; the `loops` are then found on the detected bars and carry a `name` ("Verse", "Chorus 2") when one section covers at least 60% of where they play. Audio not separated yet is separated first (needs the HTDemucs model). Pass `--structure` with `--to-pattern --loop N` too, so N refers to these loops |
+| `synkopa structure-model [--install]` | the song structure model's status, or download it (`--install`, ~12 MB, SHA-256 checked) |
 
 ## Editing
 

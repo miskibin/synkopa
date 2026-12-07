@@ -98,10 +98,6 @@ pub fn placed_json(p: &PlacedStems, revision: u64) -> Value {
     json!({ "sourceIds": p.source_ids, "clipIds": p.clip_ids, "track": p.track, "mutedClip": p.muted_clip, "revision": revision })
 }
 
-/// One extraction at a time: a second would double the memory (each holds the model, ~2.5 GB
-/// while running) and halve the speed of both.
-static RUNNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 /// Separates clip `clip_id` into the stems `which` and places them (see the module docs).
 /// `progress(stage, frac)` reports `"prepare"`, `"load"` (the model), `"separate"` (0..1) and
 /// `"place"`. `Ok(None)` when `cancel` was raised: nothing is left behind.
@@ -126,9 +122,7 @@ pub fn extract(
             (wave_stems::MODEL_BYTES as f64 / 1e6).round()
         ));
     }
-    let Ok(_one) = RUNNING.try_lock() else {
-        return Err("stems are already being extracted from another clip; wait for it or cancel it".into());
-    };
+    let _one = wave_stems::separation_slot()?;
     progress("prepare", 0.0);
     let region = engine.stem_region(clip_id, CONTEXT_S).map_err(|e| e.to_string())?;
     let (mut l, mut r): (Vec<f32>, Vec<f32>) = region.data.as_chunks::<2>().0.iter().map(|f| (f[0], f[1])).unzip();
@@ -171,6 +165,16 @@ pub fn extract(
             }
         }
     }
+    let full_source = region.from_s == 0.0 && region.data.len() == region.source_audio.frames * 2;
+    let cache_bytes = l.len().saturating_mul(4 * size_of::<f32>());
+    let cache_order = wave_structure::INPUT_STEMS.map(|name| sep.sources().iter().position(|s| s == name));
+    let mut structure_stems = match cache_order {
+        [Some(bass), Some(drums), Some(other), Some(vocals)] if full_source && cache_bytes <= 256 * 1024 * 1024 => {
+            let stems = std::array::from_fn(|_| Vec::with_capacity(l.len()));
+            Some(([bass, drums, other, vocals], stems))
+        }
+        _ => None,
+    };
     let res = sep.separate(
         &l,
         &r,
@@ -179,6 +183,11 @@ pub fn extract(
             !cancel.load(Ordering::Relaxed)
         },
         |stems| {
+            if let Some((order, mono)) = &mut structure_stems {
+                for (dest, &index) in mono.iter_mut().zip(order.iter()) {
+                    wave_structure::append_mono(dest, &stems[index]);
+                }
+            }
             for (w, &i) in writers.iter_mut().zip(&idx) {
                 for v in &stems[i] {
                     w.write_sample(*v).map_err(|e| e.to_string())?;
@@ -209,6 +218,9 @@ pub fn extract(
     if cancel.load(Ordering::Relaxed) {
         cleanup(&paths);
         return Ok(None);
+    }
+    if let Some((_, stems)) = structure_stems {
+        engine.cache_structure_stems(&region.clip, &region.source_audio, std::sync::Arc::new(stems));
     }
     progress("place", 1.0);
     let mut files = Vec::with_capacity(paths.len());

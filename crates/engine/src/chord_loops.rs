@@ -44,6 +44,31 @@ pub struct ChordLoop {
     pub repeats: u32,
     /// 0..1: share of the heard cells that agree with the loop.
     pub agreement: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// Names loops in display order by total coverage across all their occurrences.
+pub fn name_loops(loops: &mut [ChordLoop], sections: &[crate::structure::Section]) {
+    let mut counts = std::collections::BTreeMap::new();
+    for chord_loop in loops {
+        let duration: f64 = chord_loop.spans.iter().map(|[a, b]| b - a).sum();
+        let mut coverage = std::collections::BTreeMap::<_, f64>::new();
+        for section in sections {
+            let overlap: f64 = chord_loop.spans.iter().map(|[a, b]| (b.min(section.end) - a.max(section.start)).max(0.0)).sum();
+            *coverage.entry(section.label).or_default() += overlap;
+        }
+        let mut winners = coverage.into_iter().filter(|(_, span)| duration > 0.0 && *span >= 0.6 * duration);
+        chord_loop.name = match (winners.next(), winners.next()) {
+            (Some((label, _)), None) => {
+                let count = counts.entry(label).or_insert(0);
+                *count += 1;
+                let title = label.title();
+                Some(if *count == 1 { title.to_owned() } else { format!("{title} {count}") })
+            }
+            _ => None,
+        };
+    }
 }
 
 /// One bar of the grid: where it starts and how long it is (beats), and its cells (a chord
@@ -346,6 +371,7 @@ fn to_loop(grid: &[Bar], c: &Candidate, spans: &[(usize, usize)], repeats: u32, 
     }
     let beat_end = |b: usize| grid[b - 1].start + grid[b - 1].len;
     ChordLoop {
+        name: None,
         start: grid[c.phase].start,
         len: at,
         bars: c.period as u32,
@@ -359,3 +385,39 @@ fn to_loop(grid: &[Bar], c: &Candidate, spans: &[(usize, usize)], repeats: u32, 
 #[cfg(test)]
 #[path = "chord_loops_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod structure_name_tests {
+    use super::*;
+    use crate::structure::{Section, SectionLabel};
+
+    fn loop_at(spans: Vec<[f64; 2]>) -> ChordLoop {
+        ChordLoop { start: 0.0, len: 4.0, bars: 1, chords: vec![], spans, repeats: 2, agreement: 1.0, name: None }
+    }
+
+    fn section(start: f64, end: f64, label: SectionLabel) -> Section {
+        Section { start, end, label, confidence: 1.0 }
+    }
+
+    #[test]
+    fn sums_disjoint_occurrences_and_numbers_shared_labels() {
+        let mut loops = [loop_at(vec![[0.0, 5.0], [20.0, 25.0]]), loop_at(vec![[30.0, 40.0]])];
+        let sections =
+            [section(0.0, 3.0, SectionLabel::Verse), section(22.0, 25.0, SectionLabel::Verse), section(30.0, 40.0, SectionLabel::Verse)];
+        name_loops(&mut loops, &sections);
+        assert_eq!(loops.map(|l| l.name), [Some("Verse".into()), Some("Verse 2".into())]);
+    }
+
+    #[test]
+    fn tied_or_missing_coverage_has_no_name() {
+        let mut loops = [loop_at(vec![[0.0, 10.0]])];
+        name_loops(&mut loops, &[section(0.0, 5.0, SectionLabel::Verse), section(5.0, 10.0, SectionLabel::Chorus)]);
+        assert_eq!(loops[0].name, None);
+        name_loops(&mut loops, &[section(0.0, 8.0, SectionLabel::Verse), section(0.0, 8.0, SectionLabel::Chorus)]);
+        assert_eq!(loops[0].name, None);
+        name_loops(&mut loops, &[section(0.0, 10.0, SectionLabel::Chorus)]);
+        assert_eq!(loops[0].name.as_deref(), Some("Chorus"));
+        name_loops(&mut loops, &[]);
+        assert_eq!(loops[0].name, None);
+    }
+}

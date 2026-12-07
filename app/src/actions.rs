@@ -97,6 +97,9 @@ pub const ALL_COMMANDS: &[&str] = &[
     "chords_model",
     "chords_model_install",
     "chords_analyze",
+    "structure_model",
+    "structure_model_install",
+    "structure_cancel",
     "chords_to_pattern",
     "audio_to_midi",
     "auto_vocal_plan",
@@ -2532,6 +2535,12 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
         return r;
     }
     match cmd {
+        "structure_model" => Ok(json!(crate::structure_actions::status())),
+        "structure_model_install" => crate::structure_actions::install(|_, _| {}).map(|status| json!(status)),
+        "structure_cancel" => {
+            crate::structure_actions::cancel(arg(a, "clipId").and_then(Value::as_u64));
+            Ok(Value::Null)
+        }
         "status" => {
             let st = e.state();
             Ok(

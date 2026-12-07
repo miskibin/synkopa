@@ -148,6 +148,8 @@ pub struct ChordAnalysis {
     pub segments: Vec<ChordSegment>,
     /// The progressions the clip repeats (verse, chorus…), longest-playing first.
     pub loops: Vec<crate::chord_loops::ChordLoop>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub structure: Option<crate::structure::Structure>,
     /// The model that heard them.
     pub model: String,
 }

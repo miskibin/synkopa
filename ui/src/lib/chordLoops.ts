@@ -1,7 +1,30 @@
 // The chord loops of a clip, for the in-browser mock: a port of crates/engine/src/chord_loops.rs (keep the two
 // in step). The engine answers `loops` with `chords_analyze`; the dialog only reads them.
-import type { ChordLoop, ChordQuality, ChordSegment } from '../api/types';
+import type { ChordLoop, ChordQuality, ChordSegment, Section, SectionLabel } from '../api/types';
 import { chordName } from './chords';
+
+/** Assign a name when one section label covers at least 60% of the loop. */
+export function nameChordLoops(loops: ChordLoop[], sections: readonly Section[]): void {
+  const counts = new Map<SectionLabel, number>();
+  for (const loop of loops) {
+    const duration = loop.spans.reduce((sum, [a, b]) => sum + b - a, 0);
+    const coverage = new Map<SectionLabel, number>();
+    for (const { start, end, label } of sections) {
+      const covered = loop.spans.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(b, end) - Math.max(a, start)), 0);
+      coverage.set(label, (coverage.get(label) ?? 0) + covered);
+    }
+    const winners = [...coverage].filter(([, span]) => duration > 0 && span >= 0.6 * duration);
+    const label = winners.length === 1 ? winners[0][0] : undefined;
+    if (label === undefined) {
+      delete loop.name;
+      continue;
+    }
+    const count = (counts.get(label) ?? 0) + 1;
+    counts.set(label, count);
+    const title = label[0].toUpperCase() + label.slice(1);
+    loop.name = count === 1 ? title : title + ' ' + count;
+  }
+}
 
 const QUALITIES: ChordQuality[] = ['maj', 'min', '7', 'maj7', 'm7', 'sus2', 'sus4', 'dim'];
 const NO_CHORD = 12 * QUALITIES.length;

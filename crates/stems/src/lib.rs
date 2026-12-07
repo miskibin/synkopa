@@ -52,6 +52,18 @@ pub fn model_path() -> std::path::PathBuf {
 pub fn default_threads() -> usize {
     std::thread::available_parallelism().map(|n| n.get().saturating_sub(2).clamp(2, 8)).unwrap_or(4)
 }
+/// Limit interactive jobs to one loaded separator and its working buffers.
+pub fn separation_slot() -> Result<std::sync::MutexGuard<'static, ()>, String> {
+    static RUNNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    match RUNNING.try_lock() {
+        Ok(guard) => Ok(guard),
+        Err(std::sync::TryLockError::Poisoned(poisoned)) => Ok(poisoned.into_inner()),
+        Err(std::sync::TryLockError::WouldBlock) => {
+            Err("stems are already being extracted from another clip; wait for it or cancel it".into())
+        }
+    }
+}
+
 const NFFT: usize = 4096;
 const HOP: usize = NFFT / 4;
 const BINS: usize = NFFT / 2;
