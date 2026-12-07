@@ -4,7 +4,7 @@ import { favs, isFav, toggleFav } from '../state/browserFavs';
 import { createMemo, For, Match, Show, Switch } from 'solid-js';
 import { batch, createSignal, createStore, effect, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
-import type { Channel, ClipKind, Id, Kit, LibFile, LibraryProgress, Pattern, SampleKey, SampleOrigin, SampleTempo, Source } from '../api/types';
+import type { Channel, ClipKind, Id, Kit, LibFile, LibraryProgress, Op, Pattern, SampleKey, SampleOrigin, SampleTempo, Source } from '../api/types';
 import { clamp, fmtBytes, baseName } from '../lib/format';
 import { t } from '../lib/i18n';
 import { rackSampleDrop } from '../lib/rack';
@@ -19,6 +19,7 @@ import { fitCanvas } from '../ui/frameLoop';
 import { dropClipAt, dropPatternsAt, gridPoint } from './Playlist';
 import { rangeSelect, toggleSelect } from '../lib/mixer';
 import { patternPreview } from './playlistDraw';
+import { commit } from '../state/edit';
 import { setPreviewWave } from '../state/previewWave';
 import { addSampler, addSamplerFiles, chanById, channels, curPat, loadIntoSampler, selChan, newPattern, samplerTarget, openPattern, replaceWithFile, replaceWithSource, showPatternWindow, type SampleFile, type SamplerLoad } from '../state/pattern';
 import { libGroup, STD_KIT } from '../state/library';
@@ -258,14 +259,119 @@ function PatternsTab() {
   );
 }
 
+/** The Audio tab's selection: the Ctrl / Shift-picked sounds, else the current one. */
+function srcTargets(order: readonly Id[]): Id[] {
+  const sel = order.filter(id => U.srcSel.includes(id));
+  if (sel.length) return sel;
+  return U.cur?.kind === 'audio' && order.includes(U.cur.ref) ? [U.cur.ref] : [];
+}
+
+/**
+ * Press on a project sound. Ctrl+click adds it to the selection or takes it out, Shift+click
+ * selects the range from the current one (as patterns do); a plain press on one of several
+ * selected drags them all onto the Playlist, one track each. A plain click hears it from the top.
+ */
+function pressSource(s: Source, order: readonly Id[], e: PointerEvent) {
+  if (e.button !== 0) return;
+  const anchor = U.cur?.kind === 'audio' && order.includes(U.cur.ref) ? U.cur.ref : null;
+  // sounds that left the project since (deleted, an undone import) are not selected any more
+  const sel = U.srcSel.filter(id => order.includes(id));
+  if (e.ctrlKey || e.metaKey || e.shiftKey) {
+    e.preventDefault();
+    // a lone current sound is the selection's first member
+    const cur = sel.length ? sel : anchor != null ? [anchor] : [];
+    const next = e.shiftKey ? rangeSelect(order, anchor, s.id) : toggleSelect(cur, anchor, s.id);
+    setU('srcSel', next.length > 1 ? next : []);
+    if (next.includes(s.id)) setU('cur', { kind: 'audio', ref: s.id, clipId: null });
+    else if (next.length) setU('cur', { kind: 'audio', ref: next[next.length - 1], clipId: null });
+    else setU('cur', null);
+    if (next.length > 1) say(t('d.br.srcsSel', { n: next.length }));
+    return;
+  }
+  const many = sel.length > 1 && sel.includes(s.id);
+  if (!many) {
+    setU('srcSel', []);
+    pick('audio', s.id, s.name, s.color, e);
+    previewSource(s);
+    return;
+  }
+  e.preventDefault();
+  const refs = order.filter(id => sel.includes(id));
+  dragGhost(e, t('d.br.srcsDrag', { n: refs.length }), s.color,
+    () => { setU('srcSel', []); setU('cur', { kind: 'audio', ref: s.id, clipId: null }); previewSource(s); },
+    (x, y, alt) => { dropPatternsAt(x, y, refs, alt, 'audio'); });
+}
+
+/**
+ * Take sounds out of the project, one undo step. The engine's `removeSource` also drops the
+ * Playlist clips and sampler channels that play them; the status line says how many, and
+ * Ctrl+Z brings everything back.
+ */
+export function deleteSources(ids: readonly Id[]) {
+  if (!ids.length) return;
+  const gone = new Set(ids);
+  const clips = S.project.clips.filter(c => c.kind === 'audio' && gone.has(c.ref)).length;
+  const chans = (S.project.channels ?? []).filter(c => c.kind === 'sample' && gone.has(c.source)).length;
+  const names = S.project.sources.filter(s => gone.has(s.id)).map(s => s.name);
+  if (U.previewing && typeof U.previewPath === 'string' && ids.some(id => U.previewPath === srcKey(id))) A.stopSamplePreview();
+  void commit(ids.map(id => ({ op: 'removeSource', id }) as Op), t('d.br.delSrcUndo', { n: ids.length }));
+  setU('srcSel', []);
+  if (U.cur?.kind === 'audio' && gone.has(U.cur.ref)) setU('cur', null);
+  const what = ids.length === 1 ? names[0] ?? '' : t('d.br.srcsDrag', { n: ids.length });
+  const rest = [
+    clips ? t(clips === 1 ? 'd.br.delClip1' : 'd.br.delClipN', { n: clips }) : '',
+    chans ? t(chans === 1 ? 'd.br.delChan1' : 'd.br.delChanN', { n: chans }) : '',
+  ].filter(Boolean).join(t('d.br.delAnd'));
+  say(rest ? t('d.br.delSrcWith', { what, rest }) : t('d.br.delSrc', { what }));
+}
+
+/** Right-click on a project sound: listen, select all, delete (the selection when it is one of them). */
+function sourceMenu(s: Source, order: readonly Id[], x: number, y: number) {
+  if (!U.srcSel.includes(s.id)) { setU('srcSel', []); setU('cur', { kind: 'audio', ref: s.id, clipId: null }); }
+  const ids = srcTargets(order);
+  const items: MenuItem[] = [
+    { t: 'title', label: ids.length > 1 ? t('d.br.srcsDrag', { n: ids.length }) : s.name },
+    { t: 'item', label: t('d.br.srcListen'), act: () => previewSource(s) },
+    { t: 'item', label: t('d.br.srcSelAll'), kbd: 'Ctrl+A', disabled: order.length < 2, act: () => selectAllSources(order) },
+    { t: 'sep' },
+    { t: 'item', label: ids.length > 1 ? t('d.br.srcDelN', { n: ids.length }) : t('d.br.srcDel'), kbd: 'Del', danger: true, title: t('d.br.srcDel.tip'), act: () => deleteSources(ids) },
+  ];
+  openMenu(x, y, items, 40 + items.length * 26);
+}
+
+function selectAllSources(order: readonly Id[]) {
+  if (!order.length) return;
+  setU('srcSel', order.length > 1 ? [...order] : []);
+  setU('cur', { kind: 'audio', ref: order[order.length - 1], clipId: null });
+  if (order.length > 1) say(t('d.br.srcsSel', { n: order.length }));
+}
+
+/** Keys on the Audio tab's list: Delete / Backspace delete the selection, Ctrl+A selects all, Ctrl+D / Esc deselect. */
+function onSourceKey(e: KeyboardEvent, order: readonly Id[]) {
+  const m = e.ctrlKey || e.metaKey;
+  if ((e.key === 'Delete' || e.key === 'Backspace') && !m && !e.altKey) {
+    const ids = srcTargets(order);
+    if (!ids.length) return;
+    e.preventDefault(); e.stopPropagation(); // not the Playlist's clips
+    return deleteSources(ids);
+  }
+  if (m && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'a') { e.preventDefault(); e.stopPropagation(); return selectAllSources(order); }
+  if ((m && e.key.toLowerCase() === 'd') || (e.key === 'Escape' && U.srcSel.length)) {
+    if (!U.srcSel.length) return;
+    e.preventDefault(); e.stopPropagation(); setU('srcSel', []);
+  }
+}
+
 function AudioTab() {
   const list = createMemo(() => browserSources(S.project));
+  const order = createMemo(() => list().map(s => s.id));
+  const isOn = (id: Id) => U.srcSel.length ? U.srcSel.includes(id) : U.cur?.kind === 'audio' && U.cur.ref === id;
   const importBtn = async () => {
     try { const paths = await be().pickAudioFiles(); if (paths) await importFiles(paths); }
     catch (e) { say(t('d.br.noimport', { err: String(e) })); }
   };
   return (
-    <div class="scroll">
+    <div class="scroll" tabindex={0} onKeyDown={e => onSourceKey(e, order())}>
       <div class="bhead">
         <span>{t('d.br.audioCount', { n: list().length })}</span>
         <button class="linkbtn add" title={t('d.br.import.tip')} onClick={importBtn}>{t('d.br.import')}</button>
@@ -274,11 +380,13 @@ function AudioTab() {
         <div style={{ display: 'flex', 'flex-direction': 'column', padding: '4px 0' }}>
           <For each={list()}>
             {s => (
-              <div class={['sitem', { on: U.cur?.kind === 'audio' && U.cur.ref === s.id, playing: U.previewing && U.previewPath === srcKey(s.id) }]} title={t('d.br.src.tip')}
+              <div class={['sitem', { on: isOn(s.id), playing: U.previewing && U.previewPath === srcKey(s.id) }]} title={t('d.br.src.tip')}
                 {...middleLoad(() => ({ source: s.id }))}
+                onContextMenu={e => { e.preventDefault(); sourceMenu(s, order(), e.clientX, e.clientY); }}
                 onPointerDown={e => {
-                  pick('audio', s.id, s.name, s.color, e);
-                  if (e.button === 0) previewSource(s);
+                  // keys (Delete, Ctrl+A) go to this list, not the Playlist's clips
+                  if (e.button === 0) (e.currentTarget.closest('.scroll') as HTMLElement | null)?.focus({ preventScroll: true });
+                  pressSource(s, order(), e);
                 }}>
                 <div class="row" style={{ gap: '8px' }}>
                   {/* the icon its clips show in the Playlist (guessed from the name), else a sample's */}

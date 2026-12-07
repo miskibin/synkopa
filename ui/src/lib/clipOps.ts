@@ -504,10 +504,10 @@ export function swapTrackOps(p: Project, i: number, j: number): Op[] {
  * one are added. `lenOf`: a pattern's length in beats.
  */
 export function stackPatternClips(refs: readonly number[], track: number, start: number, tracks: number, total: number,
-  lenOf: (ref: number) => number, newId: () => number): { clips: Clip[]; newTracks: number } {
+  lenOf: (ref: number) => number, newId: () => number, kind: 'pat' | 'audio' = 'pat'): { clips: Clip[]; newTracks: number } {
   const clips = refs.map((ref, i): Clip => {
     const len = Math.max(1e-3, Math.min(lenOf(ref), total - start));
-    return newClip(newId(), track + i, start, len, 'pat', ref);
+    return newClip(newId(), track + i, start, len, kind, ref);
   });
   return { clips, newTracks: Math.max(0, track + refs.length - tracks) };
 }
