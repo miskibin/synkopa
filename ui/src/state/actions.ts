@@ -1,5 +1,5 @@
 // Commands shared by the toolbar, keyboard, menus and views.
-import { newProjectIdentity, projectSavedTo } from './keySuggest';
+import { newProjectIdentity, projectId as projectInstanceId, projectSavedTo } from './keySuggest';
 import { batch, createSignal } from '../lib/reactive';
 import { shownFloating } from './winOrder';
 import { be } from '../api/backend';
@@ -279,8 +279,11 @@ export async function projectNew(demo = false): Promise<boolean> {
  *  are imported as sources (`importAudio`, like every sample import — sources are not
  *  undoable state), and the sketch lands as the first undo step: undo takes the whole
  *  sketch back, redo brings it back. Single-flight across reset, import and commit: a
- *  second Create (or a project replacement) during the awaits cannot stack a second
- *  sketch onto the project the first one is building for. */
+ *  second Create during the awaits cannot stack a second sketch onto the project the
+ *  first one is building for. And the sketch lands only on the project it was built
+ *  for: a project identity captured from the fresh project is re-checked after every
+ *  await and in the commit guard, because a project opened mid-flow replaces the
+ *  revision (possibly with the same number) — revision is not identity. */
 let starterRunning = false;
 export async function starterCreate(id: StarterId, seed: number): Promise<boolean> {
   endWheelGestures();
@@ -290,10 +293,12 @@ export async function starterCreate(id: StarterId, seed: number): Promise<boolea
     if (!(await guardUnsaved(t('d.act.guard.new'), { archiveDraft: false }))) return false;
     acceptReply(await enqueue(() => be().projectNew(false)));
     afterProjectLoad();
+    const mine = projectInstanceId(); // this fresh project, not whatever opens next
     await refreshRecent();
     const lanes = starterStyle(id);
     const files = styleFiles(id);
     let src: StarterSources = {};
+    if (projectInstanceId() !== mine) return false; // an open during refreshRecent
     if (files.length) {
       const r = await be().importAudio({ paths: files.map(libPath), step: false });
       if (r.errors.length) { say(t('d.starter.importFail', { err: r.errors[0]?.error ?? '?' })); return false; }
@@ -303,11 +308,10 @@ export async function starterCreate(id: StarterId, seed: number): Promise<boolea
         if (lane?.file) (src as Record<string, Id>)[key] = byPath.get(lane.file)!;
       }
     }
-    // the sketch lands only on the project it was built for: an open that raced the
-    // import replaces the revision, and the commit drops instead of sketching over it
+    if (projectInstanceId() !== mine) return false; // an open during the import: it never gets the sketch
     const projRev = S.revision;
     const ops = starterOps(S.project, id, seed, src);
-    if (!await commit(ops, t('d.starter.created'), { guard: () => S.revision === projRev, ifRevision: projectRevision() })) return false;
+    if (!await commit(ops, t('d.starter.created'), { guard: () => projectInstanceId() === mine && S.revision === projRev, ifRevision: projectRevision() })) return false;
     setPatMode(false); // the sketch is an arrangement: show the playlist, not the rack
     say(t('d.starter.createdSay', { name: t(`d.starter.${id}`), bpm: starterStyle(id).bpm }));
     return true;

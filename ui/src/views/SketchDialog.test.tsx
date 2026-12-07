@@ -2,7 +2,9 @@
 import { cleanup, fireEvent, render } from '@solidjs/testing-library';
 import { afterEach, expect, it, vi } from 'vitest';
 import { getBackend } from '../api/backend';
+import type { ProjectTemplate } from '../api/types';
 import { t } from '../lib/i18n';
+import { S } from '../state/store';
 import { setU, U } from '../state/ui';
 import { settle } from '../test/settle';
 import { SketchDialog } from './SketchDialog';
@@ -64,4 +66,49 @@ it('a second Create while one is in flight is refused, not stacked', async () =>
   release({ sourceIds: [3010], clipIds: [], errors: [] });
   await wait(() => expect(apply).toHaveBeenCalledOnce()); // exactly one sketch landed
   expect(U.starterWin).toBe(false); // the first create still completed
+});
+
+const raceSetup = async () => {
+  const b = await getBackend();
+  const apply = vi.spyOn(b, 'applyOps').mockResolvedValue({ revision: 2 });
+  vi.spyOn(b, 'projectNew').mockResolvedValue({ ...(await b.getState()), revision: 1 });
+  const A = await import('../state/actions');
+  return { b, apply, A };
+};
+
+it('a project opened during refreshRecent never receives the sketch', async () => {
+  const { b, apply, A } = await raceSetup();
+  const importAudio = vi.spyOn(b, 'importAudio');
+  let releaseRecent!: () => void;
+  const recentGate = new Promise<ProjectTemplate[]>(res => { releaseRecent = () => res([]); });
+  const templateList = vi.spyOn(b, 'templateList').mockReturnValue(recentGate);
+  vi.spyOn(b, 'projectOpen').mockResolvedValue({
+    state: { ...(await b.getState()), revision: 9 }, cancelled: false, warnings: [],
+  });
+  const creating = A.starterCreate('trap', 0);
+  await wait(() => expect(templateList).toHaveBeenCalled()); // parked inside refreshRecent
+  void A.projectOpen('other.synk'); // races the parked sketch
+  await wait(() => { expect(U.openingProject).toBe(false); expect(S.revision).toBe(9); }); // the open won
+  releaseRecent();
+  await expect(creating).resolves.toBe(false); // the sketch is dropped, not laid over the opened project
+  expect(apply).not.toHaveBeenCalled();
+  expect(importAudio).not.toHaveBeenCalled(); // the opened project does not even get the samples
+});
+
+it('a project opened during the import never receives the sketch', async () => {
+  const { b, apply, A } = await raceSetup();
+  let releaseImport!: (v: { sourceIds: number[]; clipIds: number[]; errors: never[] }) => void;
+  const gatedImport = new Promise<{ sourceIds: number[]; clipIds: number[]; errors: never[] }>(res => { releaseImport = res; });
+  const importAudio = vi.spyOn(b, 'importAudio').mockReturnValue(gatedImport);
+  vi.spyOn(b, 'projectOpen').mockResolvedValue({
+    state: { ...(await b.getState()), revision: 9 }, cancelled: false, warnings: [],
+  });
+  const creating = A.starterCreate('trap', 0);
+  await wait(() => expect(importAudio).toHaveBeenCalled()); // parked on the gated import
+  const opening = A.projectOpen('other.synk'); // races the import
+  await wait(() => { expect(U.openingProject).toBe(false); expect(S.revision).toBe(9); }); // the open won
+  await expect(opening).resolves.toBeUndefined();
+  releaseImport({ sourceIds: [3010], clipIds: [], errors: [] }); // the import lands into the race
+  await expect(creating).resolves.toBe(false); // the sketch is dropped anyway
+  expect(apply).not.toHaveBeenCalled();
 });

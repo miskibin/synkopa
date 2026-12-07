@@ -47,8 +47,12 @@ interface StarterStyle {
   chords: Lane; melody: Lane | null; bass: Lane;
   /** The chords' rhythm: [beat in the bar, length in beats] per bar. */
   stabs: [number, number][];
-  /** The melody's grid per bar (null = no melody lane, like house). */
+  /** The melody's grid per bar (null = no melody lane, like house). A step may cross the
+   *  bar line (`melodyBars` phrases): its chord follows the bar it lands in. */
   melodySteps: MelodyStep[];
+  /** The melody phrase's length in bars (default 1): the phrase repeats whole across
+   *  the pattern, so a motif written over two chords stays over two chords. */
+  melodyBars?: number;
   /** Chance a melody step becomes a rest (per step, seeded). */
   melodyRest: number;
   drums: KitVoice[];
@@ -66,6 +70,7 @@ export const STYLES: (StarterStyle & { id: StarterId })[] = [
       { step: 0, tone: 0, len: 0.75 }, { step: 1.5, tone: 2, len: 0.5 }, { step: 2.5, tone: 4, len: 0.75 },
       { step: 4, tone: 3, len: 0.5 }, { step: 5.5, tone: 1, len: 0.75 }, { step: 7, tone: 0, len: 0.75 },
     ],
+    melodyBars: 2,
     melodyRest: 0.35,
     drums: [
       { kit: 'Kick', k: 2, n: 16, vel: 0.9 },
@@ -320,18 +325,22 @@ export function starterOps(p: Project, id: StarterId, seed: number, src: Starter
   });
   const patBass = lane('Bass', LANE_COLORS.bass, bassNotes);
 
-  // melody: chord-tone steps with seeded rests, an octave above the written register
+  // melody: chord-tone steps with seeded rests, an octave above the written register. The
+  // phrase (`melodyBars`, default one bar) repeats whole across the pattern, and each note
+  // takes the chord of the bar it sounds in — a step past the bar line follows the next
+  // chord, never the one it was written against; a phrase tail past the pattern end drops.
+  const phraseBars = style.melodyBars ?? 1;
   let restSalt = 0;
   const melodyNotes: Note[] = hasMelody && melody
-    ? Array.from({ length: style.bars }, (_, bar) => {
-        const tones = chordTones(style.key, style.scale, tpl[bar % tpl.length] ?? 0, style.seventh);
-        const wide = tones.concat(tones[0] + 12); // the octave the melody steps can reach
-        return style.melodySteps.flatMap((ms) => {
+    ? Array.from({ length: Math.ceil(style.bars / phraseBars) }, (_, phrase) =>
+        style.melodySteps.flatMap(ms => {
           if (seeded(seed, ++restSalt) < style.melodyRest) return [];
-          const pitch = (wide[Math.min(ms.tone, wide.length - 1)] + 12);
-          return [note(melody.id, bar * 4 + ms.step, ms.len, pitch, 0.75)];
-        });
-      }).flat()
+          const at = phrase * phraseBars * 4 + ms.step;
+          if (at >= len) return [];
+          const tones = chordTones(style.key, style.scale, tpl[Math.floor(at / 4) % tpl.length] ?? 0, style.seventh);
+          const wide = tones.concat(tones[0] + 12); // the octave the melody steps can reach
+          return [note(melody.id, at, ms.len, wide[Math.min(ms.tone, wide.length - 1)] + 12, 0.75)];
+        })).flat()
     : [];
   const patMelody = hasMelody ? lane('Melody', LANE_COLORS.melody, melodyNotes) : null;
 

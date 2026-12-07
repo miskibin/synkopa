@@ -194,6 +194,24 @@ describe('starterOps composition', () => {
     }
   });
 
+  it('melody notes sound the chord of the bar they land in and never start past the pattern', () => {
+    // lofi's motif spans two bars: bar-for-bar stamping played its bar-crossing steps
+    // against the chord they were written over, and its last phrase started past the end
+    for (const id of ['lofi', 'pop', 'trap', 'ambient'] as const) {
+      const ops = starter.starterOps(store.S.project, id, 7, { chords: 9001, melody: 9002, bass: 9003 });
+      const mel = (ops as Array<{ op: string; pattern?: { name: string; notes: { step: number; p?: number }[] } }>)
+        .find(o => o.op === 'putPattern' && o.pattern?.name === 'Melody')!.pattern!;
+      expect(mel.notes.length).toBeGreaterThan(0);
+      const lenSteps = (id === 'ambient' ? 8 : 4) * 16;
+      for (const n of mel.notes) {
+        const bar = Math.floor(n.step / 16);
+        expect(bar).toBeLessThan(EXPECTED_PCS[id].length); // inside the pattern (and its table)
+        expect(n.step).toBeLessThan(lenSteps);
+        expect(EXPECTED_PCS[id][bar]).toContain(n.p! % 12); // the landed bar's chord, not the written one
+      }
+    }
+  });
+
   it('same seed, same music: two runs differ only in ids', () => {
     const a = starter.starterOps(store.S.project, 'lofi', 42, { chords: 9001, melody: 9002, bass: 9003 });
     const b = starter.starterOps(store.S.project, 'lofi', 42, { chords: 9001, melody: 9002, bass: 9003 });
@@ -245,6 +263,12 @@ describe('starter through the mock (engine parity)', () => {
     expect(['Drums', 'Bass', 'Chords', 'Melody'].every(n => byName(n))).toBe(true);
     expect(byName('Drums')!.notes.length).toBeGreaterThan(10);
     expect(byName('Bass')!.notes.length).toBe(8); // two kicks a bar, four bars
+    // the bass follows the kick the engine's euclid verb actually wrote into the pattern,
+    // not a reconstruction of the recipe's grid
+    const kickId = chans.find(c => c.kind === 'sample' && c.name === 'Kick')!.id;
+    const kickSteps = byName('Drums')!.notes.filter(n => n.ch === kickId).map(n => n.step).sort((a, b) => a - b);
+    expect(kickSteps.length).toBe(8);
+    expect(byName('Bass')!.notes.map(n => n.step).sort((a, b) => a - b)).toEqual(kickSteps);
     expect(byName('Chords')!.notes.length).toBe(16); // 4 tones × 4 bars
     // clips: 4 lanes × 2 passes
     expect(p.clips.filter(c => c.kind === 'pat').length).toBe(8);
