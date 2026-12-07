@@ -274,7 +274,36 @@ impl Engine {
         sample_rate: u32,
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(RenderProgress),
+        mask: Option<&mut crate::masking::Detector>,
+    ) -> Result<(Vec<f32>, TailReport), EngineError> {
+        self.render_projection(
+            |c| {
+                self.snapshot_plugin_states(&mut c.project);
+                Ok((scope(c.project.clone()), None))
+            },
+            from,
+            to,
+            tail,
+            sample_rate,
+            cancel,
+            progress,
+            mask,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn render_projection(
+        &self,
+        project: impl FnOnce(&mut Core) -> Result<(Project, Option<(String, Arc<crate::keys::KeysBank>)>), EngineError>,
+        from: f64,
+        to: f64,
+        tail: RenderTail,
+        sample_rate: u32,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(RenderProgress),
         mut mask: Option<&mut crate::masking::Detector>,
+        audition: bool,
     ) -> Result<(Vec<f32>, TailReport), EngineError> {
         if !from.is_finite() || !to.is_finite() || to <= from {
             return Err(EngineError::Msg("render range must be finite and `to` must be after `from`".into()));
@@ -288,11 +317,11 @@ impl Engine {
         let (project, mut store_snapshot, stretches, takes, keys, mut smp_ready, smp_jobs) = {
             let mut guard = self.core.lock();
             let c = &mut *guard;
-            self.snapshot_plugin_states(&mut c.project);
+            let (project, piano) = project(c)?;
             let mut map = HashMap::new();
             let mut stretches = vec![];
-            let bpm = c.project.bpm;
-            for clip in &c.project.clips {
+            let bpm = project.bpm;
+            for clip in &project.clips {
                 if clip.kind == ClipKind::Audio {
                     // a warp render that already failed (cached) would play unwarped here:
                     // the bounce refuses instead of exporting the wrong timing silently
@@ -311,13 +340,13 @@ impl Engine {
                     }
                 }
             }
-            let mut audio = comp_audio(&c.sources, &c.project.comps);
-            audio.extend(sample_audio(&c.sources, &c.project.channels));
+            let mut audio = comp_audio(&c.sources, &project.comps);
+            audio.extend(sample_audio(&c.sources, &project.channels));
             // samplers fitted to the tempo at their own pitch: the stretches that are ready, and
             // the ones to render here (a job already in the background is rendered here too)
             let mut smp_ready = HashMap::new();
             let mut smp_jobs = vec![];
-            for ch in &c.project.channels {
+            for ch in &project.channels {
                 let ChannelSrc::Sample { source, sampler, slices } = &ch.src else { continue };
                 if !slices.is_empty() {
                     continue;
@@ -332,9 +361,12 @@ impl Engine {
                     None => {}
                 }
             }
-            (c.project.clone(), map, stretches, audio, c.keys.clone(), smp_ready, smp_jobs)
+            let mut keys = c.keys.clone();
+            if let Some((id, bank)) = piano {
+                keys.insert(id, bank);
+            }
+            (project, map, stretches, audio, keys, smp_ready, smp_jobs)
         };
-        let project = scope(project);
         // time-stretches nobody played yet are rendered here, without holding the project
         let mut rendered: HashMap<crate::sources::StretchKey, (Arc<Audio>, f64)> = HashMap::new();
         let stretch_total = stretches.len() + smp_jobs.len();
@@ -412,7 +444,11 @@ impl Engine {
             rt.set_mask_taps(tx);
         }
         rt.set_skip_silent(self.skip_silent.load(Relaxed));
-        rt.set_workers(self.render_workers.load(Relaxed));
+        // An audition feeds a single source per pass. Avoid competing with the
+        // live stream and starting a worker pool to render mostly silent inserts.
+        if !audition {
+            rt.set_workers(self.render_workers.load(Relaxed));
+        }
         let mut errs = HashMap::new();
         let mut hosted = HashMap::new();
         let graph = build_graph(&project, &HashMap::new(), sr, block, &*self.factory, false, &mut errs, &mut hosted);
@@ -449,6 +485,9 @@ impl Engine {
                     Ok(inst) => {
                         let _ = cmd_tx.push(Cmd::PlugAdd(Box::new(crate::plug::PlugInst::new(ch.id, inst, block))));
                     }
+                    Err(e) if audition => {
+                        return Err(EngineError::Msg(format!("could not audition instrument '{}': {e}", plugin.name)));
+                    }
                     Err(e) => log::warn!("render: plugin instrument '{}' is silent: {e}", plugin.name),
                 }
             }
@@ -461,6 +500,8 @@ impl Engine {
         let duration = tempo.seconds_between(from, to);
         let play_frames = (duration * f64::from(sample_rate)) as usize;
         let (frames, warmup) = match tail {
+            // Same nearest-sample period as a wrapped bounce, with no warmup or tail.
+            RenderTail::Seconds(_) if audition => ((duration * f64::from(sample_rate)).round() as usize, 0),
             RenderTail::Seconds(tail) | RenderTail::Decay { max: tail } => {
                 (((duration + tail.max(0.0)) * f64::from(sample_rate)) as usize, 0)
             }

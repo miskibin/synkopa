@@ -114,6 +114,7 @@ impl Engine {
             preset: false,
             invert: clip.polarity,
             flip: clip.swap_stereo,
+            chord_mix: None,
         };
         send(&mut c, Cmd::Preview(Some(Box::new(pv))));
         Ok(())
@@ -150,6 +151,7 @@ impl Engine {
             preset: false,
             invert: clip.polarity,
             flip: clip.swap_stereo,
+            chord_mix: None,
         };
         send(&mut c, Cmd::Preview(Some(Box::new(pv))));
         Ok(())
@@ -178,6 +180,7 @@ impl Engine {
                 preset: false,
                 invert: false,
                 flip: false,
+                chord_mix: None,
             }))),
         );
         Ok(wave)
@@ -211,6 +214,7 @@ impl Engine {
             preset: false,
             invert: false,
             flip: false,
+            chord_mix: None,
         };
         send(&mut self.core.lock(), Cmd::LoopPreview(Box::new(p), beats, anchor));
         Ok(())
@@ -242,6 +246,7 @@ impl Engine {
                 preset: false,
                 invert: false,
                 flip: false,
+                chord_mix: None,
             }))),
         );
         Ok(wave)
@@ -289,6 +294,7 @@ impl Engine {
             preset: true,
             invert: false,
             flip: false,
+            chord_mix: None,
         };
         send(&mut c, Cmd::Preview(Some(Box::new(preview))));
     }

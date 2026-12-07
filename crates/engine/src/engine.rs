@@ -22,6 +22,8 @@ use crate::ops::{self, Dirty, Op};
 use crate::synth::MetronomeSound;
 
 mod analysis;
+mod chord_audition;
+pub use chord_audition::{AuditionMix, AuditionRequest, AuditionSpan};
 mod clip_sampler;
 mod graph;
 mod import;
@@ -646,6 +648,7 @@ pub struct Engine {
     transport_control: Mutex<()>,
     /// Threads an offline render may use for the insert chains.
     render_workers: std::sync::atomic::AtomicUsize,
+    chord_auditions: Mutex<chord_audition::AuditionCache>,
     /// The mix assistant listens while playing (`crate::masking`; on by default).
     assist: AtomicBool,
     /// The stream's mix assistant taps and detector (`None` without a stream).
@@ -747,6 +750,7 @@ impl Engine {
             midi_out_rx: Mutex::new(None),
             midi_out_sink: Mutex::new(None),
             transport_control: Mutex::new(()),
+            chord_auditions: Mutex::default(),
             render_workers: std::sync::atomic::AtomicUsize::new(
                 std::thread::available_parallelism().map(|n| n.get().saturating_sub(2).clamp(1, 8)).unwrap_or(1),
             ),
@@ -2349,7 +2353,7 @@ fn armed_insert(c: &Core) -> Option<usize> {
 }
 
 fn send(c: &mut Core, cmd: Cmd) {
-    if matches!(&cmd, Cmd::Preview(_) | Cmd::Play { .. } | Cmd::PatPlay { .. } | Cmd::Stop | Cmd::Silence) {
+    if matches!(&cmd, Cmd::Preview(_) | Cmd::LoopPreview(..) | Cmd::Play { .. } | Cmd::PatPlay { .. } | Cmd::Stop | Cmd::Silence) {
         c.preview_generation += 1;
     }
     if let Some(w) = c.wires.as_mut() {

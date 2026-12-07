@@ -80,6 +80,7 @@ impl Default for KeysSt {
 pub struct Keys {
     st: Mutex<HashMap<&'static str, KeysSt>>,
     next_claim: Mutex<u64>,
+    audition_bank: Mutex<Option<(&'static str, Arc<KeysBank>)>>,
 }
 
 impl Keys {
@@ -93,6 +94,34 @@ impl Keys {
 fn dir(app: &App, info: &InstrumentInfo) -> Option<PathBuf> {
     let bundled = app.handle.get().and_then(|h| h.path().resource_dir().ok()).map(|d| d.join("keys"));
     find_dir(bundled, info)
+}
+
+/// Load one bank for offline previews without installing it into the live project timeline.
+pub fn audition_bank(app: &App, id: &str) -> R<Arc<KeysBank>> {
+    load_audition_bank(app, id, &mut app.keys.audition_bank.lock())
+}
+
+/// Prepare the default instrument while the Chords panel is doing its own analysis.
+pub fn warm_audition_piano(app: &App) {
+    let id = wave_engine::keys::DEFAULT_INSTRUMENT;
+    if let Some(mut slot) = app.keys.audition_bank.try_lock() {
+        if slot.is_none() && !app.engine.has_keys_bank(id) {
+            let _ = load_audition_bank(app, id, &mut slot);
+        }
+    }
+}
+
+fn load_audition_bank(app: &App, id: &str, slot: &mut Option<(&'static str, Arc<KeysBank>)>) -> R<Arc<KeysBank>> {
+    let info = wave_engine::keys::instrument(id).ok_or_else(|| format!("unknown Keys instrument: {id}"))?;
+    if let Some((cached_id, bank)) = &*slot {
+        if *cached_id == info.id {
+            return Ok(bank.clone());
+        }
+    }
+    let dir = dir(app, info).ok_or_else(|| format!("{} recordings are unavailable; download them from Synkopa Instruments", info.name))?;
+    let bank = Arc::new(KeysBank::load_instrument(info, &dir)?);
+    *slot = Some((info.id, bank.clone()));
+    Ok(bank)
 }
 
 /// `bundled` (the app's resource folder, if known; only the bundled instrument looks there)

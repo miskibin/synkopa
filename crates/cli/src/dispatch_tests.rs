@@ -57,6 +57,40 @@ fn usage_of(argv: &[&str]) -> String {
 }
 
 #[test]
+fn chord_audition_flags_and_stop_reach_the_running_app() {
+    let (cmd, a) = sent_for(&[
+        "chords",
+        "--clip",
+        "9007199254740993",
+        "--play",
+        "--loop",
+        "2",
+        "--channel",
+        "10",
+        "--mix",
+        "chords",
+        "--structure",
+        "--simple",
+        "--once",
+    ]);
+    assert_eq!(cmd, "chords_audition");
+    assert_eq!(
+        a,
+        json!({
+            "clipId": 9007199254740993_u64, "loop": 2, "channel": 10, "from": null, "to": null,
+            "mix": "chords", "structure": true, "detail": "simple", "once": true,
+        })
+    );
+    let (_, a) = sent_for(&["chords", "--clip", "8", "--play", "--from", "3.25", "--to", "5"]);
+    assert_eq!(a["mix"], "both");
+    assert_eq!(a["from"], 3.25);
+    assert_eq!(a["to"], 5.0);
+    assert_eq!(sent_for(&["preview-stop"]), ("preview_stop".into(), json!({})));
+    assert!(usage_of(&["chords", "--clip", "8", "--play", "--mix", "dry"]).contains("--mix"));
+    assert!(usage_of(&["chords", "--clip", "8", "--play", "--from", "3"]).contains("pair"));
+}
+
+#[test]
 fn analyze_apply_and_bpm_build_their_requests() {
     // analyze: --clip and --exclude-fx travel as ids, absent as null
     let (c, v) = sent_for(&["analyze", "--clip", "5", "--exclude-fx", "2"]);

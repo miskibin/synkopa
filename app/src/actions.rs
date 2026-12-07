@@ -41,6 +41,9 @@ pub trait Host {
     fn set_model_error(&self, _e: Option<String>) {}
     /// Before an offline bounce: the Synkopa Instruments piano the project plays is loaded.
     fn wait_keys(&self) -> R<()>;
+    fn audition_keys(&self, id: &str) -> R<Arc<wave_engine::keys::KeysBank>> {
+        Err(format!("Keys instrument {id} is unavailable"))
+    }
     /// Before pitch work or a bounce of pitch-edited clips: the pitch model is in place.
     fn ensure_pitch_model(&self) {}
     /// Before VST3 parameter access: the project's plugins run as live instances.
@@ -56,7 +59,19 @@ pub trait Host {
 }
 
 /// Commands that need the audio device, the musician's undo history or the app's window.
-pub const LIVE_ONLY: &[&str] = &["play", "stop", "pattern_play", "pattern_loop", "comp_audition", "note_audition", "undo", "redo", "open"];
+pub const LIVE_ONLY: &[&str] = &[
+    "play",
+    "stop",
+    "pattern_play",
+    "pattern_loop",
+    "comp_audition",
+    "note_audition",
+    "chords_audition",
+    "preview_stop",
+    "undo",
+    "redo",
+    "open",
+];
 
 /// Every verb `control` answers — the `catalog` reply's command list, the front door scripts
 /// are told to consult. A verb added without an entry here is invisible to them.
@@ -104,6 +119,8 @@ pub const ALL_COMMANDS: &[&str] = &[
     "structure_model_install",
     "structure_cancel",
     "chords_to_pattern",
+    "chords_audition",
+    "preview_stop",
     "audio_to_midi",
     "auto_vocal_plan",
     "auto_vocal",
@@ -2523,6 +2540,10 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
         return Err(live_only_error(cmd));
     }
     match cmd {
+        "preview_stop" => {
+            preview_stop(app);
+            return Ok(Value::Null);
+        }
         "pitch_analyze" | "pitch_target" | "tune_ref" | "auto_vocal_plan" | "auto_vocal" | "f0_model" | "note_model" => {
             app.ensure_pitch_model()
         }
@@ -2808,6 +2829,10 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
         }
         other => Err(format!("UNKNOWN_COMMAND: `{other}` (see `synkopa catalog`)")),
     }
+}
+
+pub fn preview_stop(app: &dyn Host) {
+    app.engine().preview_stop();
 }
 
 /// `melody_channels`: the channels whose notes play over an audio clip, best fit to the

@@ -1410,6 +1410,30 @@ pub struct Preview {
     /// An audio clip's polarity and stereo swap, heard as the clip plays them.
     pub invert: bool,
     pub flip: bool,
+    /// Two time-aligned parts share this preview's cursor during mix changes.
+    pub(crate) chord_mix: Option<ChordPreviewMix>,
+}
+
+pub(crate) struct ChordPreviewMix {
+    pub id: u64,
+    pub chords: Arc<Audio>,
+    pub levels: [f32; 2],
+    pub target: [f32; 2],
+    pub remaining: usize,
+}
+
+impl ChordPreviewMix {
+    fn sample(&mut self, song: (f32, f32), pos: f64) -> (f32, f32) {
+        let (left, right) = self.chords.sample(pos);
+        let [a, b] = self.levels;
+        if self.remaining != 0 {
+            for (level, target) in self.levels.iter_mut().zip(self.target) {
+                *level += (target - *level) / self.remaining as f32;
+            }
+            self.remaining -= 1;
+        }
+        (a * song.0 + b * left, a * song.1 + b * right)
+    }
 }
 
 impl Preview {
@@ -1439,7 +1463,8 @@ impl Preview {
             if self.fade_out > 0.0 && left < self.fade_out {
                 env *= left / self.fade_out;
             }
-            let (a, b) = self.audio.sample(self.pos);
+            let song = self.audio.sample(self.pos);
+            let (a, b) = self.chord_mix.as_mut().map_or(song, |mix| mix.sample(song, self.pos));
             let (a, b) = if self.flip { (b, a) } else { (a, b) };
             let env = if self.invert { -env } else { env } as f32;
             *l += a * env;
@@ -2293,7 +2318,7 @@ impl Rt {
                     }
                 }
                 Cmd::Play { from, count_in, rec, rec_loop } => {
-                    self.stop_preset_preview();
+                    self.stop_transport_preview();
                     self.rec_drain = 0;
                     // a stop flush still waiting on a full ring goes out BEFORE the new
                     // start, so the slave hears release-then-start in that order
@@ -2341,7 +2366,7 @@ impl Rt {
                     }
                 }
                 Cmd::Stop => {
-                    self.stop_preset_preview();
+                    self.stop_transport_preview();
                     self.stop(false);
                 }
                 Cmd::Silence => self.silence(),
@@ -2356,8 +2381,19 @@ impl Rt {
                 Cmd::Preview(p) => self.replace_preview(p),
                 Cmd::LoopPreview(mut p, beats, anchor) => {
                     if self.loop_preview.is_some() && anchor.is_none() {
-                        if let Some(old) = &self.preview {
-                            p.pos = (old.pos / old.end) * p.end;
+                        if let Some(old) = self.preview.as_mut() {
+                            match (&mut old.chord_mix, &p.chord_mix) {
+                                (Some(active), Some(next)) if active.id == next.id => {
+                                    if active.target != next.target {
+                                        active.target = next.target;
+                                        active.remaining = (self.sr * 0.005).round().max(1.0) as usize;
+                                    }
+                                    self.trash(Garbage::Preview(p));
+                                    return;
+                                }
+                                (None, None) => p.pos = (old.pos / old.end) * p.end,
+                                _ => {}
+                            }
                         }
                     }
                     self.replace_preview(Some(p));
@@ -2588,7 +2624,7 @@ impl Rt {
                     self.pat_count_len = count;
                     self.shared.pat_count.store(count.to_bits(), Relaxed);
                     if id.is_some() {
-                        self.stop_preset_preview();
+                        self.stop_transport_preview();
                         self.pat_beat = if from.is_finite() { from.max(0.0) } else { 0.0 };
                         self.shared.pat_beat.store(self.pat_beat.to_bits(), Relaxed);
                         // the pattern loop starts its own clock (a jump inside re-sends it)
@@ -2865,8 +2901,8 @@ impl Rt {
         // tails of instruments keep ringing; effect tails too (a second Stop: `silence`)
     }
 
-    fn stop_preset_preview(&mut self) {
-        if self.preview.as_ref().is_some_and(|p| p.preset) {
+    fn stop_transport_preview(&mut self) {
+        if self.preview.as_ref().is_some_and(|p| p.preset || p.chord_mix.is_some()) {
             self.replace_preview(None);
         }
     }
@@ -2875,7 +2911,7 @@ impl Rt {
         let was_looping = self.loop_preview.take().is_some();
         let next_is_preset = next.as_ref().is_some_and(|p| p.preset);
         if let Some(mut old) = std::mem::replace(&mut self.preview, next) {
-            if (was_looping || old.preset || next_is_preset) && old.pos > old.start {
+            if (was_looping || old.preset || old.chord_mix.is_some() || next_is_preset) && old.pos > old.start {
                 old.shorten_to_fade();
                 if let Some(tail) = self.preview_tail.replace(old) {
                     self.trash(Garbage::Preview(tail));
@@ -2897,7 +2933,7 @@ impl Rt {
         self.voices.clear();
         self.synths.silence();
         self.plugs.stop_all();
-        self.stop_preset_preview();
+        self.stop_transport_preview();
         if let Some(old) = self.preview.take() {
             fset(&self.shared.preview_pos, -1.0);
             self.trash(Garbage::Preview(old));
