@@ -16,6 +16,7 @@ shown in the app after an update and is published as the release notes (see
 - Picking chords on the chord strip snaps to whole bars (hold **Alt** for beats). You can drag either edge of the pick and **Shift**+click to extend it. A picked part lists its chords with repeats folded instead of every chord.
 - The **Detect tempo, key and chords…** dialog is redesigned. Tempo and key sit side by side with large readable results. Keys are spelled as they are written (Eb major, not D# major). Loop chords show their Roman numerals in the picked key. The timeline marks the song's form (where loop A, B… play). Click a letter there to pick that loop.
 - A detected tempo a hair off a whole BPM, such as 99.97 for a song made at 100, is shown as that whole BPM when the beat grids would stay within a sixteenth of each other over the clip.
+- **Master** masters less flat and with more impact. **Listen to the song** now sets a new **Punch** control that lifts the kick and snare on every hit: full on songs driven by drums, off for ballads and piano-and-voice songs. The glue only touches the loudest moments, so quiet parts stay quieter than the chorus. The clipper only joins in when the peaks need more than 4 dB of cutting. The tone EQ no longer brightens a mix whose tone already matches some genre of commercial master.
 
 ## 0.9.48 — 2026-12-04
 

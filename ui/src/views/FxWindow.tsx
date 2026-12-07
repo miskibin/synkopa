@@ -456,7 +456,7 @@ const LAYOUT: Partial<Record<FxKind, Section[]>> = {
     // comparison; everything the listen sets in detail (and the display drags) is under Advanced
     { title: 'c.fx.sec.loudness', items: [{ stack: [{ id: 'target', small: true }] }, { id: 'drive', size: 'lg' }, { id: 'ceil' }] },
     { title: 'c.fx.sec.tone', items: [{ id: 'tone' }] },
-    { title: 'c.fx.sec.glue', items: [{ id: 'ratio' }] },
+    { title: 'c.fx.sec.glue', items: [{ id: 'ratio' }, { id: 'punch' }] },
     { title: 'c.fx.sec.width', items: [{ id: 'wl', size: 'sm' }, { id: 'wm', size: 'sm' }, { id: 'wh', size: 'sm' }] },
     { title: 'c.fx.sec.compare', items: [{ stack: [{ id: 'match', small: true }] }] },
     { title: 'c.fx.sec.toneBands', adv: true, items: [{ id: 'sub', size: 'sm' }, { id: 'low', size: 'sm' }, { id: 'mid', size: 'sm' }, { id: 'pres', size: 'sm' }, { id: 'air', size: 'sm' }] },

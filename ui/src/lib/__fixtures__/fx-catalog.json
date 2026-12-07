@@ -5609,6 +5609,15 @@
           "max": 400.0,
           "min": 25.0,
           "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "punch",
+          "label": "Punch",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
         }
       ]
     },

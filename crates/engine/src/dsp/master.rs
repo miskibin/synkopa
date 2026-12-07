@@ -72,6 +72,8 @@ pub mod idx {
     pub const BAND_GAIN: usize = 20;
     /// Glue time, % of the base attack / release (slower = more transient through).
     pub const TIME: usize = 23;
+    /// Punch: transient emphasis on the low and mid bands (kick, snare), 0–100 %.
+    pub const PUNCH: usize = 24;
 }
 
 /// Loudness targets the assistant aims at (integrated LUFS), in `TARGET` order.
@@ -99,6 +101,21 @@ pub const LOOK_MS: f32 = 3.0;
 const CLIP_KNEE: f64 = 0.708;
 /// At *Clip* 1 % the clipper starts this far above the limiter's threshold.
 const CLIP_RANGE_DB: f32 = 6.0;
+/// Punch: the detector's power is pre-smoothed, then followed by a fast and a slow envelope
+/// (the slow one also lets go slower, so after a hit it is the higher one and the lift ends);
+/// their ratio is the transient. At 100 % the low and mid bands rise by half the transient's
+/// level over the body (up to +6 dB), before the clipper.
+const PUNCH_PRE_MS: [f32; 2] = [8.0, 0.7];
+const PUNCH_FAST_MS: f32 = 0.5;
+const PUNCH_SLOW_MS: f32 = 12.0;
+const PUNCH_REL_MS: [f32; 2] = [40.0, 120.0];
+/// Under this detector power (−90 dBFS) there is no hit to find.
+const PUNCH_QUIET: f32 = 1e-9;
+/// A transient must stand this far over the body before the punch reacts (power ratio,
+/// 1.5 dB): steady material keeps a small fast/slow lead it must not be lifted by.
+const PUNCH_FLOOR: f32 = 1.41;
+/// Most transient over body the punch reacts to (power ratio, 12 dB).
+const PUNCH_MAX_RATIO: f32 = 15.85;
 /// Level match: averaging time of both loudness detectors.
 const MATCH_S: f32 = 3.0;
 
@@ -237,6 +254,14 @@ pub struct Master {
     /// band levels (linear), smoothed the same way
     band_g: [f32; BANDS],
     clip: [Clipper; 2],
+    /// punch envelopes of the low and mid bands: pre-smoothed power, fast, slow
+    pk_pre: [f32; 2],
+    pk_fast: [f32; 2],
+    pk_slow: [f32; 2],
+    /// one-pole coefficients: pre (per band), fast attack, slow attack, fast and slow release
+    k_pk: [f32; 6],
+    /// punch amount the audio is at (0..1, smoothed)
+    punch: f32,
     limiter: LimiterV2,
     lim_block: ParamBlock,
     k_match: f64,
@@ -283,6 +308,11 @@ impl Default for Master {
             width: [1.0; BANDS],
             band_g: [1.0; BANDS],
             clip: [Clipper::default(); 2],
+            pk_pre: [0.0; 2],
+            pk_fast: [0.0; 2],
+            pk_slow: [0.0; 2],
+            k_pk: [0.0; 6],
+            punch: 0.0,
             limiter: LimiterV2::default(),
             lim_block: ParamBlock::default(),
             k_match: 1e-5,
@@ -382,6 +412,32 @@ impl Master {
         bands
     }
 
+    /// The punch gain of band `b` (low or mid) for this sample (linear, ≥ 1). The envelopes
+    /// always run, so turning Punch up mid-song starts from the right state.
+    #[inline]
+    fn punch_gain(&mut self, b: usize, bl: f32, br: f32) -> f32 {
+        let [pre_lo, pre_mid, fast, slow, fast_rel, slow_rel] = self.k_pk;
+        let p = 0.5 * (bl * bl + br * br);
+        let pre = &mut self.pk_pre[b];
+        *pre += (p - *pre) * if b == 0 { pre_lo } else { pre_mid };
+        let x = *pre;
+        let f = &mut self.pk_fast[b];
+        *f += (x - *f) * if x > *f { fast } else { fast_rel };
+        let s = &mut self.pk_slow[b];
+        *s += (x - *s) * if x > *s { slow } else { slow_rel };
+        if self.pk_slow[b] < 1e-20 {
+            self.pk_pre[b] = 0.0;
+            self.pk_fast[b] = 0.0;
+            self.pk_slow[b] = 0.0;
+            return 1.0;
+        }
+        if self.punch < 1e-4 || self.pk_slow[b].max(self.pk_fast[b]) < PUNCH_QUIET {
+            return 1.0;
+        }
+        // power ratio → amplitude: ^0.5, half of it at 100 %: ^0.25
+        (self.pk_fast[b] / (self.pk_slow[b] * PUNCH_FLOOR)).clamp(1.0, PUNCH_MAX_RATIO).powf(0.25 * self.punch)
+    }
+
     /// The band's stereo-linked RMS detector, dB.
     #[inline]
     fn detect(&mut self, b: usize, bl: f32, br: f32) -> f32 {
@@ -400,6 +456,9 @@ pub struct BandTrace {
     pub levels: [Vec<f32>; BANDS],
     /// Side energy against mid energy in each band, dB.
     pub side_db: [f32; BANDS],
+    /// The punch detector's transient strength (dB of the fast envelope over the slow one, ≥ 0),
+    /// every 10 ms: how regular it is tells drums from a piano's or a voice's attacks.
+    pub onsets: Vec<f32>,
 }
 
 /// Runs the tone EQ, the split and the detectors of a Master set to `values` over `l`/`r`.
@@ -411,8 +470,18 @@ pub fn band_trace(l: &[f32], r: &[f32], sr: f32, values: &[f32; MAX_PARAMS]) -> 
     let n = l.len().min(r.len());
     let mut levels: [Vec<f32>; BANDS] = std::array::from_fn(|_| Vec::with_capacity(n / hop + 1));
     let (mut side, mut mid) = ([0f64; BANDS], [0f64; BANDS]);
+    let mut onsets = Vec::with_capacity(n / hop + 1);
+    let mut frame_max = 1f32;
     for i in 0..n {
         let bands = m.front(l[i], r[i]);
+        // the punch detector, as `process` runs it (its gain is not wanted here)
+        m.punch_gain(1, bands[0][2] as f32, bands[1][2] as f32);
+        let ratio = if m.pk_slow[1].max(m.pk_fast[1]) > PUNCH_QUIET { m.pk_fast[1] / m.pk_slow[1] } else { 1.0 };
+        frame_max = frame_max.max(ratio);
+        if i % hop == hop - 1 {
+            onsets.push(10.0 * frame_max.log10());
+            frame_max = 1.0;
+        }
         for b in 0..BANDS {
             let lvl = m.detect(b, bands[0][b] as f32, bands[1][b] as f32);
             if i % hop == hop - 1 {
@@ -426,7 +495,7 @@ pub fn band_trace(l: &[f32], r: &[f32], sr: f32, values: &[f32; MAX_PARAMS]) -> 
         }
     }
     let side_db = std::array::from_fn(|b| if mid[b] > 1e-12 { (10.0 * (side[b].max(1e-30) / mid[b]).log10()) as f32 } else { -120.0 });
-    BandTrace { levels, side_db }
+    BandTrace { levels, side_db, onsets }
 }
 
 impl Processor for Master {
@@ -436,6 +505,8 @@ impl Processor for Master {
         let k = |ms: f32| 1.0 - (-1.0 / (ms / 1000.0 * sr)).exp();
         self.k_rms = k(RMS_MS);
         self.k_param = k(20.0);
+        self.k_pk = [k(PUNCH_PRE_MS[0]), k(PUNCH_PRE_MS[1]), k(PUNCH_FAST_MS), k(PUNCH_SLOW_MS), k(PUNCH_REL_MS[0]), k(PUNCH_REL_MS[1])];
+        self.punch = (self.v[idx::PUNCH] / 100.0).clamp(0.0, 1.0);
         self.set_times();
         self.k_match = 1.0 - (-1.0 / (f64::from(MATCH_S) * f64::from(sr))).exp();
         let kw = k_weighting(f64::from(sr));
@@ -474,6 +545,7 @@ impl Processor for Master {
         let lim_thr = db_to_gain(self.v[idx::CEIL].clamp(-6.0, 0.0) - self.v[idx::DRIVE].clamp(0.0, 24.0));
         let clip_t = if clip > 0.0 { f64::from(lim_thr * db_to_gain(CLIP_RANGE_DB * (1.0 - clip / 100.0))) } else { f64::INFINITY };
         let match_on = self.v[idx::MATCH] >= 0.5;
+        let punch_t = (self.v[idx::PUNCH] / 100.0).clamp(0.0, 1.0);
         let kp = self.k_param;
         let mut gr_min = [0f32; BANDS];
         let mut lvl_max = [-120f32; BANDS];
@@ -484,11 +556,16 @@ impl Processor for Master {
                 self.width[b] += (width_t[b] - self.width[b]) * kp;
                 self.band_g[b] += (gain_t[b] - self.band_g[b]) * kp;
             }
+            self.punch += (punch_t - self.punch) * kp;
             let bands = self.front(l[i], r[i]);
             // glue, then mid/side per band; the low and mid bands go to the clipper, the high
             // band around it
             let (mut ol, mut or) = (0f32, 0f32);
             let (mut hl, mut hr) = (0f32, 0f32);
+            // the hits are found in the high band (a kick's click, a snare's crack: short bursts
+            // there, while the low and mid bands of a dense mix are full of sustained
+            // instruments and the bass's waveform ripple), the gain goes to the low and mid bands
+            let pg = self.punch_gain(1, bands[0][2] as f32, bands[1][2] as f32);
             for b in 0..BANDS {
                 let (bl, br) = (bands[0][b] as f32, bands[1][b] as f32);
                 let lvl = self.detect(b, bl, br);
@@ -498,7 +575,7 @@ impl Processor for Master {
                 if self.gain[b].abs() < 1e-6 {
                     self.gain[b] = 0.0;
                 }
-                let g = db_to_gain(self.gain[b]) * self.band_g[b];
+                let g = db_to_gain(self.gain[b]) * self.band_g[b] * if b < 2 { pg } else { 1.0 };
                 let side_g = self.width[b];
                 let (m, s) = (0.5 * (bl + br) * g, 0.5 * (bl - br) * g * side_g);
                 if b == BANDS - 1 {
@@ -565,6 +642,9 @@ impl Processor for Master {
             self.low_ap[c].clear();
             self.clip[c] = Clipper::default();
         }
+        self.pk_pre = [0.0; 2];
+        self.pk_fast = [0.0; 2];
+        self.pk_slow = [0.0; 2];
         self.rms = [0.0; BANDS];
         self.gain = [0.0; BANDS];
         self.limiter.reset();
