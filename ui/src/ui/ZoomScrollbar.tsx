@@ -9,6 +9,7 @@ import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { centreAt, clampPos, dragEdge, dragThumb, spanOf, thumbOf, zoomAround, type ZLimits, type ZRange } from '../lib/zoomBar';
 import { track } from './drag';
 import { fitCanvas } from './frameLoop';
+import { dprOf } from './surfaces';
 import { themeVersion } from './theme';
 
 const MIN_THUMB = 26;
@@ -46,7 +47,7 @@ export function ZoomScrollbar(props: {
     if (!cv || !props.paint) return;
     const W = el.clientWidth, H = el.clientHeight; if (!W || !H) return;
     fitCanvas(cv, W, H);
-    const g = cv.getContext('2d')!, dpr = window.devicePixelRatio || 1;
+    const g = cv.getContext('2d')!, dpr = dprOf(cv);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     props.paint(g, W, H, span());

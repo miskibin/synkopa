@@ -28,6 +28,7 @@ import { openMenu, openRename, say, setU, U, type MenuItem } from '../state/ui';
 import { edgeScroller, track } from '../ui/drag';
 import { WindowBoundary } from '../ui/PanelBoundary';
 import { addFrameTask, fitCanvas, fonts, Layer } from '../ui/frameLoop';
+import { dprOf } from '../ui/surfaces';
 import { Icon } from '../ui/icons';
 import { cleanGroup, fullIndexFor, rackGroups } from '../lib/rackGroups';
 import { LANE_ICONS, LaneSwitch } from '../ui/LaneSwitch';
@@ -114,7 +115,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     data(); const G = geo(), { w, h } = size(); void fonts.epoch;
     if (!w || !h || U.mixView) return; // repainted on the way back from the Mix view
     fitCanvas(cv, w, h); fitCanvas(head, w, h);
-    const g = cv.getContext('2d')!, dpr = window.devicePixelRatio || 1;
+    const g = cv.getContext('2d')!, dpr = dprOf(cv);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawRack(g, w, h, G, layer, rawOf(pt()), rawOf(chans()), selCh()?.id ?? null, rollRows(), chans().some(c => c.solo), handle());
     lastHead = '';
@@ -124,7 +125,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     data(); const G = geo(), { w, h } = graphSize(), c = selCh();
     if (!w || !h) return;
     fitCanvas(graphCv, w, h);
-    const g = graphCv.getContext('2d')!, dpr = window.devicePixelRatio || 1;
+    const g = graphCv.getContext('2d')!, dpr = dprOf(graphCv);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const p = rawOf(pt()), notes = c ? p.notes.map((n, i) => ({ n, i })).filter(x => x.n.ch === c.id) : [];
     const roll = !!c && rollRows().has(c.id), unit = c ? laneUnitOf(p, c.id) : 1;
@@ -148,7 +149,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     if (key === lastHead) return;
     lastHead = key;
     const { w, h } = size(); if (!w) return;
-    const g = head.getContext('2d')!, dpr = window.devicePixelRatio || 1;
+    const g = head.getContext('2d')!, dpr = dprOf(head);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawRackHead(g, w, h, geo(), pos, laneRows);
   })));
@@ -466,7 +467,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     e.preventDefault();
     const body = gridWrap.parentElement;
     const slotAt = (ev: PointerEvent) => {
-      if (!gridWrap.isConnected || document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.rackbody') !== body) return null;
+      if (!gridWrap.isConnected || gridWrap.ownerDocument.elementFromPoint(ev.clientX, ev.clientY)?.closest('.rackbody') !== body) return null;
       const y = ev.clientY - gridWrap.getBoundingClientRect().top + scroll().y;
       return clamp(Math.round(y / RACK_ROW), 0, chans().length);
     };

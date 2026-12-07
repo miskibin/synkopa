@@ -1,6 +1,7 @@
 // Pointer drag helper: window-level move/up listeners plus a forced cursor while dragging.
 import { clamp } from '../lib/format';
 import { edgeSpeed } from '../lib/viewNav';
+import { listenAll, listenGesture } from './surfaces';
 
 /**
  * Force `cursor` on the whole page until `null`: a drag shows its own cursor (a closed hand while
@@ -14,17 +15,15 @@ export function dragCursor(cursor: string | null) {
 }
 
 export function track(move: (e: PointerEvent) => void, up?: ((e: PointerEvent) => void) | null, cursor?: string) {
+  // on every window: a drag in a detached panel window sends its moves to that window
+  const offs: (() => void)[] = [];
   const u = (ev: PointerEvent) => {
-    window.removeEventListener('pointermove', move);
-    window.removeEventListener('pointerup', u);
-    window.removeEventListener('pointercancel', u);
+    for (const off of offs) off();
     if (cursor) dragCursor(null);
     up?.(ev);
   };
   if (cursor) dragCursor(cursor);
-  window.addEventListener('pointermove', move);
-  window.addEventListener('pointerup', u);
-  window.addEventListener('pointercancel', u);
+  offs.push(listenGesture('pointermove', move), listenGesture('pointerup', u), listenGesture('pointercancel', u));
 }
 
 /** Move a fixed window by its header. */
@@ -48,8 +47,8 @@ let watching = false;
 function watchPresses() {
   if (watching || typeof window === 'undefined' || !window.addEventListener) return;
   watching = true;
-  window.addEventListener('pointerdown', (e: PointerEvent) => { press = { x: e.clientX, y: e.clientY }; }, true);
-  window.addEventListener('pointermove', (e: PointerEvent) => {
+  listenAll('pointerdown', (e: PointerEvent) => { press = { x: e.clientX, y: e.clientY }; }, true);
+  listenAll('pointermove', (e: PointerEvent) => {
     // the first press turned into a drag: the next press starts over
     if (lastTap && e.buttons && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) > DBL_SLOP) lastTap = null;
   }, true);
@@ -123,7 +122,8 @@ export function lockDrag(e: PointerEvent, el: Element, move: (dx: number, dy: nu
   // the pointer comes back where it pressed when the lock ends: only then can it be put on the grip
   const landNow = () => {
     const at = everLocked ? opts.land?.() : null;
-    if (at && warp && Math.hypot(at.x - sx, at.y - sy) > 2) warp(at.x, at.y);
+    // the warp takes the main window's coordinates: in a detached window the pointer stays where it pressed
+    if (at && warp && doc === document && Math.hypot(at.x - sx, at.y - sy) > 2) warp(at.x, at.y);
   };
   // the lock is granted asynchronously: one that lands after a quick click is let go at once
   const onLock = () => {
@@ -235,6 +235,5 @@ export function escCancels(lifted: () => boolean, onCancel: () => void): { off: 
     if (ev.key !== 'Escape' || !lifted()) return;
     ev.preventDefault(); ev.stopPropagation(); onCancel();
   };
-  window.addEventListener('keydown', esc, true);
-  return { off: () => window.removeEventListener('keydown', esc, true) };
+  return { off: listenGesture('keydown', esc, true) };
 }

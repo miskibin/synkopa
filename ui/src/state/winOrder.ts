@@ -3,12 +3,12 @@
 import { createSignal } from '../lib/reactive';
 import type { Id } from '../api/types';
 import { rackFloating, rollFloating } from './pattern';
-import { docked, tucked, U } from './ui';
+import { detached, docked, tucked, U } from './ui';
 
 /** The open channel window (synth / Synkopa Instruments / plugin settings) and its place; null when closed. */
 export type Win = { id: Id; x: number; y: number; w: number; z: number };
 /** The Mixer floats as a window and is open. */
-export const mixFloating = () => !docked('mix') && !U.mixMin;
+export const mixFloating = () => !docked('mix') && !detached('mix') && !U.mixMin;
 
 export const [win, setWin] = createSignal<Win | null>(null);
 

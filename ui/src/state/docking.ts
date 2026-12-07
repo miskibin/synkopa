@@ -11,9 +11,10 @@ import {
 } from '../lib/dock';
 import { track } from '../ui/drag';
 import type { MenuItem } from './ui';
-import { docked, openMenu, say, setU, U } from './ui';
-import { leaveMixView, mixFloated, mixFront, showMixer } from './mixView';
-import { curPat, openRack, openRoll, patWinFloated, RACK_LEFT, RACK_MIN_W, RACK_FRAME_X, rollMoved, stepW } from './pattern';
+import { detached, docked, openMenu, say, setU, U } from './ui';
+import { hideMixer, leaveMixView, mixFloated, mixFront, showMixer } from './mixView';
+import { closeRack, closeRoll, curPat, openRack, openRoll, patWinFloated, RACK_LEFT, RACK_MIN_W, RACK_FRAME_X, rollMoved, stepW } from './pattern';
+import { addDetached, bindPanes, removeDetached } from './detach';
 import { rackDockFitWidth } from '../lib/rack';
 import { prefs, setPref } from './prefs';
 import { stepsOf } from '../lib/pattern';
@@ -25,10 +26,13 @@ export const paneName = (id: PaneId) => t(NAME[id]);
 /** The panel is open (shown), docked or floating. */
 export const paneOpen = (id: PaneId) => (id === 'rack' ? !!U.rackWin : id === 'roll' ? !!U.rollWin : !U.mixMin);
 function showPane(id: PaneId) { if (id === 'rack') openRack(); else if (id === 'roll') openRoll(); else showMixer(); }
+function closePane(id: PaneId) { if (id === 'rack') closeRack(); else if (id === 'roll') closeRoll(); else hideMixer(); }
+bindPanes({ open: paneOpen, close: closePane, name: paneName });
 
 /** Dock `id` at `target` and show it. */
 export function dockPane(id: PaneId, target: DockTarget) {
   leaveMixView();
+  removeDetached(id);
   const l = placePane(U.dock, id, target);
   setU({ dock: l, dockHome: { ...U.dockHome, [id]: homeOf(l, id, U.dockHome[id]) } });
   say(t('b.dk.dockedAt', { name: paneName(id), where: t(WHERE[target.edge]) }));
@@ -37,6 +41,7 @@ export function dockPane(id: PaneId, target: DockTarget) {
 }
 /** Float `id` as a window (its dock place is remembered for the dock button). */
 export function floatPane(id: PaneId) {
+  if (detached(id)) return attachPane(id);
   if (!docked(id)) return;
   leaveMixView();
   setU({ dockHome: { ...U.dockHome, [id]: homeOf(U.dock, id, U.dockHome[id]) }, dock: removePane(U.dock, id) });
@@ -51,14 +56,40 @@ export function dockPaneTo(id: PaneId, edge: Edge) {
   const h = U.dockHome[id];
   dockPane(id, edgeTarget(U.dock, id, edge, h.edge === edge && h.outer));
 }
-/** The title bar's dock button: a docked panel floats, a floating one goes back to where it was docked. */
+/** The title bar's dock button: a docked panel floats, a floating one goes back to where it was docked, a detached one comes back into the main window. */
 export function toggleDock(id: PaneId) {
-  if (docked(id)) floatPane(id); else dockPaneTo(id, U.dockHome[id].edge);
+  if (detached(id)) attachPane(id);
+  else if (docked(id)) floatPane(id); else dockPaneTo(id, U.dockHome[id].edge);
 }
+
+/**
+ * Detach `id` into a window of its own (FL Studio's Detached), shown: a docked panel leaves the
+ * dock first (its place there is remembered for the dock button). The window opens where it was
+ * last, on another monitor too (`state/detach.ts`).
+ */
+export function detachPane(id: PaneId) {
+  if (detached(id)) { if (!paneOpen(id)) showPane(id); return; }
+  leaveMixView();
+  if (docked(id)) setU({ dockHome: { ...U.dockHome, [id]: homeOf(U.dock, id, U.dockHome[id]) }, dock: removePane(U.dock, id) });
+  // said first: a window that cannot open says so in its place
+  say(t('b.dk.detached', { name: paneName(id) }));
+  addDetached(id);
+  if (!paneOpen(id)) showPane(id);
+}
+/** Back into the main window as a floating window, kept on screen and in front (its detached window closes). */
+export function attachPane(id: PaneId) {
+  if (!detached(id)) return;
+  removeDetached(id);
+  say(t('b.dk.attached', { name: paneName(id) }));
+  if (id === 'mix') { if (!U.mixMin) mixFloated(); }
+  else if (paneOpen(id)) patWinFloated(id);
+}
+/** The title bar menu's and the View menu's Detached switch. */
+export function toggleDetach(id: PaneId) { if (detached(id)) attachPane(id); else detachPane(id); }
 /** View → Reset window layout: the first-launch layout (the Mixer docked at the bottom, the pattern windows floating). */
 export function resetLayout() {
   leaveMixView();
-  setU({ dock: defaultDock(), paneSize: defaultSizes(), dockHome: defaultHomes(), mixMin: false, pickOpen: true });
+  setU({ dock: defaultDock(), paneSize: defaultSizes(), dockHome: defaultHomes(), detached: [], mixMin: false, pickOpen: true });
   say(t('b.dk.reset'));
 }
 
@@ -73,7 +104,8 @@ export function dockMenu(id: PaneId): MenuItem[] {
     item('left', 'b.dk.toLeft', 'b.dk.panelLeft'),
     item('right', 'b.dk.toRight', 'b.dk.panelRight'),
     item('bottom', 'b.dk.toBottom', 'b.dk.panelBottom'),
-    { t: 'item', label: t('b.dk.toFloat'), paletteLabel: t('b.dk.panelFloat', { name }), checked: !docked(id), act: () => (docked(id) ? floatPane(id) : showPane(id)) },
+    { t: 'item', label: t('b.dk.toFloat'), paletteLabel: t('b.dk.panelFloat', { name }), checked: !docked(id) && !detached(id), act: () => (docked(id) || detached(id) ? floatPane(id) : showPane(id)) },
+    { t: 'item', label: t('b.dk.toDetach'), title: t('b.dk.detachTip'), paletteLabel: t('b.dk.panelDetach', { name }), checked: detached(id), act: () => toggleDetach(id) },
     ...(id === 'rack' ? [{ t: 'sep' } as MenuItem, {
       t: 'item', label: t('b.dk.autoH'), title: t('b.dk.autoHTip'), checked: prefs().rackAutoH,
       act: () => { const on = !prefs().rackAutoH; setPref('rackAutoH', on); say(t(on ? 'b.dk.autoHOn' : 'b.dk.autoHOff')); },
@@ -85,6 +117,7 @@ export function dockMenu(id: PaneId): MenuItem[] {
 }
 /** The title bar's dock button: what it does, as a tooltip. */
 export function dockTip(id: PaneId) {
+  if (detached(id)) return t('b.dk.attachTip');
   return docked(id) ? t('b.dk.floatTip') : t('b.dk.dockTip', { where: t(WHERE[U.dockHome[id].edge]) });
 }
 
@@ -128,6 +161,8 @@ function floatGeo(id: PaneId) {
  * of a window covers no edges with guides). Without a drag nothing happens.
  */
 export function paneHeadDown(e: PointerEvent, id: PaneId) {
+  // a detached window moves with the system's title bar (to another monitor too)
+  if (detached(id)) return;
   if (e.button !== 0 || (e.target as HTMLElement).closest('button,select,input,.miniknob,.numf,.seg')) return;
   e.preventDefault();
   const sx = e.clientX, sy = e.clientY, head = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -168,10 +203,12 @@ export function paneHeadDown(e: PointerEvent, id: PaneId) {
 
 const DOCK_ICON: Record<Edge, string> = { left: 'M4 5h16v14H4z M10 5v14', right: 'M4 5h16v14H4z M14 5v14', bottom: 'M4 5h16v14H4z M4 13h16' };
 const FLOAT_ICON = 'M9 9h11v10H9z M5 15H4V5h11v1';
+/** Back into the main window: a window with an arrow into it. */
+const ATTACH_ICON = 'M4 5h16v14H4z M4 9h16 M15 12l-4 4 M11 12.5V16h3.5';
 /** The dock / float switch of a panel's title bar (`WinControls`): its glyph shows the edge it docks to. */
 export function paneDock(id: PaneId) {
-  const d = docked(id);
-  return { docked: d, toggle: () => toggleDock(id), tip: dockTip(id), icon: d ? FLOAT_ICON : DOCK_ICON[U.dockHome[id].edge] };
+  const d = docked(id), det = detached(id);
+  return { docked: d, toggle: () => toggleDock(id), tip: dockTip(id), icon: det ? ATTACH_ICON : d ? FLOAT_ICON : DOCK_ICON[U.dockHome[id].edge] };
 }
 /** Right-click on a dockable panel's title bar: where it can go. */
 /** A pane's own items at the top of its title bar's menu (the Mixer's strip sizes), registered by the pane. */

@@ -460,6 +460,8 @@ export interface Backend {
   onOsDrop(cb: (e: OsDropEvent) => void): Promise<() => void>;
   /** Window title (file name + dirty mark). */
   setTitle(title: string): void;
+  /** Close a detached panel's own window (`state/detach.ts`; the desktop app's `window.close()` leaves the OS window). */
+  closeDetached(id: string): Promise<void>;
   /** Native window controls for the custom title bar; null in the browser mock (no window chrome to drive). */
   readonly win: WindowCtl | null;
 }
@@ -805,6 +807,7 @@ export function tauriBackend(): Backend {
         else cb({ type: 'leave', paths: [], x, y });
       });
     },
+    closeDetached: id => invoke('close_detached', { id }),
     setTitle(title) {
       document.title = title;
       import('@tauri-apps/api/window').then(m => m.getCurrentWindow().setTitle(title)).catch(() => {});

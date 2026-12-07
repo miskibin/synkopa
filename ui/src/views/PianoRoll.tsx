@@ -46,6 +46,7 @@ import { WindowBoundary } from '../ui/PanelBoundary';
 import { typingHeld } from '../state/typingKeys';
 import { noteClip, setNoteClip } from '../state/noteClipboard';
 import { addFrameTask, fitCanvas, fonts, Layer } from '../ui/frameLoop';
+import { dprOf } from '../ui/surfaces';
 import { Icon } from '../ui/icons';
 import { drawRecNotes, drawRollLane, drawRoll, rollX, rollY, type RollGeo, type RollLaneMode } from './patternDraw';
 import { noteEndNear, onNoteEdge } from './roll/edge';
@@ -186,8 +187,9 @@ function Roll(props: { z: number; docked?: boolean }) {
   effect(() => {
     const open = pop(); if (!open) return;
     const away = (e: PointerEvent) => { if (!toolMenu.contains(e.target as Node)) setPop(null); };
-    document.addEventListener('pointerdown', away, true);
-    onCleanup(() => document.removeEventListener('pointerdown', away, true));
+    const doc = toolMenu?.ownerDocument ?? document;
+    doc.addEventListener('pointerdown', away, true);
+    onCleanup(() => doc.removeEventListener('pointerdown', away, true));
   });
   const applyTool = () => {
     // the LFO tool writes what the lane under the grid edits (velocity, note pan or fine pitch)
@@ -295,7 +297,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   const drawMain = () => {
     const { w, h } = size(); if (!w || !h) return;
     fitCanvas(cv, w, h);
-    const g = cv.getContext('2d')!, dpr = window.devicePixelRatio || 1;
+    const g = cv.getContext('2d')!, dpr = dprOf(cv);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const lit = typingHeld();
     drawRoll(g, w, h, geo(), layer, { pt: rawOf(pt()), ch: rawOf(ch()), chans: chansMap(), sel: sel(), ...shownKey(), grid: snapNow(), hoverKey: hoverKey(), lit, marquee: marq(), zoomBox: zbox(), stampGhost: stampGhost(), spb: Math.round(barOf(pt()) * 4) });
@@ -309,7 +311,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   const drawVel = () => {
     const { w, h } = laneSize(); if (!w || !h) return;
     fitCanvas(laneCv, w, h);
-    const g = laneCv.getContext('2d')!, dpr = window.devicePixelRatio || 1;
+    const g = laneCv.getContext('2d')!, dpr = dprOf(laneCv);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const G = geo();
     drawRollLane(g, w, h, { x0: KW, pps: G.pps, sx: G.sx, steps: G.steps, notes: chanNotes().filter(x => !x.n.slide), sel: sel(), muted: ch().mute, mode: lane() }); // a slide note has no level or pan of its own
@@ -415,7 +417,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   const drawRulerNow = () => {
     const W = gridW(); if (!rulerCv || W <= 1) return;
     fitCanvas(rulerCv, W, RULER_H);
-    const g = rulerCv.getContext('2d')!, dpr = window.devicePixelRatio || 1, G = geo();
+    const g = rulerCv.getContext('2d')!, dpr = dprOf(rulerCv), G = geo();
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawRuler(g, G.sx, W, G.pps * 4, patLoopOf(pt().id), rulerStart(), RULER_H, barLenMap(barOf(pt())));
     // past the pattern's end: room to draw in, not part of the pattern yet

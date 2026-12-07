@@ -107,3 +107,13 @@ describe('saved mixer visibility', () => {
     expect(parseLayout(JSON.stringify({ mixOpen: true }))).toEqual({});
   });
 });
+
+describe('detached panels in the saved layout', () => {
+  it('keeps known panels once each and the windows’ places; anything off is dropped', () => {
+    const p = parseLayout(JSON.stringify({ detached: ['mix', 'bogus', 'mix', 'roll'], detachRect: { mix: { x: 2100, y: -40, w: 900, h: 500 }, rack: { x: 0, y: 0, w: 10, h: 10 }, nope: { x: 1, y: 1, w: 400, h: 400 } } }));
+    expect(p.detached).toEqual(['roll', 'mix']);
+    expect(p.detachRect).toEqual({ mix: { x: 2100, y: -40, w: 900, h: 500 } });
+    expect(parseLayout(JSON.stringify({ detached: 'mix' })).detached).toBeUndefined();
+    expect(parseLayout('{}').detached).toBeUndefined();
+  });
+});

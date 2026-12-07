@@ -8,6 +8,7 @@ import { mix } from '../lib/color';
 import { BEAT_GAP, edgeX, gridW, inScale, keyOf, loop16Of, laneUnitOf, noteWidth, stepAt, stepSpans, stepX, panOf, velOf } from '../lib/pattern';
 import { isBlack, noteName } from '../lib/pitch';
 import type { Layer } from '../ui/frameLoop';
+import { dprOf } from '../ui/surfaces';
 import { rgba, T, theme } from '../ui/theme';
 import { FINE_MAX, fineOf } from '../lib/rollEdit';
 
@@ -89,7 +90,7 @@ function laneCells(g: CanvasRenderingContext2D, W: number, G: RackGeo, y: number
 
 export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: RackGeo, layer: Layer, pt: Pattern, chans: Channel[], selCh: Id | null, roll: Set<Id>, anySolo: boolean, handle: LaneHandle | null = null) {
   g.clearRect(0, 0, W, H);
-  const bg = layer.get(W, H, ['rack', G.cw, G.pad, G.sx, G.sy, G.rh, G.steps, G.end, G.rows].join('|'), (gg, w, h) => rackBg(gg, w, h, G));
+  const bg = layer.get(W, H, ['rack', G.cw, G.pad, G.sx, G.sy, G.rh, G.steps, G.end, G.rows].join('|'), (gg, w, h) => rackBg(gg, w, h, G), dprOf(g.canvas));
   g.drawImage(bg, 0, 0, W, H);
   const vpad = STEP_VPAD;
   const r0 = Math.max(0, Math.floor(G.sy / G.rh)), r1 = Math.min(chans.length - 1, Math.ceil((G.sy + H) / G.rh));
@@ -470,7 +471,7 @@ export function drawRoll(g: CanvasRenderingContext2D, W: number, H: number, G: R
   stampGhost?: { s: number; len: number; pitches: number[] } | null;
 }) {
   g.clearRect(0, 0, W, H);
-  const bg = layer.get(W, H, ['roll', G.pps, G.sx, G.sy, G.rowH, G.kw, G.steps, o.root, o.mask, o.grid, o.spb].join('|'), (gg, w, h) => rollBg(gg, w, h, G, o.root, o.mask, o.grid, o.spb));
+  const bg = layer.get(W, H, ['roll', G.pps, G.sx, G.sy, G.rowH, G.kw, G.steps, o.root, o.mask, o.grid, o.spb].join('|'), (gg, w, h) => rollBg(gg, w, h, G, o.root, o.mask, o.grid, o.spb), dprOf(g.canvas));
   g.drawImage(bg, 0, 0, W, H);
   g.save();
   g.beginPath(); g.rect(G.kw, 0, W - G.kw, H); g.clip();

@@ -3480,6 +3480,8 @@ export class MockBackend implements Backend {
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', drop); };
   }
   setTitle(title: string) { document.title = title; }
+  /** The browser closes a popup itself (`window.close()` in state/detach.ts): nothing more to do. */
+  async closeDetached(_id: string) { /* closed by the page */ }
 
   /** Dev helper: a sung vocal take on the Vocal track and a vocal chain on its insert. */
   async addDemoVocal() {

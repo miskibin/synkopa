@@ -8,6 +8,8 @@ import { CHECK_GLYPH } from './menuIcons';
 import { step, typeAhead, type Opt, type Row } from '../lib/selectList';
 import { PopupBoundary } from './PanelBoundary';
 import { t } from '../lib/i18n';
+import { listenAll, winOf } from './surfaces';
+import { OnSurface } from './OnSurface';
 
 interface Open { el: HTMLSelectElement; rows: Row[]; x: number; y: number; w: number; maxH: number; up: boolean }
 
@@ -40,7 +42,7 @@ const usable = (el: Element | null): el is HTMLSelectElement =>
 function openFor(el: HTMLSelectElement) {
   const rows = selectRows(el);
   if (!rows.some(r => r.kind === 'opt')) return;
-  const r = el.getBoundingClientRect(), vh = window.innerHeight;
+  const r = el.getBoundingClientRect(), vh = winOf(el).innerHeight;
   const below = vh - r.bottom - 8, above = r.top - 8;
   // below unless it would need to scroll there and has more room above (native lists do the same)
   const want = rows.length * 26 + 10;
@@ -100,14 +102,15 @@ function onKey(e: KeyboardEvent) {
 
 /** Intercept the native popup of every select (call once at startup). */
 export function installSelectPopups() {
-  document.addEventListener('mousedown', e => {
+  // in every window: the selects of a detached panel's window open this list too
+  listenAll('mousedown', e => {
     if (e.button !== 0) return;
     const el = e.target instanceof Element ? e.target.closest('select') : null;
     if (!usable(el)) return;
     e.preventDefault(); // no native popup (Chromium / WebView2 / WebKit open it on mousedown)
     if (open()?.el === el) closeSelectPopup(); else openFor(el);
   }, true);
-  document.addEventListener('keydown', e => {
+  listenAll('keydown', e => {
     if (open()) return onKey(e);
     const el = e.target;
     if (!usable(el as Element)) return;
@@ -125,21 +128,21 @@ export function SelectPopup() {
   onMount(() => {
     // the select moved away under the list: close rather than float detached
     const onScroll = (e: Event) => { if (open() && !(e.target instanceof Node && listEl?.contains(e.target))) close(); };
-    window.addEventListener('scroll', onScroll, true);
-    window.addEventListener('resize', close);
-    window.addEventListener('blur', close);
-    onCleanup(() => { window.removeEventListener('scroll', onScroll, true); window.removeEventListener('resize', close); window.removeEventListener('blur', close); });
+    const offs = [listenAll('scroll', onScroll, true), listenAll('resize', close), listenAll('blur', close)];
+    onCleanup(() => { for (const off of offs) off(); });
   });
   return (
     <Show when={open()}>{o => {
       scrollHot();
-      // a list that fails to build says so in its place
+      const w = () => winOf(o().el);
+      // a list that fails to build says so in its place; in the window of its select
       return (
+        <OnSurface win={w()}>
         <PopupBoundary name={t('d.ui.pn.list')} x={o().x} y={o().y} close={close} class="selpop">
           <div class="backdrop selpop-veil" onPointerDown={e => { e.preventDefault(); closeSelectPopup(); }} onContextMenu={e => e.preventDefault()} />
           <div ref={el => { listEl = el; }} class={['menu selpop', { 'settings-menu': !!o().el.closest('.setdlg') }]} role="listbox" style={{
-            left: Math.max(4, Math.min(o().x, window.innerWidth - Math.max(o().w, 120) - 4)) + 'px',
-            ...(o().up ? { bottom: window.innerHeight - o().y + 'px' } : { top: o().y + 'px' }),
+            left: Math.max(4, Math.min(o().x, w().innerWidth - Math.max(o().w, 120) - 4)) + 'px',
+            ...(o().up ? { bottom: w().innerHeight - o().y + 'px' } : { top: o().y + 'px' }),
             'min-width': o().w + 'px', 'max-height': o().maxH + 'px',
           }} onPointerDown={e => e.preventDefault()}>
             <For each={o().rows}>{(r, i) => r.kind === 'grp'
@@ -158,6 +161,7 @@ export function SelectPopup() {
               )}</For>
           </div>
         </PopupBoundary>
+        </OnSurface>
       );
     }}</Show>
   );

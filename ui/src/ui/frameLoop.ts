@@ -1,6 +1,7 @@
 // The one requestAnimationFrame loop. Everything that animates (playhead, clock, meters,
 // effect visualisations) registers a task here and writes straight to canvas/DOM.
 import { theme } from './theme';
+import { dprOf, frameHost } from './surfaces';
 
 export type FrameTask = (now: number) => void;
 
@@ -14,7 +15,9 @@ const gaps = new Float32Array(N);
 let wi = 0, wn = 0, lastStart = 0;
 
 function frame() {
-  raf = requestAnimationFrame(frame);
+  // the main window's frames, or a detached window's while the main one is minimized
+  const host = frameHost();
+  raf = host ? host.requestAnimationFrame(frame) : requestAnimationFrame(frame);
   // Tasks get performance.now(), not the rAF timestamp: telemetry arrival times are taken with
   // performance.now() too, and some webviews (WebKitGTK) use a different base for rAF stamps.
   const t0 = performance.now();
@@ -49,7 +52,7 @@ function stats(a: Float32Array) {
 
 /** Size a canvas backing store to its CSS box × devicePixelRatio. Returns true if it changed. */
 export function fitCanvas(cv: HTMLCanvasElement, W: number, H: number): boolean {
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = dprOf(cv);
   const w = Math.max(1, Math.round(W * dpr)), h = Math.max(1, Math.round(H * dpr));
   if (cv.width === w && cv.height === h) return false;
   cv.width = w; cv.height = h;
@@ -88,8 +91,7 @@ if (typeof document !== 'undefined' && document.fonts) {
 export class Layer {
   cv: HTMLCanvasElement | OffscreenCanvas | null = null;
   key = '';
-  get(W: number, H: number, key: string, draw: (g: CanvasRenderingContext2D, W: number, H: number) => void) {
-    const dpr = window.devicePixelRatio || 1;
+  get(W: number, H: number, key: string, draw: (g: CanvasRenderingContext2D, W: number, H: number) => void, dpr = window.devicePixelRatio || 1) {
     const fullKey = key + '|' + W + 'x' + H + '@' + dpr + '#' + fonts.epoch + 't' + theme.epoch;
     if (this.cv && this.key === fullKey) return this.cv;
     if (!this.cv) this.cv = document.createElement('canvas');

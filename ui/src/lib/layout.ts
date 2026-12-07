@@ -2,7 +2,7 @@
 // F6/F7 key logic. Where docked panels go is `lib/dock.ts`.
 // Pure: tested in layout.test.ts.
 import type { Tool, UiState } from '../state/ui';
-import { migrateDock, migrateSizes, parseDock, parseHomes, parseSizes } from './dock';
+import { migrateDock, migrateSizes, PANES, parseDock, parseHomes, parseSizes, type PaneId } from './dock';
 
 /** Floating window geometry (px). */
 export interface Geo { x: number; y: number; w: number; h: number }
@@ -42,6 +42,19 @@ export function parseGeo(v: unknown): Geo | undefined {
   return x === undefined || y === undefined || w === undefined || h === undefined ? undefined : { x, y, w, h };
 }
 
+/** The detached panels (each in a window of its own, `state/detach.ts`), known ids once each. */
+export function parseDetached(v: unknown): PaneId[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  return PANES.filter(id => v.includes(id));
+}
+/** Where each detached panel's window was last, in screen pixels (it may be off every screen now: the window manager places it then). */
+export function parseDetachRects(v: unknown): Partial<Record<PaneId, Geo>> | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const o = v as Record<string, unknown>, r: Partial<Record<PaneId, Geo>> = {};
+  for (const id of PANES) { const g = parseGeo(o[id]); if (g) r[id] = g; }
+  return r;
+}
+
 /** A saved layout as a patch of valid fields only. */
 export function parseLayout(raw: string | null): Partial<UiState> {
   let v: Record<string, unknown>;
@@ -58,6 +71,7 @@ export function parseLayout(raw: string | null): Partial<UiState> {
     browserSec: parseSec(v.browserSec),
     rackFloat: parseGeo(v.rackFloat), rollFloat: parseGeo(v.rollFloat), rollMax: bool(v.rollMax), rollLaneH: num(v.rollLaneH, 60, 2000),
     mixWin: ((g: Geo | undefined) => g && { ...g, z: 0 })(parseGeo(v.mixFloat)),
+    detached: parseDetached(v.detached), detachRect: parseDetachRects(v.detachRect),
     // where the panels are docked; a layout from before panels could go anywhere is translated
     ...(v.dock !== undefined
       ? { dock: parseDock(v.dock), paneSize: parseSizes(v.paneSize), dockHome: parseHomes(v.dockHome) }

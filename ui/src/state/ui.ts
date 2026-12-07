@@ -6,6 +6,7 @@ import type { AutoTarget, ClipKind, Id } from '../api/types';
 import type { MenuGlyph } from '../ui/menuIcons';
 import type { DeviceRef } from '../ui/deviceIcons';
 import { parseLayout, type Geo } from '../lib/layout';
+import { activeSurface } from '../ui/surfaces';
 import { defaultDock, defaultHomes, defaultSizes, isDocked, type DockHomes, type DockLayout, type PaneId, type PaneSizes } from '../lib/dock';
 export { parseLayout } from '../lib/layout';
 
@@ -126,6 +127,10 @@ export interface UiState {
   paneSize: PaneSizes;
   /** Where the dock button puts each panel back. */
   dockHome: DockHomes;
+  /** Panels detached into a window of their own (FL Studio's Detached option, `state/detach.ts`); never docked at the same time. */
+  detached: PaneId[];
+  /** Where each panel's detached window was last (screen px): detaching it again puts it back there, on another monitor too. */
+  detachRect: Partial<Record<PaneId, Geo>>;
   /** Where the floating Channel Rack / Piano roll was last (they reopen there, also after a restart). */
   rackFloat: Geo | null; rollFloat: Geo | null;
   /** The floating Piano roll fills everything under the toolbar (follows the app window, reopens full screen). */
@@ -174,7 +179,7 @@ export const [U, setU] = createStore<UiState>({
   headW: 196, pickW: 220, pickOpen: true, browserTab: 'patterns',
   browserSec: { std: undefined, kits: undefined, folders: undefined },
   ghost: null, dragOver: false, eqSel: {}, fetMode: {}, pitchEd: null, pat: 1, selCh: null, chSel: [], patSel: [], srcSel: [], rackWin: null, rollWin: null,
-  dock: defaultDock(), paneSize: defaultSizes(), dockHome: defaultHomes(), rackFloat: null, rollFloat: null, rollMax: true, mixWin: { x: 120, y: 140, w: 1100, h: 420, z: 0 },
+  dock: defaultDock(), paneSize: defaultSizes(), dockHome: defaultHomes(), detached: [], detachRect: {}, rackFloat: null, rollFloat: null, rollMax: true, mixWin: { x: 120, y: 140, w: 1100, h: 420, z: 0 },
   rackGraph: null, rollLaneH: 92, patPlaying: false, takesOpen: {}, compSel: null, autoSel: null, zTop: 1, marquee: null,
   playing: false, previewing: false, previewPath: null, stretchMode: false,
 });
@@ -190,7 +195,7 @@ try { setU(parseLayout(localStorage.getItem(LAYOUT_KEY))); } catch { /* private 
 const geo = (w: PatWin): Geo => ({ x: w.x, y: w.y, w: w.w, h: w.h });
 createRoot(() => effect(() => {
   const s = JSON.stringify({ tool: U.tool, snap: U.snap, bw: U.bw, follow: U.follow, mixMin: U.mixMin, headW: U.headW, pickW: U.pickW, pickOpen: U.pickOpen, browserTab: U.browserTab, browserSec: U.browserSec,
-    dock: U.dock, paneSize: U.paneSize, dockHome: U.dockHome, rollMax: U.rollMax, rollLaneH: U.rollLaneH,
+    dock: U.dock, paneSize: U.paneSize, dockHome: U.dockHome, detached: U.detached, detachRect: U.detachRect, rollMax: U.rollMax, rollLaneH: U.rollLaneH,
     // the floating place: live while the window is open (a restart with it open keeps it), else where it closed
     rackFloat: U.rackWin ? geo(U.rackWin) : U.rackFloat, rollFloat: U.rollWin ? geo(U.rollWin) : U.rollFloat, mixFloat: geo(U.mixWin) });
   try { localStorage.setItem(LAYOUT_KEY, s); } catch { /* private window */ }
@@ -199,6 +204,8 @@ createRoot(() => effect(() => {
 export const tucked = (z: number | undefined) => U.plugsHidden && (z ?? 0) <= U.tuckZ;
 /** The panel is docked (anywhere); otherwise it floats as a window when open. */
 export const docked = (id: PaneId) => isDocked(U.dock, id);
+/** The panel lives in a window of its own (when open). */
+export const detached = (id: PaneId) => U.detached.includes(id);
 export const say = (msg: string) => { readoutPristine = false; setU('readout', msg); };
 export const closeMenu = () => { if (U.menu) setU('menu', null); };
 
@@ -217,11 +224,15 @@ export function shiftTakesOpen(ids: readonly Id[], i: number, movedId: Id) {
   ]);
   setU('takesOpen', { ...U.takesOpen, ...open });
 }
-export function menuPos(x: number, y: number, h: number) {
-  return { x: Math.max(4, Math.min(x, window.innerWidth - 240)), y: Math.max(4, Math.min(y, window.innerHeight - h)) };
+export function menuPos(x: number, y: number, h: number, w: Window = window) {
+  return { x: Math.max(4, Math.min(x, w.innerWidth - 240)), y: Math.max(4, Math.min(y, w.innerHeight - h)) };
 }
+/** The window the open menu shows in: where the user right-clicked (a detached panel's window too). */
+export const [menuSurface, setMenuSurface] = createSignal<Window>(typeof window === 'undefined' ? (undefined as unknown as Window) : window);
 export function openMenu(x: number, y: number, items: MenuItem[], h = 300) {
-  setU('menu', { ...menuPos(x, y, h), items });
+  const w = activeSurface();
+  setMenuSurface(() => w);
+  setU('menu', { ...menuPos(x, y, h, w), items });
 }
 export function openRename(x: number, y: number, value: string, done: (v: string) => void, title = t('d.ui.renameTitle')) {
   openMenu(x, y, [{ t: 'title', label: title }, { t: 'rename', value, done }], 80);
