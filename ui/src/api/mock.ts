@@ -1694,11 +1694,23 @@ export class MockBackend implements Backend {
       bytes: name.startsWith('XL') ? 2989922688 : 1445710272, installed: this.variationModels.has(name),
     }))};
   }
-  async downloadVariationModel(id: string) {
+  private variationDownload: { stop: boolean } | null = null;
+  /** Streams in ten steps like the engine's chunked fetch, so the progress bar and Cancel are exercised. */
+  async downloadVariationModel(id: string, progress?: (done: number, total: number) => void) {
     const model = (await this.variationChoices()).models.find(m => m.id === id);
     if (!model) throw new Error('Unknown variation model.');
-    this.variationModels.add(model.name);
+    if (this.variationDownload) throw new Error('A model download is already running.');
+    const job = this.variationDownload = { stop: false };
+    try {
+      for (let i = 0; i <= 10; i++) {
+        if (job.stop) throw new Error('download cancelled');
+        progress?.(Math.round(model.bytes * i / 10), model.bytes);
+        if (i < 10) await delay(60);
+      }
+      this.variationModels.add(model.name);
+    } finally { this.variationDownload = null; }
   }
+  async cancelVariationDownload() { if (this.variationDownload) this.variationDownload.stop = true; }
   async generateVariation(clipId: Id, from: number, to: number, _direction: string, options = {model:'', device:''}) {
     if (options.device && options.device !== 'CPU') throw new Error(`Device ${options.device} is unavailable. Select Auto or another device.`);
     const epoch = this.replacedAt;

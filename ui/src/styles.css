@@ -2301,10 +2301,6 @@ button.chip { color: var(--fg); }
 .stems-bar { height: 6px; background: var(--bg1); border-radius: 3px; overflow: hidden; }
 .stems-bar > div { height: 100%; background: var(--blue); transition: width .3s; }
 .stems-box { margin: 12px 18px 0; padding: 8px 10px; border-radius: 6px; background: var(--bg1); border: 1px solid var(--line); font: 11.5px/1.45 var(--sans); color: var(--fg3); display: flex; flex-direction: column; gap: 3px; }
-.variation-options { margin: 10px 18px 0; font-size: 12px; }
-.variation-options summary { cursor: pointer; color: var(--fg3); }
-.variation-options .stems-box { margin: 6px 0 0; gap: 6px; }
-.variation-options label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .stems-box .stems-lic { font-size: 10px; color: var(--fg5); }
 .stems-box.err { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
 .stems-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; padding: 12px 18px; border-top: 1px solid var(--line); }
@@ -2921,25 +2917,47 @@ button.chip { color: var(--fg); }
 }
 
 /* Optional library generator: the same title, segmented controls and footer as audio tools. */
-.dialog.sketchdlg { width: min(580px, 94vw); padding: 0; }
-.sketchdlg .stems-hd { justify-content: space-between; }
-.sk-form, .sk-context, .sk-length, .sk-preview, .sk-status { display: flex; align-items: center; gap: 8px; }
-.sk-form, .sk-context, .sk-takes, .sk-status, .sk-setup { margin: 0 18px 12px; }
-.sk-form input { flex: 1; min-width: 0; }
-.sk-form .smallbtn, .sk-form input { height: 32px; }
-.sk-context { justify-content: space-between; font-size: 11px; color: var(--fg3); }
-.sk-trim { display: flex; align-items: center; gap: 8px; margin: 0 18px 12px; color: var(--fg3); font-size: 11px; }
-.sk-trim input { flex: 1; min-width: 40px; }
-.sk-trim output { min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
-.sk-takes { overflow: auto; max-height: 192px; border-radius: 6px; background: var(--viz); }
-.sk-take { border: 0; border-top: 1px solid var(--tone1); width: 100%; padding: 0 8px; display: flex; align-items: center; background: transparent; color: var(--fg4); cursor: pointer; }
-.sk-take.on { background: var(--sel-bg); color: var(--blue-hi); box-shadow: inset 2px 0 var(--blue); }
-.sk-take span { width: 80px; flex: none; text-align: left; }
-.sk-take svg { flex: 1; min-width: 0; height: 36px; }
-.sk-preview, .sk-status, .sk-setup { font-size: 12px; color: var(--fg2); }
-.sk-preview input { accent-color: var(--blue); }
-.sk-setup code, .sketchdlg .err { overflow-wrap: anywhere; user-select: text; }
-.sketchdlg .err { margin-bottom: 12px; }
+/* Generate audio: one 18px gutter for every row; the footer holds settings left, actions right. */
+.dialog.gendlg { width: min(560px, 94vw); padding: 0; display: flex; flex-direction: column; border-radius: 10px; }
+.gen-hd { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px 12px; }
+.gen-tabs > button { height: 26px; padding: 0 14px; font-size: 11px; letter-spacing: 0; }
+.gen-ctx { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 18px 10px; }
+.gen-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 7px; border-radius: 4px; background: var(--well, var(--bg1)); color: var(--fg2); font: 500 11px var(--mono, var(--sans)); }
+.gen-bars { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 11px; color: var(--fg3); }
+.gen-body { display: flex; flex-direction: column; gap: 8px; padding: 0 18px 14px; min-width: 0; }
+.gen-prompt { width: 100%; height: 32px; box-sizing: border-box; font-size: 12px; }
+.gen-hint { margin-top: -4px; font-size: 11px; color: var(--fg3); }
+.gen-note { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 12px; color: var(--fg2); }
+.gen-fine { margin: 0; }
+.gen-model { margin: 0; font-size: 11px; color: var(--fg3); }
+.gen-model strong { margin-right: 6px; font-weight: 600; color: var(--fg2); }
+.gen-rec { margin-right: 6px; padding: 1px 5px; border-radius: 3px; background: var(--on-bg); color: var(--blue-hi); font-size: 10px; }
+.gen-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.gen-line .smallbtn { height: 26px; padding: 0 12px; }
+.gen-dl { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 6px; background: var(--viz); }
+.gen-dl-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--fg2); }
+.gen-dl-num { flex: none; font-variant-numeric: tabular-nums; color: var(--fg3); }
+.gen-bar { height: 6px; border-radius: 3px; background: var(--bg0); overflow: hidden; }
+.gen-bar > i { display: block; height: 100%; background: var(--blue); transition: width .2s; }
+.gen-takes { display: flex; flex-direction: column; max-height: 240px; overflow: auto; border-radius: 6px; background: var(--viz); }
+.gen-take { display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding: 0 10px; border: 0; border-top: 1px solid var(--tone1); background: transparent; color: var(--fg4); font: 500 12px var(--sans); text-align: left; cursor: pointer; }
+.gen-take:first-child { border-top: 0; }
+.gen-take.on { background: var(--sel-bg); color: var(--blue-hi); box-shadow: inset 2px 0 var(--blue); }
+.gen-take.pending { cursor: default; color: var(--fg3); }
+.gen-play { width: 14px; flex: none; text-align: center; }
+.gen-take-name { width: 64px; flex: none; }
+.gen-take svg { flex: 1; min-width: 0; height: 30px; }
+.gen-trim { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--tone1); color: var(--fg3); font-size: 11px; }
+.gen-trim input { flex: 1; min-width: 40px; }
+.gen-trim output { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+.gen-err { margin: 0 18px 12px; overflow-wrap: anywhere; user-select: text; }
+.gen-foot { display: flex; align-items: center; gap: 8px; padding: 12px 18px 14px; border-top: 1px solid var(--line); }
+.gen-foot > .smallbtn { height: 28px; padding: 0 14px; font-size: 12px; }
+.gen-spacer { flex: 1; }
+.gen-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg2); cursor: pointer; }
+.gen-check input { margin: 0; accent-color: var(--blue); }
+.gen-sel { height: 26px; }
+.variation-toast .spin { flex: none; }
 
 /* Pump: curve buttons (two rows, a gap after the sidechain columns) */
 .pumpcurves { display: flex; flex-direction: column; gap: 4px; }

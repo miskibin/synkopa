@@ -42,7 +42,7 @@ import { pluginKeyEvent, releaseAll, setTypingOn, syncTypingToPlugins, typingDow
 import { chanWin, closeChannelWindow, toggleChannelWindow } from './views/ChannelWindow';
 import { channels } from './state/pattern';
 import { MusicDialog } from './views/MusicDialog';
-import { VariationDialog } from './views/VariationDialog';
+import { GenerateHost } from './views/GenerateDialog';
 import { StemsDialog } from './views/StemsDialog';
 import { AudioMidiDialog } from './views/AudioMidiDialog';
 import { MidiMapsDialog } from './views/MidiMapsDialog';
@@ -451,7 +451,7 @@ export function App() {
       <FxChainsHost />
       <MusicDialog />
       <StemsDialog />
-      <VariationDialog />
+      <GenerateHost />
       <AudioMidiDialog />
       <MidiMapsDialog />
       <MidiImport />

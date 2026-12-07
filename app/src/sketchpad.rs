@@ -67,13 +67,30 @@ pub fn variation_choices(gpu: Option<&std::path::Path>) -> Value {
         .collect();
     json!({"models":models,"ready":!devices.is_empty() && wave_loop_sketchpad::MODELS[1..].iter().all(|f| rt.models.join(f).is_file()),"devices":devices})
 }
-pub fn download_variation_model(id: &str) -> Result<(), String> {
+// The one model download in flight; Cancel and app exit stop it between chunks.
+static DOWNLOAD: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
+pub fn download_variation_model(id: &str, progress: impl Fn(u64, u64)) -> Result<(), String> {
     let m = VARIATION_MODELS.iter().find(|m| m.file == id).ok_or("Unknown variation model.")?;
-    models::fetch(
+    let stop = Arc::new(AtomicBool::new(EXITING.load(Ordering::Acquire)));
+    {
+        let mut slot = DOWNLOAD.lock();
+        if slot.is_some() {
+            return Err("A model download is already running.".into());
+        }
+        *slot = Some(stop.clone());
+    }
+    let result = models::fetch(
         &models::Download { dst: runtime_dir().join("models").join(m.file), url: m.url, sha256: m.sha, bytes: m.bytes },
-        Some(&EXITING),
-        |_, _| {},
-    )
+        Some(&stop),
+        progress,
+    );
+    *DOWNLOAD.lock() = None;
+    result
+}
+pub fn cancel_variation_download() {
+    if let Some(stop) = &*DOWNLOAD.lock() {
+        stop.store(true, Ordering::Release);
+    }
 }
 pub fn packaged_gpu(app: &App) -> Option<PathBuf> {
     Some(app.handle.get()?.path().resource_dir().ok()?.join("sketchpad").join(format!("ace-synth-gpu{}", std::env::consts::EXE_SUFFIX)))
@@ -202,6 +219,7 @@ pub fn close(app: &dyn actions::Host, id: &str) {
 /// A normal desktop exit must reap the optional child before the process disappears.
 pub fn shutdown() {
     EXITING.store(true, Ordering::Release);
+    cancel_variation_download();
     let old = SESSION.lock().take();
     if let Some(flag) = old.and_then(|s| s.busy) {
         flag.store(true, Ordering::Release);

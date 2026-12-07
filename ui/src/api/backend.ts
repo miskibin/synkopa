@@ -79,6 +79,8 @@ export interface EventMap {
   'midi-cc': { cc: number; value: number };
 }
 
+/** Serial of the last variation download started, and of the last one a Cancel covered. */
+let variationDownloadStart = 0, variationDownloadCancelled = 0;
 export interface VariationChoices {
   models: {id: string; name: string; bytes: number; installed: boolean}[];
   devices: string[];
@@ -242,7 +244,9 @@ export interface Backend {
   pickMidiSave(name: string): Promise<string | null>;
   /** Renders a comp clip to a new source; the clip becomes an ordinary audio clip (one undo step). */
   variationChoices(): Promise<VariationChoices>;
-  downloadVariationModel(id: string): Promise<void>;
+  /** Downloads one variation model; `progress` gets bytes done and total. Rejects with "download cancelled" after `cancelVariationDownload`. */
+  downloadVariationModel(id: string, progress?: (done: number, total: number) => void): Promise<void>;
+  cancelVariationDownload(): Promise<void>;
   generateVariation(clipId: Id, from: number, to: number, direction: string, options: {model: string; device: string}): Promise<Id>;
   flattenComp(clipId: Id): Promise<{ sourceId: Id }>;
   /** Plays one whole take instead of the comp (null = back to the comp). Live only, not undone. */
@@ -259,7 +263,7 @@ export interface Backend {
   melodyReference(clipId: Id, channel: Id, span?: [number, number] | null): Promise<{ melody: Melody; fit: number }>;
   /** Play a file alone (the Browser's preview); resolves with its length and waveform (the toolbar's status line). */
   sketchOpen(id: string): Promise<{ ready: boolean; root: string; installable: boolean }>;
-  sketchInstall(id: string, progress: (fraction: number) => void): Promise<void>;
+  sketchInstall(id: string, progress: (done: number, total: number) => void): Promise<void>;
   sketchSlip(id: string, index: number, start: number): Promise<{peaks:number[]; start:number}>;
   sketchClose(id: string): Promise<void>;
   sketchCancel(id: string): Promise<void>;
@@ -619,7 +623,19 @@ export function tauriBackend(): Backend {
     stemsModelStatus: () => invoke('stems_model_status'),
     stemsModelInstall: () => invoke('stems_model_install'),
     variationChoices: () => invoke('variation_choices'),
-    downloadVariationModel: id => invoke('download_variation_model', { id }),
+    downloadVariationModel: async (id, progress) => {
+      // a Cancel that lands while the listener is still being attached must stop the start too
+      const start = ++variationDownloadStart;
+      const off = await listen('variation-download-progress', e => {
+        const p = e.payload as { id:string; done:number; total:number };
+        if (p.id === id) progress?.(p.done, p.total);
+      });
+      try {
+        if (variationDownloadCancelled === start) throw new Error('download cancelled');
+        await invoke('download_variation_model', { id });
+      } finally { off(); }
+    },
+    cancelVariationDownload: () => { variationDownloadCancelled = variationDownloadStart; return invoke('cancel_variation_download'); },
     generateVariation: (clipId, from, to, direction, options) => invoke('generate_variation', { clipId, from, to, direction, options }),
     extractStems: (clipId, stems) => invoke('extract_stems', { clipId, stems }),
     stemsCancel: () => invoke('stems_cancel'),
@@ -661,7 +677,7 @@ export function tauriBackend(): Backend {
     sketchInstall: async (id, progress) => {
       const off = await listen('sketch-install-progress', e => {
         const p = e.payload as { id:string; done:number; total:number };
-        if (p.id === id && p.total > 0) progress(p.done / p.total);
+        if (p.id === id && p.total > 0) progress(p.done, p.total);
       });
       try { await invoke('sketch_install', { id }); } finally { off(); }
     },

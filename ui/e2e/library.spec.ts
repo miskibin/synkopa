@@ -81,7 +81,7 @@ test('Instrument samples stay behind one disclosure, including after a kit is in
   const browser = app.locator('.browser');
   await browser.getByRole('button', { name: 'LIBRARY', exact: true }).click();
   const section = browser.getByRole('button', { name: 'Instrument samples', exact: true });
-  await expect(browser.locator('.scroll > :last-child')).toHaveText('Loop Sketchpad…');
+  await expect(browser.locator('.scroll > :last-child')).toHaveText('Generate audio…');
   const upright = browser.locator('.kit').filter({ hasText: 'Upright Piano' });
   await expect(section).toHaveAttribute('aria-expanded', 'false');
   await browser.getByRole('button', { name: 'More sounds to download' }).click();

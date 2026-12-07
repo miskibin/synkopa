@@ -766,8 +766,18 @@ async fn variation_choices(app: St<'_>) -> R<Value> {
     tauri::async_runtime::spawn_blocking(move || sketchpad::variation_choices(gpu.as_deref())).await.map_err(es)
 }
 #[tauri::command]
-async fn download_variation_model(id: String) -> R<()> {
-    tauri::async_runtime::spawn_blocking(move || sketchpad::download_variation_model(&id)).await.map_err(es)?
+async fn download_variation_model(handle: AppHandle, id: String) -> R<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        sketchpad::download_variation_model(&id, |done, total| {
+            let _ = handle.emit("variation-download-progress", serde_json::json!({"id":id,"done":done,"total":total}));
+        })
+    })
+    .await
+    .map_err(es)?
+}
+#[tauri::command]
+fn cancel_variation_download() {
+    sketchpad::cancel_variation_download();
 }
 #[tauri::command]
 async fn generate_variation(
@@ -2111,6 +2121,7 @@ pub fn run(project_arg: Option<&str>) {
             generate_variation,
             variation_choices,
             download_variation_model,
+            cancel_variation_download,
             sketch_audition,
             sketch_install,
             sketch_slip,
