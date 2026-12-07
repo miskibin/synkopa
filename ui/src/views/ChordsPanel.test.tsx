@@ -203,7 +203,7 @@ describe('hearing a chord loop', () => {
     expect(play.mock.calls[0][0]).toMatchObject({ clipId, loop: 1, mix: 'both', channel: null });
     expect(q('[data-chords-loop="B"]')!.getAttribute('aria-checked')).toBe('true');
     expect(q('[data-chords-play="B"]')!.getAttribute('aria-pressed')).toBe('true');
-    expect(q('[data-chords-hear]')!.textContent).toContain('Bars 17–20 on repeat');
+    expect(q('[data-chords-hear]')!.textContent).toContain('Bars 20–23 on repeat');
     expect((await mock.getState()).revision).toBe(rev);
     await click(q('[data-chords-play="B"]'));
     expect(stop).toHaveBeenCalled();
@@ -270,14 +270,15 @@ describe('hearing a chord loop', () => {
     await mount();
     const an = await mock.chordsAnalyze(clipId, 'full');
     const l = an.loops[1], voted = l.chords[2];
+    // loop B starts on the key's root (Cm, bar 20 = beat 76); its third chord is beats 8..12 of it
+    const at = l.start + voted.start;
     vi.spyOn(mock, 'chordsAnalyze').mockResolvedValue({
-      ...an, segments: [{ ...voted, start: 72, end: 76, root: (voted.root + 1) % 12 }],
+      ...an, segments: [{ ...voted, start: at, end: at + 4, root: (voted.root + 1) % 12 }],
     });
     await click(qa('[data-chords-loop="B"] [data-chords-loop-chord]')[2]);
-    await until(() => expect(mock.chordAudition?.segments).toEqual([{ ...voted, start: 72, end: 76 }]));
-    // loop B starts at bar 17 (beat 64); its third chord is beats 8..12 of it
+    await until(() => expect(mock.chordAudition?.segments).toEqual([{ ...voted, start: at, end: at + 4 }]));
     expect(play.mock.calls[0][0]).toMatchObject({ clipId, loop: 1, chord: 2, mix: 'chords', once: true });
-    await mock.chordsAudition({ clipId, from: 72, to: 76, mix: 'chords', once: true });
+    await mock.chordsAudition({ clipId, from: at, to: at + 4, mix: 'chords', once: true });
     expect(mock.chordAudition?.segments[0].root).toBe((voted.root + 1) % 12);
     expect(q('[data-chords-hear]')).toBeNull();
   });
