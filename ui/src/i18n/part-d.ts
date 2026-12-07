@@ -2,8 +2,8 @@
 export const en = {
   'gen.rec': "recommended",
   'gen.m.Turbo': "Fastest. A good first try on any computer.",
-  'gen.m.Base': "Same size as Turbo with more steps: slower, rarely better on CPU.",
-  'gen.m.XL Turbo': "Larger model with a fuller sound. Use it with a GPU.",
+  'gen.m.Base': "Same size as Turbo with more steps: slower, and often more warbly on drums and keys.",
+  'gen.m.XL Turbo': "Fewest AI artifacts: keeps the instrument's tone and attacks best. Use it with a GPU.",
   'gen.m.XL Base': "Largest and slowest. Practical only with a GPU.",
   'gen.title': "Generate audio",
   'gen.menu': "Generate audio…",
@@ -1544,8 +1544,8 @@ export const en = {
 export const pl: Record<keyof typeof en, string> = {
   'gen.rec': "zalecany",
   'gen.m.Turbo': "Najszybszy. Dobry pierwszy wybór na każdym komputerze.",
-  'gen.m.Base': "Rozmiar jak Turbo, więcej kroków: wolniejszy, na CPU rzadko lepszy.",
-  'gen.m.XL Turbo': "Większy model, pełniejsze brzmienie. Używaj z kartą graficzną.",
+  'gen.m.Base': "Rozmiar jak Turbo, więcej kroków: wolniejszy, a na perkusji i klawiszach często bardziej rozmyty.",
+  'gen.m.XL Turbo': "Najmniej artefaktów AI: najlepiej zachowuje barwę i ataki instrumentu. Używaj z kartą graficzną.",
   'gen.m.XL Base': "Największy i najwolniejszy. W praktyce tylko z kartą graficzną.",
   'gen.title': "Generuj audio",
   'gen.menu': "Generuj audio…",

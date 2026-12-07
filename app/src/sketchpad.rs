@@ -113,16 +113,25 @@ pub fn render_variation(
         return Err(format!("Device {} is unavailable. Select Auto or another device.", options.device));
     }
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-    input.write_context(&dir.path().join("context.wav")).map_err(|e| e.to_string())?;
-    let caption = if direction.trim().is_empty() {
-        "A variation of this instrumental phrase, retaining its instrument, tone and groove."
-    } else {
-        direction.trim()
+    let context_gain = input.write_context(&dir.path().join("context.wav")).map_err(|e| e.to_string())?;
+    let caption = if direction.trim().is_empty() { input.default_caption() } else { direction.trim().to_owned() };
+    // a take the model dropped (nearly silent) is rendered again with a fresh seed, up to twice:
+    // on a quiet bass line the Turbo models dropped about half the takes
+    let mut attempt = 0;
+    let take = loop {
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().subsec_nanos();
+        let raw = wave_loop_sketchpad::repaint(&runtime, dir.path(), &caption, input.duration, input.mask, seed, options, || {
+            EXITING.load(Ordering::Acquire) || cancelled()
+        })?;
+        let mut take = Audio::load(&raw)?.content().to_vec();
+        match input.match_level(&mut take, context_gain) {
+            Ok(()) => break take,
+            Err(_) if attempt < 2 && !cancelled() => attempt += 1,
+            Err(e) => return Err(e.to_string()),
+        }
     };
-    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().subsec_nanos();
-    let path = wave_loop_sketchpad::repaint(&runtime, dir.path(), caption, input.duration, input.mask, seed, options, || {
-        EXITING.load(Ordering::Acquire) || cancelled()
-    })?;
+    let path = dir.path().join("variation-level.wav");
+    wave_engine::sources::write_wav(&path, &take, 48000)?;
     Ok((dir, path))
 }
 
@@ -518,8 +527,92 @@ mod tests {
     #[test]
     #[ignore = "requires SYNKOPA_SKETCHPAD_HOME and SYNKOPA_TEST_OUT"]
     fn native_pattern_variation_replaces_a_bar() {
-        use wave_engine::{Clip, ClipKind, Note, Pattern};
+        use wave_engine::ClipKind;
         let out = PathBuf::from(std::env::var_os("SYNKOPA_TEST_OUT").unwrap());
+        let p = drum_project();
+        let host = Headless::new(p);
+        let e = host.engine();
+        let dir = tempfile::tempdir().unwrap();
+        e.save(&dir.path().join("Beat.synkopa")).unwrap();
+        let before = e.render(0.0, 16.0, 0.0, 48000).unwrap();
+        let result = crate::actions::control(&host, "generate_variation", &json!({
+            "clip":1,"from":4.0,"to":8.0,"direction":"Drum break variation, busier hi-hats, same kit and groove.",
+            "options":{"model":std::env::var("SYNKOPA_TEST_MODEL").unwrap_or_default(),"device":std::env::var("SYNKOPA_TEST_DEVICE").unwrap_or_default()}
+        }), None, None).unwrap();
+        let id = result["clipId"].as_u64().unwrap();
+        let p = e.project();
+        let mut lane: Vec<_> = p.clips.iter().map(|c| (c.start, c.len, c.kind)).collect();
+        lane.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(lane, vec![(0.0, 4.0, ClipKind::Pat), (4.0, 4.0, ClipKind::Audio), (8.0, 24.0, ClipKind::Pat)]);
+        assert!(p.clips.iter().any(|c| c.id == id));
+        let after = e.render(0.0, 16.0, 0.0, 48000).unwrap();
+        wave_engine::sources::write_wav(&out.join("before.wav"), &before, 48000).unwrap();
+        wave_engine::sources::write_wav(&out.join("after.wav"), &after, 48000).unwrap();
+        let bar2 = 2 * (48000.0 * 4.0 * 60.0 / p.bpm) as usize;
+        assert!(after[bar2..bar2 * 2].iter().any(|v| v.abs() > 0.01), "the variation sounds");
+    }
+
+    /// Model comparison: bar 3 (beats 8–12) of each case is replaced by every model in
+    /// `SYNKOPA_TEST_MODELS` (comma-separated GGUF names). Cases are the starter-kit beat and
+    /// each `name=path@bpm` in `SYNKOPA_TEST_CASES` (`;`-separated). Writes
+    /// `<case>-original.wav` and `<case>-<model>.wav` (beats 0–16) plus `timings.txt` to `SYNKOPA_TEST_OUT`.
+    /// `SYNKOPA_TEST_DIRECTION` sets the prompt (empty: the default one).
+    #[test]
+    #[ignore = "requires SYNKOPA_SKETCHPAD_HOME, SYNKOPA_TEST_MODELS and SYNKOPA_TEST_OUT"]
+    fn native_variation_model_comparison() {
+        use std::io::Write;
+        let out = PathBuf::from(std::env::var_os("SYNKOPA_TEST_OUT").unwrap());
+        let models: Vec<String> = std::env::var("SYNKOPA_TEST_MODELS").unwrap().split(',').map(str::to_owned).collect();
+        let device = std::env::var("SYNKOPA_TEST_DEVICE").unwrap_or_default();
+        let direction = std::env::var("SYNKOPA_TEST_DIRECTION").unwrap_or_default();
+        let mut log = std::fs::File::create(out.join("timings.txt")).unwrap();
+        let mut cases: Vec<(String, Option<PathBuf>, f64)> = vec![("drums".into(), None, 128.0)];
+        for c in std::env::var("SYNKOPA_TEST_CASES").unwrap_or_default().split(';').filter(|c| !c.is_empty()) {
+            let (name, rest) = c.split_once('=').unwrap();
+            let (path, bpm) = rest.rsplit_once('@').unwrap();
+            cases.push((name.into(), Some(PathBuf::from(path)), bpm.parse().unwrap()));
+        }
+        for (name, path, bpm) in cases {
+            let host = match &path {
+                None => Headless::new(drum_project()),
+                Some(_) => Headless::new(Project::empty()),
+            };
+            let e = host.engine();
+            let dir = tempfile::tempdir().unwrap();
+            e.save(&dir.path().join("Case.synkopa")).unwrap();
+            e.apply(&[wave_engine::Op::SetBpm { bpm }], false, None).unwrap();
+            let clip = match &path {
+                None => 1,
+                Some(p) => e.import_audio(std::slice::from_ref(p), Some((0, 0.0))).unwrap().1[0],
+            };
+            let before = e.render(0.0, 16.0, 0.0, 48000).unwrap();
+            wave_engine::sources::write_wav(&out.join(format!("{name}-original.wav")), &before, 48000).unwrap();
+            for model in &models {
+                let started = std::time::Instant::now();
+                let r = crate::actions::control(
+                    &host,
+                    "generate_variation",
+                    &json!({"clip":clip,"from":8.0,"to":12.0,"direction":direction,"options":{"model":model,"device":device}}),
+                    None,
+                    None,
+                );
+                let secs = started.elapsed().as_secs_f64();
+                let tag = model.trim_start_matches("acestep-v15-").trim_end_matches(".gguf");
+                match r {
+                    Ok(_) => {
+                        let after = e.render(0.0, 16.0, 0.0, 48000).unwrap();
+                        wave_engine::sources::write_wav(&out.join(format!("{name}-{tag}.wav")), &after, 48000).unwrap();
+                        assert!(e.undo());
+                    }
+                    Err(err) => writeln!(log, "{name} {tag} FAILED: {err}").unwrap(),
+                }
+                writeln!(log, "{name} {tag} {secs:.1} s").unwrap();
+            }
+        }
+    }
+
+    fn drum_project() -> Project {
+        use wave_engine::{Clip, Note, Pattern};
         let mut p = Project::routed();
         let ch = |n: &str| p.channels.iter().find(|c| c.name == n).unwrap().id;
         let (kick, clap, hat) = (ch("Kick"), ch("Clap"), ch("Hat"));
@@ -548,26 +641,7 @@ mod tests {
         )
         .unwrap();
         p.clips = vec![clip];
-        let host = Headless::new(p);
-        let e = host.engine();
-        let dir = tempfile::tempdir().unwrap();
-        e.save(&dir.path().join("Beat.synkopa")).unwrap();
-        let before = e.render(0.0, 16.0, 0.0, 48000).unwrap();
-        let result = crate::actions::control(&host, "generate_variation", &json!({
-            "clip":1,"from":4.0,"to":8.0,"direction":"Drum break variation, busier hi-hats, same kit and groove.",
-            "options":{"model":std::env::var("SYNKOPA_TEST_MODEL").unwrap_or_default(),"device":std::env::var("SYNKOPA_TEST_DEVICE").unwrap_or_default()}
-        }), None, None).unwrap();
-        let id = result["clipId"].as_u64().unwrap();
-        let p = e.project();
-        let mut lane: Vec<_> = p.clips.iter().map(|c| (c.start, c.len, c.kind)).collect();
-        lane.sort_by(|a, b| a.0.total_cmp(&b.0));
-        assert_eq!(lane, vec![(0.0, 4.0, ClipKind::Pat), (4.0, 4.0, ClipKind::Audio), (8.0, 24.0, ClipKind::Pat)]);
-        assert!(p.clips.iter().any(|c| c.id == id));
-        let after = e.render(0.0, 16.0, 0.0, 48000).unwrap();
-        wave_engine::sources::write_wav(&out.join("before.wav"), &before, 48000).unwrap();
-        wave_engine::sources::write_wav(&out.join("after.wav"), &after, 48000).unwrap();
-        let bar2 = 2 * (48000.0 * 4.0 * 60.0 / p.bpm) as usize;
-        assert!(after[bar2..bar2 * 2].iter().any(|v| v.abs() > 0.01), "the variation sounds");
+        p
     }
 
     // Opt-in: runs the actual packaged renderer and downloads any missing weights to the specified test cache.

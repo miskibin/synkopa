@@ -191,3 +191,74 @@ fn a_pattern_range_is_replaced_by_audio_and_the_pattern_keeps_playing_around_it(
     assert!(e.undo());
     assert_eq!(e.project().clips.len(), 1);
 }
+
+#[test]
+fn takes_come_back_at_the_original_level() {
+    let dir = tempfile::tempdir().unwrap();
+    let (e, clip) = project_with_audio(dir.path(), 0.0);
+    let input = e.variation_input(clip.id, 2.0, 4.0, None, &AtomicBool::new(false)).unwrap();
+    let ctx = dir.path().join("ctx.wav");
+    // the model hears the quiet (0.4) part normalized to −1 dBFS
+    let gain = input.write_context(&ctx).unwrap();
+    assert!((gain * 0.4 - 0.89).abs() < 1e-3);
+    let rms = |x: &[f32]| (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
+    let n = input.original().len();
+    // a take the model made 10 dB louder than it heard comes back at the original's level
+    let mut take = vec![0.89 * 3.16; n];
+    input.match_level(&mut take, gain).unwrap();
+    assert!((rms(&take) - 0.4).abs() < 1e-3, "{}", rms(&take));
+    // a quiet take is lifted at most +12 dB; one 24 dB under the original is refused
+    let mut quiet = vec![0.05; n];
+    input.match_level(&mut quiet, 1.0).unwrap();
+    assert!((rms(&quiet) - 0.2).abs() < 1e-4);
+    let mut dropped = vec![0.01; n];
+    assert!(input.match_level(&mut dropped, 1.0).is_err());
+    // a take that stops halfway through is refused, one with short gaps is not
+    let mut half: Vec<f32> = (0..n).map(|i| if i < n / 2 { 0.4 } else { 0.0 }).collect();
+    assert!(input.match_level(&mut half, 1.0).unwrap_err().to_string().contains("dropped"));
+    let mut gaps: Vec<f32> = (0..n).map(|i| if i % 48000 < 4800 { 0.0 } else { 0.4 }).collect();
+    input.match_level(&mut gaps, 1.0).unwrap();
+    // nothing goes past −0.5 dBFS
+    let mut loud: Vec<f32> = (0..n).map(|i| if i % 100 == 0 { 0.9 } else { 0.05 }).collect();
+    input.match_level(&mut loud, 1.0).unwrap();
+    assert!(loud.iter().all(|v| v.abs() <= 0.945));
+}
+
+#[test]
+fn the_default_prompt_names_the_instrument() {
+    let dir = tempfile::tempdir().unwrap();
+    let (e, clip) = project_with_audio(dir.path(), 0.0);
+    let never = AtomicBool::new(false);
+    let caption = |e: &Engine| e.variation_input(clip.id, 2.0, 4.0, None, &never).unwrap().default_caption();
+    let mut t = e.project().tracks[0].clone();
+    // names match word by word: "Padded" is no pad, so the (DC, all-low) signal is called a bass line
+    for (name, part) in [("Bass", "bass line"), ("Hats 2", "drum beat"), ("Rhodes keys", "keys part"), ("Padded", "bass line")] {
+        t.name = name.into();
+        e.apply(&[Op::PutTrack { track: t.clone() }], false, None).unwrap();
+        assert!(caption(&e).contains(part), "{name}: {}", caption(&e));
+    }
+}
+
+#[test]
+fn an_unnamed_low_part_is_prompted_as_a_bass_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::empty();
+    for m in p.inserts.iter_mut() {
+        m.fx.clear();
+    }
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    e.save(&dir.path().join("b.synkopa")).unwrap();
+    let secs = 8.0 * 60.0 / e.project().bpm;
+    let n = (secs * SR as f64) as usize;
+    let sine =
+        |hz: f32| -> Vec<f32> { (0..n).flat_map(|i| [0.3 * (std::f32::consts::TAU * hz * i as f32 / SR as f32).sin(); 2]).collect() };
+    let never = AtomicBool::new(false);
+    for (hz, part) in [(55.0, "bass line"), (880.0, "instrumental phrase")] {
+        let path = dir.path().join(format!("Audio {hz}.wav"));
+        wave_engine::sources::write_wav(&path, &sine(hz), SR).unwrap();
+        let clip = e.import_audio(&[path], Some((0, 0.0))).unwrap().1[0];
+        let caption = e.variation_input(clip, 2.0, 4.0, None, &never).unwrap().default_caption();
+        assert!(caption.contains(part), "{hz} Hz: {caption}");
+        e.apply(&[Op::RemoveClips { ids: vec![clip] }], false, None).unwrap();
+    }
+}

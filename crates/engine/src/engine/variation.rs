@@ -26,11 +26,71 @@ pub struct VariationInput {
     pub mask: [f64; 2],
     pub duration: f64,
     pub name: String,
+    /// What the part is, from its track, clip or channel names (see [`instrument_of`]).
+    instrument: Option<&'static str>,
+}
+
+/// Name words that tell what a part is, and how the prompt calls it. ACE-Step drops a part it
+/// cannot place (a bass line under a generic prompt came back nearly silent from the Turbo
+/// models twice in three tries), so the prompt names the instrument when the project does.
+const INSTRUMENTS: &[(&[&str], &str)] = &[
+    (&["bass", "808", "sub"], "bass line"),
+    (&["drum", "kick", "snare", "hat", "hihat", "clap", "perc", "tom", "cymbal", "ride", "crash", "rim", "shaker", "break"], "drum beat"),
+    (&["piano", "keys", "rhodes", "organ", "wurli"], "keys part"),
+    (&["guitar", "gtr"], "guitar part"),
+    (&["string", "violin", "cello"], "string part"),
+    (&["pad"], "synth pad"),
+    (&["lead", "pluck", "arp", "synth"], "synth part"),
+];
+
+/// The instrument the first matching name points at; names are matched word by word, so
+/// "Hats 2" is a drum and "Subtle" is not a sub bass.
+fn instrument_of<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<&'static str> {
+    names.into_iter().find_map(|n| {
+        let lower = n.to_lowercase();
+        lower.split(|c: char| !c.is_alphanumeric()).find_map(|w| {
+            INSTRUMENTS.iter().find(|(words, _)| words.iter().any(|k| w == *k || w.strip_suffix('s') == Some(k))).map(|(_, p)| *p)
+        })
+    })
 }
 
 impl VariationInput {
-    pub fn write_context(&self, path: &Path) -> Result<(), EngineError> {
-        write_wav(path, &self.context, 48000)?;
+    /// Writes the context scaled so its peak sits at −1 dBFS (the model hears a quiet part at a
+    /// normal level) and returns that gain, which [`Self::match_level`] takes back off.
+    pub fn write_context(&self, path: &Path) -> Result<f32, EngineError> {
+        let peak = self.context.iter().fold(0f32, |m, v| m.max(v.abs())).max(1e-6);
+        // at most +40 dB, so a near-silent part is not turned into its noise floor
+        let gain = (0.89 / peak).min(100.0);
+        let scaled: Vec<f32> = self.context.iter().map(|v| v * gain).collect();
+        write_wav(path, &scaled, 48000)?;
+        Ok(gain)
+    }
+
+    /// A take back at the original's level: the context gain is taken off, then the take's
+    /// loudness (RMS) is matched to the range it replaces, within ±12 dB (the model does not
+    /// keep the level it was given), and at most to a −0.5 dBFS peak.
+    /// Refuses a take more than 24 dB quieter than the part it replaces (the model dropped the
+    /// part), or one that goes silent for a fifth of the time the original plays (see [`dropped_out`]).
+    pub fn match_level(&self, take: &mut [f32], context_gain: f32) -> Result<(), EngineError> {
+        let rms = |x: &[f32]| (x.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / x.len().max(1) as f64).sqrt();
+        for v in take.iter_mut() {
+            *v /= context_gain;
+        }
+        let (want, got) = (rms(&self.original()), rms(take));
+        if want > 1e-5 && got < want / 16.0 {
+            return Err(EngineError::Msg("ACE-Step returned a nearly silent take. Try again.".into()));
+        }
+        let mut gain = if want > 1e-7 && got > 1e-9 { (want / got).clamp(0.25, 4.0) as f32 } else { 1.0 };
+        let peak = take.iter().fold(0f32, |m, v| m.max(v.abs())) * gain;
+        if peak > 0.944 {
+            gain *= 0.944 / peak;
+        }
+        for v in take.iter_mut() {
+            *v *= gain;
+        }
+        if dropped_out(&self.original(), take) {
+            return Err(EngineError::Msg("ACE-Step dropped part of the phrase. Try again.".into()));
+        }
         Ok(())
     }
 
@@ -41,9 +101,70 @@ impl VariationInput {
         self.context[a..b].to_vec()
     }
 
+    /// The prompt for an empty direction: a variation of the part, named when known. A part with
+    /// no telling name whose energy sits low (spectral centroid under 350 Hz) is called a bass line.
+    pub fn default_caption(&self) -> String {
+        let part = self.instrument.unwrap_or_else(|| {
+            let x = self.original();
+            let mono: Vec<f32> = x.chunks(2).map(|f| f.iter().sum::<f32>() * 0.5).collect();
+            if centroid_hz(&mono, 48000.0) < 350.0 {
+                "bass line"
+            } else {
+                "phrase"
+            }
+        });
+        format!("A variation of this instrumental {part}, retaining its instrument, tone and groove.")
+    }
+
     pub fn clip_id(&self) -> Id {
         self.clip.id
     }
+}
+
+/// Whether `take` stops while `original` plays: in 50 ms windows where the original is within
+/// 12 dB of its overall level, the take is more than 30 dB under it for a fifth of them. On
+/// the takes measured, a clean take had no such window and every take heard to cut out had
+/// 0.9 s or more of them.
+fn dropped_out(original: &[f32], take: &[f32]) -> bool {
+    const W: usize = 4800; // 50 ms of stereo at 48 kHz
+    let rms = |x: &[f32]| (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt();
+    let overall = rms(original);
+    let (mut playing, mut silent) = (0usize, 0usize);
+    for (o, t) in original.chunks(W).zip(take.chunks(W)).filter(|(o, _)| o.len() == W) {
+        let level = rms(o);
+        if level > overall / 4.0 {
+            playing += 1;
+            if rms(t) < level / 32.0 {
+                silent += 1;
+            }
+        }
+    }
+    playing > 0 && silent * 5 >= playing && silent > 1
+}
+
+/// Spectral centroid of `x` (zero-crossing rate is not enough: a bass with a bright attack
+/// crosses often), from the mean magnitude of 4096-sample Hann frames.
+fn centroid_hz(x: &[f32], sr: f32) -> f32 {
+    const N: usize = 4096;
+    let fft = realfft::RealFftPlanner::<f32>::new().plan_fft_forward(N);
+    let (mut buf, mut spec) = (fft.make_input_vec(), fft.make_output_vec());
+    let mut mag = vec![0f32; spec.len()];
+    for frame in x.as_chunks::<N>().0.iter().step_by(2) {
+        for (i, (b, v)) in buf.iter_mut().zip(frame).enumerate() {
+            *b = v * (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos());
+        }
+        if fft.process(&mut buf, &mut spec).is_err() {
+            return f32::INFINITY;
+        }
+        for (m, b) in mag.iter_mut().zip(&spec) {
+            *m += b.norm();
+        }
+    }
+    let total: f32 = mag.iter().sum();
+    if total <= 0.0 {
+        return f32::INFINITY;
+    }
+    mag.iter().enumerate().map(|(i, m)| i as f32 * sr / N as f32 * m).sum::<f32>() / total
 }
 
 impl Engine {
@@ -61,7 +182,7 @@ impl Engine {
         cancel: &AtomicBool,
     ) -> Result<VariationInput, EngineError> {
         let err = |s: &str| EngineError::Msg(s.into());
-        let (clip, tempo, epoch, dests, own, name) = {
+        let (clip, tempo, epoch, dests, own, name, instrument) = {
             let c = self.core.lock();
             if let Some(r) = if_revision {
                 if r != c.revision {
@@ -78,7 +199,20 @@ impl Engine {
             let dests = clip_sources(&c.project, &clip);
             let own = c.project.clip_insert(&clip);
             let name = clip_name(&c.project, &clip);
-            (clip, c.project.tempo_map(), c.replaced_at, dests, own, name)
+            let p = &c.project;
+            let track = p.tracks.get(clip.track as usize).map(|t| t.name.as_str());
+            // a pattern is named by its channels too ("Kick", "Hat" make a drum beat)
+            let channels: Vec<&str> = match clip.kind {
+                ClipKind::Pat => p
+                    .patterns
+                    .iter()
+                    .find(|x| x.id == clip.source)
+                    .map(|pat| p.channels.iter().filter(|ch| pat.notes.iter().any(|n| n.ch == ch.id)).map(|ch| ch.name.as_str()).collect())
+                    .unwrap_or_default(),
+                _ => vec![],
+            };
+            let instrument = instrument_of(track.into_iter().chain([name.as_str()]).chain(channels));
+            (clip, c.project.tempo_map(), c.replaced_at, dests, own, name, instrument)
         };
         let (from, to) = (from.max(clip.start), to.min(clip.start + clip.len));
         let (a, b) = (tempo.seconds_at(from), tempo.seconds_at(to));
@@ -150,6 +284,7 @@ impl Engine {
             mask: [a - start_s, b - start_s],
             duration: end_s - start_s,
             name,
+            instrument,
         })
     }
 
