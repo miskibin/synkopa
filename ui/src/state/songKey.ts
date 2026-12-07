@@ -24,6 +24,19 @@ export function songKey(): SongKey {
   return { root: 0, scale: S.project.scale ?? 1, from: 'none' };
 }
 
+/**
+ * The key a clip's pitch editor starts in. The project key wins when it is set; then the clip's own
+ * Pitch Correct (its scale > 0, so it was given a key); then a detected key; else Chromatic at C
+ * (`none`): nothing is guessed to snap to, and the view offers to detect one.
+ */
+export function clipKey(tune?: { key?: number; scale?: number }): SongKey {
+  const k = songKey();
+  if (k.from === 'set') return k;
+  if ((tune?.scale ?? 0) > 0) return { root: Math.round(tune!.key ?? 0), scale: Math.round(tune!.scale!), from: 'tune' };
+  if (k.from === 'tune') return k;
+  return { root: 0, scale: 0, from: 'none' };
+}
+
 /** "A minor" (the scale's name lower-cased after the note, as the Piano roll writes it). */
 export function keyName(k: Pick<SongKey, 'root' | 'scale'>): string {
   const sc = SCALES.find(x => x[1] === k.scale);

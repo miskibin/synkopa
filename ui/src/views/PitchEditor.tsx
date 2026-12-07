@@ -10,6 +10,7 @@
 import { lang, t } from '../lib/i18n';
 import type { TranslationKey } from '../lib/i18n';
 import { isTypingKey } from '../state/typingKeys';
+import { clipKey } from '../state/songKey';
 import { setNoteClip } from '../state/noteClipboard';
 import { sungToPattern } from '../lib/vocalNotes';
 import { createMemo, For, Show } from 'solid-js';
@@ -94,8 +95,15 @@ function PitchBody(props: { clipId: number }) {
   const tuneFx = () => { const tr = S.project.tracks[c().track]; return S.project.inserts.find(m => m.id === tr?.insert)?.fx.find(f => f.type === 'tune'); };
   const [tool, setTool] = createSignal<Tool>('main');
   const [sel, setSel] = createSignal<Set<number>>(new Set());
-  const [key, setKey] = createSignal(Math.round(tuneFx()?.params.key ?? 0));
-  const [scale, setScale] = createSignal(Math.round(tuneFx()?.params.scale ?? 0));
+  // the key the editor starts in: the song key (state/songKey.ts), or this clip's own Pitch Correct;
+  // a pick here overrides it until another clip is opened, and "Song key" goes back to it
+  const startKey = createMemo(() => clipKey(tuneFx()?.params));
+  const [pick, setPick] = createSignal<{ root: number; scale: number } | null>(null);
+  const key = () => (pick() ?? startKey()).root;
+  const scale = () => (pick() ?? startKey()).scale;
+  const setKey = (root: number) => setPick({ root, scale: scale() });
+  const setScale = (s: number) => setPick({ root: key(), scale: s });
+  watch(() => props.clipId, () => setPick(null), { defer: true });
   // correction macro: Strength (how far to the scale note), Speed (ms to get there), Flatten (wobble removed)
   const POP = CORRECT_PRESETS[1];
   const [centerPct, setCenterPct] = createSignal(POP.strength);
@@ -758,6 +766,12 @@ function PitchBody(props: { clipId: number }) {
           <select class="sel" value={key()} onChange={e => setKey(+e.currentTarget.value)}><For each={NOTE_NAMES}>{(n, i) => <option value={i()}>{n}</option>}</For></select>
         </label>
         <select class="sel" title={t('d.pitch.key.tip')} value={scale()} onChange={e => setScale(+e.currentTarget.value)}><For each={SCALES}>{(n, i) => <option value={i()}>{n}</option>}</For></select>
+        <Show when={pick() == null && startKey().from === 'none'}>
+          <button class="smallbtn" title={t('d.pitch.key.detect.tip')} onClick={() => A.openMusicAnalysis({})}>{t('d.pitch.key.detect')}</button>
+        </Show>
+        <Show when={pick() != null}>
+          <button class="smallbtn" title={t('d.pitch.key.reset.tip')} onClick={() => setPick(null)}>{t('d.pitch.key.reset')}</button>
+        </Show>
         <div class="vsep" />
         <Show when={mode() === 0}>
           <Segmented small options={CORRECT_PRESETS.map(x => t(('d.pitch.preset.' + x.id) as TranslationKey))} value={preset} pick={pickPreset} color={FXMETA.tune.color} title={t('d.pitch.style.tip')} />
