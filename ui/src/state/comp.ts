@@ -2,7 +2,7 @@
 // the keyboard make. Every edit is one `putComp` (or `removeComp`) undo step.
 import { createMemo, createRoot } from 'solid-js';
 import { be } from '../api/backend';
-import { lang, t as tl } from '../lib/i18n';
+import { pluralForm, t as tl } from '../lib/i18n';
 import type { Clip, Comp, CompRegion, Id, Take } from '../api/types';
 import { removeTake, swapRange, toTimeline, unusedTakes, usedBeats, writeRange } from '../lib/comp';
 import { fmtPos } from '../lib/format';
@@ -63,11 +63,9 @@ export function toggleTakes(track: number, open?: boolean) {
   if (v && !activeComp(track)) say(tl('a.cp.noTakes', { name: t.name }));
 }
 
-/** Polish count: 1 take, 2–4 take'i, 5+ take'ów. */
 export function takesLabel(n: number): string {
-  const m10 = n % 10, m100 = n % 100;
-  const few = lang() === 'pl' && m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14);
-  return tl(n === 1 ? 'a.cp.takeOne' : few ? 'a.cp.takeFew' : 'a.cp.takeMany', { n });
+  const form = pluralForm(n);
+  return tl(form === 'one' ? 'a.cp.takeOne' : form === 'few' ? 'a.cp.takeFew' : 'a.cp.takeMany', { n });
 }
 
 export function putComp(comp: Comp, label: string) {

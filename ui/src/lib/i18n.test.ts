@@ -1,23 +1,50 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { en } from '../i18n/en';
+import { de } from '../i18n/de';
+import { ru } from '../i18n/ru';
 import { pl } from '../i18n/pl';
+import { names as fxNames } from '../i18n/names-fx';
+import { names as synthNames, plNames } from '../i18n/names-synth';
+import { names as deNames } from '../i18n/names-de';
+import { names as ruNames } from '../i18n/names-ru';
+import { barsText, notesText } from './pattern';
 import { initPrefs, prefs } from '../state/prefs';
-import { lang, setLang, t, tName } from './i18n';
+import { lang, parseLang, setLang, t, tName } from './i18n';
 
 vi.mock('../state/actions', () => ({ projectSave: vi.fn() }));
 
 afterEach(() => { setLang('en'); vi.unstubAllGlobals(); });
 
 describe('localization', () => {
-  it('has matching dictionary keys', () => {
-    expect(Object.keys(pl).sort()).toEqual(Object.keys(en).sort());
+  it.each([de, ru, pl])('has matching dictionary keys', dictionary => {
+    expect(Object.keys(dictionary).sort()).toEqual(Object.keys(en).sort());
+  });
+  it.each([de, ru])('preserves interpolation tokens in every message', dictionary => {
+    const tokens = (s: string) => (s.match(/\{[^{}]+\}/g) ?? []).sort();
+    for (const key of Object.keys(en) as (keyof typeof en)[]) {
+      expect(dictionary[key].trim(), key).not.toBe('');
+      expect(tokens(dictionary[key]), key).toEqual(tokens(en[key]));
+    }
+  });
+  it('defaults to English for invalid preferences', () => {
+    for (const value of ['xx', 'constructor', null, 2]) expect(parseLang(value)).toBe('en');
   });
   it('defaults to English and interpolates values', () => {
     expect(lang()).toBe('en');
     expect(t('startup.failed', { error: 'test' })).toBe('Synkopa: failed to start UI\ntest');
   });
-  it('passes unknown names through', () => {
+  it('uses Russian count forms across units and teens', () => {
+    setLang('ru');
+    expect([1, 2, 5, 11, 21, 22].map(barsText)).toEqual(['1 такт', '2 такта', '5 тактов', '11 тактов', '21 такт', '22 такта']);
+    expect([1, 2, 5].map(notesText)).toEqual(['1 нота', '2 ноты', '5 нот']);
+  });
+  it.each([deNames, ruNames])('covers every engine-owned display name', dictionary => {
+    expect(Object.keys(dictionary).sort()).toEqual(Object.keys({ ...fxNames, ...synthNames, ...plNames }).sort());
+  });
+  it.each(['en', 'pl', 'de', 'ru'] as const)('passes unknown names through in %s', language => {
+    setLang(language);
     expect(tName('User preset')).toBe('User preset');
+    expect(tName('constructor')).toBe('constructor');
   });
   it('shows factory synth presets in the interface language (English in the engine)', () => {
     expect(tName('Arp Digital')).toBe('Arp Digital');
@@ -26,13 +53,13 @@ describe('localization', () => {
     expect(tName('Arp Digital')).toBe('Arp Cyfrowy');
     expect(tName('Klawisze')).toBe('Klawisze');
   });
-  it('loads the saved language and updates the document', () => {
-    vi.stubGlobal('localStorage', { getItem: () => '{"lang":"pl"}' });
+  it.each(['pl', 'de', 'ru'])('loads saved language %s and updates the document', saved => {
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ lang: saved }) });
     const documentElement = { lang: '' };
     vi.stubGlobal('document', { documentElement });
     initPrefs();
-    expect(prefs().lang).toBe('pl');
-    expect(lang()).toBe('pl');
-    expect(documentElement.lang).toBe('pl');
+    expect(prefs().lang).toBe(saved);
+    expect(lang()).toBe(saved);
+    expect(documentElement.lang).toBe(saved);
   });
 });

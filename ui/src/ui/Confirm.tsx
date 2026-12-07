@@ -2,7 +2,7 @@
 // recover an unsaved project after a crash.
 import { Show } from 'solid-js';
 import { createSignal } from '../lib/reactive';
-import { lang, t } from '../lib/i18n';
+import { dateLocale, t } from '../lib/i18n';
 import { S } from '../state/store';
 import { DialogBoundary } from './PanelBoundary';
 import { modal } from './modal';
@@ -31,7 +31,7 @@ export function confirmRecover(savedMs: number, openPath: string | null = null, 
 }
 
 const fileName = (path: string) => path.split(/[\\/]/).pop()!;
-const when = (ms: number) => new Date(ms).toLocaleString(lang() === 'pl' ? 'pl-PL' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+const when = (ms: number) => new Date(ms).toLocaleString(dateLocale(), { dateStyle: 'medium', timeStyle: 'short' });
 
 export function ConfirmDialog() {
   return (<>
