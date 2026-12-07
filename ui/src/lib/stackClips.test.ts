@@ -28,3 +28,12 @@ describe('newClip defaults', () => {
     expect(newClip(9, 2, 6, 4, 'pat', 5)).toEqual({ id: 9, track: 2, start: 6, len: 4, offset: 0, kind: 'pat', ref: 5, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false });
   });
 });
+
+describe('stacking sounds dropped together', () => {
+  it('makes audio clips, one track each', () => {
+    let id = 1;
+    const r = stackPatternClips([7, 8], 0, 0, 1, 512, () => 2, () => id++, 'audio');
+    expect(r.clips.map(c => [c.track, c.kind, c.ref])).toEqual([[0, 'audio', 7], [1, 'audio', 8]]);
+    expect(r.newTracks).toBe(1);
+  });
+});

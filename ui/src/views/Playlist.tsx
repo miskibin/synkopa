@@ -112,14 +112,16 @@ export function dropClipAt(clientX: number, clientY: number, kind: Clip['kind'],
   return true;
 }
 
-/** Several patterns dropped at a client point: one per track from the one under the pointer (tracks added as needed), one undo step. */
-export function dropPatternsAt(clientX: number, clientY: number, refs: readonly Id[], alt: boolean): boolean {
+/** Several patterns (or project sounds) dropped at a client point: one per track from the one under the pointer (tracks added as needed), one undo step. */
+export function dropPatternsAt(clientX: number, clientY: number, refs: readonly Id[], alt: boolean, kind: 'pat' | 'audio' = 'pat'): boolean {
   const p = gridPoint(clientX, clientY);
   if (!p.inside || p.track < 0 || !refs.length) return false;
-  const longest = Math.max(...refs.map(r => srcLenBeats('pat', r)));
+  const longest = Math.max(...refs.map(r => srcLenBeats(kind, r)));
   const start = clamp(snapFloor(p.beat, unit(alt)), 0, TOTAL - Math.min(longest, TOTAL));
   const n = S.project.tracks.length;
-  const r = stackPatternClips(refs, p.track, start, n, TOTAL, ref => srcLenBeats('pat', ref), allocId);
+  const r = stackPatternClips(refs, p.track, start, n, TOTAL, ref => srcLenBeats(kind, ref), allocId, kind);
+  // a sound's clips share its edits (gain, pitch, stretch…), as a single dropped one does
+  if (kind === 'audio') r.clips = r.clips.map(c => ({ ...c, ...sharedSound(S.project.clips, c.ref) }));
   const ops: Op[] = Array.from({ length: r.newTracks }, (_, i) => ({ op: 'putTrack', track: newTrack(allocId(), n + i) }) as Op);
   commit([...ops, { op: 'putClips', clips: r.clips }], tl('a.pl.insertClips', { n: refs.length }));
   setU('sel', r.clips.map(c => c.id));
