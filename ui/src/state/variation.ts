@@ -90,7 +90,7 @@ export async function generateVariation() {
 export function revisitVariation() {
   const j = view.job;
   if (!j) return;
-  if (j.epoch !== replacedAtOf()) { set('job', null); return; }
+  if (j.epoch !== replacedAtOf()) { set('job', null); closeGenerate(); return; }
   if (j.phase !== 'ready') { openGenerate('variation'); return; }
   const c = S.project.clips.find(c => c.id === j.clip && c.kind === 'comp');
   if (c && S.project.comps?.find(cp => cp.id === c.ref)?.takes.some(t => t.id === j.take)) {
@@ -99,5 +99,6 @@ export function revisitVariation() {
     revealInPlaylist(c.track, j.from);
   }
   set('job', null);
+  closeGenerate();
 }
 export function dismissVariation() { if (view.job?.phase !== 'running') set('job', null); }

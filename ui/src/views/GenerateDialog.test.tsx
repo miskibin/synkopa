@@ -9,6 +9,7 @@ import { dismissVariation, hideVariation, openVariation, variation } from '../st
 import { setPref } from '../state/prefs';
 import { setU } from '../state/ui';
 import { settle } from '../test/settle';
+import { resync } from '../state/edit';
 import { GenerateHost } from './GenerateDialog';
 
 afterEach(() => { hideVariation(); dismissVariation(); closeGenerate(); setU('sel', []); cleanup(); vi.restoreAllMocks(); });
@@ -120,6 +121,7 @@ it('the Variation tab explains how to pick a source when no clip is selected', a
 it('a variation opened from the clip menu survives as a toast after Generate', async () => {
   const b = await getBackend();
   vi.spyOn(b, 'sketchOpen').mockResolvedValue({ ready: true, root: '/models', installable: true });
+  await resync(); // the job remembers which project it belongs to
   const clip = await audioClip();
   vi.spyOn(b, 'generateVariation').mockResolvedValue(77);
   render(() => <GenerateHost />);
@@ -128,4 +130,14 @@ it('a variation opened from the clip menu survives as a toast after Generate', a
   fireEvent.click(button(t('a.var.generate')));
   await wait(() => expect(document.querySelector('.variation-toast')).toBeTruthy());
   expect(document.querySelector('.gendlg')).toBeNull();
+  // reopened while ready, Show take in the window reveals the take and closes the window
+  await wait(() => expect(variation()?.phase).toBe('ready'));
+  openGenerate('variation');
+  await wait(() => expect(button(t('a.var.show'))).toBeTruthy());
+  fireEvent.click(button(t('a.var.show')));
+  settle();
+  expect(generateView.open).toBe(false);
+  openGenerate('variation');
+  settle();
+  expect(variation()).toBeNull();
 });

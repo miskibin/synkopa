@@ -79,6 +79,8 @@ export interface EventMap {
   'midi-cc': { cc: number; value: number };
 }
 
+/** Serial of the last variation download started, and of the last one a Cancel covered. */
+let variationDownloadStart = 0, variationDownloadCancelled = 0;
 export interface VariationChoices {
   models: {id: string; name: string; bytes: number; installed: boolean}[];
   devices: string[];
@@ -619,13 +621,18 @@ export function tauriBackend(): Backend {
     stemsModelInstall: () => invoke('stems_model_install'),
     variationChoices: () => invoke('variation_choices'),
     downloadVariationModel: async (id, progress) => {
+      // a Cancel that lands while the listener is still being attached must stop the start too
+      const start = ++variationDownloadStart;
       const off = await listen('variation-download-progress', e => {
         const p = e.payload as { id:string; done:number; total:number };
         if (p.id === id) progress?.(p.done, p.total);
       });
-      try { await invoke('download_variation_model', { id }); } finally { off(); }
+      try {
+        if (variationDownloadCancelled === start) throw new Error('download cancelled');
+        await invoke('download_variation_model', { id });
+      } finally { off(); }
     },
-    cancelVariationDownload: () => invoke('cancel_variation_download'),
+    cancelVariationDownload: () => { variationDownloadCancelled = variationDownloadStart; return invoke('cancel_variation_download'); },
     generateVariation: (clipId, from, to, direction, options) => invoke('generate_variation', { clipId, from, to, direction, options }),
     extractStems: (clipId, stems) => invoke('extract_stems', { clipId, stems }),
     stemsCancel: () => invoke('stems_cancel'),
