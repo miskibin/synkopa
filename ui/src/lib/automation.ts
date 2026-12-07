@@ -372,7 +372,7 @@ export function homeTrack(p: Project, target: AutoTarget): number | null {
   // the insert a clip really plays into: an audio clip's own, a pattern's channels' own, else its track's
   const feeds = (c: Project['clips'][number], ins: Id): boolean => {
     const via = p.tracks[c.track]?.insert;
-    if (c.kind === 'audio') return (c.insert ?? via) === ins;
+    if (c.kind === 'audio' || c.kind === 'comp') return (c.insert ?? via) === ins;
     if (c.kind !== 'pat') return false;
     const pt = p.patterns.find(x => x.id === c.ref);
     return !!pt?.notes.some(n => (chanIns.get(n.ch) ?? via) === ins);

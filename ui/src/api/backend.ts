@@ -79,6 +79,11 @@ export interface EventMap {
   'midi-cc': { cc: number; value: number };
 }
 
+export interface VariationChoices {
+  models: {id: string; name: string; bytes: number; installed: boolean}[];
+  devices: string[];
+  ready: boolean;
+}
 export interface Backend {
   readonly isMock: boolean;
   getState(): Promise<StateDto>;
@@ -234,6 +239,9 @@ export interface Backend {
   /** Native "save" dialog for a .mid file, suggesting `name`; null when cancelled. */
   pickMidiSave(name: string): Promise<string | null>;
   /** Renders a comp clip to a new source; the clip becomes an ordinary audio clip (one undo step). */
+  variationChoices(): Promise<VariationChoices>;
+  downloadVariationModel(id: string): Promise<void>;
+  generateVariation(clipId: Id, from: number, to: number, direction: string, options: {model: string; device: string}): Promise<Id>;
   flattenComp(clipId: Id): Promise<{ sourceId: Id }>;
   /** Plays one whole take instead of the comp (null = back to the comp). Live only, not undone. */
   compAudition(compId: Id, takeId: Id | null): Promise<void>;
@@ -607,6 +615,9 @@ export function tauriBackend(): Backend {
     exportInPlace: (clipIds, range) => invoke('export_in_place', { clipIds, range: range ?? null }),
     stemsModelStatus: () => invoke('stems_model_status'),
     stemsModelInstall: () => invoke('stems_model_install'),
+    variationChoices: () => invoke('variation_choices'),
+    downloadVariationModel: id => invoke('download_variation_model', { id }),
+    generateVariation: (clipId, from, to, direction, options) => invoke('generate_variation', { clipId, from, to, direction, options }),
     extractStems: (clipId, stems) => invoke('extract_stems', { clipId, stems }),
     stemsCancel: () => invoke('stems_cancel'),
     relinkSources: async items => (await invoke<{ relinked: Relinked[] }>('relink_sources', { args: { items } })).relinked,

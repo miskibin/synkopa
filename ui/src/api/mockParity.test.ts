@@ -46,6 +46,23 @@ function withRawDefaults(): MockBackend {
 }
 
 describe('MockBackend parity with the engine (ops.json)', () => {
+  it('refuses short, processed and stale variation requests without adding a take', async () => {
+    const be = withBase('main'), c = bases.main.clips.find(x => x.kind === 'audio')!;
+    await expect(be.generateVariation(c.id, c.start, c.start + 0.001, '')).rejects.toThrow('0.1 and 60');
+    await be.applyOps([{op:'putClips',clips:[{...c, rev:true}]}]);
+    await expect(be.generateVariation(c.id, c.start, c.start + 1, '')).rejects.toThrow('processed clip');
+    await be.undo();
+    const comp = bases.main.clips.find(x => x.kind === 'comp')!;
+    await expect(be.generateVariation(comp.id, comp.start, comp.start + 1, '', {model:'', device:'GPU'})).rejects.toThrow('unavailable');
+    const pending = be.generateVariation(comp.id, comp.start, comp.start + 1, '');
+    const takeSource = bases.main.comps!.find(cp => cp.id === comp.ref)!.takes[0].ref;
+    await be.relinkSources([{sourceId:takeSource, path:'/relinked.wav'}]);
+    await expect(pending).rejects.toThrow('changed during generation');
+    const render = be.generateVariation(comp.id, comp.start, comp.start + 1, '');
+    await be.applyOps([{op:'setBpm',bpm:140}]);
+    await expect(render).rejects.toThrow('changed during generation');
+    expect((await be.getState()).project.comps).toEqual(bases.main.comps);
+  });
   for (const row of rows) {
     it(`applyOps: ${row.name}`, async () => {
       const be = withBase(row.base);

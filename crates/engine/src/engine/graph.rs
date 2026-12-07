@@ -741,11 +741,21 @@ pub const DECLICK_S: f32 = 0.004;
 /// the audio on from there: the next clip on the track starting exactly at that edge, playing
 /// the same source from the same origin at the same rate. So a split clip whose halves stay
 /// side by side plays exactly as before the split, and a half moved away fades in and out.
-fn declick_exposed_edges(p: &Project, clips: &mut [ClipRt]) {
+fn declick_exposed_edges(p: &Project, clips: &mut [ClipRt], audition: &HashMap<Id, Id>) {
     let tempo = p.tempo_map();
-    let joined = audio_joins(p);
+    let joined = audio_joins(p, audition);
     for c in clips.iter_mut() {
-        let ClipSrc::Audio(a) = &c.src else { continue };
+        let a = match &c.src {
+            ClipSrc::Audio(a) => a,
+            ClipSrc::Comp(cp) => {
+                let [s] = cp.segs.as_slice() else { continue };
+                if !s.plays_original(c.offset, c.offset + c.end - c.start) {
+                    continue;
+                }
+                &s.audio
+            }
+            _ => continue,
+        };
         let (join_in, join_out) = joined.get(&c.id).copied().unwrap_or_default();
         let (expose_in, expose_out) = exposed_ends(&tempo, c.start, c.end, c.start - c.offset, c.rate, a);
         if expose_in && !join_in {
@@ -772,7 +782,7 @@ pub(crate) fn exposed_ends(tempo: &super::tempo::TempoMap, start: f64, end: f64,
 /// its end): the next clip on the track starts exactly at that edge, playing the same source
 /// from the same origin, the same way (stretch, resample, pitch, reverse, warp, level and pan,
 /// no pitch edits). Found by edge, so a clip overlapping the pair does not hide the join.
-pub(crate) fn audio_joins(p: &Project) -> HashMap<Id, (bool, bool)> {
+pub(crate) fn audio_joins(p: &Project, audition: &HashMap<Id, Id>) -> HashMap<Id, (bool, bool)> {
     const EPS: f64 = 1e-6;
     let continues = |a: &Clip, b: &Clip| {
         ((b.start - b.offset) - (a.start - a.offset)).abs() < EPS
@@ -790,9 +800,32 @@ pub(crate) fn audio_joins(p: &Project) -> HashMap<Id, (bool, bool)> {
             && b.tune.is_none()
     };
     // the playing audio clips of each (track, source), by start
-    let mut groups: HashMap<(u32, Id), Vec<&Clip>> = HashMap::new();
-    for c in p.clips.iter().filter(|c| c.kind == ClipKind::Audio && !c.muted) {
-        groups.entry((c.track, c.source)).or_default().push(c);
+    let mut groups: HashMap<(u32, Id, Id), Vec<&Clip>> = HashMap::new();
+    for c in p.clips.iter().filter(|c| !c.muted) {
+        let source = match c.kind {
+            ClipKind::Audio => c.source,
+            ClipKind::Comp => {
+                let Some(cp) = p.comp(c.source) else { continue };
+                if audition.contains_key(&cp.id) {
+                    continue;
+                }
+                let [r] = cp.regions.as_slice() else { continue };
+                let Some(t) = cp.take(r.take) else { continue };
+                if r.from > c.offset
+                    || r.to + EPS < c.offset + c.len
+                    || r.xfade.unwrap_or(cp.xfade) != 0.0
+                    || t.start != 0.0
+                    || t.offset != 0.0
+                    || t.len + EPS < c.offset + c.len
+                {
+                    continue;
+                }
+                t.source
+            }
+            _ => continue,
+        };
+        let Some(track) = p.tracks.get(c.track as usize) else { continue };
+        groups.entry((c.track, source, c.insert.unwrap_or(track.insert))).or_default().push(c);
     }
     let mut out: HashMap<Id, (bool, bool)> = HashMap::new();
     for g in groups.values_mut() {
@@ -906,7 +939,11 @@ pub(crate) fn build_timeline(
             pan: c.pan,
             fade_in: c.fade_in,
             fade_out: c.fade_out,
-            insert: if c.kind == ClipKind::Audio { c.insert.and_then(|id| p.inserts.iter().position(|m| m.id == id)) } else { None },
+            insert: if matches!(c.kind, ClipKind::Audio | ClipKind::Comp) {
+                c.insert.and_then(|id| p.inserts.iter().position(|m| m.id == id))
+            } else {
+                None
+            },
             src,
             gain0: c.gain,
             pan0: c.pan,
@@ -916,7 +953,7 @@ pub(crate) fn build_timeline(
         });
     }
     clips.sort_by(|a, b| a.start.total_cmp(&b.start));
-    declick_exposed_edges(p, &mut clips);
+    declick_exposed_edges(p, &mut clips, audition);
     // clip targets point at the sorted list (a muted clip is not in it: its automation rests)
     for a in autos.iter_mut() {
         if let TargetRt::ClipGain(k) | TargetRt::ClipPan(k) = &mut a.target {

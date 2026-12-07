@@ -146,6 +146,8 @@ TAKES & COMPING  (times in timeline beats; add --clip ID when a track has severa
   comp --track N --xfade MS                default crossfade at region boundaries
   comp --track N --remove-unused           drop takes the comp does not play
   comp --track N --flatten                 render the comp to one audio clip (removes the takes)
+  variation --clip ID --from BEAT --to BEAT [--direction TEXT] [--model GGUF] [--device DEVICE]
+                                           generate an unused comp take for this beat range
   comp --track N --audition ID|off         play one take instead of the comp (not an edit)
 
 TRANSPORT  (running app only)
@@ -1152,6 +1154,18 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                     "low": a.num("low").map_err(u)?, "high": a.num("high").map_err(u)?,
                     "channel": a.num("channel").map_err(u)?.map(|v| v as u64),
                 }),
+            )
+        }
+        "variation" => {
+            let clip = a.need("clip").map_err(u)?.parse::<u64>().map_err(|_| u("--clip requires a whole number".into()))?;
+            let from = a.num("from").map_err(u)?.ok_or_else(|| u("missing --from beat".into()))?;
+            let to = a.num("to").map_err(u)?.ok_or_else(|| u("missing --to beat".into()))?;
+            send(
+                cx,
+                a,
+                "generate_variation",
+                json!({"clip":clip,"from":from,"to":to,"direction":a.get("direction").unwrap_or(""),
+                "options":{"model":a.get("model").unwrap_or(""),"device":a.get("device").unwrap_or("")}}),
             )
         }
         "stems" if a.has("install") => {
