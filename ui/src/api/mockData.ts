@@ -109,6 +109,8 @@ const PARAMS: Record<AnyBuiltinKind, ParamDef[]> = {
     choice('invl', 'Invert L', 0, ['Off', 'On']), choice('invr', 'Invert R', 0, ['Off', 'On']), choice('swap', 'Swap L/R', 0, ['Off', 'On'])],
   // catalog.rs ANALYZER
   analyzer: [choice('target', 'Target', 1, ['Off', 'Streaming −14', 'Loud −9', 'Broadcast −23']), choice('slope', 'Slope', 2, ['0 dB', '3 dB', '4.5 dB'])],
+  // catalog.rs CHORDS
+  chords: [choice('detail', 'Chords', 0, ['Full', 'Simple']), choice('capo', 'Capo', 0, ['None', '1', '2', '3', '4', '5', '6', '7'])],
   // catalog.rs MULTIBAND (dsp::multiband::idx order)
   multiband: [p('depth', 'Depth', 0, 100, 40, '%'), p('time', 'Time', 10, 1000, 100, '%', true), p('up', 'Upward', 0, 200, 100, '%'),
     p('down', 'Downward', 0, 200, 100, '%'), p('in', 'In gain', -24, 24, 0, 'dB'), p('out', 'Out gain', -24, 24, 0, 'dB'),
@@ -162,7 +164,7 @@ const PARAMS: Record<AnyBuiltinKind, ParamDef[]> = {
 };
 const NAMES: Record<AnyBuiltinKind, string> = { eq: 'Parametric EQ', comp: 'Compressor', sat: 'Saturator', delay: 'Delay', reverb: 'Reverb', limit: 'Limiter',
   fet: 'FET Compressor', deess: 'De-esser', tune: 'Pitch Correct', denoise: 'Denoiser', voice: 'Voice', rider: 'Vocal Rider', half: 'Half-Speed', warp: 'Warp', pump: 'Pump', chorus: 'Chorus', phaser: 'Phaser', gate: 'Gate', filter: 'Filter',
-  stereo: 'Stereo', analyzer: 'Analyzer', multiband: 'Multiband', patina: 'Patina', bloom: 'Bloom', master: 'Master' };
+  stereo: 'Stereo', analyzer: 'Analyzer', multiband: 'Multiband', patina: 'Patina', bloom: 'Bloom', master: 'Master', chords: 'Chords' };
 
 type BandEdit = [number, boolean | null, number | null, number | null, number | null];
 function eqp(name: string, out: number, edits: BandEdit[]): Preset {
@@ -439,6 +441,7 @@ const PRESETS: Record<AnyBuiltinKind, Preset[]> = {
   ],
   // the curves are its presets (the buttons in the window)
   pump: [],
+  chords: [],
   half: ([
     ['Half-time — 1 takt', 1, 4, 10, 20, 20000, 0, 100], ['Bębny — ósemki, punch', 1, 1, -12, 20, 20000, 0, 100],
     ['Szesnastki — oktawa w dół', 1, 0, -8, 20, 20000, 0, 100], ['Triola — kwinta niżej', 0, 2, 10, 20, 20000, 0, 100],
@@ -449,7 +452,7 @@ const PRESETS: Record<AnyBuiltinKind, Preset[]> = {
 };
 
 /** catalog.rs `BUILTIN` (also the order of the "add effect" menu). */
-export const BUILTIN: AnyBuiltinKind[] = ['denoise', 'tune', 'voice', 'gate', 'eq', 'filter', 'rider', 'deess', 'comp', 'fet', 'multiband', 'sat', 'delay', 'half', 'warp', 'pump', 'chorus', 'phaser', 'patina', 'bloom', 'stereo', 'reverb', 'limit', 'master', 'analyzer'];
+export const BUILTIN: AnyBuiltinKind[] = ['denoise', 'tune', 'voice', 'gate', 'eq', 'filter', 'rider', 'deess', 'comp', 'fet', 'multiband', 'sat', 'delay', 'half', 'warp', 'pump', 'chorus', 'phaser', 'patina', 'bloom', 'stereo', 'reverb', 'limit', 'master', 'analyzer', 'chords'];
 
 export function mockCatalog(): Catalog {
   return {

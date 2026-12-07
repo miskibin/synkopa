@@ -31,7 +31,7 @@ const DESC: Record<BuiltinKind, TranslationKey> = {
   filter: 'c.picker.desc.filter', fet: 'c.picker.desc.fet', sat: 'c.picker.desc.sat', delay: 'c.picker.desc.delay',
   half: 'c.picker.desc.half', warp: 'c.picker.desc.warp', pump: 'c.picker.desc.pump', chorus: 'c.picker.desc.chorus', phaser: 'c.picker.desc.phaser',
   stereo: 'c.picker.desc.stereo', multiband: 'c.picker.desc.multiband', patina: 'c.picker.desc.patina', bloom: 'c.picker.desc.bloom',
-  master: 'c.picker.desc.master', analyzer: 'c.picker.desc.analyzer', reverb: 'c.picker.desc.reverb', limit: 'c.picker.desc.limit',
+  master: 'c.picker.desc.master', analyzer: 'c.picker.desc.analyzer', chords: 'c.picker.desc.chords', reverb: 'c.picker.desc.reverb', limit: 'c.picker.desc.limit',
 };
 
 /** Describing words people search by, translated (the plugin names they stand in for are `FX_ALIASES`). */
@@ -40,7 +40,7 @@ const KW: Record<BuiltinKind, TranslationKey> = {
   eq: 'c.picker.kw.eq', deess: 'c.picker.kw.deess', rider: 'c.picker.kw.rider', comp: 'c.picker.kw.comp', gate: 'c.picker.kw.gate', filter: 'c.picker.kw.filter',
   fet: 'c.picker.kw.fet', sat: 'c.picker.kw.sat', delay: 'c.picker.kw.delay', half: 'c.picker.kw.half', warp: 'c.picker.kw.warp', pump: 'c.picker.kw.pump',
   chorus: 'c.picker.kw.chorus', phaser: 'c.picker.kw.phaser',
-  stereo: 'c.picker.kw.stereo', multiband: 'c.picker.kw.multiband', patina: 'c.picker.kw.patina', bloom: 'c.picker.kw.bloom', master: 'c.picker.kw.master', analyzer: 'c.picker.kw.analyzer',
+  stereo: 'c.picker.kw.stereo', multiband: 'c.picker.kw.multiband', patina: 'c.picker.kw.patina', bloom: 'c.picker.kw.bloom', master: 'c.picker.kw.master', analyzer: 'c.picker.kw.analyzer', chords: 'c.picker.kw.chords',
   reverb: 'c.picker.kw.reverb', limit: 'c.picker.kw.limit',
 };
 
@@ -53,6 +53,7 @@ const GROUPS: { label: TranslationKey; types: BuiltinKind[] }[] = [
   { label: 'c.picker.cat.vocal', types: ['tune', 'voice', 'deess', 'rider'] },
   { label: 'c.picker.cat.repair', types: ['denoise'] },
   { label: 'c.picker.cat.image', types: ['stereo', 'analyzer'] },
+  { label: 'c.picker.cat.learn', types: ['chords'] },
 ];
 
 const SOUND_LABEL: Record<Exclude<Sound, 'other'>, TranslationKey> = {

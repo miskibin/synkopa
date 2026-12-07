@@ -706,6 +706,17 @@ async fn chords_analyze(app: St<'_>, handle: AppHandle, clip_id: u64, detail: Op
     .map_err(es)?
 }
 
+/// The Chords effect's timeline, off the IPC thread (an audio source's first analysis takes a second or two).
+#[tauri::command]
+async fn chords_insert(app: St<'_>, fx_id: Option<u64>, insert_id: Option<u64>, detail: Option<String>) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        chords_actions::insert_chords(&a.engine, &json!({ "fxId": fx_id, "insertId": insert_id, "detail": detail })).map(|c| json!(c))
+    })
+    .await
+    .map_err(es)?
+}
+
 /// Cancels a structure analysis by clip id, or the model download when omitted.
 #[tauri::command]
 fn structure_cancel(clip_id: Option<u64>) {
@@ -2118,6 +2129,7 @@ pub fn run(project_arg: Option<&str>) {
             chords_model_status,
             chords_model_install,
             chords_analyze,
+            chords_insert,
             structure_model,
             structure_model_install,
             structure_cancel,

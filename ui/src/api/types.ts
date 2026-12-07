@@ -19,7 +19,7 @@ export interface Track {
 }
 
 /** `plugin`: a hosted VST3 or LV2 effect (`Fx.plugin.format`); projects from before LV2 said `vst3`, which the engine reads as `plugin`. */
-export type FxKind = 'eq' | 'comp' | 'sat' | 'delay' | 'reverb' | 'limit' | 'fet' | 'deess' | 'tune' | 'denoise' | 'voice' | 'rider' | 'half' | 'warp' | 'pump' | 'chorus' | 'phaser' | 'gate' | 'filter' | 'stereo' | 'multiband' | 'patina' | 'bloom' | 'master' | 'analyzer' | 'plugin';
+export type FxKind = 'eq' | 'comp' | 'sat' | 'delay' | 'reverb' | 'limit' | 'fet' | 'deess' | 'tune' | 'denoise' | 'voice' | 'rider' | 'half' | 'warp' | 'pump' | 'chorus' | 'phaser' | 'gate' | 'filter' | 'stereo' | 'multiband' | 'patina' | 'bloom' | 'master' | 'analyzer' | 'chords' | 'plugin';
 /** Built-in kinds the effect picker lists (the views keep a label and blurb per kind). */
 export type BuiltinKind = Exclude<FxKind, 'plugin'>;
 /** Every built-in kind, including ones the picker does not list yet ('rider': added by "Auto wokal"). */
@@ -545,6 +545,18 @@ export interface ChordLoop {
 }
 /** `chords_to_pattern`: `from..to` (project beats, default the whole clip), or `loop` = an index into `loops`. */
 export interface ChordsToPatternArgs { clipId: Id; from?: number; to?: number; loop?: number | null; detail?: ChordDetail; channel?: Id | null; structure?: boolean }
+/** One chord of a Chords effect's timeline (crates/engine/src/chord_coach.rs): `keys` = how a pianist plays it
+ *  (the root in the bass, then close voicing nearest the chord before), `from` = where it was read. */
+export interface CoachChord {
+  start: number; end: number; root: number; quality: ChordQuality; name: string; confidence: number; keys: number[];
+  from: 'notes' | 'audio';
+}
+/** `chords_insert`: the chords an insert plays. `audioRead` of `audioClips` audio clips were read; `needsModel`:
+ *  audio plays into it but the chord model is not installed. */
+export interface InsertChords {
+  insertId: Id; detail: ChordDetail; flats: boolean; chords: CoachChord[];
+  audioClips: number; audioRead: number; patternClips: number; needsModel: boolean;
+}
 /** `chords_model`: the chord recognition model (downloaded on first use). */
 export interface ChordModelStatus { id: string; name: string; bytes: number; installed: boolean; licenseNote: string; licenseUrl: string; path: string }
 export type StructureModelStatus = ChordModelStatus;

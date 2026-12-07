@@ -351,6 +351,76 @@ impl Engine {
         Ok(an)
     }
 
+    /// The Chords effect's timeline: the chords of everything insert `insert_id` plays
+    /// ([`crate::chord_coach`]). Pattern notes are read exactly; audio clips through the chord
+    /// model when it is loaded (else `needs_model`). The first call per audio source takes a
+    /// second or two (call off the UI thread); later ones are cheap.
+    pub fn insert_chords(&self, insert_id: Id, detail: crate::chords::Detail) -> Result<crate::chord_coach::InsertChords, EngineError> {
+        use crate::chord_coach as cc;
+        let p = self.project();
+        if p.insert(insert_id).is_none() {
+            return Err(EngineError::Msg("no such insert".into()));
+        }
+        let any_solo = p.tracks.iter().any(|t| t.solo);
+        let heard = crate::routing::audible(&p);
+        let mut audio: Vec<Clip> = p
+            .clips
+            .iter()
+            .filter(|c| c.kind == ClipKind::Audio && !c.muted)
+            .filter(|c| p.tracks.get(c.track as usize).is_some_and(|t| p.track_audible_with(t, any_solo)))
+            .filter(|c| cc::feeds(&p, &heard, p.clip_insert(c), insert_id))
+            .cloned()
+            .collect();
+        // the full song first, a short stem only where nothing longer plays
+        audio.sort_by(|a, b| b.len.total_cmp(&a.len));
+        let (notes, pattern_clips) = cc::sounding_notes(&p, insert_id);
+        // spelling: the project's key, else the longest clip's, else the notes'
+        let flats = match (p.key, audio.first()) {
+            (Some(k), _) => crate::chords::key_uses_flats(k % 12, crate::project_key::mode_of(p.scale).unwrap_or(false)),
+            (None, Some(c)) => self
+                .music_analysis(Some(c.id), None)
+                .ok()
+                .and_then(|m| m.key)
+                .is_some_and(|k| transposed_key_uses_flats(k.root, k.minor, clip_transpose(c))),
+            (None, None) => {
+                let mut w = [0f32; 12];
+                for n in &notes {
+                    w[(n.key % 12) as usize] += ((n.end - n.start) as f32) * n.vel;
+                }
+                crate::music::estimate_key(&w, 0.0).is_some_and(|k| crate::chords::key_uses_flats(k.root, k.minor))
+            }
+        };
+        let from_notes = cc::chords_of_notes(&notes, detail, flats, 4.0);
+        let mut covered = from_notes.clone();
+        let mut timeline: Vec<(crate::chords::ChordSegment, &'static str)> = from_notes.into_iter().map(|s| (s, "notes")).collect();
+        let model = self.chord_backend();
+        let mut audio_read = 0;
+        if let Some(model) = model {
+            for c in &audio {
+                // a clip whose audio cannot be read (missing file, not decoded yet) leaves the
+                // rest standing: `audio_read` < `audio_clips` says so
+                let Ok(frames) = self.source_chords(c.source, c.norm, c.rev) else { continue };
+                let dur = p.sources.iter().find(|s| s.id == c.source).map(|s| s.dur).unwrap_or(0.0);
+                let segs = chords_of_clip(c, p.bpm, dur, &frames, detail, flats, model.to_string()).segments;
+                let add = cc::uncovered(&covered, &segs);
+                covered.extend(add.iter().cloned());
+                timeline.extend(add.into_iter().map(|s| (s, "audio")));
+                audio_read += 1;
+            }
+        }
+        timeline.sort_by(|a, b| a.0.start.total_cmp(&b.0.start));
+        Ok(cc::InsertChords {
+            insert_id,
+            detail,
+            flats,
+            chords: cc::finish(timeline),
+            audio_clips: audio.len(),
+            audio_read,
+            pattern_clips,
+            needs_model: model.is_none() && !audio.is_empty(),
+        })
+    }
+
     fn source_music(&self, id: Id, norm: bool, rev: bool) -> Option<Arc<crate::music::SourceMusic>> {
         if let Some(m) = self.core.lock().sources.cached_music(id, norm, rev) {
             return Some(m);

@@ -400,6 +400,9 @@ pub enum FxKind {
     /// Mastering chain: tone EQ, three-band glue, width, clipper, true-peak limiter; set from a
     /// whole-song listen (`dsp::master`, `mastering`).
     Master,
+    /// Shows the chord the insert plays now and the next one, on piano and guitar; passes the
+    /// sound unchanged (`chord_coach`).
+    Chords,
     /// A hosted plugin (VST3 or LV2, see [`PluginRef::format`]). Written as `"plugin"`;
     /// projects from before LV2 support say `"vst3"`, which still loads.
     #[serde(alias = "vst3")]

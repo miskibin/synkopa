@@ -178,3 +178,35 @@ fn a_transposed_clip_reads_in_its_new_key() {
     assert_eq!(an["transpose"], 2);
     assert_eq!(&names(&an)[..4], ["D", "Bm", "G", "A"]);
 }
+
+/// The Chords effect on the master (`chords_insert`): the song's chords when the model is installed,
+/// else a reply that asks for it; requests that name no Chords effect are refused.
+#[test]
+fn chords_effect_reads_what_its_insert_plays() {
+    let d = tmp("coach");
+    let (doc, _clip) = project(&d, 0.0);
+    let fx = doc.call("add_fx", &json!({ "insertId": 0, "type": "chords" }), None).unwrap()["fxId"].as_u64().unwrap();
+    let comp = doc.call("add_fx", &json!({ "insertId": 0, "type": "comp" }), None).unwrap()["fxId"].as_u64().unwrap();
+    assert!(doc.call("chords_insert", &json!({}), None).unwrap_err().contains("fxId"));
+    assert!(doc.call("chords_insert", &json!({ "fxId": comp }), None).unwrap_err().contains("not a Chords effect"));
+    let r = doc.call("chords_insert", &json!({ "fxId": fx }), None).unwrap();
+    assert_eq!(r["audioClips"], 1);
+    if !model_installed() {
+        assert_eq!(r["needsModel"], true);
+        assert!(r["chords"].as_array().unwrap().is_empty());
+        return;
+    }
+    let got: Vec<&str> = r["chords"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(got, ["C", "Am", "F", "G", "C", "Am", "F", "G"], "{r:#}");
+    for (i, c) in r["chords"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(c["start"].as_f64().unwrap(), 4.0 + 4.0 * i as f64, "{c}");
+        assert_eq!(c["from"], "audio");
+        let keys = c["keys"].as_array().unwrap();
+        assert_eq!(keys[0].as_u64().unwrap() % 12, c["root"].as_u64().unwrap(), "root in the bass: {c}");
+    }
+    // its own Simple setting folds the chords
+    doc.call("set_param", &json!({ "fxId": fx, "param": "detail", "value": 1 }), None).unwrap();
+    assert_eq!(doc.call("chords_insert", &json!({ "fxId": fx }), None).unwrap()["detail"], "simple");
+    // an explicit detail (the automated value the window shows) wins over the saved one
+    assert_eq!(doc.call("chords_insert", &json!({ "fxId": fx, "detail": "full" }), None).unwrap()["detail"], "full");
+}

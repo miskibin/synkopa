@@ -8,7 +8,7 @@ import type { MidiMap,
   ClipSample, PreviewWave,
   AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Relinked, RelinkSearch,
   KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect,
-  AudioToMidiArgs, AudioToMidiResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress, ChordAnalysis, ChordDetail, ChordModelStatus, StructureModelStatus, StructureProgress, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult,
+  AudioToMidiArgs, AudioToMidiResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress, ChordAnalysis, ChordDetail, ChordModelStatus, InsertChords, StructureModelStatus, StructureProgress, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult,
 } from './types';
 
 /** A key pressed (`down`) or released in a focused plugin window that Synkopa answers (`KeyboardEvent.code` / `.key`). */
@@ -143,6 +143,11 @@ export interface Backend {
   /** The chords of an audio clip on the project's beats. Rejects with `ERR_NO_CHORD_MODEL` when the model is missing.
    *  The first call per source takes a second or two; later ones (other detail, moved clip, new tempo) are instant. */
   chordsAnalyze(clipId: Id, detail?: ChordDetail, structure?: boolean): Promise<ChordAnalysis>;
+  /** The Chords effect's timeline: the chords of everything its insert plays (pattern notes exactly; audio clips
+   *  through the chord model when installed, else `needsModel`). Its own Chords setting is the detail. The first
+   *  call per audio source takes a second or two. */
+  /** The chords the Chords effect `fxId`'s insert plays, at `detail` (default: the effect's own setting). */
+  chordsInsert(fxId: Id, detail?: ChordDetail): Promise<InsertChords>;
   structureModelStatus(): Promise<StructureModelStatus>;
   structureModelInstall(): Promise<StructureModelStatus>;
   structureCancel(clipId?: Id): Promise<void>;
@@ -585,6 +590,7 @@ export function tauriBackend(): Backend {
     chordsModelStatus: () => invoke('chords_model_status'),
     chordsModelInstall: () => invoke('chords_model_install'),
     chordsAnalyze: (clipId, detail, structure = false) => invoke('chords_analyze', { clipId, detail: detail ?? null, structure }),
+    chordsInsert: (fxId, detail) => invoke('chords_insert', { fxId, detail: detail ?? null }),
     structureModelStatus: () => invoke('structure_model'),
     structureModelInstall: () => invoke('structure_model_install'),
     structureCancel: clipId => invoke('structure_cancel', { clipId: clipId ?? null }),
