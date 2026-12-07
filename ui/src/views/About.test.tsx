@@ -59,14 +59,14 @@ describe('About Synkopa', () => {
   it('opens the user guide, the release of this version and the source code', async () => {
     const docs = vi.spyOn(mock, 'openDocs').mockResolvedValue();
     const notes = vi.spyOn(mock, 'openReleasePage').mockResolvedValue();
-    const source = vi.spyOn(mock, 'openSourceCode').mockResolvedValue();
+    const openWindow = vi.spyOn(window, 'open').mockReturnValue(null);
     await open();
     fireEvent.click(screen.getByRole('button', { name: t('a.mn.docs') }));
     fireEvent.click(screen.getByRole('button', { name: t('a.about.notes') }));
     fireEvent.click(screen.getByRole('button', { name: t('a.about.source') }));
     expect(docs).toHaveBeenCalledOnce();
     expect(notes).toHaveBeenCalledWith(MOCK_START);
-    expect(source).toHaveBeenCalledOnce();
+    expect(openWindow).toHaveBeenCalledExactlyOnceWith('https://github.com/miskibin/synkopa', '_blank', 'noopener');
   });
 
   it('says so when the source code page cannot be opened', async () => {

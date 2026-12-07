@@ -33,11 +33,11 @@ fn two_inserts() -> Project {
 
 const BEAT: usize = SR as usize / 2;
 
-/// An 808-style kick: a sine sweeping 90 → 48 Hz in 40 ms, decaying with a 120 ms time constant,
+/// An 808-style kick: a sine sweeping 90 ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ 48 Hz in 40 ms, decaying with a 120 ms time constant,
 /// on every beat. Frame `i` of the song.
 fn kick(i: usize) -> f32 {
     let t = (i % BEAT) as f32 / SR;
-    // phase of the exponential sweep f(t) = 48 + 42·e^(−t/0.01)
+    // phase of the exponential sweep f(t) = 48 + 42ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·e^(ÃƒÆ’Ã‚Â¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢t/0.01)
     let ph = std::f32::consts::TAU * (48.0 * t + 42.0 * 0.01 * (1.0 - (-t / 0.01).exp()));
     0.8 * ph.sin() * (-t / 0.12).exp()
 }
@@ -194,7 +194,7 @@ fn the_fix_ducks_the_808_only_while_the_kick_hits() {
     let hit = rms_db(&orig, 0.0, 0.15) - rms_db(&wet, 0.0, 0.15);
     let gap = rms_db(&orig, 0.7, 1.0) - rms_db(&wet, 0.7, 1.0);
     eprintln!(
-        "808 −{hit:.1} dB on kick hits, −{gap:.2} dB between (own-signal run −{:.1} dB)",
+        "808 ÃƒÆ’Ã‚Â¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢{hit:.1} dB on kick hits, ÃƒÆ’Ã‚Â¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢{gap:.2} dB between (own-signal run ÃƒÆ’Ã‚Â¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢{:.1} dB)",
         rms_db(&orig, 0.7, 1.0) - rms_db(&dry, 0.7, 1.0)
     );
     assert!(hit > 3.0, "the 808 makes room while the kick hits: {hit} dB");
@@ -249,7 +249,7 @@ fn the_demo_songs_808_masks_its_kick_and_the_fix_ducks_it() {
     let off = |i: usize| env.get(i).is_some_and(|&v| v < peak * 1e-4);
     let duck_hit = band(&before, &on) - band(&after, &on);
     let duck_gap = band(&before, &off) - band(&after, &off);
-    eprintln!("808 at {:.0} Hz: −{duck_hit:.1} dB on kick hits, −{duck_gap:.2} dB between them", f.freq);
+    eprintln!("808 at {:.0} Hz: ÃƒÆ’Ã‚Â¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢{duck_hit:.1} dB on kick hits, ÃƒÆ’Ã‚Â¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢{duck_gap:.2} dB between them", f.freq);
     assert!(duck_hit > 3.0, "the 808 makes room while the kick hits: {duck_hit} dB");
     assert!(duck_gap < 0.5, "and stays itself between hits: {duck_gap} dB");
 
@@ -284,7 +284,8 @@ fn band_db(x: &[f32], f0: f32, q: f32, mask: &dyn Fn(usize) -> bool) -> f32 {
             n += 1;
         }
     }
-    10.0 * ((e / n.max(1) as f64).max(1e-20)).log10() as f32
+    assert!(n > 0, "the kick envelope must select frames for this measurement");
+    10.0 * ((e / n as f64).max(1e-20)).log10() as f32
 }
 
 #[test]
@@ -336,17 +337,23 @@ fn a_live_stream_reports_what_it_played_and_stops_when_switched_off() {
     let mut rt = e.create_rt(48000.0, 512);
     let (mut l, mut r) = (vec![0f32; 512], vec![0f32; 512]);
     e.play(64.0);
-    // 28 s of audio (the 16 bars the offline test scans), paced so the housekeeping thread
-    // (60 Hz) drains the taps
+    // Give the live analyser up to 28 s of audio. Its first report for this pair
+    // exercises the whole path; further blocks only repeat the same observation.
+    let reported = || e.collisions().iter().any(|c| (c.masker, c.protect) == (b808, kick));
     for blk in 0..(28 * 48000 / 512) {
         rt.process(&mut l, &mut r, None);
         if blk % 8 == 7 {
             std::thread::sleep(std::time::Duration::from_millis(25));
+            if reported() {
+                break;
+            }
         }
     }
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let found = e.collisions();
-    assert!(found.iter().any(|c| (c.masker, c.protect) == (b808, kick)), "{found:?}");
+    // Drain the final tap batch if the last audio block supplied the evidence.
+    if !reported() {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(reported(), "expected the live 808/kick collision: {:?}", e.collisions());
     e.set_mix_assistant(false);
     assert!(e.collisions().is_empty());
     assert!(!e.mix_assistant());

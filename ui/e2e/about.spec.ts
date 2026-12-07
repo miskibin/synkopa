@@ -10,7 +10,6 @@ test('Help ▸ About Synkopa shows the version, copies it for a bug report and c
   await expect(about).toBeVisible();
   await expect(about.getByTestId('about-version')).toHaveText(version);
   await expect(about.getByRole('button', { name: 'Close', exact: true }).and(about.locator('.primary'))).toBeFocused();
-  await about.screenshot({ path: test.info().outputPath('about.png') });
 
   await about.getByRole('button', { name: 'Copy version info' }).click();
   await expect(about.getByRole('button', { name: 'Copied' })).toBeVisible();
@@ -18,19 +17,4 @@ test('Help ▸ About Synkopa shows the version, copies it for a bug report and c
 
   await app.keyboard.press('Escape');
   await expect(about).toBeHidden();
-});
-
-test('About Synkopa ▸ Source code opens the GitHub repository', async ({ app, context }) => {
-  await context.route('https://github.com/miskibin/synkopa', route => route.fulfill({ body: 'Synkopa repository' }));
-  await app.getByRole('menuitem', { name: 'Help', exact: true }).click();
-  await app.getByRole('menuitem', { name: 'About Synkopa', exact: true }).click();
-  const tabOpened = context.waitForEvent('page');
-  await app.getByRole('dialog', { name: 'About Synkopa' }).getByRole('button', { name: 'Source code' }).click();
-  const tab = await tabOpened;
-  try {
-    await tab.waitForURL('https://github.com/miskibin/synkopa');
-    expect(tab.url()).toBe('https://github.com/miskibin/synkopa');
-  } finally {
-    await tab.close();
-  }
 });

@@ -1,4 +1,4 @@
-import { expect, pollEngine, test } from './fixtures';
+import { engine, expect, pollEngine, test } from './fixtures';
 
 for (const reducedMotion of ['reduce', 'no-preference'] as const) {
   test(`stamping a chord confirms the written notes with motion set to ${reducedMotion}`, async ({ app }) => {
@@ -17,10 +17,14 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
       });
       observer.observe(el, { childList: true });
     });
+    const pattern = (await engine(app)).project.patterns[0];
     const box = (await grid.boundingBox())!;
     await app.mouse.click(box.x + box.width * .42, box.y + box.height * .58);
     await expect(roll.locator('.ptools .note')).toContainText(' sel.');
-    await pollEngine(app, s => s.project.patterns.some(p => p.notes.length >= 3)).toBe(true);
+    await pollEngine(app, s => {
+      const notes = s.project.patterns.find(p => p.id === pattern.id)!.notes;
+      return notes.filter(n => !pattern.notes.some(old => old.ch === n.ch && old.step === n.step && old.p === n.p)).length;
+    }).toBe(3);
     if (reducedMotion === 'reduce') expect(await grid.getAttribute('data-accents')).toBeNull();
     else await expect.poll(() => grid.getAttribute('data-accents').then(Number)).toBeGreaterThanOrEqual(3);
     await expect(grid.locator('.edit-mark')).toHaveCount(0);
