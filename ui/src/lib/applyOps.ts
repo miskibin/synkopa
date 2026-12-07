@@ -8,7 +8,7 @@ import { applyCompOp } from './comp';
 import { forgetInsert, keyError, routingError } from './routing';
 import { applyNotebookOp } from './notebook';
 import { putMarker, removeMarker } from './markers';
-import { applyPatternOp, barOf, checkChannelLoops, fitLenIn as fitPatternLenIn, followPatternLength, PatternOpError } from './pattern';
+import { applyPatternOp, barOf, checkChannelLoops, fitAutoLoops, fitLenIn as fitPatternLenIn, followPatternLength, PatternOpError } from './pattern';
 import { applyTransform } from './transforms';
 import { applyTuneEdit } from './pitch';
 
@@ -315,7 +315,8 @@ export function applyOp(p: Project, op: Op): void {
       if (notes.some(n => !known.has(n.ch))) throw new OpError(`pattern ${op.pattern}: a note refers to a missing channel`);
       const oldLen = pt.len;
       pt.notes = notes;
-      fitPatternLenIn(pt, barOf(pt));
+      // the engine's fit_len: the length, then the automatic channel loops
+      fitAutoLoops(fitPatternLenIn(pt, barOf(pt)));
       // a longer pattern (or rewritten channels) re-validates the loops' bounds, like the engine
       checkChannelLoops(p, pt, true);
       // a generator can push notes past the pattern's end: whole-pass clips follow, like putPattern

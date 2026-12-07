@@ -398,7 +398,7 @@ impl Engine {
             || c.project.clips.iter().find(|x| x.id == input.clip.id) != Some(&input.clip)
             || !Content::of(&c, &input.clip).same(&input.content)
         {
-            return Err(err("The clip changed since the variation was made. Generate again."));
+            return Err(err(crate::errors::VARY_CLIP_CHANGED));
         }
         let name = format!("{} variation", input.name);
         let path = fresh_path(&audio_dir(&c), &sanitize(&name));

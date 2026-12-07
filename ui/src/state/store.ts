@@ -18,7 +18,7 @@ import { batch, createSignal, createStore } from '../lib/reactive';
 import { audibleInserts, forgetInsert } from '../lib/routing';
 import { applyNotebookOp } from '../lib/notebook';
 import { putMarker, removeMarker } from '../lib/markers';
-import { applyPatternOp, barOf, fitLenIn as fitPatternLenIn, followChanges, followPatternLength, type FollowReport } from '../lib/pattern';
+import { applyPatternOp, barOf, fitAutoLoops, fitLenIn as fitPatternLenIn, followChanges, followPatternLength, type FollowReport } from '../lib/pattern';
 import { applyTuneEdit } from '../lib/pitch';
 import { applyTransform } from '../lib/transforms';
 import { dropSourcePeaks } from './peaks';
@@ -545,7 +545,7 @@ function applyInPlace(p: Project, op: Op, raw: Project = p) {
       try { applyTransform(notes, op.verb, op.seed ?? 0, op.select ?? null, roots, p.key ?? null, p.scale ?? 1, Math.max(spb, Math.round(pt.len * 4)), spb); } catch { return; }
       pt.notes = notes;
       const oldLen = pt.len;
-      fitPatternLenIn(pt, barOf(pt));
+      fitAutoLoops(fitPatternLenIn(pt, barOf(pt)));
       // a generator can push notes past the pattern's end: whole-pass clips follow, like putPattern
       if (Math.abs(oldLen - pt.len) > 1e-9) followPatternLength(p, op.pattern, oldLen, pt.len);
       return;

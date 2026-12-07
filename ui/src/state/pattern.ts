@@ -15,7 +15,7 @@ import { keysInstrument } from '../lib/keysCatalog';
 import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, tuneActive, VOL_UNITY, type Channel, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo, type Project, type LoopMode } from '../api/types';
 import { baseName, clamp, mod } from '../lib/format';
 import { barBeatsAt, compiledSig } from '../lib/signatures';
-import { barOf, barsText, burnChannelLoop, cloneNotes, laneFieldsOf, loops16Of, loopStepsOf, notesText, setChannelLoop, setLaneRate, setLoopMode, stepsOf } from '../lib/pattern';
+import { barOf, barsText, burnChannelLoop, loopModeOf, cloneNotes, laneFieldsOf, loops16Of, loopStepsOf, notesText, setChannelLoop, setLaneRate, setLoopMode, stepsOf } from '../lib/pattern';
 import { exclusiveSoloOps, toggleLight } from '../lib/audibility';
 import { fitOnScreen, rackFitWidth } from '../lib/rack';
 import { dockKeyAction } from '../lib/layout';
@@ -447,7 +447,9 @@ export function removeBar(pt = curPat()) {
   const bar = patBar(pt);
   if (pt.len <= bar) return;
   const newSteps = Math.round((pt.len - bar) * 4);
-  const sticking = Object.entries(loops16Of(rawOf(pt))).find(([, l]) => l > newSteps + 1e-4);
+  // an automatic loop (the rack's Loop button) refits to the shorter pattern by itself
+  const raw = rawOf(pt);
+  const sticking = Object.entries(loops16Of(raw)).find(([ch, l]) => l > newSteps + 1e-4 && !loopModeOf(raw, Number(ch)));
   if (sticking) {
     say(t('b.rk.loopBarTip', { n: loopStepsOf(pt, Number(sticking[0])) }));
     return;

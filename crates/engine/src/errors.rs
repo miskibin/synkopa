@@ -21,6 +21,9 @@ pub const ERR_NO_STRUCTURE_MODEL: &str = "STRUCTURE_MODEL_MISSING:";
 /// Chord detection needs the ChordMini model, which is not installed (`app/src/chords_actions.rs`):
 /// the tempo and key dialog offers the download on it.
 pub const ERR_NO_CHORD_MODEL: &str = "CHORD_MODEL_MISSING:";
+/// Replace with an AI variation refused because the clip changed since it was rendered: the only
+/// failure that drops the rendered takes (a full disk or a busy edit keeps them for another try).
+pub const VARY_CLIP_CHANGED: &str = "The clip changed since the variation was made. Generate again.";
 /// A long render the caller aborted (`EngineError::Cancelled` renders as exactly this string;
 /// `export_in_place`, and the commands that map it to a `{cancelled: true}` reply).
 pub const ERR_CANCELLED: &str = "cancelled";

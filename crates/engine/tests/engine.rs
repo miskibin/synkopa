@@ -1223,3 +1223,23 @@ fn an_undo_on_an_empty_stack_clears_a_live_gesture_and_changes_nothing() {
     assert!(!e.redo(), "nothing to redo either");
     assert_eq!(e.state().revision, rev, "an empty-stack redo changes nothing the same way");
 }
+
+#[test]
+fn a_file_with_a_removed_channels_loop_still_opens() {
+    // 0.9.48 and older kept a removed sampler channel's loop in its patterns
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/demo_v1.wave");
+    let mut doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&src).unwrap()).unwrap();
+    let pj = if doc.get("project").is_some() { doc.get_mut("project").unwrap() } else { &mut doc };
+    let pattern = &mut pj["patterns"][0];
+    pattern["channelLoops"] = serde_json::json!({ "987654": 4 });
+    pattern["channelRates"] = serde_json::json!({ "987654": 3 });
+    pattern["channelLoopModes"] = serde_json::json!({ "987654": "bar" });
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("stale_loop.wave");
+    std::fs::write(&path, serde_json::to_string(&doc).unwrap()).unwrap();
+    let e = Engine::new(Project::sketch(), Arc::new(NoPlugins));
+    e.open(&path).unwrap();
+    let p = e.project();
+    assert!(p.patterns[0].channel_loops.is_empty() && p.patterns[0].channel_rates.is_empty());
+    assert!(p.patterns[0].channel_loop_modes.is_empty());
+}

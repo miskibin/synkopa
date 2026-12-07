@@ -31,6 +31,9 @@ pub struct AuditionRequest {
     generation: u64,
     revision: u64,
     token: Option<u64>,
+    /// Set by Stop and by a newer audition, so a stale render stops between blocks instead of
+    /// running to its end while the next request waits for the cache.
+    cancel: Arc<AtomicBool>,
 }
 
 impl AuditionRequest {
@@ -125,7 +128,9 @@ impl Engine {
         }
         c.preview_generation += 1;
         c.pending_chord_token = token;
-        Ok(AuditionRequest { generation: c.preview_generation, revision: c.revision, token })
+        let cancel = Arc::new(AtomicBool::new(false));
+        std::mem::replace(&mut *self.audition_cancel.lock(), cancel.clone()).store(true, std::sync::atomic::Ordering::Relaxed);
+        Ok(AuditionRequest { generation: c.preview_generation, revision: c.revision, token, cancel })
     }
 
     pub fn stop_chord_audition(&self, token: u64) {
@@ -140,6 +145,7 @@ impl Engine {
         if c.pending_chord_token == Some(token) {
             c.preview_generation += 1;
             c.pending_chord_token = None;
+            self.audition_cancel.lock().store(true, std::sync::atomic::Ordering::Relaxed);
         }
         if c.chord_preview_token == Some(token) {
             c.chord_preview_token = None;
@@ -350,7 +356,7 @@ impl Engine {
                 span.to,
                 RenderTail::Seconds(0.0),
                 RATE,
-                &AtomicBool::new(false),
+                &request.cancel,
                 &mut |_| {},
                 None,
                 true,

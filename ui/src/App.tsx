@@ -140,7 +140,8 @@ function onKey(e: KeyboardEvent) {
     return setU('midiMaps', !U.midiMaps);
   }
   const k = e.key.toLowerCase(), m = e.ctrlKey || e.metaKey;
-  if (m && !e.shiftKey && !e.altKey && k === 'f') {
+  // Ctrl+F from a text field (the Notebook, a rename) stays there; the Library's own search may re-focus
+  if (m && !e.shiftKey && !e.altKey && k === 'f' && !(typingIn(e.target as HTMLElement) && !(e.target as HTMLElement).closest?.('.browser'))) {
     e.preventDefault();
     if (e.repeat) return;
     closeMenu();

@@ -402,13 +402,16 @@ fn vote(grid: &[Bar], p: usize, stretches: &[(usize, usize, usize, usize)]) -> O
     let mut support = Vec::with_capacity(p);
     let (mut agree, mut heard) = (0usize, 0usize);
     for o in 0..p {
-        let at: Vec<&Bar> = stretches
+        let all: Vec<&Bar> = stretches
             .iter()
             .flat_map(|&(f, t, ph, rot)| (f..t).filter(move |b| (b + 2 * p - ph % p - rot) % p == o))
             .map(|b| &grid[b])
             .collect();
+        // a bar read on a missed or extra downbeat has another length: it sits out the vote
+        // instead of sinking the loop, unless most of the bars at this place are like it
         let count = grid[phase + o].cells.len();
-        if at.iter().any(|b| b.cells.len() != count) {
+        let at: Vec<&Bar> = all.iter().copied().filter(|b| b.cells.len() == count).collect();
+        if 2 * at.len() <= all.len() {
             return None;
         }
         let mut row = Vec::with_capacity(count);

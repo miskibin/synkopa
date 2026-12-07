@@ -1,6 +1,7 @@
 import { createMemo, For, Show, untrack } from 'solid-js';
 import { Portal, type JSX } from '@solidjs/web';
 import { be } from '../api/backend';
+import { VARY_CLIP_CHANGED } from '../api/errors';
 import type { Clip } from '../api/types';
 import { t } from '../lib/i18n';
 import { createSignal, onCleanup, onMount, watch } from '../lib/reactive';
@@ -297,8 +298,9 @@ function GenerateWindow() {
       close();
     } catch (e) {
       fail(e);
-      // the engine dropped its takes (the clip changed): the list goes too
-      setOriginal(null); setVarTakes([]); setVarSel(null);
+      // the engine dropped its takes only when the clip changed: the list goes too. Other
+      // failures (a full disk, an edit in progress) keep the takes to try again
+      if (String(e instanceof Error ? e.message : e).includes(VARY_CLIP_CHANGED)) { setOriginal(null); setVarTakes([]); setVarSel(null); }
     } finally { setSwitching(false); }
   };
 

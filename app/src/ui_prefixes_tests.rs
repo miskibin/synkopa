@@ -9,7 +9,7 @@
 
 use serde_json::json;
 use wave_engine::errors::{
-    ERR_EXISTS, ERR_INVALID_TARGET, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_NO_STRUCTURE_MODEL, ERR_REVISION_CONFLICT,
+    ERR_EXISTS, ERR_INVALID_TARGET, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_NO_STRUCTURE_MODEL, ERR_REVISION_CONFLICT, VARY_CLIP_CHANGED,
 };
 
 #[test]
@@ -23,6 +23,7 @@ fn the_ui_error_prefix_fixture_matches() {
         "noEditor": ERR_NO_EDITOR,
         "noStemModel": ERR_NO_STEM_MODEL,
         "noStructureModel": ERR_NO_STRUCTURE_MODEL,
+        "varyClipChanged": VARY_CLIP_CHANGED,
     });
     let text = serde_json::to_string_pretty(&fixture).unwrap() + "\n";
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/src/api/__fixtures__/error-prefixes.json");

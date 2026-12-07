@@ -19,7 +19,7 @@ import { FACTORY_FILES, FACTORY_KIT, FACTORY_LISTED_FILES, factoryFile, LIB_SCHE
 
 /** Reverb mix (%) the engine computes for the research plate at a -18 dB send (autovocal::reverb_mix_for_send). */
 const MOCK_REVERB_MIX = 37.2;
-import { ERR_EXISTS, ERR_INVALID_TARGET, ERR_NO_CHORD_MODEL, ERR_NO_STRUCTURE_MODEL, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_REVISION_CONFLICT } from './errors';
+import { ERR_EXISTS, ERR_INVALID_TARGET, ERR_NO_CHORD_MODEL, ERR_NO_STRUCTURE_MODEL, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_REVISION_CONFLICT, VARY_CLIP_CHANGED } from './errors';
 import { chordName, chordsIn, keyUsesFlats, simpleQuality, voiceChord } from '../lib/chords';
 import { findChordLoops, fitBars, nameChordLoops } from '../lib/chordLoops';
 import { projectEq } from '../lib/projectEq';
@@ -1296,7 +1296,7 @@ export class MockBackend implements Backend {
   private chordModel = false;
   private structureModel = false;
   private structureInstallJob: AbortController | undefined;
-  private structureAnalysisJob: { clipId: Id; controller: AbortController } | undefined;
+  private structureAnalysisJob: { clipId: Id; controller: AbortController; done: Promise<unknown> } | undefined;
 
   async structureCancel(clipId?: Id): Promise<void> {
     if (clipId === undefined) this.structureInstallJob?.abort();
@@ -1355,15 +1355,21 @@ export class MockBackend implements Backend {
    *  like the engine: on the project's beats, transposed by the clip's pitch, spelled for its key, folded at "simple". */
   async chordsAnalyze(clipId: Id, detail: ChordDetail = 'full', structure = false): Promise<ChordAnalysis> {
     if (!structure) return this.analyzeChords(clipId, detail);
+    // like the engine: a cancelled job (the dialog was closed) is waited for, not reported as busy
+    while (this.structureAnalysisJob?.controller.signal.aborted) await this.structureAnalysisJob.done.catch(() => {});
     if (this.structureAnalysisJob) throw new Error('a song structure operation is already in progress');
     const controller = new AbortController();
-    this.structureAnalysisJob = { clipId, controller };
-    try {
+    const run = (async () => {
       this.emit('structure-progress', { clipId, stage: 'chords', frac: 0 });
       if (!this.structureModel) throw new Error(ERR_NO_STRUCTURE_MODEL + ' song section detection needs the all-in-one model');
       return await this.analyzeChords(clipId, detail, controller.signal);
+    })();
+    const job = { clipId, controller, done: run };
+    this.structureAnalysisJob = job;
+    try {
+      return await run;
     } finally {
-      this.structureAnalysisJob = undefined;
+      if (this.structureAnalysisJob === job) this.structureAnalysisJob = undefined;
     }
   }
 
@@ -1507,9 +1513,11 @@ export class MockBackend implements Backend {
       const l = an.loops[a.loop];
       if (!l) throw new Error(`the clip has ${an.loops.length} chord loops, there is no loop ${a.loop}`);
       segs = l.chords.map(s => ({ ...s, start: s.start + l.start, end: s.end + l.start }));
-      start = l.start; end = l.start + l.len;
+      // a loop read on detected downbeats is a hair off the grid: snap to a sixteenth, like the engine
+      const len = Math.max(0.25, Math.round(l.len * 4) / 4);
+      start = l.start; end = l.start + len;
       const spanEnd = l.spans.find(s => s[0] <= l.start + 1e-6 && l.start < s[1])?.[1] ?? l.start + l.len;
-      clipLen = Math.max(1, Math.floor((spanEnd - l.start) / l.len + 1e-6)) * l.len;
+      clipLen = Math.max(1, Math.floor((spanEnd - l.start) / l.len + 1e-6)) * len;
     } else {
       const from = Math.min(Math.max(a.from ?? an.start, an.start), an.end), to = Math.min(Math.max(a.to ?? an.end, from), an.end);
       segs = chordsIn(an.segments, from, to);
@@ -1743,7 +1751,7 @@ export class MockBackend implements Backend {
     if (c.kind === 'pat') {
       const pat = this.p.patterns.find(x => x.id === c.ref);
       const own = c.insert ?? this.p.tracks[c.track]?.insert ?? 0;
-      const dests = [...new Set((this.p.channels ?? []).filter(ch => pat?.notes.some(n => n.ch === ch.id)).map(ch => ch.insert ?? own))];
+      const dests = [...new Set((this.p.channels ?? []).filter(ch => pat?.notes.some(n => n.ch === ch.id)).map(ch => (ch.insert != null && this.p.inserts.some(m => m.id === ch.insert) ? ch.insert : own)))]; // a deleted insert falls back, like clip_sources
       insert = dests.length > 1 ? 0 : dests[0] !== undefined && dests[0] !== own ? dests[0] : c.insert;
     }
     const busy = { stop: false };
@@ -1775,9 +1783,10 @@ export class MockBackend implements Backend {
     const v = this.varyCurrent(id);
     if (index === 0) throw new Error('Choose a variation.');
     if (index > v.takes) throw new Error('Unknown take');
-    this.vary = null;
     const cur = this.p.clips.find(x => x.id === v.clip.id);
-    if (this.replacedAt !== v.epoch || !cur || JSON.stringify(cur) !== JSON.stringify(v.clip) || this.varyContent(cur) !== v.content) throw new Error('The clip changed since the variation was made. Generate again.');
+    // like the engine: takes of a changed clip are dropped; any other failure keeps them
+    this.vary = null;
+    if (this.replacedAt !== v.epoch || !cur || JSON.stringify(cur) !== JSON.stringify(v.clip) || this.varyContent(cur) !== v.content) throw new Error(VARY_CLIP_CHANGED);
     const prev = structuredClone(this.p), c = v.clip, { from, to } = v;
     const baseName = (c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref)?.name : c.kind === 'comp' ? this.p.comps?.find(x => x.id === c.ref)?.name : this.srcMeta.get(c.ref)?.name) ?? 'Render';
     const color = (c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref)?.color : this.srcMeta.get(c.ref)?.color) ?? '#47b8a8';

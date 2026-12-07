@@ -251,6 +251,16 @@ describe('mock engine ops (mirror of ops.rs)', () => {
     expect(() => applyAll(bad, [{ op: 'transformNotes', pattern: 5, verb: { kind: 'humanize', timing: 0, velocity: 0 } }])).toThrow(/0\.\.127/);
   });
 
+  it('transformNotes refits automatic channel loops, like the engine’s fit_len', () => {
+    let p = base();
+    p = applyAll(p, [{ op: 'putPattern', pattern: { id: 5, name: 'x', color: '#fff', len: 8, minLen: 8, notes: [{ ch: K, step: 0, len: 1 }], channelLoopModes: { [K]: 'bar' } } }]);
+    expect(p.patterns[0].channelLoops).toEqual({ [K]: 16 });
+    // a generator writes into bar 2: the Bar loop grows to take it in, or those notes never play
+    p = applyAll(p, [{ op: 'transformNotes', pattern: 5, verb: { kind: 'euclidFill', ch: K, k: 8, n: 32 } }]);
+    expect(p.patterns[0].notes.some(n => n.ch === K && n.step >= 16)).toBe(true);
+    expect(p.patterns[0].channelLoops).toEqual({ [K]: 32 });
+  });
+
   it('putPattern fits on the pattern’s own bar, like the engine: a 7/8 pattern is 3.5 beats', () => {
     let p = base();
     p = applyAll(p, [{ op: 'putPattern', pattern: { id: 5, name: 'x', color: '#fff', len: 3.5, minLen: 3.5, bar: 3.5, notes: [{ ch: K, step: 0, len: 1 }] } }]);

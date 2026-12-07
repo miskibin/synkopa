@@ -328,3 +328,15 @@ fn a_turned_loop_counts_the_repetitions_that_fit() {
     assert_eq!(loops[0].start, 4.0);
     assert_eq!(loops[0].repeats, 1);
 }
+
+#[test]
+fn a_missed_downbeat_does_not_wipe_out_the_loop() {
+    let prog: Vec<_> = (0..32).map(|i| [AM, F, C, G][i % 4]).collect();
+    // the section model misses the downbeat of bar 14: bar 13 reads 8 beats long
+    let mut lines = bars(32);
+    lines[13].1 = 8.0;
+    lines.remove(14);
+    let loops = find_loops(&song(&prog), &lines, 0, false, false, None);
+    assert!(!loops.is_empty(), "the loop survives one bad bar");
+    assert_eq!(names(&loops[0]), ["Am", "F", "C", "G"]);
+}
