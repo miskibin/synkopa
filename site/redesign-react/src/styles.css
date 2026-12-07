@@ -466,13 +466,24 @@ html[data-header=hidden] .chapter .scrolly { --pin-top: var(--wf-h); }
   .stage .legend button { padding: 4px; }
   .stage .legend-num { width: 28px; height: 28px; }
   .caption { min-height: 4.4em; font-size: 14px; }
+  .stage .legend-controls { grid-row: auto; grid-column: 1 / -1; }
   .caption strong { display: block; margin: 0; color: var(--ink); font-weight: 650; }
   .stage .shot { width: min(100%, calc((100cqh - 150px) * var(--ar))); }
 }
 @media (max-width: 640px) {
   .stage .shot { width: calc(100% + 2 * var(--gutter)); margin-inline: calc(-1 * var(--gutter)); border-radius: 0; }
 }
-/* In the AI groups the tool descriptions stay beside a pinned screenshot. */
-@media (min-width: 1081px) {
-  .ai-group.wide-demo .ai-group-body > .tools { position: sticky; top: calc(var(--header-h, 64px) + 32px); }
-}
+/* AI groups with a walkthrough: the tools in a row on top, the pinned screenshot full width under them. */
+.ai-group.wide-demo:has(.scrolly) .ai-group-body { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.ai-group.wide-demo:has(.scrolly) .tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); column-gap: 48px; align-items: start; }
+.ai-group.wide-demo:has(.scrolly) .tools > .guide { grid-column: 1 / -1; justify-self: start; margin-top: 4px; }
+.ai-group.wide-demo:has(.scrolly) .demo-pair { gap: 0; }
+
+/* The description of the highlighted region, on the screenshot next to it. */
+.callout { position: absolute; z-index: 4; width: 340px; padding: 14px 16px 15px; border-radius: 10px; background: rgb(250 249 246 / .97); color: #4b4d55; font: 400 14.5px/1.5 var(--sans); white-space: normal; box-shadow: 0 0 0 1px rgb(0 0 0 / .08), 0 18px 40px -12px rgb(0 0 0 / .55); pointer-events: none; animation: callout-in .35s var(--ease) both; }
+.callout strong { display: flex; align-items: center; gap: 9px; margin-bottom: 4px; color: #16171b; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
+.callout strong span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--brand); color: var(--on-brand); font: 700 11.5px/1 var(--mono); }
+@keyframes callout-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+/* With the card on the image, the line under the tabs would repeat it. */
+@container (min-width: 701px) { .stage .caption { display: none; } }
+@container (max-width: 700px) { .callout { display: none; } }

@@ -73,6 +73,15 @@ const pinAt = s => ({
   top: (s.pin?.[1] ?? (s.h < 9 ? (s.y + s.h > 88 ? s.y - 6 : s.y + s.h + 1.2) : s.y + 2.5)) + "%",
 })
 
+// The description card sits next to the highlighted region: under it when there is
+// room, above it otherwise, and inside its top corner when the region fills the shot.
+const calloutAt = s => {
+  const left = `clamp(12px, ${s.x}%, calc(100% - 352px))`
+  if (s.y + s.h <= 68) return {left, top: `calc(${s.y + s.h}% + 12px)`}
+  if (s.y >= 32) return {left, bottom: `calc(${100 - s.y}% + 12px)`}
+  return {left: `clamp(12px, calc(${s.x}% + 24px), calc(100% - 352px))`, top: `calc(${s.y}% + 48px)`}
+}
+
 /**
  * A real screenshot explained in place. Every `spot` is a region in percent of the
  * image (x, y, w, h) with a short title and one sentence.
@@ -113,6 +122,11 @@ export function Annotated({src, gif, alt, spots, variant = 'tour', priority = fa
         {!moving && (
           <>
             <div className={'spotlight' + (spot && view.once ? ' on' : '')} style={spot ? box(spot) : undefined} aria-hidden="true" />
+            {tour && spot && view.once && (
+              <div key={active} className="callout" style={calloutAt(spot)} aria-hidden="true">
+                <strong><span>{active + 1}</span>{spot.title}</strong>{spot.text}
+              </div>
+            )}
             {spots.map((s, i) => (
               <button key={s.title} type="button" className={(tour ? 'pin' : 'tag') + (i === active ? ' active' : '')}
                 style={{...pinAt(s), '--i': i}} aria-pressed={i === active}
