@@ -146,6 +146,7 @@ pub fn audio_to_midi(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<V
                     fine: 0.0,
                     slide: false,
                     muted: false,
+                    lyric: None,
                 })
                 .collect()
         },

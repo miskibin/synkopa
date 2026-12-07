@@ -509,6 +509,7 @@ pub fn arpeggiate(notes: &mut Vec<Note>, roots: &[(Id, u8)], mode: &str, rate: f
                 fine: from[j].fine,
                 slide: false,
                 muted: false,
+                lyric: None,
             });
             i += 1;
             t = start + i as f32 * rate;
@@ -576,6 +577,7 @@ pub fn euclidean_fill(notes: &mut Vec<Note>, ch: Id, k: u32, n: u32, rotate: i32
                 trig: Some(true),
                 slide: false,
                 muted: false,
+                lyric: None,
             });
             hits += 1;
         }
@@ -665,6 +667,7 @@ pub fn melody(notes: &mut Vec<Note>, ch: Id, key_scale: (u8, u32), bars: u32, sp
                 fine: 0.0,
                 slide: false,
                 muted: false,
+                lyric: None,
             });
         }
     }
@@ -889,6 +892,7 @@ pub fn progression(notes: &mut Vec<Note>, ch: Id, key: u8, scale_id: u32, degree
                 fine: 0.0,
                 slide: false,
                 muted: false,
+                lyric: None,
             });
         }
     }
@@ -965,6 +969,7 @@ pub fn chord(notes: &mut Vec<Note>, all: &[Note], key_scale: Option<(u8, u32)>, 
                     fine: 0.0,
                     slide: false,
                     muted: false,
+                    lyric: None,
                 });
             }
         }
@@ -980,7 +985,7 @@ mod tests {
     use super::*;
 
     fn note(ch: Id, step: f32, v: f32) -> Note {
-        Note { ch, step, len: 1.0, p: Some(60), v, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false }
+        Note { ch, step, len: 1.0, p: Some(60), v, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false, lyric: None }
     }
 
     #[test]
@@ -1041,6 +1046,7 @@ mod tests {
             fine: 0.0,
             slide: false,
             muted: false,
+            lyric: None,
         }];
         quantize(a, 1.0, 1.0, Some((0, 1)), &[(1, 60)]);
         assert_eq!(a[0].p, Some(60));
@@ -1056,6 +1062,7 @@ mod tests {
             fine: 0.0,
             slide: false,
             muted: false,
+            lyric: None,
         }];
         quantize(b, 1.0, 1.0, Some((0, 1)), &[(1, 60)]);
         assert_eq!(b[0].p, Some(62));
@@ -1072,6 +1079,7 @@ mod tests {
             fine: 0.0,
             slide: false,
             muted: false,
+            lyric: None,
         }];
         quantize(c, 1.0, 1.0, Some((0, 1)), &[(1, 60)]);
         assert_eq!(c[0].p, Some(65));
@@ -1085,7 +1093,19 @@ mod tests {
         assert_eq!(h[0].v, 0.02);
         let s = &mut [
             note(1, 4.0, 0.02),
-            Note { ch: 1, step: 4.0, len: 1.0, p: Some(64), v: 0.02, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
+            Note {
+                ch: 1,
+                step: 4.0,
+                len: 1.0,
+                p: Some(64),
+                v: 0.02,
+                trig: Some(false),
+                pan: 0.0,
+                fine: 0.0,
+                slide: false,
+                muted: false,
+                lyric: None,
+            },
         ];
         strum(s, 0.25, 0.0, false);
         assert!(s.iter().all(|n| n.v == 0.02));
@@ -1109,6 +1129,7 @@ mod tests {
             fine: 0.0,
             slide: false,
             muted: false,
+            lyric: None,
         }];
         quantize(a, 1.0, 1.0, Some((1, 3)), &[]);
         assert_eq!(a[0].p, Some(125));
@@ -1124,6 +1145,7 @@ mod tests {
             fine: 0.0,
             slide: false,
             muted: false,
+            lyric: None,
         }];
         quantize(b, 1.0, 1.0, Some((11, 3)), &[]);
         assert_eq!(b[0].p, Some(1));
@@ -1170,8 +1192,32 @@ mod tests {
     fn strum_spreads_a_chord_by_pitch() {
         let notes = &mut [
             note(1, 4.0, 0.8),
-            Note { ch: 1, step: 4.0, len: 1.0, p: Some(64), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
-            Note { ch: 1, step: 4.0, len: 1.0, p: Some(57), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
+            Note {
+                ch: 1,
+                step: 4.0,
+                len: 1.0,
+                p: Some(64),
+                v: 0.8,
+                trig: Some(false),
+                pan: 0.0,
+                fine: 0.0,
+                slide: false,
+                muted: false,
+                lyric: None,
+            },
+            Note {
+                ch: 1,
+                step: 4.0,
+                len: 1.0,
+                p: Some(57),
+                v: 0.8,
+                trig: Some(false),
+                pan: 0.0,
+                fine: 0.0,
+                slide: false,
+                muted: false,
+                lyric: None,
+            },
         ];
         strum(notes, 0.25, 0.05, false);
         // array positions stay, offsets follow pitch rank: lowest starts first
@@ -1248,8 +1294,32 @@ mod tests {
     fn strum_groups_nonadjacent_same_step_notes() {
         let notes = &mut [
             note(1, 4.0, 0.8),
-            Note { ch: 1, step: 8.0, len: 1.0, p: Some(64), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
-            Note { ch: 1, step: 4.0, len: 1.0, p: Some(57), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
+            Note {
+                ch: 1,
+                step: 8.0,
+                len: 1.0,
+                p: Some(64),
+                v: 0.8,
+                trig: Some(false),
+                pan: 0.0,
+                fine: 0.0,
+                slide: false,
+                muted: false,
+                lyric: None,
+            },
+            Note {
+                ch: 1,
+                step: 4.0,
+                len: 1.0,
+                p: Some(57),
+                v: 0.8,
+                trig: Some(false),
+                pan: 0.0,
+                fine: 0.0,
+                slide: false,
+                muted: false,
+                lyric: None,
+            },
         ];
         strum(notes, 0.25, 0.0, false);
         // the two step-4 notes form one chord (lowest first) even though they are
@@ -1344,6 +1414,7 @@ mod tests {
             fine: 0.0,
             slide: false,
             muted: false,
+            lyric: None,
         }];
         chord(notes, &notes.clone(), Some(a_minor()), "diatonic", &[(1, 60)]);
         let ps: Vec<u8> = notes.iter().map(|n| n.p.unwrap()).collect();
@@ -1360,6 +1431,7 @@ mod tests {
             fine: 0.0,
             slide: false,
             muted: false,
+            lyric: None,
         }];
         chord(notes, &notes.clone(), Some(a_minor()), "diatonic", &[(1, 60)]);
         assert_eq!(notes.len(), 1);
@@ -1379,6 +1451,7 @@ mod tests {
             fine: 0.0,
             slide: false,
             muted: false,
+            lyric: None,
         }];
         chord(notes, &notes.clone(), Some(a_minor()), "min7", &[(1, 60)]);
         let ps: Vec<u8> = notes.iter().map(|n| n.p.unwrap()).collect();
@@ -1390,8 +1463,32 @@ mod tests {
         // E3 (ch 1) and B3 (ch 2) share step 0; groups are (channel, step), so both are
         // roots — but E's chord must not double the B that is already sounding
         let notes = &mut vec![
-            Note { ch: 1, step: 0.0, len: 2.0, p: Some(52), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
-            Note { ch: 2, step: 0.0, len: 2.0, p: Some(59), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
+            Note {
+                ch: 1,
+                step: 0.0,
+                len: 2.0,
+                p: Some(52),
+                v: 0.8,
+                trig: Some(false),
+                pan: 0.0,
+                fine: 0.0,
+                slide: false,
+                muted: false,
+                lyric: None,
+            },
+            Note {
+                ch: 2,
+                step: 0.0,
+                len: 2.0,
+                p: Some(59),
+                v: 0.8,
+                trig: Some(false),
+                pan: 0.0,
+                fine: 0.0,
+                slide: false,
+                muted: false,
+                lyric: None,
+            },
         ];
         chord(notes, &notes.clone(), Some(a_minor()), "diatonic", &[(1, 60), (2, 60)]);
         // E gains G (B exists → skipped); B (degree ii°) gains D and F
@@ -1404,9 +1501,45 @@ mod tests {
     #[test]
     fn chord_ignores_steps_that_already_hold_a_chord() {
         let notes = &mut vec![
-            Note { ch: 1, step: 0.0, len: 1.0, p: Some(52), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
-            Note { ch: 1, step: 0.0, len: 1.0, p: Some(55), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
-            Note { ch: 1, step: 4.0, len: 1.0, p: Some(57), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
+            Note {
+                ch: 1,
+                step: 0.0,
+                len: 1.0,
+                p: Some(52),
+                v: 0.8,
+                trig: Some(false),
+                pan: 0.0,
+                fine: 0.0,
+                slide: false,
+                muted: false,
+                lyric: None,
+            },
+            Note {
+                ch: 1,
+                step: 0.0,
+                len: 1.0,
+                p: Some(55),
+                v: 0.8,
+                trig: Some(false),
+                pan: 0.0,
+                fine: 0.0,
+                slide: false,
+                muted: false,
+                lyric: None,
+            },
+            Note {
+                ch: 1,
+                step: 4.0,
+                len: 1.0,
+                p: Some(57),
+                v: 0.8,
+                trig: Some(false),
+                pan: 0.0,
+                fine: 0.0,
+                slide: false,
+                muted: false,
+                lyric: None,
+            },
         ];
         chord(notes, &notes.clone(), Some(a_minor()), "diatonic", &[(1, 60)]);
         // step 0 has two notes (not a single root) and stays; step 4 becomes Am (+C, +E)
@@ -1431,6 +1564,7 @@ mod tests {
             fine: 0.0,
             slide: false,
             muted: false,
+            lyric: None,
         }];
         chord(notes, &notes.clone(), Some(a_minor()), "maj", &[(1, 60)]);
         assert_eq!(notes[0].p, None);
@@ -1443,8 +1577,32 @@ mod tests {
         // ch 2 has `p: None` with root 59 (B3) — it sounds B3 without spelling it, so
         // E3's chord must not add an explicit B3
         let notes = &mut vec![
-            Note { ch: 1, step: 0.0, len: 2.0, p: Some(52), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
-            Note { ch: 2, step: 0.0, len: 2.0, p: None, v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
+            Note {
+                ch: 1,
+                step: 0.0,
+                len: 2.0,
+                p: Some(52),
+                v: 0.8,
+                trig: Some(false),
+                pan: 0.0,
+                fine: 0.0,
+                slide: false,
+                muted: false,
+                lyric: None,
+            },
+            Note {
+                ch: 2,
+                step: 0.0,
+                len: 2.0,
+                p: None,
+                v: 0.8,
+                trig: Some(false),
+                pan: 0.0,
+                fine: 0.0,
+                slide: false,
+                muted: false,
+                lyric: None,
+            },
         ];
         chord(notes, &notes.clone(), Some(a_minor()), "diatonic", &[(1, 60), (2, 59)]);
         assert_eq!(notes.len(), 5); // E gains G only; B (implicit) gains D and F
@@ -1547,8 +1705,32 @@ mod tests {
         assert_eq!(q[0].step, 4.0);
         let s = &mut [
             note(1, 4.0, 0.8),
-            Note { ch: 1, step: 4.0, len: 1.0, p: Some(64), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
-            Note { ch: 1, step: 4.0, len: 1.0, p: Some(57), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
+            Note {
+                ch: 1,
+                step: 4.0,
+                len: 1.0,
+                p: Some(64),
+                v: 0.8,
+                trig: Some(false),
+                pan: 0.0,
+                fine: 0.0,
+                slide: false,
+                muted: false,
+                lyric: None,
+            },
+            Note {
+                ch: 1,
+                step: 4.0,
+                len: 1.0,
+                p: Some(57),
+                v: 0.8,
+                trig: Some(false),
+                pan: 0.0,
+                fine: 0.0,
+                slide: false,
+                muted: false,
+                lyric: None,
+            },
         ];
         strum(s, 0.25, 0.05, false);
         // array positions stay; the lowest pitch starts first, each next +width
