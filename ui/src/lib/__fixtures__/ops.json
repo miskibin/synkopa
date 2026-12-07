@@ -31858,6 +31858,39 @@
       "name": "strum spreads the selected same-start notes",
       "ops": [
         {
+          "op": "putPattern",
+          "pattern": {
+            "color": "#4f8ef7",
+            "id": 20,
+            "len": 8.0,
+            "minLen": 4.0,
+            "name": "Verse",
+            "notes": [
+              {
+                "ch": 31,
+                "len": 4.0,
+                "p": 60,
+                "step": 4.0,
+                "trig": false
+              },
+              {
+                "ch": 31,
+                "len": 4.0,
+                "p": 64,
+                "step": 4.0,
+                "trig": false
+              },
+              {
+                "ch": 31,
+                "len": 4.0,
+                "p": 67,
+                "step": 4.0,
+                "trig": false
+              }
+            ]
+          }
+        },
+        {
           "op": "transformNotes",
           "pattern": 20,
           "seed": null,
@@ -32066,7 +32099,7 @@
             "gain": 0.0,
             "id": 40,
             "kind": "pat",
-            "len": 8.0,
+            "len": 4.0,
             "muted": false,
             "norm": false,
             "offset": 0.0,
@@ -32295,48 +32328,29 @@
           {
             "color": "#4f8ef7",
             "id": 20,
-            "len": 8.0,
+            "len": 4.0,
             "minLen": 4.0,
             "name": "Verse",
             "notes": [
               {
-                "ch": 30,
-                "len": 1.0,
-                "step": 0.0,
-                "trig": false
-              },
-              {
-                "ch": 30,
-                "len": 1.0,
-                "step": 4.0,
-                "trig": true,
-                "v": 0.800000011920929
-              },
-              {
-                "ch": 31,
-                "len": 4.0,
-                "p": 57,
-                "step": 4.0,
-                "trig": false
-              },
-              {
                 "ch": 31,
                 "len": 4.0,
                 "p": 60,
-                "step": 8.0,
+                "step": 4.0,
                 "trig": false
               },
               {
                 "ch": 31,
                 "len": 4.0,
-                "p": 62,
-                "step": 12.0,
+                "p": 64,
+                "step": 5.0,
                 "trig": false
               },
               {
-                "ch": 30,
+                "ch": 31,
                 "len": 4.0,
-                "step": 28.0,
+                "p": 67,
+                "step": 6.0,
                 "trig": false
               }
             ]
@@ -32405,6 +32419,39 @@
       "error": null,
       "name": "strum keeps the ends: delayed notes get shorter",
       "ops": [
+        {
+          "op": "putPattern",
+          "pattern": {
+            "color": "#4f8ef7",
+            "id": 20,
+            "len": 8.0,
+            "minLen": 4.0,
+            "name": "Verse",
+            "notes": [
+              {
+                "ch": 31,
+                "len": 4.0,
+                "p": 60,
+                "step": 4.0,
+                "trig": false
+              },
+              {
+                "ch": 31,
+                "len": 4.0,
+                "p": 64,
+                "step": 4.0,
+                "trig": false
+              },
+              {
+                "ch": 31,
+                "len": 4.0,
+                "p": 67,
+                "step": 4.0,
+                "trig": false
+              }
+            ]
+          }
+        },
         {
           "op": "transformNotes",
           "pattern": 20,
@@ -32614,7 +32661,7 @@
             "gain": 0.0,
             "id": 40,
             "kind": "pat",
-            "len": 8.0,
+            "len": 4.0,
             "muted": false,
             "norm": false,
             "offset": 0.0,
@@ -32843,48 +32890,29 @@
           {
             "color": "#4f8ef7",
             "id": 20,
-            "len": 8.0,
+            "len": 4.0,
             "minLen": 4.0,
             "name": "Verse",
             "notes": [
               {
-                "ch": 30,
-                "len": 1.0,
-                "step": 0.0,
-                "trig": false
-              },
-              {
-                "ch": 30,
-                "len": 1.0,
-                "step": 4.0,
-                "trig": true,
-                "v": 0.800000011920929
-              },
-              {
-                "ch": 31,
-                "len": 4.0,
-                "p": 57,
-                "step": 4.0,
-                "trig": false
-              },
-              {
                 "ch": 31,
                 "len": 4.0,
                 "p": 60,
-                "step": 8.0,
+                "step": 4.0,
                 "trig": false
               },
               {
                 "ch": 31,
-                "len": 4.0,
-                "p": 62,
-                "step": 12.0,
+                "len": 3.25,
+                "p": 64,
+                "step": 4.75,
                 "trig": false
               },
               {
-                "ch": 30,
-                "len": 4.0,
-                "step": 28.0,
+                "ch": 31,
+                "len": 2.5,
+                "p": 67,
+                "step": 5.5,
                 "trig": false
               }
             ]

@@ -480,6 +480,7 @@ export function applyTransform(notes: Note[], verb: TransformVerb, seed: number,
           // FL's "Preserve end" (the default): the delayed note ends where it ended; a step trigger has no end
           if (verb.keepEnds !== false && n.trig !== true) n.len = Math.max(Math.fround(end - n.step), Math.min(0.25, n.len));
           n.v = Math.min(1, Math.max(0, Math.fround((n.v ?? 1) + Math.fround(k * ramp))));
+          if (n.v === 1) delete n.v; // the engine omits full velocity when serializing notes
         });
       }
       break;

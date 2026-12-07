@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
 import { SYNTH_CATALOG as synth } from '../api/synthCatalog';
 import { HYBRID_CATALOG as hybrid } from '../api/hybridCatalog';
 import { emptyProject, mockCatalog } from '../api/mockData';
@@ -40,13 +40,12 @@ describe('hybrid catalog', () => {
 describe('hybrid channels', () => {
   it('a new channel plays its preset on the preset\'s instrument; a plain one the grand piano alone', () => {
     const c = newHybridChannel(cat, 7, 'Glass Bell');
-    expect(c.kind).toBe('hybrid');
-    if (c.kind !== 'hybrid') return;
+    assert(c.kind === 'hybrid', 'Glass Bell creates a Hybrid channel');
     expect(c.hybrid.instrument).toBe('glockenspiel');
     expect(c.hybrid.preset).toBe('Glass Bell');
     expect(synthOf(c)).toBe(c.hybrid);
     const plain = newHybridChannel(cat, 8, null);
-    if (plain.kind !== 'hybrid') return;
+    assert(plain.kind === 'hybrid', 'a blank Hybrid uses the sample layer');
     expect(plain.name).toBe('Hybrid');
     expect(plain.hybrid.instrument).toBe('grand-piano');
     expect(synthValue(cat, plain.hybrid, 'smp_level')).toBe(100);
@@ -74,13 +73,13 @@ describe('hybrid channels', () => {
     const put = (ch: Channel) => applyPatternOp(p, { op: 'putChannel', channel: ch }, true);
     put(c);
     expect((p.channels ?? []).some(x => x.id === 4242 && x.kind === 'hybrid')).toBe(true);
-    if (c.kind !== 'hybrid') return;
+    assert(c.kind === 'hybrid', 'Kalimba Sky creates a Hybrid channel');
     expect(() => put({ ...c, hybrid: { ...c.hybrid, instrument: 'theremin' } })).toThrow(PatternOpError);
     expect(() => put({ ...c, hybrid: { ...c.hybrid, instrument: 'theremin' } })).toThrow(/theremin/);
     expect(() => put({ ...c, hybrid: { ...c.hybrid, params: { nope: 1 } } })).toThrow(PatternOpError);
     // a synth channel has no sample layer
     const s = newSynthChannel(synth, 4243, null);
-    if (s.kind !== 'synth') return;
+    assert(s.kind === 'synth', 'a blank synth has no sample layer');
     expect(() => put({ ...s, synth: { preset: null, params: { smp_level: 50 } } })).toThrow(PatternOpError);
   });
 

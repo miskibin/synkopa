@@ -489,12 +489,11 @@ regenerate it.
 
 **Parity by fixtures.** The browser mock is a second implementation of the engine's edit
 layer, so what the engine computes is written to files the UI replays instead of trusting
-comments. `crates/engine/tests/ui_ops_fixture.rs` runs 108 canonical op batches (every op,
-happy and refused) through `ops::apply_all` and writes `ui/src/lib/__fixtures__/ops.json`;
-`opsParity.test.ts` replays them through `lib/applyOps.ts` (same resulting project, the
-engine's exact error strings — they are user-visible toasts) and `mockParity.test.ts`
-through the whole `MockBackend` command path, including the undo/revision rule that an
-unchanged batch is not an edit. The four error-string prefixes consumers match on
+comments. `crates/engine/tests/ui_ops_fixture/main.rs` runs canonical batches through
+`ops::apply_all` and writes `ui/src/lib/__fixtures__/ops.json`. `mockParity.test.ts`
+replays each batch through `MockBackend.applyOps`, which calls `lib/applyOps.ts`.
+It compares the resulting project or exact error message with the engine and checks
+revision and undo state. The four error-string prefixes consumers match on
 — views match `EXISTS:` (FX chains) and `NO_EDITOR:` (plugin windows), `synkopa watch`
 recognises `REVISION_CONFLICT`, and both adapters throw `INVALID_TARGET:` for a dead
 automation target — are named once in
