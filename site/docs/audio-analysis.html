@@ -129,6 +129,29 @@
             <li>In the same dialog, click <strong>Download model</strong> if asked. Chord detection uses the ChordMini model, downloaded once.</li>
             <li>Choose <strong>Simple</strong> for plain major and minor chords, or <strong>Detailed</strong> to include sevenths, suspended and diminished chords.</li>
             <li>Pick what to send. Most songs repeat a progression, so the dialog lists the <strong>loops</strong> it found as cards: <strong>A</strong> is the one that plays longest (usually the verse), <strong>B</strong> the next (often the chorus). Each card shows the loop's chords in time, with each chord's Roman numeral in the key picked above (for example i – VI – III – VII in C minor), how many times the loop repeats and its length in bars. On the <strong>Whole clip</strong> timeline below the cards, the strip above the chords shows the song's form: where each loop plays, by its letter. Click a letter there, or a card, to pick that loop. Pick another key candidate and the numerals follow it. The longest loop is picked when the dialog opens.<span class="result">Each chord of a loop is the one most repetitions play, so a bar the detector misheard once does not end up in your pattern. A chord shown faded and underlined was played by fewer than 60% of the repetitions; hover it to see the share.</span></li>
+            <li>Hear a loop before you send it: click <strong>▶</strong> next to its card. The loop plays over and over, the chord that sounds is outlined and a line moves through the card. Under the card, pick what you hear:
+              <ul>
+                <li><strong>Song</strong>: the recording's own bars.</li>
+                <li><strong>Chords</strong>: the detected chords as block chords on the instrument picked at the bottom of the dialog (or a piano), so you can play along on a MIDI keyboard.</li>
+                <li><strong>Both</strong>: the chords under the recording, to check that they fit.</li>
+              </ul>
+              Switching the mix or instrument keeps the loop at the same position. The moving line and chord outline follow the project's tempo changes. Click <strong>■</strong> or press <strong>Esc</strong> to stop, even while the preview is preparing. Closing the dialog stops its preview. With no loop playing, click a chord on a card to hear the chord shown there once, or click a chord on the strip to hear what was detected at that point in the clip.<span class="result">Nothing is added to the project until you send it.</span>
+              <figure class="annotated-shot">
+                <div class="shot-frame">
+                  <a class="shot" href="images/audio-analysis-play.webp"><img src="images/audio-analysis-play.webp" width="1098" height="659" alt="Chords section playing loop B: the stop button lit, the sounding chord outlined, and the Song, Chords and Both switch under the card." loading="lazy"></a>
+                  <span class="shot-pin" style="--x: 4%; --y: 33%" aria-hidden="true">1</span>
+                  <span class="shot-pin" style="--x: 41%; --y: 28%" aria-hidden="true">2</span>
+                  <span class="shot-pin" style="--x: 20%; --y: 44%" aria-hidden="true">3</span>
+                </div>
+                <figcaption>
+                  <ol>
+                    <li>The playing loop's stop button.</li>
+                    <li>The chord that sounds now.</li>
+                    <li>Hear the song, the chords or both.</li>
+                  </ol>
+                </figcaption>
+              </figure>
+            </li>
             <li>To send anything else, such as a bridge or a single turnaround, click <strong>Part of the clip</strong> and pick bars on the chord strip below the cards:
               <ul>
                 <li>Drag across the strip to pick whole bars. Hold <strong>Alt</strong> to pick beats instead.</li>
@@ -137,7 +160,7 @@
                 <li>Click one chord to pick just that chord. Double-click the strip to pick the whole clip.</li>
               </ul>
               The card shows the picked bars and their chords, with repeats folded, for example <em>(Cm7 Abmaj7 Eb Bb7) ×2</em>. If the Playlist has a time selection over the clip when you open the dialog, that selection is picked.</li>
-            <li>Choose the instrument that should play the chords: an existing channel or <strong>New piano channel</strong>.</li>
+            <li>Choose the instrument that should play the chords: an existing channel or <strong>New piano channel</strong>. A loop you play is heard on it too.</li>
             <li>Click <strong>Send loop to piano roll</strong> (or <strong>Send to piano roll</strong> for a part).<span class="result">The loop is written once, into a pattern as long as the loop. Its Playlist clip, placed under the audio, repeats it for the stretch of the song where the loop plays. A part is written as it is, into a pattern that starts on its first bar.</span></li>
             <li>Play both together and fix any wrong chord or octave in the Piano roll.</li>
           </ol>

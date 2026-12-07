@@ -22,6 +22,8 @@ use crate::ops::{self, Dirty, Op};
 use crate::synth::MetronomeSound;
 
 mod analysis;
+mod chord_audition;
+pub use chord_audition::{AuditionMix, AuditionRequest, AuditionSpan};
 mod clip_sampler;
 mod graph;
 mod import;
@@ -483,6 +485,9 @@ pub(crate) struct Core {
     wires: Option<Wires>,
     /// Invalidates an in-flight preset render when a newer preview or transport command arrives.
     preview_generation: u64,
+    pending_chord_token: Option<u64>,
+    chord_preview_token: Option<u64>,
+    stopped_chord_tokens: std::collections::VecDeque<u64>,
     take: Option<RecBuf>,
     /// The pattern the loop preview plays and the part of it that loops (PAT mode).
     pat_loop: Option<(Id, Option<(f64, f64)>)>,
@@ -646,6 +651,7 @@ pub struct Engine {
     transport_control: Mutex<()>,
     /// Threads an offline render may use for the insert chains.
     render_workers: std::sync::atomic::AtomicUsize,
+    chord_auditions: Mutex<chord_audition::AuditionCache>,
     /// The mix assistant listens while playing (`crate::masking`; on by default).
     assist: AtomicBool,
     /// The stream's mix assistant taps and detector (`None` without a stream).
@@ -715,6 +721,9 @@ impl Engine {
                 source_errors: HashMap::new(),
                 wires: None,
                 preview_generation: 0,
+                pending_chord_token: None,
+                chord_preview_token: None,
+                stopped_chord_tokens: Default::default(),
                 take: None,
                 pat_loop: None,
                 pat_gen: 0,
@@ -747,6 +756,7 @@ impl Engine {
             midi_out_rx: Mutex::new(None),
             midi_out_sink: Mutex::new(None),
             transport_control: Mutex::new(()),
+            chord_auditions: Mutex::default(),
             render_workers: std::sync::atomic::AtomicUsize::new(
                 std::thread::available_parallelism().map(|n| n.get().saturating_sub(2).clamp(1, 8)).unwrap_or(1),
             ),
@@ -899,7 +909,7 @@ impl Engine {
             shared.set_metronome_sound(current.metronome_sound());
             *current = shared.clone();
         }
-        let mut rt = Rt::new(sample_rate, max_block, cmd_rx, gb_tx, shared, Taps { input: inputs, output: outputs }, rec_tx);
+        let mut rt = Rt::new(sample_rate, max_block, cmd_rx, gb_tx, shared.clone(), Taps { input: inputs, output: outputs }, rec_tx);
         rt.set_skip_silent(self.skip_silent.load(Relaxed));
         // synth instances and insert chains spread over several cores while playing too
         rt.set_workers(self.render_workers.load(Relaxed));
@@ -945,6 +955,13 @@ impl Engine {
         // a new stream: nothing has landed on its `Shared`, and it has seen no reset
         c.cc_seen.fill(u64::MAX);
         c.cc_resets = 0;
+        // A preview on the outgoing stream cannot survive the device swap.
+        if c.wires.is_some() {
+            c.preview_generation += 1;
+            c.pending_chord_token = None;
+            c.chord_preview_token = None;
+            shared.set_chord_preview(c.preview_generation as u32, -1.0);
+        }
         c.wires = Some(Wires {
             cmds: cmd_tx,
             garbage: gb_rx,
@@ -2349,8 +2366,10 @@ fn armed_insert(c: &Core) -> Option<usize> {
 }
 
 fn send(c: &mut Core, cmd: Cmd) {
-    if matches!(&cmd, Cmd::Preview(_) | Cmd::Play { .. } | Cmd::PatPlay { .. } | Cmd::Stop | Cmd::Silence) {
+    if matches!(&cmd, Cmd::Preview(_) | Cmd::LoopPreview(..) | Cmd::Play { .. } | Cmd::PatPlay { .. } | Cmd::Stop | Cmd::Silence) {
         c.preview_generation += 1;
+        c.pending_chord_token = None;
+        c.chord_preview_token = None;
     }
     if let Some(w) = c.wires.as_mut() {
         if w.cmds.push(cmd).is_err() {

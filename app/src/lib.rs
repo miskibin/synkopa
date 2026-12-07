@@ -139,6 +139,9 @@ impl actions::Host for App {
     fn wait_keys(&self) -> R<()> {
         keys::wait(self)
     }
+    fn audition_keys(&self, id: &str) -> R<Arc<wave_engine::keys::KeysBank>> {
+        keys::audition_bank(self, id)
+    }
     fn keys_installed(&self) -> bool {
         keys::piano_installed(self)
     }
@@ -686,14 +689,18 @@ async fn chords_model_install(handle: AppHandle) -> R<chords_actions::ChordModel
 /// The chords of an audio clip, off the IPC thread (the first analysis of a source takes a second or two).
 #[tauri::command]
 async fn chords_analyze(app: St<'_>, handle: AppHandle, clip_id: u64, detail: Option<String>, structure: Option<bool>) -> R<Value> {
-    let e = app.engine.clone();
+    let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let d = chords_actions::detail_arg(&json!({ "detail": detail }))?;
+        if a.engine.chord_backend().is_some() || wave_chords::model_path().is_file() {
+            let a = a.clone();
+            drop(tauri::async_runtime::spawn_blocking(move || keys::warm_audition_piano(&a)));
+        }
         let progress = |stage: &'static str, frac| {
             let _ = handle.emit("structure-progress", json!({ "clipId": clip_id, "stage": stage, "frac": frac }));
             true
         };
-        chords_actions::analyze(&e, clip_id, d, structure.unwrap_or(false), &progress).map(|a| json!(a))
+        chords_actions::analyze(&a.engine, clip_id, d, structure.unwrap_or(false), &progress).map(|a| json!(a))
     })
     .await
     .map_err(es)?
@@ -733,6 +740,12 @@ async fn structure_model_install(handle: AppHandle) -> R<structure_actions::Stru
 async fn chords_to_pattern(app: St<'_>, args: Value) -> R<Value> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || chords_actions::to_pattern(&*a, &args, None)).await.map_err(es)?
+}
+
+#[tauri::command]
+async fn chords_audition(app: St<'_>, args: Value) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::control(&*a, "chords_audition", &args, None, None)).await.map_err(es)?
 }
 
 #[tauri::command]
@@ -931,8 +944,8 @@ async fn pattern_loop(app: St<'_>, range: Option<(f64, f64)>) -> R<()> {
 }
 
 #[tauri::command]
-async fn preview_stop(app: St<'_>) -> R<()> {
-    app.engine.preview_stop();
+async fn preview_stop(app: St<'_>, token: Option<u64>) -> R<()> {
+    actions::preview_stop(&**app, token);
     Ok(())
 }
 
@@ -2090,6 +2103,7 @@ pub fn run(project_arg: Option<&str>) {
             structure_model_install,
             structure_cancel,
             chords_to_pattern,
+            chords_audition,
             sketch_open,
             sketch_close,
             sketch_cancel,

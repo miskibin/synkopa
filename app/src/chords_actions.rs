@@ -9,11 +9,12 @@
 
 use std::sync::Arc;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use wave_engine::chords::{voice, ChordSegment, Detail};
+use wave_engine::chord_loops::ChordLoop;
+use wave_engine::chords::{voice, ChordAnalysis, ChordSegment, Detail};
 use wave_engine::errors::ERR_NO_CHORD_MODEL;
-use wave_engine::{Channel, ChannelSrc, Clip, ClipKind, Engine, Note, Op, Pattern, Project};
+use wave_engine::{AuditionMix, AuditionSpan, Channel, ChannelSrc, Clip, ClipKind, Engine, EngineError, Note, Op, Pattern, Project};
 
 use crate::actions::{arg, as_index, need_u64, opt_f64, Host, R};
 use crate::models;
@@ -79,6 +80,7 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>) -
             analyze(app.engine(), need_u64(a, "clipId")?, detail_arg(a)?, structure_arg(a)?, &|_, _| true).map(|analysis| json!(analysis))
         })(),
         "chords_to_pattern" => to_pattern(app, a, if_revision),
+        "chords_audition" => audition(app, a),
         _ => return None,
     })
 }
@@ -139,6 +141,93 @@ pub fn chord_notes(segs: &[ChordSegment], start: f64, ch: u64) -> Vec<Note> {
     notes
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AuditionArgs {
+    clip_id: u64,
+    #[serde(rename = "loop")]
+    loop_index: Option<u64>,
+    chord: Option<usize>,
+    token: Option<u64>,
+    replace: Option<bool>,
+    from: Option<f64>,
+    to: Option<f64>,
+    detail: Option<Detail>,
+    structure: Option<bool>,
+    channel: Option<u64>,
+    mix: AuditionMix,
+    once: Option<bool>,
+}
+
+fn audition(app: &dyn Host, a: &Value) -> R<Value> {
+    let a: AuditionArgs = serde_json::from_value(a.clone()).map_err(|e| e.to_string())?;
+    audition_on(app.engine(), a, |id| app.audition_keys(id).map_err(EngineError::Msg))
+}
+
+fn audition_on(
+    e: &Engine,
+    a: AuditionArgs,
+    load_keys: impl FnOnce(&str) -> Result<Arc<wave_engine::keys::KeysBank>, EngineError>,
+) -> R<Value> {
+    let request = e.begin_chord_audition(a.token, a.replace.unwrap_or(false)).map_err(|e| e.to_string())?;
+    let detail = a.detail.unwrap_or_default();
+    let structure = a.structure.unwrap_or(false);
+    let an = analyze(e, a.clip_id, detail, structure, &|_, _| true)?;
+    if let Some(channel) = a.channel {
+        e.check_chord_audition_channel(channel).map_err(|e| e.to_string())?;
+    }
+    let (from, to, segments) = audition_range(&an, &a)?;
+    let span = AuditionSpan { clip: a.clip_id, channel: a.channel, from, to, detail, structure, notes: chord_notes(&segments, from, 0) };
+    let (id, secs) = e.audition_chords(request, span, a.mix, a.once.unwrap_or(a.chord.is_some()), load_keys).map_err(|e| e.to_string())?;
+    Ok(json!({ "id": id, "from": from, "to": to, "beats": to - from, "secs": secs }))
+}
+
+fn analysis_loop(an: &ChordAnalysis, index: u64) -> R<&ChordLoop> {
+    usize::try_from(index)
+        .ok()
+        .and_then(|i| an.loops.get(i))
+        .ok_or_else(|| format!("the clip has {} chord loops, there is no loop {index}", an.loops.len()))
+}
+
+fn loop_chords(l: &ChordLoop) -> Vec<ChordSegment> {
+    l.chords.iter().map(|s| ChordSegment { start: s.start + l.start, end: s.end + l.start, ..s.clone() }).collect()
+}
+
+fn clipped_chords(an: &ChordAnalysis, from: f64, to: f64) -> Vec<ChordSegment> {
+    an.segments
+        .iter()
+        .filter(|s| s.end > from + 1e-6 && s.start < to - 1e-6)
+        .map(|s| ChordSegment { start: s.start.max(from), end: s.end.min(to), ..s.clone() })
+        .collect()
+}
+
+fn audition_range(an: &ChordAnalysis, a: &AuditionArgs) -> R<(f64, f64, Vec<ChordSegment>)> {
+    let (from, to, segments) = if let Some(index) = a.loop_index {
+        let l = analysis_loop(an, index)?;
+        if let Some(chord) = a.chord {
+            let s = l.chords.get(chord).ok_or_else(|| format!("there is no chord {chord} in loop {index}"))?;
+            let (start, end) = (l.start + s.start, l.start + s.end);
+            (start, end, vec![ChordSegment { start, end, ..s.clone() }])
+        } else {
+            (l.start, l.start + l.len, loop_chords(l))
+        }
+    } else {
+        if a.chord.is_some() {
+            return Err("`chord` requires a loop index".into());
+        }
+        let from = a.from.unwrap_or(an.start).clamp(an.start, an.end);
+        let to = a.to.unwrap_or(an.end).clamp(from, an.end);
+        (from, to, clipped_chords(an, from, to))
+    };
+    if to <= from {
+        return Err("the chord audition span is empty".into());
+    }
+    if segments.is_empty() {
+        return Err("no chords were detected in that part of the clip".into());
+    }
+    Ok((from, to, segments))
+}
+
 /// `chords_to_pattern {clipId, from?, to?, loop?, detail?, channel?}`: the clip's chords between
 /// project beats `from..to` (default: the whole clip) as a new pattern of block chords on
 /// `channel` (default: a new Synkopa Keys piano), its clip on the Playlist from the bar the
@@ -154,12 +243,7 @@ pub fn to_pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Valu
         None | Some(Value::Null) => {
             let from = opt_f64(a, "from").unwrap_or(an.start).clamp(an.start, an.end);
             let to = opt_f64(a, "to").unwrap_or(an.end).clamp(from, an.end);
-            let segs: Vec<ChordSegment> = an
-                .segments
-                .iter()
-                .filter(|s| s.end > from + 1e-6 && s.start < to - 1e-6)
-                .map(|s| ChordSegment { start: s.start.max(from), end: s.end.min(to), ..s.clone() })
-                .collect();
+            let segs = clipped_chords(&an, from, to);
             if segs.is_empty() {
                 return Err("no chords were detected in that part of the clip".into());
             }
@@ -169,10 +253,9 @@ pub fn to_pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Valu
             (segs, start, end, None)
         }
         Some(v) => {
-            let i = as_index(v).ok_or("`loop`: an index into the analysis' loops")? as usize;
-            let l = an.loops.get(i).ok_or(format!("the clip has {} chord loops, there is no loop {i}", an.loops.len()))?;
-            let segs: Vec<ChordSegment> =
-                l.chords.iter().map(|s| ChordSegment { start: s.start + l.start, end: s.end + l.start, ..s.clone() }).collect();
+            let i = as_index(v).ok_or("`loop`: an index into the analysis' loops")?;
+            let l = analysis_loop(&an, i)?;
+            let segs = loop_chords(l);
             let span_end = l.spans.iter().find(|s| s[0] <= l.start + 1e-6 && l.start < s[1]).map_or(l.start + l.len, |s| s[1]);
             let reps = ((span_end - l.start) / l.len + 1e-6).floor().max(1.0);
             (segs, l.start, l.start + l.len, Some(reps * l.len))
@@ -342,6 +425,151 @@ mod tests {
 
     fn seg(start: f64, end: f64, root: u8, quality: Quality) -> ChordSegment {
         ChordSegment { start, end, root, quality, name: String::new(), confidence: 1.0 }
+    }
+
+    fn args(overrides: Value) -> AuditionArgs {
+        let mut a = json!({ "clipId": 3, "mix": "both" });
+        a.as_object_mut().unwrap().extend(overrides.as_object().unwrap().clone());
+        serde_json::from_value(a).unwrap()
+    }
+
+    #[test]
+    fn audition_uses_first_full_loop_and_consensus_or_clipped_segments() {
+        let an = ChordAnalysis {
+            clip_id: 3,
+            start: 4.0,
+            end: 24.0,
+            detail: Detail::Full,
+            transpose: 0,
+            flats: false,
+            segments: vec![seg(4.0, 8.0, 2, Quality::Min), seg(8.0, 12.0, 5, Quality::Maj)],
+            loops: vec![ChordLoop {
+                start: 8.0,
+                len: 4.0,
+                bars: 1,
+                chords: vec![seg(0.0, 1.5, 7, Quality::Maj), seg(1.5, 4.0, 9, Quality::Min)],
+                spans: vec![[8.0, 20.0]],
+                repeats: 3,
+                agreement: 0.9,
+                name: None,
+            }],
+            structure: None,
+            model: "test".into(),
+        };
+        let (from, to, notes) = audition_range(&an, &args(json!({ "loop": 0, "from": 4.5, "to": 6.0 }))).unwrap();
+        assert_eq!((from, to), (8.0, 12.0));
+        assert_eq!(notes, vec![seg(8.0, 9.5, 7, Quality::Maj), seg(9.5, 12.0, 9, Quality::Min)]);
+        let (from, to, notes) = audition_range(&an, &args(json!({ "loop": 0, "chord": 1 }))).unwrap();
+        assert_eq!((from, to), (9.5, 12.0));
+        assert_eq!(notes, vec![seg(9.5, 12.0, 9, Quality::Min)]);
+        assert!(audition_range(&an, &args(json!({ "chord": 0 }))).unwrap_err().contains("requires a loop"));
+        assert!(audition_range(&an, &args(json!({ "loop": 0, "chord": 2 }))).unwrap_err().contains("no chord 2"));
+        let (from, to, notes) = audition_range(&an, &args(json!({ "loop": null, "from": 7.5, "to": 9.5 }))).unwrap();
+        assert_eq!((from, to), (7.5, 9.5));
+        assert_eq!(notes, vec![seg(7.5, 8.0, 2, Quality::Min), seg(8.0, 9.5, 5, Quality::Maj)]);
+        assert!(audition_range(&an, &args(json!({ "loop": 4 }))).unwrap_err().contains("no loop 4"));
+        assert!(audition_range(&an, &args(json!({ "from": 9.0, "to": 8.0 }))).unwrap_err().contains("empty"));
+        assert!(audition_range(&an, &args(json!({ "from": 16.0, "to": 18.0 }))).unwrap_err().contains("no chords"));
+    }
+
+    #[test]
+    fn audition_propagates_analysis_model_errors() {
+        let e = Engine::new(Project::empty(), Arc::new(wave_engine::NoPlugins));
+        let unavailable = |_: &str| panic!("model errors precede instrument loading");
+        if !wave_chords::model_path().is_file() {
+            let err = audition_on(&e, args(json!({})), unavailable).unwrap_err();
+            assert!(err.starts_with(ERR_NO_CHORD_MODEL), "{err}");
+        }
+        if !wave_structure::model_path().is_file() {
+            let err = audition_on(&e, args(json!({ "structure": true })), unavailable).unwrap_err();
+            assert!(err.starts_with(wave_engine::errors::ERR_NO_STRUCTURE_MODEL), "{err}");
+        }
+    }
+
+    struct FourBars;
+
+    impl wave_engine::chords::ChordModel for FourBars {
+        fn name(&self) -> &'static str {
+            "four-bar fixture"
+        }
+
+        fn analyze(&self, mono: &[f32], sr: u32) -> R<wave_engine::chords::ChordFrames> {
+            use wave_engine::chords::{class, ChordFrames, CLASSES};
+            let rate = 50.0;
+            let frames = (mono.len() as f64 / f64::from(sr) * rate).ceil() as usize;
+            let probs = (0..frames)
+                .map(|i| {
+                    let bar = (i as f64 / rate / 2.4) as usize;
+                    let (root, quality) = [(0, Quality::Maj), (9, Quality::Min), (5, Quality::Maj), (7, Quality::Maj)][bar % 4];
+                    let mut prob = [0.0; CLASSES];
+                    prob[class(root, quality)] = 1.0;
+                    prob
+                })
+                .collect();
+            Ok(ChordFrames { rate, probs })
+        }
+    }
+
+    #[test]
+    fn audition_plays_the_cached_analysis_on_a_temporary_default_piano() {
+        use std::time::Instant;
+        use wave_engine::keys::{bank_from, instrument, KeysBank, DEFAULT_INSTRUMENT};
+        use wave_engine::sources::{write_wav, Audio};
+        const RATE: u32 = 48_000;
+        let tone = |hz: f32, frames| {
+            (0..frames).flat_map(|i| [0.1 * (std::f32::consts::TAU * hz * i as f32 / RATE as f32).sin(); 2]).collect::<Vec<_>>()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("progression.wav");
+        write_wav(&path, &tone(991.0, RATE * 96 / 5), RATE).unwrap();
+        let mut project = Project::empty();
+        project.bpm = 100.0;
+        let e = Engine::new(project, Arc::new(wave_engine::NoPlugins));
+        let (_, clips, errors) = e.import_audio(&[path], Some((0, 0.0))).unwrap();
+        assert!(errors.is_empty());
+        e.set_chord_model(Some(Arc::new(FourBars)));
+        let an = analyze(&e, clips[0], Detail::Full, false, &|_, _| true).unwrap();
+        assert_eq!((an.loops[0].start, an.loops[0].len), (0.0, 16.0));
+
+        // The release piano recordings are external to Git. Use them for an opt-in timing run.
+        let make_bank = || -> R<KeysBank> {
+            if let Some(dir) = std::env::var_os("SYNKOPA_AUDITION_BENCH_KEYS") {
+                let info = instrument(DEFAULT_INSTRUMENT).unwrap();
+                return KeysBank::load_instrument(info, std::path::Path::new(&dir));
+            }
+            bank_from(
+                "<region> sample=c.wav lokey=0 hikey=127 pitch_keycenter=60",
+                vec![("c.wav", Audio::from_stereo(tone(261.63, RATE * 3), RATE, 2))],
+            )
+        };
+        let began = Instant::now();
+        let bank = Arc::new(make_bank().unwrap());
+        eprintln!("default piano bank prepared during analysis in {:?}", began.elapsed());
+        let load = |id: &str| {
+            assert_eq!(id, DEFAULT_INSTRUMENT);
+            Ok(bank.clone())
+        };
+        let mut rt = e.create_rt(RATE as f32, 512);
+        let project = e.project();
+        let revision = e.revision();
+        let began = Instant::now();
+        let result = audition_on(&e, args(json!({ "clipId": clips[0], "loop": 0, "mix": "chords" })), load).unwrap();
+        let (mut l, mut r) = ([0.0; 512], [0.0; 512]);
+        let submitted = began.elapsed();
+        rt.process(&mut l, &mut r, None);
+        eprintln!(
+            "4 bars at 100 BPM, analysis cached, piano loaded, first action {submitted:?}, first offline callback by {:?}",
+            began.elapsed()
+        );
+        let audition_id = e.shared().chord_preview().0;
+        assert_ne!(audition_id, 0);
+        assert_eq!(result, json!({ "id": audition_id, "from": 0.0, "to": 16.0, "beats": 16.0, "secs": 9.6 }));
+        assert!(l.iter().any(|sample| sample.abs() > 0.001), "temporary piano produced no audio");
+        let began = Instant::now();
+        audition_on(&e, args(json!({ "clipId": clips[0], "loop": 0, "mix": "both" })), load).unwrap();
+        eprintln!("4 bars at 100 BPM, cached analysis and parts, mix action {:?}", began.elapsed());
+        assert_eq!(e.project(), project);
+        assert_eq!(e.revision(), revision);
     }
 
     #[test]

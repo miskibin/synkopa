@@ -3,7 +3,7 @@
 // for audio not separated yet, the stem model) and "Send to piano roll".
 import { createStore } from '../lib/reactive';
 import { be } from '../api/backend';
-import type { ChordDetail, ChordModelStatus, ChordsToPatternArgs, StemModelStatus, StructureModelStatus, StructureProgressStage } from '../api/types';
+import type { ChordAuditionMix, ChordDetail, ChordModelStatus, ChordsToPatternArgs, StemModelStatus, StructureModelStatus, StructureProgressStage } from '../api/types';
 import { t } from '../lib/i18n';
 import { endWheelGestures, enqueue, resync } from './edit';
 import { openRoll, setCurPattern } from './pattern';
@@ -23,14 +23,17 @@ interface ChordsState {
   /** The sections' models downloading: which one and 0..1 of it. */
   structDownload: { model: 'allin1' | 'htdemucs'; frac: number } | null;
   structError: string | null;
+  /** What a played loop lets you hear: the song, its chords on the instrument, or both (kept between uses). */
+  auditionMix: ChordAuditionMix;
 }
 
 const [st, setSt] = createStore<ChordsState>({
-  model: null, download: null, error: null, detail: 'full', sections: false, structModel: null, stemModel: null, structDownload: null, structError: null,
+  model: null, download: null, error: null, detail: 'full', sections: false, structModel: null, stemModel: null, structDownload: null, structError: null, auditionMix: 'both',
 });
 export const CHORDS = st;
 export const setChordDetail = (d: ChordDetail) => setSt('detail', d);
 export const setSections = (on: boolean) => setSt('sections', on);
+export const setAuditionMix = (m: ChordAuditionMix) => setSt('auditionMix', m);
 
 export function refreshStructureModels() {
   be().structureModelStatus().then(m => setSt('structModel', m)).catch(() => {});

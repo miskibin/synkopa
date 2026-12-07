@@ -8,7 +8,7 @@ import type { MidiMap,
   ClipSample, PreviewWave,
   AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Relinked, RelinkSearch,
   KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect,
-  AudioToMidiArgs, AudioToMidiResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress, ChordAnalysis, ChordDetail, ChordModelStatus, StructureModelStatus, StructureProgress, ChordsToPatternArgs, ChordsToPatternResult,
+  AudioToMidiArgs, AudioToMidiResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress, ChordAnalysis, ChordDetail, ChordModelStatus, StructureModelStatus, StructureProgress, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult,
 } from './types';
 
 /** A key pressed (`down`) or released in a focused plugin window that Synkopa answers (`KeyboardEvent.code` / `.key`). */
@@ -147,6 +147,8 @@ export interface Backend {
   /** "Send to piano roll": the clip's chords between project beats `from..to` (default the whole clip) as block chords
    *  (root in the bass, smooth voice leading) in a new pattern on `channel` (default a new Synkopa Keys piano), placed on
    *  the Playlist from the bar of the first chord on a free track below the audio. One undo step. */
+  /** Hear a chord loop or part (see `ChordAuditionArgs`); `previewStop` stops it. Not an edit. */
+  chordsAudition(args: ChordAuditionArgs): Promise<ChordAuditionResult>;
   chordsToPattern(args: ChordsToPatternArgs): Promise<ChordsToPatternResult>;
   /** Convert to MIDI (melody): the clip's notes as a new pattern under it in one undo step; `preview` changes nothing. */
   audioToMidi(args: AudioToMidiArgs): Promise<AudioToMidiResult>;
@@ -267,7 +269,7 @@ export interface Backend {
   previewFile(path: string): Promise<PreviewWave>;
   /** Hear the loaded factory preset on a short phrase while the transport is stopped. */
   previewSynthPreset(ch: Id, name: string): Promise<void>;
-  previewStop(): Promise<void>;
+  previewStop(token?: number): Promise<void>;
   /** Play a project source alone (Browser ▸ Project ▸ Audio), from its loaded audio; resolves like `previewFile`. */
   previewSource(id: Id): Promise<PreviewWave>;
   /** Play one note of a channel now (not an edit). `key` MIDI (default: the channel's root), `vel` 0..1, `pattern`: the one being edited (routing). */
@@ -574,6 +576,7 @@ export function tauriBackend(): Backend {
     structureModelStatus: () => invoke('structure_model'),
     structureModelInstall: () => invoke('structure_model_install'),
     structureCancel: clipId => invoke('structure_cancel', { clipId: clipId ?? null }),
+    chordsAudition: args => invoke('chords_audition', { args }),
     chordsToPattern: args => invoke('chords_to_pattern', { args }),
     audioToMidi: args => invoke('audio_to_midi', { args }),
     autoVocalPlan: a => invoke('auto_vocal_plan', { clipId: a.clipId, beatClipId: a.beatClipId ?? null, style: a.style ?? null, bakeRider: a.bakeRider ?? null }),
@@ -670,7 +673,7 @@ export function tauriBackend(): Backend {
     sketchPlace: (id, index, track, beat) => invoke('sketch_place', { id, index, track, beat }),
     previewFile: path => invoke('preview_file', { path }),
     previewSynthPreset: (ch, name) => invoke('preview_synth_preset', { ch, name }),
-    previewStop: () => invoke('preview_stop'),
+    previewStop: token => invoke('preview_stop', { token }),
     previewSource: id => invoke('preview_source', { id }),
     typingNote: a => invoke('typing_note', { ch: a.ch, key: a.key, vel: a.vel ?? null, on: a.on }),
     noteAudition: a => invoke('note_audition', { ch: a.ch, key: a.key ?? null, vel: a.vel ?? null, pattern: a.pattern ?? null }),

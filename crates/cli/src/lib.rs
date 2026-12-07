@@ -63,6 +63,10 @@ READ
                                            (default: the whole clip, on a new piano channel; --loop N: loop N
                                            of the analysis as a pattern of its length; one undo step)
   structure-model [--install]              song structure model status or download (SHA-256 checked)
+  chords --clip ID --play [--loop N [--chord N] | --from B --to B] [--channel ID]
+         [--mix song|chords|both] [--once] [--structure] [--simple]
+                                           audition in the running app (default: both, looping, grand piano)
+  preview-stop                             stop the running app's preview
   chords [--install]                       chord model install state (--install: downloads ~17 MB, MIT,
                                            SHA-256 checked)
   audio-to-midi --clip ID [--preview] [--quantize STEPS] [--shortest S] [--velocity 0..1]
@@ -1118,6 +1122,47 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             eprintln!("downloading the ChordMini chord model (~17 MB; MIT licence)");
             send(cx, a, "chords_model_install", json!({}))
         }
+        "chords" if a.has("play") => {
+            let id = |flag| {
+                let value = a.need(flag).map_err(u)?;
+                value.parse::<u64>().map_err(|_| u(format!("--{flag} must be a nonnegative integer, got {value}")))
+            };
+            let clip = id("clip")?;
+            let lp = a.has("loop").then(|| id("loop")).transpose()?;
+            let chord = a.has("chord").then(|| id("chord")).transpose()?;
+            if chord.is_some() && lp.is_none() {
+                return Err(u("--chord requires --loop N".into()));
+            }
+            let channel = a.has("channel").then(|| id("channel")).transpose()?;
+            if a.has("to-pattern") || (lp.is_some() && (a.has("from") || a.has("to"))) || a.has("from") != a.has("to") {
+                return Err(u("--play takes either --loop N or a pair of --from B and --to B; omit --to-pattern".into()));
+            }
+            let beat = |flag| {
+                let value = a.need(flag).map_err(u)?;
+                value.parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| u(format!("--{flag} must be a finite beat, got {value}")))
+            };
+            let from = a.has("from").then(|| beat("from")).transpose()?;
+            let to = a.has("to").then(|| beat("to")).transpose()?;
+            let mix = if a.has("mix") {
+                a.need("mix").map_err(u)?
+            } else if chord.is_some() {
+                "chords"
+            } else {
+                "both"
+            };
+            if !matches!(mix, "song" | "chords" | "both") {
+                return Err(u("--mix must be song, chords or both".into()));
+            }
+            send(
+                cx,
+                a,
+                "chords_audition",
+                json!({
+                    "clipId": clip, "loop": lp, "from": from, "to": to, "channel": channel, "mix": mix,
+                    "chord": chord, "once": a.has("once") || chord.is_some(), "structure": a.has("structure"), "detail": if a.has("simple") { "simple" } else { "full" },
+                }),
+            )
+        }
         "chords" => match a.num("clip").map_err(u)? {
             Some(clip) => {
                 let detail = if a.has("simple") { "simple" } else { "full" };
@@ -1142,6 +1187,7 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             }
             None => send(cx, a, "chords_model", json!({})),
         },
+        "preview-stop" => send(cx, a, "preview_stop", json!({})),
         "audio-to-midi" => {
             let clip = a.num("clip").map_err(u)?.ok_or_else(|| u("missing --clip".into()))?;
             send(

@@ -564,6 +564,19 @@ export interface AudioToMidiResult {
   patternId?: Id; channelId?: Id; newChannel?: boolean; patternClipId?: Id | null; track?: number; revision?: number;
 }
 /** `chords_to_pattern`: the new pattern (and channel, when `newChannel`) and its Playlist clip. */
+/** `chords_audition`: hear a loop (`loop`, its first full repetition) or `from..to` of the clip: the song's own audio
+ *  (`song`), the chords as block chords on `channel` (`chords`; null = a Synkopa Keys piano not added to the project), or
+ *  `both`, looped until `previewStop` (or once with `once`). Changing only `mix` while it loops keeps its position.
+ *  Nothing in the project changes. */
+export type ChordAuditionMix = 'song' | 'chords' | 'both';
+export interface ChordAuditionArgs {
+  clipId: Id; loop?: number | null; chord?: number; from?: number; to?: number; detail?: ChordDetail; structure?: boolean; channel?: Id | null;
+  mix: ChordAuditionMix; once?: boolean;
+  /** Scope cancellation and live replacement to this panel audition. */
+  token?: number; replace?: boolean;
+}
+/** The span played (project beats), its length in beats and in seconds as heard. */
+export interface ChordAuditionResult { id: number; from: number; to: number; beats: number; secs: number }
 export interface ChordsToPatternResult {
   patternId: Id; channelId: Id; newChannel: boolean; clipId: Id | null; track: number; start: number; chords: number; revision: number;
 }
