@@ -263,9 +263,9 @@ function AIHint({items, onAI}) {
   }, [])
   return (
     <div className="ai-hint" ref={ref}>
-      <span className="ai-hint-label"><Sparkles size={14} aria-hidden="true" />AI for this step</span>
+      <span className="ai-hint-label"><Sparkles size={13} aria-hidden="true" />AI here</span>
       {items.map(([id, label]) => (
-        <button key={id} type="button" onClick={() => onAI(id)}>{label}<ArrowRight size={13} aria-hidden="true" /></button>
+        <button key={id} type="button" onClick={() => onAI(id)}>{label}<ArrowRight size={12} aria-hidden="true" /></button>
       ))}
     </div>
   )
@@ -281,9 +281,9 @@ function Chapter({c, n, onAI}) {
           <p className="lead">{c.lead}</p>
           <p className="chapter-meta"><Keyboard size={15} aria-hidden="true" /><span>{c.how}</span></p>
           <Guide href={docs + c.guide}>Read the guide</Guide>
+          {c.ai && <AIHint items={c.ai} onAI={onAI} />}
         </div>
       </header>
-      {c.ai && <AIHint items={c.ai} onAI={onAI} />}
       <Annotated src={c.src} gif={c.gif} alt={c.alt} spots={c.spots} maxWidth={c.maxWidth} />
     </section>
   )

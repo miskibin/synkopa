@@ -361,11 +361,11 @@ html[data-header=hidden] .wf-ai-li { display: flex; align-items: center; }
 .mode-toggle:not(.is-ai) button:last-of-type { color: var(--accent); }
 .ai-glow { position: absolute; inset: 0; border-radius: 999px; pointer-events: none; animation: ai-glow 1.5s var(--ease) 2; }
 @keyframes ai-glow { 0% { box-shadow: 0 0 0 0 #fdb400cc; background: #fdb40055; } 70% { box-shadow: 0 0 0 12px #fdb40000; background: #fdb40018; } 100% { box-shadow: 0 0 0 12px #fdb40000; background: transparent; } }
-.ai-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: -6px 0 24px; }
-.ai-hint-label { display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; font: 500 12px/1 var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
-.ai-hint button { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 13px 0 14px; border-radius: 999px; background: #18191c; color: #f3f2ee; font-size: 13.5px; font-weight: 550; transition: transform .18s var(--ease), background .18s; }
-.ai-hint button svg { color: var(--brand); transition: transform .2s var(--ease); }
-.ai-hint button:hover { background: #000; transform: translateY(-1px); }
+.ai-hint { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; }
+.ai-hint-label { display: inline-flex; align-items: center; gap: 5px; font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
+.ai-hint button { display: inline-flex; align-items: center; gap: 4px; font-weight: 550; color: var(--ink); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent); text-underline-offset: 4px; transition: text-decoration-color .18s; }
+.ai-hint button svg { color: var(--accent); transition: transform .2s var(--ease); }
+.ai-hint button:hover { text-decoration-color: var(--accent); }
 .ai-hint button:hover svg { transform: translateX(2px); }
 
 /* ---------- AI mode: hero and the axis ---------- */
@@ -434,7 +434,6 @@ html[data-header=hidden] .wf-ai-li { display: flex; align-items: center; }
   .axis-footer { flex-direction: column; align-items: flex-start; gap: 2px; }
   .author { grid-template-columns: 1fr; gap: 12px; }
   .ai-head { text-align: left; } .ai-head .kicker { justify-content: flex-start; } .ai-head .lead { margin-left: 0; }
-  .ai-hint { margin-top: 0; }
 }
 
 /* ---------- Pinned walkthroughs: the screenshot holds still, scrolling moves the spotlight ---------- */
@@ -467,6 +466,8 @@ html[data-header=hidden] .chapter .scrolly { --pin-top: var(--wf-h); }
   .stage .legend-num { width: 28px; height: 28px; }
   .caption { min-height: 4.4em; font-size: 14px; }
   .stage .legend-controls { grid-row: auto; grid-column: 1 / -1; }
+  .stage .legend-wrap { order: 1; }
+  .stage .legend-num { width: 26px; height: 26px; }
   .caption strong { display: block; margin: 0; color: var(--ink); font-weight: 650; }
   .stage .shot { width: min(100%, calc((100cqh - 150px) * var(--ar))); }
 }
@@ -487,3 +488,6 @@ html[data-header=hidden] .chapter .scrolly { --pin-top: var(--wf-h); }
 /* With the card on the image, the line under the tabs would repeat it. */
 @container (min-width: 701px) { .stage .caption { display: none; } }
 @container (max-width: 700px) { .callout { display: none; } }
+
+/* Phones: the pinned stage starts right under the step bar instead of centring, so no empty band appears above it. */
+@media (max-width: 700px) { .stage { align-items: start; padding-top: 10px; } }
