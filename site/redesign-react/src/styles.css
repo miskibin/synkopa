@@ -434,3 +434,37 @@ html[data-header=hidden] .wf-ai-li { display: flex; align-items: center; }
   .ai-head { text-align: left; } .ai-head .kicker { justify-content: flex-start; } .ai-head .lead { margin-left: 0; }
   .ai-hint { margin-top: 0; }
 }
+
+/* ---------- Pinned walkthroughs: the screenshot holds still, scrolling moves the spotlight ---------- */
+:root { --wf-h: 52px; }
+.scrolly { --pin-top: var(--header-h, 64px); --stage-h: calc(100svh - var(--header-h, 64px)); height: calc(var(--stage-h) + var(--n) * 42svh); }
+.chapter .scrolly { --pin-top: calc(var(--header-h, 64px) + var(--wf-h)); --stage-h: calc(100svh - var(--header-h, 64px) - var(--wf-h)); }
+html[data-header=hidden] .chapter .scrolly { --pin-top: var(--wf-h); }
+.stage { position: sticky; top: var(--pin-top); height: var(--stage-h); container-type: size; display: grid; align-items: center; padding-block: 14px; transition: top .32s var(--ease); }
+.stage .annotated { display: flex; flex-direction: column; gap: 12px; max-height: 100%; }
+.stage .shot { width: min(100%, calc((100cqh - 196px) * var(--ar))); aspect-ratio: var(--ar); margin-inline: auto; }
+.stage .shot img { height: 100%; object-fit: cover; }
+.stage .legend-wrap { margin: 0; display: grid; gap: 8px; }
+/* Narrow stage: numbers in a row, the active region explained underneath. */
+.stage .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.stage .legend button { grid-template-columns: 26px; padding: 4px; border-radius: 999px; }
+.stage .legend-text, .stage .legend-progress { display: none; }
+.caption { min-height: 4.4em; max-width: 62ch; margin-inline: auto; text-align: center; font-size: 14px; line-height: 1.45; color: var(--muted); }
+.caption strong { display: block; color: var(--ink); font-size: 15px; font-weight: 650; }
+.stage .legend-controls { justify-content: center; margin: 0; }
+.legend-controls .skip-tour { margin-left: auto; }
+.stage .legend-controls .skip-tour { margin-left: 0; }
+/* Wide stage: legend as a column beside the screenshot. */
+@container (min-width: 880px) {
+  .stage .annotated { display: grid; grid-template-columns: minmax(0, 1fr) 300px; align-items: center; gap: 24px; }
+  .stage .shot { width: min(100%, calc((100cqh - 28px) * var(--ar))); }
+  .stage .legend { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; gap: 4px; }
+  .stage .legend button { grid-template-columns: 26px 1fr; padding: 11px 12px 13px; border-radius: 9px; }
+  .stage .legend-text, .stage .legend-progress { display: block; }
+  .stage .caption { display: none; }
+  .stage .legend-controls { justify-content: flex-start; }
+}
+/* In the AI groups the tool descriptions stay beside a pinned screenshot. */
+@media (min-width: 1081px) {
+  .ai-group.wide-demo .ai-group-body > .tools { position: sticky; top: calc(var(--header-h, 64px) + 32px); }
+}
