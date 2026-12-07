@@ -1,0 +1,45 @@
+name: Import website V10
+on:
+  push:
+    branches:
+      - website/redesign-preview
+    paths:
+      - .github/workflows/import-website-preview.yml
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: website/redesign-preview
+      - name: Fetch and verify preview source
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --max-time 60 'https://sb-40axk3oil9w5.vercel.run/source-v10.zip' -o /tmp/website.zip
+          echo '744d3e027f2e5c618ce138510efff087a0819515c249b8b882576c00a15df999  /tmp/website.zip' | sha256sum --check
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path, PurePosixPath
+          root = Path('site/redesign-react')
+          with zipfile.ZipFile('/tmp/website.zip') as archive:
+              for item in archive.infolist():
+                  name = PurePosixPath(item.filename)
+                  if name.is_absolute() or '..' in name.parts or name.parts[0] not in {'src','public','package.json','package-lock.json','index.html','vite.config.js','README.md'}:
+                      raise ValueError(item.filename)
+                  if item.is_dir():
+                      continue
+                  target = root.joinpath(*name.parts)
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(archive.read(item))
+          PY
+      - name: Commit website files
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add site/redesign-react
+          git diff --cached --quiet && exit 0
+          git commit -m 'Show native high-resolution comping and mixer demonstrations'
+          git push origin HEAD:website/redesign-preview
