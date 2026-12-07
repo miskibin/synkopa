@@ -8,6 +8,7 @@ import { newClip } from '../lib/clipOps';
 import { foldTempo } from '../lib/loopFit';
 import { modeOf, projectKeyFromNotes } from '../lib/projectKey';
 import { chordsOfNotes, feeds, finishChords, soundingNotes, uncovered } from '../lib/chordCoach';
+import { audibleInserts } from '../lib/routing';
 import { mockSampleInfo, mockSimilar, nameTags } from './mockSamples';
 import { delayMs, loopGain } from '../lib/delay';
 import { loopPos, loopSpan, type BeatRange } from '../lib/patLoop';
@@ -1335,16 +1336,16 @@ export class MockBackend implements Backend {
     }
   }
   /** engine `Engine::insert_chords`: the notes exactly, then the audio clips (longest first) where they leave gaps. */
-  async chordsInsert(fxId: Id): Promise<InsertChords> {
+  async chordsInsert(fxId: Id, detailArg?: ChordDetail): Promise<InsertChords> {
     await delay(20);
     const m = this.p.inserts.find(i => i.fx.some(f => f.id === fxId));
     const fx = m?.fx.find(f => f.id === fxId);
     if (!m || !fx) throw new Error(`no effect ${fxId}`);
     if (fx.type !== 'chords') throw new Error(`effect ${fxId} is not a Chords effect`);
-    const detail: ChordDetail = (fx.params.detail ?? 0) >= 0.5 ? 'simple' : 'full';
-    const p = this.p, trackSolo = p.tracks.some(t => t.solo);
+    const detail: ChordDetail = detailArg ?? ((fx.params.detail ?? 0) >= 0.5 ? 'simple' : 'full');
+    const p = this.p, trackSolo = p.tracks.some(t => t.solo), heard = audibleInserts(p);
     const audio = p.clips.filter(c => c.kind === 'audio' && !c.muted && (() => { const t = p.tracks[c.track]; return !!t && !t.muted && (!trackSolo || t.solo); })()
-      && feeds(p, c.insert != null && p.inserts.some(i => i.id === c.insert) ? c.insert : p.tracks[c.track].insert, m.id))
+      && feeds(p, heard, c.insert != null && p.inserts.some(i => i.id === c.insert) ? c.insert : p.tracks[c.track].insert, m.id))
       .sort((a, b) => b.len - a.len);
     const [notes, patternClips] = soundingNotes(p, m.id);
     const flats = p.key != null ? keyUsesFlats(p.key % 12, modeOf(p.scale ?? 1) ?? false)
@@ -1356,7 +1357,10 @@ export class MockBackend implements Backend {
     let audioRead = 0;
     if (this.chordModel) {
       for (const c of audio) {
-        const add = uncovered(covered, (await this.analyzeChords(c.id, detail)).segments.map(s => ({ ...s, name: chordName(s.root, s.quality, flats) })));
+        // like the engine: an unreadable clip leaves the rest standing (audioRead < audioClips)
+        const an = await this.analyzeChords(c.id, detail).catch(() => null);
+        if (!an) continue;
+        const add = uncovered(covered, an.segments.map(s => ({ ...s, name: chordName(s.root, s.quality, flats) })));
         covered.push(...add);
         timeline.push(...add.map((s): [ChordSegment, CoachChord['from']] => [s, 'audio']));
         audioRead++;

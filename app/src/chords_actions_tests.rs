@@ -207,4 +207,6 @@ fn chords_effect_reads_what_its_insert_plays() {
     // its own Simple setting folds the chords
     doc.call("set_param", &json!({ "fxId": fx, "param": "detail", "value": 1 }), None).unwrap();
     assert_eq!(doc.call("chords_insert", &json!({ "fxId": fx }), None).unwrap()["detail"], "simple");
+    // an explicit detail (the automated value the window shows) wins over the saved one
+    assert_eq!(doc.call("chords_insert", &json!({ "fxId": fx, "detail": "full" }), None).unwrap()["detail"], "full");
 }

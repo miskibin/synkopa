@@ -37,3 +37,22 @@ describe('chord coach (engine mirror)', () => {
     expect(nextChord(out, 4.5)).toBe(-1);
   });
 });
+
+describe('chord coach routing (engine mirror)', () => {
+  const ins = (id: number, extra: Record<string, unknown> = {}) => ({ id, vol: 1, muted: false, solo: false, sends: [], ...extra });
+  it('follows only paths that carry sound', async () => {
+    const { feeds } = await import('./chordCoach');
+    const p = { inserts: [ins(0), ins(1, { sends: [{ to: 2, gain: 1 }], master: false }), ins(2)] } as never;
+    const heard = (q: { inserts: { id: number; muted?: boolean }[] }) => new Set(q.inserts.filter(m => !m.muted).map(m => m.id));
+    expect(feeds(p, heard(p), 1, 2)).toBe(true);
+    expect(feeds(p, heard(p), 1, 0)).toBe(true);
+    const zero = { inserts: [ins(0), ins(1, { sends: [{ to: 2, gain: 0 }], master: false }), ins(2)] } as never;
+    expect(feeds(zero, heard(zero), 1, 2)).toBe(false);
+    expect(feeds(zero, heard(zero), 1, 1)).toBe(true);
+    const muted = { inserts: [ins(0), ins(1, { sends: [{ to: 2, gain: 1 }], master: false, muted: true }), ins(2)] } as never;
+    expect(feeds(muted, heard(muted), 1, 0)).toBe(false);
+    expect(feeds(muted, heard(muted), 1, 1)).toBe(true);
+    const down = { inserts: [ins(0), ins(1, { vol: 0 })] } as never;
+    expect(feeds(down, heard(down), 1, 0)).toBe(false);
+  });
+});

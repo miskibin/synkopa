@@ -4,7 +4,7 @@
 import type { ChordDetail, ChordQuality, ChordSegment, CoachChord, Id, Project } from '../api/types';
 import { chordName, simpleQuality, voiceChord } from './chords';
 import { pitchClass, playedNotes } from './projectKey';
-import { reaches } from './routing';
+import { audibleInserts, sendsOf, toMaster } from './routing';
 
 const QUALITIES: ChordQuality[] = ['maj', 'min', '7', 'maj7', 'm7', 'sus2', 'sus4', 'dim'];
 const IV: Record<ChordQuality, number[]> = {
@@ -12,14 +12,31 @@ const IV: Record<ChordQuality, number[]> = {
 };
 const MAX_BEATS = 8192;
 
-/** Insert `from` is heard on `target`: it is it, sends into it, or the target is the master. */
-export const feeds = (p: Pick<Project, 'inserts'>, from: Id, target: Id) => p.inserts[0]?.id === target || reaches(p, from, target);
+/** engine `chord_coach::feeds`: insert `from` is heard on `target` through paths that carry sound — every insert on
+ *  the way (`from` included, `target` not) heard (`heard`: `audibleInserts`) with its fader up, passing on through a
+ *  send above zero or its output to the master. */
+export function feeds(p: Pick<Project, 'inserts'>, heard: ReadonlySet<Id>, from: Id, target: Id): boolean {
+  const master = p.inserts[0]?.id;
+  const stack = [from], seen = new Set<Id>();
+  while (stack.length) {
+    const x = stack.pop()!;
+    if (x === target) return true;
+    if (seen.has(x)) continue;
+    seen.add(x);
+    const m = p.inserts.find(i => i.id === x);
+    if (!m || !heard.has(x) || m.vol <= 0) continue;
+    for (const s of sendsOf(m)) if (s.gain > 0) stack.push(s.to);
+    if (toMaster(m) && x !== master && master != null) stack.push(master);
+  }
+  return false;
+}
 
 export interface Sounding { start: number; end: number; key: number; vel: number }
 
 /** engine `chord_coach::sounding_notes`. */
 export function soundingNotes(p: Project, target: Id): [Sounding[], number] {
   const trackSolo = p.tracks.some(t => t.solo), chans = p.channels ?? [], chanSolo = chans.some(c => c.solo);
+  const heard = audibleInserts(p);
   const out: Sounding[] = [];
   let clips = 0;
   for (const c of p.clips) {
@@ -37,8 +54,10 @@ export function soundingNotes(p: Project, target: Id): [Sounding[], number] {
         const ch = chans.find(x => x.id === n.ch);
         if (!ch || ch.mute || (chanSolo && !ch.solo)) continue;
         const own = ch.insert != null && p.inserts.some(m => m.id === ch.insert) ? ch.insert : tr.insert;
-        if (!feeds(p, own, target)) continue;
         const key = n.p ?? ch.root;
+        // outside the channel's key range a note never sounds (engine `chanfunc::in_range`)
+        if (ch.func && (key < ch.func.keyLo || key > ch.func.keyHi)) continue;
+        if (!feeds(p, heard, own, target)) continue;
         const pc = pitchClass(p, ch, key); if (pc == null) continue;
         const start = c.start + at - from;
         out.push({ start, end: Math.min(start + Math.max(n.len / 4, 1 / 16), c.start + c.len), key: key - (((key % 12) + 12) % 12) + pc, vel: Math.max(0.05, n.v ?? 1) });

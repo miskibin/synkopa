@@ -3033,4 +3033,5 @@ button.chip { color: var(--fg); }
 .coach-seg.nx { background: color-mix(in srgb, #7fd1b9 30%, var(--bg6)); color: var(--fg-hi); }
 .coach-head { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--playhead); }
 .coach-foot { font-size: 11px; color: var(--fg4); align-self: center; }
+.coach-foot.warn { color: var(--amber); }
 .coach .ctlrow { padding: 10px 0 0; }

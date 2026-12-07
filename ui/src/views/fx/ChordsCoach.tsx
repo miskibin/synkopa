@@ -16,6 +16,7 @@ import { t } from '../../lib/i18n';
 import { chordName } from '../../lib/chords';
 import { CHORDS, installChordModel, refreshChordModel } from '../../state/chords';
 import { findFx, insName, S } from '../../state/store';
+import { autoDisplay } from '../../state/automation';
 import { curBeat } from '../../state/telemetry';
 import { addFrameTask } from '../../ui/frameLoop';
 
@@ -28,23 +29,26 @@ export function ChordsCoach(props: { fx: Fx; controls: JSX.Element }) {
   const [err, setErr] = createSignal<string | null>(null);
   const [installed, setInstalled] = createSignal(0);
   refreshChordModel();
-  const detail = () => ((props.fx.params.detail ?? 0) >= 0.5 ? 1 : 0);
-  const capo = () => Math.max(0, Math.min(7, Math.round(props.fx.params.capo ?? 0)));
+  // the values the controls show: automated ones follow the playhead like the engine plays them
+  const param = (id: string) => autoDisplay({ kind: 'fx', fxId: props.fx.id, param: id }) ?? props.fx.params[id] ?? 0;
+  const detail = createMemo(() => (param('detail') >= 0.5 ? 1 : 0));
+  const capo = createMemo(() => Math.max(0, Math.min(7, Math.round(param('capo')))));
   const insert = () => findFx(props.fx.id)?.m;
 
   // read again on every project change (cheap after an audio source's first analysis), a little after the last one
-  let req = 0, timer: ReturnType<typeof setTimeout> | undefined;
+  // (`have` is not a signal: the reply must not schedule the next request)
+  let req = 0, have = false, timer: ReturnType<typeof setTimeout> | undefined;
   effect(() => {
-    void S.revision; void detail(); void installed();
-    const id = ++req, fxId = props.fx.id;
+    void S.revision; void installed();
+    const id = ++req, fxId = props.fx.id, d = detail() ? 'simple' : 'full';
     clearTimeout(timer);
     timer = setTimeout(() => {
       setLoading(true);
-      be().chordsInsert(fxId)
-        .then(r => { if (id === req) { setRes(r); setErr(null); } })
+      be().chordsInsert(fxId, d)
+        .then(r => { if (id === req) { have = true; setRes(r); setErr(null); } })
         .catch(e => { if (id === req) setErr(String((e as Error)?.message ?? e)); })
         .finally(() => { if (id === req) setLoading(false); });
-    }, res() ? 150 : 0);
+    }, have ? 150 : 0);
   });
   onCleanup(() => { clearTimeout(timer); req++; });
 
@@ -61,9 +65,10 @@ export function ChordsCoach(props: { fx: Fx; controls: JSX.Element }) {
     const l = n >= 0 ? Math.ceil(cs[n].start - beat - 1e-6) : 0;
     if (l !== left()) setLeft(l);
     if (bar) {
-      const from = c >= 0 ? cs[c].start : n > 0 ? cs[n - 1].end : beat;
-      const span = n >= 0 ? cs[n].start - from : 0;
-      bar.style.width = span > 0 ? `${Math.max(0, Math.min(1, (beat - from) / span)) * 100}%` : '0%';
+      // through the sounding chord; in a gap, from the chord before (or the start) to the next one
+      const from = c >= 0 ? cs[c].start : n > 0 ? cs[n - 1].end : 0;
+      const to = c >= 0 ? cs[c].end : n >= 0 ? cs[n].start : from;
+      bar.style.width = to > from ? `${Math.max(0, Math.min(1, (beat - from) / (to - from))) * 100}%` : '0%';
     }
     if (lane) lane.style.transform = `translateX(${(LEAD - beat) * PXB}px)`;
   });
@@ -77,6 +82,8 @@ export function ChordsCoach(props: { fx: Fx; controls: JSX.Element }) {
     return a && n ? t('c.coach.fromBoth') : a ? t('c.coach.fromAudio') : t('c.coach.fromNotes');
   };
   const size = () => fmtBytes(CHORDS.model?.bytes ?? 17_000_000);
+  /** Audio clips that play into the insert but could not be read (missing file, not loaded). */
+  const unread = () => { const r = res(); return r && !r.needsModel ? r.audioClips - r.audioRead : 0; };
   const nothing = () => { const r = res(); return !!r && r.audioClips === 0 && r.patternClips === 0; };
 
   return (
@@ -130,6 +137,7 @@ export function ChordsCoach(props: { fx: Fx; controls: JSX.Element }) {
       <div class="ctlrow">
         {props.controls}
         <div style={{ flex: 1 }} />
+        <Show when={unread()}>{n => <span class="coach-foot warn" data-coach-unread>{t('c.coach.unread', { n: n() })}</span>}</Show>
         <Show when={chords().length}>
           <span class="coach-foot">{(chords().length === 1 ? t('c.coach.count1') : t('c.coach.count', { n: chords().length })) + ' · ' + source()}</span>
         </Show>

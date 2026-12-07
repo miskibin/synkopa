@@ -58,10 +58,32 @@ pub struct InsertChords {
     pub needs_model: bool,
 }
 
-/// Whether insert `from` is heard on insert `target`: it is the target, sends into it (directly
-/// or through other inserts), or the target is the master (everything ends there).
-pub fn feeds(p: &Project, from: Id, target: Id) -> bool {
-    p.inserts.first().is_some_and(|m| m.id == target) || crate::routing::reaches(p, from, target)
+/// Whether insert `from` is heard on insert `target` through paths that carry sound: every insert
+/// on the way (`from` included, `target` not) is heard (`heard`: [`crate::routing::audible`], by
+/// index) with its fader up, and passes on through a send above zero or its output to the master.
+pub fn feeds(p: &Project, heard: &[bool], from: Id, target: Id) -> bool {
+    let master = p.inserts.first().map(|m| m.id);
+    let mut stack = vec![from];
+    let mut seen: Vec<Id> = vec![];
+    while let Some(x) = stack.pop() {
+        if x == target {
+            return true;
+        }
+        if seen.contains(&x) {
+            continue;
+        }
+        seen.push(x);
+        let Some(i) = p.inserts.iter().position(|m| m.id == x) else { continue };
+        let m = &p.inserts[i];
+        if !heard.get(i).copied().unwrap_or(false) || m.vol <= 0.0 {
+            continue;
+        }
+        stack.extend(m.sends.iter().filter(|s| s.gain > 0.0).map(|s| s.to));
+        if m.master && Some(x) != master {
+            stack.extend(master);
+        }
+    }
+    false
 }
 
 /// A sounding note on the timeline: project beats, MIDI key, velocity.
@@ -82,6 +104,7 @@ const MAX_BEATS: f64 = 8192.0;
 pub fn sounding_notes(p: &Project, target: Id) -> (Vec<Sounding>, usize) {
     let any_track_solo = p.tracks.iter().any(|t| t.solo);
     let any_chan_solo = p.channels.iter().any(|c| c.solo);
+    let heard = crate::routing::audible(p);
     let mut out = vec![];
     let mut clips = 0;
     for c in p.clips.iter().filter(|c| c.kind == ClipKind::Pat && !c.muted) {
@@ -105,10 +128,15 @@ pub fn sounding_notes(p: &Project, target: Id) -> (Vec<Sounding>, usize) {
                 if ch.mute || (any_chan_solo && !ch.solo) {
                     continue;
                 }
-                if !feeds(p, ch.insert.filter(|id| p.insert(*id).is_some()).unwrap_or(tr.insert), target) {
+                // outside the channel's key range a note never sounds (`chanfunc::in_range`)
+                let played = n.p.unwrap_or(ch.root);
+                if !crate::chanfunc::in_range(&ch.func, played) {
                     continue;
                 }
-                let Some(key) = sounding_key(p, ch, n.p.unwrap_or(ch.root)) else { continue };
+                if !feeds(p, &heard, ch.insert.filter(|id| p.insert(*id).is_some()).unwrap_or(tr.insert), target) {
+                    continue;
+                }
+                let Some(key) = sounding_key(p, ch, played) else { continue };
                 // a note is cut at its clip's end like playback cuts it
                 let start = c.start + at - from;
                 let end = (start + (f64::from(n.len) / 4.0).max(1.0 / 16.0)).min(c.start + c.len);

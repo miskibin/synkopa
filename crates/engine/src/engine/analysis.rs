@@ -362,12 +362,13 @@ impl Engine {
             return Err(EngineError::Msg("no such insert".into()));
         }
         let any_solo = p.tracks.iter().any(|t| t.solo);
+        let heard = crate::routing::audible(&p);
         let mut audio: Vec<Clip> = p
             .clips
             .iter()
             .filter(|c| c.kind == ClipKind::Audio && !c.muted)
             .filter(|c| p.tracks.get(c.track as usize).is_some_and(|t| p.track_audible_with(t, any_solo)))
-            .filter(|c| cc::feeds(&p, p.clip_insert(c), insert_id))
+            .filter(|c| cc::feeds(&p, &heard, p.clip_insert(c), insert_id))
             .cloned()
             .collect();
         // the full song first, a short stem only where nothing longer plays
@@ -396,7 +397,9 @@ impl Engine {
         let mut audio_read = 0;
         if let Some(model) = model {
             for c in &audio {
-                let frames = self.source_chords(c.source, c.norm, c.rev)?;
+                // a clip whose audio cannot be read (missing file, not decoded yet) leaves the
+                // rest standing: `audio_read` < `audio_clips` says so
+                let Ok(frames) = self.source_chords(c.source, c.norm, c.rev) else { continue };
                 let dur = p.sources.iter().find(|s| s.id == c.source).map(|s| s.dur).unwrap_or(0.0);
                 let segs = chords_of_clip(c, p.bpm, dur, &frames, detail, flats, model.to_string()).segments;
                 let add = cc::uncovered(&covered, &segs);

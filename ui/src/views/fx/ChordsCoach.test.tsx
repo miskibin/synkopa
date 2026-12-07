@@ -78,4 +78,32 @@ describe('Chords effect window', () => {
     await until(() => expect(text('[data-coach="now"] [data-coach-name]')).toBe('Cm'));
     expect(text('[data-coach="now"] [data-coach-shape]')).toBe('Capo 3 · Am shape');
   });
+
+  it('the bar fills through the last chord too', async () => {
+    await mock.chordsModelInstall();
+    const r = await mock.importAudio({ paths: ['C:/Music/song.wav'], track: 0, beat: 0 });
+    const c = (await mock.getState()).project.clips.find(x => x.id === r.clipIds[0])!;
+    await mock.applyOps([{ op: 'putClips', clips: [{ ...c, offset: 0, len: 16 }] }]);
+    store.replaceState(await mock.getState());
+    ui.setU('start', 14);
+    mount();
+    await until(() => expect(text('[data-coach="now"] [data-coach-name]')).toBe('Bb7'));
+    await until(() => expect(root().querySelector<HTMLElement>('.coach-bar > div')!.style.width).toBe('50%'));
+    expect(text('[data-coach="next"] [data-coach-name]')).toBe('End of the chords');
+  });
+
+  it('an unreadable clip is reported without hiding the rest', async () => {
+    await mock.chordsModelInstall();
+    const r = await mock.importAudio({ paths: ['C:/Music/song.wav'], track: 0, beat: 0 });
+    store.replaceState(await mock.getState());
+    const m = mock as unknown as { analyzeChords: (...a: unknown[]) => Promise<unknown> };
+    const orig = m.analyzeChords;
+    m.analyzeChords = async () => { throw new Error('audio not loaded'); };
+    try {
+      mount();
+      await until(() => expect(text('[data-coach-unread]')).toContain('1'));
+      expect(r.clipIds.length).toBe(1);
+      expect(root().querySelector('[role="alert"]')).toBeNull();
+    } finally { m.analyzeChords = orig; }
+  });
 });

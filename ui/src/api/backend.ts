@@ -146,7 +146,8 @@ export interface Backend {
   /** The Chords effect's timeline: the chords of everything its insert plays (pattern notes exactly; audio clips
    *  through the chord model when installed, else `needsModel`). Its own Chords setting is the detail. The first
    *  call per audio source takes a second or two. */
-  chordsInsert(fxId: Id): Promise<InsertChords>;
+  /** The chords the Chords effect `fxId`'s insert plays, at `detail` (default: the effect's own setting). */
+  chordsInsert(fxId: Id, detail?: ChordDetail): Promise<InsertChords>;
   structureModelStatus(): Promise<StructureModelStatus>;
   structureModelInstall(): Promise<StructureModelStatus>;
   structureCancel(clipId?: Id): Promise<void>;
@@ -589,7 +590,7 @@ export function tauriBackend(): Backend {
     chordsModelStatus: () => invoke('chords_model_status'),
     chordsModelInstall: () => invoke('chords_model_install'),
     chordsAnalyze: (clipId, detail, structure = false) => invoke('chords_analyze', { clipId, detail: detail ?? null, structure }),
-    chordsInsert: fxId => invoke('chords_insert', { fxId }),
+    chordsInsert: (fxId, detail) => invoke('chords_insert', { fxId, detail: detail ?? null }),
     structureModelStatus: () => invoke('structure_model'),
     structureModelInstall: () => invoke('structure_model_install'),
     structureCancel: clipId => invoke('structure_cancel', { clipId: clipId ?? null }),

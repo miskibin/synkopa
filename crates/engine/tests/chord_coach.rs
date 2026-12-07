@@ -128,3 +128,43 @@ fn audio_without_the_model_asks_for_it_and_bad_inserts_are_refused() {
     assert!(m.needs_model && m.chords.len() == 4);
     assert!(e.insert_chords(999_999, Detail::Full).is_err());
 }
+
+#[test]
+fn only_paths_that_carry_sound_count() {
+    let (e, ids) = engine(Some(1), 4.0);
+    let put = |f: &dyn Fn(&mut Insert)| {
+        let mut m = e.project().insert(ids[1]).unwrap().clone();
+        f(&mut m);
+        e.apply(&[Op::PutInsert { insert: m }], false, None).unwrap();
+    };
+    // a send at zero carries nothing: insert 2 and the master go quiet, insert 1 still hears it
+    put(&|m| m.sends[0].gain = 0.0);
+    assert!(names(&e, ids[2], Detail::Full).is_empty());
+    assert!(names(&e, ids[0], Detail::Full).is_empty());
+    assert_eq!(names(&e, ids[1], Detail::Full).len(), 4);
+    // a muted insert passes nothing on, but its own Chords effect still follows it
+    put(&|m| {
+        m.sends[0].gain = 1.0;
+        m.muted = true;
+    });
+    assert!(names(&e, ids[0], Detail::Full).is_empty());
+    assert_eq!(names(&e, ids[1], Detail::Full).len(), 4);
+    // straight to the master when it does not route only to its send
+    put(&|m| {
+        m.muted = false;
+        m.sends.clear();
+        m.master = true;
+    });
+    assert_eq!(names(&e, ids[0], Detail::Full).len(), 4);
+    assert!(names(&e, ids[2], Detail::Full).is_empty());
+}
+
+#[test]
+fn notes_outside_the_channels_key_range_never_sound() {
+    let (e, ids) = engine(Some(1), 4.0);
+    let mut ch = e.project().channels.last().unwrap().clone();
+    // only the bass notes (41..48) are in range: single notes name no chord
+    ch.func.key_hi = 50;
+    e.apply(&[Op::PutChannel { channel: ch, index: None }], false, None).unwrap();
+    assert!(names(&e, ids[1], Detail::Full).is_empty());
+}
