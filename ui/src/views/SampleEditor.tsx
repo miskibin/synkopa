@@ -9,6 +9,8 @@ import { baseName, clamp, dbg, dbText, panText } from '../lib/format';
 import { t, type TranslationKey } from '../lib/i18n';
 import { envelopeGraph, msText, STAGES, TENSION_KEY, type Bent, type Stage } from '../lib/sampler';
 import * as A from '../state/actions';
+import * as CA from '../state/comp';
+import { takeAt, usedBeats } from '../lib/comp';
 import { autoDisplay, autoTweak, autoWheel, controlMenu, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
 import { locateMatches } from '../state/locate';
 import { openStems } from '../state/stems';
@@ -60,12 +62,17 @@ export function SampleEditor() {
 function EditorTarget(props: { target: SampleTarget }) {
   const id = props.target.id;
   if (props.target.kind === 'clip') {
-    const clip = () => S.project.clips.find(c => c.id === id && c.kind === 'audio');
+    const any = () => S.project.clips.find(c => c.id === id);
+    const clip = () => { const c = any(); return c?.kind === 'audio' ? c : undefined; };
     const source = () => {
       const ref = clip()?.ref;
       return S.project.sources.find(s => s.id === ref);
     };
-    return <Show when={clip() && source()}><ClipSample clip={() => clip()!} source={() => source()!} /></Show>;
+    // a comp clip shows its takes; flattened, the same clip is an audio clip and the window follows it
+    const comp = () => { const c = any(); return c?.kind === 'comp' && CA.compById(c.ref) ? c : undefined; };
+    return <Show when={!!comp()} fallback={<Show when={clip() && source()}><ClipSample clip={() => clip()!} source={() => source()!} /></Show>}>
+      <CompSample id={id} clip={() => comp()!} />
+    </Show>;
   }
   const channel = () => { const c = chanById(id); return c?.kind === 'sample' ? c : undefined; };
   return <Show when={channel()}>{c => <ChannelSample channel={c} />}</Show>;
@@ -85,6 +92,8 @@ interface WaveProps {
   title: TranslationKey;
   drag: (handle: Handle) => (delta: number) => DragEdit | undefined;
   reset?: (handle: Handle) => void;
+  /** Shown only: no region or fade markers to drag (a comp's take, whose edges the comp decides). */
+  readOnly?: boolean;
   /** A sampler's loop, in the waveform's display fractions; null while it plays once. `xfade`
    *  is the crossfade's width before the loop (after it when the sample plays reversed). */
   loop?: () => { start: number; end: number; xfade: number; pingpong: boolean; reversed: boolean } | null;
@@ -410,7 +419,7 @@ function SampleWave(props: WaveProps) {
       // only on a marker: two clicks on the waveform are two auditions (FL), never a reset of the trim
       onDblClick={e => { const h = handleAt(e); if (h) props.reset?.(h); }}>
       <canvas ref={canvas} />
-      <Show when={props.source()}>
+      <Show when={props.source() && !props.readOnly}>
         <For each={HANDLES}>{handle => <div data-sample-handle={handle} title={t(HANDLE_LABELS[handle])}
           style={{ left: position(handle) * 100 + '%' }} />}</For>
       </Show>
@@ -713,6 +722,118 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
       setRoot: key => { commit([put({ root: key })], t('d.smp.rootCh')); say(t('b.pk.rootSay', { name: src().name, note: noteName(key) })); },
     }}
   />;
+}
+
+/**
+ * A comp clip in the sample window: what the comp plays as a whole (its LED, pan, volume, mixer
+ * insert and fades: the clip's, as for an audio clip) over one of its takes, the one heard where
+ * it was opened. Pitch, length and the other sound tools work on one file: Flatten makes the comp
+ * one, and this window then shows it as an audio clip.
+ */
+function CompSample(props: { id: Id; clip: () => Clip }) {
+  const c = props.clip;
+  const id = 'comp' + props.id;
+  const comp = () => CA.compById(c().ref);
+  const takes = () => comp()?.takes ?? [];
+  const take = () => { const want = U.editor?.take; return takes().find(x => x.id === want) ?? takes().find(x => x.id === takeAt(c(), comp()!, c().offset)) ?? takes()[0]; };
+  const src = () => { const tk = take(); return tk ? S.project.sources.find(x => x.id === tk.ref) : undefined; };
+  const color = () => take()?.color ?? S.project.tracks[c().track]?.color ?? src()?.color ?? 'var(--fg4)';
+  const spb = () => 60 / S.project.bpm;
+  const trackInsert = () => S.project.tracks[c().track]?.insert ?? 0;
+  const insert = () => { const own = c().insert; return own != null && S.project.inserts.some(m => m.id === own) ? own : trackInsert(); };
+  onMount(() => setPage('sample'));
+  // the clip's own: a copy of the clip plays the same comp at its own level, pan and insert
+  const put = (patch: Partial<Clip>): Op => ({ op: 'putClips', clips: [{ ...plain(c()), ...patch }] });
+  const used = (tid: Id) => usedBeats(comp()!, tid) > 0;
+  /** The take plays over the whole clip already: nothing for Use whole take to do. */
+  const whole = () => {
+    const tk = take(), cp = comp(); if (!tk || !cp) return true;
+    const lo = Math.max(tk.start, c().offset), hi = Math.min(tk.start + tk.len, c().offset + c().len);
+    return hi <= lo || cp.regions.some(r => r.take === tk.id && r.from <= lo + 1e-6 && r.to >= hi - 1e-6);
+  };
+  const pick = (tid: Id) => setU('editor', ed => ed && { ...ed, take: tid });
+  const preview = () => {
+    const s = src(); if (!s) return;
+    setU('previewPath', null);
+    void be().previewSource(s.id).catch(e => say(String(e)));
+  };
+  const previewPosition = () => {
+    const f = tele.frame, s = src();
+    if (!f.previewing || f.previewPos < 0 || !s || !s.dur) return null;
+    return clamp(f.previewPos / s.dur, 0, 1);
+  };
+  const level = (key: 'gain' | 'pan') => {
+    const gain = key === 'gain', lo = gain ? -24 : -1, hi = gain ? 12 : 1;
+    return <SampleKnob size="hd" id={id + key} label={gain ? 'd.smp.k.vol' : 'd.smp.k.pan'} menuTip="d.smp.compNoAuto"
+      position={() => (c()[key] - lo) / (hi - lo)} display={() => gain ? dbText(c()[key]) : panText(c()[key])} zero={gain ? undefined : -lo / (hi - lo)}
+      defaultPosition={-lo / (hi - lo)} op={x => put({ [key]: lo + x * (hi - lo) })} color={color} arc={gain ? undefined : 'var(--pan)'} />;
+  };
+  const fadeKnob = (key: 'fadeIn' | 'fadeOut') => {
+    const limit = () => Math.max(0, c().len * spb() - c()[key === 'fadeIn' ? 'fadeOut' : 'fadeIn']);
+    return <SampleKnob size="hd" id={id + key} label={FADE_LABELS[key]} title={key === 'fadeIn' ? 'b.sm.fadeInKnobTip' : 'b.sm.fadeOutKnobTip'}
+      position={() => fadeToT(c()[key], limit())} display={() => msText(c()[key] * 1000)} defaultPosition={0}
+      op={v => put({ [key]: Math.round(fadeFromT(v, limit()) * 1000) / 1000 })} />;
+  };
+  const toggleMute = () => { const on = !c().muted; commit(muteOps([plain(c())], on), t(on ? 'a.pl.mute' : 'a.pl.unmute')); say((comp()?.name ?? '') + ' · ' + t(on ? 'b.pe.ledMuted' : 'b.pe.ledActive')); };
+  const resize = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const start = U.editor!.w, sx = e.clientX;
+    track(ev => {
+      const max = window.innerWidth - 20;
+      const w = clamp(start + ev.clientX - sx, Math.min(520, max), max);
+      setU('editor', ed => ed && { ...ed, w, x: clamp(ed.x, 0, window.innerWidth - w) });
+    }, null, 'ew-resize');
+  };
+  const span = () => {
+    const tk = take(), s = src(); if (!tk || !s || !s.dur) return { start: 0, end: 1, fadeIn: 0, fadeOut: 0 };
+    return { start: clamp(tk.offset * spb() / s.dur, 0, 1), end: clamp((tk.offset + tk.len) * spb() / s.dur, 0, 1), fadeIn: 0, fadeOut: 0 };
+  };
+
+  return (
+    <ChannelFrame class="smpwin" editor geom={() => U.editor!} front={() => A.editorFront()} move={(x, y) => setU('editor', ed => ed && { ...ed, x, y })}
+      close={A.closeEditor} closeTip={t('d.smp.close')}
+      icon={<InstIcon id={(src() && sampleIcon(src()!)) ?? 'sample'} size={14} />} color={color()} name={comp()?.name ?? ''}
+      description={t('d.smp.compKind', { track: S.project.tracks[c().track]?.name ?? '', takes: CA.takesLabel(takes().length) })}
+      showInsert={() => showInsert(insert())}
+      strip={<>
+        <button class={['rkled', { on: !c().muted }]} data-clip-led aria-pressed={c().muted ? 'false' : 'true'} aria-label={t('b.pe.ledLabel', { name: comp()?.name ?? '' })}
+          title={t('b.sm.clipLed', { state: t(c().muted ? 'b.pe.ledMuted' : 'b.pe.ledActive') })}
+          onPointerDown={e => { e.stopPropagation(); e.preventDefault(); if (e.button === 0) toggleMute(); }}
+          onClick={e => { if (e.detail === 0) toggleMute(); }}><span /></button>
+        {level('pan')}{level('gain')}
+        <InsertPicker value={c().insert != null && S.project.inserts.some(m => m.id === c().insert) ? c().insert! : null} master
+          nullLabel={t('d.smp.likeTrack', { name: insName(S.project.inserts.find(m => m.id === trackInsert()) ?? S.project.inserts[0]) })}
+          ops={ins => [put({ insert: ins })]} free={{ name: comp()?.name ?? '', color: color() }}
+          label={t('d.smp.routing')} wheelKey={id + 'route'} title={t('d.smp.compMixer.tip', { track: S.project.tracks[c().track]?.name ?? '' })} />
+      </>}
+      preview={{ act: () => (U.previewing ? void be().previewStop() : preview()), stop: () => U.previewing, disabled: () => !src() }}
+      boundary={t('d.ui.pn.sample')} resize={{ start: resize, tip: t('d.smp.resize') }}>
+      <div class="smprow" data-comp-takes>
+        <span class="tag9">{t('d.smp.take')}</span>
+        <label class="chip" title={t('d.smp.takeTip')}>
+          <select aria-label={t('d.smp.take')} value={take()?.id ?? ''} onChange={e => pick(Number(e.currentTarget.value))}>
+            <For each={takes()}>{tk => <option value={tk.id}>{tk.name + (used(tk.id) ? '' : ' · ' + t('d.smp.takeUnused'))}</option>}</For>
+          </select>
+        </label>
+        <button class="smallbtn" data-whole-take disabled={whole()} title={t(whole() ? 'd.smp.wholeTakeIs' : 'd.smp.wholeTakeTip')}
+          onClick={() => { const tk = take(), cp = comp(); if (tk && cp) CA.useWholeTake({ clip: c(), comp: cp }, tk); }}>{t('a.cp.wholeTake')}</button>
+      </div>
+      <div class="smpwavebox">
+        <SampleWave source={src} color={color} normalized={() => false} reversed={() => false} region={span} preview={preview} previewPosition={previewPosition}
+          title="d.smp.takeWaveTip" readOnly drag={() => () => undefined} />
+      </div>
+      <div class="chsrc">
+        <span class="ell" title={src()?.path ?? ''}>{baseName(src()?.path ?? '') || t('b.cw.noFile')}</span>
+        <span class="mono">{src() ? (take()!.offset * spb()).toFixed(2) + '–' + ((take()!.offset + take()!.len) * spb()).toFixed(2) + ' / ' + src()!.dur.toFixed(2) + ' s · ' + fileFormat(src()!) : ''}</span>
+        <button class="smallbtn" data-flatten title={t('d.smp.flattenTip')} onClick={() => CA.flatten(c().id)}>{t('a.pl.flattenComp')}</button>
+      </div>
+      <div class="smprow smpenvrow" data-fades-row>
+        <span class="tag9">{t('b.sm.fadesRow')}</span>
+        <div class="smpenvknobs">{fadeKnob('fadeIn')}{fadeKnob('fadeOut')}</div>
+      </div>
+    </ChannelFrame>
+  );
 }
 
 function ChannelSample(props: { channel: () => SampleChannel }) {

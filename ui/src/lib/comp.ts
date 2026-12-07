@@ -247,3 +247,9 @@ export function validateComp(p: Project, comp: Comp): Comp {
   for (let i = 1; i < rs.length; i++) if (rs[i].from < rs[i - 1].to - EPS) throw new Error('comp regions overlap');
   return { ...structuredClone(comp), regions: mergeRegions(rs) };
 }
+
+/** The take of comp clip `c` heard at comp beat `cb` (its first region's take in a gap, else its first take). */
+export function takeAt(c: Pick<Clip, 'offset' | 'len'>, comp: Comp, cb: number): Id | undefined {
+  const inClip = comp.regions.filter(r => r.to > c.offset && r.from < c.offset + c.len);
+  return (inClip.find(r => cb >= r.from && cb < r.to) ?? inClip[0] ?? comp.regions[0])?.take ?? comp.takes[0]?.id;
+}
