@@ -1,4 +1,4 @@
-import { LoopSketchpad } from './LoopSketchpad';
+import { openGenerate } from '../state/generate';
 import { recentSamples, rememberSample } from '../state/recentSamples';
 import { favs, isFav, toggleFav } from '../state/browserFavs';
 import { createMemo, For, Match, Show, Switch } from 'solid-js';
@@ -761,7 +761,6 @@ function FileList(props: { k: string }) {
 }
 
 function LibraryTab() {
-  const [sketch, setSketch] = createSignal(false);
   let contentEl: HTMLDivElement | undefined;
   onMount(() => {
     void ensure(STD);
@@ -1026,9 +1025,8 @@ function LibraryTab() {
           <For each={instrumentKits()}>{kitRow}</For>
         </Show>
         </div>
-        <button type="button" class="bhead" style={{ width: '100%', background: 'transparent', border: 0 }} onClick={() => setSketch(true)}>Loop Sketchpad…</button>
+        <button type="button" class="bhead" style={{ width: '100%', background: 'transparent', border: 0 }} onClick={() => openGenerate('loop')}>{t('gen.menu')}</button>
       </div>
-      <Show when={sketch()}><LoopSketchpad close={() => setSketch(false)} /></Show>
     </>
   );
 }
