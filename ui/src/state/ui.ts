@@ -92,6 +92,8 @@ export interface UiState {
   /** "Load FX chain preset" list for an insert, opened at x/y. */
   fxChainWin: { insId: Id; x: number; y: number } | null;
   musicWin: MusicWin | null;
+  /** The "New song sketch" dialog (the Song Starter's genre picker). */
+  newProjWin: boolean;
   /** The "Missing audio" dialog (relink moved files). */
   missingOpen: boolean;
   /** The "Import MIDI" dialog: the file, where a new pattern goes, or the channel a part goes into. */
@@ -164,7 +166,7 @@ export const [U, setU] = createStore<UiState>({
   tool: 'draw', snap: -1, bw: 22, sel: [], cur: { kind: 'pat', ref: 1, clipId: null },
   start: 0, follow: true, alt: false,
   mixMin: false, mixView: false, mixSel: 6, fxSel: 903, fxDrag: null, mixMulti: [],
-  plugs: [], plugsHidden: false, tuckZ: 0, editor: null, menu: null, help: false, settings: false, exportOpen: false, midiMaps: false, exportBusy: false, vstPicker: null, fxPicker: null, fxChainWin: null, musicWin: null, missingOpen: false, midiWin: null, lfo: null,
+  plugs: [], plugsHidden: false, tuckZ: 0, editor: null, menu: null, help: false, settings: false, exportOpen: false, midiMaps: false, exportBusy: false, vstPicker: null, fxPicker: null, fxChainWin: null, musicWin: null, newProjWin: false, missingOpen: false, midiWin: null, lfo: null,
   openingProject: false,
   projectZipBusy: false,
   readout: t('d.ui.ready'),

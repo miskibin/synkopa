@@ -43,6 +43,7 @@ import { chanWin, closeChannelWindow, toggleChannelWindow } from './views/Channe
 import { channels } from './state/pattern';
 import { MusicDialog } from './views/MusicDialog';
 import { GenerateHost } from './views/GenerateDialog';
+import { NewProjectDialog } from './views/NewProjectDialog';
 import { StemsDialog } from './views/StemsDialog';
 import { AudioMidiDialog } from './views/AudioMidiDialog';
 import { MidiMapsDialog } from './views/MidiMapsDialog';
@@ -450,6 +451,7 @@ export function App() {
       <FxPickerHost />
       <FxChainsHost />
       <MusicDialog />
+      <NewProjectDialog />
       <StemsDialog />
       <GenerateHost />
       <AudioMidiDialog />

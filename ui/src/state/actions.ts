@@ -1,5 +1,5 @@
 // Commands shared by the toolbar, keyboard, menus and views.
-import { newProjectIdentity, projectSavedTo } from './keySuggest';
+import { newProjectIdentity, projectId as projectInstanceId, projectSavedTo } from './keySuggest';
 import { batch, createSignal } from '../lib/reactive';
 import { shownFloating } from './winOrder';
 import { be } from '../api/backend';
@@ -35,6 +35,8 @@ import { closeEditor as closePluginWindow, editorOpen as pluginWindowOpen, showP
 /** The signature map the song positions read: bar numbers follow the meters. */
 const sigs = createMemo(() => compiledSig(S.project.sigPoints));
 import { refreshRecent } from './recent';
+import { libPath } from '../lib/factory';
+import { starterOps, starterStyle, styleFiles, type StarterId, type StarterSources } from './starter';
 
 // ---------- transport ----------
 /** Recording is on but no track is armed: the engine plays and records nothing. */
@@ -269,6 +271,54 @@ export async function projectNew(demo = false): Promise<boolean> {
     say(t(demo ? 'd.act.demoproj' : 'd.act.newproj'));
     return true;
   } catch (e) { say(t('d.act.newfail', { err: String(e) })); return false; }
+}
+
+/** File → New song sketch / the welcome dialog's starter: a fresh project filled by the
+ *  Song Starter's genre recipes (`state/starter.ts`). A new empty project first (the
+ *  same guard and draft handling as `projectNew`), then the recipe's recorded one-shots
+ *  are imported as sources (`importAudio`, like every sample import — sources are not
+ *  undoable state), and the sketch lands as the first undo step: undo takes the whole
+ *  sketch back, redo brings it back. Single-flight across reset, import and commit: a
+ *  second Create during the awaits cannot stack a second sketch onto the project the
+ *  first one is building for. And the sketch lands only on the project it was built
+ *  for: a project identity captured from the fresh project is re-checked after every
+ *  await and in the commit guard, because a project opened mid-flow replaces the
+ *  revision (possibly with the same number) — revision is not identity. */
+let starterRunning = false;
+export async function starterCreate(id: StarterId, seed: number): Promise<boolean> {
+  endWheelGestures();
+  if (starterRunning || U.openingProject || inGesture()) { say(t('d.act.guard.busy')); return false; }
+  starterRunning = true; // set before the first await: a second Create must not slip in
+  try {
+    if (!(await guardUnsaved(t('d.act.guard.new'), { archiveDraft: false }))) return false;
+    acceptReply(await enqueue(() => be().projectNew(false)));
+    afterProjectLoad();
+    const mine = projectInstanceId(); // this fresh project, not whatever opens next
+    await refreshRecent();
+    const lanes = starterStyle(id);
+    const files = styleFiles(id);
+    let src: StarterSources = {};
+    if (projectInstanceId() !== mine) return false; // an open during refreshRecent
+    if (files.length) {
+      // through the mutating queue: the engine's import commits onto whatever project is
+      // live when the decode finishes, so an open must wait for the samples, not race them
+      const r = await enqueue(() => be().importAudio({ paths: files.map(libPath), step: false }));
+      if (r.errors.length) { say(t('d.starter.importFail', { err: r.errors[0]?.error ?? '?' })); return false; }
+      await resync(); // the source ids the ops below name must be in the store too
+      const byPath = new Map(r.sourceIds.map((sid, k) => [files[k], sid]));
+      for (const [key, lane] of Object.entries({ chords: lanes.chords, melody: lanes.melody, bass: lanes.bass })) {
+        if (lane?.file) (src as Record<string, Id>)[key] = byPath.get(lane.file)!;
+      }
+    }
+    if (projectInstanceId() !== mine) return false; // an open during the import: it never gets the sketch
+    const projRev = S.revision;
+    const ops = starterOps(S.project, id, seed, src);
+    if (!await commit(ops, t('d.starter.created'), { guard: () => projectInstanceId() === mine && S.revision === projRev, ifRevision: projectRevision() })) return false;
+    setPatMode(false); // the sketch is an arrangement: show the playlist, not the rack
+    say(t('d.starter.createdSay', { name: t(`d.starter.${id}`), bpm: starterStyle(id).bpm }));
+    return true;
+  } catch (e) { say(t('d.act.newfail', { err: String(e) })); return false; }
+  finally { starterRunning = false; }
 }
 /** `withoutPlugins`: the project's plugins stay unloaded, each slot offering Load anyway (a
  *  project that closed Synkopa while it was opening). */

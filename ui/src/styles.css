@@ -2451,6 +2451,20 @@ button.chip { color: var(--fg); }
 .upddlg .updmsg.muted { font-size: 12px; }
 /* the button row */
 .dlgfoot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+/* the Song Starter's genre rows: name over description, the row clickable end to end */
+.sk-gen { display: block; width: 100%; text-align: left; height: auto; min-height: 40px; padding: 6px 12px; white-space: normal; }
+.sk-gen b { display: block; font: 600 13px var(--sans); }
+.sk-gen .sk-desc { display: block; margin-top: 2px; font: 400 11.5px var(--sans); opacity: 0.75; }
+/* the New project dialog: empty / factory genres / saved templates side by side */
+.npdlg { width: min(760px, 94vw); }
+.np-grid { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(220px, 1.45fr) minmax(150px, 1fr); gap: 10px; align-items: start; }
+.np-head { font: 600 11px var(--sans); text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.6; margin-bottom: 6px; }
+.np-col > div { display: flex; flex-direction: column; gap: 4px; }
+.np-none { font-size: 12px; line-height: 1.45; padding: 4px 2px; }
+.np-vary { display: flex; align-items: center; gap: 7px; font: 400 13px var(--sans); margin-right: auto; cursor: pointer; }
+.np-vary input { accent-color: var(--blue); width: 15px; height: 15px; }
+.np-vary input:disabled { cursor: default; opacity: 0.45; }
+.np-vary:has(input:disabled) { opacity: 0.55; cursor: default; }
 .newsfoot.dlgfoot { margin-top: 0; }
 .stems-foot.dlgfoot { margin-top: 16px; }
 .dlgfoot .smallbtn {

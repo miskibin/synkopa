@@ -1,8 +1,9 @@
 import { isFullscreen, setFullscreen, toggleFullscreen } from '../state/fullscreen';
 import { curPat, newPattern, openRack, patMode, rackFloating, rollFloating, scrollPattern, toggleRackShown, toggleRollShown } from '../state/pattern';
 import { patternMenu } from './patternShared';
+import { openNewProject } from './NewProjectDialog';
 import { APP_GLYPH as G } from '../ui/menuIcons';
-import { drafts, forgetRecent, recent, recentLabels, refreshRecent, templates } from '../state/recent';
+import { drafts, forgetRecent, recent, recentLabels, refreshRecent } from '../state/recent';
 import { samePath } from '../lib/paths';
 import { lang, t, type TranslationKey } from '../lib/i18n';
 import { scaleText, setTypingLayout, setTypingOn, typingBase, typingLayout, typingOn, typingQ, typingZ } from '../state/typingKeys';
@@ -513,21 +514,12 @@ function MenuBar() {
     for (const m of ms) items.push({ t: 'item', label: (m.name || t('a.mk.unnamed')) + ' · ' + fmtPos(m.at, sigs()), title: t('a.mk.jumpTip'), act: () => MK.jumpTo(m.id) });
     return items;
   };
-  /** File → New from template: every saved template, named rows like the recents'. */
-  const templateItems = (): MenuItem[] => {
-    const rows = templates();
-    if (!rows.length) return [{ t: 'item', label: t('a.mn.templatesNone'), disabled: true, act: () => {} }];
-    return rows.map(r => {
-      const details = r.bpm != null ? ' · ' + t('a.mn.draftDetails', { bpm: r.bpm, n: r.tracks ?? 0 }) : '';
-      return { t: 'item', label: r.name + details, title: t('a.mn.newTemplate.tip', { name: r.name }), disabled: U.openingProject, act: () => void A.templateNew(r.name) };
-    });
-  };
   const menus: [TranslationKey, () => MenuItem[]][] = [
     ['a.mn.file', () => [
       { t: 'item', label: t('a.mn.new'), glyph: G.new, kbd: 'Ctrl+Shift+N', disabled: U.openingProject, act: () => void A.projectNew() },
       { t: 'item', label: t('a.mn.open'), glyph: G.open, kbd: 'Ctrl+O', disabled: U.openingProject, act: () => void A.projectOpen() },
       { t: 'sub', label: t('a.mn.openRecent'), glyph: G.open, items: recentItems() },
-      { t: 'sub', label: t('a.mn.newTemplate'), glyph: G.new, items: templateItems() },
+      { t: 'item', label: t('a.mn.newProject'), glyph: G.new, title: t('a.mn.newProjectTip'), disabled: U.openingProject, act: () => openNewProject() },
       { t: 'item', label: t('a.mn.openDemo'), glyph: G.open, title: t('a.mn.openDemoTip'), disabled: U.openingProject, act: () => void A.projectNew(true) },
       { t: 'sep' },
       { t: 'item', label: t('a.mn.save'), glyph: G.save, kbd: 'Ctrl+S', act: () => void A.projectSave(false) },

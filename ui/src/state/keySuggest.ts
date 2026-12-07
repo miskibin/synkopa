@@ -31,7 +31,9 @@ function loadKept(): Record<string, string> {
 const keyId = (k: { root: number; minor: boolean }) => `${k.root}:${k.minor ? 'm' : 'M'}`;
 let unsaved = 0;
 let unsavedSeq = 0;
-const projectId = () => S.path ?? `unsaved:${unsaved}`;
+/** Which song this is: its file, or for an unsaved one the identity a load gave it.
+ *  Revision is not identity — a project opened mid-flow can carry the same revision. */
+export const projectId = () => S.path ?? `unsaved:${unsaved}`;
 /** A project was created or opened: an unsaved one is a different song from the last. */
 export function newProjectIdentity() { unsaved = ++unsavedSeq; }
 function saveKept(next: Record<string, string>) {
