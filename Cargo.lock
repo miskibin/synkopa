@@ -6442,6 +6442,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "wave-voice"
+version = "0.4.0"
+dependencies = [
+ "hound",
+ "ort",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "wave-rmvpe",
+]
+
+[[package]]
 name = "wave-vst3"
 version = "0.4.0"
 dependencies = [

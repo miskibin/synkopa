@@ -1,0 +1,372 @@
+//! The render pipeline: the phrase layout from the phonemizer runs through the
+//! bank's variance model (breathiness/tension curves), the acoustic model (mel
+//! spectrogram) and the bundled NSF-HiFiGAN vocoder (waveform). The pitch is
+//! the flat score melody on every frame — OpenUtau's untouched project never
+//! uses its pitch predictor's output, and the M0 spike measured our flat-melody
+//! f0 as an exact match of the reference contour. ONNX sessions are expensive
+//! (~6 s of model loading for a Chiaki-class bank), so they are cached per
+//! bank directory, bounded, and reloaded when the bank's `dsconfig.yaml`
+//! changes on disk.
+//!
+//! All of it runs off the audio thread (the offline bake calls it), a few
+//! seconds of CPU per phrase.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use parking_lot::Mutex;
+
+use crate::bank::Bank;
+use crate::g2p::G2pEn;
+use crate::phonemizer::{self, GroupPhone, NotePhones};
+use crate::{boundary, VoiceNote, ACOUSTIC_STEPS, PAD_MS, VARIANCE_STEPS};
+
+/// Diffusion-step overrides and future expression knobs. The defaults are the
+/// M0-validated constants; the bank manager (M1b) carries per-bank variance
+/// steps as data.
+pub struct RenderOpts {
+    pub variance_steps: i64,
+    pub acoustic_steps: i64,
+}
+
+impl Default for RenderOpts {
+    fn default() -> Self {
+        Self { variance_steps: VARIANCE_STEPS, acoustic_steps: ACOUSTIC_STEPS }
+    }
+}
+
+/// A rendered phrase: mono f32 samples at the bank's sample rate.
+pub struct Rendered {
+    pub samples: Vec<f32>,
+    pub sample_rate: u32,
+}
+
+/// The ONNX sessions of one bank. Each is behind a mutex so one render at a
+/// time drives it (they run sequentially inside a render).
+pub struct Sessions {
+    acoustic: Mutex<ort::session::Session>,
+    variance_linguistic: Mutex<ort::session::Session>,
+    variance: Mutex<ort::session::Session>,
+    dur_linguistic: Mutex<ort::session::Session>,
+    dur: Mutex<ort::session::Session>,
+    vocoder: Mutex<ort::session::Session>,
+    _env: ort::environment::Environment,
+}
+
+impl Sessions {
+    /// Load every model of the bank. Slow (seconds); callers go through
+    /// [`Renderer::sessions`] to reuse the cache.
+    pub fn load(bank: &Bank) -> Result<Sessions, String> {
+        let fail = |what: &str, e: String| format!("voicebank {}: {what}: {e}", bank.name);
+        let env = wave_rmvpe::ort_env().map_err(|e| fail("ONNX Runtime", e))?;
+        let threads = std::thread::available_parallelism().map(|n| n.get().min(8)).unwrap_or(4);
+        let one = |path: &Path| -> Result<ort::session::Session, String> {
+            let mut b = ort::session::Session::builder(&env)
+                .map_err(|e| fail("session builder", e.to_string()))?
+                .with_intra_threads(threads)
+                .map_err(|e| fail("session builder", e.to_string()))?;
+            b.commit_from_file(path).map_err(|e| fail(&format!("model {}", path.display()), e.to_string()))
+        };
+        Ok(Sessions {
+            acoustic: Mutex::new(one(&bank.acoustic)?),
+            variance_linguistic: Mutex::new(one(&bank.variance_linguistic)?),
+            variance: Mutex::new(one(&bank.variance)?),
+            dur_linguistic: Mutex::new(one(&bank.dur_linguistic)?),
+            dur: Mutex::new(one(&bank.dur)?),
+            vocoder: Mutex::new(one(&bank.vocoder)?),
+            _env: env,
+        })
+    }
+}
+
+/// Bounded cache with explicit (directory, mtime) keys: hits move to the back,
+/// the front evicts once over [`crate::MAX_CACHED_BANKS`], and a changed mtime
+/// misses (the bank was reinstalled or edited), so stale sessions are never
+/// served.
+struct Cache<V> {
+    entries: Vec<(PathBuf, SystemTime, Arc<V>)>,
+    bound: usize,
+}
+
+impl<V> Cache<V> {
+    fn new(bound: usize) -> Self {
+        Self { entries: Vec::new(), bound: bound.max(1) }
+    }
+
+    fn get(&mut self, dir: &Path, mtime: SystemTime) -> Option<Arc<V>> {
+        let i = self.entries.iter().position(|(d, t, _)| d == dir && *t == mtime)?;
+        let e = self.entries.remove(i);
+        self.entries.push(e);
+        self.entries.last().map(|(_, _, s)| s.clone())
+    }
+
+    fn put(&mut self, dir: PathBuf, mtime: SystemTime, sessions: Arc<V>) -> Arc<V> {
+        self.entries.push((dir, mtime, sessions));
+        if self.entries.len() > self.bound {
+            self.entries.remove(0);
+        }
+        self.entries.last().unwrap().2.clone()
+    }
+}
+
+/// Loads bank sessions on demand and keeps up to [`crate::MAX_CACHED_BANKS`]
+/// banks warm for re-bakes.
+pub struct Renderer {
+    cache: Mutex<Cache<Sessions>>,
+}
+
+impl Default for Renderer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Renderer {
+    pub fn new() -> Renderer {
+        Renderer { cache: Mutex::new(Cache::new(crate::MAX_CACHED_BANKS)) }
+    }
+
+    /// The sessions for a bank, loaded once and cached until the bank's
+    /// `dsconfig.yaml` changes on disk.
+    pub fn sessions(&self, bank: &Bank) -> Result<Arc<Sessions>, String> {
+        let key = bank.dir.join("dsconfig.yaml");
+        let mtime = std::fs::metadata(&key).and_then(|m| m.modified()).map_err(|e| format!("{}: {e}", key.display()))?;
+        let mut cache = self.cache.lock();
+        if let Some(hit) = cache.get(&bank.dir, mtime) {
+            return Ok(hit);
+        }
+        let sessions = Arc::new(Sessions::load(bank)?);
+        Ok(cache.put(bank.dir.clone(), mtime, sessions))
+    }
+
+    /// Render one phrase: lyrics → g2p → duration/timing → variance → acoustic
+    /// → vocoder. A few seconds of CPU on a Chiaki-class bank; never call from
+    /// the audio thread.
+    pub fn render(&self, bank: &Bank, g2p: &G2pEn, notes: &[VoiceNote], opts: &RenderOpts) -> Result<Rendered, String> {
+        let loaded = self.sessions(bank)?;
+        render_with(&loaded, bank, g2p, notes, opts)
+    }
+}
+
+/// Render against already-loaded sessions (the #[ignore] bank test and the
+/// bake action's progress staging use this shape).
+pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[VoiceNote], opts: &RenderOpts) -> Result<Rendered, String> {
+    if notes.is_empty() {
+        return Err("the phrase has no notes".to_string());
+    }
+    let frame_ms = bank.frame_ms();
+    let lang = bank.language("en")?;
+    let resolve = |p: &GroupPhone| -> Result<(i64, i64), String> {
+        let token = if p.special { bank.token(&p.symbol)? } else { bank.token(&format!("en/{}", p.symbol))? };
+        Ok((token, if p.special { 0 } else { lang }))
+    };
+
+    let mut per_note: Vec<NotePhones> = Vec::with_capacity(notes.len());
+    let has = |s: &str| g2p.has_phoneme(s);
+    for n in notes {
+        let entry = match n.lyric.as_deref() {
+            None => NotePhones { phones: Vec::new(), rest: false, breath: false },
+            Some("-") => NotePhones { phones: Vec::new(), rest: true, breath: false },
+            Some("br") => NotePhones { phones: Vec::new(), rest: false, breath: true },
+            Some(text) => {
+                let phones = phonemizer::replace_phonemes(g2p.query_lyric(text)?, &has);
+                if phones.is_empty() {
+                    return Err(format!("\"{text}\" produced no phonemes"));
+                }
+                NotePhones { phones, rest: false, breath: false }
+            }
+        };
+        per_note.push(entry);
+    }
+    let groups = phonemizer::build_groups(&per_note, &|p| g2p.is_vowel(p))?;
+
+    // Duration model: the encoder embeds the phone sequence (grouped, with the
+    // 500 ms pad context the phonemizer aligns over), then dur.onnx predicts
+    // per-phone lengths (in the model's own frames — used as relative
+    // proportions only).
+    let pad_frames = boundary(PAD_MS, frame_ms);
+    let frames = phonemizer::note_frames(notes, frame_ms);
+    let spans = phonemizer::group_spans(&groups, &frames, pad_frames);
+    let mut tokens: Vec<i64> = Vec::new();
+    let mut langs: Vec<i64> = Vec::new();
+    let mut ph_midi: Vec<i64> = Vec::new();
+    for group in &groups {
+        for p in &group.phones {
+            let (t, l) = resolve(p)?;
+            tokens.push(t);
+            langs.push(l);
+            let note = p.note.min(notes.len() - 1);
+            ph_midi.push(notes[note].midi as i64);
+        }
+    }
+    let word_div: Vec<i64> = groups.iter().map(|g| g.phones.len() as i64).collect();
+    let word_dur: Vec<i64> = std::iter::once(pad_frames).chain(spans[1..].iter().copied()).collect();
+    let n_phones = tokens.len();
+    let pred = {
+        let (enc, masks) = {
+            let mut encoder = sessions.dur_linguistic.lock();
+            let out = encoder
+                .run(ort::inputs![tensor_i64_2(&tokens)?, tensor_i64_2(&langs)?, tensor_i64_2(&word_div)?, tensor_i64_2(&word_dur)?])
+                .map_err(|e| format!("duration encoder failed: {e}"))?;
+            let enc = take_f32(&out, 0)?;
+            let (_, mask_data) = out[1].try_extract_tensor::<bool>().map_err(|e| format!("duration masks: {e}"))?;
+            (enc, mask_data.to_vec())
+        };
+        let spk = broadcast(&bank.embed, n_phones)?;
+        let mut dur = sessions.dur.lock();
+        let out = dur
+            .run(ort::inputs![
+                tensor_f32_3(&enc, n_phones, bank.hidden_size)?,
+                tensor_bool_2(&masks)?,
+                tensor_i64_2(&ph_midi)?,
+                tensor_f32_3(&spk, n_phones, bank.hidden_size)?
+            ])
+            .map_err(|e| format!("duration model failed: {e}"))?;
+        take_f32(&out, 0)?
+    };
+
+    let alignment = phonemizer::align(&pred, &groups, &frames, frame_ms, &resolve)?;
+    let n_tokens = alignment.segs.len();
+    let n_frames: usize = alignment.segs.iter().map(|s| s.frames as usize).sum();
+    let tokens: Vec<i64> = alignment.segs.iter().map(|s| s.token).collect();
+    let langs: Vec<i64> = alignment.segs.iter().map(|s| s.lang).collect();
+    let ph_dur: Vec<i64> = alignment.segs.iter().map(|s| s.frames).collect();
+    let note_melody: Vec<f32> = notes.iter().zip(&per_note).map(|(n, p)| if p.rest { 0.0 } else { n.midi }).collect();
+    let melody = phonemizer::flat_melody(&note_melody, &frames, alignment.head_total, n_frames);
+    // f0 in Hz of the flat melody; 0.0 stays silent (rest spans).
+    let f0: Vec<f32> = melody.iter().map(|m| if *m == 0.0 { 0.0 } else { (440.0 * 2f64.powf((*m - 69.0) as f64 / 12.0)) as f32 }).collect();
+
+    let spk = |frames: usize| -> Result<Vec<f32>, String> { broadcast(&bank.embed, frames) };
+
+    // 1. variance: breathiness + tension curves conditioned on the flat melody.
+    let enc = {
+        let mut encoder = sessions.variance_linguistic.lock();
+        let out = encoder
+            .run(ort::inputs![tensor_i64_2(&tokens)?, tensor_i64_2(&langs)?, tensor_i64_2(&ph_dur)?])
+            .map_err(|e| format!("variance encoder failed: {e}"))?;
+        take_f32(&out, 0)?
+    };
+    let (breathiness, tension) = {
+        let mut variance = sessions.variance.lock();
+        let out = variance
+            .run(ort::inputs![
+                tensor_f32_3(&enc, n_tokens, bank.hidden_size)?,
+                tensor_i64_2(&ph_dur)?,
+                tensor_f32_2(&melody)?,
+                tensor_f32_2(&vec![0.0; n_frames])?,
+                tensor_f32_2(&vec![0.0; n_frames])?,
+                tensor_bool_3(&vec![true; n_frames * 2], n_frames, 2)?,
+                tensor_f32_3(&spk(n_frames)?, n_frames, bank.hidden_size)?,
+                scalar_i64(opts.variance_steps)?
+            ])
+            .map_err(|e| format!("variance model failed: {e}"))?;
+        (take_f32(&out, 0)?, take_f32(&out, 1)?)
+    };
+
+    // 2. acoustic: mel spectrogram. Depth is capped by the bank's max_depth
+    // (OpenUtau's pref default 1.0 → min(1.0, max_depth)).
+    let depth = 1.0f32.min(bank.max_depth);
+    let mel = {
+        let mut acoustic = sessions.acoustic.lock();
+        let out = acoustic
+            .run(ort::inputs![
+                tensor_i64_2(&tokens)?,
+                tensor_i64_2(&langs)?,
+                tensor_i64_2(&ph_dur)?,
+                tensor_f32_2(&f0)?,
+                tensor_f32_2(&tension)?,
+                tensor_f32_2(&breathiness)?,
+                tensor_f32_2(&vec![0.0; n_frames])?,
+                tensor_f32_2(&vec![1.0; n_frames])?,
+                tensor_f32_3(&spk(n_frames)?, n_frames, bank.hidden_size)?,
+                scalar_f32(depth)?,
+                scalar_i64(opts.acoustic_steps)?
+            ])
+            .map_err(|e| format!("acoustic model failed: {e}"))?;
+        let mel = take_f32(&out, 0)?;
+        if mel.len() != n_frames * bank.num_mel_bins {
+            return Err(format!("acoustic model returned {} values, expected {} × {}", mel.len(), n_frames, bank.num_mel_bins));
+        }
+        mel
+    };
+
+    // 3. vocoder: waveform.
+    let samples = {
+        let mut vocoder = sessions.vocoder.lock();
+        let out = vocoder
+            .run(ort::inputs![tensor_f32_3(&mel, n_frames, bank.num_mel_bins)?, tensor_f32_2(&f0)?])
+            .map_err(|e| format!("vocoder failed: {e}"))?;
+        take_f32(&out, 0)?
+    };
+
+    Ok(Rendered { samples, sample_rate: bank.sample_rate })
+}
+
+/// The per-frame speaker embedding: the bank's (single) embedding repeated
+/// for every frame/phone.
+fn broadcast(embed: &[f32], frames: usize) -> Result<Vec<f32>, String> {
+    let mut v = Vec::with_capacity(frames * embed.len());
+    for _ in 0..frames {
+        v.extend_from_slice(embed);
+    }
+    Ok(v)
+}
+
+fn tensor_i64_2(data: &[i64]) -> Result<ort::value::Tensor<i64>, String> {
+    ort::value::Tensor::from_array(([1usize, data.len()], data.to_vec())).map_err(|e| e.to_string())
+}
+
+fn tensor_f32_2(data: &[f32]) -> Result<ort::value::Tensor<f32>, String> {
+    ort::value::Tensor::from_array(([1usize, data.len()], data.to_vec())).map_err(|e| e.to_string())
+}
+
+fn tensor_f32_3(data: &[f32], rows: usize, cols: usize) -> Result<ort::value::Tensor<f32>, String> {
+    ort::value::Tensor::from_array(([1usize, rows, cols], data.to_vec())).map_err(|e| e.to_string())
+}
+
+fn tensor_bool_2(data: &[bool]) -> Result<ort::value::Tensor<bool>, String> {
+    ort::value::Tensor::from_array(([1usize, data.len()], data.to_vec())).map_err(|e| e.to_string())
+}
+
+fn tensor_bool_3(data: &[bool], rows: usize, cols: usize) -> Result<ort::value::Tensor<bool>, String> {
+    ort::value::Tensor::from_array(([1usize, rows, cols], data.to_vec())).map_err(|e| e.to_string())
+}
+
+fn scalar_i64(value: i64) -> Result<ort::value::Tensor<i64>, String> {
+    ort::value::Tensor::from_array(([1usize], vec![value])).map_err(|e| e.to_string())
+}
+
+fn scalar_f32(value: f32) -> Result<ort::value::Tensor<f32>, String> {
+    ort::value::Tensor::from_array(([1usize], vec![value])).map_err(|e| e.to_string())
+}
+
+fn take_f32(out: &ort::session::SessionOutputs, idx: usize) -> Result<Vec<f32>, String> {
+    let (_, data) = out[idx].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
+    Ok(data.to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_cache_is_bounded_and_stale_keys_miss() {
+        let mut c: Cache<()> = Cache::new(2);
+        let (d1, d2, d3) = (Path::new("/1"), Path::new("/2"), Path::new("/3"));
+        let t0 = SystemTime::UNIX_EPOCH;
+        c.put(d1.to_path_buf(), t0, Arc::new(()));
+        c.put(d2.to_path_buf(), t0, Arc::new(()));
+        assert!(c.get(d1, t0).is_some(), "fresh hit");
+        c.put(d3.to_path_buf(), t0, Arc::new(()));
+        assert_eq!(c.entries.len(), 2, "bound");
+        // d1 was touched last, so d2 is the one evicted.
+        assert!(c.get(d2, t0).is_none(), "least-recently-used evicted");
+        assert!(c.get(d1, t0).is_some());
+        assert!(c.get(d3, t0).is_some());
+        // A changed mtime (bank reinstalled/edited) misses: stale sessions are
+        // never served.
+        let t1 = t0 + std::time::Duration::from_secs(1);
+        assert!(c.get(d1, t1).is_none(), "stale key misses");
+    }
+}

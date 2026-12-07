@@ -27,6 +27,7 @@ members = [
     "crates/game",
     "crates/loop-sketchpad",
     "crates/video",
+    "crates/voice",
     # the vendored automation bridge: a member so its handshake regression test runs in CI
     "crates/vendor/mcp-bridge",
 ]
@@ -70,6 +71,7 @@ wave-audio-file = { path = "crates/audio-file" }
 wave-plugin-scan = { path = "crates/plugin-scan" }
 wave-session = { path = "crates/session" }
 wave-rmvpe = { path = "crates/rmvpe" }
+wave-voice = { path = "crates/voice" }
 wave-stems = { path = "crates/stems" }
 wave-cleanup = { path = "crates/cleanup" }
 wave-chords = { path = "crates/chords" }

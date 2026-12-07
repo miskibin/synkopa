@@ -1,0 +1,125 @@
+//! Singing-voice synthesis for Synkopa's Voice channels (issue #512): typed
+//! lyrics on piano-roll notes render offline into a vocal waveform through a
+//! DiffSinger voicebank (acoustic + variance + duration ONNX models and a
+//! bundled vocoder), all via ONNX Runtime.
+//!
+//! The pipeline is a Rust port of OpenUtau's MIT DiffSinger runtime, validated
+//! bit-for-bit against OpenUtau's own tensor caches (encoder cosine 0.9991,
+//! mel L2 5.82) and by listening, in the M0 spike:
+//!
+//! 1. G2P — dictionary lookup per lyric syllable, neural fallback for unknown
+//!    words (`g2p`).
+//! 2. Phonemizer/timing — vowel groups, per-group duration-model predictions
+//!    stretched to the note grid with one cumulative rounding pass, and the
+//!    renderer's truncated head `[SP 8f][leading consonants][SP 8f tail]`
+//!    (`phonemizer`).
+//! 3. Acoustic — variance model (breathiness/tension curves), then the flat
+//!    score melody as f0 on every frame (OpenUtau's untouched project never
+//!    uses its pitch predictor's output), then mel-spectrogram (`render`).
+//! 4. Vocoder — the bank's bundled NSF-HiFiGAN (`render`).
+//!
+//! Nothing here runs on the audio thread: a render takes seconds on CPU and is
+//! called from the offline bake action, like the vocal-rider bake.
+
+pub mod bank;
+pub mod g2p;
+pub mod phonemizer;
+pub mod render;
+
+pub use bank::Bank;
+pub use g2p::G2pEn;
+pub use render::{render_with, RenderOpts, Rendered, Renderer, Sessions};
+
+/// Fixed head/tail silence around a phrase, in mel frames (OpenUtau's renderer
+/// constants): the phonemizer's longer head padding is truncated to these.
+pub const HEAD_FRAMES: i64 = 8;
+pub const TAIL_FRAMES: i64 = 8;
+
+/// Head padding the duration model aligns over, in ms (OpenUtau's phonemizer
+/// pad). The renderer keeps only the truncated head of [`HEAD_FRAMES`] plus the
+/// first word's predicted leading consonants.
+pub const PAD_MS: f64 = 500.0;
+
+/// Diffusion steps for the variance model. OpenUtau's app default is 20, but
+/// the banks' own recommendation is 40 and at 40 our curves match OpenUtau's
+/// cached ones exactly (M0 measurement); per-bank overrides land with the bank
+/// manager (M1b).
+pub const VARIANCE_STEPS: i64 = 40;
+/// Diffusion steps for the acoustic model (OpenUtau's default).
+pub const ACOUSTIC_STEPS: i64 = 20;
+
+/// Banks whose ONNX sessions stay loaded for re-bakes. Chiaki-class banks are
+/// ~500 MB resident, so the cache is small and evicts least-recently used.
+pub(crate) const MAX_CACHED_BANKS: usize = 2;
+
+/// A phrase note for rendering: the lyric syllable (or word chunk) g2p'd per
+/// note, the score pitch in MIDI units, and the drawn length in seconds.
+pub struct VoiceNote {
+    /// `None` carries the previous note's vowel (OpenUtau's `+`), `"-"` is a
+    /// rest (silence), `"br"` a breath. Anything else is g2p'd.
+    pub lyric: Option<String>,
+    /// Score pitch including per-note fine offset, MIDI units.
+    pub midi: f32,
+    /// Drawn note length in seconds (grid spans use the cumulative rounding
+    /// convention, so callers pass seconds and not frames).
+    pub dur_s: f64,
+}
+
+/// C# `Math.Round(value, MidpointRounding.ToEven)` — half away from zero is
+/// what `f64::round` does; the training data convention is banker's rounding,
+/// and every ms→frame boundary shifts by one frame without it.
+pub(crate) fn round_half_even(x: f64) -> i64 {
+    let f = x.floor();
+    let d = x - f;
+    let r = f as i64;
+    if d > 0.5 {
+        r + 1
+    } else if d < 0.5 {
+        r
+    } else {
+        r + (r & 1)
+    }
+}
+
+/// The cumulative ms→frames boundary convention of the phonemizer training
+/// data: `round(cum_ms / frame_ms + 0.5)` with half-even ties (M0, ou6).
+pub(crate) fn boundary(cum_ms: f64, frame_ms: f64) -> i64 {
+    round_half_even(cum_ms / frame_ms + 0.5)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FRAME_MS: f64 = 512.0 / 44100.0 * 1000.0;
+
+    #[test]
+    fn half_even_rounding_matches_csharp() {
+        assert_eq!(round_half_even(0.5), 0);
+        assert_eq!(round_half_even(1.5), 2);
+        assert_eq!(round_half_even(2.5), 2);
+        assert_eq!(round_half_even(43.566), 44);
+        assert_eq!(round_half_even(43.4), 43);
+        assert_eq!(round_half_even(-0.5), 0);
+        assert_eq!(round_half_even(-1.5), -2);
+    }
+
+    /// The OpenUtau reference grid: quarter notes at 120 BPM, last note
+    /// 750 ms — the exact frame spans the validated M0 render used.
+    #[test]
+    fn quarter_note_grid_frames() {
+        let spans_ms = [500.0, 500.0, 500.0, 500.0, 750.0];
+        let mut cum = 0.0;
+        let mut prev = 0;
+        let mut frames = Vec::new();
+        for ms in spans_ms {
+            cum += ms;
+            let b = boundary(cum, FRAME_MS);
+            frames.push(b - prev);
+            prev = b;
+        }
+        assert_eq!(frames, [44, 43, 43, 43, 64]);
+        // The 500 ms phonemizer pad rounds the same way.
+        assert_eq!(boundary(PAD_MS, FRAME_MS), 44);
+    }
+}

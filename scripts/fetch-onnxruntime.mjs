@@ -13,9 +13,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // keep in step with the `api-NN` feature of `ort` in crates/rmvpe/Cargo.toml (ONNX Runtime >= 1.NN)
-const VERSION = '1.22.0';
+// 1.32 is the floor for the voicebank models (crates/voice): their newer opset
+// SIGABRTs under 1.22 (M0 spike finding); `api-20` stays forward-compatible.
+const VERSION = '1.32.0';
 const URL = `https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/${VERSION}/microsoft.ml.onnxruntime.${VERSION}.nupkg`;
-const SHA256 = 'd571e63a2329baacb713f441e65ad75284de354db6e1ac435fe4bebbb417986a';
+const SHA256 = 'a9150bc2992cbbb6722070da9910e1ffa989a8bfc67bdd5bb8e745ca755641db';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const work = join(root, 'target', 'ort-src');
