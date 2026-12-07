@@ -8,7 +8,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Added
 
-- **Chord loops.** **Detect tempo, key and chords…** now lists the progressions the song repeats, for example the verse and the chorus, as cards. Each card shows the chords, how many times the loop repeats and where it plays. Each chord is the one most repetitions play, so a bar the detector misheard once is outvoted. **Send loop to piano roll** writes the loop once, into a pattern whose clip repeats it under the song.
+- **Chord loops.** **Detect tempo, key and chords…** now lists the progressions the song repeats, for example the verse and the chorus, as cards. Each card shows the chords, how many times the loop repeats and where it plays. Each chord is the one most repetitions play, so a bar the detector misheard once is outvoted. Loops are read on the song's own bars even when the recording does not line up with the project's grid or its tempo drifts, and start on the key's root chord where they have one. **Send loop to piano roll** writes the loop once, into a pattern whose clip repeats it under the song.
 - **Song sections.** Click **Sections** in the chords part of **Detect tempo, key and chords…** to see the song's intro, verse, chorus, bridge and other sections on the clip's timeline. Click a section to pick its bars. The chord loops are then found on the bars the song really plays and named after their section, for example **Verse** and **Chorus**. Sections use the all-in-one model (about 12 MB), downloaded once; audio not split into stems yet is split first. In the CLI: `synkopa chords --clip ID --structure` and `synkopa structure-model --install`.
 
 ### Changed

@@ -1,7 +1,7 @@
 // The mock's port of crates/engine/src/chord_loops.rs: the same cases as chord_loops_tests.rs.
 import { describe, expect, it } from 'vitest';
 import type { ChordLoop, ChordQuality, ChordSegment, Section } from '../api/types';
-import { findChordLoops, nameChordLoops } from './chordLoops';
+import { findChordLoops, fitBars, nameChordLoops } from './chordLoops';
 import { chordName } from './chords';
 
 type C = [number, ChordQuality];
@@ -87,5 +87,58 @@ describe('section names', () => {
     expect(loops[0].name).toBe('Chorus');
     nameChordLoops(loops, []);
     expect(loops[0].name).toBeUndefined();
+  });
+});
+
+describe('songs as a chord model hears them', () => {
+  const BB: C = [10, 'maj'], GM: C = [7, 'min'], A: C = [9, 'maj'];
+  const LOOP: C[][] = [[DM, Cc], [BB, F], [GM], [A]];
+  /** Per bar its chords in equal parts; bar i at offset + i * bar beats; a change in an `early` bar half a beat early. */
+  function played(perBar: C[][], offset: number, bar: number, early: (i: number) => boolean): ChordSegment[] {
+    const out: ChordSegment[] = [];
+    perBar.forEach((chords, i) => {
+      const start = offset + i * bar;
+      chords.forEach(([root, quality], j) => {
+        const at = start + (j * bar) / chords.length - (early(i) ? 0.5 : 0), end = start + ((j + 1) * bar) / chords.length;
+        const last = out[out.length - 1];
+        if (last && last.root === root && last.quality === quality) { last.end = end; return; }
+        if (last) last.end = at;
+        out.push({ start: at, end, root, quality, name: chordName(root, quality, true), confidence: 0.8 });
+      });
+    });
+    return out;
+  }
+  const loop = (n: number) => Array.from({ length: n }, (_, i) => LOOP[i % 4]);
+
+  it('reads a song off the project grid on its own bar lines, from the tonic', () => {
+    const perBar = loop(40);
+    perBar[22] = [DM];
+    const bar = (4 * 100) / 98.5;
+    const segs = played(perBar, 1.35, bar, i => i % 3 === 1);
+    const fitted = fitBars(segs, bars(41));
+    for (const [start] of fitted.slice(1)) {
+      expect(Math.min(...Array.from({ length: 40 }, (_, k) => Math.abs(1.35 + k * bar - start)))).toBeLessThanOrEqual(0.5);
+    }
+    const l = findChordLoops(segs, fitted, 0, false, true, 2)[0];
+    expect(names(l)).toEqual(['Dm', 'C', 'Bb', 'F', 'Gm', 'A']);
+    expect(l.repeats).toBeGreaterThanOrEqual(8);
+  });
+
+  it('joins stretches of one loop heard differently and starts it on the tonic', () => {
+    const perBar: C[][] = [...Array.from({ length: 12 }, (_, i) => LOOP[(i + 2) % 4]), [Cc], [G], [Cc], [G], [E], [E]];
+    const back = loop(12);
+    back[6] = [DM, DM];
+    perBar.push(...back);
+    const loops = findChordLoops(played(perBar, 0, 4, i => i % 5 === 3), bars(perBar.length), 0, false, true, 2);
+    expect(names(loops[0])).toEqual(['Dm', 'C', 'Bb', 'F', 'Gm', 'A']);
+    expect(loops[0].spans).toHaveLength(2);
+    expect(loops[0].start).toBe(8);
+  });
+
+  it('counts a seventh heard now and then as the same chord', () => {
+    const perBar = loop(24).map((b, i): C[] => (i % 12 === 2 ? [[7, 'm7']] : b));
+    const loops = findChordLoops(played(perBar, 0, 4, () => false), bars(24), 0, false, true, 2);
+    expect(loops).toHaveLength(1);
+    expect(names(loops[0])).toEqual(['Dm', 'C', 'Bb', 'F', 'Gm', 'A']);
   });
 });

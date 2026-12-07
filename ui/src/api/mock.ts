@@ -21,7 +21,7 @@ import { FACTORY_FILES, FACTORY_KIT, FACTORY_LISTED_FILES, factoryFile, LIB_SCHE
 const MOCK_REVERB_MIX = 37.2;
 import { ERR_EXISTS, ERR_INVALID_TARGET, ERR_NO_CHORD_MODEL, ERR_NO_STRUCTURE_MODEL, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_REVISION_CONFLICT } from './errors';
 import { chordName, chordsIn, keyUsesFlats, simpleQuality, voiceChord } from '../lib/chords';
-import { findChordLoops, nameChordLoops } from '../lib/chordLoops';
+import { findChordLoops, fitBars, nameChordLoops } from '../lib/chordLoops';
 import { projectEq } from '../lib/projectEq';
 import { LINEAR_CURVE, mapVelocity, sanitizeCurve } from '../lib/velocityCurve';
 import { applyAll, stripClipDefaults } from '../lib/applyOps';
@@ -1390,6 +1390,8 @@ export class MockBackend implements Backend {
     const stretch = c.stretch ?? 1;
     const transpose = Math.round((c.pitch ?? 0) + (c.resample ? -12 * Math.log2(Math.max(0.25, stretch)) : 0));
     const flats = keyUsesFlats(0, true);
+    // the mock song is in C minor; loops start on its root as the clip sounds
+    const tonic = (transpose + 120) % 12;
     // source bars at the project's tempo: bar k of the audio plays at clip.start - offset + 4k
     const origin = c.start - c.offset, end = c.start + c.len;
     const segs: ChordSegment[] = [];
@@ -1413,7 +1415,7 @@ export class MockBackend implements Backend {
         bars.push([a, b - a]);
       }
       const firstBar = bars.length ? Math.max(0, barAt(sig, bars[0][0] + 1e-9)) : 0;
-      const loops = findChordLoops(segs, bars, firstBar, c.offset > 1e-6, flats);
+      const loops = findChordLoops(segs, fitBars(segs, bars), firstBar, c.offset > 1e-6, flats, tonic);
       return { clipId, start: c.start, end, detail, transpose, flats, segments: segs, loops, model: 'chordmini' };
     }
     const sourceBar = Math.max(0, Math.ceil((c.start - origin - 1e-6) / 4));
@@ -1432,7 +1434,7 @@ export class MockBackend implements Backend {
       addSection(k + 24, k + 32, 'verse', 0.86);
     }
     const downbeatBars: [number, number][] = songForm.downbeats.slice(1).map((b, i) => [songForm.downbeats[i], b - songForm.downbeats[i]]);
-    const named = findChordLoops(segs, downbeatBars, sourceBar, c.offset > 1e-6, flats);
+    const named = findChordLoops(segs, downbeatBars, sourceBar, c.offset > 1e-6, flats, tonic);
     nameChordLoops(named, songForm.sections);
     checkCancelled();
     this.emit('structure-progress', { clipId, stage: 'complete', frac: 1 });

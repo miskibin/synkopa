@@ -23,6 +23,9 @@ const CELLS_PER_BEAT: f64 = 2.0;
 const BAR_MATCH: f32 = 0.75;
 /// A longer period replaces a shorter one that divides it only when it agrees this much better.
 const LONGER_MARGIN: f32 = 0.05;
+/// Two stretches play the same loop at this share of its cells equal (one misheard bar in four
+/// still matches; a different progression rarely does).
+const SAME_LOOP: f32 = 0.75;
 /// Loops reported at most.
 const MAX_LOOPS: usize = 4;
 
@@ -77,6 +80,9 @@ struct Bar {
     start: f64,
     len: f64,
     cells: Vec<usize>,
+    /// The cell before the bar (the previous bar's last) and the one after it (the next bar's
+    /// first), for changes heard a little early or late.
+    edges: (usize, usize),
 }
 
 struct Candidate {
@@ -98,7 +104,7 @@ impl Candidate {
         ((self.to - self.phase) / self.period) as u32
     }
     fn distinct_chords(&self) -> usize {
-        let mut seen: Vec<usize> = self.cells.iter().flatten().copied().filter(|&c| c != NO_CHORD).collect();
+        let mut seen: Vec<usize> = self.cells.iter().flatten().map(|&c| family(c)).filter(|&c| c != NO_CHORD).collect();
         seen.sort_unstable();
         seen.dedup();
         seen.len()
@@ -108,9 +114,29 @@ impl Candidate {
 /// The chord loops in `segments` (project beats), on the whole bars `bars` (`(start, len)` in
 /// beats, consecutive, in song order; the first is song bar `first_bar`, 0-based). `cut`: the clip starts inside its audio (not where the
 /// recording begins), so a loop running from the clip's start is started on the song's bar grid
-/// instead. `flats` spells the names. Longest-playing first.
-pub fn find_loops(segments: &[ChordSegment], bars: &[(f64, f64)], first_bar: usize, cut: bool, flats: bool) -> Vec<ChordLoop> {
-    let grid: Vec<Bar> = bars.iter().map(|&(start, len)| sample_bar(segments, start, len)).collect();
+/// instead. `flats` spells the names. `tonic`: the key's root, which a loop is started on when
+/// one of its bars starts with it. Longest-playing first.
+pub fn find_loops(
+    segments: &[ChordSegment],
+    bars: &[(f64, f64)],
+    first_bar: usize,
+    cut: bool,
+    flats: bool,
+    tonic: Option<u8>,
+) -> Vec<ChordLoop> {
+    // bars a little long or short (a drifting tempo, a fitted grid) have the cells of the usual bar
+    let usual = {
+        let mut lens: Vec<f64> = bars.iter().map(|b| b.1.round()).collect();
+        lens.sort_by(f64::total_cmp);
+        lens.get(lens.len() / 2).copied().unwrap_or(4.0)
+    };
+    let beats = |len: f64| if (len - usual).abs() <= 0.6 { usual } else { len.round().max(1.0) };
+    let mut grid: Vec<Bar> = bars.iter().map(|&(start, len)| sample_bar(segments, start, len, beats(len))).collect();
+    for i in 0..grid.len() {
+        let before = if i > 0 { grid[i - 1].cells.last().copied() } else { None };
+        let after = grid.get(i + 1).and_then(|b| b.cells.first().copied());
+        grid[i].edges = (before.unwrap_or(NO_CHORD), after.unwrap_or(NO_CHORD));
+    }
     let n = grid.len();
     let mut cands: Vec<Candidate> = vec![];
     for &p in &PERIODS {
@@ -182,16 +208,28 @@ pub fn find_loops(segments: &[ChordSegment], bars: &[(f64, f64)], first_bar: usi
         }
     }
     // the same loop in several stretches is one loop, voted over all of them, starting where it first plays
-    chosen.sort_by_key(|c| c.from);
+    // the clearest stretches first, so a noisy one is compared with the best heard ones
+    chosen.sort_by(|a, b| b.agreement.total_cmp(&a.agreement).then(a.from.cmp(&b.from)));
     let mut groups: Vec<Vec<(Candidate, usize)>> = vec![];
     for c in chosen {
-        let rot = groups.iter().position(|g| g[0].0.period == c.period && same_loop(&g[0].0.cells, &c.cells).is_some());
-        match rot {
-            Some(i) => {
-                let r = same_loop(&groups[i][0].0.cells, &c.cells).unwrap_or(0);
-                groups[i].push((c, r));
-            }
+        // a stretch plays a group's loop when it matches any stretch of it (each heard with its own
+        // errors); its rotation is then taken through that stretch's
+        let found = groups.iter().enumerate().find_map(|(i, g)| {
+            g.iter()
+                .filter(|(m, _)| m.period == c.period)
+                .find_map(|(m, rm)| same_loop(&m.cells, &c.cells).map(|r| (i, (rm + r) % c.period)))
+        });
+        match found {
+            Some((i, r)) => groups[i].push((c, r)),
             None => groups.push(vec![(c, 0)]),
+        }
+    }
+    // each loop starts where the song first plays it: its earliest stretch, the others turned to it
+    for g in &mut groups {
+        g.sort_by_key(|(c, _)| c.from);
+        let (p, r0) = (g[0].0.period, g[0].1);
+        for m in g.iter_mut() {
+            m.1 = (m.1 + p - r0) % p;
         }
     }
     let mut out: Vec<ChordLoop> = groups
@@ -199,7 +237,9 @@ pub fn find_loops(segments: &[ChordSegment], bars: &[(f64, f64)], first_bar: usi
         .filter_map(|g| {
             let p = g[0].0.period;
             let members: Vec<(usize, usize, usize, usize)> = g.iter().map(|(c, r)| (c.from, c.to, c.phase, *r)).collect();
-            let joint = vote(&grid, p, &members)?;
+            let mut joint = vote(&grid, p, &members)?;
+            start_on_tonic(&mut joint, tonic);
+            settle_bar_lines(&mut joint.cells);
             let spans: Vec<(usize, usize)> = g.iter().map(|(c, _)| (c.from, c.to)).collect();
             let repeats = g.iter().map(|(c, _)| c.repeats()).sum();
             Some(to_loop(&grid, &joint, &spans, repeats, flats))
@@ -213,8 +253,73 @@ pub fn find_loops(segments: &[ChordSegment], bars: &[(f64, f64)], first_bar: usi
     out
 }
 
-fn sample_bar(segments: &[ChordSegment], start: f64, len: f64) -> Bar {
-    let count = ((len * CELLS_PER_BEAT).round() as usize).max(1);
+/// Bar `start..start + len` sampled on the cells of a bar of `beats` beats.
+/// The bars of `bars` (equal, consecutive) moved onto the song's chord changes. A song not
+/// recorded to the project's grid has its bar lines anywhere in the project's bars, and a
+/// played tempo drifts off any fixed grid; chords mostly change on a bar line, so the bar lines
+/// are put where the chords change, one bar apart give or take half a beat (a dynamic programme
+/// over half-beat positions). Bars of unequal length (a signature change) are returned as given.
+pub fn fit_bars(segments: &[ChordSegment], bars: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let (Some(&(from, len)), Some(&(last, last_len))) = (bars.first(), bars.last()) else {
+        return bars.to_vec();
+    };
+    if bars.iter().any(|b| (b.1 - len).abs() > 1e-6) {
+        return bars.to_vec();
+    }
+    let step = 1.0 / CELLS_PER_BEAT;
+    let nominal = (len * CELLS_PER_BEAT).round() as usize;
+    let count = ((last + last_len - from) / step).floor() as usize + 1;
+    if nominal < 2 || count < 2 * nominal {
+        return bars.to_vec();
+    }
+    // where the chord changes, and how close each half-beat position is to a change
+    let changes: Vec<f64> = segments
+        .windows(2)
+        .filter(|w| class(w[0].root, w[0].quality) != class(w[1].root, w[1].quality) || w[1].start - w[0].end > step)
+        .map(|w| w[1].start)
+        .chain(segments.first().map(|s| s.start))
+        // the last chord ends on a bar line too: the song's end is not lost to a bar left open
+        .chain(segments.last().map(|s| s.end))
+        .collect();
+    let pull: Vec<f32> = (0..count)
+        .map(|k| {
+            let x = from + k as f64 * step;
+            changes.iter().map(|&c| (1.0 - (c - x).abs() / step).max(0.0) as f32).fold(0.0, f32::max)
+        })
+        .collect();
+    const OFF_BAR: f32 = 0.75;
+    let mut best = vec![f32::NEG_INFINITY; count];
+    let mut prev = vec![usize::MAX; count];
+    for k in 0..count {
+        if k < nominal {
+            best[k] = pull[k];
+        }
+        for l in [nominal - 1, nominal, nominal + 1] {
+            if k >= l && best[k - l].is_finite() {
+                let v = best[k - l] + pull[k] - if l == nominal { 0.0 } else { OFF_BAR };
+                if v > best[k] {
+                    best[k] = v;
+                    prev[k] = k - l;
+                }
+            }
+        }
+    }
+    let Some(mut k) =
+        (count.saturating_sub(nominal + 1)..count).filter(|&k| best[k].is_finite()).max_by(|&a, &b| best[a].total_cmp(&best[b]))
+    else {
+        return bars.to_vec();
+    };
+    let mut lines = vec![k];
+    while prev[k] != usize::MAX {
+        k = prev[k];
+        lines.push(k);
+    }
+    lines.reverse();
+    lines.windows(2).map(|w| (from + w[0] as f64 * step, (w[1] - w[0]) as f64 * step)).collect()
+}
+
+fn sample_bar(segments: &[ChordSegment], start: f64, len: f64, beats: f64) -> Bar {
+    let count = ((beats * CELLS_PER_BEAT) as usize).max(1);
     let w = len / count as f64;
     let cells = (0..count)
         .map(|i| {
@@ -222,7 +327,35 @@ fn sample_bar(segments: &[ChordSegment], start: f64, len: f64) -> Bar {
             segments.iter().find(|s| s.start <= mid && mid < s.end).map_or(NO_CHORD, |s| class(s.root, s.quality))
         })
         .collect();
-    Bar { start, len, cells }
+    Bar { start, len, cells, edges: (NO_CHORD, NO_CHORD) }
+}
+
+/// Whether cell `i` of `a` and `b` is the same chord, allowing a change one cell early or late:
+/// strummed changes are anticipated, and chord and downbeat models place a change within half a
+/// beat of each other. `a(j)` / `b(j)` give the cell at `j` (`-1` and `len` are the neighbours).
+fn cell_same(a: impl Fn(isize) -> usize, b: impl Fn(isize) -> usize, i: isize) -> bool {
+    let (a, b) = (|j| family(a(j)), |j| family(b(j)));
+    let near = |x: &dyn Fn(isize) -> usize, y: &dyn Fn(isize) -> usize| x(i) == y(i) || x(i) == y(i - 1) || x(i) == y(i + 1);
+    a(i) == b(i) || (near(&a, &b) && near(&b, &a) && a(i) != NO_CHORD && b(i) != NO_CHORD)
+}
+
+/// A chord class as major or minor (C7 and Cmaj7 are C, Am7 is Am): the seventh a chord model
+/// hears comes and goes over the repetitions of one progression.
+fn family(cls: usize) -> usize {
+    if cls == NO_CHORD {
+        cls
+    } else {
+        class((cls / QUALITIES.len()) as u8, QUALITIES[cls % QUALITIES.len()].simple())
+    }
+}
+
+/// Cell `j` of a bar, its neighbours just outside it.
+fn bar_cell(bar: &Bar) -> impl Fn(isize) -> usize + '_ {
+    move |j| match j {
+        j if j < 0 => bar.edges.0,
+        j if j as usize >= bar.cells.len() => bar.edges.1,
+        j => bar.cells[j as usize],
+    }
 }
 
 /// Share of two bars' heard cells that are the same chord (0 for bars of another length or with
@@ -232,12 +365,12 @@ fn bar_match(a: &Bar, b: &Bar) -> f32 {
         return 0.0;
     }
     let (mut heard, mut same) = (0, 0);
-    for (x, y) in a.cells.iter().zip(&b.cells) {
+    for (i, (x, y)) in a.cells.iter().zip(&b.cells).enumerate() {
         if *x == NO_CHORD && *y == NO_CHORD {
             continue;
         }
         heard += 1;
-        if x == y {
+        if cell_same(bar_cell(a), bar_cell(b), i as isize) {
             same += 1;
         }
     }
@@ -276,16 +409,25 @@ fn vote(grid: &[Bar], p: usize, stretches: &[(usize, usize, usize, usize)]) -> O
         let mut row = Vec::with_capacity(count);
         let mut sup = Vec::with_capacity(count);
         for i in 0..count {
-            let mut votes: Vec<(usize, usize)> = vec![];
-            for b in &at {
-                let c = b.cells[i];
-                match votes.iter_mut().find(|v| v.0 == c) {
-                    Some(v) => v.1 += 1,
-                    None => votes.push((c, 1)),
+            // the bars vote for a major or minor chord, then for its most heard spelling (Gm or Gm7)
+            let tally = |key: &dyn Fn(usize) -> usize, only: Option<usize>| {
+                let mut votes: Vec<(usize, usize)> = vec![];
+                for b in &at {
+                    let c = b.cells[i];
+                    if only.is_some_and(|f| family(c) != f) {
+                        continue;
+                    }
+                    match votes.iter_mut().find(|v| v.0 == key(c)) {
+                        Some(v) => v.1 += 1,
+                        None => votes.push((key(c), 1)),
+                    }
                 }
-            }
+                votes
+            };
+            let votes = tally(&family, None);
             let best = votes.iter().fold((NO_CHORD, 0usize), |m, v| if v.1 > m.1 || (v.1 == m.1 && m.0 == NO_CHORD) { *v } else { m });
-            row.push(best.0);
+            let spelled = tally(&|c| c, Some(best.0)).into_iter().fold((best.0, 0usize), |m, v| if v.1 > m.1 { v } else { m }).0;
+            row.push(spelled);
             sup.push(best.1 as f32 / at.len().max(1) as f32);
             let silent = votes.iter().find(|v| v.0 == NO_CHORD).map_or(0, |v| v.1);
             if best.0 != NO_CHORD {
@@ -298,6 +440,44 @@ fn vote(grid: &[Bar], p: usize, stretches: &[(usize, usize, usize, usize)]) -> O
     }
     let agreement = if heard == 0 { 0.0 } else { agree as f32 / heard as f32 };
     Some(Candidate { period: p, from, to, phase, cells, support, agreement })
+}
+
+/// A loop read from where the song entered it can start on any of its bars (a misheard first bar,
+/// a song that comes in on the turnaround); a progression is read from its tonic, so the loop is
+/// turned to start on the first bar that starts with the key's root, when it does not already.
+fn start_on_tonic(c: &mut Candidate, tonic: Option<u8>) {
+    let Some(tonic) = tonic else { return };
+    let opens = |row: &Vec<usize>| row.first().is_some_and(|&cls| cls != NO_CHORD && (cls / QUALITIES.len()) as u8 == tonic);
+    if c.cells.first().is_some_and(opens) || c.repeats() < 2 {
+        return;
+    }
+    if let Some(k) = c.cells.iter().position(opens) {
+        // a full repetition of the turned loop still fits in the first stretch
+        if c.phase + k + c.period <= c.to {
+            c.cells.rotate_left(k);
+            c.support.rotate_left(k);
+            c.phase += k;
+        }
+    }
+}
+
+/// A chord heard for one cell just before a bar line, where the next bar's chord starts, is that
+/// chord played early (a strummed anticipation, or the bar line placed a little late): it is
+/// given back to the chord it cut short. The same for one cell just after a bar line.
+fn settle_bar_lines(cells: &mut [Vec<usize>]) {
+    let p = cells.len();
+    for o in 0..p {
+        let next_first = cells[(o + 1) % p].first().copied();
+        let prev_last = cells[(o + p - 1) % p].last().copied();
+        let row = &mut cells[o];
+        let n = row.len();
+        if n >= 3 && Some(row[n - 1]) == next_first && row[n - 2] != row[n - 1] && row[n - 2] != NO_CHORD {
+            row[n - 1] = row[n - 2];
+        }
+        if n >= 3 && Some(row[0]) == prev_last && row[1] != row[0] && row[1] != NO_CHORD {
+            row[0] = row[1];
+        }
+    }
 }
 
 /// Bars both stretches cover.
@@ -324,26 +504,39 @@ fn tiles(x: &Candidate, y: &Candidate) -> bool {
     all > 0 && same * 10 >= all * 9
 }
 
-/// The bar rotation `r` that makes loop `b` loop `a` (`a[o]` ≈ `b[(o + r) % p]`, 90 % of cells),
-/// if they are the same progression.
+/// The bar rotation `r` that makes loop `b` loop `a` (`a[o]` ≈ `b[(o + r) % p]`), if they are
+/// the same progression: [`SAME_LOOP`] of the cells agree, a change half a beat off allowed. Two
+/// stretches of one progression often differ in a misheard chord, or start on another bar.
 fn same_loop(a: &[Vec<usize>], b: &[Vec<usize>]) -> Option<usize> {
     let p = a.len();
-    (0..p).find(|&r| {
+    // cell `j` of bar `o` of a loop, the neighbours across its bar lines wrapping around
+    let at = |l: &[Vec<usize>], o: usize, j: isize| -> usize {
+        let row = &l[o % p];
+        if j < 0 {
+            *l[(o + p - 1) % p].last().unwrap_or(&NO_CHORD)
+        } else if j as usize >= row.len() {
+            *l[(o + 1) % p].first().unwrap_or(&NO_CHORD)
+        } else {
+            row[j as usize]
+        }
+    };
+    let score = |r: usize| -> Option<f32> {
         let (mut same, mut all) = (0, 0);
         for o in 0..p {
             let (x, y) = (&a[o], &b[(o + r) % p]);
             if x.len() != y.len() {
-                return false;
+                return None;
             }
-            for (u, v) in x.iter().zip(y) {
+            for i in 0..x.len() {
                 all += 1;
-                if u == v {
+                if cell_same(|j| at(a, o, j), |j| at(b, o + r, j), i as isize) {
                     same += 1;
                 }
             }
         }
-        all > 0 && same * 10 >= all * 9
-    })
+        (all > 0).then(|| same as f32 / all as f32)
+    };
+    (0..p).filter_map(|r| Some((r, score(r)?))).filter(|&(_, s)| s >= SAME_LOOP).max_by(|x, y| x.1.total_cmp(&y.1)).map(|(r, _)| r)
 }
 
 fn to_loop(grid: &[Bar], c: &Candidate, spans: &[(usize, usize)], repeats: u32, flats: bool) -> ChordLoop {

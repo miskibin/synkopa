@@ -321,11 +321,10 @@ impl Engine {
             return Err(EngineError::Msg("only audio clips have chords".into()));
         }
         let frames = self.source_chords(clip.source, clip.norm, clip.rev)?;
-        let flats = self
-            .music_analysis(Some(clip_id), None)
-            .ok()
-            .and_then(|m| m.key)
-            .is_some_and(|k| transposed_key_uses_flats(k.root, k.minor, clip_transpose(&clip)));
+        let key = self.music_analysis(Some(clip_id), None).ok().and_then(|m| m.key);
+        let flats = key.as_ref().is_some_and(|k| transposed_key_uses_flats(k.root, k.minor, clip_transpose(&clip)));
+        // the key as the clip sounds, the root loops start on
+        let tonic = key.as_ref().map(|k| (i32::from(k.root) + clip_transpose(&clip)).rem_euclid(12) as u8);
         let model = self.chord_backend().unwrap_or("").to_string();
         let dur = {
             let c = self.core.lock();
@@ -341,9 +340,10 @@ impl Engine {
         } else {
             let bars = whole_bars(&sig, an.start, an.end);
             let first_bar = bars.first().map_or(0, |b| sig.bar_at(b.0 + 1e-9).max(0.0) as usize);
-            (bars, first_bar)
+            // audio not recorded to the project's grid has its bar lines elsewhere
+            (crate::chord_loops::fit_bars(&an.segments, &bars), first_bar)
         };
-        an.loops = crate::chord_loops::find_loops(&an.segments, &bars, first_bar, clip.offset > 1e-6, flats);
+        an.loops = crate::chord_loops::find_loops(&an.segments, &bars, first_bar, clip.offset > 1e-6, flats, tonic);
         if let Some(structure) = &an.structure {
             crate::chord_loops::name_loops(&mut an.loops, &structure.sections);
             crate::structure::report(progress, "complete", 1.0).map_err(EngineError::Msg)?;
