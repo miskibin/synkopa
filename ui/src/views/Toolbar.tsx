@@ -1,6 +1,7 @@
 import { isFullscreen, setFullscreen, toggleFullscreen } from '../state/fullscreen';
 import { curPat, newPattern, openRack, patMode, rackFloating, rollFloating, scrollPattern, toggleRackShown, toggleRollShown } from '../state/pattern';
 import { patternMenu } from './patternShared';
+import { openSketch } from './SketchDialog';
 import { APP_GLYPH as G } from '../ui/menuIcons';
 import { drafts, forgetRecent, recent, recentLabels, refreshRecent, templates } from '../state/recent';
 import { samePath } from '../lib/paths';
@@ -529,6 +530,7 @@ function MenuBar() {
       { t: 'sub', label: t('a.mn.openRecent'), glyph: G.open, items: recentItems() },
       { t: 'sub', label: t('a.mn.newTemplate'), glyph: G.new, items: templateItems() },
       { t: 'item', label: t('a.mn.openDemo'), glyph: G.open, title: t('a.mn.openDemoTip'), disabled: U.openingProject, act: () => void A.projectNew(true) },
+      { t: 'item', label: t('a.mn.newSketch'), glyph: G.new, title: t('a.mn.newSketchTip'), disabled: U.openingProject, act: () => openSketch() },
       { t: 'sep' },
       { t: 'item', label: t('a.mn.save'), glyph: G.save, kbd: 'Ctrl+S', act: () => void A.projectSave(false) },
       { t: 'item', label: t('a.mn.saveAs'), glyph: G.saveAs, kbd: 'Ctrl+Shift+S', act: () => void A.projectSave(true) },

@@ -35,6 +35,8 @@ import { closeEditor as closePluginWindow, editorOpen as pluginWindowOpen, showP
 /** The signature map the song positions read: bar numbers follow the meters. */
 const sigs = createMemo(() => compiledSig(S.project.sigPoints));
 import { refreshRecent } from './recent';
+import { libPath } from '../lib/factory';
+import { starterOps, starterStyle, styleFiles, type StarterId, type StarterSources } from './starter';
 
 // ---------- transport ----------
 /** Recording is on but no track is armed: the engine plays and records nothing. */
@@ -267,6 +269,39 @@ export async function projectNew(demo = false): Promise<boolean> {
     if (demo) setPatMode(false);
     else if (!S.project.clips.length) openRack();
     say(t(demo ? 'd.act.demoproj' : 'd.act.newproj'));
+    return true;
+  } catch (e) { say(t('d.act.newfail', { err: String(e) })); return false; }
+}
+
+/** File → New song sketch / the welcome dialog's starter: a fresh project filled by the
+ *  Song Starter's genre recipes (`state/starter.ts`). A new empty project first (the
+ *  same guard and draft handling as `projectNew`), then the recipe's recorded one-shots
+ *  are imported as sources (`importAudio`, like every sample import — sources are not
+ *  undoable state), and the sketch lands as the first undo step: undo takes the whole
+ *  sketch back, redo brings it back. */
+export async function starterCreate(id: StarterId, seed: number): Promise<boolean> {
+  endWheelGestures();
+  if (U.openingProject || inGesture()) { say(t('d.act.guard.busy')); return false; }
+  if (!(await guardUnsaved(t('d.act.guard.new'), { archiveDraft: false }))) return false;
+  try {
+    acceptReply(await enqueue(() => be().projectNew(false)));
+    afterProjectLoad();
+    await refreshRecent();
+    const lanes = starterStyle(id);
+    const files = styleFiles(id);
+    let src: StarterSources = {};
+    if (files.length) {
+      const r = await be().importAudio({ paths: files.map(libPath), step: false });
+      if (r.errors.length) { say(t('d.starter.importFail', { err: r.errors[0]?.error ?? '?' })); return false; }
+      await resync(); // the source ids the ops below name must be in the store too
+      const byPath = new Map(r.sourceIds.map((sid, k) => [files[k], sid]));
+      for (const [key, lane] of Object.entries({ chords: lanes.chords, melody: lanes.melody, bass: lanes.bass })) {
+        if (lane?.file) (src as Record<string, Id>)[key] = byPath.get(lane.file)!;
+      }
+    }
+    if (!await commit(starterOps(S.project, id, seed, src), t('d.starter.created'))) return false;
+    setPatMode(false); // the sketch is an arrangement: show the playlist, not the rack
+    say(t('d.starter.createdSay', { name: t(`d.starter.${id}`), bpm: starterStyle(id).bpm }));
     return true;
   } catch (e) { say(t('d.act.newfail', { err: String(e) })); return false; }
 }

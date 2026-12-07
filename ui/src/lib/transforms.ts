@@ -181,7 +181,7 @@ export function snapMidi(m: number, key: number, mask: number): number {
   return Math.min(127, Math.max(0, best ?? base));
 }
 
-function euclideanOnsets(k: number, n: number, rotate: number): boolean[] {
+export function euclideanOnsets(k: number, n: number, rotate: number): boolean[] {
   k = Math.max(1, k); n = Math.max(1, n);
   return Array.from({ length: n }, (_, i) => {
     const slot = ((i + rotate) % n + n) % n;
