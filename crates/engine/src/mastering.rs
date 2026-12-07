@@ -31,8 +31,10 @@
 //!    go mono, phasey mids narrow a little, narrow highs open up (≤ 130 %).
 //!
 //!    **Punch** lifts the kick and the snare (the low and mid bands) at each hit the high band
-//!    shows. Where drums drive the song — the hits repeat at a beat's period ([`rhythm`]) — it
-//!    is set to 100 %; a ballad, piano and voice get none (their attacks are not to be lifted).
+//!    shows. Where drums drive the song — the hits repeat at a beat's period ([`rhythm`]) and
+//!    are noise-like ([`hit_noisiness`]: a crack, a hat, a click, not a chord's partials) — it
+//!    is set to 100 %; a ballad, piano and voice get none (their attacks are not to be lifted),
+//!    nor does a piano playing chords on every beat.
 //! 4. **Clipper and loudness.** From the song's peak-to-loudness ratio and the target's, the
 //!    peak reduction the master must do is known; when it is more than 4 dB the clipper takes the
 //!    tallest transients of it (FL- and Ableton-style "clip, then limit"), so the limiter does not
@@ -361,7 +363,16 @@ pub fn tilt(spec: &[f64]) -> f64 {
 
 /// [`balance`] against a reference whose tilt is the mix's own, held inside `lo..=hi`.
 pub fn balance_in(spec: &[f64], lo: f64, hi: f64) -> Vec<f64> {
-    let slope = tilt(spec).clamp(lo.min(hi), hi.max(lo));
+    balance_at(spec, ref_slope(spec, lo, hi))
+}
+
+/// The reference tilt for a mix: its own, held inside `lo..=hi`.
+pub fn ref_slope(spec: &[f64], lo: f64, hi: f64) -> f64 {
+    tilt(spec).clamp(lo.min(hi), hi.max(lo))
+}
+
+/// `spectrum` minus the reference balance tilted by `slope`, levelled over 100 Hz–5 kHz.
+pub fn balance_at(spec: &[f64], slope: f64) -> Vec<f64> {
     let dev: Vec<f64> = spec.iter().zip(THIRDS).map(|(s, f)| s - reference_db_at(f, slope)).collect();
     let fit: Vec<f64> = dev.iter().zip(THIRDS).filter(|(_, f)| (100.0..=5000.0).contains(f)).map(|(d, _)| *d).collect();
     let mean = fit.iter().sum::<f64>() / fit.len().max(1) as f64;
@@ -440,12 +451,19 @@ fn threshold(levels: &[f32], ratio: f64, glue_db: f64, top: f64) -> f64 {
     ((0.5 * (hi + lo) * 10.0).round() / 10.0).clamp(-40.0, -0.1)
 }
 
-/// Punch for a song whose transients are this regular ([`rhythm`]): full where drums drive the
-/// song, none where there are none to lift (a ballad, piano and voice).
-pub fn punch_for(rhythm: f64) -> f64 {
-    let (lo, hi) = PUNCH_RHYTHM;
-    (((rhythm - lo) / (hi - lo)).clamp(0.0, 1.0) * 100.0).round()
+/// Punch for a song whose transients are this regular ([`rhythm`]) and this noise-like
+/// ([`hit_noisiness`]): full where drums drive the song, none where there are none to lift (a
+/// ballad, piano and voice — also a piano playing chords on every beat: regular, but tonal).
+pub fn punch_for(rhythm: f64, noisiness: f64) -> f64 {
+    let ramp = |v: f64, (lo, hi): (f64, f64)| ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
+    (ramp(rhythm, PUNCH_RHYTHM) * ramp(noisiness, PUNCH_NOISE) * 100.0).round()
 }
+
+/// [`hit_noisiness`] under which the hits are tonal (no punch), and over which they are drums.
+/// Measured (4096-point FFT, 12 Hz bins: a chord's partials stand apart): 0.14–0.46 on mixes
+/// with drums (distorted guitars or a voice over them lower it), 0.18–0.28 on mixes without (it
+/// cannot tell those apart — [`rhythm`] does), under 0.01 on tonal attacks alone.
+const PUNCH_NOISE: (f64, f64) = (0.04, 0.12);
 
 /// How regular the transients are: the largest normalised autocorrelation of the 10 ms onset
 /// strengths at a beat's lag (0.25–1.5 s). A drum part repeats; a piano's or a voice's attacks
@@ -464,8 +482,58 @@ pub fn rhythm(onsets: &[f32]) -> f64 {
     (25..=150).map(|lag| x[..n - lag].iter().zip(&x[lag..]).map(|(a, b)| a * b).sum::<f64>() / var).fold(0.0, f64::max)
 }
 
+/// How noise-like the song's hits are: the median spectral flatness (3–12 kHz, 85 ms from each
+/// peak) of the moments the onset strengths peak. A snare's crack, a hi-hat, a kick's click are noise; a piano's or a
+/// guitar's attack is a set of harmonics. Repetition alone (a piano playing chords on every beat)
+/// is not drums.
+pub fn hit_noisiness(l: &[f32], r: &[f32], sr: f32, onsets: &[f32]) -> f64 {
+    const N: usize = 4096;
+    let hop = ((sr * 0.01) as usize).max(1);
+    let n = l.len().min(r.len());
+    let gap = 8;
+    // the onset peaks: local maxima over 3 dB, at least 80 ms apart (the song's start is skipped)
+    let mut peaks: Vec<usize> = vec![];
+    for i in 10..onsets.len().saturating_sub(1) {
+        let v = onsets[i];
+        if v > 3.0 && v >= onsets[i - 1] && v > onsets[i + 1] && peaks.last().is_none_or(|p| i - p >= gap) {
+            peaks.push(i);
+        }
+    }
+    if peaks.is_empty() {
+        return 0.0;
+    }
+    let step = peaks.len().div_ceil(400);
+    let mut planner = realfft::RealFftPlanner::<f32>::new();
+    let fft = planner.plan_fft_forward(N);
+    let (mut buf, mut spec) = (fft.make_input_vec(), fft.make_output_vec());
+    let (b0, b1) = ((3000.0 * N as f32 / sr) as usize, ((12_000.0 * N as f32 / sr) as usize).min(N / 2));
+    let mut flat: Vec<f64> = vec![];
+    for &i in peaks.iter().step_by(step) {
+        let a = i * hop;
+        if a + N > n || b1 <= b0 + 4 {
+            continue;
+        }
+        for k in 0..N {
+            let w = 0.5 - 0.5 * (std::f32::consts::TAU * k as f32 / N as f32).cos();
+            buf[k] = 0.5 * (l[a + k] + r[a + k]) * w;
+        }
+        if fft.process(&mut buf, &mut spec).is_err() {
+            continue;
+        }
+        let p: Vec<f64> = spec[b0..b1].iter().map(|c| f64::from(c.norm_sqr()) + 1e-24).collect();
+        let mean = p.iter().sum::<f64>() / p.len() as f64;
+        let geo = (p.iter().map(|v| v.ln()).sum::<f64>() / p.len() as f64).exp();
+        flat.push(geo / mean);
+    }
+    if flat.is_empty() {
+        return 0.0;
+    }
+    flat.sort_by(f64::total_cmp);
+    flat[flat.len() / 2]
+}
+
 /// [`rhythm`] under which the listen sets no punch, and over which it sets 100 % (measured on
-/// fourteen mixes: 0.39–0.75 with drums, 0.16–0.21 for piano, voice and a ballad).
+/// fourteen mixes: 0.40–0.73 with drums, 0.05–0.24 for piano, voice, lo-fi and a ballad).
 const PUNCH_RHYTHM: (f64, f64) = (0.25, 0.45);
 
 /// The master may move the balance this much beyond its tone EQ before it is taken back, dB.
@@ -546,8 +614,13 @@ pub fn listen_with(
     };
     let (in_lufs, in_tp, in_lra) = measure(l, r, sr).ok_or("the song is silent where the Master is: nothing to listen to")?;
     check(0.05, progress)?;
-    let bal_of = |l: &[f32], r: &[f32]| balance_in(&spectrum(l, r, sr), cfg.slope_lo, cfg.slope_hi);
-    let bal = bal_of(l, r);
+    // the reference tilt is chosen once, from the input: the output is compared with the same
+    // reference, so a tilt the master adds shows (and the drift check sees it) instead of being
+    // refitted away
+    let spec_in = spectrum(l, r, sr);
+    let slope = ref_slope(&spec_in, cfg.slope_lo, cfg.slope_hi);
+    let bal_of = |l: &[f32], r: &[f32]| balance_at(&spectrum(l, r, sr), slope);
+    let bal = balance_at(&spec_in, slope);
     let tone = tone_gains_with(&bal, cfg);
     let mut p = crate::catalog::default_params(FxKind::Master);
     // the user's own choices the listen builds on: the ceiling, where the bands split, the band
@@ -574,7 +647,7 @@ pub fn listen_with(
     }
     p.insert("ratio".into(), cfg.ratio);
     p.insert("gt".into(), cfg.time);
-    let punch = if cfg.punch >= 0.0 { cfg.punch } else { punch_for(rhythm(&trace.onsets)) };
+    let punch = if cfg.punch >= 0.0 { cfg.punch } else { punch_for(rhythm(&trace.onsets), hit_noisiness(l, r, sr, &trace.onsets)) };
     p.insert("punch".into(), punch);
     let widths = if cfg.widths { band_widths(trace.side_db) } else { [100.0; 3] };
     for (k, w) in ["wl", "wm", "wh"].iter().zip(widths) {

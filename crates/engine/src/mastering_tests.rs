@@ -217,6 +217,23 @@ fn a_song_with_a_beat_gets_punch_and_one_without_none() {
         .collect();
     let got = listen(&x, &x, SR, &cur, 1, &AtomicBool::new(false), &mut |_| {}).unwrap();
     assert_eq!(got.params["punch"], 0.0, "no beat, no punch");
+    // a piano playing a chord on every beat: as regular as a drum part, but tonal
+    let piano: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / SR;
+            // a hammer's few-ms attack (an instant jump would be a click: broadband, noise-like)
+            let env = ((t % 0.5) / 0.004).min(1.0) * (-(t % 0.5) * 6.0).exp();
+            [220.0f32, 277.2, 329.6]
+                .iter()
+                .flat_map(|f0| (1..=40).map(move |h| (f0 * h as f32, 0.08 / h as f32)))
+                .filter(|(f, _)| *f < 15_000.0)
+                .map(|(f, a)| a * (std::f32::consts::TAU * f * t).sin())
+                .sum::<f32>()
+                * env
+        })
+        .collect();
+    let got = listen(&piano, &piano, SR, &cur, 1, &AtomicBool::new(false), &mut |_| {}).unwrap();
+    assert_eq!(got.params["punch"], 0.0, "piano chords on the beat are not drums");
 }
 
 #[test]
@@ -230,8 +247,9 @@ fn rhythm_tells_a_grid_from_scattered_attacks() {
     }
     assert!(rhythm(&grid) > 0.9, "{}", rhythm(&grid));
     assert!(rhythm(&scattered) < 0.25, "{}", rhythm(&scattered));
-    assert_eq!(punch_for(rhythm(&grid)), 100.0);
-    assert_eq!(punch_for(rhythm(&scattered)), 0.0);
+    assert_eq!(punch_for(rhythm(&grid), 0.3), 100.0);
+    assert_eq!(punch_for(rhythm(&scattered), 0.3), 0.0);
+    assert_eq!(punch_for(rhythm(&grid), 0.01), 0.0, "a regular but tonal part is not drums");
     assert_eq!(rhythm(&[0.0; 50]), 0.0, "too short to judge");
 }
 
