@@ -318,24 +318,9 @@ test.describe('Playlist', () => {
     await expect(sel).toContainText(name);
   });
 
-  test('right-click deletes a clip; the Delete tool does too', async ({ app }) => {
+  test('the clip header opens its menu, and a body right-click or the Delete tool removes the clip', async ({ app }) => {
     const before = (await engine(app)).project.clips;
     const victim = before.find(c => c.track === 0)!;
-    const p = await at(app, 0, victim.start + 1);
-    await app.mouse.click(p.x, p.y, { button: 'right' });
-    await pollEngine(app, s => s.project.clips.some(c => c.id === victim.id)).toBe(false);
-
-    await app.getByRole('radio', { name: /^Delete \(D\)/ }).click();
-    await expect(app.getByRole('radio', { name: /^Delete \(D\)/ })).toBeChecked();
-    const next = before.find(c => c.track === 1)!;
-    const q = await at(app, 1, next.start + 1);
-    await app.mouse.click(q.x, q.y);
-    await pollEngine(app, s => s.project.clips.some(c => c.id === next.id)).toBe(false);
-    expect((await engine(app)).project.clips).toHaveLength(before.length - 2);
-  });
-
-  test('right-click on the name bar of a clip opens its menu and keeps the clip; on its body it deletes', async ({ app }) => {
-    const victim = (await engine(app)).project.clips.find(c => c.track === 0)!;
     const p = await at(app, 0, victim.start + 1);
     const tracks = (await engine(app)).project.tracks;
     // the name bar: the top 15 px of the clip (one px below the lane's top edge)
@@ -346,6 +331,14 @@ test.describe('Playlist', () => {
     await app.keyboard.press('Escape');
     await app.mouse.click(p.x, p.y, { button: 'right' });
     await pollEngine(app, s => s.project.clips.some(c => c.id === victim.id)).toBe(false);
+
+    await app.getByRole('radio', { name: /^Delete \(D\)/ }).click();
+    await expect(app.getByRole('radio', { name: /^Delete \(D\)/ })).toBeChecked();
+    const next = before.find(c => c.track === 1)!;
+    const q = await at(app, 1, next.start + 1);
+    await app.mouse.click(q.x, q.y);
+    await pollEngine(app, s => s.project.clips.some(c => c.id === next.id)).toBe(false);
+    expect((await engine(app)).project.clips).toHaveLength(before.length - 2);
   });
 
   test('Slip tool (S): a drag slides the audio inside the clip, stops at its ends, Esc cancels, one undo step', async ({ app }) => {

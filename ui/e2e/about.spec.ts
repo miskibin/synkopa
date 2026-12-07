@@ -10,7 +10,6 @@ test('Help ▸ About Synkopa shows the version, copies it for a bug report and c
   await expect(about).toBeVisible();
   await expect(about.getByTestId('about-version')).toHaveText(version);
   await expect(about.getByRole('button', { name: 'Close', exact: true }).and(about.locator('.primary'))).toBeFocused();
-  await about.screenshot({ path: test.info().outputPath('about.png') });
 
   await about.getByRole('button', { name: 'Copy version info' }).click();
   await expect(about.getByRole('button', { name: 'Copied' })).toBeVisible();

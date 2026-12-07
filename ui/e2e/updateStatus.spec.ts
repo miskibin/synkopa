@@ -10,26 +10,32 @@ async function boot(page: Page, size: { width: number; height: number }) {
   await page.goto('/');
 }
 
-for (const size of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, { width: 1100, height: 700 }]) {
-  test(`the update sits beside Follow and leaves the hint its room at ${size.width} px`, async ({ page }) => {
-    await boot(page, size);
-    const update = page.getByRole('button', { name: 'Restart to update' });
-    await expect(update).toBeVisible({ timeout: 30_000 });
-    // in row 2's right group, not on the status line
-    await expect(page.locator('.tbview').getByRole('button', { name: 'Restart to update' })).toBeVisible();
-    await expect(page.locator('.tbstatus button')).toHaveCount(0);
-    // the button is whole, on screen, and the bar did not grow past the window
-    const b = (await update.boundingBox())!;
-    expect(b.x + b.width).toBeLessThanOrEqual(size.width);
-    expect(b.height).toBeGreaterThanOrEqual(20); // the row 2 switches' height
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    // ready is the call to action: filled with the theme's green, unlike the neutral switches beside it
-    const fill = await update.evaluate(e => getComputedStyle(e).backgroundColor);
-    const green = await page.evaluate(() => { const p = document.createElement('i'); p.style.color = 'var(--green)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; });
-    expect(fill).toBe(green);
-    expect(await page.locator('.tbview .follow').evaluate(e => getComputedStyle(e).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
-  });
-}
+test('the update sits beside Follow and leaves the hint its room at each toolbar width', async ({ page }) => {
+  const sizes = [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, { width: 1100, height: 700 }];
+  await boot(page, sizes[0]);
+  const update = page.getByRole('button', { name: 'Restart to update' });
+  await expect(update).toBeVisible({ timeout: 30_000 });
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  for (const size of sizes) {
+    await test.step(`${size.width} px`, async () => {
+      await page.setViewportSize(size);
+      await toolbarSettled(page);
+      // in row 2's right group, not on the status line
+      await expect(page.locator('.tbview').getByRole('button', { name: 'Restart to update' })).toBeVisible();
+      await expect(page.locator('.tbstatus button')).toHaveCount(0);
+      // the button is whole, on screen, and the bar did not grow past the window
+      const b = (await update.boundingBox())!;
+      expect(b.x + b.width).toBeLessThanOrEqual(size.width);
+      expect(b.height).toBeGreaterThanOrEqual(20); // the row 2 switches' height
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      // ready is the call to action: filled with the theme's green, unlike the neutral switches beside it
+      const fill = await update.evaluate(e => getComputedStyle(e).backgroundColor);
+      const green = await page.evaluate(() => { const p = document.createElement('i'); p.style.color = 'var(--green)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; });
+      expect(fill).toBe(green);
+      expect(await page.locator('.tbview .follow').evaluate(e => getComputedStyle(e).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+    });
+  }
+});
 
 for (const theme of ['dark', 'light']) {
   test(`on the narrowest bar (${theme}) the ready update is a filled icon button with its name`, async ({ page }) => {
