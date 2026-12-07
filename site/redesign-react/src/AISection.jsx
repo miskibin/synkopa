@@ -99,7 +99,7 @@ const masterSpots = [
 function Spectrum() {
   const [hover, setHover] = useState(null)
   return (
-    <div className="spectrum" onPointerLeave={() => setHover(null)}>
+    <div className="spectrum" id="ai-tools" onPointerLeave={() => setHover(null)}>
       <div className="spectrum-ends" aria-hidden="true">
         <span>Works on music you made</span>
         <span>Makes new audio</span>
@@ -187,7 +187,7 @@ export function AISection({AB}) {
       <div className="page">
         <header className="ai-head">
           <p className="kicker"><i aria-hidden="true" />AI tools</p>
-          <h2>Help when you ask for it. The song stays yours.</h2>
+          <h1>Help when you ask for it. The song stays yours.</h1>
           <p className="lead">Synkopa can listen to audio, take it apart and tidy it up. Each tool is a right-click away and leaves ordinary notes, clips and effects behind.</p>
           <ul className="ai-facts">
             <li><MousePointerClick size={18} aria-hidden="true" /><span><strong>Where you already work</strong>On a clip, a strip or a pattern. No separate app.</span></li>
