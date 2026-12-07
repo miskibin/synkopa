@@ -1,7 +1,7 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {flushSync} from 'react-dom'
-import {ArrowDown, ArrowRight, ArrowUpRight, Keyboard, Star, Sparkles} from 'lucide-react'
+import {ArrowDown, ArrowRight, ArrowUpRight, Keyboard, Pause, Play, Star, Sparkles} from 'lucide-react'
 import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
 import {Carousel, CarouselContent, CarouselItem, CarouselPrevious, CarouselNext} from '@/components/ui/carousel'
 import sizes from './sizes.json'
@@ -260,8 +260,31 @@ function Plugins() {
     sync(); api.on('select', sync); api.on('reInit', sync)
     return () => { api.off('select', sync); api.off('reInit', sync) }
   }, [api])
+  // Moves on by itself while on screen; hovering or focusing holds it, and once the
+  // reader drags or uses the arrows it stays where they put it.
+  const root = useRef(null)
+  const [auto, setAuto] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [held, setHeld] = useState(false), [seen, setSeen] = useState(false)
+  useEffect(() => {
+    const o = new IntersectionObserver(([e]) => setSeen(e.isIntersecting), {threshold: 0.4})
+    o.observe(root.current)
+    return () => o.disconnect()
+  }, [])
+  useEffect(() => {
+    if (!api) return
+    const stop = () => setAuto(false)
+    api.on('pointerDown', stop)
+    return () => { api.off('pointerDown', stop) }
+  }, [api])
+  useEffect(() => {
+    if (!api || !auto || held || !seen) return
+    const id = setInterval(() => (api.canScrollNext() ? api.scrollNext() : api.scrollTo(0)), 3200)
+    return () => clearInterval(id)
+  }, [api, auto, held, seen])
   return (
-    <section className="chapter page plugins" id="plugins">
+    <section ref={root} className="chapter page plugins" id="plugins"
+      onPointerEnter={e => e.pointerType === 'mouse' && setHeld(true)} onPointerLeave={() => setHeld(false)}
+      onFocus={e => !e.target.closest('.rail-footer') && setHeld(true)} onBlur={() => setHeld(false)}>
       <header className="chapter-head">
         <p className="kicker"><i aria-hidden="true" />06 · Sound</p>
         <h2>Instruments and effects that ship with it</h2>
@@ -271,13 +294,20 @@ function Plugins() {
         </div>
       </header>
       <Carousel setApi={setApi} opts={{align: 'start', containScroll: 'trimSnaps'}} className="plugin-carousel">
+        <div className="rail-footer" onClickCapture={e => e.target.closest('.rail-arrows') && setAuto(false)}>
+          <span>{index} / {count}</span>
+          <div className="rail-arrows">
+            <button type="button" className="rail-auto" onClick={() => setAuto(a => !a)} aria-pressed={auto}>{auto ? <Pause size={14} /> : <Play size={14} />}{auto ? 'Pause' : 'Play'}</button>
+            <CarouselPrevious className="static translate-y-0" /><CarouselNext className="static translate-y-0" />
+          </div>
+        </div>
         <CarouselContent className="-ml-6">
           {plugins.map(([name, key, desc]) => {
             const p = 'docs/images/plugin-' + key + '.webp', [w, h] = sizes[p]
             return (
               <CarouselItem key={key} className="basis-auto pl-6">
                 <figure>
-                  <div className="plugin-image" style={{width: 'min(' + Math.round(w * Math.min(1, 320 / h)) + 'px, 82vw)'}}>
+                  <div className="plugin-image" style={{width: 'min(' + Math.round(w * Math.min(1, 230 / h)) + 'px, 82vw)'}}>
                     <img src={url(p)} alt={name + ' plugin window'} width={w} height={h} loading="lazy" />
                   </div>
                   <figcaption><b>{name}</b>{desc}</figcaption>
@@ -286,7 +316,6 @@ function Plugins() {
             )
           })}
         </CarouselContent>
-        <div className="rail-footer"><span>{index} / {count}</span><div className="rail-arrows"><CarouselPrevious /><CarouselNext /></div></div>
       </Carousel>
     </section>
   )

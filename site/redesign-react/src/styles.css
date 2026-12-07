@@ -193,13 +193,15 @@ code { font-family: var(--mono); }
 .finish-links { display: flex; flex-wrap: wrap; gap: 10px 24px; }
 
 .plugin-carousel figure { margin: 0; }
-.plugin-image { height: 320px; display: flex; align-items: center; justify-content: center; }
+.plugin-image { height: 230px; display: flex; align-items: center; justify-content: center; }
 .plugin-image img { max-height: 100%; width: auto; object-fit: contain; border-radius: 8px; box-shadow: 0 14px 30px -14px #0f101466; }
 .plugin-carousel figcaption { margin-top: 14px; font-size: 13px; color: var(--muted); }
 .plugin-carousel figcaption b { display: block; color: var(--ink); font-size: 15px; font-weight: 650; }
-.rail-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 22px; font: 500 12px var(--mono); color: var(--muted); }
-.rail-arrows { display: flex; gap: 10px; }
-.rail-arrows button { position: static; transform: none; width: 44px; height: 44px; }
+.rail-footer { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; font: 500 12px var(--mono); color: var(--muted); }
+.rail-arrows { display: flex; align-items: center; gap: 10px; }
+.rail-arrows .rail-auto { display: inline-flex; align-items: center; gap: 6px; width: auto; height: 36px; padding: 0 10px; font: 500 13px var(--sans); color: var(--muted); }
+.rail-arrows .rail-auto:hover { color: var(--ink); }
+.rail-arrows button { position: static; transform: none; translate: none; width: 44px; height: 44px; }
 
 /* ---------- AI band ---------- */
 .band { background: var(--bg); color: var(--ink); }
@@ -334,7 +336,7 @@ footer nav a:hover { color: var(--ink); }
   .beat-player { grid-template-columns: 40px minmax(0, 1fr) 32px; grid-template-rows: 44px auto; column-gap: 10px; padding: 12px; }
   .beat-player > .beat-play { width: 40px; height: 40px; }
   .beat-player > .wave-seek { height: 44px; }
-  .plugin-image { height: 230px; }
+  .plugin-image { height: 170px; }
   .agent-steps li { grid-template-columns: 1fr; gap: 4px; }
   .ai-teaser { grid-template-columns: 1fr auto; }
   .ai-teaser-label { grid-column: 1 / -1; justify-self: start; }
@@ -440,29 +442,35 @@ html[data-header=hidden] .wf-ai-li { display: flex; align-items: center; }
 .scrolly { --pin-top: var(--header-h, 64px); --stage-h: calc(100svh - var(--header-h, 64px)); height: calc(var(--stage-h) + var(--n) * 42svh); }
 .chapter .scrolly { --pin-top: calc(var(--header-h, 64px) + var(--wf-h)); --stage-h: calc(100svh - var(--header-h, 64px) - var(--wf-h)); }
 html[data-header=hidden] .chapter .scrolly { --pin-top: var(--wf-h); }
-.stage { position: sticky; top: var(--pin-top); height: var(--stage-h); container-type: size; display: grid; align-items: center; padding-block: 14px; transition: top .32s var(--ease); }
-.stage .annotated { display: flex; flex-direction: column; gap: 12px; max-height: 100%; }
-.stage .shot { width: min(100%, calc((100cqh - 196px) * var(--ar))); aspect-ratio: var(--ar); margin-inline: auto; }
-.stage .shot img { height: 100%; object-fit: cover; }
-.stage .legend-wrap { margin: 0; display: grid; gap: 8px; }
-/* Narrow stage: numbers in a row, the active region explained underneath. */
-.stage .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-.stage .legend button { grid-template-columns: 26px; padding: 4px; border-radius: 999px; }
-.stage .legend-text, .stage .legend-progress { display: none; }
-.caption { min-height: 4.4em; max-width: 62ch; margin-inline: auto; text-align: center; font-size: 14px; line-height: 1.45; color: var(--muted); }
-.caption strong { display: block; color: var(--ink); font-size: 15px; font-weight: 650; }
-.stage .legend-controls { justify-content: center; margin: 0; }
+.stage { position: sticky; top: var(--pin-top); height: var(--stage-h); container-type: size; display: grid; align-items: center; padding-block: 12px; transition: top .32s var(--ease); }
+/* Labels sit in a compact strip above the screenshot, so the screenshot gets the full width. */
+.stage .annotated { display: flex; flex-direction: column; gap: 10px; max-height: 100%; }
+.stage .legend-wrap { order: -1; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 16px; }
+.stage .legend { display: flex; flex-wrap: wrap; gap: 4px; }
+.stage .legend button { display: inline-flex; align-items: center; gap: 8px; width: auto; height: auto; padding: 4px 12px 4px 4px; border-radius: 999px; }
+.stage .legend-num { width: 24px; height: 24px; }
+.stage .legend-text { display: inline; }
+.stage .legend-text strong { display: inline; margin: 0; font-size: 13.5px; font-weight: 600; color: inherit; }
+.stage .legend-text > :not(strong), .stage .legend-progress { display: none; }
+.stage .legend button.active { color: var(--ink); }
+.stage .legend-controls { margin: 0; gap: 2px 14px; grid-row: 1; grid-column: 2; }
 .legend-controls .skip-tour { margin-left: auto; }
 .stage .legend-controls .skip-tour { margin-left: 0; }
-/* Wide stage: legend as a column beside the screenshot. */
-@container (min-width: 880px) {
-  .stage .annotated { display: grid; grid-template-columns: minmax(0, 1fr) 300px; align-items: center; gap: 24px; }
-  .stage .shot { width: min(100%, calc((100cqh - 28px) * var(--ar))); }
-  .stage .legend { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; gap: 4px; }
-  .stage .legend button { grid-template-columns: 26px 1fr; padding: 11px 12px 13px; border-radius: 9px; }
-  .stage .legend-text, .stage .legend-progress { display: block; }
-  .stage .caption { display: none; }
-  .stage .legend-controls { justify-content: flex-start; }
+.caption { grid-column: 1 / -1; min-height: 1.5em; font-size: 15px; line-height: 1.45; color: var(--muted); }
+.caption strong { display: none; }
+.stage .shot { width: min(100%, calc((100cqh - 118px) * var(--ar))); aspect-ratio: var(--ar); margin-inline: auto; }
+.stage .shot img { height: 100%; object-fit: cover; }
+/* Phones: numbers only, the active label spelled out, the screenshot edge to edge. */
+@container (max-width: 700px) {
+  .stage .legend-text { display: none; }
+  .stage .legend button { padding: 4px; }
+  .stage .legend-num { width: 28px; height: 28px; }
+  .caption { min-height: 4.4em; font-size: 14px; }
+  .caption strong { display: block; margin: 0; color: var(--ink); font-weight: 650; }
+  .stage .shot { width: min(100%, calc((100cqh - 150px) * var(--ar))); }
+}
+@media (max-width: 640px) {
+  .stage .shot { width: calc(100% + 2 * var(--gutter)); margin-inline: calc(-1 * var(--gutter)); border-radius: 0; }
 }
 /* In the AI groups the tool descriptions stay beside a pinned screenshot. */
 @media (min-width: 1081px) {

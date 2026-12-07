@@ -133,7 +133,7 @@ export function Annotated({src, gif, alt, spots, variant = 'tour', priority = fa
                 <button type="button" className={i === active && !moving ? 'active' : ''} aria-pressed={i === active}
                   {...hold(i)} onClick={() => go(i)}>
                   <span className="legend-num">{i + 1}</span>
-                  <span className="legend-text"><strong>{s.title}</strong>{s.text}</span>
+                  <span className="legend-text"><strong>{s.title}</strong><span>{s.text}</span></span>
                   {hover == null && i === active && !moving && <span className="legend-progress" style={{transform: `scaleX(${scroll.frac})`}} aria-hidden="true" />}
                 </button>
               </li>
