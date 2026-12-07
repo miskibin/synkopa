@@ -228,20 +228,36 @@ impl Engine {
     /// Plays a project source alone (Browser ▸ Project ▸ Audio), from its loaded audio: no
     /// file I/O, and a recorded take with no file of its own yet plays too.
     pub fn preview_source(&self, id: Id) -> Result<PreviewWave, EngineError> {
+        self.preview_source_span(id, None)
+    }
+
+    /// `preview_source` over `span` (seconds of the source, clamped to it): a comp take's part
+    /// of its recording, without the lead-in and tail a loop pass keeps around it.
+    pub fn preview_source_span(&self, id: Id, span: Option<(f64, f64)>) -> Result<PreviewWave, EngineError> {
         let mut c = self.core.lock();
         let audio = c.sources.get(id).cloned().ok_or(EngineError::Msg("audio not loaded".into()))?;
-        let end = audio.frames as f64;
+        let frames = audio.frames as f64;
+        let sr = audio.sr as f64;
+        let (start, end) = match span {
+            Some((a, b)) if a.is_finite() && b.is_finite() => ((a * sr).clamp(0.0, frames), (b * sr).clamp(0.0, frames)),
+            Some(_) => return Err(EngineError::Msg("invalid preview range".into())),
+            None => (0.0, frames),
+        };
+        if end <= start {
+            return Err(EngineError::Msg("nothing to play in that range".into()));
+        }
         let wave = preview_wave(&audio);
         send(
             &mut c,
             Cmd::Preview(Some(Box::new(Preview {
                 audio,
-                pos: 0.0,
-                start: 0.0,
+                pos: start,
+                start,
                 end,
                 gain: 0.8,
-                fade_in: 0.0,
-                fade_out: 0.0,
+                // a part cut out of a recording starts and ends mid-wave: no click at either edge
+                fade_in: if span.is_some() { 0.004 } else { 0.0 },
+                fade_out: if span.is_some() { 0.004 } else { 0.0 },
                 rate: 1.0,
                 preset: false,
                 invert: false,

@@ -1,7 +1,8 @@
 // Pure take-lane / comping logic. Mirrors crates/engine/src/model.rs (`Comp::write`,
 // `merge_regions`) and comp.rs (`land_takes`) so the UI, the mock backend and the engine
 // agree. Times are comp beats unless a function says otherwise.
-import { DEFAULT_XFADE, type Clip, type Comp, type CompRegion, type Id, type Project, type Take } from '../api/types';
+import { DEFAULT_XFADE, type Clip, type Comp, type CompRegion, type Id, type Project, type Take, type TempoPoint } from '../api/types';
+import { tempoClock } from './tempoLane';
 import { newClip } from './clipOps';
 
 const EPS = 1e-9;
@@ -252,4 +253,15 @@ export function validateComp(p: Project, comp: Comp): Comp {
 export function takeAt(c: Pick<Clip, 'offset' | 'len'>, comp: Comp, cb: number): Id | undefined {
   const inClip = comp.regions.filter(r => r.to > c.offset && r.from < c.offset + c.len);
   return (inClip.find(r => cb >= r.from && cb < r.to) ?? inClip[0] ?? comp.regions[0])?.take ?? comp.takes[0]?.id;
+}
+
+/**
+ * The seconds of its recording take `t` plays, as the engine reads it (comp.rs `render_add`):
+ * `offset` beats at the tempo where the take starts, then its length through the tempo map, from
+ * where comp clip `c` puts it on the timeline. Not clamped: a slipped take can start before its file.
+ */
+export function takeSeconds(c: Pick<Clip, 'start' | 'offset'>, t: Pick<Take, 'start' | 'len' | 'offset'>, bpm: number, points?: readonly TempoPoint[]): [number, number] {
+  const clock = tempoClock(points, bpm), at = c.start - c.offset + t.start;
+  const a = t.offset * clock.secondsPerBeat(at);
+  return [a, a + clock.secondsAt(at + t.len) - clock.secondsAt(at)];
 }

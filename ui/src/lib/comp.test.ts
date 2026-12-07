@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Comp, Project } from '../api/types';
-import { boundaries, landTakes, moveBoundary, removeTake, setBoundaryXfade, slipTakes, swapRange, unusedTakes, validateComp, writeRange } from './comp';
+import { boundaries, landTakes, moveBoundary, removeTake, setBoundaryXfade, slipTakes, swapRange, takeSeconds, unusedTakes, validateComp, writeRange } from './comp';
 import { tempoClock } from './tempoLane';
 
 const comp = (regions: Comp['regions'], n = 3): Comp => ({
@@ -153,5 +153,22 @@ describe('slipping takes', () => {
     }));
     expect(out.d).toBe(-0.25);
     expect(out.comp.takes[0].offset).toBe(2.5);
+  });
+});
+
+describe('takeSeconds', () => {
+  const take = { start: 2, len: 4, offset: 2 };
+  it('at one tempo: the offset and length in seconds', () => {
+    // 120 BPM: half a second a beat
+    expect(takeSeconds({ start: 10, offset: 0 }, take, 120)).toEqual([1, 3]);
+  });
+  it('follows the tempo map where the clip puts the take', () => {
+    // the take starts at beat 12, where the song is at 60 BPM, and plays 2 beats of it then 2 at 120
+    const pts = [{ beat: 12, bpm: 60 }, { beat: 14, bpm: 120 }];
+    const [a, b] = takeSeconds({ start: 10, offset: 0 }, take, 120, pts);
+    expect(a).toBeCloseTo(2);
+    expect(b - a).toBeCloseTo(3);
+    // the same take on a clip earlier in the song plays at the base tempo
+    expect(takeSeconds({ start: 0, offset: 0 }, take, 120, pts)).toEqual([1, 3]);
   });
 });

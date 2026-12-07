@@ -2,7 +2,7 @@
 // pitch where there is one, and the mixer box with only the insert's number, the same box as the
 // Channel Rack's and the Playlist's. The sample window picks a clip's length from a menu.
 import { fireEvent, render } from '@solidjs/testing-library';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockBackend } from '../api/mock';
 import { syncEngine } from '../test/engine';
 import { settle } from '../test/settle';
@@ -314,6 +314,12 @@ describe('a comp clip in the sample window', () => {
     expect(document.querySelector('.smpwin .smplen, .smpwin .wtools, .smpwin .pkhead')).toBeNull();
     // a fade knob edits the clip
     expect(document.querySelectorAll('.smpwin [data-fades-row] .knob').length).toBe(2);
+    // a click on the waveform plays the take's own part of its recording, not the whole file
+    const spy = vi.spyOn(mock, 'previewSource');
+    fireEvent.pointerDown(document.querySelector('.smpwin .smpwave')!, { button: 0 }); settle();
+    const spb = 60 / store.S.project.bpm;
+    expect(spy).toHaveBeenCalledWith(audioClip().ref, [0, 4 * spb]);
+    spy.mockRestore();
     A.closeEditor(); settle();
   });
 

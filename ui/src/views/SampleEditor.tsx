@@ -10,7 +10,7 @@ import { t, type TranslationKey } from '../lib/i18n';
 import { envelopeGraph, msText, STAGES, TENSION_KEY, type Bent, type Stage } from '../lib/sampler';
 import * as A from '../state/actions';
 import * as CA from '../state/comp';
-import { takeAt, usedBeats } from '../lib/comp';
+import { takeAt, takeSeconds, usedBeats } from '../lib/comp';
 import { autoDisplay, autoTweak, autoWheel, controlMenu, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
 import { locateMatches } from '../state/locate';
 import { openStems } from '../state/stems';
@@ -752,10 +752,17 @@ function CompSample(props: { id: Id; clip: () => Clip }) {
     return hi <= lo || cp.regions.some(r => r.take === tk.id && r.from <= lo + 1e-6 && r.to >= hi - 1e-6);
   };
   const pick = (tid: Id) => setU('editor', ed => ed && { ...ed, take: tid });
+  /** The seconds of its recording the shown take plays, within the file. */
+  const secs = (): [number, number] | null => {
+    const tk = take(), s = src(); if (!tk || !s) return null;
+    const [a, b] = takeSeconds(c(), tk, S.project.bpm, S.project.tempoPoints);
+    return [clamp(a, 0, s.dur), clamp(b, 0, s.dur)];
+  };
+  // the take's own part, not the lead-in and tail its loop pass keeps around it
   const preview = () => {
-    const s = src(); if (!s) return;
+    const s = src(), sp = secs(); if (!s || !sp) return;
     setU('previewPath', null);
-    void be().previewSource(s.id).catch(e => say(String(e)));
+    void be().previewSource(s.id, sp).catch(e => say(String(e)));
   };
   const previewPosition = () => {
     const f = tele.frame, s = src();
@@ -786,8 +793,8 @@ function CompSample(props: { id: Id; clip: () => Clip }) {
     }, null, 'ew-resize');
   };
   const span = () => {
-    const tk = take(), s = src(); if (!tk || !s || !s.dur) return { start: 0, end: 1, fadeIn: 0, fadeOut: 0 };
-    return { start: clamp(tk.offset * spb() / s.dur, 0, 1), end: clamp((tk.offset + tk.len) * spb() / s.dur, 0, 1), fadeIn: 0, fadeOut: 0 };
+    const sp = secs(), d = src()?.dur; if (!sp || !d) return { start: 0, end: 1, fadeIn: 0, fadeOut: 0 };
+    return { start: sp[0] / d, end: sp[1] / d, fadeIn: 0, fadeOut: 0 };
   };
 
   return (
@@ -825,7 +832,7 @@ function CompSample(props: { id: Id; clip: () => Clip }) {
       </div>
       <div class="chsrc">
         <span class="ell" title={src()?.path ?? ''}>{baseName(src()?.path ?? '') || t('b.cw.noFile')}</span>
-        <span class="mono">{src() ? (take()!.offset * spb()).toFixed(2) + '–' + ((take()!.offset + take()!.len) * spb()).toFixed(2) + ' / ' + src()!.dur.toFixed(2) + ' s · ' + fileFormat(src()!) : ''}</span>
+        <span class="mono">{src() && secs() ? secs()![0].toFixed(2) + '–' + secs()![1].toFixed(2) + ' / ' + src()!.dur.toFixed(2) + ' s · ' + fileFormat(src()!) : ''}</span>
         <button class="smallbtn" data-flatten title={t('d.smp.flattenTip')} onClick={() => CA.flatten(c().id)}>{t('a.pl.flattenComp')}</button>
       </div>
       <div class="smprow smpenvrow" data-fades-row>

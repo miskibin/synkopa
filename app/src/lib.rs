@@ -919,8 +919,8 @@ async fn preview_synth_preset(app: St<'_>, ch: u64, name: String) -> R<()> {
 }
 
 #[tauri::command]
-async fn preview_source(app: St<'_>, id: u64) -> R<wave_engine::PreviewWave> {
-    app.engine.preview_source(id).map_err(es)
+async fn preview_source(app: St<'_>, id: u64, from: Option<f64>, to: Option<f64>) -> R<wave_engine::PreviewWave> {
+    app.engine.preview_source_span(id, from.zip(to)).map_err(es)
 }
 
 /// A second Stop: cut every tail still ringing (voices, effect tails, the preview).

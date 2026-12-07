@@ -2479,10 +2479,13 @@ export class MockBackend implements Backend {
       this.chordAudition = null;
     }
   }
-  async previewSource(id: Id) {
+  async previewSource(id: Id, span?: [number, number]) {
     const src = this.p.sources.find(s => s.id === id);
     if (!src) throw new Error('audio not loaded');
-    this.replacePreview({ t0: performance.now(), dur: src.dur, off: 0 });
+    // like the engine: the span clamped to the file, an empty one is an error
+    const a = span ? clamp(span[0], 0, src.dur) : 0, b = span ? clamp(span[1], 0, src.dur) : src.dur;
+    if (!(b > a)) throw new Error('nothing to play in that range');
+    this.replacePreview({ t0: performance.now(), dur: b - a, off: a });
     return mockWave(src.dur, id);
   }
   /** Insert of the track of the pattern's first clip (rt.rs `PatRt.home`). */
