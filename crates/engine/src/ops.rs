@@ -528,6 +528,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 }
             }
             d.mixer = true;
+            d.timeline = true;
         }
         Op::PutFx { insert_id, fx, index } => {
             validate_fx(fx)?;

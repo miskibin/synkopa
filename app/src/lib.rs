@@ -733,7 +733,7 @@ async fn generate_variation(
 ) -> R<u64> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        actions::generate_variation(&*a, clip_id, from, to, &direction, &options.unwrap_or_default())
+        actions::generate_variation(&*a, clip_id, from, to, &direction, &options.unwrap_or_default(), None)
     })
     .await
     .map_err(es)?
@@ -1882,6 +1882,7 @@ async fn update_install(app: St<'_>, handle: AppHandle) -> R<()> {
     match res {
         Ok(()) => handle.restart(),
         Err(e) => {
+            sketchpad::resume_after_failed_update();
             // the old version keeps running: audio comes back
             let a = app.inner().clone();
             let st = tauri::async_runtime::spawn_blocking(move || {

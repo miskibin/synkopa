@@ -48,6 +48,8 @@ export function openVariation(c: Clip, beat: number) {
   setSetup({choices: null, error: ''});
   void refreshChoices();
   const map = compiledSig(S.project.sigPoints);
+  const end = c.start + c.len;
+  beat = Math.max(c.start, Math.min(beat, end - Math.max(1, Math.abs(end)) * Number.EPSILON));
   const bar = barAt(map, beat);
   const range = U.compSel?.clipId === c.id ? { a: c.start - c.offset + U.compSel.from, b: c.start - c.offset + U.compSel.to } : S.project.loop;
   const useRange = range && range.b > c.start && range.a < c.start + c.len && beat >= range.a && beat < range.b;

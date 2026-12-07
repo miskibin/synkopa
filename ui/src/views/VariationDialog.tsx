@@ -15,7 +15,7 @@ export function VariationDialog() {
   };
   const status = () => t(variation()?.phase === 'ready' ? 'a.var.ready' : variation()?.phase === 'error' ? 'a.var.failed' : 'a.var.running');
   return <Show when={variation()}>{j => <Show when={j().open} fallback={
-    <div class="notice-toast"><span class="audio-toast-message" role="status">{status()} · {range()}</span>
+    <div class="notice-toast variation-toast"><span class="audio-toast-message" role="status">{status()} · {range()}</span>
       <button class="smallbtn" onClick={revisitVariation}>{t(j().phase === 'ready' ? 'a.var.show' : 'a.var.details')}</button>
       <Show when={j().phase !== 'running'}><button class="ibtn" aria-label={t('d.stems.close')} onClick={dismissVariation}>×</button></Show>
     </div>

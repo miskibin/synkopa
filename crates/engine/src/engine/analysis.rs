@@ -499,7 +499,7 @@ impl Engine {
             let (name, color) = src.map(|s| (s.name.clone(), s.color.clone())).unwrap_or_else(|| ("Vocal".into(), "#e05263".into()));
             // the edges the timeline declicks for this clip: inside its audio and not carried on by
             // a neighbour (`graph::declick_exposed_edges`)
-            let (join_in, join_out) = super::graph::audio_joins(&c.project).get(&clip.id).copied().unwrap_or_default();
+            let (join_in, join_out) = super::graph::audio_joins(&c.project, &c.audition).get(&clip.id).copied().unwrap_or_default();
             let (expose_in, expose_out) = super::graph::exposed_ends(
                 &c.project.tempo_map(),
                 clip.start,

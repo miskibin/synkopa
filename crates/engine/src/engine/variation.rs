@@ -32,9 +32,14 @@ fn has_clip_automation(p: &Project, id: Id) -> bool {
 }
 
 impl Engine {
-    pub fn variation_input(&self, id: Id, from: f64, to: f64) -> Result<VariationInput, EngineError> {
+    pub fn variation_input(&self, id: Id, from: f64, to: f64, if_revision: Option<u64>) -> Result<VariationInput, EngineError> {
         let err = |s: &str| EngineError::Msg(s.into());
         let c = self.core.lock();
+        if let Some(r) = if_revision {
+            if r != c.revision {
+                return Err(err(&format!("{ERR_REVISION_CONFLICT} project is at revision {}, not {r}", c.revision)));
+            }
+        }
         let clip = c.project.clips.iter().find(|x| x.id == id).cloned().ok_or(err("Clip no longer exists."))?;
         if !from.is_finite() || !to.is_finite() || from < clip.start || to > clip.start + clip.len + 1e-8 || from >= to {
             return Err(err("Select a range inside the clip."));
@@ -47,7 +52,8 @@ impl Engine {
         let comp = match clip.kind {
             ClipKind::Comp => c.project.comp(clip.source).cloned().ok_or(err("Missing comp."))?,
             ClipKind::Audio => {
-                if clip.stretch != 1.0
+                if clip.follow_tempo
+                    || clip.stretch != 1.0
                     || clip.pitch != 0.0
                     || clip.warp_active()
                     || clip.tune.as_ref().is_some_and(|t| t.is_active())

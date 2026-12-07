@@ -53,6 +53,11 @@ describe('MockBackend parity with the engine (ops.json)', () => {
     await expect(be.generateVariation(c.id, c.start, c.start + 1, '')).rejects.toThrow('processed clip');
     await be.undo();
     const comp = bases.main.clips.find(x => x.kind === 'comp')!;
+    await expect(be.generateVariation(comp.id, comp.start, comp.start + 1, '', {model:'', device:'GPU'})).rejects.toThrow('unavailable');
+    const pending = be.generateVariation(comp.id, comp.start, comp.start + 1, '');
+    const takeSource = bases.main.comps!.find(cp => cp.id === comp.ref)!.takes[0].ref;
+    await be.relinkSources([{sourceId:takeSource, path:'/relinked.wav'}]);
+    await expect(pending).rejects.toThrow('changed during generation');
     const render = be.generateVariation(comp.id, comp.start, comp.start + 1, '');
     await be.applyOps([{op:'setBpm',bpm:140}]);
     await expect(render).rejects.toThrow('changed during generation');

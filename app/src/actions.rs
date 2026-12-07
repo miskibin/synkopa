@@ -638,7 +638,7 @@ pub fn clip_sample(app: &dyn Host, clip: u64) -> R<Value> {
     serde_json::to_value(s).map_err(|x| x.to_string())
 }
 
-/// The comp clip rendered to one audio source; the clip plays it instead (one undo step).
+/// Capture the requested revision before running blocking renderer discovery.
 pub fn generate_variation(
     app: &dyn Host,
     clip: u64,
@@ -646,8 +646,10 @@ pub fn generate_variation(
     to: f64,
     direction: &str,
     options: &wave_loop_sketchpad::RepaintOptions,
+    if_revision: Option<u64>,
 ) -> R<u64> {
-    crate::sketchpad::generate_variation(app.engine(), clip, from, to, direction, options, app.variation_gpu().as_deref())
+    let input = app.engine().variation_input(clip, from, to, if_revision).map_err(|e| e.to_string())?;
+    crate::sketchpad::generate_variation(app.engine(), input, direction, options, app.variation_gpu().as_deref())
 }
 
 pub fn flatten_comp(app: &dyn Host, clip: u64) -> R<Value> {
@@ -2597,6 +2599,7 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
                 opt_f64(a, "to").ok_or("missing to beat")?,
                 arg(a, "direction").and_then(Value::as_str).unwrap_or_default(),
                 &options,
+                if_revision,
             )?;
             Ok(json!({"take": take, "revision": e.revision()}))
         }

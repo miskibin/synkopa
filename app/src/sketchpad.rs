@@ -80,9 +80,7 @@ pub fn packaged_gpu(app: &App) -> Option<PathBuf> {
 }
 pub fn generate_variation(
     engine: &wave_engine::Engine,
-    clip_id: u64,
-    from: f64,
-    to: f64,
+    input: wave_engine::engine::VariationInput,
     direction: &str,
     options: &RepaintOptions,
     gpu: Option<&std::path::Path>,
@@ -92,7 +90,6 @@ pub fn generate_variation(
     if !options.device.is_empty() && !devices.contains(&options.device) {
         return Err(format!("Device {} is unavailable. Select Auto or another device.", options.device));
     }
-    let input = engine.variation_input(clip_id, from, to).map_err(|e| e.to_string())?;
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     input.write_context(&dir.path().join("context.wav")).map_err(|e| e.to_string())?;
     let caption = if direction.trim().is_empty() {
@@ -210,6 +207,10 @@ pub fn shutdown() {
         flag.store(true, Ordering::Release);
     }
     drop(RENDER.lock());
+}
+
+pub fn resume_after_failed_update() {
+    EXITING.store(false, Ordering::Release);
 }
 
 pub fn cancel(id: &str) {

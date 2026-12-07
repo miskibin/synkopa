@@ -489,7 +489,9 @@ fn variation_keeps_trimmed_edges_and_rechecks_automation() {
     clip.offset = 1.0;
     clip.len = 2.0;
     e.apply(&[Op::PutClips { clips: vec![clip.clone()] }], false, None).unwrap();
-    let snapshot = e.variation_input(clip.id, 0.0, 2.0).unwrap();
+    let revision = e.revision();
+    assert!(matches!(e.variation_input(clip.id, 0.0, 2.0, Some(revision - 1)), Err(e) if e.to_string().contains("REVISION_CONFLICT")));
+    let snapshot = e.variation_input(clip.id, 0.0, 2.0, Some(revision)).unwrap();
     let path = dir.path().join("take.wav");
     let frames = ((snapshot.mask[1] - snapshot.mask[0]) * SR as f64).round() as usize;
     wave_engine::sources::write_wav(&path, &vec![0.4; frames * 2], SR).unwrap();
@@ -506,7 +508,7 @@ fn variation_keeps_trimmed_edges_and_rechecks_automation() {
     assert_eq!(e.project(), automated);
     assert!(e.undo());
     let before = e.render(0.0, 2.0, 0.0, SR).unwrap();
-    e.place_variation(e.variation_input(clip.id, 0.0, 2.0).unwrap(), &path).unwrap();
+    e.place_variation(e.variation_input(clip.id, 0.0, 2.0, None).unwrap(), &path).unwrap();
     let after = e.render(0.0, 2.0, 0.0, SR).unwrap();
     assert_eq!(before.len(), after.len());
     assert!(before.iter().zip(after).all(|(a, b)| (a - b).abs() < 1e-5));
@@ -523,8 +525,8 @@ fn variation_attaches_at_comp_time_without_changing_the_playing_regions() {
     clip.offset = 2.0;
     clip.len = 6.0;
     e.apply(&[Op::PutComp { comp: comp.clone() }, Op::PutClips { clips: vec![clip.clone()] }], false, None).unwrap();
-    let snapshot = e.variation_input(clip.id, 12.0, 14.0).unwrap();
-    let stale = e.variation_input(clip.id, 12.0, 14.0).unwrap();
+    let snapshot = e.variation_input(clip.id, 12.0, 14.0, None).unwrap();
+    let stale = e.variation_input(clip.id, 12.0, 14.0, None).unwrap();
     let path = dir.path().join("render.wav");
     let frames = ((snapshot.mask[1] - snapshot.mask[0]) * SR as f64).round() as usize;
     wave_engine::sources::write_wav(&path, &vec![0.12; frames * 2], SR).unwrap();

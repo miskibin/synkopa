@@ -3088,6 +3088,19 @@ impl Rt {
             }
         }
 
+        // Directly routed clips bypass the track buffer and consume its gain during scheduling.
+        if self.playing {
+            for drive in &self.timeline.drives {
+                if let TargetRt::TrackVol(i) = drive.target {
+                    if let Some(v) = drive_value(&self.timeline, drive, block_beat) {
+                        if let Some(track) = self.graph.tracks.get_mut(i) {
+                            track.gain = crate::model::fader_gain(v);
+                        }
+                    }
+                }
+            }
+        }
+
         // ---- schedule & render the timeline
         if self.playing {
             let mut p = 0usize;

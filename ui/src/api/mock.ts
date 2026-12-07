@@ -1486,7 +1486,8 @@ export class MockBackend implements Backend {
     if (!model) throw new Error('Unknown variation model.');
     this.variationModels.add(model.name);
   }
-  async generateVariation(clipId: Id, from: number, to: number, _direction: string) {
+  async generateVariation(clipId: Id, from: number, to: number, _direction: string, options = {model:'', device:''}) {
+    if (options.device && options.device !== 'CPU') throw new Error(`Device ${options.device} is unavailable. Select Auto or another device.`);
     const epoch = this.replacedAt;
     const c = this.p.clips.find(x => x.id === clipId);
     if (!c || (c.kind !== 'audio' && c.kind !== 'comp') || !Number.isFinite(from) || !Number.isFinite(to)
@@ -1499,13 +1500,15 @@ export class MockBackend implements Backend {
       (target.kind === 'clipGain' || target.kind === 'clipPan') && target.id === clipId);
     if (automated()) throw new Error('Export this automated clip in place before generating a variation.');
     if (c.kind === 'audio' && ((c.stretch ?? 1) !== 1 || (c.pitch ?? 0) !== 0 || (!c.resample && c.warp?.length)
-      || tuneActive(c.tune) || c.norm || c.rev || c.polarity || c.swapStereo))
+      || c.followTempo || tuneActive(c.tune) || c.norm || c.rev || c.polarity || c.swapStereo))
       throw new Error('Export this processed clip in place before generating a variation.');
     const clip = structuredClone(c);
     const cp = c.kind === 'comp' ? this.p.comps?.find(x => x.id === c.ref) : undefined;
+    const sources = [...new Set(cp ? cp.takes.map(t => t.ref) : [c.ref])].map(id => [id, this.srcMeta.get(id)] as const);
     const original = JSON.stringify(cp);
     await delay(350);
     if (this.replacedAt !== epoch || tempoState() !== tempoBefore || automated() || JSON.stringify(this.p.clips.find(x => x.id === clipId)) !== JSON.stringify(clip)
+      || sources.some(([id, source]) => this.srcMeta.get(id) !== source)
       || (cp && JSON.stringify(this.p.comps?.find(x => x.id === cp.id)) !== original)) throw new Error('The source clip changed during generation.');
     const prev = structuredClone(this.p);
     const live = this.p.clips.find(x => x.id === clipId)!;
@@ -1745,7 +1748,12 @@ export class MockBackend implements Backend {
     const out = items.map(it => ({ sourceId: it.sourceId, path: it.path, error: this.fileExists(it.path) ? null : `${it.path}: file not found`, lengthDiffers: false }));
     if (!out.some(r => r.error == null)) throw new Error(out.map(r => r.error).join('; '));
     const prev = structuredClone(this.p);
-    for (const r of out) if (r.error == null) this.p.sources.find(x => x.id === r.sourceId)!.path = r.path;
+    for (const r of out) if (r.error == null) {
+      const source = this.p.sources.find(x => x.id === r.sourceId)!;
+      source.path = r.path;
+      const meta = this.srcMeta.get(r.sourceId) ?? {...source, seed:hash(source.name)};
+      this.srcMeta.set(r.sourceId, {...meta, path:r.path});
+    }
     this.pushUndo(prev); this.changed();
     return out;
   }
