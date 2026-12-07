@@ -262,3 +262,122 @@ fn an_unnamed_low_part_is_prompted_as_a_bass_line() {
         e.apply(&[Op::RemoveClips { ids: vec![clip] }], false, None).unwrap();
     }
 }
+
+fn auto_clip(id: Id, source: Id, track: u32, start: f64, len: f64) -> Clip {
+    Clip { kind: ClipKind::Auto, ..audio_clip(id, source, start, len) }.with_track(track)
+}
+
+trait WithTrack {
+    fn with_track(self, track: u32) -> Self;
+}
+impl WithTrack for Clip {
+    fn with_track(mut self, track: u32) -> Self {
+        self.track = track;
+        self
+    }
+}
+
+fn envelope(id: Id, target: AutoTarget, v: f32) -> Automation {
+    Automation { id, name: "a".into(), color: "#e0a44a".into(), target, points: vec![AutoPoint::at(0.0, v), AutoPoint::at(16.0, v)] }
+}
+
+#[test]
+fn the_part_after_the_range_keeps_the_clips_automation() {
+    let dir = tempfile::tempdir().unwrap();
+    let (e, clip) = project_with_audio(dir.path(), 0.0);
+    // the clip's gain automated down: both parts left must keep playing it
+    let env = envelope(9000, AutoTarget::ClipGain { id: clip.id }, 0.3);
+    e.apply(&[Op::PutAutomation { automation: env }, Op::PutClips { clips: vec![auto_clip(9001, 9000, 3, 0.0, 8.0)] }], false, None)
+        .unwrap();
+    let bpm = e.project().bpm;
+    let before = e.render(0.0, 8.0, 0.0, SR).unwrap();
+    let input = e.variation_input(clip.id, 2.0, 4.0, None, &AtomicBool::new(false)).unwrap();
+    e.replace_with_variation(&input, &take(dir.path(), &input, 0.1)).unwrap();
+    let p = e.project();
+    let right = p.clips.iter().find(|c| c.kind == ClipKind::Audio && c.start == 4.0).unwrap().id;
+    let targets: Vec<_> = p.automations.iter().map(|a| a.target.clone()).collect();
+    assert!(targets.contains(&AutoTarget::ClipGain { id: clip.id }) && targets.contains(&AutoTarget::ClipGain { id: right }));
+    assert_eq!(p.clips.iter().filter(|c| c.kind == ClipKind::Auto).count(), 2, "the copy has its own automation clip");
+    let after = e.render(0.0, 8.0, 0.0, SR).unwrap();
+    for beat in [1.0, 6.0] {
+        assert!((at(&after, beat, bpm) - at(&before, beat, bpm)).abs() < 1e-3, "beat {beat} plays as before");
+    }
+    assert!(e.undo());
+    assert_eq!(e.project().automations.len(), 1);
+}
+
+#[test]
+fn track_and_insert_volume_automation_stay_out_of_the_render() {
+    let dir = tempfile::tempdir().unwrap();
+    let (e, clip) = project_with_audio(dir.path(), 0.0);
+    let p = e.project();
+    let (track, ins) = (p.tracks[0].id, p.clip_insert(&clip));
+    e.apply(
+        &[
+            Op::PutAutomation { automation: envelope(9100, AutoTarget::TrackVol { id: track }, 0.2) },
+            Op::PutAutomation { automation: envelope(9102, AutoTarget::InsertVol { id: ins }, 0.2) },
+            Op::PutClips { clips: vec![auto_clip(9101, 9100, 3, 0.0, 8.0), auto_clip(9103, 9102, 4, 0.0, 8.0)] },
+        ],
+        false,
+        None,
+    )
+    .unwrap();
+    // playback applies them to the replacement: the take is the clip before them
+    let input = e.variation_input(clip.id, 2.0, 4.0, None, &AtomicBool::new(false)).unwrap();
+    assert!(input.original().iter().all(|v| (v - 0.4).abs() < 1e-3), "{}", input.original()[0]);
+}
+
+#[test]
+fn a_pattern_edited_since_generating_refuses_the_replace() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::routed();
+    p.inserts[0].fx.clear();
+    let kick = p.channels.iter().find(|c| c.name == "Kick").unwrap().id;
+    p.patterns = vec![Pattern {
+        id: 1,
+        name: "Beat".into(),
+        color: "#4f8ef7".into(),
+        len: 8.0,
+        min_len: 8.0,
+        bar: 4.0,
+        notes: (0..8).map(|b| Note::trigger(kick, b as f32 * 4.0, None)).collect(),
+        swing: 0.0,
+        channel_loops: Default::default(),
+        channel_rates: Default::default(),
+        channel_loop_modes: Default::default(),
+    }];
+    p.clips = vec![Clip { kind: ClipKind::Pat, ..audio_clip(1, 1, 0.0, 8.0) }];
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    e.save(&dir.path().join("pat.synkopa")).unwrap();
+    let input = e.variation_input(1, 4.0, 8.0, None, &AtomicBool::new(false)).unwrap();
+    // a note moved: same pattern length, same clip, different music
+    let mut pat = e.project().patterns[0].clone();
+    pat.notes[5].step += 1.0;
+    e.apply(&[Op::PutPattern { pattern: pat }], false, None).unwrap();
+    assert!(e.replace_with_variation(&input, &take(dir.path(), &input, 0.05)).unwrap_err().to_string().contains("changed"));
+}
+
+#[test]
+fn a_replace_waits_for_a_fader_drag_so_undo_steps_stay_in_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let (e, clip) = project_with_audio(dir.path(), 0.0);
+    let input = e.variation_input(clip.id, 2.0, 4.0, None, &AtomicBool::new(false)).unwrap();
+    let path = take(dir.path(), &input, 0.1);
+    let mut m = e.project().inserts[0].clone();
+    e.begin_gesture(Some("Fader".into()));
+    let worker = {
+        let e = e.clone();
+        std::thread::spawn(move || e.replace_with_variation(&input, &path).map(|_| ()))
+    };
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    assert!(!worker.is_finished(), "the replace waits for the gesture");
+    m.vol *= 0.5;
+    e.apply(&[Op::PutInsert { insert: m.clone() }], true, None).unwrap();
+    e.end_gesture();
+    worker.join().unwrap().unwrap();
+    // one undo takes back the replace only; the fader move stays
+    assert!(e.undo());
+    let p = e.project();
+    assert_eq!(p.clips.iter().filter(|c| c.track == 0).count(), 1);
+    assert_eq!(p.inserts[0].vol, m.vol);
+}

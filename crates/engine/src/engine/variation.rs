@@ -14,6 +14,9 @@ const SEAM_FADE_S: f32 = 0.003;
 /// Holds the clip and tempo it was made for: a replace refuses if either changed since.
 pub struct VariationInput {
     clip: Clip,
+    /// What the clip plays, as it was rendered: a replace refuses if any of it changed since
+    /// (notes, comp regions, a relinked file), not only the clip itself.
+    content: Content,
     tempo: TempoMap,
     project_epoch: u64,
     pub from: f64,
@@ -28,6 +31,42 @@ pub struct VariationInput {
     pub name: String,
     /// What the part is, from its track, clip or channel names (see [`instrument_of`]).
     instrument: Option<&'static str>,
+}
+
+struct Content {
+    pattern: Option<Pattern>,
+    channels: Vec<Channel>,
+    comp: Option<Comp>,
+    audio: Vec<(Id, Arc<Audio>)>,
+}
+
+impl Content {
+    fn of(c: &Core, clip: &Clip) -> Self {
+        let p = &c.project;
+        let pattern = (clip.kind == ClipKind::Pat).then(|| p.patterns.iter().find(|x| x.id == clip.source).cloned()).flatten();
+        let channels = pattern
+            .as_ref()
+            .map(|pat| p.channels.iter().filter(|ch| pat.notes.iter().any(|n| n.ch == ch.id)).cloned().collect())
+            .unwrap_or_default();
+        let comp = (clip.kind == ClipKind::Comp).then(|| p.comp(clip.source).cloned()).flatten();
+        let mut audio: Vec<(Id, Arc<Audio>)> = match &comp {
+            Some(cp) => comp_audio(&c.sources, std::slice::from_ref(cp)).into_iter().collect(),
+            None if clip.kind == ClipKind::Audio => c.sources.get(clip.source).map(|a| (clip.source, a.clone())).into_iter().collect(),
+            None => vec![],
+        };
+        audio.sort_by_key(|x| x.0);
+        Content { pattern, channels, comp, audio }
+    }
+
+    /// The same music: equal notes, channels and comp, and the very same loaded audio (a
+    /// relink or reload loads a new one).
+    fn same(&self, o: &Content) -> bool {
+        self.pattern == o.pattern
+            && self.channels == o.channels
+            && self.comp == o.comp
+            && self.audio.len() == o.audio.len()
+            && self.audio.iter().zip(&o.audio).all(|(a, b)| a.0 == b.0 && Arc::ptr_eq(&a.1, &b.1))
+    }
 }
 
 /// Name words that tell what a part is, and how the prompt calls it. ACE-Step drops a part it
@@ -142,6 +181,32 @@ fn dropped_out(original: &[f32], take: &[f32]) -> bool {
     playing > 0 && silent * 5 >= playing && silent > 1
 }
 
+/// Copies the clip gain and pan automations of clip `from` to clip `to`, with the automation
+/// clips that play them, so the copy moves exactly as the original does.
+fn copy_clip_automation(p: &mut Project, from: Id, to: Id) {
+    let autos: Vec<Automation> = p
+        .automations
+        .iter()
+        .filter(|a| matches!(a.target, AutoTarget::ClipGain { id } | AutoTarget::ClipPan { id } if id == from))
+        .cloned()
+        .collect();
+    for mut a in autos {
+        let old = a.id;
+        a.id = p.alloc_id();
+        a.target = match a.target {
+            AutoTarget::ClipGain { .. } => AutoTarget::ClipGain { id: to },
+            _ => AutoTarget::ClipPan { id: to },
+        };
+        let players: Vec<Clip> = p.clips.iter().filter(|x| x.kind == ClipKind::Auto && x.source == old).cloned().collect();
+        for mut x in players {
+            x.id = p.alloc_id();
+            x.source = a.id;
+            p.clips.push(x);
+        }
+        p.automations.push(a);
+    }
+}
+
 /// Spectral centroid of `x` (zero-crossing rate is not enough: a bass with a bright attack
 /// crosses often), from the mean magnitude of 4096-sample Hann frames.
 fn centroid_hz(x: &[f32], sr: f32) -> f32 {
@@ -182,7 +247,7 @@ impl Engine {
         cancel: &AtomicBool,
     ) -> Result<VariationInput, EngineError> {
         let err = |s: &str| EngineError::Msg(s.into());
-        let (clip, tempo, epoch, dests, own, name, instrument) = {
+        let (clip, content, tempo, epoch, dests, own, name, instrument) = {
             let c = self.core.lock();
             if let Some(r) = if_revision {
                 if r != c.revision {
@@ -212,7 +277,8 @@ impl Engine {
                 _ => vec![],
             };
             let instrument = instrument_of(track.into_iter().chain([name.as_str()]).chain(channels));
-            (clip, c.project.tempo_map(), c.replaced_at, dests, own, name, instrument)
+            let content = Content::of(&c, &clip);
+            (clip, content, c.project.tempo_map(), c.replaced_at, dests, own, name, instrument)
         };
         let (from, to) = (from.max(clip.start), to.min(clip.start + clip.len));
         let (a, b) = (tempo.seconds_at(from), tempo.seconds_at(to));
@@ -240,13 +306,28 @@ impl Engine {
                 x.muted = false;
                 crop_clip(x, cfrom, cto);
             }
+            // the replacement plays on the same track (and, dry, into the same insert): what
+            // comes after the clip there is left out of the render, automation included, so
+            // playback applies it once
             for t in p.tracks.iter_mut() {
                 t.solo = false;
                 t.muted = false;
-                if dry {
-                    t.vol = crate::model::VOL_UNITY;
-                }
+                t.vol = crate::model::VOL_UNITY;
             }
+            let downstream: HashSet<Id> = p.inserts.iter().filter(|m| dry || m.id == 0).map(|m| m.id).collect();
+            let fx_downstream: HashSet<Id> =
+                p.inserts.iter().filter(|m| downstream.contains(&m.id)).flat_map(|m| m.fx.iter().map(|f| f.id)).collect();
+            p.automations.retain(|a| match &a.target {
+                AutoTarget::TrackVol { .. } => false,
+                AutoTarget::InsertVol { id }
+                | AutoTarget::InsertPan { id }
+                | AutoTarget::InsertEq { id, .. }
+                | AutoTarget::InsertWidth { id } => !downstream.contains(id),
+                AutoTarget::Fx { fx_id, .. } | AutoTarget::Mix { fx_id } | AutoTarget::Plugin { fx_id, .. } => {
+                    !fx_downstream.contains(fx_id)
+                }
+                _ => true,
+            });
             for ch in p.channels.iter_mut() {
                 ch.solo = false;
             }
@@ -275,6 +356,7 @@ impl Engine {
         }
         Ok(VariationInput {
             clip,
+            content,
             tempo,
             project_epoch: epoch,
             from,
@@ -298,10 +380,23 @@ impl Engine {
         if audio.sr != 48000 || audio.frames.abs_diff(want) > 1 {
             return Err(err("Variation length does not match the selection."));
         }
-        let mut c = self.core.lock();
+        // let an unrelated fader drag finish its undo gesture first, so the undo steps stay in order
+        let started = std::time::Instant::now();
+        let mut c = loop {
+            let c = self.core.lock();
+            if c.gesture.is_none() || c.replaced_at != input.project_epoch {
+                break c;
+            }
+            drop(c);
+            if started.elapsed() > Duration::from_secs(60) {
+                return Err(err("Finish the current edit and try again."));
+            }
+            thread::sleep(Duration::from_millis(40));
+        };
         if c.replaced_at != input.project_epoch
             || c.project.tempo_map() != input.tempo
             || c.project.clips.iter().find(|x| x.id == input.clip.id) != Some(&input.clip)
+            || !Content::of(&c, &input.clip).same(&input.content)
         {
             return Err(err("The clip changed since the variation was made. Generate again."));
         }
@@ -341,11 +436,13 @@ impl Engine {
             x.fade_in = SEAM_FADE_S;
             parts.push(x);
         }
-        // the first part left keeps the original's id (and so its clip automation)
+        // the first part left keeps the original's id and its clip gain/pan automation; the
+        // part after the range gets a copy of that automation, and of the clips that play it
         c.project.clips.retain(|x| x.id != orig.id);
         for (i, mut x) in parts.into_iter().enumerate() {
             if i > 0 {
                 x.id = c.project.alloc_id();
+                copy_clip_automation(&mut c.project, orig.id, x.id);
             }
             c.project.clips.push(x);
         }

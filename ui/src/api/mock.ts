@@ -1,4 +1,4 @@
-import type { ImportResult, MetronomeSound } from './types';
+import type { Automation, ImportResult, MetronomeSound } from './types';
 // In-browser fake engine, used when the page is not running inside Tauri.
 // Holds the demo project, applies ops with undo/gestures, plays a fake transport and
 // streams binary telemetry frames (encoded exactly like the real ones).
@@ -1712,7 +1712,15 @@ export class MockBackend implements Backend {
   }
   async cancelVariationDownload() { if (this.variationDownload) this.variationDownload.stop = true; }
   // ---------- AI variations (app/src/sketchpad.rs `vary_*`, engine/variation.rs) ----------
-  private vary: { session: string; key: string; clip: Clip; from: number; to: number; epoch: number; takes: number; busy: { stop: boolean } | null; insert?: Id | null } | null = null;
+  private vary: { session: string; key: string; clip: Clip; content: string; from: number; to: number; epoch: number; takes: number; busy: { stop: boolean } | null; insert?: Id | null } | null = null;
+  /** engine/variation.rs `Content` and the tempo map: what the clip plays, as it was rendered. */
+  private varyContent(c: Clip) {
+    const pat = c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref) : undefined;
+    const channels = pat ? (this.p.channels ?? []).filter(ch => pat.notes.some(n => n.ch === ch.id)) : [];
+    const comp = c.kind === 'comp' ? this.p.comps?.find(x => x.id === c.ref) : undefined;
+    const files = (comp ? comp.takes.map(t => t.ref) : c.kind === 'audio' ? [c.ref] : []).map(id => this.p.sources.find(x => x.id === id)?.path);
+    return JSON.stringify([this.p.bpm, this.p.tempoPoints ?? [], pat, channels, comp, files]);
+  }
   private varyPeaks(seed: number) { return Array.from({ length: 240 }, (_, i) => 0.25 + 0.6 * Math.abs(Math.sin(i * 0.21 + seed))); }
   private varyCurrent(id: string) {
     const v = this.vary;
@@ -1739,7 +1747,7 @@ export class MockBackend implements Backend {
       insert = dests.length > 1 ? 0 : dests[0] !== undefined && dests[0] !== own ? dests[0] : c.insert;
     }
     const busy = { stop: false };
-    const v = this.vary = { session: id, key, clip: structuredClone(c), from, to, epoch: this.replacedAt, takes: 0, busy: busy as { stop: boolean } | null, insert };
+    const v = this.vary = { session: id, key, clip: structuredClone(c), content: this.varyContent(c), from, to, epoch: this.replacedAt, takes: 0, busy: busy as { stop: boolean } | null, insert };
     await delay(120);
     v.busy = null;
     if (busy.stop) { if (this.vary === v) this.vary = null; throw new Error('Cancelled.'); }
@@ -1769,7 +1777,7 @@ export class MockBackend implements Backend {
     if (index > v.takes) throw new Error('Unknown take');
     this.vary = null;
     const cur = this.p.clips.find(x => x.id === v.clip.id);
-    if (this.replacedAt !== v.epoch || JSON.stringify(cur) !== JSON.stringify(v.clip)) throw new Error('The clip changed since the variation was made. Generate again.');
+    if (this.replacedAt !== v.epoch || !cur || JSON.stringify(cur) !== JSON.stringify(v.clip) || this.varyContent(cur) !== v.content) throw new Error('The clip changed since the variation was made. Generate again.');
     const prev = structuredClone(this.p), c = v.clip, { from, to } = v;
     const baseName = (c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref)?.name : c.kind === 'comp' ? this.p.comps?.find(x => x.id === c.ref)?.name : this.srcMeta.get(c.ref)?.name) ?? 'Render';
     const color = (c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref)?.color : this.srcMeta.get(c.ref)?.color) ?? '#47b8a8';
@@ -1787,7 +1795,17 @@ export class MockBackend implements Backend {
     if (c.start < from - 1e-6) parts.push({ ...crop(c, c.start, from), fadeOut: SEAM });
     if (end > to + 1e-6) parts.push({ ...crop(c, to, end), fadeIn: SEAM });
     this.p.clips = this.p.clips.filter(x => x.id !== c.id);
-    parts.forEach((x, i) => this.p.clips.push(i ? { ...x, id: this.p.nextId++ } : x));
+    parts.forEach((x, i) => {
+      if (!i) { this.p.clips.push(x); return; }
+      // the part after the range gets a copy of the clip's gain/pan automation and its clips
+      const id = this.p.nextId++;
+      this.p.clips.push({ ...x, id });
+      for (const a of (this.p.automations ?? []).filter(a => (a.target.kind === 'clipGain' || a.target.kind === 'clipPan') && a.target.id === c.id)) {
+        const copy: Automation = { ...structuredClone(a), id: this.p.nextId++, target: { kind: a.target.kind as 'clipGain' | 'clipPan', id } };
+        for (const ac of this.p.clips.filter(y => y.kind === 'auto' && y.ref === a.id)) this.p.clips.push({ ...ac, id: this.p.nextId++, ref: copy.id });
+        this.p.automations!.push(copy);
+      }
+    });
     const clipId = this.p.nextId++;
     this.p.clips.push({ ...newClip(clipId, c.track, from, to - from, 'audio', source), muted: c.muted,
       fadeIn: from > c.start + 1e-6 ? SEAM : 0, fadeOut: to < end - 1e-6 ? SEAM : 0, ...(v.insert !== undefined ? { insert: v.insert } : {}) });

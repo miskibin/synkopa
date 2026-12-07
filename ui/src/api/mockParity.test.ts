@@ -78,6 +78,32 @@ describe('MockBackend parity with the engine (ops.json)', () => {
     await be.applyOps([{op:'putClips',clips:[{...c, start: c.start + 0.5}]}]);
     await expect(be.sketchVaryReplace('s', 1)).rejects.toThrow('changed since');
     await expect(be.sketchVaryReplace('s', 1)).rejects.toThrow('Choose a clip range');
+    // so does a tempo change (the engine compares the tempo map)
+    const now = (await be.getState()).project.clips.find(x => x.id === c.id)!;
+    await be.sketchVarySource('s', c.id, now.start + 1, now.start + 2);
+    await be.sketchVary('s', '', {model:'', device:''});
+    await be.applyOps([{op:'setBpm', bpm: bases.main.bpm + 10}]);
+    await expect(be.sketchVaryReplace('s', 1)).rejects.toThrow('changed since');
+  });
+  it('a variation refuses an edited pattern and copies clip automation to the part after the range', async () => {
+    const be = withBase('main'), pc = bases.main.clips.find(x => x.kind === 'pat' && x.len >= 2)!;
+    await be.sketchVarySource('p', pc.id, pc.start, pc.start + 1);
+    await be.sketchVary('p', '', {model:'', device:''});
+    const pat = structuredClone(bases.main.patterns.find(x => x.id === pc.ref)!);
+    pat.notes[0] = { ...pat.notes[0], step: pat.notes[0].step + 1 };
+    await be.applyOps([{op:'putPattern', pattern: pat}]);
+    await expect(be.sketchVaryReplace('p', 1)).rejects.toThrow('changed since');
+    const c = bases.main.clips.find(x => x.kind === 'audio' && x.len >= 4)!;
+    await be.applyOps([{op:'putAutomation', automation:{id: 99001, name:'g', color:'#fff', target:{kind:'clipGain', id: c.id}, points:[{t:0, v:0.3}]}},
+      {op:'putClips', clips:[{...c, id: 99002, kind:'auto', ref: 99001, track: c.track === 0 ? 1 : 0, insert: undefined}]}]);
+    await be.sketchVarySource('s', c.id, c.start + 1, c.start + 2);
+    await be.sketchVary('s', '', {model:'', device:''});
+    await be.sketchVaryReplace('s', 1);
+    const st = (await be.getState()).project;
+    const right = st.clips.find(x => x.track === c.track && Math.abs(x.start - (c.start + 2)) < 1e-9)!;
+    const copy = st.automations!.find(a => a.target.kind === 'clipGain' && a.target.id === right.id)!;
+    expect(copy).toBeTruthy();
+    expect(st.clips.filter(x => x.kind === 'auto' && x.ref === copy.id)).toHaveLength(1);
   });
   it('a pattern range is replaced by audio, the pattern keeps playing around it', async () => {
     const be = withBase('main'), c = bases.main.clips.find(x => x.kind === 'pat' && x.len >= 2)!;
