@@ -25,6 +25,9 @@ pub fn export_project_zip(engine: &Engine, out: &Path, if_revision: Option<u64>)
 
 /// What an action needs from the process it runs in.
 pub trait Host {
+    fn variation_gpu(&self) -> Option<PathBuf> {
+        None
+    }
     fn engine(&self) -> &Arc<Engine>;
     fn plugins(&self) -> &Arc<Plugins>;
     /// True in the running app: an audio device, a live undo history and a musician.
@@ -130,6 +133,7 @@ pub const ALL_COMMANDS: &[&str] = &[
     "takes",
     "comp",
     "flatten_comp",
+    "generate_variation",
     "comp_audition",
     "channels",
     "markers",
@@ -637,7 +641,20 @@ pub fn clip_sample(app: &dyn Host, clip: u64) -> R<Value> {
     serde_json::to_value(s).map_err(|x| x.to_string())
 }
 
-/// The comp clip rendered to one audio source; the clip plays it instead (one undo step).
+/// Capture the requested revision before running blocking renderer discovery.
+pub fn generate_variation(
+    app: &dyn Host,
+    clip: u64,
+    from: f64,
+    to: f64,
+    direction: &str,
+    options: &wave_loop_sketchpad::RepaintOptions,
+    if_revision: Option<u64>,
+) -> R<u64> {
+    let input = app.engine().variation_input(clip, from, to, if_revision).map_err(|e| e.to_string())?;
+    crate::sketchpad::generate_variation(app.engine(), input, direction, options, app.variation_gpu().as_deref())
+}
+
 pub fn flatten_comp(app: &dyn Host, clip: u64) -> R<Value> {
     let id = app.engine().flatten_comp(clip).map_err(|x| x.to_string())?;
     Ok(json!({ "clipId": clip, "sourceId": id, "revision": app.engine().revision() }))
@@ -2665,6 +2682,19 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
             export_in_place(app, &ids, range, &std::sync::atomic::AtomicBool::new(false), &mut |_| {})
         }
         "flatten_comp" => flatten_comp(app, comp_clip(&e.project(), a)?.id),
+        "generate_variation" => {
+            let options = serde_json::from_value(a.get("options").cloned().unwrap_or_else(|| json!({}))).map_err(|e| e.to_string())?;
+            let take = generate_variation(
+                app,
+                need_u64(a, "clip")?,
+                opt_f64(a, "from").ok_or("missing from beat")?,
+                opt_f64(a, "to").ok_or("missing to beat")?,
+                arg(a, "direction").and_then(Value::as_str).unwrap_or_default(),
+                &options,
+                if_revision,
+            )?;
+            Ok(json!({"take": take, "revision": e.revision()}))
+        }
         "comp_audition" => {
             let clip = comp_clip(&e.project(), a)?;
             e.audition(clip.source, arg(a, "take").and_then(as_index)).map_err(|x| x.to_string())?;

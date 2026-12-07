@@ -75,11 +75,11 @@ export function putComp(comp: Comp, label: string) {
 }
 const withRegions = (comp: Comp, regions: CompRegion[]): Comp => ({ ...plain(comp), regions });
 
-/** Clicking a take's header: the whole take becomes the comp (within the clip). */
+/** Clicking a take's header: use the take over its overlap with the clip and keep the comp on either side. */
 export function useWholeTake(row: TakeRow, take: Take) {
   const { clip, comp } = row;
   const lo = Math.max(take.start, clip.offset), hi = Math.min(take.start + take.len, clip.offset + clip.len);
-  putComp(withRegions(comp, writeRange({ ...comp, regions: [] }, take.id, lo, hi)), tl('a.cp.wholeTake'));
+  putComp(withRegions(comp, writeRange(comp, take.id, lo, hi)), tl('a.cp.wholeTake'));
   setU('compSel', null);
   say('Comp = ' + take.name);
 }

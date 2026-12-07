@@ -397,7 +397,7 @@ export interface Clip {
   /** Audio clips: transposition in semitones (cents as the fraction), ±`CLIP_PITCH`; the length stays.
    *  Rendered offline with the stretch, in the background (absent = 0). */
   pitch?: number;
-  /** Audio clips: the mixer insert this clip plays into, past its track (the editor sets it for every
+  /** Audio and comp clips: the mixer insert this clip plays into, past its track (the editor sets it for every
    *  clip of the sample, like FL's audio clip channel). Absent/null = the track's insert. */
   insert?: Id | null;
   /** Audio clips: the MIDI key at which the sample sounds at its own pitch (FL's root note; shared by every clip of

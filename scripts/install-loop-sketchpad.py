@@ -1,4 +1,5 @@
 """Install the optional local renderer for Synkopa. Requires Python 3, Git, CMake and a C++ compiler."""
+import argparse
 import hashlib
 import os
 from pathlib import Path
@@ -37,8 +38,8 @@ def digest(path):
     return result.hexdigest()
 
 
-def build_renderer(work, dest, name):
-    source, build = work / "source", work / "build"
+def checkout(work):
+    source = work / "source"
     subprocess.run(["git", "init", "-q", str(source)], check=True)
     for args in [
         ["fetch", "--depth", "1", "https://github.com/ServeurpersoCom/acestep.cpp.git", ACE],
@@ -55,15 +56,25 @@ def build_renderer(work, dest, name):
         if code.count(guard) != 1:
             raise RuntimeError("Review the ACE-Step portable float parser for this revision")
         ops.write_text(code.replace(guard, "#if defined(__APPLE__) || (defined(_LIBCPP_VERSION) && _LIBCPP_VERSION < 200000)"), encoding="utf-8")
+    return source
+
+
+def build_renderer(source, work, dest, backend):
+    name = "ace-synth.exe" if os.name == "nt" else "ace-synth"
+    build = work / backend
+    flags = [f"-DGGML_{key.upper()}={'ON' if backend == key else 'OFF'}" for key in ("cuda", "vulkan", "metal")]
+    if backend == "metal":
+        flags.append("-DGGML_METAL_EMBED_LIBRARY=ON")
     subprocess.run(["cmake", "-S", str(source), "-B", str(build), "-DCMAKE_BUILD_TYPE=Release",
-                    "-DBUILD_SHARED_LIBS=OFF", "-DGGML_NATIVE=OFF", "-DGGML_OPENMP=OFF", "-DGGML_METAL=OFF", "-DGGML_BLAS=OFF"], check=True)
+                    "-DBUILD_SHARED_LIBS=OFF", "-DGGML_NATIVE=OFF", "-DGGML_OPENMP=OFF", "-DGGML_BLAS=OFF", *flags], check=True)
     subprocess.run(["cmake", "--build", str(build), "--target", "ace-synth", "--config", "Release", "--parallel", "4"], check=True)
     binary = next(build.rglob(name))
     # Exercise the loader on each runner before the installer ships the executable.
     probe = subprocess.run([str(binary)], capture_output=True)
     if b"--request" not in probe.stderr or ACE[:7].encode() not in probe.stderr:
         raise RuntimeError(f"Built renderer failed its startup probe: {probe.stderr[-1000:]!r}")
-    shutil.copy2(binary, dest / name)
+    output = name if backend == "cpu" else name.replace("ace-synth", "ace-synth-gpu")
+    shutil.copy2(binary, dest / output)
     for src, label in [(source / "LICENSE", "ACE-Step"), (source / "ggml/LICENSE", "ggml")]:
         shutil.copy2(src, dest / (label + "-LICENSE.txt"))
     for rel, label in [("vendor/minimp3/minimp3.h", "minimp3"), ("vendor/yyjson/yyjson.h", "yyjson")]:
@@ -71,7 +82,7 @@ def build_renderer(work, dest, name):
         (dest / (label + "-NOTICE.txt")).write_text(header + "*/", encoding="utf-8")
 
 
-def install():
+def install(gpu):
     root = runtime_dir()
     models = root / "models"
     models.mkdir(exist_ok=True, parents=True)
@@ -79,7 +90,10 @@ def install():
     print(f"Installing local CPU renderer and 2.57 GB of weights in {root}", flush=True)
     with tempfile.TemporaryDirectory(dir=root) as work:
         work = Path(work)
-        build_renderer(work, work, name)
+        source = checkout(work)
+        build_renderer(source, work, work, "cpu")
+        if gpu:
+            build_renderer(source, work, work, gpu)
         for filename, sha in FILES.items():
             dest = models / filename
             if dest.is_file() and digest(dest) == sha:
@@ -92,14 +106,24 @@ def install():
                 raise RuntimeError(f"Checksum mismatch: {filename}")
             partial.replace(dest)
         (work / name).replace(root / name)
+        if gpu:
+            gpu_name = name.replace("ace-synth", "ace-synth-gpu")
+            (work / gpu_name).replace(root / gpu_name)
     print("Ready. Open Library → Loop Sketchpad in Synkopa.")
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--bundle"]:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--gpu", choices=["vulkan", "metal", "cuda"], help="also build a GPU renderer (requires its SDK)")
+    parser.add_argument("--bundle", action="store_true", help="stage executables for the desktop package")
+    args = parser.parse_args()
+    if args.bundle:
         dest = Path(__file__).resolve().parents[1] / "app/resources/sketchpad"
         dest.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory() as work:
-            build_renderer(Path(work), dest, "ace-synth.exe" if os.name == "nt" else "ace-synth")
+            source = checkout(Path(work))
+            build_renderer(source, Path(work), dest, "cpu")
+            if args.gpu:
+                build_renderer(source, Path(work), dest, args.gpu)
     else:
-        install()
+        install(args.gpu)

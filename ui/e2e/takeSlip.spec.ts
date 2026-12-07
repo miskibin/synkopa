@@ -86,3 +86,78 @@ test.describe('Take slip', () => {
     await pollEngine(app, s => s.project.comps![0].takes.map(t => t.offset)).toEqual(before);
   });
 });
+
+test('a comp clip can pick a mixer insert and return to track routing', async ({ app }) => {
+  await loopTakes(app);
+  const { project } = await engine(app);
+  const clip = project.clips.find(c => c.kind === 'comp')!;
+  const track = project.tracks[clip.track];
+  const insert = project.inserts.find(m => m.id !== 0 && m.id !== track.insert)!;
+  const number = project.inserts.findIndex(m => m.id === insert.id);
+  const grid = (await app.locator('.gridArea').boundingBox())!;
+  const { x } = await lane(app, 0, 10);
+  const open = async () => {
+    await app.mouse.click(x, grid.y + 8, { button: 'right' });
+    await app.getByRole('menuitem', { name: 'Mixer channel…' }).click();
+  };
+  await open();
+  await app.getByRole('menuitem', { name: number + ' · ' + insert.name, exact: true }).click();
+  const route = () => pollEngine(app, s => s.project.clips.find(c => c.id === clip.id)?.insert ?? null);
+  await route().toBe(insert.id);
+  await open();
+  await app.getByRole('menuitem', { name: /like track/i }).click();
+  await route().toBeNull();
+  await app.keyboard.press(`${MOD}+z`);
+  await route().toBe(insert.id);
+  const after = (await engine(app)).project;
+  expect(after.tracks[clip.track].insert).toBe(track.insert);
+  expect(after.comps).toEqual(project.comps);
+});
+
+test('generate a variation in the background, reveal it in the take lanes and undo', async ({ app }) => {
+  await loopTakes(app);
+  await app.evaluate(async () => {
+    const { setU } = await import('/src/state/ui.ts' as string);
+    const mock = (window as unknown as { __waveMock: import('../src/api/mock').MockBackend }).__waveMock;
+    const c = (await mock.getState()).project.clips.find(c => c.kind === 'comp')!;
+    setU('compSel', { clipId: c.id, from: c.offset + 1, to: c.offset + 3 });
+  });
+  const { project } = await engine(app);
+  const original = project.comps![0];
+  const grid = (await app.locator('.gridArea').boundingBox())!;
+  const { x } = await lane(app, 0, 10);
+  await app.mouse.click(x, grid.y + 8, { button: 'right' });
+  await app.getByRole('menuitem', { name: 'Generate variation…' }).click();
+  const dialog = app.getByRole('dialog', { name: 'Generate variation' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByText('Render settings', { exact: false }).click();
+  const model = dialog.getByRole('combobox', { name: 'Model' });
+  await model.selectOption({label: 'Base'});
+  await dialog.getByRole('combobox', {name: 'Device'}).selectOption('CPU');
+  await expect(dialog.getByRole('button', {name: 'Generate take'})).toBeDisabled();
+  await dialog.getByRole('button', {name: /Download.*Base/}).click();
+  await dialog.getByRole('button', {name: 'Close', exact: true}).last().click();
+  await app.mouse.click(x, grid.y + 8, {button: 'right'});
+  await app.getByRole('menuitem', {name: 'Generate variation…'}).click();
+  await expect(dialog.locator('summary')).toContainText('Base · CPU');
+  await dialog.getByRole('button', { name: 'Generate take' }).click();
+  await expect(dialog).toBeHidden();
+  await app.getByRole('button', { name: 'Show take' }).click();
+  await expect(app.getByText('Variation 3', { exact: true }).first()).toBeVisible();
+  const comp = (await engine(app)).project.comps![0];
+  expect(comp.regions).toEqual(original.regions);
+  expect(comp.takes.slice(0,-1)).toEqual(original.takes);
+  await app.screenshot({ path: 'e2e/.results/generated-take.png' });
+  const generated = comp.takes.at(-1)!;
+  expect(generated.len).toBe(2);
+  await app.getByText('Variation 3', { exact: true }).first().click();
+  const regionAt = (regions: typeof comp.regions, beat: number) => regions.find(r => r.from <= beat && beat < r.to)?.take;
+  await pollEngine(app, s => regionAt(s.project.comps![0].regions, generated.start + 1)).toBe(generated.id);
+  const applied = (await engine(app)).project.comps![0].regions;
+  for (const beat of [generated.start - 0.5, generated.start + 2.5])
+    expect(regionAt(applied, beat)).toBe(regionAt(original.regions, beat));
+  await app.keyboard.press(`${MOD}+z`);
+  await pollEngine(app, s => s.project.comps![0]).toEqual(comp);
+  await app.keyboard.press(`${MOD}+z`);
+  await pollEngine(app, s => s.project.comps![0]).toEqual(original);
+});

@@ -311,11 +311,15 @@ fn takes_and_comps_survive_save_and_open() {
 #[test]
 fn flatten_renders_the_comp_to_one_audio_clip() {
     let dir = tmp("flat");
-    let e = Engine::new(dry_project(), Arc::new(NoPlugins));
+    let mut project = dry_project();
+    let insert = project.inserts[1].id;
+    project.inserts[1].vol = 0.4;
+    let e = Engine::new(project, Arc::new(NoPlugins));
     let srcs = three_takes(&e, &dir);
     let comp = comp_with(&srcs, vec![r(9001, 0.0, 2.0), r(9002, 2.0, 5.0), r(9003, 5.5, 8.0)]);
     let mut clip = comp_clip(4.0);
     clip.gain = -6.0;
+    clip.insert = Some(insert);
     e.apply(&[Op::PutComp { comp }, Op::PutClips { clips: vec![clip] }], false, None).unwrap();
     let before = e.render(0.0, 14.0, 0.0, SR).unwrap();
     let src = e.flatten_comp(9100).unwrap();
@@ -323,6 +327,8 @@ fn flatten_renders_the_comp_to_one_audio_clip() {
     assert!(p.comps.is_empty(), "the takes go with the flatten");
     let c = p.clips.iter().find(|c| c.id == 9100).unwrap();
     assert_eq!((c.kind, c.source, c.gain, c.offset), (ClipKind::Audio, src, -6.0, 0.0));
+    assert_eq!(c.insert, Some(insert));
+    assert!(rms(&before) > 0.001);
     let after = e.render(0.0, 14.0, 0.0, SR).unwrap();
     let (worst, diff) =
         before.iter().zip(&after).map(|(a, b)| (a - b).abs()).enumerate().fold((0, 0f32), |m, (i, d)| if d > m.1 { (i, d) } else { m });
@@ -470,4 +476,69 @@ fn a_tempo_change_keeps_the_seconds_a_take_skips() {
     assert!((secs(&e) - 1.0).abs() < 1e-9, "skips {} s at 90 BPM", secs(&e));
     assert!(e.undo());
     assert!((e.project().comps[0].takes[0].offset - 2.0).abs() < 1e-9);
+}
+#[test]
+fn variation_keeps_trimmed_edges_and_rechecks_automation() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = Engine::new(dry_project(), Arc::new(NoPlugins));
+    e.save(&dir.path().join("trim.synkopa")).unwrap();
+    let srcs = three_takes(&e, dir.path());
+    let mut clip = comp_clip(0.0);
+    clip.kind = ClipKind::Audio;
+    clip.source = srcs[0];
+    clip.offset = 1.0;
+    clip.len = 2.0;
+    e.apply(&[Op::PutClips { clips: vec![clip.clone()] }], false, None).unwrap();
+    let revision = e.revision();
+    assert!(matches!(e.variation_input(clip.id, 0.0, 2.0, Some(revision - 1)), Err(e) if e.to_string().contains("REVISION_CONFLICT")));
+    let snapshot = e.variation_input(clip.id, 0.0, 2.0, Some(revision)).unwrap();
+    let path = dir.path().join("take.wav");
+    let frames = ((snapshot.mask[1] - snapshot.mask[0]) * SR as f64).round() as usize;
+    wave_engine::sources::write_wav(&path, &vec![0.4; frames * 2], SR).unwrap();
+    let automation = Automation {
+        id: 9200,
+        name: "Level".into(),
+        color: "#eeeeee".into(),
+        target: AutoTarget::ClipGain { id: clip.id },
+        points: vec![AutoPoint::at(0.0, 1.0)],
+    };
+    e.apply(&[Op::PutAutomation { automation }], false, None).unwrap();
+    let automated = e.project();
+    assert!(e.place_variation(snapshot, &path).is_err());
+    assert_eq!(e.project(), automated);
+    assert!(e.undo());
+    let before = e.render(0.0, 2.0, 0.0, SR).unwrap();
+    e.place_variation(e.variation_input(clip.id, 0.0, 2.0, None).unwrap(), &path).unwrap();
+    let after = e.render(0.0, 2.0, 0.0, SR).unwrap();
+    assert_eq!(before.len(), after.len());
+    assert!(before.iter().zip(after).all(|(a, b)| (a - b).abs() < 1e-5));
+}
+
+#[test]
+fn variation_attaches_at_comp_time_without_changing_the_playing_regions() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = Engine::new(dry_project(), Arc::new(NoPlugins));
+    e.save(&dir.path().join("take.synkopa")).unwrap();
+    let srcs = three_takes(&e, dir.path());
+    let comp = comp_with(&srcs, vec![r(9001, 0.0, 4.0), r(9002, 4.0, 8.0)]);
+    let mut clip = comp_clip(10.0);
+    clip.offset = 2.0;
+    clip.len = 6.0;
+    e.apply(&[Op::PutComp { comp: comp.clone() }, Op::PutClips { clips: vec![clip.clone()] }], false, None).unwrap();
+    let snapshot = e.variation_input(clip.id, 12.0, 14.0, None).unwrap();
+    let stale = e.variation_input(clip.id, 12.0, 14.0, None).unwrap();
+    let path = dir.path().join("render.wav");
+    let frames = ((snapshot.mask[1] - snapshot.mask[0]) * SR as f64).round() as usize;
+    wave_engine::sources::write_wav(&path, &vec![0.12; frames * 2], SR).unwrap();
+    let before = e.render(10.0, 16.0, 0.0, SR).unwrap();
+    let id = e.place_variation(snapshot, &path).unwrap();
+    let after = e.project();
+    let placed = after.comps[0].take(id).unwrap();
+    assert_eq!((placed.start, placed.len), (4.0, 2.0));
+    assert_eq!(comp.regions, after.comps[0].regions);
+    assert_eq!(before, e.render(10.0, 16.0, 0.0, SR).unwrap());
+    assert!(e.place_variation(stale, &path).is_err());
+    assert_eq!(after, e.project());
+    assert!(e.undo());
+    assert_eq!(e.project().comps[0], comp);
 }

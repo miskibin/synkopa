@@ -45,7 +45,7 @@ export function applyOp(p: Project, op: Op): void {
         if (c.root != null && !(Number.isInteger(c.root) && c.root >= 0 && c.root <= 127)) throw new OpError(`clip ${c.id}: root key must be 0..127`);
         if (c.kind !== 'audio' && pt !== 0) throw new OpError(`clip ${c.id}: only audio clips can be transposed`);
         if (c.insert != null) {
-          if (c.kind !== 'audio') throw new OpError(`clip ${c.id}: only audio clips have their own mixer insert`);
+          if (c.kind !== 'audio' && c.kind !== 'comp') throw new OpError(`clip ${c.id}: only audio and comp clips have their own mixer insert`);
           if (!p.inserts.some(m => m.id === c.insert)) throw new OpError(`no insert with id ${c.insert}`);
         }
         const known = c.kind === 'pat' ? p.patterns.some(x => x.id === c.ref) : c.kind === 'auto' ? (p.automations ?? []).some(x => x.id === c.ref) : c.kind === 'comp' ? (p.comps ?? []).some(x => x.id === c.ref) : p.sources.some(x => x.id === c.ref);
