@@ -1,32 +1,8 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {ArrowDownRight,ArrowDown,ArrowUpRight,Pause,Play} from 'lucide-react'
+import {ArrowDownRight,ArrowDown,Pause,Play,ArrowRight,Copy,Check,Terminal,Undo2} from 'lucide-react'
 import {Button} from '@/components/ui/button'
-import {ToggleGroup,ToggleGroupItem} from '@/components/ui/toggle-group'
-import sizes from './sizes.json'
-const root=import.meta.env.BASE_URL
 const docs='https://miskibin.github.io/synkopa/docs/'
 const pic=x=>'docs/images/'+x+'.webp'
-const groups=[
- {id:'analysis',name:'Understand',color:'#9fe0c6',items:[
- {id:'tempo-key',name:'Tempo & key',title:'Find the pulse and the key',description:'Analyze an audio clip to find its tempo and musical key. Use those results to fit the recording into your project.',visual:'tempo',images:[pic('audio-analysis-tempo')],guide:'audio-analysis.html'},
- {id:'chords',name:'Chords',title:'Find the harmony',description:'Identify chord changes in a recording and send a selected progression to the Piano Roll.',visual:'chords',images:[pic('audio-analysis-sections')],guide:'audio-analysis.html#chords'},
- {id:'structure',name:'Song structure',title:'See the shape of the song',description:'Identify recurring sections and inspect their chord progressions.',visual:'structure',images:[pic('audio-analysis-sections')],guide:'audio-analysis.html'}]},
- {id:'extract',name:'Find & extract',color:'#a7c8f2',items:[
- {id:'similar-samples',name:'Similar samples',title:'Find sounds by how they sound',description:'Search for related sounds in the sample library rather than relying on filenames.',visual:'similar',guide:'patterns.html'},
- {id:'stems',name:'Stem separation',title:'Separate a recording into parts',description:'Isolate vocals, drums, bass and other instruments from a mixed recording and work with the resulting stems.',visual:'stems',images:[pic('audio-analysis-stems'),pic('audio-analysis-stems-result')],guide:'audio-analysis.html#stems'},
- {id:'audio-midi',name:'Audio to MIDI',title:'Turn a melody into editable notes',description:'Transcribe a monophonic melody into MIDI and continue editing it in the Piano Roll.',visual:'midi',images:[pic('audio-analysis-midi'),pic('audio-analysis-midi-result')],guide:'audio-analysis.html'}]},
- {id:'pitch',name:'Correct',color:'#d6b3f0',items:[
- {id:'pitch-edit',name:'Pitch editing',title:'Keep the performance. Fix the notes',description:'Edit the pitch of individual notes while keeping the original performance.',visual:'pitch',gif:'media/vocal-pitch.gif',poster:'media/vocal-pitch-poster.png',images:[pic('vocal-pitch-before'),pic('vocal-pitch-after')],guide:'vocal-production.html'},
- {id:'reference-tuning',name:'Tune to reference',title:'Tune a take to a guide melody',description:'Use a reference melody to guide the pitch correction while preserving the original timing. Listen to the result.',visual:'reference',images:[pic('vocal-pitch-before'),pic('vocal-pitch-after')],audio:true,guide:'vocal-production.html'}]},
- {id:'mixing',name:'Polish',color:'#b8e3a5',items:[
- {id:'masking',name:'Mix assistant',title:'Find frequencies that compete',description:'Detect masking between mixer inserts and create an editable correction.',visual:'masking',images:[pic('mixer-masking-menu'),pic('mixer-masking-result')],guide:'mix.html#masking'},
- {id:'auto-vocal',name:'Auto Vocal',title:'Build a vocal chain',description:'Start with an editable vocal effects chain rather than setting up every effect manually.',visual:'vocal',guide:'vocal-production.html'},
- {id:'smart-master',name:'Smart Master',title:'Set up the final mix',description:'Analyze the song and configure mastering for a chosen loudness target.',visual:'master',images:[pic('plugin-master')],guide:'mastering.html'}]},
- {id:'loops',name:'Generate',color:'#ffc18e',items:[
- {id:'loop-sketchpad',name:'Loop Sketchpad',title:'Explore a new loop',description:'Generate musical material from a prompt using the project tempo and key. Requires the appropriate local runtime and models.',visual:'loop'}]},
- {id:'variations',name:'Reimagine',color:'#ff9d9f',items:[
- {id:'audio-variations',name:'Audio variations',title:'Explore a different take',description:'Use an audio selection and a prompt to generate a variation. Model and runtime availability apply.',visual:'variation'}]}
-]
 const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches
 function Wave({x=8,y=56,w=220,h=45,seed=1,color='currentColor',opacity=1}){
  return <g opacity={opacity}>{Array.from({length:Math.floor(w/4)},(_,i)=>{let a=Math.max(2,Math.abs(Math.sin(i*1.77+seed)*Math.cos(i*.29+seed)*Math.sin(i*.071+1))*h);return <line key={i} x1={x+i*4} x2={x+i*4} y1={y-a/2} y2={y+a/2} stroke={color} strokeWidth="2.1" strokeLinecap="round"/>})}</g>
@@ -53,35 +29,62 @@ function Illustration({kind,color,mini=false,paused=false}){
  else content=<><Wave y={26} h={32} color="#a4abb8" seed={2}/><path d="M120 47v18m-5-5 5 5 5-5" fill="none" stroke={color}/><g className="appear"><Wave y={91} h={45} color={color} seed={8}/></g></>
  return <svg ref={ref} className={'feature-art '+(visible&&!paused?'is-moving':'')} viewBox="0 0 240 122" role={mini?'presentation':'img'} aria-label={mini?undefined:'Illustration of '+kind} style={{color,'--feature-color':color}}>{content}</svg>
 }
-function Capture({feature,paused,Media}){
- const [step,setStep]=useState('0'), [loop,setLoop]=useState(true), [inView,setInView]=useState(false), ref=useRef(null)
- useEffect(()=>{const el=ref.current;if(!el)return;const obs=new IntersectionObserver(([e])=>setInView(e.isIntersecting));obs.observe(el);return()=>obs.disconnect()},[])
- useEffect(()=>{if(!feature.images||feature.images.length<2||paused||!loop||!inView||reduced())return;const i=setInterval(()=>setStep(s=>s==='0'?'1':'0'),3200);return()=>clearInterval(i)},[feature.id,paused,loop,inView])
- if(feature.gif&&sizes[feature.poster]&&sizes[feature.gif])return <div className="capture" ref={ref}><div className="capture-label">Recorded Synkopa demo · GIF</div><Media src={feature.poster} animate={paused?undefined:feature.gif} alt={feature.name+' in Synkopa'}/></div>
- if(!feature.images?.length)return null
- const multiple=feature.images.length>1,src=feature.images[Number(step)]||feature.images[0]
- return <div className="capture" ref={ref}><div className="capture-label">{multiple?'Actual application · screenshot sequence':'Actual application · screenshot'}</div><div className={multiple?"sequence-stage":""} style={multiple?{aspectRatio:Math.max(...feature.images.map(p=>sizes[p]?.[0]||1))/Math.max(...feature.images.map(p=>sizes[p]?.[1]||1))}:undefined}><Media key={src} src={src} alt={feature.name+' in Synkopa'} maxWidth={1000}/></div>{multiple&&<div className="capture-controls"><ToggleGroup type="single" value={step} onValueChange={v=>{if(v){setStep(v);setLoop(false)}}} variant="outline" aria-label="Screenshot sequence"><ToggleGroupItem value="0">Before / setup</ToggleGroupItem><ToggleGroupItem value="1">Result</ToggleGroupItem></ToggleGroup><Button variant="ghost" size="icon" aria-label={loop?'Pause screenshot sequence':'Play screenshot sequence'} onClick={()=>setLoop(!loop)}>{loop?<Pause size={15}/>:<Play size={15}/>}</Button></div>}</div>
+
+const groups=[
+ {id:'analysis',name:'Understand',color:'#9fe0c6',visual:'chords',title:'Understand any recording',intro:'Start with a recording, not a blank grid.',items:[
+ {id:'tempo-key',name:'Tempo & key',description:'Drop in a loop or song. Find its BPM and musical key, then set the project tempo or write notes that fit.',result:'Tempo and key you can use in your project.'},
+ {id:'chords',name:'Chord detection',description:'Find a recording’s chord progression. Select a passage and send its chords to the Piano Roll to play with your own instruments.',result:'Editable MIDI chords.'},
+ {id:'structure',name:'Song structure',description:'Identify recurring sections and inspect their chord progressions instead of searching through an entire song.',result:'A section-by-section map of the recording.'}]},
+ {id:'extract',name:'Find & extract',color:'#a7c8f2',visual:'stems',title:'Find the sounds you need',intro:'Reuse existing musical ideas and sounds.',items:[
+ {id:'stems',name:'Stem separation',description:'Extract vocals, drums, bass and other instruments from a mixed track. Make a remix, isolate a vocal or practice over the instrumental.',result:'Separate audio clips, aligned on Playlist tracks.',image:pic('audio-analysis-stems-result'),test:true,guide:'audio-analysis.html#stems'},
+ {id:'audio-midi',name:'Audio to MIDI',description:'Record or import a single-note melody, convert it into MIDI and edit the notes using any instrument.',result:'A playable Piano Roll pattern.',image:pic('audio-analysis-midi-result'),test:true,guide:'audio-analysis.html'},
+ {id:'similar-samples',name:'Similar samples',description:'Find acoustically similar samples instead of relying on filenames. Audition alternatives to a kick, snare or other sound.',result:'Ranked alternatives to audition.',process:['Select a sample','Find similar','Audition matches'],guide:'patterns.html'}]},
+ {id:'pitch',name:'Correct',color:'#d6b3f0',visual:'pitch',title:'Keep the performance',intro:'Fix what needs fixing without replacing the musician.',items:[
+ {id:'pitch-edit',name:'Pitch editing',description:'Open a recorded vocal as editable note blocks. Move or correct individual notes while keeping the original performance.',result:'A corrected recording, with targeted edits.',image:'media/vocal-pitch-poster.png',gif:'media/vocal-pitch.gif',guide:'vocal-production.html'},
+ {id:'reference-tuning',name:'Tune to reference',description:'Use a guide melody to correct a recording while preserving its timing. Compare the original with the tuned take.',result:'A performance that follows the intended melody.',audio:true,guide:'vocal-production.html'}]},
+ {id:'mixing',name:'Polish',color:'#b8e3a5',visual:'masking',title:'Make the mix work',intro:'Get an editable starting point for the mix and master.',items:[
+ {id:'masking',name:'Mix assistant',description:'Find frequencies that compete between mixer channels, then apply an editable EQ correction. Useful when one sound is masking another.',result:'A suggested EQ adjustment you can change or remove.',image:pic('mixer-masking-result'),guide:'mix.html#masking'},
+ {id:'auto-vocal',name:'Auto Vocal',description:'Choose singing or rap. Synkopa analyses the recording and sets up an editable chain of vocal effects on its own mixer insert.',result:'An editable vocal effects chain.',process:['Analyse the vocal','Set up processing','Fine-tune the chain'],guide:'vocal-production.html'},
+ {id:'smart-master',name:'Smart Master',description:'Choose a loudness target and let Master measure the full song. It configures tone, dynamics and limiting as a starting point for export.',result:'A measured mastering chain with adjustable controls.',image:pic('plugin-master'),guide:'mastering.html'}]},
+ {id:'loops',name:'Generate',color:'#ffc18e',visual:'loop',title:'Create new material',intro:'Optional generative tools, rather than corrections to your performance.',items:[
+ {id:'loop-sketchpad',name:'Loop Sketchpad',description:'Describe a loop and generate musical material using the project tempo and key. Bring the result into your own arrangement.',result:'A generated loop to use or discard.',process:['Describe a loop','Generate','Add to project'],experimental:true}]},
+ {id:'variations',name:'Reimagine',color:'#ff9d9f',visual:'variation',title:'Explore a different take',intro:'Experiment with an alternative version of existing audio.',items:[
+ {id:'audio-variations',name:'Audio variations',description:'Select an audio clip, describe a change and generate an alternative take. Compare it with the original before deciding what belongs in your song.',result:'An alternative audio take.',process:['Select audio','Describe a change','Compare takes'],experimental:true}]}
+]
+function Process({steps}){
+ return <div className="process-wrap"><div className="process-demo" aria-label="Illustrative workflow">{steps.map((p,i)=><React.Fragment key={p}>{i>0&&<ArrowRight size={16}/>}<div><span>0{i+1}</span><strong>{p}</strong></div></React.Fragment>)}</div><p className="visual-note">Workflow illustration · application recording not yet available</p></div>
+}
+function CopyCommand({command}){
+ const [copied,setCopied]=useState(false)
+ const timer=useRef(null)
+ useEffect(()=>()=>clearTimeout(timer.current),[])
+ return <div className="copy-command"><code>{command}</code><Button size="icon" variant="ghost" aria-label={copied?'Copied':'Copy command'} onClick={async()=>{try{await navigator.clipboard.writeText(command);setCopied(true);clearTimeout(timer.current);timer.current=setTimeout(()=>setCopied(false),1600)}catch{setCopied(false)}}}>{copied?<Check size={16}/>:<Copy size={16}/>}</Button></div>
+}
+function AgentSection({Link}){
+ return <section className="feature-demo agent-feature" id="agents"><div className="agent-heading"><p className="label">MCP / CLI · agent control</p><h2>Your DAW, with tools for agents<span>.</span></h2><p className="lead">Connect Claude Code, Codex or another MCP client to the project open in Synkopa. Ask for a specific edit, inspect the result in the app, and undo it if you don’t like it.</p><Link href={docs+'cli.html'}>Explore the MCP & CLI guide</Link></div>
+ <div className="agent-example"><div className="agent-prompt"><span className="label">Example request</span><p>“Make the hi-hats in pattern 2 less repetitive.”</p></div><div className="agent-flow"><div><span>01</span><strong>Read the project</strong><code>synkopa context --pretty</code><p>Inspect tracks, patterns, instruments and their IDs.</p></div><ArrowRight size={18}/><div><span>02</span><strong>Apply edits</strong><code>synkopa apply --file edits.json</code><p>Make targeted edits to the open song.</p></div><ArrowRight size={18}/><div><span>03</span><strong>Listen & review</strong><code>synkopa render --out preview.wav</code><p>Render a preview and decide whether to keep it.</p></div></div><div className="agent-foot"><Undo2 size={18}/><span>Live edits land in your undo history. Nothing is saved until you save.</span></div><p className="visual-note">Illustrative workflow, not a live agent session. The agent chooses the edits and creates the edit file.</p></div>
+ <div className="agent-connect"><div><p className="label"><Terminal size={14}/> Connect via MCP</p><h3>Use the agent you already have.</h3><CopyCommand command="claude mcp add --scope user synkopa -- synkopa mcp"/><CopyCommand command="codex mcp add synkopa -- synkopa mcp"/><p className="story-note">For Cursor or VS Code, configure the command synkopa with the argument mcp.</p></div><div><p className="label">CLI / scripting</p><h3>Automate without an agent.</h3><CopyCommand command="synkopa context --pretty"/><CopyCommand command="synkopa render --out preview.wav"/><p className="story-description">Script repetitive edits, render project files offline, or live-code a beat with <code>synkopa watch song.txt</code>.</p></div></div></section>
+}
+function Story({f,color,Media,AB,Link,wide=false,reverse=false,compact=false}){
+ return <article id={f.id} className={'ai-story '+(wide?'story-wide ':'')+(reverse?'story-reverse ':'')+(compact?'story-compact ':'')+(f.audio?'audio-story ':'')} style={{'--feature-color':color}}>
+ <div className="story-copy"><h3>{f.name}</h3><p className="story-description">{f.description}</p><p className="story-result"><ArrowRight size={16}/><span><strong>Result</strong> {f.result}</span></p>{f.experimental&&<p className="story-note">Optional local runtime and model downloads required. Generative results vary.</p>}{f.guide&&<Link href={docs+f.guide}>Read the guide</Link>}</div>
+ <div className="story-visual">{f.audio?<div className="reference-demo"><p className="capture-label">Hear the difference</p><AB a="pitch-example-take.mp3" b="pitch-example-tuned.mp3" labels={['Original','Tuned']}/></div>:f.image?<><Media src={f.image} animate={f.gif} alt={f.name+' in Synkopa'} maxWidth={1200}/><p className="visual-note">{f.test?'Application screenshot · simulated analysis results in documentation test build':f.gif?'Recorded application demo':'Application screenshot'}</p></>:<Process steps={f.process}/>}</div></article>
 }
 export function AIExperience({Media,AB,Link}){
- const [selected,setSelected]=useState(()=>Object.fromEntries(groups.map(g=>[g.id,g.items[0].id]))),[paused,setPaused]=useState(reduced),[jump,setJump]=useState(null)
- function go(id,scroll=true){const g=groups.find(g=>g.id===id||g.items.some(f=>f.id===id));if(!g)return;const f=g.items.find(f=>f.id===id)||g.items[0];setSelected(prev=>({...prev,[g.id]:f.id}));if(scroll){history.replaceState(null,'','#'+f.id);setJump({id:g.id})}}
- useEffect(()=>{if(jump)document.getElementById(jump.id)?.scrollIntoView({behavior:reduced()?'auto':'smooth',block:'start'})},[jump])
- useEffect(()=>{const read=()=>{const id=location.hash.slice(1);if(id)go(id,true)};read();window.addEventListener('hashchange',read);return()=>window.removeEventListener('hashchange',read)},[])
- const click=(e,id)=>{e.preventDefault();go(id)}
- return <div className={'ai-experience '+(paused?'motion-paused':'')}>
- <section className="ai-hero"><div className="ai-intro"><p className="label">Synkopa / AI & smart tools</p><h1>AI in music production<span>.</span></h1><p className="lead">From helping the musician to replacing parts of the creative process.</p></div>
+ const [paused,setPaused]=useState(reduced)
+ useEffect(()=>{const id=location.hash.slice(1);if(id)requestAnimationFrame(()=>document.getElementById(id)?.scrollIntoView({behavior:reduced()?'auto':'smooth'}))},[])
+ const story=(g,f,opts={})=><Story key={f.id} f={f} color={g.color} Media={Media} AB={AB} Link={Link} {...opts}/>
+ return <div className={'ai-experience ai-readable '+(paused?'motion-paused':'')}>
+ <section className="ai-hero"><div className="ai-intro"><p className="label">Synkopa / AI & smart tools</p><h1>AI in music production<span>.</span></h1><p className="lead">Understand, edit and improve music. Or generate something new. You choose how far to go.</p></div>
  <div className="axis-labels"><span>Helps the musician</span><span>Replaces parts of the creative process →</span></div>
- <div className="timeline feature-timeline">{groups.map((g,i)=><div key={g.id} style={{'--feature-color':g.color}} className={'milestone '+(i%2?'below ':'')+(i>3?'generate':'')}><div className="milestone-copy"><a className="group-link" href={'#'+g.items[0].id} onClick={e=>click(e,g.items[0].id)}><strong>{g.name}</strong><ArrowDownRight size={14}/></a><div className="feature-links">{g.items.map(f=><a key={f.id} href={'#'+f.id} onClick={e=>click(e,f.id)}>{f.name}<ArrowDownRight size={11}/></a>)}</div></div><a className="art-link" aria-label={'Explore '+g.name} href={'#'+g.items[0].id} onClick={e=>click(e,g.items[0].id)}><Illustration kind={g.id==='analysis'?'chords':g.id==='extract'?'stems':g.id==='mixing'?'masking':g.id==='loops'?'loop':g.id==='variations'?'variation':'pitch'} mini color={g.color} paused={paused}/></a><i className="stem"/><i className="dot"/></div>)}</div>
- <div className="axis-footer"><Button variant="ghost" size="sm" onClick={()=>setPaused(v=>!v)}>{paused?<Play size={13}/>:<Pause size={13}/>} {paused?'Play illustrations':'Pause illustrations'}</Button><p className="boundary">Creator's line / assistive tools · generative tools</p></div>
- <p className="timeline-hint"><ArrowDown size={14}/> Select any feature to jump to its demo.</p>
+ <div className="timeline feature-timeline">{groups.map((g,i)=><div key={g.id} style={{'--feature-color':g.color}} className={'milestone '+(i%2?'below ':'')+(i>3?'generate':'')}><div className="milestone-copy"><a className="group-link" href={'#'+g.id}><strong>{g.name}</strong><ArrowDownRight size={14}/></a><div className="feature-links">{g.items.map(f=><a key={f.id} href={'#'+f.id}>{f.name}<ArrowDownRight size={11}/></a>)}</div></div><a className="art-link" aria-label={'Explore '+g.name} href={'#'+g.id}><Illustration kind={g.visual} color={g.color} mini paused={paused}/></a><i className="stem"/><i className="dot"/></div>)}</div>
+ <div className="axis-footer"><Button variant="ghost" size="sm" onClick={()=>setPaused(v=>!v)}>{paused?<Play size={13}/>:<Pause size={13}/>} {paused?'Play illustrations':'Pause illustrations'}</Button><p className="boundary">Creator’s line / assistive tools · generative tools</p></div>
+ <div className="ai-shortcuts"><p className="timeline-hint"><ArrowDown size={14}/> Select any feature to jump to its explanation.</p><a href="#agents"><Terminal size={16}/> MCP & CLI <ArrowDownRight size={14}/></a></div>
  <div className="author"><p className="label">Note from the creator<br/>Personal opinion</p><blockquote>“AI should remove obstacles in making music, not replace the creator.”</blockquote></div></section>
- {groups.map((g,i)=>{const f=g.items.find(f=>f.id===selected[g.id])||g.items[0];return <section className="feature-demo" id={g.id} key={g.id} style={{'--feature-color':g.color}}>
- <div className="feature-demo-head"><div><p className="label">{String(i+1).padStart(2,'0')} / {g.name}</p><h2>{f.title}<span>.</span></h2></div><div><p className="lead">{f.description}</p>{f.guide&&<Link href={docs+f.guide}>Read the guide</Link>}</div></div>
- {g.items.length>1&&<div className="feature-tabs"><ToggleGroup type="single" value={f.id} onValueChange={v=>{if(v){go(v,false);history.replaceState(null,'','#'+v)}}} aria-label={g.name+' features'}>{g.items.map(x=><ToggleGroupItem value={x.id} key={x.id}>{x.name}</ToggleGroupItem>)}</ToggleGroup></div>}
- <div className={'feature-demo-content '+(!f.images?.length&&!f.gif?'concept-only':'')} key={f.id}>
- <div className="explanation"><div className="capture-label">How it works · illustration</div><Illustration kind={f.visual} color={g.color} paused={paused}/>{f.audio&&<AB a="pitch-example-take.mp3" b="pitch-example-tuned.mp3" labels={['Original','Tuned']}/>}</div>
- <Capture feature={f} paused={paused} Media={Media}/>{!f.images?.length&&!f.gif&&<p className="demo-unavailable">Application recording not yet available.</p>}
- </div></section>})}
- <section className="chapter agents"><p className="label">Beyond the spectrum</p><h2>Work with agents<span>.</span></h2><p className="lead">The CLI and MCP let external agents and scripts inspect and edit your project. How much they do is up to you.</p><Link href={docs+'cli.html'}>Explore CLI & MCP</Link></section></div>
+ {groups.slice(0,4).map((g,i)=><section id={g.id} key={g.id} className="feature-demo ai-group" style={{'--feature-color':g.color}}><header className="ai-group-head"><p className="label">{String(i+1).padStart(2,'0')} / {g.name}</p><h2>{g.title}<span>.</span></h2><p className="lead">{g.intro}</p></header>
+ {g.id==='analysis'?<div className="analysis-layout"><div className="analysis-items">{g.items.map(f=><article id={f.id} key={f.id} className="analysis-item"><h3>{f.name}</h3><p>{f.description}</p><p className="analysis-result"><ArrowRight size={15}/>{f.result}</p></article>)}<Link href={docs+'audio-analysis.html'}>Explore audio analysis</Link></div><div className="analysis-media"><Media src={pic('audio-analysis-tempo')} alt="Tempo, key and chord analysis in one Synkopa window"/><p className="visual-note">Application screenshot · simulated analysis results in documentation test build</p></div></div>:g.id==='extract'?<>{story(g,g.items[0],{wide:true})}{story(g,g.items[1],{reverse:true})}{story(g,g.items[2],{compact:true})}</>:g.id==='pitch'?<>{story(g,g.items[0],{wide:true})}{story(g,g.items[1],{compact:true})}</>:<>{story(g,g.items[0])}<div className="polish-pair">{story(g,g.items[1],{compact:true})}{story(g,g.items[2],{compact:true})}</div></>}
+ </section>)}
+ <section className="feature-demo generative-group" id="loops"><header className="ai-group-head"><p className="label">05–06 / Generative tools</p><h2>Explore new material<span>.</span></h2><p className="lead">Optional tools on the generative side of the spectrum.</p></header><div className="generative-pair">{story(groups[4],groups[4].items[0],{compact:true})}<div id="variations">{story(groups[5],groups[5].items[0],{compact:true})}</div></div></section>
+ <AgentSection Link={Link}/></div>
 }
 

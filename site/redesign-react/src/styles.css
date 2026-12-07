@@ -144,3 +144,59 @@ button,a{transition:color .18s ease,background-color .18s ease,box-shadow .18s e
 #record .media,#mix .media{justify-self:center;width:100%}
 #record .media img,#mix .media img{max-height:none;width:100%;height:auto}
 #record .chapter-copy h2,#mix .chapter-copy h2{max-width:18ch}
+
+/* Readable AI overview: no hidden feature tabs, one visual per example. */
+.ai-readable .ai-group-head{margin-bottom:clamp(28px,4vw,54px);max-width:850px}
+.ai-readable .ai-group-head h2 span,.ai-readable .story-result{color:var(--feature-color,var(--brand))}
+.ai-readable .ai-group-head .lead{max-width:65ch}
+.ai-shortcuts{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.ai-shortcuts>a{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:650;color:var(--brand);padding:10px 0}
+.analysis-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:clamp(30px,5vw,75px);align-items:center}
+.analysis-item{padding:20px 0;border-top:1px solid var(--line);scroll-margin-top:16px}
+.analysis-item:first-child{padding-top:0;border-top:0}
+.analysis-item h3,.ai-story h3,.agent-connect h3{font-size:clamp(24px,2.4vw,35px);letter-spacing:-.04em}
+.analysis-item p,.story-description{color:var(--muted);font-size:16px;line-height:1.6;margin:11px 0}
+.analysis-result,.story-result{display:flex;gap:9px;align-items:flex-start;font-size:13px;color:var(--feature-color);margin:14px 0}
+.analysis-result svg,.story-result svg{flex:none;margin-top:3px}
+.analysis-media,.story-visual{min-width:0}
+.analysis-media .media,.story-visual .media{margin-inline:auto}
+.visual-note{font-size:11px;color:var(--muted);margin:12px 0 0;line-height:1.45}
+.ai-story{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:clamp(24px,4vw,60px);align-items:center;padding:clamp(28px,4.4vw,62px) 0;border-top:1px solid var(--line);scroll-margin-top:16px}
+.ai-group-head+.ai-story{border-top:0;padding-top:0}
+.story-copy{min-width:0;max-width:56ch}
+.story-result strong{display:block;color:var(--ink);font-size:11px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:2px}
+.story-note{color:var(--muted);font-size:12px;line-height:1.55;margin:14px 0}
+.ai-story .guide{margin-top:5px}
+.story-wide{grid-template-columns:minmax(0,1fr);gap:26px}
+.story-wide .story-copy{max-width:78ch}
+.story-wide .story-visual{max-width:1100px;width:100%;margin-inline:auto}
+.story-reverse .story-copy{order:2}
+.story-compact{gap:26px}
+.process-demo{display:flex;gap:12px;align-items:center;justify-content:space-between;min-width:0;padding:24px 0;border-block:1px solid var(--line)}
+.process-demo>div{flex:1;min-width:0}.process-demo>div span{display:block;color:var(--feature-color);font:11px ui-monospace,monospace;margin-bottom:7px}.process-demo>div strong{font-size:14px;line-height:1.3;display:block}.process-demo>svg{flex:none;color:var(--feature-color)}
+.reference-demo{padding:24px 0;border-block:1px solid var(--line)}.reference-demo .ab{max-width:none;margin-top:12px}
+.polish-pair,.generative-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,5vw,70px)}
+.polish-pair .ai-story,.generative-pair .ai-story{grid-template-columns:minmax(0,1fr);align-content:start;align-items:start;gap:18px}
+.polish-pair .story-visual .media{margin-inline:0}
+.generative-group{--feature-color:var(--brand)}.generative-pair>div{min-width:0}
+.agent-feature{--feature-color:var(--brand);border-bottom:1px solid var(--line)}
+.agent-heading{max-width:850px;margin-bottom:36px}.agent-heading .lead{max-width:66ch}
+.agent-example{border:1px solid var(--line);border-radius:8px;overflow:hidden;padding:clamp(20px,3vw,40px);background:#202127}
+.agent-prompt .label{margin-bottom:7px}.agent-prompt p{font-size:clamp(20px,2.6vw,33px);font-weight:650;letter-spacing:-.035em}
+.agent-flow{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:20px;padding:32px 0}
+.agent-flow>div{min-width:0}.agent-flow>svg{color:var(--brand)}.agent-flow span{display:block;font:12px ui-monospace,monospace;color:var(--brand);margin-bottom:8px}.agent-flow strong{display:block;font-size:17px;margin-bottom:10px}.agent-flow code{display:block;overflow-wrap:anywhere;font-size:12px;color:#a6e2d0;line-height:1.5}.agent-flow p{font-size:13px;color:var(--muted);margin-top:10px}
+.agent-foot{display:flex;align-items:center;gap:10px;padding-top:20px;border-top:1px solid var(--line);font-size:14px}.agent-foot svg{flex:none;color:var(--brand)}
+.agent-connect{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(25px,5vw,70px);margin-top:44px}
+.agent-connect .label{display:flex;gap:7px;align-items:center}.agent-connect h3{margin-bottom:20px}
+.copy-command{display:flex;align-items:center;gap:8px;border:1px solid var(--line);padding:8px 10px 8px 14px;border-radius:5px;margin:9px 0}.copy-command code{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px;color:#e5e2d5}.copy-command button{flex:none}
+.full-nav{grid-template-columns:1fr auto auto auto 1fr}.full-nav .nav-right{gap:0}
+.mode-toggle{position:relative;isolation:isolate}.mode-toggle button{position:relative;z-index:1;transition:background .3s ease,color .3s ease}
+.ai-mode-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--brand);margin-right:2px;box-shadow:0 0 0 0 #fdb40060}
+.invite-ai .ai-mode-dot{animation:invite-pulse 1.6s ease-out 1s 3}
+.invite-ai button[data-state=off]:last-child{animation:invite-glow 1.6s ease-in-out 1s 3}
+@keyframes invite-pulse{0%,100%{box-shadow:0 0 0 0 #fdb40000}35%{box-shadow:0 0 0 5px #fdb40050}80%{box-shadow:0 0 0 10px #fdb40000}}
+@keyframes invite-glow{0%,100%{background:transparent}45%{background:#fdb40025}}
+@media(max-width:900px){.full-nav{grid-template-columns:1fr 1fr}.full-nav .nav-left{justify-content:flex-start}.full-nav .nav-right{justify-content:flex-end}}
+@media(max-width:780px){.analysis-layout,.ai-story,.polish-pair,.generative-pair,.agent-connect{grid-template-columns:minmax(0,1fr)}.story-reverse .story-copy{order:0}.agent-flow{grid-template-columns:minmax(0,1fr);gap:16px}.agent-flow>svg{transform:rotate(90deg)}.agent-flow>div{padding-bottom:8px}.process-demo{gap:6px}.process-demo>div strong{font-size:12px}.process-demo>svg{width:12px}.ai-shortcuts>a{margin-left:auto}.ai-story,.analysis-item{scroll-margin-top:8px}.agent-connect{margin-top:28px}.agent-feature .agent-example{padding:18px}}
+@media(prefers-reduced-motion:reduce){.invite-ai *{animation:none!important}}
+
