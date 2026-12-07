@@ -4,6 +4,7 @@ pub mod audio_midi;
 pub mod autovocal;
 pub mod catalog;
 pub mod chanfunc;
+pub mod chord_coach;
 pub mod chord_loops;
 pub mod chords;
 mod clipmix;

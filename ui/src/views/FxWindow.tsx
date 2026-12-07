@@ -59,6 +59,7 @@ import { MasterHeader } from './fx/MasterHeader';
 import { PatinaViz } from './fx/patina';
 import { bloomGeom, bloomHit, BloomViz, cloudBack, cloudSt } from './fx/bloom';
 import { BloomPanel } from './fx/BloomPanel';
+import { ChordsCoach } from './fx/ChordsCoach';
 
 
 function makeViz(f: Fx): Viz | null {
@@ -114,6 +115,7 @@ const HINTS: Partial<Record<Fx['type'], TranslationKey>> = {
   master: 'c.fx.hint.master',
   patina: 'c.fx.hint.patina',
   bloom: 'c.fx.hint.bloom',
+  chords: 'c.fx.hint.chords',
 };
 
 export { moveWindow };
@@ -164,15 +166,22 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
             {/* the body behind an error boundary: a failure shows in the window, whose title bar still moves and closes it */}
             <PanelBoundary name={t('d.ui.pn.fx')}>
               <Show when={!isVst()} fallback={<PluginBody id={fx().id} plugin={fx().plugin} />}>
-                <Show when={warpViz}>{v => <WarpToolbar viz={v()} />}</Show>
-                <Show when={fx().type === 'eq'} fallback={<VizCanvas fxId={props.pw.fxId} pw={props.pw} height={VIZ_H[fx().type] ?? 190} viz={warpViz} />}>
-                  {/* EQ: band bank beside the graph, like FL Parametric EQ 2 */}
-                  <div class="eqmain">
-                    <div class="eqgraph"><VizCanvas fxId={props.pw.fxId} pw={props.pw} height={VIZ_H.eq!} /></div>
-                    <EqStrips fx={fx()} />
-                  </div>
+                <Show when={fx().type !== 'chords'} fallback={
+                  <ChordsCoach fx={fx()} controls={<>
+                    <Ctl fx={fx()} id="detail" small labels={[t('c.coach.full'), t('c.coach.simple')]} />
+                    <Ctl fx={fx()} id="capo" small labels={[t('c.coach.noCapo'), '1', '2', '3', '4', '5', '6', '7']} />
+                  </>} />
+                }>
+                  <Show when={warpViz}>{v => <WarpToolbar viz={v()} />}</Show>
+                  <Show when={fx().type === 'eq'} fallback={<VizCanvas fxId={props.pw.fxId} pw={props.pw} height={VIZ_H[fx().type] ?? 190} viz={warpViz} />}>
+                    {/* EQ: band bank beside the graph, like FL Parametric EQ 2 */}
+                    <div class="eqmain">
+                      <div class="eqgraph"><VizCanvas fxId={props.pw.fxId} pw={props.pw} height={VIZ_H.eq!} /></div>
+                      <EqStrips fx={fx()} />
+                    </div>
+                  </Show>
+                  <Body fx={fx()} />
                 </Show>
-                <Body fx={fx()} />
               </Show>
             </PanelBoundary>
           </div>
@@ -183,7 +192,7 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
 }
 
 /** Dry/wet of the effect (fx.mix), automatable. */
-const OWN_MIX = new Set<string>(['reverb', 'delay', 'sat', 'fet', 'half', 'warp', 'pump', 'chorus', 'phaser', 'stereo', 'analyzer', 'multiband', 'master']);
+const OWN_MIX = new Set<string>(['reverb', 'delay', 'sat', 'fet', 'half', 'warp', 'pump', 'chorus', 'phaser', 'stereo', 'analyzer', 'multiband', 'master', 'chords']);
 function MixControl(props: { fx: Fx }) {
   const target = () => ({ kind: 'mix' as const, fxId: props.fx.id });
   const val = () => autoDisplay(target()) ?? props.fx.mix ?? 1;

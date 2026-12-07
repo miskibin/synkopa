@@ -79,10 +79,41 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>) -
         "chords_analyze" => (|| {
             analyze(app.engine(), need_u64(a, "clipId")?, detail_arg(a)?, structure_arg(a)?, &|_, _| true).map(|analysis| json!(analysis))
         })(),
+        "chords_insert" => insert_chords(app.engine(), a).map(|c| json!(c)),
         "chords_to_pattern" => to_pattern(app, a, if_revision),
         "chords_audition" => audition(app, a),
         _ => return None,
     })
+}
+
+/// `chords_insert`: the Chords effect's timeline — the chords of everything its insert plays,
+/// read from the pattern notes and (with the model installed) the audio clips. `fxId` names
+/// the effect (its own Chords setting is the detail unless `detail` is given), or `insertId`
+/// any insert. A missing model is no error: the reply says `needsModel`.
+pub fn insert_chords(e: &Engine, a: &Value) -> R<wave_engine::chord_coach::InsertChords> {
+    let p = e.project();
+    let (insert_id, own_detail) = match (opt_u64(a, "fxId"), opt_u64(a, "insertId")) {
+        (Some(fx), _) => {
+            let (m, f) = p.find_fx(fx).ok_or_else(|| format!("no effect {fx}"))?;
+            if f.kind != wave_engine::FxKind::Chords {
+                return Err(format!("effect {fx} is not a Chords effect"));
+            }
+            let simple = f.params.get("detail").copied().unwrap_or(0.0) >= 0.5;
+            (m.id, if simple { Detail::Simple } else { Detail::Full })
+        }
+        (None, Some(id)) => (id, Detail::Full),
+        (None, None) => return Err("missing `fxId` (a Chords effect) or `insertId`".into()),
+    };
+    let detail = if arg(a, "detail").is_some_and(|v| !v.is_null()) { detail_arg(a)? } else { own_detail };
+    // the model is optional here: pattern chords work without it
+    if wave_chords::model_path().is_file() {
+        ensure_model(e)?;
+    }
+    e.insert_chords(insert_id, detail).map_err(|x| x.to_string())
+}
+
+fn opt_u64(a: &Value, k: &str) -> Option<u64> {
+    arg(a, k).and_then(Value::as_u64)
 }
 
 /// `detail`: "full" (default) or "simple".

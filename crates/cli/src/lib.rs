@@ -62,6 +62,8 @@ READ
                                            those chords as block chords in a new pattern on the Playlist
                                            (default: the whole clip, on a new piano channel; --loop N: loop N
                                            of the analysis as a pattern of its length; one undo step)
+  chords --fx ID | --insert ID [--simple]  the chords a mixer insert plays (the Chords effect's timeline): its
+                                           pattern notes, and its audio clips when the chord model is installed
   structure-model [--install]              song structure model status or download (SHA-256 checked)
   chords --clip ID --play [--loop N [--chord N] | --from B --to B] [--channel ID]
          [--mix song|chords|both] [--once] [--structure] [--simple]
@@ -79,7 +81,7 @@ EDIT  (all edits are one undo step each; --if-revision N refuses to act if the p
   apply --file ops.json | --json '[...]'   apply a batch of ops atomically   [--label TEXT]
   undo | redo                              (running app only)
   bpm <value>
-  add-fx --insert ID --type eq|comp|gate|filter|sat|delay|half|warp|chorus|phaser|stereo|multiband|patina|bloom|analyzer|reverb|limit|master|... [--preset N]
+  add-fx --insert ID --type eq|comp|gate|filter|sat|delay|half|warp|chorus|phaser|stereo|multiband|patina|bloom|analyzer|chords|reverb|limit|master|... [--preset N]
   route --from ID --to ID [--gain 0..2] [--only]   mixer routing: insert FROM sends to TO (post-fader;
                                                   --only: no longer to the master; --to 0: to the master again)
   unroute --from ID --to ID                       remove that send (--to 0: stop going to the master)
@@ -1162,6 +1164,11 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                     "chord": chord, "once": a.has("once") || chord.is_some(), "structure": a.has("structure"), "detail": if a.has("simple") { "simple" } else { "full" },
                 }),
             )
+        }
+        "chords" if a.has("fx") || a.has("insert") => {
+            let detail = if a.has("simple") { Some("simple") } else { None };
+            let (fx, ins) = (a.num("fx").map_err(u)?.map(|v| v as u64), a.num("insert").map_err(u)?.map(|v| v as u64));
+            send(cx, a, "chords_insert", json!({ "fxId": fx, "insertId": ins, "detail": detail }))
         }
         "chords" => match a.num("clip").map_err(u)? {
             Some(clip) => {

@@ -6,7 +6,8 @@ import { filterEnvStep, gateStep } from './mockGateFilter';
 import { askUrl, DISCORD_URL, DOCS_URL, MAX_ASK_URL, REPO_URL, type AskService } from '../lib/askLink';
 import { newClip } from '../lib/clipOps';
 import { foldTempo } from '../lib/loopFit';
-import { projectKeyFromNotes } from '../lib/projectKey';
+import { modeOf, projectKeyFromNotes } from '../lib/projectKey';
+import { chordsOfNotes, feeds, finishChords, soundingNotes, uncovered } from '../lib/chordCoach';
 import { mockSampleInfo, mockSimilar, nameTags } from './mockSamples';
 import { delayMs, loopGain } from '../lib/delay';
 import { loopPos, loopSpan, type BeatRange } from '../lib/patLoop';
@@ -53,7 +54,7 @@ import { synthVocal, vocalAt, vocalPeaks, type VocalSample } from './mockVocal';
 import type {
   AudioToMidiArgs, ClipSample, AudioToMidiResult,
   PreviewWave,
-  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
+  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
 } from './types';
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
@@ -1332,6 +1333,37 @@ export class MockBackend implements Backend {
     } finally {
       this.structureInstallJob = undefined;
     }
+  }
+  /** engine `Engine::insert_chords`: the notes exactly, then the audio clips (longest first) where they leave gaps. */
+  async chordsInsert(fxId: Id): Promise<InsertChords> {
+    await delay(20);
+    const m = this.p.inserts.find(i => i.fx.some(f => f.id === fxId));
+    const fx = m?.fx.find(f => f.id === fxId);
+    if (!m || !fx) throw new Error(`no effect ${fxId}`);
+    if (fx.type !== 'chords') throw new Error(`effect ${fxId} is not a Chords effect`);
+    const detail: ChordDetail = (fx.params.detail ?? 0) >= 0.5 ? 'simple' : 'full';
+    const p = this.p, trackSolo = p.tracks.some(t => t.solo);
+    const audio = p.clips.filter(c => c.kind === 'audio' && !c.muted && (() => { const t = p.tracks[c.track]; return !!t && !t.muted && (!trackSolo || t.solo); })()
+      && feeds(p, c.insert != null && p.inserts.some(i => i.id === c.insert) ? c.insert : p.tracks[c.track].insert, m.id))
+      .sort((a, b) => b.len - a.len);
+    const [notes, patternClips] = soundingNotes(p, m.id);
+    const flats = p.key != null ? keyUsesFlats(p.key % 12, modeOf(p.scale ?? 1) ?? false)
+      : audio.length ? keyUsesFlats(0, true)
+      : (() => { const k = projectKeyFromNotes(p).key; return !!k && keyUsesFlats(k.root, k.minor); })();
+    const fromNotes = chordsOfNotes(notes, detail, flats);
+    const covered: ChordSegment[] = [...fromNotes];
+    const timeline: [ChordSegment, CoachChord['from']][] = fromNotes.map(s => [s, 'notes']);
+    let audioRead = 0;
+    if (this.chordModel) {
+      for (const c of audio) {
+        const add = uncovered(covered, (await this.analyzeChords(c.id, detail)).segments.map(s => ({ ...s, name: chordName(s.root, s.quality, flats) })));
+        covered.push(...add);
+        timeline.push(...add.map((s): [ChordSegment, CoachChord['from']] => [s, 'audio']));
+        audioRead++;
+      }
+    }
+    timeline.sort((a, b) => a[0].start - b[0].start);
+    return { insertId: m.id, detail, flats, chords: finishChords(timeline), audioClips: audio.length, audioRead, patternClips, needsModel: !this.chordModel && audio.length > 0 };
   }
   async chordsModelStatus(): Promise<ChordModelStatus> {
     return {

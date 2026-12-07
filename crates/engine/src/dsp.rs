@@ -65,6 +65,13 @@ pub fn saturate_tanh(x: f32) -> f32 {
     x * (27.0 + x2) / (27.0 + 9.0 * x2)
 }
 
+/// An effect that only shows something about the sound (Chords): the audio passes unchanged.
+struct Thru;
+impl Processor for Thru {
+    fn prepare(&mut self, _sample_rate: f32, _max_block: usize) {}
+    fn process(&mut self, _l: &mut [f32], _r: &mut [f32], _ctx: &ProcessCtx) {}
+}
+
 pub fn create(kind: FxKind) -> Option<Box<dyn Processor>> {
     Some(match kind {
         FxKind::Eq => Box::new(Eq::default()),
@@ -80,6 +87,7 @@ pub fn create(kind: FxKind) -> Option<Box<dyn Processor>> {
         FxKind::Filter => Box::new(filter::Filter::default()),
         FxKind::Stereo => Box::new(stereo::Stereo::default()),
         FxKind::Analyzer => Box::new(loudness::Loudness::default()),
+        FxKind::Chords => Box::new(Thru),
         FxKind::Multiband => Box::new(multiband::Multiband::default()),
         FxKind::Patina => Box::new(patina::Patina::default()),
         FxKind::Bloom => Box::new(bloom::Bloom::default()),

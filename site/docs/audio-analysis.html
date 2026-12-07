@@ -77,6 +77,7 @@
       <nav class="contents" aria-label="On this page">
         <a href="#tempo-key">Find the tempo and key</a>
         <a href="#chords">Turn chords into a pattern</a>
+        <a href="#play-along">Play along with the chords</a>
         <a href="#midi">Turn a sung melody into notes</a>
         <a href="#stems">Split a song into stems</a>
         <a href="#offline">When a download or analysis fails</a>
@@ -191,6 +192,28 @@
             <li>Click a section on the timeline to pick its bars, then send them with <strong>Send to piano roll</strong>.</li>
           </ol>
           <p>The first run on a song takes a while: about 15 seconds for a four-minute song that is already split into stems, about two minutes when it has to be split first. While Synkopa runs, the result is kept, so opening the dialog again, switching Simple and Detailed or moving the clip is quick. Sections are an estimate: check a boundary by ear before you rely on it. The project's tempo and bars are not changed. Click <strong>Sections</strong> again to switch them off.</p>
+        </section>
+
+        <section>
+          <h2 id="play-along">Play along with the chords</h2>
+          <p>To learn a song by ear, put the <strong>Chords</strong> effect on the mixer. While the song plays it shows the chord sounding now and the one coming next, with how to play each on piano and guitar, so you can move your hands before the change.</p>
+          <ol class="steps">
+            <li>Import the song you want to cover onto a track.</li>
+            <li>In the Mixer, select the song's insert (or the <strong>Master</strong> to follow everything), click <strong>Add effect</strong> and choose <strong>Chords</strong> (under <strong>Play along</strong>).<span class="result">The window opens. If the song is audio and the chord model is not installed yet, click <strong>Download model</strong> (17 MB, once).</span></li>
+            <li>Press play.<span class="result"><strong>Now</strong> shows the chord that sounds, <strong>Next</strong> the following one, with a countdown in beats and a bar that fills up to the change. The strip below shows the chords around the playhead.</span></li>
+            <li>Under each chord, <strong>Piano</strong> lights the keys: the darker key is the root for your left hand, the others the chord for your right hand, in the inversion nearest the chord before so your hand moves as little as possible. <strong>Guitar</strong> shows a chord box in standard tuning: × means do not play the string, ○ an open string, a bar across strings is a barre, and a number beside the box is the first fret shown.</li>
+            <li>Set <strong>Chords</strong> to <strong>Simple</strong> to see only major and minor chords (sevenths and suspended chords folded in), which is easier while you learn. With a capo on the guitar, set <strong>Capo</strong> to its fret: the chord names stay what sounds, and the shapes change to what you finger, for example a B with a capo on 2 is played as an A shape.</li>
+          </ol>
+          <p>When the song is stopped, the window shows the chord at the song position marker, so you can click through the Playlist and study each change.</p>
+          <ul>
+            <li>The effect reads everything its insert plays: audio clips through the chord model, and the notes of patterns played by channels routed to it exactly (a drum sample says nothing about chords). On the Master it reads the whole song. Where a pattern plays chords, its notes win over the audio.</li>
+            <li>A beat with no chord (a rest, a melody alone) keeps the chord before it for up to a bar. Detected chords from audio are an estimate: check them by ear, like in <a href="#chords">Turn chords into a pattern</a>.</li>
+            <li>The effect does not change the sound. Moving clips, changing the tempo or editing notes updates the chords within a moment.</li>
+            <li>From the command line: <code>synkopa chords --fx ID</code> prints the chords the effect shows (add <code>--simple</code> for major and minor only).</li>
+          </ul>
+          <figure>
+            <a class="shot" href="images/chords-effect.webp"><img src="images/chords-effect.webp" width="1800" height="730" alt="The Chords effect playing a song: Cm7 now with its piano keys and guitar box, Abmaj7 next in 4 beats, and the strip of chords around the playhead." loading="lazy"></a>
+          </figure>
         </section>
 
         <section>

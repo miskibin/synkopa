@@ -32,7 +32,8 @@
     "reverb",
     "limit",
     "master",
-    "analyzer"
+    "analyzer",
+    "chords"
   ],
   "presets": {
     "analyzer": [
@@ -531,6 +532,7 @@
         }
       }
     ],
+    "chords": [],
     "chorus": [
       {
         "name": "Klasyczny chorus",
@@ -4196,6 +4198,43 @@
           "max": 100.0,
           "min": 0.0,
           "unit": "%"
+        }
+      ]
+    },
+    "chords": {
+      "name": "Chords",
+      "params": [
+        {
+          "def": 0.0,
+          "id": "detail",
+          "label": "Chords",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Full",
+            "Simple"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "capo",
+          "label": "Capo",
+          "log": false,
+          "max": 7.0,
+          "min": 0.0,
+          "options": [
+            "None",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7"
+          ],
+          "unit": ""
         }
       ]
     },

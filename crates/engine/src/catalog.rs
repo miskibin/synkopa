@@ -315,6 +315,9 @@ pub fn params(kind: FxKind) -> &'static [ParamDef] {
         choice("target", "Target", 1.0, &["Off", "Streaming −14", "Loud −9", "Broadcast −23"]),
         choice("slope", "Slope", 2.0, &["0 dB", "3 dB", "4.5 dB"]),
     ];
+    // the Chords effect changes nothing in the sound: what its window names and how it shows it
+    const CHORDS: &[ParamDef] =
+        &[choice("detail", "Chords", 0.0, &["Full", "Simple"]), choice("capo", "Capo", 0.0, &["None", "1", "2", "3", "4", "5", "6", "7"])];
     // order = dsp::multiband::idx
     const MULTIBAND: &[ParamDef] = &[
         p("depth", "Depth", 0.0, 100.0, 40.0, "%", false),
@@ -461,6 +464,7 @@ pub fn params(kind: FxKind) -> &'static [ParamDef] {
         FxKind::Master => MASTER,
         FxKind::Stereo => STEREO,
         FxKind::Analyzer => ANALYZER,
+        FxKind::Chords => CHORDS,
         FxKind::Multiband => MULTIBAND,
         FxKind::Patina => PATINA,
         FxKind::Bloom => BLOOM,
@@ -509,6 +513,7 @@ pub fn type_name(kind: FxKind) -> &'static str {
         FxKind::Filter => "Filter",
         FxKind::Stereo => "Stereo",
         FxKind::Analyzer => "Analyzer",
+        FxKind::Chords => "Chords",
         FxKind::Multiband => "Multiband",
         FxKind::Patina => "Patina",
         FxKind::Bloom => "Bloom",
@@ -517,7 +522,7 @@ pub fn type_name(kind: FxKind) -> &'static str {
     }
 }
 
-pub const BUILTIN: [FxKind; 25] = [
+pub const BUILTIN: [FxKind; 26] = [
     FxKind::Denoise,
     FxKind::Tune,
     FxKind::Voice,
@@ -543,6 +548,7 @@ pub const BUILTIN: [FxKind; 25] = [
     FxKind::Limit,
     FxKind::Master,
     FxKind::Analyzer,
+    FxKind::Chords,
 ];
 
 pub fn default_bands() -> Vec<EqBand> {
@@ -1927,7 +1933,7 @@ pub fn presets(kind: FxKind) -> Vec<Preset> {
             ),
         ],
         FxKind::Master => vec![],
-        FxKind::Plugin => vec![],
+        FxKind::Chords | FxKind::Plugin => vec![],
     }
 }
 

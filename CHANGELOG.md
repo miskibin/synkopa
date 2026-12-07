@@ -4,6 +4,12 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Added
+
+- **Chords**, a mixer effect for learning to play a song. While the song plays it shows the chord sounding now and the next one with a countdown in beats, each with the keys to press on a piano (root in the left hand, the chord in the right, moving as little as possible) and a guitar chord box. **Simple** shows only major and minor chords; **Capo** changes the guitar shapes to what you finger with a capo. It reads everything its insert plays: songs through the chord model, pattern notes exactly. On the Master it follows the whole song. CLI: `synkopa chords --fx ID`.
+
 ## 0.9.49 — 2026-12-07
 
 ### Added
