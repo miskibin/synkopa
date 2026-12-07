@@ -1850,7 +1850,7 @@ export class MockBackend implements Backend {
   }
   private listenCancel = false;
   /** The engine's `master_listen` (app/src/actions.rs, mastering.rs) on the mock's pieces: the same
-   *  refusals, progress 0..1, the same parameters set (tone, glue, bass mono, clip, loudness; ceiling,
+   *  refusals, progress 0..1, the same parameters set (tone, glue, punch, bass mono, clip, loudness; ceiling,
    *  crossovers, width and level match kept) and a report — from fixed measurements of a typical
    *  unmastered mix (−18.4 LUFS, a little boomy and dull), as the mock has no audio to render. */
   async masterListen(a: { fxId: Id; target?: number; label?: string }, onProgress?: (p: number) => void): Promise<MasterListenResult> {
@@ -1873,7 +1873,10 @@ export class MockBackend implements Backend {
     const cut = 16.3 - ((f.params.ceil ?? -1) - asked), guarded = cut > 7.5;
     const goal = Math.round((guarded ? asked - (cut - 7.5) : asked) * 10) / 10;
     const balance = THIRDS.map(fq => Math.round(((fq >= 125 && fq <= 315 ? 3.6 : 0) + (fq >= 8000 ? -4.2 : 0) + (fq < 40 ? -6 : 0)) * 10) / 10);
-    const params: Record<string, number> = { ...f.params, target, tone: 100, sub: 0, low: -0.6, mid: 0, pres: 0, air: 0.6, tl: -24.5, tm: -27.1, th: -33.8, ratio: 2, wl: 50, wm: 100, wh: 120, clip: 26 };
+    // the engine's clipper rule: it takes the peak reduction beyond 4 dB, 6 % per dB, at most 35 %
+    const clip = Math.min(35, Math.round(Math.max(0, Math.min(cut, 7.5) - 4) * 6));
+    // punch 100: the mock's songs are beats (drums on a grid)
+    const params: Record<string, number> = { ...f.params, target, tone: 100, sub: 0, low: -0.6, mid: 0, pres: 0, air: 0.6, tl: -18.2, tm: -21.4, th: -27.3, ratio: 2, gt: 150, punch: 100, wl: 50, wm: 100, wh: 120, clip };
     params.drive = Math.round(Math.max(0, Math.min(24, goal + 18.4 + 1.2)) * 100) / 100;
     const ceil = params.ceil ?? -1;
     const listen = {

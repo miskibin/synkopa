@@ -101,7 +101,7 @@
 
         <section>
           <h2 id="master" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#master"></use></svg>Master the song with Master</h2>
-          <p><strong>Use it when</strong> the mix is finished and you want it release-ready. Master renders the song up to itself, measures it and sets a whole mastering chain for the loudness you choose: a gentle tone EQ, three-band <dfn>glue</dfn> (light compression that holds the mix together), stereo width per band, a clipper that shaves the kick and bass peaks, and a true-peak limiter with a −1 dBTP ceiling. Every setting stays a knob you can change.</p>
+          <p><strong>Use it when</strong> the mix is finished and you want it release-ready. Master renders the song up to itself, measures it and sets a whole mastering chain for the loudness you choose: a gentle tone EQ, three-band <dfn>glue</dfn> (light compression that holds the mix together), <strong>Punch</strong> for the drums, stereo width per band, a clipper that shaves the kick and bass peaks, and a true-peak limiter with a −1 dBTP ceiling. Every setting stays a knob you can change.</p>
           <ol>
             <li>Press <kbd>F9</kbd> and select the <strong>Master</strong> insert, the first strip.</li>
             <li>Add the <strong>Master</strong> effect and keep it last in the chain.<span class="result">Its window opens and says <em>Not listened yet: the controls are neutral</em>.</span></li>
@@ -119,9 +119,11 @@
             <dt>Ceiling</dt>
             <dd>The highest true peak allowed, −1 dBTP by default.</dd>
             <dt>Tone</dt>
-            <dd>How much of the listen's tone EQ to apply. 0% is flat.</dd>
+            <dd>How much of the listen's tone EQ to apply. 0% is flat. The listen leaves a mix's overall brightness alone when it sits in the range commercial masters have, from dark rock to bright electronic, and corrects only a mix darker or brighter than that, plus clear bumps such as a boomy low end.</dd>
             <dt>Glue</dt>
-            <dd>How firmly the three bands are compressed.</dd>
+            <dd>How firmly the three bands are compressed. The listen sets it to touch only the song's loudest moments, so quiet parts stay quieter than the chorus.</dd>
+            <dt>Punch</dt>
+            <dd>Lifts the kick and snare on every drum hit, so they hit harder at the same loudness. The listen sets it to 100% when drums drive the song and to 0% for a ballad or piano and voice, where there are no hits to lift. Turn it down if the drums start to sound clicky.</dd>
             <dt>Width per band</dt>
             <dd>Stereo width of the lows, mids and highs. 0% makes a band mono. The listen narrows wide lows and opens narrow highs.</dd>
             <dt>Advanced</dt>

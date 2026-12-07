@@ -440,6 +440,7 @@ pub fn params(kind: FxKind) -> &'static [ParamDef] {
         p("gm", "Mid level", -12.0, 12.0, 0.0, "dB", false),
         p("gh", "High level", -12.0, 12.0, 0.0, "dB", false),
         p("gt", "Glue time", 25.0, 400.0, 100.0, "%", true),
+        p("punch", "Punch", 0.0, 100.0, 0.0, "%", false),
     ];
     // order = dsp::pump::idx
     const PUMP: &[ParamDef] = &[

@@ -259,3 +259,65 @@ fn glue_time_scales_how_fast_the_bands_clamp_down() {
     let (fast, slow) = (gr_after(25.0), gr_after(400.0));
     assert!(fast < slow - 2.0, "15 ms into the burst: fast glue {fast:.2} dB, slow glue {slow:.2} dB");
 }
+
+/// A bass sine and a pad under a broadband hit (decaying noise) at each of `at` (seconds).
+fn beat(at: &[f32], secs: f32) -> Vec<f32> {
+    let bass = sine(60.0, -24.0, secs);
+    let pad = sine(500.0, -30.0, secs);
+    let noise = pink_noise((secs * SR) as usize, -12.0, 7);
+    let mut x: Vec<f32> = bass.iter().zip(&pad).map(|(a, b)| a + b).collect();
+    for &t in at {
+        let i0 = (t * SR) as usize;
+        for k in 0..(0.15 * SR) as usize {
+            if let Some(v) = x.get_mut(i0 + k) {
+                *v += noise[i0 + k] * (-(k as f32) / (0.03 * SR)).exp();
+            }
+        }
+    }
+    x
+}
+
+#[test]
+fn punch_lifts_the_hits_and_leaves_what_sustains() {
+    let hits: Vec<f32> = (1..8).map(|k| k as f32 * 0.5).collect();
+    let x = beat(&hits, 4.0);
+    let (dry, _, _) = run(&[], &x, &x);
+    let (wet, _, _) = run(&[(idx::PUNCH, 100.0)], &x, &x);
+    let lat = latency_samples(SR);
+    let seg = |y: &[f32], t: f32, from_ms: f32, to_ms: f32| {
+        let a = lat + ((t + from_ms / 1000.0) * SR) as usize;
+        rms_db(&y[a..a + ((to_ms - from_ms) / 1000.0 * SR) as usize])
+    };
+    for &t in &hits[1..] {
+        let attack = seg(&wet, t, 0.0, 10.0) - seg(&dry, t, 0.0, 10.0);
+        let body = seg(&wet, t, 250.0, 450.0) - seg(&dry, t, 250.0, 450.0);
+        assert!(attack > 1.0, "hit at {t}: attack +{attack:.2} dB");
+        assert!(body.abs() < 0.3, "hit at {t}: between hits {body:.2} dB");
+    }
+}
+
+#[test]
+fn punch_leaves_a_steady_tone_alone() {
+    // a held bass note and a held chord have no transient: Punch must neither lift nor modulate them
+    for hz in [45.0, 110.0, 800.0] {
+        let x = sine(hz, -18.0, 2.0);
+        let (dry, _, _) = run(&[], &x, &x);
+        let (wet, _, _) = run(&[(idx::PUNCH, 100.0)], &x, &x);
+        let d: Vec<f32> = wet[48_000..].iter().zip(&dry[48_000..]).map(|(a, b)| a - b).collect();
+        let diff = rms_db(&d) - rms_db(&dry[48_000..]);
+        assert!(diff < -50.0, "{hz} Hz: difference {diff:.1} dB under the signal");
+    }
+}
+
+#[test]
+fn band_trace_reports_the_hits() {
+    let x = beat(&[0.5, 1.0, 1.5], 2.0);
+    let t = band_trace(&x, &x, SR, &Master::default().v);
+    assert_eq!(t.onsets.len(), 200);
+    // (the song's own start, from silence, is an onset too)
+    let strong: Vec<usize> = t.onsets.iter().enumerate().filter(|(i, v)| *i >= 10 && **v > 3.0).map(|(i, _)| i).collect();
+    for hit in [50, 100, 150] {
+        assert!(strong.iter().any(|&i| (hit..hit + 3).contains(&i)), "no onset at frame {hit}: {strong:?}");
+    }
+    assert!(strong.iter().all(|&i| [50, 100, 150].iter().any(|h| (*h..h + 4).contains(&i))), "{strong:?}");
+}

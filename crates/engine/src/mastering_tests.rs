@@ -153,11 +153,13 @@ fn an_impossible_target_is_reported_short() {
 #[test]
 fn the_master_keeps_the_mix_balance_apart_from_its_tone_eq() {
     // a mix arriving hot (peaks far over the ceiling) is limited hard; the output's balance must
-    // still be the input's plus the tone EQ the assistant chose, within a dB per tone band
+    // still be the input's plus the tone EQ the assistant chose, within a dB per tone band.
+    // Punch is off: lifting every kick moves the long-term low band on purpose.
     let (l, r) = song();
     let (l, r): (Vec<f32>, Vec<f32>) = (l.iter().map(|v| v * 4.0).collect(), r.iter().map(|v| v * 4.0).collect());
     let cur = crate::catalog::default_params(FxKind::Master);
-    let got = listen(&l, &r, SR, &cur, 3, &AtomicBool::new(false), &mut |_| {}).unwrap();
+    let cfg = Config { punch: 0.0, ..Config::default() };
+    let got = listen_with(&l, &r, SR, &cur, 3, &cfg, &AtomicBool::new(false), &mut |_| {}).unwrap();
     let rep = &got.report;
     let tone = tone_now(&got.params);
     let drift = tone_drift(&rep.balance, &rep.balance_out, &tone, SR);
@@ -192,4 +194,124 @@ fn widths_follow_how_wide_each_band_arrives() {
     assert_eq!(band_widths([-8.0, -12.0, -20.0]), [0.0, 100.0, 130.0]);
     // a mono-safe low end and already wide highs are left alone; phasey mids narrow
     assert_eq!(band_widths([-40.0, -2.0, -6.0]), [100.0, 85.0, 100.0]);
+}
+
+#[test]
+fn a_song_with_a_beat_gets_punch_and_one_without_none() {
+    let (l, r) = song();
+    let cur = crate::catalog::default_params(FxKind::Master);
+    let got = listen(&l, &r, SR, &cur, 1, &AtomicBool::new(false), &mut |_| {}).unwrap();
+    assert_eq!(got.params["punch"], 100.0, "a kick and hats on a grid");
+    // the same instruments without the drums: a bass line and a pad, with notes starting at
+    // irregular times (a voice's or a piano's attacks do not repeat at a beat's period)
+    let n = (16.0 * SR) as usize;
+    let starts = [0.0f32, 1.3, 2.1, 4.4, 5.0, 7.9, 8.3, 10.6, 12.2, 12.9, 15.1];
+    let x: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / SR;
+            let since = starts.iter().rev().find(|s| **s <= t).map_or(0.0, |s| t - s);
+            let env = (-since * 3.0).exp();
+            env * ((std::f32::consts::TAU * 440.0 * t).sin() * 0.2 + (std::f32::consts::TAU * 3300.0 * t).sin() * 0.05)
+                + (std::f32::consts::TAU * 82.4 * t).sin() * 0.1
+        })
+        .collect();
+    let got = listen(&x, &x, SR, &cur, 1, &AtomicBool::new(false), &mut |_| {}).unwrap();
+    assert_eq!(got.params["punch"], 0.0, "no beat, no punch");
+    // a piano playing a chord on every beat: as regular as a drum part, but tonal
+    let piano: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / SR;
+            // a hammer's few-ms attack (an instant jump would be a click: broadband, noise-like)
+            let env = ((t % 0.5) / 0.004).min(1.0) * (-(t % 0.5) * 6.0).exp();
+            [220.0f32, 277.2, 329.6]
+                .iter()
+                .flat_map(|f0| (1..=40).map(move |h| (f0 * h as f32, 0.08 / h as f32)))
+                .filter(|(f, _)| *f < 15_000.0)
+                .map(|(f, a)| a * (std::f32::consts::TAU * f * t).sin())
+                .sum::<f32>()
+                * env
+        })
+        .collect();
+    let got = listen(&piano, &piano, SR, &cur, 1, &AtomicBool::new(false), &mut |_| {}).unwrap();
+    assert_eq!(got.params["punch"], 0.0, "piano chords on the beat are not drums");
+}
+
+#[test]
+fn rhythm_tells_a_grid_from_scattered_attacks() {
+    let mut grid = vec![0f32; 1000];
+    let mut scattered = vec![0f32; 1000];
+    for k in 0..20 {
+        grid[k * 50] = 6.0;
+        // 20 attacks at pseudo-random times
+        scattered[(k * 379 + k * k * 13) % 1000] = 6.0;
+    }
+    assert!(rhythm(&grid) > 0.9, "{}", rhythm(&grid));
+    assert!(rhythm(&scattered) < 0.25, "{}", rhythm(&scattered));
+    assert_eq!(punch_for(rhythm(&grid), 0.3), 100.0);
+    assert_eq!(punch_for(rhythm(&scattered), 0.3), 0.0);
+    assert_eq!(punch_for(rhythm(&grid), 0.01), 0.0, "a regular but tonal part is not drums");
+    assert_eq!(rhythm(&[0.0; 50]), 0.0, "too short to judge");
+}
+
+#[test]
+fn a_mix_tilted_like_some_genre_keeps_its_tilt() {
+    // a darker mix than the old fixed reference (−2.5 dB/oct, inside the range of commercial
+    // masters) is not brightened; one darker than any genre is
+    let ok = shaped(4.0, |f| reference_db_at(f, -2.5), 4);
+    let spec = spectrum(&ok, &ok, SR);
+    assert!((tilt(&spec) + 2.5).abs() < 0.3, "tilt {}", tilt(&spec));
+    let cfg = Config::default();
+    let g = tone_gains_with(&balance_in(&spec, cfg.slope_lo, cfg.slope_hi), &cfg);
+    assert_eq!(g, [0.0; 5], "a −2.5 dB/oct mix needs no tone EQ");
+    // the old fixed reference would have lifted its top
+    assert!(tone_gains(&balance(&spec))[4] > 0.0 || tone_gains(&balance(&spec))[0] < 0.0);
+    let dark = shaped(4.0, |f| reference_db_at(f, -5.0), 5);
+    let g = tone_gains_with(&balance_in(&spectrum(&dark, &dark, SR), cfg.slope_lo, cfg.slope_hi), &cfg);
+    assert!(g[4] > 0.5, "a −5 dB/oct mix gets air back: {g:?}");
+}
+
+#[test]
+fn the_glue_leaves_the_song_s_dynamics() {
+    // the quiet intro and the loud part keep their distance: the glue only touches the loudest
+    // moments (it used to sit under most of the song and take ~2 LU of range off it)
+    let (l, r) = song();
+    let cur = crate::catalog::default_params(FxKind::Master);
+    let got = listen(&l, &r, SR, &cur, 0, &AtomicBool::new(false), &mut |_| {}).unwrap();
+    let mut p = got.params.clone();
+    p.insert("drive".into(), 0.0);
+    p.insert("clip".into(), 0.0);
+    p.insert("ceil".into(), 0.0);
+    let (ol, or) = render_stereo_with(&mut Master::default(), FxKind::Master, &p, &l, &r, SR);
+    let level = |x: &[f32], a: f32, b: f32| {
+        let s = &x[(a * SR) as usize..(b * SR) as usize];
+        10.0 * (s.iter().map(|v| v * v).sum::<f32>() / s.len() as f32).log10()
+    };
+    let gap_in = level(&l, 8.0, 14.0) - level(&l, 0.5, 1.9);
+    let gap_out = level(&ol, 8.0, 14.0) - level(&ol, 0.5, 1.9);
+    assert!(gap_in - gap_out < 1.0, "intro-to-chorus distance {gap_in:.1} dB in, {gap_out:.1} out");
+    let _ = or;
+}
+
+#[test]
+fn wide_percussion_still_reads_as_noise() {
+    // hits opposite in the two channels (they cancel in a mid sum) over a centred tone
+    let n = (4.0 * SR) as usize;
+    let mut s = 99u32;
+    let (mut l, mut r) = (vec![0f32; n], vec![0f32; n]);
+    for i in 0..n {
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        let t = i as f32 / SR;
+        let hit = (s as f32 / u32::MAX as f32 * 2.0 - 1.0) * 0.3 * (-(t % 0.5) * 40.0).exp();
+        let tone = (std::f32::consts::TAU * 440.0 * t).sin() * 0.2;
+        l[i] = tone + hit;
+        r[i] = tone - hit;
+    }
+    let mut onsets = vec![0f32; 400];
+    for k in 1..8 {
+        onsets[k * 50] = 9.0;
+    }
+    let v = hit_noisiness(&l, &r, SR, &onsets);
+    assert!(v > 0.12, "noisiness {v}");
 }
