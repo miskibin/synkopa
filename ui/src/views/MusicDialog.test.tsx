@@ -97,6 +97,19 @@ describe('Music analysis dialog', () => {
     expect((await mock.getState()).project.bpm).toBe(bpm);
   });
 
+  it('Set as song key makes the detected key the project key, in one engine change', async () => {
+    const clip = store.S.project.clips.find(c => c.kind === 'audio')!;
+    await open(clip.id);
+    await waitText(t('d.music.main'));
+    const keyBtn = [...dlg().querySelectorAll('button')].find(b => b.textContent!.includes(t('d.music.setproject', { key: '' }).split('(')[0].trim()))!;
+    expect(keyBtn).toBeTruthy();
+    fireEvent.click(keyBtn);
+    await tick();
+    const st = await mock.getState();
+    expect(st.project.key).not.toBeNull();
+    expect(st.project.scale === 1 || st.project.scale === 2).toBe(true);
+  });
+
   it('the half-time pick commits the halved bpm', async () => {
     const clip = store.S.project.clips.find(c => c.kind === 'audio')!;
     const rev = (await mock.getState()).revision;

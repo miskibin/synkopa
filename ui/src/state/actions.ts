@@ -1,5 +1,6 @@
 // Commands shared by the toolbar, keyboard, menus and views.
-import { newProjectIdentity, projectId as projectInstanceId, projectSavedTo } from './keySuggest';
+import { newProjectIdentity, projectId as projectInstanceId, projectSavedTo, recheckProjectKey } from './keySuggest';
+import { setKeyOp } from './songKey';
 import { batch, createSignal } from '../lib/reactive';
 import { shownFloating } from './winOrder';
 import { be } from '../api/backend';
@@ -1086,6 +1087,12 @@ export function applyDetectedTempo(bpm: number, clipId?: Id) {
 }
 
 /** Apply detected key/scale (1 = Major, 2 = Minor) to one Pitch Correct instance or all of them in the project. */
+/** Makes `root` (major or minor) the song key: the one the Piano roll, the Pitch Editor and the key badge use. */
+export function setProjectKey(root: number, minor: boolean) {
+  commit([setKeyOp(root, minor ? 2 : 1)], t('b.pr.keySet'));
+  recheckProjectKey();
+}
+
 export function applyKeyToTune(root: number, minor: boolean, targetFxId?: Id | 'all') {
   const scale = minor ? 2 : 1;
   const ops: Op[] = [];

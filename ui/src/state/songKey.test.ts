@@ -49,6 +49,18 @@ describe('song key', () => {
     edit.commit([K.setKeyOp(null, 1)], 'clear'); await sync();
     expect(K.songKey().from).toBe('none');
   });
+  it('a clip\'s pitch editor starts in the song key, not in C chromatic', async () => {
+    await mock.applyOps([K.setKeyOp(9, 2)]); await sync();
+    expect(K.clipKey(undefined)).toEqual({ root: 9, scale: 2, from: 'set' });
+    // the project key beats the clip's own Pitch Correct key
+    expect(K.clipKey({ key: 3, scale: 1 })).toEqual({ root: 9, scale: 2, from: 'set' });
+  });
+  it('without a project key, a clip\'s own Pitch Correct key is used, and an unknown key stays Chromatic', async () => {
+    await mock.applyOps([K.setKeyOp(null, 1)]); await sync();
+    expect(K.clipKey({ key: 3, scale: 1 })).toEqual({ root: 3, scale: 1, from: 'tune' });
+    expect(K.clipKey({ key: 0, scale: 0 })).toEqual({ root: 0, scale: 0, from: 'none' });
+    expect(K.clipKey(undefined).from).toBe('none');
+  });
 });
 
 describe('the Browser preview in the status line', () => {

@@ -185,7 +185,14 @@ export function MusicDialog() {
                           </For>
                         </div>
 
-                        <Show when={tuneCount() > 0} fallback={<span class="mres-note">{t('d.music.addpc')}</span>}>
+                        <div class="mres-act">
+                          <button class={['smallbtn', { primary: U.musicWin?.fxId == null }]} disabled={!selKey()}
+                            onClick={() => { const sk = selKey(); if (sk) A.setProjectKey(sk.root, sk.minor); }}>
+                            {t('d.music.setproject', { key: selKey() ? keyLabel(selKey()!.root, selKey()!.minor) : '' })}
+                          </button>
+                          <Show when={tuneCount() === 0}><span class="mres-note">{t('d.music.addpc')}</span></Show>
+                        </div>
+                        <Show when={tuneCount() > 0}>
                           <div class="mres-act">
                             <Show when={U.musicWin?.fxId != null}>
                               <button class="smallbtn primary" disabled={!selKey()}
