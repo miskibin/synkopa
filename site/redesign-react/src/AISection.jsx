@@ -2,6 +2,7 @@ import React, {useState} from 'react'
 import {ArrowUpRight, Copy, Check, MousePointerClick, Undo2, HardDrive} from 'lucide-react'
 import {Annotated} from './Annotated'
 import {RealStemDemo, RealAnalysis, RealMidi} from './RealAIDemos'
+import {AITimeline} from './AITimeline'
 import {docs} from './content'
 
 const groups = [
@@ -96,30 +97,6 @@ const masterSpots = [
   {title: 'Your call', text: 'Loudness, ceiling, tone and glue stay on knobs you can turn.', x: 63, y: 64, w: 26, h: 19.5},
 ]
 
-function Spectrum() {
-  const [hover, setHover] = useState(null)
-  return (
-    <div className="spectrum" id="ai-tools" onPointerLeave={() => setHover(null)}>
-      <div className="spectrum-ends" aria-hidden="true">
-        <span>Works on music you made</span>
-        <span>Makes new audio</span>
-      </div>
-      <div className="spectrum-bar" aria-hidden="true">
-        {groups.map(g => <i key={g.id} className={hover === g.id ? 'on' : ''} style={{'--c': g.color}} />)}
-      </div>
-      <ol className="spectrum-groups">
-        {groups.map(g => (
-          <li key={g.id} className={g.generative ? 'generative' : ''} style={{'--c': g.color}}
-            onPointerEnter={() => setHover(g.id)} onFocus={() => setHover(g.id)}>
-            <a href={'#' + g.id} className="spectrum-group">{g.name}</a>
-            <ul>{g.tools.map(t => <li key={t.id}><a href={'#' + t.id}>{t.name}</a></li>)}</ul>
-          </li>
-        ))}
-      </ol>
-    </div>
-  )
-}
-
 function Group({g, demo, wideDemo = false}) {
   return (
     <section id={g.id} className={'ai-group' + (wideDemo ? ' wide-demo' : '')} style={{'--c': g.color}}>
@@ -186,17 +163,23 @@ export function AISection({AB}) {
     <section id="ai" className="band band-dark">
       <div className="page">
         <header className="ai-head">
-          <p className="kicker"><i aria-hidden="true" />AI tools</p>
-          <h1>Help when you ask for it. The song stays yours.</h1>
-          <p className="lead">Synkopa can listen to audio, take it apart and tidy it up. Each tool is a right-click away and leaves ordinary notes, clips and effects behind.</p>
-          <ul className="ai-facts">
-            <li><MousePointerClick size={18} aria-hidden="true" /><span><strong>Where you already work</strong>On a clip, a strip or a pattern. No separate app.</span></li>
-            <li><Undo2 size={18} aria-hidden="true" /><span><strong>Editable, undoable</strong>Results are normal Synkopa data. One Ctrl+Z removes them.</span></li>
-            <li><HardDrive size={18} aria-hidden="true" /><span><strong>Runs on your computer</strong>Models download once, then work offline.</span></li>
-          </ul>
+          <p className="kicker"><i aria-hidden="true" />Synkopa · AI & smart tools</p>
+          <h1>AI in music production<span>.</span></h1>
+          <p className="lead">Understand, edit and improve music. Or generate something new. You choose how far to go.</p>
         </header>
 
-        <Spectrum />
+        <AITimeline />
+
+        <div className="author">
+          <p className="kicker">Note from the creator</p>
+          <blockquote>“AI should remove obstacles in making music, not replace the creator.”</blockquote>
+        </div>
+
+        <ul className="ai-facts">
+          <li><MousePointerClick size={18} aria-hidden="true" /><span><strong>Where you already work</strong>A right-click on a clip, a strip or a pattern. No separate app.</span></li>
+          <li><Undo2 size={18} aria-hidden="true" /><span><strong>Editable, undoable</strong>Results are normal notes, clips and effects. One Ctrl+Z removes them.</span></li>
+          <li><HardDrive size={18} aria-hidden="true" /><span><strong>Runs on your computer</strong>Models download once, then work offline.</span></li>
+        </ul>
 
         <Group g={u} demo={<RealAnalysis />} />
         <Group g={x} wideDemo demo={<><RealStemDemo /><RealMidi /></>} />

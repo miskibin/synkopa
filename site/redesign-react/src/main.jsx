@@ -1,7 +1,7 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {flushSync} from 'react-dom'
-import {ArrowDown, ArrowRight, ArrowUpRight, Keyboard, Star} from 'lucide-react'
+import {ArrowDown, ArrowRight, ArrowUpRight, Keyboard, Star, Sparkles} from 'lucide-react'
 import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
 import {Carousel, CarouselContent, CarouselItem, CarouselPrevious, CarouselNext} from '@/components/ui/carousel'
 import sizes from './sizes.json'
@@ -14,6 +14,9 @@ import {repo, docs, download, overview, workflow, plugins, inventory} from './co
 const url = p => import.meta.env.BASE_URL + p
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 const smooth = () => (reducedMotion() ? 'auto' : 'smooth')
+
+// Chapters with AI tools announce themselves; the mode switch lights its AI side once per chapter.
+const nudgeAI = () => dispatchEvent(new Event('synkopa:ai-nudge'))
 
 const Guide = ({href, children}) => <a className="guide" href={href}>{children}<ArrowUpRight size={14} /></a>
 const Download = ({children = 'Download Synkopa'}) => <a className="download" href={download}>{children}<ArrowDown size={17} /></a>
@@ -78,12 +81,22 @@ const navFor = {
 }
 
 function ModeToggle({mode, onChange}) {
+  const [nudge, setNudge] = useState(0)
+  useEffect(() => {
+    if (mode === 'ai') return
+    const on = () => setNudge(n => n + 1)
+    addEventListener('synkopa:ai-nudge', on)
+    return () => removeEventListener('synkopa:ai-nudge', on)
+  }, [mode])
   return (
     <ToggleGroup type="single" value={mode} onValueChange={v => v && onChange(v)}
       className={'mode-toggle' + (mode === 'ai' ? ' is-ai' : ' invite-ai')} aria-label="Website mode">
       <span className="mode-thumb" aria-hidden="true" />
       <ToggleGroupItem value="traditional">Traditional</ToggleGroupItem>
-      <ToggleGroupItem value="ai"><span className="ai-dot" aria-hidden="true" />AI</ToggleGroupItem>
+      <ToggleGroupItem value="ai">
+        {nudge > 0 && <span key={nudge} className="ai-glow" aria-hidden="true" />}
+        <span className="ai-dot" aria-hidden="true" />AI
+      </ToggleGroupItem>
     </ToggleGroup>
   )
 }
@@ -93,6 +106,24 @@ function Header({mode, onMode}) {
   const links = navFor[mode]
   const current = useCurrentSection(links.map(l => l[0]).concat(mode === 'traditional' ? ['finish'] : []))
   const active = current === 'finish' ? 'workflow' : current
+  // Inside the workflow the step bar is enough: hide the header while scrolling down,
+  // bring it back on any scroll up or outside the workflow.
+  useEffect(() => {
+    let last = scrollY, frame = 0
+    const root = document.documentElement
+    const sync = () => {
+      frame = 0
+      const y = scrollY, wf = document.getElementById('workflow')
+      const r = wf?.getBoundingClientRect()
+      const inside = r && r.top < 80 && r.bottom > innerHeight * 0.5
+      if (!inside || y < last - 6) root.dataset.header = 'shown'
+      else if (y > last + 6) root.dataset.header = 'hidden'
+      if (Math.abs(y - last) > 6) last = y
+    }
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(sync) }
+    addEventListener('scroll', schedule, {passive: true})
+    return () => { removeEventListener('scroll', schedule); cancelAnimationFrame(frame); root.dataset.header = 'shown' }
+  }, [mode])
   // Sticky bars below the header use its real height, which changes when it wraps on small screens.
   useLayoutEffect(() => {
     const el = ref.current
@@ -156,7 +187,7 @@ function Inventory() {
   )
 }
 
-function WorkflowNav() {
+function WorkflowNav({onAI}) {
   const ids = workflow.map(w => w.id).concat('plugins', 'finish')
   const current = useCurrentSection(ids, 0.45)
   const steps = workflow.map(w => [w.id, w.step]).concat([['plugins', 'Sound'], ['finish', 'Master']])
@@ -175,12 +206,35 @@ function WorkflowNav() {
             <a href={'#' + id} aria-current={i === idx ? 'step' : undefined}><span>{String(i + 1).padStart(2, '0')}</span>{name}</a>
           </li>
         ))}
+        <li className="wf-ai-li">
+          <button type="button" className="wf-ai" onClick={() => onAI()}><span className="ai-dot" aria-hidden="true" />AI mode</button>
+        </li>
       </ol>
     </nav>
   )
 }
 
-function Chapter({c, n}) {
+/** "AI for this step": links into AI mode at the matching tool; nudges the mode switch when first seen. */
+function AIHint({items, onAI}) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || !('IntersectionObserver' in window)) return
+    const obs = new IntersectionObserver(([e]) => { if (e.isIntersecting) { nudgeAI(); obs.disconnect() } }, {threshold: 1})
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [])
+  return (
+    <div className="ai-hint" ref={ref}>
+      <span className="ai-hint-label"><Sparkles size={14} aria-hidden="true" />AI for this step</span>
+      {items.map(([id, label]) => (
+        <button key={id} type="button" onClick={() => onAI(id)}>{label}<ArrowRight size={13} aria-hidden="true" /></button>
+      ))}
+    </div>
+  )
+}
+
+function Chapter({c, n, onAI}) {
   return (
     <section id={c.id} className="chapter page">
       <header className="chapter-head">
@@ -192,6 +246,7 @@ function Chapter({c, n}) {
           <Guide href={docs + c.guide}>Read the guide</Guide>
         </div>
       </header>
+      {c.ai && <AIHint items={c.ai} onAI={onAI} />}
       <Annotated src={c.src} gif={c.gif} alt={c.alt} spots={c.spots} maxWidth={c.maxWidth} />
     </section>
   )
@@ -287,8 +342,8 @@ function Traditional({onAI}) {
       <Inventory />
       <div className="page"><BeatPlayer /></div>
       <div id="workflow" className="workflow">
-        <WorkflowNav />
-        {workflow.map((c, i) => <Chapter key={c.id} c={c} n={i + 1} />)}
+        <WorkflowNav onAI={onAI} />
+        {workflow.map((c, i) => <Chapter key={c.id} c={c} n={i + 1} onAI={onAI} />)}
         <Plugins />
         <Finish onAI={onAI} />
       </div>

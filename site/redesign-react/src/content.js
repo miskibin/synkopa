@@ -17,6 +17,7 @@ export const overview = [
 export const workflow = [
   {
     id: 'compose',
+    ai: [['audio-midi', 'Audio to MIDI'], ['reference-tuning', 'Tune a vocal to this melody']],
     step: 'Compose',
     title: 'Write chords and melodies in the Piano Roll',
     lead: 'Draw notes on a grid, keep them in key with a scale guide, and shape each note’s velocity underneath.',
@@ -35,6 +36,7 @@ export const workflow = [
   },
   {
     id: 'beatmaking',
+    ai: [['similar-samples', 'Similar samples'], ['stems', 'Sample drums from a song']],
     step: 'Beat',
     title: 'Program drums in the Channel Rack',
     lead: 'One row per sound, one button per step. If you have used FL Studio, you already know how it works.',
@@ -53,6 +55,7 @@ export const workflow = [
   },
   {
     id: 'record',
+    ai: [['pitch-edit', 'Pitch editing'], ['auto-vocal', 'Auto vocal']],
     step: 'Record',
     title: 'Record several takes, keep the best parts',
     lead: 'Loop a section and sing or play it a few times. Every pass is kept; you build one comp by dragging across the takes.',
@@ -69,6 +72,7 @@ export const workflow = [
   },
   {
     id: 'arrange',
+    ai: [['tempo-key', 'Tempo & key of a sample'], ['audio-variations', 'Audio variations']],
     step: 'Arrange',
     title: 'Build the song in the Playlist',
     lead: 'Place patterns, audio and automation on one timeline. Cut, trim, copy and loop until the song has a shape.',
@@ -86,6 +90,7 @@ export const workflow = [
   },
   {
     id: 'mix',
+    ai: [['masking', 'Mix assistant'], ['smart-master', 'Smart Master']],
     step: 'Mix',
     title: 'Balance and route in the Mixer',
     lead: 'Give every sound its own fader and effects, send groups to a bus, and watch the meters while the song plays.',
