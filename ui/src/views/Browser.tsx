@@ -350,22 +350,30 @@ function selectAllSources(order: readonly Id[]) {
 function onSourceKey(e: KeyboardEvent, order: readonly Id[]) {
   const m = e.ctrlKey || e.metaKey;
   if ((e.key === 'Delete' || e.key === 'Backspace') && !m && !e.altKey) {
+    // the list's keys, sound or not: never the Playlist's selected clips
+    e.preventDefault(); e.stopPropagation();
     const ids = srcTargets(order);
-    if (!ids.length) return;
-    e.preventDefault(); e.stopPropagation(); // not the Playlist's clips
-    return deleteSources(ids);
+    if (ids.length) deleteSources(ids);
+    return;
   }
   if (m && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'a') { e.preventDefault(); e.stopPropagation(); return selectAllSources(order); }
-  if ((m && e.key.toLowerCase() === 'd') || (e.key === 'Escape' && U.srcSel.length)) {
-    if (!U.srcSel.length) return;
-    e.preventDefault(); e.stopPropagation(); setU('srcSel', []);
+  // deselect: the picked sound too, so Delete has nothing left to remove (Esc still stops a preview)
+  if ((m && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'd') || (e.key === 'Escape' && !m)) {
+    if (!srcTargets(order).length) return;
+    if (m) { e.preventDefault(); e.stopPropagation(); }
+    setU('srcSel', []);
+    if (U.cur?.kind === 'audio') setU('cur', null);
   }
 }
 
 function AudioTab() {
   const list = createMemo(() => browserSources(S.project));
   const order = createMemo(() => list().map(s => s.id));
-  const isOn = (id: Id) => U.srcSel.length ? U.srcSel.includes(id) : U.cur?.kind === 'audio' && U.cur.ref === id;
+  // the rows Delete would remove (`srcTargets`): stale ids (an undone import) do not count
+  const isOn = (id: Id) => {
+    const sel = U.srcSel.filter(x => order().includes(x));
+    return sel.length ? sel.includes(id) : U.cur?.kind === 'audio' && U.cur.ref === id;
+  };
   const importBtn = async () => {
     try { const paths = await be().pickAudioFiles(); if (paths) await importFiles(paths); }
     catch (e) { say(t('d.br.noimport', { err: String(e) })); }

@@ -1,11 +1,14 @@
 // The Browser's Audio tab: Ctrl / Shift+click select several project sounds, Delete (or the
 // row menu) takes them out of the project in one undo step, with the clips that play them.
 import { cleanup, fireEvent, render } from '@solidjs/testing-library';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Id } from '../api/types';
 import type { MockBackend } from '../api/mock';
 import { settle } from '../test/settle';
 import { patchCanvasRecording } from '../test/canvasRecorder';
+
+// a project load asks about unsaved changes first: answer "discard"
+vi.mock('../ui/Confirm', async orig => ({ ...(await orig<typeof import('../ui/Confirm')>()), confirmUnsaved: async () => 'discard' }));
 
 let ui: typeof import('../state/ui');
 let store: typeof import('../state/store');
@@ -92,11 +95,36 @@ describe('Audio tab selection and delete', () => {
     expect(names()).toEqual(before.filter((_, i) => i !== 1));
   });
 
-  it('Ctrl+A selects every sound, Escape clears it', async () => {
+  it('Ctrl+A selects every sound, Escape clears it so Delete removes nothing', async () => {
     await press(rows()[0]);
     await key('a', { ctrlKey: true });
     expect(ui.U.srcSel).toHaveLength(rows().length);
     await key('Escape');
+    expect(ui.U.srcSel).toEqual([]);
+    expect(rows().some(r => r.classList.contains('on'))).toBe(false);
+    const n = rows().length;
+    await key('Delete');
+    expect(rows()).toHaveLength(n);
+  });
+
+  it('Delete in the list never reaches the Playlist clips', async () => {
+    ui.setU({ cur: null, sel: store.S.project.clips.map(c => c.id) });
+    const clips = store.S.project.clips.length;
+    let reached = false;
+    const spy = (e: KeyboardEvent) => { if (e.key === 'Delete') reached = true; };
+    window.addEventListener('keydown', spy);
+    await key('Delete');
+    window.removeEventListener('keydown', spy);
+    expect(reached).toBe(false);
+    expect(store.S.project.clips.length).toBe(clips);
+    ui.setU('sel', []);
+  });
+
+  it('a project load clears the sound selection', async () => {
+    await press(rows()[0]);
+    await press(rows()[1], { ctrlKey: true });
+    expect(ui.U.srcSel).toHaveLength(2);
+    expect(await actions.projectNew(), "the new project opened").toBe(true);
     expect(ui.U.srcSel).toEqual([]);
   });
 });
