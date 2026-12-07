@@ -19,7 +19,40 @@ const smooth = () => (reducedMotion() ? 'auto' : 'smooth')
 const nudgeAI = () => dispatchEvent(new Event('synkopa:ai-nudge'))
 
 const Guide = ({href, children}) => <a className="guide" href={href}>{children}<ArrowUpRight size={14} /></a>
-const Download = ({children = 'Download Synkopa'}) => <a className="download" href={download}>{children}<ArrowDown size={17} /></a>
+// The visitor's desktop system and the installer that suits it. Phones and unknown
+// systems get the releases page, which lists every download.
+const platform = (() => {
+  const ua = navigator.userAgent, p = navigator.userAgentData?.platform || navigator.platform || ''
+  if (/android|iphone|ipad|ipod/i.test(ua) || navigator.userAgentData?.mobile) return null
+  if (/^win/i.test(p) || /windows/i.test(ua)) return {name: 'Windows', suffix: '_x64-setup.exe'}
+  if (/^mac/i.test(p) || /mac os x/i.test(ua)) return {name: 'macOS', suffix: '_aarch64.dmg'}
+  if (/linux/i.test(p) || /linux/i.test(ua)) return {name: 'Linux'}
+  return null
+})()
+let installerReq
+/** Direct link to the latest installer for this system; the releases page until it is known. */
+function useInstaller() {
+  const [href, setHref] = useState(() => { try { return sessionStorage.getItem('synkopa-installer') || download } catch { return download } })
+  useEffect(() => {
+    if (!platform?.suffix || href !== download) return
+    installerReq ??= fetch('https://api.github.com/repos/miskibin/synkopa/releases/latest')
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => j?.assets?.find(a => a.state === 'uploaded' && !a.name.startsWith('updater-') && a.name.endsWith(platform.suffix))?.browser_download_url ?? null)
+      .catch(() => null)
+    let live = true
+    installerReq.then(url => {
+      if (!url || !live) return
+      setHref(url)
+      try { sessionStorage.setItem('synkopa-installer', url) } catch { /* storage unavailable */ }
+    })
+    return () => { live = false }
+  }, [href])
+  return href
+}
+const Download = ({children}) => {
+  const href = useInstaller()
+  return <a className="download" href={href}>{children ?? (platform ? 'Download for ' + platform.name : 'Download Synkopa')}<ArrowDown size={17} /></a>
+}
 
 /** The id of the last listed section whose top has passed the reading line. */
 function useCurrentSection(ids, offset = 0.35) {
@@ -52,6 +85,10 @@ const GitHubMark = () => (
 const compact = n => (n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(n))
 
 /** Link to the repository with its live star count (cached for the session; a plain link if the API is unavailable). */
+function NavDownload() {
+  return <a className="nav-download" href={useInstaller()}>Download</a>
+}
+
 function GitHubStars() {
   const [stars, setStars] = useState(() => { try { const v = sessionStorage.getItem('synkopa-stars'); return v ? Number(v) : null } catch { return null } })
   useEffect(() => {
@@ -148,7 +185,7 @@ function Header({mode, onMode}) {
         <ModeToggle mode={mode} onChange={onMode} />
         <div className="nav-right">
           <GitHubStars />
-          <a className="nav-download" href={download}>Download</a>
+          <NavDownload />
         </div>
       </div>
     </header>
@@ -429,7 +466,7 @@ function App() {
         {mode === 'traditional' ? <Traditional onAI={target => switchMode('ai', target)} /> : <AISection AB={AB} />}
         <section className="final page">
           <h2>Start your next track tonight<span>.</span></h2>
-          <div><Download /><p>Windows · macOS · Linux · AGPL-3.0</p></div>
+          <div id="download"><Download /><p>Windows · macOS · Linux · AGPL-3.0</p></div>
         </section>
       </main>
       <footer className="page">
