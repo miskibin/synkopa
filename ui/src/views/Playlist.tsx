@@ -7,7 +7,7 @@ import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
 import { InstIcon, laneAutoIcons, trackIcon } from '../ui/instIcons';
 import { VOL_UNITY, type Automation, type AutoPoint, type Channel, type Clip, type Comp, type CurveShape, type Id, type Marker, type Op, type Take, type Track } from '../api/types';
-import { boundaries, boundaryXfade, moveBoundary, setBoundaryXfade, slipTakes, takeEnd, toComp, toTimeline, unusedTakes, usedBeats, writeRange } from '../lib/comp';
+import { boundaries, boundaryXfade, moveBoundary, setBoundaryXfade, slipTakes, takeAt, takeEnd, toComp, toTimeline, unusedTakes, usedBeats, writeRange } from '../lib/comp';
 import * as CA from '../state/comp';
 import { compById, LANE_H, takeRow, type TakeRow } from '../state/comp';
 import { clampMove, DEFAULT_TRACK_HEIGHT, markersAtTransients, MIN_CLIP_LEN, moveClips, moveWarp, newClip, newTrack, paintCells, pinWarp, quantizeWarp, snapWarpTime, placeClipCopy, removeWarp, resizeClip, resizeClips, sliceAcross, slipClips, slipRange, stackPatternClips, stretchClip, stretchClips, sharedSound, TOTAL, warpActive, warpDragBounds, warpedFrom } from '../lib/clipOps';
@@ -1335,7 +1335,11 @@ export function Playlist() {
 
   const gridDbl = (e: MouseEvent) => {
     const p = pt(e), h = hit(p.x, p.y); if (!h) return;
-    if (h.c.kind === 'comp') { if (!U.sel.includes(h.c.id)) setU('sel', [h.c.id]); CA.toggleTakes(h.c.track); return; }
+    if (h.c.kind === 'comp') {
+      // its name bar opens it in the sample editor on the take heard there (like an audio clip's); its body shows the takes
+      if (h.head) { const cp = compById(h.c.ref); A.openEditor(h.c.id, cp ? takeAt(h.c, cp, toComp(h.c, p.beat)) : undefined); return; }
+      if (!U.sel.includes(h.c.id)) setU('sel', [h.c.id]); CA.toggleTakes(h.c.track); return;
+    }
     // the envelope handles its own double-clicks (add / delete a point, straighten); on the header: every point
     if (h.c.kind === 'auto') {
       const a = autoById(h.c.ref);
@@ -1729,6 +1733,7 @@ export function Playlist() {
     const aud = S.audition[comp.id], unused = unusedTakes(comp).length;
     openMenu(x, y, [
       { t: 'title', label: comp.name + ' · ' + CA.takesLabel(comp.takes.length) },
+      { t: 'item', label: tl('a.pl.compEditor'), kbd: tl('a.pl.dblClickName'), title: tl('a.pl.compEditorTip'), act: () => A.openEditor(c.id, takeAt(c, comp, toComp(c, p.beat))) },
       { t: 'item', label: open ? tl('a.pl.hideTakes') : tl('a.pl.showTakes'), kbd: tl('a.pl.dblClick'), act: () => CA.toggleTakes(c.track) },
       { t: 'item', label: tl('a.var.menu'), act: () => openVariation(c, p.beat) },
       ...(aud != null ? [{ t: 'item', label: tl('a.pl.endSoloPrev'), act: () => CA.audition(comp.id, null) } as MenuItem] : []),

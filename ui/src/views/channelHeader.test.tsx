@@ -2,7 +2,7 @@
 // pitch where there is one, and the mixer box with only the insert's number, the same box as the
 // Channel Rack's and the Playlist's. The sample window picks a clip's length from a menu.
 import { fireEvent, render } from '@solidjs/testing-library';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockBackend } from '../api/mock';
 import { syncEngine } from '../test/engine';
 import { settle } from '../test/settle';
@@ -283,6 +283,77 @@ describe('the Fades and Envelope knobs', () => {
     expect(ch().sampler.env).toBe(true);
     expect(sw().getAttribute('aria-pressed')).toBe('true');
     expect(labels('envelope')).toEqual(['delay', 'attack', 'hold', 'decay', 'sustain', 'release']);
+    A.closeEditor(); settle();
+  });
+});
+
+describe('a comp clip in the sample window', () => {
+  /** A two-take comp of the vocal on its own clip: take A plays the first half, take B the second. */
+  async function makeComp() {
+    const src = audioClip().ref, n = store.S.project.nextId;
+    const comp = { id: n, name: 'Lead comp', xfade: 0.01,
+      takes: [{ id: n + 1, name: 'Take A', ref: src, start: 0, len: 4, offset: 0 }, { id: n + 2, name: 'Take B', ref: src, start: 0, len: 4, offset: 0 }],
+      regions: [{ take: n + 1, from: 0, to: 2 }, { take: n + 2, from: 2, to: 4 }] };
+    const clip = { id: n + 3, track: 0, start: 64, len: 4, offset: 0, kind: 'comp' as const, ref: n, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false };
+    edit.commit([{ op: 'putComp', comp }, { op: 'putClips', clips: [clip] }], 'test');
+    await syncEngine(mock, store, edit); settle();
+    return { compId: n, takeB: n + 2, clipId: n + 3 };
+  }
+  const compClip = (id: number) => store.S.project.clips.find(c => c.id === id)!;
+
+  it('shows the take it was opened on, with the clip’s level, pan and mixer box in the header', async () => {
+    const { clipId, takeB } = await makeComp();
+    A.openEditor(clipId, takeB); settle();
+    expect(document.querySelector('.smpwin .winhd .title')!.textContent).toBe('Lead comp');
+    expect(headLabels('.smpwin')).toEqual(['pan', 'vol']);
+    expect(document.querySelector('.smpwin .winhd .cins')).not.toBeNull();
+    const pick = document.querySelector<HTMLSelectElement>('.smpwin [data-comp-takes] select')!;
+    expect([...pick.options].map(o => o.textContent)).toEqual(['Take A', 'Take B']);
+    expect(pick.value).toBe(String(takeB));
+    // nothing a comp does not play: no pitch, length, reverse or keyboard
+    expect(document.querySelector('.smpwin .smplen, .smpwin .wtools, .smpwin .pkhead')).toBeNull();
+    // a fade knob edits the clip
+    expect(document.querySelectorAll('.smpwin [data-fades-row] .knob').length).toBe(2);
+    // a click on the waveform plays the take's own part of its recording, not the whole file
+    const spy = vi.spyOn(mock, 'previewSource');
+    fireEvent.pointerDown(document.querySelector('.smpwin .smpwave')!, { button: 0 }); settle();
+    const spb = 60 / store.S.project.bpm;
+    expect(spy).toHaveBeenCalledWith(audioClip().ref, [0, 4 * spb]);
+    spy.mockRestore();
+    A.closeEditor(); settle();
+  });
+
+  it('Whole take makes the take shown play over the whole clip', async () => {
+    const { clipId, compId, takeB } = await makeComp();
+    A.openEditor(clipId, takeB); settle();
+    const btn = () => document.querySelector<HTMLButtonElement>('.smpwin [data-whole-take]')!;
+    expect(btn().disabled).toBe(false);
+    fireEvent.click(btn()); settle();
+    await syncEngine(mock, store, edit); settle();
+    expect(store.S.project.comps!.find(c => c.id === compId)!.regions.map(r => r.take)).toEqual([takeB]);
+    expect(btn().disabled).toBe(true);
+    A.closeEditor(); settle();
+  });
+
+  it('routes the clip to a mixer insert like an audio clip', async () => {
+    const { clipId } = await makeComp();
+    A.openEditor(clipId); settle();
+    const ins = store.S.project.inserts.find(m => m.id !== 0)!;
+    edit.commit([{ op: 'putClips', clips: [{ ...store.plain(compClip(clipId)), insert: ins.id }] }], 'test');
+    await syncEngine(mock, store, edit); settle();
+    expect(document.querySelector('.smpwin .winhd .cins')!.textContent).toBe(String(store.S.project.inserts.indexOf(ins)));
+    A.closeEditor(); settle();
+  });
+
+  it('Flatten turns the window into the audio clip’s full editor', async () => {
+    const { clipId } = await makeComp();
+    A.openEditor(clipId); settle();
+    fireEvent.click(document.querySelector<HTMLElement>('.smpwin [data-flatten]')!);
+    await new Promise(r => setTimeout(r, 50));
+    await syncEngine(mock, store, edit); settle();
+    expect(compClip(clipId).kind).toBe('audio');
+    expect(ui.U.editor?.id).toBe(clipId);
+    expect(document.querySelector('.smpwin [data-to-sampler]')).not.toBeNull();
     A.closeEditor(); settle();
   });
 });

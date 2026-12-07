@@ -275,7 +275,8 @@ export interface Backend {
   previewSynthPreset(ch: Id, name: string): Promise<void>;
   previewStop(token?: number): Promise<void>;
   /** Play a project source alone (Browser ▸ Project ▸ Audio), from its loaded audio; resolves like `previewFile`. */
-  previewSource(id: Id): Promise<PreviewWave>;
+  /** `span`: only that part, in seconds of the source (a comp take's recorded part). */
+  previewSource(id: Id, span?: [number, number]): Promise<PreviewWave>;
   /** Play one note of a channel now (not an edit). `key` MIDI (default: the channel's root), `vel` 0..1, `pattern`: the one being edited (routing). */
   noteAudition(args: { ch: Id; key?: number; vel?: number; pattern?: Id }): Promise<void>;
   /** Computer keyboard as a piano: key down (`on`) / up on a channel. */
@@ -690,7 +691,7 @@ export function tauriBackend(): Backend {
     previewFile: path => invoke('preview_file', { path }),
     previewSynthPreset: (ch, name) => invoke('preview_synth_preset', { ch, name }),
     previewStop: token => invoke('preview_stop', { token }),
-    previewSource: id => invoke('preview_source', { id }),
+    previewSource: (id, span) => invoke('preview_source', { id, from: span?.[0] ?? null, to: span?.[1] ?? null }),
     typingNote: a => invoke('typing_note', { ch: a.ch, key: a.key, vel: a.vel ?? null, on: a.on }),
     noteAudition: a => invoke('note_audition', { ch: a.ch, key: a.key ?? null, vel: a.vel ?? null, pattern: a.pattern ?? null }),
     patternPlay: (pattern, o) => invoke('pattern_play', { pattern, from: o?.from ?? null, range: o?.range ? [o.range.a, o.range.b] : null }),

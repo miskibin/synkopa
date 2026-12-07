@@ -97,3 +97,28 @@ fn a_second_stop_also_ends_a_preview() {
     assert!(after < 1e-6, "the preview kept playing ({after})");
     assert!(e.preview_source(u64::MAX).is_err(), "an unknown source is an error, not a panic");
 }
+
+#[test]
+fn a_source_preview_plays_only_its_span() {
+    let e = Engine::new(Project::sketch(), Arc::new(NoPlugins));
+    let id = e.project().sources[0].id;
+    let mut rt = e.create_rt(SR, BLOCK);
+    let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+    // a part shorter than a few blocks: it sounds, then the preview is over
+    let span = BLOCK as f64 * 4.0 / f64::from(SR);
+    e.preview_source_span(id, Some((0.05, 0.05 + span))).unwrap();
+    let mut heard = 0f32;
+    for _ in 0..4 {
+        rt.process(&mut l, &mut r, None);
+        heard = heard.max(peak(&l).max(peak(&r)));
+    }
+    assert!(heard > 1e-4, "the span must sound ({heard})");
+    let mut after = 0f32;
+    for _ in 0..40 {
+        rt.process(&mut l, &mut r, None);
+        after = after.max(peak(&l).max(peak(&r)));
+    }
+    assert!(after < 1e-6, "the preview played past its span ({after})");
+    assert!(e.preview_source_span(id, Some((2.0, 1.0))).is_err(), "an empty span is an error");
+    assert!(e.preview_source_span(id, Some((f64::NAN, 1.0))).is_err(), "a NaN span is an error");
+}

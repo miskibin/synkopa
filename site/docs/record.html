@@ -197,7 +197,7 @@
 
           <h3>Pick the best parts</h3>
           <ol>
-            <li>Double-click the comp clip.<span class="result">Take lanes open below it, one per take.</span></li>
+            <li>Double-click the body of the comp clip (below its name).<span class="result">Take lanes open below it, one per take.</span></li>
             <li>Press <kbd>Space</kbd>. Click the small triangle on a take lane to hear that take instead of the comp. Click it again to go back to the comp.</li>
             <li>Click the name of the best take to use all of it.</li>
             <li>If another take has a better word, drag across that word in its lane.<span class="result">That part now plays in the comp. Each lane shows how much of it is used.</span></li>
@@ -223,7 +223,14 @@
             <li><strong>Tidy up:</strong> <strong>Delete unused takes</strong> in the comp clip's menu removes takes the comp does not play.</li>
           </ul>
 
-          <p>To mix a comp through its own effects, right-click the main comp clip’s header, choose <strong>Mixer channel…</strong>, and pick an insert. All its takes play through that insert. Choose <strong>Like track</strong> to follow the Playlist track again.</p>
+          <h3>Level, pan, fades and mixer insert of a comp</h3>
+          <p>Double-click the comp clip’s name bar (or right-click it and choose <strong>Sample editor</strong>). The sample editor opens on the take heard where you clicked, as it does for an audio clip:</p>
+          <ul>
+            <li>The header has the clip’s light (mute), <strong>PAN</strong>, <strong>VOL</strong> and mixer box. Click the mixer box and pick an insert to mix the comp through its own effects; all its takes play through that insert. <strong>Like track</strong> follows the Playlist track again. <strong>Mixer channel…</strong> in the comp clip’s menu does the same.</li>
+            <li><strong>Take</strong> picks which take the waveform shows; the highlighted part is what that take recorded. Click the waveform to hear the take on its own. <strong>Whole take</strong> makes the shown take play over the whole clip.</li>
+            <li><strong>FADE IN</strong> and <strong>FADE OUT</strong> set the comp clip’s fades.</li>
+          </ul>
+          <p>Pitch, length, reverse, normalize and the keyboard work on one audio file. Click <strong>Flatten comp</strong> in the editor to render the comp into one audio clip; the same window then shows all of them. Level and pan of a comp clip can’t be automated until it is flattened.</p>
 
           <h3 id="generate-variation">Generate a variation as a take</h3>
           <p>Right-click the header of the main audio or comp clip where you want a variation and choose <strong>Generate variation…</strong>. The <strong>Generate audio</strong> window opens on its <strong>Variation</strong> tab and shows the source and range as chips. You can also select one audio clip, click <strong>Generate audio…</strong> at the bottom of the Library and switch to <strong>Variation</strong>. If the renderer is not installed yet, the tab offers the one-time install. Click inside a loop selection to use its overlap with the clip, or inside a bar to use that bar. An active selection in the comp takes priority.</p>

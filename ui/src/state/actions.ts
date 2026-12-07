@@ -1014,9 +1014,10 @@ export function plugFront(fxId: Id, force = false) {
 }
 export const topPlug = () => U.plugs.reduce<typeof U.plugs[number] | null>((a, p) => (!a || p.z > a.z ? p : a), null);
 export function movePlug(fxId: Id, x: number, y: number) { setU('plugs', p => p.fxId === fxId, { x, y }); }
-export function openEditor(id: Id) {
-  const c = S.project.clips.find(x => x.id === id); if (!c || c.kind !== 'audio') return;
-  openSampleEditor({ kind: 'clip', id });
+/** The sample editor of an audio or comp clip (`take`: the comp's take to show). */
+export function openEditor(id: Id, take?: Id) {
+  const c = S.project.clips.find(x => x.id === id); if (!c || (c.kind !== 'audio' && c.kind !== 'comp')) return;
+  openSampleEditor({ kind: 'clip', id, ...(take != null ? { take } : {}) });
   setU('sel', [id]);
 }
 export function openSampleEditor(target: SampleTarget, position?: { x: number; y: number }) {

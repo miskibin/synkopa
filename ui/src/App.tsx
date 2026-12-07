@@ -387,7 +387,7 @@ export function App() {
     if (gone.length) setU('plugs', U.plugs.filter(p => findFx(p.fxId)));
     const ed = U.editor;
     if (ed && !(ed.kind === 'clip'
-      ? S.project.clips.some(c => c.id === ed.id && c.kind === 'audio')
+      ? S.project.clips.some(c => c.id === ed.id && (c.kind === 'audio' || c.kind === 'comp'))
       : S.project.channels?.some(c => c.id === ed.id && c.kind === 'sample'))) A.closeEditor();
     if (U.pitchEd && !S.project.clips.some(c => c.id === U.pitchEd!.clipId)) setU('pitchEd', null);
     if (U.musicWin?.clipId != null && !S.project.clips.some(c => c.id === U.musicWin!.clipId)) setU('musicWin', null);
