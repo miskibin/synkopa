@@ -175,16 +175,18 @@ function sameLoop(a: number[][], b: number[][]): number {
 }
 
 /** The engine's `start_on_tonic`: the loop turned to start on its first bar that starts with the key's root. */
-function startOnTonic(c: Cand, tonic: number | null | undefined): void {
-  if (tonic == null) return;
+function startOnTonic(c: Cand, tonic: number | null | undefined): number {
+  if (tonic == null) return 0;
   const opens = (row: number[]) => row.length > 0 && row[0] !== NO_CHORD && Math.floor(row[0] / QUALITIES.length) === tonic;
-  if ((c.cells.length && opens(c.cells[0])) || repeats(c) < 2) return;
+  if ((c.cells.length && opens(c.cells[0])) || repeats(c) < 2) return 0;
   const k = c.cells.findIndex(opens);
   if (k > 0 && c.phase + k + c.period <= c.to) {
     c.cells = [...c.cells.slice(k), ...c.cells.slice(0, k)];
     c.support = [...c.support.slice(k), ...c.support.slice(0, k)];
     c.phase += k;
+    return k;
   }
+  return 0;
 }
 
 /** The engine's `settle_bar_lines`: a one-cell chord at a bar line that is the neighbour bar's chord played early or
@@ -260,8 +262,13 @@ export function findChordLoops(segments: readonly ChordSegment[], bars: readonly
   const out: ChordLoop[] = [];
   for (const grp of groups) {
     const joint = vote(g, grp[0][0].period, grp.map(([c, r]) => [c.from, c.to, c.phase, r]));
-    if (joint) { startOnTonic(joint, tonic); settleBarLines(joint.cells); }
-    if (joint) out.push(toLoop(g, joint, grp.map(([c]) => [c.from, c.to]), grp.reduce((s, [c]) => s + repeats(c), 0), flats));
+    if (!joint) continue;
+    // anticipations first: a chord played early can hide the bar that opens on the tonic
+    settleBarLines(joint.cells);
+    const turn = startOnTonic(joint, tonic), p = joint.period;
+    // full repetitions from where the (turned) loop starts in each stretch
+    const reps = grp.reduce((s, [c, r]) => s + (turn === 0 ? repeats(c) : Math.floor(Math.max(0, c.to - c.phase - ((turn + r) % p)) / p)), 0);
+    out.push(toLoop(g, joint, grp.map(([c]) => [c.from, c.to]), reps, flats));
   }
   const cover = (l: ChordLoop) => l.spans.reduce((s, x) => s + x[1] - x[0], 0);
   out.sort((a, b) => cover(b) - cover(a) || a.start - b.start);

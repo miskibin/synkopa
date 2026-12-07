@@ -141,4 +141,20 @@ describe('songs as a chord model hears them', () => {
     expect(loops).toHaveLength(1);
     expect(names(loops[0])).toEqual(['Dm', 'C', 'Bb', 'F', 'Gm', 'A']);
   });
+
+  it('gives back a late change before picking the tonic bar, and counts the repetitions that fit', () => {
+    const segs: ChordSegment[] = [];
+    for (let r = 0; r < 8; r++) {
+      for (const [a, b, [root, quality]] of [[0, 4.5, F], [4.5, 6, AM], [6, 8, G]] as [number, number, C][]) {
+        segs.push({ start: r * 8 + a, end: r * 8 + b, root, quality, name: chordName(root, quality, false), confidence: 0.8 });
+      }
+    }
+    const l = findChordLoops(segs, bars(16), 0, false, false, 9)[0];
+    expect(names(l)).toEqual(['Am', 'G', 'F']);
+    expect(l.start).toBe(4);
+    const turned = findChordLoops(song([F, AM, G, F, AM, G]), bars(6), 0, false, false, 9)[0];
+    expect(names(turned)).toEqual(['Am', 'G', 'F']);
+    expect(turned).toMatchObject({ start: 4, repeats: 1 });
+  });
 });
+

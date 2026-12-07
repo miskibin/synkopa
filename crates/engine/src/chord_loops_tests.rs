@@ -302,3 +302,29 @@ fn bars_of_unequal_length_are_not_fitted() {
     let grid = vec![(0.0, 4.0), (4.0, 3.0), (7.0, 4.0)];
     assert_eq!(fit_bars(&song(&[AM, F, C]), &grid), grid);
 }
+
+#[test]
+fn a_chord_changed_late_does_not_hide_the_tonic_bar() {
+    // F | Am G, the Am heard half a beat late: the second bar opens on F's last half beat until
+    // that is given back, and the loop still starts on Am (A minor)
+    let mut segs = vec![];
+    for r in 0..8 {
+        let at = r as f64 * 8.0;
+        for (a, b, (root, quality)) in [(0.0, 4.5, F), (4.5, 6.0, AM), (6.0, 8.0, G)] {
+            segs.push(ChordSegment { start: at + a, end: at + b, root, quality, name: chord_name(root, quality, false), confidence: 0.8 });
+        }
+    }
+    let loops = find_loops(&segs, &bars(16), 0, false, false, Some(9));
+    assert_eq!(names(&loops[0]), ["Am", "G", "F"], "{loops:?}");
+    assert_eq!(loops[0].start, 4.0);
+}
+
+#[test]
+fn a_turned_loop_counts_the_repetitions_that_fit() {
+    // F | Am | G twice: started on Am, only one full repetition fits after it
+    let prog = [F, AM, G, F, AM, G];
+    let loops = find_loops(&song(&prog), &bars(6), 0, false, false, Some(9));
+    assert_eq!(names(&loops[0]), ["Am", "G", "F"], "{loops:?}");
+    assert_eq!(loops[0].start, 4.0);
+    assert_eq!(loops[0].repeats, 1);
+}

@@ -238,10 +238,15 @@ pub fn find_loops(
             let p = g[0].0.period;
             let members: Vec<(usize, usize, usize, usize)> = g.iter().map(|(c, r)| (c.from, c.to, c.phase, *r)).collect();
             let mut joint = vote(&grid, p, &members)?;
-            start_on_tonic(&mut joint, tonic);
+            // anticipations first: a chord played early can hide the bar that opens on the tonic
             settle_bar_lines(&mut joint.cells);
+            let turn = start_on_tonic(&mut joint, tonic);
             let spans: Vec<(usize, usize)> = g.iter().map(|(c, _)| (c.from, c.to)).collect();
-            let repeats = g.iter().map(|(c, _)| c.repeats()).sum();
+            // full repetitions from where the (turned) loop starts in each stretch
+            let repeats = g
+                .iter()
+                .map(|(c, r)| if turn == 0 { c.repeats() } else { ((c.to - c.phase).saturating_sub((turn + r) % p) / p) as u32 })
+                .sum();
             Some(to_loop(&grid, &joint, &spans, repeats, flats))
         })
         .collect();
@@ -445,11 +450,12 @@ fn vote(grid: &[Bar], p: usize, stretches: &[(usize, usize, usize, usize)]) -> O
 /// A loop read from where the song entered it can start on any of its bars (a misheard first bar,
 /// a song that comes in on the turnaround); a progression is read from its tonic, so the loop is
 /// turned to start on the first bar that starts with the key's root, when it does not already.
-fn start_on_tonic(c: &mut Candidate, tonic: Option<u8>) {
-    let Some(tonic) = tonic else { return };
+/// Returns the bars it was turned by.
+fn start_on_tonic(c: &mut Candidate, tonic: Option<u8>) -> usize {
+    let Some(tonic) = tonic else { return 0 };
     let opens = |row: &Vec<usize>| row.first().is_some_and(|&cls| cls != NO_CHORD && (cls / QUALITIES.len()) as u8 == tonic);
     if c.cells.first().is_some_and(opens) || c.repeats() < 2 {
-        return;
+        return 0;
     }
     if let Some(k) = c.cells.iter().position(opens) {
         // a full repetition of the turned loop still fits in the first stretch
@@ -457,8 +463,10 @@ fn start_on_tonic(c: &mut Candidate, tonic: Option<u8>) {
             c.cells.rotate_left(k);
             c.support.rotate_left(k);
             c.phase += k;
+            return k;
         }
     }
+    0
 }
 
 /// A chord heard for one cell just before a bar line, where the next bar's chord starts, is that
