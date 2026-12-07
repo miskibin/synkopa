@@ -138,6 +138,11 @@ export const STYLES: (StarterStyle & { id: StarterId })[] = [
 
 export const starterStyle = (id: StarterId) => STYLES.find(s => s.id === id)!;
 
+/** The seed the factory sketches open with: the same genre always opens the same sketch
+ *  (this is the seed the tests and the rendered reference audio use). "Generate variation"
+ *  in the New project dialog re-rolls it. */
+export const STARTER_CANON_SEED = 7;
+
 const LANE_COLORS = { drums: '#e0a44a', bass: '#7c8cf8', chords: '#47b8a8', melody: '#d9678f' } as const;
 
 const factoryFile = (file: string): FactoryFile => {

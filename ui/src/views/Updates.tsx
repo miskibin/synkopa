@@ -244,7 +244,7 @@ export function UpdatesSettings(p: { OnOff: (a: { label: string; on: () => boole
 /** The first start of a fresh install: start on the demo song, a generated sketch, or the empty project that is already open. */
 function WelcomeDialog() {
   const openDemo = () => { closeWelcome(); void projectNew(true); };
-  const openSketch = () => { closeWelcome(); setU('starterWin', true); };
+  const openNewProject = () => { closeWelcome(); setU('newProjWin', true); };
   return (
     <Show when={upd().welcome}>
       <DialogBoundary name={t('d.welcome.title')} close={() => closeWelcome()} z={250}>
@@ -255,7 +255,7 @@ function WelcomeDialog() {
           <p class="dlgtext muted">{t('d.welcome.later')}</p>
           <div class="dlgfoot">
             <button class="smallbtn" onClick={() => closeWelcome()}>{t('d.welcome.empty')}</button>
-            <button class="smallbtn" data-testid="welcome-sketch" onClick={openSketch}>{t('d.welcome.sketch')}</button>
+            <button class="smallbtn" data-testid="welcome-newproj" onClick={openNewProject}>{t('d.welcome.newproj')}</button>
             <button class="smallbtn primary" data-autofocus data-testid="welcome-demo" onClick={openDemo}>{t('d.welcome.demo')}</button>
           </div>
         </div>

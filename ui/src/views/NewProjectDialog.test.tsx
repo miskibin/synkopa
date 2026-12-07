@@ -7,31 +7,50 @@ import { t } from '../lib/i18n';
 import { S } from '../state/store';
 import { setU, U } from '../state/ui';
 import { settle } from '../test/settle';
-import { SketchDialog } from './SketchDialog';
+import * as A from '../state/actions';
+import { NewProjectDialog, openNewProject } from './NewProjectDialog';
+import { STARTER_CANON_SEED } from '../state/starter';
 
-// The dialog itself is thin (the op batch has its own tests in state/starter.test.ts):
-// here it lists every genre, and Create runs the picked style through the starter
-// action's backend calls and closes on success.
+// The dialog is thin (the op batch has its own tests in state/starter.test.ts): here it
+// lists every way to start (empty / factory genres / saved templates), routes Create to
+// the right action with the canonical seed, a variation re-rolls it, and the starter
+// action's races (open during refreshRecent / during the import) have their own tests.
 vi.mock('../ui/Confirm', () => ({ confirmUnsaved: vi.fn(async () => 'discard'), confirmRecover: async () => 'later' }));
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); setU('starterWin', false); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); setU('newProjWin', false); });
 const wait = (fn: () => void) => vi.waitFor(() => { settle(); fn(); });
 const buttons = () => [...document.querySelectorAll('button')];
+/** The dialog is up when all five genre tiles answer: template rows add aria-pressed
+ *  buttons, so an exact count would be wrong. */
+const genresUp = async () => {
+  const labels = [t('d.starter.lofi'), t('d.starter.pop'), t('d.starter.trap'), t('d.starter.house'), t('d.starter.ambient')];
+  await wait(() => {
+    const tiles = [...document.querySelectorAll('[aria-pressed]')];
+    expect(labels.every(l => tiles.some(b => b.textContent!.includes(l)))).toBe(true);
+  });
+};
+/** A fresh dialog instance: the previous one unmounts when a create succeeds (the <Show>
+ *  hides it), so every phase of a test renders its own. */
+const renderDialog = async () => {
+  cleanup();
+  openNewProject(); // sets the flag and refreshes the template list, like the menu does
+  render(() => <NewProjectDialog />);
+  await genresUp();
+};
 
 it('lists every genre and creates the picked one through the starter action', async () => {
   const b = await getBackend();
   const apply = vi.spyOn(b, 'applyOps').mockResolvedValue({ revision: 2 });
   vi.spyOn(b, 'projectNew').mockResolvedValue({ ...(await b.getState()), revision: 1 });
-  setU('starterWin', true);
-  render(() => <SketchDialog />);
-  await wait(() => expect(document.querySelectorAll('[aria-pressed]')).toHaveLength(5));
+  setU('newProjWin', true);
+  render(() => <NewProjectDialog />);
+  await genresUp();
   expect(document.body.textContent).toContain(t('d.starter.lofi'));
 
   fireEvent.click(buttons().find(el => el.textContent!.includes(t('d.starter.trap')))!);
   settle();
   expect(buttons().find(el => el.textContent!.includes(t('d.starter.trap')))!.getAttribute('aria-pressed')).toBe('true');
-  fireEvent.click(buttons().find(el => el.textContent === t('d.starter.dice'))!); // re-roll the seed
-  fireEvent.click(buttons().find(el => el.textContent === t('d.starter.create'))!);
+  fireEvent.click(buttons().find(el => el.textContent === t('d.newproj.create'))!);
 
   await wait(() => expect(apply).toHaveBeenCalledOnce());
   const ops = apply.mock.calls[0][0];
@@ -42,7 +61,52 @@ it('lists every genre and creates the picked one through the starter action', as
   expect(ops.find(o => o.op === 'setBpm')).toMatchObject({ bpm: 140 }); // trap's tempo
   const chords = ops.find(o => o.op === 'putChannel' && o.channel.kind === 'synth' && o.channel.synth.preset === 'Pad Dark');
   expect(chords).toBeTruthy(); // trap's pad preset
-  expect(U.starterWin).toBe(false); // the dialog closed on success
+  expect(U.newProjWin).toBe(false); // the dialog closed on success
+});
+
+it('Generate variation re-rolls the seed; empty and saved templates route to their actions', async () => {
+  const b = await getBackend();
+  const starterCreate = vi.spyOn(A, 'starterCreate').mockResolvedValue(true);
+  const templateNew = vi.spyOn(A, 'templateNew').mockResolvedValue(true);
+  vi.spyOn(b, 'templateList').mockResolvedValue([{ name: 'My Song', savedMs: 1, bpm: 90, tracks: 3 }]);
+  await renderDialog();
+  fireEvent.click(buttons().find(el => el.textContent!.includes(t('d.starter.trap')))!);
+  settle();
+  fireEvent.click(buttons().find(el => el.textContent === t('d.newproj.create'))!);
+  await wait(() => expect(starterCreate).toHaveBeenCalledOnce());
+  expect(starterCreate).toHaveBeenCalledWith('trap', STARTER_CANON_SEED); // canonical sketch
+  expect(U.newProjWin).toBe(false); // closed on success
+
+  vi.mocked(A.starterCreate).mockClear();
+  await renderDialog(); // phase 1 closed the dialog on success
+  fireEvent.click(buttons().find(el => el.textContent!.includes(t('d.starter.trap')))!);
+  settle();
+  fireEvent.click(document.querySelector('input[type=checkbox]')!); // variation on
+  settle();
+  fireEvent.click(buttons().find(el => el.textContent === t('d.newproj.create'))!);
+  await wait(() => expect(starterCreate).toHaveBeenCalledOnce());
+  const [sid, seed] = starterCreate.mock.calls[0];
+  expect(sid).toBe('trap');
+  expect(seed).not.toBe(STARTER_CANON_SEED); // a fresh take
+
+  // a saved template shows up in the third column and routes to templateNew
+  vi.mocked(A.starterCreate).mockClear();
+  await renderDialog();
+  fireEvent.click(buttons().find(el => el.textContent!.includes('My Song'))!);
+  settle();
+  fireEvent.click(buttons().find(el => el.textContent === t('d.newproj.create'))!);
+  await wait(() => expect(templateNew).toHaveBeenCalledWith('My Song'));
+  expect(U.newProjWin).toBe(false);
+
+  // the empty tile routes to projectNew
+  vi.mocked(A.templateNew).mockClear();
+  const projectNewSpy = vi.spyOn(b, 'projectNew').mockResolvedValue({ ...(await b.getState()), revision: 1 });
+  await renderDialog();
+  fireEvent.click(buttons().find(el => el.textContent!.includes(t('d.newproj.empty')))!);
+  settle();
+  fireEvent.click(buttons().find(el => el.textContent === t('d.newproj.create'))!);
+  await wait(() => expect(projectNewSpy).toHaveBeenCalled());
+  expect(U.newProjWin).toBe(false);
 });
 
 it('a second Create while one is in flight is refused, not stacked', async () => {
@@ -52,20 +116,20 @@ it('a second Create while one is in flight is refused, not stacked', async () =>
   const gated = new Promise<{ sourceIds: number[]; clipIds: number[]; errors: never[] }>(res => { release = res; });
   vi.spyOn(b, 'importAudio').mockReturnValue(gated);
   vi.spyOn(b, 'projectNew').mockResolvedValue({ ...(await b.getState()), revision: 1 });
-  setU('starterWin', true);
-  render(() => <SketchDialog />);
-  await wait(() => expect(document.querySelectorAll('[aria-pressed]')).toHaveLength(5));
+  setU('newProjWin', true);
+  render(() => <NewProjectDialog />);
+  await genresUp();
 
   fireEvent.click(buttons().find(el => el.textContent!.includes(t('d.starter.trap')))!); // trap imports one sample
   settle();
-  fireEvent.click(buttons().find(el => el.textContent === t('d.starter.create'))!);
+  fireEvent.click(buttons().find(el => el.textContent === t('d.newproj.create'))!);
   settle(); // the first create is parked on the import
-  fireEvent.click(buttons().find(el => el.textContent === t('d.starter.create'))!); // in flight: refused
+  fireEvent.click(buttons().find(el => el.textContent === t('d.newproj.create'))!); // in flight: refused
   settle();
   expect(U.readout).toContain('Finish the current action'); // the refusal, before any success toast
   release({ sourceIds: [3010], clipIds: [], errors: [] });
   await wait(() => expect(apply).toHaveBeenCalledOnce()); // exactly one sketch landed
-  expect(U.starterWin).toBe(false); // the first create still completed
+  expect(U.newProjWin).toBe(false); // the first create still completed
 });
 
 const raceSetup = async () => {
