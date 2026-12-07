@@ -111,6 +111,9 @@ impl App {
 }
 
 impl actions::Host for App {
+    fn variation_gpu(&self) -> Option<std::path::PathBuf> {
+        sketchpad::packaged_gpu(self)
+    }
     fn engine(&self) -> &Arc<Engine> {
         &self.engine
     }
@@ -709,6 +712,31 @@ fn sketch_close(app: St<'_>, id: String) {
 #[tauri::command]
 fn sketch_cancel(id: String) {
     sketchpad::cancel(&id);
+}
+#[tauri::command]
+async fn variation_choices(app: St<'_>) -> R<Value> {
+    let gpu = sketchpad::packaged_gpu(&app);
+    tauri::async_runtime::spawn_blocking(move || sketchpad::variation_choices(gpu.as_deref())).await.map_err(es)
+}
+#[tauri::command]
+async fn download_variation_model(id: String) -> R<()> {
+    tauri::async_runtime::spawn_blocking(move || sketchpad::download_variation_model(&id)).await.map_err(es)?
+}
+#[tauri::command]
+async fn generate_variation(
+    app: St<'_>,
+    clip_id: u64,
+    from: f64,
+    to: f64,
+    direction: String,
+    options: Option<wave_loop_sketchpad::RepaintOptions>,
+) -> R<u64> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        actions::generate_variation(&*a, clip_id, from, to, &direction, &options.unwrap_or_default())
+    })
+    .await
+    .map_err(es)?
 }
 #[tauri::command]
 async fn sketch_generate(id: String, request: wave_loop_sketchpad::Request) -> R<Value> {
@@ -2028,6 +2056,9 @@ pub fn run(project_arg: Option<&str>) {
             sketch_close,
             sketch_cancel,
             sketch_generate,
+            generate_variation,
+            variation_choices,
+            download_variation_model,
             sketch_audition,
             sketch_install,
             sketch_slip,

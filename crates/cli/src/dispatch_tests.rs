@@ -220,6 +220,13 @@ fn clip_verbs_take_comma_lists_and_demand_their_ids() {
 }
 
 #[test]
+fn variation_forwards_selection_model_and_device() {
+    let (cmd, args) = sent_for(&["variation", "--clip", "9", "--from", "1.5", "--to", "4", "--model", "weights.gguf", "--device", "CUDA0"]);
+    assert_eq!(cmd, "generate_variation");
+    assert_eq!(args, json!({"clip":9,"from":1.5,"to":4.0,"direction":"","options":{"model":"weights.gguf","device":"CUDA0"}}));
+}
+
+#[test]
 fn takes_and_comp_demand_a_track_or_a_clip() {
     let (c, v) = sent_for(&["takes", "--track", "2"]);
     assert_eq!(c, "takes");

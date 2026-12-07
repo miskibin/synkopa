@@ -477,3 +477,66 @@ fn a_tempo_change_keeps_the_seconds_a_take_skips() {
     assert!(e.undo());
     assert!((e.project().comps[0].takes[0].offset - 2.0).abs() < 1e-9);
 }
+#[test]
+fn variation_keeps_trimmed_edges_and_rechecks_automation() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = Engine::new(dry_project(), Arc::new(NoPlugins));
+    e.save(&dir.path().join("trim.synkopa")).unwrap();
+    let srcs = three_takes(&e, dir.path());
+    let mut clip = comp_clip(0.0);
+    clip.kind = ClipKind::Audio;
+    clip.source = srcs[0];
+    clip.offset = 1.0;
+    clip.len = 2.0;
+    e.apply(&[Op::PutClips { clips: vec![clip.clone()] }], false, None).unwrap();
+    let snapshot = e.variation_input(clip.id, 0.0, 2.0).unwrap();
+    let path = dir.path().join("take.wav");
+    let frames = ((snapshot.mask[1] - snapshot.mask[0]) * SR as f64).round() as usize;
+    wave_engine::sources::write_wav(&path, &vec![0.4; frames * 2], SR).unwrap();
+    let automation = Automation {
+        id: 9200,
+        name: "Level".into(),
+        color: "#eeeeee".into(),
+        target: AutoTarget::ClipGain { id: clip.id },
+        points: vec![AutoPoint::at(0.0, 1.0)],
+    };
+    e.apply(&[Op::PutAutomation { automation }], false, None).unwrap();
+    let automated = e.project();
+    assert!(e.place_variation(snapshot, &path).is_err());
+    assert_eq!(e.project(), automated);
+    assert!(e.undo());
+    let before = e.render(0.0, 2.0, 0.0, SR).unwrap();
+    e.place_variation(e.variation_input(clip.id, 0.0, 2.0).unwrap(), &path).unwrap();
+    let after = e.render(0.0, 2.0, 0.0, SR).unwrap();
+    assert_eq!(before.len(), after.len());
+    assert!(before.iter().zip(after).all(|(a, b)| (a - b).abs() < 1e-5));
+}
+
+#[test]
+fn variation_attaches_at_comp_time_without_changing_the_playing_regions() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = Engine::new(dry_project(), Arc::new(NoPlugins));
+    e.save(&dir.path().join("take.synkopa")).unwrap();
+    let srcs = three_takes(&e, dir.path());
+    let comp = comp_with(&srcs, vec![r(9001, 0.0, 4.0), r(9002, 4.0, 8.0)]);
+    let mut clip = comp_clip(10.0);
+    clip.offset = 2.0;
+    clip.len = 6.0;
+    e.apply(&[Op::PutComp { comp: comp.clone() }, Op::PutClips { clips: vec![clip.clone()] }], false, None).unwrap();
+    let snapshot = e.variation_input(clip.id, 12.0, 14.0).unwrap();
+    let stale = e.variation_input(clip.id, 12.0, 14.0).unwrap();
+    let path = dir.path().join("render.wav");
+    let frames = ((snapshot.mask[1] - snapshot.mask[0]) * SR as f64).round() as usize;
+    wave_engine::sources::write_wav(&path, &vec![0.12; frames * 2], SR).unwrap();
+    let before = e.render(10.0, 16.0, 0.0, SR).unwrap();
+    let id = e.place_variation(snapshot, &path).unwrap();
+    let after = e.project();
+    let placed = after.comps[0].take(id).unwrap();
+    assert_eq!((placed.start, placed.len), (4.0, 2.0));
+    assert_eq!(comp.regions, after.comps[0].regions);
+    assert_eq!(before, e.render(10.0, 16.0, 0.0, SR).unwrap());
+    assert!(e.place_variation(stale, &path).is_err());
+    assert_eq!(after, e.project());
+    assert!(e.undo());
+    assert_eq!(e.project().comps[0], comp);
+}

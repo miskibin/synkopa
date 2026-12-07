@@ -25,6 +25,7 @@ import { recTarget, recUntil } from '../lib/recTarget';
 import { closeMenu, openMenu, openRename, revealReq, say, setU, U, type MenuItem } from '../state/ui';
 import { showInsert } from '../state/mixView';
 import { tempoLaneMenuItem, tempoLaneOn as tpOn } from '../state/tempoLaneView';
+import { openVariation } from '../state/variation';
 import { openStems } from '../state/stems';
 import { openAudioMidi } from '../state/audioMidi';
 import { dblCheck, dragCursor, edgeScroller, escCancels, fineMul, panDrag, track } from '../ui/drag';
@@ -1701,6 +1702,7 @@ export function Playlist() {
             } } as MenuItem] : []),
           ] : []),
           { t: 'item', label: tl('a.pl.trimRegion'), title: tl('d.smp.trim.tip'), act: () => void A.trimClip(c.id) } as MenuItem,
+          { t: 'item', label: tl('a.var.menu'), act: () => openVariation(c, p.beat) } as MenuItem,
           { t: 'item', label: tl('a.pl.extractStems'), title: tl('a.pl.extractStemsTip'), act: () => openStems(c.id) } as MenuItem,
           { t: 'item', label: tl('a.pl.toMidi'), title: tl('a.pl.toMidiTip'), disabled: c.ref in S.missing, act: () => openAudioMidi(c.id) } as MenuItem,
           { t: 'sub', label: tl('a.pl.autoVocal'), items: [
@@ -1726,6 +1728,7 @@ export function Playlist() {
     openMenu(x, y, [
       { t: 'title', label: comp.name + ' · ' + CA.takesLabel(comp.takes.length) },
       { t: 'item', label: open ? tl('a.pl.hideTakes') : tl('a.pl.showTakes'), kbd: tl('a.pl.dblClick'), act: () => CA.toggleTakes(c.track) },
+      { t: 'item', label: tl('a.var.menu'), act: () => openVariation(c, p.beat) },
       ...(aud != null ? [{ t: 'item', label: tl('a.pl.endSoloPrev'), act: () => CA.audition(comp.id, null) } as MenuItem] : []),
       { t: 'item', label: tl('a.pl.rename'), act: () => openRename(x, y, comp.name, v => CA.renameComp(comp, v)) },
       { t: 'chips', label: 'Crossfade', options: XF.map(v => v * 1000 + ' ms'), active: XF.findIndex(v => Math.abs(v - comp.xfade) < 1e-6), pick: k => CA.setXfade(comp, XF[k]) },

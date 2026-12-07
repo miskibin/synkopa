@@ -9,7 +9,7 @@ use std::sync::{
 };
 use tauri::Manager;
 use wave_engine::sources::Audio;
-use wave_loop_sketchpad::{Request, Runtime};
+use wave_loop_sketchpad::{RepaintOptions, Request, Runtime};
 
 #[derive(Clone)]
 struct Take {
@@ -29,10 +29,82 @@ struct Session {
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 // Superseded jobs must exit before another model is loaded.
 static RENDER: Mutex<()> = Mutex::new(());
+static EXITING: AtomicBool = AtomicBool::new(false);
 fn runtime_dir() -> PathBuf {
     std::env::var_os("SYNKOPA_SKETCHPAD_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| crate::library::library_dir().with_file_name("Loop Sketchpad"))
+}
+struct VariationModel {
+    label: &'static str,
+    file: &'static str,
+    url: &'static str,
+    sha: &'static str,
+    bytes: u64,
+}
+macro_rules! dit {
+    ($label:literal,$file:literal,$sha:literal,$bytes:literal) => {
+        VariationModel {
+            label: $label,
+            file: $file,
+            url: concat!("https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/", $file),
+            sha: $sha,
+            bytes: $bytes,
+        }
+    };
+}
+const VARIATION_MODELS: &[VariationModel] = &[
+    dit!("Turbo", "acestep-v15-turbo-Q4_K_M.gguf", "55b4d8514850f3d0f82536f37e99673aaf48df802b5ae5b153eea32a2e2daa5e", 1445710272),
+    dit!("Base", "acestep-v15-base-Q4_K_M.gguf", "942ec6a7bc11a40809af5f337063f2af2acc63e4fcd4a92b0cb42dc2bc7c41e8", 1445710208),
+    dit!("XL Turbo", "acestep-v15-xl-turbo-Q4_K_M.gguf", "475e60e8644b1f91eebc0cd25f24c060bed06e64a862b4e60ffafe634c740478", 2989922688),
+    dit!("XL Base", "acestep-v15-xl-base-Q4_K_M.gguf", "13b08ac84e0cdca8ac770d6bc12842046113c9479ddcedd2672ac87ac458ff78", 2989922656),
+];
+pub fn variation_choices(gpu: Option<&std::path::Path>) -> Value {
+    let (rt, devices) = Runtime::variation_runtime(&runtime_dir(), gpu);
+    let models: Vec<_> = VARIATION_MODELS
+        .iter()
+        .map(|m| json!({"id":m.file,"name":m.label,"bytes":m.bytes,"installed":rt.models.join(m.file).is_file()}))
+        .collect();
+    json!({"models":models,"ready":!devices.is_empty() && wave_loop_sketchpad::MODELS[1..].iter().all(|f| rt.models.join(f).is_file()),"devices":devices})
+}
+pub fn download_variation_model(id: &str) -> Result<(), String> {
+    let m = VARIATION_MODELS.iter().find(|m| m.file == id).ok_or("Unknown variation model.")?;
+    models::fetch(
+        &models::Download { dst: runtime_dir().join("models").join(m.file), url: m.url, sha256: m.sha, bytes: m.bytes },
+        Some(&EXITING),
+        |_, _| {},
+    )
+}
+pub fn packaged_gpu(app: &App) -> Option<PathBuf> {
+    Some(app.handle.get()?.path().resource_dir().ok()?.join("sketchpad").join(format!("ace-synth-gpu{}", std::env::consts::EXE_SUFFIX)))
+}
+pub fn generate_variation(
+    engine: &wave_engine::Engine,
+    clip_id: u64,
+    from: f64,
+    to: f64,
+    direction: &str,
+    options: &RepaintOptions,
+    gpu: Option<&std::path::Path>,
+) -> Result<u64, String> {
+    let _worker = RENDER.try_lock().ok_or("Another ACE-Step render is running.")?;
+    let (runtime, devices) = Runtime::variation_runtime(&runtime_dir(), gpu);
+    if !options.device.is_empty() && !devices.contains(&options.device) {
+        return Err(format!("Device {} is unavailable. Select Auto or another device.", options.device));
+    }
+    let input = engine.variation_input(clip_id, from, to).map_err(|e| e.to_string())?;
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    input.write_context(&dir.path().join("context.wav")).map_err(|e| e.to_string())?;
+    let caption = if direction.trim().is_empty() {
+        "A variation of this instrumental phrase, retaining its instrument, tone and groove."
+    } else {
+        direction.trim()
+    };
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().subsec_nanos();
+    let path = wave_loop_sketchpad::repaint(&runtime, dir.path(), caption, input.duration, input.mask, seed, options, || {
+        EXITING.load(Ordering::Acquire)
+    })?;
+    engine.place_variation(input, &path).map_err(|e| e.to_string())
 }
 pub fn bundled(app: &App) -> Option<PathBuf> {
     let dir = app.handle.get()?.path().resource_dir().ok()?;
@@ -132,6 +204,7 @@ pub fn close(app: &dyn actions::Host, id: &str) {
 }
 /// A normal desktop exit must reap the optional child before the process disappears.
 pub fn shutdown() {
+    EXITING.store(true, Ordering::Release);
     let old = SESSION.lock().take();
     if let Some(flag) = old.and_then(|s| s.busy) {
         flag.store(true, Ordering::Release);
@@ -255,6 +328,39 @@ mod tests {
     use super::*;
     use crate::{actions::Host, headless::Headless};
     use wave_engine::Project;
+
+    /// Run with the installed renderer and an isolated source WAV (at least four seconds).
+    #[test]
+    #[ignore = "requires SYNKOPA_SKETCHPAD_HOME and SYNKOPA_TEST_VARIATION_INPUT"]
+    fn native_variation_returns_an_unused_take() {
+        let wav = PathBuf::from(std::env::var_os("SYNKOPA_TEST_VARIATION_INPUT").unwrap());
+        let host = Headless::new(Project::empty());
+        let e = host.engine();
+        let dir = tempfile::tempdir().unwrap();
+        e.save(&dir.path().join("Variation.synkopa")).unwrap();
+        let (_, clips, errors) = e.import_audio(&[wav], Some((0, 0.0))).unwrap();
+        assert!(errors.is_empty());
+        let id = clips[0];
+        let before = e.render(0.0, 8.0, 0.0, 48000).unwrap();
+        let result = crate::actions::control(&host, "generate_variation", &json!({
+            "clip":id,"from":4.0,"to":8.0,"direction":"Electric bass, syncopated phrase, same tone.",
+            "options":{"model":std::env::var("SYNKOPA_TEST_MODEL").unwrap_or_default(),"device":std::env::var("SYNKOPA_TEST_DEVICE").unwrap_or_default()}
+        }), None, None).unwrap();
+        let take = result["take"].as_u64().unwrap();
+        let p = e.project();
+        let comp = &p.comps[0];
+        assert!(!comp.regions.iter().any(|r| r.take == take));
+        let t = comp.take(take).unwrap();
+        assert_eq!((t.start, t.len), (4.0, 4.0));
+        assert_eq!(before.len(), e.render(0.0, 8.0, 0.0, 48000).unwrap().len());
+        assert!(e.undo());
+        assert!(e.project().comps.is_empty());
+        assert!(e.redo());
+        let project_path = dir.path().join("Variation.synkopa");
+        e.save(&project_path).unwrap();
+        assert!(e.open(&project_path).unwrap().is_empty());
+        assert!(e.project().comps[0].take(take).is_some());
+    }
 
     // Opt-in: runs the actual packaged renderer and downloads any missing weights to the specified test cache.
     #[test]

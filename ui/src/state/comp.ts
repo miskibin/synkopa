@@ -79,7 +79,7 @@ const withRegions = (comp: Comp, regions: CompRegion[]): Comp => ({ ...plain(com
 export function useWholeTake(row: TakeRow, take: Take) {
   const { clip, comp } = row;
   const lo = Math.max(take.start, clip.offset), hi = Math.min(take.start + take.len, clip.offset + clip.len);
-  putComp(withRegions(comp, writeRange({ ...comp, regions: [] }, take.id, lo, hi)), tl('a.cp.wholeTake'));
+  putComp(withRegions(comp, writeRange(comp, take.id, lo, hi)), tl('a.cp.wholeTake'));
   setU('compSel', null);
   say('Comp = ' + take.name);
 }

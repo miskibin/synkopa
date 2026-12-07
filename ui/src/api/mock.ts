@@ -1474,6 +1474,56 @@ export class MockBackend implements Backend {
     if (takeId == null) delete this.audition[compId]; else this.audition[compId] = takeId;
     this.emit('state', this.dto());
   }
+  private variationModels = new Set(['Turbo']);
+  async variationChoices() {
+    return {ready: true, devices: ['CPU'], models: ['Turbo','Base','XL Turbo','XL Base'].map(name => ({
+      name, id: 'acestep-v15-' + name.toLowerCase().replace(' ','-') + '-Q4_K_M.gguf',
+      bytes: name.startsWith('XL') ? 2989922688 : 1445710272, installed: this.variationModels.has(name),
+    }))};
+  }
+  async downloadVariationModel(id: string) {
+    const model = (await this.variationChoices()).models.find(m => m.id === id);
+    if (!model) throw new Error('Unknown variation model.');
+    this.variationModels.add(model.name);
+  }
+  async generateVariation(clipId: Id, from: number, to: number, _direction: string) {
+    const epoch = this.replacedAt;
+    const c = this.p.clips.find(x => x.id === clipId);
+    if (!c || (c.kind !== 'audio' && c.kind !== 'comp') || !Number.isFinite(from) || !Number.isFinite(to)
+      || from < c.start || to > c.start+c.len+1e-8 || from >= to) throw new Error('Select a range inside the clip.');
+    const tempoState = () => JSON.stringify([this.p.bpm, this.p.tempoPoints ?? []]);
+    const tempoBefore = tempoState(), clock = tempoClock(this.p.tempoPoints, this.p.bpm);
+    const duration = clock.secondsAt(to) - clock.secondsAt(from);
+    if (duration < 0.1 || duration > 60) throw new Error('Select between 0.1 and 60 seconds inside the clip.');
+    const automated = () => c.kind === 'audio' && this.p.automations?.some(({target}) =>
+      (target.kind === 'clipGain' || target.kind === 'clipPan') && target.id === clipId);
+    if (automated()) throw new Error('Export this automated clip in place before generating a variation.');
+    if (c.kind === 'audio' && ((c.stretch ?? 1) !== 1 || (c.pitch ?? 0) !== 0 || (!c.resample && c.warp?.length)
+      || tuneActive(c.tune) || c.norm || c.rev || c.polarity || c.swapStereo))
+      throw new Error('Export this processed clip in place before generating a variation.');
+    const clip = structuredClone(c);
+    const cp = c.kind === 'comp' ? this.p.comps?.find(x => x.id === c.ref) : undefined;
+    const original = JSON.stringify(cp);
+    await delay(350);
+    if (this.replacedAt !== epoch || tempoState() !== tempoBefore || automated() || JSON.stringify(this.p.clips.find(x => x.id === clipId)) !== JSON.stringify(clip)
+      || (cp && JSON.stringify(this.p.comps?.find(x => x.id === cp.id)) !== original)) throw new Error('The source clip changed during generation.');
+    const prev = structuredClone(this.p);
+    const live = this.p.clips.find(x => x.id === clipId)!;
+    let comp = this.p.comps?.find(x => x.id === cp?.id);
+    if (!comp) {
+      const first = this.p.nextId++, end = c.offset + c.len;
+      comp = {id:this.p.nextId++,name:this.srcMeta.get(c.ref)?.name ?? 'Audio',xfade:0.01,
+        takes:[{id:first,name:'Original',ref:c.ref,start:0,len:end,offset:0}],regions:[{take:first,from:0,to:end,xfade:0}]};
+      (this.p.comps ??= []).push(comp);
+      Object.assign(live,{kind:'comp',ref:comp.id,followTempo:false,resample:false});
+    }
+    const source = this.p.nextId++, take = this.p.nextId++, name = 'Variation ' + comp.takes.length;
+    const meta: MockSource = {id:source,name,color:this.p.tracks[c.track].color,path:'recordings/'+source+'.wav',dur:duration,sr:48000,ch:2,peakDb:-3,seed:source};
+    this.srcMeta.set(source,meta); this.p.sources.push(strip(meta));
+    comp.takes.push({id:take,name,ref:source,start:c.offset+from-c.start,len:to-from,offset:0});
+    this.pushUndo(prev); this.changed();
+    return take;
+  }
   async flattenComp(clipId: Id) {
     const c = this.p.clips.find(x => x.id === clipId);
     if (!c || c.kind !== 'comp') throw new Error('only comp clips can be flattened');
