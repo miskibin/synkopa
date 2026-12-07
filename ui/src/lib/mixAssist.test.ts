@@ -80,7 +80,8 @@ describe('telemetry: collisions', () => {
   it('reads an older frame without the section as no collisions', () => {
     const d = new TelemetryDecoder();
     const buf = frame([]);
-    expect(d.decode(buf.slice(0, buf.byteLength - 4))).toBe(true);
+    // This older frame ends at the underrun count, before the collision section.
+    expect(d.decode(buf.slice(0, 56))).toBe(true);
     expect(d.frame.collisions).toEqual([]);
   });
 });

@@ -6,6 +6,7 @@ use std::sync::Weak;
 
 const RATE: u32 = 48_000;
 const CACHE_ENTRIES: usize = 4;
+const RECENT_STOPS: usize = 64;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -29,6 +30,7 @@ impl AuditionMix {
 pub struct AuditionRequest {
     generation: u64,
     revision: u64,
+    token: Option<u64>,
 }
 
 impl AuditionRequest {
@@ -115,10 +117,34 @@ pub(super) struct AuditionCache {
 }
 
 impl Engine {
-    pub fn begin_chord_audition(&self) -> AuditionRequest {
+    pub fn begin_chord_audition(&self, token: Option<u64>, replace: bool) -> Result<AuditionRequest, EngineError> {
         let mut c = self.core.lock();
+        if token.is_some_and(|id| c.stopped_chord_tokens.contains(&id)) || (replace && (token.is_none() || token != c.chord_preview_token))
+        {
+            return Err(EngineError::Cancelled);
+        }
         c.preview_generation += 1;
-        AuditionRequest { generation: c.preview_generation, revision: c.revision }
+        c.pending_chord_token = token;
+        Ok(AuditionRequest { generation: c.preview_generation, revision: c.revision, token })
+    }
+
+    pub fn stop_chord_audition(&self, token: u64) {
+        let mut c = self.core.lock();
+        // Stop may arrive before the audition worker has reserved its request.
+        if !c.stopped_chord_tokens.contains(&token) {
+            if c.stopped_chord_tokens.len() == RECENT_STOPS {
+                c.stopped_chord_tokens.pop_front();
+            }
+            c.stopped_chord_tokens.push_back(token);
+        }
+        if c.pending_chord_token == Some(token) {
+            c.preview_generation += 1;
+            c.pending_chord_token = None;
+        }
+        if c.chord_preview_token == Some(token) {
+            c.chord_preview_token = None;
+            send(&mut c, Cmd::StopChordPreview(token));
+        }
     }
 
     /// The selected note instrument, validated before rendering either part.
@@ -134,11 +160,20 @@ impl Engine {
         mix: AuditionMix,
         once: bool,
         load_keys: impl FnOnce(&str) -> Result<Arc<crate::keys::KeysBank>, EngineError>,
-    ) -> Result<f64, EngineError> {
+    ) -> Result<(u32, f64), EngineError> {
         let beats = span.to - span.from;
+        let identity = ChordPreviewSpan {
+            revision: request.revision,
+            clip: span.clip,
+            from: span.from,
+            to: span.to,
+            detail: span.detail,
+            structure: span.structure,
+        };
         let parts = self.chord_audition_parts(&request, span, load_keys)?;
         let end = parts.song.frames as f64;
         let levels = mix.levels(parts.headroom);
+        let audition_id = request.generation as u32;
         let p = Box::new(Preview {
             audio: parts.song.clone(),
             pos: 0.0,
@@ -151,12 +186,22 @@ impl Engine {
             preset: false,
             invert: false,
             flip: false,
-            chord_mix: Some(ChordPreviewMix { id: parts.id, chords: parts.chords.clone(), levels, target: levels, remaining: 0 }),
+            chord_mix: Some(ChordPreviewMix {
+                parts_id: parts.id,
+                audition_id,
+                token: request.token,
+                span: identity,
+                chords: parts.chords.clone(),
+                levels,
+                target: levels,
+                remaining: 0,
+            }),
         });
         let mut c = self.core.lock();
         request.check(&c)?;
         send(&mut c, if once { Cmd::Preview(Some(p)) } else { Cmd::LoopPreview(p, beats, None) });
-        Ok(end / f64::from(RATE))
+        c.chord_preview_token = request.token;
+        Ok((audition_id, end / f64::from(RATE)))
     }
 
     fn chord_audition_parts(
@@ -428,7 +473,15 @@ mod tests {
     }
 
     fn play(e: &Engine, span: &AuditionSpan, mix: AuditionMix, once: bool) -> f64 {
-        e.audition_chords(e.begin_chord_audition(), AuditionSpan { notes: span.notes.clone(), ..*span }, mix, once, no_bank).unwrap()
+        e.audition_chords(
+            e.begin_chord_audition(None, false).unwrap(),
+            AuditionSpan { notes: span.notes.clone(), ..*span },
+            mix,
+            once,
+            no_bank,
+        )
+        .unwrap()
+        .1
     }
 
     fn spectrum(pcm: &[f32], hz: f64) -> f64 {
@@ -535,9 +588,73 @@ mod tests {
         e.apply(&[Op::PutChannel { channel: sample, index: None }], false, None).unwrap();
         assert!(e.check_chord_audition_channel(id).unwrap_err().to_string().contains("pick a melodic channel"));
         assert!(e.check_chord_audition_channel(id + 1).unwrap_err().to_string().contains("no channel"));
-        let request = e.begin_chord_audition();
+        let request = e.begin_chord_audition(None, false).unwrap();
         e.preview_stop();
         assert!(matches!(e.audition_chords(request, span, AuditionMix::Song, false, no_bank), Err(EngineError::Cancelled)));
+    }
+
+    #[test]
+    fn scoped_stop_cancels_pending_and_one_shot_previews_without_stopping_their_replacement() {
+        let (e, span) = fixture();
+        let mut rt = e.create_rt(RATE as f32, 512);
+        let copy_span = || AuditionSpan { notes: span.notes.clone(), ..span };
+        e.stop_chord_audition(1);
+        assert!(matches!(e.begin_chord_audition(Some(1), false), Err(EngineError::Cancelled)));
+        let pending = e.begin_chord_audition(Some(2), false).unwrap();
+        e.stop_chord_audition(2);
+        assert!(matches!(e.audition_chords(pending, copy_span(), AuditionMix::Chords, false, no_bank), Err(EngineError::Cancelled)));
+
+        let request = e.begin_chord_audition(Some(3), false).unwrap();
+        let (id, _) = e.audition_chords(request, copy_span(), AuditionMix::Chords, true, no_bank).unwrap();
+        let shared = e.shared.lock().clone();
+        let mut left = [0.0; 512];
+        let mut right = left;
+        rt.process(&mut left, &mut right, None);
+        assert_eq!(shared.chord_preview(), (id, 512.0 / RATE as f32));
+        e.stop_chord_audition(3);
+        rt.process(&mut left, &mut right, None);
+        assert_eq!(shared.chord_preview(), (id, -1.0));
+
+        let request = e.begin_chord_audition(Some(4), false).unwrap();
+        let (id, _) = e.audition_chords(request, copy_span(), AuditionMix::Chords, false, no_bank).unwrap();
+        rt.process(&mut left, &mut right, None);
+        assert_eq!(shared.chord_preview().0, id);
+        let source = e.project().clips[0].source;
+        e.preview_source(source).unwrap();
+        assert!(matches!(e.begin_chord_audition(Some(4), true), Err(EngineError::Cancelled)));
+        e.stop_chord_audition(4);
+        rt.process(&mut left, &mut right, None);
+        assert!(shared.preview_pos() >= 0.0, "the Browser preview keeps playing");
+        assert_eq!(shared.chord_preview(), (id, -1.0));
+    }
+
+    #[test]
+    fn changing_the_channel_renders_new_parts_without_restarting_the_loop() {
+        let (e, mut span) = fixture();
+        let mut channel = e.project().channel(span.channel.unwrap()).unwrap().clone();
+        channel.id += 1000;
+        channel.pan = 0.8;
+        let second_channel = channel.id;
+        e.apply(&[Op::PutChannel { channel, index: None }], false, None).unwrap();
+        let mut rt = e.create_rt(RATE as f32, 512);
+        span.to = 5.0;
+        let request = e.begin_chord_audition(Some(1), false).unwrap();
+        let (first, _) =
+            e.audition_chords(request, AuditionSpan { notes: span.notes.clone(), ..span }, AuditionMix::Chords, false, no_bank).unwrap();
+        let mut left = [0.0; 512];
+        let mut right = left;
+        rt.process(&mut left, &mut right, None);
+        let shared = e.shared.lock().clone();
+        assert_eq!(shared.chord_preview(), (first, 512.0 / RATE as f32));
+        let parts = e.chord_auditions.lock().entries[0].1.id;
+
+        span.channel = Some(second_channel);
+        let request = e.begin_chord_audition(Some(1), true).unwrap();
+        let (second, _) = e.audition_chords(request, span, AuditionMix::Chords, false, no_bank).unwrap();
+        rt.process(&mut left, &mut right, None);
+        assert_ne!(parts, e.chord_auditions.lock().entries[0].1.id);
+        assert_ne!(first, second);
+        assert_eq!(shared.chord_preview(), (second, 1024.0 / RATE as f32));
     }
 
     #[test]
@@ -554,9 +671,12 @@ mod tests {
         let mut right = left.clone();
         rt.process(&mut left, &mut right, None);
         assert_eq!(&left[..512], &left[frames..], "each pass starts at the same sample");
+        assert_eq!(e.shared.lock().chord_preview().1, 512.0 / RATE as f32);
         play(&e, &span, AuditionMix::Chords, true);
         rt.process(&mut left, &mut right, None);
         assert!(left[frames..].iter().all(|&x| x == 0.0), "the one-shot never wraps");
-        assert_eq!(e.shared.lock().preview_pos(), -1.0);
+        let shared = e.shared.lock();
+        assert_eq!(shared.preview_pos(), -1.0);
+        assert_eq!(shared.chord_preview().1, -1.0);
     }
 }

@@ -1024,6 +1024,8 @@ u32 patRec          // 0, or 1 followed by the PAT-mode recording's notes so far
     u32 pattern, u32 serial, u32 offset,                        // take `serial`; `done` starts at index `offset` of the take
     u32 nDone × note, u32 nHeld × note                          // finished notes once each, held keys as long as held so far
     // note = { u32 channel, u32 key, f32 velocity 0..1, f32 step, f32 len } — in the pattern's steps, as the take will land
+u32 chordAuditionId // last chord audition that reached audio (missing = 0)
+f32 chordAuditionPos // seconds into that audition, −1 once it finishes or is replaced (missing = −1)
 ```
 
 ## Performance budget

@@ -13,6 +13,7 @@
 //   u32 patRec (0 | 1 + {u32 pattern, u32 serial, u32 offset, u32 nDone × note, u32 nHeld × note}): a pattern
 //       recording's notes — the finished ones not sent before (from index `offset` of the take) and the held ones,
 //       each note {u32 channel, u32 key, f32 velocity 0..1, f32 step, f32 len (steps)}
+//   u32 chordAuditionId · f32 chordAuditionPos (last audition to reach audio, seconds or -1)
 //
 // The decoder writes into long-lived objects so a 60 Hz stream does not allocate per frame.
 
@@ -54,6 +55,8 @@ export interface Frame {
   seq: number; beat: number;
   playing: boolean; recording: boolean; previewing: boolean;
   inLevel: number; previewPos: number; cpu: number;
+  /** Last chord audition that reached audio, and its cursor (-1 when inactive). */
+  chordAuditionId: number; chordAuditionPos: number;
   /** Pattern loop preview position in beats, −1 when stopped. */
   patBeat: number;
   /** Output underruns since the engine started (never decreases; the UI keeps its own reset). */
@@ -74,7 +77,8 @@ export interface Frame {
 export class TelemetryDecoder {
   frame: Frame = {
     seq: 0, beat: 0, playing: false, recording: false, previewing: false,
-    inLevel: 0, previewPos: -1, cpu: 0, patBeat: -1, underruns: 0, collisions: [], patCount: 0, patRec: null, ins: new Map(), fxIds: [], rec: null,
+    inLevel: 0, previewPos: -1, cpu: 0, chordAuditionId: 0, chordAuditionPos: -1,
+    patBeat: -1, underruns: 0, collisions: [], patCount: 0, patRec: null, ins: new Map(), fxIds: [], rec: null,
   };
   /** Latest analysis per fx id (persists across frames that carry no fx). */
   fx = new Map<number, FxFrame>();
@@ -197,6 +201,9 @@ export class TelemetryDecoder {
         }
         f.patRec = r;
       } else f.patRec = null;
+      if (o < buf.byteLength && o + 8 > buf.byteLength) return false;
+      f.chordAuditionId = o + 8 <= buf.byteLength ? v.getUint32(o, true) : 0;
+      f.chordAuditionPos = o + 8 <= buf.byteLength ? v.getFloat32(o + 4, true) : -1;
     } catch {
       return false;
     }
@@ -220,6 +227,7 @@ export interface EncFx {
 export interface EncFrame {
   seq: number; beat: number; playing: boolean; recording: boolean; previewing: boolean;
   inLevel: number; previewPos: number; cpu: number;
+  chordAuditionId?: number; chordAuditionPos?: number;
   patBeat?: number;
   underruns?: number;
   collisions?: Collision[];
@@ -235,7 +243,7 @@ export function encodeFrame(f: EncFrame): ArrayBuffer {
   const xyBytes = f.fx.reduce((a, e) => a + (e.xy?.length ?? 0) * 4, 0);
   const nCol = f.collisions?.length ?? 0;
   const prBytes = f.patRec ? 12 + 8 + (f.patRec.done.length + f.patRec.held.length) * 20 : 0;
-  const size = 36 + f.ins.length * 20 + 4 + f.fx.length * FX_BYTES + xyBytes + 4 + recBytes + 8 + 4 + 4 + nCol * 28 + 8 + 4 + prBytes;
+  const size = 36 + f.ins.length * 20 + 4 + f.fx.length * FX_BYTES + xyBytes + 4 + recBytes + 8 + 4 + 4 + nCol * 28 + 8 + 4 + prBytes + 8;
   const buf = new ArrayBuffer(size);
   const v = new DataView(buf);
   v.setUint32(0, MAGIC, true);
@@ -296,5 +304,7 @@ export function encodeFrame(f: EncFrame): ArrayBuffer {
       }
     }
   }
+  v.setUint32(o, f.chordAuditionId ?? 0, true);
+  v.setFloat32(o + 4, f.chordAuditionPos ?? -1, true);
   return buf;
 }

@@ -570,11 +570,13 @@ export interface AudioToMidiResult {
  *  Nothing in the project changes. */
 export type ChordAuditionMix = 'song' | 'chords' | 'both';
 export interface ChordAuditionArgs {
-  clipId: Id; loop?: number | null; from?: number; to?: number; detail?: ChordDetail; structure?: boolean; channel?: Id | null;
+  clipId: Id; loop?: number | null; chord?: number; from?: number; to?: number; detail?: ChordDetail; structure?: boolean; channel?: Id | null;
   mix: ChordAuditionMix; once?: boolean;
+  /** Scope cancellation and live replacement to this panel audition. */
+  token?: number; replace?: boolean;
 }
 /** The span played (project beats), its length in beats and in seconds as heard. */
-export interface ChordAuditionResult { from: number; to: number; beats: number; secs: number }
+export interface ChordAuditionResult { id: number; from: number; to: number; beats: number; secs: number }
 export interface ChordsToPatternResult {
   patternId: Id; channelId: Id; newChannel: boolean; clipId: Id | null; track: number; start: number; chords: number; revision: number;
 }

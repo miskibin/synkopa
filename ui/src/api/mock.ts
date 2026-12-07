@@ -194,7 +194,11 @@ export class MockBackend implements Backend {
   private playT0 = 0; private playFrom = 0;
   private rec: null | { track: number; clipStart: number; t0: number; peaks: number[]; sent: number; lap: [number, number] | null; pass: number } = null;
   private audition: Record<string, Id> = {};
-  private preview: null | { t0: number; dur: number; off: number; rate?: number } = null;
+  private preview: null | { t0: number; dur: number; off: number; rate?: number; chordLoopSecs?: number } = null;
+  private previewGeneration = 0;
+  private pendingChordToken?: number;
+  private stoppedChordTokens = new Set<number>();
+  private chordAuditionId = 0;
   /** Pattern loop preview (engine `pattern_play`) and recent auditions (insert id → time) for the meters. */
   /** The pattern loop: since `t0` (ms) it plays on from `from` beats, within `range`, after
    *  `count` beats of count-in; `grow` = a recording extends it (no wrap), like the engine. */
@@ -429,6 +433,7 @@ export class MockBackend implements Backend {
     return b;
   }
   async transportPlay(fromBeat: number) {
+    this.interruptChordAudition();
     if (this.tr.playing) this.finishRec();
     this.finishPatRec(); // notes recorded over the pattern loop join it before the song starts
     this.patPlay = null; // the song and the pattern preview are exclusive (like the engine)
@@ -442,13 +447,14 @@ export class MockBackend implements Backend {
     this.changedTransport();
   }
   async transportStop() {
+    this.interruptChordAudition();
     this.finishRec();
     this.tr = { ...this.tr, playing: false };
     this.overriddenAutos.clear(); // like the engine: a stopped transport re-arms every automation
     this.changedTransport();
   }
   /** Like the engine's Silence: the preview stops (the mock renders no tails to cut). */
-  async transportSilence() { this.preview = null; }
+  async transportSilence() { this.replacePreview(null); }
   async transportSet(patch: Partial<TransportDto>) {
     const wasRec = this.tr.rec;
     // like the engine: one capturer stays on (audio, notes or automation)
@@ -614,15 +620,16 @@ export class MockBackend implements Backend {
     let previewPos = -1;
     if (this.preview) {
       const el = (performance.now() - this.preview.t0) / 1000;
-      previewPos = this.preview.off + el * (this.preview.rate ?? 1);
-      if (el > this.preview.dur) { this.preview = null; previewPos = -1; }
+      previewPos = this.preview.chordLoopSecs ? el % this.preview.chordLoopSecs : this.preview.off + el * (this.preview.rate ?? 1);
+      if (el >= this.preview.dur) { this.preview = null; this.chordAudition = null; previewPos = -1; }
     }
     const inLevel = this.tr.rec ? 0.2 + 0.5 * Math.abs(Math.sin(t * 3)) * Math.random() : 0;
     void spb;
     if (playing && this.assist) this.assistHeard += 1 / 60;
     this.teleCb(encodeFrame({ seq, beat, playing, recording: !!this.rec && this.rawBeat() >= (this.rec?.clipStart ?? 0), previewing: !!this.preview,
       inLevel, previewPos, cpu: playing ? 0.12 + 0.03 * Math.random() : 0.02, ins, fx, rec, patBeat, underruns: this.underrunTotal,
-      collisions: this.fakeCollisions(), patCount: this.patPlay ? this.patCount() : 0, patRec: this.patRecFrame() }));
+      collisions: this.fakeCollisions(), patCount: this.patPlay ? this.patCount() : 0, patRec: this.patRecFrame(),
+      chordAuditionId: this.chordAuditionId, chordAuditionPos: this.chordAudition ? previewPos : -1 }));
   }
   /** The pattern recording's notes for this frame (engine `pat_rec_frame`): finished ones once, held ones growing. */
   private patRecFrame() {
@@ -1440,32 +1447,58 @@ export class MockBackend implements Backend {
     this.emit('structure-progress', { clipId, stage: 'complete', frac: 1 });
     return { clipId, start: c.start, end, detail, transpose, flats, segments: segs, loops: named, model: 'chordmini', structure: songForm };
   }
-  /** What `chords_audition` plays (app/src/chords_actions.rs): the mix may change while it loops, the rest restarts it. */
-  chordAudition: null | { key: string; mix: ChordAuditionArgs['mix']; once: boolean } = null;
+  /** The mock's current chord preview, with the same selection and clock as the desktop. */
+  chordAudition: null | { key: string; token?: number; mix: ChordAuditionArgs['mix']; once: boolean; segments: ChordSegment[] } = null;
   async chordsAudition(a: ChordAuditionArgs): Promise<ChordAuditionResult> {
+    if ((a.token != null && this.stoppedChordTokens.has(a.token))
+      || (a.replace && (a.token == null || this.chordAudition?.token !== a.token))) throw new Error('cancelled');
+    const generation = ++this.previewGeneration, revision = this.revision;
+    this.pendingChordToken = a.token;
     const an = await this.chordsAnalyze(a.clipId, a.detail ?? 'full', a.structure);
+    if (generation !== this.previewGeneration) throw new Error('cancelled');
+    if (revision !== this.revision) throw new Error('the project changed while preparing the chord audition; play it again');
     if (a.channel != null) {
       const ch = (this.p.channels ?? []).find(c => c.id === a.channel);
       if (!ch) throw new Error(`no channel ${a.channel}`);
       if (ch.kind === 'sample') throw new Error(`channel ${a.channel} plays a sample, not notes: pick a melodic channel`);
     }
-    let from: number, to: number;
+    let from: number, to: number, segments: ChordSegment[];
     if (a.loop != null) {
       const l = an.loops[a.loop];
       if (!l) throw new Error(`the clip has ${an.loops.length} chord loops, there is no loop ${a.loop}`);
-      from = l.start; to = l.start + l.len;
+      const chord = a.chord == null ? null : l.chords[a.chord];
+      if (a.chord != null && !chord) throw new Error(`there is no chord ${a.chord} in loop ${a.loop}`);
+      from = l.start + (chord?.start ?? 0); to = l.start + (chord?.end ?? l.len);
+      segments = (chord ? [chord] : l.chords).map(s => ({ ...s, start: s.start + l.start, end: s.end + l.start }));
     } else {
+      if (a.chord != null) throw new Error('chord requires a loop index');
       from = Math.min(Math.max(a.from ?? an.start, an.start), an.end); to = Math.min(Math.max(a.to ?? an.end, from), an.end);
-      if (!(to > from) || !chordsIn(an.segments, from, to).length) throw new Error('no chords were detected in that part of the clip');
+      segments = chordsIn(an.segments, from, to);
     }
-    const beats = to - from, secs = beats * this.spb(), once = !!a.once;
-    const key = [a.clipId, from, to, a.channel ?? null, an.detail, !!a.structure, once].join('|');
+    if (!(to > from)) throw new Error('the chord audition span is empty');
+    if (!segments.length) throw new Error('no chords were detected in that part of the clip');
+    const tempo = tempoClock(this.p.tempoPoints, this.p.bpm);
+    const beats = to - from, secs = tempo.secondsAt(to) - tempo.secondsAt(from), once = a.once ?? a.chord != null;
+    const key = [revision, a.clipId, from, to, an.detail, !!a.structure].join('|');
     const cur = this.chordAudition;
-    // the same span looping: only the mix changes, the position goes on
-    const keep = !once && cur && !cur.once && cur.key === key && this.preview;
-    this.chordAudition = { key, mix: a.mix, once };
-    if (!keep) this.preview = { t0: performance.now(), dur: once ? secs : Number.POSITIVE_INFINITY, off: 0 };
-    return { from, to, beats, secs };
+    const keep = !once && cur && !cur.once && cur.key === key && cur.token === a.token && this.preview;
+    this.pendingChordToken = undefined;
+    const id = this.chordAuditionId = generation >>> 0;
+    this.chordAudition = { key, token: a.token, mix: a.mix, once, segments };
+    if (!keep) this.preview = { t0: performance.now(), dur: once ? secs : Infinity, off: 0, chordLoopSecs: once ? undefined : secs };
+    return { id, from, to, beats, secs };
+  }
+  private interruptChordAudition() {
+    this.previewGeneration++;
+    this.pendingChordToken = undefined;
+    if (this.chordAudition) {
+      this.chordAudition = null;
+      this.preview = null;
+    }
+  }
+  private replacePreview(preview: MockBackend['preview']) {
+    this.interruptChordAudition();
+    this.preview = preview;
   }
   async chordsToPattern(a: ChordsToPatternArgs): Promise<ChordsToPatternResult> {
     const an = await this.chordsAnalyze(a.clipId, a.detail ?? 'full', a.structure);
@@ -2391,17 +2424,17 @@ export class MockBackend implements Backend {
     const c = this.p.clips.find(x => x.id === clipId); if (!c) return;
     // like the engine: positions in seconds of the source (a stretched clip plays `stretch` times longer)
     const st = c.stretch ?? 1, a = c.offset * this.spb() / st, b = (c.offset + c.len) * this.spb() / st;
-    if (from == null) { this.preview = { t0: performance.now(), dur: c.len * this.spb(), off: a, rate: 1 / st }; return; }
+    if (from == null) { this.replacePreview({ t0: performance.now(), dur: c.len * this.spb(), off: a, rate: 1 / st }); return; }
     const f = clamp(from, a, b);
     if (f >= b) throw new Error('nothing to play after that point');
-    this.preview = { t0: performance.now(), dur: b - f, off: f, rate: 1 };
+    this.replacePreview({ t0: performance.now(), dur: b - f, off: f, rate: 1 });
   }
   async previewClipKey(a: { clipId: Id; key: number; vel?: number }) {
     const c = this.p.clips.find(x => x.id === a.clipId && x.kind === 'audio'); if (!c) throw new Error('no such clip');
     // like the engine: the region at the sample's own speed, read faster by the distance from the root
     const st = c.stretch ?? 1, a0 = c.offset * this.spb() / st, b0 = (c.offset + c.len) * this.spb() / st;
     const rate = 2 ** ((Math.min(127, a.key) - (c.root ?? SAMPLE_ROOT) + (c.pitch ?? 0)) / 12);
-    this.preview = { t0: performance.now(), dur: (b0 - a0) / rate, off: a0, rate };
+    this.replacePreview({ t0: performance.now(), dur: (b0 - a0) / rate, off: a0, rate });
   }
   async sketchOpen() { return { ready: false, root: '', installable: false }; }
   async sketchInstall() { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
@@ -2413,16 +2446,31 @@ export class MockBackend implements Backend {
   async sketchPlace(): Promise<ImportResult> { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
   async previewFile(path: string): Promise<PreviewWave> {
     const dur = 0.6 + (hash(path) % 400) / 100;
-    this.preview = { t0: performance.now(), dur, off: 0 };
+    this.replacePreview({ t0: performance.now(), dur, off: 0 });
     return mockWave(dur, hash(path));
   }
   // The mock has no synth audio or preset-preview position to report.
-  async previewSynthPreset(_ch: Id, _name: string) {}
-  async previewStop() { this.preview = null; this.chordAudition = null; }
+  async previewSynthPreset(_ch: Id, _name: string) { this.replacePreview(null); }
+  async previewStop(token?: number) {
+    if (token == null) { this.replacePreview(null); return; }
+    this.stoppedChordTokens.add(token);
+    if (this.stoppedChordTokens.size > 64) {
+      const oldest = this.stoppedChordTokens.values().next();
+      if (!oldest.done) this.stoppedChordTokens.delete(oldest.value);
+    }
+    if (this.pendingChordToken === token) {
+      this.previewGeneration++;
+      this.pendingChordToken = undefined;
+    }
+    if (this.chordAudition?.token === token) {
+      this.preview = null;
+      this.chordAudition = null;
+    }
+  }
   async previewSource(id: Id) {
     const src = this.p.sources.find(s => s.id === id);
     if (!src) throw new Error('audio not loaded');
-    this.preview = { t0: performance.now(), dur: src.dur, off: 0 };
+    this.replacePreview({ t0: performance.now(), dur: src.dur, off: 0 });
     return mockWave(src.dur, id);
   }
   /** Insert of the track of the pattern's first clip (rt.rs `PatRt.home`). */
@@ -2451,6 +2499,7 @@ export class MockBackend implements Backend {
     const from = o?.from ?? 0, r = o?.range ?? null;
     if (!Number.isFinite(from) || (r && (!Number.isFinite(r.a) || !Number.isFinite(r.b)))) throw new Error('pattern position: not a number');
     if (id != null && !this.p.patterns.some(x => x.id === id)) throw new Error('no pattern ' + id);
+    this.interruptChordAudition();
     if (id != null && this.tr.playing) { this.finishRec(); this.tr = { ...this.tr, playing: false }; this.changedTransport(); }
     // like the engine: a jump inside the loop that plays does not count in again
     const jump = id != null && this.patPlay?.id === id;

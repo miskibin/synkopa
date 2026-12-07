@@ -153,5 +153,8 @@ pub fn frame(
             }
         }
     }
+    let (audition_id, audition_pos) = shared.chord_preview();
+    w.u32(audition_id);
+    w.f32(audition_pos);
     w.0
 }

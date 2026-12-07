@@ -147,6 +147,9 @@ struct AuditionArgs {
     clip_id: u64,
     #[serde(rename = "loop")]
     loop_index: Option<u64>,
+    chord: Option<usize>,
+    token: Option<u64>,
+    replace: Option<bool>,
     from: Option<f64>,
     to: Option<f64>,
     detail: Option<Detail>,
@@ -166,7 +169,7 @@ fn audition_on(
     a: AuditionArgs,
     load_keys: impl FnOnce(&str) -> Result<Arc<wave_engine::keys::KeysBank>, EngineError>,
 ) -> R<Value> {
-    let request = e.begin_chord_audition();
+    let request = e.begin_chord_audition(a.token, a.replace.unwrap_or(false)).map_err(|e| e.to_string())?;
     let detail = a.detail.unwrap_or_default();
     let structure = a.structure.unwrap_or(false);
     let an = analyze(e, a.clip_id, detail, structure, &|_, _| true)?;
@@ -175,8 +178,8 @@ fn audition_on(
     }
     let (from, to, segments) = audition_range(&an, &a)?;
     let span = AuditionSpan { clip: a.clip_id, channel: a.channel, from, to, detail, structure, notes: chord_notes(&segments, from, 0) };
-    let secs = e.audition_chords(request, span, a.mix, a.once.unwrap_or(false), load_keys).map_err(|e| e.to_string())?;
-    Ok(json!({ "from": from, "to": to, "beats": to - from, "secs": secs }))
+    let (id, secs) = e.audition_chords(request, span, a.mix, a.once.unwrap_or(a.chord.is_some()), load_keys).map_err(|e| e.to_string())?;
+    Ok(json!({ "id": id, "from": from, "to": to, "beats": to - from, "secs": secs }))
 }
 
 fn analysis_loop(an: &ChordAnalysis, index: u64) -> R<&ChordLoop> {
@@ -201,8 +204,17 @@ fn clipped_chords(an: &ChordAnalysis, from: f64, to: f64) -> Vec<ChordSegment> {
 fn audition_range(an: &ChordAnalysis, a: &AuditionArgs) -> R<(f64, f64, Vec<ChordSegment>)> {
     let (from, to, segments) = if let Some(index) = a.loop_index {
         let l = analysis_loop(an, index)?;
-        (l.start, l.start + l.len, loop_chords(l))
+        if let Some(chord) = a.chord {
+            let s = l.chords.get(chord).ok_or_else(|| format!("there is no chord {chord} in loop {index}"))?;
+            let (start, end) = (l.start + s.start, l.start + s.end);
+            (start, end, vec![ChordSegment { start, end, ..s.clone() }])
+        } else {
+            (l.start, l.start + l.len, loop_chords(l))
+        }
     } else {
+        if a.chord.is_some() {
+            return Err("`chord` requires a loop index".into());
+        }
         let from = a.from.unwrap_or(an.start).clamp(an.start, an.end);
         let to = a.to.unwrap_or(an.end).clamp(from, an.end);
         (from, to, clipped_chords(an, from, to))
@@ -435,7 +447,7 @@ mod tests {
                 start: 8.0,
                 len: 4.0,
                 bars: 1,
-                chords: vec![seg(0.0, 4.0, 7, Quality::Maj)],
+                chords: vec![seg(0.0, 1.5, 7, Quality::Maj), seg(1.5, 4.0, 9, Quality::Min)],
                 spans: vec![[8.0, 20.0]],
                 repeats: 3,
                 agreement: 0.9,
@@ -446,7 +458,12 @@ mod tests {
         };
         let (from, to, notes) = audition_range(&an, &args(json!({ "loop": 0, "from": 4.5, "to": 6.0 }))).unwrap();
         assert_eq!((from, to), (8.0, 12.0));
-        assert_eq!(notes, vec![seg(8.0, 12.0, 7, Quality::Maj)]);
+        assert_eq!(notes, vec![seg(8.0, 9.5, 7, Quality::Maj), seg(9.5, 12.0, 9, Quality::Min)]);
+        let (from, to, notes) = audition_range(&an, &args(json!({ "loop": 0, "chord": 1 }))).unwrap();
+        assert_eq!((from, to), (9.5, 12.0));
+        assert_eq!(notes, vec![seg(9.5, 12.0, 9, Quality::Min)]);
+        assert!(audition_range(&an, &args(json!({ "chord": 0 }))).unwrap_err().contains("requires a loop"));
+        assert!(audition_range(&an, &args(json!({ "loop": 0, "chord": 2 }))).unwrap_err().contains("no chord 2"));
         let (from, to, notes) = audition_range(&an, &args(json!({ "loop": null, "from": 7.5, "to": 9.5 }))).unwrap();
         assert_eq!((from, to), (7.5, 9.5));
         assert_eq!(notes, vec![seg(7.5, 8.0, 2, Quality::Min), seg(8.0, 9.5, 5, Quality::Maj)]);
@@ -544,7 +561,9 @@ mod tests {
             "4 bars at 100 BPM, analysis cached, piano loaded, first action {submitted:?}, first offline callback by {:?}",
             began.elapsed()
         );
-        assert_eq!(result, json!({ "from": 0.0, "to": 16.0, "beats": 16.0, "secs": 9.6 }));
+        let audition_id = e.shared().chord_preview().0;
+        assert_ne!(audition_id, 0);
+        assert_eq!(result, json!({ "id": audition_id, "from": 0.0, "to": 16.0, "beats": 16.0, "secs": 9.6 }));
         assert!(l.iter().any(|sample| sample.abs() > 0.001), "temporary piano produced no audio");
         let began = Instant::now();
         audition_on(&e, args(json!({ "clipId": clips[0], "loop": 0, "mix": "both" })), load).unwrap();

@@ -2541,7 +2541,7 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
     }
     match cmd {
         "preview_stop" => {
-            preview_stop(app);
+            preview_stop(app, None);
             return Ok(Value::Null);
         }
         "pitch_analyze" | "pitch_target" | "tune_ref" | "auto_vocal_plan" | "auto_vocal" | "f0_model" | "note_model" => {
@@ -2831,8 +2831,12 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
     }
 }
 
-pub fn preview_stop(app: &dyn Host) {
-    app.engine().preview_stop();
+pub fn preview_stop(app: &dyn Host, token: Option<u64>) {
+    if let Some(token) = token {
+        app.engine().stop_chord_audition(token);
+    } else {
+        app.engine().preview_stop();
+    }
 }
 
 /// `melody_channels`: the channels whose notes play over an audio clip, best fit to the

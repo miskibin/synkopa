@@ -269,7 +269,7 @@ export interface Backend {
   previewFile(path: string): Promise<PreviewWave>;
   /** Hear the loaded factory preset on a short phrase while the transport is stopped. */
   previewSynthPreset(ch: Id, name: string): Promise<void>;
-  previewStop(): Promise<void>;
+  previewStop(token?: number): Promise<void>;
   /** Play a project source alone (Browser ▸ Project ▸ Audio), from its loaded audio; resolves like `previewFile`. */
   previewSource(id: Id): Promise<PreviewWave>;
   /** Play one note of a channel now (not an edit). `key` MIDI (default: the channel's root), `vel` 0..1, `pattern`: the one being edited (routing). */
@@ -673,7 +673,7 @@ export function tauriBackend(): Backend {
     sketchPlace: (id, index, track, beat) => invoke('sketch_place', { id, index, track, beat }),
     previewFile: path => invoke('preview_file', { path }),
     previewSynthPreset: (ch, name) => invoke('preview_synth_preset', { ch, name }),
-    previewStop: () => invoke('preview_stop'),
+    previewStop: token => invoke('preview_stop', { token }),
     previewSource: id => invoke('preview_source', { id }),
     typingNote: a => invoke('typing_note', { ch: a.ch, key: a.key, vel: a.vel ?? null, on: a.on }),
     noteAudition: a => invoke('note_audition', { ch: a.ch, key: a.key ?? null, vel: a.vel ?? null, pattern: a.pattern ?? null }),

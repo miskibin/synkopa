@@ -944,8 +944,8 @@ async fn pattern_loop(app: St<'_>, range: Option<(f64, f64)>) -> R<()> {
 }
 
 #[tauri::command]
-async fn preview_stop(app: St<'_>) -> R<()> {
-    actions::preview_stop(&**app);
+async fn preview_stop(app: St<'_>, token: Option<u64>) -> R<()> {
+    actions::preview_stop(&**app, token);
     Ok(())
 }
 

@@ -55,6 +55,7 @@ pub struct Shared {
     /// they rendered lasts (the device ran dry, a click), plus xruns the driver reported.
     underruns: AtomicU32,
     preview_pos: AtomicU32,
+    chord_preview: AtomicU64,
     /// Beats into the previewed pattern (f64 bits); negative when no pattern preview runs.
     pat_beat: AtomicU64,
     /// Which loop the pattern playhead answers for (bumped on every PatPlay/PatRange): a
@@ -142,6 +143,7 @@ impl Shared {
             cpu: AtomicU32::new(0),
             underruns: AtomicU32::new(0),
             preview_pos: AtomicU32::new((-1f32).to_bits()),
+            chord_preview: AtomicU64::new(u64::from((-1f32).to_bits())),
             pat_beat: AtomicU64::new((-1f64).to_bits()),
             pat_gen: AtomicU64::new(0),
             pat_count: AtomicU64::new(0f64.to_bits()),
@@ -223,6 +225,15 @@ impl Shared {
     }
     pub fn preview_pos(&self) -> f32 {
         fget(&self.preview_pos)
+    }
+    /// Last chord audition that reached the callback and its cursor (-1 when inactive).
+    /// One atomic keeps the identity and the position in the same audio block.
+    pub fn chord_preview(&self) -> (u32, f32) {
+        let packed = self.chord_preview.load(Relaxed);
+        ((packed >> 32) as u32, f32::from_bits(packed as u32))
+    }
+    pub(crate) fn set_chord_preview(&self, id: u32, pos: f32) {
+        self.chord_preview.store((u64::from(id) << 32) | u64::from(pos.to_bits()), Relaxed);
     }
     /// Beats into the pattern the loop preview plays, or a negative number when it is stopped.
     pub fn pat_beat(&self) -> f64 {
@@ -1415,11 +1426,24 @@ pub struct Preview {
 }
 
 pub(crate) struct ChordPreviewMix {
-    pub id: u64,
+    pub parts_id: u64,
+    pub audition_id: u32,
+    pub token: Option<u64>,
+    pub span: ChordPreviewSpan,
     pub chords: Arc<Audio>,
     pub levels: [f32; 2],
     pub target: [f32; 2],
     pub remaining: usize,
+}
+
+#[derive(PartialEq)]
+pub(crate) struct ChordPreviewSpan {
+    pub revision: u64,
+    pub clip: Id,
+    pub from: f64,
+    pub to: f64,
+    pub detail: crate::chords::Detail,
+    pub structure: bool,
 }
 
 impl ChordPreviewMix {
@@ -1528,6 +1552,7 @@ pub enum Cmd {
     Preview(Option<Box<Preview>>),
     /// A looping audition. When anchored, its phase follows the song playhead.
     LoopPreview(Box<Preview>, f64, Option<f64>),
+    StopChordPreview(u64),
     /// Play one note of a channel now (step clicks, the piano-roll keyboard). `pattern`
     /// decides where a track-routed channel is heard (that pattern's track).
     Audition {
@@ -2379,17 +2404,29 @@ impl Rt {
                     self.watch_n = n as usize;
                 }
                 Cmd::Preview(p) => self.replace_preview(p),
+                Cmd::StopChordPreview(token) => {
+                    if self.preview.as_ref().and_then(|p| p.chord_mix.as_ref()).and_then(|m| m.token) == Some(token) {
+                        self.replace_preview(None);
+                    }
+                }
                 Cmd::LoopPreview(mut p, beats, anchor) => {
                     if self.loop_preview.is_some() && anchor.is_none() {
                         if let Some(old) = self.preview.as_mut() {
-                            match (&mut old.chord_mix, &p.chord_mix) {
-                                (Some(active), Some(next)) if active.id == next.id => {
+                            match (&mut old.chord_mix, &mut p.chord_mix) {
+                                (Some(active), Some(next)) if active.parts_id == next.parts_id && active.token == next.token => {
+                                    active.audition_id = next.audition_id;
+                                    self.shared.set_chord_preview(active.audition_id, (old.pos / old.audio.sr as f64) as f32);
                                     if active.target != next.target {
                                         active.target = next.target;
                                         active.remaining = (self.sr * 0.005).round().max(1.0) as usize;
                                     }
                                     self.trash(Garbage::Preview(p));
                                     return;
+                                }
+                                (Some(active), Some(next)) if active.span == next.span && active.token == next.token => {
+                                    p.pos = (old.pos / old.audio.sr as f64 * p.audio.sr as f64).rem_euclid(p.end);
+                                    next.levels = [0.0; 2];
+                                    next.remaining = (self.sr * 0.005).round().max(1.0) as usize;
                                 }
                                 (None, None) => p.pos = (old.pos / old.end) * p.end,
                                 _ => {}
@@ -2908,6 +2945,11 @@ impl Rt {
     }
 
     fn replace_preview(&mut self, next: Option<Box<Preview>>) {
+        if let Some((p, m)) = next.as_ref().and_then(|p| p.chord_mix.as_ref().map(|m| (p, m))) {
+            self.shared.set_chord_preview(m.audition_id, (p.pos / p.audio.sr as f64) as f32);
+        } else {
+            self.shared.set_chord_preview(self.shared.chord_preview().0, -1.0);
+        }
         let was_looping = self.loop_preview.take().is_some();
         let next_is_preset = next.as_ref().is_some_and(|p| p.preset);
         if let Some(mut old) = std::mem::replace(&mut self.preview, next) {
@@ -3655,6 +3697,10 @@ impl Rt {
             }
             if !pv.preset {
                 fset(&self.shared.preview_pos, (pv.pos / pv.audio.sr as f64) as f32);
+            }
+            if let Some(m) = &pv.chord_mix {
+                let pos = if pv.pos >= pv.end { -1.0 } else { (pv.pos / pv.audio.sr as f64) as f32 };
+                self.shared.set_chord_preview(m.audition_id, pos);
             }
             if pv.pos >= pv.end {
                 let done = self.preview.take().unwrap();

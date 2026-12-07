@@ -78,13 +78,18 @@ fn chord_audition_flags_and_stop_reach_the_running_app() {
         a,
         json!({
             "clipId": 9007199254740993_u64, "loop": 2, "channel": 10, "from": null, "to": null,
-            "mix": "chords", "structure": true, "detail": "simple", "once": true,
+            "mix": "chords", "structure": true, "detail": "simple", "once": true, "chord": null,
         })
     );
     let (_, a) = sent_for(&["chords", "--clip", "8", "--play", "--from", "3.25", "--to", "5"]);
     assert_eq!(a["mix"], "both");
     assert_eq!(a["from"], 3.25);
     assert_eq!(a["to"], 5.0);
+    let (_, a) = sent_for(&["chords", "--clip", "8", "--play", "--loop", "2", "--chord", "1"]);
+    assert_eq!(a["loop"], 2);
+    assert_eq!(a["chord"], 1);
+    assert_eq!(a["mix"], "chords");
+    assert_eq!(a["once"], true);
     assert_eq!(sent_for(&["preview-stop"]), ("preview_stop".into(), json!({})));
     assert!(usage_of(&["chords", "--clip", "8", "--play", "--mix", "dry"]).contains("--mix"));
     assert!(usage_of(&["chords", "--clip", "8", "--play", "--from", "3"]).contains("pair"));
