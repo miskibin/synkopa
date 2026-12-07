@@ -175,6 +175,15 @@ impl Engine {
         // graph build trusts what it is given — so the loaded project re-validates, and a
         // pattern whose loops would expand past the bound refuses the file with the same
         // error the write path uses (the summed bound, not per entry)
+        // entries a file can hold harmlessly are dropped first: 0.9.48 and older left a removed
+        // sampler channel's loop behind, and a default or unknown lane rate plays as 1/16 anyway
+        let channels: std::collections::HashSet<Id> = p.channels.iter().map(|c| c.id).collect();
+        for pt in &mut p.patterns {
+            pt.channel_rates
+                .retain(|ch, r| channels.contains(ch) && crate::model::LANE_RATES.contains(r) && *r != crate::model::DEFAULT_LANE_RATE);
+            pt.channel_loop_modes.retain(|ch, _| channels.contains(ch));
+            pt.channel_loops.retain(|ch, l| channels.contains(ch) && *l > 0);
+        }
         for i in 0..p.patterns.len() {
             p.patterns[i].fit_len();
             crate::ops::check_channel_loops(&p, &p.patterns[i]).map_err(|e| format!("not a Synkopa project: {e}"))?;

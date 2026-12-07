@@ -262,9 +262,12 @@ pub fn vary_replace(app: &dyn actions::Host, id: &str, index: usize) -> Result<V
     };
     app.engine().preview_stop();
     let result = app.engine().replace_with_variation(&input, &take.file).map_err(|e| e.to_string());
-    // replaced, or the clip changed under the takes: either way the next generate renders the range again
-    if let Ok(s) = current(&mut SESSION.lock(), id) {
-        s.vary = None;
+    // replaced, or the clip changed under the takes: either way the next generate renders the range
+    // again. Any other failure (a full disk, an edit in progress) keeps the takes for another try.
+    if result.as_ref().map_or_else(|e| e.contains(wave_engine::errors::VARY_CLIP_CHANGED), |_| true) {
+        if let Ok(s) = current(&mut SESSION.lock(), id) {
+            s.vary = None;
+        }
     }
     Ok(json!({"clipId": result?, "revision": app.engine().revision()}))
 }

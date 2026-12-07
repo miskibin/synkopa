@@ -64,7 +64,19 @@ impl Drop for ActiveJob {
 
 pub fn begin(clip: Option<u64>) -> R<ActiveJob> {
     let slot = if clip.is_some() { &ANALYSIS } else { &INSTALL };
-    let mut active = slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // a cancelled job (the dialog was closed) holds the slot until its next progress check:
+    // reopening the dialog waits for it instead of failing
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let mut active = loop {
+        let active = slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        match active.as_ref() {
+            Some(job) if job.cancelled.load(Ordering::Relaxed) && std::time::Instant::now() < deadline => {
+                drop(active);
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            _ => break active,
+        }
+    };
     if active.is_some() {
         return Err("a song structure operation is already in progress".into());
     }

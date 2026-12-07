@@ -4,10 +4,15 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
-## Unreleased
+## 0.9.49 — 2026-12-07
 
 ### Added
 
+- **Song Starter.** **File → New project…** opens one dialog for every way to start: an empty project, five generated genres under **Factory templates** (lofi, pop, trap, house, ambient) and your own templates under **My templates**. A genre makes a playable sketch in one click: drums, bass, chords and a melody on real instruments, each on its own mixer insert, ready to edit.
+- **Pump**, a tempo-synced ducking effect. Pick a curve, its length and depth, and Pump ducks the sound in time with the song. **Follow** makes it follow a kick instead: the notes played into the kick's insert (exact, ghost notes included) or its sound, with a threshold. **Split** ducks only the low end, so the top of a pad or a bass keeps its air.
+- **Channel Rack loops like FL Studio.** The loop button in the Rack's title bar loops every channel with notes at the next bar after its last note; a looped row's end is a yellow line you drag to set its length. Each row can have its own step size (1/8, 1/8 triplet, 1/16, 1/16 triplet, 1/32) from its right-click menu.
+- **Ctrl+F** opens the Library and puts the cursor in sample search.
+- The Browser's **Audio** tab selects several sounds (**Ctrl+click**, **Shift+click**, **Ctrl+A**) and deletes them with **Delete**, together with the clips and sampler channels that play them, in one undo step. Dragging several sounds drops them on the Playlist one track each.
 - **Hear a chord loop.** In **Detect tempo, key and chords…**, click **▶** next to a loop card to play it over and over: the song's own bars, the detected chords on the instrument picked for sending (or a piano), or both, with the sounding chord lit. Switching keeps the loop going; **Esc** stops. Click a single chord to hear it once. Nothing is added to the project until you send it.
 - **Chord loops.** **Detect tempo, key and chords…** now lists the progressions the song repeats, for example the verse and the chorus, as cards. Each card shows the chords, how many times the loop repeats and where it plays. Each chord is the one most repetitions play, so a bar the detector misheard once is outvoted. Loops are read on the song's own bars even when the recording does not line up with the project's grid or its tempo drifts, and start on the key's root chord where they have one. **Send loop to piano roll** writes the loop once, into a pattern whose clip repeats it under the song.
 - **Song sections.** Click **Sections** in the chords part of **Detect tempo, key and chords…** to see the song's intro, verse, chorus, bridge and other sections on the clip's timeline. Click a section to pick its bars. The chord loops are then found on the bars the song really plays and named after their section, for example **Verse** and **Chorus**. Sections use the all-in-one model (about 12 MB), downloaded once; audio not split into stems yet is split first. In the CLI: `synkopa chords --clip ID --structure` and `synkopa structure-model --install`.
@@ -21,6 +26,28 @@ shown in the app after an update and is published as the release notes (see
 - The **Detect tempo, key and chords…** dialog is redesigned. Tempo and key sit side by side with large readable results. Keys are spelled as they are written (Eb major, not D# major). Loop chords show their Roman numerals in the picked key. The timeline marks the song's form (where loop A, B… play). Click a letter there to pick that loop.
 - A detected tempo a hair off a whole BPM, such as 99.97 for a song made at 100, is shown as that whole BPM when the beat grids would stay within a sixteenth of each other over the clip.
 - **Master** masters less flat and with more impact. **Listen to the song** now sets a new **Punch** control that lifts the kick and snare on every hit: full on songs driven by drums, off for ballads and piano-and-voice songs. The glue only touches the loudest moments, so quiet parts stay quieter than the chorus. The clipper only joins in when the peaks need more than 4 dB of cutting. The tone EQ no longer brightens a mix whose tone already matches some genre of commercial master.
+
+- The **Warp** editor shows each of its 16 slots as its shape and has Draw and Erase tools for drawing curves directly.
+- Double-click a channel window's mixer box to show its insert in the docked Mixer: the window now moves out of the way instead of covering the strips it revealed.
+- While a pattern loops, scrolling or zooming the Piano roll keeps it where you are editing; **Shift+0** centres the playhead once. **Ctrl+B** puts the repeat right after the selection, and **Ctrl+Shift+Left/Right** rotates notes by a grid step within their bars.
+
+### Fixed
+
+- Channel Rack knobs no longer jump towards their end when grabbed.
+- Turning on a channel loop from a row's right-click menu works again in the desktop app.
+- Undo after swapping a sample with a middle-click restores the previous sample.
+- Submenus no longer close while you move the mouse diagonally towards them.
+- Opening a project without its plugins lets you insert a fresh copy of the same plugin right away.
+- A project saved after removing a sound that had a looped sampler channel opens again (it was refused as "not a Synkopa project").
+- With **Sections** on, **Send loop to piano roll** makes a pattern exactly as long as the loop, so its repeats stay with the song instead of drifting a bar per pass. A single missed downbeat no longer hides a loop.
+- Reopening **Detect tempo, key and chords…** while the sections analysis of the last opening is still stopping waits for it instead of reporting that one is already running.
+- Stopping a chord loop, or playing another, stops the render of the previous one at once, so the next one starts without a wait.
+- If **Replace** fails for a reason other than the clip having changed (a full disk, an edit still in progress), the rendered variations stay to try again.
+- The trap genre in the Song Starter always has its clap channel.
+- A generator in the Piano roll that writes past a Bar, Beat or Step loop grows the loop, so the new notes play.
+- **− bar** works on a pattern whose channels use the loop button's automatic loops.
+- In an odd meter (7/8) the short last cell of a triplet row no longer makes the pattern a bar longer.
+- **Ctrl+F** inside the Notebook or a rename field no longer jumps to sample search.
 
 ## 0.9.48 — 2026-12-04
 

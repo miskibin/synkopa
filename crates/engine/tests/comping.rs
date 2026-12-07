@@ -350,15 +350,26 @@ fn flatten_refuses_when_the_comp_changed_while_it_rendered() {
     let comp = comp_with(&srcs, vec![r(9001, 0.0, 8.0)]);
     e.apply(&[Op::PutComp { comp: comp.clone() }, Op::PutClips { clips: vec![comp_clip(0.0)] }], false, None).unwrap();
     e.save(&dir.join("song.synkopa")).unwrap();
-    let mut comp2 = comp.clone();
-    comp2.name = "Renamed".into();
-    let (e2, comp2) = (e.clone(), comp2);
+    // the edit keeps landing until the flatten returns: one fixed sleep raced the render on a
+    // loaded machine (the flatten could finish before the edit ran)
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (e2, comp2, done2) = (e.clone(), comp.clone(), done.clone());
     let edit = std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        e2.apply(&[Op::PutComp { comp: comp2 }], false, None).unwrap();
+        let mut n = 0u32;
+        while !done2.load(std::sync::atomic::Ordering::Relaxed) {
+            n += 1;
+            let mut c = comp2.clone();
+            c.name = format!("Renamed {n}");
+            e2.apply(&[Op::PutComp { comp: c }], false, None).unwrap();
+            std::thread::sleep(std::time::Duration::from_micros(200));
+        }
+        let mut c = comp2.clone();
+        c.name = "Renamed".into();
+        e2.apply(&[Op::PutComp { comp: c }], false, None).unwrap();
     });
     let srcs_before = e.project().sources.len();
     let r = e.flatten_comp(9100);
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
     edit.join().unwrap();
     let Err(msg) = r else {
         panic!("the flatten must refuse: the comp changed while it rendered");

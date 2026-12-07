@@ -71,7 +71,7 @@ export function fitBars(segs: readonly ChordSegment[], bars: readonly [number, n
     }
   }
   let k = -1;
-  for (let j = Math.max(0, count - nominal - 1); j < count; j++) if (Number.isFinite(best[j]) && (k < 0 || best[j] > best[k])) k = j;
+  for (let j = Math.max(0, count - nominal - 1); j < count; j++) if (Number.isFinite(best[j]) && (k < 0 || best[j] >= best[k])) k = j; // ties: the last, like Rust's max_by
   if (k < 0) return [...bars];
   const lines = [k];
   while (prev[k] >= 0) { k = prev[k]; lines.push(k); }
@@ -112,10 +112,12 @@ function vote(g: Bar[], p: number, stretches: [number, number, number, number][]
   const cells: number[][] = [], support: number[][] = [];
   let agree = 0, heard = 0;
   for (let o = 0; o < p; o++) {
-    const at: Bar[] = [];
-    for (const [f, t, ph, rot] of stretches) for (let b = f; b < t; b++) if ((b + 2 * p - (ph % p) - rot) % p === o) at.push(g[b]);
+    const all: Bar[] = [];
+    for (const [f, t, ph, rot] of stretches) for (let b = f; b < t; b++) if ((b + 2 * p - (ph % p) - rot) % p === o) all.push(g[b]);
+    // a bar read on a missed or extra downbeat sits out the vote, unless most bars here are like it
     const count = g[phase + o].cells.length;
-    if (at.some(b => b.cells.length !== count)) return null;
+    const at = all.filter(b => b.cells.length === count);
+    if (2 * at.length <= all.length) return null;
     const row: number[] = [], sup: number[] = [];
     for (let i = 0; i < count; i++) {
       // the bars vote for a major or minor chord, then for its most heard spelling (Gm or Gm7)

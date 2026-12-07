@@ -370,9 +370,10 @@ function AudioTab() {
   const list = createMemo(() => browserSources(S.project));
   const order = createMemo(() => list().map(s => s.id));
   // the rows Delete would remove (`srcTargets`): stale ids (an undone import) do not count
+  const live = createMemo(() => { const have = new Set(order()); return new Set(U.srcSel.filter(x => have.has(x))); });
   const isOn = (id: Id) => {
-    const sel = U.srcSel.filter(x => order().includes(x));
-    return sel.length ? sel.includes(id) : U.cur?.kind === 'audio' && U.cur.ref === id;
+    const sel = live();
+    return sel.size ? sel.has(id) : U.cur?.kind === 'audio' && U.cur.ref === id;
   };
   const importBtn = async () => {
     try { const paths = await be().pickAudioFiles(); if (paths) await importFiles(paths); }

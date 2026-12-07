@@ -163,7 +163,11 @@ function Rack(props: { z: number; docked?: boolean }) {
   const laneCell = (row: number, x: number) => {
     const c = chans()[row], u = c ? unitOf(c.id) : 1;
     const k = Math.max(0, Math.floor(posAt(x, geo().cw) / u + 1e-6));
-    return { k, s: Math.round(k * u * 1e4) / 1e4, u };
+    const s = Math.round(k * u * 1e4) / 1e4;
+    // the partial last cell of a triplet lane in an odd meter (7/8) ends on the pattern's end:
+    // a whole-cell note there would make the pattern a bar longer
+    const room = stepsOf(rawOf(pt())) - s;
+    return { k, s, u: room > 1e-4 && room < u ? Math.round(room * 1e4) / 1e4 : u };
   };
   /** The row's end the handle sits on, in lane steps: its loop, else the pattern's last step. */
   const handleAt = (ch: number) => { const p = rawOf(pt()), l = loopStepsOf(p, ch); return l > 0 ? l : laneStepsOf(p, ch); };

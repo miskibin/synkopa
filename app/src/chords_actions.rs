@@ -258,7 +258,10 @@ pub fn to_pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Valu
             let segs = loop_chords(l);
             let span_end = l.spans.iter().find(|s| s[0] <= l.start + 1e-6 && l.start < s[1]).map_or(l.start + l.len, |s| s[1]);
             let reps = ((span_end - l.start) / l.len + 1e-6).floor().max(1.0);
-            (segs, l.start, l.start + l.len, Some(reps * l.len))
+            // a loop read on detected downbeats (Sections) is a hair off the grid, like 16.02
+            // beats: its pattern repeats on the nearest sixteenth, not a whole bar later
+            let len = ((l.len * 4.0).round() / 4.0).max(0.25);
+            (segs, l.start, l.start + len, Some(reps * len))
         }
     };
     let channel = match arg(a, "channel") {

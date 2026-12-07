@@ -295,8 +295,11 @@ export function starterOps(p: Project, id: StarterId, seed: number, src: Starter
     ({ id: allocId(), name, color, len, minLen: len, notes, bar: 4, ...(style.swing ? { swing: style.swing } : {}) });
 
   // trap's halftime clap lands where a grid cannot: written straight into the pattern
-  const trapClaps: Note[] = id === 'trap'
-    ? [2, 2 + style.bars * 4 / 2].map(step => note(kitChannel(p, 'Clap').id, step, 0.3, undefined, 0.9, true))
+  // (a kit without a Clap channel gets one, in the same undo step as the rest)
+  const clap = id === 'trap' ? kitChannel(p, 'Clap') : null;
+  if (clap) push(...clap.ops);
+  const trapClaps: Note[] = clap
+    ? [2, 2 + style.bars * 4 / 2].map(step => note(clap.id, step, 0.3, undefined, 0.9, true))
     : [];
   const patDrums = style.drums.length || trapClaps.length ? lane('Drums', LANE_COLORS.drums, trapClaps) : null;
 
