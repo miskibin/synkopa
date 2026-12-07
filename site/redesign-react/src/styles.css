@@ -140,3 +140,7 @@ button,a{transition:color .18s ease,background-color .18s ease,box-shadow .18s e
 .wave-seek input{appearance:none;-webkit-appearance:none;background:transparent}
 .wave-seek input::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:1px;height:44px;background:transparent}
 .wave-seek input::-moz-range-thumb{width:1px;height:44px;border:0;background:transparent}
+/* Wide native demos: let the horizontal timelines and mixer breathe. */
+#record .media,#mix .media{justify-self:center;width:100%}
+#record .media img,#mix .media img{max-height:none;width:100%;height:auto}
+#record .chapter-copy h2,#mix .chapter-copy h2{max-width:18ch}
