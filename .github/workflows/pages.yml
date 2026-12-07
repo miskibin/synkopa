@@ -25,11 +25,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/redesign-react/package-lock.json
+      - name: Build the landing page
+        working-directory: site/redesign-react
+        run: npm ci && npm run build
+      # The React build becomes the home page; the user guide, blog, comparison and
+      # media stay as they are in site/. Files that exist in both keep the site/ copy.
+      - name: Assemble the site
+        run: |
+          mkdir _site
+          rsync -a --exclude redesign-react site/ _site/
+          cp -r --update=none site/redesign-react/dist/. _site/
+          cp site/redesign-react/dist/index.html _site/index.html
       - name: Generate and validate sitemaps
-        run: python3 scripts/generate_sitemaps.py
+        run: python3 scripts/generate_sitemaps.py _site
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: _site
       - id: deployment
         uses: actions/deploy-pages@v4
         continue-on-error: true
