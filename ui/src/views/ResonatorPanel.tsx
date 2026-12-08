@@ -197,7 +197,9 @@ export function ResonatorPanel(props: { c: ResChannel }) {
   // a fresh channel has no preset but has not been edited either
   const isInit = () => {
     const b = base(), d = resonatorDefault();
-    return b.preset == null && (Object.keys(d) as (keyof typeof d)[]).every(k => b[k] === d[k]);
+    // the preset is compared nullishly: the engine leaves out a `None` one, so a synced
+    // channel has no `preset` key at all where the local default holds null
+    return b.preset == null && (Object.keys(d) as (keyof typeof d)[]).every(k => k === 'preset' || b[k] === d[k]);
   };
   const excOptions = () => [t('b.res.excStrike'), t('b.res.excPluck'), t('b.res.excBow'), t('b.res.excDust')];
   const mtOptions = () => [t('b.res.mtPosition'), t('b.res.mtBrightness'), t('b.res.mtShimmer')];
@@ -215,7 +217,8 @@ export function ResonatorPanel(props: { c: ResChannel }) {
     say(props.c.name + ' · ' + t(labelKey).toLowerCase() + ' ' + valueLabel);
   };
 
-  const materialTarget = targetFor('material');
+  // an accessor: the window keeps this panel when it switches to another Resonator
+  const materialTarget = () => targetFor('material');
   const beginMaterial = () => controlTweak('material', RES_MATERIAL.max, 'b.res.material');
   let materialDrag: Tweak | null = null;
   let stopMaterial: (() => void) | null = null;
@@ -327,11 +330,11 @@ export function ResonatorPanel(props: { c: ResChannel }) {
           />
           {/* Continuous Material slider with clickable material anchor tick labels */}
           <div
-            class={['res-mat', { auto: isAutomated(materialTarget), ovr: isOverridden(materialTarget), 'loc-pulse': locateMatches(materialTarget) }]}
+            class={['res-mat', { auto: isAutomated(materialTarget()), ovr: isOverridden(materialTarget()), 'loc-pulse': locateMatches(materialTarget()) }]}
             title={t('b.res.materialTip')}
             onContextMenu={e => {
               e.preventDefault();
-              paramMenu(e.clientX, e.clientY, materialTarget, () => setMaterial(RES_MATERIAL.def, materialLabel(RES_MATERIAL.def)), props.c.color);
+              paramMenu(e.clientX, e.clientY, materialTarget(), () => setMaterial(RES_MATERIAL.def, materialLabel(RES_MATERIAL.def)), props.c.color);
             }}
           >
             <div class="res-mat-hd">

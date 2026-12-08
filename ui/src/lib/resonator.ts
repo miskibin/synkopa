@@ -188,6 +188,14 @@ export function decayFromNorm(t: number): number {
   return RES_DECAY_S.min * Math.pow(RES_DECAY_S.max / RES_DECAY_S.min, clamp01(t));
 }
 
+/** A continuous stand-in for `Math.round` (flat at the integers, no jump at the halves), so a Material
+ *  sweep moves each partial smoothly. Mirrors `soft_round` in `crates/engine/src/resonator.rs`. */
+export function softRound(x: number): number {
+  const tau = 2 * Math.PI;
+  const once = x - Math.sin(tau * x) / tau;
+  return once - Math.sin(tau * once) / tau;
+}
+
 /** Exact mirror of `resonator::mode_ratio_weight` in Rust. */
 export function modeRatioWeight(k: number, material: number, structure: number): [number, number] {
   const m = clamp01(material) * (RES_MATERIALS - 1);
@@ -201,7 +209,7 @@ export function modeRatioWeight(k: number, material: number, structure: number):
   let r: number;
   if (s < 0.2) {
     const pull = ((0.2 - s) / 0.2) * 0.45;
-    const harm = Math.max(1, Math.round(baseR));
+    const harm = Math.max(1, softRound(baseR));
     r = baseR + (harm - baseR) * pull;
   } else {
     const u = (s - 0.2) / 0.8;

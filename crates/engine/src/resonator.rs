@@ -25,6 +25,9 @@ use crate::processor::{ParamBlock, ProcessCtx, Processor};
 pub const MODES: usize = 24;
 /// Extra detuned beating modes for the Life control (doubles the 3 lowest/loudest modes).
 const BEAT_MODES: usize = 3;
+/// Lowest pitch the Karplus-Strong waveguide's preallocated delay line can hold. The modal bank
+/// has no such floor.
+const WG_MIN_HZ: f32 = 18.0;
 
 /// Number of distinct material anchor tables interpolated by the Material knob.
 pub const MATERIALS: usize = 5;
@@ -271,7 +274,7 @@ pub fn mode_ratio_weight(k: usize, material: f32, structure: f32) -> (f32, f32) 
     let r = if s < 0.2 {
         // Below 20 %: pull gently toward nearest harmonic integer for extra consonance.
         let pull = (0.2 - s) / 0.2 * 0.45;
-        let harm = base_r.round().max(1.0);
+        let harm = soft_round(base_r).max(1.0);
         base_r + (harm - base_r) * pull
     } else {
         // Above 20 %: stiff-string / thick-bar dispersion plus progressive inharmonic stretch.
@@ -281,6 +284,15 @@ pub fn mode_ratio_weight(k: usize, material: f32, structure: f32) -> (f32, f32) 
         base_r.powf(1.0 + 0.14 * u) * (1.0 + b * kf * kf).sqrt()
     };
     (r, weight)
+}
+
+/// A continuous stand-in for `round`: flat at every integer, with no jump at the half-integers,
+/// so a Material sweep moves each partial smoothly toward its nearest harmonic. Mirrored in
+/// `ui/src/lib/resonator.ts`.
+#[inline]
+pub fn soft_round(x: f32) -> f32 {
+    let once = x - (TAU * x).sin() / TAU;
+    once - (TAU * once).sin() / TAU
 }
 
 /// Strike position coordinate `x` in `[0.06, 0.50]` from normalized `position` (`0` = center/hollow, `1` = edge/bright).
@@ -471,6 +483,9 @@ pub struct ResVoice {
     wg_d_int: usize,
     wg_lp_g: f32,
     wg_rho: f32,
+    /// The waveguide sat out (Material away from String) since it last ran: its delay line holds
+    /// an old strike that must not replay when Material returns to String.
+    wg_stale: bool,
     /// Pick-position comb buffer for waveguide excitation (preallocated, small).
     comb_buf: Vec<f32>,
     comb_mask: usize,
@@ -521,7 +536,7 @@ pub struct ResVoice {
 impl ResVoice {
     /// Preallocates all buffers for `sr` (called off the audio thread).
     pub fn new(sr: f32) -> Self {
-        let max_period = ((sr / 18.0).ceil() as usize + 16).next_power_of_two().max(512);
+        let max_period = ((sr / WG_MIN_HZ).ceil() as usize + 16).next_power_of_two().max(512);
         let comb_len = max_period;
         Self {
             sr,
@@ -556,6 +571,7 @@ impl ResVoice {
             wg_d_int: 100,
             wg_lp_g: 0.25,
             wg_rho: 0.99,
+            wg_stale: false,
             comb_buf: vec![0.0; comb_len],
             comb_mask: comb_len - 1,
             comb_w: 0,
@@ -634,13 +650,7 @@ impl ResVoice {
         for b in &mut self.beat {
             b.reset();
         }
-        self.wg_buf.fill(0.0);
-        self.wg_w = 0;
-        self.wg_lp_prev = 0.0;
-        self.wg_ap_x1 = 0.0;
-        self.wg_ap_y1 = 0.0;
-        self.comb_buf.fill(0.0);
-        self.comb_w = 0;
+        self.clear_waveguide();
 
         self.exciter = p.exciter.min(3);
         self.exc_t = 0;
@@ -690,6 +700,18 @@ impl ResVoice {
         self.update_coefficients(1.0, p.motion_target);
     }
 
+    /// Silences the waveguide's delay line, loop filters and pick comb (bounded, allocation-free).
+    fn clear_waveguide(&mut self) {
+        self.wg_buf.fill(0.0);
+        self.wg_w = 0;
+        self.wg_lp_prev = 0.0;
+        self.wg_ap_x1 = 0.0;
+        self.wg_ap_y1 = 0.0;
+        self.comb_buf.fill(0.0);
+        self.comb_w = 0;
+        self.wg_stale = false;
+    }
+
     /// Marks the note as released (key up / end of MIDI note).
     pub fn release(&mut self) {
         self.released = true;
@@ -718,7 +740,9 @@ impl ResVoice {
         let shimmer_cents = if motion_target == 2 { mod_val * 10.0 * self.s_motion } else { 0.0 };
         let shimmer_mul = 2.0_f32.powf(shimmer_cents / 1200.0);
 
-        let f0 = (self.f0 * self.detune_note * bend).clamp(18.0, 0.44 * sr);
+        // The modal bank plays the real pitch, even below the waveguide's 18 Hz floor.
+        let f0 = (self.f0 * self.detune_note * bend).clamp(1.0, 0.44 * sr);
+        let wg_f0 = f0.max(WG_MIN_HZ);
         let eff_bright = self.eff_brightness(mod_val, motion_target);
         let pos_mod = if motion_target == 0 { mod_val * 0.18 * self.s_motion } else { 0.0 };
         let eff_pos = (self.s_pos + pos_mod).clamp(0.0, 1.0);
@@ -782,8 +806,8 @@ impl ResVoice {
         }
 
         // Karplus-Strong waveguide tuning (exact phase-compensated 2-point LP + Thiran allpass)
-        let period = sr / f0;
-        let w0 = TAU * f0 / sr;
+        let period = sr / wg_f0;
+        let w0 = TAU * wg_f0 / sr;
         // Loop damping LP weight g in [0.03, 0.46]
         let lp_g = (0.03 + 0.43 * (1.0 - eff_bright).powf(1.3)).clamp(0.02, 0.48);
         self.wg_lp_g = lp_g;
@@ -800,7 +824,7 @@ impl ResVoice {
         self.wg_ap_c = if den.abs() > 1e-6 { (num / den).clamp(-0.92, 0.92) } else { (1.0 - delta) / (1.0 + delta) };
 
         // Exact fundamental T60 loop gain compensated for |H_lp(e^{j w0})|
-        let t60_0 = fundamental_t60(f0, decay_eff);
+        let t60_0 = fundamental_t60(wg_f0, decay_eff);
         self.bow_t60_cached = fundamental_t60(self.f0, self.s_decay);
         let eff_hard = self.eff_hardness();
         let exc_cut = match self.exciter {
@@ -900,7 +924,7 @@ impl ResVoice {
                 } else {
                     self.bow_env = (self.bow_env - 1.0 / (rel_s * sr)).max(0.0);
                 }
-                if self.bow_env <= 1e-6 && self.dust_amp < 1e-5 {
+                if self.bow_env <= 1e-6 && self.dust_amp.abs() < 1e-5 {
                     0.0
                 } else {
                     if self.bow_env > 1e-4 {
@@ -998,6 +1022,9 @@ impl ResVoice {
         // 3. Karplus-Strong waveguide (active on the String end of Material)
         let wg_mix = string_wg_mix(self.s_mat);
         let y_wg = if wg_mix > 1e-4 {
+            if self.wg_stale {
+                self.clear_waveguide();
+            }
             // Pick-position comb on the EXCITATION going into the waveguide (never on output!)
             let x_pos = (strike_x(self.s_pos) + self.pos_offset).clamp(0.04, 0.50);
             let comb_d = ((self.wg_d_int as f32) * x_pos).round().clamp(1.0, (self.comb_buf.len() - 2) as f32) as usize;
@@ -1024,6 +1051,7 @@ impl ResVoice {
             self.wg_w = (self.wg_w + 1) & self.wg_mask;
             ap
         } else {
+            self.wg_stale = true;
             0.0
         };
 
@@ -1199,17 +1227,45 @@ impl BbdEnsemble {
 /// Shared per-channel Resonator effects: Ensemble (3-voice BBD chorus) → Space (`ReverbV2`).
 /// The index routes the audio; the bus id prevents carrying an effect to a
 /// different track or insert after a topology edit reuses that index.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FxRoute {
     pub chan: Id,
     pub dest: crate::synth::Dest,
     pub bus_id: Id,
 }
 
+/// The insert index of an unrouted channel's audition route: one effect serves every insert its
+/// live and pattern-mode notes go to (the master, the armed track's, a pattern's home), and plays
+/// out where the latest of those notes went. One per channel instead of one per channel and insert.
+pub const AUDITION: usize = usize::MAX;
+
+impl FxRoute {
+    /// The unrouted channel's audition route (see [`AUDITION`]).
+    pub fn audition(chan: Id) -> Self {
+        Self { chan, dest: crate::synth::Dest::Insert(AUDITION), bus_id: 0 }
+    }
+
+    /// Same channel, same kind of destination and the same bus: the running effect (and its
+    /// tail) carries over even when an edit moved that bus to another index.
+    pub fn same_bus(&self, other: &Self) -> bool {
+        use crate::synth::Dest;
+        let kind = |d: Dest| match d {
+            Dest::Track(_) => 0u8,
+            Dest::Insert(AUDITION) => 1,
+            Dest::Insert(_) => 2,
+            Dest::Click => 3,
+        };
+        self.chan == other.chan && self.bus_id == other.bus_id && kind(self.dest) == kind(other.dest)
+    }
+}
+
 /// A replacement route table allocates processors only for newly added routes.
 pub struct FxSlot {
     pub route: FxRoute,
     pub effect: Option<Box<ChannelFx>>,
+    /// Where the effect plays out: the route's own destination, or for an [`AUDITION`] route the
+    /// insert its latest note went to (set on the audio thread).
+    pub out: crate::synth::Dest,
 }
 
 /// Preallocated off the audio thread (`ChannelFx::new`), zero allocations in `process`.
@@ -1291,7 +1347,9 @@ impl ChannelFx {
             } else {
                 0.0
             };
-            self.tail_left = (tail_s * sr) as usize;
+            // A tail already ringing plays out even when Space was just turned down: skipping the
+            // reverb now would park its delay lines, and raising Space later would replay them.
+            self.tail_left = ((tail_s * sr) as usize).max(self.tail_left.saturating_sub(n));
         } else {
             self.tail_left = self.tail_left.saturating_sub(n);
         }
@@ -1829,6 +1887,125 @@ pub const PRESETS: &[Preset] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A Material sweep moves every partial continuously: no jump where the nearest harmonic
+    /// changes (a base ratio crossing x.5).
+    #[test]
+    fn a_material_sweep_moves_partials_without_jumps() {
+        // the pull scales the material's own motion by at most 1 + 0.45 · 3: a rounded target
+        // jumped by the full pull (0.45 at Structure 0) in one step
+        let base = |k: usize, m: f32| mode_ratio_weight(k, m, 0.2).0; // no pull at 20 %
+        for structure in [0.0, 0.1] {
+            for k in 1..MODES {
+                for i in 1..=10_000 {
+                    let (m0, m1) = ((i - 1) as f32 / 10_000.0, i as f32 / 10_000.0);
+                    let step = (mode_ratio_weight(k, m1, structure).0 - mode_ratio_weight(k, m0, structure).0).abs();
+                    let moved = (base(k, m1) - base(k, m0)).abs();
+                    assert!(step <= 3.0 * moved + 1e-3, "mode {k} at structure {structure}, material {m1}: step {step} vs {moved}");
+                }
+            }
+        }
+        // still a pull toward the harmonics
+        assert!((soft_round(2.4) - 2.0).abs() < (2.4f32 - 2.0).abs() * 0.5);
+        assert_eq!(soft_round(3.0), 3.0);
+    }
+
+    /// Material leaving String parks the waveguide; coming back must not replay the old strike.
+    #[test]
+    fn returning_to_string_does_not_replay_a_parked_waveguide() {
+        let mut p = Params { exciter: 0, material: 0.0, life: 0.0, motion: 0.0, decay: 8.0, ..Params::default() };
+        let mut v = ResVoice::new(48_000.0);
+        v.note_on(48, 0.9, &p, 3);
+        for _ in 0..4_800 {
+            v.sample(&p, 1.0);
+        }
+        assert!(v.wg_buf.iter().any(|x| x.abs() > 1e-4), "the strike rings in the waveguide");
+        p.material = 1.0;
+        for _ in 0..9_600 {
+            v.sample(&p, 1.0);
+        }
+        p.material = 0.0;
+        // the smoothed Material walks back under 30 %: the first waveguide step starts clean
+        let mut back = false;
+        for _ in 0..48_000 {
+            v.sample(&p, 1.0);
+            if string_wg_mix(v.s_mat) > 1e-4 {
+                back = true;
+                break;
+            }
+        }
+        assert!(back);
+        let left = v.wg_buf.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        assert!(left < 1e-6, "the old strike is still in the delay line: {left}");
+    }
+
+    /// A Dust note retires after note-off whatever the polarity of its last grain.
+    #[test]
+    fn dust_voices_retire_after_note_off() {
+        let p = Params { exciter: 3, decay: 0.08, life: 0.0, motion: 0.0, ..Params::default() };
+        for seed in 0..40 {
+            let mut v = ResVoice::new(48_000.0);
+            v.note_on(60, 0.9, &p, seed);
+            for _ in 0..9_600 {
+                v.sample(&p, 1.0);
+            }
+            v.release();
+            let done = (0..96_000).any(|_| {
+                v.sample(&p, 1.0);
+                v.spent()
+            });
+            assert!(done, "seed {seed}: the voice never retired (grain {})", v.dust_amp);
+        }
+    }
+
+    /// Notes below the waveguide's 18 Hz floor keep their own pitch in the modal bank.
+    #[test]
+    fn very_low_notes_keep_their_pitch() {
+        let p = Params { material: 0.25, life: 0.0, motion: 0.0, ..Params::default() };
+        let coefficient = |key: u8| {
+            let mut v = ResVoice::new(48_000.0);
+            v.note_on(key, 0.9, &p, 1);
+            v.modes[1].a1
+        };
+        assert_ne!(coefficient(10), coefficient(12), "keys 10 and 12 must not share a resonance");
+    }
+
+    /// Space turned down while notes still feed the channel: the tail drains instead of parking
+    /// in the reverb, so raising Space later does not replay it.
+    #[test]
+    fn space_turned_down_drains_its_tail() {
+        let sr = 48_000.0;
+        let n = 512;
+        let mut fx = ChannelFx::new(sr, n);
+        let mut p = Params { space: 1.0, ensemble: 0.0, ..Params::default() };
+        // a loud burst into a big Space
+        for b in 0..20 {
+            fx.clear_input();
+            for i in 0..n {
+                fx.buf_l[i] = if b < 4 { ((i * 7919) % 97) as f32 / 48.0 - 1.0 } else { 0.0 };
+                fx.buf_r[i] = fx.buf_l[i];
+            }
+            fx.dirty = true;
+            fx.process(n, &p, 120.0);
+        }
+        // Space off while a (silent) note keeps feeding the channel for 10 s
+        p.space = 0.0;
+        for _ in 0..(10.0 * sr) as usize / n {
+            fx.clear_input();
+            fx.dirty = true;
+            fx.process(n, &p, 120.0);
+        }
+        // Space back up with no new input: nothing of the old burst comes back
+        p.space = 1.0;
+        let mut peak = 0.0f32;
+        for _ in 0..40 {
+            fx.clear_input();
+            fx.dirty = true;
+            fx.process(n, &p, 120.0);
+            peak = fx.buf_l[..n].iter().chain(&fx.buf_r[..n]).fold(peak, |m, x| m.max(x.abs()));
+        }
+        assert!(peak < 1e-3, "the parked tail replayed: peak {peak}");
+    }
 
     #[test]
     fn ratios_are_sorted_and_anchored_at_fundamental() {

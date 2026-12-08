@@ -9,7 +9,7 @@ import { flipToSettings } from './pluginHeader';
 import { openRack } from './pattern';
 import { revealInPlaylist } from './ui';
 import { win } from './winOrder';
-import { toggleChannelWindow } from '../views/ChannelWindow';
+import { showInstrumentPage, toggleChannelWindow } from '../views/ChannelWindow';
 import { expandFxSections } from '../views/FxWindow';
 import { showKeysFace } from '../views/KeysPanel';
 import { showSynthParam } from '../views/SynthPanel';
@@ -51,6 +51,8 @@ export function openLocateSurface(target: AutoTarget): void {
       break;
     case 'synth': case 'keys': case 'musicBox': case 'resonator':
       if (win()?.id !== target.chanId) toggleChannelWindow(target.chanId); // open, never toggle shut
+      // the Functions page hides the instrument's controls (display: none): back to the instrument
+      showInstrumentPage();
       // the knob must be mounted for the pulse to reach it: a synth param sits on one of the
       // panel's tabs (the preset browser covers them all), a Keys param on the face, not the
       // library — both openers put the panel where the knob is

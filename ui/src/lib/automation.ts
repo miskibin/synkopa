@@ -580,6 +580,14 @@ export function parseAutoValue(p: Project, cat: Catalog | null, t: AutoTarget, t
   if (pan && /^\s*(c|cent(er|re))\s*$/i.test(text)) return normalize(p, cat, t, 0);
   // a mono width reads "mono" (widthText)
   if (t.kind === 'insertWidth' && /^\s*mono\s*$/i.test(text)) return 0;
+  // a Resonator choice reads as its label ("Pluck", "Shimmer", autoValueText): the label typed
+  // back picks that choice; its index still works too
+  if (t.kind === 'resonator' && (t.param === 'exciter' || t.param === 'motionTarget')) {
+    const keys = t.param === 'exciter' ? RES_EXC_KEYS : RES_MT_KEYS;
+    const typed = text.trim().toLowerCase();
+    const i = keys.findIndex(k => tl(k).toLowerCase() === typed);
+    if (i >= 0) return resonatorNorm(t.param, i);
+  }
   // a label in front of the number (an EQ band's "Q 0.71") is read past
   const m = /^\s*(?:[a-z]+\s+)?([-+]?\d*[.,]?\d+)\s*(k)?/i.exec(text);
   if (!m) return null;

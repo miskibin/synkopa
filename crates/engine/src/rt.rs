@@ -3956,6 +3956,12 @@ impl Rt {
                                             _ => continue,
                                         },
                                     };
+                                    // a Resonator note latches its exciter (and starts its
+                                    // smoothing) from the automation at its own beat: the block's
+                                    // automation is applied after its notes are scheduled
+                                    if ch.kind == VoiceKind::Resonator {
+                                        self.voices.res_onset = res_onset(tl, nt.chan, nb);
+                                    }
                                     play(
                                         &mut self.voices,
                                         &mut self.synths,
@@ -3972,6 +3978,7 @@ impl Rt {
                                         nt.fine,
                                         self.sr,
                                     );
+                                    self.voices.res_onset = None;
                                 }
                             }
                         }
@@ -4714,6 +4721,24 @@ fn drive_value(tl: &Timeline, d: &Drive, beat: f64) -> Option<f32> {
     }
     let &first = d.clips.first()?;
     env_at(first, tl.clips[first].start)
+}
+
+/// Resonator channel `chan`'s parameters with its automation's values at `beat`, if any of its
+/// controls is automated. Allocation-free.
+fn res_onset(tl: &Timeline, chan: usize, beat: f64) -> Option<crate::resonator::Params> {
+    let mut p = tl.chans.get(chan)?.res;
+    let mut automated = false;
+    for d in &tl.drives {
+        let TargetRt::ResKnob(i, k) = d.target else { continue };
+        if i != chan {
+            continue;
+        }
+        if let Some(v) = drive_value(tl, d, beat) {
+            k.set(&mut p, v);
+            automated = true;
+        }
+    }
+    automated.then_some(p)
 }
 
 /// Moves automated parameters to their value at `beat`. Allocation-free.

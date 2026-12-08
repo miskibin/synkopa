@@ -22,6 +22,8 @@ fn peak(x: &[f32]) -> f32 {
 
 fn project(notes: Vec<Note>, resonator: ResonatorState) -> Project {
     let mut p = Project::empty();
+    // the windows below are measured at 120 BPM (a beat is 0.5 s); the empty project has another tempo
+    p.bpm = 120.0;
     p.inserts[0].fx.clear();
     p.channels.push(Channel {
         name: "Resonator".into(),
@@ -309,10 +311,11 @@ fn no_clicks_at_note_end_retrigger_or_voice_steal() {
     assert!(sig_peak > 0.02, "bow note must sound (peak={sig_peak})");
     assert!(max_diff_at_end < sig_peak * 0.35 + 0.01, "click at bow note end: diff={max_diff_at_end:.5} vs peak={sig_peak:.5}");
 
-    // 2. Heavy polyphony triggering > 36 overlapping voices (forces voice stealing) must stay click-free & finite
+    // 2. Heavy polyphony: 48 distinct keys, all still ringing when the next starts, so more than
+    //    32 voices overlap and the steal branch runs (a repeated key would only cut its own voice)
     let mut notes = Vec::new();
     for i in 0..48 {
-        notes.push(note(i as f32 * 0.25, 16.0, 48 + (i % 24) as u8, 0.75));
+        notes.push(note(i as f32 * 0.25, 16.0, 36 + i as u8, 0.75));
     }
     let st2 = ResonatorState { decay: 5.0, ..Default::default() };
     let (l2, r2) = render_stereo(project(notes, st2), 4.0);
@@ -525,4 +528,78 @@ fn long_modal_decay_keeps_its_duration_at_double_sample_rate() {
     let high = measure(96_000);
     assert!((-30.0..-12.0).contains(&low), "48 kHz decay over 3 s was {low:.2} dB");
     assert!((low - high).abs() < 1.5, "48 kHz: {low:.2} dB, 96 kHz: {high:.2} dB");
+}
+
+fn auto_clip(id: Id, source: Id, len: f64) -> Clip {
+    Clip {
+        warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
+        id,
+        track: 0,
+        start: 0.0,
+        len,
+        offset: 0.0,
+        kind: ClipKind::Auto,
+        source,
+        muted: false,
+        gain: 0.0,
+        fade_in: 0.0,
+        fade_out: 0.0,
+        pan: 0.0,
+        norm: false,
+        rev: false,
+        tune: None,
+        stretch: 1.0,
+        resample: false,
+        follow_tempo: false,
+        pitch: 0.0,
+        insert: None,
+        root: 60,
+    }
+}
+
+/// An Exciter switch automated onto the very beat a note starts: the note plays the new exciter
+/// (the block's automation is applied after its notes are scheduled, so the note must read its
+/// own beat's value), the same as a note on a channel set to it from the start.
+#[test]
+fn a_note_on_an_exciter_switch_plays_the_new_exciter() {
+    let st = ResonatorState { exciter: 0, life: 0.0, motion: 0.0, ensemble: 0.0, space: 0.0, ..Default::default() };
+    // beat 1.0 (step 4): 24_000 samples at 120 BPM, inside a render block
+    let notes = vec![note(4.0, 4.0, 60, 0.9)];
+    let mut switched = project(notes.clone(), st.clone());
+    switched.automations.push(Automation {
+        id: 800,
+        name: "Exciter".into(),
+        color: "#38bdf8".into(),
+        target: AutoTarget::Resonator { chan_id: CH, param: "exciter".into() },
+        // Strike until beat 1, Pluck from it on
+        points: vec![AutoPoint::at(0.0, 0.0), AutoPoint::at(0.999, 0.0), AutoPoint::at(1.0, 1.0 / 3.0), AutoPoint::at(4.0, 1.0 / 3.0)],
+    });
+    switched.clips.push(auto_clip(801, 800, 4.0));
+    let pluck = project(notes.clone(), ResonatorState { exciter: 1, ..st.clone() });
+    let strike = project(notes, st);
+
+    let (a, _) = render_stereo(switched, 2.0);
+    let (b, _) = render_stereo(pluck, 2.0);
+    let (c, _) = render_stereo(strike, 2.0);
+    let w = 24_000..40_000;
+    let diff = |x: &[f32], y: &[f32]| rms(&x[w.clone()].iter().zip(&y[w.clone()]).map(|(p, q)| p - q).collect::<Vec<_>>());
+    assert!(rms(&b[w.clone()]) > 1e-3, "the note sounds");
+    assert!(diff(&b, &c) > 1e-3, "Pluck and Strike must differ for this test to mean anything");
+    assert!(diff(&a, &b) < diff(&b, &c) * 0.05, "the note kept the old exciter: {} vs {}", diff(&a, &b), diff(&b, &c));
+}
+
+/// A note panned hard left on a channel panned hard right is centred (`Note::pan` adds to the
+/// channel's pan), also through the Resonator's shared Ensemble + Space.
+#[test]
+fn note_pan_adds_to_the_channel_pan() {
+    let st = ResonatorState { life: 0.0, motion: 0.0, ensemble: 0.0, space: 0.0, ..Default::default() };
+    let mut opposed = project(vec![Note { pan: -1.0, ..note(0.0, 4.0, 60, 0.9) }], st.clone());
+    opposed.channels.iter_mut().find(|c| c.id == CH).unwrap().pan = 1.0;
+    let centred = project(vec![note(0.0, 4.0, 60, 0.9)], st);
+    let (l, r) = render_stereo(opposed, 2.0);
+    let (cl, cr) = render_stereo(centred, 2.0);
+    assert!(rms(&l) > rms(&cl) * 0.9 && rms(&r) > rms(&cr) * 0.9, "the note went silent or one-sided: L {} R {}", rms(&l), rms(&r));
+    assert!((rms(&l) - rms(&r)).abs() < rms(&l) * 0.05, "not centred: L {} R {}", rms(&l), rms(&r));
 }

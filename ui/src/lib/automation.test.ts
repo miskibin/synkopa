@@ -124,6 +124,23 @@ describe('automation of channels, synth and Keys parameters, and audio clips', (
     expect(targetLabel(p, cat, mat)).toMatch(/^Resonator · /);
   });
 
+  it('reads a Resonator choice back from the label it shows', () => {
+    const p = project();
+    const exc = { kind: 'resonator' as const, chanId: 7005, param: 'exciter' as const };
+    const mt = { kind: 'resonator' as const, chanId: 7005, param: 'motionTarget' as const };
+    for (const [t, n] of [[exc, 3], [mt, 2]] as const) {
+      for (let i = 0; i <= n; i++) {
+        const v = normalize(p, cat, t, i);
+        const shown = autoValueText(p, cat, t, v);
+        expect(parseAutoValue(p, cat, t, shown), shown).toBeCloseTo(v, 9);
+        expect(parseAutoValue(p, cat, t, ' ' + shown.toUpperCase() + ' ')).toBeCloseTo(v, 9);
+      }
+    }
+    // the index still works
+    expect(parseAutoValue(p, cat, exc, '1')).toBeCloseTo(normalize(p, cat, exc, 1), 9);
+    expect(parseAutoValue(p, cat, exc, 'Banjo')).toBeNull();
+  });
+
   it('round-trips every target through its normalisation', () => {
     const p = project();
     for (const t of targets) {

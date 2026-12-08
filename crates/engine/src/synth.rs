@@ -331,6 +331,9 @@ pub struct VoicePool {
     res_seq: u32,
     /// Shared Ensemble + Space per Resonator channel and destination, sorted by route.
     res_fx: Vec<crate::resonator::FxSlot>,
+    /// The parameters the next Resonator note starts from instead of its channel's current ones
+    /// (a sequenced note's automation at its own beat). Taken by that note.
+    pub res_onset: Option<crate::resonator::Params>,
 }
 
 /// A live note's length: it lasts until its key comes up.
@@ -357,6 +360,23 @@ fn exp_ramp(v0: f32, v1: f32, t: f32, dur: f32) -> f32 {
 
 pub fn mtof(key: f32) -> f32 {
     440.0 * 2f32.powf((key - 69.0) / 12.0)
+}
+
+/// The Ensemble + Space a Resonator voice of `chan` playing to `dest` sums into: its route,
+/// else (an unrouted channel's live or pattern-mode note to an insert) the channel's audition
+/// route, which then plays out to `dest`. `res_fx` is sorted by route.
+fn res_fx_for(res_fx: &mut [crate::resonator::FxSlot], chan: Id, dest: Dest) -> Option<&mut crate::resonator::ChannelFx> {
+    let key = |s: &crate::resonator::FxSlot| (s.route.chan, s.route.dest);
+    let i = match res_fx.binary_search_by_key(&(chan, dest), key) {
+        Ok(i) => i,
+        Err(_) if matches!(dest, Dest::Insert(_)) => {
+            let i = res_fx.binary_search_by_key(&(chan, Dest::Insert(crate::resonator::AUDITION)), key).ok()?;
+            res_fx[i].out = dest;
+            i
+        }
+        Err(_) => return None,
+    };
+    res_fx[i].effect.as_deref_mut()
 }
 
 /// Balance pan law shared with the mixer: the far side is attenuated linearly.
@@ -401,17 +421,24 @@ impl VoicePool {
             res_voices: (0..MAX_RES_SLOTS).map(|_| crate::resonator::ResVoice::new(sr)).collect(),
             res_seq: 0,
             res_fx: Vec::new(),
+            res_onset: None,
         }
     }
 
-    /// Keeps the tails of unchanged routes. The old table and unused states go to off-thread disposal.
+    /// Keeps the tails of routes that stay (matched by bus id, so a bus that only moved to
+    /// another index keeps its tail). The old table and unused states go to off-thread disposal.
+    /// Linear matching: the tables hold a few routes per Resonator channel; allocation-free.
     pub fn replace_res_fx(&mut self, mut next: Vec<crate::resonator::FxSlot>) -> Vec<crate::resonator::FxSlot> {
         for slot in &mut next {
             if slot.effect.is_some() {
                 continue;
             }
-            if let Ok(i) = self.res_fx.binary_search_by_key(&slot.route, |s| s.route) {
-                std::mem::swap(&mut slot.effect, &mut self.res_fx[i].effect);
+            if let Some(old) = self.res_fx.iter_mut().find(|o| o.effect.is_some() && o.route.same_bus(&slot.route)) {
+                std::mem::swap(&mut slot.effect, &mut old.effect);
+                // an audition effect plays on where its tail was going
+                if slot.route.dest == crate::synth::Dest::Insert(crate::resonator::AUDITION) {
+                    slot.out = old.out;
+                }
             }
         }
         std::mem::replace(&mut self.res_fx, next)
@@ -922,7 +949,8 @@ impl VoicePool {
                         let ov = &mut self.voices[oi];
                         ov.held = false;
                         ov.sus = false;
-                        ov.cut_at = ov.t;
+                        // the fade starts where the new note does (as for a repeat), not now
+                        ov.cut_at = ov.t.saturating_add(delay.saturating_sub(ov.delay));
                     }
                 }
                 // Pick a free slot in `self.res_voices`, or recycle the oldest resonator voice's slot.
@@ -953,7 +981,8 @@ impl VoicePool {
                 };
                 self.res_seq = self.res_seq.wrapping_add(1);
                 let seed = self.res_seq.wrapping_mul(0x9E37_79B9) ^ (ch.id as u32).wrapping_mul(0x85EB_CA6B);
-                self.res_voices[slot].note_on(key, vel, &ch.res, seed);
+                let onset = self.res_onset.take().unwrap_or(ch.res);
+                self.res_voices[slot].note_on(key, vel, &onset, seed);
                 let res_pan = self.res_voices[slot].pan;
                 let level = gain * crate::resonator::HEADROOM;
                 let i = self.trigger(VoiceKind::Resonator, dest, idx, ch.id, delay, end, level, 1.0);
@@ -1229,13 +1258,12 @@ impl VoicePool {
                     continue;
                 };
                 let res_p = chans.get(v.chan).map(|c| c.res).unwrap_or_default();
-                let effect = self
-                    .res_fx
-                    .binary_search_by_key(&(v.chan_id, v.dest), |s| (s.route.chan, s.route.dest))
-                    .ok()
-                    .and_then(|i| self.res_fx[i].effect.as_deref_mut());
+                let effect = res_fx_for(&mut self.res_fx, v.chan_id, v.dest);
                 let mut effect = effect.filter(|fx| n <= fx.buf_l.len());
-                let (vpl, vpr) = pan_gains(v.pan);
+                // into the shared effects with the note's and the channel's pan added (one balance
+                // law, as on the dry path): the effect's output then takes the channel's gain only
+                let (vpl, vpr) = pan_gains(pan);
+                let (vpl0, vpr0) = pan_gains(pan0);
                 let fade_n = (0.0002 * sr).max(1.0);
                 for i in start..n {
                     if v.t >= v.len {
@@ -1253,8 +1281,9 @@ impl VoicePool {
                     let y = rv.sample(&res_p, bend * slide) * fade;
                     if let Some(fx) = effect.as_deref_mut() {
                         let a = y * v.vel;
-                        fx.buf_l[i] += a * vpl;
-                        fx.buf_r[i] += a * vpr;
+                        let t = i as f32 * inv_n;
+                        fx.buf_l[i] += a * (vpl0 + (vpl - vpl0) * t);
+                        fx.buf_r[i] += a * (vpr0 + (vpr - vpr0) * t);
                         fx.dirty = true;
                     } else {
                         let (gl, gr) = side(i);
@@ -1560,7 +1589,7 @@ impl VoicePool {
             if !c.on && c.gain0 == 0.0 {
                 continue;
             }
-            let (out_l, out_r): (&mut [f32], &mut [f32]) = match slot.route.dest {
+            let (out_l, out_r): (&mut [f32], &mut [f32]) = match slot.out {
                 Dest::Track(t) => match tracks.get_mut(t) {
                     Some((l, r)) => {
                         track_dirty[t] = true;
@@ -1577,16 +1606,13 @@ impl VoicePool {
                 },
                 Dest::Click => continue,
             };
+            // the channel's pan was applied per voice on the way in (added to the note's)
             let g1 = if c.on { c.gain } else { 0.0 };
             let g0 = if c.on { c.gain0 } else { 0.0 };
-            let (pl1, pr1) = pan_gains(c.pan);
-            let (pl0, pr0) = pan_gains(c.pan0);
-            let (gl1, gr1) = (g1 * pl1, g1 * pr1);
-            let (gl0, gr0) = (g0 * pl0, g0 * pr0);
             for i in 0..len {
-                let t = i as f32 * inv_n;
-                out_l[i] += fx.buf_l[i] * (gl0 + (gl1 - gl0) * t);
-                out_r[i] += fx.buf_r[i] * (gr0 + (gr1 - gr0) * t);
+                let g = g0 + (g1 - g0) * (i as f32 * inv_n);
+                out_l[i] += fx.buf_l[i] * g;
+                out_r[i] += fx.buf_r[i] * g;
             }
         }
     }
@@ -1626,4 +1652,82 @@ pub(crate) fn region(start: f32, end: f32, frames: usize) -> (f64, f64) {
     let lo = (start as f64 * n).floor().clamp(0.0, (n - 1.0).max(0.0));
     let hi = (end as f64 * n).ceil().clamp(lo + 1.0, n.max(lo + 1.0));
     (lo, hi)
+}
+
+#[cfg(test)]
+mod resonator_pool_tests {
+    use super::*;
+
+    fn resonator_chan() -> ChanRt {
+        ChanRt {
+            id: 7,
+            kind: VoiceKind::Resonator,
+            sample: None,
+            smp: crate::rt::SmpRt::default(),
+            slices: None,
+            keys: None,
+            keys_release: -1.0,
+            keys_sw: None,
+            keys_auto: None,
+            keys_dynamics: 1.0,
+            keys_knobs: crate::rt::KeysKnobs::from_state(&crate::model::KeysState::default()),
+            keys_strings: &[],
+            mb_ring: 0.0,
+            mb_brightness: 0.0,
+            mb_body: 0.0,
+            mb_mechanical: 0.0,
+            mb_spread: 0.0,
+            mb_release: 0.0,
+            res: crate::resonator::Params::default(),
+            root: 60,
+            gain: 1.0,
+            pan: 0.0,
+            gain0: 1.0,
+            pan0: 0.0,
+            on: true,
+            insert: None,
+            heard: None,
+            midi_out: None,
+            home: 0,
+            func: crate::model::ChanFunc::default(),
+        }
+    }
+
+    fn fill(pool: &mut VoicePool, ch: &ChanRt) {
+        for k in 0..MAX_RES_ACTIVE as u8 {
+            assert!(pool.note(ch, 0, Dest::Track(0), 0, NoteEnd::Timed(4.0), 30 + k, 0.8, 1.0, 0.0, 0.0));
+        }
+    }
+
+    fn cut(pool: &VoicePool) -> Vec<u32> {
+        pool.voices.iter().filter(|v| v.alive && v.kind == VoiceKind::Resonator && v.cut_at != u32::MAX).map(|v| v.cut_at).collect()
+    }
+
+    /// The 33rd overlapping note steals the oldest voice, and its 6 ms fade starts where the new
+    /// note does: 900 samples into the block, not at the block's start.
+    #[test]
+    fn a_steal_fades_out_at_the_replacing_notes_onset() {
+        let ch = resonator_chan();
+        let mut pool = VoicePool::new(48_000.0);
+        fill(&mut pool, &ch);
+        assert!(cut(&pool).is_empty(), "32 voices fit");
+        assert!(pool.note(&ch, 0, Dest::Track(0), 900, NoteEnd::Timed(4.0), 100, 0.8, 1.0, 0.0, 0.0));
+        assert_eq!(cut(&pool), vec![900]);
+
+        let mut pool = VoicePool::new(48_000.0);
+        fill(&mut pool, &ch);
+        assert!(pool.note(&ch, 0, Dest::Track(0), 0, NoteEnd::Timed(4.0), 100, 0.8, 1.0, 0.0, 0.0));
+        assert_eq!(cut(&pool), vec![0], "a replacement at once fades the victim at once");
+    }
+
+    /// A sequenced note's onset parameters (its automation at its own beat) win over the
+    /// channel's current ones, and only for that note.
+    #[test]
+    fn onset_parameters_are_used_once() {
+        let ch = resonator_chan();
+        let mut pool = VoicePool::new(48_000.0);
+        pool.res_onset = Some(crate::resonator::Params { exciter: 1, ..ch.res });
+        assert!(pool.note(&ch, 0, Dest::Track(0), 0, NoteEnd::Timed(1.0), 60, 0.8, 1.0, 0.0, 0.0));
+        assert!(pool.res_onset.is_none(), "taken by the note");
+    }
 }

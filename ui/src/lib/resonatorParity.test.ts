@@ -9,7 +9,7 @@ import {
   RES_SPACE, RES_STRUCTURE, RES_SUSTAIN,
 } from '../api/types';
 import {
-  modeProfile, mutateResonator, RES_MATERIAL_RATIOS, RES_MATERIAL_WEIGHTS,
+  modeProfile, modeRatioWeight, mutateResonator, softRound, RES_MATERIAL_RATIOS, RES_MATERIAL_WEIGHTS,
   RES_MODES, RES_PRESETS, resonatorDefault, resonatorError,
 } from './resonator';
 
@@ -114,5 +114,24 @@ describe('the UI Resonator tables and constants mirror crates/engine/src/resonat
     expect(resonatorError(mut)).toBeNull();
     expect(Math.abs(mut.hardness - base.hardness)).toBeLessThanOrEqual(10);
     expect(Math.abs(mut.material - base.material)).toBeLessThanOrEqual(10);
+  });
+
+  it('moves the spectrum partials continuously through a Material sweep (as the engine does)', () => {
+    expect(source).toContain('pub fn soft_round');
+    expect(source).toContain('let harm = soft_round(base_r).max(1.0);');
+    expect(softRound(3)).toBeCloseTo(3, 9);
+    // the pull scales the material's own motion by at most 1 + 0.45 · 3 (a rounded target
+    // jumped by the whole pull, 0.45 at Structure 0, in one step); 20 % Structure has no pull
+    const base = (k: number, m: number) => modeRatioWeight(k, m, 0.2)[0];
+    for (const structure of [0, 0.1]) {
+      for (let k = 1; k < RES_MODES; k++) {
+        for (let i = 1; i <= 2000; i++) {
+          const [m0, m1] = [(i - 1) / 2000, i / 2000];
+          const step = Math.abs(modeRatioWeight(k, m1, structure)[0] - modeRatioWeight(k, m0, structure)[0]);
+          const moved = Math.abs(base(k, m1) - base(k, m0));
+          if (step > 3 * moved + 1e-3) expect.fail(`mode ${k} at structure ${structure}, material ${m1}: ${step} vs ${moved}`);
+        }
+      }
+    }
   });
 });

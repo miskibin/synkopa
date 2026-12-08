@@ -511,6 +511,11 @@ pub(crate) struct Core {
     /// Last Resonator params sent to the audio thread.
     resonators: HashMap<Id, crate::resonator::Params>,
     resonator_routes: Vec<crate::resonator::FxRoute>,
+    /// The last timeline did not fit in the audio command queue: the next sync sends one again.
+    timeline_retry: bool,
+    /// Resonator routes or parameters did not fit in the audio command queue: the next sync
+    /// sends them again.
+    res_retry: bool,
     /// Plugin-instrument channels an instance was made for (or failed to be: the error is in
     /// `fx_errors`), with the plugin it hosts. A failed one is retried when its plugin changes
     /// or the audio device is rebuilt, not on every edit.
@@ -741,6 +746,8 @@ impl Engine {
                 synths: HashMap::new(),
                 resonators: HashMap::new(),
                 resonator_routes: Vec::new(),
+                timeline_retry: false,
+                res_retry: false,
                 plugs: HashMap::new(),
                 keys: HashMap::new(),
             }),
@@ -1992,6 +1999,10 @@ impl Engine {
         {
             // finished time-stretches replace their resampled stand-ins
             let mut c = self.core.lock();
+            // what a full audio command queue turned away goes out once there is room again
+            if c.timeline_retry || c.res_retry {
+                self.sync(&mut c, Dirty::default());
+            }
             if c.sources.poll_stretch() {
                 self.sync(&mut c, Dirty { timeline: true, ..Default::default() });
                 self.changed(c);
@@ -2485,5 +2496,94 @@ mod sent_clip_audio_tests {
         e.open(&path).unwrap();
         assert!(e.core.lock().sent_clip_audio.is_empty(), "opened project");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod full_queue_tests {
+    use super::*;
+
+    const RES: Id = 9100;
+
+    fn engine() -> (Arc<Engine>, Rt) {
+        let mut p = Project::empty();
+        p.channels.push(Channel::new(RES, "R", "#4ea8c9", ChannelSrc::Resonator { resonator: Default::default() }));
+        let e = Engine::new(p, Arc::new(NoPlugins));
+        let rt = e.create_rt(48_000.0, 512);
+        (e, rt)
+    }
+
+    fn fill_queue(e: &Engine) {
+        let mut c = e.core.lock();
+        let w = c.wires.as_mut().unwrap();
+        while w.cmds.push(Cmd::Silence).is_ok() {}
+    }
+
+    fn drain(rt: &mut Rt) {
+        let (mut l, mut r) = (vec![0.0; 512], vec![0.0; 512]);
+        for _ in 0..64 {
+            rt.process(&mut l, &mut r, None);
+        }
+    }
+
+    /// What a full audio command queue turned away is not forgotten: the Resonator parameter
+    /// cache stays behind until the values reach the audio thread, and a dropped timeline is sent
+    /// again, without another edit marking anything dirty.
+    #[test]
+    fn resonator_params_and_the_timeline_retry_after_a_full_queue() {
+        let (e, mut rt) = engine();
+        drain(&mut rt);
+        fill_queue(&e);
+
+        let mut ch = e.core.lock().project.channel(RES).unwrap().clone();
+        let ChannelSrc::Resonator { resonator } = &mut ch.src else { unreachable!() };
+        resonator.material = 80.0;
+        let want = resonator.to_params();
+        e.apply(&[Op::PutChannel { channel: ch, index: None }], false, None).unwrap();
+        {
+            let c = e.core.lock();
+            assert_ne!(c.resonators.get(&RES), Some(&want), "the cache must not run ahead of the audio thread");
+            assert!(c.res_retry);
+        }
+        e.apply(&[Op::SetBpm { bpm: 100.0 }], false, None).unwrap();
+        assert!(e.core.lock().timeline_retry, "a dropped timeline is remembered");
+
+        drain(&mut rt);
+        // the periodic retry (housekeeping) with nothing marked dirty
+        {
+            let mut c = e.core.lock();
+            e.sync(&mut c, Dirty::default());
+            assert_eq!(c.resonators.get(&RES), Some(&want));
+            assert!(!c.res_retry && !c.timeline_retry);
+        }
+    }
+
+    /// New Resonator routes and the timeline whose notes use them go out together: with no room
+    /// for both, both wait.
+    #[test]
+    fn new_routes_and_their_timeline_wait_for_each_other() {
+        let (e, mut rt) = engine();
+        drain(&mut rt);
+        let before = e.core.lock().resonator_routes.clone();
+        {
+            let mut c = e.core.lock();
+            let w = c.wires.as_mut().unwrap();
+            while w.cmds.slots() > 1 {
+                let _ = w.cmds.push(Cmd::Silence);
+            }
+        }
+        // a second Resonator: a new route and a new timeline
+        let ch = Channel::new(RES + 1, "R2", "#4ea8c9", ChannelSrc::Resonator { resonator: Default::default() });
+        e.apply(&[Op::PutChannel { channel: ch, index: None }], false, None).unwrap();
+        {
+            let c = e.core.lock();
+            assert_eq!(c.resonator_routes, before, "one free slot holds the routes back");
+            assert!(c.timeline_retry, "and the timeline with them");
+        }
+        drain(&mut rt);
+        let mut c = e.core.lock();
+        e.sync(&mut c, Dirty::default());
+        assert_eq!(c.resonator_routes.len(), before.len() + 1);
+        assert!(!c.timeline_retry && !c.res_retry);
     }
 }

@@ -39,6 +39,11 @@ import { prefs, setPref } from '../state/prefs';
 /** The channel window's page: its instrument, or its Functions (FL's Miscellaneous settings). */
 const [chPage, setChPage] = createSignal<'inst' | 'func'>('inst');
 
+/** Shows the instrument page of the channel window (Locate: a control on it must be visible). */
+export function showInstrumentPage(): void {
+  setChPage('inst');
+}
+
 /** The insert a channel is heard on: its own, else the track of the first playlist clip of a pattern with its
  *  notes (rt.rs `ChanRt::heard`); null when it plays nowhere yet. */
 export function chanHeardInsert(c: Channel): Id | null {
