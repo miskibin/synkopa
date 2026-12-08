@@ -71,6 +71,11 @@ pub(crate) fn installed_banks_in(dir: &Path) -> Result<Vec<String>, String> {
             continue;
         }
         let n = e.file_name().to_string_lossy().into_owned();
+        // the installers' staging and rollback folders (`.Name.staging`,
+        // `.Name.old`) live beside the banks and must never read as installed
+        if n.starts_with('.') {
+            continue;
+        }
         // a bank whose dsconfig cannot be stat-ed (permissions) is an access
         // error, not a bank to hide: an empty list would send the default bake
         // after a bank that is actually there
@@ -199,5 +204,22 @@ mod tests {
         assert_eq!(frames, [44, 43, 43, 43, 64]);
         // The 500 ms phonemizer pad rounds the same way.
         assert_eq!(boundary(PAD_MS, FRAME_MS), 44);
+    }
+
+    /// The installers' staging and rollback folders live beside the banks;
+    /// discovery must never read them as installed banks.
+    #[test]
+    fn installed_banks_skip_the_installers_scratch_folders() {
+        let dir = std::env::temp_dir().join(format!("wave-voice-lib-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Chiaki")).unwrap();
+        std::fs::write(dir.join("Chiaki/dsconfig.yaml"), "acoustic: files/a.onnx").unwrap();
+        std::fs::create_dir_all(dir.join(".Chiaki.staging")).unwrap();
+        std::fs::write(dir.join(".Chiaki.staging/dsconfig.yaml"), "acoustic: files/a.onnx").unwrap();
+        std::fs::create_dir_all(dir.join(".Chiaki.old")).unwrap();
+        std::fs::write(dir.join(".Chiaki.old/dsconfig.yaml"), "acoustic: files/a.onnx").unwrap();
+        let found = installed_banks_in(&dir).unwrap();
+        assert_eq!(found, ["Chiaki"], "staging and rollback folders are not banks");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

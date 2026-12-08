@@ -109,10 +109,14 @@ pub fn unpack_bank(archive: &Path, banks_dir: &Path, name: &str) -> Result<PathB
         std::fs::rename(&bank_dir, &old).map_err(|e| fail(e.to_string()))?;
     }
     if let Err(e) = std::fs::rename(&staging, &bank_dir) {
+        let mut msg = fail(e.to_string());
         if had_previous {
-            let _ = std::fs::rename(&old, &bank_dir);
+            // put the previous bank back; if even that fails, say where it is
+            if let Err(rb) = std::fs::rename(&old, &bank_dir) {
+                msg = format!("{msg}; restoring the previous bank failed too ({rb}) — it is left in {}", old.display());
+            }
         }
-        return Err(fail(e.to_string()));
+        return Err(msg);
     }
     let _ = std::fs::remove_dir_all(&old);
     Ok(bank_dir)
