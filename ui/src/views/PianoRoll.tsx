@@ -46,7 +46,7 @@ import { WindowBoundary } from '../ui/PanelBoundary';
 import { typingHeld } from '../state/typingKeys';
 import { noteClip, setNoteClip } from '../state/noteClipboard';
 import { addFrameTask, fitCanvas, fonts, Layer } from '../ui/frameLoop';
-import { dprOf } from '../ui/surfaces';
+import { dprOf, winOf } from '../ui/surfaces';
 import { Icon } from '../ui/icons';
 import { drawRecNotes, drawRollLane, drawRoll, rollX, rollY, type RollGeo, type RollLaneMode } from './patternDraw';
 import { noteEndNear, onNoteEdge } from './roll/edge';
@@ -352,11 +352,6 @@ function Roll(props: { z: number; docked?: boolean }) {
     phead.style.transform = `translateX(${Math.round(x)}px)`;
     phRuler.style.transform = `translateX(${Math.round(x) - KW}px)`;
   })));
-  onMount(() => {
-    const up = () => { dragging = false; };
-    window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
-    onCleanup(() => { window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); });
-  });
   /** Where the pointer last was over the grid (canvas px), for zooming around it; null = outside. */
   let ptr: { x: number; y: number } | null = null;
   /** The grid's box on screen (the keyboard excluded): auto-scroll zones of the drags. */
@@ -514,10 +509,21 @@ function Roll(props: { z: number; docked?: boolean }) {
     const mine = held;
     be().typingNote({ ch: ch().id, key, vel, on: true }).catch(err => { if (held === mine) held = null; console.warn(err); });
   };
-  // the button can be let go over another app (Alt+Tab mid-drag): no pointerup arrives here, so let go on blur
-  const dropHeld = () => holdNote(null);
-  window.addEventListener('blur', dropHeld);
-  onCleanup(() => { window.removeEventListener('blur', dropHeld); holdNote(null); });
+  onMount(() => {
+    const w = winOf(cv);
+    const up = () => { dragging = false; };
+    // A release over another app never reaches this window.
+    const blur = () => { up(); holdNote(null); };
+    w.addEventListener('pointerup', up);
+    w.addEventListener('pointercancel', up);
+    w.addEventListener('blur', blur);
+    onCleanup(() => {
+      w.removeEventListener('pointerup', up);
+      w.removeEventListener('pointercancel', up);
+      w.removeEventListener('blur', blur);
+      holdNote(null);
+    });
+  });
   const ctx: RollCtx = {
     pt: () => pt(), ch: () => rawOf(ch()), notes: notesRaw, chanNotes: () => chanNotes(), chans: chansMap,
     geo, snap: () => snapNow(),

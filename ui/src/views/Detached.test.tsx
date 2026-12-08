@@ -7,7 +7,10 @@ import type { MockBackend } from '../api/mock';
 import { syncEngine } from '../test/engine';
 import { settle } from '../test/settle';
 
-vi.mock('../ui/Confirm', () => ({ confirmUnsaved: async () => 'discard', confirmRecover: async () => 'later' }));
+vi.mock('../ui/Confirm', async importOriginal => ({
+  ...await importOriginal<typeof import('../ui/Confirm')>(),
+  confirmUnsaved: async () => 'discard', confirmRecover: async () => 'later',
+}));
 
 let mock: MockBackend;
 let store: typeof import('../state/store');
@@ -153,6 +156,62 @@ describe('detaching a panel', () => {
     popup.dispatchEvent(new popup.KeyboardEvent('keydown', { key: 'F8' }));
     off();
     expect(keys, 'heard while detached, not after the window left').toEqual(['F9']);
+  });
+
+  it('releases typing notes on popup blur and on closing the focused panel with Escape', async () => {
+    const { App } = await import('../App');
+    const { setTypingOn, typingHeld } = await import('../state/typingKeys');
+    const { openRack } = await import('../state/pattern');
+    render(() => <App />);
+    settle();
+    openRack();
+    D.detachPane('mix');
+    settle();
+    const rack = ui.U.rackWin;
+    expect(rack).not.toBeNull();
+
+    setTypingOn(true);
+    try {
+      const pressNote = () => popup.dispatchEvent(new popup.KeyboardEvent('keydown', { key: 'z', code: 'KeyZ' }));
+      pressNote();
+      expect(typingHeld()).toHaveLength(1);
+      popup.dispatchEvent(new popup.Event('blur'));
+      expect(typingHeld()).toEqual([]);
+
+      pressNote();
+      expect(typingHeld()).toHaveLength(1);
+      popup.dispatchEvent(new popup.KeyboardEvent('keydown', { key: 'Escape' }));
+      settle();
+      expect(typingHeld()).toEqual([]);
+      expect(ui.U.mixMin).toBe(true);
+      expect(ui.U.rackWin).toEqual(rack);
+    } finally { setTypingOn(false); }
+  });
+
+  it('reschedules a frame on the main window when its popup host closes', async () => {
+    const { addFrameTask } = await import('../ui/frameLoop');
+    const task = vi.fn();
+    const off = addFrameTask(task);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const popupFrame = vi.spyOn(popup, 'requestAnimationFrame').mockReturnValue(123);
+    const popupCancel = vi.spyOn(popup, 'cancelAnimationFrame');
+    const mainFrame = vi.spyOn(window, 'requestAnimationFrame');
+    try {
+      D.detachPane('mix');
+      settle();
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+      expect(popupFrame).toHaveBeenCalledOnce();
+      mainFrame.mockClear();
+
+      D.attachPane('mix');
+      settle();
+      expect(popupCancel).toHaveBeenCalledWith(123);
+      expect(mainFrame).toHaveBeenCalled();
+      await vi.waitFor(() => expect(task).toHaveBeenCalled());
+    } finally {
+      off();
+      hidden.mockRestore();
+    }
   });
 
   it('while a dialog is open in the main window, a click in the detached window does nothing', async () => {

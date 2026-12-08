@@ -5,10 +5,13 @@
 // measured `window.innerWidth` goes through here so it also works in a detached window.
 import { createSignal } from '../lib/reactive';
 
+type SurfaceEventMap = WindowEventMap & Pick<DocumentEventMap, 'visibilitychange'>;
+
 type Listener = { type: string; fn: (e: Event) => void; capture: boolean };
 
 const extra = new Set<Window>();
 const persistent = new Set<Listener>();
+const removed = new Set<(w: Window) => void>();
 
 /** Every window the UI draws into, the main one first. */
 export function surfaces(): Window[] { return [window, ...extra]; }
@@ -27,7 +30,7 @@ export function dprOf(el: Element | null | undefined): number {
  * Listen on every window, the detached ones opened later included (keyboard shortcuts, the
  * double-click press watcher). Returns the remover.
  */
-export function listenAll<K extends keyof WindowEventMap>(type: K, fn: (e: WindowEventMap[K]) => void, capture = false): () => void {
+export function listenAll<K extends keyof SurfaceEventMap>(type: K, fn: (e: SurfaceEventMap[K]) => void, capture = false): () => void {
   const l: Listener = { type, fn: fn as (e: Event) => void, capture };
   persistent.add(l);
   for (const w of surfaces()) w.addEventListener(type, l.fn, capture);
@@ -57,10 +60,16 @@ export function addSurface(w: Window) {
   extra.add(w);
   for (const l of persistent) w.addEventListener(l.type, l.fn, l.capture);
 }
+export function onSurfaceRemoved(fn: (w: Window) => void): () => void {
+  removed.add(fn);
+  return () => { removed.delete(fn); };
+}
+
 /** A detached window leaves (closed or attached back). */
 export function removeSurface(w: Window) {
   if (!extra.delete(w)) return;
   try { for (const l of persistent) w.removeEventListener(l.type, l.fn, l.capture); } catch { /* already gone */ }
+  for (const fn of removed) fn(w);
   if (active() === w) setActive(() => window);
 }
 

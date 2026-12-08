@@ -1,12 +1,13 @@
 // The one requestAnimationFrame loop. Everything that animates (playhead, clock, meters,
 // effect visualisations) registers a task here and writes straight to canvas/DOM.
 import { theme } from './theme';
-import { dprOf, frameHost } from './surfaces';
+import { dprOf, frameHost, listenAll, onSurfaceRemoved } from './surfaces';
 
 export type FrameTask = (now: number) => void;
 
 const tasks = new Set<FrameTask>();
-let raf = 0;
+let pendingHost: Window | null = null;
+let pendingId = 0;
 
 // Work time per frame, for the performance check (window.__wavePerf).
 const N = 600;
@@ -14,10 +15,23 @@ const work = new Float32Array(N);
 const gaps = new Float32Array(N);
 let wi = 0, wn = 0, lastStart = 0;
 
+function schedule(host = frameHost() ?? window) {
+  pendingHost = host;
+  pendingId = host.requestAnimationFrame(frame);
+}
+
+function moveFrame() {
+  const host = frameHost() ?? window;
+  if (!pendingHost || pendingHost === host) return;
+  try { pendingHost.cancelAnimationFrame(pendingId); } catch { /* the popup already closed */ }
+  schedule(host);
+}
+
+listenAll('visibilitychange', moveFrame);
+onSurfaceRemoved(moveFrame);
+
 function frame() {
-  // the main window's frames, or a detached window's while the main one is minimized
-  const host = frameHost();
-  raf = host ? host.requestAnimationFrame(frame) : requestAnimationFrame(frame);
+  schedule();
   // Tasks get performance.now(), not the rAF timestamp: telemetry arrival times are taken with
   // performance.now() too, and some webviews (WebKitGTK) use a different base for rAF stamps.
   const t0 = performance.now();
@@ -33,7 +47,7 @@ function frame() {
 
 export function addFrameTask(t: FrameTask): () => void {
   tasks.add(t);
-  if (!raf) raf = requestAnimationFrame(frame);
+  if (!pendingHost) schedule();
   return () => { tasks.delete(t); };
 }
 

@@ -62,7 +62,8 @@ import { toggleNotebook } from './state/notebook';
 import { clonePattern, closeRack, closeRoll, nextEmptyPattern, patMode, pickPatternNum, rackFloating, rollFloating, stepPattern, toggleRack, toggleRoll } from './state/pattern';
 import { anyTucked, mixFloating, topFloating, win, type Floating } from './state/winOrder';
 import { Help, Toolbar, TOOLS } from './views/Toolbar';
-import { activeSurface, focusedEl, listenAll, query } from './ui/surfaces';
+import { activeSurface, focusedEl, listenAll, onSurfaceRemoved, query } from './ui/surfaces';
+import { closeDetachedSurface } from './state/detach';
 import { OnSurface } from './ui/OnSurface';
 import { DetachedPanes } from './views/Detached';
 import { Palette, setPaletteOpen } from './views/Palette';
@@ -169,6 +170,7 @@ function onKey(e: KeyboardEvent) {
     if (U.menu) return closeMenu();
     // MIDI learn armed (after the menu: Esc closes the menu first, then the learn)
     if (ccLearning()) return cancelCcLearn();
+    if (closeDetachedSurface(e.currentTarget as Window | null)) { e.preventDefault(); return; }
     if (U.autoSel) return setU('autoSel', null);
     // a Browser preview playing: Esc stops it first (wherever the keyboard is), as in the library list
     if (U.previewing && U.previewPath) { setU('previewPath', null); return void be().previewStop(); }
@@ -360,8 +362,13 @@ export function App() {
     // a rebuilt App (the root boundary's Try again) must not leave a second guard asking twice
     onCleanup(() => void offClose?.then(off => off?.()));
     // the keyboard works the same in a detached panel window (ui/surfaces.ts)
-    const offInput = [listenAll('keydown', onKey), listenAll('pointerdown', reclaimFocus, true), listenAll('keyup', onKeyUp)];
-    window.addEventListener('blur', onBlur);
+    const offInput = [
+      listenAll('keydown', onKey),
+      listenAll('pointerdown', reclaimFocus, true),
+      listenAll('keyup', onKeyUp),
+      listenAll('blur', onBlur),
+      onSurfaceRemoved(w => { if (activeSurface() === w) onBlur(); }),
+    ];
     let offDrop: (() => void) | null = null;
     be().onOsDrop(ev => {
       if (U.openingProject) return;
@@ -371,7 +378,7 @@ export function App() {
       else { setU('dragOver', false); if (ev.paths.length) osDrop(ev.paths, ev.x, ev.y, U.alt); else osDragEnd(); }
     }).then(u => { offDrop = u; });
     onCleanup(() => {
-      for (const off of offInput) off(); window.removeEventListener('blur', onBlur);
+      for (const off of offInput) off();
       offDrop?.();
     });
   });

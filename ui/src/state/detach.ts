@@ -186,6 +186,15 @@ export function addDetached(id: PaneId) {
 export function removeDetached(id: PaneId) {
   if (U.detached.includes(id)) setU('detached', U.detached.filter(x => x !== id));
 }
+export function closeDetachedSurface(w: Window | null): boolean {
+  for (const [id, pop] of pops) {
+    if (pop.w !== w) continue;
+    panes.close(id);
+    return true;
+  }
+  return false;
+}
+
 /** The detached window of a panel, to bring to the front (F6 / F7 on a panel that is already open). */
 export function focusDetached(id: PaneId): boolean {
   const p = pops.get(id);
