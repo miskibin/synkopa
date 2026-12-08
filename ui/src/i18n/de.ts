@@ -662,6 +662,8 @@ export const de: Record<keyof typeof en, string> = {
   "a.pl.bakeVoice": "Gesang rendern",
   "a.pl.bakeVoiceTip": "Singt den Text mit der installierten Stimme: der Clip wird Audio; das Muster (Noten und Text) bleibt zum Bearbeiten bestehen",
   "a.pl.bakeVoiceNoLyrics": "Schreiben Sie zuerst Silben zu den Noten im Piano roll",
+  "d.act.voiceBaked": "Gesang gerendert ({bank})",
+  "d.act.voiceBakeFailed": "Gesang-Render fehlgeschlagen: {err}",
 
   "a.pl.extractStems": "Stems extrahieren…",
   "a.pl.toMidi": "In MIDI umwandeln…",

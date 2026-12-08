@@ -661,6 +661,8 @@ export const ru: Record<keyof typeof en, string> = {
   "a.pl.bakeVoice": "Записать вокал",
   "a.pl.bakeVoiceTip": "Спеть текст установленным голосом: клип станет аудио; паттерн (ноты и текст) останется для правки",
   "a.pl.bakeVoiceNoLyrics": "Сначала введите слоги у нот в Piano roll",
+  "d.act.voiceBaked": "Вокал записан ({bank})",
+  "d.act.voiceBakeFailed": "Не удалось записать вокал: {err}",
   "a.pl.inPlace": "Экспортировать на месте",
   "a.pl.inPlaceTip": "Свести выбранные клипы с эффектами микшера в один аудиоклип на новой дорожке ниже; звук оригиналов выключается",
   "a.pl.inPlaceRange": "Экспортировать диапазон цикла на месте",
