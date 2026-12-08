@@ -146,8 +146,7 @@ fn renders_the_longer_demo_line() {
     let sung_s: f64 = phrase.iter().map(|n| n.dur_s).sum();
     let opts = RenderOpts::default();
     let t = Instant::now();
-    let rendered =
-        render_with(&Arc::new(Sessions::load(&bank).unwrap()), &bank, &g2p, &phrase.drain(..).collect::<Vec<_>>(), &opts).unwrap();
+    let rendered = render_with(&Arc::new(Sessions::load(&bank).unwrap()), &bank, &g2p, &std::mem::take(&mut phrase), &opts).unwrap();
     println!(
         "rendered {} samples ({:.2} s at {} Hz, sung {sung_s:.2} s) in {:.2?}",
         rendered.samples.len(),

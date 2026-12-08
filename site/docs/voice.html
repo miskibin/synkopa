@@ -138,12 +138,21 @@
               </audio>
             </p>
           </details>
-          <p>The bake is one undo step (<kbd>Ctrl+Z</kbd> brings the pattern clip back). Baking the same notes again plays the same take — the render is cached by its contents, so a re-bake never surprises you with a different performance. To sing a second copy of the phrase, duplicate the pattern clip first (<kbd>Ctrl+B</kbd>) and bake the copy: each bake turns its own clip into audio. From the command line the same journey is <code>synkopa bake-voice --clip ID [--bank NAME] [--language CODE]</code> (see <a href="cli.html">CLI &amp; coding agents</a>).</p>
+          <details class="listen-check">
+            <summary>Hear a longer line — a rest, a breath and a carried syllable in one take</summary>
+            <p><em>You are my sunshine, my only sunshine</em> in C major: the comma holds a rest, a breath opens the second half, and the <em>-ly</em> note carries <em>on-</em>’s vowel — the rules from <a href="#lyrics">above</a> in one phrase:</p>
+            <p><strong>Baked vocal</strong>
+              <audio controls preload="none" aria-label="The line you are my sunshine my only sunshine, sung with a rest, a breath and a carried syllable" style="display: block; width: min(100%, 30rem);">
+                <source src="audio/voice-demo-2.mp3" type="audio/mpeg">
+              </audio>
+            </p>
+          </details>
+          <p>The bake is one undo step (<kbd>Ctrl+Z</kbd> brings the pattern clip back). Baking the same notes again plays the same take for as long as the render cache holds the phrase (the cache lives in the running app and evicts past 256 MiB) — after a restart the same notes render a fresh performance. To sing a second copy of the phrase, duplicate the pattern clip first (<kbd>Ctrl+B</kbd>) and bake the copy: each bake turns its own clip into audio. From the command line the same journey is <code>synkopa bake-voice --clip ID [--bank NAME] [--language CODE]</code> (see <a href="cli.html">CLI &amp; coding agents</a>).</p>
         </section>
 
         <section>
           <h2 id="after">After the bake</h2>
-          <p>The baked clip is an ordinary audio clip: it takes <a href="creative-effects.html">effects</a>, <a href="automation.html">automation</a> and clip edits like any recording. For a produced vocal, put the <a href="vocal-production.html">Auto-Vocal</a> chain on the track's insert — pitch correction, the vocal rider, compression and de-essing all work on the baked take. The <a href="audio-editing.html#pitch-editor">pitch editor</a> opens on it too, so fine pitch moves remain possible after baking.</p>
+          <p>The baked clip is an ordinary audio clip: it takes <a href="creative-effects.html">effects</a>, <a href="automation.html">automation</a> and clip edits like any recording. For a produced vocal, put the <a href="vocal-production.html">Auto-Vocal</a> chain on the track's insert — pitch correction, the vocal rider, compression and de-essing all work on the baked take. The <a href="vocal-production.html#open-pitch">pitch editor</a> opens on it too, so fine pitch moves remain possible after baking.</p>
         </section>
 
         <section>
@@ -152,6 +161,7 @@
             <li>English lyrics first; a bank's own languages follow its dictionaries.</li>
             <li>One singing line per bake, one singer per bank (multi-singer banks are refused loudly).</li>
             <li>A bake spends seconds of CPU per phrase — it runs off the audio thread like every other offline render, and never touches playback while it works.</li>
+            <li>Rendering uses English phonemes only; a bank's other languages arrive with their own dictionaries.</li>
             <li>Pitch slides, vibrato and other expression are drawn on the score today; sung pitch inflection curves arrive with the pitch-curve editor.</li>
             <li>The live Voice channel (sing while the song plays, without baking) is the next milestone after this one.</li>
           </ul>
