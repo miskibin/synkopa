@@ -519,6 +519,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .seg2.small > button { min-width: 24px; height: 20px; padding: 0 6px; font-size: 10px; }
 .seg2 > button:hover { background: var(--line); color: var(--fg-hi); }
 .seg2 > button.on { background: var(--on-bg); color: var(--blue-hi); }
+.seg2 > button.on.tinted { background: color-mix(in srgb, var(--seg-c) 22%, transparent); color: color-mix(in srgb, var(--seg-c) 55%, var(--fg-hi)); }
 .seg2 > button.danger.on { background: var(--red); color: var(--on-warm); }
 .seg2 > button.danger { color: color-mix(in srgb, var(--red) 70%, var(--fg3)); }
 .numf { display: flex; flex-direction: column; gap: 2px; padding: 3px 6px; border-radius: 5px; background: var(--bg0); border: 1px solid transparent; cursor: ns-resize; touch-action: none; min-width: 48px; }
@@ -3040,44 +3041,152 @@ button.chip { color: var(--fg); }
 .coach-foot.warn { color: var(--amber); }
 .coach .ctlrow { padding: 10px 0 0; }
 
-/* ---- Resonator physical-modeling instrument panel ---- */
-.res-panel { display: flex; flex-direction: column; gap: 0; background: var(--bg1); border-bottom: 1px solid var(--sep); }
+/* ---------- plugin faceplates ----------
+   A faceplate gives a built-in plugin its own material, knob, lettering and display, while the
+   window bar, the gestures, the value readouts and the menus stay the app's own (FL Studio: every
+   plugin looks like itself, every plugin works the same). `.face` holds the structure and reads
+   only tokens; a style (`.face-ivory`, `.face-console`) is a set of tokens, so every shared
+   control inside follows it. Studio (no class) is the app's flat look. Floors for every style:
+   lettering ≥ 4.5:1 against its panel; pointers, arcs and scale ticks ≥ 3:1. */
+
+/* sections, knob grids and displays shared by the plugin panels; `--sec` is the section's colour */
+.fsec { display: flex; flex-direction: column; gap: 8px; padding: 9px 10px 10px; border-radius: 7px; background: var(--bg2); border: 1px solid var(--line); min-width: 0; }
+.fsec-hd { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding-bottom: 5px; border-bottom: 2px solid var(--sec, var(--line2)); }
+.fsec-t { font: 700 11px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--fg-hi); white-space: nowrap; }
+.fsec-s { font: 400 10.5px var(--sans); color: var(--fg4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fknobs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 4px; align-items: start; justify-items: center; }
+.fknobs-2 { grid-template-columns: repeat(2, 1fr); }
+.fknobs-4 { grid-template-columns: repeat(4, 1fr); }
+.fknobs-col { grid-template-columns: 1fr; gap: 10px; align-content: center; flex: 1; }
+/* end labels span the knob's own cell so long words do not run into the next knob */
+.fknobs > .knob { width: 100%; min-width: 0; }
+.fknobs .knob .ends { width: auto; align-self: stretch; padding: 0 2px; }
+.fknobs .knob .ends span { white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fknobs .knob .lab { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.flcd { position: relative; border-radius: 5px; background: var(--viz); border: 1px solid var(--line); overflow: hidden; --lcd-ink: var(--blue); --lcd-hi: var(--fg-hi); --lcd-dim: var(--fg5); --lcd-grid: var(--line); }
+.flcd-meta { position: absolute; top: 3px; right: 7px; display: flex; gap: 8px; font: 500 10px var(--mono); color: var(--lcd-dim); pointer-events: none; }
+
+/* the structure every faceplate shares */
+.face {
+  /* the shared controls inside read these */
+  --fg: var(--face-ink); --fg-hi: var(--face-ink); --fg2: var(--face-ink); --fg3: var(--face-ink2); --fg4: var(--face-ink2); --fg5: var(--face-ink3); --fg6: var(--face-ink3);
+  --line: var(--face-rule); --line2: var(--face-rule2); --line3: var(--face-rule2);
+  --on-bg: var(--face-ink); --blue-hi: var(--face-paper); --viz: var(--face-lcd);
+  --knob-track: var(--face-track); --knob-tick: var(--face-tick); --knob-ptr-len: 25%;
+  color: var(--face-ink); background: var(--face-bg);
+}
+.face .fsec { background: var(--face-sec-bg); border: 1.5px solid var(--face-rule2); border-radius: 4px; padding-top: 0; overflow: hidden; }
+.face .fsec-hd { margin: 0 -10px; padding: 4px 10px 3px; background: var(--face-band, transparent); border-bottom: var(--face-band-rule, 0) solid var(--sec, var(--face-ink)); }
+.face .fsec-t { color: var(--face-band-ink); font-weight: 800; letter-spacing: .12em; }
+.face .fsec-s { color: var(--face-band-ink2); }
+.face .knob .lab { color: var(--face-ink); font-weight: 700; letter-spacing: .03em; }
+.face .knob .val { color: var(--face-ink); }
+.face .knob .ends { color: var(--face-ink2); }
+.face .knob.auto .val { color: var(--face-auto); }
+/* the knob: a skirted cap with a line to its centre, on a printed 0–10 scale */
+.face .knob .cap { background: var(--face-cap); box-shadow: var(--face-cap-edge); transform: scale(1.3); }
+.face .knob .ptr { width: 2.5px; background: var(--face-ptr); }
+.face .knob .dial::before { content: ''; position: absolute; inset: -4px; border-radius: 50%; pointer-events: none;
+  background: repeating-conic-gradient(from -136deg, var(--knob-tick) 0 2deg, transparent 2deg 27deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px)), conic-gradient(from -137deg, #000 0 274deg, transparent 0);
+  -webkit-mask-composite: source-in; mask-composite: intersect; }
+.face .seg2 { background: var(--face-well); border-color: var(--face-rule2); }
+.face .seg2 > button { color: var(--face-ink2); font-weight: 700; }
+.face .seg2 > button:hover { background: var(--face-rule); color: var(--face-ink); }
+.face .seg2 > button.on, .face .seg2 > button.on.tinted { background: var(--seg-c, var(--face-ink)); color: var(--face-seg-on); box-shadow: inset 0 -2px 0 rgba(0,0,0,.25); }
+.face .flcd { border: 2px solid #07090a; box-shadow: inset 0 2px 6px rgba(0,0,0,.6), 0 1px 0 var(--face-bevel); --lcd-ink: var(--face-lcd-ink); --lcd-hi: var(--face-lcd-hi); --lcd-dim: var(--face-lcd-dim); --lcd-grid: var(--face-lcd-grid); }
+
+/* Ivory: a warm cream panel (not white: it sits in a dark app), black knobs, dark-ink lettering,
+   section names printed reversed on walnut and brass bands, an amber display. A keepsake. */
+.face-ivory {
+  --face-bg: linear-gradient(180deg, #ddd6c4, #d1c8b3);
+  --face-ink: #25201a; --face-ink2: #4c4539; --face-ink3: #5f5748; --face-paper: #f3ede1;
+  --face-rule: color-mix(in srgb, #25201a 20%, transparent); --face-rule2: color-mix(in srgb, #25201a 32%, transparent);
+  --face-sec-bg: transparent; --face-well: color-mix(in srgb, #25201a 10%, transparent); --face-bevel: rgba(255,255,255,.35);
+  --face-band-ink: #f3ede1; --face-band-ink2: #eadfcb;
+  --face-track: color-mix(in srgb, #25201a 16%, transparent); --face-tick: #25201a;
+  --face-cap: radial-gradient(circle at 50% 30%, #4b453d 0, #1d1a16 56%, #0e0c0a 100%); --face-cap-edge: 0 2px 3px rgba(20,14,6,.45), 0 0 0 1.5px #0b0907; --face-ptr: #f4eee2;
+  --face-seg-on: #f3ede1; --face-auto: #9a5300;
+  --face-lcd: #16120d; --face-lcd-ink: #f2a93b; --face-lcd-hi: #ffd88a; --face-lcd-dim: #a07a43; --face-lcd-grid: #3a2f20;
+  --bg0: #c9bfa9; --bg1: #d0c7b2; --bg2: #ddd5c3; --tone1: color-mix(in srgb, #25201a 7%, transparent); --tone2: color-mix(in srgb, #25201a 12%, transparent);
+  --amber: #9a5300; --blue: #a8431a;
+}
+.face-ivory .fsec-hd { background: var(--sec, var(--face-ink)); }
+/* Console: anodised slate-blue steel, cream screen-print lettering, machined aluminium knobs with
+   a black line, sections marked by a coloured rule, a green phosphor display. A lab instrument. */
+.face-console {
+  --face-bg: linear-gradient(180deg, #3c4653, #333c48);
+  --face-ink: #eef0e8; --face-ink2: #c3c9cf; --face-ink3: #a7afb8; --face-paper: #0f1318;
+  --face-rule: rgba(238,240,232,.16); --face-rule2: rgba(238,240,232,.26);
+  --face-sec-bg: rgba(10,14,20,.16); --face-well: rgba(8,11,16,.45); --face-bevel: rgba(255,255,255,.08);
+  --face-band: transparent; --face-band-rule: 3px; --face-band-ink: #eef0e8; --face-band-ink2: #b3bac2;
+  --face-track: rgba(238,240,232,.14); --face-tick: #dfe3e6;
+  --face-cap: radial-gradient(circle at 50% 28%, #fbfbfb 0, #cfd3d7 45%, #9aa0a6 85%, #7e848a 100%); --face-cap-edge: 0 2px 3px rgba(0,0,0,.55), 0 0 0 1.5px #20252b; --face-ptr: #14181d;
+  --face-seg-on: #0f1318; --face-auto: #ffc14d;
+  --face-lcd: #0b130f; --face-lcd-ink: #63dc96; --face-lcd-hi: #c9ffdd; --face-lcd-dim: #4f8f6b; --face-lcd-grid: #1c3125;
+  --bg0: #262d36; --bg1: #2b333d; --bg2: #353e4a; --tone1: rgba(238,240,232,.06); --tone2: rgba(238,240,232,.11);
+  --amber: #ffc14d; --blue: #5ec3e8;
+}
+
+/* ---- Resonator physical-modeling instrument panel (Console faceplate) ---- */
+.res-panel { display: flex; flex-direction: column; gap: 0; background: var(--bg1); border-bottom: 1px solid var(--sep);
+  --res-exc: #f59e0b; --res-res: #38bdf8; --res-life: #34d399; --res-space: #a78bfa; }
+.res-panel.face-console { --res-exc: #f0a04b; --res-res: #5ec3e8; --res-life: #7fd18b; --res-space: #b49cf0; background: var(--face-bg); }
 .res-top { justify-content: space-between; }
+.res-top .cat { color: var(--res-res); }
 .res-subtitle { flex: 1; font: 400 11.5px var(--sans); color: var(--fg4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 8px; }
 .res-mutate { height: 28px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 5px; background: var(--tone1); color: var(--fg-hi); font: 600 11.5px var(--sans); cursor: pointer; letter-spacing: .02em; }
-.res-mutate:hover { background: var(--tone2); border-color: #38bdf8; }
+.res-mutate:hover { background: var(--tone2); border-color: var(--res-res); }
 .res-mutate:active { transform: translateY(1px); }
 .res-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 4px; max-height: 180px; overflow-y: auto; padding: 8px 12px; background: var(--bg0); border-bottom: 1px solid var(--line); }
 .res-pitem { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border: 1px solid transparent; border-radius: 5px; background: var(--tone1); color: var(--fg2); cursor: pointer; text-align: left; font: 500 11.5px var(--sans); }
 .res-pitem:hover { background: var(--tone2); color: var(--fg-hi); }
-.res-pitem.on { border-color: #38bdf8; background: color-mix(in srgb, #38bdf8 18%, var(--bg2)); color: var(--fg-hi); }
+.res-pitem.on { border-color: var(--res-res); background: color-mix(in srgb, var(--res-res) 18%, var(--bg2)); color: var(--fg-hi); }
 .res-pname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.res-pgenre { flex: none; font: 500 10px var(--mono); color: #38bdf8; text-transform: uppercase; letter-spacing: .05em; }
-.res-grid { display: grid; grid-template-columns: 1.05fr 1.65fr 1.0fr 0.65fr; gap: 8px; padding: 10px 12px 12px; }
-.res-sec { display: flex; flex-direction: column; gap: 8px; padding: 9px 10px 10px; border-radius: 7px; background: var(--bg2); border: 1px solid var(--line); min-width: 0; }
-.res-sechd { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding-bottom: 5px; border-bottom: 2px solid var(--line2); }
-.res-sectitle { font: 700 11px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--fg-hi); }
-.res-secsub { font: 400 10.5px var(--sans); color: var(--fg4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.res-pgenre { flex: none; font: 500 10px var(--mono); color: var(--res-res); text-transform: uppercase; letter-spacing: .05em; }
+.res-grid { display: grid; grid-template-columns: 1.12fr 1.6fr 1.05fr 0.55fr; gap: 8px; padding: 10px 12px 12px; }
 .res-segwrap { display: flex; justify-content: center; }
 .res-segwrap .segp { width: 100%; }
 .res-segwrap .seg2 { width: 100%; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
 .res-mtwrap { margin-top: auto; }
-.res-knobs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 4px; align-items: start; justify-items: center; }
-.res-knobs-4 { grid-template-columns: repeat(4, 1fr); }
-/* end labels span the knob's own cell so long words do not run into the next knob */
-.res-knobs > .knob { width: 100%; min-width: 0; }
-.res-knobs .knob .ends { width: auto; align-self: stretch; padding: 0 2px; }
-.res-knobs .knob .ends span { white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.res-knobs-col { grid-template-columns: 1fr; gap: 10px; align-content: center; flex: 1; }
-.res-spec { position: relative; border-radius: 5px; background: var(--viz); border: 1px solid var(--line); padding: 2px 2px 0; overflow: hidden; }
-.res-spec-meta { position: absolute; top: 3px; right: 7px; display: flex; gap: 8px; font: 500 10px var(--mono); color: var(--fg4); pointer-events: none; }
+.res-spec { padding: 2px 2px 0; --lcd-ink: var(--res-res); --lcd-hi: #fde047; }
 .res-mat { display: flex; flex-direction: column; gap: 3px; padding: 4px 6px 5px; border-radius: 5px; background: var(--bg1); border: 1px solid var(--line); }
 .res-mat.auto { border-color: var(--amber); }
 .res-mat.ovr { border-color: var(--fg4); }
 .res-mat-hd { display: flex; justify-content: space-between; font: 600 10px var(--sans); color: var(--fg3); text-transform: uppercase; letter-spacing: .04em; }
-.res-mat-val { font-family: var(--mono); color: #38bdf8; text-transform: none; }
-.res-mat-range { width: 100%; accent-color: #38bdf8; cursor: pointer; margin: 2px 0; height: 14px; }
+.res-mat-val { font-family: var(--mono); color: var(--res-res); text-transform: none; }
+.res-mat-range { width: 100%; accent-color: var(--res-res); cursor: pointer; margin: 2px 0; height: 14px; }
 .res-mat-ticks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; }
 .res-mtick { border: 0; background: transparent; padding: 1px 0; border-radius: 3px; font: 500 10px var(--sans); color: var(--fg4); cursor: pointer; text-align: center; }
 .res-mtick:hover { color: var(--fg-hi); background: var(--tone1); }
-.res-mtick.on { color: #38bdf8; font-weight: 700; }
+.res-mtick.on { color: var(--res-res); font-weight: 700; }
+/* the preset bar is the instrument's nameplate, its readout on the same phosphor display */
+.face .res-top { background: #1b2027; border-bottom: 2px solid #07090a; --fg: #e8ebee; --fg-hi: #f4f6f8; --fg2: #e8ebee; --fg3: #b9c0c8; --fg4: #a9b1ba; --line: #333a44; --line2: #434b56; --tone1: rgba(255,255,255,.05); --tone2: rgba(255,255,255,.1); }
+.face .res-top .syn-preset .name { background: var(--face-lcd); box-shadow: inset 0 1px 4px rgba(0,0,0,.7); color: var(--face-lcd-hi); font-family: var(--mono); }
+.face .res-top .cat { color: var(--face-lcd-dim); }
+.face .res-mutate { background: #d9dde1; color: #14181d; border: 1px solid #07090a; box-shadow: 0 2px 0 #07090a; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.face .res-mutate:hover { background: #eef0f2; border-color: #07090a; }
+.face .res-mutate:active { transform: translateY(2px); box-shadow: 0 0 0 #07090a; }
+.face .res-spec { --lcd-ink: var(--face-lcd-ink); --lcd-hi: var(--face-lcd-hi); }
+.face .res-mat { background: transparent; border: 0; padding: 2px 0 0; }
+.face .res-mat-val { color: var(--face-ink); font-weight: 700; }
+.face .res-mtick { color: var(--face-ink2); font-weight: 600; }
+.face .res-mtick.on { color: var(--face-ink); font-weight: 800; text-decoration: underline 2px var(--res-res); text-underline-offset: 3px; }
+/* the Material fader: a dark slot, an aluminium cap with a black index line */
+.face .res-mat-range { -webkit-appearance: none; appearance: none; background: transparent; height: 22px; margin: 0; }
+.face .res-mat-range::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: #0b0e12; box-shadow: inset 0 1px 2px #000, 0 1px 0 var(--face-bevel); }
+.face .res-mat-range::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 22px; margin-top: -8px; border-radius: 3px; background: linear-gradient(90deg, transparent 7px, var(--face-ptr) 7px 9px, transparent 9px), linear-gradient(180deg, #f3f4f5, #9aa0a6); box-shadow: 0 2px 3px rgba(0,0,0,.5), inset 0 0 0 1px #20252b; cursor: grab; }
+.face .res-mat-range::-moz-range-track { height: 6px; border-radius: 3px; background: #0b0e12; }
+.face .res-mat-range::-moz-range-thumb { width: 16px; height: 22px; border: 0; border-radius: 3px; background: linear-gradient(90deg, transparent 7px, var(--face-ptr) 7px 9px, transparent 9px), linear-gradient(180deg, #f3f4f5, #9aa0a6); }
+
+/* ---- Music Box (Ivory faceplate): the instrument's picture and its ring display ---- */
+.mbx { display: grid; grid-template-columns: 172px minmax(0, 1fr); gap: 12px; padding: 12px; --mb-tine: #a8431a; --mb-box: #6b4a2b; --mb-key: #7d5f14; }
+.mbx-plate { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mbx-art { display: block; width: 100%; aspect-ratio: 375 / 360; object-fit: cover; border-radius: 4px; border: 2px solid #0e0b08; box-shadow: 0 1px 0 rgba(255,255,255,.35); background: var(--face-lcd); }
+.mbx-name { font: 800 15px var(--sans); letter-spacing: .2em; color: var(--face-ink); }
+.mbx-desc { font: 400 10.5px/1.4 var(--sans); color: var(--face-ink2); }
+.mbx-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.mbx-lcd svg { display: block; width: 100%; height: auto; }
+.mbx-lcd-meta { left: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.mbx-rel { color: var(--lcd-hi); }
+.mbx-secs { flex: 1; display: grid; grid-template-columns: 2.05fr 1.15fr .7fr; gap: 8px; }

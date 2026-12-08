@@ -22,10 +22,10 @@ import { Knob, Segmented } from '../ui/Knob';
 
 type ResChannel = Extract<Channel, { kind: 'resonator' }>;
 
-const C_EXC = '#f59e0b';
-const C_RES = '#38bdf8';
-const C_LIFE = '#34d399';
-const C_SPACE = '#a78bfa';
+const C_EXC = 'var(--res-exc)';
+const C_RES = 'var(--res-res)';
+const C_LIFE = 'var(--res-life)';
+const C_SPACE = 'var(--res-space)';
 
 const MAT_TICKS: [number, TranslationKey][] = [
   [0, 'b.res.matString'],
@@ -58,15 +58,15 @@ function ModeSpectrum(props: { material: () => number; structure: () => number; 
   };
   const strikePct = () => Math.round((0.5 - 0.44 * clamp(props.position() / 100, 0, 1)) * 100);
   return (
-    <div class="res-spec" title={t('b.res.specTip')}>
+    <div class="res-spec flcd" title={t('b.res.specTip')}>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} aria-label={t('b.res.specLabel')}>
-        <line x1={PAD_X} y1={H - PAD_BOT} x2={W - PAD_X} y2={H - PAD_BOT} stroke="var(--line2)" stroke-width="1" />
+        <line x1={PAD_X} y1={H - PAD_BOT} x2={W - PAD_X} y2={H - PAD_BOT} stroke="var(--lcd-grid)" stroke-width="1" />
         {/* Harmonic octave reference ticks: 1x, 2x, 4x, 8x, 16x */}
         <For each={[1, 2, 4, 8, 16]}>{r => (
           <Show when={r <= maxRatio()}>
             <g>
-              <line x1={xOf(r)} y1={PAD_TOP} x2={xOf(r)} y2={H - PAD_BOT} stroke="var(--line)" stroke-width="0.7" stroke-dasharray="2 2" />
-              <text x={xOf(r)} y={H - 2} text-anchor="middle" fill="var(--fg5)" font-size="10" font-family="var(--mono)">{r}×</text>
+              <line x1={xOf(r)} y1={PAD_TOP} x2={xOf(r)} y2={H - PAD_BOT} stroke="var(--lcd-grid)" stroke-width="0.7" stroke-dasharray="2 2" />
+              <text x={xOf(r)} y={H - 2} text-anchor="middle" fill="var(--lcd-dim)" font-size="10" font-family="var(--mono)">{r}×</text>
             </g>
           </Show>
         )}</For>
@@ -75,7 +75,7 @@ function ModeSpectrum(props: { material: () => number; structure: () => number; 
           const h = Math.max(1.5, b.level * (H - PAD_TOP - PAD_BOT - 2));
           const y = H - PAD_BOT - h;
           const op = 0.28 + 0.72 * b.relDecay;
-          const fill = i() === 0 ? '#fde047' : C_RES;
+          const fill = i() === 0 ? 'var(--lcd-hi)' : 'var(--lcd-ink)';
           return (
             <g>
               <line x1={x} y1={H - PAD_BOT} x2={x} y2={y} stroke={fill} stroke-opacity={op} stroke-width={i() === 0 ? 2.6 : 1.9} stroke-linecap="round" />
@@ -86,7 +86,7 @@ function ModeSpectrum(props: { material: () => number; structure: () => number; 
           );
         }}</For>
       </svg>
-      <div class="res-spec-meta">
+      <div class="flcd-meta">
         <span>{materialLabel(props.material())}</span>
         <span>{t('b.res.specPos', { n: String(strikePct()) })}</span>
       </div>
@@ -248,7 +248,7 @@ export function ResonatorPanel(props: { c: ResChannel }) {
   };
 
   return (
-    <div class="res-panel">
+    <div class="res-panel face face-console">
       {/* Top bar: preset selector + Mutate */}
       <div class="syn-top res-top">
         <div class="syn-preset">
@@ -261,7 +261,7 @@ export function ResonatorPanel(props: { c: ResChannel }) {
           >
             <span class="ell">{base().preset ?? (isInit() ? t('b.res.initSound') : t('b.sp.custom'))}</span>
             <Show when={!isInit()}>
-              <span class="cat" style={{ color: C_RES }}>{curPreset()?.genre ?? t('b.sp.edited')}</span>
+              <span class="cat">{curPreset()?.genre ?? t('b.sp.edited')}</span>
             </Show>
           </button>
           <button class="arrow" title={t('b.sp.next')} onClick={() => stepPreset(1)}>›</button>
@@ -290,10 +290,10 @@ export function ResonatorPanel(props: { c: ResChannel }) {
       {/* One-screen 4-section layout: Exciter | Resonator | Life | Space */}
       <div class="res-grid">
         {/* 1. EXCITER (What hits it?) */}
-        <section class="res-sec">
-          <header class="res-sechd" style={{ 'border-color': C_EXC }}>
-            <span class="res-sectitle">{t('b.res.secExciter')}</span>
-            <span class="res-secsub">{t('b.res.secExciterSub')}</span>
+        <section class="fsec" style={{ '--sec': C_EXC }}>
+          <header class="fsec-hd">
+            <span class="fsec-t">{t('b.res.secExciter')}</span>
+            <span class="fsec-s">{t('b.res.secExciterSub')}</span>
           </header>
           <div class="res-segwrap">
             <Segmented
@@ -308,7 +308,7 @@ export function ResonatorPanel(props: { c: ResChannel }) {
                 () => pickDiscrete('exciter', RES_EXCITER.def, 'b.res.exciter', excOptions()[RES_EXCITER.def]), props.c.color)}
             />
           </div>
-          <div class="res-knobs">
+          <div class="fknobs">
             {pctKnob('b.res.hardness', 'b.res.hardnessTip', 'hardness', RES_HARDNESS.def, C_EXC, ['b.res.endFelt', 'b.res.endMetal'])}
             {pctKnob('b.res.grit', 'b.res.gritTip', 'grit', RES_GRIT.def, C_EXC)}
             {pctKnob('b.res.sustain', 'b.res.sustainTip', 'sustain', RES_SUSTAIN.def, C_EXC)}
@@ -316,10 +316,10 @@ export function ResonatorPanel(props: { c: ResChannel }) {
         </section>
 
         {/* 2. RESONATOR (What rings?) */}
-        <section class="res-sec res-sec-main">
-          <header class="res-sechd" style={{ 'border-color': C_RES }}>
-            <span class="res-sectitle">{t('b.res.secResonator')}</span>
-            <span class="res-secsub">{t('b.res.secResonatorSub')}</span>
+        <section class="fsec" style={{ '--sec': C_RES }}>
+          <header class="fsec-hd">
+            <span class="fsec-t">{t('b.res.secResonator')}</span>
+            <span class="fsec-s">{t('b.res.secResonatorSub')}</span>
           </header>
           <ModeSpectrum
             material={() => k().material}
@@ -364,7 +364,7 @@ export function ResonatorPanel(props: { c: ResChannel }) {
               )}</For>
             </div>
           </div>
-          <div class="res-knobs res-knobs-4">
+          <div class="fknobs fknobs-4">
             {pctKnob('b.res.structure', 'b.res.structureTip', 'structure', RES_STRUCTURE.def, C_RES, ['b.res.endTune', 'b.res.endStretch'])}
             {pctKnob('b.res.position', 'b.res.positionTip', 'position', RES_POSITION.def, C_RES, ['b.res.endCenter', 'b.res.endEdge'])}
             {pctKnob('b.res.brightness', 'b.res.brightnessTip', 'brightness', RES_BRIGHTNESS.def, C_RES)}
@@ -382,12 +382,12 @@ export function ResonatorPanel(props: { c: ResChannel }) {
         </section>
 
         {/* 3. LIFE */}
-        <section class="res-sec">
-          <header class="res-sechd" style={{ 'border-color': C_LIFE }}>
-            <span class="res-sectitle">{t('b.res.secLife')}</span>
-            <span class="res-secsub">{t('b.res.secLifeSub')}</span>
+        <section class="fsec" style={{ '--sec': C_LIFE }}>
+          <header class="fsec-hd">
+            <span class="fsec-t">{t('b.res.secLife')}</span>
+            <span class="fsec-s">{t('b.res.secLifeSub')}</span>
           </header>
-          <div class="res-knobs">
+          <div class="fknobs">
             {pctKnob('b.res.dynamics', 'b.res.dynamicsTip', 'dynamics', RES_DYNAMICS.def, C_LIFE)}
             {pctKnob('b.res.motion', 'b.res.motionTip', 'motion', RES_MOTION.def, C_LIFE)}
             {pctKnob('b.res.life', 'b.res.lifeTip', 'life', RES_LIFE.def, C_LIFE)}
@@ -409,12 +409,12 @@ export function ResonatorPanel(props: { c: ResChannel }) {
         </section>
 
         {/* 4. SPACE */}
-        <section class="res-sec res-sec-space">
-          <header class="res-sechd" style={{ 'border-color': C_SPACE }}>
-            <span class="res-sectitle">{t('b.res.secSpace')}</span>
-            <span class="res-secsub">{t('b.res.secSpaceSub')}</span>
+        <section class="fsec" style={{ '--sec': C_SPACE }}>
+          <header class="fsec-hd">
+            <span class="fsec-t">{t('b.res.secSpace')}</span>
+            <span class="fsec-s">{t('b.res.secSpaceSub')}</span>
           </header>
-          <div class="res-knobs res-knobs-col">
+          <div class="fknobs fknobs-col">
             {pctKnob('b.res.ensemble', 'b.res.ensembleTip', 'ensemble', RES_ENSEMBLE.def, C_SPACE)}
             {pctKnob('b.res.space', 'b.res.spaceTip', 'space', RES_SPACE.def, C_SPACE)}
           </div>
