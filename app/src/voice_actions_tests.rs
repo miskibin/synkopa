@@ -67,8 +67,7 @@ fn the_bake_names_its_guard_rails() {
     // behind the guard the real-bank test holds as well
     let _g = library_guard();
     std::env::set_var("WAVE_VOICE_BANKS", &banks);
-    let r = render_voice(&doc, clip, None, None, None);
-    let err = format!("{r:?}");
+    let err = render_voice(&doc, clip, None, None, None).unwrap_err();
     assert!(err.contains("no voicebank is installed"), "{err}");
     assert!(err.contains(&banks.display().to_string()), "the error names the library folder: {err}");
 
@@ -82,8 +81,7 @@ fn the_bake_names_its_guard_rails() {
             { "ch": ch, "step": 0.0, "len": 2.0, "p": 67 }
         ], "swing": 0.0, "channelLoops": {} } }, { "op": "putClips", "clips": [{ "id": 901, "track": 0, "start": 4.0, "len": 8.0, "offset": 0.0, "kind": "pat", "ref": 502, "muted": false, "gain": 0.0 }] }] }),
     );
-    let r = render_voice(&doc, 901, None, None, None);
-    let err = format!("{r:?}");
+    let err = render_voice(&doc, 901, None, None, None).unwrap_err();
     assert!(err.contains("no lyrics"), "{err}");
 }
 
@@ -183,7 +181,7 @@ fn the_bake_sings_the_clip_and_re_bakes_from_the_cache() {
 
     // a stale revision refuses before the (cached, cheap) render
     let stale = render_voice(&doc, 901, Some("Chiaki"), None, Some(revision + 5));
-    let err = format!("{stale:?}");
+    let err = stale.unwrap_err();
     assert!(err.contains("revision"), "{err}");
 
     // the twin: same span, same phrase — the cache serves the first render's
