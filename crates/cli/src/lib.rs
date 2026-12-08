@@ -265,6 +265,15 @@ AUTO VOCAL  (one call: measure the take, bake the rider into the audio, put the 
                                            --no-bake keeps it live on the insert; --plan only prints the
                                            plan, read-only (riderBake holds the rider's params)
 
+VOICE  (sing a pattern clip's lyrics through an installed DiffSinger voicebank)
+  bake-voice --clip ID [--bank NAME] [--language CODE]
+                                           renders the lyrics offline (seconds of CPU) and swaps the clip
+                                           pattern → audio on the grid; the pattern (notes + lyrics) stays.
+                                           Muted notes sing as rests, a chord its top note, slide notes are
+                                           skipped. `bank` defaults to the only installed voicebank; banks
+                                           live in <data>/WAVE/Voicebanks, the g2p pack in
+                                           <data>/WAVE/G2P/g2p-arpabet-plus
+
 PLUGINS  (VST3 everywhere, LV2 on Linux)
   plugins [--rescan]                       installed effects of every format and VST3 instruments ({plugins, instruments, unavailable})
   store [--refresh]                        Plugin Store: free plugins for this computer, their check results and what is installed
@@ -1626,6 +1635,10 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             let (command, args) = auto_vocal_args(a)?;
             send(cx, a, command, args)
         }
+        "bake-voice" => {
+            let (command, args) = bake_voice_args(a)?;
+            send(cx, a, command, args)
+        }
         "master-listen" => {
             let fx: u64 =
                 a.get("fx").ok_or_else(|| u("missing --fx".into()))?.parse().map_err(|_| u("--fx must be a whole number".into()))?;
@@ -1892,6 +1905,27 @@ fn key_args(a: &Args) -> Result<(&'static str, Value), Fail> {
         })
         .transpose()?;
     Ok(("apply", json!({"ops": [{"op": "setKey", "key": key_id, "scale": scale.unwrap_or(1)}]})))
+}
+
+/// `synkopa bake-voice --clip ID [--bank NAME] [--language CODE]`: the request `render_voice` answers.
+fn bake_voice_args(a: &Args) -> Result<(&'static str, Value), Fail> {
+    let u = Fail::Usage;
+    let clip: u64 =
+        a.get("clip").ok_or_else(|| u("missing --clip".into()))?.parse().map_err(|_| u("--clip must be a whole number".into()))?;
+    let mut args = json!({ "clipId": clip });
+    if a.has("bank") && a.get("bank").is_none() {
+        return Err(u("--bank needs a value: an installed voicebank's folder name".into()));
+    }
+    if let Some(b) = a.get("bank") {
+        args["bank"] = json!(b);
+    }
+    if a.has("language") && a.get("language").is_none() {
+        return Err(u("--language needs a value, e.g. en".into()));
+    }
+    if let Some(l) = a.get("language") {
+        args["language"] = json!(l);
+    }
+    Ok(("render_voice", args))
 }
 
 fn auto_vocal_args(a: &Args) -> Result<(&'static str, Value), Fail> {
@@ -2617,6 +2651,18 @@ mod auto_vocal_args_tests {
         let (command, v) = auto_vocal_args(&args(&["auto-vocal", "--clip", "5", "--plan", "--no-bake"])).unwrap();
         assert_eq!(command, "auto_vocal_plan");
         assert_eq!(v, json!({ "clipId": 5, "bakeRider": false }));
+    }
+
+    #[test]
+    fn bake_voice_names_the_bank_and_language() {
+        let (command, v) = bake_voice_args(&args(&["bake-voice", "--clip", "7"])).unwrap();
+        assert_eq!(command, "render_voice");
+        assert_eq!(v, json!({ "clipId": 7 }));
+        let (command, v) =
+            bake_voice_args(&args(&["bake-voice", "--clip", "7", "--bank", "Chiaki", "--language", "en"])).unwrap();
+        assert_eq!(v, json!({ "clipId": 7, "bank": "Chiaki", "language": "en" }));
+        assert!(bake_voice_args(&args(&["bake-voice"])).is_err(), "--clip is required");
+        assert!(bake_voice_args(&args(&["bake-voice", "--clip", "7", "--bank"])).is_err(), "--bank needs a value");
     }
 
     #[test]

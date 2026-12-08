@@ -659,6 +659,10 @@ export const de: Record<keyof typeof en, string> = {
   "a.pl.inPlaceRange": "Loop-Bereich an Ort und Stelle exportieren",
   "a.pl.inPlaceRangeTip": "Nur rendern, was innerhalb des auf dem Lineal gezogenen Loop-Bereichs spielt (die ausgewählten Clips oder alles Hörbare, wenn nichts ausgewählt ist), in einen Audioclip auf einer neuen Spur darunter; Clips, die seine Grenzen überschreiten, werden geteilt und nur ihr innerer Teil wird stummgeschaltet",
   "a.pl.trimRegion": "Auf den gespielten Teil kürzen",
+  "a.pl.bakeVoice": "Gesang rendern",
+  "a.pl.bakeVoiceTip": "Singt den Text mit der installierten Stimme: der Clip wird Audio; das Muster (Noten und Text) bleibt zum Bearbeiten bestehen",
+  "a.pl.bakeVoiceNoLyrics": "Schreiben Sie zuerst Silben zu den Noten im Piano roll",
+
   "a.pl.extractStems": "Stems extrahieren…",
   "a.pl.toMidi": "In MIDI umwandeln…",
   "a.pl.toMidiTip": "Die Melodie dieses Clips als Piano-roll-Noten in einem neuen Pattern darunter",

@@ -8,14 +8,14 @@ beforeAll(() => { vi.stubGlobal('window', {}); });
 async function lyricProject(be: MockBackend): Promise<{ clip: Id; pattern: Id; channel: Id }> {
   await be.projectNew();
   const p = (await be.getState()).project;
-  const channel = p.channels[0].id;
+  const channel = p.channels![0].id;
   const pattern = 501;
   await be.applyOps([
     { op: 'putPattern', pattern: { id: pattern, name: 'Verse', color: '#c0c0c0', len: 8.0, minLen: 4.0, swing: 0, channelLoops: {}, notes: [
       { ch: channel, step: 0, len: 2, p: 67, v: 1, lyric: 'sun' },
       { ch: channel, step: 2, len: 3, p: 60, v: 1, lyric: 'shine' },
     ] } },
-    { op: 'putClips', clips: [{ id: 900, track: 0, start: 4, len: 8, offset: 0, kind: 'pat', ref: pattern, muted: false, gain: 0 }] },
+    { op: 'putClips', clips: [{ id: 900, track: 0, start: 4, len: 8, offset: 0, kind: 'pat', ref: pattern, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false }] },
   ]);
   return { clip: 900, pattern, channel };
 }
@@ -60,7 +60,7 @@ describe('the mock answers renderVoice as the engine does', () => {
         { ch: channel, step: 0, len: 2, p: 60, v: 1, lyric: 'are' },
         { ch: channel, step: 0, len: 2, p: 67, v: 1, lyric: 'are' },
       ] } },
-      { op: 'putClips', clips: [{ id: 901, track: 0, start: 12, len: 4, offset: 0, kind: 'pat', ref: 502, muted: false, gain: 0 }] },
+      { op: 'putClips', clips: [{ id: 901, track: 0, start: 12, len: 4, offset: 0, kind: 'pat', ref: 502, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false }] },
     ]);
     const r = await be.renderVoice({ clipId: 901 });
     expect(r.warnings).toHaveLength(1);
@@ -70,7 +70,7 @@ describe('the mock answers renderVoice as the engine does', () => {
       { op: 'putPattern', pattern: { id: 503, name: 'Wordless', color: '#c0c0c0', len: 4.0, minLen: 4.0, swing: 0, channelLoops: {}, notes: [
         { ch: channel, step: 0, len: 2, p: 60, v: 1 },
       ] } },
-      { op: 'putClips', clips: [{ id: 902, track: 0, start: 16, len: 4, offset: 0, kind: 'pat', ref: 503, muted: false, gain: 0 }] },
+      { op: 'putClips', clips: [{ id: 902, track: 0, start: 16, len: 4, offset: 0, kind: 'pat', ref: 503, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false }] },
     ]);
     await expect(be.renderVoice({ clipId: 902 })).rejects.toThrow('no lyrics');
   });

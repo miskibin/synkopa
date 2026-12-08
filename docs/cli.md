@@ -742,6 +742,35 @@ the other way round), a slide or vibrato, and a reference that is not the same s
 as sung. Timing is never changed. `--max-cents` raises the limit when you know the take is far
 off; low-level `pitch edit` always lets you override the plan.
 
+## Bake voice
+
+Sing a pattern clip's lyrics: the notes' `lyric` syllables render through an installed
+DiffSinger voicebank (CHiAKI and friends) and the clip swaps `pattern → audio`, placed so
+every note keeps its grid position. The pattern with its lyrics stays — edit and bake again;
+a repeat bake of the same notes plays the same take (the render is cached). Banks live in
+`<data>/WAVE/Voicebanks/<Name>` (a folder with its `dsconfig.yaml`), the English g2p pack in
+`<data>/WAVE/G2P/g2p-arpabet-plus`; a missing piece is reported with the exact path. Banks
+carry their own licences — read them before installing. In the app this is the Playlist
+clip menu's **Bake voice**.
+
+```sh
+synkopa bake-voice --clip 901                              # sing with the only installed bank
+synkopa bake-voice --clip 901 --bank Chiaki --language en  # name the bank and the dictionary
+```
+
+Muted notes sing as rests, a chord sings its top note (the reply's `warnings` says so),
+slide notes are skipped, a note without a lyric carries the previous vowel, and a note
+starting in the clip sings to its full length. The reply:
+
+```jsonc
+{
+  "clipId": 901, "sourceId": 1008, "revision": 41,
+  "bank": "Chiaki", "warnings": []
+}
+```
+
+`WAVE_VOICE_BANKS` / `WAVE_VOICE_G2P` move the library folders (installs and CI tests).
+
 ## Auto vocal
 
 One call that does what the app's Auto vocal button does: measures the take (loudness,
