@@ -453,8 +453,13 @@ pub struct Tune {
     /// pitch smoothed over ~50 ms and its speed (semitones/s): glides and scoops
     smooth_m: f32,
     speed: f32,
-    /// time the voice has sat on the current note centre (s)
-    seg_t: f32,
+    /// the last vibrato cycle of pitch estimates (MIDI) on the current note, for its centre
+    cbuf: [f32; CENTER_WIN],
+    cn: usize,
+    cw: usize,
+    csum: f32,
+    /// how clearly periodic the voice is (0..1, smoothed): fades the correction out on fry/rasp
+    periodic: f32,
     m: [f32; 8],
     params: Option<ParamBlock>,
     /// Samples of digital silence at the input, and whether the state is the canonical idle one.
@@ -488,7 +493,11 @@ impl Default for Tune {
             jump_t: 0.0,
             smooth_m: 0.0,
             speed: 0.0,
-            seg_t: 0.0,
+            cbuf: [0.0; CENTER_WIN],
+            cn: 0,
+            cw: 0,
+            csum: 0.0,
+            periodic: 0.0,
             m: [0.0; 8],
             params: None,
             quiet: 0,
@@ -496,6 +505,16 @@ impl Default for Tune {
         }
     }
 }
+
+/// Semitones by which the voice must be nearer a new note than the current one before the
+/// target moves (switching ±0.15 st past the midpoint instead of exactly at it).
+const NOTE_HYST: f32 = 0.3;
+
+/// Pitch estimates (one per ~4 ms) in the note-centre average: one vibrato cycle, ~170 ms.
+const CENTER_WIN: usize = 43;
+
+/// A retune time below this (ms) is the hard-tune effect: no glide or periodicity easing.
+const HARD_MS: f32 = 5.0;
 
 /// Samples of delay the corrector adds at `sr` (reported for latency compensation).
 pub fn tune_latency(sr: f32) -> usize {
@@ -528,7 +547,10 @@ impl Tune {
         self.jump_t = 0.0;
         self.smooth_m = 0.0;
         self.speed = 0.0;
-        self.seg_t = 0.0;
+        self.cn = 0;
+        self.cw = 0;
+        self.csum = 0.0;
+        self.periodic = 0.0;
         self.m = [0.0; 8];
         self.quiet = 0;
         self.dormant = true;
@@ -620,19 +642,41 @@ impl Processor for Tune {
                     self.smooth_m = if prev == 0.0 { m } else { prev + (m - prev) * (1.0 - (-hop_s / 0.05f32).exp()) };
                     let v = if prev == 0.0 { 0.0 } else { (self.smooth_m - prev).abs() / hop_s };
                     self.speed += (v - self.speed) * 0.3;
-                    // note centre (Melodyne's "pitch centre"): the mean pitch since the voice
-                    // settled on this note — restarted at a transition or a jump of over a
-                    // semitone, a true mean for the first 0.3 s, then slowly following drift.
-                    // Correcting this (Vibrato = 100 %) moves the note and keeps every wobble.
+                    // note centre: the mean pitch over the last vibrato cycle (~170 ms, which
+                    // cancels a 5-7 Hz vibrato), restarted at a transition or a jump of over a
+                    // semitone. Correcting this (Vibrato = 100 %) keeps the wobble but still
+                    // pulls a note that drifts flat or sharp while it is held — a longer
+                    // average would pass that drift through as if it were vibrato.
                     if self.center == 0.0 || self.speed > 20.0 || (m - self.center).abs() > 1.0 {
-                        self.center = m;
-                        self.seg_t = 0.0;
-                    } else {
-                        self.seg_t += hop_s;
-                        self.center += (m - self.center) * (hop_s / self.seg_t.max(hop_s)).max(hop_s / 0.3);
+                        self.cn = 0;
+                        self.cw = 0;
+                        self.csum = 0.0;
                     }
+                    if self.cn == CENTER_WIN {
+                        self.csum -= self.cbuf[self.cw];
+                    } else {
+                        self.cn += 1;
+                    }
+                    self.cbuf[self.cw] = m;
+                    self.cw = (self.cw + 1) % CENTER_WIN;
+                    if self.cw == 0 && self.cn == CENTER_WIN {
+                        self.csum = self.cbuf.iter().sum(); // no slow f32 drift on long notes
+                    } else {
+                        self.csum += m;
+                    }
+                    self.center = self.csum / self.cn as f32;
                     let follow = self.center * self.vibrato + m * (1.0 - self.vibrato);
-                    let note = snap(follow, self.key, self.mask);
+                    // note hysteresis: a voice hovering near the boundary between two notes
+                    // (vibrato, a slow drift) would flip the target back and forth several
+                    // times a second — the audible "warble". Keep the current note until the
+                    // voice is clearly closer to another one.
+                    let mut note = snap(follow, self.key, self.mask);
+                    if self.last_note != 0.0
+                        && note != self.last_note
+                        && (follow - self.last_note).abs() - (follow - note).abs() < NOTE_HYST
+                    {
+                        note = self.last_note;
+                    }
                     if note != self.last_note {
                         self.last_note = note;
                         self.held = 0.0;
@@ -652,8 +696,16 @@ impl Processor for Tune {
                     // pull once it settles. Measured on a 50 ms-smoothed pitch so vibrato
                     // (≈ 6 Hz) doesn't count as travelling. Hard tuning (retune < 5 ms) keeps
                     // the classic stepped effect.
-                    let glide = if self.retune_ms >= 5.0 { (1.0 - (self.speed - 10.0) / 15.0).clamp(0.0, 1.0) } else { 1.0 };
-                    let want = if self.engaged { err * glide } else { 0.0 };
+                    let glide = if self.retune_ms >= HARD_MS { (1.0 - (self.speed - 10.0) / 15.0).clamp(0.0, 1.0) } else { 1.0 };
+                    // weakly periodic sound (vocal fry, rasp, breathy releases, a consonant
+                    // edge) has no clear note: shifting it only adds a hoarse, granular edge,
+                    // so the correction fades out as the periodicity drops
+                    // (smoothed over ~25 ms, so a jittery confidence cannot wobble the pitch).
+                    // Hard tuning keeps full correction: a partial one would be heard as the
+                    // voice sliding off the note it is locked to.
+                    let periodic = if self.retune_ms >= HARD_MS { ((det.confidence - 0.6) / 0.2).clamp(0.0, 1.0) } else { 1.0 };
+                    self.periodic += (periodic - self.periodic) * (1.0 - (-hop_s / 0.025f32).exp());
+                    let want = if self.engaged { err * glide * self.periodic } else { 0.0 };
                     let mut tau = self.retune_ms / 1000.0;
                     if self.humanize > 0.0 && self.held > 0.25 {
                         tau += self.humanize * 0.4 * ((self.held - 0.25) / 0.5).min(1.0);
@@ -988,6 +1040,89 @@ mod tests {
             out.extend(l);
         }
         out
+    }
+
+    /// A voice hovering on the boundary between two notes (a quarter-tone off, wavering
+    /// ±10 cents across the midpoint) must not make a hard tune flip between them.
+    #[test]
+    fn hard_tune_does_not_chatter_between_notes_at_a_boundary() {
+        let sr = 48000.0;
+        let mut fx = new_fx(1, FxKind::Tune, 120.0);
+        for (k, v) in [("retune", 0.0), ("flex", 0.0), ("vibrato", 0.0), ("humanize", 0.0)] {
+            fx.params.insert(k.into(), v);
+        }
+        let mut p = Tune::default();
+        p.prepare(sr, 256);
+        p.set_params(&param_block(&fx));
+        // A3 + 50 cents ± 10 cents at 5.5 Hz, phase-accumulated so the pitch is continuous
+        let n = 2 * 48000;
+        let mut ph = 0f32;
+        let x: Vec<f32> = (0..n)
+            .map(|i| {
+                let t = i as f32 / sr;
+                let hz = 220.0 * 2f32.powf((0.5 + 0.1 * (std::f32::consts::TAU * 5.5 * t).sin()) / 12.0);
+                ph += std::f32::consts::TAU * hz / sr;
+                (1..8).map(|k| (ph * k as f32).sin() / k as f32).sum::<f32>() * 0.3
+            })
+            .collect();
+        let ctx = ProcessCtx { sample_rate: sr, ..Default::default() };
+        let (mut changes, mut last) = (0, 0f32);
+        let mut m = [0f32; METERS];
+        for c in x.chunks(256) {
+            let (mut l, mut r) = (c.to_vec(), c.to_vec());
+            p.process(&mut l, &mut r, &ctx);
+            p.meters(&mut m);
+            if m[1] > 0.0 {
+                let note = hz_to_midi(m[1]).round();
+                if last != 0.0 && note != last {
+                    changes += 1;
+                }
+                last = note;
+            }
+        }
+        assert!(changes <= 1, "target note flipped {changes} times in 2 s");
+    }
+
+    /// A held note whose pitch wanders slowly (±30 cents at 0.7 Hz, an unsteady singer)
+    /// under a normal 5.5 Hz vibrato: with the vibrato kept (Natural preset) the wandering
+    /// must still be pulled onto the note — it is drift, not vibrato.
+    #[test]
+    fn kept_vibrato_still_corrects_a_note_that_wanders_while_held() {
+        let sr = 48000.0;
+        let mut fx = new_fx(1, FxKind::Tune, 120.0);
+        fx.params = crate::catalog::default_params(FxKind::Tune);
+        for (k, v) in [("key", 0.0), ("scale", 1.0), ("retune", 20.0), ("vibrato", 60.0)] {
+            fx.params.insert(k.into(), v);
+        }
+        let mut p = Tune::default();
+        p.prepare(sr, 256);
+        p.set_params(&param_block(&fx));
+        // A3 wandering ±30 cents at 0.7 Hz, with ±25 cents vibrato at 5.5 Hz
+        let n = 2 * 48000;
+        let mut ph = 0f32;
+        let x: Vec<f32> = (0..n)
+            .map(|i| {
+                let t = i as f32 / sr;
+                let cents = 30.0 * (std::f32::consts::TAU * 0.7 * t).sin() + 25.0 * (std::f32::consts::TAU * 5.5 * t).sin();
+                ph += std::f32::consts::TAU * 220.0 * 2f32.powf(cents / 1200.0) / sr;
+                (1..8).map(|k| (ph * k as f32).sin() / k as f32).sum::<f32>() * 0.3
+            })
+            .collect();
+        let y = run(&mut p, &x);
+        let lat = tune_latency(sr);
+        // the output pitch averaged over one vibrato cycle (what the ear hears as the note),
+        // in the last second: how far it wanders from A3
+        let mut d = Detector::new(sr);
+        let mut est = vec![];
+        for (i, &s) in y.iter().enumerate().skip(lat) {
+            if d.push(s) && i - lat > 48000 && d.hz > 0.0 && d.confidence > 0.8 {
+                est.push(hz_to_midi(d.hz));
+            }
+        }
+        let w = 43;
+        let devs: Vec<f32> = est.windows(w).map(|v| (v.iter().sum::<f32>() / w as f32 - 57.0).abs() * 100.0).collect();
+        let worst = devs.iter().copied().fold(0f32, f32::max);
+        assert!(est.len() > 100 && worst < 14.0, "held note wanders up to {worst:.0} cents off ({} estimates)", est.len());
     }
 
     #[test]

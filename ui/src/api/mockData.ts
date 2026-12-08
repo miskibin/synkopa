@@ -416,9 +416,9 @@ const PRESETS: Record<AnyBuiltinKind, Preset[]> = {
     pr('Mocno', { reduction: 30, sens: 80, smooth: 80 }),
   ],
   tune: [
-    pr('Naturalny', { retune: 40, humanize: 30, flex: 40, vibrato: 60 }),
-    pr('Delikatna korekta', { retune: 80, humanize: 50, flex: 70, vibrato: 80 }),
-    pr('Pop — mocno', { retune: 10, humanize: 10, flex: 10, vibrato: 30 }),
+    pr('Naturalny', { retune: 20, vibrato: 60 }),
+    pr('Delikatna korekta', { retune: 40, humanize: 30, flex: 30, vibrato: 70 }),
+    pr('Pop — mocno', { retune: 10, vibrato: 20 }),
     pr('Efekt robota', { retune: 0 }),
   ],
   voice: [
