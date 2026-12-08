@@ -131,6 +131,8 @@ fn the_sung_line_skips_slides_chords_mutes_and_carries() {
 /// The phrase cache and the committed bake: with the real bank, the bake
 /// lands as an audio clip with the notes on their grid positions, and a
 /// second bake of the unchanged span plays identical audio (no re-draw).
+/// Unix-only: the library fixtures are symlinks to the installed bank.
+#[cfg(unix)]
 #[test]
 #[ignore]
 fn the_bake_sings_the_clip_and_re_bakes_from_the_cache() {

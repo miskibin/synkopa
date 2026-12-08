@@ -250,6 +250,19 @@
           <p>To check right now, choose <strong>Help → Check for updates</strong>. If a new version is available, click <strong>Download update</strong>, then <strong>Restart and install</strong> when it is ready. To stop automatic updates, turn off <strong>Update automatically</strong> in <strong>File → Settings… → Updates</strong>; the same page shows your version, as does <strong>Help → About Synkopa</strong>.</p>
           <p>If the connection drops during the download, Synkopa waits a moment and continues where it stopped. If it still cannot finish, <strong>Try again</strong> also continues from there instead of starting over. If an update fails, the version you have keeps working. You can install the newest version from the <a href="../#download">Synkopa downloads</a>.</p>
         </section>
+
+        <section>
+          <h2 id="voices">Install a voicebank (singing voices)</h2>
+          <p><a href="voice.html">Bake sung lyrics</a> sings a pattern's lyrics through a <dfn>DiffSinger voicebank</dfn>. Banks are never bundled — each carries its own licence, and several are free to use with attribution. A bank manager with download and licence display is coming; until then, drop the bank's folder (the one with <code>dsconfig.yaml</code>) into the banks folder next to the rest of Synkopa's data:</p>
+          <div class="table"><table>
+            <tbody>
+              <tr><th>Linux</th><td><code>~/.local/share/WAVE/Voicebanks/<em>BankName</em></code></td></tr>
+              <tr><th>Windows</th><td><code>%LOCALAPPDATA%\WAVE\Voicebanks\<em>BankName</em></code></td></tr>
+              <tr><th>macOS</th><td><code>~/Library/Application Support/WAVE/Voicebanks/<em>BankName</em></code></td></tr>
+            </tbody>
+          </table></div>
+          <p>English lyrics also need OpenUtau's <strong>g2p-arpabet-plus</strong> pack unpacked to <code>…/WAVE/G2P/g2p-arpabet-plus</code>. If a piece is missing, <strong>Bake voice</strong> names the exact path it looked for. The downloads page of a bank (CHiAKI, for example) carries its licence — read it before installing.</p>
+        </section>
       </article>
     </main>
   </div>
