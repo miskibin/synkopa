@@ -680,6 +680,11 @@ pub enum ChannelSrc {
         #[serde(default, rename = "musicBox")]
         music_box: MusicBoxState,
     },
+    /// Resonator: the physical-modeling instrument (see `crate::resonator`).
+    Resonator {
+        #[serde(default)]
+        resonator: ResonatorState,
+    },
     /// Hybrid: a recording of a Synkopa Instruments instrument layered with the synth's
     /// oscillators in one voice (see `crate::poly::voice::Layer`).
     Hybrid {
@@ -1194,6 +1199,152 @@ impl Default for MusicBoxState {
             mechanical: mb_mechanical(),
             spread: mb_spread(),
             release: mb_release(),
+        }
+    }
+}
+
+/// A Resonator channel's settings (percentages, seconds, and discrete indices; see `crate::resonator`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResonatorState {
+    /// Factory preset name (display only; `None` once edited or mutated).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
+    /// Exciter type: 0 = Strike, 1 = Pluck, 2 = Bow, 3 = Dust.
+    #[serde(default = "res_exciter")]
+    pub exciter: u8,
+    /// Mallet/plectrum hardness (0..100 %).
+    #[serde(default = "res_hardness")]
+    pub hardness: f32,
+    /// Exciter noise & soft saturation grit (0..100 %).
+    #[serde(default = "res_grit")]
+    pub grit: f32,
+    /// Exciter length / bow swell / dust density (0..100 %).
+    #[serde(default = "res_sustain")]
+    pub sustain: f32,
+    /// Material morph: 0 = String, 25 = Wood, 50 = Glass, 75 = Metal, 100 = Membrane.
+    #[serde(default = "res_material")]
+    pub material: f32,
+    /// Mode ratio stretching / inharmonicity (0..100 %).
+    #[serde(default = "res_structure")]
+    pub structure: f32,
+    /// Strike position: 0 % = center (hollow/dark), 100 % = edge (bright).
+    #[serde(default = "res_position")]
+    pub position: f32,
+    /// High-frequency brilliance & damping balance (0..100 %).
+    #[serde(default = "res_brightness")]
+    pub brightness: f32,
+    /// Fundamental decay time T60 in seconds (0.08..10.0 s).
+    #[serde(default = "res_decay")]
+    pub decay: f32,
+    /// Velocity sensitivity driving level, Hardness and Brightness (0..100 %).
+    #[serde(default = "res_dynamics")]
+    pub dynamics: f32,
+    /// Internal slow modulator amount (0..100 %).
+    #[serde(default = "res_motion")]
+    pub motion: f32,
+    /// Slow modulator target: 0 = Position, 1 = Brightness, 2 = Shimmer.
+    #[serde(default = "res_motion_target")]
+    pub motion_target: u8,
+    /// Organic acoustic imperfections (0..100 %).
+    #[serde(default = "res_life")]
+    pub life: f32,
+    /// Stereo 3-voice BBD ensemble chorus (0..100 %).
+    #[serde(default = "res_ensemble")]
+    pub ensemble: f32,
+    /// Acoustic space: early body reflections → diffuse room/ambient tail (0..100 %).
+    #[serde(default = "res_space")]
+    pub space: f32,
+}
+
+fn res_exciter() -> u8 {
+    crate::resonator::EXCITER.2 as u8
+}
+fn res_hardness() -> f32 {
+    crate::resonator::HARDNESS.2
+}
+fn res_grit() -> f32 {
+    crate::resonator::GRIT.2
+}
+fn res_sustain() -> f32 {
+    crate::resonator::SUSTAIN.2
+}
+fn res_material() -> f32 {
+    crate::resonator::MATERIAL.2
+}
+fn res_structure() -> f32 {
+    crate::resonator::STRUCTURE.2
+}
+fn res_position() -> f32 {
+    crate::resonator::POSITION.2
+}
+fn res_brightness() -> f32 {
+    crate::resonator::BRIGHTNESS.2
+}
+fn res_decay() -> f32 {
+    crate::resonator::DECAY_S.2
+}
+fn res_dynamics() -> f32 {
+    crate::resonator::DYNAMICS.2
+}
+fn res_motion() -> f32 {
+    crate::resonator::MOTION.2
+}
+fn res_motion_target() -> u8 {
+    crate::resonator::MOTION_TARGET.2 as u8
+}
+fn res_life() -> f32 {
+    crate::resonator::LIFE.2
+}
+fn res_ensemble() -> f32 {
+    crate::resonator::ENSEMBLE.2
+}
+fn res_space() -> f32 {
+    crate::resonator::SPACE.2
+}
+
+impl Default for ResonatorState {
+    fn default() -> Self {
+        Self {
+            preset: None,
+            exciter: res_exciter(),
+            hardness: res_hardness(),
+            grit: res_grit(),
+            sustain: res_sustain(),
+            material: res_material(),
+            structure: res_structure(),
+            position: res_position(),
+            brightness: res_brightness(),
+            decay: res_decay(),
+            dynamics: res_dynamics(),
+            motion: res_motion(),
+            motion_target: res_motion_target(),
+            life: res_life(),
+            ensemble: res_ensemble(),
+            space: res_space(),
+        }
+    }
+}
+
+impl ResonatorState {
+    /// Resolves model values into real-time audio parameters.
+    pub fn to_params(&self) -> crate::resonator::Params {
+        crate::resonator::Params {
+            exciter: self.exciter.min(3),
+            hardness: (self.hardness / 100.0).clamp(0.0, 1.0),
+            grit: (self.grit / 100.0).clamp(0.0, 1.0),
+            sustain: (self.sustain / 100.0).clamp(0.0, 1.0),
+            material: (self.material / 100.0).clamp(0.0, 1.0),
+            structure: (self.structure / 100.0).clamp(0.0, 1.0),
+            position: (self.position / 100.0).clamp(0.0, 1.0),
+            brightness: (self.brightness / 100.0).clamp(0.0, 1.0),
+            decay: self.decay.clamp(crate::resonator::DECAY_S.0, crate::resonator::DECAY_S.1),
+            dynamics: (self.dynamics / 100.0).clamp(0.0, 1.0),
+            motion: (self.motion / 100.0).clamp(0.0, 1.0),
+            motion_target: self.motion_target.min(2),
+            life: (self.life / 100.0).clamp(0.0, 1.0),
+            ensemble: (self.ensemble / 100.0).clamp(0.0, 1.0),
+            space: (self.space / 100.0).clamp(0.0, 1.0),
         }
     }
 }
@@ -1921,6 +2072,13 @@ pub enum AutoTarget {
     /// A Music Box channel's knob: `ring`, `brightness`, `body`, `mechanical`, `spread`
     /// (all %) or `release` (ms, logarithmic).
     MusicBox {
+        chan_id: Id,
+        param: String,
+    },
+    /// A Resonator channel's control: `exciter`, `hardness`, `grit`, `sustain`, `material`,
+    /// `structure`, `position`, `brightness`, `decay` (s, logarithmic), `dynamics`, `motion`,
+    /// `motionTarget`, `life`, `ensemble`, `space`.
+    Resonator {
         chan_id: Id,
         param: String,
     },

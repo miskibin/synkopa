@@ -41,6 +41,7 @@ describe('channelDevice', () => {
   it('gives built-in instruments their own artwork and a plugin its outline', () => {
     expect(channelDevice({ ...base, kind: 'keys' } as Channel)).toEqual({ t: 'inst', kind: 'keys' });
     expect(channelDevice({ ...base, kind: 'musicbox' } as Channel)).toEqual({ t: 'inst', kind: 'musicbox' });
+    expect(channelDevice({ ...base, kind: 'resonator' } as Channel)).toEqual({ t: 'inst', kind: 'resonator' });
     const plug = { ...base, kind: 'plugin', plugin: { format: 'vst3', path: 'x', cid: 'c', name: 'Kontakt 7', vendor: 'NI' } } as Channel;
     expect(channelDevice(plug)).toMatchObject({ t: 'plugin', instrument: true, name: 'Kontakt 7' });
   });

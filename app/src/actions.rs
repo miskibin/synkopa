@@ -1433,7 +1433,7 @@ pub fn schema() -> Value {
             "removeFx": {"fxId": 0},
             "moveFx": {"fxId": 0, "to": 0},
             "putPattern": {"pattern": {"id": 0, "name": "", "color": "#4f8ef7", "minLen": 4, "swing": 0, "channelLoops": "optional: {channel id: loop length in the channel's own steps} — the channel's steps 0..n repeat to fill the pattern (notes from step n on are ignored)", "channelLoopModes": "optional: {channel id: step | beat | bar} — the loop follows the channel's notes, ending at the next step, beat or bar after the last one (FL's loop points)", "channelRates": "optional: {channel id: lane step size in steps per beat, 2 (1/8) | 3 (1/8 triplet) | 6 (1/16 triplet) | 8 (1/32); 1/16 is the default, left out} — notes stay in 16ths, the rate sets the Channel Rack grid and the loop's unit", "notes": [{"ch": "channel id", "step": 0, "len": 1, "p": 36, "v": 1, "fine": "optional: fine pitch in cents, -1200..1200"}]}},
-            "putChannel": {"channel": {"id": 0, "name": "Kick", "color": "#4f8ef7", "kind": "sample|synth|keys|musicbox|hybrid", "hybrid": "kind hybrid, optional: {instrument (Synkopa Instruments catalog id whose recordings are the sample layer, default grand-piano), preset (factory preset name, display only), params (the synth's parameter ids plus the layer's: smp_level 0..200 %, smp_coarse st, smp_fine cents, smp_start ms)}", "source": "source id (kind sample)", "sampler": "kind sample, optional: {start, end (0..1 of the file), reverse, norm, semi, fine, env (volume envelope on), delay, attack, hold, decay, release, fadeInMs, fadeOutMs (ms), sustain (0..1), attackTension, decayTension, releaseTension (-1..1), cut (0 = none, 1..8)}", "slices": "kind sample, optional: slice mode, increasing fractions of the file in 0..1 where each slice starts (at most 128); key root plays slice 1, root+1 slice 2, ...; a slice plays to the next at the file's pitch and cuts the one sounding; omit or [] = off", "keys": "kind keys, optional: {instrument (catalog id, default grand-piano), release (ms; absent = the instrument's own), dynamics (0..100 %), articulation (keyswitch key of the instrument's articulations; absent = its default), attack (0..2000 ms), tone (-100..100), width (0..150 %), tune (-100..100 cents), noise (0..100 %)}", "vol": 0.7937, "pan": 0, "mute": false, "solo": false, "insert": "insert id or null (= the clip's track)", "root": 60, "group": "Channel Rack filter group, optional (absent = unsorted)"}, "index": null},
+            "putChannel": {"channel": {"id": 0, "name": "Kick", "color": "#4f8ef7", "kind": "sample|synth|keys|musicbox|resonator|hybrid", "hybrid": "kind hybrid, optional: {instrument (Synkopa Instruments catalog id whose recordings are the sample layer, default grand-piano), preset (factory preset name, display only), params (the synth's parameter ids plus the layer's: smp_level 0..200 %, smp_coarse st, smp_fine cents, smp_start ms)}", "resonator": "kind resonator, optional: {preset, exciter (0..3), hardness, grit, sustain, material, structure, position, brightness, decay (0.08..10 s), dynamics, motion, motionTarget (0..2), life, ensemble, space}", "source": "source id (kind sample)", "sampler": "kind sample, optional: {start, end (0..1 of the file), reverse, norm, semi, fine, env (volume envelope on), delay, attack, hold, decay, release, fadeInMs, fadeOutMs (ms), sustain (0..1), attackTension, decayTension, releaseTension (-1..1), cut (0 = none, 1..8)}", "slices": "kind sample, optional: slice mode, increasing fractions of the file in 0..1 where each slice starts (at most 128); key root plays slice 1, root+1 slice 2, ...; a slice plays to the next at the file's pitch and cuts the one sounding; omit or [] = off", "keys": "kind keys, optional: {instrument (catalog id, default grand-piano), release (ms; absent = the instrument's own), dynamics (0..100 %), articulation (keyswitch key of the instrument's articulations; absent = its default), attack (0..2000 ms), tone (-100..100), width (0..150 %), tune (-100..100 cents), noise (0..100 %)}", "vol": 0.7937, "pan": 0, "mute": false, "solo": false, "insert": "insert id or null (= the clip's track)", "root": 60, "group": "Channel Rack filter group, optional (absent = unsorted)"}, "index": null},
             "removeChannel": {"id": 0},
             "removePattern": {"id": 0},
             "putSource": {"source": "rename/recolour an existing source"},
@@ -1441,7 +1441,7 @@ pub fn schema() -> Value {
             "setBpm": {"bpm": 128},
             "setLoop": {"loop": {"a": 0, "b": 16}},
             "setMaskIgnore": {"pairs": [[6, 7]]},
-            "putAutomation": {"automation": {"id": 0, "name": "Reverb mix", "color": "#e0a44a", "target": {"kind": "fx|mix|insertVol|insertPan|insertWidth|insertEq|trackVol|chanVol|chanPan|synth|keys|musicBox|plugin|pluginInst|clipGain|clipPan", "fxId": 0, "chanId": 0, "param": "fx: mix or band:<i>:f|g|q; insertEq: lo|loF|mid|midF|hi|hiF|hp|lp; synth: catalog id; keys: release|dynamics|attack|tone|width|tune|noise; musicBox: ring|brightness|body|mechanical|spread|release", "paramId": "plugin (effect fxId) / pluginInst (plugin instrument chanId): the id plugin_params lists; values 0..1", "id": "insert/track/channel/clip id for vol/pan/gain"}, "points": [{"t": 0, "v": 0.2}, {"t": 8, "v": 0.8, "tension": -0.4}, {"t": 12, "v": 0.5, "shape": "hold"}]}},
+            "putAutomation": {"automation": {"id": 0, "name": "Reverb mix", "color": "#e0a44a", "target": {"kind": "fx|mix|insertVol|insertPan|insertWidth|insertEq|trackVol|chanVol|chanPan|synth|keys|musicBox|resonator|plugin|pluginInst|clipGain|clipPan", "fxId": 0, "chanId": 0, "param": "fx: mix or band:<i>:f|g|q; insertEq: lo|loF|mid|midF|hi|hiF|hp|lp; synth: catalog id; keys: release|dynamics|attack|tone|width|tune|noise; musicBox: ring|brightness|body|mechanical|spread|release; resonator: exciter|hardness|grit|sustain|material|structure|position|brightness|decay|dynamics|motion|motionTarget|life|ensemble|space", "paramId": "plugin (effect fxId) / pluginInst (plugin instrument chanId): the id plugin_params lists; values 0..1", "id": "insert/track/channel/clip id for vol/pan/gain"}, "points": [{"t": 0, "v": 0.2}, {"t": 8, "v": 0.8, "tension": -0.4}, {"t": 12, "v": 0.5, "shape": "hold"}]}},
             "removeAutomation": {"id": 0},
             "transformNotes": {"pattern": 1, "verb": {"kind": "humanize|quantize|euclidFill|strum|chop|glue|arpeggiate|euclidDrums|melody|chord|progression", "len": 1, "mode": "up|down|upDown|random", "rate": 1, "gate": 0.9, "octaves": 1, "timing": 0.3, "velocity": 0.2, "grid": 1, "amount": 1, "scaleAware": false, "ch": 0, "k": 4, "n": 16, "rotate": 0, "vel": 0.7, "width": 0.5, "ramp": 0.05, "voices": [{"ch": 0, "k": 4, "n": 16, "rotate": 0, "vel": 0.7}], "bars": 2, "density": 0.5, "repeat": 1, "harmony": "diatonic|maj|min|7|maj7|min7", "template": "pop|pop2|minloop|trap|iivI|doowop|andalusian|blues|canon|chance", "voiceLead": true, "degrees": [0, 5, 2, 6]}, "seed": 7, "select": {"kind": "indices|range", "indices": [1, 2], "from": 0, "to": 16, "ch": 0}},
             "setKey": {"key": 2, "scale": 1},
@@ -1584,6 +1584,27 @@ fn channel_json(p: &wave_engine::Project, c: &wave_engine::Channel) -> Value {
         ChannelSrc::MusicBox { music_box } => (
             "musicbox",
             json!({ "ring": music_box.ring, "brightness": music_box.brightness, "body": music_box.body, "mechanical": music_box.mechanical, "spread": music_box.spread, "release": music_box.release }),
+        ),
+        ChannelSrc::Resonator { resonator } => (
+            "resonator",
+            json!({
+                "preset": resonator.preset,
+                "exciter": resonator.exciter,
+                "hardness": resonator.hardness,
+                "grit": resonator.grit,
+                "sustain": resonator.sustain,
+                "material": resonator.material,
+                "structure": resonator.structure,
+                "position": resonator.position,
+                "brightness": resonator.brightness,
+                "decay": resonator.decay,
+                "dynamics": resonator.dynamics,
+                "motion": resonator.motion,
+                "motionTarget": resonator.motion_target,
+                "life": resonator.life,
+                "ensemble": resonator.ensemble,
+                "space": resonator.space,
+            }),
         ),
         ChannelSrc::Plugin { plugin } => (
             "plugin",
@@ -1867,8 +1888,15 @@ pub fn channels(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value>
         added = Some(id);
         ops.push(Op::PutChannel { channel: ch, index: None });
     }
+    if arg(a, "resonator").and_then(Value::as_bool).unwrap_or(false) {
+        // a Resonator channel: the physical-modeling instrument
+        let id = p.next_id + ops.len() as u64;
+        let ch = Channel::new(id, "Resonator", "#4ea8c9", ChannelSrc::Resonator { resonator: Default::default() });
+        added = Some(id);
+        ops.push(Op::PutChannel { channel: ch, index: None });
+    }
     if let (Some(v), Some(name)) = (arg(a, "ch"), arg(a, "preset").and_then(Value::as_str)) {
-        // load a factory preset into a synth channel
+        // load a factory preset into a synth, Hybrid, or Resonator channel
         let mut c = edited_channel(&p, &ops, v)?;
         c.src = match c.src {
             ChannelSrc::Synth { .. } => ChannelSrc::Synth {
@@ -1884,7 +1912,10 @@ pub fn channels(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value>
                 }
                 ChannelSrc::Hybrid { hybrid }
             }
-            _ => return Err(format!("channel `{}` is not a synth or a Hybrid", c.name)),
+            ChannelSrc::Resonator { .. } => ChannelSrc::Resonator {
+                resonator: wave_engine::resonator::preset(name).ok_or(format!("no Resonator preset `{name}`"))?.to_state(),
+            },
+            _ => return Err(format!("channel `{}` is not a synth, Hybrid or Resonator", c.name)),
         };
         ops.push(Op::PutChannel { channel: c, index: None });
     }
@@ -1945,6 +1976,33 @@ pub fn channels(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value>
                         ))
                     }
                 }
+            }
+            ChannelSrc::Resonator { resonator } => {
+                let v = value as f32;
+                use wave_engine::resonator as res;
+                match param {
+                    "exciter" => resonator.exciter = v.round().clamp(res::EXCITER.0, res::EXCITER.1) as u8,
+                    "hardness" => resonator.hardness = v.clamp(res::HARDNESS.0, res::HARDNESS.1),
+                    "grit" => resonator.grit = v.clamp(res::GRIT.0, res::GRIT.1),
+                    "sustain" => resonator.sustain = v.clamp(res::SUSTAIN.0, res::SUSTAIN.1),
+                    "material" => resonator.material = v.clamp(res::MATERIAL.0, res::MATERIAL.1),
+                    "structure" => resonator.structure = v.clamp(res::STRUCTURE.0, res::STRUCTURE.1),
+                    "position" => resonator.position = v.clamp(res::POSITION.0, res::POSITION.1),
+                    "brightness" => resonator.brightness = v.clamp(res::BRIGHTNESS.0, res::BRIGHTNESS.1),
+                    "decay" => resonator.decay = v.clamp(res::DECAY_S.0, res::DECAY_S.1),
+                    "dynamics" => resonator.dynamics = v.clamp(res::DYNAMICS.0, res::DYNAMICS.1),
+                    "motion" => resonator.motion = v.clamp(res::MOTION.0, res::MOTION.1),
+                    "motionTarget" => resonator.motion_target = v.round().clamp(res::MOTION_TARGET.0, res::MOTION_TARGET.1) as u8,
+                    "life" => resonator.life = v.clamp(res::LIFE.0, res::LIFE.1),
+                    "ensemble" => resonator.ensemble = v.clamp(res::ENSEMBLE.0, res::ENSEMBLE.1),
+                    "space" => resonator.space = v.clamp(res::SPACE.0, res::SPACE.1),
+                    _ => {
+                        return Err(format!(
+                            "Resonator has no parameter `{param}` (exciter 0..3; hardness, grit, sustain, material, structure, position, brightness, dynamics, motion, life, ensemble, space in %; decay 0.08..10 s; motionTarget 0..2)"
+                        ))
+                    }
+                }
+                resonator.preset = None;
             }
             ChannelSrc::Sample { sampler, .. } => {
                 let (v, on) = (value as f32, value != 0.0);

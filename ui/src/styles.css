@@ -3035,3 +3035,45 @@ button.chip { color: var(--fg); }
 .coach-foot { font-size: 11px; color: var(--fg4); align-self: center; }
 .coach-foot.warn { color: var(--amber); }
 .coach .ctlrow { padding: 10px 0 0; }
+
+/* ---- Resonator physical-modeling instrument panel ---- */
+.res-panel { display: flex; flex-direction: column; gap: 0; background: var(--bg1); border-bottom: 1px solid var(--sep); }
+.res-top { justify-content: space-between; }
+.res-subtitle { flex: 1; font: 400 11.5px var(--sans); color: var(--fg4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 8px; }
+.res-mutate { height: 28px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 5px; background: var(--tone1); color: var(--fg-hi); font: 600 11.5px var(--sans); cursor: pointer; letter-spacing: .02em; }
+.res-mutate:hover { background: var(--tone2); border-color: #38bdf8; }
+.res-mutate:active { transform: translateY(1px); }
+.res-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 4px; max-height: 180px; overflow-y: auto; padding: 8px 12px; background: var(--bg0); border-bottom: 1px solid var(--line); }
+.res-pitem { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border: 1px solid transparent; border-radius: 5px; background: var(--tone1); color: var(--fg2); cursor: pointer; text-align: left; font: 500 11.5px var(--sans); }
+.res-pitem:hover { background: var(--tone2); color: var(--fg-hi); }
+.res-pitem.on { border-color: #38bdf8; background: color-mix(in srgb, #38bdf8 18%, var(--bg2)); color: var(--fg-hi); }
+.res-pname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.res-pgenre { flex: none; font: 500 10px var(--mono); color: #38bdf8; text-transform: uppercase; letter-spacing: .05em; }
+.res-grid { display: grid; grid-template-columns: 1.05fr 1.65fr 1.0fr 0.65fr; gap: 8px; padding: 10px 12px 12px; }
+.res-sec { display: flex; flex-direction: column; gap: 8px; padding: 9px 10px 10px; border-radius: 7px; background: var(--bg2); border: 1px solid var(--line); min-width: 0; }
+.res-sechd { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding-bottom: 5px; border-bottom: 2px solid var(--line2); }
+.res-sectitle { font: 700 11px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--fg-hi); }
+.res-secsub { font: 400 10.5px var(--sans); color: var(--fg4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.res-segwrap { display: flex; justify-content: center; }
+.res-segwrap .segp { width: 100%; }
+.res-segwrap .seg2 { width: 100%; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.res-mtwrap { margin-top: auto; }
+.res-knobs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 4px; align-items: start; justify-items: center; }
+.res-knobs-4 { grid-template-columns: repeat(4, 1fr); }
+/* end labels span the knob's own cell so long words do not run into the next knob */
+.res-knobs > .knob { width: 100%; min-width: 0; }
+.res-knobs .knob .ends { width: auto; align-self: stretch; padding: 0 2px; }
+.res-knobs .knob .ends span { white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.res-knobs-col { grid-template-columns: 1fr; gap: 10px; align-content: center; flex: 1; }
+.res-spec { position: relative; border-radius: 5px; background: var(--viz); border: 1px solid var(--line); padding: 2px 2px 0; overflow: hidden; }
+.res-spec-meta { position: absolute; top: 3px; right: 7px; display: flex; gap: 8px; font: 500 10px var(--mono); color: var(--fg4); pointer-events: none; }
+.res-mat { display: flex; flex-direction: column; gap: 3px; padding: 4px 6px 5px; border-radius: 5px; background: var(--bg1); border: 1px solid var(--line); }
+.res-mat.auto { border-color: var(--amber); }
+.res-mat.ovr { border-color: var(--fg4); }
+.res-mat-hd { display: flex; justify-content: space-between; font: 600 10px var(--sans); color: var(--fg3); text-transform: uppercase; letter-spacing: .04em; }
+.res-mat-val { font-family: var(--mono); color: #38bdf8; text-transform: none; }
+.res-mat-range { width: 100%; accent-color: #38bdf8; cursor: pointer; margin: 2px 0; height: 14px; }
+.res-mat-ticks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; }
+.res-mtick { border: 0; background: transparent; padding: 1px 0; border-radius: 3px; font: 500 10px var(--sans); color: var(--fg4); cursor: pointer; text-align: center; }
+.res-mtick:hover { color: var(--fg-hi); background: var(--tone1); }
+.res-mtick.on { color: #38bdf8; font-weight: 700; }

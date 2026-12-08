@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sketchProject, mockCatalog } from '../api/mockData';
-import { CLIP_GAIN_DB, KEYS_RELEASE, MB_RELEASE, MB_RING, VOL_UNITY, type AutoTarget, type CurveShape, type Channel, type Clip, type Project } from '../api/types';
+import { CLIP_GAIN_DB, KEYS_RELEASE, MB_RELEASE, MB_RING, RES_DECAY_S, VOL_UNITY, type AutoTarget, type CurveShape, type Channel, type Clip, type Project } from '../api/types';
+import { resonatorDefault } from './resonator';
 import { applyAll } from './applyOps';
 import { createAutomationOps, homeTrack, placeAutomation, curveAt, spansValue, denormalize, normalize, autoValueText, parseAutoValue, readTarget, sortPoints, targetKey, targetLabel, trackForAutomation, valueAt, writeTargetOps } from './automation';
 import { newSynthChannel, synthParam } from './synth';
@@ -19,7 +20,12 @@ function project(): Project {
     musicBox: { ring: 140, brightness: 45, body: 30, mechanical: 25, spread: 35, release: 400 },
     vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: 60,
   } as Channel;
-  p.channels = [...(p.channels ?? []), synth, keys, mbox];
+  const res: Channel = {
+    id: 7005, name: 'Resonator', color: '#4ea8c9', kind: 'resonator',
+    resonator: { ...resonatorDefault(), material: 50, decay: 2.0 },
+    vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: 60,
+  } as Channel;
+  p.channels = [...(p.channels ?? []), synth, keys, mbox, res];
   const src = p.sources[0] ?? { id: 7100, name: 'Loop', path: 'loop.wav', color: '#4f8ef7', dur: 2, sr: 48000, ch: 2, peakDb: -1 };
   if (!p.sources.length) p.sources.push(src as Project['sources'][number]);
   const clip: Clip = { id: 7003, track: 0, start: 0, len: 4, offset: 0, kind: 'audio', ref: src.id, muted: false, gain: -6, fadeIn: 0, fadeOut: 0, pan: 0.5, norm: false, rev: false };
@@ -102,6 +108,20 @@ describe('automation of channels, synth and Keys parameters, and audio clips', (
     const ops = writeTargetOps(p, ring, 180)!;
     expect(readTarget(applyAll(p, ops), ring)).toBe(180);
     expect(targetLabel(p, cat, ring)).toMatch(/^Music Box · /);
+  });
+
+  it('normalises Resonator controls (decay logarithmic, exciter discrete, rest percent)', () => {
+    const p = project();
+    const mat = { kind: 'resonator' as const, chanId: 7005, param: 'material' as const };
+    const dec = { kind: 'resonator' as const, chanId: 7005, param: 'decay' as const };
+    const exc = { kind: 'resonator' as const, chanId: 7005, param: 'exciter' as const };
+    expect(normalize(p, cat, mat, 50)).toBeCloseTo(0.5, 6);
+    expect(denormalize(p, cat, dec, 0.5)).toBeCloseTo(RES_DECAY_S.min * Math.sqrt(RES_DECAY_S.max / RES_DECAY_S.min), 6);
+    expect(denormalize(p, cat, exc, 1)).toBe(3);
+    expect(readTarget(p, mat)).toBe(50);
+    const ops = writeTargetOps(p, mat, 75)!;
+    expect(readTarget(applyAll(p, ops), mat)).toBe(75);
+    expect(targetLabel(p, cat, mat)).toMatch(/^Resonator · /);
   });
 
   it('round-trips every target through its normalisation', () => {

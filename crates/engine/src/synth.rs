@@ -64,6 +64,8 @@ pub enum VoiceKind {
     Synth,
     /// A Music Box channel: a modeled comb tine (see `crate::musicbox`).
     MusicBox,
+    /// A Resonator channel: physical-modeling modal + waveguide instrument (see `crate::resonator`).
+    Resonator,
     /// A plugin-instrument channel: its notes go to the channel's `plug::PlugInst`.
     Plugin,
     Click {
@@ -164,6 +166,8 @@ pub struct Voice {
     k_noise: f32,
     /// Music Box: the sounding note's tine model.
     pub mb: crate::musicbox::Tine,
+    /// Resonator: index into `VoicePool::res_voices` (`NO_RES` when not a Resonator voice).
+    res_slot: u16,
     /// Release (and cut) level: 1 until the note ends, then it falls.
     env: f32,
     /// Sampler: the channel's cut group when the note started (0 = none), and the voice's
@@ -234,6 +238,14 @@ impl Voice {
 
 /// A sampler voice that plays the channel's region, not a slice.
 const NO_SLICE: u16 = u16::MAX;
+/// Sentinel when a voice does not own a slot in `VoicePool::res_voices`.
+const NO_RES: u16 = u16::MAX;
+/// Active Resonator polyphony cap before steal-fading the oldest voice.
+const MAX_RES_ACTIVE: usize = 32;
+/// Preallocated Resonator voice slots (32 active + 4 steal-fade headroom).
+const MAX_RES_SLOTS: usize = 36;
+/// Maximum simultaneous Resonator channels with shared per-channel FX.
+const MAX_RES_CHANS: usize = 32;
 
 impl Voice {
     fn dead() -> Self {
@@ -269,6 +281,7 @@ impl Voice {
             k_width: 1.0,
             k_noise: 1.0,
             mb: crate::musicbox::Tine::default(),
+            res_slot: NO_RES,
             env: 1.0,
             cut: 0,
             cut_at: u32::MAX,
@@ -314,6 +327,12 @@ pub struct VoicePool {
     switches: [(Id, u8); 16],
     /// The block's note-ons and where they play (see [`NoteTaps`]).
     pub taps: NoteTaps,
+    /// Preallocated Resonator voice states (mutated in place, zero allocation on note-on/render).
+    res_voices: Vec<crate::resonator::ResVoice>,
+    /// Deterministic per-note counter for Resonator Life seeding.
+    res_seq: u32,
+    /// Per-channel shared Resonator FX (Ensemble + Space), allocated off the audio thread.
+    res_fx: Vec<Option<Box<crate::resonator::ChannelFx>>>,
 }
 
 /// A live note's length: it lasts until its key comes up.
@@ -381,11 +400,34 @@ impl VoicePool {
             rng: 0x9e37_79b9,
             switches: [(NO_ID, 0); 16],
             taps: NoteTaps::default(),
+            res_voices: (0..MAX_RES_SLOTS).map(|_| crate::resonator::ResVoice::new(sr)).collect(),
+            res_seq: 0,
+            res_fx: (0..MAX_RES_CHANS).map(|_| None).collect(),
         }
+    }
+
+    /// Registers a Resonator channel's shared Ensemble + Space FX (built off the audio thread).
+    /// Returns any replaced instance for off-thread drop.
+    pub fn add_res_fx(&mut self, fx: Box<crate::resonator::ChannelFx>) -> Option<Box<crate::resonator::ChannelFx>> {
+        let id = fx.chan_id;
+        if let Some(slot) = self.res_fx.iter_mut().find(|s| s.as_ref().is_some_and(|x| x.chan_id == id)) {
+            return slot.replace(fx);
+        }
+        if let Some(slot) = self.res_fx.iter_mut().find(|s| s.is_none()) {
+            *slot = Some(fx);
+            return None;
+        }
+        Some(fx)
+    }
+
+    /// Removes a Resonator channel's shared FX, returning it for off-thread drop.
+    pub fn remove_res_fx(&mut self, id: Id) -> Option<Box<crate::resonator::ChannelFx>> {
+        self.res_fx.iter_mut().find(|s| s.as_ref().is_some_and(|x| x.chan_id == id)).and_then(Option::take)
     }
 
     pub fn set_sr(&mut self, sr: f32) {
         self.sr = sr;
+        self.res_voices = (0..MAX_RES_SLOTS).map(|_| crate::resonator::ResVoice::new(sr)).collect();
         self.clear();
     }
 
@@ -397,6 +439,10 @@ impl VoicePool {
         self.switches = [(NO_ID, 0); 16];
         // the notes it was told about are gone with their voices
         self.taps.n = 0;
+        self.res_seq = 0;
+        for fx in self.res_fx.iter_mut().flatten() {
+            fx.reset();
+        }
     }
 
     /// A live key went down: the note sounds until [`Self::note_off`] (and the pedal) let it go.
@@ -628,7 +674,7 @@ impl VoicePool {
         let sounding = |v: &Voice| {
             v.alive
                 && v.chan_id == chan_id
-                && matches!(v.kind, VoiceKind::Sample | VoiceKind::Keys | VoiceKind::MusicBox)
+                && matches!(v.kind, VoiceKind::Sample | VoiceKind::Keys | VoiceKind::MusicBox | VoiceKind::Resonator)
                 && !v.rel
                 && v.slice == NO_SLICE
                 && v.delay <= delay
@@ -664,6 +710,7 @@ impl VoicePool {
             v.sus = false;
             match v.kind {
                 VoiceKind::MusicBox => v.len = v.len.min(at),
+                VoiceKind::Resonator if v.cut_at == u32::MAX => v.cut_at = at,
                 VoiceKind::Sample | VoiceKind::Keys if v.cut_at == u32::MAX => v.cut_at = at,
                 _ => {}
             }
@@ -850,6 +897,79 @@ impl VoicePool {
                 v.pan = (pan + tine.pan).clamp(-1.0, 1.0);
                 Some(i)
             }
+            VoiceKind::Resonator => {
+                if vel <= 0.0 {
+                    return None;
+                }
+                // Same key struck again on this channel: smoothly damp the previous voice at
+                // this note's start so repeated notes stay clean without clicking.
+                for v in self.voices.iter_mut().filter(|v| v.alive && v.kind == VoiceKind::Resonator && v.chan_id == ch.id && v.key == key)
+                {
+                    v.held = false;
+                    v.sus = false;
+                    let at = v.t.saturating_add(delay.saturating_sub(v.delay));
+                    v.cut_at = v.cut_at.min(at);
+                }
+                // If already at MAX_RES_ACTIVE non-fading voices, start a 6 ms steal fade on the oldest one.
+                let mut active_cnt = 0usize;
+                let mut oldest_idx: Option<usize> = None;
+                let mut oldest_t = 0u32;
+                for (vi, v) in self.voices.iter().enumerate() {
+                    if v.alive && v.kind == VoiceKind::Resonator && v.cut_at == u32::MAX {
+                        active_cnt += 1;
+                        if oldest_idx.is_none() || v.t >= oldest_t {
+                            oldest_t = v.t;
+                            oldest_idx = Some(vi);
+                        }
+                    }
+                }
+                if active_cnt >= MAX_RES_ACTIVE {
+                    if let Some(oi) = oldest_idx {
+                        let ov = &mut self.voices[oi];
+                        ov.held = false;
+                        ov.sus = false;
+                        ov.cut_at = ov.t;
+                    }
+                }
+                // Pick a free slot in `self.res_voices`, or recycle the oldest resonator voice's slot.
+                let mut used = [false; MAX_RES_SLOTS];
+                for v in self.voices.iter().filter(|v| v.alive && v.kind == VoiceKind::Resonator) {
+                    if (v.res_slot as usize) < MAX_RES_SLOTS {
+                        used[v.res_slot as usize] = true;
+                    }
+                }
+                let slot = match used.iter().position(|&u| !u) {
+                    Some(s) => s,
+                    None => {
+                        let victim = self
+                            .voices
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, v)| v.alive && v.kind == VoiceKind::Resonator)
+                            .max_by_key(|(_, v)| v.t)
+                            .map(|(vi, _)| vi);
+                        if let Some(vi) = victim {
+                            let s = (self.voices[vi].res_slot as usize).min(MAX_RES_SLOTS - 1);
+                            self.voices[vi].alive = false;
+                            s
+                        } else {
+                            0
+                        }
+                    }
+                };
+                self.res_seq = self.res_seq.wrapping_add(1);
+                let seed = self.res_seq.wrapping_mul(0x9E37_79B9) ^ (ch.id as u32).wrapping_mul(0x85EB_CA6B);
+                self.res_voices[slot].note_on(key, vel, &ch.res, seed);
+                let res_pan = self.res_voices[slot].pan;
+                let level = gain * crate::resonator::HEADROOM;
+                let i = self.trigger(VoiceKind::Resonator, dest, idx, ch.id, delay, end, level, 1.0);
+                let v = &mut self.voices[i];
+                v.res_slot = slot as u16;
+                v.key = key;
+                v.tune = tune;
+                v.pan = (pan + res_pan).clamp(-1.0, 1.0);
+                Some(i)
+            }
             VoiceKind::Synth | VoiceKind::Plugin | VoiceKind::Click { .. } => None,
         }
     }
@@ -894,6 +1014,13 @@ impl VoicePool {
         let sr = self.sr;
         let bend = self.bend;
         let bpm = if bpm.is_finite() && bpm > 1.0 { bpm } else { 120.0 };
+        // Clear per-channel Resonator FX scratch buffers before summing this block's voices.
+        for fx in self.res_fx.iter_mut().flatten() {
+            let cap = n.min(fx.buf_l.len());
+            fx.buf_l[..cap].fill(0.0);
+            fx.buf_r[..cap].fill(0.0);
+            fx.dirty = false;
+        }
         for v in self.voices.iter_mut().filter(|v| v.alive) {
             let bend = if v.held { bend } else { 1.0 };
             let start = (v.delay as usize).min(n);
@@ -1099,6 +1226,51 @@ impl VoicePool {
                     out_l[i] += y * gl * fade;
                     if stereo {
                         out_r[i] += y * gr * fade;
+                    }
+                    v.t += 1;
+                }
+                continue;
+            }
+            if v.kind == VoiceKind::Resonator {
+                let slot = v.res_slot as usize;
+                let Some(rv) = self.res_voices.get_mut(slot) else {
+                    v.alive = false;
+                    continue;
+                };
+                let res_p = chans.get(v.chan).map(|c| c.res).unwrap_or_default();
+                let fx_idx = self.res_fx.iter().position(|s| s.as_ref().is_some_and(|x| x.chan_id == v.chan_id));
+                let (vpl, vpr) = pan_gains(v.pan);
+                let fade_n = (0.0002 * sr).max(1.0);
+                for i in start..n {
+                    if v.t >= v.len {
+                        rv.release();
+                    }
+                    if v.cut_at != u32::MAX && v.t >= v.cut_at {
+                        rv.start_steal_fade();
+                    }
+                    if rv.spent() {
+                        v.alive = false;
+                        break;
+                    }
+                    let slide = v.slide_tick() as f32;
+                    let fade = (v.t as f32 / fade_n).min(1.0);
+                    let y = rv.sample(&res_p, bend * slide) * fade;
+                    if let Some(fi) = fx_idx {
+                        if let Some(fx) = self.res_fx[fi].as_mut() {
+                            if i < fx.buf_l.len() {
+                                let a = y * v.vel;
+                                fx.buf_l[i] += a * vpl;
+                                fx.buf_r[i] += a * vpr;
+                                fx.dirty = true;
+                                fx.last_dest = Some(v.dest);
+                            }
+                        }
+                    } else {
+                        let (gl, gr) = side(i);
+                        out_l[i] += y * gl;
+                        if stereo {
+                            out_r[i] += y * gr;
+                        }
                     }
                     v.t += 1;
                 }
@@ -1385,6 +1557,50 @@ impl VoicePool {
                     v.alive = false;
                     break;
                 }
+            }
+        }
+        // Run shared per-channel Resonator Ensemble + Space and sum into each channel's destination.
+        let inv_n = 1.0 / n.max(1) as f32;
+        for fx in self.res_fx.iter_mut().flatten() {
+            if !fx.active() {
+                continue;
+            }
+            let Some(c) = chans.iter().find(|c| c.id == fx.chan_id) else {
+                continue;
+            };
+            let len = n.min(fx.buf_l.len());
+            fx.process(len, &c.res, bpm);
+            if !c.on && c.gain0 == 0.0 {
+                continue;
+            }
+            let dest = c.insert.map(Dest::Insert).or(fx.last_dest).unwrap_or(Dest::Insert(c.home));
+            let (out_l, out_r): (&mut [f32], &mut [f32]) = match dest {
+                Dest::Track(t) => match tracks.get_mut(t) {
+                    Some((l, r)) => {
+                        track_dirty[t] = true;
+                        (&mut l[..], &mut r[..])
+                    }
+                    None => continue,
+                },
+                Dest::Insert(k) => match inserts.get_mut(k) {
+                    Some(ins) => {
+                        ins.dirty = true;
+                        (&mut ins.l[..], &mut ins.r[..])
+                    }
+                    None => continue,
+                },
+                Dest::Click => continue,
+            };
+            let g1 = if c.on { c.gain } else { 0.0 };
+            let g0 = if c.on { c.gain0 } else { 0.0 };
+            let (pl1, pr1) = pan_gains(c.pan);
+            let (pl0, pr0) = pan_gains(c.pan0);
+            let (gl1, gr1) = (g1 * pl1, g1 * pr1);
+            let (gl0, gr0) = (g0 * pl0, g0 * pr0);
+            for i in 0..len {
+                let t = i as f32 * inv_n;
+                out_l[i] += fx.buf_l[i] * (gl0 + (gl1 - gl0) * t);
+                out_r[i] += fx.buf_r[i] * (gr0 + (gr1 - gr0) * t);
             }
         }
     }

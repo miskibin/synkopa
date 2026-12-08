@@ -23,6 +23,7 @@ import { InsertPicker } from '../ui/InsertPicker';
 import { PluginBody } from './FxWindow';
 import { KeysPanel, keysKeyboard } from './KeysPanel';
 import { MusicBoxPanel } from './MusicBoxPanel';
+import { ResonatorPanel } from './ResonatorPanel';
 import { SynthPanel } from './SynthPanel';
 import { S } from '../state/store';
 import { closeEditor, openSampleEditor } from '../state/actions';
@@ -84,7 +85,7 @@ export function toggleChannelWindow(id: Id, settings = false) {
   if (kind === 'plugin' && !settings) { togglePlugin(id, () => toggleChannelWindow(id, true)); return; }
   if (settings && chanWin()?.id === id) return;
   if (chanWin()?.id === id) { closeChannelWindow(); return; }
-  const width = kind === 'synth' || kind === 'hybrid' ? 900 : kind === 'keys' ? 980 : kind === 'musicbox' ? 700 : kind === 'plugin' ? 560 : Math.min(620, window.innerWidth - 20);
+  const width = kind === 'synth' || kind === 'hybrid' ? 900 : kind === 'keys' ? 980 : kind === 'resonator' ? 880 : kind === 'musicbox' ? 700 : kind === 'plugin' ? 560 : Math.min(620, window.innerWidth - 20);
   // beside the Channel Rack: the floating window, or the docked panel's place on screen
   const dk = docked('rack') ? document.querySelector('.rackwin')?.getBoundingClientRect() : undefined;
   const r = dk ? { x: dk.left, y: dk.top, w: dk.width } : U.rackWin, W = window.innerWidth;
@@ -139,13 +140,13 @@ function Body(props: { w: Win; c: Channel }) {
   return (
     <ChannelFrame geom={() => props.w} front={chanFront} move={setPos} close={closeChannelWindow} closeTip={t('b.cw.close')} channelId={c().id}
       icon={<ChannelIcon c={c()} size={14} deviceSize={18} />} color={c().color} name={c().name}
-      description={t(c().kind === 'synth' ? 'b.cw.kSynth' : c().kind === 'hybrid' ? 'b.cw.kHybrid' : c().kind === 'plugin' ? 'b.cw.kPlugin' : c().kind === 'musicbox' ? 'b.cw.kMusicBox' : 'b.cw.kKeys')}
+      description={t(c().kind === 'synth' ? 'b.cw.kSynth' : c().kind === 'hybrid' ? 'b.cw.kHybrid' : c().kind === 'plugin' ? 'b.cw.kPlugin' : c().kind === 'musicbox' ? 'b.cw.kMusicBox' : c().kind === 'resonator' ? 'b.cw.kResonator' : 'b.cw.kKeys')}
       showInsert={() => showInsert(chanHeardInsert(c()) ?? 0)}
       // first in the title bar, where FL has its wrench: the instrument fills the body, the gear swaps it for what the channel does to its notes
       lead={<FuncGear open={() => chPage() === 'func'} active={() => funcActive(c())} toggle={() => setChPage(chPage() === 'func' ? 'inst' : 'func')} />}
       // a plugin's and a Music Box's root (the pitch of their steps) has no other home while the
       // keyboard is hidden: a Root knob beside the levels, as the Synth's beside its panel
-      strip={<ChannelHeadStrip channel={c} pitch={<Show when={c().kind === 'plugin' || c().kind === 'musicbox'}><ChannelRootKnob channel={c()} head /></Show>} insert={
+      strip={<ChannelHeadStrip channel={c} pitch={<Show when={c().kind === 'plugin' || c().kind === 'musicbox' || c().kind === 'resonator'}><ChannelRootKnob channel={c()} head /></Show>} insert={
         <InsertPicker value={c().insert} nullLabel={t('b.cw.likeClipTrack')} ops={id => [chanOp(live(), { insert: id })]} label={t('b.pe.mixCh')} free={{ name: c().name, color: c().color }}
           wheelKey={'cwroute' + props.c.id} title={t('b.cw.mixerTip')} />} />}
       // the keyboard under the instrument, off until asked for, for every instrument window (a tall synth wants the room)
@@ -165,6 +166,7 @@ function Body(props: { w: Win; c: Channel }) {
         <Show when={c().kind === 'synth' || c().kind === 'hybrid'}><SynthPanel c={c()} side={<ChannelRootKnob channel={c()} />} /></Show>
         <Show when={c().kind === 'keys' && c()}>{k => <KeysPanel c={k() as Extract<Channel, { kind: 'keys' }>} />}</Show>
         <Show when={c().kind === 'musicbox' && c()}>{k => <MusicBoxPanel c={k() as Extract<Channel, { kind: 'musicbox' }>} />}</Show>
+        <Show when={c().kind === 'resonator' && c()}>{k => <ResonatorPanel c={k() as Extract<Channel, { kind: 'resonator' }>} />}</Show>
         {/* keyed by the plugin class: a replaced instrument gets a fresh list, an edit elsewhere keeps its editor open */}
         <Show when={plugin()?.cid} keyed>
           {_cid => <PluginBody id={c().id} plugin={plugin()} instrument />}

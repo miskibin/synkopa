@@ -77,7 +77,7 @@ pub(super) fn sync_manual_values(c: &mut Core) {
 }
 
 fn project_value(p: &Project, target: &AutoTarget) -> Option<f32> {
-    use crate::{keys, musicbox, poly::params};
+    use crate::{keys, musicbox, poly::params, resonator};
     let lin = |x: f32, lo: f32, hi: f32| ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
     let log = |x: f32, lo: f32, hi: f32| (x.clamp(lo, hi) / lo).ln() / (hi / lo).ln();
     let range = |x, (lo, hi, _)| lin(x, lo, hi);
@@ -155,6 +155,27 @@ fn project_value(p: &Project, target: &AutoTarget) -> Option<f32> {
                     "body" => range(m.body, musicbox::BODY),
                     "mechanical" => range(m.mechanical, musicbox::MECHANICAL),
                     "spread" => range(m.spread, musicbox::SPREAD),
+                    _ => return None,
+                }
+            }
+            AutoTarget::Resonator { chan_id, param } => {
+                let ChannelSrc::Resonator { resonator: r } = &channel(*chan_id)?.src else { return None };
+                match param.as_str() {
+                    "exciter" => range(r.exciter as f32, resonator::EXCITER),
+                    "hardness" => range(r.hardness, resonator::HARDNESS),
+                    "grit" => range(r.grit, resonator::GRIT),
+                    "sustain" => range(r.sustain, resonator::SUSTAIN),
+                    "material" => range(r.material, resonator::MATERIAL),
+                    "structure" => range(r.structure, resonator::STRUCTURE),
+                    "position" => range(r.position, resonator::POSITION),
+                    "brightness" => range(r.brightness, resonator::BRIGHTNESS),
+                    "decay" => log(r.decay, resonator::DECAY_S.0, resonator::DECAY_S.1),
+                    "dynamics" => range(r.dynamics, resonator::DYNAMICS),
+                    "motion" => range(r.motion, resonator::MOTION),
+                    "motionTarget" => range(r.motion_target as f32, resonator::MOTION_TARGET),
+                    "life" => range(r.life, resonator::LIFE),
+                    "ensemble" => range(r.ensemble, resonator::ENSEMBLE),
+                    "space" => range(r.space, resonator::SPACE),
                     _ => return None,
                 }
             }
@@ -347,7 +368,7 @@ pub(super) fn resend_unbound(c: &mut Core) -> bool {
 /// the laws the audio thread uses (`rt::write_target`). `None` when nothing changed or the
 /// target keeps its value outside the project (a hosted plugin's parameter).
 pub(super) fn set_project_value(p: &mut Project, target: &AutoTarget, v: f32) -> Option<Dirty> {
-    use crate::{keys, musicbox};
+    use crate::{keys, musicbox, resonator};
     fn put<T: PartialEq>(slot: &mut T, x: T, d: Dirty) -> Option<Dirty> {
         if *slot == x {
             return None;
@@ -460,6 +481,49 @@ pub(super) fn set_project_value(p: &mut Project, target: &AutoTarget, v: f32) ->
                 "spread" => put(&mut m.spread, range(musicbox::SPREAD), timeline_d),
                 _ => None,
             }
+        }
+        AutoTarget::Resonator { chan_id, param } => {
+            let ChannelSrc::Resonator { resonator: r } = &mut p.channels.iter_mut().find(|c| c.id == *chan_id)?.src else {
+                return None;
+            };
+            let res = match param.as_str() {
+                "exciter" => {
+                    let nv = range(resonator::EXCITER).round().clamp(0.0, 3.0) as u8;
+                    if r.exciter == nv {
+                        None
+                    } else {
+                        r.exciter = nv;
+                        Some(params_d)
+                    }
+                }
+                "hardness" => put(&mut r.hardness, range(resonator::HARDNESS), params_d),
+                "grit" => put(&mut r.grit, range(resonator::GRIT), params_d),
+                "sustain" => put(&mut r.sustain, range(resonator::SUSTAIN), params_d),
+                "material" => put(&mut r.material, range(resonator::MATERIAL), params_d),
+                "structure" => put(&mut r.structure, range(resonator::STRUCTURE), params_d),
+                "position" => put(&mut r.position, range(resonator::POSITION), params_d),
+                "brightness" => put(&mut r.brightness, range(resonator::BRIGHTNESS), params_d),
+                "decay" => put(&mut r.decay, log(resonator::DECAY_S.0, resonator::DECAY_S.1), params_d),
+                "dynamics" => put(&mut r.dynamics, range(resonator::DYNAMICS), params_d),
+                "motion" => put(&mut r.motion, range(resonator::MOTION), params_d),
+                "motionTarget" => {
+                    let nv = range(resonator::MOTION_TARGET).round().clamp(0.0, 2.0) as u8;
+                    if r.motion_target == nv {
+                        None
+                    } else {
+                        r.motion_target = nv;
+                        Some(params_d)
+                    }
+                }
+                "life" => put(&mut r.life, range(resonator::LIFE), params_d),
+                "ensemble" => put(&mut r.ensemble, range(resonator::ENSEMBLE), params_d),
+                "space" => put(&mut r.space, range(resonator::SPACE), params_d),
+                _ => None,
+            };
+            if res.is_some() {
+                r.preset = None;
+            }
+            res
         }
         AutoTarget::Plugin { .. } | AutoTarget::PluginInst { .. } => None,
     }

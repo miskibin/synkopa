@@ -53,8 +53,9 @@ impl Engine {
         self.refresh_midi(c);
         let Some(w) = c.wires.as_ref() else { return };
         let (sr, max_block) = (w.sr, w.max_block);
-        // synth instances first, so a new timeline never plays a channel without one
+        // synth & resonator instances first, so a new timeline never plays a channel without one
         sync_synths(c, sr);
+        sync_resonators(c, sr, max_block);
         sync_plugs(c, sr, max_block, &*self.factory);
         // a take's alignment assumes the latency at its start: hold latency changes back
         let defer = d.mixer && c.take.as_ref().is_some_and(|t| t.pdc != playback_latency_with(&c.project, sr, &c.plugin_lat));
@@ -243,6 +244,7 @@ pub(crate) fn sample_audio(store: &SourceStore, chans: &[Channel]) -> HashMap<Id
             ChannelSrc::Synth { .. }
             | ChannelSrc::Keys { .. }
             | ChannelSrc::MusicBox { .. }
+            | ChannelSrc::Resonator { .. }
             | ChannelSrc::Hybrid { .. }
             | ChannelSrc::Plugin { .. } => None,
         })
@@ -310,6 +312,38 @@ fn sync_synths(c: &mut Core, sr: f32) {
             Some(old) if *old != patch => {
                 c.synths.insert(id, patch);
                 send(c, Cmd::SynthPatch { chan: id, patch: Box::new(patch) });
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Brings the audio thread's per-channel Resonator FX (Ensemble + Space) and live params
+/// in line with the project's Resonator channels.
+fn sync_resonators(c: &mut Core, sr: f32, max_block: usize) {
+    let want: Vec<(Id, crate::resonator::Params)> = c
+        .project
+        .channels
+        .iter()
+        .filter_map(|ch| match &ch.src {
+            ChannelSrc::Resonator { resonator } => Some((ch.id, resonator.to_params())),
+            _ => None,
+        })
+        .collect();
+    let gone: Vec<Id> = c.resonators.keys().filter(|id| !want.iter().any(|(w, _)| w == *id)).copied().collect();
+    for id in gone {
+        c.resonators.remove(&id);
+        send(c, Cmd::ResFxRemove(id));
+    }
+    for (id, params) in want {
+        match c.resonators.get(&id) {
+            None => {
+                c.resonators.insert(id, params);
+                send(c, Cmd::ResFxAdd(Box::new(crate::resonator::ChannelFx::new(id, sr, max_block))));
+            }
+            Some(old) if *old != params => {
+                c.resonators.insert(id, params);
+                send(c, Cmd::ResParams { chan: id, params });
             }
             _ => {}
         }
@@ -462,6 +496,7 @@ fn build_patterns(
                 ChannelSrc::Synth { .. } => (crate::synth::VoiceKind::Synth, None),
                 ChannelSrc::Keys { .. } => (crate::synth::VoiceKind::Keys, None),
                 ChannelSrc::MusicBox { .. } => (crate::synth::VoiceKind::MusicBox, None),
+                ChannelSrc::Resonator { .. } => (crate::synth::VoiceKind::Resonator, None),
                 // a Hybrid is a synth instance that also reads its instrument's recordings
                 ChannelSrc::Hybrid { .. } => (crate::synth::VoiceKind::Synth, None),
                 ChannelSrc::Plugin { .. } => (crate::synth::VoiceKind::Plugin, None),
@@ -488,6 +523,10 @@ fn build_patterns(
                     release: music_box.release / 1000.0,
                 },
                 _ => crate::musicbox::Params::default(),
+            };
+            let res = match &c.src {
+                ChannelSrc::Resonator { resonator } => resonator.to_params(),
+                _ => crate::resonator::Params::default(),
             };
             let (smp, slices) = match &c.src {
                 ChannelSrc::Sample { source, sampler, slices } => (
@@ -527,6 +566,7 @@ fn build_patterns(
                 mb_mechanical: mb.mechanical,
                 mb_spread: mb.spread,
                 mb_release: mb.release,
+                res,
                 root: c.root,
                 gain,
                 pan,
@@ -1084,6 +1124,29 @@ pub(super) fn resolve_target(p: &Project, t: &AutoTarget) -> Option<TargetRt> {
                 "release" => TargetRt::MbRelease(i),
                 _ => return None,
             }
+        }
+        AutoTarget::Resonator { chan_id, param } => {
+            let i = p.channels.iter().position(|c| c.id == *chan_id && matches!(c.src, ChannelSrc::Resonator { .. }))?;
+            use crate::rt::ResKnob;
+            let k = match param.as_str() {
+                "exciter" => ResKnob::Exciter,
+                "hardness" => ResKnob::Hardness,
+                "grit" => ResKnob::Grit,
+                "sustain" => ResKnob::Sustain,
+                "material" => ResKnob::Material,
+                "structure" => ResKnob::Structure,
+                "position" => ResKnob::Position,
+                "brightness" => ResKnob::Brightness,
+                "decay" => ResKnob::Decay,
+                "dynamics" => ResKnob::Dynamics,
+                "motion" => ResKnob::Motion,
+                "motionTarget" => ResKnob::MotionTarget,
+                "life" => ResKnob::Life,
+                "ensemble" => ResKnob::Ensemble,
+                "space" => ResKnob::Space,
+                _ => return None,
+            };
+            TargetRt::ResKnob(i, k)
         }
         AutoTarget::Plugin { fx_id, param_id } => {
             p.find_fx(*fx_id).filter(|(_, f)| f.kind == FxKind::Plugin)?;

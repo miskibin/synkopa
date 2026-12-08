@@ -26,6 +26,7 @@ pub mod pool;
 pub mod processor;
 pub mod project_key;
 pub mod reference;
+pub mod resonator;
 pub mod rider;
 pub mod routing;
 pub mod sample_info;

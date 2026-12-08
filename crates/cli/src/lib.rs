@@ -126,6 +126,7 @@ PATTERNS & CHANNELS  (steps: x = on, 1-9 = velocity 10-90 %, . = off; spaces and
   channels --keys [--instrument ID]        add Synkopa Instruments (default the grand piano; instruments in `catalog`)
   channels --ch C --instrument ID          switch a Keys or Hybrid channel's instrument; --articulation NAME picks one (Keys)
   channels --musicbox                      add the Music Box, the modeled tine instrument
+  channels --resonator                     add Resonator, the physical-modeling instrument
   channels --plugin "NAME|CID"             add a scanned VST3 instrument (name, start of a name, or class id)
   channels --synth "PRESET"                add a synth channel ("" = blank patch); --ch C --preset NAME loads one
   channels --hybrid "PRESET"               add a Hybrid: an instrument's recordings layered with the synth ("" = the grand
@@ -133,6 +134,8 @@ PATTERNS & CHANNELS  (steps: x = on, 1-9 = velocity 10-90 %, . = off; spaces and
   channels --ch C --param ID --value V     one knob of a synth (ids in `catalog`), of Synkopa Instruments (release ms, 0 = the
                                            instrument's; dynamics %)
                                            or of the Music Box (ring, brightness, body, mechanical, spread %; release ms)
+                                           or of Resonator (exciter 0..3; hardness, grit, sustain, material, structure, position,
+                                           brightness, dynamics, motion, life, ensemble, space %; decay 0.08..10 s; motionTarget 0..2)
   channels --remove ID|NAME                remove a channel and its notes
   pattern [--id N]                         a pattern as step strings per channel
   pattern --id N --ch C --steps "x... x... x... x..." [--vel 0.8]   replace channel C's notes with step triggers
@@ -328,6 +331,7 @@ const SWITCHES: &[&str] = &[
     "remove-unused",
     "replace",
     "rescan",
+    "resonator",
     "simple",
     "structure",
     "stems",
@@ -974,6 +978,9 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             }
             if a.has("musicbox") {
                 args["musicbox"] = json!(true);
+            }
+            if a.has("resonator") {
+                args["resonator"] = json!(true);
             }
             if a.has("synth") {
                 args["synth"] = json!(a.get("synth").unwrap_or(""));

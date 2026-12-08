@@ -15,6 +15,7 @@ import { addStarterKit } from './factory';
 import { SYNTH_CATALOG } from '../api/synthCatalog';
 import { HYBRID_CATALOG } from '../api/hybridCatalog';
 import { hybridView, synthError } from './synth';
+import { resonatorError } from './resonator';
 
 /** Beats per bar (4/4). */
 export const BAR = 4;
@@ -455,6 +456,10 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean, copy: (pt: P
         const inst = keysInstrument(c.keys.instrument ?? KEYS_DEFAULT_INSTRUMENT);
         if (!inst) fail(`Synkopa Instruments has no instrument \`${c.keys.instrument}\``);
         else if (c.keys.articulation != null && !inst.articulations.some(a => a.key === c.keys.articulation)) fail(`${inst.id} has no articulation on key ${c.keys.articulation}`);
+      }
+      if (c.kind === 'resonator') {
+        const e = resonatorError(c.resonator);
+        if (e) fail(e);
       }
       if (c.kind === 'plugin') {
         if (c.plugin?.format !== 'vst3') fail(`${c.plugin?.format === 'lv2' ? 'LV2' : 'these'} instruments are not supported (VST3 only)`);

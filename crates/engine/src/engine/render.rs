@@ -474,6 +474,10 @@ impl Engine {
             let patch = match &ch.src {
                 ChannelSrc::Synth { synth } => crate::poly::params::resolve(synth),
                 ChannelSrc::Hybrid { hybrid } => crate::poly::params::resolve_hybrid(hybrid),
+                ChannelSrc::Resonator { .. } => {
+                    let _ = cmd_tx.push(Cmd::ResFxAdd(Box::new(crate::resonator::ChannelFx::new(ch.id, sr, block))));
+                    continue;
+                }
                 _ => continue,
             };
             let _ = cmd_tx.push(Cmd::SynthAdd(Box::new(crate::poly::SynthInst::new(ch.id, patch, sr))));

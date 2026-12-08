@@ -203,6 +203,49 @@ export const MB_MECHANICAL = { min: 0, max: 100, def: 25 } as const;
 export const MB_SPREAD = { min: 0, max: 100, def: 35 } as const;
 export const MB_RELEASE = { min: 40, max: 3000, def: 400 } as const;
 /**
+ * Resonator (physical-modeling instrument: exciter → 24-mode modal bank + String waveguide →
+ * stereo BBD ensemble + acoustic space). Mirrors `crates/engine/src/resonator.rs` (verified by
+ * `ui/src/lib/resonatorParity.test.ts`).
+ */
+export interface ResonatorState {
+  preset?: string | null;
+  exciter: number;
+  hardness: number;
+  grit: number;
+  sustain: number;
+  material: number;
+  structure: number;
+  position: number;
+  brightness: number;
+  decay: number;
+  dynamics: number;
+  motion: number;
+  motionTarget: number;
+  life: number;
+  ensemble: number;
+  space: number;
+}
+export type ResonatorParam =
+  | 'exciter' | 'hardness' | 'grit' | 'sustain'
+  | 'material' | 'structure' | 'position' | 'brightness' | 'decay'
+  | 'dynamics' | 'motion' | 'motionTarget' | 'life'
+  | 'ensemble' | 'space';
+export const RES_EXCITER = { min: 0, max: 3, def: 0 } as const;
+export const RES_HARDNESS = { min: 0, max: 100, def: 45 } as const;
+export const RES_GRIT = { min: 0, max: 100, def: 15 } as const;
+export const RES_SUSTAIN = { min: 0, max: 100, def: 20 } as const;
+export const RES_MATERIAL = { min: 0, max: 100, def: 25 } as const;
+export const RES_STRUCTURE = { min: 0, max: 100, def: 18 } as const;
+export const RES_POSITION = { min: 0, max: 100, def: 30 } as const;
+export const RES_BRIGHTNESS = { min: 0, max: 100, def: 55 } as const;
+export const RES_DECAY_S = { min: 0.08, max: 10, def: 1.6 } as const;
+export const RES_DYNAMICS = { min: 0, max: 100, def: 65 } as const;
+export const RES_MOTION = { min: 0, max: 100, def: 12 } as const;
+export const RES_MOTION_TARGET = { min: 0, max: 2, def: 0 } as const;
+export const RES_LIFE = { min: 0, max: 100, def: 25 } as const;
+export const RES_ENSEMBLE = { min: 0, max: 100, def: 0 } as const;
+export const RES_SPACE = { min: 0, max: 100, def: 22 } as const;
+/**
  * How a sampler channel plays its sample (crates/engine/src/model.rs `SamplerState`).
  * `start`/`end`: the part of the file that plays, fractions 0..1. `semi` (−24..24) and `fine`
  * (cents) transpose on top of the note. For keys, auditions and legacy notes, `gate` switches
@@ -290,6 +333,7 @@ export type ChannelSrc =
   | { kind: 'hybrid'; hybrid: HybridState }
   | { kind: 'keys'; keys: KeysState }
   | { kind: 'musicbox'; musicBox: MusicBoxState }
+  | { kind: 'resonator'; resonator: ResonatorState }
   | { kind: 'plugin'; plugin: PluginRef };
 /**
  * A Channel Rack row, global to the project (every pattern can have notes for it).
@@ -685,6 +729,8 @@ export type AutoTarget =
   | { kind: 'keys'; chanId: Id; param: KeysParam }
   /** A Music Box channel's knob: ring/brightness/body/mechanical/spread (%) or release (ms, log). */
   | { kind: 'musicBox'; chanId: Id; param: 'ring' | 'brightness' | 'body' | 'mechanical' | 'spread' | 'release' }
+  /** A Resonator channel's control (see `RES_*` in types.ts and `crates/engine/src/resonator.rs`). */
+  | { kind: 'resonator'; chanId: Id; param: ResonatorParam }
   /** A hosted plugin parameter (`paramId` as `pluginParams` reports it: VST3 id, LV2 port index); values are normalized 0..1. */
   | { kind: 'plugin'; fxId: Id; paramId: number }
   /** A parameter of the plugin instrument a Channel Rack channel hosts (`chanId`); `paramId` and values as for `plugin`. */
