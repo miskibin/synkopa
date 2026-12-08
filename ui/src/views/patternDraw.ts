@@ -107,6 +107,9 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
     const u = laneUnitOf(pt, c.id);
     if (Math.abs(u - 1) > 1e-6) laneCells(g, W, G, y, u);
     if (c.id === selCh) { g.fillStyle = rgba(T.blue, theme.light ? 0.07 : 0.06); g.fillRect(0, y, W, G.rh); }
+    // a muted or solo-excluded row fades back as a whole: its beat groups flatten toward the
+    // background (lit steps are drawn over this, so they keep their own dim)
+    if (dim) { g.fillStyle = rgba(T.bg2, 0.4); g.fillRect(0, y, W, G.rh); }
     // FL 20.1's channel looping: the tail dims and a line in the channel's colour marks the
     // loop's end, on every kind of row — steps, a mini roll, or an empty looped channel
     const loop = loop16Of(pt, c.id);
