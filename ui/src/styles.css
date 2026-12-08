@@ -3168,7 +3168,10 @@ button.chip { color: var(--fg); }
 .face .res-mutate:hover { background: #eef0f2; border-color: #07090a; }
 .face .res-mutate:active { transform: translateY(2px); box-shadow: 0 0 0 #07090a; }
 .face .res-spec { --lcd-ink: var(--face-lcd-ink); --lcd-hi: var(--face-lcd-hi); }
-.face .res-mat { background: transparent; border: 0; padding: 2px 0 0; }
+.face .res-mat { background: transparent; border: 1.5px solid transparent; border-radius: 4px; padding: 2px 4px 0; }
+/* automation and an override of it stay visible on the faceplate, as on every other control */
+.face .res-mat.auto { border-color: var(--face-auto); }
+.face .res-mat.ovr { border-color: var(--face-ink2); border-style: dashed; }
 .face .res-mat-val { color: var(--face-ink); font-weight: 700; }
 .face .res-mtick { color: var(--face-ink2); font-weight: 600; }
 .face .res-mtick.on { color: var(--face-ink); font-weight: 800; text-decoration: underline 2px var(--res-res); text-underline-offset: 3px; }

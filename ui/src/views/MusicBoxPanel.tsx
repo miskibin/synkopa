@@ -49,11 +49,16 @@ function RingDisplay(props: { ring: () => number; mechanical: () => number; rele
     }
     return 'M' + pts.join('L');
   };
-  // the release: a held middle tine let go after half a second fades over Release
+  // the release: the middle tine let go after half a second. The engine multiplies the tine's own
+  // decay by a fade that falls 60 dB over Release, so the curve always lies under the held one.
   const rel = () => {
-    const t60 = t60s()[1], up = Math.min(0.5, span() / 4), a0 = Math.pow(10, (-3 * up) / t60);
-    const d = props.release() / 1000;
-    return `M${x(up).toFixed(1)},${y(a0).toFixed(1)}L${x(Math.min(span(), up + d)).toFixed(1)},${y(0).toFixed(1)}`;
+    const t60 = t60s()[1], up = Math.min(0.5, span() / 4), d = props.release() / 1000;
+    const end = Math.min(span(), up + d), pts: string[] = [];
+    for (let i = 0; i <= 32; i++) {
+      const s = up + ((end - up) * i) / 32;
+      pts.push(`${x(s).toFixed(1)},${y(Math.pow(10, (-3 * s) / t60 - (3 * (s - up)) / d)).toFixed(1)}`);
+    }
+    return 'M' + pts.join('L');
   };
   const tick = () => clamp(props.mechanical() / 100, 0, 1);
   return (
