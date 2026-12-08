@@ -603,3 +603,38 @@ fn note_pan_adds_to_the_channel_pan() {
     assert!(rms(&l) > rms(&cl) * 0.9 && rms(&r) > rms(&cr) * 0.9, "the note went silent or one-sided: L {} R {}", rms(&l), rms(&r));
     assert!((rms(&l) - rms(&r)).abs() < rms(&l) * 0.05, "not centred: L {} R {}", rms(&l), rms(&r));
 }
+
+/// A stored project with a Resonator out of range opens with the values brought into range, so the
+/// next edit (which sends every setting) is accepted; values in range are left exactly as stored.
+#[test]
+fn migrate_brings_stored_resonator_settings_into_range() {
+    let stored = ResonatorState { decay: 99.0, brightness: f32::NAN, space: -5.0, exciter: 9, hardness: 37.5, ..Default::default() };
+    let mut p = project(vec![], stored);
+    p.migrate();
+    let ch = p.channels.iter().find(|c| c.id == CH).unwrap();
+    let ChannelSrc::Resonator { resonator: r } = &ch.src else { panic!("expected Resonator") };
+    assert_eq!(r.decay, resonator::DECAY_S.1);
+    assert_eq!(r.brightness, resonator::BRIGHTNESS.2);
+    assert_eq!(r.space, 0.0);
+    assert_eq!(r.exciter, 3);
+    assert_eq!(r.hardness, 37.5);
+    // the edit the panel sends next is valid now
+    assert!(resonator::check(
+        r.exciter,
+        r.hardness,
+        r.grit,
+        r.sustain,
+        r.material,
+        r.structure,
+        r.position,
+        r.brightness,
+        r.decay,
+        r.dynamics,
+        r.motion,
+        r.motion_target,
+        r.life,
+        r.ensemble,
+        r.space,
+    )
+    .is_ok());
+}

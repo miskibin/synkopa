@@ -1327,6 +1327,29 @@ impl Default for ResonatorState {
 }
 
 impl ResonatorState {
+    /// Brings settings from a stored project into range, so the channel can be edited (an edit
+    /// sends every setting, and `PutChannel` rejects any out of range). Valid values stay as they
+    /// are; a missing number (NaN) takes the default.
+    pub fn normalize(&mut self) {
+        use crate::resonator as r;
+        let fix = |v: &mut f32, (lo, hi, def): (f32, f32, f32)| *v = if v.is_finite() { v.clamp(lo, hi) } else { def };
+        fix(&mut self.hardness, r::HARDNESS);
+        fix(&mut self.grit, r::GRIT);
+        fix(&mut self.sustain, r::SUSTAIN);
+        fix(&mut self.material, r::MATERIAL);
+        fix(&mut self.structure, r::STRUCTURE);
+        fix(&mut self.position, r::POSITION);
+        fix(&mut self.brightness, r::BRIGHTNESS);
+        fix(&mut self.decay, r::DECAY_S);
+        fix(&mut self.dynamics, r::DYNAMICS);
+        fix(&mut self.motion, r::MOTION);
+        fix(&mut self.life, r::LIFE);
+        fix(&mut self.ensemble, r::ENSEMBLE);
+        fix(&mut self.space, r::SPACE);
+        self.exciter = self.exciter.min(r::EXCITER.1 as u8);
+        self.motion_target = self.motion_target.min(r::MOTION_TARGET.1 as u8);
+    }
+
     /// Resolves model values into real-time audio parameters.
     pub fn to_params(&self) -> crate::resonator::Params {
         crate::resonator::Params {
@@ -2958,6 +2981,12 @@ impl Project {
         }
         if self.channels.is_empty() {
             self.add_starter_kit();
+        }
+        // a stored Resonator out of range would play (playback clamps) but refuse every edit
+        for ch in &mut self.channels {
+            if let ChannelSrc::Resonator { resonator } = &mut ch.src {
+                resonator.normalize();
+            }
         }
         // synth presets were named in Polish before 0.9.30: the preset reference follows the
         // rename, and so does a synth channel still called after a preset, and an insert named
