@@ -113,7 +113,10 @@ function GenerateWindow({ session }: { session: GenerateSession }) {
 
   /** Shared first-time setup: the renderer and its three shared weight files. */
   const SetupPanel = () => <div class="gen-body">
-    <Show when={setup()} fallback={<p class="gen-note"><span class="spin" aria-hidden="true" />{t('gen.checking')}</p>}>{info =>
+    <Show when={setup()} fallback={<Show when={error()} fallback={<p class="gen-note"><span class="spin" aria-hidden="true" />{t('gen.checking')}</p>}>
+      {/* the check failed: the error shows below; checking again is the way on */}
+      <div class="gen-line"><button class="smallbtn" onClick={refresh}>{t('sk.recheck')}</button></div>
+    </Show>}>{info =>
       <Show when={info().root} fallback={<p class="gen-note">{t('sk.desktop')}</p>}>
         <Show when={info().installable} fallback={<div class="gen-line"><p class="gen-note">{t('sk.devSetup')}</p><button class="smallbtn" onClick={refresh}>{t('sk.recheck')}</button></div>}>
           <Show when={installing()} fallback={<div class="gen-line"><p class="gen-note">{t('sk.setup')}</p>

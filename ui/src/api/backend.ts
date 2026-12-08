@@ -14,7 +14,8 @@ import type { MidiMap,
 /** A key pressed (`down`) or released in a focused plugin window that Synkopa answers (`KeyboardEvent.code` / `.key`). */
 export interface PluginKey { id: Id; code: string; key: string; down: boolean; shift: boolean; ctrl: boolean; alt: boolean }
 
-export interface OsDropEvent { type: 'over' | 'drop' | 'leave'; paths: string[]; x: number; y: number }
+/** `panel`: the drop is on that detached panel's window, `x, y` in its client area (else the main window's). */
+export interface OsDropEvent { type: 'over' | 'drop' | 'leave'; paths: string[]; x: number; y: number; panel?: 'rack' | 'roll' | 'mix' }
 
 /** A rectangle in the main window's client area, logical pixels (CSS pixels at 100 % zoom). */
 export interface LogicalRect { x: number; y: number; w: number; h: number }
@@ -473,6 +474,8 @@ export interface Backend {
   setTitle(title: string): void;
   /** Close a detached panel's own window (`state/detach.ts`; the desktop app's `window.close()` leaves the OS window). */
   closeDetached(id: string): Promise<void>;
+  /** Zoom the detached panels' windows to the interface scale (`win.setZoom` zooms only the main webview). */
+  setDetachedZoom(z: number): Promise<void>;
   /** Native window controls for the custom title bar; null in the browser mock (no window chrome to drive). */
   readonly win: WindowCtl | null;
 }
@@ -811,16 +814,25 @@ export function tauriBackend(): Backend {
     on: async (ev, cb) => listen(ev, e => cb(e.payload as never)),
     async onOsDrop(cb) {
       const { getCurrentWebview } = await import('@tauri-apps/api/webview');
-      return getCurrentWebview().onDragDropEvent(e => {
+      const emit = (type: string, paths: string[] | undefined, px: number, py: number, dpr: number, panel?: OsDropEvent['panel']) => {
+        const x = px / dpr, y = py / dpr, at = panel ? { panel } : {};
+        if (type === 'over' || type === 'enter') cb({ type: 'over', paths: paths ?? [], x, y, ...at });
+        else if (type === 'drop') cb({ type: 'drop', paths: paths ?? [], x, y, ...at });
+        else cb({ type: 'leave', paths: [], x, y, ...at });
+      };
+      const offMain = await getCurrentWebview().onDragDropEvent(e => {
         const p = e.payload as { type: string; paths?: string[]; position?: { x: number; y: number } };
-        const dpr = window.devicePixelRatio || 1;
-        const x = (p.position?.x ?? 0) / dpr, y = (p.position?.y ?? 0) / dpr;
-        if (p.type === 'over' || p.type === 'enter') cb({ type: 'over', paths: p.paths ?? [], x, y });
-        else if (p.type === 'drop') cb({ type: 'drop', paths: p.paths ?? [], x, y });
-        else cb({ type: 'leave', paths: [], x, y });
+        emit(p.type, p.paths, p.position?.x ?? 0, p.position?.y ?? 0, window.devicePixelRatio || 1);
       });
+      // a detached panel's window (app/src/detach.rs): already in that page's CSS px
+      const offDetached = await listen<{ panel: OsDropEvent['panel']; type: string; paths: string[]; x: number; y: number }>('detached-drop', e => {
+        const p = e.payload;
+        emit(p.type, p.paths, p.x, p.y, 1, p.panel);
+      });
+      return () => { offMain(); offDetached(); };
     },
     closeDetached: id => invoke('close_detached', { id }),
+    setDetachedZoom: z => invoke('set_detached_zoom', { zoom: z }),
     setTitle(title) {
       document.title = title;
       import('@tauri-apps/api/window').then(m => m.getCurrentWindow().setTitle(title)).catch(() => {});

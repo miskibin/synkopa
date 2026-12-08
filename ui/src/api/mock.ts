@@ -3527,6 +3527,8 @@ export class MockBackend implements Backend {
   setTitle(title: string) { document.title = title; }
   /** The browser closes a popup itself (`window.close()` in state/detach.ts): nothing more to do. */
   async closeDetached(_id: string) { /* closed by the page */ }
+  /** A browser popup is not zoomed apart from its page: the CSS zoom the main document carries is mirrored into it (state/detach.ts). */
+  async setDetachedZoom(_z: number) { /* nothing to zoom */ }
 
   /** Dev helper: a sung vocal take on the Vocal track and a vocal chain on its insert. */
   async addDemoVocal() {

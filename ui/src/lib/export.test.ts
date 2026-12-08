@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mockCatalog, sketchProject } from '../api/mockData';
-import { exportBytes, patternProject, exportOverall, exportRemaining, fmtMs, overviewRuns, QUALITY_STOPS, qualityIndex, qualityText, safeFileStem, stemInserts, uniqueFileStems, wavePath } from './export';
+import { exportBytes, patternProject, exportOverall, videoOverall, exportRemaining, fmtMs, overviewRuns, QUALITY_STOPS, qualityIndex, qualityText, safeFileStem, stemInserts, uniqueFileStems, wavePath } from './export';
 
 const sketch = () => sketchProject(mockCatalog());
 const names = (p = sketch()) => stemInserts(p).map(m => m.name);
@@ -69,6 +69,15 @@ describe('export summary and progress', () => {
     expect(v.at(-1)).toBe(1);
     expect(v.every((x, i) => i === 0 || x >= v[i - 1])).toBe(true);
     expect(v[5]).toBeCloseTo(0.75, 5);
+  });
+  it('moves the video bar through the encode instead of parking at the end of the mixdown', () => {
+    const v = [
+      { stage: 'download', frac: 0.5 }, { stage: 'prepare', frac: 0 }, { stage: 'render', frac: 1 },
+      { stage: 'write', frac: 0 }, { stage: 'write', frac: 0.5 }, { stage: 'write', frac: 1 }, { stage: 'done', frac: 1 },
+    ].map(videoOverall);
+    expect(v.every((x, i) => i === 0 || x >= v[i - 1])).toBe(true);
+    expect(v[4]).toBeCloseTo(0.6, 5);
+    expect(v.at(-1)).toBe(1);
   });
   it('guesses the time left only once there is something to go on', () => {
     expect(exportRemaining(300, 0.5)).toBeNull();

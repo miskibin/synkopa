@@ -26,6 +26,31 @@ describe('localization', () => {
       expect(tokens(dictionary[key]), key).toEqual(tokens(en[key]));
     }
   });
+  // Machine translation tends to drift whitespace and punctuation: a leading space that
+  // glues a message onto the previous one, or a bracket / quote that loses its partner.
+  const edges = (s: string) => [s.match(/^\s*/)![0], s.match(/\s*$/)![0]];
+  const bracketsBalanced = (s: string) => {
+    // Quote pairs first ("…", „…“, «…», “…”), then () and [] must nest properly.
+    let rest = s.replace(/„[^„“”«»]*[“”]/g, '').replace(/«[^«»]*»/g, '').replace(/“[^“”„]*”/g, '');
+    if (/[„“”«»]/.test(rest) || (rest.match(/"/g) ?? []).length % 2) return false;
+    rest = rest.replace(/"[^"]*"/g, '');
+    const stack: string[] = [];
+    for (const ch of rest) {
+      if (ch === '(' || ch === '[') stack.push(ch);
+      else if (ch === ')' || ch === ']') if (stack.pop() !== (ch === ')' ? '(' : '[')) return false;
+    }
+    return stack.length === 0;
+  };
+  it.each([['de', de], ['ru', ru], ['pl', pl]] as const)('keeps leading and trailing whitespace in %s', (_, dictionary) => {
+    for (const key of Object.keys(en) as (keyof typeof en)[]) {
+      expect.soft(edges(dictionary[key]), key).toEqual(edges(en[key]));
+    }
+  });
+  it.each([['de', de], ['ru', ru], ['pl', pl]] as const)('keeps brackets and quotes balanced in %s', (_, dictionary) => {
+    for (const key of Object.keys(en) as (keyof typeof en)[]) {
+      if (bracketsBalanced(en[key])) expect.soft(bracketsBalanced(dictionary[key]), `${key}: ${dictionary[key]}`).toBe(true);
+    }
+  });
   it('defaults to English for invalid preferences', () => {
     for (const value of ['xx', 'constructor', null, 2]) expect(parseLang(value)).toBe('en');
   });

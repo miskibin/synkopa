@@ -169,3 +169,22 @@ export function nextChord(chords: readonly CoachChord[], beat: number): number {
   while (lo < hi) { const m = (lo + hi) >> 1; if (chords[m].start > beat + 1e-9) hi = m; else lo = m + 1; }
   return lo < chords.length ? lo : -1;
 }
+
+/** The chord that plays next from `beat` and how many beats until it starts. Inside a loop the
+ *  playhead wraps at `loop.b` back to `loop.a`, so a chord past the loop's end never comes: the
+ *  next one is whatever sounds at (or first starts after) the loop's start. */
+export function upcoming(
+  chords: readonly CoachChord[], beat: number, loop: { a: number; b: number } | null | undefined,
+): { index: number; inBeats: number } {
+  const n = nextChord(chords, beat);
+  const looping = !!loop && loop.b > loop.a && beat >= loop.a - 1e-9 && beat < loop.b;
+  if (!looping || (n >= 0 && chords[n].start < loop!.b - 1e-9)) {
+    return { index: n, inBeats: n >= 0 ? chords[n].start - beat : 0 };
+  }
+  const atStart = chordAt(chords, loop!.a);
+  const wrap = atStart >= 0 ? atStart : nextChord(chords, loop!.a - 1e-6);
+  if (wrap < 0 || chords[wrap].start >= loop!.b - 1e-9) return { index: -1, inBeats: 0 };
+  // the same chord carrying on across the wrap is no change to count down to
+  if (wrap === chordAt(chords, beat)) return { index: -1, inBeats: 0 };
+  return { index: wrap, inBeats: loop!.b - beat + Math.max(0, chords[wrap].start - loop!.a) };
+}

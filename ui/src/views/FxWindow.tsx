@@ -235,6 +235,13 @@ function fmtLong(p: ParamDef, v: number): string {
   return pFmt(p, v) + (n ? ' (' + n + ')' : '') + ' · ' + Math.round(v * 60000 / Math.max(1, S.project.bpm)) + ' ms';
 }
 
+/** The colour an automation clip made from a control takes: a faceplate's CSS token only
+ *  resolves inside the plate, so the clip (saved with the project, drawn on canvas) gets the
+ *  effect's own colour instead. */
+function clipColor(color: string | undefined, fx: Fx | undefined): string | undefined {
+  return color?.startsWith('var(') ? (fx ? FXMETA[fx.type].color : undefined) : color;
+}
+
 function ParamKnob(props: { fxId: Id; p: ParamDef; ends?: [string, string]; color?: string; size?: KnobSize }) {
   const fx = () => findFx(props.fxId)?.f;
   const target = () => ({ kind: 'fx' as const, fxId: props.fxId, param: props.p.id });
@@ -251,11 +258,11 @@ function ParamKnob(props: { fxId: Id; p: ParamDef; ends?: [string, string]; colo
       overridden={() => isOverridden(target())}
       locate={() => locateMatches(target())}
       zero={() => (p.min < 0 && p.max > 0 && !p.log ? pNorm(p, 0) : 0)} text={() => pFmt(p, val())}
-      onStart={() => { g = autoTweak(recordable(), tName(p.label), staticOps, { color: props.color }); }}
+      onStart={() => { g = autoTweak(recordable(), tName(p.label), staticOps, { color: clipColor(props.color, fx()) }); }}
       onChange={t => { const v = knobVal(p, t); g?.move(t); say(A.fxName(fx()!) + ' · ' + tName(p.label) + ' ' + fmtLong(p, v)); }}
       onEnd={() => { g?.end(); g = null; }}
       onReset={reset}
-      onMenu={(x, y) => fxParamMenu(x, y, fx(), p, target(), reset, props.color)}
+      onMenu={(x, y) => fxParamMenu(x, y, fx(), p, target(), reset, clipColor(props.color, fx()))}
       onWheel={t => {
         // a synced time steps one note value per notch (snapping alone would undo a small move)
         const v = p.unit === 'beat' ? stepBeats(val(), t - pNorm(p, val())) : knobVal(p, t);
@@ -278,7 +285,7 @@ function ParamChoice(props: { fxId: Id; p: ParamDef; danger?: number; color?: st
     say(A.fxName(fx()!) + ' · ' + tName(props.p.label) + ': ' + tName(props.p.options![i]));
   };
   return <Segmented label={props.hideLabel ? undefined : tName(props.p.label)} options={props.labels ?? props.p.options!.map(tName)} value={val} pick={pick} danger={props.danger} color={props.color} small={props.small}
-    onMenu={(x, y) => fxParamMenu(x, y, fx(), props.p, target(), () => pick(props.p.def), props.color)} />;
+    onMenu={(x, y) => fxParamMenu(x, y, fx(), props.p, target(), () => pick(props.p.def), clipColor(props.color, fx()))} />;
 }
 
 /** A parameter's right-click menu; one that moves the effect's latency cannot be automated, and says why. */

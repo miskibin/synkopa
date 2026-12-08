@@ -37,6 +37,9 @@ export function openGenerate(mode: GenerateMode, from?: HTMLElement) {
     const next = createSession();
     setSession(next);
     void next.refresh();
+  } else if (!current.setup()) {
+    // an earlier check failed (or never answered): check again rather than wait forever
+    void current.refresh();
   }
 }
 export function setGenerateMode(mode: GenerateMode) { set('mode', mode); }
@@ -44,17 +47,26 @@ export function closeGenerate() {
   set('open', false);
   void session()?.stopAll();
 }
-export function discardGenerate(stopTransport = true) {
+/** Drop the session and its takes. `cancelDownload`: the user discarded it, so a variation model
+ *  download started from it stops too (the download is global; nothing else cancels it). */
+export function discardGenerate(stopTransport = true, cancelDownload = true) {
   const current = session();
   set('open', false);
   setSession(null);
   clearVariation();
-  cancelModelDownload();
+  if (cancelDownload) cancelModelDownload();
   return current?.dispose(stopTransport);
 }
 
-// unplaced takes belong to the project they were made for
-onProjectLanded(() => { if (session()) void discardGenerate(false); });
+// unplaced takes belong to the project they were made for. A model download and the renderer
+// install are not the project's: they keep running. The install is bound to this session (a new
+// or closed one stops it), so while it runs the session stays and only its takes go.
+onProjectLanded(() => {
+  const current = session();
+  if (!current) return;
+  if (current.installing()) { clearVariation(); current.forgetTakes(); return; }
+  void discardGenerate(false, false);
+});
 
 type Take = { index: number; peaks: number[]; start: number; autoStart: number; maxStart: number; bars: number; anchor: number };
 /** A variation take of the session's source range; index 0 is the original. */
@@ -110,6 +122,7 @@ function createSession() {
   const refresh = async () => {
     if (opening || disposed) return;
     opening = true;
+    setError('');
     try {
       const info = await be().sketchOpen(id);
       if (disposed) { await be().sketchClose(id); return; }
@@ -136,7 +149,8 @@ function createSession() {
     setInstalling(true); setProgress({ done: 0, total: 0 }); setError(''); cancelled = false;
     try {
       await be().sketchInstall(id, (done, total) => setProgress({ done, total }));
-      if (!disposed) { await refresh(); refreshVariationSetup(); }
+      refreshVariationSetup();
+      if (!disposed) await refresh();
     } catch (e) { if (!cancelled && !disposed) fail(e); }
     finally { setInstalling(false); }
   };
@@ -213,7 +227,7 @@ function createSession() {
       const result = await enqueue(async () => disposed ? null : be().sketchPlace(id, take.index, track, take.anchor));
       if (disposed || !result) return;
       setU('sel', result.clipIds);
-      if (!disposed) discardGenerate();
+      if (!disposed) discardGenerate(true, false);
     } catch (e) { fail(e); }
     finally { setSwitching(false); }
   };
@@ -302,7 +316,7 @@ function createSession() {
       const result = await enqueue(async () => disposed ? null : be().sketchVaryReplace(id, index));
       if (disposed || !result) return;
       setU('sel', [result.clipId]);
-      if (!disposed) discardGenerate();
+      if (!disposed) discardGenerate(true, false);
     } catch (e) {
       fail(e);
       // the engine dropped its takes only when the clip changed: the list goes too. Other
@@ -311,6 +325,13 @@ function createSession() {
     } finally { setSwitching(false); }
   };
 
+
+  /** The project changed under a session that must stay (an install runs): its takes and targets go. */
+  const forgetTakes = () => {
+    void stopAll();
+    setTakes([]); setOriginal(null); setVarTakes([]); setVarSel(null); setError('');
+    setLoopTarget(captureLoopTarget());
+  };
 
   const dispose = async (stopTransport: boolean) => {
     disposed = true;
@@ -327,6 +348,6 @@ function createSession() {
     length, validLength, picked, supported, canGenerate, harmony, fail, refresh, refreshLoopTarget, stopAudition,
     cancel, install, generate, audition, slip, place, direction, setDirection, original, varTakes,
     varSel, varPlaying, preparing, varRange, varCanGenerate, stopAll, generateVar, auditionVar,
-    replace, resetVariation, dispose,
+    replace, resetVariation, forgetTakes, dispose,
   };
 }

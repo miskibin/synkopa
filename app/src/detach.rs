@@ -8,13 +8,24 @@
 //! (`close_detached`: a page's own `window.close()` only tears down the webview on Windows, the
 //! window would stay). Anything else a page tries to open is refused (links go out through
 //! `open_url`).
+//!
+//! Also here, the parts of a detached window the page cannot do itself: its zoom follows the
+//! interface scale (`set_detached_zoom`), files dropped on it from the system reach the main
+//! window's script as `detached-drop` events (the webview's own drop events only reach its own
+//! page, which has no script), and it goes when the main window goes (`close_all`).
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
+use serde_json::json;
 use tauri::webview::{NewWindowFeatures, NewWindowResponse};
-use tauri::{AppHandle, Manager, Runtime, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, DragDropEvent, Emitter, Manager, Runtime, Url, WebviewEvent, WebviewUrl, WebviewWindowBuilder};
 
 static NEXT: AtomicU32 = AtomicU32::new(1);
+/// The interface scale the main webview is zoomed to (f64 bits; 0 = never set, 100 %).
+static ZOOM: AtomicU64 = AtomicU64::new(0);
+
+/// The label prefix of every detached window.
+const DETACHED: &str = "detached-";
 
 /// The panels that can be detached (the UI's `PaneId`).
 const PANELS: [&str; 3] = ["rack", "roll", "mix"];
@@ -30,7 +41,7 @@ fn panel_of(url: &Url) -> Option<&'static str> {
 
 /// The label prefix of a panel's windows (a counter follows: a window being destroyed still holds its label).
 fn label_prefix(panel: &str) -> String {
-    format!("detached-{panel}-")
+    format!("{DETACHED}{panel}-")
 }
 
 /// Close a detached panel's window (the UI closes the panel or brings it back into the main window).
@@ -44,6 +55,67 @@ pub fn close_detached(app: AppHandle, id: String) {
     }
 }
 
+/// The interface scale (View ▸ UI scale) for the detached windows: the main webview zooms itself,
+/// these follow, now and when they open.
+#[tauri::command]
+pub fn set_detached_zoom(app: AppHandle, zoom: f64) -> Result<(), String> {
+    if !(0.25..=5.0).contains(&zoom) {
+        return Err(format!("invalid zoom {zoom}"));
+    }
+    ZOOM.store(zoom.to_bits(), Ordering::Relaxed);
+    for (label, w) in app.webview_windows() {
+        if label.starts_with(DETACHED) {
+            let _ = w.set_zoom(zoom);
+        }
+    }
+    Ok(())
+}
+fn zoom() -> Option<f64> {
+    let z = f64::from_bits(ZOOM.load(Ordering::Relaxed));
+    (z > 0.0).then_some(z)
+}
+
+/// Close every detached window (the main window is gone: on macOS they are not owned by it and would stay).
+pub fn close_all<R: Runtime>(app: &AppHandle<R>) {
+    for (label, w) in app.webview_windows() {
+        if label.starts_with(DETACHED) {
+            let _ = w.destroy();
+        }
+    }
+}
+
+/// A monitor's area in logical px (its physical rect over its scale factor).
+#[derive(Clone, Copy, Debug)]
+struct Screen {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+/// Whether a window whose client area starts at `x, y` (logical) and is `w` wide can be grabbed:
+/// a strip of its top (where the title bar is) lies on some monitor. A remembered place on a
+/// monitor that is gone now (unplugged, another layout) is not.
+fn reachable(x: f64, y: f64, w: f64, screens: &[Screen]) -> bool {
+    const STRIP: f64 = 24.0;
+    let need = w.clamp(1.0, 80.0);
+    screens.iter().any(|s| {
+        let ix = (x + w).min(s.x + s.w) - x.max(s.x);
+        // the strip from a title bar's height above the client corner to just below it
+        let iy = (y + STRIP).min(s.y + s.h) - (y - STRIP).max(s.y);
+        ix >= need && iy >= STRIP
+    })
+}
+fn screens<R: Runtime>(app: &AppHandle<R>) -> Vec<Screen> {
+    app.available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| {
+            let (p, z, k) = (m.position(), m.size(), m.scale_factor().max(0.1));
+            Screen { x: p.x as f64 / k, y: p.y as f64 / k, w: z.width as f64 / k, h: z.height as f64 / k }
+        })
+        .collect()
+}
+
 /// The `on_new_window` handler of the main webview.
 pub fn new_window<R: Runtime>(app: &AppHandle<R>, url: Url, features: NewWindowFeatures) -> NewWindowResponse<R> {
     let Some(panel) = panel_of(&url) else {
@@ -55,6 +127,7 @@ pub fn new_window<R: Runtime>(app: &AppHandle<R>, url: Url, features: NewWindowF
     // window goes where that corner lands, so it reopens exactly where it was instead of
     // drifting by its frame each time
     let page_at = features.position();
+    let width = features.size().map_or(400.0, |s| s.width);
     let builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url))
         .window_features(features)
         .title("Synkopa")
@@ -80,8 +153,24 @@ pub fn new_window<R: Runtime>(app: &AppHandle<R>, url: Url, features: NewWindowF
     match builder.build() {
         Ok(window) => {
             if let Some(p) = page_at {
-                place_page_corner(&window, p);
+                let monitors = screens(app);
+                // no monitor list (an odd platform): trust the place rather than move it
+                if monitors.is_empty() || reachable(p.x, p.y, width, &monitors) {
+                    place_page_corner(&window, p);
+                } else {
+                    center_on_main(app, &window);
+                }
             }
+            if let Some(z) = zoom() {
+                let _ = window.set_zoom(z);
+            }
+            let (to, panel, label) = (app.clone(), panel, label.clone());
+            window.on_webview_event(move |e| {
+                let WebviewEvent::DragDrop(d) = e else { return };
+                // CSS px of the page: physical px over the monitor's scale and the page's zoom
+                let scale = to.get_webview_window(&label).and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
+                let _ = to.emit_to("main", "detached-drop", drop_payload(panel, d, scale * zoom().unwrap_or(1.0)));
+            });
             NewWindowResponse::Create { window }
         }
         Err(e) => {
@@ -89,6 +178,43 @@ pub fn new_window<R: Runtime>(app: &AppHandle<R>, url: Url, features: NewWindowF
             NewWindowResponse::Deny
         }
     }
+}
+
+/// A system drop on a detached window, for the main window's script (`backend.ts` `onOsDrop`):
+/// the panel, what happened and where, in the page's CSS px (`px_per_css`: physical px per CSS px).
+fn drop_payload(panel: &str, d: &DragDropEvent, px_per_css: f64) -> serde_json::Value {
+    let k = if px_per_css > 0.0 { px_per_css } else { 1.0 };
+    let paths = |p: &[std::path::PathBuf]| p.iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>();
+    let at = |p: &tauri::PhysicalPosition<f64>| (p.x / k, p.y / k);
+    match d {
+        DragDropEvent::Enter { paths: p, position } => {
+            let (x, y) = at(position);
+            json!({"panel": panel, "type": "enter", "paths": paths(p), "x": x, "y": y})
+        }
+        DragDropEvent::Over { position } => {
+            let (x, y) = at(position);
+            json!({"panel": panel, "type": "over", "paths": [], "x": x, "y": y})
+        }
+        DragDropEvent::Drop { paths: p, position } => {
+            let (x, y) = at(position);
+            json!({"panel": panel, "type": "drop", "paths": paths(p), "x": x, "y": y})
+        }
+        _ => json!({"panel": panel, "type": "leave", "paths": [], "x": 0.0, "y": 0.0}),
+    }
+}
+
+/// Centre `window` on the main window's monitor (its remembered place is on no monitor now).
+fn center_on_main<R: Runtime>(app: &AppHandle<R>, window: &tauri::WebviewWindow<R>) {
+    let monitor =
+        app.get_webview_window("main").and_then(|m| m.current_monitor().ok().flatten()).or_else(|| app.primary_monitor().ok().flatten());
+    let (Some(m), Ok(size)) = (monitor, window.outer_size()) else {
+        let _ = window.center();
+        return;
+    };
+    let (p, z) = (m.position(), m.size());
+    let x = p.x + (z.width as i32 - size.width as i32).max(0) / 2;
+    let y = p.y + (z.height as i32 - size.height as i32).max(0) / 2;
+    let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
 }
 
 /// Move `window` so its client area's corner (what the page reads as `screenX` / `screenY`) is at `p`.
@@ -118,6 +244,36 @@ mod tests {
         assert_eq!(p("about:blank?a=1#mix"), None);
         assert_eq!(p("https://example.com/#mix"), None);
         assert_eq!(p("http://tauri.localhost/index.html#rack"), None);
+    }
+
+    #[test]
+    fn a_place_off_every_monitor_is_not_reachable() {
+        let one = [Screen { x: 0.0, y: 0.0, w: 1920.0, h: 1080.0 }];
+        assert!(reachable(100.0, 100.0, 900.0, &one));
+        // mostly off the right edge, but its title bar's left end is still on screen
+        assert!(reachable(1800.0, 300.0, 900.0, &one));
+        // a second monitor that was unplugged
+        assert!(!reachable(2100.0, 140.0, 900.0, &one));
+        // a minimized window's parking place
+        assert!(!reachable(-32000.0, -32000.0, 900.0, &one));
+        // below the bottom edge: the title bar cannot be grabbed
+        assert!(!reachable(100.0, 1100.0, 900.0, &one));
+        // left of the screen with only a sliver showing
+        assert!(!reachable(-890.0, 100.0, 900.0, &one));
+        // on the second monitor while it is there (left of the primary, at another height)
+        let two = [one[0], Screen { x: -1280.0, y: -200.0, w: 1280.0, h: 1024.0 }];
+        assert!(reachable(-1200.0, -100.0, 900.0, &two));
+        assert!(!reachable(-1200.0, -100.0, 900.0, &one));
+    }
+
+    #[test]
+    fn a_system_drop_names_its_panel_and_files() {
+        let pos = tauri::PhysicalPosition::new(300.0, 450.0);
+        // 150 % monitor scale: the page's CSS px are 1.5 physical px
+        let v = drop_payload("rack", &DragDropEvent::Drop { paths: vec!["C:/a/kick.wav".into()], position: pos }, 1.5);
+        assert_eq!(v, json!({"panel": "rack", "type": "drop", "paths": ["C:/a/kick.wav"], "x": 200.0, "y": 300.0}));
+        assert_eq!(drop_payload("mix", &DragDropEvent::Over { position: pos }, 1.0)["type"], "over");
+        assert_eq!(drop_payload("mix", &DragDropEvent::Leave, 1.0)["type"], "leave");
     }
 
     #[test]

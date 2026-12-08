@@ -650,7 +650,9 @@ impl ResVoice {
         for b in &mut self.beat {
             b.reset();
         }
-        self.clear_waveguide();
+        // cleared lazily by the first sample that uses the waveguide: a Material far from
+        // String never pays the delay lines' memset (128 KB per note at 192 kHz)
+        self.wg_stale = true;
 
         self.exciter = p.exciter.min(3);
         self.exc_t = 0;

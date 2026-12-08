@@ -10,7 +10,7 @@ import { createSignal, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
 import { t } from '../lib/i18n';
 import { baseName, fmtBytes } from '../lib/format';
-import { exportOverall, exportRange, exportRemaining, exportSeconds, fmtExportLen, fmtMs, hasLoop, wavePath } from '../lib/export';
+import { exportRange, exportRemaining, exportSeconds, fmtExportLen, fmtMs, hasLoop, videoOverall, wavePath } from '../lib/export';
 import type { AutoTailResult, ExportProgress, ExportVideoOptions } from '../api/types';
 import { S } from '../state/store';
 import { say, setU, U } from '../state/ui';
@@ -113,8 +113,9 @@ function ExportVideoDialog() {
     onCleanup(() => { clearInterval(tick); void un.then(f => f()); });
   });
   const elapsed = () => Math.max(0, now() - startedAt());
-  const overall = () => prog() ? exportOverall(prog()!) : 0;
-  const remaining = () => exportRemaining(elapsed(), overall());
+  const overall = () => prog() ? videoOverall(prog()!) : 0;
+  // no guess while ffmpeg downloads: that time says nothing about the encode
+  const remaining = () => prog()?.stage === 'download' ? null : exportRemaining(elapsed(), overall());
   const peakDb = () => {
     const pk = prog()?.peak ?? 0;
     return pk < 1e-5 ? '-∞ dBFS' : (20 * Math.log10(pk)).toFixed(1) + ' dBFS';
