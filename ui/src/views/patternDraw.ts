@@ -32,7 +32,8 @@ export interface RackGeo { cw: number; sx: number; sy: number; rh: number; steps
 const STEP_VPAD = 5, STEP_R = 3;
 /** Unlit step colours: alternating groups of four (beats), like FL's. */
 function stepOff(s: number) {
-  return mix(T.fg5, Math.floor(s / 4) % 2 ? (theme.light ? 14 : 9) : (theme.light ? 34 : 30), T.bg2);
+  // the two beat groups stay a shade apart: the old gap read as stripes of even and odd bars
+  return mix(T.fg5, Math.floor(s / 4) % 2 ? (theme.light ? 22 : 17) : (theme.light ? 30 : 26), T.bg2);
 }
 /** A lit step: one neutral colour for every channel (the channel colour is the row's strip); velocity = brightness.
  *  A muted or solo-excluded channel dims toward mid grey, and keeps its velocity shape. `mix` takes hex
@@ -41,7 +42,7 @@ function stepOff(s: number) {
 export function stepOn(v: number, dim: boolean) {
   const lit = Math.round(45 + 50 * v);
   if (!dim) return mix(theme.light ? T.fg2 : T.fgHi, lit, T.bg7);
-  return mix(theme.light ? T.fg2 : T.fgHi, Math.round(lit * 0.55), T.fg5);
+  return mix(theme.light ? T.fg2 : T.fgHi, Math.round(lit * 0.7), T.fg5);
 }
 
 /** Cell backgrounds, bar lines, the greyed extra bar. Cached: depends only on geometry and theme. */
@@ -412,11 +413,14 @@ function rollBg(g: CanvasRenderingContext2D, W: number, H: number, G: RollGeo, r
   // beats and bars over them. A grid of a beat or longer shows 16ths, like 1/16.
   const s0 = Math.max(0, Math.floor(G.sx / G.pps)), s1 = Math.ceil((G.sx + W - G.kw) / G.pps);
   // every other beat (bar when zoomed out) a shade lighter, over the key rows and under the lines (4 steps = a beat)
+  // (at half strength: alternating bands read as stripes of even and odd bars)
   g.fillStyle = T.gridShade;
+  g.globalAlpha = 0.5;
   for (const [b, n] of shadeBands(s0 / 4, s1 / 4, shadeUnit(G.pps * 4))) {
     const xa = Math.max(G.kw, Math.round(rollX(G, b * 4))), xb = Math.round(rollX(G, (b + n) * 4));
     if (xb > xa) g.fillRect(xa, 0, xb - xa, H);
   }
+  g.globalAlpha = 1;
   // a seam under every row (the octave's is drawn last, stronger)
   for (let k = k0; k <= k1; k++) {
     if (k % 12 === 0) continue;
