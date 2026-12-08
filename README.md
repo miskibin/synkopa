@@ -5,20 +5,21 @@
   Windows, macOS and Linux. Offline, no account, one build with everything in it.
 </p>
 <p align="center">
-  <a href="https://github.com/miskibin/synkopa/releases/latest"><strong>Download</strong></a> ·
-  <a href="https://www.youtube.com/watch?v=wtuHDyIQpYk">Watch the demo</a> ·
-  <a href="https://miskibin.github.io/synkopa/#listen">Listen</a> ·
-  <a href="https://miskibin.github.io/synkopa/docs/">User guide</a> ·
-  <a href="https://miskibin.github.io/synkopa/">Website</a> ·
-  <a href="https://discord.gg/zHMjE3fCY">Discord</a>
+  <a href="https://github.com/miskibin/synkopa/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-e0558a?style=for-the-badge" alt="Download for Windows, macOS and Linux"></a>
+  &nbsp;
+  <a href="https://www.youtube.com/watch?v=wtuHDyIQpYk"><img src="https://img.shields.io/badge/Watch%20the%20demo-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the demo on YouTube"></a>
+  &nbsp;
+  <a href="https://miskibin.github.io/synkopa/docs/"><img src="https://img.shields.io/badge/User%20guide-2B2D31?style=for-the-badge" alt="User guide"></a>
+  &nbsp;
+  <a href="https://miskibin.github.io/synkopa/"><img src="https://img.shields.io/badge/Website-2B2D31?style=for-the-badge" alt="Website"></a>
+  &nbsp;
+  <a href="https://discord.gg/zHMjE3fCY"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Synkopa Discord"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/miskibin/synkopa/releases/latest"><img src="https://img.shields.io/github/v/release/miskibin/synkopa?style=flat-square&label=release&color=e0558a&labelColor=14161b" alt="Latest release"></a>
-  <a href="https://github.com/miskibin/synkopa/releases"><img src="https://img.shields.io/github/downloads/miskibin/synkopa/total?style=flat-square&label=downloads&color=4c566a&labelColor=14161b" alt="Total downloads"></a>
-  <a href="https://github.com/miskibin/synkopa/stargazers"><img src="https://img.shields.io/github/stars/miskibin/synkopa?style=flat-square&label=stars&color=4c566a&labelColor=14161b" alt="GitHub stars"></a>
-  <a href="https://github.com/miskibin/synkopa/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/miskibin/synkopa/ci.yml?branch=main&style=flat-square&label=CI&labelColor=14161b" alt="CI status"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-4c566a?style=flat-square&labelColor=14161b" alt="AGPL-3.0 license"></a>
+  <a href="https://github.com/miskibin/synkopa/releases/latest"><img src="https://img.shields.io/github/v/release/miskibin/synkopa?label=release&color=e0558a" alt="Latest release"></a>
+  <a href="https://github.com/miskibin/synkopa/releases"><img src="https://img.shields.io/github/downloads/miskibin/synkopa/total?label=downloads&color=e0558a" alt="Total downloads"></a>
+  <a href="https://github.com/miskibin/synkopa/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/miskibin/synkopa/ci.yml?branch=main&label=CI" alt="CI status"></a>
 </p>
 
 <p align="center">
