@@ -624,11 +624,19 @@ export async function bakeVoice(clipId: Id, bank?: string) {
   if (!c || c.kind !== 'pat') return;
   const rev = S.revision;
   try {
+    // several installed banks need a choice the menu cannot make: name them,
+    // so the user installs one default or asks for a selector
+    if (bank == null) {
+      const banks = (await be().voiceBanks()).banks;
+      if (banks.length > 1) {
+        say(t('d.act.voicePick', { banks: banks.map(b => b.name).join(', ') }));
+        return;
+      }
+    }
     const r = await enqueue(() => be().renderVoice({ clipId, bank, ifRevision: rev }));
     await resync();
     setU('sel', [r.clipId]);
-    say(t('d.act.voiceBaked', { bank: r.bank }));
-    for (const w of r.warnings) say(w);
+    say(t('d.act.voiceBaked', { bank: r.bank }) + (r.warnings.length ? ` — ${r.warnings.join(' · ')}` : ''));
   } catch (e) {
     const msg = String((e as Error)?.message ?? e);
     say(t('d.act.voiceBakeFailed', { err: msg }));

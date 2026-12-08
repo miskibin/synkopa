@@ -498,6 +498,9 @@ pub fn arpeggiate(notes: &mut Vec<Note>, roots: &[(Id, u8)], mode: &str, rate: f
         let mut t = start;
         while t < end - 1e-4 {
             let (p, j) = if mode == "random" { cycle[rng.below(cycle.len())] } else { cycle[i as usize % cycle.len()] };
+            // the phrase's FIRST slice sings the source syllable; the slices
+            // that follow carry it (no lyric of their own), so a bake keeps
+            // singing the word once
             out.push(Note {
                 ch: first.ch,
                 step: t,
@@ -509,7 +512,7 @@ pub fn arpeggiate(notes: &mut Vec<Note>, roots: &[(Id, u8)], mode: &str, rate: f
                 fine: from[j].fine,
                 slide: false,
                 muted: false,
-                lyric: None,
+                lyric: if i == 0 { from[j].lyric.clone() } else { None },
             });
             i += 1;
             t = start + i as f32 * rate;
@@ -1825,6 +1828,19 @@ mod chop_glue_arp {
         glue(&mut n, ROOTS);
         let got: Vec<(f32, f32)> = n.iter().map(|x| (x.step, x.len)).collect();
         assert_eq!(got, vec![(0.0, 6.0), (7.0, 2.0)]);
+    }
+
+    #[test]
+    fn arpeggiate_keeps_the_syllable_on_the_onset_and_carries_the_rest() {
+        // one held note with a lyric arpeggiated into slices: the first slice
+        // sings the syllable, the later ones carry it (no lyric of their own)
+        let mut n = vec![Note { lyric: Some("sun".into()), ..held(1, 0.0, 4.0, 64) }];
+        arpeggiate(&mut n, ROOTS, "up", 1.0, 0.5, 1, &mut SplitMix64::new(1));
+        assert_eq!(n.iter().map(|x| x.lyric.as_deref()).collect::<Vec<_>>(), vec![Some("sun"), None, None, None]);
+        // unlabelled input stays unlabelled
+        let mut n = vec![held(1, 0.0, 4.0, 64)];
+        arpeggiate(&mut n, ROOTS, "up", 1.0, 0.5, 1, &mut SplitMix64::new(1));
+        assert!(n.iter().all(|x| x.lyric.is_none()));
     }
 
     #[test]

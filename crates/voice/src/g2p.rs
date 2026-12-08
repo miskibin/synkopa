@@ -99,7 +99,11 @@ impl G2pEn {
             let Some((word, phones)) = line.split_once("  ") else { continue };
             let symbols: Vec<String> =
                 phones.split_whitespace().map(|p| strip_tail_digits(&p.to_lowercase())).filter(|p| vowel_types.contains_key(p)).collect();
-            insert_entry(&mut root, &word.to_lowercase(), symbols);
+            // an entry with no pronounceable phone (a stray or unknown word)
+            // would swallow the next known word's lookup — skip it
+            if !symbols.is_empty() {
+                insert_entry(&mut root, &word.to_lowercase(), symbols);
+            }
         }
 
         let (session, env) = match g2p_model {
@@ -214,10 +218,20 @@ impl G2pEn {
             let (_, data) = out[0].try_extract_tensor::<i32>().map_err(|e| e.to_string())?;
             let pred = data.first().copied().unwrap_or(2);
             if pred != 2 {
+                // an id the phoneme list cannot name is a broken prediction,
+                // not an empty phone string that fails later as a bank token
+                if self.phonemes.get(pred as usize).is_none() {
+                    return Err(format!("\"{word}\": the g2p model predicted phoneme #{pred}, which the pack does not define"));
+                }
                 tgt.push(pred);
             } else {
                 t += 1;
             }
+        }
+        if t < src_len {
+            // the decoder hit its target limit before consuming the source: a
+            // partial pronunciation would sing a partial word as if complete
+            return Err(format!("\"{word}\": the g2p model could not pronounce the whole word"));
         }
         Ok(tgt[1..].iter().map(|i| self.phonemes.get(*i as usize).cloned().unwrap_or_default()).collect())
     }

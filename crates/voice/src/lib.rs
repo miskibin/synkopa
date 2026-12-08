@@ -52,21 +52,31 @@ pub fn banks_dir() -> std::path::PathBuf {
 
 /// The voicebanks installed in [`banks_dir`]: folder names that carry a
 /// `dsconfig.yaml`, sorted.
-pub fn installed_banks() -> Vec<String> {
+/// Err names the folder and the access problem (a missing or unreadable
+/// library); an existing but empty library is an empty list.
+pub fn installed_banks() -> Result<Vec<String>, String> {
     installed_banks_in(&banks_dir())
 }
 
-pub(crate) fn installed_banks_in(dir: &Path) -> Vec<String> {
-    let mut out: Vec<String> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| dir.join(n).join("dsconfig.yaml").is_file())
-        .collect();
+pub(crate) fn installed_banks_in(dir: &Path) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    let rd = match std::fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(format!("{}: {e}", dir.display())),
+    };
+    for e in rd {
+        let e = e.map_err(|e| format!("{}: {e}", dir.display()))?;
+        if !e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            continue;
+        }
+        let n = e.file_name().to_string_lossy().into_owned();
+        if dir.join(&n).join("dsconfig.yaml").is_file() {
+            out.push(n);
+        }
+    }
     out.sort();
-    out
+    Ok(out)
 }
 
 /// The g2p pack folder the phonemizer needs (`WAVE_VOICE_G2P` overrides it):

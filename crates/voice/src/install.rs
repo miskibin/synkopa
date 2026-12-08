@@ -69,7 +69,7 @@ pub fn unpack_bank(archive: &Path, banks_dir: &Path, name: &str) -> Result<PathB
     std::fs::create_dir_all(&bank_dir).map_err(|e| fail(e.to_string()))?;
     for i in 0..z.len() {
         let mut entry = z.by_index(i).map_err(|e| fail(e.to_string()))?;
-        let raw = entry.name().map_err(|e| fail(e.to_string()))?.to_owned();
+        let raw = entry.name().map_err(|e| fail(e.to_string()))?.into_owned();
         if raw.ends_with('/') {
             continue; // folder entries: created on demand below
         }

@@ -194,6 +194,10 @@ pub struct VoiceRenderer {
     renderer: Renderer,
     g2p: Mutex<Option<G2pCached>>,
     phrases: Mutex<PhraseCache>,
+    /// One render at a time across the process: simultaneous callers with the
+    /// same phrase queue here, and the second one hits the phrase cache
+    /// instead of drawing its own diffusion take.
+    serial: Mutex<()>,
 }
 
 struct G2pCached {
@@ -211,6 +215,9 @@ struct PhraseKey {
     bank: PathBuf,
     /// The bank's generation (all file mtimes hashed) — a model swap misses.
     generation: u64,
+    /// The g2p pack's generation — a pack swap changes the phonemes the same
+    /// notes produce, so the cached audio is stale.
+    pack: u64,
     language: String,
     phrase: u64,
     steps: (i64, i64),
@@ -270,15 +277,25 @@ impl VoiceRenderer {
             renderer: Renderer::new(),
             g2p: Mutex::new(None),
             phrases: Mutex::new(PhraseCache { entries: Vec::new(), bytes: 0 }),
+            serial: Mutex::new(()),
         })
     }
 
     /// Renders (or serves from the phrase cache) the phrase for an installed
     /// bank: `bank` is a folder name under [`crate::banks_dir`].
     pub fn render_installed(&self, bank: &str, language: &str, notes: &[VoiceNote], opts: &RenderOpts) -> Result<Arc<Rendered>, String> {
+        // a bank name is one library folder: no separators, no parent walks
+        if bank.contains('/') || bank.contains('\\') || bank.contains("..") || bank.is_empty() {
+            return Err(format!("\"{bank}\" is not a voicebank folder name under {}", crate::banks_dir().display()));
+        }
+        // English is the only implemented dictionary; the field exists so a
+        // bank with its own languages can select one later
+        if language != "en" {
+            return Err(format!("language \"{language}\" is not supported yet (the g2p pack and token maps here are English)"));
+        }
         let dir = crate::banks_dir().join(bank);
         if !dir.join("dsconfig.yaml").is_file() {
-            let known = crate::installed_banks();
+            let known = crate::installed_banks()?;
             let hint = if known.is_empty() {
                 format!("no voicebank is installed (library folder: {})", crate::banks_dir().display())
             } else {
@@ -298,6 +315,7 @@ impl VoiceRenderer {
         let key = PhraseKey {
             bank: dir.to_path_buf(),
             generation,
+            pack: bank_generation(&crate::g2p_pack_dir()),
             language: language.to_owned(),
             phrase: phrase_hash(notes),
             steps: (opts.variance_steps, opts.acoustic_steps),
@@ -307,7 +325,15 @@ impl VoiceRenderer {
         }
         let g2p = self.g2p_for(&crate::g2p_pack_dir())?;
         let bank = Bank::load(dir)?;
-        let rendered = self.renderer.render(&bank, &g2p, notes, opts)?;
+        let rendered = {
+            let _one = self.serial.lock();
+            // an identical phrase rendered while this call waited for the
+            // lock: serve that take instead of drawing a second one
+            if let Some(hit) = self.phrases.lock().get(&key) {
+                return Ok(hit);
+            }
+            self.renderer.render(&bank, &g2p, notes, opts)?
+        };
         let rendered = Arc::new(rendered);
         // a file swapped while the models were loading: serve it, but do not
         // label it with the new generation
@@ -351,7 +377,9 @@ pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[Voice
     };
 
     let mut per_note: Vec<NotePhones> = Vec::with_capacity(notes.len());
-    let has = |s: &str| g2p.has_phoneme(s);
+    // replacements must land on phones the BANK can name: the g2p pack
+    // knowing a symbol is not enough (the bake would fail at token lookup)
+    let has = |s: &str| resolve(&GroupPhone { symbol: s.to_string(), special: false }).is_ok();
     for n in notes {
         let entry = match n.lyric.as_deref() {
             None => NotePhones { phones: Vec::new(), rest: false, breath: false },
@@ -393,7 +421,10 @@ pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[Voice
             let out = encoder
                 .run(ort::inputs![tensor_i64_2(&tokens)?, tensor_i64_2(&langs)?, tensor_i64_2(&word_div)?, tensor_i64_2(&word_dur)?])
                 .map_err(|e| format!("duration encoder failed: {e}"))?;
-            let enc = take_f32(&out, 0)?;
+            let enc = take_f32(&out, 0, "duration encoder")?;
+            if out.len() < 2 {
+                return Err("duration encoder: the model returned 1 output, expected a mask too".to_string());
+            }
             let (_, mask_data) = out[1].try_extract_tensor::<bool>().map_err(|e| format!("duration masks: {e}"))?;
             (enc, mask_data.to_vec())
         };
@@ -407,7 +438,7 @@ pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[Voice
                 tensor_f32_3(&spk, n_phones, bank.hidden_size)?
             ])
             .map_err(|e| format!("duration model failed: {e}"))?;
-        take_f32(&out, 0)?
+        take_f32(&out, 0, "duration predictor")?
     };
 
     let alignment = phonemizer::align(&pred, &groups, &frames, frame_ms, &resolve)?;
@@ -416,6 +447,11 @@ pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[Voice
     let tokens: Vec<i64> = alignment.segs.iter().map(|s| s.token).collect();
     let langs: Vec<i64> = alignment.segs.iter().map(|s| s.lang).collect();
     let ph_dur: Vec<i64> = alignment.segs.iter().map(|s| s.frames).collect();
+    // the melody input reads 0 as a rest: a drawn note at MIDI key 0 has
+    // no singable pitch — refuse it rather than silently resting
+    if notes.iter().zip(&per_note).any(|(n, p)| !p.rest && !p.breath && n.midi <= 0.0) {
+        return Err("a note at MIDI key 0 cannot be sung (that value is a rest)".to_string());
+    }
     let note_melody: Vec<f32> = notes.iter().zip(&per_note).map(|(n, p)| if p.rest { 0.0 } else { n.midi }).collect();
     let melody = phonemizer::flat_melody(&note_melody, &frames, alignment.head_total, n_frames);
     // f0 in Hz of the flat melody; 0.0 stays silent (rest spans).
@@ -430,7 +466,7 @@ pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[Voice
         let out = encoder
             .run(ort::inputs![tensor_i64_2(&tokens)?, tensor_i64_2(&langs)?, tensor_i64_2(&ph_dur)?])
             .map_err(|e| format!("variance encoder failed: {e}"))?;
-        take_f32(&out, 0)?
+        take_f32(&out, 0, "variance encoder")?
     };
     let (breathiness, tension) = {
         let variance_spk = broadcast(&bank.variance_embed, n_frames)?;
@@ -447,7 +483,7 @@ pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[Voice
                 scalar_i64(opts.variance_steps)?
             ])
             .map_err(|e| format!("variance model failed: {e}"))?;
-        (take_f32(&out, 0)?, take_f32(&out, 1)?)
+        (take_f32(&out, 0, "variance model")?, take_f32(&out, 1, "variance model")?)
     };
 
     // 2. acoustic: mel spectrogram. Depth is capped by the bank's max_depth
@@ -470,7 +506,7 @@ pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[Voice
                 scalar_i64(opts.acoustic_steps)?
             ])
             .map_err(|e| format!("acoustic model failed: {e}"))?;
-        let mel = take_f32(&out, 0)?;
+        let mel = take_f32(&out, 0, "acoustic model")?;
         if mel.len() != n_frames * bank.num_mel_bins {
             return Err(format!("acoustic model returned {} values, expected {} × {}", mel.len(), n_frames, bank.num_mel_bins));
         }
@@ -483,7 +519,7 @@ pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[Voice
         let out = vocoder
             .run(ort::inputs![tensor_f32_3(&mel, n_frames, bank.num_mel_bins)?, tensor_f32_2(&f0)?])
             .map_err(|e| format!("vocoder failed: {e}"))?;
-        take_f32(&out, 0)?
+        take_f32(&out, 0, "vocoder")?
     };
 
     Ok(Rendered { samples, sample_rate: bank.sample_rate, head_seconds: alignment.head_total as f64 * frame_ms / 1000.0 })
@@ -570,8 +606,11 @@ fn scalar_f32(value: f32) -> Result<ort::value::Tensor<f32>, String> {
     ort::value::Tensor::from_array(([1usize], vec![value])).map_err(|e| e.to_string())
 }
 
-fn take_f32(out: &ort::session::SessionOutputs, idx: usize) -> Result<Vec<f32>, String> {
-    let (_, data) = out[idx].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
+fn take_f32(out: &ort::session::SessionOutputs, idx: usize, stage: &str) -> Result<Vec<f32>, String> {
+    if idx >= out.len() {
+        return Err(format!("{stage}: the model returned {} outputs, expected {}", out.len(), idx + 1));
+    }
+    let (_, data) = out[idx].try_extract_tensor::<f32>().map_err(|e| format!("{stage}: {e}"))?;
     Ok(data.to_vec())
 }
 
@@ -614,7 +653,7 @@ mod tests {
     }
 
     fn phrase_key(bank: &Path, generation: u64, phrase: u64) -> PhraseKey {
-        PhraseKey { bank: bank.to_path_buf(), generation, language: "en".into(), phrase, steps: (20, 20) }
+        PhraseKey { bank: bank.to_path_buf(), generation, pack: 0, language: "en".into(), phrase, steps: (20, 20) }
     }
 
     fn cached_render(frames: usize) -> Arc<Rendered> {
@@ -635,7 +674,7 @@ mod tests {
         assert!(c.get(&phrase_key(b2, 1, 1)).is_none(), "a different bank misses");
         // bytes are accounted, and the front evicts once over the budget.
         assert_eq!(c.bytes, 400);
-        let big = cached_render((PHRASE_CACHE_BUDGET / 4) as usize + 1);
+        let big = cached_render(PHRASE_CACHE_BUDGET / 4 + 1);
         c.put(phrase_key(b2, 1, 3), big);
         assert!(c.get(&phrase_key(b2, 1, 3)).is_some(), "the fresh entry stays");
         assert!(c.get(&phrase_key(b1, 1, 1)).is_none(), "the old entry was evicted");

@@ -141,8 +141,15 @@ describe('note properties', () => {
     for (const bad of ['H4', '128', 'G9x', 'C10']) expect(parseKey(bad)).toBeNull();
   });
   it('reads one note and a mixed selection', () => {
-    expect(readProps(N, [1], CH)).toEqual({ vel: 50, len: 1, start: 3.6, key: 64 });
-    expect(readProps(N, [0, 1], CH)).toEqual({ vel: null, len: null, start: 0.3, key: 60 });
+    expect(readProps(N, [1], CH)).toEqual({ vel: 50, len: 1, start: 3.6, key: 64, lyric: null });
+    expect(readProps(N, [0, 1], CH)).toEqual({ vel: null, len: null, start: 0.3, key: 60, lyric: null });
+    // the lyric field reads the FIRST selected note, and lands only on it
+    const withLyric = [{ ...N[0], lyric: 'sun' }, N[1]];
+    expect(readProps(withLyric, [0, 1], CH).lyric).toBe('sun');
+    const r = applyProps(withLyric, [0, 1], CH, { lyric: 'shine' })!;
+    expect(r[0].lyric).toBe('shine');
+    expect(r[1].lyric).toBeUndefined();
+    expect(applyProps(withLyric, [0], CH, { lyric: '' })![0].lyric).toBeUndefined();
   });
   it('sets velocity and length on all, moves start and key as a group', () => {
     const r = applyProps(N, [0, 1], CH, { vel: 70, len: 2, start: 4.3, key: 62 })!;

@@ -894,7 +894,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     // were when the box opened, Accept (Enter) applies the typed fields and closes, Esc closes as it was
     const orig = notesRaw().slice();
     const init = readProps(notesRaw(), pp.idx, rawOf(ch()));
-    const shown = { start: fmtStart(init.start), len: init.len == null ? '' : fmtLen(init.len), key: noteName(init.key) };
+    const shown = { start: fmtStart(init.start), len: init.len == null ? '' : fmtLen(init.len), key: noteName(init.key), lyric: init.lyric ?? '' };
     const [err, setErr] = createSignal('');
     const picked = () => pp.idx.map(i => notesRaw()[i]).filter(Boolean);
     /** The double-clicked note: the knobs show its values and set every picked note to them (FL). */
@@ -950,13 +950,14 @@ function Roll(props: { z: number; docked?: boolean }) {
     const cancel = () => { reset(); close(); };
     const accept = () => {
       const val = (name: string) => (box.querySelector(`[name=${name}]`) as HTMLInputElement | null)?.value.trim() ?? '';
-      const ch0: { len?: number; start?: number; key?: number } = {};
+      const ch0: { len?: number; start?: number; key?: number; lyric?: string } = {};
       const bad = (msg: string, name: string) => { setErr(msg); say(msg); (box.querySelector(`[name=${name}]`) as HTMLInputElement).select(); };
       // a field left as shown (or empty when the notes differ) changes nothing
-      const s = val('start'), l = val('len'), k = val('key');
+      const s = val('start'), l = val('len'), k = val('key'), lyr = val('lyric');
       if (s && s !== shown.start) { const x = parseStart(s); if (x == null) return bad(t('b.pr.pBadStart'), 'start'); ch0.start = x; }
       if (l && l !== shown.len) { const x = parseLen(l); if (x == null) return bad(t('b.pr.pBadLen'), 'len'); ch0.len = x; }
       if (k && k !== shown.key) { const x = parseKey(k); if (x == null) return bad(t('b.pr.pBadKey'), 'key'); ch0.key = x; }
+      if (lyr !== shown.lyric) ch0.lyric = lyr;
       if (Object.keys(ch0).length) {
         const notes = applyProps(notesRaw(), pp.idx, rawOf(ch()), ch0);
         if (!notes) { setErr(t('b.pr.pRange')); say(t('b.pr.pRange')); return; }
@@ -969,13 +970,14 @@ function Roll(props: { z: number; docked?: boolean }) {
     onMount(() => setTimeout(() => { first.focus(); first.select(); }, 0));
     // the texts are looked up inside the JSX: a `t()` in the call's arguments would make the language
     // a dependency of the call, and a language switch would build new inputs, dropping what is typed
-    const field = (name: 'start' | 'len' | 'key', label: TranslationKey, tip: TranslationKey, ref?: (el: HTMLInputElement) => void) => {
+    const field = (name: 'start' | 'len' | 'key' | 'lyric', label: TranslationKey, tip: TranslationKey, ref?: (el: HTMLInputElement) => void) => {
       // a plain local: the value is written once, so a placeholder update (an edit, a knob turn, the language) keeps what is typed
       const value = shown[name];
       return (
         <label class="rpf" title={t(tip)}>
           <span>{t(label)}
-            <Show when={name !== 'key'}><small>{t(name === 'start' ? 'b.pr.pStartUnit' : 'b.pr.pLenUnit')}</small></Show>
+            <Show when={name !== 'key' && name !== 'lyric'}><small>{t(name === 'start' ? 'b.pr.pStartUnit' : 'b.pr.pLenUnit')}</small></Show>
+            <Show when={name === 'lyric' && pp.idx.length > 1}><small>{t('b.pr.pLyricFirst')}</small></Show>
           </span>
           <input ref={ref} name={name} value={value} placeholder={value ? '' : t(name === 'len' && pp.idx.every(i => notesRaw()[i]?.trig) ? 'b.pr.trigger' : 'b.pr.pMixed')} spellcheck="false" autocomplete="off" onInput={() => setErr('')} />
         </label>
@@ -1015,6 +1017,7 @@ function Roll(props: { z: number; docked?: boolean }) {
           }}>{t('b.pr.toHeld')}</button>
         </Show>
         {field('key', 'b.pr.pKey', 'b.pr.pKeyTip')}
+        {field('lyric', 'b.pr.pLyric', 'b.pr.pLyricTip')}
         <div class="rpbtns">
           <button class="smallbtn" type="button" title={t('b.pr.pResetTip')} disabled={!changed()} onClick={reset}>{t('b.pr.pReset')}</button>
           <button class="smallbtn primary" type="button" title={t('b.pr.pAcceptTip')} onClick={accept}>{t('b.pr.pAccept')}</button>

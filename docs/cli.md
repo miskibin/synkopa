@@ -747,7 +747,9 @@ off; low-level `pitch edit` always lets you override the plan.
 Sing a pattern clip's lyrics: the notes' `lyric` syllables render through an installed
 DiffSinger voicebank (CHiAKI and friends) and the clip swaps `pattern → audio`, placed so
 every note keeps its grid position. The pattern with its lyrics stays — edit and bake again;
-a repeat bake of the same notes plays the same take (the render is cached). Banks live in
+a repeat bake of the same notes plays the same take while the render cache holds it —
+the cache lives in the running process and evicts at 256 MiB, so after a restart the same
+notes render a fresh take. Banks live in
 `<data>/WAVE/Voicebanks/<Name>` (a folder with its `dsconfig.yaml`), the English g2p pack in
 `<data>/WAVE/G2P/g2p-arpabet-plus`; a missing piece is reported with the exact path. Banks
 carry their own licences — read them before installing (`synkopa voice-bank` lists the
@@ -763,7 +765,9 @@ synkopa bake-voice --clip 901 --bank Chiaki --language en  # name the bank and t
 
 Muted notes sing as rests, a chord sings its top note (the reply's `warnings` says so),
 slide notes are skipped, a note without a lyric carries the previous vowel, and a note
-starting in the clip sings to its full length. The reply:
+starting in the clip sings to its full length. Rendering uses English g2p only —
+`--language` is accepted today but only `en` works. After a bake the clip is audio; run
+`synkopa undo` (or bake another instance of the pattern) to sing it again. The reply:
 
 ```jsonc
 {

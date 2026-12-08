@@ -58,20 +58,17 @@ impl Bank {
             map.get(key).map(str::to_owned).ok_or(format!("{file} is missing `{key}`"))
         };
         // Model paths in a dsconfig are relative to the dsconfig's own folder
-        // (dsdur/dsconfig.yaml writes `../files/dur.onnx`).
-        let rel = |base: &str, value: &str| -> PathBuf {
-            let p = Path::new(value);
-            let raw = if p.is_absolute() { p.to_path_buf() } else { dir.join(base).join(p) };
-            normalize(&raw)
-        };
+        // (dsdur/dsconfig.yaml writes `../files/dur.onnx`), and whatever they
+        // say, the resolved file must stay inside the bank folder.
+        let rel = |base: &str, value: &str| -> Result<PathBuf, String> { resolve_inside(dir, base, value) };
 
         let phonemes: HashMap<String, i64> = serde_json::from_str(
-            &std::fs::read_to_string(dir.join(need(&root, "phonemes", "dsconfig.yaml")?))
+            &std::fs::read_to_string(rel("", &need(&root, "phonemes", "dsconfig.yaml")?)?)
                 .map_err(|e| fail("phonemes.json", e.to_string()))?,
         )
         .map_err(|e| fail("phonemes.json", e.to_string()))?;
         let languages: HashMap<String, i64> = serde_json::from_str(
-            &std::fs::read_to_string(dir.join(need(&root, "languages", "dsconfig.yaml")?))
+            &std::fs::read_to_string(rel("", &need(&root, "languages", "dsconfig.yaml")?)?)
                 .map_err(|e| fail("languages.json", e.to_string()))?,
         )
         .map_err(|e| fail("languages.json", e.to_string()))?;
@@ -88,12 +85,22 @@ impl Bank {
         // Each stage model gets its own package's speaker embedding when the
         // package declares `speakers`; otherwise the singer's.
         let stage_embed = |cfg: Option<&Yaml>, pkg: &str| -> Result<Vec<f32>, String> {
+            if let Some(list) = cfg.and_then(|c| c.block("speakers")) {
+                if list.len() > 1 {
+                    return Err(format!(
+                        "voicebank {}: {pkg} declares {} speakers; Synkopa renders single-speaker banks",
+                        dir.display(),
+                        list.len()
+                    ));
+                }
+            }
             let own = cfg.and_then(|c| c.block("speakers")).and_then(|s| s.first()).map(String::as_str);
             let (base, rel) = match own {
                 Some(rel) => (dir.join(pkg), rel.to_owned()),
                 None => (dir.to_path_buf(), speakers[0].clone()),
             };
-            let bytes = std::fs::read(base.join(format!("{rel}.emb"))).map_err(|e| fail("speaker embedding", e.to_string()))?;
+            let bytes =
+                std::fs::read(resolve_inside(&base, "", &format!("{rel}.emb"))?).map_err(|e| fail("speaker embedding", e.to_string()))?;
             if bytes.len() != hidden_size * 4 {
                 return Err(format!("voicebank {}: embedding is {} bytes, expected {hidden_size} f32", dir.display(), bytes.len()));
             }
@@ -106,11 +113,25 @@ impl Bank {
         let num = |map: &Yaml, key: &str, file: &str| -> Result<f64, String> {
             need(map, key, file)?.trim().parse::<f64>().map_err(|e| fail(key, e.to_string()))
         };
+        // dimensions that frame lengths divide by must be whole and positive
+        let dim = |map: &Yaml, key: &str, file: &str| -> Result<u64, String> {
+            let raw = need(map, key, file)?;
+            let v: u64 = raw.trim().parse().map_err(|_| fail(key, format!("`{raw}` is not a whole number")))?;
+            if v == 0 {
+                return Err(fail(key, "must be a positive whole number".into()));
+            }
+            Ok(v)
+        };
+        let hop = dim(&root, "hop_size", "dsconfig.yaml")?;
+        let rate = dim(&root, "sample_rate", "dsconfig.yaml")?;
+        if !(8000..=192_000).contains(&rate) {
+            return Err(fail("sample_rate", format!("{rate} is outside 8000..192000")));
+        }
         let bank = Bank {
             dir: dir.to_path_buf(),
             name: character_name(dir).unwrap_or_else(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
-            sample_rate: num(&root, "sample_rate", "dsconfig.yaml")? as u32,
-            hop_size: num(&root, "hop_size", "dsconfig.yaml")? as usize,
+            sample_rate: rate as u32,
+            hop_size: hop as usize,
             num_mel_bins: num(&root, "num_mel_bins", "dsconfig.yaml")? as usize,
             hidden_size,
             max_depth: num(&root, "max_depth", "dsconfig.yaml")? as f32,
@@ -119,13 +140,13 @@ impl Bank {
             embed,
             dur_embed,
             variance_embed,
-            acoustic: rel("", &need(&root, "acoustic", "dsconfig.yaml")?),
-            variance_linguistic: rel("dsvariance", &need(&var_cfg, "linguistic", "dsvariance/dsconfig.yaml")?),
-            variance: rel("dsvariance", &need(&var_cfg, "variance", "dsvariance/dsconfig.yaml")?),
-            dur_linguistic: rel("dsdur", &need(&dur_cfg, "linguistic", "dsdur/dsconfig.yaml")?),
-            dur: rel("dsdur", &need(&dur_cfg, "dur", "dsdur/dsconfig.yaml")?),
+            acoustic: rel("", &need(&root, "acoustic", "dsconfig.yaml")?)?,
+            variance_linguistic: rel("dsvariance", &need(&var_cfg, "linguistic", "dsvariance/dsconfig.yaml")?)?,
+            variance: rel("dsvariance", &need(&var_cfg, "variance", "dsvariance/dsconfig.yaml")?)?,
+            dur_linguistic: rel("dsdur", &need(&dur_cfg, "linguistic", "dsdur/dsconfig.yaml")?)?,
+            dur: rel("dsdur", &need(&dur_cfg, "dur", "dsdur/dsconfig.yaml")?)?,
             vocoder: {
-                let voc_dir = dir.join(need(&root, "vocoder", "dsconfig.yaml")?);
+                let voc_dir = rel("", &need(&root, "vocoder", "dsconfig.yaml")?)?;
                 let mut models: Vec<PathBuf> = std::fs::read_dir(&voc_dir)
                     .map_err(|e| fail("vocoder folder", e.to_string()))?
                     .filter_map(|e| e.ok().map(|e| e.path()))
@@ -170,6 +191,36 @@ fn normalize(p: &Path) -> PathBuf {
     out
 }
 
+/// Resolves a dsconfig-declared path against its config's folder and refuses
+/// anything that walks out of the bank (`..` past the bank root, absolute
+/// paths elsewhere): a hostile or damaged config must not make Synkopa read
+/// models from outside the folder the user installed.
+fn resolve_inside(dir: &Path, base: &str, value: &str) -> Result<PathBuf, String> {
+    let escape = || format!("config path {value:?} leaves the bank folder — refusing it");
+    let p = Path::new(value);
+    if p.is_absolute() {
+        let norm = normalize(p);
+        return if norm.starts_with(dir) { Ok(norm) } else { Err(escape()) };
+    }
+    let mut out = dir.join(base);
+    for c in p.components() {
+        match c {
+            std::path::Component::ParentDir => {
+                out.pop();
+                if !out.starts_with(dir) {
+                    return Err(escape());
+                }
+            }
+            std::path::Component::CurDir => {}
+            c => out.push(c.as_os_str()),
+        }
+    }
+    if !out.starts_with(dir) {
+        return Err(escape());
+    }
+    Ok(out)
+}
+
 /// The `name=` line of `character.txt`.
 fn character_name(dir: &Path) -> Option<String> {
     let text = std::fs::read_to_string(dir.join("character.txt")).ok()?;
@@ -206,13 +257,45 @@ fn yaml(path: PathBuf) -> Result<Yaml, String> {
             match value.trim() {
                 "" => block = Some(key),
                 v => {
-                    scalars.insert(key.clone(), v.to_string());
+                    // strip an inline comment outside quotes, then the quotes:
+                    // `sample_rate: 44100 # Hz` stores 44100
+                    let v = strip_comment(v).trim().to_string();
+                    let v = if v.len() >= 2 && ((v.starts_with('"') && v.ends_with('"')) || (v.starts_with('\'') && v.ends_with('\''))) {
+                        v[1..v.len() - 1].to_string()
+                    } else {
+                        v
+                    };
+                    scalars.insert(key.clone(), v);
                     block = None;
                 }
             }
         }
     }
     Ok(Yaml { scalars, blocks })
+}
+
+/// A YAML scalar's value without its inline comment (`44100 # Hz` → `44100`):
+/// a `#` inside quotes is not a comment.
+fn strip_comment(v: &str) -> &str {
+    let bytes = v.as_bytes();
+    let mut quote: Option<u8> = None;
+    for (i, &b) in bytes.iter().enumerate() {
+        match quote {
+            Some(q) => {
+                if b == q {
+                    quote = None;
+                }
+            }
+            None => {
+                if b == b'"' || b == b'\'' {
+                    quote = Some(b);
+                } else if b == b'#' && (i == 0 || bytes[i - 1] == b' ') {
+                    return v[..i].trim_end();
+                }
+            }
+        }
+    }
+    v
 }
 
 /// The parsed subset of one `dsconfig.yaml`.
@@ -322,6 +405,28 @@ mod tests {
         write(&dir, "embeds/test.emb", "too short");
         let err = Bank::load(&dir).unwrap_err();
         assert!(err.contains("embedding is"), "{err}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn refuses_paths_that_leave_the_bank() {
+        let dir = std::env::temp_dir().join(format!("wave-voice-bank4-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        fixture(&dir);
+        let cfg = dir.join("dsconfig.yaml");
+        let text = std::fs::read_to_string(&cfg).unwrap();
+        // a relative `..` walk out of the bank, then an absolute path elsewhere
+        std::fs::write(&cfg, text.replace("files/acoustic.onnx", "../../escape.onnx")).unwrap();
+        let err = Bank::load(&dir).unwrap_err();
+        assert!(err.contains("leaves the bank folder"), "{err}");
+        std::fs::write(&cfg, text.replace("files/acoustic.onnx", "/etc/passwd")).unwrap();
+        let err = Bank::load(&dir).unwrap_err();
+        assert!(err.contains("leaves the bank folder"), "{err}");
+        // a walk that stays inside resolves as before
+        std::fs::write(&cfg, text).unwrap();
+        let bank = Bank::load(&dir).unwrap();
+        assert_eq!(bank.acoustic, dir.join("files/acoustic.onnx"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

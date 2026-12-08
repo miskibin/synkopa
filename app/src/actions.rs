@@ -688,7 +688,7 @@ pub fn render_voice(app: &dyn Host, clip: u64, bank: Option<&str>, language: Opt
     let bank = match bank {
         Some(b) => b.to_owned(),
         None => {
-            let installed = wave_voice::installed_banks();
+            let installed = wave_voice::installed_banks()?;
             match installed.as_slice() {
                 [one] => one.clone(),
                 [] => return Err(format!("no voicebank is installed (library folder: {})", wave_voice::banks_dir().display())),
@@ -721,7 +721,7 @@ pub fn render_voice(app: &dyn Host, clip: u64, bank: Option<&str>, language: Opt
 /// the bake menu and the Library's voicebank section need to be truthful.
 /// No project is touched.
 pub fn voice_banks(_app: &dyn Host) -> R<Value> {
-    let installed = wave_voice::installed_banks();
+    let installed = wave_voice::installed_banks()?;
     let banks: Vec<Value> = installed.iter().map(|b| json!({ "name": b })).collect();
     let downloads: Vec<Value> = wave_voice::BANK_DOWNLOADS
         .iter()
@@ -759,7 +759,7 @@ pub fn voice_bank_install(_app: &dyn Host, name: &str, progress: &dyn Fn(u64, u6
     crate::models::fetch(
         &crate::models::Download { url: dl.url, sha256: dl.sha256, bytes: dl.bytes, dst: archive.clone() },
         None,
-        &leg(dl.bytes),
+        leg(dl.bytes),
     )?;
     let installed = wave_voice::unpack_bank(&archive, &banks, dl.name)
         .map_err(|e| format!("the archive was downloaded but could not be unpacked: {e}"))?;
@@ -774,7 +774,7 @@ pub fn voice_bank_install(_app: &dyn Host, name: &str, progress: &dyn Fn(u64, u6
         crate::models::fetch(
             &crate::models::Download { url: d.url, sha256: d.sha256, bytes: d.bytes, dst: pack.clone() },
             None,
-            &leg(d.bytes),
+            leg(d.bytes),
         )?;
         wave_voice::unpack_g2p(&pack, &wave_voice::g2p_pack_dir())
             .map_err(|e| format!("the g2p pack was downloaded but could not be unpacked: {e}"))?;

@@ -81,7 +81,8 @@ pub(crate) fn build_groups(notes: &[NotePhones], is_vowel: &dyn Fn(&str) -> bool
     if notes[0].rest {
         return Err("the phrase cannot start with a rest".to_string());
     }
-    if notes[0].phones.is_empty() {
+    // a leading breath sings its AP; only a carry has nothing to start from
+    if notes[0].phones.is_empty() && !notes[0].breath {
         return Err("the first note needs a lyric (nothing to carry a vowel from)".to_string());
     }
     let mut groups: Vec<Group> = vec![Group { phones: vec![GroupPhone { symbol: "SP".to_string(), special: true }], note: None }];
@@ -224,14 +225,15 @@ pub(crate) fn align(
     // start, the remainder of the pad is dropped (M0, ou15/ou19 — measured
     // against OpenUtau's cached mel).
     segs[0].frames = HEAD_FRAMES;
-    let mut head_total = HEAD_FRAMES;
     let mut prev_head = HEAD_FRAMES;
     for (k, cum_k) in head_cums.iter().enumerate() {
         let b = boundary(HEAD_FRAMES as f64 * frame_ms + cum_k, frame_ms);
         segs[k + 1].frames = (b - prev_head).max(1);
         prev_head = b;
-        head_total = b;
     }
+    // the melody starts where the emitted head ENDS — the rounded boundary
+    // can sit a frame before the frames the minimums actually emitted
+    let head_total = HEAD_FRAMES + head_cums.iter().zip(&segs[1..1 + head_cums.len()]).map(|(_, seg)| seg.frames).sum::<i64>();
     let (tail_token, tail_lang) = resolve(&GroupPhone { symbol: "SP".to_string(), special: true })?;
     segs.push(Seg { token: tail_token, lang: tail_lang, frames: TAIL_FRAMES });
     Ok(Alignment { segs, head_total })
@@ -249,9 +251,12 @@ pub(crate) fn flat_melody(note_melody: &[f32], note_frames: &[i64], head_total: 
         acc += f;
         starts.push(acc);
     }
+    let mut span = 0usize;
     (0..n_frames)
         .map(|i| {
-            let span = starts.iter().take_while(|&&s| s <= i as i64).count().saturating_sub(1);
+            while span + 1 < starts.len() && starts[span + 1] <= i as i64 {
+                span += 1;
+            }
             let span = span.min(note_melody.len() - 1);
             note_melody[span]
         })
@@ -331,6 +336,17 @@ mod tests {
         assert_eq!(symbols, vec![vec!["SP"], vec!["aa"], vec!["SP"], vec!["AP"]]);
         assert_eq!(groups[2].note, Some(1));
         assert_eq!(groups[3].note, Some(2));
+    }
+
+    /// A leading BREATH sings its AP — it is not the empty-phone carry that
+    /// cannot start a phrase (the bake of `br` + a word works).
+    #[test]
+    fn a_leading_breath_starts_the_phrase() {
+        let notes = [NotePhones { phones: vec![], rest: false, breath: true }, note(&["aa"])];
+        let groups = build_groups(&notes, &is_vowel).unwrap();
+        let symbols: Vec<Vec<&str>> = groups.iter().map(|g| g.phones.iter().map(|p| p.symbol.as_str()).collect()).collect();
+        // the head SP pad, the breath's AP, then the word
+        assert_eq!(symbols, vec![vec!["SP"], vec!["AP"], vec!["aa"]]);
     }
 
     #[test]

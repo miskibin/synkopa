@@ -663,6 +663,7 @@ export const de: Record<keyof typeof en, string> = {
   "a.pl.bakeVoiceTip": "Singt den Text mit der installierten Stimme: der Clip wird Audio; das Muster (Noten und Text) bleibt zum Bearbeiten bestehen",
   "a.pl.bakeVoiceNoLyrics": "Schreiben Sie zuerst Silben zu den Noten im Piano roll",
   "d.act.voiceBaked": "Gesang gerendert ({bank})",
+  "d.act.voicePick": "Mehrere Stimm-Banken installiert — rendere mit `bank` aus: {banks}",
   "d.act.voiceBakeFailed": "Gesang-Render fehlgeschlagen: {err}",
 
   "a.pl.extractStems": "Stems extrahieren…",
@@ -2034,6 +2035,9 @@ export const de: Record<keyof typeof en, string> = {
   "b.pr.slideCleared": "{x} spielen wieder normal",
   "b.pr.pLenTip": "Notenwert wie im Snap-Menü: 1/8, 3/16, 1/12 (Achteltriole). Eine einfache Zahl steht für 16tel (2 = 1/8).",
   "b.pr.pKey": "Tonhöhe",
+  "b.pr.pLyric": "Silbe",
+  "b.pr.pLyricTip": "Die Silbe, die Bake voice singt; leer erbt den Vokal der vorherigen Note, „-“ ist eine Pause, „br“ ein Atem",
+  "b.pr.pLyricFirst": "auf der ersten ausgewählten Note",
   "b.pr.pKeyTip": "Ein Notenname (C5, F#3, Bb2) oder eine MIDI-Nummer 0–127",
   "b.pr.pMixed": "gemischt",
   "b.pr.pFoot": "Regler wirken sofort · Enter = übernehmen · Esc = rückgängig machen und schließen",

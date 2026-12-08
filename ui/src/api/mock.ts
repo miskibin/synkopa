@@ -2008,7 +2008,11 @@ export class MockBackend implements Backend {
    *  (app/src/actions.rs `voice_span_notes`), a synthesized phrase standing in for the
    *  seconds of ONNX, and the clip swapped `pattern → audio` with the notes on their
    *  grid positions (the pattern stays). */
-  async renderVoice(a: { clipId: Id; bank?: string; language?: string }): Promise<RenderVoiceResult> {
+  async renderVoice(a: { clipId: Id; bank?: string; language?: string; ifRevision?: Id }): Promise<RenderVoiceResult> {
+    // the guard arms like the engine's: refuse before the render, and again
+    // before the swap when the project moved during it
+    const rev = this.revision;
+    if (a.ifRevision != null && a.ifRevision !== rev) throw new Error(`REVISION_CONFLICT: the project is at revision ${rev}, not ${a.ifRevision}`);
     const c = this.p.clips.find(x => x.id === a.clipId);
     if (!c) throw new Error('no such clip');
     if (c.kind !== 'pat') throw new Error('only pattern clips can be baked to voice');
@@ -2032,6 +2036,9 @@ export class MockBackend implements Backend {
     if (first < 0) throw new Error('the clip has no lyrics to sing (type syllables on its notes in the Piano roll first)');
     const phrase = top.slice(first);
     if (phrase[0].lyric === '-') throw new Error("the clip's first sung note is a rest");
+    // the engine refuses MIDI key 0 (its melody input reads 0 as a rest)
+    if (phrase.some(n => n.lyric !== '-' && n.lyric !== 'br' && (n.p ?? 60) <= 0))
+      throw new Error('a note at MIDI key 0 cannot be sung (that value is a rest)');
     await delay(600);
     const spb = this.spb(), headS = 0.093;
     // the same spans the engine sings (voice_span_notes): overlaps truncate at
@@ -2061,6 +2068,7 @@ export class MockBackend implements Backend {
     this.recPeaks.set(id, voicePeaks(sung, headS));
     this.p.sources.push(strip(src));
     Object.assign(c, { kind: 'audio' as const, ref: id, start: c.start + (stepBeat(phrase[0]) - c.offset) - headS / spb, len: durS / spb, offset: 0 });
+    if (a.ifRevision != null && this.revision !== a.ifRevision) throw new Error(`REVISION_CONFLICT: the project moved while the voice was rendering (revision ${this.revision}, not ${a.ifRevision})`);
     this.pushUndo(prev);
     this.changed();
     return { clipId: c.id, sourceId: id, revision: this.revision, bank: a.bank ?? 'Demo voice', warnings };

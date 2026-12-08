@@ -1165,6 +1165,27 @@ function LibraryTab() {
         </Show>
         {/* installed kits sit in the list like the library's own groups: no section header */}
         <For each={mine()}>{kitRow}</For>
+        <Show when={!narrowed() || folders().length}>
+          <div class="bhead top tog" role="button" aria-expanded={secOpen('folders') ? 'true' : 'false'} title={t('d.br.sec.tip')} onClick={() => toggleSec('folders')}>
+            <Chev open={secOpen('folders')} />
+            <span class="ell">{t('d.br.folders')}</span>
+            <button class="linkbtn add" onClick={e => { e.stopPropagation(); void addFolder(); }} title={t('d.br.addfolder.tip')}>{t('d.br.add')}</button>
+          </div>
+          <Show when={secOpen('folders')}>
+          <For each={folders()} fallback={<div class="bnote">{t('d.br.addown')}</div>}>
+            {f => (
+              <>
+                <div class="folder" role="button" aria-expanded={isOpen('f:' + f) ? 'true' : 'false'} onClick={() => !narrowed() && toggleOpen('f:' + f)} title={f}>
+                  <Chev open={isOpen('f:' + f)} />
+                  <span class="ell" style={{ flex: 1 }}>{baseName(f) || f}</span>
+                  <button class="xbtn" title={t('d.br.rmfolder')} onClick={e => { e.stopPropagation(); void removeFolder(f); }}>×</button>
+                </div>
+                <Show when={isOpen('f:' + f)}><div class="flist"><FileList k={'f:' + f} /></div></Show>
+              </>
+            )}
+          </For>
+          </Show>
+        </Show>
         <Show when={!narrowed()}>
           <div class="bhead" role="presentation">
             <span class="ell" style={{ 'text-transform': 'uppercase' }}>{t('d.br.voicebanks')}</span>
@@ -1210,27 +1231,6 @@ function LibraryTab() {
                 )}
               </Show>
             </div>
-          </Show>
-        </Show>
-        <Show when={!narrowed() || folders().length}>
-          <div class="bhead top tog" role="button" aria-expanded={secOpen('folders') ? 'true' : 'false'} title={t('d.br.sec.tip')} onClick={() => toggleSec('folders')}>
-            <Chev open={secOpen('folders')} />
-            <span class="ell">{t('d.br.folders')}</span>
-            <button class="linkbtn add" onClick={e => { e.stopPropagation(); void addFolder(); }} title={t('d.br.addfolder.tip')}>{t('d.br.add')}</button>
-          </div>
-          <Show when={secOpen('folders')}>
-          <For each={folders()} fallback={<div class="bnote">{t('d.br.addown')}</div>}>
-            {f => (
-              <>
-                <div class="folder" role="button" aria-expanded={isOpen('f:' + f) ? 'true' : 'false'} onClick={() => !narrowed() && toggleOpen('f:' + f)} title={f}>
-                  <Chev open={isOpen('f:' + f)} />
-                  <span class="ell" style={{ flex: 1 }}>{baseName(f) || f}</span>
-                  <button class="xbtn" title={t('d.br.rmfolder')} onClick={e => { e.stopPropagation(); void removeFolder(f); }}>×</button>
-                </div>
-                <Show when={isOpen('f:' + f)}><div class="flist"><FileList k={'f:' + f} /></div></Show>
-              </>
-            )}
-          </For>
           </Show>
         </Show>
         <div class="bnote">{t('d.br.libnote')}</div>

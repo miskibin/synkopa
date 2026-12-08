@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde_json::{json, Value};
-use wave_cli::{Doc as _, Files as _};
+use wave_cli::Doc as _;
 use wave_engine::model::{Clip, Note};
 
 use crate::actions::{render_voice, voice_span_notes};

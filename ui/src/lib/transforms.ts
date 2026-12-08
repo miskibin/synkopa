@@ -276,7 +276,10 @@ function arpeggiateNotes(notes: Note[], roots: { id: number; root: number }[], m
     for (let i = 0, t = start; t < f(end - f(1e-4)); i++, t = f(start + f(i * r))) {
       const [p, j] = mode === 'random' ? cycle[rng.below(cycle.length)] : cycle[i % cycle.length];
       const v = from[j].v ?? 1, pan = from[j].pan ?? 0;
-      out.push({ ch: first.ch, step: t, len: Math.min(len, f(end - t)), p, ...(v !== 1 ? { v } : {}), trig: false, ...(pan ? { pan } : {}) });
+      // the phrase's FIRST slice sings the source syllable; the slices that
+      // follow carry it (engine transform.rs arpeggiate)
+      const lyric = i === 0 ? from[j].lyric : undefined;
+      out.push({ ch: first.ch, step: t, len: Math.min(len, f(end - t)), p, ...(v !== 1 ? { v } : {}), trig: false, ...(pan ? { pan } : {}), ...(lyric ? { lyric } : {}) });
     }
     up = [];
   }

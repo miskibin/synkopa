@@ -8,10 +8,12 @@
 //! disk, which are user-installed, never bundled or downloaded by tests:
 //!
 //! ```text
-//! SYNKOPA_VOICE_TEST_BANK=/path/to/Chiaki \
-//! SYNKOPA_VOICE_TEST_G2P=/path/to/g2p-arpabet-plus-unpacked \
-//! SYNKOPA_VOICE_SPIKE_WAV=/path/to/ou19.wav \   # optional comparison
-//! cargo test -p wave-voice --test real_bank --ignored -- --nocapture
+//! # Linux first: the ONNX Runtime the G2P model loads (a clean checkout has none)
+//! node scripts/fetch-onnxruntime.mjs
+//! # the bank and the g2p pack as environment variables, then the test:
+//! SYNKOPA_VOICE_TEST_BANK=/path/to/Chiaki SYNKOPA_VOICE_TEST_G2P=/path/to/g2p-arpabet-plus-unpacked cargo test -p wave-voice --test real_bank -- --ignored --nocapture
+//! # an optional wav to compare against goes in the environment too:
+//! SYNKOPA_VOICE_SPIKE_WAV=/path/to/render.wav
 //! ```
 //!
 //! Diffusion sampling is unseeded (OpenUtau seeds per phrase hash; `ort` does
@@ -108,5 +110,71 @@ fn renders_the_reference_phrase_like_the_m0_spike() {
         let cosine = dot / (na.sqrt() * nb.sqrt()).max(1e-12);
         println!("cosine vs M0 spike render: {cosine:.4}");
         assert!(cosine > 0.8, "diverged from the M0 render (cosine {cosine})");
+    }
+}
+
+/// The docs' second demo: the full line "you are my sunshine, my only
+/// sunshine" with a rest, a breath and a carried syllable in one phrase —
+/// the span features the reference phrase never exercises. Ignored like the
+/// reference render; `SYNKOPA_VOICE_DEMO_OUT` dumps the wav.
+#[test]
+#[ignore]
+fn renders_the_longer_demo_line() {
+    let bank_dir = required_env("SYNKOPA_VOICE_TEST_BANK");
+    let bank = Bank::load(Path::new(&bank_dir)).unwrap();
+    let g2p_dir_string = required_env("SYNKOPA_VOICE_TEST_G2P");
+    let g2p_dir = Path::new(&g2p_dir_string);
+    let g2p = G2pEn::open(&g2p_dir.join("dict.txt"), &g2p_dir.join("phones.txt"), Some(&g2p_dir.join("g2p.onnx"))).unwrap();
+
+    let mut phrase: Vec<VoiceNote> = [
+        ("you", 60.0, 0.45),
+        ("are", 64.0, 0.45),
+        ("my", 67.0, 0.45),
+        ("sun", 67.0, 0.45),
+        ("shine", 69.0, 0.9),
+        ("-", 0.0, 0.3),   // a gap the singer holds silent
+        ("br", 0.0, 0.35), // a breath before the second half
+        ("my", 67.0, 0.45),
+        ("on", 65.0, 0.45),
+        ("", 64.0, 0.45), // "ly" carries "-on"'s vowel
+        ("sun", 62.0, 0.45),
+        ("shine", 60.0, 1.0),
+    ]
+    .into_iter()
+    .map(|(lyric, midi, dur)| VoiceNote { lyric: if lyric.is_empty() { None } else { Some(lyric.into()) }, midi, dur_s: dur })
+    .collect();
+    let sung_s: f64 = phrase.iter().map(|n| n.dur_s).sum();
+    let opts = RenderOpts::default();
+    let t = Instant::now();
+    let rendered =
+        render_with(&Arc::new(Sessions::load(&bank).unwrap()), &bank, &g2p, &phrase.drain(..).collect::<Vec<_>>(), &opts).unwrap();
+    println!(
+        "rendered {} samples ({:.2} s at {} Hz, sung {sung_s:.2} s) in {:.2?}",
+        rendered.samples.len(),
+        rendered.samples.len() as f64 / rendered.sample_rate as f64,
+        rendered.sample_rate,
+        t.elapsed()
+    );
+
+    // Loose: the dur model owns the proportions, the head lead and the pads
+    // add around the sung seconds. A layout bug moves it out of this window.
+    let secs = rendered.samples.len() as f64 / rendered.sample_rate as f64;
+    assert!(secs > sung_s * 0.8 && secs < sung_s * 1.6, "unrealistic length {secs:.2} s for {sung_s:.2} s sung");
+
+    let peak = rendered.samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    let rms = (rendered.samples.iter().map(|s| s * s).sum::<f32>() / rendered.samples.len() as f32).sqrt();
+    println!("peak {:.1} dBFS, rms {:.1} dBFS", 20.0 * peak.log10(), 20.0 * rms.log10());
+    assert!(peak > 0.05, "render is near-silent (peak {peak})");
+    assert!(rms > 0.01, "render has no energy (rms {rms})");
+
+    if let Ok(out) = std::env::var("SYNKOPA_VOICE_DEMO_OUT") {
+        let spec =
+            hound::WavSpec { channels: 1, sample_rate: rendered.sample_rate, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut w = hound::WavWriter::create(&out, spec).unwrap();
+        for s in &rendered.samples {
+            w.write_sample((s.clamp(-1.0, 1.0) * 32767.0) as i16).unwrap();
+        }
+        w.finalize().unwrap();
+        println!("wrote {out}");
     }
 }

@@ -1111,7 +1111,7 @@ mod voice_bake_tests {
         assert_eq!(engine.revision(), rev, "nothing was written");
         let (source, _) = engine.bake_voice(clip, bake(2.0), None).unwrap();
         assert!(engine.bake_voice(clip, bake(2.0), None).is_err(), "an audio clip refuses a voice bake");
-        assert!(engine.core.lock().project.sources.iter().all(|s| s.id == source || s.id < source));
+        assert!(engine.core.lock().project.sources.iter().all(|s| s.id <= source));
         let empty = VoiceBake { samples: vec![0.0; 8], ..bake(2.0) };
         assert!(engine.bake_voice(clip, empty, None).is_err(), "a near-silent bake refuses");
     }
