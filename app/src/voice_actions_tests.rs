@@ -258,22 +258,26 @@ fn the_bake_sings_the_loops_and_skips_a_muted_first_lyric() {
     use crate::actions::effective_pattern_notes;
     let mk = |channels: &str| -> (wave_engine::model::Pattern, Vec<wave_engine::model::Channel>) {
         let v: serde_json::Value = serde_json::from_str(&format!(
-            r#"{{ "id": 501, "name": "V", "color": "#cccccc", "len": 4.0, "minLen": 4.0, "swing": 0,
+            r##"{{ "id": 501, "name": "V", "color": "#cccccc", "len": 4.0, "minLen": 4.0, "swing": 0,
                 "channelLoops": {channels}, "notes": [
                   {{ "ch": 0, "step": 0, "len": 2, "p": 67, "v": 1, "lyric": "sun" }},
-                  {{ "ch": 0, "step": 2, "len": 2, "p": 60, "v": 1, "lyric": "shine" }} ] }}"#
+                  {{ "ch": 0, "step": 2, "len": 2, "p": 60, "v": 1, "lyric": "shine" }} ] }}"##
         ))
         .unwrap();
         let chans: Vec<wave_engine::model::Channel> =
-            serde_json::from_value(json!([{ "id": 0, "name": "Vox", "color": "#ffffff", "kind": "sample" }])).unwrap();
+            serde_json::from_value(json!([{ "id": 0, "name": "Vox", "color": "#ffffff", "kind": "sample", "source": 1 }])).unwrap();
         (serde_json::from_value(v).unwrap(), chans)
     };
-    // a one-bar loop on the singing channel: the cell repeats once in the
-    // two-bar pattern, and the bake sees four lyric notes, not two
+    // a 4-step loop on the singing channel (the pattern is 4 beats = 16
+    // steps): the cell repeats three times and the bake sees eight lyric
+    // notes, not two
     let (pat, chans) = mk(r#"{"0": 4}"#);
     let notes = effective_pattern_notes(&pat, &chans);
-    assert_eq!(notes.len(), 4, "the cell repeats once: {:?}", notes.iter().map(|n| n.step).collect::<Vec<_>>());
-    assert_eq!(notes.iter().map(|n| n.lyric.as_deref()).collect::<Vec<_>>(), [Some("sun"), Some("shine"), Some("sun"), Some("shine")]);
+    assert_eq!(notes.len(), 8, "the cell repeats through the bar: {:?}", notes.iter().map(|n| n.step).collect::<Vec<_>>());
+    assert_eq!(
+        notes.iter().map(|n| n.lyric.as_deref()).collect::<Vec<_>>(),
+        [Some("sun"), Some("shine"), Some("sun"), Some("shine"), Some("sun"), Some("shine"), Some("sun"), Some("shine")]
+    );
     // no loops: the notes pass through as written
     let (pat, chans) = mk("{}");
     assert_eq!(effective_pattern_notes(&pat, &chans).len(), 2);

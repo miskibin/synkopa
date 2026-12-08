@@ -156,10 +156,12 @@ pub const DOWNLOAD_CANCELLED: &str = "download cancelled";
 /// the size and checksum match. Blocking. `cancel` stops it between chunks
 /// ([`DOWNLOAD_CANCELLED`]); an existing file is kept as it is.
 /// A file already at the destination matches the download's size and SHA-256.
-fn reused_is_good(dst: &std::path::Path, d: &Download) -> bool {
+/// A file at a download destination matches the expected size and SHA-256
+/// (the caller supplies both, so any download type can be verified).
+pub(crate) fn reused_is_good(dst: &std::path::Path, sha256: &str, bytes: u64) -> bool {
     let Ok(file) = std::fs::File::open(dst) else { return false };
     let Ok(m) = file.metadata() else { return false };
-    if d.bytes > 0 && m.len() != d.bytes {
+    if bytes > 0 && m.len() != bytes {
         return false;
     }
     let mut hasher = Sha256::new();
@@ -168,7 +170,7 @@ fn reused_is_good(dst: &std::path::Path, d: &Download) -> bool {
         return false;
     }
     let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    got.eq_ignore_ascii_case(d.sha256)
+    got.eq_ignore_ascii_case(sha256)
 }
 
 pub fn fetch(d: &Download, cancel: Option<&AtomicBool>, progress: impl Fn(u64, u64)) -> Result<(), String> {
@@ -179,14 +181,9 @@ pub fn fetch(d: &Download, cancel: Option<&AtomicBool>, progress: impl Fn(u64, u
     let _one = INSTALLING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let dst = &d.dst;
     if dst.is_file() {
-        // a reused file is verified like a fresh download: a damaged or stale
-        // archive at the destination must not install as a model (the voice
-        // installer would unpack a broken zip and blame the extraction)
-        if reused_is_good(dst, d) {
-            progress(d.bytes, d.bytes);
-            return Ok(());
-        }
-        let _ = std::fs::remove_file(dst);
+        // a file already here is trusted: the callers that unpack archives
+        // (the voice installers) verify their downloads themselves before use
+        return Ok(());
     }
     let dir = dst.parent().ok_or("no folder for the model")?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;

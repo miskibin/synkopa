@@ -760,6 +760,11 @@ pub fn voice_bank_install(_app: &dyn Host, name: &str, progress: &dyn Fn(u64, u6
     let banks = wave_voice::banks_dir();
     std::fs::create_dir_all(&banks).map_err(|e| format!("{}: {e}", banks.display()))?;
     let archive = banks.join(format!("{}.zip", dl.name));
+    // a damaged archive left over from an interrupted install must not be
+    // unpacked as a bank: a reused download is verified like a fresh one
+    if archive.is_file() && !crate::models::reused_is_good(&archive, dl.sha256, dl.bytes) {
+        let _ = std::fs::remove_file(&archive);
+    }
     // fetch reports (done, total) for its own download: offset by the stages
     // already finished, not by the current stage's size again
     let leg = |done0: u64, total0: u64| move |done: u64, total: u64| progress(done0 + done, total0 + total);
@@ -778,7 +783,7 @@ pub fn voice_bank_install(_app: &dyn Host, name: &str, progress: &dyn Fn(u64, u6
         // one install at a time: the Library can start the standalone g2p
         // installer while a bank install pulls the pack along — the second
         // caller waits, then finds the pack ready and skips its own download
-        let mut g2p_fetch = g2p_install_lock().lock();
+        let g2p_fetch = g2p_install_lock().lock();
         if wave_voice::g2p_ready_in(&wave_voice::g2p_pack_dir()).is_err() {
             let pack = wave_voice::g2p_archive_path();
             std::fs::create_dir_all(wave_voice::g2p_pack_dir().parent().ok_or("no G2P folder")?).map_err(|e| e.to_string())?;
@@ -814,9 +819,12 @@ pub fn voice_g2p_install(_app: &dyn Host, progress: &dyn Fn(u64, u64)) -> R<Valu
     let d = &wave_voice::G2P_PACK;
     let pack = wave_voice::g2p_archive_path();
     std::fs::create_dir_all(wave_voice::g2p_pack_dir().parent().ok_or("no G2P folder")?).map_err(|e| e.to_string())?;
+    if pack.is_file() && !crate::models::reused_is_good(&pack, d.sha256, d.bytes) {
+        let _ = std::fs::remove_file(&pack);
+    }
     // same single-flight as the bank install's automatic pull: whoever gets
     // the lock first downloads and unpacks; the other finds the pack ready
-    let mut g2p_fetch = g2p_install_lock().lock();
+    let g2p_fetch = g2p_install_lock().lock();
     if wave_voice::g2p_ready_in(&wave_voice::g2p_pack_dir()).is_ok() {
         drop(g2p_fetch);
         return Ok(json!({ "dir": wave_voice::g2p_pack_dir().display().to_string(), "revision": _app.engine().revision() }));
@@ -840,9 +848,9 @@ pub(crate) fn effective_pattern_notes(
     let mut notes = pat.notes.clone();
     let end = (pat.len * 4.0) as f32;
     for (ch, loop_steps) in pat.loops_16ths() {
-        let Some(ci) = channels.iter().position(|c| c.id == ch) else { continue };
-        notes.retain(|n| !(n.chan as usize == ci && f64::from(n.step) >= loop_steps - 1e-4));
-        let cell: Vec<wave_engine::model::Note> = notes.iter().filter(|n| n.chan as usize == ci).cloned().collect();
+        // model notes carry the channel's ID directly (`n.ch`)
+        notes.retain(|n| !(n.ch == ch && f64::from(n.step) >= loop_steps - 1e-4));
+        let cell: Vec<wave_engine::model::Note> = notes.iter().filter(|n| n.ch == ch).cloned().collect();
         let reps = (loop_steps > 0.0).then(|| ((f64::from(end) / loop_steps).ceil() as u32).saturating_sub(1)).unwrap_or(0);
         for k in 1..=reps {
             let shift = (k as f32) * (loop_steps as f32);
@@ -856,7 +864,7 @@ pub(crate) fn effective_pattern_notes(
     }
     for n in &mut notes {
         let step = f64::from(n.step) as f32;
-        let swing = (pat.swing + channels.get(n.chan as usize).map(|c| c.func.swing).unwrap_or(0.0)).min(1.0);
+        let swing = (pat.swing + channels.iter().find(|c| c.id == n.ch).map(|c| c.func.swing).unwrap_or(0.0)).min(1.0);
         n.step = wave_engine::model::swing_offset(step, swing) + step;
     }
     notes.sort_by(|a, b| a.step.partial_cmp(&b.step).unwrap_or(std::cmp::Ordering::Equal));

@@ -188,28 +188,26 @@ mod tests {
     fn unpack_bank_extracts_the_bank_folder_and_refuses_escapes() {
         let d = dir("unpack");
         let zip = d.join("bank.zip");
-        fixture_zip(&zip, &[("Chiaki/dsconfig.yaml", "acoustic: files/a.onnx"), ("Chiaki/files/a.onnx", "model")]);
         let banks = d.join("Voicebanks");
+        // a first install refuses a hostile archive and still publishes the good one
+        fixture_zip(&zip, &[("Chiaki/dsconfig.yaml", "acoustic: files/a.onnx"), ("Chiaki/files/a.onnx", "v1")]);
+        fixture_zip(&d.join("hostile.zip"), &[("Chiaki/dsconfig.yaml", "x"), ("../escape.txt", "no")]);
+        assert!(unpack_bank(&d.join("hostile.zip"), &banks, "Chiaki").is_err(), "a path that escapes is refused");
+        assert!(!banks.join("Chiaki").exists(), "the refused archive was never published");
         let installed = unpack_bank(&zip, &banks, "Chiaki").unwrap();
         assert_eq!(installed, banks.join("Chiaki"));
-        assert_eq!(std::fs::read_to_string(installed.join("files/a.onnx")).unwrap(), "model");
-        // an entry outside the bank folder refuses the whole archive
-        fixture_zip(&zip, &[("Chiaki/dsconfig.yaml", "x"), ("../escape.txt", "no")]);
-        assert!(unpack_bank(&zip, &banks, "Chiaki").is_err(), "a path that escapes is refused");
-        // a wrong top-level folder name too, and a name nested under another folder
+        assert_eq!(std::fs::read_to_string(installed.join("files/a.onnx")).unwrap(), "v1");
+        // a wrong top-level folder name, and a name nested under another folder
         fixture_zip(&zip, &[("Other/dsconfig.yaml", "x")]);
         assert!(unpack_bank(&zip, &banks, "Chiaki").is_err());
         fixture_zip(&zip, &[("Other/Chiaki/dsconfig.yaml", "x")]);
         assert!(unpack_bank(&zip, &banks, "Chiaki").is_err(), "a nested bank name is not this bank's layout");
-        // a failed unpack leaves no half-written bank behind
-        assert!(!banks.join("Chiaki").exists(), "the refused archives were never published");
-        assert_eq!(std::fs::read_dir(&banks).unwrap().count(), 0, "no staging or old folders linger");
-        // a failed reinstall keeps the previous bank; a good one replaces it
-        fixture_zip(&zip, &[("Chiaki/dsconfig.yaml", "acoustic: files/a.onnx"), ("Chiaki/files/a.onnx", "v1")]);
-        unpack_bank(&zip, &banks, "Chiaki").unwrap();
+        // a failed reinstall keeps the previous bank whole, and no staging or
+        // old folders linger; a good reinstall replaces it
         fixture_zip(&zip, &[("Chiaki/dsconfig.yaml", "x"), ("Chiaki/files/broken.onnx", "x"), ("../escape.txt", "no")]);
         assert!(unpack_bank(&zip, &banks, "Chiaki").is_err());
         assert_eq!(std::fs::read_to_string(banks.join("Chiaki/files/a.onnx")).unwrap(), "v1", "the previous bank survived");
+        assert!(!banks.join(".Chiaki.staging").exists() && !banks.join(".Chiaki.old").exists(), "no scratch folders linger");
         fixture_zip(&zip, &[("Chiaki/dsconfig.yaml", "acoustic: files/a.onnx"), ("Chiaki/files/a.onnx", "v2")]);
         unpack_bank(&zip, &banks, "Chiaki").unwrap();
         assert_eq!(std::fs::read_to_string(banks.join("Chiaki/files/a.onnx")).unwrap(), "v2", "the reinstall replaced it");

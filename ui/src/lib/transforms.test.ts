@@ -340,7 +340,7 @@ describe('arpeggiate keeps the syllable regardless of pitch order (engine mirror
       { ch: 1, step: 0, len: 4, p: 60, v: 0.8 },
       { ch: 1, step: 0, len: 4, p: 67, v: 0.8, lyric: 'sun' },
     ];
-    applyTransform(notes, { kind: 'arpeggiate', ch: 1, mode: 'up', rate: 1, gate: 0.5, octaves: 1 }, 1, null, [{ id: 1, root: 60 }], null, 1, 16);
+    applyTransform(notes, { kind: 'arpeggiate', mode: 'up', rate: 1, gate: 0.5, octaves: 1 }, 1, null, [{ id: 1, root: 60 }], null, 1, 16);
     expect(notes.map(x => x.lyric ?? null)).toEqual(['sun', null, null, null]);
   });
 });

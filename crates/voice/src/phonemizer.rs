@@ -104,7 +104,7 @@ pub(crate) fn build_groups(notes: &[NotePhones], is_vowel: &dyn Fn(&str) -> bool
             // syllable restarts here: its vowel group sings again over this
             // note's span (a vowel-less phrase still errors below)
             match vowel_group {
-                Some(idx) if groups.last().is_some_and(|g| g.phones.iter().all(|p| !p.special)) => {}
+                Some(_) if groups.last().is_some_and(|g| g.phones.iter().all(|p| !p.special)) => {}
                 Some(idx) => {
                     groups.push(Group { phones: groups[idx].phones.clone(), note: Some(w) });
                     continue;
