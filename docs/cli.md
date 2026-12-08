@@ -751,7 +751,8 @@ a repeat bake of the same notes plays the same take while the render cache holds
 the cache lives in the running process and evicts at 256 MiB, so after a restart the same
 notes render a fresh take. Banks live in
 `<data>/WAVE/Voicebanks/<Name>` (a folder with its `dsconfig.yaml`), the English g2p pack in
-`<data>/WAVE/G2P/g2p-arpabet-plus`; a missing piece is reported with the exact path. Banks
+`<data>/WAVE/G2P/g2p-arpabet-plus`; a missing g2p file is reported with its exact path — an
+absent bank names the installed ones instead. Banks
 carry their own licences — read them before installing (`synkopa voice-bank` lists the
 curated downloads with their licence notes; `synkopa voice-bank --install Chiaki` downloads
 and unpacks one, the g2p pack comes along when missing, `synkopa voice-bank --g2p` fetches

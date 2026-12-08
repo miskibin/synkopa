@@ -490,6 +490,10 @@ pub fn arpeggiate(notes: &mut Vec<Note>, roots: &[(Id, u8)], mode: &str, rate: f
         }
         // a key plays at the velocity and pan of the (first) note of its key; an octave copy too
         let from: Vec<&Note> = keys.iter().map(|&k| g.iter().map(|&i| &notes[i]).find(|n| key(n) == k).unwrap_or(&notes[g[0]])).collect();
+        // the group's syllable, resolved before any pitch ordering: `from` is
+        // ordered by key, so the onset slice may otherwise be an unlabelled
+        // note and the whole arpeggio would bake as "no lyrics"
+        let syllable = g.iter().map(|&i| notes[i].lyric.clone()).find(Option::is_some).flatten();
         let first = &notes[g[0]];
         let start = first.step;
         let end = start + g.iter().map(|&i| notes[i].len).fold(0f32, f32::max);
@@ -512,7 +516,7 @@ pub fn arpeggiate(notes: &mut Vec<Note>, roots: &[(Id, u8)], mode: &str, rate: f
                 fine: from[j].fine,
                 slide: false,
                 muted: false,
-                lyric: if i == 0 { from[j].lyric.clone() } else { None },
+                lyric: if i == 0 { syllable.clone() } else { None },
             });
             i += 1;
             t = start + i as f32 * rate;
@@ -1841,6 +1845,11 @@ mod chop_glue_arp {
         let mut n = vec![held(1, 0.0, 4.0, 64)];
         arpeggiate(&mut n, ROOTS, "up", 1.0, 0.5, 1, &mut SplitMix64::new(1));
         assert!(n.iter().all(|x| x.lyric.is_none()));
+        // the syllable is resolved before pitch ordering: mode `up` puts the
+        // unlabelled LOW note on the onset, and the word must survive anyway
+        let mut n = vec![held(1, 0.0, 4.0, 60), Note { lyric: Some("sun".into()), ..held(1, 0.0, 4.0, 67) }];
+        arpeggiate(&mut n, ROOTS, "up", 1.0, 0.5, 1, &mut SplitMix64::new(1));
+        assert_eq!(n.iter().map(|x| x.lyric.as_deref()).collect::<Vec<_>>(), vec![Some("sun"), None, None, None]);
     }
 
     #[test]

@@ -467,3 +467,20 @@ fn video_switches_do_not_swallow_the_next_word() {
     assert!(a.has("portrait"));
     assert_eq!(a.get("accent"), Some("emerald"));
 }
+
+#[test]
+fn voice_bank_install_takes_the_bank_name_positionally() {
+    // `--install` is a valueless switch shared with the model installers, so
+    // the documented form reads the bank's name as the positional word
+    let (c, v) = sent_for(&["voice-bank", "--install", "Chiaki"]);
+    assert_eq!(c, "voice_bank_install");
+    assert_eq!(v, json!({ "bank": "Chiaki" }));
+    // no name is a usage error naming the documented form
+    let m = usage_of(&["voice-bank", "--install"]);
+    assert!(m.contains("--install needs a bank's name"), "{m}");
+    // the other two forms are untouched
+    let (c, _) = sent_for(&["voice-bank"]);
+    assert_eq!(c, "voice_banks");
+    let (c, _) = sent_for(&["voice-bank", "--g2p"]);
+    assert_eq!(c, "voice_g2p_install");
+}

@@ -155,6 +155,22 @@ pub const DOWNLOAD_CANCELLED: &str = "download cancelled";
 /// Streams a model to `<file>.part`, hashing as it goes, and renames it into place only when
 /// the size and checksum match. Blocking. `cancel` stops it between chunks
 /// ([`DOWNLOAD_CANCELLED`]); an existing file is kept as it is.
+/// A file already at the destination matches the download's size and SHA-256.
+fn reused_is_good(dst: &std::path::Path, d: &Download) -> bool {
+    let Ok(file) = std::fs::File::open(dst) else { return false };
+    let Ok(m) = file.metadata() else { return false };
+    if d.bytes > 0 && m.len() != d.bytes {
+        return false;
+    }
+    let mut hasher = Sha256::new();
+    let mut reader = std::io::BufReader::new(file);
+    if std::io::copy(&mut reader, &mut hasher).is_err() {
+        return false;
+    }
+    let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    got.eq_ignore_ascii_case(d.sha256)
+}
+
 pub fn fetch(d: &Download, cancel: Option<&AtomicBool>, progress: impl Fn(u64, u64)) -> Result<(), String> {
     // one install at a time: the app's buttons and `synkopa f0-model --install` /
     // `synkopa stems --install` stream to the same `.part` files. A second caller waits, then
@@ -163,7 +179,14 @@ pub fn fetch(d: &Download, cancel: Option<&AtomicBool>, progress: impl Fn(u64, u
     let _one = INSTALLING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let dst = &d.dst;
     if dst.is_file() {
-        return Ok(());
+        // a reused file is verified like a fresh download: a damaged or stale
+        // archive at the destination must not install as a model (the voice
+        // installer would unpack a broken zip and blame the extraction)
+        if reused_is_good(dst, d) {
+            progress(d.bytes, d.bytes);
+            return Ok(());
+        }
+        let _ = std::fs::remove_file(dst);
     }
     let dir = dst.parent().ok_or("no folder for the model")?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;

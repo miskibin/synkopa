@@ -2041,6 +2041,8 @@ export const ru: Record<keyof typeof en, string> = {
   "b.pr.pLyric": "Слог",
   "b.pr.pLyricTip": "Слог, который поёт Bake voice; пусто — наследует гласную предыдущей ноты, «-» — пауза, «br» — вдох",
   "b.pr.pLyricFirst": "на первой выбранной ноте",
+  "b.pr.pLyricLong": "Слог не длиннее 64 байт (вне ASCII — около 21 знака)",
+  "b.pr.pLyricChars": "В слоге нет управляющих символов и переносов строки",
 
   "b.pr.pKeyTip": "Название ноты (C5, F#3, Bb2) или номер MIDI 0–127",
   "b.pr.pMixed": "смешано",

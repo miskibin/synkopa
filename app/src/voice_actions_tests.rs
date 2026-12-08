@@ -119,7 +119,9 @@ fn the_sung_line_skips_slides_chords_mutes_and_carries() {
     // constant 120 BPM: one beat is 0.5 s
     let (phrase, first_note_sec, warnings) = voice_span_notes(&notes, &clip, &|b| b * 0.5).unwrap();
     let lyrics: Vec<Option<&str>> = phrase.iter().map(|n| n.lyric.as_deref()).collect();
-    assert_eq!(lyrics, [Some("sun"), Some("are"), Some("-"), None]);
+    // the carry after the muted note's rest RE-SINGS "are": there is no vowel
+    // to extend across a rest, so the syllable restarts at the carry
+    assert_eq!(lyrics, [Some("sun"), Some("are"), Some("-"), Some("are")]);
     assert_eq!(phrase[1].midi, 67.0, "the chord's top note sings");
     assert_eq!(phrase[2].midi, 64.0, "the muted note still holds its span as a rest");
     assert_eq!(first_note_sec, 2.0, "the first note sits at timeline beat 4 = 2 s");
@@ -246,4 +248,52 @@ fn baked_samples(doc: &dyn wave_cli::Doc, source: u64) -> Vec<f32> {
     let mut r = hound::WavReader::open(&path).unwrap();
     assert_eq!(r.spec().channels, 2, "the bake files a stereo source");
     r.samples::<f32>().map(|s| s.unwrap()).collect()
+}
+
+/// The bake sings what playback plays: a looped channel's cell repeats to fill
+/// the pattern, swing shifts the notes on their absolute steps, and a muted
+/// note's lyric cannot open the sung line.
+#[test]
+fn the_bake_sings_the_loops_and_skips_a_muted_first_lyric() {
+    use crate::actions::effective_pattern_notes;
+    let mk = |channels: &str| -> (wave_engine::model::Pattern, Vec<wave_engine::model::Channel>) {
+        let v: serde_json::Value = serde_json::from_str(&format!(
+            r#"{{ "id": 501, "name": "V", "color": "#cccccc", "len": 4.0, "minLen": 4.0, "swing": 0,
+                "channelLoops": {channels}, "notes": [
+                  {{ "ch": 0, "step": 0, "len": 2, "p": 67, "v": 1, "lyric": "sun" }},
+                  {{ "ch": 0, "step": 2, "len": 2, "p": 60, "v": 1, "lyric": "shine" }} ] }}"#
+        ))
+        .unwrap();
+        let chans: Vec<wave_engine::model::Channel> =
+            serde_json::from_value(json!([{ "id": 0, "name": "Vox", "color": "#ffffff", "kind": "sample" }])).unwrap();
+        (serde_json::from_value(v).unwrap(), chans)
+    };
+    // a one-bar loop on the singing channel: the cell repeats once in the
+    // two-bar pattern, and the bake sees four lyric notes, not two
+    let (pat, chans) = mk(r#"{"0": 4}"#);
+    let notes = effective_pattern_notes(&pat, &chans);
+    assert_eq!(notes.len(), 4, "the cell repeats once: {:?}", notes.iter().map(|n| n.step).collect::<Vec<_>>());
+    assert_eq!(notes.iter().map(|n| n.lyric.as_deref()).collect::<Vec<_>>(), [Some("sun"), Some("shine"), Some("sun"), Some("shine")]);
+    // no loops: the notes pass through as written
+    let (pat, chans) = mk("{}");
+    assert_eq!(effective_pattern_notes(&pat, &chans).len(), 2);
+}
+
+#[test]
+fn a_muted_first_lyric_does_not_open_the_line() {
+    let clip: Clip = serde_json::from_value(json!({
+        "id": 1, "track": 0, "start": 0.0, "len": 8.0, "offset": 0.0, "kind": "pat", "ref": 501,
+        "muted": false, "gain": 0.0
+    }))
+    .unwrap();
+    let n = |step: f32, p: Option<u8>, lyric: Option<&str>, muted: bool| Note {
+        lyric: lyric.map(str::to_owned),
+        muted,
+        ..Note::new(7, step, 2.0, p)
+    };
+    let notes = vec![n(0.0, Some(67), Some("hmm"), true), n(2.0, Some(60), Some("sun"), false)];
+    let (phrase, _, _) = voice_span_notes(&notes, &clip, &|b| b * 0.5).unwrap();
+    // the muted lyric is silence — opening the line with it would make the
+    // bake refuse ("the first sung note is a rest"); the audible note opens
+    assert_eq!(phrase.iter().map(|x| x.lyric.as_deref()).collect::<Vec<_>>(), [Some("sun")]);
 }

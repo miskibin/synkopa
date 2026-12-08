@@ -1639,9 +1639,15 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             send(cx, a, command, args)
         }
         "voice-bank" if a.has("install") => {
+            // `install` is a valueless switch (the models' `--install` shares
+            // it): the bank's name rides as the positional word after the
+            // command, exactly as the help documents it
             let name = a
-                .get("install")
-                .ok_or_else(|| u("--install needs a value: a downloadable bank's name (see `synkopa voice-bank`)".into()))?;
+                .pos
+                .get(1)
+                .filter(|n| !n.starts_with('-'))
+                .ok_or_else(|| u("--install needs a bank's name: `synkopa voice-bank --install Chiaki` (see `synkopa voice-bank`)".into()))?
+                .to_string();
             eprintln!("downloading voicebank {name} (~430 MB) — its licence note is in the reply and its full terms ride in the bank");
             send(cx, a, "voice_bank_install", json!({ "bank": name }))
         }

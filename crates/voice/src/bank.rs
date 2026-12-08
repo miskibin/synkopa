@@ -127,12 +127,30 @@ impl Bank {
         if !(8000..=192_000).contains(&rate) {
             return Err(fail("sample_rate", format!("{rate} is outside 8000..192000")));
         }
+        // a symlink inside the bank may name a model elsewhere: judge the file
+        // the path resolves to, not the path's text (a missing file stays the
+        // later open's problem — that one names it in its error)
+        let canon_dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+        let inside_on_disk = |what: &str, p: &Path| -> Result<PathBuf, String> {
+            match std::fs::canonicalize(p) {
+                Ok(real) => {
+                    if !real.starts_with(&canon_dir) {
+                        return Err(fail(what, format!("{} resolves outside the bank folder ({})", p.display(), real.display())));
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(fail(what, format!("{}: {e}", p.display()))),
+            }
+            Ok(p.to_path_buf())
+        };
         let bank = Bank {
             dir: dir.to_path_buf(),
             name: character_name(dir).unwrap_or_else(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
             sample_rate: rate as u32,
             hop_size: hop as usize,
-            num_mel_bins: num(&root, "num_mel_bins", "dsconfig.yaml")? as usize,
+            // a tensor dimension: whole and positive (an `inf` or a float would
+            // cast to a nonsense size and overflow the frame math later)
+            num_mel_bins: dim(&root, "num_mel_bins", "dsconfig.yaml")? as usize,
             hidden_size,
             max_depth: num(&root, "max_depth", "dsconfig.yaml")? as f32,
             phonemes,
@@ -140,20 +158,25 @@ impl Bank {
             embed,
             dur_embed,
             variance_embed,
-            acoustic: rel("", &need(&root, "acoustic", "dsconfig.yaml")?)?,
-            variance_linguistic: rel("dsvariance", &need(&var_cfg, "linguistic", "dsvariance/dsconfig.yaml")?)?,
-            variance: rel("dsvariance", &need(&var_cfg, "variance", "dsvariance/dsconfig.yaml")?)?,
-            dur_linguistic: rel("dsdur", &need(&dur_cfg, "linguistic", "dsdur/dsconfig.yaml")?)?,
-            dur: rel("dsdur", &need(&dur_cfg, "dur", "dsdur/dsconfig.yaml")?)?,
+            acoustic: inside_on_disk("acoustic", &rel("", &need(&root, "acoustic", "dsconfig.yaml")?)?)?,
+            variance_linguistic: inside_on_disk(
+                "linguistic",
+                &rel("dsvariance", &need(&var_cfg, "linguistic", "dsvariance/dsconfig.yaml")?)?,
+            )?,
+            variance: inside_on_disk("variance", &rel("dsvariance", &need(&var_cfg, "variance", "dsvariance/dsconfig.yaml")?)?)?,
+            dur_linguistic: inside_on_disk("linguistic", &rel("dsdur", &need(&dur_cfg, "linguistic", "dsdur/dsconfig.yaml")?)?)?,
+            dur: inside_on_disk("dur", &rel("dsdur", &need(&dur_cfg, "dur", "dsdur/dsconfig.yaml")?)?)?,
             vocoder: {
                 let voc_dir = rel("", &need(&root, "vocoder", "dsconfig.yaml")?)?;
                 let mut models: Vec<PathBuf> = std::fs::read_dir(&voc_dir)
                     .map_err(|e| fail("vocoder folder", e.to_string()))?
                     .filter_map(|e| e.ok().map(|e| e.path()))
-                    .filter(|p| p.extension().is_some_and(|e| e == "onnx"))
+                    // a directory named `x.onnx` is not a vocoder
+                    .filter(|p| p.is_file() && p.extension().is_some_and(|e| e == "onnx"))
                     .collect();
                 models.sort();
-                models.into_iter().next().ok_or_else(|| fail("vocoder folder", "no .onnx model".into()))?
+                let voc = models.into_iter().next().ok_or_else(|| fail("vocoder folder", "no .onnx model".into()))?;
+                inside_on_disk("vocoder model", &voc)?
             },
         };
         Ok(bank)
@@ -265,8 +288,14 @@ fn yaml(path: PathBuf) -> Result<Yaml, String> {
                     } else {
                         v
                     };
-                    scalars.insert(key.clone(), v);
-                    block = None;
+                    if v.is_empty() {
+                        // `speakers: # one singer` — a comment-only value opens
+                        // the block; the list items below belong to this key
+                        block = Some(key);
+                    } else {
+                        scalars.insert(key.clone(), v);
+                        block = None;
+                    }
                 }
             }
         }

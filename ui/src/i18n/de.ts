@@ -2038,6 +2038,8 @@ export const de: Record<keyof typeof en, string> = {
   "b.pr.pLyric": "Silbe",
   "b.pr.pLyricTip": "Die Silbe, die Bake voice singt; leer erbt den Vokal der vorherigen Note, „-“ ist eine Pause, „br“ ein Atem",
   "b.pr.pLyricFirst": "auf der ersten ausgewählten Note",
+  "b.pr.pLyricLong": "Ein Text hat höchstens 64 Bytes (außerhalb von ASCII etwa 21 Zeichen)",
+  "b.pr.pLyricChars": "Ein Text enthält keine Steuerzeichen oder Zeilenumbrüche",
   "b.pr.pKeyTip": "Ein Notenname (C5, F#3, Bb2) oder eine MIDI-Nummer 0–127",
   "b.pr.pMixed": "gemischt",
   "b.pr.pFoot": "Regler wirken sofort · Enter = übernehmen · Esc = rückgängig machen und schließen",

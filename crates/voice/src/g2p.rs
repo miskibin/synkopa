@@ -197,10 +197,18 @@ impl G2pEn {
         };
         let indexes = grapheme_indexes();
         let mut src: Vec<i32> = Vec::new();
+        let mut unsupported: Vec<char> = Vec::new();
         for c in word.chars() {
-            if let Some(g) = indexes.iter().find(|g| g.ch == c) {
-                src.push(g.index);
+            match indexes.iter().find(|g| g.ch == c) {
+                Some(g) => src.push(g.index),
+                // dropping a character silently would pronounce a different
+                // word (and cache that pronunciation under this spelling)
+                None => unsupported.push(c),
             }
+        }
+        if !unsupported.is_empty() {
+            let chars: String = unsupported.iter().collect();
+            return Err(format!("\"{word}\" has characters the g2p pack cannot read ({chars}): retype them the way they sound"));
         }
         if src.is_empty() {
             return Ok(Vec::new());
@@ -218,9 +226,10 @@ impl G2pEn {
             let (_, data) = out[0].try_extract_tensor::<i32>().map_err(|e| e.to_string())?;
             let pred = data.first().copied().unwrap_or(2);
             if pred != 2 {
-                // an id the phoneme list cannot name is a broken prediction,
-                // not an empty phone string that fails later as a bank token
-                if self.phonemes.get(pred as usize).is_none() {
+                // an id the phoneme list cannot name — or one it reserves with
+                // an empty entry — is a broken prediction, not an empty phone
+                // string that fails later as a bank token
+                if self.phonemes.get(pred as usize).map_or(true, |s| s.is_empty()) {
                     return Err(format!("\"{word}\": the g2p model predicted phoneme #{pred}, which the pack does not define"));
                 }
                 tgt.push(pred);

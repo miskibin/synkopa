@@ -622,7 +622,6 @@ export function selectAll() { setU('sel', S.project.clips.map(c => c.id)); }
 export async function bakeVoice(clipId: Id, bank?: string) {
   const c = S.project.clips.find(x => x.id === clipId);
   if (!c || c.kind !== 'pat') return;
-  const rev = S.revision;
   try {
     // several installed banks need a choice the menu cannot make: name them,
     // so the user installs one default or asks for a selector
@@ -633,7 +632,10 @@ export async function bakeVoice(clipId: Id, bank?: string) {
         return;
       }
     }
-    const r = await enqueue(() => be().renderVoice({ clipId, bank, ifRevision: rev }));
+    // the revision is read when the queued render STARTS, not at click time:
+    // a note edit still queued ahead of the bake belongs to the user too, and
+    // the guard must see the project it produces
+    const r = await enqueue(() => be().renderVoice({ clipId, bank, ifRevision: S.revision }));
     await resync();
     setU('sel', [r.clipId]);
     say(t('d.act.voiceBaked', { bank: r.bank }) + (r.warnings.length ? ` — ${r.warnings.join(' · ')}` : ''));

@@ -679,10 +679,15 @@ pub fn render_voice(app: &dyn Host, clip: u64, bank: Option<&str>, language: Opt
             return Err("the clip is muted".into());
         }
         let pat = p.patterns.iter().find(|x| x.id == spec.source).ok_or("the clip's pattern is gone")?;
+        // what playback plays, the bake sings: a looped channel's cell repeats
+        // to fill the pattern (the engine's expansion, graph.rs), and swing
+        // shifts every note on its absolute step (the pattern's plus its
+        // channel's) before the spans are taken
+        let notes = effective_pattern_notes(pat, &p.channels);
         // the phrase is timed in seconds through the tempo map — the same
         // clock playback runs on
         let sec = |beat: f64| e.tempo_seconds_at(beat);
-        let (notes, first, warnings) = voice_span_notes(&pat.notes, spec, &sec)?;
+        let (notes, first, warnings) = voice_span_notes(&notes, spec, &sec)?;
         (notes, first, pat.name.clone(), warnings)
     };
     let bank = match bank {
@@ -755,11 +760,13 @@ pub fn voice_bank_install(_app: &dyn Host, name: &str, progress: &dyn Fn(u64, u6
     let banks = wave_voice::banks_dir();
     std::fs::create_dir_all(&banks).map_err(|e| format!("{}: {e}", banks.display()))?;
     let archive = banks.join(format!("{}.zip", dl.name));
-    let leg = |bytes: u64| move |done: u64, total: u64| progress(done, bytes + total);
+    // fetch reports (done, total) for its own download: offset by the stages
+    // already finished, not by the current stage's size again
+    let leg = |done0: u64, total0: u64| move |done: u64, total: u64| progress(done0 + done, total0 + total);
     crate::models::fetch(
         &crate::models::Download { url: dl.url, sha256: dl.sha256, bytes: dl.bytes, dst: archive.clone() },
         None,
-        leg(dl.bytes),
+        leg(0, 0),
     )?;
     let installed = wave_voice::unpack_bank(&archive, &banks, dl.name)
         .map_err(|e| format!("the archive was downloaded but could not be unpacked: {e}"))?;
@@ -768,18 +775,25 @@ pub fn voice_bank_install(_app: &dyn Host, name: &str, progress: &dyn Fn(u64, u6
     // English lyrics need the g2p pack; fetch it now rather than failing the first bake
     let mut g2p = json!(null);
     if wave_voice::g2p_ready_in(&wave_voice::g2p_pack_dir()).is_err() {
-        let pack = wave_voice::g2p_archive_path();
-        std::fs::create_dir_all(wave_voice::g2p_pack_dir().parent().ok_or("no G2P folder")?).map_err(|e| e.to_string())?;
-        let d = &wave_voice::G2P_PACK;
-        crate::models::fetch(
-            &crate::models::Download { url: d.url, sha256: d.sha256, bytes: d.bytes, dst: pack.clone() },
-            None,
-            leg(d.bytes),
-        )?;
-        wave_voice::unpack_g2p(&pack, &wave_voice::g2p_pack_dir())
-            .map_err(|e| format!("the g2p pack was downloaded but could not be unpacked: {e}"))?;
-        let _ = std::fs::remove_file(&pack);
+        // one install at a time: the Library can start the standalone g2p
+        // installer while a bank install pulls the pack along — the second
+        // caller waits, then finds the pack ready and skips its own download
+        let mut g2p_fetch = g2p_install_lock().lock();
+        if wave_voice::g2p_ready_in(&wave_voice::g2p_pack_dir()).is_err() {
+            let pack = wave_voice::g2p_archive_path();
+            std::fs::create_dir_all(wave_voice::g2p_pack_dir().parent().ok_or("no G2P folder")?).map_err(|e| e.to_string())?;
+            let d = &wave_voice::G2P_PACK;
+            crate::models::fetch(
+                &crate::models::Download { url: d.url, sha256: d.sha256, bytes: d.bytes, dst: pack.clone() },
+                None,
+                leg(dl.bytes, dl.bytes),
+            )?;
+            wave_voice::unpack_g2p(&pack, &wave_voice::g2p_pack_dir())
+                .map_err(|e| format!("the g2p pack was downloaded but could not be unpacked: {e}"))?;
+            let _ = std::fs::remove_file(&pack);
+        }
         g2p = json!(wave_voice::g2p_pack_dir().display().to_string());
+        drop(g2p_fetch);
     }
     Ok(json!({
         "name": dl.name, "dir": installed.display().to_string(),
@@ -789,16 +803,64 @@ pub fn voice_bank_install(_app: &dyn Host, name: &str, progress: &dyn Fn(u64, u6
     }))
 }
 
+/// One g2p install at a time (the Library can fire both installers).
+fn g2p_install_lock() -> &'static parking_lot::Mutex<()> {
+    static LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    &LOCK
+}
+
 /// Downloads the g2p pack alone (for an already-installed bank).
 pub fn voice_g2p_install(_app: &dyn Host, progress: &dyn Fn(u64, u64)) -> R<Value> {
     let d = &wave_voice::G2P_PACK;
     let pack = wave_voice::g2p_archive_path();
     std::fs::create_dir_all(wave_voice::g2p_pack_dir().parent().ok_or("no G2P folder")?).map_err(|e| e.to_string())?;
+    // same single-flight as the bank install's automatic pull: whoever gets
+    // the lock first downloads and unpacks; the other finds the pack ready
+    let mut g2p_fetch = g2p_install_lock().lock();
+    if wave_voice::g2p_ready_in(&wave_voice::g2p_pack_dir()).is_ok() {
+        drop(g2p_fetch);
+        return Ok(json!({ "dir": wave_voice::g2p_pack_dir().display().to_string(), "revision": _app.engine().revision() }));
+    }
     crate::models::fetch(&crate::models::Download { url: d.url, sha256: d.sha256, bytes: d.bytes, dst: pack.clone() }, None, progress)?;
     wave_voice::unpack_g2p(&pack, &wave_voice::g2p_pack_dir())
         .map_err(|e| format!("the g2p pack was downloaded but could not be unpacked: {e}"))?;
+    drop(g2p_fetch);
     let _ = std::fs::remove_file(&pack);
     Ok(json!({ "dir": wave_voice::g2p_pack_dir().display().to_string(), "revision": _app.engine().revision() }))
+}
+
+/// The pattern's notes as playback hears them: a looped channel's cell
+/// repeats to fill the pattern (the engine's expansion, `graph.rs`), and
+/// swing shifts every note on its absolute step (the pattern's plus its
+/// channel's own). Channel-less notes (no matching channel) pass through.
+pub(crate) fn effective_pattern_notes(
+    pat: &wave_engine::model::Pattern,
+    channels: &[wave_engine::model::Channel],
+) -> Vec<wave_engine::model::Note> {
+    let mut notes = pat.notes.clone();
+    let end = (pat.len * 4.0) as f32;
+    for (ch, loop_steps) in pat.loops_16ths() {
+        let Some(ci) = channels.iter().position(|c| c.id == ch) else { continue };
+        notes.retain(|n| !(n.chan as usize == ci && f64::from(n.step) >= loop_steps - 1e-4));
+        let cell: Vec<wave_engine::model::Note> = notes.iter().filter(|n| n.chan as usize == ci).cloned().collect();
+        let reps = (loop_steps > 0.0).then(|| ((f64::from(end) / loop_steps).ceil() as u32).saturating_sub(1)).unwrap_or(0);
+        for k in 1..=reps {
+            let shift = (k as f32) * (loop_steps as f32);
+            for nt in &cell {
+                let step = f64::from(nt.step) + f64::from(shift);
+                if step < f64::from(end) - 1e-4 {
+                    notes.push(wave_engine::model::Note { step: step as f32, ..nt.clone() });
+                }
+            }
+        }
+    }
+    for n in &mut notes {
+        let step = f64::from(n.step) as f32;
+        let swing = (pat.swing + channels.get(n.chan as usize).map(|c| c.func.swing).unwrap_or(0.0)).min(1.0);
+        n.step = wave_engine::model::swing_offset(step, swing) + step;
+    }
+    notes.sort_by(|a, b| a.step.partial_cmp(&b.step).unwrap_or(std::cmp::Ordering::Equal));
+    notes
 }
 
 /// The clip's sung line (see [`render_voice`]): returns the phrase notes, the
@@ -838,7 +900,8 @@ pub(crate) fn voice_span_notes(
     }
     // leading non-lyric notes have nothing to carry; the line starts at the
     // first lyric
-    let Some(first) = top.iter().position(|n| n.lyric.is_some()) else {
+    // a muted note's lyric sings as silence ("-"): it cannot open the line
+    let Some(first) = top.iter().position(|n| n.lyric.is_some() && !n.muted) else {
         return Err("the clip has no lyrics to sing (type syllables on its notes in the Piano roll first)".into());
     };
     let line = &top[first..];
@@ -852,6 +915,11 @@ pub(crate) fn voice_span_notes(
     let timeline_beat = |step: f64| clip.start + step / 4.0 - clip.offset;
     let mut phrase: Vec<VoiceNote> = Vec::with_capacity(line.len());
     let mut unpitched = false;
+    // the last syllable actually sung: a lyric-less note after a rest (a drawn
+    // gap, a muted note, an explicit "-") has no vowel to extend into, so it
+    // re-sings that syllable; contiguous lyric-less notes stay carries
+    let mut last_sung: Option<String> = None;
+    let mut prev_was_rest = false;
     for (i, n) in line.iter().enumerate() {
         let start_b = timeline_beat(n.step as f64);
         let drawn_end_b = timeline_beat(n.step as f64 + n.len as f64);
@@ -861,6 +929,7 @@ pub(crate) fn voice_span_notes(
                 let dur = seconds_at(start_b) - seconds_at(prev_end_b);
                 if dur > 0.0 {
                     phrase.push(VoiceNote { lyric: Some("-".into()), midi: 0.0, dur_s: dur });
+                    prev_was_rest = true;
                 }
             }
         }
@@ -872,8 +941,21 @@ pub(crate) fn voice_span_notes(
             warnings.push(format!("a note at step {} has no audible length and is skipped", n.step));
             continue;
         }
+        let lyric = if n.muted {
+            Some("-".to_owned())
+        } else {
+            match n.lyric.clone() {
+                Some(l) => Some(l),
+                None if prev_was_rest => last_sung.clone(),
+                None => None, // a contiguous carry extends the previous vowel
+            }
+        };
+        if lyric.as_deref().is_some_and(|l| l != "-") {
+            last_sung = lyric.clone();
+        }
+        prev_was_rest = lyric.as_deref() == Some("-");
         phrase.push(VoiceNote {
-            lyric: if n.muted { Some("-".into()) } else { n.lyric.clone() },
+            lyric,
             midi: match n.p {
                 Some(p) => p as f32 + n.fine / 100.0,
                 None => {

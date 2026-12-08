@@ -471,6 +471,12 @@ const [lib, setLib] = createStore<{
 }>({ kits: [], folders: [], files: {}, errs: {}, sopen: {}, q: '', sel: null, progress: {}, loaded: false, error: null, trunc: {}, similar: null, ...loadBrowserOpen() });
 /** Where the library list was scrolled to, so leaving the tab (Patterns, Audio) and coming back returns to the same place. */
 let libScroll = 0;
+
+// The curated voicebanks' install state lives OUTSIDE the Library component:
+// an install keeps running while another tab is up, and a remount must show
+// the live progress (and keep Install gated) instead of offering a second
+// download of the same bank.
+const [vb, setVb] = createStore<{ downloads: VoiceBankDownload[]; g2pInstalled: boolean; progress: Record<string, { done: number; total: number; error?: string } | undefined>; g2pProgress?: { done: number; total: number; error?: string } }>({ downloads: [], g2pInstalled: true, progress: {} });
 const terms = createMemo(() => searchTerms(lib.q));
 const searching = () => terms().length > 0;
 /** A type filter or "Fits" is on: like a search, the tree opens to what is left. */
@@ -936,12 +942,14 @@ function LibraryTab() {
       if (p.error) say(t('d.br.instfail', { id: p.id, err: p.error }));
       else if (p.done >= p.total) { setLib('progress', p.id, undefined); void refreshLib(); say(t('d.br.installed', { id: p.id })); }
     }).then(u => { off = u; });
+    // the progress events only carry the download: "installed" is said by the
+    // install promise when unpacking has succeeded too, not by done === total
+    let voiceDone = false;
     be().on('voice-progress', p => {
       if (p.name === 'g2p') setVb('g2pProgress', p.error ? undefined : { done: p.done, total: p.total });
       else setVb('progress', p.name, p.error ? undefined : { done: p.done, total: p.total });
       if (p.error) say(t('d.br.instfail', { id: p.name, err: p.error }));
-      else if (p.total && p.done >= p.total) say(t('d.br.installed', { id: p.name }));
-    }).then(u => { off2 = u; });
+    }).then(u => { if (voiceDone) u(); else off2 = u; });
     void refreshVoice();
     const onScroll = () => bumpLayout(1);
     const keepScroll = () => { if (listEl) libScroll = listEl.scrollTop; };
@@ -952,7 +960,7 @@ function LibraryTab() {
     const ro = new ResizeObserver(onScroll);
     if (listEl) ro.observe(listEl);
     if (contentEl) ro.observe(contentEl);
-    onCleanup(() => { listEl?.removeEventListener('scroll', onScroll); listEl?.removeEventListener('scroll', keepScroll); ro.disconnect(); off?.(); off2?.(); });
+    onCleanup(() => { voiceDone = true; listEl?.removeEventListener('scroll', onScroll); listEl?.removeEventListener('scroll', keepScroll); ro.disconnect(); off?.(); off2?.(); });
   });
   // The keyboard walk: every drawn file in row order — the standard library, then the open
   // kits, then the open folders. `walkTick` covers a list's model changing (load, open, search).
@@ -974,7 +982,9 @@ function LibraryTab() {
     be().libraryInstall(k.id).catch(e => { setLib('progress', k.id, undefined); say(t('d.br.insterr', { err: String(e) })); });
   };
   // The curated voicebanks (Bake voice): the same install-and-progress shape as the kits.
-  const [vb, setVb] = createStore<{ downloads: VoiceBankDownload[]; g2pInstalled: boolean; progress: Record<string, { done: number; total: number; error?: string } | undefined>; g2pProgress?: { done: number; total: number; error?: string } }>({ downloads: [], g2pInstalled: true, progress: {} });
+  // vb/setVb live at module scope (below): an install keeps running while the
+  // user is on another tab, and its progress must still read — and gate the
+  // Install buttons — after coming back, not invite a second download.
   const refreshVoice = async () => {
     try {
       const r = await be().voiceBanks();

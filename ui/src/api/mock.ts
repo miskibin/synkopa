@@ -31,7 +31,7 @@ import { applyAll, stripClipDefaults } from '../lib/applyOps';
 import { barOf, loops16Of, stripPatternDefaults } from '../lib/pattern';
 import { barAt, barBeatsAt, beatAtBar, compiledSig, type SigPoint } from '../lib/signatures';
 import { landTakes, takeEnd } from '../lib/comp';
-import { tempoClock } from '../lib/tempoLane';
+import { bpmAt, tempoClock } from '../lib/tempoLane';
 import { dropEmptyTrack, recTarget } from '../lib/recTarget';
 import { newTrack } from '../lib/clipOps';
 import { satDriveDb } from '../lib/saturator';
@@ -2019,6 +2019,8 @@ export class MockBackend implements Backend {
     if (c.muted) throw new Error('the clip is muted');
     const pt = this.p.patterns.find(x => x.id === c.ref);
     if (!pt) throw new Error("the clip's pattern is gone");
+    // the engine refuses to sing without a bank: the demo starts with none
+    if (!this.demoVoiceInstalled) throw new Error('no voicebank is installed — install one in the Library first');
     let warnings: string[] = [];
     const stepBeat = (n: { step: number }) => n.step / 4;
     const line = pt.notes.filter(n => !n.slide && stepBeat(n) >= c.offset - 1e-6 && stepBeat(n) < c.offset + c.len - 1e-6);
@@ -2040,20 +2042,26 @@ export class MockBackend implements Backend {
     if (phrase.some(n => n.lyric !== '-' && n.lyric !== 'br' && (n.p ?? 60) <= 0))
       throw new Error('a note at MIDI key 0 cannot be sung (that value is a rest)');
     await delay(600);
-    const spb = this.spb(), headS = 0.093;
-    // the same spans the engine sings (voice_span_notes): overlaps truncate at
-    // the next note's start, gaps hold as rests, drawn lengths pass through
+    const headS = 0.093;
+    // the same spans the engine sings (voice_span_notes) — timed through the
+    // tempo map, not the base BPM: overlaps truncate at the next note's start,
+    // gaps hold as rests, drawn lengths pass through
+    const tempo = tempoClock(this.p.tempoPoints, this.p.bpm);
+    const clipBeat = (step: number) => c.start + step / 4 - c.offset;
     const sung: { midi: number; lyric: string; durS: number }[] = [];
     for (let i = 0; i < phrase.length; i++) {
       const n = phrase[i];
-      const startB = n.step / 4, drawnEndB = (n.step + n.len) / 4;
+      const startB = clipBeat(n.step), drawnEndB = clipBeat(n.step + n.len);
       if (i > 0) {
-        const prevEndB = (phrase[i - 1].step + phrase[i - 1].len) / 4;
-        if (startB - prevEndB > 1e-9) sung.push({ midi: 0, lyric: '-', durS: (startB - prevEndB) * spb });
+        const prevEndB = clipBeat(phrase[i - 1].step + phrase[i - 1].len);
+        if (startB - prevEndB > 1e-9) {
+          const gap = tempo.secondsAt(startB) - tempo.secondsAt(prevEndB);
+          if (gap > 0) sung.push({ midi: 0, lyric: '-', durS: gap });
+        }
       }
-      const nextStartB = i + 1 < phrase.length ? phrase[i + 1].step / 4 : null;
+      const nextStartB = i + 1 < phrase.length ? clipBeat(phrase[i + 1].step) : null;
       const endB = nextStartB == null ? drawnEndB : Math.min(nextStartB, drawnEndB);
-      const durS = (endB - startB) * spb;
+      const durS = tempo.secondsAt(endB) - tempo.secondsAt(startB);
       if (durS <= 0) {
         warnings.push(`a note at step ${n.step} has no audible length and is skipped`);
         continue;
@@ -2061,14 +2069,26 @@ export class MockBackend implements Backend {
       sung.push({ midi: (n.p ?? 60) + (n.fine ?? 0) / 100, lyric: n.muted ? '-' : n.lyric ?? '', durS });
     }
     if (phrase.some(n => n.p == null)) warnings.push('notes without a key sing at C4');
-    const durS = headS + sung.reduce((s, n) => s + n.durS, 0) + 0.09;
+    const audioLen = headS + sung.reduce((s, n) => s + n.durS, 0) + 0.09;
+    // the guard fires BEFORE any mutation: a rejected bake must not consume an
+    // id or insert a source (a guarded call refuses when the project moved
+    // during the render; an unguarded one refuses when it moved at all, so it
+    // cannot return success with an orphan source after an intervening edit)
+    if (this.revision !== (a.ifRevision ?? rev)) throw new Error(`REVISION_CONFLICT: the project moved while the voice was rendering (revision ${this.revision}, not ${a.ifRevision ?? rev})`);
     const prev = structuredClone(this.p), id = this.p.nextId++;
-    const src: MockSource = { id, name: pt.name + ' (voice)', color: '#b07fe0', path: `voice-bakes/bake-${id}.wav`, dur: durS, sr: 44100, ch: 2, peakDb: -8, seed: id };
+    const src: MockSource = { id, name: pt.name + ' (voice)', color: '#b07fe0', path: `voice-bakes/bake-${id}.wav`, dur: audioLen, sr: 44100, ch: 2, peakDb: -8, seed: id };
     this.srcMeta.set(id, src);
     this.recPeaks.set(id, voicePeaks(sung, headS));
     this.p.sources.push(strip(src));
-    Object.assign(c, { kind: 'audio' as const, ref: id, start: c.start + (stepBeat(phrase[0]) - c.offset) - headS / spb, len: durS / spb, offset: 0 });
-    if (a.ifRevision != null && this.revision !== a.ifRevision) throw new Error(`REVISION_CONFLICT: the project moved while the voice was rendering (revision ${this.revision}, not ${a.ifRevision})`);
+    // the placement goes through the tempo map too, and a lead reaching past
+    // beat 0 trims into the clip's source offset (bake_voice's clamp) instead
+    // of a negative visible start
+    const firstSec = tempo.secondsAt(clipBeat(phrase[0].step));
+    const audioStartSec = firstSec - headS;
+    const startBeat = audioStartSec < 0 ? audioStartSec * (bpmAt(this.p.tempoPoints, this.p.bpm, 0) / 60) : tempo.beatAt(audioStartSec);
+    const offset = Math.max(0, -startBeat);
+    const endBeat = tempo.beatAt(audioStartSec + audioLen);
+    Object.assign(c, { kind: 'audio' as const, ref: id, start: Math.max(0, startBeat), len: endBeat - startBeat - offset, offset });
     this.pushUndo(prev);
     this.changed();
     return { clipId: c.id, sourceId: id, revision: this.revision, bank: a.bank ?? 'Demo voice', warnings };

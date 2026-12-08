@@ -17,6 +17,9 @@ async function lyricProject(be: MockBackend): Promise<{ clip: Id; pattern: Id; c
     ] } },
     { op: 'putClips', clips: [{ id: 900, track: 0, start: 4, len: 8, offset: 0, kind: 'pat', ref: pattern, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false }] },
   ]);
+  // the engine (and the mock, for parity) refuses to sing without a bank:
+  // the demo state starts with none installed
+  await be.voiceBankInstall('Demo voice');
   return { clip: 900, pattern, channel };
 }
 

@@ -93,10 +93,21 @@ fn bank_generation(dir: &Path) -> u64 {
         for e in rd.flatten() {
             let p = e.path();
             let name = format!("{rel}/{}", e.file_name().to_string_lossy());
-            if p.is_dir() {
-                walk(&p, &name, out);
-            } else if let Ok(t) = e.metadata().and_then(|m| m.modified()) {
-                out.push((name, t));
+            // symlink_metadata, not is_dir(): a directory symlink must not be
+            // walked (aliases would hash the same subtree once per alias, and
+            // a link back to an ancestor would not terminate)
+            match e.file_type() {
+                Ok(ft) if ft.is_symlink() => {
+                    if let Ok(t) = e.metadata().and_then(|m| m.modified()) {
+                        out.push((name, t));
+                    }
+                }
+                Ok(ft) if ft.is_dir() => walk(&p, &name, out),
+                _ => {
+                    if let Ok(t) = e.metadata().and_then(|m| m.modified()) {
+                        out.push((name, t));
+                    }
+                }
             }
         }
     }
@@ -332,14 +343,16 @@ impl VoiceRenderer {
             if let Some(hit) = self.phrases.lock().get(&key) {
                 return Ok(hit);
             }
-            self.renderer.render(&bank, &g2p, notes, opts)?
+            let rendered = Arc::new(self.renderer.render(&bank, &g2p, notes, opts)?);
+            // publish BEFORE the lock releases: a twin waiting on the lock
+            // must find this take in its own lookup, not draw another
+            // a file swapped while the models were loading: serve it, but do
+            // not label it with the new generation
+            if bank_generation(dir) == generation {
+                self.phrases.lock().put(key, rendered.clone());
+            }
+            rendered
         };
-        let rendered = Arc::new(rendered);
-        // a file swapped while the models were loading: serve it, but do not
-        // label it with the new generation
-        if bank_generation(dir) == generation {
-            self.phrases.lock().put(key, rendered.clone());
-        }
         Ok(rendered)
     }
 

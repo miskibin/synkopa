@@ -86,6 +86,9 @@ pub(crate) fn build_groups(notes: &[NotePhones], is_vowel: &dyn Fn(&str) -> bool
         return Err("the first note needs a lyric (nothing to carry a vowel from)".to_string());
     }
     let mut groups: Vec<Group> = vec![Group { phones: vec![GroupPhone { symbol: "SP".to_string(), special: true }], note: None }];
+    // the last group that sang a vowel (never an SP/AP padding group): a carry
+    // extends it, and a carry that follows a rest or a breath restarts it
+    let mut vowel_group: Option<usize> = None;
     for (w, note) in notes.iter().enumerate() {
         if note.rest {
             groups.push(Group { phones: vec![GroupPhone { symbol: "SP".to_string(), special: true }], note: Some(w) });
@@ -96,7 +99,21 @@ pub(crate) fn build_groups(notes: &[NotePhones], is_vowel: &dyn Fn(&str) -> bool
             continue;
         }
         if note.phones.is_empty() {
-            continue; // carries the previous vowel; its span extends that group
+            // a carry extends the previous syllable's vowel — but across a
+            // rest or a breath there is no vowel to extend into, so the
+            // syllable restarts here: its vowel group sings again over this
+            // note's span (a vowel-less phrase still errors below)
+            match vowel_group {
+                Some(idx) if groups.last().is_some_and(|g| g.phones.iter().all(|p| !p.special)) => {}
+                Some(idx) => {
+                    groups.push(Group { phones: groups[idx].phones.clone(), note: Some(w) });
+                    continue;
+                }
+                None => {
+                    return Err("the first note needs a lyric (nothing to carry a vowel from)".to_string());
+                }
+            }
+            continue; // contiguous carry: its span extends that group
         }
         let vowel = note.phones.iter().position(|p| is_vowel(p)).unwrap_or(note.phones.len() - 1);
         for (i, ph) in note.phones.iter().enumerate() {
@@ -113,6 +130,7 @@ pub(crate) fn build_groups(notes: &[NotePhones], is_vowel: &dyn Fn(&str) -> bool
                 groups.last_mut().unwrap().phones.push(entry);
             }
         }
+        vowel_group = Some(groups.len() - 1);
     }
     Ok(groups)
 }
@@ -210,7 +228,9 @@ pub(crate) fn align(
             cum += phone_ms[idx + pi];
             let b = boundary(cum, frame_ms);
             let frames = (b - prev).max(1);
-            prev = b;
+            // advance by the frames EMITTED, not the rounded boundary: a phone
+            // floored to one frame must not eat the next phone's budget
+            prev += frames;
             if g == 0 && pi > 0 && !group.phones[pi].special {
                 head_cums.push(cum);
             }
@@ -274,7 +294,9 @@ pub(crate) fn note_frames(notes: &[VoiceNote], frame_ms: f64) -> Vec<i64> {
             cum += n.dur_s * 1000.0;
             let b = boundary(cum, frame_ms);
             let frames = (b - prev).max(1);
-            prev = b;
+            // advance by the frames EMITTED, not the rounded boundary: a phone
+            // floored to one frame must not eat the next phone's budget
+            prev += frames;
             frames
         })
         .collect()

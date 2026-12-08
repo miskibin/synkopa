@@ -10,10 +10,13 @@
 //! ```text
 //! # Linux first: the ONNX Runtime the G2P model loads (a clean checkout has none)
 //! node scripts/fetch-onnxruntime.mjs
-//! # the bank and the g2p pack as environment variables, then the test:
-//! SYNKOPA_VOICE_TEST_BANK=/path/to/Chiaki SYNKOPA_VOICE_TEST_G2P=/path/to/g2p-arpabet-plus-unpacked cargo test -p wave-voice --test real_bank -- --ignored --nocapture
-//! # an optional wav to compare against goes in the environment too:
-//! SYNKOPA_VOICE_SPIKE_WAV=/path/to/render.wav
+//! # the bank, the g2p pack and (optionally) a wav to compare against as
+//! # environment variables, all on the ONE command line that runs the test —
+//! # an assignment on its own line is gone by the time cargo starts:
+//! SYNKOPA_VOICE_TEST_BANK=/path/to/Chiaki \
+//! SYNKOPA_VOICE_TEST_G2P=/path/to/g2p-arpabet-plus-unpacked \
+//! SYNKOPA_VOICE_SPIKE_WAV=/path/to/render.wav \
+//! cargo test -p wave-voice --test real_bank -- --ignored --nocapture
 //! ```
 //!
 //! Diffusion sampling is unseeded (OpenUtau seeds per phrase hash; `ort` does

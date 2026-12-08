@@ -935,7 +935,8 @@ function Roll(props: { z: number; docked?: boolean }) {
       }), t(on ? 'b.pr.toSlide' : 'b.pr.toNormal'));
       say(t(on ? 'b.pr.slideSet' : 'b.pr.slideCleared', { x: notesText(pp.idx.length) }));
     };
-    const W = 252, H = 26 + (pp.idx.length > 1 ? 18 : 0) + 72 + 3 * 27 + (pp.idx.some(i => notesRaw()[i]?.trig) ? 27 : 0) + 36 + 18;
+    // four field rows: start, length, key and the lyric line
+    const W = 252, H = 26 + (pp.idx.length > 1 ? 18 : 0) + 72 + 4 * 27 + (pp.idx.some(i => notesRaw()[i]?.trig) ? 27 : 0) + 36 + 18;
     const place = () => {
       const n = lead(), G = geo(), { w, h } = size();
       if (!n) return { left: 0, top: 0 };
@@ -957,7 +958,14 @@ function Roll(props: { z: number; docked?: boolean }) {
       if (s && s !== shown.start) { const x = parseStart(s); if (x == null) return bad(t('b.pr.pBadStart'), 'start'); ch0.start = x; }
       if (l && l !== shown.len) { const x = parseLen(l); if (x == null) return bad(t('b.pr.pBadLen'), 'len'); ch0.len = x; }
       if (k && k !== shown.key) { const x = parseKey(k); if (x == null) return bad(t('b.pr.pBadKey'), 'key'); ch0.key = x; }
-      if (lyr !== shown.lyric) ch0.lyric = lyr;
+      if (lyr !== shown.lyric) {
+        // the engine refuses a lyric over 64 UTF-8 bytes or with control
+        // characters — the whole PutPattern would bounce and take the other
+        // property edits with it, so validate here where it can be corrected
+        if (new TextEncoder().encode(lyr).length > 64) return bad(t('b.pr.pLyricLong'), 'lyric');
+        if (/[\u0000-\u001f\u007f-\u009f]/u.test(lyr)) return bad(t('b.pr.pLyricChars'), 'lyric');
+        ch0.lyric = lyr;
+      }
       if (Object.keys(ch0).length) {
         const notes = applyProps(notesRaw(), pp.idx, rawOf(ch()), ch0);
         if (!notes) { setErr(t('b.pr.pRange')); say(t('b.pr.pRange')); return; }

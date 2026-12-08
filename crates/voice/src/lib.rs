@@ -71,8 +71,14 @@ pub(crate) fn installed_banks_in(dir: &Path) -> Result<Vec<String>, String> {
             continue;
         }
         let n = e.file_name().to_string_lossy().into_owned();
-        if dir.join(&n).join("dsconfig.yaml").is_file() {
-            out.push(n);
+        // a bank whose dsconfig cannot be stat-ed (permissions) is an access
+        // error, not a bank to hide: an empty list would send the default bake
+        // after a bank that is actually there
+        match std::fs::metadata(dir.join(&n).join("dsconfig.yaml")) {
+            Ok(m) if m.is_file() => out.push(n),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("{}: {e}", dir.join(&n).join("dsconfig.yaml").display())),
         }
     }
     out.sort();
