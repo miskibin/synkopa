@@ -457,3 +457,13 @@ fn auto_add_builds_the_envelope_and_its_clip_from_the_context() {
     assert!(usage_of(&["auto-add", "--target", "mix", "--value", "0.5"]).contains("needs --fx"));
     assert!(usage_of(&["auto-add", "--target", "chanVol", "--value", "0.5"]).contains("needs --id"));
 }
+
+#[test]
+fn video_switches_do_not_swallow_the_next_word() {
+    // `--video render --out x.webm` must parse `render` as the command, not as --video's value
+    let a = args(&["--video", "render", "--out", "x.webm", "--portrait", "--accent", "emerald"]);
+    assert_eq!(a.pos, ["render"]);
+    assert!(a.has("video"));
+    assert!(a.has("portrait"));
+    assert_eq!(a.get("accent"), Some("emerald"));
+}

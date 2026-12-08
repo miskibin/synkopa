@@ -53,7 +53,9 @@ sha2.workspace = true
 libc = "0.2"
 base64.workspace = true
 tempfile = "3"
-image = { version = "0.25", default-features = false, features = ["png"] }
+# png+jpeg: UI art plus the video export's cover art
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+wave-video.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 tauri-plugin-single-instance = "2.5"

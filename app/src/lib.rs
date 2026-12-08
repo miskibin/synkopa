@@ -50,7 +50,7 @@ mod updater;
 #[cfg(test)]
 mod watch_tests;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -1533,6 +1533,112 @@ fn export_span(project: &Project, use_loop: bool, wrap: bool, pattern: Option<u6
     Ok(Engine::export_range(project, use_loop))
 }
 
+/// Pick an image for the video export's cover art (PNG/JPEG); `null` when dismissed.
+#[tauri::command]
+async fn pick_cover_art(handle: AppHandle) -> R<Option<String>> {
+    Ok(handle
+        .dialog()
+        .file()
+        .add_filter("Image", &["png", "jpg", "jpeg"])
+        .blocking_pick_file()
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.display().to_string()))
+}
+
+/// Render a visualizer video of the song, loop or pattern — spectrum bands, an oscilloscope and
+/// optional cover art drawn from the mixdown, with the mix as the soundtrack — as WebM (default)
+/// or MP4. Same range and tail options as `export_audio`. The ffmpeg binary comes from the PATH,
+/// or is downloaded once into the app's Tools directory (progress emits the `download` stage).
+/// The render runs off the UI thread; call `export_cancel` to abort before the file is finished.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn export_video(
+    app: St<'_>,
+    handle: AppHandle,
+    use_loop: bool,
+    pattern: Option<u64>,
+    tail: f64,
+    sample_rate: u32,
+    container: Option<String>,
+    portrait: Option<bool>,
+    resolution: Option<f64>,
+    fps: Option<f64>,
+    accent: Option<String>,
+    quality: Option<String>,
+    cover_art: Option<String>,
+    wrap_tail: Option<bool>,
+    auto_tail: Option<bool>,
+) -> R<Value> {
+    let container = container.as_deref().unwrap_or("webm");
+    let ext = match container {
+        "webm" => "webm",
+        "mp4" => "mp4",
+        other => return Err(format!("container must be \"webm\" or \"mp4\", not `{other}`")),
+    };
+    if !(sample_rate == 44_100 || sample_rate == 48_000) {
+        return Err("sample rate must be 44100 or 48000".into());
+    }
+    let wrap = wrap_tail.unwrap_or(false);
+    let auto_tail = auto_tail.unwrap_or(false);
+    if auto_tail && wrap {
+        return Err("an automatic tail and a wrapped one exclude each other".into());
+    }
+    if !(tail == 0.0 || tail == 2.0 || tail == 8.0) {
+        return Err("tail must be 0, 2 or 8 seconds".into());
+    }
+    let st = app.engine.state();
+    let (from, to) = export_span(&st.project, use_loop, wrap, pattern)?;
+    let bounce = actions::Bounce { from, to, tail, rate: sample_rate, wrap, auto_tail, pattern };
+    let look = actions::VideoLook::parse(
+        &json!({
+            "container": container, "portrait": portrait, "resolution": resolution,
+            "fps": fps, "accent": accent, "quality": quality,
+        }),
+        Path::new(&format!("v.{ext}")),
+    )?;
+    let suggested = st
+        .path
+        .as_deref()
+        .and_then(|p| PathBuf::from(p).file_stem().map(|s| format!("{}.{ext}", s.to_string_lossy())))
+        .unwrap_or_else(|| format!("Song.{ext}"));
+    let picked = handle
+        .dialog()
+        .file()
+        .add_filter(
+            match ext {
+                "mp4" => "MP4 video",
+                _ => "WebM video",
+            },
+            &[ext],
+        )
+        .set_file_name(&suggested)
+        .blocking_save_file()
+        .and_then(|p| p.into_path().ok());
+    let Some(mut path) = picked else {
+        return Ok(json!({ "cancelled": true }));
+    };
+    if path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case(ext)) != Some(true) {
+        path.set_extension(ext);
+    }
+    app.export_cancel.store(false, Ordering::Relaxed);
+    let a = app.inner().clone();
+    let out = path.clone();
+    let h = handle.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let progress = |s: &actions::ExportStatus| {
+            let _ = h.emit("export-progress", s);
+        };
+        actions::export_video_to_file(a.as_ref(), &out, bounce, look, cover_art.as_deref().map(Path::new), &a.export_cancel, &progress)
+    })
+    .await
+    .map_err(es)?;
+    match result {
+        Ok(v) => Ok(v),
+        Err(e) if e == "cancelled" => Ok(json!({ "cancelled": true })),
+        Err(e) => Err(e),
+    }
+}
+
 /// Bounce the master mix to a 32-bit float or 16/24-bit PCM stereo WAV, or a CBR MP3 (`format: "mp3"`,
 /// `mp3_kbps` 128/192/256/320, default 320), song or loop + tail.
 ///
@@ -2245,6 +2351,8 @@ pub fn run(project_arg: Option<&str>) {
             recovery_discard,
             export_audio,
             export_stems,
+            export_video,
+            pick_cover_art,
             export_cancel,
             plugin_scan,
             plugin_search_folders,

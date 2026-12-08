@@ -24,6 +24,7 @@ members = [
     "crates/structure",
     "crates/game",
     "crates/loop-sketchpad",
+    "crates/video",
     # the vendored automation bridge: a member so its handshake regression test runs in CI
     "crates/vendor/mcp-bridge",
 ]
@@ -45,6 +46,8 @@ minimp3 = "0.5"
 hound = "3"
 flacenc = { version = "0.5", default-features = false }  # FLAC encoding (offline export only)
 realfft = "3"
+# CPU canvas for the visualizer video export: small, pure Rust, deterministic output.
+tiny-skia = "0.11"
 # --- library download ---
 ureq = { version = "3", features = ["platform-verifier"] }
 sha2 = "0.10"
@@ -71,6 +74,7 @@ wave-structure = { path = "crates/structure" }
 wave-game = { path = "crates/game" }
 wave-midi-in = { path = "crates/midi-in" }
 wave-stretch = { path = "crates/stretch" }
+wave-video = { path = "crates/video" }
 
 [profile.dev]
 opt-level = 1           # DSP in debug is unusably slow otherwise

@@ -1,0 +1,18 @@
+[package]
+name = "wave-video"
+description = "Visualizer video export: audio analysis, frame rendering and ffmpeg encoding."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+realfft.workspace = true
+tiny-skia.workspace = true
+hound.workspace = true
+# MIT; the download feature (default) pulls ureq + tar/xz2 on Linux, zip on Windows, and knows
+# the per-platform release URLs so the app can fetch ffmpeg on first video export.
+ffmpeg-sidecar = "2.7"
+
+[dev-dependencies]
+serde_json.workspace = true
