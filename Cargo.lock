@@ -6453,6 +6453,7 @@ dependencies = [
  "serde_json",
  "wave-engine",
  "wave-rmvpe",
+ "zip",
 ]
 
 [[package]]

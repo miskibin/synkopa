@@ -1966,35 +1966,41 @@ export class MockBackend implements Backend {
    *  the insert is checked first, then the plan, the bake unless the source was baked before,
    *  and the chain as ops (same-kind effects replaced, an EQ in front stays, the level
    *  suggestion folded into the limiter's gain). The chain is one undo step named `label`. */
-  /** The installed banks for the voice bake (the demo mock has one installed
-   *  and offers it as the curated download with its licence). */
+  /** The demo bank is downloadable, not installed: a fresh mock starts with
+   *  an empty library, and installing flips the flags like the engine does. */
+  private demoVoiceInstalled = false;
+  private demoG2pInstalled = false;
+
   async voiceBanks(): Promise<VoiceBanksResult> {
     await delay(30);
     return {
-      banks: [{ name: 'Demo voice' }],
+      banks: this.demoVoiceInstalled ? [{ name: 'Demo voice' }] : [],
       downloads: [
         {
           name: 'Demo voice', bytes: 451_343_533,
           licenceNote: 'Works made with the demo voice may be used commercially; credit the singer.',
           licenceUrl: 'https://example.com/demo-voice', attribution: 'Vocal: Demo voice',
-          installed: true,
+          installed: this.demoVoiceInstalled,
         },
       ],
-      g2p: { installed: true, error: null },
+      g2p: { installed: this.demoG2pInstalled, error: null },
     };
   }
 
   /** The engine's `voice_bank_install` on the mock: the download is a delay
    *  and the bank is already installed, so this resolves after the wait. */
   async voiceBankInstall(name: string): Promise<{ name: string; dir: string; licenceNote: string; licenceUrl: string; attribution: string; g2p: string | null }> {
-    await delay(400);
+    await delay(1800); // the download, slowed so the progress bar reads in the demo
     const d = (await this.voiceBanks()).downloads.find(x => x.name === name);
     if (!d) throw new Error(`no downloadable voicebank named ${name}`);
-    return { name: d.name, dir: `Voicebanks/${d.name}`, licenceNote: d.licenceNote, licenceUrl: d.licenceUrl, attribution: d.attribution, g2p: null };
+    this.demoVoiceInstalled = true;
+    this.demoG2pInstalled = true; // the pack comes along when missing, like the engine's install
+    return { name: d.name, dir: `Voicebanks/${d.name}`, licenceNote: d.licenceNote, licenceUrl: d.licenceUrl, attribution: d.attribution, g2p: 'G2P/g2p-arpabet-plus' };
   }
 
   async voiceG2pInstall(): Promise<{ dir: string }> {
     await delay(200);
+    this.demoG2pInstalled = true;
     return { dir: 'G2P/g2p-arpabet-plus' };
   }
 

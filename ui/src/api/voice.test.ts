@@ -75,13 +75,14 @@ describe('the mock answers renderVoice as the engine does', () => {
     await expect(be.renderVoice({ clipId: 902 })).rejects.toThrow('no lyrics');
   });
 
-  it('lists the demo bank with its licence, and the g2p pack state', async () => {
+  it('lists the downloadable demo bank with its licence, and the g2p pack state', async () => {
     const be = new MockBackend();
     const banks = await be.voiceBanks();
-    expect(banks.banks.length).toBeGreaterThan(0);
+    expect(banks.banks).toEqual([]);
     expect(banks.downloads[0].licenceNote).toBeTruthy();
     expect(banks.downloads[0].licenceUrl).toBeTruthy();
-    expect(banks.g2p.installed).toBe(true);
+    expect(banks.downloads[0].installed).toBe(false);
+    expect(banks.g2p.installed).toBe(false);
   });
 
   it('installs a curated bank by name and refuses unknown ones', async () => {
@@ -89,6 +90,11 @@ describe('the mock answers renderVoice as the engine does', () => {
     const r = await be.voiceBankInstall('Demo voice');
     expect(r.name).toBe('Demo voice');
     expect(r.attribution).toBeTruthy();
+    // the install flips the library's state, like the engine's
+    const after = await be.voiceBanks();
+    expect(after.banks).toEqual([{ name: 'Demo voice' }]);
+    expect(after.downloads[0].installed).toBe(true);
+    expect(after.g2p.installed).toBe(true);
     await expect(be.voiceBankInstall('No such bank')).rejects.toThrow('no downloadable voicebank');
   });
 });
