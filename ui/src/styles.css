@@ -2454,6 +2454,9 @@ button.chip { color: var(--fg); }
 .upddlg .updmsg { font: 400 13px/1.55 var(--sans); }
 .upddlg .updmsg.muted { font-size: 12px; }
 /* the button row */
+/* File ▸ Project info: three labeled text fields */
+.pibody { display: flex; flex-direction: column; gap: 12px; min-width: 300px; }
+.pibody .textin { width: 100%; }
 .dlgfoot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 /* the Song Starter's genre rows: name over description, the row clickable end to end */
 .sk-gen { display: block; width: 100%; text-align: left; height: auto; min-height: 40px; padding: 6px 12px; white-space: normal; }

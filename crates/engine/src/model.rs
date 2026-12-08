@@ -29,14 +29,53 @@ pub fn fader_gain(t: f32) -> f32 {
     2.0 * t * t * t
 }
 
+/// At most this many characters per song-info field (the op clamps on the way in, so a
+/// hand-edited or scripted file cannot smuggle in a megabyte-long title).
+pub const MAX_META_LEN: usize = 120;
+
+/// The song info ("Project info"): what the musician says the song is. Exported files carry
+/// it as their tags — the video's WebM/MP4 title/artist/license, the MP3's ID3 title/artist
+/// (the license rides in the comment slot there; ID3 has no license field). Older projects
+/// have none, and every field is optional: a tag only lands in the file when it is set.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectMeta {
+    /// The song's title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Who made it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creator: Option<String>,
+    /// The song's license, e.g. "CC BY 4.0" or "All rights reserved".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+}
+
+impl ProjectMeta {
+    pub fn is_empty(&self) -> bool {
+        self.title.is_none() && self.creator.is_none() && self.license.is_none()
+    }
+
+    /// The fields as they are stored: trimmed, empty → `None`, each clamped to
+    /// [`MAX_META_LEN`] characters. The op and `migrate` (so every open) go through here.
+    pub fn sanitized(mut self) -> Self {
+        for f in [&mut self.title, &mut self.creator, &mut self.license] {
+            let s = f.take().map(|s| s.trim().chars().take(MAX_META_LEN).collect()).filter(|s: &String| !s.is_empty());
+            *f = s;
+        }
+        self
+    }
+}
+
 /// The project format `migrate` brings a file up to. 3: the Reverb's Decay reaches 20 s
 /// (was 6 s), so automation of it (stored normalised over the range) is rescaled once.
 /// 4: tempo points (the tempo map). 5: signature points (mid-song meter changes). 6: clip
 /// warp markers. 7: `cc_maps` (MIDI learn). 8: CC map curve + smoothing (mapping formulas).
+/// 9: `meta`, the song info (title, creator, license) that exported files carry as their tags.
 /// A build drops fields it does not know (serde
 /// ignores them), so a round-trip through an older app loses them silently and the version
 /// it leaves behind is the only trace — `open` warns about files saved by a newer app.
-pub const PROJECT_VERSION: u32 = 8;
+pub const PROJECT_VERSION: u32 = 9;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -92,6 +131,10 @@ pub struct Project {
     /// number; a CC the keyboard already uses (see [`RESERVED_CCS`]) is refused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cc_maps: Vec<MidiMap>,
+    /// The song info ("Project info"): title, creator, license — exported files' tags.
+    /// Older projects have none, and an all-empty info serializes to nothing.
+    #[serde(default, skip_serializing_if = "ProjectMeta::is_empty")]
+    pub meta: ProjectMeta,
     /// Next id handed out by [`Project::alloc_id`]. Ids are never reused.
     pub next_id: Id,
 }
@@ -2988,6 +3031,8 @@ impl Project {
                 resonator.normalize();
             }
         }
+        // a hand-edited or scripted file may carry an unclamped song info: store it as the op would
+        self.meta = std::mem::take(&mut self.meta).sanitized();
         // synth presets were named in Polish before 0.9.30: the preset reference follows the
         // rename, and so does a synth channel still called after a preset, and an insert named
         // after such a channel (any other name is the user's and stays)

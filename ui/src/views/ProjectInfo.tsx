@@ -1,0 +1,85 @@
+// File ▸ Project info: the song's title, creator and license — the tags exported audio (MP3)
+// and video files carry. One op, one undo step; the fields clamp exactly like the engine clamps
+// them, so an unchanged dialog never lands in the undo history.
+import { Show } from 'solid-js';
+import { createSignal } from '../lib/reactive';
+import { t } from '../lib/i18n';
+import { MAX_META_LEN, type ProjectMeta } from '../api/types';
+import { commit } from '../state/edit';
+import { S } from '../state/store';
+import { DialogBoundary } from '../ui/PanelBoundary';
+import { modal } from '../ui/modal';
+
+const [open, setOpen] = createSignal(false);
+export const openProjectInfo = () => setOpen(true);
+export const closeProjectInfo = () => setOpen(false);
+
+export function ProjectInfo() {
+  return (
+    <Show when={open()}>
+      <DialogBoundary name={t('a.pi.title')} close={closeProjectInfo}>
+        <ProjectInfoDialog />
+      </DialogBoundary>
+    </Show>
+  );
+}
+
+/** Trimmed the way the engine's `sanitized` trims: the same clamp here and in the op applier
+ *  means "what the fields show" and "what the op stores" never drift apart. */
+const trim = (v: string) => v.trim().slice(0, MAX_META_LEN);
+
+function ProjectInfoDialog() {
+  // read on every open: undo, a script or another window may have changed the info since
+  const [title, setTitle] = createSignal(S.project.meta?.title ?? '');
+  const [creator, setCreator] = createSignal(S.project.meta?.creator ?? '');
+  const [license, setLicense] = createSignal(S.project.meta?.license ?? '');
+  const changed = () => {
+    const m = S.project.meta ?? {};
+    return trim(title()) !== (m.title ?? '') || trim(creator()) !== (m.creator ?? '') || trim(license()) !== (m.license ?? '');
+  };
+  const save = () => {
+    if (!changed()) return closeProjectInfo();
+    const meta: ProjectMeta = {};
+    for (const [k, v] of [['title', title()], ['creator', creator()], ['license', license()]] as const) {
+      const c = trim(v);
+      if (c) meta[k] = c;
+    }
+    void commit([{ op: 'setProjectMeta', meta }], t('a.pi.title')).then(ok => {
+      if (ok) closeProjectInfo();
+    });
+  };
+
+  return (
+    <div class="overlay" onPointerDown={closeProjectInfo}>
+      <div class="dialog pidlg" role="dialog" aria-label={t('a.pi.title')} ref={el => modal(el, { close: closeProjectInfo })}
+        onPointerDown={e => e.stopPropagation()}
+        onKeyDown={e => {
+          if (e.key === 'Enter' && !e.repeat && (e.target as HTMLElement).tagName === 'INPUT') {
+            e.preventDefault();
+            save();
+          }
+        }}>
+        <div class="hd"><span>{t('a.pi.title')}</span><button aria-label={t('a.tb.close')} onClick={closeProjectInfo}>×</button></div>
+        <div class="pibody">
+          <span class="note">{t('a.pi.tip')}</span>
+          <label class="plab">{t('a.pi.fTitle')}
+            <input class="textin" maxlength={MAX_META_LEN} value={title()} data-autofocus data-pi-title
+              spellcheck="false" onInput={e => setTitle(e.currentTarget.value)} />
+          </label>
+          <label class="plab">{t('a.pi.fCreator')}
+            <input class="textin" maxlength={MAX_META_LEN} value={creator()} data-pi-creator
+              spellcheck="false" onInput={e => setCreator(e.currentTarget.value)} />
+          </label>
+          <label class="plab">{t('a.pi.fLicense')}
+            <input class="textin" maxlength={MAX_META_LEN} value={license()} data-pi-license
+              spellcheck="false" onInput={e => setLicense(e.currentTarget.value)} />
+          </label>
+        </div>
+        <div class="dlgfoot">
+          <button class="smallbtn" onClick={closeProjectInfo}>{t('a.ex.cancel')}</button>
+          <button class="smallbtn primary" disabled={!changed()} onClick={save}>{t('a.pi.save')}</button>
+        </div>
+      </div>
+    </div>
+  );
+}

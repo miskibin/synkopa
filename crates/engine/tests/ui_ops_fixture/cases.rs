@@ -1067,6 +1067,37 @@ pub fn cases() -> Vec<Case> {
     c.push(("main", "setKey refuses a key out of range", vec![Op::SetKey { key: Some(12), scale: 1 }]));
     c.push(("main", "setKey refuses a scale out of range", vec![Op::SetKey { key: Some(0), scale: 12 }]));
     c.push(("main", "setKey takes a mode (Dorian)", vec![Op::SetKey { key: Some(2), scale: 7 }]));
+    c.push((
+        "main",
+        "setProjectMeta sets the song info",
+        vec![Op::SetProjectMeta {
+            meta: ProjectMeta {
+                title: Some("Nightdrive".into()),
+                creator: Some("A. Musician".into()),
+                license: Some("CC BY 4.0".into()),
+            },
+        }],
+    ));
+    c.push((
+        "main",
+        "setProjectMeta trims, clears blanks and clamps the length",
+        vec![
+            Op::SetProjectMeta {
+                meta: ProjectMeta { title: Some("  Pads  ".into()), creator: Some(" \t".into()), license: Some("".into()) },
+            },
+            Op::SetProjectMeta {
+                meta: ProjectMeta { title: Some(format!("x{}", "y".repeat(200))), creator: None, license: None },
+            },
+        ],
+    ));
+    c.push((
+        "main",
+        "setProjectMeta of an all-blank info clears the fields",
+        vec![
+            Op::SetProjectMeta { meta: ProjectMeta { title: Some("Nightdrive".into()), creator: None, license: None } },
+            Op::SetProjectMeta { meta: ProjectMeta::default() },
+        ],
+    ));
     c.push(("main", "setBpm moves the tempo", vec![Op::SetBpm { bpm: 140.0 }]));
     c.push(("main", "setBpm refuses a tempo out of range", vec![Op::SetBpm { bpm: 10.0 }]));
     // the tempo map: sorted on the way in, values clamped, two at one beat kept in order

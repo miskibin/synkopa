@@ -12,6 +12,7 @@ import { tempoClipChanges } from '../lib/tempoFollow';
 // taken before reads stale data afterwards). `M` never shares an object with the store.
 import { $PROXY, createMemo, createRoot, snapshot, untrack } from 'solid-js';
 import type { Catalog, Clip, Fx, Id, Insert, MidiMap, Note, Op, Pattern, Project, StateDto, TransportDto } from '../api/types';
+import { cleanMeta } from '../lib/applyOps';
 import { CC_CURVES, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, TOTAL_BEATS } from '../api/types';
 import { applyCompOp, compExtent } from '../lib/comp';
 import { batch, createSignal, createStore } from '../lib/reactive';
@@ -577,6 +578,14 @@ function applyInPlace(p: Project, op: Op, raw: Project = p) {
       if (!pts.length) delete p.sigPoints;
       else p.sigPoints = pts;
       // a pattern keeps its own stored bar: the map changes nothing about its length
+      return;
+    }
+    case 'setProjectMeta': {
+      // the same trim as `applyOps` (and the engine): the optimistic mirror matches the
+      // accepted project until the reconcile
+      const meta = { title: cleanMeta(op.meta.title), creator: cleanMeta(op.meta.creator), license: cleanMeta(op.meta.license) };
+      if (!meta.title && !meta.creator && !meta.license) delete p.meta;
+      else p.meta = meta;
       return;
     }
     default: {

@@ -96,6 +96,7 @@
             <li>Click <strong>Export…</strong> and choose where to save.<span class="result">When it finishes, the status line names the file, its length and its peak level, and how many samples clipped, if any.</span></li>
             <li>Open the file in any player and listen to the start, the loudest part and the ending.</li>
           </ol>
+          <p>An MP3 mix also carries the song's title and creator as tags — set them under <strong>File → Project info…</strong> (see <a href="projects.html#info">Projects</a>); a song with no title falls back to the project file's name.</p>
           <p>An Auto tail is at most 30 seconds long. If something keeps sounding after the end (a delay with its feedback at 100 %, a plugin that hums on its own), the export stops there and the status line says the tail was cut at the limit: turn the feedback down or automate it at the end, or choose <strong>Cut</strong>. If the export reports clipped samples, the mix is too loud: turn the faders down, or keep a Limiter or the Master effect last on the Master insert (see <a href="mastering.html">Master and measure</a>).</p>
           <h3>More settings</h3>
           <p><a href="videos/edit-feedback.mp4">Watch the quality slider and other editing controls in the desktop app (37 seconds).</a></p>
@@ -199,6 +200,7 @@
             <source src="videos/export-video-demo.mp4" type="video/mp4">
           </video>
           <p>The demo song's middle section, exported as MP4 exactly as the dialog writes it — the bars follow the spectrum, the ribbon is the waveform, and the line at the bottom is the progress.</p>
+          <p>The finished file carries the song's <strong>title, creator and license</strong> as its tags — YouTube and media players read them, so the upload shows the song's name. Set them under <strong>File → Project info…</strong>; the same tags ride on an MP3 mix (see <a href="projects.html#info">Projects</a>).</p>
           <p>The same render works from the terminal: <code>synkopa --cli -p Song.synkopa render --video --out Song.webm</code>. Write an <code>.mp4</code> name (or pass <code>--container mp4</code>) for MP4, add <code>--portrait</code> for 9:16, and <code>--cover art.jpg</code> for the background image.</p>
           <div class="note"><p>The visuals follow the app's accent colors; there is no title text on the video yet. Cover art stays as chosen per export and is remembered next time.</p></div>
         </section>

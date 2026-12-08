@@ -95,7 +95,7 @@ fn main() {
         let (wl, wr, _) = render(&fx, &lt, &rt, sr, bpm, key, scale, 512);
         let lvl = 20.0 * (rms(&wl[..n], &wr[..n]) / rms(&l, &r)).log10();
         let path = out.join(format!("{:02}-{}.mp3", i, slug(pr.name)));
-        sources::write_mp3(&path, &interleave(&[dry.clone(), (wl, wr)], sr), sr as u32, 192, None).unwrap();
+        sources::write_mp3(&path, &interleave(&[dry.clone(), (wl, wr)], sr), sr as u32, 192, None as Option<&sources::Mp3Tags>).unwrap();
         println!("{:>+5.1} dB  {}", lvl, path.display());
         // CPU at 128-sample blocks
         let (_, _, el) = render(&fx, &l, &r, sr, bpm, key, scale, 128);

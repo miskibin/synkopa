@@ -1,4 +1,4 @@
-use wave_engine::sources::{to_i16_dithered, write_mp3};
+use wave_engine::sources::{to_i16_dithered, write_mp3, Mp3Tags};
 
 fn sine(sr: u32, secs: f32, amp: f32) -> Vec<f32> {
     let n = (sr as f32 * secs) as usize;
@@ -15,10 +15,13 @@ fn mp3_size_header_and_decode() {
     let dir = std::env::temp_dir().join("wave_mp3_test");
     for (sr, kbps) in [(44_100u32, 320u32), (48_000, 128)] {
         let path = dir.join(format!("t_{sr}_{kbps}.mp3"));
-        write_mp3(&path, &sine(sr, 2.0, 0.5), sr, kbps, Some("My Song")).unwrap();
+        let tags = Mp3Tags { title: "My Song", artist: "A. Musician", comment: "CC BY 4.0" };
+        write_mp3(&path, &sine(sr, 2.0, 0.5), sr, kbps, Some(&tags)).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(&bytes[..3], b"ID3", "ID3v2 tag leads the file");
         assert!(bytes.windows(7).any(|w| w == b"My Song"), "title is in the tag");
+        assert!(bytes.windows(11).any(|w| w == b"A. Musician"), "artist is in the tag");
+        assert!(bytes.windows(9).any(|w| w == b"CC BY 4.0"), "license rides as the comment");
         assert!(bytes.windows(4).any(|w| w == b"Info"), "CBR seek and padding tag");
         let expect = kbps as f64 * 1000.0 / 8.0 * 2.0;
         let ratio = bytes.len() as f64 / expect;

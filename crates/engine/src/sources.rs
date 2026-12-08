@@ -1109,9 +1109,24 @@ pub fn to_i16_dithered(interleaved: &[f32]) -> Vec<i16> {
         .collect()
 }
 
-/// Encodes interleaved stereo float to a CBR MP3 (LAME) with an optional ID3v2 title.
+/// The ID3v2 tags an MP3 may carry. Empty strings mean the tag is absent; the tag block is
+/// only written when at least one field is set. (LAME's tag has no license slot — the
+/// project's license rides as the comment.)
+pub struct Mp3Tags<'a> {
+    pub title: &'a str,
+    pub artist: &'a str,
+    pub comment: &'a str,
+}
+
+impl<'a> Mp3Tags<'a> {
+    pub fn is_empty(&self) -> bool {
+        self.title.is_empty() && self.artist.is_empty() && self.comment.is_empty()
+    }
+}
+
+/// Encodes interleaved stereo float to a CBR MP3 (LAME) with optional ID3v2 tags.
 /// `kbps` must be one of 128, 192, 256, 320; `sr` 44100 or 48000.
-pub fn write_mp3(path: &Path, interleaved: &[f32], sr: u32, kbps: u32, title: Option<&str>) -> Result<(), String> {
+pub fn write_mp3(path: &Path, interleaved: &[f32], sr: u32, kbps: u32, tags: Option<&Mp3Tags>) -> Result<(), String> {
     use mp3lame_encoder::{Bitrate, Builder, FlushGap, Id3Tag, InterleavedPcm, Mode, Quality};
     let brate = match kbps {
         128 => Bitrate::Kbps128,
@@ -1130,10 +1145,16 @@ pub fn write_mp3(path: &Path, interleaved: &[f32], sr: u32, kbps: u32, title: Op
     b.set_mode(Mode::JointStereo).map_err(|e| format!("mp3: {e:?}"))?;
     b.set_quality(Quality::Best).map_err(|e| format!("mp3: {e:?}"))?;
     b.set_to_write_vbr_tag(true).map_err(|e| format!("mp3: {e:?}"))?;
-    if let Some(t) = title.filter(|t| !t.is_empty()) {
-        let t = t.as_bytes();
-        b.set_id3_tag(Id3Tag { title: t, artist: b"", album: b"", album_art: b"", year: b"", comment: b"" })
-            .map_err(|e| format!("mp3: {e:?}"))?;
+    if let Some(tags) = tags.filter(|t| !t.is_empty()) {
+        b.set_id3_tag(Id3Tag {
+            title: tags.title.as_bytes(),
+            artist: tags.artist.as_bytes(),
+            album: b"",
+            album_art: b"",
+            year: b"",
+            comment: tags.comment.as_bytes(),
+        })
+        .map_err(|e| format!("mp3: {e:?}"))?;
     }
     let mut enc = b.build().map_err(|e| format!("mp3: {e:?}"))?;
     let pcm = to_i16_dithered(interleaved);

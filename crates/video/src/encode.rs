@@ -34,6 +34,31 @@ pub enum Quality {
     High,
 }
 
+/// The file's metadata tags, from the project's song info ("Project info"). WebM carries
+/// them as Matroska tags (TITLE, ARTIST, LICENSE), MP4 as the matching atoms (`©nam`,
+/// `©ART`, and the license as a free-form one) — players and YouTube read title and artist.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tags {
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub license: Option<String>,
+}
+
+impl Tags {
+    /// The `-metadata` pairs, unset fields skipped: ffmpeg would happily write an empty
+    /// tag, which shows up in players as a blank row.
+    pub fn args(&self) -> Vec<(&'static str, &str)> {
+        [
+            self.title.as_deref().map(|v| ("title", v)),
+            self.artist.as_deref().map(|v| ("artist", v)),
+            self.license.as_deref().map(|v| ("license", v)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+}
+
 impl Quality {
     /// `name` is one of `"small" | "balanced" | "high"`.
     pub fn from_name(name: &str) -> Option<Self> {
@@ -61,7 +86,7 @@ impl Quality {
 
 /// The ffmpeg arguments for `container`: frames arrive on stdin as raw RGBA at the video's
 /// frame rate, the soundtrack is a WAV file. Pure, so tests pin it.
-pub fn ffmpeg_args(container: Container, quality: Quality, opts: &VideoOptions, audio: &Path, out: &Path) -> Vec<String> {
+pub fn ffmpeg_args(container: Container, quality: Quality, opts: &VideoOptions, tags: &Tags, audio: &Path, out: &Path) -> Vec<String> {
     let mut a = vec![
         "-y".into(),
         "-loglevel".into(),
@@ -124,6 +149,9 @@ pub fn ffmpeg_args(container: Container, quality: Quality, opts: &VideoOptions, 
             "+faststart".into(),
         ]),
     }
+    for (k, v) in tags.args() {
+        a.extend(["-metadata".into(), format!("{k}={v}")]);
+    }
     // the muxer is named, not guessed from the extension: the encode writes `<out>.part`
     let muxer = match container {
         Container::Webm => "webm",
@@ -161,6 +189,7 @@ pub fn encode(
     container: Container,
     quality: Quality,
     opts: &VideoOptions,
+    tags: &Tags,
     renderer: &FrameRenderer,
     audio: &Path,
     out: &Path,
@@ -169,7 +198,7 @@ pub fn encode(
 ) -> Result<(), String> {
     let part = part_path(out);
     let mut cmd = Command::new(ffmpeg);
-    cmd.args(ffmpeg_args(container, quality, opts, audio, &part)).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
+    cmd.args(ffmpeg_args(container, quality, opts, tags, audio, &part)).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
     // ffmpeg is a console program: without this the windowed app flashes a console for the
     // whole encode, and closing it kills the export
     #[cfg(windows)]
@@ -259,17 +288,35 @@ mod tests {
         let opts = VideoOptions { width: 640, height: 360, fps: 30, accent: Accent::Blue };
         let audio = Path::new("/tmp/a.wav");
         let out = Path::new("/tmp/v.webm");
-        let a = ffmpeg_args(Container::Webm, Quality::Balanced, &opts, audio, out);
+        let a = ffmpeg_args(Container::Webm, Quality::Balanced, &opts, &Tags::default(), audio, out);
         let s = a.join(" ");
         assert!(s.contains("-f rawvideo -pix_fmt rgba -s 640x360 -r 30 -i pipe:0"));
         assert!(s.contains("libvpx-vp9") && s.contains("libopus"));
         assert!(s.contains("-crf 32"), "balanced VP9: {s}");
         assert!(s.ends_with("-shortest -f webm /tmp/v.webm"));
-        let s = ffmpeg_args(Container::Mp4, Quality::High, &opts, audio, Path::new("/tmp/v.mp4")).join(" ");
+        assert!(!s.contains("-metadata"), "no tags, no metadata args: {s}");
+        let s = ffmpeg_args(Container::Mp4, Quality::High, &opts, &Tags::default(), audio, Path::new("/tmp/v.mp4")).join(" ");
         assert!(s.contains("libx264") && s.contains("aac") && s.contains("+faststart"));
         assert!(s.contains("-crf 16"), "best-quality MP4: {s}");
-        let s = ffmpeg_args(Container::Webm, Quality::Small, &opts, audio, out).join(" ");
+        let s = ffmpeg_args(Container::Webm, Quality::Small, &opts, &Tags::default(), audio, out).join(" ");
         assert!(s.contains("-crf 36"), "small VP9: {s}");
+        // the song info rides as -metadata pairs, unset fields skipped
+        let tags = Tags { title: Some("Nightdrive".into()), artist: Some("A. Musician".into()), license: None };
+        let s = ffmpeg_args(Container::Mp4, Quality::Balanced, &opts, &tags, audio, Path::new("/tmp/v.mp4")).join(" ");
+        assert!(s.contains("-metadata title=Nightdrive"), "song info tags: {s}");
+        assert!(s.contains("-metadata artist=A. Musician"), "creator as the artist tag: {s}");
+        assert!(!s.contains("license"), "unset fields are skipped: {s}");
+        let s = ffmpeg_args(
+            Container::Webm,
+            Quality::Balanced,
+            &opts,
+            &Tags { license: Some("CC BY 4.0".into()), ..Tags::default() },
+            audio,
+            out,
+        )
+        .join(" ");
+        assert!(s.contains("-metadata license=CC BY 4.0"), "license tag: {s}");
+        assert!(s.ends_with("-metadata license=CC BY 4.0 -shortest -f webm /tmp/v.webm"), "tags go before the output name: {s}");
     }
 
     #[test]

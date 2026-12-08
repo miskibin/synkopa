@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use wave_video::analysis::analyze;
 use wave_video::encode::Quality;
-use wave_video::encode::{encode, write_wav, Container};
+use wave_video::encode::{encode, write_wav, Container, Tags};
 use wave_video::render::{Accent, FrameRenderer, VideoOptions};
 
 const RATE: u32 = 48_000;
@@ -37,9 +37,21 @@ fn webm_and_mp4_come_out_valid() {
         let audio = dir.join("a.wav");
         let out = dir.join(format!("v.{}", container.ext()));
         write_wav(&mix, RATE, &audio).unwrap();
-        encode(&ffmpeg, container, Quality::Balanced, &opts, &renderer, &audio, &out, &AtomicBool::new(false), &mut |done, total| {
-            assert!(done <= total);
-        })
+        let tags = Tags { title: Some("Nightdrive".into()), artist: Some("A. Musician".into()), license: Some("CC BY 4.0".into()) };
+        encode(
+            &ffmpeg,
+            container,
+            Quality::Balanced,
+            &opts,
+            &tags,
+            &renderer,
+            &audio,
+            &out,
+            &AtomicBool::new(false),
+            &mut |done, total| {
+                assert!(done <= total);
+            },
+        )
         .unwrap();
         let size = std::fs::metadata(&out).unwrap().len();
         assert!(size > 2_000, "{} came out at {size} bytes", container.ext());
@@ -52,6 +64,10 @@ fn webm_and_mp4_come_out_valid() {
                 .output()
                 .unwrap();
             let v: serde_json::Value = serde_json::from_slice(&probe.stdout).unwrap();
+            let fmt_tags = &v["format"]["tags"];
+            assert_eq!(fmt_tags["title"].as_str(), Some("Nightdrive"), "title tag in {}: {}", container.ext(), fmt_tags);
+            assert_eq!(fmt_tags["artist"].as_str(), Some("A. Musician"), "artist tag in {}: {}", container.ext(), fmt_tags);
+            assert_eq!(fmt_tags["license"].as_str(), Some("CC BY 4.0"), "license tag in {}: {}", container.ext(), fmt_tags);
             let streams = v["streams"].as_array().unwrap();
             let codec = |kind: &str| {
                 streams.iter().find(|s| s["codec_type"] == kind).unwrap_or_else(|| panic!("no {kind} stream")).as_object().unwrap()
@@ -98,6 +114,7 @@ fn a_cancel_during_the_final_mux_removes_the_file() {
         Container::Webm,
         wave_video::encode::Quality::Balanced,
         &opts,
+        &Tags::default(),
         &renderer,
         &audio,
         &out,
