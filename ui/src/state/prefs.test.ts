@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The interface scale is a saved choice: one the user picked is kept as it is, and a value the
 // app no longer offers (a hand-edited or older profile) falls back to the default.
-const zooms: number[] = [];
+const zooms: number[] = [], detachedZooms: number[] = [];
 // the backend is not up when initPrefs runs at startup: it resolves later
 let up: () => void = () => {};
-vi.mock('../api/backend', () => ({ getBackend: () => new Promise(res => { up = () => res({ win: { setZoom: async (z: number) => { zooms.push(z); return true; } } }); }) }));
+vi.mock('../api/backend', () => ({ getBackend: () => new Promise(res => { up = () => res({ win: { setZoom: async (z: number) => { zooms.push(z); return true; } }, setDetachedZoom: async (z: number) => { detachedZooms.push(z); } }); }) }));
 vi.mock('./actions', () => ({ recoveryTick: async () => {} }));
 vi.mock('./ui', () => ({ U: {} }));
 vi.mock('./fullscreen', () => ({ setFullscreen: async () => {} }));
@@ -47,6 +47,19 @@ describe('interface scale preference', () => {
     up();
     await new Promise(r => setTimeout(r, 0));
     expect(zooms).toEqual([1.25]);
+  });
+
+  it('zooms the detached panels’ windows with the main one', async () => {
+    zooms.length = 0; detachedZooms.length = 0;
+    const m = await boot({ uiScale: 1.25 });
+    up();
+    await new Promise(r => setTimeout(r, 0));
+    expect(detachedZooms).toEqual([1.25]);
+    m.setPref('uiScale', 1.5);
+    up();
+    await new Promise(r => setTimeout(r, 0));
+    expect(zooms.at(-1)).toBe(1.5);
+    expect(detachedZooms.at(-1)).toBe(1.5);
   });
 
   it('falls back to the default for a scale that is not offered', async () => {

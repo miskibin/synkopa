@@ -84,8 +84,9 @@ pub fn ffmpeg_args(container: Container, quality: Quality, opts: &VideoOptions, 
         "1:a".into(),
     ];
     match container {
-        // `-crf` with `-b:v 0` is VP9's constant-quality mode; `cpu-used 2` trades some
-        // compression for speed, which is fine for flat-color visuals
+        // `-crf` with `-b:v 0` is VP9's constant-quality mode; `cpu-used 4` trades some
+        // compression for speed (a song-length 1080p60 encode at 2 took tens of minutes),
+        // which is fine for flat-color visuals
         Container::Webm => a.extend([
             "-c:v".into(),
             "libvpx-vp9".into(),
@@ -96,7 +97,7 @@ pub fn ffmpeg_args(container: Container, quality: Quality, opts: &VideoOptions, 
             "-deadline".into(),
             "good".into(),
             "-cpu-used".into(),
-            "2".into(),
+            "4".into(),
             "-row-mt".into(),
             "1".into(),
             "-pix_fmt".into(),
@@ -123,7 +124,12 @@ pub fn ffmpeg_args(container: Container, quality: Quality, opts: &VideoOptions, 
             "+faststart".into(),
         ]),
     }
-    a.extend(["-shortest".into(), out.display().to_string()]);
+    // the muxer is named, not guessed from the extension: the encode writes `<out>.part`
+    let muxer = match container {
+        Container::Webm => "webm",
+        Container::Mp4 => "mp4",
+    };
+    a.extend(["-shortest".into(), "-f".into(), muxer.into(), out.display().to_string()]);
     a
 }
 
@@ -138,9 +144,17 @@ pub fn write_wav(interleaved: &[f32], rate: u32, path: &Path) -> Result<(), Stri
     w.finalize().map_err(|e| e.to_string())
 }
 
+/// The file ffmpeg writes while encoding, beside `out`: renamed onto `out` only on success,
+/// so a cancel or a failure never leaves a broken video or destroys the file being replaced.
+pub fn part_path(out: &Path) -> std::path::PathBuf {
+    let mut name = out.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    name.push(".part");
+    out.with_file_name(name)
+}
+
 /// Render every frame through `renderer` and pipe it to `ffmpeg`'s stdin. `on_frame` reports
-/// `(done, total)` for progress; `cancel` stops the render, kills ffmpeg and removes the
-/// partial file.
+/// `(done, total)` for progress; `cancel` stops the render and kills ffmpeg. ffmpeg writes
+/// [`part_path`], which replaces `out` only once the encode succeeded.
 #[allow(clippy::too_many_arguments)] // the pipeline's stages, one each — like the Tauri export commands
 pub fn encode(
     ffmpeg: &Path,
@@ -153,13 +167,17 @@ pub fn encode(
     cancel: &AtomicBool,
     on_frame: &mut dyn FnMut(usize, usize),
 ) -> Result<(), String> {
-    let mut child = Command::new(ffmpeg)
-        .args(ffmpeg_args(container, quality, opts, audio, out))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("cannot start {}: {e}", ffmpeg.display()))?;
+    let part = part_path(out);
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args(ffmpeg_args(container, quality, opts, audio, &part)).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
+    // ffmpeg is a console program: without this the windowed app flashes a console for the
+    // whole encode, and closing it kills the export
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("cannot start {}: {e}", ffmpeg.display()))?;
     let mut stdin = child.stdin.take().expect("just piped");
     let stderr = child.stderr.take().expect("just piped");
     // `-loglevel error` keeps this tiny, but a pipe must still be drained or ffmpeg blocks
@@ -185,33 +203,49 @@ pub fn encode(
         Ok(())
     });
     drop(stdin); // EOF so ffmpeg can flush the file
-    match frames {
-        Err(e) => {
+    let result = match frames {
+        Err(e) if e == "cancelled" => {
             let _ = child.kill();
             let _ = child.wait();
             let _ = err_log.join();
-            let _ = std::fs::remove_file(out);
             Err(e)
+        }
+        // ffmpeg stopped reading: it exited (an encoder missing from this build, an unwritable
+        // folder), and its own message says why — far more use than "broken pipe"
+        Err(e) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            let log = err_log.join().unwrap_or_default();
+            Err(if log.trim().is_empty() { e } else { format!("ffmpeg failed: {}", log.trim()) })
         }
         Ok(()) => loop {
             // the final frames are still inside ffmpeg after our last write: a cancel that
-            // lands during the mux must kill it and remove the partial file, not report success
+            // lands during the mux must kill it, not report success
             match child.try_wait() {
-                Err(e) => return Err(format!("cannot wait for ffmpeg: {e}")),
-                Ok(Some(status)) if status.success() => return Ok(()),
-                Ok(Some(_)) => return Err(format!("ffmpeg failed: {}", err_log.join().unwrap_or_default())),
+                Err(e) => break Err(format!("cannot wait for ffmpeg: {e}")),
+                Ok(Some(status)) if status.success() => break Ok(()),
+                Ok(Some(_)) => break Err(format!("ffmpeg failed: {}", err_log.join().unwrap_or_default().trim())),
                 Ok(None) => {
                     if cancel.load(Ordering::Relaxed) {
                         let _ = child.kill();
                         let _ = child.wait();
                         let _ = err_log.join();
-                        let _ = std::fs::remove_file(out);
-                        return Err("cancelled".into());
+                        break Err("cancelled".into());
                     }
                     std::thread::sleep(std::time::Duration::from_millis(50));
                 }
             }
         },
+    };
+    match result {
+        Ok(()) => std::fs::rename(&part, out).map_err(|e| {
+            let _ = std::fs::remove_file(&part);
+            format!("{}: {e}", out.display())
+        }),
+        Err(e) => {
+            let _ = std::fs::remove_file(&part);
+            Err(e)
+        }
     }
 }
 
@@ -230,7 +264,7 @@ mod tests {
         assert!(s.contains("-f rawvideo -pix_fmt rgba -s 640x360 -r 30 -i pipe:0"));
         assert!(s.contains("libvpx-vp9") && s.contains("libopus"));
         assert!(s.contains("-crf 32"), "balanced VP9: {s}");
-        assert!(s.ends_with("-shortest /tmp/v.webm"));
+        assert!(s.ends_with("-shortest -f webm /tmp/v.webm"));
         let s = ffmpeg_args(Container::Mp4, Quality::High, &opts, audio, Path::new("/tmp/v.mp4")).join(" ");
         assert!(s.contains("libx264") && s.contains("aac") && s.contains("+faststart"));
         assert!(s.contains("-crf 16"), "best-quality MP4: {s}");

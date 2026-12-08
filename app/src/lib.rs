@@ -2203,9 +2203,17 @@ pub fn run(project_arg: Option<&str>) {
                 .cloned()
                 .ok_or("the main window is missing from tauri.conf.json")?;
             let opener = tapp.handle().clone();
-            tauri::WebviewWindowBuilder::from_config(tapp.handle(), &main_cfg)?
+            let main = tauri::WebviewWindowBuilder::from_config(tapp.handle(), &main_cfg)?
                 .on_new_window(move |url, features| detach::new_window(&opener, url, features))
                 .build()?;
+            // the detached panels go with the main window (their script lives there; on macOS
+            // they are not owned by it and would stay open, empty)
+            let closer = tapp.handle().clone();
+            main.on_window_event(move |e| {
+                if matches!(e, tauri::WindowEvent::Destroyed) {
+                    detach::close_all(&closer);
+                }
+            });
             #[cfg(target_os = "linux")]
             if let Some(window) = tapp.get_webview_window("main").filter(|_| sync_webkit_overflow) {
                 if let Err(error) = plugin_loop::sync_webkit_overflow(&window) {
@@ -2218,6 +2226,7 @@ pub fn run(project_arg: Option<&str>) {
         .invoke_handler(tauri::generate_handler![
             get_state,
             detach::close_detached,
+            detach::set_detached_zoom,
             apply_ops,
             begin_gesture,
             end_gesture,

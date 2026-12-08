@@ -183,6 +183,20 @@ export function exportOverall(p: { done: number; total: number; stage: string; f
   return Math.min(1, (p.done + inFile) / total);
 }
 
+/** 0‥1 through a video export: the mixdown is quick, encoding the frames is most of the wait,
+ *  so the bar follows the encoder's frame count instead of parking while ffmpeg runs. A
+ *  first-run ffmpeg download comes before everything and keeps the bar at the start. */
+export function videoOverall(p: { stage: string; frac: number }): number {
+  const f = Math.min(1, Math.max(0, p.frac));
+  switch (p.stage) {
+    case 'done': return 1;
+    case 'prepare': return 0.02 * f;
+    case 'render': return 0.02 + 0.18 * f;
+    case 'write': return 0.2 + 0.8 * f;
+    default: return 0; // 'download'
+  }
+}
+
 /** Milliseconds left, extrapolated from the time so far; null until there is enough to go on. */
 export function exportRemaining(elapsedMs: number, overall: number): number | null {
   if (elapsedMs < 600 || overall < 0.03) return null;

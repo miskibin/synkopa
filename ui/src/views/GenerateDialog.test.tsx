@@ -162,6 +162,57 @@ it('undo and ordinary state updates keep the session, while a project switch clo
   await resync();
 });
 
+it('a project switch during the renderer install keeps the install running', async () => {
+  const b = await getBackend();
+  await resync();
+  const state = await b.getState();
+  vi.spyOn(b, 'sketchOpen').mockResolvedValue({ ready: false, root: '/models', installable: true });
+  let finish!: () => void;
+  vi.spyOn(b, 'sketchInstall').mockImplementation(() => new Promise<void>(res => { finish = res; }));
+  const close = vi.spyOn(b, 'sketchClose');
+  const cancelDl = vi.spyOn(b, 'cancelVariationDownload');
+  openGenerate('loop');
+  render(host);
+  await wait(() => expect(button(t('sk.install'))).toBeTruthy());
+  fireEvent.click(button(t('sk.install')));
+  await wait(() => expect(finish).toBeTruthy());
+  install({ ...state, revision: state.revision + 1, replacedAt: (state.replacedAt ?? 0) + 1 });
+  settle();
+  expect(close).not.toHaveBeenCalled();
+  expect(cancelDl).not.toHaveBeenCalled();
+  expect(document.querySelector('.gen-bar')).toBeTruthy();
+  finish();
+  await resync();
+});
+
+it('a failed check offers to check again instead of spinning forever', async () => {
+  const b = await getBackend();
+  const open = vi.spyOn(b, 'sketchOpen').mockRejectedValueOnce(new Error('runtime folder unreadable'))
+    .mockResolvedValue({ ready: true, root: '/models', installable: true });
+  openGenerate('loop');
+  render(host);
+  await wait(() => expect(document.querySelector('.gendlg [role=alert]')?.textContent).toContain('runtime folder unreadable'));
+  expect(document.querySelector('.gendlg .spin')).toBeNull();
+  fireEvent.click(button(t('sk.recheck')));
+  await wait(() => expect(document.querySelector('.gen-prompt')).toBeTruthy());
+  expect(open).toHaveBeenCalledTimes(2);
+  expect(document.querySelector('.gendlg [role=alert]')).toBeNull();
+});
+
+it('reopening after a failed check checks again', async () => {
+  const b = await getBackend();
+  const open = vi.spyOn(b, 'sketchOpen').mockRejectedValueOnce(new Error('nope'))
+    .mockResolvedValue({ ready: true, root: '/models', installable: true });
+  openGenerate('loop');
+  render(host);
+  await wait(() => expect(document.querySelector('.gendlg [role=alert]')).toBeTruthy());
+  fireEvent.click(document.querySelector('.gendlg .stems-x')!);
+  settle();
+  openGenerate('loop');
+  await wait(() => expect(document.querySelector('.gen-prompt')).toBeTruthy());
+  expect(open).toHaveBeenCalledTimes(2);
+});
+
 it('shows the install as bytes and percent, and Cancel stops it', async () => {
   const b = await getBackend();
   vi.spyOn(b, 'sketchOpen').mockResolvedValue({ ready: false, root: '/models', installable: true });

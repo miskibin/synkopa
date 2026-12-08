@@ -11,6 +11,7 @@ import { lang, t } from '../lib/i18n';
 import type { TranslationKey } from '../lib/i18n';
 import { isTypingKey } from '../state/typingKeys';
 import { clipKey } from '../state/songKey';
+import { SCALES } from '../lib/pattern';
 import { setNoteClip } from '../state/noteClipboard';
 import { sungToPattern } from '../lib/vocalNotes';
 import { createMemo, For, Show } from 'solid-js';
@@ -51,7 +52,10 @@ const TOOLS: { id: Tool; key: string; label: TranslationKey; icon: string; tip: 
   { id: 'split', key: '5', label: 'd.pitch.tool.split', icon: 'M12 3v18 M5 8h4 M15 16h4', tip: 'd.pitch.tip.split' },
   { id: 'pencil', key: '6', label: 'd.pitch.tool.pencil', icon: 'M4 20l4.5-1L19 8.5 15.5 5 5 15.5z', tip: 'd.pitch.tip.pencil' },
 ];
-const SCALES = ['Chromatic', 'Major', 'Minor', 'Maj pent', 'Min pent'];
+/** Every engine scale (`pitch::scale_mask` ids, as Pitch Correct and the song key use), Chromatic first. */
+const SCALE_LIST = [...SCALES.filter(s => s[1] === 0), ...SCALES.filter(s => s[1] !== 0)];
+/** A scale id's name in the current language ("" for an id the engine does not know). */
+const pitchScaleName = (id: number) => { const sc = SCALES.find(s => s[1] === id); return sc ? t(sc[0]).toLowerCase() : ''; };
 const KW = 46, RH = RULER_H, BH = 48;
 
 const anCache = new Map<string, PitchAnalysis>();
@@ -613,7 +617,7 @@ function PitchBody(props: { clipId: number }) {
     const a = an(); if (!a) return;
     const nt = correctPitch(tuneOrInit(), a, scope(), centerPct(), driftPct(), key(), mask(), speedMs());
     commit([editOp({ notes: scope().map(i => ({ i, shift: nt.notes[i].shift, drift: nt.notes[i].drift, speed: nt.notes[i].speed ?? null })) })], t('d.pitch.op.correct'));
-    say(t('d.pitch.say.corrected', { n: scope().length, c: centerPct(), s: speedMs(), d: driftPct(), key: NOTE_NAMES[key()], scale: SCALES[scale()] }));
+    say(t('d.pitch.say.corrected', { n: scope().length, c: centerPct(), s: speedMs(), d: driftPct(), key: NOTE_NAMES[key()], scale: pitchScaleName(scale()) }));
   };
   const applyRef = () => {
     const d = draft(), tg = target(); if (!d || !tg || tg.reason) return;
@@ -765,7 +769,7 @@ function PitchBody(props: { clipId: number }) {
         <label class="plab" title={t('d.pitch.key.tip')}>{t('d.pitch.key')}
           <select class="sel" value={key()} onChange={e => setKey(+e.currentTarget.value)}><For each={NOTE_NAMES}>{(n, i) => <option value={i()}>{n}</option>}</For></select>
         </label>
-        <select class="sel" title={t('d.pitch.key.tip')} value={scale()} onChange={e => setScale(+e.currentTarget.value)}><For each={SCALES}>{(n, i) => <option value={i()}>{n}</option>}</For></select>
+        <select class="sel" title={t('d.pitch.key.tip')} value={scale()} onChange={e => setScale(+e.currentTarget.value)}><For each={SCALE_LIST}>{([label, id]) => <option value={id} selected={id === scale()}>{t(label)}</option>}</For></select>
         <Show when={pick() == null && startKey().from === 'none'}>
           <button class="smallbtn" title={t('d.pitch.key.detect.tip')} onClick={() => A.openMusicAnalysis({})}>{t('d.pitch.key.detect')}</button>
         </Show>
@@ -778,7 +782,7 @@ function PitchBody(props: { clipId: number }) {
           <NumField label={t('d.pitch.strength')} width={64} title={t('d.pitch.strength.tip')} value={centerPct} text={v => Math.round(v) + '%'} parse={parseNum} drag={(v, d) => clamp(Math.round(v + d * 0.5), 0, 100)} apply={v => setCenterPct(Math.round(clamp(v, 0, 100)))} />
           <NumField label={t('d.pitch.speed')} width={64} title={t('d.pitch.speed.tip')} value={speedMs} text={v => Math.round(v) + ' ms'} parse={parseNum} drag={(v, d) => clamp(Math.round(v + d), 0, 400)} apply={v => setSpeedMs(Math.round(clamp(v, 0, 400)))} />
           <NumField label={t('d.pitch.flatten')} width={70} title={t('d.pitch.flatten.tip')} value={driftPct} text={v => Math.round(v) + '%'} parse={parseNum} drag={(v, d) => clamp(Math.round(v + d * 0.5), 0, 100)} apply={v => setDriftPct(Math.round(clamp(v, 0, 100)))} />
-          <button class="smallbtn primary" disabled={!an()} title={t('d.pitch.macro.tip') + '\n' + t('d.pitch.explain', { c: centerPct(), s: speedMs() === 0 ? t('d.pitch.instant') : speedMs() + ' ms', d: driftPct(), key: NOTE_NAMES[key()], scale: t(('d.pitch.scale.' + scale()) as TranslationKey) })} onClick={correct}>{sel().size ? t('d.pitch.correct.sel', { n: sel().size }) : t('d.pitch.correct.all')}</button>
+          <button class="smallbtn primary" disabled={!an()} title={t('d.pitch.macro.tip') + '\n' + t('d.pitch.explain', { c: centerPct(), s: speedMs() === 0 ? t('d.pitch.instant') : speedMs() + ' ms', d: driftPct(), key: NOTE_NAMES[key()], scale: pitchScaleName(scale()) })} onClick={correct}>{sel().size ? t('d.pitch.correct.sel', { n: sel().size }) : t('d.pitch.correct.all')}</button>
         </Show>
         <Show when={mode() === 1}>
           <Show when={(refSources().length || melodies().length || draft()?.melody) && draft()} fallback={<span class="refnote">{t('d.pitch.refnote.empty')}</span>}>

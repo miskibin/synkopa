@@ -21,6 +21,7 @@ import { openSampleSearch, osDragEnd, osDragOver, osDrop } from './views/Browser
 import { FxWindow } from './views/FxWindow';
 import { MixerWindow, MixView } from './views/Mixer';
 import { hideMixer, leaveMixView, mixFront, toggleMixer } from './state/mixView';
+import { detachedWindows } from './state/detach';
 import { WindowBoundary } from './ui/PanelBoundary';
 import { chanById, routeSelectedChannels } from './state/pattern';
 import { reportKeys, reportPin } from './state/pluginWindows';
@@ -373,10 +374,18 @@ export function App() {
     let offDrop: (() => void) | null = null;
     be().onOsDrop(ev => {
       if (U.openingProject) return;
+      // a detached panel's window: the drop is hit-tested in its document (gone: nothing to drop on)
+      let doc = document;
+      if (ev.panel) {
+        const w = detachedWindows().get(ev.panel);
+        try { if (!w || w.closed) return; doc = w.document; } catch { return; }
+      }
+      const inMain = doc === document;
       // over the Channel Rack the row it lands on is marked; anywhere else the Playlist's drop hint shows
-      if (ev.type === 'over') { const rack = osDragOver(ev.x, ev.y, ev.paths); if (U.dragOver === rack) setU('dragOver', !rack); }
+      // (not over a detached window: the Playlist is not there)
+      if (ev.type === 'over') { const rack = osDragOver(ev.x, ev.y, ev.paths, doc); const hint = inMain && !rack; if (U.dragOver !== hint) setU('dragOver', hint); }
       else if (ev.type === 'leave') { osDragEnd(); setU('dragOver', false); }
-      else { setU('dragOver', false); if (ev.paths.length) osDrop(ev.paths, ev.x, ev.y, U.alt); else osDragEnd(); }
+      else { setU('dragOver', false); if (ev.paths.length) osDrop(ev.paths, ev.x, ev.y, U.alt, doc); else osDragEnd(); }
     }).then(u => { offDrop = u; });
     onCleanup(() => {
       for (const off of offInput) off();

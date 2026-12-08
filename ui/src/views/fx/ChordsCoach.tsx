@@ -9,7 +9,7 @@ import type { JSX } from '@solidjs/web';
 import { createSignal, effect, onCleanup } from '../../lib/reactive';
 import { be } from '../../api/backend';
 import type { CoachChord, Fx, InsertChords } from '../../api/types';
-import { chordAt, nextChord } from '../../lib/chordCoach';
+import { chordAt, nextChord, upcoming } from '../../lib/chordCoach';
 import { guitarShape, isBlackKey, pianoRange, shapeName, shapeText, type GuitarShape } from '../../lib/chordShapes';
 import { fmtBytes } from '../../lib/format';
 import { t } from '../../lib/i18n';
@@ -59,15 +59,20 @@ export function ChordsCoach(props: { fx: Fx; controls: JSX.Element }) {
   let bar: HTMLDivElement | undefined, lane: HTMLDivElement | undefined;
   const stop = addFrameTask(() => {
     const cs = chords(), beat = curBeat();
-    const c = chordAt(cs, beat), n = nextChord(cs, beat);
+    // inside the song loop the next chord is the one the playhead wraps to, not the one past its end
+    const loop = S.project.loop;
+    const c = chordAt(cs, beat), up = upcoming(cs, beat, loop), n = up.index;
     if (c !== cur()) setCur(c);
     if (n !== nxt()) setNxt(n);
-    const l = n >= 0 ? Math.ceil(cs[n].start - beat - 1e-6) : 0;
+    const l = n >= 0 ? Math.ceil(up.inBeats - 1e-6) : 0;
     if (l !== left()) setLeft(l);
     if (bar) {
-      // through the sounding chord; in a gap, from the chord before (or the start) to the next one
-      const from = c >= 0 ? cs[c].start : n > 0 ? cs[n - 1].end : 0;
-      const to = c >= 0 ? cs[c].end : n >= 0 ? cs[n].start : from;
+      // through the sounding chord (cut at the loop's end); in a gap, from the chord before
+      // (or the start) to the next one
+      const ahead = nextChord(cs, beat);
+      const loopEnd = loop && loop.b > loop.a && beat >= loop.a && beat < loop.b ? loop.b : Infinity;
+      const from = c >= 0 ? cs[c].start : ahead > 0 ? cs[ahead - 1].end : 0;
+      const to = Math.min(loopEnd, c >= 0 ? cs[c].end : ahead >= 0 ? cs[ahead].start : from);
       bar.style.width = to > from ? `${Math.max(0, Math.min(1, (beat - from) / (to - from))) * 100}%` : '0%';
     }
     if (lane) lane.style.transform = `translateX(${(LEAD - beat) * PXB}px)`;

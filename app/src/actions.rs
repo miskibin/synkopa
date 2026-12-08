@@ -1221,12 +1221,9 @@ pub fn export_video_to_file(
     app.wait_keys()?;
     let mut tracker = Tracker::new(progress, 1);
     tracker.file(0, &out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), bounce.from);
-    let (audio, report) = bounce.render(app.engine(), None, cancel, &mut tracker)?;
-    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-        return Err("cancelled".into());
-    }
-    // the encoder: the ffmpeg on the PATH, or one download away (the callback only fires
-    // while a download really runs, so the stage never flashes for an existing install)
+    // the encoder and the cover first: a missing ffmpeg or a bad image must not surface only
+    // after the whole mix has been bounced. The encoder is the ffmpeg on the PATH, or one
+    // download away (the callback only fires while a download really runs, so the stage never flashes for an existing install)
     let mut download_frac = -1.0f64;
     let ffmpeg = wave_video::ffmpeg::ensure(&ffmpeg_tools_dir(), cancel, &mut |done, total| {
         let frac = total.map(|t| done as f64 / t.max(1) as f64).unwrap_or(0.0);
@@ -1239,6 +1236,10 @@ pub fn export_video_to_file(
         return Err("cancelled".into());
     }
     let art = cover.map(read_cover).transpose()?;
+    let (audio, report) = bounce.render(app.engine(), None, cancel, &mut tracker)?;
+    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err("cancelled".into());
+    }
     let analysis = wave_video::analysis::analyze(&audio, bounce.rate, look.fps);
     let opts = wave_video::render::VideoOptions { width, height, fps: look.fps, accent: look.accent };
     let renderer = wave_video::render::FrameRenderer::new(&opts, analysis, art.as_ref());

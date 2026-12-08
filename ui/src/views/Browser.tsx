@@ -12,7 +12,7 @@ import { snapFloor } from '../lib/snap';
 import * as A from '../state/actions';
 import { getPeaks, peaksVersion, waveRange } from '../state/peaks';
 import { patternDataVersion, rawOf, S } from '../state/store';
-import { barOf } from '../lib/pattern';
+import { barOf, barsText } from '../lib/pattern';
 import { openMenu, say, setU, U, type MenuItem } from '../state/ui';
 import { track } from '../ui/drag';
 import { fitCanvas } from '../ui/frameLoop';
@@ -112,6 +112,16 @@ export async function importFiles(paths: string[], at?: { track: number; beat: n
   } catch (err) { say(t('d.br.loadfail', { err: String(err) })); }
 }
 
+/** Import files without a place in the Playlist (a MIDI file still opens the import dialog). */
+function importLoose(paths: string[], samples: SampleFile[] = []) {
+  const midi = paths.find(f => /\.midi?$/i.test(f));
+  if (midi) {
+    void A.midiImport({ path: midi });
+    paths = paths.filter(f => !/\.midi?$/i.test(f));
+    if (!paths.length) return;
+  }
+  return importFiles(paths, undefined, samples);
+}
 /** Import at a client point if it is over the playlist grid. */
 export function importAt(paths: string[], x: number, y: number, alt = false, samples: SampleFile[] = [], fit = false) {
   const p = gridPoint(x, y);
@@ -248,7 +258,7 @@ function PatternsTab() {
                   {id => <span class="picon" style={{ color: p.color }}><InstIcon id={id()} size={12} /></span>}
                 </Show>
                 <span class="nm">{p.name}</span>
-                <span class="meta">{t('d.br.bars', { n: p.len / barOf(p) })}</span>
+                <span class="meta">{barsText(p.len / barOf(p))}</span>
               </div>
               <PatPreview pat={p} notes={notes()} chans={chanMap()} />
             </div>;
@@ -618,8 +628,8 @@ type SampleDrop =
   | { kind: 'before' | 'after'; channel: Channel; row: HTMLElement }
   | { kind: 'append' | 'import' };
 
-function fileTarget(x: number, y: number): SampleDrop {
-  const el = document.elementFromPoint(x, y) as HTMLElement | null;
+function fileTarget(x: number, y: number, doc: Document = document): SampleDrop {
+  const el = doc.elementFromPoint(x, y) as HTMLElement | null;
   const w = el?.closest<HTMLElement>('[data-channel-window]'), win = w ? chanById(Number(w.dataset.channelWindow)) : undefined;
   if (win?.kind === 'sample') return { kind: 'replace', channel: win };
   const row = el?.closest<HTMLElement>('.rackwin [data-ch]');
@@ -636,8 +646,8 @@ const isMidi = (path: string) => /\.midi?$/i.test(path);
  * channel it edits; onto a Channel Rack row, that channel — in the current pattern either way.
  * Anywhere else (null) it becomes a new pattern with channels of its own.
  */
-function midiTarget(x: number, y: number): { pattern: Id; ch: Channel; row?: HTMLElement } | null {
-  const el = document.elementFromPoint(x, y) as HTMLElement | null, pat = curPat();
+function midiTarget(x: number, y: number, doc: Document = document): { pattern: Id; ch: Channel; row?: HTMLElement } | null {
+  const el = doc.elementFromPoint(x, y) as HTMLElement | null, pat = curPat();
   if (!el || !pat) return null;
   if (el.closest('.rollwin')) { const ch = selChan(); return ch ? { pattern: pat.id, ch } : null; }
   const row = el.closest<HTMLElement>('.rackwin [data-ch]'), ch = row ? chanById(Number(row.dataset.ch)) : undefined;
@@ -654,8 +664,8 @@ function markRow(row?: HTMLElement, kind?: 'replace' | 'before' | 'after') {
  * What a sample dragged to `x, y` would do (marking the Channel Rack row it would land on): the
  * ghost's label, or null when the point is not the rack (the Playlist / the project take it).
  */
-function sampleOver(x: number, y: number): string | null {
-  const d = fileTarget(x, y);
+function sampleOver(x: number, y: number, doc: Document = document): string | null {
+  const d = fileTarget(x, y, doc);
   if ('row' in d && d.row) markRow(d.row, d.kind);
   else markRow();
   switch (d.kind) {
@@ -676,8 +686,8 @@ const dropIndex = (d: { kind: 'before' | 'after'; channel: Channel }) => () => {
  * Channel Rack they become sampler channels (FL) — a row's edge inserts there, its middle replaces
  * the sample (the other files follow it as new channels); elsewhere they go to the Playlist / the project.
  */
-function dropFiles(files: SampleFile[], x: number, y: number, alt: boolean, fromLibrary = false) {
-  const midi = files.find(f => isMidi(f.path)), into = midi && midiTarget(x, y);
+function dropFiles(files: SampleFile[], x: number, y: number, alt: boolean, fromLibrary = false, doc: Document = document) {
+  const midi = files.find(f => isMidi(f.path)), into = midi && midiTarget(x, y, doc);
   if (midi && into) {
     // into the channel under the pointer, not a new "Synkopa Piano" channel; audio dropped with it
     // goes where audio goes
@@ -685,10 +695,14 @@ function dropFiles(files: SampleFile[], x: number, y: number, alt: boolean, from
     files = files.filter(f => !isMidi(f.path));
     if (!files.length) return;
   }
-  const d = fileTarget(x, y);
+  const d = fileTarget(x, y, doc);
   const audio = files.filter(f => !isMidi(f.path));
   // a MIDI file is never a sample: the import dialog handles it (and whatever came with it) as before
-  if (d.kind === 'import' || audio.length < files.length) return void importAt(files.map(f => f.path), x, y, alt, audio, fromLibrary);
+  if (d.kind === 'import' || audio.length < files.length) {
+    // a detached panel's window (its Mixer, say) has no Playlist to place at: into the project
+    if (doc !== document) return void importLoose(files.map(f => f.path), audio);
+    return void importAt(files.map(f => f.path), x, y, alt, audio, fromLibrary);
+  }
   if (d.kind === 'replace') {
     const [first, ...rest] = audio;
     void replaceWithFile(d.channel, first).then(() => {
@@ -709,8 +723,8 @@ function dropSource(src: Source, x: number, y: number, alt: boolean) {
 }
 
 /** What a MIDI file dragged to `x, y` would do: the ghost's label, or null (the Playlist / a new pattern take it). */
-function midiOver(x: number, y: number): string | null {
-  const into = midiTarget(x, y);
+function midiOver(x: number, y: number, doc: Document = document): string | null {
+  const into = midiTarget(x, y, doc);
   markRow(into?.row, into?.row ? 'replace' : undefined);
   return into ? t('d.br.dropMidiInto', { name: into.ch.name }) : null;
 }
@@ -720,17 +734,19 @@ let osPaths: string[] = [];
  * for a MIDI file, the Piano roll's channel) they would land in is marked and a label says what the
  * drop does; over anything else the Playlist's drop hint shows. Returns whether that is the target.
  */
-export function osDragOver(x: number, y: number, paths: string[] = []): boolean {
+export function osDragOver(x: number, y: number, paths: string[] = [], doc: Document = document): boolean {
   // the files are named when the drag enters the window, not on every move
   if (paths.length) osPaths = paths;
-  const label = osPaths.some(isMidi) ? midiOver(x, y) : sampleOver(x, y);
-  setU('ghost', label ? { x: x + 12, y: y + 8, name: label, color: '#47b8a8' } : null);
+  const label = osPaths.some(isMidi) ? midiOver(x, y, doc) : sampleOver(x, y, doc);
+  // the label follows the pointer in the main window only (over a detached panel the marked row says it)
+  setU('ghost', label && doc === document ? { x: x + 12, y: y + 8, name: label, color: '#47b8a8' } : null);
   return label != null;
 }
 export function osDragEnd() { osPaths = []; markRow(); setU('ghost', null); }
-export function osDrop(paths: string[], x: number, y: number, alt: boolean) {
+/** `doc`: the document the files were dropped on (a detached panel's window), `x, y` in it. */
+export function osDrop(paths: string[], x: number, y: number, alt: boolean, doc: Document = document) {
   osDragEnd();
-  dropFiles(paths.map(path => ({ path })), x, y, alt);
+  dropFiles(paths.map(path => ({ path })), x, y, alt, false, doc);
 }
 
 const Chev = (props: { open: boolean }) => (
