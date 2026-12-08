@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/miskibin/synkopa/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-e0558a?style=for-the-badge" alt="Download for Windows, macOS and Linux"></a>
+  <a href="https://github.com/miskibin/synkopa/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-E09600?style=for-the-badge" alt="Download for Windows, macOS and Linux"></a>
   &nbsp;
   <a href="https://www.youtube.com/watch?v=wtuHDyIQpYk"><img src="https://img.shields.io/badge/Watch%20the%20demo-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the demo on YouTube"></a>
   &nbsp;
@@ -17,9 +17,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/miskibin/synkopa/releases/latest"><img src="https://img.shields.io/github/v/release/miskibin/synkopa?label=release&color=e0558a" alt="Latest release"></a>
-  <a href="https://github.com/miskibin/synkopa/releases"><img src="https://img.shields.io/github/downloads/miskibin/synkopa/total?label=downloads&color=e0558a" alt="Total downloads"></a>
-  <a href="https://miskibin.github.io/synkopa/docs/"><img src="https://img.shields.io/badge/docs-user%20guide-e0558a" alt="User guide"></a>
+  <a href="https://github.com/miskibin/synkopa/releases/latest"><img src="https://img.shields.io/github/v/release/miskibin/synkopa?label=release&color=555" alt="Latest release"></a>
+  <a href="https://github.com/miskibin/synkopa/releases"><img src="https://img.shields.io/github/downloads/miskibin/synkopa/total?label=downloads&color=555" alt="Total downloads"></a>
+  <a href="https://miskibin.github.io/synkopa/docs/"><img src="https://img.shields.io/badge/docs-user%20guide-555" alt="User guide"></a>
 </p>
 
 <p align="center">
@@ -61,14 +61,26 @@ Not another general-purpose DAW: one built to shorten the way from an idea to a 
 
 **You're in control.** Everything runs on your machine: no account, no subscription, no cloud. Every automated step is one `Ctrl+Z`. AI agents are optional, and the source is open.
 
-**Every effect shows what it does to your audio.** The built-in effects draw from the live signal, so you see the gain reduction and the spectrum instead of guessing. Recorded in the app while a beat plays:
+## What you will not find elsewhere
 
 <table>
   <tr>
-    <td width="50%"><img src="site/img/eq-live.gif" alt="Parametric EQ on the master"><br><b>Parametric EQ.</b> The spectrum before and after moves under the curve you drag.</td>
-    <td width="50%"><img src="site/img/limit-live.gif" alt="Limiter on the master"><br><b>Limiter</b> pushed 7 dB into a −1 dBTP ceiling. The red band is what it takes off each peak.</td>
+    <td width="50%" valign="top"><img src="site/img/readme/pitch.webp" alt="Pitch editor with the notes of a vocal take"><br><b>Pitch editor and Tune to Reference</b><br>Edit a vocal note by note, or pull a take onto a guide vocal in one step. It is in the free build, next to live pitch correction and one-command Auto Vocal.</td>
+    <td width="50%" valign="top"><img src="site/img/readme/detect.webp" alt="Tempo, key and chords dialog with detected chords"><br><b>Tempo, key and chords from any audio</b><br>Right-click a clip to read its tempo, key and chord progression, then send the voiced chords to the piano roll. It runs offline on your machine.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="site/img/readme/chordsfx.webp" alt="Chords effect showing the current and next chord on piano and guitar"><br><b>Chords: play along with your own song</b><br>Shows the chord that sounds now and the one coming next, as piano keys and a guitar shape with capo, read from the audio or from your patterns.</td>
+    <td width="50%" valign="top"><img src="site/img/readme/master.webp" alt="Master effect with tone curve, loudness target and meters"><br><b>A Master that listens first</b><br>It hears the whole song, then sets tone, glue and width and brings the track to a loudness target you pick, such as Streaming −14.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="site/img/readme/resonator.webp" alt="Resonator physical-modeling instrument"><br><b>Resonator</b><br>A physical-modeling instrument: strike, pluck, bow or dust a string, wood, glass, metal or membrane body, and Mutate when you want a new sound.</td>
+    <td width="50%" valign="top"><img src="site/img/readme/compressor.webp" alt="FET Compressor with a gain reduction needle"><br><b>Effects that show their work</b><br>Every built-in effect draws from the live signal, so you see the gain reduction, the added harmonics and the reverb tail instead of guessing.</td>
   </tr>
 </table>
+
+And one thing no screenshot shows: a [`synkopa` command](#scripting-and-ai-agents-optional) that lets a script or a coding agent edit the project you have open, with every change one `Ctrl+Z` away.
+
+**Nine of the 26 built-in effects:**
 
 <p align="center"><img src="site/img/readme-plugins.webp" width="100%" alt="Nine built-in effects: FET Compressor, Saturator, Master, Pitch Correct, Reverb, Half-Speed, Stereo, Pump and Delay"></p>
 
