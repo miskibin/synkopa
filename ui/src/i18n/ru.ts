@@ -3179,7 +3179,7 @@ export const ru: Record<keyof typeof en, string> = {
   "d.set.noout": "MIDI-выходы не найдены",
   "d.set.playson": "Воспроизводить на",
   "d.set.playson.tip": "Канал (инструмент), на котором играет клавиатура. Для записи подготовьте дорожку и нажмите R — ноты попадут в новый паттерн.",
-  "d.set.follow": "Выбранный канал (Channel Rack / Piano roll)",
+  "d.set.follow": "Выбранный канал (Rack / Piano roll)",
   "d.set.firstinst": "Первый инструмент",
   "d.set.vel": "Сила нажатия",
   "d.set.vel.kbd": "С клавиатуры",
