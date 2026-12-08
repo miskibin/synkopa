@@ -75,10 +75,20 @@ describe('the mock answers renderVoice as the engine does', () => {
     await expect(be.renderVoice({ clipId: 902 })).rejects.toThrow('no lyrics');
   });
 
-  it('lists the demo bank', async () => {
+  it('lists the demo bank with its licence, and the g2p pack state', async () => {
     const be = new MockBackend();
     const banks = await be.voiceBanks();
     expect(banks.banks.length).toBeGreaterThan(0);
-    expect(banks.g2pError).toBeNull();
+    expect(banks.downloads[0].licenceNote).toBeTruthy();
+    expect(banks.downloads[0].licenceUrl).toBeTruthy();
+    expect(banks.g2p.installed).toBe(true);
+  });
+
+  it('installs a curated bank by name and refuses unknown ones', async () => {
+    const be = new MockBackend();
+    const r = await be.voiceBankInstall('Demo voice');
+    expect(r.name).toBe('Demo voice');
+    expect(r.attribution).toBeTruthy();
+    await expect(be.voiceBankInstall('No such bank')).rejects.toThrow('no downloadable voicebank');
   });
 });

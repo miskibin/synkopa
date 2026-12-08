@@ -23,6 +23,7 @@
 
 pub mod bank;
 pub mod g2p;
+pub mod install;
 pub mod phonemizer;
 pub mod render;
 
@@ -30,6 +31,7 @@ use std::path::Path;
 
 pub use bank::Bank;
 pub use g2p::G2pEn;
+pub use install::{g2p_archive_path, unpack_bank, unpack_g2p, BANK_DOWNLOADS, G2P_PACK};
 pub use render::{render_with, RenderOpts, Rendered, Renderer, Sessions, VoiceRenderer};
 
 /// `<data>/WAVE`: the app's data root (banks and the g2p pack live beside the

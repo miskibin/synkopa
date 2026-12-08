@@ -61,6 +61,8 @@ export interface EventMap {
   /** The strip in a plugin window's header: commit it as project ops (one undo step per gesture). */
   'plugin-chan': PluginChan;
   'library-progress': LibraryProgress;
+  /** A voicebank or the g2p pack downloading (`voice_bank_install` / `voice_g2p_install`); `error` set means the install failed. */
+  'voice-progress': { name: string; done: number; total: number; error?: string };
   /** The background sample analysis finished some files (`libraryAnalyze`). */
   'library-analysis': SampleAnalysisBatch;
   /** Synkopa Instruments: the piano started loading, is ready, or is not on this computer. */
@@ -181,6 +183,11 @@ export interface Backend {
    *  (notes + lyrics) stays. Muted notes sing as rests, a chord its top note (warned), slide notes are
    *  skipped. Slow: seconds of CPU. */
   renderVoice(args: { clipId: Id; bank?: string; language?: string; ifRevision?: Id }): Promise<RenderVoiceResult>;
+  /** Downloads and installs a curated voicebank (the g2p pack comes along when missing). Progress streams as
+   *  `voice-progress {name, done, total}` events; a failure arrives the same way. */
+  voiceBankInstall(name: string): Promise<{ name: string; dir: string; licenceNote: string; licenceUrl: string; attribution: string; g2p: string | null }>;
+  /** Downloads the g2p pack alone (for an already-installed bank). */
+  voiceG2pInstall(): Promise<{ dir: string }>;
   /** The whole Auto Vocal journey in one command (`synkopa auto-vocal`): measures the clip (key from
    *  `beatClipId`), bakes the rider unless `noBake` or the source was baked before, and applies the calibrated
    *  chain to the insert — same-kind effects replaced, an EQ in front stays. The bake and the chain are two undo
@@ -661,6 +668,8 @@ export function tauriBackend(): Backend {
     autoVocalPlan: a => invoke('auto_vocal_plan', { clipId: a.clipId, beatClipId: a.beatClipId ?? null, style: a.style ?? null, bakeRider: a.bakeRider ?? null }),
     bakeRider: a => invoke('bake_rider', { clipId: a.clipId, params: a.params }),
     voiceBanks: () => invoke('voice_banks'),
+    voiceBankInstall: name => invoke('voice_bank_install', { name }),
+    voiceG2pInstall: () => invoke('voice_g2p_install'),
     renderVoice: a => invoke('render_voice', { clipId: a.clipId, bank: a.bank ?? null, language: a.language ?? null, ifRevision: a.ifRevision ?? null }),
     autoVocal: async (a, onStage) => {
       // stage events are best-effort: a failed listen() must never mask the command's result,

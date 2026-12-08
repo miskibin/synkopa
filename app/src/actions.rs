@@ -711,13 +711,89 @@ pub fn render_voice(app: &dyn Host, clip: u64, bank: Option<&str>, language: Opt
     Ok(json!({ "clipId": baked, "sourceId": source, "revision": e.revision(), "bank": bank, "warnings": warnings }))
 }
 
-/// The installed voicebanks and the g2p pack's state: what the bake menu
-/// needs to be truthful (disabled with a reason, not a failed bake). No
-/// project is touched.
+/// The installed voicebanks, the curated downloadable ones (each with its
+/// licence, shown before the download starts) and the g2p pack's state: what
+/// the bake menu and the Library's voicebank section need to be truthful.
+/// No project is touched.
 pub fn voice_banks(_app: &dyn Host) -> R<Value> {
-    let banks: Vec<Value> = wave_voice::installed_banks().into_iter().map(|b| json!({ "name": b })).collect();
-    let g2p_error = wave_voice::g2p_ready_in(&wave_voice::g2p_pack_dir()).err();
-    Ok(json!({ "banks": banks, "g2pError": g2p_error }))
+    let installed = wave_voice::installed_banks();
+    let banks: Vec<Value> = installed.iter().map(|b| json!({ "name": b })).collect();
+    let downloads: Vec<Value> = wave_voice::BANK_DOWNLOADS
+        .iter()
+        .map(|d| {
+            json!({
+                "name": d.name, "bytes": d.bytes,
+                "licenceNote": d.licence_note, "licenceUrl": d.licence_url, "attribution": d.attribution,
+                "installed": installed.iter().any(|b| b.eq_ignore_ascii_case(d.name)),
+            })
+        })
+        .collect();
+    let g2p = wave_voice::g2p_ready_in(&wave_voice::g2p_pack_dir());
+    Ok(json!({
+        "banks": banks,
+        "downloads": downloads,
+        "g2p": { "installed": g2p.is_ok(), "error": g2p.err() },
+    }))
+}
+
+/// Downloads and installs a curated voicebank (SHA-256 checked), then the
+/// g2p pack when English lyrics need it and it is not there yet. Progress
+/// streams through the callback (0..total bytes, the g2p pack appended as a
+/// second leg with its own 0..total). No project is touched.
+pub fn voice_bank_install(_app: &dyn Host, name: &str, progress: &dyn Fn(u64, u64)) -> R<Value> {
+    let dl = wave_voice::BANK_DOWNLOADS.iter().find(|d| d.name.eq_ignore_ascii_case(name)).ok_or_else(|| {
+        format!(
+            "no downloadable voicebank named `{name}` (available: {})",
+            wave_voice::BANK_DOWNLOADS.iter().map(|d| d.name).collect::<Vec<_>>().join(", ")
+        )
+    })?;
+    let banks = wave_voice::banks_dir();
+    std::fs::create_dir_all(&banks).map_err(|e| format!("{}: {e}", banks.display()))?;
+    let archive = banks.join(format!("{}.zip", dl.name));
+    let leg = |bytes: u64| move |done: u64, total: u64| progress(done, bytes + total);
+    crate::models::fetch(
+        &crate::models::Download { url: dl.url, sha256: dl.sha256, bytes: dl.bytes, dst: archive.clone() },
+        None,
+        &leg(dl.bytes),
+    )?;
+    let installed = wave_voice::unpack_bank(&archive, &banks, dl.name)
+        .map_err(|e| format!("the archive was downloaded but could not be unpacked: {e}"))?;
+    let _ = std::fs::remove_file(&archive);
+    let _ = std::fs::write(installed.join("ATTRIBUTION.txt"), format!("{}\n\nFull terms: {}\n", dl.attribution, dl.licence_url));
+    // English lyrics need the g2p pack; fetch it now rather than failing the first bake
+    let mut g2p = json!(null);
+    if wave_voice::g2p_ready_in(&wave_voice::g2p_pack_dir()).is_err() {
+        let pack = wave_voice::g2p_archive_path();
+        std::fs::create_dir_all(wave_voice::g2p_pack_dir().parent().ok_or("no G2P folder")?).map_err(|e| e.to_string())?;
+        let d = &wave_voice::G2P_PACK;
+        crate::models::fetch(
+            &crate::models::Download { url: d.url, sha256: d.sha256, bytes: d.bytes, dst: pack.clone() },
+            None,
+            &leg(d.bytes),
+        )?;
+        wave_voice::unpack_g2p(&pack, &wave_voice::g2p_pack_dir())
+            .map_err(|e| format!("the g2p pack was downloaded but could not be unpacked: {e}"))?;
+        let _ = std::fs::remove_file(&pack);
+        g2p = json!(wave_voice::g2p_pack_dir().display().to_string());
+    }
+    Ok(json!({
+        "name": dl.name, "dir": installed.display().to_string(),
+        "licenceNote": dl.licence_note, "licenceUrl": dl.licence_url, "attribution": dl.attribution,
+        "g2p": g2p,
+        "revision": _app.engine().revision(),
+    }))
+}
+
+/// Downloads the g2p pack alone (for an already-installed bank).
+pub fn voice_g2p_install(_app: &dyn Host, progress: &dyn Fn(u64, u64)) -> R<Value> {
+    let d = &wave_voice::G2P_PACK;
+    let pack = wave_voice::g2p_archive_path();
+    std::fs::create_dir_all(wave_voice::g2p_pack_dir().parent().ok_or("no G2P folder")?).map_err(|e| e.to_string())?;
+    crate::models::fetch(&crate::models::Download { url: d.url, sha256: d.sha256, bytes: d.bytes, dst: pack.clone() }, None, progress)?;
+    wave_voice::unpack_g2p(&pack, &wave_voice::g2p_pack_dir())
+        .map_err(|e| format!("the g2p pack was downloaded but could not be unpacked: {e}"))?;
+    let _ = std::fs::remove_file(&pack);
+    Ok(json!({ "dir": wave_voice::g2p_pack_dir().display().to_string(), "revision": _app.engine().revision() }))
 }
 
 /// The clip's sung line (see [`render_voice`]): returns the phrase notes, the
@@ -3290,6 +3366,12 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
             render_voice(app, cid, bank, language, if_revision)
         }
         "voice_banks" => voice_banks(app),
+        "voice_bank_install" => {
+            let name =
+                arg(a, "bank").or_else(|| arg(a, "name")).and_then(Value::as_str).ok_or("BAD_ARGS: render the install with `bank`")?;
+            voice_bank_install(app, name, &|_, _| {})
+        }
+        "voice_g2p_install" => voice_g2p_install(app, &|_, _| {}),
         "auto_vocal" => {
             let cid = need_u64(a, "clipId")?;
             let beat = arg(a, "beatClipId").and_then(as_index);

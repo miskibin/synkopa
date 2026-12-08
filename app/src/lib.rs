@@ -501,6 +501,48 @@ async fn voice_banks(app: St<'_>) -> R<Value> {
     tauri::async_runtime::spawn_blocking(move || actions::voice_banks(&*a)).await.map_err(es)?
 }
 
+/// Downloads and installs a curated voicebank (and the g2p pack when it is
+/// missing) — see [`actions::voice_bank_install`]. Progress streams as
+/// `voice-progress {name, done, total}` events; a failure is announced the
+/// same way.
+#[tauri::command]
+async fn voice_bank_install(app: St<'_>, handle: AppHandle, name: String) -> R<Value> {
+    let a = app.inner().clone();
+    let h = handle.clone();
+    let tag = name.clone();
+    let emit_name = name.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        actions::voice_bank_install(&*a, &name, &|done, total| {
+            let _ = h.emit("voice-progress", json!({ "name": emit_name, "done": done, "total": total }));
+        })
+    })
+    .await
+    .map_err(es)?;
+    if let Err(e) = &res {
+        let _ = handle.emit("voice-progress", json!({ "name": tag, "done": 0, "total": 0, "error": e }));
+    }
+    res
+}
+
+/// Downloads the g2p pack alone (for an already-installed bank) — the same
+/// `voice-progress` events.
+#[tauri::command]
+async fn voice_g2p_install(app: St<'_>, handle: AppHandle) -> R<Value> {
+    let a = app.inner().clone();
+    let h = handle.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        actions::voice_g2p_install(&*a, &|done, total| {
+            let _ = h.emit("voice-progress", json!({ "name": "g2p", "done": done, "total": total }));
+        })
+    })
+    .await
+    .map_err(es)?;
+    if let Err(e) = &res {
+        let _ = handle.emit("voice-progress", json!({ "name": "g2p", "done": 0, "total": 0, "error": e }));
+    }
+    res
+}
+
 /// "Auto wokal" as one command — the whole journey `synkopa auto-vocal` runs
 /// ([`actions::auto_vocal`]): measure the clip, bake the rider unless already baked or
 /// `noBake`, put the calibrated chain on its insert. `label` names the chain's undo step.
@@ -2460,6 +2502,8 @@ pub fn run(project_arg: Option<&str>) {
             bake_rider,
             render_voice,
             voice_banks,
+            voice_bank_install,
+            voice_g2p_install,
             trim_clip,
             make_unique,
             clip_sample,

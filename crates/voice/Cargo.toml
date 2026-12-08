@@ -12,6 +12,7 @@ wave-engine.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+zip = { version = "9.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 # Same runtime line as `wave-rmvpe`: Linux loads Microsoft's ONNX Runtime at run
 # time (bundled by scripts/fetch-onnxruntime.mjs), other platforms link the

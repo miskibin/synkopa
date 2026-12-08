@@ -750,8 +750,11 @@ every note keeps its grid position. The pattern with its lyrics stays — edit a
 a repeat bake of the same notes plays the same take (the render is cached). Banks live in
 `<data>/WAVE/Voicebanks/<Name>` (a folder with its `dsconfig.yaml`), the English g2p pack in
 `<data>/WAVE/G2P/g2p-arpabet-plus`; a missing piece is reported with the exact path. Banks
-carry their own licences — read them before installing. In the app this is the Playlist
-clip menu's **Bake voice**.
+carry their own licences — read them before installing (`synkopa voice-bank` lists the
+curated downloads with their licence notes; `synkopa voice-bank --install Chiaki` downloads
+and unpacks one, the g2p pack comes along when missing, `synkopa voice-bank --g2p` fetches
+the pack alone). In the app this is the Library's Voicebanks section and the Playlist clip
+menu's **Bake voice**.
 
 ```sh
 synkopa bake-voice --clip 901                              # sing with the only installed bank

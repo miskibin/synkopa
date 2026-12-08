@@ -1966,10 +1966,36 @@ export class MockBackend implements Backend {
    *  the insert is checked first, then the plan, the bake unless the source was baked before,
    *  and the chain as ops (same-kind effects replaced, an EQ in front stays, the level
    *  suggestion folded into the limiter's gain). The chain is one undo step named `label`. */
-  /** The installed banks for the voice bake (the demo mock always has one). */
+  /** The installed banks for the voice bake (the demo mock has one installed
+   *  and offers it as the curated download with its licence). */
   async voiceBanks(): Promise<VoiceBanksResult> {
     await delay(30);
-    return { banks: [{ name: 'Demo voice' }], g2pError: null };
+    return {
+      banks: [{ name: 'Demo voice' }],
+      downloads: [
+        {
+          name: 'Demo voice', bytes: 451_343_533,
+          licenceNote: 'Works made with the demo voice may be used commercially; credit the singer.',
+          licenceUrl: 'https://example.com/demo-voice', attribution: 'Vocal: Demo voice',
+          installed: true,
+        },
+      ],
+      g2p: { installed: true, error: null },
+    };
+  }
+
+  /** The engine's `voice_bank_install` on the mock: the download is a delay
+   *  and the bank is already installed, so this resolves after the wait. */
+  async voiceBankInstall(name: string): Promise<{ name: string; dir: string; licenceNote: string; licenceUrl: string; attribution: string; g2p: string | null }> {
+    await delay(400);
+    const d = (await this.voiceBanks()).downloads.find(x => x.name === name);
+    if (!d) throw new Error(`no downloadable voicebank named ${name}`);
+    return { name: d.name, dir: `Voicebanks/${d.name}`, licenceNote: d.licenceNote, licenceUrl: d.licenceUrl, attribution: d.attribution, g2p: null };
+  }
+
+  async voiceG2pInstall(): Promise<{ dir: string }> {
+    await delay(200);
+    return { dir: 'G2P/g2p-arpabet-plus' };
   }
 
   /** The engine's `render_voice` on the mock's own pieces: the sung line's rules

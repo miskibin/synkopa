@@ -4,7 +4,7 @@ import { favs, isFav, toggleFav } from '../state/browserFavs';
 import { createMemo, For, Match, Show, Switch } from 'solid-js';
 import { batch, createSignal, createStore, effect, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
-import type { Channel, ClipKind, Id, Kit, LibFile, LibraryProgress, Op, Pattern, SampleKey, SampleOrigin, SampleTempo, Source } from '../api/types';
+import type { Channel, ClipKind, Id, Kit, LibFile, LibraryProgress, VoiceBankDownload, Op, Pattern, SampleKey, SampleOrigin, SampleTempo, Source } from '../api/types';
 import { clamp, fmtBytes, baseName } from '../lib/format';
 import { t } from '../lib/i18n';
 import { rackSampleDrop } from '../lib/rack';
@@ -930,11 +930,19 @@ function LibraryTab() {
       requestAnimationFrame(back);
     }
     let off: (() => void) | null = null;
+    let off2: (() => void) | null = null;
     be().on('library-progress', p => {
       setLib('progress', p.id, p);
       if (p.error) say(t('d.br.instfail', { id: p.id, err: p.error }));
       else if (p.done >= p.total) { setLib('progress', p.id, undefined); void refreshLib(); say(t('d.br.installed', { id: p.id })); }
     }).then(u => { off = u; });
+    be().on('voice-progress', p => {
+      if (p.name === 'g2p') setVb('g2pProgress', p.error ? undefined : { done: p.done, total: p.total });
+      else setVb('progress', p.name, p.error ? undefined : { done: p.done, total: p.total });
+      if (p.error) say(t('d.br.instfail', { id: p.name, err: p.error }));
+      else if (p.total && p.done >= p.total) say(t('d.br.installed', { id: p.name }));
+    }).then(u => { off2 = u; });
+    void refreshVoice();
     const onScroll = () => bumpLayout(1);
     const keepScroll = () => { if (listEl) libScroll = listEl.scrollTop; };
     listEl?.addEventListener('scroll', keepScroll, { passive: true });
@@ -944,7 +952,7 @@ function LibraryTab() {
     const ro = new ResizeObserver(onScroll);
     if (listEl) ro.observe(listEl);
     if (contentEl) ro.observe(contentEl);
-    onCleanup(() => { listEl?.removeEventListener('scroll', onScroll); listEl?.removeEventListener('scroll', keepScroll); ro.disconnect(); off?.(); });
+    onCleanup(() => { listEl?.removeEventListener('scroll', onScroll); listEl?.removeEventListener('scroll', keepScroll); ro.disconnect(); off?.(); off2?.(); });
   });
   // The keyboard walk: every drawn file in row order — the standard library, then the open
   // kits, then the open folders. `walkTick` covers a list's model changing (load, open, search).
@@ -964,6 +972,27 @@ function LibraryTab() {
   const install = (k: Kit) => {
     setLib('progress', k.id, { id: k.id, done: 0, total: k.bytes });
     be().libraryInstall(k.id).catch(e => { setLib('progress', k.id, undefined); say(t('d.br.insterr', { err: String(e) })); });
+  };
+  // The curated voicebanks (Bake voice): the same install-and-progress shape as the kits.
+  const [vb, setVb] = createStore<{ downloads: VoiceBankDownload[]; g2pInstalled: boolean; progress: Record<string, { done: number; total: number; error?: string } | undefined>; g2pProgress?: { done: number; total: number; error?: string } }>({ downloads: [], g2pInstalled: true, progress: {} });
+  const refreshVoice = async () => {
+    try {
+      const r = await be().voiceBanks();
+      setVb({ downloads: r.downloads, g2pInstalled: r.g2p.installed });
+    } catch { /* the library works without voicebanks */ }
+  };
+  const installVoice = (name: string, bytes: number) => {
+    setVb('downloads', d => d.name === name, 'installed', false);
+    setVb('progress', name, { done: 0, total: bytes });
+    be().voiceBankInstall(name).then(() => { setVb('progress', name, undefined); void refreshVoice(); say(t('d.br.voiceinst', { name })); }).catch(e => {
+      setVb('progress', name, undefined);
+      say(t('d.br.insterr', { err: String(e) }));
+      void refreshVoice();
+    });
+  };
+  const installG2p = () => {
+    setVb('g2pProgress', { done: 0, total: 4_327_034 });
+    be().voiceG2pInstall().then(() => { setVb('g2pProgress', undefined); void refreshVoice(); say(t('d.br.voiceinst', { name: 'g2p' })); }).catch(e => { setVb('g2pProgress', undefined); say(t('d.br.insterr', { err: String(e) })); });
   };
   const addFolder = async () => { try { setLib('folders', await be().libraryAddFolder()); if (narrowed()) loadAll(); } catch (e) { say(String(e)); } };
   const removeFolder = async (p: string) => { try { setLib('folders', await be().libraryRemoveFolder(p)); loading.delete('f:' + p); setLib('files', 'f:' + p, undefined); setLib('trunc', 'f:' + p, undefined); setLib('open', 'f:' + p, false); saveBrowserOpen(); } catch (e) { say(String(e)); } };
@@ -1136,6 +1165,53 @@ function LibraryTab() {
         </Show>
         {/* installed kits sit in the list like the library's own groups: no section header */}
         <For each={mine()}>{kitRow}</For>
+        <Show when={!narrowed()}>
+          <div class="bhead" role="presentation">
+            <span class="ell" style={{ 'text-transform': 'uppercase' }}>{t('d.br.voicebanks')}</span>
+          </div>
+          <For each={vb.downloads}>{d => {
+            const prog = () => vb.progress[d.name];
+            return (
+              <div class="kit">
+                <div class="top">
+                  <span style={{ width: '12px', flex: 'none' }} />
+                  <span class="nm ell">{d.name}</span>
+                  <Show when={!d.installed && !prog()}><button class="smallbtn primary" onClick={() => installVoice(d.name, d.bytes)} title={d.licenceNote}>{t('d.br.install')}</button></Show>
+                  <Show when={d.installed}><span class="meta">{t('d.br.kitinst')}</span></Show>
+                </div>
+                <span class="desc" style={{ 'padding-left': '20px' }}>{d.licenceNote}</span>
+                <span class="meta" style={{ 'padding-left': '20px' }}>
+                  {fmtBytes(d.bytes)} · <a class="linkbtn" href={d.licenceUrl} target="_blank" rel="noreferrer">{t('d.br.licenceterms')}</a> · {t('d.br.voicecredit', { credit: d.attribution })}
+                </span>
+                <Show when={prog()}>
+                  {p => (
+                    <div style={{ 'padding-left': '20px', display: 'flex', 'flex-direction': 'column', gap: '3px' }}>
+                      <div class="prog"><div style={{ width: clamp(p().total ? p().done / p().total : 0, 0, 1) * 100 + '%' }} /></div>
+                      <span class="meta">{p().error ? p().error : t('d.br.downloading', { n: Math.round(p().total ? p().done / p().total * 100 : 0) })}</span>
+                    </div>
+                  )}
+                </Show>
+              </div>
+            );
+          }}</For>
+          <Show when={!vb.g2pInstalled}>
+            <div class="kit">
+              <div class="top">
+                <span style={{ width: '12px', flex: 'none' }} />
+                <span class="nm ell">{t('d.br.g2p')}</span>
+                <Show when={!vb.g2pProgress}><button class="smallbtn primary" onClick={() => installG2p()}>{t('d.br.install')}</button></Show>
+              </div>
+              <span class="desc" style={{ 'padding-left': '20px' }}>{t('d.br.g2pmiss')}</span>
+              <Show when={vb.g2pProgress}>
+                {p => (
+                  <div style={{ 'padding-left': '20px' }}>
+                    <div class="prog"><div style={{ width: clamp(p().total ? p().done / p().total : 0, 0, 1) * 100 + '%' }} /></div>
+                  </div>
+                )}
+              </Show>
+            </div>
+          </Show>
+        </Show>
         <Show when={!narrowed() || folders().length}>
           <div class="bhead top tog" role="button" aria-expanded={secOpen('folders') ? 'true' : 'false'} title={t('d.br.sec.tip')} onClick={() => toggleSec('folders')}>
             <Chev open={secOpen('folders')} />

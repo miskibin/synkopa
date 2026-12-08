@@ -663,11 +663,17 @@ export interface AudioToMidiResult {
   /** After a convert: the new pattern, its channel (new or the one picked), its Playlist clip. */
   patternId?: Id; channelId?: Id; newChannel?: boolean; patternClipId?: Id | null; track?: number; revision?: number;
 }
-/** The installed voicebanks (`voice_banks`): what the voice bake can use, and why not (the g2p pack missing). */
+/** A curated downloadable voicebank (the Library's voicebank section): its licence shows before the download starts. */
+export interface VoiceBankDownload {
+  name: string; bytes: number;
+  licenceNote: string; licenceUrl: string; attribution: string;
+  installed: boolean;
+}
+/** `voice_banks`: the installed voicebanks (what the bake uses), the curated downloads, and the g2p pack's state. */
 export interface VoiceBanksResult {
   banks: { name: string }[];
-  /** Why the phonemizer's g2p pack cannot be used, when it cannot. */
-  g2pError: string | null;
+  downloads: VoiceBankDownload[];
+  g2p: { installed: boolean; error: string | null };
 }
 /** `render_voice`: the pattern clip's lyrics baked into a sung vocal clip. `warnings` = what the
  *  sung line adjusted (a chord's lower notes, an unpitched note). */
