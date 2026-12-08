@@ -9,12 +9,12 @@ import { be } from '../api/backend';
 import { t } from '../lib/i18n';
 import { baseName, fmtBytes } from '../lib/format';
 import {
-  exportBytes, exportOverall, exportRange, exportRemaining, exportSeconds, fmtExportLen, fmtMs, hasLoop, overviewRuns, patternProject,
-  QUALITY_STOPS, qualityIndex, qualityText, songEnd, stemInserts, wavePath,
+  exportBytes, exportOverall, exportRange, exportRemaining, exportSeconds, fmtExportLen, fmtMs, hasLoop, patternProject,
+  QUALITY_STOPS, qualityIndex, qualityText, stemInserts, wavePath,
   type ExportEncoding,
 } from '../lib/export';
-import type { Id, Project } from '../api/types';
-import type { AutoTailResult, ExportAudioOptions, ExportProgress, ExportVideoOptions } from '../api/types';
+import type { AutoTailResult, ExportAudioOptions, ExportProgress } from '../api/types';
+import { RangeMap } from './exportRangeMap';
 import { S } from '../state/store';
 import { say, setU, U } from '../state/ui';
 import { cancelExportOrClose } from '../state/actions';
@@ -37,8 +37,6 @@ type Saved = {
   /** Before the slider: the format ('wav' | 'flac' | 'mp3'; `mp3`/`stemsMp3` before FLAC) and its settings. */
   fmt?: string; stemsFmt?: string; mp3?: boolean; stemsMp3?: boolean; kb?: number; wavBits?: number; flacBits?: number;
   stems?: boolean; master?: boolean; dither?: boolean; dither16?: boolean; rate?: number;
-  /** The visualizer video: on, its container ('webm' | 'mp4'), 9:16 layout, and cover art path. */
-  video?: boolean; container?: string; portrait?: boolean; cover?: string;
   /** `tail` is the pre-Auto index (Cut, 2 s, 8 s, Wrap); `tailMode` replaced it. */
   tail?: number; tailMode?: TailMode; more?: boolean;
 };
@@ -79,11 +77,6 @@ function ExportDialog() {
   const [stemsQ, setStemsQ] = createSignal(savedQuality(saved, true));
   const [stems, setStems] = createSignal(!!saved.stems);
   const [master, setMaster] = createSignal(saved.master !== false);
-  // the visualizer video: the same range and tail, but its own output settings
-  const [video, setVideo] = createSignal(saved.video === true);
-  const [portrait, setPortrait] = createSignal(saved.portrait === true);
-  const [container, setContainer] = createSignal<'webm' | 'mp4'>(saved.container === 'mp4' ? 'mp4' : 'webm');
-  const [cover, setCover] = createSignal(saved.cover && typeof saved.cover === 'string' ? saved.cover : '');
   const [more, setMore] = createSignal(saved.more === true);
   // 16-bit is dithered unless turned off (truncation distortion is audible there); 24-bit keeps its own choice
   const [dither24, setDither24] = createSignal(saved.dither === true);
@@ -93,7 +86,6 @@ function ExportDialog() {
       localStorage.setItem(FKEY, JSON.stringify({
         enc: QUALITY_STOPS[mixQ()], stemsEnc: QUALITY_STOPS[stemsQ()], stems: stems(), master: master(),
         dither: dither24(), dither16: dither16(), rate: RATES[rateI()], tailMode: tailMode(), more: more(),
-        video: video(), container: container(), portrait: portrait(), cover: cover(),
       } satisfies Saved));
     } catch { /* ignore */ }
   };
@@ -108,36 +100,28 @@ function ExportDialog() {
   const mp3 = () => fmt() === 'mp3';
   const wav = () => fmt() === 'wav';
   const flac = () => fmt() === 'flac';
-  /** The PCM bit depth; MP3 has none (16, so its unused dither choice reads like the 16-bit one),
-   *  and a video has none either (its soundtrack is the mixdown, codec-handled). */
-  const pcmBits = (): 16 | 24 | 32 | null => { if (video()) return null; const e = enc(); return e.format === 'mp3' ? null : e.bits; };
+  /** The PCM bit depth; MP3 has none (16, so its unused dither choice reads like the 16-bit one). */
+  const pcmBits = (): 16 | 24 | 32 | null => { const e = enc(); return e.format === 'mp3' ? null : e.bits; };
   const bits = () => pcmBits() ?? 16;
   const dither = () => pcmBits() === 16 ? dither16() : pcmBits() === 24 && dither24();
   const setDither = (v: boolean) => { (bits() === 16 ? setDither16 : setDither24)(v); remember(); };
-  const canWrap = () => wav() && useLoop() && !video();
+  const canWrap = () => wav() && useLoop();
   const tailChoice = (): TailMode => tailMode() === 'wrap' && !canWrap() ? 'auto' : tailMode();
-  const wrapWhy = () => video() ? t('a.ex.wrapVideo') : !useLoop() ? t('a.ex.wrapNeedsSel') : t('a.ex.wrapNeedsWav');
+  const wrapWhy = () => !useLoop() ? t('a.ex.wrapNeedsSel') : t('a.ex.wrapNeedsWav');
   const encText = () => qualityText(enc()) + (dither() ? ' + dither' : '');
-  /** The progress line's encoding for a video: container and pixel size (no quality slider). */
-  const vText = () => `${container().toUpperCase()} · ${portrait() ? '1080×1920' : '1920×1080'}`;
 
   const stemNames = () => {
     const id = patId(), p = id != null ? patternProject(S.project, id) : S.project;
     return [...(master() ? ['Master'] : []), ...stemInserts(p).map(m => m.name.trim() || `Insert ${m.id}`)];
   };
-  const pickCover = async () => { const p = await be().pickCoverArt(); if (p) { setCover(p); remember(); } };
-  const coverName = () => cover().split(/[\\/]/).pop() ?? '';
   const nFiles = () => stemNames().length;
   const range = () => exportRange(S.project, useLoop(), patId());
   // a pattern bounce plays at one constant tempo (the base BPM, like PAT mode): the song's
   // map would apply to pattern-local beats
   // an automatic tail's length is known only once rendered: the summary shows the length without it, "+ tail"
   const seconds = () => exportSeconds(range().from, range().to, S.project.bpm, 0, patId() != null ? undefined : S.project.tempoPoints);
-  // the video's size is content-dependent: ~2 Mbps of VP9 for 1080p visualizer content (flat
-  // colors compress well, portrait needs less) plus the 192 kbps soundtrack
-  const vBytes = () => seconds() * ((portrait() ? 1.2 : 2.0) + (container() === 'mp4' ? 0.2 : 0)) * 1_000_000 / 8 + seconds() * 192_000 / 8;
-  const bytes = () => video() ? vBytes() : exportBytes(seconds(), RATES[rateI()], enc()) * (stems() ? nFiles() : 1);
-  const songName = () => (S.path ? baseName(S.path).replace(/\.(synkopa|wave)$/i, '') : 'Song') + '.' + (video() ? container() : fmt());
+  const bytes = () => exportBytes(seconds(), RATES[rateI()], enc()) * (stems() ? nFiles() : 1);
+  const songName = () => (S.path ? baseName(S.path).replace(/\.(synkopa|wave)$/i, '') : 'Song') + '.' + fmt();
 
   // ---- progress
   const [busy, setBusy] = createSignal(false);
@@ -158,12 +142,10 @@ function ExportDialog() {
   const elapsed = () => Math.max(0, now() - startedAt());
   const overall = () => prog() ? exportOverall(prog()!) : 0;
   const remaining = () => exportRemaining(elapsed(), overall());
-  // audio seconds rendered per wall-clock second, over the whole export so far; a video's
-  // download and encode draw frames, not audio seconds, so they report no speed
+  // audio seconds rendered per wall-clock second, over the whole export so far
   const speed = () => {
     const p = prog();
     if (!p || elapsed() < 600) return null;
-    if (video() && p.stage !== 'render' && p.stage !== 'prepare') return null;
     const audio = (p.done + (p.stage === 'render' ? p.frac : p.stage === 'prepare' ? 0 : 1)) * seconds();
     return audio / (elapsed() / 1000);
   };
@@ -183,8 +165,7 @@ function ExportDialog() {
     const p = prog();
     if (!p) return stems() ? t('a.ex.waitFolder') : t('a.ex.waitPick');
     if (p.stage === 'prepare') return t('a.ex.sPrepare');
-    if (p.stage === 'download') return t('a.ex.sDownload');
-    if (p.stage === 'write') return video() ? t('a.ex.sEncode') : t('a.ex.sWrite', { fmt: mp3() ? 'MP3' : flac() ? 'FLAC' : 'WAV' });
+    if (p.stage === 'write') return t('a.ex.sWrite', { fmt: mp3() ? 'MP3' : flac() ? 'FLAC' : 'WAV' });
     return stems() ? t('a.ex.pStem', { i: Math.min(p.done + 1, p.total), n: p.total, name: p.name }) : t('a.ex.pMix', { name: p.name || songName() });
   };
 
@@ -195,21 +176,6 @@ function ExportDialog() {
     setBusy(true); setU('exportBusy', true); setErr(null); setProg(null);
     try {
       const common = { useLoop: useLoop(), pattern: patId(), tail: 0, autoTail: tailChoice() === 'auto', sampleRate: RATES[rateI()] };
-      if (video()) {
-        const options: ExportVideoOptions = { ...common, container: container(), portrait: portrait(), coverArt: cover() || undefined };
-        const r = await be().exportVideo(options);
-        setU('exportBusy', false);
-        if (!U.exportOpen) return; // dialog was closed (Escape) while bouncing
-        if (r.cancelled) {
-          if (prog()) say(t('a.ex.cancelled'));
-          setBusy(false); setProg(null);
-          return;
-        }
-        const peak = r.stats.silent ? t('a.ex.silence') : r.stats.peakDbfs.toFixed(1) + ' dBFS';
-        say(t('a.ex.doneVideo', { name: baseName(r.out), w: r.width, h: r.height, len: fmtExportLen(r.stats.seconds), peak }) + tailText(r) + tookText());
-        setU('exportOpen', false);
-        return;
-      }
       const options: ExportAudioOptions = mp3()
         ? { ...common, format: 'mp3', mp3Kbps: (enc() as { kbps: number }).kbps }
         : flac()
@@ -302,7 +268,7 @@ function ExportDialog() {
                 <span class={{ exover: over() && !(wav() && bits() === 32) }}>
                   {t('a.ex.peak', { db: peakDb() })}{over() ? ' · ' + (wav() && bits() === 32 ? t('a.ex.peakFloat') : t('a.ex.peakClip')) : ''}
                 </span>
-                <span>{video() ? vText() : `${encText()} · ${RATES[rateI()] / 1000} kHz`}</span>
+                <span>{encText()} · {RATES[rateI()] / 1000} kHz</span>
               </div>
             </Show>
             <Show when={stems()}>
@@ -333,14 +299,11 @@ function ExportDialog() {
 
             <div class="expair">
               <div class="exseg tall" role="radiogroup" aria-label={t('a.ex.output')}>
-                <button role="radio" aria-checked={ck(!stems() && !video())} class={{ on: !stems() && !video() }} title={t('a.ex.mixTip')} onClick={e => { if (stems() !== false || video()) settleSelection(e.currentTarget.querySelector('svg')); setStems(false); setVideo(false); remember(); }}>
+                <button role="radio" aria-checked={ck(!stems())} class={{ on: !stems() }} title={t('a.ex.mixTip')} onClick={e => { if (stems() !== false) settleSelection(e.currentTarget.querySelector('svg')); setStems(false); remember(); }}>
                   <svg viewBox="0 0 30 14" aria-hidden="true"><path d="M2 7h2l1.5-4 2 8 2-6 2 4 2-5 2 7 2-6 2 5 2-3 1.5 2H28" /></svg>{t('a.ex.mix')}
                 </button>
-                <button role="radio" aria-checked={ck(stems())} class={{ on: stems() }} title={t('a.ex.outputTip')} onClick={e => { if (stems() !== true || video()) settleSelection(e.currentTarget.querySelector('svg')); setStems(true); setVideo(false); remember(); }}>
+                <button role="radio" aria-checked={ck(stems())} class={{ on: stems() }} title={t('a.ex.outputTip')} onClick={e => { if (stems() !== true) settleSelection(e.currentTarget.querySelector('svg')); setStems(true); remember(); }}>
                   <svg viewBox="0 0 30 14" aria-hidden="true"><path d="M4 2.5h22M4 7h22M4 11.5h22" /></svg>{t('a.ex.stems')}
-                </button>
-                <button role="radio" aria-checked={ck(video())} class={{ on: video() }} title={t('a.ex.videoTip')} onClick={e => { if (!video()) settleSelection(e.currentTarget.querySelector('svg')); setVideo(true); setStems(false); remember(); }}>
-                  <svg viewBox="0 0 30 14" aria-hidden="true"><path d="M3 12h24M7 9.5V5M10.6 9.5V3.5M14.2 9.5V6M17.8 9.5V4M21.4 9.5V7M25 9.5V5.5" /></svg>{t('a.ex.video')}
                 </button>
               </div>
               <div class="exseg tall" role="radiogroup" aria-label={t('a.ex.tail')}>
@@ -364,34 +327,7 @@ function ExportDialog() {
               </label>
             </Show>
 
-            <Show when={video()}>
-              <div class="expair">
-                <div class="exseg tall" role="radiogroup" aria-label={t('a.ex.shape')}>
-                  <button role="radio" aria-checked={ck(!portrait())} class={{ on: !portrait() }} title={t('a.ex.shapeTip')} onClick={e => { if (portrait()) settleSelection(e.currentTarget.querySelector('svg')); setPortrait(false); remember(); }}>
-                    <svg viewBox="0 0 30 14" aria-hidden="true"><rect x="4" y="3" width="22" height="8" rx="1.5" /></svg>16:9
-                  </button>
-                  <button role="radio" aria-checked={ck(portrait())} class={{ on: portrait() }} title={t('a.ex.shapeTip')} onClick={e => { if (!portrait()) settleSelection(e.currentTarget.querySelector('svg')); setPortrait(true); remember(); }}>
-                    <svg viewBox="0 0 30 14" aria-hidden="true"><rect x="11" y="1" width="8" height="12" rx="1.5" /></svg>9:16
-                  </button>
-                </div>
-                <div class="exseg tall" role="radiogroup" aria-label={t('a.ex.vformat')}>
-                  <button role="radio" aria-checked={ck(container() === 'webm')} class={{ on: container() === 'webm' }} title={t('a.ex.webmTip')} onClick={() => { setContainer('webm'); remember(); }}>WebM</button>
-                  <button role="radio" aria-checked={ck(container() === 'mp4')} class={{ on: container() === 'mp4' }} title={t('a.ex.mp4Tip')} onClick={() => { setContainer('mp4'); remember(); }}>MP4</button>
-                </div>
-              </div>
-              <div class="row excover">
-                <button class="smallbtn" onClick={() => void pickCover()}>{cover() ? t('a.ex.coverChange') : t('a.ex.coverPick')}</button>
-                <Show when={cover()}>
-                  <button class="smallbtn" aria-label={t('a.ex.coverClear')} title={t('a.ex.coverClear')} onClick={() => { setCover(''); remember(); }}>×</button>
-                </Show>
-                <span class="mono" title={cover()}>{coverName()}</span>
-                <span class="mono exsize">≈ {fmtBytes(vBytes())}</span>
-              </div>
-            </Show>
-
-            <Show when={!video()}>
-              <Quality index={q} pick={setQ} size={fmtBytes(bytes())} />
-            </Show>
+            <Quality index={q} pick={setQ} size={fmtBytes(bytes())} />
 
             <button class={['exmore', { open: more() }]} aria-expanded={ck(more())} onClick={() => { setMore(!more()); remember(); }}><i />{t('a.ex.more')}</button>
             <Show when={more()}>
@@ -476,43 +412,3 @@ function Quality(p: { index: () => number; pick: (i: number) => void; size: stri
   );
 }
 
-const MAP_ROWS = 5, MAP_COLS = 160;
-/** Share of the strip kept free on the right for the tail. */
-const MAP_TAIL = 0.06;
-
-/** What the export covers, drawn small: the Playlist's clips (for a pattern, its notes per
- *  channel) with the rendered range framed, and the tail fading out after it (Auto) or folded
- *  back onto its start (Wrap, with an arrow from the end to the start). */
-function RangeMap(p: { project: Project; pattern: Id | null; loop: boolean; tail: TailMode }) {
-  const view = () => {
-    const pr = p.project;
-    if (p.pattern != null) {
-      const pt = pr.patterns.find(x => x.id === p.pattern);
-      const r = exportRange(pr, false, p.pattern);
-      const notes = pt?.notes ?? [];
-      const chans = [...new Set(notes.map(n => n.ch))];
-      const spans = notes.map(n => ({ lane: chans.indexOf(n.ch), from: n.step / 4, to: (n.step + Math.max(n.len, 0.5)) / 4 }));
-      return { span: r.to, from: r.from, to: r.to, notes: true, runs: overviewRuns(spans, Math.max(1, chans.length), r.to, MAP_ROWS, MAP_COLS) };
-    }
-    const r = exportRange(pr, p.loop, null);
-    const span = Math.max(songEnd(pr), r.to);
-    const spans = pr.clips.filter(c => !c.muted).map(c => ({ lane: c.track, from: c.start, to: c.start + c.len }));
-    return { span, from: r.from, to: r.to, notes: false, runs: overviewRuns(spans, Math.max(1, pr.tracks.length), span, MAP_ROWS, MAP_COLS) };
-  };
-  const k = 100 * (1 - MAP_TAIL);
-  const pct = (beat: number) => beat / Math.max(1e-9, view().span) * k;
-  const col = (c: number) => c / MAP_COLS * k;
-  const sel = () => ({ left: pct(view().from) + '%', width: Math.max(0.4, pct(view().to) - pct(view().from)) + '%' });
-  return (
-    <div class={['exrange', p.tail]} aria-hidden="true">
-      <For each={view().runs}>{r => (
-        <i class={{ n: view().notes }} style={{ top: 3 + r.row * 4.5 + 'px', left: col(r.a) + '%', width: `max(1px, calc(${col(r.b - r.a)}% - 1px))` }} />
-      )}</For>
-      <Show when={p.tail !== 'cut'}>
-        <div class="tl" style={{ left: (p.tail === 'wrap' ? pct(view().from) : pct(view().to)) + '%', width: 100 * MAP_TAIL + '%' }} />
-      </Show>
-      <div class="sel" style={sel()} />
-      <Show when={p.tail === 'wrap'}><div class="wrapa" style={sel()} /></Show>
-    </div>
-  );
-}

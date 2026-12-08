@@ -7,19 +7,51 @@ use tiny_skia::{
     Color, ColorU8, FillRule, GradientStop, LineCap, LinearGradient, Paint, PathBuilder, Pixmap, Point, Rect, SpreadMode, Stroke, Transform,
 };
 
-/// House surface + accent tokens (the dark theme's `viz`/`blue`/`blueHi` in `ui/src/ui/theme.ts`);
-/// the video keeps the app's look.
+/// The dark theme's `viz` surface token (`ui/src/ui/theme.ts`); the video keeps the app's look.
 const BG: [u8; 3] = [0x0f, 0x11, 0x15];
-const ACCENT: [u8; 3] = [0x4f, 0x8e, 0xf7];
-const ACCENT_HI: [u8; 3] = [0x8f, 0xb6, 0xff];
 /// Response curve of the bars: expands quiet bands so the low end reads without clipping peaks.
 const GAMMA: f32 = 0.7;
 
-/// Video geometry plus the decoded cover art the renderer fits behind the visuals.
+/// The looks the export dialog offers: each is one accent color, whose lighter companion
+/// highlights. The names are the dialog's; the colors are the app theme's accents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Accent {
+    Blue,
+    Emerald,
+    Amber,
+    Mono,
+}
+
+impl Accent {
+    /// `name` is one of `"blue" | "emerald" | "amber" | "mono"`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "blue" => Some(Self::Blue),
+            "emerald" => Some(Self::Emerald),
+            "amber" => Some(Self::Amber),
+            "mono" => Some(Self::Mono),
+            _ => None,
+        }
+    }
+
+    /// `(base, highlight)` — the highlight is the same hue, lighter.
+    pub fn colors(self) -> ([u8; 3], [u8; 3]) {
+        match self {
+            Self::Blue => ([0x4f, 0x8e, 0xf7], [0x8f, 0xb6, 0xff]),
+            Self::Emerald => ([0x4e, 0xc0, 0x8a], [0x93, 0xe6, 0xc0]),
+            Self::Amber => ([0xe0, 0xa4, 0x4a], [0xf2, 0xcd, 0x92]),
+            Self::Mono => ([0xa8, 0xb0, 0xbb], [0xee, 0xf1, 0xf5]),
+        }
+    }
+}
+
+/// Video geometry, the accent to draw with, plus the decoded cover art the renderer fits
+/// behind the visuals.
 pub struct VideoOptions {
     pub width: u32,
     pub height: u32,
     pub fps: u32,
+    pub accent: Accent,
 }
 
 /// Decoded cover art pixels (RGBA8, row-major, `width * height * 4`).
@@ -43,6 +75,8 @@ pub struct FrameRenderer {
     scope_y: f32,
     scope_amp: f32,
     scope_span: (f32, f32),
+    accent: [u8; 3],
+    accent_hi: [u8; 3],
 }
 
 impl FrameRenderer {
@@ -56,6 +90,7 @@ impl FrameRenderer {
         let bars = (0..bands).map(|b| (w * bar_from + b as f32 * slot + slot * 0.18, slot * 0.64)).collect();
         let (baseline, max_bar, scope_y, scope_amp) =
             if portrait { (h * 0.58, h * 0.20, h * 0.72, h * 0.06) } else { (h * 0.62, h * 0.24, h * 0.78, h * 0.07) };
+        let (accent, accent_hi) = opts.accent.colors();
         Self {
             w: opts.width,
             h: opts.height,
@@ -67,6 +102,8 @@ impl FrameRenderer {
             scope_y,
             scope_amp,
             scope_span: (w * bar_from, w * bar_to),
+            accent,
+            accent_hi,
         }
     }
 
@@ -95,7 +132,7 @@ impl FrameRenderer {
             let path = PathBuilder::from_rect(rect);
             pix.fill_path(
                 &path,
-                &paint(lerp(&ACCENT, &ACCENT_HI, t.clamp(0.0, 1.0)), 0.92),
+                &paint(lerp(&self.accent, &self.accent_hi, t.clamp(0.0, 1.0)), 0.92),
                 FillRule::Winding,
                 Transform::identity(),
                 None,
@@ -106,7 +143,7 @@ impl FrameRenderer {
         let frac = (frame + 1) as f32 / self.analysis.frames as f32;
         let rect = Rect::from_xywh(0.0, self.h as f32 - 3.0, self.w as f32 * frac, 3.0).expect("progress rect");
         let path = PathBuilder::from_rect(rect);
-        pix.fill_path(&path, &paint(ACCENT_HI, 0.9), FillRule::Winding, Transform::identity(), None);
+        pix.fill_path(&path, &paint(self.accent_hi, 0.9), FillRule::Winding, Transform::identity(), None);
     }
 
     fn background(&self, pix: &mut Pixmap) {
@@ -159,11 +196,11 @@ impl FrameRenderer {
         }
         ribbon.close();
         if let Some(path) = ribbon.finish() {
-            pix.fill_path(&path, &paint(ACCENT, 0.45), FillRule::Winding, Transform::identity(), None);
+            pix.fill_path(&path, &paint(self.accent, 0.45), FillRule::Winding, Transform::identity(), None);
         }
         if let Some(path) = line.finish() {
             let stroke = Stroke { width: 1.6, line_cap: LineCap::Round, ..Stroke::default() };
-            pix.stroke_path(&path, &paint(ACCENT_HI, 0.9), &stroke, Transform::identity(), None);
+            pix.stroke_path(&path, &paint(self.accent_hi, 0.9), &stroke, Transform::identity(), None);
         }
     }
 }

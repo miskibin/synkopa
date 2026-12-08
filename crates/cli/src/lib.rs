@@ -163,6 +163,8 @@ FILES
   render --out file.wav|.flac|.mp3 [--from B --to B --tail SEC|auto --rate HZ --format wav|flac|mp3 --kbps 128|192|256|320]
                                            bounce offline (.flac/.mp3 chosen by the extension); prints level stats
   render --video --out file.webm|.mp4 [--portrait] [--cover IMAGE] [--container webm|mp4]
+                                           [--resolution 720] [--fps 60] [--accent blue|emerald|amber|mono]
+                                           [--quality small|balanced|high]
                                            visualizer video of the song (or --from/--to/--pattern): spectrum
                                            bands, an oscilloscope and optional cover art, with the mix as the
                                            soundtrack; ffmpeg comes from the PATH or is downloaded once
@@ -1302,7 +1304,8 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                     "stems": a.has("stems"), "master": !a.has("no-master"),
                     "pattern": a.num("pattern").map_err(u)?,
                     "video": a.has("video"), "container": a.get("container"), "portrait": a.has("portrait"),
-                    "cover": a.get("cover"),
+                    "cover": a.get("cover"), "resolution": a.num("resolution").map_err(u)?, "fps": a.num("fps").map_err(u)?,
+                    "accent": a.get("accent"), "quality": a.get("quality"),
                 }),
             )
         }

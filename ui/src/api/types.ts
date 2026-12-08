@@ -1057,8 +1057,16 @@ export type ExportStemsResult =
 export interface ExportVideoOptions extends ExportRangeOptions {
   /** WebM (VP9 + Opus) by default; MP4 is H.264 + AAC. */
   container?: 'webm' | 'mp4';
-  /** 1080×1920 (Shorts/TikTok/Reels) instead of 1920×1080. */
+  /** 1080×1920-class (Shorts/TikTok/Reels) instead of 16:9. */
   portrait?: boolean;
+  /** 720-class (1280×720 or 720×1280) instead of 1080-class. */
+  resolution?: 1080 | 720;
+  /** 30 (default) or 60 frames per second. */
+  fps?: 30 | 60;
+  /** The visuals' accent: the app's blue (default), or emerald, amber, mono. */
+  accent?: 'blue' | 'emerald' | 'amber' | 'mono';
+  /** Size against fidelity: "small" | "balanced" (default) | "high". */
+  quality?: 'small' | 'balanced' | 'high';
   /** Path of an image (PNG/JPEG) drawn dimmed behind the visuals. */
   coverArt?: string;
   wrapTail?: boolean;

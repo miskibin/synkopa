@@ -1109,12 +1109,19 @@ pub struct VideoLook {
     pub container: wave_video::encode::Container,
     /// 9:16 portrait (Shorts/TikTok/Reels) instead of 16:9 landscape.
     pub portrait: bool,
+    /// 1280×720-class instead of 1920×1080-class.
+    pub small: bool,
+    pub fps: u32,
+    pub accent: wave_video::render::Accent,
+    pub quality: wave_video::encode::Quality,
 }
 
 impl VideoLook {
     /// `container`: "webm" (default) or "mp4" — `out`'s extension decides when the argument is
-    /// absent; `portrait`: true for 1080×1920.
-    fn parse(a: &Value, out: &Path) -> R<Self> {
+    /// absent; `portrait` for 1080×1920; `resolution`: 1080 (default) or 720; `fps`: 30 (default)
+    /// or 60; `accent`: "blue" (default) | "emerald" | "amber" | "mono"; `quality`:
+    /// "balanced" (default) | "small" | "high".
+    pub fn parse(a: &Value, out: &Path) -> R<Self> {
         let by_ext =
             out.extension().and_then(|e| e.to_str()).and_then(|ext| ["webm", "mp4"].into_iter().find(|f| ext.eq_ignore_ascii_case(f)));
         let container = match arg(a, "container").and_then(Value::as_str).or(by_ext) {
@@ -1122,12 +1129,39 @@ impl VideoLook {
             Some("mp4") => wave_video::encode::Container::Mp4,
             Some(c) => return Err(format!("`container` is \"webm\" or \"mp4\", not `{c}`")),
         };
-        Ok(Self { container, portrait: arg(a, "portrait").and_then(Value::as_bool).unwrap_or(false) })
+        let small = match arg(a, "resolution").map(Value::as_f64) {
+            None | Some(None) | Some(Some(1080.0)) => false,
+            Some(Some(720.0)) => true,
+            Some(Some(other)) => return Err(format!("`resolution` is 1080 or 720, not {other}")),
+        };
+        let fps = match arg(a, "fps").map(Value::as_f64) {
+            None | Some(None) | Some(Some(30.0)) => 30,
+            Some(Some(60.0)) => 60,
+            Some(Some(other)) => return Err(format!("`fps` is 30 or 60, not {other}")),
+        };
+        let accent = match arg(a, "accent").and_then(Value::as_str) {
+            None => wave_video::render::Accent::Blue,
+            Some(name) => wave_video::render::Accent::from_name(name)
+                .ok_or_else(|| format!("`accent` is \"blue\", \"emerald\", \"amber\" or \"mono\", not `{name}`"))?,
+        };
+        let quality = match arg(a, "quality").and_then(Value::as_str) {
+            None => wave_video::encode::Quality::Balanced,
+            Some(name) => wave_video::encode::Quality::from_name(name)
+                .ok_or_else(|| format!("`quality` is \"small\", \"balanced\" or \"high\", not `{name}`"))?,
+        };
+        Ok(Self { container, portrait: arg(a, "portrait").and_then(Value::as_bool).unwrap_or(false), small, fps, accent, quality })
+    }
+
+    /// The video's pixel size.
+    fn size(&self) -> (u32, u32) {
+        match (self.portrait, self.small) {
+            (true, false) => (1080, 1920),
+            (true, true) => (720, 1280),
+            (false, true) => (1280, 720),
+            (false, false) => (1920, 1080),
+        }
     }
 }
-
-/// The video's frame rate; every frame is a pure function of the mixdown at this rate.
-const VIDEO_FPS: u32 = 30;
 
 /// `<data>/Tools`: where the video export's ffmpeg download lives (like `<data>/Models`).
 fn ffmpeg_tools_dir() -> PathBuf {
@@ -1172,7 +1206,7 @@ pub fn export_video_to_file(
     cancel: &std::sync::atomic::AtomicBool,
     progress: &dyn Fn(&ExportStatus),
 ) -> R<Value> {
-    let (width, height) = if look.portrait { (1080, 1920) } else { (1920, 1080) };
+    let (width, height) = look.size();
     match out.extension().and_then(|e| e.to_str()) {
         Some(ext) if ext.eq_ignore_ascii_case(look.container.ext()) => {}
         Some(ext) => return Err(format!("a .{0} video needs a .{0} name (got .{1})", look.container.ext(), ext)),
@@ -1200,8 +1234,8 @@ pub fn export_video_to_file(
         return Err("cancelled".into());
     }
     let art = cover.map(read_cover).transpose()?;
-    let analysis = wave_video::analysis::analyze(&audio, bounce.rate, VIDEO_FPS);
-    let opts = wave_video::render::VideoOptions { width, height, fps: VIDEO_FPS };
+    let analysis = wave_video::analysis::analyze(&audio, bounce.rate, look.fps);
+    let opts = wave_video::render::VideoOptions { width, height, fps: look.fps, accent: look.accent };
     let renderer = wave_video::render::FrameRenderer::new(&opts, analysis, art.as_ref());
     let frames = renderer.frames();
     // the soundtrack rides in as a temporary WAV (removed after); a video codec is far
@@ -1210,7 +1244,7 @@ pub fn export_video_to_file(
     wave_video::encode::write_wav(&audio, bounce.rate, &wav)?;
     let name = out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     tracker.part("write", 0.0, &name);
-    let encoded = wave_video::encode::encode(&ffmpeg, look.container, &opts, &renderer, &wav, out, cancel, &mut |done, _| {
+    let encoded = wave_video::encode::encode(&ffmpeg, look.container, look.quality, &opts, &renderer, &wav, out, cancel, &mut |done, _| {
         tracker.part("write", done as f64 / frames.max(1) as f64, "");
     });
     let _ = std::fs::remove_file(&wav);
@@ -1229,7 +1263,7 @@ pub fn export_video_to_file(
         "container": look.container.ext(),
         "width": width,
         "height": height,
-        "fps": VIDEO_FPS,
+        "fps": look.fps,
         "frames": frames,
         "stats": stats(&audio, bounce.rate),
     }))

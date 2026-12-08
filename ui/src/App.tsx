@@ -31,6 +31,7 @@ import { SampleEditor } from './views/SampleEditor';
 import { ChannelWindow } from './views/ChannelWindow';
 import { PitchEditor } from './views/PitchEditor';
 import { Export } from './views/Export';
+import { ExportVideo } from './views/ExportVideo';
 import { Settings, VstPicker } from './views/Settings';
 import { AudioToast } from './views/AudioToast';
 import { Notice } from './views/Notice';
@@ -458,6 +459,7 @@ export function App() {
       <Palette />
       <ConfirmDialog />
       <Export />
+      <ExportVideo />
       <Settings />
       <Updates />
       <About />

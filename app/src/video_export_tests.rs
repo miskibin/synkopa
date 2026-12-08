@@ -1,8 +1,9 @@
 //! The video export's input boundaries: cover art is measured before its pixels are allocated,
 //! and a real image decodes.
 
+use std::path::{Path, PathBuf};
+
 use super::read_cover;
-use std::path::PathBuf;
 
 fn crc32(data: &[u8]) -> u32 {
     let mut c = 0xFFFF_FFFFu32;
@@ -68,4 +69,31 @@ fn a_cover_within_the_limit_decodes() {
     assert_eq!((art.width, art.height), (4, 2));
     assert_eq!(art.rgba.len(), 4 * 2 * 4);
     let _ = std::fs::remove_file(&real);
+}
+
+#[test]
+fn the_video_look_parses_with_defaults_and_truthful_errors() {
+    use crate::actions::VideoLook;
+    use serde_json::json;
+    let look = VideoLook::parse(&json!({}), Path::new("Song.webm")).expect("all defaults");
+    assert_eq!(look.container, wave_video::encode::Container::Webm);
+    assert!(!look.portrait && !look.small);
+    assert_eq!(look.fps, 30);
+    assert_eq!(look.size(), (1920, 1080));
+    // the output extension decides the container when the argument is absent
+    let look = VideoLook::parse(&json!({ "portrait": true }), Path::new("Song.mp4")).expect("mp4 by extension");
+    assert_eq!(look.container, wave_video::encode::Container::Mp4);
+    assert_eq!(look.size(), (1080, 1920));
+    let look = VideoLook::parse(
+        &json!({ "resolution": 720, "portrait": true, "fps": 60, "accent": "emerald", "quality": "high" }),
+        Path::new("v.webm"),
+    )
+    .expect("all set");
+    assert!(look.small && look.fps == 60 && look.quality == wave_video::encode::Quality::High);
+    assert_eq!(look.size(), (720, 1280));
+    assert_eq!(look.accent, wave_video::render::Accent::Emerald);
+    for (field, value) in [("resolution", json!(1440)), ("fps", json!(24)), ("accent", json!("crimson")), ("quality", json!("tiny"))] {
+        let err = VideoLook::parse(&json!({ field: value }), Path::new("v.webm")).unwrap_err();
+        assert!(err.contains(&format!("`{field}`")), "{field}: {err}");
+    }
 }

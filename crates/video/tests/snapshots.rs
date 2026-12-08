@@ -3,7 +3,7 @@
 //! re-records them after an intentional look change.
 
 use wave_video::analysis::analyze;
-use wave_video::render::{CoverArt, FrameRenderer, VideoOptions};
+use wave_video::render::{Accent, CoverArt, FrameRenderer, VideoOptions};
 
 const RATE: u32 = 48_000;
 
@@ -79,18 +79,21 @@ fn draw(opts: &VideoOptions, frame: usize, cover: Option<&CoverArt>) -> tiny_ski
 
 #[test]
 fn frames_match_their_snapshots() {
-    let land = VideoOptions { width: 320, height: 180, fps: 30 };
-    let port = VideoOptions { width: 180, height: 320, fps: 30 };
+    let land = VideoOptions { width: 320, height: 180, fps: 30, accent: Accent::Blue };
+    let port = VideoOptions { width: 180, height: 320, fps: 30, accent: Accent::Blue };
     snap("land-quiet", &draw(&land, 3, None));
     snap("land-loud", &draw(&land, 45, None));
     snap("port-mid", &draw(&port, 15, None));
     snap("land-cover", &draw(&land, 45, Some(&cover())));
     snap("port-cover", &draw(&port, 15, Some(&cover())));
+    let mut emerald_land = land;
+    emerald_land.accent = Accent::Emerald;
+    snap("land-emerald", &draw(&emerald_land, 45, None));
 }
 
 #[test]
 fn the_swell_reaches_the_visuals() {
-    let opts = VideoOptions { width: 320, height: 180, fps: 30 };
+    let opts = VideoOptions { width: 320, height: 180, fps: 30, accent: Accent::Blue };
     let a = analyze(&mix(), RATE, opts.fps);
     let sum = |f: usize| a.spectrum[f * a.bands..][..a.bands].iter().sum::<f32>();
     assert!(sum(45) > sum(3) * 2.0, "loud {} vs quiet {}", sum(45), sum(3));
@@ -100,7 +103,10 @@ fn the_swell_reaches_the_visuals() {
 #[test]
 fn every_pixel_is_opaque_for_the_encoder() {
     // the encoder pipes the pixmap buffer as straight RGBA; opacity makes premultiplied == straight
-    for opts in [VideoOptions { width: 320, height: 180, fps: 30 }, VideoOptions { width: 180, height: 320, fps: 30 }] {
+    for opts in [
+        VideoOptions { width: 320, height: 180, fps: 30, accent: Accent::Blue },
+        VideoOptions { width: 180, height: 320, fps: 30, accent: Accent::Blue },
+    ] {
         let pix = draw(&opts, 12, Some(&cover()));
         assert!(pix.data().iter().skip(3).step_by(4).all(|&a| a == 255), "transparent pixels would be misread by ffmpeg");
     }

@@ -4,8 +4,9 @@
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use wave_video::analysis::analyze;
+use wave_video::encode::Quality;
 use wave_video::encode::{encode, write_wav, Container};
-use wave_video::render::{FrameRenderer, VideoOptions};
+use wave_video::render::{Accent, FrameRenderer, VideoOptions};
 
 const RATE: u32 = 48_000;
 
@@ -22,7 +23,7 @@ fn webm_and_mp4_come_out_valid() {
         return;
     };
     let dir = scratch_dir();
-    let opts = VideoOptions { width: 320, height: 180, fps: 30 };
+    let opts = VideoOptions { width: 320, height: 180, fps: 30, accent: Accent::Mono };
     // half a second, fading in, so the visuals and the soundtrack both have content
     let mix: Vec<f32> = (0..RATE as usize / 2)
         .flat_map(|i| {
@@ -36,7 +37,7 @@ fn webm_and_mp4_come_out_valid() {
         let audio = dir.join("a.wav");
         let out = dir.join(format!("v.{}", container.ext()));
         write_wav(&mix, RATE, &audio).unwrap();
-        encode(&ffmpeg, container, &opts, &renderer, &audio, &out, &AtomicBool::new(false), &mut |done, total| {
+        encode(&ffmpeg, container, Quality::Balanced, &opts, &renderer, &audio, &out, &AtomicBool::new(false), &mut |done, total| {
             assert!(done <= total);
         })
         .unwrap();

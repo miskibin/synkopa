@@ -185,13 +185,14 @@
 
         <section>
           <h2 id="video">Export a video for YouTube and Shorts</h2>
-          <p>Export the song as a video that reacts to the music: spectrum bands and an oscilloscope drawn from the mix itself, with the mix as the soundtrack. The visuals come from the audio, so the video shows exactly what the export sounds like — no screen recording needed.</p>
+          <p>Export the song as a video that reacts to the music: spectrum bands and an oscilloscope drawn from the mix itself, with the mix as the soundtrack. The visuals come from the audio, so the video shows exactly what the export sounds like — no screen recording needed. The audio export stays as it is; the video has its own dialog.</p>
           <ol>
-            <li>Open <strong>File → Export audio…</strong> and click <strong>Video</strong>.<span class="result">The quality slider makes way for the video's own settings.</span></li>
-            <li>Pick the <strong>layout</strong>: 16:9 (1920×1080) for YouTube, or 9:16 (1080×1920) for Shorts, TikTok and Reels.</li>
+            <li>Choose <strong>File → Export video…</strong>.<span class="result">Its own dialog opens, with the range and the tail you know from the audio export.</span></li>
+            <li>Pick the <strong>layout</strong>: 16:9 for YouTube, or 9:16 for Shorts, TikTok and Reels — and the <strong>resolution</strong>: 1080-class plays everywhere, 720-class renders about twice as fast.</li>
+            <li>Pick the <strong>frame rate</strong> (30, or 60 for smooth motion), the <strong>style</strong> — the accent color the bars, the oscilloscope and the progress line draw in: Blue, Emerald, Amber or Mono — and the <strong>quality</strong>: Smaller file, Balanced or Best quality.</li>
             <li>Pick the <strong>container</strong>: <strong>WebM</strong> (VP9 + Opus) is the open format that browsers and YouTube take natively; <strong>MP4</strong> (H.264 + AAC) where a platform requires it.</li>
             <li>Optionally pick <strong>Cover art…</strong> — an image drawn dimmed behind the visuals.</li>
-            <li>Choose the range and the tail exactly like an audio export, then click <strong>Export…</strong> and save the <code>.webm</code> or <code>.mp4</code> file.<span class="result">A three-minute song renders in about two minutes; the dialog shows the progress and the peak level while it works.</span></li>
+            <li>Click <strong>Export…</strong> and save the <code>.webm</code> or <code>.mp4</code> file.<span class="result">A three-minute song renders in about two minutes at 1080p; the dialog shows the progress and the peak level while it works.</span></li>
           </ol>
           <div class="note"><p>Encoding a video needs <strong>ffmpeg</strong>. Synkopa uses the one already installed on your computer; when there is none, the first video export downloads a copy once into Synkopa's application-data folder (under <code>Tools/ffmpeg</code>) and reuses it from then on. On an offline machine, install ffmpeg with your system's package manager and the download is skipped. The download stage is shown in the dialog, and a failed download is reported with how to install ffmpeg yourself.</p></div>
           <video controls preload="none" playsinline width="1920" height="1080" poster="images/export-video-demo-poster.webp" aria-label="A visualizer video of the demo song, exported from Synkopa" style="display: block; max-width: 100%; height: auto">

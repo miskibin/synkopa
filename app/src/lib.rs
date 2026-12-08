@@ -1561,6 +1561,10 @@ async fn export_video(
     sample_rate: u32,
     container: Option<String>,
     portrait: Option<bool>,
+    resolution: Option<f64>,
+    fps: Option<f64>,
+    accent: Option<String>,
+    quality: Option<String>,
     cover_art: Option<String>,
     wrap_tail: Option<bool>,
     auto_tail: Option<bool>,
@@ -1585,13 +1589,13 @@ async fn export_video(
     let st = app.engine.state();
     let (from, to) = export_span(&st.project, use_loop, wrap, pattern)?;
     let bounce = actions::Bounce { from, to, tail, rate: sample_rate, wrap, auto_tail, pattern };
-    let look = actions::VideoLook {
-        container: match ext {
-            "mp4" => wave_video::encode::Container::Mp4,
-            _ => wave_video::encode::Container::Webm,
-        },
-        portrait: portrait.unwrap_or(false),
-    };
+    let look = actions::VideoLook::parse(
+        &json!({
+            "container": container, "portrait": portrait, "resolution": resolution,
+            "fps": fps, "accent": accent, "quality": quality,
+        }),
+        Path::new(&format!("v.{ext}")),
+    )?;
     let suggested = st
         .path
         .as_deref()

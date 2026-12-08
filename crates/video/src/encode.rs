@@ -2,7 +2,7 @@
 //! soundtrack. The pixmap pixels are premultiplied, but the renderer composites everything onto
 //! an opaque background, so every pixel's alpha is 255 and the raw buffer is plain RGBA for ffmpeg.
 
-use crate::render::{FrameRenderer, VideoOptions};
+use crate::render::{Accent, FrameRenderer, VideoOptions};
 use std::io::{BufRead, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -25,9 +25,43 @@ impl Container {
     }
 }
 
+/// How hard the encoder works for size against fidelity: three stops the dialog names
+/// "Smaller file", "Balanced" and "Best quality".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quality {
+    Small,
+    Balanced,
+    High,
+}
+
+impl Quality {
+    /// `name` is one of `"small" | "balanced" | "high"`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "small" => Some(Self::Small),
+            "balanced" => Some(Self::Balanced),
+            "high" => Some(Self::High),
+            _ => None,
+        }
+    }
+
+    /// The constant-quality value per container: VP9's `-crf` scale runs coarser than x264's,
+    /// so the same stop gets a different number there.
+    pub fn crf(self, container: Container) -> &'static str {
+        match (container, self) {
+            (Container::Webm, Self::Small) => "36",
+            (Container::Webm, Self::Balanced) => "32",
+            (Container::Webm, Self::High) => "28",
+            (Container::Mp4, Self::Small) => "24",
+            (Container::Mp4, Self::Balanced) => "20",
+            (Container::Mp4, Self::High) => "16",
+        }
+    }
+}
+
 /// The ffmpeg arguments for `container`: frames arrive on stdin as raw RGBA at the video's
 /// frame rate, the soundtrack is a WAV file. Pure, so tests pin it.
-pub fn ffmpeg_args(container: Container, opts: &VideoOptions, audio: &Path, out: &Path) -> Vec<String> {
+pub fn ffmpeg_args(container: Container, quality: Quality, opts: &VideoOptions, audio: &Path, out: &Path) -> Vec<String> {
     let mut a = vec![
         "-y".into(),
         "-loglevel".into(),
@@ -56,7 +90,7 @@ pub fn ffmpeg_args(container: Container, opts: &VideoOptions, audio: &Path, out:
             "-c:v".into(),
             "libvpx-vp9".into(),
             "-crf".into(),
-            "34".into(),
+            quality.crf(container).into(),
             "-b:v".into(),
             "0".into(),
             "-deadline".into(),
@@ -78,7 +112,7 @@ pub fn ffmpeg_args(container: Container, opts: &VideoOptions, audio: &Path, out:
             "-preset".into(),
             "medium".into(),
             "-crf".into(),
-            "20".into(),
+            quality.crf(container).into(),
             "-pix_fmt".into(),
             "yuv420p".into(),
             "-c:a".into(),
@@ -111,6 +145,7 @@ pub fn write_wav(interleaved: &[f32], rate: u32, path: &Path) -> Result<(), Stri
 pub fn encode(
     ffmpeg: &Path,
     container: Container,
+    quality: Quality,
     opts: &VideoOptions,
     renderer: &FrameRenderer,
     audio: &Path,
@@ -119,7 +154,7 @@ pub fn encode(
     on_frame: &mut dyn FnMut(usize, usize),
 ) -> Result<(), String> {
     let mut child = Command::new(ffmpeg)
-        .args(ffmpeg_args(container, opts, audio, out))
+        .args(ffmpeg_args(container, quality, opts, audio, out))
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -171,17 +206,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_command_matches_the_container() {
-        let opts = VideoOptions { width: 640, height: 360, fps: 30 };
+    fn the_command_matches_the_container_and_quality() {
+        let opts = VideoOptions { width: 640, height: 360, fps: 30, accent: Accent::Blue };
         let audio = Path::new("/tmp/a.wav");
         let out = Path::new("/tmp/v.webm");
-        let a = ffmpeg_args(Container::Webm, &opts, audio, out);
+        let a = ffmpeg_args(Container::Webm, Quality::Balanced, &opts, audio, out);
         let s = a.join(" ");
         assert!(s.contains("-f rawvideo -pix_fmt rgba -s 640x360 -r 30 -i pipe:0"));
         assert!(s.contains("libvpx-vp9") && s.contains("libopus"));
+        assert!(s.contains("-crf 32"), "balanced VP9: {s}");
         assert!(s.ends_with("-shortest /tmp/v.webm"));
-        let s = ffmpeg_args(Container::Mp4, &opts, audio, Path::new("/tmp/v.mp4")).join(" ");
+        let s = ffmpeg_args(Container::Mp4, Quality::High, &opts, audio, Path::new("/tmp/v.mp4")).join(" ");
         assert!(s.contains("libx264") && s.contains("aac") && s.contains("+faststart"));
+        assert!(s.contains("-crf 16"), "best-quality MP4: {s}");
+        let s = ffmpeg_args(Container::Webm, Quality::Small, &opts, audio, out).join(" ");
+        assert!(s.contains("-crf 36"), "small VP9: {s}");
     }
 
     #[test]

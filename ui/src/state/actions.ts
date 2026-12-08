@@ -480,6 +480,15 @@ export function cancelExportOrClose() {
   }
   setU({ exportOpen: false, exportBusy: false });
 }
+/** Escape on the video export dialog: abort an in-flight render, otherwise close. */
+export function cancelVideoExportOrClose() {
+  if (!U.videoExportOpen) return;
+  if (U.videoExportBusy) {
+    void be().exportCancel().catch(() => {});
+    say(t('d.act.exportcancel'));
+  }
+  setU({ videoExportOpen: false, videoExportBusy: false });
+}
 const PROJ_VIEWS_KEY = 'wave.projViews';
 function loadProjViews() { try { return parseViews(localStorage.getItem(PROJ_VIEWS_KEY)); } catch { return []; } }
 /** Remember where the user is in the project just saved at `path` (see lib/projView.ts). */
