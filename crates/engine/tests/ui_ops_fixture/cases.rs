@@ -1071,11 +1071,7 @@ pub fn cases() -> Vec<Case> {
         "main",
         "setProjectMeta sets the song info",
         vec![Op::SetProjectMeta {
-            meta: ProjectMeta {
-                title: Some("Nightdrive".into()),
-                creator: Some("A. Musician".into()),
-                license: Some("CC BY 4.0".into()),
-            },
+            meta: ProjectMeta { title: Some("Nightdrive".into()), creator: Some("A. Musician".into()), license: Some("CC BY 4.0".into()) },
         }],
     ));
     c.push((
@@ -1085,9 +1081,7 @@ pub fn cases() -> Vec<Case> {
             Op::SetProjectMeta {
                 meta: ProjectMeta { title: Some("  Pads  ".into()), creator: Some(" \t".into()), license: Some("".into()) },
             },
-            Op::SetProjectMeta {
-                meta: ProjectMeta { title: Some(format!("x{}", "y".repeat(200))), creator: None, license: None },
-            },
+            Op::SetProjectMeta { meta: ProjectMeta { title: Some(format!("x{}", "y".repeat(200))), creator: None, license: None } },
         ],
     ));
     c.push((
