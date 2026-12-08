@@ -67,13 +67,41 @@ it('renders three takes with the project tempo, auditions and places only the ch
   await wait(() => expect(document.querySelector('.gen-trim output')?.textContent).toBe('10 ms'));
   fireEvent.pointerDown(document.querySelector('.gendlg')!.parentElement!);
   await wait(() => expect(chip().textContent).toContain(t('gen.takesReady', { n: 4 })));
+  replaceState({ ...state, project: { ...state.project, loop: { a: 16, b: 24 } } });
   fireEvent.click(chip());
   await wait(() => expect(document.querySelector('.gen-trim output')?.textContent).toBe('10 ms'));
+  expect(document.querySelector('.gen-ctx')?.textContent).toContain(t('gen.bars', { a: 4, b: 7 }));
   expect(document.querySelector('.gen-take.on .gen-take-name')?.textContent).toBe(t('sk.take', { n: 3 }));
   expect(document.querySelectorAll('.gendlg .primary')).toHaveLength(1);
   fireEvent.click(button(t('sk.add')));
   await wait(() => expect(generateView.open).toBe(false));
   expect(place).toHaveBeenCalledWith(expect.any(String), 2, expect.any(Number), 12);
+});
+
+it('uses a corrected Playlist range when reopening before any loop is rendered', async () => {
+  const b = await getBackend();
+  const state = await b.getState();
+  replaceState({ ...state, project: { ...state.project, loop: { a: 0, b: 36 } } });
+  vi.spyOn(b, 'sketchOpen').mockResolvedValue({ ready: true, root: '/models', installable: true });
+  let index = 0;
+  const gen = vi.spyOn(b, 'sketchGenerate').mockImplementation(async () => ({ index: index++, peaks: [.2, .7], start: 480, maxStart: 4800 }));
+  openGenerate('loop');
+  render(host);
+  await wait(() => expect(document.querySelector('.gen-prompt')).toBeTruthy());
+  fireEvent.input(document.querySelector('.gen-prompt')!, { target: { value: 'dry Rhodes' } });
+  await wait(() => expect(document.body.textContent).toContain(t('sk.lengthError')));
+  expect(button(t('gen.generate3')).disabled).toBe(true);
+  fireEvent.keyDown(document.querySelector('.gendlg')!, { key: 'Escape' });
+  await wait(() => expect(document.querySelector('.gendlg')).toBeNull());
+
+  replaceState({ ...state, project: { ...state.project, loop: { a: 12, b: 20 } } });
+  openGenerate('loop');
+  await wait(() => expect(button(t('gen.generate3'))?.disabled).toBe(false));
+  expect(document.querySelector<HTMLInputElement>('.gen-prompt')!.value).toBe('dry Rhodes');
+  expect(document.querySelector('.gen-ctx')?.textContent).toContain(t('gen.bars', { a: 4, b: 6 }));
+  fireEvent.click(button(t('gen.generate3')));
+  await wait(() => expect(gen).toHaveBeenCalledTimes(3));
+  expect(gen.mock.calls[0][1]).toMatchObject({ bars: 2 });
 });
 
 it('keeps rendering when hidden, reopens the same session and discards it explicitly', async () => {

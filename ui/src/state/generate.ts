@@ -27,8 +27,11 @@ let opener: HTMLElement | undefined;
 export const generateOpener = () => opener;
 
 export function openGenerate(mode: GenerateMode, from?: HTMLElement) {
-  if (!view.open) opener = from;
   const current = session();
+  if (!view.open) {
+    opener = from;
+    current?.refreshLoopTarget();
+  }
   set({ open: true, mode: current?.busy() || current?.installing() || variationSetup.downloading ? view.mode : mode });
   if (!current) {
     const next = createSession();
@@ -62,6 +65,12 @@ export function projectKey() {
   const k = songKey(), mode = songMode(k.root, k.scale, k.from !== 'none');
   return mode ? NOTES[mode.root] + (mode.minor ? ' minor' : ' major') : null;
 }
+
+function captureLoopTarget() {
+  const loop = S.project.loop;
+  return { range: loop ? { ...loop } : null, anchor: Math.max(0, loop?.a ?? U.start) };
+}
+
 function createSession() {
   const [setup, setSetup] = createSignal<Setup | null>(null);
   const [prompt, setPrompt] = createSignal('');
@@ -79,15 +88,22 @@ function createSession() {
   const [adjusting, setAdjusting] = createSignal(false);
   const id = crypto.randomUUID();
   let disposed = false, cancelled = false, ownsTransport = false, previewEpoch = 0;
-  // The loop range and play marker are taken once: takes stay aligned with the section they were made for.
-  const range = S.project.loop ? { ...S.project.loop } : null;
-  const anchor = Math.max(0, range?.a ?? U.start);
-  const length = () => range ? (range.b - range.a) / 4 : bars();
+  const [loopTarget, setLoopTarget] = createSignal(captureLoopTarget());
+  const range = () => loopTarget().range;
+  const anchor = () => loopTarget().anchor;
+  const refreshLoopTarget = () => {
+    // Keep active renders and existing takes aligned with their original section.
+    if (!busy() && takes().length === 0) setLoopTarget(captureLoopTarget());
+  };
+  const length = () => {
+    const selection = range();
+    return selection ? (selection.b - selection.a) / 4 : bars();
+  };
   const validLength = () => Number.isInteger(length()) && length() >= 1 && length() <= 8;
   const picked = () => takes().find(x => x.index === selected());
   const supported = () => !(S.project.tempoPoints?.length || S.project.sigPoints?.some(p => p.num !== 4 || p.den !== 4)) && S.project.bpm >= 30 && S.project.bpm <= 300;
   const canGenerate = () => !!setup()?.ready && !installing() && !!prompt().trim() && supported() && validLength() && takes().length < 16 && !switching();
-  const harmony = () => sketchHarmony(S.project, anchor, length());
+  const harmony = () => sketchHarmony(S.project, anchor(), length());
   const fail = (err: unknown) => setError(String(err instanceof Error ? err.message : err));
 
   let opening = false;
@@ -127,6 +143,7 @@ function createSession() {
   const generate = async () => {
     if (busy() || !canGenerate()) return;
     setBusy(true); setError(''); cancelled = false;
+    const targetAnchor = anchor();
     const chords = harmony();
     const base = { prompt: prompt().trim() + (chords ? '. Chord progression: ' + chords : ''), bpm: S.project.bpm, bars: length(), key: projectKey() };
     const count = takes().length ? 1 : 3;
@@ -134,7 +151,7 @@ function createSession() {
       for (let n = 0; n < count && !disposed && !cancelled; n++) {
         setRenderNumber(takes().length + 1);
         const take = await be().sketchGenerate(id, { ...base, seed: crypto.getRandomValues(new Uint32Array(1))[0] });
-        if (!disposed) setTakes(prev => [...prev, { ...take, autoStart: take.start, bars: base.bars, anchor }]);
+        if (!disposed) setTakes(prev => [...prev, { ...take, autoStart: take.start, bars: base.bars, anchor: targetAnchor }]);
       }
     } catch (e) { if (!cancelled && !disposed) fail(e); }
     finally { setBusy(false); }
@@ -307,7 +324,7 @@ function createSession() {
   return {
     setup, prompt, setPrompt, bars, setBars, takes, selected, playing, withProject, setWithProject,
     busy, switching, error, setError, installing, progress, renderNumber, adjusting, range, anchor,
-    length, validLength, picked, supported, canGenerate, harmony, fail, refresh, stopAudition,
+    length, validLength, picked, supported, canGenerate, harmony, fail, refresh, refreshLoopTarget, stopAudition,
     cancel, install, generate, audition, slip, place, direction, setDirection, original, varTakes,
     varSel, varPlaying, preparing, varRange, varCanGenerate, stopAll, generateVar, auditionVar,
     replace, resetVariation, dispose,

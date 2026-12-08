@@ -144,15 +144,15 @@ function GenerateWindow({ session }: { session: GenerateSession }) {
 
       <Show when={mode() === 'loop'}>
         <Show when={loopReady()} fallback={<SetupPanel />}>
-          <Chips items={[range && t('gen.bars', { a: 1 + anchor / 4, b: 1 + anchor / 4 + length() }), S.project.bpm + ' BPM', projectKey() ?? t('sk.noKey'), harmony()]}>
-            <Show when={!range}><span class="gen-bars">{t('sk.bars')}<div class="seg2 small"><For each={[1, 2, 4, 8]}>{n =>
+          <Chips items={[range() && t('gen.bars', { a: 1 + anchor() / 4, b: 1 + anchor() / 4 + length() }), S.project.bpm + ' BPM', projectKey() ?? t('sk.noKey'), harmony()]}>
+            <Show when={!range()}><span class="gen-bars">{t('sk.bars')}<div class="seg2 small"><For each={[1, 2, 4, 8]}>{n =>
               <button type="button" disabled={busy()} class={{ on: bars() === n }} aria-pressed={bars() === n ? 'true' : 'false'} onClick={() => setBars(n)}>{n}</button>}</For></div></span></Show>
           </Chips>
           <div class="gen-body">
             <input class="textin gen-prompt" ref={el => { loopInput = el; }} value={prompt()} maxlength={400} placeholder={t('sk.prompt')} aria-label={t('sk.prompt')} disabled={busy()}
               onInput={e => setPrompt(e.currentTarget.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.isComposing) void generate(); }} />
             <div class="gen-hint">{t('gen.loopHint')}</div>
-            <Show when={range && !validLength()}><div class="stems-box">{t('sk.lengthError')}</div></Show>
+            <Show when={range() && !validLength()}><div class="stems-box">{t('sk.lengthError')}</div></Show>
             <Show when={!supported()}><div class="stems-box">{t('sk.meter')}</div></Show>
             <Show when={takes().length > 0 || busy()}><div class="gen-takes">
               <For each={takes()}>{take =>
