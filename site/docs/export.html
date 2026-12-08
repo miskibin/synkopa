@@ -194,6 +194,10 @@
             <li>Choose the range and the tail exactly like an audio export, then click <strong>Export…</strong> and save the <code>.webm</code> or <code>.mp4</code> file.<span class="result">A three-minute song renders in about two minutes; the dialog shows the progress and the peak level while it works.</span></li>
           </ol>
           <div class="note"><p>Encoding a video needs <strong>ffmpeg</strong>. Synkopa uses the one already installed on your computer; when there is none, the first video export downloads a copy once into Synkopa's application-data folder (under <code>Tools/ffmpeg</code>) and reuses it from then on. On an offline machine, install ffmpeg with your system's package manager and the download is skipped. The download stage is shown in the dialog, and a failed download is reported with how to install ffmpeg yourself.</p></div>
+          <video controls preload="none" playsinline width="1920" height="1080" poster="images/export-video-demo-poster.webp" aria-label="A visualizer video of the demo song, exported from Synkopa" style="display: block; max-width: 100%; height: auto">
+            <source src="videos/export-video-demo.mp4" type="video/mp4">
+          </video>
+          <p>The demo song's middle section, exported as MP4 exactly as the dialog writes it — the bars follow the spectrum, the ribbon is the waveform, and the line at the bottom is the progress.</p>
           <p>The same render works from the terminal: <code>synkopa --cli -p Song.synkopa render --video --out Song.webm</code>. Write an <code>.mp4</code> name (or pass <code>--container mp4</code>) for MP4, add <code>--portrait</code> for 9:16, and <code>--cover art.jpg</code> for the background image.</p>
           <div class="note"><p>The visuals follow the app's accent colors; there is no title text on the video yet. Cover art stays as chosen per export and is remembered next time.</p></div>
         </section>
