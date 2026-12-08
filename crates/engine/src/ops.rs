@@ -728,6 +728,26 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 )
                 .map_err(OpError::Invalid)?;
             }
+            if let ChannelSrc::Resonator { resonator } = &c.src {
+                crate::resonator::check(
+                    resonator.exciter,
+                    resonator.hardness,
+                    resonator.grit,
+                    resonator.sustain,
+                    resonator.material,
+                    resonator.structure,
+                    resonator.position,
+                    resonator.brightness,
+                    resonator.decay,
+                    resonator.dynamics,
+                    resonator.motion,
+                    resonator.motion_target,
+                    resonator.life,
+                    resonator.ensemble,
+                    resonator.space,
+                )
+                .map_err(OpError::Invalid)?;
+            }
             if let ChannelSrc::Plugin { plugin } = &c.src {
                 if plugin.format != PluginRef::VST3 {
                     return Err(OpError::Invalid(format!("{} instruments are not supported (VST3 only)", plugin.format_label())));
@@ -757,6 +777,8 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                     // a synth's sound (its parameters) takes the fast path too
                     let same_kind = match (&x.src, &c.src) {
                         (ChannelSrc::Synth { .. }, ChannelSrc::Synth { .. }) => true,
+                        // a Resonator's knobs ride the fast path (Cmd::ResParams), so held notes follow
+                        (ChannelSrc::Resonator { .. }, ChannelSrc::Resonator { .. }) => true,
                         // a Hybrid's recordings are in the channel table, which the timeline carries
                         (ChannelSrc::Hybrid { hybrid: a }, ChannelSrc::Hybrid { hybrid: b }) => a.instrument == b.instrument,
                         // a plugin's saved state is not what its notes play: the live instance is

@@ -13,7 +13,7 @@ import { commit } from '../state/edit';
 import { pickInsert, type InsertChoice } from '../ui/InsertPicker';
 import { toggleChannelWindow } from './ChannelWindow';
 import {
-  addBar, addHybrid, addKeys, addMusicBox, addPlugin, addSynth, audition, chanKindLabel, chanOp, channels, clonePattern, cloneChannel, curPat, deleteChannel,
+  addBar, addHybrid, addKeys, addMusicBox, addPlugin, addResonator, addSynth, audition, chanKindLabel, chanOp, channels, clonePattern, cloneChannel, curPat, deleteChannel,
   deletePattern, type InstrumentPick, newPattern, nextEmptyPattern, openPattern, openRack, openRoll, putBurnLoop, putLaneRate, putLoopAll, putLoopMode, putNotes, recolorPattern, removeBar, renamePattern, scrollPattern, replaceChannel, replaceWithFile, setChannel, setCurPattern, splitByChannel,
   rollMoved,
 } from '../state/pattern';
@@ -303,6 +303,7 @@ function replacementItems(pick: (p: InstrumentPick) => void, file: (f?: LibFile)
   if (hybrid.length) items.push({ t: 'sep' }, { t: 'title', label: t('b.pe.menuHybrid') }, ...hybrid);
   items.push({ t: 'sep' }, { t: 'title', label: t('b.pe.menuSampled') }, { t: 'item', label: t('b.pe.menuKeys'), device: { t: 'inst', kind: 'keys' }, act: () => pick({ kind: 'keys' }) });
   items.push({ t: 'item', label: t('b.pe.menuMusicBox'), device: { t: 'inst', kind: 'musicbox' }, act: () => pick({ kind: 'musicbox' }) });
+  items.push({ t: 'item', label: t('b.pe.menuResonator'), device: { t: 'inst', kind: 'resonator' }, act: () => pick({ kind: 'resonator' }) });
   ensurePluginScan();
   items.push({ t: 'sep' }, { t: 'title', label: t('b.pe.menuPlugins') }, ...pluginItems(pick, true));
   return items;
@@ -342,6 +343,7 @@ export function addChannelMenu(x: number, y: number) {
     else if (p.kind === 'hybrid') addHybrid(p.preset);
     else if (p.kind === 'keys') addKeys();
     else if (p.kind === 'musicbox') addMusicBox();
+    else if (p.kind === 'resonator') addResonator();
     else if (p.kind === 'plugin') addPlugin(p.plugin);
     // Open the instrument immediately so it can be played and edited.
     if (U.selCh != null && U.selCh !== before) toggleChannelWindow(U.selCh);
@@ -354,6 +356,7 @@ export function addChannelMenu(x: number, y: number) {
   if (hybrid.length) stock.push({ t: 'sub', label: 'Hybrid', device: { t: 'inst', kind: 'hybrid' }, items: hybrid });
   stock.push(
     { t: 'item', label: t('b.pe.menuMusicBoxShort'), device: { t: 'inst', kind: 'musicbox' }, act: () => add({ kind: 'musicbox' }) },
+    { t: 'item', label: t('b.pe.menuResonatorShort'), device: { t: 'inst', kind: 'resonator' }, act: () => add({ kind: 'resonator' }) },
     { t: 'sep' },
     { t: 'item', label: t('b.pe.menuBrowseSamples'), glyph: APP_GLYPH.open, act: () => setU({ pickOpen: true, browserTab: 'library' }) },
     { t: 'sep' },

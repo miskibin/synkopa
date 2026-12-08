@@ -113,7 +113,7 @@ export function fxDevice(f: Pick<Fx, 'type' | 'plugin'>): DeviceRef {
 /** A channel's device when its names say nothing about what it plays; null for a sample channel. */
 export function channelDevice(c: Channel): DeviceRef | null {
   switch (c.kind) {
-    case 'synth': case 'hybrid': case 'keys': case 'musicbox': return { t: 'inst', kind: c.kind };
+    case 'synth': case 'hybrid': case 'keys': case 'musicbox': case 'resonator': return { t: 'inst', kind: c.kind };
     case 'plugin': return { t: 'plugin', instrument: true, name: c.plugin.name, category: scannedCategory(c.plugin, true) };
     default: return null;
   }

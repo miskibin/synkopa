@@ -8,6 +8,7 @@ import { inFilter, liveFilter, type RackFilter } from '../lib/rackGroups';
 import { topFloating } from './winOrder';
 import { t, tName } from '../lib/i18n';
 import { HYBRID_DEFAULT_INSTRUMENT, hybridView, newHybridChannel, newSynthChannel } from '../lib/synth';
+import { resonatorDefault } from '../lib/resonator';
 import { nextChannelColor } from '../lib/color';
 import { prefs } from './prefs';
 import { be } from '../api/backend';
@@ -541,6 +542,12 @@ const musicBoxChannel = (id: Id): Channel => ({
   musicBox: { ring: MB_RING.def, brightness: MB_BRIGHTNESS.def, body: MB_BODY.def, mechanical: MB_MECHANICAL.def, spread: MB_SPREAD.def, release: MB_RELEASE.def },
   vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: 60,
 });
+/** A new Resonator channel: the physical-modeling instrument. */
+const resonatorChannel = (id: Id): Channel => ({
+  id, name: 'Resonator', color: '#4ea8c9', kind: 'resonator',
+  resonator: resonatorDefault(),
+  vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: 60,
+});
 /** `root`: the key at which the file plays at its own pitch (a library file may know it). */
 const samplerChannel = (id: Id, s: { id: Id; name: string; color: string }, root: number = SAMPLE_ROOT): Channel => ({ id, name: s.name, color: s.color, kind: 'sample', source: s.id, sampler: samplerDefault(), vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root });
 
@@ -556,7 +563,7 @@ const pluginChannel = (id: Id, p: PluginInfo): Channel => ({
  * file's own pitch, if known), or a scanned VST3 instrument.
  */
 export type InstrumentPick =
-  | { kind: 'synth'; preset: string | null } | { kind: 'hybrid'; preset: string | null } | { kind: 'keys' } | { kind: 'musicbox' } | { kind: 'sample'; source: Id; root?: number }
+  | { kind: 'synth'; preset: string | null } | { kind: 'hybrid'; preset: string | null } | { kind: 'keys' } | { kind: 'musicbox' } | { kind: 'resonator' } | { kind: 'sample'; source: Id; root?: number }
   | { kind: 'plugin'; plugin: PluginInfo };
 function makeChannel(id: Id, pick: InstrumentPick): Channel | null {
   switch (pick.kind) {
@@ -564,6 +571,7 @@ function makeChannel(id: Id, pick: InstrumentPick): Channel | null {
     case 'hybrid': { const cat = S.catalog; if (!cat?.hybrid) { say(t('b.st.synthNA')); return null; } return newHybridChannel(hybridView(cat.synth, cat.hybrid), id, pick.preset, freshColor()); }
     case 'keys': return keysChannel(id);
     case 'musicbox': return musicBoxChannel(id);
+    case 'resonator': return resonatorChannel(id);
     case 'sample': { const src = S.project.sources.find(x => x.id === pick.source); return src ? samplerChannel(id, src, pick.root) : null; }
     case 'plugin': return pluginChannel(id, pick.plugin);
   }
@@ -739,6 +747,13 @@ export function addMusicBox() {
   selectChannel(c.id);
   say(t('b.st.musicBoxSay'));
 }
+/** A new Resonator channel: the physical-modeling instrument. */
+export function addResonator() {
+  const c = { ...resonatorChannel(allocId()), color: freshColor() };
+  commit(addChannelOps([c]), t('b.st.addResonator'));
+  selectChannel(c.id);
+  say(t('b.st.resonatorSay'));
+}
 /** A new sampler channel of a project source, at `index` in the rack (default: the end). Without a `root` it starts at
  *  the root its audio clips were given in the sample editor (FL: the audio clip channel's root note). */
 export function addSampler(sourceId: Id, root?: number, index?: number) {
@@ -847,6 +862,7 @@ export const chanKindLabel = (c: Channel) => {
     case 'hybrid': return t('b.st.kindHybrid', { name: c.hybrid.preset ? tName(c.hybrid.preset) : keysInstrument(c.hybrid.instrument)?.name ?? c.hybrid.instrument });
     case 'keys': return t('b.st.kindKeys');
     case 'musicbox': return t('b.st.kindMusicBox');
+    case 'resonator': return t('b.st.kindResonator', { name: c.resonator.preset ?? t('b.st.kindCustom') });
     case 'plugin': return t('b.st.kindPlugin', { name: [c.plugin.name, c.plugin.vendor].filter(Boolean).join(' · ') });
     case 'sample': return t('b.st.kindSample', { name: chanSource(c) ? baseName(chanSource(c)!.path) : t('b.cw.noFile') });
   }

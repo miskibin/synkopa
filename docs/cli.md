@@ -270,6 +270,9 @@ synkopa channels --ch "String Section" --articulation pizzicato   # a Keys chann
 synkopa channels --ch "Grand Piano" --param release --value 600    # its knobs: release, attack (ms), dynamics, width, noise (%), tone (−100..100), tune (cents)
 synkopa channels --musicbox                          # the Music Box: the modeled tine instrument (see docs/musicbox.md)
 synkopa channels --ch "Music Box" --param ring --value 140     # its knobs: ring, brightness, body, mechanical, spread (%); release (ms)
+synkopa channels --resonator                         # Resonator: the physical-modeling instrument (see docs/resonator.md)
+synkopa channels --ch "Resonator" --preset "Midnight Kalimba"  # load one of the 22 starter presets
+synkopa channels --ch "Resonator" --param material --value 50  # its knobs: exciter 0..3; hardness, grit, sustain, material, structure, position, brightness, dynamics, motion, life, ensemble, space (%); decay (0.08..10 s); motionTarget 0..2
 synkopa channels --hybrid "Glass Bell"               # a Hybrid: an instrument's recordings layered with the synth (see docs/hybrid.md; "" = the grand piano alone)
 synkopa channels --ch "Glass Bell" --instrument vibraphone    # other recordings under the same patch; --preset and --param work as on a synth (plus smp_level, smp_coarse, smp_fine, smp_start, smp_oscfade)
 synkopa channels --plugin serum                      # a scanned VST3 instrument (name, start of one, or class id; `synkopa plugins --rescan` first)

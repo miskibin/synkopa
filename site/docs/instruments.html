@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Pick the right instrument for a part, then shape the Sampler, Synthesizer, Synkopa Instruments and Music Box.">
+  <meta name="description" content="Pick the right instrument for a part, then shape the Sampler, Synthesizer, Synkopa Instruments, Music Box and Resonator.">
   <title>Play instruments · Synkopa Docs</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -104,6 +104,7 @@
           <a href="#tubular-bells">Tubular Bells</a>
           <a href="#kalimba">Kalimba</a>
           <a href="#music-box">Music Box</a>
+          <a href="#resonator">Resonator</a>
           <a href="#hybrid">Hybrid</a>
           <a href="#plugins">Plugin instruments</a>
         </details>
@@ -119,6 +120,7 @@
               <tr><td><a href="#synthesizer"><strong>Synthesizer</strong></a></td><td>808s, basses, leads, pads, plucks, arps and risers. Electronic sounds you can reshape.</td><td>A preset or <strong>Empty synth</strong> under <strong>Synthesizer</strong></td></tr>
               <tr><td><a href="#synkopa-instruments"><strong>Synkopa Instruments</strong></a></td><td>Parts that should sound played by a person: pianos, electric pianos, strings, guitars, harp, vibraphone.</td><td><strong>Synkopa Instruments</strong></td></tr>
               <tr><td><a href="#music-box"><strong>Music Box</strong></a></td><td>Delicate bell-like melodies for intros and lullabies. Nothing to download.</td><td><strong>Music Box</strong></td></tr>
+              <tr><td><a href="#resonator"><strong>Resonator</strong></a></td><td>Physical modeling: strike, pluck, bow or dust strings, wood bars, glass bells, metal plates and membranes on one screen. Nothing to download.</td><td><strong>Resonator</strong></td></tr>
               <tr><td><a href="#hybrid"><strong>Hybrid</strong></a></td><td>Bells, keys, plucks, flutes and pads that mix a recorded instrument with the synth: dark bells, tape pianos, lo-fi flutes.</td><td>A preset under <strong>Hybrid</strong></td></tr>
               <tr><td><a href="#plugins"><strong>Plugin instruments</strong></a></td><td>A third-party VST3 instrument you already own.</td><td>Under <strong>Plugin instruments (VST3)</strong></td></tr>
             </tbody>
@@ -763,6 +765,21 @@
             <li><strong>Wider:</strong> raise <strong>Spread</strong> to fan low and high notes across the speakers.</li>
           </ul>
           <p>Harder notes sound brighter, not just louder, so varying velocity in the Piano roll makes it feel mechanical and real.</p>
+        </section>
+
+        <section>
+          <h2 id="resonator" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#synth"></use></svg>Resonator</h2>
+          <p>A physical-modeling instrument with all 14 controls on one screen — no tabs or mod matrix. Instead of oscillators and filters, you pick <strong>what hits it</strong> (Exciter) and <strong>what rings</strong> (Resonator), then add organic drift and space. Add it with <strong>+ Channel → Resonator</strong> and step through the 22 starter presets with <strong>‹</strong> and <strong>›</strong>, or click the preset name to browse by genre. A new channel starts on <strong>Default sound</strong>; once you turn a knob the name shows <strong>Custom sound</strong>.</p>
+          <figure class="plugin-shot">
+            <a class="shot" href="images/plugin-resonator.webp"><img src="images/plugin-resonator.webp" width="880" height="360" alt="Resonator window with the Singing Bowl preset: Exciter, Resonator with the live mode spectrum and Material slider, Life, and Space sections." loading="lazy"></a>
+          </figure>
+          <ul>
+            <li><strong>Exciter</strong> (<em>What hits it?</em>): choose <strong>Strike</strong> (mallet), <strong>Pluck</strong> (pick/finger), <strong>Bow</strong> (continuous friction that sustains while held and rings out when released), or <strong>Dust</strong> (sparse micro-droplets). Shape the attack with <strong>Hardness</strong> (soft felt to hard metal), <strong>Grit</strong> (breath, rosin or nail noise), and <strong>Sustain</strong> (contact length, bow swell or dust density).</li>
+            <li><strong>Resonator</strong> (<em>What rings?</em>): morph <strong>Material</strong> continuously across <strong>String</strong>, <strong>Wood</strong>, <strong>Glass</strong>, <strong>Metal</strong>, and <strong>Membrane</strong> (click a label to jump straight to it). <strong>Structure</strong> bends harmonics from <em>pure</em> (in tune) to <em>stretch</em> (inharmonic, bell- and gong-like), <strong>Position</strong> moves the strike from hollow center to bright edge, <strong>Brightness</strong> balances upper-mode ring, and <strong>Decay</strong> runs from an 80&nbsp;ms wooden tock to a 10&nbsp;s gong. The live <strong>mode spectrum</strong> above Material shows the 24 resonant partials as you turn the knobs.</li>
+            <li><strong>Life</strong>: <strong>Dynamics</strong> links note velocity to level, Hardness and Brightness at once; <strong>Motion</strong> slowly animates <strong>Position</strong>, <strong>Brightness</strong>, or <strong>Shimmer</strong>; <strong>Life</strong> adds subtle per-note detune, strike-position jitter and beating mode doubles.</li>
+            <li><strong>Space</strong>: <strong>Ensemble</strong> adds a 3-voice stereo chorus; <strong>Space</strong> moves smoothly from intimate body reflections into a diffuse room and ambient tail.</li>
+          </ul>
+          <p>Click <strong>Mutate</strong> in the top bar to nudge the current sound randomly by about ±10% in one undoable step (<strong>Ctrl+Z</strong> reverts the whole nudge). Right-click any control to automate it on the Playlist or map it to a MIDI knob. With automation recording armed during Song playback, drag <strong>Material</strong> or pick an <strong>Exciter</strong> or <strong>Motion</strong> target to record that control. A Material drag is one undo step.</p>
         </section>
 
         <section>

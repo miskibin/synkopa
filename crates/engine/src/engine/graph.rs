@@ -53,8 +53,11 @@ impl Engine {
         self.refresh_midi(c);
         let Some(w) = c.wires.as_ref() else { return };
         let (sr, max_block) = (w.sr, w.max_block);
-        // synth instances first, so a new timeline never plays a channel without one
+        // synth & resonator instances first, so a new timeline never plays a channel without one
         sync_synths(c, sr);
+        // a timeline the full queue dropped last time goes out again with this sync
+        let retry_timeline = std::mem::take(&mut c.timeline_retry);
+        let routes_held = sync_resonators(c, sr, max_block, d.timeline || retry_timeline);
         sync_plugs(c, sr, max_block, &*self.factory);
         // a take's alignment assumes the latency at its start: hold latency changes back
         let defer = d.mixer && c.take.as_ref().is_some_and(|t| t.pdc != playback_latency_with(&c.project, sr, &c.plugin_lat));
@@ -109,7 +112,7 @@ impl Engine {
         }
         // A mixer rebuild can shift insert indices without changing the song timeline.
         // Refresh MIDI addresses with that graph before a held controller writes again.
-        if d.timeline || (d.mixer && !defer && (!c.project.cc_maps.is_empty() || !c.global_cc_maps.is_empty())) {
+        if d.timeline || retry_timeline || (d.mixer && !defer && (!c.project.cc_maps.is_empty() || !c.global_cc_maps.is_empty())) {
             let gesture_open = c.gesture.is_some();
             let audition = live_audition(c);
             let Core { project, sources, keys, auto_overrides, .. } = c;
@@ -132,7 +135,14 @@ impl Engine {
             );
             sources.prune_last_renders(&project.clips);
             mark_swaps(&mut tl, &c.project, &mut c.sent_clip_audio);
-            send(c, Cmd::Timeline(Box::new(tl)));
+            // a dropped timeline is rebuilt at the next sync: the Resonator routes (and anything
+            // else sent with it) never run against an older song for longer than that
+            // held back with the Resonator routes its notes need: the two go out together
+            let sent = !routes_held && c.wires.as_mut().is_some_and(|w| w.cmds.push(Cmd::Timeline(Box::new(tl))).is_ok());
+            if !sent {
+                log::warn!("audio command queue full; the timeline will be sent again on the next sync");
+                c.timeline_retry = true;
+            }
         }
         // after the timeline: a binding that is gone from it no longer writes, and only
         // then may its target be put back to the project value (the controller wrote it)
@@ -243,6 +253,7 @@ pub(crate) fn sample_audio(store: &SourceStore, chans: &[Channel]) -> HashMap<Id
             ChannelSrc::Synth { .. }
             | ChannelSrc::Keys { .. }
             | ChannelSrc::MusicBox { .. }
+            | ChannelSrc::Resonator { .. }
             | ChannelSrc::Hybrid { .. }
             | ChannelSrc::Plugin { .. } => None,
         })
@@ -314,6 +325,120 @@ fn sync_synths(c: &mut Core, sr: f32) {
             _ => {}
         }
     }
+}
+
+/// Brings the audio thread's Resonator routes and live parameters in line with the project.
+/// `timeline`: a timeline goes out with this sync. Whatever the full command queue turned away
+/// is retried (`Core::res_retry`, see `Engine::housekeeping`). Returns whether new routes are
+/// still held back: the timeline that uses them must wait for them.
+fn sync_resonators(c: &mut Core, sr: f32, max_block: usize, timeline: bool) -> bool {
+    let mut failed = false;
+    let routes = resonator_routes(&c.project);
+    if routes != c.resonator_routes {
+        let fx = make_resonator_fx(&routes, &c.resonator_routes, sr, max_block);
+        if let Some(w) = c.wires.as_mut() {
+            // the routes and the timeline whose notes use them go together: with a timeline to
+            // send, the routes go only when both fit (else both wait for the next sync)
+            let room = if timeline { 2 } else { 1 };
+            if w.cmds.slots() >= room && w.cmds.push(Cmd::ResFx(fx)).is_ok() {
+                c.resonator_routes = routes;
+            } else {
+                log::warn!("audio command queue full; Resonator routes will retry on the next sync");
+                failed = true;
+            }
+        }
+    }
+    let routes_held = failed;
+
+    c.resonators.retain(|id, _| c.project.channel(*id).is_some_and(|ch| matches!(ch.src, ChannelSrc::Resonator { .. })));
+    for i in 0..c.project.channels.len() {
+        let ch = &c.project.channels[i];
+        let ChannelSrc::Resonator { resonator } = &ch.src else { continue };
+        let (chan, params) = (ch.id, resonator.to_params());
+        match c.resonators.get(&chan) {
+            // a new channel gets its parameters with the timeline (`ChanRt::res`)
+            None => {
+                c.resonators.insert(chan, params);
+            }
+            Some(old) if *old != params => {
+                // the cache moves only once the audio thread has the values: a full queue leaves
+                // it behind, and the next sync sends them again
+                let sent = c.wires.as_mut().is_some_and(|w| w.cmds.push(Cmd::ResParams { chan, params }).is_ok());
+                if sent {
+                    c.resonators.insert(chan, params);
+                } else {
+                    log::warn!("audio command queue full; Resonator parameters will retry on the next sync");
+                    failed = true;
+                }
+            }
+            Some(_) => {}
+        }
+    }
+    c.res_retry = failed;
+    routes_held
+}
+
+/// All destinations a Resonator can reach. Song notes of an unrouted channel follow their clip's
+/// track. Its pattern playback and live auditions go straight to an insert (see `Rt`) through
+/// one shared audition route ([`crate::resonator::AUDITION`]).
+pub(super) fn resonator_routes(p: &Project) -> Vec<crate::resonator::FxRoute> {
+    use crate::{resonator::FxRoute, synth::Dest};
+    use std::collections::BTreeSet;
+
+    let ins_by_id: HashMap<_, _> = p.inserts.iter().enumerate().map(|(i, m)| (m.id, i)).collect();
+    let resonators: HashMap<_, _> = p
+        .channels
+        .iter()
+        .filter(|ch| matches!(ch.src, ChannelSrc::Resonator { .. }))
+        .map(|ch| (ch.id, ch.insert.and_then(|id| ins_by_id.get(&id).copied())))
+        .collect();
+    if resonators.is_empty() {
+        return Vec::new();
+    }
+
+    let mut routes = BTreeSet::new();
+    for (&chan, &insert) in &resonators {
+        match insert {
+            Some(i) => routes.insert(FxRoute { chan, dest: Dest::Insert(i), bus_id: p.inserts[i].id }),
+            // live and pattern-mode notes of an unrouted channel can go to any insert (the
+            // master, the armed track's, the home of the pattern being edited): one effect
+            // follows them, so the memory stays one reverb per channel whatever the project holds
+            None => routes.insert(FxRoute::audition(chan)),
+        };
+    }
+
+    let mut tracks_by_pattern: HashMap<Id, BTreeSet<usize>> = HashMap::new();
+    for c in p.clips.iter().filter(|c| c.kind == ClipKind::Pat && (c.track as usize) < p.tracks.len()) {
+        tracks_by_pattern.entry(c.source).or_default().insert(c.track as usize);
+    }
+    for pat in &p.patterns {
+        let Some(tracks) = tracks_by_pattern.get(&pat.id) else { continue };
+        let chans: BTreeSet<_> = pat.notes.iter().map(|n| n.ch).filter(|ch| resonators.get(ch) == Some(&None)).collect();
+        for chan in chans {
+            for &i in tracks {
+                routes.insert(FxRoute { chan, dest: Dest::Track(i), bus_id: p.tracks[i].id });
+            }
+        }
+    }
+    routes.into_iter().collect()
+}
+
+pub(super) fn make_resonator_fx(
+    routes: &[crate::resonator::FxRoute],
+    old: &[crate::resonator::FxRoute],
+    sr: f32,
+    block: usize,
+) -> Vec<crate::resonator::FxSlot> {
+    // a route the audio thread already runs keeps its effect (and tail) there, matched by bus
+    // id: an edit that only moved its track or insert to another index allocates nothing
+    routes
+        .iter()
+        .map(|&route| crate::resonator::FxSlot {
+            route,
+            effect: (!old.iter().any(|o| o.same_bus(&route))).then(|| Box::new(crate::resonator::ChannelFx::new(sr, block))),
+            out: route.dest,
+        })
+        .collect()
 }
 
 /// Brings the audio thread's plugin instruments in line with the project's plugin channels:
@@ -425,6 +550,18 @@ fn audible_channels(p: &Project) -> Vec<(f32, f32, bool)> {
     p.channels.iter().map(|c| (c.gain(), c.pan.clamp(-1.0, 1.0), !c.mute && (!any_solo || c.solo))).collect()
 }
 
+/// The earliest clip of each pattern decides where its live auditions go.
+fn first_pattern_tracks(p: &Project) -> HashMap<Id, (f64, u32)> {
+    let mut first = HashMap::new();
+    for c in p.clips.iter().filter(|c| c.kind == ClipKind::Pat) {
+        let e = first.entry(c.source).or_insert((c.start, c.track));
+        if c.start < e.0 {
+            *e = (c.start, c.track);
+        }
+    }
+    first
+}
+
 /// The channel table and the patterns for the audio thread. Swing is applied here (when
 /// the timeline is built, i.e. at schedule time, never written into the notes); notes of
 /// unknown channels and notes past the pattern end are left out.
@@ -436,14 +573,7 @@ fn build_patterns(
 ) -> (Vec<ChanRt>, Vec<PatRt>) {
     let ins_idx = |id: Id| p.inserts.iter().position(|m| m.id == id);
     let track_ins = |track: u32| p.tracks.get(track as usize).and_then(|t| ins_idx(t.insert));
-    // first clip (by time) of each pattern → its track's insert
-    let mut first: HashMap<Id, (f64, u32)> = HashMap::new();
-    for c in p.clips.iter().filter(|c| c.kind == ClipKind::Pat) {
-        let e = first.entry(c.source).or_insert((c.start, c.track));
-        if c.start < e.0 {
-            *e = (c.start, c.track);
-        }
-    }
+    let first = first_pattern_tracks(p);
     let pat_home = |pid: Id| first.get(&pid).and_then(|&(_, t)| track_ins(t));
     let gains = audible_channels(p);
     let chans: Vec<ChanRt> = p
@@ -462,6 +592,7 @@ fn build_patterns(
                 ChannelSrc::Synth { .. } => (crate::synth::VoiceKind::Synth, None),
                 ChannelSrc::Keys { .. } => (crate::synth::VoiceKind::Keys, None),
                 ChannelSrc::MusicBox { .. } => (crate::synth::VoiceKind::MusicBox, None),
+                ChannelSrc::Resonator { .. } => (crate::synth::VoiceKind::Resonator, None),
                 // a Hybrid is a synth instance that also reads its instrument's recordings
                 ChannelSrc::Hybrid { .. } => (crate::synth::VoiceKind::Synth, None),
                 ChannelSrc::Plugin { .. } => (crate::synth::VoiceKind::Plugin, None),
@@ -488,6 +619,10 @@ fn build_patterns(
                     release: music_box.release / 1000.0,
                 },
                 _ => crate::musicbox::Params::default(),
+            };
+            let res = match &c.src {
+                ChannelSrc::Resonator { resonator } => resonator.to_params(),
+                _ => crate::resonator::Params::default(),
             };
             let (smp, slices) = match &c.src {
                 ChannelSrc::Sample { source, sampler, slices } => (
@@ -527,6 +662,7 @@ fn build_patterns(
                 mb_mechanical: mb.mechanical,
                 mb_spread: mb.spread,
                 mb_release: mb.release,
+                res,
                 root: c.root,
                 gain,
                 pan,
@@ -1085,6 +1221,29 @@ pub(super) fn resolve_target(p: &Project, t: &AutoTarget) -> Option<TargetRt> {
                 _ => return None,
             }
         }
+        AutoTarget::Resonator { chan_id, param } => {
+            let i = p.channels.iter().position(|c| c.id == *chan_id && matches!(c.src, ChannelSrc::Resonator { .. }))?;
+            use crate::rt::ResKnob;
+            let k = match param.as_str() {
+                "exciter" => ResKnob::Exciter,
+                "hardness" => ResKnob::Hardness,
+                "grit" => ResKnob::Grit,
+                "sustain" => ResKnob::Sustain,
+                "material" => ResKnob::Material,
+                "structure" => ResKnob::Structure,
+                "position" => ResKnob::Position,
+                "brightness" => ResKnob::Brightness,
+                "decay" => ResKnob::Decay,
+                "dynamics" => ResKnob::Dynamics,
+                "motion" => ResKnob::Motion,
+                "motionTarget" => ResKnob::MotionTarget,
+                "life" => ResKnob::Life,
+                "ensemble" => ResKnob::Ensemble,
+                "space" => ResKnob::Space,
+                _ => return None,
+            };
+            TargetRt::ResKnob(i, k)
+        }
         AutoTarget::Plugin { fx_id, param_id } => {
             p.find_fx(*fx_id).filter(|(_, f)| f.kind == FxKind::Plugin)?;
             TargetRt::PluginParam { fx: *fx_id, param_id: *param_id }
@@ -1263,5 +1422,77 @@ mod swap_tests {
         let mut other = timeline(&p, &c);
         crate::rt::carry_swaps(&mut other, &mut next, 1440);
         assert!(other.clips[0].swap.is_none());
+    }
+}
+
+#[cfg(test)]
+mod resonator_route_tests {
+    use super::*;
+    use crate::resonator::{FxRoute, AUDITION};
+    use crate::synth::Dest;
+
+    fn resonator(id: Id) -> Channel {
+        Channel { insert: None, ..Channel::new(id, "R", "#4ea8c9", ChannelSrc::Resonator { resonator: Default::default() }) }
+    }
+
+    fn pattern(id: Id, notes: Vec<crate::model::Note>) -> crate::model::Pattern {
+        crate::model::Pattern {
+            id,
+            name: "P".into(),
+            color: "#4ea8c9".into(),
+            len: 4.0,
+            min_len: 4.0,
+            bar: 4.0,
+            notes,
+            swing: 0.0,
+            channel_loops: Default::default(),
+            channel_loop_modes: Default::default(),
+            channel_rates: Default::default(),
+        }
+    }
+
+    fn pat_clip(id: Id, track: u32, source: Id) -> crate::model::Clip {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "track": track, "start": 0.0, "len": 4.0, "offset": 0, "kind": "pat", "ref": source,
+            "muted": false, "gain": 0
+        }))
+        .unwrap()
+    }
+
+    /// Unrouted Resonators get one audition effect each, however many pattern homes the project
+    /// has: memory follows the channels, not channels × inserts.
+    #[test]
+    fn audition_effects_stay_one_per_unrouted_channel() {
+        let mut p = Project::routed();
+        let tracks = p.tracks.len().min(32);
+        for i in 0..16 {
+            p.channels.push(resonator(9000 + i));
+        }
+        let drum = p.channels[0].id;
+        for t in 0..tracks {
+            p.patterns.push(pattern(500 + t as Id, vec![crate::model::Note::new(drum, 0.0, 1.0, Some(60))]));
+            p.clips.push(pat_clip(600 + t as Id, t as u32, 500 + t as Id));
+        }
+        let routes = resonator_routes(&p);
+        assert_eq!(routes.len(), 16, "one audition route per unrouted Resonator");
+        assert!(routes.iter().all(|r| r.dest == Dest::Insert(AUDITION)));
+
+        // a pattern with its notes on a playlist track adds that track's route only
+        p.patterns.iter_mut().find(|pt| pt.id == 500).unwrap().notes.push(crate::model::Note::new(9000, 0.0, 1.0, Some(60)));
+        let routes = resonator_routes(&p);
+        assert_eq!(routes.len(), 17);
+        assert!(routes.contains(&FxRoute { chan: 9000, dest: Dest::Track(0), bus_id: p.tracks[0].id }));
+    }
+
+    /// A bus that only moved to another index keeps its running effect (its Space tail).
+    #[test]
+    fn a_moved_bus_keeps_its_effect() {
+        let old = [FxRoute { chan: 1, dest: Dest::Insert(5), bus_id: 77 }, FxRoute { chan: 1, dest: Dest::Track(2), bus_id: 12 }];
+        let new = [FxRoute { chan: 1, dest: Dest::Insert(4), bus_id: 77 }, FxRoute { chan: 1, dest: Dest::Track(1), bus_id: 12 }];
+        let fx = make_resonator_fx(&new, &old, 48_000.0, 512);
+        assert!(fx.iter().all(|s| s.effect.is_none()), "moved buses reuse the running effects");
+        // the same index on another bus is a different effect
+        let other = [FxRoute { chan: 1, dest: Dest::Insert(5), bus_id: 78 }];
+        assert!(make_resonator_fx(&other, &old, 48_000.0, 512)[0].effect.is_some());
     }
 }

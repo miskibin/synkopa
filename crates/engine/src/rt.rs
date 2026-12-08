@@ -802,6 +802,8 @@ pub enum TargetRt {
     MbMechanical(usize),
     MbSpread(usize),
     MbRelease(usize),
+    /// Resonator channel (index into `Timeline::chans`): its controls, see `crate::resonator`.
+    ResKnob(usize, ResKnob),
     /// An audio clip (index into `Timeline::clips`; `usize::MAX` while it does not play).
     ClipGain(usize),
     ClipPan(usize),
@@ -1264,6 +1266,69 @@ pub enum KeysKnob {
     Noise,
 }
 
+/// A Resonator channel control an automation or MIDI CC drives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResKnob {
+    Exciter,
+    Hardness,
+    Grit,
+    Sustain,
+    Material,
+    Structure,
+    Position,
+    Brightness,
+    Decay,
+    Dynamics,
+    Motion,
+    MotionTarget,
+    Life,
+    Ensemble,
+    Space,
+}
+
+impl ResKnob {
+    pub fn set(self, p: &mut crate::resonator::Params, v: f32) {
+        let v = v.clamp(0.0, 1.0);
+        match self {
+            Self::Exciter => p.exciter = (v * 3.0).round().clamp(0.0, 3.0) as u8,
+            Self::Hardness => p.hardness = v,
+            Self::Grit => p.grit = v,
+            Self::Sustain => p.sustain = v,
+            Self::Material => p.material = v,
+            Self::Structure => p.structure = v,
+            Self::Position => p.position = v,
+            Self::Brightness => p.brightness = v,
+            Self::Decay => p.decay = crate::resonator::decay_from_norm(v),
+            Self::Dynamics => p.dynamics = v,
+            Self::Motion => p.motion = v,
+            Self::MotionTarget => p.motion_target = (v * 2.0).round().clamp(0.0, 2.0) as u8,
+            Self::Life => p.life = v,
+            Self::Ensemble => p.ensemble = v,
+            Self::Space => p.space = v,
+        }
+    }
+
+    fn carry(self, dst: &mut crate::resonator::Params, src: &crate::resonator::Params) {
+        match self {
+            Self::Exciter => dst.exciter = src.exciter,
+            Self::Hardness => dst.hardness = src.hardness,
+            Self::Grit => dst.grit = src.grit,
+            Self::Sustain => dst.sustain = src.sustain,
+            Self::Material => dst.material = src.material,
+            Self::Structure => dst.structure = src.structure,
+            Self::Position => dst.position = src.position,
+            Self::Brightness => dst.brightness = src.brightness,
+            Self::Decay => dst.decay = src.decay,
+            Self::Dynamics => dst.dynamics = src.dynamics,
+            Self::Motion => dst.motion = src.motion,
+            Self::MotionTarget => dst.motion_target = src.motion_target,
+            Self::Life => dst.life = src.life,
+            Self::Ensemble => dst.ensemble = src.ensemble,
+            Self::Space => dst.space = src.space,
+        }
+    }
+}
+
 /// A Keys channel's attack, tone, width, tune and noise as the voices use them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct KeysKnobs {
@@ -1364,6 +1429,8 @@ pub struct ChanRt {
     pub mb_mechanical: f32,
     pub mb_spread: f32,
     pub mb_release: f32,
+    /// Resonator channels: resolved real-time parameters (see `crate::resonator`).
+    pub res: crate::resonator::Params,
     pub root: u8,
     /// Channel gain (1 at unity), pan −1..1, and audible (mute/solo).
     pub gain: f32,
@@ -1632,6 +1699,13 @@ pub enum Cmd {
     },
     /// A synth channel is gone.
     SynthRemove(Id),
+    /// Replacement table of Resonator Ensemble + Space routes, built off the audio thread.
+    ResFx(Vec<crate::resonator::FxSlot>),
+    /// Fast-path parameter update for a Resonator channel (fixed-size, allocation-free).
+    ResParams {
+        chan: Id,
+        params: crate::resonator::Params,
+    },
     /// A plugin-instrument channel's instance, made off the audio thread (replaces one of the
     /// same channel).
     PlugAdd(Box<PlugInst>),
@@ -1645,6 +1719,7 @@ pub enum Garbage {
     Mix(Box<MixState>),
     Preview(Box<Preview>),
     Synth(Box<SynthInst>),
+    ResFx(Vec<crate::resonator::FxSlot>),
     Plug(Box<PlugInst>),
     Patch(Box<Patch>),
     FxData(crate::processor::FxData),
@@ -2634,6 +2709,15 @@ impl Rt {
                 Cmd::SynthRemove(id) => {
                     if let Some(old) = self.synths.remove(id) {
                         self.trash(Garbage::Synth(old));
+                    }
+                }
+                Cmd::ResFx(fx) => {
+                    let old = self.voices.replace_res_fx(fx);
+                    self.trash(Garbage::ResFx(old));
+                }
+                Cmd::ResParams { chan, params } => {
+                    if let Some(c) = self.timeline.chans.iter_mut().find(|c| c.id == chan) {
+                        c.res = params;
                     }
                 }
                 Cmd::PatPlay { id, from, range, gen, count_in, grow } => {
@@ -3872,6 +3956,12 @@ impl Rt {
                                             _ => continue,
                                         },
                                     };
+                                    // a Resonator note latches its exciter (and starts its
+                                    // smoothing) from the automation at its own beat: the block's
+                                    // automation is applied after its notes are scheduled
+                                    if ch.kind == VoiceKind::Resonator {
+                                        self.voices.res_onset = res_onset(tl, nt.chan, nb);
+                                    }
                                     play(
                                         &mut self.voices,
                                         &mut self.synths,
@@ -3888,6 +3978,7 @@ impl Rt {
                                         nt.fine,
                                         self.sr,
                                     );
+                                    self.voices.res_onset = None;
                                 }
                             }
                         }
@@ -4043,7 +4134,7 @@ pub(crate) fn play(
     voices.taps.push(dest, delay);
     // mono: the new note stops what the channel sounds (a synth or plugin channel's pattern
     // notes are cut short when the timeline is built: see `chanfunc::apply`)
-    if ch.func.mono && matches!(ch.kind, VoiceKind::Sample | VoiceKind::Keys | VoiceKind::MusicBox) {
+    if ch.func.mono && matches!(ch.kind, VoiceKind::Sample | VoiceKind::Keys | VoiceKind::MusicBox | VoiceKind::Resonator) {
         voices.cut_chan(ch.id, delay);
     }
     if ch.kind == VoiceKind::Synth {
@@ -4070,7 +4161,9 @@ fn slide(voices: &mut VoicePool, synths: &mut SynthBank, ch: &ChanRt, delay: u32
                 s.slide(delay, key, len.max(0.0) as u32);
             }
         }
-        VoiceKind::Sample | VoiceKind::Keys | VoiceKind::MusicBox => voices.slide(ch.id, delay, key, len.max(0.0) as u32),
+        VoiceKind::Sample | VoiceKind::Keys | VoiceKind::MusicBox | VoiceKind::Resonator => {
+            voices.slide(ch.id, delay, key, len.max(0.0) as u32)
+        }
         VoiceKind::Plugin | VoiceKind::Click { .. } => {}
     }
 }
@@ -4547,12 +4640,15 @@ fn carry_automated(new: &mut Timeline, old: &Timeline) {
             | TargetRt::MbBody(i)
             | TargetRt::MbMechanical(i)
             | TargetRt::MbSpread(i)
-            | TargetRt::MbRelease(i) => {
+            | TargetRt::MbRelease(i)
+            | TargetRt::ResKnob(i, _) => {
                 let Some(c) = new.chans.get_mut(i) else { continue };
-                // a Music Box envelope with no clips drives nothing: carrying the old runtime
+                // a Music Box or Resonator envelope with no clips drives nothing: carrying the old runtime
                 // value here would keep overriding a manual knob edit on every rebuild (only a
                 // Drive — automation that actually plays — owns the runtime value)
-                if is_mb_target(a.target) && !new.drives.iter().any(|d| d.target == a.target) {
+                if (is_mb_target(a.target) || matches!(a.target, TargetRt::ResKnob(_, _)))
+                    && !new.drives.iter().any(|d| d.target == a.target)
+                {
                     continue;
                 }
                 let Some(o) = old.chans.iter().find(|o| o.id == c.id) else { continue };
@@ -4568,6 +4664,7 @@ fn carry_automated(new: &mut Timeline, old: &Timeline) {
                     TargetRt::MbMechanical(_) => c.mb_mechanical = o.mb_mechanical,
                     TargetRt::MbSpread(_) => c.mb_spread = o.mb_spread,
                     TargetRt::MbRelease(_) => c.mb_release = o.mb_release,
+                    TargetRt::ResKnob(_, k) => k.carry(&mut c.res, &o.res),
                     // a new knob forgotten in this match carries nothing (it must not land in
                     // some unrelated field, which a catch-all write would do)
                     _ => {}
@@ -4624,6 +4721,24 @@ fn drive_value(tl: &Timeline, d: &Drive, beat: f64) -> Option<f32> {
     }
     let &first = d.clips.first()?;
     env_at(first, tl.clips[first].start)
+}
+
+/// Resonator channel `chan`'s parameters with its automation's values at `beat`, if any of its
+/// controls is automated. Allocation-free.
+fn res_onset(tl: &Timeline, chan: usize, beat: f64) -> Option<crate::resonator::Params> {
+    let mut p = tl.chans.get(chan)?.res;
+    let mut automated = false;
+    for d in &tl.drives {
+        let TargetRt::ResKnob(i, k) = d.target else { continue };
+        if i != chan {
+            continue;
+        }
+        if let Some(v) = drive_value(tl, d, beat) {
+            k.set(&mut p, v);
+            automated = true;
+        }
+    }
+    automated.then_some(p)
 }
 
 /// Moves automated parameters to their value at `beat`. Allocation-free.
@@ -4755,6 +4870,11 @@ fn write_target(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::Synt
         | TargetRt::MbRelease(i) => {
             if let Some(ch) = tl.chans.get_mut(i) {
                 mb_set(ch, &target, v);
+            }
+        }
+        TargetRt::ResKnob(i, k) => {
+            if let Some(ch) = tl.chans.get_mut(i) {
+                k.set(&mut ch.res, v);
             }
         }
         TargetRt::ClipGain(k) => {

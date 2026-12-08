@@ -95,6 +95,8 @@ describe('sameTarget', () => {
     [{ kind: 'synth', chanId: 1, param: 'cut' }, { kind: 'keys', chanId: 1, param: 'release' }, false],
     [{ kind: 'musicBox', chanId: 2, param: 'ring' }, { kind: 'musicBox', chanId: 2, param: 'ring' }, true],
     [{ kind: 'musicBox', chanId: 2, param: 'ring' }, { kind: 'musicBox', chanId: 2, param: 'body' }, false],
+    [{ kind: 'resonator', chanId: 3, param: 'material' }, { kind: 'resonator', chanId: 3, param: 'material' }, true],
+    [{ kind: 'resonator', chanId: 3, param: 'material' }, { kind: 'resonator', chanId: 3, param: 'decay' }, false],
     [{ kind: 'fx', fxId: 5, param: 'band:1:g' }, { kind: 'fx', fxId: 5, param: 'band:1:g' }, true],
     [{ kind: 'fx', fxId: 5, param: 'band:1:g' }, { kind: 'fx', fxId: 5, param: 'band:2:g' }, false],
     [{ kind: 'mix', fxId: 5 }, { kind: 'mix', fxId: 5 }, true],

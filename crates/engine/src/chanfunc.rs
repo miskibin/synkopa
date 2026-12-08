@@ -45,7 +45,7 @@ pub fn in_range(f: &ChanFunc, key: u8) -> bool {
 
 /// Whether a channel of this kind can glide a sounding note to a new pitch.
 pub fn can_glide(kind: VoiceKind) -> bool {
-    matches!(kind, VoiceKind::Sample | VoiceKind::Keys | VoiceKind::MusicBox | VoiceKind::Synth)
+    matches!(kind, VoiceKind::Sample | VoiceKind::Keys | VoiceKind::MusicBox | VoiceKind::Resonator | VoiceKind::Synth)
 }
 
 /// Applies key range, the arpeggiator, echo and mono to one pattern's notes (swing is applied

@@ -470,6 +470,10 @@ impl Engine {
         tl.loop_range = wrap.then_some((from, to));
         tl.song_end = TOTAL_BEATS;
         let _ = cmd_tx.push(Cmd::Graph(Box::new(graph)));
+        let routes = super::graph::resonator_routes(&project);
+        if !routes.is_empty() {
+            let _ = cmd_tx.push(Cmd::ResFx(super::graph::make_resonator_fx(&routes, &[], sr, block)));
+        }
         for ch in &project.channels {
             let patch = match &ch.src {
                 ChannelSrc::Synth { synth } => crate::poly::params::resolve(synth),

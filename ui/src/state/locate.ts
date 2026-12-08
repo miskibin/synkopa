@@ -33,6 +33,7 @@ function targetKey(t: AutoTarget): string {
     case 'synth': return `syn:${t.chanId}:${t.param}`;
     case 'keys': return `keys:${t.chanId}:${t.param}`;
     case 'musicBox': return `mb:${t.chanId}:${t.param}`;
+    case 'resonator': return `res:${t.chanId}:${t.param}`;
     case 'plugin': return `plug:${t.fxId}:${t.paramId}`;
     case 'pluginInst': return `pinst:${t.chanId}:${t.paramId}`;
     default: return `${t.kind}:${(t as { id: Id }).id}`;

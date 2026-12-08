@@ -466,7 +466,7 @@ fn a_synth_preset_is_loaded_or_named_in_the_refusal() {
     };
     let sid = control(&h, "channels", &json!({ "sample": src }), None, None).unwrap()["added"].as_u64().unwrap();
     let e = control(&h, "channels", &json!({ "ch": sid, "preset": "" }), None, None).unwrap_err();
-    assert!(e.contains("is not a synth or a Hybrid"), "{e}");
+    assert!(e.contains("is not a synth, Hybrid or Resonator"), "{e}");
 }
 
 #[test]
