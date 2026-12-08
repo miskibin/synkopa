@@ -4,6 +4,7 @@
 import { fireEvent, render } from '@solidjs/testing-library';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ExportVideoResult } from '../api/types';
 import type { MockBackend } from '../api/mock';
 
 let mock: MockBackend;
@@ -93,5 +94,39 @@ describe('ExportVideo dialog', () => {
     ui.setU('videoExportOpen', true);
     await vi.waitFor(() => expect(button('MP4')).toBeTruthy());
     expect(document.querySelector('.exfile')?.textContent).toMatch(/\.mp4$/);
+  });
+});
+
+describe('ExportVideo dialog: overlapping exports', () => {
+  it("an earlier export's late completion cannot clobber a newer one", async () => {
+    const { cancelVideoExportOrClose } = await import('../state/actions');
+    await open();
+    // export #1 parks in flight
+    let finishFirst: (v: ExportVideoResult) => void = () => {};
+    const spy = vi.spyOn(mock, 'exportVideo');
+    spy.mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve; }));
+    fireEvent.click(button('Export…'));
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    expect(ui.U.videoExportBusy).toBe(true);
+
+    // Escape closes the dialog (aborting), the user reopens and starts export #2
+    cancelVideoExportOrClose();
+    expect(ui.U.videoExportOpen).toBe(false);
+    ui.setU('videoExportOpen', true);
+    await vi.waitFor(() => expect(button('Export…')).toBeTruthy());
+    spy.mockRestore(); // export #2 runs the normal mock flow
+    fireEvent.click(button('Export…'));
+    await vi.waitFor(() => expect(ui.U.videoExportBusy).toBe(true));
+    expect(ui.U.videoExportOpen).toBe(true);
+
+    // export #1 finishes late: the new dialog must stay open and busy
+    finishFirst({ cancelled: true });
+    await new Promise(r => setTimeout(r, 20));
+    expect(ui.U.videoExportBusy).toBe(true);
+    expect(ui.U.videoExportOpen).toBe(true);
+
+    // export #2 finishes normally: everything winds down
+    await vi.waitFor(() => expect(ui.U.videoExportOpen).toBe(false), { timeout: 5_000 });
+    expect(ui.U.videoExportBusy).toBe(false);
   });
 });
