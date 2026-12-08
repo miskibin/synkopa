@@ -15,7 +15,7 @@ decides what gets merged. Comment `@coderabbitai review` to re-run it after you 
 
 ## Building and testing
 
-See [Build from source](README.md#build-from-source) for prerequisites. Before you push, run the checks relevant to your change (all for repository-wide or cross-boundary changes):
+See [BUILDING.md](BUILDING.md) for prerequisites. Before you push, run the checks relevant to your change (all for repository-wide or cross-boundary changes):
 
 ```sh
 cargo test --workspace
