@@ -1,8 +1,9 @@
 // The Chords effect's window: the chord sounding now and the one coming next, each with how to play it on piano
 // (the engine's voicing: root in the left hand, the chord close together in the right, moving as little as possible
 // from the chord before) and guitar (a found shape, optionally with a capo), a countdown to the change, and a strip of
-// the chords around the playhead. The chords are everything the effect's insert plays (`chordsInsert`): read again
-// when the project changes; the playhead is read every frame and only a change of chord or of the countdown's whole
+// the chords around the playhead. With a capo, Names can name every chord by the shape fingered above it (a sounding
+// Cm with a capo on 3 reads Am), the sounding name kept beside it. The chords are everything the effect's insert
+// plays (`chordsInsert`): read again when the project changes; the playhead is read every frame and only a change of chord or of the countdown's whole
 // beat re-renders anything.
 import { createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -33,6 +34,8 @@ export function ChordsCoach(props: { fx: Fx; controls: JSX.Element }) {
   const param = (id: string) => autoDisplay({ kind: 'fx', fxId: props.fx.id, param: id }) ?? props.fx.params[id] ?? 0;
   const detail = createMemo(() => (param('detail') >= 0.5 ? 1 : 0));
   const capo = createMemo(() => Math.max(0, Math.min(7, Math.round(param('capo')))));
+  /** Name the chords as the shapes fingered above the capo (only with a capo). */
+  const shapes = createMemo(() => capo() > 0 && param('names') >= 0.5);
   const insert = () => findFx(props.fx.id)?.m;
 
   // read again on every project change (cheap after an audio source's first analysis), a little after the last one
@@ -82,6 +85,8 @@ export function ChordsCoach(props: { fx: Fx; controls: JSX.Element }) {
   const now = () => chords()[cur()] ?? null;
   const next = () => chords()[nxt()] ?? null;
   const flats = () => res()?.flats ?? false;
+  /** What a chord is called here: as it sounds, or as the shape fingered above the capo. */
+  const label = (c: CoachChord) => (shapes() ? shapeName(c.root, c.quality, capo(), flats()) : c.name);
   const source = () => {
     const cs = chords(), a = cs.some(c => c.from === 'audio'), n = cs.some(c => c.from === 'notes');
     return a && n ? t('c.coach.fromBoth') : a ? t('c.coach.fromAudio') : t('c.coach.fromNotes');
@@ -118,21 +123,21 @@ export function ChordsCoach(props: { fx: Fx; controls: JSX.Element }) {
           </Show>
         }>
           <div class="coach-main">
-            <ChordCard role="now" chord={now()} capo={capo()} flats={flats()} />
+            <ChordCard role="now" chord={now()} capo={capo()} shapes={shapes()} flats={flats()} />
             <div class="coach-next">
               <div class="coach-count">
                 <span class="lab">{t('c.coach.next').toUpperCase()}</span>
                 <span class="mono" data-coach-left>{next() ? (left() <= 1 ? t('c.coach.inBeat') : t('c.coach.inBeats', { n: left() })) : ''}</span>
               </div>
               <div class="coach-bar"><div ref={bar} /></div>
-              <ChordCard role="next" chord={next()} capo={capo()} flats={flats()} />
+              <ChordCard role="next" chord={next()} capo={capo()} shapes={shapes()} flats={flats()} />
             </div>
           </div>
           <div class="coach-strip" aria-label={t('c.coach.strip')}>
             <div class="coach-lane" ref={lane}>
               <For each={chords()}>{(c, i) => (
                 <div class={['coach-seg', { on: i() === cur(), nx: i() === nxt() }]} style={{ left: c.start * PXB + 'px', width: Math.max(2, (c.end - c.start) * PXB - 2) + 'px' }}
-                  title={`${c.name} · ${c.end - c.start} ${c.from === 'audio' ? t('c.coach.fromAudio') : t('c.coach.fromNotes')}`}>{c.name}</div>
+                  title={`${shapes() ? t('c.coach.soundsAs', { name: c.name }) : c.name} · ${c.end - c.start} ${c.from === 'audio' ? t('c.coach.fromAudio') : t('c.coach.fromNotes')}`}>{label(c)}</div>
               )}</For>
             </div>
             <div class="coach-head" style={{ left: LEAD * PXB + 'px' }} />
@@ -151,12 +156,16 @@ export function ChordsCoach(props: { fx: Fx; controls: JSX.Element }) {
   );
 }
 
-function ChordCard(props: { role: 'now' | 'next'; chord: CoachChord | null; capo: number; flats: boolean }) {
+function ChordCard(props: { role: 'now' | 'next'; chord: CoachChord | null; capo: number; shapes: boolean; flats: boolean }) {
   const shape = createMemo(() => (props.chord ? guitarShape(props.chord.root, props.chord.quality, props.capo) : null));
   return (
     <div class={['coach-card', props.role]} data-coach={props.role}>
       <Show when={props.role === 'now'}><span class="lab">{t('c.coach.now').toUpperCase()}</span></Show>
-      <div class="coach-name" data-coach-name>{props.chord?.name ?? (props.role === 'now' ? t('c.coach.noChord') : t('c.coach.end'))}</div>
+      <div class="coach-name" data-coach-name>
+        {props.chord ? (props.shapes ? shapeName(props.chord.root, props.chord.quality, props.capo, props.flats) : props.chord.name)
+          : props.role === 'now' ? t('c.coach.noChord') : t('c.coach.end')}
+      </div>
+      <Show when={props.shapes && props.chord}>{c => <span class="coach-sub" data-coach-sounds>{t('c.coach.soundsAs', { name: c().name })}</span>}</Show>
       <Show when={props.chord}>{c => (
         <div class="coach-play">
           <div class="coach-inst" title={t('c.coach.pianoTip')}>
@@ -169,7 +178,7 @@ function ChordCard(props: { role: 'now' | 'next'; chord: CoachChord | null; capo
             <Show when={shape()} fallback={<span class="coach-sub">{t('c.coach.noShape')}</span>}>
               {s => <>
                 <Guitar shape={s()} small={props.role === 'next'} />
-                <span class="coach-sub mono" data-coach-shape>{props.capo ? t('c.coach.capoShape', { n: props.capo, name: shapeName(c().root, c().quality, props.capo, props.flats) }) : shapeText(s())}</span>
+                <span class="coach-sub mono" data-coach-shape>{props.capo && !props.shapes ? t('c.coach.capoShape', { n: props.capo, name: shapeName(c().root, c().quality, props.capo, props.flats) }) : shapeText(s())}</span>
               </>}
             </Show>
           </div>

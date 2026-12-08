@@ -172,6 +172,10 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
                   <ChordsCoach fx={fx()} controls={<>
                     <Ctl fx={fx()} id="detail" small labels={[t('c.coach.full'), t('c.coach.simple')]} />
                     <Ctl fx={fx()} id="capo" small labels={[t('c.coach.noCapo'), '1', '2', '3', '4', '5', '6', '7']} />
+                    {/* naming by the capo shape only means something with a capo */}
+                    <Show when={Math.round(fx().params.capo ?? 0) > 0}>
+                      <Ctl fx={fx()} id="names" small labels={[t('c.coach.sounding'), t('c.coach.shapes')]} />
+                    </Show>
                   </>} />
                 }>
                   <Show when={warpViz}>{v => <WarpToolbar viz={v()} />}</Show>

@@ -4224,5 +4224,8 @@ export const de: Record<keyof typeof en, string> = {
   "c.coach.strip": "Die Akkorde um den Abspielkopf",
   "c.coach.full": "Voll",
   "c.coach.simple": "Einfach",
-  "c.coach.noCapo": "Keiner"
+  "c.coach.noCapo": "Keiner",
+  "c.coach.sounding": "Klingend",
+  "c.coach.shapes": "Kapo-Griffe",
+  "c.coach.soundsAs": "Klingt als {name}"
 };
