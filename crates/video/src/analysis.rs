@@ -47,6 +47,9 @@ fn filters(rate: u32) -> Vec<(usize, Vec<f32>)> {
     let centers = band_centers(rate);
     let mut bins = centers.iter().map(|f| bin(*f, rate)).collect::<Vec<_>>();
     bins.dedup();
+    // a low sample rate squeezes the scale against Nyquist: drop the bands whose center bin
+    // (or its +2-bin triangle) would reach past the FFT's bins
+    bins.retain(|&b| b + 2 < FFT / 2);
     let mut bands = Vec::with_capacity(bins.len());
     for i in 0..bins.len() {
         let (start, end) = (if i == 0 { bins[i].saturating_sub(2) } else { bins[i - 1] }, bins.get(i + 1).copied().unwrap_or(bins[i] + 2));
@@ -83,10 +86,11 @@ pub fn analyze(interleaved: &[f32], rate: u32, fps: u32) -> Analysis {
         let from = frame * frame_len;
         let to = ((frame + 1) * frame_len).min(mono.len());
         let slice = &mono[from..to];
-        // a Hann-windowed FFT frame centered in the video frame, zero-padded at the edges
+        // a Hann-windowed FFT frame centered in the video frame, zero-padded at the edges —
+        // a short bounce's center can sit past the audio, so the window is clamped to what exists
         let center = from + frame_len / 2;
         input.fill(0.0);
-        let lo = center.saturating_sub(FFT / 2);
+        let lo = center.saturating_sub(FFT / 2).min(mono.len());
         let hi = (center + FFT / 2).min(mono.len());
         let pad = (FFT / 2).saturating_sub(center);
         for (i, &s) in mono[lo..hi].iter().enumerate() {
@@ -102,10 +106,15 @@ pub fn analyze(interleaved: &[f32], rate: u32, fps: u32) -> Analysis {
         let frame_peak = slice.iter().fold(0f32, |m, s| m.max(s.abs()));
         wave[frame] = frame_peak;
         peak = peak.max(frame_peak);
-        let step = slice.len().div_ceil(SEGMENTS).max(1);
-        for (seg, bucket) in slice.chunks(step).enumerate() {
+        // proportional boundaries: every segment describes its share of the frame (a ceil step
+        // would leave the last segments empty, reading as a flat scope tail in every frame)
+        for seg in 0..SEGMENTS {
+            let (from, to) = (seg * slice.len() / SEGMENTS, (seg + 1) * slice.len() / SEGMENTS);
+            if from >= to {
+                continue;
+            }
             let (mut lo, mut hi) = (0f32, 0f32);
-            for &s in bucket {
+            for &s in &slice[from..to] {
                 lo = lo.min(s);
                 hi = hi.max(s);
             }
@@ -200,5 +209,51 @@ mod tests {
     fn analysis_is_deterministic() {
         let mix = tone(2_000.0, 0.5, 1.0, 48_000).into_iter().chain(tone(120.0, 0.4, 1.0, 48_000)).collect::<Vec<_>>();
         assert_eq!(analyze(&mix, 48_000, 30), analyze(&mix, 48_000, 30));
+    }
+}
+// The tests above live in the module body; these regression cases pin the review fixes.
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+
+    #[test]
+    fn a_short_bounce_at_96k_does_not_panic() {
+        // 480 samples at 96000 Hz: the frame center lands past the audio, the FFT window
+        // clamps to nothing but must not slice out of range
+        let mix = vec![0.5f32; 480 * 2];
+        let a = analyze(&mix, 96_000, 30);
+        assert_eq!(a.frames, 1);
+        assert_eq!(a.spectrum.len(), a.bands);
+        assert!(a.spectrum.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn a_low_sample_rate_keeps_the_bands_inside_the_fft() {
+        // 22050 Hz squeezes 17 kHz to bin 1578, past the 1024 bins the FFT yields
+        let filters = filters(22_050);
+        assert!(!filters.is_empty());
+        for (start, weights) in &filters {
+            assert!(start + weights.len() <= FFT / 2, "band at {start}.. reaches past the bins");
+            assert!((weights.iter().sum::<f32>() - 1.0).abs() < 1e-4);
+        }
+        let mix = vec![0.4f32; 22050];
+        let a = analyze(&mix, 22_050, 30);
+        assert!(a.spectrum.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn every_scope_segment_describes_its_frame() {
+        // a full second of tone: 1600 samples per frame, so every one of the 256 segments
+        // owns samples and none stays at zero
+        let mix: Vec<f32> =
+            (0..48_000 * 2).map(|i| 0.5 * (std::f64::consts::TAU * 440.0 * (i / 2) as f64 / 48_000.0).sin() as f32).collect();
+        let a = analyze(&mix, 48_000, 30);
+        for frame in 0..a.frames {
+            let pairs = &a.scope[frame * SEGMENTS * 2..][..SEGMENTS * 2];
+            for seg in 0..SEGMENTS {
+                let (lo, hi) = (pairs[seg * 2], pairs[seg * 2 + 1]);
+                assert!(lo < 0.0 || hi > 0.0, "frame {frame} segment {seg} is flat");
+            }
+        }
     }
 }

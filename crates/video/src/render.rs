@@ -160,7 +160,7 @@ impl FrameRenderer {
         p.shader = LinearGradient::new(
             Point::from_xy(0.0, 0.0),
             Point::from_xy(0.0, h),
-            vec![stop(BG, 1.0), stop(darker(&BG, 0.45), 1.0)],
+            vec![stop(0.0, BG, 1.0), stop(1.0, darker(&BG, 0.45), 1.0)],
             SpreadMode::Pad,
             Transform::identity(),
         )
@@ -176,23 +176,26 @@ impl FrameRenderer {
         let pairs = &self.analysis.scope[frame * SEGMENTS * 2..][..SEGMENTS * 2];
         let mut ribbon = PathBuilder::new();
         let mut line = PathBuilder::new();
+        // screen Y grows downward, so a sample's height is `scope_y - sample * amp`: the
+        // minimum lands at the bottom edge, the maximum at the top
+        let at = |sample: f32| self.scope_y - sample * self.scope_amp;
         for seg in 0..SEGMENTS {
             let x = x0 + seg as f32 * step + step * 0.5;
-            let lo = self.scope_y + pairs[seg * 2] * self.scope_amp;
-            let hi = self.scope_y + pairs[seg * 2 + 1] * self.scope_amp;
+            let top = at(pairs[seg * 2 + 1]);
+            let mid = (at(pairs[seg * 2]) + top) * 0.5;
             if seg == 0 {
-                ribbon.move_to(x, hi);
-                line.move_to(x, (hi + lo) * 0.5);
+                ribbon.move_to(x, top);
+                line.move_to(x, mid);
             } else {
-                ribbon.line_to(x, hi);
-                line.line_to(x, (hi + lo) * 0.5);
+                ribbon.line_to(x, top);
+                line.line_to(x, mid);
             }
         }
         for seg in (0..SEGMENTS).rev() {
             let x = x0 + seg as f32 * step + step * 0.5;
-            let lo = self.scope_y + pairs[seg * 2] * self.scope_amp;
-            let hi = self.scope_y + pairs[seg * 2 + 1] * self.scope_amp;
-            ribbon.line_to(x, lo.max(hi + 0.75));
+            let top = at(pairs[seg * 2 + 1]);
+            let bottom = at(pairs[seg * 2]).max(top + 0.75);
+            ribbon.line_to(x, bottom);
         }
         ribbon.close();
         if let Some(path) = ribbon.finish() {
@@ -212,8 +215,8 @@ fn paint(color: [u8; 3], alpha: f32) -> Paint<'static> {
     p
 }
 
-fn stop(color: [u8; 3], alpha: f32) -> GradientStop {
-    GradientStop::new(0.0, Color::from_rgba8(color[0], color[1], color[2], (alpha * 255.0) as u8))
+fn stop(position: f32, color: [u8; 3], alpha: f32) -> GradientStop {
+    GradientStop::new(position, Color::from_rgba8(color[0], color[1], color[2], (alpha * 255.0) as u8))
 }
 
 fn darker(c: &[u8; 3], k: f32) -> [u8; 3] {

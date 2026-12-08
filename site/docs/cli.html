@@ -119,7 +119,7 @@ synkopa -p walkthrough.synkopa bpm 144 --save-as faster.synkopa
 synkopa -p faster.synkopa render --out faster.wav</code></pre>
           <div class="note"><p>An edit with <code>-p</code> saves the file right away; there is no undo. Add <code>--save-as</code> to write a copy, or <code>--dry-run</code> to save nothing. Synkopa refuses to edit a file the app has open, because the app would overwrite the change on its next save.</p></div>
           <p>If the render reports missing audio, <a href="projects.html#relink">relink it in the app</a> or work from a <a href="projects.html#portable">project ZIP</a>.</p>
-          <p>A <code>.webm</code> or <code>.mp4</code> output name renders a <a href="export.html#video">visualizer video</a> instead of audio: <code>synkopa -p walkthrough.synkopa render --video --out walkthrough.webm</code> (<code>--portrait</code> for 9:16, <code>--cover art.jpg</code> for the background image). The video's soundtrack is the mixdown, so the same level stats are reported.</p>
+          <p><code>render --video</code> renders a <a href="export.html#video">visualizer video</a> instead of audio: <code>synkopa -p walkthrough.synkopa render --video --out walkthrough.webm</code>. The output extension picks WebM or MP4 (<code>--container mp4</code> works too); <code>--portrait</code> for 9:16, <code>--cover art.jpg</code> for the background image. The video's soundtrack is the mixdown, so the same level stats are reported.</p>
         </section>
 
         <section>

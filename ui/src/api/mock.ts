@@ -3181,7 +3181,7 @@ export class MockBackend implements Backend {
     for (let i = 1; i <= 6; i++) {
       await delay(40);
       if (this.exportAbort) return { cancelled: true };
-      this.emit('export-progress', { done: 1, total: 1, name: short, stage: 'write', frac: i / 6, beat: to, peak: 0.7, wave: [] });
+      this.emit('export-progress', { done: 0, total: 1, name: short, stage: 'write', frac: i / 6, beat: to, peak: 0.7, wave: [] });
     }
     this.emit('export-progress', { done: 1, total: 1, name: '', stage: 'done', frac: 1, beat: to, peak: 0, wave: [] });
     const silent = opts.pattern != null ? patternSilent(this.p, opts.pattern) : this.p.clips.length === 0 || this.p.tracks.every(t => t.muted);

@@ -1212,6 +1212,11 @@ pub fn export_video_to_file(
         Some(ext) => return Err(format!("a .{0} video needs a .{0} name (got .{1})", look.container.ext(), ext)),
         None => return Err(format!("the video's name must end in .{}", look.container.ext())),
     }
+    if bounce.wrap {
+        // the audio path's own check never runs on this branch, so reject it here: a wrapped
+        // tail folds the loop onto its start — a WAV feature a video file cannot carry
+        return Err("a wrapped tail is a WAV feature — a video keeps Cut or Auto".into());
+    }
     // a bounce must not start while the piano is still loading (it would be silent)
     app.wait_keys()?;
     let mut tracker = Tracker::new(progress, 1);
@@ -1223,7 +1228,7 @@ pub fn export_video_to_file(
     // the encoder: the ffmpeg on the PATH, or one download away (the callback only fires
     // while a download really runs, so the stage never flashes for an existing install)
     let mut download_frac = -1.0f64;
-    let ffmpeg = wave_video::ffmpeg::ensure(&ffmpeg_tools_dir(), &mut |done, total| {
+    let ffmpeg = wave_video::ffmpeg::ensure(&ffmpeg_tools_dir(), cancel, &mut |done, total| {
         let frac = total.map(|t| done as f64 / t.max(1) as f64).unwrap_or(0.0);
         if frac > download_frac {
             download_frac = frac;
@@ -1238,16 +1243,22 @@ pub fn export_video_to_file(
     let opts = wave_video::render::VideoOptions { width, height, fps: look.fps, accent: look.accent };
     let renderer = wave_video::render::FrameRenderer::new(&opts, analysis, art.as_ref());
     let frames = renderer.frames();
-    // the soundtrack rides in as a temporary WAV (removed after); a video codec is far
-    // lossier than 16-bit, so no dither decisions here
-    let wav = std::env::temp_dir().join(format!("synkopa-video-audio-{}.wav", std::process::id()));
-    wave_video::encode::write_wav(&audio, bounce.rate, &wav)?;
+    // the soundtrack rides in as its own exclusively created temporary WAV, removed by the
+    // guard on every path (a second export in the same process must never share it); a video
+    // codec is far lossier than 16-bit, so no dither decisions here
+    let wav = tempfile::Builder::new()
+        .prefix("synkopa-video-audio")
+        .suffix(".wav")
+        .tempfile()
+        .map_err(|e| format!("temporary soundtrack: {e}"))?;
+    wave_video::encode::write_wav(&audio, bounce.rate, wav.path())?;
     let name = out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     tracker.part("write", 0.0, &name);
-    let encoded = wave_video::encode::encode(&ffmpeg, look.container, look.quality, &opts, &renderer, &wav, out, cancel, &mut |done, _| {
-        tracker.part("write", done as f64 / frames.max(1) as f64, "");
-    });
-    let _ = std::fs::remove_file(&wav);
+    let encoded =
+        wave_video::encode::encode(&ffmpeg, look.container, look.quality, &opts, &renderer, wav.path(), out, cancel, &mut |done, _| {
+            tracker.part("write", done as f64 / frames.max(1) as f64, "");
+        });
+    drop(wav);
     encoded?;
     tracker.finish();
     let kept = bounce.kept_tail(audio.len() / 2, report);

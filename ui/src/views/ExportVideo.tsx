@@ -127,6 +127,9 @@ function ExportVideoDialog() {
     !r.autoTail ? '' : r.tailLimited ? ' · ' + t('a.ex.tailLimited', { s: r.tail.toFixed(0) }) : r.tail > 0.05 ? ' · ' + t('a.ex.tailKept', { s: r.tail.toFixed(1) }) : '';
   const tookText = () => prog() ? ' · ' + t('a.ex.took', { t: fmtMs(Date.now() - startedAt()) }) : '';
 
+  // exports are numbered: a completion from an earlier run (Escape, then start another) must
+  // not clear the newer run's busy state or close its dialog
+  let generation = 0;
   const close = () => { if (!busy()) setU('videoExportOpen', false); };
   const cancel = () => {
     if (busy()) {
@@ -138,6 +141,7 @@ function ExportVideoDialog() {
 
   const start = async () => {
     if (busy() || songEmpty()) return;
+    const mine = ++generation;
     setBusy(true); setU('videoExportBusy', true); setErr(null); setProg(null);
     try {
       const options: ExportVideoOptions = {
@@ -146,6 +150,7 @@ function ExportVideoDialog() {
         accent: accent(), quality: quality(), coverArt: cover() || undefined,
       };
       const r = await be().exportVideo(options);
+      if (mine !== generation) return; // a newer export owns the dialog now
       setU('videoExportBusy', false);
       if (!U.videoExportOpen) return; // dialog was closed (Escape) while bouncing
       if (r.cancelled) {
@@ -157,6 +162,7 @@ function ExportVideoDialog() {
       say(t('a.ev.doneVideo', { name: baseName(r.out), w: r.width, h: r.height, len: fmtExportLen(r.stats.seconds), peak }) + tailText(r) + tookText());
       setU('videoExportOpen', false);
     } catch (e) {
+      if (mine !== generation) return; // a newer export owns the dialog now
       setU('videoExportBusy', false);
       if (!U.videoExportOpen) return;
       setErr(String(e));

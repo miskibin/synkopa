@@ -340,6 +340,8 @@ const SWITCHES: &[&str] = &[
     "stop",
     "tempo",
     "to-pattern",
+    "video",
+    "portrait",
     "wrap-tail",
     "yin",
 ];
@@ -1304,7 +1306,7 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                     "stems": a.has("stems"), "master": !a.has("no-master"),
                     "pattern": a.num("pattern").map_err(u)?,
                     "video": a.has("video"), "container": a.get("container"), "portrait": a.has("portrait"),
-                    "cover": a.get("cover"), "resolution": a.num("resolution").map_err(u)?, "fps": a.num("fps").map_err(u)?,
+                    "cover": a.get("cover").map(|p| std::path::absolute(p).map(|x| x.display().to_string()).unwrap_or_else(|_| p.to_string())), "resolution": a.num("resolution").map_err(u)?, "fps": a.num("fps").map_err(u)?,
                     "accent": a.get("accent"), "quality": a.get("quality"),
                 }),
             )

@@ -76,3 +76,39 @@ fn webm_and_mp4_come_out_valid() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_cancel_during_the_final_mux_removes_the_file() {
+    let Some(ffmpeg) = wave_video::ffmpeg::find_system() else {
+        eprintln!("SKIPPED: no ffmpeg on the PATH");
+        return;
+    };
+    let dir = scratch_dir();
+    let opts = VideoOptions { width: 320, height: 180, fps: 30, accent: wave_video::render::Accent::Blue };
+    let mix = vec![0.4f32; RATE as usize];
+    let renderer = FrameRenderer::new(&opts, analyze(&mix, RATE, opts.fps), None);
+    let audio = dir.join("c.wav");
+    let out = dir.join("c.webm");
+    write_wav(&mix, RATE, &audio).unwrap();
+    // the cancel lands after the last frame was submitted: ffmpeg is still muxing, and the
+    // export must kill it and remove the file instead of reporting success
+    let cancel = AtomicBool::new(false);
+    let r = encode(
+        &ffmpeg,
+        Container::Webm,
+        wave_video::encode::Quality::Balanced,
+        &opts,
+        &renderer,
+        &audio,
+        &out,
+        &cancel,
+        &mut |done, total| {
+            if done == total {
+                cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        },
+    );
+    assert_eq!(r.unwrap_err(), "cancelled");
+    assert!(!out.exists(), "a cancelled export must not leave a file");
+    let _ = std::fs::remove_file(&audio);
+}

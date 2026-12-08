@@ -45,12 +45,15 @@ pub fn resolve(tools: &Path) -> Result<Option<PathBuf>, String> {
 }
 
 /// The binary to use, downloading into `tools` if that is the only option left. `progress`
-/// hears downloaded/total bytes while a download runs.
-pub fn ensure(tools: &Path, progress: &mut dyn FnMut(u64, Option<u64>)) -> Result<PathBuf, String> {
+/// hears downloaded/total bytes while a download runs. `cancel` is checked before and after
+/// each step: the fetch itself cannot be interrupted (the sidecar streams it in one call),
+/// but a cancel is honored at every boundary around it, so the wait is bounded by one
+/// download, not by unpacking after it.
+pub fn ensure(tools: &Path, cancel: &std::sync::atomic::AtomicBool, progress: &mut dyn FnMut(u64, Option<u64>)) -> Result<PathBuf, String> {
     if let Some(p) = resolve(tools)? {
         return Ok(p);
     }
-    download(tools, progress)?;
+    download(tools, cancel, progress)?;
     let p = downloaded_path(tools);
     if p.is_file() {
         Ok(p)
@@ -60,8 +63,11 @@ pub fn ensure(tools: &Path, progress: &mut dyn FnMut(u64, Option<u64>)) -> Resul
 }
 
 /// Download and unpack ffmpeg into `tools` (once; every later export finds the binary).
-pub fn download(tools: &Path, progress: &mut dyn FnMut(u64, Option<u64>)) -> Result<(), String> {
+pub fn download(tools: &Path, cancel: &std::sync::atomic::AtomicBool, progress: &mut dyn FnMut(u64, Option<u64>)) -> Result<(), String> {
     std::fs::create_dir_all(tools).map_err(|e| format!("cannot create {}: {e}", tools.display()))?;
+    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err("cancelled".into());
+    }
     let url = ffmpeg_sidecar::download::ffmpeg_download_url().map_err(|e| e.to_string())?;
     // the sidecar's callback is `Fn`, so the `FnMut` reporter goes through a cell
     let progress = std::cell::RefCell::new(progress);
@@ -71,8 +77,14 @@ pub fn download(tools: &Path, progress: &mut dyn FnMut(u64, Option<u64>)) -> Res
         }
     })
     .map_err(|e| format!("ffmpeg download failed: {e}; install ffmpeg yourself (e.g. via the system package manager) and put it on the PATH to skip the download"))?;
+    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err("cancelled".into());
+    }
     ffmpeg_sidecar::download::unpack_ffmpeg(&archive, tools)
         .map_err(|e| format!("ffmpeg unpack failed: {e}; install ffmpeg yourself and put it on the PATH to skip the download"))?;
+    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err("cancelled".into());
+    }
     Ok(())
 }
 

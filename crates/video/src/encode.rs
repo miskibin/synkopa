@@ -193,10 +193,24 @@ pub fn encode(
             let _ = std::fs::remove_file(out);
             Err(e)
         }
-        Ok(()) => match child.wait() {
-            Err(e) => Err(format!("cannot wait for ffmpeg: {e}")),
-            Ok(status) if status.success() => Ok(()),
-            Ok(_) => Err(format!("ffmpeg failed: {}", err_log.join().unwrap_or_default())),
+        Ok(()) => loop {
+            // the final frames are still inside ffmpeg after our last write: a cancel that
+            // lands during the mux must kill it and remove the partial file, not report success
+            match child.try_wait() {
+                Err(e) => return Err(format!("cannot wait for ffmpeg: {e}")),
+                Ok(Some(status)) if status.success() => return Ok(()),
+                Ok(Some(_)) => return Err(format!("ffmpeg failed: {}", err_log.join().unwrap_or_default())),
+                Ok(None) => {
+                    if cancel.load(Ordering::Relaxed) {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        let _ = err_log.join();
+                        let _ = std::fs::remove_file(out);
+                        return Err("cancelled".into());
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            }
         },
     }
 }
