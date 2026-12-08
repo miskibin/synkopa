@@ -6,6 +6,8 @@
   and tools that take the tedious parts off your hands, so you finish tracks.
 </p>
 
+<a href="https://upstar.dev/r/miskibin/synkopa"><picture><source media="(prefers-color-scheme: dark)" srcset="https://upstar.dev/badge/miskibin/synkopa/rank-card-dark.svg"><img alt="Upstar" src="https://upstar.dev/badge/miskibin/synkopa/rank-card.svg" width="250" height="55"></picture></a>
+
 <p align="center">
   <a href="https://github.com/miskibin/synkopa/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-E09600?style=for-the-badge" alt="Download for Windows, macOS and Linux"></a>
   &nbsp;
@@ -172,6 +174,6 @@ Special thanks to [@rebizu](https://github.com/rebizu) for architectural reviews
 
 Third-party components and sample credits are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). FL Studio is a trademark of Image-Line; Synkopa is not affiliated with it.
 
-<a href="https://upstar.dev/r/miskibin/synkopa"><picture><source media="(prefers-color-scheme: dark)" srcset="https://upstar.dev/badge/miskibin/synkopa/rank-card-dark.svg"><img alt="Upstar" src="https://upstar.dev/badge/miskibin/synkopa/rank-card.svg" width="250" height="55"></picture></a>
+
 
 [![Synkopa MCP server on Glama](https://glama.ai/mcp/servers/miskibin/synkopa/badges/score.svg)](https://glama.ai/mcp/servers/miskibin/synkopa)
