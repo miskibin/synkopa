@@ -91,7 +91,7 @@
           <div class="table">
             <table>
               <tbody>
-                <tr><th>Linux</th><td><code>~/.local/share/WAVE/Voicebanks/<em>BankName</em></code></td></tr>
+                <tr><th>Linux</th><td><code>$XDG_DATA_HOME/WAVE/Voicebanks/<em>BankName</em></code> (or <code>~/.local/share/…</code> when unset)</td></tr>
                 <tr><th>Windows</th><td><code>%LOCALAPPDATA%\WAVE\Voicebanks\<em>BankName</em></code></td></tr>
                 <tr><th>macOS</th><td><code>~/Library/Application Support/WAVE/Voicebanks/<em>BankName</em></code></td></tr>
               </tbody>
@@ -108,7 +108,7 @@
             <li><code>-</code> makes the note a rest (silence for its length); <code>br</code> makes it a breath.</li>
             <li>A chord sings only its top note — the singing line is monophonic (a warning tells you when this happened).</li>
             <li>A muted note holds its length as silence and a slide note starts no sound of its own, like anywhere else in Synkopa.</li>
-            <li>Unknown words fall back to letter-by-letter spelling rather than failing the bake.</li>
+            <li>Unknown words are pronounced by the small neural model in the g2p pack. A spelling it cannot pronounce (an acronym, a name) fails the bake with the word named — retype it the way it sounds, or split it into syllables across notes.</li>
           </ul>
         </section>
 

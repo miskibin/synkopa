@@ -266,6 +266,9 @@ AUTO VOCAL  (one call: measure the take, bake the rider into the audio, put the 
                                            plan, read-only (riderBake holds the rider's params)
 
 VOICE  (sing a pattern clip's lyrics through an installed DiffSinger voicebank)
+  voice-bank                              the downloadable banks (licence notes) and what is installed
+  voice-bank --install NAME               download and unpack a bank (the g2p pack comes along when missing)
+  voice-bank --g2p                        download the g2p pack alone (for an already-installed bank)
   bake-voice --clip ID [--bank NAME] [--language CODE]
                                            renders the lyrics offline (seconds of CPU) and swaps the clip
                                            pattern → audio on the grid; the pattern (notes + lyrics) stays.
@@ -1635,6 +1638,18 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             let (command, args) = auto_vocal_args(a)?;
             send(cx, a, command, args)
         }
+        "voice-bank" if a.has("install") => {
+            let name = a
+                .get("install")
+                .ok_or_else(|| u("--install needs a value: a downloadable bank's name (see `synkopa voice-bank`)".into()))?;
+            eprintln!("downloading voicebank {name} (~430 MB) — its licence note is in the reply and its full terms ride in the bank");
+            send(cx, a, "voice_bank_install", json!({ "bank": name }))
+        }
+        "voice-bank" if a.has("g2p") => {
+            eprintln!("downloading the g2p pack (~4 MB, OpenUtau's MIT dictionary)");
+            send(cx, a, "voice_g2p_install", json!({}))
+        }
+        "voice-bank" => send(cx, a, "voice_banks", json!({})),
         "bake-voice" => {
             let (command, args) = bake_voice_args(a)?;
             send(cx, a, command, args)

@@ -29,7 +29,7 @@ fn call(doc: &dyn wave_cli::Doc, cmd: &str, a: Value) -> Value {
 
 /// One Headless doc whose first channel sings the reference line ("sun
 /// shine"), with the pattern clipped to beat 4 (the whole pattern, offset 0).
-fn lyric_project(d: &Path) -> (Headless, u64) {
+fn lyric_project(_d: &Path) -> (Headless, u64) {
     let doc = Headless::new(Project::empty());
     let ctx = doc.call("context", &json!({ "full": true }), None).unwrap();
     let ch = ctx["channels"].as_array().or_else(|| ctx["project"]["channels"].as_array()).expect("the empty project starts with channels")
@@ -116,14 +116,55 @@ fn the_sung_line_skips_slides_chords_mutes_and_carries() {
         n(6.0, 2.0, Some(64), None, false, false),         // carries "are"'s vowel
         n(40.0, 2.0, Some(64), Some("out"), false, false), // step 40 = beat 10: outside the 8-beat window
     ];
-    let (phrase, first_beat, warnings) = voice_span_notes(&notes, &clip, 120.0).unwrap();
+    // constant 120 BPM: one beat is 0.5 s
+    let (phrase, first_note_sec, warnings) = voice_span_notes(&notes, &clip, &|b| b * 0.5).unwrap();
     let lyrics: Vec<Option<&str>> = phrase.iter().map(|n| n.lyric.as_deref()).collect();
     assert_eq!(lyrics, [Some("sun"), Some("are"), Some("-"), None]);
     assert_eq!(phrase[1].midi, 67.0, "the chord's top note sings");
     assert_eq!(phrase[2].midi, 64.0, "the muted note still holds its span as a rest");
-    assert_eq!(first_beat, 0.0);
+    assert_eq!(first_note_sec, 2.0, "the first note sits at timeline beat 4 = 2 s");
     assert!(warnings.iter().any(|w| w.contains("chord")), "{warnings:?}");
     assert_eq!(phrase[0].dur_s, 0.25, "2 steps (1/8 note) at 120 BPM = 0.25 s");
+}
+
+/// A gap between notes sings as a rest that holds it (the second note starts
+/// where the score puts it), an overlap truncates the earlier note, and a
+/// drawn length below one step passes through undoubled.
+#[test]
+fn the_sung_line_holds_gaps_overlaps_and_short_notes() {
+    let clip: Clip = serde_json::from_value(json!({
+        "id": 1, "track": 0, "start": 0.0, "len": 8.0, "offset": 0.0, "kind": "pat", "ref": 501,
+        "muted": false, "gain": 0.0
+    }))
+    .unwrap();
+    let n =
+        |step: f32, len: f32, p: Option<u8>, lyric: Option<&str>| Note { lyric: lyric.map(str::to_owned), ..Note::new(7, step, len, p) };
+    let notes = vec![
+        n(0.0, 2.0, Some(67), Some("sun")),   // 0..2
+        n(8.0, 2.0, Some(64), Some("shine")), // 8..10: a 6-step gap before it
+        n(10.0, 6.0, Some(64), Some("hold")), // 10..16 drawn, but the clip ends at 8 beats
+        n(40.0, 8.0, Some(60), Some("out")),  // step 40 = beat 10: outside the window
+    ];
+    let overlappy: Clip = serde_json::from_value(json!({
+        "id": 2, "track": 0, "start": 20.0, "len": 4.0, "offset": 0.0, "kind": "pat", "ref": 502,
+        "muted": false, "gain": 0.0
+    }))
+    .unwrap();
+    let over = vec![n(0.0, 8.0, Some(60), Some("long")), n(2.0, 2.0, Some(64), Some("next"))];
+    let (phrase, _, warnings) = voice_span_notes(&over, &overlappy, &|b| b * 0.5).unwrap();
+    let lyrics: Vec<Option<&str>> = phrase.iter().map(|x| x.lyric.as_deref()).collect();
+    assert_eq!(lyrics, [Some("long"), Some("next")]);
+    assert_eq!(phrase[0].dur_s, 0.25, "the overlap truncates the first note at the next note's start (2 steps)");
+    assert!(warnings.is_empty(), "{warnings:?}");
+
+    let (phrase, _, _) = voice_span_notes(&notes, &clip, &|b| b * 0.5).unwrap();
+    let lyrics: Vec<Option<&str>> = phrase.iter().map(|x| x.lyric.as_deref()).collect();
+    assert_eq!(lyrics, [Some("sun"), Some("-"), Some("shine"), Some("hold")]);
+    assert_eq!(phrase[1].dur_s, 0.75, "the 6-step gap sings as a rest (0.75 s)");
+    assert_eq!(phrase[3].dur_s, 0.75, "hold sings its drawn 6 steps (1.5 beats = 0.75 s)");
+    let short = vec![n(0.0, 0.5, Some(67), Some("hi")), n(1.0, 0.5, Some(64), Some("lo"))];
+    let (phrase, _, _) = voice_span_notes(&short, &clip, &|b| b * 0.5).unwrap();
+    assert_eq!(phrase[0].dur_s, 0.0625, "a half-step note keeps its drawn length (no 1-step doubling)");
 }
 
 /// The phrase cache and the committed bake: with the real bank, the bake

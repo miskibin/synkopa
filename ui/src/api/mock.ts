@@ -2027,8 +2027,26 @@ export class MockBackend implements Backend {
     const phrase = top.slice(first);
     if (phrase[0].lyric === '-') throw new Error("the clip's first sung note is a rest");
     await delay(600);
-    const spb = this.spb(), stepS = spb / 4, headS = 0.093;
-    const sung = phrase.map(n => ({ midi: (n.p ?? 60) + (n.fine ?? 0) / 100, lyric: n.muted ? '-' : n.lyric ?? '', durS: Math.max(1, n.len) * stepS }));
+    const spb = this.spb(), headS = 0.093;
+    // the same spans the engine sings (voice_span_notes): overlaps truncate at
+    // the next note's start, gaps hold as rests, drawn lengths pass through
+    const sung: { midi: number; lyric: string; durS: number }[] = [];
+    for (let i = 0; i < phrase.length; i++) {
+      const n = phrase[i];
+      const startB = n.step / 4, drawnEndB = (n.step + n.len) / 4;
+      if (i > 0) {
+        const prevEndB = (phrase[i - 1].step + phrase[i - 1].len) / 4;
+        if (startB - prevEndB > 1e-9) sung.push({ midi: 0, lyric: '-', durS: (startB - prevEndB) * spb });
+      }
+      const nextStartB = i + 1 < phrase.length ? phrase[i + 1].step / 4 : null;
+      const endB = nextStartB == null ? drawnEndB : Math.min(nextStartB, drawnEndB);
+      const durS = (endB - startB) * spb;
+      if (durS <= 0) {
+        warnings.push(`a note at step ${n.step} has no audible length and is skipped`);
+        continue;
+      }
+      sung.push({ midi: (n.p ?? 60) + (n.fine ?? 0) / 100, lyric: n.muted ? '-' : n.lyric ?? '', durS });
+    }
     if (phrase.some(n => n.p == null)) warnings.push('notes without a key sing at C4');
     const durS = headS + sung.reduce((s, n) => s + n.durS, 0) + 0.09;
     const prev = structuredClone(this.p), id = this.p.nextId++;

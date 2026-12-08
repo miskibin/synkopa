@@ -660,14 +660,16 @@ pub fn bake_rider(app: &dyn Host, clip: u64, params: &std::collections::BTreeMap
 /// UI thread, like the rider bake.
 pub fn render_voice(app: &dyn Host, clip: u64, bank: Option<&str>, language: Option<&str>, if_revision: Option<u64>) -> R<Value> {
     let e = app.engine();
-    // refuse before the expensive render when the caller already knows it is stale
+    // the guard always arms: a caller that omits the revision gets the one at
+    // read time, so a GUI edit during the render refuses the bake at commit
+    let if_revision = if_revision.or(Some(e.revision()));
     if let Some(r) = if_revision {
         let cur = e.revision();
         if cur != r {
             return Err(format!("{} project is at revision {cur}, not {r}", wave_engine::errors::ERR_REVISION_CONFLICT));
         }
     }
-    let (notes, first_note_beat, pattern_name, warnings) = {
+    let (notes, first_note_sec, pattern_name, warnings) = {
         let p = e.project();
         let spec = p.clips.iter().find(|c| c.id == clip).ok_or("no such clip")?;
         if spec.kind != wave_engine::model::ClipKind::Pat {
@@ -677,7 +679,10 @@ pub fn render_voice(app: &dyn Host, clip: u64, bank: Option<&str>, language: Opt
             return Err("the clip is muted".into());
         }
         let pat = p.patterns.iter().find(|x| x.id == spec.source).ok_or("the clip's pattern is gone")?;
-        let (notes, first, warnings) = voice_span_notes(&pat.notes, spec, p.bpm)?;
+        // the phrase is timed in seconds through the tempo map — the same
+        // clock playback runs on
+        let sec = |beat: f64| e.tempo_seconds_at(beat);
+        let (notes, first, warnings) = voice_span_notes(&pat.notes, spec, &sec)?;
         (notes, first, pat.name.clone(), warnings)
     };
     let bank = match bank {
@@ -702,7 +707,7 @@ pub fn render_voice(app: &dyn Host, clip: u64, bank: Option<&str>, language: Opt
                 samples: rendered.samples.clone(),
                 sr: rendered.sample_rate,
                 head_seconds: rendered.head_seconds,
-                first_note_beat,
+                first_note_sec,
                 name: pattern_name,
             },
             if_revision,
@@ -797,14 +802,14 @@ pub fn voice_g2p_install(_app: &dyn Host, progress: &dyn Fn(u64, u64)) -> R<Valu
 }
 
 /// The clip's sung line (see [`render_voice`]): returns the phrase notes, the
-/// first note's beat inside the pattern, and the warnings.
+/// first sung note's timeline position in seconds (through `seconds_at`, the
+/// tempo map), and the warnings.
 pub(crate) fn voice_span_notes(
     notes: &[wave_engine::model::Note],
     clip: &wave_engine::model::Clip,
-    bpm: f64,
+    seconds_at: &dyn Fn(f64) -> f64,
 ) -> Result<(Vec<wave_voice::VoiceNote>, f64, Vec<String>), String> {
     use wave_voice::VoiceNote;
-    let step_s = 60.0 / bpm / 4.0;
     let mut warnings = Vec::new();
     // the window's notes in time order: slide notes start no sound, notes
     // outside the clip are not this clip's
@@ -840,10 +845,34 @@ pub(crate) fn voice_span_notes(
     if line[0].lyric.as_deref() == Some("-") {
         return Err("the clip's first sung note is a rest".into());
     }
+    // spans on the timeline (a note may sit over a tempo ramp): a note sings
+    // until the next one starts (an overlap truncates it), and a gap to the
+    // next note is a rest. The drawn length passes through as it is — the
+    // renderer's one-frame minimum is the resolution limit.
+    let timeline_beat = |step: f64| clip.start + step / 4.0 - clip.offset;
+    let mut phrase: Vec<VoiceNote> = Vec::with_capacity(line.len());
     let mut unpitched = false;
-    let phrase: Vec<VoiceNote> = line
-        .iter()
-        .map(|n| VoiceNote {
+    for (i, n) in line.iter().enumerate() {
+        let start_b = timeline_beat(n.step as f64);
+        let drawn_end_b = timeline_beat(n.step as f64 + n.len as f64);
+        if i > 0 {
+            let prev_end_b = timeline_beat(line[i - 1].step as f64 + line[i - 1].len as f64);
+            if start_b - prev_end_b > 1e-9 {
+                let dur = seconds_at(start_b) - seconds_at(prev_end_b);
+                if dur > 0.0 {
+                    phrase.push(VoiceNote { lyric: Some("-".into()), midi: 0.0, dur_s: dur });
+                }
+            }
+        }
+        // an overlap truncates the note at the next one's start
+        let next_start_b = line.get(i + 1).map(|nx| timeline_beat(nx.step as f64));
+        let end_b = next_start_b.map_or(drawn_end_b, |ns| ns.min(drawn_end_b));
+        let dur = seconds_at(end_b) - seconds_at(start_b);
+        if dur <= 0.0 {
+            warnings.push(format!("a note at step {} has no audible length and is skipped", n.step));
+            continue;
+        }
+        phrase.push(VoiceNote {
             lyric: if n.muted { Some("-".into()) } else { n.lyric.clone() },
             midi: match n.p {
                 Some(p) => p as f32 + n.fine / 100.0,
@@ -852,14 +881,14 @@ pub(crate) fn voice_span_notes(
                     60.0
                 }
             },
-            dur_s: n.len.max(1.0) as f64 * step_s,
-        })
-        .collect();
+            dur_s: dur,
+        });
+    }
     if unpitched {
         warnings.push("notes without a key sing at C4".into());
     }
-    let first_note_beat = line[0].step as f64 / 4.0;
-    Ok((phrase, first_note_beat, warnings))
+    let first_note_sec = seconds_at(timeline_beat(line[0].step as f64));
+    Ok((phrase, first_note_sec, warnings))
 }
 
 /// FL's *Export in place*: the selected clips rendered to one audio clip on a new track below

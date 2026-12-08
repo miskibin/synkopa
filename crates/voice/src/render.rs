@@ -84,12 +84,39 @@ impl Sessions {
     }
 }
 
-/// Bounded cache with explicit (directory, mtime) keys: hits move to the back,
+/// The bank's cache identity: the mtimes of every file under the bank dir.
+/// A model hot-swap without a `dsconfig.yaml` touch must still miss.
+fn bank_generation(dir: &Path) -> u64 {
+    use std::hash::{Hash, Hasher};
+    fn walk(dir: &Path, rel: &str, out: &mut Vec<(String, SystemTime)>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = format!("{rel}/{}", e.file_name().to_string_lossy());
+            if p.is_dir() {
+                walk(&p, &name, out);
+            } else if let Ok(t) = e.metadata().and_then(|m| m.modified()) {
+                out.push((name, t));
+            }
+        }
+    }
+    let mut files: Vec<(String, SystemTime)> = Vec::new();
+    walk(dir, "", &mut files);
+    files.sort();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for (n, t) in files {
+        n.hash(&mut h);
+        t.hash(&mut h);
+    }
+    h.finish()
+}
+
+/// Bounded cache with explicit (directory, generation) keys: hits move to the back,
 /// the front evicts once over [`crate::MAX_CACHED_BANKS`], and a changed mtime
 /// misses (the bank was reinstalled or edited), so stale sessions are never
 /// served.
 struct Cache<V> {
-    entries: Vec<(PathBuf, SystemTime, Arc<V>)>,
+    entries: Vec<(PathBuf, u64, Arc<V>)>,
     bound: usize,
 }
 
@@ -98,15 +125,15 @@ impl<V> Cache<V> {
         Self { entries: Vec::new(), bound: bound.max(1) }
     }
 
-    fn get(&mut self, dir: &Path, mtime: SystemTime) -> Option<Arc<V>> {
-        let i = self.entries.iter().position(|(d, t, _)| d == dir && *t == mtime)?;
+    fn get(&mut self, dir: &Path, generation: u64) -> Option<Arc<V>> {
+        let i = self.entries.iter().position(|(d, t, _)| d == dir && *t == generation)?;
         let e = self.entries.remove(i);
         self.entries.push(e);
         self.entries.last().map(|(_, _, s)| s.clone())
     }
 
-    fn put(&mut self, dir: PathBuf, mtime: SystemTime, sessions: Arc<V>) -> Arc<V> {
-        self.entries.push((dir, mtime, sessions));
+    fn put(&mut self, dir: PathBuf, generation: u64, sessions: Arc<V>) -> Arc<V> {
+        self.entries.push((dir, generation, sessions));
         if self.entries.len() > self.bound {
             self.entries.remove(0);
         }
@@ -132,16 +159,20 @@ impl Renderer {
     }
 
     /// The sessions for a bank, loaded once and cached until the bank's
-    /// `dsconfig.yaml` changes on disk.
+    /// files change on disk (any model, not just the config).
     pub fn sessions(&self, bank: &Bank) -> Result<Arc<Sessions>, String> {
-        let key = bank.dir.join("dsconfig.yaml");
-        let mtime = std::fs::metadata(&key).and_then(|m| m.modified()).map_err(|e| format!("{}: {e}", key.display()))?;
+        let generation = bank_generation(&bank.dir);
         let mut cache = self.cache.lock();
-        if let Some(hit) = cache.get(&bank.dir, mtime) {
+        if let Some(hit) = cache.get(&bank.dir, generation) {
             return Ok(hit);
         }
         let sessions = Arc::new(Sessions::load(bank)?);
-        Ok(cache.put(bank.dir.clone(), mtime, sessions))
+        // a file swapped while the models were loading: do not label what was
+        // loaded with the new generation
+        if bank_generation(&bank.dir) == generation {
+            cache.put(bank.dir.clone(), generation, sessions.clone());
+        }
+        Ok(sessions)
     }
 
     /// Render one phrase: lyrics → g2p → duration/timing → variance → acoustic
@@ -178,7 +209,8 @@ struct G2pCached {
 #[derive(Clone, PartialEq)]
 struct PhraseKey {
     bank: PathBuf,
-    bank_mtime: SystemTime,
+    /// The bank's generation (all file mtimes hashed) — a model swap misses.
+    generation: u64,
     language: String,
     phrase: u64,
     steps: (i64, i64),
@@ -260,13 +292,12 @@ impl VoiceRenderer {
     /// The same against an explicit bank folder (the bank tests, imported
     /// zips before they are filed into the library).
     pub fn render_bank(&self, dir: &Path, language: &str, notes: &[VoiceNote], opts: &RenderOpts) -> Result<Arc<Rendered>, String> {
-        let cfg = dir.join("dsconfig.yaml");
-        let mtime = std::fs::metadata(&cfg).and_then(|m| m.modified()).map_err(|e| format!("{}: {e}", cfg.display()))?;
-        // The sample rate rides the key through the bank folder + mtime (a
-        // bank's rate comes from its dsconfig).
+        // The sample rate rides the key through the bank folder + generation
+        // (a bank's rate comes from its files).
+        let generation = bank_generation(dir);
         let key = PhraseKey {
             bank: dir.to_path_buf(),
-            bank_mtime: mtime,
+            generation,
             language: language.to_owned(),
             phrase: phrase_hash(notes),
             steps: (opts.variance_steps, opts.acoustic_steps),
@@ -278,7 +309,11 @@ impl VoiceRenderer {
         let bank = Bank::load(dir)?;
         let rendered = self.renderer.render(&bank, &g2p, notes, opts)?;
         let rendered = Arc::new(rendered);
-        self.phrases.lock().put(key, rendered.clone());
+        // a file swapped while the models were loading: serve it, but do not
+        // label it with the new generation
+        if bank_generation(dir) == generation {
+            self.phrases.lock().put(key, rendered.clone());
+        }
         Ok(rendered)
     }
 
@@ -578,8 +613,8 @@ mod tests {
         assert_eq!(dur_ph_midi(&groups, &notes_midi), [67, 67, 67, 64, 64, 64, 64, 64, 64, 64, 64, 60, 60]);
     }
 
-    fn phrase_key(bank: &Path, mtime: SystemTime, phrase: u64) -> PhraseKey {
-        PhraseKey { bank: bank.to_path_buf(), bank_mtime: mtime, language: "en".into(), phrase, steps: (20, 20) }
+    fn phrase_key(bank: &Path, generation: u64, phrase: u64) -> PhraseKey {
+        PhraseKey { bank: bank.to_path_buf(), generation, language: "en".into(), phrase, steps: (20, 20) }
     }
 
     fn cached_render(frames: usize) -> Arc<Rendered> {
@@ -593,18 +628,17 @@ mod tests {
     fn phrase_cache_is_deterministic_keyed_and_bounded() {
         let mut c = PhraseCache { entries: Vec::new(), bytes: 0 };
         let (b1, b2) = (Path::new("/banks/a"), Path::new("/banks/b"));
-        let (t0, t1) = (SystemTime::UNIX_EPOCH, SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1));
-        c.put(phrase_key(b1, t0, 1), cached_render(100));
-        assert!(c.get(&phrase_key(b1, t0, 1)).is_some(), "unchanged span is a hit");
-        assert!(c.get(&phrase_key(b1, t0, 2)).is_none(), "a different phrase misses");
-        assert!(c.get(&phrase_key(b1, t1, 1)).is_none(), "a reinstalled bank misses");
-        assert!(c.get(&phrase_key(b2, t0, 1)).is_none(), "a different bank misses");
+        c.put(phrase_key(b1, 1, 1), cached_render(100));
+        assert!(c.get(&phrase_key(b1, 1, 1)).is_some(), "unchanged span is a hit");
+        assert!(c.get(&phrase_key(b1, 1, 2)).is_none(), "a different phrase misses");
+        assert!(c.get(&phrase_key(b1, 2, 1)).is_none(), "a reinstalled bank misses");
+        assert!(c.get(&phrase_key(b2, 1, 1)).is_none(), "a different bank misses");
         // bytes are accounted, and the front evicts once over the budget.
         assert_eq!(c.bytes, 400);
         let big = cached_render((PHRASE_CACHE_BUDGET / 4) as usize + 1);
-        c.put(phrase_key(b2, t0, 3), big);
-        assert!(c.get(&phrase_key(b2, t0, 3)).is_some(), "the fresh entry stays");
-        assert!(c.get(&phrase_key(b1, t0, 1)).is_none(), "the old entry was evicted");
+        c.put(phrase_key(b2, 1, 3), big);
+        assert!(c.get(&phrase_key(b2, 1, 3)).is_some(), "the fresh entry stays");
+        assert!(c.get(&phrase_key(b1, 1, 1)).is_none(), "the old entry was evicted");
         assert_eq!(c.bytes, c.entries.iter().map(|(_, r)| PhraseCache::bytes_of(r)).sum::<usize>(), "byte accounting matches");
     }
 
@@ -630,19 +664,17 @@ mod tests {
     fn session_cache_is_bounded_and_stale_keys_miss() {
         let mut c: Cache<()> = Cache::new(2);
         let (d1, d2, d3) = (Path::new("/1"), Path::new("/2"), Path::new("/3"));
-        let t0 = SystemTime::UNIX_EPOCH;
-        c.put(d1.to_path_buf(), t0, Arc::new(()));
-        c.put(d2.to_path_buf(), t0, Arc::new(()));
-        assert!(c.get(d1, t0).is_some(), "fresh hit");
-        c.put(d3.to_path_buf(), t0, Arc::new(()));
+        c.put(d1.to_path_buf(), 1, Arc::new(()));
+        c.put(d2.to_path_buf(), 1, Arc::new(()));
+        assert!(c.get(d1, 1).is_some(), "fresh hit");
+        c.put(d3.to_path_buf(), 1, Arc::new(()));
         assert_eq!(c.entries.len(), 2, "bound");
         // d1 was touched last, so d2 is the one evicted.
-        assert!(c.get(d2, t0).is_none(), "least-recently-used evicted");
-        assert!(c.get(d1, t0).is_some());
-        assert!(c.get(d3, t0).is_some());
-        // A changed mtime (bank reinstalled/edited) misses: stale sessions are
-        // never served.
-        let t1 = t0 + std::time::Duration::from_secs(1);
-        assert!(c.get(d1, t1).is_none(), "stale key misses");
+        assert!(c.get(d2, 1).is_none(), "least-recently-used evicted");
+        assert!(c.get(d1, 1).is_some());
+        assert!(c.get(d3, 1).is_some());
+        // A changed generation (bank reinstalled/edited) misses: stale
+        // sessions are never served.
+        assert!(c.get(d1, 7).is_none(), "stale key misses");
     }
 }

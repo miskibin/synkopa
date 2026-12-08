@@ -38,6 +38,14 @@ mod variation;
 pub use variation::VariationInput;
 
 pub use analysis::{PitchView, VoiceBake};
+
+impl Engine {
+    /// The tempo map's beat → seconds conversion (the phrase-timing clock the
+    /// voice bake shares with playback).
+    pub fn tempo_seconds_at(&self, beat: f64) -> f64 {
+        self.core.lock().project.tempo_map().seconds_at(beat)
+    }
+}
 pub use clip_sampler::ClipSample;
 use graph::{build_graph, build_timeline, c_watch, comp_audio, live_audition, mix_state, monitor_of, playback_latency_with, sample_audio};
 pub use graph::{playback_latency, DECLICK_S};
