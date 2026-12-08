@@ -140,6 +140,13 @@ test('AI variations list in the Generate window and Replace swaps the range with
   await expect(dialog.getByRole('button', {name: 'Generate 3 takes'})).toBeEnabled();
   await dialog.getByRole('textbox').fill('brighter, more breath');
   await dialog.getByRole('button', { name: 'Generate 3 takes' }).click();
+  await app.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  const ready = app.getByRole('button', { name: '3 takes ready' });
+  await expect(ready).toBeVisible();
+  await app.screenshot({ path: 'e2e/.results/generate-background.png' });
+  await ready.click();
+  await expect(dialog.getByRole('textbox')).toHaveValue('brighter, more breath');
   await expect(dialog.locator('.gen-take:not(.pending)')).toHaveCount(4);
   await expect(dialog.locator('.gen-take-name')).toHaveText(['Original', 'Variation 1', 'Variation 2', 'Variation 3']);
   await dialog.locator('.gen-take').nth(2).click();

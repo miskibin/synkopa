@@ -1756,7 +1756,7 @@ export class MockBackend implements Backend {
   }
   async cancelVariationDownload() { if (this.variationDownload) this.variationDownload.stop = true; }
   // ---------- AI variations (app/src/sketchpad.rs `vary_*`, engine/variation.rs) ----------
-  private vary: { session: string; key: string; clip: Clip; content: string; from: number; to: number; epoch: number; takes: number; busy: { stop: boolean } | null; insert?: Id | null } | null = null;
+  private vary: { session: string; clip: Clip; content: string; from: number; to: number; epoch: number; takes: number; busy: { stop: boolean } | null; insert?: Id | null } | null = null;
   /** engine/variation.rs `Content` and the tempo map: what the clip plays, as it was rendered. */
   private varyContent(c: Clip) {
     const pat = c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref) : undefined;
@@ -1772,8 +1772,6 @@ export class MockBackend implements Backend {
     return v;
   }
   async sketchVarySource(id: string, clipId: Id, from: number, to: number) {
-    const key = clipId + ':' + from + ':' + to;
-    if (this.vary?.session === id && this.vary.key === key) return { peaks: this.varyPeaks(0), takes: this.vary.takes };
     if (this.vary?.session === id && this.vary.busy) throw new Error('A render is already running.');
     const c = this.p.clips.find(x => x.id === clipId);
     if (!c) throw new Error('Clip no longer exists.');
@@ -1791,7 +1789,7 @@ export class MockBackend implements Backend {
       insert = dests.length > 1 ? 0 : dests[0] !== undefined && dests[0] !== own ? dests[0] : c.insert;
     }
     const busy = { stop: false };
-    const v = this.vary = { session: id, key, clip: structuredClone(c), content: this.varyContent(c), from, to, epoch: this.replacedAt, takes: 0, busy: busy as { stop: boolean } | null, insert };
+    const v = this.vary = { session: id, clip: structuredClone(c), content: this.varyContent(c), from, to, epoch: this.replacedAt, takes: 0, busy: busy as { stop: boolean } | null, insert };
     await delay(120);
     v.busy = null;
     if (busy.stop) { if (this.vary === v) this.vary = null; throw new Error('Cancelled.'); }
@@ -2927,6 +2925,7 @@ export class MockBackend implements Backend {
   // ---------- project files ----------
   private resetTo(p: Project, path: string | null) {
     this.patPlay = null; this.patRec = null; // a pattern take never reaches another project
+    if (this.vary) void this.sketchClose(this.vary.session);
     // ids start over in a new project: the audio of the previous one must not answer to them
     this.srcMeta.clear(); this.recPeaks.clear();
     this.overriddenAutos.clear(); // overrides of the previous project are gone with it

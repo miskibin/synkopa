@@ -43,6 +43,10 @@ let replacedAt: number | undefined;
  *  the ids they hold may mean a different clip or insert now). */
 export const replacedAtOf = () => replacedAt;
 
+const landingListeners = new Set<() => void>();
+/** Runs `fn` whenever another project replaced this one (open, new, revert): state tied to the old one goes. */
+export function onProjectLanded(fn: () => void) { landingListeners.add(fn); }
+
 /** Installs a whole state. Its learned CC bindings get their pickup anchors — on the audio
  * thread a binding is inert until that arrives, so every state the store takes lands here
  * (see `ccArm.ts`). When another project replaced this one (the engine's `replacedAt` moved)
@@ -57,6 +61,7 @@ export function install(dto: StateDto) {
   if (landed) cancelCcLearn();
   if (landed) clearLocate(); // a pulse raised under the replaced project would keep ringing a
   // control the new project may give another meaning — the signal set notifies every surface
+  if (landed) for (const fn of landingListeners) fn();
   replaceState(dto);
   armArrivedCcBindings(cc, landed);
 }
