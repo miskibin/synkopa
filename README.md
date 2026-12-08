@@ -17,7 +17,9 @@
 </p>
 
 <p align="center">
-  <a href="https://miskibin.github.io/synkopa/docs/"><img src="https://img.shields.io/badge/docs-user%20guide-555" alt="User guide"></a>
+  <a href="https://miskibin.github.io/synkopa/docs/"><img src="https://img.shields.io/badge/docs-user%20guide" alt="User guide"></a>
+    <a href="https://github.com/miskibin/synkopa/releases/latest"><img src="https://img.shields.io/github/v/release/miskibin/synkopa?label=release" alt="Latest release"></a>
+  <a href="https://github.com/miskibin/synkopa/releases"><img src="https://img.shields.io/github/downloads/miskibin/synkopa/total?label=downloads" alt="Total downloads"></a>
 </p>
 
 <p align="center">
