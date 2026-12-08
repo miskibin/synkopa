@@ -1,0 +1,45 @@
+# Building Synkopa from source
+
+
+Prerequisites: Rust stable, Node 22 + pnpm, and on Linux the WebKitGTK, ALSA, JACK and D-Bus dev packages (`libwebkit2gtk-4.1-dev libasound2-dev libjack-jackd2-dev libdbus-1-dev`). JACK is loaded at run time, so the app still starts on a machine without it.
+
+```sh
+pnpm --dir ui install
+cargo install tauri-cli --version "^2"
+cd app && cargo tauri dev
+```
+
+**ASIO (Windows):** build with the `asio` feature. It needs LLVM/Clang (`winget install LLVM.LLVM`, then `LIBCLANG_PATH=C:\Program Files\LLVM\bin`); cpal downloads the Steinberg SDK automatically.
+
+```powershell
+cd app; cargo tauri build --features asio
+```
+
+**Synkopa Instruments in your own build:** `node scripts/fetch-keys.mjs` downloads the Grand Piano (138 MB, checksummed, cached in `target/keys-src`) and prepares it in `app/resources/keys` (trimmed to played range, 16-bit FLAC, ~23 MB) so `tauri build` bundles it. Requires `cargo`. Without it, the app offers to download the piano on first use.
+
+**ONNX Runtime on Linux:** loaded on demand for pitch, chord, and stem models. Run `node scripts/fetch-onnxruntime.mjs` to place Microsoft's checksummed library into `app/resources/ort` before `tauri build` (or point `ORT_DYLIB_PATH` at `libonnxruntime.so` 1.20+). Without it, pitch detection falls back to the built-in YIN detector.
+
+## Repository layout
+
+| path | what |
+| --- | --- |
+| `crates/engine` | project model, ops + undo, sequencer, synth and sampled-instrument voices, 26 built-in DSP effects, mixer graph, recording, offline render, analysis |
+| `crates/audio-io` | cpal devices: WASAPI / ASIO / CoreAudio / ALSA / JACK, duplex in/out |
+| `crates/chords` | local chord detection (ChordMini + CQT) and voice-led piano roll export |
+| `crates/vst3-host`, `crates/plugin-windows`, `crates/plugin-scan` | VST3 effects and instruments, out-of-process plugin scanning, native editor windows |
+| `crates/lv2-host` | LV2 effects as engine processors on Linux (liblilv opened at run time): metadata scan, worker thread, state, latency |
+| `crates/audio-file` | WAV/AIFF/FLAC/OGG/MP3 decoding |
+| `crates/session`, `crates/cli` | the local socket the CLI uses, and the `synkopa` CLI itself |
+| `app` | Tauri shell: commands, library & model downloads, settings, CLI launcher |
+| `ui` | SolidJS + TypeScript frontend (also runs in a browser with a mock backend) |
+| `perf` | audio-thread benchmarks and real-world desktop timings vs FL Studio |
+| `site` | the landing page published to GitHub Pages |
+
+## Tests
+
+```sh
+cargo test --workspace
+pnpm --dir ui test
+cargo run -p wave-engine --example bench --release   # callback load, heavy mixer
+```
+
