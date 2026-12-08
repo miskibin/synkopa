@@ -98,4 +98,42 @@ describe('Project info dialog', () => {
     await saved();
     expect(store.S.project.meta).toEqual({ title: 'Nightdrive' });
   });
+
+  it('keeps 120 emoji whole (code points, not UTF-16 units), like the engine', async () => {
+    await open();
+    const emoji = '🎵'.repeat(130);
+    fireEvent.input(field('title'), { target: { value: emoji } });
+    fireEvent.click(button('Save')!);
+    await saved();
+    const savedTitle = store.S.project.meta!.title!;
+    expect([...savedTitle].length).toBe(120);
+    expect(savedTitle).toBe('🎵'.repeat(120));
+  });
+
+  it('ignores Enter while an IME composition is open', async () => {
+    await open();
+    const spy = vi.spyOn(mock, 'applyOps');
+    fireEvent.input(field('title'), { target: { value: 'Nightdrive' } });
+    fireEvent.keyDown(field('creator'), { key: 'Enter', isComposing: true });
+    await breathe();
+    expect(spy).not.toHaveBeenCalled();
+    expect(document.querySelector('.pidlg')).not.toBeNull();
+  });
+
+  it('refuses a save that would overwrite info changed while the dialog sat open', async () => {
+    await open();
+    const mine = store.S.revision;
+    // the info changes underneath (the CLI, another window): the dialog's draft is stale
+    const backend = await import('../api/backend');
+    await (backend.be() as MockBackend).applyOps([{ op: 'setProjectMeta', meta: { title: 'Newer' } }], { label: 'test' });
+    const spy = vi.spyOn(mock, 'applyOps');
+    fireEvent.input(field('creator'), { target: { value: 'A. Musician' } });
+    fireEvent.click(button('Save')!);
+    await breathe();
+    expect(spy).toHaveBeenCalled();
+    // the refusal keeps the dialog open with the draft, and the newer info stays
+    expect(document.querySelector('.pidlg')).not.toBeNull();
+    expect(store.S.project.meta!.title).toBe('Newer');
+    expect(store.S.revision).toBe(mine + 1);
+  });
 });

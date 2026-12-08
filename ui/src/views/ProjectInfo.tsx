@@ -14,6 +14,10 @@ const [open, setOpen] = createSignal(false);
 export const openProjectInfo = () => setOpen(true);
 export const closeProjectInfo = () => setOpen(false);
 
+/** Each dialog opening counts itself, so a Save whose backend reply lands after the user
+ *  cancelled and reopened closes nothing but its own opening. */
+let openings = 0;
+
 export function ProjectInfo() {
   return (
     <Show when={open()}>
@@ -24,12 +28,17 @@ export function ProjectInfo() {
   );
 }
 
-/** Trimmed the way the engine's `sanitized` trims: the same clamp here and in the op applier
- *  means "what the fields show" and "what the op stores" never drift apart. */
-const trim = (v: string) => v.trim().slice(0, MAX_META_LEN);
+/** Trimmed the way the engine's `sanitized` trims — by code point, not UTF-16 units: the same
+ *  clamp here and in the op applier means "what the fields show" and "what the op stores"
+ *  never drift apart. */
+const trim = (v: string) => [...v.trim()].slice(0, MAX_META_LEN).join('');
 
 function ProjectInfoDialog() {
-  // read on every open: undo, a script or another window may have changed the info since
+  const mine = ++openings;
+  // read on every open: undo, a script or another window may have changed the info since.
+  // The revision rides on the commit: if the info changes while the dialog sits open (the
+  // CLI, another window), the save refuses instead of overwriting the newer fields.
+  const atRevision = S.revision;
   const [title, setTitle] = createSignal(S.project.meta?.title ?? '');
   const [creator, setCreator] = createSignal(S.project.meta?.creator ?? '');
   const [license, setLicense] = createSignal(S.project.meta?.license ?? '');
@@ -44,8 +53,8 @@ function ProjectInfoDialog() {
       const c = trim(v);
       if (c) meta[k] = c;
     }
-    void commit([{ op: 'setProjectMeta', meta }], t('a.pi.title')).then(ok => {
-      if (ok) closeProjectInfo();
+    void commit([{ op: 'setProjectMeta', meta }], t('a.pi.title'), { guard: () => true, ifRevision: atRevision }).then(ok => {
+      if (ok && mine === openings) closeProjectInfo();
     });
   };
 
@@ -54,7 +63,7 @@ function ProjectInfoDialog() {
       <div class="dialog pidlg" role="dialog" aria-label={t('a.pi.title')} ref={el => modal(el, { close: closeProjectInfo })}
         onPointerDown={e => e.stopPropagation()}
         onKeyDown={e => {
-          if (e.key === 'Enter' && !e.repeat && (e.target as HTMLElement).tagName === 'INPUT') {
+          if (e.key === 'Enter' && !e.repeat && !e.isComposing && (e.target as HTMLElement).tagName === 'INPUT') {
             e.preventDefault();
             save();
           }

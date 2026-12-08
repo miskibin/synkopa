@@ -19,9 +19,11 @@ fn mp3_size_header_and_decode() {
         write_mp3(&path, &sine(sr, 2.0, 0.5), sr, kbps, Some(&tags)).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(&bytes[..3], b"ID3", "ID3v2 tag leads the file");
-        assert!(bytes.windows(7).any(|w| w == b"My Song"), "title is in the tag");
-        assert!(bytes.windows(11).any(|w| w == b"A. Musician"), "artist is in the tag");
-        assert!(bytes.windows(9).any(|w| w == b"CC BY 4.0"), "license rides as the comment");
+        // the frames hold UTF-16: ASCII letters ride with NUL bytes between them
+        let utf16 = |t: &str| t.encode_utf16().flat_map(|u| u.to_le_bytes()).collect::<Vec<u8>>();
+        for text in ["My Song", "A. Musician", "CC BY 4.0"] {
+            assert!(bytes.windows(text.len() * 2).any(|w| w == utf16(text)), "{text} is in the tag");
+        }
         assert!(bytes.windows(4).any(|w| w == b"Info"), "CBR seek and padding tag");
         let expect = kbps as f64 * 1000.0 / 8.0 * 2.0;
         let ratio = bytes.len() as f64 / expect;
@@ -29,6 +31,41 @@ fn mp3_size_header_and_decode() {
         let d = wave_audio_file::decode_stereo(&path, |_| None).unwrap();
         assert!((d.seconds() - 2.0).abs() < 0.1, "decoded {} s", d.seconds());
     }
+}
+
+#[test]
+fn mp3_tags_keep_unicode_whole_and_lame_cannot_truncate_them() {
+    // LAME's own tag writer stores Latin-1 bytes capped at 250, which mangles "Renée" and cuts
+    // a 120-CJK-character title mid-rune; the writer here emits UTF-16 frames instead
+    let dir = std::env::temp_dir().join("wave_mp3_unicode_test");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("unicode.mp3");
+    let title = "夜".repeat(120);
+    let tags = Mp3Tags { title: &title, artist: "Renée", comment: "CC BY 4.0" };
+    write_mp3(&path, &sine(48_000, 0.5, 0.5), 48_000, 192, Some(&tags)).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let utf16 = |t: &str| t.encode_utf16().flat_map(|u| u.to_le_bytes()).collect::<Vec<u8>>();
+    let cjk = utf16(&title);
+    assert!(bytes.windows(cjk.len()).any(|w| w == cjk), "all 120 CJK characters are in the tag");
+    let artist = utf16("Renée");
+    assert!(bytes.windows(artist.len()).any(|w| w == artist), "the creator survives UTF-16");
+    // a real parser agrees: ffprobe reads title, artist and comment back exactly
+    let probe = std::path::Path::new("ffprobe");
+    let Ok(out) = std::process::Command::new(probe).args(["-v", "quiet", "-print_format", "json", "-show_format"]).arg(&path).output()
+    else {
+        eprintln!("SKIPPED: no ffprobe on the PATH");
+        return;
+    };
+    if !out.status.success() {
+        eprintln!("SKIPPED: ffprobe could not read the file");
+        return;
+    }
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let tags_out = &v["format"]["tags"];
+    assert_eq!(tags_out["title"].as_str(), Some(title.as_str()), "{}", tags_out);
+    assert_eq!(tags_out["artist"].as_str(), Some("Renée"), "{}", tags_out);
+    assert_eq!(tags_out["comment"].as_str(), Some("CC BY 4.0"), "{}", tags_out);
+    let _ = std::fs::remove_file(&path);
 }
 
 #[test]

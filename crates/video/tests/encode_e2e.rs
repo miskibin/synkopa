@@ -65,9 +65,15 @@ fn webm_and_mp4_come_out_valid() {
                 .unwrap();
             let v: serde_json::Value = serde_json::from_slice(&probe.stdout).unwrap();
             let fmt_tags = &v["format"]["tags"];
-            assert_eq!(fmt_tags["title"].as_str(), Some("Nightdrive"), "title tag in {}: {}", container.ext(), fmt_tags);
-            assert_eq!(fmt_tags["artist"].as_str(), Some("A. Musician"), "artist tag in {}: {}", container.ext(), fmt_tags);
-            assert_eq!(fmt_tags["license"].as_str(), Some("CC BY 4.0"), "license tag in {}: {}", container.ext(), fmt_tags);
+            // the Matroska muxer stores tag names uppercase, the MP4 demuxer lowercase
+            let pick = |a: &str, b: &str| fmt_tags[a].as_str().or_else(|| fmt_tags[b].as_str());
+            assert_eq!(pick("title", "TITLE"), Some("Nightdrive"), "title tag in {}: {}", container.ext(), fmt_tags);
+            assert_eq!(pick("artist", "ARTIST"), Some("A. Musician"), "artist tag in {}: {}", container.ext(), fmt_tags);
+            let license = match container {
+                Container::Webm => pick("license", "LICENSE"),
+                Container::Mp4 => pick("comment", "COMMENT"),
+            };
+            assert_eq!(license, Some("CC BY 4.0"), "license tag in {}: {}", container.ext(), fmt_tags);
             let streams = v["streams"].as_array().unwrap();
             let codec = |kind: &str| {
                 streams.iter().find(|s| s["codec_type"] == kind).unwrap_or_else(|| panic!("no {kind} stream")).as_object().unwrap()

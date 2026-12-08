@@ -402,7 +402,9 @@ function dropPluginInstTargets(p: Project, chan: Id) {
 /** One song-info field, the way the engine's `sanitized` stores it: trimmed, empty → absent,
  *  at most MAX_META_LEN characters. The store's optimistic mirror uses the same helper. */
 export function cleanMeta(v: string | undefined): string | undefined {
-  const t = (v ?? '').trim().slice(0, MAX_META_LEN);
+  // by code point, like the engine's `chars().take` — a UTF-16 `slice` would keep only 60 of
+  // 120 emoji and the optimistic mirror would drift from the accepted project
+  const t = [...(v ?? '').trim()].slice(0, MAX_META_LEN).join('');
   return t.length ? t : undefined;
 }
 

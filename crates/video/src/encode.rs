@@ -35,8 +35,10 @@ pub enum Quality {
 }
 
 /// The file's metadata tags, from the project's song info ("Project info"). WebM carries
-/// them as Matroska tags (TITLE, ARTIST, LICENSE), MP4 as the matching atoms (`©nam`,
-/// `©ART`, and the license as a free-form one) — players and YouTube read title and artist.
+/// them as Matroska tags (TITLE, ARTIST, LICENSE); MP4 as the iTunes atoms `©nam`, `©ART`
+/// and `©cmt` — ffmpeg's fixed MP4 tag list has no license slot (and `copyright` maps to
+/// nothing on current ffmpeg), so the license rides as the comment there, like the MP3's
+/// ID3 does. Players and YouTube read title and artist.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Tags {
     pub title: Option<String>,
@@ -45,17 +47,17 @@ pub struct Tags {
 }
 
 impl Tags {
-    /// The `-metadata` pairs, unset fields skipped: ffmpeg would happily write an empty
-    /// tag, which shows up in players as a blank row.
-    pub fn args(&self) -> Vec<(&'static str, &str)> {
-        [
-            self.title.as_deref().map(|v| ("title", v)),
-            self.artist.as_deref().map(|v| ("artist", v)),
-            self.license.as_deref().map(|v| ("license", v)),
-        ]
-        .into_iter()
-        .flatten()
-        .collect()
+    /// The `-metadata` pairs for `container`, unset fields skipped: ffmpeg would happily
+    /// write an empty tag, which shows up in players as a blank row.
+    pub fn args(&self, container: Container) -> Vec<(&'static str, &str)> {
+        let license = match container {
+            Container::Webm => self.license.as_deref().map(|v| ("license", v)),
+            Container::Mp4 => self.license.as_deref().map(|v| ("comment", v)),
+        };
+        [self.title.as_deref().map(|v| ("title", v)), self.artist.as_deref().map(|v| ("artist", v)), license]
+            .into_iter()
+            .flatten()
+            .collect()
     }
 }
 
@@ -149,7 +151,7 @@ pub fn ffmpeg_args(container: Container, quality: Quality, opts: &VideoOptions, 
             "+faststart".into(),
         ]),
     }
-    for (k, v) in tags.args() {
+    for (k, v) in tags.args(container) {
         a.extend(["-metadata".into(), format!("{k}={v}")]);
     }
     // the muxer is named, not guessed from the extension: the encode writes `<out>.part`
@@ -300,12 +302,23 @@ mod tests {
         assert!(s.contains("-crf 16"), "best-quality MP4: {s}");
         let s = ffmpeg_args(Container::Webm, Quality::Small, &opts, &Tags::default(), audio, out).join(" ");
         assert!(s.contains("-crf 36"), "small VP9: {s}");
-        // the song info rides as -metadata pairs, unset fields skipped
+        // the song info rides as -metadata pairs, unset fields skipped; the license lands as
+        // the comment on MP4 (the iTunes atom list has no license slot) and as license on WebM
         let tags = Tags { title: Some("Nightdrive".into()), artist: Some("A. Musician".into()), license: None };
         let s = ffmpeg_args(Container::Mp4, Quality::Balanced, &opts, &tags, audio, Path::new("/tmp/v.mp4")).join(" ");
         assert!(s.contains("-metadata title=Nightdrive"), "song info tags: {s}");
         assert!(s.contains("-metadata artist=A. Musician"), "creator as the artist tag: {s}");
         assert!(!s.contains("license"), "unset fields are skipped: {s}");
+        let s = ffmpeg_args(
+            Container::Mp4,
+            Quality::Balanced,
+            &opts,
+            &Tags { license: Some("CC BY 4.0".into()), ..Tags::default() },
+            audio,
+            Path::new("/tmp/v.mp4"),
+        )
+        .join(" ");
+        assert!(s.contains("-metadata comment=CC BY 4.0"), "license as the MP4 comment: {s}");
         let s = ffmpeg_args(
             Container::Webm,
             Quality::Balanced,
