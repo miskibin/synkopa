@@ -6,7 +6,9 @@
   and tools that take the tedious parts off your hands, so you finish tracks.
 </p>
 
+<p align="center">
 <a href="https://upstar.dev/r/miskibin/synkopa"><picture><source media="(prefers-color-scheme: dark)" srcset="https://upstar.dev/badge/miskibin/synkopa/rank-card-dark.svg"><img alt="Upstar" src="https://upstar.dev/badge/miskibin/synkopa/rank-card.svg" width="250" height="55"></picture></a>
+</p>
 
 <p align="center">
   <a href="https://github.com/miskibin/synkopa/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-E09600?style=for-the-badge" alt="Download for Windows, macOS and Linux"></a>
