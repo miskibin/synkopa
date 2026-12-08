@@ -622,8 +622,9 @@ export function selectAll() { setU('sel', S.project.clips.map(c => c.id)); }
 export async function bakeVoice(clipId: Id, bank?: string) {
   const c = S.project.clips.find(x => x.id === clipId);
   if (!c || c.kind !== 'pat') return;
+  const rev = S.revision;
   try {
-    const r = await enqueue(() => be().renderVoice({ clipId, bank }));
+    const r = await enqueue(() => be().renderVoice({ clipId, bank, ifRevision: rev }));
     await resync();
     setU('sel', [r.clipId]);
     say(t('d.act.voiceBaked', { bank: r.bank }));

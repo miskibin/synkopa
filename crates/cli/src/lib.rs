@@ -2658,8 +2658,7 @@ mod auto_vocal_args_tests {
         let (command, v) = bake_voice_args(&args(&["bake-voice", "--clip", "7"])).unwrap();
         assert_eq!(command, "render_voice");
         assert_eq!(v, json!({ "clipId": 7 }));
-        let (command, v) =
-            bake_voice_args(&args(&["bake-voice", "--clip", "7", "--bank", "Chiaki", "--language", "en"])).unwrap();
+        let (command, v) = bake_voice_args(&args(&["bake-voice", "--clip", "7", "--bank", "Chiaki", "--language", "en"])).unwrap();
         assert_eq!(v, json!({ "clipId": 7, "bank": "Chiaki", "language": "en" }));
         assert!(bake_voice_args(&args(&["bake-voice"])).is_err(), "--clip is required");
         assert!(bake_voice_args(&args(&["bake-voice", "--clip", "7", "--bank"])).is_err(), "--bank needs a value");

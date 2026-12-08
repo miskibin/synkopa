@@ -180,7 +180,7 @@ export interface Backend {
    *  bank and swaps the clip `pattern → audio` with the notes kept on their grid positions; the pattern
    *  (notes + lyrics) stays. Muted notes sing as rests, a chord its top note (warned), slide notes are
    *  skipped. Slow: seconds of CPU. */
-  renderVoice(args: { clipId: Id; bank?: string; language?: string }): Promise<RenderVoiceResult>;
+  renderVoice(args: { clipId: Id; bank?: string; language?: string; ifRevision?: Id }): Promise<RenderVoiceResult>;
   /** The whole Auto Vocal journey in one command (`synkopa auto-vocal`): measures the clip (key from
    *  `beatClipId`), bakes the rider unless `noBake` or the source was baked before, and applies the calibrated
    *  chain to the insert — same-kind effects replaced, an EQ in front stays. The bake and the chain are two undo
@@ -661,7 +661,7 @@ export function tauriBackend(): Backend {
     autoVocalPlan: a => invoke('auto_vocal_plan', { clipId: a.clipId, beatClipId: a.beatClipId ?? null, style: a.style ?? null, bakeRider: a.bakeRider ?? null }),
     bakeRider: a => invoke('bake_rider', { clipId: a.clipId, params: a.params }),
     voiceBanks: () => invoke('voice_banks'),
-    renderVoice: a => invoke('render_voice', { clipId: a.clipId, bank: a.bank ?? null, language: a.language ?? null }),
+    renderVoice: a => invoke('render_voice', { clipId: a.clipId, bank: a.bank ?? null, language: a.language ?? null, ifRevision: a.ifRevision ?? null }),
     autoVocal: async (a, onStage) => {
       // stage events are best-effort: a failed listen() must never mask the command's result,
       // and a journey only hears its own clip's stages (the payload carries the clipId)

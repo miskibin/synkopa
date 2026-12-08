@@ -484,6 +484,23 @@ async fn bake_rider(app: St<'_>, clip_id: u64, params: std::collections::BTreeMa
     tauri::async_runtime::spawn_blocking(move || actions::bake_rider(&*a, clip_id, &params, None)).await.map_err(es)?
 }
 
+/// The pattern clip's lyrics baked into a sung vocal (DiffSinger) — see [`actions::render_voice`].
+/// `if_revision` refuses a stale bake before the render.
+#[tauri::command]
+async fn render_voice(app: St<'_>, clip_id: u64, bank: Option<String>, language: Option<String>, if_revision: Option<u64>) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::render_voice(&*a, clip_id, bank.as_deref(), language.as_deref(), if_revision))
+        .await
+        .map_err(es)?
+}
+
+/// The installed voicebanks and the g2p pack's state (the bake menu's truth).
+#[tauri::command]
+async fn voice_banks(app: St<'_>) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::voice_banks(&*a)).await.map_err(es)?
+}
+
 /// "Auto wokal" as one command — the whole journey `synkopa auto-vocal` runs
 /// ([`actions::auto_vocal`]): measure the clip, bake the rider unless already baked or
 /// `noBake`, put the calibrated chain on its insert. `label` names the chain's undo step.
@@ -2441,6 +2458,8 @@ pub fn run(project_arg: Option<&str>) {
             project_key,
             auto_vocal_plan,
             bake_rider,
+            render_voice,
+            voice_banks,
             trim_clip,
             make_unique,
             clip_sample,
