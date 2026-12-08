@@ -17,13 +17,16 @@ let wi = 0, wn = 0, lastStart = 0;
 
 function schedule(host = frameHost() ?? window) {
   pendingHost = host;
-  pendingId = host.requestAnimationFrame(frame);
+  pendingId = host === window ? requestAnimationFrame(frame) : host.requestAnimationFrame(frame);
 }
 
 function moveFrame() {
   const host = frameHost() ?? window;
   if (!pendingHost || pendingHost === host) return;
-  try { pendingHost.cancelAnimationFrame(pendingId); } catch { /* the popup already closed */ }
+  try {
+    if (pendingHost === window) cancelAnimationFrame(pendingId);
+    else pendingHost.cancelAnimationFrame(pendingId);
+  } catch { /* the popup already closed */ }
   schedule(host);
 }
 
