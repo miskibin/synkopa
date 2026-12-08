@@ -273,15 +273,17 @@ export interface Backend {
   melodyChannels(clipId: Id): Promise<MelodyChannel[]>;
   /** The notes `channel` plays over the clip as a melody reference (a copy; `span`: seconds of the source). */
   melodyReference(clipId: Id, channel: Id, span?: [number, number] | null): Promise<{ melody: Melody; fit: number }>;
-  /** Play a file alone (the Browser's preview); resolves with its length and waveform (the toolbar's status line). */
+  /** Start a Generate audio session or recheck setup for the same ID. Hiding the dialog leaves it active. */
   sketchOpen(id: string): Promise<{ ready: boolean; root: string; installable: boolean }>;
   sketchInstall(id: string, progress: (done: number, total: number) => void): Promise<void>;
   sketchSlip(id: string, index: number, start: number): Promise<{peaks:number[]; start:number}>;
+  /** Discard unplaced takes and cancel pending work for this session. */
   sketchClose(id: string): Promise<void>;
   sketchCancel(id: string): Promise<void>;
   sketchGenerate(id: string, request: { prompt: string; bpm: number; bars: number; key: string | null; seed: number }): Promise<{ index: number; peaks: number[]; start: number; maxStart: number }>;
   sketchAudition(id: string, index: number | null, anchor: number | null): Promise<void>;
   sketchPlace(id: string, index: number, track: number, beat: number): Promise<ImportResult>;
+  /** Play a file alone (the Browser's preview); resolves with its length and waveform (the toolbar's status line). */
   previewFile(path: string): Promise<PreviewWave>;
   /** Hear the loaded factory preset on a short phrase while the transport is stopped. */
   previewSynthPreset(ch: Id, name: string): Promise<void>;

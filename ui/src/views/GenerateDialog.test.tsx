@@ -4,15 +4,15 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { getBackend } from '../api/backend';
 import { t } from '../lib/i18n';
 import { replaceState } from '../state/store';
-import { closeGenerate, generateView, openGenerate } from '../state/generate';
-import { clearVariation, openVariation, variation } from '../state/variation';
+import { discardGenerate, generateView, openGenerate } from '../state/generate';
+import { openVariation, variation } from '../state/variation';
 import { setPref } from '../state/prefs';
 import { setU } from '../state/ui';
 import { settle } from '../test/settle';
-import { resync } from '../state/edit';
-import { GenerateHost } from './GenerateDialog';
+import { install, resync } from '../state/edit';
+import { GenerateChip, GenerateHost } from './GenerateDialog';
 
-afterEach(() => { clearVariation(); closeGenerate(); setU('sel', []); cleanup(); vi.restoreAllMocks(); });
+afterEach(async () => { await discardGenerate(); setU('sel', []); cleanup(); vi.restoreAllMocks(); });
 const wait = (fn: () => void, timeout = 1000) => vi.waitFor(() => { settle(); fn(); }, { timeout });
 /** A plain audio clip in the store: the dialog only reads the project; the backend call is stubbed where it matters. */
 async function audioClip() {
@@ -23,6 +23,8 @@ async function audioClip() {
   return clip;
 }
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('.gendlg button')].find(b => b.textContent?.trim() === label)!;
+const chip = () => document.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+const host = () => <><GenerateChip /><GenerateHost /></>;
 
 it('explains why the browser cannot generate a loop', async () => {
   await getBackend();
@@ -43,7 +45,7 @@ it('renders three takes with the project tempo, auditions and places only the ch
   const preview = vi.spyOn(b, 'sketchAudition').mockResolvedValue();
   const place = vi.spyOn(b, 'sketchPlace').mockResolvedValue({ sourceIds: [4], clipIds: [5], errors: [] });
   openGenerate('loop');
-  render(() => <GenerateHost />);
+  render(host);
   await wait(() => expect(document.querySelector('.gen-prompt')).toBeTruthy());
   expect(document.querySelector('.gen-ctx')?.textContent).toContain(t('gen.bars', { a: 4, b: 7 }));
   fireEvent.input(document.querySelector('.gen-prompt')!, { target: { value: 'dry Rhodes' } });
@@ -63,10 +65,73 @@ it('renders three takes with the project tempo, auditions and places only the ch
   fireEvent.input(document.querySelector('.gen-trim input')!, { target: { value: '960' } });
   await wait(() => expect(slip).toHaveBeenCalledWith(expect.any(String), 2, 960));
   await wait(() => expect(document.querySelector('.gen-trim output')?.textContent).toBe('10 ms'));
+  fireEvent.pointerDown(document.querySelector('.gendlg')!.parentElement!);
+  await wait(() => expect(chip().textContent).toContain(t('gen.takesReady', { n: 4 })));
+  fireEvent.click(chip());
+  await wait(() => expect(document.querySelector('.gen-trim output')?.textContent).toBe('10 ms'));
+  expect(document.querySelector('.gen-take.on .gen-take-name')?.textContent).toBe(t('sk.take', { n: 3 }));
   expect(document.querySelectorAll('.gendlg .primary')).toHaveLength(1);
   fireEvent.click(button(t('sk.add')));
   await wait(() => expect(generateView.open).toBe(false));
   expect(place).toHaveBeenCalledWith(expect.any(String), 2, expect.any(Number), 12);
+});
+
+it('keeps rendering when hidden, reopens the same session and discards it explicitly', async () => {
+  const b = await getBackend();
+  await resync();
+  const open = vi.spyOn(b, 'sketchOpen').mockResolvedValue({ ready: true, root: '/models', installable: true });
+  const close = vi.spyOn(b, 'sketchClose');
+  const cancel = vi.spyOn(b, 'sketchCancel');
+  const take = (index: number) => ({ index, peaks: [.2, .7], start: 480, maxStart: 4800 });
+  let finish!: (value: ReturnType<typeof take>) => void;
+  const first = new Promise<ReturnType<typeof take>>(resolve => { finish = resolve; });
+  const gen = vi.spyOn(b, 'sketchGenerate').mockReturnValueOnce(first)
+    .mockResolvedValueOnce(take(1)).mockResolvedValueOnce(take(2));
+  openGenerate('loop');
+  render(host);
+  await wait(() => expect(document.querySelector('.gen-prompt')).toBeTruthy());
+  fireEvent.input(document.querySelector('.gen-prompt')!, { target: { value: 'dry Rhodes' } });
+  fireEvent.click(button(t('gen.generate3')));
+  await wait(() => expect(gen).toHaveBeenCalledTimes(1));
+  fireEvent.click(document.querySelector('.gendlg .stems-x')!);
+  await wait(() => expect(document.querySelector('.gendlg')).toBeNull());
+  expect(chip().textContent).toContain(t('sk.rendering', { n: 1 }));
+  expect(chip().querySelector('.spin')).toBeTruthy();
+  chip().focus(); fireEvent.click(chip());
+  await wait(() => expect(button(t('d.pitch.cancel'))).toBeTruthy());
+  fireEvent.keyDown(document.querySelector('.gendlg')!, { key: 'Escape' });
+  await wait(() => expect(document.activeElement).toBe(chip()));
+  expect(close).not.toHaveBeenCalled();
+  expect(cancel).not.toHaveBeenCalled();
+  finish(take(0));
+  await wait(() => expect(chip().textContent).toContain(t('gen.takesReady', { n: 3 })));
+  fireEvent.click(chip());
+  await wait(() => expect(document.querySelectorAll('button.gen-take')).toHaveLength(3));
+  expect(document.querySelector<HTMLInputElement>('.gen-prompt')!.value).toBe('dry Rhodes');
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(gen.mock.calls.map(args => args[0])).toEqual(Array(3).fill(open.mock.calls[0][0]));
+  fireEvent.click(button(t('gen.discard')));
+  await wait(() => expect(close).toHaveBeenCalledWith(open.mock.calls[0][0]));
+  expect(chip()).toBeNull();
+  expect(document.querySelector('.gendlg')).toBeNull();
+  openGenerate('loop');
+  await wait(() => expect(document.querySelector<HTMLInputElement>('.gen-prompt')?.value).toBe(''));
+  expect(open.mock.calls[1][0]).not.toBe(open.mock.calls[0][0]);
+});
+
+it('undo and ordinary state updates keep the session, while a project switch closes it', async () => {
+  const b = await getBackend();
+  await resync();
+  const state = await b.getState();
+  const open = vi.spyOn(b, 'sketchOpen');
+  const close = vi.spyOn(b, 'sketchClose');
+  openGenerate('loop');
+  install({ ...state, revision: state.revision + 1 });
+  expect(close).not.toHaveBeenCalled();
+  install({ ...state, revision: state.revision + 2, replacedAt: (state.replacedAt ?? 0) + 1 });
+  await wait(() => expect(close).toHaveBeenCalledWith(open.mock.calls[0][0]));
+  expect(generateView.open).toBe(false);
+  await resync();
 });
 
 it('shows the install as bytes and percent, and Cancel stops it', async () => {
@@ -76,13 +141,18 @@ it('shows the install as bytes and percent, and Cancel stops it', async () => {
   vi.spyOn(b, 'sketchInstall').mockImplementation((_id, progress) => { report = progress; return new Promise((_, reject) => { fail = reject; }); });
   const cancel = vi.spyOn(b, 'sketchCancel').mockImplementation(async () => fail(new Error('download cancelled')));
   openGenerate('loop');
-  render(() => <GenerateHost />);
+  render(host);
   await wait(() => expect(button(t('sk.install'))).toBeTruthy());
   fireEvent.click(button(t('sk.install')));
   await wait(() => expect(report).toBeTruthy());
   report(1.1e9, 2.567e9);
   await wait(() => expect(document.querySelector('.gen-dl')?.textContent).toContain('1.1 GB / 2.6 GB · 43%'));
   expect(document.querySelector('.gen-bar')?.getAttribute('aria-valuenow')).toBe('43');
+  fireEvent.click(document.querySelector('.gendlg .stems-x')!);
+  await wait(() => expect(chip().textContent).toContain('43%'));
+  expect(cancel).not.toHaveBeenCalled();
+  fireEvent.click(chip());
+  await wait(() => expect(document.querySelector('.gen-bar')?.getAttribute('aria-valuenow')).toBe('43'));
   fireEvent.click(button(t('d.pitch.cancel')));
   await wait(() => expect(cancel).toHaveBeenCalled());
   await wait(() => expect(button(t('sk.install'))).toBeTruthy());
@@ -127,7 +197,7 @@ it('variations of a pattern list under the original in the window, audition alon
   const vary = vi.spyOn(b, 'sketchVary');
   const audition = vi.spyOn(b, 'sketchVaryAudition');
   const replaceSpy = vi.spyOn(b, 'sketchVaryReplace');
-  render(() => <GenerateHost />);
+  render(host);
   openVariation(pat, pat.start);
   await wait(() => expect(button(t('gen.generate3'))?.disabled).toBe(false));
   fireEvent.input(document.querySelector('.gen-prompt')!, { target: { value: 'busier hats' } });
@@ -141,6 +211,11 @@ it('variations of a pattern list under the original in the window, audition alon
   expect(names).toEqual([t('gen.original'), t('gen.var', { n: 1 }), t('gen.var', { n: 2 }), t('gen.var', { n: 3 })]);
   // the first variation is selected; the original plays alone for A/B
   expect(document.querySelector('.gen-take.on .gen-take-name')?.textContent).toBe(t('gen.var', { n: 1 }));
+  fireEvent.click(document.querySelector('.gendlg .stems-x')!);
+  await wait(() => expect(chip().textContent).toContain(t('gen.takesReady', { n: 3 })));
+  fireEvent.click(chip());
+  await wait(() => expect(document.querySelector('.gen-take.on .gen-take-name')?.textContent).toBe(t('gen.var', { n: 1 })));
+  expect(document.querySelector<HTMLInputElement>('.gen-prompt')!.value).toBe('busier hats');
   fireEvent.click(document.querySelectorAll('.gen-take')[0]);
   await wait(() => expect(audition).toHaveBeenLastCalledWith(expect.any(String), 0));
   expect(button(t('gen.replace')).disabled).toBe(true);

@@ -1,4 +1,4 @@
-//! One optional session. Its discarded candidates live only for the lifetime of the window.
+//! One optional session. Unplaced candidates live until the session is discarded.
 use crate::{actions, models, App};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -137,7 +137,6 @@ pub fn render_variation(
 
 /// The variation source of a session: the clip's range rendered once, the original as take 0.
 struct Vary {
-    key: (u64, u64, u64),
     input: Arc<wave_engine::engine::VariationInput>,
     takes: Vec<Arc<Take>>,
     gain: f32,
@@ -173,17 +172,8 @@ fn mark_busy(id: &str) -> Result<Arc<AtomicBool>, String> {
     Ok(stop)
 }
 
-/// Renders clip `clip` over `from..to` beats for variations (once per range), returns the original's waveform.
+/// Starts a new variation list and renders its original over `from..to` beats.
 pub fn vary_source(app: &dyn actions::Host, id: &str, clip: u64, from: f64, to: f64) -> Result<Value, String> {
-    let key = (clip, from.to_bits(), to.to_bits());
-    {
-        let mut slot = SESSION.lock();
-        let s = current(&mut slot, id)?;
-        if let Some(v) = s.vary.as_ref().filter(|v| v.key == key) {
-            let audio = Audio::load(&v.takes[0].file).map_err(|e| e.to_string())?;
-            return Ok(json!({"peaks": peaks_of(&audio), "takes": v.takes.len() - 1}));
-        }
-    }
     let stop = mark_busy(id)?;
     let result = (|| {
         let input = app.engine().variation_input(clip, from, to, None, &stop).map_err(|e| e.to_string())?;
@@ -201,7 +191,7 @@ pub fn vary_source(app: &dyn actions::Host, id: &str, clip: u64, from: f64, to: 
         return Err("Cancelled.".into());
     }
     let peaks = peaks_of(&audio);
-    s.vary = Some(Vary { key, input: Arc::new(input), takes: vec![take], gain: preview_gain(&audio) });
+    s.vary = Some(Vary { input: Arc::new(input), takes: vec![take], gain: preview_gain(&audio) });
     Ok(json!({"peaks": peaks, "takes": 0}))
 }
 
@@ -347,13 +337,15 @@ pub fn open(app: &dyn actions::Host, id: String, packaged: Option<PathBuf>) -> R
     }
     let root = runtime_dir();
     let mut slot = SESSION.lock();
-    if let Some(old) = slot.take() {
-        if let Some(c) = old.busy {
-            c.store(true, Ordering::Release);
+    if slot.as_ref().is_none_or(|session| session.id != id) {
+        if let Some(old) = slot.take() {
+            if let Some(c) = old.busy {
+                c.store(true, Ordering::Release);
+            }
+            app.engine().preview_stop();
         }
-        app.engine().preview_stop();
+        *slot = Some(Session { id, takes: vec![], vary: None, busy: None });
     }
-    *slot = Some(Session { id, takes: vec![], vary: None, busy: None });
     Ok(
         json!({"ready":Runtime::from_dir(&root).ready(),"root": root,"installable":Runtime::from_dir(&root).exe.is_file() || packaged.is_some()}),
     )

@@ -228,12 +228,12 @@ function stopWatching() {
  * Sets role="dialog" (unless it has a role), aria-modal and tabindex=-1 (so a press on its text
  * keeps the focus in it).
  */
-export function modal(el: HTMLElement, opts: ModalOpts = {}): void {
+export function modal(el: HTMLElement, opts: ModalOpts = {}, opener?: HTMLElement): void {
   install();
   if (!el.hasAttribute('role')) el.setAttribute('role', 'dialog');
   el.setAttribute('aria-modal', 'true');
   if (!el.hasAttribute('tabindex')) el.tabIndex = -1;
-  const a = document.activeElement as HTMLElement | null;
+  const a = opener ?? document.activeElement as HTMLElement | null;
   const entry: Entry = { el, ...opts, opener: a && a !== document.body ? a : null, last: null, seq: ++seq, seen: false };
   stack.push(entry);
   startWatching();
