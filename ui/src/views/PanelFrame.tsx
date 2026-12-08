@@ -14,6 +14,7 @@ import { moveWindow } from './FxWindow';
 import { guardKeys, useSize } from './patternShared';
 import type { PaneId } from '../lib/dock';
 import { openDockMenu, paneHeadDown } from '../state/docking';
+import { detached } from '../state/ui';
 
 export interface Geom { x: number; y: number; w: number; h: number }
 
@@ -92,7 +93,7 @@ export function PanelFrame(props: {
   return (
     // to the front in the capture phase (`captureOn`), before the contents act on the press: a channel
     // name or a mini roll opens its window on pointerdown, and raising this one afterwards covered it
-    <div ref={[e => (root = e), captureOn('pointerdown', () => { if (!props.docked) props.front(); })]} tabindex={0} class={['win patwin ' + props.class, { docked: !!props.docked, compact: compact() }]}
+    <div ref={[e => (root = e), captureOn('pointerdown', () => { if (!props.docked) props.front(); })]} tabindex={0} class={['win patwin ' + props.class, { docked: !!props.docked, detached: !!props.dockId && detached(props.dockId), compact: compact() }]}
       style={props.docked ? undefined : { left: props.geom().x + 'px', top: props.geom().y + 'px', width: props.geom().w + 'px', height: props.geom().h + 'px', 'z-index': props.z }}
       onPointerDown={e => { const tg = (e.target as HTMLElement).tagName; if (tg !== 'SELECT' && tg !== 'INPUT') root.focus({ preventScroll: true }); }}
       onKeyDown={e => guardKeys(e, props.onKey)}>

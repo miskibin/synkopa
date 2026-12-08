@@ -25,7 +25,9 @@ import { planMoveNotes } from '../lib/moveNotes';
 import { allocId, plain, plainNotes, rawOf, S } from './store';
 import { curBeat, tele } from './telemetry';
 import { loopSpan, type BeatRange } from '../lib/patLoop';
-import { docked, say, setU, tucked, U } from './ui';
+import { detached, docked, say, setU, tucked, U } from './ui';
+import { focusDetached } from './detach';
+import { query } from '../ui/surfaces';
 import { warnIfNoAudio } from './audioWatch';
 import { markPlayCmd } from './telemetry';
 import { leaveMixView } from './mixView';
@@ -144,10 +146,14 @@ export function nextEmptyPattern() {
 // ---------------------------------------------------------------- windows
 
 type WinKey = 'rackWin' | 'rollWin';
-const dockOf = (k: WinKey) => docked(k === 'rackWin' ? 'rack' : 'roll');
+const paneOf = (k: WinKey) => (k === 'rackWin' ? 'rack' : 'roll');
+/** Docked or detached: not one of the main window's floating windows (no stacking order, no bring-to-front). */
+const dockOf = (k: WinKey) => docked(paneOf(k)) || detached(paneOf(k));
+/** Laid out somewhere (docked in the main window or detached into a window of its own): F6 / F7 show, focus or hide it. */
+const placed = (id: 'rack' | 'roll') => docked(id) || detached(id);
 /** The Channel Rack / Piano roll is open as a floating window (not docked): it counts among the window layer's windows. */
-export const rackFloating = () => !!U.rackWin && !docked('rack');
-export const rollFloating = () => !!U.rollWin && !docked('roll');
+export const rackFloating = () => !!U.rackWin && !placed('rack');
+export const rollFloating = () => !!U.rollWin && !placed('roll');
 /** Bring a pattern window to the front of the window layer (showing the layer if it was tucked away). A docked panel has no front. */
 function front(k: WinKey) {
   const w = U[k]; if (!w || dockOf(k)) return;
@@ -164,9 +170,9 @@ function onTop(k: WinKey) {
 }
 const SEL: Record<WinKey, string> = { rackWin: '.rackwin', rollWin: '.rollwin' };
 /** The pattern window (floating or docked) has the keyboard. */
-const hasFocus = (k: WinKey) => !!document.querySelector(SEL[k])?.contains(document.activeElement);
+const hasFocus = (k: WinKey) => { const el = query(SEL[k]), d = el?.ownerDocument; return !!el && !!d && d.hasFocus() && el.contains(d.activeElement); };
 /** Give a pattern window the keyboard once it is on screen. */
-const focusSoon = (k: WinKey) => requestAnimationFrame(() => (document.querySelector(SEL[k]) as HTMLElement | null)?.focus({ preventScroll: true }));
+const focusSoon = (k: WinKey) => requestAnimationFrame(() => { if (detached(paneOf(k))) focusDetached(paneOf(k)); (query(SEL[k]) as HTMLElement | null)?.focus({ preventScroll: true }); });
 
 /**
  * The Channel Rack's width for a pattern of `steps` steps at window position `x`: the pattern and
@@ -179,7 +185,7 @@ export const rackPlaceFor = (steps: number, x: number) => fitOnScreen(x, rackWid
 export function openRack() {
   leaveMixView(); // the pattern windows live in the arrange layout
   if (!S.project.patterns.length) { say(t('b.st.noPatterns')); return; }
-  if (docked('rack')) focusSoon('rackWin');
+  if (placed('rack')) focusSoon('rackWin');
   if (U.rackWin) { rackFront(); return; }
   const pt = curPat()!, rows = Math.max(4, channels().length + 1);
   const w = rackWidthFor(stepsOf(pt), 30);
@@ -204,11 +210,11 @@ function dockKey(k: WinKey, open: () => void, close: () => void) {
 }
 export function toggleRack() {
   if (leaveMixView()) return openRack(); // F6 in the Mix view: back to arrange, rack shown
-  if (docked('rack')) return dockKey('rackWin', openRack, closeRack);
+  if (placed('rack')) return dockKey('rackWin', openRack, closeRack);
   if (onTop('rackWin')) closeRack(); else openRack();
 }
 /** View menu: show / hide the Channel Rack (the check mark is whether it is open). */
-export function toggleRackShown() { if (leaveMixView()) return openRack(); if (docked('rack')) { if (U.rackWin) closeRack(); else openRack(); } else toggleRack(); }
+export function toggleRackShown() { if (leaveMixView()) return openRack(); if (placed('rack')) { if (U.rackWin) closeRack(); else openRack(); } else toggleRack(); }
 /** A pattern panel that was docked floats again: kept on screen, in front, with the keyboard. */
 export function patWinFloated(which: 'rack' | 'roll') {
   const k: WinKey = which === 'rack' ? 'rackWin' : 'rollWin';
@@ -244,7 +250,7 @@ function fullArea() {
 let rollRestore: { x: number; y: number; w: number; h: number } | null = null;
 /** Double-click on the floating Piano roll's title bar: go back to the size before, or fill the screen again. Docked, it has no such size. */
 export function toggleRollMax() {
-  const w = U.rollWin; if (!w || docked('roll')) return;
+  const w = U.rollWin; if (!w || placed('roll')) return;
   if (!U.rollMax) { rollRestore = { x: w.x, y: w.y, w: w.w, h: w.h }; setU('rollMax', true); setU('rollWin', v => v && { ...v, ...fullArea() }); return; }
   const W = window.innerWidth, H = window.innerHeight;
   const b = rollRestore ?? { w: clamp(Math.round(W * 0.62), 640, W - 40), h: clamp(Math.round(H * 0.58), 360, H - 100), x: Math.round(W * 0.19), y: 96 };
@@ -257,11 +263,11 @@ export function rollMoved() { if (U.rollMax) setU('rollMax', false); }
 export function closeRoll() { const w = U.rollWin; if (w) setU('rollFloat', { x: w.x, y: w.y, w: w.w, h: w.h }); setU('rollWin', null); }
 export function toggleRoll() {
   if (leaveMixView()) return openRoll();
-  if (docked('roll')) return dockKey('rollWin', () => openRoll(), closeRoll);
+  if (placed('roll')) return dockKey('rollWin', () => openRoll(), closeRoll);
   if (onTop('rollWin')) closeRoll(); else openRoll();
 }
 /** View menu: show / hide the Piano roll (the check mark is whether it is open). */
-export function toggleRollShown() { if (leaveMixView()) return openRoll(); if (docked('roll')) { if (U.rollWin) closeRoll(); else openRoll(); } else toggleRoll(); }
+export function toggleRollShown() { if (leaveMixView()) return openRoll(); if (placed('roll')) { if (U.rollWin) closeRoll(); else openRoll(); } else toggleRoll(); }
 /** Escape: close the top floating pattern window when it is above every effect window (never a docked panel). True when one closed. */
 /**
  * Open a pattern (make it current, show the Channel Rack). `dbl`: the Playlist's double-click (the
@@ -950,7 +956,7 @@ export const putLaneRate = (pt: Pattern, ch: Id, rate: number): Op => ({ op: 'pu
 createRoot(() => {
   watch(() => channels().length, (n, prev) => {
     // with auto height the rack fits itself, both ways (views/ChannelRack.tsx)
-    const w = U.rackWin; if (!w || docked('rack') || prev == null || n <= prev || prefs().rackAutoH) return;
+    const w = U.rackWin; if (!w || placed('rack') || prev == null || n <= prev || prefs().rackAutoH) return;
     const need = RACK_HEAD + (n + 1) * RACK_ROW + 12 + 2 * RACK_PAD_Y;
     if (need > w.h) setU('rackWin', 'h', Math.min(need, Math.max(220, window.innerHeight - w.y - 20)));
   });

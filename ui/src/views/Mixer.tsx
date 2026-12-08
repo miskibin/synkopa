@@ -22,7 +22,8 @@ import { locateMatches } from '../state/locate';
 import { MiniKnob } from '../ui/Knob';
 import { heardInserts, insName, S } from '../state/store';
 import { tele } from '../state/telemetry';
-import { openMenu, openRename, say, setU, U, type MenuItem } from '../state/ui';
+import { detached, openMenu, openRename, say, setU, U, type MenuItem } from '../state/ui';
+import { elementAt, query } from '../ui/surfaces';
 import { dragCursor, KNOB_TRAVEL, knobDblPress, knobDrag, lockDrag, track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
 import { FXMETA, Icon, ICONS } from '../ui/icons';
@@ -445,7 +446,7 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
 /** The mixer strip under a point, other than `from` (an effect drag's target), marked for the drop. */
 let fxTarget: HTMLElement | null = null;
 function fxDropAt(x: number, y: number, from: Id): Insert | null {
-  const el = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('.strip[data-ins]') ?? null;
+  const el = (elementAt(x, y) as HTMLElement | null)?.closest<HTMLElement>('.strip[data-ins]') ?? null;
   const m = el ? S.project.inserts.find(i => i.id === Number(el.dataset.ins)) : undefined;
   const hit = m && m.id !== from ? el : null;
   if (fxTarget !== hit) { if (fxTarget) delete fxTarget.dataset.fxDrop; fxTarget = hit; if (hit) hit.dataset.fxDrop = '1'; }
@@ -458,7 +459,7 @@ const fxGhost = (x: number, y: number, m: Insert | null, copy: boolean, color: s
 
 async function dropFx(ids: Id[], target: Id, copy: boolean) {
   if (!await A.moveFxTo(ids, target, copy)) return;
-  const header = document.querySelector<HTMLElement>(`.strip[data-ins="${target}"] .nmrow`);
+  const header = query<HTMLElement>(`.strip[data-ins="${target}"] .nmrow`);
   if (header) editMark(header, 2, header.clientHeight - 2, Math.max(1, header.clientWidth - 4), 2);
 }
 
@@ -987,7 +988,8 @@ function MixControls() {
   return (
     <WinControls
       dock={paneDock('mix')}
-      max={{ on: U.mixView, toggle: toggleMixView }}
+      // the Mix view fills the main window: a detached Mixer has its own window to maximize
+      max={detached('mix') ? undefined : { on: U.mixView, toggle: toggleMixView }}
       close={{ tip: tr('c.mv.hideTip'), act: hideMixer }} />
   );
 }
@@ -1001,7 +1003,7 @@ function MixBar(props: { docked?: boolean }) {
         if ((e.target as HTMLElement).closest('button')) return;
         e.preventDefault(); openMenu(e.clientX, e.clientY, [{ t: 'title', label: tr('c.mv.mixer') }, ...stripSizeItems()], 170);
       }}
-      onDblClick={e => { if (!(e.target as HTMLElement).closest('button')) toggleMixView(); }}>
+      onDblClick={e => { if (!detached('mix') && !(e.target as HTMLElement).closest('button')) toggleMixView(); }}>
       <MixHead />
       <div style={{ flex: 1 }} />
       <MixControls />

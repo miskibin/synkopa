@@ -2,7 +2,9 @@ import { For, Match, Show, Switch } from 'solid-js';
 import { createSignal, onCleanup, onMount } from '../lib/reactive';
 import type { MenuItem } from '../state/ui';
 import { CHECK_GLYPH, RENAME_GLYPH, menuGlyph, type MenuGlyph } from './menuIcons';
-import { closeMenu, U } from '../state/ui';
+import { closeMenu, menuSurface, U } from '../state/ui';
+import { listenAll, winOf } from './surfaces';
+import { OnSurface } from './OnSurface';
 import { rawOf, S } from '../state/store';
 import { commit } from '../state/edit';
 import { clamp, dbText } from '../lib/format';
@@ -48,7 +50,7 @@ export function ContextMenu() {
       if (!isPointerEvent(e)) return;
       if (e.type === 'contextmenu' && right) {
         right = false;
-        window.addEventListener('contextmenu', unhandled, { once: true });
+        (e.view ?? window).addEventListener('contextmenu', unhandled, { once: true });
         return;
       }
       e.preventDefault();
@@ -65,22 +67,19 @@ export function ContextMenu() {
       e.stopPropagation();
       swallowing = true;
     };
-    document.addEventListener('pointerdown', down, true);
-    for (const t of ['pointerup', 'click', 'auxclick', 'contextmenu'] as const)
-      document.addEventListener(t, release, true);
-    onCleanup(() => {
-      document.removeEventListener('pointerdown', down, true);
-      for (const t of ['pointerup', 'click', 'auxclick', 'contextmenu'] as const)
-        document.removeEventListener(t, release, true);
-    });
+    // in every window: a press in a detached panel's window dismisses the menu too (ui/surfaces.ts)
+    const offs = [listenAll('pointerdown', down, true), ...(['pointerup', 'click', 'auxclick', 'contextmenu'] as const).map(t => listenAll(t, release, true))];
+    onCleanup(() => { for (const off of offs) off(); });
   });
   return (
     <Show when={U.menu} keyed>
       {/* a menu that fails to build says so in its place (a press there keeps it, like the menu's own) */}
       {menu => (
-        <PopupBoundary name={t('d.ui.pn.menu')} x={menu.x} y={menu.y} close={closeMenu} class="ctxmenu">
-          <MenuList items={menu.items} x={menu.x} y={menu.y} />
-        </PopupBoundary>
+        <OnSurface win={menuSurface()}>
+          <PopupBoundary name={t('d.ui.pn.menu')} x={menu.x} y={menu.y} close={closeMenu} class="ctxmenu">
+            <MenuList items={menu.items} x={menu.x} y={menu.y} />
+          </PopupBoundary>
+        </OnSurface>
       )}
     </Show>
   );
@@ -95,10 +94,11 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
   onMount(() => {
     const fit = () => {
       const { width, height } = el.getBoundingClientRect();
-      const zoom = parseFloat(document.documentElement.style.getPropertyValue('--ui-zoom')) || 1;
+      const w = winOf(el);
+      const zoom = parseFloat(w.document.documentElement.style.getPropertyValue('--ui-zoom')) || 1;
       setPos({
-        x: clamp(props.x, 4, Math.max(4, (window.innerWidth - width) / zoom - 4)),
-        y: clamp(props.y, 4, Math.max(4, (window.innerHeight - height) / zoom - 4)),
+        x: clamp(props.x, 4, Math.max(4, (w.innerWidth - width) / zoom - 4)),
+        y: clamp(props.y, 4, Math.max(4, (w.innerHeight - height) / zoom - 4)),
       });
     };
     fit();
@@ -108,7 +108,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
   });
   const openSub = (i: number, b: HTMLElement) => {
     const r = b.getBoundingClientRect(), W = 230;
-    setOpen({ i, x: r.right + W > window.innerWidth ? r.left - W : r.right - 2, y: r.top - 5 });
+    setOpen({ i, x: r.right + W > winOf(b).innerWidth ? r.left - W : r.right - 2, y: r.top - 5 });
   };
   // Keep the active submenu while the mouse travels diagonally toward its measured bounds.
   // Client coordinates match getBoundingClientRect even under UI zoom or viewport fitting.

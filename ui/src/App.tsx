@@ -15,7 +15,7 @@ import * as A from './state/actions';
 import * as MK from './state/markers';
 import { findFx, setS, S } from './state/store';
 import { swapTake } from './state/comp';
-import { closeMenu, docked, openRename, say, setU, tucked, U } from './state/ui';
+import { closeMenu, detached, docked, openRename, say, setU, tucked, U } from './state/ui';
 import { ContextMenu } from './ui/Menu';
 import { openSampleSearch, osDragEnd, osDragOver, osDrop } from './views/Browser';
 import { FxWindow } from './views/FxWindow';
@@ -62,6 +62,10 @@ import { toggleNotebook } from './state/notebook';
 import { clonePattern, closeRack, closeRoll, nextEmptyPattern, patMode, pickPatternNum, rackFloating, rollFloating, stepPattern, toggleRack, toggleRoll } from './state/pattern';
 import { anyTucked, mixFloating, topFloating, win, type Floating } from './state/winOrder';
 import { Help, Toolbar, TOOLS } from './views/Toolbar';
+import { activeSurface, focusedEl, listenAll, onSurfaceRemoved, query } from './ui/surfaces';
+import { closeDetachedSurface } from './state/detach';
+import { OnSurface } from './ui/OnSurface';
+import { DetachedPanes } from './views/Detached';
 import { Palette, setPaletteOpen } from './views/Palette';
 
 /** Closes one floating window. */
@@ -90,11 +94,11 @@ function plugRank(z: number) {
 /** A click on the playlist/toolbar takes the keyboard back from a window (Channel Rack, Piano roll — floating or docked —, effects):
  * the canvas calls preventDefault on pointerdown, so focus would otherwise stay in that window and swallow the keys. */
 function reclaimFocus(e: PointerEvent) {
-  const ae = document.activeElement as HTMLElement | null, tg = e.target as HTMLElement;
+  const tg = e.target as HTMLElement, doc = tg.ownerDocument ?? document, ae = doc.activeElement as HTMLElement | null;
   lastClickInWin = !!tg.closest('.win');
   // also from the Browser (its search box, its list) and from a toolbar button or dropdown: Space typed
   // a space into the search, Enter pressed Record again
-  if (releasesFocus(ae, tg, ae === document.body)) ae!.blur();
+  if (releasesFocus(ae, tg, ae === doc.body)) ae!.blur();
   const away = awayZone(tg);
   if (away !== undefined) clipKeysAway = away;
 }
@@ -124,7 +128,7 @@ function typingTarget() {
 }
 
 /** The keyboard is in a pattern window (Channel Rack, Piano roll): its own keys win over the playlist's. */
-const patWinFocused = () => !!(document.activeElement as HTMLElement | null)?.closest?.('.patwin');
+const patWinFocused = () => !!focusedEl()?.closest?.('.patwin');
 
 function onKey(e: KeyboardEvent) {
   if (U.openingProject) { e.preventDefault(); return; }
@@ -153,7 +157,7 @@ function onKey(e: KeyboardEvent) {
     e.preventDefault();
     // Space must not press the focused button; but a pattern window keeps the keyboard (its
     // Delete / Ctrl+C / arrows would otherwise fall through to the playlist after a play)
-    const ae = document.activeElement as HTMLElement | null;
+    const ae = ((e.target as Node | null)?.ownerDocument ?? document).activeElement as HTMLElement | null;
     if (ae && /^(BUTTON|SELECT|INPUT)$/.test(ae.tagName)) { const w = ae.closest<HTMLElement>('.win'); if (w) w.focus({ preventScroll: true }); else ae.blur(); }
     if (!e.repeat) void A.togglePlay();
     return;
@@ -166,6 +170,7 @@ function onKey(e: KeyboardEvent) {
     if (U.menu) return closeMenu();
     // MIDI learn armed (after the menu: Esc closes the menu first, then the learn)
     if (ccLearning()) return cancelCcLearn();
+    if (closeDetachedSurface(e.currentTarget as Window | null)) { e.preventDefault(); return; }
     if (U.autoSel) return setU('autoSel', null);
     // a Browser preview playing: Esc stops it first (wherever the keyboard is), as in the library list
     if (U.previewing && U.previewPath) { setU('previewPath', null); return void be().previewStop(); }
@@ -173,7 +178,7 @@ function onKey(e: KeyboardEvent) {
     if (NB.open && !top) return closeNotebook();
     if (U.mixView) {
       // the Mix view: Esc closes the window you are working in (last click or keyboard there), else goes back to arrange
-      const inWin = lastClickInWin || !!(document.activeElement as HTMLElement | null)?.closest?.('.win');
+      const inWin = lastClickInWin || !!focusedEl()?.closest?.('.win');
       if (inWin && top) return closeFloating(top);
       return void leaveMixView();
     }
@@ -216,7 +221,7 @@ function onKey(e: KeyboardEvent) {
     e.preventDefault();
     // FL: F2 renames what you are working on — the selected mixer track after a press in the Mixer, else the pattern
     if (U.mixView || (clipKeysBlocked() && clipKeysAway!.closest('.mixdock, .mixview, .mixwin'))) {
-      const m = S.project.inserts.find(x => x.id === U.mixSel), r = document.querySelector('.strip[data-ins="' + U.mixSel + '"]')?.getBoundingClientRect();
+      const m = S.project.inserts.find(x => x.id === U.mixSel), r = query('.strip[data-ins="' + U.mixSel + '"]')?.getBoundingClientRect();
       if (m) return openRename(r?.left ?? window.innerWidth / 2, r ? r.top + 24 : 120, m.name, v => A.setInsert(m.id, { name: v }, tl('c.mix.undoName')));
     }
     const r = document.querySelector('[data-patsel]')?.getBoundingClientRect(); return renameCurrent(r?.left ?? window.innerWidth / 2, r ? r.bottom + 4 : 80);
@@ -356,10 +361,14 @@ export function App() {
     }).catch(() => null);
     // a rebuilt App (the root boundary's Try again) must not leave a second guard asking twice
     onCleanup(() => void offClose?.then(off => off?.()));
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('pointerdown', reclaimFocus, true);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', onBlur);
+    // the keyboard works the same in a detached panel window (ui/surfaces.ts)
+    const offInput = [
+      listenAll('keydown', onKey),
+      listenAll('pointerdown', reclaimFocus, true),
+      listenAll('keyup', onKeyUp),
+      listenAll('blur', onBlur),
+      onSurfaceRemoved(w => { if (activeSurface() === w) onBlur(); }),
+    ];
     let offDrop: (() => void) | null = null;
     be().onOsDrop(ev => {
       if (U.openingProject) return;
@@ -369,7 +378,7 @@ export function App() {
       else { setU('dragOver', false); if (ev.paths.length) osDrop(ev.paths, ev.x, ev.y, U.alt); else osDragEnd(); }
     }).then(u => { offDrop = u; });
     onCleanup(() => {
-      window.removeEventListener('keydown', onKey); window.removeEventListener('pointerdown', reclaimFocus, true); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlur);
+      for (const off of offInput) off();
       offDrop?.();
     });
   });
@@ -424,8 +433,8 @@ export function App() {
             </WindowBoundary>
           </div>
         )}</For>
-        <Show when={!docked('rack')}><div class={['tuck', { hidden: tucked(U.rackWin?.z) }]}><ChannelRack z={U.rackWin ? plugRank(U.rackWin.z) : 1} /></div></Show>
-        <Show when={!docked('roll')}><div class={['tuck', { hidden: tucked(U.rollWin?.z) }]}><PianoRoll z={U.rollWin ? plugRank(U.rollWin.z) : 1} /></div></Show>
+        <Show when={!docked('rack') && !detached('rack')}><div class={['tuck', { hidden: tucked(U.rackWin?.z) }]}><ChannelRack z={U.rackWin ? plugRank(U.rackWin.z) : 1} /></div></Show>
+        <Show when={!docked('roll') && !detached('roll')}><div class={['tuck', { hidden: tucked(U.rollWin?.z) }]}><PianoRoll z={U.rollWin ? plugRank(U.rollWin.z) : 1} /></div></Show>
         <Show when={mixFloating()}>
           <div class={['tuck', { hidden: tucked(U.mixWin.z) }]}>
             <WindowBoundary name={tl('c.mv.mixer')} class="patwin mixwin" geom={() => U.mixWin} z={plugRank(U.mixWin.z)} front={mixFront} close={hideMixer} closeTip={tl('c.mv.hideTip')}
@@ -436,8 +445,12 @@ export function App() {
         </Show>
       </div>
       <DockGuides />
+      <DetachedPanes />
       <NotebookHost />
-      <Show when={U.ghost}>{g => <div class="ghost" style={{ left: g().x + 'px', top: g().y + 'px', 'box-shadow': `inset 0 0 0 1px ${g().color},0 6px 16px rgba(0,0,0,.45)` }}>{g().name}</div>}</Show>
+      {/* a drag's label, in the window the drag is in (a detached panel's too) */}
+      <OnSurface win={activeSurface()}>
+        <Show when={U.ghost}>{g => <div class="ghost" style={{ left: g().x + 'px', top: g().y + 'px', 'box-shadow': `inset 0 0 0 1px ${g().color},0 6px 16px rgba(0,0,0,.45)` }}>{g().name}</div>}</Show>
+      </OnSurface>
       <ContextMenu />
       <CcLearnBanner />
       <SelectPopup />

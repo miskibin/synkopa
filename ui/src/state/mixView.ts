@@ -7,7 +7,8 @@ import type { Id } from '../api/types';
 import { t } from '../lib/i18n';
 import { restoreArrange, takeArrange, type Arrange } from '../lib/mixer';
 import { insName, S } from './store';
-import { docked, say, setU, tucked, U } from './ui';
+import { detached, docked, say, setU, tucked, U } from './ui';
+import { focusDetached } from './detach';
 import { clearOf } from '../lib/winPlace';
 import { setWin, topFloating, win } from './winOrder';
 
@@ -87,7 +88,9 @@ function uncoverMixer() {
 
 /** Bring the floating Mixer in front of the other floating windows (showing them if F5 tucked them away). */
 export function mixFront() {
-  if (docked('mix') || U.mixMin) return;
+  if (U.mixMin) return;
+  if (detached('mix')) { focusDetached('mix'); return; }
+  if (docked('mix')) return;
   if (U.mixWin.z === U.zTop && !tucked(U.mixWin.z)) return;
   const z = U.zTop + 1;
   setU({ zTop: z, mixWin: { ...U.mixWin, z } });
@@ -114,6 +117,6 @@ export function mixFloated() {
 export function toggleMixer() {
   if (leaveMixView()) return;
   if (U.mixMin) return showMixer();
-  if (!docked('mix') && topFloating()?.kind !== 'mix') return mixFront();
+  if (!docked('mix') && !detached('mix') && topFloating()?.kind !== 'mix') return mixFront();
   hideMixer();
 }

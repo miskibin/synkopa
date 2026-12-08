@@ -11,6 +11,7 @@ mod chords_actions;
 #[cfg(test)]
 mod chords_actions_tests;
 mod cli_shim;
+mod detach;
 mod drafts;
 mod fx_chains;
 mod global_maps;
@@ -2085,6 +2086,20 @@ pub fn run(project_arg: Option<&str>) {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |tapp| {
+            // The main window is built here, not from the config alone: its webview needs the
+            // handler that turns `window.open` into a detached panel window (`detach.rs`).
+            let main_cfg = tapp
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|w| w.label == "main")
+                .cloned()
+                .ok_or("the main window is missing from tauri.conf.json")?;
+            let opener = tapp.handle().clone();
+            tauri::WebviewWindowBuilder::from_config(tapp.handle(), &main_cfg)?
+                .on_new_window(move |url, features| detach::new_window(&opener, url, features))
+                .build()?;
             #[cfg(target_os = "linux")]
             if let Some(window) = tapp.get_webview_window("main").filter(|_| sync_webkit_overflow) {
                 if let Err(error) = plugin_loop::sync_webkit_overflow(&window) {
@@ -2096,6 +2111,7 @@ pub fn run(project_arg: Option<&str>) {
         })
         .invoke_handler(tauri::generate_handler![
             get_state,
+            detach::close_detached,
             apply_ops,
             begin_gesture,
             end_gesture,
