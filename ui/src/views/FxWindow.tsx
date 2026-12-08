@@ -1,3 +1,4 @@
+import { FX_FACE, onScreen } from '../ui/faceplate';
 import { createMemo, For, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { captureOn, createSignal, effect, onCleanup, onMount } from '../lib/reactive';
@@ -165,6 +166,7 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
             </div>
             {/* the body behind an error boundary: a failure shows in the window, whose title bar still moves and closes it */}
             <PanelBoundary name={t('d.ui.pn.fx')}>
+              <div class={'fxbody' + (FX_FACE[fx().type] ? ` face face-${FX_FACE[fx().type]}` : '')}>
               <Show when={!isVst()} fallback={<PluginBody id={fx().id} plugin={fx().plugin} />}>
                 <Show when={fx().type !== 'chords'} fallback={
                   <ChordsCoach fx={fx()} controls={<>
@@ -183,6 +185,7 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
                   <Body fx={fx()} />
                 </Show>
               </Show>
+              </div>
             </PanelBoundary>
           </div>
         );
@@ -287,7 +290,8 @@ function fxParamMenu(x: number, y: number, fx: Fx | undefined, p: ParamDef, targ
 /** One catalog parameter, as a knob (size tier) or segmented buttons — tinted with the effect's colour. */
 function Ctl(props: { fx: Fx; id: string; ends?: [string, string]; danger?: number; labels?: string[]; small?: boolean; hideLabel?: boolean; size?: KnobSize }) {
   const d = () => defOf(props.fx, props.id);
-  const color = () => FXMETA[props.fx.type].color;
+  // on a faceplate the big knobs and switches take the plate's own accent, not the effect's app colour
+  const color = () => (FX_FACE[props.fx.type] ? 'var(--face-arc)' : FXMETA[props.fx.type].color);
   return (
     <Show when={d()}>
       {p => p().options
@@ -790,7 +794,7 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
       const g = cv.getContext('2d')!;
       const dpr = window.devicePixelRatio || 1;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      viz.draw(g, W, H, f, a, { selBand: U.eqSel[props.fxId] ?? null, fxId: props.fxId, now });
+      onScreen(FX_FACE[f.type], () => viz.draw(g, W, H, f, a, { selBand: U.eqSel[props.fxId] ?? null, fxId: props.fxId, now }));
     });
     onCleanup(stop);
   });

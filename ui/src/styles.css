@@ -3190,3 +3190,32 @@ button.chip { color: var(--fg); }
 .mbx-lcd-meta { left: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .mbx-rel { color: var(--lcd-hi); }
 .mbx-secs { flex: 1; display: grid; grid-template-columns: 2.05fr 1.15fr .7fr; gap: 8px; }
+
+/* ---- effect faceplates: the same structure on the effect window's body (FxWindow `.fxbody`) ----
+   The display is a screen bezelled into the panel, drawn with the dark theme in every app theme
+   (ui/faceplate.ts onScreen). Section names sit over a rule in the style's accent. */
+.fxbody { display: flex; flex-direction: column; min-height: 0; }
+.fxbody.face { --sep: var(--face-rule); --face-lcd: #0f1115; --face-lcd-ink: #4f8ef7; --face-lcd-hi: #f4f6f9; --face-lcd-dim: #808a99; --face-lcd-grid: #242a33; }
+.fxbody.face > .vizcv { width: calc(100% - 20px); margin: 10px 10px 4px; border-radius: 3px; box-shadow: 0 0 0 2px #050607, 0 1px 0 2px var(--face-bevel); }
+.fxbody.face .eqmain { margin: 10px 10px 4px; border-radius: 3px; overflow: hidden; box-shadow: 0 0 0 2px #050607, 0 1px 0 2px var(--face-bevel); }
+.face .fxsecs, .face .fxbar { border-top: 0; }
+.face .fxsec { background: var(--face-sec-bg); border: 1.5px solid var(--face-rule2); border-radius: 4px; }
+.face .fxsec-h { color: var(--face-ink); font-weight: 800; letter-spacing: .14em; padding-bottom: 4px; border-bottom: 2px solid var(--face-accent); }
+.face .fxsec-h::before { display: none; }
+.face .segp .lab, .face .fxdd .lab { color: var(--face-ink2); font-weight: 700; }
+.face .smallbtn { background: var(--face-well); color: var(--face-ink); border-color: var(--face-rule2); }
+.face .smallbtn:hover { background: var(--face-rule); }
+.face .smallbtn.on { background: var(--face-ink); color: var(--face-seg-on); }
+/* Blackface (Compressor): black anodised studio iron, white screen print, big machined silver knobs. */
+.face-blackface {
+  --face-bg: linear-gradient(180deg, #25262a, #1b1c1f);
+  --face-ink: #edece7; --face-ink2: #c4c3bd; --face-ink3: #a6a59f; --face-paper: #111214; --face-accent: #d9d8d2; --face-arc: #f0b44c;
+  --face-rule: rgba(237,236,231,.13); --face-rule2: rgba(237,236,231,.24);
+  --face-sec-bg: rgba(0,0,0,.2); --face-well: rgba(0,0,0,.42); --face-bevel: rgba(255,255,255,.07);
+  --face-band: transparent; --face-band-rule: 2px; --face-band-ink: #edece7; --face-band-ink2: #b9b8b2;
+  --face-track: rgba(237,236,231,.13); --face-tick: #d9d8d2;
+  --face-cap: radial-gradient(circle at 50% 26%, #fdfdfc 0, #d6d7d8 40%, #9c9fa3 82%, #74777b 100%); --face-cap-edge: 0 2px 4px rgba(0,0,0,.7), 0 0 0 1.5px #0b0c0d; --face-ptr: #0d0e10;
+  --face-seg-on: #111214; --face-auto: #ffc14d;
+  --bg0: #141517; --bg1: #18191c; --bg2: #212226; --tone1: rgba(237,236,231,.06); --tone2: rgba(237,236,231,.11);
+  --amber: #f0b44c; --blue: #9cc2ff;
+}
