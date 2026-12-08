@@ -391,9 +391,10 @@ export function rollPalette() {
     seam: L ? rgba(ink, 0.05) : rgba('#000000', 0.55),
     octave: rgba(ink, L ? 0.2 : 0.13),
     sub: rgba(ink, L ? 0.045 : 0.035),
-    // beats and bars read at a glance (FL's grid lines are the reference); sub stays a texture
+    // beats read at a glance (FL's grid lines are the reference), bars a little softer than before;
+    // sub stays a texture
     beat: rgba(ink, L ? 0.14 : 0.12),
-    bar: rgba(ink, L ? 0.32 : 0.3),
+    bar: rgba(ink, L ? 0.24 : 0.22),
   };
 }
 
