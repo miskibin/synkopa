@@ -663,6 +663,17 @@ export interface AudioToMidiResult {
   /** After a convert: the new pattern, its channel (new or the one picked), its Playlist clip. */
   patternId?: Id; channelId?: Id; newChannel?: boolean; patternClipId?: Id | null; track?: number; revision?: number;
 }
+/** The installed voicebanks (`voice_banks`): what the voice bake can use, and why not (the g2p pack missing). */
+export interface VoiceBanksResult {
+  banks: { name: string }[];
+  /** Why the phonemizer's g2p pack cannot be used, when it cannot. */
+  g2pError: string | null;
+}
+/** `render_voice`: the pattern clip's lyrics baked into a sung vocal clip. `warnings` = what the
+ *  sung line adjusted (a chord's lower notes, an unpitched note). */
+export interface RenderVoiceResult {
+  clipId: Id; sourceId: Id; revision: Id; bank: string; warnings: string[];
+}
 /** `chords_to_pattern`: the new pattern (and channel, when `newChannel`) and its Playlist clip. */
 /** `chords_audition`: hear a loop (`loop`, its first full repetition) or `from..to` of the clip: the song's own audio
  *  (`song`), the chords as block chords on `channel` (`chords`; null = a Synkopa Keys piano not added to the project), or

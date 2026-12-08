@@ -128,6 +128,7 @@ pub const ALL_COMMANDS: &[&str] = &[
     "master_listen",
     "bake_rider",
     "render_voice",
+    "voice_banks",
     "midi_inspect",
     "midi_import",
     "midi_export",
@@ -708,6 +709,15 @@ pub fn render_voice(app: &dyn Host, clip: u64, bank: Option<&str>, language: Opt
         )
         .map_err(|x| x.to_string())?;
     Ok(json!({ "clipId": baked, "sourceId": source, "revision": e.revision(), "bank": bank, "warnings": warnings }))
+}
+
+/// The installed voicebanks and the g2p pack's state: what the bake menu
+/// needs to be truthful (disabled with a reason, not a failed bake). No
+/// project is touched.
+pub fn voice_banks(_app: &dyn Host) -> R<Value> {
+    let banks: Vec<Value> = wave_voice::installed_banks().into_iter().map(|b| json!({ "name": b })).collect();
+    let g2p_error = wave_voice::g2p_ready_in(&wave_voice::g2p_pack_dir()).err();
+    Ok(json!({ "banks": banks, "g2pError": g2p_error }))
 }
 
 /// The clip's sung line (see [`render_voice`]): returns the phrase notes, the
@@ -3279,6 +3289,7 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
             let language = arg(a, "language").and_then(Value::as_str);
             render_voice(app, cid, bank, language, if_revision)
         }
+        "voice_banks" => voice_banks(app),
         "auto_vocal" => {
             let cid = need_u64(a, "clipId")?;
             let beat = arg(a, "beatClipId").and_then(as_index);
