@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-<a href="https://upstar.dev/r/miskibin/synkopa"><picture><source media="(prefers-color-scheme: dark)" srcset="https://upstar.dev/badge/miskibin/synkopa/rank-card-dark.svg"><img alt="Upstar" src="https://upstar.dev/badge/miskibin/synkopa/rank-card.svg" width="250" height="55"></picture></a>
+<a href="https://upstar.dev/t/audio/week/2026-11-30"><picture><source media="(prefers-color-scheme: dark)" srcset="https://upstar.dev/badge/miskibin/synkopa/award/audio-dark.svg"><img alt="Upstar: #3 Riser Of The Week in Audio, November 30 – December 6, 2026" src="https://upstar.dev/badge/miskibin/synkopa/award/audio.svg" width="250" height="55"></picture></a>
 </p>
 
 <p align="center">
