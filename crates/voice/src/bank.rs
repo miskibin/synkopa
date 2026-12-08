@@ -27,8 +27,17 @@ pub struct Bank {
     pub phonemes: HashMap<String, i64>,
     /// `files/languages.json`: language code (`en`) → language id.
     pub languages: HashMap<String, i64>,
-    /// The (single-)speaker embedding, `hidden_size` f32 values.
+    /// The acoustic stage's (single-)speaker embedding, `hidden_size` f32
+    /// values (`embeds/<speaker>.emb`).
     pub embed: Vec<f32>,
+    /// The dur package's own speaker embedding (`dsdur/embeds/…`). The stage
+    /// packages ship different embeddings (Chiaki: norms 0.61 / 1.90 / 2.20)
+    /// and OpenUtau feeds each model its own package's (M1, verified against
+    /// OpenUtau's cached duration predictions). A package that does not
+    /// declare `speakers` sings with the singer's embedding.
+    pub dur_embed: Vec<f32>,
+    /// The variance package's own speaker embedding (`dsvariance/embeds/…`).
+    pub variance_embed: Vec<f32>,
     pub acoustic: PathBuf,
     pub variance_linguistic: PathBuf,
     pub variance: PathBuf,
@@ -74,14 +83,25 @@ impl Bank {
         if speakers.len() != 1 {
             return Err(format!("voicebank {} declares {} speakers; Synkopa renders single-speaker banks", dir.display(), speakers.len()));
         }
-        let embed_path = dir.join(format!("{}.emb", speakers[0]));
-        let embed_bytes = std::fs::read(&embed_path).map_err(|e| fail("speaker embedding", e.to_string()))?;
         let hidden_size: usize =
             need(&root, "hidden_size", "dsconfig.yaml")?.trim().parse::<usize>().map_err(|e| fail("hidden_size", e.to_string()))?;
-        if embed_bytes.len() != hidden_size * 4 {
-            return Err(format!("voicebank {}: embedding is {} bytes, expected {hidden_size} f32", dir.display(), embed_bytes.len()));
-        }
-        let embed = embed_bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+        // Each stage model gets its own package's speaker embedding when the
+        // package declares `speakers`; otherwise the singer's.
+        let stage_embed = |cfg: Option<&Yaml>, pkg: &str| -> Result<Vec<f32>, String> {
+            let own = cfg.and_then(|c| c.block("speakers")).and_then(|s| s.first()).map(String::as_str);
+            let (base, rel) = match own {
+                Some(rel) => (dir.join(pkg), rel.to_owned()),
+                None => (dir.to_path_buf(), speakers[0].clone()),
+            };
+            let bytes = std::fs::read(base.join(format!("{rel}.emb"))).map_err(|e| fail("speaker embedding", e.to_string()))?;
+            if bytes.len() != hidden_size * 4 {
+                return Err(format!("voicebank {}: embedding is {} bytes, expected {hidden_size} f32", dir.display(), bytes.len()));
+            }
+            Ok(bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect())
+        };
+        let embed = stage_embed(None, "")?;
+        let dur_embed = stage_embed(Some(&dur_cfg), "dsdur")?;
+        let variance_embed = stage_embed(Some(&var_cfg), "dsvariance")?;
 
         let num = |map: &Yaml, key: &str, file: &str| -> Result<f64, String> {
             need(map, key, file)?.trim().parse::<f64>().map_err(|e| fail(key, e.to_string()))
@@ -97,6 +117,8 @@ impl Bank {
             phonemes,
             languages,
             embed,
+            dur_embed,
+            variance_embed,
             acoustic: rel("", &need(&root, "acoustic", "dsconfig.yaml")?),
             variance_linguistic: rel("dsvariance", &need(&var_cfg, "linguistic", "dsvariance/dsconfig.yaml")?),
             variance: rel("dsvariance", &need(&var_cfg, "variance", "dsvariance/dsconfig.yaml")?),
@@ -230,7 +252,11 @@ mod tests {
              sample_rate: 44100\nhop_size: 512\nnum_mel_bins: 128\nspeakers:\n- embeds/test\n",
         );
         write(dir, "character.txt", "name=Test v1.0\nimage=icon.png\n");
-        write(dir, "dsdur/dsconfig.yaml", "dur: ../files/dur.onnx\nlinguistic: ../files/linguistic-dur.onnx\nhidden_size: 4\n");
+        write(
+            dir,
+            "dsdur/dsconfig.yaml",
+            "dur: ../files/dur.onnx\nlinguistic: ../files/linguistic-dur.onnx\nhidden_size: 4\nspeakers:\n- embeds/durspk\n",
+        );
         write(dir, "dsvariance/dsconfig.yaml", "linguistic: ../files/linguistic-variance.onnx\nvariance: ../files/variance.onnx\n");
         write(dir, "files/phonemes.json", r#"{"SP": 2, "AP": 1, "en/aa": 10, "en/b": 11}"#);
         write(dir, "files/languages.json", r#"{"en": 3}"#);
@@ -238,6 +264,11 @@ mod tests {
         let embed: Vec<f32> = vec![0.25, -0.5, 1.0, -1.0];
         let bytes: Vec<u8> = embed.iter().flat_map(|v| v.to_le_bytes()).collect();
         write(dir, "embeds/test.emb", bytes);
+        // The dur package carries its own embedding; the variance package
+        // does not and falls back to the singer's.
+        let dur_embed: Vec<f32> = vec![1.0, 0.5, -0.25, -1.0];
+        let dur_bytes: Vec<u8> = dur_embed.iter().flat_map(|v| v.to_le_bytes()).collect();
+        write(dir, "dsdur/embeds/durspk.emb", dur_bytes);
     }
 
     #[test]
@@ -252,6 +283,10 @@ mod tests {
         assert_eq!(bank.hop_size, 512);
         assert_eq!(bank.max_depth, 0.3);
         assert_eq!(bank.embed, vec![0.25, -0.5, 1.0, -1.0]);
+        // Per-stage embeddings: the dur package's own, the variance package
+        // falls back to the singer's.
+        assert_eq!(bank.dur_embed, vec![1.0, 0.5, -0.25, -1.0]);
+        assert_eq!(bank.variance_embed, bank.embed);
         assert_eq!(bank.token("en/aa").unwrap(), 10);
         assert_eq!(bank.token("SP").unwrap(), 2);
         assert!(bank.token("en/zz").is_err());

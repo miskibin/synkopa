@@ -20,7 +20,7 @@ use parking_lot::Mutex;
 use crate::bank::Bank;
 use crate::g2p::G2pEn;
 use crate::phonemizer::{self, GroupPhone, NotePhones};
-use crate::{boundary, VoiceNote, ACOUSTIC_STEPS, PAD_MS, VARIANCE_STEPS};
+use crate::{VoiceNote, ACOUSTIC_STEPS, PAD_MS, VARIANCE_STEPS};
 
 /// Diffusion-step overrides and future expression knobs. The defaults are the
 /// M0-validated constants; the bank manager (M1b) carries per-bank variance
@@ -185,23 +185,19 @@ pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[Voice
     // 500 ms pad context the phonemizer aligns over), then dur.onnx predicts
     // per-phone lengths (in the model's own frames — used as relative
     // proportions only).
-    let pad_frames = boundary(PAD_MS, frame_ms);
     let frames = phonemizer::note_frames(notes, frame_ms);
-    let spans = phonemizer::group_spans(&groups, &frames, pad_frames);
     let mut tokens: Vec<i64> = Vec::new();
     let mut langs: Vec<i64> = Vec::new();
-    let mut ph_midi: Vec<i64> = Vec::new();
     for group in &groups {
         for p in &group.phones {
             let (t, l) = resolve(p)?;
             tokens.push(t);
             langs.push(l);
-            let note = p.note.min(notes.len() - 1);
-            ph_midi.push(notes[note].midi as i64);
         }
     }
+    let ph_midi = dur_ph_midi(&groups, notes);
     let word_div: Vec<i64> = groups.iter().map(|g| g.phones.len() as i64).collect();
-    let word_dur: Vec<i64> = std::iter::once(pad_frames).chain(spans[1..].iter().copied()).collect();
+    let word_dur = dur_word_dur(&groups, notes, frame_ms);
     let n_phones = tokens.len();
     let pred = {
         let (enc, masks) = {
@@ -213,7 +209,7 @@ pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[Voice
             let (_, mask_data) = out[1].try_extract_tensor::<bool>().map_err(|e| format!("duration masks: {e}"))?;
             (enc, mask_data.to_vec())
         };
-        let spk = broadcast(&bank.embed, n_phones)?;
+        let spk = broadcast(&bank.dur_embed, n_phones)?;
         let mut dur = sessions.dur.lock();
         let out = dur
             .run(ort::inputs![
@@ -237,7 +233,8 @@ pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[Voice
     // f0 in Hz of the flat melody; 0.0 stays silent (rest spans).
     let f0: Vec<f32> = melody.iter().map(|m| if *m == 0.0 { 0.0 } else { (440.0 * 2f64.powf((*m - 69.0) as f64 / 12.0)) as f32 }).collect();
 
-    let spk = |frames: usize| -> Result<Vec<f32>, String> { broadcast(&bank.embed, frames) };
+    // Each stage model takes its own package's speaker embedding (see Bank).
+    let acoustic_spk = |frames: usize| -> Result<Vec<f32>, String> { broadcast(&bank.embed, frames) };
 
     // 1. variance: breathiness + tension curves conditioned on the flat melody.
     let enc = {
@@ -248,6 +245,7 @@ pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[Voice
         take_f32(&out, 0)?
     };
     let (breathiness, tension) = {
+        let variance_spk = broadcast(&bank.variance_embed, n_frames)?;
         let mut variance = sessions.variance.lock();
         let out = variance
             .run(ort::inputs![
@@ -257,7 +255,7 @@ pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[Voice
                 tensor_f32_2(&vec![0.0; n_frames])?,
                 tensor_f32_2(&vec![0.0; n_frames])?,
                 tensor_bool_3(&vec![true; n_frames * 2], n_frames, 2)?,
-                tensor_f32_3(&spk(n_frames)?, n_frames, bank.hidden_size)?,
+                tensor_f32_3(&variance_spk, n_frames, bank.hidden_size)?,
                 scalar_i64(opts.variance_steps)?
             ])
             .map_err(|e| format!("variance model failed: {e}"))?;
@@ -279,7 +277,7 @@ pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[Voice
                 tensor_f32_2(&breathiness)?,
                 tensor_f32_2(&vec![0.0; n_frames])?,
                 tensor_f32_2(&vec![1.0; n_frames])?,
-                tensor_f32_3(&spk(n_frames)?, n_frames, bank.hidden_size)?,
+                tensor_f32_3(&acoustic_spk(n_frames)?, n_frames, bank.hidden_size)?,
                 scalar_f32(depth)?,
                 scalar_i64(opts.acoustic_steps)?
             ])
@@ -301,6 +299,49 @@ pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[Voice
     };
 
     Ok(Rendered { samples, sample_rate: bank.sample_rate })
+}
+
+/// The duration-model's `word_dur` budgets: each group's ms span floored to
+/// frames — the head group spans the pad, every sung group spans its note's
+/// start to the next group's note's start, the last runs to the phrase end
+/// (carried notes extend the previous group). This is OpenUtau's
+/// DurationsMsToFrames as executed; the cumulative-rounding convention is off
+/// by one frame on the pad, and that single frame changes the duration
+/// predictions and with them the whole voice character (verified bit-exact
+/// against OpenUtau's cached duration-encoder output, M1).
+fn dur_word_dur(groups: &[phonemizer::Group], notes: &[VoiceNote], frame_ms: f64) -> Vec<i64> {
+    let note_ms: Vec<f64> = notes.iter().map(|n| n.dur_s * 1000.0).collect();
+    let mut word_dur = Vec::with_capacity(groups.len());
+    let mut start_ms = 0.0;
+    for (g, group) in groups.iter().enumerate() {
+        let end_ms = match (group.note, groups.get(g + 1).and_then(|n| n.note)) {
+            (None, _) => PAD_MS,
+            (Some(_), Some(next_w)) => PAD_MS + note_ms[..next_w].iter().sum::<f64>(),
+            (Some(_), None) => PAD_MS + note_ms.iter().sum::<f64>(),
+        };
+        word_dur.push(((end_ms - start_ms) / frame_ms) as i64);
+        start_ms = end_ms;
+    }
+    word_dur
+}
+
+/// The duration-model's per-phone score tones. OpenUtau assigns ONE tone per
+/// group — the note whose vowel started it, the first note for the head
+/// group — so a later note's pre-vowel consonants sing inside the previous
+/// group and carry its tone, not their own note's
+/// (DiffSingerBasePhonemizer.ProcessWord: one `phonemesPerNote` tone
+/// repeated over the group's phones). Verified against OpenUtau's cached
+/// duration predictions, M1.
+fn dur_ph_midi(groups: &[phonemizer::Group], notes: &[VoiceNote]) -> Vec<i64> {
+    let mut out = Vec::new();
+    for g in groups {
+        let tone = match g.note {
+            Some(w) => notes[w].midi as i64,
+            None => notes[0].midi as i64,
+        };
+        out.extend(std::iter::repeat(tone).take(g.phones.len()));
+    }
+    out
 }
 
 /// The per-frame speaker embedding: the bank's (single) embedding repeated
@@ -349,6 +390,40 @@ fn take_f32(out: &ort::session::SessionOutputs, idx: usize) -> Result<Vec<f32>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const FRAME_MS: f64 = 512.0 / 44100.0 * 1000.0;
+
+    /// The reference phrase's budgets are the M1-proven ground truth
+    /// [43, 43, 43, 43, 43, 64] (pad floors to 43, quarter notes to 43, the
+    /// 750 ms last note to 64): OpenUtau's cached duration-encoder output is
+    /// reproduced at cosine 1.000000 with exactly these, every other variant
+    /// lands ≤ 0.99997. The cumulative-rounding variant fed 44 on the pad and
+    /// shifted the duration predictions — and the whole voice character.
+    #[test]
+    fn dur_word_dur_floors_each_group_span() {
+        let notes: Vec<VoiceNote> = [("you", 0.5), ("are", 0.5), ("my", 0.5), ("sun", 0.5), ("shine", 0.75)]
+            .into_iter()
+            .map(|(lyric, dur_s)| VoiceNote { lyric: Some(lyric.into()), midi: 60.0, dur_s })
+            .collect();
+        let vowels = ["uw", "aa", "ay", "ah"];
+        let is_vowel = |p: &str| vowels.contains(&p);
+        let per_note: Vec<NotePhones> = [vec!["y", "uw"], vec!["aa", "r"], vec!["m", "ay"], vec!["s", "ah", "n"], vec!["sh", "ay", "n"]]
+            .into_iter()
+            .map(|phones| NotePhones { phones: phones.into_iter().map(String::from).collect(), rest: false, breath: false })
+            .collect();
+        let groups = phonemizer::build_groups(&per_note, &is_vowel).unwrap();
+        // One group per note plus the head, in note order.
+        assert_eq!(groups.iter().map(|g| g.note).collect::<Vec<_>>(), [None, Some(0), Some(1), Some(2), Some(3), Some(4)]);
+        assert_eq!(dur_word_dur(&groups, &notes, FRAME_MS), [43, 43, 43, 43, 43, 64]);
+        // "shine"'s leading consonant sings inside "sun"'s group, so it keeps
+        // sun's tone (64) — with the per-phone convention it got 60 and every
+        // duration prediction drifted (G4/E4 tones here).
+        let notes_midi: Vec<VoiceNote> = [("you", 67.0), ("are", 64.0), ("my", 64.0), ("sun", 64.0), ("shine", 60.0)]
+            .into_iter()
+            .map(|(lyric, midi)| VoiceNote { lyric: Some(lyric.into()), midi, dur_s: 0.5 })
+            .collect();
+        assert_eq!(dur_ph_midi(&groups, &notes_midi), [67, 67, 67, 64, 64, 64, 64, 64, 64, 64, 64, 60, 60]);
+    }
 
     #[test]
     fn session_cache_is_bounded_and_stale_keys_miss() {

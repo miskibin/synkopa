@@ -40,11 +40,11 @@ pub const TAIL_FRAMES: i64 = 8;
 /// first word's predicted leading consonants.
 pub const PAD_MS: f64 = 500.0;
 
-/// Diffusion steps for the variance model. OpenUtau's app default is 20, but
-/// the banks' own recommendation is 40 and at 40 our curves match OpenUtau's
-/// cached ones exactly (M0 measurement); per-bank overrides land with the bank
-/// manager (M1b).
-pub const VARIANCE_STEPS: i64 = 40;
+/// Diffusion steps for the variance model. OpenUtau runs 20 (its shipped
+/// pref, and its fresh reference render is literally named `…steps20.wav`);
+/// the earlier "banks recommend 40" claim came from caches of a
+/// misconfigured run. Per-bank overrides land with the bank manager (M1b).
+pub const VARIANCE_STEPS: i64 = 20;
 /// Diffusion steps for the acoustic model (OpenUtau's default).
 pub const ACOUSTIC_STEPS: i64 = 20;
 

@@ -55,8 +55,9 @@ fn renders_the_reference_phrase_like_the_m0_spike() {
     assert_eq!(g2p.query("sunshine").unwrap(), ["s", "ah", "n", "sh", "ay", "n"]);
 
     let sessions = Arc::new(Sessions::load(&bank).unwrap());
+    let opts = RenderOpts::default();
     let t = Instant::now();
-    let rendered = render_with(&sessions, &bank, &g2p, &reference_phrase(), &RenderOpts::default()).unwrap();
+    let rendered = render_with(&sessions, &bank, &g2p, &reference_phrase(), &opts).unwrap();
     let elapsed = t.elapsed();
     println!(
         "rendered {} samples ({:.2} s at {} Hz) in {:.2?}",
