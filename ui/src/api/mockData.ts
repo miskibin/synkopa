@@ -110,7 +110,7 @@ const PARAMS: Record<AnyBuiltinKind, ParamDef[]> = {
   // catalog.rs ANALYZER
   analyzer: [choice('target', 'Target', 1, ['Off', 'Streaming −14', 'Loud −9', 'Broadcast −23']), choice('slope', 'Slope', 2, ['0 dB', '3 dB', '4.5 dB'])],
   // catalog.rs CHORDS
-  chords: [choice('detail', 'Chords', 0, ['Full', 'Simple']), choice('capo', 'Capo', 0, ['None', '1', '2', '3', '4', '5', '6', '7'])],
+  chords: [choice('detail', 'Chords', 0, ['Full', 'Simple']), choice('capo', 'Capo', 0, ['None', '1', '2', '3', '4', '5', '6', '7']), choice('names', 'Names', 0, ['Sounding', 'Capo shapes'])],
   // catalog.rs MULTIBAND (dsp::multiband::idx order)
   multiband: [p('depth', 'Depth', 0, 100, 40, '%'), p('time', 'Time', 10, 1000, 100, '%', true), p('up', 'Upward', 0, 200, 100, '%'),
     p('down', 'Downward', 0, 200, 100, '%'), p('in', 'In gain', -24, 24, 0, 'dB'), p('out', 'Out gain', -24, 24, 0, 'dB'),

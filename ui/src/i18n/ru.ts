@@ -4224,5 +4224,8 @@ export const ru: Record<keyof typeof en, string> = {
   "c.coach.strip": "Аккорды вокруг курсора воспроизведения",
   "c.coach.full": "Полный",
   "c.coach.simple": "Простой",
-  "c.coach.noCapo": "Нет"
+  "c.coach.noCapo": "Нет",
+  "c.coach.sounding": "Звучащие",
+  "c.coach.shapes": "Формы с каподастром",
+  "c.coach.soundsAs": "Звучит как {name}"
 };

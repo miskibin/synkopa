@@ -4235,6 +4235,19 @@
             "7"
           ],
           "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "names",
+          "label": "Names",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Sounding",
+            "Capo shapes"
+          ],
+          "unit": ""
         }
       ]
     },
