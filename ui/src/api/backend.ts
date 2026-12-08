@@ -6,7 +6,7 @@ import { listen } from '@tauri-apps/api/event';
 import type { BeatRange } from '../lib/patLoop';
 import type { MidiMap, 
   ClipSample, PreviewWave,
-  AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Relinked, RelinkSearch,
+  AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Relinked, RelinkSearch,
   KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect,
   AudioToMidiArgs, AudioToMidiResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress, ChordAnalysis, ChordDetail, ChordModelStatus, InsertChords, StructureModelStatus, StructureProgress, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult,
 } from './types';
@@ -389,7 +389,16 @@ export interface Backend {
    * Progress: `export-progress`. No file is left behind when aborted.
    */
   exportStems(opts: ExportStemsOptions): Promise<ExportStemsResult>;
-  /** Abort an in-flight `exportAudio` / `exportStems` before a file is written. */
+  /**
+   * Visualizer video export: bounces the mix, draws spectrum bands, an oscilloscope and optional
+   * cover art per video frame from it, and encodes WebM (default) or MP4 with the mix as the
+   * soundtrack. The ffmpeg binary comes from the PATH, or is downloaded once into the app's
+   * Tools directory on first use. Progress: `export-progress` (the download reports its own stage).
+   */
+  exportVideo(opts: ExportVideoOptions): Promise<ExportVideoResult>;
+  /** Pick an image (PNG/JPEG) for the video export's cover art; `null` when dismissed. */
+  pickCoverArt(): Promise<string | null>;
+  /** Abort an in-flight `exportAudio` / `exportStems` / `exportVideo` before a file is finished. */
   exportCancel(): Promise<void>;
   /** Installed effects of every hosted format (VST3; LV2 on Linux). A cold `rescan` is slow. */
   pluginThumbnail(path: string, cid: string): Promise<string | null>;
@@ -757,6 +766,8 @@ export function tauriBackend(): Backend {
     recoveryDiscard: id => invoke('recovery_discard', { id }),
     exportAudio: opts => invoke('export_audio', { ...opts }),
     exportStems: opts => invoke('export_stems', { ...opts }),
+    exportVideo: opts => invoke('export_video', { ...opts }),
+    pickCoverArt: () => invoke('pick_cover_art'),
     exportCancel: () => invoke('export_cancel'),
     pluginThumbnail: (path, cid) => invoke('plugin_thumbnail', { path, cid }),
     pluginSearchFolders: (path, remove) => invoke('plugin_search_folders', { path: path ?? null, remove: remove ?? false }),

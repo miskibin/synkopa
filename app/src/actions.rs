@@ -855,7 +855,8 @@ pub struct ExportStatus {
     pub total: usize,
     /// The file being made ("Master", an insert name, or the mix's file name); "" at the end.
     pub name: String,
-    /// `prepare` (time-stretching audio), `render`, `write` (encoding the file) or `done`.
+    /// `prepare` (time-stretching audio), `render`, `write` (encoding the file), `download`
+    /// (the video export's ffmpeg) or `done`.
     pub stage: &'static str,
     /// 0‥1 through the current file's stage.
     pub frac: f64,
@@ -901,6 +902,18 @@ impl<'a> Tracker<'a> {
         let s = &mut self.status;
         (s.done, s.name, s.stage, s.frac) = (s.total, String::new(), "done", 1.0);
         self.send(true);
+    }
+
+    /// A stage the Tracker doesn't run itself (the video export's ffmpeg download and encode):
+    /// report it by name with its fraction 0..1; a non-empty `name` replaces the file in progress.
+    fn part(&mut self, stage: &'static str, frac: f64, name: &str) {
+        let s = &mut self.status;
+        s.stage = stage;
+        s.frac = frac.clamp(0.0, 1.0);
+        if !name.is_empty() {
+            s.name = name.to_string();
+        }
+        self.send(false);
     }
 
     fn on(&mut self, p: wave_engine::RenderProgress) {
@@ -1083,6 +1096,141 @@ pub fn render_to_file(
         "wrapTail": bounce.wrap,
         "pattern": bounce.pattern,
         "format": fmt.extension(),
+        "stats": stats(&audio, bounce.rate),
+    }))
+}
+
+// ---- the visualizer video export ----
+
+/// How a visualizer video looks: the container (WebM by default, MP4) and the 16:9 or 9:16
+/// 1080p layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VideoLook {
+    pub container: wave_video::encode::Container,
+    /// 9:16 portrait (Shorts/TikTok/Reels) instead of 16:9 landscape.
+    pub portrait: bool,
+}
+
+impl VideoLook {
+    /// `container`: "webm" (default) or "mp4" — `out`'s extension decides when the argument is
+    /// absent; `portrait`: true for 1080×1920.
+    fn parse(a: &Value, out: &Path) -> R<Self> {
+        let by_ext =
+            out.extension().and_then(|e| e.to_str()).and_then(|ext| ["webm", "mp4"].into_iter().find(|f| ext.eq_ignore_ascii_case(f)));
+        let container = match arg(a, "container").and_then(Value::as_str).or(by_ext) {
+            None | Some("webm") => wave_video::encode::Container::Webm,
+            Some("mp4") => wave_video::encode::Container::Mp4,
+            Some(c) => return Err(format!("`container` is \"webm\" or \"mp4\", not `{c}`")),
+        };
+        Ok(Self { container, portrait: arg(a, "portrait").and_then(Value::as_bool).unwrap_or(false) })
+    }
+}
+
+/// The video's frame rate; every frame is a pure function of the mixdown at this rate.
+const VIDEO_FPS: u32 = 30;
+
+/// `<data>/Tools`: where the video export's ffmpeg download lives (like `<data>/Models`).
+fn ffmpeg_tools_dir() -> PathBuf {
+    let scratch = wave_engine::engine::scratch_dir();
+    scratch.parent().unwrap_or(&scratch).join("Tools")
+}
+
+/// Decode the cover art behind the visuals: anything the `image` crate reads (PNG, JPEG),
+/// scaled cover-fit by the renderer.
+fn read_cover(path: &Path) -> R<wave_video::render::CoverArt> {
+    // the pixel buffer is allocated before it is needed: read the header first and refuse an
+    // image no cover art needs (a 100 000×100 000 PNG would otherwise allocate ~40 GB)
+    const MAX_PIXELS: u64 = 8192 * 8192;
+    let (w, h) = image::ImageReader::open(path)
+        .and_then(|r| r.with_guessed_format())
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .into_dimensions()
+        .map_err(|e| format!("cover art {}: {e}", path.display()))?;
+    if u64::from(w) * u64::from(h) > MAX_PIXELS {
+        return Err(format!("cover art {}: {w}×{h} is too large; keep it within 8192×8192", path.display()));
+    }
+    let img = image::ImageReader::open(path)
+        .and_then(|r| r.with_guessed_format())
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .decode()
+        .map_err(|e| format!("cover art {}: {e}", path.display()))?;
+    let rgba = img.to_rgba8();
+    let (width, height) = (rgba.width(), rgba.height());
+    Ok(wave_video::render::CoverArt { rgba: rgba.into_raw(), width, height })
+}
+
+/// Offline visualizer video, shared by the GUI export dialog and `synkopa render --video`: bounce
+/// the mix, analyze it into per-frame spectrum bands and waveform, draw every frame, and pipe
+/// frames + soundtrack into ffmpeg — the one on the PATH, else a one-time download into
+/// `<data>/Tools` (progress reports that as the `download` stage). No project state changes.
+pub fn export_video_to_file(
+    app: &dyn Host,
+    out: &Path,
+    bounce: Bounce,
+    look: VideoLook,
+    cover: Option<&Path>,
+    cancel: &std::sync::atomic::AtomicBool,
+    progress: &dyn Fn(&ExportStatus),
+) -> R<Value> {
+    let (width, height) = if look.portrait { (1080, 1920) } else { (1920, 1080) };
+    match out.extension().and_then(|e| e.to_str()) {
+        Some(ext) if ext.eq_ignore_ascii_case(look.container.ext()) => {}
+        Some(ext) => return Err(format!("a .{0} video needs a .{0} name (got .{1})", look.container.ext(), ext)),
+        None => return Err(format!("the video's name must end in .{}", look.container.ext())),
+    }
+    // a bounce must not start while the piano is still loading (it would be silent)
+    app.wait_keys()?;
+    let mut tracker = Tracker::new(progress, 1);
+    tracker.file(0, &out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), bounce.from);
+    let (audio, report) = bounce.render(app.engine(), None, cancel, &mut tracker)?;
+    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err("cancelled".into());
+    }
+    // the encoder: the ffmpeg on the PATH, or one download away (the callback only fires
+    // while a download really runs, so the stage never flashes for an existing install)
+    let mut download_frac = -1.0f64;
+    let ffmpeg = wave_video::ffmpeg::ensure(&ffmpeg_tools_dir(), &mut |done, total| {
+        let frac = total.map(|t| done as f64 / t.max(1) as f64).unwrap_or(0.0);
+        if frac > download_frac {
+            download_frac = frac;
+            tracker.part("download", frac, "ffmpeg");
+        }
+    })?;
+    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err("cancelled".into());
+    }
+    let art = cover.map(read_cover).transpose()?;
+    let analysis = wave_video::analysis::analyze(&audio, bounce.rate, VIDEO_FPS);
+    let opts = wave_video::render::VideoOptions { width, height, fps: VIDEO_FPS };
+    let renderer = wave_video::render::FrameRenderer::new(&opts, analysis, art.as_ref());
+    let frames = renderer.frames();
+    // the soundtrack rides in as a temporary WAV (removed after); a video codec is far
+    // lossier than 16-bit, so no dither decisions here
+    let wav = std::env::temp_dir().join(format!("synkopa-video-audio-{}.wav", std::process::id()));
+    wave_video::encode::write_wav(&audio, bounce.rate, &wav)?;
+    let name = out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    tracker.part("write", 0.0, &name);
+    let encoded = wave_video::encode::encode(&ffmpeg, look.container, &opts, &renderer, &wav, out, cancel, &mut |done, _| {
+        tracker.part("write", done as f64 / frames.max(1) as f64, "");
+    });
+    let _ = std::fs::remove_file(&wav);
+    encoded?;
+    tracker.finish();
+    let kept = bounce.kept_tail(audio.len() / 2, report);
+    Ok(json!({
+        "out": out.display().to_string(),
+        "fromBeat": bounce.from,
+        "toBeat": bounce.to,
+        "tail": kept.seconds,
+        "autoTail": bounce.auto_tail,
+        "tailLimited": kept.limited,
+        "wrapTail": bounce.wrap,
+        "pattern": bounce.pattern,
+        "container": look.container.ext(),
+        "width": width,
+        "height": height,
+        "fps": VIDEO_FPS,
+        "frames": frames,
         "stats": stats(&audio, bounce.rate),
     }))
 }
@@ -1322,6 +1470,15 @@ pub fn render(app: &dyn Host, a: &Value) -> R<Value> {
         auto_tail,
         pattern,
     };
+    if arg(a, "video").and_then(Value::as_bool).unwrap_or(false) {
+        if p.clips.iter().any(|c| c.tune.is_some()) {
+            // pitch-edited clips are rendered with the same detector the app uses
+            app.ensure_pitch_model();
+        }
+        let look = VideoLook::parse(a, &out)?;
+        let cover = arg(a, "cover").and_then(Value::as_str).map(PathBuf::from);
+        return export_video_to_file(app, &out, bounce, look, cover.as_deref(), &std::sync::atomic::AtomicBool::new(false), &|_| {});
+    }
     let wav_bits = arg(a, "wavBits")
         .map(|value| match value.as_f64() {
             Some(16.0) => Ok(16),
@@ -3250,6 +3407,10 @@ mod master_tests;
 #[cfg(test)]
 #[path = "export_in_place_tests.rs"]
 mod export_in_place_tests;
+
+#[cfg(test)]
+#[path = "video_export_tests.rs"]
+mod video_export_tests;
 
 #[cfg(test)]
 #[path = "read_verb_tests.rs"]

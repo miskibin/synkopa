@@ -55,7 +55,7 @@ import { synthVocal, vocalAt, vocalPeaks, type VocalSample } from './mockVocal';
 import type {
   AudioToMidiArgs, ClipSample, AudioToMidiResult,
   PreviewWave,
-  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
+  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
 } from './types';
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
@@ -3165,9 +3165,55 @@ export class MockBackend implements Backend {
     return { dir, fromBeat: from, toBeat: to, tail, format, files, skipped: [], ...(opts.autoTail ? { autoTail: true, tailLimited: false } : {}) };
   }
   async exportCancel() { this.exportAbort = true; }
+  /** Like the engine's video export: the mix bounced once (the dialog shows its progress), then
+   *  the encode as a short write stage. Nothing is written in the mock. */
+  async exportVideo(opts: ExportVideoOptions): Promise<ExportVideoResult> {
+    this.exportAbort = false;
+    this.checkExportRange(opts);
+    const { from, to } = exportRange(this.p, opts.useLoop, opts.pattern);
+    const tail = mockTail(opts);
+    // a pattern bounce plays at one constant tempo (the base BPM, like PAT mode)
+    const secs = exportSeconds(from, to, this.p.bpm, tail, opts.pattern != null ? undefined : this.p.tempoPoints);
+    const container = opts.container ?? 'webm';
+    const name = (this.path ? this.path.replace(/\.(synkopa|wave)$/i, '') : 'C:\\Users\\michal\\Music\\Song') + '.' + container;
+    if (!(await this.mockBounce(0, 1, name.split(/[\\/]/).pop()!, from, to, 12))) return { cancelled: true };
+    const short = name.split(/[\\/]/).pop()!;
+    for (let i = 1; i <= 6; i++) {
+      await delay(40);
+      if (this.exportAbort) return { cancelled: true };
+      this.emit('export-progress', { done: 1, total: 1, name: short, stage: 'write', frac: i / 6, beat: to, peak: 0.7, wave: [] });
+    }
+    this.emit('export-progress', { done: 1, total: 1, name: '', stage: 'done', frac: 1, beat: to, peak: 0, wave: [] });
+    const silent = opts.pattern != null ? patternSilent(this.p, opts.pattern) : this.p.clips.length === 0 || this.p.tracks.every(t => t.muted);
+    return {
+      out: name,
+      fromBeat: from,
+      toBeat: to,
+      tail,
+      ...(opts.autoTail ? { autoTail: true, tailLimited: false } : {}),
+      container,
+      width: opts.portrait ? 1080 : 1920,
+      height: opts.portrait ? 1920 : 1080,
+      fps: 30,
+      frames: Math.max(1, Math.round(secs * 30)),
+      stats: {
+        seconds: secs,
+        sampleRate: opts.sampleRate,
+        peakDbfs: silent ? -180 : -3.2,
+        rmsDbfs: silent ? -180 : -14.5,
+        crestDb: silent ? 0 : 11.3,
+        clippedSamples: 0,
+        silent,
+      },
+    };
+  }
+  /** A stand-in path: the mock has no native dialog to open. */
+  async pickCoverArt(): Promise<string | null> {
+    return 'C:\\Users\\michal\\Pictures\\cover.jpg';
+  }
   /** The checks of lib.rs `export_span`: a pattern export names a pattern that exists and has no wrapped tail. */
-  private checkExportRange(opts: ExportAudioOptions) {
-    const fmt = opts.format ?? 'wav';
+  private checkExportRange(opts: ExportAudioOptions | ExportVideoOptions) {
+    const fmt = ('format' in opts ? opts.format : undefined) ?? 'wav';
     if (fmt === 'flac') {
       const bits = (opts as { wavBits?: number }).wavBits;
       if (bits != null && bits !== 16 && bits !== 24) throw new Error('FLAC bit depth must be 16 or 24');

@@ -162,6 +162,10 @@ TRANSPORT  (running app only)
 FILES
   render --out file.wav|.flac|.mp3 [--from B --to B --tail SEC|auto --rate HZ --format wav|flac|mp3 --kbps 128|192|256|320]
                                            bounce offline (.flac/.mp3 chosen by the extension); prints level stats
+  render --video --out file.webm|.mp4 [--portrait] [--cover IMAGE] [--container webm|mp4]
+                                           visualizer video of the song (or --from/--to/--pattern): spectrum
+                                           bands, an oscilloscope and optional cover art, with the mix as the
+                                           soundtrack; ffmpeg comes from the PATH or is downloaded once
   render --stems --out FOLDER [--no-master] [--from B --to B --tail SEC|auto --rate HZ --format wav|flac|mp3 --kbps 128|192|256|320]
                                            one file per mixer insert with sound, plus the optional master mix
   WAV options: --wav-bits 16|24|32 (default 32-bit float); --dither (16/24-bit PCM only)
@@ -1297,6 +1301,8 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                     "wavBits": wav_bits, "dither": a.has("dither"), "wrapTail": a.has("wrap-tail"),
                     "stems": a.has("stems"), "master": !a.has("no-master"),
                     "pattern": a.num("pattern").map_err(u)?,
+                    "video": a.has("video"), "container": a.get("container"), "portrait": a.has("portrait"),
+                    "cover": a.get("cover"),
                 }),
             )
         }

@@ -1,0 +1,77 @@
+//! An end-to-end encode when an ffmpeg binary exists (skipped honestly where it does not —
+//! the pure parts above run everywhere, this one needs the real encoder).
+
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use wave_video::analysis::analyze;
+use wave_video::encode::{encode, write_wav, Container};
+use wave_video::render::{FrameRenderer, VideoOptions};
+
+const RATE: u32 = 48_000;
+
+fn scratch_dir() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("wave-video-e2e-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn webm_and_mp4_come_out_valid() {
+    let Some(ffmpeg) = wave_video::ffmpeg::find_system() else {
+        eprintln!("SKIPPED: no ffmpeg on the PATH; the encode step is only tested where ffmpeg exists");
+        return;
+    };
+    let dir = scratch_dir();
+    let opts = VideoOptions { width: 320, height: 180, fps: 30 };
+    // half a second, fading in, so the visuals and the soundtrack both have content
+    let mix: Vec<f32> = (0..RATE as usize / 2)
+        .flat_map(|i| {
+            let t = i as f64 / RATE as f64;
+            let s = (0.5 * (std::f64::consts::TAU * 440.0 * t).sin() * t.min(1.0)) as f32;
+            [s, s]
+        })
+        .collect();
+    let renderer = FrameRenderer::new(&opts, analyze(&mix, RATE, opts.fps), None);
+    for container in [Container::Webm, Container::Mp4] {
+        let audio = dir.join("a.wav");
+        let out = dir.join(format!("v.{}", container.ext()));
+        write_wav(&mix, RATE, &audio).unwrap();
+        encode(&ffmpeg, container, &opts, &renderer, &audio, &out, &AtomicBool::new(false), &mut |done, total| {
+            assert!(done <= total);
+        })
+        .unwrap();
+        let size = std::fs::metadata(&out).unwrap().len();
+        assert!(size > 2_000, "{} came out at {size} bytes", container.ext());
+        // ffprobe sits beside ffmpeg in a standard install; where it does, pin the streams
+        let probe = ffmpeg.with_file_name(if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" });
+        if probe.is_file() {
+            let probe = std::process::Command::new(&probe)
+                .args(["-v", "quiet", "-print_format", "json", "-show_format", "-show_streams"])
+                .arg(&out)
+                .output()
+                .unwrap();
+            let v: serde_json::Value = serde_json::from_slice(&probe.stdout).unwrap();
+            let streams = v["streams"].as_array().unwrap();
+            let codec = |kind: &str| {
+                streams.iter().find(|s| s["codec_type"] == kind).unwrap_or_else(|| panic!("no {kind} stream")).as_object().unwrap()
+                    ["codec_name"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            };
+            let dur = v["format"]["duration"].as_str().unwrap().parse::<f64>().unwrap();
+            assert!((dur - 0.5).abs() < 0.25, "{} duration {dur}", container.ext());
+            match container {
+                Container::Webm => {
+                    assert_eq!(codec("video"), "vp9");
+                    assert_eq!(codec("audio"), "opus");
+                }
+                Container::Mp4 => {
+                    assert_eq!(codec("video"), "h264");
+                    assert_eq!(codec("audio"), "aac");
+                }
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

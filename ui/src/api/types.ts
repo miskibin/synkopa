@@ -1038,18 +1038,35 @@ export interface FxChainLoadResult { revision: number; fxIds: Id[]; replaced: bo
 
 /** `export-progress` while a mix or stems export runs (throttled to ~20 per second while rendering).
  *  `done` files finished of `total`; `name` the file in progress ('' at the end); `stage`:
- *  time-stretching audio (`prepare`), rendering, encoding (`write`), or `done`; `frac` 0‥1 through
+ *  time-stretching audio (`prepare`), rendering, encoding (`write`), the video export's one-time
+ *  ffmpeg download (`download`), or `done`; `frac` 0‥1 through
  *  that stage; `beat` the song position just rendered (past the end in the tail); `peak` the
  *  current file's largest |sample| so far; `wave` its peak per slice, 0‥255 (`WAVE_SLICES` long). */
 export interface ExportProgress {
   done: number; total: number; name: string;
-  stage: 'prepare' | 'render' | 'write' | 'done'; frac: number; beat: number; peak: number; wave: number[];
+  stage: 'prepare' | 'render' | 'write' | 'download' | 'done'; frac: number; beat: number; peak: number; wave: number[];
 }
 /** Result of `exportStems`; `{ cancelled: true }` when the folder dialog or the render was aborted.
  *  `skipped`: inserts that looked busy but rendered silent, so got no file. */
 export type ExportStemsResult =
   | { cancelled: true }
   | { cancelled?: false; dir: string; fromBeat: number; toBeat: number; tail: number; format: 'wav' | 'flac' | 'mp3'; files: StemFile[]; skipped: string[] } & AutoTailResult;
+
+/** Options of `exportVideo`: an audio export's range and tail, the container, and the layout.
+ *  The visuals (spectrum bands, oscilloscope, cover art) are drawn from the mixdown itself. */
+export interface ExportVideoOptions extends ExportRangeOptions {
+  /** WebM (VP9 + Opus) by default; MP4 is H.264 + AAC. */
+  container?: 'webm' | 'mp4';
+  /** 1080×1920 (Shorts/TikTok/Reels) instead of 1920×1080. */
+  portrait?: boolean;
+  /** Path of an image (PNG/JPEG) drawn dimmed behind the visuals. */
+  coverArt?: string;
+  wrapTail?: boolean;
+}
+/** Result of `exportVideo`; `{ cancelled: true }` when the save dialog or the render was aborted. */
+export type ExportVideoResult =
+  | { cancelled: true }
+  | { cancelled?: false; out: string; fromBeat: number; toBeat: number; tail: number; container: 'webm' | 'mp4'; width: number; height: number; fps: number; frames: number; stats: ExportStats } & AutoTailResult;
 
 /** Result of `projectOpen`; `{ cancelled: true }` when the file dialog was dismissed. */
 export type OpenResult =
