@@ -32,8 +32,8 @@ export interface RackGeo { cw: number; sx: number; sy: number; rh: number; steps
 const STEP_VPAD = 5, STEP_R = 3;
 /** Unlit step colours: alternating groups of four (beats), like FL's. */
 function stepOff(s: number) {
-  // the two beat groups stay a shade apart: the old gap read as stripes of even and odd bars
-  return mix(T.fg5, Math.floor(s / 4) % 2 ? (theme.light ? 22 : 17) : (theme.light ? 30 : 26), T.bg2);
+  // the two beat groups stay visibly apart, but not as stripes: the old gap read as even and odd bars
+  return mix(T.fg5, Math.floor(s / 4) % 2 ? (theme.light ? 18 : 13) : (theme.light ? 32 : 29), T.bg2);
 }
 /** A lit step: one neutral colour for every channel (the channel colour is the row's strip); velocity = brightness.
  *  A muted or solo-excluded channel dims toward mid grey, and keeps its velocity shape. `mix` takes hex
@@ -42,7 +42,8 @@ function stepOff(s: number) {
 export function stepOn(v: number, dim: boolean) {
   const lit = Math.round(45 + 50 * v);
   if (!dim) return mix(theme.light ? T.fg2 : T.fgHi, lit, T.bg7);
-  return mix(theme.light ? T.fg2 : T.fgHi, Math.round(lit * 0.7), T.fg5);
+  // 0.6: a muted channel fades back, but its steps stay readable (≥ 3:1, tested per theme)
+  return mix(theme.light ? T.fg2 : T.fgHi, Math.round(lit * 0.6), T.fg5);
 }
 
 /** Cell backgrounds, bar lines, the greyed extra bar. Cached: depends only on geometry and theme. */
