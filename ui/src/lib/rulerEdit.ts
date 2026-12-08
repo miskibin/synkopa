@@ -17,6 +17,15 @@ export function loopEdgeAt(loop: BeatRange | null, beat: number, bw: number, shi
 }
 
 /**
+ * A loop edge (or a seek) lands on the bar line `bar` when the pointer is within `EDGE_PX` of
+ * it, whatever the grid unit: at fine zoom the grid is 1/16 beat, so a drag that ends a hair past
+ * bar 4 would otherwise leave bar 5's downbeat inside the loop and play it. `null` = not near.
+ */
+export function magnetToBar(beat: number, bar: number, bw: number): number | null {
+  return bw > 0 && Math.abs(bar - beat) * bw <= EDGE_PX ? bar : null;
+}
+
+/**
  * The loop with one edge dragged to `raw` (beats, unsnapped), or its body moved by
  * `raw − raw0`; snapped to `unit` (0 = free) — or through `snap`, the host's own position
  * snap (the signature map's bar lines) — at least one unit long, inside `[0, max]`.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dragLoop, drawnLoop, loopEdgeAt, sameRange } from './rulerEdit';
+import { dragLoop, drawnLoop, loopEdgeAt, magnetToBar, sameRange } from './rulerEdit';
 
 describe('time ruler loop editing (Playlist, Piano roll, Pitch editor)', () => {
   const lp = { a: 4, b: 8 };
@@ -25,6 +25,16 @@ describe('time ruler loop editing (Playlist, Piano roll, Pitch editor)', () => {
     expect(dragLoop(lp, 'body', 7.4, 5, 1, 64)).toEqual({ a: 6, b: 10 });
     expect(dragLoop(lp, 'body', 0, 5, 1, 64)).toEqual({ a: 0, b: 4 });
     expect(dragLoop(lp, 'body', 50, 5, 1, 10)).toEqual({ a: 6, b: 10 });
+  });
+  it('lands a loop edge on a bar line within 8 px, even on a fine grid', () => {
+    // 1/16 beat at 200 px per beat (fine zoom): one grid step is 12.5 px, past the 8 px magnet
+    expect(magnetToBar(16.0625, 16, 200)).toBeNull();
+    expect(magnetToBar(16.03, 16, 200)).toBe(16); // 6 px past the bar line
+    expect(magnetToBar(15.97, 16, 200)).toBe(16);
+    // default zoom: 22 px per beat, the magnet covers about a third of a beat
+    expect(magnetToBar(16.3, 16, 22)).toBe(16);
+    expect(magnetToBar(16.5, 16, 22)).toBeNull();
+    expect(magnetToBar(16.01, 16, 0)).toBeNull();
   });
   it('draws a loop either way; nothing while start and end are the same', () => {
     expect(drawnLoop(8, 4)).toEqual({ a: 4, b: 8 });

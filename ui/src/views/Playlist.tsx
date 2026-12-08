@@ -1782,6 +1782,8 @@ export function Playlist() {
     drawn: r => A.seekSong(r.a),
     track: (m, u, c) => trackEdge(m, u, c, { x: true }),
     snapAt,
+    // the nearest bar line: a loop edge within reach of it lands there, whatever the grid (rulerSnap)
+    barAt: b => snapToBar(sigShown(), b),
     key: 'ruler',
     menu: e => timelineMenu(e),
   };

@@ -36,18 +36,18 @@ describe('ruler labels and ticks', () => {
 
 describe('ruler presses (FL)', () => {
   // a host that records what the ruler asks for; 10 px per beat, whole-beat grid
-  const host = (loop: { a: number; b: number } | null = null) => {
+  const host = (loop: { a: number; b: number } | null = null, bw = 10) => {
     const rec = { seeks: [] as number[], sets: [] as { a: number; b: number }[], ended: 0, drawn: 0, cleared: 0 };
     let move: (e: PointerEvent) => void = () => {}, up: (e: PointerEvent) => void = () => {};
     let cur = loop;
     const h: RulerHost = {
-      beatAt: x => x / 10, bw: () => 10, unit: () => 1, max: () => 512, loop: () => cur,
+      beatAt: x => x / bw, bw: () => bw, unit: () => 1, max: () => 512, loop: () => cur,
       edit: () => ({ set: r => { cur = r; rec.sets.push(r); }, end: () => { rec.ended++; } }),
       clear: () => { rec.cleared++; cur = null; }, seek: b => rec.seeks.push(b), drawn: () => { rec.drawn++; },
       track: (m, u) => { move = m; up = u; }, key: 'test-ruler-' + Math.random(),
     };
     const ev = (x: number, mods: Partial<PointerEvent> = {}) => ({ button: 0, clientX: x, clientY: 0, preventDefault() {}, ...mods }) as PointerEvent;
-    return { h, rec, ev, move: (x: number) => move(ev(x)), up: (x: number) => up(ev(x)) };
+    return { h, rec, ev, move: (x: number, mods?: Partial<PointerEvent>) => move(ev(x, mods)), up: (x: number) => up(ev(x)) };
   };
 
   it('a click sets the start position and draws no loop', () => {
@@ -86,6 +86,22 @@ describe('ruler presses (FL)', () => {
     rulerDown(r.h, r.ev(120));
     r.move(160); r.up(160);
     expect(r.rec.sets.at(-1)).toEqual({ a: 4, b: 16 });
+    expect(r.rec.ended).toBe(1);
+  });
+  it.each([
+    { loop: null, down: 4.035, altKey: false, expected: { a: 4, b: 16 } },
+    { loop: { a: 4, b: 12 }, down: 12, altKey: false, expected: { a: 4, b: 16 } },
+    { loop: { a: 4, b: 12 }, down: 12, altKey: true, expected: { a: 4, b: 16.03515625 } },
+  ])('snaps loop gestures to bar lines on a fine grid (loop=$loop, Alt=$altKey)', ({ loop, down, altKey, expected }) => {
+    const bw = 200;
+    const r = host(loop, bw);
+    r.h.unit = alt => alt ? 0 : 1 / 16;
+    r.h.barAt = beat => Math.round(beat / 4) * 4;
+    // 7 px beyond the bar: the 1/16-beat grid alone would round up.
+    rulerDown(r.h, r.ev(down * bw));
+    r.move(16.03515625 * bw, { altKey });
+    r.up(16.03515625 * bw);
+    expect(r.rec.sets.at(-1)).toEqual(expected);
     expect(r.rec.ended).toBe(1);
   });
   it('a right-drag draws the loop like a left drag, and opens no menu', () => {
