@@ -1,15 +1,15 @@
 <p align="center"><img src="site/img/icon.png" width="96" alt="Synkopa logo"></p>
 <h1 align="center">Synkopa</h1>
 <p align="center">
-  A free, open-source DAW that works the FL Studio way and also records and tunes vocals.<br>
-  Windows, macOS and Linux. Offline, no account, one build with everything in it.
+  <b>Make music. Skip the busywork.</b><br>
+  A free, open-source music studio with the FL Studio workflow, curated sounds<br>
+  and tools that take the tedious parts off your hands, so you finish tracks.
 </p>
+
 <p align="center">
   <a href="https://github.com/miskibin/synkopa/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-e0558a?style=for-the-badge" alt="Download for Windows, macOS and Linux"></a>
   &nbsp;
   <a href="https://www.youtube.com/watch?v=wtuHDyIQpYk"><img src="https://img.shields.io/badge/Watch%20the%20demo-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the demo on YouTube"></a>
-  &nbsp;
-  <a href="https://miskibin.github.io/synkopa/docs/"><img src="https://img.shields.io/badge/User%20guide-2B2D31?style=for-the-badge" alt="User guide"></a>
   &nbsp;
   <a href="https://miskibin.github.io/synkopa/"><img src="https://img.shields.io/badge/Website-2B2D31?style=for-the-badge" alt="Website"></a>
   &nbsp;
@@ -19,7 +19,7 @@
 <p align="center">
   <a href="https://github.com/miskibin/synkopa/releases/latest"><img src="https://img.shields.io/github/v/release/miskibin/synkopa?label=release&color=e0558a" alt="Latest release"></a>
   <a href="https://github.com/miskibin/synkopa/releases"><img src="https://img.shields.io/github/downloads/miskibin/synkopa/total?label=downloads&color=e0558a" alt="Total downloads"></a>
-  <a href="https://github.com/miskibin/synkopa/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/miskibin/synkopa/ci.yml?branch=main&label=CI" alt="CI status"></a>
+  <a href="https://miskibin.github.io/synkopa/docs/"><img src="https://img.shields.io/badge/docs-user%20guide-e0558a" alt="User guide"></a>
 </p>
 
 <p align="center">
@@ -49,17 +49,19 @@ A finished song ships with the app (**File → Open demo project**), so you can 
 If a Focusrite USB interface is disconnected, use **Switch to WASAPI** in the audio notification or Settings → Audio to resume playback through the default output, then switch back to ASIO when it is reconnected. With Focusrite USB ASIO installed, Synkopa waits for Windows to detect the interface before probing ASIO drivers.
 </details>
 
-## Why another DAW
+## Why Synkopa
 
-There are excellent open-source DAWs already. Synkopa exists for one gap between them:
+Not another general-purpose DAW: one built to shorten the way from an idea to a finished track.
 
-**The FL Studio workflow, with audio recording, in one free app.** LMMS has the pattern workflow but does not record audio. Ardour records but is a linear multitrack studio. FL Studio has no Linux build and keeps recording and vocal tools for its paid editions. Synkopa is patterns on a free playlist, a Channel Rack with a step sequencer and a piano roll per channel, plus loop recording with takes and comping.
+**Familiar workflow.** Patterns on a free playlist, a Channel Rack with a step sequencer and a piano roll per channel. If you know FL Studio, your hands already know it: right-click deletes, middle-button drag pans, `Ctrl+Q` quantizes, `F9` opens the mixer. Unlike LMMS it also records audio, with loop takes and comping, and unlike FL Studio it runs on Linux.
 
-**If you know FL Studio, your hands already know it.** Right-click deletes, middle-button drag pans, `Ctrl+Q` quantizes, `Alt+wheel` changes velocity, `F9` opens the mixer. FL Studio is the reference on purpose; where Synkopa differs, it is to finish a song without leaving the app.
+**Ready out of the box.** A finished demo song, a wavetable synth with presets, 17 sampled instruments from open recordings, a drum and sample library, and 26 effects that share one set of controls. Everything is in the one free build, so the first beat does not start with a plugin hunt.
 
-**The vocal chain is built in.** A note-level pitch editor, live pitch correction, Tune to Reference (pull a take onto a guide vocal), a vocal rider and one-command Auto Vocal. Stem separation and chord detection into the piano roll run on your machine, from models downloaded on demand.
+**Less manual work.** Detect tempo, key and chords from any audio and send them to the piano roll. Split a clip into stems. Auto Vocal measures a take and builds its chain. Master listens to the whole song and brings it to a loudness target. Recordings land where you played them, with the round trip measured for you.
 
-**Every effect shows what it does to your audio.** The built-in effects share one set of controls and draw from the live signal, so you see the gain reduction and the spectrum instead of guessing. Recorded in the app while a beat plays:
+**You're in control.** Everything runs on your machine: no account, no subscription, no cloud. Every automated step is one `Ctrl+Z`. AI agents are optional, and the source is open.
+
+**Every effect shows what it does to your audio.** The built-in effects draw from the live signal, so you see the gain reduction and the spectrum instead of guessing. Recorded in the app while a beat plays:
 
 <table>
   <tr>
@@ -67,6 +69,8 @@ There are excellent open-source DAWs already. Synkopa exists for one gap between
     <td width="50%"><img src="site/img/limit-live.gif" alt="Limiter on the master"><br><b>Limiter</b> pushed 7 dB into a −1 dBTP ceiling. The red band is what it takes off each peak.</td>
   </tr>
 </table>
+
+<p align="center"><img src="site/img/readme-plugins.webp" width="100%" alt="Nine built-in effects: FET Compressor, Saturator, Master, Pitch Correct, Reverb, Half-Speed, Stereo, Pump and Delay"></p>
 
 In the box: a wavetable synth, 17 sampled instruments from open recordings, a slice-mode sampler and 26 effects. The full list is in [FEATURES.md](FEATURES.md); more instrument and effect windows are on the [website](https://miskibin.github.io/synkopa/#plugins).
 
@@ -156,9 +160,10 @@ Special thanks to [@rebizu](https://github.com/rebizu) for architectural reviews
 
 Third-party components and sample credits are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). FL Studio is a trademark of Image-Line; Synkopa is not affiliated with it.
 
-<p>
-  <a href="https://glama.ai/mcp/servers/miskibin/synkopa"><img src="https://glama.ai/mcp/servers/miskibin/synkopa/badges/score.svg" alt="Synkopa MCP server on Glama" height="55"></a>
-  <a href="https://upstar.dev/r/miskibin/synkopa"><picture><source media="(prefers-color-scheme: dark)" srcset="https://upstar.dev/badge/miskibin/synkopa/rank-card-dark.svg"><img alt="Upstar" src="https://upstar.dev/badge/miskibin/synkopa/rank-card.svg" width="250" height="55"></picture></a>
-</p>
+<a href="https://upstar.dev/r/miskibin/synkopa"><picture><source media="(prefers-color-scheme: dark)" srcset="https://upstar.dev/badge/miskibin/synkopa/rank-card-dark.svg"><img alt="Upstar" src="https://upstar.dev/badge/miskibin/synkopa/rank-card.svg" width="250" height="55"></picture></a>
 
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/miskibin/synkopa) [![Greptile: The War on Bugs](https://www.greptile.com/badge.svg)](https://www.greptile.com/?utm_source=oss_badge&utm_medium=readme&utm_campaign=greptile_for_open_source)
+[![Synkopa MCP server on Glama](https://glama.ai/mcp/servers/miskibin/synkopa/badges/score.svg)](https://glama.ai/mcp/servers/miskibin/synkopa)
+
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/miskibin/synkopa)
+
+[![Greptile: The War on Bugs](https://www.greptile.com/badge.svg)](https://www.greptile.com/?utm_source=oss_badge&utm_medium=readme&utm_campaign=greptile_for_open_source)
