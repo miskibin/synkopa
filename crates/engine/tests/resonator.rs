@@ -441,7 +441,7 @@ fn cpu_bench_16_voices_1_second() {
     for (i, v) in voices.iter_mut().enumerate() {
         v.note_on(48 + (i as u8 * 2), 0.85, &params, 100 + i as u32);
     }
-    let mut fx = resonator::ChannelFx::new(CH, sr, 512);
+    let mut fx = resonator::ChannelFx::new(sr, 512);
     let total_samples = SR as usize;
     let block = 512usize;
     let t0 = Instant::now();
@@ -466,4 +466,63 @@ fn cpu_bench_16_voices_1_second() {
     let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
     println!("Resonator CPU bench: 16 voices + Ensemble + Space x 1.0 s @ 48 kHz = {elapsed_ms:.2} ms (sink={sink:.4})");
     assert!(sink.is_finite());
+}
+
+#[test]
+fn shared_resonator_keeps_each_playlist_track_audible_on_its_own() {
+    let st = ResonatorState { space: 80.0, ensemble: 70.0, ..Default::default() };
+    let mut p = project(vec![note(0.0, 8.0, 60, 0.9)], st);
+    p.channels.retain(|c| c.id == CH);
+    p.channels[0].insert = None;
+
+    let mut second = p.patterns[0].clone();
+    second.id = 2;
+    second.notes = vec![note(0.0, 8.0, 67, 0.9)];
+    p.patterns.push(second);
+
+    let mut clip = p.clips[0].clone();
+    clip.id = 2;
+    clip.track = 1;
+    clip.source = 2;
+    p.clips.push(clip);
+
+    for audible in 0..2 {
+        let mut song = p.clone();
+        song.tracks[1 - audible].muted = true;
+        let (l, r) = render_stereo(song, 2.0);
+        assert!(rms(&l).max(rms(&r)) > 0.001, "track {audible} lost its Resonator notes");
+    }
+}
+
+#[test]
+fn a_resonator_past_the_thirty_second_channel_still_has_space() {
+    let st = ResonatorState { space: 100.0, ensemble: 0.0, ..Default::default() };
+    let mut song = project(vec![note(0.0, 1.0, 60, 0.9)], st);
+    song.channels.retain(|c| c.id == CH);
+    let source = song.channels[0].src.clone();
+    for i in 0..32 {
+        song.channels.insert(i, Channel::new(CH + 1 + i as Id, "Unused", "#4ea8c9", source.clone()));
+    }
+
+    let (wet, _) = render_stereo(song.clone(), 3.0);
+    let ChannelSrc::Resonator { resonator } = &mut song.channels[32].src else { unreachable!() };
+    resonator.space = 0.0;
+    let (dry, _) = render_stereo(song, 3.0);
+    let difference: Vec<_> = wet.iter().zip(&dry).map(|(wet, dry)| wet - dry).collect();
+    assert!(rms(&difference) > 0.0001, "the additional channel lost its Space effect");
+}
+
+#[test]
+fn long_modal_decay_keeps_its_duration_at_double_sample_rate() {
+    let p = Params { material: 0.75, decay: 10.0, life: 0.0, motion: 0.0, ..Params::default() };
+    let measure = |sr: usize| {
+        let mut voice = ResVoice::new(sr as f32);
+        voice.note_on(60, 0.8, &p, 42);
+        let y: Vec<_> = (0..5 * sr).map(|_| voice.sample(&p, 1.0)).collect();
+        20.0 * (rms(&y[4 * sr..4 * sr + sr / 4]) / rms(&y[sr..sr + sr / 4])).log10()
+    };
+    let low = measure(48_000);
+    let high = measure(96_000);
+    assert!((-30.0..-12.0).contains(&low), "48 kHz decay over 3 s was {low:.2} dB");
+    assert!((low - high).abs() < 1.5, "48 kHz: {low:.2} dB, 96 kHz: {high:.2} dB");
 }

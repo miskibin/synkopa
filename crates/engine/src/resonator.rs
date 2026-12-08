@@ -754,7 +754,7 @@ impl ResVoice {
             let fk_clamped = fk.min(0.46 * sr);
             let w = TAU * fk_clamped / sr;
             let t60_k = mode_t60(f0, ratio, decay_eff, eff_bright);
-            let r = (-6.907_755_3 / (t60_k * sr)).exp().min(0.99995);
+            let r = (-6.907_755_3 / (t60_k * sr)).exp();
 
             // Position coupling and spectral tilt are applied strictly to the INPUT gain b0!
             let g_in = position_gain(k, x) * weight * spectral_tilt(ratio, eff_bright) * spec_norm * fade;
@@ -774,7 +774,7 @@ impl ResVoice {
             let fk_clamped = fk.min(0.46 * sr);
             let w = TAU * fk_clamped / sr;
             let t60_k = mode_t60(f0, ratio, decay_eff, eff_bright) * 0.92;
-            let r = (-6.907_755_3 / (t60_k * sr)).exp().min(0.99995);
+            let r = (-6.907_755_3 / (t60_k * sr)).exp();
             let g_in = position_gain(b, x) * weight * spectral_tilt(ratio, eff_bright) * spec_norm * fade * beat_amt;
             self.beat[b].a1 = 2.0 * r * w.cos();
             self.beat[b].a2 = -(r * r);
@@ -1197,9 +1197,23 @@ impl BbdEnsemble {
 }
 
 /// Shared per-channel Resonator effects: Ensemble (3-voice BBD chorus) → Space (`ReverbV2`).
+/// The index routes the audio; the bus id prevents carrying an effect to a
+/// different track or insert after a topology edit reuses that index.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FxRoute {
+    pub chan: Id,
+    pub dest: crate::synth::Dest,
+    pub bus_id: Id,
+}
+
+/// A replacement route table allocates processors only for newly added routes.
+pub struct FxSlot {
+    pub route: FxRoute,
+    pub effect: Option<Box<ChannelFx>>,
+}
+
 /// Preallocated off the audio thread (`ChannelFx::new`), zero allocations in `process`.
 pub struct ChannelFx {
-    pub chan_id: Id,
     sr: f32,
     ensemble: BbdEnsemble,
     reverb: ReverbV2,
@@ -1207,30 +1221,28 @@ pub struct ChannelFx {
     /// Preallocated stereo scratch buffer where this channel's voices sum before FX.
     pub buf_l: Vec<f32>,
     pub buf_r: Vec<f32>,
-    /// Last output destination so the Space tail finishes cleanly into the same track/insert.
-    pub last_dest: Option<crate::synth::Dest>,
     /// Remaining tail samples to render after the last active voice finishes.
     tail_left: usize,
+    written: bool,
     /// True if at least one voice wrote into `buf_l`/`buf_r` this block.
     pub dirty: bool,
 }
 
 impl ChannelFx {
     /// Preallocates all buffers for `sr` and blocks up to `max_block` samples.
-    pub fn new(chan_id: Id, sr: f32, max_block: usize) -> Self {
+    pub fn new(sr: f32, max_block: usize) -> Self {
         let cap = max_block.max(512);
         let mut reverb = ReverbV2::default();
         reverb.prepare(sr, cap);
         Self {
-            chan_id,
             sr,
             ensemble: BbdEnsemble::new(sr),
             reverb,
             rv_vals: [f32::NAN; crate::processor::MAX_PARAMS],
             buf_l: vec![0.0; cap],
             buf_r: vec![0.0; cap],
-            last_dest: None,
             tail_left: 0,
+            written: false,
             dirty: false,
         }
     }
@@ -1238,10 +1250,21 @@ impl ChannelFx {
     pub fn reset(&mut self) {
         self.ensemble.reset();
         self.reverb.reset();
-        self.buf_l.fill(0.0);
-        self.buf_r.fill(0.0);
+        self.clear_input();
         self.tail_left = 0;
+    }
+
+    pub fn clear_input(&mut self) {
+        if self.needs_clear() {
+            self.buf_l.fill(0.0);
+            self.buf_r.fill(0.0);
+        }
+        self.written = false;
         self.dirty = false;
+    }
+
+    pub fn needs_clear(&self) -> bool {
+        self.written || self.dirty
     }
 
     /// True if this channel has either voice input this block or an active Space/Ensemble tail.
@@ -1253,6 +1276,7 @@ impl ChannelFx {
     /// Processes `buf_l[..n]` and `buf_r[..n]` in place through Ensemble → Space (`ReverbV2`).
     pub fn process(&mut self, n: usize, p: &Params, bpm: f64) {
         let n = n.min(self.buf_l.len());
+        self.written = true;
         let sr = self.sr;
         let ens = p.ensemble.clamp(0.0, 1.0);
         let space = p.space.clamp(0.0, 1.0);

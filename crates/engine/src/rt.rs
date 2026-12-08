@@ -1699,15 +1699,13 @@ pub enum Cmd {
     },
     /// A synth channel is gone.
     SynthRemove(Id),
-    /// A Resonator channel's shared Ensemble + Space FX, made off the audio thread.
-    ResFxAdd(Box<crate::resonator::ChannelFx>),
+    /// Replacement table of Resonator Ensemble + Space routes, built off the audio thread.
+    ResFx(Vec<crate::resonator::FxSlot>),
     /// Fast-path parameter update for a Resonator channel (fixed-size, allocation-free).
     ResParams {
         chan: Id,
         params: crate::resonator::Params,
     },
-    /// A Resonator channel is gone.
-    ResFxRemove(Id),
     /// A plugin-instrument channel's instance, made off the audio thread (replaces one of the
     /// same channel).
     PlugAdd(Box<PlugInst>),
@@ -1721,7 +1719,7 @@ pub enum Garbage {
     Mix(Box<MixState>),
     Preview(Box<Preview>),
     Synth(Box<SynthInst>),
-    ResFx(Box<crate::resonator::ChannelFx>),
+    ResFx(Vec<crate::resonator::FxSlot>),
     Plug(Box<PlugInst>),
     Patch(Box<Patch>),
     FxData(crate::processor::FxData),
@@ -2713,19 +2711,13 @@ impl Rt {
                         self.trash(Garbage::Synth(old));
                     }
                 }
-                Cmd::ResFxAdd(fx) => {
-                    if let Some(old) = self.voices.add_res_fx(fx) {
-                        self.trash(Garbage::ResFx(old));
-                    }
+                Cmd::ResFx(fx) => {
+                    let old = self.voices.replace_res_fx(fx);
+                    self.trash(Garbage::ResFx(old));
                 }
                 Cmd::ResParams { chan, params } => {
                     if let Some(c) = self.timeline.chans.iter_mut().find(|c| c.id == chan) {
                         c.res = params;
-                    }
-                }
-                Cmd::ResFxRemove(id) => {
-                    if let Some(old) = self.voices.remove_res_fx(id) {
-                        self.trash(Garbage::ResFx(old));
                     }
                 }
                 Cmd::PatPlay { id, from, range, gen, count_in, grow } => {

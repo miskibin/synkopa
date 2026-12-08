@@ -3,8 +3,8 @@
 // Life (velocity, drift, motion) · Space (ensemble & room), plus a live 24-mode spectrum
 // visualizer computed from the same physical ratio tables as `crates/engine/src/resonator.rs`,
 // a preset bar (‹ › + dropdown picker), and a one-step undoable Mutate button.
-import { For, Show } from 'solid-js';
-import { createSignal } from '../lib/reactive';
+import { createMemo, For, Show } from 'solid-js';
+import { createSignal, onCleanup } from '../lib/reactive';
 import {
   RES_BRIGHTNESS, RES_DECAY_S, RES_DYNAMICS, RES_ENSEMBLE, RES_EXCITER, RES_GRIT,
   RES_HARDNESS, RES_LIFE, RES_MATERIAL, RES_MOTION, RES_MOTION_TARGET, RES_POSITION,
@@ -49,9 +49,9 @@ function materialLabel(pct: number): string {
 
 /** Live 24-mode frequency/amplitude/decay spectrum computed from the physical ratio tables. */
 function ModeSpectrum(props: { material: () => number; structure: () => number; position: () => number; brightness: () => number; decay: () => number }) {
-  const bars = () => modeProfile(props.material(), props.structure(), props.position(), props.brightness(), props.decay());
+  const bars = createMemo(() => modeProfile(props.material(), props.structure(), props.position(), props.brightness(), props.decay()));
   const W = 316, H = 68, PAD_X = 10, PAD_TOP = 8, PAD_BOT = 14;
-  const maxRatio = () => Math.max(12, bars()[bars().length - 1]?.ratio ?? 24);
+  const maxRatio = () => Math.max(12, bars().at(-1)?.ratio ?? 24);
   const xOf = (ratio: number) => {
     const tLog = Math.log(Math.max(1, ratio)) / Math.log(maxRatio());
     return PAD_X + tLog * (W - PAD_X * 2);
@@ -101,7 +101,7 @@ export function ResonatorPanel(props: { c: ResChannel }) {
 
   const base = () => live().resonator;
   const at = (param: ResonatorParam) => autoDisplay({ kind: 'resonator', chanId: props.c.id, param });
-  const k = () => {
+  const k = createMemo(() => {
     const b = base();
     return {
       exciter: at('exciter') ?? b.exciter,
@@ -120,7 +120,7 @@ export function ResonatorPanel(props: { c: ResChannel }) {
       ensemble: at('ensemble') ?? b.ensemble,
       space: at('space') ?? b.space,
     };
-  };
+  });
 
   const writeRes = (next: ResonatorState) => [chanOp(live(), { resonator: next } as Partial<Channel>)];
 
@@ -202,9 +202,46 @@ export function ResonatorPanel(props: { c: ResChannel }) {
   const excOptions = () => [t('b.res.excStrike'), t('b.res.excPluck'), t('b.res.excBow'), t('b.res.excDust')];
   const mtOptions = () => [t('b.res.mtPosition'), t('b.res.mtBrightness'), t('b.res.mtShimmer')];
 
+  const targetFor = (param: ResonatorParam) => ({ kind: 'resonator' as const, chanId: props.c.id, param });
+  const controlTweak = (param: 'exciter' | 'motionTarget' | 'material', max: number, labelKey: TranslationKey) =>
+    autoTweak(targetFor(param), t('b.res.gest', { name: t(labelKey) }),
+      norm => writeRes({ ...base(), preset: null, [param]: Math.round(norm * max) }),
+      { current: k()[param] / max, paramLabel: t(labelKey), color: props.c.color });
   const pickDiscrete = (param: 'exciter' | 'motionTarget', v: number, labelKey: TranslationKey, valueLabel: string) => {
-    commit(writeRes({ ...base(), preset: null, [param]: v }), t('b.res.gest', { name: t(labelKey) }));
+    const max = param === 'exciter' ? RES_EXCITER.max : RES_MOTION_TARGET.max;
+    const g = controlTweak(param, max, labelKey);
+    g.move(v / max);
+    g.end();
     say(props.c.name + ' · ' + t(labelKey).toLowerCase() + ' ' + valueLabel);
+  };
+
+  const materialTarget = targetFor('material');
+  const beginMaterial = () => controlTweak('material', RES_MATERIAL.max, 'b.res.material');
+  let materialDrag: Tweak | null = null;
+  let stopMaterial: (() => void) | null = null;
+  onCleanup(() => stopMaterial?.());
+  const materialDown = (e: PointerEvent) => {
+    if (e.button !== 0 || !e.isPrimary || stopMaterial) return;
+    const w = (e.currentTarget as HTMLInputElement).ownerDocument.defaultView ?? window;
+    const release = (ev: PointerEvent) => { if (ev.pointerId === e.pointerId) stop(); };
+    const stop = () => {
+      w.removeEventListener('pointerup', release);
+      w.removeEventListener('pointercancel', release);
+      w.removeEventListener('blur', stop);
+      materialDrag?.end();
+      materialDrag = null;
+      stopMaterial = null;
+    };
+    stopMaterial = stop;
+    w.addEventListener('pointerup', release);
+    w.addEventListener('pointercancel', release);
+    w.addEventListener('blur', stop);
+  };
+  const setMaterial = (value: number, label: string, drag = false) => {
+    const g = drag && stopMaterial ? (materialDrag ??= beginMaterial()) : beginMaterial();
+    g.move(value / RES_MATERIAL.max);
+    if (g !== materialDrag) g.end();
+    say(props.c.name + ' · ' + label);
   };
 
   return (
@@ -290,12 +327,11 @@ export function ResonatorPanel(props: { c: ResChannel }) {
           />
           {/* Continuous Material slider with clickable material anchor tick labels */}
           <div
-            class={['res-mat', { auto: isAutomated({ kind: 'resonator', chanId: props.c.id, param: 'material' }), ovr: isOverridden({ kind: 'resonator', chanId: props.c.id, param: 'material' }), 'loc-pulse': locateMatches({ kind: 'resonator', chanId: props.c.id, param: 'material' }) }]}
+            class={['res-mat', { auto: isAutomated(materialTarget), ovr: isOverridden(materialTarget), 'loc-pulse': locateMatches(materialTarget) }]}
             title={t('b.res.materialTip')}
             onContextMenu={e => {
               e.preventDefault();
-              const target = { kind: 'resonator' as const, chanId: props.c.id, param: 'material' as const };
-              paramMenu(e.clientX, e.clientY, target, () => commit(writeRes({ ...base(), preset: null, material: RES_MATERIAL.def }), t('b.res.gest', { name: t('b.res.material') })), props.c.color);
+              paramMenu(e.clientX, e.clientY, materialTarget, () => setMaterial(RES_MATERIAL.def, materialLabel(RES_MATERIAL.def)), props.c.color);
             }}
           >
             <div class="res-mat-hd">
@@ -310,20 +346,17 @@ export function ResonatorPanel(props: { c: ResChannel }) {
               step="1"
               value={Math.round(k().material)}
               aria-label={t('b.res.material')}
+              onPointerDown={materialDown}
               onInput={e => {
-                const v = Number((e.currentTarget as HTMLInputElement).value);
-                commit(writeRes({ ...base(), preset: null, material: v }), t('b.res.gest', { name: t('b.res.material') }));
-                say(props.c.name + ' · ' + t('b.res.material').toLowerCase() + ' ' + materialLabel(v));
+                const v = e.currentTarget.valueAsNumber;
+                setMaterial(v, t('b.res.material').toLowerCase() + ' ' + materialLabel(v), true);
               }}
             />
             <div class="res-mat-ticks">
               <For each={MAT_TICKS}>{([val, key]) => (
                 <button
                   class={['res-mtick', { on: Math.abs(k().material - val) < 12.5 }]}
-                  onClick={() => {
-                    commit(writeRes({ ...base(), preset: null, material: val }), t('b.res.gest', { name: t('b.res.material') }));
-                    say(props.c.name + ' · ' + t(key));
-                  }}
+                  onClick={() => setMaterial(val, t(key))}
                 >{t(key)}</button>
               )}</For>
             </div>

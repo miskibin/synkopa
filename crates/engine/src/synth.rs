@@ -75,7 +75,7 @@ pub enum VoiceKind {
 }
 
 /// Where a voice plays.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Dest {
     /// A playlist track (then its fader and its insert).
     Track(usize),
@@ -244,8 +244,6 @@ const NO_RES: u16 = u16::MAX;
 const MAX_RES_ACTIVE: usize = 32;
 /// Preallocated Resonator voice slots (32 active + 4 steal-fade headroom).
 const MAX_RES_SLOTS: usize = 36;
-/// Maximum simultaneous Resonator channels with shared per-channel FX.
-const MAX_RES_CHANS: usize = 32;
 
 impl Voice {
     fn dead() -> Self {
@@ -331,8 +329,8 @@ pub struct VoicePool {
     res_voices: Vec<crate::resonator::ResVoice>,
     /// Deterministic per-note counter for Resonator Life seeding.
     res_seq: u32,
-    /// Per-channel shared Resonator FX (Ensemble + Space), allocated off the audio thread.
-    res_fx: Vec<Option<Box<crate::resonator::ChannelFx>>>,
+    /// Shared Ensemble + Space per Resonator channel and destination, sorted by route.
+    res_fx: Vec<crate::resonator::FxSlot>,
 }
 
 /// A live note's length: it lasts until its key comes up.
@@ -402,27 +400,21 @@ impl VoicePool {
             taps: NoteTaps::default(),
             res_voices: (0..MAX_RES_SLOTS).map(|_| crate::resonator::ResVoice::new(sr)).collect(),
             res_seq: 0,
-            res_fx: (0..MAX_RES_CHANS).map(|_| None).collect(),
+            res_fx: Vec::new(),
         }
     }
 
-    /// Registers a Resonator channel's shared Ensemble + Space FX (built off the audio thread).
-    /// Returns any replaced instance for off-thread drop.
-    pub fn add_res_fx(&mut self, fx: Box<crate::resonator::ChannelFx>) -> Option<Box<crate::resonator::ChannelFx>> {
-        let id = fx.chan_id;
-        if let Some(slot) = self.res_fx.iter_mut().find(|s| s.as_ref().is_some_and(|x| x.chan_id == id)) {
-            return slot.replace(fx);
+    /// Keeps the tails of unchanged routes. The old table and unused states go to off-thread disposal.
+    pub fn replace_res_fx(&mut self, mut next: Vec<crate::resonator::FxSlot>) -> Vec<crate::resonator::FxSlot> {
+        for slot in &mut next {
+            if slot.effect.is_some() {
+                continue;
+            }
+            if let Ok(i) = self.res_fx.binary_search_by_key(&slot.route, |s| s.route) {
+                std::mem::swap(&mut slot.effect, &mut self.res_fx[i].effect);
+            }
         }
-        if let Some(slot) = self.res_fx.iter_mut().find(|s| s.is_none()) {
-            *slot = Some(fx);
-            return None;
-        }
-        Some(fx)
-    }
-
-    /// Removes a Resonator channel's shared FX, returning it for off-thread drop.
-    pub fn remove_res_fx(&mut self, id: Id) -> Option<Box<crate::resonator::ChannelFx>> {
-        self.res_fx.iter_mut().find(|s| s.as_ref().is_some_and(|x| x.chan_id == id)).and_then(Option::take)
+        std::mem::replace(&mut self.res_fx, next)
     }
 
     pub fn set_sr(&mut self, sr: f32) {
@@ -440,7 +432,7 @@ impl VoicePool {
         // the notes it was told about are gone with their voices
         self.taps.n = 0;
         self.res_seq = 0;
-        for fx in self.res_fx.iter_mut().flatten() {
+        for fx in self.res_fx.iter_mut().filter_map(|s| s.effect.as_deref_mut()) {
             fx.reset();
         }
     }
@@ -901,9 +893,11 @@ impl VoicePool {
                 if vel <= 0.0 {
                     return None;
                 }
-                // Same key struck again on this channel: smoothly damp the previous voice at
-                // this note's start so repeated notes stay clean without clicking.
-                for v in self.voices.iter_mut().filter(|v| v.alive && v.kind == VoiceKind::Resonator && v.chan_id == ch.id && v.key == key)
+                // Damp repeats on the same route without cutting an overlapping part on another track.
+                for v in self
+                    .voices
+                    .iter_mut()
+                    .filter(|v| v.alive && v.kind == VoiceKind::Resonator && v.chan_id == ch.id && v.key == key && v.dest == dest)
                 {
                     v.held = false;
                     v.sus = false;
@@ -1014,12 +1008,9 @@ impl VoicePool {
         let sr = self.sr;
         let bend = self.bend;
         let bpm = if bpm.is_finite() && bpm > 1.0 { bpm } else { 120.0 };
-        // Clear per-channel Resonator FX scratch buffers before summing this block's voices.
-        for fx in self.res_fx.iter_mut().flatten() {
-            let cap = n.min(fx.buf_l.len());
-            fx.buf_l[..cap].fill(0.0);
-            fx.buf_r[..cap].fill(0.0);
-            fx.dirty = false;
+        // Inactive routes already have zeroed buffers.
+        for fx in self.res_fx.iter_mut().filter_map(|s| s.effect.as_deref_mut()).filter(|fx| fx.needs_clear()) {
+            fx.clear_input();
         }
         for v in self.voices.iter_mut().filter(|v| v.alive) {
             let bend = if v.held { bend } else { 1.0 };
@@ -1238,7 +1229,12 @@ impl VoicePool {
                     continue;
                 };
                 let res_p = chans.get(v.chan).map(|c| c.res).unwrap_or_default();
-                let fx_idx = self.res_fx.iter().position(|s| s.as_ref().is_some_and(|x| x.chan_id == v.chan_id));
+                let effect = self
+                    .res_fx
+                    .binary_search_by_key(&(v.chan_id, v.dest), |s| (s.route.chan, s.route.dest))
+                    .ok()
+                    .and_then(|i| self.res_fx[i].effect.as_deref_mut());
+                let mut effect = effect.filter(|fx| n <= fx.buf_l.len());
                 let (vpl, vpr) = pan_gains(v.pan);
                 let fade_n = (0.0002 * sr).max(1.0);
                 for i in start..n {
@@ -1255,16 +1251,11 @@ impl VoicePool {
                     let slide = v.slide_tick() as f32;
                     let fade = (v.t as f32 / fade_n).min(1.0);
                     let y = rv.sample(&res_p, bend * slide) * fade;
-                    if let Some(fi) = fx_idx {
-                        if let Some(fx) = self.res_fx[fi].as_mut() {
-                            if i < fx.buf_l.len() {
-                                let a = y * v.vel;
-                                fx.buf_l[i] += a * vpl;
-                                fx.buf_r[i] += a * vpr;
-                                fx.dirty = true;
-                                fx.last_dest = Some(v.dest);
-                            }
-                        }
+                    if let Some(fx) = effect.as_deref_mut() {
+                        let a = y * v.vel;
+                        fx.buf_l[i] += a * vpl;
+                        fx.buf_r[i] += a * vpr;
+                        fx.dirty = true;
                     } else {
                         let (gl, gr) = side(i);
                         out_l[i] += y * gl;
@@ -1559,22 +1550,17 @@ impl VoicePool {
                 }
             }
         }
-        // Run shared per-channel Resonator Ensemble + Space and sum into each channel's destination.
+        // Process each route independently, including tails after its notes end.
         let inv_n = 1.0 / n.max(1) as f32;
-        for fx in self.res_fx.iter_mut().flatten() {
-            if !fx.active() {
-                continue;
-            }
-            let Some(c) = chans.iter().find(|c| c.id == fx.chan_id) else {
-                continue;
-            };
+        for slot in &mut self.res_fx {
+            let Some(fx) = slot.effect.as_deref_mut().filter(|fx| fx.active()) else { continue };
+            let Some(c) = chans.iter().find(|c| c.id == slot.route.chan) else { continue };
             let len = n.min(fx.buf_l.len());
             fx.process(len, &c.res, bpm);
             if !c.on && c.gain0 == 0.0 {
                 continue;
             }
-            let dest = c.insert.map(Dest::Insert).or(fx.last_dest).unwrap_or(Dest::Insert(c.home));
-            let (out_l, out_r): (&mut [f32], &mut [f32]) = match dest {
+            let (out_l, out_r): (&mut [f32], &mut [f32]) = match slot.route.dest {
                 Dest::Track(t) => match tracks.get_mut(t) {
                     Some((l, r)) => {
                         track_dirty[t] = true;

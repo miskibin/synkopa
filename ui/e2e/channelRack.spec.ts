@@ -190,7 +190,8 @@ test('Add Channel lists every VST3 instrument and opens the sample library separ
   await add.click();
   const menu = app.locator('.ctxmenu').first();
   await expect(menu.getByText('Looking for installed instruments…')).toBeVisible();
-  await expect(menu.locator('.devicon.own')).toHaveCount(4);
+  await expect(menu.locator('.devicon.own')).toHaveCount(5);
+  await expect(menu.getByRole('menuitem', { name: 'Resonator', exact: true })).toBeVisible();
   await expect(menu.getByText('Kicks', { exact: true })).toHaveCount(0);
 
   await app.evaluate(() => window.dispatchEvent(new Event('finish-test-plugin-scan')));
@@ -205,6 +206,44 @@ test('Add Channel lists every VST3 instrument and opens the sample library separ
   const library = app.locator('.browser');
   await expect(library.getByRole('textbox', { name: 'Search samples' })).toBeVisible();
   await expect(menu).toHaveCount(0);
+});
+
+test('Resonator records Material and selector automation, and undoes a Material drag in one step', async ({ app }) => {
+  await app.getByRole('button', { name: 'Channel rack', exact: true }).click();
+  const rack = app.locator('.rackwin');
+  await rack.locator('.addch').click();
+  await app.getByRole('menuitem', { name: 'Resonator', exact: true }).click();
+  const panel = app.locator('.res-panel');
+  const material = panel.getByRole('slider', { name: 'Material' });
+  await expect(material).toBeVisible();
+
+  const state = await engine(app);
+  const channel = state.project.channels!.find(c => c.kind === 'resonator')!;
+  const materialNow = (s: typeof state) => {
+    const ch = s.project.channels?.find(c => c.id === channel.id);
+    return ch?.kind === 'resonator' ? ch.resonator.material : undefined;
+  };
+  const box = (await material.boundingBox())!;
+  const y = box.y + box.height / 2;
+  await drag(app, { x: box.x + box.width * 0.3, y }, { x: box.x + box.width * 0.85, y });
+  await pollEngine(app, s => materialNow(s) ?? 0).toBeGreaterThan(70);
+  await app.getByRole('button', { name: 'Channel rack', exact: true }).focus();
+  await app.keyboard.press(`${MOD}+z`);
+  await pollEngine(app, materialNow).toBe(materialNow(state));
+
+  await app.evaluate(async () => {
+    const mock = (window as unknown as { __waveMock: import('../src/api/mock').MockBackend }).__waveMock;
+    await mock.transportSet({ recAudio: false, recNotes: false, recAutomation: true, rec: true, countIn: false });
+    await mock.transportPlay(0);
+  });
+  await pollEngine(app, s => s.transport.playing && s.transport.rec).toBe(true);
+  await drag(app, { x: box.x + box.width * 0.3, y }, { x: box.x + box.width * 0.7, y });
+  await panel.getByRole('button', { name: 'Pluck', exact: true }).click();
+  await panel.getByRole('button', { name: 'Shimmer', exact: true }).click();
+  await pollEngine(app, s => (s.project.automations ?? []).flatMap(a =>
+    a.target.kind === 'resonator' && a.target.chanId === channel.id ? [a.target.param] : []).sort())
+    .toEqual(['exciter', 'material', 'motionTarget']);
+  await pollEngine(app, materialNow).toBe(materialNow(state));
 });
 
 test('Channel rack lanes: drag the loop line, a step past it stretches the loop, a triplet step size from the row menu', async ({ app }) => {

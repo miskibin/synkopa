@@ -318,36 +318,96 @@ fn sync_synths(c: &mut Core, sr: f32) {
     }
 }
 
-/// Brings the audio thread's per-channel Resonator FX (Ensemble + Space) and live params
-/// in line with the project's Resonator channels.
+/// Brings the audio thread's Resonator routes and live parameters in line with the project.
 fn sync_resonators(c: &mut Core, sr: f32, max_block: usize) {
-    let want: Vec<(Id, crate::resonator::Params)> = c
-        .project
-        .channels
-        .iter()
-        .filter_map(|ch| match &ch.src {
-            ChannelSrc::Resonator { resonator } => Some((ch.id, resonator.to_params())),
-            _ => None,
-        })
-        .collect();
-    let gone: Vec<Id> = c.resonators.keys().filter(|id| !want.iter().any(|(w, _)| w == *id)).copied().collect();
-    for id in gone {
-        c.resonators.remove(&id);
-        send(c, Cmd::ResFxRemove(id));
-    }
-    for (id, params) in want {
-        match c.resonators.get(&id) {
-            None => {
-                c.resonators.insert(id, params);
-                send(c, Cmd::ResFxAdd(Box::new(crate::resonator::ChannelFx::new(id, sr, max_block))));
+    let routes = resonator_routes(&c.project);
+    if routes != c.resonator_routes {
+        let fx = make_resonator_fx(&routes, &c.resonator_routes, sr, max_block);
+        if let Some(w) = c.wires.as_mut() {
+            if w.cmds.push(Cmd::ResFx(fx)).is_ok() {
+                c.resonator_routes = routes;
+            } else {
+                log::warn!("audio command queue full; Resonator routes will retry on the next sync");
             }
-            Some(old) if *old != params => {
-                c.resonators.insert(id, params);
-                send(c, Cmd::ResParams { chan: id, params });
-            }
-            _ => {}
         }
     }
+
+    c.resonators.retain(|id, _| c.project.channel(*id).is_some_and(|ch| matches!(ch.src, ChannelSrc::Resonator { .. })));
+    for i in 0..c.project.channels.len() {
+        let ch = &c.project.channels[i];
+        let ChannelSrc::Resonator { resonator } = &ch.src else { continue };
+        let (chan, params) = (ch.id, resonator.to_params());
+        if c.resonators.insert(chan, params).is_some_and(|old| old != params) {
+            send(c, Cmd::ResParams { chan, params });
+        }
+    }
+}
+
+/// All destinations a Resonator can reach. Song notes of an unrouted channel follow their clip's
+/// track. Pattern playback and live auditions go straight to an insert (see `Rt`).
+pub(super) fn resonator_routes(p: &Project) -> Vec<crate::resonator::FxRoute> {
+    use crate::{resonator::FxRoute, synth::Dest};
+    use std::collections::BTreeSet;
+
+    let ins_by_id: HashMap<_, _> = p.inserts.iter().enumerate().map(|(i, m)| (m.id, i)).collect();
+    let resonators: HashMap<_, _> = p
+        .channels
+        .iter()
+        .filter(|ch| matches!(ch.src, ChannelSrc::Resonator { .. }))
+        .map(|ch| (ch.id, ch.insert.and_then(|id| ins_by_id.get(&id).copied())))
+        .collect();
+    if resonators.is_empty() {
+        return Vec::new();
+    }
+
+    let mut routes = BTreeSet::new();
+    let audition_inserts: BTreeSet<_> = std::iter::once(0)
+        .chain(p.tracks.iter().find(|t| t.arm).and_then(|t| ins_by_id.get(&t.insert).copied()))
+        .chain(
+            first_pattern_tracks(p).values().filter_map(|&(_, t)| p.tracks.get(t as usize).and_then(|t| ins_by_id.get(&t.insert).copied())),
+        )
+        .collect();
+    for (&chan, &insert) in &resonators {
+        if let Some(i) = insert {
+            routes.insert(FxRoute { chan, dest: Dest::Insert(i), bus_id: p.inserts[i].id });
+        } else {
+            for &i in &audition_inserts {
+                if let Some(m) = p.inserts.get(i) {
+                    routes.insert(FxRoute { chan, dest: Dest::Insert(i), bus_id: m.id });
+                }
+            }
+        }
+    }
+
+    let mut tracks_by_pattern: HashMap<Id, BTreeSet<usize>> = HashMap::new();
+    for c in p.clips.iter().filter(|c| c.kind == ClipKind::Pat && (c.track as usize) < p.tracks.len()) {
+        tracks_by_pattern.entry(c.source).or_default().insert(c.track as usize);
+    }
+    for pat in &p.patterns {
+        let Some(tracks) = tracks_by_pattern.get(&pat.id) else { continue };
+        let chans: BTreeSet<_> = pat.notes.iter().map(|n| n.ch).filter(|ch| resonators.get(ch) == Some(&None)).collect();
+        for chan in chans {
+            for &i in tracks {
+                routes.insert(FxRoute { chan, dest: Dest::Track(i), bus_id: p.tracks[i].id });
+            }
+        }
+    }
+    routes.into_iter().collect()
+}
+
+pub(super) fn make_resonator_fx(
+    routes: &[crate::resonator::FxRoute],
+    old: &[crate::resonator::FxRoute],
+    sr: f32,
+    block: usize,
+) -> Vec<crate::resonator::FxSlot> {
+    routes
+        .iter()
+        .map(|&route| crate::resonator::FxSlot {
+            route,
+            effect: old.binary_search(&route).is_err().then(|| Box::new(crate::resonator::ChannelFx::new(sr, block))),
+        })
+        .collect()
 }
 
 /// Brings the audio thread's plugin instruments in line with the project's plugin channels:
@@ -459,6 +519,18 @@ fn audible_channels(p: &Project) -> Vec<(f32, f32, bool)> {
     p.channels.iter().map(|c| (c.gain(), c.pan.clamp(-1.0, 1.0), !c.mute && (!any_solo || c.solo))).collect()
 }
 
+/// The earliest clip of each pattern decides where its live auditions go.
+fn first_pattern_tracks(p: &Project) -> HashMap<Id, (f64, u32)> {
+    let mut first = HashMap::new();
+    for c in p.clips.iter().filter(|c| c.kind == ClipKind::Pat) {
+        let e = first.entry(c.source).or_insert((c.start, c.track));
+        if c.start < e.0 {
+            *e = (c.start, c.track);
+        }
+    }
+    first
+}
+
 /// The channel table and the patterns for the audio thread. Swing is applied here (when
 /// the timeline is built, i.e. at schedule time, never written into the notes); notes of
 /// unknown channels and notes past the pattern end are left out.
@@ -470,14 +542,7 @@ fn build_patterns(
 ) -> (Vec<ChanRt>, Vec<PatRt>) {
     let ins_idx = |id: Id| p.inserts.iter().position(|m| m.id == id);
     let track_ins = |track: u32| p.tracks.get(track as usize).and_then(|t| ins_idx(t.insert));
-    // first clip (by time) of each pattern → its track's insert
-    let mut first: HashMap<Id, (f64, u32)> = HashMap::new();
-    for c in p.clips.iter().filter(|c| c.kind == ClipKind::Pat) {
-        let e = first.entry(c.source).or_insert((c.start, c.track));
-        if c.start < e.0 {
-            *e = (c.start, c.track);
-        }
-    }
+    let first = first_pattern_tracks(p);
     let pat_home = |pid: Id| first.get(&pid).and_then(|&(_, t)| track_ins(t));
     let gains = audible_channels(p);
     let chans: Vec<ChanRt> = p

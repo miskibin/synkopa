@@ -508,8 +508,9 @@ pub(crate) struct Core {
     midi: MidiState,
     /// Synth channels the audio thread holds an instance for, with the patch it was last sent.
     synths: HashMap<Id, crate::poly::Patch>,
-    /// Resonator channels the audio thread holds a `ChannelFx` for, with the last sent params.
+    /// Last Resonator params sent to the audio thread.
     resonators: HashMap<Id, crate::resonator::Params>,
+    resonator_routes: Vec<crate::resonator::FxRoute>,
     /// Plugin-instrument channels an instance was made for (or failed to be: the error is in
     /// `fx_errors`), with the plugin it hosts. A failed one is retried when its plugin changes
     /// or the audio device is rebuilt, not on every edit.
@@ -739,6 +740,7 @@ impl Engine {
                 midi: MidiState::default(),
                 synths: HashMap::new(),
                 resonators: HashMap::new(),
+                resonator_routes: Vec::new(),
                 plugs: HashMap::new(),
                 keys: HashMap::new(),
             }),
@@ -954,6 +956,7 @@ impl Engine {
         c.sent_clip_audio.clear();
         c.synths.clear();
         c.resonators.clear();
+        c.resonator_routes.clear();
         self.forget_plugs(&mut c);
         // the old stream is gone: keep what it captured instead of orphaning the take
         if let Err(e) = self.finalize_take(&mut c) {

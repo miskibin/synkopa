@@ -7,7 +7,7 @@ the engine (`crates/engine/src/resonator.rs`).
 ## Sound engine
 
 Per voice: **Exciter** → **24-mode impulse-invariant modal bank (+ String Karplus-Strong waveguide)** →
-**DC blocker** → per-note stereo pan. Per channel: shared **Ensemble** (3-voice 120° BBD chorus) →
+**DC blocker** → per-note stereo pan. Per channel and routing destination: shared **Ensemble** (3-voice 120° BBD chorus) →
 **Space** (engine's `ReverbV2` morphing from tight body early reflections to a diffuse hall).
 
 - **24-mode modal bank**: fixed 24 two-pole resonators per voice designed by impulse invariance
