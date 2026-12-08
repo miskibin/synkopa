@@ -2,7 +2,7 @@
 //! soundtrack. The pixmap pixels are premultiplied, but the renderer composites everything onto
 //! an opaque background, so every pixel's alpha is 255 and the raw buffer is plain RGBA for ffmpeg.
 
-use crate::render::{Accent, FrameRenderer, VideoOptions};
+use crate::render::{FrameRenderer, VideoOptions};
 use std::io::{BufRead, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -218,6 +218,7 @@ pub fn encode(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::Accent;
 
     #[test]
     fn the_command_matches_the_container_and_quality() {
