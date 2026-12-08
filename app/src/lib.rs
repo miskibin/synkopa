@@ -51,6 +51,8 @@ mod templates;
 mod ui_prefixes_tests;
 mod updater;
 #[cfg(test)]
+mod voice_actions_tests;
+#[cfg(test)]
 mod watch_tests;
 
 use std::path::{Path, PathBuf};

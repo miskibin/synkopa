@@ -26,9 +26,68 @@ pub mod g2p;
 pub mod phonemizer;
 pub mod render;
 
+use std::path::Path;
+
 pub use bank::Bank;
 pub use g2p::G2pEn;
-pub use render::{render_with, RenderOpts, Rendered, Renderer, Sessions};
+pub use render::{render_with, RenderOpts, Rendered, Renderer, Sessions, VoiceRenderer};
+
+/// `<data>/WAVE`: the app's data root (banks and the g2p pack live beside the
+/// downloaded models).
+fn wave_root() -> std::path::PathBuf {
+    let scratch = wave_engine::engine::scratch_dir();
+    scratch.parent().unwrap_or(&scratch).to_path_buf()
+}
+
+/// `<data>/WAVE/Voicebanks`: where installed voicebanks live, one folder per
+/// bank with its `dsconfig.yaml` (`WAVE_VOICE_BANKS` overrides it).
+pub fn banks_dir() -> std::path::PathBuf {
+    if let Some(p) = std::env::var_os("WAVE_VOICE_BANKS") {
+        return std::path::PathBuf::from(p);
+    }
+    wave_root().join("Voicebanks")
+}
+
+/// The voicebanks installed in [`banks_dir`]: folder names that carry a
+/// `dsconfig.yaml`, sorted.
+pub fn installed_banks() -> Vec<String> {
+    installed_banks_in(&banks_dir())
+}
+
+pub(crate) fn installed_banks_in(dir: &Path) -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| dir.join(n).join("dsconfig.yaml").is_file())
+        .collect();
+    out.sort();
+    out
+}
+
+/// The g2p pack folder the phonemizer needs (`WAVE_VOICE_G2P` overrides it):
+/// `dict.txt`, `phones.txt` and `g2p.onnx` from OpenUtau's
+/// g2p-arpabet-plus pack, unpacked here.
+pub fn g2p_pack_dir() -> std::path::PathBuf {
+    if let Some(p) = std::env::var_os("WAVE_VOICE_G2P") {
+        return std::path::PathBuf::from(p);
+    }
+    wave_root().join("G2P").join("g2p-arpabet-plus")
+}
+
+/// Whether [`g2p_pack_dir`] holds the three files [`crate::g2p::G2pEn::open`]
+/// needs; `Err` names what is missing (shown to the user until the bank
+/// manager ships its installer).
+pub fn g2p_ready_in(dir: &Path) -> Result<(), String> {
+    for f in ["dict.txt", "phones.txt", "g2p.onnx"] {
+        if !dir.join(f).is_file() {
+            return Err(format!("the g2p pack is missing {f} (expected {}", dir.join(f).display().to_string() + ")"));
+        }
+    }
+    Ok(())
+}
 
 /// Fixed head/tail silence around a phrase, in mel frames (OpenUtau's renderer
 /// constants): the phonemizer's longer head padding is truncated to these.
@@ -54,6 +113,7 @@ pub(crate) const MAX_CACHED_BANKS: usize = 2;
 
 /// A phrase note for rendering: the lyric syllable (or word chunk) g2p'd per
 /// note, the score pitch in MIDI units, and the drawn length in seconds.
+#[derive(Clone)]
 pub struct VoiceNote {
     /// `None` carries the previous note's vowel (OpenUtau's `+`), `"-"` is a
     /// rest (silence), `"br"` a breath. Anything else is g2p'd.

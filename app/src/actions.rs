@@ -127,6 +127,7 @@ pub const ALL_COMMANDS: &[&str] = &[
     "auto_vocal",
     "master_listen",
     "bake_rider",
+    "render_voice",
     "midi_inspect",
     "midi_import",
     "midi_export",
@@ -643,6 +644,136 @@ pub fn plugin_set_param(app: &dyn Host, fx: u64, id: u32, value: f64) -> Result<
 pub fn bake_rider(app: &dyn Host, clip: u64, params: &std::collections::BTreeMap<String, f64>, if_revision: Option<u64>) -> R<Value> {
     let (source, baked) = app.engine().bake_rider(clip, params, if_revision).map_err(|x| x.to_string())?;
     Ok(json!({ "clipId": baked, "sourceId": source, "revision": app.engine().revision() }))
+}
+
+/// Bakes a pattern clip's lyrics into a sung vocal: the phrase renders offline
+/// through an installed DiffSinger voicebank, is filed as a source and the
+/// clip swaps `pattern → audio` with the notes kept on their grid positions.
+/// The pattern and its lyrics are untouched — edit and re-bake any time. The
+/// sung line: muted notes sing as rests, a chord sings its top note
+/// (DiffSinger is monophonic — the rest warn), slide notes are skipped, a
+/// note without a lyric carries the previous vowel, and a note starting in
+/// the clip sings to its full length. `bank` is a folder name under the
+/// voicebank library (omitted: the only installed bank, else an error naming
+/// the library); `language` defaults to `en`. Slow (seconds of CPU): off the
+/// UI thread, like the rider bake.
+pub fn render_voice(app: &dyn Host, clip: u64, bank: Option<&str>, language: Option<&str>, if_revision: Option<u64>) -> R<Value> {
+    let e = app.engine();
+    // refuse before the expensive render when the caller already knows it is stale
+    if let Some(r) = if_revision {
+        let cur = e.revision();
+        if cur != r {
+            return Err(format!("{} project is at revision {cur}, not {r}", wave_engine::errors::ERR_REVISION_CONFLICT));
+        }
+    }
+    let (notes, first_note_beat, pattern_name, warnings) = {
+        let p = e.project();
+        let spec = p.clips.iter().find(|c| c.id == clip).ok_or("no such clip")?;
+        if spec.kind != wave_engine::model::ClipKind::Pat {
+            return Err("only pattern clips can be baked to voice".into());
+        }
+        if spec.muted {
+            return Err("the clip is muted".into());
+        }
+        let pat = p.patterns.iter().find(|x| x.id == spec.source).ok_or("the clip's pattern is gone")?;
+        let (notes, first, warnings) = voice_span_notes(&pat.notes, spec, p.bpm)?;
+        (notes, first, pat.name.clone(), warnings)
+    };
+    let bank = match bank {
+        Some(b) => b.to_owned(),
+        None => {
+            let installed = wave_voice::installed_banks();
+            match installed.as_slice() {
+                [one] => one.clone(),
+                [] => return Err(format!("no voicebank is installed (library folder: {})", wave_voice::banks_dir().display())),
+                many => return Err(format!("several voicebanks are installed; pass `bank`: {}", many.join(", "))),
+            }
+        }
+    };
+    let language = language.unwrap_or("en");
+    let rendered = wave_voice::VoiceRenderer::shared()
+        .render_installed(&bank, language, &notes, &wave_voice::RenderOpts::default())
+        .map_err(|x| x.to_string())?;
+    let (source, baked) = e
+        .bake_voice(
+            clip,
+            wave_engine::engine::VoiceBake {
+                samples: rendered.samples.clone(),
+                sr: rendered.sample_rate,
+                head_seconds: rendered.head_seconds,
+                first_note_beat,
+                name: pattern_name,
+            },
+            if_revision,
+        )
+        .map_err(|x| x.to_string())?;
+    Ok(json!({ "clipId": baked, "sourceId": source, "revision": e.revision(), "bank": bank, "warnings": warnings }))
+}
+
+/// The clip's sung line (see [`render_voice`]): returns the phrase notes, the
+/// first note's beat inside the pattern, and the warnings.
+pub(crate) fn voice_span_notes(
+    notes: &[wave_engine::model::Note],
+    clip: &wave_engine::model::Clip,
+    bpm: f64,
+) -> Result<(Vec<wave_voice::VoiceNote>, f64, Vec<String>), String> {
+    use wave_voice::VoiceNote;
+    let step_s = 60.0 / bpm / 4.0;
+    let mut warnings = Vec::new();
+    // the window's notes in time order: slide notes start no sound, notes
+    // outside the clip are not this clip's
+    let mut line: Vec<&wave_engine::model::Note> = notes
+        .iter()
+        .filter(|n| !n.slide)
+        .filter(|n| {
+            let b = n.step as f64 / 4.0;
+            b >= clip.offset - 1e-6 && b < clip.offset + clip.len - 1e-6
+        })
+        .collect();
+    line.sort_by_key(|n| (n.step.to_bits(), n.p.unwrap_or(0)));
+    // a chord (notes sharing a start) sings its top note
+    let mut top: Vec<&wave_engine::model::Note> = Vec::with_capacity(line.len());
+    let mut idx = 0;
+    while idx < line.len() {
+        let step = line[idx].step;
+        let chord_end = line[idx..].iter().take_while(|n| n.step == step).count();
+        let group = &line[idx..idx + chord_end];
+        let best = group.iter().max_by_key(|n| n.p.unwrap_or(0)).unwrap();
+        if chord_end > 1 {
+            warnings.push(format!("a chord at step {step} sings only its top note"));
+        }
+        top.push(best);
+        idx += chord_end;
+    }
+    // leading non-lyric notes have nothing to carry; the line starts at the
+    // first lyric
+    let Some(first) = top.iter().position(|n| n.lyric.is_some()) else {
+        return Err("the clip has no lyrics to sing (type syllables on its notes in the Piano roll first)".into());
+    };
+    let line = &top[first..];
+    if line[0].lyric.as_deref() == Some("-") {
+        return Err("the clip's first sung note is a rest".into());
+    }
+    let mut unpitched = false;
+    let phrase: Vec<VoiceNote> = line
+        .iter()
+        .map(|n| VoiceNote {
+            lyric: if n.muted { Some("-".into()) } else { n.lyric.clone() },
+            midi: match n.p {
+                Some(p) => p as f32 + n.fine / 100.0,
+                None => {
+                    unpitched = true;
+                    60.0
+                }
+            },
+            dur_s: n.len.max(1.0) as f64 * step_s,
+        })
+        .collect();
+    if unpitched {
+        warnings.push("notes without a key sing at C4".into());
+    }
+    let first_note_beat = line[0].step as f64 / 4.0;
+    Ok((phrase, first_note_beat, warnings))
 }
 
 /// FL's *Export in place*: the selected clips rendered to one audio clip on a new track below
@@ -3141,6 +3272,12 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
                 None => Default::default(),
             };
             bake_rider(app, cid, &params, if_revision)
+        }
+        "render_voice" => {
+            let cid = need_u64(a, "clipId")?;
+            let bank = arg(a, "bank").and_then(Value::as_str);
+            let language = arg(a, "language").and_then(Value::as_str);
+            render_voice(app, cid, bank, language, if_revision)
         }
         "auto_vocal" => {
             let cid = need_u64(a, "clipId")?;

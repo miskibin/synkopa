@@ -25,13 +25,12 @@ pub(crate) struct NotePhones {
     pub breath: bool,
 }
 
-/// One phoneme of a group: its base symbol (`aa`, `SP`, `AP`), the note it
-/// belongs to (for the duration model's per-phone note pitch), and whether it
-/// is a special (`SP`/`AP`, language id 0).
+/// One phoneme of a group: its base symbol (`aa`, `SP`, `AP`) and whether it
+/// is a special (`SP`/`AP`, language id 0). The group — not the phone —
+/// carries the score tone (the duration model's per-group pitch).
 #[derive(Clone)]
 pub(crate) struct GroupPhone {
     pub symbol: String,
-    pub note: usize,
     pub special: bool,
 }
 
@@ -85,15 +84,14 @@ pub(crate) fn build_groups(notes: &[NotePhones], is_vowel: &dyn Fn(&str) -> bool
     if notes[0].phones.is_empty() {
         return Err("the first note needs a lyric (nothing to carry a vowel from)".to_string());
     }
-    let mut groups: Vec<Group> =
-        vec![Group { phones: vec![GroupPhone { symbol: "SP".to_string(), note: usize::MAX, special: true }], note: None }];
+    let mut groups: Vec<Group> = vec![Group { phones: vec![GroupPhone { symbol: "SP".to_string(), special: true }], note: None }];
     for (w, note) in notes.iter().enumerate() {
         if note.rest {
-            groups.push(Group { phones: vec![GroupPhone { symbol: "SP".to_string(), note: w, special: true }], note: Some(w) });
+            groups.push(Group { phones: vec![GroupPhone { symbol: "SP".to_string(), special: true }], note: Some(w) });
             continue;
         }
         if note.breath {
-            groups.push(Group { phones: vec![GroupPhone { symbol: "AP".to_string(), note: w, special: true }], note: Some(w) });
+            groups.push(Group { phones: vec![GroupPhone { symbol: "AP".to_string(), special: true }], note: Some(w) });
             continue;
         }
         if note.phones.is_empty() {
@@ -101,7 +99,7 @@ pub(crate) fn build_groups(notes: &[NotePhones], is_vowel: &dyn Fn(&str) -> bool
         }
         let vowel = note.phones.iter().position(|p| is_vowel(p)).unwrap_or(note.phones.len() - 1);
         for (i, ph) in note.phones.iter().enumerate() {
-            let entry = GroupPhone { symbol: ph.clone(), note: w, special: false };
+            let entry = GroupPhone { symbol: ph.clone(), special: false };
             if i < vowel {
                 if w == 0 {
                     groups[0].phones.push(entry);
@@ -234,7 +232,7 @@ pub(crate) fn align(
         prev_head = b;
         head_total = b;
     }
-    let (tail_token, tail_lang) = resolve(&GroupPhone { symbol: "SP".to_string(), note: usize::MAX, special: true })?;
+    let (tail_token, tail_lang) = resolve(&GroupPhone { symbol: "SP".to_string(), special: true })?;
     segs.push(Seg { token: tail_token, lang: tail_lang, frames: TAIL_FRAMES });
     Ok(Alignment { segs, head_total })
 }
@@ -319,8 +317,6 @@ mod tests {
         assert_eq!(groups[2].note, Some(1));
         assert_eq!(groups[3].note, Some(2)); // "ay" of "my" owns its group
         assert_eq!(groups[4].note, Some(3)); // "ah" of "sun" owns its group
-        assert_eq!(groups[3].phones[1].note, 3); // the "s" of "sun" sings in "my"'s span
-        assert_eq!(groups[2].phones[2].note, 2); // the "m" of "my" sings in "are"'s span
     }
 
     #[test]

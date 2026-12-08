@@ -37,7 +37,7 @@ mod takes;
 mod variation;
 pub use variation::VariationInput;
 
-pub use analysis::PitchView;
+pub use analysis::{PitchView, VoiceBake};
 pub use clip_sampler::ClipSample;
 use graph::{build_graph, build_timeline, c_watch, comp_audio, live_audition, mix_state, monitor_of, playback_latency_with, sample_audio};
 pub use graph::{playback_latency, DECLICK_S};

@@ -36,10 +36,14 @@ impl Default for RenderOpts {
     }
 }
 
-/// A rendered phrase: mono f32 samples at the bank's sample rate.
+/// A rendered phrase: mono f32 samples at the bank's sample rate, and how far
+/// into the audio the first sung note's grid position sits (the truncated
+/// head's pad lead) — a bake places the audio so that point lands on the
+/// note's timeline position.
 pub struct Rendered {
     pub samples: Vec<f32>,
     pub sample_rate: u32,
+    pub head_seconds: f64,
 }
 
 /// The ONNX sessions of one bank. Each is behind a mutex so one render at a
@@ -146,6 +150,155 @@ impl Renderer {
     pub fn render(&self, bank: &Bank, g2p: &G2pEn, notes: &[VoiceNote], opts: &RenderOpts) -> Result<Rendered, String> {
         let loaded = self.sessions(bank)?;
         render_with(&loaded, bank, g2p, notes, opts)
+    }
+}
+
+/// The process-wide bake front end: ONNX sessions (per bank, via [`Renderer`]),
+/// the g2p pack and the rendered phrases are cached and shared by every
+/// caller (the app's bake verb, the CLI, re-bakes). The phrase cache is what
+/// makes re-bakes deterministic — the diffusion models draw fresh randomness
+/// every run, so an unchanged phrase is served from the cache instead of
+/// being re-drawn.
+pub struct VoiceRenderer {
+    renderer: Renderer,
+    g2p: Mutex<Option<G2pCached>>,
+    phrases: Mutex<PhraseCache>,
+}
+
+struct G2pCached {
+    /// mtimes of dict.txt / phones.txt / g2p.onnx when it was opened — any of
+    /// them changing misses.
+    mtimes: [SystemTime; 3],
+    g2p: Arc<G2pEn>,
+}
+
+/// The phrase cache key. Every component that could change the audio is in
+/// it: the bank (folder + its `dsconfig.yaml` mtime), the language, the
+/// phrase (hashed), the diffusion steps and the sample rate.
+#[derive(Clone, PartialEq)]
+struct PhraseKey {
+    bank: PathBuf,
+    bank_mtime: SystemTime,
+    language: String,
+    phrase: u64,
+    steps: (i64, i64),
+}
+
+/// Bounded LRU of rendered phrases: hits move to the back, the front evicts
+/// once the byte budget is over. A render larger than the whole budget is
+/// kept (bounded work beats a cache that refuses to cache).
+struct PhraseCache {
+    entries: Vec<(PhraseKey, Arc<Rendered>)>,
+    bytes: usize,
+}
+
+const PHRASE_CACHE_BUDGET: usize = 256 * 1024 * 1024;
+
+impl PhraseCache {
+    fn bytes_of(r: &Rendered) -> usize {
+        r.samples.len() * std::mem::size_of::<f32>()
+    }
+
+    fn get(&mut self, key: &PhraseKey) -> Option<Arc<Rendered>> {
+        let i = self.entries.iter().position(|(k, _)| k == key)?;
+        let e = self.entries.remove(i);
+        self.entries.push(e);
+        self.entries.last().map(|(_, r)| r.clone())
+    }
+
+    fn put(&mut self, key: PhraseKey, r: Arc<Rendered>) {
+        self.bytes += Self::bytes_of(&r);
+        self.entries.push((key, r));
+        while self.entries.len() > 1 && self.bytes > PHRASE_CACHE_BUDGET {
+            let (k, evicted) = self.entries.remove(0);
+            self.bytes -= Self::bytes_of(&evicted);
+            // the key leaves with the entry
+            let _ = k;
+        }
+    }
+}
+
+fn phrase_hash(notes: &[VoiceNote]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for n in notes {
+        n.lyric.hash(&mut h);
+        n.midi.to_bits().hash(&mut h);
+        n.dur_s.to_bits().hash(&mut h);
+    }
+    h.finish()
+}
+
+impl VoiceRenderer {
+    /// The one renderer for the process (models are expensive; bakes are rare
+    /// and sequential).
+    pub fn shared() -> &'static VoiceRenderer {
+        static SHARED: std::sync::OnceLock<VoiceRenderer> = std::sync::OnceLock::new();
+        SHARED.get_or_init(|| VoiceRenderer {
+            renderer: Renderer::new(),
+            g2p: Mutex::new(None),
+            phrases: Mutex::new(PhraseCache { entries: Vec::new(), bytes: 0 }),
+        })
+    }
+
+    /// Renders (or serves from the phrase cache) the phrase for an installed
+    /// bank: `bank` is a folder name under [`crate::banks_dir`].
+    pub fn render_installed(&self, bank: &str, language: &str, notes: &[VoiceNote], opts: &RenderOpts) -> Result<Arc<Rendered>, String> {
+        let dir = crate::banks_dir().join(bank);
+        if !dir.join("dsconfig.yaml").is_file() {
+            let known = crate::installed_banks();
+            let hint = if known.is_empty() {
+                format!("no voicebank is installed (library folder: {})", crate::banks_dir().display())
+            } else {
+                format!("installed voicebanks: {}", known.join(", "))
+            };
+            return Err(format!("voicebank \"{bank}\" is not installed ({hint})"));
+        }
+        self.render_bank(&dir, language, notes, opts)
+    }
+
+    /// The same against an explicit bank folder (the bank tests, imported
+    /// zips before they are filed into the library).
+    pub fn render_bank(&self, dir: &Path, language: &str, notes: &[VoiceNote], opts: &RenderOpts) -> Result<Arc<Rendered>, String> {
+        let cfg = dir.join("dsconfig.yaml");
+        let mtime = std::fs::metadata(&cfg).and_then(|m| m.modified()).map_err(|e| format!("{}: {e}", cfg.display()))?;
+        // The sample rate rides the key through the bank folder + mtime (a
+        // bank's rate comes from its dsconfig).
+        let key = PhraseKey {
+            bank: dir.to_path_buf(),
+            bank_mtime: mtime,
+            language: language.to_owned(),
+            phrase: phrase_hash(notes),
+            steps: (opts.variance_steps, opts.acoustic_steps),
+        };
+        if let Some(hit) = self.phrases.lock().get(&key) {
+            return Ok(hit);
+        }
+        let g2p = self.g2p_for(&crate::g2p_pack_dir())?;
+        let bank = Bank::load(dir)?;
+        let rendered = self.renderer.render(&bank, &g2p, notes, opts)?;
+        let rendered = Arc::new(rendered);
+        self.phrases.lock().put(key, rendered.clone());
+        Ok(rendered)
+    }
+
+    /// The pack's `G2pEn`, opened once and cached until one of its files
+    /// changes on disk.
+    fn g2p_for(&self, pack: &Path) -> Result<Arc<G2pEn>, String> {
+        crate::g2p_ready_in(pack)?;
+        let mtime = |f: &str| -> Result<SystemTime, String> {
+            std::fs::metadata(pack.join(f)).and_then(|m| m.modified()).map_err(|e| format!("{}: {e}", pack.join(f).display()))
+        };
+        let mtimes = [mtime("dict.txt")?, mtime("phones.txt")?, mtime("g2p.onnx")?];
+        let mut g = self.g2p.lock();
+        if let Some(c) = g.as_ref() {
+            if c.mtimes == mtimes {
+                return Ok(c.g2p.clone());
+            }
+        }
+        let g2p = G2pEn::open(&pack.join("dict.txt"), &pack.join("phones.txt"), Some(&pack.join("g2p.onnx")))?;
+        *g = Some(G2pCached { mtimes, g2p: Arc::new(g2p) });
+        Ok(g.as_ref().unwrap().g2p.clone())
     }
 }
 
@@ -298,7 +451,7 @@ pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[Voice
         take_f32(&out, 0)?
     };
 
-    Ok(Rendered { samples, sample_rate: bank.sample_rate })
+    Ok(Rendered { samples, sample_rate: bank.sample_rate, head_seconds: alignment.head_total as f64 * frame_ms / 1000.0 })
 }
 
 /// The duration-model's `word_dur` budgets: each group's ms span floored to
@@ -339,7 +492,7 @@ fn dur_ph_midi(groups: &[phonemizer::Group], notes: &[VoiceNote]) -> Vec<i64> {
             Some(w) => notes[w].midi as i64,
             None => notes[0].midi as i64,
         };
-        out.extend(std::iter::repeat(tone).take(g.phones.len()));
+        out.extend(std::iter::repeat_n(tone, g.phones.len()));
     }
     out
 }
@@ -423,6 +576,54 @@ mod tests {
             .map(|(lyric, midi)| VoiceNote { lyric: Some(lyric.into()), midi, dur_s: 0.5 })
             .collect();
         assert_eq!(dur_ph_midi(&groups, &notes_midi), [67, 67, 67, 64, 64, 64, 64, 64, 64, 64, 64, 60, 60]);
+    }
+
+    fn phrase_key(bank: &Path, mtime: SystemTime, phrase: u64) -> PhraseKey {
+        PhraseKey { bank: bank.to_path_buf(), bank_mtime: mtime, language: "en".into(), phrase, steps: (20, 20) }
+    }
+
+    fn cached_render(frames: usize) -> Arc<Rendered> {
+        Arc::new(Rendered { samples: vec![0.0; frames], sample_rate: 44100, head_seconds: 0.09 })
+    }
+
+    /// The phrase cache serves an unchanged span (a re-bake must not re-draw
+    /// the diffusion), misses on any key change, and evicts least-recently
+    /// used over its byte budget.
+    #[test]
+    fn phrase_cache_is_deterministic_keyed_and_bounded() {
+        let mut c = PhraseCache { entries: Vec::new(), bytes: 0 };
+        let (b1, b2) = (Path::new("/banks/a"), Path::new("/banks/b"));
+        let (t0, t1) = (SystemTime::UNIX_EPOCH, SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1));
+        c.put(phrase_key(b1, t0, 1), cached_render(100));
+        assert!(c.get(&phrase_key(b1, t0, 1)).is_some(), "unchanged span is a hit");
+        assert!(c.get(&phrase_key(b1, t0, 2)).is_none(), "a different phrase misses");
+        assert!(c.get(&phrase_key(b1, t1, 1)).is_none(), "a reinstalled bank misses");
+        assert!(c.get(&phrase_key(b2, t0, 1)).is_none(), "a different bank misses");
+        // bytes are accounted, and the front evicts once over the budget.
+        assert_eq!(c.bytes, 400);
+        let big = cached_render((PHRASE_CACHE_BUDGET / 4) as usize + 1);
+        c.put(phrase_key(b2, t0, 3), big);
+        assert!(c.get(&phrase_key(b2, t0, 3)).is_some(), "the fresh entry stays");
+        assert!(c.get(&phrase_key(b1, t0, 1)).is_none(), "the old entry was evicted");
+        assert_eq!(c.bytes, c.entries.iter().map(|(_, r)| PhraseCache::bytes_of(r)).sum::<usize>(), "byte accounting matches");
+    }
+
+    /// Every component of the phrase identity changes the hash: a lyric edit,
+    /// a pitch nudge or a length change must not be served a stale render.
+    #[test]
+    fn phrase_hash_covers_every_component() {
+        let base = [VoiceNote { lyric: Some("sun".into()), midi: 64.0, dur_s: 0.5 }];
+        let h = |notes: &[VoiceNote]| phrase_hash(notes);
+        let changed = [
+            vec![VoiceNote { lyric: Some("shine".into()), ..base[0].clone() }],
+            vec![VoiceNote { lyric: None, ..base[0].clone() }],
+            vec![VoiceNote { midi: 65.0, ..base[0].clone() }],
+            vec![VoiceNote { dur_s: 0.75, ..base[0].clone() }],
+        ];
+        for other in &changed {
+            assert_ne!(h(&base), h(other));
+        }
+        assert_eq!(h(&base), h(&base), "the same phrase hashes equal");
     }
 
     #[test]
