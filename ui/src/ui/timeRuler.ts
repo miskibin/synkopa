@@ -7,7 +7,7 @@
 // bar. No `sigs` (or an empty one) is the constant 4/4 ruler.
 import { clamp } from '../lib/format';
 import type { BeatRange } from '../lib/patLoop';
-import { dragLoop, drawnLoop, loopEdgeAt, sameRange } from '../lib/rulerEdit';
+import { dragLoop, drawnLoop, loopEdgeAt, magnetToBar, sameRange } from '../lib/rulerEdit';
 import { snapRound } from '../lib/snap';
 import { sigText, barAt, barBeatsAt, barLines, beatAtBar, isBarStart, type SigPoint } from '../lib/signatures';
 import { t } from '../lib/i18n';
@@ -115,6 +115,12 @@ export function sigHit(sigs: readonly SigPoint[] | undefined, beat: number, bw: 
   return best >= 0 ? best : null;
 }
 
+/** A ruler's position snap: a bar line within reach wins (Alt = free, no magnet), else the host's grid. */
+function rulerSnap(h: RulerHost, beat: number, alt: boolean): number {
+  const bar = !alt && h.barAt ? magnetToBar(beat, h.barAt(beat), h.bw()) : null;
+  return bar ?? (h.snapAt ?? ((b, a) => snapRound(b, h.unit(a))))(beat, alt);
+}
+
 /** What a ruler measures and where its gestures go. */
 export interface RulerHost {
   /** Beat under client x (unsnapped; read live: the view may scroll during a drag). */
@@ -126,6 +132,9 @@ export interface RulerHost {
   /** Position snap for "Snap: bar": a host on the signature map snaps to its bar lines
    *  (which may fall between beats); the default snaps to plain `unit` multiples. */
   snapAt?(beat: number, alt: boolean): number;
+  /** The nearest bar line to `beat`: a point within a few px of one snaps to it (`rulerSnap`),
+   *  so a loop can end on a bar line even when the grid is finer than the drag. Omit = no magnet. */
+  barAt?(beat: number): number;
   /** The last beat a position or a loop can reach. */
   max(): number;
   /** The loop range shown on this ruler. */
@@ -166,7 +175,7 @@ export function rulerDown(h: RulerHost, e: PointerEvent) {
   e.preventDefault();
   if (!h.noDbl && dblCheck(h.key)) { if (h.loop()) h.clear(); return; }
   const tr = h.track ?? ((m, u, c) => track(m, u, c));
-  const snapAt = (ev: PointerEvent) => clamp((h.snapAt ?? ((b, a) => snapRound(b, h.unit(a))))(h.beatAt(ev.clientX), ev.altKey), 0, h.max());
+  const snapAt = (ev: PointerEvent) => clamp(rulerSnap(h, h.beatAt(ev.clientX), ev.altKey), 0, h.max());
   const b0 = snapAt(e);
   let g: { set(r: BeatRange): void; end(): void } | null = null;
   // an existing loop: grab its start or end edge (or with Shift its body) instead of drawing a new one
@@ -177,7 +186,7 @@ export function rulerDown(h: RulerHost, e: PointerEvent) {
     tr(ev => {
       if (!g && Math.abs(ev.clientX - e.clientX) > 2) g = h.edit(edge === 'body' ? t('a.pl.moveLoop') : t('a.pl.loopRange'));
       if (!g) return;
-      const r = dragLoop(lp, edge, h.beatAt(ev.clientX), raw0, h.unit(ev.altKey), h.max(), h.snapAt ? (b: number) => h.snapAt!(b, ev.altKey) : undefined);
+      const r = dragLoop(lp, edge, h.beatAt(ev.clientX), raw0, h.unit(ev.altKey), h.max(), (b: number) => rulerSnap(h, b, ev.altKey));
       if (sameRange(r, last)) return;
       last = r; g.set(r);
     }, () => { if (g) g.end(); else h.seek(b0); }, edge === 'body' ? 'grabbing' : 'ew-resize');
@@ -214,7 +223,7 @@ export function rulerDown(h: RulerHost, e: PointerEvent) {
 function rightDown(h: RulerHost, e: PointerEvent) {
   e.preventDefault();
   const tr = h.track ?? ((m, u, c) => track(m, u, c));
-  const snapAt = (ev: PointerEvent) => clamp((h.snapAt ?? ((b, a) => snapRound(b, h.unit(a))))(h.beatAt(ev.clientX), ev.altKey), 0, h.max());
+  const snapAt = (ev: PointerEvent) => clamp(rulerSnap(h, h.beatAt(ev.clientX), ev.altKey), 0, h.max());
   const b0 = snapAt(e), lp = h.loop();
   let g: { set(r: BeatRange): void; end(): void } | null = null, last: BeatRange | null = lp;
   const put = (r: BeatRange | null) => { if (r && !sameRange(r, last)) { last = r; g!.set(r); } };

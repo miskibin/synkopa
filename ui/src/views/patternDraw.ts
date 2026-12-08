@@ -32,12 +32,18 @@ export interface RackGeo { cw: number; sx: number; sy: number; rh: number; steps
 const STEP_VPAD = 5, STEP_R = 3;
 /** Unlit step colours: alternating groups of four (beats), like FL's. */
 function stepOff(s: number) {
-  return mix(T.fg5, Math.floor(s / 4) % 2 ? (theme.light ? 14 : 9) : (theme.light ? 34 : 30), T.bg2);
+  // the two beat groups stay visibly apart, but not as stripes: the old gap read as even and odd bars
+  return mix(T.fg5, Math.floor(s / 4) % 2 ? (theme.light ? 18 : 13) : (theme.light ? 32 : 29), T.bg2);
 }
-/** A lit step: one neutral colour for every channel (the channel colour is the row's strip); velocity = brightness. */
-function stepOn(v: number, dim: boolean) {
-  const c = mix(theme.light ? T.fg2 : T.fgHi, Math.round(45 + 50 * v), T.bg7);
-  return dim ? mix(c, 45, T.bg7) : c;
+/** A lit step: one neutral colour for every channel (the channel colour is the row's strip); velocity = brightness.
+ *  A muted or solo-excluded channel dims toward mid grey, and keeps its velocity shape. `mix` takes hex
+ *  tokens only (a blend of a blend was an `rgb()` string, parsed as garbage: the muted notes went black
+ *  on dark and near-background on light), so both ends are blended from the tokens directly. */
+export function stepOn(v: number, dim: boolean) {
+  const lit = Math.round(45 + 50 * v);
+  if (!dim) return mix(theme.light ? T.fg2 : T.fgHi, lit, T.bg7);
+  // 0.6: a muted channel fades back, but its steps stay readable (≥ 3:1, tested per theme)
+  return mix(theme.light ? T.fg2 : T.fgHi, Math.round(lit * 0.6), T.fg5);
 }
 
 /** Cell backgrounds, bar lines, the greyed extra bar. Cached: depends only on geometry and theme. */
@@ -101,6 +107,9 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
     const u = laneUnitOf(pt, c.id);
     if (Math.abs(u - 1) > 1e-6) laneCells(g, W, G, y, u);
     if (c.id === selCh) { g.fillStyle = rgba(T.blue, theme.light ? 0.07 : 0.06); g.fillRect(0, y, W, G.rh); }
+    // a muted or solo-excluded row fades back as a whole: its beat groups flatten toward the
+    // background (lit steps are drawn over this, so they keep their own dim)
+    if (dim) { g.fillStyle = rgba(T.bg2, 0.4); g.fillRect(0, y, W, G.rh); }
     // FL 20.1's channel looping: the tail dims and a line in the channel's colour marks the
     // loop's end, on every kind of row — steps, a mini roll, or an empty looped channel
     const loop = loop16Of(pt, c.id);
@@ -385,8 +394,10 @@ export function rollPalette() {
     seam: L ? rgba(ink, 0.05) : rgba('#000000', 0.55),
     octave: rgba(ink, L ? 0.2 : 0.13),
     sub: rgba(ink, L ? 0.045 : 0.035),
-    beat: rgba(ink, L ? 0.11 : 0.08),
-    bar: rgba(ink, L ? 0.26 : 0.2),
+    // beats read at a glance (FL's grid lines are the reference), bars a little softer than before;
+    // sub stays a texture
+    beat: rgba(ink, L ? 0.14 : 0.12),
+    bar: rgba(ink, L ? 0.24 : 0.22),
   };
 }
 
@@ -407,11 +418,14 @@ function rollBg(g: CanvasRenderingContext2D, W: number, H: number, G: RollGeo, r
   // beats and bars over them. A grid of a beat or longer shows 16ths, like 1/16.
   const s0 = Math.max(0, Math.floor(G.sx / G.pps)), s1 = Math.ceil((G.sx + W - G.kw) / G.pps);
   // every other beat (bar when zoomed out) a shade lighter, over the key rows and under the lines (4 steps = a beat)
+  // (at half strength: alternating bands read as stripes of even and odd bars)
   g.fillStyle = T.gridShade;
+  g.globalAlpha = 0.5;
   for (const [b, n] of shadeBands(s0 / 4, s1 / 4, shadeUnit(G.pps * 4))) {
     const xa = Math.max(G.kw, Math.round(rollX(G, b * 4))), xb = Math.round(rollX(G, (b + n) * 4));
     if (xb > xa) g.fillRect(xa, 0, xb - xa, H);
   }
+  g.globalAlpha = 1;
   // a seam under every row (the octave's is drawn last, stronger)
   for (let k = k0; k <= k1; k++) {
     if (k % 12 === 0) continue;
