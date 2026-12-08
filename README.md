@@ -5,23 +5,27 @@
   Windows, macOS and Linux. Offline, no account, one build with everything in it.
 </p>
 <p align="center">
-  <a href="https://github.com/miskibin/synkopa/releases/latest"><b>Download</b></a> ·
-  <a href="https://www.youtube.com/watch?v=wtuHDyIQpYk">Video</a> ·
+  <a href="https://github.com/miskibin/synkopa/releases/latest"><strong>Download</strong></a> ·
+  <a href="https://www.youtube.com/watch?v=wtuHDyIQpYk">Watch the demo</a> ·
   <a href="https://miskibin.github.io/synkopa/#listen">Listen</a> ·
   <a href="https://miskibin.github.io/synkopa/docs/">User guide</a> ·
-  <a href="https://miskibin.github.io/synkopa/">Website</a>
+  <a href="https://miskibin.github.io/synkopa/">Website</a> ·
+  <a href="https://discord.gg/zHMjE3fCY">Discord</a>
 </p>
+
 <p align="center">
-  <a href="https://github.com/miskibin/synkopa/releases/latest"><img src="https://img.shields.io/github/v/release/miskibin/synkopa?label=release" alt="Latest release"></a>
-  <a href="https://github.com/miskibin/synkopa/releases"><img src="https://img.shields.io/github/downloads/miskibin/synkopa/total?label=downloads" alt="Total downloads"></a>
-  <a href="https://github.com/miskibin/synkopa/actions/workflows/ci.yml"><img src="https://github.com/miskibin/synkopa/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0 license"></a>
-  <a href="https://discord.gg/zHMjE3fCY"><img src="https://img.shields.io/badge/Discord-join%20the%20chat-5865F2?logo=discord&logoColor=white" alt="Join the Synkopa Discord"></a>
+  <a href="https://github.com/miskibin/synkopa/releases/latest"><img src="https://img.shields.io/github/v/release/miskibin/synkopa?style=flat-square&label=release&color=e0558a&labelColor=14161b" alt="Latest release"></a>
+  <a href="https://github.com/miskibin/synkopa/releases"><img src="https://img.shields.io/github/downloads/miskibin/synkopa/total?style=flat-square&label=downloads&color=4c566a&labelColor=14161b" alt="Total downloads"></a>
+  <a href="https://github.com/miskibin/synkopa/stargazers"><img src="https://img.shields.io/github/stars/miskibin/synkopa?style=flat-square&label=stars&color=4c566a&labelColor=14161b" alt="GitHub stars"></a>
+  <a href="https://github.com/miskibin/synkopa/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/miskibin/synkopa/ci.yml?branch=main&style=flat-square&label=CI&labelColor=14161b" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-4c566a?style=flat-square&labelColor=14161b" alt="AGPL-3.0 license"></a>
 </p>
 
-[![Synkopa: playlist, automation and the mixer](site/img/hero.png)](https://www.youtube.com/watch?v=wtuHDyIQpYk)
-
-<p align="center"><a href="https://www.youtube.com/watch?v=wtuHDyIQpYk">▶ Watch the demo with sound (YouTube)</a></p>
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=wtuHDyIQpYk">
+    <img src="site/img/readme-hero.webp" width="100%" alt="Synkopa with the demo song open: patterns, the playlist with audio and automation clips, the mixer, and the Parametric EQ drawing the vocal's spectrum">
+  </a>
+</p>
 
 ## Install
 
