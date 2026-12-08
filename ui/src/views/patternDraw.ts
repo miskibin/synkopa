@@ -34,10 +34,14 @@ const STEP_VPAD = 5, STEP_R = 3;
 function stepOff(s: number) {
   return mix(T.fg5, Math.floor(s / 4) % 2 ? (theme.light ? 14 : 9) : (theme.light ? 34 : 30), T.bg2);
 }
-/** A lit step: one neutral colour for every channel (the channel colour is the row's strip); velocity = brightness. */
-function stepOn(v: number, dim: boolean) {
-  const c = mix(theme.light ? T.fg2 : T.fgHi, Math.round(45 + 50 * v), T.bg7);
-  return dim ? mix(c, 45, T.bg7) : c;
+/** A lit step: one neutral colour for every channel (the channel colour is the row's strip); velocity = brightness.
+ *  A muted or solo-excluded channel dims toward mid grey, and keeps its velocity shape. `mix` takes hex
+ *  tokens only (a blend of a blend was an `rgb()` string, parsed as garbage: the muted notes went black
+ *  on dark and near-background on light), so both ends are blended from the tokens directly. */
+export function stepOn(v: number, dim: boolean) {
+  const lit = Math.round(45 + 50 * v);
+  if (!dim) return mix(theme.light ? T.fg2 : T.fgHi, lit, T.bg7);
+  return mix(theme.light ? T.fg2 : T.fgHi, Math.round(lit * 0.55), T.fg5);
 }
 
 /** Cell backgrounds, bar lines, the greyed extra bar. Cached: depends only on geometry and theme. */
@@ -385,8 +389,9 @@ export function rollPalette() {
     seam: L ? rgba(ink, 0.05) : rgba('#000000', 0.55),
     octave: rgba(ink, L ? 0.2 : 0.13),
     sub: rgba(ink, L ? 0.045 : 0.035),
-    beat: rgba(ink, L ? 0.11 : 0.08),
-    bar: rgba(ink, L ? 0.26 : 0.2),
+    // beats and bars read at a glance (FL's grid lines are the reference); sub stays a texture
+    beat: rgba(ink, L ? 0.14 : 0.12),
+    bar: rgba(ink, L ? 0.32 : 0.3),
   };
 }
 
