@@ -193,13 +193,18 @@ pub fn detect_hum(mono: &[f32], sr: u32) -> Option<Hum> {
     if segs.is_empty() {
         return None;
     }
+    // per-bin lower quartile across segments: steady hum stays put while intermittent voice/bass
+    // bursts and note-onset leakage drop out
     let mut avg = vec![0f32; bins];
-    for s in &segs {
-        for (a, &p) in avg.iter_mut().zip(s) {
-            *a += p / segs.len() as f32;
+    let mut col = vec![0f32; segs.len()];
+    let q = segs.len() / 4;
+    for k in 0..bins {
+        for (c, s) in col.iter_mut().zip(&segs) {
+            *c = s[k];
         }
+        avg[k] = *col.select_nth_unstable_by(q, |a, b| a.total_cmp(b)).1;
     }
-    // the strongest of the two mains families, measured on the average spectrum
+    // the strongest of the two mains families, measured on the median spectrum
     let nyq = sr as f32 / 2.0;
     let best = [50.0f32, 60.0]
         .iter()
@@ -233,7 +238,11 @@ pub fn detect_hum(mono: &[f32], sr: u32) -> Option<Hum> {
     if (f0 - base).abs() > 1.5 {
         return None;
     }
-    let harmonics: Vec<u32> = found.iter().filter(|h| h.2 >= 6.0).map(|h| h.0).collect();
+    // re-scan harmonics around the measured f0 so slight mains drift doesn't miss upper harmonics
+    let harmonics: Vec<u32> = (1..=16u32)
+        .filter(|&k| f0 * k as f32 <= 2000.0_f32.min(nyq - 50.0))
+        .filter(|&k| peak_near(&avg, bin_hz, f0 * k as f32, 1.0 + 0.05 * k as f32).is_some_and(|(_, p)| p >= 6.0))
+        .collect();
     // the tones' power over the noise around them: Hann has Σw² = 3n/8
     let tone_power: f32 = harmonics
         .iter()
@@ -253,6 +262,9 @@ pub fn detect_hum(mono: &[f32], sr: u32) -> Option<Hum> {
 /// The peak within `tol` Hz of `hz`: its interpolated frequency and how far (dB) it stands
 /// above the spectrum's median ±8 Hz around it. `None` when there is no local maximum there.
 fn peak_near(psd: &[f32], bin_hz: f32, hz: f32, tol: f32) -> Option<(f32, f32)> {
+    if psd.len() < 3 {
+        return None;
+    }
     let lo = ((hz - tol) / bin_hz).floor().max(1.0) as usize;
     let hi = (((hz + tol) / bin_hz).ceil() as usize).min(psd.len() - 2);
     if lo > hi {

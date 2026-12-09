@@ -37,27 +37,41 @@ pub fn detect(x: &[f32], sr: u32, amount: f32) -> Vec<Range<usize>> {
     if len < frame {
         return Vec::new();
     }
-    let d = highpass(x, sr, DETECT_HP);
-    // residual: each sample predicted by the AR model of the frame centred on it
+    let d = preemphasis(x, sr, DETECT_HP);
+    // residual: each sample predicted forward and backward by the frame's AR model.
+    // Taking min(|fwd|, |bwd|) cancels the P_DETECT-sample pre/post ringing around clicks,
+    // while `mad` is measured on |fwd| so the Gaussian scale factor 1.4826 remains exact.
     let mut e = vec![0f32; len];
+    let mut efwd = vec![0f32; len];
     let win: Vec<f32> = (0..frame).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * (i as f32 + 0.5) / frame as f32).cos()).collect();
     let mut buf = vec![0f64; frame];
+    let mut abs_tmp = vec![0f32; frame];
     let mut start = 0usize;
     loop {
         let fs = start.min(len - frame);
+        // Winsorize clicks out of the AR-estimation buffer so a loud click doesn't corrupt its own frame's model.
+        for (a, &x) in abs_tmp.iter_mut().zip(&d[fs..fs + frame]) {
+            *a = x.abs();
+        }
+        let mid = frame / 2;
+        let scale = *abs_tmp.select_nth_unstable_by(mid, |a, b| a.total_cmp(b)).1 * 1.4826;
+        let clip = (4.0 * scale).max(1e-5);
         for i in 0..frame {
-            buf[i] = f64::from(d[fs + i] * win[i]);
+            buf[i] = f64::from(d[fs + i].clamp(-clip, clip) * win[i]);
         }
         let a = levinson(&autocorr(&buf, P_DETECT), P_DETECT);
         // the middle half of the frame (the whole of it at the edges of the take)
         let lo = if fs == 0 { 0 } else { fs + hop / 2 };
         let hi = if fs + frame >= len { len } else { fs + hop / 2 + hop };
-        for n in lo.max(P_DETECT)..hi {
-            let mut pred = 0f64;
+        for n in lo.max(P_DETECT)..hi.min(len.saturating_sub(P_DETECT)) {
+            let mut fwd = f64::from(d[n]);
+            let mut bwd = f64::from(d[n]);
             for k in 1..=P_DETECT {
-                pred += a[k] * f64::from(d[n - k]);
+                fwd += a[k] * f64::from(d[n - k]);
+                bwd += a[k] * f64::from(d[n + k]);
             }
-            e[n] = (f64::from(d[n]) + pred) as f32;
+            efwd[n] = fwd.abs() as f32;
+            e[n] = (fwd.abs().min(bwd.abs())) as f32;
         }
         if fs + frame >= len {
             break;
@@ -69,7 +83,7 @@ pub fn detect(x: &[f32], sr: u32, amount: f32) -> Vec<Range<usize>> {
     let blocks = len.div_ceil(block);
     let mut mad: Vec<f32> = (0..blocks)
         .map(|b| {
-            let mut v: Vec<f32> = e[b * block..((b + 1) * block).min(len)].iter().map(|x| x.abs()).collect();
+            let mut v: Vec<f32> = efwd[b * block..((b + 1) * block).min(len)].to_vec();
             let m = v.len() / 2;
             *v.select_nth_unstable_by(m, |a, b| a.total_cmp(b)).1 * 1.4826
         })
@@ -132,24 +146,17 @@ pub fn interpolate(x: &mut [f32], gap: Range<usize>, p: usize) {
     if m == 0 {
         return;
     }
+    // scale the AR order with longer gaps so it can span a full pitch period (Godsill & Rayner)
+    let p = p.max(2 * m).min(256);
     // the AR model of the clean audio on both sides
-    let ctx = (4 * p).max(2 * m);
+    let ctx = (4 * p).max(4 * m);
     let left = &x[gap.start.saturating_sub(ctx)..gap.start];
     let right = &x[gap.end..(gap.end + ctx).min(x.len())];
-    if left.len() < p + 1 || right.len() < p + 1 {
+    let p = p.min(left.len().min(right.len()).saturating_sub(1));
+    if p < 4 {
         return;
     }
-    let mut r = autocorr(&left.iter().map(|&v| f64::from(v)).collect::<Vec<_>>(), p);
-    let rr = autocorr(&right.iter().map(|&v| f64::from(v)).collect::<Vec<_>>(), p);
-    for (a, b) in r.iter_mut().zip(&rr) {
-        *a += b;
-    }
-    if r[0] <= 0.0 {
-        return;
-    }
-    // a touch of white-noise correction keeps the model stable on pure tones
-    r[0] *= 1.0 + 1e-6;
-    let a = levinson(&r, p);
+    let a = burg_ar(&[left, right], p);
     // prediction error e[n] = Σₖ a[k]·x[n−k] (a[0] = 1) for n in gap.start .. gap.end + p:
     // e = A_u·x_u + y, where y is the part from the known samples
     let s = gap.start;
@@ -186,6 +193,47 @@ pub fn interpolate(x: &mut [f32], gap: Range<usize>, p: usize) {
             x[s + i] = v as f32;
         }
     }
+}
+
+/// Burg AR estimator of order `p` fitted jointly to clean `segments`, returning `a` (`a[0] = 1`).
+fn burg_ar(segments: &[&[f32]], p: usize) -> Vec<f64> {
+    let mut f: Vec<Vec<f64>> = segments.iter().map(|s| s.iter().map(|&v| f64::from(v)).collect()).collect();
+    let mut b = f.clone();
+    let mut a = vec![0f64; p + 1];
+    a[0] = 1.0;
+    let mut tmp = vec![0f64; p + 1];
+    let total_energy: f64 = f.iter().flat_map(|s| s.iter()).map(|v| v * v).sum();
+    if total_energy <= 0.0 {
+        return a;
+    }
+    let reg = 1e-12 * total_energy;
+    for m in 1..=p {
+        let (mut num, mut den) = (0f64, reg);
+        for (fs, bs) in f.iter().zip(&b) {
+            for i in m..fs.len() {
+                num += fs[i] * bs[i - 1];
+                den += fs[i] * fs[i] + bs[i - 1] * bs[i - 1];
+            }
+        }
+        if den <= reg {
+            break;
+        }
+        let k = (-2.0 * num / den).clamp(-0.9999, 0.9999);
+        tmp[..=m].copy_from_slice(&a[..=m]);
+        for j in 1..m {
+            a[j] = tmp[j] + k * tmp[m - j];
+        }
+        a[m] = k;
+        for (fs, bs) in f.iter_mut().zip(&mut b) {
+            for i in (m..fs.len()).rev() {
+                let fi = fs[i];
+                let bi = bs[i - 1];
+                fs[i] = fi + k * bi;
+                bs[i] = bi + k * fi;
+            }
+        }
+    }
+    a
 }
 
 /// Autocorrelation lags 0..=p.
@@ -258,28 +306,13 @@ fn cholesky_solve(g: &mut [f64], mut b: Vec<f64>, m: usize) -> Option<Vec<f64>> 
     Some(b)
 }
 
-/// Second-order (RBJ) high-pass, run forwards and backwards (no phase shift).
-fn highpass(x: &[f32], sr: u32, hz: f32) -> Vec<f32> {
-    let w = std::f32::consts::TAU * hz / sr as f32;
-    let (sn, cs) = w.sin_cos();
-    let alpha = sn / (2.0 * std::f32::consts::FRAC_1_SQRT_2);
-    let a0 = 1.0 + alpha;
-    let (b0, b1, b2) = ((1.0 + cs) / 2.0 / a0, -(1.0 + cs) / a0, (1.0 + cs) / 2.0 / a0);
-    let (a1, a2) = (-2.0 * cs / a0, (1.0 - alpha) / a0);
-    let run = |v: &mut Vec<f32>| {
-        let (mut x1, mut x2, mut y1, mut y2) = (0f32, 0f32, 0f32, 0f32);
-        for s in v.iter_mut() {
-            let x0 = *s;
-            let y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-            (x2, x1, y2, y1) = (x1, x0, y1, y0);
-            *s = y0;
-        }
-    };
-    let mut v = x.to_vec();
-    run(&mut v);
-    v.reverse();
-    run(&mut v);
-    v.reverse();
+/// First-order FIR pre-emphasis (zero IIR ringing around sharp clicks).
+fn preemphasis(x: &[f32], sr: u32, hz: f32) -> Vec<f32> {
+    let a = (-std::f32::consts::TAU * hz / sr as f32).exp();
+    let mut v = vec![0f32; x.len()];
+    for i in 1..x.len() {
+        v[i] = x[i] - a * x[i - 1];
+    }
     v
 }
 
@@ -322,7 +355,7 @@ mod tests {
             let len = 1 + (s >> 26) as usize; // 1..64
             let amp = 0.15 + 0.3 * ((s >> 8) & 0xff) as f32 / 255.0;
             for j in 0..len {
-                let sign = if (s >> j) & 1 == 0 { 1.0 } else { -1.0 };
+                let sign = if (s >> (j & 31)) & 1 == 0 { 1.0 } else { -1.0 };
                 x[pos + j] += sign * amp * (1.0 - j as f32 / len as f32);
             }
             at.push(pos);

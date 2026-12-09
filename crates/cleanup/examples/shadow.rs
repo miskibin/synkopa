@@ -6,18 +6,30 @@
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.len() < 4 {
+        eprintln!("usage: shadow in.wav out.wav amount...");
+        std::process::exit(2);
+    }
     let mut r = hound::WavReader::open(&args[1]).expect("input wav");
     let spec = r.spec();
     assert_eq!(spec.channels, 2);
-    let data: Vec<f32> = r.samples::<f32>().map(Result::unwrap).collect();
+    let data: Vec<f32> = match spec.sample_format {
+        hound::SampleFormat::Float => r.samples::<f32>().map(Result::unwrap).collect(),
+        hound::SampleFormat::Int => {
+            let s = 1.0 / (1i64 << (spec.bits_per_sample - 1)) as f32;
+            r.samples::<i32>().map(|v| v.unwrap() as f32 * s).collect()
+        }
+    };
     let chans: Vec<Vec<f32>> = (0..2).map(|c| data.iter().skip(c).step_by(2).copied().collect()).collect();
     let a = wave_cleanup::analyze(&chans, spec.sample_rate);
+    let out_spec =
+        hound::WavSpec { channels: 2, sample_rate: spec.sample_rate, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
     for amt in &args[3..] {
-        let amount: f32 = amt.parse().unwrap();
+        let amount: f32 = amt.parse().expect("amount");
         let mut out = chans.clone();
         wave_cleanup::gate::denoise(&mut out, spec.sample_rate, &a.noise, wave_cleanup::max_reduction_db(amount), &mut |_| true).unwrap();
         let path = args[2].replace(".wav", &format!("_{amt}.wav"));
-        let mut w = hound::WavWriter::create(&path, spec).unwrap();
+        let mut w = hound::WavWriter::create(&path, out_spec).unwrap();
         for i in 0..out[0].len() {
             w.write_sample(out[0][i]).unwrap();
             w.write_sample(out[1][i]).unwrap();

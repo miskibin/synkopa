@@ -1,6 +1,6 @@
 //! Mains hum: narrow notches at the fundamental the analysis measured and at each harmonic that
 //! stood out, run forwards and backwards so nothing is delayed or phase-shifted. Each notch is
-//! about 2 Hz wide (a little wider up the series, where the mains' slow drift moves a harmonic
+//! about 1 Hz wide (a little wider up the series, where the mains' slow drift moves a harmonic
 //! further): Brandt & Bitzer (AES 2012) measure comb filters that notch every harmonic up to
 //! Nyquist cutting far more of the wanted signal than notches on the harmonics that are there.
 //! A bass note a semitone off 50 Hz keeps its level.
@@ -13,8 +13,8 @@ pub fn remove(x: &mut [f32], sr: u32, hum: &Hum, amount: f32) {
     if depth == 0.0 || x.is_empty() {
         return;
     }
-    // reflect a second either side, so the filters' ringing starts and ends outside the take
-    let pad = (sr as usize).min(x.len() - 1);
+    // reflect 1.5 seconds either side, so the narrow filters' ringing starts and ends outside the take
+    let pad = ((sr as f32 * 1.5) as usize).min(x.len() - 1);
     let mut v: Vec<f32> = Vec::with_capacity(x.len() + 2 * pad);
     v.extend((1..=pad).rev().map(|i| 2.0 * x[0] - x[i]));
     v.extend_from_slice(x);
@@ -26,7 +26,7 @@ pub fn remove(x: &mut [f32], sr: u32, hum: &Hum, amount: f32) {
         if f >= nyq * 0.95 {
             continue;
         }
-        let bw = 1.6 + 0.25 * k as f32;
+        let bw = 0.7 + 0.12 * k as f32;
         notch(&mut v, sr, f, f / bw);
         v.reverse();
         notch(&mut v, sr, f, f / bw);

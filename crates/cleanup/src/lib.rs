@@ -33,7 +33,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub use analysis::{analyze, Analysis, Click, Hum};
 pub use kind::SourceKind;
 
-/// What [`process`] does. Serialized for the app (camelCase).
+/// What [`process`] does.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     /// 0..1: how deep the denoiser may cut ([`max_reduction_db`]) and how much hum is removed.
@@ -124,7 +124,7 @@ pub fn process(
     progress: &mut dyn FnMut(Stage, f32),
 ) -> Result<(), Error> {
     let len = channels.first().map_or(0, Vec::len);
-    if len == 0 || channels.iter().any(|c| c.len() != len) {
+    if len == 0 || sr == 0 || channels.iter().any(|c| c.len() != len) {
         return Ok(());
     }
     let check = || if cancel.load(Ordering::Relaxed) { Err(Error::Cancelled) } else { Ok(()) };
@@ -133,20 +133,22 @@ pub fn process(
     if speech_path && speech.is_none() {
         return Err(Error::NoModel("the speech denoising model is not installed".into()));
     }
+    let ch_count = channels.len() as f32;
     if s.declick && s.amount > 0.0 {
         progress(Stage::Declick, 0.0);
         for (i, c) in channels.iter_mut().enumerate() {
             check()?;
             declick::repair(c, sr, s.amount);
-            progress(Stage::Declick, (i + 1) as f32 / 2.0);
+            progress(Stage::Declick, (i + 1) as f32 / ch_count);
         }
     }
     if s.dehum && s.amount > 0.0 {
         if let Some(h) = &a.hum {
-            check()?;
             progress(Stage::Dehum, 0.0);
-            for c in channels.iter_mut() {
+            for (i, c) in channels.iter_mut().enumerate() {
+                check()?;
                 dehum::remove(c, sr, h, s.amount);
+                progress(Stage::Dehum, (i + 1) as f32 / ch_count);
             }
         }
     }
@@ -249,4 +251,52 @@ pub(crate) fn chunked(
         *c = o;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn process_reports_full_progress_for_mono_and_handles_cancel_and_missing_model() {
+        let sr = 48_000;
+        let len = sr as usize * 2;
+        let mono: Vec<f32> = (0..len).map(|i| 0.1 * (std::f32::consts::TAU * 220.0 * i as f32 / sr as f32).sin()).collect();
+        let mut a = analyze(std::slice::from_ref(&mono), sr);
+        a.hum = Some(Hum { f0: 50.0, harmonics: vec![1], level_db: -40.0 });
+        a.kind = SourceKind::Music;
+
+        // Speech path without a model returns Error::NoModel.
+        let mut ch = vec![mono.clone()];
+        let speech_s = Settings { kind: Some(SourceKind::Speech), ..Default::default() };
+        let err = process(&mut ch, sr, &a, &speech_s, None, &AtomicBool::new(false), &mut |_, _| {}).unwrap_err();
+        assert!(matches!(err, Error::NoModel(_)), "expected NoModel, got {err:?}");
+
+        // Cancelled token aborts with Error::Cancelled.
+        let cancel = AtomicBool::new(true);
+        let err = process(&mut ch, sr, &a, &Settings::default(), None, &cancel, &mut |_, _| {}).unwrap_err();
+        assert!(matches!(err, Error::Cancelled), "expected Cancelled, got {err:?}");
+
+        // Mono run reaches progress 1.0 on every stage.
+        let mut stages = Vec::new();
+        process(&mut ch, sr, &a, &Settings::default(), None, &AtomicBool::new(false), &mut |st, p| {
+            stages.push((st, p));
+        })
+        .unwrap();
+        for st in [Stage::Declick, Stage::Dehum, Stage::Denoise] {
+            let last = stages.iter().rev().find(|&&(s, _)| s == st).map(|&(_, p)| p);
+            assert_eq!(last, Some(1.0), "stage {st:?} did not reach 1.0: {stages:?}");
+        }
+    }
+
+    #[test]
+    fn chunked_identity_preserves_multi_chunk_signal_seamlessly() {
+        let sr = 8_000;
+        let len = (CHUNK_S as usize + 5) * sr as usize;
+        let orig: Vec<f32> = (0..len).map(|i| (i as f32 * 0.031).sin() * 0.5).collect();
+        let mut ch = vec![orig.clone()];
+        chunked(&mut ch, sr, &mut |_| true, |piece| Ok(piece.to_vec())).unwrap();
+        let err = orig.iter().zip(&ch[0]).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+        assert!(err < 1e-6, "chunk boundary error {err}");
+    }
 }
