@@ -1692,7 +1692,7 @@ export class MockBackend implements Backend {
     const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
     const keyName = key ? `${names[key.root]} ${key.minor ? 'minor' : 'major'}` : '';
     const tune = key
-      ? params('tune', { key: key.root, scale: key.minor ? 2 : 1, retune: hard ? 0 : 40, humanize: hard ? 0 : 30, flex: hard ? 0 : 40, vibrato: hard ? 20 : 60 })
+      ? params('tune', { key: key.root, scale: key.minor ? 2 : 1, retune: hard ? 0 : 20, humanize: 0, flex: 0, vibrato: hard ? 20 : 60 })
       : params('tune', {});
     const chain: AutoVocalPlan['chain'] = [
       { type: 'tune', params: tune, mix: 1, enabled: !!key, note: key ? `${keyName} from the beat (confidence ${key.confidence.toFixed(2)})` : 'no key detected in the beat: pitch correction left off' },

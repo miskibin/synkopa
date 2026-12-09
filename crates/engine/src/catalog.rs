@@ -890,9 +890,9 @@ pub fn presets(kind: FxKind) -> Vec<Preset> {
             pr("Mocno", &[("reduction", 30.0), ("sens", 80.0), ("smooth", 80.0)]),
         ],
         FxKind::Tune => vec![
-            pr("Naturalny", &[("retune", 40.0), ("humanize", 30.0), ("flex", 40.0), ("vibrato", 60.0)]),
-            pr("Delikatna korekta", &[("retune", 80.0), ("humanize", 50.0), ("flex", 70.0), ("vibrato", 80.0)]),
-            pr("Pop — mocno", &[("retune", 10.0), ("humanize", 10.0), ("flex", 10.0), ("vibrato", 30.0)]),
+            pr("Naturalny", &[("retune", 20.0), ("vibrato", 60.0)]),
+            pr("Delikatna korekta", &[("retune", 40.0), ("humanize", 30.0), ("flex", 30.0), ("vibrato", 70.0)]),
+            pr("Pop — mocno", &[("retune", 10.0), ("vibrato", 20.0)]),
             pr("Efekt robota", &[("retune", 0.0)]),
         ],
         FxKind::Voice => vec![

@@ -880,7 +880,7 @@ pub fn plan(inp: &PlanInput) -> AutoVocalPlan {
                 }
             }
         }
-        let (retune, humanize, flex, vibrato) = if inp.style == Style::Hard { (0.0, 0.0, 0.0, 20.0) } else { (40.0, 30.0, 40.0, 60.0) };
+        let (retune, humanize, flex, vibrato) = if inp.style == Style::Hard { (0.0, 0.0, 0.0, 20.0) } else { (20.0, 0.0, 0.0, 60.0) };
         tune = params(
             FxKind::Tune,
             &[("key", k.root as f64), ("scale", chosen), ("retune", retune), ("humanize", humanize), ("flex", flex), ("vibrato", vibrato)],

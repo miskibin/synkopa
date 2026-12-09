@@ -545,21 +545,21 @@
           <ol>
             <li>Add <strong>Pitch Correct</strong> to a dry solo vocal.</li>
             <li>Set <strong>Key</strong> and <strong>Scale</strong> to the song's key, or click <strong>Detect key…</strong> to analyze the backing.</li>
-            <li>Loop a phrase with its chords and set <strong>Retune</strong> to about 40 ms.<span class="result">Notes glide gently onto pitch and still sound natural.</span></li>
-            <li>For the robotic effect, set <strong>Retune</strong> to 0 ms.<span class="result">The voice jumps in steps from note to note.</span></li>
+            <li>Loop a phrase with its chords and pick the <strong>Natural</strong> preset (Retune 20 ms, Vibrato 60 %).<span class="result">Each note lands on pitch, including a note that sags or drifts while it is held, and the singer's vibrato and slides stay.</span></li>
+            <li>For a tight, polished pop sound, pick <strong>Pop — hard</strong> (Retune 10 ms). For the robotic effect, set <strong>Retune</strong> to 0 ms.<span class="result">The voice jumps in clean steps from note to note.</span></li>
           </ol>
           <p>The Pitch Editor starts in the song key (the key badge in the toolbar), so the Pitch tool and the macro snap to it. A clip whose Pitch Correct already has a key keeps that key when the project has none set. Changing Key or Scale there applies until you open another clip; <strong>Song key</strong> goes back to the project's. If no key is known yet, <strong>Detect key</strong> finds one from the notes and audio in the project, and Chromatic (no snapping) is used until then.</p>
           <p>If a note pulls to the wrong place, check the key and scale. If one phrase keeps going wrong, right-click the audio clip and choose <strong>Edit pitch…</strong> to fix that note by hand.</p>
           <h3>Controls</h3>
           <dl class="terms">
             <dt>Retune</dt>
-            <dd>How fast notes are pulled to pitch. 0 ms is the robot effect, longer is more natural.</dd>
+            <dd>How fast notes are pulled to pitch. 0 ms is the robot effect; 15–25 ms tunes reliably and still sounds natural; 40 ms and slower leaves noticeably more of the original pitch, so out-of-tune notes can stay audibly off. Below 5 ms the effect also tunes slides and rough, raspy sounds hard; above it, it leaves slides, vocal fry and breathy edges mostly alone.</dd>
             <dt>Humanize</dt>
             <dd>Eases the correction on held notes.</dd>
             <dt>Flex</dt>
-            <dd>Leaves notes alone when they are already close to the target.</dd>
+            <dd>Corrects only notes that are already close to the target and leaves notes far off it alone, to keep deliberate bends. Keep it low if you want badly off notes fixed.</dd>
             <dt>Vibrato</dt>
-            <dd>Keeps more of the singer's natural wobble.</dd>
+            <dd>Keeps more of the singer's natural wobble. The note is still pulled to pitch, so a note that drifts flat while held is corrected.</dd>
             <dt>Transpose, Formant</dt>
             <dd>Shift the melody, and change the character of the voice (deeper or brighter).</dd>
             <dt>Voice</dt>
