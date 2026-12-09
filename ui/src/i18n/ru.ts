@@ -3775,6 +3775,8 @@ export const ru: Record<keyof typeof en, string> = {
   "d.news.ver": "Synkopa {v}",
   "d.news.ok": "Понятно",
   "d.news.enonly": "Список изменений написан на английском языке.",
+  "d.news.discord": "Discord",
+  "d.news.discord.tip": "Присоединяйтесь к сообществу Synkopa в Discord: отзывы, вопросы и идеи",
   "d.news.since": "Выпусков после {v}: {n}, сначала новые",
   "d.news.count": "Выпусков: {n}, сначала новые",
   "d.news.versions": "Версии",
