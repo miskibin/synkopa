@@ -90,7 +90,9 @@ And one thing no screenshot shows: a [`synkopa` command](#scripting-and-ai-agent
 
 In the box: a wavetable synth, 17 sampled instruments from open recordings, a slice-mode sampler and 26 effects. The full list is in [FEATURES.md](FEATURES.md); more instrument and effect windows are on the [website](https://miskibin.github.io/synkopa/#plugins).
 
-Need more? **File ▸ Get free plugins…** installs free VST3 instruments and effects in one click from [awesome-free-vst](https://github.com/miskibin/awesome-free-vst) ([browse it](https://miskibin.github.io/awesome-free-vst/)), a curated catalog where every plugin is downloaded and tested in Synkopa on Windows and Linux, with a screenshot of its editor.
+**Need more? Free plugins in one click.** **File ▸ Get free plugins…** installs free VST3 instruments and effects from [awesome-free-vst](https://github.com/miskibin/awesome-free-vst) ([browse it](https://miskibin.github.io/awesome-free-vst/)), an open catalog where every plugin is installed and played in Synkopa on Windows and Linux before it is listed. You see whether it works on your system, its editor and its GitHub stars before you click **Install**, and the download is checked against the catalog's SHA-256. Know a plugin that is missing? [Submit it](https://github.com/miskibin/awesome-free-vst/issues/new?template=submit-plugin.yml); a bot tests it and opens the pull request.
+
+<p align="center"><img src="site/img/readme/plugin-store.webp" width="100%" alt="The Free plugins window: free VST3 plugins with their editor screenshots and GitHub stars, OB-Xf selected with a Works in Synkopa result and an Install button"></p>
 
 ## Who makes it, and how
 
