@@ -74,18 +74,27 @@ impl Stft {
         let mut buf = self.fwd.make_input_vec();
         let mut scratch = self.fwd.make_scratch_vec();
         for t in 0..frames {
-            let start = self.start(t);
-            for (i, b) in buf.iter_mut().enumerate() {
-                let j = start + i as isize;
-                *b = if j >= 0 && (j as usize) < x.len() { x[j as usize] * self.win[i] } else { 0.0 };
-            }
             let spec = &mut out[t * self.bins..(t + 1) * self.bins];
-            let _ = self.fwd.process_with_scratch(&mut buf, spec, &mut scratch);
-            if self.ascale != 1.0 {
-                spec.iter_mut().for_each(|c| *c *= self.ascale);
-            }
+            self.analyze_frame(x, t, &mut buf, spec, &mut scratch);
         }
         out
+    }
+
+    /// Computes a single STFT frame `t` into `spec` using caller-supplied scratch buffers.
+    pub fn analyze_frame(&self, x: &[f32], t: usize, buf: &mut [f32], spec: &mut [Complex32], scratch: &mut [Complex32]) {
+        let start = self.start(t);
+        for (i, b) in buf.iter_mut().enumerate() {
+            let j = start + i as isize;
+            *b = if j >= 0 && (j as usize) < x.len() { x[j as usize] * self.win[i] } else { 0.0 };
+        }
+        let _ = self.fwd.process_with_scratch(buf, spec, scratch);
+        if self.ascale != 1.0 {
+            spec.iter_mut().for_each(|c| *c *= self.ascale);
+        }
+    }
+
+    pub fn make_fwd_scratch(&self) -> (Vec<f32>, Vec<Complex32>, Vec<Complex32>) {
+        (self.fwd.make_input_vec(), vec![Complex32::default(); self.bins], self.fwd.make_scratch_vec())
     }
 
     /// Overlap-adds `spec` (as made by [`Stft::analyze`]) back into `len` samples.

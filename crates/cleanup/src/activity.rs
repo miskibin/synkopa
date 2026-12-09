@@ -3,8 +3,8 @@
 //! rustle of the mic. The analysis learns the noise profile from the frames left over (the real
 //! pauses), as FL Studio's Edison learns it from a selection, without anyone selecting.
 
-/// Octave bands the activity detector watches, Hz: from a voice's fundamental to breath noise.
-const BANDS: [f32; 7] = [150.0, 300.0, 600.0, 1200.0, 2400.0, 4800.0, 9600.0];
+/// Octave bands the activity detector watches, Hz: from bass fundamentals to breath noise.
+const BANDS: [f32; 8] = [40.0, 150.0, 300.0, 600.0, 1200.0, 2400.0, 4800.0, 9600.0];
 /// How long a frame counts as active after the last active one, and before the first, s.
 const HOLD_S: f32 = 0.1;
 /// The shortest sound that counts as activity, s.

@@ -205,4 +205,21 @@ mod tests {
         let snr = 10.0 * (clean.iter().map(|v| v * v).sum::<f32>() / err).log10();
         assert!(snr > 35.0, "clean take changed: {snr:.1} dB SNR");
     }
+
+    #[test]
+    fn bass_note_below_150_hz_is_not_treated_as_a_pause() {
+        let sr = 48_000;
+        let len = sr as usize * 6;
+        let hiss = noise(len, 9, 0.005);
+        // Pure 80 Hz sub-bass note in the middle (2..4 s), silent pauses on either side.
+        let mut x = hiss.clone();
+        for (i, v) in x.iter_mut().enumerate().take(sr as usize * 4).skip(sr as usize * 2) {
+            let t = i as f32 / sr as f32;
+            *v += 0.12 * (std::f32::consts::TAU * 80.0 * t).sin();
+        }
+        let y = run(&x, sr, 15.0);
+        let mid = sr as usize * 2 + sr as usize / 2..sr as usize * 3 + sr as usize / 2;
+        let drop_db = 20.0 * (rms(&y[mid.clone()]) / rms(&x[mid])).log10();
+        assert!(drop_db > -1.5, "80 Hz bass note was attenuated as a pause: {drop_db:.2} dB");
+    }
 }

@@ -40,7 +40,7 @@ fn main() {
     }
     s.kind = args.get(4).and_then(|k| wave_cleanup::SourceKind::parse(k));
     let dir = args.get(5).map(std::path::PathBuf::from).unwrap_or_else(wave_cleanup::dfn::model_dir);
-    let model = if s.kind.unwrap_or(a.kind) == wave_cleanup::SourceKind::Speech {
+    let model = if s.denoise && s.amount > 0.0 && s.kind.unwrap_or(a.kind) == wave_cleanup::SourceKind::Speech {
         Some(wave_cleanup::dfn::DeepFilter::load(&dir, 4).expect("model"))
     } else {
         None

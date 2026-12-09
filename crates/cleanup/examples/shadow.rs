@@ -28,7 +28,10 @@ fn main() {
         let amount: f32 = amt.parse().expect("amount");
         let mut out = chans.clone();
         wave_cleanup::gate::denoise(&mut out, spec.sample_rate, &a.noise, wave_cleanup::max_reduction_db(amount), &mut |_| true).unwrap();
-        let path = args[2].replace(".wav", &format!("_{amt}.wav"));
+        let base = std::path::Path::new(&args[2]);
+        let stem = base.file_stem().and_then(|s| s.to_str()).unwrap_or("out");
+        let ext = base.extension().and_then(|s| s.to_str()).unwrap_or("wav");
+        let path = base.with_file_name(format!("{stem}_{amt}.{ext}"));
         let mut w = hound::WavWriter::create(&path, out_spec).unwrap();
         for i in 0..out[0].len() {
             w.write_sample(out[0][i]).unwrap();

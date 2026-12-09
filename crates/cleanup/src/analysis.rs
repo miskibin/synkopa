@@ -70,8 +70,8 @@ pub fn analyze(channels: &[Vec<f32>], sr: u32) -> Analysis {
     let len = channels.first().map_or(0, Vec::len);
     let mono: Vec<f32> = (0..len).map(|i| channels.iter().map(|c| c[i]).sum::<f32>() / channels.len().max(1) as f32).collect();
     let (noise, noise_db, signal_db) = noise_profile(channels, sr);
-    let hum = detect_hum(&mono, sr);
-    let found = declick::detect(&mono, sr, crate::DEFAULT_AMOUNT);
+    let hum = detect_hum_channels(channels, sr);
+    let found = detect_clicks_channels(channels, sr);
     let click_count = found.len();
     let clicks = found
         .iter()
@@ -91,18 +91,83 @@ pub fn analyze(channels: &[Vec<f32>], sr: u32) -> Analysis {
     }
 }
 
+fn detect_hum_channels(channels: &[Vec<f32>], sr: u32) -> Option<Hum> {
+    let mut best: Option<Hum> = None;
+    for ch in channels {
+        let Some(h) = detect_hum(ch, sr) else { continue };
+        match &mut best {
+            None => best = Some(h),
+            Some(b) => {
+                if (b.f0 - h.f0).abs() <= 1.0 {
+                    for &k in &h.harmonics {
+                        if !b.harmonics.contains(&k) {
+                            b.harmonics.push(k);
+                        }
+                    }
+                    b.harmonics.sort_unstable();
+                    if h.level_db > b.level_db {
+                        b.f0 = h.f0;
+                        b.level_db = h.level_db;
+                    }
+                } else if h.level_db > b.level_db {
+                    *b = h;
+                }
+            }
+        }
+    }
+    best
+}
+
+fn detect_clicks_channels(channels: &[Vec<f32>], sr: u32) -> Vec<std::ops::Range<usize>> {
+    let mut all: Vec<std::ops::Range<usize>> = Vec::new();
+    for ch in channels {
+        all.extend(declick::detect(ch, sr, crate::DEFAULT_AMOUNT));
+    }
+    if all.len() <= 1 {
+        return all;
+    }
+    all.sort_unstable_by_key(|r| r.start);
+    let mut merged: Vec<std::ops::Range<usize>> = Vec::with_capacity(all.len());
+    for r in all {
+        if let Some(last) = merged.last_mut() {
+            if r.start <= last.end {
+                last.end = last.end.max(r.end);
+                continue;
+            }
+        }
+        merged.push(r);
+    }
+    merged
+}
+
 /// Frames whose level is below this are digital silence (edits, a muted input), not room noise.
 const SILENCE_POWER: f64 = 1e-14;
+/// Upper bound on STFT frames retained during whole-take noise profiling (~16 MB at 48 kHz).
+const MAX_PROFILE_FRAMES: usize = 4096;
 
 /// The noise profile, the noise's level and the signal's, in dBFS. Power is the mean over the
 /// channels (what the denoiser measures too), not the mono sum's.
 fn noise_profile(channels: &[Vec<f32>], sr: u32) -> (NoiseProfile, f32, f32) {
     let st = Stft::new(fft_size(sr));
-    let specs: Vec<_> = channels.iter().map(|c| st.analyze(c)).collect();
-    let frames = specs.first().map_or(0, |s| s.len() / st.bins);
-    let inv = 1.0 / specs.len().max(1) as f32;
-    let spec: Vec<f32> = (0..frames * st.bins).map(|i| specs.iter().map(|s| s[i].norm_sqr()).sum::<f32>() * inv).collect();
-    drop(specs);
+    let len = channels.first().map_or(0, Vec::len);
+    let total_frames = st.frames(len);
+    if total_frames == 0 || channels.is_empty() {
+        return (NoiseProfile { n: st.n, psd: vec![0.0; st.bins] }, -150.0, -150.0);
+    }
+    let stride = total_frames.div_ceil(MAX_PROFILE_FRAMES).max(1);
+    let frames = total_frames.div_ceil(stride);
+    let inv = 1.0 / channels.len() as f32;
+    let mut spec = vec![0f32; frames * st.bins];
+    let (mut buf, mut frame_spec, mut scratch) = st.make_fwd_scratch();
+    for (ti, t) in (0..total_frames).step_by(stride).enumerate() {
+        let dst = &mut spec[ti * st.bins..(ti + 1) * st.bins];
+        for c in channels {
+            st.analyze_frame(c, t, &mut buf, &mut frame_spec, &mut scratch);
+            for (d, s) in dst.iter_mut().zip(&frame_spec) {
+                *d += s.norm_sqr() * inv;
+            }
+        }
+    }
     // mean power of a frame, as the RMS² of the signal under it (sqrt-Hann: Σw² = n/2)
     let scale = 4.0 / (st.n as f64 * st.n as f64);
     let power: Vec<f64> =
@@ -114,7 +179,8 @@ fn noise_profile(channels: &[Vec<f32>], sr: u32) -> (NoiseProfile, f32, f32) {
     live.sort_by(|&a, &b| power[a].total_cmp(&power[b]));
     // the quietest 15 % of the take, at least 0.5 s of it where it is long enough: pauses,
     // breaths, the room before the first word
-    let half_s = (0.5 * sr as f32 / st.hop as f32) as usize;
+    let eff_hop = st.hop * stride;
+    let half_s = (0.5 * sr as f32 / eff_hop as f32).max(1.0) as usize;
     let k = (live.len() * 15 / 100).max(half_s).min(live.len());
     let mean_of = |frames: &[usize]| {
         let mut psd = vec![0f32; st.bins];
@@ -130,7 +196,7 @@ fn noise_profile(channels: &[Vec<f32>], sr: u32) -> (NoiseProfile, f32, f32) {
     // then the real pauses: frames where nothing but the noise sounds (no voice, breath or
     // rustle), measured against the rough profile; at least half a second of them, else the rough
     // profile stands
-    let act = crate::activity::activity(&spec, &rough, frames, st.bins, sr, st.hop);
+    let act = crate::activity::activity(&spec, &rough, frames, st.bins, sr, eff_hop);
     let mut pauses: Vec<usize> = live.iter().copied().filter(|&t| act[t] == 0.0).collect();
     pauses.sort_unstable();
     let (quiet, psd) = if pauses.len() >= half_s {
@@ -368,5 +434,15 @@ mod tests {
         x[sr as usize * 2..sr as usize * 3].fill(0.0);
         let a = analyze(&[x], sr);
         assert!((a.noise_db + 55.2).abs() < 2.0, "noise {}", a.noise_db);
+    }
+
+    #[test]
+    fn opposite_polarity_stereo_hum_is_still_detected() {
+        let sr = 48_000;
+        let left = take(sr, 6.0, Some(50.0));
+        let right: Vec<f32> = left.iter().map(|v| -*v).collect();
+        let a = analyze(&[left, right], sr);
+        let h = a.hum.expect("opposite-polarity stereo hum should still be detected");
+        assert!((h.f0 - 50.0).abs() < 0.5, "got {}", h.f0);
     }
 }

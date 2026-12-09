@@ -129,7 +129,7 @@ pub fn process(
     }
     let check = || if cancel.load(Ordering::Relaxed) { Err(Error::Cancelled) } else { Ok(()) };
     let kind = s.kind.unwrap_or(a.kind);
-    let speech_path = s.denoise && kind == SourceKind::Speech;
+    let speech_path = s.denoise && s.amount > 0.0 && kind == SourceKind::Speech;
     if speech_path && speech.is_none() {
         return Err(Error::NoModel("the speech denoising model is not installed".into()));
     }
@@ -246,7 +246,9 @@ pub(crate) fn chunked(
             }
         }
     }
-    progress(1.0);
+    if !progress(1.0) {
+        return Err(Error::Cancelled);
+    }
     for (c, o) in channels.iter_mut().zip(out) {
         *c = o;
     }
@@ -298,5 +300,23 @@ mod tests {
         chunked(&mut ch, sr, &mut |_| true, |piece| Ok(piece.to_vec())).unwrap();
         let err = orig.iter().zip(&ch[0]).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
         assert!(err < 1e-6, "chunk boundary error {err}");
+    }
+
+    #[test]
+    fn zero_amount_speech_is_a_noop_and_last_chunk_cancel_aborts() {
+        let sr = 48_000;
+        let len = sr as usize;
+        let orig: Vec<f32> = (0..len).map(|i| 0.1 * (std::f32::consts::TAU * 220.0 * i as f32 / sr as f32).sin()).collect();
+        let a = analyze(std::slice::from_ref(&orig), sr);
+        let mut ch = vec![orig.clone()];
+        let zero_speech = Settings { amount: 0.0, kind: Some(SourceKind::Speech), ..Default::default() };
+        process(&mut ch, sr, &a, &zero_speech, None, &AtomicBool::new(false), &mut |_, _| {}).unwrap();
+        assert_eq!(ch[0], orig);
+
+        // Cancelling on the final progress(1.0) callback aborts without overwriting `ch`.
+        let mut ch2 = vec![orig.clone()];
+        let err = chunked(&mut ch2, sr, &mut |p| p < 1.0, |piece| Ok(vec![vec![0.0; piece[0].len()]])).unwrap_err();
+        assert!(matches!(err, Error::Cancelled));
+        assert_eq!(ch2[0], orig);
     }
 }

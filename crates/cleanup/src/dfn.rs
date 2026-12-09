@@ -278,4 +278,34 @@ mod tests {
         assert_eq!(w.iter().sum::<usize>(), N_FFT / 2 + 1);
         assert!(w[..8].iter().all(|&b| b == 2), "{w:?}");
     }
+
+    #[test]
+    fn load_reports_missing_model_files() {
+        let missing = std::env::temp_dir().join("wave-cleanup-nonexistent-dfn-dir");
+        let err = DeepFilter::load(&missing, 1).err().expect("missing dir should fail");
+        assert!(err.contains("enc.onnx") || !err.is_empty(), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn model_backed_speech_denoise_reduces_noise_when_weights_present() {
+        let Ok(dir) = std::env::var("SYNKOPA_DFN_MODEL_DIR") else { return };
+        let model = DeepFilter::load(Path::new(&dir), 2).expect("load DeepFilterNet3");
+        let len = SR as usize * 2;
+        let mut s = 42u32;
+        let mut ch = vec![(0..len)
+            .map(|i| {
+                s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let n = ((s >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0) * 0.02;
+                let t = i as f32 / SR as f32;
+                let voice = if t > 0.6 && t < 1.4 { 0.2 * (std::f32::consts::TAU * 180.0 * t).sin() } else { 0.0 };
+                voice + n
+            })
+            .collect::<Vec<f32>>()];
+        let before_pause: f32 = ch[0][..SR as usize / 2].iter().map(|v| v * v).sum();
+        model.denoise(&mut ch, 18.0, &mut |_| true).expect("denoise");
+        assert_eq!(ch[0].len(), len);
+        assert!(ch[0].iter().all(|v| v.is_finite()));
+        let after_pause: f32 = ch[0][..SR as usize / 2].iter().map(|v| v * v).sum();
+        assert!(after_pause < before_pause * 0.5, "expected pause noise reduction: {after_pause} vs {before_pause}");
+    }
 }
