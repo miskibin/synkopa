@@ -181,6 +181,16 @@ pub mod testing {
         crate::scan::scan_with_filter(&scanner, roots, true, ScannedClass::is_instrument)
     }
 
+    /// The modules under `roots` that do not open in this process, with why (a missing shared
+    /// library, a refused `InitDll`, no factory). Opens each library: call it only for modules
+    /// a scan worker already opened without crashing.
+    pub fn unopenable_modules(roots: &[PathBuf]) -> Vec<(PathBuf, String)> {
+        crate::scan::module_paths(roots)
+            .into_iter()
+            .filter_map(|path| crate::module::Module::shared(&path).err().map(|e| (path, e.to_string())))
+            .collect()
+    }
+
     /// [`instantiate`](crate::instantiate) returning the concrete effect.
     pub fn instantiate_effect(
         path: &str,
