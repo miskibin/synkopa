@@ -3,6 +3,7 @@ import { settleSelection } from '../ui/editMotion';
 // tail), as one mix or stems, how the tail ends, and one quality slider from MP3 128 kbps to WAV
 // 32-bit float with the file size. Sample rate and dither sit under More. While it renders, the dialog shows the engine's progress: the file in progress, a live peak waveform,
 // the song position, elapsed and remaining time, render speed and the peak level.
+import { guideExported } from '../state/guide';
 import { For, Show } from 'solid-js';
 import { createSignal, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
@@ -208,6 +209,7 @@ function ExportDialog() {
       const peak = r.stats.silent ? t('a.ex.silence') : r.stats.peakDbfs.toFixed(1) + ' dBFS';
       const clip = r.stats.clippedSamples > 0 ? ' · ' + t('a.ex.clipped', { n: r.stats.clippedSamples }) : '';
       say(t('a.ex.done', { name: baseName(r.out), len: fmtExportLen(r.stats.seconds), peak, clip }) + tailText(r) + tookText());
+      guideExported(r.out);
       setU('exportOpen', false);
     } catch (e) {
       setU('exportBusy', false);

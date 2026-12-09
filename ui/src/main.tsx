@@ -18,7 +18,8 @@ import { AppBoundary } from './ui/PanelBoundary';
 import { initTheme } from './ui/theme';
 import { initPrefs, prefs } from './state/prefs';
 import { setFullscreen, watchFullscreen } from './state/fullscreen';
-import { initUpdates, offerWelcome } from './state/updates';
+import { closeWelcome, initUpdates, offerWelcome, upd } from './state/updates';
+import { openGuide } from './state/guide';
 import { t } from './lib/i18n';
 import { loadStdLib } from './state/library';
 import { offerRecovery, projectOpen } from './state/actions';
@@ -83,7 +84,11 @@ async function boot() {
   await be.on('project-open-requested', openRequestedProjects);
   openRequestedProjects(); // also catch launches received while the webview was starting
   // the first start of a fresh install offers the demo project, unless it began with the user's own file
-  void Promise.all([updatesReady, projectOpens]).then(() => offerWelcome(!S.path && !S.dirty));
+  // — as the guided start (state/guide.ts): genre, beat, melody, song, export
+  void Promise.all([updatesReady, projectOpens]).then(() => {
+    offerWelcome(!S.path && !S.dirty);
+    if (upd().welcome) { closeWelcome(); openGuide(); }
+  });
 }
 
 boot().catch(e => {

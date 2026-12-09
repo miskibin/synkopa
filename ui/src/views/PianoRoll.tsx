@@ -4,6 +4,7 @@ import { editMark } from '../ui/editMotion';
 // follow the key). The pattern's other channels show as ghost notes; double right-click one to
 // switch to its channel. Drawing past the end makes the pattern longer (its length follows the
 // notes). Every edit is an op and one undo step.
+import { rollCentreHint } from '../state/guide';
 import { createMemo, For, Show, untrack } from 'solid-js';
 import { batch, createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
 import { be } from '../api/backend';
@@ -288,7 +289,8 @@ function Roll(props: { z: number; docked?: boolean }) {
     const h = size().h, id = ch()?.id; if (!h || centred === id) return;
     centred = id;
     const ks = chanNotes().map(x => keyOf(x.n, ch()));
-    const mid = ks.length ? (Math.min(...ks) + Math.max(...ks)) / 2 : ch().root;
+    // an empty channel: the guided start's melody register, else the channel's root
+    const mid = ks.length ? (Math.min(...ks) + Math.max(...ks)) / 2 : (rollCentreHint(id) ?? ch().root);
     setViewS(v => { const rh = Math.max(v.rowH, rowMin()); return { ...v, sy: clamp((127 - mid) * rh - h / 2, 0, maxSyAt(rh)) }; });
     setSel(new Set<number>());
   });

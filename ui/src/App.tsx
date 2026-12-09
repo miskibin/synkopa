@@ -47,6 +47,8 @@ import { channels } from './state/pattern';
 import { MusicDialog } from './views/MusicDialog';
 import { GenerateHost } from './views/GenerateDialog';
 import { NewProjectDialog } from './views/NewProjectDialog';
+import { GuidePicker, GuideShell } from './views/Guide';
+import { G } from './state/guide';
 import { StemsDialog } from './views/StemsDialog';
 import { CleanupDialog } from './views/CleanupDialog';
 import { AudioMidiDialog } from './views/AudioMidiDialog';
@@ -421,6 +423,10 @@ export function App() {
   return (
     <>
     <div class="app" inert={U.openingProject} onContextMenu={e => e.preventDefault()}>
+      <Show when={G.open}>
+        <Show when={G.stage} fallback={<GuidePicker />}><GuideShell /></Show>
+      </Show>
+      <Show when={!G.open || !G.stage}>
       <Toolbar />
       <div class="stage">
         <Workspace />
@@ -457,6 +463,7 @@ export function App() {
         </Show>
       </div>
       <DockGuides />
+      </Show>
       <DetachedPanes />
       <NotebookHost />
       {/* a drag's label, in the window the drag is in (a detached panel's too) */}

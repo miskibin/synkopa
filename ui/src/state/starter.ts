@@ -12,20 +12,22 @@
 import { SYNTH_CATALOG } from '../api/synthCatalog';
 import { FACTORY_FILES, STARTER_KIT, libPath, type FactoryFile } from '../lib/factory';
 import { scaleMask } from '../lib/pitch';
-import { PROGRESSION_TEMPLATES, euclideanOnsets } from '../lib/transforms';
+import { PROGRESSION_TEMPLATES } from '../lib/transforms';
 import { newSynthChannel } from '../lib/synth';
 import { samplerDefault, VOL_UNITY, type Channel, type Fx, type Id, type Note, type Op, type Pattern, type Project } from '../api/types';
-import { allocId } from './store';
+import { allocId, plain } from './store';
 
-export type StarterId = 'lofi' | 'pop' | 'trap' | 'house' | 'ambient';
+export type StarterId = 'trap' | 'house' | 'lofi' | 'boombap';
 
-/** A starter-kit drum slot by its rack name (`addStarterKit`'s names). */
-type KitName = 'Kick' | 'Clap' | 'Hat' | 'Snare';
+/** A drum voice by its Channel Rack name. The first four are a new project's kit channels
+ *  (`addStarterKit`), re-pointed at the genre's sample; the others are added when used. */
+export type KitName = 'Kick' | 'Snare' | 'Clap' | 'Hat' | 'Open Hat' | 'Perc';
+const KIT_ORDER: KitName[] = ['Kick', 'Snare', 'Clap', 'Hat', 'Open Hat', 'Perc'];
 
-/** One euclidean drum voice over the whole sketch: `k` onsets in `n` sixteenth slots
- *  per bar, repeated for every bar; `shift` moves the grid that many beats (0.25·n
- *  slots of the scaled span — a full backbeat is a 1-beat shift for k/n pairs). */
-interface KitVoice { kit: KitName; k: number; n: number; shift?: number; vel?: number }
+/** One drum voice: the sixteenth steps (0..15) it hits in every bar and its velocity
+ *  (`accent` steps a little louder). Written out rather than generated, so the guided
+ *  start can show the same steps as hints. */
+export interface KitVoice { kit: KitName; steps: number[]; vel: number; accent?: number[] }
 
 /** A melody step: `step` beats into the bar, `tone` indexes the chord's stack (0 root,
  *  1 third, 2 fifth, 3 seventh, 4 octave), `len` in beats. */
@@ -55,16 +57,60 @@ interface StarterStyle {
   melodyBars?: number;
   /** Chance a melody step becomes a rest (per step, seeded). */
   melodyRest: number;
+  /** Lane levels in dB (defaults: drums 0, bass -2, chords -6, melody -8): the drums lead. */
+  mix?: { drums?: number; bass?: number; chords?: number; melody?: number };
+  /** The genre's drum samples (standard-library files) per kit voice. */
+  kit: Partial<Record<KitName, string>>;
   drums: KitVoice[];
   /** Whole passes of the patterns on the playlist (2 = the sketch plays twice). */
   passes: number;
   swing?: number;
 }
 
+const EIGHTHS = [0, 2, 4, 6, 8, 10, 12, 14];
+/** The fader position for `db` (cube law: 0.7937 = 0 dB, 1.0 = +6 dB). */
+export const fader = (db: number) => Math.min(1, Math.cbrt(10 ** (db / 20) / 2));
+
 export const STYLES: (StarterStyle & { id: StarterId })[] = [
   {
+    id: 'trap', bpm: 140, key: 5, scale: 2, bars: 4, template: 'andalusian', seventh: false,
+    chords: { preset: 'Pad Dark' }, melody: { preset: 'FM Bell', oct: -1 }, bass: { file: 'bass-808-zay.flac', oct: -1 },
+    stabs: [[0, 3.75]],
+    melodySteps: [
+      { step: 0, tone: 4, len: 1.5 }, { step: 1.5, tone: 1, len: 1 }, { step: 2.5, tone: 2, len: 1.5 },
+    ],
+    melodyRest: 0.4,
+    mix: { bass: -4, chords: -8, melody: -12 },
+    kit: { Kick: 'kick-trap-hard.flac', Clap: 'clap-trap-layered.flac', Hat: 'hat-trap-classic.flac', 'Open Hat': 'hat-trap-open-smooth.flac' },
+    drums: [
+      { kit: 'Kick', steps: [0, 7, 10], vel: 1.0 },
+      { kit: 'Clap', steps: [8], vel: 0.9 },
+      { kit: 'Hat', steps: [0, 2, 4, 6, 8, 10, 12, 13, 15], vel: 0.5, accent: [0, 8] },
+      { kit: 'Open Hat', steps: [14], vel: 0.55 },
+    ],
+    passes: 2,
+  },
+  {
+    id: 'house', bpm: 124, key: 9, scale: 2, bars: 4, template: 'minloop', seventh: true,
+    chords: { preset: 'House Stab' }, melody: { preset: 'Keys House' }, bass: { preset: 'Jack Bass' },
+    stabs: [[0.5, 0.4], [1.5, 0.4], [2.5, 0.4], [3.5, 0.4]],
+    melodySteps: [{ step: 3, tone: 4, len: 0.5 }, { step: 3.5, tone: 2, len: 0.5 }],
+    melodyBars: 1,
+    melodyRest: 0.2,
+    mix: { drums: 3, bass: -3, chords: -6, melody: -12 },
+    kit: { Kick: 'kick-808-punch.flac', Clap: 'clap-tr8.flac', Hat: 'hat-tr8-closed.flac', 'Open Hat': 'hat-tr8-open.flac', Perc: 'shaker.flac' },
+    drums: [
+      { kit: 'Kick', steps: [0, 4, 8, 12], vel: 1.0 },
+      { kit: 'Clap', steps: [4, 12], vel: 0.85 },
+      { kit: 'Hat', steps: [1, 3, 5, 7, 9, 11, 13, 15], vel: 0.42 },
+      { kit: 'Open Hat', steps: [2, 6, 10, 14], vel: 0.55 },
+      { kit: 'Perc', steps: [3, 10], vel: 0.5 },
+    ],
+    passes: 2,
+  },
+  {
     id: 'lofi', bpm: 82, key: 9, scale: 2, bars: 4, template: 'minloop', seventh: true,
-    chords: { file: 'fm-piano.flac' }, melody: { file: 'kalimba.flac', oct: 1 }, bass: { preset: 'Sub Clean' },
+    chords: { preset: 'Lo-fi Keys' }, melody: { file: 'vibraphone.flac' }, bass: { preset: 'Warm Bass' },
     stabs: [[0, 3.75]],
     melodySteps: [
       { step: 0, tone: 0, len: 0.75 }, { step: 1.5, tone: 2, len: 0.5 }, { step: 2.5, tone: 4, len: 0.75 },
@@ -72,67 +118,33 @@ export const STYLES: (StarterStyle & { id: StarterId })[] = [
     ],
     melodyBars: 2,
     melodyRest: 0.35,
+    mix: { drums: 2, bass: -6, melody: -9 },
+    kit: { Kick: 'kick-rock-tape.flac', Snare: 'snare-rock-tape.flac', Hat: 'hat-rock-warm.flac', 'Open Hat': 'hat-open-choked.flac', Perc: 'shaker-small.flac' },
     drums: [
-      { kit: 'Kick', k: 2, n: 16, vel: 0.9 },
-      { kit: 'Snare', k: 2, n: 16, shift: 1, vel: 0.72 },
-      { kit: 'Hat', k: 8, n: 16, vel: 0.42 },
+      { kit: 'Kick', steps: [0, 7, 10], vel: 0.9 },
+      { kit: 'Snare', steps: [4, 12], vel: 0.75 },
+      { kit: 'Hat', steps: EIGHTHS, vel: 0.4, accent: [0, 8] },
+      { kit: 'Open Hat', steps: [14], vel: 0.4 },
+      { kit: 'Perc', steps: [3, 11], vel: 0.35 },
     ],
     passes: 2, swing: 0.14,
   },
   {
-    id: 'pop', bpm: 112, key: 0, scale: 1, bars: 4, template: 'pop', seventh: false,
-    chords: { file: 'upright-piano.flac' }, melody: { preset: 'Pluck Nylon' }, bass: { preset: 'Melodic Bass' },
-    stabs: [[0, 3.75]],
-    melodySteps: [
-      { step: 0, tone: 0, len: 0.5 }, { step: 1, tone: 2, len: 0.5 }, { step: 2, tone: 4, len: 0.5 },
-      { step: 3, tone: 3, len: 0.5 }, { step: 3.5, tone: 4, len: 0.5 },
-    ],
+    id: 'boombap', bpm: 90, key: 2, scale: 2, bars: 4, template: 'trap', seventh: true,
+    chords: { file: 'upright-piano.flac' }, melody: { file: 'vibraphone.flac' }, bass: { preset: 'Warm Bass' },
+    stabs: [[0, 1.25], [1.5, 2.25]],
+    melodySteps: [{ step: 0.5, tone: 2, len: 0.5 }, { step: 1, tone: 4, len: 1 }, { step: 3, tone: 3, len: 0.75 }],
     melodyRest: 0.3,
+    mix: { drums: 4, bass: -5, chords: -10, melody: -10 },
+    kit: { Kick: 'kick-rock-thump.flac', Snare: 'snare-rock-rimshot.flac', Hat: 'hat-rock-natural.flac', 'Open Hat': 'hat-open-choked.flac', Perc: 'tambourine-hit.flac' },
     drums: [
-      { kit: 'Kick', k: 2, n: 16, vel: 0.9 },
-      { kit: 'Snare', k: 2, n: 16, shift: 1, vel: 0.78 },
-      { kit: 'Clap', k: 2, n: 16, shift: 1, vel: 0.5 },
-      { kit: 'Hat', k: 8, n: 16, vel: 0.4 },
+      { kit: 'Kick', steps: [0, 6, 10], vel: 1.0 },
+      { kit: 'Snare', steps: [4, 12], vel: 0.9 },
+      { kit: 'Hat', steps: [0, 2, 4, 6, 8, 10, 12], vel: 0.45, accent: [4, 12] },
+      { kit: 'Open Hat', steps: [14], vel: 0.5 },
+      { kit: 'Perc', steps: [4, 12], vel: 0.3 },
     ],
-    passes: 2,
-  },
-  {
-    id: 'trap', bpm: 140, key: 5, scale: 2, bars: 4, template: 'andalusian', seventh: false,
-    chords: { preset: 'Pad Dark' }, melody: { preset: 'FM Bell' }, bass: { file: 'bass-808-sub.flac', oct: -1 },
-    stabs: [[0, 3.75]],
-    melodySteps: [
-      { step: 0, tone: 4, len: 1.5 }, { step: 1.5, tone: 1, len: 1 }, { step: 2.5, tone: 2, len: 1.5 },
-    ],
-    melodyRest: 0.4,
-    drums: [
-      { kit: 'Kick', k: 6, n: 16, vel: 1.0 },
-      { kit: 'Hat', k: 16, n: 16, vel: 0.45 },
-    ],
-    passes: 2,
-  },
-  {
-    id: 'house', bpm: 124, key: 9, scale: 2, bars: 4, template: 'minloop', seventh: true,
-    chords: { file: 'pipe-organ.flac' }, melody: null, bass: { preset: 'Jack Bass' },
-    stabs: [[0.5, 0.4], [1.5, 0.4], [2.5, 0.4], [3.5, 0.4]],
-    melodySteps: [],
-    melodyRest: 0,
-    drums: [
-      { kit: 'Kick', k: 4, n: 16, vel: 1.0 },
-      { kit: 'Clap', k: 2, n: 16, shift: 1, vel: 0.85 },
-      { kit: 'Hat', k: 4, n: 16, shift: 0.5, vel: 0.5 },
-    ],
-    passes: 2,
-  },
-  {
-    id: 'ambient', bpm: 72, key: 0, scale: 1, bars: 8, template: 'canon', seventh: true,
-    chords: { file: 'strings-tremolo.flac' }, melody: { file: 'harp.flac', oct: 1 }, bass: { preset: 'Sub Clean' },
-    stabs: [[0, 3.9]],
-    melodySteps: [
-      { step: 0, tone: 4, len: 3.5 }, { step: 2, tone: 2, len: 1.75 },
-    ],
-    melodyRest: 0.25,
-    drums: [],
-    passes: 1,
+    passes: 2, swing: 0.2,
   },
 ];
 
@@ -143,6 +155,9 @@ export const starterStyle = (id: StarterId) => STYLES.find(s => s.id === id)!;
  *  in the New project dialog re-rolls it. */
 export const STARTER_CANON_SEED = 7;
 
+/** The rack's filter groups the sketch sorts its channels into (FL's channel filter). */
+export const DRUMS = 'Drums', INSTRUMENTS = 'Instruments';
+
 const LANE_COLORS = { drums: '#e0a44a', bass: '#7c8cf8', chords: '#47b8a8', melody: '#d9678f' } as const;
 
 const factoryFile = (file: string): FactoryFile => {
@@ -151,19 +166,20 @@ const factoryFile = (file: string): FactoryFile => {
   return f;
 };
 
-/** The starter-kit sampler channel by rack name; its lib source is the fallback match
- *  (a renamed channel still resolves). Missing kit channels are created (a project
- *  without channels would have had them re-added by migrate — this is belt and braces). */
-function kitChannel(p: Project, kit: KitName): { id: Id; ops: Op[] } {
-  const [file, name] = STARTER_KIT.find(([, n]) => n === kit)!;
-  const byName = p.channels?.find(c => c.kind === 'sample' && c.name === kit);
-  if (byName) return { id: byName.id, ops: [] };
-  const path = libPath(file);
-  const src = p.sources.find(s => s.path === path);
-  const bySource = p.channels?.find(c => c.kind === 'sample' && c.source === src?.id);
-  if (bySource) return { id: bySource.id, ops: [] };
-  const f = factoryFile(file);
-  const c: Channel = { id: allocId(), name, color: f.color, kind: 'sample', source: src?.id ?? allocId(), sampler: samplerDefault(), vol: VOL_UNITY, pan: 0, mute: false, solo: false, insert: null, root: f.root };
+/** The kit channel `kit` names in the rack: the existing one by name (a new project's
+ *  Kick/Clap/Hat/Snare), re-pointed at `source` when the genre brings its own sample, or a
+ *  new sampler channel when the project has none by that name. Without a `source` the
+ *  new project's own kit sample is kept. */
+function kitChannel(p: Project, kit: KitName, source?: Id, file?: string, vol = VOL_UNITY): { id: Id; ops: Op[] } {
+  const have = p.channels?.find(c => c.kind === 'sample' && c.name === kit);
+  if (have && have.kind === 'sample') {
+    if ((source == null || have.source === source) && have.group === DRUMS && have.vol === vol) return { id: have.id, ops: [] };
+    return { id: have.id, ops: [{ op: 'putChannel', channel: { ...plain(have), source: source ?? have.source, group: DRUMS, vol } }] };
+  }
+  const base = STARTER_KIT.find(([, n]) => n === kit)?.[0];
+  const f = factoryFile(file ?? base ?? 'hat-808-open.flac');
+  const src = source ?? p.sources.find(x => x.path === libPath(f.file))?.id ?? allocId();
+  const c: Channel = { id: allocId(), name: kit, group: DRUMS, color: f.color, kind: 'sample', source: src, sampler: samplerDefault(), vol, pan: 0, mute: false, solo: false, insert: null, root: f.root };
   return { id: c.id, ops: [{ op: 'putChannel', channel: c }] };
 }
 
@@ -171,7 +187,7 @@ function kitChannel(p: Project, kit: KitName): { id: Id; ops: Op[] } {
 function synthChannel(p: Project, preset: string, insert: Id, color: string, vol: number): { id: Id; ops: Op[] } {
   const have = p.channels?.find(c => c.kind === 'synth' && c.synth.preset === preset);
   if (have) return { id: have.id, ops: [] };
-  const c = { ...newSynthChannel(SYNTH_CATALOG, allocId(), preset, color), insert, vol };
+  const c = { ...newSynthChannel(SYNTH_CATALOG, allocId(), preset, color), insert, vol, group: INSTRUMENTS };
   return { id: c.id, ops: [{ op: 'putChannel', channel: c }] };
 }
 
@@ -182,7 +198,7 @@ function sampleLane(p: Project, lane: Lane, source: Id, insert: Id, color: strin
   const bySource = p.channels?.find(c => c.kind === 'sample' && c.source === source);
   if (bySource) return { id: bySource.id, ops: [] };
   const f = factoryFile(lane.file!);
-  const c: Channel = { id: allocId(), name: f.name, color: f.color, kind: 'sample', source, sampler: samplerDefault(), vol, pan: 0, mute: false, solo: false, insert, root: f.root - 12 * (lane.oct ?? 0) };
+  const c: Channel = { id: allocId(), name: f.name, group: INSTRUMENTS, color: f.color, kind: 'sample', source, sampler: samplerDefault(), vol, pan: 0, mute: false, solo: false, insert, root: f.root - 12 * (lane.oct ?? 0) };
   return { id: c.id, ops: [{ op: 'putChannel', channel: c }] };
 }
 
@@ -196,15 +212,27 @@ function laneChannel(p: Project, lane: Lane, insert: Id, color: string, vol: num
   return synthChannel(p, lane.preset!, insert, color, vol);
 }
 
-/** The standard-library files a style's melodic lanes play, in `StarterSources` order
- *  (the action imports them before composing the batch). */
+/** The standard-library files a style plays (melodic lanes, then the kit), in the order
+ *  the action imports them before composing the batch. */
 export const styleFiles = (id: StarterId): string[] => {
   const s = starterStyle(id);
-  return [s.chords, s.melody, s.bass].flatMap(l => (l && l.file ? [l.file] : []));
+  const lanes = [s.chords, s.melody, s.bass].flatMap(l => (l && l.file ? [l.file] : []));
+  return [...new Set([...lanes, ...KIT_ORDER.flatMap(k => s.kit[k] ? [s.kit[k]!] : [])])];
 };
 
-/** The imported source ids the file-based lanes play, keyed by lane. */
-export interface StarterSources { chords?: Id; melody?: Id; bass?: Id }
+/** The imported source ids the file-based lanes and the kit play. */
+export interface StarterSources { chords?: Id; melody?: Id; bass?: Id; kit?: Partial<Record<KitName, Id>> }
+
+/** Maps `importAudio`'s source ids (in `styleFiles` order) onto the style's lanes. */
+export function starterSources(id: StarterId, files: string[], ids: Id[]): StarterSources {
+  const s = starterStyle(id), by = new Map(files.map((f, k) => [f, ids[k]]));
+  const src: StarterSources = { kit: {} };
+  if (s.chords.file) src.chords = by.get(s.chords.file);
+  if (s.melody?.file) src.melody = by.get(s.melody.file);
+  if (s.bass.file) src.bass = by.get(s.bass.file);
+  for (const k of KIT_ORDER) if (s.kit[k]) src.kit![k] = by.get(s.kit[k]!);
+  return src;
+}
 
 /** The chord the sketch plays on scale degree `deg`, as written MIDI notes (C3..B3 base
  *  register — the same register the engine's progression verb spells). */
@@ -250,15 +278,37 @@ const note = (ch: Id, step: number, len: number, p: number | undefined, v: numbe
 const clip = (id: Id, track: number, start: number, len: number, ref: Id) =>
   ({ id, track, start, len, offset: 0, kind: 'pat' as const, ref, muted: false, gain: 1, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false });
 
-/** The whole sketch as one op batch (one undo step on the fresh project). `src` names
- *  the imported sources the file-based lanes play (`styleFiles`, imported by the action
- *  like every sample); the melody/bass/chords are written note by note from the recipe
- *  and the progression template's degrees. Seeds drive only the melody's rests and the
- *  drum velocity shades, so same `seed` produces the same music. */
-export function starterOps(p: Project, id: StarterId, seed: number, src: StarterSources = {}): Op[] {
+/** The sketch's parts, apart, so the guided start can hand them out a step at a time:
+ *  `setup` (inserts, channels, the kit's samples, tempo and key) and one pattern per lane
+ *  with its notes. `drumBars` sets the drum pattern's length (the guided start teaches a
+ *  one-bar beat; the sketch writes the whole form). */
+export interface StarterPlan {
+  setup: Op[];
+  drums: Pattern; bass: Pattern; chords: Pattern; melody: Pattern | null;
+  /** The kit channel per voice the recipe plays. */
+  kit: Partial<Record<KitName, Id>>;
+  /** Lane channels (the guided start selects them). */
+  ch: { bass: Id; chords: Id; melody: Id | null };
+}
+
+/** The drum hits of one voice over `bars` bars: the recipe's steps every bar, the hats'
+ *  velocities shaded by the seed so a loop does not sound like a machine gun. */
+export function drumNotes(v: KitVoice, ch: Id, bars: number, seed: number): Note[] {
+  const out: Note[] = [];
+  for (let bar = 0; bar < bars; bar++) {
+    for (const st of v.steps) {
+      const shade = v.kit === 'Hat' ? (seeded(seed, bar * 16 + st + 101) - 0.5) * 0.12 : 0;
+      const vel = Math.min(1, Math.max(0.05, v.vel + (v.accent?.includes(st) ? 0.15 : 0) + shade));
+      out.push(note(ch, bar * 4 + st / 4, 0.25, undefined, Math.round(vel * 100) / 100, true));
+    }
+  }
+  return out;
+}
+
+export function starterPlan(p: Project, id: StarterId, seed: number, src: StarterSources = {}, drumBars?: number): StarterPlan {
   const style = starterStyle(id);
-  const ops: Op[] = [];
-  const push = (...made: Op[]) => ops.push(...made);
+  const setup: Op[] = [];
+  const push = (...made: Op[]) => setup.push(...made);
 
   // mixer inserts per lane (the kit already sits on 1–4): the user can mix each lane
   // without opening its channel, and stems keep the lanes apart
@@ -274,62 +324,67 @@ export function starterOps(p: Project, id: StarterId, seed: number, src: Starter
   const hasMelody = style.melody != null && style.melodySteps.length > 0;
   if (hasMelody) ins(7, 'Melody', LANE_COLORS.melody, 0.3);
 
-  const chords = laneChannel(p, style.chords, 6, LANE_COLORS.chords, 1.0, src.chords);
+  const mix = { drums: 0, bass: -2, chords: -6, melody: -8, ...style.mix };
+  const chords = laneChannel(p, style.chords, 6, LANE_COLORS.chords, fader(mix.chords), src.chords);
   push(...chords.ops);
-  const melody = hasMelody ? laneChannel(p, style.melody!, 7, LANE_COLORS.melody, 0.95, src.melody) : null;
+  const melody = hasMelody ? laneChannel(p, style.melody!, 7, LANE_COLORS.melody, fader(mix.melody), src.melody) : null;
   if (melody) push(...melody.ops);
-  const bass = laneChannel(p, style.bass, 5, LANE_COLORS.bass, 1.0, src.bass);
+  const bass = laneChannel(p, style.bass, 5, LANE_COLORS.bass, fader(mix.bass), src.bass);
   push(...bass.ops);
 
-  // drums: the scaled euclid grid per voice; `shift` beats move the whole voice (a
-  // backbeat is shift 1 — the rotation collapses unless it is computed on the scaled span)
-  const voices = style.drums.map(v => {
-    const ch = kitChannel(p, v.kit);
+  // the kit: every voice the recipe plays, on the genre's own sample where it has one
+  const kit: Partial<Record<KitName, Id>> = {};
+  for (const v of style.drums) {
+    if (kit[v.kit] != null) continue;
+    const ch = kitChannel(p, v.kit, src.kit?.[v.kit], style.kit[v.kit], fader(mix.drums));
     push(...ch.ops);
-    const k = v.k * style.bars, n = v.n * style.bars;
-    const rot = v.shift ? Math.round(v.shift * n / (style.bars * 4)) : 0;
-    return { ch: ch.id, k, n, rotate: rot, vel: v.vel };
-  });
-  const len = style.bars * 4;
-  const lane = (name: string, color: string, notes: Note[]): Pattern =>
-    ({ id: allocId(), name, color, len, minLen: len, notes, bar: 4, ...(style.swing ? { swing: style.swing } : {}) });
+    kit[v.kit] = ch.id;
+  }
+  // the new project's kit voices the genre does not play leave the rack (trap has no snare)
+  for (const [, name] of STARTER_KIT) {
+    if (kit[name as KitName] != null) continue;
+    const c = p.channels?.find(x => x.kind === 'sample' && x.name === name);
+    if (c && !p.patterns.some(pt => pt.notes.some(n => n.ch === c.id))) push({ op: 'removeChannel', id: c.id });
+  }
 
-  // trap's halftime clap lands where a grid cannot: written straight into the pattern
-  // (a kit without a Clap channel gets one, in the same undo step as the rest)
-  const clap = id === 'trap' ? kitChannel(p, 'Clap') : null;
-  if (clap) push(...clap.ops);
-  const trapClaps: Note[] = clap
-    ? [2, 2 + style.bars * 4 / 2].map(step => note(clap.id, step, 0.3, undefined, 0.9, true))
-    : [];
-  const patDrums = style.drums.length || trapClaps.length ? lane('Drums', LANE_COLORS.drums, trapClaps) : null;
+  // the playlist rows the lanes play on carry the lanes' names (the sketch's clips go there)
+  ['Drums', 'Bass', 'Chords', 'Melody'].forEach((name, i) => {
+    const tr = p.tracks[i];
+    if (tr && tr.name !== name) push({ op: 'putTrack', track: { ...plain(tr), name } });
+  });
+  push({ op: 'setBpm', bpm: style.bpm });
+  push({ op: 'setKey', key: style.key, scale: style.scale });
+
+  const len = style.bars * 4;
+  const lane = (name: string, color: string, notes: Note[], beats = len): Pattern =>
+    ({ id: allocId(), name, color, len: beats, minLen: beats, notes, bar: 4, ...(style.swing ? { swing: style.swing } : {}) });
+
+  const dBars = drumBars ?? style.bars;
+  const patDrums = lane('Drums', LANE_COLORS.drums, style.drums.flatMap(v => drumNotes(v, kit[v.kit]!, dBars, seed)), dBars * 4);
 
   // chords: the template's degrees spelled directly (a root's offset is not the degree —
   // inverting through the pitch once spelled half the progressions from the wrong degree)
   const roots = progressionRoots(style.key, style.scale, style.template, style.bars);
   const tpl = PROGRESSION_TEMPLATES.find(([tid]) => tid === style.template)?.[1] ?? [];
-  const chordNotes: Note[] = roots.flatMap((root, bar) =>
+  const chordNotes: Note[] = roots.flatMap((_root, bar) =>
     style.stabs.map(([step, noteLen]) =>
       chordTones(style.key, style.scale, tpl[bar % tpl.length] ?? 0, style.seventh)
         .map((midi, i) => note(chords.id, bar * 4 + step, noteLen, midi, i === 0 ? 0.9 : 0.8)))).flat();
   const patChords = lane('Chords', LANE_COLORS.chords, chordNotes);
 
-  // bass: follows the kick's grid (the genre's groove), the bar's root an octave down
+  // bass: follows the kick (the genre's groove), the bar's root an octave down
   const kick = style.drums.find(v => v.kit === 'Kick');
   const bassSteps: number[] = [];
-  if (kick) {
-    for (let bar = 0; bar < style.bars; bar++) {
-      const onsets = euclideanOnsets(kick.k, kick.n, Math.round((kick.shift ?? 0) * kick.n / 4));
-      const slot = 4 / kick.n;
-      onsets.forEach((on, i) => { if (on) bassSteps.push(bar * 4 + i * slot); });
-    }
-  } else {
-    for (let bar = 0; bar < style.bars; bar++) bassSteps.push(bar * 4);
+  for (let bar = 0; bar < style.bars; bar++) {
+    for (const st of kick ? kick.steps : [0]) bassSteps.push(bar * 4 + st / 4);
   }
+  const house = id === 'house';
   const bassNotes: Note[] = bassSteps.map((step, i) => {
     const bar = Math.min(style.bars - 1, Math.floor(step / 4));
-    const pitch = progressionRoots(style.key, style.scale, style.template, style.bars)[bar] - 12;
-    const house = id === 'house';
-    return note(bass.id, step, house ? 0.35 : 1.25, house && i % 4 === 3 ? pitch + 12 : pitch, house ? 0.9 : 0.95, false);
+    const pitch = roots[bar] - 12;
+    const next = bassSteps[i + 1] ?? len;
+    const hold = house ? 0.35 : Math.max(0.25, Math.min(1.5, next - step - 0.05));
+    return note(bass.id, step, hold, house && i % 4 === 3 ? pitch + 12 : pitch, house ? 0.9 : 0.95, false);
   });
   const patBass = lane('Bass', LANE_COLORS.bass, bassNotes);
 
@@ -338,6 +393,8 @@ export function starterOps(p: Project, id: StarterId, seed: number, src: Starter
   // takes the chord of the bar it sounds in — a step past the bar line follows the next
   // chord, never the one it was written against; a phrase tail past the pattern end drops.
   const phraseBars = style.melodyBars ?? 1;
+  // a synth preset has no root note to carry `oct` (a sample lane's does): its notes move
+  const presetOct = style.melody?.preset ? 12 * (style.melody.oct ?? 0) : 0;
   let restSalt = 0;
   const melodyNotes: Note[] = hasMelody && melody
     ? Array.from({ length: Math.ceil(style.bars / phraseBars) }, (_, phrase) =>
@@ -347,25 +404,37 @@ export function starterOps(p: Project, id: StarterId, seed: number, src: Starter
           if (at >= len) return [];
           const tones = chordTones(style.key, style.scale, tpl[Math.floor(at / 4) % tpl.length] ?? 0, style.seventh);
           const wide = tones.concat(tones[0] + 12); // the octave the melody steps can reach
-          return [note(melody.id, at, ms.len, wide[Math.min(ms.tone, wide.length - 1)] + 12, 0.75)];
+          return [note(melody.id, at, ms.len, wide[Math.min(ms.tone, wide.length - 1)] + 12 + presetOct, 0.75)];
         })).flat()
     : [];
   const patMelody = hasMelody ? lane('Melody', LANE_COLORS.melody, melodyNotes) : null;
 
-  push(...[patDrums, patBass, patChords, patMelody].flatMap(l => l ? [{ op: 'putPattern', pattern: l } as Op] : []));
+  return { setup, drums: patDrums, bass: patBass, chords: patChords, melody: patMelody, kit, ch: { bass: bass.id, chords: chords.id, melody: melody?.id ?? null } };
+}
 
-  push({ op: 'setBpm', bpm: style.bpm });
-  push({ op: 'setKey', key: style.key, scale: style.scale });
+/** Playlist clips laying `pats` (track order) end to end for `beats` beats (the last one
+ *  cut to fit). */
+export function laneClips(pats: (Pattern | null)[], beats: number, from = 0): Op {
+  const clips = pats.flatMap((pt, track) => {
+    if (!pt) return [];
+    const n = Math.max(1, Math.ceil(beats / pt.len - 1e-9));
+    return Array.from({ length: n }, (_, k) => clip(allocId(), track, from + k * pt.len, Math.min(pt.len, beats - k * pt.len), pt.id));
+  });
+  return { op: 'putClips', clips };
+}
 
-  if (patDrums && voices.length) {
-    push({ op: 'transformNotes', pattern: patDrums.id, seed, verb: { kind: 'euclidDrums', voices, bars: style.bars } });
-  }
-
-  const lanes: [Pattern | null, number][] = [[patDrums, 0], [patBass, 1], [patChords, 2], [patMelody, 3]];
-  const clips = lanes.flatMap(([l, track]) => l
-    ? Array.from({ length: style.passes }, (_, pass) => clip(allocId(), track, pass * len, len, l.id))
-    : []);
-  push({ op: 'putClips', clips });
-
-  return ops;
+/** The whole sketch as one op batch (one undo step on the fresh project). `src` names
+ *  the imported sources the file-based lanes and the kit play (`styleFiles`, imported by
+ *  the action like every sample); everything else is written note by note from the
+ *  recipe and the progression template's degrees. The seed drives only the melody's
+ *  rests and the hats' velocity shades, so the same `seed` produces the same music. */
+export function starterOps(p: Project, id: StarterId, seed: number, src: StarterSources = {}): Op[] {
+  const style = starterStyle(id);
+  const plan = starterPlan(p, id, seed, src);
+  const pats = [plan.drums, plan.bass, plan.chords, plan.melody];
+  return [
+    ...plan.setup,
+    ...pats.flatMap(pt => pt ? [{ op: 'putPattern', pattern: pt } as Op] : []),
+    laneClips(pats, style.bars * 4 * style.passes),
+  ];
 }
