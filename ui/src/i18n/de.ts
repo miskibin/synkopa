@@ -3777,8 +3777,6 @@ export const de: Record<keyof typeof en, string> = {
   "d.news.count": "{n} Veröffentlichungen, neueste zuerst",
   "d.news.versions": "Versionen",
   "d.news.latest": "Neueste",
-  "d.news.discord": "Discord",
-  "d.news.discord.tip": "Tritt der Synkopa-Community auf Discord bei: Feedback, Fragen und Ideen",
   "d.welcome.title": "Willkommen bei Synkopa",
   "d.welcome.body": "Mit dem Demoprojekt beginnen? OBSIDIAN 2093 ist ein fertiger Trap-Song über 40 Takte: Drücken Sie die Leertaste, um ihn anzuhören, und erkunden Sie dann seine Patterns, den Mixer, die Effekte und die Automation.",
   "d.welcome.later": "Sie können es jederzeit über Datei → Demoprojekt öffnen aufrufen.",

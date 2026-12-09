@@ -3781,8 +3781,6 @@ export const ru: Record<keyof typeof en, string> = {
   "d.news.count": "Выпусков: {n}, сначала новые",
   "d.news.versions": "Версии",
   "d.news.latest": "Последняя",
-  "d.news.discord": "Discord",
-  "d.news.discord.tip": "Присоединяйтесь к сообществу Synkopa в Discord: отзывы, вопросы и идеи",
   "d.welcome.title": "Добро пожаловать в Synkopa",
   "d.welcome.body": "Начать с демопроекта? OBSIDIAN 2093 — готовый трек в стиле трэп длиной 40 тактов: нажмите Space, чтобы послушать его, а затем изучите паттерны, микшер, эффекты и автоматизацию.",
   "d.welcome.later": "Его можно открыть в любой момент через Файл → Открыть демопроект.",
