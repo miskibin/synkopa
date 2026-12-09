@@ -3314,6 +3314,8 @@ button.chip { color: var(--fg); }
 .gtick { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--line); font: 700 10px var(--sans); color: var(--fg2); }
 .gtasks li.cur .gtick { background: var(--blue); color: var(--on-accent); }
 .gtasks li.done .gtick { background: color-mix(in srgb, var(--green) 30%, transparent); color: var(--green); }
+.gadded { margin: 0; padding: 8px 10px; border-radius: 7px; background: color-mix(in srgb, var(--green) 12%, transparent); color: var(--fg-hi); line-height: 1.45; }
+.glimit { margin: 0; padding: 8px 10px; border-radius: 7px; border: 1px dashed var(--line); color: var(--fg2); line-height: 1.45; }
 .gwin { margin: 0; padding: 10px; border-radius: 7px; background: color-mix(in srgb, var(--green) 14%, transparent); color: var(--fg-hi); line-height: 1.45; }
 .gacts { margin-top: auto; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-top: 8px; }
 .gacts .smallbtn { height: 26px; padding: 0 10px; font-size: 12px; }
