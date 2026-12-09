@@ -483,31 +483,32 @@ pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[Voice
     // Banks without a variance model sing the acoustic's default expression:
     // zero tension and breathiness (their acoustic was trained without those
     // embeds, so nothing is lost).
-    let (breathiness, tension) = if sessions.variance.is_none() {
-        (vec![0.0; n_frames], vec![0.0; n_frames])
-    } else {
-        let enc = {
-            let mut encoder = sessions.variance_linguistic.as_ref().unwrap().lock();
-            let out = encoder
-                .run(ort::inputs![tensor_i64_2(&tokens)?, tensor_i64_2(&langs)?, tensor_i64_2(&ph_dur)?])
-                .map_err(|e| format!("variance encoder failed: {e}"))?;
-            take_f32(&out, 0, "variance encoder")?
-        };
-        let variance_spk = broadcast(&bank.variance_embed, n_frames)?;
-        let mut variance = sessions.variance.as_ref().unwrap().lock();
-        let out = variance
-            .run(ort::inputs![
-                tensor_f32_3(&enc, n_tokens, bank.hidden_size)?,
-                tensor_i64_2(&ph_dur)?,
-                tensor_f32_2(&melody)?,
-                tensor_f32_2(&vec![0.0; n_frames])?,
-                tensor_f32_2(&vec![0.0; n_frames])?,
-                tensor_bool_3(&vec![true; n_frames * 2], n_frames, 2)?,
-                tensor_f32_3(&variance_spk, n_frames, bank.hidden_size)?,
-                scalar_i64(opts.variance_steps)?
-            ])
-            .map_err(|e| format!("variance model failed: {e}"))?;
-        (take_f32(&out, 0, "variance model")?, take_f32(&out, 1, "variance model")?)
+    let (breathiness, tension) = match (sessions.variance.as_ref(), sessions.variance_linguistic.as_ref()) {
+        (Some(variance), Some(encoder)) => {
+            let enc = {
+                let mut encoder = encoder.lock();
+                let out = encoder
+                    .run(ort::inputs![tensor_i64_2(&tokens)?, tensor_i64_2(&langs)?, tensor_i64_2(&ph_dur)?])
+                    .map_err(|e| format!("variance encoder failed: {e}"))?;
+                take_f32(&out, 0, "variance encoder")?
+            };
+            let variance_spk = broadcast(&bank.variance_embed, n_frames)?;
+            let mut variance = variance.lock();
+            let out = variance
+                .run(ort::inputs![
+                    tensor_f32_3(&enc, n_tokens, bank.hidden_size)?,
+                    tensor_i64_2(&ph_dur)?,
+                    tensor_f32_2(&melody)?,
+                    tensor_f32_2(&vec![0.0; n_frames])?,
+                    tensor_f32_2(&vec![0.0; n_frames])?,
+                    tensor_bool_3(&vec![true; n_frames * 2], n_frames, 2)?,
+                    tensor_f32_3(&variance_spk, n_frames, bank.hidden_size)?,
+                    scalar_i64(opts.variance_steps)?
+                ])
+                .map_err(|e| format!("variance model failed: {e}"))?;
+            (take_f32(&out, 0, "variance model")?, take_f32(&out, 1, "variance model")?)
+        }
+        _ => (vec![0.0; n_frames], vec![0.0; n_frames]),
     };
 
     // 2. acoustic: mel spectrogram. Depth is capped by the bank's max_depth
