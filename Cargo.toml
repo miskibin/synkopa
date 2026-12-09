@@ -20,6 +20,7 @@ members = [
     "crates/stretch",
     "crates/demo-synth",
     "crates/stems",
+    "crates/cleanup",
     "crates/chords",
     "crates/structure",
     "crates/game",
@@ -69,6 +70,7 @@ wave-plugin-scan = { path = "crates/plugin-scan" }
 wave-session = { path = "crates/session" }
 wave-rmvpe = { path = "crates/rmvpe" }
 wave-stems = { path = "crates/stems" }
+wave-cleanup = { path = "crates/cleanup" }
 wave-chords = { path = "crates/chords" }
 wave-structure = { path = "crates/structure" }
 wave-game = { path = "crates/game" }

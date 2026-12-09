@@ -6193,6 +6193,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "wave-cleanup"
+version = "0.4.0"
+dependencies = [
+ "hound",
+ "ort",
+ "parking_lot",
+ "realfft",
+ "wave-engine",
+ "wave-rmvpe",
+ "wave-stems",
+]
+
+[[package]]
 name = "wave-cli"
 version = "0.4.0"
 dependencies = [

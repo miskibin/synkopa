@@ -1,0 +1,27 @@
+//! Evaluation with a known answer: `shadow in.wav out.wav amount...` where `in.wav` holds the
+//! clean take in channel 0 and the noise alone in channel 1. The analysis and the gate see their
+//! mean power (the mix's, up to a constant), and the gains land on each channel separately, so
+//! `out` channel 0 is what the denoiser does to the wanted sound and channel 1 what is left of
+//! the noise. With several amounts, writes `out` with `_<amount>` before the extension.
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let mut r = hound::WavReader::open(&args[1]).expect("input wav");
+    let spec = r.spec();
+    assert_eq!(spec.channels, 2);
+    let data: Vec<f32> = r.samples::<f32>().map(Result::unwrap).collect();
+    let chans: Vec<Vec<f32>> = (0..2).map(|c| data.iter().skip(c).step_by(2).copied().collect()).collect();
+    let a = wave_cleanup::analyze(&chans, spec.sample_rate);
+    for amt in &args[3..] {
+        let amount: f32 = amt.parse().unwrap();
+        let mut out = chans.clone();
+        wave_cleanup::gate::denoise(&mut out, spec.sample_rate, &a.noise, wave_cleanup::max_reduction_db(amount), &mut |_| true).unwrap();
+        let path = args[2].replace(".wav", &format!("_{amt}.wav"));
+        let mut w = hound::WavWriter::create(&path, spec).unwrap();
+        for i in 0..out[0].len() {
+            w.write_sample(out[0][i]).unwrap();
+            w.write_sample(out[1][i]).unwrap();
+        }
+        w.finalize().unwrap();
+    }
+}
