@@ -90,7 +90,7 @@ export function toggleChannelWindow(id: Id, settings = false) {
   if (kind === 'plugin' && !settings) { togglePlugin(id, () => toggleChannelWindow(id, true)); return; }
   if (settings && chanWin()?.id === id) return;
   if (chanWin()?.id === id) { closeChannelWindow(); return; }
-  const width = kind === 'synth' || kind === 'hybrid' ? 900 : kind === 'keys' ? 980 : kind === 'resonator' ? 880 : kind === 'musicbox' ? 700 : kind === 'plugin' ? 560 : Math.min(620, window.innerWidth - 20);
+  const width = kind === 'synth' || kind === 'hybrid' ? 900 : kind === 'keys' ? 980 : kind === 'resonator' ? 960 : kind === 'musicbox' ? 760 : kind === 'plugin' ? 560 : Math.min(620, window.innerWidth - 20);
   // beside the Channel Rack: the floating window, or the docked panel's place on screen
   const dk = docked('rack') ? document.querySelector('.rackwin')?.getBoundingClientRect() : undefined;
   const r = dk ? { x: dk.left, y: dk.top, w: dk.width } : U.rackWin, W = window.innerWidth;

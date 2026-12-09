@@ -54,11 +54,16 @@ const BLOCKED = ['pointerdown', 'mousedown', 'pointerup', 'click', 'dblclick', '
 /** A new window's size when the panel has never been detached: its floating size in the main window. */
 const DEFAULT: Record<PaneId, { w: number; h: number }> = { rack: { w: 720, h: 420 }, roll: { w: 1100, h: 620 }, mix: { w: 1100, h: 460 } };
 
+/** Screen coordinates at or below this are a minimized window's parking spot, not a place. */
+const MINIMIZED = -30000;
 /** The window's place now (screen px), or null when the browser does not tell. */
 function rectOf(w: Window): Geo | null {
   try {
+    // a minimized window (Windows parks it at -32000, -32000; a hidden document reports whatever
+    // the OS has) is not a place to come back to
+    if (w.document.hidden) return null;
     const g = { x: w.screenX, y: w.screenY, w: w.innerWidth, h: w.innerHeight };
-    return g.w >= 100 && g.h >= 100 ? g : null;
+    return g.w >= 100 && g.h >= 100 && g.x > MINIMIZED && g.y > MINIMIZED ? g : null;
   } catch { return null; }
 }
 function remember(id: PaneId, w: Window) {
@@ -208,5 +213,5 @@ if (typeof window !== 'undefined' && window.addEventListener) {
   window.addEventListener('pagehide', () => { for (const id of [...pops.keys()]) closeWindow(id); });
 }
 
-/** Test hook: the open windows. */
+/** The open windows, by panel (a system drop on one is hit-tested in its document; tests). */
 export const detachedWindows = () => new Map([...pops].map(([id, p]) => [id, p.w]));

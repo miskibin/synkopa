@@ -1,0 +1,45 @@
+# What is in Synkopa
+
+Everything below is in the single free build. Back to the [README](README.md).
+
+## What is in the box
+
+| Area | Included in the single free build |
+| --- | --- |
+| **Arranging** | Pattern, audio, and automation clips on free lanes; slice, fade, reverse, normalize; edge time-stretching (`Shift+M`, pitch-preserving or resampled); on-clip automation curves; export selected clips or loop range in place; named timeline markers (`Alt+T`) to jump between and loop song sections |
+| **Writing** | Step sequencer with swing, velocity, key, pan, and shift lanes; piano roll with scale guides and vocal pitch reference; typing keyboard and MIDI keyboard input; MIDI import and export; sample browser with favourites and recent samples |
+| **Instruments** | Two-oscillator wavetable [synth](docs/synth.md) (unison, mod matrix, 46 presets); [Synkopa Instruments](docs/keys.md) (17 sampled instruments: Grand Piano bundled + Upright, Wurlitzer, CP80, Pianet T, FM Electric Piano, String Section, Solo Violin, Harp, Flute, Hollow Body & Jazz Guitars, Vibraphone, Marimba, Glockenspiel, Tubular Bells, Kalimba); [Hybrid](docs/hybrid.md) (those recordings layered with the synth in one voice, 13 presets); Music Box; slice-mode sampler (chop at transients or equal slices, dump to pattern) with built-in drum/tonal library and downloadable CC0 kits |
+| **Mixing (26 effects)** | 24-band dynamic EQ, compressor, FET compressor, gate, resonant filter, [saturator](docs/saturator.md), delay, [reverb, limiter](docs/reverb-limiter-v2.md), de-esser, denoiser, pitch correction, voice, vocal rider, halftime, warp, chorus, phaser, stereo imager with bass mono, OTT-style multiband, tempo-synced ducking (sidechain pump without kick routing), Chords (shows the chord now and next, on piano and guitar), [Patina](docs/patina.md) lo-fi character (vinyl and tape noise, wobble, drive, bit crushing, tape wear), [Bloom](docs/bloom.md) (a granular cloud, key-tuned resonators and a pitch-shifting shimmer that turn recorded chords into pads, drones, bells and patterns), a Master that listens to the whole song and masters it to a loudness target, loudness analyzer (LUFS, true peak); sidechain routing (`Sidechain to →` with ghost-kick option); saved mixer FX chains; dockable/floating/maximizable mixer (`F9`) with peak and RMS meters; insert-to-insert routing and plugin delay compensation |
+| **Recording & vocals** | Loop recording with takes and comping, measured latency compensation, live monitoring; note-level pitch editor, live pitch correction, Tune to Reference, vocal rider, one-command Auto Vocal |
+| **Offline audio tools** | Local stem separation (HTDemucs, 90 MB MIT) extracting stems onto tracks below the clip; local chord detection (ChordMini, 17 MB MIT) sending voiced chords straight to a piano roll pattern |
+| **Plugins & audio I/O** | VST3 instruments and effects (Windows, macOS & Linux); LV2 effects (Linux); native plugin editor windows on Windows and Linux where supported, otherwise Synkopa's parameter UI; out-of-process plugin scanning; WASAPI and ASIO (Windows), ALSA and JACK / PipeWire JACK (Linux), Core Audio (macOS) |
+| **Export & sharing** | Offline bounce of song, loop, or single pattern to 16-/24-bit PCM or 32-bit float WAV, lossless FLAC (16/24-bit), or MP3; mix and per-insert stem export; project templates (`File → Save as template…`, `New from template`); portable project ZIP export (`File → Export project as ZIP`) |
+| **Languages** | English, Polish, German and Russian |
+
+## How Synkopa fits next to other DAWs
+
+Synkopa borrows FL Studio's workflow, so that is the primary comparison. FL Studio has more than twenty-five years behind it and wins on ecosystem and breadth.
+
+| | Synkopa 0.9 | FL Studio |
+| --- | --- | --- |
+| Price | Free (one build, no account) | $99 to $449 depending on edition (regular prices) |
+| Source code | Open (AGPL-3.0) | Closed |
+| Platforms | Windows, macOS (Apple Silicon), Linux | Windows, macOS |
+| Audio recording & comping | Included | Producer edition ($179) or higher |
+| Vocal pitch editing | Included (pitch editor, live tune, Tune to Reference, Auto Vocal) | NewTone and Pitcher in Signature ($269) or higher |
+| Stems & chord detection | Included offline (HTDemucs stems, ChordMini chords → piano roll) | Stem separation in Producer or higher; chord detection panel since FL Studio 2026 |
+| Built-in instruments & effects | Wavetable synth, 17 sampled instruments, sampler, 26 effects | More than a hundred across editions |
+| Third-party plugins | VST3 instruments & effects (Win/macOS/Linux); LV2 effects (Linux) | VST/VST3/AU/CLAP and native formats |
+| Automation & AI agents | Local CLI (`synkopa`) edits the open project and measures renders; the same commands as MCP tools (`synkopa mcp`) | Python scripting (MIDI controllers, piano roll); Gopher, an in-app assistant (experimental); the command line only renders |
+| Maturity | Version 0.9, active development; expect rough edges | Since 1998, huge community, tutorials, sample packs |
+
+*FL Studio 2026, checked 26 November 2026; see Image-Line's edition comparison for current prices. A sourced table that also covers LMMS and Zrythm: [Synkopa vs FL Studio vs LMMS vs Zrythm](https://miskibin.github.io/synkopa/compare.html). FL Studio is a trademark of Image-Line, and Synkopa is not affiliated with it.*
+
+**Comparing with other free & open-source DAWs:**
+
+- **LMMS:** Also uses an FL Studio-style pattern and beat/bassline workflow, but does not record audio. Choose Synkopa if you want that pattern workflow together with audio recording, comping, vocal pitch editing, VST3/LV2 support on Linux/Windows, and a modern Rust engine.
+- **Nota:** Another free, open-source cross-platform desktop DAW (C++20 / Avalonia / JUCE). Nota follows a traditional linear track-based workflow; choose Synkopa if you prefer FL Studio's pattern / Channel Rack / free playlist model, built-in vocal tuning and offline stems/chords, or a scriptable live CLI.
+- **Ardour:** Mature open-source DAW built around traditional multitrack studio recording, mixing, and post-production. Choose Ardour for large acoustic/band recording sessions or film post; choose Synkopa for fast FL-style beatmaking and vocal production.
+- **Ableton Live / Bitwig Studio:** The arrangement view feels familiar, but Synkopa has no Session view or clip launcher yet. If you compose or perform by launching clips, Synkopa does not replace Live or Bitwig.
+- **Browser DAWs:** Synkopa is a native desktop app with direct ASIO/WASAPI/JACK/Core Audio I/O, local file storage, native VST3/LV2 hosting, and offline operation—no browser audio sandbox or subscription.
+

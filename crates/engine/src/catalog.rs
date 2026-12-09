@@ -316,8 +316,12 @@ pub fn params(kind: FxKind) -> &'static [ParamDef] {
         choice("slope", "Slope", 2.0, &["0 dB", "3 dB", "4.5 dB"]),
     ];
     // the Chords effect changes nothing in the sound: what its window names and how it shows it
-    const CHORDS: &[ParamDef] =
-        &[choice("detail", "Chords", 0.0, &["Full", "Simple"]), choice("capo", "Capo", 0.0, &["None", "1", "2", "3", "4", "5", "6", "7"])];
+    // (`names` only matters with a capo: name the chords as sounding, or as the shapes fingered above the capo)
+    const CHORDS: &[ParamDef] = &[
+        choice("detail", "Chords", 0.0, &["Full", "Simple"]),
+        choice("capo", "Capo", 0.0, &["None", "1", "2", "3", "4", "5", "6", "7"]),
+        choice("names", "Names", 0.0, &["Sounding", "Capo shapes"]),
+    ];
     // order = dsp::multiband::idx
     const MULTIBAND: &[ParamDef] = &[
         p("depth", "Depth", 0.0, 100.0, 40.0, "%", false),

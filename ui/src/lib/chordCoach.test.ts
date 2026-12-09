@@ -1,7 +1,7 @@
 // Mirrors crates/engine/src/chord_coach.rs tests: the mock must name chords like the engine.
 import { describe, expect, it } from 'vitest';
 import type { ChordSegment } from '../api/types';
-import { chordAt, chordsOfNotes, finishChords, nameChord, nextChord, uncovered, type Sounding } from './chordCoach';
+import { chordAt, chordsOfNotes, finishChords, nameChord, nextChord, uncovered, upcoming, type Sounding } from './chordCoach';
 
 const pcs = (keys: number[]) => { const w = new Array(12).fill(0); for (const k of keys) w[k % 12] += 1; return w; };
 const chord = (at: number, len: number, keys: number[]): Sounding[] => keys.map(key => ({ start: at, end: at + len, key, vel: 0.8 }));
@@ -54,5 +54,25 @@ describe('chord coach routing (engine mirror)', () => {
     expect(feeds(muted, heard(muted), 1, 1)).toBe(true);
     const down = { inserts: [ins(0), ins(1, { vol: 0 })] } as never;
     expect(feeds(down, heard(down), 1, 0)).toBe(false);
+  });
+});
+
+describe('chord coach countdown in a loop', () => {
+  const seg = (name: string, start: number, end: number) => ({ name, start, end, from: 'notes' }) as never;
+  const cs = [seg('C', 0, 8), seg('G', 8, 16), seg('Am', 16, 24)];
+  it('counts down along the song without a loop', () => {
+    expect(upcoming(cs, 12, null)).toEqual({ index: 2, inBeats: 4 });
+  });
+  it('names the chord the loop wraps to, not the one past its end', () => {
+    expect(upcoming(cs, 12, { a: 0, b: 16 })).toEqual({ index: 0, inBeats: 4 });
+    expect(upcoming(cs, 4, { a: 0, b: 16 })).toEqual({ index: 1, inBeats: 4 });
+    // a loop starting mid-chord: G sounds at its start
+    expect(upcoming(cs, 20, { a: 12, b: 24 })).toEqual({ index: 1, inBeats: 4 });
+  });
+  it('shows no change when one chord fills the whole loop', () => {
+    expect(upcoming(cs, 3, { a: 0, b: 8 }).index).toBe(-1);
+  });
+  it('ignores a loop the playhead is outside of', () => {
+    expect(upcoming(cs, 20, { a: 0, b: 16 })).toEqual({ index: -1, inBeats: 0 });
   });
 });

@@ -6,7 +6,7 @@ import { listen } from '@tauri-apps/api/event';
 import type { BeatRange } from '../lib/patLoop';
 import type { MidiMap, 
   ClipSample, PreviewWave,
-  AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Relinked, RelinkSearch,
+  AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Relinked, RelinkSearch,
   KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect,
   AudioToMidiArgs, AudioToMidiResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress, ChordAnalysis, ChordDetail, ChordModelStatus, InsertChords, StructureModelStatus, StructureProgress, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult,
 } from './types';
@@ -14,7 +14,8 @@ import type { MidiMap,
 /** A key pressed (`down`) or released in a focused plugin window that Synkopa answers (`KeyboardEvent.code` / `.key`). */
 export interface PluginKey { id: Id; code: string; key: string; down: boolean; shift: boolean; ctrl: boolean; alt: boolean }
 
-export interface OsDropEvent { type: 'over' | 'drop' | 'leave'; paths: string[]; x: number; y: number }
+/** `panel`: the drop is on that detached panel's window, `x, y` in its client area (else the main window's). */
+export interface OsDropEvent { type: 'over' | 'drop' | 'leave'; paths: string[]; x: number; y: number; panel?: 'rack' | 'roll' | 'mix' }
 
 /** A rectangle in the main window's client area, logical pixels (CSS pixels at 100 % zoom). */
 export interface LogicalRect { x: number; y: number; w: number; h: number }
@@ -273,15 +274,17 @@ export interface Backend {
   melodyChannels(clipId: Id): Promise<MelodyChannel[]>;
   /** The notes `channel` plays over the clip as a melody reference (a copy; `span`: seconds of the source). */
   melodyReference(clipId: Id, channel: Id, span?: [number, number] | null): Promise<{ melody: Melody; fit: number }>;
-  /** Play a file alone (the Browser's preview); resolves with its length and waveform (the toolbar's status line). */
+  /** Start a Generate audio session or recheck setup for the same ID. Hiding the dialog leaves it active. */
   sketchOpen(id: string): Promise<{ ready: boolean; root: string; installable: boolean }>;
   sketchInstall(id: string, progress: (done: number, total: number) => void): Promise<void>;
   sketchSlip(id: string, index: number, start: number): Promise<{peaks:number[]; start:number}>;
+  /** Discard unplaced takes and cancel pending work for this session. */
   sketchClose(id: string): Promise<void>;
   sketchCancel(id: string): Promise<void>;
   sketchGenerate(id: string, request: { prompt: string; bpm: number; bars: number; key: string | null; seed: number }): Promise<{ index: number; peaks: number[]; start: number; maxStart: number }>;
   sketchAudition(id: string, index: number | null, anchor: number | null): Promise<void>;
   sketchPlace(id: string, index: number, track: number, beat: number): Promise<ImportResult>;
+  /** Play a file alone (the Browser's preview); resolves with its length and waveform (the toolbar's status line). */
   previewFile(path: string): Promise<PreviewWave>;
   /** Hear the loaded factory preset on a short phrase while the transport is stopped. */
   previewSynthPreset(ch: Id, name: string): Promise<void>;
@@ -389,7 +392,16 @@ export interface Backend {
    * Progress: `export-progress`. No file is left behind when aborted.
    */
   exportStems(opts: ExportStemsOptions): Promise<ExportStemsResult>;
-  /** Abort an in-flight `exportAudio` / `exportStems` before a file is written. */
+  /**
+   * Visualizer video export: bounces the mix, draws spectrum bands, an oscilloscope and optional
+   * cover art per video frame from it, and encodes WebM (default) or MP4 with the mix as the
+   * soundtrack. The ffmpeg binary comes from the PATH, or is downloaded once into the app's
+   * Tools directory on first use. Progress: `export-progress` (the download reports its own stage).
+   */
+  exportVideo(opts: ExportVideoOptions): Promise<ExportVideoResult>;
+  /** Pick an image (PNG/JPEG) for the video export's cover art; `null` when dismissed. */
+  pickCoverArt(): Promise<string | null>;
+  /** Abort an in-flight `exportAudio` / `exportStems` / `exportVideo` before a file is finished. */
   exportCancel(): Promise<void>;
   /** Installed effects of every hosted format (VST3; LV2 on Linux). A cold `rescan` is slow. */
   pluginThumbnail(path: string, cid: string): Promise<string | null>;
@@ -462,6 +474,8 @@ export interface Backend {
   setTitle(title: string): void;
   /** Close a detached panel's own window (`state/detach.ts`; the desktop app's `window.close()` leaves the OS window). */
   closeDetached(id: string): Promise<void>;
+  /** Zoom the detached panels' windows to the interface scale (`win.setZoom` zooms only the main webview). */
+  setDetachedZoom(z: number): Promise<void>;
   /** Native window controls for the custom title bar; null in the browser mock (no window chrome to drive). */
   readonly win: WindowCtl | null;
 }
@@ -757,6 +771,8 @@ export function tauriBackend(): Backend {
     recoveryDiscard: id => invoke('recovery_discard', { id }),
     exportAudio: opts => invoke('export_audio', { ...opts }),
     exportStems: opts => invoke('export_stems', { ...opts }),
+    exportVideo: opts => invoke('export_video', { ...opts }),
+    pickCoverArt: () => invoke('pick_cover_art'),
     exportCancel: () => invoke('export_cancel'),
     pluginThumbnail: (path, cid) => invoke('plugin_thumbnail', { path, cid }),
     pluginSearchFolders: (path, remove) => invoke('plugin_search_folders', { path: path ?? null, remove: remove ?? false }),
@@ -798,16 +814,25 @@ export function tauriBackend(): Backend {
     on: async (ev, cb) => listen(ev, e => cb(e.payload as never)),
     async onOsDrop(cb) {
       const { getCurrentWebview } = await import('@tauri-apps/api/webview');
-      return getCurrentWebview().onDragDropEvent(e => {
+      const emit = (type: string, paths: string[] | undefined, px: number, py: number, dpr: number, panel?: OsDropEvent['panel']) => {
+        const x = px / dpr, y = py / dpr, at = panel ? { panel } : {};
+        if (type === 'over' || type === 'enter') cb({ type: 'over', paths: paths ?? [], x, y, ...at });
+        else if (type === 'drop') cb({ type: 'drop', paths: paths ?? [], x, y, ...at });
+        else cb({ type: 'leave', paths: [], x, y, ...at });
+      };
+      const offMain = await getCurrentWebview().onDragDropEvent(e => {
         const p = e.payload as { type: string; paths?: string[]; position?: { x: number; y: number } };
-        const dpr = window.devicePixelRatio || 1;
-        const x = (p.position?.x ?? 0) / dpr, y = (p.position?.y ?? 0) / dpr;
-        if (p.type === 'over' || p.type === 'enter') cb({ type: 'over', paths: p.paths ?? [], x, y });
-        else if (p.type === 'drop') cb({ type: 'drop', paths: p.paths ?? [], x, y });
-        else cb({ type: 'leave', paths: [], x, y });
+        emit(p.type, p.paths, p.position?.x ?? 0, p.position?.y ?? 0, window.devicePixelRatio || 1);
       });
+      // a detached panel's window (app/src/detach.rs): already in that page's CSS px
+      const offDetached = await listen<{ panel: OsDropEvent['panel']; type: string; paths: string[]; x: number; y: number }>('detached-drop', e => {
+        const p = e.payload;
+        emit(p.type, p.paths, p.x, p.y, 1, p.panel);
+      });
+      return () => { offMain(); offDetached(); };
     },
     closeDetached: id => invoke('close_detached', { id }),
+    setDetachedZoom: z => invoke('set_detached_zoom', { zoom: z }),
     setTitle(title) {
       document.title = title;
       import('@tauri-apps/api/window').then(m => m.getCurrentWindow().setTitle(title)).catch(() => {});

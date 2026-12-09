@@ -2,6 +2,7 @@ import { isFullscreen, setFullscreen, toggleFullscreen } from '../state/fullscre
 import { curPat, newPattern, openRack, patMode, rackFloating, rollFloating, scrollPattern, toggleRackShown, toggleRollShown } from '../state/pattern';
 import { patternMenu } from './patternShared';
 import { openNewProject } from './NewProjectDialog';
+import { openProjectInfo } from './ProjectInfo';
 import { APP_GLYPH as G } from '../ui/menuIcons';
 import { drafts, forgetRecent, recent, recentLabels, refreshRecent } from '../state/recent';
 import { samePath } from '../lib/paths';
@@ -34,6 +35,7 @@ import { track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
 import { Icon } from '../ui/icons';
 import { UpdateChip } from './Updates';
+import { GenerateChip } from './GenerateDialog';
 import { AskButton, AskSlot, askChatGPT } from './Ask';
 import { openAbout } from './About';
 import { setCommandMenus, setPaletteOpen } from './Palette';
@@ -433,6 +435,7 @@ export function Toolbar() {
           <ChipBoundary name={t('d.ui.pn.panels')}>
             {/* a found, downloading or downloaded update: a quiet row 2 switch here, so the status line keeps its room */}
             <UpdateChip />
+            <GenerateChip />
             <Show when={S.project.loop}>{l => (
               <span data-drag class="loopText" title={t('a.tb.loopTip')}
                 onContextMenu={e => { e.preventDefault(); openMenu(e.clientX, e.clientY, [{ t: 'item', label: t('a.pl.deleteLoop'), act: () => { A.setLoop(null, t('a.pl.deleteLoop')); say(t('a.pl.loopDeleted')); } }]); }}>
@@ -530,8 +533,10 @@ function MenuBar() {
         const suggested = S.path ? baseName(S.path).replace(/\.(synkopa|wave)$/i, '') : '';
         openRename(24, 40, suggested, v => void A.templateSave(v), t('a.mn.saveTemplate'));
       } },
+      { t: 'item', label: t('a.mn.projectInfo'), glyph: G.info, title: t('a.mn.projectInfoTip'), act: () => openProjectInfo() },
       { t: 'sep' },
       { t: 'item', label: t('a.mn.export'), glyph: G.export, kbd: 'Ctrl+Shift+R', act: () => setU('exportOpen', true) },
+      { t: 'item', label: t('a.mn.exportVideo'), glyph: G.export, title: t('a.mn.exportVideoTip'), act: () => setU('videoExportOpen', true) },
       { t: 'item', label: t('a.pl.inPlace'), glyph: G.export, kbd: 'Ctrl+Alt+E', title: t('a.pl.inPlaceTip'), disabled: !S.project.clips.some(c => U.sel.includes(c.id) && c.kind !== 'auto') && !S.project.loop, act: () => void A.exportInPlace() },
       { t: 'item', label: t('a.pl.inPlaceRange'), glyph: G.export, title: S.project.loop ? t('a.pl.inPlaceRangeTip') : t('d.act.inPlaceNoRange'), disabled: !A.rangeInPlaceClips().length, act: () => void A.exportRangeInPlace() },
       { t: 'item', label: t('a.mn.exportProjectZip'), glyph: G.exportZip, disabled: U.projectZipBusy || U.openingProject, act: () => void A.projectExportZip() },

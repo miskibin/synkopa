@@ -5,7 +5,8 @@ import { createStore } from '../lib/reactive';
 import { barAt, beatAtBar, compiledSig } from '../lib/signatures';
 import { S } from './store';
 import { U } from './ui';
-import { openGenerate } from './generate';
+import { generateSession, generateView, openGenerate } from './generate';
+import { t } from '../lib/i18n';
 
 export interface VariationTarget { clip: number; kind: Clip['kind']; from: number; to: number; name: string }
 const [view, set] = createStore<{ target: VariationTarget | null }>({ target: null });
@@ -41,8 +42,6 @@ export function clearVariation() { set('target', null); }
 /** Opens the Generate window's Variation tab on clip `c` (audio, comp or pattern) at `beat`: the comp
  *  selection or loop range around `beat` when there is one, otherwise the bar under it. */
 export function openVariation(c: Clip, beat: number) {
-  if (!setup.downloading) setSetup({choices: null, error: ''});
-  void refreshChoices();
   const map = compiledSig(S.project.sigPoints);
   const end = c.start + c.len;
   beat = Math.max(c.start, Math.min(beat, end - Math.max(1, Math.abs(end)) * Number.EPSILON));
@@ -54,6 +53,16 @@ export function openVariation(c: Clip, beat: number) {
   const name = (c.kind === 'comp' ? S.project.comps?.find(x => x.id === c.ref)?.name
     : c.kind === 'pat' ? S.project.patterns.find(x => x.id === c.ref)?.name
       : S.project.sources.find(x => x.id === c.ref)?.name) ?? '';
+  const prev = variation(), session = generateSession();
+  if (!prev || prev.clip !== c.id || prev.kind !== c.kind || prev.from !== from || prev.to !== to) {
+    if (session?.busy() || session?.switching() || session?.installing() || setup.downloading) {
+      session?.setError(t('gen.sourceBusy'));
+      openGenerate(generateView.mode);
+      return;
+    }
+    session?.resetVariation();
+  }
   set('target', { clip: c.id, kind: c.kind, from, to, name });
+  if (!setup.downloading) void refreshChoices();
   openGenerate('variation');
 }

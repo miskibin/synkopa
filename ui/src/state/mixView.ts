@@ -22,6 +22,8 @@ function releaseHiddenFocus() {
 
 export function enterMixView() {
   if (U.mixView) return;
+  // a detached Mixer already has a window of its own to fill: bring it up rather than open a second Mixer
+  if (detached('mix')) { showMixer(); return; }
   saved = takeArrange(U);
   savedPlugs = new Set(U.plugs.map(p => p.fxId));
   releaseHiddenFocus();

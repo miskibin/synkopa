@@ -139,7 +139,11 @@ async function applyScale(z: number) {
   // The saved scale is applied at startup, before the backend is up: wait for it (be() would throw
   // and the scale silently stayed at 100% on every launch).
   const b = await getBackend();
-  if (await b.win?.setZoom(z) === true) return;
+  if (await b.win?.setZoom(z) === true) {
+    // the detached panels' windows are webviews of their own: they follow (and new ones open at it)
+    await b.setDetachedZoom(z).catch(() => {});
+    return;
+  }
   // CSS zoom. 100vh is measured before the zoom, so the app would be z times the window's
   // height and its bottom (the mixer) cut off: --ui-zoom lets the layout divide it back out.
   const st = document.documentElement.style as CSSStyleDeclaration & { zoom: string };

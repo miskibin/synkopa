@@ -793,6 +793,37 @@ pub fn stats(x: &[f32], sr: u32) -> Value {
     })
 }
 
+/// The exported mix's tags, from the project's song info ("Project info"): MP3 carries the
+/// title and creator as ID3 title/artist and the license as the comment (ID3 has no license
+/// field); WAV and FLAC stay untagged, their writers have no tag support. The song title
+/// falls back to the project file's name for an MP3 whose project was never given a title.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MixTags {
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub license: Option<String>,
+}
+
+impl MixTags {
+    /// The project's info, read once before the render starts.
+    pub fn from_project(meta: &wave_engine::model::ProjectMeta, path: Option<&str>) -> Self {
+        let fallback = path.and_then(|p| std::path::Path::new(p).file_stem().map(|s| s.to_string_lossy().into_owned()));
+        Self { title: meta.title.clone().or(fallback), artist: meta.creator.clone(), license: meta.license.clone() }
+    }
+
+    /// The ID3 tags, absent when nothing is set (an MP3 of an unnamed song writes no tag block).
+    fn mp3(&self) -> Option<wave_engine::sources::Mp3Tags<'_>> {
+        if self.title.is_none() && self.artist.is_none() && self.license.is_none() {
+            return None;
+        }
+        Some(wave_engine::sources::Mp3Tags {
+            title: self.title.as_deref().unwrap_or(""),
+            artist: self.artist.as_deref().unwrap_or(""),
+            comment: self.license.as_deref().unwrap_or(""),
+        })
+    }
+}
+
 /// Output container of an offline bounce.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExportFormat {
@@ -855,7 +886,8 @@ pub struct ExportStatus {
     pub total: usize,
     /// The file being made ("Master", an insert name, or the mix's file name); "" at the end.
     pub name: String,
-    /// `prepare` (time-stretching audio), `render`, `write` (encoding the file) or `done`.
+    /// `prepare` (time-stretching audio), `render`, `write` (encoding the file), `download`
+    /// (the video export's ffmpeg) or `done`.
     pub stage: &'static str,
     /// 0‥1 through the current file's stage.
     pub frac: f64,
@@ -901,6 +933,18 @@ impl<'a> Tracker<'a> {
         let s = &mut self.status;
         (s.done, s.name, s.stage, s.frac) = (s.total, String::new(), "done", 1.0);
         self.send(true);
+    }
+
+    /// A stage the Tracker doesn't run itself (the video export's ffmpeg download and encode):
+    /// report it by name with its fraction 0..1; a non-empty `name` replaces the file in progress.
+    fn part(&mut self, stage: &'static str, frac: f64, name: &str) {
+        let s = &mut self.status;
+        s.stage = stage;
+        s.frac = frac.clamp(0.0, 1.0);
+        if !name.is_empty() {
+            s.name = name.to_string();
+        }
+        self.send(false);
     }
 
     fn on(&mut self, p: wave_engine::RenderProgress) {
@@ -969,11 +1013,15 @@ impl ExportFormat {
         Ok(())
     }
 
-    fn write(self, out: &std::path::Path, audio: &[f32], rate: u32, title: Option<&str>) -> R<()> {
+    fn write(self, out: &std::path::Path, audio: &[f32], rate: u32, tags: &MixTags) -> R<()> {
         match self {
             Self::Wav(encoding) => encoding.write(out, audio, rate),
             Self::Flac { bits, dither } => wave_engine::sources::write_flac(out, audio, rate, bits, dither),
-            Self::Mp3 { kbps } => wave_engine::sources::write_mp3(out, audio, rate, kbps, title),
+            Self::Mp3 { kbps } => {
+                let mp3 = tags.mp3();
+                wave_engine::sources::write_mp3(out, audio, rate, kbps, mp3.as_ref())?;
+                Ok(())
+            }
         }
     }
 
@@ -1064,13 +1112,13 @@ pub fn render_to_file(
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
         return Err("cancelled".into());
     }
-    let title = if matches!(fmt, ExportFormat::Mp3 { .. }) {
-        app.engine().state().path.and_then(|p| std::path::Path::new(&p).file_stem().map(|s| s.to_string_lossy().into_owned()))
-    } else {
-        None
+    // the song info ("Project info") rides on the file as tags where the format takes them
+    let tags = {
+        let st = app.engine().state();
+        MixTags::from_project(&st.project.meta, st.path.as_deref())
     };
     tracker.stage("write");
-    fmt.write(out, &audio, bounce.rate, title.as_deref())?;
+    fmt.write(out, &audio, bounce.rate, &tags)?;
     tracker.finish();
     let kept = bounce.kept_tail(audio.len() / 2, report);
     Ok(json!({
@@ -1083,6 +1131,206 @@ pub fn render_to_file(
         "wrapTail": bounce.wrap,
         "pattern": bounce.pattern,
         "format": fmt.extension(),
+        "stats": stats(&audio, bounce.rate),
+    }))
+}
+
+// ---- the visualizer video export ----
+
+/// How a visualizer video looks: the container (WebM by default, MP4) and the 16:9 or 9:16
+/// 1080p layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VideoLook {
+    pub container: wave_video::encode::Container,
+    /// 9:16 portrait (Shorts/TikTok/Reels) instead of 16:9 landscape.
+    pub portrait: bool,
+    /// 1280×720-class instead of 1920×1080-class.
+    pub small: bool,
+    pub fps: u32,
+    pub accent: wave_video::render::Accent,
+    pub quality: wave_video::encode::Quality,
+}
+
+impl VideoLook {
+    /// `container`: "webm" (default) or "mp4" — `out`'s extension decides when the argument is
+    /// absent; `portrait` for 1080×1920; `resolution`: 1080 (default) or 720; `fps`: 30 (default)
+    /// or 60; `accent`: "blue" (default) | "emerald" | "amber" | "mono"; `quality`:
+    /// "balanced" (default) | "small" | "high".
+    pub fn parse(a: &Value, out: &Path) -> R<Self> {
+        let by_ext =
+            out.extension().and_then(|e| e.to_str()).and_then(|ext| ["webm", "mp4"].into_iter().find(|f| ext.eq_ignore_ascii_case(f)));
+        let container = match arg(a, "container").and_then(Value::as_str).or(by_ext) {
+            None | Some("webm") => wave_video::encode::Container::Webm,
+            Some("mp4") => wave_video::encode::Container::Mp4,
+            Some(c) => return Err(format!("`container` is \"webm\" or \"mp4\", not `{c}`")),
+        };
+        let small = match arg(a, "resolution").map(Value::as_f64) {
+            None | Some(None) | Some(Some(1080.0)) => false,
+            Some(Some(720.0)) => true,
+            Some(Some(other)) => return Err(format!("`resolution` is 1080 or 720, not {other}")),
+        };
+        let fps = match arg(a, "fps").map(Value::as_f64) {
+            None | Some(None) | Some(Some(30.0)) => 30,
+            Some(Some(60.0)) => 60,
+            Some(Some(other)) => return Err(format!("`fps` is 30 or 60, not {other}")),
+        };
+        let accent = match arg(a, "accent").and_then(Value::as_str) {
+            None => wave_video::render::Accent::Blue,
+            Some(name) => wave_video::render::Accent::from_name(name)
+                .ok_or_else(|| format!("`accent` is \"blue\", \"emerald\", \"amber\" or \"mono\", not `{name}`"))?,
+        };
+        let quality = match arg(a, "quality").and_then(Value::as_str) {
+            None => wave_video::encode::Quality::Balanced,
+            Some(name) => wave_video::encode::Quality::from_name(name)
+                .ok_or_else(|| format!("`quality` is \"small\", \"balanced\" or \"high\", not `{name}`"))?,
+        };
+        Ok(Self { container, portrait: arg(a, "portrait").and_then(Value::as_bool).unwrap_or(false), small, fps, accent, quality })
+    }
+
+    /// The video's pixel size.
+    fn size(&self) -> (u32, u32) {
+        match (self.portrait, self.small) {
+            (true, false) => (1080, 1920),
+            (true, true) => (720, 1280),
+            (false, true) => (1280, 720),
+            (false, false) => (1920, 1080),
+        }
+    }
+}
+
+/// `<data>/Tools`: where the video export's ffmpeg download lives (like `<data>/Models`).
+fn ffmpeg_tools_dir() -> PathBuf {
+    let scratch = wave_engine::engine::scratch_dir();
+    scratch.parent().unwrap_or(&scratch).join("Tools")
+}
+
+/// Decode the cover art behind the visuals: anything the `image` crate reads (PNG, JPEG),
+/// scaled cover-fit by the renderer.
+fn read_cover(path: &Path) -> R<wave_video::render::CoverArt> {
+    // the pixel buffer is allocated before it is needed: read the header first and refuse an
+    // image no cover art needs (a 100 000×100 000 PNG would otherwise allocate ~40 GB)
+    const MAX_PIXELS: u64 = 8192 * 8192;
+    let (w, h) = image::ImageReader::open(path)
+        .and_then(|r| r.with_guessed_format())
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .into_dimensions()
+        .map_err(|e| format!("cover art {}: {e}", path.display()))?;
+    if u64::from(w) * u64::from(h) > MAX_PIXELS {
+        return Err(format!("cover art {}: {w}×{h} is too large; keep it within 8192×8192", path.display()));
+    }
+    let img = image::ImageReader::open(path)
+        .and_then(|r| r.with_guessed_format())
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .decode()
+        .map_err(|e| format!("cover art {}: {e}", path.display()))?;
+    let rgba = img.to_rgba8();
+    let (width, height) = (rgba.width(), rgba.height());
+    Ok(wave_video::render::CoverArt { rgba: rgba.into_raw(), width, height })
+}
+
+/// Offline visualizer video, shared by the GUI export dialog and `synkopa render --video`: bounce
+/// the mix, analyze it into per-frame spectrum bands and waveform, draw every frame, and pipe
+/// frames + soundtrack into ffmpeg — the one on the PATH, else a one-time download into
+/// `<data>/Tools` (progress reports that as the `download` stage). No project state changes.
+pub fn export_video_to_file(
+    app: &dyn Host,
+    out: &Path,
+    bounce: Bounce,
+    look: VideoLook,
+    cover: Option<&Path>,
+    cancel: &std::sync::atomic::AtomicBool,
+    progress: &dyn Fn(&ExportStatus),
+) -> R<Value> {
+    let (width, height) = look.size();
+    match out.extension().and_then(|e| e.to_str()) {
+        Some(ext) if ext.eq_ignore_ascii_case(look.container.ext()) => {}
+        Some(ext) => return Err(format!("a .{0} video needs a .{0} name (got .{1})", look.container.ext(), ext)),
+        None => return Err(format!("the video's name must end in .{}", look.container.ext())),
+    }
+    if bounce.wrap {
+        // the audio path's own check never runs on this branch, so reject it here: a wrapped
+        // tail folds the loop onto its start — a WAV feature a video file cannot carry
+        return Err("a wrapped tail is a WAV feature — a video keeps Cut or Auto".into());
+    }
+    // a bounce must not start while the piano is still loading (it would be silent)
+    app.wait_keys()?;
+    // the song info ("Project info") becomes the file's tags; read once, before the render
+    let tags = {
+        let st = app.engine().state();
+        wave_video::encode::Tags {
+            title: st.project.meta.title.clone(),
+            artist: st.project.meta.creator.clone(),
+            license: st.project.meta.license.clone(),
+        }
+    };
+    let mut tracker = Tracker::new(progress, 1);
+    tracker.file(0, &out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), bounce.from);
+    // the encoder and the cover first: a missing ffmpeg or a bad image must not surface only
+    // after the whole mix has been bounced. The encoder is the ffmpeg on the PATH, or one
+    // download away (the callback only fires while a download really runs, so the stage never flashes for an existing install)
+    let mut download_frac = -1.0f64;
+    let ffmpeg = wave_video::ffmpeg::ensure(&ffmpeg_tools_dir(), cancel, &mut |done, total| {
+        let frac = total.map(|t| done as f64 / t.max(1) as f64).unwrap_or(0.0);
+        if frac > download_frac {
+            download_frac = frac;
+            tracker.part("download", frac, "ffmpeg");
+        }
+    })?;
+    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err("cancelled".into());
+    }
+    let art = cover.map(read_cover).transpose()?;
+    let (audio, report) = bounce.render(app.engine(), None, cancel, &mut tracker)?;
+    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err("cancelled".into());
+    }
+    let analysis = wave_video::analysis::analyze(&audio, bounce.rate, look.fps);
+    let opts = wave_video::render::VideoOptions { width, height, fps: look.fps, accent: look.accent };
+    let renderer = wave_video::render::FrameRenderer::new(&opts, analysis, art.as_ref());
+    let frames = renderer.frames();
+    // the soundtrack rides in as its own exclusively created temporary WAV, removed by the
+    // guard on every path (a second export in the same process must never share it); a video
+    // codec is far lossier than 16-bit, so no dither decisions here
+    let wav = tempfile::Builder::new()
+        .prefix("synkopa-video-audio")
+        .suffix(".wav")
+        .tempfile()
+        .map_err(|e| format!("temporary soundtrack: {e}"))?;
+    wave_video::encode::write_wav(&audio, bounce.rate, wav.path())?;
+    let name = out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    tracker.part("write", 0.0, &name);
+    let encoded = wave_video::encode::encode(
+        &ffmpeg,
+        look.container,
+        look.quality,
+        &opts,
+        &tags,
+        &renderer,
+        wav.path(),
+        out,
+        cancel,
+        &mut |done, _| {
+            tracker.part("write", done as f64 / frames.max(1) as f64, "");
+        },
+    );
+    drop(wav);
+    encoded?;
+    tracker.finish();
+    let kept = bounce.kept_tail(audio.len() / 2, report);
+    Ok(json!({
+        "out": out.display().to_string(),
+        "fromBeat": bounce.from,
+        "toBeat": bounce.to,
+        "tail": kept.seconds,
+        "autoTail": bounce.auto_tail,
+        "tailLimited": kept.limited,
+        "wrapTail": bounce.wrap,
+        "pattern": bounce.pattern,
+        "container": look.container.ext(),
+        "width": width,
+        "height": height,
+        "fps": look.fps,
+        "frames": frames,
         "stats": stats(&audio, bounce.rate),
     }))
 }
@@ -1238,7 +1486,7 @@ pub fn render_stems_to_dir(
             std::fs::write(&at, raw_bytes(&audio)).map_err(|error| format!("cannot stage {file}: {error}"))?;
             raw.push((at, files.len()));
         } else {
-            fmt.write(&part, &audio, bounce.rate, None).map_err(|error| format!("cannot write {file}: {error}"))?;
+            fmt.write(&part, &audio, bounce.rate, &MixTags::default()).map_err(|error| format!("cannot write {file}: {error}"))?;
         }
         parts.push((part, dir.join(&file)));
         files.push(json!({ "name": name, "file": file, "master": job.is_none(), "stats": st }));
@@ -1252,7 +1500,7 @@ pub fn render_stems_to_dir(
         drop(bytes);
         audio.resize(longest * 2, 0.0);
         let file = files[k]["file"].as_str().unwrap_or_default().to_string();
-        fmt.write(&parts[k].0, &audio, bounce.rate, None).map_err(|error| format!("cannot write {file}: {error}"))?;
+        fmt.write(&parts[k].0, &audio, bounce.rate, &MixTags::default()).map_err(|error| format!("cannot write {file}: {error}"))?;
         files[k]["stats"] = stats(&audio, bounce.rate);
         let _ = std::fs::remove_file(&at);
     }
@@ -1322,6 +1570,15 @@ pub fn render(app: &dyn Host, a: &Value) -> R<Value> {
         auto_tail,
         pattern,
     };
+    if arg(a, "video").and_then(Value::as_bool).unwrap_or(false) {
+        if p.clips.iter().any(|c| c.tune.is_some()) {
+            // pitch-edited clips are rendered with the same detector the app uses
+            app.ensure_pitch_model();
+        }
+        let look = VideoLook::parse(a, &out)?;
+        let cover = arg(a, "cover").and_then(Value::as_str).map(PathBuf::from);
+        return export_video_to_file(app, &out, bounce, look, cover.as_deref(), &std::sync::atomic::AtomicBool::new(false), &|_| {});
+    }
     let wav_bits = arg(a, "wavBits")
         .map(|value| match value.as_f64() {
             Some(16.0) => Ok(16),
@@ -3308,6 +3565,10 @@ mod master_tests;
 #[cfg(test)]
 #[path = "export_in_place_tests.rs"]
 mod export_in_place_tests;
+
+#[cfg(test)]
+#[path = "video_export_tests.rs"]
+mod video_export_tests;
 
 #[cfg(test)]
 #[path = "read_verb_tests.rs"]

@@ -100,7 +100,7 @@ export function Knob(p: KnobProps) {
           <circle cx={geo().c} cy={geo().c} r={geo().r} fill="none" transform={`rotate(135 ${geo().c} ${geo().c})`} style={{ stroke: p.color ?? 'var(--blue)', 'stroke-width': d().stroke + 'px', 'stroke-linecap': 'round', 'stroke-dasharray': arc().dash, 'stroke-dashoffset': arc().off }} />
         </svg>
         <div class="cap" style={{ left: (geo().s - d().cap) / 2 + 'px', top: (geo().s - d().cap) / 2 + 'px', width: d().cap + 'px', height: d().cap + 'px' }} />
-        <div class="ptr" style={{ left: geo().c - 1 + 'px', top: (geo().s - d().cap) / 2 + 'px', height: d().ptr + 'px', 'transform-origin': `1px ${d().cap / 2}px`, transform: `rotate(${arc().angle}deg)` }} />
+        <div class="ptr" style={{ left: geo().c - 1 + 'px', top: (geo().s - d().cap) / 2 + 'px', height: `var(--knob-ptr-len, ${d().ptr}px)`, 'transform-origin': `1px ${d().cap / 2}px`, transform: `rotate(${arc().angle}deg)` }} />
         <Show when={p.automated?.()}><span class="autodot" title={t('d.ui.knob.auto')} /></Show>
         <Show when={!p.automated?.() && p.overridden?.()}><span class="autodot ovr" title={t('d.ui.knob.autoOvr')} /></Show>
       </div>
@@ -139,8 +139,8 @@ export function Segmented(p: { options: string[]; value: () => number; pick: (i:
       <Show when={p.label}><span class="lab">{p.label}</span></Show>
       <div class={['seg2', { small: !!p.small }]}>
         <For each={p.options}>{(o, i) => (
-          <button class={{ on: Math.round(p.value()) === i(), danger: p.danger === i() }}
-            style={Math.round(p.value()) === i() && p.color && p.danger !== i() ? { background: p.color + '38', color: `color-mix(in srgb, ${p.color} 55%, var(--fg-hi))` } : {}}
+          <button class={{ on: Math.round(p.value()) === i(), danger: p.danger === i(), tinted: !!p.color && p.danger !== i() }}
+            style={p.color ? { '--seg-c': p.color } : {}}
             onClick={() => p.pick(i())}>{o}</button>
         )}</For>
       </div>

@@ -242,8 +242,9 @@ const NO_SLICE: u16 = u16::MAX;
 const NO_RES: u16 = u16::MAX;
 /// Active Resonator polyphony cap before steal-fading the oldest voice.
 const MAX_RES_ACTIVE: usize = 32;
-/// Preallocated Resonator voice slots (32 active + 4 steal-fade headroom).
-const MAX_RES_SLOTS: usize = 36;
+/// Preallocated Resonator voice slots: 32 active plus room for a whole chord of steal-fades
+/// in one block (a fading voice keeps its slot until its 6 ms fade ends).
+const MAX_RES_SLOTS: usize = MAX_RES_ACTIVE + 16;
 
 impl Voice {
     fn dead() -> Self {
@@ -963,20 +964,20 @@ impl VoicePool {
                 let slot = match used.iter().position(|&u| !u) {
                     Some(s) => s,
                     None => {
+                        // every slot is taken: reuse the oldest voice that is already fading out,
+                        // else the oldest one; a voice that has not sounded yet (t == 0, a note
+                        // of this same block) is never cut — the new note is dropped instead
                         let victim = self
                             .voices
                             .iter()
                             .enumerate()
-                            .filter(|(_, v)| v.alive && v.kind == VoiceKind::Resonator)
-                            .max_by_key(|(_, v)| v.t)
+                            .filter(|(_, v)| v.alive && v.kind == VoiceKind::Resonator && v.t > 0)
+                            .max_by_key(|(_, v)| (v.cut_at != u32::MAX, v.t))
                             .map(|(vi, _)| vi);
-                        if let Some(vi) = victim {
-                            let s = (self.voices[vi].res_slot as usize).min(MAX_RES_SLOTS - 1);
-                            self.voices[vi].alive = false;
-                            s
-                        } else {
-                            0
-                        }
+                        let vi = victim?;
+                        let s = (self.voices[vi].res_slot as usize).min(MAX_RES_SLOTS - 1);
+                        self.voices[vi].alive = false;
+                        s
                     }
                 };
                 self.res_seq = self.res_seq.wrapping_add(1);
@@ -1718,6 +1719,25 @@ mod resonator_pool_tests {
         fill(&mut pool, &ch);
         assert!(pool.note(&ch, 0, Dest::Track(0), 0, NoteEnd::Timed(4.0), 100, 0.8, 1.0, 0.0, 0.0));
         assert_eq!(cut(&pool), vec![0], "a replacement at once fades the victim at once");
+    }
+
+    /// A chord landing on a full pool fades the voices it steals instead of cutting any: every
+    /// stolen voice keeps its slot through its fade, and nothing that just started is killed.
+    #[test]
+    fn a_chord_on_a_full_pool_never_hard_cuts_a_voice() {
+        let ch = resonator_chan();
+        let mut pool = VoicePool::new(48_000.0);
+        fill(&mut pool, &ch);
+        for k in 0..16u8 {
+            assert!(pool.note(&ch, 0, Dest::Track(0), 0, NoteEnd::Timed(4.0), 100 + k, 0.8, 1.0, 0.0, 0.0));
+        }
+        let alive = pool.voices.iter().filter(|v| v.alive && v.kind == VoiceKind::Resonator).count();
+        assert_eq!(alive, MAX_RES_SLOTS, "every voice still sounds (16 of them fading)");
+        assert_eq!(cut(&pool).len(), 16);
+        // one more note than the slots hold: with only fresh voices left it is dropped, not a cut
+        let _ = pool.note(&ch, 0, Dest::Track(0), 0, NoteEnd::Timed(4.0), 120, 0.8, 1.0, 0.0, 0.0);
+        let alive = pool.voices.iter().filter(|v| v.alive && v.kind == VoiceKind::Resonator).count();
+        assert_eq!(alive, MAX_RES_SLOTS);
     }
 
     /// A sequenced note's onset parameters (its automation at its own beat) win over the

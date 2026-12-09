@@ -260,4 +260,78 @@ describe('detaching a panel', () => {
     expect(saved.detached).toEqual(['mix']);
     expect(saved.detachRect.mix).toEqual({ x: 2100, y: 140, w: 900, h: 500 });
   });
+
+  it('a minimized window’s parking place is not remembered', () => {
+    render(() => <DetachedPanes />);
+    D.detachPane('mix');
+    settle();
+    const at = (x: number, y: number) => Object.defineProperties(popup, { screenX: { value: x, configurable: true }, screenY: { value: y, configurable: true }, innerWidth: { value: 900, configurable: true }, innerHeight: { value: 500, configurable: true } });
+    at(300, 200);
+    D.attachPane('mix');
+    settle();
+    expect(ui.U.detachRect.mix).toEqual({ x: 300, y: 200, w: 900, h: 500 });
+    D.detachPane('mix');
+    settle();
+    at(-32000, -32000);
+    D.attachPane('mix');
+    settle();
+    expect(ui.U.detachRect.mix).toEqual({ x: 300, y: 200, w: 900, h: 500 });
+    D.detachPane('mix');
+    settle();
+    at(500, 260);
+    Object.defineProperty(popup.document, 'hidden', { value: true, configurable: true });
+    D.attachPane('mix');
+    settle();
+    expect(ui.U.detachRect.mix).toEqual({ x: 300, y: 200, w: 900, h: 500 });
+    delete (popup.document as unknown as Record<string, unknown>).hidden;
+  });
+
+  it('files dragged from the system onto a detached Channel Rack mark its row, in its own document', async () => {
+    const B = await import('./Browser');
+    render(() => <DetachedPanes />);
+    D.detachPane('rack');
+    settle();
+    const row = inPopup('.rackwin [data-ch]') as HTMLElement;
+    expect(row).not.toBeNull();
+    // the main document has nothing there; the detached window's document has the row
+    const mainAt = vi.fn(() => null);
+    (document as { elementFromPoint: unknown }).elementFromPoint = mainAt;
+    popup.document.elementFromPoint = () => row;
+    expect(B.osDragOver(40, 12, ['C:/Samples/kick.wav'], popup.document)).toBe(true);
+    expect(row.dataset.sampleDrop).toBeTruthy();
+    expect(ui.U.ghost, 'no label in the main window over another window').toBeNull();
+    expect(mainAt).not.toHaveBeenCalled();
+    B.osDragEnd();
+    expect(row.dataset.sampleDrop).toBeUndefined();
+    delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+  });
+
+  it('files dropped on a detached Mixer are imported into the project, not placed in the Playlist under the same point', async () => {
+    const B = await import('./Browser');
+    render(() => <DetachedPanes />);
+    D.detachPane('mix');
+    settle();
+    const strip = inPopup('.strip') as HTMLElement;
+    popup.document.elementFromPoint = () => strip;
+    const imp = vi.spyOn(mock, 'importAudio');
+    B.osDrop(['C:/Samples/pad.wav'], 300, 200, false, popup.document);
+    await vi.waitFor(() => expect(imp).toHaveBeenCalled());
+    expect(imp.mock.calls[0][0]).toMatchObject({ paths: ['C:/Samples/pad.wav'], track: undefined, beat: undefined });
+  });
+
+  it('maximizing the Mixer while it is detached brings its window up instead of opening a second Mixer', async () => {
+    const MV = await import('../state/mixView');
+    render(() => <DetachedPanes />);
+    D.detachPane('mix');
+    settle();
+    const focus = vi.spyOn(popup, 'focus');
+    MV.enterMixView();
+    settle();
+    expect(ui.U.mixView).toBe(false);
+    expect(focus).toHaveBeenCalled();
+    MV.toggleMixView();
+    settle();
+    expect(ui.U.mixView).toBe(false);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
 });

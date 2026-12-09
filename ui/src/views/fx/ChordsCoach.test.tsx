@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The Chords effect's window: empty and model states say what to do; with the song's chords it shows the chord at
 // the song position (Now) and the next one with a countdown, piano keys for both hands and a guitar box; Simple folds
-// the chords and a capo changes the guitar shape but not the name.
+// the chords, a capo changes the guitar shape but not the name, and Names can call the chords by the capo shape.
 import { cleanup, render } from '@solidjs/testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTask, settle } from '../../test/settle';
@@ -77,6 +77,39 @@ describe('Chords effect window', () => {
     mount();
     await until(() => expect(text('[data-coach="now"] [data-coach-name]')).toBe('Cm'));
     expect(text('[data-coach="now"] [data-coach-shape]')).toBe('Capo 3 · Am shape');
+  });
+
+  it('with a capo, Names can call every chord by the shape fingered above it', async () => {
+    await mock.chordsModelInstall();
+    const r = await mock.importAudio({ paths: ['C:/Music/song.wav'], track: 0, beat: 0 });
+    const c = (await mock.getState()).project.clips.find(x => x.id === r.clipIds[0])!;
+    await mock.applyOps([{ op: 'putClips', clips: [{ ...c, offset: 0, len: 64 }] }]);
+    const f = fx();
+    await mock.applyOps([{ op: 'putFx', insertId: (await mock.getState()).project.inserts[0].id, fx: { ...f, params: { detail: 0, capo: 3, names: 1 } } }]);
+    store.replaceState(await mock.getState());
+    ui.setU('start', 1);
+    mount();
+    // the mock song Cm7 Abmaj7 Eb Bb7 with a capo on 3: Am7 Fmaj7 C G7 shapes
+    await until(() => expect(text('[data-coach="now"] [data-coach-name]')).toBe('Am7'));
+    expect(text('[data-coach="now"] [data-coach-sounds]')).toBe('Sounds as Cm7');
+    expect(text('[data-coach="next"] [data-coach-name]')).toBe('Fmaj7');
+    // the shape is the same one the sounding name gets with a capo, so the guitar line shows its frets, not a name again
+    expect(text('[data-coach="now"] [data-coach-shape]')).not.toMatch(/shape/);
+    expect([...root().querySelectorAll('.coach-seg')].map(e => e.textContent).slice(0, 4)).toEqual(['Am7', 'Fmaj7', 'C', 'G7']);
+  });
+
+  it('Names does nothing without a capo', async () => {
+    await mock.chordsModelInstall();
+    const r = await mock.importAudio({ paths: ['C:/Music/song.wav'], track: 0, beat: 0 });
+    const c = (await mock.getState()).project.clips.find(x => x.id === r.clipIds[0])!;
+    await mock.applyOps([{ op: 'putClips', clips: [{ ...c, offset: 0, len: 64 }] }]);
+    const f = fx();
+    await mock.applyOps([{ op: 'putFx', insertId: (await mock.getState()).project.inserts[0].id, fx: { ...f, params: { detail: 0, capo: 0, names: 1 } } }]);
+    store.replaceState(await mock.getState());
+    ui.setU('start', 1);
+    mount();
+    await until(() => expect(text('[data-coach="now"] [data-coach-name]')).toBe('Cm7'));
+    expect(root().querySelector('[data-coach-sounds]')).toBeNull();
   });
 
   it('the bar fills through the last chord too', async () => {

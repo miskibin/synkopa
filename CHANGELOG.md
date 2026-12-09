@@ -4,12 +4,26 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
-## Unreleased
+## 0.9.50 — 2026-12-08
 
 ### Added
 
 - **Chords**, a mixer effect for learning to play a song. While the song plays it shows the chord sounding now and the next one with a countdown in beats, each with the keys to press on a piano (root in the left hand, the chord in the right, moving as little as possible) and a guitar chord box. **Simple** shows only major and minor chords; **Capo** changes the guitar shapes to what you finger with a capo. It reads everything its insert plays: songs through the chord model, pattern notes exactly. On the Master it follows the whole song. CLI: `synkopa chords --fx ID`.
 - **Detached windows for a second monitor.** Right-click the title bar of the Channel Rack, Piano roll or Mixer and choose **Detached (own window)** to give it a window of its own, like FL Studio's Detached option. Move it to any screen; it reopens where you left it, also after a restart. The button in its title bar brings it back into the main window.
+- **Resonator**, a new instrument (**+ Channel → Resonator**) that sounds like struck, plucked, bowed or dusted real objects: marimbas, bells, gongs, kalimbas, koto, cello swells, rain on glass. Nothing to download; every note is calculated as it plays.
+- **Video export.** In **File → Export**, choose **Video** to render the song as a WebM or MP4 with spectrum bands, an oscilloscope and a progress line drawn from the mix, optional cover art behind them, in 16:9 1080p or 9:16 for Shorts and TikTok. The first video export downloads ffmpeg once if it is not installed.
+- **German and Russian** interface languages (**Settings → Language**).
+
+### Changed
+
+- **Plugin faceplates.** Music Box, Resonator and Compressor now have their own look; the window bar, gestures and right-click menus stay the same as everywhere else.
+- **Generate audio keeps working when you close its window.** The render or model download continues, the toolbar shows the job and how many takes are ready, and a click reopens the window with everything intact.
+- **The Pitch Editor starts in the song key**, and the music dialog has **Set as song key** to make a detected key the project key in one step.
+
+### Fixed
+
+- **Loop edges land on bar lines.** A loop dragged a hair past a bar no longer plays the next bar's downbeat on every pass. Hold Alt to place it freely.
+- **Muted channels' notes stay visible** in the Channel Rack instead of turning almost black.
 
 ### Fixed
 

@@ -55,7 +55,7 @@ import { synthVocal, vocalAt, vocalPeaks, type VocalSample } from './mockVocal';
 import type {
   AudioToMidiArgs, ClipSample, AudioToMidiResult,
   PreviewWave,
-  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
+  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
 } from './types';
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
@@ -1756,7 +1756,7 @@ export class MockBackend implements Backend {
   }
   async cancelVariationDownload() { if (this.variationDownload) this.variationDownload.stop = true; }
   // ---------- AI variations (app/src/sketchpad.rs `vary_*`, engine/variation.rs) ----------
-  private vary: { session: string; key: string; clip: Clip; content: string; from: number; to: number; epoch: number; takes: number; busy: { stop: boolean } | null; insert?: Id | null } | null = null;
+  private vary: { session: string; clip: Clip; content: string; from: number; to: number; epoch: number; takes: number; busy: { stop: boolean } | null; insert?: Id | null } | null = null;
   /** engine/variation.rs `Content` and the tempo map: what the clip plays, as it was rendered. */
   private varyContent(c: Clip) {
     const pat = c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref) : undefined;
@@ -1772,8 +1772,6 @@ export class MockBackend implements Backend {
     return v;
   }
   async sketchVarySource(id: string, clipId: Id, from: number, to: number) {
-    const key = clipId + ':' + from + ':' + to;
-    if (this.vary?.session === id && this.vary.key === key) return { peaks: this.varyPeaks(0), takes: this.vary.takes };
     if (this.vary?.session === id && this.vary.busy) throw new Error('A render is already running.');
     const c = this.p.clips.find(x => x.id === clipId);
     if (!c) throw new Error('Clip no longer exists.');
@@ -1791,7 +1789,7 @@ export class MockBackend implements Backend {
       insert = dests.length > 1 ? 0 : dests[0] !== undefined && dests[0] !== own ? dests[0] : c.insert;
     }
     const busy = { stop: false };
-    const v = this.vary = { session: id, key, clip: structuredClone(c), content: this.varyContent(c), from, to, epoch: this.replacedAt, takes: 0, busy: busy as { stop: boolean } | null, insert };
+    const v = this.vary = { session: id, clip: structuredClone(c), content: this.varyContent(c), from, to, epoch: this.replacedAt, takes: 0, busy: busy as { stop: boolean } | null, insert };
     await delay(120);
     v.busy = null;
     if (busy.stop) { if (this.vary === v) this.vary = null; throw new Error('Cancelled.'); }
@@ -2927,6 +2925,7 @@ export class MockBackend implements Backend {
   // ---------- project files ----------
   private resetTo(p: Project, path: string | null) {
     this.patPlay = null; this.patRec = null; // a pattern take never reaches another project
+    if (this.vary) void this.sketchClose(this.vary.session);
     // ids start over in a new project: the audio of the previous one must not answer to them
     this.srcMeta.clear(); this.recPeaks.clear();
     this.overriddenAutos.clear(); // overrides of the previous project are gone with it
@@ -3165,9 +3164,55 @@ export class MockBackend implements Backend {
     return { dir, fromBeat: from, toBeat: to, tail, format, files, skipped: [], ...(opts.autoTail ? { autoTail: true, tailLimited: false } : {}) };
   }
   async exportCancel() { this.exportAbort = true; }
+  /** Like the engine's video export: the mix bounced once (the dialog shows its progress), then
+   *  the encode as a short write stage. Nothing is written in the mock. */
+  async exportVideo(opts: ExportVideoOptions): Promise<ExportVideoResult> {
+    this.exportAbort = false;
+    this.checkExportRange(opts);
+    const { from, to } = exportRange(this.p, opts.useLoop, opts.pattern);
+    const tail = mockTail(opts);
+    // a pattern bounce plays at one constant tempo (the base BPM, like PAT mode)
+    const secs = exportSeconds(from, to, this.p.bpm, tail, opts.pattern != null ? undefined : this.p.tempoPoints);
+    const container = opts.container ?? 'webm';
+    const name = (this.path ? this.path.replace(/\.(synkopa|wave)$/i, '') : 'C:\\Users\\michal\\Music\\Song') + '.' + container;
+    if (!(await this.mockBounce(0, 1, name.split(/[\\/]/).pop()!, from, to, 12))) return { cancelled: true };
+    const short = name.split(/[\\/]/).pop()!;
+    for (let i = 1; i <= 6; i++) {
+      await delay(40);
+      if (this.exportAbort) return { cancelled: true };
+      this.emit('export-progress', { done: 0, total: 1, name: short, stage: 'write', frac: i / 6, beat: to, peak: 0.7, wave: [] });
+    }
+    this.emit('export-progress', { done: 1, total: 1, name: '', stage: 'done', frac: 1, beat: to, peak: 0, wave: [] });
+    const silent = opts.pattern != null ? patternSilent(this.p, opts.pattern) : this.p.clips.length === 0 || this.p.tracks.every(t => t.muted);
+    return {
+      out: name,
+      fromBeat: from,
+      toBeat: to,
+      tail,
+      ...(opts.autoTail ? { autoTail: true, tailLimited: false } : {}),
+      container,
+      width: opts.resolution === 720 ? (opts.portrait ? 720 : 1280) : opts.portrait ? 1080 : 1920,
+      height: opts.resolution === 720 ? (opts.portrait ? 1280 : 720) : opts.portrait ? 1920 : 1080,
+      fps: opts.fps ?? 30,
+      frames: Math.max(1, Math.round(secs * (opts.fps ?? 30))),
+      stats: {
+        seconds: secs,
+        sampleRate: opts.sampleRate,
+        peakDbfs: silent ? -180 : -3.2,
+        rmsDbfs: silent ? -180 : -14.5,
+        crestDb: silent ? 0 : 11.3,
+        clippedSamples: 0,
+        silent,
+      },
+    };
+  }
+  /** A stand-in path: the mock has no native dialog to open. */
+  async pickCoverArt(): Promise<string | null> {
+    return 'C:\\Users\\michal\\Pictures\\cover.jpg';
+  }
   /** The checks of lib.rs `export_span`: a pattern export names a pattern that exists and has no wrapped tail. */
-  private checkExportRange(opts: ExportAudioOptions) {
-    const fmt = opts.format ?? 'wav';
+  private checkExportRange(opts: ExportAudioOptions | ExportVideoOptions) {
+    const fmt = ('format' in opts ? opts.format : undefined) ?? 'wav';
     if (fmt === 'flac') {
       const bits = (opts as { wavBits?: number }).wavBits;
       if (bits != null && bits !== 16 && bits !== 24) throw new Error('FLAC bit depth must be 16 or 24');
@@ -3482,6 +3527,8 @@ export class MockBackend implements Backend {
   setTitle(title: string) { document.title = title; }
   /** The browser closes a popup itself (`window.close()` in state/detach.ts): nothing more to do. */
   async closeDetached(_id: string) { /* closed by the page */ }
+  /** A browser popup is not zoomed apart from its page: the CSS zoom the main document carries is mirrored into it (state/detach.ts). */
+  async setDetachedZoom(_z: number) { /* nothing to zoom */ }
 
   /** Dev helper: a sung vocal take on the Vocal track and a vocal chain on its insert. */
   async addDemoVocal() {

@@ -105,9 +105,13 @@ pub fn insert_chords(e: &Engine, a: &Value) -> R<wave_engine::chord_coach::Inser
         (None, None) => return Err("missing `fxId` (a Chords effect) or `insertId`".into()),
     };
     let detail = if arg(a, "detail").is_some_and(|v| !v.is_null()) { detail_arg(a)? } else { own_detail };
-    // the model is optional here: pattern chords work without it
+    // the model is optional here: pattern chords work without it, so a model file that will
+    // not load (partial, corrupt) leaves the audio unread (`needsModel`) instead of failing
+    // the pattern chords too
     if wave_chords::model_path().is_file() {
-        ensure_model(e)?;
+        if let Err(err) = ensure_model(e) {
+            eprintln!("chords: cannot load the chord model: {err}");
+        }
     }
     e.insert_chords(insert_id, detail).map_err(|x| x.to_string())
 }
