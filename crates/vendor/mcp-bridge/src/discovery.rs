@@ -39,12 +39,8 @@ fn is_port_available(bind_address: &str, port: u16) -> bool {
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_port_availability_all_interfaces() {
-        let port = find_available_port("0.0.0.0", 9223);
-        assert!(port >= 9223);
-        assert!(port < 9323);
-    }
+    // No test binds 0.0.0.0: every rebuilt test binary listening on all interfaces makes
+    // Windows Firewall ask for network access again. Loopback is never prompted.
 
     #[test]
     fn test_port_availability_localhost() {
