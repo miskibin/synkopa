@@ -59,7 +59,7 @@ import type {
   AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, RenderVoiceResult, VoiceBanksResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginScanProblem, PluginScanTarget, PluginCrashSuspect, RelinkCandidate, StoreCatalog, StoreLink,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
-  MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo,
+  MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, NotationEvent, NotationMeasure, NotationScore, StaffViewArgs, StaffViewResult,
 } from './types';
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
 import { MockUpdates } from './mockUpdates';
@@ -113,6 +113,25 @@ function keyScaleFromFifths(fifths: number, mode: string | undefined): { key: nu
     case 'lydian': return { key: down(7), scale: 10 };
     case 'mixolydian': return { key: down(5), scale: 11 };
     default: return { key: major, scale: 1 };
+  }
+}
+/** notation.rs `key_fifths`: the key signature a project key + scale reads as (no key set or
+ *  the chromatic scale give none; the signature is the parent major key's). */
+function keyFifthsOf(key: number | null | undefined, scale: number): { fifths: number; mode?: string } {
+  if (key == null || scale === 0) return { fifths: 0 };
+  const rel = (n: number) => TONIC_FIFTHS[(key + n) % 12];
+  switch (scale) {
+    case 1: case 3: return { fifths: TONIC_FIFTHS[key % 12], mode: scale === 1 ? 'major' : 'major pentatonic' };
+    case 2: return { fifths: rel(3), mode: 'minor' };
+    case 4: return { fifths: rel(3), mode: 'minor pentatonic' };
+    case 5: return { fifths: rel(3), mode: 'harmonic minor' };
+    case 6: return { fifths: rel(3), mode: 'blues' };
+    case 7: return { fifths: rel(10), mode: 'dorian' };
+    case 8: return { fifths: rel(8), mode: 'phrygian' };
+    case 9: return { fifths: rel(8), mode: 'phrygian dominant' };
+    case 10: return { fifths: rel(7), mode: 'lydian' };
+    case 11: return { fifths: rel(5), mode: 'mixolydian' };
+    default: return { fifths: 0 };
   }
 }
 /** score_actions.rs `sig_transitions`: the meter changes of the score's first part. An explicit
@@ -2560,6 +2579,57 @@ export class MockBackend implements Backend {
     const sounding = pat.notes.filter(n => !n.slide && !n.muted);
     if (!sounding.length) throw new Error(`the pattern ${pat.name} has no notes to export`);
     return { out: a.out, what: pat.name, measures: Math.max(1, Math.ceil(pat.len / barOf(pat))), notes: sounding.length, dropped: 0, quantized: 0, bpm: this.p.bpm };
+  }
+  async staffView(a: StaffViewArgs): Promise<StaffViewResult> {
+    await delay(20);
+    const pat = this.p.patterns.find(p => p.id === a.pattern);
+    if (!pat) throw new Error(`no pattern ${a.pattern}`);
+    const chan = this.p.channels?.find(c => c.id === a.ch);
+    if (!chan) throw new Error(`no channel ${a.ch}`);
+    const layout = a.layout ?? 'grand';
+    if (layout !== 'grand' && layout !== 'treble' && layout !== 'bass') throw new Error(`unknown layout ${JSON.stringify(layout)} (grand, treble or bass)`);
+    // notation.rs `bar_to_time_sig`: the smallest sensible unit that counts the bar exactly
+    const bar = pat.bar ?? 4;
+    let num = Math.max(1, Math.round(bar)), den = 4;
+    for (const d of [4, 2, 8, 16, 1]) { const n = bar * d / 4; if (Number.isInteger(n) && n >= 1 && n <= 32) { num = n; den = d; break; } }
+    const measureUnits = (num * 192) / den;
+    const { fifths, mode } = keyFifthsOf(this.p.key, this.p.scale ?? 1);
+    // The mock has no notation engine (score_actions.rs `staff_view` quantizes onto the 48-unit
+    // grid, assigns voices, spells against the key signature and fills the rests via
+    // notation::notate_split): each sounding note becomes its own value at its exact position,
+    // a second voice only where two notes overlap. Black keys read sharp-side; rests are left
+    // out, so an empty measure draws bare staff lines.
+    const split = layout === 'treble' ? 0 : layout === 'bass' ? 128 : 60;
+    const VALUES: [number, string][] = [[192, 'whole'], [96, 'half'], [48, 'quarter'], [24, 'eighth'], [12, '16th'], [6, '32nd']];
+    const valueOf = (units: number): { noteType: string; dots: number } => {
+      for (const [u, name] of VALUES) for (const [dots, mul] of [[0, 1], [1, 1.5], [2, 1.75]] as const)
+        if (Math.round(units) === Math.round(u * mul)) return { noteType: name, dots };
+      const fit = VALUES.find(([u]) => u <= units) ?? VALUES[VALUES.length - 1];
+      return { noteType: fit[1], dots: 0 };
+    };
+    const SPELL: [number, number][] = [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [3, 0], [3, 1], [4, 0], [4, 1], [5, 0], [5, 1], [6, 0]];
+    const sounding = pat.notes.filter(n => n.ch === a.ch && !n.slide && !n.muted);
+    const events: NotationEvent[] = [];
+    const prevEnd = [0, 0]; // per staff, voice 1's last end: an overlap takes voice 2
+    for (const n of sounding.slice().sort((x, y) => x.step - y.step || (x.p ?? -1) - (y.p ?? -1))) {
+      const midi = n.p ?? chan.root ?? 60;
+      const units = Math.max(6, Math.round(n.len * 12));
+      const { noteType, dots } = valueOf(units);
+      const staff: 1 | 2 = midi >= split ? 1 : 2;
+      const voice: 1 | 2 = n.step < prevEnd[staff - 1] ? 2 : 1;
+      if (voice === 1) prevEnd[staff - 1] = n.step + units / 12;
+      const ev: NotationEvent = {
+        measure: Math.floor((n.step * 12) / measureUnits), staff, voice, rest: false,
+        step: SPELL[midi % 12][0], alter: SPELL[midi % 12][1], octave: Math.floor(midi / 12) - 1,
+        units, noteType, dots, tieStart: false, tieStop: false,
+        onset: n.step, lenSteps: n.len, midi, noteIx: events.length,
+      };
+      events.push(ev);
+    }
+    const count = Math.max(1, Math.ceil((pat.len * 192) / measureUnits));
+    const measures: NotationMeasure[] = Array.from({ length: count }, (_, index) => ({ index, units: measureUnits }));
+    const score: NotationScore = { divisions: 48, timeNum: num, timeDen: den, fifths, ...(mode ? { mode } : {}), measures, events, dropped: 0, quantized: 0 };
+    return { pattern: pat.id, ch: a.ch, layout, score, dropped: 0, quantized: 0 };
   }
   // ---- FX chain presets (app/src/fx_chains.rs): kept for the session, across projects
   private chains = new Map<string, { name: string; fx: Fx[] }>();

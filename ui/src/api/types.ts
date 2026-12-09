@@ -1285,6 +1285,38 @@ export interface MusicXmlImportResult {
 }
 export interface MusicXmlExportResult { out: string; what: string; measures: number; notes: number; dropped: number; quantized: number; bpm: number }
 
+/** One notated event of a staff view layout: a note or rest on a staff, inside one measure
+ * (notation.rs `NotEvent`). `units` is the sounding length incl. dots; `onset`/`lenSteps`
+ * are pattern 1/16 steps for the time axis and hit tests. */
+export interface NotationEvent {
+  measure: number; staff: 1 | 2; voice: 1 | 2;
+  rest: boolean; measureRest?: boolean;
+  step?: number; alter?: number; octave?: number;
+  /** The accidental glyph to draw: 'sharp' | 'flat' | 'natural', when this event changes the measure's sounding state. */
+  accidental?: 'sharp' | 'flat' | 'natural';
+  units: number; noteType: string; dots: number;
+  tuplet?: boolean;
+  tieStart: boolean; tieStop: boolean;
+  onset: number; lenSteps: number;
+  midi?: number;
+  /** Index into the notated notes (tie pieces share one); null on a rest. */
+  noteIx?: number | null;
+}
+/** One measure of a staff view layout (notation.rs `NotMeasure`). */
+export interface NotationMeasure { index: number; units: number }
+/** `staff_view`'s notation of one channel's played notes (notation.rs `Score`): measures of
+ * 4/4-quarters split into 48 units, events ordered by measure, staff, voice, onset. */
+export interface NotationScore {
+  divisions: number; timeNum: number; timeDen: number;
+  /** Key signature: -7..7, 0 = none. */
+  fifths: number; mode?: string;
+  measures: NotationMeasure[]; events: NotationEvent[];
+  /** Notes merged away (two voices already sounding past each other) / rounded onto the grid. */
+  dropped: number; quantized: number;
+}
+export interface StaffViewArgs { pattern: Id; ch: Id; layout?: 'grand' | 'treble' | 'bass' }
+export interface StaffViewResult { pattern: Id; ch: Id; layout: 'grand' | 'treble' | 'bass'; score: NotationScore; dropped: number; quantized: number }
+
 /** One installed effect (`plugin_scan`). `unsupported`: why it cannot be used here (an LV2 host feature it needs). */
 export interface PluginInfo { format: PluginFormat; path: string; cid: string; name: string; vendor: string; category: string; unsupported?: string }
 /**
