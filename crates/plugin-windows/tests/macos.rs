@@ -77,6 +77,13 @@ mod mac {
         window.show().unwrap();
         probe::pump(Duration::from_millis(400));
         assert!(probe::is_visible(TAG));
+        // the tick runs from the app's loop; a CI runner's background app gets its timers
+        // coalesced, so wait for the ticks rather than count them in a fixed slice
+        let started = std::time::Instant::now();
+        while window.pump_ticks() < 5 && started.elapsed() < Duration::from_secs(3) {
+            probe::pump(Duration::from_millis(50));
+        }
+        println!("ticks: {} in {:?} after the first 400 ms", window.pump_ticks(), started.elapsed());
         assert!(window.pump_ticks() >= 5, "the tick runs from the app's loop ({} ticks)", window.pump_ticks());
         assert_eq!(probe::hides_with_app(TAG), Some(true), "unpinned: floats over Synkopa only while it is active");
         let (x, y, w, h) = windows.window_rect(TAG).expect("on screen");
