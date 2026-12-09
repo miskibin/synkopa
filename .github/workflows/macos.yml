@@ -10,6 +10,7 @@ on:
       - 'crates/vst3-host/**'
       - 'crates/demo-synth/**'
       - 'crates/plugin-scan/**'
+      - 'crates/plugin-windows/**'
       - 'app/src/plugin_folders.rs'
       - 'app/src/plugin_probe.rs'
       - 'scripts/build-demo-synth.mjs'
@@ -72,6 +73,40 @@ jobs:
           name: macos-vst3-dexed-render
           path: ${{ runner.temp }}/dexed/Dexed.wav
           if-no-files-found: error
+      # AppKit plugin windows, then real editors in them: JUCE (Dexed, above) and DPF (Nekobi)
+      - name: Plugin windows and real VST3 editors
+        shell: bash
+        env:
+          WAVE_SCREENSHOT_DIR: ${{ runner.temp }}/plugin-window-shots
+          WAVE_REQUIRE_PLUGIN_GUI: "1"
+          # no GPU on the runner: DPF's OpenGL editor (Nekobi) renders black; Dexed's picture is checked
+          WAVE_NO_GPU: "1"
+        run: |
+          mkdir -p "$WAVE_SCREENSHOT_DIR"
+          cargo test --locked -p wave-plugin-windows --test macos -- --nocapture
+          scratch="$RUNNER_TEMP/dpf"
+          mkdir -p "$scratch"
+          curl --fail --location --retry 3 https://github.com/DISTRHO/DPF-Plugins/releases/download/v1.7/DPF-Plugins-v1.7-macos-universal.dmg -o "$scratch/dpf.dmg"
+          (cd "$scratch" && echo '94b996c898a7ba160561113d1c48c4700a6ef65d33f4092ea7289b1af44059e1  dpf.dmg' | shasum -a 256 -c -)
+          hdiutil attach -nobrowse -readonly -mountpoint "$scratch/mnt" "$scratch/dpf.dmg"
+          nekobi=$(find "$scratch/mnt" -name 'Nekobi.vst3' -maxdepth 4 | head -1)
+          if [ -z "$nekobi" ]; then
+            # the bundles inside an installer package
+            pkg=$(find "$scratch/mnt" -name '*.pkg' -maxdepth 2 | head -1)
+            pkgutil --expand-full "$pkg" "$scratch/pkg"
+            nekobi=$(find "$scratch/pkg" -name 'Nekobi.vst3' -type d | head -1)
+          fi
+          test -n "$nekobi"
+          cp -R "$nekobi" "$scratch/Nekobi.vst3"
+          hdiutil detach "$scratch/mnt"
+          export WAVE_VST3_GUI_PLUGINS="$RUNNER_TEMP/dexed/Dexed.vst3:$scratch/Nekobi.vst3"
+          cargo test --locked -p wave-vst3 --test editor_gui_macos -- --nocapture
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-plugin-window-screenshots
+          path: ${{ runner.temp }}/plugin-window-shots
+          if-no-files-found: warn
       - name: Compile everything (all errors at once)
         run: cargo check --workspace --all-targets --keep-going
       - uses: pnpm/action-setup@v4

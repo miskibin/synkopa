@@ -306,6 +306,63 @@ pub fn code_for_scancode(scan: u32, extended: bool) -> Option<(&'static str, &'s
     })
 }
 
+/// `KeyboardEvent.code` and a US-layout `key` of a macOS virtual key code (`NSEvent.keyCode`,
+/// Carbon's `kVK_*`: the physical key, whatever the layout). The same keys as
+/// [`code_for_scancode`]; `None` for the rest.
+pub fn code_for_mac_keycode(code: u16) -> Option<(&'static str, &'static str)> {
+    Some(match code {
+        0x13 => ("Digit2", "2"),
+        0x14 => ("Digit3", "3"),
+        0x17 => ("Digit5", "5"),
+        0x16 => ("Digit6", "6"),
+        0x1A => ("Digit7", "7"),
+        0x19 => ("Digit9", "9"),
+        0x1D => ("Digit0", "0"),
+        0x18 => ("Equal", "="),
+        0x0C => ("KeyQ", "q"),
+        0x0D => ("KeyW", "w"),
+        0x0E => ("KeyE", "e"),
+        0x0F => ("KeyR", "r"),
+        0x11 => ("KeyT", "t"),
+        0x10 => ("KeyY", "y"),
+        0x20 => ("KeyU", "u"),
+        0x22 => ("KeyI", "i"),
+        0x1F => ("KeyO", "o"),
+        0x23 => ("KeyP", "p"),
+        0x21 => ("BracketLeft", "["),
+        0x1E => ("BracketRight", "]"),
+        0x00 => ("KeyA", "a"),
+        0x01 => ("KeyS", "s"),
+        0x02 => ("KeyD", "d"),
+        0x03 => ("KeyF", "f"),
+        0x05 => ("KeyG", "g"),
+        0x04 => ("KeyH", "h"),
+        0x26 => ("KeyJ", "j"),
+        0x28 => ("KeyK", "k"),
+        0x25 => ("KeyL", "l"),
+        0x29 => ("Semicolon", ";"),
+        0x27 => ("Quote", "'"),
+        0x06 => ("KeyZ", "z"),
+        0x07 => ("KeyX", "x"),
+        0x08 => ("KeyC", "c"),
+        0x09 => ("KeyV", "v"),
+        0x0B => ("KeyB", "b"),
+        0x2D => ("KeyN", "n"),
+        0x2E => ("KeyM", "m"),
+        0x2B => ("Comma", ","),
+        0x2F => ("Period", "."),
+        0x2C => ("Slash", "/"),
+        0x31 => ("Space", " "),
+        0x60 => ("F5", "F5"),
+        0x61 => ("F6", "F6"),
+        0x62 => ("F7", "F7"),
+        0x65 => ("F9", "F9"),
+        0x74 => ("PageUp", "PageUp"),
+        0x79 => ("PageDown", "PageDown"),
+        _ => return None,
+    })
+}
+
 static TYPING: AtomicBool = AtomicBool::new(false);
 static SCALE_LAYOUT: AtomicBool = AtomicBool::new(false);
 
@@ -375,7 +432,7 @@ fn report(event: &KeyEvent) {
 
 /// A native key event in the window tagged `tag` (UI thread, called by backends): `true` =
 /// swallow it, Synkopa has it.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 pub(crate) fn on_key(tag: u64, code: &'static str, key: &'static str, down: bool, repeat: bool, mods: Mods) -> bool {
     let verdict = ROUTER.with(|r| r.borrow_mut().on_key(tag, code, key, down, repeat, mods, typing_keyboard(), keys_to_plugin(tag)));
     match verdict {
@@ -390,7 +447,7 @@ pub(crate) fn on_key(tag: u64, code: &'static str, key: &'static str, down: bool
 }
 
 /// A plugin window lost the focus: release every key it took (UI thread, called by backends).
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 pub(crate) fn release_window(tag: u64) {
     let released = ROUTER.with(|r| r.borrow_mut().release_window(tag));
     for event in &released {
@@ -400,7 +457,7 @@ pub(crate) fn release_window(tag: u64) {
 
 /// The keyboard button of the window tagged `tag` was clicked: flip it and tell the app
 /// (UI thread, called by backends). Returns the new state.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 pub(crate) fn toggle_to_plugin(tag: u64) -> bool {
     let on = !keys_to_plugin(tag);
     set_keys_to_plugin(tag, on);
@@ -518,6 +575,24 @@ mod tests {
         for code in SCALE_KEYS {
             assert!((0..0x80).any(|s| code_for_scancode(s, false).is_some_and(|(c, _)| c == code)), "{code} has a scancode");
         }
+    }
+
+    #[test]
+    fn mac_key_codes_map_to_the_same_keys_as_scancodes() {
+        let mac: Vec<_> = (0..0x80).filter_map(code_for_mac_keycode).collect();
+        let pc: Vec<_> = (0..0x80)
+            .filter_map(|s| code_for_scancode(s, false))
+            .chain([0x49, 0x51].map(|s| code_for_scancode(s, true).unwrap()))
+            .collect();
+        assert_eq!(mac.len(), pc.len(), "one mac key per PC key, no duplicates");
+        for key in &pc {
+            assert!(mac.contains(key), "{key:?} has a mac key code");
+        }
+        assert_eq!(code_for_mac_keycode(0x06), Some(("KeyZ", "z")), "kVK_ANSI_Z");
+        assert_eq!(code_for_mac_keycode(0x31), Some(("Space", " ")));
+        assert_eq!(code_for_mac_keycode(0x74), Some(("PageUp", "PageUp")));
+        assert_eq!(code_for_mac_keycode(0x38), None, "Shift is not a key Synkopa answers");
+        assert_eq!(code_for_mac_keycode(0x1C), None, "8 is not a piano key");
     }
 
     #[test]

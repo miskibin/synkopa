@@ -4,6 +4,12 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Added
+
+- **Plugin windows on macOS.** A VST3 instrument or effect with its own editor now opens it on a Mac too, under Synkopa's header with the channel's LED, PAN, VOL and mixer box, the gear for the parameter list, the pin and the close button. The windows float above Synkopa while it is the active app; pin one to keep it on top of other apps. With the typing piano on, the letter rows, Space and Synkopa's shortcuts keep working while a plugin window is in front (the keyboard button in the header gives every key to the plugin instead).
+
 ## 0.9.52 — 2026-12-10
 
 ### Fixed

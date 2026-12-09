@@ -152,8 +152,8 @@ pub struct Strip {
 }
 
 /// Whether headers carry the keyboard button: only where the backend routes keys
-/// ([`crate::keys`]; Windows). Elsewhere it would be a button that does nothing.
-pub const KEYS_BUTTON: bool = cfg!(windows);
+/// ([`crate::keys`]; Windows and macOS). Elsewhere it would be a button that does nothing.
+pub const KEYS_BUTTON: bool = cfg!(any(windows, target_os = "macos"));
 
 /// What the header shows. `hover` / `pressed` are the part under the pointer.
 #[derive(Debug, Clone, Default, PartialEq)]

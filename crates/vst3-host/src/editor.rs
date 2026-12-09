@@ -2,7 +2,7 @@
 //!
 //! ```text
 //!  createView("editor")                does this plugin draw at all?
-//!  isPlatformTypeSupported(HWND)       will it embed in a Win32 window?
+//!  isPlatformTypeSupported(HWND)       will it embed in our window? (HWND / NSView / X11)
 //!  getSize()                           the size to open the window at
 //!  --- open the window, hidden (mapped on X11) ---
 //!  setContentScaleFactor(dpi / 96)     only now is the monitor's DPI known
@@ -40,7 +40,12 @@ const REFERENCE_DPI: u32 = 96;
 
 #[cfg(windows)]
 const PLATFORM_TYPE: (FIDString, &str) = (vst3::Steinberg::kPlatformTypeHWND, "HWND");
-#[cfg(not(windows))]
+/// Sizes in points; the plugin reads the Retina scale itself, so the window service reports
+/// 96 dpi there and no content scale is ever set (Steinberg's `IPlugViewContentScaleSupport`
+/// is for platforms where plugins cannot read it).
+#[cfg(target_os = "macos")]
+const PLATFORM_TYPE: (FIDString, &str) = (vst3::Steinberg::kPlatformTypeNSView, "NSView");
+#[cfg(not(any(windows, target_os = "macos")))]
 const PLATFORM_TYPE: (FIDString, &str) = (vst3::Steinberg::kPlatformTypeX11EmbedWindowID, "X11EmbedWindowID");
 
 pub(crate) fn scale_for_dpi(dpi: u32) -> f32 {

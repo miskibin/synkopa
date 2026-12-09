@@ -5,7 +5,7 @@
 //! Scans the installed plugins (effects and instruments), hosts the first one whose name
 //! contains the substring, opens its editor from the UI thread through the window service,
 //! and pumps the UI loop for a few seconds (default 6) while printing whether the editor
-//! is still open. Windows pumps Win32 messages; Linux installs a small poll loop (the app
+//! is still open. Windows pumps Win32 messages; macOS runs NSApplication's loop; Linux installs a small poll loop (the app
 //! installs glib's) that also serves the plugin's `IRunLoop`. A diagnostic for "the plugin
 //! GUI button does nothing".
 
@@ -39,6 +39,8 @@ fn main() {
     });
     let lp = wave_plugin_windows::event_loop::PollLoop::new();
     wave_plugin_windows::event_loop::install(lp.clone());
+    #[cfg(target_os = "macos")]
+    wave_plugin_windows::probe::prepare().expect("an NSApplication on the main thread");
     let windows = wave_plugin_windows::Service::new();
     windows.set_settings_handler(std::rc::Rc::new(|tag| println!("  header gear clicked (tag {tag})")));
     if let Err(e) = wave_plugin_windows::available() {
@@ -114,6 +116,12 @@ fn pump_native() {
     }
 }
 
+/// AppKit: the main thread's NSApplication loop (events, timers, drawing).
+#[cfg(target_os = "macos")]
+fn pump_native() {
+    wave_plugin_windows::probe::pump(std::time::Duration::from_millis(5));
+}
+
 /// X11 is read by the installed loop.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn pump_native() {}

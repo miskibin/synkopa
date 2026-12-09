@@ -54,3 +54,9 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Wind
 # tests/editor_gui.rs turns a real plugin's knob like a user does
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 x11rb = { version = "0.13", features = ["xtest"] }
+
+# AppKit windows live on the main thread, which libtest does not run tests on: the file is its
+# own `main`.
+[[test]]
+name = "editor_gui_macos"
+harness = false
