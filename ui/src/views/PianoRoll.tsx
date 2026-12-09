@@ -4,7 +4,7 @@ import { editMark } from '../ui/editMotion';
 // follow the key). The pattern's other channels show as ghost notes; double right-click one to
 // switch to its channel. Drawing past the end makes the pattern longer (its length follows the
 // notes). Every edit is an op and one undo step.
-import { guiding, rollCentreHint } from '../state/guide';
+import { guideKey, guiding, rollCentreHint } from '../state/guide';
 import { createMemo, For, Show, untrack } from 'solid-js';
 import { batch, createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
 import { be } from '../api/backend';
@@ -539,8 +539,9 @@ function Roll(props: { z: number; docked?: boolean }) {
     commitNotes,
     notesOp: notes => putNotes(pt(), [...notes]),
     gest: label => new Gesture(label),
-    audition: (key, vel) => audition(ch().id, key, vel),
-    hold: holdNote,
+    // the guided start snaps its melody to the key: the pitch heard is the one written
+    audition: (key, vel) => audition(ch().id, guideKey(pt().id, key), vel),
+    hold: (key, vel) => holdNote(key == null ? null : guideKey(pt().id, key), vel),
     typingNote: (on, key, vel) => {
       if (on) be().typingNote({ ch: ch().id, key, vel, on: true }).catch(err => say(t('b.pk.fail', { err: String(err) })));
       else be().typingNote({ ch: ch().id, key, on: false }).catch(() => {});

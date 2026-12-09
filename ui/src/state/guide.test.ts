@@ -151,7 +151,18 @@ it('in the guide the melody keeps to the key and inside the loop; the full studi
   expect(got[2]).toEqual([62, 2, 67]);
   expect(got[3]).toEqual([60, 4, 63]);
   expect(guide.melodyLimits()).toMatchObject({ end: 64, bars: 4 });
+  // + bar is refused (the melody stays as long as the chords), a coarser lane step keeps the notes in
+  pattern.addBar(mel());
+  await flush();
+  expect(mel().len).toBe(16);
+  await edit.commit([pattern.putLaneRate(mel(), guide.G.melodyCh!, 2)], 'test');
+  await flush();
+  expect(mel().notes.every(x => x.step + x.len <= 64)).toBe(true);
+  // what the roll auditions is the snapped key
+  expect(guide.guideKey(mel().id, 64)).not.toBe(64);
+  expect(guide.guideKey(guide.G.pat!.drums, 64)).toBe(64);
   guide.closeGuide();
+  expect(guide.guideKey(mel().id, 64)).toBe(64);
   expect(guide.melodyLimits()).toBeNull();
   await edit.commit([pattern.putNotes(mel(), [n(0, 64), n(70, 67)])], 'test');
   await flush();

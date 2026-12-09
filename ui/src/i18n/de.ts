@@ -3829,6 +3829,7 @@ export const de: Record<keyof typeof en, string> = {
   "g.next.arrange": "Weiter: Song bauen →",
   "g.next.export": "Weiter: Export →",
   "g.added": "Für dich hinzugefügt: {names}. Es spielt unter deiner Melodie, damit du hörst, was passt.",
+  "g.limitBars": "Lernmodus: Die Melodie bleibt so lang wie die Akkorde darunter. Wechsle ins volle Studio, um Takte hinzuzufügen.",
   "g.limits": "Nur im Lernmodus: Noten rasten auf {key} ein und bleiben in der {bars}-taktigen Schleife. Im vollen Studio ist jede Note frei.",
   "g.why.melody": "Jetzt die Melodie obendrauf, ganz deine. Im Piano Roll sind höhere Zeilen höhere Töne, weiter rechts ist später. Die blauen Zeilen sind der Grundton der Tonart: Eine Melodie, die dort beginnt und endet, klingt fertig.",
   "g.how.melody": "Klicken zeichnet eine Note, Ziehen verschiebt sie, Ziehen am rechten Rand verlängert sie, Rechtsklick löscht sie.",

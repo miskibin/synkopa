@@ -13,7 +13,7 @@ import { say, setU, U } from './ui';
 import { acceptReply, commit, enqueue } from './edit';
 import { afterProjectLoad, guardUnsaved, importStarterFiles, play, stop } from './actions';
 import { projectId as projectInstanceId } from './keySuggest';
-import { openRack, selectChannel, setGuideNotes, setGuidePanes, setPatMode, setRackFilter } from './pattern';
+import { openRack, selectChannel, setGuidePanes, setGuidePattern, setPatMode, setRackFilter } from './pattern';
 import { scaleMask, snapNote } from '../lib/pitch';
 import { songKey } from './songKey';
 import { DRUMS, laneClips, planLanes, starterPlan, starterStyle, STARTER_CANON_SEED, type KitName, type StarterId, type StarterPlan } from './starter';
@@ -66,12 +66,19 @@ export function fitMelodyNote(n: Note, lim: { key: number; mask: number; end: nu
   if (p === p0 && step === n.step && len === n.len) return n;
   return { ...n, step, len, ...(p !== p0 || n.p != null ? { p } : {}) };
 }
-setGuideNotes((id, notes) => {
-  const lim = id === G.pat?.melody ? melodyLimits() : null;
-  if (!lim) return notes;
+setGuidePattern(pt => {
+  const lim = pt.id === G.pat?.melody ? melodyLimits() : null;
+  if (!lim) return pt;
   const roots = new Map((S.project.channels ?? []).map(c => [c.id, c.root]));
-  return notes.map(n => fitMelodyNote(n, lim, roots.get(n.ch) ?? 60));
+  const notes = pt.notes.map(n => fitMelodyNote(n, lim, roots.get(n.ch) ?? 60));
+  const beats = lim.end / 4;
+  return { ...pt, notes, ...(pt.minLen != null && pt.minLen > beats ? { minLen: beats } : {}) };
 });
+/** The key a Piano roll audition of the guide's melody plays: the one the note is written at. */
+export function guideKey(patId: Id, key: number): number {
+  const lim = patId === G.pat?.melody ? melodyLimits() : null;
+  return lim ? snapNote(key, lim.key, lim.mask) : key;
+}
 /** Bumped by every start and by leaving: a start that outlives it stops before touching anything. */
 let startToken = 0;
 /** The recipe's full parts for the open guide: the fills hand them out. */
