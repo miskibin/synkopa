@@ -149,9 +149,13 @@ export function nextEmptyPattern() {
 type WinKey = 'rackWin' | 'rollWin';
 const paneOf = (k: WinKey) => (k === 'rackWin' ? 'rack' : 'roll');
 /** Docked or detached: not one of the main window's floating windows (no stacking order, no bring-to-front). */
-const dockOf = (k: WinKey) => docked(paneOf(k)) || detached(paneOf(k));
-/** Laid out somewhere (docked in the main window or detached into a window of its own): F6 / F7 show, focus or hide it. */
-const placed = (id: 'rack' | 'roll') => docked(id) || detached(id);
+const dockOf = (k: WinKey) => placed(paneOf(k));
+/** The guided start holds the pane in its own frame (state/guide.ts registers this). */
+let guideHolds: (id: 'rack' | 'roll') => boolean = () => false;
+export function setGuidePanes(f: (id: 'rack' | 'roll') => boolean) { guideHolds = f; }
+/** Laid out somewhere (docked in the main window, detached into a window of its own, or held
+ *  by the guided start): not a floating window, so Esc, F6 / F7 and the stacking order leave it. */
+const placed = (id: 'rack' | 'roll') => docked(id) || detached(id) || guideHolds(id);
 /** The Channel Rack / Piano roll is open as a floating window (not docked): it counts among the window layer's windows. */
 export const rackFloating = () => !!U.rackWin && !placed('rack');
 export const rollFloating = () => !!U.rollWin && !placed('roll');

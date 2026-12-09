@@ -209,7 +209,7 @@ function ExportDialog() {
       const peak = r.stats.silent ? t('a.ex.silence') : r.stats.peakDbfs.toFixed(1) + ' dBFS';
       const clip = r.stats.clippedSamples > 0 ? ' · ' + t('a.ex.clipped', { n: r.stats.clippedSamples }) : '';
       say(t('a.ex.done', { name: baseName(r.out), len: fmtExportLen(r.stats.seconds), peak, clip }) + tailText(r) + tookText());
-      guideExported(r.out);
+      guideExported(r.out, fmt());
       setU('exportOpen', false);
     } catch (e) {
       setU('exportBusy', false);

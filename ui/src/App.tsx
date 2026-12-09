@@ -48,7 +48,7 @@ import { MusicDialog } from './views/MusicDialog';
 import { GenerateHost } from './views/GenerateDialog';
 import { NewProjectDialog } from './views/NewProjectDialog';
 import { GuidePicker, GuideShell } from './views/Guide';
-import { G } from './state/guide';
+import { G, guiding } from './state/guide';
 import { StemsDialog } from './views/StemsDialog';
 import { PluginStore } from './views/PluginStore';
 import { CleanupDialog } from './views/CleanupDialog';
@@ -428,7 +428,7 @@ export function App() {
       <Show when={G.open}>
         <Show when={G.stage} fallback={<GuidePicker />}><GuideShell /></Show>
       </Show>
-      <Show when={!G.open || !G.stage}>
+      <Show when={!guiding()}>
       <Toolbar />
       <div class="stage">
         <Workspace />
@@ -436,6 +436,9 @@ export function App() {
           <WindowBoundary name={tl('c.mv.mixer')} class="mixview" close={leaveMixView}><MixView /></WindowBoundary>
         </Show>
       </div>
+      </Show>
+      {/* the sound windows (sample editor, channel settings, effects) open over the guided start
+          too; its Channel Rack and Piano roll are its own, docked into its frame */}
       {/* the editors float outside the window layer (own z order, see outerZ); F5 tucks them away too */}
       {/* each window steps behind the workspace on its own (`tucked`): it stays mounted, only not drawn */}
       <div class="outerwins">
@@ -453,9 +456,9 @@ export function App() {
             </WindowBoundary>
           </div>
         )}</For>
-        <Show when={!docked('rack') && !detached('rack')}><div class={['tuck', { hidden: tucked(U.rackWin?.z) }]}><ChannelRack z={U.rackWin ? plugRank(U.rackWin.z) : 1} /></div></Show>
-        <Show when={!docked('roll') && !detached('roll')}><div class={['tuck', { hidden: tucked(U.rollWin?.z) }]}><PianoRoll z={U.rollWin ? plugRank(U.rollWin.z) : 1} /></div></Show>
-        <Show when={mixFloating()}>
+        <Show when={!guiding() && !docked('rack') && !detached('rack')}><div class={['tuck', { hidden: tucked(U.rackWin?.z) }]}><ChannelRack z={U.rackWin ? plugRank(U.rackWin.z) : 1} /></div></Show>
+        <Show when={!guiding() && !docked('roll') && !detached('roll')}><div class={['tuck', { hidden: tucked(U.rollWin?.z) }]}><PianoRoll z={U.rollWin ? plugRank(U.rollWin.z) : 1} /></div></Show>
+        <Show when={!guiding() && mixFloating()}>
           <div class={['tuck', { hidden: tucked(U.mixWin.z) }]}>
             <WindowBoundary name={tl('c.mv.mixer')} class="patwin mixwin" geom={() => U.mixWin} z={plugRank(U.mixWin.z)} front={mixFront} close={hideMixer} closeTip={tl('c.mv.hideTip')}
               move={(x, y) => setU('mixWin', w => ({ ...w, x, y }))}>
@@ -464,8 +467,7 @@ export function App() {
           </div>
         </Show>
       </div>
-      <DockGuides />
-      </Show>
+      <Show when={!guiding()}><DockGuides /></Show>
       <DetachedPanes />
       <NotebookHost />
       {/* a drag's label, in the window the drag is in (a detached panel's too) */}

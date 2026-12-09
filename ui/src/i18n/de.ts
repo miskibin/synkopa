@@ -3837,7 +3837,7 @@ export const de: Record<keyof typeof en, string> = {
   "g.t.listenMelody": "Spiel sie mit dem Beat ab",
   "g.fill.melody": "Melodie für mich schreiben",
   "g.why.arrange": "Deine Parts laufen vier Takte in Schleife. Ein Song verändert sich: Parts setzen ein und fallen weg. In der Playlist ist jede Zeile ein Part und jeder Block sein spielendes Pattern.",
-  "g.how.arrange": "Block ziehen verschiebt ihn, Strg+Ziehen kopiert ihn, Rechtsklick auf einen Block löscht ihn. Ein Klick in eine leere Stelle der Zeile fügt ihr Pattern ein.",
+  "g.how.arrange": "Klick auf einen Block wählt ihn, ein Klick in eine leere Stelle setzt dort eine Kopie. Block ziehen verschiebt ihn, Umschalt+Ziehen kopiert ihn, Rechtsklick löscht ihn.",
   "g.t.length": "Mach den Song mindestens 8 Takte lang",
   "g.t.breathe": "Lass die Drums irgendwo weg: ein Intro oder ein Break",
   "g.fill.arrange": "Für mich arrangieren",

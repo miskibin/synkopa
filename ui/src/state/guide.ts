@@ -13,7 +13,7 @@ import { say, setU, U } from './ui';
 import { acceptReply, commit, enqueue } from './edit';
 import { afterProjectLoad, guardUnsaved, importStarterFiles, play, stop } from './actions';
 import { projectId as projectInstanceId } from './keySuggest';
-import { openRack, selectChannel, setPatMode, setRackFilter } from './pattern';
+import { openRack, selectChannel, setGuidePanes, setPatMode, setRackFilter } from './pattern';
 import { DRUMS, laneClips, starterPlan, starterStyle, STARTER_CANON_SEED, type KitName, type StarterId, type StarterPlan } from './starter';
 
 export type GuideStage = 'drums' | 'melody' | 'arrange' | 'export';
@@ -28,15 +28,22 @@ interface GuideState {
   pat: { drums: Id; bass: Id; chords: Id; melody: Id } | null;
   kit: Partial<Record<KitName, Id>>;
   melodyCh: Id | null;
-  /** The user has played the beat (the drums' listening task). */
-  heard: boolean;
+  /** The user has played the step's part (its listening task): the drums once a note is in,
+   *  the melody once it has its four notes. Any way of playing counts (Space, the button). */
+  heard: { drums: boolean; melody: boolean };
   /** Where the export landed (the last stage's done state). */
   exported: string | null;
 }
 
-const fresh = (): GuideState => ({ open: false, stage: null, genre: null, busy: false, pat: null, kit: {}, melodyCh: null, heard: false, exported: null });
+const fresh = (): GuideState => ({ open: false, stage: null, genre: null, busy: false, pat: null, kit: {}, melodyCh: null, heard: { drums: false, melody: false }, exported: null });
 const [G, setG] = createStore<GuideState>(fresh());
 export { G };
+/** A step of the guide is on screen (not the genre picker): the studio's own chrome hides. */
+export const guiding = () => G.open && G.stage != null;
+// the guide's Channel Rack and Piano roll are docked into its frame, not floating windows
+setGuidePanes(() => guiding());
+/** Bumped by every start and by leaving: a start that outlives it stops before touching anything. */
+let startToken = 0;
 /** The recipe's full parts for the open guide: the fills hand them out. */
 let plan: StarterPlan | null = null;
 
@@ -49,13 +56,14 @@ export function openGuide() {
 }
 /** To the full studio, keeping whatever project is open. */
 export function closeGuide() {
+  startToken++;
   if (U.playing) void stop();
   setG('open', false);
   setRackFilter(null);
   plan = null;
 }
 /** Back to the genre picker (the project stays until a genre is picked). */
-export function guideBackToPicker() { if (U.playing) void stop(); setG({ stage: null }); }
+export function guideBackToPicker() { startToken++; if (U.playing) void stop(); setG({ stage: null }); }
 
 /** BEAT: one-bar drums, the lanes' playlist clips laid over four bars, looped. */
 const LOOP_BEATS = 16;
@@ -65,14 +73,16 @@ const LOOP_BEATS = 16;
 export async function guideStart(genre: StarterId): Promise<boolean> {
   if (G.busy || U.openingProject) return false;
   setG('busy', true);
+  const token = ++startToken;
+  const live = () => token === startToken && G.open;
   try {
-    if (!(await guardUnsaved(t('d.act.guard.new'), { archiveDraft: false }))) return false;
+    if (!(await guardUnsaved(t('d.act.guard.new'), { archiveDraft: false })) || !live()) return false;
     if (U.playing) await stop();
     acceptReply(await enqueue(() => be().projectNew(false)));
     afterProjectLoad();
     const mine = projectInstanceId();
     const src = await importStarterFiles(genre);
-    if (!src || projectInstanceId() !== mine) return false;
+    if (!src || projectInstanceId() !== mine || !live()) return false;
     const p = starterPlan(S.project, genre, STARTER_CANON_SEED, src, 1);
     const empty = (pt: Pattern | null) => (pt ? { ...pt, notes: [] } : null);
     const pats = [empty(p.drums), empty(p.bass), empty(p.chords), empty(p.melody)];
@@ -82,10 +92,10 @@ export async function guideStart(genre: StarterId): Promise<boolean> {
       laneClips(pats, LOOP_BEATS),
       { op: 'setLoop', loop: { a: 0, b: LOOP_BEATS } },
     ];
-    if (!(await commit(ops, t('g.created'), { guard: () => projectInstanceId() === mine, ifRevision: S.revision }))) return false;
+    if (!(await commit(ops, t('g.created'), { guard: () => projectInstanceId() === mine && live(), ifRevision: S.revision })) || !live()) return false;
     plan = p;
     batch(() => {
-      setG({ genre, stage: 'drums', kit: p.kit, melodyCh: p.ch.melody, heard: false, exported: null,
+      setG({ genre, stage: 'drums', kit: p.kit, melodyCh: p.ch.melody, heard: { drums: false, melody: false }, exported: null,
         pat: { drums: p.drums.id, bass: p.bass.id, chords: p.chords.id, melody: p.melody?.id ?? p.chords.id } });
       setPatMode(false);
       setU('pat', p.drums.id);
@@ -99,12 +109,21 @@ export async function guideStart(genre: StarterId): Promise<boolean> {
   finally { setG('busy', false); }
 }
 
-/** Starts or stops the song (the guide's loop), and marks the beat as heard. */
+/** Starts or stops the song (the guide's loop). */
 export function guidePlay() {
   if (U.playing) { void stop(); return; }
-  setG('heard', true);
   void play(G.stage === 'arrange' || G.stage === 'export' ? 0 : U.start);
 }
+
+/** Playback started (Guide.tsx watches the transport): the open step's part counts as heard
+ *  when there is something of it to hear. */
+export function guideHeard() {
+  if (!G.open || !G.pat || !ours()) return;
+  const st = G.stage;
+  if (st === 'drums' && (patOf(S.project, G.pat.drums)?.notes.length ?? 0) > 0) setG('heard', 'drums', true);
+  if (st === 'melody' && melodyNotes().length >= 4) setG('heard', 'melody', true);
+}
+const melodyNotes = () => patOf(S.project, G.pat!.melody)?.notes.filter(n => n.ch === G.melodyCh) ?? [];
 
 /** The guide's steps of `stage` are all done. */
 export function stageDone(stage: GuideStage): boolean { return tasks(stage).every(x => x.done); }
@@ -125,6 +144,8 @@ export function goStage(stage: GuideStage) {
     // the roll draws while it has a window; the guide docks it into its own frame
     if (!U.rollWin) setU('rollWin', { x: 0, y: 0, w: 960, h: 600, z: U.zTop + 1 });
   }
+  // the playlist paints the picked block: start with the drums, not the fresh project's empty pattern
+  if (stage === 'arrange') setU('cur', { kind: 'pat', ref: G.pat!.drums, clipId: null });
   if (stage === 'export') setU('exportOpen', true);
 }
 
@@ -202,16 +223,16 @@ export function tasks(stage: GuideStage): GuideTask[] {
         : want.length === 1 ? t('g.t.drumOne', { name, step: want[0] + 1 }) : t('g.t.drum', { name, steps: stepsText(want) });
       return { id: v.kit, label, done: left.length === 0, hint: { ch, steps: left } };
     });
-    out.push({ id: 'listen', label: t('g.t.listen'), done: G.heard });
+    out.push({ id: 'listen', label: t('g.t.listen'), done: G.heard.drums });
     return out;
   }
   if (stage === 'melody') {
-    const mel = patOf(p, G.pat.melody)?.notes.filter(n => n.ch === G.melodyCh) ?? [];
+    const mel = melodyNotes();
     const pitches = new Set(mel.map(n => n.p));
     return [
       { id: 'notes', label: t('g.t.notes'), done: mel.length >= 4 },
       { id: 'pitches', label: t('g.t.pitches'), done: pitches.size >= 3 },
-      { id: 'listen', label: t('g.t.listenMelody'), done: G.heard && mel.length >= 4 },
+      { id: 'listen', label: t('g.t.listenMelody'), done: G.heard.melody },
     ];
   }
   if (stage === 'arrange') {
@@ -237,7 +258,7 @@ export function tasks(stage: GuideStage): GuideTask[] {
 }
 
 /** The export finished (Export.tsx): the guide's last task. */
-export function guideExported(path: string) { if (G.open) setG('exported', path); }
+export function guideExported(path: string, format: string) { if (G.open && format === 'mp3') setG('exported', path); }
 
 /** The rack's hint cells while the drum step is open: the current task's row only, so one
  *  thing glows at a time. */

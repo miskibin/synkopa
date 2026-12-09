@@ -63,6 +63,12 @@ it('drum tasks tick off from the notes themselves; the hint follows the current 
   await guide.guideFill('drums');
   await flush();
   expect(undone('drums')).toEqual(['listen']);
+  guide.goStage('melody');
+  guide.guideHeard(); // playing on another step does not count for the drums
+  guide.goStage('drums');
+  expect(undone('drums')).toEqual(['listen']);
+  guide.guideHeard(); // playback started (Space or the button: Guide.tsx watches the transport)
+  expect(undone('drums')).toEqual([]);
   // the hint moves off the rack once the drum rows are done
   expect(guide.rackHints(guide.G.pat!.drums)).toBeNull();
 });
@@ -78,9 +84,13 @@ it('melody brings in chords and bass once; arrange and export complete the song'
   expect(notesOf(guide.G.pat!.chords)).toBeGreaterThan(0);
   expect(notesOf(guide.G.pat!.bass)).toBeGreaterThan(0);
   expect(undone('melody')).toEqual(['notes', 'pitches', 'listen']);
+  guide.guideHeard(); // playing before there is a melody hears nothing of it
+  expect(undone('melody')).toEqual(['notes', 'pitches', 'listen']);
   await guide.guideFill('melody');
   await flush();
   expect(undone('melody')).toEqual(['listen']);
+  guide.guideHeard();
+  expect(undone('melody')).toEqual([]);
   guide.goStage('arrange');
   await flush();
   expect(p().loop).toBeNull();
@@ -88,7 +98,9 @@ it('melody brings in chords and bass once; arrange and export complete the song'
   await guide.guideFill('arrange');
   await flush();
   expect(undone('arrange')).toEqual([]);
-  guide.guideExported('C:/beats/first.mp3');
+  guide.guideExported('C:/beats/first.wav', 'wav'); // the task asks for an MP3
+  expect(undone('export')).toEqual(['export']);
+  guide.guideExported('C:/beats/first.mp3', 'mp3');
   expect(undone('export')).toEqual([]);
 });
 
@@ -101,4 +113,15 @@ it('closing the guide keeps the project', async () => {
   expect(guide.G.open).toBe(false);
   expect(store.S.project.patterns.length).toBe(pats);
   expect(store.S.project.bpm).toBe(140);
+});
+
+it('leaving while the sounds load stops the start', async () => {
+  guide.openGuide();
+  const started = guide.guideStart('trap');
+  guide.closeGuide();
+  expect(await started).toBe(false);
+  await flush();
+  expect(guide.G.open).toBe(false);
+  expect(guide.G.stage).toBeNull();
+  expect(guide.G.pat).toBeNull();
 });

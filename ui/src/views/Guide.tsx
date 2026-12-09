@@ -10,12 +10,13 @@ import { notify } from '../state/notice';
 import { projectNew } from '../state/actions';
 import { U } from '../state/ui';
 import { S } from '../state/store';
-import { G, GUIDE_STAGES, closeGuide, goStage, guideBackToPicker, guideClear, guideFill, guidePlay, guideStart, stageDone, tasks, type GuideStage } from '../state/guide';
+import { G, GUIDE_STAGES, closeGuide, guideHeard, goStage, guideBackToPicker, guideClear, guideFill, guidePlay, guideStart, stageDone, tasks, type GuideStage } from '../state/guide';
 import { STYLES, type StarterId } from '../state/starter';
 import { askChatGPT } from './Ask';
 import { PaneBody } from './PatDock';
 import { Playlist } from './Playlist';
 import { APP_GLYPH } from '../ui/menuIcons';
+import { watch } from '../lib/reactive';
 
 const discord = () => void be().openDiscord().catch(e => notify(t('a.mn.discordFailed', { error: String(e) })));
 
@@ -137,6 +138,8 @@ function Coach(props: { stage: GuideStage }) {
 
 export function GuideShell() {
   const stage = () => G.stage!;
+  // any way of playing counts for a listening task (Space, the button, the transport)
+  watch(() => (U.playing ? S.revision : -1), r => { if (r >= 0) guideHeard(); });
   return (
     <div class="guide gshell">
       <header class="gbar">
