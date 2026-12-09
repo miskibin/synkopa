@@ -15,6 +15,7 @@ import { afterProjectLoad, guardUnsaved, importStarterFiles, play, stop } from '
 import { projectId as projectInstanceId } from './keySuggest';
 import { openRack, selectChannel, setGuidePanes, setGuidePattern, setPatMode, setRackFilter } from './pattern';
 import { scaleMask, snapNote } from '../lib/pitch';
+import { laneUnitOf } from '../lib/pattern';
 import { songKey } from './songKey';
 import { DRUMS, laneClips, planLanes, starterPlan, starterStyle, STARTER_CANON_SEED, type KitName, type StarterId, type StarterPlan } from './starter';
 
@@ -72,7 +73,14 @@ setGuidePattern(pt => {
   const roots = new Map((S.project.channels ?? []).map(c => [c.id, c.root]));
   const notes = pt.notes.map(n => fitMelodyNote(n, lim, roots.get(n.ch) ?? 60));
   const beats = lim.end / 4;
-  return { ...pt, notes, ...(pt.minLen != null && pt.minLen > beats ? { minLen: beats } : {}) };
+  // a channel loop longer than the backing is cut to it too (in its lane's own steps), or the
+  // engine would grow the pattern back past the cap to hold it
+  let loops = pt.channelLoops;
+  for (const [k, l] of Object.entries(pt.channelLoops ?? {})) {
+    const u = laneUnitOf(pt, Number(k)), most = Math.floor(lim.end / u + 1e-6);
+    if (l * u > lim.end + 1e-6) loops = { ...loops, [k]: most };
+  }
+  return { ...pt, notes, ...(loops !== pt.channelLoops ? { channelLoops: loops } : {}), ...(pt.minLen != null && pt.minLen > beats ? { minLen: beats } : {}) };
 });
 /** The key a Piano roll audition of the guide's melody plays: the one the note is written at. */
 export function guideKey(patId: Id, key: number): number {

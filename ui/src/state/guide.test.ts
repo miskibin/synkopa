@@ -158,6 +158,13 @@ it('in the guide the melody keeps to the key and inside the loop; the full studi
   await edit.commit([pattern.putLaneRate(mel(), guide.G.melodyCh!, 2)], 'test');
   await flush();
   expect(mel().notes.every(x => x.step + x.len <= 64)).toBe(true);
+  // a loop as long as the whole pattern, then a coarser step: the loop is cut to the four bars
+  await edit.commit([pattern.putLaneRate(mel(), guide.G.melodyCh!, 4)], 'test');
+  await edit.commit([pattern.putChannelLoop(mel(), guide.G.melodyCh!, 64)], 'test');
+  await edit.commit([pattern.putLaneRate(mel(), guide.G.melodyCh!, 2)], 'test');
+  await flush();
+  expect(mel().len).toBe(16);
+  expect(mel().channelLoops?.[guide.G.melodyCh!] ?? 0).toBeLessThanOrEqual(32);
   // what the roll auditions is the snapped key
   expect(guide.guideKey(mel().id, 64)).not.toBe(64);
   expect(guide.guideKey(guide.G.pat!.drums, 64)).toBe(64);
