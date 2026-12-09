@@ -171,6 +171,7 @@
           </ol>
           <p>To try other settings, step through presets with <strong>‹</strong> and <strong>›</strong> at the top right of the effect window, or click the preset name for the full list.</p>
           <p class="why">Order matters. With an EQ before a reverb, the reverb receives the already-shaped sound. With the EQ after it, the EQ shapes the voice and its tail together. Drag an effect up or down to change the order.</p>
+          <p class="why">Effects keep the mix on the beat. Some effects report that they delay the audio (a look-ahead limiter, a convolution reverb); Synkopa reads that number and holds the other tracks back by the same amount, so a plugin-heavy mix stays in time with the recordings. Reverbs and delays keep their tails. The compensation covers effects on mixer inserts; a hosted instrument's own latency is not compensated.</p>
           <h3 id="find-effect">Find an effect fast</h3>
           <figure class="annotated-shot">
             <div class="shot-frame">
@@ -217,7 +218,7 @@
           </ol>
           <p>Right-click a cable for <strong>Only here (not to the Master)</strong>, which does the same as disconnecting its cable to the Master, or for <strong>Remove send</strong>. Drag a cable up or down to change how much is sent. Synkopa refuses a send that would loop back on itself.</p>
           <p>The cables show while the Mixer is docked as well, in a shallower lane: hover a cable to read the route, and select an insert to see level chips on its cables (drag or wheel them as in the maximized Mixer). Docked, the lane asks for room first: it appears once the Mixer is tall enough that the strips keep their knobs, and hands that room back below that height. The <strong>Cables</strong> chip in the Mixer's title bar — the same switch as the Show menu's <strong>Cables in docked Mixer</strong> and <strong>File → Settings… → General</strong> — hides the docked cables when you would rather have the strips' room back; the routing dots go with them. The maximized Mixer always shows its cables. One click brings them back.</p>
-          <p>You can disconnect any insert from the Master, even one that sends nowhere else. It is then unrouted and heard nowhere, as in FL Studio: its routing dot turns red, and the insert's header reads <strong>→ nowhere</strong>. This is useful for a kick that only drives a sidechain compressor. Drag its dot onto the Master strip (or right-click the strip → <strong>Master</strong>) to route it back.</p>
+          <p>You can disconnect any insert from the Master, even one that sends nowhere else. It is then unrouted and heard nowhere, as in FL Studio: its routing dot turns red, and the insert's header reads <strong>→ nowhere</strong>. This is useful for a kick that only drives a sidechain compressor. Drag its dot onto the Master strip (or right-click the strip → <strong>Send to</strong> → <strong>Master</strong>) to route it back.</p>
           <h3>Share one reverb between several sounds</h3>
           <p>Put a single reverb on its own insert and send several sounds to it. They sound like they are in the same room, and one fader sets the amount of reverb for all of them.</p>
           <ol>
@@ -283,7 +284,7 @@
             <li>Add <strong>Pump</strong> to the bass insert.<span class="result">Following the <strong>Tempo</strong>, it already ducks on every beat: enough for a four-on-the-floor kick.</span></li>
             <li>For a kick that is not on every beat, open <strong>Follow</strong> and pick the kick's insert.<span class="result">The bass ducks on every kick, fills and breaks included. With a kick pattern Pump follows its notes; with a recorded kick, its sound.</span></li>
             <li>To keep the bass's upper harmonics, turn on <strong>Lows only</strong>: only the low end under the crossover ducks.</li>
-            <li>For a <dfn>ghost kick</dfn> (a kick that only drives the ducking), put a kick pattern on its own insert, untick <strong>Output to Master</strong> in that strip's right-click menu, and pick it in Follow.</li>
+            <li>For a <dfn>ghost kick</dfn> (a kick that only drives the ducking), put a kick pattern on its own insert, untick <strong>Send to → Master</strong> in that strip's right-click menu, and pick it in Follow.</li>
           </ol>
           <p>If the meter does not move, check that the kick plays in that section. In the Compressor window, the sidechain box (<strong>Own input</strong> or a source name) shows what it listens to; click it to pick the kick insert yourself. The <a href="dynamics.html#compressor">Compressor</a> section explains Thresh, Attack and Release.</p>
           <p>Every sidechain is drawn as its own cable under the strips: dashed, with an <strong>SC</strong> tag, in the docked Mixer as well as the maximized one. Hover it to see which insert ducks under which sound and which effect listens; click it to open that effect; right-click it for <strong>Remove sidechain</strong>. A send pulled to 0% is not a sidechain, and is not drawn as one: it is still a send, and you can raise it again.</p>

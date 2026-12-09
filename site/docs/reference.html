@@ -119,6 +119,8 @@
               <tr><td>New project / open</td><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>N</kbd> / <kbd>Ctrl</kbd> + <kbd>O</kbd></td></tr>
               <tr><td>Export audio</td><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd></td></tr>
               <tr><td>Add a marker at the song position</td><td><kbd>Alt</kbd> + <kbd>T</kbd></td></tr>
+              <tr><td>Jump to the previous / next marker</td><td><kbd>Alt</kbd> + number pad <kbd>/</kbd> <kbd>*</kbd> — or <kbd>Alt</kbd> + <kbd>←</kbd> <kbd>→</kbd> when a Channel Rack or Piano roll window does not have the focus</td></tr>
+              <tr><td>Clone the current pattern</td><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd></td></tr>
               <tr><td>Find a command</td><td><kbd>Ctrl</kbd> + <kbd>K</kbd></td></tr>
               <tr><td>Ask ChatGPT about Synkopa</td><td><kbd>F1</kbd></td></tr>
               <tr><td>Close the window in front, or deselect</td><td><kbd>Esc</kbd></td></tr>
@@ -140,6 +142,9 @@
               <tr><td>Move, trim, slip or cut without snapping to the grid</td><td>Hold <kbd>Alt</kbd> while dragging: the position follows the pointer in steps of 1/256 of a beat (zoom in to place it that finely)</td></tr>
               <tr><td>Select all / deselect</td><td><kbd>Ctrl</kbd> + <kbd>A</kbd> / <kbd>Ctrl</kbd> + <kbd>D</kbd></td></tr>
               <tr><td>Duplicate after the selection</td><td><kbd>Ctrl</kbd> + <kbd>B</kbd></td></tr>
+              <tr><td>Nudge the selected clips one snap step</td><td><kbd>Shift</kbd> + <kbd>←</kbd> <kbd>→</kbd></td></tr>
+              <tr><td>Trim or stretch from a clip's edge</td><td><kbd>Shift</kbd> + <kbd>M</kbd> toggles which one an edge does</td></tr>
+              <tr><td>Bounce the selected clips to audio on a new track below</td><td><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>E</kbd></td></tr>
               <tr><td>Copy / cut / paste</td><td><kbd>Ctrl</kbd> + <kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd></td></tr>
               <tr><td>Mute a Playlist track / solo it</td><td>Click its light / right-click, middle-click or <kbd>Ctrl</kbd> + click it</td></tr>
               <tr><td>Mute or unmute the selection</td><td><kbd>Alt</kbd> + <kbd>M</kbd></td></tr>
@@ -149,6 +154,7 @@
               <tr><td>Zoom in or out at the pointer</td><td><kbd>Page Up</kbd> / <kbd>Page Down</kbd>, or <kbd>Ctrl</kbd> + wheel</td></tr>
               <tr><td>Zoom to a box / go back to the previous view</td><td><kbd>Ctrl</kbd> + right-drag over the bars and tracks to show: the box locks to whole tracks, and on release exactly that area fills the Playlist / <kbd>Ctrl</kbd> + right-click</td></tr>
               <tr><td>Show the whole song</td><td><kbd>Shift</kbd> + <kbd>4</kbd></td></tr>
+              <tr><td>Other zoom presets</td><td><kbd>Shift</kbd> + <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td></tr>
               <tr><td>Follow the playhead on or off</td><td><kbd>F</kbd></td></tr>
             </tbody>
           </table></div>
@@ -171,6 +177,7 @@
               <tr><td>Select the channel above or below</td><td><kbd>↑</kbd> <kbd>↓</kbd></td></tr>
               <tr><td>Move the selected channel up or down (while the rack is open, also after a click elsewhere; not from the Piano roll)</td><td><kbd>Alt</kbd> + <kbd>↑</kbd> <kbd>↓</kbd></td></tr>
               <tr><td>Graph editor (velocity, pan per step)</td><td><kbd>G</kbd></td></tr>
+              <tr><td>Shift the selected channel's steps left or right</td><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>←</kbd> <kbd>→</kbd></td></tr>
             </tbody>
           </table></div>
 
@@ -191,11 +198,15 @@
               <tr><td>Quantize note starts</td><td><kbd>Ctrl</kbd> + <kbd>Q</kbd></td></tr>
               <tr><td>Legato (each note lasts until the next)</td><td><kbd>Ctrl</kbd> + <kbd>L</kbd></td></tr>
               <tr><td>Duplicate to the right</td><td><kbd>Ctrl</kbd> + <kbd>B</kbd></td></tr>
+              <tr><td>Chop the selected notes to shorter values</td><td><kbd>Ctrl</kbd> + <kbd>U</kbd></td></tr>
+              <tr><td>Glue touching or overlapping notes of a pitch (same mute state)</td><td><kbd>Ctrl</kbd> + <kbd>G</kbd></td></tr>
               <tr><td>Arpeggiator</td><td><kbd>Alt</kbd> + <kbd>A</kbd></td></tr>
+              <tr><td>LFO on the velocity / pan / fine-pitch lane</td><td><kbd>Alt</kbd> + <kbd>O</kbd></td></tr>
+              <tr><td>Move the selection to a new pattern</td><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>X</kbd></td></tr>
               <tr><td>Delete the selected notes</td><td><kbd>Delete</kbd></td></tr>
             </tbody>
           </table></div>
-          <p>With nothing selected, quantize, legato, duplicate and the arrow keys act on every note of the channel. Delete only removes a selection.</p>
+          <p>With nothing selected, quantize, chop, glue, legato, duplicate and the arrow keys act on every note of the channel. Delete only removes a selection.</p>
 
           <h3 id="keys-mixer">Mixer</h3>
           <div class="table"><table>
