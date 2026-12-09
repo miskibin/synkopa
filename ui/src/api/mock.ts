@@ -2622,7 +2622,7 @@ export class MockBackend implements Backend {
     const events: NotationEvent[] = [];
     let dropped = 0;
     const ends: [number, number][] = [[0, 0], [0, 0]]; // per staff, both voices' last ends
-    let lastOnset = -1, lastStaff = 0, lastVoice: 1 | 2 = 1;
+    const group: { onset: [number, number]; voice: [1 | 2, 1 | 2] } = { onset: [-1, -1], voice: [1, 1] };
     for (const n of sounding.slice().sort((x, y) => x.step - y.step || (y.len - x.len))) {
       const midi = n.p ?? chan.root ?? 60;
       const units = Math.max(6, Math.round(n.len * 12));
@@ -2630,15 +2630,16 @@ export class MockBackend implements Backend {
       const staff: 1 | 2 = midi >= split ? 1 : 2;
       const two = ends[staff - 1];
       // a note takes voice 1 when it starts after voice 1's last end, voice 2 otherwise; a
-      // chord member shares its group's voice, and when both voices already sound past the
-      // note it merges away (the engine drops it and says so)
+      // chord member shares its onset group's voice — the group is tracked per staff, since
+      // the two staves' groups interleave in this sorted order — and when both voices already
+      // sound past the note it merges away (the engine drops it and says so)
       let voice: 1 | 2;
-      if (n.step === lastOnset && staff === lastStaff) voice = lastVoice;
+      if (n.step === group.onset[staff - 1]) voice = group.voice[staff - 1];
       else if (n.step >= two[0]) voice = 1;
       else if (n.step >= two[1]) voice = 2;
       else { dropped++; continue; }
       two[voice - 1] = Math.max(two[voice - 1], n.step + units / 12);
-      lastOnset = n.step; lastStaff = staff; lastVoice = voice;
+      group.onset[staff - 1] = n.step; group.voice[staff - 1] = voice;
       const ev: NotationEvent = {
         measure: Math.floor((n.step * 12) / measureUnits), staff, voice, rest: false,
         step: SPELL[midi % 12][0], alter: SPELL[midi % 12][1], octave: Math.floor(midi / 12) - 1,

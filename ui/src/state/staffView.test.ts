@@ -54,6 +54,23 @@ describe('the Score view read (mock staff_view)', () => {
     expect(store.S.project).toEqual(before);
   });
 
+  it('chord groups keep their voice per staff when the staves interleave', async () => {
+    // grand layout, five notes at step 0: staff 1 takes C4/16, E4/8, G4/2 — staff 2 takes
+    // G3/12, A3/4. The two groups interleave in onset order; the engine groups by staff and
+    // keeps every note (notation.rs groups one onset's notes per staff before voicing).
+    const ch = 9001, pid = 9002;
+    const note = (p: number, len: number) => ({ ch, step: 0, len, p, v: 0.9, trig: false });
+    await mock.applyOps([
+      { op: 'putChannel', channel: { id: ch, name: 'Stack', kind: 'keys', color: '#e0a44a', vol: 0.79, pan: 0, mute: false, solo: false, insert: null, keys: { instrument: 'grand-piano', dynamics: 100 }, root: 60 } },
+      { op: 'putPattern', pattern: { id: pid, name: 'Interleave', color: '#7c8cf8', bar: 4, len: 4, minLen: 4, notes: [note(60, 16), note(55, 12), note(64, 8), note(57, 4), note(67, 2)] } },
+    ]);
+    const r = await mock.staffView({ pattern: pid, ch, layout: 'grand' });
+    expect(r.dropped).toBe(0);
+    expect(r.score.events.filter(e => !e.rest)).toHaveLength(5);
+    expect(r.score.events.filter(e => e.staff === 1).every(e => e.voice === 1)).toBe(true);
+    expect(r.score.events.filter(e => e.staff === 2).every(e => e.voice === 1)).toBe(true);
+  });
+
   it('errors name what is missing', async () => {
     const r = await mock.musicxmlImport({ path: FILE, parts: [0] });
     await expect(mock.staffView({ pattern: r.patternId, ch: r.channelIds[0], layout: 'alto' as 'grand' })).rejects.toThrow('unknown layout');
