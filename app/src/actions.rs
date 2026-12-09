@@ -851,7 +851,7 @@ pub(crate) fn effective_pattern_notes(
         // model notes carry the channel's ID directly (`n.ch`)
         notes.retain(|n| !(n.ch == ch && f64::from(n.step) >= loop_steps - 1e-4));
         let cell: Vec<wave_engine::model::Note> = notes.iter().filter(|n| n.ch == ch).cloned().collect();
-        let reps = (loop_steps > 0.0).then(|| ((f64::from(end) / loop_steps).ceil() as u32).saturating_sub(1)).unwrap_or(0);
+        let reps = if loop_steps > 0.0 { ((f64::from(end) / loop_steps).ceil() as u32).saturating_sub(1) } else { 0 };
         for k in 1..=reps {
             let shift = (k as f32) * (loop_steps as f32);
             for nt in &cell {

@@ -229,7 +229,7 @@ impl G2pEn {
                 // an id the phoneme list cannot name — or one it reserves with
                 // an empty entry — is a broken prediction, not an empty phone
                 // string that fails later as a bank token
-                if self.phonemes.get(pred as usize).map_or(true, |s| s.is_empty()) {
+                if self.phonemes.get(pred as usize).is_none_or(|s| s.is_empty()) {
                     return Err(format!("\"{word}\": the g2p model predicted phoneme #{pred}, which the pack does not define"));
                 }
                 tgt.push(pred);
