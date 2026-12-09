@@ -1044,7 +1044,7 @@ mod tests {
         // measure keeps the voice it started in, so an importer re-joins the tie.
         let notes = [n(64, 10.0, 6.0), n(60, 12.0, 8.0)];
         let s = nt(&notes, 4.0, Some(0), 1);
-        let c4: Vec<&NotEvent> = notes_of(&s).iter().filter(|e| e.midi == Some(60)).map(|e| *e).collect();
+        let c4: Vec<&NotEvent> = notes_of(&s).iter().copied().filter(|e| e.midi == Some(60)).collect();
         assert_eq!(c4.len(), 2, "chopped at the barline: {c4:?}");
         assert_eq!(c4[0].voice, c4[1].voice, "the tie chain stays in one voice");
         assert!(c4[0].tie_start && c4[1].tie_stop);
@@ -1057,7 +1057,7 @@ mod tests {
         // with its own onsets.
         let notes = [n(60, 0.0, 16.0), n(64, 0.0, 5.0)];
         let s = nt(&notes, 4.0, Some(0), 1);
-        let e4: Vec<&NotEvent> = notes_of(&s).iter().filter(|e| e.midi == Some(64)).map(|e| *e).collect();
+        let e4: Vec<&NotEvent> = notes_of(&s).iter().copied().filter(|e| e.midi == Some(64)).collect();
         assert_eq!(e4.iter().map(|e| e.voice).collect::<Vec<_>>(), vec![2, 2]);
         assert_eq!((e4[0].onset, e4[1].onset), (0.0, 4.0), "the pieces keep their own onsets");
         assert!(e4.iter().all(|e| e.staff == 1));
