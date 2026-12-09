@@ -1776,7 +1776,10 @@ fn musicxml(cx: &Cx, a: &Args) -> Result<Value, Fail> {
         Some("export") => {
             let out = a.get("out").ok_or_else(|| u("musicxml export --out FILE.musicxml --pattern P".into()))?;
             let out = std::path::absolute(out).map(|p| p.display().to_string()).unwrap_or_else(|_| out.to_string());
-            let pat = a.num("pattern").map_err(u)?.ok_or_else(|| u("musicxml export needs --pattern P (the full-score export comes later)".into()))?;
+            let pat = a
+                .num("pattern")
+                .map_err(u)?
+                .ok_or_else(|| u("musicxml export needs --pattern P (the full-score export comes later)".into()))?;
             send(cx, a, "musicxml_export", json!({ "out": out, "pattern": pat as u64 }))
         }
         _ => Err(u("musicxml inspect|import|export (see `synkopa help`)".into())),
