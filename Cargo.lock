@@ -6235,6 +6235,7 @@ dependencies = [
  "midly",
  "mp3lame-encoder",
  "parking_lot",
+ "quick-xml",
  "realfft",
  "rtrb",
  "serde",
