@@ -117,6 +117,16 @@ function Detail(props: { p: StorePlugin }) {
   );
 }
 
+/** The editor screenshot as a small picture in the list; the plugin's initials when there is none. */
+function Thumb(props: { p: StorePlugin }) {
+  const [failed, setFailed] = createSignal(false);
+  return (
+    <Show when={props.p.screenshot && !failed()} fallback={<span class="pstore-thumb none" aria-hidden="true">{props.p.name.slice(0, 2)}</span>}>
+      <img class="pstore-thumb" src={props.p.screenshot!.url} alt="" loading="lazy" onError={() => setFailed(true)} />
+    </Show>
+  );
+}
+
 export function PluginStore() {
   const list = createMemo(visible);
   const sel = () => STORE.cat?.plugins.find(p => p.id === STORE.sel) ?? null;
@@ -175,6 +185,7 @@ export function PluginStore() {
                       const s = () => status(p);
                       return (
                         <div role="option" aria-selected={STORE.sel === p.id ? 'true' : 'false'} class={['pstore-row', { on: STORE.sel === p.id, off: !p.download }]} onClick={() => selectStorePlugin(p.id)} data-store-row={p.id}>
+                          <Thumb p={p} />
                           <div class="pstore-row-txt">
                             <span class="pstore-row-name ell">{p.name}</span>
                             <span class="pstore-row-sub ell">{p.developer} · {p.category || p.kind}</span>
