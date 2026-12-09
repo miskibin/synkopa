@@ -368,7 +368,8 @@ fn pump(rx: &Receiver<MainThreadJob>, lp: &Rc<PollLoop>, for_: Duration) {
     }
 }
 
-/// Lets the window system draw for `for_` (Windows message pump; X11 is read by the loop).
+/// Lets the window system draw for `for_` (the Windows screen capture waits on it).
+#[cfg(windows)]
 pub fn settle(for_: Duration) {
     let end = Instant::now() + for_;
     while Instant::now() < end {
