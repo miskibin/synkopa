@@ -1,0 +1,459 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@500;700;800&display=block" rel="stylesheet">
+<style>html,body{margin:0;background:#000}canvas{display:block}</style>
+</head><body><canvas id="c" width="1080" height="1920"></canvas>
+<script>
+// Prototype of four Shorts templates. Every frame is a pure function of (template, frame, data).
+const W = 1080, H = 1920;
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+const MONO = '"JetBrains Mono", monospace', SANS = 'Inter, sans-serif';
+let D, P, FPS, BPM, N, S = {}, SECTIONS = [], LYRICS = [], NOTES = [], LANES, IMG = {};
+
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = t => 1 - Math.pow(1 - clamp(t), 3);
+function rgba(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+function mix(hex, hex2, t) { const a = parseInt(hex.slice(1), 16), b = parseInt(hex2.slice(1), 16);
+  const c = s => Math.round(lerp((a >> s) & 255, (b >> s) & 255, t)); return `rgb(${c(16)},${c(8)},${c(0)})`; }
+function rr(x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+const noteName = p => NAMES[p % 12] + (Math.floor(p / 12) - 1);
+
+// ---------- data prep ----------
+function envelope(raw, atk = 1, rel = 0.86) {
+  const mx = Math.max(1e-4, ...raw.slice().sort((a, b) => b - a).slice(0, 20)); // robust peak
+  const out = new Float32Array(raw.length); let e = 0;
+  raw.forEach((v, i) => { const x = clamp(v / mx); e = x > e ? lerp(e, x, atk) : Math.max(x, e * rel); out[i] = e; });
+  return out;
+}
+function pulse(onset, decay = 0.78) { // onsets -> decaying hits 0..1
+  const mx = Math.max(1e-4, ...onset.slice().sort((a, b) => b - a).slice(0, 30)) * 0.8;
+  const out = new Float32Array(onset.length); let e = 0;
+  onset.forEach((v, i) => { const x = clamp(v / mx); e = Math.max(x > 0.25 ? x : 0, e * decay); out[i] = e; });
+  return out;
+}
+function parsePage(page, withHeaders) {
+  let bar = page.startBar - 1; const out = [];
+  for (const line of page.text.split('\n')) {
+    const m = line.match(/^\[(.*)\]$/);
+    if (m) { if (withHeaders) out.push({ bar, header: m[1].split(/ — | - /)[0].trim() }); continue; }
+    if (!withHeaders) out.push({ bar, text: line.trim() });
+    bar++;
+  }
+  return out;
+}
+async function init() {
+  D = await (await fetch('data.json')).json(); P = D.project; FPS = D.fps; BPM = P.bpm; N = D.mix.rms.length;
+  const by = n => D.stems.find(s => s.name === n);
+  for (const [k, n, c] of [['kick', 'Kick', '#ff7a45'], ['bass', '808', '#9b8cff'], ['perc', 'Tops', '#ffc857'], ['vox', 'Vox', '#5fd3a8'],
+    ['pad', 'Pad', '#47b8a8'], ['bell', 'Ghost Bell', '#69d2f0'], ['lead', 'Glide Lead', '#5aa9e6']]) {
+    const s = by(n); S[k] = { name: n, color: c, rms: s.rms, env: envelope(s.rms), hit: pulse(s.onset) };
+  }
+  S.mix = { rms: D.mix.rms, env: envelope(D.mix.rms) };
+  SECTIONS = parsePage(P.notebook.pages[0], true);
+  LYRICS = parsePage(P.notebook.pages[1], false).filter(l => l.text);
+  // pitched note events on the playlist (pattern clips)
+  const pitched = { 1021: 'bass', 1022: 'bass', 1023: 'bell', 1024: 'lead' };
+  for (const c of P.clips.filter(c => c.kind === 'pat' && !c.muted)) {
+    const pat = P.patterns.find(p => p.id === c.ref); if (!pat) continue;
+    for (let rep = Math.floor(c.offset / pat.len) * pat.len; rep < c.offset + c.len; rep += pat.len)
+      for (const n of pat.notes) {
+        const st = rep + n.step / 4; if (!(n.ch in pitched) || n.p == null) continue;
+        if (st < c.offset || st >= c.offset + c.len) continue;
+        NOTES.push({ beat: c.start + st - c.offset, len: Math.min(n.len / 4, c.offset + c.len - st), p: n.p, v: n.v ?? 0.8, who: pitched[n.ch] });
+      }
+  }
+  NOTES.sort((a, b) => a.beat - b.beat);
+  LANES = [
+    ['VOX', 'chopped vocal', [0, 1], 'vox'], ['PAD', 'analog pad', [2, 3], 'pad'], ['BELL', 'ghost bell', [4], 'bell'],
+    ['LEAD', 'analog glide', [5], 'lead'], ['808', 'spin 808', [6], 'bass'], ['KICK', 'sternum kick', [7], 'kick'], ['PERC', 'clap · hats', [8, 9], 'perc'],
+  ];
+  await new Promise(r => { const i = new Image(); i.onload = () => { IMG.cover = i; r(); }; i.onerror = r; i.src = 'art/cover.png'; });
+  await document.fonts.load('700 40px "JetBrains Mono"'); await document.fonts.load('800 40px Inter'); await document.fonts.ready;
+  return { frames: N, sections: SECTIONS, fps: FPS, bpm: BPM };
+}
+
+// ---------- time helpers ----------
+const beatAt = f => D.from + f / FPS * BPM / 60;
+const at = (arr, f) => arr[clamp(Math.floor(f), 0, arr.length - 1)];
+function section(bar) { let s = SECTIONS[0]; for (const x of SECTIONS) if (x.bar <= bar) s = x; return s; }
+function nextSection(bar) { return SECTIONS.find(x => x.bar > bar); }
+function clock(sec) { const m = Math.floor(sec / 60), s = Math.floor(sec % 60); return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`; }
+const KEY = 'D♯ MIN';
+const TITLE = 'MIDNIGHT CHROME';
+
+function hud(f, ink, dim, opts = {}) {
+  const beat = beatAt(f), bar = Math.floor(beat / 4) + 1, b = Math.floor(beat % 4) + 1;
+  g.font = `500 30px ${MONO}`; g.textBaseline = 'alphabetic';
+  g.fillStyle = ink; g.beginPath(); g.arc(70, 106, 9 + 3 * at(S.kick.hit, f), 0, 7); g.fill();
+  g.fillText(`${BPM} BPM // ${KEY} // ${opts.label ?? `BAR ${String(bar).padStart(2, '0')}.${b}`}`, 96, 116);
+  const t = f / FPS, total = N / FPS; g.textAlign = 'right';
+  g.fillText(`${clock(t)} // ${clock(total)}`, W - 70, 116); g.textAlign = 'left';
+  g.fillStyle = dim; g.fillRect(W - 300, 140, 230, 4); g.fillStyle = ink; g.fillRect(W - 300, 140, 230 * t / total, 4);
+}
+
+// ---------- A: Playlist ----------
+function playlist(f) {
+  const beat = beatAt(f), bar = beat / 4, sec = section(bar), kick = at(S.kick.hit, f);
+  g.fillStyle = '#0c0e12'; g.fillRect(0, 0, W, H);
+  // faint glow of the mix behind everything
+  const gr = g.createRadialGradient(W / 2, 860, 50, W / 2, 860, 900); gr.addColorStop(0, rgba('#4f8ef7', 0.10 + 0.10 * at(S.mix.env, f))); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  hud(f, '#e9edf3', 'rgba(255,255,255,.15)');
+  // section + title
+  const since = bar - sec.bar, flash = 1 - ease(since * 2);
+  g.font = `700 26px ${MONO}`; const label = sec.header.toUpperCase(); const lw = g.measureText(label).width + 36;
+  rr(64, 300, lw, 46, 23); g.fillStyle = rgba('#ff7a45', 0.18 + 0.6 * flash); g.fill();
+  g.fillStyle = '#ffb08f'; g.fillText(label, 82, 332);
+  const nx = nextSection(bar); if (nx) { g.fillStyle = 'rgba(233,237,243,.45)'; g.fillText(`→ ${nx.header.toUpperCase()} IN ${Math.ceil(nx.bar - bar)}`, 64 + lw + 20, 332); }
+  g.font = `800 76px ${SANS}`; g.fillStyle = '#f4f6fa'; g.fillText('Midnight Chrome', 62, 430);
+  // lanes
+  const top = 480, laneH = 98, gap = 10, hx = 64, gx = 300, gw = W - 64 - gx, span = 16; // beats visible
+  const t0 = beat - span * 0.3, px = gw / span;
+  const zoom = 1 + 0.012 * kick; g.save(); g.translate(W / 2, top + 380); g.scale(zoom, zoom); g.translate(-W / 2, -(top + 380));
+  // bar grid + numbers
+  g.font = `500 22px ${MONO}`;
+  for (let b = Math.ceil(t0); b < t0 + span; b++) {
+    const x = gx + (b - t0) * px, isBar = b % 4 === 0;
+    g.fillStyle = isBar ? 'rgba(255,255,255,.10)' : 'rgba(255,255,255,.04)'; g.fillRect(x, top, isBar ? 2 : 1, LANES.length * (laneH + gap) - gap);
+    if (isBar) { g.fillStyle = 'rgba(233,237,243,.5)'; g.fillText(String(b / 4 + 1), x + 6, top - 12); }
+  }
+  LANES.forEach(([name, sub, tracks, stem], i) => {
+    const y = top + i * (laneH + gap), env = at(S[stem].env, f), hit = at(S[stem].hit, f), col = S[stem].color;
+    // header
+    rr(hx, y, gx - hx - 14, laneH, 14); g.fillStyle = rgba(col, 0.08 + 0.22 * env); g.fill();
+    rr(hx, y, 8, laneH, 4); g.fillStyle = col; g.fill();
+    g.fillStyle = mix('#8a93a3', '#ffffff', env); g.font = `800 38px ${SANS}`; g.fillText(name, hx + 26, y + 50);
+    g.font = `500 19px ${MONO}`; g.fillStyle = 'rgba(233,237,243,.45)'; g.fillText(sub, hx + 26, y + 80);
+    // level bar in the header
+    g.fillStyle = rgba(col, 0.9); g.fillRect(gx - 26, y + laneH - 10 - (laneH - 20) * env, 6, (laneH - 20) * env);
+    // clips
+    g.save(); g.beginPath(); g.rect(gx, y, gw, laneH); g.clip();
+    for (const c of P.clips.filter(c => tracks.includes(c.track) && !c.muted)) {
+      if (c.start > t0 + span || c.start + c.len < t0) continue;
+      const x = gx + (c.start - t0) * px, w = c.len * px - 4, live = beat >= c.start && beat < c.start + c.len;
+      rr(x, y + 4, w, laneH - 8, 10); g.fillStyle = rgba(col, live ? 0.30 + 0.35 * env : 0.16); g.fill();
+      g.lineWidth = 2; g.strokeStyle = rgba(col, live ? 0.9 : 0.35); g.stroke();
+      if (c.kind === 'pat') { // the notes
+        const pat = P.patterns.find(p => p.id === c.ref); const ps = pat.notes.map(n => n.p ?? 60);
+        const lo = Math.min(...ps), hi = Math.max(...ps);
+        for (let rep = 0; rep < c.len + pat.len; rep += pat.len) for (const n of pat.notes) {
+          const nb = c.start + rep + n.step / 4 - (c.offset % pat.len); if (nb < c.start || nb >= c.start + c.len) continue;
+          const ny = y + laneH - 18 - (hi > lo ? ((n.p ?? 60) - lo) / (hi - lo) : 0.5) * (laneH - 36);
+          const on = beat >= nb && beat < nb + Math.max(0.25, n.len / 4);
+          g.fillStyle = on ? '#ffffff' : rgba(col, live ? 1 : 0.6); g.fillRect(gx + (nb - t0) * px, ny - 4, Math.max(4, n.len / 4 * px - 2), 8);
+        }
+      } else { // waveform of the stem
+        g.fillStyle = rgba(col, live ? 0.95 : 0.5);
+        for (let xx = Math.max(x, gx); xx < Math.min(x + w, gx + gw); xx += 4) {
+          const bb = t0 + (xx - gx) / px, ff = (bb - D.from) * 60 / BPM * FPS, a = at(S[stem].rms, ff) / (Math.max(...S[stem].rms.slice(0, 1)) || 1);
+          const hgt = clamp(at(S[stem].env, ff)) * (laneH - 24); g.fillRect(xx, y + laneH / 2 - hgt / 2, 3, hgt);
+        }
+      }
+    }
+    g.restore();
+    if (hit > 0.3) { g.fillStyle = rgba(col, 0.25 * hit); rr(gx, y, gw, laneH, 10); g.fill(); }
+  });
+  // playhead
+  const phx = gx + (beat - t0) * px, bottom = top + LANES.length * (laneH + gap) - gap;
+  g.fillStyle = '#ffffff'; g.fillRect(phx - 1.5, top - 20, 3, bottom - top + 30);
+  g.beginPath(); g.moveTo(phx - 12, top - 34); g.lineTo(phx + 12, top - 34); g.lineTo(phx, top - 18); g.fill();
+  g.restore();
+  // song minimap with the sections
+  const my = 1290, mx0 = 64, mw = W - 128, total = D.to / 4;
+  SECTIONS.forEach((s, i) => { const e = SECTIONS[i + 1]?.bar ?? total; const x = mx0 + s.bar / total * mw, w = (e - s.bar) / total * mw - 4;
+    rr(x, my, w, 34, 6); g.fillStyle = s === sec ? 'rgba(255,122,69,.55)' : 'rgba(255,255,255,.10)'; g.fill(); });
+  g.fillStyle = '#fff'; g.fillRect(mx0 + bar / total * mw - 2, my - 8, 4, 50);
+}
+
+// ---------- B: object (procedural cassette) ----------
+function cassette(f, cx, cy, s) {
+  const beat = beatAt(f), sway = Math.sin(beat * Math.PI / 2) * 0.05 * at(S.bass.env, f);
+  g.save(); g.translate(cx, cy); g.rotate(sway); g.scale(s, s);
+  const ol = '#2a1f1c'; g.lineWidth = 10; g.strokeStyle = ol; g.lineJoin = 'round';
+  rr(-380, -240, 760, 480, 40); g.fillStyle = '#f2e6cf'; g.fill(); g.stroke();
+  rr(-330, -200, 660, 300, 22); g.fillStyle = '#fbf3e2'; g.fill(); g.lineWidth = 6; g.stroke();
+  g.fillStyle = '#ef7d33'; g.fillRect(-327, -110, 654, 56); g.fillStyle = '#f6b84a'; g.fillRect(-327, -54, 654, 30); g.fillStyle = '#26314a'; g.fillRect(-327, -24, 654, 70);
+  g.fillStyle = ol; g.font = `700 30px ${MONO}`; g.fillText('SIDE A · 136 BPM', -255, -140);
+  g.fillRect(-300, -168, 28, 28);
+  // window + reels
+  rr(-210, -96, 420, 120, 60); g.fillStyle = '#1b1a22'; g.fill(); g.lineWidth = 8; g.stroke();
+  const tapeL = 0.5 + 0.5 * Math.cos((f / N) * Math.PI); // tape moves from left to right reel
+  for (const [x, r] of [[-120, 38 + 16 * tapeL], [120, 38 + 16 * (1 - tapeL)]]) {
+    g.fillStyle = '#5a3b2a'; g.beginPath(); g.arc(x, -36, r, 0, 7); g.fill();
+    g.fillStyle = '#fbf3e2'; g.beginPath(); g.arc(x, -36, 30, 0, 7); g.fill(); g.lineWidth = 5; g.stroke();
+    g.save(); g.translate(x, -36); g.rotate(-beat * 1.6);
+    for (let k = 0; k < 6; k++) { g.rotate(Math.PI / 3); g.fillStyle = ol; g.fillRect(-4, 10, 8, 16); }
+    g.restore();
+  }
+  // bottom trapezoid
+  g.beginPath(); g.moveTo(-250, 240); g.lineTo(-210, 130); g.lineTo(210, 130); g.lineTo(250, 240); g.closePath(); g.fillStyle = '#eadbbd'; g.fill(); g.lineWidth = 8; g.stroke();
+  for (const x of [-150, -100, 100, 150]) { g.beginPath(); g.arc(x, 200, 12, 0, 7); g.fillStyle = '#fbf3e2'; g.fill(); g.lineWidth = 5; g.stroke(); }
+  for (const [x, y] of [[-350, -210], [350, -210], [-350, 210], [350, 210]]) { g.beginPath(); g.arc(x, y, 10, 0, 7); g.fillStyle = '#b9ab92'; g.fill(); }
+  g.restore();
+}
+const RINGS = []; // precomputed from bell/lead note starts
+function objectTpl(f) {
+  const beat = beatAt(f), bar = beat / 4, sec = section(bar), kick = at(S.kick.hit, f), bg = '#e8582a', ink = '#1a1210';
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  // paper grain
+  for (let i = 0; i < 1400; i++) { const x = (i * 7919) % W, y = (i * 104729) % H; g.fillStyle = i % 2 ? 'rgba(0,0,0,.035)' : 'rgba(255,255,255,.04)'; g.fillRect(x, y, 3, 3); }
+  hud(f, ink, 'rgba(0,0,0,.2)', { label: sec.header.toUpperCase() });
+  const cx = W / 2, cy = 780;
+  // rings: one per melodic note, expanding for 2 beats
+  for (const n of NOTES) { if (n.who === 'bass') continue; const age = beat - n.beat; if (age < 0 || age > 3) continue;
+    const r = 260 + age * 170, a = (1 - age / 3) * 0.75 * n.v; g.lineWidth = 3; g.strokeStyle = `rgba(255,236,220,${a})`; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke(); }
+  // static guide rings
+  for (const r of [360, 470, 580]) { g.lineWidth = 2; g.strokeStyle = 'rgba(255,236,220,.18)'; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke(); }
+  // corner brackets breathe with the kick
+  const bw = 440 + 18 * kick, bh = 330 + 18 * kick; g.strokeStyle = ink; g.lineWidth = 5; g.lineCap = 'round';
+  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { g.beginPath(); g.moveTo(cx + sx * bw, cy + sy * (bh - 70)); g.lineTo(cx + sx * bw, cy + sy * bh); g.lineTo(cx + sx * (bw - 70), cy + sy * bh); g.stroke(); }
+  // perc motion ticks
+  const perc = at(S.perc.env, f);
+  for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) { if (true) { g.strokeStyle = `rgba(26,18,16,${0.15 + 0.6 * perc})`; g.lineWidth = 5;
+    g.beginPath(); g.arc(cx + sx * 330, cy, 140 + k * 28 + 10 * perc, sx > 0 ? -0.5 : Math.PI - 0.5, sx > 0 ? 0.5 : Math.PI + 0.5); g.stroke(); } }
+  cassette(f, cx, cy, 0.98 * (1 + 0.06 * kick));
+  // title
+  g.textAlign = 'center'; g.fillStyle = ink; g.font = `700 40px ${MONO}`; g.fillText(`${TITLE} // BEAT PREVIEW`, cx, 1160);
+  g.font = `500 26px ${MONO}`; g.fillStyle = 'rgba(26,18,16,.7)'; g.fillText(`${sec.header.toUpperCase()} · BAR ${Math.floor(bar) + 1}`, cx, 1202); g.textAlign = 'left';
+  // scrolling mix waveform (4 s window, playhead in the middle)
+  const wy = 1272, win = 4 * FPS;
+  for (let x = 64; x < W - 64; x += 4) { const ff = f + (x - W / 2) / (W - 128) * win; if (ff < 0 || ff >= N) continue;
+    const h = 6 + 70 * Math.pow(at(S.mix.env, ff), 1.6) * (0.5 + 0.5 * at(S.kick.env, ff)); g.fillStyle = ff <= f ? ink : 'rgba(26,18,16,.35)'; g.fillRect(x, wy - h / 2, 3, h); }
+  // stem meters
+  const items = [['01 KICK', 'kick'], ['02 808', 'bass'], ['03 MELODY', 'bell'], ['04 PERC', 'perc']]; const colw = (W - 128) / 4;
+  items.forEach(([l, k], i) => { const x = 64 + i * colw, e = k === 'bell' ? Math.max(at(S.bell.env, f), at(S.lead.env, f)) : at(S[k].env, f);
+    g.font = `500 26px ${MONO}`; g.fillStyle = ink; g.fillText(l, x, 1360);
+    g.strokeStyle = ink; g.lineWidth = 3; g.strokeRect(x, 1378, colw - 40, 22); g.fillStyle = ink; g.fillRect(x + 3, 1381, (colw - 46) * e, 16); });
+}
+
+// ---------- C: cover + lyrics ----------
+function coverTpl(f) {
+  const beat = beatAt(f), bar = beat / 4, sec = section(bar), kick = at(S.kick.hit, f);
+  const idx = SECTIONS.indexOf(sec), since = (bar - sec.bar) / Math.max(1, (nextSection(bar)?.bar ?? D.to / 4) - sec.bar);
+  g.fillStyle = '#0b0b10'; g.fillRect(0, 0, W, H);
+  if (IMG.cover) { // ken burns, a new framing per section, tiny kick push
+    const z = (1.06 + 0.08 * since) * (1 + 0.012 * kick), dirs = [[0, 0], [-1, 0.6], [1, -0.4], [-0.6, -1], [0.8, 0.8]], d = dirs[idx % dirs.length];
+    const iw = IMG.cover.width, ih = IMG.cover.height, base = Math.max(W / iw, H / ih) * z;
+    const dx = d[0] * 60 * since, dy = d[1] * 80 * since;
+    g.drawImage(IMG.cover, W / 2 - iw * base / 2 + dx, H / 2 - ih * base / 2 + dy, iw * base, ih * base);
+    const cut = 1 - ease((bar - sec.bar) * 3); if (cut > 0) { g.fillStyle = `rgba(255,255,255,${0.25 * cut})`; g.fillRect(0, 0, W, H); }
+  }
+  let gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(0.18, 'rgba(0,0,0,0)'); gr.addColorStop(0.38, 'rgba(0,0,0,.1)'); gr.addColorStop(0.52, 'rgba(0,0,0,.62)'); gr.addColorStop(0.75, 'rgba(0,0,0,.78)'); gr.addColorStop(1, 'rgba(0,0,0,.85)');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  hud(f, '#f1e6d6', 'rgba(255,255,255,.2)', { label: sec.header.toUpperCase() });
+  g.font = `800 64px ${SANS}`; g.fillStyle = '#fff6ea'; g.fillText('Midnight Chrome', 64, 360); g.font = `500 26px ${MONO}`; g.fillStyle = 'rgba(255,246,234,.6)'; g.fillText('PROD. SYNKOPA DEMO', 66, 404);
+  // lyric line for this bar (from the Notebook), words revealed across the bar
+  const b0 = Math.floor(bar), line = LYRICS.find(l => l.bar === b0), next = LYRICS.find(l => l.bar === b0 + 1);
+  g.textAlign = 'center';
+  if (line) { const words = line.text.split(' '), frac = bar - b0; g.font = `500 50px ${MONO}`; const fs = Math.min(50, 50 * 940 / g.measureText(line.text).width); g.font = `500 ${fs}px ${MONO}`;
+    const full = g.measureText(line.text).width; g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 18; let x = W / 2 - full / 2; g.textAlign = 'left';
+    words.forEach((w, i) => { const on = frac * words.length * 1.15 >= i; g.fillStyle = on ? '#fff6ea' : 'rgba(255,246,234,.35)'; g.fillText(w, x, 1060); x += g.measureText(w + ' ').width; });
+    g.textAlign = 'center'; g.shadowBlur = 0; }
+  else { g.font = `500 40px ${MONO}`; g.fillStyle = 'rgba(255,246,234,.75)'; g.fillText(`// ${sec.header.toLowerCase()} //`, W / 2, 1060); }
+  if (next) { g.font = `500 ${Math.min(32, 32 * 940 / (g.measureText(next.text).width * 32 / parseFloat(g.font) || 1))}px ${MONO}`; g.fillStyle = 'rgba(255,246,234,.35)'; g.fillText(next.text, W / 2, 1116); }
+  g.textAlign = 'left';
+  // thin centered waveform
+  const wy = 1190, win = 5 * FPS; g.strokeStyle = 'rgba(241,230,214,.9)'; g.lineWidth = 2; g.beginPath();
+  for (let x = 120; x < W - 120; x += 3) { const ff = f + (x - W / 2) / (W - 240) * win; const a = ff < 0 || ff >= N ? 0 : at(S.mix.env, ff);
+    const fall = 1 - Math.abs(x - W / 2) / (W / 2 - 120); const y = wy + Math.sin(x * 0.9 + ff) * 50 * a * a * fall; x === 120 ? g.moveTo(x, y) : g.lineTo(x, y); }
+  g.stroke();
+  // stem tabs: the loudest one is "on"
+  const tabs = [['01 KICK', 'kick'], ['02 808', 'bass'], ['03 BELL', 'bell'], ['04 VOX', 'vox']];
+  let best = tabs.reduce((a, t) => at(S[t[1]].env, f) > at(S[a[1]].env, f) ? t : a, tabs[0]);
+  g.font = `500 26px ${MONO}`; const tw = (W - 160) / 4;
+  tabs.forEach((t, i) => { const x = 80 + i * tw + tw / 2, on = t === best, e = at(S[t[1]].env, f); g.textAlign = 'center';
+    g.fillStyle = on ? '#fff6ea' : `rgba(255,246,234,${0.3 + 0.3 * e})`; g.fillText(`[${t[0]}]`, x, 1290);
+    if (on) { g.beginPath(); g.arc(x, 1250, 7, 0, 7); g.fill(); } });
+  g.textAlign = 'left';
+}
+
+// ---------- D: falling notes ----------
+function notesTpl(f) {
+  const beat = beatAt(f), bar = beat / 4, sec = section(bar);
+  g.fillStyle = '#0b0c12'; g.fillRect(0, 0, W, H);
+  hud(f, '#e9edf3', 'rgba(255,255,255,.15)', { label: sec.header.toUpperCase() });
+  const lo = 26, hi = 77, ky = 1120, kh = 150, ahead = 8; // beats of look-ahead
+  const whites = []; for (let p = lo; p <= hi; p++) if (![1, 3, 6, 8, 10].includes(p % 12)) whites.push(p);
+  const ww = (W - 80) / whites.length, kx = p => { const i = whites.findIndex(w => w >= p); const isB = [1, 3, 6, 8, 10].includes(p % 12); return isB ? 40 + i * ww - ww * 0.3 : 40 + i * ww; };
+  const kw = p => [1, 3, 6, 8, 10].includes(p % 12) ? ww * 0.6 : ww - 2;
+  const nw = p => [1, 3, 6, 8, 10].includes(p % 12) ? ww * 0.8 : ww + 4, nx = p => kx(p) + kw(p) / 2 - nw(p) / 2;
+  const COL = { bass: '#9b8cff', bell: '#69d2f0', lead: '#ffb35a' };
+  const scale = [3, 5, 6, 8, 10, 11, 1]; // D# natural minor
+  // scale lanes
+  for (let p = lo; p <= hi; p++) if (scale.includes(p % 12)) { g.fillStyle = p % 12 === 3 ? 'rgba(255,255,255,.06)' : 'rgba(255,255,255,.025)'; g.fillRect(kx(p), 300, kw(p), ky - 300); }
+  // beat lines
+  for (let b = Math.ceil(beat); b < beat + ahead; b++) { const y = ky - (b - beat) / ahead * (ky - 300); g.fillStyle = b % 4 ? 'rgba(255,255,255,.04)' : 'rgba(255,255,255,.12)'; g.fillRect(40, y, W - 80, b % 4 ? 1 : 2);
+    if (b % 4 === 0) { g.font = `500 22px ${MONO}`; g.fillStyle = 'rgba(233,237,243,.4)'; g.fillText(String(b / 4 + 1), 44, y - 8); } }
+  const pressed = new Map();
+  for (const n of NOTES) { if (n.beat > beat + ahead || n.beat + n.len < beat - 0.1) continue;
+    const y1 = ky - (n.beat - beat) / ahead * (ky - 300), y0 = ky - (n.beat + n.len - beat) / ahead * (ky - 300);
+    const top = Math.max(300, y0), bot = Math.min(ky, y1); if (bot <= top) continue;
+    const on = beat >= n.beat && beat < n.beat + n.len; if (on) pressed.set(n.p, n);
+    g.shadowColor = COL[n.who]; g.shadowBlur = on ? 30 : 0;
+    const off = n.who === 'lead' ? nw(n.p) * 0.28 : n.who === 'bell' ? -nw(n.p) * 0.28 : 0; rr(nx(n.p) + off, top, nw(n.p), bot - top, 10); g.fillStyle = on ? '#ffffff' : n.who === 'lead' ? rgba(COL.lead, 0.35) : COL[n.who]; g.fill(); if (n.who === 'lead') { g.lineWidth = 4; g.strokeStyle = COL.lead; g.stroke(); } g.shadowBlur = 0;
+    if (on) { const age = beat - n.beat; g.fillStyle = rgba(COL[n.who], 0.6 * (1 - clamp(age * 2))); g.beginPath(); g.arc(kx(n.p) + kw(n.p) / 2, ky, 30 + 60 * age, 0, 7); g.fill(); } }
+  const kh2 = at(S.kick.hit, f); if (kh2 > 0.05) { const gr2 = g.createLinearGradient(0, ky - 260, 0, ky); gr2.addColorStop(0, 'rgba(255,122,69,0)'); gr2.addColorStop(1, `rgba(255,122,69,${0.35 * kh2})`); g.fillStyle = gr2; g.fillRect(40, ky - 260, W - 80, 260); }
+  // keyboard
+  for (const p of whites) { const n = pressed.get(p); rr(kx(p), ky, kw(p), kh, 6); g.fillStyle = n ? COL[n.who] : scale.includes(p % 12) ? '#e9ecf2' : '#b9bec8'; g.fill(); }
+  for (let p = lo; p <= hi; p++) if ([1, 3, 6, 8, 10].includes(p % 12)) { const n = pressed.get(p); rr(kx(p), ky, kw(p), kh * 0.62, 4); g.fillStyle = n ? COL[n.who] : scale.includes(p % 12) ? '#3a3f4c' : '#15171d'; g.fill(); }
+  // readout of what sounds now
+  const now = [...pressed.values()].sort((a, b) => a.p - b.p);
+  g.font = `800 64px ${SANS}`; g.fillStyle = '#f4f6fa'; g.fillText(now.length ? now.map(n => noteName(n.p)).join('  ') : '—', 64, 1360);
+  g.font = `500 24px ${MONO}`; let x = 64;
+  for (const [k, l] of [['bass', '808'], ['bell', 'BELL'], ['lead', 'LEAD']]) { const on = now.some(n => n.who === k); g.fillStyle = on ? COL[k] : 'rgba(233,237,243,.3)'; g.fillRect(x, 1392, 18, 18); g.fillText(l, x + 28, 1410); x += 150; }
+}
+
+// ---------- E: split screen — a Synkopa window on half of the frame ----------
+const UI = { bg: '#11141a', panel: '#171b22', lane: '#141820', line: '#232a35', text: '#e6eaf0', dim: '#8a93a3', accent: '#4f8ef7', pat: '#e0a44a' };
+function activePatterns(beat, tracks) { // patterns sounding now on these tracks, with their local beat
+  return P.clips.filter(c => c.kind === 'pat' && !c.muted && tracks.includes(c.track) && beat >= c.start && beat < c.start + c.len)
+    .map(c => { const pat = P.patterns.find(p => p.id === c.ref); const L = pat.minLen || pat.len; return { pat: { ...pat, len: L }, local: ((beat - c.start + c.offset) % L + L) % L }; });
+}
+function dawChrome(x, y, w, h, f, view) {
+  const beat = beatAt(f);
+  rr(x, y, w, h, 22); g.fillStyle = UI.bg; g.fill(); g.lineWidth = 2; g.strokeStyle = 'rgba(255,255,255,.08)'; g.stroke();
+  // toolbar like the app's: PAT|SONG, transport, tempo, position, current view
+  g.fillStyle = UI.panel; rr(x, y, w, 76, [22, 22, 0, 0]); g.fill();
+  rr(x + 18, y + 16, 168, 44, 10); g.fillStyle = '#0c0f14'; g.fill();
+  rr(x + 20, y + 18, 80, 40, 8); g.fillStyle = 'rgba(255,255,255,.04)'; g.fill(); rr(x + 102, y + 18, 82, 40, 8); g.fillStyle = UI.pat; g.fill();
+  g.font = `700 20px ${MONO}`; g.fillStyle = UI.dim; g.fillText('PAT', x + 40, y + 45); g.fillStyle = '#1a1206'; g.fillText('SONG', x + 118, y + 45);
+  g.fillStyle = UI.text; g.beginPath(); g.moveTo(x + 214, y + 24); g.lineTo(x + 240, y + 38); g.lineTo(x + 214, y + 52); g.fill();
+  rr(x + 268, y + 16, 250, 44, 10); g.fillStyle = '#0c0f14'; g.fill();
+  g.font = `500 30px ${MONO}`; g.fillStyle = '#6fb0ff'; g.fillText('136.00', x + 284, y + 49); g.font = `500 18px ${MONO}`; g.fillStyle = UI.dim; g.fillText('BPM', x + 400, y + 47);
+  const bar = Math.floor(beat / 4) + 1, b = Math.floor(beat % 4) + 1, st = Math.floor((beat % 1) * 4) + 1;
+  g.font = `500 30px ${MONO}`; g.fillStyle = UI.text; g.fillText(`${bar}:${b}:${st}`, x + 545, y + 49);
+  g.font = `600 22px ${SANS}`; g.textAlign = 'right'; g.fillStyle = UI.dim; g.fillText(view, x + w - 24, y + 46); g.textAlign = 'left';
+  return { x, y: y + 76, w, h: h - 76 };
+}
+function playlistView(r, f, zoom = 1) {
+  const beat = beatAt(f), tracks = [0, 2, 3, 4, 5, 6, 7, 8, 9], hw = 210, ruler = 44;
+  const laneH = (r.h - ruler - 8) / tracks.length, span = 20 / zoom, t0 = beat - span * 0.35, gx = r.x + hw, gw = r.w - hw - 8, px = gw / span;
+  g.save(); g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip();
+  // ruler
+  g.fillStyle = UI.panel; g.fillRect(r.x, r.y, r.w, ruler); g.font = `600 22px ${MONO}`;
+  for (let b = Math.ceil(t0); b < t0 + span; b++) { const xx = gx + (b - t0) * px;
+    if (b % 4 === 0) { g.fillStyle = UI.text; g.fillRect(xx, r.y + 10, 2, ruler - 10); g.fillText(String(b / 4 + 1), xx + 6, r.y + 30); }
+    else { g.fillStyle = UI.dim; g.fillRect(xx, r.y + ruler - 10, 1, 10); } }
+  tracks.forEach((ti, i) => {
+    const t = P.tracks[ti], y = r.y + ruler + i * laneH, col = t.color;
+    g.fillStyle = i % 2 ? UI.lane : '#161a22'; g.fillRect(gx, y, gw, laneH);
+    for (let b = Math.ceil(t0); b < t0 + span; b++) if (b % 4 === 0) { g.fillStyle = UI.line; g.fillRect(gx + (b - t0) * px, y, 1, laneH); }
+    // header
+    g.fillStyle = UI.panel; g.fillRect(r.x, y, hw, laneH - 1); g.fillStyle = col; g.fillRect(r.x, y, 5, laneH - 1);
+    g.font = `600 ${Math.min(22, laneH * 0.36)}px ${SANS}`; g.fillStyle = UI.text;
+    let name = t.name; while (g.measureText(name).width > hw - 60 && name.length > 3) name = name.slice(0, -2); if (name !== t.name) name += '…';
+    g.fillText(name, r.x + 18, y + laneH * 0.58);
+    rr(r.x + hw - 34, y + laneH / 2 - 7, 20, 14, 4); g.fillStyle = '#4ec08a'; g.fill();
+    // clips
+    for (const c of P.clips.filter(c => c.track === ti && !c.muted)) {
+      if (c.start > t0 + span || c.start + c.len < t0) continue;
+      const x0 = gx + (c.start - t0) * px, w = c.len * px - 2, live = beat >= c.start && beat < c.start + c.len, top = y + 3, ch = laneH - 6, hb = Math.min(24, ch * 0.34);
+      rr(x0, top, w, ch, 6); g.fillStyle = rgba(col, live ? 0.30 : 0.18); g.fill();
+      rr(x0, top, w, hb, [6, 6, 0, 0]); g.fillStyle = rgba(col, live ? 0.95 : 0.6); g.fill();
+      const nm = c.kind === 'pat' ? P.patterns.find(p => p.id === c.ref)?.name : (P.sources.find(s => s.id === c.ref)?.name ?? t.name);
+      g.save(); g.beginPath(); g.rect(Math.max(x0, gx), top, w, hb); g.clip(); g.font = `600 ${hb * 0.62}px ${SANS}`; g.fillStyle = '#0c0f14';
+      g.fillText(nm ?? '', Math.max(x0, gx) + 8, top + hb * 0.74); g.restore();
+      const by = top + hb, bh = ch - hb;
+      if (c.kind === 'pat') { const pat = P.patterns.find(p => p.id === c.ref); const ps = pat.notes.map(n => n.p ?? 60), lo = Math.min(...ps), hi = Math.max(...ps);
+        for (let rep = 0; rep < c.len + pat.len; rep += pat.len) for (const n of pat.notes) {
+          const nb = c.start + rep + n.step / 4 - (c.offset % pat.len); if (nb < c.start || nb >= c.start + c.len || nb < t0 - 1 || nb > t0 + span) continue;
+          const ny = by + bh - 6 - (hi > lo ? ((n.p ?? 60) - lo) / (hi - lo) : 0.5) * (bh - 12), on = beat >= nb && beat < nb + Math.max(0.2, n.len / 4);
+          g.fillStyle = on ? '#fff' : rgba(col, 1); g.fillRect(gx + (nb - t0) * px, ny - 2.5, Math.max(4, n.len / 4 * px - 1), 5); } }
+      else { const stem = LANES.find(l => l[2].includes(ti))?.[3] ?? 'vox'; g.fillStyle = rgba(col, live ? 1 : 0.7);
+        for (let xx = Math.max(x0, gx); xx < Math.min(x0 + w, gx + gw); xx += 3) { const ff = (t0 + (xx - gx) / px - D.from) * 60 / BPM * FPS;
+          const hh = at(S[stem].env, ff) * (bh - 6); g.fillRect(xx, by + bh / 2 - hh / 2, 2, hh); } }
+    }
+  });
+  const phx = gx + (beat - t0) * px; g.fillStyle = '#ffffff'; g.fillRect(phx - 1, r.y, 2, r.h);
+  g.beginPath(); g.moveTo(phx - 9, r.y); g.lineTo(phx + 9, r.y); g.lineTo(phx, r.y + 12); g.fill();
+  g.restore();
+}
+function rackView(r, f) {
+  const beat = beatAt(f), acts = activePatterns(beat, [7, 8, 9]);
+  const rows = [], seen = new Set();
+  for (const a of acts) for (const n of a.pat.notes) if (!seen.has(n.ch)) { seen.add(n.ch); rows.push(n.ch); }
+  rows.sort((a, b) => a - b);
+  const hw = 250, rowH = Math.min(70, (r.h - 20) / Math.max(1, rows.length)), barStart = Math.floor(beat / 4) * 4, step = Math.floor((beat - barStart) * 4);
+  g.save(); g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip();
+  rows.forEach((ch, i) => {
+    const chan = P.channels.find(c => c.id === ch), y = r.y + 14 + i * rowH, col = P.inserts.find(m => m.id === chan.insert)?.color ?? UI.accent;
+    g.fillStyle = col; g.fillRect(r.x + 12, y + 6, 5, rowH - 12);
+    rr(r.x + 28, y + 6, hw - 40, rowH - 12, 8); g.fillStyle = UI.panel; g.fill();
+    g.font = `600 ${Math.min(24, rowH * 0.4)}px ${SANS}`; g.fillStyle = UI.text; g.fillText(chan.name, r.x + 44, y + rowH * 0.6);
+    const sw = (r.w - hw - 20) / 16;
+    for (let s = 0; s < 16; s++) {
+      const sx = r.x + hw + s * sw, lit = acts.some(a => { const lb = Math.floor(a.local / 4) * 4; return a.pat.notes.some(n => n.ch === ch && Math.floor(n.step) === (lb * 4 + s) % (a.pat.len * 4)); });
+      const playing = s === step, grp = Math.floor(s / 4) % 2;
+      rr(sx + 3, y + 6, sw - 6, rowH - 12, 6);
+      g.fillStyle = lit ? (playing ? '#ffffff' : '#c9cfd8') : grp ? '#262c36' : '#30363f'; g.fill();
+      if (lit && playing) { g.shadowColor = col; g.shadowBlur = 30; g.fill(); g.shadowBlur = 0; }
+    }
+  });
+  const sw = (r.w - hw - 20) / 16; g.fillStyle = 'rgba(79,142,247,.25)'; g.fillRect(r.x + hw + step * sw, r.y, sw, r.h);
+  g.restore();
+}
+function pianoView(r, f) {
+  const beat = beatAt(f), notes = NOTES.filter(n => n.who === 'lead' || n.who === 'bell'), span = 8, t0 = beat - span * 0.3;
+  const vis = notes.filter(n => n.beat < t0 + span + 8 && n.beat + n.len > t0 - 8); const lo = Math.min(...vis.map(n => n.p)) - 3, hi = Math.max(...vis.map(n => n.p)) + 3;
+  const kw = 90, rowH = (r.h) / (hi - lo + 1), px = (r.w - kw) / span;
+  g.save(); g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip();
+  for (let p = lo; p <= hi; p++) { const y = r.y + (hi - p) * rowH, black = [1, 3, 6, 8, 10].includes(p % 12);
+    g.fillStyle = black ? '#12151b' : '#181c24'; g.fillRect(r.x + kw, y, r.w - kw, rowH - 1);
+    g.fillStyle = black ? '#1d2129' : '#dfe3ea'; g.fillRect(r.x, y, kw - 4, rowH - 1);
+    if (p % 12 === 0 || p % 12 === 3) { g.font = `600 ${Math.min(18, rowH * 0.7)}px ${MONO}`; g.fillStyle = black ? UI.dim : '#333'; g.fillText(noteName(p), r.x + 8, y + rowH * 0.75); } }
+  for (let b = Math.ceil(t0); b < t0 + span; b++) { g.fillStyle = b % 4 ? 'rgba(255,255,255,.05)' : 'rgba(255,255,255,.18)'; g.fillRect(r.x + kw + (b - t0) * px, r.y, b % 4 ? 1 : 2, r.h); }
+  for (const n of vis) { const x = r.x + kw + (n.beat - t0) * px, y = r.y + (hi - n.p) * rowH, on = beat >= n.beat && beat < n.beat + n.len, col = n.who === 'lead' ? '#ffb35a' : '#69d2f0';
+    rr(x, y + 1, n.len * px - 2, rowH - 2, 5); g.fillStyle = on ? '#fff' : col; if (on) { g.shadowColor = col; g.shadowBlur = 24; } g.fill(); g.shadowBlur = 0;
+    if (on) { g.fillStyle = col; g.fillRect(r.x, y, kw - 4, rowH - 1); } }
+  const phx = r.x + kw + (beat - t0) * px; g.fillStyle = '#fff'; g.fillRect(phx - 1, r.y, 2, r.h);
+  g.restore();
+}
+// the "director": which window the camera is on (cuts on bar lines, like a creator's edit)
+function directorView(bar) {
+  const b = Math.floor(bar);
+  if (b === 32) return ['Channel rack', 'rack'];       // the drop: the drums
+  if (b === 34) return ['Piano roll · Analog Glide', 'piano'];
+  if (b === 13 || b === 16) return ['Channel rack', 'rack'];
+  return ['Playlist', 'playlist'];
+}
+function splitTpl(f, dawTop) {
+  const beat = beatAt(f), bar = beat / 4, sec = section(bar), kick = at(S.kick.hit, f);
+  g.fillStyle = '#0b0b10'; g.fillRect(0, 0, W, H);
+  const half = dawTop ? { y: 1110, h: H - 1110 } : { y: 0, h: 900 };
+  // the visual half: the cover with a slow push
+  if (!IMG.cover) { // no cover art: a glow that breathes with the mix
+    const gr = g.createRadialGradient(W / 2, half.y + half.h * 0.45, 40, W / 2, half.y + half.h * 0.45, 760);
+    gr.addColorStop(0, rgba('#ff7a45', 0.30 + 0.25 * at(S.mix.env, f) + 0.2 * kick)); gr.addColorStop(0.6, rgba('#7c5cff', 0.12)); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, half.y, W, half.h); }
+  if (IMG.cover) { g.save(); g.beginPath(); g.rect(0, half.y, W, half.h); g.clip();
+    const z = 1.04 + 0.04 * ((bar - sec.bar) / 4) + 0.01 * kick, iw = IMG.cover.width, ih = IMG.cover.height, s = Math.max(W / iw, half.h / ih) * z;
+    g.drawImage(IMG.cover, W / 2 - iw * s / 2, half.y + half.h / 2 - ih * s / 2, iw * s, ih * s);
+    const gr = g.createLinearGradient(0, half.y, 0, half.y + half.h); gr.addColorStop(0, 'rgba(0,0,0,.65)'); gr.addColorStop(0.35, 'rgba(0,0,0,.15)'); gr.addColorStop(1, 'rgba(0,0,0,.75)');
+    g.fillStyle = gr; g.fillRect(0, half.y, W, half.h); g.restore(); }
+  // DAW window
+  const [view, kind] = directorView(bar), cut = 1 - ease((bar - Math.floor(bar)) * 6);
+  const changed = directorView(bar - 0.0001)[1] !== directorView(Math.floor(bar) - 0.01)[1];
+  const dy = dawTop ? 300 : 930, dh = dawTop ? 790 : 900;
+  const r = dawChrome(24, dy, W - 48, dh, f, view);
+  g.save(); g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip();
+  if (kind === 'rack') rackView(r, f); else if (kind === 'piano') pianoView(r, f); else playlistView(r, f, 1 + 0.25 * (sec.header === 'Climax'));
+  if (changed && cut > 0) { g.fillStyle = `rgba(255,255,255,${0.18 * cut})`; g.fillRect(r.x, r.y, r.w, r.h); }
+  g.restore();
+  // hook band on top, lyric / section on the visual half
+  if (dawTop) {
+    g.font = `500 28px ${MONO}`; g.fillStyle = 'rgba(233,237,243,.8)'; g.fillText(`${BPM} BPM // ${KEY} // ${sec.header.toUpperCase()}`, 60, 130);
+    g.font = `800 76px ${SANS}`; g.fillStyle = '#f4f6fa'; g.fillText('Midnight Chrome', 58, 220);
+    const nx = nextSection(bar); g.font = `500 26px ${MONO}`; g.fillStyle = '#ffb08f';
+    g.fillText(nx && nx.bar - bar <= 2 ? `${nx.header.toUpperCase()} IN ${Math.ceil(nx.bar - bar)}…` : `prod. synkopa`, 60, 268);
+    const line = LYRICS.find(l => l.bar === Math.floor(bar)); g.textAlign = 'center';
+    if (line) { g.font = `500 40px ${MONO}`; const fs = Math.min(40, 40 * 940 / g.measureText(line.text).width); g.font = `500 ${fs}px ${MONO}`; g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 16; g.fillStyle = '#fff6ea'; g.fillText(line.text, W / 2, 1230); g.shadowBlur = 0; }
+    else { g.font = `500 30px ${MONO}`; g.fillStyle = 'rgba(255,246,234,.65)'; g.fillText(`// ${view.toLowerCase()} //`, W / 2, 1230); }
+    g.textAlign = 'left';
+  }
+}
+
+const T = { splitTop: f => splitTpl(f, true), splitBottom: f => splitTpl(f, false), playlist, object: objectTpl, cover: coverTpl, notes: notesTpl };
+window.init = init; window.draw = (tpl, f) => T[tpl](f);
+</script></body></html>
