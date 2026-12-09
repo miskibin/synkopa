@@ -187,7 +187,7 @@ fn renders_the_longer_demo_line() {
 /// `SYNKOPA_VOICE_DEMO_OUT` dumps the wav, like the other renders.
 #[test]
 #[ignore]
-fn renders_lyrics_from_the_environment() {
+fn renders_lyrics_from_the_environment() -> Result<(), Box<dyn std::error::Error>> {
     let bank_dir = required_env("SYNKOPA_VOICE_TEST_BANK");
     let bank = Bank::load(Path::new(&bank_dir)).unwrap();
     let g2p_dir_string = required_env("SYNKOPA_VOICE_TEST_G2P");
@@ -206,12 +206,25 @@ fn renders_lyrics_from_the_environment() {
             phrase.push(VoiceNote { lyric: Some("-".into()), midi: 0.0, dur_s: 0.3 });
             continue;
         }
-        phrase.push(VoiceNote { lyric: Some(clean.to_ascii_lowercase()), midi: contour[k % contour.len()], dur_s: 0.45 });
-        k += 1;
+        // a multi-syllable word spreads its vowel groups over notes — the
+        // word sings on the first note and the other groups carry it, exactly
+        // like typing "dra" and "-" in the Piano roll. One note per 6-phone
+        // cram is unintelligible ("dragon" in 0.45 s is not a word).
+        let phones = g2p.query_lyric(&clean)?;
+        let syllables = phones.iter().filter(|p| g2p.is_vowel(p)).count().max(1);
+        for v in 0..syllables {
+            phrase.push(VoiceNote {
+                lyric: if v == 0 { Some(clean.to_ascii_lowercase()) } else { None },
+                midi: contour[k % contour.len()],
+                dur_s: 0.45,
+            });
+            k += 1;
+        }
     }
     assert!(!phrase.is_empty(), "SYNKOPA_VOICE_DEMO_LYRICS produced no words");
     if phrase.last().is_some_and(|n| n.lyric.as_deref() != Some("-")) {
         phrase.last_mut().unwrap().dur_s = 1.0;
+        phrase.last_mut().unwrap().midi = 60.0;
     }
     let sung_s: f64 = phrase.iter().map(|n| n.dur_s).sum();
 
@@ -233,4 +246,5 @@ fn renders_lyrics_from_the_environment() {
         w.finalize().unwrap();
         println!("wrote {out}");
     }
+    Ok(())
 }
