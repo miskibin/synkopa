@@ -326,11 +326,13 @@ export class MockBackend implements Backend {
   }
   /**
    * Like the engine's `fx_errors`: LV2 slots whose plugin is not "installed" here, or cannot run, and plugin
-   * channels whose instrument is not one of the mock's installed ones (by channel id).
+   * channels whose instrument is not one of the mock's installed ones or a Plugin Store install (by channel id).
    */
   private fxErrors(): Record<string, string> {
     const out: Record<string, string> = {};
     const installed = new Set(MOCK_INSTRUMENTS.map(([name, vendor, category]) => mockVst3(name, vendor, category).cid));
+    // what the Plugin Store installed loads too, as it does in the engine
+    for (const p of this.storePlugins('instrument')) installed.add(p.cid);
     for (const c of this.p.channels ?? []) {
       if (c.kind === 'plugin' && !installed.has(c.plugin.cid)) out[c.id] = `${c.plugin.name}: VST3 plugin module not found: ${c.plugin.path}`;
     }

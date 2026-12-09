@@ -92,6 +92,19 @@ describe('Plugin Store', () => {
     expect(q('.pstore-list')!.textContent).toContain(t('d.store.noneInstalled'));
   });
 
+  it('an instrument the store installed loads on a channel (no "module not found")', async () => {
+    const { addPlugin } = await import('../state/pattern');
+    await mock.storeInstall('dexed');
+    const dexed = (await mock.pluginScan(true)).instruments!.find(p => p.name === 'Dexed')!;
+    addPlugin(dexed);
+    const dexedCh = async () => (await mock.getState()).project.channels?.find(c => c.kind === 'plugin' && c.plugin.name === 'Dexed');
+    for (let i = 0; i < 100 && !(await dexedCh()); i++) await new Promise(r => setTimeout(r, 10));
+    const id = (await dexedCh())!.id;
+    expect((await mock.getState()).fxErrors?.[id]).toBeUndefined();
+    mock.storeInstalled.clear();
+    expect((await mock.getState()).fxErrors?.[id]).toContain('module not found');
+  });
+
   it('cancelling leaves nothing installed and no error', async () => {
     await open();
     await pick('dexed');
