@@ -11,7 +11,8 @@ import { tempoClipChanges } from '../lib/tempoFollow';
 // reference stays live (Solid 2's `reconcile` swaps in the engine's objects instead: a reference
 // taken before reads stale data afterwards). `M` never shares an object with the store.
 import { $PROXY, createMemo, createRoot, snapshot, untrack } from 'solid-js';
-import type { Catalog, Clip, Fx, Id, Insert, MidiMap, Note, Op, Pattern, Project, StateDto, TransportDto } from '../api/types';
+import type { Catalog, Clip, Fx, Id, Insert, MidiMap, Note, Op, Pattern, Project, ProjectMeta, StateDto, TransportDto } from '../api/types';
+import { cleanMeta } from '../lib/applyOps';
 import { CC_CURVES, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, TOTAL_BEATS } from '../api/types';
 import { applyCompOp, compExtent } from '../lib/comp';
 import { batch, createSignal, createStore } from '../lib/reactive';
@@ -577,6 +578,18 @@ function applyInPlace(p: Project, op: Op, raw: Project = p) {
       if (!pts.length) delete p.sigPoints;
       else p.sigPoints = pts;
       // a pattern keeps its own stored bar: the map changes nothing about its length
+      return;
+    }
+    case 'setProjectMeta': {
+      // the same trim as `applyOps` (and the engine): the optimistic mirror matches the
+      // accepted project until the reconcile, unset fields omitted like the engine's serde
+      const meta: ProjectMeta = {};
+      for (const [k, v] of [['title', op.meta.title], ['creator', op.meta.creator], ['license', op.meta.license]] as const) {
+        const c = cleanMeta(v);
+        if (c) meta[k] = c;
+      }
+      if (!meta.title && !meta.creator && !meta.license) delete p.meta;
+      else p.meta = meta;
       return;
     }
     default: {

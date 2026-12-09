@@ -1109,10 +1109,70 @@ pub fn to_i16_dithered(interleaved: &[f32]) -> Vec<i16> {
         .collect()
 }
 
-/// Encodes interleaved stereo float to a CBR MP3 (LAME) with an optional ID3v2 title.
+/// The ID3v2 tags an MP3 may carry. Empty strings mean the tag is absent; the tag block is
+/// only written when at least one field is set. (LAME's own tag writer has no license slot —
+/// the project's license rides as the comment — and it stores bytes as Latin-1 capped at 250,
+/// so [`id3v2`] writes the tag instead and every 120-character field survives whole.)
+pub struct Mp3Tags<'a> {
+    pub title: &'a str,
+    pub artist: &'a str,
+    pub comment: &'a str,
+}
+
+impl<'a> Mp3Tags<'a> {
+    pub fn is_empty(&self) -> bool {
+        self.title.is_empty() && self.artist.is_empty() && self.comment.is_empty()
+    }
+}
+
+/// One UTF-16 text frame of the ID3v2.3 tag: an encoding byte, the string with its BOM, and
+/// the two-NUL terminator, under a plain big-endian frame size.
+fn id3_text_frame(frames: &mut Vec<u8>, id: &[u8; 4], text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    let mut payload = vec![0x01u8, 0xFF, 0xFE]; // UTF-16 with a BOM
+    for u in text.encode_utf16() {
+        payload.extend(u.to_le_bytes());
+    }
+    payload.extend([0u8; 2]);
+    frames.extend_from_slice(id);
+    frames.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+    frames.extend_from_slice(&[0u8; 2]);
+    frames.extend_from_slice(&payload);
+}
+
+/// The ID3v2.3 tag [`write_mp3`] prepends: UTF-16 text frames (title, artist, and the license
+/// as the comment), so non-ASCII titles and 120-CJK-character fields come out whole — LAME's
+/// own writer caps each field at 250 bytes mid-rune and reads them as Latin-1. The frame sizes
+/// are big-endian; the tag size in the header is the v2.3 syncsafe encoding.
+fn id3v2(out: &mut Vec<u8>, tags: &Mp3Tags) {
+    let mut frames = Vec::new();
+    id3_text_frame(&mut frames, b"TIT2", tags.title);
+    id3_text_frame(&mut frames, b"TPE1", tags.artist);
+    if !tags.comment.is_empty() {
+        // COMM: encoding byte, language, an empty description, the text
+        let mut payload = vec![0x01u8, b'e', b'n', b'g', 0xFF, 0xFE, 0x00, 0x00, 0xFF, 0xFE];
+        for u in tags.comment.encode_utf16() {
+            payload.extend(u.to_le_bytes());
+        }
+        payload.extend([0u8; 2]);
+        frames.extend_from_slice(b"COMM");
+        frames.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        frames.extend_from_slice(&[0u8; 2]);
+        frames.extend_from_slice(&payload);
+    }
+    out.extend_from_slice(b"ID3\x03\x00\x00");
+    for shift in [21, 14, 7, 0] {
+        out.push(((frames.len() >> shift) & 0x7F) as u8);
+    }
+    out.extend_from_slice(&frames);
+}
+
+/// Encodes interleaved stereo float to a CBR MP3 (LAME) with optional ID3v2 tags.
 /// `kbps` must be one of 128, 192, 256, 320; `sr` 44100 or 48000.
-pub fn write_mp3(path: &Path, interleaved: &[f32], sr: u32, kbps: u32, title: Option<&str>) -> Result<(), String> {
-    use mp3lame_encoder::{Bitrate, Builder, FlushGap, Id3Tag, InterleavedPcm, Mode, Quality};
+pub fn write_mp3(path: &Path, interleaved: &[f32], sr: u32, kbps: u32, tags: Option<&Mp3Tags>) -> Result<(), String> {
+    use mp3lame_encoder::{Bitrate, Builder, FlushGap, InterleavedPcm, Mode, Quality};
     let brate = match kbps {
         128 => Bitrate::Kbps128,
         192 => Bitrate::Kbps192,
@@ -1130,15 +1190,19 @@ pub fn write_mp3(path: &Path, interleaved: &[f32], sr: u32, kbps: u32, title: Op
     b.set_mode(Mode::JointStereo).map_err(|e| format!("mp3: {e:?}"))?;
     b.set_quality(Quality::Best).map_err(|e| format!("mp3: {e:?}"))?;
     b.set_to_write_vbr_tag(true).map_err(|e| format!("mp3: {e:?}"))?;
-    if let Some(t) = title.filter(|t| !t.is_empty()) {
-        let t = t.as_bytes();
-        b.set_id3_tag(Id3Tag { title: t, artist: b"", album: b"", album_art: b"", year: b"", comment: b"" })
-            .map_err(|e| format!("mp3: {e:?}"))?;
-    }
     let mut enc = b.build().map_err(|e| format!("mp3: {e:?}"))?;
     let pcm = to_i16_dithered(interleaved);
     let mut out: Vec<u8> = Vec::with_capacity(pcm.len() / 2 + 16_384);
-    // The ID3v2 tag has to lead the stream; LAME emits it with the first encode call.
+    // Our own ID3v2 tag leads the stream (LAME's writer is Latin-1 and byte-capped), so LAME
+    // reserves nothing: its seek-and-padding Info frame lands at the start of its output, and
+    // `id3v2_tag_size()` below reads 0.
+    let id3_len = if let Some(tags) = tags.filter(|t| !t.is_empty()) {
+        let before = out.len();
+        id3v2(&mut out, tags);
+        out.len() - before
+    } else {
+        0
+    };
     for chunk in pcm.chunks(2 * 8192) {
         out.reserve(chunk.len() * 5 / 8 + 7200);
         enc.encode_to_vec(InterleavedPcm(chunk), &mut out).map_err(|e| format!("mp3: {e:?}"))?;
@@ -1149,7 +1213,7 @@ pub fn write_mp3(path: &Path, interleaved: &[f32], sr: u32, kbps: u32, title: Op
     // Decoders that read it recover the original bounce length and alignment.
     let mut tag = Vec::with_capacity(enc.lame_tag_size());
     enc.lame_tag_encode_to_vec(&mut tag).ok_or("mp3: cannot write the seek and padding tag")?;
-    let tag_start = enc.id3v2_tag_size();
+    let tag_start = id3_len + enc.id3v2_tag_size();
     let tag_frame = out.get_mut(tag_start..tag_start + tag.len()).ok_or("mp3: missing reserved tag frame")?;
     tag_frame.copy_from_slice(&tag);
     if let Some(dir) = path.parent() {

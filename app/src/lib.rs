@@ -1640,7 +1640,9 @@ async fn export_video(
 }
 
 /// Bounce the master mix to a 32-bit float or 16/24-bit PCM stereo WAV, or a CBR MP3 (`format: "mp3"`,
-/// `mp3_kbps` 128/192/256/320, default 320), song or loop + tail.
+/// `mp3_kbps` 128/192/256/320, default 320), song or loop + tail. An MP3 carries the project's
+/// song info ("Project info") as its ID3 title/artist tags (the license in the comment); an
+/// unnamed song falls back to the project file's name.
 ///
 /// Opens a native save dialog first. The render runs off the UI thread so playback
 /// keeps going; it emits `export-progress` as it goes. Call `export_cancel` to abort before a

@@ -100,6 +100,12 @@ pub enum Op {
         #[serde(default = "major_scale_id")]
         scale: u32,
     },
+    /// Set the song info ("Project info"): the title, creator and license that exported
+    /// files carry as their tags. Each field is trimmed, empty → absent, and clamped to
+    /// [`crate::model::MAX_META_LEN`] characters on the way in; an absent field clears it.
+    SetProjectMeta {
+        meta: crate::model::ProjectMeta,
+    },
     /// Insert or replace a Channel Rack channel. `index` places a new channel (default:
     /// last) or moves an existing one.
     PutChannel {
@@ -1191,6 +1197,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             d.timeline = true;
             d.params = true;
         }
+        Op::SetProjectMeta { meta } => {
+            p.meta = meta.clone().sanitized();
+        }
         Op::RemoveAutomation { id } => {
             p.automations.retain(|a| a.id != *id);
             p.clips.retain(|c| !(c.kind == ClipKind::Auto && c.source == *id));
@@ -2174,5 +2183,79 @@ mod transform_tests {
         assert_eq!(a.patterns[0].notes, b.patterns[0].notes);
         crate::ops::apply_all(&mut a, &[op(Some(42))]).unwrap();
         assert_ne!(a.patterns[0].notes, b.patterns[0].notes);
+    }
+}
+
+#[cfg(test)]
+mod meta_tests {
+    use super::*;
+
+    #[test]
+    fn set_project_meta_sanitizes_and_round_trips() {
+        let mut p = crate::demo::empty_project();
+        assert!(p.meta.is_empty());
+        crate::ops::apply_all(
+            &mut p,
+            &[Op::SetProjectMeta {
+                meta: crate::model::ProjectMeta {
+                    title: Some("  Nightdrive  ".into()),
+                    creator: Some("\tA. Musician \n".into()),
+                    license: Some("CC BY 4.0".into()),
+                },
+            }],
+        )
+        .unwrap();
+        // trimmed on the way in
+        assert_eq!(p.meta.title.as_deref(), Some("Nightdrive"));
+        assert_eq!(p.meta.creator.as_deref(), Some("A. Musician"));
+        assert_eq!(p.meta.license.as_deref(), Some("CC BY 4.0"));
+
+        // whitespace-only and over-long fields: clamped, empty → absent, all-empty → is_empty
+        let long = "x".repeat(crate::model::MAX_META_LEN + 50);
+        crate::ops::apply_all(
+            &mut p,
+            &[Op::SetProjectMeta {
+                meta: crate::model::ProjectMeta { title: Some(long), creator: Some("   ".into()), license: Some("".into()) },
+            }],
+        )
+        .unwrap();
+        assert_eq!(p.meta.title.as_deref().map(|s| s.len()), Some(crate::model::MAX_META_LEN));
+        assert!(p.meta.creator.is_none() && p.meta.license.is_none());
+        crate::ops::apply_all(
+            &mut p,
+            &[Op::SetProjectMeta { meta: crate::model::ProjectMeta { title: Some("  ".into()), creator: None, license: None } }],
+        )
+        .unwrap();
+        assert!(p.meta.is_empty(), "an all-blank info clears the fields");
+    }
+
+    #[test]
+    fn set_project_meta_participates_in_undo() {
+        // a full engine round-trip: the op must be one undo step, and meta must ride the
+        // whole-project snapshots undo and redo walk
+        let e = crate::engine::Engine::new(crate::demo::empty_project(), std::sync::Arc::new(crate::engine::NoPlugins));
+        let set = Op::SetProjectMeta {
+            meta: crate::model::ProjectMeta { title: Some("Song".into()), creator: Some("Me".into()), license: None },
+        };
+        e.apply(&[set], false, None).unwrap();
+        assert_eq!(e.project().meta.title.as_deref(), Some("Song"));
+        assert!(e.undo());
+        assert!(e.project().meta.is_empty());
+        assert!(e.redo());
+        assert_eq!(e.project().meta.title.as_deref(), Some("Song"));
+        assert_eq!(e.project().meta.creator.as_deref(), Some("Me"));
+    }
+
+    #[test]
+    fn an_older_file_without_meta_loads_with_an_empty_info() {
+        // a format-8 file (the JSON shape every pre-meta app wrote): no `meta` key at all
+        let mut p = crate::demo::empty_project();
+        p.meta = crate::model::ProjectMeta::default();
+        p.version = 8;
+        let json = serde_json::to_string(&p).unwrap();
+        assert!(!json.contains("\"meta\""), "an empty info serializes to nothing");
+        let back: crate::model::Project = serde_json::from_str(&json).unwrap();
+        assert!(back.meta.is_empty());
+        assert_eq!(back.version, 8);
     }
 }

@@ -38,6 +38,7 @@ import { AudioToast } from './views/AudioToast';
 import { Notice } from './views/Notice';
 import { Updates } from './views/Updates';
 import { About } from './views/About';
+import { ProjectInfo } from './views/ProjectInfo';
 import { midiStatus, startMidi } from './state/midi';
 import { cancelCcLearn, ccLearning, startCcLearn } from './state/ccLearn';
 import { pluginKeyEvent, releaseAll, setTypingOn, syncTypingToPlugins, typingDown, typingOn, typingUp } from './state/typingKeys';
@@ -472,6 +473,7 @@ export function App() {
       <Settings />
       <Updates />
       <About />
+      <ProjectInfo />
       <VstPicker />
       <FxPickerHost />
       <FxChainsHost />

@@ -793,6 +793,37 @@ pub fn stats(x: &[f32], sr: u32) -> Value {
     })
 }
 
+/// The exported mix's tags, from the project's song info ("Project info"): MP3 carries the
+/// title and creator as ID3 title/artist and the license as the comment (ID3 has no license
+/// field); WAV and FLAC stay untagged, their writers have no tag support. The song title
+/// falls back to the project file's name for an MP3 whose project was never given a title.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MixTags {
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub license: Option<String>,
+}
+
+impl MixTags {
+    /// The project's info, read once before the render starts.
+    pub fn from_project(meta: &wave_engine::model::ProjectMeta, path: Option<&str>) -> Self {
+        let fallback = path.and_then(|p| std::path::Path::new(p).file_stem().map(|s| s.to_string_lossy().into_owned()));
+        Self { title: meta.title.clone().or(fallback), artist: meta.creator.clone(), license: meta.license.clone() }
+    }
+
+    /// The ID3 tags, absent when nothing is set (an MP3 of an unnamed song writes no tag block).
+    fn mp3(&self) -> Option<wave_engine::sources::Mp3Tags<'_>> {
+        if self.title.is_none() && self.artist.is_none() && self.license.is_none() {
+            return None;
+        }
+        Some(wave_engine::sources::Mp3Tags {
+            title: self.title.as_deref().unwrap_or(""),
+            artist: self.artist.as_deref().unwrap_or(""),
+            comment: self.license.as_deref().unwrap_or(""),
+        })
+    }
+}
+
 /// Output container of an offline bounce.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExportFormat {
@@ -982,11 +1013,15 @@ impl ExportFormat {
         Ok(())
     }
 
-    fn write(self, out: &std::path::Path, audio: &[f32], rate: u32, title: Option<&str>) -> R<()> {
+    fn write(self, out: &std::path::Path, audio: &[f32], rate: u32, tags: &MixTags) -> R<()> {
         match self {
             Self::Wav(encoding) => encoding.write(out, audio, rate),
             Self::Flac { bits, dither } => wave_engine::sources::write_flac(out, audio, rate, bits, dither),
-            Self::Mp3 { kbps } => wave_engine::sources::write_mp3(out, audio, rate, kbps, title),
+            Self::Mp3 { kbps } => {
+                let mp3 = tags.mp3();
+                wave_engine::sources::write_mp3(out, audio, rate, kbps, mp3.as_ref())?;
+                Ok(())
+            }
         }
     }
 
@@ -1077,13 +1112,13 @@ pub fn render_to_file(
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
         return Err("cancelled".into());
     }
-    let title = if matches!(fmt, ExportFormat::Mp3 { .. }) {
-        app.engine().state().path.and_then(|p| std::path::Path::new(&p).file_stem().map(|s| s.to_string_lossy().into_owned()))
-    } else {
-        None
+    // the song info ("Project info") rides on the file as tags where the format takes them
+    let tags = {
+        let st = app.engine().state();
+        MixTags::from_project(&st.project.meta, st.path.as_deref())
     };
     tracker.stage("write");
-    fmt.write(out, &audio, bounce.rate, title.as_deref())?;
+    fmt.write(out, &audio, bounce.rate, &tags)?;
     tracker.finish();
     let kept = bounce.kept_tail(audio.len() / 2, report);
     Ok(json!({
@@ -1219,6 +1254,15 @@ pub fn export_video_to_file(
     }
     // a bounce must not start while the piano is still loading (it would be silent)
     app.wait_keys()?;
+    // the song info ("Project info") becomes the file's tags; read once, before the render
+    let tags = {
+        let st = app.engine().state();
+        wave_video::encode::Tags {
+            title: st.project.meta.title.clone(),
+            artist: st.project.meta.creator.clone(),
+            license: st.project.meta.license.clone(),
+        }
+    };
     let mut tracker = Tracker::new(progress, 1);
     tracker.file(0, &out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), bounce.from);
     // the encoder and the cover first: a missing ffmpeg or a bad image must not surface only
@@ -1255,10 +1299,20 @@ pub fn export_video_to_file(
     wave_video::encode::write_wav(&audio, bounce.rate, wav.path())?;
     let name = out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     tracker.part("write", 0.0, &name);
-    let encoded =
-        wave_video::encode::encode(&ffmpeg, look.container, look.quality, &opts, &renderer, wav.path(), out, cancel, &mut |done, _| {
+    let encoded = wave_video::encode::encode(
+        &ffmpeg,
+        look.container,
+        look.quality,
+        &opts,
+        &tags,
+        &renderer,
+        wav.path(),
+        out,
+        cancel,
+        &mut |done, _| {
             tracker.part("write", done as f64 / frames.max(1) as f64, "");
-        });
+        },
+    );
     drop(wav);
     encoded?;
     tracker.finish();
@@ -1432,7 +1486,7 @@ pub fn render_stems_to_dir(
             std::fs::write(&at, raw_bytes(&audio)).map_err(|error| format!("cannot stage {file}: {error}"))?;
             raw.push((at, files.len()));
         } else {
-            fmt.write(&part, &audio, bounce.rate, None).map_err(|error| format!("cannot write {file}: {error}"))?;
+            fmt.write(&part, &audio, bounce.rate, &MixTags::default()).map_err(|error| format!("cannot write {file}: {error}"))?;
         }
         parts.push((part, dir.join(&file)));
         files.push(json!({ "name": name, "file": file, "master": job.is_none(), "stats": st }));
@@ -1446,7 +1500,7 @@ pub fn render_stems_to_dir(
         drop(bytes);
         audio.resize(longest * 2, 0.0);
         let file = files[k]["file"].as_str().unwrap_or_default().to_string();
-        fmt.write(&parts[k].0, &audio, bounce.rate, None).map_err(|error| format!("cannot write {file}: {error}"))?;
+        fmt.write(&parts[k].0, &audio, bounce.rate, &MixTags::default()).map_err(|error| format!("cannot write {file}: {error}"))?;
         files[k]["stats"] = stats(&audio, bounce.rate);
         let _ = std::fs::remove_file(&at);
     }

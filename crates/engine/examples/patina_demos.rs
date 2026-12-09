@@ -89,7 +89,7 @@ fn main() {
         let rms = |a: &[f32], b: &[f32]| ((a.iter().chain(b).map(|v| v * v).sum::<f32>()) / (a.len() + b.len()).max(1) as f32).sqrt();
         println!("level {:>+5.1} dB  {}", 20.0 * (rms(&q.0, &q.1) / rms(&l, &r)).log10(), pr.name);
         let path = out.join(format!("{:02}-{}.mp3", i, slug(pr.name)));
-        sources::write_mp3(&path, &interleave(&[dry.clone(), wet], sr), sr as u32, 192, None).unwrap();
+        sources::write_mp3(&path, &interleave(&[dry.clone(), wet], sr), sr as u32, 192, None as Option<&sources::Mp3Tags>).unwrap();
         println!("wrote {}", path.display());
     }
     // CPU: every module on (the last preset, with a band split), and a bus preset, 128-sample blocks
@@ -121,7 +121,7 @@ fn main() {
         fx.params.insert("ntype".into(), t as f64);
         let wet = render(&fx, &silence, &silence, sr);
         let path = out.join(format!("noise-{}-{}.mp3", t, slug(name)));
-        sources::write_mp3(&path, &interleave(&[wet], sr), sr as u32, 192, None).unwrap();
+        sources::write_mp3(&path, &interleave(&[wet], sr), sr as u32, 192, None as Option<&sources::Mp3Tags>).unwrap();
         println!("wrote {}", path.display());
     }
 }

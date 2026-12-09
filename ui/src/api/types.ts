@@ -806,6 +806,18 @@ export interface Project {
   maskIgnore?: [Id, Id][];
   /** Learned MIDI CC → parameter bindings ("MIDI learn"); absent = none. */
   ccMaps?: MidiMap[];
+  /** The song info ("Project info"): the title, creator and license exported files carry as
+   * their tags (absent in old projects = nothing set). */
+  meta?: ProjectMeta;
+}
+
+/** At most this many characters per song-info field (the op clamps, like the engine's `MAX_META_LEN`). */
+export const MAX_META_LEN = 120;
+/** The song info's fields; absent = not set (the engine omits it, and an all-absent info is no key at all). */
+export interface ProjectMeta {
+  title?: string;
+  creator?: string;
+  license?: string;
 }
 
 /** A `transformNotes` verb: deterministic in `seed` and the pattern's notes. */
@@ -871,7 +883,8 @@ export type Op =
   | { op: 'removeComp'; id: Id }
   | { op: 'putNotebook'; notebook: Notebook }
   | { op: 'putMarker'; marker: Marker }
-  | { op: 'removeMarker'; id: Id };
+  | { op: 'removeMarker'; id: Id }
+  | { op: 'setProjectMeta'; meta: ProjectMeta };
 
 export type MetronomeSound = 'classic' | 'wood' | 'softPulse';
 

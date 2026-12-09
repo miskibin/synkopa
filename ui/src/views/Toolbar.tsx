@@ -2,6 +2,7 @@ import { isFullscreen, setFullscreen, toggleFullscreen } from '../state/fullscre
 import { curPat, newPattern, openRack, patMode, rackFloating, rollFloating, scrollPattern, toggleRackShown, toggleRollShown } from '../state/pattern';
 import { patternMenu } from './patternShared';
 import { openNewProject } from './NewProjectDialog';
+import { openProjectInfo } from './ProjectInfo';
 import { APP_GLYPH as G } from '../ui/menuIcons';
 import { drafts, forgetRecent, recent, recentLabels, refreshRecent } from '../state/recent';
 import { samePath } from '../lib/paths';
@@ -532,6 +533,7 @@ function MenuBar() {
         const suggested = S.path ? baseName(S.path).replace(/\.(synkopa|wave)$/i, '') : '';
         openRename(24, 40, suggested, v => void A.templateSave(v), t('a.mn.saveTemplate'));
       } },
+      { t: 'item', label: t('a.mn.projectInfo'), glyph: G.info, title: t('a.mn.projectInfoTip'), act: () => openProjectInfo() },
       { t: 'sep' },
       { t: 'item', label: t('a.mn.export'), glyph: G.export, kbd: 'Ctrl+Shift+R', act: () => setU('exportOpen', true) },
       { t: 'item', label: t('a.mn.exportVideo'), glyph: G.export, title: t('a.mn.exportVideoTip'), act: () => setU('videoExportOpen', true) },
