@@ -1,0 +1,27 @@
+[package]
+name = "wave-cleanup"
+description = "Clean up recording: whole-take analysis, de-click, de-hum and denoise (OM-LSA, or DeepFilterNet3 through ONNX Runtime for speech)."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+realfft.workspace = true
+parking_lot.workspace = true
+# `pitch::analyze` tells speech from singing and instruments.
+wave-engine.workspace = true
+# `ort_init` and `models_dir`: one place knows where ONNX Runtime and the models live.
+wave-rmvpe.workspace = true
+# `resample`: the table-driven windowed-sinc resampler (zero delay).
+wave-stems.workspace = true
+
+[dev-dependencies]
+hound.workspace = true
+
+# Same ONNX Runtime build as crates/rmvpe (see the note there about Linux).
+[target.'cfg(target_os = "linux")'.dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "tls-native", "api-20"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "copy-dylibs", "tls-native", "api-20"] }

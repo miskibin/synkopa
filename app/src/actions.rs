@@ -148,6 +148,10 @@ pub const ALL_COMMANDS: &[&str] = &[
     "stems_model",
     "stems_model_install",
     "extract_stems",
+    "cleanup_model",
+    "cleanup_model_install",
+    "cleanup_analyze",
+    "cleanup_apply",
     "takes",
     "comp",
     "flatten_comp",
@@ -2884,6 +2888,9 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
         return r;
     }
     if let Some(r) = crate::stems_actions::control(app, cmd, a, if_revision) {
+        return r;
+    }
+    if let Some(r) = crate::cleanup_actions::control(app, cmd, a, if_revision) {
         return r;
     }
     if let Some(r) = crate::chords_actions::control(app, cmd, a, if_revision) {
