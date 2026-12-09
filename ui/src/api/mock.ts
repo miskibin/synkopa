@@ -3,6 +3,7 @@ import type { Automation, ImportResult, MetronomeSound } from './types';
 // Holds the demo project, applies ops with undo/gestures, plays a fake transport and
 // streams binary telemetry frames (encoded exactly like the real ones).
 import { filterEnvStep, gateStep } from './mockGateFilter';
+import { MOCK_STORE, mockStoreCatalog } from './mockStore';
 import { askUrl, DISCORD_URL, DOCS_URL, MAX_ASK_URL, REPO_URL, type AskService } from '../lib/askLink';
 import { newClip } from '../lib/clipOps';
 import { foldTempo } from '../lib/loopFit';
@@ -55,7 +56,7 @@ import { synthVocal, vocalAt, vocalPeaks, type VocalSample } from './mockVocal';
 import type {
   AudioToMidiArgs, ClipSample, AudioToMidiResult,
   PreviewWave,
-  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
+  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate, StoreCatalog, StoreLink,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
   MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo,
@@ -3537,11 +3538,56 @@ export class MockBackend implements Backend {
     const mk = mockVst3;
     const lv2 = Object.entries(MOCK_LV2).map(([cid, p]): PluginInfo => ({ format: 'lv2', cid, name: p.name, vendor: p.vendor, category: p.category, path: '/usr/lib/lv2/' + p.bundle, ...(p.unsupported ? { unsupported: p.unsupported } : {}) }));
     return {
-      plugins: [mk('Pro-Q 3', 'FabFilter', 'Fx|EQ'), mk('Pro-C 2', 'FabFilter', 'Fx|Dynamics'), mk('Valhalla VintageVerb', 'Valhalla DSP', 'Fx|Reverb'),
+      plugins: [...this.storePlugins('effect'), mk('Pro-Q 3', 'FabFilter', 'Fx|EQ'), mk('Pro-C 2', 'FabFilter', 'Fx|Dynamics'), mk('Valhalla VintageVerb', 'Valhalla DSP', 'Fx|Reverb'),
         mk('Decapitator', 'Soundtoys', 'Fx|Distortion'), mk('EchoBoy', 'Soundtoys', 'Fx|Delay'), mk('OTT', 'Xfer Records', 'Fx|Dynamics'), mk('Serum FX', 'Xfer Records', 'Fx'), ...lv2],
-      instruments: MOCK_INSTRUMENTS.map(([name, vendor, category]) => mk(name, vendor, category)),
+      instruments: [...MOCK_INSTRUMENTS.map(([name, vendor, category]) => mk(name, vendor, category)), ...this.storePlugins('instrument')],
       unavailable: {},
     };
+  }
+  /** What the Plugin Store installed, as the scan finds it (a bundle counts as an effect). */
+  private storePlugins(kind: 'instrument' | 'effect'): PluginInfo[] {
+    return MOCK_STORE.filter(p => this.storeInstalled.has(p.id) && (kind === 'instrument') === (p.kind === 'instrument'))
+      .map(p => mockVst3(p.name, p.developer, kind === 'instrument' ? 'Instrument|Synth' : 'Fx'));
+  }
+  storeInstalled = new Map<string, string>();
+  private storeCancelled = false;
+  private storeBusy = false;
+  /** `?offline` in the URL: the catalog cannot be downloaded and the saved copy is shown. */
+  async storeCatalog(_refresh: boolean): Promise<StoreCatalog> {
+    await delay(_refresh ? 400 : 80);
+    return mockStoreCatalog(this.storeInstalled, this.stemsOffline ? 'the plugin catalog could not be downloaded: io: offline' : null);
+  }
+  async storeInstall(id: string): Promise<StoreCatalog> {
+    const p = MOCK_STORE.find(x => x.id === id);
+    if (!p) throw new Error(`${id} is not in the plugin catalog`);
+    if (!p.download) throw new Error(`${p.name} is not available for this computer`);
+    if (p.download.kind !== 'archive') throw new Error(`${p.name} installs with its own installer: open its download page`);
+    if (this.storeBusy) throw new Error('another plugin is installing');
+    this.storeBusy = true; this.storeCancelled = false;
+    try {
+      const total = p.download.size ?? 1;
+      for (let k = 0; k <= 10; k++) {
+        if (this.storeCancelled) { this.emit('store-progress', { id, done: 0, total: 0, error: 'install cancelled' }); throw new Error('install cancelled'); }
+        if (this.stemsOffline) { this.emit('store-progress', { id, done: 0, total: 0, error: 'download failed: io: offline' }); throw new Error('download failed: io: offline'); }
+        this.emit('store-progress', { id, done: Math.round(total * k / 10), total });
+        await delay(60);
+      }
+      this.storeInstalled.set(id, p.version);
+      return mockStoreCatalog(this.storeInstalled, null);
+    } finally { this.storeBusy = false; }
+  }
+  async storeCancel() { this.storeCancelled = true; }
+  async storeUninstall(id: string): Promise<StoreCatalog> {
+    if (!this.storeInstalled.delete(id)) throw new Error(`${id} was not installed by the Plugin Store`);
+    return mockStoreCatalog(this.storeInstalled, null);
+  }
+  async storeOpen(id: string, which: StoreLink) {
+    const p = MOCK_STORE.find(x => x.id === id);
+    if (!p && which !== 'list') throw new Error(`${id} is not in the plugin catalog`);
+    const has = which === 'list' || which === 'download' || (which === 'homepage' ? p!.hasHomepage : which === 'source' ? p!.hasSource : p!.hasDonate);
+    if (!has) throw new Error(`${p!.name} has no ${which} link`);
+    const url = which === 'list' ? 'https://miskibin.github.io/awesome-free-vst/' : `https://miskibin.github.io/awesome-free-vst/#${id}`;
+    try { window.open(url, '_blank', 'noopener'); } catch { /* no window */ }
   }
   /** A loaded hosted plugin by id, like the engine's handles: an effect slot, or a plugin channel that loaded. */
   private hosted(id: Id): PluginRef | undefined {

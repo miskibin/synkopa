@@ -1,4 +1,5 @@
 import { isFullscreen, setFullscreen, toggleFullscreen } from '../state/fullscreen';
+import { openPluginStore } from '../state/pluginStore';
 import { curPat, newPattern, openRack, patMode, rackFloating, rollFloating, scrollPattern, toggleRackShown, toggleRollShown } from '../state/pattern';
 import { patternMenu } from './patternShared';
 import { openNewProject } from './NewProjectDialog';
@@ -546,6 +547,7 @@ function MenuBar() {
       { t: 'item', label: t('d.midi.mnExport'), glyph: G.midiExport, disabled: !S.project.clips.some(c => c.kind === 'pat' && !c.muted), act: () => void A.midiExport() },
       { t: 'item', label: t('a.mn.midiMaps'), glyph: G.midiMaps, kbd: 'Ctrl+Alt+M', title: t('a.mn.midiMapsTip'), act: () => setU('midiMaps', true) },
       { t: 'sep' },
+      { t: 'item', label: t('d.store.menu'), glyph: G.midiImport, title: t('d.store.menuTip'), act: () => openPluginStore() },
       { t: 'item', label: t('a.mn.settings'), glyph: G.settings, act: () => setU('settings', true) },
       ...(win ? [{ t: 'sep' } as MenuItem, { t: 'item', label: t('a.mn.exit'), glyph: G.exit, kbd: 'Alt+F4', act: () => void win.close() } as MenuItem] : []),
     ]],

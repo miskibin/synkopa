@@ -532,6 +532,34 @@ export interface AppInfo { version: string; seenVersion: string | null; autoUpda
 export interface UpdateProgress { done: number; total: number }
 export interface ModelProgress { id: string; done: number; total: number; error?: string }
 
+/** Plugin Store (`storeCatalog`): a free plugin from the awesome-free-vst catalog, as it applies to this computer. */
+export interface StorePlugin {
+  id: string; name: string; developer: string; description: string; notes: string | null;
+  kind: 'instrument' | 'effect' | 'bundle' | string; category: string; tags: string[];
+  license: string; openSource: boolean;
+  /** Which links `storeOpen` can open (the URLs stay in the backend). */
+  hasHomepage: boolean; hasSource: boolean; hasDonate: boolean;
+  version: string; released: string | null;
+  screenshot: { url: string; width: number; height: number } | null;
+  /** `archive`: one-click install; `installer` / `page`: installed from the developer's download. Null: not for this OS. */
+  download: { kind: 'archive' | 'installer' | 'page'; size: number | null } | null;
+  /** Synkopa's plugin check on this OS; null: not checked yet. `problems` are "check: detail". */
+  check: { status: 'works' | 'issues' | 'fails' | string; synkopa: string | null; date: string | null; problems: string[] } | null;
+  /** The version the store installed here. */
+  installed: string | null;
+}
+export interface StoreCatalog {
+  plugins: StorePlugin[];
+  /** When the list was downloaded (Unix seconds). */
+  fetched: number;
+  /** The catalog could not be downloaded (why); the list is the saved copy. */
+  offline: string | null;
+  platform: string;
+  /** Where the store installs plugins. */
+  folder: string;
+}
+export type StoreLink = 'homepage' | 'source' | 'donate' | 'download' | 'list';
+
 /** The stems HTDemucs separates, in its order. */
 export type StemId = 'drums' | 'bass' | 'other' | 'vocals';
 /** `stems_model_status`: the stem separation model (downloaded on first use). */

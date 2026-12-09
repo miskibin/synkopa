@@ -107,6 +107,7 @@
           <a href="#resonator">Resonator</a>
           <a href="#hybrid">Hybrid</a>
           <a href="#plugins">Plugin instruments</a>
+          <a href="#free-plugins">Get free plugins</a>
         </details>
       </nav>
 
@@ -812,6 +813,26 @@
             <li><strong>Pads:</strong> a recording ends after a few seconds; the oscillators hold the chord after it.</li>
             <li><strong>Glides and vibrato</strong> move the recordings together with the oscillators.</li>
           </ul>
+        </section>
+
+        <section>
+          <h2 id="free-plugins">Get free plugins</h2>
+          <p>Synkopa can download and install free VST3 instruments and effects for you. The list comes from <a href="https://miskibin.github.io/awesome-free-vst/">awesome-free-vst</a>, an open catalog of free plugins (most of them open source). Each plugin there is installed and run automatically in Synkopa on Windows and Linux, so you can see whether it works before you install it.</p>
+          <ol>
+            <li>Open <strong>File → Get free plugins…</strong>. You can also click <strong>Get free plugins</strong> next to <strong>Rescan</strong> in the effect picker (<kbd>Shift</kbd> + <kbd>F9</kbd>), or choose <strong>Get free plugins…</strong> at the end of the plugin instruments in <strong>+ Channel</strong>.<span class="result">The list shows every plugin with a dot for the check on your system: green works, amber works with notes, red failed the check, grey not tested.</span></li>
+            <li>Type in the search box, or choose <strong>Instruments</strong>, <strong>Effects</strong> or <strong>Installed</strong>. Use <kbd>↑</kbd> and <kbd>↓</kbd> in the search box to move through the list.</li>
+            <li>Click a plugin to see its editor screenshot, what it does, its license, and what the check found. <strong>Website</strong> opens the developer's page, <strong>Source code</strong> its repository, and <strong>Support the developer</strong> their donation page when they have one.</li>
+            <li>Click <strong>Install</strong>.<span class="result">Synkopa downloads the plugin, checks that the file is exactly the one the catalog lists (size and SHA-256), and installs it. When it is done, instruments are in <strong>+ Channel</strong> and effects in the effect picker. You can keep working while it downloads; <strong>Cancel</strong> stops it and changes nothing.</span></li>
+          </ol>
+          <p>Plugins are installed for your user only, into a <strong>Synkopa Store</strong> folder inside your VST3 folder (<code>%LOCALAPPDATA%\Programs\Common\VST3</code> on Windows, <code>~/.vst3</code> on Linux), so other DAWs find them too. The folder is shown at the bottom of the window. <strong>Remove</strong> deletes only what the store installed. When a newer version is listed, the button says <strong>Update to …</strong>.</p>
+          <ul>
+            <li><strong>Open download page:</strong> some plugins only come with their own installer. Install it from the developer's page, then rescan plugins.</li>
+            <li><strong>Install anyway:</strong> the plugin failed Synkopa's check on your system (the reason is shown). It may still work for you, but expect problems such as a crash when its window opens.</li>
+            <li><strong>Not available for…:</strong> the catalog has no download of that plugin for your system. macOS downloads are not in the catalog yet.</li>
+            <li><strong>Offline:</strong> without a connection the store shows the list it saved last time; installing needs a connection. The list refreshes once a day, or now with <strong>Refresh</strong>.</li>
+            <li><strong>In use:</strong> on Windows a plugin that is loaded in the project cannot be updated or removed. Remove it from the project, or restart Synkopa, and try again.</li>
+          </ul>
+          <p>A passing check means the plugin works in Synkopa's host. It is not a security review: these are other people's programs, so install what you trust. From the command line, <code>synkopa store</code> lists the plugins, and <code>synkopa store install &lt;id&gt;</code> and <code>synkopa store remove &lt;id&gt;</code> install and remove them.</p>
         </section>
 
         <section>

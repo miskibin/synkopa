@@ -267,6 +267,9 @@ AUTO VOCAL  (one call: measure the take, bake the rider into the audio, put the 
 
 PLUGINS  (VST3 everywhere, LV2 on Linux)
   plugins [--rescan]                       installed effects of every format and VST3 instruments ({plugins, instruments, unavailable})
+  store [--refresh]                        Plugin Store: free plugins for this computer, their check results and what is installed
+  store install <id>                       download (size and SHA-256 checked) and install a store plugin, then rescan
+  store remove <id>                        remove a plugin the store installed, then rescan
   plugin-add --insert ID --cid C [--format vst3|lv2] [--path P]
                                            put a plugin on an insert (VST3: --path and class id;
                                            LV2: --cid is the plugin URI)
@@ -1349,6 +1352,14 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             send(cx, a, "open", json!({"path": std::path::absolute(p).map(|x| x.display().to_string()).unwrap_or_else(|_| p.clone())}))
         }
         "plugins" => send(cx, a, "plugin_scan", json!({"rescan": a.has("rescan")})),
+        "store" => match a.pos.get(1).map(String::as_str) {
+            None => send(cx, a, "store", json!({"refresh": a.has("refresh")})),
+            Some(verb @ ("install" | "remove")) => {
+                let id = a.pos.get(2).ok_or_else(|| u(format!("store {verb} <id>")))?;
+                send(cx, a, if verb == "install" { "store_install" } else { "store_uninstall" }, json!({"id": id}))
+            }
+            Some(other) => Err(u(format!("unknown `store {other}` (install, remove)"))),
+        },
         "plugin-add" => send(
             cx,
             a,
