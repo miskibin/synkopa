@@ -2314,6 +2314,7 @@ mod meta_tests {
     }
 }
 
+#[cfg(test)]
 mod lyric_tests {
     use super::*;
 
