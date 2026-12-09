@@ -315,6 +315,10 @@ on purpose keep their length.
 or the end of the sample, whichever comes first. Include `"trig":true` on any trigger in a mixed row. When a row contains held notes or cannot be represented as a step string, the reply's
 `notes` array carries `trig` for each event.
 
+A note can also carry a `lyric` — one syllable of text (at most 64 bytes): what
+`bake-voice` sings on it. `"lyric":"some"` sings it; an empty string or `null`
+carries the previous word's vowel.
+
 `--loop N` (with `--ch`) sets the channel's loop: its first `N` steps repeat to fill the
 pattern, phase-anchored to the start, so a 3-step shaker sits under a 16-step kick. Setting
 it removes that channel's notes from step `N` on (one undo step, nothing hidden); `0` or

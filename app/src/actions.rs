@@ -2902,7 +2902,7 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
             }));
         }
         if let Some(ns) = notes {
-            let list = ns.as_array().ok_or("--notes is a JSON array of {step, len, p?, v?, fine?, trig?, slide?, muted?}")?;
+            let list = ns.as_array().ok_or("--notes is a JSON array of {step, len, p?, v?, fine?, trig?, slide?, muted?, lyric?}")?;
             for n in list {
                 let step = opt_f64(n, "step").ok_or("each note needs `step` (16ths)")? as f32;
                 let len = opt_f64(n, "len").unwrap_or(1.0) as f32;
@@ -2917,7 +2917,25 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
                 // cents; the engine checks the range
                 let fine =
                     arg(n, "fine").map(|v| v.as_f64().ok_or("note `fine` must be a number (cents)")).transpose()?.unwrap_or(0.0) as f32;
-                pt.notes.push(Note { v, fine, trig: Some(trigger), slide, muted, ..Note::new(ch, step, len, key) });
+                // one syllable, sung by the voice bake (an empty string or null carries
+                // the previous word's vowel); the engine's op path re-checks the limits
+                let lyric = match arg(n, "lyric") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(s)) => {
+                        if s.chars().any(char::is_control) {
+                            return Err("note `lyric` is one syllable: no line breaks or control characters".into());
+                        }
+                        if s.is_empty() {
+                            None
+                        } else if s.len() > wave_engine::NOTE_LYRIC_MAX {
+                            return Err(format!("note `lyric` is at most {} bytes (one syllable)", wave_engine::NOTE_LYRIC_MAX));
+                        } else {
+                            Some(s.clone())
+                        }
+                    }
+                    Some(_) => return Err("note `lyric` is a string (one syllable) or null (a carried syllable)".into()),
+                };
+                pt.notes.push(Note { v, fine, trig: Some(trigger), slide, muted, lyric, ..Note::new(ch, step, len, key) });
             }
         }
     }
