@@ -85,19 +85,26 @@ fn is_project_file(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("synkopa") || e.eq_ignore_ascii_case("wave"))
 }
 
+/// What [`extract`] made: the folder it created (the caller's to remove if the project then fails
+/// to open) and the project file inside it.
+#[derive(Debug)]
+pub struct Unpacked {
+    pub folder: PathBuf,
+    pub project: PathBuf,
+}
+
 /// Unpacks a project archive (File ▸ Export project ZIP, or a project folder zipped by hand)
-/// into a new folder named after the archive, beside it, and returns the project file inside.
-/// A folder of that name that already exists is never touched: the next free `Name 2` is used.
-/// The folder appears complete or not at all.
-pub fn extract(archive: &Path) -> Result<PathBuf, String> {
+/// into a new folder named after the archive, beside it. An existing name (a folder, a file, even a
+/// dangling link) is never touched: the next free `Name 2` is used. A failed unpack removes the folder.
+pub fn extract(archive: &Path) -> Result<Unpacked, String> {
     let fail = |e: &dyn std::fmt::Display| format!("{}: {e}", archive.display());
     let mut zip = zip::ZipArchive::new(File::open(archive).map_err(|e| fail(&e))?)
         .map_err(|_| format!("{}: not a ZIP archive", archive.display()))?;
     if zip.len() > MAX_ENTRIES {
         return Err(fail(&"the archive holds too many files"));
     }
-    // the project file: the shallowest one (a zipped folder keeps it one level down)
-    let mut found: Vec<(usize, PathBuf)> = vec![];
+    // exactly one project file in the whole archive, at any depth (a zipped folder keeps it one level down)
+    let mut found: Vec<PathBuf> = vec![];
     let mut unpacked = 0u64;
     for i in 0..zip.len() {
         let entry = zip.by_index_raw(i).map_err(|e| fail(&e))?;
@@ -106,53 +113,53 @@ pub fn extract(archive: &Path) -> Result<PathBuf, String> {
         let hidden = name.components().any(|c| c.as_os_str() == "__MACOSX")
             || name.file_name().is_some_and(|n| n.to_string_lossy().starts_with("._"));
         if entry.is_file() && !hidden && is_project_file(&name) {
-            found.push((name.components().count(), name));
+            found.push(name);
         }
     }
     if unpacked > MAX_UNPACKED {
         return Err(fail(&"the archive unpacks to more than 64 GiB"));
     }
-    let depth = found.iter().map(|f| f.0).min().ok_or_else(|| fail(&"it holds no Synkopa project (.synkopa)"))?;
-    let mut top: Vec<PathBuf> = found.into_iter().filter(|f| f.0 == depth).map(|f| f.1).collect();
-    if top.len() > 1 {
-        return Err(fail(&"it holds several projects; unzip it yourself and open the one you want"));
-    }
-    let project = top.remove(0);
+    let project = match found.len() {
+        0 => return Err(fail(&"it holds no Synkopa project (.synkopa)")),
+        1 => found.remove(0),
+        _ => return Err(fail(&"it holds several projects; unzip it yourself and open the one you want")),
+    };
 
     let parent = archive.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let stem = portable_name(archive.file_stem().and_then(|s| s.to_str()).unwrap_or("Project"));
-    let staging = tempfile::Builder::new().prefix(".unpacking-").tempdir_in(parent).map_err(|e| fail(&e))?;
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i).map_err(|e| fail(&e))?;
-        let Some(name) = entry.enclosed_name() else { continue };
-        let out = staging.path().join(&name);
-        if entry.is_dir() {
-            std::fs::create_dir_all(&out).map_err(|e| fail(&e))?;
-        } else if entry.is_file() {
-            if let Some(dir) = out.parent() {
-                std::fs::create_dir_all(dir).map_err(|e| fail(&e))?;
+    // `create_dir` claims a name atomically and fails on anything already there, links included
+    let folder = (1..1000)
+        .find_map(|n| {
+            let dir = parent.join(if n == 1 { stem.clone() } else { format!("{stem} {n}") });
+            match std::fs::create_dir(&dir) {
+                Ok(()) => Some(Ok(dir)),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists || dir.symlink_metadata().is_ok() => None,
+                Err(e) => Some(Err(fail(&e))),
             }
-            let mut file = File::create(&out).map_err(|e| fail(&format!("{}: {e}", name.display())))?;
-            io::copy(&mut entry, &mut file).map_err(|e| fail(&format!("{}: {e}", name.display())))?;
-        }
-    }
-    // claim the first free name; a concurrent claim of the same one fails the rename, so try the next
-    let staged = staging.keep();
-    for n in 1.. {
-        let dest = parent.join(if n == 1 { stem.clone() } else { format!("{stem} {n}") });
-        if dest.exists() {
-            continue;
-        }
-        match std::fs::rename(&staged, &dest) {
-            Ok(()) => return Ok(dest.join(project)),
-            Err(_) if n < 1000 && dest.exists() => {}
-            Err(e) => {
-                let _ = std::fs::remove_dir_all(&staged);
-                return Err(fail(&e));
+        })
+        .unwrap_or_else(|| Err(fail(&"no free folder name beside the archive")))?;
+    let mut unpack = || -> Result<(), String> {
+        for i in 0..zip.len() {
+            let mut entry = zip.by_index(i).map_err(|e| fail(&e))?;
+            let Some(name) = entry.enclosed_name() else { continue };
+            let out = folder.join(&name);
+            if entry.is_dir() {
+                std::fs::create_dir_all(&out).map_err(|e| fail(&e))?;
+            } else if entry.is_file() {
+                if let Some(dir) = out.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| fail(&e))?;
+                }
+                let mut file = File::create(&out).map_err(|e| fail(&format!("{}: {e}", name.display())))?;
+                io::copy(&mut entry, &mut file).map_err(|e| fail(&format!("{}: {e}", name.display())))?;
             }
         }
+        Ok(())
+    };
+    if let Err(e) = unpack() {
+        let _ = std::fs::remove_dir_all(&folder);
+        return Err(e);
     }
-    unreachable!()
+    Ok(Unpacked { project: folder.join(project), folder })
 }
 
 fn portable_filename(name: &str) -> String {
@@ -261,11 +268,11 @@ mod tests {
         let engine = Engine::new(Project::sketch(), Arc::new(NoPlugins));
         let zip = root.path().join("Beat.zip");
         engine.export_project_zip(&zip, None).unwrap();
-        let first = extract(&zip).unwrap();
+        let first = extract(&zip).unwrap().project;
         assert_eq!(first.parent().unwrap(), root.path().join("Beat"));
         assert!(Engine::new(Project::empty(), Arc::new(NoPlugins)).open(&first).unwrap().is_empty());
         fs::write(root.path().join("Beat/keep.txt"), b"mine").unwrap();
-        let second = extract(&zip).unwrap();
+        let second = extract(&zip).unwrap().project;
         assert_eq!(second.parent().unwrap(), root.path().join("Beat 2"));
         assert_eq!(fs::read(root.path().join("Beat/keep.txt")).unwrap(), b"mine");
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 3, "no staging folder is left behind");
@@ -276,7 +283,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let zip = root.path().join("Folder.zip");
         zip_of(&zip, &[("__MACOSX/Song/._Song.synkopa", b"x"), ("Song/Song.synkopa", b"{}"), ("Song/Audio/a.wav", b"riff")]);
-        let project = extract(&zip).unwrap();
+        let project = extract(&zip).unwrap().project;
         assert_eq!(project, root.path().join("Folder/Song/Song.synkopa"));
         assert!(root.path().join("Folder/Song/Audio/a.wav").is_file());
     }
@@ -285,10 +292,11 @@ mod tests {
     fn archives_that_are_not_projects_or_not_safe_are_refused_without_leaving_files() {
         let root = tempfile::tempdir().unwrap();
         type Files<'a> = &'a [(&'a str, &'a [u8])];
-        let cases: [(&str, Files, &str); 3] = [
+        let cases: [(&str, Files, &str); 4] = [
             ("pack.zip", &[("kick.wav", b"x")], "no Synkopa project"),
             ("two.zip", &[("a.synkopa", b"{}"), ("b.synkopa", b"{}")], "several projects"),
             ("slip.zip", &[("../evil.synkopa", b"{}")], "unsafe path"),
+            ("nested.zip", &[("a.synkopa", b"{}"), ("Other/b.synkopa", b"{}")], "several projects"),
         ];
         for (name, files, want) in cases {
             let zip = root.path().join(name);
@@ -298,8 +306,20 @@ mod tests {
         }
         fs::write(root.path().join("junk.zip"), b"not a zip").unwrap();
         assert!(extract(&root.path().join("junk.zip")).unwrap_err().contains("not a ZIP"));
-        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 4, "only the archives remain");
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 5, "only the archives remain");
         assert!(!root.path().parent().unwrap().join("evil.synkopa").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_link_with_the_archive_name_counts_as_taken() {
+        let root = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(root.path().join("nowhere"), root.path().join("Beat")).unwrap();
+        let zip = root.path().join("Beat.zip");
+        zip_of(&zip, &[("Song.synkopa", b"{}")]);
+        let unpacked = extract(&zip).unwrap();
+        assert_eq!(unpacked.folder, root.path().join("Beat 2"));
+        assert!(root.path().join("Beat").symlink_metadata().unwrap().file_type().is_symlink());
     }
 
     #[test]
