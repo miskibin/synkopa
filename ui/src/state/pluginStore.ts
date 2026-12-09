@@ -39,7 +39,7 @@ export async function loadStore(refresh = false) {
   try {
     const cat = await be().storeCatalog(refresh);
     setSt({ cat, error: null });
-    if (!st.sel || !cat.plugins.some(p => p.id === st.sel)) setSt('sel', visible()[0]?.id ?? null);
+    keepSelectionVisible();
   } catch (e) {
     setSt('error', msg(e));
   } finally {
@@ -47,13 +47,20 @@ export async function loadStore(refresh = false) {
   }
 }
 
+/** The detail panel only shows a plugin the list shows: the first one when the filter hides it. */
+function keepSelectionVisible() {
+  const shown = visible();
+  if (!shown.some(p => p.id === st.sel)) setSt('sel', shown[0]?.id ?? null);
+}
+
 export function openPluginStore(kind: StoreKind = 'all') {
   setSt({ open: true, kind, q: '' });
+  keepSelectionVisible();
   void loadStore();
 }
 export const closePluginStore = () => setSt('open', false);
-export const setStoreQuery = (q: string) => setSt('q', q);
-export const setStoreKind = (kind: StoreKind) => setSt('kind', kind);
+export const setStoreQuery = (q: string) => { setSt('q', q); keepSelectionVisible(); };
+export const setStoreKind = (kind: StoreKind) => { setSt('kind', kind); keepSelectionVisible(); };
 export const selectStorePlugin = (id: string) => setSt('sel', id);
 
 const rank = (p: StorePlugin) => (p.download?.kind === 'archive' ? 0 : p.download ? 1 : 2) * 3 + (p.check?.status === 'works' ? 0 : p.check?.status === 'issues' ? 1 : 2);
@@ -99,6 +106,7 @@ export async function uninstallStorePlugin(id: string) {
   setSt('removing', id);
   try {
     setSt('cat', await be().storeUninstall(id));
+    keepSelectionVisible();
     void requestPluginScan(false).catch(() => {});
     say(t('d.store.say.removed', { name }));
   } catch (e) {

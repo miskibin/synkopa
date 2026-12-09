@@ -41,6 +41,17 @@ describe('Plugin Store', () => {
     expect(q('.pstore-list')!.textContent).toContain(t('d.store.noMatch'));
   });
 
+  it('the details follow the filter: a plugin the list hides is never the one shown', async () => {
+    await open();
+    await pick('dexed');
+    setStoreKind('effect'); await breathe();
+    expect(STORE.sel).toBe(rows()[0]);
+    expect(rows()).not.toContain('dexed');
+    setStoreQuery('zzz'); await breathe();
+    expect(STORE.sel).toBeNull();
+    expect(q('[data-store-go]')).toBeNull();
+  });
+
   it('shows what the check found on this OS, with the problems', async () => {
     await open();
     await pick('gate12');

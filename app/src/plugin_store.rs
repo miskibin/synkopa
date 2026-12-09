@@ -6,10 +6,17 @@
 //! archive into the per-user VST3 folder, under `Synkopa Store/<id>/`, which the plugin scan
 //! already covers. Only what the store installed is ever removed by it.
 //!
-//! Installing: download to a staging folder next to the destination (checked against the
-//! catalog's size and checksum), unpack with every path kept inside the staging folder, move the
-//! listed `.vst3` bundles into a fresh folder, then swap that folder into place. A failure at any
-//! step leaves the previous install as it was.
+//! Installing: download to a work folder in Synkopa's data folder, outside every folder the
+//! plugin scan reads (checked against the catalog's size and checksum), unpack with every path
+//! kept inside it, move the listed `.vst3` bundles into a fresh folder, then swap that folder into
+//! place and record it. A failure at any step, recording included, leaves the previous install as
+//! it was. Removing moves the plugin out of the VST3 folder before forgetting it; what could not
+//! be deleted yet is deleted at the next store change. A lock file keeps the store's changes one
+//! at a time across processes (several app windows on Linux, the CLI).
+//!
+//! The catalog is only downloaded with the certificate checked, even when "Ignore certificate
+//! errors" is on: it names the checksums the archives are checked against, so it is the root of
+//! trust. The archives themselves follow the setting, as every other download does.
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -298,7 +305,7 @@ fn cached() -> Option<(Vec<u8>, u64)> {
 }
 
 fn download_catalog() -> Result<Vec<u8>, String> {
-    let mut resp = crate::net::agent()
+    let mut resp = crate::net::verified_agent()
         .get(CATALOG_URL)
         .call()
         .map_err(|e| format!("the plugin catalog could not be downloaded: {}", crate::net::explain(&e)))?;
@@ -408,10 +415,90 @@ fn save_installed(list: &Installed) -> Result<(), String> {
 /// One store change at a time: the GUI's buttons and the CLI write the same folders.
 static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// Where installs are unpacked and removals wait to be deleted: Synkopa's data folder, which
+/// no plugin scan reads.
+fn work_dir() -> Result<PathBuf, String> {
+    let dir = wave_plugin_scan::data_file("store-work").ok_or("no folder for Synkopa's plugin data")?;
+    std::fs::create_dir_all(dir.join("trash")).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    Ok(dir)
+}
+
+/// Holds the store for one change: this process's mutex and a lock file every process takes.
+struct Held {
+    _thread: std::sync::MutexGuard<'static, ()>,
+    _file: std::fs::File,
+    work: PathBuf,
+}
+
+fn hold() -> Result<Held, String> {
+    let thread = BUSY.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let work = work_dir()?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(work.join(".lock"))
+        .map_err(|e| format!("cannot open the store's lock file: {e}"))?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => {
+            return Err("another Synkopa is installing or removing a plugin: try again when it is done".into())
+        }
+        Err(std::fs::TryLockError::Error(e)) => return Err(format!("cannot lock the store: {e}")),
+    }
+    // what an earlier removal could not delete (a file that was still open) goes now
+    if let Ok(rd) = std::fs::read_dir(work.join("trash")) {
+        for e in rd.flatten() {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+    Ok(Held { _thread: thread, _file: file, work })
+}
+
+/// Moves a folder, across drives too (the work folder and the VST3 folder may differ).
+fn move_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    if std::fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(to)?;
+        for e in std::fs::read_dir(from)? {
+            let e = e?;
+            let t = e.file_type()?;
+            let dst = to.join(e.file_name());
+            if t.is_dir() {
+                copy(&e.path(), &dst)?;
+            } else if t.is_file() {
+                std::fs::copy(e.path(), dst)?;
+            }
+        }
+        Ok(())
+    }
+    if let Err(e) = copy(from, to) {
+        let _ = std::fs::remove_dir_all(to);
+        return Err(e);
+    }
+    // the copy is complete; a source that cannot be deleted (open files) is left to the trash
+    let _ = std::fs::remove_dir_all(from);
+    Ok(())
+}
+
+/// A name in the trash no other removal uses.
+fn trash_slot(work: &Path, id: &str) -> PathBuf {
+    let mut n = 0u32;
+    loop {
+        let p = work.join("trash").join(format!("{id}-{n}"));
+        if !p.exists() {
+            return p;
+        }
+        n += 1;
+    }
+}
+
 /// Downloads, checks and installs `id` (or updates it), then returns the new view. `progress`
 /// gets (bytes done, bytes total) of the download.
 pub fn install(id: &str, cancel: &AtomicBool, progress: &dyn Fn(u64, u64)) -> Result<StoreCatalog, String> {
-    let _one = BUSY.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let held = hold()?;
     let (raw, _, _) = raw_catalog(false)?;
     let p = raw.iter().find(|p| p.id == id).ok_or_else(|| format!("{id} is not in the plugin catalog"))?;
     let (_, d) = download_for(p, platforms()).ok_or_else(|| format!("{} is not available for this computer", p.name))?;
@@ -425,7 +512,8 @@ pub fn install(id: &str, cancel: &AtomicBool, progress: &dyn Fn(u64, u64)) -> Re
         return Err(format!("{} is too large to install from the store", p.name));
     }
     let root = store_root().ok_or("the VST3 folder for this user is unknown")?;
-    let staging = root.join(".staging");
+    std::fs::create_dir_all(&root).map_err(|e| format!("cannot create {}: {e}", root.display()))?;
+    let staging = held.work.join("staging");
     std::fs::create_dir_all(&staging).map_err(|e| format!("cannot create {}: {e}", staging.display()))?;
     let archive = staging.join(format!("{id}.download"));
     let unpacked = staging.join(id);
@@ -458,16 +546,28 @@ pub fn install(id: &str, cancel: &AtomicBool, progress: &dyn Fn(u64, u64)) -> Re
             names.push(name.to_string_lossy().to_string());
         }
         let dest = root.join(id);
-        if dest.exists() {
-            std::fs::rename(&dest, &old).map_err(|e| in_use(&p.name, e))?;
+        let had = dest.exists();
+        if had {
+            move_dir(&dest, &old).map_err(|e| in_use(&p.name, e))?;
         }
-        if let Err(e) = std::fs::rename(&fresh, &dest) {
-            let _ = std::fs::rename(&old, &dest); // put the previous version back
+        let put_back = || {
+            if had {
+                let _ = move_dir(&old, &dest);
+            }
+        };
+        if let Err(e) = move_dir(&fresh, &dest) {
+            put_back();
             return Err(format!("cannot install {}: {e}", p.name));
         }
         let mut list = load_installed();
         list.insert(id.to_string(), InstalledPlugin { version: p.version.clone(), bundles: names });
-        save_installed(&list)
+        if let Err(e) = save_installed(&list) {
+            // not recorded means not installed: the new files go, the previous version returns
+            let _ = move_dir(&dest, &trash_slot(&held.work, id));
+            put_back();
+            return Err(format!("cannot record the install of {}: {e}", p.name));
+        }
+        Ok(())
     })();
     clean();
     let _ = std::fs::remove_dir(&staging); // only when empty
@@ -481,7 +581,7 @@ fn in_use(name: &str, e: std::io::Error) -> String {
 
 /// Removes a plugin the store installed (and nothing else), then returns the new view.
 pub fn uninstall(id: &str) -> Result<StoreCatalog, String> {
-    let _one = BUSY.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let held = hold()?;
     if !valid_id(id) {
         return Err(format!("`{id}` is not a plugin id"));
     }
@@ -491,15 +591,20 @@ pub fn uninstall(id: &str) -> Result<StoreCatalog, String> {
     };
     let root = store_root().ok_or("the VST3 folder for this user is unknown")?;
     let dir = root.join(id);
+    // out of the scanned folder first (a loaded plugin cannot move, and then nothing changes),
+    // forgotten second, deleted last: what cannot be deleted now goes at the next store change
+    let gone = trash_slot(&held.work, id);
     if dir.exists() {
-        // rename first: a plugin that is loaded cannot be removed, and a half-removed one would not load either
-        let gone = root.join(format!(".{id}.removing"));
-        let _ = std::fs::remove_dir_all(&gone);
-        std::fs::rename(&dir, &gone).map_err(|e| in_use(id, e))?;
-        std::fs::remove_dir_all(&gone).map_err(|e| format!("cannot remove {}: {e}", gone.display()))?;
+        move_dir(&dir, &gone).map_err(|e| in_use(id, e))?;
     }
     list.remove(id);
-    save_installed(&list)?;
+    if let Err(e) = save_installed(&list) {
+        if gone.exists() {
+            let _ = move_dir(&gone, &dir);
+        }
+        return Err(format!("cannot record the removal of {id}: {e}"));
+    }
+    let _ = std::fs::remove_dir_all(&gone);
     catalog(false)
 }
 
@@ -805,7 +910,12 @@ mod tests {
         eprintln!("installed {bundles:?} into {}", dir.display());
         assert!(!bundles.is_empty() && bundles.iter().all(|b| b.to_string_lossy().ends_with(".vst3")));
         assert_eq!(after.plugins.iter().find(|p| p.id == id).unwrap().installed.as_deref(), Some(p.version.as_str()));
-        assert!(!store_root().unwrap().join(".staging").exists(), "staging is cleaned up");
+        assert!(!store_root().unwrap().join(".staging").exists(), "nothing is unpacked in the scanned folder");
+        // reinstalling over it swaps the folder and keeps the record
+        install(&id, &AtomicBool::new(false), &|_, _| {}).unwrap();
+        assert!(dir.is_dir());
+        let work = wave_plugin_scan::data_file("store-work").unwrap();
+        assert!(std::fs::read_dir(work.join("staging")).map_or(true, |mut d| d.next().is_none()), "the work folder is cleaned up");
         // a cancelled reinstall leaves the install as it was
         let stop = AtomicBool::new(true);
         assert_eq!(install(&id, &stop, &|_, _| {}).unwrap_err(), CANCELLED);
@@ -814,6 +924,25 @@ mod tests {
         assert!(!dir.exists());
         assert!(gone.plugins.iter().find(|p| p.id == id).unwrap().installed.is_none());
         assert!(uninstall(&id).is_err(), "only what the store installed");
+    }
+
+    #[test]
+    fn a_folder_moves_whole_and_trash_slots_never_collide() {
+        let t = tempfile::tempdir().unwrap();
+        let from = t.path().join("a");
+        std::fs::create_dir_all(from.join("X.vst3/Contents")).unwrap();
+        std::fs::write(from.join("X.vst3/Contents/bin"), b"plugin").unwrap();
+        let to = t.path().join("b");
+        move_dir(&from, &to).unwrap();
+        assert!(!from.exists());
+        assert_eq!(std::fs::read(to.join("X.vst3/Contents/bin")).unwrap(), b"plugin");
+
+        std::fs::create_dir_all(t.path().join("trash")).unwrap();
+        let first = trash_slot(t.path(), "dexed");
+        std::fs::create_dir_all(&first).unwrap();
+        let second = trash_slot(t.path(), "dexed");
+        assert_ne!(first, second);
+        assert!(second.starts_with(t.path().join("trash")));
     }
 
     #[test]
