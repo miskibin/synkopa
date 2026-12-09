@@ -1,37 +1,37 @@
 {
-  "updated": "2026-12-08",
+  "updated": "2026-12-09",
   "repo": {
-    "stars": 292,
+    "stars": 300,
     "forks": 18
   },
   "lifetime": {
     "manifest": {
-      "total": 3097,
+      "total": 3313,
       "platforms": {}
     },
     "manual": {
-      "total": 824,
+      "total": 974,
       "platforms": {
-        "macos": 147,
-        "linux-appimage": 128,
-        "linux-deb": 90,
-        "windows": 415,
-        "linux-rpm": 35,
+        "macos": 164,
+        "linux-appimage": 150,
+        "linux-deb": 110,
+        "windows": 494,
+        "linux-rpm": 47,
         "windows-msi": 9
       }
     },
     "signature": {
-      "total": 338,
+      "total": 347,
       "platforms": {}
     },
     "update": {
-      "total": 527,
+      "total": 636,
       "platforms": {
-        "macos": 64,
-        "linux-appimage": 125,
-        "linux-deb": 31,
-        "windows": 298,
-        "linux-rpm": 9
+        "macos": 74,
+        "linux-appimage": 145,
+        "linux-deb": 35,
+        "windows": 369,
+        "linux-rpm": 13
       }
     },
     "shared": {
@@ -44,7 +44,7 @@
       }
     },
     "resource": {
-      "total": 247,
+      "total": 386,
       "platforms": {}
     }
   },
@@ -53,7 +53,7 @@
       "kind": "app",
       "published_at": "2026-12-02T17:14:22Z",
       "first_seen": "2026-12-03",
-      "last_seen": "2026-12-08",
+      "last_seen": "2026-12-09",
       "assets": {
         "latest.json": {
           "channel": "manifest",
@@ -63,7 +63,7 @@
         "Synkopa_0.9.45_aarch64.dmg": {
           "channel": "manual",
           "platform": "macos",
-          "downloads": 8
+          "downloads": 9
         },
         "Synkopa_0.9.45_amd64.AppImage": {
           "channel": "manual",
@@ -133,7 +133,7 @@
         "updater-Synkopa-0.9.45-1.x86_64.rpm": {
           "channel": "update",
           "platform": "linux-rpm",
-          "downloads": 1
+          "downloads": 2
         }
       }
     },
@@ -141,7 +141,7 @@
       "kind": "app",
       "published_at": "2026-12-02T13:00:32Z",
       "first_seen": "2026-12-03",
-      "last_seen": "2026-12-08",
+      "last_seen": "2026-12-09",
       "assets": {
         "latest.json": {
           "channel": "manifest",
@@ -229,7 +229,7 @@
       "kind": "app",
       "published_at": "2026-12-02T08:37:07Z",
       "first_seen": "2026-12-03",
-      "last_seen": "2026-12-08",
+      "last_seen": "2026-12-09",
       "assets": {
         "latest.json": {
           "channel": "manifest",
@@ -274,7 +274,7 @@
         "Synkopa_aarch64.app.tar.gz": {
           "channel": "update",
           "platform": "macos",
-          "downloads": 2
+          "downloads": 3
         },
         "Synkopa_aarch64.app.tar.gz.sig": {
           "channel": "signature",
@@ -317,7 +317,7 @@
       "kind": "app",
       "published_at": "2026-12-02T01:15:16Z",
       "first_seen": "2026-12-03",
-      "last_seen": "2026-12-08",
+      "last_seen": "2026-12-09",
       "assets": {
         "latest.json": {
           "channel": "manifest",
@@ -372,7 +372,7 @@
         "Synkopa-0.9.42-1.x86_64.rpm": {
           "channel": "manual",
           "platform": "linux-rpm",
-          "downloads": 3
+          "downloads": 4
         },
         "Synkopa-0.9.42-1.x86_64.rpm.sig": {
           "channel": "signature",
@@ -392,7 +392,7 @@
         "updater-Synkopa_0.9.42_x64-setup.exe": {
           "channel": "update",
           "platform": "windows",
-          "downloads": 15
+          "downloads": 16
         },
         "updater-Synkopa-0.9.42-1.x86_64.rpm": {
           "channel": "update",
@@ -405,7 +405,7 @@
       "kind": "app",
       "published_at": "2026-12-01T20:42:16Z",
       "first_seen": "2026-12-03",
-      "last_seen": "2026-12-08",
+      "last_seen": "2026-12-09",
       "assets": {
         "latest.json": {
           "channel": "manifest",
@@ -430,7 +430,7 @@
         "Synkopa_0.9.41_amd64.deb": {
           "channel": "manual",
           "platform": "linux-deb",
-          "downloads": 3
+          "downloads": 4
         },
         "Synkopa_0.9.41_amd64.deb.sig": {
           "channel": "signature",
@@ -450,7 +450,7 @@
         "Synkopa_aarch64.app.tar.gz": {
           "channel": "update",
           "platform": "macos",
-          "downloads": 1
+          "downloads": 2
         },
         "Synkopa_aarch64.app.tar.gz.sig": {
           "channel": "signature",
@@ -555,7 +555,8 @@
           "platform": null,
           "downloads": 2
         }
-      }
+      },
+      "deleted_at": "2026-12-09"
     },
     "v0.9.39": {
       "kind": "app",
@@ -623,7 +624,8 @@
           "platform": null,
           "downloads": 3
         }
-      }
+      },
+      "deleted_at": "2026-12-09"
     },
     "v0.9.38": {
       "kind": "app",
@@ -1520,7 +1522,7 @@
       "kind": "app",
       "published_at": "2026-11-17T15:44:55Z",
       "first_seen": "2026-12-03",
-      "last_seen": "2026-12-08",
+      "last_seen": "2026-12-09",
       "assets": {
         "latest.json": {
           "channel": "manifest",
@@ -2089,12 +2091,12 @@
       "kind": "resource",
       "published_at": "2026-11-18T22:48:00Z",
       "first_seen": "2026-12-03",
-      "last_seen": "2026-12-08",
+      "last_seen": "2026-12-09",
       "assets": {
         "htdemucs.onnx": {
           "channel": "resource",
           "platform": null,
-          "downloads": 82
+          "downloads": 88
         }
       }
     },
@@ -2102,7 +2104,7 @@
       "kind": "app",
       "published_at": "2026-12-03T15:19:10Z",
       "first_seen": "2026-12-04",
-      "last_seen": "2026-12-08",
+      "last_seen": "2026-12-09",
       "assets": {
         "latest.json": {
           "channel": "manifest",
@@ -2137,7 +2139,7 @@
         "Synkopa_0.9.46_x64-setup.exe": {
           "channel": "manual",
           "platform": "windows",
-          "downloads": 34
+          "downloads": 35
         },
         "Synkopa_0.9.46_x64-setup.exe.sig": {
           "channel": "signature",
@@ -2157,7 +2159,7 @@
         "Synkopa-0.9.46-1.x86_64.rpm": {
           "channel": "manual",
           "platform": "linux-rpm",
-          "downloads": 3
+          "downloads": 4
         },
         "Synkopa-0.9.46-1.x86_64.rpm.sig": {
           "channel": "signature",
@@ -2182,7 +2184,7 @@
         "updater-Synkopa-0.9.46-1.x86_64.rpm": {
           "channel": "update",
           "platform": "linux-rpm",
-          "downloads": 0
+          "downloads": 1
         }
       }
     },
@@ -2190,7 +2192,7 @@
       "kind": "app",
       "published_at": "2026-12-04T16:31:54Z",
       "first_seen": "2026-12-05",
-      "last_seen": "2026-12-08",
+      "last_seen": "2026-12-09",
       "assets": {
         "latest.json": {
           "channel": "manifest",
@@ -2215,7 +2217,7 @@
         "Synkopa_0.9.48_amd64.deb": {
           "channel": "manual",
           "platform": "linux-deb",
-          "downloads": 34
+          "downloads": 35
         },
         "Synkopa_0.9.48_amd64.deb.sig": {
           "channel": "signature",
@@ -2278,7 +2280,7 @@
       "kind": "app",
       "published_at": "2026-12-04T07:58:55Z",
       "first_seen": "2026-12-05",
-      "last_seen": "2026-12-08",
+      "last_seen": "2026-12-09",
       "assets": {
         "latest.json": {
           "channel": "manifest",
@@ -2366,12 +2368,12 @@
       "kind": "resource",
       "published_at": "2026-12-07T07:06:34Z",
       "first_seen": "2026-12-07",
-      "last_seen": "2026-12-08",
+      "last_seen": "2026-12-09",
       "assets": {
         "allin1.onnx": {
           "channel": "resource",
           "platform": null,
-          "downloads": 165
+          "downloads": 298
         }
       }
     },
@@ -2379,87 +2381,87 @@
       "kind": "app",
       "published_at": "2026-12-08T13:21:06Z",
       "first_seen": "2026-12-08",
-      "last_seen": "2026-12-08",
+      "last_seen": "2026-12-09",
       "assets": {
         "latest.json": {
           "channel": "manifest",
           "platform": null,
-          "downloads": 5
+          "downloads": 221
         },
         "Synkopa_0.9.50_aarch64.dmg": {
           "channel": "manual",
           "platform": "macos",
-          "downloads": 0
+          "downloads": 16
         },
         "Synkopa_0.9.50_amd64.AppImage": {
           "channel": "manual",
           "platform": "linux-appimage",
-          "downloads": 3
+          "downloads": 25
         },
         "Synkopa_0.9.50_amd64.AppImage.sig": {
           "channel": "signature",
           "platform": null,
-          "downloads": 0
+          "downloads": 1
         },
         "Synkopa_0.9.50_amd64.deb": {
           "channel": "manual",
           "platform": "linux-deb",
-          "downloads": 2
+          "downloads": 18
         },
         "Synkopa_0.9.50_amd64.deb.sig": {
           "channel": "signature",
           "platform": null,
-          "downloads": 0
+          "downloads": 1
         },
         "Synkopa_0.9.50_x64-setup.exe": {
           "channel": "manual",
           "platform": "windows",
-          "downloads": 12
+          "downloads": 86
         },
         "Synkopa_0.9.50_x64-setup.exe.sig": {
           "channel": "signature",
           "platform": null,
-          "downloads": 1
+          "downloads": 4
         },
         "Synkopa_aarch64.app.tar.gz": {
           "channel": "update",
           "platform": "macos",
-          "downloads": 0
+          "downloads": 8
         },
         "Synkopa_aarch64.app.tar.gz.sig": {
           "channel": "signature",
           "platform": null,
-          "downloads": 0
+          "downloads": 2
         },
         "Synkopa-0.9.50-1.x86_64.rpm": {
           "channel": "manual",
           "platform": "linux-rpm",
-          "downloads": 1
+          "downloads": 11
         },
         "Synkopa-0.9.50-1.x86_64.rpm.sig": {
           "channel": "signature",
           "platform": null,
-          "downloads": 0
+          "downloads": 2
         },
         "updater-Synkopa_0.9.50_amd64.AppImage": {
           "channel": "update",
           "platform": "linux-appimage",
-          "downloads": 1
+          "downloads": 21
         },
         "updater-Synkopa_0.9.50_amd64.deb": {
           "channel": "update",
           "platform": "linux-deb",
-          "downloads": 0
+          "downloads": 4
         },
         "updater-Synkopa_0.9.50_x64-setup.exe": {
           "channel": "update",
           "platform": "windows",
-          "downloads": 3
+          "downloads": 72
         },
         "updater-Synkopa-0.9.50-1.x86_64.rpm": {
           "channel": "update",
           "platform": "linux-rpm",
-          "downloads": 0
+          "downloads": 2
         }
       }
     },
@@ -2467,7 +2469,7 @@
       "kind": "app",
       "published_at": "2026-12-07T16:24:15Z",
       "first_seen": "2026-12-08",
-      "last_seen": "2026-12-08",
+      "last_seen": "2026-12-09",
       "assets": {
         "latest.json": {
           "channel": "manifest",
@@ -2492,7 +2494,7 @@
         "Synkopa_0.9.49_amd64.deb": {
           "channel": "manual",
           "platform": "linux-deb",
-          "downloads": 10
+          "downloads": 12
         },
         "Synkopa_0.9.49_amd64.deb.sig": {
           "channel": "signature",
@@ -2502,7 +2504,7 @@
         "Synkopa_0.9.49_x64-setup.exe": {
           "channel": "manual",
           "platform": "windows",
-          "downloads": 55
+          "downloads": 59
         },
         "Synkopa_0.9.49_x64-setup.exe.sig": {
           "channel": "signature",
@@ -2542,7 +2544,7 @@
         "updater-Synkopa_0.9.49_x64-setup.exe": {
           "channel": "update",
           "platform": "windows",
-          "downloads": 69
+          "downloads": 70
         },
         "updater-Synkopa-0.9.49-1.x86_64.rpm": {
           "channel": "update",
