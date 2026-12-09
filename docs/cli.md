@@ -247,9 +247,11 @@ synkopa undo
 Every note names its channel with `ch` (see `synkopa channels`).
 
 Units: playlist time in **beats**; pattern `step`/`len` in **sixteenths**;
-fades in seconds; track/insert `vol` is a fader position (0.7937 = 0 dB);
-clip `gain` in dB; audio clip `pitch` in semitones (±12, cents as the fraction; the
-length stays) and `stretch` 0.25–4; pan −1..1. New ids: start at `context.nextId`.
+fades in seconds; track/insert `vol` is a fader position, gain = 2·vol³
+(0.7937 = 0 dB, 1.0 = +6 dB — not linear); a clip's `track` is the 0-based
+**lane index**, not the track id; clip `gain` in dB; audio clip `pitch` in
+semitones (±12, cents as the fraction; the length stays) and `stretch` 0.25–4;
+pan −1..1. New ids: start at `context.nextId`.
 
 ## Patterns and channels
 
