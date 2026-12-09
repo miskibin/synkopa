@@ -4,6 +4,12 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## 0.9.52 — 2026-12-10
+
+### Fixed
+
+- **Synkopa starts on macOS again.** 0.9.51 quit right at launch ("wave-app quit unexpectedly", *Library missing: liblzma.5.dylib*) on Macs without Homebrew's `xz` package. The library is now built into the app, and every Mac release is checked so that it loads only libraries macOS itself provides.
+
 ## 0.9.51 — 2026-12-09
 
 ### Added

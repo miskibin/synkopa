@@ -89,6 +89,16 @@ jobs:
           echo "wave-app needs $need"
           newest=$(printf '%s\n%s\n' "$need" GLIBC_2.35 | sort -V | tail -1)
           [ "$newest" = "GLIBC_2.35" ] || { echo "::error::wave-app needs $need, newer than Ubuntu 22.04's glibc 2.35"; exit 1; }
+      # the runner has Homebrew: a crate that links its dylibs (lzma-sys did in 0.9.51) makes the app quit at
+      # launch on every Mac without the same Homebrew package. Only system and bundled libraries may load.
+      - name: macOS binary links only system and bundled libraries
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          cargo build --release -p wave-app
+          otool -L target/release/wave-app
+          bad=$(otool -L target/release/wave-app | tail -n +2 | awk '{print $1}' | grep -v -E '^(/usr/lib/|/System/Library/|@rpath/|@executable_path/|@loader_path/)' || true)
+          [ -z "$bad" ] || { echo "::error::wave-app links libraries a user's Mac does not have: $bad"; exit 1; }
       # The release notes are the CHANGELOG.md section of this version (fails when it is missing). They
       # become the release body and the "notes" the in-app updater shows; see docs/releasing.md.
       # The app shows only what is above the rule; the install tips under it stay on the release page.

@@ -15,6 +15,9 @@ on:
       - 'scripts/build-demo-synth.mjs'
       - 'scripts/install-loop-sketchpad.py'
       - '.github/actions/sketchpad-runtime/**'
+      # a new dependency can link a Homebrew library the runner has and users do not
+      - 'Cargo.lock'
+      - '**/Cargo.toml'
   workflow_dispatch:
 
 concurrency:
@@ -90,6 +93,10 @@ jobs:
         run: |
           app=target/release/bundle/macos/Synkopa.app
           codesign --verify --deep --strict "$app"
+          # the runner has Homebrew, users mostly do not: only system and bundled libraries may load
+          otool -L "$app/Contents/MacOS/wave-app"
+          bad=$(otool -L "$app/Contents/MacOS/wave-app" | tail -n +2 | awk '{print $1}' | grep -v -E '^(/usr/lib/|/System/Library/|@rpath/|@executable_path/|@loader_path/)' || true)
+          [ -z "$bad" ] || { echo "::error::wave-app links libraries a user's Mac does not have: $bad"; exit 1; }
           bundled="$app/Contents/Resources/plugins/WAVE Demo Synth.vst3"
           test -d "$bundled"
           WAVE_SCAN_WORKER=vst3 WAVE_SCAN_MODULE="$PWD/$bundled" "$app/Contents/MacOS/wave-app" > scan.log
