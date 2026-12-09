@@ -764,3 +764,34 @@ fn a_midi_take_under_seven_eight_keeps_the_bar_it_was_played_in() {
     assert!((pat.len - 7.0).abs() < 1e-9, "two whole 7/8 bars, got {}", pat.len);
     assert!((clip.len - pat.len).abs() < 1e-9);
 }
+
+#[test]
+fn a_midi_take_shrinks_when_its_last_notes_are_deleted() {
+    let mut p = Project::routed();
+    for t in p.tracks.iter_mut() {
+        t.arm = false;
+    }
+    p.tracks[0].arm = true;
+    let ch = p.channels[0].id;
+    let bpm = p.bpm;
+    let e = engine(p);
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    let beat = |b: f64| (b * 60.0 / bpm * SR as f64) as usize;
+    e.set_rec_filter(Some(false), None, None, None);
+    e.set_transport(None, Some(false), Some(true), None);
+    e.play(0.0);
+    e.typing_note(ch, 60, 1.0, true);
+    run(&mut rt, beat(1.0));
+    e.typing_note(ch, 60, 0.0, false);
+    run(&mut rt, beat(6.0));
+    e.typing_note(ch, 64, 1.0, true); // beat 7: bar 2
+    run(&mut rt, beat(1.0));
+    e.typing_note(ch, 64, 0.0, false);
+    let _ = e.stop();
+    let mut pat = e.project().patterns.into_iter().find(|x| x.name.starts_with("MIDI take")).unwrap();
+    assert_eq!(pat.len, 8.0);
+    pat.notes.retain(|n| n.p != Some(64)); // the user deletes the late note
+    e.apply(&[Op::PutPattern { pattern: pat.clone() }], false, None).unwrap();
+    let pat = e.project().patterns.into_iter().find(|x| x.id == pat.id).unwrap();
+    assert_eq!(pat.len, 4.0, "the pattern follows its notes again");
+}
