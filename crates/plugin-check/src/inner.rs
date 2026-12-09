@@ -17,6 +17,8 @@ const SR: f32 = 48_000.0;
 const BLOCK: usize = 512;
 /// The editor window's tag (what Synkopa's header reports back).
 const TAG: u64 = 1;
+/// How long the UI loop runs between steps that create or destroy an instance.
+const IDLE: Duration = Duration::from_millis(100);
 
 fn emit(v: Value) {
     let mut out = std::io::stdout().lock();
@@ -135,10 +137,15 @@ pub fn run(args: &Args) {
     wave_plugin_windows::event_loop::install(lp.clone());
     let windows = wave_plugin_windows::Service::new();
 
-    let primary = scan_and_load(args);
-    if let Some((class, handle)) = primary {
+    // between steps the UI loop runs, as it always does in a host: a plugin may post work to
+    // it (JUCE's async updates after a state load) that must run before the instance goes
+    let idle = |for_: Duration| pump(&rx, &lp, for_);
+    let primary = scan_and_load(args, &idle);
+    if let Some((class, handle, live)) = primary {
         editor_checks(args, &class, &handle, &windows, &rx, &lp);
         stage("teardown");
+        // the processor lives while the editor is open, as in Synkopa
+        drop(live);
         drop(handle);
     }
     pump(&rx, &lp, Duration::from_millis(100));
@@ -147,7 +154,7 @@ pub fn run(args: &Args) {
 }
 
 /// Scan, load, play, other rates, state. Returns the class the editor checks use, still loaded.
-fn scan_and_load(args: &Args) -> Option<(Class, Vst3Handle)> {
+fn scan_and_load(args: &Args, idle: &dyn Fn(Duration)) -> Option<(Class, Vst3Handle, Live)> {
     let exe = std::env::current_exe().ok();
     let roots = vec![args.target.clone()];
     stage("scan");
@@ -260,6 +267,7 @@ fn scan_and_load(args: &Args) -> Option<(Class, Vst3Handle)> {
                 if !play(&mut live, sr, block, 0.5).finite {
                     bad.push(format!("non-finite output at {sr} Hz / {block}"));
                 }
+                idle(IDLE);
             }
             Err(e) => bad.push(format!("does not load at {sr} Hz / {block}: {e}")),
         }
@@ -279,12 +287,12 @@ fn scan_and_load(args: &Args) -> Option<(Class, Vst3Handle)> {
         now.iter().zip(&params).filter(|(n, p)| n.id == p.id && (n.value - p.value).abs() > 1e-3).map(|(n, _)| n).collect();
     // nothing moved (no continuous parameters): every parameter must come back as it is
     let expect: Vec<&wave_vst3::ParamInfo> = if moved.is_empty() { now.iter().collect() } else { moved.clone() };
-    drop(live);
     match handle.get_state() {
         Err(e) => emit(check("state", false, &format!("saving its state failed: {e}"))),
         Ok(state) => match load(c, Some(&state), SR, BLOCK) {
             Err(e) => emit(check("state", false, &format!("its saved state does not load back: {e}"))),
             Ok((_live, restored)) => {
+                idle(IDLE);
                 let again = restored.params();
                 // what the musician sees: a stepped parameter (a choice, a count) snaps to its step
                 // when restored, so its normalized value may move while its text does not
@@ -346,7 +354,7 @@ fn scan_and_load(args: &Args) -> Option<(Class, Vst3Handle)> {
             }
         },
     }
-    Some((Class { info: c.info.clone(), instrument: c.instrument }, handle))
+    Some((Class { info: c.info.clone(), instrument: c.instrument }, handle, live))
 }
 
 fn editor_checks(
