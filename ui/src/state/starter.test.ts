@@ -54,24 +54,23 @@ function stripIds(ops: unknown[]): unknown {
   return walk(ops);
 }
 
-const IDS = ['trap', 'house', 'lofi', 'boombap'] as const;
+const IDS = ['trap', 'house', 'lofi'] as const;
 const SRC = { chords: 9001, melody: 9002, bass: 9003 };
 type PatOp = { op: string; pattern?: { name: string; notes: { step: number; p?: number; ch: number }[]; swing?: number; id: number } };
 const pat = (ops: unknown[], name: string) => (ops as PatOp[]).find(o => o.op === 'putPattern' && o.pattern?.name === name)?.pattern;
 
 /** The kick's sixteenth steps in every bar, written by hand from each genre's groove. */
-const KICK: Record<string, number[]> = { trap: [0, 7, 10], house: [0, 4, 8, 12], lofi: [0, 7, 10], boombap: [0, 6, 10] };
+const KICK: Record<string, number[]> = { trap: [0, 7, 10], house: [0, 4, 8, 12], lofi: [0, 7, 10] };
 
 /** The correct chords per genre, derived independently of the implementation: the pitch
  *  classes of the diatonic stack on each template degree, spelled by hand from the key.
- *  trap: F minor andalusian i VII VI v · house/lofi: A minor minloop i VI III VII (7ths) ·
- *  boombap: D minor i iv VI v (7ths). Octave-free on purpose: the degrees choose the
+ *  trap: F minor andalusian i VII VI v · house/lofi: A minor minloop i VI III VII (7ths).
+ *  Octave-free on purpose: the degrees choose the
  *  octave, the classes catch wrong-degree spellings. */
 const EXPECTED_PCS: Record<string, number[][]> = {
   trap: [[5, 8, 0], [3, 7, 10], [1, 5, 8], [0, 3, 7]],               // Fm Eb Db Cm
   house: [[9, 0, 4, 7], [5, 9, 0, 4], [0, 4, 7, 11], [7, 11, 2, 5]], // Am7 Fmaj7 Cmaj7 G7
   lofi: [[9, 0, 4, 7], [5, 9, 0, 4], [0, 4, 7, 11], [7, 11, 2, 5]],
-  boombap: [[2, 5, 9, 0], [7, 10, 2, 5], [10, 2, 5, 9], [9, 0, 4, 7]], // Dm7 Gm7 Bbmaj7 Am7
 };
 
 describe('starterOps composition', () => {
@@ -92,7 +91,7 @@ describe('starterOps composition', () => {
       }
       expect(ops.some(o => o.op === 'setBpm') && ops.some(o => o.op === 'setKey')).toBe(true);
       const swung = pats.filter(x => (x.swing ?? 0) > 0).length;
-      expect(swung).toBe(id === 'lofi' || id === 'boombap' ? 4 : 0);
+      expect(swung).toBe(id === 'lofi' ? 4 : 0);
       // every lane channel sits on its insert, in the rack's Instruments group, under 0 dB
       const lanes = (ops as Array<{ op: string; channel?: { insert: number | null; group?: string; vol: number } }>)
         .filter(o => o.op === 'putChannel' && o.channel?.group === starter.INSTRUMENTS).map(o => o.channel!);
@@ -102,16 +101,16 @@ describe('starterOps composition', () => {
   });
 
   it('the genre kit: every voice on its own sample, unused kit channels removed', () => {
-    const r = starter.starterOps(store.S.project, 'trap', 7, { ...SRC, kit: { Kick: 9101, Clap: 9102, Hat: 9103, 'Open Hat': 9104 } });
+    const r = starter.starterOps(store.S.project, 'lofi', 7, { ...SRC, kit: { Kick: 9101, Snare: 9102, Hat: 9103, 'Open Hat': 9104, Perc: 9105 } });
     const chans = (r as Array<{ op: string; channel?: { name: string; source?: number; group?: string } }>).filter(o => o.op === 'putChannel').map(o => o.channel!);
     expect(chans.find(c => c.name === 'Kick')?.source).toBe(9101);
     expect(chans.find(c => c.name === 'Open Hat')?.source).toBe(9104);
-    expect(chans.filter(c => c.group === starter.DRUMS).map(c => c.name).sort()).toEqual(['Clap', 'Hat', 'Kick', 'Open Hat']);
-    // trap plays no snare: the new project's Snare leaves the rack
+    expect(chans.filter(c => c.group === starter.DRUMS).map(c => c.name).sort()).toEqual(['Hat', 'Kick', 'Open Hat', 'Perc', 'Snare']);
+    // house plays no snare: the new project's Snare leaves the rack
     const snare = store.S.project.channels!.find(c => c.name === 'Snare')!;
-    expect(r.some(o => o.op === 'removeChannel' && o.id === snare.id)).toBe(true);
+    expect(starter.starterOps(store.S.project, 'house', 7, SRC).some(o => o.op === 'removeChannel' && o.id === snare.id)).toBe(true);
     // styleFiles names each kit sample once, after the melodic lanes
-    expect(starter.styleFiles('trap')).toEqual(['bass-808-zay.flac', 'kick-trap-hard.flac', 'clap-trap-layered.flac', 'hat-trap-classic.flac', 'hat-trap-open-smooth.flac']);
+    expect(starter.styleFiles('trap')).toEqual(['bass-808-plugg.flac', 'kick-trap-tight.flac', 'snare-trap-sharp.flac', 'clap-hand-soft.flac', 'hat-trap-metal.flac']);
   });
 
   it('bass follows the kick; chords sit on the stabs; melody stays above the chords', () => {
@@ -196,8 +195,8 @@ describe('starter through the mock (engine parity)', () => {
     expect(p.key).toBe(9);
     expect(p.scale).toBe(2);
     const chans = p.channels ?? [];
-    expect(chans.filter(c => c.kind === 'synth').map(c => (c as { synth: { preset: string } }).synth.preset).sort()).toEqual(['Lo-fi Keys', 'Warm Bass']);
-    expect(chans.find(c => c.kind === 'sample' && c.name === 'Vibraphone')).toBeTruthy();
+    expect(chans.filter(c => c.kind === 'synth').map(c => (c as { synth: { preset: string } }).synth.preset).sort()).toEqual(['EP FM', 'Warm Bass']);
+    expect(chans.find(c => c.kind === 'keys' && c.keys.instrument === 'grand-piano')).toBeTruthy(); // the melody: the bundled Grand Piano
     // the kit plays the genre's samples, not the new project's 808s
     const kick = chans.find(c => c.name === 'Kick')!;
     const kickSrc = p.sources.find(s => kick.kind === 'sample' && s.id === kick.source)!;

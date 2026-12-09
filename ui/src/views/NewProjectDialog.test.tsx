@@ -23,7 +23,7 @@ const buttons = () => [...document.querySelectorAll('button')];
 /** The dialog is up when all five genre tiles answer: template rows add aria-pressed
  *  buttons, so an exact count would be wrong. */
 const genresUp = async () => {
-  const labels = [t('d.starter.trap'), t('d.starter.house'), t('d.starter.lofi'), t('d.starter.boombap')];
+  const labels = [t('d.starter.trap'), t('d.starter.house'), t('d.starter.lofi')];
   await wait(() => {
     const tiles = [...document.querySelectorAll('[aria-pressed]')];
     expect(labels.every(l => tiles.some(b => b.textContent!.includes(l)))).toBe(true);

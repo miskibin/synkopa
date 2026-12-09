@@ -14,10 +14,11 @@ import { FACTORY_FILES, STARTER_KIT, libPath, type FactoryFile } from '../lib/fa
 import { scaleMask } from '../lib/pitch';
 import { PROGRESSION_TEMPLATES } from '../lib/transforms';
 import { newSynthChannel } from '../lib/synth';
-import { samplerDefault, VOL_UNITY, type Channel, type Fx, type Id, type Note, type Op, type Pattern, type Project } from '../api/types';
+import { keysInstrument } from '../lib/keysCatalog';
+import { KEYS_DYNAMICS, samplerDefault, VOL_UNITY, type Channel, type Fx, type Id, type Note, type Op, type Pattern, type Project } from '../api/types';
 import { allocId, plain } from './store';
 
-export type StarterId = 'trap' | 'house' | 'lofi' | 'boombap';
+export type StarterId = 'trap' | 'house' | 'lofi';
 
 /** A drum voice by its Channel Rack name. The first four are a new project's kit channels
  *  (`addStarterKit`), re-pointed at the genre's sample; the others are added when used. */
@@ -36,7 +37,7 @@ interface MelodyStep { step: number; tone: number; len: number }
 /** A melodic lane's sound: a recorded one-shot from the standard library (`file`, pitched
  *  by the channel's root note, `oct` octaves above the written register) or a synth
  *  preset from the catalog (where the genre's voice really is a synth). */
-interface Lane { preset?: string; file?: string; oct?: number }
+interface Lane { preset?: string; file?: string; keys?: string; oct?: number }
 
 interface StarterStyle {
   bpm: number;
@@ -74,19 +75,19 @@ export const fader = (db: number) => Math.min(1, Math.cbrt(10 ** (db / 20) / 2))
 export const STYLES: (StarterStyle & { id: StarterId })[] = [
   {
     id: 'trap', bpm: 140, key: 5, scale: 2, bars: 4, template: 'andalusian', seventh: false,
-    chords: { preset: 'Pad Dark' }, melody: { preset: 'FM Bell', oct: -1 }, bass: { file: 'bass-808-zay.flac', oct: -1 },
+    chords: { preset: 'Pad Dark' }, melody: { keys: 'grand-piano' }, bass: { file: 'bass-808-plugg.flac', oct: -1 },
     stabs: [[0, 3.75]],
     melodySteps: [
       { step: 0, tone: 4, len: 1.5 }, { step: 1.5, tone: 1, len: 1 }, { step: 2.5, tone: 2, len: 1.5 },
     ],
     melodyRest: 0.4,
-    mix: { bass: -4, chords: -8, melody: -12 },
-    kit: { Kick: 'kick-trap-hard.flac', Clap: 'clap-trap-layered.flac', Hat: 'hat-trap-classic.flac', 'Open Hat': 'hat-trap-open-smooth.flac' },
+    mix: { bass: -5, chords: -8, melody: -10 },
+    kit: { Kick: 'kick-trap-tight.flac', Snare: 'snare-trap-sharp.flac', Clap: 'clap-hand-soft.flac', Hat: 'hat-trap-metal.flac' },
     drums: [
       { kit: 'Kick', steps: [0, 7, 10], vel: 1.0 },
-      { kit: 'Clap', steps: [8], vel: 0.9 },
-      { kit: 'Hat', steps: [0, 2, 4, 6, 8, 10, 12, 13, 15], vel: 0.5, accent: [0, 8] },
-      { kit: 'Open Hat', steps: [14], vel: 0.55 },
+      { kit: 'Snare', steps: [8], vel: 0.9 },
+      { kit: 'Clap', steps: [8], vel: 0.6 },
+      { kit: 'Hat', steps: [0, 2, 4, 6, 8, 10, 12, 13, 14, 15], vel: 0.5, accent: [0, 8] },
     ],
     passes: 2,
   },
@@ -110,7 +111,7 @@ export const STYLES: (StarterStyle & { id: StarterId })[] = [
   },
   {
     id: 'lofi', bpm: 82, key: 9, scale: 2, bars: 4, template: 'minloop', seventh: true,
-    chords: { preset: 'Lo-fi Keys' }, melody: { file: 'vibraphone.flac' }, bass: { preset: 'Warm Bass' },
+    chords: { preset: 'EP FM' }, melody: { keys: 'grand-piano', oct: 1 }, bass: { preset: 'Warm Bass' },
     stabs: [[0, 3.75]],
     melodySteps: [
       { step: 0, tone: 0, len: 0.75 }, { step: 1.5, tone: 2, len: 0.5 }, { step: 2.5, tone: 4, len: 0.75 },
@@ -118,7 +119,7 @@ export const STYLES: (StarterStyle & { id: StarterId })[] = [
     ],
     melodyBars: 2,
     melodyRest: 0.35,
-    mix: { drums: 2, bass: -6, melody: -9 },
+    mix: { drums: 2, bass: -8, chords: -7, melody: -7 },
     kit: { Kick: 'kick-rock-tape.flac', Snare: 'snare-rock-tape.flac', Hat: 'hat-rock-warm.flac', 'Open Hat': 'hat-open-choked.flac', Perc: 'shaker-small.flac' },
     drums: [
       { kit: 'Kick', steps: [0, 7, 10], vel: 0.9 },
@@ -128,23 +129,6 @@ export const STYLES: (StarterStyle & { id: StarterId })[] = [
       { kit: 'Perc', steps: [3, 11], vel: 0.35 },
     ],
     passes: 2, swing: 0.14,
-  },
-  {
-    id: 'boombap', bpm: 90, key: 2, scale: 2, bars: 4, template: 'trap', seventh: true,
-    chords: { file: 'upright-piano.flac' }, melody: { file: 'vibraphone.flac' }, bass: { preset: 'Warm Bass' },
-    stabs: [[0, 1.25], [1.5, 2.25]],
-    melodySteps: [{ step: 0.5, tone: 2, len: 0.5 }, { step: 1, tone: 4, len: 1 }, { step: 3, tone: 3, len: 0.75 }],
-    melodyRest: 0.3,
-    mix: { drums: 4, bass: -5, chords: -10, melody: -10 },
-    kit: { Kick: 'kick-rock-thump.flac', Snare: 'snare-rock-rimshot.flac', Hat: 'hat-rock-natural.flac', 'Open Hat': 'hat-open-choked.flac', Perc: 'tambourine-hit.flac' },
-    drums: [
-      { kit: 'Kick', steps: [0, 6, 10], vel: 1.0 },
-      { kit: 'Snare', steps: [4, 12], vel: 0.9 },
-      { kit: 'Hat', steps: [0, 2, 4, 6, 8, 10, 12], vel: 0.45, accent: [4, 12] },
-      { kit: 'Open Hat', steps: [14], vel: 0.5 },
-      { kit: 'Perc', steps: [4, 12], vel: 0.3 },
-    ],
-    passes: 2, swing: 0.2,
   },
 ];
 
@@ -205,6 +189,10 @@ function sampleLane(p: Project, lane: Lane, source: Id, insert: Id, color: strin
 /** The melodic lane's channel: the recorded one-shot `src` names (sampler), else the
  *  recipe's synth preset. */
 function laneChannel(p: Project, lane: Lane, insert: Id, color: string, vol: number, src?: Id): { id: Id; ops: Op[] } {
+  if (lane.keys) {
+    const c: Channel = { id: allocId(), name: keysInstrument(lane.keys)?.name ?? lane.keys, group: INSTRUMENTS, color, kind: 'keys', keys: { instrument: lane.keys, dynamics: KEYS_DYNAMICS.def }, vol, pan: 0, mute: false, solo: false, insert, root: 60 };
+    return { id: c.id, ops: [{ op: 'putChannel', channel: c }] };
+  }
   if (lane.file) {
     if (src == null) throw new Error(`starter: ${lane.file} was not imported`);
     return sampleLane(p, lane, src, insert, color, vol);
@@ -394,7 +382,7 @@ export function starterPlan(p: Project, id: StarterId, seed: number, src: Starte
   // chord, never the one it was written against; a phrase tail past the pattern end drops.
   const phraseBars = style.melodyBars ?? 1;
   // a synth preset has no root note to carry `oct` (a sample lane's does): its notes move
-  const presetOct = style.melody?.preset ? 12 * (style.melody.oct ?? 0) : 0;
+  const presetOct = style.melody && !style.melody.file ? 12 * (style.melody.oct ?? 0) : 0;
   let restSalt = 0;
   const melodyNotes: Note[] = hasMelody && melody
     ? Array.from({ length: Math.ceil(style.bars / phraseBars) }, (_, phrase) =>
