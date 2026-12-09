@@ -37,7 +37,7 @@ import { closeEditor as closePluginWindow, editorOpen as pluginWindowOpen, showP
 const sigs = createMemo(() => compiledSig(S.project.sigPoints));
 import { refreshRecent } from './recent';
 import { libPath } from '../lib/factory';
-import { starterOps, starterStyle, styleFiles, type StarterId, type StarterSources } from './starter';
+import { starterOps, starterSources, starterStyle, styleFiles, type StarterId, type StarterSources } from './starter';
 
 // ---------- transport ----------
 /** Recording is on but no track is armed: the engine plays and records nothing. */
@@ -286,6 +286,17 @@ export async function projectNew(demo = false): Promise<boolean> {
  *  await and in the commit guard, because a project opened mid-flow replaces the
  *  revision (possibly with the same number) — revision is not identity. */
 let starterRunning = false;
+/** Imports a style's library files (melodic lanes and its kit) through the mutating queue
+ *  — the engine's import commits onto whatever project is live when the decode finishes,
+ *  so an open must wait for the samples, not race them — and maps the new source ids onto
+ *  the lanes. Null (and a notice) when an import failed. */
+export async function importStarterFiles(id: StarterId, files = styleFiles(id)): Promise<StarterSources | null> {
+  if (!files.length) return {};
+  const r = await enqueue(() => be().importAudio({ paths: files.map(libPath), step: false }));
+  if (r.errors.length) { say(t('d.starter.importFail', { err: r.errors[0]?.error ?? '?' })); return null; }
+  await resync(); // the source ids the ops name must be in the store too
+  return starterSources(id, files, r.sourceIds);
+}
 export async function starterCreate(id: StarterId, seed: number): Promise<boolean> {
   endWheelGestures();
   if (starterRunning || U.openingProject || inGesture()) { say(t('d.act.guard.busy')); return false; }
@@ -296,21 +307,10 @@ export async function starterCreate(id: StarterId, seed: number): Promise<boolea
     afterProjectLoad();
     const mine = projectInstanceId(); // this fresh project, not whatever opens next
     await refreshRecent();
-    const lanes = starterStyle(id);
     const files = styleFiles(id);
-    let src: StarterSources = {};
     if (projectInstanceId() !== mine) return false; // an open during refreshRecent
-    if (files.length) {
-      // through the mutating queue: the engine's import commits onto whatever project is
-      // live when the decode finishes, so an open must wait for the samples, not race them
-      const r = await enqueue(() => be().importAudio({ paths: files.map(libPath), step: false }));
-      if (r.errors.length) { say(t('d.starter.importFail', { err: r.errors[0]?.error ?? '?' })); return false; }
-      await resync(); // the source ids the ops below name must be in the store too
-      const byPath = new Map(r.sourceIds.map((sid, k) => [files[k], sid]));
-      for (const [key, lane] of Object.entries({ chords: lanes.chords, melody: lanes.melody, bass: lanes.bass })) {
-        if (lane?.file) (src as Record<string, Id>)[key] = byPath.get(lane.file)!;
-      }
-    }
+    const src = await importStarterFiles(id, files);
+    if (!src) return false;
     if (projectInstanceId() !== mine) return false; // an open during the import: it never gets the sketch
     const projRev = S.revision;
     const ops = starterOps(S.project, id, seed, src);
@@ -517,7 +517,7 @@ function loadProjViews() { try { return parseViews(localStorage.getItem(PROJ_VIE
 function rememberProjView(path: string) {
   try { localStorage.setItem(PROJ_VIEWS_KEY, JSON.stringify(rememberView(loadProjViews(), path, { pat: U.pat, selCh: U.selCh, start: U.start }))); } catch { /* private window */ }
 }
-function afterProjectLoad() {
+export function afterProjectLoad() {
   clearPeaks();
   forgetAuditioned();
   newProjectIdentity();

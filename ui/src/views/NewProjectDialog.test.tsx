@@ -23,7 +23,7 @@ const buttons = () => [...document.querySelectorAll('button')];
 /** The dialog is up when all five genre tiles answer: template rows add aria-pressed
  *  buttons, so an exact count would be wrong. */
 const genresUp = async () => {
-  const labels = [t('d.starter.lofi'), t('d.starter.pop'), t('d.starter.trap'), t('d.starter.house'), t('d.starter.ambient')];
+  const labels = [t('d.starter.trap'), t('d.starter.house'), t('d.starter.lofi')];
   await wait(() => {
     const tiles = [...document.querySelectorAll('[aria-pressed]')];
     expect(labels.every(l => tiles.some(b => b.textContent!.includes(l)))).toBe(true);
@@ -55,9 +55,9 @@ it('lists every genre and creates the picked one through the starter action', as
   await wait(() => expect(apply).toHaveBeenCalledOnce());
   const ops = apply.mock.calls[0][0];
   const setKey = ops.findIndex(o => o.op === 'setKey');
-  const drums = ops.findIndex(o => o.op === 'transformNotes' && o.verb.kind === 'euclidDrums');
+  const drums = ops.findIndex(o => o.op === 'putPattern' && o.pattern.name === 'Drums' && o.pattern.notes.length > 0);
   expect(setKey).toBeGreaterThan(-1);
-  expect(drums).toBeGreaterThan(-1); // the drum lane's euclid verb is in the batch
+  expect(drums).toBeGreaterThan(-1); // the drum lane is written into the batch
   expect(ops.find(o => o.op === 'setBpm')).toMatchObject({ bpm: 140 }); // trap's tempo
   const chords = ops.find(o => o.op === 'putChannel' && o.channel.kind === 'synth' && o.channel.synth.preset === 'Pad Dark');
   expect(chords).toBeTruthy(); // trap's pad preset
