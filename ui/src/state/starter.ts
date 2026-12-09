@@ -117,7 +117,7 @@ export const STYLES: (StarterStyle & { id: StarterId })[] = [
     melodyBars: 2,
     melodyRest: 0.1,
     mix: { drums: 0, bass: -3, chords: -9, melody: -12 },
-    kit: { Kick: 'kick-808-short.flac', Clap: 'clap-group-2.flac', Hat: 'hat-trap-tight.flac', 'Open Hat': 'hat-trap-open-short.flac', Perc: 'shaker-small.flac' },
+    kit: { Kick: 'kick-808-short.flac', Clap: 'clap-group-2.flac', Hat: 'hat-x0x.flac', 'Open Hat': 'hat-tr8-open.flac', Perc: 'shaker-small.flac' },
     drums: [
       { kit: 'Kick', steps: [0, 4, 8, 12], vel: 1.0 },
       { kit: 'Clap', steps: [4, 12], vel: 0.9 },
