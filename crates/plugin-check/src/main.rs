@@ -143,10 +143,12 @@ fn orchestrate(args: &Args) -> Value {
     };
     let stdout = child.stdout.take().unwrap();
     let (tx, rx) = std::sync::mpsc::channel::<Value>();
-    let reader = std::thread::spawn(move || {
+    // Detached: a helper process the plugin started may inherit the pipe and keep it open
+    // after the child is gone, so the reader is never joined, only drained with a deadline.
+    std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                if v.get("check").is_some() {
+                if v.get("check").is_some() || v.get("stage").is_some() {
                     let _ = tx.send(v);
                 }
             }
@@ -154,10 +156,19 @@ fn orchestrate(args: &Args) -> Value {
     });
     let deadline = started + Duration::from_secs(args.timeout);
     let mut checks = vec![];
-    let exit = loop {
-        while let Ok(v) = rx.try_recv() {
+    // the stage the child announced last: what a crash or a hang is blamed on
+    let mut stage = "scan".to_string();
+    let take = |v: Value, checks: &mut Vec<Value>, stage: &mut String| {
+        if let Some(s) = v.get("stage").and_then(Value::as_str) {
+            *stage = s.to_string();
+        } else {
             progress(&v);
             checks.push(v);
+        }
+    };
+    let exit = loop {
+        while let Ok(v) = rx.try_recv() {
+            take(v, &mut checks, &mut stage);
         }
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
@@ -170,15 +181,15 @@ fn orchestrate(args: &Args) -> Value {
             Err(_) => break None,
         }
     };
-    let _ = reader.join();
-    while let Ok(v) = rx.try_recv() {
-        progress(&v);
-        checks.push(v);
+    // the last lines: until the pipe closes, at most a second
+    let grace = Instant::now() + Duration::from_secs(1);
+    while let Ok(v) = rx.recv_timeout(grace.saturating_duration_since(Instant::now())) {
+        take(v, &mut checks, &mut stage);
     }
     let finished = checks.iter().any(|c| c["check"] == "done");
     checks.retain(|c| c["check"] != "done");
     if !finished {
-        let stage = next_stage(&checks);
+        let stage = stage.as_str();
         let why = match exit {
             None => format!("the plugin hung during `{stage}` (no result after {} s)", args.timeout),
             Some(s) => format!("the plugin crashed during `{stage}` ({s})"),
@@ -187,17 +198,6 @@ fn orchestrate(args: &Args) -> Value {
         checks.push(check(stage, false, &why));
     }
     finish(args, checks, started)
-}
-
-/// The stage the child was in when it stopped answering.
-fn next_stage(checks: &[Value]) -> &'static str {
-    let done = |id: &str| checks.iter().any(|c| c["check"] == id);
-    for stage in ["scan", "instantiate", "audio", "rates", "state", "editor", "screenshot"] {
-        if !done(stage) {
-            return stage;
-        }
-    }
-    "teardown"
 }
 
 fn progress(v: &Value) {
@@ -288,14 +288,6 @@ mod tests {
         assert!(args(&[]).is_none(), "a target is required");
         assert!(args(&["x", "--bogus"]).is_none());
         assert!(args(&["x", "--timeout", "soon"]).is_none());
-    }
-
-    #[test]
-    fn a_crash_is_blamed_on_the_first_unfinished_stage() {
-        assert_eq!(next_stage(&[]), "scan");
-        let done = |ids: &[&str]| ids.iter().map(|i| check(i, true, "")).collect::<Vec<_>>();
-        assert_eq!(next_stage(&done(&["scan", "instantiate"])), "audio");
-        assert_eq!(next_stage(&done(&["scan", "instantiate", "audio", "rates", "state", "editor", "screenshot"])), "teardown");
     }
 
     #[test]

@@ -24,6 +24,11 @@ fn emit(v: Value) {
     let _ = out.flush();
 }
 
+/// Announces the stage about to run: what a crash or a hang from here on is blamed on.
+fn stage(id: &str) {
+    emit(json!({ "stage": id }));
+}
+
 fn warn(id: &str, detail: &str) -> Value {
     json!({ "check": id, "ok": true, "warn": true, "detail": detail })
 }
@@ -133,6 +138,7 @@ pub fn run(args: &Args) {
     let primary = scan_and_load(args);
     if let Some((class, handle)) = primary {
         editor_checks(args, &class, &handle, &windows, &rx, &lp);
+        stage("teardown");
         drop(handle);
     }
     pump(&rx, &lp, Duration::from_millis(100));
@@ -144,6 +150,7 @@ pub fn run(args: &Args) {
 fn scan_and_load(args: &Args) -> Option<(Class, Vst3Handle)> {
     let exe = std::env::current_exe().ok();
     let roots = vec![args.target.clone()];
+    stage("scan");
     let t = Instant::now();
     let (effects, _, blocked) = wave_vst3::testing::scan_roots(&roots, exe.as_deref());
     let instruments = wave_vst3::testing::scan_instrument_roots(&roots, exe.as_deref());
@@ -196,10 +203,12 @@ fn scan_and_load(args: &Args) -> Option<(Class, Vst3Handle)> {
     let mut primary: Option<(Live, Vst3Handle)> = None;
     let mut audio = vec![];
     for (n, c) in classes.iter().take(tested).enumerate() {
+        stage("instantiate");
         let t = Instant::now();
         match load(c, None, SR, BLOCK) {
             Ok((mut live, handle)) => {
                 loaded_ms.push(t.elapsed().as_secs_f64() * 1e3);
+                stage("audio");
                 audio.push((c.info.name.clone(), play(&mut live, SR, BLOCK, 2.0)));
                 if n == 0 {
                     primary = Some((live, handle));
@@ -239,10 +248,10 @@ fn scan_and_load(args: &Args) -> Option<(Class, Vst3Handle)> {
     };
     a["metrics"] = metrics;
     emit(a);
-    let (live, handle) = primary?;
-    drop(live);
+    let (mut live, handle) = primary?;
 
     // the same class at other rates and block sizes
+    stage("rates");
     let c = &classes[0];
     let mut bad = vec![];
     for (sr, block) in [(44_100.0, 64), (96_000.0, 1024)] {
@@ -257,19 +266,33 @@ fn scan_and_load(args: &Args) -> Option<(Class, Vst3Handle)> {
     }
     emit(if bad.is_empty() { check("rates", true, "44.1 kHz / 64 and 96 kHz / 1024 run") } else { check("rates", false, &bad.join("; ")) });
 
-    // state: save, load into a fresh instance, compare parameters
+    // state: move some parameters off their defaults (a restore that ignores the saved bytes
+    // would otherwise pass), save, load into a fresh instance, compare
+    stage("state");
     let params = handle.params();
+    for p in params.iter().filter(|p| p.value > 0.0 && p.value < 1.0).take(8) {
+        let _ = handle.set_param(p.id, if p.value < 0.5 { p.value + 0.3 } else { p.value - 0.3 });
+    }
+    play(&mut live, SR, BLOCK, 0.1); // the changes reach the processor
+    let now = handle.params();
+    let moved: Vec<(u32, f64)> =
+        now.iter().zip(&params).filter(|(n, p)| n.id == p.id && (n.value - p.value).abs() > 1e-3).map(|(n, _)| (n.id, n.value)).collect();
+    // nothing moved (no continuous parameters): every parameter must come back as it is
+    let expect: Vec<(u32, f64)> = if moved.is_empty() { now.iter().map(|p| (p.id, p.value)).collect() } else { moved.clone() };
+    drop(live);
     match handle.get_state() {
         Err(e) => emit(check("state", false, &format!("saving its state failed: {e}"))),
         Ok(state) => match load(c, Some(&state), SR, BLOCK) {
             Err(e) => emit(check("state", false, &format!("its saved state does not load back: {e}"))),
             Ok((_live, restored)) => {
                 let again = restored.params();
-                let differ = params.iter().zip(&again).filter(|(a, b)| a.id != b.id || (a.value - b.value).abs() > 1e-4).count();
-                let mut s = if differ > 0 || params.len() != again.len() {
-                    warn("state", &format!("{differ} of {} parameters differ after loading the saved state", params.len()))
+                let differ =
+                    expect.iter().filter(|(id, v)| again.iter().find(|p| p.id == *id).is_none_or(|p| (p.value - v).abs() > 1e-3)).count();
+                let what = if moved.is_empty() { "parameters".to_string() } else { format!("changed parameters (of {})", params.len()) };
+                let mut s = if differ > 0 {
+                    warn("state", &format!("{differ} of {} {what} come back different after loading the saved state", expect.len()))
                 } else {
-                    check("state", true, &format!("{} bytes; {} parameters restore", state.len(), params.len()))
+                    check("state", true, &format!("{} bytes; {} {what} restore", state.len(), expect.len()))
                 };
                 s["metrics"] = json!({ "params": params.len(), "state_bytes": state.len() });
                 emit(s);
@@ -297,6 +320,7 @@ fn editor_checks(
         subtitle: format!("VST3 {}", if class.instrument { "instrument" } else { "effect" }),
         tag: TAG,
     };
+    stage("editor");
     let t = Instant::now();
     if let Err(e) = handle.open_editor(windows, &label) {
         emit(check("editor", false, &format!("the editor does not open: {e}")));
@@ -317,9 +341,10 @@ fn editor_checks(
     emit(e);
 
     match (&args.screenshot, rect) {
-        (None, _) => emit(warn("screenshot", "not requested (--screenshot)")),
+        (None, _) => emit(check("screenshot", true, "skipped (not requested)")),
         (Some(_), None) => emit(warn("screenshot", "the editor window has no on-screen rectangle")),
         (Some(path), Some(_)) => {
+            stage("screenshot");
             // in front, at the top-left corner, so nothing covers it and little is clipped
             let _ = windows.set_visible(TAG, true, Some((16, 16)));
             pump(rx, lp, Duration::from_millis(500));
@@ -350,6 +375,7 @@ fn editor_checks(
             });
         }
     }
+    stage("teardown");
     let _ = handle.close_editor();
     pump(rx, lp, Duration::from_millis(200));
 }

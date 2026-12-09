@@ -10,13 +10,13 @@ pub struct Shot {
     pub uniform: bool,
 }
 
-/// The plugin window at `(x, y, w, h)` (device pixels). Windows renders the window itself
-/// (`PrintWindow`), so whatever covers it on the desktop is not in the picture; on Linux the
-/// checker runs on its own X server (Xvfb), where nothing else is on screen.
+/// The plugin window at `(x, y, w, h)` (device pixels). On Windows the window is pinned on
+/// top for the capture, so nothing covers it; on Linux the checker runs on its own X server
+/// (Xvfb), where nothing else is on screen.
 pub fn screen_rect(rect: (i32, i32, i32, i32)) -> Result<Shot, String> {
     #[cfg(windows)]
     {
-        let image = grab_own_window()?;
+        let image = grab_own_window(rect)?;
         let clipped = image.width() as i32 != rect.2 || image.height() as i32 != rect.3;
         Ok(Shot { uniform: is_uniform(&image), image, clipped })
     }
@@ -35,12 +35,24 @@ pub fn screen_rect(rect: (i32, i32, i32, i32)) -> Result<Shot, String> {
     }
 }
 
-/// The editor area (below Synkopa's header, which is always drawn) is one flat colour.
+/// The editor area is (nearly) one flat colour: the editor drew nothing. The area leaves out
+/// Synkopa's header (the top quarter, always drawn) and the window frame (8 px at the sides
+/// and the bottom); 98 % of one colour counts as flat, so a stray cursor or a hairline does
+/// not hide a blank editor.
 pub fn is_uniform(img: &RgbaImage) -> bool {
-    let skip = img.height() / 4;
-    let mut px = img.rows().skip(skip as usize).flatten();
-    let Some(first) = px.next() else { return true };
-    px.all(|p| p == first)
+    const FRAME: u32 = 8;
+    let (w, h) = img.dimensions();
+    let (x0, y0) = (FRAME.min(w / 4), h / 4);
+    let (x1, y1) = (w.saturating_sub(FRAME).max(x0 + 1).min(w), h.saturating_sub(FRAME).max(y0 + 1).min(h));
+    let mut counts = std::collections::HashMap::new();
+    let mut n = 0u32;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            *counts.entry(img.get_pixel(x, y).0).or_insert(0u32) += 1;
+            n += 1;
+        }
+    }
+    n == 0 || counts.values().copied().max().unwrap_or(0) as f64 >= n as f64 * 0.98
 }
 
 /// BGRA/BGRX rows (what both platforms hand back) to RGBA, opaque.
@@ -55,43 +67,56 @@ fn from_bgrx(w: u32, h: u32, stride: usize, data: &[u8]) -> Result<RgbaImage, St
     RgbaImage::from_raw(w, h, out).ok_or_else(|| "bad image size".to_string())
 }
 
-/// The one visible top-level window this process owns: the plugin window the check opened.
+/// The visible top-level window of this process at `rect` (the editor window the check
+/// opened), not a splash screen or a dialog the plugin may also show.
 #[cfg(windows)]
-fn own_window() -> Result<windows_sys::Win32::Foundation::HWND, String> {
-    use windows_sys::Win32::Foundation::{HWND, LPARAM};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible};
-    unsafe extern "system" fn each(hwnd: HWND, found: LPARAM) -> i32 {
-        let mut pid = 0u32;
-        // SAFETY: `found` is the `HWND` slot passed below, alive for the whole enumeration.
+fn own_window(want: (i32, i32, i32, i32)) -> Result<windows_sys::Win32::Foundation::HWND, String> {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible};
+    struct Find {
+        want: (i32, i32, i32, i32),
+        found: HWND,
+    }
+    unsafe extern "system" fn each(hwnd: HWND, data: LPARAM) -> i32 {
+        // SAFETY: `data` is the `Find` passed below, alive for the whole enumeration.
         unsafe {
+            let f = &mut *(data as *mut Find);
+            let mut pid = 0u32;
             GetWindowThreadProcessId(hwnd, &mut pid);
-            if pid == std::process::id() && IsWindowVisible(hwnd) != 0 {
-                *(found as *mut HWND) = hwnd;
+            if pid != std::process::id() || IsWindowVisible(hwnd) == 0 {
+                return 1;
+            }
+            let mut r: RECT = std::mem::zeroed();
+            GetWindowRect(hwnd, &mut r);
+            let (x, y, w, h) = f.want;
+            let near = |a: i32, b: i32| (a - b).abs() <= 2;
+            if near(r.left, x) && near(r.top, y) && near(r.right - r.left, w) && near(r.bottom - r.top, h) {
+                f.found = hwnd;
                 return 0;
             }
         }
         1
     }
-    let mut found: HWND = std::ptr::null_mut();
-    // SAFETY: the callback only writes the slot it is given.
-    unsafe { EnumWindows(Some(each), &mut found as *mut HWND as LPARAM) };
-    if found.is_null() {
-        return Err("the plugin window is not visible".into());
+    let mut find = Find { want, found: std::ptr::null_mut() };
+    // SAFETY: the callback only touches the `Find` it is given.
+    unsafe { EnumWindows(Some(each), &mut find as *mut Find as LPARAM) };
+    if find.found.is_null() {
+        return Err("the editor window is not visible".into());
     }
-    Ok(found)
+    Ok(find.found)
 }
 
 /// Pins the plugin window above every other window for a moment and reads its pixels off
 /// the screen. `PrintWindow` would avoid touching the desktop, but it leaves OpenGL and
 /// Direct3D editors black, and those are most plugin editors.
 #[cfg(windows)]
-fn grab_own_window() -> Result<RgbaImage, String> {
+fn grab_own_window(rect: (i32, i32, i32, i32)) -> Result<RgbaImage, String> {
     use windows_sys::Win32::Foundation::RECT;
     use windows_sys::Win32::Graphics::Gdi::*;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetWindowRect, SetWindowPos, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
     };
-    let hwnd = own_window()?;
+    let hwnd = own_window(rect)?;
     // SAFETY: plain window calls on our own window; GDI objects created here are released
     // before returning; the buffer is sized for the 32-bit top-down DIB requested.
     unsafe {
@@ -199,10 +224,18 @@ mod tests {
 
     #[test]
     fn a_flat_image_is_uniform() {
-        let mut img = RgbaImage::from_pixel(4, 8, image::Rgba([10, 10, 10, 255]));
-        img.put_pixel(1, 0, image::Rgba([200, 0, 0, 255])); // the header row does not count
+        let mut img = RgbaImage::from_pixel(100, 100, image::Rgba([10, 10, 10, 255]));
+        for x in 0..100 {
+            img.put_pixel(x, 0, image::Rgba([200, 0, 0, 255])); // the header does not count
+            img.put_pixel(x, 99, image::Rgba([90, 90, 90, 255])); // nor the frame
+        }
+        img.put_pixel(50, 50, image::Rgba([255, 255, 255, 255])); // a stray pixel is still blank
         assert!(is_uniform(&img));
-        img.put_pixel(3, 7, image::Rgba([11, 10, 10, 255]));
+        for y in 40..60 {
+            for x in 20..80 {
+                img.put_pixel(x, y, image::Rgba([11, 200, 10, 255])); // a drawn control
+            }
+        }
         assert!(!is_uniform(&img));
     }
 }
