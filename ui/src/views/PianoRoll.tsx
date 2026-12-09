@@ -392,8 +392,11 @@ function Roll(props: { z: number; docked?: boolean }) {
     if (v !== recSeen) { recSeen = v; setRecV(x => x + 1); }
   })));
   // the Score view lights the sounding noteheads in the channel colour: pooled divs over the
-  // canvas, positioned per frame (bounded, no reactive writes at 60 Hz)
+  // canvas, positioned per frame (bounded, no reactive writes at 60 Hz). They live in their own
+  // layer clipped at the music area's left edge, so a sustained note scrolled under the clef
+  // header cannot paint over it — the layer clips where the canvas does.
   const hlPool: HTMLDivElement[] = [];
+  let hlBox: HTMLDivElement | null = null;
   onMount(() => onCleanup(addFrameTask(() => {
     const p = curPat(); if (!p || !phead || !U.rollWin || U.mixView) return;
     const b = patPlayhead(p);
@@ -413,12 +416,18 @@ function Roll(props: { z: number; docked?: boolean }) {
     phRuler.style.transform = `translateX(${Math.round(x) - KW}px)`;
     const sp = scoreMode() ? scoreData() : null;
     const sc = sp?.score ?? null;
-    if (sc && !hlPool.length) for (let i = 0; i < 16; i++) {
-      const d = document.createElement('div');
-      d.className = 'scorehl';
-      wrap.appendChild(d);
-      hlPool.push(d);
+    if (sc && !hlBox) {
+      hlBox = document.createElement('div');
+      hlBox.className = 'scorehlbox';
+      wrap.appendChild(hlBox);
+      for (let i = 0; i < 16; i++) {
+        const d = document.createElement('div');
+        d.className = 'scorehl';
+        hlBox.appendChild(d);
+        hlPool.push(d);
+      }
     }
+    if (hlBox) hlBox.style.left = scoreKw() + 'px';
     const lit = sc ? soundingEvents(sc, b * 4).slice(0, hlPool.length) : [];
     const plane = sc && lit.length ? scorePlane(size().h, sp!.layout, sc) : null, G = geo();
     for (let i = 0; i < hlPool.length; i++) {
@@ -426,9 +435,8 @@ function Roll(props: { z: number; docked?: boolean }) {
       const e = plane ? lit[i] : null;
       if (!plane || !e) { d.style.display = 'none'; continue; }
       const h = scoreHead(G, plane, e);
-      if (h.x < G.kw + 4) { d.style.display = 'none'; continue; } // keep the clef header clear
       d.style.display = 'block';
-      d.style.left = h.x - 9 + 'px';
+      d.style.left = h.x - G.kw - 9 + 'px';
       d.style.top = h.y - 7 + 'px';
       d.style.background = ch().color;
     }
