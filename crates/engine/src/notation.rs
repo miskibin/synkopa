@@ -534,6 +534,14 @@ fn push_measure_rest(out: &mut Vec<Temp>, measure: u32, staff: u8, mu: u32) {
 /// exporter and the staff view): measures are laid out through it, not just through the last
 /// note, so trailing silent measures survive the round trip.
 pub fn notate(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Option<u8>, scale: u32) -> Score {
+    notate_split(notes, bar_beats, total_steps, key, scale, STAFF_SPLIT_MIDI)
+}
+
+/// [`notate`] with the grand-staff split point chosen: `60` (C4) is the standard split,
+/// `0` puts every note on the treble staff and `128` every note on the bass staff (the
+/// staff view's single-staff layouts). Values in between follow the grand staff's rule:
+/// a note at or above the split is treble, below it bass.
+pub fn notate_split(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Option<u8>, scale: u32, split: u8) -> Score {
     let (num, den) = bar_to_time_sig(bar_beats);
     let mu = num as u32 * 192 / den as u32;
     let region = region_units(den, num);
@@ -607,7 +615,12 @@ pub fn notate(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Option<u8
     for m in 0..n_measures {
         let mut events: Vec<Temp> = Vec::new();
         for staff in 1..=2 {
-            let mut list: Vec<Seg> = chopped[m as usize].iter().copied().filter(|s| (s.midi >= STAFF_SPLIT_MIDI) == (staff == 1)).collect();
+            // A single-staff split (0 = all treble, >127 = all bass) leaves the other staff
+            // out entirely: no notes can live there, so it emits nothing, rests included.
+            if (split == 0 && staff == 2) || (split > 127 && staff == 1) {
+                continue;
+            }
+            let mut list: Vec<Seg> = chopped[m as usize].iter().copied().filter(|s| (s.midi >= split) == (staff == 1)).collect();
             if list.is_empty() {
                 push_measure_rest(&mut events, m, staff, mu);
                 continue;
@@ -824,6 +837,20 @@ mod tests {
         }
         let first = notes_of(&s)[0];
         assert_eq!((first.step, first.alter, first.octave), (Some(0), Some(0), Some(4)));
+    }
+
+    #[test]
+    fn single_staff_layouts_move_every_note_to_one_staff() {
+        // The staff view's Treble/Bass layouts: a split of 0 puts even the low notes on the
+        // treble staff, 128 even the high ones on the bass staff — no note is ever dropped.
+        let notes = [n(55, 0.0, 4.0), n(64, 4.0, 4.0)];
+        let grand = nt(&notes, 4.0, Some(0), 1);
+        assert_eq!(notes_of(&grand).iter().map(|e| e.staff).collect::<Vec<_>>(), [1, 2]);
+        let treble = notate_split(&notes, 4.0, 8.0, Some(0), 1, 0);
+        assert_eq!(notes_of(&treble).iter().map(|e| e.staff).collect::<Vec<_>>(), [1, 1]);
+        assert_eq!(treble.events.iter().filter(|e| e.staff == 2).count(), 0, "the second staff does not exist, rests included");
+        let bass = notate_split(&notes, 4.0, 8.0, Some(0), 1, 128);
+        assert_eq!(notes_of(&bass).iter().map(|e| e.staff).collect::<Vec<_>>(), [2, 2]);
     }
 
     #[test]
