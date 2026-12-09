@@ -90,6 +90,8 @@ And one thing no screenshot shows: a [`synkopa` command](#scripting-and-ai-agent
 
 In the box: a wavetable synth, 17 sampled instruments from open recordings, a slice-mode sampler and 26 effects. The full list is in [FEATURES.md](FEATURES.md); more instrument and effect windows are on the [website](https://miskibin.github.io/synkopa/#plugins).
 
+Need more? **File ▸ Get free plugins…** installs free VST3 instruments and effects in one click from [awesome-free-vst](https://github.com/miskibin/awesome-free-vst) ([browse it](https://miskibin.github.io/awesome-free-vst/)), a curated catalog where every plugin is downloaded and tested in Synkopa on Windows and Linux, with a screenshot of its editor.
+
 ## Who makes it, and how
 
 ![From the first FL Studio in 2010 to Synkopa in 2026](site/img/journey.svg)
