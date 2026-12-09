@@ -14,8 +14,8 @@ const test = base.extend<{ errors: string[] }>({
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('/');
-    const welcome = page.getByRole('dialog', { name: 'Welcome to Synkopa' });
-    await welcome.getByRole('button', { name: 'Close' }).click();
+    const welcome = page.getByRole('dialog', { name: 'Make your first beat' });
+    await welcome.getByRole('button', { name: 'Full studio' }).first().click();
     await expect(welcome).toBeHidden();
     await use(errors);
   },
