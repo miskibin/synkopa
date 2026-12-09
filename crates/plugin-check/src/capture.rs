@@ -37,7 +37,7 @@ pub fn screen_rect(rect: (i32, i32, i32, i32)) -> Result<Shot, String> {
 
 /// The editor area is (nearly) one flat colour: the editor drew nothing. The area leaves out
 /// Synkopa's header (the top quarter, always drawn) and the window frame (8 px at the sides
-/// and the bottom); 98 % of one colour counts as flat, so a stray cursor or a hairline does
+/// and the bottom); 92 % of one colour counts as flat, so a stray cursor or a hairline does
 /// not hide a blank editor.
 pub fn is_uniform(img: &RgbaImage) -> bool {
     const FRAME: u32 = 8;
@@ -52,7 +52,7 @@ pub fn is_uniform(img: &RgbaImage) -> bool {
             n += 1;
         }
     }
-    n == 0 || counts.values().copied().max().unwrap_or(0) as f64 >= n as f64 * 0.98
+    n == 0 || counts.values().copied().max().unwrap_or(0) as f64 >= n as f64 * 0.92
 }
 
 /// BGRA/BGRX rows (what both platforms hand back) to RGBA, opaque.
