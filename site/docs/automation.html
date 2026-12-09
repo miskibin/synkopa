@@ -96,7 +96,8 @@
           </ol>
           <p>With no loop set, the clip starts at the playhead and lasts four bars. If the line is hard to see, drag the bottom edge of the track header down to make the track taller.</p>
           <p>Automation stays with what it moves: an effect or fader of a mixer insert goes under the track that plays through that insert, a channel's knob under the track of the pattern that plays the channel, a clip's volume under that clip. A second automation over the same bars gets its own track below the first; one over other bars reuses a free automation track there. A master effect, or a channel no pattern on the Playlist plays, goes on the first empty track, or a new one at the bottom.</p>
-          <p>Every control that can be automated has the same right-click menu: <strong>Automate on the playlist</strong>, <strong>Learn MIDI CC…</strong>, typing in a value and resetting it. That covers effect knobs and their <strong>Mix</strong>, a mixer insert's volume fader, <strong>Pan</strong> and <strong>Width</strong> (the stereo width knob: left is mono, the middle leaves the sound as it is, right makes it wider), the volume and pan knobs of a Channel Rack row or a channel's window, the knobs of the built-in synth and instruments, plugin parameters and an audio clip's volume and pan. A width automation clip is named like <em>Drums · Stereo width</em>; its line sits in the middle at 100&nbsp;%, at the bottom for mono.</p>
+          <p>Every control that can be automated has the same right-click menu: <strong>Automate on the playlist</strong>, <strong>Learn MIDI CC…</strong>, typing in a value and resetting it. That covers effect knobs and their <strong>Mix</strong>, a mixer insert's volume fader and a playlist track's volume, <strong>Pan</strong> and <strong>Width</strong> (the stereo width knob: left is mono, the middle leaves the sound as it is, right makes it wider), the track EQ's <strong>Low</strong>, <strong>Mid</strong> and <strong>High</strong> knobs and its High-pass and Low-pass filters on any insert, the volume and pan knobs of a Channel Rack row or a channel's window, the knobs of the built-in synth and instruments, plugin parameters and an audio clip's volume and pan. A width automation clip is named like <em>Drums · Stereo width</em>; its line sits in the middle at 100&nbsp;%, at the bottom for mono.</p>
+          <p>A few controls are not automatable, and their menu shows <strong>Automate</strong> greyed out with the reason: a setting that only matters before a sound plays (a sample's root key), or one that changes a delay the mixer already compensates — moving it in time would drag other sounds off the beat, so it is set by hand (a look-ahead limiter's look-ahead).</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
               <a class="shot" href="images/automation-menu.webp"><img src="images/automation-menu.webp" width="430" height="225" alt="Context menu on the Cutoff knob with Automate on the playlist available." loading="lazy"></a>
@@ -128,7 +129,7 @@
             </video>
             <figcaption>As the playhead crosses the rising clip, the Cutoff readout climbs. The video is silent.</figcaption>
           </figure>
-          <p>Any knob, fader or slider works the same way: right-click it and choose <strong>Automate on the playlist</strong>.</p>
+          <p>Any knob, fader or slider works the same way: right-click it and choose <strong>Automate on the playlist</strong>. Automation plays while the song plays and in every export — song, pattern, stems and video.</p>
           <h3 id="plugin-instruments">Automate a plugin instrument (Serum, Vital…)</h3>
           <p>A VST3 instrument in the Channel Rack is automated from its parameter list, as a plugin effect is:</p>
           <ol>
@@ -158,7 +159,7 @@
             <li>Add a point on the section boundary and drag it to the new value.</li>
             <li>Hold <kbd>Shift</kbd>, right-click that point, and choose <strong>Hold</strong> under <strong>Curve</strong>.<span class="result">The control stays at the previous point's value, then jumps at this point.</span></li>
           </ol>
-          <p>The same menu can type in an exact value and has other curve shapes, such as <strong>Stairs</strong> and <strong>Wave</strong>. To bind a hardware controller to the parameter instead, right-click the knob or fader and choose <strong>Learn MIDI CC…</strong> — see <a href="midi.html#midi-learn">MIDI learn</a>.</p>
+          <p>The same menu can type in an exact value and picks the segment's shape: <strong>Single curve</strong> (the default), <strong>Double curve (S)</strong>, <strong>Hold</strong>, <strong>Stairs</strong>, <strong>Pulse (square)</strong>, <strong>Wave</strong> and <strong>Half sine (tape stop / start)</strong>. To bind a hardware controller to the parameter instead, right-click the knob or fader and choose <strong>Learn MIDI CC…</strong> — see <a href="midi.html#midi-learn">MIDI learn</a>.</p>
 
           <h3>If the knob stops following the line</h3>
           <p>Moving an automated knob by hand during playback takes over from the line. Right-click the knob and choose <strong>Re-enable automation</strong>, or stop playback, to hand control back. To find a control's automation clip, choose <strong>Select automation clips</strong> in the same menu.</p>
