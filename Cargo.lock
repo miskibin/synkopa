@@ -6135,6 +6135,7 @@ dependencies = [
  "ureq",
  "wave-audio-io",
  "wave-chords",
+ "wave-cleanup",
  "wave-cli",
  "wave-engine",
  "wave-game",

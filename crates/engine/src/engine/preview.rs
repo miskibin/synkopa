@@ -186,6 +186,35 @@ impl Engine {
         Ok(wave)
     }
 
+    /// Plays an in-memory audio buffer from `from_s` seconds (e.g. A/B preview in *Clean up recording*).
+    pub fn preview_audio(&self, audio: Arc<Audio>, from_s: f64, gain: f32) -> Result<(), EngineError> {
+        if audio.frames == 0 || audio.sr == 0 {
+            return Err(EngineError::Msg("nothing to preview".into()));
+        }
+        let sr = f64::from(audio.sr);
+        let end = audio.frames as f64;
+        let pos = (from_s.max(0.0) * sr).min((end - 1.0).max(0.0));
+        let mut c = self.core.lock();
+        send(
+            &mut c,
+            Cmd::Preview(Some(Box::new(Preview {
+                audio,
+                pos,
+                start: 0.0,
+                end,
+                gain: gain.clamp(0.0, 4.0),
+                fade_in: 0.005,
+                fade_out: 0.005,
+                rate: 1.0,
+                preset: false,
+                invert: false,
+                flip: false,
+                chord_mix: None,
+            }))),
+        );
+        Ok(())
+    }
+
     /// Audition a prepared loop without inserting a clip or touching undo.
     pub fn preview_loop(&self, audio: Arc<Audio>, beats: f64, anchor: Option<f64>) -> Result<(), EngineError> {
         self.preview_loop_at_gain(audio, beats, anchor, 0.8)
