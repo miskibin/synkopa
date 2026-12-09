@@ -28,6 +28,7 @@ wave-engine.workspace = true
 tauri-plugin-mcp-bridge = "0.13"
 wave-rmvpe.workspace = true
 wave-stems.workspace = true
+wave-cleanup.workspace = true
 wave-chords.workspace = true
 wave-structure.workspace = true
 wave-game.workspace = true

@@ -14,6 +14,7 @@ import { takeAt, takeSeconds, usedBeats } from '../lib/comp';
 import { autoDisplay, autoTweak, autoWheel, controlMenu, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
 import { locateMatches } from '../state/locate';
 import { openStems } from '../state/stems';
+import { openCleanup } from '../state/cleanup';
 import { commit, Gesture } from '../state/edit';
 import { audition, chanById, chanOp, chanSource, replaceWithFile, samplerFromClip } from '../state/pattern';
 import { getPeaks, peaksVersion, waveRange } from '../state/peaks';
@@ -655,6 +656,7 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
         {t('d.smp.pitchEd')}{c().tune ? ' •' : ''}
       </button>
       <button class="smallbtn" title={t('a.pl.extractStemsTip')} onClick={() => openStems(c().id)} data-smp-stems>{t('d.smp.stems')}</button>
+      <button class="smallbtn" title={t('a.pl.cleanupTip')} disabled={c().ref in S.missing} onClick={() => openCleanup(c().id)} data-smp-cleanup>{t('d.smp.cleanup')}</button>
       {/* Shape, Slice and Functions work on notes, which a clip has none of: this is the way to them */}
       <button class="smallbtn" data-to-sampler disabled={making()} title={t('b.sm.toSamplerTip')} onClick={() => void toSampler()}>{t(making() ? 'd.smp.rendering' : 'b.sm.toSampler')}</button>
     </>}

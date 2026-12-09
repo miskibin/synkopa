@@ -8,7 +8,9 @@ import type { MidiMap,
   ClipSample, PreviewWave,
   AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Relinked, RelinkSearch,
   KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect, StoreCatalog, StoreLink,
-  AudioToMidiArgs, AudioToMidiResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress, ChordAnalysis, ChordDetail, ChordModelStatus, InsertChords, StructureModelStatus, StructureProgress, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult,
+  AudioToMidiArgs, AudioToMidiResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress,
+  CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
+  ChordAnalysis, ChordDetail, ChordModelStatus, InsertChords, StructureModelStatus, StructureProgress, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult,
 } from './types';
 
 /** A key pressed (`down`) or released in a focused plugin window that Synkopa answers (`KeyboardEvent.code` / `.key`). */
@@ -68,6 +70,8 @@ export interface EventMap {
   'store-progress': ModelProgress;
   /** `extractStems` moved on (stage, fraction of the separation done). */
   'stems-progress': StemsProgress;
+  /** `cleanupPreview` / `cleanupApply` moved on. */
+  'cleanup-progress': CleanupProgress;
   'structure-progress': StructureProgress;
   /** A stem export (`exportStems`) started the next file. */
   'export-progress': ExportProgress;
@@ -219,6 +223,18 @@ export interface Backend {
   extractStems(clipId: Id, stems: StemId[]): Promise<ExtractStemsResult | { cancelled: true }>;
   /** Stops a running `extractStems` or `stemsModelInstall`; nothing is left behind. */
   stemsCancel(): Promise<void>;
+  /** DeepFilterNet3 speech denoising model status (downloaded on demand when Speech mode is used). */
+  cleanupModelStatus(): Promise<CleanupModelStatus>;
+  /** Downloads the DeepFilterNet3 speech denoising model (`model-progress` with id `deepfilternet3`). */
+  cleanupModelInstall(): Promise<CleanupModelStatus | { cancelled: true }>;
+  /** Whole-take analysis for *Clean up recording* (noise floor, SNR, mains hum, clicks, speech vs. music). */
+  cleanupAnalyze(clipId: Id): Promise<CleanupAnalysis>;
+  /** A/B preview for *Clean up recording*: plays `'original'` or `'cleaned'` from `fromS` seconds. */
+  cleanupPreview(clipId: Id, settings: CleanupSettings, which: 'original' | 'cleaned', fromS?: number): Promise<{ cancelled: boolean }>;
+  /** Applies *Clean up recording* to `clipId`, writing a new WAV and pointing the clip at it in one undo step. */
+  cleanupApply(clipId: Id, settings: CleanupSettings): Promise<CleanupApplyResult | { cancelled: true }>;
+  /** Cancels a running cleanup download, preview render, or apply. */
+  cleanupCancel(): Promise<void>;
   /** Points sources at other files (decoded first), one undo step. Rejects when no file decodes. */
   relinkSources(items: { sourceId: Id; path: string }[]): Promise<Relinked[]>;
   /** Finds the missing sources' files in `folder` (and below) by name; relinks the unambiguous ones of the remembered length. */
@@ -684,6 +700,12 @@ export function tauriBackend(): Backend {
     sketchVaryReplace: (id, index) => invoke('sketch_vary_replace', { id, index }),
     extractStems: (clipId, stems) => invoke('extract_stems', { clipId, stems }),
     stemsCancel: () => invoke('stems_cancel'),
+    cleanupModelStatus: () => invoke('cleanup_model_status'),
+    cleanupModelInstall: () => invoke('cleanup_model_install'),
+    cleanupAnalyze: clipId => invoke('cleanup_analyze', { clipId }),
+    cleanupPreview: (clipId, settings, which, fromS) => invoke('cleanup_preview', { clipId, settings, which, fromS: fromS ?? null }),
+    cleanupApply: (clipId, settings) => invoke('cleanup_apply', { clipId, settings }),
+    cleanupCancel: () => invoke('cleanup_cancel'),
     relinkSources: async items => (await invoke<{ relinked: Relinked[] }>('relink_sources', { args: { items } })).relinked,
     relinkSearch: async folder => (await invoke<{ search: RelinkSearch }>('relink_search', { args: { folder } })).search,
     async pickFolder(start) {

@@ -58,6 +58,7 @@ import type {
   PreviewWave,
   AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate, StoreCatalog, StoreLink,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
+  CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
 } from './types';
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
 import { MockUpdates } from './mockUpdates';
@@ -2538,6 +2539,117 @@ export class MockBackend implements Backend {
     } finally {
       this.stemsBusy = false;
     }
+  }
+
+  // ---------- clean up recording (app/src/cleanup_actions.rs) ----------
+  private cleanupModelInstalled = false;
+  private cleanupCancelled = false;
+  async cleanupModelStatus(): Promise<CleanupModelStatus> {
+    return {
+      id: 'deepfilternet3',
+      name: 'DeepFilterNet3 speech denoising model',
+      bytes: 8_587_242,
+      installed: this.cleanupModelInstalled,
+      licenseNote: 'DeepFilterNet3 by Hendrik Schröter et al.: code and pretrained weights under the MIT or Apache-2.0 licence.',
+      licenseUrl: 'https://github.com/Rikorose/DeepFilterNet#license',
+      path: 'C:\\Users\\michal\\AppData\\Local\\WAVE\\Models\\deepfilternet3',
+    };
+  }
+  async cleanupModelInstall(): Promise<CleanupModelStatus | { cancelled: true }> {
+    this.cleanupCancelled = false;
+    const total = 8_587_242;
+    for (const f of [0, 0.35, 0.7, 1]) {
+      await delay(30);
+      if (this.cleanupCancelled) return { cancelled: true };
+      if (this.stemsOffline) { this.emit('model-progress', { id: 'deepfilternet3', done: 0, total: 0, error: 'download failed: offline' }); throw new Error('download failed: io: offline'); }
+      this.emit('model-progress', { id: 'deepfilternet3', done: Math.round(total * f), total });
+    }
+    this.cleanupModelInstalled = true;
+    return this.cleanupModelStatus();
+  }
+  async cleanupCancel() { this.cleanupCancelled = true; }
+  async cleanupAnalyze(clipId: Id): Promise<CleanupAnalysis> {
+    const c = this.p.clips.find(x => x.id === clipId);
+    if (!c) throw new Error('no such clip');
+    if (c.kind !== 'audio') throw new Error('clean up recording works on audio clips only');
+    const s = this.p.sources.find(x => x.id === c.ref);
+    if (!s || this.missing()[c.ref]) throw new Error('the clip\'s audio file is missing; relink it first');
+    await delay(20);
+    const speech = /speech|talk|voice|pod|mic|narrat/i.test(s.name);
+    const kind = speech ? 'speech' : 'music';
+    const hum = { f0: 50.0, harmonics: [1, 2, 3], levelDb: -42.5 };
+    const clickCount = 4;
+    const noiseDb = -46.2;
+    const signalDb = -14.8;
+    return {
+      clipId,
+      sr: s.sr || 48000,
+      durS: s.dur,
+      noiseDb,
+      signalDb,
+      snrDb: signalDb - noiseDb,
+      noisy: true,
+      hum,
+      clickCount,
+      kind,
+      suggested: { amount: 0.5, declick: clickCount > 0, dehum: true, denoise: true, kind: null },
+    };
+  }
+  async cleanupPreview(clipId: Id, settings: CleanupSettings, which: 'original' | 'cleaned', fromS?: number): Promise<{ cancelled: boolean }> {
+    const c = this.p.clips.find(x => x.id === clipId);
+    if (!c) throw new Error('no such clip');
+    const s = this.p.sources.find(x => x.id === c.ref);
+    if (!s || this.missing()[c.ref]) throw new Error('the clip\'s audio file is missing; relink it first');
+    this.cleanupCancelled = false;
+    if (which === 'cleaned') {
+      const kind = settings.kind ?? (/speech|talk|voice|pod|mic|narrat/i.test(s.name) ? 'speech' : 'music');
+      if (settings.denoise && settings.amount > 0 && kind === 'speech' && !this.cleanupModelInstalled) {
+        throw new Error('the speech denoising model is not installed');
+      }
+      for (const stage of ['declick', 'dehum', 'denoise'] as CleanupProgress['stage'][]) {
+        if (this.cleanupCancelled) return { cancelled: true };
+        this.emit('cleanup-progress', { clipId, stage, frac: 0.5 });
+        await delay(15);
+        this.emit('cleanup-progress', { clipId, stage, frac: 1 });
+      }
+    }
+    const start = Math.max(0, Math.min(s.dur, fromS ?? c.offset * this.spb()));
+    this.replacePreview({ t0: performance.now(), dur: Math.max(0.1, s.dur - start), off: start, rate: 1 });
+    return { cancelled: false };
+  }
+  async cleanupApply(clipId: Id, settings: CleanupSettings): Promise<CleanupApplyResult | { cancelled: true }> {
+    const c0 = this.p.clips.find(x => x.id === clipId);
+    if (!c0) throw new Error('no such clip');
+    if (c0.kind !== 'audio') throw new Error('clean up recording works on audio clips only');
+    const s0 = this.p.sources.find(x => x.id === c0.ref);
+    if (!s0 || this.missing()[c0.ref]) throw new Error('the clip\'s audio file is missing; relink it first');
+    const kind = settings.kind ?? (/speech|talk|voice|pod|mic|narrat/i.test(s0.name) ? 'speech' : 'music');
+    if (settings.denoise && settings.amount > 0 && kind === 'speech' && !this.cleanupModelInstalled) {
+      throw new Error('the speech denoising model is not installed');
+    }
+    this.cleanupCancelled = false;
+    for (const stage of ['declick', 'dehum', 'denoise', 'apply'] as CleanupProgress['stage'][]) {
+      if (this.cleanupCancelled) return { cancelled: true };
+      this.emit('cleanup-progress', { clipId, stage, frac: 0.5 });
+      await delay(20);
+      this.emit('cleanup-progress', { clipId, stage, frac: 1 });
+    }
+    if (this.cleanupCancelled) return { cancelled: true };
+    const c = this.p.clips.find(x => x.id === clipId);
+    if (!c || c.ref !== s0.id) throw new Error('the clip changed while cleaning up; run Clean up recording again');
+    const prev = structuredClone(this.p);
+    const id = this.p.nextId++;
+    const name = `${s0.name} – Clean`;
+    const path = `C:\\Users\\michal\\Music\\${s0.name} - Clean.wav`;
+    const src: MockSource = { id, name, color: s0.color, path, dur: s0.dur, sr: s0.sr, ch: s0.ch, peakDb: s0.peakDb, seed: hash(name) };
+    this.srcMeta.set(id, src);
+    this.p.sources.push(strip(src));
+    const pk = await this.sourcePeaks(s0.id, false, false);
+    this.recPeaks.set(id, pk.slice());
+    c.ref = id;
+    this.pushUndo(prev, 'Clean up recording');
+    this.changed();
+    return { sourceId: id, clipId, path, revision: this.revision };
   }
   async previewClip(clipId: Id, from?: number) {
     const c = this.p.clips.find(x => x.id === clipId); if (!c) return;

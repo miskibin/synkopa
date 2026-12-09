@@ -1137,6 +1137,86 @@ impl Engine {
         self.changed(c);
         Ok(PlacedStems { source_ids, clip_ids, track: at, muted_clip: now.id })
     }
+
+    /// The whole source audio under an audio clip, for *Clean up recording* (analysis, A/B
+    /// preview and apply). Copies only the `Arc` under the lock.
+    pub fn cleanup_target(&self, clip_id: Id) -> Result<CleanupTarget, EngineError> {
+        let err = |m: &str| EngineError::Msg(m.into());
+        let c = self.core.lock();
+        let clip = c.project.clips.iter().find(|x| x.id == clip_id).cloned().ok_or(err("no such clip"))?;
+        if clip.kind != ClipKind::Audio {
+            return Err(err("clean up recording works on audio clips only"));
+        }
+        let source = c.project.sources.iter().find(|s| s.id == clip.source).cloned().ok_or(err("the clip's source is missing"))?;
+        let Some(source_audio) = c.sources.get(clip.source).cloned() else {
+            let why = c.source_errors.get(&clip.source).cloned().unwrap_or_else(|| "not loaded".into());
+            return Err(EngineError::Msg(format!("the clip's audio file is missing ({why}); relink it first")));
+        };
+        if source_audio.frames == 0 || source_audio.sr == 0 {
+            return Err(err("the clip's audio is empty"));
+        }
+        let dir = audio_dir(&c);
+        let name = clip_name(&c.project, &clip);
+        Ok(CleanupTarget { clip, source_id: source.id, color: source.color, name, dir, source_audio, bpm: c.project.bpm })
+    }
+
+    /// Commits a cleaned take as a new source and points `target.clip` at it in one undo step.
+    /// Timing and clip parameters stay untouched because the cleaned audio has the exact same
+    /// length and sample rate as the original source.
+    pub fn apply_cleanup(&self, target: &CleanupTarget, path: PathBuf, audio: Audio) -> Result<AppliedCleanup, EngineError> {
+        let err = |m: &str| EngineError::Msg(m.into());
+        let mut c = self.core.lock();
+        let Some(idx) = c.project.clips.iter().position(|x| x.id == target.clip.id) else {
+            return Err(err("the clip was deleted while cleaning up; nothing was changed"));
+        };
+        let now = &c.project.clips[idx];
+        if now.kind != ClipKind::Audio
+            || now.source != target.source_id
+            || !c.sources.get(target.source_id).is_some_and(|a| Arc::ptr_eq(a, &target.source_audio))
+        {
+            return Err(err("the clip changed while cleaning up; run Clean up recording again"));
+        }
+        let before = c.project.clone();
+        let source_id = c.project.alloc_id();
+        let path_str = path.display().to_string();
+        let name = format!("{} – Clean", target.name);
+        c.project.sources.push(Source {
+            id: source_id,
+            name,
+            color: target.color.clone(),
+            path: path_str.clone(),
+            dur: audio.seconds(),
+            sr: audio.sr,
+            ch: audio.channels,
+            peak_db: crate::dsp::gain_to_db(audio.peak()),
+        });
+        c.sources.insert(source_id, Arc::new(audio));
+        c.project.clips[idx].source = source_id;
+        push_undo(&mut c, before, Some("Clean up recording".into()));
+        c.revision += 1;
+        self.sync(&mut c, Dirty { timeline: true, ..Default::default() });
+        self.changed(c);
+        Ok(AppliedCleanup { source_id, clip_id: target.clip.id, path: path_str })
+    }
+}
+
+/// Snapshot of an audio clip's source taken before *Clean up recording* runs off the engine lock.
+pub struct CleanupTarget {
+    pub clip: Clip,
+    pub source_id: Id,
+    pub color: String,
+    pub name: String,
+    pub dir: PathBuf,
+    pub source_audio: Arc<Audio>,
+    pub bpm: f64,
+}
+
+/// Result of [`Engine::apply_cleanup`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppliedCleanup {
+    pub source_id: Id,
+    pub clip_id: Id,
+    pub path: String,
 }
 
 /// The project as a pattern export hears it, like PAT mode plays it: pattern `id` once from beat 0

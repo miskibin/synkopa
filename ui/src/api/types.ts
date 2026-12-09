@@ -572,6 +572,20 @@ export interface StemModelStatus {
 export interface StemsProgress { clipId: Id; stage: 'prepare' | 'load' | 'separate' | 'place'; frac: number }
 /** What `extractStems` made: one source, track and clip per stem in the model's order; `track` = the first new track. */
 export interface ExtractStemsResult { sourceIds: Id[]; clipIds: Id[]; track: number; mutedClip: Id; revision: number }
+
+/** Clean up recording (`crates/cleanup`, `app/src/cleanup_actions.rs`). */
+export type CleanupKind = 'speech' | 'music';
+export interface CleanupHum { f0: number; harmonics: number[]; levelDb: number }
+export interface CleanupSettings { amount: number; declick: boolean; dehum: boolean; denoise: boolean; kind: CleanupKind | null }
+export interface CleanupAnalysis {
+  clipId: Id; sr: number; durS: number; noiseDb: number; signalDb: number; snrDb: number;
+  noisy: boolean; hum: CleanupHum | null; clickCount: number; kind: CleanupKind; suggested: CleanupSettings;
+}
+export interface CleanupModelStatus {
+  id: string; name: string; bytes: number; installed: boolean; licenseNote: string; licenseUrl: string; path: string;
+}
+export interface CleanupProgress { clipId: Id; stage: 'declick' | 'dehum' | 'denoise' | 'apply'; frac: number }
+export interface CleanupApplyResult { sourceId: Id; clipId: Id; path: string; revision: number }
 export interface TempoCandidate { bpm: number; score: number }
 export interface TempoEstimate { bpm: number; confidence: number; candidates: TempoCandidate[]; firstBeat: number }
 export interface KeyCandidate { root: number; minor: boolean; score: number }

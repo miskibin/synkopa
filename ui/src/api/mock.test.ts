@@ -834,3 +834,46 @@ describe('sampler from a clip in the mock', () => {
     expect((await make(be, a.id)).rendered).toBe(false);
   });
 });
+
+describe('clean up recording in the mock', () => {
+  it('analyzes an audio clip, previews original and cleaned, applies a new source, and undoes in one step', async () => {
+    const be = new MockBackend();
+    await be.projectNew();
+    await be.importAudio({ paths: ['C:\\\\takes\\\\vocal-take.wav'], track: 0, beat: 0 });
+    const before = structuredClone((await be.getState()).project);
+    const clip = before.clips.find(c => c.kind === 'audio')!;
+    const a = await be.cleanupAnalyze(clip.id);
+    expect(a.clipId).toBe(clip.id);
+    expect(a.hum).not.toBeNull();
+    expect(a.suggested.amount).toBeCloseTo(0.5);
+
+    const origPreview = await be.cleanupPreview(clip.id, a.suggested, 'original');
+    expect(origPreview.cancelled).toBe(false);
+    const cleanPreview = await be.cleanupPreview(clip.id, a.suggested, 'cleaned');
+    expect(cleanPreview.cancelled).toBe(false);
+
+    const res = await be.cleanupApply(clip.id, a.suggested);
+    expect('sourceId' in res).toBe(true);
+    if (!('sourceId' in res)) return;
+    const after = (await be.getState()).project;
+    expect(after.clips.find(c => c.id === clip.id)!.ref).toBe(res.sourceId);
+    expect(after.sources.find(s => s.id === res.sourceId)!.name).toContain('Clean');
+
+    await be.undo();
+    expect((await be.getState()).project).toEqual(before);
+  });
+
+  it('requires installing the DeepFilterNet3 model before speech denoising', async () => {
+    const be = new MockBackend();
+    await be.projectNew();
+    await be.importAudio({ paths: ['C:\\\\takes\\\\podcast-mic.wav'], track: 0, beat: 0 });
+    const clip = (await be.getState()).project.clips.find(c => c.kind === 'audio')!;
+    expect((await be.cleanupModelStatus()).installed).toBe(false);
+    const speechSettings = { amount: 0.5, declick: true, dehum: true, denoise: true, kind: 'speech' as const };
+    await expect(be.cleanupPreview(clip.id, speechSettings, 'cleaned')).rejects.toThrow(/not installed/);
+    const installed = await be.cleanupModelInstall();
+    expect('installed' in installed && installed.installed).toBe(true);
+    const preview = await be.cleanupPreview(clip.id, speechSettings, 'cleaned');
+    expect(preview.cancelled).toBe(false);
+  });
+});

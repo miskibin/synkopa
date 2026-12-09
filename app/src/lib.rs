@@ -10,6 +10,7 @@ mod boot;
 mod chords_actions;
 #[cfg(test)]
 mod chords_actions_tests;
+mod cleanup_actions;
 mod cli_shim;
 mod detach;
 mod drafts;
@@ -86,6 +87,8 @@ pub struct App {
     pub stems_cancel: AtomicBool,
     /// Set to stop a Plugin Store download; flipped by `store_cancel`.
     pub store_cancel: AtomicBool,
+    /// Set to stop a running recording cleanup or speech model download; flipped by `cleanup_cancel`.
+    pub cleanup_cancel: AtomicBool,
     /// Why the installed RMVPE model could not be used, if it could not.
     pub model_error: Mutex<Option<String>>,
     session: Mutex<Option<wave_session::Server>>,
@@ -907,6 +910,85 @@ async fn extract_stems(app: St<'_>, handle: AppHandle, clip_id: u64, stems: Vec<
 #[tauri::command]
 async fn stems_cancel(app: St<'_>) -> R<()> {
     app.stems_cancel.store(true, Ordering::Relaxed);
+    Ok(())
+}
+
+#[tauri::command]
+async fn cleanup_model_status() -> R<cleanup_actions::CleanupModelStatus> {
+    Ok(cleanup_actions::model_status())
+}
+
+/// Downloads the DeepFilterNet3 speech denoising model (`model-progress` with id `deepfilternet3`).
+#[tauri::command]
+async fn cleanup_model_install(app: St<'_>, handle: AppHandle) -> R<Value> {
+    app.cleanup_cancel.store(false, Ordering::Relaxed);
+    let a = app.inner().clone();
+    let h = handle.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        cleanup_actions::install_model(Some(&a.cleanup_cancel), |done, total| {
+            let _ = h.emit("model-progress", json!({ "id": wave_cleanup::dfn::MODEL_ID, "done": done, "total": total }));
+        })
+    })
+    .await
+    .map_err(es)?;
+    match res {
+        Ok(()) => Ok(json!(cleanup_actions::model_status())),
+        Err(e) if e == models::DOWNLOAD_CANCELLED => Ok(json!({ "cancelled": true })),
+        Err(e) => {
+            let _ = handle.emit("model-progress", json!({ "id": wave_cleanup::dfn::MODEL_ID, "done": 0, "total": 0, "error": e }));
+            Err(e)
+        }
+    }
+}
+
+#[tauri::command]
+async fn cleanup_analyze(app: St<'_>, clip_id: u64) -> R<cleanup_actions::CleanupAnalysisDto> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || cleanup_actions::analyze(&a.engine, clip_id)).await.map_err(es)?
+}
+
+#[tauri::command]
+async fn cleanup_preview(
+    app: St<'_>,
+    handle: AppHandle,
+    clip_id: u64,
+    settings: cleanup_actions::CleanupSettingsDto,
+    which: String,
+    from_s: Option<f64>,
+) -> R<Value> {
+    app.cleanup_cancel.store(false, Ordering::Relaxed);
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let progress = |stage: &'static str, frac: f64| {
+            let _ = handle.emit("cleanup-progress", json!({ "clipId": clip_id, "stage": stage, "frac": frac }));
+        };
+        let played = cleanup_actions::preview(&a.engine, clip_id, &settings, &which, from_s, &a.cleanup_cancel, &progress)?;
+        Ok(json!({ "cancelled": !played }))
+    })
+    .await
+    .map_err(es)?
+}
+
+#[tauri::command]
+async fn cleanup_apply(app: St<'_>, handle: AppHandle, clip_id: u64, settings: cleanup_actions::CleanupSettingsDto) -> R<Value> {
+    app.cleanup_cancel.store(false, Ordering::Relaxed);
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let progress = |stage: &'static str, frac: f64| {
+            let _ = handle.emit("cleanup-progress", json!({ "clipId": clip_id, "stage": stage, "frac": frac }));
+        };
+        match cleanup_actions::apply(&a.engine, clip_id, &settings, &a.cleanup_cancel, &progress)? {
+            Some(applied) => Ok(cleanup_actions::applied_json(&applied, a.engine.revision())),
+            None => Ok(json!({ "cancelled": true })),
+        }
+    })
+    .await
+    .map_err(es)?
+}
+
+#[tauri::command]
+async fn cleanup_cancel(app: St<'_>) -> R<()> {
+    app.cleanup_cancel.store(true, Ordering::Relaxed);
     Ok(())
 }
 
@@ -2336,6 +2418,12 @@ pub fn run(project_arg: Option<&str>) {
             stems_model_install,
             extract_stems,
             stems_cancel,
+            cleanup_model_status,
+            cleanup_model_install,
+            cleanup_analyze,
+            cleanup_preview,
+            cleanup_apply,
+            cleanup_cancel,
             music_analyze,
             project_key,
             auto_vocal_plan,
@@ -2572,6 +2660,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         export_cancel: AtomicBool::new(false),
         stems_cancel: AtomicBool::new(false),
         store_cancel: AtomicBool::new(false),
+        cleanup_cancel: AtomicBool::new(false),
         model_error: Mutex::new(None),
         session: Mutex::new(None),
         keys: keys::Keys::default(),
