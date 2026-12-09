@@ -3548,28 +3548,24 @@
       {
         "name": "Naturalny",
         "params": {
-          "flex": 40.0,
-          "humanize": 30.0,
-          "retune": 40.0,
+          "retune": 20.0,
           "vibrato": 60.0
         }
       },
       {
         "name": "Delikatna korekta",
         "params": {
-          "flex": 70.0,
-          "humanize": 50.0,
-          "retune": 80.0,
-          "vibrato": 80.0
+          "flex": 30.0,
+          "humanize": 30.0,
+          "retune": 40.0,
+          "vibrato": 70.0
         }
       },
       {
         "name": "Pop — mocno",
         "params": {
-          "flex": 10.0,
-          "humanize": 10.0,
           "retune": 10.0,
-          "vibrato": 30.0
+          "vibrato": 20.0
         }
       },
       {

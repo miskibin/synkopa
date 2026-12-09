@@ -80,6 +80,7 @@
         <a href="#play-along">Play along with the chords</a>
         <a href="#midi">Turn a sung melody into notes</a>
         <a href="#stems">Split a song into stems</a>
+        <a href="#cleanup">Clean up a noisy recording</a>
         <a href="#offline">When a download or analysis fails</a>
       </nav>
 
@@ -303,8 +304,21 @@
         </section>
 
         <section>
+          <h2 id="cleanup">Clean up a noisy recording</h2>
+          <p>Got a mic take with room hiss, 50/60 Hz mains hum, or mouth clicks and pops? <strong>Clean up recording…</strong> removes them offline and writes a new cleaned WAV file while leaving your original file untouched.</p>
+          <ol>
+            <li>Right-click an audio clip in the Playlist and choose <strong>Clean up recording…</strong>, or open the clip's Sample Editor and click <strong>Clean up…</strong>.<span class="result">Synkopa analyzes the recording and reports its noise floor, SNR, any detected mains hum, and clicks.</span></li>
+            <li>Choose the <strong>Material</strong> mode: <strong>Auto</strong> (uses the detected type), <strong>Music &amp; singing</strong> (built-in spectral denoising that preserves musical harmonics), or <strong>Speech</strong> (uses DeepFilterNet3 for spoken voice).</li>
+            <li>Toggle <strong>De-click</strong>, <strong>De-hum</strong>, and <strong>Denoise</strong> as needed, and dial in the <strong>Strength</strong> slider.</li>
+            <li>Click <strong>Original</strong> and <strong>Cleaned</strong> (or press <kbd>Space</kbd>) to A/B the result before committing.</li>
+            <li>Click <strong>Apply</strong>. In <strong>Speech</strong> mode, the first time the button reads <strong>Download … and apply</strong> and downloads the DeepFilterNet3 model (about 8.6 MB) once.<span class="result">A new <code>… – Clean</code> audio source is written next to the clip's audio and linked to the clip.</span></li>
+          </ol>
+          <p>The original audio file is never overwritten, and one <kbd>Ctrl</kbd> + <kbd>Z</kbd> switches the clip right back to the uncleaned source.</p>
+        </section>
+
+        <section>
           <h2 id="offline">When a download or analysis fails</h2>
-          <p>Chord detection, song sections, stem separation and the optional note finder each need a model downloaded once. After that, they run on your computer without internet.</p>
+          <p>Chord detection, song sections, stem separation, speech denoising and the optional note finder each need a model downloaded once. After that, they run on your computer without internet.</p>
           <ul>
             <li><strong>Download failed:</strong> the dialog explains why. Reconnect and click <strong>Try again</strong>.</li>
             <li><strong>Audio file missing:</strong> relink the file (clip menu → <strong>Relink missing file…</strong>), then try again.</li>
