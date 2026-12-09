@@ -6,17 +6,17 @@ import type { StoreCatalog, StorePlugin } from './types';
 
 const SHOTS = 'https://raw.githubusercontent.com/miskibin/awesome-free-vst/main/screenshots/';
 
-const base = { notes: null, released: null, hasDonate: false, installed: null } as const;
+const base = { notes: null, released: null, hasDonate: false, installed: null, stars: null } as const;
 
 export const MOCK_STORE: StorePlugin[] = [
   { ...base, id: 'surge-xt', name: 'Surge XT', developer: 'Surge Synth Team', kind: 'instrument', category: 'synth',
     description: 'Deep hybrid synth with wavetable, FM, sample and virtual-analog oscillators, two filter units per voice and a large effects rack.',
-    tags: ['wavetable', 'fm', 'subtractive', 'mpe'], license: 'GPL-3.0', openSource: true, hasHomepage: true, hasSource: true, version: '1.3.4', released: '2024-08-11',
+    tags: ['wavetable', 'fm', 'subtractive', 'mpe'], license: 'GPL-3.0', openSource: true, hasHomepage: true, hasSource: true, stars: 3712, version: '1.3.4', released: '2024-08-11',
     screenshot: { url: SHOTS + 'surge-xt-linux-x64.png', width: 0, height: 0 }, download: { kind: 'archive', size: 61_234_567 },
     check: { status: 'works', synkopa: '0.9.50', date: '2026-12-09', problems: [] } },
   { ...base, id: 'dexed', name: 'Dexed', developer: 'Pascal Gauthier (asb2m10)', kind: 'instrument', category: 'synth',
     description: 'Six-operator FM synth modelled on the DX7 that loads original DX7 sysex patch banks, with an editor that shows every operator.',
-    tags: ['fm', 'dx7', 'vintage'], license: 'GPL-3.0', openSource: true, hasHomepage: true, hasSource: true, version: '1.1.1',
+    tags: ['fm', 'dx7', 'vintage'], license: 'GPL-3.0', openSource: true, hasHomepage: true, hasSource: true, stars: 1561, version: '1.1.1',
     screenshot: { url: SHOTS + 'dexed-linux-x64.png', width: 0, height: 0 }, download: { kind: 'archive', size: 9_876_543 }, check: { status: 'works', synkopa: '0.9.50', date: '2026-12-09', problems: [] } },
   { ...base, id: 'stochas', name: 'Stochas', developer: 'Surge Synth Team', kind: 'instrument', category: 'creative',
     description: 'Probability-driven step sequencer that sends MIDI to other instruments, for evolving patterns that never quite repeat.',
@@ -26,7 +26,7 @@ export const MOCK_STORE: StorePlugin[] = [
     check: { status: 'issues', synkopa: '0.9.50', date: '2026-12-09', problems: ['audio: Stochas stays silent for a held chord with its default settings'] } },
   { ...base, id: 'dragonfly-reverb', name: 'Dragonfly Reverb', developer: 'Michael Willis', kind: 'effect', category: 'reverb',
     description: 'Four algorithmic reverbs (hall, room, plate, early reflections) with musical defaults and a low CPU cost.',
-    tags: ['hall', 'plate', 'room'], license: 'GPL-3.0', openSource: true, hasHomepage: true, hasSource: true, version: '3.2.10',
+    tags: ['hall', 'plate', 'room'], license: 'GPL-3.0', openSource: true, hasHomepage: true, hasSource: true, stars: 548, version: '3.2.10',
     screenshot: { url: SHOTS + 'dragonfly-reverb-linux-x64.png', width: 0, height: 0 }, download: { kind: 'archive', size: 12_500_000 }, check: { status: 'works', synkopa: '0.9.50', date: '2026-12-09', problems: [] } },
   { ...base, id: 'gate12', name: 'Gate-12', developer: 'tiagolr', kind: 'effect', category: 'modulation',
     description: 'Trance gate and volume shaper with drawable envelopes, twelve switchable patterns and MIDI or audio triggering.',
