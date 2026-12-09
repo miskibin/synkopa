@@ -14,6 +14,11 @@ import { modal } from '../ui/modal';
 
 const KINDS: StoreKind[] = ['all', 'instrument', 'effect', 'installed'];
 const OS: Record<string, string> = { 'windows-x64': 'Windows', 'linux-x64': 'Linux', 'macos-arm64': 'macOS', 'macos-x64': 'macOS' };
+const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
+/** "★ 3.7K" with "3,712 stars on GitHub" as its tooltip; nothing when the catalog has no count. */
+function Stars(props: { n: number | null }) {
+  return <Show when={props.n != null}><span class="pstore-stars" title={t('d.store.stars', { n: props.n!.toLocaleString() })} data-store-stars={props.n}>★ {compact.format(props.n!)}</span></Show>;
+}
 const osName = () => OS[STORE.cat?.platform ?? ''] ?? STORE.cat?.platform ?? '';
 
 /** The status dot and its words: what Synkopa's check found on this OS. */
@@ -52,7 +57,7 @@ function Detail(props: { p: StorePlugin }) {
           <span class="pstore-name sel-text">{p().name}</span>
           <span class="pstore-ver mono">{p().version}</span>
         </div>
-        <div class="pstore-dev">{p().developer} · {p().category || p().kind}</div>
+        <div class="pstore-dev">{p().developer} · {p().category || p().kind}<Show when={p().stars != null}> · <Stars n={p().stars} /></Show></div>
         <div class="pstore-links">
           <Show when={p().hasHomepage}><button class="smallbtn" onClick={() => openStoreLink(p().id, 'homepage')} data-store-link="homepage">{t('d.store.website')} ↗</button></Show>
           <Show when={p().hasSource}><button class="smallbtn" onClick={() => openStoreLink(p().id, 'source')} data-store-link="source">{t('d.store.source')} ↗</button></Show>
@@ -188,7 +193,7 @@ export function PluginStore() {
                           <Thumb p={p} />
                           <div class="pstore-row-txt">
                             <span class="pstore-row-name ell">{p.name}</span>
-                            <span class="pstore-row-sub ell">{p.developer} · {p.category || p.kind}</span>
+                            <span class="pstore-row-sub"><span class="ell">{p.developer} · {p.category || p.kind}</span><Show when={p.stars != null}><span aria-hidden="true">·</span><Stars n={p.stars} /></Show></span>
                           </div>
                           <Show when={STORE.job?.id === p.id} fallback={
                             <Show when={p.installed} fallback={<i class={['pstore-dot', s().cls]} title={s().label} />}>

@@ -77,6 +77,8 @@ struct RawPlugin {
     verified: BTreeMap<String, RawVerified>,
     #[serde(default)]
     screenshot: Option<Screenshot>,
+    #[serde(default)]
+    stars: Option<u32>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -142,6 +144,8 @@ pub struct StorePlugin {
     pub has_homepage: bool,
     pub has_source: bool,
     pub has_donate: bool,
+    /// GitHub stars of its source repository, as the catalog last counted them.
+    pub stars: Option<u32>,
     pub version: String,
     pub released: Option<String>,
     pub screenshot: Option<Screenshot>,
@@ -272,6 +276,7 @@ fn view(raw: &[RawPlugin], installed: &Installed, root: Option<&Path>, plats: &[
                 has_homepage: https(&p.homepage),
                 has_source: https(&p.source),
                 has_donate: https(&p.donate),
+                stars: p.stars,
                 version: p.version.clone(),
                 released: p.released.clone(),
                 screenshot: p.screenshot.clone().filter(|s| s.url.starts_with("https://")),
@@ -783,7 +788,7 @@ mod tests {
        "verified":{"windows-x64":{"status":"issues","synkopa":"0.9.50","date":"2026-12-09","checks":[
          {"check":"scan","detail":"1 class","ok":true,"warn":false},
          {"check":"audio","detail":"silent","ok":true,"warn":true}]}},
-       "screenshot":{"url":"https://x/s.png","width":800,"height":600}},
+       "screenshot":{"url":"https://x/s.png","width":800,"height":600},"stars":3712},
       {"id":"Bad Id","name":"x","developer":"x","description":"x","kind":"effect","license":"MIT","version":"1"},
       {"id":"broken","name":"no developer or version"},
       {"id":"aaa","name":"Aaa","developer":"d","description":"x","kind":"effect","license":"freeware","version":"2",
@@ -810,6 +815,7 @@ mod tests {
         assert_eq!(c.status, "issues");
         assert_eq!(c.problems, ["audio: silent"]);
         assert!(s.has_homepage && s.has_source && !s.has_donate);
+        assert_eq!((s.stars, win[0].stars), (Some(3712), None), "stars only where the catalog counted them");
         let linux = view(&raw, &Installed::new(), None, &["linux-x64"]);
         assert_eq!(linux[1].download.as_ref().unwrap().kind, "installer");
         assert!(linux[1].check.is_none(), "not checked on this OS");

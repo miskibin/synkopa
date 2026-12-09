@@ -4343,6 +4343,7 @@ export const ru: Record<keyof typeof en, string> = {
   "d.store.shotAlt": "Окно {name}",
   "d.store.website": "Сайт",
   "d.store.source": "Исходный код",
+  "d.store.stars": "Звёзд на GitHub: {n}",
   "d.store.donate": "Поддержать автора",
   "d.store.checkedOn": "Проверен на {os} в Synkopa {v}, {date}",
   "d.store.license": "Лицензия",

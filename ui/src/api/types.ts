@@ -539,6 +539,8 @@ export interface StorePlugin {
   license: string; openSource: boolean;
   /** Which links `storeOpen` can open (the URLs stay in the backend). */
   hasHomepage: boolean; hasSource: boolean; hasDonate: boolean;
+  /** GitHub stars of its source repository, as the catalog last counted them; null: not on GitHub. */
+  stars: number | null;
   version: string; released: string | null;
   screenshot: { url: string; width: number; height: number } | null;
   /** `archive`: one-click install; `installer` / `page`: installed from the developer's download. Null: not for this OS. */

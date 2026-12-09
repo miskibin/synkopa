@@ -62,6 +62,18 @@ describe('Plugin Store', () => {
     expect(q('[data-store-go]')!.textContent).toContain(t('d.store.openDownload'));
   });
 
+  it('shows GitHub stars where the catalog counted them', async () => {
+    await open();
+    const row = (id: string) => q(`[data-store-row="${id}"] [data-store-stars]`);
+    expect(row('surge-xt')!.textContent).toMatch(/★ 3[.,]7/);
+    expect(row('surge-xt')!.title).toBe(t('d.store.stars', { n: (3712).toLocaleString() }));
+    expect(row('gate12')).toBeNull(); // no count: nothing drawn, not a zero
+    await pick('dexed');
+    expect(q('.pstore-dev [data-store-stars]')!.dataset.storeStars).toBe('1561');
+    await pick('gate12');
+    expect(q('.pstore-dev')!.textContent).not.toContain('★');
+  });
+
   it('installs with progress, then the plugin is in the installed list and the plugin scan', async () => {
     await open();
     await pick('surge-xt');

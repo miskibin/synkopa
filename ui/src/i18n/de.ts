@@ -4343,6 +4343,7 @@ export const de: Record<keyof typeof en, string> = {
   "d.store.shotAlt": "{name}-Editor",
   "d.store.website": "Website",
   "d.store.source": "Quellcode",
+  "d.store.stars": "{n} Sterne auf GitHub",
   "d.store.donate": "Entwickler unterstützen",
   "d.store.checkedOn": "Getestet unter {os} mit Synkopa {v}, {date}",
   "d.store.license": "Lizenz",
