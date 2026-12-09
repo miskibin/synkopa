@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Connect a MIDI keyboard or use the computer keyboard, record notes into patterns, and import and export .mid files.">
+  <meta name="description" content="Connect a MIDI keyboard or use the computer keyboard, record notes into patterns, and import and export .mid and .musicxml files.">
   <title>Set up and record MIDI · Synkopa Docs</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -83,6 +83,7 @@
         <a href="#record-notes">Record notes</a>
         <a href="#import-midi">Import a MIDI file</a>
         <a href="#export-midi">Export MIDI</a>
+        <a href="#musicxml">Scores: MusicXML in and out</a>
       </nav>
 
       <article class="prose">
@@ -395,6 +396,21 @@
             <li><strong>The whole song:</strong> choose <strong>File → Export song as MIDI…</strong>. It writes the notes from the pattern clips as placed on the Playlist, along with the song's tempo and time-signature changes. A tempo glide is written as tempo changes spaced one quarter note apart.</li>
           </ul>
           <p>To check the file, import it into a new project. If an export is greyed out, the pattern (or the channel in it) has no notes.</p>
+        </section>
+
+        <section>
+          <h2 id="musicxml">Scores: MusicXML in and out</h2>
+          <p>MusicXML (<code>.musicxml</code>) is the file format notation programs exchange: MuseScore, Dorico and Sibelius all open and write it. Synkopa reads and writes the common notation of a part — pitches with spelled accidentals, durations, ties, triplets, rests — so a sketch can be checked on a staff, or a written part can come home as notes. It is not a full engraving export: layout, part transposition and score formatting stay the notation program's job.</p>
+          <h3 id="musicxml-import">Import a MusicXML file</h3>
+          <p>Drag a <code>.musicxml</code> file into the Browser, or choose <strong>File → Import MusicXML…</strong> (also in the Piano roll's channel <strong>MIDI</strong> menu). The dialog lists the file's parts. Import:</p>
+          <ul>
+            <li><strong>As a new pattern</strong> — one Channel Rack channel (a Keys instrument named after the part) per part, and the pattern placed on the Playlist.</li>
+            <li><strong>Into a channel</strong> — one part's notes into a channel of the current pattern, adding to or replacing what is there.</li>
+          </ul>
+          <p>With <strong>Take the score's key, meters and tempo</strong> ticked, the import also sets the project key from the score's key signature, its time-signature changes, and its tempo marks — one undo step covers everything. Notes that sit between the grid (a rubato part, say) import where they land; run the Piano roll's Quantize tool afterwards to snap them.</p>
+          <h3 id="musicxml-export">Export a pattern as MusicXML</h3>
+          <p>Right-click a pattern in the Browser's <strong>PATTERNS</strong> tab and choose <strong>Export pattern as MusicXML…</strong> (also in the Piano roll's <strong>MIDI</strong> menu). The pattern's notes are written as a piano-style grand staff — melody notes on the treble staff, notes below middle C on the bass — with the project's key signature and tempo. The notation is derived automatically: durations are read as the longest notehead the meter allows (a held note that hides a strong beat is written tied), rests are inferred from the gaps, and accidentals follow the key signature. On the command line, <code>synkopa --project FILE musicxml export --out SCORE.musicxml --pattern P</code> writes the same file.</p>
+          <p>Compressed <code>.mxl</code> archives are not read yet — save the score as plain <code>.musicxml</code>.</p>
         </section>
       </article>
     </main>

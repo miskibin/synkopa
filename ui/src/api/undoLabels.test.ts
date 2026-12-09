@@ -43,5 +43,8 @@ describe('undo labels', () => {
     const m = await mock.midiImport({ path: 'C:/midi/song.mid', parts: [0, 1, 2] });
     expect(m.revision).toBeGreaterThan(0);
     expect((await mock.getState()).undoLabel).toBe('Import MIDI');
+    const x = await mock.musicxmlImport({ path: 'C:/score/song.musicxml' });
+    expect(x.revision).toBeGreaterThan(m.revision);
+    expect((await mock.getState()).undoLabel).toBe('Import MusicXML');
   });
 });

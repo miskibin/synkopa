@@ -111,7 +111,7 @@ fn chosen<'a>(f: &'a MidiFile, a: &Value) -> R<Vec<&'a midi_file::Part>> {
 /// effects, no sends, the default name, the fader at unity and centred, not muted, soloed or
 /// narrowed, into the Master. A muted, renamed or prepared insert is the user's, not free.
 /// `ui/src/lib/mixer.ts` `freeInserts` is the UI's twin; keep the two in step.
-fn free_inserts(p: &Project) -> Vec<Id> {
+pub(crate) fn free_inserts(p: &Project) -> Vec<Id> {
     let mut used = HashSet::new();
     for c in &p.channels {
         if let Some(i) = c.insert {
@@ -180,19 +180,19 @@ fn is_default_insert_name(name: &str) -> bool {
 /// channel, else a new one after the last. The picks claim themselves, so two channels of one
 /// import never share an insert. Each `putInsert` op goes into `ops` before the channel's own op,
 /// so the import stays one undo step. The UI's twin is `ui/src/lib/mixer.ts` `routeNewChannels`.
-struct InsertRouter {
+pub(crate) struct InsertRouter {
     pool: Vec<Id>,
     taken: HashSet<Id>,
 }
 
 impl InsertRouter {
-    fn new(p: &Project) -> Self {
+    pub(crate) fn new(p: &Project) -> Self {
         Self { pool: free_inserts(p), taken: HashSet::new() }
     }
 
     /// Routes `ch`: claims its insert (a free one renamed, or a new one), pushes the `putInsert`
     /// op into `ops` and sets `ch.insert`. `id` hands out the batch's new ids.
-    fn route(&mut self, ops: &mut Vec<Op>, p: &Project, id: &mut impl FnMut() -> Id, ch: &mut Channel) {
+    pub(crate) fn route(&mut self, ops: &mut Vec<Op>, p: &Project, id: &mut impl FnMut() -> Id, ch: &mut Channel) {
         let free = self.pool.iter().find(|x| !self.taken.contains(x)).copied();
         let (insert, insert_id) = match free {
             Some(i) => {

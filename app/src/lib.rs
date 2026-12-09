@@ -38,6 +38,7 @@ mod plugins;
 mod project_launch;
 mod recovery;
 mod sample_index;
+mod score_actions;
 mod settings;
 mod sketchpad;
 mod stems_actions;
@@ -606,6 +607,16 @@ async fn fx_chain(app: St<'_>, cmd: String, args: Value) -> R<Value> {
 async fn midi(app: St<'_>, cmd: String, args: Value) -> R<Value> {
     if !midi_actions::COMMANDS.contains(&cmd.as_str()) {
         return Err(format!("not a MIDI command: {cmd}"));
+    }
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::control(&*a, &cmd, &args, None, None)).await.map_err(es)?
+}
+
+/// `musicxml_inspect` / `musicxml_import` / `musicxml_export` (`score_actions.rs`), off the UI thread.
+#[tauri::command]
+async fn musicxml(app: St<'_>, cmd: String, args: Value) -> R<Value> {
+    if !score_actions::COMMANDS.contains(&cmd.as_str()) {
+        return Err(format!("not a MusicXML command: {cmd}"));
     }
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || actions::control(&*a, &cmd, &args, None, None)).await.map_err(es)?
@@ -2387,6 +2398,7 @@ pub fn run(project_arg: Option<&str>) {
             relink_sources,
             relink_search,
             midi,
+            musicxml,
             fx_chain,
             mix_assist,
             flatten_comp,

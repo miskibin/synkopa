@@ -58,6 +58,7 @@ import type {
   AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
+  MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo,
 } from './types';
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
 import { MockUpdates } from './mockUpdates';
@@ -96,6 +97,37 @@ function mockWave(secs: number, seed: number): PreviewWave {
   return { secs, peaks };
 }
 const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
+
+/** notation.rs `key_scale_from_fifths`: the project key and scale a score's key signature reads
+ *  as (`mode` beyond the spelled scales keeps its fifths and reads major). */
+const TONIC_FIFTHS = [0, -5, 2, -3, 4, -1, -6, 1, -4, 3, -2, 5];
+function keyScaleFromFifths(fifths: number, mode: string | undefined): { key: number; scale: number } {
+  const major = TONIC_FIFTHS.indexOf(Math.max(-6, Math.min(6, fifths)));
+  const down = (n: number) => (major + 24 - n) % 12;
+  switch (mode) {
+    case 'minor': case 'aeolian': return { key: down(3), scale: 2 };
+    case 'harmonic minor': return { key: down(3), scale: 5 };
+    case 'dorian': return { key: down(10), scale: 7 };
+    case 'phrygian': return { key: down(8), scale: 8 };
+    case 'lydian': return { key: down(7), scale: 10 };
+    case 'mixolydian': return { key: down(5), scale: 11 };
+    default: return { key: major, scale: 1 };
+  }
+}
+/** score_actions.rs `sig_transitions`: the meter changes of the score's first part. An explicit
+ *  opening signature travels too (a 4/4 score adopted into a 7/8 project still opens its
+ *  section in 4/4); a score that never states one stays silent, as MIDI's implicit 4/4 does. */
+function sigTransitions(measures: readonly { num: number; den: number; timeExplicit?: boolean }[]): SigPoint[] {
+  const out: SigPoint[] = [];
+  let beat = 0, cur: { num: number; den: number } | null = null;
+  for (const m of measures) {
+    const changed = cur === null ? (m.timeExplicit === true || m.num !== 4 || m.den !== 4) : m.num !== cur.num || m.den !== cur.den;
+    if (changed) out.push({ beat, num: m.num, den: m.den });
+    cur = { num: m.num, den: m.den };
+    beat += (m.num * 4) / m.den;
+  }
+  return out;
+}
 
 function rng(seed: number) {
   let s = seed || 7;
@@ -2240,6 +2272,131 @@ export class MockBackend implements Backend {
     if (!notes) throw new Error(`the ${what} has no notes to export`);
     return { out: a.out, what, tracks: new Set(sounding.map(n => n.ch)).size, notes, bpm: this.p.bpm };
   }
+  // ---------- MusicXML files (app/src/score_actions.rs) ----------
+  /** The fake disk's score: a Piano grand staff over a Cello in Eb major, 4/4 turning to 6/8 for
+   *  the last two measures, 97 BPM then 105 from beat 8 — the shapes app/src/score_actions_tests.rs
+   *  exercises. Notes: [key, step, len] in steps, ready-made (the import converts nothing). */
+  private musicXmlFile(path: string) {
+    const part = (index: number, name: string, staves: number, raw: number[][]) => ({ index, name, staves, measures: 4, notes: raw.length, raw });
+    const parts = [
+      part(0, 'Piano', 2, [[72, 0, 4], [71, 4, 2], [67, 6, 2], [69, 8, 3], [72, 11, 3], [48, 0, 8], [55, 0, 8], [60, 8, 6], [64, 8, 6]]),
+      part(1, 'Cello', 1, [[39, 0, 8], [34, 8, 6]]),
+    ];
+    return {
+      path, title: 'Sketch' as string | undefined,
+      // the first measure's signature and key: what inspect reports and a setTempo import adopts
+      num: 4, den: 4, fifths: -3, mode: 'major' as string | undefined,
+      // a mark at beat 0 (the import sets the project tempo to it) and one at beat 8 (the tempo map)
+      tempo: [{ beat: 0, bpm: 97 }, { beat: 8, bpm: 105 }],
+      // the parts share the meter map, as a score's parts do
+      measures: [{ num: 4, den: 4, timeExplicit: true }, { num: 4, den: 4, timeExplicit: true }, { num: 6, den: 8, timeExplicit: true }, { num: 6, den: 8, timeExplicit: true }],
+      parts, projectBpm: this.p.bpm,
+    };
+  }
+  async musicxmlInspect(path: string): Promise<MusicXmlInfo> {
+    await delay(20);
+    if (!/\.(musicxml|xml)$/i.test(path)) throw new Error(`${path}: not a MusicXML file`);
+    const f = this.musicXmlFile(path);
+    return {
+      path, title: f.title, num: f.num, den: f.den, fifths: f.fifths, mode: f.mode,
+      tempoPoints: f.tempo.map(t => ({ beat: t.beat, bpm: t.bpm })), projectBpm: f.projectBpm,
+      parts: f.parts.map(({ raw: _r, ...rest }) => { void _r; return rest; }),
+    };
+  }
+  async musicxmlImport(a: MusicXmlImportArgs): Promise<MusicXmlImportResult> {
+    await delay(30);
+    const f = this.musicXmlFile(a.path);
+    const picks = (a.parts ?? f.parts.map((_, i) => i)).map(i => { const p = f.parts[i]; if (!p) throw new Error(`the file has no part ${i} (it has ${f.parts.length})`); return p; })
+      .filter(p => p.raw.length > 0);
+    if (!picks.length) throw new Error('no notes to import (choose at least one part with notes)');
+    const prev = structuredClone(this.p);
+    const note = (ch: Id, n: number[]): Note => ({ ch, step: n[1], len: Math.max(n[2], 0.01), p: n[0], trig: false });
+    if (a.into) {
+      if (picks.length !== 1) throw new Error('import into a channel takes exactly one part');
+      const into = a.into, pat = this.p.patterns.find(x => x.id === into.pattern);
+      if (!pat) throw new Error(`no pattern ${into.pattern}`);
+      if (!this.p.channels?.some(c => c.id === into.ch)) throw new Error(`no channel ${into.ch}`);
+      const next: Pattern = { ...structuredClone(pat), notes: [...(into.replace ? pat.notes.filter(n => n.ch !== into.ch) : pat.notes), ...picks[0].raw.map(n => note(into.ch, n))] };
+      // replacing the channel's notes replaces its loop too: notes beyond a loop that stays
+      // behind sit in the pattern without ever playing, and the automatic loop MODE goes as
+      // well — putPattern's fit re-derives the loop from it (score_actions.rs removes both)
+      if (into.replace && next.channelLoops) {
+        delete next.channelLoops[String(into.ch)];
+        if (!Object.keys(next.channelLoops).length) delete next.channelLoops;
+      }
+      if (into.replace && next.channelLoopModes) {
+        delete next.channelLoopModes[String(into.ch)];
+        if (!Object.keys(next.channelLoopModes).length) delete next.channelLoopModes;
+      }
+      this.p = applyAll(this.p, [{ op: 'putPattern', pattern: next }]);
+      this.pushUndo(prev, 'Import MusicXML'); this.changed();
+      return { patternId: pat.id, channelIds: [into.ch], notes: picks[0].raw.length, revision: this.revision };
+    }
+    // engine.rs `apply_with_library_labeled`: all of it is one undo step named "Import MusicXML"
+    const ops: Op[] = [];
+    let next = this.p.nextId;
+    // the opt-in adopts the score's musical time with the notes — its key, meters and tempo marks
+    // (score_actions.rs `import`), everything relative to the insertion beat
+    const insBeat = Math.max(0, a.beat ?? 0);
+    const sigs = sigTransitions(f.measures);
+    if (a.setTempo && (f.tempo.length || sigs.length || f.fifths !== 0 || !!f.mode)) {
+      const { key, scale } = keyScaleFromFifths(f.fifths, f.mode);
+      ops.push({ op: 'setKey', key, scale });
+      if (sigs.length) ops.push({ op: 'setSigPoints', points: sigs.map(s => ({ beat: s.beat + insBeat, num: s.num, den: s.den })) });
+      if (f.tempo.length) {
+        // the base tempo moves only when the score's first mark IS the song's first beat;
+        // the map is REPLACED (one musical decision, one undo back), as the midi import does
+        if (f.tempo[0].beat <= 1e-9 && insBeat <= 1e-9) ops.push({ op: 'setBpm', bpm: Math.min(300, Math.max(20, f.tempo[0].bpm)) });
+        ops.push({ op: 'setTempoPoints', points: f.tempo.map(t => ({ beat: t.beat + insBeat, bpm: t.bpm, ramp: false })) });
+      }
+    }
+    const patternId = next++, notes: Note[] = [], channelIds: Id[] = [], made: Channel[] = [];
+    for (const p of picks) {
+      const id = next++;
+      const base = { id, name: p.name, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null };
+      const ch: Channel = { ...base, color: '#e0a44a', kind: 'keys', keys: { instrument: KEYS_DEFAULT_INSTRUMENT, dynamics: KEYS_DYNAMICS.def }, root: 60 };
+      ops.push({ op: 'putChannel', channel: ch });
+      channelIds.push(id); made.push(ch);
+      for (const n of p.raw) notes.push(note(id, n));
+    }
+    if (a.routeFree && made.length) {
+      // every new channel a mixer insert of its own (FL), like the midi import's batch
+      const plan = routeNewChannels(this.p, made, () => next++);
+      ops.splice(ops.findIndex(o => o.op === 'putChannel'), 0, ...plan.inserts.map(m => ({ op: 'putInsert', insert: m } as Op)));
+      plan.ids.forEach((id, k) => { made[k].insert = id; });
+    }
+    // the pattern's own fit in BEATS (Pattern::content_len_in), not raw steps: the clip and
+    // the reply must agree with the pattern the engine refits on putPattern
+    const end = Math.max(0, ...picks.flatMap(p => p.raw.map(n => (n[1] + n[2]) / 4)));
+    // whole bars of the signature where the pattern lands — under the map as the batch leaves it
+    // (the score's meters, when the import adopts them)
+    const beat = Math.max(0, a.beat ?? 0);
+    const map = a.setTempo && sigs.length ? compiledSig(sigs.map(s => ({ beat: s.beat + beat, num: s.num, den: s.den }))) : compiledSig(this.p.sigPoints);
+    const bar = barBeatsAt(map, beat);
+    const len = Math.min(TOTAL_BEATS, Math.max(bar, Math.ceil(end / bar - 1e-6) * bar));
+    const pat: Pattern = { id: patternId, name: (a.path.split(/[\\/]/).pop() ?? 'Score').replace(/\.[^.]+$/, ''), color: '#7c8cf8', len, minLen: bar, bar, notes };
+    ops.push({ op: 'putPattern', pattern: pat });
+    const free = (t: number) => !this.p.clips.some(c => c.track === t && c.start < beat + len && c.start + c.len > beat);
+    const track = a.track != null && a.track < this.p.tracks.length ? a.track : Math.max(0, this.p.tracks.findIndex((_, i) => free(i)));
+    const clipId = next++;
+    ops.push({ op: 'putClips', clips: [newClip(clipId, track, beat, len, 'pat', patternId)] });
+    try { this.p = applyAll(this.p, ops); } catch (e) { this.p = prev; throw e; }
+    this.p.nextId = Math.max(this.p.nextId, next);
+    // the engine commits this through `apply_with_library_labeled` with the same name
+    this.pushUndo(prev, 'Import MusicXML'); this.changed();
+    return { patternId, channelIds, clipId, track, beat, len, bar, tempoSet: !!a.setTempo, revision: this.revision };
+  }
+  async musicxmlExport(a: { out: string; pattern: Id }): Promise<MusicXmlExportResult> {
+    await delay(20);
+    const pat = this.p.patterns.find(p => p.id === a.pattern);
+    if (!pat) throw new Error(`no pattern ${a.pattern}`);
+    // the mock has no notation engine (score_actions.rs `export` spells, ties and quantizes via
+    // notation::notate and reports what it dropped): the mock counts the same notes a MIDI export
+    // writes and never drops or quantizes any
+    const sounding = pat.notes.filter(n => !n.slide && !n.muted);
+    if (!sounding.length) throw new Error(`the pattern ${pat.name} has no notes to export`);
+    return { out: a.out, what: pat.name, measures: Math.max(1, Math.ceil(pat.len / barOf(pat))), notes: sounding.length, dropped: 0, quantized: 0, bpm: this.p.bpm };
+  }
   // ---- FX chain presets (app/src/fx_chains.rs): kept for the session, across projects
   private chains = new Map<string, { name: string; fx: Fx[] }>();
   private chainName(name: string) {
@@ -2329,6 +2486,8 @@ export class MockBackend implements Backend {
   }
   async pickMidiFile() { return this.dialog() ? 'C:\\Users\\michal\\Music\\Groove.mid' : null; }
   async pickMidiSave(name: string) { return this.dialog() ? 'C:\\Users\\michal\\Music\\' + name : null; }
+  async pickMusicXmlFile() { return this.dialog() ? 'C:\\Users\\michal\\Music\\Sketch.musicxml' : null; }
+  async pickMusicXmlSave(name: string) { return this.dialog() ? 'C:\\Users\\michal\\Music\\' + name : null; }
 
   async makeUnique(clipIds: Id[]) {
     const cs = clipIds.map(id => this.p.clips.find(x => x.id === id));

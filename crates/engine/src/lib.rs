@@ -17,6 +17,8 @@ pub mod midi;
 pub mod model;
 pub mod music;
 pub mod musicbox;
+pub mod musicxml;
+pub mod notation;
 pub mod note_track;
 pub mod ops;
 pub mod pitch;
