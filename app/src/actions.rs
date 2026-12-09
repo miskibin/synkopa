@@ -130,6 +130,9 @@ pub const ALL_COMMANDS: &[&str] = &[
     "midi_inspect",
     "midi_import",
     "midi_export",
+    "musicxml_inspect",
+    "musicxml_import",
+    "musicxml_export",
     "mix_assistant",
     "masking",
     "unmask",
@@ -2906,6 +2909,9 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
         return r;
     }
     if let Some(r) = crate::midi_actions::control(app, cmd, a, if_revision) {
+        return r;
+    }
+    if let Some(r) = crate::score_actions::control(app, cmd, a, if_revision, label) {
         return r;
     }
     if let Some(r) = crate::fx_chains::control(app, cmd, a, if_revision) {

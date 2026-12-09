@@ -399,6 +399,7 @@ describe('dialogs: a failed dialog says so, closes with Esc, and opens again wor
     ['Extract stems', 'd.stems.what', async () => (await import('../state/stems')).openStems(audioClip().id), () => !!document.querySelector('[data-stems-dialog]')],
     ['Clean up recording', 'd.clean.close', async () => (await import('../state/cleanup')).openCleanup(audioClip().id), () => !!document.querySelector('[data-cleanup-dialog]')],
     ['MIDI import', 'd.midi.cancel', () => ui.setU('midiWin', { path: 'C:/Music/Groove.mid' }), () => !!document.querySelector('[data-midi-dialog]')],
+    ['MusicXML import', 'd.xml.cancel', () => ui.setU('musicxmlWin', { path: 'C:/Music/Sketch.musicxml' }), () => !!document.querySelector('[data-musicxml-dialog]')],
   ];
   for (const [name, key, open, ok] of dialogs) {
     it(name, async () => {

@@ -57,6 +57,7 @@ import { MissingAudio } from './views/MissingAudio';
 import { LfoDialog } from './views/LfoDialog';
 import { PluginCrash } from './views/PluginCrash';
 import { MidiImport } from './views/MidiImport';
+import { MusicXmlImport } from './views/MusicXmlImport';
 import { FxPickerHost, openFxPicker } from './views/FxPicker';
 import { FxChainsHost } from './views/FxChains';
 import { ChannelRack, rackKeys } from './views/ChannelRack';
@@ -488,6 +489,7 @@ export function App() {
       <AudioMidiDialog />
       <MidiMapsDialog />
       <MidiImport />
+      <MusicXmlImport />
       <AudioToast />
       <Notice />
       <MissingAudio />

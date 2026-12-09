@@ -6,7 +6,7 @@ import { listen } from '@tauri-apps/api/event';
 import type { BeatRange } from '../lib/patLoop';
 import type { MidiMap, 
   ClipSample, PreviewWave,
-  AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Relinked, RelinkSearch,
+  AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, Relinked, RelinkSearch,
   KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect, StoreCatalog, StoreLink,
   AudioToMidiArgs, AudioToMidiResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
@@ -249,6 +249,12 @@ export interface Backend {
   midiImport(args: MidiImportArgs): Promise<MidiImportResult>;
   /** Writes the song (pattern clips as placed), one pattern, or one channel of a pattern (`channel` needs `pattern`) as a .mid file. */
   midiExport(args: { out: string; pattern?: Id; channel?: Id }): Promise<MidiExportResult>;
+  /** A MusicXML score's parts, signature and tempo marks. */
+  musicxmlInspect(path: string): Promise<MusicXmlInfo>;
+  /** Imports parts as a new pattern on the Playlist (or one part into a channel): one undo step. */
+  musicxmlImport(args: MusicXmlImportArgs): Promise<MusicXmlImportResult>;
+  /** Writes one pattern as a .musicxml score the notation apps open as a piano part. */
+  musicxmlExport(args: { out: string; pattern: Id }): Promise<MusicXmlExportResult>;
   /** Mix assistant (app/src/mix_assist.rs): `mix_assistant` {on?} → {on}; `masking` {from?, to?, scan?}
    *  → {collisions}; `unmask` {masker, protect, lo, hi, keyDb} → {fxId, insert, revision} (one undo
    *  step); `mask_ignore` {a, b} → {revision}. */
@@ -266,6 +272,10 @@ export interface Backend {
   pickMidiFile(): Promise<string | null>;
   /** Native "save" dialog for a .mid file, suggesting `name`; null when cancelled. */
   pickMidiSave(name: string): Promise<string | null>;
+  /** Native "open" dialog for a .musicxml file; null when cancelled. */
+  pickMusicXmlFile(): Promise<string | null>;
+  /** Native "save" dialog for a .musicxml file, suggesting `name`; null when cancelled. */
+  pickMusicXmlSave(name: string): Promise<string | null>;
   /** Renders a comp clip to a new source; the clip becomes an ordinary audio clip (one undo step). */
   variationChoices(): Promise<VariationChoices>;
   /** Downloads one variation model; `progress` gets bytes done and total. Rejects with "download cancelled" after `cancelVariationDownload`. */
@@ -727,12 +737,22 @@ export function tauriBackend(): Backend {
     midiInspect: path => invoke('midi', { cmd: 'midi_inspect', args: { path } }),
     midiImport: args => invoke('midi', { cmd: 'midi_import', args }),
     midiExport: args => invoke('midi', { cmd: 'midi_export', args }),
+    musicxmlInspect: path => invoke('musicxml', { cmd: 'musicxml_inspect', args: { path } }),
+    musicxmlImport: args => invoke('musicxml', { cmd: 'musicxml_import', args }),
+    musicxmlExport: args => invoke('musicxml', { cmd: 'musicxml_export', args }),
     async pickMidiFile() {
       const r = await invoke<string | string[] | null>('plugin:dialog|open', { options: { multiple: false, directory: false, filters: [{ name: 'MIDI', extensions: ['mid', 'midi'] }] } });
       return r == null ? null : Array.isArray(r) ? r[0] ?? null : r;
     },
     async pickMidiSave(name) {
       return (await invoke<string | null>('plugin:dialog|save', { options: { defaultPath: name, filters: [{ name: 'MIDI', extensions: ['mid'] }] } })) ?? null;
+    },
+    async pickMusicXmlFile() {
+      const r = await invoke<string | string[] | null>('plugin:dialog|open', { options: { multiple: false, directory: false, filters: [{ name: 'MusicXML', extensions: ['musicxml', 'xml'] }] } });
+      return r == null ? null : Array.isArray(r) ? r[0] ?? null : r;
+    },
+    async pickMusicXmlSave(name) {
+      return (await invoke<string | null>('plugin:dialog|save', { options: { defaultPath: name, filters: [{ name: 'MusicXML', extensions: ['musicxml'] }] } })) ?? null;
     },
     flattenComp: clipId => invoke('flatten_comp', { clipId }),
     compAudition: (compId, takeId) => invoke('comp_audition', { compId, takeId }),

@@ -1,0 +1,31 @@
+[package]
+name = "wave-plugin-check"
+description = "Synkopa: checks that a VST3 bundle scans, loads, processes audio, keeps its state and opens its editor in Synkopa's host, and screenshots the editor."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "synkopa-plugin-check"
+path = "src/main.rs"
+
+[dependencies]
+wave-engine.workspace = true
+wave-vst3 = { path = "../vst3-host" }
+wave-plugin-windows = { path = "../plugin-windows" }
+serde.workspace = true
+serde_json.workspace = true
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = "0.13"

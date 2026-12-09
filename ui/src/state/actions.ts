@@ -411,6 +411,28 @@ export async function midiExport(pattern?: Id, channel?: Id) {
     say(t('d.midi.exported', { path: r.out, n: r.notes, tracks: r.tracks }));
   } catch (e) { say(t('d.midi.fail', { err: String(e) })); }
 }
+/** File → Import MusicXML: pick a score (unless given) and show its parts; a new pattern goes at `beat`. */
+export async function musicxmlImport(opts: { path?: string; beat?: number; track?: number; into?: { pattern: Id; ch: Id } } = {}) {
+  try {
+    const path = opts.path ?? (await be().pickMusicXmlFile());
+    if (path) setU('musicxmlWin', { path, beat: opts.beat ?? U.start, track: opts.track, into: opts.into });
+  } catch (e) { say(t('d.xml.fail', { err: String(e) })); }
+}
+/** Writes one pattern (the Piano roll's export) as a .musicxml score the notation apps open.
+ *  The engine exports one pattern only (the full-score export comes later). */
+export async function musicxmlExport(pattern: Id) {
+  const pat = pattern != null ? S.project.patterns.find(p => p.id === pattern) : undefined;
+  const base = (pat?.name ?? (S.path?.split(/[\\/]/).pop()?.replace(/\.(synkopa|wave)$/i, '') || 'Synkopa')).replace(/[<>:"/\\|?*]+/g, '_');
+  try {
+    const out = await be().pickMusicXmlSave(base + '.musicxml');
+    if (!out) return;
+    await enqueue(() => Promise.resolve());
+    const r = await be().musicxmlExport({ out, pattern });
+    say(t('d.xml.exported', { path: r.out, n: r.notes, measures: r.measures })
+      + (r.dropped ? ' · ' + t('d.xml.dropped', { n: r.dropped }) : '')
+      + (r.quantized ? ' · ' + t('d.xml.quantized', { n: r.quantized }) : ''));
+  } catch (e) { say(t('d.xml.fail', { err: String(e) })); }
+}
 export async function projectSave(saveAs = false, version = false): Promise<boolean> {
   flushNotebook();
   const from = S.path ?? null;
