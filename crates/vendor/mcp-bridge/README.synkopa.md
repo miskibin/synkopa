@@ -9,7 +9,9 @@ hypothesi/mcp-server-tauri#38.
 
 Our only delta is the handshake check in `src/websocket.rs`
 (`accept_async` → `accept_hdr_async` + Origin rejection), marked with
-"VENDORED PATCH" in the source. The bridge itself is registered only in
+"VENDORED PATCH" in the source. Test-only delta: `src/discovery.rs` drops the
+unit test that bound `0.0.0.0`, because every rebuilt test binary listening on all
+interfaces made Windows Firewall prompt for network access again. The bridge itself is registered only in
 debug builds and only when `SYNKOPA_MCP_BRIDGE` is set, bound to 127.0.0.1.
 Re-vendor from crates.io when upstream publishes the origin check.
 
