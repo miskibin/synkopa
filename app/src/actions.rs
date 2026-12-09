@@ -23,6 +23,16 @@ pub fn export_project_zip(engine: &Engine, out: &Path, if_revision: Option<u64>)
     Ok(json!({ "path": out.display().to_string() }))
 }
 
+/// The project file to open for `path`: a `.zip` (a shared project) is unpacked beside itself
+/// first, anything else is the file itself.
+pub fn project_file_to_open(path: &Path) -> R<PathBuf> {
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
+        wave_engine::extract_project_zip(path)
+    } else {
+        Ok(path.to_path_buf())
+    }
+}
+
 /// What an action needs from the process it runs in.
 pub trait Host {
     fn variation_gpu(&self) -> Option<PathBuf> {
@@ -2997,8 +3007,9 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
             Ok(json!({ "path": path.display().to_string() }))
         }
         "open" => {
-            let w = e.open(&PathBuf::from(need_str(a, "path")?)).map_err(|x| x.to_string())?;
-            Ok(json!({ "warnings": w }))
+            let file = project_file_to_open(&PathBuf::from(need_str(a, "path")?))?;
+            let w = e.open(&file).map_err(|x| x.to_string())?;
+            Ok(json!({ "warnings": w, "path": file.display().to_string() }))
         }
         "takes" => takes(app, a),
         "channels" => channels(app, a, if_revision),

@@ -50,6 +50,7 @@ pub mod mastering;
 pub mod midi_file;
 pub mod pitch_api;
 mod project_zip;
+pub use project_zip::extract as extract_project_zip;
 pub mod relink;
 pub mod rt;
 pub mod sfz;

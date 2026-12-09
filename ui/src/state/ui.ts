@@ -110,6 +110,8 @@ export interface UiState {
   browserSec: Record<'std' | 'kits' | 'folders', boolean | undefined>;
   ghost: { x: number; y: number; name: string; color: string } | null;
   dragOver: boolean;
+  /** The files being dragged in include a project (.synkopa / .zip): dropping opens it instead of adding audio. */
+  dragProject: boolean;
   eqSel: Record<number, number>;
   fetMode: Record<number, 'gr' | 'out'>;
   pitchEd: PitchWin | null;
@@ -182,7 +184,7 @@ export const [U, setU] = createStore<UiState>({
   readout: t('d.ui.ready'),
   headW: 196, pickW: 220, pickOpen: true, browserTab: 'patterns',
   browserSec: { std: undefined, kits: undefined, folders: undefined },
-  ghost: null, dragOver: false, eqSel: {}, fetMode: {}, pitchEd: null, pat: 1, selCh: null, chSel: [], patSel: [], srcSel: [], rackWin: null, rollWin: null,
+  ghost: null, dragOver: false, dragProject: false, eqSel: {}, fetMode: {}, pitchEd: null, pat: 1, selCh: null, chSel: [], patSel: [], srcSel: [], rackWin: null, rollWin: null,
   dock: defaultDock(), paneSize: defaultSizes(), dockHome: defaultHomes(), detached: [], detachRect: {}, rackFloat: null, rollFloat: null, rollMax: true, mixWin: { x: 120, y: 140, w: 1100, h: 420, z: 0 },
   rackGraph: null, rollLaneH: 92, patPlaying: false, takesOpen: {}, compSel: null, autoSel: null, zTop: 1, marquee: null,
   playing: false, previewing: false, previewPath: null, stretchMode: false,

@@ -2185,7 +2185,7 @@ export function Playlist() {
         <ZoomScrollbar orient="v" class="plv" range={vRange} limits={vLimits} onChange={setV} title={tl('a.pl.vbarTip')} />
       </div>
       <Show when={U.dragOver}>
-        <div class="dropHint"><span>{tl('a.pl.dropHint')}</span></div>
+        <div class="dropHint"><span>{tl(U.dragProject ? 'a.pl.dropProject' : 'a.pl.dropHint')}</span></div>
       </Show>
     </div>
   );

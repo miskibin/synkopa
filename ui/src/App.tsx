@@ -8,6 +8,7 @@ import { For, Show } from 'solid-js';
 import { effect, onCleanup, onMount, watch } from './lib/reactive';
 import { be } from './api/backend';
 import { baseName } from './lib/format';
+import { isProjectPath } from './lib/paths';
 import { typingIn } from './lib/keys';
 import { awayZone, releasesFocus } from './lib/focusZone';
 import { snapRes } from './lib/snap';
@@ -378,6 +379,7 @@ export function App() {
       onSurfaceRemoved(w => { if (activeSurface() === w) onBlur(); }),
     ];
     let offDrop: (() => void) | null = null;
+    let dragged: string[] = [];
     be().onOsDrop(ev => {
       if (U.openingProject) return;
       // a detached panel's window: the drop is hit-tested in its document (gone: nothing to drop on)
@@ -387,11 +389,28 @@ export function App() {
         try { if (!w || w.closed) return; doc = w.document; } catch { return; }
       }
       const inMain = doc === document;
-      // over the Channel Rack the row it lands on is marked; anywhere else the Playlist's drop hint shows
-      // (not over a detached window: the Playlist is not there)
-      if (ev.type === 'over') { const rack = osDragOver(ev.x, ev.y, ev.paths, doc); const hint = inMain && !rack; if (U.dragOver !== hint) setU('dragOver', hint); }
-      else if (ev.type === 'leave') { osDragEnd(); setU('dragOver', false); }
-      else { setU('dragOver', false); if (ev.paths.length) osDrop(ev.paths, ev.x, ev.y, U.alt, doc); else osDragEnd(); }
+      // a project (.synkopa, or a shared project .zip) opens wherever it lands: no rack row, no audio hint.
+      // The system names what is dragged only when it enters; the moves that follow may carry no paths.
+      if (ev.type === 'over') {
+        if (ev.paths.length) dragged = ev.paths;
+        const project = dragged.some(isProjectPath);
+        if (U.dragProject !== project) setU('dragProject', project);
+        // over the Channel Rack the row it lands on is marked; anywhere else the Playlist's drop hint shows
+        // (not over a detached window: the Playlist is not there)
+        let rack = false;
+        if (project) osDragEnd(); else rack = osDragOver(ev.x, ev.y, ev.paths, doc);
+        const hint = inMain && !rack;
+        if (U.dragOver !== hint) setU('dragOver', hint);
+      }
+      else if (ev.type === 'leave') { dragged = []; osDragEnd(); setU({ dragOver: false, dragProject: false }); }
+      else {
+        dragged = [];
+        setU({ dragOver: false, dragProject: false });
+        const project = ev.paths.find(isProjectPath);
+        if (project) { osDragEnd(); void A.projectOpen(project); }
+        else if (ev.paths.length) osDrop(ev.paths, ev.x, ev.y, U.alt, doc);
+        else osDragEnd();
+      }
     }).then(u => { offDrop = u; });
     onCleanup(() => {
       for (const off of offInput) off();

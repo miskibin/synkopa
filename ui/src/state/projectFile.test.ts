@@ -61,6 +61,10 @@ describe('opening a project', () => {
     expect(store.S.path).toBe(path);
     expect(mock.dismissNextDialog).toBe(true);
   });
+  it('opens a shared project ZIP as the project unpacked beside it', async () => {
+    await A.projectOpen('C:\\Downloads\\Night drive.zip');
+    expect(store.S.path).toBe('C:\\Downloads\\Night drive\\Night drive.synkopa');
+  });
   it('keeps unsaved edits when an Explorer open is cancelled', async () => {
     const current = 'C:\\Muzyka\\First.wave';
     await A.projectOpen(current);

@@ -6,6 +6,13 @@ shown in the app after an update and is published as the release notes (see
 
 ## Unreleased
 
+### Added
+
+- **Drag a project into the window to open it.** Drop a shared project ZIP (from **File →
+  Export project as ZIP…**) or a `.synkopa` file on Synkopa. A ZIP unpacks into a new folder
+  beside it and the project opens; nothing existing is overwritten. **File → Open…** takes
+  ZIPs too.
+
 ### Changed
 
 - **Replace shows the same short list as + Channel.** Right-click a channel → **Replace** now lists Synth, Synkopa Instruments, Hybrid, Music Box, Resonator, **Browse Samples…** and your plugin instruments with **Get free plugins…**, instead of every sample folder first and the plugins at the very bottom. To swap in a sample, drag it from the browser onto the channel.

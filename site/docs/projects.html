@@ -192,9 +192,9 @@
             <li>If the project uses <a href="arrangement.html#tempo-map">tempo changes</a> or <a href="arrangement.html#time-signatures">time signatures</a>, confirm the other computer runs Synkopa 0.9.37 or newer. Saving the project in 0.9.36 or older drops those changes.</li>
             <li>Fix any <a href="#relink">missing audio</a> first.</li>
             <li>Choose <strong>File → Export → Project as ZIP…</strong> and pick where to save it.<span class="result">The status line says <strong>ZIP exported</strong>. The ZIP holds the project and an <code>Audio</code> folder with every sample and take.</span></li>
-            <li>On the other computer, unzip the whole file.</li>
-            <li>Open the <code>.synkopa</code> file. Keep the <code>Audio</code> folder next to it.<span class="result">The song plays with all its audio.</span></li>
+            <li>On the other computer, drag the ZIP into the Synkopa window (or choose <strong>File → Open…</strong> and pick the ZIP).<span class="result">Synkopa unpacks it into a new folder named after the ZIP, next to the ZIP, and opens the project inside. The song plays with all its audio.</span></li>
           </ol>
+          <p>Dropping a <code>.synkopa</code> file on the window opens it the same way. A folder with that name that already exists is never overwritten: Synkopa uses <code>Name 2</code> instead. Save changes inside the unpacked folder and keep its <code>Audio</code> folder next to the project file. A ZIP without a project (a sample pack, say), with several projects, or with unsafe file paths is refused and nothing is unpacked. You can also unzip it yourself and open the <code>.synkopa</code> file.</p>
           <p>Third-party plugins are not in the ZIP: install them on the other computer too. Samples loaded inside a third-party plugin are not collected either. A plugin that is missing keeps its slot and settings, so the project opens and saves unchanged and plays again once the plugin is installed.</p>
           <p>Sending the song to someone with different plugins? Add a <a href="export.html#mix">rendered mix</a> so they can hear how it should sound.</p>
         </section>

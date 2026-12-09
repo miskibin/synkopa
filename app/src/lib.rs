@@ -1428,12 +1428,17 @@ async fn project_open(
     }
     let path = match path {
         Some(p) => Some(PathBuf::from(p)),
-        None => {
-            handle.dialog().file().add_filter("Synkopa project", &["synkopa", "wave"]).blocking_pick_file().and_then(|p| p.into_path().ok())
-        }
+        None => handle
+            .dialog()
+            .file()
+            .add_filter("Synkopa project", &["synkopa", "wave", "zip"])
+            .blocking_pick_file()
+            .and_then(|p| p.into_path().ok()),
     };
     let Some(path) = path else { return Ok(json!({ "cancelled": true })) };
     let a = app.inner().clone();
+    // a shared project (.zip) is unpacked beside the archive; the project is the file inside
+    let path = tauri::async_runtime::spawn_blocking(move || actions::project_file_to_open(&path)).await.map_err(es)??;
     let p2 = path.clone();
     let held = without_plugins.unwrap_or(false);
     let shown = path.display().to_string();
