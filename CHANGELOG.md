@@ -6,6 +6,10 @@ shown in the app after an update and is published as the release notes (see
 
 ## Unreleased
 
+### Changed
+
+- **Replace shows the same short list as + Channel.** Right-click a channel → **Replace** now lists Synth, Synkopa Instruments, Hybrid, Music Box, Resonator, **Browse Samples…** and your plugin instruments with **Get free plugins…**, instead of every sample folder first and the plugins at the very bottom. To swap in a sample, drag it from the browser onto the channel.
+
 ### Fixed
 
 - **Pitch Correct actually puts the notes on pitch.** The **Natural** preset (also what a new Pitch Correct and Auto vocal — singing start with) left about a third of an amateur singer's notes audibly flat or sharp; it now lands about twice as many, still keeping vibrato and slides. A note that sags or drifts while it is held is pulled back instead of being kept as if it were vibrato, the hard-tune effect no longer flips back and forth between two notes when the voice sits between them, and raspy or breathy sounds are corrected less, so they don't turn grainy. **Pop — hard** is tighter (Retune 10 ms).
