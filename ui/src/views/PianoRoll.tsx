@@ -114,6 +114,9 @@ const [rollTool, setRollTool] = createSignal<Tool>('draw');
 const [slideMode, setSlideMode] = createSignal(false);
 /** FL's slide icon: a ramp triangle. */
 const SLIDE_ICON = 'M4 19h16V6z';
+/** The view toggle's glyphs: the roll grid (the window's own tile icon) and a beamed pair
+ *  of notes for the score. The words live in the tooltips, not on the chips. */
+const SCORE_ICON = 'M5.5 17a2 2 0 1 0 4 0 2 2 0 0 0-4 0z M15.5 14a2 2 0 1 0 4 0 2 2 0 0 0-4 0z M9.5 17V6.5L19.5 4v10';
 /** The Score view (issue #540): the channel's notes as notation instead of the roll grid —
  *  read-only for now, a click selects the note under a notehead. A window state like the
  *  tools, not a project setting: both roll windows share it. */
@@ -1204,10 +1207,10 @@ function Roll(props: { z: number; docked?: boolean }) {
         </Show>
         {/* the two lenses of the pattern editor: the roll grid and the engine's notation */}
         <div class="seg tools" role="radiogroup" aria-label={t('b.pr.modeLabel')}>
-          <button class={['chip', { on: !scoreMode() }]} aria-pressed={!scoreMode() ? 'true' : 'false'} title={t('b.pr.toRollTip')}
-            onClick={e => { setScoreMode(false); backToRoll(e.currentTarget); }}>{t('b.pr.toRoll')}</button>
-          <button class={['chip', { on: scoreMode() }]} aria-pressed={scoreMode() ? 'true' : 'false'} title={t('b.pr.toScoreTip')}
-            onClick={e => { setScoreMode(true); backToRoll(e.currentTarget); }}>{t('b.pr.toScore')}</button>
+          <button class={['chip', { on: !scoreMode() }]} aria-pressed={!scoreMode() ? 'true' : 'false'} title={t('b.pr.toRollTip')} aria-label={t('b.pr.toRoll')}
+            onClick={e => { setScoreMode(false); backToRoll(e.currentTarget); }}><Icon d={ROLL_ICON} size={14} /></button>
+          <button class={['chip', { on: scoreMode() }]} aria-pressed={scoreMode() ? 'true' : 'false'} title={t('b.pr.toScoreTip')} aria-label={t('b.pr.toScore')}
+            onClick={e => { setScoreMode(true); backToRoll(e.currentTarget); }}><Icon d={SCORE_ICON} size={14} /></button>
         </div>
         <div class="toolmenu" ref={toolMenu}>
           <button class={['chip', { on: toolsOpen() }]} aria-expanded={toolsOpen() ? 'true' : 'false'} title={t('b.pr.toolsTip')} onClick={() => setToolsOpen(v => !v)}>
