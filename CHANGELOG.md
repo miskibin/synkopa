@@ -4,6 +4,12 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Fixed
+
+- **Pitch Correct actually puts the notes on pitch.** The **Natural** preset (also what a new Pitch Correct and Auto vocal — singing start with) left about a third of an amateur singer's notes audibly flat or sharp; it now lands about twice as many, still keeping vibrato and slides. A note that sags or drifts while it is held is pulled back instead of being kept as if it were vibrato, the hard-tune effect no longer flips back and forth between two notes when the voice sits between them, and raspy or breathy sounds are corrected less, so they don't turn grainy. **Pop — hard** is tighter (Retune 10 ms).
+
 ## 0.9.50 — 2026-12-08
 
 ### Added
@@ -24,10 +30,6 @@ shown in the app after an update and is published as the release notes (see
 
 - **Loop edges land on bar lines.** A loop dragged a hair past a bar no longer plays the next bar's downbeat on every pass. Hold Alt to place it freely.
 - **Muted channels' notes stay visible** in the Channel Rack instead of turning almost black.
-
-### Fixed
-
-- **Pitch Correct actually puts the notes on pitch.** The **Natural** preset (also what a new Pitch Correct and Auto vocal — singing start with) left about a third of an amateur singer's notes audibly flat or sharp; it now lands about twice as many, still keeping vibrato and slides. A note that sags or drifts while it is held is pulled back instead of being kept as if it were vibrato, the hard-tune effect no longer flips back and forth between two notes when the voice sits between them, and raspy or breathy sounds are corrected less, so they don't turn grainy. **Pop — hard** is tighter (Retune 10 ms).
 
 ## 0.9.49 — 2026-12-07
 

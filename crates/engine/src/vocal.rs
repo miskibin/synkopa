@@ -671,10 +671,9 @@ impl Processor for Tune {
                     // times a second — the audible "warble". Keep the current note until the
                     // voice is clearly closer to another one.
                     let mut note = snap(follow, self.key, self.mask);
-                    if self.last_note != 0.0
-                        && note != self.last_note
-                        && (follow - self.last_note).abs() - (follow - note).abs() < NOTE_HYST
-                    {
+                    let last_in_scale = self.last_note != 0.0
+                        && self.mask & (1u16 << (self.last_note.round() as i32 - self.key as i32).rem_euclid(12)) != 0;
+                    if last_in_scale && note != self.last_note && (follow - self.last_note).abs() - (follow - note).abs() < NOTE_HYST {
                         note = self.last_note;
                     }
                     if note != self.last_note {
@@ -1081,6 +1080,52 @@ mod tests {
             }
         }
         assert!(changes <= 1, "target note flipped {changes} times in 2 s");
+    }
+
+    /// Changing Key or Scale while a note is held must not keep Pitch Correct locked to a
+    /// previous target that the new scale excludes.
+    #[test]
+    fn scale_change_releases_held_note_excluded_by_new_scale() {
+        let sr = 48000.0;
+        let mut fx = new_fx(1, FxKind::Tune, 120.0);
+        for (k, v) in [("key", 0.0), ("scale", 0.0), ("retune", 0.0), ("flex", 0.0), ("vibrato", 0.0), ("humanize", 0.0)] {
+            fx.params.insert(k.into(), v);
+        }
+        let mut p = Tune::default();
+        p.prepare(sr, 256);
+        p.set_params(&param_block(&fx));
+
+        // Sustained C#4 (MIDI 61): allowed in Chromatic, excluded in C major.
+        let hz = midi_to_hz(61.0);
+        let n = 48000;
+        let mut ph = 0f32;
+        let x: Vec<f32> = (0..n)
+            .map(|_| {
+                ph += std::f32::consts::TAU * hz / sr;
+                (1..8).map(|k| (ph * k as f32).sin() / k as f32).sum::<f32>() * 0.3
+            })
+            .collect();
+        let ctx = ProcessCtx { sample_rate: sr, ..Default::default() };
+        let mut m = [0f32; METERS];
+
+        // First half: Chromatic locks onto C#4 (61).
+        for c in x[..n / 2].chunks(256) {
+            let (mut l, mut r) = (c.to_vec(), c.to_vec());
+            p.process(&mut l, &mut r, &ctx);
+            p.meters(&mut m);
+        }
+        assert_eq!(hz_to_midi(m[1]).round() as i32, 61, "chromatic should target C#4");
+
+        // Switch to C major mid-note: C#4 is no longer in scale, so target must leave 61.
+        fx.params.insert("scale".into(), 1.0);
+        p.set_params(&param_block(&fx));
+        for c in x[n / 2..].chunks(256) {
+            let (mut l, mut r) = (c.to_vec(), c.to_vec());
+            p.process(&mut l, &mut r, &ctx);
+            p.meters(&mut m);
+        }
+        let target = hz_to_midi(m[1]).round() as i32;
+        assert!(target == 60 || target == 62, "C major should move target off C#4, got MIDI {target}");
     }
 
     /// A held note whose pitch wanders slowly (±30 cents at 0.7 Hz, an unsteady singer)
