@@ -162,3 +162,43 @@ fn errors_name_what_is_missing() {
     assert!(e.contains(".mxl"), "{e}");
     std::fs::remove_dir_all(&d).ok();
 }
+
+#[test]
+fn replacing_a_channel_clears_its_loop_and_its_loop_mode() {
+    let d = tmp("loopclear");
+    let (path, notes) = score_file(&d);
+    let doc = Files.create("sketch").unwrap();
+    let chans = call(&*doc, "channels", json!({}));
+    let ch = chans.as_array().unwrap()[0]["id"].as_u64().unwrap();
+    let project = |doc: &dyn wave_cli::Doc| {
+        let c = call(doc, "context", json!({ "full": true }));
+        if c["project"].is_object() {
+            c["project"].clone()
+        } else {
+            c
+        }
+    };
+    // give the destination channel an automatic beat loop on pattern 1
+    let mut pat = project(&*doc)["patterns"][0].clone();
+    pat["channelLoopModes"][ch.to_string()] = json!("beat");
+    call(&*doc, "apply", json!({ "ops": [{ "op": "putPattern", "pattern": pat }] }));
+    let seeded = project(&*doc)["patterns"][0]["channelLoopModes"].clone();
+    assert!(seeded.as_object().map(|m| !m.is_empty()).unwrap_or(false), "the loop mode seeds: {seeded}");
+
+    let r = call(&*doc, "musicxml_import", json!({ "path": path, "parts": [0], "into": { "pattern": 1, "ch": ch, "replace": true } }));
+    assert_eq!(r["notes"], notes.len());
+    // replace clears the loop AND its automatic mode: putPattern's fit would otherwise
+    // re-derive the loop from the mode and the imported notes would sit unplayed
+    let pat2 = project(&*doc)["patterns"][0].clone();
+    assert!(
+        pat2["channelLoopModes"].as_object().map(|m| m.is_empty()).unwrap_or(true),
+        "the automatic mode goes: {}",
+        pat2["channelLoopModes"]
+    );
+    assert!(
+        pat2["channelLoops"].as_object().map(|m| !m.contains_key(ch.to_string().as_str())).unwrap_or(true),
+        "the loop goes: {}",
+        pat2["channelLoops"]
+    );
+    std::fs::remove_dir_all(&d).ok();
+}

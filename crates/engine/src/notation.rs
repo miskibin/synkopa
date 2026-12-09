@@ -670,15 +670,22 @@ pub fn notate(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Option<u8
                     };
                     put_group(&group, vi, &mut voices, &mut end_of, &mut voice_of);
                 } else if free[0] && free[1] {
-                    // the plain chord takes the voice its longest member outranks, the
-                    // re-entering line takes the other one
+                    // the plain chord takes the voice its longest member outranks; ONE
+                    // re-entering line fits in the other voice (a sequential timeline holds
+                    // a single line), the rest merge away
                     let plain_end = plain.iter().map(|s| s.end).max().unwrap_or(0);
                     let split_end = split.iter().map(|s| s.end).max().unwrap_or(0);
                     let (a, b) = if plain_end >= split_end { (0, 1) } else { (1, 0) };
                     if !plain.is_empty() {
                         put_group(&plain, a, &mut voices, &mut end_of, &mut voice_of);
                     }
-                    put_group(&split, b, &mut voices, &mut end_of, &mut voice_of);
+                    // the other voice takes the split line reaching furthest (it owns the
+                    // group's tail); the shorter re-entering lines cannot share a
+                    // sequential voice and merge away
+                    if let Some(t) = split.iter().max_by_key(|s| (s.end, s.start)) {
+                        put_group(std::slice::from_ref(t), b, &mut voices, &mut end_of, &mut voice_of);
+                    }
+                    score.dropped += split.len() - 1;
                 } else {
                     let vi = if free[0] {
                         0
@@ -1061,6 +1068,21 @@ mod tests {
         assert_eq!(e4.iter().map(|e| e.voice).collect::<Vec<_>>(), vec![2, 2]);
         assert_eq!((e4[0].onset, e4[1].onset), (0.0, 4.0), "the pieces keep their own onsets");
         assert!(e4.iter().all(|e| e.staff == 1));
+    }
+
+    #[test]
+    fn only_one_re_entering_line_fits_the_other_voice() {
+        // C4 whole plus two unequal members (E4 five steps, G4 nine): a sequential voice
+        // holds a single re-entering line, so G4 (the one reaching furthest) takes voice 2
+        // and E4 merges away, counted in dropped.
+        let notes = [n(60, 0.0, 16.0), n(64, 0.0, 5.0), n(67, 0.0, 9.0)];
+        let s = nt(&notes, 4.0, Some(0), 1);
+        assert_eq!(s.dropped, 1, "the shorter re-entering line drops: {s:?}");
+        let e4: Vec<&NotEvent> = notes_of(&s).iter().copied().filter(|e| e.midi == Some(64)).collect();
+        assert!(e4.is_empty(), "E4 is gone: {e4:?}");
+        let g4: Vec<&NotEvent> = notes_of(&s).iter().copied().filter(|e| e.midi == Some(67)).collect();
+        assert_eq!(g4.iter().map(|e| e.voice).collect::<Vec<_>>(), vec![2, 2]);
+        assert_eq!(g4.iter().map(|e| e.onset).collect::<Vec<_>>(), vec![0.0, 8.0]);
     }
 
     #[test]

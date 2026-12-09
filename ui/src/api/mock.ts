@@ -2318,10 +2318,15 @@ export class MockBackend implements Backend {
       if (!this.p.channels?.some(c => c.id === into.ch)) throw new Error(`no channel ${into.ch}`);
       const next: Pattern = { ...structuredClone(pat), notes: [...(into.replace ? pat.notes.filter(n => n.ch !== into.ch) : pat.notes), ...picks[0].raw.map(n => note(into.ch, n))] };
       // replacing the channel's notes replaces its loop too: notes beyond a loop that stays
-      // behind sit in the pattern without ever playing (score_actions.rs removes it)
+      // behind sit in the pattern without ever playing, and the automatic loop MODE goes as
+      // well — putPattern's fit re-derives the loop from it (score_actions.rs removes both)
       if (into.replace && next.channelLoops) {
         delete next.channelLoops[String(into.ch)];
         if (!Object.keys(next.channelLoops).length) delete next.channelLoops;
+      }
+      if (into.replace && next.channelLoopModes) {
+        delete next.channelLoopModes[String(into.ch)];
+        if (!Object.keys(next.channelLoopModes).length) delete next.channelLoopModes;
       }
       this.p = applyAll(this.p, [{ op: 'putPattern', pattern: next }]);
       this.pushUndo(prev, 'Import MusicXML'); this.changed();

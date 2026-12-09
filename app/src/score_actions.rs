@@ -281,9 +281,12 @@ fn import_into(app: &dyn Host, f: &MusicXmlFile, picks: &[usize], into: &Value, 
             }
             if replace {
                 pat.notes.retain(|n| n.ch != ch);
-                // replacing the channel's notes replaces its loop too: notes beyond a
-                // loop that stays behind would sit in the pattern without ever playing
+                // replacing the channel's notes replaces its loop too: notes beyond a loop
+                // that stays behind would sit in the pattern without ever playing. The
+                // automatic loop MODE goes as well — putPattern's fit re-derives the loop
+                // from it, undoing the removal above
                 pat.channel_loops.remove(&ch);
+                pat.channel_loop_modes.remove(&ch);
             }
             pat.notes.extend(notes.iter().map(|n| Note {
                 pan: 0.0,

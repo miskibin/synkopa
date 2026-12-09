@@ -464,7 +464,7 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                 }
                 if name == "sound" {
                     if let Some(t) = attr(e, "tempo").and_then(|t| t.parse::<f64>().ok()) {
-                        let beat = measure_start_beat + cursor as f64 / divisions;
+                        let beat = measure_start_beat + cursor as f64 / 48.0;
                         if !out.tempo.iter().any(|&(b, _)| b == beat) {
                             out.tempo.push((beat, t));
                         }
@@ -654,7 +654,7 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                             }
                             // A pickup measure fills as far as its voices reached; a regular
                             // measure lasts its signature's length.
-                            let advance = if implicit_measure { measure_max.max(2) } else { m.num as u64 * 192 / m.den as u64 };
+                            let advance = if implicit_measure { measure_max.max(1) } else { m.num as u64 * 192 / m.den as u64 };
                             measure_units += advance;
                             measure_start_beat += advance as f64 / 48.0;
                             part.measures.push(m);
@@ -851,6 +851,22 @@ mod tests {
     }
 
     #[test]
+    fn a_two_re_entering_chord_round_trips_what_survives() {
+        // C4 whole plus two unequal members (E4 five steps, G4 nine): a sequential voice
+        // holds one re-entering line, so G4 (reaching furthest) keeps voice 2 and round-trips
+        // whole while the E4 merges away, disclosed in the result.
+        let notes = [n(60, 0.0, 16.0), n(64, 0.0, 5.0), n(67, 0.0, 9.0)];
+        let score = notate(&notes, 4.0, 16.0, Some(0), 1);
+        assert_eq!(score.dropped, 1);
+        let bytes = write(&score, None, "Piano", None);
+        let f = parse(&bytes).expect("parse");
+        let raw: Vec<XmlNote> = f.parts[0].measures.iter().flat_map(|m| m.notes.iter().copied()).collect();
+        let mut got = strip_rests(join_ties(&raw));
+        got.sort_by_key(|x| (x.1, x.0));
+        assert_eq!(got, vec![(60, 0, 192), (67, 0, 108)]);
+    }
+
+    #[test]
     fn accidental_spelling_is_in_the_document() {
         // Eb major: the Db gets a flat glyph; the Eb needs none.
         let score = notate(&[n(63, 0.0, 1.0), n(61, 1.0, 1.0)], 4.0, 17.0, Some(3), 1);
@@ -961,6 +977,43 @@ mod tests {
         assert_eq!(f.tempo, vec![(0.0, 90.0)], "the pickup's tempo mark is its real beat");
         let m2 = &f.parts[0].measures[1];
         assert_eq!(strip_rests(m2.notes.clone()), vec![(62, 48, 192)], "measure 2 starts at beat 1");
+    }
+
+    #[test]
+    fn tempo_positions_use_the_internal_scale() {
+        // divisions = 4: a quarter's cursor is 48 internal units, so a tempo mark after it
+        // reads at beat 1, not 48/4 = 12.
+        let doc = r#"<?xml version="1.0"?><score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1"><measure number="1">
+    <attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+    <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+    <direction placement="up"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>105</per-minute></metronome></direction-type><sound tempo="105"/></direction>
+  </measure></part>
+</score-partwise>"#;
+        let f = parse(doc.as_bytes()).expect("parse");
+        assert_eq!(f.tempo, vec![(1.0, 105.0)], "the mark sits one quarter in: {:?}", f.tempo);
+    }
+
+    #[test]
+    fn a_one_unit_pickup_advances_by_one() {
+        // divisions = 48: a 1-unit (1/48) pickup advances the next measure by exactly one
+        // unit, not a padded minimum.
+        let doc = r#"<?xml version="1.0"?><score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="0" implicit="yes">
+      <attributes><divisions>48</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>64th</type></note>
+    </measure>
+    <measure number="1">
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>192</duration><voice>1</voice><type>whole</type></note>
+    </measure>
+  </part>
+</score-partwise>"#;
+        let f = parse(doc.as_bytes()).expect("parse");
+        let m2 = &f.parts[0].measures[1];
+        assert_eq!(strip_rests(m2.notes.clone()), vec![(62, 1, 192)], "measure 2 starts one unit in");
     }
 
     #[test]
