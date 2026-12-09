@@ -25,7 +25,9 @@ mod mac {
     use objc2_foundation::{NSPoint, NSRect, NSSize};
     use wave_plugin_windows::header::{self, Part};
     use wave_plugin_windows::probe::{self, Mouse};
-    use wave_plugin_windows::{set_typing_keyboard, KeyEvent, Service, WindowEvent, WindowOptions, WindowSize};
+    use wave_plugin_windows::{
+        set_typing_keyboard, ChanEvent, InsertView, KeyEvent, Service, Strip, WindowEvent, WindowOptions, WindowSize,
+    };
 
     const TAG: u64 = 0x5eed;
 
@@ -115,6 +117,34 @@ mod mac {
         }
 
         let hy = probe::header_height() / 2.0;
+
+        // the mixer box: a click opens the insert list under it, in screen pixels like the
+        // window's position, whatever the Retina scale
+        let menus = Rc::new(RefCell::new(Vec::new()));
+        let mm = Rc::clone(&menus);
+        windows.set_channel_handler(Rc::new(move |_, e: &ChanEvent| {
+            if let ChanEvent::InsertMenu { at } = e {
+                mm.borrow_mut().push(*at);
+            }
+        }));
+        let strip = Strip { led: Some(true), knobs: Vec::new(), insert: Some(InsertView { label: "3".into(), auto: false }) };
+        windows.set_strip(TAG, Some(strip.clone())).unwrap();
+        let header =
+            header::Header { title: "Vitalium".into(), keys_button: header::KEYS_BUTTON, strip: Some(strip), ..Default::default() };
+        let (bx0, bx1) = header.layout(500, 1.0).span(Part::Insert).expect("the header has the mixer box");
+        let bx = f64::from(bx0 + bx1) / 2.0;
+        click(bx, hy);
+        let (wx, wy, ..) = windows.window_rect(TAG).unwrap();
+        let at = menus.borrow().first().copied().expect("the insert list asked for");
+        let (cx, cy) = (f64::from(wx) + bx * scale, f64::from(wy) + hy * scale);
+        assert!(
+            f64::from(at[0]) <= cx
+                && cx <= f64::from(at[2])
+                && f64::from(at[1]) <= cy + 2.0 * scale
+                && f64::from(at[3]) >= cy - 2.0 * scale,
+            "the list is placed at the box: {at:?} around the click at ({cx}, {cy})"
+        );
+        windows.set_strip(TAG, None).unwrap();
         // the gear: Synkopa's settings for this plugin
         click(part_x(500, Part::Settings), hy);
         assert_eq!(*settings.borrow(), vec![TAG]);

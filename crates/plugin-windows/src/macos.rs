@@ -412,10 +412,27 @@ fn primary_height(window: &NSWindow) -> f64 {
     NSScreen::screens(mtm).firstObject().map_or(0.0, |s| s.frame().size.height)
 }
 
-/// Put the window's top-left corner at (`x`, `y`) on screen (Tauri's physical coordinates).
+/// The backing scale of the screen that physical point (`x`, `y`) is on: each screen's points
+/// times its own scale, as tao reports positions on it. `None` off every screen.
+fn scale_at(window: &NSWindow, x: f64, y: f64) -> Option<f64> {
+    let mtm = MainThreadMarker::from(window);
+    let screens = NSScreen::screens(mtm);
+    let primary = primary_height(window);
+    (0..screens.count()).map(|i| screens.objectAtIndex(i)).find_map(|s| {
+        let f = s.frame();
+        let scale = s.backingScaleFactor().max(1.0);
+        let left = f.origin.x * scale;
+        let top = (primary - (f.origin.y + f.size.height)) * scale;
+        let inside = x >= left && x < left + f.size.width * scale && y >= top && y < top + f.size.height * scale;
+        inside.then_some(scale)
+    })
+}
+
+/// Put the window's top-left corner at (`x`, `y`) on screen (Tauri's physical coordinates),
+/// converted with the scale of the screen it lands on, not the one the editor is leaving.
 pub(crate) fn move_window(handle: isize, x: i32, y: i32) {
     let Some(m) = mac(handle) else { return };
-    let scale = m.window.backingScaleFactor().max(1.0);
+    let scale = scale_at(&m.window, f64::from(x), f64::from(y)).unwrap_or_else(|| m.window.backingScaleFactor().max(1.0));
     let top_left = NSPoint::new(f64::from(x) / scale, primary_height(&m.window) - f64::from(y) / scale);
     m.window.setFrameTopLeftPoint(top_left);
     m.placed.set(true);
@@ -558,10 +575,14 @@ fn draw_header(view: &HeaderView) {
 }
 
 /// The header's width (points) and a point of `event` in its top-down coordinates.
-fn header_point(view: &HeaderView, event: &NSEvent) -> (u32, i32, i32) {
+/// Where `event` is on the header, in the backing pixels the header is drawn in, and that scale:
+/// the shared header logic then hit-tests what was drawn, and places menus in screen pixels.
+fn header_point(view: &HeaderView, event: &NSEvent) -> (u32, i32, i32, f32) {
     let p = view.convertPoint_fromView(event.locationInWindow(), None);
     let b = view.bounds();
-    (b.size.width.max(0.0) as u32, p.x.floor() as i32, (b.size.height - p.y).floor() as i32)
+    let scale = view.window().map_or(1.0, |w| w.backingScaleFactor().max(1.0));
+    let px = |v: f64| (v * scale).floor() as i32;
+    ((b.size.width.max(0.0) * scale).round() as u32, px(p.x), px(b.size.height - p.y), scale as f32)
 }
 
 /// Command counts as Ctrl, as everywhere in the app's UI.
@@ -576,9 +597,9 @@ fn mods_of(flags: NSEventModifierFlags) -> crate::Mods {
 
 fn press(view: &HeaderView, event: &NSEvent, button: Button) {
     let Some(m) = mac(view.ivars().handle.get()) else { return };
-    let (w, x, y) = header_point(view, event);
+    let (w, x, y, scale) = header_point(view, event);
     // may run the app's handlers
-    let action = m.state.pointer_down(w, x, y, 1.0, button, mods_of(event.modifierFlags()));
+    let action = m.state.pointer_down(w, x, y, scale, button, mods_of(event.modifierFlags()));
     m.header.setNeedsDisplay(true);
     if action == PressAction::Move {
         // AppKit's own move loop: it returns when the button goes up
@@ -589,8 +610,8 @@ fn press(view: &HeaderView, event: &NSEvent, button: Button) {
 
 fn moved(view: &HeaderView, event: &NSEvent) {
     let Some(m) = mac(view.ivars().handle.get()) else { return };
-    let (w, x, y) = header_point(view, event);
-    if m.state.pointer_move(w, x, y, 1.0, mods_of(event.modifierFlags())) {
+    let (w, x, y, scale) = header_point(view, event);
+    if m.state.pointer_move(w, x, y, scale, mods_of(event.modifierFlags())) {
         m.header.setNeedsDisplay(true);
     }
 }
@@ -609,9 +630,10 @@ fn left(view: &HeaderView) {
 fn release(view: &HeaderView, event: &NSEvent) {
     let handle = view.ivars().handle.get();
     let Some(m) = mac(handle) else { return };
-    let (w, x, y) = header_point(view, event);
+    let (w, x, y, scale) = header_point(view, event);
+    // both in screen pixels: the insert list opens under the box on a Retina screen too
     let origin = outer_rect(handle).map_or((0, 0), |(x, y, _, _)| (x, y));
-    let clicked = m.state.pointer_up(w, x, y, 1.0, origin);
+    let clicked = m.state.pointer_up(w, x, y, scale, origin);
     m.header.setNeedsDisplay(true);
     if clicked == Some(Part::Pin) {
         // the toggle already happened in `header_click`: apply it
@@ -635,11 +657,11 @@ fn wheel(view: &HeaderView, event: &NSEvent) {
     } else {
         dy.signum() as i32
     };
-    let (w, x, y) = header_point(view, event);
+    let (w, x, y, scale) = header_point(view, event);
     let fine = event.modifierFlags().contains(NSEventModifierFlags::Shift);
     let mut repaint = false;
     for _ in 0..steps.unsigned_abs().min(20) {
-        repaint |= m.state.wheel(w, x, y, 1.0, steps > 0, fine);
+        repaint |= m.state.wheel(w, x, y, scale, steps > 0, fine);
     }
     if repaint {
         m.header.setNeedsDisplay(true);
