@@ -1,0 +1,116 @@
+// File ▸ Get free plugins…: the catalog for this OS, the check result per plugin, one-click
+// install with progress and cancel, removal, links that go through the backend, offline and
+// failure states, and the installed plugin reaching the plugin lists.
+import { fireEvent, render } from '@solidjs/testing-library';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MockBackend } from '../api/mock';
+import { t } from '../lib/i18n';
+import { nextTask, settle } from '../test/settle';
+import { closePluginStore, openPluginStore, STORE, setStoreQuery, setStoreKind } from '../state/pluginStore';
+import { pluginScan } from '../state/pluginScan';
+import { PluginStore } from './PluginStore';
+
+let mock: MockBackend;
+
+beforeEach(async () => {
+  const backend = await import('../api/backend');
+  mock = (await backend.getBackend()) as MockBackend;
+  mock.storeInstalled.clear();
+  mock.stemsOffline = false;
+  render(() => <PluginStore />);
+});
+afterEach(() => { closePluginStore(); setStoreQuery(''); setStoreKind('all'); settle(); vi.restoreAllMocks(); });
+
+const breathe = async (n = 3) => { for (let i = 0; i < n; i++) { await nextTask(); settle(); } };
+const until = async (f: () => boolean) => { for (let i = 0; i < 400 && !f(); i++) { await new Promise(r => setTimeout(r, 10)); settle(); } expect(f()).toBe(true); };
+const q = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s);
+const rows = () => [...document.querySelectorAll<HTMLElement>('[data-store-row]')].map(e => e.dataset.storeRow);
+const open = async () => { openPluginStore(); await until(() => !STORE.loading && !!STORE.cat); await breathe(); };
+const pick = async (id: string) => { fireEvent.click(q(`[data-store-row="${id}"]`)!); await breathe(); };
+
+describe('Plugin Store', () => {
+  it('lists one-click installs that work first, and filters by kind and text', async () => {
+    await open();
+    expect(rows()[0]).toBe('dexed');
+    expect(rows().slice(-2)).toEqual(['cardinal', 'chow-tape-model']); // developer installers last
+    setStoreKind('instrument'); await breathe();
+    expect(rows()).toEqual(['dexed', 'surge-xt', 'stochas']);
+    setStoreKind('all'); setStoreQuery('reverb'); await breathe();
+    expect(rows()).toEqual(['dragonfly-reverb']);
+    setStoreQuery('zzz'); await breathe();
+    expect(q('.pstore-list')!.textContent).toContain(t('d.store.noMatch'));
+  });
+
+  it('shows what the check found on this OS, with the problems', async () => {
+    await open();
+    await pick('gate12');
+    expect(q('[data-store-check]')!.dataset.storeCheck).toBe('fails');
+    expect(q('.pstore-check')!.textContent).toContain('crashed during `editor`');
+    expect(q('[data-store-go]')!.textContent).toBe(t('d.store.installAnyway'));
+    await pick('chow-tape-model');
+    expect(q('[data-store-go]')!.textContent).toContain(t('d.store.openDownload'));
+  });
+
+  it('installs with progress, then the plugin is in the installed list and the plugin scan', async () => {
+    await open();
+    await pick('surge-xt');
+    fireEvent.click(q('[data-store-go]')!);
+    await until(() => !!q('.pstore-progress'));
+    expect(q<HTMLButtonElement>('[data-store-row="dexed"]')).not.toBeNull();
+    await until(() => !STORE.job);
+    expect(STORE.cat!.plugins.find(p => p.id === 'surge-xt')!.installed).toBe('1.3.4');
+    expect(q('[data-store-remove]')).not.toBeNull();
+    await until(() => !!pluginScan()?.instruments?.some(p => p.name === 'Surge XT'));
+    setStoreKind('installed'); await breathe();
+    expect(rows()).toEqual(['surge-xt']);
+    fireEvent.click(q('[data-store-remove]')!);
+    await until(() => !STORE.cat!.plugins.find(p => p.id === 'surge-xt')!.installed);
+    await breathe();
+    expect(q('.pstore-list')!.textContent).toContain(t('d.store.noneInstalled'));
+  });
+
+  it('cancelling leaves nothing installed and no error', async () => {
+    await open();
+    await pick('dexed');
+    fireEvent.click(q('[data-store-go]')!);
+    await until(() => !!q('[data-store-cancel]'));
+    fireEvent.click(q('[data-store-cancel]')!);
+    await until(() => !STORE.job);
+    expect(STORE.cat!.plugins.find(p => p.id === 'dexed')!.installed).toBeNull();
+    expect(q('[data-store-error]')).toBeNull();
+  });
+
+  it('a failed install says why next to the plugin', async () => {
+    await open();
+    mock.stemsOffline = true;
+    await pick('dexed');
+    fireEvent.click(q('[data-store-go]')!);
+    await until(() => !STORE.job);
+    await breathe();
+    expect(q('[data-store-error]')!.textContent).toContain('offline');
+  });
+
+  it('opens links through the backend, never by URL from the page', async () => {
+    await open();
+    const spy = vi.spyOn(mock, 'storeOpen').mockResolvedValue();
+    await pick('chow-tape-model');
+    fireEvent.click(q('[data-store-link="source"]')!);
+    fireEvent.click(q('[data-store-link="donate"]')!);
+    expect(spy.mock.calls).toEqual([['chow-tape-model', 'source'], ['chow-tape-model', 'donate']]);
+    await pick('dexed');
+    expect(q('[data-store-link="donate"]')).toBeNull(); // no donation page listed
+  });
+
+  it('says when the list is the saved copy, and offers a retry when there is none', async () => {
+    mock.stemsOffline = true;
+    await open();
+    expect(q('.pstore-offline')!.textContent).toBe(t('d.store.offline'));
+    closePluginStore(); await breathe();
+    vi.spyOn(mock, 'storeCatalog').mockRejectedValue(new Error('the plugin catalog could not be downloaded: dns'));
+    openPluginStore();
+    await until(() => !STORE.loading);
+    await breathe();
+    // the list loaded before stays, with the reason this load failed
+    expect(q('.pstore-offline')!.textContent).toContain('dns');
+  });
+});

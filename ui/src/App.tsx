@@ -48,6 +48,7 @@ import { MusicDialog } from './views/MusicDialog';
 import { GenerateHost } from './views/GenerateDialog';
 import { NewProjectDialog } from './views/NewProjectDialog';
 import { StemsDialog } from './views/StemsDialog';
+import { PluginStore } from './views/PluginStore';
 import { AudioMidiDialog } from './views/AudioMidiDialog';
 import { MidiMapsDialog } from './views/MidiMapsDialog';
 import { closeStems, STEMS } from './state/stems';
@@ -480,6 +481,7 @@ export function App() {
       <MusicDialog />
       <NewProjectDialog />
       <StemsDialog />
+      <PluginStore />
       <GenerateHost />
       <AudioMidiDialog />
       <MidiMapsDialog />

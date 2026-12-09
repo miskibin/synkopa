@@ -33,6 +33,7 @@ mod plugin_header;
 mod plugin_loop;
 pub mod plugin_probe;
 mod plugin_snapshot;
+mod plugin_store;
 mod plugins;
 mod project_launch;
 mod recovery;
@@ -83,6 +84,8 @@ pub struct App {
     pub export_cancel: AtomicBool,
     /// Set to stop a running stem extraction or model download; flipped by `stems_cancel`.
     pub stems_cancel: AtomicBool,
+    /// Set to stop a Plugin Store download; flipped by `store_cancel`.
+    pub store_cancel: AtomicBool,
     /// Why the installed RMVPE model could not be used, if it could not.
     pub model_error: Mutex<Option<String>>,
     session: Mutex<Option<wave_session::Server>>,
@@ -1807,6 +1810,51 @@ async fn plugin_scan(app: St<'_>, rescan: bool) -> R<plugins::ScanResult> {
     tauri::async_runtime::spawn_blocking(move || actions::plugin_scan(&*a, rescan)).await.map_err(es)?
 }
 
+/// Plugin Store: the free-plugin catalog for this computer (a day-old copy unless `refresh`).
+#[tauri::command]
+async fn store_catalog(refresh: bool) -> R<plugin_store::StoreCatalog> {
+    tauri::async_runtime::spawn_blocking(move || actions::store_catalog(refresh)).await.map_err(es)?
+}
+
+/// Plugin Store: installs `id` (progress: `store-progress`), then rescans. `store_cancel` stops the download.
+#[tauri::command]
+async fn store_install(app: St<'_>, handle: AppHandle, id: String) -> R<plugin_store::StoreCatalog> {
+    app.store_cancel.store(false, Ordering::Relaxed);
+    let a = app.inner().clone();
+    let (h, pid) = (handle.clone(), id.clone());
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        actions::store_install(&*a, &pid, &a.store_cancel, &|done, total| {
+            let _ = h.emit("store-progress", json!({ "id": pid, "done": done, "total": total }));
+        })
+    })
+    .await
+    .map_err(es)?;
+    if let Err(e) = &res {
+        let _ = handle.emit("store-progress", json!({ "id": id, "done": 0, "total": 0, "error": e }));
+    }
+    res
+}
+
+#[tauri::command]
+async fn store_cancel(app: St<'_>) -> R<()> {
+    app.store_cancel.store(true, Ordering::Relaxed);
+    Ok(())
+}
+
+#[tauri::command]
+async fn store_uninstall(app: St<'_>, id: String) -> R<plugin_store::StoreCatalog> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::store_uninstall(&*a, &id)).await.map_err(es)?
+}
+
+/// Plugin Store: opens a plugin's `homepage`, `source`, `donate` or `download` page (or the
+/// catalog's own `list` page) in the system browser. The link is taken from the catalog.
+#[tauri::command]
+async fn store_open(id: String, which: String) -> R<()> {
+    let url = tauri::async_runtime::spawn_blocking(move || plugin_store::link(&id, &which)).await.map_err(es)??;
+    links::open_browser(&url)
+}
+
 #[tauri::command]
 async fn plugin_add(
     app: St<'_>,
@@ -2366,6 +2414,11 @@ pub fn run(project_arg: Option<&str>) {
             pick_cover_art,
             export_cancel,
             plugin_scan,
+            store_catalog,
+            store_install,
+            store_cancel,
+            store_uninstall,
+            store_open,
             plugin_search_folders,
             plugin_thumbnail,
             plugin_add,
@@ -2518,6 +2571,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         cli: Mutex::new(cli_shim::install()),
         export_cancel: AtomicBool::new(false),
         stems_cancel: AtomicBool::new(false),
+        store_cancel: AtomicBool::new(false),
         model_error: Mutex::new(None),
         session: Mutex::new(None),
         keys: keys::Keys::default(),

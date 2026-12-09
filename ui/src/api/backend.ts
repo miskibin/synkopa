@@ -7,7 +7,7 @@ import type { BeatRange } from '../lib/patLoop';
 import type { MidiMap, 
   ClipSample, PreviewWave,
   AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Relinked, RelinkSearch,
-  KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect,
+  KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect, StoreCatalog, StoreLink,
   AudioToMidiArgs, AudioToMidiResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress, ChordAnalysis, ChordDetail, ChordModelStatus, InsertChords, StructureModelStatus, StructureProgress, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult,
 } from './types';
 
@@ -64,6 +64,8 @@ export interface EventMap {
   /** Synkopa Instruments: the piano started loading, is ready, or is not on this computer. */
   'keys-status': KeysStatus;
   'model-progress': ModelProgress;
+  /** A Plugin Store download moved on, or failed (`error`). */
+  'store-progress': ModelProgress;
   /** `extractStems` moved on (stage, fraction of the separation done). */
   'stems-progress': StemsProgress;
   'structure-progress': StructureProgress;
@@ -407,6 +409,16 @@ export interface Backend {
   pluginThumbnail(path: string, cid: string): Promise<string | null>;
   pluginSearchFolders(path?: string, remove?: boolean): Promise<PluginFolders>;
   pluginScan(rescan: boolean): Promise<PluginScan>;
+  /** Plugin Store: free plugins for this computer (a copy up to a day old unless `refresh`; the saved copy when offline). */
+  storeCatalog(refresh: boolean): Promise<StoreCatalog>;
+  /** Downloads (progress: `store-progress`), checks size and SHA-256, installs into the user VST3 folder, rescans. */
+  storeInstall(id: string): Promise<StoreCatalog>;
+  /** Stops a `storeInstall` download; it then rejects with "install cancelled" and nothing changes. */
+  storeCancel(): Promise<void>;
+  /** Removes a plugin the store installed, then rescans. Rejects while the plugin is loaded (Windows). */
+  storeUninstall(id: string): Promise<StoreCatalog>;
+  /** Opens a store plugin's page (or the catalog's, `list`) in the system browser. */
+  storeOpen(id: string, which: StoreLink): Promise<void>;
   /** A plugin's own window (VST3; LV2 with an X11 interface on Linux) under Synkopa's header showing `label`. Rejects with
    *  `NO_EDITOR: …` when the plugin has no window of its own, and with the reason when none can be shown here. */
   pluginEditor(fxId: Id, open: boolean, label?: { title: string; subtitle: string }, pinned?: boolean, keysToPlugin?: boolean): Promise<void>;
@@ -777,6 +789,11 @@ export function tauriBackend(): Backend {
     pluginThumbnail: (path, cid) => invoke('plugin_thumbnail', { path, cid }),
     pluginSearchFolders: (path, remove) => invoke('plugin_search_folders', { path: path ?? null, remove: remove ?? false }),
     pluginScan: rescan => invoke('plugin_scan', { rescan }),
+    storeCatalog: refresh => invoke('store_catalog', { refresh }),
+    storeInstall: id => invoke('store_install', { id }),
+    storeCancel: () => invoke('store_cancel'),
+    storeUninstall: id => invoke('store_uninstall', { id }),
+    storeOpen: (id, which) => invoke('store_open', { id, which }),
     pluginEditor: (fxId, open, label, pinned, keysToPlugin) => invoke('plugin_editor', { fxId, open, title: label?.title, subtitle: label?.subtitle, pinned, keysToPlugin }),
     pluginTypingKeys: (on, scale) => invoke('plugin_typing_keys', { on, scale: scale ?? false }),
     pluginEditorOpen: fxId => invoke('plugin_editor_open', { fxId }),

@@ -1,6 +1,7 @@
 // What the Channel Rack and the Piano roll windows share: sizing hooks, the window frame
 // (move, resize and focus live in PanelFrame; here: keys that must not reach the playlist), channel and pattern menus.
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
+import { openPluginStore } from '../state/pluginStore';
 import { t, tName } from '../lib/i18n';
 import type { Channel, LibFile, LoopMode, Note, Pattern } from '../api/types';
 import { FACTORY_KIT, LIB_SCHEME } from '../lib/factory';
@@ -329,6 +330,7 @@ function pluginItems(pick: (p: InstrumentPick) => void, groupByVendor: boolean):
     for (const p of list) { const v = p.vendor || '—'; vendors.set(v, [...(vendors.get(v) ?? []), p]); }
     for (const [v, ps] of [...vendors].sort((a, b) => a[0].localeCompare(b[0]))) items.push({ t: 'sub', label: v, device: { t: 'plugin', instrument: true, name: v }, items: ps.map(item) });
   }
+  items.push({ t: 'item', label: t('d.store.menu'), title: t('d.store.menuTip'), act: () => openPluginStore('instrument') });
   items.push({ t: 'item', label: t('b.pe.menuRescan'), title: t('b.pe.menuRescanTip'), act: () => {
     say(t('b.pe.rescanning'));
     void runPluginScan(true).then(s => say(t('b.pe.rescanDone', { n: (s.instruments ?? []).length })));
