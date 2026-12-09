@@ -23,7 +23,7 @@ const buttons = () => [...document.querySelectorAll('button')];
 /** The dialog is up when all five genre tiles answer: template rows add aria-pressed
  *  buttons, so an exact count would be wrong. */
 const genresUp = async () => {
-  const labels = [t('d.starter.trap'), t('d.starter.house'), t('d.starter.lofi')];
+  const labels = [t('d.starter.trap'), t('d.starter.lofi')];
   await wait(() => {
     const tiles = [...document.querySelectorAll('[aria-pressed]')];
     expect(labels.every(l => tiles.some(b => b.textContent!.includes(l)))).toBe(true);
@@ -58,7 +58,7 @@ it('lists every genre and creates the picked one through the starter action', as
   const drums = ops.findIndex(o => o.op === 'putPattern' && o.pattern.name === 'Drums' && o.pattern.notes.length > 0);
   expect(setKey).toBeGreaterThan(-1);
   expect(drums).toBeGreaterThan(-1); // the drum lane is written into the batch
-  expect(ops.find(o => o.op === 'setBpm')).toMatchObject({ bpm: 140 }); // trap's tempo
+  expect(ops.find(o => o.op === 'setBpm')).toMatchObject({ bpm: 103 }); // trap's tempo
   const chords = ops.find(o => o.op === 'putChannel' && o.channel.kind === 'synth' && o.channel.synth.preset === 'Pad Dark');
   expect(chords).toBeTruthy(); // trap's pad preset
   expect(U.newProjWin).toBe(false); // the dialog closed on success

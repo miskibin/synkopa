@@ -34,32 +34,55 @@ afterEach(() => { mock.dispose(); });
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0)); };
 const undone = (st: Parameters<typeof guide.tasks>[0]) => guide.tasks(st).filter(x => !x.done).map(x => x.id);
 
-it('a genre opens an empty one-bar beat with its kit, tempo, key and loop', async () => {
+it('trap opens an empty two-bar beat with its kit, the 808 row, tempo, key and loop', async () => {
   guide.openGuide();
-  expect(await guide.guideStart('house')).toBe(true);
+  expect(await guide.guideStart('trap')).toBe(true);
   await flush();
   const p = store.S.project;
   expect(guide.G.stage).toBe('drums');
-  expect(p.bpm).toBe(124);
+  expect(p.bpm).toBe(103);
+  expect(p.key).toBe(0);
   expect(p.loop).toEqual({ a: 0, b: 16 });
   const drums = p.patterns.find(x => x.id === guide.G.pat!.drums)!;
-  expect(drums.len).toBe(4);
+  expect(drums.len).toBe(8);
   expect(drums.notes.length).toBe(0);
+  expect(guide.G.pat!.bass).toBeNull(); // the 808 is a row of the beat
   expect(p.patterns.filter(x => guide.G.pat && Object.values(guide.G.pat).includes(x.id)).every(x => x.notes.length === 0)).toBe(true);
-  expect(undone('drums')).toEqual(['Kick', 'Clap', 'Hat', 'listen']);
+  expect(undone('drums')).toEqual(['Kick', 'Clap', 'Hat', 'Snare', '808', 'listen']); // the rack's row order
+  // playlist rows close up: drums, chords, melody
+  expect(p.clips.filter(c => c.kind === 'pat').map(c => c.track).sort()).toEqual([0, 0, 1, 2]);
+});
+
+it('the fill writes the drums but leaves the 808 and the melody to the user', async () => {
+  guide.openGuide();
+  await guide.guideStart('trap');
+  await flush();
+  const b808 = guide.G.kit['808']!;
+  expect(guide.rackHints(guide.G.pat!.drums)?.get(guide.G.kit.Kick!)).toEqual([0, 9, 16, 30]);
+  await guide.guideFill('drums');
+  await flush();
+  expect(undone('drums')).toEqual(['808', 'listen']);
+  expect(guide.rackHints(guide.G.pat!.drums)?.get(b808)).toEqual([0, 9, 16, 30]);
+  // the user's 808 hits (plain rack steps, the sample's root) survive a second fill
+  const pt = store.S.project.patterns.find(x => x.id === guide.G.pat!.drums)!;
+  const hit = (step: number) => ({ ch: b808, step, len: 1, v: 0.8, trig: true, pan: 0, fine: 0, slide: false, muted: false });
+  await edit.commit([{ op: 'putPattern', pattern: { ...store.plain(pt), notes: [...store.plain(pt).notes, ...[0, 9, 16, 30].map(hit)] } }], 'test');
+  await guide.guideFill('drums');
+  await flush();
+  expect(undone('drums')).toEqual(['listen']);
 });
 
 it('drum tasks tick off from the notes themselves; the hint follows the current row', async () => {
   guide.openGuide();
-  await guide.guideStart('house');
+  await guide.guideStart('lofi');
   await flush();
   const kick = guide.G.kit.Kick!;
-  expect(guide.rackHints(guide.G.pat!.drums)?.get(kick)).toEqual([0, 4, 8, 12]);
+  expect(guide.rackHints(guide.G.pat!.drums)?.get(kick)).toEqual([0, 7, 10]);
   const pt = store.S.project.patterns.find(x => x.id === guide.G.pat!.drums)!;
   const hit = (step: number) => ({ ch: kick, step, len: 1, v: 0.8, trig: true, pan: 0, fine: 0, slide: false, muted: false });
-  await edit.commit([{ op: 'putPattern', pattern: { ...store.plain(pt), notes: [hit(0), hit(4)] } }], 'test');
+  await edit.commit([{ op: 'putPattern', pattern: { ...store.plain(pt), notes: [hit(0), hit(7)] } }], 'test');
   await flush();
-  expect(guide.rackHints(guide.G.pat!.drums)?.get(kick)).toEqual([8, 12]); // only what is left
+  expect(guide.rackHints(guide.G.pat!.drums)?.get(kick)).toEqual([10]); // only what is left
   await guide.guideFill('drums');
   await flush();
   expect(undone('drums')).toEqual(['listen']);
@@ -82,11 +105,14 @@ it('melody brings in chords and bass once; arrange and export complete the song'
   const p = () => store.S.project;
   const notesOf = (id: number) => p().patterns.find(x => x.id === id)!.notes.length;
   expect(notesOf(guide.G.pat!.chords)).toBeGreaterThan(0);
-  expect(notesOf(guide.G.pat!.bass)).toBeGreaterThan(0);
+  expect(notesOf(guide.G.pat!.bass!)).toBeGreaterThan(0);
   expect(undone('melody')).toEqual(['notes', 'pitches', 'listen']);
   guide.guideHeard(); // playing before there is a melody hears nothing of it
   expect(undone('melody')).toEqual(['notes', 'pitches', 'listen']);
-  await guide.guideFill('melody');
+  // no fill for the melody: the user draws it (here: four notes, three pitches)
+  const mel = p().patterns.find(x => x.id === guide.G.pat!.melody)!;
+  const n = (step: number, pitch: number) => ({ ch: guide.G.melodyCh!, step, len: 2, p: pitch, v: 0.8, trig: false, pan: 0, fine: 0, slide: false, muted: false });
+  await edit.commit([{ op: 'putPattern', pattern: { ...store.plain(mel), notes: [n(0, 69), n(4, 72), n(8, 76), n(12, 69)] } }], 'test');
   await flush();
   expect(undone('melody')).toEqual(['listen']);
   guide.guideHeard();
@@ -112,7 +138,7 @@ it('closing the guide keeps the project', async () => {
   guide.closeGuide();
   expect(guide.G.open).toBe(false);
   expect(store.S.project.patterns.length).toBe(pats);
-  expect(store.S.project.bpm).toBe(140);
+  expect(store.S.project.bpm).toBe(103);
 });
 
 it('leaving while the sounds load stops the start', async () => {

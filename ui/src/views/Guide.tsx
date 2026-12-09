@@ -25,7 +25,7 @@ const discord = () => void be().openDiscord().catch(e => notify(t('a.mn.discordF
 function MiniBeat(props: { id: StarterId }) {
   const style = STYLES.find(s => s.id === props.id)!;
   const kind = (st: number) => {
-    const at = style.drums.filter(v => v.steps.includes(st)).map(v => v.kit);
+    const at = style.drums.filter(v => v.kit !== '808' && v.steps.includes(st)).map(v => v.kit);
     return at.includes('Kick') ? 'kick' : at.includes('Snare') || at.includes('Clap') ? 'snare' : at.length ? 'hat' : '';
   };
   return (
@@ -97,7 +97,7 @@ function StageBody(props: { stage: GuideStage }): JSX.Element {
   );
 }
 
-const FILL = { drums: 'g.fill.drums', melody: 'g.fill.melody', arrange: 'g.fill.arrange' } as const;
+const FILL = { drums: 'g.fill.drums', arrange: 'g.fill.arrange' } as const;
 const NEXT = { melody: 'g.next.melody', arrange: 'g.next.arrange', export: 'g.next.export' } as const;
 
 function Coach(props: { stage: GuideStage }) {
@@ -105,7 +105,8 @@ function Coach(props: { stage: GuideStage }) {
   const done = () => list().every(x => x.done);
   const i = () => GUIDE_STAGES.indexOf(props.stage);
   const next = () => GUIDE_STAGES[i() + 1];
-  const fillable = () => props.stage !== 'export';
+  // the melody is the user's own: no fill for it
+  const fillable = () => props.stage === 'drums' || props.stage === 'arrange';
   const clearable = () => props.stage === 'drums' || props.stage === 'melody';
   return (
     <aside class="gcoach" aria-live="polite">
@@ -124,7 +125,7 @@ function Coach(props: { stage: GuideStage }) {
         <p class="gwin">{t('g.exported')}</p>
       </Show>
       <div class="gacts">
-        <Show when={fillable()}><button class="smallbtn" onClick={() => void guideFill(props.stage)}>{t(FILL[props.stage as Exclude<GuideStage, 'export'>])}</button></Show>
+        <Show when={fillable()}><button class="smallbtn" onClick={() => void guideFill(props.stage)}>{t(FILL[props.stage as 'drums' | 'arrange'])}</button></Show>
         <Show when={clearable()}><button class="smallbtn" onClick={() => void guideClear(props.stage)}>{t('g.clear')}</button></Show>
         <Show when={props.stage === 'export'}><button class="smallbtn" onClick={() => goStage('export')}>{t('g.exportOpen')}</button></Show>
         <span class="gspacer" />

@@ -6,7 +6,7 @@
 // of doing the same thing all count. Leaving for the full studio keeps the project.
 import { batch, createStore } from '../lib/reactive';
 import type { Id, Op, Pattern, Project } from '../api/types';
-import { t } from '../lib/i18n';
+import { t, type TranslationKey } from '../lib/i18n';
 import { be } from '../api/backend';
 import { plain, S } from './store';
 import { say, setU, U } from './ui';
@@ -14,7 +14,7 @@ import { acceptReply, commit, enqueue } from './edit';
 import { afterProjectLoad, guardUnsaved, importStarterFiles, play, stop } from './actions';
 import { projectId as projectInstanceId } from './keySuggest';
 import { openRack, selectChannel, setGuidePanes, setPatMode, setRackFilter } from './pattern';
-import { DRUMS, laneClips, starterPlan, starterStyle, STARTER_CANON_SEED, type KitName, type StarterId, type StarterPlan } from './starter';
+import { DRUMS, laneClips, planLanes, starterPlan, starterStyle, STARTER_CANON_SEED, type KitName, type StarterId, type StarterPlan } from './starter';
 
 export type GuideStage = 'drums' | 'melody' | 'arrange' | 'export';
 export const GUIDE_STAGES: GuideStage[] = ['drums', 'melody', 'arrange', 'export'];
@@ -25,7 +25,8 @@ interface GuideState {
   stage: GuideStage | null;
   genre: StarterId | null;
   busy: boolean;
-  pat: { drums: Id; bass: Id; chords: Id; melody: Id } | null;
+  /** `bass` null: the 808 is a row of the beat (trap), written in the drum step. */
+  pat: { drums: Id; bass: Id | null; chords: Id; melody: Id } | null;
   kit: Partial<Record<KitName, Id>>;
   melodyCh: Id | null;
   /** The user has played the step's part (its listening task): the drums once a note is in,
@@ -83,12 +84,11 @@ export async function guideStart(genre: StarterId): Promise<boolean> {
     const mine = projectInstanceId();
     const src = await importStarterFiles(genre);
     if (!src || projectInstanceId() !== mine || !live()) return false;
-    const p = starterPlan(S.project, genre, STARTER_CANON_SEED, src, 1);
-    const empty = (pt: Pattern | null) => (pt ? { ...pt, notes: [] } : null);
-    const pats = [empty(p.drums), empty(p.bass), empty(p.chords), empty(p.melody)];
+    const p = starterPlan(S.project, genre, STARTER_CANON_SEED, src, starterStyle(genre).drumLoop ?? 1);
+    const pats = planLanes(p).map(pt => ({ ...pt, notes: [] }));
     const ops: Op[] = [
       ...p.setup,
-      ...pats.flatMap(pt => (pt ? [{ op: 'putPattern', pattern: pt } as Op] : [])),
+      ...pats.map(pt => ({ op: 'putPattern', pattern: pt } as Op)),
       laneClips(pats, LOOP_BEATS),
       { op: 'setLoop', loop: { a: 0, b: LOOP_BEATS } },
     ];
@@ -96,7 +96,7 @@ export async function guideStart(genre: StarterId): Promise<boolean> {
     plan = p;
     batch(() => {
       setG({ genre, stage: 'drums', kit: p.kit, melodyCh: p.ch.melody, heard: { drums: false, melody: false }, exported: null,
-        pat: { drums: p.drums.id, bass: p.bass.id, chords: p.chords.id, melody: p.melody?.id ?? p.chords.id } });
+        pat: { drums: p.drums.id, bass: p.bass?.id ?? null, chords: p.chords.id, melody: p.melody?.id ?? p.chords.id } });
       setPatMode(false);
       setU('pat', p.drums.id);
     });
@@ -156,15 +156,20 @@ async function ensureBacking() {
   const p = S.project;
   const ops: Op[] = [];
   if (!patOf(p, G.pat.chords)?.notes.length) ops.push({ op: 'putPattern', pattern: plan.chords });
-  if (!patOf(p, G.pat.bass)?.notes.length) ops.push({ op: 'putPattern', pattern: plan.bass });
+  if (plan.bass && !patOf(p, plan.bass.id)?.notes.length) ops.push({ op: 'putPattern', pattern: plan.bass });
   if (ops.length) await commit(ops, t('g.backing'));
 }
 
-/** "Fill it for me": the recipe's version of the stage's part, replacing the user's. */
+/** "Fill it for me": the recipe's version of the stage's part, replacing the user's. The
+ *  melody and the 808 stay the user's own: the fill writes the drums around them. */
 export async function guideFill(stage: GuideStage) {
   if (!plan || !ours()) return;
-  if (stage === 'drums') await commit([{ op: 'putPattern', pattern: plan.drums }], t('g.fillDrums'));
-  if (stage === 'melody' && plan.melody) await commit([{ op: 'putPattern', pattern: plan.melody }], t('g.fillMelody'));
+  if (stage === 'drums') {
+    const ch808 = G.kit['808'];
+    const mine = (patOf(S.project, plan.drums.id)?.notes ?? []).filter(n => n.ch === ch808).map(n => plain(n));
+    const notes = [...plan.drums.notes.filter(n => n.ch !== ch808), ...mine];
+    await commit([{ op: 'putPattern', pattern: { ...plan.drums, notes } }], t('g.fillDrums'));
+  }
   if (stage === 'arrange') await commit(arrangement(), t('g.fillArrange'));
 }
 
@@ -179,15 +184,17 @@ export async function guideClear(stage: GuideStage) {
 /** A 14-bar song from the lanes: a 4-bar intro without drums and bass, the full loop, a
  *  2-bar breakdown of chords alone, the full loop again. */
 function arrangement(): Op[] {
-  const pats = [G.pat!.drums, G.pat!.bass, G.pat!.chords, G.pat!.melody].map(id => patOf(S.project, id) ?? null);
-  const [drums, bass, chords, melody] = pats;
-  const del = S.project.clips.filter(c => c.kind === 'pat' && pats.some(pt => pt?.id === c.ref)).map(c => c.id);
+  const g = G.pat!;
+  // the playlist rows, in the order the start laid them (a style without a bass lane closes up)
+  const rows = [g.drums, ...(g.bass != null ? [g.bass] : []), g.chords, g.melody].map(id => patOf(S.project, id) ?? null);
+  const only = (...ids: Id[]) => rows.map(pt => (pt && ids.includes(pt.id) ? pt : null));
+  const del = S.project.clips.filter(c => c.kind === 'pat' && rows.some(pt => pt?.id === c.ref)).map(c => c.id);
   return [
     ...(del.length ? [{ op: 'removeClips', ids: del } as Op] : []),
-    laneClips([null, null, chords, melody], 16, 0),
-    laneClips([drums, bass, chords, melody], 16, 16),
-    laneClips([null, null, chords, null], 8, 32),
-    laneClips([drums, bass, chords, melody], 16, 40),
+    laneClips(only(g.chords, g.melody), 16, 0),
+    laneClips(rows, 16, 16),
+    laneClips(only(g.chords), 8, 32),
+    laneClips(rows, 16, 40),
   ];
 }
 
@@ -201,8 +208,9 @@ export interface GuideTask {
 
 /** The steps a drum task asks for: the recipe's, but a busy hat line (rolls, skips) is
  *  taught as the hits on its eighths — the fill adds the rest. */
-const teachSteps = (kit: KitName, steps: number[]) =>
-  kit === 'Hat' && steps.length > 8 ? steps.filter(st => st % 2 === 0) : steps;
+const teachSteps = (kit: KitName, steps: number[], loop: number) =>
+  kit === 'Hat' && steps.length > 8 * loop ? steps.filter(st => st % 2 === 0) : steps;
+const KIT_KEY: Partial<Record<KitName, string>> = { Kick: 'kick', Snare: 'snare', Clap: 'clap', Hat: 'hat', '808': '808' };
 const stepsText = (steps: number[]) => steps.map(s => s + 1).join(' · ');
 
 /** The tasks of `stage`, each checked against the project. */
@@ -212,14 +220,19 @@ export function tasks(stage: GuideStage): GuideTask[] {
   const p = S.project;
   if (stage === 'drums') {
     const pt = patOf(p, G.pat.drums);
-    const teach = style.drums.filter(v => v.kit !== 'Open Hat' && v.kit !== 'Perc');
+    const loop = style.drumLoop ?? 1;
+    // in the rack's own row order, so the checklist reads top to bottom like the rows
+    const row = (k: KitName) => (p.channels ?? []).findIndex(c => c.id === G.kit[k]);
+    const teach = style.drums.filter(v => KIT_KEY[v.kit]).sort((a, b) => row(a.kit) - row(b.kit));
     const out: GuideTask[] = teach.map(v => {
       const ch = G.kit[v.kit]!;
-      const have = new Set((pt?.notes ?? []).filter(n => n.ch === ch && n.step < 16).map(n => Math.round(n.step)));
-      const want = teachSteps(v.kit, v.steps);
+      const have = new Set((pt?.notes ?? []).filter(n => n.ch === ch && n.step < 16 * loop).map(n => Math.round(n.step)));
+      const want = teachSteps(v.kit, v.steps, loop);
       const left = want.filter(s => !have.has(s));
-      const name = t(`g.kit.${v.kit === 'Clap' ? 'clap' : v.kit === 'Snare' ? 'snare' : v.kit === 'Hat' ? 'hat' : 'kick'}`);
-      const label = want.length === 8 && want.every((s, k) => s === k * 2) ? t('g.t.drumEighths', { name })
+      const name = t(`g.kit.${KIT_KEY[v.kit]}` as TranslationKey);
+      // the 808 is the bass: it lands with the kick, so the step says so
+      const label = v.kit === '808' ? t('g.t.808', { steps: stepsText(want) })
+        : want.length === 8 * loop && want.every((s, k) => s === k * 2) ? t('g.t.drumEighths', { name, last: 16 * loop - 1 })
         : want.length === 1 ? t('g.t.drumOne', { name, step: want[0] + 1 }) : t('g.t.drum', { name, steps: stepsText(want) });
       return { id: v.kit, label, done: left.length === 0, hint: { ch, steps: left } };
     });
