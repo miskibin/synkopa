@@ -34,6 +34,8 @@ export interface KitVoice {
   kit: KitName; steps: number[]; vel: number; accent?: number[];
   rolls?: { step: number; len: number; semi?: number }[];
   vol?: number; semis?: number[];
+  /** The channel's sampler transpose in semitones (the 808 an octave up, where it is heard). */
+  tune?: number;
 }
 
 /** A melody step: `step` beats into the bar, `tone` indexes the chord's stack (0 root,
@@ -87,7 +89,7 @@ export const STYLES: (StarterStyle & { id: StarterId })[] = [
   {
     // a two-bar trap loop: tight kick and clean snare layered with a warm clap, eighth hats
     // with a roll and a triplet turn, and the 808 under the kick (its sample sits on C, so
-    // the key is C minor and a plain step plays the root)
+    // the key is C minor and a plain step plays the root; tuned up to C2, as C1 is felt more than heard)
     id: 'trap', bpm: 103, key: 0, scale: 2, bars: 4, template: 'andalusian', seventh: false,
     chords: { preset: 'Pad Dark' }, melody: { keys: 'grand-piano' }, bass: null,
     stabs: [[0, 3.75]],
@@ -105,7 +107,7 @@ export const STYLES: (StarterStyle & { id: StarterId })[] = [
       { kit: 'Hat', steps: [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30], vel: 0.8, accent: [0, 16], vol: 0.453,
         rolls: [{ step: 7, len: 0.25 }, { step: 7.25, len: 0.25 }, { step: 7.5, len: 0.25 }, { step: 7.75, len: 0.25 },
           { step: 29.333, len: 1.333, semi: -3 }, { step: 30.667, len: 1.333, semi: -3 }] },
-      { kit: '808', steps: [0, 9, 16, 30], vel: 1.0, vol: 0.487, semis: [0, 0, -4, 12] },
+      { kit: '808', steps: [0, 9, 16, 30], vel: 1.0, vol: 0.487, semis: [0, 0, -4, 0], tune: 12 },
     ],
     fx: {
       bass: [{ type: 'sat', params: { auto: 1, drive: 72.7, highcut: 20000, hq: 0, lowcut: 10, mix: 100, out: 0, punish: 0, steep: 0, style: 0, thump: 0, tone: 0 } }],
@@ -157,7 +159,7 @@ const factoryFile = (file: string): FactoryFile => {
  *  Kick/Clap/Hat/Snare), re-pointed at `source` when the genre brings its own sample, or a
  *  new sampler channel when the project has none by that name. Without a `source` the
  *  new project's own kit sample is kept. */
-function kitChannel(p: Project, kit: KitName, source?: Id, file?: string, vol = VOL_UNITY, insert: Id | null = null): { id: Id; ops: Op[] } {
+function kitChannel(p: Project, kit: KitName, source?: Id, file?: string, vol = VOL_UNITY, insert: Id | null = null, tune = 0): { id: Id; ops: Op[] } {
   const have = p.channels?.find(c => c.kind === 'sample' && c.name === kit);
   if (have && have.kind === 'sample') {
     if ((source == null || have.source === source) && have.group === DRUMS && have.vol === vol) return { id: have.id, ops: [] };
@@ -166,7 +168,7 @@ function kitChannel(p: Project, kit: KitName, source?: Id, file?: string, vol = 
   const base = STARTER_KIT.find(([, n]) => n === kit)?.[0];
   const f = factoryFile(file ?? base ?? 'hat-808-open.flac');
   const src = source ?? p.sources.find(x => x.path === libPath(f.file))?.id ?? allocId();
-  const c: Channel = { id: allocId(), name: kit, group: DRUMS, color: f.color, kind: 'sample', source: src, sampler: samplerDefault(), vol, pan: 0, mute: false, solo: false, insert, root: f.root };
+  const c: Channel = { id: allocId(), name: kit, group: DRUMS, color: f.color, kind: 'sample', source: src, sampler: { ...samplerDefault(), semi: tune }, vol, pan: 0, mute: false, solo: false, insert, root: f.root };
   return { id: c.id, ops: [{ op: 'putChannel', channel: c }] };
 }
 
@@ -338,7 +340,7 @@ export function starterPlan(p: Project, id: StarterId, seed: number, src: Starte
   for (const v of style.drums) {
     if (kit[v.kit] != null) continue;
     // the 808 is the bass: it plays through the Bass insert (its drive) like a bass lane would
-    const ch = kitChannel(p, v.kit, src.kit?.[v.kit], style.kit[v.kit], v.vol ?? fader(mix.drums), v.kit === '808' ? 5 : null);
+    const ch = kitChannel(p, v.kit, src.kit?.[v.kit], style.kit[v.kit], v.vol ?? fader(mix.drums), v.kit === '808' ? 5 : null, v.tune);
     push(...ch.ops);
     kit[v.kit] = ch.id;
   }

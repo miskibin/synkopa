@@ -142,11 +142,13 @@ describe('starterOps composition', () => {
     const kickCh = store.S.project.channels!.find(c => c.name === 'Kick')!.id;
     const kicks = drums.notes.filter(n => n.ch === kickCh).map(n => n.step);
     expect(kicks).toEqual([0, 32].flatMap(o => KICK.trap.map(s => o + s)));
-    const ch808 = (ops as Array<{ op: string; channel?: { id: number; name: string } }>).find(o => o.op === 'putChannel' && o.channel?.name === '808')!.channel!.id;
+    const c808 = (ops as Array<{ op: string; channel?: { id: number; name: string; sampler?: { semi: number } } }>).find(o => o.op === 'putChannel' && o.channel?.name === '808')!.channel!;
+    const ch808 = c808.id;
+    expect(c808.sampler!.semi).toBe(12); // a plain step sounds C2 (65 Hz), not the barely audible C1
     const bass = drums.notes.filter(n => n.ch === ch808);
     expect(bass.map(n => n.step)).toEqual(kicks);
-    // root C1 (the sample's own pitch), down to Ab0 in bar 2, up an octave at the turn
-    expect(bass.slice(0, 4).map(n => n.p)).toEqual([24, 24, 20, 36]);
+    // the root, down a major third in bar 2 (Ab1 with the tune), back to the root at the turn
+    expect(bass.slice(0, 4).map(n => n.p)).toEqual([24, 24, 20, 24]);
     // the hat roll and triplets play off the grid; the taught hats stay on the eighths
     const hatCh = store.S.project.channels!.find(c => c.name === 'Hat')!.id;
     const offGrid = drums.notes.filter(n => n.ch === hatCh && !Number.isInteger(n.step));

@@ -62,9 +62,9 @@ export const test = base.extend<{ app: Page }>({
     // the unlocked drag; the locked path is covered by the unit tests (ui/Knob.test.tsx).
     await page.addInitScript(() => { delete (Element.prototype as { requestPointerLock?: unknown }).requestPointerLock; });
     await page.goto('/');
-    // a fresh profile is offered the demo project; the journeys keep the sketch the mock starts with
-    const welcome = page.getByRole('dialog', { name: 'Welcome to Synkopa' });
-    await welcome.getByRole('button', { name: 'Close' }).click();
+    // a fresh profile opens the guided start; the journeys leave it for the full studio and keep the sketch the mock starts with
+    const welcome = page.getByRole('dialog', { name: 'Make your first beat' });
+    await welcome.getByRole('button', { name: 'Full studio' }).first().click();
     await expect(welcome).toBeHidden();
     await use(page);
     expect(errors, 'uncaught errors in the page').toEqual([]);
