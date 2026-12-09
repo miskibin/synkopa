@@ -112,7 +112,7 @@ export async function importFiles(paths: string[], at?: { track: number; beat: n
   } catch (err) { say(t('d.br.loadfail', { err: String(err) })); }
 }
 
-/** Import files without a place in the Playlist (a MIDI file still opens the import dialog). */
+/** Import files without a place in the Playlist (a MIDI file or a score still opens the import dialog). */
 function importLoose(paths: string[], samples: SampleFile[] = []) {
   const midi = paths.find(f => /\.midi?$/i.test(f));
   if (midi) {
@@ -120,16 +120,28 @@ function importLoose(paths: string[], samples: SampleFile[] = []) {
     paths = paths.filter(f => !/\.midi?$/i.test(f));
     if (!paths.length) return;
   }
+  const score = paths.find(f => isScore(f));
+  if (score) {
+    void A.musicxmlImport({ path: score });
+    paths = paths.filter(f => !isScore(f));
+    if (!paths.length) return;
+  }
   return importFiles(paths, undefined, samples);
 }
 /** Import at a client point if it is over the playlist grid. */
 export function importAt(paths: string[], x: number, y: number, alt = false, samples: SampleFile[] = [], fit = false) {
   const p = gridPoint(x, y);
-  // a MIDI file opens the import dialog (its pattern goes where it was dropped); audio is loaded
+  // a MIDI file or a score opens the import dialog (its pattern goes where it was dropped); audio is loaded
   const midi = paths.find(f => /\.midi?$/i.test(f));
   if (midi) {
     void A.midiImport({ path: midi, ...(p.inside && p.track >= 0 ? { track: p.track, beat: Math.max(0, snapFloor(p.beat, A.snapUnit(alt))) } : {}) });
     paths = paths.filter(f => !/\.midi?$/i.test(f));
+    if (!paths.length) return;
+  }
+  const score = paths.find(f => isScore(f));
+  if (score) {
+    void A.musicxmlImport({ path: score, ...(p.inside && p.track >= 0 ? { track: p.track, beat: Math.max(0, snapFloor(p.beat, A.snapUnit(alt))) } : {}) });
+    paths = paths.filter(f => !isScore(f));
     if (!paths.length) return;
   }
   if (!p.inside || p.track < 0) return importFiles(paths, undefined, samples);
@@ -641,6 +653,8 @@ function fileTarget(x: number, y: number, doc: Document = document): SampleDrop 
   return { kind: w || el?.closest('.rackwin') ? 'append' : 'import' };
 }
 const isMidi = (path: string) => /\.midi?$/i.test(path);
+/** A MusicXML score: it opens the import dialog like a MIDI file (never a sample). */
+const isScore = (path: string) => /\.(musicxml|xml)$/i.test(path);
 /**
  * Where a MIDI file dropped at `x, y` goes into an existing channel (FL): onto the Piano roll, the
  * channel it edits; onto a Channel Rack row, that channel — in the current pattern either way.
@@ -687,17 +701,18 @@ const dropIndex = (d: { kind: 'before' | 'after'; channel: Channel }) => () => {
  * the sample (the other files follow it as new channels); elsewhere they go to the Playlist / the project.
  */
 function dropFiles(files: SampleFile[], x: number, y: number, alt: boolean, fromLibrary = false, doc: Document = document) {
-  const midi = files.find(f => isMidi(f.path)), into = midi && midiTarget(x, y, doc);
+  // a MusicXML score opens the same import dialog a MIDI file does (its part into the channel, or a new pattern)
+  const midi = files.find(f => isMidi(f.path) || isScore(f.path)), into = midi && midiTarget(x, y, doc);
   if (midi && into) {
     // into the channel under the pointer, not a new "Synkopa Piano" channel; audio dropped with it
     // goes where audio goes
-    void A.midiImport({ path: midi.path, into: { pattern: into.pattern, ch: into.ch.id } });
-    files = files.filter(f => !isMidi(f.path));
+    void (isScore(midi.path) ? A.musicxmlImport : A.midiImport)({ path: midi.path, into: { pattern: into.pattern, ch: into.ch.id } });
+    files = files.filter(f => !isMidi(f.path) && !isScore(f.path));
     if (!files.length) return;
   }
   const d = fileTarget(x, y, doc);
-  const audio = files.filter(f => !isMidi(f.path));
-  // a MIDI file is never a sample: the import dialog handles it (and whatever came with it) as before
+  const audio = files.filter(f => !isMidi(f.path) && !isScore(f.path));
+  // a MIDI file or a score is never a sample: the import dialog handles it (and whatever came with it) as before
   if (d.kind === 'import' || audio.length < files.length) {
     // a detached panel's window (its Mixer, say) has no Playlist to place at: into the project
     if (doc !== document) return void importLoose(files.map(f => f.path), audio);
@@ -737,7 +752,7 @@ let osPaths: string[] = [];
 export function osDragOver(x: number, y: number, paths: string[] = [], doc: Document = document): boolean {
   // the files are named when the drag enters the window, not on every move
   if (paths.length) osPaths = paths;
-  const label = osPaths.some(isMidi) ? midiOver(x, y, doc) : sampleOver(x, y, doc);
+  const label = osPaths.some(p => isMidi(p) || isScore(p)) ? midiOver(x, y, doc) : sampleOver(x, y, doc);
   // the label follows the pointer in the main window only (over a detached panel the marked row says it)
   setU('ghost', label && doc === document ? { x: x + 12, y: y + 8, name: label, color: '#47b8a8' } : null);
   return label != null;
@@ -804,7 +819,7 @@ function FileRow(props: { f: LibFile; k: string; depth: number }) {
         e.preventDefault(); setLib('sel', { key: props.k, path: f.path }); listEl?.focus({ preventScroll: true });
         // FL: the press itself plays the sample, from the top every time (a second click never stops it; Esc does)
         startPreview(f);
-        dragGhost(e, f.name, color ?? '#47b8a8', () => {}, (x, y, alt) => dropFiles([f], x, y, alt, true), isMidi(f.path) ? midiOver : sampleOver);
+        dragGhost(e, f.name, color ?? '#47b8a8', () => {}, (x, y, alt) => dropFiles([f], x, y, alt, true), isMidi(f.path) || isScore(f.path) ? midiOver : sampleOver);
       }}>
       <span class="fico" style={{ color: color ?? 'var(--fg4)' }}><Glyph g={libFileGlyph(f)} size={11} /></span>
       <span class="ell nm">{f.name.replace(/\.[^.]+$/, '')}</span>

@@ -23,7 +23,7 @@ import { openMenu, openRename, say, setU, U, type MenuItem, type PatWin } from '
 import { APP_GLYPH, libGlyph, PICK_GLYPH, synthCategoryGlyph } from '../ui/menuIcons';
 import { pluginDevice } from '../ui/deviceIcons';
 import { theme } from '../ui/theme';
-import { midiExport, midiImport } from '../state/actions';
+import { midiExport, midiImport, musicxmlImport } from '../state/actions';
 
 /** Size of an element, tracked. */
 export function useSize(el: () => HTMLElement | undefined) {
@@ -143,6 +143,7 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
     { t: 'sub', label: t('b.pe.replace'), items: replacementItems(p => replaceChannel(c, p), f => void replaceWithFile(c, f)) },
     ...clipboardItems,
     { t: 'item', label: t('d.midi.mnImportCh'), title: t('d.midi.mnImportChTip'), act: () => void midiImport({ into: { pattern: pt.id, ch: c.id } }) },
+    { t: 'item', label: t('d.xml.mnImportCh', { name: c.name }), title: t('d.xml.mnImportChTip'), act: () => void musicxmlImport({ into: { pattern: pt.id, ch: c.id } }) },
     { t: 'sub', label: t('b.st.outMidi'), items: midiOutItems(c, x, y) },
     { t: 'sep' },
     { t: 'chips', label: t('b.pe.fillEvery'), options: fills.map(({ step }) => String(step)), active: -1,

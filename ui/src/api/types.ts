@@ -1213,6 +1213,28 @@ export interface MidiImportResult {
   revision: number; warnings?: string[]; tempoSet?: boolean;
 }
 export interface MidiExportResult { out: string; what: string; tracks: number; notes: number; bpm: number }
+/** One part of a MusicXML file: how full it is, for the import picker. */
+export interface MusicXmlPart { index: number; name: string; measures: number; notes: number; staves: number }
+/** One tempo mark of a MusicXML file, for the project's tempo map. */
+export interface MusicXmlTempoPoint { beat: number; bpm: number }
+/** `musicxml_inspect`: a score's parts, its first signature and its tempo marks. */
+export interface MusicXmlInfo {
+  path: string; title?: string; parts: MusicXmlPart[]; num: number; den: number; fifths: number; mode?: string;
+  tempoPoints: MusicXmlTempoPoint[]; projectBpm: number;
+}
+export interface MusicXmlImportArgs {
+  path: string; parts?: number[]; setTempo?: boolean; routeFree?: boolean; beat?: number; track?: number;
+  /** One part's notes into a channel of a pattern instead of a new pattern. */
+  into?: { pattern: Id; ch: Id; replace?: boolean };
+}
+export interface MusicXmlImportResult {
+  patternId: Id; channelIds: Id[]; clipId?: Id | null; track?: number; beat?: number; len?: number; bar?: number;
+  tempoSet?: boolean;
+  /** The into-a-channel import's answer instead of the pattern fields above. */
+  notes?: number;
+  revision: number;
+}
+export interface MusicXmlExportResult { out: string; what: string; measures: number; notes: number; dropped: number; quantized: number; bpm: number }
 
 /** One installed effect (`plugin_scan`). `unsupported`: why it cannot be used here (an LV2 host feature it needs). */
 export interface PluginInfo { format: PluginFormat; path: string; cid: string; name: string; vendor: string; category: string; unsupported?: string }
