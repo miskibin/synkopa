@@ -28,7 +28,7 @@ fn score_file(d: &Path) -> (PathBuf, Vec<InNote>) {
     let melody = [n(72, 0.0, 4.0), n(71, 4.0, 2.0), n(67, 6.0, 2.0), n(69, 8.0, 4.0), n(72, 12.0, 4.0)];
     let chords = [n(48, 0.0, 16.0), n(55, 0.0, 16.0), n(60, 8.0, 8.0), n(64, 8.0, 8.0)];
     let notes: Vec<InNote> = melody.iter().chain(chords.iter()).copied().collect();
-    let score = notation::notate(&notes, 4.0, Some(0), 1);
+    let score = notation::notate(&notes, 4.0, 16.0, Some(0), 1);
     let path = d.join("sketch.musicxml");
     std::fs::write(&path, musicxml::write(&score, Some("Sketch"), "Piano", Some(97.0))).unwrap();
     (path, notes)
@@ -73,12 +73,14 @@ fn import_makes_a_pattern_and_the_export_round_trips_it() {
     let d = tmp("roundtrip");
     let (path, notes) = score_file(&d);
     let doc = Files.create("empty").unwrap();
-    let r = call(&*doc, "musicxml_import", json!({ "path": path, "setTempo": true, "beat": 4 }));
+    let r = call(&*doc, "musicxml_import", json!({ "path": path, "setTempo": true }));
     assert_eq!(r["tempoSet"], true);
     assert_eq!(r["bar"], 4.0);
-    assert_eq!(r["beat"], 4.0);
+    assert_eq!(r["beat"], 0.0);
+    // the clip and the pattern agree in beats: the sketch is one bar, not sixteen beats
+    assert_eq!(r["len"], 4.0, "the clip is sized in beats");
     assert_eq!(r["channelIds"].as_array().unwrap().len(), 1, "one Keys channel for the one part");
-    // the project took the score's tempo
+    // the project took the score's tempo (the score opens at beat 0, placed at beat 0)
     let ctx = call(&*doc, "context", json!({ "full": true }));
     let bpm = ctx["bpm"].as_f64().or(ctx["project"]["bpm"].as_f64()).unwrap_or(0.0);
     assert!((bpm - 97.0).abs() < 0.01, "{bpm}");
@@ -94,11 +96,25 @@ fn import_makes_a_pattern_and_the_export_round_trips_it() {
 }
 
 #[test]
+fn a_score_placed_later_keeps_the_project_tempo_until_it_starts() {
+    let d = tmp("placement");
+    let (path, _) = score_file(&d);
+    let doc = Files.create("empty").unwrap();
+    let r = call(&*doc, "musicxml_import", json!({ "path": path, "setTempo": true, "beat": 16 }));
+    assert_eq!(r["tempoSet"], true);
+    // the score opens at 97 but starts at beat 16: beats 0–16 keep the project's tempo
+    let ctx = call(&*doc, "context", json!({ "full": true }));
+    let bpm = ctx["bpm"].as_f64().or(ctx["project"]["bpm"].as_f64()).unwrap_or(0.0);
+    assert!((bpm - 128.0).abs() < 0.01, "base tempo untouched, got {bpm}");
+    std::fs::remove_dir_all(&d).ok();
+}
+
+#[test]
 fn key_and_meter_travel_with_the_notes_when_adopted() {
     let d = tmp("adopt");
     // an Eb-major 7/8 score: three held notes, one measure
     let notes = [n(63, 0.0, 4.0), n(65, 4.0, 3.0), n(67, 7.0, 7.0)];
-    let score = notation::notate(&notes, 3.5, Some(3), 1);
+    let score = notation::notate(&notes, 3.5, 14.0, Some(3), 1);
     let path = d.join("adopt.musicxml");
     std::fs::write(&path, musicxml::write(&score, None, "Piano", None)).unwrap();
     let doc = Files.create("empty").unwrap();

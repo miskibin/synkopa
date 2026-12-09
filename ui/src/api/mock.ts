@@ -114,13 +114,16 @@ function keyScaleFromFifths(fifths: number, mode: string | undefined): { key: nu
     default: return { key: major, scale: 1 };
   }
 }
-/** score_actions.rs `sig_transitions`: the meter changes of the score's first part (the opener
- *  is implicit 4/4, so a plain 4/4 score has none). */
-function sigTransitions(measures: readonly { num: number; den: number }[]): SigPoint[] {
+/** score_actions.rs `sig_transitions`: the meter changes of the score's first part. An explicit
+ *  opening signature travels too (a 4/4 score adopted into a 7/8 project still opens its
+ *  section in 4/4); a score that never states one stays silent, as MIDI's implicit 4/4 does. */
+function sigTransitions(measures: readonly { num: number; den: number; timeExplicit?: boolean }[]): SigPoint[] {
   const out: SigPoint[] = [];
-  let beat = 0, cur = { num: 4, den: 4 };
+  let beat = 0, cur: { num: number; den: number } | null = null;
   for (const m of measures) {
-    if (m.num !== cur.num || m.den !== cur.den) { cur = { num: m.num, den: m.den }; out.push({ beat, num: m.num, den: m.den }); }
+    const changed = cur === null ? (m.timeExplicit === true || m.num !== 4 || m.den !== 4) : m.num !== cur.num || m.den !== cur.den;
+    if (changed) out.push({ beat, num: m.num, den: m.den });
+    cur = { num: m.num, den: m.den };
     beat += (m.num * 4) / m.den;
   }
   return out;
@@ -2286,7 +2289,7 @@ export class MockBackend implements Backend {
       // a mark at beat 0 (the import sets the project tempo to it) and one at beat 8 (the tempo map)
       tempo: [{ beat: 0, bpm: 97 }, { beat: 8, bpm: 105 }],
       // the parts share the meter map, as a score's parts do
-      measures: [{ num: 4, den: 4 }, { num: 4, den: 4 }, { num: 6, den: 8 }, { num: 6, den: 8 }],
+      measures: [{ num: 4, den: 4, timeExplicit: true }, { num: 4, den: 4, timeExplicit: true }, { num: 6, den: 8, timeExplicit: true }, { num: 6, den: 8, timeExplicit: true }],
       parts, projectBpm: this.p.bpm,
     };
   }
@@ -2313,9 +2316,15 @@ export class MockBackend implements Backend {
       const into = a.into, pat = this.p.patterns.find(x => x.id === into.pattern);
       if (!pat) throw new Error(`no pattern ${into.pattern}`);
       if (!this.p.channels?.some(c => c.id === into.ch)) throw new Error(`no channel ${into.ch}`);
-      const notes = [...(into.replace ? pat.notes.filter(n => n.ch !== into.ch) : pat.notes), ...picks[0].raw.map(n => note(into.ch, n))];
-      this.p = applyAll(this.p, [{ op: 'putPattern', pattern: { ...structuredClone(pat), notes } }]);
-      this.pushUndo(prev); this.changed();
+      const next: Pattern = { ...structuredClone(pat), notes: [...(into.replace ? pat.notes.filter(n => n.ch !== into.ch) : pat.notes), ...picks[0].raw.map(n => note(into.ch, n))] };
+      // replacing the channel's notes replaces its loop too: notes beyond a loop that stays
+      // behind sit in the pattern without ever playing (score_actions.rs removes it)
+      if (into.replace && next.channelLoops) {
+        delete next.channelLoops[String(into.ch)];
+        if (!Object.keys(next.channelLoops).length) delete next.channelLoops;
+      }
+      this.p = applyAll(this.p, [{ op: 'putPattern', pattern: next }]);
+      this.pushUndo(prev, 'Import MusicXML'); this.changed();
       return { patternId: pat.id, channelIds: [into.ch], notes: picks[0].raw.length, revision: this.revision };
     }
     // engine.rs `apply_with_library_labeled`: all of it is one undo step named "Import MusicXML"
@@ -2330,8 +2339,9 @@ export class MockBackend implements Backend {
       ops.push({ op: 'setKey', key, scale });
       if (sigs.length) ops.push({ op: 'setSigPoints', points: sigs.map(s => ({ beat: s.beat + insBeat, num: s.num, den: s.den })) });
       if (f.tempo.length) {
-        // the base tempo is the score's first mark (a later first mark leaves the project's alone)
-        if (f.tempo[0].beat <= 1e-9) ops.push({ op: 'setBpm', bpm: Math.min(300, Math.max(20, f.tempo[0].bpm)) });
+        // the base tempo moves only when the score's first mark IS the song's first beat;
+        // the map is REPLACED (one musical decision, one undo back), as the midi import does
+        if (f.tempo[0].beat <= 1e-9 && insBeat <= 1e-9) ops.push({ op: 'setBpm', bpm: Math.min(300, Math.max(20, f.tempo[0].bpm)) });
         ops.push({ op: 'setTempoPoints', points: f.tempo.map(t => ({ beat: t.beat + insBeat, bpm: t.bpm, ramp: false })) });
       }
     }
@@ -2350,13 +2360,15 @@ export class MockBackend implements Backend {
       ops.splice(ops.findIndex(o => o.op === 'putChannel'), 0, ...plan.inserts.map(m => ({ op: 'putInsert', insert: m } as Op)));
       plan.ids.forEach((id, k) => { made[k].insert = id; });
     }
-    const end = Math.max(...picks.flatMap(p => p.raw.map(n => n[1] + n[2])));
+    // the pattern's own fit in BEATS (Pattern::content_len_in), not raw steps: the clip and
+    // the reply must agree with the pattern the engine refits on putPattern
+    const end = Math.max(0, ...picks.flatMap(p => p.raw.map(n => (n[1] + n[2]) / 4)));
     // whole bars of the signature where the pattern lands — under the map as the batch leaves it
     // (the score's meters, when the import adopts them)
     const beat = Math.max(0, a.beat ?? 0);
     const map = a.setTempo && sigs.length ? compiledSig(sigs.map(s => ({ beat: s.beat + beat, num: s.num, den: s.den }))) : compiledSig(this.p.sigPoints);
     const bar = barBeatsAt(map, beat);
-    const len = Math.max(bar, Math.ceil((end / bar - 1e-6)) * bar);
+    const len = Math.min(TOTAL_BEATS, Math.max(bar, Math.ceil(end / bar - 1e-6) * bar));
     const pat: Pattern = { id: patternId, name: (a.path.split(/[\\/]/).pop() ?? 'Score').replace(/\.[^.]+$/, ''), color: '#7c8cf8', len, minLen: bar, bar, notes };
     ops.push({ op: 'putPattern', pattern: pat });
     const free = (t: number) => !this.p.clips.some(c => c.track === t && c.start < beat + len && c.start + c.len > beat);

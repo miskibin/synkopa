@@ -52,6 +52,10 @@ pub struct XmlMeasure {
     /// The time signature in effect (4/4 when the file never says).
     pub num: u8,
     pub den: u8,
+    /// The measure states its signature itself (not the reader's 4/4 default): an
+    /// explicit opening signature travels with an adoption even when it is 4/4.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub time_explicit: bool,
     /// The key signature in effect.
     pub fifths: i8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -169,7 +173,7 @@ fn write_part(w: &mut Writer<Vec<u8>>, score: &Score, tempo: Option<f64>) -> io:
                     write_note(w, ev, chord, xml_voice, tuplet_role(events, ei))?;
                     last_start = Some(start);
                 }
-                prev_cursor = measure_cursor(&voice_events, *staff, *voice);
+                prev_cursor = measure_cursor(&voice_events, *staff, *voice, m as u64 * measure.units as u64);
             }
             Ok(())
         })?;
@@ -195,13 +199,13 @@ fn voice_events_of(score: &Score, m: u32) -> Vec<(u8, u8, Vec<&crate::notation::
 }
 
 /// Units the voice timeline of (staff, voice) spans: what a `<backup>` before it rewinds.
-fn measure_cursor(voice_events: &[(u8, u8, Vec<&crate::notation::NotEvent>)], staff: u8, voice: u8) -> String {
+fn measure_cursor(voice_events: &[(u8, u8, Vec<&crate::notation::NotEvent>)], staff: u8, voice: u8, mu_start: u64) -> String {
     let Some((_, _, events)) = voice_events.iter().find(|(s, v, _)| *s == staff && *v == voice) else {
         return "0".into();
     };
     let mut cursor = 0i64;
     for ev in events {
-        let start = (ev.onset as f64 * UNITS_PER_STEP).round() as i64;
+        let start = (ev.onset as f64 * UNITS_PER_STEP).round() as i64 - mu_start as i64;
         // Chord members share an onset and do not advance the cursor.
         if start >= cursor {
             cursor = start + ev.units as i64;
@@ -277,6 +281,10 @@ fn write_note(w: &mut Writer<Vec<u8>>, ev: &crate::notation::NotEvent, chord: bo
     let voice_s = xml_voice.to_string();
     let units_s = ev.units.to_string();
     w.create_element("note").write_inner_content(|w| {
+        // MusicXML's full-note group: the chord marker comes first, before the pitch/rest.
+        if chord {
+            w.create_element("chord").write_empty()?;
+        }
         if ev.rest {
             if ev.measure_rest {
                 w.create_element("rest").with_attribute(("measure", "yes")).write_empty()?;
@@ -302,9 +310,6 @@ fn write_note(w: &mut Writer<Vec<u8>>, ev: &crate::notation::NotEvent, chord: bo
         }
         if ev.tie_start {
             w.create_element("tie").with_attribute(("type", "start")).write_empty()?;
-        }
-        if chord {
-            w.create_element("chord").write_empty()?;
         }
         w.create_element("voice").write_text_content(BytesText::new(voice_s.as_str()))?;
         w.create_element("type").write_text_content(BytesText::new(&ev.note_type))?;
@@ -372,6 +377,10 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
     let mut cursor = 0u64;
     let mut last_start = 0u64;
     let mut parsed_notes = 0usize;
+    // A pickup measure (`implicit="yes"`) advances by what it actually contains, not by its
+    // nominal signature length.
+    let mut implicit_measure = false;
+    let mut measure_max = 0u64;
     struct Builder {
         chord: bool,
         rest: bool,
@@ -468,11 +477,14 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                         notes: Vec::new(),
                         num: carried.as_ref().map(|m| m.num).unwrap_or(4),
                         den: carried.as_ref().map(|m| m.den).unwrap_or(4),
+                        time_explicit: false,
                         fifths: carried.as_ref().map(|m| m.fifths).unwrap_or(0),
                         mode: carried.and_then(|m| m.mode),
                     });
+                    implicit_measure = attr(e, "implicit").as_deref() == Some("yes");
                     cursor = 0;
                     last_start = 0;
+                    measure_max = 0;
                 }
                 stack.push(name);
             }
@@ -512,6 +524,7 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                         if let Some(m) = measure.as_mut() {
                             if let Ok(n) = text.parse::<u8>() {
                                 m.num = n;
+                                m.time_explicit = true;
                             }
                         }
                     }
@@ -519,6 +532,7 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                         if let Some(m) = measure.as_mut() {
                             if let Ok(d) = text.parse::<u8>() {
                                 m.den = d;
+                                m.time_explicit = true;
                             }
                         }
                     }
@@ -558,13 +572,14 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                         }
                     }
                     ("backup", "duration") => {
-                        if let Ok(d) = text.parse::<u64>() {
-                            cursor = cursor.saturating_sub(d);
+                        if let Ok(d) = text.parse::<f64>() {
+                            cursor = cursor.saturating_sub((d / divisions * 48.0).round() as u64);
                         }
                     }
                     ("forward", "duration") => {
-                        if let Ok(d) = text.parse::<u64>() {
-                            cursor += d;
+                        if let Ok(d) = text.parse::<f64>() {
+                            cursor += (d / divisions * 48.0).round() as u64;
+                            measure_max = measure_max.max(cursor);
                         }
                     }
                     ("pitch", "octave") => {
@@ -594,6 +609,8 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                     ("note", "note") => {}
                     ("measure", "note") => {
                         if let (Some(b), Some(m), Some(_part)) = (note.take(), measure.as_mut(), out.parts.last_mut()) {
+                            // the cursor runs in internal units (48 per quarter), whatever
+                            // the file's divisions are
                             let start = if b.chord { last_start } else { cursor };
                             let midi = if b.rest { None } else { Some(letter_midi(b.letter, b.alter, b.octave)) };
                             let len = (b.duration / divisions * 48.0).round() as u32;
@@ -620,8 +637,9 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                                 });
                             }
                             if !b.chord {
-                                cursor += b.duration as u64;
+                                cursor += ((b.duration / divisions) * 48.0).round() as u64;
                                 last_start = start;
+                                measure_max = measure_max.max(cursor);
                             }
                         }
                     }
@@ -634,8 +652,11 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                                     m.num, m.den
                                 ));
                             }
-                            measure_units += m.num as u64 * 192 / m.den as u64;
-                            measure_start_beat += crate::notation::time_sig_to_bar(m.num, m.den);
+                            // A pickup measure fills as far as its voices reached; a regular
+                            // measure lasts its signature's length.
+                            let advance = if implicit_measure { measure_max.max(2) } else { m.num as u64 * 192 / m.den as u64 };
+                            measure_units += advance;
+                            measure_start_beat += advance as f64 / 48.0;
                             part.measures.push(m);
                         }
                     }
@@ -670,33 +691,49 @@ fn attr(e: &quick_xml::events::BytesStart, key: &str) -> Option<String> {
         .and_then(|a| a.normalized_value(quick_xml::XmlVersion::Explicit1_0).ok().map(|v| v.to_string()))
 }
 
-/// Re-join what notation chopped: consecutive tied noteheads of one voice become the
-/// original held note again.
+/// Re-join what notation chopped: tied noteheads of one voice become the original held
+/// note again. The open tie is found by voice, staff and pitch at the expected next onset,
+/// so an unrelated note in between does not break the chain, and a chord member's
+/// continuation re-enters its own note.
 pub fn join_ties(notes: &[XmlNote]) -> Vec<XmlNote> {
     let mut sorted: Vec<XmlNote> = notes.to_vec();
     sorted.sort_by_key(|n| (n.start, n.voice, n.staff, n.midi));
     let mut out: Vec<XmlNote> = Vec::with_capacity(sorted.len());
+    // (voice, staff, pitch) → index into `out` of the notehead an open tie hangs from.
+    let mut open: HashMap<(i32, u32, u8), usize> = HashMap::new();
     for n in sorted {
-        let joined = match out.last_mut() {
-            Some(prev)
-                if !n.chord
-                    && !n.rest
-                    && prev.tie_start
-                    && n.tie_stop
-                    && !prev.rest
-                    && prev.midi == n.midi
-                    && prev.voice == n.voice
-                    && prev.staff == n.staff
-                    && prev.start + prev.len == n.start =>
-            {
-                prev.len += n.len;
-                prev.tie_start = n.tie_start;
-                true
+        if n.rest {
+            out.push(n);
+            continue;
+        }
+        let key = (n.voice, n.staff, n.midi.unwrap_or(0));
+        let joined = if n.tie_stop {
+            match open.get(&key).copied() {
+                Some(ix) => {
+                    let prev = &out[ix];
+                    if prev.tie_start && prev.start + prev.len == n.start {
+                        let carried = n.tie_start;
+                        out[ix].len += n.len;
+                        if carried {
+                            open.insert(key, ix);
+                        } else {
+                            open.remove(&key);
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                }
+                None => false,
             }
-            _ => false,
+        } else {
+            false
         };
         if !joined {
             out.push(n);
+            if n.tie_start {
+                open.insert(key, out.len() - 1);
+            }
         }
     }
     out
@@ -742,7 +779,8 @@ mod tests {
     /// The round trip the importer relies on: notate → write → parse → join → the notes
     /// we started with (quantized to the grid).
     fn round_trip(notes: &[InNote], bar: f64, key: Option<u8>, scale: u32) -> Vec<XmlNote> {
-        let score = notate(notes, bar, key, scale);
+        let total = notes.iter().map(|n| f64::from(n.step) + f64::from(n.len.max(0.25))).fold(0.0, f64::max);
+        let score = notate(notes, bar, total, key, scale);
         let bytes = write(&score, Some("Test"), "Piano", Some(120.0));
         let parsed = parse(&bytes).expect("parse");
         let part = parsed.parts.first().expect("part");
@@ -798,7 +836,7 @@ mod tests {
 
     #[test]
     fn key_time_and_mode_survive_the_round_trip() {
-        let score = notate(&[n(63, 0.0, 4.0)], 3.5, Some(3), 1);
+        let score = notate(&[n(63, 0.0, 4.0)], 3.5, 4.0, Some(3), 1);
         let bytes = write(&score, None, "Piano", None);
         let parsed = parse(&bytes).expect("parse");
         let m = &parsed.parts[0].measures[0];
@@ -807,7 +845,7 @@ mod tests {
 
     #[test]
     fn tempo_is_written_and_read() {
-        let score = notate(&[n(60, 0.0, 4.0)], 4.0, Some(0), 1);
+        let score = notate(&[n(60, 0.0, 4.0)], 4.0, 16.0, Some(0), 1);
         let parsed = parse(&write(&score, None, "Piano", Some(97.5))).expect("parse");
         assert_eq!(parsed.tempo, vec![(0.0, 97.5)]);
     }
@@ -815,7 +853,7 @@ mod tests {
     #[test]
     fn accidental_spelling_is_in_the_document() {
         // Eb major: the Db gets a flat glyph; the Eb needs none.
-        let score = notate(&[n(63, 0.0, 1.0), n(61, 1.0, 1.0)], 4.0, Some(3), 1);
+        let score = notate(&[n(63, 0.0, 1.0), n(61, 1.0, 1.0)], 4.0, 17.0, Some(3), 1);
         let xml = String::from_utf8(write(&score, None, "Piano", None)).expect("utf8");
         assert!(xml.contains("<accidental>flat</accidental>"));
         assert!(xml.contains("<alter>-1</alter>"));
@@ -825,7 +863,7 @@ mod tests {
     #[test]
     fn a_musically_valid_document_structure() {
         // The shape MuseScore expects: partwise, one part, two staves, divisions, key, time.
-        let score = notate(&[n(60, 0.0, 16.0)], 4.0, Some(0), 1);
+        let score = notate(&[n(60, 0.0, 16.0)], 4.0, 16.0, Some(0), 1);
         let xml = String::from_utf8(write(&score, Some("Sketch"), "Grand piano", None)).expect("utf8");
         assert!(xml.contains("<score-partwise version=\"4.0\">"));
         assert!(xml.contains("<work-title>Sketch</work-title>"));
@@ -885,5 +923,101 @@ mod tests {
         let notes = join_ties(&f.parts[0].measures[0].notes);
         assert_eq!(strip_rests(notes), vec![(60, 0, 192)]);
         // divisions = 480: 1920 units of 480 = one whole note = 192 units of 48.
+    }
+
+    #[test]
+    fn onsets_normalize_with_the_file_divisions() {
+        // Two quarters at divisions 480: the second starts at 48 internal units, not 480.
+        let doc = r#"<?xml version="1.0"?><score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1"><measure number="1">
+    <attributes><divisions>480</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+    <note><pitch><step>C</step><octave>4</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type></note>
+    <note><pitch><step>D</step><octave>4</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type></note>
+  </measure></part>
+</score-partwise>"#;
+        let f = parse(doc.as_bytes()).expect("parse");
+        assert_eq!(strip_rests(join_ties(&f.parts[0].measures[0].notes)), vec![(60, 0, 48), (62, 48, 48)]);
+    }
+
+    #[test]
+    fn a_pickup_measure_advances_by_what_it_holds() {
+        // One quarter marked implicit in 4/4: the next measure's notes land at beat 1, and
+        // a tempo mark in the pickup's measure reads at beat 0.
+        let doc = r#"<?xml version="1.0"?><score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="0" implicit="yes">
+      <attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <direction placement="up"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>90</per-minute></metronome></direction-type><sound tempo="90"/></direction>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+    </measure>
+    <measure number="1">
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>
+    </measure>
+  </part>
+</score-partwise>"#;
+        let f = parse(doc.as_bytes()).expect("parse");
+        assert_eq!(f.tempo, vec![(0.0, 90.0)], "the pickup's tempo mark is its real beat");
+        let m2 = &f.parts[0].measures[1];
+        assert_eq!(strip_rests(m2.notes.clone()), vec![(62, 48, 192)], "measure 2 starts at beat 1");
+    }
+
+    #[test]
+    fn join_ties_survive_an_intervening_note() {
+        // G4 tied over the second beat with a bass note starting between its halves: the
+        // chain is found by voice, staff and pitch, not by neighborhood.
+        let g1 =
+            XmlNote { midi: Some(67), start: 0, len: 48, voice: 1, staff: 1, chord: false, tie_start: true, tie_stop: false, rest: false };
+        let bass = XmlNote {
+            midi: Some(48),
+            start: 36,
+            len: 48,
+            voice: 1,
+            staff: 2,
+            chord: false,
+            tie_start: false,
+            tie_stop: false,
+            rest: false,
+        };
+        let g2 =
+            XmlNote { midi: Some(67), start: 48, len: 48, voice: 1, staff: 1, chord: false, tie_start: false, tie_stop: true, rest: false };
+        let joined = join_ties(&[g1, bass, g2]);
+        let g: Vec<&XmlNote> = joined.iter().filter(|n| n.midi == Some(67)).collect();
+        assert_eq!(g.len(), 1);
+        assert_eq!((g[0].start, g[0].len), (0, 96));
+    }
+
+    #[test]
+    fn chord_heads_come_before_their_pitch() {
+        // MusicXML's full-note group: <chord/> precedes <pitch>, or the schema rejects the
+        // file (our own reader is order-tolerant, so check the document).
+        let score = notate(&[n(60, 0.0, 16.0), n(64, 0.0, 16.0)], 4.0, 16.0, Some(0), 1);
+        let xml = String::from_utf8(write(&score, None, "Piano", None)).expect("utf8");
+        let chord_note = xml.split("<note>").find(|s| s.contains("<chord/>")).expect("a chord note");
+        let pitch_at = chord_note.find("<pitch>").expect("pitch inside the same note");
+        let chord_at = chord_note.find("<chord/>").expect("chord inside the same note");
+        assert!(chord_at < pitch_at, "chord marker first: {chord_note}");
+    }
+
+    #[test]
+    fn backups_stay_inside_their_measure() {
+        // Two measures, both staves busy in both: every <backup> rewinds one measure, not
+        // an absolute position that crosses the barline.
+        let notes = [
+            n(72, 0.0, 16.0),
+            n(67, 16.0, 8.0),
+            n(72, 24.0, 8.0), // treble
+            n(48, 0.0, 16.0),
+            n(43, 16.0, 16.0), // bass
+        ];
+        let score = notate(&notes, 4.0, 32.0, Some(0), 1);
+        let xml = String::from_utf8(write(&score, None, "Piano", None)).expect("utf8");
+        for d in xml.match_indices("<backup>").filter_map(|(i, _)| {
+            xml[i..].lines().nth(2).and_then(|l| l.trim().strip_prefix("<duration>").and_then(|s| s.strip_suffix("</duration>")))
+        }) {
+            let d: u64 = d.parse().expect("duration number");
+            assert!(d <= 192, "backup {d} crosses the measure");
+        }
     }
 }

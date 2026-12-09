@@ -58,17 +58,20 @@ describe('MusicXML scores', () => {
     const r = await mock.musicxmlImport({ path: FILE, parts: [0, 1], setTempo: true, beat: 8 });
     await sync();
     const P = store.S.project;
-    expect(P.bpm).toBe(97);
+    // placed at beat 8, the score opens there: the beats before it keep the project's tempo
+    // (the base moves only when the score's first mark lands at project beat zero)
+    expect(P.bpm).toBe(128);
     // the key (Eb major) and the maps travel with the notes: the score's beat-8 marks land at
     // the insertion beat + 8
     expect(P.key).toBe(3);
     expect(P.scale).toBe(1);
     expect(P.tempoPoints).toEqual([{ beat: 8, bpm: 97, ramp: false }, { beat: 16, bpm: 105, ramp: false }]);
-    expect(P.sigPoints).toEqual([{ beat: 16, num: 6, den: 8 }]);
+    // the score states its opening 4/4 explicitly, so it travels even into another meter
+    expect(P.sigPoints).toEqual([{ beat: 8, num: 4, den: 4 }, { beat: 16, num: 6, den: 8 }]);
     const pat = P.patterns.find(p => p.id === r.patternId)!;
     expect(pat.name).toBe('Sketch');
     expect(pat.notes).toHaveLength(11);
-    expect(P.clips.find(c => c.id === r.clipId)).toMatchObject({ kind: 'pat', ref: r.patternId, start: 8, len: 16 });
+    expect(P.clips.find(c => c.id === r.clipId)).toMatchObject({ kind: 'pat', ref: r.patternId, start: 8, len: 4 });
     const chans = r.channelIds.map(id => P.channels!.find(c => c.id === id)!);
     expect(chans.map(c => [c.kind, c.name])).toEqual([['keys', 'Piano'], ['keys', 'Cello']]);
     expect(pat.notes.filter(n => n.ch === chans[0].id).map(n => n.p)).toEqual([72, 71, 67, 69, 72, 48, 55, 60, 64]);

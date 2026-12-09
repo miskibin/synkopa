@@ -22,10 +22,10 @@ use crate::midi_actions::InsertRouter;
 /// The verbs this module answers (`crate::musicxml`'s whitelist walks it, like `crate::midi`).
 pub const COMMANDS: &[&str] = &["musicxml_inspect", "musicxml_import", "musicxml_export"];
 
-pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>) -> Option<R<Value>> {
+pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, label: Option<&str>) -> Option<R<Value>> {
     Some(match cmd {
         "musicxml_inspect" => inspect(app, a),
-        "musicxml_import" => import(app, a, if_revision),
+        "musicxml_import" => import(app, a, if_revision, label),
         "musicxml_export" => export(app, a),
         _ => return None,
     })
@@ -98,17 +98,23 @@ pub fn inspect(app: &dyn Host, a: &Value) -> R<Value> {
     }))
 }
 
-/// The first part's meter changes as `(beat, num, den)` transitions (the opener is
-/// implicit 4/4, as MusicXML reads and MIDI imports).
+/// The first part's meter changes as `(beat, num, den)` transitions. An explicit opening
+/// signature travels too — a 4/4 score adopted into a 7/8 project still opens its section
+/// in 4/4 — while a score that never states one stays silent, as MIDI's implicit 4/4 does.
 fn sig_transitions(f: &MusicXmlFile, ix: usize) -> Vec<(f64, u8, u8)> {
     let mut out = vec![];
     let mut beat = 0.0;
-    let mut cur = (4u8, 4u8);
+    let mut cur: Option<(u8, u8)> = None;
     for m in &f.parts[ix].measures {
-        if (m.num, m.den) != cur {
-            cur = (m.num, m.den);
-            out.push((beat, cur.0, cur.1));
+        let sig = (m.num, m.den);
+        let changed = match cur {
+            None => m.time_explicit || sig != (4, 4),
+            Some(c) => sig != c,
+        };
+        if changed {
+            out.push((beat, sig.0, sig.1));
         }
+        cur = Some(sig);
         beat += notation::time_sig_to_bar(m.num, m.den);
     }
     out
@@ -117,13 +123,13 @@ fn sig_transitions(f: &MusicXmlFile, ix: usize) -> Vec<(f64, u8, u8)> {
 /// `musicxml_import {path, parts?, setTempo?, routeFree?, beat?, track?}` → a new pattern on
 /// the Playlist; `musicxml_import {path, parts: [i], into: {pattern, ch, replace?}}` → that
 /// part's notes in a channel.
-pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
+pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>, label: Option<&str>) -> R<Value> {
     let e = app.engine();
     let path = need_str(a, "path")?;
     let f = read(path)?;
     let picks = chosen(&f, a)?;
     if let Some(into) = arg(a, "into") {
-        return import_into(app, &f, &picks, into, if_revision);
+        return import_into(app, &f, &picks, into, if_revision, label);
     }
     let set_tempo = arg(a, "setTempo").and_then(Value::as_bool).unwrap_or(false);
     let route_free = arg(a, "routeFree").and_then(Value::as_bool).unwrap_or(false);
@@ -136,7 +142,7 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
     let sigs = sig_transitions(&f, picks[0]);
     let mut made = Value::Null;
     let rev = e
-        .apply_with_library_labeled(&[], if_revision, Some("Import MusicXML"), |p: &Project, _src| {
+        .apply_with_library_labeled(&[], if_revision, Some(label.unwrap_or("Import MusicXML")), |p: &Project, _src| {
             let mut next = p.next_id;
             let mut id = || {
                 next += 1;
@@ -153,9 +159,12 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
                     });
                 }
                 if let Some(&(b, bpm)) = f.tempo.first() {
-                    // the base tempo is the score's first mark (a later first mark leaves the
-                    // project's tempo alone and adds the map from there)
-                    if b <= 1e-9 {
+                    // The base tempo moves only when the score's first mark IS the song's
+                    // first beat: a score placed later adds its map at the placement beat
+                    // and the beats before it keep the project's tempo. The map is
+                    // REPLACED, not merged — the opt-in is one musical decision, and one
+                    // undo step takes it back (the same contract as the MIDI import).
+                    if b <= 1e-9 && beat <= 1e-9 {
                         ops.push(Op::SetBpm { bpm: bpm.clamp(20.0, 300.0) });
                     }
                     ops.push(Op::SetTempoPoints {
@@ -196,8 +205,7 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
                 }
             }
             let end = notes.iter().map(|n| f64::from(n.step) + f64::from(n.len)).fold(0.0, f64::max);
-            // whole bars of the signature the pattern INHERITS (the map as the batch leaves
-            // it — the score's meters, when the import adopts them)
+            let _ = end;
             let map = if set_tempo && !sigs.is_empty() {
                 wave_engine::SigMap::compile(
                     &sigs.iter().map(|s| SigPoint { beat: s.0 + beat, num: s.1, den: s.2 }).collect::<Vec<_>>(),
@@ -206,7 +214,9 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
                 p.sig_map()
             };
             let bar = map.bar_beats_at(beat);
-            let len = ((end / bar - 1e-6).ceil().max(1.0) * bar).max(bar);
+            // the pattern's own fit: last note end rounded up to whole bars, in BEATS (the
+            // engine re-derives it on putPattern; the clip and the reply must agree with it)
+            let len = Pattern::content_len_in(&notes, bar).max(bar);
             let pattern = Pattern { id: pattern_id, name: stem.clone(), color: "#7c8cf8".into(), len, min_len: bar, bar, notes, swing: 0.0, channel_loops: BTreeMap::new(), channel_rates: BTreeMap::new(), channel_loop_modes: BTreeMap::new() };
             ops.push(Op::PutPattern { pattern: pattern.clone() });
             // the first track with nothing where the pattern goes (else the chosen or first one)
@@ -252,35 +262,44 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
     Ok(made)
 }
 
-fn import_into(app: &dyn Host, f: &MusicXmlFile, picks: &[usize], into: &Value, if_revision: Option<u64>) -> R<Value> {
+fn import_into(app: &dyn Host, f: &MusicXmlFile, picks: &[usize], into: &Value, if_revision: Option<u64>, label: Option<&str>) -> R<Value> {
     let e = app.engine();
     let [ix] = picks else { return Err("import into a channel takes exactly one part".into()) };
-    let p = e.project();
     let pid = arg(into, "pattern").and_then(as_index).ok_or("`into.pattern` is required")?;
     let ch = arg(into, "ch").and_then(as_index).ok_or("`into.ch` is required")?;
     let replace = arg(into, "replace").and_then(Value::as_bool).unwrap_or(false);
-    let mut pat = p.patterns.iter().find(|x| x.id == pid).cloned().ok_or(format!("no pattern {pid}"))?;
-    if p.channel(ch).is_none() {
-        return Err(format!("no channel {ch}"));
-    }
-    if replace {
-        pat.notes.retain(|n| n.ch != ch);
-    }
     let notes = part_notes(f, *ix);
     let added = notes.len();
-    pat.notes.extend(notes.iter().map(|n| Note {
-        pan: 0.0,
-        fine: 0.0,
-        ch,
-        step: steps(n.start),
-        len: steps(n.len).max(0.01),
-        p: n.midi,
-        v: 1.0,
-        trig: Some(false),
-        slide: false,
-        muted: false,
-    }));
-    let rev = e.apply(&[Op::PutPattern { pattern: pat }], false, if_revision).map_err(|x| x.to_string())?;
+    // Built against the live project under the commit lock, like the batch import: a
+    // concurrent edit to the pattern (another apply_ops call, a live CLI) is not clobbered
+    // by a stale snapshot. The caller's revision guard still applies when supplied.
+    let rev = e
+        .apply_with_library_labeled(&[], if_revision, Some(label.unwrap_or("Import MusicXML")), |p: &Project, _src| {
+            let mut pat = p.patterns.iter().find(|x| x.id == pid).cloned().ok_or(format!("no pattern {pid}"))?;
+            if p.channel(ch).is_none() {
+                return Err(format!("no channel {ch}"));
+            }
+            if replace {
+                pat.notes.retain(|n| n.ch != ch);
+                // replacing the channel's notes replaces its loop too: notes beyond a
+                // loop that stays behind would sit in the pattern without ever playing
+                pat.channel_loops.remove(&ch);
+            }
+            pat.notes.extend(notes.iter().map(|n| Note {
+                pan: 0.0,
+                fine: 0.0,
+                ch,
+                step: steps(n.start),
+                len: steps(n.len).max(0.01),
+                p: n.midi,
+                v: 1.0,
+                trig: Some(false),
+                slide: false,
+                muted: false,
+            }));
+            Ok(vec![Op::PutPattern { pattern: pat }])
+        })
+        .map_err(|x| x.to_string())?;
     Ok(json!({ "patternId": pid, "channelIds": [ch], "notes": added, "revision": rev }))
 }
 
@@ -303,7 +322,8 @@ pub fn export(app: &dyn Host, a: &Value) -> R<Value> {
     if notes.is_empty() {
         return Err(format!("the pattern {} has no notes to export", pat.name));
     }
-    let score = notation::notate(&notes, pat.bar, p.key, p.scale);
+    // the pattern's fitted length (beats) travels too: trailing silent measures survive
+    let score = notation::notate(&notes, pat.bar, pat.len * 4.0, p.key, p.scale);
     let title = app
         .engine()
         .state()

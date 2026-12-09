@@ -2884,7 +2884,7 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
     if let Some(r) = crate::midi_actions::control(app, cmd, a, if_revision) {
         return r;
     }
-    if let Some(r) = crate::score_actions::control(app, cmd, a, if_revision) {
+    if let Some(r) = crate::score_actions::control(app, cmd, a, if_revision, label) {
         return r;
     }
     if let Some(r) = crate::fx_chains::control(app, cmd, a, if_revision) {

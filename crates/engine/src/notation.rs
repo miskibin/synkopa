@@ -343,8 +343,22 @@ fn merge_by_note(pieces: Vec<Seg>, strong: &[u32], table: &[Value]) -> Vec<Seg> 
         out.extend(merge_spans(pieces[i..i + run].to_vec(), strong, table));
         i += run;
     }
+    // Ties chain in note order: chord members' pieces interleave in the timeline, so the
+    // flags are set while grouped by note, before the timeline order returns.
+    relink_ties(&mut out);
     out.sort_by_key(|s| (s.start, std::cmp::Reverse(s.end)));
     out
+}
+
+/// Claim a group for one voice: the voice's cursor moves to the group's far end and every
+/// member records the voice, so a tie over the next barline finds it again.
+fn put_group(group: &[Seg], vi: usize, voices: &mut [Vec<Seg>; 2], end_of: &mut [u32; 2], voice_of: &mut HashMap<u32, u8>) {
+    let longest = group.iter().map(|s| s.end).max().unwrap_or(0);
+    voices[vi].extend(group.iter().copied());
+    end_of[vi] = end_of[vi].max(longest);
+    for s in group {
+        voice_of.insert(s.note_ix, vi as u8);
+    }
 }
 
 /// Merge neighboring pieces of one voice into longer values where that does not hide a
@@ -515,7 +529,10 @@ fn push_measure_rest(out: &mut Vec<Temp>, measure: u32, staff: u8, mu: u32) {
 
 /// Notate a pattern's notes. `bar_beats` is the pattern's bar length (its time signature),
 /// `key`/`scale` the project key the spellings follow.
-pub fn notate(notes: &[InNote], bar_beats: f64, key: Option<u8>, scale: u32) -> Score {
+/// `total_steps` is the span the score covers (the pattern's fitted length in steps, for the
+/// exporter and the staff view): measures are laid out through it, not just through the last
+/// note, so trailing silent measures survive the round trip.
+pub fn notate(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Option<u8>, scale: u32) -> Score {
     let (num, den) = bar_to_time_sig(bar_beats);
     let mu = num as u32 * 192 / den as u32;
     let region = region_units(den, num);
@@ -560,8 +577,9 @@ pub fn notate(notes: &[InNote], bar_beats: f64, key: Option<u8>, scale: u32) -> 
         return score;
     }
 
-    // 2. Chop at measure boundaries.
-    let last_end = segs.iter().map(|s| s.end).max().unwrap_or(mu);
+    // 2. Chop at measure boundaries, through the requested span.
+    let total_units = (total_steps.max(0.0) * UNITS_PER_STEP).round() as u32;
+    let last_end = segs.iter().map(|s| s.end).chain(std::iter::once(total_units)).max().unwrap_or(mu);
     let n_measures = last_end.div_ceil(mu);
     let mut chopped: Vec<Vec<Seg>> = vec![Vec::new(); n_measures as usize];
     for s in &segs {
@@ -582,6 +600,9 @@ pub fn notate(notes: &[InNote], bar_beats: f64, key: Option<u8>, scale: u32) -> 
     }
 
     // 3. Per measure: grand-staff split, voices (on whole spans), then durations and rests.
+    // Which voice a note lives in survives the barline: the importer re-joins a tie only
+    // when the whole chain stays in one voice.
+    let mut voice_of: HashMap<u32, u8> = HashMap::new();
     for m in 0..n_measures {
         let mut events: Vec<Temp> = Vec::new();
         for staff in 1..=2 {
@@ -593,30 +614,82 @@ pub fn notate(notes: &[InNote], bar_beats: f64, key: Option<u8>, scale: u32) -> 
             // At a shared onset the longest note claims the voice first: the chord reads
             // as one voice and a later overlapping note falls to voice 2.
             list.sort_by_key(|s| (s.start, std::cmp::Reverse(s.end)));
-            // Two voices per staff: everything sounding past a different-onset note goes
-            // to voice 2, past both voices merges away.
+            // Two voices per staff. A group (one onset, maybe a chord) can share a voice
+            // only when every member is one notehead or spans the group: a member that
+            // needs tied continuations re-enters the voice timeline after the cursor has
+            // moved past its first head, so it takes the other voice alone (a second
+            // re-entering line, or no free voice, merges it away).
             let mut voices: [Vec<Seg>; 2] = [Vec::new(), Vec::new()];
-            let mut onsets: [Vec<u32>; 2] = [Vec::new(), Vec::new()];
             let mut end_of = [0u32; 2];
-            for s in list {
-                let v = if onsets[0].contains(&s.start) {
-                    Some(0)
-                } else if s.start >= end_of[0] {
-                    end_of[0] = end_of[0].max(s.end);
-                    onsets[0].push(s.start);
-                    Some(0)
-                } else if onsets[1].contains(&s.start) {
-                    Some(1)
-                } else if s.start >= end_of[1] {
-                    end_of[1] = end_of[1].max(s.end);
-                    onsets[1].push(s.start);
-                    Some(1)
+            let mut i = 0;
+            while i < list.len() {
+                let onset = list[i].start;
+                let n = 1 + list[i + 1..].iter().take_while(|s| s.start == onset).count();
+                let (done, tail) = list.split_at_mut(i + n);
+                let group: Vec<Seg> = done[i..].to_vec();
+                let _ = tail;
+                i += n;
+                let mut continuing: Vec<(Seg, u8)> = Vec::new();
+                let group: Vec<Seg> = group
+                    .into_iter()
+                    .filter(|s| match voice_of.get(&s.note_ix) {
+                        Some(&v) if s.tie_stop => {
+                            continuing.push((*s, v));
+                            false
+                        }
+                        _ => true,
+                    })
+                    .collect();
+                for (s, v) in &continuing {
+                    voices[*v as usize].push(*s);
+                    end_of[*v as usize] = end_of[*v as usize].max(s.end);
+                }
+                if group.is_empty() {
+                    continue;
+                }
+                let longest = group.iter().map(|s| s.end).max().unwrap_or(onset);
+                let one_head = |s: &Seg| s.end == longest || exact_value(s.end - s.start, &table).is_some();
+                let mut plain: Vec<Seg> = Vec::new();
+                let mut split: Vec<Seg> = Vec::new();
+                for s in &group {
+                    if one_head(s) {
+                        plain.push(*s);
+                    } else {
+                        split.push(*s);
+                    }
+                }
+                let free = [onset >= end_of[0], onset >= end_of[1]];
+                if split.is_empty() {
+                    let vi = if free[0] {
+                        0
+                    } else if free[1] {
+                        1
+                    } else {
+                        score.dropped += group.len();
+                        continue;
+                    };
+                    put_group(&group, vi, &mut voices, &mut end_of, &mut voice_of);
+                } else if free[0] && free[1] {
+                    // the plain chord takes the voice its longest member outranks, the
+                    // re-entering line takes the other one
+                    let plain_end = plain.iter().map(|s| s.end).max().unwrap_or(0);
+                    let split_end = split.iter().map(|s| s.end).max().unwrap_or(0);
+                    let (a, b) = if plain_end >= split_end { (0, 1) } else { (1, 0) };
+                    if !plain.is_empty() {
+                        put_group(&plain, a, &mut voices, &mut end_of, &mut voice_of);
+                    }
+                    put_group(&split, b, &mut voices, &mut end_of, &mut voice_of);
                 } else {
-                    None
-                };
-                match v {
-                    Some(vi) => voices[vi].push(s),
-                    None => score.dropped += 1,
+                    let vi = if free[0] {
+                        0
+                    } else if free[1] {
+                        1
+                    } else {
+                        score.dropped += group.len();
+                        continue;
+                    };
+                    put_group(&plain, vi, &mut voices, &mut end_of, &mut voice_of);
+                    score.dropped += split.len();
                 }
             }
             let lay = Layout { region, strong: &strong, prefer_flats, table: &table };
@@ -632,8 +705,7 @@ pub fn notate(notes: &[InNote], bar_beats: f64, key: Option<u8>, scale: u32) -> 
                 for s in voice {
                     pieces.extend(chop_regions(s, region));
                 }
-                let mut merged = merge_by_note(pieces, &strong, &table);
-                relink_ties(&mut merged);
+                let merged = merge_by_note(pieces, &strong, &table);
                 let mut pos = 0;
                 let mut i = 0;
                 while i < merged.len() {
@@ -710,6 +782,12 @@ mod tests {
         InNote { midi, step, len }
     }
 
+    /// Notate through the notes' own extent (what most of these tests check).
+    fn nt(notes: &[InNote], bar: f64, key: Option<u8>, scale: u32) -> Score {
+        let total = notes.iter().map(|n| f64::from(n.step) + f64::from(n.len.max(0.25))).fold(0.0, f64::max);
+        notate(notes, bar, total, key, scale)
+    }
+
     fn notes_of(score: &Score) -> Vec<&NotEvent> {
         score.events.iter().filter(|e| !e.rest).collect()
     }
@@ -724,7 +802,7 @@ mod tests {
         // Eight quarters over two clean 4/4 measures, no accidentals, no ties.
         let pc = [60, 62, 64, 65, 67, 69, 71, 72];
         let notes: Vec<InNote> = pc.iter().enumerate().map(|(i, &m)| n(m, i as f32 * 4.0, 4.0)).collect();
-        let s = notate(&notes, 4.0, Some(0), 1);
+        let s = nt(&notes, 4.0, Some(0), 1);
         assert_eq!((s.time_num, s.time_den), (4, 4));
         assert_eq!(s.measures.len(), 2);
         assert_eq!(notes_of(&s).len(), 8);
@@ -743,7 +821,7 @@ mod tests {
     #[test]
     fn a_whole_note_is_one_value() {
         // A whole note spans the measure from the downbeat: one notehead, no ties.
-        let s = notate(&[n(60, 0.0, 16.0)], 4.0, Some(0), 1);
+        let s = nt(&[n(60, 0.0, 16.0)], 4.0, Some(0), 1);
         let ns = notes_of(&s);
         assert_eq!(ns.len(), 1);
         assert_eq!((ns[0].units, ns[0].note_type.as_str()), (192, "whole"));
@@ -753,7 +831,7 @@ mod tests {
     #[test]
     fn a_note_across_the_barline_ties() {
         // Beats 4–5 (units 144–240): chopped at the barline into two tied quarters.
-        let s = notate(&[n(60, 12.0, 8.0)], 4.0, Some(0), 1);
+        let s = nt(&[n(60, 12.0, 8.0)], 4.0, Some(0), 1);
         let ns = notes_of(&s);
         assert_eq!(ns.len(), 2);
         assert_eq!((ns[0].measure, ns[1].measure), (0, 1));
@@ -766,7 +844,7 @@ mod tests {
     #[test]
     fn syncopation_ties_across_the_half_bar() {
         // Beats 2.5–3.5 (units 72–120) crosses the strong halfway point: two tied eighths.
-        let s = notate(&[n(67, 6.0, 4.0)], 4.0, Some(0), 1);
+        let s = nt(&[n(67, 6.0, 4.0)], 4.0, Some(0), 1);
         let ns = notes_of(&s);
         assert_eq!(ns.len(), 2);
         for e in &ns {
@@ -778,12 +856,12 @@ mod tests {
 
     #[test]
     fn a_two_quarter_note_merges_into_a_half() {
-        let s = notate(&[n(60, 0.0, 8.0)], 4.0, Some(0), 1);
+        let s = nt(&[n(60, 0.0, 8.0)], 4.0, Some(0), 1);
         let ns = notes_of(&s);
         assert_eq!(ns.len(), 1);
         assert_eq!((ns[0].units, ns[0].note_type.as_str(), ns[0].dots), (96, "half", 0));
         // Two input notes stay separate even when neighboring: merge is within one note.
-        let s = notate(&[n(60, 0.0, 4.0), n(62, 4.0, 4.0)], 4.0, Some(0), 1);
+        let s = nt(&[n(60, 0.0, 4.0), n(62, 4.0, 4.0)], 4.0, Some(0), 1);
         assert_eq!(notes_of(&s).len(), 2);
     }
 
@@ -791,7 +869,7 @@ mod tests {
     fn triplet_eighths_fill_one_beat() {
         // Three 1/12-note triplets (16 units each) on beat 1: tuplets, no ties.
         let notes = [n(60, 0.0, 4.0 / 3.0), n(62, 4.0 / 3.0, 4.0 / 3.0), n(64, 8.0 / 3.0, 4.0 / 3.0)];
-        let s = notate(&notes, 4.0, Some(0), 1);
+        let s = nt(&notes, 4.0, Some(0), 1);
         let ns = notes_of(&s);
         assert_eq!(ns.len(), 3);
         for (i, e) in ns.iter().enumerate() {
@@ -818,7 +896,7 @@ mod tests {
             n(63, 3.0, 1.0),  // Eb4 — unaltered, no glyph
             n(61, 16.0, 1.0), // Db4 in measure 2 — accidental again
         ];
-        let s = notate(&notes, 4.0, Some(3), 1);
+        let s = nt(&notes, 4.0, Some(3), 1);
         assert_eq!((s.fifths, s.mode.as_deref()), (-3, Some("major")));
         let ns = notes_of(&s);
         assert_eq!(ns[0].accidental, None);
@@ -832,7 +910,7 @@ mod tests {
     #[test]
     fn naturals_cancel_within_the_measure() {
         // F# then F natural in C major: a sharp glyph, then a natural glyph.
-        let s = notate(&[n(66, 0.0, 1.0), n(65, 1.0, 1.0)], 4.0, Some(0), 1);
+        let s = nt(&[n(66, 0.0, 1.0), n(65, 1.0, 1.0)], 4.0, Some(0), 1);
         let ns = notes_of(&s);
         assert_eq!(ns[0].accidental, Some(Acc::Sharp));
         assert_eq!(ns[1].accidental, Some(Acc::Natural));
@@ -841,7 +919,7 @@ mod tests {
 
     #[test]
     fn grand_staff_split_at_c4() {
-        let s = notate(&[n(60, 0.0, 1.0), n(59, 1.0, 1.0), n(72, 2.0, 1.0)], 4.0, Some(0), 1);
+        let s = nt(&[n(60, 0.0, 1.0), n(59, 1.0, 1.0), n(72, 2.0, 1.0)], 4.0, Some(0), 1);
         let staff_of = |onset: f32| notes_of(&s).iter().find(|e| e.onset == onset).map(|e| e.staff).unwrap();
         assert_eq!(staff_of(0.0), 1);
         assert_eq!(staff_of(1.0), 2);
@@ -852,7 +930,7 @@ mod tests {
     fn overlapping_notes_get_two_voices() {
         // Whole-note C4 with a held E4 starting on beat 3: two voices on the treble staff,
         // each voice's timeline complete with its own rests.
-        let s = notate(&[n(60, 0.0, 16.0), n(64, 8.0, 8.0)], 4.0, Some(0), 1);
+        let s = nt(&[n(60, 0.0, 16.0), n(64, 8.0, 8.0)], 4.0, Some(0), 1);
         let staves: Vec<(u8, u8)> = notes_of(&s).iter().map(|e| (e.staff, e.voice)).collect();
         assert!(staves.contains(&(1, 1)));
         assert!(staves.contains(&(1, 2)));
@@ -861,14 +939,14 @@ mod tests {
 
     #[test]
     fn third_overlapping_voice_drops() {
-        let s = notate(&[n(60, 0.0, 16.0), n(64, 8.0, 8.0), n(67, 12.0, 4.0)], 4.0, Some(0), 1);
+        let s = nt(&[n(60, 0.0, 16.0), n(64, 8.0, 8.0), n(67, 12.0, 4.0)], 4.0, Some(0), 1);
         assert_eq!(s.dropped, 1);
     }
 
     #[test]
     fn seven_eight_bar_and_its_measure_length() {
         assert_eq!(bar_to_time_sig(3.5), (7, 8));
-        let s = notate(&[n(60, 0.0, 14.0)], 3.5, Some(0), 1);
+        let s = nt(&[n(60, 0.0, 14.0)], 3.5, Some(0), 1);
         assert_eq!(s.measures.len(), 1);
         assert_eq!(s.measures[0].units, 168);
         let ns = notes_of(&s);
@@ -884,7 +962,7 @@ mod tests {
     fn rests_fill_the_gaps_and_read_as_one_value_where_allowed() {
         // One 16th on beat 2: quarter rest before it, dotted-eighth rest after (the beat
         // stays visible), then a half rest for beats 3–4.
-        let s = notate(&[n(60, 4.0, 1.0)], 4.0, Some(0), 1);
+        let s = nt(&[n(60, 4.0, 1.0)], 4.0, Some(0), 1);
         let rs = rests_of(&s);
         assert_eq!(rs.len(), 3);
         assert_eq!((rs[0].units, rs[0].onset), (48, 0.0));
@@ -895,7 +973,7 @@ mod tests {
     #[test]
     fn empty_staff_gets_a_measure_rest() {
         // Melody on the treble staff only: the bass staff shows a measure rest.
-        let s = notate(&[n(72, 0.0, 16.0)], 4.0, Some(0), 1);
+        let s = nt(&[n(72, 0.0, 16.0)], 4.0, Some(0), 1);
         let rests: Vec<&NotEvent> = s.events.iter().filter(|e| e.rest && e.measure_rest).collect();
         assert_eq!(rests.len(), 1);
         assert_eq!((rests[0].staff, rests[0].voice, rests[0].units), (2, 1, 192));
@@ -903,7 +981,7 @@ mod tests {
 
     #[test]
     fn empty_pattern_is_two_measure_rests() {
-        let s = notate(&[], 4.0, Some(0), 1);
+        let s = nt(&[], 4.0, Some(0), 1);
         assert_eq!(s.measures.len(), 1);
         assert_eq!(s.events.len(), 2);
         assert!(s.events.iter().all(|e| e.measure_rest));
@@ -911,7 +989,7 @@ mod tests {
 
     #[test]
     fn off_grid_notes_round_onto_the_grid() {
-        let s = notate(&[n(60, 0.1, 1.0)], 4.0, Some(0), 1);
+        let s = nt(&[n(60, 0.1, 1.0)], 4.0, Some(0), 1);
         assert_eq!(s.quantized, 1);
         let e = notes_of(&s)[0];
         assert!((e.onset - 2.0 / 12.0).abs() < 1e-6); // 1.2 units → 2
@@ -958,5 +1036,56 @@ mod tests {
                 assert_eq!(letter_midi(letter, alter, octave), midi, "midi {midi} flats {flats}");
             }
         }
+    }
+
+    #[test]
+    fn a_tie_over_the_barline_stays_in_one_voice_even_under_an_overlap() {
+        // C4 holds beats 4–6 (crossing the barline); E4 sounds beats 3–5: C4's second
+        // measure keeps the voice it started in, so an importer re-joins the tie.
+        let notes = [n(64, 10.0, 6.0), n(60, 12.0, 8.0)];
+        let s = nt(&notes, 4.0, Some(0), 1);
+        let c4: Vec<&NotEvent> = notes_of(&s).iter().filter(|e| e.midi == Some(60)).map(|e| *e).collect();
+        assert_eq!(c4.len(), 2, "chopped at the barline: {c4:?}");
+        assert_eq!(c4[0].voice, c4[1].voice, "the tie chain stays in one voice");
+        assert!(c4[0].tie_start && c4[1].tie_stop);
+    }
+
+    #[test]
+    fn a_chord_member_that_needs_tied_pieces_takes_the_other_voice() {
+        // A whole-note C4 with a five-step E4: E4's continuation pieces would re-enter the
+        // voice timeline after the cursor moved past them, so E4 gets voice 2 and survives
+        // with its own onsets.
+        let notes = [n(60, 0.0, 16.0), n(64, 0.0, 5.0)];
+        let s = nt(&notes, 4.0, Some(0), 1);
+        let e4: Vec<&NotEvent> = notes_of(&s).iter().filter(|e| e.midi == Some(64)).map(|e| *e).collect();
+        assert_eq!(e4.iter().map(|e| e.voice).collect::<Vec<_>>(), vec![2, 2]);
+        assert_eq!((e4[0].onset, e4[1].onset), (0.0, 4.0), "the pieces keep their own onsets");
+        assert!(e4.iter().all(|e| e.staff == 1));
+    }
+
+    #[test]
+    fn split_chord_pitches_relink_their_ties() {
+        // C4 and G4 from beat 2.5 for a beat each: both split at the halfway strong beat,
+        // and both chains must carry ties despite the pieces interleaving in the timeline.
+        let notes = [n(60, 6.0, 4.0), n(67, 6.0, 4.0)];
+        let s = nt(&notes, 4.0, Some(0), 1);
+        let ns = notes_of(&s);
+        assert_eq!(ns.len(), 4);
+        assert!(ns.iter().all(|e| e.note_type == "eighth"), "{ns:?}");
+        for e in ns.iter().filter(|e| e.onset < 8.0) {
+            assert!(e.tie_start, "first piece ties: {e:?}");
+        }
+        for e in ns.iter().filter(|e| e.onset >= 8.0) {
+            assert!(e.tie_stop, "second piece continues: {e:?}");
+        }
+    }
+
+    #[test]
+    fn trailing_silent_measures_survive_the_requested_span() {
+        // An eight-beat pattern with its last note in bar 1: the score covers both bars.
+        let s = notate(&[n(60, 0.0, 4.0)], 4.0, 32.0, Some(0), 1);
+        assert_eq!(s.measures.len(), 2);
+        let rs = s.events.iter().filter(|e| e.rest && e.staff == 1).count();
+        assert!(rs >= 2, "bar 2 rests: {rs}");
     }
 }
