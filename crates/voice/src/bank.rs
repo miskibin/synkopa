@@ -426,7 +426,7 @@ mod tests {
     fn loads_a_bank_without_a_variance_model() {
         // early banks ship no `dsvariance/` at all: the stage is absent, not
         // an error, and the rest of the bank loads untouched
-        let dir = std::env::temp_dir().join(format!("wave-voice-bank3-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("wave-voice-bank5-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         fixture(&dir);
