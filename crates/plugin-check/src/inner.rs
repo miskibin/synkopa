@@ -177,7 +177,11 @@ fn scan_and_load(args: &Args, idle: &dyn Fn(Duration)) -> Option<(Class, Vst3Han
         })
         .collect();
     if classes.is_empty() {
-        let why = if blocked.is_empty() {
+        let unopenable = if blocked.is_empty() { wave_vst3::testing::unopenable_modules(&roots) } else { vec![] };
+        let why = if let Some((path, e)) = unopenable.first() {
+            let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().to_string());
+            format!("{name} does not load here: {e}")
+        } else if blocked.is_empty() {
             "no stereo VST3 effect or instrument found (mono-only, surround-only or not a VST3)".to_string()
         } else {
             format!(
