@@ -162,6 +162,11 @@ pub mod probe {
         crate::macos::probe::backing_scale(tag)
     }
 
+    /// The plugin's view tree in the window tagged `tag`, one view per line (class, frame).
+    pub fn views(tag: u64) -> String {
+        crate::macos::probe::views(tag)
+    }
+
     /// Capture the window tagged `tag` (without its shadow) to a PNG at `path`.
     pub fn screenshot(tag: u64, path: &Path) -> Result<(), String> {
         let number = window_number(tag).ok_or("no such window")?;

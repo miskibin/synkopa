@@ -117,6 +117,11 @@ mod mac {
             let scale = probe::backing_scale(tag).unwrap();
             assert!(f64::from(h) > (probe::header_height() + 50.0) * scale, "{name}: the editor is below the header ({w}x{h})");
             println!("{name}: {}x{} points", f64::from(w) / scale, f64::from(h) / scale);
+            print!(
+                "{name}'s views:
+{}",
+                probe::views(tag)
+            );
 
             let png = shots.join(format!("vst3-editor-{}.png", name.replace(|c: char| !c.is_ascii_alphanumeric(), "-")));
             match probe::screenshot(tag, &png) {

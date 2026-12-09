@@ -794,4 +794,32 @@ pub(crate) mod probe {
     pub fn backing_scale(tag: u64) -> Option<f64> {
         by_tag(tag).map(|m| m.window.backingScaleFactor())
     }
+
+    /// The plugin's views under the embed view: class and frame per line, nested by indent.
+    pub fn views(tag: u64) -> String {
+        fn walk(view: &objc2_app_kit::NSView, depth: usize, out: &mut String) {
+            let f = view.frame();
+            let class = view.class().name().to_string_lossy().into_owned();
+            out.push_str(&format!(
+                "{:indent$}{class} {}x{} at ({}, {}){}
+",
+                "",
+                f.size.width,
+                f.size.height,
+                f.origin.x,
+                f.origin.y,
+                if view.isHidden() { " hidden" } else { "" },
+                indent = depth * 2
+            ));
+            let subs = view.subviews();
+            for i in 0..subs.count() {
+                walk(&subs.objectAtIndex(i), depth + 1, out);
+            }
+        }
+        let mut out = String::new();
+        if let Some(m) = by_tag(tag) {
+            walk(&m.embed, 0, &mut out);
+        }
+        out
+    }
 }
