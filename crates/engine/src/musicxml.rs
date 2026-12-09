@@ -463,7 +463,7 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                     }
                 }
                 if name == "sound" {
-                    if let Some(t) = attr(e, "tempo").and_then(|t| t.parse::<f64>().ok()) {
+                    if let Some(t) = attr(e, "tempo").and_then(|t| t.parse::<f64>().ok()).filter(|t| t.is_finite() && *t > 0.0) {
                         let beat = measure_start_beat + cursor as f64 / 48.0;
                         if !out.tempo.iter().any(|&(b, _)| b == beat) {
                             out.tempo.push((beat, t));
@@ -503,7 +503,7 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                     }
                     ("attributes", "divisions") => {
                         if let Ok(d) = text.parse::<f64>() {
-                            if d > 0.0 {
+                            if d > 0.0 && d.is_finite() {
                                 divisions = d;
                             }
                         }
@@ -573,13 +573,14 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                     }
                     ("backup", "duration") => {
                         if let Ok(d) = text.parse::<f64>() {
-                            cursor = cursor.saturating_sub((d / divisions * 48.0).round() as u64);
+                            cursor = cursor.saturating_sub(units(d, divisions)?);
                         }
                     }
                     ("forward", "duration") => {
                         if let Ok(d) = text.parse::<f64>() {
-                            cursor += (d / divisions * 48.0).round() as u64;
+                            cursor += units(d, divisions)?;
                             measure_max = measure_max.max(cursor);
+                            in_bounds(measure_units + cursor)?;
                         }
                     }
                     ("pitch", "octave") => {
@@ -612,8 +613,14 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                             // the cursor runs in internal units (48 per quarter), whatever
                             // the file's divisions are
                             let start = if b.chord { last_start } else { cursor };
-                            let midi = if b.rest { None } else { Some(letter_midi(b.letter, b.alter, b.octave)) };
-                            let len = (b.duration / divisions * 48.0).round() as u32;
+                            let midi = if b.rest {
+                                None
+                            } else {
+                                Some(letter_midi(b.letter, b.alter, b.octave).ok_or("a note is outside the MIDI range (C-1 to G9)")?)
+                            };
+                            let dur = units(b.duration, divisions)?;
+                            in_bounds(measure_units + start + dur)?;
+                            let len = dur as u32;
                             if !b.rest && b.duration > 0.0 && len == 0 {
                                 return Err("a note shorter than one division cannot be imported".into());
                             }
@@ -637,7 +644,7 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                                 });
                             }
                             if !b.chord {
-                                cursor += ((b.duration / divisions) * 48.0).round() as u64;
+                                cursor += dur;
                                 last_start = start;
                                 measure_max = measure_max.max(cursor);
                             }
@@ -656,6 +663,7 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                             // measure lasts its signature's length.
                             let advance = if implicit_measure { measure_max.max(1) } else { m.num as u64 * 192 / m.den as u64 };
                             measure_units += advance;
+                            in_bounds(measure_units)?;
                             measure_start_beat += advance as f64 / 48.0;
                             part.measures.push(m);
                         }
@@ -766,6 +774,26 @@ pub fn inspect(bytes: &[u8]) -> Result<XmlInfo, String> {
 }
 
 // -------------------------------------------------------------- tests
+
+/// The longest score an import takes, in internal units (48 per quarter): 10,000 bars of 4/4.
+/// It keeps every position and length well inside `u32`.
+const MAX_UNITS: u64 = 48 * 4 * 10_000;
+
+/// A `<duration>` in internal units; a negative, non-finite or absurd one is refused.
+fn units(d: f64, divisions: f64) -> Result<u64, String> {
+    let u = (d / divisions * 48.0).round();
+    if !u.is_finite() || u < 0.0 || u > MAX_UNITS as f64 {
+        return Err(format!("a duration of {d} cannot be imported"));
+    }
+    Ok(u as u64)
+}
+
+fn in_bounds(pos: u64) -> Result<(), String> {
+    if pos > MAX_UNITS {
+        return Err("the score is too long to import (more than 10,000 bars)".into());
+    }
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests {
@@ -908,6 +936,52 @@ mod tests {
 </score-partwise>"#;
         let err = parse(doc).unwrap_err();
         assert!(err.contains("time signature 4/0"), "{err}");
+    }
+
+    fn one_measure(body: &str) -> Vec<u8> {
+        format!(
+            r#"<?xml version="1.0"?><score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1"><measure number="1">
+    <attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+    {body}
+  </measure></part>
+</score-partwise>"#
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn a_pitch_outside_midi_is_refused_not_wrapped() {
+        for octave in ["10", "12", "-3"] {
+            let doc = one_measure(&format!(
+                "<note><pitch><step>B</step><octave>{octave}</octave></pitch><duration>4</duration><voice>1</voice></note>"
+            ));
+            let err = parse(&doc).unwrap_err();
+            assert!(err.contains("MIDI range"), "{octave}: {err}");
+        }
+        assert_eq!(letter_midi(4, 0, 9), Some(127)); // G9
+        assert_eq!(letter_midi(5, 0, 9), None); // A9
+    }
+
+    #[test]
+    fn absurd_durations_are_refused_not_overflowed() {
+        for body in [
+            "<forward><duration>1e300</duration></forward>",
+            "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1e300</duration><voice>1</voice></note>",
+            "<note><pitch><step>C</step><octave>4</octave></pitch><duration>NaN</duration><voice>1</voice></note>",
+            "<note><pitch><step>C</step><octave>4</octave></pitch><duration>-4</duration><voice>1</voice></note>",
+        ] {
+            assert!(parse(&one_measure(body)).is_err(), "{body}");
+        }
+    }
+
+    #[test]
+    fn a_non_numeric_tempo_mark_is_ignored() {
+        let doc = one_measure(
+            r#"<direction><sound tempo="NaN"/></direction><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice></note>"#,
+        );
+        assert!(parse(&doc).expect("parse").tempo.is_empty());
     }
 
     #[test]

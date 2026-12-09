@@ -462,8 +462,12 @@ fn hold() -> Result<Held, String> {
 
 /// Moves a folder, across drives too (the work folder and the VST3 folder may differ).
 fn move_dir(from: &Path, to: &Path) -> std::io::Result<()> {
-    if std::fs::rename(from, to).is_ok() {
-        return Ok(());
+    match std::fs::rename(from, to) {
+        Ok(()) => return Ok(()),
+        // Only a move across drives may copy. Any other failure (on Windows, a folder whose
+        // plugin is loaded) leaves both sides as they were.
+        Err(e) if e.kind() != std::io::ErrorKind::CrossesDevices => return Err(e),
+        Err(_) => {}
     }
     fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(to)?;
@@ -483,8 +487,16 @@ fn move_dir(from: &Path, to: &Path) -> std::io::Result<()> {
         let _ = std::fs::remove_dir_all(to);
         return Err(e);
     }
-    // the copy is complete; a source that cannot be deleted (open files) is left to the trash
-    let _ = std::fs::remove_dir_all(from);
+    // The source must go as a whole: a folder that cannot be renamed holds open files, and
+    // deleting what can be deleted would leave half of it. Renaming it first proves it can go.
+    let mut doomed = from.as_os_str().to_owned();
+    doomed.push(".moved");
+    let doomed = PathBuf::from(doomed);
+    if let Err(e) = std::fs::rename(from, &doomed) {
+        let _ = std::fs::remove_dir_all(to);
+        return Err(e);
+    }
+    let _ = std::fs::remove_dir_all(&doomed);
     Ok(())
 }
 

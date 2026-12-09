@@ -1311,6 +1311,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             if points.len() > crate::model::MAX_TEMPO_POINTS {
                 return Err(OpError::Invalid(format!("at most {} tempo points", crate::model::MAX_TEMPO_POINTS)));
             }
+            if points.iter().any(|p| !p.beat.is_finite() || !p.bpm.is_finite()) {
+                return Err(OpError::Invalid("tempo points must be numbers".into()));
+            }
             let mut pts: Vec<crate::model::TempoPoint> = points
                 .iter()
                 .map(|p| crate::model::TempoPoint {
