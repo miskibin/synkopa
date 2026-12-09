@@ -36,7 +36,8 @@ test('File opens the demo only after confirming unsaved changes', async ({ app }
   await pollEngine(app, s => s.project.patterns[0].len).toBe(original.patterns[0].len + 4);
   const openDemo = async () => {
     await app.getByRole('menuitem', { name: 'File', exact: true }).click();
-    await app.getByRole('menuitem', { name: 'Open demo project', exact: true }).click();
+    await app.getByRole('menuitem', { name: 'Open recent', exact: true }).hover();
+    await app.getByRole('menuitem', { name: 'Demo project', exact: true }).click();
     await expect(app.getByText(/Save before opening the demo project/)).toBeVisible();
   };
   await openDemo();

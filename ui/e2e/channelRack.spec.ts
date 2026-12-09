@@ -288,7 +288,7 @@ test('Channel rack lanes: drag the loop line, a step past it stretches the loop,
 
   // the row menu: 1/16 triplets — the steps keep their numbers, now 4/6 of a 16th apart
   await rack.getByRole('button', { name: 'Drums Hat', exact: true }).click({ button: 'right' });
-  await app.getByRole('button', { name: /^Loop and step size/ }).hover();
+  await app.getByRole('menuitem', { name: /^Loop and step size/ }).hover();
   await app.getByRole('group', { name: 'Step' }).getByRole('button', { name: '1/16T' }).click();
   await expect.poll(async () => (await live()).channelRates?.[String(hat.id)]).toBe(6);
   const tri = await hatSteps();

@@ -193,9 +193,9 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
                     {i => {
                       const idx = props.items.indexOf(i());
                       return (
-                        <button class={['mi', { hot: open()?.i === idx }]} onPointerEnter={e => { const row = e.currentTarget; if (open()?.i === idx) cancelAim(); else hover(e, () => openSub(idx, row)); }} onClick={e => { cancelAim(); openSub(idx, e.currentTarget); }}>
+                        <button role="menuitem" aria-haspopup="menu" aria-expanded={open()?.i === idx ? 'true' : 'false'} class={['mi', { hot: open()?.i === idx }]} onPointerEnter={e => { const row = e.currentTarget; if (open()?.i === idx) cancelAim(); else hover(e, () => openSub(idx, row)); }} onClick={e => { cancelAim(); openSub(idx, e.currentTarget); }}>
                           <span class="row" style={{ gap: '8px' }}><Show when={i().device} fallback={<MenuIco g={glyph(i())} />}>{d => <MenuDev d={d()} />}</Show><span>{i().label}</span></span>
-                          <span class="kbd">›</span>
+                          <span class="kbd" aria-hidden="true">›</span>
                         </button>
                       );
                     }}

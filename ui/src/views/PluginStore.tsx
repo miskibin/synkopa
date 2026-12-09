@@ -1,4 +1,4 @@
-// File ▸ Get free plugins…: browse the awesome-free-vst catalog, see how each plugin did in
+// Help ▸ Get free plugins…: browse the awesome-free-vst catalog, see how each plugin did in
 // Synkopa's plugin check on this OS, install with one click, open the developer's site or
 // source code. The state (catalog, the one running install) lives in state/pluginStore.ts.
 import { createMemo, createSignal, For, Show } from 'solid-js';
