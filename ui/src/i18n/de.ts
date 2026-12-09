@@ -2070,7 +2070,7 @@ export const de: Record<keyof typeof en, string> = {
   "b.pr.pRange": "Außerhalb des Bereichs: Noten müssen innerhalb des Songs und der Tonhöhen 0–127 bleiben",
   "b.pr.pDone": "{x} geändert",
   "b.pr.modeLabel": "Ansicht",
-  "b.pr.toRoll": "Piano Roll",
+  "b.pr.toRoll": "Roll",
   "b.pr.toRollTip": "Noten im Piano-Roll-Raster bearbeiten",
   "b.pr.toScore": "Notation",
   "b.pr.toScoreTip": "Die Noten als Notation auf Notenlinien lesen (Klick auf einen Notenkopf wählt die Note aus)",

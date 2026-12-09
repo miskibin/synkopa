@@ -2074,7 +2074,7 @@ export const ru: Record<keyof typeof en, string> = {
   "b.pr.pRange": "Вне диапазона: ноты должны оставаться в композиции и в диапазоне высоты 0–127",
   "b.pr.pDone": "Изменено: {x}",
   "b.pr.modeLabel": "Вид редактора",
-  "b.pr.toRoll": "Piano Roll",
+  "b.pr.toRoll": "Roll",
   "b.pr.toRollTip": "Редактировать ноты на сетке фортепианного рулона",
   "b.pr.toScore": "Нотация",
   "b.pr.toScoreTip": "Читать ноты как нотацию на нотоносцах (щелчок по головке ноты выделяет её)",
