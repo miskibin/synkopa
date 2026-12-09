@@ -79,6 +79,8 @@ jobs:
         env:
           WAVE_SCREENSHOT_DIR: ${{ runner.temp }}/plugin-window-shots
           WAVE_REQUIRE_PLUGIN_GUI: "1"
+          # no GPU on the runner: DPF's OpenGL editor (Nekobi) renders black; Dexed's picture is checked
+          WAVE_NO_GPU: "1"
         run: |
           mkdir -p "$WAVE_SCREENSHOT_DIR"
           cargo test --locked -p wave-plugin-windows --test macos -- --nocapture
