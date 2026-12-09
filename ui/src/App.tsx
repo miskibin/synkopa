@@ -50,6 +50,7 @@ import { NewProjectDialog } from './views/NewProjectDialog';
 import { GuidePicker, GuideShell } from './views/Guide';
 import { G } from './state/guide';
 import { StemsDialog } from './views/StemsDialog';
+import { PluginStore } from './views/PluginStore';
 import { CleanupDialog } from './views/CleanupDialog';
 import { AudioMidiDialog } from './views/AudioMidiDialog';
 import { MidiMapsDialog } from './views/MidiMapsDialog';
@@ -58,6 +59,7 @@ import { MissingAudio } from './views/MissingAudio';
 import { LfoDialog } from './views/LfoDialog';
 import { PluginCrash } from './views/PluginCrash';
 import { MidiImport } from './views/MidiImport';
+import { MusicXmlImport } from './views/MusicXmlImport';
 import { FxPickerHost, openFxPicker } from './views/FxPicker';
 import { FxChainsHost } from './views/FxChains';
 import { ChannelRack, rackKeys } from './views/ChannelRack';
@@ -488,11 +490,13 @@ export function App() {
       <MusicDialog />
       <NewProjectDialog />
       <StemsDialog />
+      <PluginStore />
       <CleanupDialog />
       <GenerateHost />
       <AudioMidiDialog />
       <MidiMapsDialog />
       <MidiImport />
+      <MusicXmlImport />
       <AudioToast />
       <Notice />
       <MissingAudio />

@@ -193,6 +193,17 @@ MIDI FILES  (standard .mid, format 0 and 1)
                                            the song (pattern clips as placed), one pattern, or
                                            channel C of that pattern, with tempo
 
+MUSICXML  (scores in and out: MuseScore, Dorico, Sibelius)
+  musicxml inspect FILE                    parts (name, measures, staves, notes), key and tempo marks
+  musicxml import FILE [--parts 0,2] [--tempo] [--beat B] [--track N]
+                                           a new pattern, one Keys channel per part, placed on the
+                                           Playlist; --tempo takes the score's key, meters and tempo
+  musicxml import FILE --parts I --pattern P --ch C [--replace]
+                                           one part's notes into channel C of pattern P
+  musicxml export --out FILE.musicxml --pattern P
+                                           that pattern as a score: grand staff, spelled
+                                           accidentals, ties and triplets
+
 MIX ASSISTANT  (inserts that cover each other: loud in the same frequencies at the same time)
   mix [--from B --to B] [--scan]           collisions, worst first: masker, protect, Hz range; in the
                                            app what it heard while playing, on a file (or --scan) an
@@ -256,6 +267,9 @@ AUTO VOCAL  (one call: measure the take, bake the rider into the audio, put the 
 
 PLUGINS  (VST3 everywhere, LV2 on Linux)
   plugins [--rescan]                       installed effects of every format and VST3 instruments ({plugins, instruments, unavailable})
+  store [--refresh]                        Plugin Store: free plugins for this computer, their check results and what is installed
+  store install <id>                       download (size and SHA-256 checked) and install a store plugin, then rescan
+  store remove <id>                        remove a plugin the store installed, then rescan
   plugin-add --insert ID --cid C [--format vst3|lv2] [--path P]
                                            put a plugin on an insert (VST3: --path and class id;
                                            LV2: --cid is the plugin URI)
@@ -1338,6 +1352,14 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             send(cx, a, "open", json!({"path": std::path::absolute(p).map(|x| x.display().to_string()).unwrap_or_else(|_| p.clone())}))
         }
         "plugins" => send(cx, a, "plugin_scan", json!({"rescan": a.has("rescan")})),
+        "store" => match a.pos.get(1).map(String::as_str) {
+            None => send(cx, a, "store", json!({"refresh": a.has("refresh")})),
+            Some(verb @ ("install" | "remove")) => {
+                let id = a.pos.get(2).ok_or_else(|| u(format!("store {verb} <id>")))?;
+                send(cx, a, if verb == "install" { "store_install" } else { "store_uninstall" }, json!({"id": id}))
+            }
+            Some(other) => Err(u(format!("unknown `store {other}` (install, remove)"))),
+        },
         "plugin-add" => send(
             cx,
             a,
@@ -1626,6 +1648,7 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
         "note-model" => send(cx, a, "note_model", json!({})),
         "pitch" => pitch(cx, a),
         "midi" => midi(cx, a),
+        "musicxml" => musicxml(cx, a),
         "fxchain" => fxchain(cx, a),
         "mix" => mix(cx, a),
         "tune-file" => tune_file(a),
@@ -1734,6 +1757,43 @@ fn midi(cx: &Cx, a: &Args) -> Result<Value, Fail> {
             send(cx, a, "midi_export", args)
         }
         _ => Err(u("midi inspect|import|export (see `synkopa help`)".into())),
+    }
+}
+
+fn musicxml(cx: &Cx, a: &Args) -> Result<Value, Fail> {
+    let u = Fail::Usage;
+    let abs = |p: &str| std::fs::canonicalize(p).map(|x| x.display().to_string()).unwrap_or_else(|_| p.to_string());
+    let file = || a.pos.get(2).map(|p| abs(p)).ok_or_else(|| u("musicxml inspect|import FILE".into()));
+    match a.pos.get(1).map(String::as_str) {
+        Some("inspect") => send(cx, a, "musicxml_inspect", json!({ "path": file()? })),
+        Some("import") => {
+            let mut args = json!({ "path": file()?, "setTempo": a.has("tempo") });
+            if let Some(list) = a.get("parts") {
+                let ix: Result<Vec<u64>, _> = list.split(',').map(|s| s.trim().parse::<u64>()).collect();
+                args["parts"] = json!(ix.map_err(|_| u("--parts takes part indices, e.g. 0,2 (see `musicxml inspect`)".into()))?);
+            }
+            if let Some(b) = a.num("beat").map_err(u)? {
+                args["beat"] = json!(b);
+            }
+            if let Some(t) = a.num("track").map_err(u)? {
+                args["track"] = json!(t);
+            }
+            if let Some(pat) = a.num("pattern").map_err(u)? {
+                let ch = a.num("ch").map_err(u)?.ok_or_else(|| u("--pattern needs --ch".into()))?;
+                args["into"] = json!({ "pattern": pat as u64, "ch": ch as u64, "replace": a.has("replace") });
+            }
+            send(cx, a, "musicxml_import", args)
+        }
+        Some("export") => {
+            let out = a.get("out").ok_or_else(|| u("musicxml export --out FILE.musicxml --pattern P".into()))?;
+            let out = std::path::absolute(out).map(|p| p.display().to_string()).unwrap_or_else(|_| out.to_string());
+            let pat = a
+                .num("pattern")
+                .map_err(u)?
+                .ok_or_else(|| u("musicxml export needs --pattern P (the full-score export comes later)".into()))?;
+            send(cx, a, "musicxml_export", json!({ "out": out, "pattern": pat as u64 }))
+        }
+        _ => Err(u("musicxml inspect|import|export (see `synkopa help`)".into())),
     }
 }
 

@@ -6113,6 +6113,7 @@ name = "wave-app"
 version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
+ "flate2",
  "gdkx11",
  "glib",
  "gtk",
@@ -6125,6 +6126,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tar",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -6153,6 +6155,8 @@ dependencies = [
  "wave-vst3",
  "webkit2gtk",
  "windows-sys 0.61.2",
+ "xz2",
+ "zip",
 ]
 
 [[package]]
@@ -6235,6 +6239,7 @@ dependencies = [
  "midly",
  "mp3lame-encoder",
  "parking_lot",
+ "quick-xml",
  "realfft",
  "rtrb",
  "serde",
@@ -6323,6 +6328,20 @@ dependencies = [
  "serde_json",
  "wave-engine",
  "wave-vst3",
+]
+
+[[package]]
+name = "wave-plugin-check"
+version = "0.4.0"
+dependencies = [
+ "image",
+ "serde",
+ "serde_json",
+ "wave-engine",
+ "wave-plugin-windows",
+ "wave-vst3",
+ "windows-sys 0.61.2",
+ "x11rb",
 ]
 
 [[package]]

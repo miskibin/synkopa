@@ -38,6 +38,13 @@ pub fn agent() -> &'static ureq::Agent {
     &AGENTS.get_or_init(|| [build(false), build(true)])[usize::from(insecure())]
 }
 
+/// The agent that always checks certificates, whatever the setting: for what is trusted because
+/// of where it came from rather than a checksum built into the app (the Plugin Store's catalog,
+/// which names the checksums of the plugins it installs).
+pub fn verified_agent() -> &'static ureq::Agent {
+    &AGENTS.get_or_init(|| [build(false), build(true)])[0]
+}
+
 /// Adds the way out to a certificate failure: the raw "UnknownIssuer" tells nobody what to do.
 pub fn explain(e: &ureq::Error) -> String {
     let t = e.to_string();

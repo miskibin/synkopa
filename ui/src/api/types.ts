@@ -532,6 +532,36 @@ export interface AppInfo { version: string; seenVersion: string | null; autoUpda
 export interface UpdateProgress { done: number; total: number }
 export interface ModelProgress { id: string; done: number; total: number; error?: string }
 
+/** Plugin Store (`storeCatalog`): a free plugin from the awesome-free-vst catalog, as it applies to this computer. */
+export interface StorePlugin {
+  id: string; name: string; developer: string; description: string; notes: string | null;
+  kind: 'instrument' | 'effect' | 'bundle' | string; category: string; tags: string[];
+  license: string; openSource: boolean;
+  /** Which links `storeOpen` can open (the URLs stay in the backend). */
+  hasHomepage: boolean; hasSource: boolean; hasDonate: boolean;
+  /** GitHub stars of its source repository, as the catalog last counted them; null: not on GitHub. */
+  stars: number | null;
+  version: string; released: string | null;
+  screenshot: { url: string; width: number; height: number } | null;
+  /** `archive`: one-click install; `installer` / `page`: installed from the developer's download. Null: not for this OS. */
+  download: { kind: 'archive' | 'installer' | 'page'; size: number | null } | null;
+  /** Synkopa's plugin check on this OS; null: not checked yet. `problems` are "check: detail". */
+  check: { status: 'works' | 'issues' | 'fails' | string; synkopa: string | null; date: string | null; problems: string[] } | null;
+  /** The version the store installed here. */
+  installed: string | null;
+}
+export interface StoreCatalog {
+  plugins: StorePlugin[];
+  /** When the list was downloaded (Unix seconds). */
+  fetched: number;
+  /** The catalog could not be downloaded (why); the list is the saved copy. */
+  offline: string | null;
+  platform: string;
+  /** Where the store installs plugins. */
+  folder: string;
+}
+export type StoreLink = 'homepage' | 'source' | 'donate' | 'download' | 'list';
+
 /** The stems HTDemucs separates, in its order. */
 export type StemId = 'drums' | 'bass' | 'other' | 'vocals';
 /** `stems_model_status`: the stem separation model (downloaded on first use). */
@@ -1213,6 +1243,28 @@ export interface MidiImportResult {
   revision: number; warnings?: string[]; tempoSet?: boolean;
 }
 export interface MidiExportResult { out: string; what: string; tracks: number; notes: number; bpm: number }
+/** One part of a MusicXML file: how full it is, for the import picker. */
+export interface MusicXmlPart { index: number; name: string; measures: number; notes: number; staves: number }
+/** One tempo mark of a MusicXML file, for the project's tempo map. */
+export interface MusicXmlTempoPoint { beat: number; bpm: number }
+/** `musicxml_inspect`: a score's parts, its first signature and its tempo marks. */
+export interface MusicXmlInfo {
+  path: string; title?: string; parts: MusicXmlPart[]; num: number; den: number; fifths: number; mode?: string;
+  tempoPoints: MusicXmlTempoPoint[]; projectBpm: number;
+}
+export interface MusicXmlImportArgs {
+  path: string; parts?: number[]; setTempo?: boolean; routeFree?: boolean; beat?: number; track?: number;
+  /** One part's notes into a channel of a pattern instead of a new pattern. */
+  into?: { pattern: Id; ch: Id; replace?: boolean };
+}
+export interface MusicXmlImportResult {
+  patternId: Id; channelIds: Id[]; clipId?: Id | null; track?: number; beat?: number; len?: number; bar?: number;
+  tempoSet?: boolean;
+  /** The into-a-channel import's answer instead of the pattern fields above. */
+  notes?: number;
+  revision: number;
+}
+export interface MusicXmlExportResult { out: string; what: string; measures: number; notes: number; dropped: number; quantized: number; bpm: number }
 
 /** One installed effect (`plugin_scan`). `unsupported`: why it cannot be used here (an LV2 host feature it needs). */
 export interface PluginInfo { format: PluginFormat; path: string; cid: string; name: string; vendor: string; category: string; unsupported?: string }

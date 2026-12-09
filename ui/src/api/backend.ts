@@ -6,8 +6,8 @@ import { listen } from '@tauri-apps/api/event';
 import type { BeatRange } from '../lib/patLoop';
 import type { MidiMap, 
   ClipSample, PreviewWave,
-  AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Relinked, RelinkSearch,
-  KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect,
+  AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, Relinked, RelinkSearch,
+  KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect, StoreCatalog, StoreLink,
   AudioToMidiArgs, AudioToMidiResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
   ChordAnalysis, ChordDetail, ChordModelStatus, InsertChords, StructureModelStatus, StructureProgress, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult,
@@ -66,6 +66,8 @@ export interface EventMap {
   /** Synkopa Instruments: the piano started loading, is ready, or is not on this computer. */
   'keys-status': KeysStatus;
   'model-progress': ModelProgress;
+  /** A Plugin Store download moved on, or failed (`error`). */
+  'store-progress': ModelProgress;
   /** `extractStems` moved on (stage, fraction of the separation done). */
   'stems-progress': StemsProgress;
   /** `cleanupPreview` / `cleanupApply` moved on. */
@@ -247,6 +249,12 @@ export interface Backend {
   midiImport(args: MidiImportArgs): Promise<MidiImportResult>;
   /** Writes the song (pattern clips as placed), one pattern, or one channel of a pattern (`channel` needs `pattern`) as a .mid file. */
   midiExport(args: { out: string; pattern?: Id; channel?: Id }): Promise<MidiExportResult>;
+  /** A MusicXML score's parts, signature and tempo marks. */
+  musicxmlInspect(path: string): Promise<MusicXmlInfo>;
+  /** Imports parts as a new pattern on the Playlist (or one part into a channel): one undo step. */
+  musicxmlImport(args: MusicXmlImportArgs): Promise<MusicXmlImportResult>;
+  /** Writes one pattern as a .musicxml score the notation apps open as a piano part. */
+  musicxmlExport(args: { out: string; pattern: Id }): Promise<MusicXmlExportResult>;
   /** Mix assistant (app/src/mix_assist.rs): `mix_assistant` {on?} → {on}; `masking` {from?, to?, scan?}
    *  → {collisions}; `unmask` {masker, protect, lo, hi, keyDb} → {fxId, insert, revision} (one undo
    *  step); `mask_ignore` {a, b} → {revision}. */
@@ -264,6 +272,10 @@ export interface Backend {
   pickMidiFile(): Promise<string | null>;
   /** Native "save" dialog for a .mid file, suggesting `name`; null when cancelled. */
   pickMidiSave(name: string): Promise<string | null>;
+  /** Native "open" dialog for a .musicxml file; null when cancelled. */
+  pickMusicXmlFile(): Promise<string | null>;
+  /** Native "save" dialog for a .musicxml file, suggesting `name`; null when cancelled. */
+  pickMusicXmlSave(name: string): Promise<string | null>;
   /** Renders a comp clip to a new source; the clip becomes an ordinary audio clip (one undo step). */
   variationChoices(): Promise<VariationChoices>;
   /** Downloads one variation model; `progress` gets bytes done and total. Rejects with "download cancelled" after `cancelVariationDownload`. */
@@ -423,6 +435,16 @@ export interface Backend {
   pluginThumbnail(path: string, cid: string): Promise<string | null>;
   pluginSearchFolders(path?: string, remove?: boolean): Promise<PluginFolders>;
   pluginScan(rescan: boolean): Promise<PluginScan>;
+  /** Plugin Store: free plugins for this computer (a copy up to a day old unless `refresh`; the saved copy when offline). */
+  storeCatalog(refresh: boolean): Promise<StoreCatalog>;
+  /** Downloads (progress: `store-progress`), checks size and SHA-256, installs into the user VST3 folder, rescans. */
+  storeInstall(id: string): Promise<StoreCatalog>;
+  /** Stops a `storeInstall` download; it then rejects with "install cancelled" and nothing changes. */
+  storeCancel(): Promise<void>;
+  /** Removes a plugin the store installed, then rescans. Rejects while the plugin is loaded (Windows). */
+  storeUninstall(id: string): Promise<StoreCatalog>;
+  /** Opens a store plugin's page (or the catalog's, `list`) in the system browser. */
+  storeOpen(id: string, which: StoreLink): Promise<void>;
   /** A plugin's own window (VST3; LV2 with an X11 interface on Linux) under Synkopa's header showing `label`. Rejects with
    *  `NO_EDITOR: …` when the plugin has no window of its own, and with the reason when none can be shown here. */
   pluginEditor(fxId: Id, open: boolean, label?: { title: string; subtitle: string }, pinned?: boolean, keysToPlugin?: boolean): Promise<void>;
@@ -715,12 +737,22 @@ export function tauriBackend(): Backend {
     midiInspect: path => invoke('midi', { cmd: 'midi_inspect', args: { path } }),
     midiImport: args => invoke('midi', { cmd: 'midi_import', args }),
     midiExport: args => invoke('midi', { cmd: 'midi_export', args }),
+    musicxmlInspect: path => invoke('musicxml', { cmd: 'musicxml_inspect', args: { path } }),
+    musicxmlImport: args => invoke('musicxml', { cmd: 'musicxml_import', args }),
+    musicxmlExport: args => invoke('musicxml', { cmd: 'musicxml_export', args }),
     async pickMidiFile() {
       const r = await invoke<string | string[] | null>('plugin:dialog|open', { options: { multiple: false, directory: false, filters: [{ name: 'MIDI', extensions: ['mid', 'midi'] }] } });
       return r == null ? null : Array.isArray(r) ? r[0] ?? null : r;
     },
     async pickMidiSave(name) {
       return (await invoke<string | null>('plugin:dialog|save', { options: { defaultPath: name, filters: [{ name: 'MIDI', extensions: ['mid'] }] } })) ?? null;
+    },
+    async pickMusicXmlFile() {
+      const r = await invoke<string | string[] | null>('plugin:dialog|open', { options: { multiple: false, directory: false, filters: [{ name: 'MusicXML', extensions: ['musicxml', 'xml'] }] } });
+      return r == null ? null : Array.isArray(r) ? r[0] ?? null : r;
+    },
+    async pickMusicXmlSave(name) {
+      return (await invoke<string | null>('plugin:dialog|save', { options: { defaultPath: name, filters: [{ name: 'MusicXML', extensions: ['musicxml'] }] } })) ?? null;
     },
     flattenComp: clipId => invoke('flatten_comp', { clipId }),
     compAudition: (compId, takeId) => invoke('comp_audition', { compId, takeId }),
@@ -799,6 +831,11 @@ export function tauriBackend(): Backend {
     pluginThumbnail: (path, cid) => invoke('plugin_thumbnail', { path, cid }),
     pluginSearchFolders: (path, remove) => invoke('plugin_search_folders', { path: path ?? null, remove: remove ?? false }),
     pluginScan: rescan => invoke('plugin_scan', { rescan }),
+    storeCatalog: refresh => invoke('store_catalog', { refresh }),
+    storeInstall: id => invoke('store_install', { id }),
+    storeCancel: () => invoke('store_cancel'),
+    storeUninstall: id => invoke('store_uninstall', { id }),
+    storeOpen: (id, which) => invoke('store_open', { id, which }),
     pluginEditor: (fxId, open, label, pinned, keysToPlugin) => invoke('plugin_editor', { fxId, open, title: label?.title, subtitle: label?.subtitle, pinned, keysToPlugin }),
     pluginTypingKeys: (on, scale) => invoke('plugin_typing_keys', { on, scale: scale ?? false }),
     pluginEditorOpen: fxId => invoke('plugin_editor_open', { fxId }),

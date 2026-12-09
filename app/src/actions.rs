@@ -130,6 +130,9 @@ pub const ALL_COMMANDS: &[&str] = &[
     "midi_inspect",
     "midi_import",
     "midi_export",
+    "musicxml_inspect",
+    "musicxml_import",
+    "musicxml_export",
     "mix_assistant",
     "masking",
     "unmask",
@@ -168,6 +171,9 @@ pub const ALL_COMMANDS: &[&str] = &[
     "plugin_params",
     "plugin_set_param",
     "plugin_load_anyway",
+    "store",
+    "store_install",
+    "store_uninstall",
     "vst3_scan",
     "vst3_add",
     "vst3_params",
@@ -590,6 +596,30 @@ pub fn music_analysis(app: &dyn Host, clip: Option<u64>, exclude: Option<u64>) -
 pub fn plugin_scan(app: &dyn Host, rescan: bool) -> Result<crate::plugins::ScanResult, String> {
     app.ensure_live_plugins();
     Ok(app.plugins().scan(rescan))
+}
+
+/// Plugin Store: the free-plugin catalog for this computer (`refresh`: download it now).
+pub fn store_catalog(refresh: bool) -> R<crate::plugin_store::StoreCatalog> {
+    crate::plugin_store::catalog(refresh)
+}
+
+/// Plugin Store: download, check and install a plugin, then rescan so it shows up in the lists.
+pub fn store_install(
+    app: &dyn Host,
+    id: &str,
+    cancel: &std::sync::atomic::AtomicBool,
+    progress: &dyn Fn(u64, u64),
+) -> R<crate::plugin_store::StoreCatalog> {
+    let c = crate::plugin_store::install(id, cancel, progress)?;
+    plugin_scan(app, true)?; // new modules only: the rest come from the scan cache
+    Ok(c)
+}
+
+/// Plugin Store: remove a plugin it installed, then rescan.
+pub fn store_uninstall(app: &dyn Host, id: &str) -> R<crate::plugin_store::StoreCatalog> {
+    let c = crate::plugin_store::uninstall(id)?;
+    plugin_scan(app, true)?;
+    Ok(c)
 }
 
 /// A hosted plugin's parameters, with the project's plugins running live.
@@ -2881,6 +2911,9 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
     if let Some(r) = crate::midi_actions::control(app, cmd, a, if_revision) {
         return r;
     }
+    if let Some(r) = crate::score_actions::control(app, cmd, a, if_revision, label) {
+        return r;
+    }
     if let Some(r) = crate::fx_chains::control(app, cmd, a, if_revision) {
         return r;
     }
@@ -3125,6 +3158,10 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
             master_listen(app, fx, target, if_revision, label, &mut |_| {})
         }
         "plugin_scan" => Ok(json!(plugin_scan(app, arg(a, "rescan").and_then(Value::as_bool).unwrap_or(false))?)),
+        "store" => Ok(json!(store_catalog(arg(a, "refresh").and_then(Value::as_bool).unwrap_or(false))?)),
+        // the download is checked against the catalog's size and SHA-256 before anything is installed
+        "store_install" => Ok(json!(store_install(app, need_str(a, "id")?, &std::sync::atomic::AtomicBool::new(false), &|_, _| {})?)),
+        "store_uninstall" => Ok(json!(store_uninstall(app, need_str(a, "id")?)?)),
         "vst3_scan" => {
             let r = app.plugins().scan(arg(a, "rescan").and_then(Value::as_bool).unwrap_or(false));
             Ok(json!(r.plugins.into_iter().filter(|p| p.format == PluginRef::VST3).collect::<Vec<_>>()))

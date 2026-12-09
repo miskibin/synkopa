@@ -1,6 +1,7 @@
 // What the Channel Rack and the Piano roll windows share: sizing hooks, the window frame
 // (move, resize and focus live in PanelFrame; here: keys that must not reach the playlist), channel and pattern menus.
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
+import { openPluginStore } from '../state/pluginStore';
 import { t, tName } from '../lib/i18n';
 import type { Channel, LibFile, LoopMode, Note, Pattern } from '../api/types';
 import { FACTORY_KIT, LIB_SCHEME } from '../lib/factory';
@@ -23,7 +24,7 @@ import { openMenu, openRename, say, setU, U, type MenuItem, type PatWin } from '
 import { APP_GLYPH, libGlyph, PICK_GLYPH, synthCategoryGlyph } from '../ui/menuIcons';
 import { pluginDevice } from '../ui/deviceIcons';
 import { theme } from '../ui/theme';
-import { midiExport, midiImport } from '../state/actions';
+import { midiExport, midiImport, musicxmlImport } from '../state/actions';
 
 /** Size of an element, tracked. */
 export function useSize(el: () => HTMLElement | undefined) {
@@ -143,6 +144,7 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
     { t: 'sub', label: t('b.pe.replace'), items: replacementItems(p => replaceChannel(c, p), f => void replaceWithFile(c, f)) },
     ...clipboardItems,
     { t: 'item', label: t('d.midi.mnImportCh'), title: t('d.midi.mnImportChTip'), act: () => void midiImport({ into: { pattern: pt.id, ch: c.id } }) },
+    { t: 'item', label: t('d.xml.mnImportCh', { name: c.name }), title: t('d.xml.mnImportChTip'), act: () => void musicxmlImport({ into: { pattern: pt.id, ch: c.id } }) },
     { t: 'sub', label: t('b.st.outMidi'), items: midiOutItems(c, x, y) },
     { t: 'sep' },
     { t: 'chips', label: t('b.pe.fillEvery'), options: fills.map(({ step }) => String(step)), active: -1,
@@ -329,6 +331,7 @@ function pluginItems(pick: (p: InstrumentPick) => void, groupByVendor: boolean):
     for (const p of list) { const v = p.vendor || '—'; vendors.set(v, [...(vendors.get(v) ?? []), p]); }
     for (const [v, ps] of [...vendors].sort((a, b) => a[0].localeCompare(b[0]))) items.push({ t: 'sub', label: v, device: { t: 'plugin', instrument: true, name: v }, items: ps.map(item) });
   }
+  items.push({ t: 'item', label: t('d.store.menu'), title: t('d.store.menuTip'), act: () => openPluginStore('instrument') });
   items.push({ t: 'item', label: t('b.pe.menuRescan'), title: t('b.pe.menuRescanTip'), act: () => {
     say(t('b.pe.rescanning'));
     void runPluginScan(true).then(s => say(t('b.pe.rescanDone', { n: (s.instruments ?? []).length })));
