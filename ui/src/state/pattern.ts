@@ -352,18 +352,18 @@ export function routeSelectedChannels(insId: Id, spread: boolean) {
 /** The pattern with other notes. Copies only the new notes (once per frame of a drag: the old ones are dropped anyway). */
 export const putNotes = (pt: Pattern, notes: Note[]): Op => {
   const { notes: _old, ...rest } = rawOf(pt);
-  return { op: 'putPattern', pattern: { ...plain(rest), notes: plainNotes(guideNotes(rest.id, notes)) } };
+  return { op: 'putPattern', pattern: guidePattern({ ...plain(rest), notes: plainNotes(notes) }) };
 };
-/** The guided start's limits on the notes written into a pattern (state/guide.ts registers
- *  them): the melody keeps to the key and inside the loop. Notes are adjusted, never dropped,
- *  so the editors' note indices stay valid. */
-let guideNotes: (id: Id, notes: Note[]) => Note[] = (_id, notes) => notes;
-export function setGuideNotes(f: (id: Id, notes: Note[]) => Note[]) { guideNotes = f; }
-export const patOp = (pt: Pattern, patch: Partial<Pattern>): Op => ({ op: 'putPattern', pattern: { ...plain(pt), ...plain(patch) } });
+/** The guided start's limits on a pattern written from here (state/guide.ts registers them):
+ *  its melody keeps to the key and inside the loop, whatever wrote it (notes, bars, lane step
+ *  sizes, loops). Notes are adjusted, never dropped, so the editors' note indices stay valid. */
+let guidePattern: (pt: Pattern) => Pattern = pt => pt;
+export function setGuidePattern(f: (pt: Pattern) => Pattern) { guidePattern = f; }
+export const patOp = (pt: Pattern, patch: Partial<Pattern>): Op => ({ op: 'putPattern', pattern: guidePattern({ ...plain(pt), ...plain(patch) }) });
 /** The channel's loop set/clear (`loop` steps, 0 clears — FL 20.1's channel looping). */
-export const putChannelLoop = (pt: Pattern, ch: Id, loop: number): Op => ({ op: 'putPattern', pattern: plain(setChannelLoop(rawOf(pt), ch, loop)) });
+export const putChannelLoop = (pt: Pattern, ch: Id, loop: number): Op => ({ op: 'putPattern', pattern: guidePattern(plain(setChannelLoop(rawOf(pt), ch, loop))) });
 /** The channel's loop burned into steps: every repeat a real step, loop gone (FL's "Burn to pattern"). */
-export const putBurnLoop = (pt: Pattern, ch: Id): Op => ({ op: 'putPattern', pattern: plain(burnChannelLoop(rawOf(pt), ch)) });
+export const putBurnLoop = (pt: Pattern, ch: Id): Op => ({ op: 'putPattern', pattern: guidePattern(plain(burnChannelLoop(rawOf(pt), ch))) });
 
 const freshName = (base: string) => {
   const names = new Set(S.project.patterns.map(p => p.name));
@@ -453,7 +453,10 @@ export function addBar(pt = curPat()) {
   if (!pt) return;
   const bar = patBar(pt);
   if (pt.len + bar > TOTAL_BEATS) return;
-  commit([patOp(pt, { minLen: pt.len + bar })], t('b.st.patLen'));
+  // the guided start holds its melody to the backing's bars: say so instead of a silent no-op
+  const op = patOp(pt, { minLen: pt.len + bar }) as Extract<Op, { op: 'putPattern' }>;
+  if ((op.pattern.minLen ?? 0) < pt.len + bar) { say(t('g.limitBars')); return; }
+  commit([op], t('b.st.patLen'));
   say(t('b.st.barsSay', { name: pt.name, bars: barsText((pt.len + bar) / bar) }));
 }
 /** "− bar": drop the last bar, with the notes that start in it (notes running into it end at the new end).
@@ -974,7 +977,7 @@ export function putLoopAll(pt: Pattern, mode: LoopMode | null): Op {
   return { op: 'putPattern', pattern: plain(p) };
 }
 /** Sets the channel's lane step size in this pattern (its steps keep their numbers, the notes stretch), one undo step. */
-export const putLaneRate = (pt: Pattern, ch: Id, rate: number): Op => ({ op: 'putPattern', pattern: plain(setLaneRate(rawOf(pt), ch, rate)) });
+export const putLaneRate = (pt: Pattern, ch: Id, rate: number): Op => ({ op: 'putPattern', pattern: guidePattern(plain(setLaneRate(rawOf(pt), ch, rate))) });
 
 // The Channel Rack grows with its channels (a new channel and the "+ Channel" row used to land
 // below the window's edge), and both pattern windows stay reachable when the app window shrinks.
