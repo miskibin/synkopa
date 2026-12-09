@@ -130,6 +130,7 @@
   .cmds input[aria-invalid=true] { border-color: var(--hot); color: var(--hot); }
   .cap { margin-top: 16px; max-width: 76ch; font-size: 14.5px; color: var(--dim); }
   .cap b { color: var(--ink); }
+  .body.more { margin-top: 40px; }
 
   .screen { margin: 30px 0 0; border: 1.5px solid var(--ink); border-radius: 8px; overflow: hidden; background: var(--screen); box-shadow: 0 5px 0 var(--ink); }
   .screen img { width: 100%; height: auto; }
@@ -417,6 +418,9 @@
       <figure><img src="img/eq-live.gif" loading="lazy" alt="Parametric EQ with a live spectrum"><figcaption><b>EQ.</b> The spectrum before and after moves under the curve you drag.</figcaption></figure>
     </div>
     <p class="cap">16 effects, a wavetable synth, a sampled grand piano and a sampler are built in. The audio thread does not allocate or lock, and a benchmark checks that on every change. <a href="blog/rust-audio-engine-web-ui.html">How the engine and the interface talk</a> · <a href="https://github.com/miskibin/synkopa/blob/main/docs/architecture.md">Architecture notes</a></p>
+    <p class="body more"><b>Need a plugin it doesn't have? Get it in one click.</b> <b>File ▸ Get free plugins…</b> lists free VST3 instruments and effects from <a href="https://miskibin.github.io/awesome-free-vst/">awesome-free-vst</a>, an open catalog where every plugin is installed and played in Synkopa on Windows and Linux before it is listed. You see whether it works on your system, what its editor looks like and how many GitHub stars it has. Click <b>Install</b> and it is in the plugin picker a few seconds later.</p>
+    <figure class="screen"><img src="img/plugin-store.webp" width="1600" height="1109" loading="lazy" alt="The Free plugins window: a list of 32 free VST3 plugins with their editor screenshots and GitHub stars, and OB-Xf selected with its editor, a Works in Synkopa result and an Install button"></figure>
+    <p class="cap"><a href="https://miskibin.github.io/awesome-free-vst/">Browse the catalog</a> · <a href="docs/instruments.html#free-plugins">How installing works</a> · <a href="https://github.com/miskibin/awesome-free-vst/issues/new?template=submit-plugin.yml">Submit a plugin</a></p>
   </div>
 </section>
 
