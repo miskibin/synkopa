@@ -3,9 +3,9 @@
 // from the standard library (piano, organ, strings, harp, kalimba, an 808) where the
 // genre wants real instruments, synth presets from the engine's own catalog
 // (api/synthCatalog.ts is generated from crates/engine/src/poly) where its voice really
-// is a synth (trap's pad and bells, house and pop basses, the pop pluck) — every lane on
+// is a synth (trap's pad, house's keys, pluck and bass) — every lane on
 // its own mixer insert, all written as editable patterns, never baked audio. The rhythms are beat math here, not the seeded generators: bass follows
-// the kick's euclidean grid, house stabs land on the offbeats, and the melody picks
+// the kick (house's sits between the kicks), house stabs are syncopated, and the melody picks
 // chord tones, so the sketch grooves like a song rather than a scale exercise. Same
 // seed, same sketch: the seed drives only the melody's rests (mulberry32) and the drum
 // velocity shades (the engine's euclidDrums verb).
@@ -47,6 +47,12 @@ interface StarterStyle {
   /** `PROGRESSION_TEMPLATES` id; a named template cycles, so the chords are known. */
   template: string;
   seventh: boolean;
+  /** Add the major ninth where the scale has one over the chord root (house's m9/maj9;
+   *  a minor ninth would rub, so that chord stays a seventh). */
+  ninth?: boolean;
+  /** Voice the chords downward: a chord whose root reaches this MIDI note drops an octave,
+   *  so the stabs stay in one dark register instead of climbing (house). */
+  chordCeil?: number;
   chords: Lane; melody: Lane | null; bass: Lane;
   /** The chords' rhythm: [beat in the bar, length in beats] per bar. */
   stabs: [number, number][];
@@ -66,6 +72,11 @@ interface StarterStyle {
   /** Whole passes of the patterns on the playlist (2 = the sketch plays twice). */
   passes: number;
   swing?: number;
+  /** The bass's own sixteenth steps per bar and length in steps (default: on the kick,
+   *  held to the next one) and octave below the written chord register (default 1). */
+  bass16?: { steps: number[]; len: number; oct: number };
+  /** Effects after the lane reverbs, per lane insert (house's pump, drive and delay). */
+  fx?: Partial<Record<'bass' | 'chords' | 'melody', { type: string; params: Record<string, number> }[]>>;
 }
 
 const EIGHTHS = [0, 2, 4, 6, 8, 10, 12, 14];
@@ -92,22 +103,38 @@ export const STYLES: (StarterStyle & { id: StarterId })[] = [
     passes: 2,
   },
   {
-    id: 'house', bpm: 124, key: 9, scale: 2, bars: 4, template: 'minloop', seventh: true,
-    chords: { preset: 'House Stab' }, melody: { preset: 'Keys House' }, bass: { preset: 'Jack Bass' },
-    stabs: [[0.5, 0.4], [1.5, 0.4], [2.5, 0.4], [3.5, 0.4]],
-    melodySteps: [{ step: 3, tone: 4, len: 0.5 }, { step: 3.5, tone: 2, len: 0.5 }],
-    melodyBars: 1,
-    melodyRest: 0.2,
-    mix: { drums: 3, bass: -3, chords: -6, melody: -12 },
-    kit: { Kick: 'kick-808-punch.flac', Clap: 'clap-tr8.flac', Hat: 'hat-tr8-closed.flac', 'Open Hat': 'hat-tr8-open.flac', Perc: 'shaker.flac' },
+    // current deep/tech house (MusicRadar, Native Instruments guides): a short kick on every
+    // beat, the bass in the gaps between kicks and ducked by them, syncopated m9 stabs, a
+    // sparse call-and-response hook, a 16th shaker and a little swing
+    id: 'house', bpm: 124, key: 9, scale: 2, bars: 4, template: 'doowop', seventh: true, ninth: true, chordCeil: 60,
+    chords: { preset: 'Keys Soft' }, melody: { preset: 'Pluck Future' }, bass: { preset: 'Warm Bass' },
+    stabs: [[0.75, 0.5], [1.5, 0.5], [2.5, 0.5], [3.5, 0.375]],
+    // the hook answers in every second bar
+    melodySteps: [
+      { step: 4.5, tone: 3, len: 0.25 }, { step: 5, tone: 4, len: 0.25 }, { step: 5.75, tone: 3, len: 0.5 },
+      { step: 6.5, tone: 2, len: 0.25 }, { step: 7, tone: 3, len: 0.5 },
+    ],
+    melodyBars: 2,
+    melodyRest: 0.1,
+    mix: { drums: 0, bass: -3, chords: -9, melody: -12 },
+    kit: { Kick: 'kick-808-short.flac', Clap: 'clap-group-2.flac', Hat: 'hat-trap-tight.flac', 'Open Hat': 'hat-trap-open-short.flac', Perc: 'shaker-small.flac' },
     drums: [
       { kit: 'Kick', steps: [0, 4, 8, 12], vel: 1.0 },
-      { kit: 'Clap', steps: [4, 12], vel: 0.85 },
-      { kit: 'Hat', steps: [1, 3, 5, 7, 9, 11, 13, 15], vel: 0.42 },
-      { kit: 'Open Hat', steps: [2, 6, 10, 14], vel: 0.55 },
-      { kit: 'Perc', steps: [3, 10], vel: 0.5 },
+      { kit: 'Clap', steps: [4, 12], vel: 0.9 },
+      { kit: 'Hat', steps: [1, 3, 5, 7, 9, 11, 13, 15], vel: 0.42, accent: [3, 7, 11, 15] },
+      { kit: 'Open Hat', steps: [2, 6, 10, 14], vel: 0.6 },
+      { kit: 'Perc', steps: [0, 2, 4, 6, 8, 10, 12, 14, 15], vel: 0.25, accent: [0, 4, 8, 12] },
     ],
-    passes: 2,
+    bass16: { steps: [2, 6, 10, 14], len: 2.5, oct: 2 },
+    fx: {
+      bass: [
+        { type: 'pump', params: { curve: 0, hi: 0, hold: 60, len: 1, lo: 100, mix: 80, slope: 0, split: 0, thr: -24, trig: 0, xover: 150 } },
+        { type: 'sat', params: { auto: 1, drive: 20, highcut: 20000, hq: 0, lowcut: 10, mix: 100, out: 2.5, punish: 0, steep: 0, style: 0, thump: 0, tone: 0 } },
+      ],
+      chords: [{ type: 'pump', params: { curve: 0, hi: 0, hold: 60, len: 1, lo: 100, mix: 45, slope: 0, split: 0, thr: -24, trig: 0, xover: 150 } }],
+      melody: [{ type: 'delay', params: { beats: 0.75, bits: 24, cutoff: 6000, diff: 0, dist: 1, dry: 100, dspread: 50, duck: 0, fb: 35, ftype: 1, input: 100, keep: 0, knee: 50, level: 0, mcut: 0, mix: 14, model: 1, mtime: 0, offset: 0, pan: -60, rate: 0.5, res: 0, smooth: 40, spread: 100, srate: 48000, sym: 0, sync: 0, time: 375, tone: 0 } }],
+    },
+    passes: 2, swing: 0.16,
   },
   {
     id: 'lofi', bpm: 82, key: 9, scale: 2, bars: 4, template: 'minloop', seventh: true,
@@ -224,16 +251,15 @@ export function starterSources(id: StarterId, files: string[], ids: Id[]): Start
 
 /** The chord the sketch plays on scale degree `deg`, as written MIDI notes (C3..B3 base
  *  register — the same register the engine's progression verb spells). */
-function chordTones(key: number, scale: number, deg: number, seventh: boolean): number[] {
+function chordTones(key: number, scale: number, deg: number, seventh: boolean, ninth = false): number[] {
   const offs: number[] = [];
   const mask = scaleMask(scale);
   for (let k = 0; k < 12; k++) if (mask & (1 << k)) offs.push(k);
   const n = offs.length;
-  const idxs = seventh ? [0, 2, 4, 6] : [0, 2, 4];
-  return idxs.map(i => {
-    const d = deg + i;
-    return 48 + key + offs[d % n] + 12 * Math.floor(d / n);
-  });
+  const at = (i: number) => { const d = deg + i; return 48 + key + offs[d % n] + 12 * Math.floor(d / n); };
+  const tones = (seventh ? [0, 2, 4, 6] : [0, 2, 4]).map(at);
+  if (ninth && at(8) - tones[0] === 14) tones.push(at(8));
+  return tones;
 }
 
 /** The chord roots the engine's progression templates cycle through, as written MIDI
@@ -311,6 +337,10 @@ export function starterPlan(p: Project, id: StarterId, seed: number, src: Starte
   ins(6, 'Chords', LANE_COLORS.chords, 0.25);
   const hasMelody = style.melody != null && style.melodySteps.length > 0;
   if (hasMelody) ins(7, 'Melody', LANE_COLORS.melody, 0.3);
+  for (const [lane, insId] of [['bass', 5], ['chords', 6], ['melody', 7]] as const) {
+    if (lane === 'melody' && !hasMelody) continue;
+    for (const f of style.fx?.[lane] ?? []) push({ op: 'putFx', insertId: insId, fx: { id: allocId(), type: f.type, bypass: false, mix: 1, params: { ...f.params } } as Fx });
+  }
 
   const mix = { drums: 0, bass: -2, chords: -6, melody: -8, ...style.mix };
   const chords = laneChannel(p, style.chords, 6, LANE_COLORS.chords, fader(mix.chords), src.chords);
@@ -356,23 +386,25 @@ export function starterPlan(p: Project, id: StarterId, seed: number, src: Starte
   const tpl = PROGRESSION_TEMPLATES.find(([tid]) => tid === style.template)?.[1] ?? [];
   const chordNotes: Note[] = roots.flatMap((_root, bar) =>
     style.stabs.map(([step, noteLen]) =>
-      chordTones(style.key, style.scale, tpl[bar % tpl.length] ?? 0, style.seventh)
-        .map((midi, i) => note(chords.id, bar * 4 + step, noteLen, midi, i === 0 ? 0.9 : 0.8)))).flat();
+      chordTones(style.key, style.scale, tpl[bar % tpl.length] ?? 0, style.seventh, style.ninth)
+        .map((midi, i, all) => note(chords.id, bar * 4 + step, noteLen, midi - (style.chordCeil != null && all[0] >= style.chordCeil ? 12 : 0), i === 0 ? 0.9 : 0.8)))).flat();
   const patChords = lane('Chords', LANE_COLORS.chords, chordNotes);
 
-  // bass: follows the kick (the genre's groove), the bar's root an octave down
+  // bass: follows the kick (the genre's groove), the bar's root an octave down — or, where
+  // the recipe gives its own steps (house), sits between the kicks so the two never mask
   const kick = style.drums.find(v => v.kit === 'Kick');
+  const own = style.bass16;
   const bassSteps: number[] = [];
   for (let bar = 0; bar < style.bars; bar++) {
-    for (const st of kick ? kick.steps : [0]) bassSteps.push(bar * 4 + st / 4);
+    for (const st of own ? own.steps : kick ? kick.steps : [0]) bassSteps.push(bar * 4 + st / 4);
   }
-  const house = id === 'house';
   const bassNotes: Note[] = bassSteps.map((step, i) => {
     const bar = Math.min(style.bars - 1, Math.floor(step / 4));
-    const pitch = roots[bar] - 12;
+    let pitch = roots[bar] - 12 * (own?.oct ?? 1);
+    while (pitch < 28) pitch += 12; // below E1 a bass is felt, not heard
     const next = bassSteps[i + 1] ?? len;
-    const hold = house ? 0.35 : Math.max(0.25, Math.min(1.5, next - step - 0.05));
-    return note(bass.id, step, hold, house && i % 4 === 3 ? pitch + 12 : pitch, house ? 0.9 : 0.95, false);
+    const hold = own ? Math.min(own.len / 4, next - step) : Math.max(0.25, Math.min(1.5, next - step - 0.05));
+    return note(bass.id, step, hold, pitch, own ? 0.9 : 0.95, false);
   });
   const patBass = lane('Bass', LANE_COLORS.bass, bassNotes);
 
@@ -390,7 +422,7 @@ export function starterPlan(p: Project, id: StarterId, seed: number, src: Starte
           if (seeded(seed, ++restSalt) < style.melodyRest) return [];
           const at = phrase * phraseBars * 4 + ms.step;
           if (at >= len) return [];
-          const tones = chordTones(style.key, style.scale, tpl[Math.floor(at / 4) % tpl.length] ?? 0, style.seventh);
+          const tones = chordTones(style.key, style.scale, tpl[Math.floor(at / 4) % tpl.length] ?? 0, style.seventh, style.ninth);
           const wide = tones.concat(tones[0] + 12); // the octave the melody steps can reach
           return [note(melody.id, at, ms.len, wide[Math.min(ms.tone, wide.length - 1)] + 12 + presetOct, 0.75)];
         })).flat()

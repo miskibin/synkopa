@@ -64,12 +64,13 @@ const KICK: Record<string, number[]> = { trap: [0, 7, 10], house: [0, 4, 8, 12],
 
 /** The correct chords per genre, derived independently of the implementation: the pitch
  *  classes of the diatonic stack on each template degree, spelled by hand from the key.
- *  trap: F minor andalusian i VII VI v · house/lofi: A minor minloop i VI III VII (7ths).
+ *  trap: F minor andalusian i VII VI v · house: A minor i VI iv v (9ths where major) ·
+ *  lofi: A minor minloop i VI III VII (7ths).
  *  Octave-free on purpose: the degrees choose the
  *  octave, the classes catch wrong-degree spellings. */
 const EXPECTED_PCS: Record<string, number[][]> = {
   trap: [[5, 8, 0], [3, 7, 10], [1, 5, 8], [0, 3, 7]],               // Fm Eb Db Cm
-  house: [[9, 0, 4, 7], [5, 9, 0, 4], [0, 4, 7, 11], [7, 11, 2, 5]], // Am7 Fmaj7 Cmaj7 G7
+  house: [[9, 0, 4, 7, 11], [5, 9, 0, 4, 7], [2, 5, 9, 0, 4], [4, 7, 11, 2]], // Am9 Fmaj9 Dm9 Em7 (E's ninth would be F: a minor ninth, left out)
   lofi: [[9, 0, 4, 7], [5, 9, 0, 4], [0, 4, 7, 11], [7, 11, 2, 5]],
 };
 
@@ -78,7 +79,8 @@ describe('starterOps composition', () => {
     for (const id of IDS) {
       const ops = starter.starterOps(store.S.project, id, 7, SRC);
       expect(ops.filter(o => o.op === 'putInsert').map(o => o.insert.id)).toEqual([5, 6, 7]);
-      expect(ops.filter(o => o.op === 'putFx').length).toBe(2); // chords and melody reverb
+      // chords and melody reverb; house adds its pump on bass and chords, drive and the hook's delay
+      expect(ops.filter(o => o.op === 'putFx').map(o => o.fx.type)).toEqual(id === 'house' ? ['reverb', 'reverb', 'pump', 'sat', 'pump', 'delay'] : ['reverb', 'reverb']);
       const pats = (ops as PatOp[]).filter(o => o.op === 'putPattern').map(o => o.pattern!);
       expect(pats.map(x => x.name)).toEqual(['Drums', 'Bass', 'Chords', 'Melody']);
       const patIds = new Set(pats.map(x => x.id));
@@ -91,7 +93,7 @@ describe('starterOps composition', () => {
       }
       expect(ops.some(o => o.op === 'setBpm') && ops.some(o => o.op === 'setKey')).toBe(true);
       const swung = pats.filter(x => (x.swing ?? 0) > 0).length;
-      expect(swung).toBe(id === 'lofi' ? 4 : 0);
+      expect(swung).toBe(id === 'trap' ? 0 : 4); // lo-fi and house swing
       // every lane channel sits on its insert, in the rack's Instruments group, under 0 dB
       const lanes = (ops as Array<{ op: string; channel?: { insert: number | null; group?: string; vol: number } }>)
         .filter(o => o.op === 'putChannel' && o.channel?.group === starter.INSTRUMENTS).map(o => o.channel!);
@@ -113,14 +115,16 @@ describe('starterOps composition', () => {
     expect(starter.styleFiles('trap')).toEqual(['bass-808-plugg.flac', 'kick-trap-tight.flac', 'snare-trap-sharp.flac', 'clap-hand-soft.flac', 'hat-trap-metal.flac']);
   });
 
-  it('bass follows the kick; chords sit on the stabs; melody stays above the chords', () => {
+  it('bass follows the kick (house: between the kicks); chords sit on the stabs', () => {
     for (const id of IDS) {
       const ops = starter.starterOps(store.S.project, id, 7, SRC);
       const style = starter.starterStyle(id);
-      const kick = Array.from({ length: 4 }, (_, b) => KICK[id].map(s => b * 16 + s)).flat();
+      const grid = id === 'house' ? [2, 6, 10, 14] : KICK[id];
+      const at = Array.from({ length: 4 }, (_, b) => grid.map(s => b * 16 + s)).flat();
       for (const n of pat(ops, 'Bass')!.notes) {
-        expect(kick).toContain(n.step);
-        expect(n.p).toBeLessThan(68); // below the chords, plus house's jack-bounce octave
+        expect(at).toContain(n.step);
+        expect(n.p).toBeLessThan(56); // under the chords
+        expect(n.p).toBeGreaterThanOrEqual(28); // and never below E1
       }
       for (const n of pat(ops, 'Chords')!.notes) {
         const inBar = (n.step % 16) / 4;
