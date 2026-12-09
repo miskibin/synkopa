@@ -275,10 +275,10 @@ fn scan_and_load(args: &Args) -> Option<(Class, Vst3Handle)> {
     }
     play(&mut live, SR, BLOCK, 0.1); // the changes reach the processor
     let now = handle.params();
-    let moved: Vec<(u32, f64)> =
-        now.iter().zip(&params).filter(|(n, p)| n.id == p.id && (n.value - p.value).abs() > 1e-3).map(|(n, _)| (n.id, n.value)).collect();
+    let moved: Vec<&wave_vst3::ParamInfo> =
+        now.iter().zip(&params).filter(|(n, p)| n.id == p.id && (n.value - p.value).abs() > 1e-3).map(|(n, _)| n).collect();
     // nothing moved (no continuous parameters): every parameter must come back as it is
-    let expect: Vec<(u32, f64)> = if moved.is_empty() { now.iter().map(|p| (p.id, p.value)).collect() } else { moved.clone() };
+    let expect: Vec<&wave_vst3::ParamInfo> = if moved.is_empty() { now.iter().collect() } else { moved.clone() };
     drop(live);
     match handle.get_state() {
         Err(e) => emit(check("state", false, &format!("saving its state failed: {e}"))),
@@ -286,11 +286,58 @@ fn scan_and_load(args: &Args) -> Option<(Class, Vst3Handle)> {
             Err(e) => emit(check("state", false, &format!("its saved state does not load back: {e}"))),
             Ok((_live, restored)) => {
                 let again = restored.params();
-                let differ =
-                    expect.iter().filter(|(id, v)| again.iter().find(|p| p.id == *id).is_none_or(|p| (p.value - v).abs() > 1e-3)).count();
+                // what the musician sees: a stepped parameter (a choice, a count) snaps to its step
+                // when restored, so its normalized value may move while its text does not
+                let same = |want: &wave_vst3::ParamInfo, got: &wave_vst3::ParamInfo| {
+                    if !want.display.is_empty() && !got.display.is_empty() {
+                        want.display == got.display
+                    } else {
+                        (want.value - got.value).abs() <= 0.02
+                    }
+                };
+                let wrong: Vec<&str> = expect
+                    .iter()
+                    .filter(|w| again.iter().find(|p| p.id == w.id).is_none_or(|g| !same(w, g)))
+                    .map(|w| w.name.as_str())
+                    .collect();
+                let differ = wrong.len();
+                if std::env::var_os("CHECK_DEBUG").is_some() {
+                    for w in &expect {
+                        let g = again.iter().find(|p| p.id == w.id);
+                        eprintln!(
+                            "  param {} {}: set {} ({}) restored {:?}",
+                            w.id,
+                            w.name,
+                            w.value,
+                            w.display,
+                            g.map(|g| (g.value, &g.display))
+                        );
+                    }
+                }
                 let what = if moved.is_empty() { "parameters".to_string() } else { format!("changed parameters (of {})", params.len()) };
-                let mut s = if differ > 0 {
-                    warn("state", &format!("{differ} of {} {what} come back different after loading the saved state", expect.len()))
+                // one stray value (a plugin may keep a view setting such as the edited scene out of
+                // its saved sound) is noted; more than a quarter is a restore that does not work
+                let mut s = if differ * 4 > expect.len() {
+                    warn(
+                        "state",
+                        &format!(
+                            "{differ} of {} {what} come back different after loading the saved state ({})",
+                            expect.len(),
+                            wrong.join(", ")
+                        ),
+                    )
+                } else if differ > 0 {
+                    check(
+                        "state",
+                        true,
+                        &format!(
+                            "{} bytes; {} of {} {what} restore ({} does not)",
+                            state.len(),
+                            expect.len() - differ,
+                            expect.len(),
+                            wrong.join(", ")
+                        ),
+                    )
                 } else {
                     check("state", true, &format!("{} bytes; {} {what} restore", state.len(), expect.len()))
                 };
