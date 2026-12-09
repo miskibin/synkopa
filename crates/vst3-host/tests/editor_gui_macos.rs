@@ -5,6 +5,7 @@
 //!
 //! `WAVE_VST3_GUI_PLUGINS`: the `.vst3` bundles, a path list. `WAVE_REQUIRE_PLUGIN_GUI=1`: fail
 //! instead of skipping without them. `WAVE_SCREENSHOT_DIR`: keep the screenshots there.
+//! `WAVE_NO_GPU=1`: the machine cannot render OpenGL, so an OpenGL editor's picture is not checked.
 //!
 //! AppKit windows exist only on the main thread, which libtest does not run tests on: this file
 //! is its own `main` (`harness = false`).
@@ -128,7 +129,14 @@ mod mac {
                 Ok(()) => {
                     let colours = colours_below_header(tag, &png).expect("the screenshot decodes");
                     println!("{name}: screenshot {} ({colours} colours in the plugin's area)", png.display());
-                    assert!(colours >= 16, "{name} drew its interface into the window ({colours} colours)");
+                    // GitHub's macOS VMs have no GPU: an OpenGL editor (DPF's pugl) renders black
+                    // there. `WAVE_NO_GPU=1` says so; its input and lifecycle are still checked.
+                    let gl = probe::views(tag).contains("OpenGL");
+                    if gl && std::env::var_os("WAVE_NO_GPU").is_some_and(|v| v == "1") {
+                        println!("{name}: an OpenGL view on a machine without a GPU, not checking what it drew");
+                    } else {
+                        assert!(colours >= 16, "{name} drew its interface into the window ({colours} colours)");
+                    }
                 }
                 // a runner without screen-recording rights: the rest still proves the editor is in
                 Err(e) => println!("{name}: no screenshot ({e})"),
