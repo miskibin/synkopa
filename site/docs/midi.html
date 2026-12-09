@@ -343,7 +343,7 @@
           <p>A <code>.mid</code> file from another DAW, a chord pack or a website brings its notes in as an editable pattern, played by Synkopa instruments.</p>
           <ol>
             <li>Click the Playlist ruler where the file should start.</li>
-            <li>Choose <strong>File → Import MIDI file…</strong> and pick the file. (Or drop the <code>.mid</code> on a Playlist track at the bar you want.)</li>
+            <li>Choose <strong>File → Import → MIDI file…</strong> and pick the file. (Or drop the <code>.mid</code> on a Playlist track at the bar you want.)</li>
             <li>In the dialog, keep ticked only the parts you want, and check the instrument suggested next to each. Drum parts are mapped to library drum sounds.</li>
             <li>Check <strong>Use the file’s time</strong> if the project should take the file's tempo and meter. A file with only meter changes offers <strong>take the file’s meters</strong>. The option can start checked when the Playlist is empty.</li>
             <li>To keep the project's tempo and time signatures, clear that option before importing. It controls tempo and meter together.</li>
@@ -393,7 +393,7 @@
           <ul>
             <li><strong>One channel:</strong> in the Piano roll, choose <strong>MIDI → Export … as MIDI file…</strong>. It writes that channel's notes in the current pattern as a one-track file.</li>
             <li><strong>One pattern:</strong> right-click it in the Browser's <strong>PATTERNS</strong> tab and choose <strong>Export pattern as MIDI…</strong> (also in the Piano roll's <strong>MIDI</strong> menu).</li>
-            <li><strong>The whole song:</strong> choose <strong>File → Export song as MIDI…</strong>. It writes the notes from the pattern clips as placed on the Playlist, along with the song's tempo and time-signature changes. A tempo glide is written as tempo changes spaced one quarter note apart.</li>
+            <li><strong>The whole song:</strong> choose <strong>File → Export → Song as MIDI…</strong>. It writes the notes from the pattern clips as placed on the Playlist, along with the song's tempo and time-signature changes. A tempo glide is written as tempo changes spaced one quarter note apart.</li>
           </ul>
           <p>To check the file, import it into a new project. If an export is greyed out, the pattern (or the channel in it) has no notes.</p>
         </section>
@@ -402,7 +402,7 @@
           <h2 id="musicxml">Scores: MusicXML in and out</h2>
           <p>MusicXML (<code>.musicxml</code>) is the file format notation programs exchange: MuseScore, Dorico and Sibelius all open and write it. Synkopa reads and writes the common notation of a part — pitches with spelled accidentals, durations, ties, triplets, rests — so a sketch can be checked on a staff, or a written part can come home as notes. It is not a full engraving export: layout, part transposition and score formatting stay the notation program's job.</p>
           <h3 id="musicxml-import">Import a MusicXML file</h3>
-          <p>Drag a <code>.musicxml</code> file into the Browser, or choose <strong>File → Import MusicXML…</strong> (also in the Piano roll's channel <strong>MIDI</strong> menu). The dialog lists the file's parts. Import:</p>
+          <p>Drag a <code>.musicxml</code> file into the Browser, or choose <strong>File → Import → MusicXML file…</strong> (also in the Piano roll's channel <strong>MIDI</strong> menu). The dialog lists the file's parts. Import:</p>
           <ul>
             <li><strong>As a new pattern</strong> — one Channel Rack channel (a Keys instrument named after the part) per part, and the pattern placed on the Playlist.</li>
             <li><strong>Into a channel</strong> — one part's notes into a channel of the current pattern, adding to or replacing what is there.</li>

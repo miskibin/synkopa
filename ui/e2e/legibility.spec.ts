@@ -47,7 +47,8 @@ for (const size of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }]
   test(`text and targets are legible at 100% on ${size.width} × ${size.height}`, async ({ app }) => {
     await app.setViewportSize(size);
     await app.getByRole('menuitem', { name: 'File', exact: true }).click();
-    await app.getByRole('menuitem', { name: 'Open demo project', exact: true }).click();
+    await app.getByRole('menuitem', { name: 'Open recent', exact: true }).hover();
+    await app.getByRole('menuitem', { name: 'Demo project', exact: true }).click();
     await expect(app.locator('.lane').first()).toBeVisible();
     for (const view of ['playlist', 'F6', 'F7']) {
       if (view !== 'playlist') await app.keyboard.press(view);
@@ -64,12 +65,12 @@ for (const size of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }]
 
 test('View shows the interface scale and changes it', async ({ app }) => {
   await app.getByRole('menuitem', { name: 'View', exact: true }).click();
-  await app.getByRole('button', { name: /^Interface scale: 100%/ }).hover();
+  await app.getByRole('menuitem', { name: /^Interface scale: 100%/ }).hover();
   await app.getByRole('menuitemcheckbox', { name: '110%', exact: true }).click();
   // the browser build zooms with CSS (the desktop app uses the webview's own zoom)
   await expect.poll(() => app.evaluate(() => document.documentElement.style.zoom)).toBe('1.1');
   await app.getByRole('menuitem', { name: 'View', exact: true }).click();
-  await expect(app.getByRole('button', { name: /^Interface scale: 110%/ })).toBeVisible();
+  await expect(app.getByRole('menuitem', { name: /^Interface scale: 110%/ })).toBeVisible();
   const saved = await app.evaluate(() => JSON.parse(localStorage.getItem('wave.prefs') ?? '{}').uiScale);
   expect(saved).toBe(1.1);
 });

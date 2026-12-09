@@ -1,4 +1,4 @@
-// File ▸ Get free plugins…: the catalog for this OS, the check result per plugin, one-click
+// Help ▸ Get free plugins…: the catalog for this OS, the check result per plugin, one-click
 // install with progress and cancel, removal, links that go through the backend, offline and
 // failure states, and the installed plugin reaching the plugin lists.
 import { fireEvent, render } from '@solidjs/testing-library';

@@ -88,7 +88,7 @@
           <h2 id="mix">Export the song as WAV, FLAC or MP3</h2>
           <p>Do this when the song is finished, or whenever you want to play a draft on your phone or send it to someone.</p>
           <ol>
-            <li>Choose <strong>File → Export audio…</strong> (<kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd>).</li>
+            <li>Choose <strong>File → Export → Audio…</strong> (<kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd>).</li>
             <li>Pick what to render: <strong>Song</strong> for the whole Playlist, <strong>Pattern</strong> for the current pattern alone (as PAT mode plays it), or <strong>Selection</strong> for the part selected on the Playlist ruler.<span class="result">The strip under the buttons shows the song small, with the part that will be rendered framed, and its length on the right.</span></li>
             <li>Leave <strong>Mix</strong> on: one file with everything.</li>
             <li>Choose how the file ends: <strong>Auto</strong> (the default) keeps it going after the end for exactly as long as the last reverb, delay or release can be heard, until it fades below -90 dBFS. <strong>Cut</strong> stops exactly at the end. The strip draws the Auto tail as a fade after the frame.</li>
@@ -133,7 +133,7 @@
           <ol>
             <li>Drag across the Playlist ruler from the first bar of the loop to the bar where it should repeat.<span class="result">The selected range is highlighted.</span></li>
             <li>Play it in <strong>SONG</strong> and listen across the join.</li>
-            <li>Open <strong>File → Export audio…</strong>, click <strong>Selection</strong> and move <strong>Quality</strong> to <strong>WAV</strong>.<span class="result"><strong>Selection</strong> is greyed out until something is selected on the ruler; <strong>Wrap</strong> until both are set.</span></li>
+            <li>Open <strong>File → Export → Audio…</strong>, click <strong>Selection</strong> and move <strong>Quality</strong> to <strong>WAV</strong>.<span class="result"><strong>Selection</strong> is greyed out until something is selected on the ruler; <strong>Wrap</strong> until both are set.</span></li>
             <li>Click <strong>Wrap</strong>.<span class="result">An arrow under the strip runs from the end of the selection back to its start, where the tail goes.</span></li>
             <li>Click <strong>Export…</strong>, then drag the WAV into a project at the same tempo and place two copies end to end.<span class="result">They play as one continuous loop.</span></li>
           </ol>
@@ -161,7 +161,7 @@
           <ol>
             <li>Name the Mixer inserts clearly (double-click a name). The file names come from them.</li>
             <li>Unmute every insert you want exported. Muted inserts are skipped; solo is ignored.</li>
-            <li>Open <strong>File → Export audio…</strong> and click <strong>Stems</strong>.<span class="result">The bottom left shows how many files will be written; hover it for their names.</span></li>
+            <li>Open <strong>File → Export → Audio…</strong> and click <strong>Stems</strong>.<span class="result">The bottom left shows how many files will be written; hover it for their names.</span></li>
             <li>Keep <strong>Include Master</strong> ticked to add the finished mix, with the Master effects, as a reference file.</li>
             <li>Set <strong>Quality</strong> (stems keep their own choice, separate from a mix), then click <strong>Pick folder…</strong> and choose an empty folder.<span class="result">One file per insert appears in the folder, plus the master mix if you included it.</span></li>
           </ol>
@@ -188,7 +188,7 @@
           <h2 id="video">Export a video for YouTube and Shorts</h2>
           <p>Export the song as a video that reacts to the music: spectrum bands and an oscilloscope drawn from the mix itself, with the mix as the soundtrack. The visuals come from the audio, so the video shows exactly what the export sounds like — no screen recording needed. The audio export stays as it is; the video has its own dialog.</p>
           <ol>
-            <li>Choose <strong>File → Export video…</strong>.<span class="result">Its own dialog opens, with the range and the tail you know from the audio export.</span></li>
+            <li>Choose <strong>File → Export → Video…</strong>.<span class="result">Its own dialog opens, with the range and the tail you know from the audio export.</span></li>
             <li>Pick the <strong>layout</strong>: 16:9 for YouTube, or 9:16 for Shorts, TikTok and Reels — and the <strong>resolution</strong>: 1080-class plays everywhere, 720-class renders about twice as fast.</li>
             <li>Pick the <strong>frame rate</strong> (30, or 60 for smooth motion), the <strong>style</strong> — the accent color the bars, the oscilloscope and the progress line draw in: Blue, Emerald, Amber or Mono — and the <strong>quality</strong>: Smaller file, Balanced or Best quality.</li>
             <li>Pick the <strong>container</strong>: <strong>WebM</strong> (VP9 + Opus) is the open format that browsers and YouTube take natively; <strong>MP4</strong> (H.264 + AAC) where a platform requires it.</li>
@@ -210,7 +210,7 @@
           <p>A <code>.synkopa</code> file refers to samples and recordings stored elsewhere on your computer. To send the project to another computer, pack everything into one ZIP.</p>
           <ol>
             <li>Save the project (<kbd>Ctrl</kbd> + <kbd>S</kbd>).</li>
-            <li>Choose <strong>File → Export project as ZIP…</strong> and save the file.<span class="result">The ZIP holds the project, its samples and its recorded takes.</span></li>
+            <li>Choose <strong>File → Export → Project as ZIP…</strong> and save the file.<span class="result">The ZIP holds the project, its samples and its recorded takes.</span></li>
             <li>To test it, extract the ZIP into a new folder and open the <code>.synkopa</code> file inside.<span class="result">The audio plays.</span></li>
           </ol>
           <p>Tell the recipient to extract the whole ZIP and keep the <code>Audio</code> folder next to the project file. Third-party plugins are not included, nor files loaded inside them: list them separately, and send a mix or stems too, so the song can be heard without those plugins.</p>
@@ -219,8 +219,8 @@
         <section>
           <h2 id="more">Other exports</h2>
           <ul>
-            <li><strong>Export in place</strong> (<kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>E</kbd>, also in the File menu and a clip's menu): turns the selected clips, with their mixer effects, into one audio clip on a new track below and mutes the originals. Use it to commit a part with its effects, or to edit it as audio.</li>
-            <li><strong>File → Export song as MIDI…</strong>: writes the notes as a standard MIDI file, one track per channel, to open in another program.</li>
+            <li><strong>Export in place</strong> (<kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>E</kbd>, also in <strong>File → Export</strong> and a clip's menu): turns the selected clips, with their mixer effects, into one audio clip on a new track below and mutes the originals. Use it to commit a part with its effects, or to edit it as audio.</li>
+            <li><strong>File → Export → Song as MIDI…</strong>: writes the notes as a standard MIDI file, one track per channel, to open in another program.</li>
             <li><strong>Export pattern as MusicXML…</strong> (a pattern's menu in the Browser or Piano roll): writes the pattern as a score file (<code>.musicxml</code>) that MuseScore, Dorico and Sibelius open on a staff. See <a href="midi.html#musicxml">Scores: MusicXML in and out</a>.</li>
           </ul>
         </section>
