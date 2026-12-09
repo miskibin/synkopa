@@ -114,13 +114,17 @@ pub fn install_model(cancel: Option<&AtomicBool>, progress: impl Fn(u64, u64)) -
 /// processed preview buffer so switching Original ↔ Cleaned or applying the previewed settings is instant.
 struct CachedAnalysis {
     clip_id: u64,
-    source_ptr: usize,
+    /// The audio this was made from; a weak handle, so a freed buffer whose address is
+    /// reused by a new one never matches.
+    source: std::sync::Weak<Audio>,
     analysis: Analysis,
 }
 
 struct CachedRender {
     clip_id: u64,
-    source_ptr: usize,
+    /// The audio this was made from; a weak handle, so a freed buffer whose address is
+    /// reused by a new one never matches.
+    source: std::sync::Weak<Audio>,
     settings: Settings,
     channels: Vec<Vec<f32>>,
     sr: u32,
@@ -158,16 +162,20 @@ fn channels_to_audio(channels: &[Vec<f32>], sr: u32, ch_count: u16) -> Audio {
     Audio::from_stereo(interleaved, sr, ch_count)
 }
 
+fn same_source(cached: &std::sync::Weak<Audio>, now: &Arc<Audio>) -> bool {
+    cached.upgrade().is_some_and(|a| Arc::ptr_eq(&a, now))
+}
+
 fn get_or_analyze(target: &CleanupTarget) -> Analysis {
-    let ptr = Arc::as_ptr(&target.source_audio) as usize;
     if let Some(hit) = ANALYSIS_CACHE.lock().as_ref() {
-        if hit.clip_id == target.clip.id && hit.source_ptr == ptr {
+        if hit.clip_id == target.clip.id && same_source(&hit.source, &target.source_audio) {
             return hit.analysis.clone();
         }
     }
     let chans = extract_channels(&target.source_audio);
     let a = wave_cleanup::analyze(&chans, target.source_audio.sr);
-    *ANALYSIS_CACHE.lock() = Some(CachedAnalysis { clip_id: target.clip.id, source_ptr: ptr, analysis: a.clone() });
+    *ANALYSIS_CACHE.lock() =
+        Some(CachedAnalysis { clip_id: target.clip.id, source: Arc::downgrade(&target.source_audio), analysis: a.clone() });
     a
 }
 
@@ -203,10 +211,9 @@ fn render_cleaned(
     cancel: &AtomicBool,
     progress: &dyn Fn(&'static str, f64),
 ) -> Result<Option<CleanedOutput>, String> {
-    let ptr = Arc::as_ptr(&target.source_audio) as usize;
     if let Some(hit) = RENDER_CACHE.lock().as_ref() {
         if hit.clip_id == target.clip.id
-            && hit.source_ptr == ptr
+            && same_source(&hit.source, &target.source_audio)
             && hit.settings == *settings
             && hit.sr == target.source_audio.sr
             && hit.ch_count == target.source_audio.channels
@@ -244,7 +251,7 @@ fn render_cleaned(
     let audio = Arc::new(channels_to_audio(&chans, sr, ch_count));
     *RENDER_CACHE.lock() = Some(CachedRender {
         clip_id: target.clip.id,
-        source_ptr: ptr,
+        source: Arc::downgrade(&target.source_audio),
         settings: settings.clone(),
         channels: chans.clone(),
         sr,
