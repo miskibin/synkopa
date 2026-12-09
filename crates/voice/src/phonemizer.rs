@@ -65,7 +65,25 @@ pub(crate) fn replace_phonemes(phones: Vec<String>, has: &dyn Fn(&str) -> bool) 
             i += 2;
             continue;
         }
-        out.push(phones[i].clone());
+        // a doubled consonant the bank can't name but whose single-letter twin
+        // it has (ARPAbet spells the same sound both `hh` and `h`): map over
+        let sym = phones[i].as_str();
+        if !has(sym) && sym.len() == 2 {
+            let mut doubled = sym.chars();
+            let (a, b) = (doubled.next(), doubled.next());
+            if a.is_some_and(|c| c.is_ascii_alphabetic()) && a == b && has(&sym[..1]) {
+                out.push(sym[..1].to_string());
+                i += 1;
+                continue;
+            }
+        }
+        // a symbol the bank cannot name is dropped, like OpenUtau's phonemizer
+        // filters singer-unsupported symbols (Chiaki has no /h/ at all) — the
+        // word sings without it; render_voice errors when a word loses ALL of
+        // its phones
+        if has(sym) {
+            out.push(phones[i].clone());
+        }
         i += 1;
     }
     out
@@ -436,10 +454,15 @@ mod tests {
 
     #[test]
     fn phoneme_replacements() {
-        let has = |s: &str| ["n", "dx", "ah"].contains(&s); // no "ax" in this bank
+        let has = |s: &str| ["w", "ih", "n", "dx", "er", "ah", "h", "ae", "t"].contains(&s); // no "ax", no "hh", no "zh"
         assert_eq!(replace_phonemes(vec!["w".into(), "ih".into(), "n".into(), "dx".into(), "er".into()], &has), ["w", "ih", "n", "er"]);
         assert_eq!(replace_phonemes(vec!["ax".into()], &has), ["ah"]);
         let has_ax = |s: &str| s == "ax";
         assert_eq!(replace_phonemes(vec!["ax".into()], &has_ax), ["ax"]);
+        // the doubled consonant maps to its single twin (ARPAbet's `hh` = `h`);
+        // a symbol the bank cannot name at all is dropped, like OpenUtau's
+        // phonemizer filters singer-unsupported symbols (Chiaki has no /h/)
+        assert_eq!(replace_phonemes(vec!["hh".into(), "ae".into(), "t".into()], &has), ["h", "ae", "t"]);
+        assert_eq!(replace_phonemes(vec!["zh".into(), "ih".into()], &has), ["ih"]);
     }
 }

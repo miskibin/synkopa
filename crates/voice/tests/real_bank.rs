@@ -180,3 +180,57 @@ fn renders_the_longer_demo_line() {
         println!("wrote {out}");
     }
 }
+
+/// Renders whatever `SYNKOPA_VOICE_DEMO_LYRICS` holds — words separated by
+/// spaces (`-` is a rest, punctuation is ignored) — on a generated singable
+/// contour, so an example render is one command with no code change.
+/// `SYNKOPA_VOICE_DEMO_OUT` dumps the wav, like the other renders.
+#[test]
+#[ignore]
+fn renders_lyrics_from_the_environment() {
+    let bank_dir = required_env("SYNKOPA_VOICE_TEST_BANK");
+    let bank = Bank::load(Path::new(&bank_dir)).unwrap();
+    let g2p_dir_string = required_env("SYNKOPA_VOICE_TEST_G2P");
+    let g2p_dir = Path::new(&g2p_dir_string);
+    let g2p = G2pEn::open(&g2p_dir.join("dict.txt"), &g2p_dir.join("phones.txt"), Some(&g2p_dir.join("g2p.onnx"))).unwrap();
+
+    let words = std::env::var("SYNKOPA_VOICE_DEMO_LYRICS").unwrap_or_else(|_| "you are my sunshine".into());
+    // a C-major-pentatonic-ish contour that cycles; the last note lands on the
+    // tonic and holds, so every phrase ends settled
+    let contour = [60.0f32, 64.0, 67.0, 69.0, 67.0, 64.0, 62.0, 64.0, 67.0, 72.0, 69.0, 67.0];
+    let mut phrase: Vec<VoiceNote> = Vec::new();
+    let mut k = 0usize;
+    for tok in words.split_whitespace() {
+        let clean: String = tok.chars().filter(|c| c.is_alphanumeric()).collect();
+        if clean.is_empty() {
+            phrase.push(VoiceNote { lyric: Some("-".into()), midi: 0.0, dur_s: 0.3 });
+            continue;
+        }
+        phrase.push(VoiceNote { lyric: Some(clean.to_ascii_lowercase()), midi: contour[k % contour.len()], dur_s: 0.45 });
+        k += 1;
+    }
+    assert!(!phrase.is_empty(), "SYNKOPA_VOICE_DEMO_LYRICS produced no words");
+    if phrase.last().is_some_and(|n| n.lyric.as_deref() != Some("-")) {
+        phrase.last_mut().unwrap().dur_s = 1.0;
+    }
+    let sung_s: f64 = phrase.iter().map(|n| n.dur_s).sum();
+
+    let opts = RenderOpts::default();
+    let rendered = render_with(&Arc::new(Sessions::load(&bank).unwrap()), &bank, &g2p, &phrase, &opts).unwrap();
+    let secs = rendered.samples.len() as f64 / rendered.sample_rate as f64;
+    println!("rendered {secs:.2} s (sung {sung_s:.2} s, {} words)", phrase.len());
+    assert!(secs > sung_s * 0.8 && secs < sung_s * 1.6, "unrealistic length {secs:.2} s for {sung_s:.2} s sung");
+    let peak = rendered.samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    assert!(peak > 0.05, "render is near-silent (peak {peak})");
+
+    if let Ok(out) = std::env::var("SYNKOPA_VOICE_DEMO_OUT") {
+        let spec =
+            hound::WavSpec { channels: 1, sample_rate: rendered.sample_rate, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut w = hound::WavWriter::create(&out, spec).unwrap();
+        for s in &rendered.samples {
+            w.write_sample((s.clamp(-1.0, 1.0) * 32767.0) as i16).unwrap();
+        }
+        w.finalize().unwrap();
+        println!("wrote {out}");
+    }
+}
