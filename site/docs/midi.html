@@ -412,6 +412,7 @@
           <h3 id="musicxml-export">Export a pattern as MusicXML</h3>
           <p>Right-click a pattern in the Browser's <strong>PATTERNS</strong> tab and choose <strong>Export pattern as MusicXML…</strong> (also in the Piano roll's <strong>MIDI</strong> menu). The pattern's notes are written as a piano-style grand staff — melody notes on the treble staff, notes below middle C on the bass — with the project's key signature and tempo. The notation is derived automatically: durations are read as the longest notehead the meter allows (a held note that hides a strong beat is written tied), rests are inferred from the gaps, and accidentals follow the key signature. On the command line, <code>synkopa --project FILE musicxml export --out SCORE.musicxml --pattern P</code> writes the same file.</p>
           <p>Compressed <code>.mxl</code> archives are not read yet — save the score as plain <code>.musicxml</code>.</p>
+          <p>The same notation also shows in the app itself: the Piano roll's <strong>Score</strong> view (<a href="patterns.html#score-view">Read the notes as notation</a>) draws the current channel's notes on a staff without leaving the roll.</p>
         </section>
       </article>
     </main>
