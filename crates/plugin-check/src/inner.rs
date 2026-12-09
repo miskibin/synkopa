@@ -420,10 +420,8 @@ fn editor_checks(
                                 if shot.clipped { " (clipped by the screen edge)" } else { "" }
                             ),
                         );
+                        // a screen smaller than the editor (CI runners) is not the plugin's fault
                         s["file"] = json!(path.file_name().map(|n| n.to_string_lossy().to_string()));
-                        if shot.clipped {
-                            s["warn"] = json!(true);
-                        }
                         s
                     }
                 },
