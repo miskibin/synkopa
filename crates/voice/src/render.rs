@@ -50,8 +50,8 @@ pub struct Rendered {
 /// time drives it (they run sequentially inside a render).
 pub struct Sessions {
     acoustic: Mutex<ort::session::Session>,
-    variance_linguistic: Mutex<ort::session::Session>,
-    variance: Mutex<ort::session::Session>,
+    variance_linguistic: Option<Mutex<ort::session::Session>>,
+    variance: Option<Mutex<ort::session::Session>>,
     dur_linguistic: Mutex<ort::session::Session>,
     dur: Mutex<ort::session::Session>,
     vocoder: Mutex<ort::session::Session>,
@@ -74,8 +74,14 @@ impl Sessions {
         };
         Ok(Sessions {
             acoustic: Mutex::new(one(&bank.acoustic)?),
-            variance_linguistic: Mutex::new(one(&bank.variance_linguistic)?),
-            variance: Mutex::new(one(&bank.variance)?),
+            variance_linguistic: match bank.variance_linguistic.as_ref() {
+                Some(p) => Some(Mutex::new(one(p)?)),
+                None => None,
+            },
+            variance: match bank.variance.as_ref() {
+                Some(p) => Some(Mutex::new(one(p)?)),
+                None => None,
+            },
             dur_linguistic: Mutex::new(one(&bank.dur_linguistic)?),
             dur: Mutex::new(one(&bank.dur)?),
             vocoder: Mutex::new(one(&bank.vocoder)?),
@@ -474,16 +480,21 @@ pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[Voice
     let acoustic_spk = |frames: usize| -> Result<Vec<f32>, String> { broadcast(&bank.embed, frames) };
 
     // 1. variance: breathiness + tension curves conditioned on the flat melody.
-    let enc = {
-        let mut encoder = sessions.variance_linguistic.lock();
-        let out = encoder
-            .run(ort::inputs![tensor_i64_2(&tokens)?, tensor_i64_2(&langs)?, tensor_i64_2(&ph_dur)?])
-            .map_err(|e| format!("variance encoder failed: {e}"))?;
-        take_f32(&out, 0, "variance encoder")?
-    };
-    let (breathiness, tension) = {
+    // Banks without a variance model sing the acoustic's default expression:
+    // zero tension and breathiness (their acoustic was trained without those
+    // embeds, so nothing is lost).
+    let (breathiness, tension) = if sessions.variance.is_none() {
+        (vec![0.0; n_frames], vec![0.0; n_frames])
+    } else {
+        let enc = {
+            let mut encoder = sessions.variance_linguistic.as_ref().unwrap().lock();
+            let out = encoder
+                .run(ort::inputs![tensor_i64_2(&tokens)?, tensor_i64_2(&langs)?, tensor_i64_2(&ph_dur)?])
+                .map_err(|e| format!("variance encoder failed: {e}"))?;
+            take_f32(&out, 0, "variance encoder")?
+        };
         let variance_spk = broadcast(&bank.variance_embed, n_frames)?;
-        let mut variance = sessions.variance.lock();
+        let mut variance = sessions.variance.as_ref().unwrap().lock();
         let out = variance
             .run(ort::inputs![
                 tensor_f32_3(&enc, n_tokens, bank.hidden_size)?,
@@ -500,25 +511,63 @@ pub fn render_with(sessions: &Sessions, bank: &Bank, g2p: &G2pEn, notes: &[Voice
     };
 
     // 2. acoustic: mel spectrogram. Depth is capped by the bank's max_depth
-    // (OpenUtau's pref default 1.0 → min(1.0, max_depth)).
+    // (OpenUtau's pref default 1.0 → min(1.0, max_depth)). Fed by the model's
+    // own declared inputs: banks choose which conditioning they were trained
+    // with (tension/breathiness/voicing embeds are all optional in the
+    // dsconfig), and a positional list would bind the wrong tensors on a bank
+    // with fewer inputs.
     let depth = 1.0f32.min(bank.max_depth);
     let mel = {
         let mut acoustic = sessions.acoustic.lock();
-        let out = acoustic
-            .run(ort::inputs![
-                tensor_i64_2(&tokens)?,
-                tensor_i64_2(&langs)?,
-                tensor_i64_2(&ph_dur)?,
-                tensor_f32_2(&f0)?,
-                tensor_f32_2(&tension)?,
-                tensor_f32_2(&breathiness)?,
-                tensor_f32_2(&vec![0.0; n_frames])?,
-                tensor_f32_2(&vec![1.0; n_frames])?,
-                tensor_f32_3(&acoustic_spk(n_frames)?, n_frames, bank.hidden_size)?,
-                scalar_f32(depth)?,
-                scalar_i64(opts.acoustic_steps)?
-            ])
-            .map_err(|e| format!("acoustic model failed: {e}"))?;
+        let declares = |name: &str| acoustic.inputs().iter().any(|i| i.name() == name);
+        let mut feeds: Vec<(std::borrow::Cow<'static, str>, ort::session::SessionInputValue<'static>)> = Vec::new();
+        let mut add = |name: &'static str, t: ort::value::DynValue| {
+            feeds.push((name.into(), t.into()));
+        };
+        add("tokens", tensor_i64_2(&tokens)?.into_dyn());
+        add("languages", tensor_i64_2(&langs)?.into_dyn());
+        add("durations", tensor_i64_2(&ph_dur)?.into_dyn());
+        add("f0", tensor_f32_2(&f0)?.into_dyn());
+        if declares("tension") {
+            add("tension", tensor_f32_2(&tension)?.into_dyn());
+        }
+        if declares("breathiness") {
+            add("breathiness", tensor_f32_2(&breathiness)?.into_dyn());
+        }
+        if declares("voicing") {
+            add("voicing", tensor_f32_2(&vec![0.0; n_frames])?.into_dyn());
+        }
+        add("gender", tensor_f32_2(&vec![0.0; n_frames])?.into_dyn());
+        add("velocity", tensor_f32_2(&vec![1.0; n_frames])?.into_dyn());
+        add("spk_embed", tensor_f32_3(&acoustic_spk(n_frames)?, n_frames, bank.hidden_size)?.into_dyn());
+        add("depth", scalar_f32(depth)?.into_dyn());
+        add("steps", scalar_i64(opts.acoustic_steps)?.into_dyn());
+        let unexpected: Vec<&str> = acoustic
+            .inputs()
+            .iter()
+            .map(|i| i.name())
+            .filter(|n| {
+                !matches!(
+                    *n,
+                    "tokens"
+                        | "languages"
+                        | "durations"
+                        | "f0"
+                        | "tension"
+                        | "breathiness"
+                        | "voicing"
+                        | "gender"
+                        | "velocity"
+                        | "spk_embed"
+                        | "depth"
+                        | "steps"
+                )
+            })
+            .collect();
+        if !unexpected.is_empty() {
+            return Err(format!("acoustic model needs inputs Synkopa cannot provide: {}", unexpected.join(", ")));
+        }
+        let out = acoustic.run(feeds).map_err(|e| format!("acoustic model failed: {e}"))?;
         let mel = take_f32(&out, 0, "acoustic model")?;
         if mel.len() != n_frames * bank.num_mel_bins {
             return Err(format!("acoustic model returned {} values, expected {} × {}", mel.len(), n_frames, bank.num_mel_bins));

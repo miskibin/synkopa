@@ -37,10 +37,13 @@ pub struct Bank {
     /// declare `speakers` sings with the singer's embedding.
     pub dur_embed: Vec<f32>,
     /// The variance package's own speaker embedding (`dsvariance/embeds/…`).
+    /// Empty for banks without a variance model.
     pub variance_embed: Vec<f32>,
     pub acoustic: PathBuf,
-    pub variance_linguistic: PathBuf,
-    pub variance: PathBuf,
+    /// The variance stage (`dsvariance/`): early banks sing the acoustic's
+    /// default expression and ship none.
+    pub variance_linguistic: Option<PathBuf>,
+    pub variance: Option<PathBuf>,
     pub dur_linguistic: PathBuf,
     pub dur: PathBuf,
     /// The bank's bundled vocoder model.
@@ -52,7 +55,9 @@ impl Bank {
         let fail = |what: &str, e: String| format!("voicebank {}: {what}: {e}", dir.display());
         let root = yaml(dir.join("dsconfig.yaml")).map_err(|e| fail("dsconfig.yaml", e))?;
         let dur_cfg = yaml(dir.join("dsdur/dsconfig.yaml")).map_err(|e| fail("dsdur/dsconfig.yaml", e))?;
-        let var_cfg = yaml(dir.join("dsvariance/dsconfig.yaml")).map_err(|e| fail("dsvariance/dsconfig.yaml", e))?;
+        // the variance stage is optional: early banks (Canary v110, and others
+        // trained without expression prediction) ship no `dsvariance/` at all
+        let var_cfg = yaml(dir.join("dsvariance/dsconfig.yaml")).ok();
 
         let need = |map: &Yaml, key: &str, file: &str| -> Result<String, String> {
             map.get(key).map(str::to_owned).ok_or(format!("{file} is missing `{key}`"))
@@ -108,7 +113,10 @@ impl Bank {
         };
         let embed = stage_embed(None, "")?;
         let dur_embed = stage_embed(Some(&dur_cfg), "dsdur")?;
-        let variance_embed = stage_embed(Some(&var_cfg), "dsvariance")?;
+        let variance_embed = match var_cfg.as_ref() {
+            Some(cfg) => stage_embed(Some(cfg), "dsvariance")?,
+            None => Vec::new(),
+        };
 
         let num = |map: &Yaml, key: &str, file: &str| -> Result<f64, String> {
             need(map, key, file)?.trim().parse::<f64>().map_err(|e| fail(key, e.to_string()))
@@ -159,11 +167,14 @@ impl Bank {
             dur_embed,
             variance_embed,
             acoustic: inside_on_disk("acoustic", &rel("", &need(&root, "acoustic", "dsconfig.yaml")?)?)?,
-            variance_linguistic: inside_on_disk(
-                "linguistic",
-                &rel("dsvariance", &need(&var_cfg, "linguistic", "dsvariance/dsconfig.yaml")?)?,
-            )?,
-            variance: inside_on_disk("variance", &rel("dsvariance", &need(&var_cfg, "variance", "dsvariance/dsconfig.yaml")?)?)?,
+            variance_linguistic: var_cfg
+                .as_ref()
+                .map(|cfg| inside_on_disk("linguistic", &rel("dsvariance", &need(cfg, "linguistic", "dsvariance/dsconfig.yaml")?)?))
+                .transpose()?,
+            variance: var_cfg
+                .as_ref()
+                .map(|cfg| inside_on_disk("variance", &rel("dsvariance", &need(cfg, "variance", "dsvariance/dsconfig.yaml")?)?))
+                .transpose()?,
             dur_linguistic: inside_on_disk("linguistic", &rel("dsdur", &need(&dur_cfg, "linguistic", "dsdur/dsconfig.yaml")?)?)?,
             dur: inside_on_disk("dur", &rel("dsdur", &need(&dur_cfg, "dur", "dsdur/dsconfig.yaml")?)?)?,
             vocoder: {
@@ -406,8 +417,25 @@ mod tests {
         assert_eq!(bank.acoustic, dir.join("files/acoustic.onnx"));
         // dsdur paths are written relative to dsdur/, i.e. `../files/…`.
         assert_eq!(bank.dur, dir.join("files/dur.onnx"));
-        assert_eq!(bank.variance, dir.join("files/variance.onnx"));
+        assert_eq!(bank.variance, Some(dir.join("files/variance.onnx")));
         assert_eq!(bank.vocoder, dir.join("dsvocoder/vocoder.onnx"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn loads_a_bank_without_a_variance_model() {
+        // early banks ship no `dsvariance/` at all: the stage is absent, not
+        // an error, and the rest of the bank loads untouched
+        let dir = std::env::temp_dir().join(format!("wave-voice-bank3-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        fixture(&dir);
+        let _ = std::fs::remove_dir_all(dir.join("dsvariance"));
+        let bank = Bank::load(&dir).unwrap();
+        assert!(bank.variance.is_none() && bank.variance_linguistic.is_none());
+        assert!(bank.variance_embed.is_empty());
+        assert_eq!(bank.dur, dir.join("files/dur.onnx"));
+        assert_eq!(bank.acoustic, dir.join("files/acoustic.onnx"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
