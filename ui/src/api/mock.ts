@@ -3292,6 +3292,9 @@ export class MockBackend implements Backend {
       return { state: this.dto(), warnings: [] };
     }
     this.activeDraft = undefined;
+    // a shared project (.zip) unpacks into a folder of its name beside it (engine project_zip::extract)
+    const zip = path && /^(.*[\\/])?([^\\/]+)\.zip$/i.exec(path);
+    if (zip) path = `${zip[1] ?? ''}${zip[2]}\\${zip[2]}.synkopa`;
     this.resetTo(sketchProject(this.cat), path ?? 'C:\\Users\\michal\\Music\\Demo.synkopa');
     if (withoutPlugins) this.holdProject();
     this.remember(this.path!);
@@ -3837,7 +3840,7 @@ export class MockBackend implements Backend {
     const leave = (e: DragEvent) => { if (!e.relatedTarget) cb({ type: 'leave', paths: [], x: 0, y: 0 }); };
     const drop = (e: DragEvent) => {
       e.preventDefault();
-      const files = [...(e.dataTransfer?.files ?? [])].filter(f => f.type.startsWith('audio') || /\.(wav|mp3|ogg|flac|m4a|aif+)$/i.test(f.name));
+      const files = [...(e.dataTransfer?.files ?? [])].filter(f => f.type.startsWith('audio') || /\.(wav|mp3|ogg|flac|m4a|aif+|synkopa|zip)$/i.test(f.name));
       cb({ type: 'drop', paths: files.map(f => f.name), x: e.clientX, y: e.clientY });
     };
     window.addEventListener('dragover', over); window.addEventListener('dragleave', leave); window.addEventListener('drop', drop);

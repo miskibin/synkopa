@@ -3,6 +3,9 @@
 /** A drive (`C:\`, `C:/`) or UNC (`\\server\share`) path: Windows, whose file names ignore case. */
 const WINDOWS_PATH = /^(?:[A-Za-z]:[\\/]|\\\\)/;
 
+/** A project dragged in from the system: a project file, or a shared project ZIP. */
+export const isProjectPath = (p: string) => /\.(synkopa|wave|zip)$/i.test(p);
+
 /**
  * Whether two absolute paths name the same file. Windows paths ignore case and treat `/`
  * like `\` (Explorer, a terminal and the file dialog can spell one file differently);

@@ -1428,16 +1428,22 @@ async fn project_open(
     }
     let path = match path {
         Some(p) => Some(PathBuf::from(p)),
-        None => {
-            handle.dialog().file().add_filter("Synkopa project", &["synkopa", "wave"]).blocking_pick_file().and_then(|p| p.into_path().ok())
-        }
+        None => handle
+            .dialog()
+            .file()
+            .add_filter("Synkopa project", &["synkopa", "wave", "zip"])
+            .blocking_pick_file()
+            .and_then(|p| p.into_path().ok()),
     };
     let Some(path) = path else { return Ok(json!({ "cancelled": true })) };
     let a = app.inner().clone();
+    // a shared project (.zip) is unpacked beside the archive; the project is the file inside
+    let prepared = tauri::async_runtime::spawn_blocking(move || actions::prepare_project_file(&path)).await.map_err(es)??;
+    let path = prepared.file.clone();
     let p2 = path.clone();
     let held = without_plugins.unwrap_or(false);
     let shown = path.display().to_string();
-    let warnings = tauri::async_runtime::spawn_blocking(move || {
+    let opened = tauri::async_runtime::spawn_blocking(move || {
         a.drafts.switch(&a.engine, None, || {
             opening_hold(&a, held, || {
                 let guard = a.open_guard.opening(&shown);
@@ -1448,7 +1454,11 @@ async fn project_open(
         })
     })
     .await
-    .map_err(es)??;
+    .map_err(es)
+    .and_then(|r| r);
+    // a ZIP's unpacked folder stays only when the project in it opened
+    prepared.settle(matches!(opened, Ok(Some(_))));
+    let warnings = opened?;
     let Some(warnings) = warnings else { return Ok(json!({ "cancelled": true })) };
     if app.open_guard.is_crashed(&path.display().to_string()) {
         app.open_guard.clear_crashed();

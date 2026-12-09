@@ -23,6 +23,32 @@ pub fn export_project_zip(engine: &Engine, out: &Path, if_revision: Option<u64>)
     Ok(json!({ "path": out.display().to_string() }))
 }
 
+/// The project file to open for a path the user gave. For a `.zip` (a shared project) that is the
+/// project inside the folder just unpacked beside it; [`Self::settle`] says whether the open worked.
+pub struct Prepared {
+    pub file: PathBuf,
+    unpacked: Option<PathBuf>,
+}
+
+impl Prepared {
+    /// After the open attempt: a failed (or cancelled) open removes the folder this call unpacked,
+    /// so repeated tries do not pile up copies. The user's own files are never removed.
+    pub fn settle(self, opened: bool) {
+        if let Some(folder) = self.unpacked.filter(|_| !opened) {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+}
+
+pub fn prepare_project_file(path: &Path) -> R<Prepared> {
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
+        let u = wave_engine::extract_project_zip(path)?;
+        Ok(Prepared { file: u.project, unpacked: Some(u.folder) })
+    } else {
+        Ok(Prepared { file: path.to_path_buf(), unpacked: None })
+    }
+}
+
 /// What an action needs from the process it runs in.
 pub trait Host {
     fn variation_gpu(&self) -> Option<PathBuf> {
@@ -2997,8 +3023,11 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
             Ok(json!({ "path": path.display().to_string() }))
         }
         "open" => {
-            let w = e.open(&PathBuf::from(need_str(a, "path")?)).map_err(|x| x.to_string())?;
-            Ok(json!({ "warnings": w }))
+            let prepared = prepare_project_file(&PathBuf::from(need_str(a, "path")?))?;
+            let file = prepared.file.clone();
+            let opened = e.open(&file).map_err(|x| x.to_string());
+            prepared.settle(opened.is_ok());
+            Ok(json!({ "warnings": opened?, "path": file.display().to_string() }))
         }
         "takes" => takes(app, a),
         "channels" => channels(app, a, if_revision),
@@ -3649,5 +3678,29 @@ mod keys_channel_tests {
         let p = h.engine().project();
         let ChannelSrc::Keys { keys } = &p.channel(id).unwrap().src else { panic!("not Keys") };
         assert_eq!((keys.instrument.as_str(), keys.dynamics), ("wurlitzer", 50.0));
+    }
+
+    #[test]
+    fn a_zip_open_that_fails_leaves_no_unpacked_copy_and_one_that_works_keeps_it() {
+        use std::io::Write;
+        let root = tempfile::tempdir().unwrap();
+        let zip = root.path().join("Beat.zip");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+        z.start_file("Beat.synkopa", zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(b"not json").unwrap();
+        z.finish().unwrap();
+
+        let failed = prepare_project_file(&zip).unwrap();
+        assert!(root.path().join("Beat").is_dir());
+        failed.settle(false);
+        assert!(!root.path().join("Beat").exists(), "a failed open removes its own unpacked folder");
+
+        let kept = prepare_project_file(&zip).unwrap();
+        kept.settle(true);
+        assert!(root.path().join("Beat/Beat.synkopa").is_file());
+        let plain = root.path().join("Song.synkopa");
+        std::fs::write(&plain, b"x").unwrap();
+        prepare_project_file(&plain).unwrap().settle(false);
+        assert!(plain.is_file(), "the user's own file is never removed");
     }
 }
