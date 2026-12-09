@@ -489,7 +489,7 @@ impl Engine {
             name: format!("MIDI take {n}"),
             color,
             len: laid.len,
-            min_len: laid.len,
+            min_len: laid.bar, // derived from the notes: deleting the last ones shrinks the pattern again
             bar: laid.bar,
             notes: laid.notes,
             swing: 0.0,
