@@ -352,8 +352,13 @@ export function routeSelectedChannels(insId: Id, spread: boolean) {
 /** The pattern with other notes. Copies only the new notes (once per frame of a drag: the old ones are dropped anyway). */
 export const putNotes = (pt: Pattern, notes: Note[]): Op => {
   const { notes: _old, ...rest } = rawOf(pt);
-  return { op: 'putPattern', pattern: { ...plain(rest), notes: plainNotes(notes) } };
+  return { op: 'putPattern', pattern: { ...plain(rest), notes: plainNotes(guideNotes(rest.id, notes)) } };
 };
+/** The guided start's limits on the notes written into a pattern (state/guide.ts registers
+ *  them): the melody keeps to the key and inside the loop. Notes are adjusted, never dropped,
+ *  so the editors' note indices stay valid. */
+let guideNotes: (id: Id, notes: Note[]) => Note[] = (_id, notes) => notes;
+export function setGuideNotes(f: (id: Id, notes: Note[]) => Note[]) { guideNotes = f; }
 export const patOp = (pt: Pattern, patch: Partial<Pattern>): Op => ({ op: 'putPattern', pattern: { ...plain(pt), ...plain(patch) } });
 /** The channel's loop set/clear (`loop` steps, 0 clears — FL 20.1's channel looping). */
 export const putChannelLoop = (pt: Pattern, ch: Id, loop: number): Op => ({ op: 'putPattern', pattern: plain(setChannelLoop(rawOf(pt), ch, loop)) });

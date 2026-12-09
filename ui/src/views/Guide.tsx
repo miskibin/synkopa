@@ -6,11 +6,12 @@ import type { JSX } from '@solidjs/web';
 import { be } from '../api/backend';
 import { t } from '../lib/i18n';
 import { NOTE_NAMES } from '../lib/pitch';
+import { keyName, songKey } from '../state/songKey';
 import { notify } from '../state/notice';
 import { projectNew } from '../state/actions';
 import { U } from '../state/ui';
 import { S } from '../state/store';
-import { G, GUIDE_STAGES, closeGuide, guideHeard, goStage, guideBackToPicker, guideClear, guideFill, guidePlay, guideStart, stageDone, tasks, type GuideStage } from '../state/guide';
+import { G, GUIDE_STAGES, backingNames, closeGuide, melodyLimits, guideHeard, goStage, guideBackToPicker, guideClear, guideFill, guidePlay, guideStart, stageDone, tasks, type GuideStage } from '../state/guide';
 import { STYLES, type StarterId } from '../state/starter';
 import { askChatGPT } from './Ask';
 import { PaneBody } from './PatDock';
@@ -112,6 +113,12 @@ function Coach(props: { stage: GuideStage }) {
     <aside class="gcoach" aria-live="polite">
       <h2>{t(`g.st.${props.stage}`)}</h2>
       <p class="gwhy">{t(`g.why.${props.stage}`)}</p>
+      <Show when={props.stage === 'melody' && backingNames().length}>
+        <p class="gadded">{t('g.added', { names: backingNames().join(', ') })}</p>
+      </Show>
+      <Show when={props.stage === 'melody' && melodyLimits()}>
+        {lim => <p class="glimit">{t('g.limits', { key: keyName(songKey()), bars: lim().bars })}</p>}
+      </Show>
       <ol class="gtasks">
         <For each={list()}>{(x, k) => (
           <li class={{ done: x.done, cur: !x.done && list().findIndex(y => !y.done) === k() }}>

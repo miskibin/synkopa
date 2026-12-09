@@ -4,7 +4,7 @@ import { editMark } from '../ui/editMotion';
 // follow the key). The pattern's other channels show as ghost notes; double right-click one to
 // switch to its channel. Drawing past the end makes the pattern longer (its length follows the
 // notes). Every edit is an op and one undo step.
-import { rollCentreHint } from '../state/guide';
+import { guiding, rollCentreHint } from '../state/guide';
 import { createMemo, For, Show, untrack } from 'solid-js';
 import { batch, createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
 import { be } from '../api/backend';
@@ -206,7 +206,8 @@ function Roll(props: { z: number; docked?: boolean }) {
   const mask = () => scaleMask(scaleIdx());
   /** The key the grid shows (root -1: none): only one that is known — set, or detected by a Pitch
    *  Correct — and only while Settings → Look → Highlight the key is on. */
-  const shownKey = () => prefs().rollKeyHl && songKey().from !== 'none' ? { root: root(), mask: mask() } : { root: -1, mask: 0xfff };
+  // the guided start always shows it: its melody snaps to the key, so the allowed rows must read
+  const shownKey = () => (prefs().rollKeyHl || guiding()) && songKey().from !== 'none' ? { root: root(), mask: mask() } : { root: -1, mask: 0xfff };
   /** A tool field's name without its "(0..1)" range note: the slider shows the range. */
   const shortLabel = (l: string) => l.replace(/\s*\(.*\)\s*$/, '');
   const numText = (v: number, step: number) => v.toFixed(step >= 1 ? 0 : step >= 0.1 ? 1 : 2);

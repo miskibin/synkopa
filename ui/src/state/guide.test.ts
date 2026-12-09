@@ -130,6 +130,34 @@ it('melody brings in chords and bass once; arrange and export complete the song'
   expect(undone('export')).toEqual([]);
 });
 
+it('in the guide the melody keeps to the key and inside the loop; the full studio is free', async () => {
+  const pattern = await import('./pattern');
+  guide.openGuide();
+  await guide.guideStart('trap'); // C minor, four bars of chords
+  await flush();
+  guide.goStage('melody');
+  await flush();
+  expect(guide.backingNames().length).toBeGreaterThan(0); // the coach names what was added
+  const mel = () => store.S.project.patterns.find(x => x.id === guide.G.pat!.melody)!;
+  const n = (step: number, pitch: number, len = 2) => ({ ch: guide.G.melodyCh!, step, len, p: pitch, v: 0.8, trig: false, pan: 0, fine: 0, slide: false, muted: false });
+  // E4 and B4 are not in C minor: they land on a scale note next to them; a note past bar 4
+  // comes back inside, one that runs over the end is cut at it
+  await edit.commit([pattern.putNotes(mel(), [n(0, 64), n(4, 71), n(70, 67), n(60, 63, 8)])], 'test');
+  await flush();
+  const got = mel().notes.map(x => [x.step, x.len, x.p]);
+  expect(got[0][2]).not.toBe(64);
+  expect([63, 65]).toContain(got[0][2]);
+  expect([70, 72]).toContain(got[1][2]);
+  expect(got[2]).toEqual([62, 2, 67]);
+  expect(got[3]).toEqual([60, 4, 63]);
+  expect(guide.melodyLimits()).toMatchObject({ end: 64, bars: 4 });
+  guide.closeGuide();
+  expect(guide.melodyLimits()).toBeNull();
+  await edit.commit([pattern.putNotes(mel(), [n(0, 64), n(70, 67)])], 'test');
+  await flush();
+  expect(mel().notes.map(x => [x.step, x.p])).toEqual([[0, 64], [70, 67]]);
+});
+
 it('closing the guide keeps the project', async () => {
   guide.openGuide();
   await guide.guideStart('trap');

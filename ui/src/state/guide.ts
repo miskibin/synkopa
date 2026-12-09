@@ -5,7 +5,7 @@
 // the clips in the playlist), never against clicks, so undo, the CLI or a different way
 // of doing the same thing all count. Leaving for the full studio keeps the project.
 import { batch, createStore } from '../lib/reactive';
-import type { Id, Op, Pattern, Project } from '../api/types';
+import type { Id, Note, Op, Pattern, Project } from '../api/types';
 import { t, type TranslationKey } from '../lib/i18n';
 import { be } from '../api/backend';
 import { plain, S } from './store';
@@ -13,7 +13,9 @@ import { say, setU, U } from './ui';
 import { acceptReply, commit, enqueue } from './edit';
 import { afterProjectLoad, guardUnsaved, importStarterFiles, play, stop } from './actions';
 import { projectId as projectInstanceId } from './keySuggest';
-import { openRack, selectChannel, setGuidePanes, setPatMode, setRackFilter } from './pattern';
+import { openRack, selectChannel, setGuideNotes, setGuidePanes, setPatMode, setRackFilter } from './pattern';
+import { scaleMask, snapNote } from '../lib/pitch';
+import { songKey } from './songKey';
 import { DRUMS, laneClips, planLanes, starterPlan, starterStyle, STARTER_CANON_SEED, type KitName, type StarterId, type StarterPlan } from './starter';
 
 export type GuideStage = 'drums' | 'melody' | 'arrange' | 'export';
@@ -43,6 +45,33 @@ export { G };
 export const guiding = () => G.open && G.stage != null;
 // the guide's Channel Rack and Piano roll are docked into its frame, not floating windows
 setGuidePanes(() => guiding());
+
+/** While the guide is on, the melody it asks for is kept simple: its notes snap to the song's
+ *  key and stay inside the backing's bars (no loop longer than the chords under it). The full
+ *  studio has neither limit; the coach says so. */
+export function melodyLimits(): { key: number; mask: number; end: number; bars: number } | null {
+  if (!guiding() || !G.pat || G.pat.melody === G.pat.chords || !ours()) return null;
+  const k = songKey(), back = patOf(S.project, G.pat.chords);
+  if (!back) return null;
+  return { key: k.root, mask: k.from === 'none' ? 0xfff : scaleMask(k.scale), end: back.len * 4, bars: Math.round(back.len / 4) };
+}
+/** `n` moved into the guide's limits: its key to the nearest one of the scale, its start and
+ *  end inside the loop. */
+export function fitMelodyNote(n: Note, lim: { key: number; mask: number; end: number }, root: number): Note {
+  const p0 = n.p ?? root, p = snapNote(p0, lim.key, lim.mask);
+  // a note that starts inside keeps its start and is cut at the end; one past the end comes back in
+  const inside = n.step < lim.end;
+  const len = inside ? Math.min(n.len, lim.end - n.step) : Math.min(n.len, lim.end);
+  const step = inside ? n.step : lim.end - len;
+  if (p === p0 && step === n.step && len === n.len) return n;
+  return { ...n, step, len, ...(p !== p0 || n.p != null ? { p } : {}) };
+}
+setGuideNotes((id, notes) => {
+  const lim = id === G.pat?.melody ? melodyLimits() : null;
+  if (!lim) return notes;
+  const roots = new Map((S.project.channels ?? []).map(c => [c.id, c.root]));
+  return notes.map(n => fitMelodyNote(n, lim, roots.get(n.ch) ?? 60));
+});
 /** Bumped by every start and by leaving: a start that outlives it stops before touching anything. */
 let startToken = 0;
 /** The recipe's full parts for the open guide: the fills hand them out. */
@@ -158,6 +187,15 @@ async function ensureBacking() {
   if (!patOf(p, G.pat.chords)?.notes.length) ops.push({ op: 'putPattern', pattern: plan.chords });
   if (plan.bass && !patOf(p, plan.bass.id)?.notes.length) ops.push({ op: 'putPattern', pattern: plan.bass });
   if (ops.length) await commit(ops, t('g.backing'));
+}
+
+/** The instruments the guide wrote under the melody (the chords, a bass lane), by name: the
+ *  coach says what was added for the user, so nothing plays that they did not hear about. */
+export function backingNames(): string[] {
+  if (!G.pat || !ours()) return [];
+  const ids = [G.pat.chords, ...(G.pat.bass != null ? [G.pat.bass] : [])].filter(id => id !== G.pat!.melody);
+  const chs = new Set(ids.flatMap(id => patOf(S.project, id)?.notes.map(n => n.ch) ?? []));
+  return (S.project.channels ?? []).filter(c => chs.has(c.id)).map(c => c.name);
 }
 
 /** "Fill it for me": the recipe's version of the stage's part, replacing the user's. The
