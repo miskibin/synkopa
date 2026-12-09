@@ -49,8 +49,9 @@ describe('the Score view read (mock staff_view)', () => {
     await sync();
     const before = store.S.project, rev = store.S.revision;
     await mock.staffView({ pattern: r.patternId, ch: r.channelIds[0] });
+    await sync(); // pull the backend's own state in: a read that had touched it would show here
     expect(store.S.revision).toBe(rev);
-    expect(store.S.project).toBe(before);
+    expect(store.S.project).toEqual(before);
   });
 
   it('errors name what is missing', async () => {

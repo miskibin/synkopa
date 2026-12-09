@@ -4,8 +4,8 @@
 // notation itself is the engine's (notation.rs `notate_split` via the `staff_view` read);
 // this file only draws what it says, with hand-drawn glyphs so no music font is needed.
 import { rgba, T, theme } from '../ui/theme';
-import type { Channel, Note, NotationEvent, NotationScore } from '../api/types';
-import { noteAt } from '../lib/pattern';
+import type { Channel, Id, Note, NotationEvent, NotationScore } from '../api/types';
+import { keyOf } from '../lib/pattern';
 import { rollPalette, rollX, type RollGeo } from './patternDraw';
 
 /** Staff line gap (px): a staff is 32 px tall, a grand staff 104 with the separation. */
@@ -56,6 +56,24 @@ export const scoreHead = (G: RollGeo, P: ScorePlane, e: NotationEvent) => {
   const s = P.staves.find(s => s.staff === e.staff) ?? P.staves[0];
   return { x: rollX(G, e.onset), y: s.top + STAFF_H - (diaOf(e) - s.bottomD) * (GAP / 2) };
 };
+
+/** The pattern note a notated event came from: same pitch, and the event's onset — quantized
+ *  onto the engine's 48-unit division by the notation — at or inside the note's span. The
+ *  quantization can move the drawn onset up to half a division (1/8 of a 1/16 step) off the
+ *  stored start, so the match tolerates that much in both directions instead of the roll's
+ *  exact-hit epsilon (an Alt-placed note at step 0.21875 notates at 0.25 and would not be
+ *  found by `noteAt`, which the click and the selection colouring share). */
+const QUANT_SLACK = 0.26;
+export function scoreNoteAt(notes: readonly Note[], ch: Id, chan: Channel | undefined, midi: number, onset: number): number {
+  for (let i = notes.length - 1; i >= 0; i--) {
+    const n = notes[i];
+    if (n.ch !== ch) continue;
+    const start = keyOf(n, chan) === midi ? n.step : -1;
+    if (start < 0) continue;
+    if (onset >= start - QUANT_SLACK && onset < start + Math.max(n.len, QUANT_SLACK)) return i;
+  }
+  return -1;
+}
 
 /** The events sounding at `step` (the playhead's beat in steps), noteheads only. */
 export function soundingEvents(score: NotationScore, step: number): NotationEvent[] {
@@ -187,10 +205,10 @@ export interface ScoreOpts {
   barSteps: number;
 }
 
-/** The pattern note an event notates: same pitch, the event's quantized onset inside it.
- *  −1 when the note is gone (an edit raced the notation) — drawn unselected. */
+/** The pattern note an event notates (see `scoreNoteAt`): −1 when the note is gone (an edit
+ *  raced the notation) — drawn unselected. */
 const patternIx = (o: ScoreOpts, e: NotationEvent) =>
-  e.midi == null ? -1 : noteAt(o.notes.map(x => x.n), o.ch.id, o.ch, e.onset, e.midi);
+  e.midi == null ? -1 : scoreNoteAt(o.notes.map(x => x.n), o.ch.id, o.ch, e.midi, e.onset);
 
 /**
  * Draws the score over `W`×`H`. `G.kw` must be the keyboard column PLUS the header width
@@ -231,14 +249,21 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
       continue;
     }
     const { x: hx, y: hy } = scoreHead(G, plane, e);
-    const s = plane.staves.find(s => s.staff === e.staff)!;
+    // a layout change can outrun the next notation read: an event whose staff the plane does
+    // not draw (the old grand score while Treble is chosen) is skipped, not dereferenced
+    const s = plane.staves.find(s => s.staff === e.staff);
+    if (!s) continue;
     const d = diaOf(e);
-    // ledger lines: one short line per line position past the staff (the lines sit every two
-    // diatonic steps from the bottom line, so the walk keeps their parity)
+    // ledger lines: one short line per line position past the staff — the walk starts at the
+    // first real line position outside the staff (bottomD ± 2) so an off-parity d (B3 on the
+    // treble) still draws only the C4 line above it, never one through the notehead
     if (d < s.bottomD || d > s.bottomD + 8) {
       g.fillStyle = line;
-      const from = d < s.bottomD ? d : s.bottomD + 10, to = d < s.bottomD ? s.bottomD - 2 : d;
-      for (let dd = from; dd <= to; dd += 2) {
+      if (d < s.bottomD) for (let dd = s.bottomD - 2; dd >= d; dd -= 2) {
+        const y = s.top + STAFF_H - (dd - s.bottomD) * (GAP / 2);
+        g.fillRect(hx - GAP * 1.15, Math.round(y) - 0.5, GAP * 2.3, 1);
+      }
+      else for (let dd = s.bottomD + 10; dd <= d; dd += 2) {
         const y = s.top + STAFF_H - (dd - s.bottomD) * (GAP / 2);
         g.fillRect(hx - GAP * 1.15, Math.round(y) - 0.5, GAP * 2.3, 1);
       }

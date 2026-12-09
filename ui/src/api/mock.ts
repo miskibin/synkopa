@@ -2608,16 +2608,37 @@ export class MockBackend implements Backend {
       return { noteType: fit[1], dots: 0 };
     };
     const SPELL: [number, number][] = [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [3, 0], [3, 1], [4, 0], [4, 1], [5, 0], [5, 1], [6, 0]];
-    const sounding = pat.notes.filter(n => n.ch === a.ch && !n.slide && !n.muted);
+    // the notes as they play, one channel: a channel loop repeats its cell across the pattern
+    // and that channel's own notes from the loop step on are dropped (model.rs `played_notes`,
+    // minus the cross-channel bookkeeping the notation never sees)
+    const loop = pat.channelLoops?.[String(a.ch)] ?? 0;
+    const steps = Math.round(pat.len * 4);
+    let sounding: Note[] = [];
+    if (loop > 0 && loop < steps) {
+      const cell = pat.notes.filter(n => n.ch === a.ch && n.step < loop - 1e-4);
+      for (let k = 0; k * loop < steps; k++) for (const n of cell) { const step = n.step + k * loop; if (step < steps - 1e-4) sounding.push({ ...n, step }); }
+    } else sounding = pat.notes.filter(n => n.ch === a.ch);
+    sounding = sounding.filter(n => !n.slide && !n.muted);
     const events: NotationEvent[] = [];
-    const prevEnd = [0, 0]; // per staff, voice 1's last end: an overlap takes voice 2
-    for (const n of sounding.slice().sort((x, y) => x.step - y.step || (x.p ?? -1) - (y.p ?? -1))) {
+    let dropped = 0;
+    const ends: [number, number][] = [[0, 0], [0, 0]]; // per staff, both voices' last ends
+    let lastOnset = -1, lastStaff = 0, lastVoice: 1 | 2 = 1;
+    for (const n of sounding.slice().sort((x, y) => x.step - y.step || (y.len - x.len))) {
       const midi = n.p ?? chan.root ?? 60;
       const units = Math.max(6, Math.round(n.len * 12));
       const { noteType, dots } = valueOf(units);
       const staff: 1 | 2 = midi >= split ? 1 : 2;
-      const voice: 1 | 2 = n.step < prevEnd[staff - 1] ? 2 : 1;
-      if (voice === 1) prevEnd[staff - 1] = n.step + units / 12;
+      const two = ends[staff - 1];
+      // a note takes voice 1 when it starts after voice 1's last end, voice 2 otherwise; a
+      // chord member shares its group's voice, and when both voices already sound past the
+      // note it merges away (the engine drops it and says so)
+      let voice: 1 | 2;
+      if (n.step === lastOnset && staff === lastStaff) voice = lastVoice;
+      else if (n.step >= two[0]) voice = 1;
+      else if (n.step >= two[1]) voice = 2;
+      else { dropped++; continue; }
+      two[voice - 1] = Math.max(two[voice - 1], n.step + units / 12);
+      lastOnset = n.step; lastStaff = staff; lastVoice = voice;
       const ev: NotationEvent = {
         measure: Math.floor((n.step * 12) / measureUnits), staff, voice, rest: false,
         step: SPELL[midi % 12][0], alter: SPELL[midi % 12][1], octave: Math.floor(midi / 12) - 1,
@@ -2626,10 +2647,10 @@ export class MockBackend implements Backend {
       };
       events.push(ev);
     }
-    const count = Math.max(1, Math.ceil((pat.len * 192) / measureUnits));
+    const count = Math.max(1, Math.ceil((pat.len * 48) / measureUnits));
     const measures: NotationMeasure[] = Array.from({ length: count }, (_, index) => ({ index, units: measureUnits }));
-    const score: NotationScore = { divisions: 48, timeNum: num, timeDen: den, fifths, ...(mode ? { mode } : {}), measures, events, dropped: 0, quantized: 0 };
-    return { pattern: pat.id, ch: a.ch, layout, score, dropped: 0, quantized: 0 };
+    const score: NotationScore = { divisions: 48, timeNum: num, timeDen: den, fifths, ...(mode ? { mode } : {}), measures, events, dropped, quantized: 0 };
+    return { pattern: pat.id, ch: a.ch, layout, score, dropped, quantized: 0 };
   }
   // ---- FX chain presets (app/src/fx_chains.rs): kept for the session, across projects
   private chains = new Map<string, { name: string; fx: Fx[] }>();

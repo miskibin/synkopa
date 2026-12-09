@@ -52,7 +52,7 @@ import { Icon } from '../ui/icons';
 import { drawRecNotes, drawRollLane, drawRoll, rollX, rollY, type RollGeo, type RollLaneMode } from './patternDraw';
 import { noteEndNear, onNoteEdge } from './roll/edge';
 import { patGeom, PatternChip, useDataVersion, useSize } from './patternShared';
-import { drawScore, scoreHead, scoreHeadW, scoreHit, scorePlane, soundingEvents } from './scoreView';
+import { drawScore, scoreHead, scoreHeadW, scoreHit, scoreNoteAt, scorePlane, soundingEvents } from './scoreView';
 import { KeyBadge } from './KeyBadge';
 import { songKey } from '../state/songKey';
 import { PanelFrame, WinControls } from './PanelFrame';
@@ -242,7 +242,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   const rowMin = () => Math.max(ROW_MIN, size().h / 128);
   /** The Score view's header (brace, clef, key and time signature) widens the keyboard column:
    *  measure 1 stays where the bar ruler's "1" is, the playhead keeps its line. */
-  const scoreKw = () => (scoreMode() && scoreData() ? KW + scoreHeadW(scoreData()!.fifths) : KW);
+  const scoreKw = () => (scoreMode() && scoreData() ? KW + scoreHeadW(scoreData()!.score.fifths) : KW);
   const geo = (): RollGeo => {
     const steps = stepsOf(pt());
     return { pps: basePps() * view().zoom, sx: view().sx, sy: view().sy, rowH: Math.max(view().rowH, rowMin()), kw: scoreKw(), steps };
@@ -293,8 +293,12 @@ function Roll(props: { z: number; docked?: boolean }) {
   });
   // ---- the Score view's notation: one read per change of the notes, the channel, the key or
   // the layout — the engine lays the notes out (`staff_view`), the view never re-derives them
-  // per frame. A stale answer (an edit landed while it flew) is dropped by its generation.
-  const [scoreData, setScoreData] = createSignal<NotationScore | null>(null);
+  // per frame. The read also rides the engine's revision: an edit committed while the view is
+  // open queues behind earlier engine work, so the version bump alone can read pre-edit notes;
+  // when the edit settles, the revision bumps and the notation is asked again. A stale answer
+  // (an edit landed while it flew) is dropped by its generation, and each answer keeps its own
+  // layout, so a layout change never draws an old score on the new staves.
+  const [scoreData, setScoreData] = createSignal<{ score: NotationScore; layout: 'grand' | 'treble' | 'bass' } | null>(null);
   const [scoreNote, setScoreNote] = createSignal('');
   let scoreGen = 0;
   effect(() => {
@@ -302,10 +306,11 @@ function Roll(props: { z: number; docked?: boolean }) {
     void v;
     if (!scoreMode()) { setScoreData(null); setScoreNote(''); return; }
     pk();
+    void S.revision;
     const gen = ++scoreGen;
     be().staffView({ pattern: pat.id, ch: c.id, layout: lay }).then(r => {
       if (gen !== scoreGen || !scoreMode()) return;
-      setScoreData(r.score);
+      setScoreData({ score: r.score, layout: r.layout });
       setScoreNote([r.dropped ? t('b.pr.scoreDropped', { n: r.dropped }) : '', r.quantized ? t('b.pr.scoreQuantized', { n: r.quantized }) : ''].filter(Boolean).join(' '));
     }).catch(err => {
       if (gen !== scoreGen || !scoreMode()) return;
@@ -313,7 +318,8 @@ function Roll(props: { z: number; docked?: boolean }) {
       setScoreNote(String(err));
     });
   });
-  // keep the selection valid when the notes change underneath (undo, CLI)
+  /** The notation and the layout it was built for, or null before the first answer. */
+    // keep the selection valid when the notes change underneath (undo, CLI)
   effect(() => { const ok = new Set(chanNotes().map(x => x.i)); const s = sel(); if ([...s].some(i => !ok.has(i))) setSel(new Set([...s].filter(i => ok.has(i)))); });
   // the popover's notes gone (undo, another channel): it closes rather than edit other notes
   effect(() => { const p = propsFor(); if (!p) return; const ok = new Set(chanNotes().map(x => x.i)); if (p.some(i => !ok.has(i))) setPropsFor(null); });
@@ -337,9 +343,11 @@ function Roll(props: { z: number; docked?: boolean }) {
     fitCanvas(cv, w, h);
     const g = cv.getContext('2d')!, dpr = dprOf(cv);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (scoreMode() && scoreData()) {
-      // the Score view: the same canvas, the engine's notation over the same time axis
-      drawScore(g, w, h, scoreData()!, geo(), { layout: scoreLayout(), ch: rawOf(ch()), notes: chanNotes(), sel: sel(), barSteps: barOf(pt()) * 4 });
+    const sp = scoreMode() ? scoreData() : null;
+    if (sp) {
+      // the Score view: the same canvas, the engine's notation over the same time axis — drawn
+      // with the layout its own answer named, so a layout switch never meets the old score
+      drawScore(g, w, h, sp.score, geo(), { layout: sp.layout, ch: rawOf(ch()), notes: chanNotes(), sel: sel(), barSteps: barOf(pt()) * 4 });
       cv.dataset.recNotes = '0';
       return;
     }
@@ -403,7 +411,8 @@ function Roll(props: { z: number; docked?: boolean }) {
     phead.style.opacity = phRuler.style.opacity = x >= KW ? '0.85' : '0';
     phead.style.transform = `translateX(${Math.round(x)}px)`;
     phRuler.style.transform = `translateX(${Math.round(x) - KW}px)`;
-    const sc = scoreMode() ? scoreData() : null;
+    const sp = scoreMode() ? scoreData() : null;
+    const sc = sp?.score ?? null;
     if (sc && !hlPool.length) for (let i = 0; i < 16; i++) {
       const d = document.createElement('div');
       d.className = 'scorehl';
@@ -411,12 +420,13 @@ function Roll(props: { z: number; docked?: boolean }) {
       hlPool.push(d);
     }
     const lit = sc ? soundingEvents(sc, b * 4).slice(0, hlPool.length) : [];
-    const plane = sc && lit.length ? scorePlane(size().h, scoreLayout(), sc) : null, G = geo();
+    const plane = sc && lit.length ? scorePlane(size().h, sp!.layout, sc) : null, G = geo();
     for (let i = 0; i < hlPool.length; i++) {
       const d = hlPool[i];
       const e = plane ? lit[i] : null;
       if (!plane || !e) { d.style.display = 'none'; continue; }
       const h = scoreHead(G, plane, e);
+      if (h.x < G.kw + 4) { d.style.display = 'none'; continue; } // keep the clef header clear
       d.style.display = 'block';
       d.style.left = h.x - 9 + 'px';
       d.style.top = h.y - 7 + 'px';
@@ -564,7 +574,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   /** Time zoom to `len` visible steps around the pointer (or the view's centre when the pointer is not over the grid). */
   const zoomTimeTo = (len: number) => {
     const r = hRange(), G = geo();
-    const at = ptr && ptr.x >= KW ? (ptr.x - KW + G.sx) / G.pps : r.pos + r.len / 2;
+    const at = ptr && ptr.x >= G.kw ? (ptr.x - G.kw + G.sx) / G.pps : r.pos + r.len / 2;
     applyH(zoomAround(r, hLimits(), at, len / r.len));
     const bars = hRange().len / 16;
     say(t('b.pr.zoomBars', { n: bars >= 10 ? Math.round(bars) : +bars.toFixed(bars < 1 ? 2 : 1) }));
@@ -684,7 +694,7 @@ function Roll(props: { z: number; docked?: boolean }) {
       userScrolled(); // a zoom moves the view as much as a scroll would
       const p = pos(e), z = clamp(view().zoom * Math.pow(1.0015, -d), zMin(), Z_MAX);
       const pps = basePps() * z;
-      setViewS(v => ({ ...v, zoom: z, sx: clamp(p.step * pps - (p.x - KW), 0, maxSxAt(pps)) }));
+      setViewS(v => ({ ...v, zoom: z, sx: clamp(p.step * pps - (p.x - geo().kw), 0, maxSxAt(pps)) }));
     } else if (e.altKey && !scoreMode()) {
       const r0 = geo().rowH, rowH = clamp(r0 * Math.pow(1.0015, -d), rowMin(), ROW_MAX);
       setViewS(v => { const k = 127 - (v.sy + h / 2) / r0; return { ...v, rowH, sy: clamp((127 - k) * rowH - h / 2, 0, maxSyAt(rowH)) }; });
@@ -701,17 +711,25 @@ function Roll(props: { z: number; docked?: boolean }) {
     if (e.button === 1) return void pan(e);
     if (e.button !== 0) return;
     e.preventDefault();
-    const sc = scoreData();
-    if (!sc) return;
+    const sp = scoreData();
+    if (!sp) return;
     const r = cv.getBoundingClientRect();
-    const hit = scoreHit(geo(), scorePlane(size().h, scoreLayout(), sc), sc, e.clientX - r.left, e.clientY - r.top);
+    const hit = scoreHit(geo(), scorePlane(size().h, sp.layout, sp.score), sp.score, e.clientX - r.left, e.clientY - r.top);
     const add = e.shiftKey || e.ctrlKey || e.metaKey;
-    if (!hit || hitNote(hit.onset, hit.midi) < 0) {
-      // empty staff or an unquantized straggler: a plain click clears, a modified one keeps
+    // the drawn onset is the notation's quantized one: match it against the stored notes with
+    // the quantization slack, not the roll's exact-hit epsilon
+    if (!hit) {
       if (!add) setSel(new Set<number>());
       return;
     }
-    const i = hitNote(hit.onset, hit.midi);
+    // the drawn onset is the notation's quantized one: match it against the stored notes with
+    // the quantization slack, not the roll's exact-hit epsilon
+    const i = scoreNoteAt(notesRaw(), ch().id, rawOf(ch()), hit.midi, hit.onset);
+    if (i < 0) {
+      // an unquantized straggler whose head is gone: a plain click clears, a modified one keeps
+      if (!add) setSel(new Set<number>());
+      return;
+    }
     const next = new Set(add ? sel() : [] as number[]);
     if (add && next.has(i)) next.delete(i); else next.add(i);
     setSel(next);
@@ -836,7 +854,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     // The Score view reads: its keys navigate and select; every other roll key edits notes,
     // so it is swallowed here — inert, and unable to fall through to the Playlist either.
     const scoreNav = (primaryOnly && k === 'a') || (e.shiftKey && !m && !e.altKey && (e.code === 'KeyI' || e.code === 'Digit0' || /^Digit[1-4]$/.test(e.code))) ||
-      (!m && !e.altKey && !e.shiftKey && (e.key === 'PageUp' || e.key === 'PageDown')) || e.key === 'Escape';
+      (!m && !e.altKey && !e.shiftKey && (e.key === 'PageUp' || e.key === 'PageDown')) || e.key === 'Escape' || e.key === 'Tab';
     if (scoreMode() && !scoreNav) { stop(); return; }
     if (tl && !m && !e.altKey && !e.shiftKey) { stop(); setRollTool(tl.id); say(t('b.pe.rollTool', { tool: t(tl.label) })); return; }
     if (k === 's' && !m && !e.altKey && !e.shiftKey) { stop(); toggleSlide(); return; }
