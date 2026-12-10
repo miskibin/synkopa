@@ -712,13 +712,13 @@ impl Voice {
             }
         } else {
             if n_uni > 1 || free {
-                for k in 0..n_uni {
-                    self.ph1[k] = xorshift(&mut rng) * 0.5 + 0.5;
+                for p in self.ph1.iter_mut().take(n_uni) {
+                    *p = xorshift(&mut rng) * 0.5 + 0.5;
                 }
             }
             if n_uni2 > 1 || free {
-                for k in 0..n_uni2 {
-                    self.ph2[k] = xorshift(&mut rng) * 0.5 + 0.5;
+                for p in self.ph2.iter_mut().take(n_uni2) {
+                    *p = xorshift(&mut rng) * 0.5 + 0.5;
                 }
             } else if self.wave2 != SINE && self.wave2 != tables::TRI && self.warp1 != warp::FM {
                 self.ph2[0] = xorshift(&mut rng) * 0.5 + 0.5;
@@ -909,8 +909,8 @@ impl Voice {
             let mut r = [0f32; MAX_UNI];
             let mut rm = 1f32;
             let mut energy = 0f32;
-            for k in 0..count {
-                let w = if count == 1 || UNI_OFF[row][k] == 0.0 { 1.0 } else { blend };
+            for &off in UNI_OFF[row].iter().take(count) {
+                let w = if count == 1 || off == 0.0 { 1.0 } else { blend };
                 energy += w * w;
             }
             let norm = 1.0 / energy.max(1e-6).sqrt();
