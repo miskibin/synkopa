@@ -12926,7 +12926,7 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_detune": 36.0,
         "uni_voices": 3.0,
         "uni_width": 96.0,
-        "v_glide": 0.0,
+        "v_glide": 50.0,
         "v_mode": 0.0
       }
     },
@@ -13033,7 +13033,7 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_detune": 44.0,
         "uni_voices": 3.0,
         "uni_width": 100.0,
-        "v_glide": 0.0,
+        "v_glide": 70.0,
         "v_mode": 0.0
       }
     },
@@ -13140,7 +13140,7 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_detune": 30.0,
         "uni_voices": 2.0,
         "uni_width": 92.0,
-        "v_glide": 0.0,
+        "v_glide": 60.0,
         "v_mode": 0.0
       }
     },
@@ -13247,7 +13247,7 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_detune": 34.0,
         "uni_voices": 3.0,
         "uni_width": 90.0,
-        "v_glide": 0.0,
+        "v_glide": 75.0,
         "v_mode": 0.0
       }
     },
@@ -13354,7 +13354,7 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_detune": 28.0,
         "uni_voices": 2.0,
         "uni_width": 86.0,
-        "v_glide": 0.0,
+        "v_glide": 65.0,
         "v_mode": 0.0
       }
     },
@@ -13461,7 +13461,7 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_detune": 32.0,
         "uni_voices": 3.0,
         "uni_width": 96.0,
-        "v_glide": 0.0,
+        "v_glide": 55.0,
         "v_mode": 0.0
       }
     }

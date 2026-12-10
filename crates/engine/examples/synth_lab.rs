@@ -33,7 +33,8 @@ fn main() {
         "sweep" => sweep(Path::new(args.get(1).map(String::as_str).unwrap_or("synth_sweep"))),
         "analog" => analog(Path::new(args.get(1).map(String::as_str).unwrap_or("synth_analog"))),
         "expressive" => expressive(Path::new(args.get(1).map(String::as_str).unwrap_or("synth_expressive"))),
-        _ => eprintln!("usage: synth_lab alias|filters|levels|clicks|cpu|demos <dir>|analog <dir>|expressive <dir>"),
+        "poly_leads" => poly_leads(Path::new(args.get(1).map(String::as_str).unwrap_or("synth_poly_leads"))),
+        _ => eprintln!("usage: synth_lab alias|filters|levels|clicks|cpu|demos <dir>|analog <dir>|expressive <dir>|poly_leads <dir>"),
     }
 }
 
@@ -910,5 +911,32 @@ fn expressive(dir: &Path) {
 
         println!("| {} | {} | {:.1} | {:.1} | +{:.1} | {:+.0}% | {:.0}% |", p.name, p.category, lufs, tp, delta_db, delta_br, stereo_pct);
         write_mp3(dir, &slug(p.name), &stereo);
+    }
+}
+
+fn poly_leads(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    // Polyphonic chords + wide octave/fifth glide leaps at 126 BPM
+    let mut notes = vec![];
+    for (step, len, keys, vel) in [
+        // Bar 1-2: lush wide poly chords gliding into each other
+        (0.0, 5.5, &[53u8, 60, 63, 68][..], 0.88),
+        (6.0, 5.5, &[61, 65, 68, 72][..], 0.92),
+        (12.0, 3.5, &[56, 63, 67, 72][..], 0.85),
+        (16.0, 5.5, &[58, 63, 67, 70][..], 0.90),
+        // Bar 3-4: high poly dyads & big glide jumps + final massive chord
+        (22.0, 2.5, &[60, 67][..], 0.82),
+        (24.5, 2.5, &[72, 79][..], 0.95),
+        (27.0, 2.0, &[68, 75][..], 0.88),
+        (29.0, 3.0, &[53, 60, 63, 68, 72][..], 0.95),
+    ] {
+        for &k in keys {
+            notes.push((step, len, k, vel));
+        }
+    }
+    let song = Song { bpm: 126.0, beats: 16.0, hats: false, notes };
+    for name in ["Rave Anthem", "Hyper Detune", "Fifth Stack", "Razor Brass", "Neon Screamer", "Crystal Saw"] {
+        let stereo = render_song(name, &song);
+        write_mp3(dir, &format!("{}_poly_glide", slug(name)), &stereo);
     }
 }
