@@ -30,6 +30,7 @@ if (-not $ready) { throw 'No verified ASIO SDK after 3 attempts' }
 # asio-sys 0.4.0 only adds host, common and host/pc, not the SDK root.
 # Supply it both to cc-rs (C++ compilation) and bindgen (Clang parsing).
 $include = '-I"' + ($sdk -replace '\\', '/') + '"'
+"CC_SHELL_ESCAPED_FLAGS=1" >> $env:GITHUB_ENV
 "CXXFLAGS=$($env:CXXFLAGS) $include" >> $env:GITHUB_ENV
 "BINDGEN_EXTRA_CLANG_ARGS=$($env:BINDGEN_EXTRA_CLANG_ARGS) $include" >> $env:GITHUB_ENV
 "CPAL_ASIO_DIR=$sdk" >> $env:GITHUB_ENV
