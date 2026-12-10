@@ -91,7 +91,16 @@ export function scoreHit(G: RollGeo, P: ScorePlane, score: NotationScore, x: num
   return best;
 }
 
-// ---- glyphs (hand-drawn: no music font to load, the same shapes in every theme) -------------
+// ---- glyphs (the clefs are traced from Wikimedia's public-domain engraving SVGs —
+// File:Treble clef.svg, File:Bass clef.svg — mapped onto the staff at draw time through their
+// measured bounds; a Path2D-capable browser fills them, an old one uses the hand paths) -----
+
+/** The treble (G) clef outline and its bounds inside the source viewBox. */
+const GCLEF_D = "M 2002,7851 C 1941,7868 1886,7906 1835,7964 C 1784,8023 1759,8088 1759,8158 C 1759,8202 1774,8252 1803,8305 C 1832,8359 1876,8398 1933,8423 C 1952,8427 1961,8437 1961,8451 C 1961,8456 1954,8461 1937,8465 C 1846,8442 1771,8393 1713,8320 C 1655,8246 1625,8162 1623,8066 C 1626,7963 1657,7867 1716,7779 C 1776,7690 1853,7627 1947,7590 L 1878,7235 C 1724,7363 1599,7496 1502,7636 C 1405,7775 1355,7926 1351,8089 C 1353,8162 1368,8233 1396,8301 C 1424,8370 1466,8432 1522,8489 C 1635,8602 1782,8661 1961,8667 C 2022,8663 2087,8652 2157,8634 L 2002,7851 z M 2074,7841 L 2230,8610 C 2384,8548 2461,8413 2461,8207 C 2452,8138 2432,8076 2398,8021 C 2365,7965 2321,7921 2265,7889 C 2209,7857 2146,7841 2074,7841 z M 1869,6801 C 1902,6781 1940,6746 1981,6697 C 2022,6649 2062,6592 2100,6528 C 2139,6463 2170,6397 2193,6330 C 2216,6264 2227,6201 2227,6143 C 2227,6118 2225,6093 2220,6071 C 2216,6035 2205,6007 2186,5988 C 2167,5970 2143,5960 2113,5960 C 2053,5960 1999,5997 1951,6071 C 1914,6135 1883,6211 1861,6297 C 1838,6384 1825,6470 1823,6557 C 1828,6656 1844,6737 1869,6801 z M 1806,6859 C 1761,6697 1736,6532 1731,6364 C 1732,6256 1743,6155 1764,6061 C 1784,5967 1813,5886 1851,5816 C 1888,5746 1931,5693 1979,5657 C 2022,5625 2053,5608 2070,5608 C 2083,5608 2094,5613 2104,5622 C 2114,5631 2127,5646 2143,5666 C 2262,5835 2322,6039 2322,6277 C 2322,6390 2307,6500 2277,6610 C 2248,6719 2205,6823 2148,6920 C 2090,7018 2022,7103 1943,7176 L 2024,7570 C 2068,7565 2098,7561 2115,7561 C 2191,7561 2259,7577 2322,7609 C 2385,7641 2439,7684 2483,7739 C 2527,7793 2561,7855 2585,7925 C 2608,7995 2621,8068 2621,8144 C 2621,8262 2590,8370 2528,8467 C 2466,8564 2373,8635 2248,8681 C 2256,8730 2270,8801 2291,8892 C 2311,8984 2326,9057 2336,9111 C 2346,9165 2350,9217 2350,9268 C 2350,9347 2331,9417 2293,9479 C 2254,9541 2202,9589 2136,9623 C 2071,9657 1999,9674 1921,9674 C 1811,9674 1715,9643 1633,9582 C 1551,9520 1507,9437 1503,9331 C 1506,9284 1517,9240 1537,9198 C 1557,9156 1584,9122 1619,9096 C 1653,9069 1694,9055 1741,9052 C 1780,9052 1817,9063 1852,9084 C 1886,9106 1914,9135 1935,9172 C 1955,9209 1966,9250 1966,9294 C 1966,9353 1946,9403 1906,9444 C 1866,9485 1815,9506 1754,9506 L 1731,9506 C 1770,9566 1834,9597 1923,9597 C 1968,9597 2014,9587 2060,9569 C 2107,9550 2146,9525 2179,9493 C 2212,9461 2234,9427 2243,9391 C 2260,9350 2268,9293 2268,9222 C 2268,9174 2263,9126 2254,9078 C 2245,9031 2231,8968 2212,8890 C 2193,8813 2179,8753 2171,8712 C 2111,8727 2049,8735 1984,8735 C 1875,8735 1772,8713 1675,8668 C 1578,8623 1493,8561 1419,8481 C 1346,8401 1289,8311 1248,8209 C 1208,8108 1187,8002 1186,7892 C 1190,7790 1209,7692 1245,7600 C 1281,7507 1327,7419 1384,7337 C 1441,7255 1500,7180 1561,7113 C 1623,7047 1704,6962 1806,6859 z ";
+const GCLEF_BOX = [1186, 5608, 1435, 4066];
+/** The bass (F) clef outline and its bounds. */
+const FCLEF_D = "M 1239,8245 C 1397,8138 1515,8057 1591,8001 C 1667,7946 1747,7877 1829,7795 C 1911,7713 1980,7620 2036,7517 C 2080,7441 2118,7353 2149,7253 C 2180,7154 2196,7058 2199,6967 C 2199,6882 2188,6801 2165,6725 C 2143,6648 2105,6585 2051,6534 C 1997,6484 1927,6459 1840,6459 C 1756,6459 1677,6476 1603,6509 C 1530,6543 1478,6597 1449,6673 C 1449,6680 1445,6689 1439,6702 C 1441,6718 1449,6730 1464,6739 C 1479,6748 1492,6752 1504,6752 C 1510,6752 1527,6749 1553,6743 C 1580,6737 1602,6733 1620,6733 C 1673,6733 1720,6752 1763,6789 C 1805,6826 1826,6871 1826,6924 C 1826,6962 1815,6998 1794,7031 C 1773,7064 1744,7091 1707,7110 C 1670,7130 1629,7139 1585,7139 C 1505,7139 1437,7115 1381,7066 C 1326,7016 1298,6953 1298,6874 C 1298,6773 1329,6686 1390,6612 C 1452,6538 1530,6483 1626,6446 C 1721,6408 1817,6390 1915,6390 C 2022,6390 2124,6417 2219,6472 C 2315,6526 2390,6601 2446,6694 C 2502,6788 2531,6888 2531,6996 C 2531,7188 2467,7366 2339,7531 C 2211,7696 2053,7839 1864,7961 C 1738,8044 1534,8156 1253,8297 L 1239,8245 z M 2628,6698 C 2628,6662 2641,6632 2667,6608 C 2692,6583 2723,6571 2760,6571 C 2792,6571 2822,6585 2849,6612 C 2876,6638 2889,6669 2889,6703 C 2889,6739 2875,6770 2849,6795 C 2821,6819 2790,6831 2755,6831 C 2718,6831 2688,6819 2664,6792 C 2640,6766 2628,6735 2628,6698 z M 2628,7222 C 2628,7186 2641,7155 2665,7131 C 2690,7106 2721,7094 2760,7094 C 2792,7094 2821,7107 2849,7134 C 2875,7161 2889,7190 2889,7222 C 2889,7261 2876,7292 2851,7317 C 2825,7342 2795,7355 2760,7355 C 2721,7355 2690,7342 2665,7318 C 2641,7294 2628,7262 2628,7222 z ";
+const FCLEF_BOX = [1239, 6390, 1650, 1907];
 
 /** The accidental glyph `e` shows, drawn at (x, y) centre — a sharp, a flat or a natural. */
 function drawAccidental(g: CanvasRenderingContext2D, kind: NonNullable<NotationEvent['accidental']>, x: number, y: number, color: string) {
@@ -154,8 +163,29 @@ function drawRest(g: CanvasRenderingContext2D, e: NotationEvent, x: number, s: S
   }
 }
 
-/** The clefs: a stylized G curl on the treble, the F hook and its two dots on the bass. */
+/** One clef, filled from its traced outline: (x, y) is the glyph box's top-left, `h` its drawn
+ *  height. Throws where Path2D cannot take SVG data; the caller falls back to the hand paths. */
+function drawClefGlyph(g: CanvasRenderingContext2D, d: string, box: number[], x: number, y: number, h: number, color: string) {
+  const p = new Path2D(d);
+  const s = h / box[3];
+  g.save();
+  g.fillStyle = color;
+  g.translate(x, y);
+  g.scale(s, s);
+  g.translate(-box[0], -box[1]);
+  g.fill(p);
+  g.restore();
+}
+
+/** The clefs: the traced engravings where the browser takes SVG paths, otherwise the hand
+ *  fallback. The G clef's curl centres on the second line with its tail below the staff; the
+ *  F clef's dots straddle the fourth line. */
 function drawClef(g: CanvasRenderingContext2D, staff: 1 | 2, x: number, top: number, color: string) {
+  try {
+    if (staff === 1) drawClefGlyph(g, GCLEF_D, GCLEF_BOX, x + 1, top - GAP * 1.05, GAP * 5.9, color);
+    else drawClefGlyph(g, FCLEF_D, FCLEF_BOX, x + 2, top + GAP * 1.15, GAP * 2.9, color);
+    return;
+  } catch { /* no SVG Path2D here: the hand-drawn clefs below */ }
   g.strokeStyle = color; g.fillStyle = color; g.lineWidth = 1.5; g.lineCap = 'round';
   if (staff === 1) {
     // the G curl sweeps from the top loop down past the G4 line (the 2nd from bottom) to a hook
@@ -270,7 +300,41 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
     }
     heads.push({ e, x: hx, y: hy, d });
   }
-  for (const { e, x, y, d } of heads) {
+  // beams: a run of eighth-or-shorter notes of one voice, each starting where the previous one
+  // ended (the notation's beat regions make such runs), shares a beam instead of carrying a
+  // flag each; isolated short notes keep theirs
+  const BEAM_LEVELS: Record<string, number> = { eighth: 1, '16th': 2, '32nd': 3 };
+  const beamOf = new Map<number, { up: boolean; gi: number }>();
+  const beamGroups = new Map<number, number[]>();
+  {
+    let run: number[] = [], gi = 0;
+    const flush = () => {
+      if (run.length >= 2) {
+        const mid = plane.staves.find(s => s.staff === heads[run[0]].e.staff)?.midD ?? TREBLE_MID;
+        const avg = run.reduce((a, i) => a + heads[i].d, 0) / run.length;
+        const up = avg < mid;
+        for (const i of run) { beamOf.set(i, { up, gi }); }
+        beamGroups.set(gi, run);
+        gi++;
+      }
+      run = [];
+    };
+    for (let i = 0; i < heads.length; i++) {
+      const h = heads[i];
+      if (h.e.rest || !BEAM_LEVELS[h.e.noteType]) { flush(); continue; }
+      const prev = run.length ? heads[run[run.length - 1]] : null;
+      if (prev && h.e.staff === prev.e.staff && h.e.voice === prev.e.voice && Math.abs(h.e.onset - (prev.e.onset + prev.e.lenSteps)) < 0.26) run.push(i);
+      else { flush(); run = [i]; }
+    }
+    flush();
+  }
+  const stemTip = (h: { e: NotationEvent; x: number; y: number; d: number }, up: boolean) => {
+    const rx = GAP * (h.e.noteType === 'whole' ? 0.95 : 0.68);
+    return { x: up ? h.x + rx - 0.7 : h.x - rx + 0.7, y: h.y + (up ? -1 : 1) * GAP * 3.4 };
+  };
+  const BEAM_W = GAP * 0.34;
+  for (let hi = 0; hi < heads.length; hi++) {
+    const { e, x, y, d } = heads[hi];
     const col = noteColor(e);
     const whole = e.noteType === 'whole' || e.noteType === 'breve';
     const hollow = whole || e.noteType === 'half';
@@ -279,10 +343,12 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
     g.beginPath();
     g.ellipse(x, y, rx, ry, -0.32, 0, Math.PI * 2);
     if (hollow) g.stroke(); else g.fill();
-    // stem: up on the right below the middle line, down on the left above it (whole notes none)
-    const up = d < (plane.staves.find(s => s.staff === e.staff)?.midD ?? TREBLE_MID);
+    // stem: up on the right below the middle line, down on the left above it (whole notes none,
+    // beamed notes draw theirs with the group's beam)
+    const bm = beamOf.get(hi);
+    const up = bm ? bm.up : d < (plane.staves.find(s => s.staff === e.staff)?.midD ?? TREBLE_MID);
     const stemX = up ? x + rx - 0.7 : x - rx + 0.7, tipY = y + (up ? -1 : 1) * GAP * 3.4;
-    if (!whole) {
+    if (!whole && !bm) {
       g.beginPath(); g.moveTo(stemX, y - 0.5); g.lineTo(stemX, Math.round(tipY) + 0.5); g.stroke();
       const flags = e.noteType === 'eighth' ? 1 : e.noteType === '16th' ? 2 : e.noteType === '32nd' ? 3 : 0;
       for (let k = 0; k < flags; k++) drawFlag(g, stemX, Math.round(tipY), up, k, col);
@@ -295,6 +361,28 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
       g.fillStyle = col;
     }
     if (e.accidental) drawAccidental(g, e.accidental, x - rx - GAP * 1.1, y, col);
+  }
+  // the beams themselves: stems drawn to the group's tip line, the primary stroke joining the
+  // first and last tips, a second stroke where two neighbouring notes are 16ths or shorter
+  for (const idxs of beamGroups.values()) {
+    const bm = beamOf.get(idxs[0])!, dir = bm.up ? -1 : 1;
+    const tips = idxs.map(i => ({ h: heads[i], t: stemTip(heads[i], bm.up) }));
+    for (const { h, t } of tips) {
+      g.strokeStyle = noteColor(h.e); g.lineWidth = 1.3;
+      g.beginPath(); g.moveTo(t.x, h.y - 0.5); g.lineTo(t.x, Math.round(t.y) + 0.5); g.stroke();
+    }
+    const quad = (a: { x: number; y: number }, b: { x: number; y: number }, off: number, col: string) => {
+      g.fillStyle = col;
+      g.beginPath();
+      g.moveTo(a.x, a.y + off); g.lineTo(b.x, b.y + off);
+      g.lineTo(b.x, b.y + off + dir * BEAM_W); g.lineTo(a.x, a.y + off + dir * BEAM_W);
+      g.closePath(); g.fill();
+    };
+    quad(tips[0].t, tips[tips.length - 1].t, 0, noteColor(heads[idxs[0]].e));
+    for (let k = 1; k < idxs.length; k++) {
+      const lvl = Math.min(BEAM_LEVELS[heads[idxs[k - 1]].e.noteType] ?? 1, BEAM_LEVELS[heads[idxs[k]].e.noteType] ?? 1);
+      for (let L = 1; L < lvl; L++) quad(tips[k - 1].t, tips[k].t, dir * L * BEAM_W, noteColor(heads[idxs[k]].e.noteType === heads[idxs[k - 1]].e.noteType ? heads[idxs[k - 1]].e : heads[idxs[k]].e));
+    }
   }
   // ties: an arc from each chain's first piece to the piece that stops it (same note, same staff)
   const first: Map<number, { x: number; y: number; staff: 1 | 2; d: number }> = new Map();
