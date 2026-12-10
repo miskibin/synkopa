@@ -8,6 +8,7 @@ on:
     paths:
       - '.github/workflows/macos.yml'
       - 'crates/vst3-host/**'
+      - 'crates/clap-host/**'
       - 'crates/demo-synth/**'
       - 'crates/plugin-scan/**'
       - 'crates/plugin-windows/**'
@@ -107,6 +108,8 @@ jobs:
           name: macos-plugin-window-screenshots
           path: ${{ runner.temp }}/plugin-window-shots
           if-no-files-found: warn
+      - name: CLAP hosting integration tests
+        run: cargo test --locked -p wave-clap -- --nocapture
       - name: Compile everything (all errors at once)
         run: cargo check --workspace --all-targets --keep-going
       - uses: pnpm/action-setup@v4

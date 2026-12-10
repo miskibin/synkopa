@@ -129,13 +129,18 @@ pub fn unpack_bank(archive: &Path, banks_dir: &Path, name: &str) -> Result<PathB
 /// and `..` components return nothing (they escape the bank folder).
 fn relative_inside(raw: &str, name: &str) -> Option<PathBuf> {
     let raw = raw.replace('\\', "/");
+    if raw.starts_with('/') {
+        return None;
+    }
     let mut parts = raw.split('/').filter(|&c| !c.is_empty() && c != ".");
     if parts.next()? != name {
         return None;
     }
     let mut rel = PathBuf::new();
     for c in parts {
-        if c == ".." {
+        // Reject Windows drive prefixes, alternate data streams and names
+        // that Win32 can normalize to a different component.
+        if c == ".." || c.contains(':') || c.ends_with(' ') || c.ends_with('.') {
             return None;
         }
         rel.push(c);
@@ -216,6 +221,14 @@ mod tests {
         unpack_bank(&zip, &banks, "Chiaki").unwrap();
         assert_eq!(std::fs::read_to_string(banks.join("Chiaki/files/a.onnx")).unwrap(), "v2", "the reinstall replaced it");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn bank_paths_reject_absolute_and_windows_specific_escapes() {
+        for path in ["/Chiaki/file", "Chiaki/C:/escape", "Chiaki/C:escape", "Chiaki/file:stream", "Chiaki/.. /escape", "Chiaki/../escape"] {
+            assert!(relative_inside(path, "Chiaki").is_none(), "{path}");
+        }
+        assert_eq!(relative_inside("Chiaki/files/model.onnx", "Chiaki"), Some(PathBuf::from("files/model.onnx")));
     }
 
     #[test]
