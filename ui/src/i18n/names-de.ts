@@ -333,4 +333,12 @@ export const names: Record<string, string> = {
   "Analog Brass": "Analog-Bläser",
   "Clean": "Sauber",
   "Free": "Frei",
+  "Textures": "Texturen",
+  "Follow": "Folgen",
+  "Stereo": "Stereo",
+  "Tape": "Band",
+  "Global": "Global",
+  "Voice": "Stimme",
+  "Trigger": "Trigger",
+  "Wander": "Wandern",
 };

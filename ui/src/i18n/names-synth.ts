@@ -49,4 +49,12 @@ export const plNames: Record<string, string> = {
   'Analog Brass': 'Dęte Analogowe',
   'Clean': 'Czysty',
   'Free': 'Swobodna',
+  'Textures': 'Tekstury',
+  'Follow': 'Wspólny',
+  'Global': 'Globalny',
+  'Voice': 'Na głos',
+  'Trigger': 'Trigger',
+  'Wander': 'Pływanie',
+  'Stereo': 'Stereo',
+  'Tape': 'Taśma',
 };
