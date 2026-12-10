@@ -265,12 +265,16 @@ mod platform {
     use std::path::Path;
 
     use core_foundation::base::TCFType;
-    use core_foundation::bundle::{CFBundle, CFBundleLoadExecutableAndReturnError};
+    use core_foundation::bundle::{CFBundle, CFBundleLoadExecutableAndReturnError, CFBundleRef};
     use core_foundation::error::CFError;
-    use core_foundation::string::CFString;
+    use core_foundation::string::{CFString, CFStringRef};
 
     use crate::error::ClapError;
     use crate::sys::clap_plugin_entry;
+
+    extern "C" {
+        fn CFBundleGetDataPointerForName(bundle: CFBundleRef, symbol_name: CFStringRef) -> *mut c_void;
+    }
 
     pub(super) enum Library {
         Bundle(ManuallyDrop<CFBundle>),
@@ -306,7 +310,10 @@ mod platform {
 
         pub(super) unsafe fn clap_entry(&self) -> Option<*const clap_plugin_entry> {
             let ptr = match self {
-                Self::Bundle(b) => b.data_pointer_for_name(CFString::new("clap_entry")),
+                Self::Bundle(b) => {
+                    let name = CFString::new("clap_entry");
+                    unsafe { CFBundleGetDataPointerForName(b.as_concrete_TypeRef(), name.as_concrete_TypeRef()) }
+                }
                 Self::Dylib(h) => unsafe { libc::dlsym(*h, c"clap_entry".as_ptr()) },
             };
             (!ptr.is_null()).then_some(ptr.cast::<clap_plugin_entry>())
