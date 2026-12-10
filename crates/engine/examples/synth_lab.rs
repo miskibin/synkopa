@@ -32,7 +32,9 @@ fn main() {
         "filters" => filters(),
         "sweep" => sweep(Path::new(args.get(1).map(String::as_str).unwrap_or("synth_sweep"))),
         "analog" => analog(Path::new(args.get(1).map(String::as_str).unwrap_or("synth_analog"))),
-        _ => eprintln!("usage: synth_lab alias|filters|levels|clicks|cpu|demos <dir>|analog <dir>"),
+        "expressive" => expressive(Path::new(args.get(1).map(String::as_str).unwrap_or("synth_expressive"))),
+        "poly_leads" => poly_leads(Path::new(args.get(1).map(String::as_str).unwrap_or("synth_poly_leads"))),
+        _ => eprintln!("usage: synth_lab alias|filters|levels|clicks|cpu|demos <dir>|analog <dir>|expressive <dir>|poly_leads <dir>"),
     }
 }
 
@@ -672,4 +674,269 @@ fn demos(dir: &Path) {
         write_mp3(dir, &format!("{:02}_{}", presets::CATEGORIES.iter().position(|c| c == cat).unwrap() + 1, slug(cat)), &out);
     }
     std::fs::write(dir.join("index.txt"), index).unwrap();
+}
+
+/// Velocity-sensitive musical MIDI phrases for evaluating the Synth 2.0 subtle/expressive presets.
+fn expressive_song(cat: &str) -> Song {
+    match cat {
+        "Keys" | "Klawisze" | "Lo-fi" => Song {
+            bpm: 84.0,
+            beats: 16.0,
+            hats: false,
+            notes: vec![
+                // Bar 1: pp delicate Dm9 arpeggio -> mp chord
+                (0.0, 6.0, 50, 0.28),
+                (0.5, 5.5, 57, 0.30),
+                (1.0, 5.0, 60, 0.34),
+                (1.5, 4.5, 64, 0.38),
+                (4.0, 4.0, 69, 0.44),
+                (6.0, 3.0, 67, 0.36),
+                // Bar 2: mf expressive G13 voicing with top melody
+                (8.0, 7.0, 43, 0.66),
+                (8.0, 7.0, 53, 0.62),
+                (8.0, 7.0, 59, 0.68),
+                (8.0, 7.0, 64, 0.74),
+                (10.0, 3.0, 67, 0.78),
+                (12.0, 3.5, 64, 0.56),
+                // Bar 3: f rich Cmaj9 swell
+                (16.0, 8.0, 48, 0.88),
+                (16.0, 8.0, 55, 0.84),
+                (16.0, 8.0, 59, 0.90),
+                (16.0, 8.0, 62, 0.94),
+                (18.0, 4.0, 67, 0.92),
+                (22.0, 3.0, 64, 0.62),
+                // Bar 4: pp intimate resolving whisper
+                (24.0, 7.0, 45, 0.30),
+                (24.5, 6.5, 52, 0.28),
+                (25.0, 6.0, 55, 0.32),
+                (25.5, 5.5, 60, 0.35),
+                (28.0, 4.0, 64, 0.26),
+            ],
+        },
+        "Pad" | "Textures" => Song {
+            bpm: 76.0,
+            beats: 16.0,
+            hats: false,
+            notes: vec![
+                // Soft pp chord
+                (0.0, 14.0, 48, 0.30),
+                (0.0, 14.0, 55, 0.30),
+                (0.0, 14.0, 59, 0.32),
+                (0.0, 14.0, 62, 0.34),
+                // Rich f blooming chord
+                (16.0, 14.0, 45, 0.86),
+                (16.0, 14.0, 52, 0.84),
+                (16.0, 14.0, 55, 0.88),
+                (16.0, 14.0, 60, 0.92),
+                (16.0, 14.0, 64, 0.90),
+            ],
+        },
+        "Pluck" | "Bells" | "Dzwonki" => Song {
+            bpm: 102.0,
+            beats: 16.0,
+            hats: false,
+            notes: vec![
+                // Dynamic pentatonic arpeggio: pp -> mp -> mf -> f -> pp
+                (0.0, 2.0, 60, 0.26),
+                (2.0, 2.0, 64, 0.34),
+                (4.0, 2.0, 67, 0.48),
+                (6.0, 2.0, 71, 0.62),
+                (8.0, 3.0, 74, 0.86),
+                (11.0, 1.5, 71, 0.50),
+                (13.0, 2.0, 67, 0.36),
+                (16.0, 2.0, 57, 0.72),
+                (18.0, 2.0, 64, 0.84),
+                (20.0, 2.0, 69, 0.94),
+                (22.0, 2.0, 72, 0.90),
+                (24.0, 3.0, 76, 0.95),
+                (27.0, 2.0, 71, 0.44),
+                (29.0, 3.0, 64, 0.28),
+            ],
+        },
+        "Bass" | "Bas" => Song {
+            bpm: 96.0,
+            beats: 16.0,
+            hats: false,
+            notes: vec![
+                // Groovy bass with ghost notes (0.28-0.36) and strong accents (0.86-0.94)
+                (0.0, 3.5, 36, 0.92),
+                (4.0, 1.5, 36, 0.32),
+                (6.0, 2.0, 39, 0.68),
+                (8.0, 3.5, 41, 0.88),
+                (12.0, 1.5, 41, 0.30),
+                (14.0, 1.5, 43, 0.74),
+                (16.0, 3.5, 36, 0.94),
+                (20.0, 1.5, 38, 0.36),
+                (22.0, 2.0, 39, 0.76),
+                (24.0, 4.0, 34, 0.86),
+                (29.0, 2.0, 36, 0.28),
+            ],
+        },
+        "Arp" => {
+            // Held lush chords (Cmaj9 -> Am9 -> Fmaj7 -> G6) with velocity swell so the built-in arpeggiator sparkles
+            let mut notes = vec![];
+            for (step, keys, vel) in [
+                (0.0, &[60u8, 64, 67, 71][..], 0.42),
+                (8.0, &[57, 60, 64, 67][..], 0.68),
+                (16.0, &[53, 57, 60, 64][..], 0.90),
+                (24.0, &[55, 59, 62, 67][..], 0.56),
+            ] {
+                for &k in keys {
+                    notes.push((step, 7.8, k, vel));
+                }
+            }
+            Song { bpm: 112.0, beats: 16.0, hats: false, notes }
+        }
+        _ => Song {
+            // Lead / Brass/Strings: lyrical legato phrase with soft breathy starts & expressive peaks
+            bpm: 88.0,
+            beats: 16.0,
+            hats: false,
+            notes: vec![
+                (0.0, 4.5, 62, 0.32),
+                (4.0, 4.5, 64, 0.56),
+                (8.0, 4.5, 69, 0.86),
+                (12.0, 4.5, 67, 0.72),
+                (16.0, 5.0, 71, 0.94),
+                (20.5, 3.5, 69, 0.64),
+                (24.0, 4.5, 64, 0.42),
+                (28.0, 4.0, 62, 0.28),
+            ],
+        },
+    }
+}
+
+/// Spectral centroid estimate via zero-crossing rate / HF energy ratio (quick, deterministic).
+fn hf_ratio(buf: &[f32]) -> f64 {
+    if buf.len() < 4 {
+        return 0.0;
+    }
+    let mut e_tot = 0.0f64;
+    let mut e_diff = 0.0f64;
+    for i in 1..buf.len() {
+        let x = buf[i] as f64;
+        let d = x - buf[i - 1] as f64;
+        e_tot += x * x;
+        e_diff += d * d;
+    }
+    if e_tot < 1e-12 {
+        0.0
+    } else {
+        (e_diff / e_tot).sqrt()
+    }
+}
+
+fn expressive(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    let new_names = [
+        "Felt Tines",
+        "Velvet Rhodes",
+        "Intimate Wurlie",
+        "Celesta Mist",
+        "Breathing Silk",
+        "Velvet Choir",
+        "Amber Horizon",
+        "Dusk Tape Pad",
+        "Woodland Pluck",
+        "Harp Whisper",
+        "Koto Mist",
+        "Pizzicato Felt",
+        "Velvet Sub",
+        "Intimate Upright",
+        "Moog Whisper",
+        "Silk Mono",
+        "Bowed Solo",
+        "Glass Flute",
+        "Music Box Dew",
+        "Gamelan Mist",
+        "Cassette Felt",
+        "Rainy Rhodes",
+        "Glass Shimmer",
+        "Cloud Drift",
+        "Starlight Keys",
+        "Microcosm Pad",
+        "Fred Garage",
+        "Flutter Glass",
+        "Crystal Cascade",
+        "Robyn Pulse",
+        "Midnight Seq",
+        "Flume Shimmer",
+        "Boards VHS",
+        "Espresso Cloud",
+        "Chrysalis Pad",
+        "Detune Dream",
+        "Rave Anthem",
+        "Hyper Detune",
+        "Fifth Stack",
+        "Razor Brass",
+        "Neon Screamer",
+        "Crystal Saw",
+    ];
+    println!("| preset | cat | LUFS | dBTP | Δvel dB (0.28→0.92) | Δbright% | stereo% |");
+    println!("|---|---|---|---|---|---|---|");
+    for name in new_names {
+        let p = presets::all().iter().find(|p| p.name == name).unwrap_or_else(|| panic!("missing preset {name}"));
+        let song = expressive_song(p.category);
+        let stereo = render_song(p.name, &song);
+        let l: Vec<f32> = stereo.iter().step_by(2).copied().collect();
+        let r: Vec<f32> = stereo.iter().skip(1).step_by(2).copied().collect();
+        let (lufs, tp) = lab::loudness(&l, &r, SR);
+
+        // Stereo width: side RMS / mid RMS
+        let mut mid_e = 0.0f64;
+        let mut side_e = 0.0f64;
+        for (&a, &b) in l.iter().zip(&r) {
+            let m = 0.5 * (a as f64 + b as f64);
+            let s = 0.5 * (a as f64 - b as f64);
+            mid_e += m * m;
+            side_e += s * s;
+        }
+        let stereo_pct = if mid_e > 1e-12 { (side_e / mid_e).sqrt() * 100.0 } else { 0.0 };
+
+        // Velocity dynamics probe: soft (0.28) vs loud (0.92) single note
+        let probe_note = |vel: f32| -> (f64, f64) {
+            let mut s = SynthInst::new(1, p.patch, SR);
+            let k = p.probe_key();
+            s.note(0, (SR * 0.9) as u32, k, vel, Dest::Click);
+            let (mut bl, mut br) = (vec![0.0; (SR * 1.1) as usize], vec![0.0; (SR * 1.1) as usize]);
+            s.render_into(&mut bl, &mut br, 120.0);
+            let rms = (bl.iter().zip(&br).map(|(&a, &b)| (a * a + b * b) as f64 * 0.5).sum::<f64>() / bl.len() as f64).sqrt();
+            let brt = hf_ratio(&bl);
+            (20.0 * rms.max(1e-9).log10(), brt)
+        };
+        let (db_soft, br_soft) = probe_note(0.28);
+        let (db_loud, br_loud) = probe_note(0.92);
+        let delta_db = db_loud - db_soft;
+        let delta_br = if br_soft > 1e-6 { (br_loud / br_soft - 1.0) * 100.0 } else { 0.0 };
+
+        println!("| {} | {} | {:.1} | {:.1} | +{:.1} | {:+.0}% | {:.0}% |", p.name, p.category, lufs, tp, delta_db, delta_br, stereo_pct);
+        write_mp3(dir, &slug(p.name), &stereo);
+    }
+}
+
+fn poly_leads(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    // Polyphonic chords + wide octave/fifth glide leaps at 126 BPM
+    let mut notes = vec![];
+    for (step, len, keys, vel) in [
+        // Bar 1-2: lush wide poly chords gliding into each other
+        (0.0, 5.5, &[53u8, 60, 63, 68][..], 0.88),
+        (6.0, 5.5, &[61, 65, 68, 72][..], 0.92),
+        (12.0, 3.5, &[56, 63, 67, 72][..], 0.85),
+        (16.0, 5.5, &[58, 63, 67, 70][..], 0.90),
+        // Bar 3-4: high poly dyads & big glide jumps + final massive chord
+        (22.0, 2.5, &[60, 67][..], 0.82),
+        (24.5, 2.5, &[72, 79][..], 0.95),
+        (27.0, 2.0, &[68, 75][..], 0.88),
+        (29.0, 3.0, &[53, 60, 63, 68, 72][..], 0.95),
+    ] {
+        for &k in keys {
+            notes.push((step, len, k, vel));
+        }
+    }
+    let song = Song { bpm: 126.0, beats: 16.0, hats: false, notes };
+    for name in ["Rave Anthem", "Hyper Detune", "Fifth Stack", "Razor Brass", "Neon Screamer", "Crystal Saw"] {
+        let stereo = render_song(name, &song);
+        write_mp3(dir, &format!("{}_poly_glide", slug(name)), &stereo);
+    }
 }

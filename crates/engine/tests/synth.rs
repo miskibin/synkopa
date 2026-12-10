@@ -218,7 +218,10 @@ fn the_catalog_lists_sections_and_complete_presets() {
     let ids: Vec<&str> = cat.synth.sections.iter().map(|s| s.id).collect();
     assert_eq!(
         ids,
-        ["osc1", "osc2", "subnoise", "unison", "analog", "filter", "ampenv", "modenv", "lfo1", "lfo2", "matrix", "voice", "fx", "macros"]
+        [
+            "osc1", "osc2", "subnoise", "unison", "analog", "filter", "ampenv", "modenv", "lfo1", "lfo2", "matrix", "voice", "fx",
+            "macros", "arp"
+        ]
     );
     assert!(cat.synth.presets.len() >= 30);
     let mut names: Vec<&str> = cat.synth.presets.iter().map(|p| p.name).collect();
@@ -821,4 +824,147 @@ fn chorus_types_widen_the_sound_and_switch_without_clicks() {
         r.extend(b);
     }
     assert_eq!(clicks(&l, &r), 0);
+}
+
+#[test]
+fn new_musical_wavetables_stay_alias_free() {
+    let sr = SR as f32;
+    for wave in [tables::WARM, tables::TINES, tables::BOWED, tables::CHOIR, tables::SOFT_FM, tables::WOOD] {
+        for pos in [0.0f32, 0.5, 1.0] {
+            for k in [36u8, 60, 84, 96] {
+                let f = 440.0 * 2f64.powf((k as f64 - 69.0) / 12.0);
+                let x = voice::render_osc(wave, pos, f as f32, sr, sr as usize);
+                let snr = lab::alias_snr(&x, f, sr as f64, 20000.0);
+                assert!(snr > 55.0, "wave {wave} pos {pos} MIDI {k}: alias SNR {snr:.1} dB");
+            }
+        }
+    }
+}
+
+#[test]
+fn per_osc_unison_pan_and_blend_shape_stereo_image() {
+    // Osc 1 panned hard left, Osc 2 panned hard right
+    let mut p = params::defaults();
+    p[ix::O1_WAVE] = tables::SINE as f32;
+    p[ix::O1_LEVEL] = 80.0;
+    p[ix::O1_PAN] = -100.0;
+    p[ix::O2_LEVEL] = 0.0;
+    let (l, r) = note_of(&p, 1, 60, 0.4);
+    assert!(peak(&l) > 0.05 && peak(&r) < 1e-4, "o1_pan -100 should isolate left");
+
+    // Independent Osc 2 unison widens Osc 2 even when global unison is 1
+    let mut p2 = params::defaults();
+    p2[ix::O1_LEVEL] = 0.0;
+    p2[ix::O2_WAVE] = tables::WARM as f32;
+    p2[ix::O2_LEVEL] = 80.0;
+    p2[ix::UNI_VOICES] = 0.0; // 1 voice globally
+    p2[ix::O2_UNI] = 3.0; // 5 voices on Osc 2
+    p2[ix::O2_DETUNE] = 35.0;
+    p2[ix::UNI_WIDTH] = 90.0;
+    let (l2, r2) = note_of(&p2, 1, 60, 0.5);
+    let diff: f32 = l2.iter().zip(&r2).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    assert!(diff > 0.02, "independent osc 2 unison should produce stereo spread");
+
+    // Lowering uni_blend narrows the side energy while keeping the centre voice solid
+    let mut pb = params::defaults();
+    pb[ix::O1_WAVE] = tables::SAW as f32;
+    pb[ix::UNI_VOICES] = 2.0; // 5 voices
+    pb[ix::UNI_DETUNE] = 40.0;
+    pb[ix::UNI_WIDTH] = 100.0;
+    pb[ix::UNI_BLEND] = 100.0;
+    let (la, ra) = note_of(&pb, 1, 60, 0.5);
+    let side_a: f64 = la.iter().zip(&ra).map(|(a, b)| ((a - b) as f64).powi(2)).sum();
+    pb[ix::UNI_BLEND] = 0.0;
+    let (lb, rb) = note_of(&pb, 1, 60, 0.5);
+    let side_b: f64 = lb.iter().zip(&rb).map(|(a, b)| ((a - b) as f64).powi(2)).sum();
+    assert!(side_b < side_a * 0.01, "uni_blend=0 should mute side voices: {side_b} vs {side_a}");
+}
+
+#[test]
+fn per_voice_lfo_and_wander_modulate_voices_independently() {
+    let mut p = sine_patch();
+    p[ix::L1_WAVE] = 5.0; // Wander
+    p[ix::L1_RATE] = 3.0;
+    p[ix::L1_MODE] = 1.0; // Voice
+    p[ix::M1_SRC] = 2.0; // LFO 1
+    p[ix::M1_DST] = 9.0; // Pan
+    p[ix::M1_AMT] = 80.0;
+    let (l, r) = note_of(&p, 1, 60, 1.0);
+    let diff: f32 = l.iter().zip(&r).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    assert!(diff > 0.02, "per-voice Wander LFO should modulate pan smoothly");
+    assert_eq!(clicks(&l, &r), 0);
+}
+
+#[test]
+fn textured_noise_modes_produce_stereo_output() {
+    for mode in [1.0f32, 2.0, 3.0] {
+        let mut p = params::defaults();
+        p[ix::O1_LEVEL] = 0.0;
+        p[ix::NOISE_LEVEL] = 60.0;
+        p[ix::NOISE_MODE] = mode;
+        let (l, r) = note_of(&p, 1, 60, 0.4);
+        let diff: f32 = l.iter().zip(&r).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        assert!(peak(&l) > 0.005 && diff > 0.005, "noise mode {mode} should be audible and stereo");
+    }
+}
+
+#[test]
+fn fx_dimension_reverb_tone_and_air_shelf_work_cleanly() {
+    let mut p = params::defaults();
+    p[ix::O1_WAVE] = tables::SAW as f32;
+    p[ix::FLT_CUTOFF] = 4000.0;
+    p[ix::FX_DIM] = 80.0;
+    let (l, r) = note_of(&p, 1, 60, 0.6);
+    let diff: f32 = l.iter().zip(&r).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    assert!(diff > 0.02, "fx_dim should widen mono saw into stereo");
+    assert_eq!(clicks(&l, &r), 0);
+
+    // Air shelf boosts high-frequency energy compared to cut
+    p[ix::FX_DIM] = 0.0;
+    p[ix::FLT_CUTOFF] = 18000.0;
+    p[ix::FX_AIR] = -10.0;
+    let (ld, _) = note_of(&p, 1, 72, 0.4);
+    p[ix::FX_AIR] = 10.0;
+    let (lb, _) = note_of(&p, 1, 72, 0.4);
+    let hf = |x: &[f32]| x.windows(2).map(|w| ((w[1] - w[0]) as f64).powi(2)).sum::<f64>();
+    assert!(hf(&lb) > hf(&ld) * 1.5, "fx_air should boost high-frequency shelf");
+}
+
+#[test]
+fn arpeggiator_steps_and_sparkles_cleanly() {
+    let sr = SR as f32;
+    // Off by default
+    assert_eq!(params::defaults()[ix::ARP_MODE], 0.0);
+
+    // Up mode arpeggiates a held chord into rhythmic steps across octaves without clicks
+    let mut p = sine_patch();
+    p[ix::AMP_A] = 3.0;
+    p[ix::AMP_D] = 90.0;
+    p[ix::AMP_S] = 0.0;
+    p[ix::AMP_R] = 40.0;
+    p[ix::ARP_MODE] = 1.0; // Up
+    p[ix::ARP_RATE] = 4.0; // 1/16 at 120 BPM = 0.125s/step
+    p[ix::ARP_OCT] = 1.0; // 2 oct
+    p[ix::ARP_GATE] = 50.0;
+    let mut s = SynthInst::new(1, p, sr);
+    let dur = (1.0 * sr) as u32;
+    s.note(0, dur, 60, 0.8, Dest::Click);
+    s.note(0, dur, 64, 0.8, Dest::Click);
+    s.note(0, dur, 67, 0.8, Dest::Click);
+    let (l, r) = lab::run(&mut s, 1.3, sr);
+    assert!(peak(&l) > 0.1, "arp should produce audible steps");
+    assert_eq!(clicks(&l, &r), 0);
+    // After the held chord ends (1.0s + release), output decays to near silence
+    let tail_peak = peak(&l[(1.2 * sr) as usize..]);
+    assert!(tail_peak < 0.01, "arp should stop cleanly when held notes release: {tail_peak}");
+
+    // Sparkle mode adds stereo width / upper harmonics on a single held note
+    let mut sp = p;
+    sp[ix::ARP_MODE] = 5.0; // Sparkle
+    let mut ss = SynthInst::new(2, sp, sr);
+    ss.note(0, dur, 60, 0.85, Dest::Click);
+    let (sl, sr_buf) = lab::run(&mut ss, 1.2, sr);
+    let diff: f32 = sl.iter().zip(&sr_buf).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    assert!(peak(&sl) > 0.1 && diff > 0.01, "sparkle mode should twinkle in stereo");
+    assert_eq!(clicks(&sl, &sr_buf), 0);
 }

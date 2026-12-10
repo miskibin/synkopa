@@ -90,7 +90,7 @@ export function toggleChannelWindow(id: Id, settings = false) {
   if (kind === 'plugin' && !settings) { togglePlugin(id, () => toggleChannelWindow(id, true)); return; }
   if (settings && chanWin()?.id === id) return;
   if (chanWin()?.id === id) { closeChannelWindow(); return; }
-  const width = kind === 'synth' || kind === 'hybrid' ? 900 : kind === 'keys' ? 980 : kind === 'resonator' ? 960 : kind === 'musicbox' ? 760 : kind === 'plugin' ? 560 : Math.min(620, window.innerWidth - 20);
+  const width = kind === 'synth' || kind === 'hybrid' ? Math.min(1060, window.innerWidth - 20) : kind === 'keys' ? 980 : kind === 'resonator' ? 960 : kind === 'musicbox' ? 760 : kind === 'plugin' ? 560 : Math.min(620, window.innerWidth - 20);
   // beside the Channel Rack: the floating window, or the docked panel's place on screen
   const dk = docked('rack') ? document.querySelector('.rackwin')?.getBoundingClientRect() : undefined;
   const r = dk ? { x: dk.left, y: dk.top, w: dk.width } : U.rackWin, W = window.innerWidth;
@@ -168,7 +168,7 @@ function Body(props: { w: Win; c: Channel }) {
       boundary={t('d.ui.pn.chan')} scroll>
         <Show when={chPage() === 'func'}><FunctionsPage channel={c} /></Show>
         <div style={{ display: chPage() === 'func' ? 'none' : 'contents' }}>
-        <Show when={c().kind === 'synth' || c().kind === 'hybrid'}><SynthPanel c={c()} side={<ChannelRootKnob channel={c()} />} /></Show>
+        <Show when={c().kind === 'synth' || c().kind === 'hybrid'}><SynthPanel c={c()} side={<ChannelRootKnob channel={c()} size="sm" />} /></Show>
         <Show when={c().kind === 'keys' && c()}>{k => <KeysPanel c={k() as Extract<Channel, { kind: 'keys' }>} />}</Show>
         <Show when={c().kind === 'musicbox' && c()}>{k => <MusicBoxPanel c={k() as Extract<Channel, { kind: 'musicbox' }>} />}</Show>
         <Show when={c().kind === 'resonator' && c()}>{k => <ResonatorPanel c={k() as Extract<Channel, { kind: 'resonator' }>} />}</Show>
@@ -248,8 +248,8 @@ export function ChannelLevelKnobs(props: { channel: Channel; sample?: boolean; h
 }
 
 /** The channel's root note (`head`: the header's small knob, beside pan and volume). */
-export function ChannelRootKnob(props: { channel: Channel; head?: boolean }) {
+export function ChannelRootKnob(props: { channel: Channel; head?: boolean; size?: 'sm' | 'md' | 'hd' }) {
   const lo = 24, hi = 96;
-  return <ChannelKnob channel={props.channel} size={props.head ? 'hd' : undefined} lab={props.head ? 'b.cw.rootHd' : 'b.cw.root'} undoLab="b.cw.rootCh" position={() => (props.channel.root - lo) / (hi - lo)}
+  return <ChannelKnob channel={props.channel} size={props.size ?? (props.head ? 'hd' : undefined)} lab={props.head ? 'b.cw.rootHd' : 'b.cw.root'} undoLab="b.cw.rootCh" position={() => (props.channel.root - lo) / (hi - lo)}
     text={() => noteName(props.channel.root)} patch={t => ({ root: Math.round(lo + clamp(t, 0, 1) * (hi - lo)) })} def={(60 - lo) / (hi - lo)} />;
 }

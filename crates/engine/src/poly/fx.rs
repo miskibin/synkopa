@@ -167,13 +167,91 @@ impl PingPong {
     }
 }
 
+/// Stereo Dimension / micro-spread: 4 short decorrelated delay taps mixed with opposite stereo
+/// polarity (classic hardware dimension expander). Widens a patch without chorus pitch wobble.
+struct Dimension {
+    l: Line,
+    r: Line,
+    lp_l: f32,
+    lp_r: f32,
+}
+
+impl Dimension {
+    fn new(sr: f32) -> Self {
+        let len = (sr * 0.03) as usize + 8;
+        Self { l: Line::new(len), r: Line::new(len), lp_l: 0.0, lp_r: 0.0 }
+    }
+
+    fn clear(&mut self) {
+        self.l.clear();
+        self.r.clear();
+        self.lp_l = 0.0;
+        self.lp_r = 0.0;
+    }
+
+    fn process(&mut self, l: &mut [f32], r: &mut [f32], mix: f32, sr: f32) {
+        let ms = sr / 1000.0;
+        let (d1, d2, d3, d4) = (4.1 * ms, 7.3 * ms, 10.7 * ms, 14.9 * ms);
+        let alp = 1.0 - (-TAU * 6500.0 / sr).exp();
+        let g = mix * 0.28;
+        for i in 0..l.len() {
+            let m = 0.5 * (l[i] + r[i]);
+            self.l.push(l[i]);
+            self.r.push(r[i]);
+            if mix > 1e-4 {
+                let s1 = self.l.read(d1) - self.r.read(d2);
+                let s2 = self.r.read(d3) - self.l.read(d4);
+                let wl = 0.5 * (s1 + s2);
+                let wr = -0.5 * (s1 - s2) + 0.15 * (self.r.read(d1) - m);
+                self.lp_l = flush(self.lp_l + (wl - self.lp_l) * alp);
+                self.lp_r = flush(self.lp_r + (wr - self.lp_r) * alp);
+                l[i] += self.lp_l * g;
+                r[i] += self.lp_r * g;
+            }
+        }
+    }
+}
+
+/// First-order 6 kHz high-shelf EQ for output Air / dark velvet tone.
+struct AirShelf {
+    z1: [f32; 2],
+    a: f32,
+}
+
+impl AirShelf {
+    fn new(sr: f32) -> Self {
+        let a = 1.0 - (-TAU * 6000.0 / sr).exp();
+        Self { z1: [0.0; 2], a }
+    }
+
+    fn reset(&mut self) {
+        self.z1 = [0.0; 2];
+    }
+
+    fn process(&mut self, l: &mut [f32], r: &mut [f32], db: f32) {
+        if db.abs() < 0.02 {
+            return;
+        }
+        let g = 10f32.powf(db / 20.0) - 1.0;
+        let a = self.a;
+        for i in 0..l.len() {
+            self.z1[0] = flush(self.z1[0] + (l[i] - self.z1[0]) * a);
+            self.z1[1] = flush(self.z1[1] + (r[i] - self.z1[1]) * a);
+            l[i] += (l[i] - self.z1[0]) * g;
+            r[i] += (r[i] - self.z1[1]) * g;
+        }
+    }
+}
+
 pub struct Fx {
     sr: f32,
     sat: saturator::Core,
     sat_set: SatSettings,
+    dim: Dimension,
     chorus: Chorus,
     delay: PingPong,
     reverb: ReverbV2,
+    air: AirShelf,
     rv_vals: [f32; crate::processor::MAX_PARAMS],
 }
 
@@ -191,9 +269,11 @@ impl Fx {
             sr,
             sat,
             sat_set,
+            dim: Dimension::new(sr),
             chorus: Chorus::new((sr * 0.03) as usize + 8),
             delay: PingPong { l: Line::new(delay_len), r: Line::new(delay_len), d: 0.0, lp: 0.0, hp: 0.0 },
             reverb,
+            air: AirShelf::new(sr),
             rv_vals: [f32::NAN; crate::processor::MAX_PARAMS],
         }
     }
@@ -219,6 +299,7 @@ impl Fx {
 
     pub fn reset(&mut self) {
         self.sat.reset();
+        self.dim.clear();
         self.chorus.l.clear();
         self.chorus.r.clear();
         self.delay.l.clear();
@@ -226,6 +307,7 @@ impl Fx {
         self.delay.lp = 0.0;
         self.delay.hp = 0.0;
         self.reverb.reset();
+        self.air.reset();
     }
 
     pub fn process(&mut self, l: &mut [f32], r: &mut [f32], p: &Patch, bpm: f64) {
@@ -239,6 +321,7 @@ impl Fx {
             self.sat.set(&want);
         }
         self.sat.process(l, Some(r));
+        self.dim.process(l, r, (p[ix::FX_DIM] * 0.01).clamp(0.0, 1.0), sr);
         // Chorus, delay and reverb always run (while the instance is not idle) even at zero
         // mix: their lines then hold the recent signal, so turning a mix up (a preset change
         // on a held note) fades in a continuous wet signal instead of a wet signal that
@@ -252,15 +335,18 @@ impl Fx {
         }
         self.delay.process(l, r, dm, (p[ix::FX_DFB] * 0.01).min(0.9), dsec * sr, sr);
         let rm = p[ix::FX_REVERB];
+        let rt = (p[ix::FX_RTONE] * 0.01).clamp(-1.0, 1.0);
+        let hi = (7500.0 * 2f32.powf(rt * 1.1)).clamp(2000.0, 16000.0);
+        let tone = -10.0 + rt * 35.0;
         {
             let mut v = [0f32; crate::processor::MAX_PARAMS];
             v[idx::SIZE] = p[ix::FX_RSIZE];
             v[idx::PRE] = 12.0;
             v[idx::LO] = 220.0;
-            v[idx::HI] = 7500.0;
+            v[idx::HI] = hi;
             v[idx::WIDTH] = 100.0;
             v[idx::MIX] = rm;
-            v[idx::TONE] = -10.0;
+            v[idx::TONE] = tone;
             v[idx::SPACE] = 2.0;
             v[idx::DUCK] = 0.0;
             v[idx::EARLY] = 40.0;
@@ -272,5 +358,6 @@ impl Fx {
             }
             self.reverb.process(l, r, &ProcessCtx { sample_rate: sr, bpm, beat: 0.0, playing: false });
         }
+        self.air.process(l, r, p[ix::FX_AIR]);
     }
 }
