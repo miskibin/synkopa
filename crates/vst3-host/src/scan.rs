@@ -438,6 +438,11 @@ pub fn scan_both(rescan: bool, custom: &[PathBuf]) -> (Vec<PluginInfo>, Vec<Plug
 /// Otherwise it records that this executable can serve as its own worker and
 /// returns `false`. (`true` is not observable today because the worker exits;
 /// the `bool` keeps the call site correct if that ever changes.)
+/// The worker handler to pass to `wave_plugin_scan::run_worker_if_requested`.
+pub fn worker_handler() -> wave_plugin_scan::WorkerHandler {
+    ScannedClass::worker_handler()
+}
+
 pub fn run_scan_worker_if_requested() -> bool {
     if wave_plugin_scan::worker::worker_request().is_none() {
         wave_plugin_scan::declare_worker_capable();

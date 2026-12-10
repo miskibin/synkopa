@@ -1,0 +1,1342 @@
+//! Hosted CLAP effects (`wave_engine::Processor`) and instruments (`wave_engine::Instrument`).
+//!
+//! Real-time contract: `process()` performs zero allocations, zero locks, zero I/O,
+//! and zero panics. All buffers and event queues are pre-allocated in `prepare()`.
+
+use std::ffi::{c_char, c_void, CStr};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use parking_lot::Mutex;
+use serde::Serialize;
+use wave_engine::{InstEvent, InstMsg, Instrument, ProcessCtx, Processor};
+use wave_plugin_windows::{Label, Service};
+
+use crate::editor::{EditorSession, GuiRequests};
+use crate::error::ClapError;
+use crate::main_thread::{in_audio_thread, is_audio_thread, is_main_thread, on_main_thread, post_main_thread};
+use crate::module::{cstr_to_string, Module};
+use crate::scan::PluginInfo;
+use crate::sys::{
+    clap_audio_buffer, clap_audio_port_info, clap_event_header, clap_event_midi, clap_event_note, clap_event_note_expression,
+    clap_event_param_value, clap_event_transport, clap_host, clap_host_gui, clap_host_latency, clap_host_log, clap_host_params,
+    clap_host_state, clap_host_thread_check, clap_id, clap_input_events, clap_istream, clap_ostream, clap_output_events, clap_param_info,
+    clap_plugin, clap_plugin_audio_ports, clap_plugin_gui, clap_plugin_latency, clap_plugin_params, clap_plugin_state, clap_process,
+    CLAP_BEATTIME_FACTOR, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, CLAP_EVENT_NOTE_EXPRESSION, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON,
+    CLAP_EVENT_PARAM_VALUE, CLAP_EVENT_TRANSPORT, CLAP_EXT_AUDIO_PORTS, CLAP_EXT_GUI, CLAP_EXT_LATENCY, CLAP_EXT_LOG, CLAP_EXT_PARAMS,
+    CLAP_EXT_STATE, CLAP_EXT_THREAD_CHECK, CLAP_NOTE_EXPRESSION_TUNING, CLAP_PARAM_IS_BYPASS, CLAP_PARAM_IS_HIDDEN, CLAP_PARAM_IS_READONLY,
+    CLAP_PROCESS_ERROR, CLAP_SECTIME_FACTOR, CLAP_TRANSPORT_HAS_BEATS_TIMELINE, CLAP_TRANSPORT_HAS_SECONDS_TIMELINE,
+    CLAP_TRANSPORT_HAS_TEMPO, CLAP_TRANSPORT_HAS_TIME_SIGNATURE, CLAP_TRANSPORT_IS_PLAYING, CLAP_VERSION,
+};
+
+/// Maximum state blob accepted from a plugin (64 MiB, matching `wave-vst3`).
+pub const MAX_STATE_BYTES: usize = 64 * 1024 * 1024;
+const PARAM_RING_CAPACITY: usize = 512;
+const EVENT_CAPACITY: usize = 1024;
+const MAX_PORTS: usize = 16;
+
+/// One parameter of a hosted CLAP plugin, matching Synkopa's `plugin_params` shape.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ParamInfo {
+    pub id: u32,
+    pub name: String,
+    /// Normalized 0..=1.
+    pub value: f64,
+    pub display: String,
+    /// Default value, normalized 0..=1.
+    pub def: f64,
+}
+
+#[derive(Debug, Clone)]
+struct ParamSpec {
+    id: u32,
+    name: String,
+    min: f64,
+    max: f64,
+    def: f64,
+    cookie: usize,
+    visible: bool,
+}
+
+impl ParamSpec {
+    fn normalize(&self, plain: f64) -> f64 {
+        let span = self.max - self.min;
+        if span <= 0.0 || !span.is_finite() {
+            0.0
+        } else {
+            ((plain - self.min) / span).clamp(0.0, 1.0)
+        }
+    }
+
+    fn denormalize(&self, norm: f64) -> f64 {
+        let span = self.max - self.min;
+        if span <= 0.0 || !span.is_finite() {
+            self.min
+        } else {
+            self.min + norm.clamp(0.0, 1.0) * span
+        }
+    }
+}
+
+/// Compact RT-safe lookup entry (sorted by `id`).
+#[derive(Debug, Clone, Copy)]
+struct RtParamEntry {
+    id: u32,
+    min: f64,
+    max: f64,
+    cookie: usize,
+}
+
+impl RtParamEntry {
+    fn denormalize(self, norm: f64) -> f64 {
+        let span = self.max - self.min;
+        if span <= 0.0 || !span.is_finite() {
+            self.min
+        } else {
+            self.min + norm.clamp(0.0, 1.0) * span
+        }
+    }
+}
+
+/// Host data attached to `clap_host.host_data`.
+struct HostState {
+    plugin_ptr: AtomicUsize,
+    alive: Arc<AtomicBool>,
+    dirty: AtomicBool,
+    latency_changed: AtomicBool,
+    gui_requests: Arc<GuiRequests>,
+}
+
+static HOST_THREAD_CHECK: clap_host_thread_check =
+    clap_host_thread_check { is_main_thread: Some(host_is_main_thread), is_audio_thread: Some(host_is_audio_thread) };
+
+static HOST_PARAMS: clap_host_params =
+    clap_host_params { rescan: Some(host_params_rescan), clear: Some(host_params_clear), request_flush: Some(host_params_request_flush) };
+
+static HOST_STATE: clap_host_state = clap_host_state { mark_dirty: Some(host_state_mark_dirty) };
+
+static HOST_LATENCY: clap_host_latency = clap_host_latency { changed: Some(host_latency_changed) };
+
+static HOST_GUI: clap_host_gui = clap_host_gui {
+    resize_hints_changed: Some(host_gui_resize_hints_changed),
+    request_resize: Some(host_gui_request_resize),
+    request_show: Some(host_gui_request_show),
+    request_hide: Some(host_gui_request_hide),
+    closed: Some(host_gui_closed),
+};
+
+static HOST_LOG: clap_host_log = clap_host_log { log: Some(host_log) };
+
+unsafe extern "C" fn host_get_extension(_host: *const clap_host, id: *const c_char) -> *const c_void {
+    if id.is_null() {
+        return std::ptr::null();
+    }
+    let bytes = unsafe { CStr::from_ptr(id) }.to_bytes_with_nul();
+    if bytes == CLAP_EXT_THREAD_CHECK {
+        (&HOST_THREAD_CHECK as *const clap_host_thread_check).cast()
+    } else if bytes == CLAP_EXT_PARAMS {
+        (&HOST_PARAMS as *const clap_host_params).cast()
+    } else if bytes == CLAP_EXT_STATE {
+        (&HOST_STATE as *const clap_host_state).cast()
+    } else if bytes == CLAP_EXT_LATENCY {
+        (&HOST_LATENCY as *const clap_host_latency).cast()
+    } else if bytes == CLAP_EXT_GUI {
+        (&HOST_GUI as *const clap_host_gui).cast()
+    } else if bytes == CLAP_EXT_LOG {
+        (&HOST_LOG as *const clap_host_log).cast()
+    } else {
+        std::ptr::null()
+    }
+}
+
+unsafe extern "C" fn host_request_restart(_host: *const clap_host) {}
+unsafe extern "C" fn host_request_process(_host: *const clap_host) {}
+
+unsafe extern "C" fn host_request_callback(host: *const clap_host) {
+    if host.is_null() {
+        return;
+    }
+    let data = unsafe { (*host).host_data }.cast::<HostState>();
+    if data.is_null() {
+        return;
+    }
+    let state = unsafe { &*data };
+    let ptr = state.plugin_ptr.load(Ordering::Acquire);
+    if ptr == 0 {
+        return;
+    }
+    let alive = Arc::clone(&state.alive);
+    post_main_thread(move || {
+        if !alive.load(Ordering::Acquire) {
+            return;
+        }
+        let plugin = ptr as *const clap_plugin;
+        if let Some(cb) = unsafe { (*plugin).on_main_thread } {
+            unsafe { cb(plugin) };
+        }
+    });
+}
+
+unsafe extern "C" fn host_is_main_thread(_host: *const clap_host) -> bool {
+    is_main_thread()
+}
+
+unsafe extern "C" fn host_is_audio_thread(_host: *const clap_host) -> bool {
+    is_audio_thread()
+}
+
+unsafe extern "C" fn host_params_rescan(host: *const clap_host, _flags: u32) {
+    if let Some(s) = host_state(host) {
+        s.dirty.store(true, Ordering::Release);
+    }
+}
+
+unsafe extern "C" fn host_params_clear(_host: *const clap_host, _param_id: clap_id, _flags: u32) {}
+unsafe extern "C" fn host_params_request_flush(_host: *const clap_host) {}
+
+unsafe extern "C" fn host_state_mark_dirty(host: *const clap_host) {
+    if let Some(s) = host_state(host) {
+        s.dirty.store(true, Ordering::Release);
+    }
+}
+
+unsafe extern "C" fn host_latency_changed(host: *const clap_host) {
+    if let Some(s) = host_state(host) {
+        s.latency_changed.store(true, Ordering::Release);
+    }
+}
+
+unsafe extern "C" fn host_gui_resize_hints_changed(_host: *const clap_host) {}
+
+unsafe extern "C" fn host_gui_request_resize(host: *const clap_host, width: u32, height: u32) -> bool {
+    if let Some(s) = host_state(host) {
+        s.gui_requests.request_resize(width, height);
+        true
+    } else {
+        false
+    }
+}
+
+unsafe extern "C" fn host_gui_request_show(_host: *const clap_host) -> bool {
+    true
+}
+
+unsafe extern "C" fn host_gui_request_hide(_host: *const clap_host) -> bool {
+    true
+}
+
+unsafe extern "C" fn host_gui_closed(host: *const clap_host, _was_destroyed: bool) {
+    if let Some(s) = host_state(host) {
+        s.gui_requests.mark_closed();
+    }
+}
+
+unsafe extern "C" fn host_log(_host: *const clap_host, severity: i32, msg: *const c_char) {
+    if msg.is_null() {
+        return;
+    }
+    let text = unsafe { CStr::from_ptr(msg) }.to_string_lossy();
+    match severity {
+        0 => log::debug!("clap plugin: {text}"),
+        1 => log::info!("clap plugin: {text}"),
+        2 => log::warn!("clap plugin: {text}"),
+        _ => log::error!("clap plugin: {text}"),
+    }
+}
+
+unsafe fn host_state<'a>(host: *const clap_host) -> Option<&'a HostState> {
+    if host.is_null() {
+        return None;
+    }
+    let ptr = unsafe { (*host).host_data }.cast::<HostState>();
+    (!ptr.is_null()).then(|| unsafe { &*ptr })
+}
+
+// --- Core plugin lifetime ---
+
+struct PluginCore {
+    _module: Arc<Module>,
+    plugin: *const clap_plugin,
+    host: *mut clap_host,
+    host_state: *mut HostState,
+    alive: Arc<AtomicBool>,
+    params_ext: *const clap_plugin_params,
+    state_ext: *const clap_plugin_state,
+    latency_ext: *const clap_plugin_latency,
+    gui_ext: *const clap_plugin_gui,
+    activated: AtomicBool,
+    processing: AtomicBool,
+    sample_rate: Mutex<f64>,
+    max_block: Mutex<u32>,
+}
+
+// SAFETY: Main-thread methods are marshaled via `on_main_thread`; audio thread
+// only calls `process()` while the plugin is activated and alive.
+unsafe impl Send for PluginCore {}
+unsafe impl Sync for PluginCore {}
+
+impl Drop for PluginCore {
+    fn drop(&mut self) {
+        self.alive.store(false, Ordering::Release);
+        let plugin_addr = self.plugin as usize;
+        let host_addr = self.host as usize;
+        let host_state_addr = self.host_state as usize;
+        let activated = self.activated.swap(false, Ordering::AcqRel);
+        let processing = self.processing.swap(false, Ordering::AcqRel);
+        on_main_thread(move || {
+            let plugin = plugin_addr as *const clap_plugin;
+            let host = host_addr as *mut clap_host;
+            let state = host_state_addr as *mut HostState;
+            unsafe {
+                (*state).plugin_ptr.store(0, Ordering::Release);
+                if processing {
+                    if let Some(stop) = (*plugin).stop_processing {
+                        stop(plugin);
+                    }
+                }
+                if activated {
+                    if let Some(deact) = (*plugin).deactivate {
+                        deact(plugin);
+                    }
+                }
+                if let Some(destroy) = (*plugin).destroy {
+                    destroy(plugin);
+                }
+                drop(Box::from_raw(host));
+                drop(Box::from_raw(state));
+            }
+        });
+    }
+}
+
+struct Shared {
+    info: PluginInfo,
+    core: Arc<PluginCore>,
+    specs: Vec<ParamSpec>,
+    param_tx: Mutex<rtrb::Producer<(u32, f64)>>,
+    latency: AtomicU32,
+    gui_requests: Arc<GuiRequests>,
+    editor_open: Arc<AtomicBool>,
+    /// Held on the UI thread while the editor is open.
+    editor: Mutex<Option<SendEditor>>,
+}
+
+/// Wrapper so `EditorSession` can be stored inside `Shared` (all access is on the UI thread).
+struct SendEditor(EditorSession);
+unsafe impl Send for SendEditor {}
+
+/// Non-real-time handle kept by the app for each live CLAP effect or instrument.
+#[derive(Clone)]
+pub struct ClapHandle {
+    shared: Arc<Shared>,
+}
+
+impl std::fmt::Debug for ClapHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClapHandle").field("id", &self.shared.info.cid).field("name", &self.shared.info.name).finish()
+    }
+}
+
+impl ClapHandle {
+    pub fn info(&self) -> &PluginInfo {
+        &self.shared.info
+    }
+
+    pub fn params(&self) -> Vec<ParamInfo> {
+        let shared = Arc::clone(&self.shared);
+        on_main_thread(move || {
+            let ext = shared.core.params_ext;
+            if ext.is_null() {
+                return Vec::new();
+            }
+            let p_ext = unsafe { &*ext };
+            let mut out = Vec::with_capacity(shared.specs.len());
+            for spec in &shared.specs {
+                if !spec.visible {
+                    continue;
+                }
+                let mut plain = spec.def;
+                if let Some(get_val) = p_ext.get_value {
+                    unsafe {
+                        get_val(shared.core.plugin, spec.id, &mut plain);
+                    }
+                }
+                let display = format_param_value(shared.core.plugin, p_ext, spec.id, plain);
+                out.push(ParamInfo {
+                    id: spec.id,
+                    name: spec.name.clone(),
+                    value: spec.normalize(plain),
+                    display,
+                    def: spec.normalize(spec.def),
+                });
+            }
+            out
+        })
+    }
+
+    pub fn set_param(&self, id: u32, value: f64) -> Result<(), ClapError> {
+        let Some(spec) = self.shared.specs.iter().find(|s| s.id == id) else {
+            return Err(ClapError::UnknownParam(id));
+        };
+        let norm = value.clamp(0.0, 1.0);
+        let _ = self.shared.param_tx.lock().push((id, norm));
+        unsafe {
+            (*self.shared.core.host_state).dirty.store(true, Ordering::Release);
+        }
+        // Also flush on main thread when the plugin is idle so `params()` reflects the new value
+        // even when playback is paused.
+        let plain = spec.denormalize(norm);
+        let cookie = spec.cookie;
+        let core = Arc::clone(&self.shared.core);
+        if !core.processing.load(Ordering::Acquire) && !core.params_ext.is_null() {
+            on_main_thread(move || {
+                let p_ext = unsafe { &*core.params_ext };
+                if let Some(flush) = p_ext.flush {
+                    let mut q = InEventQueue::with_capacity(1);
+                    q.push_param(0, id, cookie as *mut c_void, plain);
+                    let in_ev = q.as_clap_input_events();
+                    let mut sink = OutSink::default();
+                    let out_ev = sink.as_clap_output_events();
+                    unsafe { flush(core.plugin, &in_ev, &out_ev) };
+                }
+            });
+        }
+        Ok(())
+    }
+
+    pub fn get_state(&self) -> Result<Vec<u8>, ClapError> {
+        let shared = Arc::clone(&self.shared);
+        on_main_thread(move || {
+            let ext = shared.core.state_ext;
+            if ext.is_null() {
+                return Ok(Vec::new());
+            }
+            let s_ext = unsafe { &*ext };
+            let Some(save) = s_ext.save else {
+                return Ok(Vec::new());
+            };
+            let mut buf = Vec::<u8>::new();
+            let mut overflow = false;
+            let mut ctx = OStreamCtx { buf: &mut buf, overflow: &mut overflow };
+            let stream = clap_ostream { ctx: (&mut ctx as *mut OStreamCtx).cast(), write: Some(ostream_write) };
+            let ok = unsafe { save(shared.core.plugin, &stream) };
+            if overflow {
+                return Err(ClapError::State { id: shared.info.cid.clone(), message: format!("state exceeds {MAX_STATE_BYTES} bytes") });
+            }
+            if !ok {
+                return Err(ClapError::State { id: shared.info.cid.clone(), message: "clap.state.save returned false".into() });
+            }
+            Ok(buf)
+        })
+    }
+
+    pub fn take_state_changed(&self) -> bool {
+        unsafe { (*self.shared.core.host_state).dirty.swap(false, Ordering::AcqRel) }
+    }
+
+    pub fn latency(&self) -> usize {
+        if unsafe { (*self.shared.core.host_state).latency_changed.swap(false, Ordering::AcqRel) } {
+            let core = Arc::clone(&self.shared.core);
+            let updated = on_main_thread(move || read_latency(&core));
+            self.shared.latency.store(updated, Ordering::Release);
+        }
+        self.shared.latency.load(Ordering::Acquire) as usize
+    }
+
+    pub fn has_editor(&self) -> bool {
+        !self.shared.core.gui_ext.is_null()
+    }
+
+    pub fn is_editor_open(&self) -> bool {
+        self.shared.editor_open.load(Ordering::Acquire)
+    }
+
+    pub fn open_editor(&self, windows: &Service, label: &Label) -> Result<(), ClapError> {
+        if !windows.on_owner_thread() {
+            return Err(ClapError::WrongThread);
+        }
+        if self.shared.core.gui_ext.is_null() {
+            return Err(ClapError::NoEditor);
+        }
+        {
+            let guard = self.shared.editor.lock();
+            if let Some(existing) = guard.as_ref() {
+                if self.is_editor_open() {
+                    existing.0.show();
+                    return Ok(());
+                }
+            }
+        }
+        // Clear any stale closed editor first.
+        self.shared.editor.lock().take();
+
+        let shared_close = Arc::downgrade(&self.shared);
+        let session = unsafe {
+            EditorSession::open(
+                self.shared.core.plugin,
+                self.shared.core.gui_ext,
+                windows,
+                label,
+                Arc::clone(&self.shared.gui_requests),
+                Arc::clone(&self.shared.editor_open),
+                move || {
+                    if let Some(s) = shared_close.upgrade() {
+                        s.editor.lock().take();
+                    }
+                },
+            )?
+        };
+        *self.shared.editor.lock() = Some(SendEditor(session));
+        Ok(())
+    }
+
+    pub fn close_editor(&self) -> Result<(), ClapError> {
+        self.shared.editor.lock().take();
+        Ok(())
+    }
+
+    pub fn set_editor_pinned(&self, pinned: bool) {
+        if let Some(ed) = self.shared.editor.lock().as_ref() {
+            ed.0.set_pinned(pinned);
+        }
+    }
+}
+
+fn format_param_value(plugin: *const clap_plugin, ext: &clap_plugin_params, id: u32, plain: f64) -> String {
+    if let Some(v2t) = ext.value_to_text {
+        let mut buf = [0 as c_char; 128];
+        if unsafe { v2t(plugin, id, plain, buf.as_mut_ptr(), buf.len() as u32) } {
+            let s = unsafe { cstr_to_string(buf.as_ptr()) };
+            if !s.is_empty() {
+                return s;
+            }
+        }
+    }
+    format!("{plain:.3}")
+}
+
+fn read_latency(core: &PluginCore) -> u32 {
+    if core.latency_ext.is_null() {
+        return 0;
+    }
+    let ext = unsafe { &*core.latency_ext };
+    ext.get.map_or(0, |f| unsafe { f(core.plugin) })
+}
+
+// --- Streams for state save / load ---
+
+struct OStreamCtx<'a> {
+    buf: &'a mut Vec<u8>,
+    overflow: &'a mut bool,
+}
+
+unsafe extern "C" fn ostream_write(stream: *const clap_ostream, buffer: *const c_void, size: u64) -> i64 {
+    if stream.is_null() || buffer.is_null() {
+        return -1;
+    }
+    let ctx = unsafe { &mut *(*stream).ctx.cast::<OStreamCtx>() };
+    let n = size as usize;
+    if ctx.buf.len().saturating_add(n) > MAX_STATE_BYTES {
+        *ctx.overflow = true;
+        return -1;
+    }
+    let slice = unsafe { std::slice::from_raw_parts(buffer.cast::<u8>(), n) };
+    ctx.buf.extend_from_slice(slice);
+    size as i64
+}
+
+struct IStreamCtx<'a> {
+    data: &'a [u8],
+    pos: usize,
+}
+
+unsafe extern "C" fn istream_read(stream: *const clap_istream, buffer: *mut c_void, size: u64) -> i64 {
+    if stream.is_null() || buffer.is_null() {
+        return -1;
+    }
+    let ctx = unsafe { &mut *(*stream).ctx.cast::<IStreamCtx>() };
+    let remaining = ctx.data.len().saturating_sub(ctx.pos);
+    let to_read = remaining.min(size as usize);
+    if to_read > 0 {
+        unsafe {
+            std::ptr::copy_nonoverlapping(ctx.data.as_ptr().add(ctx.pos), buffer.cast::<u8>(), to_read);
+        }
+        ctx.pos += to_read;
+    }
+    to_read as i64
+}
+
+// --- Pre-allocated RT event queue ---
+
+#[derive(Clone, Copy)]
+enum EventItem {
+    Param(clap_event_param_value),
+    Note(clap_event_note),
+    NoteExpr(clap_event_note_expression),
+    Midi(clap_event_midi),
+}
+
+impl EventItem {
+    fn header_ptr(&self) -> *const clap_event_header {
+        match self {
+            EventItem::Param(e) => &e.header,
+            EventItem::Note(e) => &e.header,
+            EventItem::NoteExpr(e) => &e.header,
+            EventItem::Midi(e) => &e.header,
+        }
+    }
+
+    fn time(&self) -> u32 {
+        match self {
+            EventItem::Param(e) => e.header.time,
+            EventItem::Note(e) => e.header.time,
+            EventItem::NoteExpr(e) => e.header.time,
+            EventItem::Midi(e) => e.header.time,
+        }
+    }
+}
+
+struct InEventQueue {
+    items: Vec<EventItem>,
+}
+
+impl InEventQueue {
+    fn with_capacity(cap: usize) -> Self {
+        Self { items: Vec::with_capacity(cap) }
+    }
+
+    fn clear(&mut self) {
+        self.items.clear();
+    }
+
+    fn push(&mut self, item: EventItem) {
+        if self.items.len() < self.items.capacity() {
+            self.items.push(item);
+        }
+    }
+
+    fn push_param(&mut self, time: u32, param_id: u32, cookie: *mut c_void, value: f64) {
+        self.push(EventItem::Param(clap_event_param_value {
+            header: clap_event_header {
+                size: std::mem::size_of::<clap_event_param_value>() as u32,
+                time,
+                space_id: CLAP_CORE_EVENT_SPACE_ID,
+                type_: CLAP_EVENT_PARAM_VALUE,
+                flags: 0,
+            },
+            param_id,
+            cookie,
+            note_id: -1,
+            port_index: -1,
+            channel: -1,
+            key: -1,
+            value,
+        }));
+    }
+
+    fn push_note(&mut self, time: u32, ty: u16, key: u8, note_id: i32, velocity: f64) {
+        self.push(EventItem::Note(clap_event_note {
+            header: clap_event_header {
+                size: std::mem::size_of::<clap_event_note>() as u32,
+                time,
+                space_id: CLAP_CORE_EVENT_SPACE_ID,
+                type_: ty,
+                flags: 0,
+            },
+            note_id,
+            port_index: 0,
+            channel: 0,
+            key: key as i16,
+            velocity,
+        }));
+    }
+
+    fn push_tuning(&mut self, time: u32, key: u8, note_id: i32, semitones: f64) {
+        self.push(EventItem::NoteExpr(clap_event_note_expression {
+            header: clap_event_header {
+                size: std::mem::size_of::<clap_event_note_expression>() as u32,
+                time,
+                space_id: CLAP_CORE_EVENT_SPACE_ID,
+                type_: CLAP_EVENT_NOTE_EXPRESSION,
+                flags: 0,
+            },
+            expression_id: CLAP_NOTE_EXPRESSION_TUNING,
+            note_id,
+            port_index: 0,
+            channel: 0,
+            key: key as i16,
+            value: semitones,
+        }));
+    }
+
+    fn push_midi(&mut self, time: u32, data: [u8; 3]) {
+        self.push(EventItem::Midi(clap_event_midi {
+            header: clap_event_header {
+                size: std::mem::size_of::<clap_event_midi>() as u32,
+                time,
+                space_id: CLAP_CORE_EVENT_SPACE_ID,
+                type_: CLAP_EVENT_MIDI,
+                flags: 0,
+            },
+            port_index: 0,
+            data,
+        }));
+    }
+
+    fn sort_by_time(&mut self) {
+        self.items.sort_by_key(EventItem::time);
+    }
+
+    fn as_clap_input_events(&self) -> clap_input_events {
+        clap_input_events { ctx: (self as *const InEventQueue).cast_mut().cast(), size: Some(in_events_size), get: Some(in_events_get) }
+    }
+}
+
+unsafe extern "C" fn in_events_size(list: *const clap_input_events) -> u32 {
+    let q = unsafe { &*(*list).ctx.cast::<InEventQueue>() };
+    q.items.len() as u32
+}
+
+unsafe extern "C" fn in_events_get(list: *const clap_input_events, index: u32) -> *const clap_event_header {
+    let q = unsafe { &*(*list).ctx.cast::<InEventQueue>() };
+    q.items.get(index as usize).map_or(std::ptr::null(), EventItem::header_ptr)
+}
+
+#[derive(Default)]
+struct OutSink {
+    dirty: bool,
+}
+
+impl OutSink {
+    fn as_clap_output_events(&mut self) -> clap_output_events {
+        clap_output_events { ctx: (self as *mut OutSink).cast(), try_push: Some(out_events_push) }
+    }
+}
+
+unsafe extern "C" fn out_events_push(list: *const clap_output_events, event: *const clap_event_header) -> bool {
+    if list.is_null() || event.is_null() {
+        return false;
+    }
+    let sink = unsafe { &mut *(*list).ctx.cast::<OutSink>() };
+    if unsafe { (*event).type_ } == CLAP_EVENT_PARAM_VALUE {
+        sink.dirty = true;
+    }
+    true
+}
+
+// --- Pre-allocated multi-port audio buffer bank ---
+
+struct PortBuffers {
+    channels: Vec<Vec<f32>>,
+    ptrs: Vec<*mut f32>,
+}
+
+impl PortBuffers {
+    fn new(channel_count: usize, max_block: usize) -> Self {
+        let mut channels = Vec::with_capacity(channel_count);
+        for _ in 0..channel_count {
+            channels.push(vec![0.0; max_block.max(1)]);
+        }
+        let ptrs = channels.iter_mut().map(|c| c.as_mut_ptr()).collect();
+        Self { channels, ptrs }
+    }
+
+    fn resize(&mut self, max_block: usize) {
+        let n = max_block.max(1);
+        for c in &mut self.channels {
+            if c.len() < n {
+                c.resize(n, 0.0);
+            }
+        }
+        self.ptrs.clear();
+        for c in &mut self.channels {
+            self.ptrs.push(c.as_mut_ptr());
+        }
+    }
+
+    fn zero(&mut self, frames: usize) {
+        for c in &mut self.channels {
+            c[..frames].fill(0.0);
+        }
+    }
+
+    fn as_clap_buffer(&mut self) -> clap_audio_buffer {
+        clap_audio_buffer {
+            data32: self.ptrs.as_mut_ptr(),
+            data64: std::ptr::null_mut(),
+            channel_count: self.channels.len() as u32,
+            latency: 0,
+            constant_mask: 0,
+        }
+    }
+}
+
+// --- Shared RT runner for both Effect and Instrument ---
+
+struct RtRunner {
+    core: Arc<PluginCore>,
+    shared: Arc<Shared>,
+    param_rx: rtrb::Consumer<(u32, f64)>,
+    rt_params: Vec<RtParamEntry>,
+    in_ports: Vec<PortBuffers>,
+    out_ports: Vec<PortBuffers>,
+    clap_in: Vec<clap_audio_buffer>,
+    clap_out: Vec<clap_audio_buffer>,
+    events: InEventQueue,
+    steady_time: i64,
+    max_block: usize,
+}
+
+// SAFETY: `RtRunner` is exclusively owned by the engine's audio processor/instrument
+// slot (never shared across threads concurrently).
+unsafe impl Send for RtRunner {}
+
+impl RtRunner {
+    fn new(
+        core: Arc<PluginCore>,
+        shared: Arc<Shared>,
+        param_rx: rtrb::Consumer<(u32, f64)>,
+        in_port_channels: &[usize],
+        out_port_channels: &[usize],
+        max_block: usize,
+    ) -> Self {
+        let mut rt_params: Vec<RtParamEntry> =
+            shared.specs.iter().map(|s| RtParamEntry { id: s.id, min: s.min, max: s.max, cookie: s.cookie }).collect();
+        rt_params.sort_by_key(|p| p.id);
+
+        let in_ports: Vec<PortBuffers> = in_port_channels.iter().map(|&ch| PortBuffers::new(ch, max_block)).collect();
+        let out_ports: Vec<PortBuffers> = out_port_channels.iter().map(|&ch| PortBuffers::new(ch, max_block)).collect();
+        let clap_in = Vec::with_capacity(in_ports.len());
+        let clap_out = Vec::with_capacity(out_ports.len());
+        Self {
+            core,
+            shared,
+            param_rx,
+            rt_params,
+            in_ports,
+            out_ports,
+            clap_in,
+            clap_out,
+            events: InEventQueue::with_capacity(EVENT_CAPACITY),
+            steady_time: 0,
+            max_block: max_block.max(1),
+        }
+    }
+
+    fn prepare(&mut self, sample_rate: f32, max_block: usize) {
+        let target_sr = f64::from(sample_rate);
+        let target_block = max_block.max(1);
+        for p in &mut self.in_ports {
+            p.resize(target_block);
+        }
+        for p in &mut self.out_ports {
+            p.resize(target_block);
+        }
+        self.max_block = target_block;
+
+        let cur_sr = *self.core.sample_rate.lock();
+        let cur_block = *self.core.max_block.lock() as usize;
+        if (cur_sr - target_sr).abs() < 0.5 && target_block <= cur_block && self.core.activated.load(Ordering::Acquire) {
+            return;
+        }
+        let core = Arc::clone(&self.core);
+        let new_block = target_block.max(cur_block) as u32;
+        on_main_thread(move || {
+            let p = unsafe { &*core.plugin };
+            if core.processing.swap(false, Ordering::AcqRel) {
+                if let Some(stop) = p.stop_processing {
+                    unsafe { stop(core.plugin) };
+                }
+            }
+            if core.activated.swap(false, Ordering::AcqRel) {
+                if let Some(deact) = p.deactivate {
+                    unsafe { deact(core.plugin) };
+                }
+            }
+            if let Some(act) = p.activate {
+                if unsafe { act(core.plugin, target_sr, 1, new_block) } {
+                    core.activated.store(true, Ordering::Release);
+                    *core.sample_rate.lock() = target_sr;
+                    *core.max_block.lock() = new_block;
+                }
+            }
+        });
+        let lat = on_main_thread({
+            let core = Arc::clone(&self.core);
+            move || read_latency(&core)
+        });
+        self.shared.latency.store(lat, Ordering::Release);
+    }
+
+    fn push_param_normalized(&mut self, param_id: u32, normalized: f64) {
+        if let Ok(idx) = self.rt_params.binary_search_by_key(&param_id, |p| p.id) {
+            let entry = self.rt_params[idx];
+            let plain = entry.denormalize(normalized);
+            self.events.push_param(0, param_id, entry.cookie as *mut c_void, plain);
+        }
+    }
+
+    fn drain_param_ring(&mut self) {
+        while let Ok((id, norm)) = self.param_rx.pop() {
+            self.push_param_normalized(id, norm);
+        }
+    }
+
+    fn run_block(&mut self, frames: usize, ctx: &ProcessCtx) {
+        if frames == 0 || !self.core.activated.load(Ordering::Acquire) {
+            return;
+        }
+        let plugin = self.core.plugin;
+        let p = unsafe { &*plugin };
+        if !self.core.processing.load(Ordering::Acquire) {
+            if let Some(start) = p.start_processing {
+                let ok = in_audio_thread(|| unsafe { start(plugin) });
+                if !ok {
+                    return;
+                }
+            }
+            self.core.processing.store(true, Ordering::Release);
+        }
+        let Some(process_fn) = p.process else {
+            return;
+        };
+
+        self.clap_in.clear();
+        for port in &mut self.in_ports {
+            self.clap_in.push(port.as_clap_buffer());
+        }
+        self.clap_out.clear();
+        for port in &mut self.out_ports {
+            port.zero(frames);
+            self.clap_out.push(port.as_clap_buffer());
+        }
+
+        let bpm = ctx.bpm.max(1.0);
+        let seconds = ctx.beat * (60.0 / bpm);
+        let mut flags = CLAP_TRANSPORT_HAS_TEMPO
+            | CLAP_TRANSPORT_HAS_BEATS_TIMELINE
+            | CLAP_TRANSPORT_HAS_SECONDS_TIMELINE
+            | CLAP_TRANSPORT_HAS_TIME_SIGNATURE;
+        if ctx.playing {
+            flags |= CLAP_TRANSPORT_IS_PLAYING;
+        }
+        let transport = clap_event_transport {
+            header: clap_event_header {
+                size: std::mem::size_of::<clap_event_transport>() as u32,
+                time: 0,
+                space_id: CLAP_CORE_EVENT_SPACE_ID,
+                type_: CLAP_EVENT_TRANSPORT,
+                flags: 0,
+            },
+            flags,
+            song_pos_beats: (ctx.beat * CLAP_BEATTIME_FACTOR) as i64,
+            song_pos_seconds: (seconds * CLAP_SECTIME_FACTOR) as i64,
+            tempo: bpm,
+            tempo_inc: 0.0,
+            loop_start_beats: 0,
+            loop_end_beats: 0,
+            loop_start_seconds: 0,
+            loop_end_seconds: 0,
+            bar_start: ((ctx.beat / 4.0).floor() * 4.0 * CLAP_BEATTIME_FACTOR) as i64,
+            bar_number: (ctx.beat / 4.0).floor() as i32,
+            tsig_num: 4,
+            tsig_denom: 4,
+        };
+
+        let in_events = self.events.as_clap_input_events();
+        let mut sink = OutSink::default();
+        let out_events = sink.as_clap_output_events();
+
+        let proc_data = clap_process {
+            steady_time: self.steady_time,
+            frames_count: frames as u32,
+            transport: &transport,
+            audio_inputs: if self.clap_in.is_empty() { std::ptr::null() } else { self.clap_in.as_ptr() },
+            audio_outputs: if self.clap_out.is_empty() { std::ptr::null_mut() } else { self.clap_out.as_mut_ptr() },
+            audio_inputs_count: self.clap_in.len() as u32,
+            audio_outputs_count: self.clap_out.len() as u32,
+            in_events: &in_events,
+            out_events: &out_events,
+        };
+
+        let status = in_audio_thread(|| unsafe { process_fn(plugin, &proc_data) });
+        if status == CLAP_PROCESS_ERROR {
+            for port in &mut self.out_ports {
+                port.zero(frames);
+            }
+        }
+        if sink.dirty {
+            unsafe { (*self.core.host_state).dirty.store(true, Ordering::Release) };
+        }
+        self.steady_time = self.steady_time.saturating_add(frames as i64);
+        self.events.clear();
+    }
+}
+
+/// Real-time stereo insert effect backed by a CLAP plugin.
+pub struct ClapEffect {
+    runner: RtRunner,
+}
+
+impl Processor for ClapEffect {
+    fn prepare(&mut self, sample_rate: f32, max_block: usize) {
+        self.runner.prepare(sample_rate, max_block);
+    }
+
+    fn process(&mut self, l: &mut [f32], r: &mut [f32], ctx: &ProcessCtx) {
+        let frames = l.len().min(r.len()).min(self.runner.max_block);
+        if frames == 0 {
+            return;
+        }
+        self.runner.drain_param_ring();
+        if let Some(in0) = self.runner.in_ports.first_mut() {
+            match in0.channels.len() {
+                0 => {}
+                1 => {
+                    for i in 0..frames {
+                        in0.channels[0][i] = 0.5 * (l[i] + r[i]);
+                    }
+                }
+                _ => {
+                    in0.channels[0][..frames].copy_from_slice(&l[..frames]);
+                    in0.channels[1][..frames].copy_from_slice(&r[..frames]);
+                }
+            }
+        }
+        for aux in self.runner.in_ports.iter_mut().skip(1) {
+            aux.zero(frames);
+        }
+        self.runner.run_block(frames, ctx);
+        if let Some(out0) = self.runner.out_ports.first() {
+            match out0.channels.len() {
+                0 => {
+                    l[..frames].fill(0.0);
+                    r[..frames].fill(0.0);
+                }
+                1 => {
+                    l[..frames].copy_from_slice(&out0.channels[0][..frames]);
+                    r[..frames].copy_from_slice(&out0.channels[0][..frames]);
+                }
+                _ => {
+                    l[..frames].copy_from_slice(&out0.channels[0][..frames]);
+                    r[..frames].copy_from_slice(&out0.channels[1][..frames]);
+                }
+            }
+        }
+    }
+
+    fn set_plugin_param(&mut self, param_id: u32, normalized: f32) {
+        self.runner.push_param_normalized(param_id, f64::from(normalized));
+    }
+
+    fn latency_samples(&self) -> usize {
+        self.runner.shared.latency.load(Ordering::Acquire) as usize
+    }
+}
+
+/// Real-time note-driven instrument backed by a CLAP plugin.
+pub struct ClapInstrument {
+    runner: RtRunner,
+}
+
+impl Instrument for ClapInstrument {
+    fn prepare(&mut self, sample_rate: f32, max_block: usize) {
+        self.runner.prepare(sample_rate, max_block);
+    }
+
+    fn process(&mut self, events: &[InstEvent], l: &mut [f32], r: &mut [f32], ctx: &ProcessCtx) {
+        let frames = l.len().min(r.len()).min(self.runner.max_block);
+        if frames == 0 {
+            return;
+        }
+        self.runner.drain_param_ring();
+        for ev in events {
+            let t = ev.offset.min(frames.saturating_sub(1) as u32);
+            match ev.msg {
+                InstMsg::NoteOn { key, vel, id, tuning } => {
+                    self.runner.events.push_note(t, CLAP_EVENT_NOTE_ON, key, id, f64::from(vel.clamp(0.0, 1.0)));
+                    if tuning.abs() > 1e-4 {
+                        self.runner.events.push_tuning(t, key, id, f64::from(tuning) / 100.0);
+                    }
+                }
+                InstMsg::NoteOff { key, id } => {
+                    self.runner.events.push_note(t, CLAP_EVENT_NOTE_OFF, key, id, 0.0);
+                }
+                InstMsg::Bend(value) => {
+                    let raw = (value.clamp(0.0, 1.0) * 16383.0).round() as u16;
+                    let lsb = (raw & 0x7f) as u8;
+                    let msb = ((raw >> 7) & 0x7f) as u8;
+                    self.runner.events.push_midi(t, [0xE0, lsb, msb]);
+                }
+                InstMsg::Control { cc, value } => {
+                    let v = (value.clamp(0.0, 1.0) * 127.0).round() as u8;
+                    self.runner.events.push_midi(t, [0xB0, cc & 0x7f, v]);
+                }
+            }
+        }
+        self.runner.events.sort_by_time();
+        self.runner.run_block(frames, ctx);
+        if let Some(out0) = self.runner.out_ports.first() {
+            match out0.channels.len() {
+                0 => {
+                    l[..frames].fill(0.0);
+                    r[..frames].fill(0.0);
+                }
+                1 => {
+                    l[..frames].copy_from_slice(&out0.channels[0][..frames]);
+                    r[..frames].copy_from_slice(&out0.channels[0][..frames]);
+                }
+                _ => {
+                    l[..frames].copy_from_slice(&out0.channels[0][..frames]);
+                    r[..frames].copy_from_slice(&out0.channels[1][..frames]);
+                }
+            }
+        } else {
+            l[..frames].fill(0.0);
+            r[..frames].fill(0.0);
+        }
+    }
+
+    fn set_plugin_param(&mut self, param_id: u32, normalized: f32) {
+        self.runner.push_param_normalized(param_id, f64::from(normalized));
+    }
+}
+
+// --- Instantiation ---
+
+fn create_core(
+    path: &str,
+    cid: &str,
+    state: Option<&[u8]>,
+    sample_rate: f32,
+    max_block: usize,
+    instrument: bool,
+) -> Result<(RtRunner, ClapHandle), ClapError> {
+    let path_owned = path.to_owned();
+    let cid_owned = cid.to_owned();
+    let state_owned = state.map(|s| s.to_vec());
+    let sr = f64::from(sample_rate);
+    let block = max_block.max(1) as u32;
+
+    on_main_thread(move || {
+        let module = Module::load(Path::new(&path_owned))?;
+        let descs = module.descriptors()?;
+        let desc = descs
+            .into_iter()
+            .find(|d| d.id == cid_owned)
+            .ok_or_else(|| ClapError::PluginNotFound { path: module.path().to_path_buf(), id: cid_owned.clone() })?;
+        let info = PluginInfo {
+            path: path_owned.clone(),
+            cid: desc.id.clone(),
+            name: desc.name.clone(),
+            vendor: desc.vendor.clone(),
+            category: desc.features.join(" | "),
+        };
+
+        let alive = Arc::new(AtomicBool::new(true));
+        let gui_requests = Arc::new(GuiRequests::default());
+        let host_state = Box::into_raw(Box::new(HostState {
+            plugin_ptr: AtomicUsize::new(0),
+            alive: Arc::clone(&alive),
+            dirty: AtomicBool::new(false),
+            latency_changed: AtomicBool::new(false),
+            gui_requests: Arc::clone(&gui_requests),
+        }));
+        let host = Box::into_raw(Box::new(clap_host {
+            clap_version: CLAP_VERSION,
+            host_data: host_state.cast(),
+            name: c"Synkopa".as_ptr(),
+            vendor: c"Synkopa".as_ptr(),
+            url: c"https://synkopa.org".as_ptr(),
+            version: c"0.4.0".as_ptr(),
+            get_extension: Some(host_get_extension),
+            request_restart: Some(host_request_restart),
+            request_process: Some(host_request_process),
+            request_callback: Some(host_request_callback),
+        }));
+
+        let plugin = match unsafe { module.create_plugin(host, &cid_owned) } {
+            Ok(p) => p,
+            Err(e) => {
+                unsafe {
+                    drop(Box::from_raw(host));
+                    drop(Box::from_raw(host_state));
+                }
+                return Err(e);
+            }
+        };
+        unsafe { (*host_state).plugin_ptr.store(plugin as usize, Ordering::Release) };
+
+        let init_ok = unsafe { (*plugin).init.is_some_and(|f| f(plugin)) };
+        if !init_ok {
+            unsafe {
+                (*host_state).plugin_ptr.store(0, Ordering::Release);
+                if let Some(destroy) = (*plugin).destroy {
+                    destroy(plugin);
+                }
+                drop(Box::from_raw(host));
+                drop(Box::from_raw(host_state));
+            }
+            return Err(ClapError::PluginCall { id: cid_owned, step: "init" });
+        }
+
+        let get_ext = |ext_id: &[u8]| -> *const c_void {
+            unsafe { (*plugin).get_extension.map_or(std::ptr::null(), |f| f(plugin, ext_id.as_ptr().cast())) }
+        };
+        let params_ext = get_ext(CLAP_EXT_PARAMS).cast::<clap_plugin_params>();
+        let state_ext = get_ext(CLAP_EXT_STATE).cast::<clap_plugin_state>();
+        let latency_ext = get_ext(CLAP_EXT_LATENCY).cast::<clap_plugin_latency>();
+        let audio_ports_ext = get_ext(CLAP_EXT_AUDIO_PORTS).cast::<clap_plugin_audio_ports>();
+        let gui_ext = get_ext(CLAP_EXT_GUI).cast::<clap_plugin_gui>();
+
+        // Query audio ports (default to stereo if plugin doesn't implement audio-ports).
+        let (in_channels, out_channels) = query_audio_ports(plugin, audio_ports_ext, instrument);
+        if out_channels.is_empty() {
+            unsafe {
+                (*host_state).plugin_ptr.store(0, Ordering::Release);
+                if let Some(destroy) = (*plugin).destroy {
+                    destroy(plugin);
+                }
+                drop(Box::from_raw(host));
+                drop(Box::from_raw(host_state));
+            }
+            return Err(ClapError::NoAudioOutput);
+        }
+
+        // Load saved state before activating (CLAP spec recommends loading state while deactivated).
+        if let Some(bytes) = state_owned.as_deref() {
+            if !bytes.is_empty() && !state_ext.is_null() {
+                if let Some(load) = unsafe { (*state_ext).load } {
+                    let mut ctx = IStreamCtx { data: bytes, pos: 0 };
+                    let stream = clap_istream { ctx: (&mut ctx as *mut IStreamCtx).cast(), read: Some(istream_read) };
+                    let ok = unsafe { load(plugin, &stream) };
+                    if !ok {
+                        log::warn!("CLAP plugin {}: state.load returned false; continuing with defaults", cid_owned);
+                    }
+                }
+            }
+        }
+
+        // Query parameter descriptors.
+        let specs = query_params(plugin, params_ext);
+
+        // Activate plugin.
+        let act_ok = unsafe { (*plugin).activate.is_some_and(|f| f(plugin, sr, 1, block)) };
+        if !act_ok {
+            unsafe {
+                (*host_state).plugin_ptr.store(0, Ordering::Release);
+                if let Some(destroy) = (*plugin).destroy {
+                    destroy(plugin);
+                }
+                drop(Box::from_raw(host));
+                drop(Box::from_raw(host_state));
+            }
+            return Err(ClapError::PluginCall { id: cid_owned, step: "activate" });
+        }
+
+        let core = Arc::new(PluginCore {
+            _module: module,
+            plugin,
+            host,
+            host_state,
+            alive,
+            params_ext,
+            state_ext,
+            latency_ext,
+            gui_ext,
+            activated: AtomicBool::new(true),
+            processing: AtomicBool::new(false),
+            sample_rate: Mutex::new(sr),
+            max_block: Mutex::new(block),
+        });
+
+        let latency = read_latency(&core);
+        let (param_tx, param_rx) = rtrb::RingBuffer::new(PARAM_RING_CAPACITY);
+        let shared = Arc::new(Shared {
+            info,
+            core: Arc::clone(&core),
+            specs,
+            param_tx: Mutex::new(param_tx),
+            latency: AtomicU32::new(latency),
+            gui_requests,
+            editor_open: Arc::new(AtomicBool::new(false)),
+            editor: Mutex::new(None),
+        });
+
+        let runner = RtRunner::new(core, Arc::clone(&shared), param_rx, &in_channels, &out_channels, max_block);
+        Ok((runner, ClapHandle { shared }))
+    })
+}
+
+fn query_audio_ports(plugin: *const clap_plugin, ext: *const clap_plugin_audio_ports, instrument: bool) -> (Vec<usize>, Vec<usize>) {
+    if ext.is_null() {
+        return (if instrument { Vec::new() } else { vec![2] }, vec![2]);
+    }
+    let ap = unsafe { &*ext };
+    let read_dir = |is_input: bool| -> Vec<usize> {
+        let count = ap.count.map_or(0, |f| unsafe { f(plugin, is_input) }).min(MAX_PORTS as u32);
+        let mut ports = Vec::with_capacity(count as usize);
+        for i in 0..count {
+            let mut info: clap_audio_port_info = unsafe { std::mem::zeroed() };
+            if ap.get.is_some_and(|f| unsafe { f(plugin, i, is_input, &mut info) }) {
+                ports.push((info.channel_count as usize).clamp(1, 8));
+            }
+        }
+        ports
+    };
+    let inputs = if instrument { Vec::new() } else { read_dir(true) };
+    let outputs = read_dir(false);
+    (inputs, outputs)
+}
+
+fn query_params(plugin: *const clap_plugin, ext: *const clap_plugin_params) -> Vec<ParamSpec> {
+    if ext.is_null() {
+        return Vec::new();
+    }
+    let p_ext = unsafe { &*ext };
+    let count = p_ext.count.map_or(0, |f| unsafe { f(plugin) });
+    let mut specs = Vec::with_capacity(count as usize);
+    for i in 0..count {
+        let mut info: clap_param_info = unsafe { std::mem::zeroed() };
+        if p_ext.get_info.is_some_and(|f| unsafe { f(plugin, i, &mut info) }) {
+            let name = unsafe { cstr_to_string(info.name.as_ptr()) };
+            let visible = (info.flags & (CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_READONLY | CLAP_PARAM_IS_BYPASS)) == 0;
+            specs.push(ParamSpec {
+                id: info.id,
+                name: if name.is_empty() { format!("Param {}", info.id) } else { name },
+                min: info.min_value,
+                max: info.max_value,
+                def: info.default_value,
+                cookie: info.cookie as usize,
+                visible,
+            });
+        }
+    }
+    specs
+}
+
+/// Instantiate a CLAP stereo insert effect.
+pub fn instantiate(
+    path: &str,
+    cid: &str,
+    state: Option<&[u8]>,
+    sample_rate: f32,
+    max_block: usize,
+) -> Result<(Box<dyn Processor>, ClapHandle), ClapError> {
+    let (runner, handle) = create_core(path, cid, state, sample_rate, max_block, false)?;
+    Ok((Box::new(ClapEffect { runner }), handle))
+}
+
+/// Instantiate a CLAP note-driven instrument.
+pub fn instantiate_instrument(
+    path: &str,
+    cid: &str,
+    state: Option<&[u8]>,
+    sample_rate: f32,
+    max_block: usize,
+) -> Result<(Box<dyn Instrument>, ClapHandle), ClapError> {
+    let (runner, handle) = create_core(path, cid, state, sample_rate, max_block, true)?;
+    Ok((Box::new(ClapInstrument { runner }), handle))
+}

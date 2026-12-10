@@ -98,8 +98,8 @@ const togglePin = (key: string, name: string) => {
 /** Project tools that open their own window instead of adding an effect. */
 const tools = (): Entry[] => [{ key: 'tool:notebook', tool: 'notebook', name: tr('c.picker.notebook'), desc: tr('c.picker.notebookDesc') }];
 
-/** Usage/pin key of a plugin (VST3 keeps the key it had before LV2 support). */
-const pluginKey = (p: { format: string; cid: string }) => (p.format === 'lv2' ? 'lv2:' : 'vst:') + p.cid;
+/** Usage/pin key of a plugin (VST3 keeps the key it had before LV2/CLAP support). */
+const pluginKey = (p: { format: string; cid: string }) => (p.format === 'vst3' ? 'vst:' : p.format + ':') + p.cid;
 /** Usage key of an effect on an insert ('fet' counts as the Compressor it is listed under). */
 const fxKey = (f: Fx) => (f.type === 'plugin' ? (f.plugin ? pluginKey(f.plugin) : 'plugin') : f.type === 'fet' ? 'comp' : f.type);
 

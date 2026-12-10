@@ -191,6 +191,8 @@ function vocalSpec(s: VocalSample, out: Float32Array) {
 
 /** A VST3 plugin the mock reports as installed (class id derived from its name, like a real scan's stable id). */
 const mockVst3 = (name: string, vendor: string, category: string): PluginInfo => ({ format: 'vst3', name, vendor, category, path: 'C:\\Program Files\\Common Files\\VST3\\' + name + '.vst3', cid: hash(name).toString(16).padStart(32, '0') });
+/** A CLAP plugin the mock reports as installed. */
+const mockClap = (name: string, vendor: string, category: string, cid: string): PluginInfo => ({ format: 'clap', name, vendor, category, path: '/usr/lib/clap/' + name + '.clap', cid });
 /** The VST3 instruments the mock's scan finds: name, vendor, category. */
 const MOCK_INSTRUMENTS: [string, string, string][] = [['Serum', 'Xfer Records', 'Instrument|Synth'], ['Analog Lab V', 'Arturia', 'Instrument|Synth'], ['Kontakt 7', 'Native Instruments', 'Instrument|Sampler'], ['Vital', 'Vital Audio', 'Instrument|Synth']];
 
@@ -3695,8 +3697,9 @@ export class MockBackend implements Backend {
     const lv2 = Object.entries(MOCK_LV2).map(([cid, p]): PluginInfo => ({ format: 'lv2', cid, name: p.name, vendor: p.vendor, category: p.category, path: '/usr/lib/lv2/' + p.bundle, ...(p.unsupported ? { unsupported: p.unsupported } : {}) }));
     return {
       plugins: [...this.storePlugins('effect'), mk('Pro-Q 3', 'FabFilter', 'Fx|EQ'), mk('Pro-C 2', 'FabFilter', 'Fx|Dynamics'), mk('Valhalla VintageVerb', 'Valhalla DSP', 'Fx|Reverb'),
-        mk('Decapitator', 'Soundtoys', 'Fx|Distortion'), mk('EchoBoy', 'Soundtoys', 'Fx|Delay'), mk('OTT', 'Xfer Records', 'Fx|Dynamics'), mk('Serum FX', 'Xfer Records', 'Fx'), ...lv2],
-      instruments: [...MOCK_INSTRUMENTS.map(([name, vendor, category]) => mk(name, vendor, category)), ...this.storePlugins('instrument')],
+        mk('Decapitator', 'Soundtoys', 'Fx|Distortion'), mk('EchoBoy', 'Soundtoys', 'Fx|Delay'), mk('OTT', 'Xfer Records', 'Fx|Dynamics'), mk('Serum FX', 'Xfer Records', 'Fx'),
+        mockClap('Dragonfly Room', 'Michael Willis', 'audio-effect | reverb', 'org.dragonfly.room'), ...lv2],
+      instruments: [...MOCK_INSTRUMENTS.map(([name, vendor, category]) => mk(name, vendor, category)), mockClap('Surge XT', 'Surge Synth Team', 'Instrument | Synthesizer', 'org.surge-synth-team.surge-xt'), ...this.storePlugins('instrument')],
       unavailable: {},
     };
   }

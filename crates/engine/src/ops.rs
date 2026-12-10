@@ -763,8 +763,8 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 .map_err(OpError::Invalid)?;
             }
             if let ChannelSrc::Plugin { plugin } = &c.src {
-                if plugin.format != PluginRef::VST3 {
-                    return Err(OpError::Invalid(format!("{} instruments are not supported (VST3 only)", plugin.format_label())));
+                if plugin.format != PluginRef::VST3 && plugin.format != PluginRef::CLAP {
+                    return Err(OpError::Invalid(format!("{} instruments are not supported (VST3 and CLAP only)", plugin.format_label())));
                 }
                 if plugin.cid.trim().is_empty() || plugin.path.trim().is_empty() {
                     return Err(OpError::Invalid("a plugin instrument needs the plugin's path and class id".into()));

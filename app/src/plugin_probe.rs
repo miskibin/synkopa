@@ -52,12 +52,15 @@ impl Request {
     pub(crate) fn key(&self) -> String {
         format!("{}|{}|{}|{}", self.format, if self.instrument { "inst" } else { "fx" }, self.cid, self.path)
     }
-    /// The file whose change means "check again": the VST3 module, the LV2 bundle.
+    /// The file whose change means "check again": the VST3/CLAP module, the LV2 bundle.
     fn fingerprint(&self) -> Option<Fingerprint> {
         let p = Path::new(&self.path);
         if self.format == PluginRef::VST3 && p.is_dir() {
             // a bundle: the binary inside changes on update, the folder's time may not
             return Fingerprint::of(&wave_vst3::fingerprint_path(p));
+        }
+        if self.format == PluginRef::CLAP && p.is_dir() {
+            return Fingerprint::of(&wave_clap::fingerprint_path(p));
         }
         Fingerprint::of(p)
     }
@@ -432,11 +435,24 @@ fn ctx(beat: f64) -> ProcessCtx {
 /// its editor (a window cannot be checked without a screen and a user).
 pub fn exercise(req: &Request) -> Result<(), String> {
     if req.instrument {
-        let (mut a, ha) = wave_vst3::instantiate_instrument(&req.path, &req.cid, None, SR, BLOCK, false).map_err(|e| e.to_string())?;
+        let make_inst = |state: Option<&[u8]>| -> Result<(Box<dyn wave_engine::Instrument>, StateOf), String> {
+            match req.format.as_str() {
+                PluginRef::VST3 => {
+                    let (i, h) =
+                        wave_vst3::instantiate_instrument(&req.path, &req.cid, state, SR, BLOCK, false).map_err(|e| e.to_string())?;
+                    Ok((i, Box::new(move || h.get_state().map_err(|e| e.to_string()))))
+                }
+                PluginRef::CLAP => {
+                    let (i, h) = wave_clap::instantiate_instrument(&req.path, &req.cid, state, SR, BLOCK).map_err(|e| e.to_string())?;
+                    Ok((i, Box::new(move || h.get_state().map_err(|e| e.to_string()))))
+                }
+                f => Err(format!("Synkopa does not host `{f}` instruments")),
+            }
+        };
+        let (mut a, state_a) = make_inst(None)?;
         play(&mut *a);
-        let state = ha.get_state().map_err(|e| e.to_string())?;
-        let (mut b, _hb) =
-            wave_vst3::instantiate_instrument(&req.path, &req.cid, Some(&state), SR, BLOCK, false).map_err(|e| e.to_string())?;
+        let state = state_a()?;
+        let (mut b, _) = make_inst(Some(&state))?;
         play(&mut *b);
         drop(b);
         drop(a);
@@ -450,6 +466,10 @@ pub fn exercise(req: &Request) -> Result<(), String> {
             }
             PluginRef::VST3 => {
                 let (p, h) = wave_vst3::instantiate(&req.path, &req.cid, state, SR, BLOCK).map_err(|e| e.to_string())?;
+                Ok((p, Box::new(move || h.get_state().map_err(|e| e.to_string()))))
+            }
+            PluginRef::CLAP => {
+                let (p, h) = wave_clap::instantiate(&req.path, &req.cid, state, SR, BLOCK).map_err(|e| e.to_string())?;
                 Ok((p, Box::new(move || h.get_state().map_err(|e| e.to_string()))))
             }
             f => Err(format!("Synkopa does not host `{f}` plugins")),
