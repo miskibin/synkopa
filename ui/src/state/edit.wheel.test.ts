@@ -67,4 +67,13 @@ describe('wheel bursts', () => {
     await sync(); // the close rides the queue (final ops, then endGesture): wait for it, not a sleep
     expect(end.mock.calls.length).toBe(ends + 1);
   });
+
+  it('gestureDepth opens with a gesture and closes after it ends (the score read gates on it)', async () => {
+    const g = new edit.Gesture('depth');
+    expect(edit.gestureDepth()).toBe(1); // open: the notation read skips its per-frame versions
+    g.end();
+    await vi.waitFor(() => expect(edit.gestureDepth()).toBe(0));
+    await sync();
+    expect(edit.gestureDepth()).toBe(0);
+  });
 });

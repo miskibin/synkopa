@@ -1,0 +1,319 @@
+// The Score view's editing: the gestures driven through a fake RollCtx (the grid.test.ts seam —
+// no DOM, no real gestures) plus the pure moveDiatonic. What they pin: pitch read off the staff
+// (the key's accidental on the line, the note's own deviation travelling with it), the
+// one-gesture one-undo-step contract, the preview the painter gets during a drag, the clone,
+// the sweep delete, and the keyboard edits (the roll's Shift/Ctrl/Del set, the bare ↑↓ degree,
+// MuseScore's duration keys). The wheel's undo-step machinery is the roll's own wheelEdit —
+// mocked here; the hover/nudge split is what this file pins.
+import { describe, expect, it, vi } from 'vitest';
+import type { Channel, Note, NotationEvent, NotationScore, Op, Pattern } from '../api/types';
+import { KW, type Mods, type Pt, type RollCtx, type RollMove } from './roll/types';
+import { scoreHeadW, scorePlane } from './scoreView';
+import { moveDiatonic, scoreDown, scoreErase, scoreKey, scoreWheel, type ScoreEnv } from './scoreEdit';
+
+const wheelCalls: { key: string; label: string; ops: Op[] }[] = [];
+vi.mock('../state/edit', () => ({
+  wheelEdit: (key: string, label: string, ops: Op[]) => wheelCalls.push({ key, label, ops }),
+}));
+// putNotes is a pure op-builder; the real module drags the store (and a window-bound createRoot) in
+vi.mock('../state/pattern', () => ({
+  putNotes: (pt: { [k: string]: unknown }, notes: readonly unknown[]) => ({ op: 'putPattern', pattern: { ...pt, notes } }),
+}));
+
+const CH = { id: 3, name: 'Lead', color: '#38a', root: 60, mute: false } as unknown as Channel;
+const GEO = { pps: 16, sx: 0, sy: 0, rowH: 18, kw: KW + scoreHeadW(0), steps: 64 };
+const note = (step: number, key: number, len = 4): Note => ({ ch: CH.id, step, len, p: key });
+
+const ev = (over: Partial<NotationEvent>): NotationEvent => ({
+  measure: 0, staff: 1, voice: 1, rest: false, step: 0, alter: 0, octave: 4,
+  units: 48, noteType: 'quarter', dots: 0, tieStart: false, tieStop: false,
+  onset: 0, lenSteps: 4, midi: 60, noteIx: 0, ...over,
+});
+const scoreOf = (notes: Note[], fifths = 0): NotationScore => ({
+  divisions: 48, timeNum: 4, timeDen: 4, fifths,
+  measures: [{ index: 0, units: 192 }],
+  // the mock's notation (exact positions, sharp-side before the twin fix) is faithful enough
+  // for hit tests: the pitch tables themselves are scoreView.test.ts's and the engine's
+  events: notes.map((n, i) => ev({
+    onset: n.step, lenSteps: n.len, midi: n.p ?? 60, noteIx: i,
+    step: [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6][(n.p ?? 60) % 12], octave: Math.floor((n.p ?? 60) / 12) - 1,
+    staff: (n.p ?? 60) >= 60 ? 1 : 2,
+  })),
+  dropped: 0, quantized: 0,
+});
+
+interface RecGest { label: string; opss: Note[][]; ended: number; update(ops: Op[]): void; end(): void }
+interface RecDrag { o: { frame?: boolean; cursor?: string }; move(m: RollMove): void; up(m: RollMove): void }
+const notesOf = (g: RecGest) => g.opss.at(-1) ?? [];
+
+interface Rec {
+  says: string[]; sels: number[][]; commits: { notes: Note[]; label: string }[]; gestures: RecGest[];
+  held: number | null; cursors: (string | null)[]; previews: (ReadonlyMap<number, { dx: number; dy: number }> | undefined)[];
+  carets: (number | undefined)[]; ghosts: ({ x: number; y: number } | undefined)[];
+}
+
+/** The fake context (grid.test.ts's shape) plus the score env around it. */
+function makeEnv(notes: Note[], fifths = 0) {
+  const rec: Rec = {
+    says: [], sels: [], commits: [], gestures: [],
+    held: null, cursors: [], previews: [],
+    carets: [], ghosts: [],
+  };
+  const pat = { id: 7, name: 'P', color: '#fff', len: 64, notes } as unknown as Pattern;
+  const live = notes.slice();
+  const setNotes = (nts: readonly Note[]) => { live.splice(0, live.length, ...nts); };
+  let sel = new Set<number>();
+  let lastLen = 2, lastVel = 1;
+  let drag: RecDrag | null = null;
+  const ctx: RollCtx = {
+    pt: () => pat, ch: () => CH,
+    notes: () => live, chanNotes: () => live.map((n, i) => ({ n, i })).filter(x => x.n.ch === CH.id),
+    chans: () => new Map([[CH.id, CH]]),
+    geo: () => GEO, snap: () => 1,
+    hit: () => -1, edgeHit: () => false, edgeAfter: () => -1, ghostAt: () => -1,
+    tool: () => 'draw',
+    sel: () => sel,
+    setSel: s => { sel = s; rec.sels.push([...s]); },
+    lastLen: () => lastLen, lastTrig: () => false, setLastLen: l => { lastLen = l; },
+    lastVel: () => lastVel, setLastVel: v => { lastVel = v; },
+    slideMode: () => false,
+    commitNotes: (nts, label) => { setNotes(nts); rec.commits.push({ notes: nts, label }); },
+    notesOp: nts => { setNotes(nts); return { op: 'putPattern' as const, pattern: { ...pat, notes: [...nts] } }; },
+    gest: label => {
+      const g: RecGest = {
+        label, opss: [], ended: 0,
+        update(ops) { g.opss.push(ops.flatMap(o => (o.op === 'putPattern' ? (o.pattern as { notes: Note[] }).notes : []))); },
+        end() { g.ended++; },
+      };
+      rec.gestures.push(g);
+      return g;
+    },
+    audition: () => {},
+    hold: key => { rec.held = key; },
+    typingNote: () => {},
+    say: msg => rec.says.push(msg),
+    setMarq: () => {}, setZoomBox: () => {}, stampAccent: () => {},
+    setStampGhost: () => {}, stampGhost: () => null, setHoverChord: () => {}, setHoverKey: () => {},
+    propsOpen: () => false, closeProps: () => {}, openProps: () => {},
+    stamp: () => ({ type: 'min', inv: 0 }), keyScale: () => ({ root: 0, scale: 1 }),
+    switchChannel: () => {}, zoomTo: () => {}, pushView: () => {}, popView: () => undefined, applyView: () => {},
+    dbl: () => false, pan: () => false,
+    setDragCursor: c => rec.cursors.push(c),
+    setDragging: () => {},
+    beginDrag: (o, move, up) => { drag = { o, move, up }; },
+    bindMods: () => () => {},
+    autoScroll: () => ({ move: () => {}, stop: () => {} }),
+  };
+  const sp = { score: scoreOf(notes, fifths), layout: 'grand' as const };
+  const env: ScoreEnv = {
+    ctx,
+    posOf: e => {
+      const x = e.clientX, y = e.clientY;
+      return { x, y, step: (x - GEO.kw + GEO.sx) / GEO.pps };
+    },
+    geo: () => GEO,
+    sp: () => sp,
+    plane: () => scorePlane(400, 'grand', sp.score),
+    setPreview: p => rec.previews.push(p),
+    setCaret: x => rec.carets.push(x),
+    setGhost: p => rec.ghosts.push(p),
+    wheelAcc: 0,
+  };
+  return { ctx, env, rec, live, drag: () => drag, sel: () => sel };
+}
+
+/** Canvas y of a staff position (C4 = 28 …) on the test plane, and a press there. */
+const yOf = (env: ScoreEnv, d: number) => {
+  const s = env.plane().staves[0];
+  return s.top + 32 - (d - s.bottomD) * 4;
+};
+const atEnv = (env: ScoreEnv, step: number, d: number): Pt => ({ x: GEO.kw + step * GEO.pps, y: yOf(env, d), step, key: 0 });
+const ptr = (p: Pt, mods: Partial<Mods> & { button?: number } = {}) =>
+  ({ clientX: p.x, clientY: p.y, button: mods.button ?? 0, shiftKey: !!mods.shift, ctrlKey: !!mods.ctrl, metaKey: false, altKey: !!mods.alt, preventDefault: () => {} } as unknown as PointerEvent);
+const mv = (p: Pt, mods: Partial<Mods> = {}): RollMove => ({ alt: !!mods.alt, shift: !!mods.shift, ctrl: !!mods.ctrl, p });
+const keyEv = (over: Partial<KeyboardEvent>): KeyboardEvent =>
+  ({ key: '', preventDefault: () => {}, stopPropagation: () => {}, ...over } as unknown as KeyboardEvent);
+
+describe('moveDiatonic', () => {
+  it('moves by staff positions, the key spelling the line', () => {
+    const r = moveDiatonic([note(0, 60)], [0], 0, 2, 0, CH); // C4 up a third
+    expect(r.notes[0].p).toBe(64); // E4
+    expect(r.dd).toBe(2);
+    expect(moveDiatonic([note(0, 60)], [0], 0, 1, -3, CH).notes[0].p).toBe(62); // Eb major: the D line is D natural
+    expect(moveDiatonic([note(0, 60)], [0], 0, 2, -3, CH).notes[0].p).toBe(63); // the E line is Eb
+  });
+  it("keeps the note's own distance to its line (a chromatic stays chromatic)", () => {
+    const r = moveDiatonic([note(0, 61)], [0], 0, 1, 0, CH); // C#4 up a step
+    expect(r.notes[0].p).toBe(63); // D#, not D
+  });
+  it('clamps the group together: offsets survive, nothing leaves MIDI', () => {
+    const orig = [note(0, 120), note(4, 121)];
+    const r = moveDiatonic(orig, [0, 1], 0, 5, 0, CH);
+    expect(r.dd).toBe(3); // three positions up: the F line (125) keeps 121's +1 inside MIDI
+    expect(r.notes[0].p).toBe(125);
+    expect(r.notes[1].p).toBe(126);
+    const too = moveDiatonic(orig, [0, 1], 0, 7, 0, CH);
+    expect(too.dd).toBe(3); // clamped back
+    expect(too.notes[0].step).toBe(0); // the time part moved anyway
+  });
+  it('snaps the time part and never starts before the pattern', () => {
+    const r = moveDiatonic([note(4, 60)], [0], -6, 0, 0, CH);
+    expect(r.notes[0].step).toBe(0); // floored at the pattern start
+  });
+});
+
+describe('scoreDown: create and move', () => {
+  it('a press on the empty staff writes the last length at the pressed position, then drags', () => {
+    const c = makeEnv([note(0, 60)]);
+    scoreDown(c.env, ptr(atEnv(c.env, 8, 30))); // the E4 line
+    const g = c.rec.gestures[0];
+    expect(g.label).toBe('New note');
+    expect(notesOf(g)).toEqual([note(0, 60), { ch: CH.id, step: 8, len: 2, p: 64, trig: false }]);
+    expect(c.rec.sels.at(-1)).toEqual([1]);
+    expect(c.rec.held).toBe(64); // it sounds while the button is down
+    // the drag moves it: up two positions, two steps later (snapped)
+    c.drag()?.move(mv(atEnv(c.env, 9.6, 32)));
+    expect(notesOf(g)).toEqual([note(0, 60), { ch: CH.id, step: 10, len: 2, p: 67, trig: false }]);
+    c.drag()?.up(mv(atEnv(c.env, 9.6, 32)));
+    expect(g.ended).toBe(1);
+    expect(c.rec.held).toBeNull();
+  });
+  it('a press on a note stacks nothing: it selects and moves', () => {
+    const c = makeEnv([note(4, 64)]);
+    scoreDown(c.env, ptr(atEnv(c.env, 4.4, 30)));
+    expect(c.rec.gestures).toHaveLength(1);
+    expect(c.rec.gestures[0].label).toBe('Move notes'); // the move gesture, not a create
+    expect(c.live).toHaveLength(1);
+  });
+  it('a head drag moves the note diatonically and previews it until release', () => {
+    const c = makeEnv([note(0, 60), note(4, 64)]);
+    scoreDown(c.env, ptr(atEnv(c.env, 4, 30))); // the E4 head
+    expect(c.rec.gestures[0].label).toBe('Move notes');
+    expect(c.rec.sels.at(-1)).toEqual([1]);
+    c.drag()?.move(mv(atEnv(c.env, 4, 32)));
+    const prev = c.rec.previews.at(-1);
+    expect(prev?.get(1)).toEqual({ dx: 0, dy: -8 }); // two degrees up, a half-gap each
+    expect(c.live[1].p).toBe(67);
+    c.drag()?.up(mv(atEnv(c.env, 4, 32)));
+    expect(c.rec.previews.at(-1)).toBeUndefined(); // cleared for the settle re-read
+    expect(c.rec.gestures[0].ended).toBe(1);
+  });
+  it('the selection moves as a group from any of its heads', () => {
+    const c = makeEnv([note(0, 60), note(4, 64)]);
+    c.ctx.setSel(new Set([0, 1]), true);
+    scoreDown(c.env, ptr(atEnv(c.env, 4, 30)));
+    c.drag()?.move(mv(atEnv(c.env, 4, 28)));
+    expect(c.live[0].p).toBe(57); // C4 down a third: A3
+    expect(c.live[1].p).toBe(60); // E4 down a third: C4
+    c.drag()?.up(mv(atEnv(c.env, 4, 28)));
+  });
+});
+
+describe('scoreDown: clone, resize, erase', () => {
+  it('Shift+drag on a head clones and moves the copy; the click alone toggles', () => {
+    const c = makeEnv([note(0, 60)]);
+    scoreDown(c.env, ptr(atEnv(c.env, 0, 28), { shift: true }));
+    c.drag()?.move(mv(atEnv(c.env, 2, 30), { shift: true }));
+    expect(c.live).toHaveLength(2);
+    expect(c.live[0].p).toBe(60); // the original stays
+    expect(c.live[1].p).toBe(64);
+    c.drag()?.up(mv(atEnv(c.env, 2, 30), { shift: true }));
+    expect(c.rec.sels.at(-1)).toEqual([1]); // the copy is the selection
+    expect(c.rec.gestures.map(g => g.label)).toContain('Clone notes');
+    // a Shift+click without a drag is the old toggle-add
+    const c2 = makeEnv([note(0, 60), note(4, 64)]);
+    scoreDown(c2.env, ptr(atEnv(c2.env, 4, 30), { shift: true }));
+    c2.drag()?.up(mv(atEnv(c2.env, 4, 30), { shift: true }));
+    expect(c2.sel()).toEqual(new Set([1]));
+    expect(c2.live).toHaveLength(2);
+  });
+  it("a drag at the head's end resizes and shows the caret", () => {
+    const c = makeEnv([note(0, 60, 4)]);
+    const endX = GEO.kw + 4 * GEO.pps;
+    scoreDown(c.env, ptr({ x: endX + 2, y: yOf(c.env, 28), step: 4.125, key: 60 }));
+    const g = c.rec.gestures[0];
+    expect(g.label).toBe('Note length');
+    c.drag()?.move(mv({ x: endX + 2 + 4 * GEO.pps, y: yOf(c.env, 28), step: 8.125, key: 60 }));
+    expect(notesOf(g)[0].len).toBe(8);
+    expect(c.rec.carets.at(-1)).toBe(GEO.kw + 8 * GEO.pps);
+    c.drag()?.up(mv({ x: endX + 2 + 4 * GEO.pps, y: yOf(c.env, 28), step: 8.125, key: 60 }));
+    expect(c.rec.carets.at(-1)).toBeUndefined();
+    expect(g.ended).toBe(1);
+  });
+  it('the right button deletes the head under it, sweeping every head it crosses', () => {
+    const c = makeEnv([note(0, 60), note(4, 64)]);
+    scoreDown(c.env, ptr(atEnv(c.env, 0, 28), { button: 2 }));
+    expect(c.live).toHaveLength(1);
+    scoreErase(c.env, ptr(atEnv(c.env, 4, 30), { button: 2 }));
+    expect(c.live).toHaveLength(0);
+    c.drag()?.up(mv(atEnv(c.env, 4, 30))); // release closes the sweep's undo step
+    expect(c.rec.gestures.at(-1)?.ended).toBe(1);
+    expect(c.rec.sels.at(-1)).toEqual([]); // the sweep clears the selection
+  });
+  it('slides and muted notes are not on the staff: the sweep leaves them', () => {
+    const c = makeEnv([{ ch: CH.id, step: 0, len: 4, p: 60, slide: true }, { ch: CH.id, step: 4, len: 4, p: 64, muted: true }, note(8, 67)]);
+    scoreDown(c.env, ptr(atEnv(c.env, 0, 28), { button: 2 }));
+    expect(c.live).toHaveLength(3); // nothing hit
+    scoreDown(c.env, ptr(atEnv(c.env, 8, 32), { button: 2 }));
+    expect(c.live).toHaveLength(2); // the visible one went
+    expect(c.live.every(n => n.step === 0 || n.step === 4)).toBe(true);
+  });
+});
+
+describe('scoreWheel and scoreKey', () => {
+  it('the wheel over a head nudges a degree (Shift: a semitone), elsewhere it scrolls', () => {
+    wheelCalls.length = 0;
+    const c = makeEnv([note(0, 60)]);
+    const wheel = (over: Partial<WheelEvent>) => scoreWheel(c.env, ({ clientX: atEnv(c.env, 0, 28).x, clientY: atEnv(c.env, 0, 28).y, deltaY: -120, deltaX: 0, deltaMode: 0, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...over } as unknown as WheelEvent));
+    expect(wheel({ clientX: 2, clientY: 2 })).toBe(false); // off a head: the scroll keeps it
+    expect(wheelCalls).toHaveLength(0);
+    expect(wheel({})).toBe(true); // over the head: a degree up (from the stored 60)
+    const ops = wheelCalls.at(-1)?.ops.at(0) as { op: string; pattern: { notes: Note[] } };
+    expect(ops.pattern.notes[0].p).toBe(62);
+    expect(wheelCalls.at(-1)?.label).toBe('Move by degree');
+    expect(wheel({ shiftKey: true })).toBe(true); // a semitone up (each call reads the live notes)
+    expect((wheelCalls.at(-1)?.ops.at(0) as { pattern: { notes: Note[] } }).pattern.notes[0].p).toBe(61);
+    expect(wheelCalls.at(-1)?.label).toBe('Transpose');
+  });
+  it('the bare arrows move a degree, Shift a semitone, Ctrl an octave — one commit each', () => {
+    const c = makeEnv([note(0, 60), note(4, 64)]);
+    c.ctx.setSel(new Set([1]), true);
+    expect(scoreKey(c.env, keyEv({ key: 'ArrowUp' }))).toBe(true);
+    expect(c.rec.commits.at(-1)?.label).toBe('Move by degree');
+    expect(c.live[1].p).toBe(65); // up a degree from E4: the F line, F natural
+    expect(scoreKey(c.env, keyEv({ key: 'ArrowUp', shiftKey: true }))).toBe(true);
+    expect(c.live[1].p).toBe(66);
+    expect(scoreKey(c.env, keyEv({ key: 'ArrowDown', ctrlKey: true }))).toBe(true);
+    expect(c.live[1].p).toBe(54); // an octave down from 66
+    expect(scoreKey(c.env, keyEv({ key: 'ArrowRight', shiftKey: true }))).toBe(true);
+    expect(c.live[1].step).toBe(5); // a grid step later
+    expect(scoreKey(c.env, keyEv({ key: 'ArrowRight' }))).toBe(false); // the roll leaves bare ←→ alone
+  });
+  it("MuseScore's value keys: 1–7 set the length, the dot toggles, Q/W halve and double", () => {
+    const c = makeEnv([note(0, 60, 1)]);
+    c.ctx.setSel(new Set([0]), true);
+    scoreKey(c.env, keyEv({ key: '5' })); // a quarter
+    expect(c.live[0].len).toBe(4);
+    scoreKey(c.env, keyEv({ key: '.' }));
+    expect(c.live[0].len).toBe(6); // dotted
+    scoreKey(c.env, keyEv({ key: '.' }));
+    expect(c.live[0].len).toBe(4); // back
+    scoreKey(c.env, keyEv({ key: 'w' }));
+    expect(c.live[0].len).toBe(8);
+    scoreKey(c.env, keyEv({ key: 'q' }));
+    expect(c.live[0].len).toBe(4);
+    scoreKey(c.env, keyEv({ key: '1' }));
+    expect(c.live[0].len).toBe(0.25); // a 64th
+  });
+  it('Delete removes the selection; with none, the edit keys say so and bare arrows fall through', () => {
+    const c = makeEnv([note(0, 60)]);
+    c.ctx.setSel(new Set([0]), true);
+    expect(scoreKey(c.env, keyEv({ key: 'Delete' }))).toBe(true);
+    expect(c.live).toHaveLength(0);
+    expect(c.rec.says.at(-1)).toBe('Deleted 1 note');
+    const empty = makeEnv([note(0, 60)]);
+    expect(scoreKey(empty.env, keyEv({ key: '5' }))).toBe(true);
+    expect(empty.rec.says.at(-1)).toBe('No selection');
+    expect(scoreKey(empty.env, keyEv({ key: 'ArrowUp' }))).toBe(false);
+  });
+});

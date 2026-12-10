@@ -1,4 +1,5 @@
 import { t as tl } from '../lib/i18n';
+import { createSignal } from '../lib/reactive';
 // Sending edits to the engine: discrete commits, drag gestures (transient ops throttled to
 // animation frames), and the rules for accepting `state` events while edits are in flight.
 //
@@ -25,6 +26,9 @@ export const projectRevision = () => Math.max(S.revision, lastReplyRev);
 /** True while a drag gesture is open (begin_gesture sent, end_gesture not yet answered). */
 export const inGesture = () => gestures > 0;
 setGestureProbe(inGesture);
+/** The same, reactive: effects that read the project data but must not follow a gesture's
+ *  per-frame local applies (the Score's notation read) gate on it and re-read once, on close. */
+export const [gestureDepth, setGestureDepth] = createSignal(0);
 
 let queue: Promise<unknown> = Promise.resolve();
 /** Run `fn` after every previously queued engine call has finished. */
@@ -222,6 +226,7 @@ export class Gesture {
   constructor(private label: string, wheel = false) {
     if (!wheel) endWheelGestures();
     gestures++;
+    setGestureDepth(gestures);
     enqueue(() => be().beginGesture(label)).catch(e => console.warn(e));
   }
 
@@ -280,7 +285,7 @@ export class Gesture {
     this.done = true;
     const ops = this.take();
     if (ops.length) enqueue(() => be().applyOps(ops, { label: this.label, transient: true })).then(noteRev, e => resync(e));
-    enqueue(() => be().endGesture(label ?? this.label)).catch(e => console.warn(e)).finally(() => { gestures--; settle(); });
+    enqueue(() => be().endGesture(label ?? this.label)).catch(e => console.warn(e)).finally(() => { gestures--; setGestureDepth(gestures); settle(); });
   }
 }
 

@@ -1,0 +1,443 @@
+// Editing on the Score view (issue #540, part 3): the notation becomes a surface. The gestures
+// mirror the Piano Roll's — a drag moves, Shift+drag clones, a drag at a head's end resizes,
+// the right button sweeps deletes, the empty grid writes a note (Shift draws its length) —
+// with the pitch read off the staff: a vertical move goes by diatonic position, the letter the
+// head sits on altered by the key signature (`scoreView`'s tables, the engine's spelling read
+// backwards), and Shift keeps the roll's semitone moves. The notation itself stays the
+// engine's read: a gesture previews its offsets on the already-drawn score and a single
+// re-read — after the gesture settles, never per frame — re-flows stems, beams, ties and the
+// staff split. The keys are the roll's (Shift+↑↓ a semitone, Ctrl+↑↓ an octave, Shift+←→ a
+// grid step) with the bare ↑↓ the roll leaves free — a degree, the staff's own row — and
+// MuseScore's duration keys: 1–7 set 64th..whole, `.` the dot, Q/W halve and double.
+import { t } from '../lib/i18n';
+import { cloneNotes } from '../lib/noteClone';
+import { keyOf, notesText, resizeNotes, snapStep, transpose } from '../lib/pattern';
+import { fmtLen, MAX_STEP, nudgeNotes, wheelNotches } from '../lib/rollEdit';
+import { segmentHitsBox } from '../lib/segment';
+import { putNotes } from '../state/pattern';
+import { wheelEdit } from '../state/edit';
+import { rollX, type RollGeo } from './patternDraw';
+import { diaToMidi, midiToDia, scoreHit, scoreNoteAt, scoreYToD, GAP, STAFF_H, SPLIT_D, type ScorePlane } from './scoreView';
+import { grewSay, velProp, unitOf, type Pt, type RollCtx, type RollGesture, type RollMove, type RollPtr } from './roll/types';
+import type { Channel, Note, NotationScore } from '../api/types';
+
+/** Everything the score's gestures read from the Piano Roll: the roll context, the notation
+ *  answer, the geometry they share and the preview signals the painter draws. */
+export interface ScoreEnv {
+  ctx: RollCtx;
+  /** Canvas position (x, y and the step on the time axis) — the roll's own `pos`, kw-aware. */
+  posOf: (e: { clientX: number; clientY: number }) => { x: number; y: number; step: number };
+  geo: () => RollGeo;
+  /** The notation answer, or null before it lands (no gestures yet). */
+  sp: () => { score: NotationScore; layout: 'grand' | 'treble' | 'bass' } | null;
+  /** The staves as drawn: `scorePlane` of the answer's own layout. Callers read `sp()` first. */
+  plane: () => ScorePlane;
+  setPreview: (p: ReadonlyMap<number, { dx: number; dy: number }> | undefined) => void;
+  setCaret: (x: number | undefined) => void;
+  setGhost: (p: { x: number; y: number } | undefined) => void;
+  /** The wheel-notch accumulator (per window, like the roll's velocity wheel). */
+  wheelAcc: number;
+}
+
+const fifths = (env: ScoreEnv) => env.sp()?.score.fifths ?? 0;
+
+/** A pointer position in score space: the canvas point, its step, and the staff position (and
+ *  the pitch that position reads as) under it. */
+interface ScorePt { x: number; y: number; step: number; d: number; midi: number }
+const scorePt = (env: ScoreEnv, e: { clientX: number; clientY: number }): ScorePt => {
+  const p = env.posOf(e), f = fifths(env);
+  const d = scoreYToD(p.y, env.plane(), env.sp()?.layout ?? 'grand', f);
+  return { x: p.x, y: p.y, step: p.step, d, midi: diaToMidi(d, f) };
+};
+/** The roll-shaped pointer the roll's drags (`moveDrag` resize, `lenFollowDrag`) consume. */
+const scorePtr = (env: ScoreEnv, e: PointerEvent): RollPtr => {
+  const q = scorePt(env, e), p: Pt = { x: q.x, y: q.y, step: q.step, key: q.midi };
+  return { button: e.button as 0 | 1 | 2, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, p, raw: e };
+};
+
+/** The pattern note under a canvas point: the drawn head's nearest match, matched back to the
+ *  stored notes with the quantization slack (the same pair the click and the colouring share). */
+const hitNoteIx = (env: ScoreEnv, x: number, y: number): number => {
+  const sp = env.sp();
+  if (!sp) return -1;
+  const hit = scoreHit(env.geo(), env.plane(), sp.score, x, y);
+  if (!hit) return -1;
+  return scoreNoteAt(env.ctx.notes(), env.ctx.ch().id, env.ctx.ch(), hit.midi, hit.onset);
+};
+
+/** A press within this many px of a note's time end grabs its length, not the note. */
+const EDGE_PX = 5;
+const atEnd = (env: ScoreEnv, n: Note, x: number) => Math.abs(x - rollX(env.geo(), n.step + (n.trig ? 0 : n.len))) <= EDGE_PX;
+
+/** The drag's notes: the selection with the grabbed one last (it leads the say and the sound). */
+const dragIdx = (ctx: RollCtx, i: number): number[] =>
+  ctx.sel().has(i) ? [...ctx.sel()].filter(k => ctx.notes()[k]?.ch === ctx.ch().id).concat(i) : [i];
+
+/**
+ * Moves notes `idx` by `dStep` steps and `dd` staff positions, each note keeping its own
+ * distance to the key-diatonic pitch of its position (a B natural dragged a step up stays a
+ * chromatic C). The move itself is grid-snapped; the group is clamped together — offsets
+ * survive, no note leaves MIDI's range, nothing starts before the pattern — and the dd that
+ * was actually taken comes back for the preview.
+ */
+export function moveDiatonic(orig: readonly Note[], idx: readonly number[], dStep: number, dd: number, fifths: number, chan: Channel | undefined): { notes: Note[]; dd: number } {
+  const sel = idx.map(i => orig[i]);
+  if (!sel.length) return { notes: orig as Note[], dd: 0 };
+  const d = Math.max(dStep, -Math.min(...sel.map(n => n.step)));
+  const dia = sel.map(n => midiToDia(keyOf(n, chan), fifths));
+  const dev = sel.map((n, k) => keyOf(n, chan) - diaToMidi(dia[k], fifths));
+  let lo = -Infinity, hi = Infinity;
+  for (let k = 0; k < sel.length; k++) {
+    let up = dd, down = dd;
+    while (up > 0 && diaToMidi(dia[k] + up, fifths) + dev[k] > 127) up--;
+    while (down < 0 && diaToMidi(dia[k] + down, fifths) + dev[k] < 0) down++;
+    hi = Math.min(hi, up);
+    lo = Math.max(lo, down);
+  }
+  const ddx = Math.min(hi, Math.max(lo, dd));
+  const out = orig.slice();
+  for (let k = 0; k < idx.length; k++) {
+    const n = orig[idx[k]];
+    out[idx[k]] = { ...n, step: n.step + d, p: diaToMidi(dia[k] + ddx, fifths) + dev[k] };
+  }
+  return { notes: out, dd: ddx };
+}
+
+/** The move drag: diatonic pitch, grid-snapped time, one undo step; the heads that move show it
+ *  at once (the preview), the notation re-reads when the gesture ends. `clone`: Shift+drag —
+ *  once the pointer really moves, copies are made and moved instead (the roll's clone);
+ *  released without moving, `clone` (the Shift+click) runs instead. */
+export function scoreMove(env: ScoreEnv, e: RollPtr, idx0: number[], g?: RollGesture, clone?: () => void): void {
+  const ctx = env.ctx, ch = ctx.ch();
+  let idx = idx0, orig = ctx.notes().slice();
+  let gest = clone ? null : (g ?? ctx.gest(t('b.pe.gestMove')));
+  const p0 = e.p;
+  let alt = e.alt, lastMove: RollMove | null = null, moved = false;
+  let lastKey = keyOf(orig[idx[idx.length - 1]] ?? orig[idx[0]], ch);
+  const run = (m: RollMove) => {
+    lastMove = m;
+    const q = m.p;
+    if (!moved && Math.hypot(q.x - p0.x, q.y - p0.y) < 3) return;
+    if (!moved && clone) {
+      const r = cloneNotes(orig, idx);
+      orig = r.notes; idx = r.idx;
+      gest = ctx.gest(t('b.pe.gestClone'));
+      gest.update([ctx.notesOp(orig)]);
+      ctx.setSel(new Set(idx), true);
+      ctx.say(t('b.pe.cloning', { x: notesText(idx.length) }));
+    }
+    if (!moved) { moved = true; ctx.setDragCursor('grabbing'); }
+    if (!gest) return;
+    const f = fifths(env);
+    const leadD = midiToDia(keyOf(orig[idx[idx.length - 1]] ?? orig[idx[0]], ch), f);
+    const dd = scoreYToD(q.y, env.plane(), env.sp()?.layout ?? 'grand', f) - leadD;
+    const r = moveDiatonic(orig, idx, snapStep(q.step - p0.step, unitOf(ctx, { alt })), dd, f, ch);
+    gest.update([ctx.notesOp(r.notes)]);
+    if (clone) {
+      // the copies are not notated yet (the re-read comes on release): the ghost shows the drag
+      env.setPreview(undefined);
+      env.setGhost({ x: q.x, y: q.y });
+    } else {
+      env.setGhost(undefined);
+      const prev = new Map<number, { dx: number; dy: number }>();
+      for (const k of idx) prev.set(k, { dx: (r.notes[k].step - orig[k].step) * env.geo().pps, dy: -r.dd * (GAP / 2) });
+      env.setPreview(prev);
+    }
+    const ln = r.notes[idx[idx.length - 1]];
+    if (ln) ctx.setLastLen(ln.len, !!ln.trig);
+    if (ln && keyOf(ln, ch) !== lastKey) { lastKey = keyOf(ln, ch); ctx.hold(lastKey, ln.v ?? 1); }
+  };
+  const es = ctx.autoScroll(run);
+  // Alt (free time) pressed or released without moving the mouse applies at once
+  const unmods = ctx.bindMods(m => { if (m.alt !== alt) { alt = m.alt; if (lastMove) run(lastMove); } });
+  ctx.beginDrag({ frame: true }, m => { run(m); if (moved) es.move(m); }, () => {
+    if (moved) ctx.setDragCursor(null);
+    unmods();
+    es.stop();
+    ctx.hold(null); // the held audition ends with the button
+    env.setPreview(undefined);
+    env.setGhost(undefined);
+    gest?.end();
+    if (!moved) clone?.();
+  });
+}
+
+/** A press on a head: select (the click semantics the read-only surface had), then drag —
+ *  move, clone (Shift) or resize (at the note's end). */
+function headDown(env: ScoreEnv, e: PointerEvent, p: ScorePt, i: number): void {
+  const ctx = env.ctx, ch = ctx.ch(), n = ctx.notes()[i];
+  ctx.setLastLen(n.len, !!n.trig);
+  ctx.setLastVel(n.v ?? 1);
+  const shift = e.shiftKey && !e.ctrlKey && !e.metaKey;
+  if (!shift) {
+    if (e.ctrlKey || e.metaKey) {
+      // the toggle-add click of the read-only surface, at press: a drag from here moves what
+      // the toggle left selected (the clicked note alone when it was toggled off)
+      const next = new Set(ctx.sel());
+      if (next.has(i)) next.delete(i); else next.add(i);
+      ctx.setSel(next, true);
+    } else if (!ctx.sel().has(i)) ctx.setSel(new Set([i]), true); // a selected group keeps itself
+  }
+  const idx = dragIdx(ctx, i);
+  if (!shift && atEnd(env, n, p.x)) return moveResize(env, e, idx); // its length handle: no hold
+  ctx.hold(keyOf(n, ch), n.v ?? 1);
+  if (!shift) return scoreMove(env, scorePtr(env, e), idx);
+  // Shift grabs copies: the drag clones (the roll's), the plain click toggled instead
+  scoreMove(env, scorePtr(env, e), idx, undefined, () => {
+    const next = new Set(ctx.sel());
+    if (next.has(i)) next.delete(i); else next.add(i);
+    ctx.setSel(next);
+  });
+}
+
+/** The length drag from a head's end: the roll's resize (relative to where the press grabbed,
+ *  snapped, never shorter than a grid unit) with the length caret showing where the end lands. */
+function moveResize(env: ScoreEnv, e: PointerEvent, idx: number[]): void {
+  const ctx = env.ctx;
+  let orig = ctx.notes().slice();
+  const gest = ctx.gest(t('b.pe.gestLen'));
+  const p0 = scorePtr(env, e).p;
+  let alt = e.altKey, lastMove: RollMove | null = null, moved = false;
+  const run = (m: RollMove) => {
+    lastMove = m;
+    const q = m.p;
+    if (!moved && Math.hypot(q.x - p0.x, q.y - p0.y) < 3) return;
+    if (!moved) { moved = true; ctx.setDragCursor('ew-resize'); }
+    const notes = resizeNotes(orig, idx, q.step - p0.step, unitOf(ctx, { alt }));
+    gest.update([ctx.notesOp(notes)]);
+    const ln = notes[idx[idx.length - 1]];
+    if (ln) { env.setCaret(rollX(env.geo(), ln.step + ln.len)); ctx.setLastLen(ln.len, false); }
+  };
+  const es = ctx.autoScroll(run, { x: true });
+  const unmods = ctx.bindMods(m => { if (m.alt !== alt) { alt = m.alt; if (lastMove) run(lastMove); } });
+  ctx.beginDrag({ frame: true }, m => { run(m); if (moved) es.move(m); }, () => {
+    if (moved) ctx.setDragCursor(null);
+    unmods();
+    es.stop();
+    ctx.hold(null); // the held audition ends with the button
+    env.setCaret(undefined);
+    gest.end();
+  });
+}
+
+/** A press on the empty staff: a new note (the last touched length, the pressed position's
+ *  pitch), dragged along; Shift draws its length instead (FL), like the roll's Shift-draw. */
+function createDown(env: ScoreEnv, e: PointerEvent, p: ScorePt): void {
+  const ctx = env.ctx, ch = ctx.ch();
+  const unit = ctx.snap() || 1;
+  const step = snapStep(p.step, unit);
+  // rounding up can land the start on a note already there: grab it instead of stacking
+  const same = ctx.notes().findIndex(n => n.ch === ch.id && !n.slide && !n.muted && keyOf(n, ch) === p.midi && Math.abs(n.step - step) < 1e-6);
+  if (same >= 0) return headDown(env, e, scorePt(env, e), same);
+  const len = ctx.lastLen() || unit;
+  if (step < 0 || step + len > MAX_STEP) return;
+  const n: Note = { ch: ch.id, step, len, trig: false, p: p.midi, ...velProp(ctx) };
+  const notes = [...ctx.notes(), n];
+  const lenBefore = ctx.pt().len;
+  const g = ctx.gest(t('b.pe.gestNew'));
+  g.update([ctx.notesOp(notes)]);
+  grewSay(ctx, lenBefore);
+  ctx.setSel(new Set([notes.length - 1]), true);
+  ctx.setLastLen(len, false);
+  // heard at the velocity it is written with, for as long as the button is held
+  ctx.hold(p.midi, ctx.lastVel());
+  if (e.shiftKey && !e.ctrlKey && !e.metaKey) return lenFollow(env, e, g, notes.length - 1, notes);
+  scoreMove(env, scorePtr(env, e), [notes.length - 1], g);
+}
+
+/** The length drag of a note drawn with Shift (the roll's `lenFollowDrag` on the score). */
+function lenFollow(env: ScoreEnv, e: PointerEvent, g: RollGesture, i: number, startNotes: Note[]): void {
+  const ctx = env.ctx;
+  let notes = startNotes;
+  const p0 = scorePtr(env, e).p, start = notes[i].step;
+  let moved = false;
+  const run = (m: RollMove) => {
+    const q = m.p;
+    if (!moved && Math.hypot(q.x - p0.x, q.y - p0.y) < 3) return;
+    if (!moved) { moved = true; ctx.setDragCursor('ew-resize'); }
+    const u = unitOf(ctx, m), min = u || 0.25;
+    const end = Math.max(snapStep(q.step, u), start + min);
+    const len = Math.min(end - start, MAX_STEP - start);
+    notes = notes.slice();
+    notes[i] = { ...notes[i], len };
+    g.update([ctx.notesOp(notes)]);
+    env.setCaret(rollX(env.geo(), start + len));
+    ctx.setLastLen(len, false);
+  };
+  const es = ctx.autoScroll(run, { x: true });
+  ctx.beginDrag({ frame: true }, m => { run(m); if (moved) es.move(m); }, () => {
+    if (moved) ctx.setDragCursor(null);
+    es.stop();
+    ctx.hold(null); // the held audition ends with the button
+    env.setCaret(undefined);
+    g.end();
+  });
+}
+
+/** The head box a note is drawn at (its spelled position on the drawn staves), or null when
+ *  nothing is drawn for it (slides and muted notes are not notated here). */
+const headAt = (env: ScoreEnv, n: Note): { x: number; y: number } | null => {
+  if (n.ch !== env.ctx.ch().id || n.slide || n.muted) return null;
+  const P = env.plane(), f = fifths(env);
+  const d = midiToDia(keyOf(n, env.ctx.ch()), f);
+  const s = P.staves.length === 2 ? P.staves.find(st => st.staff === (d >= SPLIT_D ? 1 : 2)) : P.staves[0];
+  if (!s) return null;
+  return { x: rollX(env.geo(), n.step), y: s.top + STAFF_H - (d - s.bottomD) * (GAP / 2) };
+};
+const HEAD_RX = GAP * 1.3, HEAD_RY = GAP * 1.1, HEAD_R = 10;
+
+/** The note whose length handle the point grabs: `atEnd`'s few px of its time end, on the
+ *  head's row — the drawn score has no mark at the end (the notation is dots), so the hover
+ *  cursor is the cue, as in the roll. */
+const endZoneHit = (env: ScoreEnv, x: number, y: number): number => {
+  const notes = env.ctx.notes();
+  for (let k = notes.length - 1; k >= 0; k--) {
+    if (!atEnd(env, notes[k], x)) continue;
+    const h = headAt(env, notes[k]);
+    if (h && Math.abs(y - h.y) <= HEAD_RY + 2) return k;
+  }
+  return -1;
+};
+
+/** The right button: the press deletes the head under it, the drag every head the stroke
+ *  crossed (FL's sweep). One undo step for the whole stroke. */
+export function scoreErase(env: ScoreEnv, e: PointerEvent): void {
+  const ctx = env.ctx;
+  const g = ctx.gest(t('b.pe.gestDelNotes'));
+  let notes = ctx.notes().slice(), n0 = notes.length;
+  let last: { x: number; y: number } | null = null;
+  const del = (m: RollMove) => {
+    const a = last, p = m.p;
+    last = { x: p.x, y: p.y };
+    const before = notes.length;
+    notes = notes.filter(n => {
+      const h = headAt(env, n);
+      if (!h) return true;
+      return a
+        ? !segmentHitsBox(a.x, a.y, p.x, p.y, h.x - HEAD_RX, h.y - HEAD_RY, h.x + HEAD_RX, h.y + HEAD_RY)
+        : Math.hypot(p.x - h.x, p.y - h.y) > HEAD_R;
+    });
+    if (notes.length !== before) g.update([ctx.notesOp(notes)]);
+  };
+  ctx.setSel(new Set<number>());
+  del(scorePtr(env, e));
+  ctx.beginDrag({ cursor: 'not-allowed' }, del, () => {
+    g.end();
+    if (notes.length < n0) ctx.say(t('b.pe.deleted', { x: notesText(n0 - notes.length) }));
+  });
+}
+
+/** The down dispatch (the caller keeps the middle-button pan; the right button sweeps). */
+export function scoreDown(env: ScoreEnv, e: PointerEvent): void {
+  if (e.button === 2) return scoreErase(env, e);
+  if (e.button !== 0) return;
+  e.preventDefault();
+  if (!env.sp()) return;
+  const p = scorePt(env, e);
+  const i = hitNoteIx(env, p.x, p.y);
+  if (i >= 0) headDown(env, e, p, i);
+  else {
+    const ez = endZoneHit(env, p.x, p.y);
+    if (ez >= 0) headDown(env, e, p, ez);
+    else createDown(env, e, p);
+  }
+}
+
+/** The hover cursor: grab on a head, the length handle at its end, default elsewhere. */
+export function scoreHover(env: ScoreEnv, e: { clientX: number; clientY: number }): string {
+  if (!env.sp()) return 'default';
+  const p = env.posOf(e), i = hitNoteIx(env, p.x, p.y);
+  const k = i >= 0 ? i : endZoneHit(env, p.x, p.y);
+  if (k < 0) return 'default';
+  return atEnd(env, env.ctx.notes()[k], p.x) ? 'ew-resize' : 'grab';
+}
+
+/** The wheel over a notehead nudges its pitch — the selection's when it is in one — a degree
+ *  a notch, Shift+wheel a semitone (the roll's Shift+↑↓); wheel bursts close into one undo
+ *  step. True = the wheel belonged to the head (the caller skips its scroll). */
+export function scoreWheel(env: ScoreEnv, e: WheelEvent): boolean {
+  if (e.ctrlKey || e.metaKey || e.altKey || !env.sp()) return false;
+  const ctx = env.ctx;
+  const p = env.posOf(e), i = hitNoteIx(env, p.x, p.y);
+  if (i < 0) return false;
+  const r = wheelNotches(env.wheelAcc, e.deltaY || e.deltaX, e.deltaMode === 1);
+  env.wheelAcc = r.acc;
+  if (!r.n) return true; // hovering a head claims the wheel: nudging and scrolling must not mix
+  const idx = ctx.sel().has(i) ? [...ctx.sel()].filter(k => ctx.notes()[k]?.ch === ctx.ch().id) : [i];
+  const notes = e.shiftKey
+    ? transpose(ctx.notes(), idx, r.n, ctx.ch())
+    : moveDiatonic(ctx.notes(), idx, 0, r.n, fifths(env), ctx.ch()).notes;
+  wheelEdit('scorePitch', t(e.shiftKey ? 'b.pe.transpose' : 'b.pr.scoreDia'), [putNotes(ctx.pt(), notes)]);
+  const lead = notes[idx[idx.length - 1]];
+  if (lead) ctx.audition(keyOf(lead, ctx.ch()), lead.v ?? 1);
+  return true;
+}
+
+/** MuseScore's duration keys: 1 = 64th … 7 = whole, in steps (the pattern's own currency). */
+const DUR: [string, number][] = [['1', 0.25], ['2', 0.5], ['3', 1], ['4', 2], ['5', 4], ['6', 8], ['7', 16]];
+const isDotted = (len: number) => DUR.some(([, v]) => Math.abs(len / 1.5 - v) < 1e-6);
+
+/** Keyboard edits on the selection. The roll's contract (Shift+↑↓ a semitone, Ctrl+↑↓ an
+ *  octave, Shift+←→ one grid step, Delete removes) with the bare ↑↓ it leaves free — a degree,
+ *  the staff's own row — and MuseScore's duration keys (1–7, `.`, Q/W). True = the key was an
+ *  edit (the caller stops it); false falls through (navigation, the score's swallow). */
+export function scoreKey(env: ScoreEnv, e: KeyboardEvent): boolean {
+  const ctx = env.ctx, ch = ctx.ch();
+  if (e.altKey || !env.sp()) return false;
+  const m = e.ctrlKey || e.metaKey;
+  const s = [...ctx.sel()].filter(k => ctx.notes()[k]?.ch === ch.id);
+  const pitch = e.key === 'ArrowUp' || e.key === 'ArrowDown';
+  const time = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+  const del = e.key === 'Delete' || e.key === 'Backspace';
+  const dur = !m && !e.shiftKey ? DUR.find(x => x[0] === e.key) : undefined;
+  const dot = !m && !e.shiftKey && e.key === '.';
+  const qw = !m && !e.shiftKey && (e.key === 'q' || e.key === 'w');
+  if (!pitch && !time && !del && !dur && !dot && !qw) return false;
+  if (!s.length) {
+    // bare arrows stay inert with nothing selected (the roll's rule); the edit keys say so
+    if (del || dur || dot || qw) { e.preventDefault(); e.stopPropagation(); ctx.say(t('b.pe.noSel')); return true; }
+    return false;
+  }
+  const f = fifths(env);
+  if (del) {
+    e.preventDefault(); e.stopPropagation();
+    const gone = new Set(s);
+    ctx.commitNotes(ctx.notes().filter((_, i) => !gone.has(i)), t('b.pe.gestDelNotes'));
+    ctx.setSel(new Set<number>());
+    ctx.say(t('b.pe.deleted', { x: notesText(s.length) }));
+    return true;
+  }
+  if (pitch) {
+    e.preventDefault(); e.stopPropagation();
+    const dir = e.key === 'ArrowUp' ? 1 : -1;
+    const notes = m || e.shiftKey
+      ? transpose(ctx.notes(), s, dir * (m ? 12 : 1), ch)
+      : moveDiatonic(ctx.notes(), s, 0, dir, f, ch).notes;
+    ctx.commitNotes(notes, t(m ? 'b.pe.octave' : e.shiftKey ? 'b.pe.transpose' : 'b.pr.scoreDia'));
+    const lead = notes[s[s.length - 1]];
+    if (lead) ctx.audition(keyOf(lead, ch), lead.v ?? 1);
+    return true;
+  }
+  if (time) {
+    if (!e.shiftKey) return false; // bare ←→ stays inert, as in the roll
+    e.preventDefault(); e.stopPropagation();
+    ctx.commitNotes(nudgeNotes(ctx.notes(), s, (e.key === 'ArrowLeft' ? -1 : 1) * (ctx.snap() || 1 / 32)), t('b.pe.gestMove'));
+    return true;
+  }
+  // the value keys (MuseScore): 1–7 set the length, `.` the dot, Q/W halve and double
+  e.preventDefault(); e.stopPropagation();
+  let notes = ctx.notes().slice();
+  for (const i of s) {
+    const n = notes[i];
+    let len = n.len;
+    if (dur) len = dur[1];
+    else if (dot) len = isDotted(len) ? Math.round(len / 1.5 * 1e6) / 1e6 : len * 1.5;
+    else len = e.key.toLowerCase() === 'q' ? Math.max(0.25, len / 2) : Math.min(MAX_STEP, len * 2);
+    notes[i] = { ...n, len, trig: false };
+  }
+  ctx.commitNotes(notes, t('b.pr.scoreDur'));
+  const lead = notes[s[s.length - 1]];
+  ctx.setLastLen(lead.len, false);
+  ctx.say(t('b.pr.scoreDurSay', { x: notesText(s.length), len: fmtLen(lead.len) }));
+  return true;
+}
