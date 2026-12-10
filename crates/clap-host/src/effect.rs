@@ -6,8 +6,8 @@
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 use parking_lot::Mutex;
@@ -106,13 +106,18 @@ impl RtParamEntry {
     }
 }
 
+/// Restart lifecycle states shared between `host_request_restart`, the RT audio runner,
+/// and the cross-platform UI-thread relay.
+const RESTART_IDLE: u8 = 0;
+const RESTART_REQUESTED: u8 = 1;
+const RESTART_STOPPED: u8 = 2;
+const RESTART_RUNNING: u8 = 3;
+
 /// Message sent from the main thread to the RT thread over the lock-free parameter ring.
 #[derive(Debug, Clone, Copy)]
 enum ParamMsg {
     /// Set parameter value directly using freshly-resolved plain value & cookie.
-    Set { id: u32, plain: f64, cookie: usize },
-    /// Update an `RtParamEntry` (range/cookie) after `host_params_rescan`.
-    UpdateEntry(RtParamEntry),
+    Set { generation: u32, id: u32, plain: f64, cookie: usize },
 }
 
 /// How an instrument expects note-on/note-off events.
@@ -127,17 +132,66 @@ struct HostState {
     plugin_ptr: AtomicUsize,
     params_ext_ptr: AtomicUsize,
     alive: Arc<AtomicBool>,
+    activated: Arc<AtomicBool>,
     processing: Arc<AtomicBool>,
     dirty: AtomicBool,
     latency_changed: AtomicBool,
-    restart_requested: AtomicBool,
-    callback_requested: AtomicBool,
+    restart_state: Arc<AtomicU8>,
+    callback_requested: Arc<AtomicBool>,
     params_rescan_flags: AtomicU32,
     gui_requests: Arc<GuiRequests>,
     next_timer_id: AtomicU32,
     timers: Mutex<HashMap<u32, SourceKey>>,
     fds: Mutex<HashMap<i32, SourceKey>>,
-    callback_timer: Mutex<Option<SourceKey>>,
+}
+
+/// Cross-platform background relay that drains audio-thread `callback_requested` flags
+/// and running-graph `RESTART_STOPPED` transitions onto the UI thread without relying on
+/// the Linux-only GLib event loop or allocating on the audio thread.
+fn register_relay(shared: Weak<Shared>) {
+    static ENTRIES: OnceLock<Mutex<Vec<Weak<Shared>>>> = OnceLock::new();
+    let list = ENTRIES.get_or_init(|| {
+        let list = Mutex::new(Vec::<Weak<Shared>>::new());
+        let _ = std::thread::Builder::new().name("clap-host-relay".into()).spawn(|| loop {
+            std::thread::sleep(Duration::from_millis(16));
+            let Some(entries) = ENTRIES.get() else {
+                continue;
+            };
+            let live: Vec<Arc<Shared>> = {
+                let mut guard = entries.lock();
+                guard.retain(|w| w.strong_count() > 0);
+                guard.iter().filter_map(Weak::upgrade).collect()
+            };
+            for sh in live {
+                let state = unsafe { &*sh.core.host_state };
+                if !sh.core.alive.load(Ordering::Acquire) {
+                    continue;
+                }
+                if state.callback_requested.swap(false, Ordering::AcqRel) {
+                    let sh_cb = Arc::clone(&sh);
+                    post_main_thread(move || {
+                        if !sh_cb.core.alive.load(Ordering::Acquire) {
+                            return;
+                        }
+                        let p = sh_cb.core.plugin;
+                        if let Some(cb) = unsafe { (*p).on_main_thread } {
+                            unsafe { cb(p) };
+                        }
+                    });
+                }
+                let rs = state.restart_state.load(Ordering::Acquire);
+                let ready = rs == RESTART_STOPPED || (rs == RESTART_REQUESTED && !sh.core.processing.load(Ordering::Acquire));
+                if ready && state.restart_state.compare_exchange(rs, RESTART_RUNNING, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+                    let sh_rs = Arc::clone(&sh);
+                    post_main_thread(move || {
+                        sh_rs.perform_restart_on_main();
+                    });
+                }
+            }
+        });
+        list
+    });
+    list.lock().push(shared);
 }
 
 static HOST_THREAD_CHECK: clap_host_thread_check =
@@ -197,7 +251,7 @@ unsafe extern "C" fn host_get_extension(_host: *const clap_host, id: *const c_ch
 
 unsafe extern "C" fn host_request_restart(host: *const clap_host) {
     if let Some(s) = host_state(host) {
-        s.restart_requested.store(true, Ordering::Release);
+        let _ = s.restart_state.compare_exchange(RESTART_IDLE, RESTART_REQUESTED, Ordering::AcqRel, Ordering::Acquire);
     }
 }
 unsafe extern "C" fn host_request_process(_host: *const clap_host) {}
@@ -250,7 +304,9 @@ unsafe extern "C" fn host_params_request_flush(host: *const clap_host) {
         return;
     };
     s.dirty.store(true, Ordering::Release);
-    if s.processing.load(Ordering::Acquire) {
+    // CLAP 1.2: `params.flush` may only be called on the main thread while deactivated;
+    // activated instances receive parameter updates via the audio runner.
+    if s.activated.load(Ordering::Acquire) || s.processing.load(Ordering::Acquire) {
         return;
     }
     let plugin_addr = s.plugin_ptr.load(Ordering::Acquire);
@@ -259,9 +315,10 @@ unsafe extern "C" fn host_params_request_flush(host: *const clap_host) {
         return;
     }
     let alive = Arc::clone(&s.alive);
+    let activated = Arc::clone(&s.activated);
     let processing = Arc::clone(&s.processing);
     post_main_thread(move || {
-        if !alive.load(Ordering::Acquire) || processing.load(Ordering::Acquire) {
+        if !alive.load(Ordering::Acquire) || activated.load(Ordering::Acquire) || processing.load(Ordering::Acquire) {
             return;
         }
         let plugin = plugin_addr as *const clap_plugin;
@@ -465,7 +522,7 @@ struct PluginCore {
     state_ext: *const clap_plugin_state,
     latency_ext: *const clap_plugin_latency,
     gui_ext: *const clap_plugin_gui,
-    activated: AtomicBool,
+    activated: Arc<AtomicBool>,
     processing: Arc<AtomicBool>,
     sample_rate: Mutex<f64>,
     max_block: Mutex<u32>,
@@ -490,9 +547,6 @@ impl Drop for PluginCore {
             let state = host_state_addr as *mut HostState;
             unsafe {
                 if let Some(ev_loop) = event_loop::current() {
-                    if let Some(key) = (*state).callback_timer.lock().take() {
-                        ev_loop.remove(key);
-                    }
                     for (_, key) in (*state).timers.lock().drain() {
                         ev_loop.remove(key);
                     }
@@ -530,6 +584,11 @@ struct Shared {
     core: Arc<PluginCore>,
     specs: Mutex<Vec<ParamSpec>>,
     param_tx: Mutex<rtrb::Producer<ParamMsg>>,
+    param_gen: AtomicU32,
+    /// Lock-free channel sending complete replacement RT parameter tables to `RtRunner`.
+    rt_table_tx: Mutex<rtrb::Producer<(u32, Vec<RtParamEntry>)>>,
+    /// Lock-free return channel so old RT parameter tables are freed on the main thread, never RT.
+    rt_table_garbage_rx: Mutex<rtrb::Consumer<Vec<RtParamEntry>>>,
     latency: AtomicU32,
     gui_requests: Arc<GuiRequests>,
     editor_open: Arc<AtomicBool>,
@@ -545,7 +604,8 @@ impl Drop for Shared {
 }
 
 impl Shared {
-    /// Re-query parameter descriptors if the plugin called `host_params_rescan`.
+    /// Re-query parameter descriptors if the plugin called `host_params_rescan`, publishing
+    /// a complete replacement RT table and bumping `param_gen` so stale queued updates are retired.
     /// Must be called on the main thread.
     fn refresh_params_on_main(&self) {
         let flags = unsafe { (*self.core.host_state).params_rescan_flags.swap(0, Ordering::AcqRel) };
@@ -553,46 +613,57 @@ impl Shared {
             return;
         }
         let fresh = query_params(self.core.plugin, self.core.params_ext);
+        let mut rt_table: Vec<RtParamEntry> =
+            fresh.iter().map(|s| RtParamEntry { id: s.id, min: s.min, max: s.max, cookie: s.cookie }).collect();
+        rt_table.sort_by_key(|p| p.id);
+        let next_gen = self.param_gen.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+        // Drain any old tables returned from the audio thread so they are freed here.
         {
-            let mut tx = self.param_tx.lock();
-            for s in &fresh {
-                let _ = tx.push(ParamMsg::UpdateEntry(RtParamEntry { id: s.id, min: s.min, max: s.max, cookie: s.cookie }));
+            let mut garbage = self.rt_table_garbage_rx.lock();
+            while garbage.pop().is_ok() {}
+        }
+        let _ = self.rt_table_tx.lock().push((next_gen, rt_table));
+        *self.specs.lock() = fresh;
+    }
+
+    /// Perform a deactivate -> rescan -> activate -> latency-refresh cycle on the main thread
+    /// once the audio runner has stopped processing (or while idle).
+    fn perform_restart_on_main(&self) {
+        if !self.core.alive.load(Ordering::Acquire) {
+            unsafe { (*self.core.host_state).restart_state.store(RESTART_IDLE, Ordering::Release) };
+            return;
+        }
+        let sr = *self.core.sample_rate.lock();
+        let block = *self.core.max_block.lock();
+        let p = unsafe { &*self.core.plugin };
+        if self.core.activated.swap(false, Ordering::AcqRel) {
+            if let Some(deact) = p.deactivate {
+                unsafe { deact(self.core.plugin) };
             }
         }
-        *self.specs.lock() = fresh;
+        self.refresh_params_on_main();
+        if let Some(act) = p.activate {
+            if unsafe { act(self.core.plugin, sr, 1, block) } {
+                self.core.activated.store(true, Ordering::Release);
+            }
+        }
+        let lat = read_latency(&self.core);
+        self.latency.store(lat, Ordering::Release);
+        unsafe { (*self.core.host_state).restart_state.store(RESTART_IDLE, Ordering::Release) };
     }
 
     /// Perform a pending `request_restart` cycle on the main thread when idle.
     fn service_restart_if_idle(&self) {
         let state = unsafe { &*self.core.host_state };
-        if !state.restart_requested.load(Ordering::Acquire) || self.core.processing.load(Ordering::Acquire) {
+        if self.core.processing.load(Ordering::Acquire) {
             return;
         }
-        if !state.restart_requested.swap(false, Ordering::AcqRel) {
-            return;
+        let rs = state.restart_state.load(Ordering::Acquire);
+        if (rs == RESTART_REQUESTED || rs == RESTART_STOPPED)
+            && state.restart_state.compare_exchange(rs, RESTART_RUNNING, Ordering::AcqRel, Ordering::Acquire).is_ok()
+        {
+            self.perform_restart_on_main();
         }
-        let core = Arc::clone(&self.core);
-        let lat = on_main_thread(move || {
-            if core.processing.load(Ordering::Acquire) {
-                unsafe { (*core.host_state).restart_requested.store(true, Ordering::Release) };
-                return read_latency(&core);
-            }
-            let sr = *core.sample_rate.lock();
-            let block = *core.max_block.lock();
-            let p = unsafe { &*core.plugin };
-            if core.activated.swap(false, Ordering::AcqRel) {
-                if let Some(deact) = p.deactivate {
-                    unsafe { deact(core.plugin) };
-                }
-            }
-            if let Some(act) = p.activate {
-                if unsafe { act(core.plugin, sr, 1, block) } {
-                    core.activated.store(true, Ordering::Release);
-                }
-            }
-            read_latency(&core)
-        });
-        self.latency.store(lat, Ordering::Release);
     }
 }
 
@@ -658,22 +729,25 @@ impl ClapHandle {
             on_main_thread(move || shared.refresh_params_on_main());
         }
         let norm = value.clamp(0.0, 1.0);
-        let (plain, cookie) = {
+        let (plain, cookie, generation) = {
             let specs = self.shared.specs.lock();
             let Some(spec) = specs.iter().find(|s| s.id == id) else {
                 return Err(ClapError::UnknownParam(id));
             };
-            (spec.denormalize(norm), spec.cookie)
+            (spec.denormalize(norm), spec.cookie, self.shared.param_gen.load(Ordering::Acquire))
         };
-        let _ = self.shared.param_tx.lock().push(ParamMsg::Set { id, plain, cookie });
+        let _ = self.shared.param_tx.lock().push(ParamMsg::Set { generation, id, plain, cookie });
         unsafe {
             (*self.shared.core.host_state).dirty.store(true, Ordering::Release);
         }
-        // Also flush on main thread when the plugin is idle so `params()` reflects the new value
-        // even when playback is paused.
+        // CLAP 1.2: only flush on the main thread when the plugin is deactivated;
+        // activated plugins receive parameter updates on the audio thread via `param_tx`.
         let core = Arc::clone(&self.shared.core);
-        if !core.processing.load(Ordering::Acquire) && !core.params_ext.is_null() {
+        if !core.activated.load(Ordering::Acquire) && !core.params_ext.is_null() {
             on_main_thread(move || {
+                if core.activated.load(Ordering::Acquire) {
+                    return;
+                }
                 let p_ext = unsafe { &*core.params_ext };
                 if let Some(flush) = p_ext.flush {
                     let mut q = InEventQueue::with_capacity(1);
@@ -1070,6 +1144,9 @@ struct RtRunner {
     core: Arc<PluginCore>,
     shared: Arc<Shared>,
     param_rx: rtrb::Consumer<ParamMsg>,
+    rt_table_rx: rtrb::Consumer<(u32, Vec<RtParamEntry>)>,
+    rt_table_garbage_tx: rtrb::Producer<Vec<RtParamEntry>>,
+    rt_param_gen: u32,
     rt_params: Vec<RtParamEntry>,
     in_ports: Vec<PortBuffers>,
     out_ports: Vec<PortBuffers>,
@@ -1086,10 +1163,13 @@ struct RtRunner {
 unsafe impl Send for RtRunner {}
 
 impl RtRunner {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         core: Arc<PluginCore>,
         shared: Arc<Shared>,
         param_rx: rtrb::Consumer<ParamMsg>,
+        rt_table_rx: rtrb::Consumer<(u32, Vec<RtParamEntry>)>,
+        rt_table_garbage_tx: rtrb::Producer<Vec<RtParamEntry>>,
         in_port_channels: &[usize],
         out_port_channels: &[usize],
         note_mode: NoteMode,
@@ -1107,6 +1187,9 @@ impl RtRunner {
             core,
             shared,
             param_rx,
+            rt_table_rx,
+            rt_table_garbage_tx,
+            rt_param_gen: 0,
             rt_params,
             in_ports,
             out_ports,
@@ -1132,7 +1215,7 @@ impl RtRunner {
 
         let cur_sr = *self.core.sample_rate.lock();
         let cur_block = *self.core.max_block.lock() as usize;
-        let restart = unsafe { (*self.core.host_state).restart_requested.swap(false, Ordering::AcqRel) };
+        let restart = unsafe { (*self.core.host_state).restart_state.swap(RESTART_IDLE, Ordering::AcqRel) } != RESTART_IDLE;
         if !restart && (cur_sr - target_sr).abs() < 0.5 && target_block <= cur_block && self.core.activated.load(Ordering::Acquire) {
             return;
         }
@@ -1174,18 +1257,28 @@ impl RtRunner {
     }
 
     fn drain_param_ring(&mut self) {
+        // Adopt any full replacement RT parameter table published after a rescan, returning
+        // the old table to the main thread so the audio thread never deallocates.
+        let table_budget = self.rt_table_rx.slots().min(4);
+        for _ in 0..table_budget {
+            let Ok((next_gen, next_table)) = self.rt_table_rx.pop() else {
+                break;
+            };
+            let old = std::mem::replace(&mut self.rt_params, next_table);
+            self.rt_param_gen = next_gen;
+            if let Err(rtrb::PushError::Full(v)) = self.rt_table_garbage_tx.push(old) {
+                std::mem::forget(v);
+            }
+        }
         let budget = self.param_rx.slots().min(PARAM_RING_CAPACITY);
         for _ in 0..budget {
             let Ok(msg) = self.param_rx.pop() else {
                 break;
             };
             match msg {
-                ParamMsg::Set { id, plain, cookie } => {
-                    self.events.push_param(0, id, cookie as *mut c_void, plain);
-                }
-                ParamMsg::UpdateEntry(entry) => {
-                    if let Ok(idx) = self.rt_params.binary_search_by_key(&entry.id, |p| p.id) {
-                        self.rt_params[idx] = entry;
+                ParamMsg::Set { generation, id, plain, cookie } => {
+                    if generation == self.rt_param_gen {
+                        self.events.push_param(0, id, cookie as *mut c_void, plain);
                     }
                 }
             }
@@ -1193,6 +1286,21 @@ impl RtRunner {
     }
 
     fn run_block(&mut self, frames: usize, ctx: &ProcessCtx) -> bool {
+        let state = unsafe { &*self.core.host_state };
+        let rs = state.restart_state.load(Ordering::Acquire);
+        if rs != RESTART_IDLE {
+            if rs == RESTART_REQUESTED {
+                if self.core.processing.swap(false, Ordering::AcqRel) {
+                    let p = unsafe { &*self.core.plugin };
+                    if let Some(stop) = p.stop_processing {
+                        in_audio_thread(|| unsafe { stop(self.core.plugin) });
+                    }
+                }
+                let _ = state.restart_state.compare_exchange(RESTART_REQUESTED, RESTART_STOPPED, Ordering::AcqRel, Ordering::Acquire);
+            }
+            self.events.clear();
+            return false;
+        }
         if frames == 0 || !self.core.activated.load(Ordering::Acquire) {
             self.events.clear();
             return false;
@@ -1467,23 +1575,26 @@ fn create_core(
         };
 
         let alive = Arc::new(AtomicBool::new(true));
+        let activated = Arc::new(AtomicBool::new(false));
         let processing = Arc::new(AtomicBool::new(false));
+        let restart_state = Arc::new(AtomicU8::new(RESTART_IDLE));
+        let callback_requested = Arc::new(AtomicBool::new(false));
         let gui_requests = Arc::new(GuiRequests::default());
         let host_state = Box::into_raw(Box::new(HostState {
             plugin_ptr: AtomicUsize::new(0),
             params_ext_ptr: AtomicUsize::new(0),
             alive: Arc::clone(&alive),
+            activated: Arc::clone(&activated),
             processing: Arc::clone(&processing),
             dirty: AtomicBool::new(false),
             latency_changed: AtomicBool::new(false),
-            restart_requested: AtomicBool::new(false),
-            callback_requested: AtomicBool::new(false),
+            restart_state: Arc::clone(&restart_state),
+            callback_requested: Arc::clone(&callback_requested),
             params_rescan_flags: AtomicU32::new(0),
             gui_requests: Arc::clone(&gui_requests),
             next_timer_id: AtomicU32::new(1),
             timers: Mutex::new(HashMap::new()),
             fds: Mutex::new(HashMap::new()),
-            callback_timer: Mutex::new(None),
         }));
         let host = Box::into_raw(Box::new(clap_host {
             clap_version: CLAP_VERSION,
@@ -1500,12 +1611,10 @@ fn create_core(
 
         let cleanup_failed = |plugin: Option<*const clap_plugin>, host: *mut clap_host, host_state: *mut HostState| unsafe {
             (*host_state).alive.store(false, Ordering::Release);
+            (*host_state).activated.store(false, Ordering::Release);
             (*host_state).plugin_ptr.store(0, Ordering::Release);
             (*host_state).params_ext_ptr.store(0, Ordering::Release);
             if let Some(ev_loop) = event_loop::current() {
-                if let Some(key) = (*host_state).callback_timer.lock().take() {
-                    ev_loop.remove(key);
-                }
                 for (_, key) in (*host_state).timers.lock().drain() {
                     ev_loop.remove(key);
                 }
@@ -1582,29 +1691,7 @@ fn create_core(
             cleanup_failed(Some(plugin), host, host_state);
             return Err(ClapError::PluginCall { id: cid_owned, step: "activate" });
         }
-
-        // Drain audio-thread `request_callback()` flags on the UI event loop without allocating on RT.
-        if let Some(ev_loop) = event_loop::current() {
-            let state_addr = host_state as usize;
-            let plugin_addr = plugin as usize;
-            let alive_cb = Arc::clone(&alive);
-            let key = ev_loop.add_timer(
-                Duration::from_millis(16),
-                Box::new(move || {
-                    if !alive_cb.load(Ordering::Acquire) {
-                        return;
-                    }
-                    let s = unsafe { &*(state_addr as *const HostState) };
-                    if s.callback_requested.swap(false, Ordering::AcqRel) {
-                        let p = plugin_addr as *const clap_plugin;
-                        if let Some(cb) = unsafe { (*p).on_main_thread } {
-                            unsafe { cb(p) };
-                        }
-                    }
-                }),
-            );
-            unsafe { *(*host_state).callback_timer.lock() = Some(key) };
-        }
+        activated.store(true, Ordering::Release);
 
         let core = Arc::new(PluginCore {
             _module: module,
@@ -1616,7 +1703,7 @@ fn create_core(
             state_ext,
             latency_ext,
             gui_ext,
-            activated: AtomicBool::new(true),
+            activated,
             processing,
             sample_rate: Mutex::new(sr),
             max_block: Mutex::new(block),
@@ -1624,18 +1711,37 @@ fn create_core(
 
         let latency = read_latency(&core);
         let (param_tx, param_rx) = rtrb::RingBuffer::new(PARAM_RING_CAPACITY);
+        let (rt_table_tx, rt_table_rx) = rtrb::RingBuffer::new(4);
+        let (rt_table_garbage_tx, rt_table_garbage_rx) = rtrb::RingBuffer::new(4);
         let shared = Arc::new(Shared {
             info,
             editor: Mutex::new(None),
             core: Arc::clone(&core),
             specs: Mutex::new(specs),
             param_tx: Mutex::new(param_tx),
+            param_gen: AtomicU32::new(0),
+            rt_table_tx: Mutex::new(rt_table_tx),
+            rt_table_garbage_rx: Mutex::new(rt_table_garbage_rx),
             latency: AtomicU32::new(latency),
             gui_requests,
             editor_open: Arc::new(AtomicBool::new(false)),
         });
 
-        let runner = RtRunner::new(core, Arc::clone(&shared), param_rx, &in_channels, &out_channels, note_mode, max_block);
+        // Register with the cross-platform UI-thread relay so audio-thread `request_callback`
+        // and running-graph `request_restart` work identically on Windows, macOS, and Linux.
+        register_relay(Arc::downgrade(&shared));
+
+        let runner = RtRunner::new(
+            core,
+            Arc::clone(&shared),
+            param_rx,
+            rt_table_rx,
+            rt_table_garbage_tx,
+            &in_channels,
+            &out_channels,
+            note_mode,
+            max_block,
+        );
         Ok((runner, ClapHandle { shared }))
     })
 }

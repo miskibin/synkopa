@@ -5,7 +5,8 @@
 //! installed executor (tests, headless CLI), work runs directly on the calling
 //! thread.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::sync::OnceLock;
 
 /// A one-shot job for the UI thread.
@@ -18,6 +19,8 @@ static EXECUTOR: OnceLock<Executor> = OnceLock::new();
 thread_local! {
     static ON_MAIN: Cell<bool> = const { Cell::new(false) };
     static ON_AUDIO: Cell<bool> = const { Cell::new(false) };
+    static DRAINING_POSTED: Cell<bool> = const { Cell::new(false) };
+    static DEFERRED_POSTS: RefCell<VecDeque<MainThreadJob>> = const { RefCell::new(VecDeque::new()) };
 }
 
 /// Register the application's UI-thread dispatcher (e.g. `app.run_on_main_thread`).
@@ -86,29 +89,53 @@ pub fn on_main_thread<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static)
     rx.recv().expect("CLAP main-thread executor dropped job before running it")
 }
 
+fn run_posted_on_main(job: MainThreadJob) {
+    let prev = ON_MAIN.with(|c| c.replace(true));
+    struct MainGuard(bool);
+    impl Drop for MainGuard {
+        fn drop(&mut self) {
+            ON_MAIN.with(|c| c.set(self.0));
+        }
+    }
+    let _g = MainGuard(prev);
+
+    if DRAINING_POSTED.with(|c| c.get()) {
+        DEFERRED_POSTS.with(|q| q.borrow_mut().push_back(job));
+        return;
+    }
+
+    DRAINING_POSTED.with(|c| c.set(true));
+    struct DrainGuard;
+    impl Drop for DrainGuard {
+        fn drop(&mut self) {
+            DRAINING_POSTED.with(|c| c.set(false));
+        }
+    }
+    let _dg = DrainGuard;
+
+    job();
+    // Iteratively drain any jobs posted recursively from inside `job()` so Wry's
+    // inline `run_on_main_thread` execution cannot overflow the stack.
+    for _ in 0..64 {
+        let next = DEFERRED_POSTS.with(|q| q.borrow_mut().pop_front());
+        let Some(next_job) = next else {
+            break;
+        };
+        next_job();
+    }
+}
+
 /// Fire-and-forget post to the UI thread (used by `clap_host::request_callback`).
 pub(crate) fn post_main_thread(f: impl FnOnce() + Send + 'static) {
+    // If already executing inside a posted UI callback, enqueue for iterative
+    // draining rather than re-entering inline.
+    if ON_MAIN.with(|c| c.get()) && DRAINING_POSTED.with(|c| c.get()) {
+        DEFERRED_POSTS.with(|q| q.borrow_mut().push_back(Box::new(f)));
+        return;
+    }
     if let Some(post) = EXECUTOR.get() {
-        post(Box::new(move || {
-            let prev = ON_MAIN.with(|c| c.replace(true));
-            struct Guard(bool);
-            impl Drop for Guard {
-                fn drop(&mut self) {
-                    ON_MAIN.with(|c| c.set(self.0));
-                }
-            }
-            let _g = Guard(prev);
-            f();
-        }));
+        post(Box::new(move || run_posted_on_main(Box::new(f))));
     } else if !is_audio_thread() {
-        let prev = ON_MAIN.with(|c| c.replace(true));
-        struct Guard(bool);
-        impl Drop for Guard {
-            fn drop(&mut self) {
-                ON_MAIN.with(|c| c.set(self.0));
-            }
-        }
-        let _g = Guard(prev);
-        f();
+        run_posted_on_main(Box::new(f));
     }
 }
