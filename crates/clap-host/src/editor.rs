@@ -142,10 +142,24 @@ impl EditorSession {
             }
         }
 
-        if let Some(show) = g.show {
-            unsafe { show(plugin) };
+        let shown = g.show.is_none_or(|f| unsafe { f(plugin) });
+        if !shown {
+            if let Some(destroy) = g.destroy {
+                unsafe { destroy(plugin) };
+            }
+            let _ = window.close();
+            return Err(ClapError::PluginCall { id: String::new(), step: "gui.show" });
         }
-        let _ = window.show();
+        if let Err(e) = window.show() {
+            if let Some(hide) = g.hide {
+                unsafe { hide(plugin) };
+            }
+            if let Some(destroy) = g.destroy {
+                unsafe { destroy(plugin) };
+            }
+            let _ = window.close();
+            return Err(ClapError::Window(e));
+        }
         open_flag.store(true, Ordering::Release);
 
         let win_weak = Rc::downgrade(&window);

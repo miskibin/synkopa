@@ -39,8 +39,8 @@ use crate::sys::{
 /// Maximum state blob accepted from a plugin (64 MiB, matching `wave-vst3`).
 pub const MAX_STATE_BYTES: usize = 64 * 1024 * 1024;
 const PARAM_RING_CAPACITY: usize = 512;
-const EVENT_CAPACITY: usize = 1024;
-const MAX_PORTS: usize = 16;
+const EVENT_CAPACITY: usize = 2048;
+const MAX_PORTS: usize = 64;
 
 /// One parameter of a hosted CLAP plugin, matching Synkopa's `plugin_params` shape.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -326,7 +326,12 @@ unsafe extern "C" fn host_unregister_timer(host: *const clap_host, timer_id: cla
     true
 }
 
-unsafe extern "C" fn host_register_fd(host: *const clap_host, fd: c_int, _flags: u32) -> bool {
+unsafe extern "C" fn host_register_fd(host: *const clap_host, fd: c_int, flags: u32) -> bool {
+    // `EventLoop::watch_fd` currently subscribes to read/error readiness only; reject
+    // write-interest requests instead of silently reporting success.
+    if flags == 0 || (flags & crate::sys::CLAP_POSIX_FD_WRITE) != 0 {
+        return false;
+    }
     let (Some(s), Some(ev_loop)) = (host_state(host), event_loop::current()) else {
         return false;
     };
@@ -370,6 +375,9 @@ unsafe extern "C" fn host_modify_fd(host: *const clap_host, fd: c_int, flags: u3
     }
     if flags == 0 {
         return unsafe { host_unregister_fd(host, fd) };
+    }
+    if (flags & crate::sys::CLAP_POSIX_FD_WRITE) != 0 {
+        return false;
     }
     true
 }
@@ -425,7 +433,7 @@ unsafe extern "C" fn host_gui_closed(host: *const clap_host, _was_destroyed: boo
 }
 
 unsafe extern "C" fn host_log(_host: *const clap_host, severity: i32, msg: *const c_char) {
-    if msg.is_null() {
+    if msg.is_null() || is_audio_thread() {
         return;
     }
     let text = unsafe { CStr::from_ptr(msg) }.to_string_lossy();
@@ -496,7 +504,7 @@ impl Drop for PluginCore {
                 (*state).params_ext_ptr.store(0, Ordering::Release);
                 if processing {
                     if let Some(stop) = (*plugin).stop_processing {
-                        stop(plugin);
+                        in_audio_thread(|| stop(plugin));
                     }
                 }
                 if activated {
@@ -1134,7 +1142,7 @@ impl RtRunner {
             let p = unsafe { &*core.plugin };
             if core.processing.swap(false, Ordering::AcqRel) {
                 if let Some(stop) = p.stop_processing {
-                    unsafe { stop(core.plugin) };
+                    in_audio_thread(|| unsafe { stop(core.plugin) });
                 }
             }
             if core.activated.swap(false, Ordering::AcqRel) {
@@ -1184,9 +1192,10 @@ impl RtRunner {
         }
     }
 
-    fn run_block(&mut self, frames: usize, ctx: &ProcessCtx) {
+    fn run_block(&mut self, frames: usize, ctx: &ProcessCtx) -> bool {
         if frames == 0 || !self.core.activated.load(Ordering::Acquire) {
-            return;
+            self.events.clear();
+            return false;
         }
         let plugin = self.core.plugin;
         let p = unsafe { &*plugin };
@@ -1194,13 +1203,15 @@ impl RtRunner {
             if let Some(start) = p.start_processing {
                 let ok = in_audio_thread(|| unsafe { start(plugin) });
                 if !ok {
-                    return;
+                    self.events.clear();
+                    return false;
                 }
             }
             self.core.processing.store(true, Ordering::Release);
         }
         let Some(process_fn) = p.process else {
-            return;
+            self.events.clear();
+            return false;
         };
 
         self.clap_in.clear();
@@ -1272,6 +1283,7 @@ impl RtRunner {
         }
         self.steady_time = self.steady_time.saturating_add(frames as i64);
         self.events.clear();
+        true
     }
 }
 
@@ -1308,7 +1320,9 @@ impl Processor for ClapEffect {
         for aux in self.runner.in_ports.iter_mut().skip(1) {
             aux.zero(frames);
         }
-        self.runner.run_block(frames, ctx);
+        if !self.runner.run_block(frames, ctx) {
+            return;
+        }
         if let Some(out0) = self.runner.out_ports.first() {
             match out0.channels.len() {
                 0 => {
@@ -1390,7 +1404,11 @@ impl Instrument for ClapInstrument {
             }
         }
         self.runner.events.sort_by_time();
-        self.runner.run_block(frames, ctx);
+        if !self.runner.run_block(frames, ctx) {
+            l[..frames].fill(0.0);
+            r[..frames].fill(0.0);
+            return;
+        }
         if let Some(out0) = self.runner.out_ports.first() {
             match out0.channels.len() {
                 0 => {
@@ -1539,7 +1557,8 @@ fn create_core(
                     let stream = clap_istream { ctx: (&mut ctx as *mut IStreamCtx).cast(), read: Some(istream_read) };
                     let ok = unsafe { load(plugin, &stream) };
                     if !ok {
-                        log::warn!("CLAP plugin {}: state.load returned false; continuing with defaults", cid_owned);
+                        cleanup_failed(Some(plugin), host, host_state);
+                        return Err(ClapError::State { id: cid_owned, message: "clap.state.load returned false".into() });
                     }
                 }
             }
@@ -1632,7 +1651,7 @@ fn query_audio_ports(plugin: *const clap_plugin, ext: *const clap_plugin_audio_p
         for i in 0..count {
             let mut info: clap_audio_port_info = unsafe { std::mem::zeroed() };
             if ap.get.is_some_and(|f| unsafe { f(plugin, i, is_input, &mut info) }) {
-                ports.push((info.channel_count as usize).clamp(1, 8));
+                ports.push((info.channel_count as usize).max(1));
             }
         }
         ports
