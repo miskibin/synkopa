@@ -194,7 +194,7 @@ struct Factory(Arc<Plugins>);
 impl PluginFactory for Factory {
     fn create(&self, fx_id: Id, p: &PluginRef, sr: f32, max_block: usize, live: bool) -> Result<Box<dyn Processor>, String> {
         let state = p.state.as_deref().and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok());
-        self.0.safe(fx_id, p, false).map_err(|e| format!("{}: {e}", p.name))?;
+        let path = self.0.safe(fx_id, p, false).map_err(|e| format!("{}: {e}", p.name))?;
         let (proc, handle) = match p.format.as_str() {
             PluginRef::LV2 => {
                 let (proc, h) =
@@ -202,13 +202,11 @@ impl PluginFactory for Factory {
                 (proc, Handle::Lv2(h))
             }
             PluginRef::VST3 => {
-                let path = self.0.resolved_path(p);
                 let (proc, h) =
                     wave_vst3::instantiate(&path, &p.cid, state.as_deref(), sr, max_block).map_err(|e| format!("{}: {e}", p.name))?;
                 (proc, Handle::Vst3(h))
             }
             PluginRef::CLAP => {
-                let path = self.0.resolved_path(p);
                 let (proc, h) = wave_clap::instantiate(&path, &p.cid, state.as_deref(), sr, max_block)
                     .map_err(|e| format!("{} (CLAP): {e}", p.name))?;
                 (proc, Handle::Clap(h))
@@ -225,15 +223,13 @@ impl PluginFactory for Factory {
         let state = p.state.as_deref().and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok());
         let (inst, handle) = match p.format.as_str() {
             PluginRef::VST3 => {
-                self.0.safe(chan_id, p, true).map_err(|e| format!("{}: {e}", p.name))?;
-                let path = self.0.resolved_path(p);
+                let path = self.0.safe(chan_id, p, true).map_err(|e| format!("{}: {e}", p.name))?;
                 let (inst, h) = wave_vst3::instantiate_instrument(&path, &p.cid, state.as_deref(), sr, max_block, !live)
                     .map_err(|e| format!("{}: {e}", p.name))?;
                 (inst, Handle::Vst3(h))
             }
             PluginRef::CLAP => {
-                self.0.safe(chan_id, p, true).map_err(|e| format!("{}: {e}", p.name))?;
-                let path = self.0.resolved_path(p);
+                let path = self.0.safe(chan_id, p, true).map_err(|e| format!("{}: {e}", p.name))?;
                 let (inst, h) = wave_clap::instantiate_instrument(&path, &p.cid, state.as_deref(), sr, max_block)
                     .map_err(|e| format!("{} (CLAP): {e}", p.name))?;
                 (inst, Handle::Clap(h))
@@ -392,9 +388,12 @@ impl Plugins {
     }
 
     /// The safety check for `p` (cached; the first time, the plugin is tried in a worker
-    /// process): `Err` when loading it would likely bring Synkopa down.
-    fn safe(&self, id: Id, p: &PluginRef, instrument: bool) -> Result<(), String> {
-        self.safety.check_slot(id, &self.request(p, instrument))
+    /// process): `Err` when loading it would likely bring Synkopa down, or `Ok(resolved_path)`
+    /// so the caller instantiates the exact module path that passed the check.
+    fn safe(&self, id: Id, p: &PluginRef, instrument: bool) -> Result<String, String> {
+        let req = self.request(p, instrument);
+        self.safety.check_slot(id, &req)?;
+        Ok(req.path)
     }
 
     fn request(&self, p: &PluginRef, instrument: bool) -> crate::plugin_probe::Request {
