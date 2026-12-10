@@ -571,6 +571,7 @@ function MenuBar() {
       { t: 'sep' },
       { t: 'item', label: t('a.mn.selAll'), glyph: G.selAll, kbd: 'Ctrl+A', disabled: !S.project.clips.length, act: A.selectAll },
       { t: 'sep' },
+      { t: 'item', label: t('a.pl.smartTracks'), title: t('a.pl.smartTracksTip'), act: () => A.smartOrganizeTracks() },
       { t: 'sub', label: t('a.mk.menu'), items: markerItems() },
     ]],
     ['a.mn.view', () => [

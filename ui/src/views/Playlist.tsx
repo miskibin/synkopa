@@ -22,7 +22,7 @@ import { peaksVersion } from '../state/peaks';
 import { allocId, anyTrackSolo, arrVersion, clipSrcLen, insName, onArrangementChange, plain, rawOf, S, srcLenBeats, srcOf } from '../state/store';
 import { curBeat, recState, tele } from '../state/telemetry';
 import { recTarget, recUntil } from '../lib/recTarget';
-import { closeMenu, openMenu, openRename, revealReq, say, setU, U, type MenuItem } from '../state/ui';
+import { closeMenu, openGradient, openMenu, openRename, revealReq, say, setU, U, type MenuItem } from '../state/ui';
 import { showInsert } from '../state/mixView';
 import { tempoLaneMenuItem, tempoLaneOn as tpOn } from '../state/tempoLaneView';
 import { openVariation } from '../state/variation';
@@ -1660,6 +1660,15 @@ export function Playlist() {
       { t: 'title', label: (isPat ? 'Pattern · ' : 'Audio · ') + (src?.name ?? ''), rename: isPat ? undefined : rename },
       ...(isPat ? [{ t: 'item', ...rename } as const] : []),
       { t: 'swatches', current: (src as { color?: string } | undefined)?.color, pick: col => A.setSrcProp(c, { color: col }) },
+      ...((() => {
+        if (U.sel.length < 2) return [];
+        const selClips = S.project.clips.filter(v => U.sel.includes(v.id) && v.kind !== 'comp').sort((a, b) => a.track - b.track || a.start - b.start);
+        const uniq = new Set(selClips.map(v => `${v.kind}:${v.ref}`));
+        if (uniq.size < 2) return [];
+        const firstCol = (srcOf(selClips[0]) as { color?: string } | undefined)?.color ?? '#4f8ef7';
+        const lastCol = (srcOf(selClips[selClips.length - 1]) as { color?: string } | undefined)?.color ?? '#e05a8a';
+        return [{ t: 'item', label: tl('a.ui.gradient'), act: () => openGradient(x, y, firstCol, lastCol, uniq.size, cols => A.gradientClips([...U.sel], cols)) } as MenuItem];
+      })()),
       isPat ? { t: 'sec', label: tl('a.pl.secEdit') } : { t: 'sep' },
       { t: 'item', label: c.muted ? tl('a.pl.unmute') : tl('a.pl.mute'), kbd: 'Alt+M', act: A.toggleMuteSel },
       { t: 'item', label: tl('a.pl.duplicate'), kbd: 'Ctrl+B', act: A.duplicate },
@@ -2222,6 +2231,7 @@ function openLaneMenu(x: number, y: number, i: number, suggestedIcon: string | n
     } },
     { t: 'swatches', current: t.color, pick: col => A.setTrack(i, { color: col }, tl('a.pl.trackColor')) },
     { t: 'icons', current: t.icon, suggested: suggestedIcon, color: t.color, pick: id => A.setTrack(i, { icon: id }, tl('a.pl.trackIcon')) },
+    { t: 'item', label: tl('a.pl.smartTrack'), act: () => A.smartOrganizeTracks([i]) },
     { t: 'sep' },
     { t: 'item', label: t.muted ? tl('a.pl.unmute') : tl('a.pl.mute'), act: () => A.toggleTrackMute(i) },
     { t: 'item', label: t.solo ? tl('a.pl.soloOff') : 'Solo', act: () => A.toggleTrackSolo(i) },

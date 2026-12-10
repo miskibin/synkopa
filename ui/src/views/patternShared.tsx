@@ -13,12 +13,12 @@ import { pickInsert, type InsertChoice } from '../ui/InsertPicker';
 import { toggleChannelWindow } from './ChannelWindow';
 import {
   addBar, addHybrid, addKeys, addMusicBox, addPlugin, addResonator, addSynth, audition, chanKindLabel, chanOp, channels, clonePattern, cloneChannel, curPat, deleteChannel,
-  deletePattern, type InstrumentPick, newPattern, nextEmptyPattern, openPattern, openRack, openRoll, putBurnLoop, putLaneRate, putLoopAll, putLoopMode, putNotes, recolorPattern, removeBar, renamePattern, scrollPattern, replaceChannel, setChannel, setCurPattern, splitByChannel,
+  deletePattern, gradientChannels, gradientPatterns, type InstrumentPick, newPattern, nextEmptyPattern, openPattern, openRack, openRoll, putBurnLoop, putLaneRate, putLoopAll, putLoopMode, putNotes, recolorPattern, removeBar, renamePattern, scrollPattern, replaceChannel, selectedChannels, setChannel, setCurPattern, splitByChannel,
   rollMoved,
 } from '../state/pattern';
 import { arrVersion, insName, plain, rawOf, S } from '../state/store';
 import { midiOutputs } from '../state/midi';
-import { openMenu, openRename, say, setU, U, type MenuItem, type PatWin } from '../state/ui';
+import { openGradient, openMenu, openRename, say, setU, U, type MenuItem, type PatWin } from '../state/ui';
 import { APP_GLYPH, synthCategoryGlyph } from '../ui/menuIcons';
 import { pluginDevice } from '../ui/deviceIcons';
 import { theme } from '../ui/theme';
@@ -157,6 +157,12 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
     { t: 'item', label: t('b.pe.preview'), kbd: t('b.pe.ctrlClick'), act: () => audition(c.id, undefined, 0.8, true) },
     { t: 'sub', label: t('b.rk.groupMenu'), items: groupItems(c, x, y) },
     { t: 'swatches', current: c.color, pick: col => setChannel(c, { color: col }, t('b.pe.chColor')) },
+    ...((() => {
+      const sel = selectedChannels();
+      if (sel.length < 2) return [];
+      const from = sel[0].color || '#4f8ef7', to = sel[sel.length - 1].color || '#e05a8a';
+      return [{ t: 'item', label: t('a.ui.gradient'), act: () => openGradient(x, y, from, to, sel.length, cols => gradientChannels(sel.map(v => v.id), cols)) } as MenuItem];
+    })()),
     { t: 'item', label: t('b.pe.clone'), act: () => cloneChannel(c) },
     { t: 'sep' },
     { t: 'item', label: t('b.pe.delete'), danger: true, act: () => deleteChannel(c) },
@@ -387,7 +393,11 @@ export function patItems(p: Pattern, x: number, y: number): MenuItem[] {
 }
 /** Right-click on a pattern in the browser (FL's picker panel): open it, then everything in `patItems`. */
 export function patternItemMenu(p: Pattern, x: number, y: number) {
-  const items: MenuItem[] = [{ t: 'title', label: p.name }, { t: 'item', label: t('b.pm.open'), act: () => openPattern(p.id) }, { t: 'sep' }, ...patItems(p, x, y)];
+  const sel = S.project.patterns.filter(v => U.patSel.includes(v.id));
+  const grad: MenuItem[] = sel.length >= 2 && U.patSel.includes(p.id)
+    ? [{ t: 'item', label: t('a.ui.gradient'), act: () => openGradient(x, y, sel[0].color || '#4f8ef7', sel[sel.length - 1].color || '#e05a8a', sel.length, cols => gradientPatterns(sel.map(v => v.id), cols)) }]
+    : [];
+  const items: MenuItem[] = [{ t: 'title', label: p.name }, { t: 'item', label: t('b.pm.open'), act: () => openPattern(p.id) }, ...grad, { t: 'sep' }, ...patItems(p, x, y)];
   openMenu(x, y, items, 40 + items.length * 26);
 }
 

@@ -7,6 +7,7 @@ import { be } from '../api/backend';
 import { t, tName } from '../lib/i18n';
 import { PLUGIN_FORMAT_LABEL, VOL_UNITY, type AnyBuiltinKind, type PluginInfo, type Clip, type Fx, type Id, type Insert, type Op, type RecoveredProject, type Track } from '../api/types';
 import { clampMove, duplicateSpan, insertTrackOps, moveClips, moveTrackOps, muteOps, newClip, pasteClips, sliceClip, swapTrackOps, TOTAL } from '../lib/clipOps';
+import { planSmartTracks } from '../lib/smartTrack';
 import { parseViews, rememberView, viewFor } from '../lib/projView';
 import { clamp, fmtPos } from '../lib/format';
 import { compiledSig } from '../lib/signatures';
@@ -816,6 +817,51 @@ export function toggleInsertSolo(id: Id, add = false) {
 }
 export function removeTrack(id: number) {
   commit([{ op: 'removeTrack', id }], t('d.act.op.deltrack'));
+}
+
+/** Smart track naming & colour synchronisation (#559): one undoable batch. */
+export function smartOrganizeTracks(indices?: readonly number[]) {
+  const plan = planSmartTracks(plain(S.project), indices);
+  if (!plan.ops.length) { say(t('a.pl.smartNone')); return; }
+  commit(plan.ops, t('a.pl.smartUndo'));
+  say(t('a.pl.smartDone', { tracks: plan.tracks, inserts: plan.inserts }));
+}
+
+/** Apply a colour gradient across selected mixer inserts (in mixer order) in one undo step. */
+export function gradientInserts(ids: readonly Id[], colors: readonly string[]) {
+  const ordered = S.project.inserts.filter(m => ids.includes(m.id));
+  const ops = ordered.map((m, i) => insertOp(m.id, { color: colors[i] })).filter((o): o is Op => !!o);
+  if (ops.length) commit(ops, t('a.ui.gradientUndo'));
+}
+
+/** Apply a colour gradient across the unique patterns/sources/automations of selected clips (in timeline order). */
+export function gradientClips(ids: readonly Id[], colors: readonly string[]) {
+  const clips = S.project.clips
+    .filter(c => ids.includes(c.id))
+    .sort((a, b) => a.track - b.track || a.start - b.start);
+  const seen = new Set<string>();
+  const targets: { kind: Clip['kind']; ref: Id }[] = [];
+  for (const c of clips) {
+    if (c.kind === 'comp') continue;
+    const k = `${c.kind}:${c.ref}`;
+    if (!seen.has(k)) { seen.add(k); targets.push({ kind: c.kind, ref: c.ref }); }
+  }
+  const ops: Op[] = [];
+  targets.forEach((tg, i) => {
+    const color = colors[i];
+    if (!color) return;
+    if (tg.kind === 'pat') {
+      const p = S.project.patterns.find(x => x.id === tg.ref);
+      if (p) ops.push({ op: 'putPattern', pattern: { ...plain(p), color } });
+    } else if (tg.kind === 'audio') {
+      const s = S.project.sources.find(x => x.id === tg.ref);
+      if (s) ops.push({ op: 'putSource', source: { ...plain(s), color } });
+    } else if (tg.kind === 'auto') {
+      const a = S.project.automations?.find(x => x.id === tg.ref);
+      if (a) ops.push({ op: 'putAutomation', automation: { ...plain(a), color } });
+    }
+  });
+  if (ops.length) commit(ops, t('a.ui.gradientUndo'));
 }
 
 export function insertTrack(i: number) {
