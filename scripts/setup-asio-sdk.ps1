@@ -32,5 +32,7 @@ if (-not $ready) { throw 'No verified ASIO SDK after 3 attempts' }
 $include = '-I"' + ($sdk -replace '\\', '/') + '"'
 "CC_SHELL_ESCAPED_FLAGS=1" >> $env:GITHUB_ENV
 "CXXFLAGS=$($env:CXXFLAGS) $include" >> $env:GITHUB_ENV
-"BINDGEN_EXTRA_CLANG_ARGS=$($env:BINDGEN_EXTRA_CLANG_ARGS) $include" >> $env:GITHUB_ENV
+# The runner's newest MSVC STL rejects the installed libclang ("expected Clang 22 or newer"); the
+# bindings only parse headers, so the version check is waived for bindgen alone.
+"BINDGEN_EXTRA_CLANG_ARGS=$($env:BINDGEN_EXTRA_CLANG_ARGS) $include -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH" >> $env:GITHUB_ENV
 "CPAL_ASIO_DIR=$sdk" >> $env:GITHUB_ENV
