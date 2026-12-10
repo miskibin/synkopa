@@ -105,60 +105,80 @@ const FCLEF_BOX = [1239, 6390, 1650, 1907];
 /** The accidental glyph `e` shows, drawn at (x, y) centre — a sharp, a flat or a natural. */
 function drawAccidental(g: CanvasRenderingContext2D, kind: NonNullable<NotationEvent['accidental']>, x: number, y: number, color: string) {
   g.strokeStyle = color; g.fillStyle = color;
-  g.lineWidth = 1.2; g.beginPath();
+  g.save();
+  g.translate(x, y); g.scale(1.18, 1.18);
+  g.lineWidth = 1.1; g.beginPath();
   if (kind === 'sharp') {
-    for (const dx of [-1.6, 1.6]) { g.moveTo(x + dx - 0.7, y - 4.4); g.lineTo(x + dx + 0.7, y + 4.4); }
-    for (const dy of [-1.8, 1.8]) { g.moveTo(x - 3.2, y + dy - 0.9); g.lineTo(x + 3.2, y + dy - 1.9); }
+    for (const dx of [-1.6, 1.6]) { g.moveTo(dx - 0.7, -4.4); g.lineTo(dx + 0.7, 4.4); }
+    for (const dy of [-1.8, 1.8]) { g.moveTo(-3.2, dy - 0.9); g.lineTo(3.2, dy - 1.9); }
     g.stroke();
   } else if (kind === 'flat') {
-    g.moveTo(x - 0.6, y - 4.8); g.lineTo(x - 0.6, y + 4.6);
+    g.moveTo(-0.6, -4.8); g.lineTo(-0.6, 4.6);
     g.stroke();
-    g.beginPath(); g.moveTo(x - 0.6, y + 0.4);
-    g.bezierCurveTo(x + 3.6, y - 1.4, x + 3.4, y + 3.4, x - 0.6, y + 4.4);
+    g.beginPath(); g.moveTo(-0.6, 0.4);
+    g.bezierCurveTo(3.6, -1.4, 3.4, 3.4, -0.6, 4.4);
     g.stroke();
   } else { // natural: the two verticals restore, the slants say "back to the key's own"
-    g.moveTo(x - 1.8, y - 4.2); g.lineTo(x - 1.8, y + 4.2);
-    g.moveTo(x + 1.8, y - 4.2); g.lineTo(x + 1.8, y + 4.2);
-    g.moveTo(x - 1.8, y - 1.2); g.lineTo(x + 1.8, y - 2.6);
-    g.moveTo(x - 1.8, y + 2.6); g.lineTo(x + 1.8, y + 1.2);
+    g.moveTo(-1.8, -4.2); g.lineTo(-1.8, 4.2);
+    g.moveTo(1.8, -4.2); g.lineTo(1.8, 4.2);
+    g.moveTo(-1.8, -1.2); g.lineTo(1.8, -2.6);
+    g.moveTo(-1.8, 2.6); g.lineTo(1.8, 1.2);
     g.stroke();
   }
+  g.restore();
 }
 
-/** One flag of a stem: a filled sweep from the tip, at `k` (0, 1, …) of the stack. */
+/** One flag of a stem: a broad pennant from the tip, at `k` (0, 1, …) of the stack. Up-stem
+ *  flags hang downward from the tip, as engraved (the reference sheet's eighth notes), and
+ *  down-stem flags mirror them; each further flag of the stack starts further along the stem.
+ *  The ribbon is widest just under the tip (nearly half a space at the stem) and tapers to a
+ *  point ~2.4 spaces down, matching the reference flag's silhouette. */
 function drawFlag(g: CanvasRenderingContext2D, x: number, y: number, up: boolean, k: number, color: string) {
-  const dir = up ? -1 : 1;
-  g.fillStyle = color; g.beginPath();
-  g.moveTo(x, y + dir * k * GAP * 0.95);
-  g.quadraticCurveTo(x + GAP * 1.7, y + dir * (k * GAP * 0.95 + GAP * 0.55), x + GAP * 0.95, y + dir * (k * GAP * 0.95 + GAP * 2.1));
-  g.quadraticCurveTo(x + GAP * 1.15, y + dir * (k * GAP * 0.95 + GAP * 1.0), x, y + dir * (k * GAP * 0.95 + GAP * 1.05));
+  const hang = up ? 1 : -1;
+  const fy = y + hang * k * GAP * 0.8;
+  const w = GAP * 1.06, reach = GAP * 2.4;
+  g.fillStyle = color;
+  g.beginPath();
+  g.moveTo(x - 0.5, fy);
+  g.bezierCurveTo(x + w * 0.85, fy + hang * reach * 0.08, x + w, fy + hang * reach * 0.42, x + w * 0.6, fy + hang * reach);
+  g.bezierCurveTo(x + w * 0.92, fy + hang * reach * 0.58, x + w * 0.6, fy + hang * reach * 0.3, x - 0.5, fy + hang * reach * 0.4);
   g.closePath(); g.fill();
 }
 
-/** A rest, drawn at `x` on `s`'s staff. Whole/measure rests hang under the 4th line, half
- *  rests sit on the middle one; the short ones stand between the middle two lines. */
+/** A rest, drawn at `x` on `s`'s staff, to engraving proportions (the whole rest 1.13 spaces
+ *  wide hangs under the 2nd line from the top, the half sits on the middle one; the quarter's
+ *  zigzag-and-bowl stands ~3 spaces tall centred on the middle line; the eighth is a slanted
+ *  stem with one ball, the 16th two). */
 function drawRest(g: CanvasRenderingContext2D, e: NotationEvent, x: number, s: ScorePlane['staves'][number], color: string) {
   g.fillStyle = color; g.strokeStyle = color;
   const mid = s.top + GAP * 2;
   const t = e.noteType;
   if (e.measureRest || t === 'whole' || t === 'breve') {
-    g.fillRect(x - GAP * 0.9, s.top + GAP + 0.5, GAP * 1.8, GAP * 0.55);
+    g.fillRect(x - GAP * 0.565, s.top + GAP + 0.5, GAP * 1.13, GAP * 0.5);
   } else if (t === 'half') {
-    g.fillRect(x - GAP * 0.9, mid - GAP * 0.55 - 0.5, GAP * 1.8, GAP * 0.55);
+    g.fillRect(x - GAP * 0.565, mid - GAP * 0.5 - 0.5, GAP * 1.13, GAP * 0.5);
   } else if (t === 'quarter') {
-    g.lineWidth = 1.7; g.lineCap = 'round'; g.beginPath();
-    g.moveTo(x + 1.5, mid - GAP * 1.6);
-    g.bezierCurveTo(x + 4, mid - GAP * 0.4, x - 3.5, mid + GAP * 0.1, x + 1, mid + GAP * 0.6);
-    g.bezierCurveTo(x + 3.5, mid + GAP * 1.0, x - 2.5, mid + GAP * 1.3, x - 3, mid + GAP * 1.9);
+    g.lineWidth = 1.8; g.lineCap = 'round'; g.lineJoin = 'round';
+    g.beginPath();
+    g.moveTo(x - GAP * 0.4, mid - GAP * 1.45);
+    g.lineTo(x + GAP * 0.45, mid - GAP * 1.05);
+    g.lineTo(x - GAP * 0.15, mid + GAP * 0.15);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(x - GAP * 0.15, mid + GAP * 0.15);
+    g.bezierCurveTo(x + GAP * 0.3, mid + GAP * 0.4, x + GAP * 0.5, mid + GAP * 0.7, x + GAP * 0.18, mid + GAP * 0.95);
+    g.bezierCurveTo(x - GAP * 0.12, mid + GAP * 1.18, x - GAP * 0.52, mid + GAP * 0.9, x - GAP * 0.36, mid + GAP * 0.55);
+    g.bezierCurveTo(x - GAP * 0.26, mid + GAP * 0.82, x - GAP * 0.04, mid + GAP * 0.96, x + GAP * 0.18, mid + GAP * 0.85);
     g.stroke();
   } else {
-    // eighth and shorter: a blob at the top with one tail stroke per flag level
+    // eighth and shorter: a slanted stem with one ball per flag level, hung low on the left
     const n = t === '16th' ? 2 : t === '32nd' ? 3 : 1;
-    g.lineWidth = 1.4; g.beginPath();
-    g.moveTo(x - 2.5, mid + GAP * 2.2); g.lineTo(x + 2.5, mid - GAP * 1.5);
+    g.lineWidth = 1.3;
+    g.beginPath();
+    g.moveTo(x + GAP * 0.55, mid - GAP * 1.2); g.lineTo(x - GAP * 0.3, mid + GAP * (0.35 + (n - 1) * 0.55));
     g.stroke();
     for (let i = 0; i < n; i++) {
-      g.beginPath(); g.arc(x - 2.5, mid - GAP * 1.5 + i * GAP * 0.8, 1.6, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(x - GAP * 0.28, mid + GAP * (0.42 + i * 0.55), GAP * 0.28, GAP * 0.2, -0.3, 0, Math.PI * 2); g.fill();
     }
   }
 }
@@ -251,7 +271,7 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
   g.fillStyle = P.white; g.fillRect(0, 0, W, H);
   const plane = scorePlane(H, o.layout, score);
   const ink = theme.light ? T.fg : T.fgHi;
-  const line = rgba(ink, theme.light ? 0.5 : 0.42), bar = rgba(ink, theme.light ? 0.3 : 0.26);
+  const line = rgba(ink, theme.light ? 0.6 : 0.55), bar = rgba(ink, theme.light ? 0.38 : 0.34);
   const noteColor = (e: NotationEvent) => {
     const i = patternIx(o, e);
     return i >= 0 && o.sel.has(o.notes[i].i) ? o.ch.color : theme.light ? T.fg2 : T.fgHi;
@@ -303,7 +323,7 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
   // beams: a run of eighth-or-shorter notes of one voice, each starting where the previous one
   // ended (the notation's beat regions make such runs), shares a beam instead of carrying a
   // flag each; isolated short notes keep theirs
-  const BEAM_LEVELS: Record<string, number> = { eighth: 1, '16th': 2, '32nd': 3 };
+  const BEAM_LEVELS: Record<string, number> = { eighth: 1, '16th': 2, '32nd': 3, '64th': 4 };
   const beamOf = new Map<number, { up: boolean; gi: number }>();
   const beamGroups = new Map<number, number[]>();
   {
@@ -328,32 +348,38 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
     }
     flush();
   }
+  // glyph proportions follow engraving defaults (Bravura's metadata, in staff spaces): a
+  // notehead is 1.18 wide and 1.0 tall (the whole note 1.69), stems run 3.5 spaces from the
+  // head's edge (0.12 thick), beams are 0.5 thick with the secondary one a further 0.25 below
   const stemTip = (h: { e: NotationEvent; x: number; y: number; d: number }, up: boolean) => {
-    const rx = GAP * (h.e.noteType === 'whole' ? 0.95 : 0.68);
-    return { x: up ? h.x + rx - 0.7 : h.x - rx + 0.7, y: h.y + (up ? -1 : 1) * GAP * 3.4 };
+    const rx = GAP * (h.e.noteType === 'whole' ? 0.845 : 0.59);
+    return { x: up ? h.x + rx - 0.5 : h.x - rx + 0.5, y: h.y + (up ? -1 : 1) * GAP * 3.5 };
   };
-  const BEAM_W = GAP * 0.34;
+  const BEAM_W = GAP * 0.5, BEAM_STEP = GAP * 0.75;
   for (let hi = 0; hi < heads.length; hi++) {
     const { e, x, y, d } = heads[hi];
     const col = noteColor(e);
     const whole = e.noteType === 'whole' || e.noteType === 'breve';
     const hollow = whole || e.noteType === 'half';
-    const rx = GAP * (whole ? 0.95 : 0.68), ry = GAP * 0.5;
-    g.fillStyle = col; g.strokeStyle = col; g.lineWidth = 1.3;
+    const rx = GAP * (whole ? 0.845 : 0.59), ry = GAP * 0.5;
+    g.fillStyle = col; g.strokeStyle = col; g.lineWidth = 1.2;
     g.beginPath();
     g.ellipse(x, y, rx, ry, -0.32, 0, Math.PI * 2);
     if (hollow) g.stroke(); else g.fill();
     // stem: up on the right below the middle line, down on the left above it (whole notes none,
-    // beamed notes draw theirs with the group's beam)
+    // beamed notes draw theirs with the group's beam) — it leaves the head's edge just off its
+    // centre line, so the stroke never pokes through the far side of a tilted ellipse
     const bm = beamOf.get(hi);
     const up = bm ? bm.up : d < (plane.staves.find(s => s.staff === e.staff)?.midD ?? TREBLE_MID);
-    const stemX = up ? x + rx - 0.7 : x - rx + 0.7, tipY = y + (up ? -1 : 1) * GAP * 3.4;
+    const stemX = up ? x + rx - 0.5 : x - rx + 0.5, tipY = y + (up ? -1 : 1) * GAP * 3.5;
     if (!whole && !bm) {
-      g.beginPath(); g.moveTo(stemX, y - 0.5); g.lineTo(stemX, Math.round(tipY) + 0.5); g.stroke();
-      const flags = e.noteType === 'eighth' ? 1 : e.noteType === '16th' ? 2 : e.noteType === '32nd' ? 3 : 0;
+      g.lineWidth = 1;
+      g.beginPath(); g.moveTo(stemX, y + (up ? -1 : 1) * GAP * 0.17); g.lineTo(stemX, Math.round(tipY) + 0.5); g.stroke();
+      g.lineWidth = 1.2;
+      const flags = BEAM_LEVELS[e.noteType] ?? 0;
       for (let k = 0; k < flags; k++) drawFlag(g, stemX, Math.round(tipY), up, k, col);
     }
-    for (let i = 0; i < e.dots; i++) { g.beginPath(); g.arc(x + rx * 2 + 2.5 + i * GAP * 0.6, y - GAP * 0.22, 1.1, 0, Math.PI * 2); g.fill(); }
+    for (let i = 0; i < e.dots; i++) { g.beginPath(); g.arc(x + rx + GAP * 0.55 + i * GAP * 0.6, y - GAP * 0.22, 1.2, 0, Math.PI * 2); g.fill(); }
     if (e.tuplet) {
       g.font = 'italic 600 10px "Geist Mono Variable", "Geist Mono", monospace';
       g.fillStyle = rgba(ink, 0.85);
@@ -381,7 +407,7 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
     quad(tips[0].t, tips[tips.length - 1].t, 0, noteColor(heads[idxs[0]].e));
     for (let k = 1; k < idxs.length; k++) {
       const lvl = Math.min(BEAM_LEVELS[heads[idxs[k - 1]].e.noteType] ?? 1, BEAM_LEVELS[heads[idxs[k]].e.noteType] ?? 1);
-      for (let L = 1; L < lvl; L++) quad(tips[k - 1].t, tips[k].t, dir * L * BEAM_W, noteColor(heads[idxs[k]].e.noteType === heads[idxs[k - 1]].e.noteType ? heads[idxs[k - 1]].e : heads[idxs[k]].e));
+      for (let L = 1; L < lvl; L++) quad(tips[k - 1].t, tips[k].t, dir * L * BEAM_STEP, noteColor(heads[idxs[k]].e.noteType === heads[idxs[k - 1]].e.noteType ? heads[idxs[k - 1]].e : heads[idxs[k]].e));
     }
   }
   // ties: an arc from each chain's first piece to the piece that stops it (same note, same staff)
