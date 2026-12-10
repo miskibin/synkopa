@@ -377,10 +377,12 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
     let mut cursor = 0u64;
     let mut last_start = 0u64;
     let mut parsed_notes = 0usize;
-    // A pickup measure (`implicit="yes"`) advances by what it actually contains, not by its
-    // nominal signature length.
+    // A pickup measure (`implicit="yes"`, or an unmarked short first measure) shifts its
+    // notes to end at the barline; the grid itself always advances a full signature.
     let mut implicit_measure = false;
     let mut measure_max = 0u64;
+    // The measure's index within the part: only the first can be an unmarked pickup.
+    let mut measure_ix = 0u64;
     struct Builder {
         chord: bool,
         rest: bool,
@@ -422,6 +424,7 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                         divisions = 1.0;
                         measure_units = 0;
                         measure_start_beat = 0.0;
+                        measure_ix = 0;
                         out.parts.push(XmlPart { name: part_names.get(&cur_part_id).cloned().unwrap_or_default(), measures: Vec::new() });
                         cursor = 0;
                         last_start = 0;
@@ -659,13 +662,35 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                                     m.num, m.den
                                 ));
                             }
-                            // A pickup measure fills as far as its voices reached; a regular
-                            // measure lasts its signature's length.
-                            let advance = if implicit_measure { measure_max.max(1) } else { m.num as u64 * 192 / m.den as u64 };
+                            // A regular measure lasts its signature's length. A pickup
+                            // (anacrusis) — an explicit `implicit="yes"`, or, because many
+                            // engravers omit the mark, an unmarked FIRST measure filling at
+                            // most half its signature — keeps the grid too: its notes shift
+                            // to END at the barline, which is what an upbeat is. Bar numbers
+                            // then agree with the pattern's bar ruler and the pickup keeps
+                            // its sheet rhythm (it leads into bar 1 by exactly its own
+                            // length, instead of sitting a padded bar away from it). A
+                            // measure fuller than its signature advances by its content so
+                            // the next measure's positions stay clear of it.
+                            let signature = m.num as u64 * 192 / m.den as u64;
+                            let pickup = implicit_measure || (measure_ix == 0 && measure_max > 0 && measure_max * 2 < signature);
+                            let mut m = m;
+                            let advance = if implicit_measure && measure_max > signature {
+                                measure_max
+                            } else {
+                                if pickup && measure_max < signature {
+                                    let shift = signature - measure_max;
+                                    for nx in &mut m.notes {
+                                        nx.start += shift as u32;
+                                    }
+                                }
+                                signature
+                            };
                             measure_units += advance;
                             in_bounds(measure_units)?;
                             measure_start_beat += advance as f64 / 48.0;
                             part.measures.push(m);
+                            measure_ix += 1;
                         }
                     }
                     ("score-partwise", "part") => {}
@@ -1031,9 +1056,10 @@ mod tests {
     }
 
     #[test]
-    fn a_pickup_measure_advances_by_what_it_holds() {
-        // One quarter marked implicit in 4/4: the next measure's notes land at beat 1, and
-        // a tempo mark in the pickup's measure reads at beat 0.
+    fn a_pickup_measure_becomes_an_upbeat_at_the_barline() {
+        // One quarter marked implicit in 4/4: it shifts to end at the barline (the upbeat
+        // it is), bar 1 starts on the grid, and a tempo mark in the pickup's measure still
+        // reads at beat 0.
         let doc = r#"<?xml version="1.0"?><score-partwise version="4.0">
   <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
   <part id="P1">
@@ -1049,8 +1075,9 @@ mod tests {
 </score-partwise>"#;
         let f = parse(doc.as_bytes()).expect("parse");
         assert_eq!(f.tempo, vec![(0.0, 90.0)], "the pickup's tempo mark is its real beat");
+        assert_eq!(strip_rests(f.parts[0].measures[0].notes.clone()), vec![(60, 144, 48)], "the upbeat ends at the barline");
         let m2 = &f.parts[0].measures[1];
-        assert_eq!(strip_rests(m2.notes.clone()), vec![(62, 48, 192)], "measure 2 starts at beat 1");
+        assert_eq!(strip_rests(m2.notes.clone()), vec![(62, 192, 192)], "bar 1 starts on the grid");
     }
 
     #[test]
@@ -1070,9 +1097,9 @@ mod tests {
     }
 
     #[test]
-    fn a_one_unit_pickup_advances_by_one() {
-        // divisions = 48: a 1-unit (1/48) pickup advances the next measure by exactly one
-        // unit, not a padded minimum.
+    fn a_one_unit_pickup_sits_one_unit_before_the_barline() {
+        // divisions = 48: a 1-unit (1/48) pickup shifts to unit 191 — right against the
+        // barline — and bar 1 starts on the grid at 192.
         let doc = r#"<?xml version="1.0"?><score-partwise version="4.0">
   <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
   <part id="P1">
@@ -1086,8 +1113,9 @@ mod tests {
   </part>
 </score-partwise>"#;
         let f = parse(doc.as_bytes()).expect("parse");
+        assert_eq!(strip_rests(f.parts[0].measures[0].notes.clone()), vec![(60, 191, 1)], "against the barline");
         let m2 = &f.parts[0].measures[1];
-        assert_eq!(strip_rests(m2.notes.clone()), vec![(62, 1, 192)], "measure 2 starts one unit in");
+        assert_eq!(strip_rests(m2.notes.clone()), vec![(62, 192, 192)], "bar 1 starts on the grid");
     }
 
     #[test]
@@ -1146,5 +1174,55 @@ mod tests {
             let d: u64 = d.parse().expect("duration number");
             assert!(d <= 192, "backup {d} crosses the measure");
         }
+    }
+
+    #[test]
+    fn an_unmarked_pickup_measure_becomes_an_upbeat() {
+        // The Chopin-style file: no `implicit` attribute, but the first measure holds one
+        // quarter in a 3/4 signature. It shifts to end at the barline (the upbeat it is)
+        // and bar 1 follows on the grid, not behind a padded, misplaced full bar.
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>48</divisions><key><fifths>0</fifths></key><time><beats>3</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>E</step><octave>4</octave></pitch><duration>48</duration><voice>1</voice><type>quarter</type></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>A</step><octave>2</octave></pitch><duration>48</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>96</duration><voice>1</voice><type>half</type></note>
+    </measure>
+  </part>
+</score-partwise>"#;
+        let f = parse(xml.as_bytes()).expect("parse");
+        let mut got: Vec<(u32, u32, bool)> =
+            f.parts[0].measures.iter().flat_map(|m| m.notes.iter().copied()).map(|nx| (nx.start, nx.len, nx.rest)).collect();
+        got.sort_by_key(|x| (x.0, x.1));
+        assert_eq!(got, vec![(96, 48, false), (144, 48, false), (192, 96, false)], "upbeat at the barline, then on-grid bars: {got:?}");
+    }
+
+    #[test]
+    fn the_upbeat_pattern_notates_and_round_trips() {
+        // The imported upbeat (a quarter ending at bar 1) notates on the uniform grid —
+        // rests fill bar 0 ahead of it, the chords after it read whole — and exporting and
+        // re-parsing lands every note back on its pattern step.
+        let notes =
+            [n(64, 8.0, 4.0), n(45, 12.0, 4.0), n(57, 12.0, 4.0), n(60, 12.0, 4.0), n(72, 16.0, 4.0), n(45, 24.0, 4.0), n(72, 28.0, 4.0)];
+        let score = notate(&notes, 3.0, 36.0, Some(0), 1);
+        assert!(score.measures.iter().all(|m| m.units == 144), "the grid stays uniform");
+        let xml = String::from_utf8(write(&score, None, "Piano", None)).expect("utf8");
+        let f = parse(xml.as_bytes()).expect("parse");
+        let mut got: Vec<(u32, u32, u8)> = f.parts[0]
+            .measures
+            .iter()
+            .flat_map(|m| m.notes.iter().copied())
+            .filter(|nx| !nx.rest)
+            .map(|nx| (nx.start, nx.len, nx.midi.unwrap()))
+            .collect();
+        got.sort_by_key(|x| (x.0, x.2));
+        let mut want: Vec<(u32, u32, u8)> = notes.iter().map(|x| ((x.step * 12.0) as u32, (x.len * 12.0) as u32, x.midi)).collect();
+        want.sort_by_key(|x| (x.0, x.2));
+        assert_eq!(got, want, "every note back as it went in: {got:?} vs {want:?}");
     }
 }

@@ -608,19 +608,50 @@ pub fn notate_split(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Opt
         }
     }
 
+    // 2.5 Which staff each note reads on. Notes sounding together and near in pitch are one
+    //    hand's group and stay on one staff: the group goes where its LOWEST note belongs
+    //    (below the split = bass), so a chord straddling the split keeps its shape instead
+    //    of tearing at C4. A melody more than a fifth above the chord's top forms its own
+    //    group and keeps its own side. The assignment is per sounding onset and a note's
+    //    LAST onset wins the map, so a long held note reads whole on one staff (its final
+    //    group's side) instead of flipping mid-note — its tie chain stays in one voice and
+    //    reads across the barline either way.
+    const CHORD_GAP: u8 = 7;
+    let mut staff_of: HashMap<u32, u8> = HashMap::new();
+    {
+        let mut i = 0;
+        while i < segs.len() {
+            let n = 1 + segs[i + 1..].iter().take_while(|s| s.start == segs[i].start).count();
+            let mut sorted: Vec<(u8, u32)> = segs[i..i + n].iter().map(|s| (s.midi, s.note_ix)).collect();
+            sorted.sort_unstable();
+            let (mut cluster_low, mut cluster_staff) = (sorted[0].0, if sorted[0].0 < split { 2u8 } else { 1 });
+            staff_of.insert(sorted[0].1, cluster_staff);
+            for &(midi, ix) in sorted[1..].iter() {
+                if midi - cluster_low > CHORD_GAP {
+                    cluster_low = midi;
+                    cluster_staff = if midi < split { 2 } else { 1 };
+                }
+                staff_of.insert(ix, cluster_staff);
+            }
+            i += n;
+        }
+    }
+
     // 3. Per measure: grand-staff split, voices (on whole spans), then durations and rests.
     // Which voice a note lives in survives the barline: the importer re-joins a tie only
     // when the whole chain stays in one voice.
     let mut voice_of: HashMap<u32, u8> = HashMap::new();
     for m in 0..n_measures {
         let mut events: Vec<Temp> = Vec::new();
+        let lay = Layout { region, strong: &strong, prefer_flats, table: &table };
         for staff in 1..=2 {
             // A single-staff split (0 = all treble, >127 = all bass) leaves the other staff
             // out entirely: no notes can live there, so it emits nothing, rests included.
             if (split == 0 && staff == 2) || (split > 127 && staff == 1) {
                 continue;
             }
-            let mut list: Vec<Seg> = chopped[m as usize].iter().copied().filter(|s| (s.midi >= split) == (staff == 1)).collect();
+            let on_this = |s: &Seg| staff_of.get(&s.note_ix).copied().unwrap_or(if s.midi >= split { 1 } else { 2 }) == staff;
+            let mut list: Vec<Seg> = chopped[m as usize].iter().copied().filter(|s| on_this(s)).collect();
             if list.is_empty() {
                 push_measure_rest(&mut events, m, staff, mu);
                 continue;
@@ -713,7 +744,6 @@ pub fn notate_split(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Opt
                     score.dropped += split.len();
                 }
             }
-            let lay = Layout { region, strong: &strong, prefer_flats, table: &table };
             for (vi, voice) in voices.iter_mut().enumerate() {
                 let mut voice = std::mem::take(voice);
                 if voice.is_empty() {
@@ -1137,5 +1167,51 @@ mod tests {
         assert_eq!(s.measures.len(), 2);
         let rs = s.events.iter().filter(|e| e.rest && e.staff == 1).count();
         assert!(rs >= 2, "bar 2 rests: {rs}");
+    }
+
+    #[test]
+    fn a_chord_straddling_the_split_stays_whole() {
+        // The waltz accompaniment: A3-C4-E4 under a C5 melody, one onset. The chord reads
+        // whole on the bass staff (its lowest note decides); only the melody stays treble.
+        let notes = [n(57, 0.0, 4.0), n(60, 0.0, 4.0), n(64, 0.0, 4.0), n(72, 0.0, 4.0)];
+        let s = notate(&notes, 4.0, 8.0, Some(0), 1);
+        for midi in [57, 60, 64] {
+            let evs: Vec<&NotEvent> = notes_of(&s).iter().copied().filter(|e| e.midi == Some(midi)).collect();
+            assert_eq!(evs.len(), 1, "midi {midi} notated once: {evs:?}");
+            assert_eq!(evs[0].staff, 2, "midi {midi} reads on the bass staff with its chord");
+        }
+        let c5: Vec<&NotEvent> = notes_of(&s).iter().copied().filter(|e| e.midi == Some(72)).collect();
+        assert_eq!(c5[0].staff, 1, "the melody keeps the treble staff");
+    }
+
+    #[test]
+    fn a_melody_a_sixth_above_the_chord_stays_treble() {
+        // E4/G4/C5 over A2: the gap from the chord's top (E4..G4) to the melody is wider
+        // than a fifth, so the chord groups below the split while C5 stays on its own staff.
+        let notes = [n(52, 0.0, 4.0), n(64, 0.0, 4.0), n(67, 0.0, 4.0), n(72, 0.0, 4.0)];
+        let s = notate(&notes, 4.0, 8.0, Some(0), 1);
+        let st = |midi: u8| notes_of(&s).iter().copied().find(|e| e.midi == Some(midi)).unwrap().staff;
+        assert_eq!((st(52), st(64), st(67)), (2, 1, 1), "the split still holds without a straddle");
+        assert_eq!(st(72), 1);
+    }
+
+    #[test]
+    fn the_imported_upbeat_reads_before_bar_one() {
+        // What the importer lays out for a pickup score: the upbeat quarter ends at bar 1
+        // (its sheet rhythm — one beat leads into the downbeat), bar 0 fills with rests,
+        // and the silent staff takes the whole-bar rest a full empty bar deserves.
+        let notes = [n(64, 8.0, 4.0), n(45, 12.0, 4.0), n(57, 12.0, 4.0), n(60, 12.0, 4.0), n(72, 16.0, 4.0)];
+        let s = notate(&notes, 3.0, 24.0, Some(0), 1);
+        assert!(s.measures.iter().all(|m| m.units == 144), "the grid stays uniform: {:?}", s.measures);
+        let m0: Vec<&NotEvent> = s.events.iter().filter(|e| e.measure == 0).collect();
+        let e4 = m0.iter().find(|e| !e.rest).expect("the upbeat notates");
+        assert_eq!((e4.midi, e4.onset), (Some(64), 8.0), "the upbeat keeps its pattern time");
+        let treble_rests = m0.iter().filter(|e| e.rest && e.staff == 1).count();
+        assert_eq!(treble_rests, 1, "a half rest fills the beats ahead of the upbeat: {m0:?}");
+        let bass_rest = m0.iter().find(|e| e.rest && e.staff == 2).expect("the silent staff rests");
+        assert!(bass_rest.measure_rest, "a full empty bar takes the centered rest");
+        // and bar 1 carries the chord whole on the bass staff, melody on treble
+        let bar1: Vec<u8> = notes_of(&s).iter().copied().filter(|e| e.measure == 1).map(|e| e.staff).collect();
+        assert!(bar1.contains(&2) && bar1.contains(&1), "chord and melody split by hand, not tearing: {bar1:?}");
     }
 }
