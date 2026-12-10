@@ -10,7 +10,7 @@ import { commit } from '../state/edit';
 import { clamp, dbText } from '../lib/format';
 import { t } from '../lib/i18n';
 import { Icon } from './icons';
-import { SUGGESTED, SWATCHES } from '../lib/color';
+import { gradientColors, SUGGESTED, SWATCHES } from '../lib/color';
 import { INST_ICONS, InstIcon } from './instIcons';
 import { isPointerEvent, pressKeepsMenu } from './menuPress';
 import { PopupBoundary } from './PanelBoundary';
@@ -269,6 +269,9 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
                       }} />;
                     }}
                   </Match>
+                  <Match when={it.t === 'gradient' && it}>
+                    {i => <GradientPicker item={i()} />}
+                  </Match>
                 </Switch>
               )}
             </For>
@@ -347,6 +350,41 @@ function SwatchRow(props: { current?: string; pick: (c: string) => void }) {
       }>
         <button class="swmore" title={t('d.ui.colorMore')} onClick={() => setMore(true)}>…</button>
       </Show>
+    </div>
+  );
+}
+
+/** FL-style two-endpoint gradient picker: choose start & end colours, preview the sweep, apply in one undo step. */
+function GradientPicker(props: { item: Extract<MenuItem, { t: 'gradient' }> }) {
+  const [from, setFrom] = createSignal(props.item.from || '#4f8ef7');
+  const [to, setTo] = createSignal(props.item.to || '#e05a8a');
+  const colors = () => gradientColors(from(), to(), props.item.count);
+  const apply = () => { const cols = colors(); closeMenu(); props.item.apply(cols); };
+  const row = (label: string, val: () => string, set: (c: string) => void) => (
+    <div class="gradrow">
+      <span class="gradlbl">{label}</span>
+      <div class="swatches">
+        <For each={SWATCHES.slice(0, 12)}>{c => (
+          <button type="button" title={c} style={{ background: c, 'box-shadow': c.toLowerCase() === val().toLowerCase() ? '0 0 0 2px var(--fg-hi)' : 'none' }}
+            onClick={() => set(c)} />
+        )}</For>
+        <label class="swmore" title={t('d.ui.colorCustom')}>
+          <input type="color" value={val()} onInput={e => set(e.currentTarget.value)} />
+          <span>+</span>
+        </label>
+      </div>
+    </div>
+  );
+  return (
+    <div class="gradpick" onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); apply(); } else if (e.key === 'Escape') { e.preventDefault(); closeMenu(); } }}>
+      {row(t('a.ui.gradientFrom'), from, setFrom)}
+      {row(t('a.ui.gradientTo'), to, setTo)}
+      <div class="gradbar" aria-label={t('a.ui.gradientTitle', { n: props.item.count })}>
+        <For each={colors()}>{c => <span style={{ background: c }} />}</For>
+      </div>
+      <div class="gradact">
+        <button type="button" class="gradapply" onClick={apply}>{t('a.ui.gradientApply')}</button>
+      </div>
     </div>
   );
 }

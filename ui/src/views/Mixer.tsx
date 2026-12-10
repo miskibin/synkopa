@@ -22,7 +22,7 @@ import { locateMatches } from '../state/locate';
 import { MiniKnob } from '../ui/Knob';
 import { heardInserts, insName, S } from '../state/store';
 import { tele } from '../state/telemetry';
-import { detached, openMenu, openRename, say, setU, U, type MenuItem } from '../state/ui';
+import { detached, openGradient, openMenu, openRename, say, setU, U, type MenuItem } from '../state/ui';
 import { elementAt, query } from '../ui/surfaces';
 import { dragCursor, KNOB_TRAVEL, knobDblPress, knobDrag, lockDrag, track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
@@ -106,6 +106,12 @@ function openStripMenu(x: number, y: number, id: Id) {
     { t: 'title', label: insName(m) },
     { t: 'item', label: tr('c.mix.rename'), act: () => openRename(x, y, m.name, v => A.setInsert(id, { name: v }, tr('c.mix.undoName'))) },
     { t: 'swatches', current: m.color, pick: col => A.setInsert(id, { color: col }, tr('c.mix.undoColor')) },
+    ...((() => {
+      const selIds = A.selectedInserts();
+      const sel = S.project.inserts.filter(v => selIds.includes(v.id));
+      if (sel.length < 2 || !selIds.includes(id)) return [];
+      return [{ t: 'item', label: tr('a.ui.gradient'), act: () => openGradient(x, y, sel[0].color || '#4f8ef7', sel[sel.length - 1].color || '#e05a8a', sel.length, cols => A.gradientInserts(sel.map(v => v.id), cols)) } as MenuItem];
+    })()),
     { t: 'sep' },
     { t: 'item', label: tr('c.mix.addFx'), act: () => openFxMenu(x, y, id) },
     { t: 'sub', label: tr('c.mix.fxChain'), items: chainItems(x, y, m) },

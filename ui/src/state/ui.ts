@@ -56,6 +56,7 @@ export type MenuItem =
   | { t: 'icons'; current?: string | null; suggested?: string | null; color?: string; pick: (id: string | null) => void }
   | { t: 'gain'; clipId: Id }
   | { t: 'rename'; value: string; done: (v: string) => void }
+  | { t: 'gradient'; from: string; to: string; count: number; apply: (colors: string[]) => void }
   /** A row of small toggle buttons (one click picks, menu stays coherent with the current value). */
   | { t: 'chips'; label?: string; options: string[]; optionLabels?: string[]; active: number; pick: (i: number) => void; disabled?: boolean; close?: boolean };
 
@@ -242,4 +243,10 @@ export function openMenu(x: number, y: number, items: MenuItem[], h = 300) {
 }
 export function openRename(x: number, y: number, value: string, done: (v: string) => void, title = t('d.ui.renameTitle')) {
   openMenu(x, y, [{ t: 'title', label: title }, { t: 'rename', value, done }], 80);
+}
+export function openGradient(x: number, y: number, from: string, to: string, count: number, apply: (colors: string[]) => void) {
+  openMenu(x, y, [
+    { t: 'title', label: t('a.ui.gradientTitle', { n: count }) },
+    { t: 'gradient', from, to, count, apply },
+  ], 210);
 }

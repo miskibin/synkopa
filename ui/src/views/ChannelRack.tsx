@@ -425,7 +425,7 @@ function Rack(props: { z: number; docked?: boolean }) {
   };
   const openChannelMenu = (c: Channel, e: MouseEvent) => {
     e.preventDefault();
-    selectChannel(c.id);
+    if (!isChannelSelected(c.id)) selectChannel(c.id);
     chanMenu(c, e.clientX, e.clientY, [
       { t: 'item', label: t('b.rk.copyNotes'), kbd: 'Ctrl+C', disabled: !pt().notes.some(n => n.ch === c.id), act: () => editClipboard(c, 'c') },
       { t: 'item', label: t('b.rk.gestPaste'), kbd: 'Ctrl+V', disabled: rackClip == null, act: () => editClipboard(c, 'v') },
