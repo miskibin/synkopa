@@ -195,7 +195,8 @@ test('Add Channel lists every VST3 instrument and opens the sample library separ
   await expect(menu.getByText('Kicks', { exact: true })).toHaveCount(0);
 
   await app.evaluate(() => window.dispatchEvent(new Event('finish-test-plugin-scan')));
-  await expect(menu.locator('.devicon.ext.inst')).toHaveCount(17);
+  await expect(menu.locator('.devicon.ext.inst')).toHaveCount(18);
+  await expect(menu.getByRole('menuitem', { name: 'Surge XT', exact: true })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: 'Extra instrument 13', exact: true })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: 'Serum FX', exact: true })).toHaveCount(0);
   await menu.getByRole('menuitem', { name: 'Serum', exact: true }).click();
