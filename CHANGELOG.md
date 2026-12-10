@@ -4,11 +4,21 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
-## Unreleased
+## 0.9.53 — 2026-12-10
 
 ### Added
 
+- **Synth 2.0.** Explore new wavetables, expressive presets, stereo unison, textured noise, a tempo-synced arpeggiator and a redesigned synth interface with interactive filter and envelope controls.
+- **CLAP plugins.** Add third-party CLAP instruments and effects on Windows, Linux and macOS, with plugin scanning, native editors, parameter automation and project state saving.
+- **Bake sung lyrics.** Add lyrics to notes, install a voicebank from the Library and bake a pattern into a vocal audio clip while keeping the original notes editable.
+- **Smarter track organization.** Track names and colors can follow their musical content, with take classification and improved channel splitting.
+
 - **Plugin windows on macOS.** A VST3 instrument or effect with its own editor now opens it on a Mac too, under Synkopa's header with the channel's LED, PAN, VOL and mixer box, the gear for the parameter list, the pin and the close button. The windows float above Synkopa while it is the active app; pin one to keep it on top of other apps. With the typing piano on, the letter rows, Space and Synkopa's shortcuts keep working while a plugin window is in front (the keyboard button in the header gives every key to the plugin instead).
+
+### Fixed
+
+- Recorded MIDI takes once again follow the length of their notes.
+- Improved handling of CLAP parameter rescans and voicebank archive paths.
 
 ## 0.9.52 — 2026-12-10
 

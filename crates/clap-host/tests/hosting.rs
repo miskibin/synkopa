@@ -2,7 +2,7 @@
 //! shared library (C ABI), covering discovery, effect processing, parameter
 //! automation, latency reporting, state round-trip, and instrument note rendering.
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod real_clap {
     use std::path::{Path, PathBuf};
     use std::process::Command;
@@ -416,14 +416,15 @@ const clap_plugin_entry_t clap_entry = {
             let src = dir.join("test_plugin.c");
             let out = dir.join("test_plugin.clap");
             std::fs::write(&src, PLUGIN_C).unwrap();
-            let status = Command::new("gcc")
-                .args(["-shared", "-fPIC", "-O2", "-o"])
+            let link_mode = if cfg!(target_os = "macos") { "-dynamiclib" } else { "-shared" };
+            let status = Command::new("cc")
+                .args([link_mode, "-fPIC", "-O2", "-o"])
                 .arg(&out)
                 .arg(&src)
                 .arg("-lm")
                 .status()
-                .expect("gcc must be available to compile test CLAP plugin");
-            assert!(status.success(), "gcc failed compiling test CLAP plugin");
+                .expect("cc must be available to compile test CLAP plugin");
+            assert!(status.success(), "cc failed compiling test CLAP plugin");
             out
         })
     }

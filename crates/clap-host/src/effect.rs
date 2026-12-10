@@ -616,14 +616,21 @@ impl Shared {
         let mut rt_table: Vec<RtParamEntry> =
             fresh.iter().map(|s| RtParamEntry { id: s.id, min: s.min, max: s.max, cookie: s.cookie }).collect();
         rt_table.sort_by_key(|p| p.id);
-        let next_gen = self.param_gen.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+        let next_gen = self.param_gen.load(Ordering::Acquire).wrapping_add(1);
         // Drain any old tables returned from the audio thread so they are freed here.
         {
             let mut garbage = self.rt_table_garbage_rx.lock();
             while garbage.pop().is_ok() {}
         }
-        let _ = self.rt_table_tx.lock().push((next_gen, rt_table));
-        *self.specs.lock() = fresh;
+        // Publish the generation and UI descriptors only if the audio thread
+        // can receive the corresponding table. Otherwise retry the rescan.
+        let mut specs = self.specs.lock();
+        if self.rt_table_tx.lock().push((next_gen, rt_table)).is_ok() {
+            *specs = fresh;
+            self.param_gen.store(next_gen, Ordering::Release);
+        } else {
+            unsafe { (*self.core.host_state).params_rescan_flags.fetch_or(flags, Ordering::Release) };
+        }
     }
 
     /// Perform a deactivate -> rescan -> activate -> latency-refresh cycle on the main thread
