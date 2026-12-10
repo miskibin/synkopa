@@ -25,14 +25,15 @@ use crate::sys::{
     clap_audio_buffer, clap_audio_port_info, clap_event_header, clap_event_midi, clap_event_note, clap_event_note_expression,
     clap_event_param_value, clap_event_transport, clap_host, clap_host_gui, clap_host_latency, clap_host_log, clap_host_params,
     clap_host_posix_fd_support, clap_host_state, clap_host_thread_check, clap_host_timer_support, clap_id, clap_input_events, clap_istream,
-    clap_ostream, clap_output_events, clap_param_info, clap_plugin, clap_plugin_audio_ports, clap_plugin_gui, clap_plugin_latency,
-    clap_plugin_params, clap_plugin_posix_fd_support, clap_plugin_state, clap_plugin_timer_support, clap_process, CLAP_BEATTIME_FACTOR,
-    CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, CLAP_EVENT_NOTE_EXPRESSION, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON, CLAP_EVENT_PARAM_VALUE,
-    CLAP_EVENT_TRANSPORT, CLAP_EXT_AUDIO_PORTS, CLAP_EXT_GUI, CLAP_EXT_LATENCY, CLAP_EXT_LOG, CLAP_EXT_PARAMS, CLAP_EXT_POSIX_FD_SUPPORT,
-    CLAP_EXT_STATE, CLAP_EXT_THREAD_CHECK, CLAP_EXT_TIMER_SUPPORT, CLAP_NOTE_EXPRESSION_TUNING, CLAP_PARAM_IS_BYPASS, CLAP_PARAM_IS_HIDDEN,
-    CLAP_PARAM_IS_READONLY, CLAP_POSIX_FD_READ, CLAP_PROCESS_ERROR, CLAP_SECTIME_FACTOR, CLAP_TRANSPORT_HAS_BEATS_TIMELINE,
-    CLAP_TRANSPORT_HAS_SECONDS_TIMELINE, CLAP_TRANSPORT_HAS_TEMPO, CLAP_TRANSPORT_HAS_TIME_SIGNATURE, CLAP_TRANSPORT_IS_PLAYING,
-    CLAP_VERSION,
+    clap_note_port_info, clap_ostream, clap_output_events, clap_param_info, clap_plugin, clap_plugin_audio_ports, clap_plugin_gui,
+    clap_plugin_latency, clap_plugin_note_ports, clap_plugin_params, clap_plugin_posix_fd_support, clap_plugin_state,
+    clap_plugin_timer_support, clap_process, CLAP_BEATTIME_FACTOR, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, CLAP_EVENT_NOTE_EXPRESSION,
+    CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON, CLAP_EVENT_PARAM_VALUE, CLAP_EVENT_TRANSPORT, CLAP_EXT_AUDIO_PORTS, CLAP_EXT_GUI,
+    CLAP_EXT_LATENCY, CLAP_EXT_LOG, CLAP_EXT_NOTE_PORTS, CLAP_EXT_PARAMS, CLAP_EXT_POSIX_FD_SUPPORT, CLAP_EXT_STATE, CLAP_EXT_THREAD_CHECK,
+    CLAP_EXT_TIMER_SUPPORT, CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_MIDI, CLAP_NOTE_EXPRESSION_TUNING, CLAP_PARAM_IS_BYPASS,
+    CLAP_PARAM_IS_HIDDEN, CLAP_PARAM_IS_READONLY, CLAP_POSIX_FD_READ, CLAP_PROCESS_ERROR, CLAP_SECTIME_FACTOR,
+    CLAP_TRANSPORT_HAS_BEATS_TIMELINE, CLAP_TRANSPORT_HAS_SECONDS_TIMELINE, CLAP_TRANSPORT_HAS_TEMPO, CLAP_TRANSPORT_HAS_TIME_SIGNATURE,
+    CLAP_TRANSPORT_IS_PLAYING, CLAP_VERSION,
 };
 
 /// Maximum state blob accepted from a plugin (64 MiB, matching `wave-vst3`).
@@ -105,6 +106,22 @@ impl RtParamEntry {
     }
 }
 
+/// Message sent from the main thread to the RT thread over the lock-free parameter ring.
+#[derive(Debug, Clone, Copy)]
+enum ParamMsg {
+    /// Set parameter value directly using freshly-resolved plain value & cookie.
+    Set { id: u32, plain: f64, cookie: usize },
+    /// Update an `RtParamEntry` (range/cookie) after `host_params_rescan`.
+    UpdateEntry(RtParamEntry),
+}
+
+/// How an instrument expects note-on/note-off events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NoteMode {
+    Clap,
+    Midi,
+}
+
 /// Host data attached to `clap_host.host_data`.
 struct HostState {
     plugin_ptr: AtomicUsize,
@@ -113,10 +130,14 @@ struct HostState {
     processing: Arc<AtomicBool>,
     dirty: AtomicBool,
     latency_changed: AtomicBool,
+    restart_requested: AtomicBool,
+    callback_requested: AtomicBool,
+    params_rescan_flags: AtomicU32,
     gui_requests: Arc<GuiRequests>,
     next_timer_id: AtomicU32,
     timers: Mutex<HashMap<u32, SourceKey>>,
     fds: Mutex<HashMap<i32, SourceKey>>,
+    callback_timer: Mutex<Option<SourceKey>>,
 }
 
 static HOST_THREAD_CHECK: clap_host_thread_check =
@@ -174,20 +195,25 @@ unsafe extern "C" fn host_get_extension(_host: *const clap_host, id: *const c_ch
     }
 }
 
-unsafe extern "C" fn host_request_restart(_host: *const clap_host) {}
+unsafe extern "C" fn host_request_restart(host: *const clap_host) {
+    if let Some(s) = host_state(host) {
+        s.restart_requested.store(true, Ordering::Release);
+    }
+}
 unsafe extern "C" fn host_request_process(_host: *const clap_host) {}
 
 unsafe extern "C" fn host_request_callback(host: *const clap_host) {
-    if host.is_null() {
+    let Some(state) = host_state(host) else {
         return;
-    }
-    let data = unsafe { (*host).host_data }.cast::<HostState>();
-    if data.is_null() {
-        return;
-    }
-    let state = unsafe { &*data };
+    };
     let ptr = state.plugin_ptr.load(Ordering::Acquire);
     if ptr == 0 {
+        return;
+    }
+    // Never allocate or touch the UI dispatcher from the real-time audio thread:
+    // set a lock-free atomic flag that the UI event loop drains on the main thread.
+    if is_audio_thread() {
+        state.callback_requested.store(true, Ordering::Release);
         return;
     }
     let alive = Arc::clone(&state.alive);
@@ -210,9 +236,10 @@ unsafe extern "C" fn host_is_audio_thread(_host: *const clap_host) -> bool {
     is_audio_thread()
 }
 
-unsafe extern "C" fn host_params_rescan(host: *const clap_host, _flags: u32) {
+unsafe extern "C" fn host_params_rescan(host: *const clap_host, flags: u32) {
     if let Some(s) = host_state(host) {
         s.dirty.store(true, Ordering::Release);
+        s.params_rescan_flags.fetch_or(flags.max(1), Ordering::Release);
     }
 }
 
@@ -455,6 +482,9 @@ impl Drop for PluginCore {
             let state = host_state_addr as *mut HostState;
             unsafe {
                 if let Some(ev_loop) = event_loop::current() {
+                    if let Some(key) = (*state).callback_timer.lock().take() {
+                        ev_loop.remove(key);
+                    }
                     for (_, key) in (*state).timers.lock().drain() {
                         ev_loop.remove(key);
                     }
@@ -486,14 +516,76 @@ impl Drop for PluginCore {
 
 struct Shared {
     info: PluginInfo,
+    /// Held on the UI thread while the editor is open; declared before `core` and
+    /// explicitly closed on the main thread in `Drop` so it never outlives the plugin.
+    editor: Mutex<Option<SendEditor>>,
     core: Arc<PluginCore>,
-    specs: Vec<ParamSpec>,
-    param_tx: Mutex<rtrb::Producer<(u32, f64)>>,
+    specs: Mutex<Vec<ParamSpec>>,
+    param_tx: Mutex<rtrb::Producer<ParamMsg>>,
     latency: AtomicU32,
     gui_requests: Arc<GuiRequests>,
     editor_open: Arc<AtomicBool>,
-    /// Held on the UI thread while the editor is open.
-    editor: Mutex<Option<SendEditor>>,
+}
+
+impl Drop for Shared {
+    fn drop(&mut self) {
+        if let Some(ed) = self.editor.get_mut().take() {
+            on_main_thread(move || drop(ed));
+        }
+        self.editor_open.store(false, Ordering::Release);
+    }
+}
+
+impl Shared {
+    /// Re-query parameter descriptors if the plugin called `host_params_rescan`.
+    /// Must be called on the main thread.
+    fn refresh_params_on_main(&self) {
+        let flags = unsafe { (*self.core.host_state).params_rescan_flags.swap(0, Ordering::AcqRel) };
+        if flags == 0 {
+            return;
+        }
+        let fresh = query_params(self.core.plugin, self.core.params_ext);
+        {
+            let mut tx = self.param_tx.lock();
+            for s in &fresh {
+                let _ = tx.push(ParamMsg::UpdateEntry(RtParamEntry { id: s.id, min: s.min, max: s.max, cookie: s.cookie }));
+            }
+        }
+        *self.specs.lock() = fresh;
+    }
+
+    /// Perform a pending `request_restart` cycle on the main thread when idle.
+    fn service_restart_if_idle(&self) {
+        let state = unsafe { &*self.core.host_state };
+        if !state.restart_requested.load(Ordering::Acquire) || self.core.processing.load(Ordering::Acquire) {
+            return;
+        }
+        if !state.restart_requested.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        let core = Arc::clone(&self.core);
+        let lat = on_main_thread(move || {
+            if core.processing.load(Ordering::Acquire) {
+                unsafe { (*core.host_state).restart_requested.store(true, Ordering::Release) };
+                return read_latency(&core);
+            }
+            let sr = *core.sample_rate.lock();
+            let block = *core.max_block.lock();
+            let p = unsafe { &*core.plugin };
+            if core.activated.swap(false, Ordering::AcqRel) {
+                if let Some(deact) = p.deactivate {
+                    unsafe { deact(core.plugin) };
+                }
+            }
+            if let Some(act) = p.activate {
+                if unsafe { act(core.plugin, sr, 1, block) } {
+                    core.activated.store(true, Ordering::Release);
+                }
+            }
+            read_latency(&core)
+        });
+        self.latency.store(lat, Ordering::Release);
+    }
 }
 
 /// Wrapper so `EditorSession` can be stored inside `Shared` (all access is on the UI thread).
@@ -518,15 +610,18 @@ impl ClapHandle {
     }
 
     pub fn params(&self) -> Vec<ParamInfo> {
+        self.shared.service_restart_if_idle();
         let shared = Arc::clone(&self.shared);
         on_main_thread(move || {
+            shared.refresh_params_on_main();
             let ext = shared.core.params_ext;
             if ext.is_null() {
                 return Vec::new();
             }
             let p_ext = unsafe { &*ext };
-            let mut out = Vec::with_capacity(shared.specs.len());
-            for spec in &shared.specs {
+            let specs = shared.specs.lock();
+            let mut out = Vec::with_capacity(specs.len());
+            for spec in specs.iter() {
                 if !spec.visible {
                     continue;
                 }
@@ -550,18 +645,24 @@ impl ClapHandle {
     }
 
     pub fn set_param(&self, id: u32, value: f64) -> Result<(), ClapError> {
-        let Some(spec) = self.shared.specs.iter().find(|s| s.id == id) else {
-            return Err(ClapError::UnknownParam(id));
-        };
+        if unsafe { (*self.shared.core.host_state).params_rescan_flags.load(Ordering::Acquire) } != 0 {
+            let shared = Arc::clone(&self.shared);
+            on_main_thread(move || shared.refresh_params_on_main());
+        }
         let norm = value.clamp(0.0, 1.0);
-        let _ = self.shared.param_tx.lock().push((id, norm));
+        let (plain, cookie) = {
+            let specs = self.shared.specs.lock();
+            let Some(spec) = specs.iter().find(|s| s.id == id) else {
+                return Err(ClapError::UnknownParam(id));
+            };
+            (spec.denormalize(norm), spec.cookie)
+        };
+        let _ = self.shared.param_tx.lock().push(ParamMsg::Set { id, plain, cookie });
         unsafe {
             (*self.shared.core.host_state).dirty.store(true, Ordering::Release);
         }
         // Also flush on main thread when the plugin is idle so `params()` reflects the new value
         // even when playback is paused.
-        let plain = spec.denormalize(norm);
-        let cookie = spec.cookie;
         let core = Arc::clone(&self.shared.core);
         if !core.processing.load(Ordering::Acquire) && !core.params_ext.is_null() {
             on_main_thread(move || {
@@ -859,7 +960,16 @@ impl InEventQueue {
     }
 
     fn sort_by_time(&mut self) {
-        self.items.sort_by_key(EventItem::time);
+        // In-place stable insertion sort: zero heap allocations on the audio thread
+        // and O(n) when events arrive nearly sorted.
+        let len = self.items.len();
+        for i in 1..len {
+            let mut j = i;
+            while j > 0 && self.items[j - 1].time() > self.items[j].time() {
+                self.items.swap(j - 1, j);
+                j -= 1;
+            }
+        }
     }
 
     fn as_clap_input_events(&self) -> clap_input_events {
@@ -951,13 +1061,14 @@ impl PortBuffers {
 struct RtRunner {
     core: Arc<PluginCore>,
     shared: Arc<Shared>,
-    param_rx: rtrb::Consumer<(u32, f64)>,
+    param_rx: rtrb::Consumer<ParamMsg>,
     rt_params: Vec<RtParamEntry>,
     in_ports: Vec<PortBuffers>,
     out_ports: Vec<PortBuffers>,
     clap_in: Vec<clap_audio_buffer>,
     clap_out: Vec<clap_audio_buffer>,
     events: InEventQueue,
+    note_mode: NoteMode,
     steady_time: i64,
     max_block: usize,
 }
@@ -970,13 +1081,14 @@ impl RtRunner {
     fn new(
         core: Arc<PluginCore>,
         shared: Arc<Shared>,
-        param_rx: rtrb::Consumer<(u32, f64)>,
+        param_rx: rtrb::Consumer<ParamMsg>,
         in_port_channels: &[usize],
         out_port_channels: &[usize],
+        note_mode: NoteMode,
         max_block: usize,
     ) -> Self {
         let mut rt_params: Vec<RtParamEntry> =
-            shared.specs.iter().map(|s| RtParamEntry { id: s.id, min: s.min, max: s.max, cookie: s.cookie }).collect();
+            shared.specs.lock().iter().map(|s| RtParamEntry { id: s.id, min: s.min, max: s.max, cookie: s.cookie }).collect();
         rt_params.sort_by_key(|p| p.id);
 
         let in_ports: Vec<PortBuffers> = in_port_channels.iter().map(|&ch| PortBuffers::new(ch, max_block)).collect();
@@ -993,6 +1105,7 @@ impl RtRunner {
             clap_in,
             clap_out,
             events: InEventQueue::with_capacity(EVENT_CAPACITY),
+            note_mode,
             steady_time: 0,
             max_block: max_block.max(1),
         }
@@ -1011,7 +1124,8 @@ impl RtRunner {
 
         let cur_sr = *self.core.sample_rate.lock();
         let cur_block = *self.core.max_block.lock() as usize;
-        if (cur_sr - target_sr).abs() < 0.5 && target_block <= cur_block && self.core.activated.load(Ordering::Acquire) {
+        let restart = unsafe { (*self.core.host_state).restart_requested.swap(false, Ordering::AcqRel) };
+        if !restart && (cur_sr - target_sr).abs() < 0.5 && target_block <= cur_block && self.core.activated.load(Ordering::Acquire) {
             return;
         }
         let core = Arc::clone(&self.core);
@@ -1052,8 +1166,21 @@ impl RtRunner {
     }
 
     fn drain_param_ring(&mut self) {
-        while let Ok((id, norm)) = self.param_rx.pop() {
-            self.push_param_normalized(id, norm);
+        let budget = self.param_rx.slots().min(PARAM_RING_CAPACITY);
+        for _ in 0..budget {
+            let Ok(msg) = self.param_rx.pop() else {
+                break;
+            };
+            match msg {
+                ParamMsg::Set { id, plain, cookie } => {
+                    self.events.push_param(0, id, cookie as *mut c_void, plain);
+                }
+                ParamMsg::UpdateEntry(entry) => {
+                    if let Ok(idx) = self.rt_params.binary_search_by_key(&entry.id, |p| p.id) {
+                        self.rt_params[idx] = entry;
+                    }
+                }
+            }
         }
     }
 
@@ -1224,18 +1351,31 @@ impl Instrument for ClapInstrument {
         if frames == 0 {
             return;
         }
+        for port in &mut self.runner.in_ports {
+            port.zero(frames);
+        }
         self.runner.drain_param_ring();
+        let midi_notes = self.runner.note_mode == NoteMode::Midi;
         for ev in events {
             let t = ev.offset.min(frames.saturating_sub(1) as u32);
             match ev.msg {
                 InstMsg::NoteOn { key, vel, id, tuning } => {
-                    self.runner.events.push_note(t, CLAP_EVENT_NOTE_ON, key, id, f64::from(vel.clamp(0.0, 1.0)));
-                    if tuning.abs() > 1e-4 {
-                        self.runner.events.push_tuning(t, key, id, f64::from(tuning) / 100.0);
+                    if midi_notes {
+                        let v = (vel.clamp(0.0, 1.0) * 127.0).round().clamp(1.0, 127.0) as u8;
+                        self.runner.events.push_midi(t, [0x90, key & 0x7f, v]);
+                    } else {
+                        self.runner.events.push_note(t, CLAP_EVENT_NOTE_ON, key, id, f64::from(vel.clamp(0.0, 1.0)));
+                        if tuning.abs() > 1e-4 {
+                            self.runner.events.push_tuning(t, key, id, f64::from(tuning) / 100.0);
+                        }
                     }
                 }
                 InstMsg::NoteOff { key, id } => {
-                    self.runner.events.push_note(t, CLAP_EVENT_NOTE_OFF, key, id, 0.0);
+                    if midi_notes {
+                        self.runner.events.push_midi(t, [0x80, key & 0x7f, 0]);
+                    } else {
+                        self.runner.events.push_note(t, CLAP_EVENT_NOTE_OFF, key, id, 0.0);
+                    }
                 }
                 InstMsg::Bend(value) => {
                     let raw = (value.clamp(0.0, 1.0) * 16383.0).round() as u16;
@@ -1318,10 +1458,14 @@ fn create_core(
             processing: Arc::clone(&processing),
             dirty: AtomicBool::new(false),
             latency_changed: AtomicBool::new(false),
+            restart_requested: AtomicBool::new(false),
+            callback_requested: AtomicBool::new(false),
+            params_rescan_flags: AtomicU32::new(0),
             gui_requests: Arc::clone(&gui_requests),
             next_timer_id: AtomicU32::new(1),
             timers: Mutex::new(HashMap::new()),
             fds: Mutex::new(HashMap::new()),
+            callback_timer: Mutex::new(None),
         }));
         let host = Box::into_raw(Box::new(clap_host {
             clap_version: CLAP_VERSION,
@@ -1336,13 +1480,34 @@ fn create_core(
             request_callback: Some(host_request_callback),
         }));
 
+        let cleanup_failed = |plugin: Option<*const clap_plugin>, host: *mut clap_host, host_state: *mut HostState| unsafe {
+            (*host_state).alive.store(false, Ordering::Release);
+            (*host_state).plugin_ptr.store(0, Ordering::Release);
+            (*host_state).params_ext_ptr.store(0, Ordering::Release);
+            if let Some(ev_loop) = event_loop::current() {
+                if let Some(key) = (*host_state).callback_timer.lock().take() {
+                    ev_loop.remove(key);
+                }
+                for (_, key) in (*host_state).timers.lock().drain() {
+                    ev_loop.remove(key);
+                }
+                for (_, key) in (*host_state).fds.lock().drain() {
+                    ev_loop.remove(key);
+                }
+            }
+            if let Some(p) = plugin {
+                if let Some(destroy) = (*p).destroy {
+                    destroy(p);
+                }
+            }
+            drop(Box::from_raw(host));
+            drop(Box::from_raw(host_state));
+        };
+
         let plugin = match unsafe { module.create_plugin(host, &cid_owned) } {
             Ok(p) => p,
             Err(e) => {
-                unsafe {
-                    drop(Box::from_raw(host));
-                    drop(Box::from_raw(host_state));
-                }
+                cleanup_failed(None, host, host_state);
                 return Err(e);
             }
         };
@@ -1350,14 +1515,7 @@ fn create_core(
 
         let init_ok = unsafe { (*plugin).init.is_some_and(|f| f(plugin)) };
         if !init_ok {
-            unsafe {
-                (*host_state).plugin_ptr.store(0, Ordering::Release);
-                if let Some(destroy) = (*plugin).destroy {
-                    destroy(plugin);
-                }
-                drop(Box::from_raw(host));
-                drop(Box::from_raw(host_state));
-            }
+            cleanup_failed(Some(plugin), host, host_state);
             return Err(ClapError::PluginCall { id: cid_owned, step: "init" });
         }
 
@@ -1369,23 +1527,11 @@ fn create_core(
         let state_ext = get_ext(CLAP_EXT_STATE).cast::<clap_plugin_state>();
         let latency_ext = get_ext(CLAP_EXT_LATENCY).cast::<clap_plugin_latency>();
         let audio_ports_ext = get_ext(CLAP_EXT_AUDIO_PORTS).cast::<clap_plugin_audio_ports>();
+        let note_ports_ext = get_ext(CLAP_EXT_NOTE_PORTS).cast::<clap_plugin_note_ports>();
         let gui_ext = get_ext(CLAP_EXT_GUI).cast::<clap_plugin_gui>();
 
-        // Query audio ports (default to stereo if plugin doesn't implement audio-ports).
-        let (in_channels, out_channels) = query_audio_ports(plugin, audio_ports_ext, instrument);
-        if out_channels.is_empty() {
-            unsafe {
-                (*host_state).plugin_ptr.store(0, Ordering::Release);
-                if let Some(destroy) = (*plugin).destroy {
-                    destroy(plugin);
-                }
-                drop(Box::from_raw(host));
-                drop(Box::from_raw(host_state));
-            }
-            return Err(ClapError::NoAudioOutput);
-        }
-
-        // Load saved state before activating (CLAP spec recommends loading state while deactivated).
+        // Load saved state BEFORE querying audio/note ports and params so any layout
+        // or parameter changes carried by the preset are reflected in `RtRunner`.
         if let Some(bytes) = state_owned.as_deref() {
             if !bytes.is_empty() && !state_ext.is_null() {
                 if let Some(load) = unsafe { (*state_ext).load } {
@@ -1399,21 +1545,46 @@ fn create_core(
             }
         }
 
-        // Query parameter descriptors.
+        // Query audio ports (preserving declared inputs even on instruments).
+        let (in_channels, out_channels) = query_audio_ports(plugin, audio_ports_ext, instrument);
+        if out_channels.is_empty() {
+            cleanup_failed(Some(plugin), host, host_state);
+            return Err(ClapError::NoAudioOutput);
+        }
+
+        let note_mode = if instrument { query_note_mode(plugin, note_ports_ext) } else { NoteMode::Clap };
+
+        // Query parameter descriptors after state load.
         let specs = query_params(plugin, params_ext);
 
         // Activate plugin.
         let act_ok = unsafe { (*plugin).activate.is_some_and(|f| f(plugin, sr, 1, block)) };
         if !act_ok {
-            unsafe {
-                (*host_state).plugin_ptr.store(0, Ordering::Release);
-                if let Some(destroy) = (*plugin).destroy {
-                    destroy(plugin);
-                }
-                drop(Box::from_raw(host));
-                drop(Box::from_raw(host_state));
-            }
+            cleanup_failed(Some(plugin), host, host_state);
             return Err(ClapError::PluginCall { id: cid_owned, step: "activate" });
+        }
+
+        // Drain audio-thread `request_callback()` flags on the UI event loop without allocating on RT.
+        if let Some(ev_loop) = event_loop::current() {
+            let state_addr = host_state as usize;
+            let plugin_addr = plugin as usize;
+            let alive_cb = Arc::clone(&alive);
+            let key = ev_loop.add_timer(
+                Duration::from_millis(16),
+                Box::new(move || {
+                    if !alive_cb.load(Ordering::Acquire) {
+                        return;
+                    }
+                    let s = unsafe { &*(state_addr as *const HostState) };
+                    if s.callback_requested.swap(false, Ordering::AcqRel) {
+                        let p = plugin_addr as *const clap_plugin;
+                        if let Some(cb) = unsafe { (*p).on_main_thread } {
+                            unsafe { cb(p) };
+                        }
+                    }
+                }),
+            );
+            unsafe { *(*host_state).callback_timer.lock() = Some(key) };
         }
 
         let core = Arc::new(PluginCore {
@@ -1436,16 +1607,16 @@ fn create_core(
         let (param_tx, param_rx) = rtrb::RingBuffer::new(PARAM_RING_CAPACITY);
         let shared = Arc::new(Shared {
             info,
+            editor: Mutex::new(None),
             core: Arc::clone(&core),
-            specs,
+            specs: Mutex::new(specs),
             param_tx: Mutex::new(param_tx),
             latency: AtomicU32::new(latency),
             gui_requests,
             editor_open: Arc::new(AtomicBool::new(false)),
-            editor: Mutex::new(None),
         });
 
-        let runner = RtRunner::new(core, Arc::clone(&shared), param_rx, &in_channels, &out_channels, max_block);
+        let runner = RtRunner::new(core, Arc::clone(&shared), param_rx, &in_channels, &out_channels, note_mode, max_block);
         Ok((runner, ClapHandle { shared }))
     })
 }
@@ -1466,9 +1637,29 @@ fn query_audio_ports(plugin: *const clap_plugin, ext: *const clap_plugin_audio_p
         }
         ports
     };
-    let inputs = if instrument { Vec::new() } else { read_dir(true) };
+    let inputs = read_dir(true);
     let outputs = read_dir(false);
     (inputs, outputs)
+}
+
+fn query_note_mode(plugin: *const clap_plugin, ext: *const clap_plugin_note_ports) -> NoteMode {
+    if ext.is_null() {
+        return NoteMode::Clap;
+    }
+    let np = unsafe { &*ext };
+    let count = np.count.map_or(0, |f| unsafe { f(plugin, true) });
+    if count == 0 {
+        return NoteMode::Clap;
+    }
+    let mut info: clap_note_port_info = unsafe { std::mem::zeroed() };
+    if np.get.is_some_and(|f| unsafe { f(plugin, 0, true, &mut info) }) {
+        let supports_clap = (info.supported_dialects & CLAP_NOTE_DIALECT_CLAP) != 0;
+        let supports_midi = (info.supported_dialects & CLAP_NOTE_DIALECT_MIDI) != 0;
+        if !supports_clap && supports_midi {
+            return NoteMode::Midi;
+        }
+    }
+    NoteMode::Clap
 }
 
 fn query_params(plugin: *const clap_plugin, ext: *const clap_plugin_params) -> Vec<ParamSpec> {
