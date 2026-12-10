@@ -868,7 +868,9 @@ impl Voice {
         let bend = if self.live { c.bend } else { 0.0 };
         let nlp_a = 1.0 - (-2.0 * PI * 1200.0 * inv_sr).exp();
         let nhp_a = 1.0 - (-2.0 * PI * 3400.0 * inv_sr).exp();
-        let ntape_a = 1.0 - (-2.0 * PI * 4200.0 * inv_sr).exp();
+        // Tape hiss cutoff tracks noise Colour (-1 = warm dark cassette ~1.6 kHz, +1 = open reel ~11 kHz)
+        let tape_fc = (4200.0 * 2f32.powf(ncol * 1.4)).min(0.45 * c.sr);
+        let ntape_a = 1.0 - (-2.0 * PI * tape_fc * inv_sr).exp();
         let ntape_hp = 1.0 - (-2.0 * PI * 320.0 * inv_sr).exp();
         let p1 = (p[ix::O1_PAN] * 0.01).clamp(-1.0, 1.0);
         let (p1l, p1r) = (if p1 > 0.0 { 1.0 - p1 } else { 1.0 }, if p1 < 0.0 { 1.0 + p1 } else { 1.0 });
@@ -894,10 +896,32 @@ impl Voice {
         };
         let drive_chunk = shaper(fdrive0);
 
+        let lfo_wave = [p[ix::L1_WAVE] as u8, p[ix::L2_WAVE] as u8];
+        let lfo_dt = [c.lfo_hz[0] * inv_sr, c.lfo_hz[1] * inv_sr];
+        let lfo_slew = 1.0 - (-1.0 / (0.002 * c.sr)).exp();
+        // LFO rise: each LFO's depth fades in over its rise time from the note's start
+        let rise = [p[ix::L1_RISE] * 0.001 * c.sr, p[ix::L2_RISE] * 0.001 * c.sr];
+
         // unison: detune ratios and stereo gains for this chunk (detune modulation sampled once)
         let mut srcv = [0f32; src::N];
         let mut dmod = [0f32; dst::N];
         self.sources(c, 0, &mut srcv);
+        for j in 0..2 {
+            if self.vlfo_mode[j] != 0 {
+                let v = self.peek_vlfo(j, lfo_wave[j]);
+                srcv[src::LFO1 as usize + j] = v;
+                if j == 0 {
+                    srcv[src::LFO1_WHEEL as usize] = v * c.wheel;
+                }
+            }
+            if rise[j] > 1.0 && (self.t as f32) < rise[j] {
+                let g = self.t as f32 / rise[j];
+                srcv[src::LFO1 as usize + j] *= g;
+                if j == 0 {
+                    srcv[src::LFO1_WHEEL as usize] *= g;
+                }
+            }
+        }
         Self::matrix(c, &srcv, &mut dmod);
         let det = (p[ix::UNI_DETUNE] * 0.01 + dmod[dst::DETUNE]).clamp(0.0, 1.0);
         let spread = MAX_SPREAD_ST * det * det;
@@ -932,9 +956,6 @@ impl Voice {
             (ratio, gl, gr, rmax)
         };
         let sine = b.table(SINE, 0, 0);
-        let lfo_wave = [p[ix::L1_WAVE] as u8, p[ix::L2_WAVE] as u8];
-        let lfo_dt = [c.lfo_hz[0] * inv_sr, c.lfo_hz[1] * inv_sr];
-        let lfo_slew = 1.0 - (-1.0 / (0.002 * c.sr)).exp();
 
         // sample layer: the zones this voice reads (a recording that is gone stops its layer)
         let smp = p[ix::SMP_LEVEL] * 0.01;
@@ -951,8 +972,6 @@ impl Voice {
         // takes 10-20 ms to speak, an oscillator none, and the ear hears the two as a flam
         let osc_fade = p[ix::SMP_OSCFADE] * 0.001 * c.sr;
 
-        // LFO rise: each LFO's depth fades in over its rise time from the note's start
-        let rise = [p[ix::L1_RISE] * 0.001 * c.sr, p[ix::L2_RISE] * 0.001 * c.sr];
         for i in 0..l.len() {
             self.t = self.t.saturating_add(1);
             let me = self.menv.tick(&menv_c);
@@ -1208,6 +1227,29 @@ impl Voice {
         let silent_sustain = self.amp.st == SUSTAIN && c.amp.sus < 1e-4 && self.amp.v < 1e-4;
         if self.amp.st == IDLE || silent_sustain {
             self.on = false;
+        }
+    }
+
+    #[inline(always)]
+    fn peek_vlfo(&self, j: usize, wave: u8) -> f32 {
+        let ph = self.vlfo_ph[j];
+        match wave {
+            0 => (std::f32::consts::TAU * ph).sin(),
+            1 => {
+                if ph < 0.25 {
+                    4.0 * ph
+                } else if ph < 0.75 {
+                    2.0 - 4.0 * ph
+                } else {
+                    4.0 * ph - 4.0
+                }
+            }
+            2 => 1.0 - 2.0 * ph,
+            3 | 4 => self.vlfo_out[j],
+            _ => {
+                let s = ph * ph * (3.0 - 2.0 * ph);
+                self.vlfo_prev[j] + (self.vlfo_sh[j] - self.vlfo_prev[j]) * s
+            }
         }
     }
 

@@ -63,10 +63,7 @@ const PARAM_TO_DST: Record<string, number> = {
   o2_level: 6,
   flt_cutoff: 7,
   flt_res: 8,
-  o1_pan: 9,
-  o2_pan: 9,
   uni_detune: 10,
-  o2_detune: 10,
   flt_drive: 11,
   noise_level: 13,
   o1_wamt: 14,
@@ -87,6 +84,7 @@ function tabFor(param: string): Tab | null {
  *  tabs — point the panel at the tab that holds `param` and close the browser. */
 export function showSynthParam(param: string): void {
   setBrowsing(false);
+  if (/^amp_/.test(param)) setEnvPane('amp');
   const tab = tabFor(param);
   if (tab) setLastTab(tab);
 }
@@ -528,20 +526,20 @@ function FilterPlot(props: { ctx: Ctx }) {
       c.setMany({ flt_cutoff: cutDef.def, flt_res: resDef.def }, t('b.sp.filter'));
       return;
     }
-    const g = new Gesture(t('b.sp.filter'));
+    const gCut = autoTweak(c.target('flt_cutoff'), 'Cutoff', tn => [chanOp(withSynthParam(c.cat, c.ch(), 'flt_cutoff', pVal(cutDef, tn)))], { color: C_FLT });
+    const gRes = autoTweak(c.target('flt_res'), t('b.sp.resonance'), tn => [chanOp(withSynthParam(c.cat, c.ch(), 'flt_res', pVal(resDef, tn)))], { color: C_FLT });
     const apply = (cx: number, cy: number) => {
       const nx = Math.max(0, Math.min(1, (cx - r.left) / r.width));
       const ny = Math.max(0, Math.min(1, 1 - (cy - r.top) / r.height));
-      const fc = Math.round(20 * Math.pow(1000, nx));
-      const res = Math.round(ny * 100);
-      let next = withSynthParam(c.cat, c.ch(), 'flt_cutoff', clampSynth(cutDef, fc));
-      next = withSynthParam(c.cat, next, 'flt_res', clampSynth(resDef, res));
-      g.update([chanOp(next)]);
+      const fc = clampSynth(cutDef, Math.round(20 * Math.pow(1000, nx)));
+      const res = clampSynth(resDef, Math.round(ny * 100));
+      gCut.move(pNorm(cutDef, fc));
+      gRes.move(pNorm(resDef, res));
       say(`Cutoff ${pFmt(cutDef, fc)} · ${t('b.sp.resonance')} ${res}%`);
     };
     apply(e.clientX, e.clientY);
     const mv = (ev: PointerEvent) => apply(ev.clientX, ev.clientY);
-    const up = () => { g.end(); window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+    const up = () => { gCut.end(); gRes.end(); window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
     window.addEventListener('pointermove', mv);
     window.addEventListener('pointerup', up);
   };
@@ -576,29 +574,32 @@ function AdsrPlot(props: { ctx: Ctx; k: 'amp' | 'mod' }) {
     const pts: Array<['a' | 'ds' | 'r', number, number]> = [['a', xa, y(1)], ['ds', xd, y(s0)], ['r', xr, y(0)]];
     const picked = pts.reduce((best, cur) => (Math.hypot(cur[1] - lx, cur[2] - ly) < Math.hypot(best[1] - lx, best[2] - ly) ? cur : best))[0];
     const startX = e.clientX, startY = e.clientY;
-    const g = new Gesture(k === 'amp' ? t('b.sp.ampEnv') : t('b.sp.modEnv'));
+    const mk = (id: string, def: ParamDef, lab: string) =>
+      autoTweak(c.target(id), lab, tn => [chanOp(withSynthParam(c.cat, c.ch(), id, pVal(def, tn)))], { color: C_ENV });
+    const gA = picked === 'a' ? mk(k + '_a', aDef, t('b.sp.attack')) : null;
+    const gD = picked === 'ds' ? mk(k + '_d', dDef, t('b.sp.decay')) : null;
+    const gS = picked === 'ds' ? mk(k + '_s', sDef, t('b.sp.sustain')) : null;
+    const gR = picked === 'r' ? mk(k + '_r', rDef, t('b.sp.release')) : null;
     const mv = (ev: PointerEvent) => {
       const dx = (ev.clientX - startX) / (w * 0.45);
       const dy = (startY - ev.clientY) / (bot - top);
-      let next: Channel = c.ch();
-      if (picked === 'a') {
+      if (gA) {
         const na = clampSynth(aDef, a0 * Math.pow(10, dx * 2));
-        next = withSynthParam(c.cat, next, k + '_a', na);
+        gA.move(pNorm(aDef, na));
         say(`${t('b.sp.attack')} ${pFmt(aDef, na)}`);
-      } else if (picked === 'ds') {
+      } else if (gD && gS) {
         const nd = clampSynth(dDef, d0 * Math.pow(10, dx * 2));
         const ns = clampSynth(sDef, (s0 + dy) * 100);
-        next = withSynthParam(c.cat, next, k + '_d', nd);
-        next = withSynthParam(c.cat, next, k + '_s', ns);
+        gD.move(pNorm(dDef, nd));
+        gS.move(pNorm(sDef, ns));
         say(`${t('b.sp.decay')} ${pFmt(dDef, nd)} · ${t('b.sp.sustain')} ${Math.round(ns)}%`);
-      } else {
+      } else if (gR) {
         const nr = clampSynth(rDef, r0 * Math.pow(10, dx * 2));
-        next = withSynthParam(c.cat, next, k + '_r', nr);
+        gR.move(pNorm(rDef, nr));
         say(`${t('b.sp.release')} ${pFmt(rDef, nr)}`);
       }
-      g.update([chanOp(next)]);
     };
-    const up = () => { g.end(); window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+    const up = () => { gA?.end(); gD?.end(); gS?.end(); gR?.end(); window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
     window.addEventListener('pointermove', mv);
     window.addEventListener('pointerup', up);
   };
