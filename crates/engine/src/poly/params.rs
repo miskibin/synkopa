@@ -97,6 +97,14 @@ pub const FILTERS: &[&str] = &["LP 12", "LP 24", "BP", "HP", "Notch"];
 pub const MODELS: &[&str] = &["Clean", "Ladder", "Cascade", "Bite"];
 pub const PHASES: &[&str] = &["Reset", "Free"];
 pub const CHORUSES: &[&str] = &["Classic", "Juno", "Ensemble"];
+/// Built-in arpeggiator playback order.
+pub const ARP_MODES: &[&str] = &["Off", "Up", "Down", "Up/Down", "Random", "Sparkle"];
+/// Built-in arpeggiator step rate (note values at project tempo).
+pub const ARP_RATES: &[&str] = &["1/4", "1/8", "1/8D", "1/8T", "1/16", "1/16T", "1/32"];
+/// Beats per arpeggiator step for each [`ARP_RATES`] entry.
+pub const ARP_BEATS: [f64; 7] = [1.0, 0.5, 0.75, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125];
+/// Built-in arpeggiator octave span.
+pub const ARP_OCTS: &[&str] = &["1 oct", "2 oct", "3 oct"];
 /// High pass at or below this (its minimum, 20 Hz) is off: the voices' sum is untouched.
 pub const HPF_OFF: f32 = 20.5;
 pub const MODES: &[&str] = &["Poly", "Mono", "Legato"];
@@ -215,6 +223,10 @@ params! {
     MACRO2 = p("macro2", "Macro 2", 0.0, 100.0, 0.0, "%", false);
     MACRO3 = p("macro3", "Macro 3", 0.0, 100.0, 0.0, "%", false);
     MACRO4 = p("macro4", "Macro 4", 0.0, 100.0, 0.0, "%", false);
+    ARP_MODE = choice("arp_mode", "Arp mode", 0.0, ARP_MODES);
+    ARP_RATE = choice("arp_rate", "Arp rate", 4.0, ARP_RATES);
+    ARP_OCT = choice("arp_oct", "Arp octaves", 1.0, ARP_OCTS);
+    ARP_GATE = p("arp_gate", "Arp gate", 15.0, 100.0, 55.0, "%", false);
     SMP_LEVEL = p("smp_level", "Level", 0.0, 200.0, 0.0, "%", false);
     SMP_COARSE = p("smp_coarse", "Coarse", -24.0, 24.0, 0.0, "st", false);
     SMP_FINE = p("smp_fine", "Fine", -100.0, 100.0, 0.0, "ct", false);
@@ -237,7 +249,7 @@ pub struct SectionDef {
 }
 
 /// (id, name, first param, last param + 1): the layout of the synth panel.
-const SECTIONS: [(&str, &str, usize, usize); 15] = [
+const SECTIONS: [(&str, &str, usize, usize); 16] = [
     ("osc1", "Osc 1", ix::O1_WAVE, ix::O2_WAVE),
     ("osc2", "Osc 2", ix::O2_WAVE, ix::SUB_LEVEL),
     ("subnoise", "Sub / Noise", ix::SUB_LEVEL, ix::UNI_VOICES),
@@ -251,7 +263,8 @@ const SECTIONS: [(&str, &str, usize, usize); 15] = [
     ("matrix", "Mod matrix", ix::M1_SRC, ix::V_MODE),
     ("voice", "Voice", ix::V_MODE, ix::FX_DRIVE),
     ("fx", "Effects", ix::FX_DRIVE, ix::MACRO1),
-    ("macros", "Macros", ix::MACRO1, ix::SMP_LEVEL),
+    ("macros", "Macros", ix::MACRO1, ix::ARP_MODE),
+    ("arp", "Arpeggiator", ix::ARP_MODE, ix::SMP_LEVEL),
     // the sample layer of a Hybrid channel (see `voice::Layer`): a plain synth channel has none
     ("layer", "Sample layer", ix::SMP_LEVEL, ix::COUNT),
 ];

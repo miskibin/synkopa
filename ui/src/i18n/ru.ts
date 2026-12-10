@@ -1656,6 +1656,8 @@ export const ru: Record<keyof typeof en, string> = {
   "b.sp.modFull": "Все 8 слотов модуляции заняты",
   "b.sp.fltDragTip": "Тяните ↔ Cutoff · ↕ Резонанс · 2× клик = сброс",
   "b.sp.envDragTip": "Тяните точки для настройки Attack, Decay, Sustain и Release",
+  "b.sp.range": "Диапазон",
+  "b.sp.gate": "Гейт",
   "b.st.noPatterns": "Нет паттернов — создайте новый",
   "b.st.newSay": "Новый паттерн: {name} — рисуйте шаги в Channel Rack (F6), а затем разместите паттерн в плейлисте",
   "b.st.patLen": "Длина паттерна",

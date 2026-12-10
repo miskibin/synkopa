@@ -76,7 +76,7 @@ const PARAM_TO_DST: Record<string, number> = {
 function tabFor(param: string): Tab | null {
   if (/^mod_/.test(param) || /^l\d+_(rate|rise|wave|sync|mode)$/.test(param) || /^m\d+_/.test(param)) return 'mod';
   if (/^fx_(drive|dim|chorus|cmode|delay|dfb|dtime|reverb|rsize|rtone|air)$/.test(param)) return 'fx';
-  if (/^(o\d+_|sub_|noise_|flt_|uni_|an_|amp_)/.test(param)) return 'osc';
+  if (/^(o\d+_|sub_|noise_|flt_|uni_|an_|amp_|arp_)/.test(param)) return 'osc';
   return null;
 }
 
@@ -400,6 +400,22 @@ function OscTab(props: { ctx: Ctx }) {
           <Choice ctx={c} id={`l${lNum()}_sync`} />
         </div>
       </Card>
+
+      <div class={['syn-arpbar fsec', { dim: Math.round(c.v('arp_mode')) === 0 }]} style={{ '--sec': C_FLT }}>
+        <div class="syn-arp-hd">
+          <span class="fsec-hd">ARP</span>
+          <Choice ctx={c} id="arp_mode" />
+        </div>
+        <div class="syn-arp-ctl">
+          <span class="syn-slab">{t('b.sp.rate')}</span>
+          <Choice ctx={c} id="arp_rate" select />
+          <span class="syn-slab">{t('b.sp.range')}</span>
+          <Choice ctx={c} id="arp_oct" />
+          <div class="syn-arp-gate">
+            <K ctx={c} id="arp_gate" label={t('b.sp.gate')} color={C_FLT} size="sm" />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

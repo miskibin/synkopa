@@ -341,4 +341,11 @@ export const names: Record<string, string> = {
   "Voice": "Stimme",
   "Trigger": "Trigger",
   "Wander": "Wandern",
+  "Up": "Aufwärts",
+  "Down": "Abwärts",
+  "Up/Down": "Auf/Ab",
+  "Sparkle": "Funkeln",
+  "1 oct": "1 Okt.",
+  "2 oct": "2 Okt.",
+  "3 oct": "3 Okt.",
 };

@@ -1652,6 +1652,8 @@ export const de: Record<keyof typeof en, string> = {
   "b.sp.modFull": "Alle 8 Modulations-Slots sind belegt",
   "b.sp.fltDragTip": "Ziehen ↔ Cutoff · ↕ Resonanz · 2× Klick = Standard",
   "b.sp.envDragTip": "Punkte ziehen für Attack, Decay, Sustain & Release",
+  "b.sp.range": "Bereich",
+  "b.sp.gate": "Gate",
   "b.st.noPatterns": "Keine Patterns — neues erstellen",
   "b.st.newSay": "Neues Pattern: {name} — Schritte im Channel Rack (F6) setzen, dann in der Playlist platzieren",
   "b.st.patLen": "Pattern-Länge",

@@ -218,7 +218,10 @@ fn the_catalog_lists_sections_and_complete_presets() {
     let ids: Vec<&str> = cat.synth.sections.iter().map(|s| s.id).collect();
     assert_eq!(
         ids,
-        ["osc1", "osc2", "subnoise", "unison", "analog", "filter", "ampenv", "modenv", "lfo1", "lfo2", "matrix", "voice", "fx", "macros"]
+        [
+            "osc1", "osc2", "subnoise", "unison", "analog", "filter", "ampenv", "modenv", "lfo1", "lfo2", "matrix", "voice", "fx",
+            "macros", "arp"
+        ]
     );
     assert!(cat.synth.presets.len() >= 30);
     let mut names: Vec<&str> = cat.synth.presets.iter().map(|p| p.name).collect();
@@ -925,4 +928,43 @@ fn fx_dimension_reverb_tone_and_air_shelf_work_cleanly() {
     let (lb, _) = note_of(&p, 1, 72, 0.4);
     let hf = |x: &[f32]| x.windows(2).map(|w| ((w[1] - w[0]) as f64).powi(2)).sum::<f64>();
     assert!(hf(&lb) > hf(&ld) * 1.5, "fx_air should boost high-frequency shelf");
+}
+
+#[test]
+fn arpeggiator_steps_and_sparkles_cleanly() {
+    let sr = SR as f32;
+    // Off by default
+    assert_eq!(params::defaults()[ix::ARP_MODE], 0.0);
+
+    // Up mode arpeggiates a held chord into rhythmic steps across octaves without clicks
+    let mut p = sine_patch();
+    p[ix::AMP_A] = 3.0;
+    p[ix::AMP_D] = 90.0;
+    p[ix::AMP_S] = 0.0;
+    p[ix::AMP_R] = 40.0;
+    p[ix::ARP_MODE] = 1.0; // Up
+    p[ix::ARP_RATE] = 4.0; // 1/16 at 120 BPM = 0.125s/step
+    p[ix::ARP_OCT] = 1.0; // 2 oct
+    p[ix::ARP_GATE] = 50.0;
+    let mut s = SynthInst::new(1, p, sr);
+    let dur = (1.0 * sr) as u32;
+    s.note(0, dur, 60, 0.8, Dest::Click);
+    s.note(0, dur, 64, 0.8, Dest::Click);
+    s.note(0, dur, 67, 0.8, Dest::Click);
+    let (l, r) = lab::run(&mut s, 1.3, sr);
+    assert!(peak(&l) > 0.1, "arp should produce audible steps");
+    assert_eq!(clicks(&l, &r), 0);
+    // After the held chord ends (1.0s + release), output decays to near silence
+    let tail_peak = peak(&l[(1.2 * sr) as usize..]);
+    assert!(tail_peak < 0.01, "arp should stop cleanly when held notes release: {tail_peak}");
+
+    // Sparkle mode adds stereo width / upper harmonics on a single held note
+    let mut sp = p;
+    sp[ix::ARP_MODE] = 5.0; // Sparkle
+    let mut ss = SynthInst::new(2, sp, sr);
+    ss.note(0, dur, 60, 0.85, Dest::Click);
+    let (sl, sr_buf) = lab::run(&mut ss, 1.2, sr);
+    let diff: f32 = sl.iter().zip(&sr_buf).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    assert!(peak(&sl) > 0.1 && diff > 0.01, "sparkle mode should twinkle in stereo");
+    assert_eq!(clicks(&sl, &sr_buf), 0);
 }

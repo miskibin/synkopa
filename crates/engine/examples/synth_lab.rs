@@ -771,6 +771,21 @@ fn expressive_song(cat: &str) -> Song {
                 (29.0, 2.0, 36, 0.28),
             ],
         },
+        "Arp" => {
+            // Held lush chords (Cmaj9 -> Am9 -> Fmaj7 -> G6) with velocity swell so the built-in arpeggiator sparkles
+            let mut notes = vec![];
+            for (step, keys, vel) in [
+                (0.0, &[60u8, 64, 67, 71][..], 0.42),
+                (8.0, &[57, 60, 64, 67][..], 0.68),
+                (16.0, &[53, 57, 60, 64][..], 0.90),
+                (24.0, &[55, 59, 62, 67][..], 0.56),
+            ] {
+                for &k in keys {
+                    notes.push((step, 7.8, k, vel));
+                }
+            }
+            Song { bpm: 112.0, beats: 16.0, hats: false, notes }
+        }
         _ => Song {
             // Lead / Brass/Strings: lyrical legato phrase with soft breathy starts & expressive peaks
             bpm: 88.0,
@@ -837,6 +852,16 @@ fn expressive(dir: &Path) {
         "Rainy Rhodes",
         "Glass Shimmer",
         "Cloud Drift",
+        "Starlight Arp",
+        "Flutter Glass",
+        "Crystal Cascade",
+        "Robyn Pulse",
+        "Midnight Seq",
+        "Flume Shimmer",
+        "Boards VHS",
+        "Espresso Cloud",
+        "Chrysalis Pad",
+        "Detune Dream",
     ];
     println!("| preset | cat | LUFS | dBTP | Δvel dB (0.28→0.92) | Δbright% | stereo% |");
     println!("|---|---|---|---|---|---|---|");

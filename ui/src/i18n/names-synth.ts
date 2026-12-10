@@ -57,4 +57,11 @@ export const plNames: Record<string, string> = {
   'Wander': 'Pływanie',
   'Stereo': 'Stereo',
   'Tape': 'Taśma',
+  'Up': 'W górę',
+  'Down': 'W dół',
+  'Up/Down': 'Góra/Dół',
+  'Sparkle': 'Iskry',
+  '1 oct': '1 okt.',
+  '2 oct': '2 okt.',
+  '3 oct': '3 okt.',
 };
