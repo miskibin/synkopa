@@ -188,7 +188,7 @@ function Panel(props: { cat: SynthCatalog; c: Channel; side?: JSX.Element }) {
     }).catch(e => console.warn(e));
   };
   return (
-    <div class={['syn', { 'syn-dragging': dragSrc() != null }]}>
+    <div class={['syn face face-synth', { 'syn-dragging': dragSrc() != null }]}>
       <div class="syn-top">
         <div class="syn-preset">
           <button class="arrow" title={t('b.sp.prev')} onClick={() => step(-1)}>‹</button>
@@ -207,20 +207,21 @@ function Panel(props: { cat: SynthCatalog; c: Channel; side?: JSX.Element }) {
           <Choice ctx={ctx} id="v_mode" />
         </div>
       </div>
-      {/* Compact studio strip: draggable Macros + quick mod sources + Glide / Output / Root */}
+      {/* Hardware performance strip: draggable Macros + Mod Source pills + Glide / Output / Root */}
       <div class="syn-strip">
         <Macros ctx={ctx} />
         <div class="syn-sgrp syn-dragbar" title={t('b.sp.modDragTip')}>
+          <span class="syn-slab">MOD</span>
           <ModChip src={1} label="ENV" color={C_ENV} />
           <ModChip src={2} label="LFO 1" color={C_LFO} />
           <ModChip src={3} label="LFO 2" color={C_LFO} />
           <ModChip src={4} label="VEL" color={C_FLT} />
         </div>
-        <div class="syn-sgrp push">
+        <div class="syn-sgrp push syn-outgrp">
           <K ctx={ctx} id="v_glide" label="Glide" />
           <K ctx={ctx} id="fx_out" label={t('b.sp.output')} />
+          <Show when={props.side}>{props.side}</Show>
         </div>
-        <Show when={props.side}><div class="syn-sgrp">{props.side}</div></Show>
       </div>
       <Show when={ch().kind === 'hybrid'}><LayerStrip ctx={ctx} /></Show>
       <Show when={!browsing()} fallback={<SynthBrowser cat={props.cat} current={presetName()} load={browseLoad} close={() => setBrowsing(false)} />}>
@@ -336,16 +337,15 @@ function OscTab(props: { ctx: Ctx }) {
       <Osc ctx={c} n={1} />
       <Osc ctx={c} n={2} />
       <div class="syn-col-side">
-        <Card title={t('b.sp.subNoise')} color={C_OSC} class="sub" head={<Choice ctx={c} id="noise_mode" select />}>
-          <div class="syn-row">
+        <Card title={t('b.sp.subNoise')} color={C_OSC} class="sub" head={<><Choice ctx={c} id="sub_oct" /><Choice ctx={c} id="noise_mode" select /></>}>
+          <div class="syn-kgrid syn-k3">
             <K ctx={c} id="sub_level" label="Sub" color={C_OSC} />
-            <Choice ctx={c} id="sub_oct" />
             <K ctx={c} id="noise_level" label={t('b.sp.noise')} color={C_OSC} />
             <K ctx={c} id="noise_color" label={t('b.sp.colour')} color={C_OSC} />
           </div>
         </Card>
         <Card title="Unison" color={C_OSC} class="uni" head={<><Choice ctx={c} id="uni_voices" /><Choice ctx={c} id="an_phase" title={t('b.sp.phaseHint')} /></>}>
-          <div class="syn-row syn-row-tight">
+          <div class="syn-kgrid syn-k5">
             <K ctx={c} id="uni_detune" label="Detune" color={C_OSC} />
             <K ctx={c} id="uni_width" label={t('b.sp.width')} color={C_OSC} />
             <K ctx={c} id="uni_blend" label={t('b.sp.blend')} color={C_OSC} />
@@ -358,8 +358,8 @@ function OscTab(props: { ctx: Ctx }) {
       <Card title={t('b.sp.filter')} color={C_FLT} class="flt"
         head={<><Choice ctx={c} id="flt_model" select title={t('b.sp.model') + ': ' + t('b.sp.modelHint')} /><Choice ctx={c} id="flt_type" /></>}>
         <FilterPlot ctx={c} />
-        <div class="syn-row syn-row-tight">
-          <K ctx={c} id="flt_cutoff" label="Cutoff" color={C_FLT} size="md" />
+        <div class="syn-kgrid syn-k6">
+          <K ctx={c} id="flt_cutoff" label="Cutoff" color={C_FLT} />
           <K ctx={c} id="flt_res" label={t('b.sp.resonance')} color={C_FLT} />
           <K ctx={c} id="flt_drive" label="Drive" color={C_FLT} />
           <K ctx={c} id="flt_env" label={t('b.sp.envelope')} color={C_FLT} />
@@ -376,7 +376,7 @@ function OscTab(props: { ctx: Ctx }) {
           </div>
         }>
         <AdsrPlot ctx={c} k={eKey()} />
-        <div class="syn-row syn-row-even">
+        <div class="syn-kgrid syn-k4">
           <K ctx={c} id={eKey() + '_a'} label={t('b.sp.attack')} color={C_ENV} />
           <K ctx={c} id={eKey() + '_d'} label={t('b.sp.decay')} color={C_ENV} />
           <K ctx={c} id={eKey() + '_s'} label={t('b.sp.sustain')} color={C_ENV} />
@@ -396,7 +396,7 @@ function OscTab(props: { ctx: Ctx }) {
           </>
         }>
         <Plot draw={(g, w, h) => drawLfo(g, w, h, c.v(`l${lNum()}_wave`))} deps={() => [c.v(`l${lNum()}_wave`), lNum()]} />
-        <div class="syn-row syn-row-even">
+        <div class="syn-kgrid syn-k3 syn-lfo-row">
           <K ctx={c} id={`l${lNum()}_rate`} label={t('b.sp.rate')} color={C_LFO} />
           <K ctx={c} id={`l${lNum()}_rise`} label={t('b.sp.rise')} color={C_LFO} />
           <Choice ctx={c} id={`l${lNum()}_sync`} />
@@ -412,7 +412,7 @@ function ModTab(props: { ctx: Ctx }) {
     <div class="syn-grid mod">
       <Card title={t('b.sp.modEnv')} color={C_ENV} class="menv">
         <AdsrPlot ctx={c} k="mod" />
-        <div class="syn-row syn-row-even">
+        <div class="syn-kgrid syn-k4">
           <K ctx={c} id="mod_a" label={t('b.sp.attack')} color={C_ENV} />
           <K ctx={c} id="mod_d" label={t('b.sp.decay')} color={C_ENV} />
           <K ctx={c} id="mod_s" label={t('b.sp.sustain')} color={C_ENV} />
@@ -423,7 +423,7 @@ function ModTab(props: { ctx: Ctx }) {
         <Card title={'LFO ' + n} color={C_LFO} class={'lfo' + n}
           head={<><Choice ctx={c} id={`l${n}_wave`} select /><Choice ctx={c} id={`l${n}_mode`} select /></>}>
           <Plot draw={(g, w, h) => drawLfo(g, w, h, c.v(`l${n}_wave`))} deps={() => [c.v(`l${n}_wave`)]} />
-          <div class="syn-row syn-row-even">
+          <div class="syn-kgrid syn-k3 syn-lfo-row">
             <K ctx={c} id={`l${n}_rate`} label={t('b.sp.rate')} color={C_LFO} />
             <K ctx={c} id={`l${n}_rise`} label={t('b.sp.rise')} color={C_LFO} />
             <Choice ctx={c} id={`l${n}_sync`} />
@@ -452,30 +452,30 @@ function FxTab(props: { ctx: Ctx }) {
   return (
     <div class="syn-grid fx">
       <Card title="Drive" color={C_FX}>
-        <div class="syn-row syn-row-even"><K ctx={c} id="fx_drive" label={t('b.sp.overdrive')} color={C_FX} size="md" /></div>
+        <div class="syn-kgrid syn-k1"><K ctx={c} id="fx_drive" label={t('b.sp.overdrive')} color={C_FX} /></div>
       </Card>
       <Card title={t('b.sp.dimension')} color={C_FX}>
-        <div class="syn-row syn-row-even"><K ctx={c} id="fx_dim" label={t('b.sp.amount')} color={C_FX} size="md" hint={t('b.sp.dimHint')} /></div>
+        <div class="syn-kgrid syn-k1"><K ctx={c} id="fx_dim" label={t('b.sp.amount')} color={C_FX} hint={t('b.sp.dimHint')} /></div>
       </Card>
       <Card title="Chorus" color={C_FX} head={<Choice ctx={c} id="fx_cmode" select title={t('b.sp.chorusHint')} />}>
-        <div class="syn-row syn-row-even"><K ctx={c} id="fx_chorus" label={t('b.sp.amount')} color={C_FX} size="md" /></div>
+        <div class="syn-kgrid syn-k1"><K ctx={c} id="fx_chorus" label={t('b.sp.amount')} color={C_FX} /></div>
       </Card>
       <Card title="Delay" color={C_FX} head={<Choice ctx={c} id="fx_dtime" select />}>
-        <div class="syn-row syn-row-even">
-          <K ctx={c} id="fx_delay" label={t('b.sp.amount')} color={C_FX} size="md" />
+        <div class="syn-kgrid syn-k2">
+          <K ctx={c} id="fx_delay" label={t('b.sp.amount')} color={C_FX} />
           <K ctx={c} id="fx_dfb" label={t('b.sp.feedback')} color={C_FX} />
         </div>
       </Card>
       <Card title="Reverb" color={C_FX}>
-        <div class="syn-row syn-row-even">
-          <K ctx={c} id="fx_reverb" label={t('b.sp.amount')} color={C_FX} size="md" />
+        <div class="syn-kgrid syn-k3">
+          <K ctx={c} id="fx_reverb" label={t('b.sp.amount')} color={C_FX} />
           <K ctx={c} id="fx_rsize" label={t('b.sp.size')} color={C_FX} />
           <K ctx={c} id="fx_rtone" label={t('b.sp.tone')} color={C_FX} />
         </div>
       </Card>
       <Card title={t('b.sp.toneOut')} color={C_FX}>
-        <div class="syn-row syn-row-even">
-          <K ctx={c} id="fx_air" label={t('b.sp.air')} color={C_FX} size="md" hint={t('b.sp.airHint')} />
+        <div class="syn-kgrid syn-k2">
+          <K ctx={c} id="fx_air" label={t('b.sp.air')} color={C_FX} hint={t('b.sp.airHint')} />
           <K ctx={c} id="fx_out" label={t('b.sp.output')} color={C_FX} />
         </div>
       </Card>
@@ -498,8 +498,8 @@ function Osc(props: { ctx: Ctx; n: 1 | 2 }) {
       dim={c.v(p + 'level') <= 0}>
       <Plot draw={(g, w, h) => drawOsc(g, w, h, c, props.n)}
         deps={() => [c.v(p + 'wave'), c.v(p + 'shape'), c.v(p + 'level'), c.v(p + 'warp'), c.v(p + 'wamt'), c.v('o1_coarse'), c.v('o2_coarse'), c.v('o2_fine'), c.v('o1_wave'), c.v('o2_wave'), c.v('uni_voices'), c.v('uni_detune'), c.v('o2_uni'), c.v('o2_detune')]} />
-      <div class="syn-row syn-row-tight">
-        <K ctx={c} id={p + 'level'} label={t('b.sp.level')} color={C_OSC} size="md" />
+      <div class={['syn-kgrid', props.n === 1 ? 'syn-k5' : indep() ? 'syn-k7' : 'syn-k6']}>
+        <K ctx={c} id={p + 'level'} label={t('b.sp.level')} color={C_OSC} />
         <K ctx={c} id={p + 'shape'} label={c.v(p + 'wave') >= WT_FIRST ? t('b.sp.position') : t('b.sp.shape')} color={C_OSC} />
         <K ctx={c} id={p + 'coarse'} label={t('b.sp.coarse')} color={C_OSC} />
         <Show when={props.n === 2}><K ctx={c} id="o2_fine" label="Fine" color={C_OSC} /></Show>
@@ -617,10 +617,10 @@ function AdsrPlot(props: { ctx: Ctx; k: 'amp' | 'mod' }) {
 
 function Card(props: { title: string; color: string; class?: string; head?: JSX.Element; dim?: boolean; children: JSX.Element }) {
   return (
-    <div class={['syn-card ' + (props.class ?? ''), { dim: !!props.dim }]} style={{ '--sc': props.color }}>
-      <div class="syn-chd"><span class="t">{props.title}</span><div style={{ flex: 1 }} />{props.head}</div>
+    <section class={['fsec syn-card ' + (props.class ?? ''), { dim: !!props.dim }]} style={{ '--sec': props.color, '--sc': props.color }}>
+      <header class="fsec-hd syn-chd"><span class="fsec-t">{props.title}</span><div class="syn-chd-ctl">{props.head}</div></header>
       {props.children}
-    </div>
+    </section>
   );
 }
 
@@ -758,7 +758,11 @@ function Plot(props: {
   };
   onMount(() => { const ro = new ResizeObserver(paint); ro.observe(cv); onCleanup(() => ro.disconnect()); });
   effect(() => { props.deps(); themeVersion(); paint(); });
-  return <canvas ref={cv} class={['syn-plot', props.class]} title={props.title} onPointerDown={props.onPointerDown} />;
+  return (
+    <div class="flcd syn-lcd">
+      <canvas ref={cv} class={['syn-plot', props.class]} title={props.title} onPointerDown={props.onPointerDown} />
+    </div>
+  );
 }
 
 // ------------------------------------------------------------------ drawings
