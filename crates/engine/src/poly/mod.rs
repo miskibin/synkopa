@@ -704,7 +704,11 @@ impl SynthInst {
     }
 
     fn apply_due(&mut self, keys: Option<&KeysBank>) {
-        let arp_on = self.target[ix::ARP_MODE] as u8 > 0;
+        let arp_mode = self.target[ix::ARP_MODE] as u8;
+        let arp_on = arp_mode > 0;
+        // Sparkle (mode 5) is a harmonic overtone layer: played chords/notes sound normally
+        // while soft stereo upper harmonics (+12/+19/+24) twinkle delicately above them.
+        let sparkle_layer = arp_mode == 5;
         while let Some(e) = self.events.first().copied() {
             if e.at > self.now {
                 break;
@@ -712,12 +716,18 @@ impl SynthInst {
             self.events.remove(0);
             match e.ev {
                 Ev::On { key, vel, id, live, pan, fine } => {
+                    if !arp_on || sparkle_layer {
+                        self.note_start(key, vel, id, live, pan, fine, keys);
+                    }
                     if arp_on {
+                        let was_empty = self.arp.n == 0;
                         self.arp.push(ArpKey { id, key, vel, live, pan, fine }, self.now);
+                        if sparkle_layer && was_empty {
+                            // Let the chord's natural attack speak first before the first harmonic shimmer grain
+                            self.arp.next_on = self.now + (0.08 * self.sr) as u64;
+                        }
                         self.idle = false;
                         self.quiet = 0;
-                    } else {
-                        self.note_start(key, vel, id, live, pan, fine, keys);
                     }
                 }
                 Ev::Off { id } => {
@@ -804,20 +814,20 @@ impl SynthInst {
                 let idx = (self.arp.next_rand() as usize) % total;
                 (self.arp.held[idx % n], (idx / n) as i32 * 12, 1.0, 0.0)
             }
-            // Sparkle: shimmering musical intervals (root, +12, +7, +12, +19, +24) with gentle velocity & stereo twinkle
+            // Sparkle: subtle stereo upper-harmonic shimmer (+12/+19/+24/+31/+36) floating above the held chord
             _ => {
-                const SPARKLE_1: [i32; 4] = [0, 7, 12, 7];
-                const SPARKLE_2: [i32; 6] = [0, 12, 7, 19, 12, 24];
-                const SPARKLE_3: [i32; 8] = [0, 12, 7, 24, 19, 12, 31, 19];
+                const SPARKLE_1: [i32; 4] = [12, 19, 12, 7];
+                const SPARKLE_2: [i32; 6] = [12, 19, 24, 19, 12, 24];
+                const SPARKLE_3: [i32; 8] = [12, 19, 24, 31, 24, 19, 36, 24];
                 let seq: &[i32] = match octs {
                     1 => &SPARKLE_1,
                     2 => &SPARKLE_2,
                     _ => &SPARKLE_3,
                 };
-                let b = self.arp.held[step % n];
-                let add = seq[(step / n) % seq.len()];
-                let vm = [1.0, 0.78, 0.88, 0.72, 0.94, 0.80][step % 6];
-                let pa = if step.is_multiple_of(2) { -0.24 } else { 0.24 };
+                let b = self.arp.held[(self.arp.next_rand() as usize) % n];
+                let add = seq[step % seq.len()];
+                let vm = [0.34, 0.24, 0.30, 0.22, 0.36, 0.26][step % 6];
+                let pa = [-0.58, 0.58, -0.36, 0.36][step % 4];
                 (b, add, vm, pa)
             }
         };
