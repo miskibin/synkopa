@@ -106,6 +106,20 @@ describe('planSmartTracks', () => {
     expect(trOps[0].track.color).not.toBe(trOps[1].track.color);
   });
 
+  it('never touches inserts that receive incoming mixer sends (shared buses)', () => {
+    const bus: Insert = { ...mkInsert(10, 'Insert 1'), color: '#8b93a1' };
+    const drumsIns: Insert = { ...mkInsert(11, 'Drums'), sends: [{ to: 10, gain: 0.8 }] };
+    const p = baseProject({
+      tracks: [mkTrack(1, 'Lead Vocal', 10)],
+      inserts: [mkInsert(0, 'Master'), bus, drumsIns],
+      sources: [mkSource(50, 'Vocal Take')],
+      clips: [mkClip(40, 0, 'audio', 50)],
+    });
+    const plan = planSmartTracks(p);
+    expect(plan.tracks).toBe(1);
+    expect(plan.inserts).toBe(0);
+  });
+
   it('skips completely empty tracks with no inferrable role', () => {
     const p = baseProject({ tracks: [mkTrack(1, 'Track 1', 0)] });
     const plan = planSmartTracks(p);

@@ -100,6 +100,7 @@ impl Engine {
             }
         }
         let mut classified_role: Option<crate::take_kind::TakeRole> = None;
+        let mut pending_track_update: Option<(String, String, &'static str)> = None;
         for (start, exact, f0, f1) in passes {
             let (a, b) = (f0.saturating_sub(handle), (f1 + handle).min(total));
             let mut data = data[a * 2..b * 2].to_vec();
@@ -126,13 +127,7 @@ impl Engine {
                         .find(|cand| !existing.iter().any(|n| n == &cand.to_ascii_lowercase()))
                         .unwrap_or_else(|| base.to_string())
                 };
-                if let Some(tr) = c.project.tracks.get_mut(take.track) {
-                    tr.name = new_name;
-                    tr.color = col;
-                    if tr.icon.is_none() {
-                        tr.icon = Some(role.icon().into());
-                    }
-                }
+                pending_track_update = Some((new_name, col, role.icon()));
             }
             let pass_secs = (f1 - f0) as f64 / sr;
             let offset = (f0 - a) as f64 / sr * tempo.bpm_at(start.max(0.0)) / 60.0;
@@ -140,7 +135,8 @@ impl Engine {
             let id = c.project.alloc_id();
             let n = c.project.sources.iter().filter(|s| s.name.starts_with(&take_name_prefix)).count() + 1;
             let name = format!("{take_name_prefix} {n}");
-            let path = fresh_path(&dir, &format!("{} {}", name, id));
+            let stem = sanitize(&format!("{name} {id}"));
+            let path = fresh_path(&dir, &stem);
             if let Err(e) = write_wav(&path, &data, take.sr) {
                 // a pass whose file did not land is not published either: a source that
                 // points at a missing file would only be discovered at the next save or
@@ -171,6 +167,15 @@ impl Engine {
         if landed.is_empty() {
             // nothing landed: no undo step for a recording that never made it to disk
             return Err(EngineError::Msg(format!("could not write the recording: {}", failures.join("; "))));
+        }
+        if let Some((new_name, col, icon)) = pending_track_update {
+            if let Some(tr) = c.project.tracks.get_mut(take.track) {
+                tr.name = new_name;
+                tr.color = col;
+                if tr.icon.is_none() {
+                    tr.icon = Some(icon.into());
+                }
+            }
         }
         crate::comp::land_takes(&mut c.project, take.track as u32, &landed);
         let written = if failed > 0 {

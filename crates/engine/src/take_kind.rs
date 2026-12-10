@@ -93,19 +93,42 @@ const MAX_ANALYSIS_S: f32 = 8.0;
 const HELD_S: f32 = 0.30;
 const SPEECH_MAX_HELD: f32 = 0.14;
 
-/// Downsamples interleaved stereo audio to mono at [`ANALYSIS_SR`], capped at [`MAX_ANALYSIS_S`].
+/// Downsamples interleaved stereo audio to mono at [`ANALYSIS_SR`], starting from the first
+/// active audio (skipping silent lead-in) and capped at [`MAX_ANALYSIS_S`].
 fn to_mono_16k(stereo: &[f32], sr: u32) -> Vec<f32> {
     let frames = stereo.len() / 2;
     if frames == 0 || sr == 0 {
         return Vec::new();
     }
-    let max_in = ((MAX_ANALYSIS_S * sr as f32) as usize).min(frames);
+    // Skip silent lead-in so recordings with >8s of pre-roll still classify the actual performance.
+    let block = ((sr as usize) / 100).max(1); // ~10ms
+    let mut active_start: Option<usize> = None;
+    let mut pos = 0usize;
+    while pos < frames {
+        let end = (pos + block).min(frames);
+        let mut energy = 0.0f32;
+        for f in pos..end {
+            let m = 0.5 * (stereo[f * 2] + stereo[f * 2 + 1]);
+            energy += m * m;
+        }
+        if (energy / (end - pos) as f32).sqrt() > 2e-3 {
+            let preroll = (sr as usize) / 20; // 50ms before onset
+            active_start = Some(pos.saturating_sub(preroll));
+            break;
+        }
+        pos = end;
+    }
+    let Some(start_frame) = active_start else {
+        return Vec::new();
+    };
+    let avail = frames - start_frame;
+    let max_in = ((MAX_ANALYSIS_S * sr as f32) as usize).min(avail);
     let step = sr as f64 / ANALYSIS_SR as f64;
     let out_len = ((max_in as f64 / step).floor() as usize).max(1);
     let mut out = Vec::with_capacity(out_len);
     for i in 0..out_len {
-        let pos = i as f64 * step;
-        let idx = (pos as usize).min(max_in - 1);
+        let rel = (i as f64 * step) as usize;
+        let idx = start_frame + rel.min(max_in - 1);
         let l = stereo[idx * 2];
         let r = stereo[idx * 2 + 1];
         out.push(0.5 * (l + r));
@@ -291,6 +314,24 @@ mod tests {
         // Steady 65 Hz (C2) bass tone with zero pitch vibrato
         let stereo = synth_stereo(sr, 3.0, |t| (TAU * 65.4 * t).sin() * 0.4 + (TAU * 130.8 * t).sin() * 0.2);
         assert_eq!(classify_take(&stereo, sr), TakeRole::Instrument);
+    }
+
+    #[test]
+    fn late_vocal_after_silent_lead_in_resolves_as_vocal() {
+        let sr = 48_000;
+        let mut ph = 0.0f32;
+        // 9.0 seconds of silence before the singer starts — exceeds the 8s window from start.
+        let stereo = synth_stereo(sr, 12.0, |t| {
+            if t < 9.0 {
+                return 0.0;
+            }
+            let lt = t - 9.0;
+            let base = [220.0, 247.0, 262.0, 294.0][(lt as usize) % 4];
+            let f0 = base * 2.0f32.powf(0.45 / 12.0 * (TAU * 5.5 * lt).sin());
+            ph += f0 / sr as f32;
+            (2..7).map(|k| (TAU * ph * k as f32).sin() / (k as f32 - 1.0)).sum::<f32>() * 0.18
+        });
+        assert_eq!(classify_take(&stereo, sr), TakeRole::Vocal);
     }
 
     #[test]

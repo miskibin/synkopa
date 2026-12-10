@@ -52,6 +52,13 @@ export function planSmartTracks(project: Project, targetIndices?: readonly numbe
   const insertTracks = new Map<Id, Set<number>>();
   const insertChans = new Map<Id, Set<Id>>();
   const insertClipTracks = new Map<Id, Set<number>>();
+  const insertIncomingSends = new Set<Id>();
+
+  for (const m of project.inserts) {
+    for (const send of m.sends ?? []) {
+      if (send.to !== 0 && send.to !== m.id && send.gain > 0) insertIncomingSends.add(send.to);
+    }
+  }
 
   project.tracks.forEach((tr, ti) => {
     if (tr.insert !== 0) {
@@ -232,6 +239,7 @@ export function planSmartTracks(project: Project, targetIndices?: readonly numbe
       if (insId === 0) return;
       const m = insertUpdates.get(insId) ?? inserts.get(insId);
       if (!m) return;
+      if (insertIncomingSends.has(insId)) return;
       const trUsers = insertTracks.get(insId);
       if (trUsers && [...trUsers].some(other => other !== ti)) return;
       const clipUsers = insertClipTracks.get(insId);

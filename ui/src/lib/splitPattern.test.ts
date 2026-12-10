@@ -100,4 +100,37 @@ describe('planSplitByChannel', () => {
     expect(after.tracks[1].name).toBe('Snare');
     expect(after.tracks[2].name).toBe('Track 3');
   });
+
+  it('preserves unrelated occupied tracks when splitting a pattern placed on multiple tracks', () => {
+    const chKick = mkChan(10, 'Kick');
+    const chSnare = mkChan(11, 'Snare');
+    const beat: Pattern = {
+      id: 1, name: 'Beat', color: '#4f8ef7', len: 4,
+      notes: [{ ch: 10, step: 0, len: 1 }, { ch: 11, step: 4, len: 1 }],
+    };
+    const middleTrack: Track = { ...mkTrack(102, 'Lead Synth', 7), vol: 0.65, color: '#9c72e8' };
+    const p = makeProject(
+      [mkTrack(101, 'Track 1'), middleTrack, mkTrack(103, 'Track 3')],
+      [chKick, chSnare],
+      [beat],
+      [
+        mkClip(201, 0, 'pat', 1, 0, 4),
+        mkClip(202, 1, 'audio', 90, 0, 4),
+        mkClip(203, 2, 'pat', 1, 8, 4),
+      ],
+    );
+    p.inserts.push({ id: 7, name: 'Lead Bus', color: '#9c72e8', vol: VOL_UNITY, pan: 0, muted: false, solo: false, fx: [] });
+
+    let nextId = 500;
+    const plan = planSplitByChannel(p, beat, () => nextId++);
+    const after = applyAll(p, plan!.ops);
+
+    // Track 0 -> Kick, inserted track 1 -> Snare, shifted middleTrack at index 2 untouched,
+    // shifted track 3 -> Kick, appended track 4 -> Snare.
+    expect(after.tracks.map(t => t.name)).toEqual(['Kick', 'Snare', 'Lead Synth', 'Kick', 'Snare']);
+    expect(after.tracks[2].insert).toBe(7);
+    expect(after.tracks[2].vol).toBe(0.65);
+    expect(after.tracks[2].color).toBe('#9c72e8');
+    expect(after.clips.find(c => c.kind === 'audio')?.track).toBe(2);
+  });
 });

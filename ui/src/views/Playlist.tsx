@@ -1628,12 +1628,22 @@ export function Playlist() {
     const copies = S.project.clips.filter(v => v.kind === c.kind && v.ref === c.ref).length;
     const what = (k: 'pat' | 'audio' | 'auto') => tl(k === 'pat' ? 'a.pl.whatPat' : k === 'audio' ? 'a.pl.whatAudio' : 'a.pl.whatAuto');
     const scopeTip = (k: 'pat' | 'audio' | 'auto') => copies > 1 ? tl('a.pl.scopeTipN', { what: what(k), n: copies }) : tl('a.pl.scopeTip', { what: what(k) });
+    const clipGradientItems = (): MenuItem[] => {
+      if (U.sel.length < 2) return [];
+      const selClips = S.project.clips.filter(v => U.sel.includes(v.id) && v.kind !== 'comp').sort((a, b) => a.track - b.track || a.start - b.start);
+      const uniq = new Set(selClips.map(v => `${v.kind}:${v.ref}`));
+      if (uniq.size < 2) return [];
+      const firstCol = (srcOf(selClips[0]) as { color?: string } | undefined)?.color ?? '#4f8ef7';
+      const lastCol = (srcOf(selClips[selClips.length - 1]) as { color?: string } | undefined)?.color ?? '#e05a8a';
+      return [{ t: 'item', label: tl('a.ui.gradient'), act: () => openGradient(x, y, firstCol, lastCol, uniq.size, cols => A.gradientClips([...U.sel], cols)) }];
+    };
     if (c.kind === 'auto') {
       const a = autoById(c.ref);
       openMenu(x, y, [
         { t: 'title', label: tl('a.pl.autoPrefix') + (a?.name ?? '') },
         { t: 'item', label: tl('a.pl.renameAuto'), title: scopeTip('auto'), act: () => openRename(x, y, a?.name ?? '', v => A.setSrcProp(c, { name: v })) },
         { t: 'swatches', current: a?.color, pick: col => A.setSrcProp(c, { color: col }) },
+        ...clipGradientItems(),
         { t: 'sep' },
         { t: 'item', label: c.muted ? tl('a.pl.unmute') : tl('a.pl.mute'), kbd: 'Alt+M', act: A.toggleMuteSel },
         { t: 'item', label: tl('a.pl.duplicate'), kbd: 'Ctrl+B', act: A.duplicate },
@@ -1660,15 +1670,7 @@ export function Playlist() {
       { t: 'title', label: (isPat ? 'Pattern · ' : 'Audio · ') + (src?.name ?? ''), rename: isPat ? undefined : rename },
       ...(isPat ? [{ t: 'item', ...rename } as const] : []),
       { t: 'swatches', current: (src as { color?: string } | undefined)?.color, pick: col => A.setSrcProp(c, { color: col }) },
-      ...((() => {
-        if (U.sel.length < 2) return [];
-        const selClips = S.project.clips.filter(v => U.sel.includes(v.id) && v.kind !== 'comp').sort((a, b) => a.track - b.track || a.start - b.start);
-        const uniq = new Set(selClips.map(v => `${v.kind}:${v.ref}`));
-        if (uniq.size < 2) return [];
-        const firstCol = (srcOf(selClips[0]) as { color?: string } | undefined)?.color ?? '#4f8ef7';
-        const lastCol = (srcOf(selClips[selClips.length - 1]) as { color?: string } | undefined)?.color ?? '#e05a8a';
-        return [{ t: 'item', label: tl('a.ui.gradient'), act: () => openGradient(x, y, firstCol, lastCol, uniq.size, cols => A.gradientClips([...U.sel], cols)) } as MenuItem];
-      })()),
+      ...clipGradientItems(),
       isPat ? { t: 'sec', label: tl('a.pl.secEdit') } : { t: 'sep' },
       { t: 'item', label: c.muted ? tl('a.pl.unmute') : tl('a.pl.mute'), kbd: 'Alt+M', act: A.toggleMuteSel },
       { t: 'item', label: tl('a.pl.duplicate'), kbd: 'Ctrl+B', act: A.duplicate },

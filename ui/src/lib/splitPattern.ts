@@ -99,8 +99,6 @@ export function planSplitByChannel(
   const sourceTracks = [...new Set(work.clips.filter(c => c.kind === 'pat' && c.ref === pt.id).map(c => c.track))]
     .sort((a, b) => b - a); // descending so inserting below a lower track never shifts higher source tracks
 
-  const styledTracks = new Map<Id, Track>();
-
   for (const t0 of sourceTracks) {
     // Ensure lanes t0 + 1 .. t0 + made.length - 1 are free without overlapping existing clips.
     for (let k = 1; k < made.length; k++) {
@@ -117,6 +115,7 @@ export function planSplitByChannel(
     }
 
     // Auto-name, colour and icon destination tracks that still have default names.
+    // Emit immediately (before later insertions shift contents across slot IDs).
     for (let k = 0; k < made.length; k++) {
       const idx = t0 + k;
       const tr = work.tracks[idx];
@@ -125,13 +124,9 @@ export function planSplitByChannel(
       if (isDefaultTrackName(tr.name)) {
         const updated: Track = { ...tr, name: ch.name, color, icon: tr.icon ?? role };
         work.tracks[idx] = updated;
-        styledTracks.set(updated.id, updated);
+        ops.push({ op: 'putTrack', track: updated });
       }
     }
-  }
-
-  for (const tr of styledTracks.values()) {
-    ops.push({ op: 'putTrack', track: tr });
   }
 
   // Replace all original clips of `pt` (now at their post-shift track indices) with the split clips.
