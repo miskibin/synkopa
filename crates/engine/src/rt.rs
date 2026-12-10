@@ -2468,6 +2468,10 @@ impl Rt {
                 Cmd::Stop => {
                     self.stop_transport_preview();
                     self.stop(false);
+                    // FL's Stop lets go of every key: a held note whose release never arrived (a
+                    // piano-roll press, the typing keyboard, a MIDI note-off lost on the way)
+                    // must not ring on until the next Play. Releases only: tails still ring.
+                    self.release_keys();
                 }
                 Cmd::Silence => self.silence(),
                 Cmd::Flags { metro, monitor } => {
@@ -2649,12 +2653,7 @@ impl Rt {
                     self.synths.set_bend(st);
                     self.plugs.set_bend(st);
                 }
-                Cmd::MidiOff => {
-                    self.live.all_off();
-                    self.voices.all_notes_off();
-                    self.synths.all_notes_off();
-                    self.plugs.all_notes_off();
-                }
+                Cmd::MidiOff => self.release_keys(),
                 Cmd::MidiMod(v) => {
                     self.synths.set_wheel(v);
                     self.plugs.set_wheel(v);
@@ -2729,6 +2728,10 @@ impl Rt {
                     // stop() would not flush)
                     if self.pat_play.is_some() && !self.playing {
                         self.mout_stop_flush();
+                    }
+                    // the loop stops (Space in PAT mode): every held key is let go, as on Stop
+                    if id.is_none() && self.pat_play.is_some() {
+                        self.release_keys();
                     }
                     if id.is_some() && self.pat_play == id {
                         // a jump inside a playing loop: what sounds now must not ring on
@@ -3001,6 +3004,14 @@ impl Rt {
             next += 1;
         }
         self.mout_flush_pending = None;
+    }
+
+    /// Every held key is let go (live keys, the pedal): what sounds goes into its release.
+    fn release_keys(&mut self) {
+        self.live.all_off();
+        self.voices.all_notes_off();
+        self.synths.all_notes_off();
+        self.plugs.all_notes_off();
     }
 
     fn stop(&mut self, at_end: bool) {
