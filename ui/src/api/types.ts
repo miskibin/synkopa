@@ -365,7 +365,9 @@ export type Channel = {
  * as the note-on's tuning, which it may ignore. A slide note's own `fine` is ignored. */
 /** `slide`: an FL slide note. It starts no sound; the channel's sounding notes glide by the distance
  * from the highest of them to its key, over its length (sampler, Keys and Synth channels; plugins ignore it). */
-export interface Note { ch: Id; step: number; len: number; p?: number; v?: number; pan?: number; fine?: number; trig?: boolean; slide?: boolean; /** Muted (FL's Mute tool, Alt+M): kept and drawn dimmed, never played; absent = sounding. */ muted?: boolean }
+/** `lyric`: the syllable this note sings on a Voice channel (`br` = breath, `-` = rest); absent = carry
+ * the previous note's vowel. Ignored by every other channel kind. */
+export interface Note { ch: Id; step: number; len: number; p?: number; v?: number; pan?: number; fine?: number; trig?: boolean; slide?: boolean; /** Muted (FL's Mute tool, Alt+M): kept and drawn dimmed, never played; absent = sounding. */ muted?: boolean; lyric?: string }
 /** `len` in beats; `swing` 0..1 (absent = 0). Notes at or past `len` are kept but hidden and silent. */
 /**
  * `len` (beats) is derived by the engine: the end of the last note rounded up to a bar, at least
@@ -662,6 +664,23 @@ export interface AudioToMidiResult {
   takeRange: [number, number] | null; low: number | null; high: number | null; backend: string; noteBackend: string; edited: boolean;
   /** After a convert: the new pattern, its channel (new or the one picked), its Playlist clip. */
   patternId?: Id; channelId?: Id; newChannel?: boolean; patternClipId?: Id | null; track?: number; revision?: number;
+}
+/** A curated downloadable voicebank (the Library's voicebank section): its licence shows before the download starts. */
+export interface VoiceBankDownload {
+  name: string; bytes: number;
+  licenceNote: string; licenceUrl: string; attribution: string;
+  installed: boolean;
+}
+/** `voice_banks`: the installed voicebanks (what the bake uses), the curated downloads, and the g2p pack's state. */
+export interface VoiceBanksResult {
+  banks: { name: string }[];
+  downloads: VoiceBankDownload[];
+  g2p: { installed: boolean; error: string | null };
+}
+/** `render_voice`: the pattern clip's lyrics baked into a sung vocal clip. `warnings` = what the
+ *  sung line adjusted (a chord's lower notes, an unpitched note). */
+export interface RenderVoiceResult {
+  clipId: Id; sourceId: Id; revision: Id; bank: string; warnings: string[];
 }
 /** `chords_to_pattern`: the new pattern (and channel, when `newChannel`) and its Playlist clip. */
 /** `chords_audition`: hear a loop (`loop`, its first full repetition) or `from..to` of the clip: the song's own audio

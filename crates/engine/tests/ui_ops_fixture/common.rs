@@ -198,6 +198,7 @@ pub fn base() -> Project {
                         fine: 0.0,
                         slide: false,
                         muted: false,
+                        lyric: None,
                     },
                     Note::new(31, 4.0, 4.0, Some(57)),
                     Note::new(31, 8.0, 4.0, Some(60)),

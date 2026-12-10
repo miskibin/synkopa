@@ -8,7 +8,7 @@ import type { MidiMap,
   ClipSample, PreviewWave,
   AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, Relinked, RelinkSearch,
   KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginParam, PluginCrashSuspect, StoreCatalog, StoreLink,
-  AudioToMidiArgs, AudioToMidiResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress,
+  AudioToMidiArgs, AudioToMidiResult, RenderVoiceResult, VoiceBanksResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
   ChordAnalysis, ChordDetail, ChordModelStatus, InsertChords, StructureModelStatus, StructureProgress, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult,
 } from './types';
@@ -61,6 +61,8 @@ export interface EventMap {
   /** The strip in a plugin window's header: commit it as project ops (one undo step per gesture). */
   'plugin-chan': PluginChan;
   'library-progress': LibraryProgress;
+  /** A voicebank or the g2p pack downloading (`voice_bank_install` / `voice_g2p_install`); `error` set means the install failed. */
+  'voice-progress': { name: string; done: number; total: number; error?: string };
   /** The background sample analysis finished some files (`libraryAnalyze`). */
   'library-analysis': SampleAnalysisBatch;
   /** Synkopa Instruments: the piano started loading, is ready, or is not on this computer. */
@@ -174,6 +176,18 @@ export interface Backend {
    *  (region, clip gain, norm/rev/pitch edits; fades stay) as a new source; the clip (same id) plays it with gain
    *  0 dB. One undo step; the original source stays in the project. Slow: seconds per minute of audio. */
   bakeRider(args: { clipId: Id; params: Record<string, number> }): Promise<{ sourceId: Id; clipId: Id }>;
+  /** The voicebanks installed for the voice bake, and whether the phonemizer's g2p pack is ready. */
+  voiceBanks(): Promise<VoiceBanksResult>;
+  /** Bakes a pattern clip's lyrics into a sung vocal (DiffSinger): renders offline through the installed
+   *  bank and swaps the clip `pattern → audio` with the notes kept on their grid positions; the pattern
+   *  (notes + lyrics) stays. Muted notes sing as rests, a chord its top note (warned), slide notes are
+   *  skipped. Slow: seconds of CPU. */
+  renderVoice(args: { clipId: Id; bank?: string; language?: string; ifRevision?: Id }): Promise<RenderVoiceResult>;
+  /** Downloads and installs a curated voicebank (the g2p pack comes along when missing). Progress streams as
+   *  `voice-progress {name, done, total}` events; a failure arrives the same way. */
+  voiceBankInstall(name: string): Promise<{ name: string; dir: string; licenceNote: string; licenceUrl: string; attribution: string; g2p: string | null }>;
+  /** Downloads the g2p pack alone (for an already-installed bank). */
+  voiceG2pInstall(): Promise<{ dir: string }>;
   /** The whole Auto Vocal journey in one command (`synkopa auto-vocal`): measures the clip (key from
    *  `beatClipId`), bakes the rider unless `noBake` or the source was baked before, and applies the calibrated
    *  chain to the insert — same-kind effects replaced, an EQ in front stays. The bake and the chain are two undo
@@ -653,6 +667,10 @@ export function tauriBackend(): Backend {
     audioToMidi: args => invoke('audio_to_midi', { args }),
     autoVocalPlan: a => invoke('auto_vocal_plan', { clipId: a.clipId, beatClipId: a.beatClipId ?? null, style: a.style ?? null, bakeRider: a.bakeRider ?? null }),
     bakeRider: a => invoke('bake_rider', { clipId: a.clipId, params: a.params }),
+    voiceBanks: () => invoke('voice_banks'),
+    voiceBankInstall: name => invoke('voice_bank_install', { name }),
+    voiceG2pInstall: () => invoke('voice_g2p_install'),
+    renderVoice: a => invoke('render_voice', { clipId: a.clipId, bank: a.bank ?? null, language: a.language ?? null, ifRevision: a.ifRevision ?? null }),
     autoVocal: async (a, onStage) => {
       // stage events are best-effort: a failed listen() must never mask the command's result,
       // and a journey only hears its own clip's stages (the payload carries the clipId)

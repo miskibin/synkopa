@@ -766,6 +766,98 @@ impl Engine {
     }
 }
 
+/// The inputs of one baked vocal (see [`Engine::bake_voice`]).
+pub struct VoiceBake {
+    /// Mono phrase audio at `sr` (the voice models render mono; it is filed
+    /// as stereo like every other source).
+    pub samples: Vec<f32>,
+    pub sr: u32,
+    /// When the first sung note lands on the song's timeline, in seconds
+    /// (through the tempo map — the same clock the notes were timed with).
+    pub first_note_sec: f64,
+    /// Seconds from the audio's first sample to that first note — the head
+    /// pad/consonant lead the model sang before it, which the bake places
+    /// before the note on the timeline.
+    pub head_seconds: f64,
+    /// Display name for the new source (the pattern's name).
+    pub name: String,
+}
+
+impl Engine {
+    /// Points a pattern clip's baked vocal at new audio: the phrase becomes a
+    /// source and the clip swaps `pattern → audio`, placed through the tempo
+    /// map so the phrase's notes land on their grid positions (the head lead
+    /// may reach before the clip's old start — the consonants are part of the
+    /// vocal; at the song's very start it is trimmed into the clip's source
+    /// offset instead, so the visible start stays at beat 0). The pattern and
+    /// its lyrics are untouched: edit and re-bake any time. One undo step.
+    /// `if_revision` is checked under the commit lock, so a project that
+    /// moved on while the voice was rendering refuses the bake before
+    /// anything is written. Returns (new source id, clip id).
+    pub fn bake_voice(&self, clip_id: Id, bake: VoiceBake, if_revision: Option<u64>) -> Result<(Id, Id), EngineError> {
+        let mut c = self.core.lock();
+        let clip = c.project.clips.iter().find(|x| x.id == clip_id).cloned().ok_or(EngineError::Msg("no such clip".into()))?;
+        if clip.kind != ClipKind::Pat {
+            return Err(EngineError::Msg("only pattern clips can be baked to voice".into()));
+        }
+        if let Some(r) = if_revision {
+            if c.revision != r {
+                return Err(EngineError::Msg(format!("{ERR_REVISION_CONFLICT} project is at revision {}, not {r}", c.revision)));
+            }
+        }
+        if bake.samples.len() < 16 {
+            return Err(EngineError::Msg("the baked phrase is empty".into()));
+        }
+        let seconds = bake.samples.len() as f64 / bake.sr as f64;
+        // the tempo map, not the base BPM: a ramp or tempo point under the
+        // phrase moves both its start and its length
+        let map = c.project.tempo_map();
+        let audio_start_sec = bake.first_note_sec - bake.head_seconds;
+        let end_beat = map.beat_at(audio_start_sec + seconds);
+        // before the song's start the map stops: extrapolate the opening
+        // tempo backwards, and the lead reaching past beat 0 is trimmed into
+        // the clip's source offset (the notes keep their positions) instead
+        // of a negative visible start
+        let start_beat = if audio_start_sec < 0.0 { audio_start_sec * map.bpm_at(0.0) / 60.0 } else { map.beat_at(audio_start_sec) };
+        let offset = (-start_beat).max(0.0);
+        let start = start_beat.max(0.0);
+        let len = end_beat - start_beat - offset;
+        if !start.is_finite() || !len.is_finite() || len <= 0.0 {
+            return Err(EngineError::Msg("the baked phrase does not fit the timeline".into()));
+        }
+        let id = c.project.alloc_id();
+        let path = fresh_path(&audio_dir(&c), &format!("{} voice {}", sanitize(&bake.name), id));
+        // engine sources are stereo-interleaved; the mono phrase is centred
+        let mut data = Vec::with_capacity(bake.samples.len() * 2);
+        for s in &bake.samples {
+            data.push(*s);
+            data.push(*s);
+        }
+        write_wav(&path, &data, bake.sr)?;
+        let baked = crate::sources::Audio::from_stereo(data, bake.sr, 2);
+        let before = c.project.clone();
+        c.project.sources.push(Source {
+            id,
+            name: format!("{} (voice)", bake.name),
+            color: "#b07fe0".into(),
+            path: path.display().to_string(),
+            dur: seconds,
+            sr: bake.sr,
+            ch: 2,
+            peak_db: crate::dsp::gain_to_db(baked.peak()),
+        });
+        c.sources.insert(id, Arc::new(baked));
+        if let Some(x) = c.project.clips.iter_mut().find(|x| x.id == clip_id) {
+            *x = Clip { kind: ClipKind::Audio, source: id, start, len, offset, ..clip };
+        }
+        push_undo(&mut c, before, Some("Bake voice".into()));
+        c.revision += 1;
+        self.sync(&mut c, Dirty { timeline: true, ..Default::default() });
+        self.changed(c);
+        Ok((id, clip_id))
+    }
+}
+
 /// See [`Engine::pitch_view`].
 pub struct PitchView {
     pub clip: Clip,
@@ -913,6 +1005,174 @@ mod spelling_tests {
         assert!(transposed_key_uses_flats(0, false, 17));
         // A minor (relative of C) up a semitone: Bb minor, flats
         assert!(transposed_key_uses_flats(9, true, 1));
+    }
+}
+
+#[cfg(test)]
+mod voice_bake_tests {
+    use super::*;
+    use crate::model::{Note, Pattern};
+
+    /// A 120 BPM project with one pattern of two lyric notes and a pattern
+    /// clip on track 0 at start 4.0 (the whole pattern, offset 0). Returns
+    /// (engine, the baked clip's id).
+    fn voice_engine() -> (Arc<Engine>, Id) {
+        let mut project = Project::empty();
+        project.bpm = 120.0;
+        let engine = Engine::new(project, Arc::new(crate::NoPlugins));
+        let ch = 1001;
+        let notes = vec![
+            Note { lyric: Some("sun".into()), ..Note::new(ch, 0.0, 2.0, Some(64)) },
+            Note { lyric: Some("shine".into()), ..Note::new(ch, 2.0, 3.0, Some(60)) },
+        ];
+        let pattern = Pattern {
+            id: 501,
+            name: "Verse".into(),
+            color: "#c0c0c0".into(),
+            ..serde_json::from_value(
+                serde_json::json!({"id": 501, "name": "Verse", "color": "#c0c0c0", "len": 8.0, "minLen": 4.0, "notes": [], "channels": []}),
+            )
+            .unwrap()
+        };
+        let clip: Clip = serde_json::from_value(serde_json::json!({
+            "id": 1, "track": 0, "start": 4.0, "len": 8.0, "offset": 0.0, "kind": "pat", "ref": 501,
+            "muted": false, "gain": 0.0
+        }))
+        .unwrap();
+        {
+            let mut c = engine.core.lock();
+            c.project.patterns.push(pattern);
+            let p = c.project.patterns.last_mut().unwrap();
+            p.notes = notes;
+            c.project.clips.push(clip);
+        }
+        (engine, 1)
+    }
+
+    fn bake(first_note_sec: f64) -> VoiceBake {
+        VoiceBake { samples: vec![0.1; 44100], sr: 44100, head_seconds: 0.1, first_note_sec, name: "Verse".into() }
+    }
+
+    /// The clip swaps to audio placed so the first note's grid position keeps
+    /// its timeline spot (the head lead reaches before the clip), and the
+    /// pattern — lyrics included — survives untouched.
+    #[test]
+    fn bake_swaps_the_clip_and_keeps_the_pattern() {
+        let (engine, clip) = voice_engine();
+        let (source, baked) = engine.bake_voice(clip, bake(2.0), None).unwrap();
+        let c = engine.core.lock();
+        let x = c.project.clips.iter().find(|x| x.id == baked).unwrap();
+        assert_eq!(x.kind, ClipKind::Audio);
+        // the first note sits at beat 4.0 = 2.0 s (120 BPM); the 0.1 s head
+        // lead starts the audio at 1.9 s = beat 3.8
+        let s = (x.start * 1e6).round() / 1e6;
+        assert_eq!(s, 3.8);
+        assert_eq!(x.len, 2.0, "1 s of audio at 120 BPM = 2 beats");
+        assert_eq!(x.offset, 0.0);
+        assert_eq!(x.source, source);
+        let src = c.project.sources.iter().find(|s| s.id == source).unwrap();
+        assert_eq!(src.name, "Verse (voice)");
+        assert_eq!(src.sr, 44100);
+        // the pattern is untouched (same notes, same lyrics, same pattern)
+        let pat = c.project.patterns.iter().find(|p| p.id == 501).unwrap();
+        assert_eq!(pat.notes.len(), 2);
+        assert_eq!(pat.notes[0].lyric.as_deref(), Some("sun"));
+        assert_eq!(pat.notes[1].lyric.as_deref(), Some("shine"));
+    }
+
+    /// A second clip of the same pattern keeps singing the pattern; only the
+    /// baked clip changes.
+    #[test]
+    fn other_clips_of_the_pattern_are_untouched() {
+        let (engine, clip) = voice_engine();
+        {
+            let mut c = engine.core.lock();
+            let twin: Clip = serde_json::from_value(serde_json::json!({
+                "id": 2, "track": 1, "start": 20.0, "len": 8.0, "offset": 0.0, "kind": "pat", "ref": 501,
+                "muted": false, "gain": 0.0
+            }))
+            .unwrap();
+            c.project.clips.push(twin);
+        }
+        engine.bake_voice(clip, bake(0.0), None).unwrap();
+        let c = engine.core.lock();
+        let twin = c.project.clips.iter().find(|x| x.id == 2).unwrap();
+        assert_eq!(twin.kind, ClipKind::Pat, "the pattern still sings elsewhere");
+        assert_eq!(twin.source, 501);
+    }
+
+    /// Guards: a stale revision and a non-pattern clip refuse before
+    /// anything is written.
+    #[test]
+    fn stale_and_wrong_kind_refuse() {
+        let (engine, clip) = voice_engine();
+        let rev = engine.revision();
+        assert!(engine.bake_voice(clip, bake(0.0), Some(rev + 1)).is_err());
+        assert_eq!(engine.revision(), rev, "nothing was written");
+        let (source, _) = engine.bake_voice(clip, bake(2.0), None).unwrap();
+        assert!(engine.bake_voice(clip, bake(2.0), None).is_err(), "an audio clip refuses a voice bake");
+        assert!(engine.core.lock().project.sources.iter().all(|s| s.id <= source));
+        let empty = VoiceBake { samples: vec![0.0; 8], ..bake(2.0) };
+        assert!(engine.bake_voice(clip, empty, None).is_err(), "a near-silent bake refuses");
+    }
+
+    /// A tempo point under the phrase moves both its start and its length:
+    /// the placement converts through the tempo map, not the base BPM.
+    #[test]
+    fn bake_follows_the_tempo_map() {
+        let (engine, clip) = voice_engine();
+        {
+            let mut c = engine.core.lock();
+            c.project.tempo_points.push(crate::model::TempoPoint { beat: 0.0, bpm: 60.0, ramp: false });
+        }
+        // beat 4.0 is now 4.0 s (60 BPM); the audio starts at 3.9 s = beat 3.9
+        // and lasts 1.0 s = 1 beat (the base-BPM math would say 3.8 and 2.0)
+        engine.bake_voice(clip, bake(4.0), None).unwrap();
+        let c = engine.core.lock();
+        let x = c.project.clips.iter().find(|x| x.id == clip).unwrap();
+        let s = (x.start * 1e6).round() / 1e6;
+        assert_eq!(s, 3.9);
+        let l = (x.len * 1e6).round() / 1e6;
+        assert_eq!(l, 1.0);
+    }
+
+    /// A phrase at the song's very start trims its head lead into the clip's
+    /// source offset instead of a negative visible start (PutClips refuses
+    /// those); the notes keep their positions.
+    #[test]
+    fn a_negative_start_trims_into_the_offset() {
+        let (engine, clip) = voice_engine();
+        {
+            let mut c = engine.core.lock();
+            c.project.clips.iter_mut().for_each(|x| x.start = 0.0);
+        }
+        // first note at beat 0 = 0.0 s; the 0.1 s lead starts at −0.1 s
+        engine.bake_voice(clip, bake(0.0), None).unwrap();
+        let c = engine.core.lock();
+        let x = c.project.clips.iter().find(|x| x.id == clip).unwrap();
+        assert_eq!(x.start, 0.0, "the visible start stays at beat 0");
+        let o = (x.offset * 1e6).round() / 1e6;
+        assert_eq!(o, 0.2, "the trimmed lead is the source offset (0.1 s = 0.2 beats)");
+        let l = (x.len * 1e6).round() / 1e6;
+        assert_eq!(l, 1.8, "the audible part of the audio: 0.9 s = 1.8 beats");
+    }
+
+    /// One undo step restores the pattern clip; redo re-swaps the audio.
+    #[test]
+    fn undo_restores_the_pattern_clip() {
+        let (engine, clip) = voice_engine();
+        engine.bake_voice(clip, bake(2.0), None).unwrap();
+        assert!(engine.undo(), "the bake is one undo step");
+        {
+            let c = engine.core.lock();
+            let x = c.project.clips.iter().find(|x| x.id == clip).unwrap();
+            assert_eq!(x.kind, ClipKind::Pat);
+            assert_eq!(x.start, 4.0);
+        }
+        assert!(engine.redo());
+        let c = engine.core.lock();
+        let x = c.project.clips.iter().find(|x| x.id == clip).unwrap();
+        assert_eq!(x.kind, ClipKind::Audio);
     }
 }
 

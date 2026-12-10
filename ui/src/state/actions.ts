@@ -616,6 +616,36 @@ export function sliceAt(id: Id, b: number, withSel = true) {
   return r;
 }
 export function selectAll() { setU('sel', S.project.clips.map(c => c.id)); }
+/** Bakes a pattern clip's lyrics into a sung vocal clip (DiffSinger): the phrase renders
+ *  offline and the clip swaps `pattern → audio`; the pattern (notes + lyrics) stays, so the
+ *  clip can be edited and re-baked from a duplicate any time. Slow: seconds of CPU. */
+export async function bakeVoice(clipId: Id, bank?: string) {
+  const c = S.project.clips.find(x => x.id === clipId);
+  if (!c || c.kind !== 'pat') return;
+  try {
+    // several installed banks need a choice the menu cannot make: name them,
+    // so the user installs one default or asks for a selector
+    if (bank == null) {
+      const banks = (await be().voiceBanks()).banks;
+      if (banks.length > 1) {
+        say(t('d.act.voicePick', { banks: banks.map(b => b.name).join(', ') }));
+        return;
+      }
+    }
+    // the revision is read when the queued render STARTS, not at click time:
+    // a note edit still queued ahead of the bake belongs to the user too, and
+    // the guard must see the project it produces
+    const r = await enqueue(() => be().renderVoice({ clipId, bank, ifRevision: S.revision }));
+    await resync();
+    setU('sel', [r.clipId]);
+    say(t('d.act.voiceBaked', { bank: r.bank }) + (r.warnings.length ? ` — ${r.warnings.join(' · ')}` : ''));
+  } catch (e) {
+    const msg = String((e as Error)?.message ?? e);
+    say(t('d.act.voiceBakeFailed', { err: msg }));
+    void resync();
+  }
+}
+
 export function makeUnique(clip: Clip) {
   if (clip.kind === 'audio') return void makeUniqueAudio(clip);
   const p = S.project.patterns.find(x => x.id === clip.ref); if (!p) return;

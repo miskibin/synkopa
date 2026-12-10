@@ -153,6 +153,8 @@ pub const ALL_COMMANDS: &[&str] = &[
     "auto_vocal",
     "master_listen",
     "bake_rider",
+    "render_voice",
+    "voice_banks",
     "midi_inspect",
     "midi_import",
     "midi_export",
@@ -669,6 +671,340 @@ pub fn plugin_set_param(app: &dyn Host, fx: u64, id: u32, value: f64) -> Result<
 pub fn bake_rider(app: &dyn Host, clip: u64, params: &std::collections::BTreeMap<String, f64>, if_revision: Option<u64>) -> R<Value> {
     let (source, baked) = app.engine().bake_rider(clip, params, if_revision).map_err(|x| x.to_string())?;
     Ok(json!({ "clipId": baked, "sourceId": source, "revision": app.engine().revision() }))
+}
+
+/// Bakes a pattern clip's lyrics into a sung vocal: the phrase renders offline
+/// through an installed DiffSinger voicebank, is filed as a source and the
+/// clip swaps `pattern → audio` with the notes kept on their grid positions.
+/// The pattern and its lyrics are untouched — edit and re-bake any time. The
+/// sung line: muted notes sing as rests, a chord sings its top note
+/// (DiffSinger is monophonic — the rest warn), slide notes are skipped, a
+/// note without a lyric carries the previous vowel, and a note starting in
+/// the clip sings to its full length. `bank` is a folder name under the
+/// voicebank library (omitted: the only installed bank, else an error naming
+/// the library); `language` defaults to `en`. Slow (seconds of CPU): off the
+/// UI thread, like the rider bake.
+pub fn render_voice(app: &dyn Host, clip: u64, bank: Option<&str>, language: Option<&str>, if_revision: Option<u64>) -> R<Value> {
+    let e = app.engine();
+    // the guard always arms: a caller that omits the revision gets the one at
+    // read time, so a GUI edit during the render refuses the bake at commit
+    let if_revision = if_revision.or(Some(e.revision()));
+    if let Some(r) = if_revision {
+        let cur = e.revision();
+        if cur != r {
+            return Err(format!("{} project is at revision {cur}, not {r}", wave_engine::errors::ERR_REVISION_CONFLICT));
+        }
+    }
+    let (notes, first_note_sec, pattern_name, warnings) = {
+        let p = e.project();
+        let spec = p.clips.iter().find(|c| c.id == clip).ok_or("no such clip")?;
+        if spec.kind != wave_engine::model::ClipKind::Pat {
+            return Err("only pattern clips can be baked to voice".into());
+        }
+        if spec.muted {
+            return Err("the clip is muted".into());
+        }
+        let pat = p.patterns.iter().find(|x| x.id == spec.source).ok_or("the clip's pattern is gone")?;
+        // what playback plays, the bake sings: a looped channel's cell repeats
+        // to fill the pattern (the engine's expansion, graph.rs), and swing
+        // shifts every note on its absolute step (the pattern's plus its
+        // channel's) before the spans are taken
+        let notes = effective_pattern_notes(pat, &p.channels);
+        // the phrase is timed in seconds through the tempo map — the same
+        // clock playback runs on
+        let sec = |beat: f64| e.tempo_seconds_at(beat);
+        let (notes, first, warnings) = voice_span_notes(&notes, spec, &sec)?;
+        (notes, first, pat.name.clone(), warnings)
+    };
+    let bank = match bank {
+        Some(b) => b.to_owned(),
+        None => {
+            let installed = wave_voice::installed_banks()?;
+            match installed.as_slice() {
+                [one] => one.clone(),
+                [] => return Err(format!("no voicebank is installed (library folder: {})", wave_voice::banks_dir().display())),
+                many => return Err(format!("several voicebanks are installed; pass `bank`: {}", many.join(", "))),
+            }
+        }
+    };
+    let language = language.unwrap_or("en");
+    let rendered = wave_voice::VoiceRenderer::shared()
+        .render_installed(&bank, language, &notes, &wave_voice::RenderOpts::default())
+        .map_err(|x| x.to_string())?;
+    let (source, baked) = e
+        .bake_voice(
+            clip,
+            wave_engine::engine::VoiceBake {
+                samples: rendered.samples.clone(),
+                sr: rendered.sample_rate,
+                head_seconds: rendered.head_seconds,
+                first_note_sec,
+                name: pattern_name,
+            },
+            if_revision,
+        )
+        .map_err(|x| x.to_string())?;
+    Ok(json!({ "clipId": baked, "sourceId": source, "revision": e.revision(), "bank": bank, "warnings": warnings }))
+}
+
+/// The installed voicebanks, the curated downloadable ones (each with its
+/// licence, shown before the download starts) and the g2p pack's state: what
+/// the bake menu and the Library's voicebank section need to be truthful.
+/// No project is touched.
+pub fn voice_banks(_app: &dyn Host) -> R<Value> {
+    let installed = wave_voice::installed_banks()?;
+    let banks: Vec<Value> = installed.iter().map(|b| json!({ "name": b })).collect();
+    let downloads: Vec<Value> = wave_voice::BANK_DOWNLOADS
+        .iter()
+        .map(|d| {
+            json!({
+                "name": d.name, "bytes": d.bytes,
+                "licenceNote": d.licence_note, "licenceUrl": d.licence_url, "attribution": d.attribution,
+                "installed": installed.iter().any(|b| b.eq_ignore_ascii_case(d.name)),
+            })
+        })
+        .collect();
+    let g2p = wave_voice::g2p_ready_in(&wave_voice::g2p_pack_dir());
+    Ok(json!({
+        "banks": banks,
+        "downloads": downloads,
+        "g2p": { "installed": g2p.is_ok(), "error": g2p.err() },
+    }))
+}
+
+/// Downloads and installs a curated voicebank (SHA-256 checked), then the
+/// g2p pack when English lyrics need it and it is not there yet. Progress
+/// streams through the callback (0..total bytes, the g2p pack appended as a
+/// second leg with its own 0..total). No project is touched.
+pub fn voice_bank_install(_app: &dyn Host, name: &str, progress: &dyn Fn(u64, u64)) -> R<Value> {
+    let dl = wave_voice::BANK_DOWNLOADS.iter().find(|d| d.name.eq_ignore_ascii_case(name)).ok_or_else(|| {
+        format!(
+            "no downloadable voicebank named `{name}` (available: {})",
+            wave_voice::BANK_DOWNLOADS.iter().map(|d| d.name).collect::<Vec<_>>().join(", ")
+        )
+    })?;
+    let banks = wave_voice::banks_dir();
+    std::fs::create_dir_all(&banks).map_err(|e| format!("{}: {e}", banks.display()))?;
+    let archive = banks.join(format!("{}.zip", dl.name));
+    // a damaged archive left over from an interrupted install must not be
+    // unpacked as a bank: a reused download is verified like a fresh one
+    if archive.is_file() && !crate::models::reused_is_good(&archive, dl.sha256, dl.bytes) {
+        let _ = std::fs::remove_file(&archive);
+    }
+    // fetch reports (done, total) for its own download: offset by the stages
+    // already finished, not by the current stage's size again
+    let leg = |done0: u64, total0: u64| move |done: u64, total: u64| progress(done0 + done, total0 + total);
+    crate::models::fetch(
+        &crate::models::Download { url: dl.url, sha256: dl.sha256, bytes: dl.bytes, dst: archive.clone() },
+        None,
+        leg(0, 0),
+    )?;
+    let installed = wave_voice::unpack_bank(&archive, &banks, dl.name)
+        .map_err(|e| format!("the archive was downloaded but could not be unpacked: {e}"))?;
+    let _ = std::fs::remove_file(&archive);
+    let _ = std::fs::write(installed.join("ATTRIBUTION.txt"), format!("{}\n\nFull terms: {}\n", dl.attribution, dl.licence_url));
+    // English lyrics need the g2p pack; fetch it now rather than failing the first bake
+    let mut g2p = json!(null);
+    if wave_voice::g2p_ready_in(&wave_voice::g2p_pack_dir()).is_err() {
+        // one install at a time: the Library can start the standalone g2p
+        // installer while a bank install pulls the pack along — the second
+        // caller waits, then finds the pack ready and skips its own download
+        let g2p_fetch = g2p_install_lock().lock();
+        if wave_voice::g2p_ready_in(&wave_voice::g2p_pack_dir()).is_err() {
+            let pack = wave_voice::g2p_archive_path();
+            std::fs::create_dir_all(wave_voice::g2p_pack_dir().parent().ok_or("no G2P folder")?).map_err(|e| e.to_string())?;
+            let d = &wave_voice::G2P_PACK;
+            crate::models::fetch(
+                &crate::models::Download { url: d.url, sha256: d.sha256, bytes: d.bytes, dst: pack.clone() },
+                None,
+                leg(dl.bytes, dl.bytes),
+            )?;
+            wave_voice::unpack_g2p(&pack, &wave_voice::g2p_pack_dir())
+                .map_err(|e| format!("the g2p pack was downloaded but could not be unpacked: {e}"))?;
+            let _ = std::fs::remove_file(&pack);
+        }
+        g2p = json!(wave_voice::g2p_pack_dir().display().to_string());
+        drop(g2p_fetch);
+    }
+    Ok(json!({
+        "name": dl.name, "dir": installed.display().to_string(),
+        "licenceNote": dl.licence_note, "licenceUrl": dl.licence_url, "attribution": dl.attribution,
+        "g2p": g2p,
+        "revision": _app.engine().revision(),
+    }))
+}
+
+/// One g2p install at a time (the Library can fire both installers).
+fn g2p_install_lock() -> &'static parking_lot::Mutex<()> {
+    static LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    &LOCK
+}
+
+/// Downloads the g2p pack alone (for an already-installed bank).
+pub fn voice_g2p_install(_app: &dyn Host, progress: &dyn Fn(u64, u64)) -> R<Value> {
+    let d = &wave_voice::G2P_PACK;
+    let pack = wave_voice::g2p_archive_path();
+    std::fs::create_dir_all(wave_voice::g2p_pack_dir().parent().ok_or("no G2P folder")?).map_err(|e| e.to_string())?;
+    if pack.is_file() && !crate::models::reused_is_good(&pack, d.sha256, d.bytes) {
+        let _ = std::fs::remove_file(&pack);
+    }
+    // same single-flight as the bank install's automatic pull: whoever gets
+    // the lock first downloads and unpacks; the other finds the pack ready
+    let g2p_fetch = g2p_install_lock().lock();
+    if wave_voice::g2p_ready_in(&wave_voice::g2p_pack_dir()).is_ok() {
+        drop(g2p_fetch);
+        return Ok(json!({ "dir": wave_voice::g2p_pack_dir().display().to_string(), "revision": _app.engine().revision() }));
+    }
+    crate::models::fetch(&crate::models::Download { url: d.url, sha256: d.sha256, bytes: d.bytes, dst: pack.clone() }, None, progress)?;
+    wave_voice::unpack_g2p(&pack, &wave_voice::g2p_pack_dir())
+        .map_err(|e| format!("the g2p pack was downloaded but could not be unpacked: {e}"))?;
+    drop(g2p_fetch);
+    let _ = std::fs::remove_file(&pack);
+    Ok(json!({ "dir": wave_voice::g2p_pack_dir().display().to_string(), "revision": _app.engine().revision() }))
+}
+
+/// The pattern's notes as playback hears them: a looped channel's cell
+/// repeats to fill the pattern (the engine's expansion, `graph.rs`), and
+/// swing shifts every note on its absolute step (the pattern's plus its
+/// channel's own). Channel-less notes (no matching channel) pass through.
+pub(crate) fn effective_pattern_notes(
+    pat: &wave_engine::model::Pattern,
+    channels: &[wave_engine::model::Channel],
+) -> Vec<wave_engine::model::Note> {
+    let mut notes = pat.notes.clone();
+    let end = (pat.len * 4.0) as f32;
+    for (ch, loop_steps) in pat.loops_16ths() {
+        // model notes carry the channel's ID directly (`n.ch`)
+        notes.retain(|n| !(n.ch == ch && f64::from(n.step) >= loop_steps - 1e-4));
+        let cell: Vec<wave_engine::model::Note> = notes.iter().filter(|n| n.ch == ch).cloned().collect();
+        let reps = if loop_steps > 0.0 { ((f64::from(end) / loop_steps).ceil() as u32).saturating_sub(1) } else { 0 };
+        for k in 1..=reps {
+            let shift = (k as f32) * (loop_steps as f32);
+            for nt in &cell {
+                let step = f64::from(nt.step) + f64::from(shift);
+                if step < f64::from(end) - 1e-4 {
+                    notes.push(wave_engine::model::Note { step: step as f32, ..nt.clone() });
+                }
+            }
+        }
+    }
+    for n in &mut notes {
+        let step = f64::from(n.step) as f32;
+        let swing = (pat.swing + channels.iter().find(|c| c.id == n.ch).map(|c| c.func.swing).unwrap_or(0.0)).min(1.0);
+        n.step = wave_engine::model::swing_offset(step, swing) + step;
+    }
+    notes.sort_by(|a, b| a.step.partial_cmp(&b.step).unwrap_or(std::cmp::Ordering::Equal));
+    notes
+}
+
+/// The clip's sung line (see [`render_voice`]): returns the phrase notes, the
+/// first sung note's timeline position in seconds (through `seconds_at`, the
+/// tempo map), and the warnings.
+pub(crate) fn voice_span_notes(
+    notes: &[wave_engine::model::Note],
+    clip: &wave_engine::model::Clip,
+    seconds_at: &dyn Fn(f64) -> f64,
+) -> Result<(Vec<wave_voice::VoiceNote>, f64, Vec<String>), String> {
+    use wave_voice::VoiceNote;
+    let mut warnings = Vec::new();
+    // the window's notes in time order: slide notes start no sound, notes
+    // outside the clip are not this clip's
+    let mut line: Vec<&wave_engine::model::Note> = notes
+        .iter()
+        .filter(|n| !n.slide)
+        .filter(|n| {
+            let b = n.step as f64 / 4.0;
+            b >= clip.offset - 1e-6 && b < clip.offset + clip.len - 1e-6
+        })
+        .collect();
+    line.sort_by_key(|n| (n.step.to_bits(), n.p.unwrap_or(0)));
+    // a chord (notes sharing a start) sings its top note
+    let mut top: Vec<&wave_engine::model::Note> = Vec::with_capacity(line.len());
+    let mut idx = 0;
+    while idx < line.len() {
+        let step = line[idx].step;
+        let chord_end = line[idx..].iter().take_while(|n| n.step == step).count();
+        let group = &line[idx..idx + chord_end];
+        let best = group.iter().max_by_key(|n| n.p.unwrap_or(0)).unwrap();
+        if chord_end > 1 {
+            warnings.push(format!("a chord at step {step} sings only its top note"));
+        }
+        top.push(best);
+        idx += chord_end;
+    }
+    // leading non-lyric notes have nothing to carry; the line starts at the
+    // first lyric
+    // a muted note's lyric sings as silence ("-"): it cannot open the line
+    let Some(first) = top.iter().position(|n| n.lyric.is_some() && !n.muted) else {
+        return Err("the clip has no lyrics to sing (type syllables on its notes in the Piano roll first)".into());
+    };
+    let line = &top[first..];
+    if line[0].lyric.as_deref() == Some("-") {
+        return Err("the clip's first sung note is a rest".into());
+    }
+    // spans on the timeline (a note may sit over a tempo ramp): a note sings
+    // until the next one starts (an overlap truncates it), and a gap to the
+    // next note is a rest. The drawn length passes through as it is — the
+    // renderer's one-frame minimum is the resolution limit.
+    let timeline_beat = |step: f64| clip.start + step / 4.0 - clip.offset;
+    let mut phrase: Vec<VoiceNote> = Vec::with_capacity(line.len());
+    let mut unpitched = false;
+    // the last syllable actually sung: a lyric-less note after a rest (a drawn
+    // gap, a muted note, an explicit "-") has no vowel to extend into, so it
+    // re-sings that syllable; contiguous lyric-less notes stay carries
+    let mut last_sung: Option<String> = None;
+    let mut prev_was_rest = false;
+    for (i, n) in line.iter().enumerate() {
+        let start_b = timeline_beat(n.step as f64);
+        let drawn_end_b = timeline_beat(n.step as f64 + n.len as f64);
+        if i > 0 {
+            let prev_end_b = timeline_beat(line[i - 1].step as f64 + line[i - 1].len as f64);
+            if start_b - prev_end_b > 1e-9 {
+                let dur = seconds_at(start_b) - seconds_at(prev_end_b);
+                if dur > 0.0 {
+                    phrase.push(VoiceNote { lyric: Some("-".into()), midi: 0.0, dur_s: dur });
+                    prev_was_rest = true;
+                }
+            }
+        }
+        // an overlap truncates the note at the next one's start
+        let next_start_b = line.get(i + 1).map(|nx| timeline_beat(nx.step as f64));
+        let end_b = next_start_b.map_or(drawn_end_b, |ns| ns.min(drawn_end_b));
+        let dur = seconds_at(end_b) - seconds_at(start_b);
+        if dur <= 0.0 {
+            warnings.push(format!("a note at step {} has no audible length and is skipped", n.step));
+            continue;
+        }
+        let lyric = if n.muted {
+            Some("-".to_owned())
+        } else {
+            match n.lyric.clone() {
+                Some(l) => Some(l),
+                None if prev_was_rest => last_sung.clone(),
+                None => None, // a contiguous carry extends the previous vowel
+            }
+        };
+        if lyric.as_deref().is_some_and(|l| l != "-") {
+            last_sung = lyric.clone();
+        }
+        prev_was_rest = lyric.as_deref() == Some("-");
+        phrase.push(VoiceNote {
+            lyric,
+            midi: match n.p {
+                Some(p) => p as f32 + n.fine / 100.0,
+                None => {
+                    unpitched = true;
+                    60.0
+                }
+            },
+            dur_s: dur,
+        });
+    }
+    if unpitched {
+        warnings.push("notes without a key sing at C4".into());
+    }
+    let first_note_sec = seconds_at(timeline_beat(line[0].step as f64));
+    Ok((phrase, first_note_sec, warnings))
 }
 
 /// FL's *Export in place*: the selected clips rendered to one audio clip on a new track below
@@ -2592,7 +2928,7 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
             }));
         }
         if let Some(ns) = notes {
-            let list = ns.as_array().ok_or("--notes is a JSON array of {step, len, p?, v?, fine?, trig?, slide?, muted?}")?;
+            let list = ns.as_array().ok_or("--notes is a JSON array of {step, len, p?, v?, fine?, trig?, slide?, muted?, lyric?}")?;
             for n in list {
                 let step = opt_f64(n, "step").ok_or("each note needs `step` (16ths)")? as f32;
                 let len = opt_f64(n, "len").unwrap_or(1.0) as f32;
@@ -2607,7 +2943,25 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
                 // cents; the engine checks the range
                 let fine =
                     arg(n, "fine").map(|v| v.as_f64().ok_or("note `fine` must be a number (cents)")).transpose()?.unwrap_or(0.0) as f32;
-                pt.notes.push(Note { v, fine, trig: Some(trigger), slide, muted, ..Note::new(ch, step, len, key) });
+                // one syllable, sung by the voice bake (an empty string or null carries
+                // the previous word's vowel); the engine's op path re-checks the limits
+                let lyric = match arg(n, "lyric") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(s)) => {
+                        if s.chars().any(char::is_control) {
+                            return Err("note `lyric` is one syllable: no line breaks or control characters".into());
+                        }
+                        if s.is_empty() {
+                            None
+                        } else if s.len() > wave_engine::NOTE_LYRIC_MAX {
+                            return Err(format!("note `lyric` is at most {} bytes (one syllable)", wave_engine::NOTE_LYRIC_MAX));
+                        } else {
+                            Some(s.clone())
+                        }
+                    }
+                    Some(_) => return Err("note `lyric` is a string (one syllable) or null (a carried syllable)".into()),
+                };
+                pt.notes.push(Note { v, fine, trig: Some(trigger), slide, muted, lyric, ..Note::new(ch, step, len, key) });
             }
         }
     }
@@ -3171,6 +3525,19 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
             };
             bake_rider(app, cid, &params, if_revision)
         }
+        "render_voice" => {
+            let cid = need_u64(a, "clipId")?;
+            let bank = arg(a, "bank").and_then(Value::as_str);
+            let language = arg(a, "language").and_then(Value::as_str);
+            render_voice(app, cid, bank, language, if_revision)
+        }
+        "voice_banks" => voice_banks(app),
+        "voice_bank_install" => {
+            let name =
+                arg(a, "bank").or_else(|| arg(a, "name")).and_then(Value::as_str).ok_or("BAD_ARGS: render the install with `bank`")?;
+            voice_bank_install(app, name, &|_, _| {})
+        }
+        "voice_g2p_install" => voice_g2p_install(app, &|_, _| {}),
         "auto_vocal" => {
             let cid = need_u64(a, "clipId")?;
             let beat = arg(a, "beatClipId").and_then(as_index);

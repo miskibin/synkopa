@@ -270,13 +270,19 @@ function arpeggiateNotes(notes: Note[], roots: { id: number; root: number }[], m
     const cycle = mode === 'down' ? up.reverse() : mode === 'upDown' && up.length > 2 ? [...up, ...up.slice(1, -1).reverse()] : up;
     if (!cycle.length) continue;
     const from = keys.map(k => g.map(i => notes[i]).find(n => key(n) === k) ?? notes[g[0]]);
+    // the group's syllable, resolved before any pitch ordering (`from` is
+    // ordered by key): the onset slice may otherwise be an unlabelled note
+    const syllable = g.map(i => notes[i].lyric).find(l => l != null);
     const first = notes[g[0]], start = first.step;
     const end = f(start + Math.max(...g.map(i => notes[i].len)));
     const len = f(r * gt);
     for (let i = 0, t = start; t < f(end - f(1e-4)); i++, t = f(start + f(i * r))) {
       const [p, j] = mode === 'random' ? cycle[rng.below(cycle.length)] : cycle[i % cycle.length];
       const v = from[j].v ?? 1, pan = from[j].pan ?? 0;
-      out.push({ ch: first.ch, step: t, len: Math.min(len, f(end - t)), p, ...(v !== 1 ? { v } : {}), trig: false, ...(pan ? { pan } : {}) });
+      // the first slice sings the group's syllable; the rest carry it
+      // (engine transform.rs arpeggiate)
+      const lyric = i === 0 ? syllable : undefined;
+      out.push({ ch: first.ch, step: t, len: Math.min(len, f(end - t)), p, ...(v !== 1 ? { v } : {}), trig: false, ...(pan ? { pan } : {}), ...(lyric ? { lyric } : {}) });
     }
     up = [];
   }

@@ -27,6 +27,7 @@ tauri-build = { version = "2", features = [] }
 wave-engine.workspace = true
 tauri-plugin-mcp-bridge = "0.13"
 wave-rmvpe.workspace = true
+wave-voice.workspace = true
 wave-stems.workspace = true
 wave-cleanup.workspace = true
 wave-chords.workspace = true

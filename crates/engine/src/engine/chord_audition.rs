@@ -324,7 +324,7 @@ impl Engine {
             len: beats.max(4.0),
             bar: 4.0,
             min_len: 4.0,
-            notes: key.notes.iter().map(|note| Note { ch: channel, ..*note }).collect(),
+            notes: key.notes.iter().map(|note| Note { ch: channel, ..note.clone() }).collect(),
             swing: 0.0,
             channel_loops: Default::default(),
             channel_rates: Default::default(),
@@ -464,6 +464,7 @@ mod tests {
                     fine: 0.0,
                     slide: false,
                     muted: false,
+                    lyric: None,
                 })
                 .collect(),
         };

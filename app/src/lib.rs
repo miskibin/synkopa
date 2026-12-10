@@ -51,6 +51,8 @@ mod templates;
 mod ui_prefixes_tests;
 mod updater;
 #[cfg(test)]
+mod voice_actions_tests;
+#[cfg(test)]
 mod watch_tests;
 
 use std::path::{Path, PathBuf};
@@ -480,6 +482,65 @@ async fn auto_vocal_plan(
 async fn bake_rider(app: St<'_>, clip_id: u64, params: std::collections::BTreeMap<String, f64>) -> R<Value> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || actions::bake_rider(&*a, clip_id, &params, None)).await.map_err(es)?
+}
+
+/// The pattern clip's lyrics baked into a sung vocal (DiffSinger) — see [`actions::render_voice`].
+/// `if_revision` refuses a stale bake before the render.
+#[tauri::command]
+async fn render_voice(app: St<'_>, clip_id: u64, bank: Option<String>, language: Option<String>, if_revision: Option<u64>) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::render_voice(&*a, clip_id, bank.as_deref(), language.as_deref(), if_revision))
+        .await
+        .map_err(es)?
+}
+
+/// The installed voicebanks and the g2p pack's state (the bake menu's truth).
+#[tauri::command]
+async fn voice_banks(app: St<'_>) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::voice_banks(&*a)).await.map_err(es)?
+}
+
+/// Downloads and installs a curated voicebank (and the g2p pack when it is
+/// missing) — see [`actions::voice_bank_install`]. Progress streams as
+/// `voice-progress {name, done, total}` events; a failure is announced the
+/// same way.
+#[tauri::command]
+async fn voice_bank_install(app: St<'_>, handle: AppHandle, name: String) -> R<Value> {
+    let a = app.inner().clone();
+    let h = handle.clone();
+    let tag = name.clone();
+    let emit_name = name.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        actions::voice_bank_install(&*a, &name, &|done, total| {
+            let _ = h.emit("voice-progress", json!({ "name": emit_name, "done": done, "total": total }));
+        })
+    })
+    .await
+    .map_err(es)?;
+    if let Err(e) = &res {
+        let _ = handle.emit("voice-progress", json!({ "name": tag, "done": 0, "total": 0, "error": e }));
+    }
+    res
+}
+
+/// Downloads the g2p pack alone (for an already-installed bank) — the same
+/// `voice-progress` events.
+#[tauri::command]
+async fn voice_g2p_install(app: St<'_>, handle: AppHandle) -> R<Value> {
+    let a = app.inner().clone();
+    let h = handle.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        actions::voice_g2p_install(&*a, &|done, total| {
+            let _ = h.emit("voice-progress", json!({ "name": "g2p", "done": done, "total": total }));
+        })
+    })
+    .await
+    .map_err(es)?;
+    if let Err(e) = &res {
+        let _ = handle.emit("voice-progress", json!({ "name": "g2p", "done": 0, "total": 0, "error": e }));
+    }
+    res
 }
 
 /// "Auto wokal" as one command — the whole journey `synkopa auto-vocal` runs
@@ -2449,6 +2510,10 @@ pub fn run(project_arg: Option<&str>) {
             project_key,
             auto_vocal_plan,
             bake_rider,
+            render_voice,
+            voice_banks,
+            voice_bank_install,
+            voice_g2p_install,
             trim_clip,
             make_unique,
             clip_sample,

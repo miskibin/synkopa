@@ -1675,6 +1675,11 @@ export function Playlist() {
         { t: 'item', label: tl('a.pl.editPattern'), kbd: tl('a.pl.dblClick'), act: () => openPattern(c.ref, true) } as MenuItem,
         { t: 'item', label: tl('a.pl.makeUnique'), act: () => A.makeUnique(c) } as MenuItem,
         { t: 'item', label: tl('a.var.menu'), act: () => openVariation(c, p.beat) } as MenuItem,
+        // the voice bake: the pattern's lyrics become a sung audio clip; the pattern stays
+        ...((() => {
+          const hasLyric = S.project.patterns.find(x => x.id === c.ref)?.notes.some(n => n.lyric != null);
+          return [{ t: 'item', label: tl('a.pl.bakeVoice'), disabled: !hasLyric, title: hasLyric ? tl('a.pl.bakeVoiceTip') : tl('a.pl.bakeVoiceNoLyrics'), act: () => void A.bakeVoice(c.id) } as MenuItem];
+        })()),
       ] : [
         // the audio clip's own menu holds what is done to the clip from here; its volume, stretch method
         // and editor (double-click) live in the Sample editor

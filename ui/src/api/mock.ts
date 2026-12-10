@@ -31,7 +31,7 @@ import { applyAll, stripClipDefaults } from '../lib/applyOps';
 import { barOf, loops16Of, stripPatternDefaults } from '../lib/pattern';
 import { barAt, barBeatsAt, beatAtBar, compiledSig, type SigPoint } from '../lib/signatures';
 import { landTakes, takeEnd } from '../lib/comp';
-import { tempoClock } from '../lib/tempoLane';
+import { bpmAt, tempoClock } from '../lib/tempoLane';
 import { dropEmptyTrack, recTarget } from '../lib/recTarget';
 import { newTrack } from '../lib/clipOps';
 import { satDriveDb } from '../lib/saturator';
@@ -56,7 +56,7 @@ import { synthVocal, vocalAt, vocalPeaks, type VocalSample } from './mockVocal';
 import type {
   AudioToMidiArgs, ClipSample, AudioToMidiResult,
   PreviewWave,
-  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate, StoreCatalog, StoreLink,
+  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, RenderVoiceResult, VoiceBanksResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate, StoreCatalog, StoreLink,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
   MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo,
@@ -199,6 +199,29 @@ const MOCK_INSTRUMENTS: [string, string, string][] = [['Serum', 'Xfer Records', 
 function mockTail(opts: ExportAudioOptions): number {
   if (opts.format !== 'mp3' && 'wrapTail' in opts && opts.wrapTail) return 0;
   return opts.autoTail ? 0 : opts.tail;
+}
+
+
+/** A sung phrase's display peaks (100 pairs/s): a decaying vowel tone per note, silence for rests and the head lead. */
+function voicePeaks(phrase: { midi: number; lyric: string; durS: number }[], headS: number): Float32Array {
+  const totalS = headS + phrase.reduce((s, n) => s + n.durS, 0) + 0.1;
+  const out = new Float32Array(Math.ceil(totalS * 100) * 2);
+  let t0 = headS;
+  for (const n of phrase) {
+    if (n.lyric !== '-') {
+      const f = 440 * Math.pow(2, (n.midi - 69) / 12);
+      const i0 = Math.floor(t0 * 100), i1 = Math.ceil((t0 + n.durS) * 100);
+      for (let i = i0; i < i1 && i * 2 + 1 < out.length; i++) {
+        const t = i / 100 - t0;
+        const env = Math.min(1, t * 40) * Math.exp(-t * 1.5);
+        const v = Math.abs(Math.sin(2 * Math.PI * f * t)) * 0.25 * env;
+        out[2 * i] = -v - 0.01;
+        out[2 * i + 1] = v + 0.01;
+      }
+    }
+    t0 += n.durS;
+  }
+  return out;
 }
 
 export class MockBackend implements Backend {
@@ -1945,6 +1968,134 @@ export class MockBackend implements Backend {
    *  the insert is checked first, then the plan, the bake unless the source was baked before,
    *  and the chain as ops (same-kind effects replaced, an EQ in front stays, the level
    *  suggestion folded into the limiter's gain). The chain is one undo step named `label`. */
+  /** The demo bank is downloadable, not installed: a fresh mock starts with
+   *  an empty library, and installing flips the flags like the engine does. */
+  private demoVoiceInstalled = false;
+  private demoG2pInstalled = false;
+
+  async voiceBanks(): Promise<VoiceBanksResult> {
+    await delay(30);
+    return {
+      banks: this.demoVoiceInstalled ? [{ name: 'Demo voice' }] : [],
+      downloads: [
+        {
+          name: 'Demo voice', bytes: 451_343_533,
+          licenceNote: 'Works made with the demo voice may be used commercially; credit the singer.',
+          licenceUrl: 'https://example.com/demo-voice', attribution: 'Vocal: Demo voice',
+          installed: this.demoVoiceInstalled,
+        },
+      ],
+      g2p: { installed: this.demoG2pInstalled, error: null },
+    };
+  }
+
+  /** The engine's `voice_bank_install` on the mock: the download is a delay
+   *  and the bank is already installed, so this resolves after the wait. */
+  async voiceBankInstall(name: string): Promise<{ name: string; dir: string; licenceNote: string; licenceUrl: string; attribution: string; g2p: string | null }> {
+    await delay(1800); // the download, slowed so the progress bar reads in the demo
+    const d = (await this.voiceBanks()).downloads.find(x => x.name === name);
+    if (!d) throw new Error(`no downloadable voicebank named ${name}`);
+    this.demoVoiceInstalled = true;
+    this.demoG2pInstalled = true; // the pack comes along when missing, like the engine's install
+    return { name: d.name, dir: `Voicebanks/${d.name}`, licenceNote: d.licenceNote, licenceUrl: d.licenceUrl, attribution: d.attribution, g2p: 'G2P/g2p-arpabet-plus' };
+  }
+
+  async voiceG2pInstall(): Promise<{ dir: string }> {
+    await delay(200);
+    this.demoG2pInstalled = true;
+    return { dir: 'G2P/g2p-arpabet-plus' };
+  }
+
+  /** The engine's `render_voice` on the mock's own pieces: the sung line's rules
+   *  (app/src/actions.rs `voice_span_notes`), a synthesized phrase standing in for the
+   *  seconds of ONNX, and the clip swapped `pattern → audio` with the notes on their
+   *  grid positions (the pattern stays). */
+  async renderVoice(a: { clipId: Id; bank?: string; language?: string; ifRevision?: Id }): Promise<RenderVoiceResult> {
+    // the guard arms like the engine's: refuse before the render, and again
+    // before the swap when the project moved during it
+    const rev = this.revision;
+    if (a.ifRevision != null && a.ifRevision !== rev) throw new Error(`REVISION_CONFLICT: the project is at revision ${rev}, not ${a.ifRevision}`);
+    const c = this.p.clips.find(x => x.id === a.clipId);
+    if (!c) throw new Error('no such clip');
+    if (c.kind !== 'pat') throw new Error('only pattern clips can be baked to voice');
+    if (c.muted) throw new Error('the clip is muted');
+    const pt = this.p.patterns.find(x => x.id === c.ref);
+    if (!pt) throw new Error("the clip's pattern is gone");
+    // the engine refuses to sing without a bank: the demo starts with none
+    if (!this.demoVoiceInstalled) throw new Error('no voicebank is installed — install one in the Library first');
+    let warnings: string[] = [];
+    const stepBeat = (n: { step: number }) => n.step / 4;
+    const line = pt.notes.filter(n => !n.slide && stepBeat(n) >= c.offset - 1e-6 && stepBeat(n) < c.offset + c.len - 1e-6);
+    line.sort((x, y) => x.step - y.step || (x.p ?? 0) - (y.p ?? 0));
+    const top: typeof line = [];
+    for (let i = 0; i < line.length;) {
+      let j = i;
+      while (j < line.length && line[j].step === line[i].step) j++;
+      const group = line.slice(i, j);
+      if (group.length > 1) warnings.push(`a chord at step ${line[i].step} sings only its top note`);
+      top.push(group.reduce((best, n) => ((n.p ?? 0) > (best.p ?? 0) ? n : best)));
+      i = j;
+    }
+    const first = top.findIndex(n => n.lyric != null);
+    if (first < 0) throw new Error('the clip has no lyrics to sing (type syllables on its notes in the Piano roll first)');
+    const phrase = top.slice(first);
+    if (phrase[0].lyric === '-') throw new Error("the clip's first sung note is a rest");
+    // the engine refuses MIDI key 0 (its melody input reads 0 as a rest)
+    if (phrase.some(n => n.lyric !== '-' && n.lyric !== 'br' && (n.p ?? 60) <= 0))
+      throw new Error('a note at MIDI key 0 cannot be sung (that value is a rest)');
+    await delay(600);
+    const headS = 0.093;
+    // the same spans the engine sings (voice_span_notes) — timed through the
+    // tempo map, not the base BPM: overlaps truncate at the next note's start,
+    // gaps hold as rests, drawn lengths pass through
+    const tempo = tempoClock(this.p.tempoPoints, this.p.bpm);
+    const clipBeat = (step: number) => c.start + step / 4 - c.offset;
+    const sung: { midi: number; lyric: string; durS: number }[] = [];
+    for (let i = 0; i < phrase.length; i++) {
+      const n = phrase[i];
+      const startB = clipBeat(n.step), drawnEndB = clipBeat(n.step + n.len);
+      if (i > 0) {
+        const prevEndB = clipBeat(phrase[i - 1].step + phrase[i - 1].len);
+        if (startB - prevEndB > 1e-9) {
+          const gap = tempo.secondsAt(startB) - tempo.secondsAt(prevEndB);
+          if (gap > 0) sung.push({ midi: 0, lyric: '-', durS: gap });
+        }
+      }
+      const nextStartB = i + 1 < phrase.length ? clipBeat(phrase[i + 1].step) : null;
+      const endB = nextStartB == null ? drawnEndB : Math.min(nextStartB, drawnEndB);
+      const durS = tempo.secondsAt(endB) - tempo.secondsAt(startB);
+      if (durS <= 0) {
+        warnings.push(`a note at step ${n.step} has no audible length and is skipped`);
+        continue;
+      }
+      sung.push({ midi: (n.p ?? 60) + (n.fine ?? 0) / 100, lyric: n.muted ? '-' : n.lyric ?? '', durS });
+    }
+    if (phrase.some(n => n.p == null)) warnings.push('notes without a key sing at C4');
+    const audioLen = headS + sung.reduce((s, n) => s + n.durS, 0) + 0.09;
+    // the guard fires BEFORE any mutation: a rejected bake must not consume an
+    // id or insert a source (a guarded call refuses when the project moved
+    // during the render; an unguarded one refuses when it moved at all, so it
+    // cannot return success with an orphan source after an intervening edit)
+    if (this.revision !== (a.ifRevision ?? rev)) throw new Error(`REVISION_CONFLICT: the project moved while the voice was rendering (revision ${this.revision}, not ${a.ifRevision ?? rev})`);
+    const prev = structuredClone(this.p), id = this.p.nextId++;
+    const src: MockSource = { id, name: pt.name + ' (voice)', color: '#b07fe0', path: `voice-bakes/bake-${id}.wav`, dur: audioLen, sr: 44100, ch: 2, peakDb: -8, seed: id };
+    this.srcMeta.set(id, src);
+    this.recPeaks.set(id, voicePeaks(sung, headS));
+    this.p.sources.push(strip(src));
+    // the placement goes through the tempo map too, and a lead reaching past
+    // beat 0 trims into the clip's source offset (bake_voice's clamp) instead
+    // of a negative visible start
+    const firstSec = tempo.secondsAt(clipBeat(phrase[0].step));
+    const audioStartSec = firstSec - headS;
+    const startBeat = audioStartSec < 0 ? audioStartSec * (bpmAt(this.p.tempoPoints, this.p.bpm, 0) / 60) : tempo.beatAt(audioStartSec);
+    const offset = Math.max(0, -startBeat);
+    const endBeat = tempo.beatAt(audioStartSec + audioLen);
+    Object.assign(c, { kind: 'audio' as const, ref: id, start: Math.max(0, startBeat), len: endBeat - startBeat - offset, offset });
+    this.pushUndo(prev);
+    this.changed();
+    return { clipId: c.id, sourceId: id, revision: this.revision, bank: a.bank ?? 'Demo voice', warnings };
+  }
+
   async autoVocal(
     a: { clipId: Id; beatClipId?: Id; style?: AutoVocalStyle; noBake?: boolean; label?: string },
     onStage?: (stage: string) => void,

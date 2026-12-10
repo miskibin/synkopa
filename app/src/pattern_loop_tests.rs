@@ -226,3 +226,35 @@ fn a_stamp_past_an_automatic_loop_grows_it() {
     pattern(&h, &json!({ "id": pid, "ch": "Hat", "stamp": { "step": 16, "root": 60, "type": "min" } }), None).unwrap();
     assert_eq!(loops_of(&h, pid), std::collections::BTreeMap::from([(ch, 32)]));
 }
+
+#[test]
+fn notes_take_a_lyric_for_the_voice_bake() {
+    // `synkopa pattern --notes` is a scripting route to the voice bake: the syllable
+    // travels onto the note (empty or null carries), and the engine's op limits hold
+    let h = host();
+    let (pid, ch) = (pattern_id(&h), hat(&h));
+    pattern(
+        &h,
+        &json!({ "id": pid, "ch": "Hat", "notes": [
+            { "step": 0, "len": 2, "p": 60, "lyric": "some" },
+            { "step": 2, "len": 2, "p": 60 },
+            { "step": 4, "len": 2, "p": 60, "lyric": "" },
+        ] }),
+        None,
+    )
+    .unwrap();
+    let notes = h.engine().project().patterns.iter().find(|p| p.id == pid).unwrap().notes.clone();
+    let got: Vec<_> = notes.iter().filter(|n| n.ch == ch).map(|n| n.lyric.clone()).collect();
+    assert_eq!(got, [Some("some".into()), None, None]);
+    assert!(
+        pattern(&h, &json!({ "id": pid, "ch": "Hat", "notes": [{ "step": 8, "lyric": "two\nlines" }] }), None).is_err(),
+        "a line break is not a syllable"
+    );
+    assert!(
+        pattern(&h, &json!({ "id": pid, "ch": "Hat", "notes": [{ "step": 8, "lyric": "x".repeat(65) }] }), None).is_err(),
+        "a lyric is at most NOTE_LYRIC_MAX bytes"
+    );
+    assert!(h.engine().undo(), "one undo step");
+    let notes = h.engine().project().patterns.iter().find(|p| p.id == pid).unwrap().notes.clone();
+    assert!(notes.iter().all(|n| n.lyric.is_none()));
+}

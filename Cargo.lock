@@ -6153,6 +6153,7 @@ dependencies = [
  "wave-stems",
  "wave-structure",
  "wave-video",
+ "wave-voice",
  "wave-vst3",
  "webkit2gtk",
  "windows-sys 0.61.2",
@@ -6446,6 +6447,20 @@ dependencies = [
  "realfft",
  "serde_json",
  "tiny-skia",
+]
+
+[[package]]
+name = "wave-voice"
+version = "0.4.0"
+dependencies = [
+ "hound",
+ "ort",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "wave-engine",
+ "wave-rmvpe",
+ "zip",
 ]
 
 [[package]]

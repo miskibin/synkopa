@@ -59,7 +59,7 @@ fn engine_with(file: PathBuf, bpm: f64, set: impl Fn(&mut SamplerState), notes: 
         len: 32.0,
         min_len: 32.0,
         bar: 4.0,
-        notes: notes.iter().map(|n| Note { ch, ..*n }).collect(),
+        notes: notes.iter().map(|n| Note { ch, ..n.clone() }).collect(),
         swing: 0.0,
         channel_loops: std::collections::BTreeMap::new(),
         channel_rates: std::collections::BTreeMap::new(),
