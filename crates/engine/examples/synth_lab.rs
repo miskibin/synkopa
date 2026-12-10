@@ -864,6 +864,12 @@ fn expressive(dir: &Path) {
         "Espresso Cloud",
         "Chrysalis Pad",
         "Detune Dream",
+        "Rave Anthem",
+        "Hyper Detune",
+        "Fifth Stack",
+        "Razor Brass",
+        "Neon Screamer",
+        "Crystal Saw",
     ];
     println!("| preset | cat | LUFS | dBTP | Δvel dB (0.28→0.92) | Δbright% | stereo% |");
     println!("|---|---|---|---|---|---|---|");
