@@ -38,9 +38,9 @@ Get the package for your system from the [latest release](https://github.com/mis
 
 | Platform | Package | Audio | Third-party plugins |
 | --- | --- | --- | --- |
-| **Windows** | `-setup.exe` installer | WASAPI, ASIO | VST3 instruments & effects |
-| **Linux** | `.deb`, `.rpm`, `.AppImage` | ALSA, JACK (incl. PipeWire JACK) | VST3 instruments & effects, LV2 effects |
-| **macOS** | `.dmg` (Apple Silicon, macOS 13.4+) | Core Audio | VST3 instruments & effects |
+| **Windows** | `-setup.exe` installer | WASAPI, ASIO | VST3 & CLAP instruments & effects |
+| **Linux** | `.deb`, `.rpm`, `.AppImage` | ALSA, JACK (incl. PipeWire JACK) | VST3 & CLAP instruments & effects, LV2 effects |
+| **macOS** | `.dmg` (Apple Silicon, macOS 13.4+) | Core Audio | VST3 & CLAP instruments & effects |
 
 > [!NOTE]
 > **First launch.** The macOS build is not notarized yet: open it once, then allow it in System Settings → Privacy & Security → **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/Synkopa.app`. The AppImage needs `chmod +x`. If Windows SmartScreen appears, choose **More info → Run anyway**.
@@ -135,7 +135,7 @@ Full reference, the Claude Code plugin and other hosts: [`docs/cli.md`](docs/cli
 Version 0.9, with frequent releases. It covers a complete beat and vocal session. Not there yet:
 
 - no import of FL Studio projects (`.flp`); bring stems, MIDI or samples over instead;
-- no CLAP, AU or LV2 instruments; on macOS, VST3 plugins use Synkopa's parameter controls instead of their own editor;
+- no AU or LV2 instruments yet;
 - no Session view or clip launching, so it does not replace Ableton Live or Bitwig for that;
 - macOS is Apple Silicon only and not notarized yet.
 
@@ -149,7 +149,7 @@ Yes. AGPL-3.0 covers Synkopa's source code, not the audio, stems or MIDI you exp
 <details>
 <summary><b>Can it replace FL Studio?</b></summary>
 
-For beatmaking, recording, vocal tuning and mixing with the built-in tools and VST3/LV2 plugins, it covers the core FL Studio workflow, including on Linux where FL Studio has no native build. It cannot open `.flp` files or run FL Studio's own stock plugins.
+For beatmaking, recording, vocal tuning and mixing with the built-in tools and VST3/CLAP/LV2 plugins, it covers the core FL Studio workflow, including on Linux where FL Studio has no native build. It cannot open `.flp` files or run FL Studio's own stock plugins.
 </details>
 
 <details>
@@ -161,7 +161,7 @@ Yes. There is no account, subscription or cloud API. Stem separation (HTDemucs, 
 <details>
 <summary><b>Which audio interfaces, MIDI controllers and plugins are supported?</b></summary>
 
-WASAPI and ASIO on Windows, ALSA and JACK (including PipeWire's JACK) on Linux, Core Audio on macOS, with duplex recording and measured latency compensation. Standard MIDI keyboards and controllers work for live input and recording. Plugins: VST3 instruments and effects on all three systems and LV2 effects on Linux (needs `liblilv`, which the `.deb` and `.rpm` install), scanned out of process, with plugin delay compensation.
+WASAPI and ASIO on Windows, ALSA and JACK (including PipeWire's JACK) on Linux, Core Audio on macOS, with duplex recording and measured latency compensation. Standard MIDI keyboards and controllers work for live input and recording. Plugins: VST3 and CLAP instruments and effects on all three systems and LV2 effects on Linux (needs `liblilv`, which the `.deb` and `.rpm` install), scanned out of process, with plugin delay compensation.
 </details>
 
 ## Build and contribute

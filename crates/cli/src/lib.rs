@@ -282,7 +282,7 @@ PLUGINS  (VST3 everywhere, LV2 on Linux)
   store [--refresh]                        Plugin Store: free plugins for this computer, their check results and what is installed
   store install <id>                       download (size and SHA-256 checked) and install a store plugin, then rescan
   store remove <id>                        remove a plugin the store installed, then rescan
-  plugin-add --insert ID --cid C [--format vst3|lv2] [--path P]
+  plugin-add --insert ID --cid C [--format vst3|clap|lv2] [--path P]
                                            put a plugin on an insert (VST3: --path and class id;
                                            LV2: --cid is the plugin URI)
   plugin-params --fx ID [--query TEXT]     parameters of a plugin instance: an effect, or a plugin channel by its id (LV2: real range and unit too)

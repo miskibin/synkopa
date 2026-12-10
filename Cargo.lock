@@ -6138,6 +6138,7 @@ dependencies = [
  "ureq",
  "wave-audio-io",
  "wave-chords",
+ "wave-clap",
  "wave-cleanup",
  "wave-cli",
  "wave-engine",
@@ -6197,6 +6198,24 @@ dependencies = [
  "wave-engine",
  "wave-rmvpe",
  "wave-stems",
+]
+
+[[package]]
+name = "wave-clap"
+version = "0.4.0"
+dependencies = [
+ "core-foundation 0.10.1",
+ "libc",
+ "log",
+ "parking_lot",
+ "rtrb",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "wave-engine",
+ "wave-plugin-scan",
+ "wave-plugin-windows",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -1123,15 +1123,15 @@ pub fn plugin_load_anyway(app: &dyn Host, id: u64) -> R<()> {
     Ok(())
 }
 
-/// Put a scanned plugin (`format` `vst3` or `lv2`; LV2 plugins are found by `cid`, their
-/// URI, and `path` may be empty) on an insert.
+/// Put a scanned plugin (`format` `vst3`, `clap`, or `lv2`; LV2 plugins are found by `cid`,
+/// their URI, and `path` may be empty) on an insert.
 pub fn plugin_add(app: &dyn Host, insert_id: u64, format: &str, path: &str, cid: &str, index: Option<usize>) -> R<(u64, u64)> {
-    if format != PluginRef::VST3 && format != PluginRef::LV2 {
-        return Err(format!("unknown plugin format `{format}` (vst3, lv2)"));
+    if format != PluginRef::VST3 && format != PluginRef::CLAP && format != PluginRef::LV2 {
+        return Err(format!("unknown plugin format `{format}` (vst3, clap, lv2)"));
     }
-    // an LV2 plugin is named by its URI alone; a VST3 needs its module path to be unambiguous
-    if format == PluginRef::VST3 && path.is_empty() {
-        return Err("`path` is required for a VST3 plugin".into());
+    // an LV2 plugin is named by its URI alone; VST3 and CLAP need a module path to be unambiguous
+    if (format == PluginRef::VST3 || format == PluginRef::CLAP) && path.is_empty() {
+        return Err(format!("`path` is required for a {} plugin", if format == PluginRef::CLAP { "CLAP" } else { "VST3" }));
     }
     let p = app.engine().project();
     if p.insert(insert_id).is_none() {

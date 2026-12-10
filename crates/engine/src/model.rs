@@ -649,12 +649,12 @@ pub const MAX_BANDS: usize = 24;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginRef {
-    /// `"vst3"` or `"lv2"` ([`PluginRef::VST3`], [`PluginRef::LV2`]).
+    /// `"vst3"`, `"clap"`, or `"lv2"` ([`PluginRef::VST3`], [`PluginRef::CLAP`], [`PluginRef::LV2`]).
     pub format: String,
-    /// VST3: the module (`.vst3` bundle). LV2: the bundle directory (informational:
+    /// VST3 / CLAP: the module bundle or file. LV2: the bundle directory (informational:
     /// LV2 plugins are found by URI).
     pub path: String,
-    /// VST3: class id (hex) as reported by the scan. LV2: the plugin URI.
+    /// VST3: class id (hex). CLAP: plugin id string. LV2: the plugin URI.
     pub cid: String,
     pub name: String,
     #[serde(default)]
@@ -666,11 +666,13 @@ pub struct PluginRef {
 
 impl PluginRef {
     pub const VST3: &'static str = "vst3";
+    pub const CLAP: &'static str = "clap";
     pub const LV2: &'static str = "lv2";
 
-    /// The format's label for people (`VST3`, `LV2`).
+    /// The format's label for people (`VST3`, `CLAP`, `LV2`).
     pub fn format_label(&self) -> &'static str {
         match self.format.as_str() {
+            Self::CLAP => "CLAP",
             Self::LV2 => "LV2",
             _ => "VST3",
         }
