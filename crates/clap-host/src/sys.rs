@@ -266,6 +266,7 @@ pub const CLAP_EXT_NOTE_PORTS: &[u8] = b"clap.note-ports\0";
 pub const CLAP_EXT_GUI: &[u8] = b"clap.gui\0";
 pub const CLAP_EXT_THREAD_CHECK: &[u8] = b"clap.thread-check\0";
 pub const CLAP_EXT_TIMER_SUPPORT: &[u8] = b"clap.timer-support\0";
+pub const CLAP_EXT_POSIX_FD_SUPPORT: &[u8] = b"clap.posix-fd-support\0";
 pub const CLAP_EXT_LOG: &[u8] = b"clap.log\0";
 
 pub const CLAP_NAME_SIZE: usize = 256;
@@ -432,6 +433,37 @@ pub struct clap_host_gui {
 pub struct clap_host_thread_check {
     pub is_main_thread: Option<unsafe extern "C" fn(host: *const clap_host) -> bool>,
     pub is_audio_thread: Option<unsafe extern "C" fn(host: *const clap_host) -> bool>,
+}
+
+// --- Timer support ---
+
+#[repr(C)]
+pub struct clap_plugin_timer_support {
+    pub on_timer: Option<unsafe extern "C" fn(plugin: *const clap_plugin, timer_id: clap_id)>,
+}
+
+#[repr(C)]
+pub struct clap_host_timer_support {
+    pub register_timer: Option<unsafe extern "C" fn(host: *const clap_host, period_ms: u32, timer_id: *mut clap_id) -> bool>,
+    pub unregister_timer: Option<unsafe extern "C" fn(host: *const clap_host, timer_id: clap_id) -> bool>,
+}
+
+// --- POSIX FD support ---
+
+pub const CLAP_POSIX_FD_READ: u32 = 1 << 0;
+pub const CLAP_POSIX_FD_WRITE: u32 = 1 << 1;
+pub const CLAP_POSIX_FD_ERROR: u32 = 1 << 2;
+
+#[repr(C)]
+pub struct clap_plugin_posix_fd_support {
+    pub on_fd: Option<unsafe extern "C" fn(plugin: *const clap_plugin, fd: std::ffi::c_int, flags: u32)>,
+}
+
+#[repr(C)]
+pub struct clap_host_posix_fd_support {
+    pub register_fd: Option<unsafe extern "C" fn(host: *const clap_host, fd: std::ffi::c_int, flags: u32) -> bool>,
+    pub modify_fd: Option<unsafe extern "C" fn(host: *const clap_host, fd: std::ffi::c_int, flags: u32) -> bool>,
+    pub unregister_fd: Option<unsafe extern "C" fn(host: *const clap_host, fd: std::ffi::c_int) -> bool>,
 }
 
 // --- Log ---

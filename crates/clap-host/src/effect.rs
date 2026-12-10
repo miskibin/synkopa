@@ -3,14 +3,17 @@
 //! Real-time contract: `process()` performs zero allocations, zero locks, zero I/O,
 //! and zero panics. All buffers and event queues are pre-allocated in `prepare()`.
 
-use std::ffi::{c_char, c_void, CStr};
+use std::collections::HashMap;
+use std::ffi::{c_char, c_int, c_void, CStr};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde::Serialize;
 use wave_engine::{InstEvent, InstMsg, Instrument, ProcessCtx, Processor};
+use wave_plugin_windows::event_loop::{self, SourceKey};
 use wave_plugin_windows::{Label, Service};
 
 use crate::editor::{EditorSession, GuiRequests};
@@ -21,13 +24,15 @@ use crate::scan::PluginInfo;
 use crate::sys::{
     clap_audio_buffer, clap_audio_port_info, clap_event_header, clap_event_midi, clap_event_note, clap_event_note_expression,
     clap_event_param_value, clap_event_transport, clap_host, clap_host_gui, clap_host_latency, clap_host_log, clap_host_params,
-    clap_host_state, clap_host_thread_check, clap_id, clap_input_events, clap_istream, clap_ostream, clap_output_events, clap_param_info,
-    clap_plugin, clap_plugin_audio_ports, clap_plugin_gui, clap_plugin_latency, clap_plugin_params, clap_plugin_state, clap_process,
-    CLAP_BEATTIME_FACTOR, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, CLAP_EVENT_NOTE_EXPRESSION, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON,
-    CLAP_EVENT_PARAM_VALUE, CLAP_EVENT_TRANSPORT, CLAP_EXT_AUDIO_PORTS, CLAP_EXT_GUI, CLAP_EXT_LATENCY, CLAP_EXT_LOG, CLAP_EXT_PARAMS,
-    CLAP_EXT_STATE, CLAP_EXT_THREAD_CHECK, CLAP_NOTE_EXPRESSION_TUNING, CLAP_PARAM_IS_BYPASS, CLAP_PARAM_IS_HIDDEN, CLAP_PARAM_IS_READONLY,
-    CLAP_PROCESS_ERROR, CLAP_SECTIME_FACTOR, CLAP_TRANSPORT_HAS_BEATS_TIMELINE, CLAP_TRANSPORT_HAS_SECONDS_TIMELINE,
-    CLAP_TRANSPORT_HAS_TEMPO, CLAP_TRANSPORT_HAS_TIME_SIGNATURE, CLAP_TRANSPORT_IS_PLAYING, CLAP_VERSION,
+    clap_host_posix_fd_support, clap_host_state, clap_host_thread_check, clap_host_timer_support, clap_id, clap_input_events, clap_istream,
+    clap_ostream, clap_output_events, clap_param_info, clap_plugin, clap_plugin_audio_ports, clap_plugin_gui, clap_plugin_latency,
+    clap_plugin_params, clap_plugin_posix_fd_support, clap_plugin_state, clap_plugin_timer_support, clap_process, CLAP_BEATTIME_FACTOR,
+    CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, CLAP_EVENT_NOTE_EXPRESSION, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON, CLAP_EVENT_PARAM_VALUE,
+    CLAP_EVENT_TRANSPORT, CLAP_EXT_AUDIO_PORTS, CLAP_EXT_GUI, CLAP_EXT_LATENCY, CLAP_EXT_LOG, CLAP_EXT_PARAMS, CLAP_EXT_POSIX_FD_SUPPORT,
+    CLAP_EXT_STATE, CLAP_EXT_THREAD_CHECK, CLAP_EXT_TIMER_SUPPORT, CLAP_NOTE_EXPRESSION_TUNING, CLAP_PARAM_IS_BYPASS, CLAP_PARAM_IS_HIDDEN,
+    CLAP_PARAM_IS_READONLY, CLAP_POSIX_FD_READ, CLAP_PROCESS_ERROR, CLAP_SECTIME_FACTOR, CLAP_TRANSPORT_HAS_BEATS_TIMELINE,
+    CLAP_TRANSPORT_HAS_SECONDS_TIMELINE, CLAP_TRANSPORT_HAS_TEMPO, CLAP_TRANSPORT_HAS_TIME_SIGNATURE, CLAP_TRANSPORT_IS_PLAYING,
+    CLAP_VERSION,
 };
 
 /// Maximum state blob accepted from a plugin (64 MiB, matching `wave-vst3`).
@@ -103,10 +108,15 @@ impl RtParamEntry {
 /// Host data attached to `clap_host.host_data`.
 struct HostState {
     plugin_ptr: AtomicUsize,
+    params_ext_ptr: AtomicUsize,
     alive: Arc<AtomicBool>,
+    processing: Arc<AtomicBool>,
     dirty: AtomicBool,
     latency_changed: AtomicBool,
     gui_requests: Arc<GuiRequests>,
+    next_timer_id: AtomicU32,
+    timers: Mutex<HashMap<u32, SourceKey>>,
+    fds: Mutex<HashMap<i32, SourceKey>>,
 }
 
 static HOST_THREAD_CHECK: clap_host_thread_check =
@@ -129,6 +139,15 @@ static HOST_GUI: clap_host_gui = clap_host_gui {
 
 static HOST_LOG: clap_host_log = clap_host_log { log: Some(host_log) };
 
+static HOST_TIMER_SUPPORT: clap_host_timer_support =
+    clap_host_timer_support { register_timer: Some(host_register_timer), unregister_timer: Some(host_unregister_timer) };
+
+static HOST_POSIX_FD_SUPPORT: clap_host_posix_fd_support = clap_host_posix_fd_support {
+    register_fd: Some(host_register_fd),
+    modify_fd: Some(host_modify_fd),
+    unregister_fd: Some(host_unregister_fd),
+};
+
 unsafe extern "C" fn host_get_extension(_host: *const clap_host, id: *const c_char) -> *const c_void {
     if id.is_null() {
         return std::ptr::null();
@@ -146,6 +165,10 @@ unsafe extern "C" fn host_get_extension(_host: *const clap_host, id: *const c_ch
         (&HOST_GUI as *const clap_host_gui).cast()
     } else if bytes == CLAP_EXT_LOG {
         (&HOST_LOG as *const clap_host_log).cast()
+    } else if bytes == CLAP_EXT_TIMER_SUPPORT && event_loop::is_installed() {
+        (&HOST_TIMER_SUPPORT as *const clap_host_timer_support).cast()
+    } else if cfg!(unix) && bytes == CLAP_EXT_POSIX_FD_SUPPORT && event_loop::is_installed() {
+        (&HOST_POSIX_FD_SUPPORT as *const clap_host_posix_fd_support).cast()
     } else {
         std::ptr::null()
     }
@@ -194,7 +217,148 @@ unsafe extern "C" fn host_params_rescan(host: *const clap_host, _flags: u32) {
 }
 
 unsafe extern "C" fn host_params_clear(_host: *const clap_host, _param_id: clap_id, _flags: u32) {}
-unsafe extern "C" fn host_params_request_flush(_host: *const clap_host) {}
+
+unsafe extern "C" fn host_params_request_flush(host: *const clap_host) {
+    let Some(s) = host_state(host) else {
+        return;
+    };
+    s.dirty.store(true, Ordering::Release);
+    if s.processing.load(Ordering::Acquire) {
+        return;
+    }
+    let plugin_addr = s.plugin_ptr.load(Ordering::Acquire);
+    let params_addr = s.params_ext_ptr.load(Ordering::Acquire);
+    if plugin_addr == 0 || params_addr == 0 {
+        return;
+    }
+    let alive = Arc::clone(&s.alive);
+    let processing = Arc::clone(&s.processing);
+    post_main_thread(move || {
+        if !alive.load(Ordering::Acquire) || processing.load(Ordering::Acquire) {
+            return;
+        }
+        let plugin = plugin_addr as *const clap_plugin;
+        let ext = unsafe { &*(params_addr as *const clap_plugin_params) };
+        if let Some(flush) = ext.flush {
+            let empty_in = InEventQueue::with_capacity(0);
+            let in_ev = empty_in.as_clap_input_events();
+            let mut sink = OutSink::default();
+            let out_ev = sink.as_clap_output_events();
+            unsafe { flush(plugin, &in_ev, &out_ev) };
+        }
+    });
+}
+
+unsafe extern "C" fn host_register_timer(host: *const clap_host, period_ms: u32, timer_id: *mut clap_id) -> bool {
+    if timer_id.is_null() {
+        return false;
+    }
+    let (Some(s), Some(ev_loop)) = (host_state(host), event_loop::current()) else {
+        return false;
+    };
+    let plugin_addr = s.plugin_ptr.load(Ordering::Acquire);
+    if plugin_addr == 0 {
+        return false;
+    }
+    let plugin = plugin_addr as *const clap_plugin;
+    let ext_ptr = unsafe { (*plugin).get_extension.map_or(std::ptr::null(), |f| f(plugin, CLAP_EXT_TIMER_SUPPORT.as_ptr().cast())) };
+    if ext_ptr.is_null() {
+        return false;
+    }
+    let ext_addr = ext_ptr as usize;
+    let id = s.next_timer_id.fetch_add(1, Ordering::Relaxed);
+    let alive = Arc::clone(&s.alive);
+    let period = Duration::from_millis(u64::from(period_ms.max(1)));
+    let key = ev_loop.add_timer(
+        period,
+        Box::new(move || {
+            if !alive.load(Ordering::Acquire) {
+                return;
+            }
+            let ext = unsafe { &*(ext_addr as *const clap_plugin_timer_support) };
+            if let Some(on_timer) = ext.on_timer {
+                unsafe { on_timer(plugin_addr as *const clap_plugin, id) };
+            }
+        }),
+    );
+    s.timers.lock().insert(id, key);
+    unsafe { *timer_id = id };
+    true
+}
+
+unsafe extern "C" fn host_unregister_timer(host: *const clap_host, timer_id: clap_id) -> bool {
+    let Some(s) = host_state(host) else {
+        return false;
+    };
+    let Some(key) = s.timers.lock().remove(&timer_id) else {
+        return false;
+    };
+    if let Some(ev_loop) = event_loop::current() {
+        ev_loop.remove(key);
+    }
+    true
+}
+
+unsafe extern "C" fn host_register_fd(host: *const clap_host, fd: c_int, _flags: u32) -> bool {
+    let (Some(s), Some(ev_loop)) = (host_state(host), event_loop::current()) else {
+        return false;
+    };
+    let plugin_addr = s.plugin_ptr.load(Ordering::Acquire);
+    if plugin_addr == 0 {
+        return false;
+    }
+    let plugin = plugin_addr as *const clap_plugin;
+    let ext_ptr = unsafe { (*plugin).get_extension.map_or(std::ptr::null(), |f| f(plugin, CLAP_EXT_POSIX_FD_SUPPORT.as_ptr().cast())) };
+    if ext_ptr.is_null() {
+        return false;
+    }
+    let ext_addr = ext_ptr as usize;
+    let alive = Arc::clone(&s.alive);
+    let Some(key) = ev_loop.watch_fd(
+        fd,
+        Box::new(move || {
+            if !alive.load(Ordering::Acquire) {
+                return;
+            }
+            let ext = unsafe { &*(ext_addr as *const clap_plugin_posix_fd_support) };
+            if let Some(on_fd) = ext.on_fd {
+                unsafe { on_fd(plugin_addr as *const clap_plugin, fd, CLAP_POSIX_FD_READ) };
+            }
+        }),
+    ) else {
+        return false;
+    };
+    if let Some(old) = s.fds.lock().insert(fd, key) {
+        ev_loop.remove(old);
+    }
+    true
+}
+
+unsafe extern "C" fn host_modify_fd(host: *const clap_host, fd: c_int, flags: u32) -> bool {
+    let Some(s) = host_state(host) else {
+        return false;
+    };
+    if !s.fds.lock().contains_key(&fd) {
+        return false;
+    }
+    if flags == 0 {
+        return unsafe { host_unregister_fd(host, fd) };
+    }
+    true
+}
+
+unsafe extern "C" fn host_unregister_fd(host: *const clap_host, fd: c_int) -> bool {
+    let Some(s) = host_state(host) else {
+        return false;
+    };
+    let Some(key) = s.fds.lock().remove(&fd) else {
+        return false;
+    };
+    if let Some(ev_loop) = event_loop::current() {
+        ev_loop.remove(key);
+    }
+    true
+}
 
 unsafe extern "C" fn host_state_mark_dirty(host: *const clap_host) {
     if let Some(s) = host_state(host) {
@@ -267,7 +431,7 @@ struct PluginCore {
     latency_ext: *const clap_plugin_latency,
     gui_ext: *const clap_plugin_gui,
     activated: AtomicBool,
-    processing: AtomicBool,
+    processing: Arc<AtomicBool>,
     sample_rate: Mutex<f64>,
     max_block: Mutex<u32>,
 }
@@ -290,7 +454,16 @@ impl Drop for PluginCore {
             let host = host_addr as *mut clap_host;
             let state = host_state_addr as *mut HostState;
             unsafe {
+                if let Some(ev_loop) = event_loop::current() {
+                    for (_, key) in (*state).timers.lock().drain() {
+                        ev_loop.remove(key);
+                    }
+                    for (_, key) in (*state).fds.lock().drain() {
+                        ev_loop.remove(key);
+                    }
+                }
                 (*state).plugin_ptr.store(0, Ordering::Release);
+                (*state).params_ext_ptr.store(0, Ordering::Release);
                 if processing {
                     if let Some(stop) = (*plugin).stop_processing {
                         stop(plugin);
@@ -1136,13 +1309,19 @@ fn create_core(
         };
 
         let alive = Arc::new(AtomicBool::new(true));
+        let processing = Arc::new(AtomicBool::new(false));
         let gui_requests = Arc::new(GuiRequests::default());
         let host_state = Box::into_raw(Box::new(HostState {
             plugin_ptr: AtomicUsize::new(0),
+            params_ext_ptr: AtomicUsize::new(0),
             alive: Arc::clone(&alive),
+            processing: Arc::clone(&processing),
             dirty: AtomicBool::new(false),
             latency_changed: AtomicBool::new(false),
             gui_requests: Arc::clone(&gui_requests),
+            next_timer_id: AtomicU32::new(1),
+            timers: Mutex::new(HashMap::new()),
+            fds: Mutex::new(HashMap::new()),
         }));
         let host = Box::into_raw(Box::new(clap_host {
             clap_version: CLAP_VERSION,
@@ -1186,6 +1365,7 @@ fn create_core(
             unsafe { (*plugin).get_extension.map_or(std::ptr::null(), |f| f(plugin, ext_id.as_ptr().cast())) }
         };
         let params_ext = get_ext(CLAP_EXT_PARAMS).cast::<clap_plugin_params>();
+        unsafe { (*host_state).params_ext_ptr.store(params_ext as usize, Ordering::Release) };
         let state_ext = get_ext(CLAP_EXT_STATE).cast::<clap_plugin_state>();
         let latency_ext = get_ext(CLAP_EXT_LATENCY).cast::<clap_plugin_latency>();
         let audio_ports_ext = get_ext(CLAP_EXT_AUDIO_PORTS).cast::<clap_plugin_audio_ports>();
@@ -1247,7 +1427,7 @@ fn create_core(
             latency_ext,
             gui_ext,
             activated: AtomicBool::new(true),
-            processing: AtomicBool::new(false),
+            processing,
             sample_rate: Mutex::new(sr),
             max_block: Mutex::new(block),
         });
