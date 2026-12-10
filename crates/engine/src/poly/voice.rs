@@ -388,6 +388,7 @@ pub struct Ctx<'a> {
     pub p: &'a Patch,
     pub lfo1: &'a [f32],
     pub lfo2: &'a [f32],
+    pub lfo_hz: [f32; 2],
     pub wheel: f32,
     /// Pitch bend of live notes, semitones.
     pub bend: f32,
@@ -445,6 +446,9 @@ pub struct Voice {
     // discrete settings captured when the note starts (changing them cannot click a ringing note)
     n_uni: usize,
     uni_row: usize,
+    n_uni2: usize,
+    uni_row2: usize,
+    o2_uni_indep: bool,
     wave1: u8,
     wave2: u8,
     warp1: u8,
@@ -470,6 +474,17 @@ pub struct Voice {
     rng: u32,
     rnd: f32,
     noise_lp: f32,
+    noise_lp_r: f32,
+    noise_hp_l: f32,
+    noise_hp_r: f32,
+    noise_mode: u8,
+    /// Per-voice LFO state (used when `l1_mode` / `l2_mode` is Voice or Trigger).
+    vlfo_mode: [u8; 2],
+    vlfo_ph: [f32; 2],
+    vlfo_sh: [f32; 2],
+    vlfo_prev: [f32; 2],
+    vlfo_out: [f32; 2],
+    vlfo_rng: [u32; 2],
     svf: [[Svf; 2]; 2],
     an: [Analog; 2],
     os: [Os2; 2],
@@ -502,6 +517,9 @@ impl Default for Voice {
             t: 0,
             n_uni: 1,
             uni_row: 0,
+            n_uni2: 1,
+            uni_row2: 0,
+            o2_uni_indep: false,
             wave1: SAW,
             wave2: SAW,
             warp1: warp::OFF,
@@ -522,6 +540,16 @@ impl Default for Voice {
             rng: 1,
             rnd: 0.0,
             noise_lp: 0.0,
+            noise_lp_r: 0.0,
+            noise_hp_l: 0.0,
+            noise_hp_r: 0.0,
+            noise_mode: 0,
+            vlfo_mode: [0; 2],
+            vlfo_ph: [0.0; 2],
+            vlfo_sh: [0.0; 2],
+            vlfo_prev: [0.0; 2],
+            vlfo_out: [0.0; 2],
+            vlfo_rng: [1, 3],
             svf: [[Svf::default(); 2]; 2],
             an: [Analog::default(); 2],
             os: [Os2::default(); 2],
@@ -639,6 +667,10 @@ impl Voice {
         let mut rng = seed | 1;
         let row = (p[ix::UNI_VOICES] as usize).min(3);
         let n_uni = [1, 3, 5, 7][row];
+        let o2u = (p[ix::O2_UNI] as usize).min(4);
+        let o2_uni_indep = o2u > 0;
+        let uni_row2 = if o2_uni_indep { o2u - 1 } else { row };
+        let n_uni2 = [1, 3, 5, 7][uni_row2];
         let drive_mod = (0..SLOTS).any(|s| p[ix::M1_SRC + 3 * s] > 0.5 && p[ix::M1_DST + 3 * s] as usize == dst::DRIVE);
         *self = Voice {
             on: true,
@@ -649,6 +681,9 @@ impl Voice {
             age,
             n_uni,
             uni_row: row,
+            n_uni2,
+            uni_row2,
+            o2_uni_indep,
             wave1: p[ix::O1_WAVE] as u8,
             wave2: p[ix::O2_WAVE] as u8,
             warp1: p[ix::O1_WARP] as u8,
@@ -658,25 +693,50 @@ impl Voice {
             card: *card,
             sub_div: if p[ix::SUB_OCT] > 0.5 { 0.25 } else { 0.5 },
             drive_on: p[ix::FLT_DRIVE] > 0.0 || drive_mod,
+            noise_mode: p[ix::NOISE_MODE] as u8,
+            vlfo_mode: [p[ix::L1_MODE] as u8, p[ix::L2_MODE] as u8],
             ..Voice::default()
         };
         let free = p[ix::AN_PHASE] > 0.5;
-        if n_uni > 1 || free {
-            // free-running oscillators (or unison copies): every note meets them mid-cycle
-            for k in 0..n_uni {
-                self.ph1[k] = xorshift(&mut rng) * 0.5 + 0.5;
-                self.ph2[k] = xorshift(&mut rng) * 0.5 + 0.5;
+        if !o2_uni_indep {
+            if n_uni > 1 || free {
+                // free-running oscillators (or unison copies): every note meets them mid-cycle
+                for k in 0..n_uni {
+                    self.ph1[k] = xorshift(&mut rng) * 0.5 + 0.5;
+                    self.ph2[k] = xorshift(&mut rng) * 0.5 + 0.5;
+                }
+            } else if self.wave2 != SINE && self.wave2 != tables::TRI && self.warp1 != warp::FM {
+                // a single osc 1 starts at phase 0 (a clean, repeatable attack, 808s); osc 2 at a
+                // random phase so two bright waves do not stack their edges note after note
+                self.ph2[0] = xorshift(&mut rng) * 0.5 + 0.5;
             }
-        } else if self.wave2 != SINE && self.wave2 != tables::TRI && self.warp1 != warp::FM {
-            // a single osc 1 starts at phase 0 (a clean, repeatable attack, 808s); osc 2 at a
-            // random phase so two bright waves do not stack their edges note after note
-            self.ph2[0] = xorshift(&mut rng) * 0.5 + 0.5;
+        } else {
+            if n_uni > 1 || free {
+                for k in 0..n_uni {
+                    self.ph1[k] = xorshift(&mut rng) * 0.5 + 0.5;
+                }
+            }
+            if n_uni2 > 1 || free {
+                for k in 0..n_uni2 {
+                    self.ph2[k] = xorshift(&mut rng) * 0.5 + 0.5;
+                }
+            } else if self.wave2 != SINE && self.wave2 != tables::TRI && self.warp1 != warp::FM {
+                self.ph2[0] = xorshift(&mut rng) * 0.5 + 0.5;
+            }
         }
         if free {
             self.ph_sub = xorshift(&mut rng) * 0.5 + 0.5;
         }
         self.rnd = xorshift(&mut rng);
         self.rng = rng;
+        // per-voice LFOs get their own independent RNG stream so existing patches keep identical noise
+        for j in 0..2 {
+            let mut lr = seed.rotate_left(7 + 11 * j as u32) ^ (0x517C_C1B7u32.wrapping_mul(j as u32 + 1)) | 1;
+            self.vlfo_prev[j] = xorshift(&mut lr);
+            self.vlfo_sh[j] = xorshift(&mut lr);
+            self.vlfo_ph[j] = if self.vlfo_mode[j] == 1 { xorshift(&mut lr) * 0.5 + 0.5 } else { 0.0 };
+            self.vlfo_rng[j] = lr;
+        }
         // drift starts somewhere along its wander, not at the centre (its own stream, so the
         // noise of a patch without drift is what it always was)
         let mut dr = seed.rotate_left(16) ^ 0x6A09_E667 | 1;
@@ -804,8 +864,16 @@ impl Voice {
         let max_fc_an = 0.9 * c.sr;
         let velg = (0.2 + 0.8 * self.vel).powi(2);
         let n = self.n_uni;
+        let n2 = self.n_uni2;
         let bend = if self.live { c.bend } else { 0.0 };
         let nlp_a = 1.0 - (-2.0 * PI * 1200.0 * inv_sr).exp();
+        let nhp_a = 1.0 - (-2.0 * PI * 3400.0 * inv_sr).exp();
+        let ntape_a = 1.0 - (-2.0 * PI * 4200.0 * inv_sr).exp();
+        let ntape_hp = 1.0 - (-2.0 * PI * 320.0 * inv_sr).exp();
+        let p1 = (p[ix::O1_PAN] * 0.01).clamp(-1.0, 1.0);
+        let (p1l, p1r) = (if p1 > 0.0 { 1.0 - p1 } else { 1.0 }, if p1 < 0.0 { 1.0 + p1 } else { 1.0 });
+        let p2 = (p[ix::O2_PAN] * 0.01).clamp(-1.0, 1.0);
+        let (p2l, p2r) = (if p2 > 0.0 { 1.0 - p2 } else { 1.0 }, if p2 < 0.0 { 1.0 + p2 } else { 1.0 });
         let wamt1 = p[ix::O1_WAMT] * 0.01;
         let wamt2 = p[ix::O2_WAMT] * 0.01;
         let wmod1 = c.slots[..c.nslots].iter().any(|s| s.1 == dst::WARP1);
@@ -834,19 +902,39 @@ impl Voice {
         let det = (p[ix::UNI_DETUNE] * 0.01 + dmod[dst::DETUNE]).clamp(0.0, 1.0);
         let spread = MAX_SPREAD_ST * det * det;
         let width = p[ix::UNI_WIDTH] * 0.01;
-        let norm = 1.0 / (n as f32).sqrt();
-        let mut ratio = [1f32; MAX_UNI];
-        let mut gl = [0f32; MAX_UNI];
-        let mut gr = [0f32; MAX_UNI];
-        let mut rmax = 1f32;
-        for k in 0..n {
-            ratio[k] = (UNI_OFF[self.uni_row][k] * spread / 12.0).exp2();
-            rmax = rmax.max(ratio[k]);
-            let th = (UNI_PAN[self.uni_row][k] * width + 1.0) * FRAC_PI_4;
-            gl[k] = th.cos() * SQRT_2 * norm;
-            gr[k] = th.sin() * SQRT_2 * norm;
-        }
+        let blend = (p[ix::UNI_BLEND] * 0.01).clamp(0.0, 1.0);
+        let build_uni = |count: usize, row: usize, sp: f32| {
+            let mut rat = [1f32; MAX_UNI];
+            let mut l = [0f32; MAX_UNI];
+            let mut r = [0f32; MAX_UNI];
+            let mut rm = 1f32;
+            let mut energy = 0f32;
+            for k in 0..count {
+                let w = if count == 1 || UNI_OFF[row][k] == 0.0 { 1.0 } else { blend };
+                energy += w * w;
+            }
+            let norm = 1.0 / energy.max(1e-6).sqrt();
+            for k in 0..count {
+                rat[k] = (UNI_OFF[row][k] * sp / 12.0).exp2();
+                rm = rm.max(rat[k]);
+                let w = if count == 1 || UNI_OFF[row][k] == 0.0 { 1.0 } else { blend };
+                let th = (UNI_PAN[row][k] * width + 1.0) * FRAC_PI_4;
+                l[k] = th.cos() * SQRT_2 * norm * w;
+                r[k] = th.sin() * SQRT_2 * norm * w;
+            }
+            (rat, l, r, rm)
+        };
+        let (ratio, gl, gr, rmax) = build_uni(n, self.uni_row, spread);
+        let (ratio2, gl2, gr2, rmax2) = if self.o2_uni_indep {
+            let det2 = (p[ix::O2_DETUNE] * 0.01 + dmod[dst::DETUNE]).clamp(0.0, 1.0);
+            build_uni(n2, self.uni_row2, MAX_SPREAD_ST * det2 * det2)
+        } else {
+            (ratio, gl, gr, rmax)
+        };
         let sine = b.table(SINE, 0, 0);
+        let lfo_wave = [p[ix::L1_WAVE] as u8, p[ix::L2_WAVE] as u8];
+        let lfo_dt = [c.lfo_hz[0] * inv_sr, c.lfo_hz[1] * inv_sr];
+        let lfo_slew = 1.0 - (-1.0 / (0.002 * c.sr)).exp();
 
         // sample layer: the zones this voice reads (a recording that is gone stops its layer)
         let smp = p[ix::SMP_LEVEL] * 0.01;
@@ -871,6 +959,15 @@ impl Voice {
             let ae = self.amp.tick(&amp_c);
             self.sources(c, i, &mut srcv);
             srcv[src::MOD_ENV as usize] = me;
+            for j in 0..2 {
+                if self.vlfo_mode[j] != 0 {
+                    let v = self.tick_vlfo(j, lfo_wave[j], lfo_dt[j], lfo_slew);
+                    srcv[src::LFO1 as usize + j] = v;
+                    if j == 0 {
+                        srcv[src::LFO1_WHEEL as usize] = v * c.wheel;
+                    }
+                }
+            }
             for (j, r) in rise.iter().enumerate() {
                 if *r > 1.0 && (self.t as f32) < *r {
                     let g = self.t as f32 / r;
@@ -899,31 +996,31 @@ impl Voice {
             let (mut xl, mut xr) = (0.0, 0.0);
             if do2 {
                 let wa = if wmod2 { (wamt2 + d[dst::WARP2]).clamp(0.0, 1.0) } else { wamt2 };
-                let o2 = Osc::new(b, self.wave2, (sh2 + d[dst::SHAPE2]).clamp(0.0, 1.0), dt2 * rmax * warp_speed(warp2, wa, dt1 / dt2));
+                let o2 = Osc::new(b, self.wave2, (sh2 + d[dst::SHAPE2]).clamp(0.0, 1.0), dt2 * rmax2 * warp_speed(warp2, wa, dt1 / dt2));
                 let (mut a2l, mut a2r) = (0.0, 0.0);
-                for k in 0..n {
+                for k in 0..n2 {
                     let ph = self.ph2[k];
-                    let (q, wg) = warp_phase(warp2, wa, ph, self.last1[k], dt2, sine);
+                    let (q, wg) = warp_phase(warp2, wa, ph, self.last1[k % n], dt2, sine);
                     let s = o2.sample(q) * wg;
                     self.last2[k] = s;
-                    a2l += s * gl[k];
-                    a2r += s * gr[k];
-                    let mut ph = ph + dt2 * ratio[k];
+                    a2l += s * gl2[k];
+                    a2r += s * gr2[k];
+                    let mut ph = ph + dt2 * ratio2[k];
                     if ph >= 1.0 {
                         ph -= 1.0;
                     }
                     self.ph2[k] = ph;
                 }
                 let g2 = (lvl2 + d[dst::LVL2]).clamp(0.0, 1.0);
-                xl += a2l * g2;
-                xr += a2r * g2;
+                xl += a2l * g2 * p2l;
+                xr += a2r * g2 * p2r;
             }
             let wa = if wmod1 { (wamt1 + d[dst::WARP1]).clamp(0.0, 1.0) } else { wamt1 };
             let o1 = Osc::new(b, self.wave1, (sh1 + d[dst::SHAPE1]).clamp(0.0, 1.0), dt1 * rmax * warp_speed(warp1, wa, dt2 / dt1));
             let (mut a1l, mut a1r) = (0.0, 0.0);
             for k in 0..n {
                 let ph = self.ph1[k];
-                let (q, wg) = warp_phase(warp1, wa, ph, self.last2[k], dt1, sine);
+                let (q, wg) = warp_phase(warp1, wa, ph, self.last2[k % n2], dt1, sine);
                 let s = o1.sample(q) * wg;
                 self.last1[k] = s;
                 a1l += s * gl[k];
@@ -935,8 +1032,8 @@ impl Voice {
                 self.ph1[k] = ph;
             }
             let g1 = (lvl1 + d[dst::LVL1]).clamp(0.0, 1.0);
-            xl += a1l * g1;
-            xr += a1r * g1;
+            xl += a1l * g1 * p1l;
+            xr += a1r * g1 * p1r;
             if sub > 0.0 {
                 let s = tables::read(sine, self.ph_sub) * sub;
                 self.ph_sub += dt_note * self.sub_div;
@@ -948,11 +1045,53 @@ impl Voice {
             }
             let nl = (noise + d[dst::NOISE]).clamp(0.0, 1.0);
             if nl > 0.0 {
-                let w = xorshift(&mut self.rng);
-                self.noise_lp += (w - self.noise_lp) * nlp_a;
-                let s = if ncol < 0.0 { w + (self.noise_lp - w) * -ncol } else { w - self.noise_lp * ncol } * 0.5 * nl;
-                xl += s;
-                xr += s;
+                match self.noise_mode {
+                    1 => {
+                        // Stereo tilt noise
+                        let wl = xorshift(&mut self.rng);
+                        let wr = xorshift(&mut self.rng);
+                        self.noise_lp += (wl - self.noise_lp) * nlp_a;
+                        self.noise_lp_r += (wr - self.noise_lp_r) * nlp_a;
+                        let sl = if ncol < 0.0 { wl + (self.noise_lp - wl) * -ncol } else { wl - self.noise_lp * ncol };
+                        let sr_ = if ncol < 0.0 { wr + (self.noise_lp_r - wr) * -ncol } else { wr - self.noise_lp_r * ncol };
+                        xl += sl * 0.5 * nl;
+                        xr += sr_ * 0.5 * nl;
+                    }
+                    2 => {
+                        // Air: silky high-passed stereo breath
+                        let wl = xorshift(&mut self.rng);
+                        let wr = xorshift(&mut self.rng);
+                        self.noise_hp_l += (wl - self.noise_hp_l) * nhp_a;
+                        self.noise_hp_r += (wr - self.noise_hp_r) * nhp_a;
+                        let al = wl - self.noise_hp_l;
+                        let ar = wr - self.noise_hp_r;
+                        self.noise_lp += (al - self.noise_lp) * nlp_a;
+                        self.noise_lp_r += (ar - self.noise_lp_r) * nlp_a;
+                        let sl = if ncol < 0.0 { al + (self.noise_lp - al) * -ncol } else { al };
+                        let sr_ = if ncol < 0.0 { ar + (self.noise_lp_r - ar) * -ncol } else { ar };
+                        xl += sl * 0.45 * nl;
+                        xr += sr_ * 0.45 * nl;
+                    }
+                    3 => {
+                        // Tape: warm band-limited stereo hiss with subtle micro-dust
+                        let wl = xorshift(&mut self.rng);
+                        let wr = xorshift(&mut self.rng);
+                        let dust = if wl.abs() > 0.996 { wl * 1.4 } else { 0.0 };
+                        self.noise_lp += (wl + dust - self.noise_lp) * ntape_a;
+                        self.noise_lp_r += (wr - self.noise_lp_r) * ntape_a;
+                        self.noise_hp_l += (self.noise_lp - self.noise_hp_l) * ntape_hp;
+                        self.noise_hp_r += (self.noise_lp_r - self.noise_hp_r) * ntape_hp;
+                        xl += (self.noise_lp - self.noise_hp_l) * 0.45 * nl;
+                        xr += (self.noise_lp_r - self.noise_hp_r) * 0.45 * nl;
+                    }
+                    _ => {
+                        let w = xorshift(&mut self.rng);
+                        self.noise_lp += (w - self.noise_lp) * nlp_a;
+                        let s = if ncol < 0.0 { w + (self.noise_lp - w) * -ncol } else { w - self.noise_lp * ncol } * 0.5 * nl;
+                        xl += s;
+                        xr += s;
+                    }
+                }
             }
             if osc_fade > 1.0 && (self.t as f32) < osc_fade {
                 let g = smooth(self.t as f32 / osc_fade);
@@ -1061,13 +1200,56 @@ impl Voice {
                 a.flush();
             }
         }
-        if self.noise_lp.abs() < 1e-20 {
-            self.noise_lp = 0.0;
+        for s in [&mut self.noise_lp, &mut self.noise_lp_r, &mut self.noise_hp_l, &mut self.noise_hp_r] {
+            if s.abs() < 1e-20 {
+                *s = 0.0;
+            }
         }
         let silent_sustain = self.amp.st == SUSTAIN && c.amp.sus < 1e-4 && self.amp.v < 1e-4;
         if self.amp.st == IDLE || silent_sustain {
             self.on = false;
         }
+    }
+
+    #[inline(always)]
+    fn tick_vlfo(&mut self, j: usize, wave: u8, dt: f32, slew: f32) -> f32 {
+        let ph = self.vlfo_ph[j];
+        let v = match wave {
+            0 => (std::f32::consts::TAU * ph).sin(),
+            1 => {
+                if ph < 0.25 {
+                    4.0 * ph
+                } else if ph < 0.75 {
+                    2.0 - 4.0 * ph
+                } else {
+                    4.0 * ph - 4.0
+                }
+            }
+            2 => 1.0 - 2.0 * ph,
+            3 => {
+                if ph < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+            4 => self.vlfo_sh[j],
+            _ => {
+                let s = ph * ph * (3.0 - 2.0 * ph);
+                self.vlfo_prev[j] + (self.vlfo_sh[j] - self.vlfo_prev[j]) * s
+            }
+        };
+        let out = if wave == 3 || wave == 4 { self.vlfo_out[j] + (v - self.vlfo_out[j]) * slew } else { v };
+        self.vlfo_out[j] = out;
+        let next = ph + dt;
+        if next >= 1.0 {
+            self.vlfo_ph[j] = next - next.floor();
+            self.vlfo_prev[j] = self.vlfo_sh[j];
+            self.vlfo_sh[j] = xorshift(&mut self.vlfo_rng[j]);
+        } else {
+            self.vlfo_ph[j] = next;
+        }
+        out
     }
 
     /// Drift over `n` samples: every [`DRIFT_HOLD_S`] each wander picks a new random target,

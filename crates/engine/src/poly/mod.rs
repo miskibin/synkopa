@@ -120,11 +120,19 @@ impl Event {
 struct Lfo {
     ph: f32,
     sh: f32,
+    sh_prev: f32,
     out: f32,
     rng: u32,
 }
 
 impl Lfo {
+    fn next_rand(&mut self) -> f32 {
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 17;
+        self.rng ^= self.rng << 5;
+        (self.rng as f32 / u32::MAX as f32) * 2.0 - 1.0
+    }
+
     fn fill(&mut self, wave: u8, hz: f32, sr: f32, out: &mut [f32]) {
         let dt = hz / sr;
         let slew = 1.0 - (-1.0 / (0.002 * sr)).exp();
@@ -149,18 +157,21 @@ impl Lfo {
                         -1.0
                     }
                 }
-                _ => self.sh,
+                4 => self.sh,
+                _ => {
+                    // Wander: smoothstep interpolation between random targets
+                    let s = ph * ph * (3.0 - 2.0 * ph);
+                    self.sh_prev + (self.sh - self.sh_prev) * s
+                }
             };
             // steps (square, S&H) are slewed over ~2 ms so they modulate without clicks
-            self.out = if wave >= 3 { self.out + (v - self.out) * slew } else { v };
+            self.out = if wave == 3 || wave == 4 { self.out + (v - self.out) * slew } else { v };
             *o = self.out;
             self.ph += dt;
             if self.ph >= 1.0 {
                 self.ph -= 1.0;
-                self.rng ^= self.rng << 13;
-                self.rng ^= self.rng >> 17;
-                self.rng ^= self.rng << 5;
-                self.sh = (self.rng as f32 / u32::MAX as f32) * 2.0 - 1.0;
+                self.sh_prev = self.sh;
+                self.sh = self.next_rand();
             }
         }
     }
@@ -191,6 +202,7 @@ pub struct SynthInst {
     chord_from: Option<f32>,
     lfo: [Lfo; 2],
     lfo_buf: [[f32; CHUNK]; 2],
+    lfo_hz: [f32; 2],
     wheel: f32,
     wheel_t: f32,
     bend: f32,
@@ -252,6 +264,7 @@ impl SynthInst {
                 Lfo { rng: 0x9E37_79B9 ^ chan as u32 | 1, ..Default::default() },
             ],
             lfo_buf: [[0.0; CHUNK]; 2],
+            lfo_hz: [2.0, 0.5],
             wheel: 0.0,
             wheel_t: 0.0,
             bend: 0.0,
@@ -674,6 +687,7 @@ impl SynthInst {
             let sync = self.cur[base + 2] as usize;
             let hz = if sync > 0 { (bpm as f32 / 60.0) / SYNC_BEATS[sync.min(SYNC_BEATS.len() - 1)] } else { self.cur[base + 1] };
             let wave = self.cur[base] as u8;
+            self.lfo_hz[j] = hz;
             self.lfo[j].fill(wave, hz, sr, &mut self.lfo_buf[j][..m]);
         }
     }
@@ -725,6 +739,7 @@ impl SynthInst {
                 p: c,
                 lfo1: &self.lfo_buf[0][..m],
                 lfo2: &self.lfo_buf[1][..m],
+                lfo_hz: self.lfo_hz,
                 wheel: self.wheel,
                 bend: self.bend,
                 amp: EnvCoef::new(c[ix::AMP_A], c[ix::AMP_D], c[ix::AMP_S] * 0.01, c[ix::AMP_R], self.sr),

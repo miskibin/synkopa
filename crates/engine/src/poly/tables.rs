@@ -32,10 +32,10 @@ const STRIDE: usize = SIZE + 1;
 pub const MAX_H: usize = 256;
 /// Mip levels per octave.
 pub const LPO: f32 = 3.0;
-pub const N_WAVES: usize = 14;
+pub const N_WAVES: usize = 20;
 /// Frames of a classic wave (Sine … Metal).
 pub const FRAMES: usize = 2;
-/// Frames of a wavetable (Basic … Comb).
+/// Frames of a wavetable (Basic … Wood).
 pub const WT_FRAMES: usize = 8;
 
 pub const SINE: u8 = 0;
@@ -58,6 +58,18 @@ pub const SYNC: u8 = 11;
 pub const GROWL: u8 = 12;
 /// A saw through a moving comb (notches sweep the spectrum: a phaser that is part of the wave).
 pub const COMB: u8 = 13;
+/// Warm analog morph: soft sine-tri → mellow rounded saw → velvety dual-pulse.
+pub const WARM: u8 = 14;
+/// Electric piano / celesta tine harmonics: pure fundamental → glassy bell partials.
+pub const TINES: u8 = 15;
+/// Bowed cello/string spectral sweep: dark woody body → rich bowed harmonics → sul ponticello.
+pub const BOWED: u8 = 16;
+/// Soft, breathy vocal choir formants (Oo → Oh → Ah → Ee) with warm fundamental.
+pub const CHOIR: u8 = 17;
+/// Low-index DX-style FM spectra: warm mellow bell/keys → expressive harmonic shimmer.
+pub const SOFT_FM: u8 = 18;
+/// Hollow woody marimba/clarinet/kalimba odd-harmonic resonances.
+pub const WOOD: u8 = 19;
 
 /// Frames of `wave`.
 pub const fn frames(wave: u8) -> usize {
@@ -262,12 +274,96 @@ fn wt_frame(wave: u8, x: f64) -> Spec {
             let idx = 0.3 + 5.5 * x * x;
             spec_of(8192, move |t| (tau * t + idx * (tau * 2.0 * t).sin() + 0.3 * idx * (tau * 3.0 * t).sin()).sin())
         }
-        _ => {
+        COMB => {
             // COMB: a saw spectrum under an |cos| comb whose notch spacing shrinks along the table
             let d = 2.0 + 14.0 * x;
             spec_fn(|n| {
                 let m = n as f64;
                 (2.0 / PI / m * (0.15 + 0.85 * (PI * m / d).cos().abs()), PI)
+            })
+        }
+        WARM => {
+            // Warm analog morph: rounded low-harmonic glow -> mellow velvet saw -> warm hollow pulse
+            let slope = 2.4 - 1.05 * x;
+            let even = 0.25 + 0.65 * (PI * x).sin();
+            let roll = 1.0 / (1.0 + (x * 0.4));
+            spec_fn(|n| {
+                let m = n as f64;
+                let e = if n % 2 == 0 { even } else { 1.0 };
+                let lp = 1.0 / (1.0 + (m / (6.0 + 26.0 * x)).powi(2));
+                (e * m.powf(-slope) * lp * roll, if n == 1 { 0.0 } else { 0.2 * (n as f64) })
+            })
+        }
+        TINES => {
+            // Electric piano / celesta tine: warm fundamental + bell/tine upper partials emerging
+            spec_fn(|n| {
+                let m = n as f64;
+                let base = match n {
+                    1 => 1.0,
+                    2 => 0.14 + 0.28 * x,
+                    3 => 0.06 + 0.24 * x,
+                    4 => 0.03 + 0.12 * x,
+                    5 => 0.02 + 0.15 * x * x,
+                    7 => 0.04 * x + 0.18 * x * x,
+                    9 => 0.11 * x * x,
+                    11 => 0.08 * x * x,
+                    13 => 0.06 * x * x * x,
+                    15 => 0.045 * x * x * x,
+                    _ => {
+                        if n <= 24 {
+                            0.04 * x * x * gauss(m, 9.0 + 8.0 * x, 3.0)
+                        } else {
+                            0.0
+                        }
+                    }
+                };
+                (base, if n % 2 == 0 { PI * 0.5 } else { 0.0 })
+            })
+        }
+        BOWED => {
+            // Bowed strings: woody body resonance -> rich cello/violin -> airy sul ponticello
+            let c1 = 2.5 + 3.5 * x;
+            let c2 = 7.0 + 11.0 * x;
+            spec_fn(|n| {
+                let m = n as f64;
+                let body = 0.55 * gauss(m, c1, 1.8) + (0.25 + 0.55 * x) * gauss(m, c2, 3.2 + 2.0 * x);
+                let bow = (1.0 / m.powf(1.35 - 0.3 * x)) * (0.35 + 0.65 * body);
+                let shimmer = if n > 8 { 0.09 * x * x * gauss(m, 16.0 + 12.0 * x, 5.0) } else { 0.0 };
+                let amp = if n == 1 { 0.9 - 0.15 * x } else { bow + shimmer };
+                (amp, PI * (0.15 * (n as f64)).sin())
+            })
+        }
+        CHOIR => {
+            // Soft, breathy vocal choir: Oo -> Oh -> Ah -> Ee with smooth wide formants and warm root
+            let f1 = [2.2, 3.0, 4.5, 2.5];
+            let f2 = [5.0, 6.2, 8.5, 13.5];
+            let s = x * 3.0;
+            let i = (s as usize).min(2);
+            let k = s - i as f64;
+            let p1 = f1[i] + (f1[i + 1] - f1[i]) * k;
+            let p2 = f2[i] + (f2[i + 1] - f2[i]) * k;
+            spec_fn(|n| {
+                let m = n as f64;
+                let env = 0.75 * gauss(m, p1, 1.8) + (0.35 + 0.25 * x) * gauss(m, p2, 2.8);
+                let amp = if n == 1 { 0.95 } else { (env / m.powf(0.75)) * (1.0 / (1.0 + (m / 24.0).powi(2))) };
+                (amp, 0.0)
+            })
+        }
+        SOFT_FM => {
+            // Gentle low-index DX-style FM: smooth 1:1 + 2:1 + subtle 3:1 carrier/modulator blend
+            let idx1 = 0.15 + 1.45 * x;
+            let idx2 = 0.05 + 0.65 * x * x;
+            spec_of(8192, move |t| (tau * t + idx1 * (tau * 2.0 * t).sin() + idx2 * (tau * 3.0 * t).sin()).sin())
+        }
+        _ => {
+            // WOOD: hollow woody marimba / kalimba / clarinet spectrum (odd-weighted + woody body)
+            let bright = 0.2 + 0.8 * x;
+            spec_fn(|n| {
+                let m = n as f64;
+                let odd = if n % 2 == 1 { 1.0 } else { 0.12 + 0.28 * x };
+                let body = 0.4 * gauss(m, 3.8 + 2.2 * x, 1.3) + 0.35 * bright * gauss(m, 9.0 + 4.0 * x, 2.2);
+                let amp = if n == 1 { 1.0 } else { (odd / m.powf(1.85 - 0.55 * x)) * (0.4 + body) };
+                (amp, if n % 4 == 3 { PI } else { 0.0 })
             })
         }
     }

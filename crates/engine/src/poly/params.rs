@@ -14,15 +14,41 @@ const fn choice(id: &'static str, label: &'static str, def: f64, options: &'stat
     ParamDef { id, label, min: 0.0, max: (options.len() - 1) as f64, def, unit: "", log: false, options: Some(options) }
 }
 
-/// Oscillator waves: eight classic waves (two frames each, Shape morphs), then six wavetables
+/// Oscillator waves: eight classic waves (two frames each, Shape morphs), then twelve wavetables
 /// (eight frames each, Shape is the wavetable position). See `tables`.
-pub const WAVES: &[&str] =
-    &["Sine", "Triangle", "Saw", "Square", "Hollow", "Air", "Digital", "Metal", "Basic", "Formant", "Harmonics", "Sync", "Growl", "Comb"];
+pub const WAVES: &[&str] = &[
+    "Sine",
+    "Triangle",
+    "Saw",
+    "Square",
+    "Hollow",
+    "Air",
+    "Digital",
+    "Metal",
+    "Basic",
+    "Formant",
+    "Harmonics",
+    "Sync",
+    "Growl",
+    "Comb",
+    "Warm",
+    "Tines",
+    "Bowed",
+    "Choir",
+    "Soft FM",
+    "Wood",
+];
 /// Oscillator warp (phase warps applied before the table read, see `voice::warp`). FM takes the
 /// other oscillator as the modulator (it may be silent: level 0 still runs it for FM).
 pub const WARPS1: &[&str] = &["Off", "Sync", "Bend", "Asym", "FM (osc 2)"];
 pub const WARPS2: &[&str] = &["Off", "Sync", "Bend", "Asym", "FM (osc 1)"];
-pub const LFO_WAVES: &[&str] = &["Sine", "Triangle", "Saw", "Square", "S&H"];
+pub const LFO_WAVES: &[&str] = &["Sine", "Triangle", "Saw", "Square", "S&H", "Wander"];
+/// LFO voice behaviour: Global (shared), Voice (per-voice free phase), Trigger (per-voice reset).
+pub const LFO_MODES: &[&str] = &["Global", "Voice", "Trigger"];
+/// Noise texture modes.
+pub const NOISE_MODES: &[&str] = &["Mono", "Stereo", "Air", "Tape"];
+/// Osc 2 unison override (Follow = inherit global unison).
+pub const O2_UNIS: &[&str] = &["Follow", "1", "3", "5", "7"];
 /// LFO rate: free (Hz) or a note value at the project tempo.
 pub const SYNCS: &[&str] =
     &["Hz", "4/1", "2/1", "1/1", "1/2", "1/4", "1/8", "1/16", "1/32", "1/2T", "1/4T", "1/8T", "1/16T", "1/4D", "1/8D"];
@@ -96,6 +122,7 @@ params! {
     O1_SHAPE = p("o1_shape", "Shape", 0.0, 100.0, 0.0, "%", false);
     O1_LEVEL = p("o1_level", "Level", 0.0, 100.0, 80.0, "%", false);
     O1_COARSE = p("o1_coarse", "Coarse", -24.0, 24.0, 0.0, "st", false);
+    O1_PAN = p("o1_pan", "Pan", -100.0, 100.0, 0.0, "%", false);
     O1_WARP = choice("o1_warp", "Warp", 0.0, WARPS1);
     O1_WAMT = p("o1_wamt", "Warp amount", 0.0, 100.0, 0.0, "%", false);
     O2_WAVE = choice("o2_wave", "Wave", 2.0, WAVES);
@@ -103,15 +130,20 @@ params! {
     O2_LEVEL = p("o2_level", "Level", 0.0, 100.0, 0.0, "%", false);
     O2_COARSE = p("o2_coarse", "Coarse", -24.0, 24.0, 0.0, "st", false);
     O2_FINE = p("o2_fine", "Fine", -100.0, 100.0, 0.0, "ct", false);
+    O2_PAN = p("o2_pan", "Pan", -100.0, 100.0, 0.0, "%", false);
+    O2_UNI = choice("o2_uni", "Osc 2 unison", 0.0, O2_UNIS);
+    O2_DETUNE = p("o2_detune", "Osc 2 detune", 0.0, 100.0, 25.0, "%", false);
     O2_WARP = choice("o2_warp", "Warp", 0.0, WARPS2);
     O2_WAMT = p("o2_wamt", "Warp amount", 0.0, 100.0, 0.0, "%", false);
     SUB_LEVEL = p("sub_level", "Sub", 0.0, 100.0, 0.0, "%", false);
     SUB_OCT = choice("sub_oct", "Sub octave", 0.0, &["-1 oct", "-2 oct"]);
     NOISE_LEVEL = p("noise_level", "Noise", 0.0, 100.0, 0.0, "%", false);
     NOISE_COLOR = p("noise_color", "Colour", -100.0, 100.0, 0.0, "%", false);
+    NOISE_MODE = choice("noise_mode", "Noise mode", 0.0, NOISE_MODES);
     UNI_VOICES = choice("uni_voices", "Unison", 0.0, &["1", "3", "5", "7"]);
     UNI_DETUNE = p("uni_detune", "Detune", 0.0, 100.0, 25.0, "%", false);
     UNI_WIDTH = p("uni_width", "Width", 0.0, 100.0, 70.0, "%", false);
+    UNI_BLEND = p("uni_blend", "Blend", 0.0, 100.0, 100.0, "%", false);
     AN_DRIFT = p("an_drift", "Drift", 0.0, 100.0, 0.0, "%", false);
     AN_VAR = p("an_var", "Variance", 0.0, 100.0, 0.0, "%", false);
     AN_PHASE = choice("an_phase", "Phase", 0.0, PHASES);
@@ -135,10 +167,12 @@ params! {
     L1_RATE = p("l1_rate", "Rate", 0.01, 30.0, 2.0, "Hz", true);
     L1_SYNC = choice("l1_sync", "Sync", 0.0, SYNCS);
     L1_RISE = p("l1_rise", "Rise", 0.0, 4000.0, 0.0, "ms", false);
+    L1_MODE = choice("l1_mode", "Mode", 0.0, LFO_MODES);
     L2_WAVE = choice("l2_wave", "Wave", 0.0, LFO_WAVES);
     L2_RATE = p("l2_rate", "Rate", 0.01, 30.0, 0.5, "Hz", true);
     L2_SYNC = choice("l2_sync", "Sync", 0.0, SYNCS);
     L2_RISE = p("l2_rise", "Rise", 0.0, 4000.0, 0.0, "ms", false);
+    L2_MODE = choice("l2_mode", "Mode", 0.0, LFO_MODES);
     M1_SRC = choice("m1_src", "Source", 0.0, SOURCES);
     M1_DST = choice("m1_dst", "Target", 7.0, DESTS);
     M1_AMT = p("m1_amt", "Amount", -100.0, 100.0, 0.0, "%", false);
@@ -166,6 +200,7 @@ params! {
     V_MODE = choice("v_mode", "Mode", 0.0, MODES);
     V_GLIDE = p("v_glide", "Glide", 0.0, 2000.0, 0.0, "ms", false);
     FX_DRIVE = p("fx_drive", "Drive", 0.0, 100.0, 0.0, "%", false);
+    FX_DIM = p("fx_dim", "Dimension", 0.0, 100.0, 0.0, "%", false);
     FX_CHORUS = p("fx_chorus", "Chorus", 0.0, 100.0, 0.0, "%", false);
     FX_CMODE = choice("fx_cmode", "Chorus type", 0.0, CHORUSES);
     FX_DELAY = p("fx_delay", "Delay", 0.0, 100.0, 0.0, "%", false);
@@ -173,6 +208,8 @@ params! {
     FX_DFB = p("fx_dfb", "Feedback", 0.0, 90.0, 35.0, "%", false);
     FX_REVERB = p("fx_reverb", "Reverb", 0.0, 100.0, 0.0, "%", false);
     FX_RSIZE = p("fx_rsize", "Decay", 0.3, 6.0, 1.8, "s", true);
+    FX_RTONE = p("fx_rtone", "Tone", -100.0, 100.0, 0.0, "%", false);
+    FX_AIR = p("fx_air", "Air", -12.0, 12.0, 0.0, "dB", false);
     FX_OUT = p("fx_out", "Output", -30.0, 12.0, 0.0, "dB", false);
     MACRO1 = p("macro1", "Macro 1", 0.0, 100.0, 0.0, "%", false);
     MACRO2 = p("macro2", "Macro 2", 0.0, 100.0, 0.0, "%", false);
