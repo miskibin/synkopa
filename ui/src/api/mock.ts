@@ -195,6 +195,8 @@ const mockVst3 = (name: string, vendor: string, category: string): PluginInfo =>
 const mockClap = (name: string, vendor: string, category: string, cid: string): PluginInfo => ({ format: 'clap', name, vendor, category, path: '/usr/lib/clap/' + name + '.clap', cid });
 /** The VST3 instruments the mock's scan finds: name, vendor, category. */
 const MOCK_INSTRUMENTS: [string, string, string][] = [['Serum', 'Xfer Records', 'Instrument|Synth'], ['Analog Lab V', 'Arturia', 'Instrument|Synth'], ['Kontakt 7', 'Native Instruments', 'Instrument|Sampler'], ['Vital', 'Vital Audio', 'Instrument|Synth']];
+/** The CLAP instruments the mock's scan finds. */
+const MOCK_CLAP_INSTRUMENTS: PluginInfo[] = [mockClap('Surge XT', 'Surge Synth Team', 'Instrument | Synthesizer', 'org.surge-synth-team.surge-xt')];
 
 /** The tail a mock export keeps: none when wrapped; an automatic one ends at once (the mock
  *  renders no effects or releases, so nothing rings on after the end, as in the engine's dry song). */
@@ -355,11 +357,17 @@ export class MockBackend implements Backend {
    */
   private fxErrors(): Record<string, string> {
     const out: Record<string, string> = {};
-    const installed = new Set(MOCK_INSTRUMENTS.map(([name, vendor, category]) => mockVst3(name, vendor, category).cid));
+    const installed = new Set([
+      ...MOCK_INSTRUMENTS.map(([name, vendor, category]) => mockVst3(name, vendor, category).cid),
+      ...MOCK_CLAP_INSTRUMENTS.map(p => p.cid),
+    ]);
     // what the Plugin Store installed loads too, as it does in the engine
     for (const p of this.storePlugins('instrument')) installed.add(p.cid);
     for (const c of this.p.channels ?? []) {
-      if (c.kind === 'plugin' && !installed.has(c.plugin.cid)) out[c.id] = `${c.plugin.name}: VST3 plugin module not found: ${c.plugin.path}`;
+      if (c.kind === 'plugin' && !installed.has(c.plugin.cid)) {
+        const fmt = c.plugin.format === 'clap' ? 'CLAP' : 'VST3';
+        out[c.id] = `${c.plugin.name}: ${fmt} plugin module not found: ${c.plugin.path}`;
+      }
     }
     for (const f of this.p.inserts.flatMap(m => m.fx)) {
       if (f.type !== 'plugin' || f.plugin?.format !== 'lv2') continue;
@@ -3699,7 +3707,7 @@ export class MockBackend implements Backend {
       plugins: [...this.storePlugins('effect'), mk('Pro-Q 3', 'FabFilter', 'Fx|EQ'), mk('Pro-C 2', 'FabFilter', 'Fx|Dynamics'), mk('Valhalla VintageVerb', 'Valhalla DSP', 'Fx|Reverb'),
         mk('Decapitator', 'Soundtoys', 'Fx|Distortion'), mk('EchoBoy', 'Soundtoys', 'Fx|Delay'), mk('OTT', 'Xfer Records', 'Fx|Dynamics'), mk('Serum FX', 'Xfer Records', 'Fx'),
         mockClap('Dragonfly Room', 'Michael Willis', 'audio-effect | reverb', 'org.dragonfly.room'), ...lv2],
-      instruments: [...MOCK_INSTRUMENTS.map(([name, vendor, category]) => mk(name, vendor, category)), mockClap('Surge XT', 'Surge Synth Team', 'Instrument | Synthesizer', 'org.surge-synth-team.surge-xt'), ...this.storePlugins('instrument')],
+      instruments: [...MOCK_INSTRUMENTS.map(([name, vendor, category]) => mk(name, vendor, category)), ...MOCK_CLAP_INSTRUMENTS, ...this.storePlugins('instrument')],
       unavailable: {},
     };
   }

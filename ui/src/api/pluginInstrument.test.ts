@@ -38,6 +38,19 @@ describe('plugin instruments in the mock', () => {
     expect(JSON.parse(atob(await be.pluginState(7001)))[0]).toEqual([ps[0].id, 0.25]);
   });
 
+  it('hosts scanned CLAP instruments without reporting them missing', async () => {
+    const be = new MockBackend();
+    await be.projectNew();
+    const clap = (await be.pluginScan(false)).instruments!.find(i => i.format === 'clap')!;
+    expect(clap).toBeDefined();
+    await be.applyOps([{ op: 'putChannel', channel: channelOf(7004, clap) }]);
+    const st = await be.getState();
+    expect(st.project.channels?.find(c => c.id === 7004)?.kind).toBe('plugin');
+    expect(st.fxErrors?.[7004]).toBeUndefined();
+    const ps = await be.pluginParams(7004);
+    expect(ps.length).toBeGreaterThan(0);
+  });
+
   it('reports a plugin that is not installed under the channel id and keeps the channel', async () => {
     const be = new MockBackend();
     await be.projectNew();
