@@ -349,7 +349,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     if (sp) {
       // the Score view: the same canvas, the engine's notation over the same time axis — drawn
       // with the layout its own answer named, so a layout switch never meets the old score
-      drawScore(g, w, h, sp.score, geo(), { layout: sp.layout, ch: rawOf(ch()), notes: chanNotes(), sel: sel(), barSteps: barOf(pt()) * 4 });
+      drawScore(g, w, h, sp.score, geo(), { layout: sp.layout, ch: rawOf(ch()), notes: chanNotes(), sel: sel(), barSteps: barOf(pt()) * 4, loop: pt().channelLoops?.[ch().id] });
       cv.dataset.recNotes = '0';
       return;
     }
@@ -737,7 +737,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     }
     // the drawn onset is the notation's quantized one: match it against the stored notes with
     // the quantization slack, not the roll's exact-hit epsilon
-    const i = scoreNoteAt(notesRaw(), ch().id, rawOf(ch()), hit.midi, hit.onset);
+    const i = scoreNoteAt(notesRaw(), ch().id, rawOf(ch()), hit.midi, hit.onset, pt().channelLoops?.[ch().id]);
     if (i < 0) {
       // an unquantized straggler whose head is gone: a plain click clears, a modified one keeps
       if (!add) setSel(new Set<number>());
@@ -869,7 +869,10 @@ function Roll(props: { z: number; docked?: boolean }) {
     // Transport, save, undo, redo and a focused control's activation (Enter) stay global.
     const scoreNav = (primaryOnly && k === 'a') || (e.shiftKey && !m && !e.altKey && (e.code === 'KeyI' || e.code === 'Digit0' || /^Digit[1-4]$/.test(e.code))) ||
       (!m && !e.altKey && !e.shiftKey && (e.key === 'PageUp' || e.key === 'PageDown')) || e.key === 'Escape' || e.key === 'Tab';
-    const scoreGlobal = e.key === ' ' || e.key === 'Enter' || (m && !e.altKey && (k === 's' || k === 'z' || k === 'y'));
+    // the app's own globals — transport, save, undo, metronome, panic, panel toggles, a
+    // focused control's Enter — must reach App from the read-only view too
+    const scoreGlobal = e.key === ' ' || e.key === 'Enter' || (m && !e.altKey && (k === 's' || k === 'z' || k === 'y' || k === 'h' || k === 'm'))
+      || /^F[5-9]$/.test(e.key);
     if (scoreMode() && !scoreNav && !scoreGlobal) { stop(); return; }
     if (tl && !m && !e.altKey && !e.shiftKey) { stop(); setRollTool(tl.id); say(t('b.pe.rollTool', { tool: t(tl.label) })); return; }
     if (k === 's' && !m && !e.altKey && !e.shiftKey) { stop(); toggleSlide(); return; }

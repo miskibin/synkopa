@@ -38,7 +38,19 @@ export interface ScorePlane {
 }
 /** Vertical placement: the block is centred in the canvas (a single staff when that is all
  *  the layout or the music uses). Pure, so hit tests read the same geometry the painter drew. */
+let planeCache: { score: NotationScore; layout: string; h: number; plane: ScorePlane } | null = null;
+
+/** The staves the layout draws for `H`, cached per (score, layout, height): the playhead's
+ *  frame task asks for it every frame while notes sound, and the answer only changes when
+ *  the score re-reads. */
 export function scorePlane(H: number, layout: 'grand' | 'treble' | 'bass', score: NotationScore): ScorePlane {
+  if (planeCache?.score === score && planeCache.layout === layout && planeCache.h === H) return planeCache.plane;
+  const plane = scorePlaneUncached(H, layout, score);
+  planeCache = { score, layout, h: H, plane };
+  return plane;
+}
+
+function scorePlaneUncached(H: number, layout: 'grand' | 'treble' | 'bass', score: NotationScore): ScorePlane {
   const staves = stavesOf(layout, score);
   const blockH = staves.length * STAFF_H + (staves.length - 1) * STAFF_SEP;
   const blockTop = Math.max(6, Math.round((H - blockH) / 2));
@@ -66,20 +78,45 @@ export const scoreHead = (G: RollGeo, P: ScorePlane, e: NotationEvent) => {
  *  exact-hit epsilon (an Alt-placed note at step 0.21875 notates at 0.25 and would not be
  *  found by `noteAt`, which the click and the selection colouring share). */
 const QUANT_SLACK = 0.26;
-export function scoreNoteAt(notes: readonly Note[], ch: Id, chan: Channel | undefined, midi: number, onset: number): number {
-  for (let i = notes.length - 1; i >= 0; i--) {
-    const n = notes[i];
-    if (n.ch !== ch) continue;
-    const start = keyOf(n, chan) === midi ? n.step : -1;
-    if (start < 0) continue;
-    if (onset >= start - QUANT_SLACK && onset < start + Math.max(n.len, QUANT_SLACK)) return i;
+export function scoreNoteAt(notes: readonly Note[], ch: Id, chan: Channel | undefined, midi: number, onset: number, loop?: number): number {
+  // a channel loop's repeats are played notes without their own pattern note: a head at
+  // step 4 of a four-step loop is the stored note at step 0, so the fold maps clicks and
+  // selection colour back to the source
+  for (const at of loop && onset >= loop ? [onset, onset % loop] : [onset]) {
+    for (let i = notes.length - 1; i >= 0; i--) {
+      const n = notes[i];
+      if (n.ch !== ch) continue;
+      const start = keyOf(n, chan) === midi ? n.step : -1;
+      if (start < 0) continue;
+      if (at >= start - QUANT_SLACK && at < start + Math.max(n.len, QUANT_SLACK)) return i;
+    }
   }
   return -1;
 }
 
+/** Sounding lookups bucket events by 4-beat span, built once per score: the playhead's
+ *  frame task runs every frame, so it touches one small bucket instead of the whole score. */
+const BUCKET_STEPS = 16;
+let soundingIndex: { score: NotationScore; buckets: Map<number, NotationEvent[]> } | null = null;
+
 /** The events sounding at `step` (the playhead's beat in steps), noteheads only. */
 export function soundingEvents(score: NotationScore, step: number): NotationEvent[] {
-  return score.events.filter(e => !e.rest && e.onset <= step && step < e.onset + e.lenSteps);
+  if (soundingIndex?.score !== score) {
+    const buckets = new Map<number, NotationEvent[]>();
+    for (const e of score.events) {
+      if (e.rest || e.lenSteps <= 0) continue;
+      const from = Math.floor(Math.max(0, e.onset) / BUCKET_STEPS);
+      const to = Math.floor((e.onset + e.lenSteps - 1e-6) / BUCKET_STEPS);
+      for (let b = from; b <= to; b++) {
+        let list = buckets.get(b);
+        if (!list) buckets.set(b, (list = []));
+        list.push(e);
+      }
+    }
+    soundingIndex = { score, buckets };
+  }
+  return (soundingIndex.buckets.get(Math.floor(Math.max(0, step) / BUCKET_STEPS)) ?? [])
+    .filter(e => e.onset <= step && step < e.onset + e.lenSteps);
 }
 
 /** The notehead nearest (x, y) within reach, for click-to-select. */
@@ -276,6 +313,9 @@ export interface ScoreOpts {
    *  by pitch and onset — the engine's `noteIx` counts played notes (loops expanded, sorted),
    *  not pattern indices, so it must not meet the selection directly. */
   notes: readonly { n: Note; i: number }[];
+  /** The channel's loop length in steps, when one is set: the notation shows its repeats,
+   *  and a repeat's head belongs to the stored note it repeats. */
+  loop?: number;
   /** Selected notes (indices into the pattern's notes, the roll's own selection). */
   sel: Set<number>;
   /** The pattern's bar in steps: where each measure's barline falls. */
@@ -285,7 +325,7 @@ export interface ScoreOpts {
 /** The pattern note an event notates (see `scoreNoteAt`), over the source-note list projected
  *  once per draw: −1 when the note is gone (an edit raced the notation) — drawn unselected. */
 const patternIx = (src: ScoreOpts['notes'][number]['n'][], o: ScoreOpts, e: NotationEvent) =>
-  e.midi == null ? -1 : scoreNoteAt(src, o.ch.id, o.ch, e.midi, e.onset);
+  e.midi == null ? -1 : scoreNoteAt(src, o.ch.id, o.ch, e.midi, e.onset, o.loop);
 
 /**
  * Draws the score over `W`×`H`. `G.kw` must be the keyboard column PLUS the header width
@@ -525,9 +565,10 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
   for (let ci = 0; ci < chords.length; ci++) {
     const c = chords[ci], first = heads[c.heads[0]];
     if (first.x < G.kw - GAP * 3 || first.x > W + GAP * 3) continue;
-    // a head at the music's opening sits on the header's ground: its left half and its
-    // accidental are painted over with the header, so the chord is drawn again on top of it
-    if (first.x < G.kw + GAP) opening.push(c);
+    // a head at the music's opening sits on the header's ground: at rest its left half and
+    // its accidental are painted over with the header, so the chord is drawn again on top
+    // of it — only while the music has not scrolled, when it passes under like the rest
+    if (G.sx < 0.5 && c.onset < 0.26) opening.push(c);
     const bm = beamOf.get(c), up = bm ? bm.up : stemUp(c);
     // only a chord of whole notes goes stemless; one stemmed member keeps its stem
     const whole = c.heads.every(i => wholeOf(heads[i].e));
@@ -630,8 +671,9 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
       }
     }
   }
-  // time signature: the two numbers stacked over the staff's halves
-  const tsX = kw - 16;
+  // time signature: the two numbers stacked over the staff's halves, a slot left of them
+  // for the first notehead's accidental
+  const tsX = kw - 16 - GAP * 2;
   g.font = '600 13px "Geist Mono Variable", "Geist Mono", monospace';
   g.fillStyle = inkHead; g.textAlign = 'center';
   for (const s of plane.staves) {

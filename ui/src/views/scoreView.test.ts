@@ -3,8 +3,8 @@
 // header width the bar ruler must shift by. The notation itself is the engine's (notation.rs
 // via `staff_view`); these pin the drawing contract its answer renders against.
 import { describe, expect, it } from 'vitest';
-import type { Channel, NotationEvent, NotationScore } from '../api/types';
-import { drawScore, scoreHead, scoreHeadW, scoreHit, scorePlane, soundingEvents } from './scoreView';
+import type { Channel, Note, NotationEvent, NotationScore } from '../api/types';
+import { drawScore, scoreHead, scoreHeadW, scoreHit, scoreNoteAt, scorePlane, soundingEvents } from './scoreView';
 
 const GEO = { pps: 16, sx: 0, sy: 0, rowH: 18, kw: 108, steps: 64 };
 
@@ -75,6 +75,20 @@ describe('scoreHit and soundingEvents', () => {
     expect(soundingEvents(sc, 5).map(e => e.midi)).toEqual([67]);
     expect(soundingEvents(sc, 9).map(e => e.midi)).toEqual([72]);
     expect(soundingEvents(sc, 12).map(e => e.midi)).toEqual([]);
+  });
+  it('a note held across a bucket boundary still sounds after it', () => {
+    const held = score([ev({ onset: 14, lenSteps: 4, midi: 69, step: 5, octave: 4, noteIx: 5 })]);
+    expect(soundingEvents(held, 15).map(e => e.midi)).toEqual([69]);
+    expect(soundingEvents(held, 16).map(e => e.midi)).toEqual([69]);
+    expect(soundingEvents(held, 18).map(e => e.midi)).toEqual([]);
+  });
+  it('a loop repeat maps to the stored note it repeats, for clicks and colour alike', () => {
+    const chan = { ...CH, root: 60 } as unknown as Channel;
+    const src: Note[] = [{ ch: CH.id, p: 60, step: 0, len: 2, v: 0.9, trig: false }];
+    // the return is the position in `notes` (the caller reads the pattern index off it)
+    expect(scoreNoteAt(src, CH.id, chan, 60, 4, 4)).toBe(0);
+    expect(scoreNoteAt(src, CH.id, chan, 60, 0, 4)).toBe(0);
+    expect(scoreNoteAt(src, CH.id, chan, 60, 4)).toBe(-1);
   });
 });
 
@@ -175,6 +189,16 @@ describe('drawScore against engine-shaped events', () => {
     expect(scalesAfter.length).toBeGreaterThan(0);
     // the opening sharp twice (its first pass is painted over), the far one once
     expect(calls.filter(c => c.m === 'scale' && c.a[0] === 1.18).length).toBe(3);
+    // scrolled, the opening head passes under the header with everything else: no redraw
+    const scrolled = recording();
+    drawScore(scrolled.g, 1200, 300, engineScore([
+      { ...base, onset: 0, lenSteps: 4, midi: 61, step: 1, octave: 4, accidental: 'sharp', noteType: 'quarter' },
+    ] as unknown as NotationEvent[]), { ...GEO, sx: 400 }, { layout: 'grand', ch: CH, notes: [], sel: new Set<number>(), barSteps: 16 });
+    const header2 = scrolled.calls.findIndex(c => c.m === 'fillRect' && c.a[0] === 0 && c.a[2] === GEO.kw);
+    expect(scrolled.calls.map((c, i) => (c.m === 'scale' && c.a[0] === 1.18 ? i : -1)).filter(i => i > header2)).toEqual([]);
+    // and the time signature stands clear of the opening accidental's slot
+    const ts = paint([]).filter(c => c.m === 'fillText' && c.a[0] === '4').map(c => c.a[1]);
+    expect(ts[0]).toBe(GEO.kw - 32); // a quarter's two staff spaces left of the music origin
   });
 
   it('hangs an accidental glyph (the scaled save/restore) per chromatic note', () => {
