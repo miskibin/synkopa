@@ -109,6 +109,13 @@ pub struct ScanResult {
     pub instruments: Vec<ScanEntry>,
     /// Format â†’ the sentence explaining why it is not available (LV2 without liblilv).
     pub unavailable: HashMap<String, String>,
+    pub problems: Vec<wave_plugin_scan::ScanProblem>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ScanRetry {
+    pub format: String,
+    pub path: std::path::PathBuf,
 }
 
 /// Tells the VST3 scan where the plugins that ship with Synkopa are (`plugins/` among the app's
@@ -377,9 +384,17 @@ impl Plugins {
 
     /// Keep a plugin's module out of future scans (the user asked, after a crash).
     pub fn block(&self, format: &str, path: &str) -> Result<(), String> {
-        let file =
-            wave_plugin_scan::data_file(&format!("{format}-blocklist.txt")).ok_or("Synkopa has no data folder for the block list")?;
-        wave_plugin_scan::BlockList::with_file(file).block(std::path::Path::new(path));
+        let path = std::path::Path::new(path);
+        match format {
+            PluginRef::VST3 => wave_vst3::block_module(path),
+            PluginRef::CLAP => wave_clap::block_module(path),
+            PluginRef::LV2 => {
+                let file = wave_plugin_scan::data_file("lv2-blocklist.txt").ok_or("Synkopa has no data folder for the block list")?;
+                wave_plugin_scan::BlockList::with_file(file).block(path);
+            }
+            _ => return Err("Unknown plugin format.".into()),
+        }
+        *self.known.lock() = None;
         Ok(())
     }
 
@@ -438,6 +453,15 @@ impl Plugins {
     /// Every installed effect of every format this platform hosts (VST3; LV2 on Linux).
     /// A cold `rescan` is slow: call it from a worker thread.
     pub fn scan(&self, rescan: bool) -> ScanResult {
+        self.scan_inventory(rescan, None).expect("a scan without a retry cannot fail")
+    }
+
+    pub fn scan_inventory(&self, rescan: bool, retry: Option<&ScanRetry>) -> Result<ScanResult, String> {
+        if retry.is_some_and(|request| !matches!(request.format.as_str(), PluginRef::VST3 | PluginRef::CLAP)) {
+            return Err("Only VST3 and CLAP scan problems can be retried.".into());
+        }
+        let retry_path = |format| retry.filter(|request| request.format == format).map(|request| request.path.as_path());
+        let rescan = rescan && retry.is_none();
         let vst3 = |p: wave_vst3::PluginInfo| ScanEntry {
             format: PluginRef::VST3.into(),
             path: p.path,
@@ -452,7 +476,7 @@ impl Plugins {
             unavailable.insert(PluginRef::VST3.to_owned(), format!("Could not read custom VST3 folders: {e}"));
             Vec::new()
         });
-        let (effects, instruments) = wave_vst3::scan_both(rescan, &folders);
+        let (effects, instruments, mut problems) = wave_vst3::scan_inventory(rescan, &folders, retry_path(PluginRef::VST3))?;
         let mut plugins: Vec<ScanEntry> = effects.into_iter().map(vst3).collect();
         let mut instruments: Vec<ScanEntry> = instruments.into_iter().map(vst3).collect();
         let clap = |p: wave_clap::PluginInfo| ScanEntry {
@@ -464,7 +488,8 @@ impl Plugins {
             category: p.category,
             unsupported: None,
         };
-        let (clap_fx, clap_inst) = wave_clap::scan_both(rescan, &[]);
+        let (clap_fx, clap_inst, clap_problems) = wave_clap::scan_inventory(rescan, &[], retry_path(PluginRef::CLAP))?;
+        problems.extend(clap_problems);
         plugins.extend(clap_fx.into_iter().map(clap));
         instruments.extend(clap_inst.into_iter().map(clap));
         if cfg!(target_os = "linux") {
@@ -483,9 +508,9 @@ impl Plugins {
                 }
             }
         }
-        let r = ScanResult { plugins, instruments, unavailable };
+        let r = ScanResult { plugins, instruments, unavailable, problems };
         *self.known.lock() = Some(r.clone());
-        r
+        Ok(r)
     }
 
     pub fn thumbnail(&self, path: &str, cid: &str) -> Option<String> {

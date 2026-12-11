@@ -5,10 +5,10 @@
 //! mtime, and crashing/hanging modules go to `clap-blocklist.txt`.
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
-use wave_plugin_scan::{ModuleScan, ScanTarget, WorkerHandler, WorkerSpawn};
+use wave_plugin_scan::{ModuleScan, ScanLists, ScanTarget, WorkerHandler, WorkerSpawn};
 
 use crate::module::{has_clap_extension, resolve_binary, Module};
 
@@ -210,10 +210,39 @@ fn persistent_scanner() -> &'static ModuleScan<ScannedPlugin> {
     SCANNER.get_or_init(|| ModuleScan::<ScannedPlugin>::persistent().with_spawn(WorkerSpawn::Auto))
 }
 
-/// Scan `roots` for CLAP effects and instruments using the given scanner.
-pub(crate) fn scan_in(scanner: &ModuleScan<ScannedPlugin>, roots: &[PathBuf], rescan: bool) -> (Vec<PluginInfo>, Vec<PluginInfo>) {
-    let modules = find_modules(roots);
-    let pass = if rescan { scanner.scan_all(&modules) } else { scanner.list_cached(&modules) };
+/// Scan the standard CLAP directories (plus any extra folders) for effects and instruments.
+pub fn scan_both(rescan: bool, extra_roots: &[PathBuf]) -> (Vec<PluginInfo>, Vec<PluginInfo>) {
+    let (effects, instruments, _) = scan_inventory(rescan, extra_roots, None).expect("a scan without a retry cannot fail");
+    (effects, instruments)
+}
+
+static DISCOVER: Mutex<()> = Mutex::new(());
+
+/// Apply a user-requested block to the same scanner that owns the inventory.
+pub fn block_module(module: &Path) {
+    let _discover = DISCOVER.lock().unwrap_or_else(|e| e.into_inner());
+    persistent_scanner().blocklist().block(module);
+}
+
+/// A scan or a targeted retry, with the module-level problems shown in Settings.
+pub fn scan_inventory(rescan: bool, extra_roots: &[PathBuf], retry: Option<&Path>) -> Result<ScanLists<PluginInfo>, String> {
+    let _discover = DISCOVER.lock().unwrap_or_else(|e| e.into_inner());
+    let mut roots = default_search_paths();
+    for r in extra_roots {
+        if !roots.contains(r) {
+            roots.push(r.clone());
+        }
+    }
+    let modules = find_modules(&roots);
+    let scanner = persistent_scanner();
+    let pass = if let Some(module) = retry {
+        scanner.retry(&modules, module)?;
+        scanner.list_cached(&modules)
+    } else if rescan {
+        scanner.scan_all(&modules)
+    } else {
+        scanner.list_cached(&modules)
+    };
     let mut effects = Vec::new();
     let mut instruments = Vec::new();
     for p in pass.found {
@@ -222,18 +251,7 @@ pub(crate) fn scan_in(scanner: &ModuleScan<ScannedPlugin>, roots: &[PathBuf], re
             Kind::Effect => effects.push(p.to_plugin_info()),
         }
     }
-    (effects, instruments)
-}
-
-/// Scan the standard CLAP directories (plus any extra folders) for effects and instruments.
-pub fn scan_both(rescan: bool, extra_roots: &[PathBuf]) -> (Vec<PluginInfo>, Vec<PluginInfo>) {
-    let mut roots = default_search_paths();
-    for r in extra_roots {
-        if !roots.contains(r) {
-            roots.push(r.clone());
-        }
-    }
-    scan_in(persistent_scanner(), &roots, rescan)
+    Ok((effects, instruments, scanner.problems(&modules)))
 }
 
 /// Scan for CLAP effects.
