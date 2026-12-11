@@ -19,9 +19,10 @@ import { clipOfPattern, patBeatAt, songBeatIn } from '../lib/patLoop';
 import { rgba, T, themeVersion } from '../ui/theme';
 import { curBeat, patRecState, patRecSteps } from '../state/telemetry';
 import { clamp, panText } from '../lib/format';
-import { autoRollSnap, barOf, duplicateRight, rotateRollNotes, barLenMap, keyOf, noteAt, noteWidth, notesText, ROLL_SNAPS, ROLL_SNAPS_TRIPLET, rollSnapName, scaleMask, stepsOf, transpose, velOf } from '../lib/pattern';
+import { autoRollSnap, barOf, duplicateRight, loop16Of, rotateRollNotes, barLenMap, keyOf, noteAt, noteWidth, notesText, ROLL_SNAPS, ROLL_SNAPS_TRIPLET, rollSnapName, scaleMask, stepsOf, transpose, velOf } from '../lib/pattern';
 import { compiledSig } from '../lib/signatures';
 import { noteName } from '../lib/pitch';
+import { scoreKeyAllowed } from './scoreKeys';
 
 /** The project key/scale as a setKey op (the roll header's key selectors commit it). */
 import {
@@ -52,6 +53,7 @@ import { Icon } from '../ui/icons';
 import { drawRecNotes, drawRollLane, drawRoll, rollX, rollY, type RollGeo, type RollLaneMode } from './patternDraw';
 import { noteEndNear, onNoteEdge } from './roll/edge';
 import { patGeom, PatternChip, useDataVersion, useSize } from './patternShared';
+import { drawScore, scoreHead, scoreHeadW, scoreHit, scoreNoteAt, scorePlane, soundingEvents } from './scoreView';
 import { KeyBadge } from './KeyBadge';
 import { songKey } from '../state/songKey';
 import { PanelFrame, WinControls } from './PanelFrame';
@@ -60,7 +62,7 @@ import { KW, type RollCtx, type RollPtr, type Tool } from './roll/types';
 import { rollDown, rollMove } from './roll/grid';
 import { muteNotes } from './roll/mute';
 import { buildTransformOp, TOOL_META, type ToolId } from './roll/noteTools';
-import type { TransformVerb } from '../api/types';
+import type { NotationScore, TransformVerb } from '../api/types';
 import { STAMP_INVS, STAMP_TYPES } from './roll/stamp';
 
 /** The lane's height (px): the one it opens with (right-click its top edge to get back to it) and the smallest it gets. */
@@ -113,6 +115,15 @@ const [rollTool, setRollTool] = createSignal<Tool>('draw');
 const [slideMode, setSlideMode] = createSignal(false);
 /** FL's slide icon: a ramp triangle. */
 const SLIDE_ICON = 'M4 19h16V6z';
+/** The view toggle's glyphs: the roll grid (the window's own tile icon) and a beamed pair
+ *  of notes for the score. The words live in the tooltips, not on the chips. */
+const SCORE_ICON = 'M5.5 17a2 2 0 1 0 4 0 2 2 0 0 0-4 0z M15.5 14a2 2 0 1 0 4 0 2 2 0 0 0-4 0z M9.5 17V6.5L19.5 4v10';
+/** The Score view (issue #540): the channel's notes as notation instead of the roll grid —
+ *  read-only for now, a click selects the note under a notehead. A window state like the
+ *  tools, not a project setting: both roll windows share it. */
+const [scoreMode, setScoreMode] = createSignal(false);
+/** Which staves the notation spreads over: the grand staff split at C4, or all of it on one. */
+const [scoreLayout, setScoreLayout] = createSignal<'grand' | 'treble' | 'bass'>('grand');
 /** The stamp picker: chord type and inversion for the stamp tool (a click writes the
  * chord rooted at the clicked key). */
 const [stampType, setStampType] = createSignal('min');
@@ -142,7 +153,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   const [laneMode, setLaneMode] = createSignal<RollLaneMode>('vel');
   /** Height the grid and the lane share. */
   const laneRoom = () => size().h + (laneOn() ? laneSize().h : 0);
-  effect(() => { const h = size().h; if (h > 0) setLaneOn(h + (untrack(laneOn) ? untrack(laneSize).h : 0) >= LANE_SHOW_AT); });
+  effect(() => { const h = size().h; if (h > 0) setLaneOn(!scoreMode() && h + (untrack(laneOn) ? untrack(laneSize).h : 0) >= LANE_SHOW_AT); });
   /** The lane's height: what the user dragged it to, as far as the window leaves room for the notes. */
   const laneH = createMemo(() => { const room = laneRoom(); return clamp(U.rollLaneH, LANE_MIN, Math.max(LANE_MIN, (room > 0 ? room : Infinity) - GRID_MIN)); });
   /** Drag the lane's top edge: taller or shorter (FL's splitter); right-click = the default height. */
@@ -193,6 +204,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     onCleanup(() => doc.removeEventListener('pointerdown', away, true));
   });
   const applyTool = () => {
+    if (scoreMode()) return; // the Score view reads: no tool may edit notes through it
     // the LFO tool writes what the lane under the grid edits (velocity, note pan or fine pitch)
     const lfoLane = lane() === 'pan' ? 'pan' : lane() === 'fine' ? 'fine' : 'velocity';
     const op = buildTransformOp(toolId(), vals(), toolSeed(), pt().id, pt().len, barOf(pt()), ch().id, sel(), lfoLane);
@@ -215,8 +227,12 @@ function Roll(props: { z: number; docked?: boolean }) {
   const snapNow = () => (rollSnap() < 0 ? autoRollSnap(geo().pps) : rollSnap());
   /** After a pick in a toolbar list the keyboard goes back to the roll (arrows transpose, Delete deletes) instead of staying in the list. */
   const backToRoll = (el: HTMLElement) => el.closest<HTMLElement>('.win')?.focus({ preventScroll: true });
-  /** Width of the note grid (px). */
-  const gridW = () => Math.max(1, size().w - KW);
+  /** The Score view's header (brace, clef, key and time signature) widens the keyboard column:
+   *  measure 1 stays where the bar ruler's "1" is, the playhead keeps its line. */
+  const scoreKw = () => (scoreMode() && scoreData() ? KW + scoreHeadW(scoreData()!.score.fifths) : KW);
+  /** Width of the note grid (px) — the music area after the keyboard column AND the score header,
+   *  so scrolling, fitting and follow measure what is actually visible. */
+  const gridW = () => Math.max(1, size().w - scoreKw());
   // The length the view was fitted to: taken when a pattern is shown, NOT while it grows. A
   // note dragged past the end makes the pattern longer; a scale that followed the length
   // would shrink under the pointer and the note would jump back and forth.
@@ -232,7 +248,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   const rowMin = () => Math.max(ROW_MIN, size().h / 128);
   const geo = (): RollGeo => {
     const steps = stepsOf(pt());
-    return { pps: basePps() * view().zoom, sx: view().sx, sy: view().sy, rowH: Math.max(view().rowH, rowMin()), kw: KW, steps };
+    return { pps: basePps() * view().zoom, sx: view().sx, sy: view().sy, rowH: Math.max(view().rowH, rowMin()), kw: scoreKw(), steps };
   };
   /** Steps the view scrolls over: the pattern plus room to draw on (the pattern grows to fit). */
   // a recording that extends this pattern reaches past its end before the take lands: the view
@@ -278,7 +294,35 @@ function Roll(props: { z: number; docked?: boolean }) {
     const p = rawOf(pt()), id = ch().id;
     return p.notes.map((n, i) => ({ n, i })).filter(x => x.n.ch === id);
   });
-  // keep the selection valid when the notes change underneath (undo, CLI)
+  // ---- the Score view's notation: one read per change of the notes, the channel, the key or
+  // the layout — the engine lays the notes out (`staff_view`), the view never re-derives them
+  // per frame. The read also rides the engine's revision: an edit committed while the view is
+  // open queues behind earlier engine work, so the version bump alone can read pre-edit notes;
+  // when the edit settles, the revision bumps and the notation is asked again. A stale answer
+  // (an edit landed while it flew) is dropped by its generation, and each answer keeps its own
+  // layout, so a layout change never draws an old score on the new staves.
+  const [scoreData, setScoreData] = createSignal<{ score: NotationScore; layout: 'grand' | 'treble' | 'bass' } | null>(null);
+  const [scoreNote, setScoreNote] = createSignal('');
+  let scoreGen = 0;
+  effect(() => {
+    const pat = pt(), c = ch(), lay = scoreLayout(), v = data();
+    void v;
+    if (!scoreMode()) { setScoreData(null); setScoreNote(''); return; }
+    pk();
+    void S.revision;
+    const gen = ++scoreGen;
+    be().staffView({ pattern: pat.id, ch: c.id, layout: lay }).then(r => {
+      if (gen !== scoreGen || !scoreMode()) return;
+      setScoreData({ score: r.score, layout: r.layout });
+      setScoreNote([r.dropped ? t('b.pr.scoreDropped', { n: r.dropped }) : '', r.quantized ? t('b.pr.scoreQuantized', { n: r.quantized }) : ''].filter(Boolean).join(' '));
+    }).catch(err => {
+      if (gen !== scoreGen || !scoreMode()) return;
+      setScoreData(null);
+      setScoreNote(String(err));
+    });
+  });
+  /** The notation and the layout it was built for, or null before the first answer. */
+    // keep the selection valid when the notes change underneath (undo, CLI)
   effect(() => { const ok = new Set(chanNotes().map(x => x.i)); const s = sel(); if ([...s].some(i => !ok.has(i))) setSel(new Set([...s].filter(i => ok.has(i)))); });
   // the popover's notes gone (undo, another channel): it closes rather than edit other notes
   effect(() => { const p = propsFor(); if (!p) return; const ok = new Set(chanNotes().map(x => x.i)); if (p.some(i => !ok.has(i))) setPropsFor(null); });
@@ -302,6 +346,14 @@ function Roll(props: { z: number; docked?: boolean }) {
     fitCanvas(cv, w, h);
     const g = cv.getContext('2d')!, dpr = dprOf(cv);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const sp = scoreMode() ? scoreData() : null;
+    if (sp) {
+      // the Score view: the same canvas, the engine's notation over the same time axis — drawn
+      // with the layout its own answer named, so a layout switch never meets the old score
+      drawScore(g, w, h, sp.score, geo(), { layout: sp.layout, ch: rawOf(ch()), notes: chanNotes(), sel: sel(), barSteps: barOf(pt()) * 4, loop: loop16Of(pt(), ch().id) });
+      cv.dataset.recNotes = '0';
+      return;
+    }
     const lit = typingHeld();
     drawRoll(g, w, h, geo(), layer, { pt: rawOf(pt()), ch: rawOf(ch()), chans: chansMap(), sel: sel(), ...shownKey(), grid: snapNow(), hoverKey: hoverKey(), lit, marquee: marq(), zoomBox: zbox(), stampGhost: stampGhost(), spb: Math.round(barOf(pt()) * 4) });
     // a pattern recording of this pattern: its notes as they are played, over the roll
@@ -322,6 +374,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   let rafMain = 0, rafVel = 0;
   effect(() => {
     data(); sel(); hoverKey(); marq(); zbox(); shownKey(); rollSnap(); themeVersion(); void fonts.epoch; size(); view(); typingHeld(); ch(); pt().len; barOf(pt()); stampGhost(); recV();
+    scoreMode(); scoreData(); scoreLayout();
     if (U.mixView) return; // repainted on the way back from the Mix view
     if (!rafMain) rafMain = requestAnimationFrame(() => { rafMain = 0; untrack(drawMain); });
   });
@@ -329,7 +382,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   effect(() => { if (rollTool() !== 'stamp') setStampGhost(null); });
   effect(() => {
     data(); sel(); lane(); laneSize(); view(); size(); ch(); pt().len; themeVersion();
-    if (U.mixView) return;
+    if (U.mixView || scoreMode()) return; // the velocity lane is a Piano Roll surface
     if (!rafVel) rafVel = requestAnimationFrame(() => { rafVel = 0; untrack(drawVel); });
   });
   onCleanup(() => { cancelAnimationFrame(rafMain); cancelAnimationFrame(rafVel); });
@@ -341,10 +394,20 @@ function Roll(props: { z: number; docked?: boolean }) {
     const st = patRecState, v = st.active && st.pattern === pt().id ? st.version : -1;
     if (v !== recSeen) { recSeen = v; setRecV(x => x + 1); }
   })));
+  // the Score view lights the sounding noteheads in the channel colour: pooled divs over the
+  // canvas, positioned per frame (bounded, no reactive writes at 60 Hz). They live in their own
+  // layer clipped at the music area's left edge, so a sustained note scrolled under the clef
+  // header cannot paint over it — the layer clips where the canvas does.
+  const hlPool: HTMLDivElement[] = [];
+  let hlBox: HTMLDivElement | null = null;
   onMount(() => onCleanup(addFrameTask(() => {
     const p = curPat(); if (!p || !phead || !U.rollWin || U.mixView) return;
     const b = patPlayhead(p);
-    if (b < 0) { phead.style.opacity = phRuler.style.opacity = '0'; return; }
+    if (b < 0) {
+      phead.style.opacity = phRuler.style.opacity = '0';
+      for (const d of hlPool) d.style.display = 'none';
+      return;
+    }
     // follow: a store write only when the view flips a page
     if (U.follow && !followHold && !dragging) {
       const to = followPage(b * 4, hRange(), 2);
@@ -354,6 +417,32 @@ function Roll(props: { z: number; docked?: boolean }) {
     phead.style.opacity = phRuler.style.opacity = x >= KW ? '0.85' : '0';
     phead.style.transform = `translateX(${Math.round(x)}px)`;
     phRuler.style.transform = `translateX(${Math.round(x) - KW}px)`;
+    const sp = scoreMode() ? scoreData() : null;
+    const sc = sp?.score ?? null;
+    if (sc && !hlBox) {
+      hlBox = document.createElement('div');
+      hlBox.className = 'scorehlbox';
+      wrap.appendChild(hlBox);
+      for (let i = 0; i < 16; i++) {
+        const d = document.createElement('div');
+        d.className = 'scorehl';
+        hlBox.appendChild(d);
+        hlPool.push(d);
+      }
+    }
+    if (hlBox) hlBox.style.left = scoreKw() + 'px';
+    const lit = sc ? soundingEvents(sc, b * 4).slice(0, hlPool.length) : [];
+    const plane = sc && lit.length ? scorePlane(size().h, sp!.layout, sc) : null, G = geo();
+    for (let i = 0; i < hlPool.length; i++) {
+      const d = hlPool[i];
+      const e = plane ? lit[i] : null;
+      if (!plane || !e) { d.style.display = 'none'; continue; }
+      const h = scoreHead(G, plane, e);
+      d.style.display = 'block';
+      d.style.left = h.x - G.kw - 9 + 'px';
+      d.style.top = h.y - 7 + 'px';
+      d.style.background = ch().color;
+    }
   })));
   /** Where the pointer last was over the grid (canvas px), for zooming around it; null = outside. */
   let ptr: { x: number; y: number } | null = null;
@@ -390,7 +479,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     say(t('b.pr.startAt', { pos: fmtPos(b, barLenMap(barOf(pt()))) }));
   };
   const ruler: RulerHost = {
-    beatAt: x => (x - rulerCv.getBoundingClientRect().left + geo().sx) / geo().pps / 4,
+    beatAt: x => (x - rulerCv.getBoundingClientRect().left + geo().sx - (scoreKw() - KW)) / geo().pps / 4,
     bw: () => geo().pps * 4,
     unit: alt => (alt ? 0 : snapNow() / 4),
     max: () => pt().len,
@@ -413,18 +502,25 @@ function Roll(props: { z: number; docked?: boolean }) {
   };
   const rulerMarker = createMemo(rulerStart);
   const drawRulerNow = () => {
-    const W = gridW(); if (!rulerCv || W <= 1) return;
+    // the ruler's own backing: the strip right of the keyboard column, as it displays —
+    // narrower than the canvas in the Score view (the header pushes the measures right),
+    // so gridW() would stretch the drawing and drift the barlines off the clicks
+    const W = size().w - KW; if (!rulerCv || W <= 1) return;
     fitCanvas(rulerCv, W, RULER_H);
     const g = rulerCv.getContext('2d')!, dpr = dprOf(rulerCv), G = geo();
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawRuler(g, G.sx, W, G.pps * 4, patLoopOf(pt().id), rulerStart(), RULER_H, barLenMap(barOf(pt())));
+    // the Score view's header pushes the measures right: the bar numbers follow (beat 0 sits
+    // at the staff's measure 1, not at the keyboard column's edge)
+    const head = scoreKw() - KW;
+    drawRuler(g, G.sx - head, W, G.pps * 4, patLoopOf(pt().id), rulerStart(), RULER_H, barLenMap(barOf(pt())));
     // past the pattern's end: room to draw in, not part of the pattern yet
-    const xe = pt().len * 4 * G.pps - G.sx;
+    const xe = pt().len * 4 * G.pps - G.sx + head;
     if (xe < W) { g.fillStyle = rgba(T.viz, 0.55); g.fillRect(Math.max(0, xe), 0, W - Math.max(0, xe), RULER_H - 1); }
   };
   let rafRuler = 0;
   effect(() => {
     view(); size(); patLen(); patBar(); patLoopOf(patId()); rulerMarker(); themeVersion(); void fonts.epoch;
+    scoreMode(); scoreData();
     if (!rafRuler) rafRuler = requestAnimationFrame(() => { rafRuler = 0; untrack(drawRulerNow); });
   });
   onCleanup(() => cancelAnimationFrame(rafRuler));
@@ -454,7 +550,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   const pos = (e: PointerEvent | MouseEvent | WheelEvent) => {
     const r = cv.getBoundingClientRect(), G = geo();
     const x = e.clientX - r.left, y = e.clientY - r.top;
-    return { x, y, step: (x - KW + G.sx) / G.pps, key: clamp(127 - Math.floor((y + G.sy) / G.rowH), 0, 127) };
+    return { x, y, step: (x - G.kw + G.sx) / G.pps, key: clamp(127 - Math.floor((y + G.sy) / G.rowH), 0, 127) };
   };
   const hitNote = (step: number, key: number) => noteAt(notesRaw(), ch().id, rawOf(ch()), step, key, geo().pps);
   /** Index of another channel's note (a ghost) under (step, key), or −1. */
@@ -492,7 +588,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   /** Time zoom to `len` visible steps around the pointer (or the view's centre when the pointer is not over the grid). */
   const zoomTimeTo = (len: number) => {
     const r = hRange(), G = geo();
-    const at = ptr && ptr.x >= KW ? (ptr.x - KW + G.sx) / G.pps : r.pos + r.len / 2;
+    const at = ptr && ptr.x >= G.kw ? (ptr.x - G.kw + G.sx) / G.pps : r.pos + r.len / 2;
     applyH(zoomAround(r, hLimits(), at, len / r.len));
     const bars = hRange().len / 16;
     say(t('b.pr.zoomBars', { n: bars >= 10 ? Math.round(bars) : +bars.toFixed(bars < 1 ? 2 : 1) }));
@@ -584,6 +680,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   const onMove = (e: PointerEvent) => {
     const p = pos(e);
     ptr = { x: p.x, y: p.y };
+    if (scoreMode()) { if (cv.style.cursor !== 'default') cv.style.cursor = 'default'; return; } // no tool previews on the score
     if (e.buttons) return;
     const cur = rollMove(ctx, { ...modsOf(e), p });
     if (cv.style.cursor !== cur) cv.style.cursor = cur;
@@ -602,7 +699,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   const wheel = (e: WheelEvent) => {
     e.preventDefault();
     const d = e.deltaY || e.deltaX, h = size().h;
-    if (e.altKey) {
+    if (e.altKey && !scoreMode()) {
       // over a note: velocity (Ctrl+Alt = fine); elsewhere Alt+wheel stays the key height
       const p = pos(e), i = p.x >= KW ? hitNote(p.step, p.key) : -1;
       if (i >= 0) return velWheel(e, i);
@@ -611,14 +708,46 @@ function Roll(props: { z: number; docked?: boolean }) {
       userScrolled(); // a zoom moves the view as much as a scroll would
       const p = pos(e), z = clamp(view().zoom * Math.pow(1.0015, -d), zMin(), Z_MAX);
       const pps = basePps() * z;
-      setViewS(v => ({ ...v, zoom: z, sx: clamp(p.step * pps - (p.x - KW), 0, maxSxAt(pps)) }));
-    } else if (e.altKey) {
+      setViewS(v => ({ ...v, zoom: z, sx: clamp(p.step * pps - (p.x - geo().kw), 0, maxSxAt(pps)) }));
+    } else if (e.altKey && !scoreMode()) {
       const r0 = geo().rowH, rowH = clamp(r0 * Math.pow(1.0015, -d), rowMin(), ROW_MAX);
       setViewS(v => { const k = 127 - (v.sy + h / 2) / r0; return { ...v, rowH, sy: clamp((127 - k) * rowH - h / 2, 0, maxSyAt(rowH)) }; });
-    } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+    } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || scoreMode()) {
+      // the score has no vertical axis: every plain wheel scrolls time
       userScrolled();
       setViewS(v => ({ ...v, sx: clamp(v.sx + d, 0, maxSx()) }));
     } else { const rh = geo().rowH; setViewS(v => ({ ...v, sy: clamp(v.sy + d * 0.7, 0, maxSyAt(rh)) })); }
+  };
+  // ---- the Score surface: a click selects the note under the notehead (the roll's own
+  // selection, so the tools and the velocity lane pick it up on the way back). The notation is
+  // a read: draw, drag and marquee stay on the Piano Roll until the score grows editing too.
+  const scoreDown = (e: PointerEvent) => {
+    if (e.button === 1) return void pan(e);
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const sp = scoreData();
+    if (!sp) return;
+    const r = cv.getBoundingClientRect();
+    const hit = scoreHit(geo(), scorePlane(size().h, sp.layout, sp.score), sp.score, e.clientX - r.left, e.clientY - r.top);
+    const add = e.shiftKey || e.ctrlKey || e.metaKey;
+    // the drawn onset is the notation's quantized one: match it against the stored notes with
+    // the quantization slack, not the roll's exact-hit epsilon
+    if (!hit) {
+      if (!add) setSel(new Set<number>());
+      return;
+    }
+    // the drawn onset is the notation's quantized one: match it against the stored notes with
+    // the quantization slack, not the roll's exact-hit epsilon
+    const i = scoreNoteAt(notesRaw(), ch().id, rawOf(ch()), hit.midi, hit.onset, loop16Of(pt(), ch().id));
+    if (i < 0) {
+      // an unquantized straggler whose head is gone: a plain click clears, a modified one keeps
+      if (!add) setSel(new Set<number>());
+      return;
+    }
+    const next = new Set(add ? sel() : [] as number[]);
+    if (add && next.has(i)) next.delete(i); else next.add(i);
+    setSel(next);
+    audition(ch().id, hit.midi, 1);
   };
   // a note's own pan is played by sampler and Synkopa Instruments channels; a synth or plugin channel has the lane on velocity only
   const panPlays = () => ch().kind !== 'plugin';
@@ -736,6 +865,10 @@ function Roll(props: { z: number; docked?: boolean }) {
     // Unassigned modified edit keys must not fall through to Playlist paste/delete.
     if ((m && e.altKey && ['v', 'x', 'c', 'a', 'b', 'd'].includes(k)) ||
         ((m || e.altKey || e.shiftKey) && (e.key === 'Delete' || e.key === 'Backspace'))) { stop(); return; }
+    // The Score view reads: its keys navigate and select, and every other roll key edits
+    // notes, so it is swallowed here — inert, and unable to fall through to the Playlist.
+    // Transport, save, undo, redo and a focused control's activation (Enter) stay global.
+    if (scoreMode() && !scoreKeyAllowed(e)) { stop(); return; }
     if (tl && !m && !e.altKey && !e.shiftKey) { stop(); setRollTool(tl.id); say(t('b.pe.rollTool', { tool: t(tl.label) })); return; }
     if (k === 's' && !m && !e.altKey && !e.shiftKey) { stop(); toggleSlide(); return; }
     if (primaryOnly && k === 'a') { stop(); setSel(new Set(chanNotes().map(x => x.i))); say(t('b.pe.selected', { x: notesText(chanNotes().length) })); return; }
@@ -1062,32 +1195,57 @@ function Roll(props: { z: number; docked?: boolean }) {
           {t('b.pr.midi')}<svg width="8" height="8" viewBox="0 0 8 8"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>
         </button>
       </>}>
-    <div class="roll">
+      <div class="roll">
       <div class="ptools">
-        <ToolSeg label={t('a.pl.toolsLabel')} value={rollTool()} onPick={(id, el) => { setRollTool(id); backToRoll(el); }}
-          tools={TOOLS.map(tl => ({ id: tl.id, icon: tl.icon, title: t(tl.label) + ' (' + tl.key.toUpperCase() + ') — ' + t(tl.tip) }))} />
-        <div class="seg tools">
-          <button class={['slidetog', { on: slideMode() && slidePlays() }]} aria-pressed={slideMode() && slidePlays() ? 'true' : 'false'} disabled={!slidePlays()}
-            title={slidePlays() ? t('b.pr.slideTip') : t('b.pr.slideNoPlugin')} onClick={e => { toggleSlide(); backToRoll(e.currentTarget); }}>
-            <Icon d={SLIDE_ICON} size={14} />
-          </button>
-        </div>
-        <div class="vsep" />
-        <GridChip label="Snap" title={rollSnap() < 0 ? t('a.tb.snapTipAuto', { unit: rollSnapName(snapNow()) ?? '' }) : t('b.pe.snapTitle')} value={String(rollSnap())}
+        {/* the draw tools and the slide toggle are roll surfaces: the score hides them rather
+            than show dead buttons, and the room they free keeps the toolbar off the overflow
+            squeeze at narrow window widths (where a click on the view toggle could land on a
+            neighbour) */}
+        <Show when={!scoreMode()}>
+          <ToolSeg label={t('a.pl.toolsLabel')} value={rollTool()}
+            onPick={(id, el) => { setRollTool(id); backToRoll(el); }}
+            tools={TOOLS.map(tl => ({ id: tl.id, icon: tl.icon, title: t(tl.label) + ' (' + tl.key.toUpperCase() + ') — ' + t(tl.tip) }))} />
+          <div class="seg tools">
+            <button class={['slidetog', { on: slideMode() && slidePlays() }]} aria-pressed={slideMode() && slidePlays() ? 'true' : 'false'} disabled={!slidePlays()}
+              title={slidePlays() ? t('b.pr.slideTip') : t('b.pr.slideNoPlugin')} onClick={e => { toggleSlide(); backToRoll(e.currentTarget); }}>
+              <Icon d={SLIDE_ICON} size={14} />
+            </button>
+          </div>
+          <div class="vsep" />
+        </Show>
+        <GridChip label="Snap" disabled={scoreMode()} title={scoreMode() ? t('b.pr.scoreReadonly') : rollSnap() < 0 ? t('a.tb.snapTipAuto', { unit: rollSnapName(snapNow()) ?? '' }) : t('b.pe.snapTitle')} value={String(rollSnap())}
           modes={[{ label: 'auto', value: '-1', note: t('a.snap.autoNow', { unit: rollSnapName(autoRollSnap(geo().pps)) ?? '' }) }]}
           sections={[{ options: ROLL_SNAPS.map(([l, v]): ChipOption => [l, String(v)]) }, { label: t('b.pe.snapTriplets'), options: ROLL_SNAPS_TRIPLET.map(([l, v]): ChipOption => [l, String(v)]) }]}
           implied={rollSnap() < 0 ? String(snapNow()) : undefined}
           onChange={(v, el) => { setRollSnap(+v); backToRoll(el); }} />
+        <Show when={scoreMode()}>
+          {/* which staves the notation spreads over (the engine's split point) */}
+          <select class="sel" title={t('b.pr.staffLayoutTip')} value={scoreLayout()}
+            onChange={e => { setScoreLayout(e.currentTarget.value as 'grand' | 'treble' | 'bass'); backToRoll(e.currentTarget); }}>
+            <option value="grand">{t('b.pr.staffGrand')}</option>
+            <option value="treble">{t('b.pr.staffTreble')}</option>
+            <option value="bass">{t('b.pr.staffBass')}</option>
+          </select>
+        </Show>
         {/* the song's key, always in view (shared with the toolbar): views/KeyBadge.tsx */}
         <KeyBadge class="toolmenu" onPicked={el => backToRoll(el)} />
         <div style={{ flex: 1 }} />
-        <Show when={vocals().length > 0 && chanNotes().length > 0}>
+        <Show when={!scoreMode() && vocals().length > 0 && chanNotes().length > 0}>
           <button class="smallbtn" style={{ 'align-self': 'center' }} title={t('b.pr.vocalTip')} onClick={vocalRef}>♪ {t('b.pr.vocal')}{vocals().length > 1 ? ' …' : ''}</button>
         </Show>
-        <Show when={sel().size > 0}>
+        <Show when={!scoreMode() && sel().size > 0}>
           <button class="smallbtn" style={{ 'align-self': 'center' }} title={t('b.pe.toNewPatTip')} onClick={e => { moveSelToPattern(); backToRoll(e.currentTarget); }}>{t('b.pe.toNewPat')}</button>
         </Show>
-        <div class="toolmenu" ref={toolMenu}>
+        {/* the two lenses of the pattern editor: the roll grid and the engine's notation */}
+        <div class="seg tools" role="radiogroup" aria-label={t('b.pr.modeLabel')}>
+          <button class={['chip', { on: !scoreMode() }]} aria-pressed={!scoreMode() ? 'true' : 'false'} title={t('b.pr.toRollTip')} aria-label={t('b.pr.toRoll')}
+            onClick={e => { setScoreMode(false); backToRoll(e.currentTarget); }}><Icon d={ROLL_ICON} size={14} /></button>
+          <button class={['chip', { on: scoreMode() }]} aria-pressed={scoreMode() ? 'true' : 'false'} title={t('b.pr.toScoreTip')} aria-label={t('b.pr.toScore')}
+            onClick={e => { setScoreMode(true); backToRoll(e.currentTarget); }}><Icon d={SCORE_ICON} size={14} /></button>
+        </div>
+        <Show when={!scoreMode()}>
+          {/* the Tools menu edits notes — out of the read-only Score view entirely */}
+          <div class="toolmenu" ref={toolMenu}>
           <button class={['chip', { on: toolsOpen() }]} aria-expanded={toolsOpen() ? 'true' : 'false'} title={t('b.pr.toolsTip')} onClick={() => setToolsOpen(v => !v)}>
             {t('b.pr.tools')}<svg width="8" height="8" viewBox="0 0 8 8"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>
           </button>
@@ -1124,6 +1282,7 @@ function Roll(props: { z: number; docked?: boolean }) {
             </div>
           </Show>
         </div>
+        </Show>
         <Show when={rollTool() === 'stamp'}>
           <label class="plab">{t('b.pr.stamp.type')}
             <span class="row" style={{ gap: '4px' }}>
@@ -1154,14 +1313,16 @@ function Roll(props: { z: number; docked?: boolean }) {
         </div>
         <div ref={wrap} class="parea">
           <canvas ref={cv} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', 'touch-action': 'none' }}
-            onPointerDown={e => rollDown(ctx, ptrOf(e))} onPointerMove={onMove} onPointerLeave={() => { ptr = null; setStampGhost(null); setHoverChord(''); }} onWheel={wheel} onContextMenu={e => e.preventDefault()} />
+            onPointerDown={e => { if (scoreMode()) scoreDown(e); else rollDown(ctx, ptrOf(e)); }} onPointerMove={onMove} onPointerLeave={() => { ptr = null; setStampGhost(null); setHoverChord(''); }} onWheel={wheel} onContextMenu={e => e.preventDefault()} />
           <div ref={phead} class="pphead" />
-          <Show when={stretchAt()}>{at => (
+          <Show when={!scoreMode() && stretchAt()}>{at => (
             <div class="stretchh" style={{ left: at().x + 'px', top: at().y + 'px' }} title={t('b.pr.stretchTip')} onPointerDown={stretchDown} onContextMenu={e => e.preventDefault()}><Icon d={STRETCH_ICON} size={16} sw={2.6} /></div>
           )}</Show>
-          <Show when={propsFor()} keyed>{idx => <PropsPop idx={idx} />}</Show>
+          <Show when={!scoreMode() && propsFor()} keyed>{idx => <PropsPop idx={idx} />}</Show>
         </div>
-        <ZoomScrollbar orient="v" range={vRange} limits={vLimits} onChange={setV} title={t('b.pr.vbarTip')} />
+        <Show when={!scoreMode()}>
+          <ZoomScrollbar orient="v" range={vRange} limits={vLimits} onChange={setV} title={t('b.pr.vbarTip')} />
+        </Show>
       </div>
       <div class="lanesplit" title={t('b.pr.laneSplitTip')} style={{ display: laneOn() ? undefined : 'none' }} onPointerDown={laneResize} onContextMenu={e => e.preventDefault()} />
       <div class="lanerow" style={{ height: laneH() + 'px', display: laneOn() ? undefined : 'none' }}>
@@ -1177,8 +1338,10 @@ function Roll(props: { z: number; docked?: boolean }) {
       </div>
       <div class="pstatus mono">
         <span>{ch().name} · {chanKindLabel(ch())}</span>
-        <span>{t(TOOLS.find(x => x.id === rollTool())!.tip)}</span>
-        <Show when={hoverChord()}>
+        <Show when={!scoreMode()} fallback={<span title={t('b.pr.scoreReadonly')} style={scoreNote() ? { color: 'var(--acc2)' } : undefined}>{scoreNote() || t('b.pr.scoreReadonly')}</span>}>
+          <span>{t(TOOLS.find(x => x.id === rollTool())!.tip)}</span>
+        </Show>
+        <Show when={!scoreMode() && hoverChord()}>
           <span title={t('b.pr.chordTitle')} style={{ color: 'var(--acc2)' }}>{hoverChord()}</span>
         </Show>
         <button class="hintlink" title={t('b.pr.keysTip')} onClick={() => setU('help', true)}>{t('a.mn.shortcuts')}</button>

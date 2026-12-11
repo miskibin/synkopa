@@ -6,7 +6,7 @@ import { listen } from '@tauri-apps/api/event';
 import type { BeatRange } from '../lib/patLoop';
 import type { MidiMap, 
   ClipSample, PreviewWave,
-  AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, Relinked, RelinkSearch,
+  AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, Relinked, RelinkSearch, StaffViewArgs, StaffViewResult,
   KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginScanTarget, PluginParam, PluginCrashSuspect, StoreCatalog, StoreLink,
   AudioToMidiArgs, AudioToMidiResult, RenderVoiceResult, VoiceBanksResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
@@ -269,6 +269,8 @@ export interface Backend {
   musicxmlImport(args: MusicXmlImportArgs): Promise<MusicXmlImportResult>;
   /** Writes one pattern as a .musicxml score the notation apps open as a piano part. */
   musicxmlExport(args: { out: string; pattern: Id }): Promise<MusicXmlExportResult>;
+  /** One channel's played notes as a notation layout for the Piano Roll's Score view — a read, no undo step. */
+  staffView(args: StaffViewArgs): Promise<StaffViewResult>;
   /** Mix assistant (app/src/mix_assist.rs): `mix_assistant` {on?} → {on}; `masking` {from?, to?, scan?}
    *  → {collisions}; `unmask` {masker, protect, lo, hi, keyDb} → {fxId, insert, revision} (one undo
    *  step); `mask_ignore` {a, b} → {revision}. */
@@ -758,6 +760,7 @@ export function tauriBackend(): Backend {
     musicxmlInspect: path => invoke('musicxml', { cmd: 'musicxml_inspect', args: { path } }),
     musicxmlImport: args => invoke('musicxml', { cmd: 'musicxml_import', args }),
     musicxmlExport: args => invoke('musicxml', { cmd: 'musicxml_export', args }),
+    staffView: args => invoke('musicxml', { cmd: 'staff_view', args }),
     async pickMidiFile() {
       const r = await invoke<string | string[] | null>('plugin:dialog|open', { options: { multiple: false, directory: false, filters: [{ name: 'MIDI', extensions: ['mid', 'midi'] }] } });
       return r == null ? null : Array.isArray(r) ? r[0] ?? null : r;

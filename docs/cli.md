@@ -224,7 +224,7 @@ synkopa midi export --out song.mid [--pattern 3]         # the song or one patte
 synkopa musicxml inspect score.musicxml                   # parts (measures, staves, notes), key, tempo marks
 synkopa musicxml import score.musicxml --parts 0 --tempo  # a new pattern, one Keys channel per part (one undo step)
 synkopa musicxml import lead.musicxml --parts 0 --pattern 3 --ch 1004    # one part into a channel (--replace to swap)
-synkopa musicxml export --out score.musicxml --pattern 3  # the pattern as a score (grand staff, ties, triplets)
+synkopa musicxml export --out score.musicxml --pattern 3  # the pattern as a score (grand staff, ties, tuplets)
 synkopa make-unique --clip 5012                           # own copy of the sample on a new track (same routing)
 synkopa export-in-place --clip 5012,5013                 # render them (with mixer effects) to one clip on a new track below
 synkopa export-in-place --from 8 --to 24                 # everything playing in beats 8..24 (clips split at the edges)

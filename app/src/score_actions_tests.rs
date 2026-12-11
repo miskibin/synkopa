@@ -147,6 +147,45 @@ fn a_part_goes_into_a_channel_adding_or_replacing() {
     std::fs::remove_dir_all(&d).ok();
 }
 
+/// The notated events (notes only) of a `staff_view` reply.
+fn sounding(v: &Value) -> Vec<&Value> {
+    v["score"]["events"].as_array().unwrap().iter().filter(|e| e["rest"].as_bool() == Some(false)).collect()
+}
+
+#[test]
+fn staff_view_lays_out_one_channel_and_is_a_read() {
+    let d = tmp("staffview");
+    let (path, notes) = score_file(&d);
+    let doc = Files.create("empty").unwrap();
+    let r = call(&*doc, "musicxml_import", json!({ "path": path }));
+    let pid = r["patternId"].as_u64().unwrap();
+    let ch = r["channelIds"][0].as_u64().unwrap();
+    let view = |layout: &str| call(&*doc, "staff_view", json!({ "pattern": pid, "ch": ch, "layout": layout }));
+    // grand staff: the melody and the C4+ chord halves read on staff 1, the low chord on 2
+    // (events are ordered by measure, staff, voice, onset — the two staves come out grouped)
+    let grand = view("grand");
+    assert_eq!(grand["pattern"], pid);
+    assert_eq!(grand["ch"], ch);
+    assert_eq!(sounding(&grand).len(), notes.len(), "every played note notated once");
+    let mut staves: Vec<u8> = sounding(&grand).iter().map(|e| e["staff"].as_u64().unwrap() as u8).collect();
+    staves.sort();
+    assert_eq!(staves, [1, 1, 1, 1, 1, 1, 1, 2, 2]);
+    // the single-staff layouts move every notated event onto the one staff; the held chord
+    // under the melody then overflows the two-voice limit, so one merge is reported honestly
+    let treble = view("treble");
+    assert!(treble["score"]["events"].as_array().unwrap().iter().all(|e| e["staff"] == 1), "no bass staff exists");
+    assert_eq!(sounding(&treble).len() + treble["dropped"].as_u64().unwrap() as usize, notes.len());
+    assert_eq!(treble["dropped"], 1);
+    let bass = view("bass");
+    assert!(bass["score"]["events"].as_array().unwrap().iter().all(|e| e["staff"] == 2), "no treble staff exists");
+    let rev_before = doc.revision();
+    view("grand");
+    assert_eq!(doc.revision(), rev_before, "the staff view is a read: no undo step");
+    assert!(doc.call("staff_view", &json!({ "pattern": pid, "ch": ch, "layout": "alto" }), None).is_err());
+    assert!(doc.call("staff_view", &json!({ "pattern": pid, "ch": 999_999 }), None).is_err());
+    std::fs::remove_dir_all(&d).ok();
+}
+
 #[test]
 fn errors_name_what_is_missing() {
     let d = tmp("errs");

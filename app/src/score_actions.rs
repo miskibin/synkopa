@@ -1,9 +1,11 @@
-//! MusicXML in and out (`musicxml_inspect`, `musicxml_import`, `musicxml_export`): the same
+//! MusicXML in and out (`musicxml_inspect`, `musicxml_import`, `musicxml_export`) and the
+//! Piano Roll's Score view read (`staff_view`): the same
 //! functions answer the running app and `synkopa --project FILE musicxml …`.
 //!
 //! Import makes one pattern with a Keys channel per part and places it on the Playlist, or
-//! puts one part's notes into a channel of a pattern. Export writes one pattern as a
-//! score-partwise document — grand staff, spelled accidentals, ties, triplets — that
+//! puts one part's notes into a channel of a pattern; grace notes come in as short notes on
+//! the beat, before the note they decorate. Export writes one pattern as a
+//! score-partwise document — grand staff, spelled accidentals, ties, tuplets — that
 //! MuseScore, Dorico and Sibelius open as a piano part. The opt-in `setTempo` adopts the
 //! score's key, meters and tempo marks with the notes (one musical decision, one undo step).
 
@@ -20,13 +22,14 @@ use crate::actions::{arg, as_index, need_str, opt_f64, Host, R};
 use crate::midi_actions::InsertRouter;
 
 /// The verbs this module answers (`crate::musicxml`'s whitelist walks it, like `crate::midi`).
-pub const COMMANDS: &[&str] = &["musicxml_inspect", "musicxml_import", "musicxml_export"];
+pub const COMMANDS: &[&str] = &["musicxml_inspect", "musicxml_import", "musicxml_export", "staff_view"];
 
 pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, label: Option<&str>) -> Option<R<Value>> {
     Some(match cmd {
         "musicxml_inspect" => inspect(app, a),
         "musicxml_import" => import(app, a, if_revision, label),
         "musicxml_export" => export(app, a),
+        "staff_view" => staff_view(app, a),
         _ => return None,
     })
 }
@@ -349,6 +352,41 @@ pub fn export(app: &dyn Host, a: &Value) -> R<Value> {
         "dropped": score.dropped,
         "quantized": score.quantized,
         "bpm": p.bpm,
+    }))
+}
+
+/// `staff_view {pattern, ch, layout?}`: the selected channel's played notes as a notation
+/// layout (the Piano Roll's Score view). A pure read — no op, no undo step — so the view
+/// can recompute on every edit. `layout` picks the staff split: "grand" (the default, C4),
+/// "treble" or "bass" put every note on one staff.
+pub fn staff_view(app: &dyn Host, a: &Value) -> R<Value> {
+    let p = app.engine().project();
+    let pid = arg(a, "pattern").and_then(as_index).ok_or("`pattern` is required")?;
+    let ch = arg(a, "ch").and_then(as_index).ok_or("`ch` is required")?;
+    let layout = arg(a, "layout").and_then(Value::as_str).unwrap_or("grand");
+    let split: u8 = match layout {
+        "grand" => notation::STAFF_SPLIT_MIDI,
+        "treble" => 0,
+        "bass" => 128,
+        other => return Err(format!("unknown layout {other:?} (grand, treble or bass)")),
+    };
+    let pat = p.patterns.iter().find(|x| x.id == pid).ok_or(format!("no pattern {pid}"))?;
+    if p.channel(ch).is_none() {
+        return Err(format!("no channel {ch}"));
+    }
+    // the same notes a MIDI export of this channel writes: played (loops expanded, mutes
+    // left out), a slide note has no sound of its own, step notes sound at the root
+    let roots: std::collections::HashMap<Id, u8> = p.channels.iter().map(|c| (c.id, c.root)).collect();
+    let notes: Vec<InNote> = wave_engine::model::played_notes(pat)
+        .iter()
+        .filter(|n| n.ch == ch && !n.slide)
+        .map(|n| InNote { midi: n.p.or_else(|| roots.get(&n.ch).copied()).unwrap_or(60), step: n.step, len: n.len })
+        .collect();
+    let score = notation::notate_split(&notes, pat.bar, pat.len * 4.0, p.key, p.scale, split);
+    Ok(json!({
+        "pattern": pid, "ch": ch, "layout": layout,
+        "score": score,
+        "dropped": score.dropped, "quantized": score.quantized,
     }))
 }
 
