@@ -442,6 +442,7 @@ interface SampleKnobProps {
   target?: () => AutoTarget; color?: () => string; arc?: string; menuTip?: TranslationKey;
   /** `hd`: the window header's small knob. */
   size?: KnobSize;
+  headerValueChars?: number;
 }
 
 function SampleKnob(props: SampleKnobProps) {
@@ -449,7 +450,7 @@ function SampleKnob(props: SampleKnobProps) {
   const label = () => t(props.label);
   const reset = () => commit([props.op(props.defaultPosition)], label());
   const staticOps = (v: number) => [props.op(v)];
-  return <Knob key={props.id} size={props.size} color={props.arc} label={label()} title={t(props.title ?? 'd.smp.knob.tip')}
+  return <Knob key={props.id} size={props.size} headerValueChars={props.headerValueChars} color={props.arc} label={label()} title={t(props.title ?? 'd.smp.knob.tip')}
     t={props.position} text={props.display} zero={props.zero == null ? undefined : () => props.zero!}
     automated={() => !!props.target && isAutomated(props.target())}
     overridden={() => !!props.target && isOverridden(props.target())}
@@ -583,7 +584,7 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
     const gain = key === 'gain', lo = gain ? -24 : -1, hi = gain ? 12 : 1;
     const target = () => ({ kind: gain ? 'clipGain' as const : 'clipPan' as const, id: c().id });
     const v = () => autoDisplay(target()) ?? c()[key];
-    return <SampleKnob size="hd" id={id + key} label={gain ? 'd.smp.k.vol' : 'd.smp.k.pan'}
+    return <SampleKnob size="hd" headerValueChars={gain ? 9 : undefined} id={id + key} label={gain ? 'd.smp.k.vol' : 'd.smp.k.pan'}
       position={() => (v() - lo) / (hi - lo)} display={() => gain ? dbText(v()) : panText(v())} zero={gain ? undefined : -lo / (hi - lo)}
       defaultPosition={-lo / (hi - lo)} op={x => put({ [key]: lo + x * (hi - lo) })} target={target} color={() => src().color} arc={gain ? undefined : 'var(--pan)'} />;
   };
@@ -773,7 +774,7 @@ function CompSample(props: { id: Id; clip: () => Clip }) {
   };
   const level = (key: 'gain' | 'pan') => {
     const gain = key === 'gain', lo = gain ? -24 : -1, hi = gain ? 12 : 1;
-    return <SampleKnob size="hd" id={id + key} label={gain ? 'd.smp.k.vol' : 'd.smp.k.pan'} menuTip="d.smp.compNoAuto"
+    return <SampleKnob size="hd" headerValueChars={gain ? 9 : undefined} id={id + key} label={gain ? 'd.smp.k.vol' : 'd.smp.k.pan'} menuTip="d.smp.compNoAuto"
       position={() => (c()[key] - lo) / (hi - lo)} display={() => gain ? dbText(c()[key]) : panText(c()[key])} zero={gain ? undefined : -lo / (hi - lo)}
       defaultPosition={-lo / (hi - lo)} op={x => put({ [key]: lo + x * (hi - lo) })} color={color} arc={gain ? undefined : 'var(--pan)'} />;
   };
