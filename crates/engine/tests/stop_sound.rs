@@ -195,6 +195,10 @@ fn stopping_a_recording_releases_a_held_key_but_punching_out_does_not() {
         e.set_transport(None, Some(false), Some(true), None);
         e.play(0.0);
         e.typing_note(ch, 64, 0.8, true);
+        // Feed one input block to start the take, too short to write a file at Stop.
+        let input = [0.0; BLOCK];
+        let (mut l, mut r) = ([0.0; BLOCK], [0.0; BLOCK]);
+        rt.process(&mut l, &mut r, Some((&input, &input)));
         assert!(ring_for(&mut rt, 1.0) > 1e-3, "the held key must sound");
         assert!(e.shared().recording.load(Relaxed), "an audio take must be active");
 
