@@ -301,27 +301,38 @@ function Roll(props: { z: number; docked?: boolean }) {
   // when the edit settles, the revision bumps and the notation is asked again. A stale answer
   // (an edit landed while it flew) is dropped by its generation, and each answer keeps its own
   // layout, so a layout change never draws an old score on the new staves.
-  const [scoreData, setScoreData] = createSignal<{ score: NotationScore; layout: 'grand' | 'treble' | 'bass' } | null>(null);
+  const [scoreResult, setScoreResult] = createSignal<{ pattern: Id; ch: Id; score: NotationScore; layout: 'grand' | 'treble' | 'bass' } | null>(null);
+  const [scorePending, setScorePending] = createSignal(false);
+  // Never draw or hit-test notation belonging to a different pattern, channel or layout.
+  const scoreData = () => {
+    const result = scoreResult();
+    return result && result.pattern === pt().id && result.ch === ch().id && result.layout === scoreLayout() ? result : null;
+  };
   const [scoreNote, setScoreNote] = createSignal('');
   let scoreGen = 0;
   effect(() => {
     const pat = pt(), c = ch(), lay = scoreLayout(), v = data();
     void v;
-    if (!scoreMode()) { setScoreData(null); setScoreNote(''); return; }
+    if (!scoreMode()) { ++scoreGen; setScoreResult(null); setScorePending(false); setScoreNote(''); return; }
     pk();
     void S.revision;
     const gen = ++scoreGen;
-    be().staffView({ pattern: pat.id, ch: c.id, layout: lay }).then(r => {
-      if (gen !== scoreGen || !scoreMode()) return;
-      setScoreData({ score: r.score, layout: r.layout });
+    const pattern = pat.id, channel = c.id;
+    setScorePending(true);
+    setScoreNote('');
+    be().staffView({ pattern, ch: channel, layout: lay }).then(r => {
+      if (gen !== scoreGen || !scoreMode() || pt().id !== pattern || ch().id !== channel || scoreLayout() !== lay) return;
+      setScoreResult({ pattern, ch: channel, score: r.score, layout: r.layout });
+      setScorePending(false);
       setScoreNote([r.dropped ? t('b.pr.scoreDropped', { n: r.dropped }) : '', r.quantized ? t('b.pr.scoreQuantized', { n: r.quantized }) : ''].filter(Boolean).join(' '));
     }).catch(err => {
-      if (gen !== scoreGen || !scoreMode()) return;
-      setScoreData(null);
+      if (gen !== scoreGen || !scoreMode() || pt().id !== pattern || ch().id !== channel || scoreLayout() !== lay) return;
+      setScoreResult(null);
+      setScorePending(false);
       setScoreNote(String(err));
     });
   });
-  /** The notation and the layout it was built for, or null before the first answer. */
+  onCleanup(() => { ++scoreGen; });
     // keep the selection valid when the notes change underneath (undo, CLI)
   effect(() => { const ok = new Set(chanNotes().map(x => x.i)); const s = sel(); if ([...s].some(i => !ok.has(i))) setSel(new Set([...s].filter(i => ok.has(i)))); });
   // the popover's notes gone (undo, another channel): it closes rather than edit other notes
@@ -347,10 +358,11 @@ function Roll(props: { z: number; docked?: boolean }) {
     const g = cv.getContext('2d')!, dpr = dprOf(cv);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const sp = scoreMode() ? scoreData() : null;
-    if (sp) {
-      // the Score view: the same canvas, the engine's notation over the same time axis — drawn
-      // with the layout its own answer named, so a layout switch never meets the old score
-      drawScore(g, w, h, sp.score, geo(), { layout: sp.layout, ch: rawOf(ch()), notes: chanNotes(), sel: sel(), barSteps: barOf(pt()) * 4, loop: loop16Of(pt(), ch().id) });
+    cv.dataset.scoreState = scoreMode() ? (sp && !scorePending() ? 'ready' : scorePending() ? 'loading' : 'error') : 'roll';
+    if (scoreMode()) {
+      // A pending or failed read must not silently display the editable piano-roll grid.
+      if (sp) drawScore(g, w, h, sp.score, geo(), { layout: sp.layout, ch: rawOf(ch()), notes: chanNotes(), sel: sel(), barSteps: barOf(pt()) * 4, loop: loop16Of(pt(), ch().id) });
+      else g.clearRect(0, 0, w, h);
       cv.dataset.recNotes = '0';
       return;
     }
@@ -374,7 +386,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   let rafMain = 0, rafVel = 0;
   effect(() => {
     data(); sel(); hoverKey(); marq(); zbox(); shownKey(); rollSnap(); themeVersion(); void fonts.epoch; size(); view(); typingHeld(); ch(); pt().len; barOf(pt()); stampGhost(); recV();
-    scoreMode(); scoreData(); scoreLayout();
+    scoreMode(); scoreData(); scoreLayout(); scorePending();
     if (U.mixView) return; // repainted on the way back from the Mix view
     if (!rafMain) rafMain = requestAnimationFrame(() => { rafMain = 0; untrack(drawMain); });
   });
@@ -726,7 +738,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     if (e.button !== 0) return;
     e.preventDefault();
     const sp = scoreData();
-    if (!sp) return;
+    if (!sp || scorePending()) return;
     const r = cv.getBoundingClientRect();
     const hit = scoreHit(geo(), scorePlane(size().h, sp.layout, sp.score), sp.score, e.clientX - r.left, e.clientY - r.top);
     const add = e.shiftKey || e.ctrlKey || e.metaKey;
@@ -1338,7 +1350,7 @@ function Roll(props: { z: number; docked?: boolean }) {
       </div>
       <div class="pstatus mono">
         <span>{ch().name} · {chanKindLabel(ch())}</span>
-        <Show when={!scoreMode()} fallback={<span title={t('b.pr.scoreReadonly')} style={scoreNote() ? { color: 'var(--acc2)' } : undefined}>{scoreNote() || t('b.pr.scoreReadonly')}</span>}>
+        <Show when={!scoreMode()} fallback={<span title={t('b.pr.scoreReadonly')} style={scoreNote() ? { color: 'var(--acc2)' } : undefined}>{scorePending() ? t('d.set.loading') : scoreNote() || t('b.pr.scoreReadonly')}</span>}>
           <span>{t(TOOLS.find(x => x.id === rollTool())!.tip)}</span>
         </Show>
         <Show when={!scoreMode() && hoverChord()}>
