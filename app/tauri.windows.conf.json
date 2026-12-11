@@ -6,7 +6,8 @@
     ],
     "resources": {
       "icons/wave-project.ico": "wave-project.ico",
-      "resources/ort/": "ort/"
+      "resources/ort/": "ort/",
+      "resources/msvc/": ""
     },
     "windows": {
       "nsis": {

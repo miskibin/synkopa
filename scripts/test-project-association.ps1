@@ -38,6 +38,7 @@ New-Item -Path $extension -Force | Out-Null
 Set-Item -LiteralPath $extension -Value $originalProgId
 try {
     Run-Installer $installer.FullName "/S /D=$installDir"
+    & (Join-Path $PSScriptRoot 'check-windows-startup-imports.ps1') -Executable $exe -CrtDirectory $installDir
     if ((Get-Item -LiteralPath $extension).GetValue('') -ne 'WAVE.Project') { throw 'Missing .wave association' }
     $icon = Join-Path $installDir 'wave-project.ico'
     if (!(Test-Path -LiteralPath $icon) -or (Get-Item -LiteralPath "$progId\DefaultIcon").GetValue('') -ne "`"$icon`",0") {

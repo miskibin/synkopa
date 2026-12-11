@@ -83,7 +83,11 @@ jobs:
       - name: Bundle optional ONNX CPU runtime
         if: runner.os == 'Linux' || runner.os == 'Windows'
         run: node scripts/fetch-onnxruntime.mjs
-      - name: Windows startup imports must not require ONNX or its runtime libraries
+      - name: Stage app-local x64 Visual C++ runtime
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/stage-windows-crt.ps1
+      - name: Windows startup imports must not require ONNX or DirectML
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
