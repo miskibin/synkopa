@@ -18,7 +18,9 @@ const TREBLE_MID = dia(6, 4), BASS_MID = dia(1, 3); // B4 / D3: stems flip at th
 /** Key-signature accidental width (px): up to seven of them between clef and time signature. */
 const KS_W = 8;
 /** The fixed header's width past the keyboard column: brace, clef, key signature, time signature. */
-export const scoreHeadW = (fifths: number) => 36 + (fifths ? Math.abs(fifths) * KS_W + 4 : 0) + 24;
+/** The header's width: clefs, key and time signature, plus room for the first note's
+ *  accidental — it sits left of a head that opens at the header's edge. */
+export const scoreHeadW = (fifths: number) => 36 + (fifths ? Math.abs(fifths) * KS_W + 4 : 0) + 24 + GAP * 2;
 
 /** The staves drawn for a layout: the ones events sit on, or — with nothing notated at all —
  *  the layout's own. An empty grand shows both staves, an empty Treble just the treble. */
@@ -196,6 +198,14 @@ function drawRest(g: CanvasRenderingContext2D, e: NotationEvent, x: number, s: S
       g.fill();
     }
   }
+  // a dotted rest's dots sit right of the glyph, in a space: above the middle line for the
+  // quarter-rest family, below the whole/half block that hangs from the second line
+  for (let k = 0; k < e.dots; k++) {
+    const dy = e.measureRest || t === 'whole' || t === 'half' || t === 'breve' ? GAP * 2.5 : GAP * 1.5;
+    g.beginPath();
+    g.arc(x + GAP * 1.05 + k * GAP * 0.6, s.top + dy, 1.2, 0, Math.PI * 2);
+    g.fill();
+  }
 }
 
 /** One clef, filled from its traced outline: (x, y) is the glyph box's top-left, `h` its drawn
@@ -214,11 +224,13 @@ function drawClefGlyph(g: CanvasRenderingContext2D, d: string, box: number[], x:
 
 /** The clefs: the traced engravings where the browser takes SVG paths, otherwise the hand
  *  fallback. The G clef's curl centres on the second line with its tail below the staff; the
- *  F clef's dots straddle the fourth line. */
+ *  F clef's dots straddle the fourth line (from the bottom), the F3 line the geometry reads. */
 function drawClef(g: CanvasRenderingContext2D, staff: 1 | 2, x: number, top: number, color: string) {
   try {
     if (staff === 1) drawClefGlyph(g, GCLEF_D, GCLEF_BOX, x + 1, top - GAP * 1.05, GAP * 5.9, color);
-    else drawClefGlyph(g, FCLEF_D, FCLEF_BOX, x + 2, top + GAP * 1.15, GAP * 2.9, color);
+    // the traced F clef's dots sit a third of the way into its box: top + 0.15 spaces puts
+    // them astride the F line at top + 1 space
+    else drawClefGlyph(g, FCLEF_D, FCLEF_BOX, x + 2, top + GAP * 0.15, GAP * 2.9, color);
     return;
   } catch { /* no SVG Path2D here: the hand-drawn clefs below */ }
   g.strokeStyle = color; g.fillStyle = color; g.lineWidth = 1.5; g.lineCap = 'round';
@@ -234,13 +246,13 @@ function drawClef(g: CanvasRenderingContext2D, staff: 1 | 2, x: number, top: num
     g.stroke();
     g.beginPath(); g.arc(cx + 4, yBot - 26, 1.3, 0, Math.PI * 2); g.fill();
   } else {
-    // the F hook: a dot on the F3 line, a bowl swinging left of it, the two dots right of it
-    const fy = top + GAP * 3;
+    // the F hook: its head on the F3 line, the bowl swinging below it, the two dots right of it
+    const fy = top + GAP;
     g.beginPath();
-    g.moveTo(x + 6, fy - GAP * 1.6);
-    g.bezierCurveTo(x - 1, fy - GAP * 1.1, x - 1, fy + GAP * 1.3, x + 6, fy + GAP * 0.9);
+    g.moveTo(x + 6, fy - GAP * 0.6);
+    g.bezierCurveTo(x - 1, fy + GAP * 0.4, x - 1, fy + GAP * 1.5, x + 6, fy + GAP * 2.1);
     g.stroke();
-    g.beginPath(); g.arc(x + 6, fy - GAP * 1.6, 1.6, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(x + 6, fy - GAP * 0.6, 1.6, 0, Math.PI * 2); g.fill();
     for (const dy of [-GAP * 0.5, GAP * 0.5]) { g.beginPath(); g.arc(x + 10, fy + dy, 1.3, 0, Math.PI * 2); g.fill(); }
   }
 }
@@ -270,10 +282,10 @@ export interface ScoreOpts {
   barSteps: number;
 }
 
-/** The pattern note an event notates (see `scoreNoteAt`): −1 when the note is gone (an edit
- *  raced the notation) — drawn unselected. */
-const patternIx = (o: ScoreOpts, e: NotationEvent) =>
-  e.midi == null ? -1 : scoreNoteAt(o.notes.map(x => x.n), o.ch.id, o.ch, e.midi, e.onset);
+/** The pattern note an event notates (see `scoreNoteAt`), over the source-note list projected
+ *  once per draw: −1 when the note is gone (an edit raced the notation) — drawn unselected. */
+const patternIx = (src: ScoreOpts['notes'][number]['n'][], o: ScoreOpts, e: NotationEvent) =>
+  e.midi == null ? -1 : scoreNoteAt(src, o.ch.id, o.ch, e.midi, e.onset);
 
 /**
  * Draws the score over `W`×`H`. `G.kw` must be the keyboard column PLUS the header width
@@ -287,8 +299,12 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
   const plane = scorePlane(H, o.layout, score);
   const ink = theme.light ? T.fg : T.fgHi;
   const line = rgba(ink, theme.light ? 0.6 : 0.55), bar = rgba(ink, theme.light ? 0.38 : 0.34);
+  // the source-note projection once per draw; with nothing selected the default colour
+  // short-circuits every lookup (a long score redraws this per head and per beam group)
+  const srcNotes = o.notes.map(x => x.n);
   const noteColor = (e: NotationEvent) => {
-    const i = patternIx(o, e);
+    if (!o.sel.size) return theme.light ? T.fg2 : T.fgHi;
+    const i = patternIx(srcNotes, o, e);
     return i >= 0 && o.sel.has(o.notes[i].i) ? o.ch.color : theme.light ? T.fg2 : T.fgHi;
   };
 
@@ -438,7 +454,10 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
   // the meter (a dotted quarter in 6/8 and its kin) and a tuplet beams alone — except that
   // plain eighths beam for as far as they run on inside a bar: all of it in 2/4 and 3/4, two
   // beats (the half-bar) in 4/4. A barline ends a run, as does a rest, a longer note or a gap.
-  const beat = (Math.max(192 / score.timeDen, 48) * (score.timeNum % 3 === 0 && score.timeDen >= 8 ? 3 : 1)) / 12;
+  // the beat of the meter: the denominator's note — three of them long in a compound meter
+  // (x/8 with a triple count, so 9/8 beats by the dotted quarter) — never shorter than a
+  // quarter, so 5/8 and its kin still pair their eighths
+  const beat = Math.max(192 / score.timeDen * (score.timeNum % 3 === 0 && score.timeDen >= 8 ? 3 : 1), 48) / 12;
   // a quarter-note meter whose beats pair off: an even count that is not compound (6/4)
   const pairsBeats = score.timeDen === 4 && score.timeNum % 2 === 0 && score.timeNum % 3 !== 0;
   // how far a run of plain eighths may reach: the whole bar in a meter of up to three beats
@@ -489,7 +508,8 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
     const c = chords[ci], first = heads[c.heads[0]];
     if (first.x < G.kw - GAP * 3 || first.x > W + GAP * 3) continue;
     const bm = beamOf.get(c), up = bm ? bm.up : stemUp(c);
-    const whole = wholeOf(first.e);
+    // only a chord of whole notes goes stemless; one stemmed member keeps its stem
+    const whole = c.heads.every(i => wholeOf(heads[i].e));
     const ry = GAP * 0.5;
     for (const i of c.heads) {
       const { e, x, y, d } = heads[i];
@@ -506,6 +526,8 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
       }
       if (e.accidental) drawAccidental(g, e.accidental, x - hrx - GAP * 1.1, y, col);
     }
+    // the stem crosses every head: it starts at the outer head on the far side of the beam
+    const nearY = yOf(c, up ? c.dLo : c.dHi);
     const farY = yOf(c, up ? c.dHi : c.dLo);
     const tipY = bm ? bm.y : farY + (up ? -1 : 1) * STEM;
     if (!whole) {
@@ -513,7 +535,7 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
       // the stem leaves the head's edge just off its centre line, so it never pokes through
       // the far side of the tilted ellipse: up on the right, down on the left
       const stemX = stemXOf(c, up);
-      const from = farY + (up ? -1 : 1) * GAP * 0.17;
+      const from = nearY + (up ? -1 : 1) * GAP * 0.17;
       g.fillStyle = col;
       g.fillRect(stemX, Math.min(from, tipY), 1, Math.abs(tipY - from));
       if (!bm) for (let k = 0; k < c.level; k++) drawFlag(g, stemX + 0.5, Math.round(tipY), up, k, col);
@@ -575,7 +597,8 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
         g.stroke();
       }
     }
-    if (!first.has(h.e.noteIx)) first.set(h.e.noteIx, { x: h.x, y: h.y, staff: h.e.staff, d: h.d });
+    // every piece advances the chain's start, so a three-piece tie draws 12→16 then 16→32
+    first.set(h.e.noteIx, { x: h.x, y: h.y, staff: h.e.staff, d: h.d });
   }
 
   // the fixed header: painted over the scrolled content, then the glyphs on redrawn staff lines

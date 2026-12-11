@@ -438,10 +438,21 @@ fn tuplet_runs(list: &[Seg], table: &[Value]) -> HashMap<u32, Member> {
         let mut best: Option<(usize, Member, f32)> = None;
         if groups[a].2 {
             let start = list[groups[a].0].start;
+            // every group the run takes must be whole and touch the one before it; the loop
+            // starts at a + 2, so the group right after `a` gets its check here too
+            let mut upto = a;
             for j in a + 2..groups.len() {
-                let (first, end, whole) = groups[j];
+                let (_, end, _) = groups[j];
+                let mut chain = true;
+                while upto < j {
+                    if !groups[upto + 1].2 || list[groups[upto + 1].0].start != groups[upto].1 {
+                        chain = false;
+                        break;
+                    }
+                    upto += 1;
+                }
                 // a gap, a tied note or a chord of uneven lengths ends the run
-                if !whole || list[first].start != groups[j - 1].1 {
+                if !chain {
                     break;
                 }
                 let (span, k) = (end - start, (j - a + 1) as u32);
@@ -678,11 +689,23 @@ pub fn notate_split(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Opt
     segs.sort_by_key(|s| (s.start, s.end, s.midi));
     segs.dedup_by(|a, b| a.midi == b.midi && a.start == b.start && a.end == b.end);
     if segs.is_empty() {
-        let mut events = Vec::new();
-        push_measure_rest(&mut events, 0, 1, mu);
-        push_measure_rest(&mut events, 0, 2, mu);
-        score.measures = vec![NotMeasure { index: 0, units: mu }];
-        score.events = finish_measure(events, 0, mu, fifths);
+        // An empty channel keeps the requested span: measure rests across it, on the
+        // staves the layout draws (a one-sided split leaves its staff out entirely).
+        let total_units = (total_steps.max(0.0) * UNITS_PER_STEP).round() as u32;
+        let count = (total_units / mu).max(1);
+        score.measures = (0..count).map(|i| NotMeasure { index: i, units: mu }).collect();
+        let mut all = Vec::new();
+        for m in 0..count {
+            let mut events = Vec::new();
+            if split != 128 {
+                push_measure_rest(&mut events, m, 1, mu);
+            }
+            if split != 0 {
+                push_measure_rest(&mut events, m, 2, mu);
+            }
+            all.extend(finish_measure(events, m, mu, fifths));
+        }
+        score.events = all;
         return score;
     }
 
@@ -731,12 +754,16 @@ pub fn notate_split(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Opt
             sorted.sort_unstable();
             let (mut low, mut staff) = (sorted[0].0, staff_for(sorted[0].0));
             staff_of.insert(sorted[0].1, staff);
-            for (k, &(midi, ix)) in sorted[1..].iter().enumerate() {
-                // `k` lower notes are in the group so far; with a single one, the pair is a dyad
-                let reach = if k == 0 { DYAD_GAP } else { CHORD_GAP };
-                if midi - sorted[k].0 > reach || midi - low > HAND_SPAN {
+            let mut in_group = 0usize; // members of the current group, so a fresh group starts at the dyad reach
+            for (i, &(midi, ix)) in sorted[1..].iter().enumerate() {
+                // no lower note in this group yet: the pair is a dyad and may sit a sixth apart
+                let reach = if in_group == 0 { DYAD_GAP } else { CHORD_GAP };
+                if midi - sorted[i].0 > reach || midi - low > HAND_SPAN {
                     low = midi;
                     staff = staff_for(midi);
+                    in_group = 0;
+                } else {
+                    in_group += 1;
                 }
                 staff_of.insert(ix, staff);
             }
@@ -1119,26 +1146,70 @@ mod tests {
 
     #[test]
     fn straight_notes_before_a_quintuplet_stay_straight() {
-        // Four 16ths fill the first beat and a quintuplet the second. The nine notes are one
-        // gapless chain; it opens as straight notes, so no tuplet starts there, and the five
-        // behind them are read on their own.
+        // Four 16ths fill the first beat and a quintuplet the second, all from one origin:
+        // the nine notes are one gapless chain — the fourth straight note ends exactly where
+        // the quintuplet starts — so it opens as straight notes, no tuplet starts there, and
+        // the five behind it are read on their own.
+        let at = |units: u32| (units as f64 / 12.0) as f32;
         let notes = [
             n(60, 0.0, 1.0),
             n(62, 1.0, 1.0),
             n(64, 2.0, 1.0),
             n(65, 3.0, 1.0),
-            laid(76, 48, 10),
-            laid(80, 58, 9),
-            laid(83, 67, 10),
-            laid(88, 77, 9),
-            laid(92, 86, 10),
+            n(76, at(48), at(10)),
+            n(80, at(58), at(9)),
+            n(83, at(67), at(10)),
+            n(88, at(77), at(9)),
+            n(92, at(86), at(10)),
         ];
-        let notes = notes.map(|x| InNote { step: x.step + 16.0, ..x });
         let s = nt(&notes, 4.0, Some(0), 1);
         let ns = notes_of(&s);
         assert_eq!(ns.len(), 9);
+        assert_eq!(
+            (ns[3].onset * 12.0).round() as u32 + ns[3].units,
+            (ns[4].onset * 12.0).round() as u32,
+            "the chain holds: the last straight note ends where the quintuplet begins"
+        );
         assert!(ns[..4].iter().all(|e| e.tuplet.is_none() && e.note_type == "16th" && e.units == 12), "four plain 16ths");
         assert!(ns[4..].iter().all(|e| e.tuplet == Some((5, 4)) && e.note_type == "16th"), "then the quintuplet");
+    }
+
+    #[test]
+    fn a_gap_behind_the_run_breaks_it() {
+        // Three groups whose span fills a half note, but the middle one starts two units
+        // late. Read as a 3:2 run, it would be re-timed to equal thirds and its retained
+        // rest swallowed (the next note delayed behind it). Each note alone still spells as
+        // a triplet value — what must not happen is the RUN: the middle note keeps its
+        // late start. The loop starts at the second group, so the run must look back at it.
+        let at = |units: u32| (units as f64 / 12.0) as f32;
+        let notes = [n(60, at(0), at(32)), n(62, at(34), at(30)), n(64, at(64), at(32))];
+        let s = nt(&notes, 4.0, Some(0), 1);
+        let ns = notes_of(&s);
+        let mid = ns.iter().find(|e| e.midi == Some(62)).expect("the middle note");
+        assert_eq!((mid.onset * 12.0).round() as u32, 34, "the gap survives: it starts at 34, not re-timed to 32");
+    }
+
+    #[test]
+    fn a_fresh_group_starts_at_the_dyad_reach() {
+        // G3 under E4 is a bare pair and stays whole on the bass staff, even when a low C2
+        // sounds with them: the new group's first member counts as a pair again, not as the
+        // third note of the group before it.
+        let grand = notate_split(&[n(36, 0.0, 2.0), n(55, 0.0, 2.0), n(64, 0.0, 2.0)], 3.0, 12.0, Some(0), 1, 60);
+        assert!(notes_of(&grand).iter().all(|e| e.staff == 2), "the dyad holds the group together: {grand:?}");
+        let pair = notate_split(&[n(55, 0.0, 2.0), n(64, 0.0, 2.0)], 3.0, 12.0, Some(0), 1, 60);
+        assert!(notes_of(&pair).iter().all(|e| e.staff == 2), "and alone just the same");
+    }
+
+    #[test]
+    fn an_empty_channel_keeps_the_requested_span() {
+        // An empty pattern's notation is measure rests across the whole requested span —
+        // all four bars of it, so the view keeps its barlines — and a one-sided layout
+        // leaves its own staff's rests out.
+        let s = notate(&[], 4.0, 64.0, Some(0), 1);
+        assert_eq!(s.measures.len(), 4, "four bars, not one");
+        assert_eq!(s.events.iter().filter(|e| e.rest && e.measure_rest).count(), 8, "both staves, every bar");
+        let treble = notate_split(&[], 4.0, 64.0, Some(0), 1, 0);
+        assert_eq!(treble.events.iter().filter(|e| e.rest && e.measure_rest).count(), 4, "treble only");
     }
 
     #[test]

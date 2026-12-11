@@ -2621,13 +2621,48 @@ export class MockBackend implements Backend {
     sounding = sounding.filter(n => !n.slide && !n.muted);
     const events: NotationEvent[] = [];
     let dropped = 0;
+    // notes sounding together are one group on the staff of the group's lowest note — the
+    // engine's hand-span rule (an octave's reach, a fifth between neighbours, a sixth for a
+    // bare pair) — so a chord straddling middle C keeps its shape instead of tearing at it
+    const midiOf = (n: Note) => n.p ?? chan.root ?? 60;
+    const staffOf = new Map<Note, 1 | 2>();
+    const onsets = new Map<number, Note[]>();
+    for (const n of sounding) { const g = onsets.get(n.step); if (g) g.push(n); else onsets.set(n.step, [n]); }
+    for (const g of onsets.values()) {
+      const sorted = [...g].sort((x, y) => midiOf(x) - midiOf(y));
+      let low = midiOf(sorted[0]), staff: 1 | 2 = low >= split ? 1 : 2, inGroup = 0;
+      staffOf.set(sorted[0], staff);
+      for (let i = 1; i < sorted.length; i++) {
+        const m = midiOf(sorted[i]);
+        if (m - midiOf(sorted[i - 1]) > (inGroup === 0 ? 9 : 7) || m - low > 12) { low = m; staff = m >= split ? 1 : 2; inGroup = 0; }
+        else inGroup++;
+        staffOf.set(sorted[i], staff);
+      }
+    }
+    // accidental glyphs: within a measure, the first note whose alter differs from what is in
+    // force — the key signature, or an earlier accidental — carries the glyph (black keys read
+    // sharp-side, so a flat key's deviation shows natural rather than its flat)
+    const SHARP_ORDER = [3, 0, 4, 1, 5, 2, 6], FLAT_ORDER = [6, 2, 5, 1, 4, 0, 3];
+    const keyAlter = (letter: number) => {
+      const s = SHARP_ORDER.slice(0, Math.max(0, fifths)).indexOf(letter), f = FLAT_ORDER.slice(0, Math.max(0, -fifths)).indexOf(letter);
+      return s >= 0 ? 1 : f >= 0 ? -1 : 0;
+    };
+    const accState = new Map<string, number>();
+    let accMeasure = -1;
     const ends: [number, number][] = [[0, 0], [0, 0]]; // per staff, both voices' last ends
     const group: { onset: [number, number]; voice: [1 | 2, 1 | 2] } = { onset: [-1, -1], voice: [1, 1] };
     for (const n of sounding.slice().sort((x, y) => x.step - y.step || (y.len - x.len))) {
       const midi = n.p ?? chan.root ?? 60;
       const units = Math.max(6, Math.round(n.len * 12));
       const { noteType, dots } = valueOf(units);
-      const staff: 1 | 2 = midi >= split ? 1 : 2;
+      const staff: 1 | 2 = staffOf.get(n) ?? (midi >= split ? 1 : 2);
+      const measure = Math.floor((n.step * 12) / measureUnits);
+      const [letter, alter] = SPELL[midi % 12];
+      if (measure !== accMeasure) { accState.clear(); accMeasure = measure; }
+      const accKey = `${staff}:${letter}:${Math.floor(midi / 12) - 1}`;
+      const inForce = accState.get(accKey) ?? keyAlter(letter);
+      const accidental = alter === inForce ? undefined : alter > inForce ? 'sharp' : alter === keyAlter(letter) ? 'natural' : 'flat';
+      accState.set(accKey, alter);
       const two = ends[staff - 1];
       // a note takes voice 1 when it starts after voice 1's last end, voice 2 otherwise; a
       // chord member shares its onset group's voice — the group is tracked per staff, since
@@ -2641,10 +2676,11 @@ export class MockBackend implements Backend {
       two[voice - 1] = Math.max(two[voice - 1], n.step + units / 12);
       group.onset[staff - 1] = n.step; group.voice[staff - 1] = voice;
       const ev: NotationEvent = {
-        measure: Math.floor((n.step * 12) / measureUnits), staff, voice, rest: false,
+        measure, staff, voice, rest: false,
         step: SPELL[midi % 12][0], alter: SPELL[midi % 12][1], octave: Math.floor(midi / 12) - 1,
         units, noteType, dots, tieStart: false, tieStop: false,
         onset: n.step, lenSteps: n.len, midi, noteIx: events.length,
+        ...(accidental ? { accidental } : {}),
       };
       events.push(ev);
     }

@@ -204,10 +204,16 @@ fn divisions_of(score: &Score) -> u64 {
             // the written value's units times `normal` at `scale` divisions must divide by `actual`
             let played = crate::notation::type_units(&ev.note_type).unwrap_or(ev.units) as u64 * normal as u64;
             let need = actual as u64 / gcd(actual as u64, played);
-            scale *= need / gcd(scale, need);
+            // Checked: the product of many runs' ratios must never wrap — past the u64
+            // bound the remaining runs keep the scale so far instead of corrupting every
+            // duration in the file.
+            let Some(next) = scale.checked_mul(need / gcd(scale, need)) else {
+                break;
+            };
+            scale = next;
         }
     }
-    score.divisions as u64 * scale
+    (score.divisions as u64).checked_mul(scale).unwrap_or(score.divisions as u64)
 }
 
 /// An event's `<duration>` at `scale` divisions per unit: its units, except a tuplet member's,
@@ -411,6 +417,10 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
     // and the surplus piling up behind them.
     let mut cursor = 0f64;
     let mut last_start = 0u64;
+    // The last root note's (file duration, rounded length): a chord member as long as its
+    // root takes that length instead of rounding its own endpoints, which could end it a
+    // unit past the root and past the next onset.
+    let mut root_len: Option<(f64, u64)> = None;
     let mut parsed_notes = 0usize;
     // A pickup measure (`implicit="yes"`, or an unmarked short first measure) shifts its
     // notes to end at the barline; the grid itself always advances a full signature.
@@ -541,6 +551,7 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                     implicit_measure = attr(e, "implicit").as_deref() == Some("yes");
                     cursor = 0.0;
                     last_start = 0;
+                    root_len = None;
                     measure_max = 0;
                     graces.clear();
                 }
@@ -599,6 +610,11 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                     ("note", "duration") => {
                         if let Some(b) = note.as_mut() {
                             if let Ok(d) = text.parse::<f64>() {
+                                // a negative or infinite duration would round to spans that
+                                // reverse or overflow; the file is broken, say so
+                                if !d.is_finite() || d < 0.0 {
+                                    return Err("a duration must be finite and not negative".into());
+                                }
                                 b.duration = d;
                             }
                         }
@@ -633,12 +649,18 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                     }
                     ("backup", "duration") => {
                         if let Ok(d) = text.parse::<f64>() {
+                            if !d.is_finite() || d < 0.0 {
+                                return Err("a duration must be finite and not negative".into());
+                            }
                             units(d, divisions)?;
                             cursor = (cursor - d).max(0.0);
                         }
                     }
                     ("forward", "duration") => {
                         if let Ok(d) = text.parse::<f64>() {
+                            if !d.is_finite() || d < 0.0 {
+                                return Err("a duration must be finite and not negative".into());
+                            }
                             units(d, divisions)?;
                             cursor += d;
                             let at = units(cursor, divisions)?;
@@ -681,7 +703,12 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                             // start and brings its own length.
                             let own = units(b.duration, divisions)?;
                             let (start, end) = if b.chord {
-                                (last_start, last_start + own)
+                                // as long as its root: the root's rounded length, so the
+                                // member ends with it whatever the divisions round to
+                                match root_len {
+                                    Some((d, len)) if d == b.duration => (last_start, last_start + len),
+                                    _ => (last_start, last_start + own),
+                                }
                             } else {
                                 (units(cursor, divisions)?, units(cursor + b.duration, divisions)?)
                             };
@@ -756,6 +783,7 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                             if !b.chord {
                                 cursor += b.duration;
                                 last_start = start;
+                                root_len = Some((b.duration, len as u64));
                                 measure_max = measure_max.max(end);
                             }
                         }
@@ -789,6 +817,14 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                                     let shift = signature - measure_max;
                                     for nx in &mut m.notes {
                                         nx.start += shift as u32;
+                                    }
+                                    // a tempo change inside the upbeat moves with its notes;
+                                    // the opening tempo at beat zero stays where it is
+                                    let within = measure_start_beat + measure_max as f64 / 48.0;
+                                    for (beat, _) in out.tempo.iter_mut() {
+                                        if *beat > 0.0 && *beat < within {
+                                            *beat += shift as f64 / 48.0;
+                                        }
                                     }
                                 }
                                 signature
@@ -1438,6 +1474,104 @@ mod tests {
         let m = &f.parts[0].measures[0];
         assert_eq!(strip_rests(m.notes.clone()), vec![(72, 0, 24), (76, 0, 24), (72, 24, 24)], "the chord sounds together for one slice");
         assert!(m.notes.iter().filter(|n| !n.rest && n.start == 0).all(|n| n.len == 24));
+    }
+
+    #[test]
+    fn a_grace_before_a_chord_keeps_the_members_with_their_root() {
+        // The review's Major: the grace shortens the chord's root, and a member rounding
+        // its own length then ran the root's FULL value into the next beat. A member as
+        // long as its root takes the root's rounded length, so the whole chord ends at
+        // the next onset.
+        let doc = r#"<?xml version="1.0"?><score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1"><measure number="1">
+      <attributes><divisions>48</divisions><time><beats>3</beats><beat-type>4</beat-type></time></attributes>
+      <note><grace/><pitch><step>D</step><octave>5</octave></pitch><voice>1</voice><type>16th</type></note>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>48</duration><voice>1</voice><type>quarter</type></note>
+      <note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>48</duration><voice>1</voice><type>quarter</type></note>
+      <note><pitch><step>A</step><octave>2</octave></pitch><duration>48</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
+    </measure></part>
+</score-partwise>"#;
+        let f = parse(doc.as_bytes()).expect("parse");
+        assert_eq!(
+            strip_rests(f.parts[0].measures[0].notes.clone()),
+            vec![(74, 0, 24), (60, 24, 24), (64, 24, 24), (45, 48, 48)],
+            "grace, the whole chord for the shortened quarter, then the next beat on time"
+        );
+    }
+
+    #[test]
+    fn chord_members_round_from_their_roots_end() {
+        // At divisions 60 the units land unevenly (a 12-division quarter is 9.6 units). At
+        // cursor 6 the root rounds to [5, 14) — but a member rounding its own duration ran
+        // to 5 + 10 = 15, a unit past its root. A member as long as its root takes the
+        // root's rounded length.
+        let doc = r#"<?xml version="1.0"?><score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1"><measure number="1">
+      <attributes><divisions>60</divisions><time><beats>1</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>16th</type></note>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type></note>
+      <note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type></note>
+      <note><rest/><duration>30</duration><voice>2</voice><type>quarter</type></note>
+    </measure></part>
+</score-partwise>"#;
+        let f = parse(doc.as_bytes()).expect("parse");
+        assert_eq!(
+            strip_rests(f.parts[0].measures[0].notes.clone()),
+            vec![(62, 0, 5), (60, 5, 9), (64, 5, 9)],
+            "the member ends with its root at 14, not at its own rounded 15"
+        );
+    }
+
+    #[test]
+    fn a_negative_duration_is_refused() {
+        // A broken file could round a fractional forward against a negative note duration
+        // into a reversed span and underflow the subtraction. The sign is refused before
+        // any rounding, for notes as for backup and forward.
+        let doc = |dur: &str| {
+            format!(
+                r#"<?xml version="1.0"?><score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1"><measure number="1">
+      <attributes><divisions>48</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <forward><duration>0.5</duration></forward>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>{dur}</duration><voice>1</voice><type>quarter</type></note>
+    </measure></part>
+</score-partwise>"#
+            )
+        };
+        assert!(parse(doc("-0.1").as_bytes()).is_err(), "negative note duration");
+        assert!(parse(doc("NaN").as_bytes()).is_err(), "not a number");
+        assert!(parse(doc("1").as_bytes()).is_ok(), "a fractional cursor with a whole note is fine");
+        let backup = doc("1").replace("<forward>", "<backup>").replace("</forward>", "</backup>");
+        assert!(parse(backup.as_bytes()).is_ok());
+    }
+
+    #[test]
+    fn a_tempo_change_inside_the_pickup_moves_with_it() {
+        // 4/4 with a marked upbeat: quarter, tempo 90, eighth. The notes shift to end at
+        // the barline and the tempo change shifts with them; the opening tempo at beat
+        // zero stays where it is.
+        let doc = r#"<?xml version="1.0"?><score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1" implicit="yes">
+      <attributes><divisions>48</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <direction placement="above"><direction-type><words>Andante</words></direction-type><sound tempo="120"/></direction>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>48</duration><voice>1</voice><type>quarter</type></note>
+      <direction placement="above"><direction-type><words>Poco più</words></direction-type><sound tempo="90"/></direction>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>24</duration><voice>1</voice><type>eighth</type></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>48</duration><voice>1</voice><type>quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>"#;
+        let f = parse(doc.as_bytes()).expect("parse");
+        // the upbeat's content is a quarter and an eighth (72 units): it shifts 120 units
+        // = 2.5 beats right, the tempo mark at its first beat 1.0 lands at 3.5
+        assert_eq!(f.tempo, vec![(0.0, 120.0), (3.5, 90.0)], "the upbeat's tempo moves, the opening stays");
     }
 
     #[test]

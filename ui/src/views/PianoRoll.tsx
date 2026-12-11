@@ -203,6 +203,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     onCleanup(() => doc.removeEventListener('pointerdown', away, true));
   });
   const applyTool = () => {
+    if (scoreMode()) return; // the Score view reads: no tool may edit notes through it
     // the LFO tool writes what the lane under the grid edits (velocity, note pan or fine pitch)
     const lfoLane = lane() === 'pan' ? 'pan' : lane() === 'fine' ? 'fine' : 'velocity';
     const op = buildTransformOp(toolId(), vals(), toolSeed(), pt().id, pt().len, barOf(pt()), ch().id, sel(), lfoLane);
@@ -225,8 +226,12 @@ function Roll(props: { z: number; docked?: boolean }) {
   const snapNow = () => (rollSnap() < 0 ? autoRollSnap(geo().pps) : rollSnap());
   /** After a pick in a toolbar list the keyboard goes back to the roll (arrows transpose, Delete deletes) instead of staying in the list. */
   const backToRoll = (el: HTMLElement) => el.closest<HTMLElement>('.win')?.focus({ preventScroll: true });
-  /** Width of the note grid (px). */
-  const gridW = () => Math.max(1, size().w - KW);
+  /** The Score view's header (brace, clef, key and time signature) widens the keyboard column:
+   *  measure 1 stays where the bar ruler's "1" is, the playhead keeps its line. */
+  const scoreKw = () => (scoreMode() && scoreData() ? KW + scoreHeadW(scoreData()!.score.fifths) : KW);
+  /** Width of the note grid (px) — the music area after the keyboard column AND the score header,
+   *  so scrolling, fitting and follow measure what is actually visible. */
+  const gridW = () => Math.max(1, size().w - scoreKw());
   // The length the view was fitted to: taken when a pattern is shown, NOT while it grows. A
   // note dragged past the end makes the pattern longer; a scale that followed the length
   // would shrink under the pointer and the note would jump back and forth.
@@ -240,9 +245,6 @@ function Roll(props: { z: number; docked?: boolean }) {
   const basePps = () => clamp(gridW() / fitSteps(), 6, 48);
   /** Smallest key height: never so small that the 128 keys leave the grid half empty. */
   const rowMin = () => Math.max(ROW_MIN, size().h / 128);
-  /** The Score view's header (brace, clef, key and time signature) widens the keyboard column:
-   *  measure 1 stays where the bar ruler's "1" is, the playhead keeps its line. */
-  const scoreKw = () => (scoreMode() && scoreData() ? KW + scoreHeadW(scoreData()!.score.fifths) : KW);
   const geo = (): RollGeo => {
     const steps = stepsOf(pt());
     return { pps: basePps() * view().zoom, sx: view().sx, sy: view().sy, rowH: Math.max(view().rowH, rowMin()), kw: scoreKw(), steps };
@@ -859,11 +861,13 @@ function Roll(props: { z: number; docked?: boolean }) {
     // Unassigned modified edit keys must not fall through to Playlist paste/delete.
     if ((m && e.altKey && ['v', 'x', 'c', 'a', 'b', 'd'].includes(k)) ||
         ((m || e.altKey || e.shiftKey) && (e.key === 'Delete' || e.key === 'Backspace'))) { stop(); return; }
-    // The Score view reads: its keys navigate and select; every other roll key edits notes,
-    // so it is swallowed here — inert, and unable to fall through to the Playlist either.
+    // The Score view reads: its keys navigate and select, and every other roll key edits
+    // notes, so it is swallowed here — inert, and unable to fall through to the Playlist.
+    // Transport, save, undo, redo and a focused control's activation (Enter) stay global.
     const scoreNav = (primaryOnly && k === 'a') || (e.shiftKey && !m && !e.altKey && (e.code === 'KeyI' || e.code === 'Digit0' || /^Digit[1-4]$/.test(e.code))) ||
       (!m && !e.altKey && !e.shiftKey && (e.key === 'PageUp' || e.key === 'PageDown')) || e.key === 'Escape' || e.key === 'Tab';
-    if (scoreMode() && !scoreNav) { stop(); return; }
+    const scoreGlobal = e.key === ' ' || e.key === 'Enter' || (m && !e.altKey && (k === 's' || k === 'z' || k === 'y'));
+    if (scoreMode() && !scoreNav && !scoreGlobal) { stop(); return; }
     if (tl && !m && !e.altKey && !e.shiftKey) { stop(); setRollTool(tl.id); say(t('b.pe.rollTool', { tool: t(tl.label) })); return; }
     if (k === 's' && !m && !e.altKey && !e.shiftKey) { stop(); toggleSlide(); return; }
     if (primaryOnly && k === 'a') { stop(); setSel(new Set(chanNotes().map(x => x.i))); say(t('b.pe.selected', { x: notesText(chanNotes().length) })); return; }
@@ -1238,7 +1242,9 @@ function Roll(props: { z: number; docked?: boolean }) {
           <button class={['chip', { on: scoreMode() }]} aria-pressed={scoreMode() ? 'true' : 'false'} title={t('b.pr.toScoreTip')} aria-label={t('b.pr.toScore')}
             onClick={e => { setScoreMode(true); backToRoll(e.currentTarget); }}><Icon d={SCORE_ICON} size={14} /></button>
         </div>
-        <div class="toolmenu" ref={toolMenu}>
+        <Show when={!scoreMode()}>
+          {/* the Tools menu edits notes — out of the read-only Score view entirely */}
+          <div class="toolmenu" ref={toolMenu}>
           <button class={['chip', { on: toolsOpen() }]} aria-expanded={toolsOpen() ? 'true' : 'false'} title={t('b.pr.toolsTip')} onClick={() => setToolsOpen(v => !v)}>
             {t('b.pr.tools')}<svg width="8" height="8" viewBox="0 0 8 8"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>
           </button>
@@ -1275,6 +1281,7 @@ function Roll(props: { z: number; docked?: boolean }) {
             </div>
           </Show>
         </div>
+        </Show>
         <Show when={rollTool() === 'stamp'}>
           <label class="plab">{t('b.pr.stamp.type')}
             <span class="row" style={{ gap: '4px' }}>

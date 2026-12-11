@@ -79,8 +79,8 @@ describe('scoreHit and soundingEvents', () => {
 });
 
 describe('scoreHeadW', () => {
-  it('grows with the key signature, never with the music', () => {
-    expect(scoreHeadW(0)).toBe(60);
+  it('grows with the key signature, never with the music, and keeps room for the first accidental', () => {
+    expect(scoreHeadW(0)).toBe(76);
     expect(scoreHeadW(7)).toBeGreaterThan(scoreHeadW(3));
     expect(scoreHeadW(-3)).toBe(scoreHeadW(3));
   });
@@ -205,12 +205,25 @@ describe('drawScore against engine-shaped events', () => {
     expect(hooks('64th', 0.25)).toEqual([-12, -4, 4, 12]);
   });
 
-  it('draws the tie arc once per tie pair', () => {
+  it('draws the tie arc once per tie pair, and a three-piece tie chains piece to piece', () => {
     const calls = paint([
       { ...base, onset: 12, lenSteps: 4, midi: 74, step: 2, octave: 5, noteType: 'quarter', noteIx: 7, tieStart: true },
       { ...base, measure: 1, onset: 16, lenSteps: 4, midi: 74, step: 2, octave: 5, noteType: 'quarter', noteIx: 7, tieStop: true },
     ]);
     expect(calls.filter(c => c.m === 'quadraticCurveTo').length).toBe(1);
+    // pieces at steps 12, 16 and 32 (a note tied across two barlines): 12→16, then 16→32 —
+    // the second arc starts where the first ended, not back at the first piece
+    const chained = paint([
+      { ...base, onset: 12, lenSteps: 4, midi: 74, step: 2, octave: 5, noteType: 'quarter', noteIx: 7, tieStart: true },
+      { ...base, measure: 1, onset: 16, lenSteps: 16, midi: 74, step: 2, octave: 5, noteType: 'half', noteIx: 7, tieStart: true, tieStop: true },
+      { ...base, measure: 2, onset: 32, lenSteps: 4, midi: 74, step: 2, octave: 5, noteType: 'quarter', noteIx: 7, tieStop: true },
+    ]);
+    const arcs: number[] = [];
+    for (let i = 0; i < chained.length; i++) if (chained[i].m === 'quadraticCurveTo') {
+      const mv = chained.slice(0, i).reverse().find(c => c.m === 'moveTo');
+      arcs.push(mv!.a[0] as number);
+    }
+    expect(arcs.map(x => Math.round(x))).toEqual([Math.round(GEO.kw + 12 * GEO.pps) + 7, Math.round(GEO.kw + 16 * GEO.pps) + 7]);
   });
 
   it('labels a tuplet once per run, with the count it plays', () => {
@@ -273,6 +286,9 @@ describe('drawScore against engine-shaped events', () => {
     expect(beamSpans(paint([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(s16), [3, 4]))).toEqual([[104, 152], [168, 216], [232, 280]]);
     // a 16th after three eighths narrows what is left of the run to its beat
     expect(beamSpans(paint([eighth(0), eighth(2), eighth(4), s16(6), s16(7)], [3, 4]))).toEqual([[104, 136], [168, 216]]);
+    // x/8 with a triple count beats by the dotted quarter: 9/8 groups three, 6/8 two
+    expect(beamSpans(paint([0, 2, 4, 6, 8, 10, 12, 14, 16].map(eighth), [9, 8]))).toEqual([[104, 168], [200, 264], [296, 360]]);
+    expect(beamSpans(paint([0, 2, 4, 6, 8, 10].map(eighth), [6, 8]))).toEqual([[104, 168], [200, 264]]);
   });
 
   it('a tuplet beams alone, whatever shares its beat', () => {
@@ -298,6 +314,31 @@ describe('drawScore against engine-shaped events', () => {
     // all three at the C5 space's height; a double dot's second 0.6 spaces behind the first
     expect(dots.map(c => (c.a[1] as number) - top)).toEqual([12, 12, 12]);
     expect((dots[2].a[0] as number) - (dots[1].a[0] as number)).toBeCloseTo(8 * 0.6, 5);
+  });
+
+  it('a dotted rest shows its dots, in a space right of the glyph', () => {
+    // the plane follows the staves the events use: with the rest alone, staff 1 only
+    const rest = { ...base, rest: true, onset: 0, lenSteps: 6, noteType: 'quarter', dots: 1 };
+    const top = scorePlane(300, 'grand', engineScore([rest as unknown as NotationEvent])).staves[0].top;
+    const dotted = paint([rest]);
+    const dots = dotted.filter(c => c.m === 'arc' && c.a[2] === 1.2);
+    expect(dots.length).toBe(1);
+    // the quarter-rest family takes the space above the middle line
+    expect(dots[0].a[1]).toBe(top + 12);
+    // the whole rest hangs from line 2: its dot sits in the next space down
+    const hanging = paint([{ ...base, rest: true, onset: 0, lenSteps: 16, noteType: 'whole', dots: 1 }]);
+    expect(hanging.filter(c => c.m === 'arc' && c.a[2] === 1.2)[0].a[1]).toBe(top + 20);
+    // undotted rests draw none
+    expect(paint([{ ...base, rest: true, onset: 0, lenSteps: 6, noteType: 'quarter' }]).filter(c => c.m === 'arc' && c.a[2] === 1.2).length).toBe(0);
+  });
+
+  it('a stemmed member keeps its chord\'s stem even when a whole note shares the onset', () => {
+    const calls = paint([
+      { ...base, onset: 0, lenSteps: 16, midi: 60, step: 0, octave: 4, noteType: 'whole' },
+      { ...base, onset: 0, lenSteps: 4, midi: 67, step: 4, octave: 4, noteType: 'quarter' },
+    ]);
+    expect(calls.filter(c => c.m === 'ellipse').length).toBe(2);
+    expect(stems(calls).length).toBe(1);
   });
 
   it('the engraving metrics: heads 1.18 spaces wide, beams 0.5 thick, flags past the tip', () => {
