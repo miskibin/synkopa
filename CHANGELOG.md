@@ -4,6 +4,12 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## 0.9.55 — 2026-12-11
+
+### Fixed
+
+- VST3 instruments and effects that declare many audio buses are no longer rejected by the previous eight-bus limit. The main mono or stereo output remains the one routed to the mixer.
+
 ## 0.9.54 — 2026-12-11
 
 ### Added
