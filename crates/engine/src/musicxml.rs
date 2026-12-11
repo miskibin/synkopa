@@ -1670,19 +1670,50 @@ mod tests {
             fifths: 0,
             mode: None,
             measures: vec![crate::notation::NotMeasure { index: 0, units: 192 }],
-            events: vec![rest, tuplet(47), tuplet(43), tuplet(41), tuplet(37), tuplet(31), tuplet(29), tuplet(23)],
+            events: vec![
+                rest,
+                tuplet(47),
+                tuplet(43),
+                tuplet(41),
+                tuplet(37),
+                tuplet(31),
+                tuplet(29),
+                tuplet(23),
+                tuplet(19),
+                tuplet(17),
+                tuplet(13),
+                tuplet(11),
+                tuplet(7),
+                tuplet(5),
+                tuplet(3),
+            ],
             dropped: 0,
             quantized: 0,
         };
-        // the ratios' coprime product grows the scale far past what a 16th would need;
-        // the write must succeed with every duration exact, never wrapped (the written
-        // file is beyond what an import accepts — XmlNote's u32 fields — and that is the
-        // importer's own bound doing its job)
+        // ratios whose coprime product grows the scale PAST the cap, so the growth guard
+        // itself fires mid-chain (the first five fit; the sixth would overflow a measure
+        // span): everything after writes at the bounded scale, exact, never wrapped (the
+        // written file is beyond what an import accepts — XmlNote's u32 fields — which is
+        // the importer's own bound doing its job)
         let xml = String::from_utf8(write(&score, None, "Piano", None)).expect("utf8");
-        let scale = 47u64 * 43 * 41 * 37 * 31 * 29 * 23;
-        assert!(scale > 1_000_000_000, "the test's scale is large enough to matter: {scale}");
-        assert!(xml.contains(&format!("<duration>{}</duration>", 192 * scale)), "the measure rest's duration stays exact at the cap");
-        assert!(xml.contains(&format!("<duration>{}</duration>", 12 * scale / 47)), "a tuplet member's exact share too");
+        // mirror the growth: each prime ratio multiplies in while `divisions * scale` —
+        // and the measure rest's `192 * scale` — still fit a u64, and the guard breaks the
+        // chain at the first ratio that would not
+        let mut scale = 1u64;
+        for r in [47u64, 43, 41, 37, 31, 29, 23, 19, 17, 13, 11, 7, 5, 3] {
+            let Some(next) = scale.checked_mul(r) else { break };
+            if next > u64::MAX / 192 {
+                break;
+            }
+            scale = next;
+        }
+        assert!(scale > 1_000_000_000_000_000, "the chain grows the scale into the quadrillions: {scale}");
+        assert!(
+            xml.contains(&format!("<duration>{}</duration>", 192 * scale)),
+            "the measure rest's duration stays exact at the bounded scale"
+        );
+        assert!(!xml.contains(&format!("<duration>{}</duration>", u64::MAX)), "nothing writes a wrapped duration");
+        assert!(xml.contains(&format!("<duration>{}</duration>", 12 * scale / 47)), "a first-run member's exact share too");
     }
 
     #[test]
