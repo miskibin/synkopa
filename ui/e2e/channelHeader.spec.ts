@@ -17,7 +17,7 @@ test('a Music Box window keeps its root-note knob inside the header, like pan an
   }
 });
 
-test('sampler header controls stay put while volume crosses digit counts and mute', async ({ app }) => {
+test('sampler header controls stay put while volume crosses digit counts and mute', async ({ app }, testInfo) => {
   await app.keyboard.press('F6');
   await app.locator('.rackwin').getByText('Kick', { exact: true }).first().click();
   const head = app.locator('.chanwin').last().locator('.winhd').first();
@@ -32,14 +32,19 @@ test('sampler header controls stay put while volume crosses digit counts and mut
   const stable = async () => {
     for (let i = 0; i < controls.length; i++) await boxStays(controls[i], initial[i]);
   };
+  const capture = (name: string) => head.screenshot({ path: testInfo.outputPath(`channel-header-${name}.png`) });
+  await capture('unity');
   const from = await centre(dial);
   await drag(app, from, { x: from.x, y: from.y + 65 });
   await expect(value).toHaveText(/^-\d{2}\.\d dB$/);
   await stable();
+  await capture('attenuated');
   await drag(app, from, { x: from.x, y: from.y + 150 });
   await expect(value).toHaveText('-∞ dB');
   await stable();
+  await capture('mute');
   await dial.click({ modifiers: ['Alt'] });
   await expect(value).toHaveText('0.0 dB');
   await stable();
+  await capture('reset');
 });
