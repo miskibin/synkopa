@@ -180,6 +180,8 @@ Special thanks to [@rebizu](https://github.com/rebizu) for architectural reviews
 
 Hosting sponsored by [Simafri](https://www.simafri.com/en/managed-vps/) (managed VPS)
 
+The VPS will host Synkopa’s public browser demo.
+
 Third-party components and sample credits are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). FL Studio is a trademark of Image-Line; Synkopa is not affiliated with it.
 
 
