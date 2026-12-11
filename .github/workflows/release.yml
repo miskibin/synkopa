@@ -80,9 +80,21 @@ jobs:
         run: node scripts/build-demo-synth.mjs
       - name: Loop Sketchpad renderers (model weights stay optional)
         uses: ./.github/actions/sketchpad-runtime
-      - name: ONNX Runtime (Linux; loaded at run time, bundled into the packages)
-        if: runner.os == 'Linux'
+      - name: Bundle optional ONNX CPU runtime
+        if: runner.os == 'Linux' || runner.os == 'Windows'
         run: node scripts/fetch-onnxruntime.mjs
+      - name: Stage app-local x64 Visual C++ runtime
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/stage-windows-crt.ps1
+      - name: Windows startup imports must not require ONNX or DirectML
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          pnpm --dir ui build
+          cargo build --locked --release -p wave-app --features asio,custom-protocol
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/check-windows-startup-imports.ps1 target/release/wave-app.exe
       # fail before publishing anything that would not start on the oldest supported systems
       - name: Linux binaries run on glibc 2.35 (Ubuntu 22.04, Debian 12)
         if: runner.os == 'Linux'

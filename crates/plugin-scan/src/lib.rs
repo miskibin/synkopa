@@ -49,6 +49,7 @@ pub mod worker;
 mod test_support;
 
 use std::path::{Path, PathBuf};
+
 use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
@@ -143,6 +144,19 @@ impl std::fmt::Display for ScanFailure {
         f.write_str(self.message())
     }
 }
+
+/// A discovered module that requires attention. Paths and refusal reasons are
+/// shown locally; the scanner does not send them anywhere.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanProblem {
+    pub format: &'static str,
+    pub path: String,
+    pub blocked: bool,
+    pub reason: Option<String>,
+}
+
+pub type ScanLists<T> = (Vec<T>, Vec<T>, Vec<ScanProblem>);
 
 /// What one pass over a set of modules found.
 #[derive(Debug)]
@@ -269,6 +283,48 @@ impl<T: ScanTarget> ModuleScan<T> {
         self.timeout
     }
 
+    fn problem(&self, module: &Path) -> Option<ScanProblem> {
+        let blocked = self.blocklist.contains(module);
+        let reason = if blocked {
+            self.blocklist.reason(module)
+        } else {
+            match self.cache.get(module, Fingerprint::of(&T::fingerprint_path(module))?)? {
+                Outcome::Refused(message) => Some(message),
+                Outcome::Found(_) => return None,
+            }
+        };
+        Some(ScanProblem { format: T::FORMAT, path: module.to_string_lossy().into_owned(), blocked, reason })
+    }
+
+    /// Inventory diagnostics never load plugins or mutate the block list.
+    pub fn problems(&self, modules: &[PathBuf]) -> Vec<ScanProblem> {
+        modules.iter().filter_map(|module| self.problem(module)).collect()
+    }
+
+    /// Force a fresh attempt at one discovered failed module. A broken worker
+    /// spawn never falls back to running this plugin inside the DAW.
+    pub fn retry(&self, modules: &[PathBuf], module: &Path) -> Result<(), String> {
+        if !modules.iter().any(|path| path == module) || !(self.blocklist.contains(module) || self.cache.was_refused(module)) {
+            return Err("This plugin is no longer listed as a scan problem. Refresh the plugin list.".into());
+        }
+        let fingerprint = Fingerprint::of(&T::fingerprint_path(module)).ok_or("The plugin file is no longer readable.")?;
+        let outcome = worker::scan_in_child(&self.spawn, T::FORMAT, module, self.timeout)
+            .ok_or("Could not start an isolated scan worker. The plugin was not retried.")?;
+        let cached = match self.decode_worker(outcome) {
+            Ok(plugins) => Outcome::Found(plugins.into_iter().map(|p| p.with_module_path(module)).collect()),
+            Err(ScanFailure::Refused(message)) => Outcome::Refused(message),
+            Err(ScanFailure::Blocked(message)) => {
+                self.block(module, &mut ScanPass::default(), message);
+                self.cache.save();
+                return Ok(());
+            }
+        };
+        self.cache.put(module, fingerprint, cached);
+        self.cache.save();
+        self.blocklist.unblock(module);
+        Ok(())
+    }
+
     /// List plugins already known to the cache. **Never opens a module.**
     ///
     /// Unknown or changed files are skipped, not scanned. That is the path a
@@ -378,23 +434,27 @@ impl<T: ScanTarget> ModuleScan<T> {
     fn read_one(&self, module: &Path, pass: &mut ScanPass<T>) -> Option<Result<Vec<T>, ScanFailure>> {
         if let Some(outcome) = worker::scan_in_child(&self.spawn, T::FORMAT, module, self.timeout) {
             pass.children += 1;
-            return Some(match outcome {
-                WorkerOutcome::Scanned(value) => serde_json::from_value::<Vec<T>>(value)
-                    .map_err(|err| ScanFailure::Refused(format!("the scan worker sent an unreadable result: {err}"))),
-                WorkerOutcome::Refused(message) => Err(ScanFailure::Refused(message)),
-                WorkerOutcome::Crashed(message) => Err(ScanFailure::Blocked(message)),
-                WorkerOutcome::TimedOut => Err(ScanFailure::Blocked(timeout_message(self.timeout))),
-            });
+            return Some(self.decode_worker(outcome));
         }
 
         pass.in_process += 1;
         read_module_with_deadline::<T>(module, self.timeout).map(|result| result.map_err(ScanFailure::Refused))
     }
 
+    fn decode_worker(&self, outcome: WorkerOutcome) -> Result<Vec<T>, ScanFailure> {
+        match outcome {
+            WorkerOutcome::Scanned(value) => serde_json::from_value::<Vec<T>>(value)
+                .map_err(|err| ScanFailure::Refused(format!("the scan worker sent an unreadable result: {err}"))),
+            WorkerOutcome::Refused(message) => Err(ScanFailure::Refused(message)),
+            WorkerOutcome::Crashed(message) => Err(ScanFailure::Blocked(message)),
+            WorkerOutcome::TimedOut => Err(ScanFailure::Blocked(timeout_message(self.timeout))),
+        }
+    }
+
     fn block(&self, module: &Path, pass: &mut ScanPass<T>, message: String) {
         log::warn!("{}: {message}", module.display());
         self.cache.forget(module);
-        if self.blocklist.block(module) {
+        if self.blocklist.block_with_reason(module, Some(message.clone())) {
             pass.newly_blocked.push(module.to_path_buf());
         }
         pass.failures.push((module.to_path_buf(), ScanFailure::Blocked(message)));
@@ -402,11 +462,7 @@ impl<T: ScanTarget> ModuleScan<T> {
 }
 
 fn timeout_message(timeout: Duration) -> String {
-    format!(
-        "did not answer within {} s; it is most likely waiting on a licensing dialog. It will be \
-         skipped from now on -- delete its line from the block list to try it again.",
-        timeout.as_secs()
-    )
+    format!("The scanner did not get a response within {} seconds.", timeout.as_secs())
 }
 
 /// Messages never name the module: the host prefixes them with a format-shaped
@@ -498,6 +554,80 @@ mod tests {
         let path = dir.join(name);
         std::fs::write(&path, contents).unwrap();
         path
+    }
+
+    #[test]
+    fn only_a_targeted_retry_clears_a_block_or_cached_refusal() {
+        let dir = scratch_dir("targeted-retry");
+        let blocked = module(dir.path(), "blocked.fake", "Blocked");
+        let refused = module(dir.path(), "refused.fake", "Refused");
+        let modules = [blocked.clone(), refused.clone()];
+        let (scan, spawned) = counting_scan(|_, _| {
+            let json = r#"{"status":"ok","v":1,"plugins":[{"name":"Recovered"}]}"#;
+            trivial_worker(&format!("echo {}{json}", worker::RESULT_PREFIX))
+        });
+        scan.blocklist().block(&blocked);
+        scan.cache().put(&refused, Fingerprint::of(&refused).unwrap(), Outcome::Refused("missing dependency".into()));
+        let problems = scan.problems(&modules);
+        assert!(problems[0].blocked && problems[0].reason.is_none());
+        assert_eq!(problems[1].reason.as_deref(), Some("missing dependency"));
+        assert!(scan.scan_all(&modules).found.is_empty());
+        assert_eq!(spawned.load(Ordering::Relaxed), 0);
+        assert!(scan.retry(&modules, &dir.path().join("unlisted.fake")).is_err());
+        assert_eq!(spawned.load(Ordering::Relaxed), 0);
+
+        scan.retry(&modules, &blocked).unwrap();
+        assert_eq!(spawned.load(Ordering::Relaxed), 1);
+        assert!(!scan.blocklist().contains(&blocked));
+        assert_eq!(scan.problems(&modules).len(), 1);
+        assert_eq!(scan.list_cached(&modules).found[0].path, blocked);
+        scan.retry(&modules, &refused).unwrap();
+        assert_eq!(spawned.load(Ordering::Relaxed), 2);
+        assert!(scan.problems(&modules).is_empty());
+    }
+
+    #[test]
+    fn retry_after_reinstall_runs_the_worker_and_caches_the_new_file() {
+        let dir = scratch_dir("targeted-retry-after-reinstall");
+        let refused = module(dir.path(), "refused.fake", "bad");
+        let healthy = module(dir.path(), "healthy.fake", "Healthy");
+        let modules = [refused.clone(), healthy.clone()];
+        let old_fingerprint = Fingerprint::of(&refused).unwrap();
+        let (scan, spawned) = counting_scan(|_, _| {
+            let json = r#"{"status":"ok","v":1,"plugins":[{"name":"Recovered"}]}"#;
+            trivial_worker(&format!("echo {}{json}", worker::RESULT_PREFIX))
+        });
+        scan.cache().put(&refused, old_fingerprint, Outcome::Refused("missing dependency".into()));
+        assert_eq!(scan.problems(&modules)[0].reason.as_deref(), Some("missing dependency"));
+        std::fs::write(&refused, "Reinstalled").unwrap();
+        assert_ne!(old_fingerprint, Fingerprint::of(&refused).unwrap());
+        assert!(scan.problems(&modules).is_empty());
+        assert!(scan.list_cached(&modules).found.is_empty());
+        assert!(scan.retry(&modules, &healthy).is_err());
+        assert_eq!(spawned.load(Ordering::Relaxed), 0);
+
+        scan.retry(&modules, &refused).unwrap();
+        assert_eq!(spawned.load(Ordering::Relaxed), 1);
+        assert_eq!(scan.list_cached(&modules).found, vec![FakePlugin { name: "Recovered".into(), path: refused.clone() }]);
+        assert!(scan.retry(&modules, &refused).is_err());
+    }
+
+    #[test]
+    fn a_retry_that_crashes_or_cannot_spawn_stays_blocked() {
+        let dir = scratch_dir("retry-crash");
+        let path = module(dir.path(), "one.fake", "One");
+        let modules = std::slice::from_ref(&path);
+        let (scan, spawned) = counting_scan(|_, _| trivial_worker("exit 3"));
+        scan.blocklist().block(&path);
+        scan.retry(modules, &path).unwrap();
+        assert_eq!(spawned.load(Ordering::Relaxed), 1);
+        assert!(scan.problems(modules)[0].blocked);
+        assert!(scan.problems(modules)[0].reason.is_some());
+
+        let scan = scan.with_spawn(WorkerSpawn::InProcess);
+        assert!(scan.retry(modules, &path).is_err());
+        assert!(scan.blocklist().contains(&path));
+        assert!(scan.list_cached(modules).found.is_empty());
     }
 
     #[test]

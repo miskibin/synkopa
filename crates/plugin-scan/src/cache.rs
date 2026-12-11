@@ -154,6 +154,12 @@ impl<T: Clone + Serialize + DeserializeOwned> ScanCache<T> {
         (*stored == fingerprint).then(|| outcome.clone())
     }
 
+    /// An explicit retry may follow a reinstall. The old refusal authorizes a
+    /// new attempt, but must not be used as the new file's scan result.
+    pub(crate) fn was_refused(&self, module: &Path) -> bool {
+        matches!(self.entries.lock().get(module), Some((_, Outcome::Refused(_))))
+    }
+
     /// Remember what `module` contained. Replaces any earlier entry.
     ///
     /// In memory only: [`save`](Self::save) writes the file, once, at the end of

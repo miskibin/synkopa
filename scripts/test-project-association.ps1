@@ -38,14 +38,28 @@ New-Item -Path $extension -Force | Out-Null
 Set-Item -LiteralPath $extension -Value $originalProgId
 try {
     Run-Installer $installer.FullName "/S /D=$installDir"
+    & (Join-Path $PSScriptRoot 'check-windows-startup-imports.ps1') -Executable $exe -CrtDirectory $installDir
     if ((Get-Item -LiteralPath $extension).GetValue('') -ne 'WAVE.Project') { throw 'Missing .wave association' }
     $icon = Join-Path $installDir 'wave-project.ico'
     if (!(Test-Path -LiteralPath $icon) -or (Get-Item -LiteralPath "$progId\DefaultIcon").GetValue('') -ne "`"$icon`",0") {
         throw 'Missing project icon registration'
     }
 
-    Invoke-Item -LiteralPath $first
-    Wait-ForProject $first
+    $ort = Join-Path $installDir 'ort'
+    $ortOff = Join-Path $installDir 'ort-disabled'
+    if (!(Test-Path -LiteralPath (Join-Path $ort 'onnxruntime.dll'))) { throw 'Installer is missing its optional ONNX Runtime' }
+    # The debug binary also knows about the staged source-tree copy. Point it at a
+    # nonexistent path so this exercise really starts without an available model runtime.
+    $previousOrt = $env:ORT_DYLIB_PATH
+    Move-Item -LiteralPath $ort -Destination $ortOff
+    try {
+        $env:ORT_DYLIB_PATH = Join-Path $ort 'unavailable.dll'
+        Invoke-Item -LiteralPath $first
+        Wait-ForProject $first
+    } finally {
+        $env:ORT_DYLIB_PATH = $previousOrt
+        Move-Item -LiteralPath $ortOff -Destination $ort
+    }
     $pidBefore = (Get-WaveProcess).Id
     Invoke-Item -LiteralPath $second
     Wait-ForProject $second

@@ -1969,9 +1969,14 @@ async fn plugin_search_folders(path: Option<std::path::PathBuf>, remove: Option<
 }
 
 #[tauri::command]
-async fn plugin_scan(app: St<'_>, rescan: bool) -> R<plugins::ScanResult> {
+async fn plugin_scan(app: St<'_>, rescan: bool, retry: Option<plugins::ScanRetry>) -> R<plugins::ScanResult> {
     let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || actions::plugin_scan(&*a, rescan)).await.map_err(es)?
+    tauri::async_runtime::spawn_blocking(move || match retry {
+        Some(retry) => a.plugins.scan_inventory(false, Some(&retry)),
+        None => actions::plugin_scan(&*a, rescan),
+    })
+    .await
+    .map_err(es)?
 }
 
 /// Plugin Store: the free-plugin catalog for this computer (a day-old copy unless `refresh`).
@@ -2120,7 +2125,8 @@ async fn plugin_crash_suspects(app: St<'_>) -> R<Vec<plugins::CrashSuspect>> {
 /// Keep a plugin's module out of future scans (the follow-up to `plugin_crash_suspects`).
 #[tauri::command]
 async fn plugin_block(app: St<'_>, format: String, path: String) -> R<()> {
-    app.plugins.block(&format, &path)
+    let plugins = app.plugins.clone();
+    tauri::async_runtime::spawn_blocking(move || plugins.block(&format, &path)).await.map_err(es)?
 }
 
 #[tauri::command]

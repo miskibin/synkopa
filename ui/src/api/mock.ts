@@ -56,7 +56,7 @@ import { synthVocal, vocalAt, vocalPeaks, type VocalSample } from './mockVocal';
 import type {
   AudioToMidiArgs, ClipSample, AudioToMidiResult,
   PreviewWave,
-  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, RenderVoiceResult, VoiceBanksResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate, StoreCatalog, StoreLink,
+  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, RenderVoiceResult, VoiceBanksResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginScanProblem, PluginScanTarget, PluginCrashSuspect, RelinkCandidate, StoreCatalog, StoreLink,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
   MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo,
@@ -3699,16 +3699,30 @@ export class MockBackend implements Backend {
     else if (path && !standard.includes(path)) this.customPluginFolders.add(path);
     return { supported: true, standard, custom: [...this.customPluginFolders] };
   }
-  async pluginScan(rescan: boolean): Promise<PluginScan> {
-    await delay(rescan ? 600 : 20);
+  // Dev/test fixtures; a normal mock session does not invent scan problems.
+  scanProblems: PluginScanProblem[] = [];
+  private recoveredPlugins: PluginInfo[] = [];
+  async pluginScan(rescan: boolean, retry?: PluginScanTarget): Promise<PluginScan> {
+    await delay(rescan || retry ? 600 : 20);
+    if (retry) {
+      const problem = this.scanProblems.find(it => it.format === retry.format && it.path === retry.path);
+      if (!problem) throw new Error('This plugin is no longer listed as a scan problem.');
+      // A reported refusal remains visible; the fixture with no reason recovers.
+      if (!problem.reason) {
+        this.scanProblems = this.scanProblems.filter(it => it !== problem);
+        const name = problem.path.split(/[\\/]/).at(-1)?.replace(/\.[^.]+$/, '') ?? problem.path;
+        this.recoveredPlugins.push({ ...retry, cid: name, name, vendor: 'Test vendor', category: 'Instrument' });
+      }
+    }
     const mk = mockVst3;
     const lv2 = Object.entries(MOCK_LV2).map(([cid, p]): PluginInfo => ({ format: 'lv2', cid, name: p.name, vendor: p.vendor, category: p.category, path: '/usr/lib/lv2/' + p.bundle, ...(p.unsupported ? { unsupported: p.unsupported } : {}) }));
     return {
       plugins: [...this.storePlugins('effect'), mk('Pro-Q 3', 'FabFilter', 'Fx|EQ'), mk('Pro-C 2', 'FabFilter', 'Fx|Dynamics'), mk('Valhalla VintageVerb', 'Valhalla DSP', 'Fx|Reverb'),
         mk('Decapitator', 'Soundtoys', 'Fx|Distortion'), mk('EchoBoy', 'Soundtoys', 'Fx|Delay'), mk('OTT', 'Xfer Records', 'Fx|Dynamics'), mk('Serum FX', 'Xfer Records', 'Fx'),
         mockClap('Dragonfly Room', 'Michael Willis', 'audio-effect | reverb', 'org.dragonfly.room'), ...lv2],
-      instruments: [...MOCK_INSTRUMENTS.map(([name, vendor, category]) => mk(name, vendor, category)), ...MOCK_CLAP_INSTRUMENTS, ...this.storePlugins('instrument')],
+      instruments: [...MOCK_INSTRUMENTS.map(([name, vendor, category]) => mk(name, vendor, category)), ...MOCK_CLAP_INSTRUMENTS, ...this.storePlugins('instrument'), ...this.recoveredPlugins],
       unavailable: {},
+      problems: [...this.scanProblems],
     };
   }
   /** What the Plugin Store installed, as the scan finds it (a bundle counts as an effect). */
