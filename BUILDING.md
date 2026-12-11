@@ -17,7 +17,7 @@ cd app; cargo tauri build --features asio
 
 **Synkopa Instruments in your own build:** `node scripts/fetch-keys.mjs` downloads the Grand Piano (138 MB, checksummed, cached in `target/keys-src`) and prepares it in `app/resources/keys` (trimmed to played range, 16-bit FLAC, ~23 MB) so `tauri build` bundles it. Requires `cargo`. Without it, the app offers to download the piano on first use.
 
-**ONNX Runtime on Linux:** loaded on demand for pitch, chord, and stem models. Run `node scripts/fetch-onnxruntime.mjs` to place Microsoft's checksummed library into `app/resources/ort` before `tauri build` (or point `ORT_DYLIB_PATH` at `libonnxruntime.so` 1.20+). Without it, pitch detection falls back to the built-in YIN detector.
+**ONNX Runtime on Linux and Windows:** loaded on demand for model-based features. Run `node scripts/fetch-onnxruntime.mjs` before bundling to stage the checksummed CPU runtime in `app/resources/ort`. For local testing, `ORT_DYLIB_PATH` can point at an absolute path to the compatible runtime library. Without it, the DAW still starts and pitch detection falls back to YIN. Windows model features may need the [x64 Visual C++ Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/).
 
 ## Repository layout
 

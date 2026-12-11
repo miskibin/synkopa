@@ -33,4 +33,6 @@ app/resources/plugins/*.vst3
 # Linux: ONNX Runtime, fetched by scripts/fetch-onnxruntime.mjs, bundled by `tauri build`.
 app/resources/ort/libonnxruntime*
 app/resources/ort/LICENSE.txt
+app/resources/ort/onnxruntime*.dll
+app/resources/ort/ThirdPartyNotices.txt
 graphify-out/**
