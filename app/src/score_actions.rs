@@ -3,8 +3,9 @@
 //! functions answer the running app and `synkopa --project FILE musicxml …`.
 //!
 //! Import makes one pattern with a Keys channel per part and places it on the Playlist, or
-//! puts one part's notes into a channel of a pattern. Export writes one pattern as a
-//! score-partwise document — grand staff, spelled accidentals, ties, triplets — that
+//! puts one part's notes into a channel of a pattern; grace notes come in as short notes on
+//! the beat, before the note they decorate. Export writes one pattern as a
+//! score-partwise document — grand staff, spelled accidentals, ties, tuplets — that
 //! MuseScore, Dorico and Sibelius open as a piano part. The opt-in `setTempo` adopts the
 //! score's key, meters and tempo marks with the notes (one musical decision, one undo step).
 

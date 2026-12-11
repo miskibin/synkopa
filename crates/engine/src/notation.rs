@@ -73,9 +73,10 @@ pub struct NotEvent {
     /// The notehead/stem glyph: "breve", "whole", "half", "quarter", "eighth", "16th" …
     pub note_type: String,
     pub dots: u8,
-    /// The duration is a triplet (`<time-modification>` 3/2).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub tuplet: bool,
+    /// The tuplet the value belongs to, as (notes played, notes replaced): `(3, 2)` a
+    /// triplet, `(5, 4)` a quintuplet. `None` for a straight value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tuplet: Option<(u8, u8)>,
     pub tie_start: bool,
     pub tie_stop: bool,
     /// Pattern steps, quantized to the division grid: where this starts in the roll, for
@@ -284,6 +285,11 @@ fn exact_value(units: u32, table: &[Value]) -> Option<Value> {
     table.iter().copied().find(|v| v.units == units)
 }
 
+/// The straight units of the note type an event is written as (the reverse of its name).
+pub fn type_units(name: &str) -> Option<u32> {
+    TYPE_NAMES.iter().position(|n| *n == name).map(|ix| TYPE_UNITS[ix])
+}
+
 // -------------------------------------------------------------- chopping and spelling
 
 /// A piece of an input note (or a rest span while filling), measure-relative.
@@ -398,6 +404,87 @@ fn relink_ties(segs: &mut [Seg]) {
     }
 }
 
+/// A tuplet member as [`tuplet_runs`] finds it: the ratio it plays under and the value it is
+/// written as.
+#[derive(Clone, Copy)]
+struct Member {
+    actual: u8,
+    normal: u8,
+    type_ix: u8,
+}
+
+/// The tuplets the value table cannot spell a note at a time — five, six or seven to the
+/// beat — read as runs: notes of one staff that follow one another without a gap, fill one
+/// straight value and each lie within a 64th of the span's equal share. A run the table
+/// spells anyway (three exact triplets) is left to it. Returns each member by note index;
+/// where more than one run could start at the same note, the one whose notes sit nearest
+/// the equal share wins, the shorter of two equal ones.
+fn tuplet_runs(list: &[Seg], table: &[Value]) -> HashMap<u32, Member> {
+    // the notes sounding together: (first index, common end, every note a whole one)
+    let mut groups: Vec<(usize, u32, bool)> = Vec::new();
+    let mut i = 0;
+    while i < list.len() {
+        let n = 1 + list[i + 1..].iter().take_while(|s| s.start == list[i].start).count();
+        let end = list[i..i + n].iter().map(|s| s.end).max().unwrap();
+        groups.push((i, end, list[i..i + n].iter().all(|s| s.end == end && !s.tie_start && !s.tie_stop)));
+        i += n;
+    }
+    let group_end = |g: usize| groups.get(g + 1).map_or(list.len(), |x| x.0);
+    let len_of = |g: usize| groups[g].1 - list[groups[g].0].start;
+    let straight = |units: u32| table.iter().copied().find(|v| !v.tuplet && v.units == units);
+    let mut out = HashMap::new();
+    let mut a = 0;
+    while groups[a..].iter().take(3).count() == 3 {
+        let mut best: Option<(usize, Member, f32)> = None;
+        if groups[a].2 {
+            let start = list[groups[a].0].start;
+            for j in a + 2..groups.len() {
+                let (first, end, whole) = groups[j];
+                // a gap, a tied note or a chord of uneven lengths ends the run
+                if !whole || list[first].start != groups[j - 1].1 {
+                    break;
+                }
+                let (span, k) = (end - start, (j - a + 1) as u32);
+                if straight(span).is_none() {
+                    continue;
+                }
+                let ideal = span as f32 / k as f32;
+                // the written value: the shortest straight one the notes are at least as long
+                // as (the table runs longest first, so it is scanned from its short end)
+                let Some(written) = table.iter().rev().copied().find(|v| !v.tuplet && v.dots == 0 && v.units as f32 >= ideal) else {
+                    break;
+                };
+                if span % written.units != 0 {
+                    continue;
+                }
+                let normal = span / written.units;
+                if normal == k {
+                    // straight notes of that value fill the span: no tuplet starts at `a`
+                    break;
+                }
+                let cost = (a..=j).map(|g| (len_of(g) as f32 - ideal).abs()).fold(0f32, f32::max);
+                let unspellable = list[groups[a].0..group_end(j)].iter().any(|s| exact_value(s.end - s.start, table).is_none());
+                if cost > 2.0 || !unspellable {
+                    continue;
+                }
+                if best.is_none_or(|(_, _, c)| cost < c) {
+                    best = Some((j, Member { actual: k as u8, normal: normal as u8, type_ix: written.type_ix }, cost));
+                }
+            }
+        }
+        match best {
+            Some((j, member, _)) => {
+                for s in &list[groups[a].0..group_end(j)] {
+                    out.insert(s.note_ix, member);
+                }
+                a = j + 1;
+            }
+            None => a += 1,
+        }
+    }
+    out
+}
+
 /// An event being laid out, plus its measure-relative position for ordering and the
 /// accidental pass.
 struct Temp {
@@ -414,38 +501,15 @@ fn emit_span(out: &mut Vec<Temp>, start: u32, end: u32, seg: Option<&Seg>, prefe
         let rem = end - p;
         let v = table.iter().copied().find(|v| v.units <= rem).unwrap_or_else(|| {
             let last = table.last().expect("value table never empty");
-            Value { units: rem, ..*last }
+            // shorter than any value: a plain 64th of what is left, not a tuplet's
+            Value { units: rem, type_ix: last.type_ix, dots: 0, tuplet: false }
         });
         // Pieces past the first continue the note; pieces before the end continue into
         // the next piece (the last piece's start flag comes from the caller below).
         let tie_stop = p > start || (p == start && seg.is_some_and(|s| s.tie_stop));
         let tie_start = p + v.units < end;
         out.push(if let Some(s) = seg {
-            let (letter, alter, octave) = spell(s.midi, prefer_flats);
-            Temp {
-                start: p,
-                ev: NotEvent {
-                    measure,
-                    staff: 0, // the caller fills staff and voice
-                    voice: 0,
-                    rest: false,
-                    measure_rest: false,
-                    step: Some(letter),
-                    alter: Some(alter),
-                    octave: Some(octave),
-                    accidental: None,
-                    units: v.units,
-                    note_type: TYPE_NAMES[v.type_ix as usize].into(),
-                    dots: v.dots,
-                    tuplet: v.tuplet,
-                    tie_start,
-                    tie_stop,
-                    onset: 0.0,
-                    len_steps: v.units as f32 / UNITS_PER_STEP as f32,
-                    midi: Some(s.midi),
-                    note_ix: Some(s.note_ix),
-                },
-            }
+            note_event(s, v, v.tuplet.then_some((3, 2)), p, (tie_start, tie_stop), prefer_flats, measure)
         } else {
             Temp::rest(measure, p, v)
         });
@@ -455,6 +519,36 @@ fn emit_span(out: &mut Vec<Temp>, start: u32, end: u32, seg: Option<&Seg>, prefe
         if let Some(last) = out.last_mut() {
             last.ev.tie_start = seg.is_some_and(|s| s.tie_start) && last.start + last.ev.units == end;
         }
+    }
+}
+
+/// One notehead of the input note `s`: the spelled pitch carrying the value `v`, a tuplet's
+/// under `ratio`; `ties` says whether the piece starts and whether it stops a tie.
+fn note_event(s: &Seg, v: Value, ratio: Option<(u8, u8)>, start: u32, ties: (bool, bool), prefer_flats: bool, measure: u32) -> Temp {
+    let (letter, alter, octave) = spell(s.midi, prefer_flats);
+    Temp {
+        start,
+        ev: NotEvent {
+            measure,
+            staff: 0, // the caller fills staff and voice
+            voice: 0,
+            rest: false,
+            measure_rest: false,
+            step: Some(letter),
+            alter: Some(alter),
+            octave: Some(octave),
+            accidental: None,
+            units: v.units,
+            note_type: TYPE_NAMES[v.type_ix as usize].into(),
+            dots: v.dots,
+            tuplet: ratio,
+            tie_start: ties.0,
+            tie_stop: ties.1,
+            onset: 0.0,
+            len_steps: v.units as f32 / UNITS_PER_STEP as f32,
+            midi: Some(s.midi),
+            note_ix: Some(s.note_ix),
+        },
     }
 }
 
@@ -475,7 +569,7 @@ impl Temp {
                 units: v.units,
                 note_type: TYPE_NAMES[v.type_ix as usize].into(),
                 dots: v.dots,
-                tuplet: v.tuplet,
+                tuplet: v.tuplet.then_some((3, 2)),
                 tie_start: false,
                 tie_stop: false,
                 onset: 0.0,
@@ -540,7 +634,9 @@ pub fn notate(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Option<u8
 /// [`notate`] with the grand-staff split point chosen: `60` (C4) is the standard split,
 /// `0` puts every note on the treble staff and `128` every note on the bass staff (the
 /// staff view's single-staff layouts). Values in between follow the grand staff's rule:
-/// a note at or above the split is treble, below it bass.
+/// a note at or above the split is treble, below it bass — except that notes sounding
+/// together within one hand's reach read as one group, on the staff of the group's lowest
+/// note, so a chord straddling the split stays whole.
 pub fn notate_split(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Option<u8>, scale: u32, split: u8) -> Score {
     let (num, den) = bar_to_time_sig(bar_beats);
     let mu = num as u32 * 192 / den as u32;
@@ -562,14 +658,18 @@ pub fn notate_split(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Opt
     };
 
     // 1. Quantize onto the division grid (even units, so every span decomposes) and drop
-    //    exact duplicates.
+    //    exact duplicates. The pattern's f32 steps wobble by a thousandth of a unit, so a
+    //    position snaps to its whole unit first; a half-way point of the grid (an odd unit)
+    //    then always goes up — rounded on its own, either side of one boundary could wobble
+    //    the other way, and two notes touching there would overlap.
+    let on_grid = |steps: f32| {
+        let units = (steps as f64 * UNITS_PER_STEP).round() as u32;
+        units.div_ceil(2) * 2
+    };
     let mut segs: Vec<InputSeg> = Vec::with_capacity(notes.len());
     for (ix, n) in notes.iter().enumerate() {
-        let exact_start = n.step as f64 * UNITS_PER_STEP;
-        let exact_end = (n.step + n.len.max(0.25)) as f64 * UNITS_PER_STEP;
-        let start = ((exact_start / 2.0).round() * 2.0).max(0.0);
-        let end = ((exact_end / 2.0).round() * 2.0).max(start + 2.0);
-        let (start, end) = (start as u32, end as u32);
+        let start = on_grid(n.step);
+        let end = on_grid(n.step + n.len.max(0.25)).max(start + 2);
         if start % 12 != 0 || end % 12 != 0 {
             score.quantized += 1;
         }
@@ -608,15 +708,20 @@ pub fn notate_split(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Opt
         }
     }
 
-    // 2.5 Which staff each note reads on. Notes sounding together and near in pitch are one
-    //    hand's group and stay on one staff: the group goes where its LOWEST note belongs
-    //    (below the split = bass), so a chord straddling the split keeps its shape instead
-    //    of tearing at C4. A melody more than a fifth above the chord's top forms its own
-    //    group and keeps its own side. The assignment is per sounding onset and a note's
-    //    LAST onset wins the map, so a long held note reads whole on one staff (its final
-    //    group's side) instead of flipping mid-note — its tie chain stays in one voice and
-    //    reads across the barline either way.
+    // 2.5 Which staff each note reads on. Notes sounding together are one hand's group while
+    //    they stay within a hand's reach (an octave) of the group's lowest note and each sits
+    //    at most a fifth above the one below it — a sixth for a bare pair, since thirds and
+    //    sixths are dyads. A chord straddling the split so keeps its shape instead of tearing
+    //    at C4, while a melody more than a fifth above the chord's top, or beyond the reach
+    //    of its bass, forms its own group and keeps its own side. A group goes where its
+    //    LOWEST note belongs (below the split = bass). The assignment is per sounding onset
+    //    and a note's LAST onset wins the map, so a long held note reads whole on one staff
+    //    (its final group's side) instead of flipping mid-note — its tie chain stays in one
+    //    voice and reads across the barline either way.
+    const HAND_SPAN: u8 = 12;
     const CHORD_GAP: u8 = 7;
+    const DYAD_GAP: u8 = 9;
+    let staff_for = |midi: u8| if midi < split { 2u8 } else { 1 };
     let mut staff_of: HashMap<u32, u8> = HashMap::new();
     {
         let mut i = 0;
@@ -624,14 +729,16 @@ pub fn notate_split(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Opt
             let n = 1 + segs[i + 1..].iter().take_while(|s| s.start == segs[i].start).count();
             let mut sorted: Vec<(u8, u32)> = segs[i..i + n].iter().map(|s| (s.midi, s.note_ix)).collect();
             sorted.sort_unstable();
-            let (mut cluster_low, mut cluster_staff) = (sorted[0].0, if sorted[0].0 < split { 2u8 } else { 1 });
-            staff_of.insert(sorted[0].1, cluster_staff);
-            for &(midi, ix) in sorted[1..].iter() {
-                if midi - cluster_low > CHORD_GAP {
-                    cluster_low = midi;
-                    cluster_staff = if midi < split { 2 } else { 1 };
+            let (mut low, mut staff) = (sorted[0].0, staff_for(sorted[0].0));
+            staff_of.insert(sorted[0].1, staff);
+            for (k, &(midi, ix)) in sorted[1..].iter().enumerate() {
+                // `k` lower notes are in the group so far; with a single one, the pair is a dyad
+                let reach = if k == 0 { DYAD_GAP } else { CHORD_GAP };
+                if midi - sorted[k].0 > reach || midi - low > HAND_SPAN {
+                    low = midi;
+                    staff = staff_for(midi);
                 }
-                staff_of.insert(ix, cluster_staff);
+                staff_of.insert(ix, staff);
             }
             i += n;
         }
@@ -659,6 +766,10 @@ pub fn notate_split(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Opt
             // At a shared onset the longest note claims the voice first: the chord reads
             // as one voice and a later overlapping note falls to voice 2.
             list.sort_by_key(|s| (s.start, std::cmp::Reverse(s.end)));
+            // Tuplets read as runs over the staff's whole measure, before the voices split
+            // the notes: the run is what makes each member one notehead, whatever the grid
+            // made of its length.
+            let tuplets = tuplet_runs(&list, &table);
             // Two voices per staff. A group (one onset, maybe a chord) can share a voice
             // only when every member is one notehead or spans the group: a member that
             // needs tied continuations re-enters the voice timeline after the cursor has
@@ -754,7 +865,12 @@ pub fn notate_split(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Opt
                 // beats allow.
                 let mut pieces = Vec::new();
                 for s in voice {
-                    pieces.extend(chop_regions(s, region));
+                    // a tuplet member keeps its whole length: it is written as one value
+                    if tuplets.contains_key(&s.note_ix) {
+                        pieces.push(s);
+                    } else {
+                        pieces.extend(chop_regions(s, region));
+                    }
                 }
                 let merged = merge_by_note(pieces, &strong, &table);
                 let mut pos = 0;
@@ -770,7 +886,13 @@ pub fn notate_split(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Opt
                     let mut ordered = group;
                     ordered.sort_by_key(|s| std::cmp::Reverse(s.end));
                     for piece in &ordered {
-                        emit_span(&mut events, piece.start, piece.end, Some(piece), prefer_flats, &table, m);
+                        match tuplets.get(&piece.note_ix) {
+                            Some(&Member { actual, normal, type_ix }) => {
+                                let v = Value { units: piece.end - piece.start, type_ix, dots: 0, tuplet: true };
+                                events.push(note_event(piece, v, Some((actual, normal)), piece.start, (false, false), prefer_flats, m));
+                            }
+                            None => emit_span(&mut events, piece.start, piece.end, Some(piece), prefer_flats, &table, m),
+                        }
                     }
                     pos = ordered.iter().map(|s| s.end).max().unwrap_or(start);
                 }
@@ -920,6 +1042,141 @@ mod tests {
     }
 
     #[test]
+    fn a_shared_boundary_rounds_the_same_way_both_sides() {
+        // A quintuplet of 16ths as a MusicXML import lays it out: bar 2 of 3/4, the five
+        // starting at units 48, 58, 67, 77, 86 — two of their shared boundaries sit on odd
+        // units, the half-way points of notation's 64th grid. The pattern's f32 steps wobble
+        // around them, and rounding each side on its own sent one note's end up and the next
+        // note's start down: the two overlapped by a 64th and the later one fell into voice 2.
+        let steps = |units: u32| (units as f64 / 12.0) as f32;
+        let notes = [(76u8, 48u32, 10u32), (80, 58, 9), (83, 67, 10), (88, 77, 9), (92, 86, 10)];
+        let notes = notes.map(|(midi, start, len)| InNote { midi, step: steps(144 + start), len: steps(len) });
+        let s = nt(&notes, 3.0, Some(4), 1);
+        assert_eq!(s.dropped, 0);
+        let ns = notes_of(&s);
+        assert!(ns.iter().all(|e| e.voice == 1), "one line of five follows in one voice");
+        // where each note starts and ends, in units of its bar: each starts where the last ended
+        let spans: Vec<(i32, i32)> = (0..5)
+            .map(|ix| {
+                let pieces: Vec<&NotEvent> = ns.iter().copied().filter(|e| e.note_ix == Some(ix)).collect();
+                let first = pieces.first().expect("the note is notated");
+                let last = pieces.last().unwrap();
+                ((first.onset * 12.0).round() as i32 - 144, ((last.onset + last.units as f32 / 12.0) * 12.0).round() as i32 - 144)
+            })
+            .collect();
+        assert_eq!(spans, [(48, 58), (58, 68), (68, 78), (78, 86), (86, 96)]);
+    }
+
+    /// A note laid on the unit grid the way a MusicXML import does it: `units` from the bar's
+    /// start, `len` units long, as the pattern's f32 steps.
+    fn laid(midi: u8, units: u32, len: u32) -> InNote {
+        let steps = |u: u32| (u as f64 / 12.0) as f32;
+        InNote { midi, step: steps(144 + units), len: steps(len) }
+    }
+
+    /// (onset, end) of each notated note in units of its bar, in note order.
+    fn spans_of(s: &Score, bar_units: u32) -> Vec<(u32, u32)> {
+        notes_of(s)
+            .iter()
+            .filter(|e| !e.tie_stop)
+            .map(|e| ((e.onset * 12.0).round() as u32 % bar_units, (e.onset * 12.0).round() as u32 % bar_units + e.units))
+            .collect()
+    }
+
+    #[test]
+    fn a_quintuplet_reads_as_five_written_values() {
+        // The waltz's 22nd bar: an eighth triplet, then five 16ths in the beat — 9.6 units
+        // each, which no single value spells. Read as a run, each is one 16th under 5:4 at
+        // the length the grid gave it, where they used to be tied dotted-32nd pairs with a
+        // stray "3" on the one that landed on a triplet value.
+        let notes = [
+            laid(64, 0, 16),
+            laid(68, 16, 16),
+            laid(71, 32, 16),
+            laid(76, 48, 10),
+            laid(80, 58, 9),
+            laid(83, 67, 10),
+            laid(88, 77, 9),
+            laid(92, 86, 10),
+            laid(95, 96, 36),
+            laid(96, 132, 12),
+        ];
+        let s = nt(&notes, 3.0, Some(4), 1);
+        let ns = notes_of(&s);
+        assert_eq!(ns.len(), 10, "one notehead each: no ties, nothing dropped");
+        assert_eq!(s.dropped, 0);
+        assert!(ns.iter().all(|e| e.voice == 1));
+        for e in &ns[..3] {
+            assert_eq!((e.units, e.note_type.as_str(), e.tuplet), (16, "eighth", Some((3, 2))), "the exact triplet reads as before");
+        }
+        for e in &ns[3..8] {
+            assert_eq!((e.note_type.as_str(), e.tuplet, e.dots), ("16th", Some((5, 4)), 0));
+        }
+        assert_eq!(ns[3..8].iter().map(|e| e.units).collect::<Vec<_>>(), [10, 10, 10, 8, 10], "the grid's lengths, summing to the beat");
+        assert_eq!(spans_of(&s, 144)[3..8], [(48, 58), (58, 68), (68, 78), (78, 86), (86, 96)]);
+        assert_eq!((ns[8].units, ns[8].dots, ns[8].tuplet), (36, 1, None), "the dotted eighth behind it is straight again");
+    }
+
+    #[test]
+    fn straight_notes_before_a_quintuplet_stay_straight() {
+        // Four 16ths fill the first beat and a quintuplet the second. The nine notes are one
+        // gapless chain; it opens as straight notes, so no tuplet starts there, and the five
+        // behind them are read on their own.
+        let notes = [
+            n(60, 0.0, 1.0),
+            n(62, 1.0, 1.0),
+            n(64, 2.0, 1.0),
+            n(65, 3.0, 1.0),
+            laid(76, 48, 10),
+            laid(80, 58, 9),
+            laid(83, 67, 10),
+            laid(88, 77, 9),
+            laid(92, 86, 10),
+        ];
+        let notes = notes.map(|x| InNote { step: x.step + 16.0, ..x });
+        let s = nt(&notes, 4.0, Some(0), 1);
+        let ns = notes_of(&s);
+        assert_eq!(ns.len(), 9);
+        assert!(ns[..4].iter().all(|e| e.tuplet.is_none() && e.note_type == "16th" && e.units == 12), "four plain 16ths");
+        assert!(ns[4..].iter().all(|e| e.tuplet == Some((5, 4)) && e.note_type == "16th"), "then the quintuplet");
+    }
+
+    #[test]
+    fn two_quintuplets_in_a_row_are_two() {
+        // Ten gapless notes of the same lengths fill a half note, and ten of them in that span
+        // is a ratio too (10:8). The two quintuplets fit the notes just as well and are
+        // shorter, so they win.
+        let lens = [10, 10, 10, 8, 10, 10, 10, 10, 8, 10];
+        let mut notes = Vec::new();
+        let mut at = 0;
+        for (i, len) in lens.iter().enumerate() {
+            notes.push(laid(60 + i as u8 * 2, at, *len));
+            at += len;
+        }
+        assert_eq!(at, 96);
+        let s = nt(&notes, 4.0, Some(0), 1);
+        let ns = notes_of(&s);
+        assert_eq!(ns.len(), 10);
+        assert!(ns.iter().all(|e| e.tuplet == Some((5, 4)) && e.note_type == "16th"), "five and five, never ten in the half note");
+    }
+
+    #[test]
+    fn a_quintuplet_against_a_held_note_keeps_whole() {
+        // A half note holds the treble while the quintuplet plays over its second beat: the
+        // five fall to voice 2, each still one notehead of its own.
+        let over = [laid(76, 48, 10), laid(80, 58, 9), laid(83, 67, 10), laid(88, 77, 9), laid(92, 86, 10)]
+            // `laid` counts from bar 2 of 3/4 (144 units); bar 2 of 4/4 opens at 192, so the
+            // quintuplet takes its second beat, under the half note
+            .map(|x| InNote { step: x.step + 4.0, ..x });
+        let notes: Vec<InNote> = std::iter::once(n(72, 16.0, 8.0)).chain(over).collect();
+        let s = nt(&notes, 4.0, Some(0), 1);
+        assert_eq!((s.dropped, notes_of(&s).len()), (0, 6));
+        let ns = notes_of(&s);
+        assert_eq!((ns[0].units, ns[0].voice), (96, 1));
+        assert!(ns[1..].iter().all(|e| e.voice == 2 && e.tuplet == Some((5, 4))));
+    }
+
+    #[test]
     fn a_two_quarter_note_merges_into_a_half() {
         let s = nt(&[n(60, 0.0, 8.0)], 4.0, Some(0), 1);
         let ns = notes_of(&s);
@@ -938,7 +1195,7 @@ mod tests {
         let ns = notes_of(&s);
         assert_eq!(ns.len(), 3);
         for (i, e) in ns.iter().enumerate() {
-            assert_eq!((e.units, e.tuplet, e.dots), (16, true, 0));
+            assert_eq!((e.units, e.tuplet, e.dots), (16, Some((3, 2)), 0));
             assert_eq!(e.note_type, "eighth");
             assert!((e.onset - i as f32 * 4.0 / 3.0).abs() < 1e-6);
             assert!(!e.tie_start && !e.tie_stop);
@@ -1193,6 +1450,57 @@ mod tests {
         let st = |midi: u8| notes_of(&s).iter().copied().find(|e| e.midi == Some(midi)).unwrap().staff;
         assert_eq!((st(52), st(64), st(67)), (2, 1, 1), "the split still holds without a straddle");
         assert_eq!(st(72), 1);
+    }
+
+    #[test]
+    fn a_chord_wider_than_a_fifth_from_its_bass_stays_whole() {
+        // Left-hand chords reach past a fifth from their bass (A3-D4-F4 spans eight semitones,
+        // G3-B3-F4 ten, E3-A3-E4 an octave) while each note still sits at most a fifth above
+        // the one below. They stay one hand's and read whole on the bass staff — which also
+        // leaves the treble voice free for the melody sounding over them (a torn chord top
+        // used to take that voice and split the melody's beam across two voices).
+        for chord in [[57, 62, 65], [55, 59, 65], [52, 59, 62], [52, 57, 61], [52, 57, 64]] {
+            let notes = [n(chord[0], 0.0, 4.0), n(chord[1], 0.0, 4.0), n(chord[2], 0.0, 4.0), n(74, 0.0, 2.0)];
+            let s = notate(&notes, 4.0, 8.0, Some(0), 1);
+            for midi in chord {
+                let e = notes_of(&s).iter().copied().find(|e| e.midi == Some(midi)).unwrap();
+                assert_eq!(e.staff, 2, "{chord:?}: midi {midi} stays with its chord: {:?}", s.events);
+            }
+            let melody: Vec<&NotEvent> = notes_of(&s).iter().copied().filter(|e| e.midi == Some(74)).collect();
+            assert_eq!((melody[0].staff, melody[0].voice), (1, 1), "{chord:?}: the melody keeps treble voice 1");
+        }
+    }
+
+    #[test]
+    fn a_sixth_dyad_across_the_split_stays_whole() {
+        // E3-C4, E3-C#4 and G3-E4 are left-hand dyads although their top reads past the
+        // split: a bare pair may lie a sixth apart (thirds and sixths are dyads), where a
+        // melody a sixth above a chord's top does not join it.
+        for dyad in [[52, 60], [52, 61], [55, 64]] {
+            let notes = [n(dyad[0], 0.0, 4.0), n(dyad[1], 0.0, 4.0)];
+            let s = notate(&notes, 4.0, 8.0, Some(0), 1);
+            assert!(notes_of(&s).iter().all(|e| e.staff == 2), "{dyad:?} reads whole on the bass staff: {:?}", s.events);
+        }
+        // a seventh is past a dyad's reach: the top reads where its pitch says
+        let notes = [n(52, 0.0, 4.0), n(62, 0.0, 4.0)];
+        let s = notate(&notes, 4.0, 8.0, Some(0), 1);
+        let st = |midi: u8| notes_of(&s).iter().copied().find(|e| e.midi == Some(midi)).unwrap().staff;
+        assert_eq!((st(52), st(62)), (2, 1), "a seventh is no dyad: {:?}", s.events);
+    }
+
+    #[test]
+    fn a_melody_beyond_the_bass_reach_keeps_its_staff() {
+        // G#4 over E3-G#3-D4 is only a tritone above the chord's top but an octave and a
+        // fourth above its bass: no hand plays both, so it is a group of its own. A4 over
+        // A3-C4-E4 is exactly an octave up and stays with the chord — a reachable stack of
+        // thirds reads as one hand's.
+        let notes = [n(52, 0.0, 4.0), n(56, 0.0, 4.0), n(62, 0.0, 4.0), n(68, 0.0, 2.0)];
+        let s = notate(&notes, 4.0, 8.0, Some(0), 1);
+        let gs4: Vec<&NotEvent> = notes_of(&s).iter().copied().filter(|e| e.midi == Some(68)).collect();
+        assert_eq!((gs4[0].staff, gs4[0].voice), (1, 1), "past the hand's reach: {:?}", s.events);
+        let notes = [n(57, 0.0, 4.0), n(60, 0.0, 4.0), n(64, 0.0, 4.0), n(69, 0.0, 4.0)];
+        let s = notate(&notes, 4.0, 8.0, Some(0), 1);
+        assert!(notes_of(&s).iter().all(|e| e.staff == 2), "within an octave of the bass: {:?}", s.events);
     }
 
     #[test]

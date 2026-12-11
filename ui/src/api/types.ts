@@ -1295,7 +1295,8 @@ export interface NotationEvent {
   /** The accidental glyph to draw: 'sharp' | 'flat' | 'natural', when this event changes the measure's sounding state. */
   accidental?: 'sharp' | 'flat' | 'natural';
   units: number; noteType: string; dots: number;
-  tuplet?: boolean;
+  /** The tuplet the value belongs to, as [notes played, notes replaced]: [3, 2] a triplet, [5, 4] a quintuplet. */
+  tuplet?: [number, number];
   tieStart: boolean; tieStop: boolean;
   onset: number; lenSteps: number;
   midi?: number;

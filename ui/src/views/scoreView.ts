@@ -145,10 +145,15 @@ function drawFlag(g: CanvasRenderingContext2D, x: number, y: number, up: boolean
   g.closePath(); g.fill();
 }
 
+/** The flags a note type carries: its beam levels, and the hooks of the rest of its value. */
+const BEAM_LEVELS: Record<string, number> = { eighth: 1, '16th': 2, '32nd': 3, '64th': 4 };
+
 /** A rest, drawn at `x` on `s`'s staff, to engraving proportions (the whole rest 1.13 spaces
  *  wide hangs under the 2nd line from the top, the half sits on the middle one; the quarter's
- *  zigzag-and-bowl stands ~3 spaces tall centred on the middle line; the eighth is a slanted
- *  stem with one ball, the 16th two). */
+ *  zigzag-and-hook stands some 4.3 spaces tall centred on the middle line; the eighth and
+ *  shorter are a slanted stem carrying one hook a flag level — the eighth's hangs in the
+ *  third space, a 16th's second one in the second, a 32nd's also in the fourth and a 64th's
+ *  also in the first, so the stack stays centred on the middle line). */
 function drawRest(g: CanvasRenderingContext2D, e: NotationEvent, x: number, s: ScorePlane['staves'][number], color: string) {
   g.fillStyle = color; g.strokeStyle = color;
   const mid = s.top + GAP * 2;
@@ -158,27 +163,37 @@ function drawRest(g: CanvasRenderingContext2D, e: NotationEvent, x: number, s: S
   } else if (t === 'half') {
     g.fillRect(x - GAP * 0.565, mid - GAP * 0.5 - 0.5, GAP * 1.13, GAP * 0.5);
   } else if (t === 'quarter') {
-    g.lineWidth = 1.8; g.lineCap = 'round'; g.lineJoin = 'round';
+    // a stroke a quarter-space thick: the zigzag down to a waist on the middle line, then the
+    // hook swinging out right, round the bottom and back up inside
+    g.lineWidth = GAP * 0.27; g.lineCap = 'round'; g.lineJoin = 'round';
     g.beginPath();
-    g.moveTo(x - GAP * 0.4, mid - GAP * 1.45);
-    g.lineTo(x + GAP * 0.45, mid - GAP * 1.05);
-    g.lineTo(x - GAP * 0.15, mid + GAP * 0.15);
+    g.moveTo(x + GAP * 0.22, mid - GAP * 2.1);
+    g.lineTo(x + GAP * 0.94, mid - GAP * 1.1);
+    g.lineTo(x + GAP * 0.3, mid + GAP * 0.08);
     g.stroke();
     g.beginPath();
-    g.moveTo(x - GAP * 0.15, mid + GAP * 0.15);
-    g.bezierCurveTo(x + GAP * 0.3, mid + GAP * 0.4, x + GAP * 0.5, mid + GAP * 0.7, x + GAP * 0.18, mid + GAP * 0.95);
-    g.bezierCurveTo(x - GAP * 0.12, mid + GAP * 1.18, x - GAP * 0.52, mid + GAP * 0.9, x - GAP * 0.36, mid + GAP * 0.55);
-    g.bezierCurveTo(x - GAP * 0.26, mid + GAP * 0.82, x - GAP * 0.04, mid + GAP * 0.96, x + GAP * 0.18, mid + GAP * 0.85);
+    g.moveTo(x + GAP * 0.3, mid + GAP * 0.08);
+    g.bezierCurveTo(x + GAP * 0.8, mid + GAP * 0.3, x + GAP * 0.9, mid + GAP * 1.15, x + GAP * 0.54, mid + GAP * 1.72);
+    g.bezierCurveTo(x + GAP * 0.22, mid + GAP * 2.2, x - GAP * 0.26, mid + GAP * 2.0, x - GAP * 0.2, mid + GAP * 1.5);
     g.stroke();
   } else {
-    // eighth and shorter: a slanted stem with one ball per flag level, hung low on the left
-    const n = t === '16th' ? 2 : t === '32nd' ? 3 : 1;
-    g.lineWidth = 1.3;
-    g.beginPath();
-    g.moveTo(x + GAP * 0.55, mid - GAP * 1.2); g.lineTo(x - GAP * 0.3, mid + GAP * (0.35 + (n - 1) * 0.55));
-    g.stroke();
+    const n = BEAM_LEVELS[t] ?? 1;
+    const yTop = mid - (1.1 + Math.floor((n - 1) / 2)) * GAP, yFoot = mid + (n + 0.06) * GAP;
+    // the stem's x at height y: it slants from the top right to the foot on the left
+    const at = (y: number) => x + GAP * (0.66 - 0.6 * (y - yTop) / (yFoot - yTop));
+    g.lineCap = 'butt';
+    g.lineWidth = GAP * 0.2;
+    g.beginPath(); g.moveTo(at(yTop), yTop); g.lineTo(at(yFoot), yFoot); g.stroke();
     for (let i = 0; i < n; i++) {
-      g.beginPath(); g.ellipse(x - GAP * 0.28, mid + GAP * (0.42 + i * 0.55), GAP * 0.28, GAP * 0.2, -0.3, 0, Math.PI * 2); g.fill();
+      // each hook: a ball left of the stem, its tail running down the stem to a point
+      const hy = mid - (0.5 + Math.floor((n - 1) / 2) - i) * GAP, bx = x + GAP * 0.27, rx = GAP * 0.27, ry = GAP * 0.19;
+      g.beginPath();
+      g.moveTo(bx - rx, hy);
+      g.bezierCurveTo(bx - rx, hy - ry * 1.6, bx + rx * 0.3, hy - ry * 1.5, at(hy - GAP * 0.12), hy - GAP * 0.12);
+      g.lineTo(at(hy + GAP * 0.5), hy + GAP * 0.5);
+      g.lineTo(bx - rx * 0.5, hy + ry * 0.75);
+      g.bezierCurveTo(bx - rx * 1.15, hy + ry * 0.5, bx - rx * 1.15, hy + ry * 0.25, bx - rx, hy);
+      g.fill();
     }
   }
 }
@@ -292,10 +307,16 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
   const heads: { e: NotationEvent; x: number; y: number; d: number }[] = [];
   for (const e of score.events) {
     const x = rollX(G, e.onset);
-    if (x < G.kw - GAP * 3 || x > W + GAP * 3) continue;
+    // a note joins `heads` on screen or not: a beam is laid out from its whole run, so it
+    // keeps its shape as the run scrolls into view
+    const visible = x >= G.kw - GAP * 3 && x <= W + GAP * 3;
     if (e.rest) {
-      const s = plane.staves.find(s => s.staff === e.staff);
-      if (s) drawRest(g, e, x + GAP * 0.7, s, noteColor(e));
+      // a whole-measure rest sits in the middle of its bar; the others stand at their onset
+      const rx = e.measureRest ? rollX(G, e.onset + (score.measures.find(m => m.index === e.measure)?.units ?? 0) / 24) : x;
+      if (rx >= G.kw - GAP * 3 && rx <= W + GAP * 3) {
+        const s = plane.staves.find(s => s.staff === e.staff);
+        if (s) drawRest(g, e, rx + GAP * 0.7, s, noteColor(e));
+      }
       continue;
     }
     const { x: hx, y: hy } = scoreHead(G, plane, e);
@@ -307,7 +328,7 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
     // ledger lines: one short line per line position past the staff — the walk starts at the
     // first real line position outside the staff (bottomD ± 2) so an off-parity d (B3 on the
     // treble) still draws only the C4 line above it, never one through the notehead
-    if (d < s.bottomD || d > s.bottomD + 8) {
+    if (visible && (d < s.bottomD || d > s.bottomD + 8)) {
       g.fillStyle = line;
       if (d < s.bottomD) for (let dd = s.bottomD - 2; dd >= d; dd -= 2) {
         const y = s.top + STAFF_H - (dd - s.bottomD) * (GAP / 2);
@@ -320,94 +341,222 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
     }
     heads.push({ e, x: hx, y: hy, d });
   }
-  // beams: a run of eighth-or-shorter notes of one voice, each starting where the previous one
-  // ended (the notation's beat regions make such runs), shares a beam instead of carrying a
-  // flag each; isolated short notes keep theirs
-  const BEAM_LEVELS: Record<string, number> = { eighth: 1, '16th': 2, '32nd': 3, '64th': 4 };
-  const beamOf = new Map<number, { up: boolean; gi: number }>();
-  const beamGroups = new Map<number, number[]>();
-  {
-    let run: number[] = [], gi = 0;
-    const flush = () => {
-      if (run.length >= 2) {
-        const mid = plane.staves.find(s => s.staff === heads[run[0]].e.staff)?.midD ?? TREBLE_MID;
-        const avg = run.reduce((a, i) => a + heads[i].d, 0) / run.length;
-        const up = avg < mid;
-        for (const i of run) { beamOf.set(i, { up, gi }); }
-        beamGroups.set(gi, run);
-        gi++;
-      }
-      run = [];
-    };
-    for (let i = 0; i < heads.length; i++) {
-      const h = heads[i];
-      if (h.e.rest || !BEAM_LEVELS[h.e.noteType]) { flush(); continue; }
-      const prev = run.length ? heads[run[run.length - 1]] : null;
-      if (prev && h.e.staff === prev.e.staff && h.e.voice === prev.e.voice && Math.abs(h.e.onset - (prev.e.onset + prev.e.lenSteps)) < 0.26) run.push(i);
-      else { flush(); run = [i]; }
-    }
-    flush();
+  // Chords: the heads of one voice sounding together share a stem and count as one note of
+  // a beam, so a beamed chord pair beams as two and a chord's stem follows its farthest head
+  // instead of each head taking its own side of the middle line.
+  interface Chord {
+    heads: number[];
+    staff: 1 | 2; voice: 1 | 2; measure: number;
+    onset: number; end: number;
+    /** The chord's lowest and highest diatonic position. */
+    dLo: number; dHi: number;
+    /** Beam levels its shortest head needs: 0 for a quarter or longer. */
+    level: number;
+    /** The tuplet's notes-played count (3 for a triplet), 0 for a straight chord. */
+    tuplet: number;
   }
-  // glyph proportions follow engraving defaults (Bravura's metadata, in staff spaces): a
-  // notehead is 1.18 wide and 1.0 tall (the whole note 1.69), stems run 3.5 spaces from the
-  // head's edge (0.12 thick), beams are 0.5 thick with the secondary one a further 0.25 below
-  const stemTip = (h: { e: NotationEvent; x: number; y: number; d: number }, up: boolean) => {
-    const rx = GAP * (h.e.noteType === 'whole' ? 0.845 : 0.59);
-    return { x: up ? h.x + rx - 0.5 : h.x - rx + 0.5, y: h.y + (up ? -1 : 1) * GAP * 3.5 };
-  };
-  const BEAM_W = GAP * 0.5, BEAM_STEP = GAP * 0.75;
-  for (let hi = 0; hi < heads.length; hi++) {
-    const { e, x, y, d } = heads[hi];
-    const col = noteColor(e);
-    const whole = e.noteType === 'whole' || e.noteType === 'breve';
-    const hollow = whole || e.noteType === 'half';
-    const rx = GAP * (whole ? 0.845 : 0.59), ry = GAP * 0.5;
-    g.fillStyle = col; g.strokeStyle = col; g.lineWidth = 1.2;
-    g.beginPath();
-    g.ellipse(x, y, rx, ry, -0.32, 0, Math.PI * 2);
-    if (hollow) g.stroke(); else g.fill();
-    // stem: up on the right below the middle line, down on the left above it (whole notes none,
-    // beamed notes draw theirs with the group's beam) — it leaves the head's edge just off its
-    // centre line, so the stroke never pokes through the far side of a tilted ellipse
-    const bm = beamOf.get(hi);
-    const up = bm ? bm.up : d < (plane.staves.find(s => s.staff === e.staff)?.midD ?? TREBLE_MID);
-    const stemX = up ? x + rx - 0.5 : x - rx + 0.5, tipY = y + (up ? -1 : 1) * GAP * 3.5;
-    if (!whole && !bm) {
-      g.lineWidth = 1;
-      g.beginPath(); g.moveTo(stemX, y + (up ? -1 : 1) * GAP * 0.17); g.lineTo(stemX, Math.round(tipY) + 0.5); g.stroke();
-      g.lineWidth = 1.2;
-      const flags = BEAM_LEVELS[e.noteType] ?? 0;
-      for (let k = 0; k < flags; k++) drawFlag(g, stemX, Math.round(tipY), up, k, col);
+  const chords: Chord[] = [];
+  const tupletOf = (e: NotationEvent) => (e.tuplet ? e.tuplet[0] : 0);
+  for (let i = 0; i < heads.length; i++) {
+    const h = heads[i];
+    const last = chords[chords.length - 1];
+    if (last && last.staff === h.e.staff && last.voice === h.e.voice && last.onset === h.e.onset) {
+      last.heads.push(i);
+      last.end = Math.max(last.end, h.e.onset + h.e.lenSteps);
+      last.dLo = Math.min(last.dLo, h.d); last.dHi = Math.max(last.dHi, h.d);
+      last.level = Math.max(last.level, BEAM_LEVELS[h.e.noteType] ?? 0);
+      last.tuplet = last.tuplet || tupletOf(h.e);
+    } else {
+      chords.push({ heads: [i], staff: h.e.staff, voice: h.e.voice, measure: h.e.measure, onset: h.e.onset,
+        end: h.e.onset + h.e.lenSteps, dLo: h.d, dHi: h.d, level: BEAM_LEVELS[h.e.noteType] ?? 0, tuplet: tupletOf(h.e) });
     }
-    for (let i = 0; i < e.dots; i++) { g.beginPath(); g.arc(x + rx + GAP * 0.55 + i * GAP * 0.6, y - GAP * 0.22, 1.2, 0, Math.PI * 2); g.fill(); }
-    if (e.tuplet) {
+  }
+  const staffOf = (staff: 1 | 2) => plane.staves.find(s => s.staff === staff);
+  const midOf = (staff: 1 | 2) => staffOf(staff)?.midD ?? TREBLE_MID;
+  /** The y of diatonic position `d` on a chord's staff. */
+  const yOf = (c: Chord, d: number) => {
+    const s = staffOf(c.staff)!;
+    return s.top + STAFF_H - (d - s.bottomD) * (GAP / 2);
+  };
+  // a chord's stem goes up when its top sits nearer the middle line than its bottom does, and
+  // down otherwise (a chord balanced on the line takes down, as engraved)
+  const stemUp = (c: Chord) => c.dHi - midOf(c.staff) < midOf(c.staff) - c.dLo;
+  const wholeOf = (e: NotationEvent) => e.noteType === 'whole' || e.noteType === 'breve';
+  /** Where a chord's stem stands: at its first head's edge on the side it goes (up right, down
+   *  left), so it never pokes through the far side of the tilted head. */
+  const stemXOf = (c: Chord, up: boolean) => {
+    const rx = GAP * (wholeOf(heads[c.heads[0]].e) ? 0.845 : 0.59);
+    return Math.round(heads[c.heads[0]].x + (up ? rx - 0.5 : -rx + 0.5));
+  };
+
+  // Stems run 3.5 spaces from the head and are 1 px (an eighth of a space); beams are 0.5
+  // thick, each further level 0.75 beyond the one before.
+  const STEM = GAP * 3.5, STEM_MIN = GAP * 3;
+  const BEAM_W = GAP * 0.5, BEAM_STEP = GAP * 0.75;
+  /**
+   * The beam of a run, as the end point of each stem: one straight line. It takes the slope
+   * of the notes, capped — an octave at full slope is a smear, and beams taller than the gap
+   * between close notes would land on their neighbours — then slides out to the nearest
+   * position that leaves every stem `STEM_MIN` at least, so a note that leaps away from the
+   * rest gets the long stem instead of dragging the beam off the group. Of that line, the
+   * least-squares one and the flat one, the one whose stems sit nearest their natural length
+   * wins.
+   */
+  const beamTips = (run: Chord[], up: boolean): number[] => {
+    const dir = up ? -1 : 1;
+    const x = run.map(c => rollX(G, c.onset));
+    const far = run.map(c => yOf(c, up ? c.dHi : c.dLo));
+    const n = x.length, span = x[n - 1] - x[0];
+    let cap = 0;
+    for (let i = 1; i < n; i++) cap += Math.min(GAP, 0.6 * (x[i] - x[i - 1]));
+    const clamp = (slope: number) => (span > 0 ? Math.max(-cap / span, Math.min(cap / span, slope)) : 0);
+    let sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (let i = 0; i < n; i++) { sx += x[i]; sy += far[i]; sxx += x[i] * x[i]; sxy += x[i] * far[i]; }
+    const fit = n * sxx - sx * sx > 0 ? (n * sxy - sx * sy) / (n * sxx - sx * sx) : 0;
+    let best = far.map(y => y + dir * STEM), bestCost = Infinity;
+    for (const slope of [clamp((far[n - 1] - far[0]) / (span || 1)), clamp(fit), 0]) {
+      // the line of this slope nearest the notes that still leaves every stem its minimum
+      let c0 = dir < 0 ? Infinity : -Infinity;
+      for (let i = 0; i < n; i++) {
+        const limit = far[i] + dir * STEM_MIN - slope * (x[i] - x[0]);
+        c0 = dir < 0 ? Math.min(c0, limit) : Math.max(c0, limit);
+      }
+      const ys = x.map(xi => c0 + slope * (xi - x[0]));
+      let cost = 0;
+      for (let i = 0; i < n; i++) {
+        // how far this stem sits from its natural length (short ones count triple)
+        const off = dir * (ys[i] - far[i]) - STEM;
+        cost += off < 0 ? 3 * off * off : off * off;
+      }
+      if (cost < bestCost) { bestCost = cost; best = ys; }
+    }
+    return best;
+  };
+
+  // beams: a run of eighth-or-shorter chords of one voice, each starting where the previous
+  // one ended, shares a beam instead of carrying a flag each. A run stays inside one beat of
+  // the meter (a dotted quarter in 6/8 and its kin) and a tuplet beams alone — except that
+  // plain eighths beam for as far as they run on inside a bar: all of it in 2/4 and 3/4, two
+  // beats (the half-bar) in 4/4. A barline ends a run, as does a rest, a longer note or a gap.
+  const beat = (Math.max(192 / score.timeDen, 48) * (score.timeNum % 3 === 0 && score.timeDen >= 8 ? 3 : 1)) / 12;
+  // a quarter-note meter whose beats pair off: an even count that is not compound (6/4)
+  const pairsBeats = score.timeDen === 4 && score.timeNum % 2 === 0 && score.timeNum % 3 !== 0;
+  // how far a run of plain eighths may reach: the whole bar in a meter of up to three beats
+  const eighthSpan = score.timeNum <= 3 ? score.timeNum * beat : pairsBeats ? 2 * beat : beat;
+  /** Whether every chord of `group` starts inside one span of `span` steps. */
+  const inOne = (group: Chord[], span: number) => {
+    const b = Math.floor(group[0].onset / span + 1e-3);
+    return group.every(c => Math.floor(c.onset / span + 1e-3) === b);
+  };
+  const fits = (group: Chord[]) =>
+    (group.every(c => c.level === 1 && !c.tuplet) && inOne(group, eighthSpan)) || inOne(group, beat);
+  const beamGroups: Chord[][] = [];
+  const beamOf = new Map<Chord, { up: boolean; y: number; x: number }>();
+  {
+    const close = (group: Chord[]) => {
+      if (group.length < 2) return; // a lone chord keeps its flags
+      // the group's stems point away from the bulk of its notes
+      let sum = 0, n = 0;
+      for (const c of group) for (const i of c.heads) { sum += heads[i].d; n++; }
+      const up = sum / n < midOf(group[0].staff);
+      const ys = beamTips(group, up);
+      group.forEach((c, i) => beamOf.set(c, { up, y: ys[i], x: stemXOf(c, up) }));
+      beamGroups.push(group);
+    };
+    let run: Chord[] = [];
+    for (const c of chords) {
+      const prev = run[run.length - 1];
+      const joins = c.level > 0 && !!prev && prev.staff === c.staff && prev.voice === c.voice && prev.measure === c.measure
+        && prev.tuplet === c.tuplet && Math.abs(c.onset - prev.end) < 0.26;
+      if (!joins) {
+        close(run);
+        run = c.level > 0 ? [c] : [];
+        continue;
+      }
+      // the new chord may narrow the span the run may cover (a 16th after eighths): the chords
+      // that no longer fit with it close as their own group
+      let k = 0;
+      while (k < run.length && !fits([...run.slice(k), c])) k++;
+      close(run.slice(0, k));
+      run = [...run.slice(k), c];
+    }
+    close(run);
+  }
+
+  // heads, then each chord's stem (to its flag, or into the beam), augmentation dots, tuplet
+  // numbers and accidentals
+  for (let ci = 0; ci < chords.length; ci++) {
+    const c = chords[ci], first = heads[c.heads[0]];
+    if (first.x < G.kw - GAP * 3 || first.x > W + GAP * 3) continue;
+    const bm = beamOf.get(c), up = bm ? bm.up : stemUp(c);
+    const whole = wholeOf(first.e);
+    const ry = GAP * 0.5;
+    for (const i of c.heads) {
+      const { e, x, y, d } = heads[i];
+      const col = noteColor(e), w = wholeOf(e);
+      const hrx = GAP * (w ? 0.845 : 0.59);
+      g.fillStyle = col; g.strokeStyle = col; g.lineWidth = 1.2;
+      g.beginPath();
+      g.ellipse(x, y, hrx, ry, -0.32, 0, Math.PI * 2);
+      if (w || e.noteType === 'half') g.stroke(); else g.fill();
+      for (let k = 0; k < e.dots; k++) {
+        // a dot sits in a space: on a line note it steps up into the one above
+        const onLine = (d - staffOf(c.staff)!.bottomD) % 2 === 0;
+        g.beginPath(); g.arc(x + hrx + GAP * 0.55 + k * GAP * 0.6, y + (onLine ? -GAP / 2 : 0), 1.2, 0, Math.PI * 2); g.fill();
+      }
+      if (e.accidental) drawAccidental(g, e.accidental, x - hrx - GAP * 1.1, y, col);
+    }
+    const farY = yOf(c, up ? c.dHi : c.dLo);
+    const tipY = bm ? bm.y : farY + (up ? -1 : 1) * STEM;
+    if (!whole) {
+      const col = noteColor(first.e);
+      // the stem leaves the head's edge just off its centre line, so it never pokes through
+      // the far side of the tilted ellipse: up on the right, down on the left
+      const stemX = stemXOf(c, up);
+      const from = farY + (up ? -1 : 1) * GAP * 0.17;
+      g.fillStyle = col;
+      g.fillRect(stemX, Math.min(from, tipY), 1, Math.abs(tipY - from));
+      if (!bm) for (let k = 0; k < c.level; k++) drawFlag(g, stemX + 0.5, Math.round(tipY), up, k, col);
+    }
+    // a tuplet's number once, at the head of its run: 3 for a triplet, 5 for a quintuplet
+    const prev = chords[ci - 1];
+    const leads = !prev || !prev.tuplet || prev.tuplet !== c.tuplet || prev.staff !== c.staff || prev.voice !== c.voice
+      || prev.measure !== c.measure || Math.abs(c.onset - prev.end) >= 0.26;
+    if (c.tuplet && leads) {
       g.font = 'italic 600 10px "Geist Mono Variable", "Geist Mono", monospace';
       g.fillStyle = rgba(ink, 0.85);
-      g.fillText('3', x + (up ? GAP * 0.9 : -GAP * 1.2), tipY + (up ? -GAP * 0.6 : GAP * 1.4));
-      g.fillStyle = col;
+      g.fillText(String(c.tuplet), first.x + (up ? GAP * 0.9 : -GAP * 1.2), tipY + (up ? -GAP * 0.6 : GAP * 1.4));
     }
-    if (e.accidental) drawAccidental(g, e.accidental, x - rx - GAP * 1.1, y, col);
   }
-  // the beams themselves: stems drawn to the group's tip line, the primary stroke joining the
-  // first and last tips, a second stroke where two neighbouring notes are 16ths or shorter
-  for (const idxs of beamGroups.values()) {
-    const bm = beamOf.get(idxs[0])!, dir = bm.up ? -1 : 1;
-    const tips = idxs.map(i => ({ h: heads[i], t: stemTip(heads[i], bm.up) }));
-    for (const { h, t } of tips) {
-      g.strokeStyle = noteColor(h.e); g.lineWidth = 1.3;
-      g.beginPath(); g.moveTo(t.x, h.y - 0.5); g.lineTo(t.x, Math.round(t.y) + 0.5); g.stroke();
-    }
-    const quad = (a: { x: number; y: number }, b: { x: number; y: number }, off: number, col: string) => {
-      g.fillStyle = col;
+  // the beams themselves: a quad along the stems' end points, a stroke per level two
+  // neighbouring chords share, and a short stub where a chord's extra level finds no
+  // neighbour to continue to (the 16th of a dotted-eighth pair)
+  for (let gi = 0; gi < beamGroups.length; gi++) {
+    const run = beamGroups[gi];
+    const dir = beamOf.get(run[0])!.up ? -1 : 1;
+    const tips = run.map(c => ({ x: beamOf.get(c)!.x, y: beamOf.get(c)!.y }));
+    const slope = (tips[run.length - 1].y - tips[0].y) / (tips[run.length - 1].x - tips[0].x || 1);
+    const col = (k: number) => noteColor(heads[run[k].heads[0]].e);
+    const quad = (a: { x: number; y: number }, b: { x: number; y: number }, off: number, color: string) => {
+      g.fillStyle = color;
       g.beginPath();
       g.moveTo(a.x, a.y + off); g.lineTo(b.x, b.y + off);
       g.lineTo(b.x, b.y + off + dir * BEAM_W); g.lineTo(a.x, a.y + off + dir * BEAM_W);
       g.closePath(); g.fill();
     };
-    quad(tips[0].t, tips[tips.length - 1].t, 0, noteColor(heads[idxs[0]].e));
-    for (let k = 1; k < idxs.length; k++) {
-      const lvl = Math.min(BEAM_LEVELS[heads[idxs[k - 1]].e.noteType] ?? 1, BEAM_LEVELS[heads[idxs[k]].e.noteType] ?? 1);
-      for (let L = 1; L < lvl; L++) quad(tips[k - 1].t, tips[k].t, dir * L * BEAM_STEP, noteColor(heads[idxs[k]].e.noteType === heads[idxs[k - 1]].e.noteType ? heads[idxs[k - 1]].e : heads[idxs[k]].e));
+    quad(tips[0], tips[tips.length - 1], 0, col(0));
+    for (let k = 0; k < tips.length; k++) {
+      const thruL = k > 0 ? Math.min(run[k - 1].level, run[k].level) : 0;
+      const thruR = k < run.length - 1 ? Math.min(run[k].level, run[k + 1].level) : 0;
+      for (let L = 1; L < run[k].level; L++) {
+        const off = dir * L * BEAM_STEP;
+        if (L < thruL) quad(tips[k - 1], tips[k], off, col(k));
+        else if (L >= thruR) {
+          // continued by neither side: a stub, pointing back into the group
+          const to = k > 0 ? -1 : 1, len = Math.min(GAP * 1.5, Math.abs(tips[k + to].x - tips[k].x) * 0.5);
+          quad(tips[k], { x: tips[k].x + to * len, y: tips[k].y + to * len * slope }, off, col(k));
+        }
+      }
     }
   }
   // ties: an arc from each chain's first piece to the piece that stops it (same note, same staff)
