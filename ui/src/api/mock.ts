@@ -7,6 +7,7 @@ import { MOCK_STORE, mockStoreCatalog } from './mockStore';
 import { askUrl, DISCORD_URL, DOCS_URL, MAX_ASK_URL, REPO_URL, type AskService } from '../lib/askLink';
 import { newClip } from '../lib/clipOps';
 import { foldTempo } from '../lib/loopFit';
+import { loop16Of } from '../lib/pattern';
 import { modeOf, projectKeyFromNotes } from '../lib/projectKey';
 import { chordsOfNotes, feeds, finishChords, soundingNotes, uncovered } from '../lib/chordCoach';
 import { audibleInserts } from '../lib/routing';
@@ -2615,7 +2616,9 @@ export class MockBackend implements Backend {
     // the notes as they play, one channel: a channel loop repeats its cell across the pattern
     // and that channel's own notes from the loop step on are dropped (model.rs `played_notes`,
     // minus the cross-channel bookkeeping the notation never sees)
-    const loop = pat.channelLoops?.[String(a.ch)] ?? 0;
+    // the loop counts the channel's own lane steps: convert to 16ths (model.rs `loop_16ths`),
+    // so a non-default lane rate repeats at the right places here as the engine does
+    const loop = loop16Of(pat, a.ch);
     const steps = Math.round(pat.len * 4);
     let sounding: Note[] = [];
     if (loop > 0 && loop < steps) {

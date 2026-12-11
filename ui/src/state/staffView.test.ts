@@ -47,7 +47,8 @@ describe('the Score view read (mock staff_view)', () => {
   it('a read is not an edit: the project and its revision stay put', async () => {
     const r = await mock.musicxmlImport({ path: FILE, parts: [0] });
     await sync();
-    const before = store.S.project, rev = store.S.revision;
+    // a clone: `store.S.project` is a live reference the store merges into in place
+    const before = JSON.parse(JSON.stringify(store.S.project)), rev = store.S.revision;
     await mock.staffView({ pattern: r.patternId, ch: r.channelIds[0] });
     await sync(); // pull the backend's own state in: a read that had touched it would show here
     expect(store.S.revision).toBe(rev);
@@ -107,5 +108,18 @@ describe('the Score view read (mock staff_view)', () => {
     expect(r.dropped).toBe(1);
     const sharps = r.score.events.filter(e => !e.rest && e.midi === 61).map(e => e.accidental);
     expect(sharps).toEqual(['sharp']);
+  });
+
+  it('a channel loop counts its own lane steps: repeats land where the engine folds them', async () => {
+    const ch = 4641, pid = 4642;
+    const note = (p: number, step: number) => ({ ch, step, len: 4, p, v: 0.9, trig: false });
+    await mock.applyOps([
+      { op: 'putChannel', channel: { id: ch, name: 'Rate', kind: 'keys', color: '#e0a44a', vol: 0.79, pan: 0, mute: false, solo: false, insert: null, keys: { instrument: 'grand-piano', dynamics: 100 }, root: 60 } },
+      // a 1/32 lane (8 steps per beat): its loop of 4 lane steps is 2 sixteenths
+      { op: 'putPattern', pattern: { id: pid, name: 'Rate', color: '#7c8cf8', bar: 4, len: 4, minLen: 4, channelLoops: { [String(ch)]: 4 }, channelRates: { [String(ch)]: 8 }, notes: [note(60, 0)] } },
+    ]);
+    const r = await mock.staffView({ pattern: pid, ch });
+    const onsets = r.score.events.filter(e => !e.rest).map(e => e.onset);
+    expect(onsets).toEqual([0, 2, 4, 6, 8, 10, 12, 14]);
   });
 });

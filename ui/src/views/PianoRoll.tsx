@@ -19,7 +19,7 @@ import { clipOfPattern, patBeatAt, songBeatIn } from '../lib/patLoop';
 import { rgba, T, themeVersion } from '../ui/theme';
 import { curBeat, patRecState, patRecSteps } from '../state/telemetry';
 import { clamp, panText } from '../lib/format';
-import { autoRollSnap, barOf, duplicateRight, rotateRollNotes, barLenMap, keyOf, noteAt, noteWidth, notesText, ROLL_SNAPS, ROLL_SNAPS_TRIPLET, rollSnapName, scaleMask, stepsOf, transpose, velOf } from '../lib/pattern';
+import { autoRollSnap, barOf, duplicateRight, loop16Of, rotateRollNotes, barLenMap, keyOf, noteAt, noteWidth, notesText, ROLL_SNAPS, ROLL_SNAPS_TRIPLET, rollSnapName, scaleMask, stepsOf, transpose, velOf } from '../lib/pattern';
 import { compiledSig } from '../lib/signatures';
 import { noteName } from '../lib/pitch';
 
@@ -349,7 +349,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     if (sp) {
       // the Score view: the same canvas, the engine's notation over the same time axis — drawn
       // with the layout its own answer named, so a layout switch never meets the old score
-      drawScore(g, w, h, sp.score, geo(), { layout: sp.layout, ch: rawOf(ch()), notes: chanNotes(), sel: sel(), barSteps: barOf(pt()) * 4, loop: pt().channelLoops?.[ch().id] });
+      drawScore(g, w, h, sp.score, geo(), { layout: sp.layout, ch: rawOf(ch()), notes: chanNotes(), sel: sel(), barSteps: barOf(pt()) * 4, loop: loop16Of(pt(), ch().id) });
       cv.dataset.recNotes = '0';
       return;
     }
@@ -737,7 +737,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     }
     // the drawn onset is the notation's quantized one: match it against the stored notes with
     // the quantization slack, not the roll's exact-hit epsilon
-    const i = scoreNoteAt(notesRaw(), ch().id, rawOf(ch()), hit.midi, hit.onset, pt().channelLoops?.[ch().id]);
+    const i = scoreNoteAt(notesRaw(), ch().id, rawOf(ch()), hit.midi, hit.onset, loop16Of(pt(), ch().id));
     if (i < 0) {
       // an unquantized straggler whose head is gone: a plain click clears, a modified one keeps
       if (!add) setSel(new Set<number>());

@@ -1593,6 +1593,20 @@ mod tests {
     }
 
     #[test]
+    fn the_gapped_run_round_trips_as_written() {
+        // The gapped chain's review ask: what the exporter writes must keep the middle note
+        // where and how long the notation laid it — an accepted (and re-timed) run would
+        // write it at 32 for 32 instead of the file's 34 for 30.
+        let at = |units: u32| (units as f64 / 12.0) as f32;
+        let notes = [n(60, at(0), at(32)), n(62, at(34), at(30)), n(64, at(64), at(32))];
+        let score = crate::notation::notate(&notes, 4.0, 9.0, Some(0), 1);
+        let xml = String::from_utf8(write(&score, None, "Piano", None)).expect("utf8");
+        let f = parse(xml.as_bytes()).expect("parse");
+        let got: Vec<(u8, u32, u32)> = strip_rests(join_ties(&f.parts[0].measures[0].notes));
+        assert_eq!(got, vec![(60, 0, 32), (62, 34, 30), (64, 64, 32)], "each note back at its own place and length: {got:?}");
+    }
+
+    #[test]
     fn a_negative_duration_is_refused() {
         // A broken file could round a fractional forward against a negative note duration
         // into a reversed span and underflow the subtraction. The sign is refused before
