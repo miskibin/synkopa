@@ -18,6 +18,11 @@
  └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
+The UI's real-engine command map is in `ui/src/api/commandBackend.ts`. Tauri supplies its
+command/event transport and native window, telemetry and file-dialog operations. A browser
+host can reuse that map with its own transport and platform operations. This is a client-side
+boundary, not a server API or permission list; the browser mock remains the test backend.
+
 Rules that keep it fast:
 
 * **The audio callback never allocates, locks or does I/O.** Structure changes
