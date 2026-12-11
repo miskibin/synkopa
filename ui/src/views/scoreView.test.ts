@@ -484,12 +484,12 @@ describe('scoreYToD', () => {
     // just above the treble staff's bottom line the treble still answers
     expect(scoreYToD(P.staves[0].top + 44, P, 'grand', 0)).toBe(27); // B3
   });
-  it('a single-staff layout keeps the edit on the staff the engine notates', () => {
+  it('a single-staff layout reads the full pitch range (the engine notates every pitch there)', () => {
     const one = scorePlane(400, 'treble', score([ev({})]));
-    expect(scoreYToD(one.staves[0].top + 56, one, 'treble', 0)).toBe(28); // clamped to C4
+    expect(scoreYToD(one.staves[0].top + 56, one, 'treble', 0)).toBe(24); // below the staff: F3, unclamped
+    expect(scoreYToD(one.staves[0].top - 4, one, 'treble', 0)).toBe(39); // above it: G5, unclamped
     const bass = scorePlane(400, 'bass', score([ev({ staff: 2, step: 4, octave: 2, midi: 43 })]));
-    expect(scoreYToD(bass.staves[0].top - 4, bass, 'bass', 0)).toBe(27); // above the staff: clamped to B3
+    expect(scoreYToD(bass.staves[0].top - 36, bass, 'bass', 0)).toBe(35); // the old B3 cap is gone: high positions read as written
     expect(scoreYToD(bass.staves[0].top + 8, bass, 'bass', 0)).toBe(24); // inside it: untouched (F3)
-
   });
 });

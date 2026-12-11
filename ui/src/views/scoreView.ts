@@ -175,9 +175,9 @@ export function scoreYToD(y: number, P: ScorePlane, layout: 'grand' | 'treble' |
     if (d < best) { best = d; s = st; }
   }
   const raw = Math.round(s.bottomD + (STAFF_H - (y - s.top)) / (GAP / 2));
-  const lo = layout === 'treble' ? dia(0, 4) : -Infinity; // C4: below, the engine notates staff 2
-  const hi = layout === 'bass' ? dia(6, 3) : Infinity; // B3: above, the engine notates staff 1
-  return Math.min(hi, Math.max(lo, diaClamp(raw, fifths)));
+  void layout; // a single-staff layout notates every pitch (split 0/128): no band clamp —
+  // the grand's own two staves bound the reading, and MIDI's range is diaClamp's
+  return diaClamp(raw, fifths);
 }
 /** Keeps `d` where diaToMidi stays inside MIDI's 0..127. */
 const diaClamp = (d: number, fifths: number) => {

@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Channel, Note, NotationEvent, NotationScore, Op, Pattern } from '../api/types';
 import { KW, type Mods, type Pt, type RollCtx, type RollMove } from './roll/types';
 import { scoreHeadW, scorePlane } from './scoreView';
-import { moveDiatonic, scoreDown, scoreErase, scoreKey, scoreWheel, type ScoreEnv } from './scoreEdit';
+import { endScoreGesture, moveDiatonic, scoreDown, scoreErase, scoreGestureOpen, scoreKey, scoreWheel, type ScoreEnv } from './scoreEdit';
 
 const wheelCalls: { key: string; label: string; ops: Op[] }[] = [];
 vi.mock('../state/edit', () => ({
@@ -54,6 +54,8 @@ interface Rec {
 
 /** The fake context (grid.test.ts's shape) plus the score env around it. */
 function makeEnv(notes: Note[], fifths = 0) {
+  endScoreGesture(); // a prior test's drag must not suppress this one's keys
+  scoreWheel(envClear(), { clientX: -40000, clientY: -40000, deltaY: 0, deltaX: 0, deltaMode: 0, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false } as unknown as WheelEvent); // off-head: clears a leaked wheel binding, touches nothing
   const rec: Rec = {
     says: [], sels: [], commits: [], gestures: [],
     held: null, cursors: [], previews: [],
@@ -120,6 +122,20 @@ function makeEnv(notes: Note[], fifths = 0) {
     wheelAcc: 0,
   };
   return { ctx, env, rec, live, drag: () => drag, sel: () => sel };
+}
+/** An env over nothing, for the module-state resets makeEnv performs before it exists. */
+function envClear(): ScoreEnv {
+  const pat = { id: 7, name: 'P', color: '#fff', len: 64, notes: [] } as unknown as Pattern;
+  const sp = { score: scoreOf([]), layout: 'grand' as const };
+  return {
+    ctx: {
+      pt: () => pat, ch: () => CH, notes: () => [], chanNotes: () => [], chans: () => new Map(),
+      geo: () => GEO, snap: () => 1, sel: () => new Set(),
+    } as unknown as RollCtx,
+    posOf: e => ({ x: e.clientX, y: e.clientY, step: (e.clientX - GEO.kw - 4000 * GEO.pps) / GEO.pps }),
+    geo: () => GEO, sp: () => sp, plane: () => scorePlane(400, 'grand', sp.score),
+    setPreview: () => {}, setCaret: () => {}, setGhost: () => {}, wheelAcc: 0,
+  };
 }
 
 /** Canvas y of a staff position (C4 = 28 …) on the test plane, and a press there. */
@@ -315,5 +331,76 @@ describe('scoreWheel and scoreKey', () => {
     expect(scoreKey(empty.env, keyEv({ key: '5' }))).toBe(true);
     expect(empty.rec.says.at(-1)).toBe('No selection');
     expect(scoreKey(empty.env, keyEv({ key: 'ArrowUp' }))).toBe(false);
+  });
+});
+
+describe('review round: the gesture fixes', () => {
+  it('Shift+drag one head of a selected group clones each note once', () => {
+    const c = makeEnv([note(0, 60), note(4, 64)]);
+    c.ctx.setSel(new Set([0, 1]), true);
+    scoreDown(c.env, ptr(atEnv(c.env, 0, 28), { shift: true }));
+    c.drag()?.move(mv(atEnv(c.env, 2, 30), { shift: true }));
+    c.drag()?.up(mv(atEnv(c.env, 2, 30), { shift: true }));
+    expect(c.live).toHaveLength(4); // two selected notes, one copy each — not three for one
+    // the copies moved with the drag (+2 steps, +2 degrees): 60→64 and 64→67
+    expect(c.live.map(n => n.p).sort((a, b) => (a ?? 0) - (b ?? 0)).join()).toBe('60,64,64,67');
+  });
+
+  it('a press below the head keeps a horizontal drag at the grabbed pitch', () => {
+    const c = makeEnv([note(0, 60)]);
+    const pressY = yOf(c.env, 28) + 8; // scoreHit's radius reaches 8 px below the centre
+    scoreDown(c.env, ptr({ x: GEO.kw, y: pressY, step: 0, key: 60 }));
+    c.drag()?.move(mv({ x: GEO.kw + 4 * GEO.pps, y: pressY, step: 4, key: 60 }));
+    expect(notesOf(c.rec.gestures[0]).at(-1)?.p).toBe(60); // horizontal only: no pitch drift
+    c.drag()?.up(mv({ x: GEO.kw + 4 * GEO.pps, y: pressY, step: 4, key: 60 }));
+  });
+
+  it('a right-click between two close chord heads deletes the nearest one alone', () => {
+    const c = makeEnv([note(0, 64), note(0, 67)]); // E4 + G4: heads 8 px apart on one staff
+    scoreDown(c.env, ptr(atEnv(c.env, 0, 29), { button: 2 })); // centred between them
+    expect(c.live).toHaveLength(1); // one went, not both
+    c.drag()?.up(mv(atEnv(c.env, 0, 29)));
+    expect(c.live).toHaveLength(1);
+  });
+
+  it('a wheel burst keeps applying to the note it started on', () => {
+    wheelCalls.length = 0;
+    const c = makeEnv([note(0, 60)]);
+    const wheel = (over: Partial<WheelEvent>) => scoreWheel(c.env, ({ clientX: atEnv(c.env, 0, 28).x, clientY: atEnv(c.env, 0, 28).y, deltaY: -120, deltaX: 0, deltaMode: 0, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...over } as unknown as WheelEvent));
+    expect(wheel({})).toBe(true); // the first notch: 60 up a degree
+    expect((wheelCalls.at(-1)?.ops.at(0) as { pattern: { notes: Note[] } }).pattern.notes[0].p).toBe(62);
+    // the write lands in the live pattern while the engraving still shows the old head: mirror
+    // it, so the next notch meets exactly the stale-engraving-meets-live-notes state
+    c.live.splice(0, c.live.length, { ...c.live[0], p: 62 });
+    expect(wheel({})).toBe(true); // the second: the burst stays bound to that note through the stale head
+    expect((wheelCalls.at(-1)?.ops.at(0) as { pattern: { notes: Note[] } }).pattern.notes[0].p).toBe(64);
+    expect(wheel({ clientX: 2, clientY: 2 })).toBe(false); // away from a head: released, scroll keeps it
+  });
+
+  it('keyboard edits are suppressed while a pointer drag is open, and work again after', () => {
+    const c = makeEnv([note(0, 60), note(4, 64)]);
+    c.ctx.setSel(new Set([1]), true);
+    scoreDown(c.env, ptr(atEnv(c.env, 4, 30))); // grab E4: a drag is open
+    expect(scoreGestureOpen()).toBe(true);
+    expect(scoreKey(c.env, keyEv({ key: 'Delete' }))).toBe(false); // suppressed
+    expect(c.live).toHaveLength(2); // the drag's note array won
+    endScoreGesture(); // the release
+    expect(scoreGestureOpen()).toBe(false);
+    expect(scoreKey(c.env, keyEv({ key: 'Delete' }))).toBe(true);
+    expect(c.live).toHaveLength(1);
+  });
+
+  it('blur finishes an open drag: later moves are inert and the undo step closed once', () => {
+    const c = makeEnv([note(0, 60)]);
+    scoreDown(c.env, ptr(atEnv(c.env, 0, 28)));
+    const g = c.rec.gestures[0];
+    endScoreGesture(); // the blur path
+    expect(g.ended).toBe(1);
+    const applied = g.opss.length;
+    c.drag()?.move(mv(atEnv(c.env, 4, 30))); // a stray move after the blur: must not apply
+    expect(g.opss.length).toBe(applied);
+    endScoreGesture(); // idempotent
+    expect(g.ended).toBe(1);
+    expect(scoreGestureOpen()).toBe(false);
   });
 });
