@@ -23,8 +23,9 @@ describe('scoreKeyAllowed', () => {
     // typing keyboard, palette, playlist zoom (Ctrl = App.tsx:253,251,248,252,256,157,174,280,276)
     for (const key of ['s', 'z', 'y', 'h', 'm', 'n', 'o', 'f', 't', 'k', '=', '-', '+'])
       expect(scoreKeyAllowed(K(key, 'Key' + key.toUpperCase(), { c: true })), 'Ctrl+' + key).toBe(true);
-    // Ctrl+Shift: export dialog, new project, redo, clone pattern (App.tsx:254,251,248,241)
-    for (const key of ['r', 'n', 'z', 'c', 's'])
+    // Ctrl+Shift: export dialog, new project, redo, clone pattern, route to consecutive
+    // inserts (App.tsx:254,251,248,241,245)
+    for (const key of ['r', 'n', 'z', 'c', 's', 'l'])
       expect(scoreKeyAllowed(K(key, 'Key' + key.toUpperCase(), { c: true, s: true })), 'Ctrl+Shift+' + key).toBe(true);
     // Ctrl+Alt: MIDI mapping browser, export in place (App.tsx:150,247)
     for (const key of ['m', 'e'])
