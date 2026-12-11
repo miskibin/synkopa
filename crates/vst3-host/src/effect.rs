@@ -60,9 +60,9 @@ use crate::{main_thread, Vst3Error};
 
 /// Audio buses of one direction a plugin may declare (sidechains etc.); only
 /// bus 0 carries audio, the others get silence / a scratch sink.
-const MAX_BUSES: usize = 8;
+const MAX_BUSES: usize = 128;
 /// Channels one of those extra buses may declare.
-const MAX_BUS_CHANNELS: u32 = 32;
+const MAX_BUS_CHANNELS: u32 = 64;
 /// Parameters the controller may list.
 const MAX_PARAMS: i32 = 1 << 16;
 
@@ -160,7 +160,7 @@ fn read_bus_layout(component: &ComPtr<IComponent>) -> BusLayout {
     // out-parameter. Nonsense answers produce a layout that is then refused.
     unsafe {
         let read = |direction: i32| -> Vec<u32> {
-            let count = component.getBusCount(MediaTypes_::kAudio as i32, direction).clamp(0, 64);
+            let count = component.getBusCount(MediaTypes_::kAudio as i32, direction).clamp(0, MAX_BUSES as i32 + 1);
             (0..count)
                 .map(|index| {
                     let mut info: BusInfo = std::mem::zeroed();
@@ -1587,6 +1587,15 @@ mod tests {
         assert!(mono.check_instrument().is_ok(), "a mono output is copied to both sides");
         let sidechained = BusLayout { inputs: vec![2], outputs: vec![2, 2, 2], event_inputs: 2 };
         assert!(sidechained.check_instrument().is_ok());
+        // Drum samplers and multitimbral instruments commonly expose dozens of outputs.
+        let multi = BusLayout { inputs: vec![], outputs: vec![2; 64], event_inputs: 1 };
+        assert!(multi.check_instrument().is_ok());
+        let mut io = Io::new(&multi, 128);
+        io.wire();
+        assert_eq!(io.out_buses.len(), 64);
+        assert_eq!(io.out_ptrs.len(), 128);
+        let oversized = BusLayout { inputs: vec![], outputs: vec![2; MAX_BUSES + 1], event_inputs: 1 };
+        assert!(oversized.check_instrument().is_err());
         let deaf = BusLayout { inputs: vec![2], outputs: vec![2], event_inputs: 0 };
         assert!(deaf.check_instrument().unwrap_err().contains("no notes"));
         let mute = BusLayout { inputs: vec![], outputs: vec![], event_inputs: 1 };
