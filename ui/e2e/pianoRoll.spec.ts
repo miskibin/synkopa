@@ -391,6 +391,6 @@ test('Score does not display another channel or fall back to the roll while nota
   await channels.selectOption(next!);
   await expect(grid).toHaveAttribute('data-score-state', 'loading');
   await expect(grid).toHaveAttribute('data-score-state', 'ready');
-  await roll.getByRole('button', { name: 'Piano Roll', exact: true }).click();
+  await roll.getByRole('button', { name: 'Roll', exact: true }).click();
   await expect(grid).toHaveAttribute('data-score-state', 'roll');
 });
