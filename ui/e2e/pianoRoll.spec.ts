@@ -378,10 +378,10 @@ test('Score does not display another channel or fall back to the roll while nota
   await app.evaluate(() => {
     const mock = (window as unknown as { __waveMock: import('../src/api/mock').MockBackend }).__waveMock;
     const original = mock.staffView.bind(mock);
-    mock.staffView = async args => {
-      await new Promise<void>(resolve => setTimeout(resolve, 600));
-      return original(args);
-    };
+    const gate = new Promise<void>(resolve => {
+      (window as unknown as { __releaseScore: () => void }).__releaseScore = resolve;
+    });
+    mock.staffView = async args => { await gate; return original(args); };
   });
   const channels = roll.locator('select.chsel');
   const current = await channels.inputValue();
@@ -390,6 +390,7 @@ test('Score does not display another channel or fall back to the roll while nota
   expect(next).toBeTruthy();
   await channels.selectOption(next!);
   await expect(grid).toHaveAttribute('data-score-state', 'loading');
+  await app.evaluate(() => (window as unknown as { __releaseScore: () => void }).__releaseScore());
   await expect(grid).toHaveAttribute('data-score-state', 'ready');
   await roll.getByRole('button', { name: 'Roll', exact: true }).click();
   await expect(grid).toHaveAttribute('data-score-state', 'roll');
