@@ -501,7 +501,10 @@ function Roll(props: { z: number; docked?: boolean }) {
   };
   const rulerMarker = createMemo(rulerStart);
   const drawRulerNow = () => {
-    const W = gridW(); if (!rulerCv || W <= 1) return;
+    // the ruler's own backing: the strip right of the keyboard column, as it displays —
+    // narrower than the canvas in the Score view (the header pushes the measures right),
+    // so gridW() would stretch the drawing and drift the barlines off the clicks
+    const W = size().w - KW; if (!rulerCv || W <= 1) return;
     fitCanvas(rulerCv, W, RULER_H);
     const g = rulerCv.getContext('2d')!, dpr = dprOf(rulerCv), G = geo();
     g.setTransform(dpr, 0, 0, dpr, 0, 0);

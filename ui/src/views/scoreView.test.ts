@@ -154,10 +154,27 @@ describe('drawScore against engine-shaped events', () => {
 
   it('draws one ellipse per sounding notehead, nothing for rests', () => {
     const calls = paint([
-      { ...base, onset: 0, lenSteps: 4, midi: 62, step: 1, octave: 4, noteType: 'quarter' },
+      { ...base, onset: 8, lenSteps: 4, midi: 62, step: 1, octave: 4, noteType: 'quarter' },
       { ...base, rest: true, onset: 4, lenSteps: 16, staff: 2, noteType: 'whole', measureRest: true },
     ]);
     expect(calls.filter(c => c.m === 'ellipse').length).toBe(1);
+  });
+
+  it('the opening head and its accidental draw again on top of the header', () => {
+    const calls = paint([
+      { ...base, onset: 0, lenSteps: 4, midi: 61, step: 1, octave: 4, accidental: 'sharp', noteType: 'quarter' },
+      { ...base, onset: 8, lenSteps: 4, midi: 68, step: 3, octave: 4, accidental: 'sharp', noteType: 'quarter' },
+    ]);
+    // the header repaint (the white block left of the music origin) comes before the
+    // accidental glyphs again: the onset-zero head's sharp and left half live under it
+    const headerAt = calls.findIndex(c => c.m === 'fillRect' && c.a[0] === 0 && c.a[2] === GEO.kw);
+    expect(headerAt).toBeGreaterThan(-1);
+    // a sharp glyph is drawn again after the header repaint: the onset-zero head's
+    // accidental and left half live under it
+    const scalesAfter = calls.map((c, i) => (c.m === 'scale' && c.a[0] === 1.18 ? i : -1)).filter(i => i > headerAt);
+    expect(scalesAfter.length).toBeGreaterThan(0);
+    // the opening sharp twice (its first pass is painted over), the far one once
+    expect(calls.filter(c => c.m === 'scale' && c.a[0] === 1.18).length).toBe(3);
   });
 
   it('hangs an accidental glyph (the scaled save/restore) per chromatic note', () => {
@@ -166,8 +183,9 @@ describe('drawScore against engine-shaped events', () => {
       { ...base, onset: 4, lenSteps: 4, midi: 61, step: 1, octave: 4, accidental: 'sharp', noteType: 'quarter' },
       { ...base, onset: 8, lenSteps: 4, midi: 62, step: 1, octave: 4, noteType: 'quarter' },
     ]);
+    // the opening note's glyph is drawn twice: its first pass sits under the header repaint
     const scaled = calls.filter(c => c.m === 'scale' && c.a[0] === 1.18);
-    expect(scaled.length).toBe(2);
+    expect(scaled.length).toBe(3);
   });
 
   it('draws every rest value the engine fills: measure, half, quarter, eighth, 16th, 32nd, 64th', () => {
@@ -247,7 +265,8 @@ describe('drawScore against engine-shaped events', () => {
       { ...base, onset: 2, lenSteps: 2, midi: 64, step: 2, octave: 4, noteType: 'eighth' },
       { ...base, onset: 2, lenSteps: 2, midi: 76, step: 2, octave: 5, noteType: 'eighth' },
     ]);
-    expect(calls.filter(c => c.m === 'ellipse').length).toBe(4);
+    // four heads, plus the first chord's two again (its first pass is under the header)
+    expect(calls.filter(c => c.m === 'ellipse').length).toBe(6);
     const s = stems(calls);
     // one stem per chord (heads at 108 and 140), on the right of its heads
     expect(s.map(c => [c.a[0], c.a[2], c.a[3]])).toEqual([[112, 1, expect.any(Number)], [144, 1, expect.any(Number)]]);
@@ -311,9 +330,12 @@ describe('drawScore against engine-shaped events', () => {
     ]);
     const top = scorePlane(300, 'grand', sc).staves[0].top;
     const dots = paint(sc.events as unknown as Record<string, unknown>[]).filter(c => c.m === 'arc' && c.a[2] === 1.2);
-    // all three at the C5 space's height; a double dot's second 0.6 spaces behind the first
-    expect(dots.map(c => (c.a[1] as number) - top)).toEqual([12, 12, 12]);
+    // the opening B4's dot draws twice (the header repaint covers its first pass); all of
+    // them at the C5 space's height; a double dot's second 0.6 spaces behind the first
+    expect(dots.map(c => (c.a[1] as number) - top)).toEqual([12, 12, 12, 12]);
+    // the C5 pair keeps its spacing, and the last arc is B4's redraw at its own place
     expect((dots[2].a[0] as number) - (dots[1].a[0] as number)).toBeCloseTo(8 * 0.6, 5);
+    expect(dots[3].a[0]).toBeCloseTo(dots[0].a[0] as number, 5);
   });
 
   it('a dotted rest shows its dots, in a space right of the glyph', () => {
@@ -337,7 +359,8 @@ describe('drawScore against engine-shaped events', () => {
       { ...base, onset: 0, lenSteps: 16, midi: 60, step: 0, octave: 4, noteType: 'whole' },
       { ...base, onset: 0, lenSteps: 4, midi: 67, step: 4, octave: 4, noteType: 'quarter' },
     ]);
-    expect(calls.filter(c => c.m === 'ellipse').length).toBe(2);
+    // both heads, each drawn twice: the chord sits at the opening, under the header
+    expect(calls.filter(c => c.m === 'ellipse').length).toBe(4);
     expect(stems(calls).length).toBe(1);
   });
 

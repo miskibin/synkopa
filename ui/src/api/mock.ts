@@ -2597,8 +2597,8 @@ export class MockBackend implements Backend {
     // The mock has no notation engine (score_actions.rs `staff_view` quantizes onto the 48-unit
     // grid, assigns voices, spells against the key signature and fills the rests via
     // notation::notate_split): each sounding note becomes its own value at its exact position,
-    // a second voice only where two notes overlap. Black keys read sharp-side; rests are left
-    // out, so an empty measure draws bare staff lines.
+    // a second voice only where two notes overlap. Black keys read the key's own side; rests
+    // are left out, so an empty measure draws bare staff lines.
     const split = layout === 'treble' ? 0 : layout === 'bass' ? 128 : 60;
     const VALUES: [number, string][] = [[192, 'whole'], [96, 'half'], [48, 'quarter'], [24, 'eighth'], [12, '16th'], [6, '32nd']];
     const valueOf = (units: number): { noteType: string; dots: number } => {
@@ -2607,7 +2607,11 @@ export class MockBackend implements Backend {
       const fit = VALUES.find(([u]) => u <= units) ?? VALUES[VALUES.length - 1];
       return { noteType: fit[1], dots: 0 };
     };
-    const SPELL: [number, number][] = [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [3, 0], [3, 1], [4, 0], [4, 1], [5, 0], [5, 1], [6, 0]];
+    // black keys read the key's own side: a flat key spells B flat (letter B, alter −1),
+    // not A sharp, so the displayed pitch never changes with the spelling
+    const SPELL: [number, number][] = fifths < 0
+      ? [[0, 0], [1, -1], [1, 0], [2, -1], [2, 0], [3, 0], [4, -1], [4, 0], [5, -1], [5, 0], [6, -1], [6, 0]]
+      : [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [3, 0], [3, 1], [4, 0], [4, 1], [5, 0], [5, 1], [6, 0]];
     // the notes as they play, one channel: a channel loop repeats its cell across the pattern
     // and that channel's own notes from the loop step on are dropped (model.rs `played_notes`,
     // minus the cross-channel bookkeeping the notation never sees)
@@ -2661,8 +2665,8 @@ export class MockBackend implements Backend {
       if (measure !== accMeasure) { accState.clear(); accMeasure = measure; }
       const accKey = `${staff}:${letter}:${Math.floor(midi / 12) - 1}`;
       const inForce = accState.get(accKey) ?? keyAlter(letter);
-      const accidental = alter === inForce ? undefined : alter > inForce ? 'sharp' : alter === keyAlter(letter) ? 'natural' : 'flat';
-      accState.set(accKey, alter);
+      // the glyph is the one that writes the target alteration: sharp, flat or natural
+      const accidental = alter === inForce ? undefined : alter > 0 ? 'sharp' : alter < 0 ? 'flat' : 'natural';
       const two = ends[staff - 1];
       // a note takes voice 1 when it starts after voice 1's last end, voice 2 otherwise; a
       // chord member shares its onset group's voice — the group is tracked per staff, since
@@ -2683,6 +2687,9 @@ export class MockBackend implements Backend {
         ...(accidental ? { accidental } : {}),
       };
       events.push(ev);
+      // the measure's sounding state only moves for notes that survive the voice capacity:
+      // a dropped note must not hide a later, visible note's glyph
+      accState.set(accKey, alter);
     }
     const count = Math.max(1, Math.ceil((pat.len * 48) / measureUnits));
     const measures: NotationMeasure[] = Array.from({ length: count }, (_, index) => ({ index, units: measureUnits }));

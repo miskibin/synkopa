@@ -504,28 +504,34 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
 
   // heads, then each chord's stem (to its flag, or into the beam), augmentation dots, tuplet
   // numbers and accidentals
+  // one head: its ellipse, augmentation dots and accidental — drawn in the scrolled pass,
+  // and again over the header for the opening chords the header repaint covered
+  const drawHead = (i: number) => {
+    const { e, x, y, d } = heads[i];
+    const col = noteColor(e), w = wholeOf(e);
+    const hrx = GAP * (w ? 0.845 : 0.59);
+    g.fillStyle = col; g.strokeStyle = col; g.lineWidth = 1.2;
+    g.beginPath();
+    g.ellipse(x, y, hrx, GAP * 0.5, -0.32, 0, Math.PI * 2);
+    if (w || e.noteType === 'half') g.stroke(); else g.fill();
+    for (let k = 0; k < e.dots; k++) {
+      // a dot sits in a space: on a line note it steps up into the one above
+      const onLine = (d - staffOf(e.staff)!.bottomD) % 2 === 0;
+      g.beginPath(); g.arc(x + hrx + GAP * 0.55 + k * GAP * 0.6, y + (onLine ? -GAP / 2 : 0), 1.2, 0, Math.PI * 2); g.fill();
+    }
+    if (e.accidental) drawAccidental(g, e.accidental, x - hrx - GAP * 1.1, y, col);
+  };
+  const opening: typeof chords = [];
   for (let ci = 0; ci < chords.length; ci++) {
     const c = chords[ci], first = heads[c.heads[0]];
     if (first.x < G.kw - GAP * 3 || first.x > W + GAP * 3) continue;
+    // a head at the music's opening sits on the header's ground: its left half and its
+    // accidental are painted over with the header, so the chord is drawn again on top of it
+    if (first.x < G.kw + GAP) opening.push(c);
     const bm = beamOf.get(c), up = bm ? bm.up : stemUp(c);
     // only a chord of whole notes goes stemless; one stemmed member keeps its stem
     const whole = c.heads.every(i => wholeOf(heads[i].e));
-    const ry = GAP * 0.5;
-    for (const i of c.heads) {
-      const { e, x, y, d } = heads[i];
-      const col = noteColor(e), w = wholeOf(e);
-      const hrx = GAP * (w ? 0.845 : 0.59);
-      g.fillStyle = col; g.strokeStyle = col; g.lineWidth = 1.2;
-      g.beginPath();
-      g.ellipse(x, y, hrx, ry, -0.32, 0, Math.PI * 2);
-      if (w || e.noteType === 'half') g.stroke(); else g.fill();
-      for (let k = 0; k < e.dots; k++) {
-        // a dot sits in a space: on a line note it steps up into the one above
-        const onLine = (d - staffOf(c.staff)!.bottomD) % 2 === 0;
-        g.beginPath(); g.arc(x + hrx + GAP * 0.55 + k * GAP * 0.6, y + (onLine ? -GAP / 2 : 0), 1.2, 0, Math.PI * 2); g.fill();
-      }
-      if (e.accidental) drawAccidental(g, e.accidental, x - hrx - GAP * 1.1, y, col);
-    }
+    for (const i of c.heads) drawHead(i);
     // the stem crosses every head: it starts at the outer head on the far side of the beam
     const nearY = yOf(c, up ? c.dLo : c.dHi);
     const farY = yOf(c, up ? c.dHi : c.dLo);
@@ -633,4 +639,7 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
     g.fillText(String(score.timeDen), tsX, s.top + GAP * 3.6);
   }
   g.textAlign = 'left';
+  // the opening chords once more, on top of the header: the repaint covers everything left
+  // of the music origin, and the first notehead's left half and accidental live there
+  for (const c of opening) for (const i of c.heads) drawHead(i);
 }

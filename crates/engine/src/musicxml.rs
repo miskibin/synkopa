@@ -198,30 +198,38 @@ fn divisions_of(score: &Score) -> u64 {
         }
         a
     };
+    let divisions = score.divisions as u64;
+    // The scale stays where `divisions * scale` provably fits in a u64, so every duration
+    // written from it is exact and nothing downstream can wrap. Past that the remaining
+    // runs keep the scale so far — their members write as straight values, which is what
+    // a score this exotic spells as anyway.
+    let limit = u64::MAX / divisions.max(1);
     let mut scale = 1u64;
     for ev in &score.events {
         if let Some((actual, normal)) = ev.tuplet {
             // the written value's units times `normal` at `scale` divisions must divide by `actual`
             let played = crate::notation::type_units(&ev.note_type).unwrap_or(ev.units) as u64 * normal as u64;
             let need = actual as u64 / gcd(actual as u64, played);
-            // Checked: the product of many runs' ratios must never wrap — past the u64
-            // bound the remaining runs keep the scale so far instead of corrupting every
-            // duration in the file.
             let Some(next) = scale.checked_mul(need / gcd(scale, need)) else {
                 break;
             };
+            if next > limit {
+                break;
+            }
             scale = next;
         }
     }
-    (score.divisions as u64).checked_mul(scale).unwrap_or(score.divisions as u64)
+    divisions * scale
 }
 
 /// An event's `<duration>` at `scale` divisions per unit: its units, except a tuplet member's,
-/// which is the exact share of its written value — so the tuplet sums to its span.
+/// which is the exact share of its written value — so the tuplet sums to its span. The
+/// product runs in `u128`: even a bounded scale keeps a member's full share far above u64.
 fn duration_of(ev: &crate::notation::NotEvent, scale: u64) -> u64 {
     match ev.tuplet {
         Some((actual, normal)) => {
-            crate::notation::type_units(&ev.note_type).unwrap_or(ev.units) as u64 * normal as u64 * scale / actual as u64
+            let units = crate::notation::type_units(&ev.note_type).unwrap_or(ev.units) as u128;
+            ((units * normal as u128 * scale as u128 / actual as u128) as u64).max(1)
         }
         None => ev.units as u64 * scale,
     }
@@ -420,7 +428,10 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
     // The last root note's (file duration, rounded length): a chord member as long as its
     // root takes that length instead of rounding its own endpoints, which could end it a
     // unit past the root and past the next onset.
-    let mut root_len: Option<(f64, u64)> = None;
+    // The last root note's (file duration, rounded length, file cursor, grace shift): a
+    // chord member takes the root's rounded length when it lasts as long as the root, and
+    // otherwise rounds its own end from the root's unrounded file position.
+    let mut root: Option<(f64, u64, f64, u64)> = None;
     let mut parsed_notes = 0usize;
     // A pickup measure (`implicit="yes"`, or an unmarked short first measure) shifts its
     // notes to end at the barline; the grid itself always advances a full signature.
@@ -551,7 +562,7 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                     implicit_measure = attr(e, "implicit").as_deref() == Some("yes");
                     cursor = 0.0;
                     last_start = 0;
-                    root_len = None;
+                    root = None;
                     measure_max = 0;
                     graces.clear();
                 }
@@ -703,10 +714,17 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                             // start and brings its own length.
                             let own = units(b.duration, divisions)?;
                             let (start, end) = if b.chord {
-                                // as long as its root: the root's rounded length, so the
-                                // member ends with it whatever the divisions round to
-                                match root_len {
-                                    Some((d, len)) if d == b.duration => (last_start, last_start + len),
+                                match root {
+                                    // as long as its root: the root's rounded length, so the
+                                    // member ends with it whatever the divisions round to
+                                    Some((d, len, _, _)) if d == b.duration => (last_start, last_start + len),
+                                    // of another length: its end from the root's own unrounded
+                                    // file position, the grace shift included, not from a start
+                                    // that had already been rounded for the root's length
+                                    Some((_, _, file, taken)) => {
+                                        let taken_file = taken as f64 * divisions / 48.0;
+                                        (last_start, units(file + taken_file + b.duration, divisions)?)
+                                    }
                                     _ => (last_start, last_start + own),
                                 }
                             } else {
@@ -781,9 +799,10 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                                 });
                             }
                             if !b.chord {
+                                // the file cursor as the root sits, before it advances
+                                root = Some((b.duration, len as u64, cursor, taken));
                                 cursor += b.duration;
                                 last_start = start;
-                                root_len = Some((b.duration, len as u64));
                                 measure_max = measure_max.max(end);
                             }
                         }
@@ -818,11 +837,13 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                                     for nx in &mut m.notes {
                                         nx.start += shift as u32;
                                     }
-                                    // a tempo change inside the upbeat moves with its notes;
-                                    // the opening tempo at beat zero stays where it is
+                                    // a tempo change inside this upbeat moves with its notes —
+                                    // only inside it: earlier measures' marks keep their beats,
+                                    // and the opening tempo at beat zero stays where it is
                                     let within = measure_start_beat + measure_max as f64 / 48.0;
+                                    let first = measure_ix == 0;
                                     for (beat, _) in out.tempo.iter_mut() {
-                                        if *beat > 0.0 && *beat < within {
+                                        if *beat >= measure_start_beat && *beat < within && !(first && *beat == 0.0) {
                                             *beat += shift as f64 / 48.0;
                                         }
                                     }
@@ -1522,6 +1543,53 @@ mod tests {
             vec![(62, 0, 5), (60, 5, 9), (64, 5, 9)],
             "the member ends with its root at 14, not at its own rounded 15"
         );
+    }
+
+    #[test]
+    fn a_chord_member_of_another_length_rounds_from_the_roots_file_onset() {
+        // Divisions 60: the root (18 divisions at cursor 6) rounds to [5, 19). A member of
+        // 12 divisions ends at the root's file position + its own length — unit 14 — not at
+        // the root's rounded start + its own rounded length (5 + 10 = 15).
+        let doc = r#"<?xml version="1.0"?><score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1"><measure number="1">
+      <attributes><divisions>60</divisions><time><beats>1</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>16th</type></note>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>18</duration><voice>1</voice><type>quarter</type></note>
+      <note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type></note>
+      <note><rest/><duration>12</duration><voice>2</voice><type>quarter</type></note>
+    </measure></part>
+</score-partwise>"#;
+        let f = parse(doc.as_bytes()).expect("parse");
+        assert_eq!(
+            strip_rests(f.parts[0].measures[0].notes.clone()),
+            vec![(62, 0, 5), (60, 5, 14), (64, 5, 9)],
+            "the member ends at 14 (6 + 12 as the file counts it), not at 15"
+        );
+    }
+
+    #[test]
+    fn a_later_upbeat_shifts_only_its_own_tempo_marks() {
+        // A tempo mark in measure 1 keeps its beat when measure 2's implicit upbeat shifts
+        // its own mark three beats right with its notes.
+        let doc = r#"<?xml version="1.0"?><score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>48</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>96</duration><voice>1</voice><type>half</type></note>
+      <direction placement="above"><direction-type><words>Poco più</words></direction-type><sound tempo="90"/></direction>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>96</duration><voice>1</voice><type>half</type></note>
+    </measure>
+    <measure number="2" implicit="yes">
+      <direction placement="above"><direction-type><words>Menu presto</words></direction-type><sound tempo="80"/></direction>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>48</duration><voice>1</voice><type>quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>"#;
+        let f = parse(doc.as_bytes()).expect("parse");
+        // the upbeat's quarter ends at beat 5; its mark at beat 4 rides three beats right
+        assert_eq!(f.tempo, vec![(2.0, 90.0), (7.0, 80.0)], "measure 1's mark stays, the upbeat's moves");
     }
 
     #[test]

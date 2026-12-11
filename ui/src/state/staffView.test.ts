@@ -77,4 +77,35 @@ describe('the Score view read (mock staff_view)', () => {
     await expect(mock.staffView({ pattern: 999_999 as never, ch: r.channelIds[0] })).rejects.toThrow('no pattern 999999');
     await expect(mock.staffView({ pattern: r.patternId, ch: 12345 as never })).rejects.toThrow('no channel 12345');
   });
+
+  it('a flat key spells its own side, and a return to the key reads natural while the flat reads flat', async () => {
+    const ch = 4423, pid = 4424;
+    const note = (p: number, step: number, len = 4) => ({ ch, step, len, p, v: 0.9, trig: false });
+    await mock.applyOps([
+      { op: 'setKey', key: 5, scale: 1 }, // F major
+      { op: 'putChannel', channel: { id: ch, name: 'F', kind: 'keys', color: '#e0a44a', vol: 0.79, pan: 0, mute: false, solo: false, insert: null, keys: { instrument: 'grand-piano', dynamics: 100 }, root: 65 } },
+      { op: 'putPattern', pattern: { id: pid, name: 'B natural', color: '#7c8cf8', bar: 4, len: 4, minLen: 4, notes: [note(71, 0), note(70, 4)] } },
+    ]);
+    const r = await mock.staffView({ pattern: pid, ch });
+    const bs = r.score.events.filter(e => !e.rest).map(e => ({ step: e.step, alter: e.alter, acc: e.accidental }));
+    // the key spells its own side: B flat as letter B alter −1 (no glyph), the natural with
+    // a natural glyph, the flat after it with a flat glyph
+    expect(bs[0]).toEqual({ step: 6, alter: 0, acc: 'natural' });
+    expect(bs[1]).toEqual({ step: 6, alter: -1, acc: 'flat' });
+  });
+
+  it('a note the voice capacity drops leaves the accidental state alone', async () => {
+    const ch = 4531, pid = 4532;
+    const note = (p: number, step: number, len: number) => ({ ch, step, len, p, v: 0.9, trig: false });
+    await mock.applyOps([
+      { op: 'putChannel', channel: { id: ch, name: 'Drop', kind: 'keys', color: '#e0a44a', vol: 0.79, pan: 0, mute: false, solo: false, insert: null, keys: { instrument: 'grand-piano', dynamics: 100 }, root: 60 } },
+      // the C sharp at step 4 has both voices busy: it drops and must not silence the
+      // sharp of the visible C sharp at step 14 (no earlier C sharp sounds in the measure)
+      { op: 'putPattern', pattern: { id: pid, name: 'Drop', color: '#7c8cf8', bar: 4, len: 4, minLen: 4, notes: [note(62, 0, 16), note(64, 2, 12), note(61, 4, 4), note(61, 14, 4)] } },
+    ]);
+    const r = await mock.staffView({ pattern: pid, ch });
+    expect(r.dropped).toBe(1);
+    const sharps = r.score.events.filter(e => !e.rest && e.midi === 61).map(e => e.accidental);
+    expect(sharps).toEqual(['sharp']);
+  });
 });
