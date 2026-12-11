@@ -2467,11 +2467,7 @@ impl Rt {
                 }
                 Cmd::Stop => {
                     self.stop_transport_preview();
-                    self.stop(false);
-                    // FL's Stop lets go of every key: a held note whose release never arrived (a
-                    // piano-roll press, the typing keyboard, a MIDI note-off lost on the way)
-                    // must not ring on until the next Play. Releases only: tails still ring.
-                    self.release_keys();
+                    self.stop_and_release_keys();
                 }
                 Cmd::Silence => self.silence(),
                 Cmd::Flags { metro, monitor } => {
@@ -3014,6 +3010,13 @@ impl Rt {
         self.plugs.all_notes_off();
     }
 
+    /// An explicit transport Stop (including during a take) lets go of held keys.
+    /// Releases and effects still ring out rather than being cut.
+    fn stop_and_release_keys(&mut self) {
+        self.stop(false);
+        self.release_keys();
+    }
+
     fn stop(&mut self, at_end: bool) {
         let was = self.playing || self.pat_play.is_some();
         if was {
@@ -3100,7 +3103,7 @@ impl Rt {
         // While playing after punch-out, keep the run's extent until the take has landed.
         self.rec_start = f64::INFINITY;
         if stop {
-            self.stop(false);
+            self.stop_and_release_keys();
         }
         if self.rec_drain == 0 {
             self.shared.finishing_take.store(false, Release);

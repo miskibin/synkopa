@@ -182,3 +182,34 @@ fn stopping_lets_go_of_a_key_whose_release_never_came() {
         assert!(after < 1e-4, "transport={transport}: the held key still rings after stopping ({after})");
     }
 }
+
+#[test]
+fn stopping_a_recording_releases_a_held_key_but_punching_out_does_not() {
+    use std::sync::atomic::Ordering::Relaxed;
+
+    for stop in [true, false] {
+        let (p, ch) = strings();
+        let e = Engine::new(p, Arc::new(NoPlugins));
+        let mut rt = e.create_rt(SR, BLOCK);
+        e.set_rec_filter(Some(true), Some(false), Some(false), None);
+        e.set_transport(None, Some(false), Some(true), None);
+        e.play(0.0);
+        e.typing_note(ch, 64, 0.8, true);
+        assert!(ring_for(&mut rt, 1.0) > 1e-3, "the held key must sound");
+        assert!(e.shared().recording.load(Relaxed), "an audio take must be active");
+
+        if stop {
+            e.stop().unwrap();
+        } else {
+            e.set_transport(None, None, Some(false), None);
+        }
+        ring_for(&mut rt, 8.0);
+        assert!(!e.shared().recording.load(Relaxed), "the take must end in both cases");
+        let after = ring_for(&mut rt, 1.0);
+        if stop {
+            assert!(after < 1e-4, "the key still rings after stopping the take ({after})");
+        } else {
+            assert!(after > 1e-3, "punching out must not release a held key ({after})");
+        }
+    }
+}
