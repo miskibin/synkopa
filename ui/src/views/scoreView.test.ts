@@ -69,6 +69,11 @@ describe('scoreHit and soundingEvents', () => {
     expect(hit?.midi).toBe(67);
     expect(hit?.onset).toBe(4);
     expect(scoreHit(GEO, P, sc, h.x + 90, h.y)).toBeNull();
+    const scrolled = { ...GEO, sx: sc.events[0].onset * GEO.pps + 5 };
+    const hidden = scoreHead(scrolled, P, sc.events[0]);
+    expect(hidden.x).toBeLessThan(scrolled.kw);
+    expect(scoreHit(scrolled, P, sc, scrolled.kw + 1, hidden.y)).toBeNull();
+    expect(scoreHit(scrolled, P, sc, hidden.x, hidden.y)).toBeNull();
   });
   it('the sounding set is the notes under the playhead step, not the rests', () => {
     expect(soundingEvents(sc, 0).map(e => e.midi)).toEqual([]);
