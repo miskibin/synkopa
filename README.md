@@ -178,6 +178,10 @@ Prerequisites, ASIO, the repository layout and tests are in [BUILDING.md](BUILDI
 
 Special thanks to [@rebizu](https://github.com/rebizu) for architectural reviews, engine/mock parity tests, the Piano Roll tool refactor and ongoing plugin UX work. Thanks to everyone contributing code, reviews and bug reports: see the [contributors](https://github.com/miskibin/synkopa/graphs/contributors).
 
+Hosting sponsored by [Simafri](https://www.simafri.com/en/managed-vps/) (managed VPS)
+
+The VPS will host Synkopa’s public browser demo.
+
 Third-party components and sample credits are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). FL Studio is a trademark of Image-Line; Synkopa is not affiliated with it.
 
 
