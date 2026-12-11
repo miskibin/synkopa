@@ -21,6 +21,8 @@ export function scoreKeyAllowed(e: { key: string; code: string; ctrlKey: boolean
     || (m && !e.altKey && ['s', 'z', 'y', 'h', 'm', 'n', 'o'].includes(k))
     || (m && e.shiftKey && !e.altKey && ['r', 'n', 'z', 'l'].includes(k))
     || (m && !e.shiftKey && !e.altKey && ['f', 't', 'k', '=', '+', '-'].includes(k))
+    || (m && e.shiftKey && !e.altKey && k === '+')
+    || (!m && !e.altKey && e.key === '?')
     || (m && !e.shiftKey && e.altKey && ['m', 'e'].includes(k))
     || (m && e.shiftKey && !e.altKey && k === 'c')
     || (e.altKey && !m && !e.shiftKey && (e.code === 'KeyT' || e.code === 'NumpadDivide' || e.code === 'NumpadMultiply'))

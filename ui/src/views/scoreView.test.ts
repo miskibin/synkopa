@@ -69,6 +69,11 @@ describe('scoreHit and soundingEvents', () => {
     expect(hit?.midi).toBe(67);
     expect(hit?.onset).toBe(4);
     expect(scoreHit(GEO, P, sc, h.x + 90, h.y)).toBeNull();
+    const scrolled = { ...GEO, sx: sc.events[0].onset * GEO.pps + 5 };
+    const hidden = scoreHead(scrolled, P, sc.events[0]);
+    expect(hidden.x).toBeLessThan(scrolled.kw);
+    expect(scoreHit(scrolled, P, sc, scrolled.kw + 1, hidden.y)).toBeNull();
+    expect(scoreHit(scrolled, P, sc, hidden.x, hidden.y)).toBeNull();
   });
   it('the sounding set is the notes under the playhead step, not the rests', () => {
     expect(soundingEvents(sc, 0).map(e => e.midi)).toEqual([]);
@@ -103,6 +108,10 @@ describe('scoreHit and soundingEvents', () => {
     expect(scoreNoteAt(src, CH.id, chan, 60, 4, 4)).toBe(0);
     expect(scoreNoteAt(src, CH.id, chan, 60, 0, 4)).toBe(0);
     expect(scoreNoteAt(src, CH.id, chan, 60, 4)).toBe(-1);
+    const hidden: Note[] = [src[0], { ...src[0], step: 4 }, { ...src[0], muted: true }, { ...src[0], slide: true }];
+    expect(scoreNoteAt(hidden, CH.id, chan, 60, 0, 4)).toBe(0);
+    expect(scoreNoteAt(hidden, CH.id, chan, 60, 4, 4)).toBe(0);
+    expect(scoreNoteAt(hidden.slice(1), CH.id, chan, 60, 4, 4)).toBe(-1);
     // a repeat the grid rounds across the loop's boundary (a source at 3.99 repeats at
     // 7.99 and the notation lands it on 8) still finds its source through the slack
     const late = [{ ch: CH.id, p: 60, step: 3.99, len: 1, v: 0.9, trig: false }];
