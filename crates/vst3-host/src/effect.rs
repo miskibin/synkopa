@@ -155,22 +155,24 @@ impl BusLayout {
     }
 }
 
+// Keep an overflow sentinel so validation rejects oversized declarations instead of silently truncating them.
+fn read_audio_buses(count: i32, channels: impl FnMut(i32) -> u32) -> Vec<u32> {
+    (0..count.clamp(0, MAX_BUSES as i32 + 1)).map(channels).collect()
+}
+
 fn read_bus_layout(component: &ComPtr<IComponent>) -> BusLayout {
     // SAFETY: live, initialised component; scalar arguments and a live
     // out-parameter. Nonsense answers produce a layout that is then refused.
     unsafe {
         let read = |direction: i32| -> Vec<u32> {
-            let count = component.getBusCount(MediaTypes_::kAudio as i32, direction).clamp(0, MAX_BUSES as i32 + 1);
-            (0..count)
-                .map(|index| {
-                    let mut info: BusInfo = std::mem::zeroed();
-                    if component.getBusInfo(MediaTypes_::kAudio as i32, direction, index, &mut info) == kResultOk {
-                        u32::try_from(info.channelCount).unwrap_or(0)
-                    } else {
-                        0
-                    }
-                })
-                .collect()
+            read_audio_buses(component.getBusCount(MediaTypes_::kAudio as i32, direction), |index| {
+                let mut info: BusInfo = std::mem::zeroed();
+                if component.getBusInfo(MediaTypes_::kAudio as i32, direction, index, &mut info) == kResultOk {
+                    u32::try_from(info.channelCount).unwrap_or(0)
+                } else {
+                    0
+                }
+            })
         };
         let event_inputs = component.getBusCount(MediaTypes_::kEvent as i32, BusDirections_::kInput as i32).clamp(0, 64) as u32;
         BusLayout { inputs: read(BusDirections_::kInput as i32), outputs: read(BusDirections_::kOutput as i32), event_inputs }
@@ -1602,6 +1604,16 @@ mod tests {
         assert!(mute.check_instrument().unwrap_err().contains("no audio output"));
         let surround = BusLayout { inputs: vec![], outputs: vec![6], event_inputs: 1 };
         assert!(surround.check_instrument().unwrap_err().contains("6 channels"));
+    }
+
+    #[test]
+    fn audio_bus_enumeration_preserves_supported_counts_and_overflow() {
+        for count in [0, 64, 128, 129, i32::MAX, -1] {
+            let outputs = read_audio_buses(count, |_| 2);
+            assert_eq!(outputs.len(), count.clamp(0, 129) as usize);
+            let layout = BusLayout { inputs: vec![], outputs, event_inputs: 1 };
+            assert_eq!(layout.check_instrument().is_ok(), (1..=128).contains(&count));
+        }
     }
 
     #[test]
