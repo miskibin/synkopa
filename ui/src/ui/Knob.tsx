@@ -36,6 +36,8 @@ export interface KnobProps {
   /** Size tier: `lg` 56 px for an effect's one or two main controls, `md` 38 px standard, `sm` 26 px trims,
    *  `hd` a 28 px dial with its label and value beside it, for window headers. */
   size?: KnobSize;
+  /** Reserve a fixed number of monospaced value characters in a window header. */
+  headerValueChars?: number;
 }
 
 export type KnobSize = 'lg' | 'md' | 'sm' | 'hd';
@@ -109,7 +111,7 @@ export function Knob(p: KnobProps) {
         <Show when={!p.automated?.() && p.overridden?.()}><span class="autodot ovr" title={t('d.ui.knob.autoOvr')} /></Show>
       </div>
       <Show when={p.ends}>{e => <div class="ends"><span>{e()[0]}</span><span>{e()[1]}</span></div>}</Show>
-      <span class="val">{p.text()}</span>
+      <span class="val" style={p.size === 'hd' && p.headerValueChars ? { width: `${p.headerValueChars}ch` } : undefined}>{p.text()}</span>
       <span class="lab">{p.label}</span>
     </div>
   );
