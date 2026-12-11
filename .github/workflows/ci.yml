@@ -139,6 +139,14 @@ jobs:
           include-hidden-files: true
           path: ui/e2e/.results/**/fit-view-*.png
           if-no-files-found: ignore
+      - name: Upload channel-header screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: channel-header-screenshots-${{ matrix.shard }}
+          include-hidden-files: true
+          path: ui/e2e/.results/**/channel-header-*.png
+          if-no-files-found: ignore
       - name: Upload the traces of failed journeys
         if: failure()
         uses: actions/upload-artifact@v4

@@ -212,13 +212,13 @@ export function ChannelHeadStrip(props: { channel: () => Channel; pitch?: JSX.El
   </>;
 }
 
-function ChannelKnob(props: { channel: Channel; lab: TranslationKey; undoLab: TranslationKey; position: () => number; text: () => string; patch: (v: number) => Partial<Channel>; def: number; zero?: number; target?: () => AutoTarget; color?: string; size?: KnobSize }) {
+function ChannelKnob(props: { channel: Channel; lab: TranslationKey; undoLab: TranslationKey; position: () => number; text: () => string; patch: (v: number) => Partial<Channel>; def: number; zero?: number; target?: () => AutoTarget; color?: string; size?: KnobSize; headerValueChars?: number }) {
   const { lab, undoLab, position, text, patch, def, zero, target } = props;
   let g: Tweak | null = null;
   const staticOps = (v: number) => [chanOp(props.channel, patch(v))];
   const reset = () => commit([chanOp(props.channel, patch(def))], t(undoLab));
   return (
-    <Knob key={'cw' + lab + props.channel.id} size={props.size} color={props.color} label={t(lab)} title={t('b.cw.knobTitle')} t={position} text={text}
+    <Knob key={'cw' + lab + props.channel.id} size={props.size} headerValueChars={props.headerValueChars} color={props.color} label={t(lab)} title={t('b.cw.knobTitle')} t={position} text={text}
       automated={() => !!target && isAutomated(target())}
       overridden={() => !!target && isOverridden(target())}
       locate={() => !!target && locateMatches(target())}
@@ -242,7 +242,7 @@ export function ChannelLevelKnobs(props: { channel: Channel; sample?: boolean; h
   return <>
     <ChannelKnob channel={props.channel} size={size} lab={props.sample || props.head ? 'd.smp.k.pan' : 'b.cw.pan'} undoLab="b.cw.panCh" position={() => (pan() + 1) / 2} text={() => panText(pan())}
       patch={t => ({ pan: Math.round(clamp(t * 2 - 1, -1, 1) * 100) / 100 })} def={0.5} zero={0.5} target={panT} color="var(--pan)" />
-    <ChannelKnob channel={props.channel} size={size} lab={props.sample || props.head ? 'd.smp.k.vol' : 'b.cw.vol'} undoLab="b.cw.volCh" position={vol} text={() => volText(vol())}
+    <ChannelKnob channel={props.channel} size={size} headerValueChars={9} lab={props.sample || props.head ? 'd.smp.k.vol' : 'b.cw.vol'} undoLab="b.cw.volCh" position={vol} text={() => volText(vol())}
       patch={t => ({ vol: Math.round(clamp(t, 0, 1) * 10000) / 10000 })} def={VOL_UNITY} target={volT} />
   </>;
 }
