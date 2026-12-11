@@ -199,11 +199,20 @@ fn divisions_of(score: &Score) -> u64 {
         a
     };
     let divisions = score.divisions as u64;
-    // The scale stays where `divisions * scale` provably fits in a u64, so every duration
-    // written from it is exact and nothing downstream can wrap. Past that the remaining
-    // runs keep the scale so far — their members write as straight values, which is what
-    // a score this exotic spells as anyway.
-    let limit = u64::MAX / divisions.max(1);
+    // The scale stays where EVERY duration's product provably fits in a u64 — the score's
+    // own largest span (a measure rest's units, a tuplet's written value times its normal)
+    // multiplies the scale in `duration_of`, so the limit divides by that too. Past it the
+    // remaining runs keep the scale so far — their members write as straight values, which
+    // is what a score this exotic spells as anyway.
+    let mut max_span = 1u64;
+    for ev in &score.events {
+        max_span = max_span.max(ev.units as u64);
+        if let Some((_, normal)) = ev.tuplet {
+            let written = crate::notation::type_units(&ev.note_type).unwrap_or(ev.units) as u64;
+            max_span = max_span.max(written.saturating_mul(normal as u64));
+        }
+    }
+    let limit = u64::MAX / divisions.max(1).max(max_span);
     let mut scale = 1u64;
     for ev in &score.events {
         if let Some((actual, normal)) = ev.tuplet {
@@ -231,7 +240,7 @@ fn duration_of(ev: &crate::notation::NotEvent, scale: u64) -> u64 {
             let units = crate::notation::type_units(&ev.note_type).unwrap_or(ev.units) as u128;
             ((units * normal as u128 * scale as u128 / actual as u128) as u64).max(1)
         }
-        None => ev.units as u64 * scale,
+        None => ((ev.units as u128 * scale as u128) as u64).max(1),
     }
 }
 
@@ -1604,6 +1613,100 @@ mod tests {
         let f = parse(xml.as_bytes()).expect("parse");
         let got: Vec<(u8, u32, u32)> = strip_rests(join_ties(&f.parts[0].measures[0].notes));
         assert_eq!(got, vec![(60, 0, 32), (62, 34, 30), (64, 64, 32)], "each note back at its own place and length: {got:?}");
+    }
+
+    #[test]
+    fn a_scale_at_the_bound_keeps_every_duration_exact() {
+        // The bound question from the review: a scale that still fits `divisions * scale`
+        // could overflow a big span's duration. The limit now divides by the score's own
+        // largest span, so a chain of tuplet ratios that grows the scale to the cap keeps
+        // even a whole-measure rest's duration exact.
+        let tuplet = |actual: u8| crate::notation::NotEvent {
+            measure: 0,
+            staff: 1,
+            voice: 1,
+            rest: false,
+            measure_rest: false,
+            step: Some(0),
+            alter: Some(0),
+            octave: Some(4),
+            accidental: None,
+            units: 4,
+            note_type: "16th".into(),
+            dots: 0,
+            tuplet: Some((actual, 1)),
+            tie_start: false,
+            tie_stop: false,
+            onset: 0.0,
+            len_steps: 1.0,
+            midi: Some(60),
+            note_ix: Some(0),
+        };
+        let rest = crate::notation::NotEvent {
+            measure: 0,
+            staff: 1,
+            voice: 1,
+            rest: true,
+            measure_rest: true,
+            step: None,
+            alter: None,
+            octave: None,
+            accidental: None,
+            units: 192,
+            note_type: "whole".into(),
+            dots: 0,
+            tuplet: None,
+            tie_start: false,
+            tie_stop: false,
+            onset: 0.0,
+            len_steps: 16.0,
+            midi: None,
+            note_ix: None,
+        };
+        let score = crate::notation::Score {
+            divisions: 48,
+            time_num: 4,
+            time_den: 4,
+            fifths: 0,
+            mode: None,
+            measures: vec![crate::notation::NotMeasure { index: 0, units: 192 }],
+            events: vec![rest, tuplet(47), tuplet(43), tuplet(41), tuplet(37), tuplet(31), tuplet(29), tuplet(23)],
+            dropped: 0,
+            quantized: 0,
+        };
+        // the ratios' coprime product grows the scale far past what a 16th would need;
+        // the write must succeed with every duration exact, never wrapped (the written
+        // file is beyond what an import accepts — XmlNote's u32 fields — and that is the
+        // importer's own bound doing its job)
+        let xml = String::from_utf8(write(&score, None, "Piano", None)).expect("utf8");
+        let scale = 47u64 * 43 * 41 * 37 * 31 * 29 * 23;
+        assert!(scale > 1_000_000_000, "the test's scale is large enough to matter: {scale}");
+        assert!(xml.contains(&format!("<duration>{}</duration>", 192 * scale)), "the measure rest's duration stays exact at the cap");
+        assert!(xml.contains(&format!("<duration>{}</duration>", 12 * scale / 47)), "a tuplet member's exact share too");
+    }
+
+    #[test]
+    fn a_grace_shifts_every_member_of_an_uneven_chord() {
+        // A grace before an uneven chord: the root (a whole) loses half its time to the
+        // grace, so the whole chord starts at 24 — and the half-note member lasts its own
+        // 24 units from there, ending at 48. Its end is its start plus its length, not the
+        // root's ungraced file position.
+        let doc = r#"<?xml version="1.0"?><score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1"><measure number="1">
+      <attributes><divisions>48</divisions><time><beats>3</beats><beat-type>4</beat-type></time></attributes>
+      <note><grace/><pitch><step>D</step><octave>5</octave></pitch><voice>1</voice><type>16th</type></note>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>48</duration><voice>1</voice><type>whole</type></note>
+      <note><chord/><pitch><step>G</step><octave>4</octave></pitch><duration>24</duration><voice>1</voice><type>half</type></note>
+      <note><pitch><step>A</step><octave>2</octave></pitch><duration>48</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
+    </measure></part>
+</score-partwise>"#;
+        let f = parse(doc.as_bytes()).expect("parse");
+        assert_eq!(
+            strip_rests(f.parts[0].measures[0].notes.clone()),
+            vec![(74, 0, 24), (60, 24, 24), (67, 24, 24), (45, 48, 48)],
+            "grace, then the whole for its remaining half, the half-note member beside it, the next beat on time"
+        );
     }
 
     #[test]

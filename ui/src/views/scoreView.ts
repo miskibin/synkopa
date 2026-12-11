@@ -81,8 +81,13 @@ const QUANT_SLACK = 0.26;
 export function scoreNoteAt(notes: readonly Note[], ch: Id, chan: Channel | undefined, midi: number, onset: number, loop?: number): number {
   // a channel loop's repeats are played notes without their own pattern note: a head at
   // step 4 of a four-step loop is the stored note at step 0, so the fold maps clicks and
-  // selection colour back to the source
-  for (const at of loop && onset >= loop ? [onset, onset % loop] : [onset]) {
+  // selection colour back to the source. The notation grid can round a repeat across the
+  // loop's boundary (a repeat at 7.99 lands on 8), so the folded tries also reach a
+  // quantization slack to each side of the fold.
+  const fold = (at: number, span: number) => ((at % span) + span) % span;
+  for (const at of loop && onset >= loop
+    ? [onset, fold(onset, loop), fold(onset - QUANT_SLACK, loop), fold(onset + QUANT_SLACK, loop)]
+    : [onset]) {
     for (let i = notes.length - 1; i >= 0; i--) {
       const n = notes[i];
       if (n.ch !== ch) continue;
@@ -365,7 +370,6 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
     const x = rollX(G, e.onset);
     // a note joins `heads` on screen or not: a beam is laid out from its whole run, so it
     // keeps its shape as the run scrolls into view
-    const visible = x >= G.kw - GAP * 3 && x <= W + GAP * 3;
     if (e.rest) {
       // a whole-measure rest sits in the middle of its bar; the others stand at their onset
       const rx = e.measureRest ? rollX(G, e.onset + (score.measures.find(m => m.index === e.measure)?.units ?? 0) / 24) : x;
@@ -381,20 +385,6 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
     const s = plane.staves.find(s => s.staff === e.staff);
     if (!s) continue;
     const d = diaOf(e);
-    // ledger lines: one short line per line position past the staff — the walk starts at the
-    // first real line position outside the staff (bottomD ± 2) so an off-parity d (B3 on the
-    // treble) still draws only the C4 line above it, never one through the notehead
-    if (visible && (d < s.bottomD || d > s.bottomD + 8)) {
-      g.fillStyle = line;
-      if (d < s.bottomD) for (let dd = s.bottomD - 2; dd >= d; dd -= 2) {
-        const y = s.top + STAFF_H - (dd - s.bottomD) * (GAP / 2);
-        g.fillRect(hx - GAP * 1.15, Math.round(y) - 0.5, GAP * 2.3, 1);
-      }
-      else for (let dd = s.bottomD + 10; dd <= d; dd += 2) {
-        const y = s.top + STAFF_H - (dd - s.bottomD) * (GAP / 2);
-        g.fillRect(hx - GAP * 1.15, Math.round(y) - 0.5, GAP * 2.3, 1);
-      }
-    }
     heads.push({ e, x: hx, y: hy, d });
   }
   // Chords: the heads of one voice sounding together share a stem and count as one note of
@@ -550,6 +540,20 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
     const { e, x, y, d } = heads[i];
     const col = noteColor(e), w = wholeOf(e);
     const hrx = GAP * (w ? 0.845 : 0.59);
+    // its ledger lines (one short line per line position past the staff, the walk starting
+    // at the first real line position outside the staff, so an off-parity B3 draws only the
+    // C4 line above it) — drawn here so an opening head's ledgers survive the header too
+    const st = staffOf(e.staff);
+    if (st && (d < st.bottomD || d > st.bottomD + 8)) {
+      g.fillStyle = line;
+      if (d < st.bottomD) for (let dd = st.bottomD - 2; dd >= d; dd -= 2) {
+        const ly = st.top + STAFF_H - (dd - st.bottomD) * (GAP / 2);
+        g.fillRect(x - GAP * 1.15, Math.round(ly) - 0.5, GAP * 2.3, 1);
+      } else for (let dd = st.bottomD + 10; dd <= d; dd += 2) {
+        const ly = st.top + STAFF_H - (dd - st.bottomD) * (GAP / 2);
+        g.fillRect(x - GAP * 1.15, Math.round(ly) - 0.5, GAP * 2.3, 1);
+      }
+    }
     g.fillStyle = col; g.strokeStyle = col; g.lineWidth = 1.2;
     g.beginPath();
     g.ellipse(x, y, hrx, GAP * 0.5, -0.32, 0, Math.PI * 2);

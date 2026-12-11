@@ -869,10 +869,14 @@ function Roll(props: { z: number; docked?: boolean }) {
     // Transport, save, undo, redo and a focused control's activation (Enter) stay global.
     const scoreNav = (primaryOnly && k === 'a') || (e.shiftKey && !m && !e.altKey && (e.code === 'KeyI' || e.code === 'Digit0' || /^Digit[1-4]$/.test(e.code))) ||
       (!m && !e.altKey && !e.shiftKey && (e.key === 'PageUp' || e.key === 'PageDown')) || e.key === 'Escape' || e.key === 'Tab';
-    // the app's own globals — transport, save, undo, metronome, panic, panel toggles, a
-    // focused control's Enter — must reach App from the read-only view too
-    const scoreGlobal = e.key === ' ' || e.key === 'Enter' || (m && !e.altKey && (k === 's' || k === 'z' || k === 'y' || k === 'h' || k === 'm'))
-      || /^F[5-9]$/.test(e.key);
+    // The app's own keys reach it from the read-only view: the function-key toggles,
+    // transport and a focused control's Enter, and every modified chord the roll does not
+    // claim for note editing (save, undo, metronome, panic, open, …). The roll's own edit
+    // chords stay swallowed — inert, and unable to fall through to the Playlist.
+    const rollChord = (m && !e.altKey && ['q', 'l', 'u', 'g', 'c', 'x'].includes(k))
+      || (m && e.shiftKey && !e.altKey && (e.key.startsWith('Arrow') || k === 'x'));
+    const scoreGlobal = e.key === ' ' || e.key === 'Enter' || /^F\d+$/.test(e.key)
+      || (m && !e.altKey && !rollChord);
     if (scoreMode() && !scoreNav && !scoreGlobal) { stop(); return; }
     if (tl && !m && !e.altKey && !e.shiftKey) { stop(); setRollTool(tl.id); say(t('b.pe.rollTool', { tool: t(tl.label) })); return; }
     if (k === 's' && !m && !e.altKey && !e.shiftKey) { stop(); toggleSlide(); return; }

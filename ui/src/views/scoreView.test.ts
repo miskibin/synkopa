@@ -82,6 +82,20 @@ describe('scoreHit and soundingEvents', () => {
     expect(soundingEvents(held, 16).map(e => e.midi)).toEqual([69]);
     expect(soundingEvents(held, 18).map(e => e.midi)).toEqual([]);
   });
+  it('ledger lines: the off-parity B3 draws only the C4 line, and the opening head keeps it', () => {
+    const sc = engineScore([
+      ev({ onset: 0, lenSteps: 4, midi: 59, step: 6, octave: 3, noteType: 'quarter' }), // B3, in a space
+      ev({ onset: 4, lenSteps: 4, midi: 60, step: 0, octave: 4, noteType: 'quarter' }), // C4, on a line
+    ]);
+    const top = scorePlane(300, 'grand', sc).staves[0].top;
+    const calls = paint(sc.events as unknown as Record<string, unknown>[]);
+    // both draw the one C4 line (40 below the staff's top), B3's twice — its first pass
+    // sits under the header repaint, the redraw puts it back
+    const ledgers = calls.filter(c => c.m === 'fillRect' && Math.abs((c.a[2] as number) - 18.4) < 0.01);
+    expect(ledgers.length).toBe(3);
+    expect(ledgers.map(c => (c.a[1] as number) - top)).toEqual([39.5, 39.5, 39.5]); // the line's top edge: its centre is the C4 line at 40
+  });
+
   it('a loop repeat maps to the stored note it repeats, for clicks and colour alike', () => {
     const chan = { ...CH, root: 60 } as unknown as Channel;
     const src: Note[] = [{ ch: CH.id, p: 60, step: 0, len: 2, v: 0.9, trig: false }];
@@ -89,6 +103,10 @@ describe('scoreHit and soundingEvents', () => {
     expect(scoreNoteAt(src, CH.id, chan, 60, 4, 4)).toBe(0);
     expect(scoreNoteAt(src, CH.id, chan, 60, 0, 4)).toBe(0);
     expect(scoreNoteAt(src, CH.id, chan, 60, 4)).toBe(-1);
+    // a repeat the grid rounds across the loop's boundary (a source at 3.99 repeats at
+    // 7.99 and the notation lands it on 8) still finds its source through the slack
+    const late = [{ ch: CH.id, p: 60, step: 3.99, len: 1, v: 0.9, trig: false }];
+    expect(scoreNoteAt(late, CH.id, chan, 60, 8, 4)).toBe(0);
   });
 });
 
@@ -189,11 +207,13 @@ describe('drawScore against engine-shaped events', () => {
     expect(scalesAfter.length).toBeGreaterThan(0);
     // the opening sharp twice (its first pass is painted over), the far one once
     expect(calls.filter(c => c.m === 'scale' && c.a[0] === 1.18).length).toBe(3);
-    // scrolled, the opening head passes under the header with everything else: no redraw
+    // scrolled, the opening head passes under the header with everything else: no redraw.
+    // A small scroll keeps the note in the drawing range, so the redraw's own guard is what
+    // skips it (a big scroll would cull the chord before the guard could matter)
     const scrolled = recording();
     drawScore(scrolled.g, 1200, 300, engineScore([
       { ...base, onset: 0, lenSteps: 4, midi: 61, step: 1, octave: 4, accidental: 'sharp', noteType: 'quarter' },
-    ] as unknown as NotationEvent[]), { ...GEO, sx: 400 }, { layout: 'grand', ch: CH, notes: [], sel: new Set<number>(), barSteps: 16 });
+    ] as unknown as NotationEvent[]), { ...GEO, sx: 8 }, { layout: 'grand', ch: CH, notes: [], sel: new Set<number>(), barSteps: 16 });
     const header2 = scrolled.calls.findIndex(c => c.m === 'fillRect' && c.a[0] === 0 && c.a[2] === GEO.kw);
     expect(scrolled.calls.map((c, i) => (c.m === 'scale' && c.a[0] === 1.18 ? i : -1)).filter(i => i > header2)).toEqual([]);
     // and the time signature stands clear of the opening accidental's slot
