@@ -91,7 +91,7 @@ export function scoreNoteAt(notes: readonly Note[], ch: Id, chan: Channel | unde
     for (let i = notes.length - 1; i >= 0; i--) {
       const n = notes[i];
       // Only notes which can produce a score event are eligible for selection.
-      if (n.ch !== ch || n.muted || n.slide || (loop != null && loop > 0 && n.step >= loop)) continue;
+      if (n.ch !== ch || n.muted || n.slide || (loop != null && loop > 0 && n.step >= loop - 1e-4)) continue;
       const start = keyOf(n, chan) === midi ? n.step : -1;
       if (start < 0) continue;
       if (at >= start - QUANT_SLACK && at < start + Math.max(n.len, QUANT_SLACK)) return i;
@@ -127,10 +127,13 @@ export function soundingEvents(score: NotationScore, step: number): NotationEven
 
 /** The notehead nearest (x, y) within reach, for click-to-select. */
 export function scoreHit(G: RollGeo, P: ScorePlane, score: NotationScore, x: number, y: number): { onset: number; midi: number; noteIx: number | null } | null {
+  // The fixed clef/key header covers scrolled notes and is not a notehead hit area.
+  if (x < G.kw) return null;
   let best: { onset: number; midi: number; noteIx: number | null } | null = null, bestD = 18 * 18;
   for (const e of score.events) {
     if (e.rest || e.step == null) continue;
     const h = scoreHead(G, P, e), dx = x - h.x, dy = y - h.y, d = dx * dx + dy * dy;
+    if (h.x < G.kw) continue;
     if (d < bestD) { bestD = d; best = { onset: e.onset, midi: e.midi ?? 60, noteIx: e.noteIx ?? null }; }
   }
   return best;
