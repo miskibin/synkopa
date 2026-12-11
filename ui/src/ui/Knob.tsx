@@ -127,7 +127,9 @@ export function MiniKnob(p: { size?: number; t: () => number; key: string; title
   };
   const t = () => clamp(p.t(), 0, 1);
   return (
-    <span class={['miniknob', { auto: !!p.automated?.(), ovr: !!p.overridden?.(), 'loc-pulse': !!p.locate?.() }]} title={p.title} onPointerDown={down} onWheel={wheel} onContextMenu={e => knobContextMenu(e, p)} onClick={e => e.stopPropagation()}>
+    <span class={['miniknob', { auto: !!p.automated?.(), ovr: !!p.overridden?.(), 'loc-pulse': !!p.locate?.() }]}
+      style={p.size ? { width: s + 'px', height: s + 'px' } : undefined}
+      title={p.title} onPointerDown={down} onWheel={wheel} onContextMenu={e => knobContextMenu(e, p)} onClick={e => e.stopPropagation()}>
       <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`}>
         <circle cx={c} cy={c} r={R} fill="none" transform={`rotate(135 ${c} ${c})`} style={{ stroke: 'var(--knob-track)', 'stroke-width': stroke + 'px', 'stroke-linecap': 'round', 'stroke-dasharray': `${L}px ${C}px` }} />
         <circle cx={c} cy={c} r={R} fill="none" transform={`rotate(135 ${c} ${c})`} style={{ stroke: p.color ?? 'var(--blue)', 'stroke-width': stroke + 'px', 'stroke-linecap': 'round', 'stroke-dasharray': `${t() * L}px ${C}px` }} />
