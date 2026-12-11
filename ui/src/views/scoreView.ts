@@ -90,7 +90,8 @@ export function scoreNoteAt(notes: readonly Note[], ch: Id, chan: Channel | unde
     : [onset]) {
     for (let i = notes.length - 1; i >= 0; i--) {
       const n = notes[i];
-      if (n.ch !== ch) continue;
+      // Only notes which can produce a score event are eligible for selection.
+      if (n.ch !== ch || n.muted || n.slide || (loop != null && loop > 0 && n.step >= loop)) continue;
       const start = keyOf(n, chan) === midi ? n.step : -1;
       if (start < 0) continue;
       if (at >= start - QUANT_SLACK && at < start + Math.max(n.len, QUANT_SLACK)) return i;
