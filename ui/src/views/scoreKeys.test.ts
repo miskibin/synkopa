@@ -14,6 +14,8 @@ describe('scoreKeyAllowed', () => {
     const plain = [' ', 'Enter', 'F1', 'F2', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F12', 'Escape', 'Tab',
       'PageUp', 'PageDown', 'Home', '?', 'r', 'l', 'f'];
     for (const key of plain) expect(scoreKeyAllowed(K(key, key)), key).toBe(true);
+    expect(scoreKeyAllowed(K('?', 'Slash', { s: true }))).toBe(true);
+    expect(scoreKeyAllowed(K('+', 'Equal', { c: true, s: true }))).toBe(true);
     // the score's own: select all, invert, zoom (Page / Shift+digits)
     expect(scoreKeyAllowed(K('a', 'KeyA', { c: true }))).toBe(true);
     expect(scoreKeyAllowed(K('i', 'KeyI', { s: true }))).toBe(true);
