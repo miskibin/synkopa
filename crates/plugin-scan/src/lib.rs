@@ -304,7 +304,7 @@ impl<T: ScanTarget> ModuleScan<T> {
     /// Force a fresh attempt at one discovered failed module. A broken worker
     /// spawn never falls back to running this plugin inside the DAW.
     pub fn retry(&self, modules: &[PathBuf], module: &Path) -> Result<(), String> {
-        if !modules.iter().any(|path| path == module) || self.problem(module).is_none() {
+        if !modules.iter().any(|path| path == module) || !(self.blocklist.contains(module) || self.cache.was_refused(module)) {
             return Err("This plugin is no longer listed as a scan problem. Refresh the plugin list.".into());
         }
         let fingerprint = Fingerprint::of(&T::fingerprint_path(module)).ok_or("The plugin file is no longer readable.")?;
@@ -584,6 +584,32 @@ mod tests {
         scan.retry(&modules, &refused).unwrap();
         assert_eq!(spawned.load(Ordering::Relaxed), 2);
         assert!(scan.problems(&modules).is_empty());
+    }
+
+    #[test]
+    fn retry_after_reinstall_runs_the_worker_and_caches_the_new_file() {
+        let dir = scratch_dir("targeted-retry-after-reinstall");
+        let refused = module(dir.path(), "refused.fake", "bad");
+        let healthy = module(dir.path(), "healthy.fake", "Healthy");
+        let modules = [refused.clone(), healthy.clone()];
+        let old_fingerprint = Fingerprint::of(&refused).unwrap();
+        let (scan, spawned) = counting_scan(|_, _| {
+            let json = r#"{"status":"ok","v":1,"plugins":[{"name":"Recovered"}]}"#;
+            trivial_worker(&format!("echo {}{json}", worker::RESULT_PREFIX))
+        });
+        scan.cache().put(&refused, old_fingerprint, Outcome::Refused("missing dependency".into()));
+        assert_eq!(scan.problems(&modules)[0].reason.as_deref(), Some("missing dependency"));
+        std::fs::write(&refused, "Reinstalled").unwrap();
+        assert_ne!(old_fingerprint, Fingerprint::of(&refused).unwrap());
+        assert!(scan.problems(&modules).is_empty());
+        assert!(scan.list_cached(&modules).found.is_empty());
+        assert!(scan.retry(&modules, &healthy).is_err());
+        assert_eq!(spawned.load(Ordering::Relaxed), 0);
+
+        scan.retry(&modules, &refused).unwrap();
+        assert_eq!(spawned.load(Ordering::Relaxed), 1);
+        assert_eq!(scan.list_cached(&modules).found, vec![FakePlugin { name: "Recovered".into(), path: refused.clone() }]);
+        assert!(scan.retry(&modules, &refused).is_err());
     }
 
     #[test]
