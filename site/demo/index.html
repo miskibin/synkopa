@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Try Synkopa’s drum workflow in the browser. Download the free desktop DAW for the full experience.">
+  <title>Synkopa · Browser Demo</title>
+  <link rel="icon" href="../img/icon.png">
+  <link rel="stylesheet" href="demo.css">
+  <script defer src="../docs/drums.js"></script>
+</head>
+<body>
+  <header class="wrap top">
+    <a class="brand" href="https://miskibin.github.io/synkopa/"><img src="../img/icon.png" width="32" height="32" alt="">Synkopa</a>
+    <a class="button desktop" href="https://miskibin.github.io/synkopa/#download">Download desktop</a>
+  </header>
+  <main class="wrap">
+    <p class="badge">Browser demo</p>
+    <h1>Make a beat<br>in Synkopa.</h1>
+    <p class="intro">Try the Channel Rack workflow with a 16-step drum loop. <strong>For the best experience, use the desktop version.</strong> This demo runs in your browser and doesn’t include the full DAW.</p>
+    <section class="rack" aria-labelledby="rack-title">
+      <div class="rack-head">
+        <h2 id="rack-title">Channel Rack</h2>
+        <span class="tempo">120 BPM</span>
+      </div>
+      <div data-drums data-sample-base="../docs/audio/" hidden>
+        <p class="hint">Press Play, then tap steps to change the beat as it loops.</p>
+        <div class="steps-scroll" role="region" aria-label="16-step drum grid" tabindex="0">
+          <div class="steps"></div>
+        </div>
+        <div class="transport">
+          <button type="button" class="button play" data-play>Play loop</button>
+          <button type="button" class="button plain" data-reset>Reset pattern</button>
+          <span role="status"></span>
+        </div>
+      </div>
+      <p class="hint" id="no-audio">The drum loop requires JavaScript and Web Audio. You can still <a href="https://miskibin.github.io/synkopa/#download">download Synkopa</a>.</p>
+      <p class="credit">TR-808 samples by Michael Fischer (CC0).</p>
+    </section>
+  </main>
+  <footer class="wrap">
+    <span>Hosting sponsored by <a href="https://www.simafri.com/en/managed-vps/" rel="sponsored">Simafri</a> (managed VPS)</span>
+    <a href="https://github.com/miskibin/synkopa">Source on GitHub</a>
+  </footer>
+</body>
+</html>

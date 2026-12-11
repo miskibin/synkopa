@@ -13,6 +13,7 @@ if (Audio) {
   const reset = example.querySelector("[data-reset]");
   const status = example.querySelector("[role=status]");
   const interval = 60 / 120 / 4;
+  const sampleBase = example.dataset.sampleBase || "audio/";
   let context;
   let output;
   let samples;
@@ -107,7 +108,7 @@ if (Audio) {
       }
       await context.resume();
       samples ??= await Promise.all(rows.map(async row => {
-        const response = await fetch("audio/" + row.sample + ".mp3");
+        const response = await fetch(sampleBase + row.sample + ".mp3");
         if (!response.ok) throw new Error("Could not load drum sample");
         return context.decodeAudioData(await response.arrayBuffer());
       }));
