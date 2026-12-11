@@ -199,18 +199,33 @@ fn divisions_of(score: &Score) -> u64 {
         a
     };
     let divisions = score.divisions as u64;
-    // The scale stays where EVERY duration's product provably fits in a u64 — the score's
-    // own largest span (a measure rest's units, a tuplet's written value times its normal)
-    // multiplies the scale in `duration_of`, so the limit divides by that too. Past it the
-    // remaining runs keep the scale so far — their members write as straight values, which
-    // is what a score this exotic spells as anyway.
+    // The scale stays where EVERY number the writer forms provably fits in a u64.
+    // `write_part` accumulates one voice of one measure into a cursor — the backup between
+    // voices rewinds it — so the largest value it ever reaches is a measure's whole content
+    // at the scale, and the limit divides by the fullest measure's duration sum rather than
+    // by the largest single event: one duration fitting is not four of them in a row. Past
+    // the cap the remaining runs keep the scale so far — their members write as straight
+    // values, which is what a score this exotic spells as anyway.
     let mut max_span = 1u64;
+    let mut sums = std::collections::BTreeMap::<u32, u64>::new();
     for ev in &score.events {
-        max_span = max_span.max(ev.units as u64);
-        if let Some((_, normal)) = ev.tuplet {
-            let written = crate::notation::type_units(&ev.note_type).unwrap_or(ev.units) as u64;
-            max_span = max_span.max(written.saturating_mul(normal as u64));
-        }
+        let (span, share) = match ev.tuplet {
+            Some((actual, normal)) => {
+                let written = crate::notation::type_units(&ev.note_type).unwrap_or(ev.units) as u64;
+                let run = written.saturating_mul(normal as u64);
+                // each member's share of its run, rounded up so the sum keeps ahead of the
+                // exact fractions `duration_of` writes at the scale
+                let actual = (actual as u64).max(1);
+                (run, run / actual + u64::from(!run.is_multiple_of(actual)))
+            }
+            None => (ev.units as u64, ev.units as u64),
+        };
+        max_span = max_span.max(span);
+        let sum = sums.entry(ev.measure).or_insert(0);
+        *sum = sum.saturating_add(share);
+    }
+    for sum in sums.values() {
+        max_span = max_span.max(*sum);
     }
     let limit = u64::MAX / divisions.max(1).max(max_span);
     let mut scale = 1u64;
@@ -1696,13 +1711,14 @@ mod tests {
         // written file is beyond what an import accepts — XmlNote's u32 fields — which is
         // the importer's own bound doing its job)
         let xml = String::from_utf8(write(&score, None, "Piano", None)).expect("utf8");
-        // mirror the growth: each prime ratio multiplies in while `divisions * scale` —
-        // and the measure rest's `192 * scale` — still fit a u64, and the guard breaks the
-        // chain at the first ratio that would not
+        // mirror the growth: each prime ratio multiplies in while the measure's whole
+        // content at the scale — the rest's 192 plus the members' rounded-up shares (21)
+        // = 213 units — still fits a u64, and the guard breaks the chain at the first
+        // ratio that would not
         let mut scale = 1u64;
         for r in [47u64, 43, 41, 37, 31, 29, 23, 19, 17, 13, 11, 7, 5, 3] {
             let Some(next) = scale.checked_mul(r) else { break };
-            if next > u64::MAX / 192 {
+            if next > u64::MAX / 213 {
                 break;
             }
             scale = next;
@@ -1714,6 +1730,109 @@ mod tests {
         );
         assert!(!xml.contains(&format!("<duration>{}</duration>", u64::MAX)), "nothing writes a wrapped duration");
         assert!(xml.contains(&format!("<duration>{}</duration>", 12 * scale / 47)), "a first-run member's exact share too");
+    }
+
+    #[test]
+    fn sequential_notes_and_a_backup_hold_at_the_guard_scale() {
+        // The overflow shape the per-event bound missed: one duration fits a u64 at the
+        // bounded scale, but a voice's cursor adds sixteen of them in a row — and the
+        // backup that rewinds the measure for the second voice writes that whole reach.
+        // The limit now divides by the fullest measure's content (32 sixteenths = 384
+        // units), so the scale stops where the cursor, the backup and every duration
+        // still fit, and the backup comes out exact. The tuplets live in their own
+        // measure: they only drive the scale up.
+        let sixteenth = |measure: u32, staff: u8, onset: f32| crate::notation::NotEvent {
+            measure,
+            staff,
+            voice: 1,
+            rest: false,
+            measure_rest: false,
+            step: Some(0),
+            alter: Some(0),
+            octave: Some(4),
+            accidental: None,
+            units: 12,
+            note_type: "16th".into(),
+            dots: 0,
+            tuplet: None,
+            tie_start: false,
+            tie_stop: false,
+            onset,
+            len_steps: 1.0,
+            midi: Some(60),
+            note_ix: Some(0),
+        };
+        let member = |actual: u8| crate::notation::NotEvent {
+            measure: 1,
+            staff: 1,
+            voice: 1,
+            rest: false,
+            measure_rest: false,
+            step: Some(0),
+            alter: Some(0),
+            octave: Some(4),
+            accidental: None,
+            units: 12,
+            note_type: "16th".into(),
+            dots: 0,
+            tuplet: Some((actual, 1)),
+            tie_start: false,
+            tie_stop: false,
+            onset: 16.0,
+            len_steps: 1.0,
+            midi: Some(60),
+            note_ix: Some(0),
+        };
+        let mut events = Vec::new();
+        for i in 0..16 {
+            events.push(sixteenth(0, 1, i as f32));
+            events.push(sixteenth(0, 2, i as f32));
+        }
+        for r in [47u8, 43, 41, 37, 31, 29, 23, 19, 17, 13, 11, 7, 5, 3] {
+            events.push(member(r));
+        }
+        let score = crate::notation::Score {
+            divisions: 48,
+            time_num: 4,
+            time_den: 4,
+            fifths: 0,
+            mode: None,
+            measures: vec![crate::notation::NotMeasure { index: 0, units: 192 }, crate::notation::NotMeasure { index: 1, units: 192 }],
+            events,
+            dropped: 0,
+            quantized: 0,
+        };
+        let xml = String::from_utf8(write(&score, None, "Piano", None)).expect("utf8");
+        // mirror the growth: the cap divides by measure 0's content (384 units), so the
+        // chain stops at the first prime that would push a measure past a u64
+        let mut scale = 1u64;
+        for r in [47u64, 43, 41, 37, 31, 29, 23, 19, 17, 13, 11, 7, 5, 3] {
+            let Some(next) = scale.checked_mul(r) else { break };
+            if next > u64::MAX / 384 {
+                break;
+            }
+            scale = next;
+        }
+        assert!(scale > 1_000_000_000_000_000, "the chain grows the scale into the quadrillions: {scale}");
+        assert!(192u128 * scale as u128 <= u64::MAX as u128, "the whole measure — cursor and backup — fits by construction");
+        assert!(xml.contains(&format!("<duration>{}</duration>", 12 * scale)), "each sixteenth's duration is exact at the bounded scale");
+        assert!(
+            xml.contains(&format!("<duration>{}</duration>", 192 * scale)),
+            "the backup (the voice's full cursor reach) is exact, not wrapped"
+        );
+        assert!(!xml.contains(&format!("<duration>{}</duration>", u64::MAX)), "nothing writes a wrapped duration");
+        // and the test discriminates: under the old per-event bound (limit over the largest
+        // single span, 12 units) the chain would have grown further — far enough that the
+        // backup wraps a u64
+        let mut old = 1u64;
+        for r in [47u64, 43, 41, 37, 31, 29, 23, 19, 17, 13, 11, 7, 5, 3] {
+            let Some(next) = old.checked_mul(r) else { break };
+            if next > u64::MAX / 12 {
+                break;
+            }
+            old = next;
+        }
+        assert!(192u128 * old as u128 > u64::MAX as u128, "the old per-event bound would have wrapped this backup: {old}");
     }
 
     #[test]

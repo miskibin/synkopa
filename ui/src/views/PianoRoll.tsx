@@ -22,6 +22,7 @@ import { clamp, panText } from '../lib/format';
 import { autoRollSnap, barOf, duplicateRight, loop16Of, rotateRollNotes, barLenMap, keyOf, noteAt, noteWidth, notesText, ROLL_SNAPS, ROLL_SNAPS_TRIPLET, rollSnapName, scaleMask, stepsOf, transpose, velOf } from '../lib/pattern';
 import { compiledSig } from '../lib/signatures';
 import { noteName } from '../lib/pitch';
+import { scoreKeyAllowed } from './scoreKeys';
 
 /** The project key/scale as a setKey op (the roll header's key selectors commit it). */
 import {
@@ -867,17 +868,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     // The Score view reads: its keys navigate and select, and every other roll key edits
     // notes, so it is swallowed here — inert, and unable to fall through to the Playlist.
     // Transport, save, undo, redo and a focused control's activation (Enter) stay global.
-    const scoreNav = (primaryOnly && k === 'a') || (e.shiftKey && !m && !e.altKey && (e.code === 'KeyI' || e.code === 'Digit0' || /^Digit[1-4]$/.test(e.code))) ||
-      (!m && !e.altKey && !e.shiftKey && (e.key === 'PageUp' || e.key === 'PageDown')) || e.key === 'Escape' || e.key === 'Tab';
-    // The app's own modified globals — save, new version, open, export, panic, metronome,
-    // undo, redo — plus the function-key toggles, transport and a focused control's Enter
-    // reach it from the read-only view. Every other modified chord is a note edit (paste,
-    // duplicate, transpose, quantize, …) and stays swallowed, unable to fall through to the
-    // Playlist either.
-    const scoreGlobal = e.key === ' ' || e.key === 'Enter' || /^F\d+$/.test(e.key)
-      || (m && !e.altKey && ['s', 'z', 'y', 'h', 'm', 'n', 'o'].includes(k))
-      || (m && e.shiftKey && !e.altKey && ['r', 'n', 'z'].includes(k));
-    if (scoreMode() && !scoreNav && !scoreGlobal) { stop(); return; }
+    if (scoreMode() && !scoreKeyAllowed(e)) { stop(); return; }
     if (tl && !m && !e.altKey && !e.shiftKey) { stop(); setRollTool(tl.id); say(t('b.pe.rollTool', { tool: t(tl.label) })); return; }
     if (k === 's' && !m && !e.altKey && !e.shiftKey) { stop(); toggleSlide(); return; }
     if (primaryOnly && k === 'a') { stop(); setSel(new Set(chanNotes().map(x => x.i))); say(t('b.pe.selected', { x: notesText(chanNotes().length) })); return; }
