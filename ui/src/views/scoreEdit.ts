@@ -17,7 +17,7 @@ import { segmentHitsBox } from '../lib/segment';
 import { putNotes } from '../state/pattern';
 import { wheelEdit } from '../state/edit';
 import { rollX, type RollGeo } from './patternDraw';
-import { diaToMidi, midiToDia, scoreHit, scoreNoteAt, scoreYToD, GAP, STAFF_H, SPLIT_D, type ScorePlane } from './scoreView';
+import { diaToMidi, midiToDia, scoreHead, scoreHit, scoreNoteAt, scoreYToD, GAP, type ScorePlane } from './scoreView';
 import { grewSay, velProp, unitOf, type Pt, type RollCtx, type RollGesture, type RollMove, type RollPtr } from './roll/types';
 import type { Channel, Note, NotationScore } from '../api/types';
 
@@ -40,6 +40,22 @@ export interface ScoreEnv {
 }
 
 const fifths = (env: ScoreEnv) => env.sp()?.score.fifths ?? 0;
+
+/** The finish of the currently open score drag, if any. Blur and teardown invoke it: a drag
+ *  held past a lost pointer release would keep applying moves and block the notation read. */
+let activeEnd: (() => void) | null = null;
+export const endScoreGesture = (): void => { const end = activeEnd; activeEnd = null; end?.(); };
+/** True while a pointer gesture is open: competing keyboard writes are suppressed until
+ *  release (they would race the drag's stale note array). */
+export const scoreGestureOpen = (): boolean => activeEnd !== null;
+/** Guards a drag's finish against a second run — the pointer release and a blur may both
+ *  arrive — and registers it as the active one while it lives. */
+const onFinish = (end: () => void): { finish: () => void; done: () => boolean } => {
+  let done = false;
+  const finish = () => { if (done) return; done = true; activeEnd = null; end(); };
+  activeEnd = () => finish();
+  return { finish, done: () => done };
+};
 
 /** A pointer position in score space: the canvas point, its step, and the staff position (and
  *  the pitch that position reads as) under it. */
@@ -71,7 +87,7 @@ const atEnd = (env: ScoreEnv, n: Note, x: number) => Math.abs(x - rollX(env.geo(
 
 /** The drag's notes: the selection with the grabbed one last (it leads the say and the sound). */
 const dragIdx = (ctx: RollCtx, i: number): number[] =>
-  ctx.sel().has(i) ? [...ctx.sel()].filter(k => ctx.notes()[k]?.ch === ctx.ch().id).concat(i) : [i];
+  ctx.sel().has(i) ? [...ctx.sel()].filter(k => k !== i && ctx.notes()[k]?.ch === ctx.ch().id).concat(i) : [i];
 
 /**
  * Moves notes `idx` by `dStep` steps and `dd` staff positions, each note keeping its own
@@ -114,6 +130,9 @@ export function scoreMove(env: ScoreEnv, e: RollPtr, idx0: number[], g?: RollGes
   const p0 = e.p;
   let alt = e.alt, lastMove: RollMove | null = null, moved = false;
   let lastKey = keyOf(orig[idx[idx.length - 1]] ?? orig[idx[0]], ch);
+  // the press lands within a head's radius, not on its centre: pitch movement measures from
+  // where the press landed, so a horizontal drag keeps the grabbed pitch
+  const offD = scoreYToD(p0.y, env.plane(), env.sp()?.layout ?? 'grand', fifths(env)) - midiToDia(lastKey, fifths(env));
   const run = (m: RollMove) => {
     lastMove = m;
     const q = m.p;
@@ -130,7 +149,7 @@ export function scoreMove(env: ScoreEnv, e: RollPtr, idx0: number[], g?: RollGes
     if (!gest) return;
     const f = fifths(env);
     const leadD = midiToDia(keyOf(orig[idx[idx.length - 1]] ?? orig[idx[0]], ch), f);
-    const dd = scoreYToD(q.y, env.plane(), env.sp()?.layout ?? 'grand', f) - leadD;
+    const dd = scoreYToD(q.y, env.plane(), env.sp()?.layout ?? 'grand', f) - leadD - offD;
     const r = moveDiatonic(orig, idx, snapStep(q.step - p0.step, unitOf(ctx, { alt })), dd, f, ch);
     gest.update([ctx.notesOp(r.notes)]);
     if (clone) {
@@ -150,7 +169,7 @@ export function scoreMove(env: ScoreEnv, e: RollPtr, idx0: number[], g?: RollGes
   const es = ctx.autoScroll(run);
   // Alt (free time) pressed or released without moving the mouse applies at once
   const unmods = ctx.bindMods(m => { if (m.alt !== alt) { alt = m.alt; if (lastMove) run(lastMove); } });
-  ctx.beginDrag({ frame: true }, m => { run(m); if (moved) es.move(m); }, () => {
+  const { finish, done } = onFinish(() => {
     if (moved) ctx.setDragCursor(null);
     unmods();
     es.stop();
@@ -160,6 +179,7 @@ export function scoreMove(env: ScoreEnv, e: RollPtr, idx0: number[], g?: RollGes
     gest?.end();
     if (!moved) clone?.();
   });
+  ctx.beginDrag({ frame: true }, m => { if (done()) return; run(m); if (moved) es.move(m); }, finish);
 }
 
 /** A press on a head: select (the click semantics the read-only surface had), then drag —
@@ -210,7 +230,7 @@ function moveResize(env: ScoreEnv, e: PointerEvent, idx: number[]): void {
   };
   const es = ctx.autoScroll(run, { x: true });
   const unmods = ctx.bindMods(m => { if (m.alt !== alt) { alt = m.alt; if (lastMove) run(lastMove); } });
-  ctx.beginDrag({ frame: true }, m => { run(m); if (moved) es.move(m); }, () => {
+  const { finish, done } = onFinish(() => {
     if (moved) ctx.setDragCursor(null);
     unmods();
     es.stop();
@@ -218,6 +238,7 @@ function moveResize(env: ScoreEnv, e: PointerEvent, idx: number[]): void {
     env.setCaret(undefined);
     gest.end();
   });
+  ctx.beginDrag({ frame: true }, m => { if (done()) return; run(m); if (moved) es.move(m); }, finish);
 }
 
 /** A press on the empty staff: a new note (the last touched length, the pressed position's
@@ -265,24 +286,31 @@ function lenFollow(env: ScoreEnv, e: PointerEvent, g: RollGesture, i: number, st
     ctx.setLastLen(len, false);
   };
   const es = ctx.autoScroll(run, { x: true });
-  ctx.beginDrag({ frame: true }, m => { run(m); if (moved) es.move(m); }, () => {
+  const { finish, done } = onFinish(() => {
     if (moved) ctx.setDragCursor(null);
     es.stop();
     ctx.hold(null); // the held audition ends with the button
     env.setCaret(undefined);
     g.end();
   });
+  ctx.beginDrag({ frame: true }, m => { if (done()) return; run(m); if (moved) es.move(m); }, finish);
 }
 
-/** The head box a note is drawn at (its spelled position on the drawn staves), or null when
- *  nothing is drawn for it (slides and muted notes are not notated here). */
-const headAt = (env: ScoreEnv, n: Note): { x: number; y: number } | null => {
-  if (n.ch !== env.ctx.ch().id || n.slide || n.muted) return null;
-  const P = env.plane(), f = fifths(env);
-  const d = midiToDia(keyOf(n, env.ctx.ch()), f);
-  const s = P.staves.length === 2 ? P.staves.find(st => st.staff === (d >= SPLIT_D ? 1 : 2)) : P.staves[0];
-  if (!s) return null;
-  return { x: rollX(env.geo(), n.step), y: s.top + STAFF_H - (d - s.bottomD) * (GAP / 2) };
+/** The heads as engraved, keyed by the stored note each renders: the notation events' own
+ *  positions — a chord-aware split can put a straddling dyad's upper head on the bass staff,
+ *  and a loop repeat sits at its repeat, not its stored step. Notes nothing is drawn for
+ *  (slides, muted, notes a loop keeps silent) are absent. */
+const engravedHeads = (env: ScoreEnv): Map<number, { x: number; y: number }> => {
+  const out = new Map<number, { x: number; y: number }>();
+  const sp = env.sp();
+  if (!sp) return out;
+  const loop = loop16Of(env.ctx.pt(), env.ctx.ch().id);
+  for (const ev of sp.score.events) {
+    if (ev.rest || ev.midi == null) continue;
+    const ix = scoreNoteAt(env.ctx.notes(), env.ctx.ch().id, env.ctx.ch(), ev.midi, ev.onset, loop);
+    if (ix >= 0 && !out.has(ix)) out.set(ix, scoreHead(env.geo(), env.plane(), ev));
+  }
+  return out;
 };
 const HEAD_RX = GAP * 1.3, HEAD_RY = GAP * 1.1, HEAD_R = 10;
 
@@ -290,45 +318,63 @@ const HEAD_RX = GAP * 1.3, HEAD_RY = GAP * 1.1, HEAD_R = 10;
  *  head's row — the drawn score has no mark at the end (the notation is dots), so the hover
  *  cursor is the cue, as in the roll. */
 const endZoneHit = (env: ScoreEnv, x: number, y: number): number => {
+  const heads = engravedHeads(env);
   const notes = env.ctx.notes();
   for (let k = notes.length - 1; k >= 0; k--) {
     if (!atEnd(env, notes[k], x)) continue;
-    const h = headAt(env, notes[k]);
+    const h = heads.get(k);
     if (h && Math.abs(y - h.y) <= HEAD_RY + 2) return k;
   }
   return -1;
 };
 
-/** The right button: the press deletes the head under it, the drag every head the stroke
- *  crossed (FL's sweep). One undo step for the whole stroke. */
+/** The right button: the press deletes the head under it (the closest one — chord heads sit a
+ *  few px apart and a right-click means one note), the drag every head the stroke crossed
+ *  (FL's sweep). One undo step for the whole stroke. */
 export function scoreErase(env: ScoreEnv, e: PointerEvent): void {
   const ctx = env.ctx;
   const g = ctx.gest(t('b.pe.gestDelNotes'));
-  let notes = ctx.notes().slice(), n0 = notes.length;
+  const notes = ctx.notes().slice();
+  const dead = new Set<number>();
+  const heads = engravedHeads(env);
   let last: { x: number; y: number } | null = null;
   const del = (m: RollMove) => {
     const a = last, p = m.p;
     last = { x: p.x, y: p.y };
-    const before = notes.length;
-    notes = notes.filter(n => {
-      const h = headAt(env, n);
-      if (!h) return true;
-      return a
-        ? !segmentHitsBox(a.x, a.y, p.x, p.y, h.x - HEAD_RX, h.y - HEAD_RY, h.x + HEAD_RX, h.y + HEAD_RY)
-        : Math.hypot(p.x - h.x, p.y - h.y) > HEAD_R;
-    });
-    if (notes.length !== before) g.update([ctx.notesOp(notes)]);
+    const before = dead.size;
+    if (!a) {
+      let best = -1, bestD = Infinity;
+      for (const [k, h] of heads) {
+        if (dead.has(k)) continue;
+        const d = Math.hypot(p.x - h.x, p.y - h.y);
+        if (d <= HEAD_R && d < bestD) { bestD = d; best = k; }
+      }
+      if (best >= 0) dead.add(best);
+    } else {
+      for (const [k, h] of heads) {
+        if (dead.has(k)) continue;
+        if (segmentHitsBox(a.x, a.y, p.x, p.y, h.x - HEAD_RX, h.y - HEAD_RY, h.x + HEAD_RX, h.y + HEAD_RY)) dead.add(k);
+      }
+    }
+    if (dead.size !== before) g.update([ctx.notesOp(notes.filter((_, k) => !dead.has(k)))]);
   };
   ctx.setSel(new Set<number>());
   del(scorePtr(env, e));
-  ctx.beginDrag({ cursor: 'not-allowed' }, del, () => {
+  const { finish, done } = onFinish(() => {
     g.end();
-    if (notes.length < n0) ctx.say(t('b.pe.deleted', { x: notesText(n0 - notes.length) }));
+    if (dead.size) ctx.say(t('b.pe.deleted', { x: notesText(dead.size) }));
   });
+  ctx.beginDrag({ cursor: 'not-allowed' }, m => { if (!done()) del(m); }, finish);
 }
+
+/** The wheel burst's binding: the drawn head the burst started on and the live slots it
+ *  edits. A burst's later notches still see the pre-edit engraving (the re-read waits for
+ *  the idle close), so the head resolves once and the deltas keep applying to its slot. */
+let wheelBound: { midi: number; onset: number; idx: number[] } | null = null;
 
 /** The down dispatch (the caller keeps the middle-button pan; the right button sweeps). */
 export function scoreDown(env: ScoreEnv, e: PointerEvent): void {
+  wheelBound = null; // a press starts a new story: any wheel binding ends
   if (e.button === 2) return scoreErase(env, e);
   if (e.button !== 0) return;
   e.preventDefault();
@@ -358,12 +404,24 @@ export function scoreHover(env: ScoreEnv, e: { clientX: number; clientY: number 
 export function scoreWheel(env: ScoreEnv, e: WheelEvent): boolean {
   if (e.ctrlKey || e.metaKey || e.altKey || !env.sp()) return false;
   const ctx = env.ctx;
-  const p = env.posOf(e), i = hitNoteIx(env, p.x, p.y);
-  if (i < 0) return false;
+  const p = env.posOf(e);
+  const hit = scoreHit(env.geo(), env.plane(), env.sp()!.score, p.x, p.y);
+  let idx: number[];
+  if (hit && wheelBound && wheelBound.midi === hit.midi && Math.abs(wheelBound.onset - hit.onset) < 0.26) {
+    // the same drawn head as the burst's first notch: the engraving is stale until the
+    // burst's re-read, so the deltas keep applying to the bound note's live slot
+    idx = wheelBound.idx.filter(k => ctx.notes()[k]?.ch === ctx.ch().id);
+    if (!idx.length) { wheelBound = null; return false; }
+  } else {
+    if (!hit) { wheelBound = null; return false; }
+    const i = scoreNoteAt(env.ctx.notes(), env.ctx.ch().id, env.ctx.ch(), hit.midi, hit.onset, loop16Of(env.ctx.pt(), env.ctx.ch().id));
+    if (i < 0) { wheelBound = null; return false; }
+    idx = ctx.sel().has(i) ? [...ctx.sel()].filter(k => ctx.notes()[k]?.ch === ctx.ch().id) : [i];
+    wheelBound = { midi: hit.midi, onset: hit.onset, idx };
+  }
   const r = wheelNotches(env.wheelAcc, e.deltaY || e.deltaX, e.deltaMode === 1);
   env.wheelAcc = r.acc;
   if (!r.n) return true; // hovering a head claims the wheel: nudging and scrolling must not mix
-  const idx = ctx.sel().has(i) ? [...ctx.sel()].filter(k => ctx.notes()[k]?.ch === ctx.ch().id) : [i];
   const notes = e.shiftKey
     ? transpose(ctx.notes(), idx, r.n, ctx.ch())
     : moveDiatonic(ctx.notes(), idx, 0, r.n, fifths(env), ctx.ch()).notes;
@@ -383,6 +441,9 @@ const isDotted = (len: number) => DUR.some(([, v]) => Math.abs(len / 1.5 - v) < 
  *  edit (the caller stops it); false falls through (navigation, the score's swallow). */
 export function scoreKey(env: ScoreEnv, e: KeyboardEvent): boolean {
   const ctx = env.ctx, ch = ctx.ch();
+  // a pointer drag is open: a keyboard write now would race the drag's stale note array —
+  // suppressed until release (the caller's allowed-set still navigates and swallows)
+  if (scoreGestureOpen()) return false;
   if (e.altKey || !env.sp()) return false;
   const m = e.ctrlKey || e.metaKey;
   const s = [...ctx.sel()].filter(k => ctx.notes()[k]?.ch === ch.id);
