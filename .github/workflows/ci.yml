@@ -209,9 +209,16 @@ jobs:
         run: node scripts/build-demo-synth.mjs --debug
       - name: ASIO device recovery tests
         run: cargo test --locked -p wave-audio-io --features asio
+      - name: Stage optional ONNX CPU runtime
+        run: node scripts/fetch-onnxruntime.mjs
+      - name: Stage app-local x64 Visual C++ runtime
+        run: ./scripts/stage-windows-crt.ps1
       - name: Build app with ASIO and the session CLI
-        run: |
-          cargo build --locked -p wave-app -p wave-cli --features asio,custom-protocol
+        run: cargo build --locked -p wave-app -p wave-cli --features asio,custom-protocol
+      - name: Check startup imports
+        run: ./scripts/check-windows-startup-imports.ps1 target/debug/wave-app.exe
+      - name: Initialize the optional ONNX CPU runtime
+        run: cargo test --locked -p wave-rmvpe --test windows_runtime -- --ignored
       - name: Bundle NSIS installer
         working-directory: app
         run: pnpm dlx @tauri-apps/cli@2.12.4 bundle --debug --features asio --bundles nsis --ci

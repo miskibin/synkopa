@@ -5,7 +5,9 @@
       { "ext": ["synkopa", "wave"], "name": "WAVE.Project", "description": "Synkopa Project" }
     ],
     "resources": {
-      "icons/wave-project.ico": "wave-project.ico"
+      "icons/wave-project.ico": "wave-project.ico",
+      "resources/ort/": "ort/",
+      "resources/msvc/": ""
     },
     "windows": {
       "nsis": {
