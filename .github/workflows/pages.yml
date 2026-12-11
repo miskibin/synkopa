@@ -4,20 +4,33 @@ name: Site
 on:
   push:
     branches: [main]
-    paths: ["site/**", "scripts/generate_sitemaps.py", ".github/workflows/pages.yml"]
+    paths: ["site/**", "scripts/generate_sitemaps.py", "scripts/test_generate_sitemaps.py", ".github/workflows/pages.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["site/**", "scripts/generate_sitemaps.py", "scripts/test_generate_sitemaps.py", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/test_generate_sitemaps.py
+
   deploy:
+    if: github.event_name != 'pull_request'
+    needs: verify
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     runs-on: ubuntu-latest
     environment:
       name: github-pages
