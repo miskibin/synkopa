@@ -3,6 +3,7 @@
 import type { AskService } from '../lib/askLink';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { createCommandBackend, toF32 } from './commandBackend';
 import type { BeatRange } from '../lib/patLoop';
 import type { MidiMap, 
   ClipSample, PreviewWave,
@@ -88,8 +89,6 @@ export interface EventMap {
   'midi-cc': { cc: number; value: number };
 }
 
-/** Serial of the last variation download started, and of the last one a Cancel covered. */
-let variationDownloadStart = 0, variationDownloadCancelled = 0;
 export interface VariationChoices {
   models: {id: string; name: string; bytes: number; installed: boolean}[];
   devices: string[];
@@ -602,40 +601,17 @@ function tauriWindow(): WindowCtl {
   };
 }
 
-const toF32 = (r: unknown): Float32Array => {
-  if (r instanceof ArrayBuffer) return new Float32Array(r.slice(0, r.byteLength - (r.byteLength % 4)));
-  if (ArrayBuffer.isView(r)) { const b = r as ArrayBufferView; return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength - (b.byteLength % 4))); }
-  if (Array.isArray(r)) {
-    // A Vec<u8> serialised as JSON numbers: reinterpret as little-endian bytes.
-    const u8 = Uint8Array.from(r as number[]);
-    return new Float32Array(u8.buffer, 0, u8.byteLength >> 2);
-  }
-  return new Float32Array(0);
-};
-
 export function tauriBackend(): Backend {
-  return {
-    isMock: false,
+  return createCommandBackend({
+    invoke,
+    listen: <T>(event: string, receive: (payload: T) => void) => listen<T>(event, e => receive(e.payload)),
+  }, {
     win: tauriWindow(),
-    getState: () => invoke('get_state'),
-    applyOps: (ops, opts) => invoke('apply_ops', { ops, label: opts?.label ?? null, transient: opts?.transient ?? false, ifRevision: opts?.ifRevision ?? null }),
-    beginGesture: label => invoke('begin_gesture', { label: label ?? null }),
-    endGesture: label => invoke('end_gesture', { label: label ?? null }),
-    undo: () => invoke('undo'),
-    redo: () => invoke('redo'),
-    transportPlay: fromBeat => invoke('transport_play', { fromBeat }),
-    transportStop: () => invoke('transport_stop'),
-    transportSilence: () => invoke('transport_silence'),
-    transportSet: patch => invoke('transport_set', patch),
-    automationOverride: (id, on) => invoke('automation_override', { id, on }),
     async subscribeTelemetry(onFrame) {
       const ch = new Channel<ArrayBuffer>();
       ch.onmessage = m => onFrame(m instanceof ArrayBuffer ? m : (toF32(m).buffer as ArrayBuffer));
       await invoke('telemetry_subscribe', { channel: ch });
     },
-    watchFx: ids => invoke('watch_fx', { ids }),
-    fxCatalog: () => invoke('fx_catalog'),
-    importAudio: a => invoke('import_audio', { paths: a.paths, track: a.track ?? null, beat: a.beat ?? null, step: a.step ?? true, fit: a.fit ?? false }),
     async pickAudioFiles() {
       // tauri-plugin-dialog's command, invoked directly so the UI needs no extra npm dependency.
       const r = await invoke<string | string[] | null>('plugin:dialog|open', {
@@ -643,99 +619,6 @@ export function tauriBackend(): Backend {
       });
       return r == null ? null : Array.isArray(r) ? r : [r];
     },
-    sourcePeaks: async (id, norm, rev) => toF32(await invoke('source_peaks', { id, norm: !!norm, rev: !!rev })),
-    sourceWaveTile: async (id, norm, rev, level, tile) => toF32(await invoke('source_wave_tile', { id, norm, rev, level, tile })),
-    sourceOnsets: async id => toF32(await invoke('source_onsets', { id })),
-    clipPeaks: async clipId => toF32(await invoke('clip_peaks', { clipId })),
-    pitchAnalyze: clipId => invoke('pitch_analyze', { clipId }),
-    pitchTarget: (clipId, reference) => invoke('pitch_target', { clipId, reference: reference ?? null }),
-    f0ModelStatus: () => invoke('f0_model_status'),
-    f0ModelInstall: () => invoke('f0_model_install'),
-    noteModelStatus: () => invoke('note_model_status'),
-    noteModelInstall: () => invoke('note_model_install'),
-    projectKey: () => invoke('project_key'),
-    musicAnalyze: a => invoke('music_analyze', { clipId: a?.clipId ?? null, excludeFx: a?.excludeFx ?? null }),
-    chordsModelStatus: () => invoke('chords_model_status'),
-    chordsModelInstall: () => invoke('chords_model_install'),
-    chordsAnalyze: (clipId, detail, structure = false) => invoke('chords_analyze', { clipId, detail: detail ?? null, structure }),
-    chordsInsert: (fxId, detail) => invoke('chords_insert', { fxId, detail: detail ?? null }),
-    structureModelStatus: () => invoke('structure_model'),
-    structureModelInstall: () => invoke('structure_model_install'),
-    structureCancel: clipId => invoke('structure_cancel', { clipId: clipId ?? null }),
-    chordsAudition: args => invoke('chords_audition', { args }),
-    chordsToPattern: args => invoke('chords_to_pattern', { args }),
-    audioToMidi: args => invoke('audio_to_midi', { args }),
-    autoVocalPlan: a => invoke('auto_vocal_plan', { clipId: a.clipId, beatClipId: a.beatClipId ?? null, style: a.style ?? null, bakeRider: a.bakeRider ?? null }),
-    bakeRider: a => invoke('bake_rider', { clipId: a.clipId, params: a.params }),
-    voiceBanks: () => invoke('voice_banks'),
-    voiceBankInstall: name => invoke('voice_bank_install', { name }),
-    voiceG2pInstall: () => invoke('voice_g2p_install'),
-    renderVoice: a => invoke('render_voice', { clipId: a.clipId, bank: a.bank ?? null, language: a.language ?? null, ifRevision: a.ifRevision ?? null }),
-    autoVocal: async (a, onStage) => {
-      // stage events are best-effort: a failed listen() must never mask the command's result,
-      // and a journey only hears its own clip's stages (the payload carries the clipId)
-      const off = onStage
-        ? listen('auto-vocal', e => {
-            const p = e.payload as { clipId?: Id; stage?: string };
-            if (p.clipId === a.clipId) onStage(p.stage ?? '');
-          }).catch(() => null)
-        : null;
-      try {
-        return await invoke('auto_vocal', { clipId: a.clipId, beatClipId: a.beatClipId ?? null, style: a.style ?? null, noBake: a.noBake ?? null, label: a.label ?? null });
-      } finally {
-        void off?.then(unlisten => unlisten?.(), () => {});
-      }
-    },
-    masterListen: async (a, onProgress) => {
-      // progress events are best-effort, like Auto Vocal's stages
-      const off = onProgress
-        ? listen('master-listen', e => {
-            const p = e.payload as { fxId?: Id; progress?: number };
-            if (p.fxId === a.fxId && typeof p.progress === 'number') onProgress(p.progress);
-          }).catch(() => null)
-        : null;
-      try {
-        return await invoke('master_listen', { fxId: a.fxId, target: a.target ?? null, label: a.label ?? null });
-      } finally {
-        void off?.then(unlisten => unlisten?.(), () => {});
-      }
-    },
-    masterListenCancel: () => invoke('master_listen_cancel'),
-    sidechain: a => invoke('sidechain', { fxId: a.fxId ?? null, from: a.from ?? null, to: a.to ?? null, off: a.off ?? null, ifRevision: a.ifRevision ?? null, label: a.label ?? null }),
-    trimClip: clipId => invoke('trim_clip', { clipId }),
-    makeUnique: clipIds => invoke('make_unique', { clipIds }),
-    clipSample: clipId => invoke('clip_sample', { clipId }),
-    exportInPlace: (clipIds, range) => invoke('export_in_place', { clipIds, range: range ?? null }),
-    stemsModelStatus: () => invoke('stems_model_status'),
-    stemsModelInstall: () => invoke('stems_model_install'),
-    variationChoices: () => invoke('variation_choices'),
-    downloadVariationModel: async (id, progress) => {
-      // a Cancel that lands while the listener is still being attached must stop the start too
-      const start = ++variationDownloadStart;
-      const off = await listen('variation-download-progress', e => {
-        const p = e.payload as { id:string; done:number; total:number };
-        if (p.id === id) progress?.(p.done, p.total);
-      });
-      try {
-        if (variationDownloadCancelled === start) throw new Error('download cancelled');
-        await invoke('download_variation_model', { id });
-      } finally { off(); }
-    },
-    cancelVariationDownload: () => { variationDownloadCancelled = variationDownloadStart; return invoke('cancel_variation_download'); },
-    sketchVarySource: (id, clipId, from, to) => invoke('sketch_vary_source', { id, clipId, from, to }),
-    sketchVary: (id, direction, options) => invoke('sketch_vary', { id, direction, options }),
-    sketchVaryAudition: (id, index) => invoke('sketch_vary_audition', { id, index }),
-    sketchVaryReplace: (id, index) => invoke('sketch_vary_replace', { id, index }),
-    extractStems: (clipId, stems) => invoke('extract_stems', { clipId, stems }),
-    stemsCancel: () => invoke('stems_cancel'),
-    cleanupModelStatus: () => invoke('cleanup_model_status'),
-    cleanupModelInstall: () => invoke('cleanup_model_install'),
-    cleanupAnalyze: clipId => invoke('cleanup_analyze', { clipId }),
-    cleanupPreview: (clipId, settings, which, fromS) => invoke('cleanup_preview', { clipId, settings, which, fromS: fromS ?? null }),
-    cleanupApply: (clipId, settings) => invoke('cleanup_apply', { clipId, settings }),
-    cleanupCancel: () => invoke('cleanup_cancel'),
-    relinkSources: async items => (await invoke<{ relinked: Relinked[] }>('relink_sources', { args: { items } })).relinked,
-    relinkSearch: async folder => (await invoke<{ search: RelinkSearch }>('relink_search', { args: { folder } })).search,
     async pickFolder(start) {
       const r = await invoke<string | null>('plugin:dialog|open', { options: { directory: true, multiple: false, defaultPath: start ?? undefined } });
       return r ?? null;
@@ -746,18 +629,6 @@ export function tauriBackend(): Backend {
       });
       return r == null ? null : Array.isArray(r) ? r[0] ?? null : r;
     },
-    mixAssist: (cmd, args) => invoke('mix_assist', { cmd, args }),
-    fxChains: () => invoke('fx_chain', { cmd: 'fx_chains', args: {} }),
-    fxChainSave: (insert, name, overwrite = false) => invoke('fx_chain', { cmd: 'fx_chain_save', args: { insert, name, overwrite } }),
-    fxChainLoad: (insert, name, mode) => invoke('fx_chain', { cmd: 'fx_chain_load', args: { insert, name, mode } }),
-    fxChainRename: (name, to) => invoke('fx_chain', { cmd: 'fx_chain_rename', args: { name, to } }),
-    fxChainDelete: name => invoke('fx_chain', { cmd: 'fx_chain_delete', args: { name } }),
-    midiInspect: path => invoke('midi', { cmd: 'midi_inspect', args: { path } }),
-    midiImport: args => invoke('midi', { cmd: 'midi_import', args }),
-    midiExport: args => invoke('midi', { cmd: 'midi_export', args }),
-    musicxmlInspect: path => invoke('musicxml', { cmd: 'musicxml_inspect', args: { path } }),
-    musicxmlImport: args => invoke('musicxml', { cmd: 'musicxml_import', args }),
-    musicxmlExport: args => invoke('musicxml', { cmd: 'musicxml_export', args }),
     async pickMidiFile() {
       const r = await invoke<string | string[] | null>('plugin:dialog|open', { options: { multiple: false, directory: false, filters: [{ name: 'MIDI', extensions: ['mid', 'midi'] }] } });
       return r == null ? null : Array.isArray(r) ? r[0] ?? null : r;
@@ -772,123 +643,18 @@ export function tauriBackend(): Backend {
     async pickMusicXmlSave(name) {
       return (await invoke<string | null>('plugin:dialog|save', { options: { defaultPath: name, filters: [{ name: 'MusicXML', extensions: ['musicxml'] }] } })) ?? null;
     },
-    flattenComp: clipId => invoke('flatten_comp', { clipId }),
-    compAudition: (compId, takeId) => invoke('comp_audition', { compId, takeId }),
-    previewClip: (clipId, from) => invoke('preview_clip', { clipId, from: from ?? null }),
-    previewClipKey: a => invoke('preview_clip_key', { clipId: a.clipId, key: a.key, vel: a.vel ?? null }),
-    melodyChannels: clipId => invoke('melody_channels', { clipId }),
-    melodyReference: (clipId, channel, span) => invoke('melody_reference', { clipId, channel, span: span ?? null }),
-    sketchOpen: id => invoke('sketch_open', { id }),
-    sketchInstall: async (id, progress) => {
-      const off = await listen('sketch-install-progress', e => {
-        const p = e.payload as { id:string; done:number; total:number };
-        if (p.id === id && p.total > 0) progress(p.done, p.total);
-      });
-      try { await invoke('sketch_install', { id }); } finally { off(); }
-    },
-    sketchSlip: (id,index,start) => invoke('sketch_slip', {id,index,start}),
-    sketchClose: id => invoke('sketch_close', { id }),
-    sketchCancel: id => invoke('sketch_cancel', { id }),
-    sketchGenerate: (id, request) => invoke('sketch_generate', { id, request }),
-    sketchAudition: (id, index, anchor) => invoke('sketch_audition', { id, index, anchor }),
-    sketchPlace: (id, index, track, beat) => invoke('sketch_place', { id, index, track, beat }),
-    previewFile: path => invoke('preview_file', { path }),
-    previewSynthPreset: (ch, name) => invoke('preview_synth_preset', { ch, name }),
-    previewStop: token => invoke('preview_stop', { token }),
-    previewSource: (id, span) => invoke('preview_source', { id, from: span?.[0] ?? null, to: span?.[1] ?? null }),
-    typingNote: a => invoke('typing_note', { ch: a.ch, key: a.key, vel: a.vel ?? null, on: a.on }),
-    noteAudition: a => invoke('note_audition', { ch: a.ch, key: a.key ?? null, vel: a.vel ?? null, pattern: a.pattern ?? null }),
-    patternPlay: (pattern, o) => invoke('pattern_play', { pattern, from: o?.from ?? null, range: o?.range ? [o.range.a, o.range.b] : null }),
-    patternLoop: range => invoke('pattern_loop', { range: range ? [range.a, range.b] : null }),
-    audioHosts: () => invoke('audio_hosts'),
-    audioDevices: host => invoke('audio_devices', { host }),
-    audioGetConfig: () => invoke('audio_get_config'),
-    // Sent both as `config` and flattened, so either command signature deserialises it.
-    audioSetConfig: cfg => invoke('audio_set_config', { config: cfg, ...cfg }),
-    audioMeasureLatency: () => invoke('audio_measure_latency'),
-    midiListDevices: () => invoke('midi_list_devices'),
-    midiListOutputs: () => invoke('midi_list_outputs'),
-    midiSetClockPorts: names => invoke('midi_set_clock_ports', { names }),
-    midiSelectDevice: id => invoke('midi_select_device', { id }),
-    midiStatus: () => invoke('midi_status'),
-    midiSetTarget: channel => invoke('midi_set_target', { channel }),
-    midiSetVelocity: fixed => invoke('midi_set_velocity', { fixed }),
-    midiSetVelocityCurve: curve => invoke('midi_set_velocity_curve', { curve }),
-    armMidiCc: (cc, anchor, sinceRevision) => invoke('midi_arm_cc', { cc, anchor, sinceRevision }),
-    midiLearnListen: on => invoke('midi_learn_listen', { on }),
-    libraryList: () => invoke('library_list'),
-    libraryInstall: id => invoke('library_install', { id }),
-    keysStatus: () => invoke('keys_status'),
-    keysRetry: (id: string) => invoke('keys_retry', { id }),
-    libraryFiles: q => invoke('library_files', { kit: q.kit ?? null, folder: q.folder ?? null }),
-    libraryAnalyze: paths => invoke('library_analyze', { paths }),
-    librarySimilar: (path, among, n) => invoke('library_similar', { path, among, n: n ?? null }),
-    libraryAddFolder: () => invoke('library_add_folder'),
-    libraryRemoveFolder: path => invoke('library_remove_folder', { path }),
-    projectNew: demo => invoke('project_new', { demo: !!demo }),
     projectOpen: (path, ifRevision, draftId, withoutPlugins) => invoke('project_open', { path: path ?? null, ifRevision, draftId, withoutPlugins: withoutPlugins ?? false }),
-    draftList: () => invoke('draft_list'),
-    draftKeep: () => invoke('draft_keep'),
-    templateList: () => invoke('template_list'),
-    templateSave: name => invoke('template_save', { name }),
-    templateOpen: (name, ifRevision) => invoke('template_open', { name, ifRevision: ifRevision ?? null }),
-    takeProjectOpenRequests: () => invoke('take_project_open_requests'),
-    recentProjects: () => invoke('recent_projects'),
-    recentForget: path => invoke('recent_forget', { path: path ?? null }),
     projectSave: (saveAs, version) => invoke('project_save', { saveAs: !!saveAs, version: !!version }),
     projectExportZip: ifRevision => invoke('project_export_zip', { ifRevision }),
-    recoveryWrite: () => invoke('recovery_write'),
-    recoveryList: () => invoke('recovery_list'),
-    recoveryRestore: id => invoke('recovery_restore', { id }),
-    recoveryDiscard: id => invoke('recovery_discard', { id }),
     exportAudio: opts => invoke('export_audio', { ...opts }),
     exportStems: opts => invoke('export_stems', { ...opts }),
     exportVideo: opts => invoke('export_video', { ...opts }),
     pickCoverArt: () => invoke('pick_cover_art'),
-    exportCancel: () => invoke('export_cancel'),
-    pluginThumbnail: (path, cid) => invoke('plugin_thumbnail', { path, cid }),
-    pluginSearchFolders: (path, remove) => invoke('plugin_search_folders', { path: path ?? null, remove: remove ?? false }),
-    pluginScan: (rescan, retry) => invoke('plugin_scan', { rescan, retry }),
-    storeCatalog: refresh => invoke('store_catalog', { refresh }),
-    storeInstall: id => invoke('store_install', { id }),
-    storeCancel: () => invoke('store_cancel'),
-    storeUninstall: id => invoke('store_uninstall', { id }),
-    storeOpen: (id, which) => invoke('store_open', { id, which }),
-    pluginEditor: (fxId, open, label, pinned, keysToPlugin) => invoke('plugin_editor', { fxId, open, title: label?.title, subtitle: label?.subtitle, pinned, keysToPlugin }),
-    pluginTypingKeys: (on, scale) => invoke('plugin_typing_keys', { on, scale: scale ?? false }),
-    pluginEditorOpen: fxId => invoke('plugin_editor_open', { fxId }),
-    pluginHeaderState: (fxId, state) => invoke('plugin_header_state', { fxId, state }),
-    pluginEditorRect: fxId => invoke('plugin_editor_rect', { fxId }),
-    pluginEditorShow: (fxId, visible, at) => invoke('plugin_editor_show', { fxId, visible, x: at?.x, y: at?.y }),
-    pluginCrashSuspects: () => invoke('plugin_crash_suspects'),
-    openingCrash: () => invoke('opening_crash'),
-    openingCrashDismiss: () => invoke('opening_crash_dismiss'),
-    pluginBlock: (format, path) => invoke('plugin_block', { format, path }),
-    pluginLoadAnyway: fxId => invoke('plugin_load_anyway', { fxId }),
-    pluginParams: fxId => invoke('plugin_params', { fxId }),
-    pluginState: fxId => invoke('plugin_state', { fxId }),
-    pluginSetParam: (fxId, id, value) => invoke('plugin_set_param', { fxId, id, value }),
-    cliStatus: () => invoke('cli_status'),
-    appInfo: () => invoke('app_info'),
-    updateCheck: () => invoke('update_check'),
-    updateDownload: () => invoke('update_download'),
-    updateInstall: () => invoke('update_install'),
-    updateSetAuto: on => invoke('update_set_auto', { on }),
-    netIgnoreCertErrors: () => invoke('net_ignore_cert_errors'),
-    globalMidiMaps: () => invoke('global_midi_maps'),
-    setGlobalMidiMaps: maps => invoke('set_global_midi_maps', { maps }),
-    setSelectedChannel: id => invoke('set_selected_channel', { id: id ?? null }),
-    programVolume: () => invoke('program_volume'),
-    metronomeSound: sound => invoke('metronome_sound', { sound }),
-    setProgramVolume: (vol, save) => invoke('set_program_volume', { vol, save }),
-    netSetIgnoreCertErrors: on => invoke('net_set_ignore_cert_errors', { on }),
-    updateMarkSeen: version => invoke('update_mark_seen', { version }),
     openReleasePage: version => invoke('open_release_page', { version: version ?? null }),
     openAsk: (service, prompt) => invoke('open_ask', { service, prompt }),
     openDiscord: () => invoke('open_discord'),
     openDocs: () => invoke('open_docs'),
     openSourceCode: () => invoke('open_source_code'),
-    on: async (ev, cb) => listen(ev, e => cb(e.payload as never)),
     async onOsDrop(cb) {
       const { getCurrentWebview } = await import('@tauri-apps/api/webview');
       const emit = (type: string, paths: string[] | undefined, px: number, py: number, dpr: number, panel?: OsDropEvent['panel']) => {
@@ -914,7 +680,7 @@ export function tauriBackend(): Backend {
       document.title = title;
       import('@tauri-apps/api/window').then(m => m.getCurrentWindow().setTitle(title)).catch(() => {});
     },
-  };
+  });
 }
 
 export const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
