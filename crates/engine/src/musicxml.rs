@@ -1741,6 +1741,32 @@ mod tests {
     }
 
     #[test]
+    fn a_grace_keeps_an_uneven_members_written_length() {
+        // CodeRabbit's scenario: a grace before a chord whose member is longer than the
+        // decorated remainder. The grace shifts the whole chord a quarter later, and every
+        // note keeps its written length from there: the root ends at 48 as the file had it,
+        // the 36-unit member runs 24 to 60 and overlaps the next beat — the pattern's own
+        // overlapping-notes semantics, which the notation voices. Clipping it to the root's
+        // end (or to its unshifted end, 36) would change the musician's written duration.
+        let doc = r#"<?xml version="1.0"?><score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1"><measure number="1">
+      <attributes><divisions>48</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><grace/><pitch><step>D</step><octave>5</octave></pitch><voice>1</voice><type>16th</type></note>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>48</duration><voice>1</voice><type>whole</type></note>
+      <note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>36</duration><voice>1</voice><type>half</type></note>
+      <note><pitch><step>A</step><octave>2</octave></pitch><duration>48</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
+    </measure></part>
+</score-partwise>"#;
+        let f = parse(doc.as_bytes()).expect("parse");
+        assert_eq!(
+            strip_rests(f.parts[0].measures[0].notes.clone()),
+            vec![(74, 0, 24), (60, 24, 24), (64, 24, 36), (45, 48, 48)],
+            "grace, root, the member at its written 36, the next note on time"
+        );
+    }
+
+    #[test]
     fn a_negative_duration_is_refused() {
         // A broken file could round a fractional forward against a negative note duration
         // into a reversed span and underflow the subtraction. The sign is refused before
