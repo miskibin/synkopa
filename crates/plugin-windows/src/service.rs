@@ -1345,7 +1345,7 @@ mod tests {
         // a click: the list, placed at the box on screen
         state.pointer_down(600, x, 15, 1.0, Button::Left, NO_MODS);
         state.pointer_up(600, x, 15, 1.0, (100, 200));
-        let (top, bh) = crate::header::box_rows(30, 1.0);
+        let (top, bh) = crate::header::box_rows(crate::header::height(1.0) as i32, 1.0);
         assert_eq!(seen.borrow()[0].1, ChanEvent::InsertMenu { at: [100 + x0, 200 + top, 100 + x1, 200 + top + bh] });
         // a second click right after: show the insert in the mixer
         state.pointer_down(600, x, 15, 1.0, Button::Left, NO_MODS);

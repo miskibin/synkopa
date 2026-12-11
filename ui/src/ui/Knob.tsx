@@ -34,7 +34,7 @@ export interface KnobProps {
   /** Arc colour (defaults to the accent). */
   color?: string;
   /** Size tier: `lg` 56 px for an effect's one or two main controls, `md` 38 px standard, `sm` 26 px trims,
-   *  `hd` a 20 px dial with its label and value beside it, for window headers. */
+   *  `hd` a 28 px dial with its label and value beside it, for window headers. */
   size?: KnobSize;
 }
 
@@ -43,7 +43,7 @@ const DIM: Record<KnobSize, { s: number; stroke: number; cap: number; ptr: numbe
   lg: { s: 56, stroke: 4, cap: 30, ptr: 10 },
   md: { s: 38, stroke: 3, cap: 19, ptr: 7 },
   sm: { s: 26, stroke: 2.5, cap: 12, ptr: 5 },
-  hd: { s: 20, stroke: 2.5, cap: 12, ptr: 5 },
+  hd: { s: 28, stroke: 3, cap: 16, ptr: 7 },
 };
 
 /**
@@ -77,7 +77,7 @@ function knobContextMenu(e: MouseEvent, p: Pick<KnobProps, 'onMenu'>) {
   if (p.onMenu) e.stopPropagation();
 }
 
-/** Knob in three size tiers (see `KnobSize`): drag ↕ (Ctrl or Shift = fine), wheel, double click, Alt+click or middle click = default, right-click = menu. */
+/** Knob in four size tiers (see `KnobSize`): drag ↕ (Ctrl or Shift = fine), wheel, double click, Alt+click or middle click = default, right-click = menu. */
 export function Knob(p: KnobProps) {
   const d = () => DIM[p.size ?? 'md'];
   const geo = () => { const s = d().s, r = s / 2 - d().stroke / 2 - 1.5; return { s, c: s / 2, r, L: 2 * Math.PI * r * 0.75, C: 2 * Math.PI * r }; };
@@ -92,7 +92,11 @@ export function Knob(p: KnobProps) {
     p.onWheel(clamp(p.t() + (d < 0 ? 1 : -1) * 0.02 * (e.shiftKey ? 0.2 : 1), 0, 1));
   };
   return (
-    <div class={['knob ' + (p.size ?? 'md'), { auto: !!p.automated?.(), ovr: !!p.overridden?.(), 'loc-pulse': !!p.locate?.() }]}>
+    <div class={['knob ' + (p.size ?? 'md'), { auto: !!p.automated?.(), ovr: !!p.overridden?.(), 'loc-pulse': !!p.locate?.() }]}
+      title={p.size === 'hd' ? (p.title ?? t('d.ui.knob.tip')) : undefined}
+      onPointerDown={e => { if (p.size === 'hd') down(e); }}
+      onWheel={e => { if (p.size === 'hd') wheel(e); }}
+      onContextMenu={e => { if (p.size === 'hd') knobContextMenu(e, p); }}>
       <div class="dial" style={{ width: geo().s + 'px', height: geo().s + 'px' }} onPointerDown={down} onWheel={wheel} onContextMenu={e => knobContextMenu(e, p)}
         title={p.title ?? t('d.ui.knob.tip')}>
         <svg width={geo().s} height={geo().s} viewBox={`0 0 ${geo().s} ${geo().s}`} style={{ position: 'absolute', inset: 0 }}>
@@ -112,8 +116,9 @@ export function Knob(p: KnobProps) {
 }
 
 /** Compact knob for dense rows (mixer slots, window headers): the same gestures as `Knob`. */
-export function MiniKnob(p: { t: () => number; key: string; title: string; color?: string; onStart: () => void; onChange: (t: number) => void; onEnd: () => void; onReset: () => void; onWheel: (t: number) => void; onMenu?: (x: number, y: number) => void; automated?: () => boolean; overridden?: () => boolean; locate?: () => boolean }) {
-  const R = 8, L = 2 * Math.PI * R * 0.75, C = 2 * Math.PI * R;
+export function MiniKnob(p: { size?: number; t: () => number; key: string; title: string; color?: string; onStart: () => void; onChange: (t: number) => void; onEnd: () => void; onReset: () => void; onWheel: (t: number) => void; onMenu?: (x: number, y: number) => void; automated?: () => boolean; overridden?: () => boolean; locate?: () => boolean }) {
+  const s = p.size ?? 22, c = s / 2, stroke = s >= 26 ? 2.8 : 2.5, R = c - stroke / 2 - 1.75;
+  const L = 2 * Math.PI * R * 0.75, C = 2 * Math.PI * R;
   const down = (e: PointerEvent) => knobDown(e, p);
   const wheel = (e: WheelEvent) => {
     const d = e.deltaY || e.deltaX; if (!d) return;
@@ -122,11 +127,13 @@ export function MiniKnob(p: { t: () => number; key: string; title: string; color
   };
   const t = () => clamp(p.t(), 0, 1);
   return (
-    <span class={['miniknob', { auto: !!p.automated?.(), ovr: !!p.overridden?.(), 'loc-pulse': !!p.locate?.() }]} title={p.title} onPointerDown={down} onWheel={wheel} onContextMenu={e => knobContextMenu(e, p)} onClick={e => e.stopPropagation()}>
-      <svg width="22" height="22" viewBox="0 0 22 22">
-        <circle cx="11" cy="11" r={R} fill="none" transform="rotate(135 11 11)" style={{ stroke: 'var(--knob-track)', 'stroke-width': '2.5px', 'stroke-linecap': 'round', 'stroke-dasharray': `${L}px ${C}px` }} />
-        <circle cx="11" cy="11" r={R} fill="none" transform="rotate(135 11 11)" style={{ stroke: p.color ?? 'var(--blue)', 'stroke-width': '2.5px', 'stroke-linecap': 'round', 'stroke-dasharray': `${t() * L}px ${C}px` }} />
-        <line x1="11" y1="11" x2="11" y2="5" style={{ stroke: 'var(--fg-hi)', 'stroke-width': '1.6px', 'stroke-linecap': 'round' }} transform={`rotate(${-135 + t() * 270} 11 11)`} />
+    <span class={['miniknob', { auto: !!p.automated?.(), ovr: !!p.overridden?.(), 'loc-pulse': !!p.locate?.() }]}
+      style={p.size ? { width: s + 'px', height: s + 'px' } : undefined}
+      title={p.title} onPointerDown={down} onWheel={wheel} onContextMenu={e => knobContextMenu(e, p)} onClick={e => e.stopPropagation()}>
+      <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`}>
+        <circle cx={c} cy={c} r={R} fill="none" transform={`rotate(135 ${c} ${c})`} style={{ stroke: 'var(--knob-track)', 'stroke-width': stroke + 'px', 'stroke-linecap': 'round', 'stroke-dasharray': `${L}px ${C}px` }} />
+        <circle cx={c} cy={c} r={R} fill="none" transform={`rotate(135 ${c} ${c})`} style={{ stroke: p.color ?? 'var(--blue)', 'stroke-width': stroke + 'px', 'stroke-linecap': 'round', 'stroke-dasharray': `${t() * L}px ${C}px` }} />
+        <line x1={c} y1={c} x2={c} y2={c - R + 2} style={{ stroke: 'var(--fg-hi)', 'stroke-width': (s >= 26 ? 1.8 : 1.6) + 'px', 'stroke-linecap': 'round' }} transform={`rotate(${-135 + t() * 270} ${c} ${c})`} />
       </svg>
     </span>
   );

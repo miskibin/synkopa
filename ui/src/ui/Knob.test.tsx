@@ -219,6 +219,21 @@ describe('Knob', () => {
     expect(root.classList.contains('auto')).toBe(true);
     expect(root.querySelector('.autodot')).not.toBeNull();
   });
+
+  it('a header knob (size="hd") drags and wheels from its label and value too', () => {
+    const k = knob({ size: 'hd' });
+    const root = k.dial.parentElement!;
+    const lab = root.querySelector('.lab') as HTMLElement;
+    const val = root.querySelector('.val') as HTMLElement;
+    expect(k.dial.style.width).toBe('28px');
+    fireEvent.pointerDown(val, { button: 0, clientY: 200 });
+    fireEvent.pointerMove(window, { clientY: 170 });
+    fireEvent.pointerUp(window, {});
+    expect(k.onStart).toHaveBeenCalledTimes(1);
+    expect(k.onChange).toHaveBeenLastCalledWith(expect.closeTo(0.7, 6));
+    fireEvent.wheel(lab, { deltaY: -100 });
+    expect(k.onWheel).toHaveBeenLastCalledWith(expect.closeTo(0.72, 6));
+  });
 });
 
 describe('MiniKnob', () => {
