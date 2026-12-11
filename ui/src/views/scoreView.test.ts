@@ -429,6 +429,8 @@ describe('drawScore against engine-shaped events', () => {
     expect(rx).toBeCloseTo(0.59, 1);
     const whole = calls.filter(c => c.m === 'ellipse' && Math.abs((c.a[2] as number) / 8 - 0.845) < 0.01);
     expect(whole.length).toBe(1);
+  });
+});
 
 // ---- pitch at a staff position: the editing inverse of the engine's spelling (notation.rs
 // `spell`, pc tables + the key signature's orders; the identity itself is pinned on the engine

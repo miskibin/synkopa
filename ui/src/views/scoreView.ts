@@ -454,7 +454,7 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
     }
     // the drag's preview shifts the notehead (its ledger lines, stem and ties follow); the
     // notation's own shape waits for the settle re-read
-    const off = o.preview?.get(patternIx(o, e));
+    const off = o.preview?.get(patternIx(srcNotes, o, e));
     const { x: hx0, y: hy0 } = scoreHead(G, plane, e);
     const hx = hx0 + (off?.dx ?? 0), hy = hy0 + (off?.dy ?? 0);
     // a layout change can outrun the next notation read: an event whose staff the plane does

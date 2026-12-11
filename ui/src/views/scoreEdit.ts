@@ -11,7 +11,7 @@
 // MuseScore's duration keys: 1–7 set 64th..whole, `.` the dot, Q/W halve and double.
 import { t } from '../lib/i18n';
 import { cloneNotes } from '../lib/noteClone';
-import { keyOf, notesText, resizeNotes, snapStep, transpose } from '../lib/pattern';
+import { keyOf, loop16Of, notesText, resizeNotes, snapStep, transpose } from '../lib/pattern';
 import { fmtLen, MAX_STEP, nudgeNotes, wheelNotches } from '../lib/rollEdit';
 import { segmentHitsBox } from '../lib/segment';
 import { putNotes } from '../state/pattern';
@@ -62,7 +62,7 @@ const hitNoteIx = (env: ScoreEnv, x: number, y: number): number => {
   if (!sp) return -1;
   const hit = scoreHit(env.geo(), env.plane(), sp.score, x, y);
   if (!hit) return -1;
-  return scoreNoteAt(env.ctx.notes(), env.ctx.ch().id, env.ctx.ch(), hit.midi, hit.onset);
+  return scoreNoteAt(env.ctx.notes(), env.ctx.ch().id, env.ctx.ch(), hit.midi, hit.onset, loop16Of(env.ctx.pt(), env.ctx.ch().id));
 };
 
 /** A press within this many px of a note's time end grabs its length, not the note. */
