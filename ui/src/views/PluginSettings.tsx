@@ -1,9 +1,9 @@
 import { createMemo, For, Show } from 'solid-js';
 import { be } from '../api/backend';
-import { PLUGIN_FORMAT_LABEL, type PluginFolders, type PluginInfo } from '../api/types';
+import { PLUGIN_FORMAT_LABEL, type PluginFolders, type PluginInfo, type PluginScanProblem } from '../api/types';
 import { t } from '../lib/i18n';
 import { createSignal, onMount } from '../lib/reactive';
-import { pluginScan, requestPluginScan } from '../state/pluginScan';
+import { pluginScan, requestPluginScan, retryPluginScan } from '../state/pluginScan';
 import { Icon } from '../ui/icons';
 import { DeviceIcon, pluginDevice } from '../ui/deviceIcons';
 
@@ -31,6 +31,20 @@ export function PluginSettings() {
   const [folders, setFolders] = createSignal<PluginFolders | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal('');
+  const [retrying, setRetrying] = createSignal<PluginScanProblem | null>(null);
+  const [feedback, setFeedback] = createSignal('');
+  const moduleName = (path: string) => path.split(/[\\/]/).at(-1) || path;
+  const retry = (problem: PluginScanProblem) => run(async () => {
+    setFeedback('');
+    setRetrying(problem);
+    try {
+      const result = await retryPluginScan({ format: problem.format, path: problem.path });
+      const remaining = result.problems?.find(row => row.format === problem.format && row.path === problem.path);
+      const detected = [...result.plugins, ...(result.instruments ?? [])].some(row => row.format === problem.format && row.path === problem.path);
+      const key = remaining ? 'd.ps.retryFailed' : detected ? 'd.ps.retryFound' : 'd.ps.retryNoClasses';
+      setFeedback(t(key, { name: moduleName(problem.path) }));
+    } finally { setRetrying(null); }
+  });
   const run = async (action: () => Promise<void>) => {
     if (busy()) return;
     setBusy(true); setError('');
@@ -50,6 +64,7 @@ export function PluginSettings() {
   onMount(() => { void load(); });
   return <>
     <Show when={error()}><p class="note err" role="alert">{error()}</p></Show>
+    <Show when={feedback()}><p class="note" role="status">{feedback()}</p></Show>
     <Show when={folders()} fallback={
       <Show when={error()} fallback={<span class="note">{t('d.set.loading')}</span>}>
         <button class="smallbtn" onClick={load}>{t('d.ps.retry')}</button>
@@ -71,6 +86,26 @@ export function PluginSettings() {
       </details>
       <Show when={pluginScan()}>{s => <>
         <For each={Object.entries(s().unavailable)}>{entry => <p class="note warn">{entry[0].toUpperCase()} · {entry[1]}</p>}</For>
+        <Show when={s().problems?.length}>
+          <details class="plugin-folders">
+            <summary>{t('d.ps.scanProblems', { n: s().problems?.length ?? 0 })}</summary>
+            <p class="note">{t('d.ps.scanProblemsTip')}</p>
+            <ul class="plugin-inventory">
+              <For each={s().problems} keyed={problem => problem.format + ":" + problem.path}>{problem => <li>
+                <div class="plugin-name">
+                  <span>{moduleName(problem().path)}</span>
+                  <small>{PLUGIN_FORMAT_LABEL[problem().format]} · {t(problem().blocked ? 'd.ps.blocked' : 'd.ps.refused')}</small>
+                  <small class="warn">{problem().reason ?? t('d.ps.blockedNoReason')}</small>
+                  <small>{problem().path}</small>
+                </div>
+                <button class="smallbtn" disabled={busy()} aria-label={t('d.ps.retryNamed', { name: moduleName(problem().path) })}
+                  onClick={() => void retry(problem())}>
+                  {t(retrying() === problem() ? 'd.set.scanning' : 'd.ps.retry')}
+                </button>
+              </li>}</For>
+            </ul>
+          </details>
+        </Show>
         <Show when={!error() && !busy() && !s().plugins.length && !s().instruments?.length}><p class="note">{t('d.ps.empty')}</p></Show>
         <Show when={query().trim() && !instruments().length && !effects().length && (s().plugins.length || s().instruments?.length)}><p class="note" role="status">{t('d.ps.noMatch')}</p></Show>
         <PluginGroup instrument destination={t('d.ps.rack')} title={t('d.ps.instruments')} items={instruments()} />

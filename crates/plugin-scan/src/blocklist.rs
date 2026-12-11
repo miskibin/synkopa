@@ -25,7 +25,7 @@
 //! it. [`BlockList::clear`] is the way back, and the file is plain text a user can
 //! delete.
 
-use std::collections::BTreeSet;
+use std::collections::{btree_map::Entry, BTreeMap};
 use std::path::{Path, PathBuf};
 
 use parking_lot::Mutex;
@@ -54,11 +54,11 @@ pub fn data_file(file_name: &str) -> Option<PathBuf> {
 
 /// Modules that must not be opened again.
 ///
-/// Keyed by the module path as the scanner sees it. A [`BTreeSet`] rather than a
-/// hash set so the file is written in a stable order and a human can read it.
+/// Keyed by the module path as the scanner sees it. A [`BTreeMap`] rather than a
+/// hash map so the file is written in a stable order and a human can read it.
 #[derive(Debug)]
 pub struct BlockList {
-    blocked: Mutex<BTreeSet<PathBuf>>,
+    blocked: Mutex<BTreeMap<PathBuf, Option<String>>>,
     /// `None` disables persistence: the list still works for this process.
     file: Option<PathBuf>,
 }
@@ -76,7 +76,7 @@ impl BlockList {
 
     /// An in-memory list that is never written anywhere. For tests.
     pub fn in_memory() -> Self {
-        Self { blocked: Mutex::new(BTreeSet::new()), file: None }
+        Self { blocked: Mutex::new(BTreeMap::new()), file: None }
     }
 
     /// A list backed by an explicit file. For tests, and for a caller that keeps
@@ -87,28 +87,65 @@ impl BlockList {
         Self { blocked: Mutex::new(blocked), file: Some(file) }
     }
 
-    fn read_file(path: &Path) -> BTreeSet<PathBuf> {
+    fn read_file(path: &Path) -> BTreeMap<PathBuf, Option<String>> {
         let Ok(text) = std::fs::read_to_string(path) else {
-            return BTreeSet::new();
+            return BTreeMap::new();
         };
-        text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).map(PathBuf::from).collect()
+        let mut entries: BTreeMap<_, _> = text
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .map(|line| (PathBuf::from(line), None))
+            .collect();
+        for line in text.lines().filter_map(|line| line.strip_prefix("# scan-reason ")) {
+            if let Ok((path, reason)) = serde_json::from_str::<(PathBuf, String)>(line) {
+                if let Some(slot) = entries.get_mut(&path) {
+                    *slot = Some(reason);
+                }
+            }
+        }
+        entries
     }
 
     /// Whether `module` must be skipped.
     pub fn contains(&self, module: &Path) -> bool {
-        self.blocked.lock().contains(module)
+        self.blocked.lock().contains_key(module)
+    }
+
+    /// The recorded reason, when available. Legacy and manual blocks may have none.
+    pub fn reason(&self, module: &Path) -> Option<String> {
+        self.blocked.lock().get(module).cloned().flatten()
     }
 
     /// Record a module that must not be opened again, and persist the list.
-    ///
-    /// Returns whether this was news. Writing is best-effort: a read-only or
-    /// missing application data directory costs persistence, not correctness.
     pub fn block(&self, module: &Path) -> bool {
-        let added = self.blocked.lock().insert(module.to_path_buf());
-        if added {
+        self.block_with_reason(module, None)
+    }
+
+    /// Reasons are comments so older releases still read the same path-based list.
+    pub fn block_with_reason(&self, module: &Path, reason: Option<String>) -> bool {
+        let (added, changed) = match self.blocked.lock().entry(module.to_path_buf()) {
+            Entry::Vacant(slot) => {
+                slot.insert(reason);
+                (true, true)
+            }
+            Entry::Occupied(mut slot) if reason.is_some() && slot.get() != &reason => {
+                slot.insert(reason);
+                (false, true)
+            }
+            Entry::Occupied(_) => (false, false),
+        };
+        if changed {
             self.persist();
         }
         added
+    }
+
+    /// Remove one block after an explicit retry returned without crashing.
+    pub fn unblock(&self, module: &Path) {
+        if self.blocked.lock().remove(module).is_some() {
+            self.persist();
+        }
     }
 
     /// Forget everything, so the next scan tries every module again.
@@ -128,7 +165,7 @@ impl BlockList {
 
     /// Every blocked module, in path order.
     pub fn entries(&self) -> Vec<PathBuf> {
-        self.blocked.lock().iter().cloned().collect()
+        self.blocked.lock().keys().cloned().collect()
     }
 
     /// The file this list is written to, if any.
@@ -140,12 +177,15 @@ impl BlockList {
         let Some(file) = self.file.as_ref() else {
             return;
         };
-        let mut text = String::from(
-            "# Plugin modules Synkopa will not open again: each one hung or took its\n\
-             # scan process down, which on Windows almost always means a licensing\n\
-             # dialog. Delete a line (or this file) to make Synkopa try it again.\n",
-        );
-        for path in self.blocked.lock().iter() {
+        let mut text = String::from("# Plugin modules skipped by Synkopa. Use Retry in Settings → Plugins to scan one again.\n");
+        for (path, reason) in self.blocked.lock().iter() {
+            if let Some(reason) = reason {
+                if let Ok(json) = serde_json::to_string(&(path, reason)) {
+                    text.push_str("# scan-reason ");
+                    text.push_str(&json);
+                    text.push('\n');
+                }
+            }
             text.push_str(&path.display().to_string());
             text.push('\n');
         }
@@ -203,6 +243,21 @@ mod tests {
         // plugin gets it back.
         reloaded.clear();
         assert!(BlockList::with_file(&file).is_empty());
+    }
+
+    #[test]
+    fn scan_reasons_survive_restart_and_do_not_create_a_block_on_their_own() {
+        let dir = scratch_dir("block-reasons");
+        let file = dir.path().join("blocklist.txt");
+        let module = PathBuf::from(r"C:\plugins\Wedged.vst3");
+        let list = BlockList::with_file(&file);
+        assert!(list.block_with_reason(&module, Some("timed out\nwithout a reply".into())));
+        assert_eq!(BlockList::with_file(&file).reason(&module).as_deref(), Some("timed out\nwithout a reply"));
+        assert!(!list.block_with_reason(&module, Some("crashed on retry".into())));
+        assert_eq!(BlockList::with_file(&file).reason(&module).as_deref(), Some("crashed on retry"));
+        let comments = std::fs::read_to_string(&file).unwrap().lines().filter(|line| line.starts_with('#')).collect::<Vec<_>>().join("\n");
+        std::fs::write(&file, comments).unwrap();
+        assert!(!BlockList::with_file(&file).contains(&module));
     }
 
     #[test]
