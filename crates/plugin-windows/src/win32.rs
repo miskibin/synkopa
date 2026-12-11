@@ -885,13 +885,15 @@ mod tests {
     #[test]
     fn the_outer_window_adds_the_header_and_only_resizable_borders() {
         let size = WindowSize::new(400, 250);
+        let h1 = header::height(1.0) as i32;
+        let h2_hd = header::height(2.0) as i32;
         let (w, h) = outer_size_for(size, style_for(false), USER_DEFAULT_SCREEN_DPI);
-        assert_eq!((w, h), (400, 250 + 30), "fixed: the plugin plus the header, no frame");
+        assert_eq!((w, h), (400, 250 + h1), "fixed: the plugin plus the header, no frame");
         let (w, h) = outer_size_for(size, style_for(true), USER_DEFAULT_SCREEN_DPI);
         let (bx, by) = borders(style_for(true), USER_DEFAULT_SCREEN_DPI);
         assert!(bx > 0 && by > 0 && bx < 30, "{bx} {by}");
-        assert_eq!((w, h), (400 + 2 * bx, 250 + 30 + by));
+        assert_eq!((w, h), (400 + 2 * bx, 250 + h1 + by));
         let (_, h2) = outer_size_for(size, style_for(false), 192);
-        assert_eq!(h2, 250 + 60, "the header scales with the monitor");
+        assert_eq!(h2, 250 + h2_hd, "the header scales with the monitor");
     }
 }
