@@ -92,6 +92,7 @@
           <a href="#stereo">Stereo</a>
           <a href="#pitch-correct">Pitch Correct</a>
           <a href="#voice">Voice</a>
+          <a href="#vocoder">Vocoder</a>
           <a href="#denoiser">Denoiser</a>
         </details>
       </nav>
@@ -614,6 +615,30 @@
               </ol>
             </figcaption>
           </figure>
+        </section>
+
+        <section>
+          <h2 id="vocoder" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#vocoder"></use></svg>Vocoder</h2>
+          <p><strong>Use it when</strong> you want a voice (or a drum loop) to speak through a synthesizer, choir pad or talkbox. Vocoder splits the modulator's vowels and consonants into frequency bands (zero-latency <strong>Filterbank</strong>) or continuous vocal-tract formants (<strong>LPC</strong>) and imprints them onto a carrier.</p>
+          <h3>Quick start</h3>
+          <ol>
+            <li>Add <strong>Vocoder</strong> to a vocal insert and play a phrase.<span class="result">With <strong>Carrier</strong> on <strong>Internal</strong>, the built-in saw carrier follows the song's key right away with no routing required.</span></li>
+            <li>Drag left or right inside the spectrum display to shift <strong>Formant</strong>, and up or down to change <strong>Tilt</strong>. Double-click the display to reset both.</li>
+            <li>To use your own synth chords as the carrier: set <strong>Carrier</strong> to <strong>Sidechain</strong> and pick the synth insert in the sidechain menu (or put Vocoder directly on a stereo synth insert, set <strong>Carrier</strong> to <strong>On Carrier</strong>, and pick the vocal insert as the sidechain).</li>
+          </ol>
+          <h3>Controls</h3>
+          <dl class="terms">
+            <dt>Carrier &amp; Sidechain</dt>
+            <dd><strong>Internal</strong> uses the built-in Saw, Pulse, Glottal, Chord (triad in the song's key) or Noise synth. <strong>Sidechain</strong> takes the carrier from another insert. <strong>On Carrier</strong> keeps the insert's stereo synth as carrier and takes the modulator from the sidechain. <strong>Self</strong> uses the same track as both modulator and carrier for metallic percussion and formant effects.</dd>
+            <dt>Engine, Bands, Scale, Slope</dt>
+            <dd><strong>Filterbank</strong> (zero latency) offers 8–32 bands on an <strong>ERB</strong>, <strong>Log</strong> or <strong>Retro</strong> curve at 12, 18 or 24 dB/oct. <strong>LPC</strong> replaces discrete bands with a smooth all-pole vocal-tract talkbox (adds one analysis hop of latency, automatically compensated; <strong>Engine</strong> cannot be automated).</dd>
+            <dt>Formant, Depth, Bandwidth, Tilt</dt>
+            <dd><strong>Formant</strong> shifts vowel size (±12 st). <strong>Depth</strong> above 100 % sharpens formant contrast for crisper speech. <strong>Bandwidth</strong> narrows or widens band resonance. <strong>Tilt</strong> balances dark body against bright presence.</dd>
+            <dt>Unvoiced, HF through, Traces, Freeze, Width</dt>
+            <dd><strong>Unvoiced</strong> synthesizes noise during /s/, /f/, /sh/, /t/ consonants via the V/UV detector, while <strong>HF through</strong> blends high-passed consonants and plosive transients directly. <strong>Traces</strong> adds envelope reverb trails; <strong>Freeze</strong> holds the current vowel indefinitely; <strong>Width</strong> spreads odd and even bands left/right while staying flat in mono.</dd>
+            <dt>Advanced</dt>
+            <dd>Reveals envelope <strong>Attack</strong>, <strong>Release</strong>, <strong>Min hold</strong> and <strong>Peak/RMS</strong> detection, carrier <strong>Enhance</strong> (spectral whitening) and <strong>Drive</strong>, modulator <strong>Leveler</strong>, keyed output <strong>Punch</strong>, V/UV sensitivity/speed and per-band <strong>Band gate</strong>.</dd>
+          </dl>
         </section>
 
         <section>

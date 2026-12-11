@@ -1,5 +1,6 @@
 {
   "latencyParams": [
+    "vocoder.engine",
     "gate.look",
     "rider.speed",
     "rider.look",
@@ -11,6 +12,7 @@
     "denoise",
     "tune",
     "voice",
+    "vocoder",
     "gate",
     "eq",
     "filter",
@@ -3575,6 +3577,239 @@
         }
       }
     ],
+    "vocoder": [
+      {
+        "name": "Classic 24-Band",
+        "params": {
+          "attack": 3.0,
+          "bands": 2.0,
+          "bw": 100.0,
+          "depth": 100.0,
+          "drive": 15.0,
+          "engine": 0.0,
+          "enhance": 60.0,
+          "formant": 0.0,
+          "hf": 22.0,
+          "punch": 35.0,
+          "release": 55.0,
+          "scale": 0.0,
+          "slope": 0.0,
+          "source": 0.0,
+          "tilt": 10.0,
+          "unvoiced": 35.0,
+          "wave": 0.0,
+          "width": 50.0
+        }
+      },
+      {
+        "name": "Daft Robot",
+        "params": {
+          "attack": 1.5,
+          "bands": 1.0,
+          "bw": 80.0,
+          "depth": 135.0,
+          "drive": 35.0,
+          "engine": 0.0,
+          "enhance": 70.0,
+          "formant": 1.5,
+          "hf": 15.0,
+          "punch": 55.0,
+          "release": 32.0,
+          "scale": 2.0,
+          "slope": 1.0,
+          "source": 0.0,
+          "tilt": 25.0,
+          "unvoiced": 45.0,
+          "wave": 1.0,
+          "width": 35.0
+        }
+      },
+      {
+        "name": "Choir Pad",
+        "params": {
+          "attack": 8.0,
+          "bands": 2.0,
+          "bw": 115.0,
+          "depth": 105.0,
+          "det": 1.0,
+          "drive": 10.0,
+          "engine": 0.0,
+          "enhance": 55.0,
+          "formant": 0.0,
+          "hf": 18.0,
+          "punch": 15.0,
+          "release": 110.0,
+          "scale": 0.0,
+          "slope": 0.0,
+          "source": 0.0,
+          "tilt": 5.0,
+          "traces": 48.0,
+          "unvoiced": 20.0,
+          "wave": 3.0,
+          "width": 85.0
+        }
+      },
+      {
+        "name": "Glottal Talkbox",
+        "params": {
+          "bands": 2.0,
+          "bw": 72.0,
+          "depth": 115.0,
+          "drive": 28.0,
+          "engine": 1.0,
+          "enhance": 65.0,
+          "formant": 2.0,
+          "hf": 28.0,
+          "punch": 45.0,
+          "source": 0.0,
+          "tilt": 18.0,
+          "unvoiced": 30.0,
+          "wave": 2.0
+        }
+      },
+      {
+        "name": "Deep Monster",
+        "params": {
+          "attack": 4.0,
+          "bands": 2.0,
+          "bw": 85.0,
+          "depth": 125.0,
+          "drive": 50.0,
+          "engine": 0.0,
+          "enhance": 50.0,
+          "formant": -7.0,
+          "hf": 12.0,
+          "oct": -1.0,
+          "punch": 40.0,
+          "release": 70.0,
+          "scale": 0.0,
+          "slope": 2.0,
+          "source": 0.0,
+          "tilt": -35.0,
+          "unvoiced": 25.0,
+          "wave": 0.0,
+          "width": 40.0
+        }
+      },
+      {
+        "name": "Crystal Whisper",
+        "params": {
+          "attack": 2.0,
+          "bands": 3.0,
+          "bw": 110.0,
+          "depth": 115.0,
+          "drive": 0.0,
+          "engine": 0.0,
+          "enhance": 40.0,
+          "formant": 3.0,
+          "hf": 55.0,
+          "punch": 30.0,
+          "release": 65.0,
+          "scale": 0.0,
+          "slope": 0.0,
+          "source": 0.0,
+          "tilt": 35.0,
+          "traces": 32.0,
+          "unvoiced": 20.0,
+          "wave": 4.0,
+          "width": 90.0
+        }
+      },
+      {
+        "name": "External Synth",
+        "params": {
+          "attack": 2.5,
+          "bands": 2.0,
+          "bw": 100.0,
+          "depth": 110.0,
+          "drive": 20.0,
+          "engine": 0.0,
+          "enhance": 75.0,
+          "formant": 0.0,
+          "hf": 25.0,
+          "punch": 45.0,
+          "release": 50.0,
+          "scale": 0.0,
+          "slope": 0.0,
+          "source": 1.0,
+          "tilt": 10.0,
+          "unvoiced": 40.0,
+          "width": 65.0
+        }
+      },
+      {
+        "name": "Stereo Pad Mod",
+        "params": {
+          "attack": 5.0,
+          "bands": 2.0,
+          "bw": 105.0,
+          "depth": 110.0,
+          "det": 1.0,
+          "drive": 15.0,
+          "engine": 0.0,
+          "enhance": 70.0,
+          "formant": 0.0,
+          "hf": 22.0,
+          "punch": 30.0,
+          "release": 80.0,
+          "scale": 0.0,
+          "slope": 1.0,
+          "source": 2.0,
+          "tilt": 12.0,
+          "traces": 30.0,
+          "unvoiced": 30.0,
+          "width": 40.0
+        }
+      },
+      {
+        "name": "Ethereal Traces",
+        "params": {
+          "attack": 10.0,
+          "bands": 3.0,
+          "bw": 90.0,
+          "depth": 120.0,
+          "det": 1.0,
+          "drive": 8.0,
+          "engine": 0.0,
+          "enhance": 60.0,
+          "formant": 4.0,
+          "hf": 15.0,
+          "punch": 10.0,
+          "release": 120.0,
+          "scale": 0.0,
+          "slope": 0.0,
+          "source": 0.0,
+          "tilt": 20.0,
+          "traces": 52.0,
+          "unvoiced": 15.0,
+          "wave": 3.0,
+          "width": 100.0
+        }
+      },
+      {
+        "name": "Drum Resynth",
+        "params": {
+          "attack": 0.8,
+          "bands": 1.0,
+          "bw": 55.0,
+          "depth": 160.0,
+          "drive": 30.0,
+          "engine": 0.0,
+          "enhance": 50.0,
+          "formant": 5.0,
+          "hf": 35.0,
+          "hold": 1.0,
+          "punch": 60.0,
+          "release": 35.0,
+          "scale": 1.0,
+          "slope": 1.0,
+          "source": 3.0,
+          "tilt": 20.0,
+          "unvoiced": 0.0,
+          "width": 80.0
+        }
+      }
+    ],
     "voice": [
       {
         "name": "Domyślny",
@@ -6948,6 +7183,341 @@
             "Soprano"
           ],
           "unit": ""
+        }
+      ]
+    },
+    "vocoder": {
+      "name": "Vocoder",
+      "params": [
+        {
+          "def": 0.0,
+          "id": "engine",
+          "label": "Engine",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Filterbank",
+            "LPC"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "source",
+          "label": "Carrier",
+          "log": false,
+          "max": 3.0,
+          "min": 0.0,
+          "options": [
+            "Internal",
+            "Sidechain",
+            "On Carrier",
+            "Self"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "wave",
+          "label": "Wave",
+          "log": false,
+          "max": 4.0,
+          "min": 0.0,
+          "options": [
+            "Saw",
+            "Pulse",
+            "Glottal",
+            "Chord",
+            "Noise"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "note",
+          "label": "Note",
+          "log": false,
+          "max": 12.0,
+          "min": 0.0,
+          "options": [
+            "Song",
+            "C",
+            "C#",
+            "D",
+            "D#",
+            "E",
+            "F",
+            "F#",
+            "G",
+            "G#",
+            "A",
+            "A#",
+            "B"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "oct",
+          "label": "Octave",
+          "log": false,
+          "max": 2.0,
+          "min": -2.0,
+          "unit": "oct"
+        },
+        {
+          "def": 2.0,
+          "id": "bands",
+          "label": "Bands",
+          "log": false,
+          "max": 3.0,
+          "min": 0.0,
+          "options": [
+            "8",
+            "16",
+            "24",
+            "32"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "scale",
+          "label": "Scale",
+          "log": false,
+          "max": 2.0,
+          "min": 0.0,
+          "options": [
+            "ERB",
+            "Log",
+            "Retro"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "slope",
+          "label": "Slope",
+          "log": false,
+          "max": 2.0,
+          "min": 0.0,
+          "options": [
+            "12 dB",
+            "18 dB",
+            "24 dB"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "formant",
+          "label": "Formant",
+          "log": false,
+          "max": 12.0,
+          "min": -12.0,
+          "unit": "st"
+        },
+        {
+          "def": 100.0,
+          "id": "bw",
+          "label": "Bandwidth",
+          "log": false,
+          "max": 200.0,
+          "min": 25.0,
+          "unit": "%"
+        },
+        {
+          "def": 100.0,
+          "id": "depth",
+          "label": "Depth",
+          "log": false,
+          "max": 200.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "tilt",
+          "label": "Tilt",
+          "log": false,
+          "max": 100.0,
+          "min": -100.0,
+          "unit": "%"
+        },
+        {
+          "def": 3.0,
+          "id": "attack",
+          "label": "Attack",
+          "log": true,
+          "max": 50.0,
+          "min": 0.5,
+          "unit": "ms"
+        },
+        {
+          "def": 55.0,
+          "id": "release",
+          "label": "Release",
+          "log": true,
+          "max": 500.0,
+          "min": 15.0,
+          "unit": "ms"
+        },
+        {
+          "def": 0.0,
+          "id": "det",
+          "label": "Detect",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Peak",
+            "RMS"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 4.0,
+          "id": "hold",
+          "label": "Min hold",
+          "log": false,
+          "max": 30.0,
+          "min": 0.0,
+          "unit": "ms"
+        },
+        {
+          "def": 60.0,
+          "id": "enhance",
+          "label": "Enhance",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 15.0,
+          "id": "drive",
+          "label": "Drive",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 35.0,
+          "id": "unvoiced",
+          "label": "Unvoiced",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 50.0,
+          "id": "uvsens",
+          "label": "UV sens",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "uvspd",
+          "label": "UV speed",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Fast",
+            "Slow"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 20.0,
+          "id": "hf",
+          "label": "HF through",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "traces",
+          "label": "Traces",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "freeze",
+          "label": "Freeze",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Off",
+            "On"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 50.0,
+          "id": "width",
+          "label": "Width",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": -65.0,
+          "id": "gate",
+          "label": "Band gate",
+          "log": false,
+          "max": -10.0,
+          "min": -80.0,
+          "unit": "dB"
+        },
+        {
+          "def": 40.0,
+          "id": "level",
+          "label": "Leveler",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 35.0,
+          "id": "punch",
+          "label": "Punch",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 100.0,
+          "id": "mix",
+          "label": "Mix",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "out",
+          "label": "Output",
+          "log": false,
+          "max": 12.0,
+          "min": -24.0,
+          "unit": "dB"
         }
       ]
     },

@@ -30,6 +30,15 @@
   <ellipse cx="65" cy="50" rx="13" ry="7" fill="#E11D48" opacity=".7"/>
   <circle cx="50" cy="50" r="7" fill="#9F1239"/>
   <circle cx="24" cy="28" r="2.2" fill="#BE123C"/><circle cx="78" cy="30" r="1.8" fill="#BE123C"/><circle cx="76" cy="72" r="2.4" fill="#BE123C"/><circle cx="23" cy="70" r="1.6" fill="#BE123C"/></symbol>
+  <symbol id="vocoder" viewBox="0 0 100 100" fill="none">
+  <rect x="10" y="18" width="80" height="64" rx="12" fill="#CFFAFE"/>
+  <rect x="20" y="48" width="7" height="24" rx="3" fill="#0891B2"/>
+  <rect x="31" y="34" width="7" height="38" rx="3" fill="#7C3AED"/>
+  <rect x="42" y="42" width="7" height="30" rx="3" fill="#0891B2"/>
+  <rect x="53" y="28" width="7" height="44" rx="3" fill="#7C3AED"/>
+  <rect x="64" y="44" width="7" height="28" rx="3" fill="#0891B2"/>
+  <rect x="75" y="38" width="7" height="34" rx="3" fill="#7C3AED"/>
+  <path d="M18 46c8-10 14-14 24-6s12-16 20-8 10 8 20 2" stroke="#164E63" stroke-width="3" stroke-linecap="round" fill="none" opacity=".7"/></symbol>
   <symbol id="master" viewBox="0 0 100 100" fill="none">
   <rect x="10" y="18" width="80" height="64" rx="12" fill="#FEF3C7"/>
   <path d="M16 66c8-2 10-14 18-14s8 8 16 8 10-22 18-22 8 6 16 6" stroke="#B45309" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>

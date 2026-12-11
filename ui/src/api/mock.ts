@@ -1069,6 +1069,27 @@ export class MockBackend implements Backend {
       }
       meters[28] = on ? e.sMix * level * 2 : (sim.m[2] ?? 0) * 0.9; sim.m[2] = meters[28];
       meters[29] = on ? e.gMix * level * 2 : 0; meters[30] = 0; meters[31] = on ? -e.duck * 6 : 0;
+    } else if (fx.type === 'vocoder') {
+      // dsp::vocoder meters: [0..24) spectral bands, [24] mod, [25] car, [26] V/UV, [27] engine,
+      // [28] out, [29] freeze, [30] dyn, [31] sidechain active
+      const on = level > 0.002, src = Math.round(pr.source ?? 0), keyed = fx.key != null;
+      const formant = (pr.formant ?? 0) / 12, tilt = (pr.tilt ?? 0) / 100, frozen = (pr.freeze ?? 0) >= 0.5;
+      const f1 = 5.5 + formant * 3 + Math.sin(t * 2.1) * 1.4;
+      const f2 = 12.5 + formant * 4 + Math.cos(t * 1.7) * 2.0;
+      const f3 = 18.0 + formant * 3 + Math.sin(t * 3.1) * 1.1;
+      for (let i = 0; i < 24; i++) {
+        const p = Math.exp(-((i - f1) ** 2) / 5) * 0.85 + Math.exp(-((i - f2) ** 2) / 7) * 0.65 + Math.exp(-((i - f3) ** 2) / 9) * 0.4;
+        const tAdj = 1 + tilt * 0.35 * ((i / 23) * 2 - 1);
+        meters[i] = on || frozen ? Math.min(1, Math.max(0, p * tAdj * (frozen ? 0.7 : Math.min(1, level * 2.4)))) : 0;
+      }
+      meters[24] = on ? Math.min(1, level * 2.2) : 0;
+      meters[25] = src === 0 ? 0.65 : (src === 3 ? meters[24] : (keyed && playing ? Math.min(1, pulse) : 0));
+      meters[26] = on && Math.sin(t * 5.3) > 0.72 ? 0.8 : 0.05;
+      meters[27] = Math.round(pr.engine ?? 0);
+      meters[28] = meters[24] * 0.85;
+      meters[29] = frozen ? 1 : 0;
+      meters[30] = 0;
+      meters[31] = keyed ? 1 : 0;
     } else if (fx.type === 'delay') {
       // dsp::delay meters: [0]/[1] read heads ms (LFO on time), [2] loop dB, [3] drive dB, [4] LFO, [5] model, [6] wet dB, [7] time ms, [8] ducking dB
       const model = Math.round(pr.model ?? 1), base = delayMs(pr, this.p.bpm), lfo = Math.sin(t * 2 * Math.PI * (pr.rate ?? 0.5));

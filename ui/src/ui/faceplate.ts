@@ -3,11 +3,12 @@
 import type { FxKind } from '../api/types';
 import { DARK, T, theme } from './theme';
 
-export type FxFace = 'blackface';
+export type FxFace = 'blackface' | 'vocoder';
 
 /** Effects with a faceplate of their own; the rest keep the app's flat Studio look. */
 export const FX_FACE: Partial<Record<FxKind, FxFace>> = {
   comp: 'blackface', fet: 'blackface', // the studio compressor: black anodised, silver knobs
+  vocoder: 'vocoder', // matte charcoal rack panel, cream silkscreen, amber LED analyzer
 };
 
 /** Run a draw with the dark theme's tokens: a faceplate's display is a screen, dark in every app

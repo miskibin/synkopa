@@ -46890,7 +46890,7 @@
     },
     {
       "base": "main",
-      "error": "only a Compressor, Gate, Filter, EQ or Pump takes a sidechain (`key`)",
+      "error": "only a Compressor, Gate, Filter, EQ, Pump or Vocoder takes a sidechain (`key`)",
       "name": "putFx refuses a sidechain on a delay",
       "ops": [
         {

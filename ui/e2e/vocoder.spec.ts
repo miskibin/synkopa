@@ -1,0 +1,73 @@
+// Vocoder: found in the picker by product aliases ("vocodex"), opens on Classic 24-Band,
+// drags Formant × Tilt directly on the spectrum display, switches presets (including LPC),
+// exposes Sidechain picker when switched to Sidechain mode, and reveals Advanced controls.
+import { engine, expect, pollEngine, test } from './fixtures';
+
+const ins = (id: number) => (s: Awaited<ReturnType<typeof engine>>) => s.project.inserts.find(m => m.id === id)!;
+
+test('add Vocoder from picker, drag spectrum, switch engine/preset, toggle Advanced', async ({ app }) => {
+  await app.locator('.strip[data-ins="1"] .nmrow').click();
+  const n0 = ins(1)(await engine(app)).fx.length;
+  await app.getByText('Add effect', { exact: true }).click();
+  const search = app.getByPlaceholder('Search effects, presets and plugins');
+  await search.fill('vocodex');
+  await search.press('Enter');
+  await pollEngine(app, s => ins(1)(s).fx.length).toBe(n0 + 1);
+  const added = ins(1)(await engine(app)).fx[n0];
+  expect(added.type).toBe('vocoder');
+  expect(added.preset).toBe(0);
+
+  const win = app.locator(`[data-fxwin="${added.id}"]`);
+  await expect(win).toBeVisible();
+  await expect(win.getByText('Carrier', { exact: true }).first()).toBeVisible();
+  await expect(win.getByText('Formants', { exact: true })).toBeVisible();
+
+  // Drag inside the live spectrum plot: right and up increases Formant and Tilt
+  const cv = win.locator('canvas').first();
+  const box = (await cv.boundingBox())!;
+  await app.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await app.mouse.down();
+  await app.mouse.move(box.x + box.width * 0.78, box.y + box.height * 0.25, { steps: 5 });
+  await app.mouse.up();
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.formant).toBeGreaterThan(4);
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.tilt).toBeGreaterThan(25);
+
+  // Double-click resets Formant and Tilt to 0
+  await app.mouse.dblclick(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.formant).toBe(0);
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.tilt).toBe(0);
+
+  // Play so the 24-band spectrum animates live
+  await app.getByRole('button', { name: 'SONG', exact: true }).click();
+  await app.locator('[data-act="play"]').click();
+  await pollEngine(app, s => s.transport.playing).toBe(true);
+  if (process.env.VOCODER_SHOT) {
+    await app.waitForTimeout(800);
+    await win.screenshot({ path: process.env.VOCODER_SHOT });
+  } else {
+    const clock = app.locator('.clock[role="button"]');
+    const at0 = await clock.textContent();
+    await expect.poll(async () => await clock.textContent()).not.toBe(at0);
+  }
+  await app.locator('[data-act="play"]').click();
+
+  // Switch to Sidechain carrier mode: sidechain insert picker appears
+  await win.getByRole('button', { name: 'Sidechain', exact: true }).click();
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.source).toBe(1);
+  await expect(win.locator('[data-sidechain]')).toBeVisible();
+
+  // Step through presets to Glottal Talkbox (LPC engine)
+  await win.locator('.presetbar .arrow').last().click(); // Daft Robot
+  await pollEngine(app, s => ins(1)(s).fx[n0].preset).toBe(1);
+  await win.locator('.presetbar .arrow').last().click(); // Choir Pad
+  await win.locator('.presetbar .arrow').last().click(); // Glottal Talkbox (LPC)
+  await pollEngine(app, s => ins(1)(s).fx[n0].preset).toBe(3);
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.engine).toBe(1);
+
+  // Expand Advanced to inspect Conditioning & Envelope sections
+  await win.locator('.advbtn').click();
+  await expect(win.getByText('Conditioning', { exact: true })).toBeVisible();
+  if (process.env.VOCODER_SHOT_ADV) {
+    await win.screenshot({ path: process.env.VOCODER_SHOT_ADV });
+  }
+});

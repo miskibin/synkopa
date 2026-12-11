@@ -61,6 +61,7 @@ import { PatinaViz } from './fx/patina';
 import { bloomGeom, bloomHit, BloomViz, cloudBack, cloudSt } from './fx/bloom';
 import { BloomPanel } from './fx/BloomPanel';
 import { ChordsCoach } from './fx/ChordsCoach';
+import { onVocoderPlot, vocoderPointToParams, VocoderViz } from './fx/vocoder';
 
 
 function makeViz(f: Fx): Viz | null {
@@ -75,6 +76,7 @@ function makeViz(f: Fx): Viz | null {
     case 'deess': return new DeessViz();
     case 'denoise': return new DenoiseViz();
     case 'voice': return new VoiceViz();
+    case 'vocoder': return new VocoderViz();
     case 'rider': return new RiderViz();
     case 'half': return new HalfViz();
     case 'warp': return new WarpViz();
@@ -92,7 +94,7 @@ function makeViz(f: Fx): Viz | null {
     default: return null;
   }
 }
-const VIZ_H: Partial<Record<Fx['type'], number>> = { eq: 300, reverb: 300, tune: 280, fet: 250, sat: 240, deess: 230, denoise: 240, voice: 250, rider: 220, half: 250, delay: 230, warp: 400, pump: 150, chorus: 170, phaser: 220, gate: 210, filter: 220, stereo: 250, analyzer: 360, multiband: 270, patina: 170, bloom: 210, master: 340 };
+const VIZ_H: Partial<Record<Fx['type'], number>> = { eq: 300, reverb: 300, tune: 280, fet: 250, sat: 240, deess: 230, denoise: 240, voice: 250, vocoder: 210, rider: 220, half: 250, delay: 230, warp: 400, pump: 150, chorus: 170, phaser: 220, gate: 210, filter: 220, stereo: 250, analyzer: 360, multiband: 270, patina: 170, bloom: 210, master: 340 };
 
 const HINTS: Partial<Record<Fx['type'], TranslationKey>> = {
   eq: 'c.fx.hint.eq',
@@ -106,6 +108,7 @@ const HINTS: Partial<Record<Fx['type'], TranslationKey>> = {
   warp: 'c.fx.hint.warp',
   pump: 'c.fx.hint.pump',
   voice: 'c.fx.hint.voice',
+  vocoder: 'c.fx.hint.vocoder',
   chorus: 'c.fx.hint.chorus',
   phaser: 'c.fx.hint.phaser',
   gate: 'c.fx.hint.gate',
@@ -199,7 +202,7 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
 }
 
 /** Dry/wet of the effect (fx.mix), automatable. */
-const OWN_MIX = new Set<string>(['reverb', 'delay', 'sat', 'fet', 'half', 'warp', 'pump', 'chorus', 'phaser', 'stereo', 'analyzer', 'multiband', 'master', 'chords']);
+const OWN_MIX = new Set<string>(['reverb', 'delay', 'sat', 'fet', 'half', 'warp', 'pump', 'chorus', 'phaser', 'stereo', 'analyzer', 'multiband', 'master', 'chords', 'vocoder']);
 function MixControl(props: { fx: Fx }) {
   const target = () => ({ kind: 'mix' as const, fxId: props.fx.id });
   const val = () => autoDisplay(target()) ?? props.fx.mix ?? 1;
@@ -323,7 +326,7 @@ const L = (s: string) => (s.startsWith('c.') ? t(s as TranslationKey) : s);
 // Size tiers: `lg` for the one or two controls that define the effect, `md` standard, `sm` trims.
 // Choices render as segmented buttons; `stack` puts items in a column; `x` is a custom widget.
 /** `when`: the control is shown only while it applies (e.g. the delay's Offset vs Pan per model). */
-type Item = { id: string; size?: KnobSize; ends?: [string, string] | ((fx: Fx) => [string, string] | undefined); labels?: string[]; danger?: number; small?: boolean; hideLabel?: boolean; when?: (fx: Fx) => boolean }
+type Item = { id: string; size?: KnobSize; ends?: [string, string] | ((fx: Fx) => [string, string] | undefined); labels?: string[]; danger?: number; small?: boolean; hideLabel?: boolean; dd?: boolean; when?: (fx: Fx) => boolean }
   | { stack: Item[] } | { x: 'fetMeter' | 'key' | 'pumpCurves' | 'warpMix' };
 /** Titles, labels and ends: keys starting with `c.` (see `L`). `adv`: shown only after the window's "Advanced" toggle (keeps the first view simple). */
 type Section = { title: string; items: Item[]; adv?: boolean };
@@ -413,6 +416,58 @@ const LAYOUT: Partial<Record<FxKind, Section[]>> = {
     { title: 'c.fx.sec.mode', items: [{ stack: [{ id: 'mode', small: true }, { id: 'link', small: true }] }] },
     { title: 'c.fx.sec.voice', items: [{ id: 'pitch', size: 'lg', ends: fx => (fx.params.mode === 2 ? ['C3', 'C5'] : undefined) }, { id: 'formant', size: 'lg', ends: ['c.fx.end.deeper', 'c.fx.end.brighter'] }] },
     { title: 'c.fx.sec.output', items: [{ id: 'drive' }, { id: 'out' }] },
+  ],
+  vocoder: [
+    { title: 'c.fx.sec.carrier', items: [
+      { stack: [
+        { id: 'source', small: true },
+        { id: 'wave', small: true, when: fx => Math.round(fx.params.source ?? 0) === 0 },
+        { id: 'note', dd: true, when: fx => Math.round(fx.params.source ?? 0) === 0 },
+      ] },
+      { id: 'oct', size: 'sm', when: fx => Math.round(fx.params.source ?? 0) === 0 },
+      { x: 'key' },
+    ] },
+    { title: 'c.fx.sec.vocEngine', items: [
+      { stack: [
+        { id: 'engine', small: true },
+        { id: 'bands', small: true },
+      ] },
+      { stack: [
+        { id: 'scale', small: true, when: fx => Math.round(fx.params.engine ?? 0) === 0 },
+        { id: 'slope', small: true, when: fx => Math.round(fx.params.engine ?? 0) === 0 },
+      ] },
+    ] },
+    { title: 'c.fx.sec.output', items: [{ id: 'mix' }, { id: 'out' }] },
+    { title: 'c.fx.sec.formants', items: [
+      { id: 'formant', size: 'lg', ends: ['c.fx.end.deeper', 'c.fx.end.brighter'] },
+      { id: 'depth', size: 'lg' },
+      { id: 'bw' },
+      { id: 'tilt', ends: ['c.fx.end.dark', 'c.fx.end.bright'] },
+    ] },
+    { title: 'c.fx.sec.consonants', items: [
+      { id: 'unvoiced' },
+      { id: 'hf' },
+      { id: 'traces' },
+      { id: 'width', size: 'sm', ends: ['c.fx.end.mono', 'c.fx.end.wide'], when: fx => Math.round(fx.params.engine ?? 0) === 0 },
+      { stack: [{ id: 'freeze', small: true, danger: 1 }] },
+    ] },
+    { title: 'c.fx.sec.envelope', adv: true, items: [
+      { id: 'attack', size: 'sm' },
+      { id: 'release', size: 'sm' },
+      { id: 'hold', size: 'sm', when: fx => Math.round(fx.params.engine ?? 0) === 0 },
+      { stack: [{ id: 'det', small: true, when: fx => Math.round(fx.params.engine ?? 0) === 0 }] },
+    ] },
+    { title: 'c.fx.sec.conditioning', adv: true, items: [
+      { id: 'enhance', size: 'sm' },
+      { id: 'drive', size: 'sm' },
+      { id: 'level', size: 'sm' },
+      { id: 'punch', size: 'sm' },
+    ] },
+    { title: 'c.fx.sec.uvGate', adv: true, items: [
+      { id: 'uvsens', size: 'sm' },
+      { stack: [{ id: 'uvspd', small: true }] },
+      { id: 'gate', size: 'sm' },
+    ] },
   ],
   tune: [
     { title: 'c.fx.sec.correction', items: [{ id: 'retune', size: 'lg', ends: ['robot', 'natural'] }, { id: 'humanize' }, { id: 'flex' }, { id: 'vibrato' }] },
@@ -613,13 +668,20 @@ const dlyModel = (fx: Fx) => Math.round(fx.params.model ?? 1);
 function LayoutItem(props: { fx: Fx; it: Item }) {
   const it = props.it;
   if ('stack' in it) return <div class="stack">{it.stack.map(x => <LayoutItem fx={props.fx} it={x} />)}</div>;
-  if ('x' in it && it.x === 'key') return <KeyPicker fx={props.fx} />;
+  if ('x' in it && it.x === 'key') {
+    if (props.fx.type === 'vocoder') {
+      const needSc = () => { const s = Math.round(props.fx.params.source ?? 0); return s === 1 || s === 2 || props.fx.key != null; };
+      return <Show when={needSc()}><KeyPicker fx={props.fx} /></Show>;
+    }
+    return <KeyPicker fx={props.fx} />;
+  }
   if ('x' in it && it.x === 'pumpCurves') return <PumpCurves fx={props.fx} />;
   if ('x' in it && it.x === 'warpMix') return <WarpMix fx={props.fx} />;
   if ('x' in it) {
     const mode = () => fetModes.get(props.fx.id);
     return <Segmented label={t('c.fx.meter')} small options={['GR', 'OUT']} value={() => (mode() === 'gr' ? 0 : 1)} pick={i => fetModes.set(props.fx.id, i ? 'out' : 'gr')} title={t('c.fx.meterTip')} />;
   }
+  if (it.dd) return <ParamDropdown fx={props.fx} id={it.id} labels={it.labels} danger={it.danger} />;
   const ends = () => { const e = typeof it.ends === 'function' ? it.ends(props.fx) : it.ends; return e ? [L(e[0]), L(e[1])] as [string, string] : undefined; };
   return <Ctl fx={props.fx} id={it.id} size={it.size} ends={ends()} labels={it.labels?.map(L)} danger={it.danger} small={it.small} hideLabel={it.hideLabel} />;
 }
@@ -649,6 +711,7 @@ function keyText(fx: Fx): { tip: TranslationKey; on: TranslationKey } {
   if (fx.type === 'filter') return { tip: 'c.sc.tipFilter', on: 'c.sc.filterOn' };
   if (fx.type === 'pump') return { tip: Math.round(fx.params.trig ?? 0) === 2 ? 'c.sc.tipPumpMidi' : 'c.sc.tipPump', on: 'c.sc.pumpOn' };
   if (fx.type === 'eq') return { tip: 'c.sc.tipEq', on: (fx.bands ?? []).some(b => b.on && b.dynamic) ? 'c.sc.eqOn' : 'c.sc.eqIdle' };
+  if (fx.type === 'vocoder') return { tip: 'c.sc.tipVocoder', on: Math.round(fx.params.source ?? 0) === 2 ? 'c.sc.vocModOn' : 'c.sc.vocCarrierOn' };
   return { tip: 'c.sc.tip', on: 'c.sc.ducks' };
 }
 
@@ -708,8 +771,9 @@ function Sections(props: { fx: Fx; advOnly?: boolean }) {
   const hasAdv = () => secs().some(s => s.adv);
   const adv = () => !!advOpen()[props.fx.id];
   const shown = () => secs().filter(s => (props.advOnly ? !!s.adv && adv() : !s.adv || adv()));
+  const isVoc = () => props.fx.type === 'vocoder';
   return (
-    <div class={['fxsecs', { 'fxsecs-cols': COLUMNS.has(props.fx.type) }]} style={{ '--fxc': FXMETA[props.fx.type].color }}>
+    <div class={['fxsecs', { 'fxsecs-cols': COLUMNS.has(props.fx.type), 'fxsecs-voc': isVoc() }]} style={{ '--fxc': FXMETA[props.fx.type].color }}>
       <For each={shown()}>
         {(sec, i) => (
           <>
@@ -720,10 +784,19 @@ function Sections(props: { fx: Fx; advOnly?: boolean }) {
           </>
         )}
       </For>
-      <div style={{ flex: 1 }} />
-      <Show when={hasAdv() && !props.advOnly}>
-        <button class={['smallbtn advbtn', { on: adv() }]} title={t('c.fx.advTip')}
-          onClick={() => setAdvOpen(m => ({ ...m, [props.fx.id]: !adv() }))}>{adv() ? t('c.fx.less') : t('c.fx.advanced')}</button>
+      <Show when={!isVoc()} fallback={
+        <Show when={hasAdv() && !props.advOnly}>
+          <div class="voc-foot">
+            <button class={['smallbtn advbtn', { on: adv() }]} title={t('c.fx.advTip')}
+              onClick={() => setAdvOpen(m => ({ ...m, [props.fx.id]: !adv() }))}>{adv() ? t('c.fx.less') : t('c.fx.advanced')}</button>
+          </div>
+        </Show>
+      }>
+        <div style={{ flex: 1 }} />
+        <Show when={hasAdv() && !props.advOnly}>
+          <button class={['smallbtn advbtn', { on: adv() }]} title={t('c.fx.advTip')}
+            onClick={() => setAdvOpen(m => ({ ...m, [props.fx.id]: !adv() }))}>{adv() ? t('c.fx.less') : t('c.fx.advanced')}</button>
+        </Show>
       </Show>
     </div>
   );
@@ -817,6 +890,7 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     else if (got.f.type === 'reverb') verbDown(e, got.f);
     else if (got.f.type === 'deess') deessDown(e, got.f);
     else if (got.f.type === 'voice') voiceDown(e);
+    else if (got.f.type === 'vocoder') vocoderDown(e);
     else if (got.f.type === 'half') halfDown(e, got.f);
     else if (got.f.type === 'multiband') mbDown(e, got.f);
     else if (got.f.type === 'master') msDown(e, got.f);
@@ -870,6 +944,10 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
       const v = viz as VoiceViz, { x, y, W, H } = rel(e), on = onVoicePad(x, y, W, H);
       if (on !== v.hover) { v.hover = on; version++; }
       cv.style.cursor = on ? 'crosshair' : 'default';
+    } else if (got.f.type === 'vocoder') {
+      const v = viz as VocoderViz, { x, y, W, H } = rel(e), on = onVocoderPlot(x, y, W, H);
+      if (on !== v.hover) { v.hover = on; version++; }
+      cv.style.cursor = on ? 'crosshair' : 'default';
     }
   };
   const leave = () => {
@@ -877,6 +955,7 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     if (got.f.type === 'eq') eqLeave(viz as EqViz);
     if (got.f.type === 'deess') { const d = viz as DeessViz; d.hoverThr = d.hoverFreq = false; version++; }
     if (got.f.type === 'voice') { (viz as VoiceViz).hover = false; version++; }
+    if (got.f.type === 'vocoder') { (viz as VocoderViz).hover = false; version++; }
     if (got.f.type === 'half') { (viz as HalfViz).hover = null; version++; }
     if (got.f.type === 'bloom') { (viz as BloomViz).hover = null; version++; }
     if (got.f.type === 'reverb') { (viz as ReverbViz).hover = null; version++; }
@@ -885,6 +964,30 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     if (got.f.type === 'master') { const v = viz as MasterViz; v.hover = null; v.mouse = null; version++; }
     if (got.f.type === 'pump') { (viz as PumpViz).hover = false; version++; }
     if (got.f.type === 'warp') { const w = viz as WarpViz; w.hover = null; w.hoverX = null; version++; }
+  };
+  /** Vocoder spectrum drag: horizontal = Formant (-12..+12 st), vertical = Spectral Tilt (-100..+100 %), double-click resets both. */
+  const vocoderDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    const { x, y, W, H } = rel(e);
+    if (!onVocoderPlot(x, y, W, H)) return;
+    e.preventDefault();
+    const put = (formant: number, tilt: number) => {
+      const f = findFx(props.fxId)?.f; if (!f) return null;
+      return A.fxOp({ ...plain(f), params: { ...plain(f.params), formant, tilt } });
+    };
+    const tell = () => { const p = findFx(props.fxId)?.f.params; if (p) say('Vocoder · Formant ' + (p.formant ?? 0).toFixed(1) + ' st · Tilt ' + Math.round(p.tilt ?? 0) + '%'); };
+    if (e.altKey || dblCheck('voc' + props.fxId)) { const op = put(0, 0); if (op) commit([op], 'Formant / Tilt'); tell(); return; }
+    const v = viz as VocoderViz;
+    v.drag = true; version++;
+    const g = new Gesture('Formant / Tilt');
+    const r = cv.getBoundingClientRect();
+    const at = (cx: number, cy: number) => {
+      const q = vocoderPointToParams(cx - r.left, cy - r.top, r.width, r.height);
+      const op = put(q.formant, q.tilt); if (op) g.update([op]);
+      tell();
+    };
+    at(e.clientX, e.clientY);
+    track(ev => at(ev.clientX, ev.clientY), () => { v.drag = false; version++; g.end(); }, 'grabbing');
   };
   /** Pad: click / drag sets Pitch and Formant together (one undo step), double click resets both. */
   const voiceDown = (e: PointerEvent) => {

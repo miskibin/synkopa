@@ -116,7 +116,7 @@ export function parseUsage(raw: unknown): Usage {
 
 /** Where an effect usually sits in a chain (clean-up first, then tone, dynamics, colour, space, final loudness). */
 export const STAGE: Record<BuiltinKind, number> = {
-  denoise: 0, gate: 1, tune: 1, voice: 2, eq: 2, filter: 2, deess: 3, comp: 3, fet: 3, rider: 3,
+  denoise: 0, gate: 1, tune: 1, voice: 2, vocoder: 2, eq: 2, filter: 2, deess: 3, comp: 3, fet: 3, rider: 3,
   multiband: 4, sat: 4, patina: 4, chorus: 5, phaser: 5, warp: 5, pump: 5, half: 5,
   stereo: 6, delay: 6, reverb: 6, bloom: 6, master: 7, limit: 8, analyzer: 9, chords: 9,
 };

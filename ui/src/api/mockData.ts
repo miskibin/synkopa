@@ -158,12 +158,45 @@ const PARAMS: Record<AnyBuiltinKind, ParamDef[]> = {
     p('clip', 'Clip', 0, 100, 0, '%'), choice('match', 'Level match', 0, ['Off', 'On']),
     p('gl', 'Low level', -12, 12, 0, 'dB'), p('gm', 'Mid level', -12, 12, 0, 'dB'), p('gh', 'High level', -12, 12, 0, 'dB'), p('gt', 'Glue time', 25, 400, 100, '%', true),
     p('punch', 'Punch', 0, 100, 0, '%')],
+  // catalog.rs VOCODER (dsp::vocoder::idx order)
+  vocoder: [
+    choice('engine', 'Engine', 0, ['Filterbank', 'LPC']),
+    choice('source', 'Carrier', 0, ['Internal', 'Sidechain', 'On Carrier', 'Self']),
+    choice('wave', 'Wave', 0, ['Saw', 'Pulse', 'Glottal', 'Chord', 'Noise']),
+    choice('note', 'Note', 0, ['Song', 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']),
+    p('oct', 'Octave', -2, 2, 0, 'oct'),
+    choice('bands', 'Bands', 2, ['8', '16', '24', '32']),
+    choice('scale', 'Scale', 0, ['ERB', 'Log', 'Retro']),
+    choice('slope', 'Slope', 0, ['12 dB', '18 dB', '24 dB']),
+    p('formant', 'Formant', -12, 12, 0, 'st'),
+    p('bw', 'Bandwidth', 25, 200, 100, '%'),
+    p('depth', 'Depth', 0, 200, 100, '%'),
+    p('tilt', 'Tilt', -100, 100, 0, '%'),
+    p('attack', 'Attack', 0.5, 50, 3, 'ms', true),
+    p('release', 'Release', 15, 500, 55, 'ms', true),
+    choice('det', 'Detect', 0, ['Peak', 'RMS']),
+    p('hold', 'Min hold', 0, 30, 4, 'ms'),
+    p('enhance', 'Enhance', 0, 100, 60, '%'),
+    p('drive', 'Drive', 0, 100, 15, '%'),
+    p('unvoiced', 'Unvoiced', 0, 100, 35, '%'),
+    p('uvsens', 'UV sens', 0, 100, 50, '%'),
+    choice('uvspd', 'UV speed', 0, ['Fast', 'Slow']),
+    p('hf', 'HF through', 0, 100, 20, '%'),
+    p('traces', 'Traces', 0, 100, 0, '%'),
+    choice('freeze', 'Freeze', 0, ['Off', 'On']),
+    p('width', 'Width', 0, 100, 50, '%'),
+    p('gate', 'Band gate', -80, -10, -65, 'dB'),
+    p('level', 'Leveler', 0, 100, 40, '%'),
+    p('punch', 'Punch', 0, 100, 35, '%'),
+    p('mix', 'Mix', 0, 100, 100, '%'),
+    p('out', 'Output', -24, 12, 0, 'dB'),
+  ],
   half: [choice('speed', 'Speed', 1, ['1.5×', '2×', '4×']), choice('loop', 'Loop', 4, ['1/16', '1/8', '1/4', '1/2', '1 takt', '2 takty', '4 takty', '8 taktów']),
     p('smooth', 'Smooth', -100, 100, 10, '%'), p('lo', 'Band low', 20, 20000, 20, 'Hz', true), p('hi', 'Band high', 20, 20000, 20000, 'Hz', true),
     choice('solo', 'Band solo', 0, ['Off', 'On']), p('mix', 'Mix', 0, 100, 100, '%')],
 };
 const NAMES: Record<AnyBuiltinKind, string> = { eq: 'Parametric EQ', comp: 'Compressor', sat: 'Saturator', delay: 'Delay', reverb: 'Reverb', limit: 'Limiter',
-  fet: 'FET Compressor', deess: 'De-esser', tune: 'Pitch Correct', denoise: 'Denoiser', voice: 'Voice', rider: 'Vocal Rider', half: 'Half-Speed', warp: 'Warp', pump: 'Pump', chorus: 'Chorus', phaser: 'Phaser', gate: 'Gate', filter: 'Filter',
+  fet: 'FET Compressor', deess: 'De-esser', tune: 'Pitch Correct', denoise: 'Denoiser', voice: 'Voice', vocoder: 'Vocoder', rider: 'Vocal Rider', half: 'Half-Speed', warp: 'Warp', pump: 'Pump', chorus: 'Chorus', phaser: 'Phaser', gate: 'Gate', filter: 'Filter',
   stereo: 'Stereo', analyzer: 'Analyzer', multiband: 'Multiband', patina: 'Patina', bloom: 'Bloom', master: 'Master', chords: 'Chords' };
 
 type BandEdit = [number, boolean | null, number | null, number | null, number | null];
@@ -442,6 +475,19 @@ const PRESETS: Record<AnyBuiltinKind, Preset[]> = {
   // the curves are its presets (the buttons in the window)
   pump: [],
   chords: [],
+  // catalog.rs vocoder presets
+  vocoder: [
+    pr('Classic 24-Band', { engine: 0, source: 0, wave: 0, bands: 2, scale: 0, slope: 0, formant: 0, bw: 100, depth: 100, tilt: 10, attack: 3, release: 55, enhance: 60, drive: 15, unvoiced: 35, hf: 22, width: 50, punch: 35 }),
+    pr('Daft Robot', { engine: 0, source: 0, wave: 1, bands: 1, scale: 2, slope: 1, formant: 1.5, bw: 80, depth: 135, tilt: 25, attack: 1.5, release: 32, enhance: 70, drive: 35, unvoiced: 45, hf: 15, width: 35, punch: 55 }),
+    pr('Choir Pad', { engine: 0, source: 0, wave: 3, bands: 2, scale: 0, slope: 0, formant: 0, bw: 115, depth: 105, tilt: 5, attack: 8, release: 110, det: 1, enhance: 55, drive: 10, unvoiced: 20, hf: 18, traces: 48, width: 85, punch: 15 }),
+    pr('Glottal Talkbox', { engine: 1, source: 0, wave: 2, bands: 2, formant: 2, bw: 72, depth: 115, tilt: 18, enhance: 65, drive: 28, unvoiced: 30, hf: 28, punch: 45 }),
+    pr('Deep Monster', { engine: 0, source: 0, wave: 0, oct: -1, bands: 2, scale: 0, slope: 2, formant: -7, bw: 85, depth: 125, tilt: -35, attack: 4, release: 70, enhance: 50, drive: 50, unvoiced: 25, hf: 12, width: 40, punch: 40 }),
+    pr('Crystal Whisper', { engine: 0, source: 0, wave: 4, bands: 3, scale: 0, slope: 0, formant: 3, bw: 110, depth: 115, tilt: 35, attack: 2, release: 65, enhance: 40, drive: 0, unvoiced: 20, hf: 55, traces: 32, width: 90, punch: 30 }),
+    pr('External Synth', { engine: 0, source: 1, bands: 2, scale: 0, slope: 0, formant: 0, bw: 100, depth: 110, tilt: 10, attack: 2.5, release: 50, enhance: 75, drive: 20, unvoiced: 40, hf: 25, width: 65, punch: 45 }),
+    pr('Stereo Pad Mod', { engine: 0, source: 2, bands: 2, scale: 0, slope: 1, formant: 0, bw: 105, depth: 110, tilt: 12, attack: 5, release: 80, det: 1, enhance: 70, drive: 15, unvoiced: 30, hf: 22, traces: 30, width: 40, punch: 30 }),
+    pr('Ethereal Traces', { engine: 0, source: 0, wave: 3, bands: 3, scale: 0, slope: 0, formant: 4, bw: 90, depth: 120, tilt: 20, attack: 10, release: 120, det: 1, enhance: 60, drive: 8, unvoiced: 15, hf: 15, traces: 52, width: 100, punch: 10 }),
+    pr('Drum Resynth', { engine: 0, source: 3, bands: 1, scale: 1, slope: 1, formant: 5, bw: 55, depth: 160, tilt: 20, attack: 0.8, release: 35, hold: 1, enhance: 50, drive: 30, unvoiced: 0, hf: 35, width: 80, punch: 60 }),
+  ],
   half: ([
     ['Half-time — 1 takt', 1, 4, 10, 20, 20000, 0, 100], ['Bębny — ósemki, punch', 1, 1, -12, 20, 20000, 0, 100],
     ['Szesnastki — oktawa w dół', 1, 0, -8, 20, 20000, 0, 100], ['Triola — kwinta niżej', 0, 2, 10, 20, 20000, 0, 100],
@@ -452,7 +498,7 @@ const PRESETS: Record<AnyBuiltinKind, Preset[]> = {
 };
 
 /** catalog.rs `BUILTIN` (also the order of the "add effect" menu). */
-export const BUILTIN: AnyBuiltinKind[] = ['denoise', 'tune', 'voice', 'gate', 'eq', 'filter', 'rider', 'deess', 'comp', 'fet', 'multiband', 'sat', 'delay', 'half', 'warp', 'pump', 'chorus', 'phaser', 'patina', 'bloom', 'stereo', 'reverb', 'limit', 'master', 'analyzer', 'chords'];
+export const BUILTIN: AnyBuiltinKind[] = ['denoise', 'tune', 'voice', 'vocoder', 'gate', 'eq', 'filter', 'rider', 'deess', 'comp', 'fet', 'multiband', 'sat', 'delay', 'half', 'warp', 'pump', 'chorus', 'phaser', 'patina', 'bloom', 'stereo', 'reverb', 'limit', 'master', 'analyzer', 'chords'];
 
 export function mockCatalog(): Catalog {
   return {
