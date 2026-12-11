@@ -41,8 +41,8 @@ jobs:
           rsync -a --exclude redesign-react site/ _site/
           cp -r --update=none site/redesign-react/dist/. _site/
           cp site/redesign-react/dist/index.html _site/index.html
-      - name: Generate and validate sitemaps
-        run: python3 scripts/generate_sitemaps.py _site
+      - name: Prepare production docs and validate sitemaps
+        run: python3 scripts/generate_sitemaps.py --prepare-docs _site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
