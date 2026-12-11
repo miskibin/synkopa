@@ -6,6 +6,7 @@
 // forgives typos. A preset column follows the focused effect; anything can be dragged onto a
 // mixer strip. Right-click pins an effect to Suggested.
 import { createMemo, For, Show } from 'solid-js';
+import { openPluginStore } from '../state/pluginStore';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { PLUGIN_FORMAT_LABEL, type BuiltinKind, type Fx, type Id, type PluginInfo } from '../api/types';
 import { t as tr, tName, type TranslationKey } from '../lib/i18n';
@@ -97,8 +98,8 @@ const togglePin = (key: string, name: string) => {
 /** Project tools that open their own window instead of adding an effect. */
 const tools = (): Entry[] => [{ key: 'tool:notebook', tool: 'notebook', name: tr('c.picker.notebook'), desc: tr('c.picker.notebookDesc') }];
 
-/** Usage/pin key of a plugin (VST3 keeps the key it had before LV2 support). */
-const pluginKey = (p: { format: string; cid: string }) => (p.format === 'lv2' ? 'lv2:' : 'vst:') + p.cid;
+/** Usage/pin key of a plugin (VST3 keeps the key it had before LV2/CLAP support). */
+const pluginKey = (p: { format: string; cid: string }) => (p.format === 'vst3' ? 'vst:' : p.format + ':') + p.cid;
 /** Usage key of an effect on an insert ('fet' counts as the Compressor it is listed under). */
 const fxKey = (f: Fx) => (f.type === 'plugin' ? (f.plugin ? pluginKey(f.plugin) : 'plugin') : f.type === 'fet' ? 'comp' : f.type);
 
@@ -372,6 +373,7 @@ function FxPicker(props: { insId: Id }) {
                 <div class="fxp-h">
                   {tr('c.picker.cat.vst')}<Show when={pluginScan()}><span> · {plugins().length}</span></Show>
                   <span class="grow" />
+                  <button class="fxp-link" title={tr('d.store.menuTip')} onClick={() => openPluginStore('effect')} data-fxp-store>{tr('d.store.getFree')}</button>
                   <button class="fxp-link" disabled={!pluginScan()} title={tr('d.set.rescan.tip')} onClick={() => void runPluginScan(true)}>{tr('d.set.rescan')}</button>
                 </div>
                 <For each={unavailable()}>{s => <div class="fxp-note" title={s}>{s}</div>}</For>

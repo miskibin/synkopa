@@ -38,10 +38,10 @@ export interface EqBand {
 }
 export const MAX_BANDS = 24;
 
-/** Hosted plugin formats: VST3 everywhere, LV2 on Linux. */
-export type PluginFormat = 'vst3' | 'lv2';
-export const PLUGIN_FORMAT_LABEL: Record<PluginFormat, string> = { vst3: 'VST3', lv2: 'LV2' };
-/** What a project stores about a hosted plugin. `cid`: VST3 class id, LV2 plugin URI. */
+/** Hosted plugin formats: VST3 and CLAP everywhere, LV2 on Linux. */
+export type PluginFormat = 'vst3' | 'clap' | 'lv2';
+export const PLUGIN_FORMAT_LABEL: Record<PluginFormat, string> = { vst3: 'VST3', clap: 'CLAP', lv2: 'LV2' };
+/** What a project stores about a hosted plugin. `cid`: VST3 class id, CLAP plugin id, LV2 plugin URI. */
 export interface PluginRef {
   format: PluginFormat; path: string; cid: string; name: string; vendor: string; state?: string;
 }
@@ -365,7 +365,9 @@ export type Channel = {
  * as the note-on's tuning, which it may ignore. A slide note's own `fine` is ignored. */
 /** `slide`: an FL slide note. It starts no sound; the channel's sounding notes glide by the distance
  * from the highest of them to its key, over its length (sampler, Keys and Synth channels; plugins ignore it). */
-export interface Note { ch: Id; step: number; len: number; p?: number; v?: number; pan?: number; fine?: number; trig?: boolean; slide?: boolean; /** Muted (FL's Mute tool, Alt+M): kept and drawn dimmed, never played; absent = sounding. */ muted?: boolean }
+/** `lyric`: the syllable this note sings on a Voice channel (`br` = breath, `-` = rest); absent = carry
+ * the previous note's vowel. Ignored by every other channel kind. */
+export interface Note { ch: Id; step: number; len: number; p?: number; v?: number; pan?: number; fine?: number; trig?: boolean; slide?: boolean; /** Muted (FL's Mute tool, Alt+M): kept and drawn dimmed, never played; absent = sounding. */ muted?: boolean; lyric?: string }
 /** `len` in beats; `swing` 0..1 (absent = 0). Notes at or past `len` are kept but hidden and silent. */
 /**
  * `len` (beats) is derived by the engine: the end of the last note rounded up to a bar, at least
@@ -526,11 +528,41 @@ export interface F0ModelStatus {
 /** An update found on GitHub Releases (`update_check`). `notes`: the release notes (Markdown), `date`: `YYYY-MM-DD`. */
 export interface UpdateInfo { version: string; notes: string | null; date: string | null }
 /** `app_info`: the running version, the version whose notes were last shown (null on a fresh install), the auto-check switch. */
-/** `pluginEditors`: plugins can open their own windows in this session (Windows; Linux with an X11 display or XWayland);
+/** `pluginEditors`: plugins can open their own windows in this session (Windows; macOS; Linux with an X11 display or XWayland);
  *  `pluginEditorsWhy`: why not, when they cannot. */
 export interface AppInfo { version: string; seenVersion: string | null; autoUpdate: boolean; pluginEditors: boolean; pluginEditorsWhy?: string }
 export interface UpdateProgress { done: number; total: number }
 export interface ModelProgress { id: string; done: number; total: number; error?: string }
+
+/** Plugin Store (`storeCatalog`): a free plugin from the awesome-free-vst catalog, as it applies to this computer. */
+export interface StorePlugin {
+  id: string; name: string; developer: string; description: string; notes: string | null;
+  kind: 'instrument' | 'effect' | 'bundle' | string; category: string; tags: string[];
+  license: string; openSource: boolean;
+  /** Which links `storeOpen` can open (the URLs stay in the backend). */
+  hasHomepage: boolean; hasSource: boolean; hasDonate: boolean;
+  /** GitHub stars of its source repository, as the catalog last counted them; null: not on GitHub. */
+  stars: number | null;
+  version: string; released: string | null;
+  screenshot: { url: string; width: number; height: number } | null;
+  /** `archive`: one-click install; `installer` / `page`: installed from the developer's download. Null: not for this OS. */
+  download: { kind: 'archive' | 'installer' | 'page'; size: number | null } | null;
+  /** Synkopa's plugin check on this OS; null: not checked yet. `problems` are "check: detail". */
+  check: { status: 'works' | 'issues' | 'fails' | string; synkopa: string | null; date: string | null; problems: string[] } | null;
+  /** The version the store installed here. */
+  installed: string | null;
+}
+export interface StoreCatalog {
+  plugins: StorePlugin[];
+  /** When the list was downloaded (Unix seconds). */
+  fetched: number;
+  /** The catalog could not be downloaded (why); the list is the saved copy. */
+  offline: string | null;
+  platform: string;
+  /** Where the store installs plugins. */
+  folder: string;
+}
+export type StoreLink = 'homepage' | 'source' | 'donate' | 'download' | 'list';
 
 /** The stems HTDemucs separates, in its order. */
 export type StemId = 'drums' | 'bass' | 'other' | 'vocals';
@@ -632,6 +664,23 @@ export interface AudioToMidiResult {
   takeRange: [number, number] | null; low: number | null; high: number | null; backend: string; noteBackend: string; edited: boolean;
   /** After a convert: the new pattern, its channel (new or the one picked), its Playlist clip. */
   patternId?: Id; channelId?: Id; newChannel?: boolean; patternClipId?: Id | null; track?: number; revision?: number;
+}
+/** A curated downloadable voicebank (the Library's voicebank section): its licence shows before the download starts. */
+export interface VoiceBankDownload {
+  name: string; bytes: number;
+  licenceNote: string; licenceUrl: string; attribution: string;
+  installed: boolean;
+}
+/** `voice_banks`: the installed voicebanks (what the bake uses), the curated downloads, and the g2p pack's state. */
+export interface VoiceBanksResult {
+  banks: { name: string }[];
+  downloads: VoiceBankDownload[];
+  g2p: { installed: boolean; error: string | null };
+}
+/** `render_voice`: the pattern clip's lyrics baked into a sung vocal clip. `warnings` = what the
+ *  sung line adjusted (a chord's lower notes, an unpitched note). */
+export interface RenderVoiceResult {
+  clipId: Id; sourceId: Id; revision: Id; bank: string; warnings: string[];
 }
 /** `chords_to_pattern`: the new pattern (and channel, when `newChannel`) and its Playlist clip. */
 /** `chords_audition`: hear a loop (`loop`, its first full repetition) or `from..to` of the clip: the song's own audio
@@ -1132,6 +1181,8 @@ export interface ExportVideoOptions extends ExportRangeOptions {
   container?: 'webm' | 'mp4';
   /** 1080×1920-class (Shorts/TikTok/Reels) instead of 16:9. */
   portrait?: boolean;
+  /** Playlist is a portrait-only project view. Spectrum is the classic visualizer. */
+  template?: 'playlist' | 'spectrum';
   /** 720-class (1280×720 or 720×1280) instead of 1080-class. */
   resolution?: 1080 | 720;
   /** 30 (default) or 60 frames per second. */
@@ -1213,6 +1264,61 @@ export interface MidiImportResult {
   revision: number; warnings?: string[]; tempoSet?: boolean;
 }
 export interface MidiExportResult { out: string; what: string; tracks: number; notes: number; bpm: number }
+/** One part of a MusicXML file: how full it is, for the import picker. */
+export interface MusicXmlPart { index: number; name: string; measures: number; notes: number; staves: number }
+/** One tempo mark of a MusicXML file, for the project's tempo map. */
+export interface MusicXmlTempoPoint { beat: number; bpm: number }
+/** `musicxml_inspect`: a score's parts, its first signature and its tempo marks. */
+export interface MusicXmlInfo {
+  path: string; title?: string; parts: MusicXmlPart[]; num: number; den: number; fifths: number; mode?: string;
+  tempoPoints: MusicXmlTempoPoint[]; projectBpm: number;
+}
+export interface MusicXmlImportArgs {
+  path: string; parts?: number[]; setTempo?: boolean; routeFree?: boolean; beat?: number; track?: number;
+  /** One part's notes into a channel of a pattern instead of a new pattern. */
+  into?: { pattern: Id; ch: Id; replace?: boolean };
+}
+export interface MusicXmlImportResult {
+  patternId: Id; channelIds: Id[]; clipId?: Id | null; track?: number; beat?: number; len?: number; bar?: number;
+  tempoSet?: boolean;
+  /** The into-a-channel import's answer instead of the pattern fields above. */
+  notes?: number;
+  revision: number;
+}
+export interface MusicXmlExportResult { out: string; what: string; measures: number; notes: number; dropped: number; quantized: number; bpm: number }
+
+/** One notated event of a staff view layout: a note or rest on a staff, inside one measure
+ * (notation.rs `NotEvent`). `units` is the sounding length incl. dots; `onset`/`lenSteps`
+ * are pattern 1/16 steps for the time axis and hit tests. */
+export interface NotationEvent {
+  measure: number; staff: 1 | 2; voice: 1 | 2;
+  rest: boolean; measureRest?: boolean;
+  step?: number; alter?: number; octave?: number;
+  /** The accidental glyph to draw: 'sharp' | 'flat' | 'natural', when this event changes the measure's sounding state. */
+  accidental?: 'sharp' | 'flat' | 'natural';
+  units: number; noteType: string; dots: number;
+  /** The tuplet the value belongs to, as [notes played, notes replaced]: [3, 2] a triplet, [5, 4] a quintuplet. */
+  tuplet?: [number, number];
+  tieStart: boolean; tieStop: boolean;
+  onset: number; lenSteps: number;
+  midi?: number;
+  /** Index into the notated notes (tie pieces share one); null on a rest. */
+  noteIx?: number | null;
+}
+/** One measure of a staff view layout (notation.rs `NotMeasure`). */
+export interface NotationMeasure { index: number; units: number }
+/** `staff_view`'s notation of one channel's played notes (notation.rs `Score`): measures of
+ * 4/4-quarters split into 48 units, events ordered by measure, staff, voice, onset. */
+export interface NotationScore {
+  divisions: number; timeNum: number; timeDen: number;
+  /** Key signature: -7..7, 0 = none. */
+  fifths: number; mode?: string;
+  measures: NotationMeasure[]; events: NotationEvent[];
+  /** Notes merged away (two voices already sounding past each other) / rounded onto the grid. */
+  dropped: number; quantized: number;
+}
+export interface StaffViewArgs { pattern: Id; ch: Id; layout?: 'grand' | 'treble' | 'bass' }
+export interface StaffViewResult { pattern: Id; ch: Id; layout: 'grand' | 'treble' | 'bass'; score: NotationScore; dropped: number; quantized: number }
 
 /** One installed effect (`plugin_scan`). `unsupported`: why it cannot be used here (an LV2 host feature it needs). */
 export interface PluginInfo { format: PluginFormat; path: string; cid: string; name: string; vendor: string; category: string; unsupported?: string }
@@ -1221,7 +1327,14 @@ export interface PluginInfo { format: PluginFormat; path: string; cid: string; n
  * machine (LV2 without liblilv). `instruments` is absent from an older backend.
  */
 export interface PluginFolders { supported: boolean; standard: string[]; custom: string[] }
-export interface PluginScan { plugins: PluginInfo[]; instruments?: PluginInfo[]; unavailable: Partial<Record<PluginFormat, string>> }
+export interface PluginScanTarget { format: 'vst3' | 'clap'; path: string }
+export interface PluginScanProblem extends PluginScanTarget { blocked: boolean; reason?: string | null }
+export interface PluginScan {
+  plugins: PluginInfo[];
+  instruments?: PluginInfo[];
+  unavailable: Partial<Record<PluginFormat, string>>;
+  problems?: PluginScanProblem[];
+}
 /** A plugin that was loaded when the last session ended without exiting: one of these may be why Synkopa died. */
 export interface PluginCrashSuspect { format: string; cid: string; name: string; path: string }
 /**

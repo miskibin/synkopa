@@ -208,7 +208,7 @@ function MixControl(props: { fx: Fx }) {
   return (
     <div class="mixctl" title={t('c.fx.mixTip')}>
       <span class="lab">MIX</span>
-      <MiniKnob key={'mix' + props.fx.id} title={t('c.fx.mixKnobTip')} t={val} automated={() => isAutomated(target())} overridden={() => isOverridden(target())} locate={() => locateMatches(target())}
+      <MiniKnob size={26} key={'mix' + props.fx.id} title={t('c.fx.mixKnobTip')} t={val} automated={() => isAutomated(target())} overridden={() => isOverridden(target())} locate={() => locateMatches(target())}
         onStart={() => { g = autoTweak(target(), 'Mix', op); }} onChange={t => { g?.move(t); say(A.fxName(props.fx) + ' · Mix ' + Math.round(t * 100) + '%'); }}
         onEnd={() => { g?.end(); g = null; }} onReset={() => commit(op(1), 'Mix')}
         onWheel={t => autoWheel(target(), 'mix' + props.fx.id, 'Mix', t, op)}

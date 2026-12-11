@@ -221,6 +221,10 @@ synkopa midi inspect song.mid                             # parts, channels, ins
 synkopa midi import song.mid --parts 0,2 --tempo --beat 16   # a new pattern on the Playlist (one undo step)
 synkopa midi import lead.mid --parts 1 --pattern 3 --ch 1004 --replace   # one part into a channel
 synkopa midi export --out song.mid [--pattern 3]         # the song or one pattern, with tempo
+synkopa musicxml inspect score.musicxml                   # parts (measures, staves, notes), key, tempo marks
+synkopa musicxml import score.musicxml --parts 0 --tempo  # a new pattern, one Keys channel per part (one undo step)
+synkopa musicxml import lead.musicxml --parts 0 --pattern 3 --ch 1004    # one part into a channel (--replace to swap)
+synkopa musicxml export --out score.musicxml --pattern 3  # the pattern as a score (grand staff, ties, tuplets)
 synkopa make-unique --clip 5012                           # own copy of the sample on a new track (same routing)
 synkopa export-in-place --clip 5012,5013                 # render them (with mixer effects) to one clip on a new track below
 synkopa export-in-place --from 8 --to 24                 # everything playing in beats 8..24 (clips split at the edges)
@@ -243,9 +247,11 @@ synkopa undo
 Every note names its channel with `ch` (see `synkopa channels`).
 
 Units: playlist time in **beats**; pattern `step`/`len` in **sixteenths**;
-fades in seconds; track/insert `vol` is a fader position (0.7937 = 0 dB);
-clip `gain` in dB; audio clip `pitch` in semitones (±12, cents as the fraction; the
-length stays) and `stretch` 0.25–4; pan −1..1. New ids: start at `context.nextId`.
+fades in seconds; track/insert `vol` is a fader position, gain = 2·vol³
+(0.7937 = 0 dB, 1.0 = +6 dB — not linear); a clip's `track` is the 0-based
+**lane index**, not the track id; clip `gain` in dB; audio clip `pitch` in
+semitones (±12, cents as the fraction; the length stays) and `stretch` 0.25–4;
+pan −1..1. New ids: start at `context.nextId`.
 
 ## Patterns and channels
 
@@ -310,6 +316,10 @@ on purpose keep their length.
 `--notes` creates held notes by default. For a sampler, a held note stops at its set length
 or the end of the sample, whichever comes first. Include `"trig":true` on any trigger in a mixed row. When a row contains held notes or cannot be represented as a step string, the reply's
 `notes` array carries `trig` for each event.
+
+A note can also carry a `lyric` — one syllable of text (at most 64 bytes): what
+`bake-voice` sings on it. `"lyric":"some"` sings it; an empty string or `null`
+carries the previous word's vowel.
 
 `--loop N` (with `--ch`) sets the channel's loop: its first `N` steps repeat to fill the
 pattern, phase-anchored to the start, so a 3-step shaker sits under a 16-step kick. Setting
@@ -737,6 +747,43 @@ What the defaults protect: a different note, an ornament the reference has and y
 the other way round), a slide or vibrato, and a reference that is not the same song are left
 as sung. Timing is never changed. `--max-cents` raises the limit when you know the take is far
 off; low-level `pitch edit` always lets you override the plan.
+
+## Bake voice
+
+Sing a pattern clip's lyrics: the notes' `lyric` syllables render through an installed
+DiffSinger voicebank (CHiAKI and friends) and the clip swaps `pattern → audio`, placed so
+every note keeps its grid position. The pattern with its lyrics stays — edit and bake again;
+a repeat bake of the same notes plays the same take while the render cache holds it —
+the cache lives in the running process and evicts at 256 MiB, so after a restart the same
+notes render a fresh take. Banks live in
+`<data>/WAVE/Voicebanks/<Name>` (a folder with its `dsconfig.yaml`), the English g2p pack in
+`<data>/WAVE/G2P/g2p-arpabet-plus`; a missing g2p file is reported with its exact path — an
+absent bank names the installed ones instead. Banks
+carry their own licences — read them before installing (`synkopa voice-bank` lists the
+curated downloads with their licence notes; `synkopa voice-bank --install Chiaki` downloads
+and unpacks one, the g2p pack comes along when missing, `synkopa voice-bank --g2p` fetches
+the pack alone). In the app this is the Library's Voicebanks section and the Playlist clip
+menu's **Bake voice**.
+
+```sh
+synkopa bake-voice --clip 901                              # sing with the only installed bank
+synkopa bake-voice --clip 901 --bank Chiaki --language en  # name the bank and the dictionary
+```
+
+Muted notes sing as rests, a chord sings its top note (the reply's `warnings` says so),
+slide notes are skipped, a note without a lyric carries the previous vowel, and a note
+starting in the clip sings to its full length. Rendering uses English g2p only —
+`--language` is accepted today but only `en` works. After a bake the clip is audio; run
+`synkopa undo` (or bake another instance of the pattern) to sing it again. The reply:
+
+```jsonc
+{
+  "clipId": 901, "sourceId": 1008, "revision": 41,
+  "bank": "Chiaki", "warnings": []
+}
+```
+
+`WAVE_VOICE_BANKS` / `WAVE_VOICE_G2P` move the library folders (installs and CI tests).
 
 ## Auto vocal
 

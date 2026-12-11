@@ -193,7 +193,10 @@ fn put_channel_refuses_formats_and_references_that_cannot_be_hosted() {
     let ChannelSrc::Plugin { plugin } = &mut c.src else { unreachable!() };
     plugin.format = "lv2".into();
     let err = e.apply(&[Op::PutChannel { channel: c.clone(), index: None }], false, None).unwrap_err();
-    assert!(err.to_string().contains("VST3 only"), "{err}");
+    assert!(err.to_string().contains("VST3 and CLAP only"), "{err}");
+    let ChannelSrc::Plugin { plugin } = &mut c.src else { unreachable!() };
+    plugin.format = "clap".into();
+    assert!(e.apply(&[Op::PutChannel { channel: c.clone(), index: None }], false, None).is_ok());
     let ChannelSrc::Plugin { plugin } = &mut c.src else { unreachable!() };
     plugin.format = "vst3".into();
     plugin.cid = " ".into();

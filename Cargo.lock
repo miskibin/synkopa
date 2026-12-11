@@ -3021,6 +3021,7 @@ dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
 ]
@@ -6113,6 +6114,7 @@ name = "wave-app"
 version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
+ "flate2",
  "gdkx11",
  "glib",
  "gtk",
@@ -6125,6 +6127,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tar",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -6135,6 +6138,7 @@ dependencies = [
  "ureq",
  "wave-audio-io",
  "wave-chords",
+ "wave-clap",
  "wave-cleanup",
  "wave-cli",
  "wave-engine",
@@ -6150,9 +6154,12 @@ dependencies = [
  "wave-stems",
  "wave-structure",
  "wave-video",
+ "wave-voice",
  "wave-vst3",
  "webkit2gtk",
  "windows-sys 0.61.2",
+ "xz2",
+ "zip",
 ]
 
 [[package]]
@@ -6191,6 +6198,24 @@ dependencies = [
  "wave-engine",
  "wave-rmvpe",
  "wave-stems",
+]
+
+[[package]]
+name = "wave-clap"
+version = "0.4.0"
+dependencies = [
+ "core-foundation 0.10.1",
+ "libc",
+ "log",
+ "parking_lot",
+ "rtrb",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "wave-engine",
+ "wave-plugin-scan",
+ "wave-plugin-windows",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6235,6 +6260,7 @@ dependencies = [
  "midly",
  "mp3lame-encoder",
  "parking_lot",
+ "quick-xml",
  "realfft",
  "rtrb",
  "serde",
@@ -6326,6 +6352,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "wave-plugin-check"
+version = "0.4.0"
+dependencies = [
+ "image",
+ "serde",
+ "serde_json",
+ "wave-engine",
+ "wave-plugin-windows",
+ "wave-vst3",
+ "windows-sys 0.61.2",
+ "x11rb",
+]
+
+[[package]]
 name = "wave-plugin-scan"
 version = "0.4.0"
 dependencies = [
@@ -6339,9 +6379,15 @@ dependencies = [
 name = "wave-plugin-windows"
 version = "0.4.0"
 dependencies = [
+ "block2 0.6.2",
  "fontdue",
  "libc",
  "log",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation 0.3.2",
  "parking_lot",
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
@@ -6416,10 +6462,25 @@ name = "wave-video"
 version = "0.4.0"
 dependencies = [
  "ffmpeg-sidecar",
+ "fontdue",
  "hound",
  "realfft",
  "serde_json",
  "tiny-skia",
+]
+
+[[package]]
+name = "wave-voice"
+version = "0.4.0"
+dependencies = [
+ "hound",
+ "ort",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "wave-engine",
+ "wave-rmvpe",
+ "zip",
 ]
 
 [[package]]

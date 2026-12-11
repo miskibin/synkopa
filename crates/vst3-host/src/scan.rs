@@ -25,7 +25,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use vst3::ComPtr;
 use vst3::Steinberg::{kResultOk, IPluginFactory, IPluginFactory2, IPluginFactory2Trait, IPluginFactoryTrait, PClassInfo, PClassInfo2};
-use wave_plugin_scan::{ModuleScan, ScanTarget, WorkerSpawn};
+use wave_plugin_scan::{ModuleScan, ScanLists, ScanTarget, WorkerSpawn};
 
 use crate::module::{c_string_to_string, has_vst3_extension, ClassId, Module};
 
@@ -313,21 +313,11 @@ pub(crate) fn scan_with_filter(
 ) -> Vec<PluginInfo> {
     let modules = module_paths(roots);
     let pass = if rescan { scanner.scan_all(&modules) } else { scanner.list_cached(&modules) };
-    if rescan {
-        log::info!(
-            "VST3 scan: {} module(s), {} class(es), {} from cache, {} child process(es), {} failure(s), {} newly block-listed",
-            modules.len(),
-            pass.found.len(),
-            pass.cache_hits,
-            pass.children,
-            pass.failures.len(),
-            pass.newly_blocked.len()
-        );
-        for (module, failure) in &pass.failures {
-            log::debug!("VST3 module {}: {failure}", module.display());
-        }
-    }
-    let mut list: Vec<PluginInfo> = pass.found.iter().filter(|class| keep(class)).map(ScannedClass::to_info).collect();
+    list_by_kind(&pass.found, keep)
+}
+
+fn list_by_kind(classes: &[ScannedClass], keep: fn(&ScannedClass) -> bool) -> Vec<PluginInfo> {
+    let mut list: Vec<PluginInfo> = classes.iter().filter(|class| keep(class)).map(ScannedClass::to_info).collect();
     list.sort_by(|a, b| {
         a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.vendor.cmp(&b.vendor)).then_with(|| a.path.cmp(&b.path))
     });
@@ -382,37 +372,60 @@ pub fn search_folders() -> Vec<PathBuf> {
 }
 
 pub fn scan_both(rescan: bool, custom: &[PathBuf]) -> (Vec<PluginInfo>, Vec<PluginInfo>) {
+    let (effects, instruments, _) = scan_inventory(rescan, custom, None).expect("a scan without a retry cannot fail");
+    (effects, instruments)
+}
+
+type Inventory = ScanLists<PluginInfo>;
+static LIST: Mutex<Option<(Vec<PathBuf>, Inventory)>> = Mutex::new(None);
+static DISCOVER: Mutex<()> = Mutex::new(());
+
+fn scanner() -> &'static ModuleScan<ScannedClass> {
     static SCANNER: OnceLock<ModuleScan<ScannedClass>> = OnceLock::new();
-    type Lists = (Vec<PluginInfo>, Vec<PluginInfo>);
-    static LIST: Mutex<Option<(Vec<PathBuf>, Lists)>> = Mutex::new(None);
-    let cached = || LIST.lock().as_ref().filter(|(folders, _)| folders == custom).map(|(_, lists)| lists.clone());
-    if !rescan {
-        if let Some(lists) = cached() {
-            return lists;
-        }
-    }
-    static DISCOVER: Mutex<()> = Mutex::new(());
+    SCANNER.get_or_init(|| ModuleScan::persistent().with_spawn(worker_spawn()))
+}
+
+/// Apply a user-requested block to the same scanner that owns the inventory.
+pub fn block_module(module: &Path) {
     let _discover = DISCOVER.lock();
-    if !rescan {
-        if let Some(lists) = cached() {
-            return lists;
+    scanner().blocklist().block(module);
+    *LIST.lock() = None;
+}
+
+/// A scan or a targeted retry, with the module-level problems shown in Settings.
+pub fn scan_inventory(rescan: bool, custom: &[PathBuf], retry: Option<&Path>) -> Result<Inventory, String> {
+    let _discover = DISCOVER.lock();
+    if !rescan && retry.is_none() {
+        if let Some((_, lists)) = LIST.lock().as_ref().filter(|(folders, _)| folders == custom) {
+            return Ok(lists.clone());
         }
     }
-    let scanner = SCANNER.get_or_init(|| ModuleScan::persistent().with_spawn(worker_spawn()));
+    let scanner = scanner();
     let bundled: Vec<PathBuf> = BUNDLED.lock().iter().filter(|dir| dir.is_dir()).cloned().collect();
-    if !rescan && !bundled.is_empty() {
-        // opens only what the cache does not know yet (a new or updated install)
+    if !rescan && retry.is_none() && !bundled.is_empty() {
         let _ = scanner.scan_all(&module_paths(&bundled));
     }
     let mut roots = default_search_paths();
     roots.extend(bundled);
     roots.extend_from_slice(custom);
-    let effects = scan_with_filter(scanner, &roots, rescan, ScannedClass::is_effect);
-    // the pass above opened whatever was new: this one reads the cache
-    let instruments = scan_with_filter(scanner, &roots, false, ScannedClass::is_instrument);
-    let lists = (effects, instruments);
+    let modules = module_paths(&roots);
+    let pass = if let Some(module) = retry {
+        scanner.retry(&modules, module)?;
+        scanner.list_cached(&modules)
+    } else if rescan {
+        let pass = scanner.scan_all(&modules);
+        log::info!("VST3 scan: {} module(s), {} cached, {} newly blocked", modules.len(), pass.cache_hits, pass.newly_blocked.len());
+        pass
+    } else {
+        scanner.list_cached(&modules)
+    };
+    let lists = (
+        list_by_kind(&pass.found, ScannedClass::is_effect),
+        list_by_kind(&pass.found, ScannedClass::is_instrument),
+        scanner.problems(&modules),
+    );
     *LIST.lock() = Some((custom.to_vec(), lists.clone()));
-    lists
+    Ok(lists)
 }
 
 /// **Call this first thing in the app's `main()`**, before any window, audio
@@ -438,6 +451,11 @@ pub fn scan_both(rescan: bool, custom: &[PathBuf]) -> (Vec<PluginInfo>, Vec<Plug
 /// Otherwise it records that this executable can serve as its own worker and
 /// returns `false`. (`true` is not observable today because the worker exits;
 /// the `bool` keeps the call site correct if that ever changes.)
+/// The worker handler to pass to `wave_plugin_scan::run_worker_if_requested`.
+pub fn worker_handler() -> wave_plugin_scan::WorkerHandler {
+    ScannedClass::worker_handler()
+}
+
 pub fn run_scan_worker_if_requested() -> bool {
     if wave_plugin_scan::worker::worker_request().is_none() {
         wave_plugin_scan::declare_worker_capable();

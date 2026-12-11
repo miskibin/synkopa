@@ -8,3 +8,4 @@ pub mod analysis;
 pub mod encode;
 pub mod ffmpeg;
 pub mod render;
+pub mod shorts;

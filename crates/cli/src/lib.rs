@@ -165,7 +165,7 @@ TRANSPORT  (running app only)
 FILES
   render --out file.wav|.flac|.mp3 [--from B --to B --tail SEC|auto --rate HZ --format wav|flac|mp3 --kbps 128|192|256|320]
                                            bounce offline (.flac/.mp3 chosen by the extension); prints level stats
-  render --video --out file.webm|.mp4 [--portrait] [--cover IMAGE] [--container webm|mp4]
+  render --video --out file.webm|.mp4 [--portrait] [--template playlist|spectrum] [--cover IMAGE] [--container webm|mp4]
                                            [--resolution 720] [--fps 60] [--accent blue|emerald|amber|mono]
                                            [--quality small|balanced|high]
                                            visualizer video of the song (or --from/--to/--pattern): spectrum
@@ -192,6 +192,17 @@ MIDI FILES  (standard .mid, format 0 and 1)
   midi export --out FILE.mid [--pattern P [--ch C]]
                                            the song (pattern clips as placed), one pattern, or
                                            channel C of that pattern, with tempo
+
+MUSICXML  (scores in and out: MuseScore, Dorico, Sibelius)
+  musicxml inspect FILE                    parts (name, measures, staves, notes), key and tempo marks
+  musicxml import FILE [--parts 0,2] [--tempo] [--beat B] [--track N]
+                                           a new pattern, one Keys channel per part, placed on the
+                                           Playlist; --tempo takes the score's key, meters and tempo
+  musicxml import FILE --parts I --pattern P --ch C [--replace]
+                                           one part's notes into channel C of pattern P
+  musicxml export --out FILE.musicxml --pattern P
+                                           that pattern as a score: grand staff, spelled
+                                           accidentals, ties and triplets
 
 MIX ASSISTANT  (inserts that cover each other: loud in the same frequencies at the same time)
   mix [--from B --to B] [--scan]           collisions, worst first: masker, protect, Hz range; in the
@@ -254,9 +265,24 @@ AUTO VOCAL  (one call: measure the take, bake the rider into the audio, put the 
                                            --no-bake keeps it live on the insert; --plan only prints the
                                            plan, read-only (riderBake holds the rider's params)
 
+VOICE  (sing a pattern clip's lyrics through an installed DiffSinger voicebank)
+  voice-bank                              the downloadable banks (licence notes) and what is installed
+  voice-bank --install NAME               download and unpack a bank (the g2p pack comes along when missing)
+  voice-bank --g2p                        download the g2p pack alone (for an already-installed bank)
+  bake-voice --clip ID [--bank NAME] [--language CODE]
+                                           renders the lyrics offline (seconds of CPU) and swaps the clip
+                                           pattern → audio on the grid; the pattern (notes + lyrics) stays.
+                                           Muted notes sing as rests, a chord its top note, slide notes are
+                                           skipped. `bank` defaults to the only installed voicebank; banks
+                                           live in <data>/WAVE/Voicebanks, the g2p pack in
+                                           <data>/WAVE/G2P/g2p-arpabet-plus
+
 PLUGINS  (VST3 everywhere, LV2 on Linux)
   plugins [--rescan]                       installed effects of every format and VST3 instruments ({plugins, instruments, unavailable})
-  plugin-add --insert ID --cid C [--format vst3|lv2] [--path P]
+  store [--refresh]                        Plugin Store: free plugins for this computer, their check results and what is installed
+  store install <id>                       download (size and SHA-256 checked) and install a store plugin, then rescan
+  store remove <id>                        remove a plugin the store installed, then rescan
+  plugin-add --insert ID --cid C [--format vst3|clap|lv2] [--path P]
                                            put a plugin on an insert (VST3: --path and class id;
                                            LV2: --cid is the plugin URI)
   plugin-params --fx ID [--query TEXT]     parameters of a plugin instance: an effect, or a plugin channel by its id (LV2: real range and unit too)
@@ -1314,7 +1340,7 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                     "pattern": a.num("pattern").map_err(u)?,
                     "video": a.has("video"), "container": a.get("container"), "portrait": a.has("portrait"),
                     "cover": a.get("cover").map(|p| std::path::absolute(p).map(|x| x.display().to_string()).unwrap_or_else(|_| p.to_string())), "resolution": a.num("resolution").map_err(u)?, "fps": a.num("fps").map_err(u)?,
-                    "accent": a.get("accent"), "quality": a.get("quality"),
+                    "accent": a.get("accent"), "quality": a.get("quality"), "template": a.get("template"),
                 }),
             )
         }
@@ -1338,6 +1364,14 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             send(cx, a, "open", json!({"path": std::path::absolute(p).map(|x| x.display().to_string()).unwrap_or_else(|_| p.clone())}))
         }
         "plugins" => send(cx, a, "plugin_scan", json!({"rescan": a.has("rescan")})),
+        "store" => match a.pos.get(1).map(String::as_str) {
+            None => send(cx, a, "store", json!({"refresh": a.has("refresh")})),
+            Some(verb @ ("install" | "remove")) => {
+                let id = a.pos.get(2).ok_or_else(|| u(format!("store {verb} <id>")))?;
+                send(cx, a, if verb == "install" { "store_install" } else { "store_uninstall" }, json!({"id": id}))
+            }
+            Some(other) => Err(u(format!("unknown `store {other}` (install, remove)"))),
+        },
         "plugin-add" => send(
             cx,
             a,
@@ -1604,6 +1638,28 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             let (command, args) = auto_vocal_args(a)?;
             send(cx, a, command, args)
         }
+        "voice-bank" if a.has("install") => {
+            // `install` is a valueless switch (the models' `--install` shares
+            // it): the bank's name rides as the positional word after the
+            // command, exactly as the help documents it
+            let name = a
+                .pos
+                .get(1)
+                .filter(|n| !n.starts_with('-'))
+                .ok_or_else(|| u("--install needs a bank's name: `synkopa voice-bank --install Chiaki` (see `synkopa voice-bank`)".into()))?
+                .to_string();
+            eprintln!("downloading voicebank {name} (~430 MB) — its licence note is in the reply and its full terms ride in the bank");
+            send(cx, a, "voice_bank_install", json!({ "bank": name }))
+        }
+        "voice-bank" if a.has("g2p") => {
+            eprintln!("downloading the g2p pack (~4 MB, OpenUtau's MIT dictionary)");
+            send(cx, a, "voice_g2p_install", json!({}))
+        }
+        "voice-bank" => send(cx, a, "voice_banks", json!({})),
+        "bake-voice" => {
+            let (command, args) = bake_voice_args(a)?;
+            send(cx, a, command, args)
+        }
         "master-listen" => {
             let fx: u64 =
                 a.get("fx").ok_or_else(|| u("missing --fx".into()))?.parse().map_err(|_| u("--fx must be a whole number".into()))?;
@@ -1626,6 +1682,7 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
         "note-model" => send(cx, a, "note_model", json!({})),
         "pitch" => pitch(cx, a),
         "midi" => midi(cx, a),
+        "musicxml" => musicxml(cx, a),
         "fxchain" => fxchain(cx, a),
         "mix" => mix(cx, a),
         "tune-file" => tune_file(a),
@@ -1737,6 +1794,43 @@ fn midi(cx: &Cx, a: &Args) -> Result<Value, Fail> {
     }
 }
 
+fn musicxml(cx: &Cx, a: &Args) -> Result<Value, Fail> {
+    let u = Fail::Usage;
+    let abs = |p: &str| std::fs::canonicalize(p).map(|x| x.display().to_string()).unwrap_or_else(|_| p.to_string());
+    let file = || a.pos.get(2).map(|p| abs(p)).ok_or_else(|| u("musicxml inspect|import FILE".into()));
+    match a.pos.get(1).map(String::as_str) {
+        Some("inspect") => send(cx, a, "musicxml_inspect", json!({ "path": file()? })),
+        Some("import") => {
+            let mut args = json!({ "path": file()?, "setTempo": a.has("tempo") });
+            if let Some(list) = a.get("parts") {
+                let ix: Result<Vec<u64>, _> = list.split(',').map(|s| s.trim().parse::<u64>()).collect();
+                args["parts"] = json!(ix.map_err(|_| u("--parts takes part indices, e.g. 0,2 (see `musicxml inspect`)".into()))?);
+            }
+            if let Some(b) = a.num("beat").map_err(u)? {
+                args["beat"] = json!(b);
+            }
+            if let Some(t) = a.num("track").map_err(u)? {
+                args["track"] = json!(t);
+            }
+            if let Some(pat) = a.num("pattern").map_err(u)? {
+                let ch = a.num("ch").map_err(u)?.ok_or_else(|| u("--pattern needs --ch".into()))?;
+                args["into"] = json!({ "pattern": pat as u64, "ch": ch as u64, "replace": a.has("replace") });
+            }
+            send(cx, a, "musicxml_import", args)
+        }
+        Some("export") => {
+            let out = a.get("out").ok_or_else(|| u("musicxml export --out FILE.musicxml --pattern P".into()))?;
+            let out = std::path::absolute(out).map(|p| p.display().to_string()).unwrap_or_else(|_| out.to_string());
+            let pat = a
+                .num("pattern")
+                .map_err(u)?
+                .ok_or_else(|| u("musicxml export needs --pattern P (the full-score export comes later)".into()))?;
+            send(cx, a, "musicxml_export", json!({ "out": out, "pattern": pat as u64 }))
+        }
+        _ => Err(u("musicxml inspect|import|export (see `synkopa help`)".into())),
+    }
+}
+
 /// `synkopa pitch inspect|compare|suggest|edit|render`: the pitch editor for scripts and agents.
 fn pitch(cx: &Cx, a: &Args) -> Result<Value, Fail> {
     let u = Fail::Usage;
@@ -1832,6 +1926,27 @@ fn key_args(a: &Args) -> Result<(&'static str, Value), Fail> {
         })
         .transpose()?;
     Ok(("apply", json!({"ops": [{"op": "setKey", "key": key_id, "scale": scale.unwrap_or(1)}]})))
+}
+
+/// `synkopa bake-voice --clip ID [--bank NAME] [--language CODE]`: the request `render_voice` answers.
+fn bake_voice_args(a: &Args) -> Result<(&'static str, Value), Fail> {
+    let u = Fail::Usage;
+    let clip: u64 =
+        a.get("clip").ok_or_else(|| u("missing --clip".into()))?.parse().map_err(|_| u("--clip must be a whole number".into()))?;
+    let mut args = json!({ "clipId": clip });
+    if a.has("bank") && a.get("bank").is_none() {
+        return Err(u("--bank needs a value: an installed voicebank's folder name".into()));
+    }
+    if let Some(b) = a.get("bank") {
+        args["bank"] = json!(b);
+    }
+    if a.has("language") && a.get("language").is_none() {
+        return Err(u("--language needs a value, e.g. en".into()));
+    }
+    if let Some(l) = a.get("language") {
+        args["language"] = json!(l);
+    }
+    Ok(("render_voice", args))
 }
 
 fn auto_vocal_args(a: &Args) -> Result<(&'static str, Value), Fail> {
@@ -2557,6 +2672,17 @@ mod auto_vocal_args_tests {
         let (command, v) = auto_vocal_args(&args(&["auto-vocal", "--clip", "5", "--plan", "--no-bake"])).unwrap();
         assert_eq!(command, "auto_vocal_plan");
         assert_eq!(v, json!({ "clipId": 5, "bakeRider": false }));
+    }
+
+    #[test]
+    fn bake_voice_names_the_bank_and_language() {
+        let (command, v) = bake_voice_args(&args(&["bake-voice", "--clip", "7"])).unwrap();
+        assert_eq!(command, "render_voice");
+        assert_eq!(v, json!({ "clipId": 7 }));
+        let (_, v) = bake_voice_args(&args(&["bake-voice", "--clip", "7", "--bank", "Chiaki", "--language", "en"])).unwrap();
+        assert_eq!(v, json!({ "clipId": 7, "bank": "Chiaki", "language": "en" }));
+        assert!(bake_voice_args(&args(&["bake-voice"])).is_err(), "--clip is required");
+        assert!(bake_voice_args(&args(&["bake-voice", "--clip", "7", "--bank"])).is_err(), "--bank needs a value");
     }
 
     #[test]

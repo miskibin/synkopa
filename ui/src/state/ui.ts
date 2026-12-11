@@ -56,6 +56,7 @@ export type MenuItem =
   | { t: 'icons'; current?: string | null; suggested?: string | null; color?: string; pick: (id: string | null) => void }
   | { t: 'gain'; clipId: Id }
   | { t: 'rename'; value: string; done: (v: string) => void }
+  | { t: 'gradient'; from: string; to: string; count: number; apply: (colors: string[]) => void }
   /** A row of small toggle buttons (one click picks, menu stays coherent with the current value). */
   | { t: 'chips'; label?: string; options: string[]; optionLabels?: string[]; active: number; pick: (i: number) => void; disabled?: boolean; close?: boolean };
 
@@ -102,12 +103,16 @@ export interface UiState {
   missingOpen: boolean;
   /** The "Import MIDI" dialog: the file, where a new pattern goes, or the channel a part goes into. */
   midiWin: { path: string; beat?: number; track?: number; into?: { pattern: Id; ch: Id } } | null;
+  /** The "Import MusicXML" dialog: the file, where a new pattern goes, or the channel a part goes into. */
+  musicxmlWin: { path: string; beat?: number; track?: number; into?: { pattern: Id; ch: Id } } | null;
   readout: string;
   headW: number; pickW: number; pickOpen: boolean; browserTab: 'patterns' | 'audio' | 'library';
   /** Whole Library sections the user closed (STANDARD LIBRARY, KITS, FOLDERS); absent = open. Survives a restart. */
   browserSec: Record<'std' | 'kits' | 'folders', boolean | undefined>;
   ghost: { x: number; y: number; name: string; color: string } | null;
   dragOver: boolean;
+  /** The files being dragged in include a project (.synkopa / .zip): dropping opens it instead of adding audio. */
+  dragProject: boolean;
   eqSel: Record<number, number>;
   fetMode: Record<number, 'gr' | 'out'>;
   pitchEd: PitchWin | null;
@@ -174,13 +179,13 @@ export const [U, setU] = createStore<UiState>({
   tool: 'draw', snap: -1, bw: 22, sel: [], cur: { kind: 'pat', ref: 1, clipId: null },
   start: 0, follow: true, alt: false,
   mixMin: false, mixView: false, mixSel: 6, fxSel: 903, fxDrag: null, mixMulti: [],
-  plugs: [], plugsHidden: false, tuckZ: 0, editor: null, menu: null, help: false, settings: false, exportOpen: false, videoExportOpen: false, midiMaps: false, exportBusy: false, videoExportBusy: false, vstPicker: null, fxPicker: null, fxChainWin: null, musicWin: null, newProjWin: false, missingOpen: false, midiWin: null, lfo: null,
+  plugs: [], plugsHidden: false, tuckZ: 0, editor: null, menu: null, help: false, settings: false, exportOpen: false, videoExportOpen: false, midiMaps: false, exportBusy: false, videoExportBusy: false, vstPicker: null, fxPicker: null, fxChainWin: null, musicWin: null, newProjWin: false, missingOpen: false, midiWin: null, musicxmlWin: null, lfo: null,
   openingProject: false,
   projectZipBusy: false,
   readout: t('d.ui.ready'),
   headW: 196, pickW: 220, pickOpen: true, browserTab: 'patterns',
   browserSec: { std: undefined, kits: undefined, folders: undefined },
-  ghost: null, dragOver: false, eqSel: {}, fetMode: {}, pitchEd: null, pat: 1, selCh: null, chSel: [], patSel: [], srcSel: [], rackWin: null, rollWin: null,
+  ghost: null, dragOver: false, dragProject: false, eqSel: {}, fetMode: {}, pitchEd: null, pat: 1, selCh: null, chSel: [], patSel: [], srcSel: [], rackWin: null, rollWin: null,
   dock: defaultDock(), paneSize: defaultSizes(), dockHome: defaultHomes(), detached: [], detachRect: {}, rackFloat: null, rollFloat: null, rollMax: true, mixWin: { x: 120, y: 140, w: 1100, h: 420, z: 0 },
   rackGraph: null, rollLaneH: 92, patPlaying: false, takesOpen: {}, compSel: null, autoSel: null, zTop: 1, marquee: null,
   playing: false, previewing: false, previewPath: null, stretchMode: false,
@@ -238,4 +243,10 @@ export function openMenu(x: number, y: number, items: MenuItem[], h = 300) {
 }
 export function openRename(x: number, y: number, value: string, done: (v: string) => void, title = t('d.ui.renameTitle')) {
   openMenu(x, y, [{ t: 'title', label: title }, { t: 'rename', value, done }], 80);
+}
+export function openGradient(x: number, y: number, from: string, to: string, count: number, apply: (colors: string[]) => void) {
+  openMenu(x, y, [
+    { t: 'title', label: t('a.ui.gradientTitle', { n: count }) },
+    { t: 'gradient', from, to, count, apply },
+  ], 210);
 }

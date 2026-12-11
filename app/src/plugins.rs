@@ -19,6 +19,7 @@ use wave_engine::{Id, Instrument, PluginFactory, PluginRef, Processor};
 #[derive(Clone)]
 enum Handle {
     Vst3(wave_vst3::Vst3Handle),
+    Clap(wave_clap::ClapHandle),
     Lv2(wave_lv2::Lv2Handle),
 }
 
@@ -26,24 +27,28 @@ impl Handle {
     fn params(&self) -> Vec<ParamInfo> {
         match self {
             Handle::Vst3(h) => h.params().into_iter().map(ParamInfo::Vst3).collect(),
+            Handle::Clap(h) => h.params().into_iter().map(ParamInfo::Clap).collect(),
             Handle::Lv2(h) => h.params().into_iter().map(ParamInfo::Lv2).collect(),
         }
     }
     fn set_param(&self, id: u32, v: f64) -> Result<(), String> {
         match self {
             Handle::Vst3(h) => h.set_param(id, v).map_err(|e| e.to_string()),
+            Handle::Clap(h) => h.set_param(id, v).map_err(|e| e.to_string()),
             Handle::Lv2(h) => h.set_param(id, v),
         }
     }
     fn state(&self) -> Result<Vec<u8>, String> {
         match self {
             Handle::Vst3(h) => h.get_state().map_err(|e| e.to_string()),
+            Handle::Clap(h) => h.get_state().map_err(|e| e.to_string()),
             Handle::Lv2(h) => h.get_state(),
         }
     }
     fn latency(&self) -> usize {
         match self {
             Handle::Vst3(h) => h.latency(),
+            Handle::Clap(h) => h.latency(),
             Handle::Lv2(h) => h.latency(),
         }
     }
@@ -56,6 +61,7 @@ impl Handle {
 #[serde(untagged)]
 pub enum ParamInfo {
     Vst3(wave_vst3::ParamInfo),
+    Clap(wave_clap::ParamInfo),
     Lv2(wave_lv2::ParamInfo),
 }
 
@@ -63,12 +69,14 @@ impl ParamInfo {
     pub fn id(&self) -> u32 {
         match self {
             ParamInfo::Vst3(p) => p.id,
+            ParamInfo::Clap(p) => p.id,
             ParamInfo::Lv2(p) => p.id,
         }
     }
     pub fn name(&self) -> &str {
         match self {
             ParamInfo::Vst3(p) => &p.name,
+            ParamInfo::Clap(p) => &p.name,
             ParamInfo::Lv2(p) => &p.name,
         }
     }
@@ -101,6 +109,13 @@ pub struct ScanResult {
     pub instruments: Vec<ScanEntry>,
     /// Format â†’ the sentence explaining why it is not available (LV2 without liblilv).
     pub unavailable: HashMap<String, String>,
+    pub problems: Vec<wave_plugin_scan::ScanProblem>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ScanRetry {
+    pub format: String,
+    pub path: std::path::PathBuf,
 }
 
 /// Tells the VST3 scan where the plugins that ship with Synkopa are (`plugins/` among the app's
@@ -128,6 +143,13 @@ fn vst3_editor_error(e: wave_vst3::Vst3Error) -> String {
     match e {
         // the UI recognises this one: it turns the button into a note instead of an error
         wave_vst3::Vst3Error::NoEditor => NO_EDITOR.to_string(),
+        e => e.to_string(),
+    }
+}
+
+fn clap_editor_error(e: wave_clap::ClapError) -> String {
+    match e {
+        wave_clap::ClapError::NoEditor => NO_EDITOR.to_string(),
         e => e.to_string(),
     }
 }
@@ -179,7 +201,7 @@ struct Factory(Arc<Plugins>);
 impl PluginFactory for Factory {
     fn create(&self, fx_id: Id, p: &PluginRef, sr: f32, max_block: usize, live: bool) -> Result<Box<dyn Processor>, String> {
         let state = p.state.as_deref().and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok());
-        self.0.safe(fx_id, p, false).map_err(|e| format!("{}: {e}", p.name))?;
+        let path = self.0.safe(fx_id, p, false).map_err(|e| format!("{}: {e}", p.name))?;
         let (proc, handle) = match p.format.as_str() {
             PluginRef::LV2 => {
                 let (proc, h) =
@@ -187,10 +209,14 @@ impl PluginFactory for Factory {
                 (proc, Handle::Lv2(h))
             }
             PluginRef::VST3 => {
-                let path = self.0.vst3_path(p);
                 let (proc, h) =
                     wave_vst3::instantiate(&path, &p.cid, state.as_deref(), sr, max_block).map_err(|e| format!("{}: {e}", p.name))?;
                 (proc, Handle::Vst3(h))
+            }
+            PluginRef::CLAP => {
+                let (proc, h) = wave_clap::instantiate(&path, &p.cid, state.as_deref(), sr, max_block)
+                    .map_err(|e| format!("{} (CLAP): {e}", p.name))?;
+                (proc, Handle::Clap(h))
             }
             other => return Err(format!("{}: Synkopa does not host `{other}` plugins", p.name)),
         };
@@ -201,16 +227,24 @@ impl PluginFactory for Factory {
         Ok(proc)
     }
     fn create_instrument(&self, chan_id: Id, p: &PluginRef, sr: f32, max_block: usize, live: bool) -> Result<Box<dyn Instrument>, String> {
-        if p.format != PluginRef::VST3 {
-            return Err(format!("{}: {} instruments are not supported (VST3 only)", p.name, p.format_label()));
-        }
         let state = p.state.as_deref().and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok());
-        self.0.safe(chan_id, p, true).map_err(|e| format!("{}: {e}", p.name))?;
-        let path = self.0.vst3_path(p);
-        let (inst, h) = wave_vst3::instantiate_instrument(&path, &p.cid, state.as_deref(), sr, max_block, !live)
-            .map_err(|e| format!("{}: {e}", p.name))?;
+        let (inst, handle) = match p.format.as_str() {
+            PluginRef::VST3 => {
+                let path = self.0.safe(chan_id, p, true).map_err(|e| format!("{}: {e}", p.name))?;
+                let (inst, h) = wave_vst3::instantiate_instrument(&path, &p.cid, state.as_deref(), sr, max_block, !live)
+                    .map_err(|e| format!("{}: {e}", p.name))?;
+                (inst, Handle::Vst3(h))
+            }
+            PluginRef::CLAP => {
+                let path = self.0.safe(chan_id, p, true).map_err(|e| format!("{}: {e}", p.name))?;
+                let (inst, h) = wave_clap::instantiate_instrument(&path, &p.cid, state.as_deref(), sr, max_block)
+                    .map_err(|e| format!("{} (CLAP): {e}", p.name))?;
+                (inst, Handle::Clap(h))
+            }
+            _ => return Err(format!("{}: {} instruments are not supported (VST3 and CLAP only)", p.name, p.format_label())),
+        };
         if live {
-            self.0.handles.lock().insert(chan_id, Handle::Vst3(h));
+            self.0.handles.lock().insert(chan_id, handle);
             self.0.live_loaded(chan_id, p);
         }
         Ok(inst)
@@ -301,7 +335,7 @@ impl Plugins {
     /// loaded points here the next time Synkopa starts.
     fn live_loaded(&self, id: Id, p: &PluginRef) {
         let path = match p.format.as_str() {
-            PluginRef::VST3 => self.vst3_path(p),
+            PluginRef::VST3 | PluginRef::CLAP => self.resolved_path(p),
             _ => p.path.clone(),
         };
         let suspect = CrashSuspect { format: p.format.clone(), cid: p.cid.clone(), name: p.name.clone(), path };
@@ -350,9 +384,17 @@ impl Plugins {
 
     /// Keep a plugin's module out of future scans (the user asked, after a crash).
     pub fn block(&self, format: &str, path: &str) -> Result<(), String> {
-        let file =
-            wave_plugin_scan::data_file(&format!("{format}-blocklist.txt")).ok_or("Synkopa has no data folder for the block list")?;
-        wave_plugin_scan::BlockList::with_file(file).block(std::path::Path::new(path));
+        let path = std::path::Path::new(path);
+        match format {
+            PluginRef::VST3 => wave_vst3::block_module(path),
+            PluginRef::CLAP => wave_clap::block_module(path),
+            PluginRef::LV2 => {
+                let file = wave_plugin_scan::data_file("lv2-blocklist.txt").ok_or("Synkopa has no data folder for the block list")?;
+                wave_plugin_scan::BlockList::with_file(file).block(path);
+            }
+            _ => return Err("Unknown plugin format.".into()),
+        }
+        *self.known.lock() = None;
         Ok(())
     }
 
@@ -361,13 +403,16 @@ impl Plugins {
     }
 
     /// The safety check for `p` (cached; the first time, the plugin is tried in a worker
-    /// process): `Err` when loading it would likely bring Synkopa down.
-    fn safe(&self, id: Id, p: &PluginRef, instrument: bool) -> Result<(), String> {
-        self.safety.check_slot(id, &self.request(p, instrument))
+    /// process): `Err` when loading it would likely bring Synkopa down, or `Ok(resolved_path)`
+    /// so the caller instantiates the exact module path that passed the check.
+    fn safe(&self, id: Id, p: &PluginRef, instrument: bool) -> Result<String, String> {
+        let req = self.request(p, instrument);
+        self.safety.check_slot(id, &req)?;
+        Ok(req.path)
     }
 
     fn request(&self, p: &PluginRef, instrument: bool) -> crate::plugin_probe::Request {
-        let path = if p.format == PluginRef::VST3 { self.vst3_path(p) } else { p.path.clone() };
+        let path = if p.format == PluginRef::VST3 || p.format == PluginRef::CLAP { self.resolved_path(p) } else { p.path.clone() };
         crate::plugin_probe::Request::of(p, path, instrument)
     }
 
@@ -408,6 +453,15 @@ impl Plugins {
     /// Every installed effect of every format this platform hosts (VST3; LV2 on Linux).
     /// A cold `rescan` is slow: call it from a worker thread.
     pub fn scan(&self, rescan: bool) -> ScanResult {
+        self.scan_inventory(rescan, None).expect("a scan without a retry cannot fail")
+    }
+
+    pub fn scan_inventory(&self, rescan: bool, retry: Option<&ScanRetry>) -> Result<ScanResult, String> {
+        if retry.is_some_and(|request| !matches!(request.format.as_str(), PluginRef::VST3 | PluginRef::CLAP)) {
+            return Err("Only VST3 and CLAP scan problems can be retried.".into());
+        }
+        let retry_path = |format| retry.filter(|request| request.format == format).map(|request| request.path.as_path());
+        let rescan = rescan && retry.is_none();
         let vst3 = |p: wave_vst3::PluginInfo| ScanEntry {
             format: PluginRef::VST3.into(),
             path: p.path,
@@ -422,9 +476,22 @@ impl Plugins {
             unavailable.insert(PluginRef::VST3.to_owned(), format!("Could not read custom VST3 folders: {e}"));
             Vec::new()
         });
-        let (effects, instruments) = wave_vst3::scan_both(rescan, &folders);
+        let (effects, instruments, mut problems) = wave_vst3::scan_inventory(rescan, &folders, retry_path(PluginRef::VST3))?;
         let mut plugins: Vec<ScanEntry> = effects.into_iter().map(vst3).collect();
-        let instruments = instruments.into_iter().map(vst3).collect();
+        let mut instruments: Vec<ScanEntry> = instruments.into_iter().map(vst3).collect();
+        let clap = |p: wave_clap::PluginInfo| ScanEntry {
+            format: PluginRef::CLAP.into(),
+            path: p.path,
+            cid: p.cid,
+            name: p.name,
+            vendor: p.vendor,
+            category: p.category,
+            unsupported: None,
+        };
+        let (clap_fx, clap_inst, clap_problems) = wave_clap::scan_inventory(rescan, &[], retry_path(PluginRef::CLAP))?;
+        problems.extend(clap_problems);
+        plugins.extend(clap_fx.into_iter().map(clap));
+        instruments.extend(clap_inst.into_iter().map(clap));
         if cfg!(target_os = "linux") {
             match wave_lv2::scan(rescan) {
                 Ok(list) => plugins.extend(list.into_iter().map(|p| ScanEntry {
@@ -441,9 +508,9 @@ impl Plugins {
                 }
             }
         }
-        let r = ScanResult { plugins, instruments, unavailable };
+        let r = ScanResult { plugins, instruments, unavailable, problems };
         *self.known.lock() = Some(r.clone());
-        r
+        Ok(r)
     }
 
     pub fn thumbnail(&self, path: &str, cid: &str) -> Option<String> {
@@ -486,11 +553,9 @@ impl Plugins {
         find(&self.scan(false))
     }
 
-    /// Where to load a project's VST3 from: its saved path, or, when nothing is there any
-    /// more, the installed plugin with the same class id. A plugin that comes with Synkopa moves
-    /// with the installation (another user or computer, a new AppImage mount on every start),
-    /// and a project must not lose it for that.
-    fn vst3_path(&self, p: &PluginRef) -> String {
+    /// Where to load a project's VST3 or CLAP plugin from: its saved path, or, when nothing is
+    /// there any more, the installed plugin with the same class/plugin id.
+    fn resolved_path(&self, p: &PluginRef) -> String {
         if std::path::Path::new(&p.path).exists() {
             return p.path.clone();
         }
@@ -498,7 +563,7 @@ impl Plugins {
             r.instruments
                 .iter()
                 .chain(&r.plugins)
-                .find(|e| e.format == PluginRef::VST3 && e.cid.eq_ignore_ascii_case(&p.cid) && std::path::Path::new(&e.path).exists())
+                .find(|e| e.format == p.format && e.cid.eq_ignore_ascii_case(&p.cid) && std::path::Path::new(&e.path).exists())
                 .map(|e| e.path.clone())
         };
         let known = self.known.lock().as_ref().map(find);
@@ -531,12 +596,13 @@ impl Plugins {
     pub fn editor_open(&self, fx: Id) -> Result<bool, String> {
         Ok(match self.handle(fx)? {
             Handle::Vst3(h) => h.is_editor_open(),
+            Handle::Clap(h) => h.is_editor_open(),
             Handle::Lv2(h) => h.is_editor_open(),
         })
     }
 
     /// Open (or bring forward) or close the plugin's own window, under Synkopa's header showing
-    /// `label`, pinned on top of the app when `pinned`. On Windows, `keys_to_plugin` sets
+    /// `label`, pinned on top of the app when `pinned`. On Windows and macOS, `keys_to_plugin` sets
     /// keyboard priority for a new editor. This waits for the UI thread to handle the window.
     pub fn editor(
         &self,
@@ -551,6 +617,7 @@ impl Plugins {
         if open {
             let has = match &h {
                 Handle::Vst3(h) => h.has_editor(),
+                Handle::Clap(h) => h.has_editor(),
                 Handle::Lv2(h) => h.has_editor(),
             };
             if !has {
@@ -561,10 +628,11 @@ impl Plugins {
         let a = app.clone();
         app.run_on_main_thread(move || {
             let w = a.state::<wave_plugin_windows::Service>();
-            let opening = cfg!(windows)
+            let opening = cfg!(any(windows, target_os = "macos"))
                 && open
                 && !match &h {
                     Handle::Vst3(h) => h.is_editor_open(),
+                    Handle::Clap(h) => h.is_editor_open(),
                     Handle::Lv2(h) => h.is_editor_open(),
                 };
             if opening {
@@ -573,6 +641,8 @@ impl Plugins {
             let r = match (&h, open) {
                 (Handle::Vst3(h), true) => h.open_editor(&w, &label).map_err(vst3_editor_error),
                 (Handle::Vst3(h), false) => h.close_editor().map_err(vst3_editor_error),
+                (Handle::Clap(h), true) => h.open_editor(&w, &label).map_err(clap_editor_error),
+                (Handle::Clap(h), false) => h.close_editor().map_err(clap_editor_error),
                 (Handle::Lv2(h), true) => h.open_editor(&w, &label),
                 (Handle::Lv2(h), false) => h.close_editor(),
             };
@@ -584,6 +654,7 @@ impl Plugins {
                     Handle::Vst3(h) => {
                         let _ = h.set_editor_pinned(pinned);
                     }
+                    Handle::Clap(h) => h.set_editor_pinned(pinned),
                     Handle::Lv2(h) => h.set_editor_pinned(pinned),
                 }
             }
@@ -819,10 +890,9 @@ mod tests {
     #[test]
     fn a_plugin_of_an_unknown_format_is_a_load_error_not_a_panic() {
         let f = Plugins::new().factory();
-        let p =
-            PluginRef { format: "clap".into(), path: "x".into(), cid: "y".into(), name: "Z".into(), vendor: String::new(), state: None };
+        let p = PluginRef { format: "au".into(), path: "x".into(), cid: "y".into(), name: "Z".into(), vendor: String::new(), state: None };
         let err = f.create(1, &p, 48_000.0, 256, true).err().unwrap();
-        assert!(err.contains("does not host `clap`"), "{err}");
+        assert!(err.contains("does not host `au`"), "{err}");
         // and an LV2 that is not installed (or a platform without LV2) is a sentence too
         let p = PluginRef {
             format: "lv2".into(),

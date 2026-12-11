@@ -135,3 +135,54 @@ fn a_cancel_during_the_final_mux_removes_the_file() {
     assert!(!out.exists(), "a cancelled export must not leave a file");
     let _ = std::fs::remove_file(&audio);
 }
+
+#[test]
+fn playlist_short_encodes_portrait_h264_with_aac() {
+    use wave_video::shorts::{Lane, ProjectCard, Region};
+    let Some(ffmpeg) = wave_video::ffmpeg::find_system() else {
+        eprintln!("SKIPPED: no ffmpeg on the PATH");
+        return;
+    };
+    let dir = scratch_dir().with_extension("playlist");
+    std::fs::create_dir_all(&dir).unwrap();
+    let opts = VideoOptions { width: 720, height: 1280, fps: 30, accent: Accent::Amber };
+    let audio = dir.join("mix.wav");
+    let out = dir.join("playlist.mp4");
+    let mix: Vec<f32> = (0..RATE as usize / 2)
+        .flat_map(|i| {
+            let x = 0.3 * (std::f32::consts::TAU * 220.0 * i as f32 / RATE as f32).sin();
+            [x, x]
+        })
+        .collect();
+    let renderer = FrameRenderer::new(&opts, analyze(&mix, RATE, opts.fps), None).with_project_card(ProjectCard {
+        title: "Night Drive".into(),
+        creator: "Test artist".into(),
+        duration: 0.5,
+        lanes: vec![Lane { name: "Drums".into(), regions: vec![Region { start: 0.125, end: 0.5, color: [238, 159, 65] }] }],
+    });
+    write_wav(&mix, RATE, &audio).unwrap();
+    encode(
+        &ffmpeg,
+        Container::Mp4,
+        Quality::Balanced,
+        &opts,
+        &Tags::default(),
+        &renderer,
+        &audio,
+        &out,
+        &AtomicBool::new(false),
+        &mut |_, _| {},
+    )
+    .unwrap();
+    let probe = ffmpeg.with_file_name(if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" });
+    if probe.is_file() {
+        let raw = std::process::Command::new(probe).args(["-v", "error", "-show_streams", "-of", "json"]).arg(&out).output().unwrap();
+        assert!(raw.status.success());
+        let meta: serde_json::Value = serde_json::from_slice(&raw.stdout).unwrap();
+        let streams = meta["streams"].as_array().unwrap();
+        assert!(streams.iter().any(|s| s["codec_name"] == "h264" && s["width"] == 720 && s["height"] == 1280));
+        assert!(streams.iter().any(|s| s["codec_name"] == "aac" && s["channels"] == 2));
+    }
+    assert!(std::fs::metadata(&out).unwrap().len() > 2_000);
+    let _ = std::fs::remove_dir_all(&dir);
+}

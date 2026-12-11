@@ -94,7 +94,7 @@ function laneCells(g: CanvasRenderingContext2D, W: number, G: RackGeo, y: number
   g.globalAlpha = 1;
 }
 
-export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: RackGeo, layer: Layer, pt: Pattern, chans: Channel[], selCh: Id | null, roll: Set<Id>, anySolo: boolean, handle: LaneHandle | null = null) {
+export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: RackGeo, layer: Layer, pt: Pattern, chans: Channel[], selCh: Id | null, roll: Set<Id>, anySolo: boolean, handle: LaneHandle | null = null, hints: Map<Id, number[]> | null = null) {
   g.clearRect(0, 0, W, H);
   const bg = layer.get(W, H, ['rack', G.cw, G.pad, G.sx, G.sy, G.rh, G.steps, G.end, G.rows].join('|'), (gg, w, h) => rackBg(gg, w, h, G), dprOf(g.canvas));
   g.drawImage(bg, 0, 0, W, H);
@@ -127,6 +127,16 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
     loopEnd();
     const hx = () => handleX(handle!.at * u, G, W);
     if (handle?.row === r) drawHandle(g, G, y, c.color, hx(), handle);
+    // the guided start's cells still to click: an outline in the channel's colour
+    const hint = hints?.get(c.id);
+    if (hint) {
+      g.strokeStyle = c.color; g.lineWidth = 2;
+      for (const st of hint) {
+        const x = stepX(st, G.cw) - G.sx;
+        if (x > W || x + G.cw < 0) continue;
+        g.beginPath(); rr(g, x + G.pad + 1, y + vpad + 1, Math.max(3, G.cw - 2 * G.pad - 2), G.rh - 2 * vpad - 2, STEP_R); g.stroke();
+      }
+    }
     const notes = pt.notes.filter(n => n.ch === c.id);
     if (!notes.length) continue;
     if (roll.has(c.id)) {

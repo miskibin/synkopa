@@ -7,6 +7,7 @@ import { be } from '../api/backend';
 import { t, tName } from '../lib/i18n';
 import { PLUGIN_FORMAT_LABEL, VOL_UNITY, type AnyBuiltinKind, type PluginInfo, type Clip, type Fx, type Id, type Insert, type Op, type RecoveredProject, type Track } from '../api/types';
 import { clampMove, duplicateSpan, insertTrackOps, moveClips, moveTrackOps, muteOps, newClip, pasteClips, sliceClip, swapTrackOps, TOTAL } from '../lib/clipOps';
+import { planSmartTracks } from '../lib/smartTrack';
 import { parseViews, rememberView, viewFor } from '../lib/projView';
 import { clamp, fmtPos } from '../lib/format';
 import { compiledSig } from '../lib/signatures';
@@ -37,7 +38,7 @@ import { closeEditor as closePluginWindow, editorOpen as pluginWindowOpen, showP
 const sigs = createMemo(() => compiledSig(S.project.sigPoints));
 import { refreshRecent } from './recent';
 import { libPath } from '../lib/factory';
-import { starterOps, starterStyle, styleFiles, type StarterId, type StarterSources } from './starter';
+import { starterOps, starterSources, starterStyle, styleFiles, type StarterId, type StarterSources } from './starter';
 
 // ---------- transport ----------
 /** Recording is on but no track is armed: the engine plays and records nothing. */
@@ -286,6 +287,17 @@ export async function projectNew(demo = false): Promise<boolean> {
  *  await and in the commit guard, because a project opened mid-flow replaces the
  *  revision (possibly with the same number) — revision is not identity. */
 let starterRunning = false;
+/** Imports a style's library files (melodic lanes and its kit) through the mutating queue
+ *  — the engine's import commits onto whatever project is live when the decode finishes,
+ *  so an open must wait for the samples, not race them — and maps the new source ids onto
+ *  the lanes. Null (and a notice) when an import failed. */
+export async function importStarterFiles(id: StarterId, files = styleFiles(id)): Promise<StarterSources | null> {
+  if (!files.length) return {};
+  const r = await enqueue(() => be().importAudio({ paths: files.map(libPath), step: false }));
+  if (r.errors.length) { say(t('d.starter.importFail', { err: r.errors[0]?.error ?? '?' })); return null; }
+  await resync(); // the source ids the ops name must be in the store too
+  return starterSources(id, files, r.sourceIds);
+}
 export async function starterCreate(id: StarterId, seed: number): Promise<boolean> {
   endWheelGestures();
   if (starterRunning || U.openingProject || inGesture()) { say(t('d.act.guard.busy')); return false; }
@@ -296,21 +308,10 @@ export async function starterCreate(id: StarterId, seed: number): Promise<boolea
     afterProjectLoad();
     const mine = projectInstanceId(); // this fresh project, not whatever opens next
     await refreshRecent();
-    const lanes = starterStyle(id);
     const files = styleFiles(id);
-    let src: StarterSources = {};
     if (projectInstanceId() !== mine) return false; // an open during refreshRecent
-    if (files.length) {
-      // through the mutating queue: the engine's import commits onto whatever project is
-      // live when the decode finishes, so an open must wait for the samples, not race them
-      const r = await enqueue(() => be().importAudio({ paths: files.map(libPath), step: false }));
-      if (r.errors.length) { say(t('d.starter.importFail', { err: r.errors[0]?.error ?? '?' })); return false; }
-      await resync(); // the source ids the ops below name must be in the store too
-      const byPath = new Map(r.sourceIds.map((sid, k) => [files[k], sid]));
-      for (const [key, lane] of Object.entries({ chords: lanes.chords, melody: lanes.melody, bass: lanes.bass })) {
-        if (lane?.file) (src as Record<string, Id>)[key] = byPath.get(lane.file)!;
-      }
-    }
+    const src = await importStarterFiles(id, files);
+    if (!src) return false;
     if (projectInstanceId() !== mine) return false; // an open during the import: it never gets the sketch
     const projRev = S.revision;
     const ops = starterOps(S.project, id, seed, src);
@@ -411,6 +412,28 @@ export async function midiExport(pattern?: Id, channel?: Id) {
     say(t('d.midi.exported', { path: r.out, n: r.notes, tracks: r.tracks }));
   } catch (e) { say(t('d.midi.fail', { err: String(e) })); }
 }
+/** File → Import MusicXML: pick a score (unless given) and show its parts; a new pattern goes at `beat`. */
+export async function musicxmlImport(opts: { path?: string; beat?: number; track?: number; into?: { pattern: Id; ch: Id } } = {}) {
+  try {
+    const path = opts.path ?? (await be().pickMusicXmlFile());
+    if (path) setU('musicxmlWin', { path, beat: opts.beat ?? U.start, track: opts.track, into: opts.into });
+  } catch (e) { say(t('d.xml.fail', { err: String(e) })); }
+}
+/** Writes one pattern (the Piano roll's export) as a .musicxml score the notation apps open.
+ *  The engine exports one pattern only (the full-score export comes later). */
+export async function musicxmlExport(pattern: Id) {
+  const pat = pattern != null ? S.project.patterns.find(p => p.id === pattern) : undefined;
+  const base = (pat?.name ?? (S.path?.split(/[\\/]/).pop()?.replace(/\.(synkopa|wave)$/i, '') || 'Synkopa')).replace(/[<>:"/\\|?*]+/g, '_');
+  try {
+    const out = await be().pickMusicXmlSave(base + '.musicxml');
+    if (!out) return;
+    await enqueue(() => Promise.resolve());
+    const r = await be().musicxmlExport({ out, pattern });
+    say(t('d.xml.exported', { path: r.out, n: r.notes, measures: r.measures })
+      + (r.dropped ? ' · ' + t('d.xml.dropped', { n: r.dropped }) : '')
+      + (r.quantized ? ' · ' + t('d.xml.quantized', { n: r.quantized }) : ''));
+  } catch (e) { say(t('d.xml.fail', { err: String(e) })); }
+}
 export async function projectSave(saveAs = false, version = false): Promise<boolean> {
   flushNotebook();
   const from = S.path ?? null;
@@ -495,7 +518,7 @@ function loadProjViews() { try { return parseViews(localStorage.getItem(PROJ_VIE
 function rememberProjView(path: string) {
   try { localStorage.setItem(PROJ_VIEWS_KEY, JSON.stringify(rememberView(loadProjViews(), path, { pat: U.pat, selCh: U.selCh, start: U.start }))); } catch { /* private window */ }
 }
-function afterProjectLoad() {
+export function afterProjectLoad() {
   clearPeaks();
   forgetAuditioned();
   newProjectIdentity();
@@ -594,6 +617,36 @@ export function sliceAt(id: Id, b: number, withSel = true) {
   return r;
 }
 export function selectAll() { setU('sel', S.project.clips.map(c => c.id)); }
+/** Bakes a pattern clip's lyrics into a sung vocal clip (DiffSinger): the phrase renders
+ *  offline and the clip swaps `pattern → audio`; the pattern (notes + lyrics) stays, so the
+ *  clip can be edited and re-baked from a duplicate any time. Slow: seconds of CPU. */
+export async function bakeVoice(clipId: Id, bank?: string) {
+  const c = S.project.clips.find(x => x.id === clipId);
+  if (!c || c.kind !== 'pat') return;
+  try {
+    // several installed banks need a choice the menu cannot make: name them,
+    // so the user installs one default or asks for a selector
+    if (bank == null) {
+      const banks = (await be().voiceBanks()).banks;
+      if (banks.length > 1) {
+        say(t('d.act.voicePick', { banks: banks.map(b => b.name).join(', ') }));
+        return;
+      }
+    }
+    // the revision is read when the queued render STARTS, not at click time:
+    // a note edit still queued ahead of the bake belongs to the user too, and
+    // the guard must see the project it produces
+    const r = await enqueue(() => be().renderVoice({ clipId, bank, ifRevision: S.revision }));
+    await resync();
+    setU('sel', [r.clipId]);
+    say(t('d.act.voiceBaked', { bank: r.bank }) + (r.warnings.length ? ` — ${r.warnings.join(' · ')}` : ''));
+  } catch (e) {
+    const msg = String((e as Error)?.message ?? e);
+    say(t('d.act.voiceBakeFailed', { err: msg }));
+    void resync();
+  }
+}
+
 export function makeUnique(clip: Clip) {
   if (clip.kind === 'audio') return void makeUniqueAudio(clip);
   const p = S.project.patterns.find(x => x.id === clip.ref); if (!p) return;
@@ -764,6 +817,51 @@ export function toggleInsertSolo(id: Id, add = false) {
 }
 export function removeTrack(id: number) {
   commit([{ op: 'removeTrack', id }], t('d.act.op.deltrack'));
+}
+
+/** Smart track naming & colour synchronisation (#559): one undoable batch. */
+export function smartOrganizeTracks(indices?: readonly number[]) {
+  const plan = planSmartTracks(plain(S.project), indices);
+  if (!plan.ops.length) { say(t('a.pl.smartNone')); return; }
+  commit(plan.ops, t('a.pl.smartUndo'));
+  say(t('a.pl.smartDone', { tracks: plan.tracks, inserts: plan.inserts }));
+}
+
+/** Apply a colour gradient across selected mixer inserts (in mixer order) in one undo step. */
+export function gradientInserts(ids: readonly Id[], colors: readonly string[]) {
+  const ordered = S.project.inserts.filter(m => ids.includes(m.id));
+  const ops = ordered.map((m, i) => insertOp(m.id, { color: colors[i] })).filter((o): o is Op => !!o);
+  if (ops.length) commit(ops, t('a.ui.gradientUndo'));
+}
+
+/** Apply a colour gradient across the unique patterns/sources/automations of selected clips (in timeline order). */
+export function gradientClips(ids: readonly Id[], colors: readonly string[]) {
+  const clips = S.project.clips
+    .filter(c => ids.includes(c.id))
+    .sort((a, b) => a.track - b.track || a.start - b.start);
+  const seen = new Set<string>();
+  const targets: { kind: Clip['kind']; ref: Id }[] = [];
+  for (const c of clips) {
+    if (c.kind === 'comp') continue;
+    const k = `${c.kind}:${c.ref}`;
+    if (!seen.has(k)) { seen.add(k); targets.push({ kind: c.kind, ref: c.ref }); }
+  }
+  const ops: Op[] = [];
+  targets.forEach((tg, i) => {
+    const color = colors[i];
+    if (!color) return;
+    if (tg.kind === 'pat') {
+      const p = S.project.patterns.find(x => x.id === tg.ref);
+      if (p) ops.push({ op: 'putPattern', pattern: { ...plain(p), color } });
+    } else if (tg.kind === 'audio') {
+      const s = S.project.sources.find(x => x.id === tg.ref);
+      if (s) ops.push({ op: 'putSource', source: { ...plain(s), color } });
+    } else if (tg.kind === 'auto') {
+      const a = S.project.automations?.find(x => x.id === tg.ref);
+      if (a) ops.push({ op: 'putAutomation', automation: { ...plain(a), color } });
+    }
+  });
+  if (ops.length) commit(ops, t('a.ui.gradientUndo'));
 }
 
 export function insertTrack(i: number) {

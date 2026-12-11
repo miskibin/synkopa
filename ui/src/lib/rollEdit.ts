@@ -161,7 +161,7 @@ export function parseKey(text: string): number | null {
 
 
 /** What the properties popover shows for notes `idx`: velocity (%) and length when they all share one (else null), the earliest start, the lowest key. */
-export function readProps(notes: readonly Note[], idx: readonly number[], chan: Channel | undefined): { vel: number | null; len: number | null; start: number; key: number } {
+export function readProps(notes: readonly Note[], idx: readonly number[], chan: Channel | undefined): { vel: number | null; len: number | null; start: number; key: number; lyric: string | null } {
   const ns = idx.map(i => notes[i]).filter(Boolean);
   const vs = new Set(ns.map(n => Math.round(velOf(n) * 100))), ls = new Set(ns.map(n => n.trig ? null : n.len));
   return {
@@ -169,6 +169,8 @@ export function readProps(notes: readonly Note[], idx: readonly number[], chan: 
     len: ls.size === 1 ? [...ls][0] : null,
     start: Math.min(...ns.map(n => n.step)),
     key: Math.min(...ns.map(n => keyOf(n, chan))),
+    // the first selected note's syllable (the bake sings one lyric per note)
+    lyric: ns.length ? ns[0].lyric ?? null : null,
   };
 }
 
@@ -181,7 +183,7 @@ export function readProps(notes: readonly Note[], idx: readonly number[], chan: 
 
 
 export function applyProps(notes: readonly Note[], idx: readonly number[], chan: Channel | undefined,
-  ch: { vel?: number; len?: number; start?: number; key?: number; pan?: number }): Note[] | null {
+  ch: { vel?: number; len?: number; start?: number; key?: number; pan?: number; lyric?: string }): Note[] | null {
   const cur = readProps(notes, idx, chan);
   const dS = ch.start != null ? ch.start - cur.start : 0, dK = ch.key != null ? ch.key - cur.key : 0;
   const out = notes.slice();
@@ -194,6 +196,9 @@ export function applyProps(notes: readonly Note[], idx: readonly number[], chan:
     if (dK) m.p = key;
     if (ch.vel != null) m.v = ch.vel / 100;
     if (ch.pan != null) { if (Math.abs(ch.pan) < 0.005) delete m.pan; else m.pan = ch.pan; }
+    // the lyric lands on the FIRST selected note (one syllable per note); an
+    // empty string clears it
+    if (ch.lyric != null && i === idx[0]) { if (ch.lyric === '') delete m.lyric; else m.lyric = ch.lyric; }
     out[i] = m;
   }
   return out;

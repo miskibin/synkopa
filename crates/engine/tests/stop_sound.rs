@@ -122,3 +122,98 @@ fn a_source_preview_plays_only_its_span() {
     assert!(e.preview_source_span(id, Some((2.0, 1.0))).is_err(), "an empty span is an error");
     assert!(e.preview_source_span(id, Some((f64::NAN, 1.0))).is_err(), "a NaN span is an error");
 }
+
+/// A Hybrid "String Machine" channel with one held note in a pattern.
+fn strings() -> (Project, Id) {
+    let mut p = Project::empty();
+    let ch: Id = 3000;
+    let hybrid = wave_engine::poly::hybrid::preset_state("String Machine").unwrap();
+    p.channels.push(Channel { name: "Strings".into(), root: 60, ..Channel::new(ch, "", "#5fb8a8", ChannelSrc::Hybrid { hybrid }) });
+    p.patterns = vec![Pattern {
+        id: 1,
+        name: "P".into(),
+        color: "#4f8ef7".into(),
+        len: 4.0,
+        min_len: 4.0,
+        bar: 4.0,
+        notes: vec![Note::new(ch, 0.0, 2.0, Some(60))],
+        swing: 0.0,
+        channel_loops: Default::default(),
+        channel_rates: Default::default(),
+        channel_loop_modes: Default::default(),
+    }];
+    (p, ch)
+}
+
+fn ring_for(rt: &mut Rt, secs: f32) -> f32 {
+    let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+    let mut pk = 0f32;
+    for _ in 0..(secs * SR) as usize / BLOCK {
+        rt.process(&mut l, &mut r, None);
+        pk = pk.max(peak(&l)).max(peak(&r));
+    }
+    pk
+}
+
+#[test]
+fn stopping_lets_go_of_a_key_whose_release_never_came() {
+    // a piano-roll press (or a typing key) whose note-off was lost: the key is still down in the
+    // engine. Stopping the pattern loop (Space) or the transport (Stop) lets go of it, so it fades
+    // with its release instead of ringing on until the next Play.
+    for transport in [false, true] {
+        let (p, ch) = strings();
+        let e = Engine::new(p, Arc::new(NoPlugins));
+        let mut rt = e.create_rt(SR, BLOCK);
+        if transport {
+            e.play(0.0);
+        } else {
+            e.pattern_play(Some(1), 0.0, None).unwrap();
+        }
+        e.typing_note(ch, 64, 0.8, true);
+        assert!(ring_for(&mut rt, 1.0) > 1e-3, "the held key must sound");
+        if transport {
+            let _ = e.stop();
+        } else {
+            e.pattern_play(None, 0.0, None).unwrap();
+        }
+        // the release (0.9 s) and the patch's reverb play out
+        ring_for(&mut rt, 8.0);
+        let after = ring_for(&mut rt, 1.0);
+        assert!(after < 1e-4, "transport={transport}: the held key still rings after stopping ({after})");
+    }
+}
+
+#[test]
+fn stopping_a_recording_releases_a_held_key_but_punching_out_does_not() {
+    use std::sync::atomic::Ordering::Relaxed;
+
+    for stop in [true, false] {
+        let (p, ch) = strings();
+        let e = Engine::new(p, Arc::new(NoPlugins));
+        let mut rt = e.create_rt(SR, BLOCK);
+        e.set_rec_filter(Some(true), Some(false), Some(false), None);
+        e.set_transport(None, Some(false), Some(true), None);
+        e.play(0.0);
+        e.typing_note(ch, 64, 0.8, true);
+        // Feed one input block to start the take, too short to write a file at Stop.
+        let input = [0.0; BLOCK];
+        let (mut l, mut r) = ([0.0; BLOCK], [0.0; BLOCK]);
+        rt.process(&mut l, &mut r, Some((&input, &input)));
+        assert!(ring_for(&mut rt, 1.0) > 1e-3, "the held key must sound");
+        assert!(e.shared().recording.load(Relaxed), "an audio take must be active");
+
+        if stop {
+            e.stop().unwrap();
+        } else {
+            e.set_transport(None, None, Some(false), None);
+        }
+        ring_for(&mut rt, 8.0);
+        assert!(!e.shared().recording.load(Relaxed), "the take must end in both cases");
+        let after = ring_for(&mut rt, 1.0);
+        if stop {
+            assert!(after < 1e-4, "the key still rings after stopping the take ({after})");
+        } else {
+            assert!(after > 1e-3, "punching out must not release a held key ({after})");
+        }
+    }
+}

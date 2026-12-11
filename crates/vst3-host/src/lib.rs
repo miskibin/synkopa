@@ -142,8 +142,8 @@ pub use error::Vst3Error;
 pub use host::MAX_STATE_BYTES;
 pub use main_thread::{on_main_thread, set_main_thread_executor, MainThreadJob};
 pub use scan::{
-    add_bundled_dir, default_search_paths, run_scan_worker_if_requested, scan, scan_both, scan_instruments, search_folders, PluginInfo,
-    SCAN_WORKER_BIN,
+    add_bundled_dir, block_module, default_search_paths, run_scan_worker_if_requested, scan, scan_both, scan_instruments, scan_inventory,
+    search_folders, worker_handler, PluginInfo, SCAN_WORKER_BIN,
 };
 
 /// Path to fingerprint when caching a scan or an instantiation verdict.
@@ -179,6 +179,16 @@ pub mod testing {
         let spawn = worker.map_or(WorkerSpawn::InProcess, |path| WorkerSpawn::Program(path.to_path_buf()));
         let scanner = ModuleScan::<ScannedClass>::in_memory().with_spawn(spawn);
         crate::scan::scan_with_filter(&scanner, roots, true, ScannedClass::is_instrument)
+    }
+
+    /// The modules under `roots` that do not open in this process, with why (a missing shared
+    /// library, a refused `InitDll`, no factory). Opens each library: call it only for modules
+    /// a scan worker already opened without crashing.
+    pub fn unopenable_modules(roots: &[PathBuf]) -> Vec<(PathBuf, String)> {
+        crate::scan::module_paths(roots)
+            .into_iter()
+            .filter_map(|path| crate::module::Module::shared(&path).err().map(|e| (path, e.to_string())))
+            .collect()
     }
 
     /// [`instantiate`](crate::instantiate) returning the concrete effect.

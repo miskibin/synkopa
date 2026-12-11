@@ -34,10 +34,12 @@ mod plugin_header;
 mod plugin_loop;
 pub mod plugin_probe;
 mod plugin_snapshot;
+mod plugin_store;
 mod plugins;
 mod project_launch;
 mod recovery;
 mod sample_index;
+mod score_actions;
 mod settings;
 mod sketchpad;
 mod stems_actions;
@@ -48,6 +50,8 @@ mod templates;
 #[cfg(test)]
 mod ui_prefixes_tests;
 mod updater;
+#[cfg(test)]
+mod voice_actions_tests;
 #[cfg(test)]
 mod watch_tests;
 
@@ -84,6 +88,8 @@ pub struct App {
     pub export_cancel: AtomicBool,
     /// Set to stop a running stem extraction or model download; flipped by `stems_cancel`.
     pub stems_cancel: AtomicBool,
+    /// Set to stop a Plugin Store download; flipped by `store_cancel`.
+    pub store_cancel: AtomicBool,
     /// Set to stop a running recording cleanup or speech model download; flipped by `cleanup_cancel`.
     pub cleanup_cancel: AtomicBool,
     /// Why the installed RMVPE model could not be used, if it could not.
@@ -478,6 +484,65 @@ async fn bake_rider(app: St<'_>, clip_id: u64, params: std::collections::BTreeMa
     tauri::async_runtime::spawn_blocking(move || actions::bake_rider(&*a, clip_id, &params, None)).await.map_err(es)?
 }
 
+/// The pattern clip's lyrics baked into a sung vocal (DiffSinger) — see [`actions::render_voice`].
+/// `if_revision` refuses a stale bake before the render.
+#[tauri::command]
+async fn render_voice(app: St<'_>, clip_id: u64, bank: Option<String>, language: Option<String>, if_revision: Option<u64>) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::render_voice(&*a, clip_id, bank.as_deref(), language.as_deref(), if_revision))
+        .await
+        .map_err(es)?
+}
+
+/// The installed voicebanks and the g2p pack's state (the bake menu's truth).
+#[tauri::command]
+async fn voice_banks(app: St<'_>) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::voice_banks(&*a)).await.map_err(es)?
+}
+
+/// Downloads and installs a curated voicebank (and the g2p pack when it is
+/// missing) — see [`actions::voice_bank_install`]. Progress streams as
+/// `voice-progress {name, done, total}` events; a failure is announced the
+/// same way.
+#[tauri::command]
+async fn voice_bank_install(app: St<'_>, handle: AppHandle, name: String) -> R<Value> {
+    let a = app.inner().clone();
+    let h = handle.clone();
+    let tag = name.clone();
+    let emit_name = name.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        actions::voice_bank_install(&*a, &name, &|done, total| {
+            let _ = h.emit("voice-progress", json!({ "name": emit_name, "done": done, "total": total }));
+        })
+    })
+    .await
+    .map_err(es)?;
+    if let Err(e) = &res {
+        let _ = handle.emit("voice-progress", json!({ "name": tag, "done": 0, "total": 0, "error": e }));
+    }
+    res
+}
+
+/// Downloads the g2p pack alone (for an already-installed bank) — the same
+/// `voice-progress` events.
+#[tauri::command]
+async fn voice_g2p_install(app: St<'_>, handle: AppHandle) -> R<Value> {
+    let a = app.inner().clone();
+    let h = handle.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        actions::voice_g2p_install(&*a, &|done, total| {
+            let _ = h.emit("voice-progress", json!({ "name": "g2p", "done": done, "total": total }));
+        })
+    })
+    .await
+    .map_err(es)?;
+    if let Err(e) = &res {
+        let _ = handle.emit("voice-progress", json!({ "name": "g2p", "done": 0, "total": 0, "error": e }));
+    }
+    res
+}
+
 /// "Auto wokal" as one command — the whole journey `synkopa auto-vocal` runs
 /// ([`actions::auto_vocal`]): measure the clip, bake the rider unless already baked or
 /// `noBake`, put the calibrated chain on its insert. `label` names the chain's undo step.
@@ -606,6 +671,16 @@ async fn fx_chain(app: St<'_>, cmd: String, args: Value) -> R<Value> {
 async fn midi(app: St<'_>, cmd: String, args: Value) -> R<Value> {
     if !midi_actions::COMMANDS.contains(&cmd.as_str()) {
         return Err(format!("not a MIDI command: {cmd}"));
+    }
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::control(&*a, &cmd, &args, None, None)).await.map_err(es)?
+}
+
+/// `musicxml_inspect` / `musicxml_import` / `musicxml_export` (`score_actions.rs`), off the UI thread.
+#[tauri::command]
+async fn musicxml(app: St<'_>, cmd: String, args: Value) -> R<Value> {
+    if !score_actions::COMMANDS.contains(&cmd.as_str()) {
+        return Err(format!("not a MusicXML command: {cmd}"));
     }
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || actions::control(&*a, &cmd, &args, None, None)).await.map_err(es)?
@@ -1414,16 +1489,22 @@ async fn project_open(
     }
     let path = match path {
         Some(p) => Some(PathBuf::from(p)),
-        None => {
-            handle.dialog().file().add_filter("Synkopa project", &["synkopa", "wave"]).blocking_pick_file().and_then(|p| p.into_path().ok())
-        }
+        None => handle
+            .dialog()
+            .file()
+            .add_filter("Synkopa project", &["synkopa", "wave", "zip"])
+            .blocking_pick_file()
+            .and_then(|p| p.into_path().ok()),
     };
     let Some(path) = path else { return Ok(json!({ "cancelled": true })) };
     let a = app.inner().clone();
+    // a shared project (.zip) is unpacked beside the archive; the project is the file inside
+    let prepared = tauri::async_runtime::spawn_blocking(move || actions::prepare_project_file(&path)).await.map_err(es)??;
+    let path = prepared.file.clone();
     let p2 = path.clone();
     let held = without_plugins.unwrap_or(false);
     let shown = path.display().to_string();
-    let warnings = tauri::async_runtime::spawn_blocking(move || {
+    let opened = tauri::async_runtime::spawn_blocking(move || {
         a.drafts.switch(&a.engine, None, || {
             opening_hold(&a, held, || {
                 let guard = a.open_guard.opening(&shown);
@@ -1434,7 +1515,11 @@ async fn project_open(
         })
     })
     .await
-    .map_err(es)??;
+    .map_err(es)
+    .and_then(|r| r);
+    // a ZIP's unpacked folder stays only when the project in it opened
+    prepared.settle(matches!(opened, Ok(Some(_))));
+    let warnings = opened?;
     let Some(warnings) = warnings else { return Ok(json!({ "cancelled": true })) };
     if app.open_guard.is_crashed(&path.display().to_string()) {
         app.open_guard.clear_crashed();
@@ -1648,6 +1733,7 @@ async fn export_video(
     accent: Option<String>,
     quality: Option<String>,
     cover_art: Option<String>,
+    template: Option<String>,
     wrap_tail: Option<bool>,
     auto_tail: Option<bool>,
 ) -> R<Value> {
@@ -1674,7 +1760,7 @@ async fn export_video(
     let look = actions::VideoLook::parse(
         &json!({
             "container": container, "portrait": portrait, "resolution": resolution,
-            "fps": fps, "accent": accent, "quality": quality,
+            "fps": fps, "accent": accent, "quality": quality, "template": template,
         }),
         Path::new(&format!("v.{ext}")),
     )?;
@@ -1884,9 +1970,59 @@ async fn plugin_search_folders(path: Option<std::path::PathBuf>, remove: Option<
 }
 
 #[tauri::command]
-async fn plugin_scan(app: St<'_>, rescan: bool) -> R<plugins::ScanResult> {
+async fn plugin_scan(app: St<'_>, rescan: bool, retry: Option<plugins::ScanRetry>) -> R<plugins::ScanResult> {
     let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || actions::plugin_scan(&*a, rescan)).await.map_err(es)?
+    tauri::async_runtime::spawn_blocking(move || match retry {
+        Some(retry) => a.plugins.scan_inventory(false, Some(&retry)),
+        None => actions::plugin_scan(&*a, rescan),
+    })
+    .await
+    .map_err(es)?
+}
+
+/// Plugin Store: the free-plugin catalog for this computer (a day-old copy unless `refresh`).
+#[tauri::command]
+async fn store_catalog(refresh: bool) -> R<plugin_store::StoreCatalog> {
+    tauri::async_runtime::spawn_blocking(move || actions::store_catalog(refresh)).await.map_err(es)?
+}
+
+/// Plugin Store: installs `id` (progress: `store-progress`), then rescans. `store_cancel` stops the download.
+#[tauri::command]
+async fn store_install(app: St<'_>, handle: AppHandle, id: String) -> R<plugin_store::StoreCatalog> {
+    app.store_cancel.store(false, Ordering::Relaxed);
+    let a = app.inner().clone();
+    let (h, pid) = (handle.clone(), id.clone());
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        actions::store_install(&*a, &pid, &a.store_cancel, &|done, total| {
+            let _ = h.emit("store-progress", json!({ "id": pid, "done": done, "total": total }));
+        })
+    })
+    .await
+    .map_err(es)?;
+    if let Err(e) = &res {
+        let _ = handle.emit("store-progress", json!({ "id": id, "done": 0, "total": 0, "error": e }));
+    }
+    res
+}
+
+#[tauri::command]
+async fn store_cancel(app: St<'_>) -> R<()> {
+    app.store_cancel.store(true, Ordering::Relaxed);
+    Ok(())
+}
+
+#[tauri::command]
+async fn store_uninstall(app: St<'_>, id: String) -> R<plugin_store::StoreCatalog> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::store_uninstall(&*a, &id)).await.map_err(es)?
+}
+
+/// Plugin Store: opens a plugin's `homepage`, `source`, `donate` or `download` page (or the
+/// catalog's own `list` page) in the system browser. The link is taken from the catalog.
+#[tauri::command]
+async fn store_open(id: String, which: String) -> R<()> {
+    let url = tauri::async_runtime::spawn_blocking(move || plugin_store::link(&id, &which)).await.map_err(es)??;
+    links::open_browser(&url)
 }
 
 #[tauri::command]
@@ -1990,7 +2126,8 @@ async fn plugin_crash_suspects(app: St<'_>) -> R<Vec<plugins::CrashSuspect>> {
 /// Keep a plugin's module out of future scans (the follow-up to `plugin_crash_suspects`).
 #[tauri::command]
 async fn plugin_block(app: St<'_>, format: String, path: String) -> R<()> {
-    app.plugins.block(&format, &path)
+    let plugins = app.plugins.clone();
+    tauri::async_runtime::spawn_blocking(move || plugins.block(&format, &path)).await.map_err(es)?
 }
 
 #[tauri::command]
@@ -2380,6 +2517,10 @@ pub fn run(project_arg: Option<&str>) {
             project_key,
             auto_vocal_plan,
             bake_rider,
+            render_voice,
+            voice_banks,
+            voice_bank_install,
+            voice_g2p_install,
             trim_clip,
             make_unique,
             clip_sample,
@@ -2387,6 +2528,7 @@ pub fn run(project_arg: Option<&str>) {
             relink_sources,
             relink_search,
             midi,
+            musicxml,
             fx_chain,
             mix_assist,
             flatten_comp,
@@ -2454,6 +2596,11 @@ pub fn run(project_arg: Option<&str>) {
             pick_cover_art,
             export_cancel,
             plugin_scan,
+            store_catalog,
+            store_install,
+            store_cancel,
+            store_uninstall,
+            store_open,
             plugin_search_folders,
             plugin_thumbnail,
             plugin_add,
@@ -2606,6 +2753,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         cli: Mutex::new(cli_shim::install()),
         export_cancel: AtomicBool::new(false),
         stems_cancel: AtomicBool::new(false),
+        store_cancel: AtomicBool::new(false),
         cleanup_cancel: AtomicBool::new(false),
         model_error: Mutex::new(None),
         session: Mutex::new(None),
@@ -2634,6 +2782,10 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     let mh = tapp.handle().clone();
     wave_vst3::set_main_thread_executor(move |job| {
         let _ = mh.run_on_main_thread(job);
+    });
+    let ch = tapp.handle().clone();
+    wave_clap::set_main_thread_executor(move |job| {
+        let _ = ch.run_on_main_thread(job);
     });
     // Linux: GTK's loop reads the plugin windows' X11 connection and serves the plugins' IRunLoop
     #[cfg(target_os = "linux")]

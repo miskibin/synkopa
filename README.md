@@ -38,9 +38,9 @@ Get the package for your system from the [latest release](https://github.com/mis
 
 | Platform | Package | Audio | Third-party plugins |
 | --- | --- | --- | --- |
-| **Windows** | `-setup.exe` installer | WASAPI, ASIO | VST3 instruments & effects |
-| **Linux** | `.deb`, `.rpm`, `.AppImage` | ALSA, JACK (incl. PipeWire JACK) | VST3 instruments & effects, LV2 effects |
-| **macOS** | `.dmg` (Apple Silicon, macOS 13.4+) | Core Audio | VST3 instruments & effects |
+| **Windows** | `-setup.exe` installer | WASAPI, ASIO | VST3 & CLAP instruments & effects |
+| **Linux** | `.deb`, `.rpm`, `.AppImage` | ALSA, JACK (incl. PipeWire JACK) | VST3 & CLAP instruments & effects, LV2 effects |
+| **macOS** | `.dmg` (Apple Silicon, macOS 13.4+) | Core Audio | VST3 & CLAP instruments & effects |
 
 > [!NOTE]
 > **First launch.** The macOS build is not notarized yet: open it once, then allow it in System Settings → Privacy & Security → **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/Synkopa.app`. The AppImage needs `chmod +x`. If Windows SmartScreen appears, choose **More info → Run anyway**.
@@ -90,6 +90,10 @@ And one thing no screenshot shows: a [`synkopa` command](#scripting-and-ai-agent
 
 In the box: a wavetable synth, 17 sampled instruments from open recordings, a slice-mode sampler and 26 effects. The full list is in [FEATURES.md](FEATURES.md); more instrument and effect windows are on the [website](https://miskibin.github.io/synkopa/#plugins).
 
+**Need more? Free plugins in one click.** **File ▸ Get free plugins…** installs free VST3 instruments and effects from [awesome-free-vst](https://github.com/miskibin/awesome-free-vst) ([browse it](https://miskibin.github.io/awesome-free-vst/)), an open catalog where every plugin is installed and played in Synkopa on Windows and Linux before it is listed. You see whether it works on your system, its editor and its GitHub stars before you click **Install**, and the download is checked against the catalog's SHA-256. Know a plugin that is missing? [Submit it](https://github.com/miskibin/awesome-free-vst/issues/new?template=submit-plugin.yml); a bot tests it and opens the pull request.
+
+<p align="center"><img src="site/img/readme/plugin-store.webp" width="100%" alt="The Free plugins window: free VST3 plugins with their editor screenshots and GitHub stars, OB-Xf selected with a Works in Synkopa result and an Install button"></p>
+
 ## Who makes it, and how
 
 ![From the first FL Studio in 2010 to Synkopa in 2026](site/img/journey.svg)
@@ -131,7 +135,7 @@ Full reference, the Claude Code plugin and other hosts: [`docs/cli.md`](docs/cli
 Version 0.9, with frequent releases. It covers a complete beat and vocal session. Not there yet:
 
 - no import of FL Studio projects (`.flp`); bring stems, MIDI or samples over instead;
-- no CLAP, AU or LV2 instruments; on macOS, VST3 plugins use Synkopa's parameter controls instead of their own editor;
+- no AU or LV2 instruments yet;
 - no Session view or clip launching, so it does not replace Ableton Live or Bitwig for that;
 - macOS is Apple Silicon only and not notarized yet.
 
@@ -145,7 +149,7 @@ Yes. AGPL-3.0 covers Synkopa's source code, not the audio, stems or MIDI you exp
 <details>
 <summary><b>Can it replace FL Studio?</b></summary>
 
-For beatmaking, recording, vocal tuning and mixing with the built-in tools and VST3/LV2 plugins, it covers the core FL Studio workflow, including on Linux where FL Studio has no native build. It cannot open `.flp` files or run FL Studio's own stock plugins.
+For beatmaking, recording, vocal tuning and mixing with the built-in tools and VST3/CLAP/LV2 plugins, it covers the core FL Studio workflow, including on Linux where FL Studio has no native build. It cannot open `.flp` files or run FL Studio's own stock plugins.
 </details>
 
 <details>
@@ -157,7 +161,7 @@ Yes. There is no account, subscription or cloud API. Stem separation (HTDemucs, 
 <details>
 <summary><b>Which audio interfaces, MIDI controllers and plugins are supported?</b></summary>
 
-WASAPI and ASIO on Windows, ALSA and JACK (including PipeWire's JACK) on Linux, Core Audio on macOS, with duplex recording and measured latency compensation. Standard MIDI keyboards and controllers work for live input and recording. Plugins: VST3 instruments and effects on all three systems and LV2 effects on Linux (needs `liblilv`, which the `.deb` and `.rpm` install), scanned out of process, with plugin delay compensation.
+WASAPI and ASIO on Windows, ALSA and JACK (including PipeWire's JACK) on Linux, Core Audio on macOS, with duplex recording and measured latency compensation. Standard MIDI keyboards and controllers work for live input and recording. Plugins: VST3 and CLAP instruments and effects on all three systems and LV2 effects on Linux (needs `liblilv`, which the `.deb` and `.rpm` install), scanned out of process, with plugin delay compensation.
 </details>
 
 ## Build and contribute
@@ -173,6 +177,10 @@ Prerequisites, ASIO, the repository layout and tests are in [BUILDING.md](BUILDI
 ## Credits
 
 Special thanks to [@rebizu](https://github.com/rebizu) for architectural reviews, engine/mock parity tests, the Piano Roll tool refactor and ongoing plugin UX work. Thanks to everyone contributing code, reviews and bug reports: see the [contributors](https://github.com/miskibin/synkopa/graphs/contributors).
+
+Hosting sponsored by [Simafri](https://www.simafri.com/en/managed-vps/) (managed VPS)
+
+The VPS will host Synkopa’s public browser demo.
 
 Third-party components and sample credits are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). FL Studio is a trademark of Image-Line; Synkopa is not affiliated with it.
 

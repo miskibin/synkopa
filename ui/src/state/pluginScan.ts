@@ -2,7 +2,7 @@
 // Channel Rack's instrument menus (VST3 instruments). A rescan opens only modules it has not seen.
 import { createSignal } from '../lib/reactive';
 import { be } from '../api/backend';
-import type { PluginScan } from '../api/types';
+import type { PluginScan, PluginScanTarget } from '../api/types';
 import { say } from './ui';
 
 const [scan, setScan] = createSignal<PluginScan | null>(null);
@@ -17,10 +17,20 @@ export function requestPluginScan(rescan: boolean, foldersChanged = false): Prom
     if (!rescan || (probing && !foldersChanged)) return scanning;
     return scanning.catch(() => undefined).then(() => requestPluginScan(true));
   }
+  return beginScan(rescan);
+}
+
+/** Retry exactly one module, keeping the previous inventory visible while it runs. */
+export function retryPluginScan(target: PluginScanTarget): Promise<PluginScan> {
+  if (scanning) return scanning.catch(() => undefined).then(() => retryPluginScan(target));
+  return beginScan(false, target);
+}
+
+function beginScan(rescan: boolean, retry?: PluginScanTarget): Promise<PluginScan> {
   const previous = scan();
   probing = rescan;
   if (rescan) setScan(null);
-  scanning = be().pluginScan(rescan).then(r => { setScan(r); return r; })
+  scanning = (retry ? be().pluginScan(false, retry) : be().pluginScan(rescan)).then(r => { setScan(r); return r; })
     .catch(e => { setScan(previous); throw e; })
     .finally(() => { scanning = null; });
   return scanning;

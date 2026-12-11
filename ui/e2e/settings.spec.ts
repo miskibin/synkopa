@@ -36,7 +36,8 @@ test('File opens the demo only after confirming unsaved changes', async ({ app }
   await pollEngine(app, s => s.project.patterns[0].len).toBe(original.patterns[0].len + 4);
   const openDemo = async () => {
     await app.getByRole('menuitem', { name: 'File', exact: true }).click();
-    await app.getByRole('menuitem', { name: 'Open demo project', exact: true }).click();
+    await app.getByRole('menuitem', { name: 'Open recent', exact: true }).hover();
+    await app.getByRole('menuitem', { name: 'Demo project', exact: true }).click();
     await expect(app.getByText(/Save before opening the demo project/)).toBeVisible();
   };
   await openDemo();
@@ -75,4 +76,28 @@ test('Plugin settings remember an extra search folder across tab switches and re
   await dialog.getByRole('button', { name: /^Remove folder/ }).click();
   await expect(dialog.getByRole('button', { name: /^Remove folder/ })).toHaveCount(0);
   await expect(find).toBeEnabled();
+});
+
+test('Plugin settings explain skipped plugins and retry only the selected module', async ({ app }) => {
+  await app.evaluate(() => {
+    const mock = (window as unknown as { __waveMock: import('../src/api/mock').MockBackend }).__waveMock;
+    mock.scanProblems = [
+      { format: 'vst3', path: 'C:\\VST3\\Recoverable Synth.vst3', blocked: true },
+      { format: 'clap', path: 'C:\\CLAP\\Broken Effect.clap', blocked: false, reason: 'Missing a plugin dependency' },
+    ];
+  });
+  await app.getByRole('menuitem', { name: 'File', exact: true }).click();
+  await app.getByRole('menuitem', { name: 'Settings…', exact: true }).click();
+  const dialog = app.getByRole('dialog', { name: 'Settings' });
+  await dialog.getByRole('tab', { name: 'Plugins', exact: true }).click();
+  await dialog.getByText('Scan problems (2)', { exact: true }).click();
+  await expect(dialog.getByText('Missing a plugin dependency')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Find installed plugins' }).click();
+  await expect(dialog.getByText('Scan problems (2)', { exact: true })).toBeVisible();
+  await dialog.getByText('Scan problems (2)', { exact: true }).click();
+  await dialog.getByRole('button', { name: 'Retry scan for Recoverable Synth.vst3' }).click();
+  await expect(dialog.getByText('Recoverable Synth.vst3 is now available.')).toBeVisible();
+  await expect(dialog.getByText('Scan problems (1)', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Missing a plugin dependency')).toBeVisible();
+  await expect(dialog.getByText('Recoverable Synth', { exact: true })).toBeVisible();
 });

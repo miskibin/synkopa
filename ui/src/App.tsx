@@ -8,6 +8,7 @@ import { For, Show } from 'solid-js';
 import { effect, onCleanup, onMount, watch } from './lib/reactive';
 import { be } from './api/backend';
 import { baseName } from './lib/format';
+import { isProjectPath } from './lib/paths';
 import { typingIn } from './lib/keys';
 import { awayZone, releasesFocus } from './lib/focusZone';
 import { snapRes } from './lib/snap';
@@ -47,7 +48,10 @@ import { channels } from './state/pattern';
 import { MusicDialog } from './views/MusicDialog';
 import { GenerateHost } from './views/GenerateDialog';
 import { NewProjectDialog } from './views/NewProjectDialog';
+import { GuidePicker, GuideShell } from './views/Guide';
+import { G, guiding } from './state/guide';
 import { StemsDialog } from './views/StemsDialog';
+import { PluginStore } from './views/PluginStore';
 import { CleanupDialog } from './views/CleanupDialog';
 import { AudioMidiDialog } from './views/AudioMidiDialog';
 import { MidiMapsDialog } from './views/MidiMapsDialog';
@@ -56,6 +60,7 @@ import { MissingAudio } from './views/MissingAudio';
 import { LfoDialog } from './views/LfoDialog';
 import { PluginCrash } from './views/PluginCrash';
 import { MidiImport } from './views/MidiImport';
+import { MusicXmlImport } from './views/MusicXmlImport';
 import { FxPickerHost, openFxPicker } from './views/FxPicker';
 import { FxChainsHost } from './views/FxChains';
 import { ChannelRack, rackKeys } from './views/ChannelRack';
@@ -374,6 +379,7 @@ export function App() {
       onSurfaceRemoved(w => { if (activeSurface() === w) onBlur(); }),
     ];
     let offDrop: (() => void) | null = null;
+    let dragged: string[] = [];
     be().onOsDrop(ev => {
       if (U.openingProject) return;
       // a detached panel's window: the drop is hit-tested in its document (gone: nothing to drop on)
@@ -383,11 +389,28 @@ export function App() {
         try { if (!w || w.closed) return; doc = w.document; } catch { return; }
       }
       const inMain = doc === document;
-      // over the Channel Rack the row it lands on is marked; anywhere else the Playlist's drop hint shows
-      // (not over a detached window: the Playlist is not there)
-      if (ev.type === 'over') { const rack = osDragOver(ev.x, ev.y, ev.paths, doc); const hint = inMain && !rack; if (U.dragOver !== hint) setU('dragOver', hint); }
-      else if (ev.type === 'leave') { osDragEnd(); setU('dragOver', false); }
-      else { setU('dragOver', false); if (ev.paths.length) osDrop(ev.paths, ev.x, ev.y, U.alt, doc); else osDragEnd(); }
+      // a project (.synkopa, or a shared project .zip) opens wherever it lands: no rack row, no audio hint.
+      // The system names what is dragged only when it enters; the moves that follow may carry no paths.
+      if (ev.type === 'over') {
+        if (ev.paths.length) dragged = ev.paths;
+        const project = dragged.some(isProjectPath);
+        if (U.dragProject !== project) setU('dragProject', project);
+        // over the Channel Rack the row it lands on is marked; anywhere else the Playlist's drop hint shows
+        // (not over a detached window: the Playlist is not there)
+        let rack = false;
+        if (project) osDragEnd(); else rack = osDragOver(ev.x, ev.y, ev.paths, doc);
+        const hint = inMain && !rack;
+        if (U.dragOver !== hint) setU('dragOver', hint);
+      }
+      else if (ev.type === 'leave') { dragged = []; osDragEnd(); setU({ dragOver: false, dragProject: false }); }
+      else {
+        dragged = [];
+        setU({ dragOver: false, dragProject: false });
+        const project = ev.paths.find(isProjectPath);
+        if (project) { osDragEnd(); void A.projectOpen(project); }
+        else if (ev.paths.length) osDrop(ev.paths, ev.x, ev.y, U.alt, doc);
+        else osDragEnd();
+      }
     }).then(u => { offDrop = u; });
     onCleanup(() => {
       for (const off of offInput) off();
@@ -421,6 +444,10 @@ export function App() {
   return (
     <>
     <div class="app" inert={U.openingProject} onContextMenu={e => e.preventDefault()}>
+      <Show when={G.open}>
+        <Show when={G.stage} fallback={<GuidePicker />}><GuideShell /></Show>
+      </Show>
+      <Show when={!guiding()}>
       <Toolbar />
       <div class="stage">
         <Workspace />
@@ -428,6 +455,9 @@ export function App() {
           <WindowBoundary name={tl('c.mv.mixer')} class="mixview" close={leaveMixView}><MixView /></WindowBoundary>
         </Show>
       </div>
+      </Show>
+      {/* the sound windows (sample editor, channel settings, effects) open over the guided start
+          too; its Channel Rack and Piano roll are its own, docked into its frame */}
       {/* the editors float outside the window layer (own z order, see outerZ); F5 tucks them away too */}
       {/* each window steps behind the workspace on its own (`tucked`): it stays mounted, only not drawn */}
       <div class="outerwins">
@@ -445,9 +475,9 @@ export function App() {
             </WindowBoundary>
           </div>
         )}</For>
-        <Show when={!docked('rack') && !detached('rack')}><div class={['tuck', { hidden: tucked(U.rackWin?.z) }]}><ChannelRack z={U.rackWin ? plugRank(U.rackWin.z) : 1} /></div></Show>
-        <Show when={!docked('roll') && !detached('roll')}><div class={['tuck', { hidden: tucked(U.rollWin?.z) }]}><PianoRoll z={U.rollWin ? plugRank(U.rollWin.z) : 1} /></div></Show>
-        <Show when={mixFloating()}>
+        <Show when={!guiding() && !docked('rack') && !detached('rack')}><div class={['tuck', { hidden: tucked(U.rackWin?.z) }]}><ChannelRack z={U.rackWin ? plugRank(U.rackWin.z) : 1} /></div></Show>
+        <Show when={!guiding() && !docked('roll') && !detached('roll')}><div class={['tuck', { hidden: tucked(U.rollWin?.z) }]}><PianoRoll z={U.rollWin ? plugRank(U.rollWin.z) : 1} /></div></Show>
+        <Show when={!guiding() && mixFloating()}>
           <div class={['tuck', { hidden: tucked(U.mixWin.z) }]}>
             <WindowBoundary name={tl('c.mv.mixer')} class="patwin mixwin" geom={() => U.mixWin} z={plugRank(U.mixWin.z)} front={mixFront} close={hideMixer} closeTip={tl('c.mv.hideTip')}
               move={(x, y) => setU('mixWin', w => ({ ...w, x, y }))}>
@@ -456,7 +486,7 @@ export function App() {
           </div>
         </Show>
       </div>
-      <DockGuides />
+      <Show when={!guiding()}><DockGuides /></Show>
       <DetachedPanes />
       <NotebookHost />
       {/* a drag's label, in the window the drag is in (a detached panel's too) */}
@@ -481,11 +511,13 @@ export function App() {
       <MusicDialog />
       <NewProjectDialog />
       <StemsDialog />
+      <PluginStore />
       <CleanupDialog />
       <GenerateHost />
       <AudioMidiDialog />
       <MidiMapsDialog />
       <MidiImport />
+      <MusicXmlImport />
       <AudioToast />
       <Notice />
       <MissingAudio />

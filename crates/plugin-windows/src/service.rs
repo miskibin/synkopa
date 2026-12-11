@@ -19,7 +19,10 @@ use crate::win32 as backend;
 #[cfg(target_os = "linux")]
 use crate::x11 as backend;
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+use crate::macos as backend;
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 use crate::unsupported as backend;
 
 use crate::header::{Ctl, Header, Part, Strip};
@@ -130,9 +133,18 @@ pub enum WindowError {
     #[error("plugin windows are owned by thread {owner:?}; this call came from {caller:?}")]
     WrongThread { owner: ThreadId, caller: ThreadId },
 
-    /// This platform has no plugin-window backend (macOS).
+    /// This platform has no plugin-window backend.
     #[error("native plugin windows are not implemented on this platform")]
     Unsupported,
+
+    /// macOS: AppKit windows exist only on the process's main thread, and the service was
+    /// created elsewhere.
+    #[error("plugin windows on macOS are opened on the main thread only")]
+    NotMainThread,
+
+    /// The platform refused in a way it does not number (macOS).
+    #[error("could not create the plugin window: {what}")]
+    Platform { what: String },
 
     /// Linux: no X server to open plugin windows on. Plugin editors embed into X11 windows
     /// only; under Wayland that is XWayland.
@@ -348,7 +360,7 @@ fn chan_event(tag: u64, event: &ChanEvent) {
 }
 
 /// The header's gear was clicked on the window tagged `tag`. UI thread (called by backends).
-#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(dead_code))]
 pub(crate) fn settings_requested(tag: u64) {
     let handler = SETTINGS.with(|h| h.borrow().clone());
     match handler {
@@ -361,7 +373,7 @@ pub(crate) fn settings_requested(tag: u64) {
 type PinnedHandler = Rc<dyn Fn(u64, bool)>;
 
 /// The header's pin was clicked on the window tagged `tag`, now `pinned`. UI thread (called by backends).
-#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(dead_code))]
 pub(crate) fn pinned_requested(tag: u64, pinned: bool) {
     let handler = PINNED.with(|h| h.borrow().clone());
     match handler {
@@ -757,7 +769,7 @@ impl Drop for Window {
 
 /// State every window procedure needs. Boxed and owned by the native window,
 /// freed when it is destroyed.
-#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(dead_code))]
 pub(crate) struct WindowState {
     pub(crate) events: Sender<WindowEvent>,
     pub(crate) ticks: Arc<AtomicU64>,
@@ -775,7 +787,7 @@ pub(crate) struct WindowState {
     last_insert_click: std::cell::Cell<Option<std::time::Instant>>,
 }
 
-#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(dead_code))]
 impl WindowState {
     pub(crate) fn new(options: &WindowOptions, events: Sender<WindowEvent>, ticks: Arc<AtomicU64>) -> Self {
         Self {
@@ -991,13 +1003,13 @@ impl WindowState {
     }
 
     /// Whether a press on the strip is held (the backend keeps the pointer).
-    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+    #[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(dead_code))]
     pub(crate) fn pressing(&self) -> bool {
         self.press.get().is_some()
     }
 
     /// The pinned state the header shows right now.
-    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+    #[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(dead_code))]
     pub(crate) fn pinned(&self) -> bool {
         self.header.borrow().pinned
     }
@@ -1074,7 +1086,7 @@ mod tests {
         assert_eq!(service.close_all(), 0);
     }
 
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     #[test]
     fn without_a_backend_opening_is_unsupported_and_says_so() {
         let service = Service::new();
@@ -1333,7 +1345,7 @@ mod tests {
         // a click: the list, placed at the box on screen
         state.pointer_down(600, x, 15, 1.0, Button::Left, NO_MODS);
         state.pointer_up(600, x, 15, 1.0, (100, 200));
-        let (top, bh) = crate::header::box_rows(30, 1.0);
+        let (top, bh) = crate::header::box_rows(crate::header::height(1.0) as i32, 1.0);
         assert_eq!(seen.borrow()[0].1, ChanEvent::InsertMenu { at: [100 + x0, 200 + top, 100 + x1, 200 + top + bh] });
         // a second click right after: show the insert in the mixer
         state.pointer_down(600, x, 15, 1.0, Button::Left, NO_MODS);

@@ -63,4 +63,5 @@ within 1 cent of the intended notes.
 
 When adding or renaming a guide, update `scripts/update-doc-navigation.py` and run
 `python3 scripts/update-doc-navigation.py` to refresh the static sidebars and sitemap.
-Deployment serves the resulting files directly.
+GitHub Pages adds the production canonical URLs and the homepage’s GoatCounter tracker to the
+assembled guide before generating its sitemap. Source HTML and local previews are unchanged.

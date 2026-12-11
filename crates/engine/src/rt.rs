@@ -2467,7 +2467,7 @@ impl Rt {
                 }
                 Cmd::Stop => {
                     self.stop_transport_preview();
-                    self.stop(false);
+                    self.stop_and_release_keys();
                 }
                 Cmd::Silence => self.silence(),
                 Cmd::Flags { metro, monitor } => {
@@ -2649,12 +2649,7 @@ impl Rt {
                     self.synths.set_bend(st);
                     self.plugs.set_bend(st);
                 }
-                Cmd::MidiOff => {
-                    self.live.all_off();
-                    self.voices.all_notes_off();
-                    self.synths.all_notes_off();
-                    self.plugs.all_notes_off();
-                }
+                Cmd::MidiOff => self.release_keys(),
                 Cmd::MidiMod(v) => {
                     self.synths.set_wheel(v);
                     self.plugs.set_wheel(v);
@@ -2729,6 +2724,10 @@ impl Rt {
                     // stop() would not flush)
                     if self.pat_play.is_some() && !self.playing {
                         self.mout_stop_flush();
+                    }
+                    // the loop stops (Space in PAT mode): every held key is let go, as on Stop
+                    if id.is_none() && self.pat_play.is_some() {
+                        self.release_keys();
                     }
                     if id.is_some() && self.pat_play == id {
                         // a jump inside a playing loop: what sounds now must not ring on
@@ -3003,6 +3002,21 @@ impl Rt {
         self.mout_flush_pending = None;
     }
 
+    /// Every held key is let go (live keys, the pedal): what sounds goes into its release.
+    fn release_keys(&mut self) {
+        self.live.all_off();
+        self.voices.all_notes_off();
+        self.synths.all_notes_off();
+        self.plugs.all_notes_off();
+    }
+
+    /// An explicit transport Stop (including during a take) lets go of held keys.
+    /// Releases and effects still ring out rather than being cut.
+    fn stop_and_release_keys(&mut self) {
+        self.stop(false);
+        self.release_keys();
+    }
+
     fn stop(&mut self, at_end: bool) {
         let was = self.playing || self.pat_play.is_some();
         if was {
@@ -3089,7 +3103,7 @@ impl Rt {
         // While playing after punch-out, keep the run's extent until the take has landed.
         self.rec_start = f64::INFINITY;
         if stop {
-            self.stop(false);
+            self.stop_and_release_keys();
         }
         if self.rec_drain == 0 {
             self.shared.finishing_take.store(false, Release);

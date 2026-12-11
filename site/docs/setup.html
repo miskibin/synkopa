@@ -52,6 +52,7 @@
           <ul>
             <li><a href="record.html">Record &amp; comp</a></li>
             <li><a href="vocal-production.html">Produce vocals</a></li>
+            <li><a href="voice.html">Bake sung lyrics</a></li>
             <li><a href="mix.html">Mix &amp; route</a></li>
             <li><a href="automation.html">Automate controls</a></li>
             <li><a href="mastering.html">Master &amp; measure</a></li>
@@ -89,9 +90,9 @@
           <table class="windows">
             <thead><tr><th>Your computer</th><th>Download</th><th>What works</th></tr></thead>
             <tbody>
-              <tr><td><strong>Windows</strong></td><td>The file ending in <code>-setup.exe</code></td><td>Everything, including VST3 plugins and ASIO audio interfaces</td></tr>
-              <tr><td><strong>Mac</strong> with Apple Silicon (M1 or later), macOS 13.4 or newer</td><td>The <code>.dmg</code> file</td><td>Core Audio and Apple Silicon or Universal VST3 instruments and effects, with Synkopa’s parameter controls</td></tr>
-              <tr><td><strong>Linux</strong>: Ubuntu 22.04, Debian 12 or a newer distribution</td><td><code>.deb</code>, <code>.rpm</code> or <code>.AppImage</code></td><td>Everything, including VST3 plugins and LV2 effects</td></tr>
+              <tr><td><strong>Windows</strong></td><td>The file ending in <code>-setup.exe</code></td><td>Everything, including VST3 &amp; CLAP plugins and ASIO audio interfaces</td></tr>
+              <tr><td><strong>Mac</strong> with Apple Silicon (M1 or later), macOS 13.4 or newer</td><td>The <code>.dmg</code> file</td><td>Core Audio and Apple Silicon or Universal VST3 &amp; CLAP instruments and effects, with their own editor windows</td></tr>
+              <tr><td><strong>Linux</strong>: Ubuntu 22.04, Debian 12 or a newer distribution</td><td><code>.deb</code>, <code>.rpm</code> or <code>.AppImage</code></td><td>Everything, including VST3 &amp; CLAP plugins and LV2 effects</td></tr>
             </tbody>
           </table>
 
@@ -123,14 +124,14 @@
 
         <section>
           <h2 id="welcome">2. Start Synkopa and play the demo</h2>
-          <p>The first time you start Synkopa, it shows <strong>Welcome to Synkopa</strong> and offers a finished song. Playing it is the quickest way to check that your sound works.</p>
+          <p>The first time you start Synkopa, it opens <strong>Make your first beat</strong>, the <a href="first-song.html#guided">guided start</a>. To check your sound first with a finished song, click <strong>Listen to the demo song</strong> at the bottom of that screen.</p>
           <ol>
-            <li>Click <strong>Open demo project</strong>.<span class="result">OBSIDIAN 2093, a 40-bar trap song, opens.</span></li>
+            <li>Click <strong>Listen to the demo song</strong>.<span class="result">OBSIDIAN 2093, a 40-bar trap song, opens.</span></li>
             <li>Press <kbd>Space</kbd>.<span class="result">You hear the song and a line (the playhead) moves across the Playlist, the big timeline in the middle.</span></li>
             <li>Press <kbd>Space</kbd> again to stop.</li>
           </ol>
-          <p>Clicked <strong>Start empty</strong> instead, or the welcome did not appear? Choose <strong>File → Open demo project</strong>. It works the same at any time.</p>
-          <div class="note"><p>Would you rather make something of your own right away? Click <strong>New project…</strong>, pick a genre under <strong>Factory templates</strong>, and Synkopa writes a short playable arrangement — drums, bass, chords and a melody as regular, editable patterns. <a href="first-song.html#sketch">Start from a sketch</a> walks through it.</p></div>
+          <p>Already past that screen? Choose <strong>File → Open recent → Demo project</strong>. It works the same at any time, and <strong>Help → Guided start…</strong> brings the guided start back.</p>
+          <div class="note"><p>Would you rather make something of your own right away? Choose <strong>File → New from template…</strong>, pick a genre under <strong>Factory templates</strong>, and Synkopa writes a short playable arrangement — drums, bass, chords and a melody as regular, editable patterns. <a href="first-song.html#sketch">Start from a sketch</a> walks through it.</p></div>
           <div class="note"><p>Heard the song? Your setup is done. Go to <a href="basics.html">How Synkopa works</a>, or straight to <a href="first-song.html">Make your first song</a>. If the playhead moved but you heard nothing, continue with the next step.</p></div>
         </section>
 
@@ -248,6 +249,19 @@
           </ol>
           <p>To check right now, choose <strong>Help → Check for updates</strong>. If a new version is available, click <strong>Download update</strong>, then <strong>Restart and install</strong> when it is ready. To stop automatic updates, turn off <strong>Update automatically</strong> in <strong>File → Settings… → Updates</strong>; the same page shows your version, as does <strong>Help → About Synkopa</strong>.</p>
           <p>If the connection drops during the download, Synkopa waits a moment and continues where it stopped. If it still cannot finish, <strong>Try again</strong> also continues from there instead of starting over. If an update fails, the version you have keeps working. You can install the newest version from the <a href="../#download">Synkopa downloads</a>.</p>
+        </section>
+
+        <section>
+          <h2 id="voices">Install a voicebank (singing voices)</h2>
+          <p><a href="voice.html">Bake sung lyrics</a> sings a pattern's lyrics through a <dfn>DiffSinger voicebank</dfn>. Banks are never bundled — each carries its own licence, and several are free to use with attribution. Open the <strong>Library</strong> panel's Voicebanks section and press <strong>Install</strong> — the bank's licence shows before the download starts, and the credit to carry is written beside it. (A bank you already have as a zip installs by dropping its folder — the one with <code>dsconfig.yaml</code> — into the same folder next to the rest of Synkopa's data:)</p>
+          <div class="table"><table>
+            <tbody>
+              <tr><th>Linux</th><td><code>$XDG_DATA_HOME/WAVE/Voicebanks/<em>BankName</em></code> (or <code>~/.local/share/…</code> when unset)</td></tr>
+              <tr><th>Windows</th><td><code>%LOCALAPPDATA%\WAVE\Voicebanks\<em>BankName</em></code></td></tr>
+              <tr><th>macOS</th><td><code>~/Library/Application Support/WAVE/Voicebanks/<em>BankName</em></code></td></tr>
+            </tbody>
+          </table></div>
+          <p>English lyrics also need OpenUtau's <strong>g2p-arpabet-plus</strong> pack unpacked to <code>…/WAVE/G2P/g2p-arpabet-plus</code>. If a piece is missing, <strong>Bake voice</strong> names the exact path it looked for. The downloads page of a bank (CHiAKI, for example) carries its licence — read it before installing.</p>
         </section>
       </article>
     </main>

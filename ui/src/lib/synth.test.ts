@@ -6,7 +6,7 @@ import { clampSynth, filterDb, MODEL, newSynthChannel, presetState, synthDefault
 
 describe('synth catalog', () => {
   it('has the panel sections in order and complete presets', () => {
-    expect(cat.sections.map(s => s.id)).toEqual(['osc1', 'osc2', 'subnoise', 'unison', 'analog', 'filter', 'ampenv', 'modenv', 'lfo1', 'lfo2', 'matrix', 'voice', 'fx', 'macros']);
+    expect(cat.sections.map(s => s.id)).toEqual(['osc1', 'osc2', 'subnoise', 'unison', 'analog', 'filter', 'ampenv', 'modenv', 'lfo1', 'lfo2', 'matrix', 'voice', 'fx', 'macros', 'arp']);
     const n = synthParams(cat).length;
     expect(cat.presets.length).toBeGreaterThanOrEqual(30);
     for (const p of cat.presets) expect(Object.keys(p.params).length).toBe(n);

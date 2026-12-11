@@ -86,6 +86,21 @@ impl Engine {
         // comp boundary and a take slipped to fix its timing then read what was really
         // recorded there instead of silence.
         let handle = if take.lap.is_some() { (TAKE_HANDLE_SECONDS * sr).round() as usize } else { 0 };
+        // Resolve the take's naming & colour once from the track context (if manually named) or
+        // from the recorded audio itself (Vocal vs Instrument) when recording onto a default track.
+        let mut resolved_track_color: Option<String> = None;
+        let mut take_name_prefix = String::from("Take");
+        let mut track_was_default = false;
+        if let Some(tr) = c.project.tracks.get(take.track) {
+            if !crate::take_kind::is_default_track_name(&tr.name) {
+                take_name_prefix = format!("{} – Take", tr.name.trim());
+                resolved_track_color = Some(tr.color.clone());
+            } else {
+                track_was_default = true;
+            }
+        }
+        let mut classified_role: Option<crate::take_kind::TakeRole> = None;
+        let mut pending_track_update: Option<(String, String, &'static str)> = None;
         for (start, exact, f0, f1) in passes {
             let (a, b) = (f0.saturating_sub(handle), (f1 + handle).min(total));
             let mut data = data[a * 2..b * 2].to_vec();
@@ -95,13 +110,33 @@ impl Engine {
                     data.resize(want, 0.0);
                 }
             }
+            if track_was_default && classified_role.is_none() {
+                let role = crate::take_kind::classify_take(&data, take.sr);
+                classified_role = Some(role);
+                take_name_prefix = role.take_prefix().into();
+                let used: Vec<&str> = c.project.tracks.iter().map(|t| t.color.as_str()).collect();
+                let col = crate::take_kind::next_palette_color(role.palette(), &used).to_string();
+                resolved_track_color = Some(col.clone());
+                let base = role.track_base_name();
+                let existing: Vec<String> = c.project.tracks.iter().map(|t| t.name.to_ascii_lowercase()).collect();
+                let new_name = if !existing.iter().any(|n| n == &base.to_ascii_lowercase()) {
+                    base.to_string()
+                } else {
+                    (2..)
+                        .map(|k| format!("{base} {k}"))
+                        .find(|cand| !existing.iter().any(|n| n == &cand.to_ascii_lowercase()))
+                        .unwrap_or_else(|| base.to_string())
+                };
+                pending_track_update = Some((new_name, col, role.icon()));
+            }
             let pass_secs = (f1 - f0) as f64 / sr;
             let offset = (f0 - a) as f64 / sr * tempo.bpm_at(start.max(0.0)) / 60.0;
             let secs = data.len() as f64 / 2.0 / sr;
             let id = c.project.alloc_id();
-            let n = c.project.sources.iter().filter(|s| s.name.starts_with("Take")).count() + 1;
-            let name = format!("Take {n}");
-            let path = fresh_path(&dir, &format!("{} {}", name, id));
+            let n = c.project.sources.iter().filter(|s| s.name.starts_with(&take_name_prefix)).count() + 1;
+            let name = format!("{take_name_prefix} {n}");
+            let stem = sanitize(&format!("{name} {id}"));
+            let path = fresh_path(&dir, &stem);
             if let Err(e) = write_wav(&path, &data, take.sr) {
                 // a pass whose file did not land is not published either: a source that
                 // points at a missing file would only be discovered at the next save or
@@ -115,7 +150,7 @@ impl Engine {
             c.project.sources.push(Source {
                 id,
                 name,
-                color: "#e05263".into(),
+                color: resolved_track_color.clone().unwrap_or_else(|| "#e05a8a".into()),
                 path: path.display().to_string(),
                 dur: secs,
                 sr: take.sr,
@@ -132,6 +167,15 @@ impl Engine {
         if landed.is_empty() {
             // nothing landed: no undo step for a recording that never made it to disk
             return Err(EngineError::Msg(format!("could not write the recording: {}", failures.join("; "))));
+        }
+        if let Some((new_name, col, icon)) = pending_track_update {
+            if let Some(tr) = c.project.tracks.get_mut(take.track) {
+                tr.name = new_name;
+                tr.color = col;
+                if tr.icon.is_none() {
+                    tr.icon = Some(icon.into());
+                }
+            }
         }
         crate::comp::land_takes(&mut c.project, take.track as u32, &landed);
         let written = if failed > 0 {
@@ -489,7 +533,7 @@ impl Engine {
             name: format!("MIDI take {n}"),
             color,
             len: laid.len,
-            min_len: laid.len,
+            min_len: laid.bar, // derived from the notes: deleting the last ones shrinks the pattern again
             bar: laid.bar,
             notes: laid.notes,
             swing: 0.0,

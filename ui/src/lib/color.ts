@@ -42,15 +42,113 @@ export const SWATCHES = [...CHANNEL_PALETTE, '#5aa9e6', '#69c3d6', '#7c8cf8', '#
  * The colour for a new channel, given the colours already in use (rack order): the least used
  * palette colour, ties broken by palette order, never the same as the last channel's colour.
  */
-export function nextChannelColor(used: string[]): string {
+export function nextChannelColor(used: readonly string[]): string {
+  return nextFromPalette(CHANNEL_PALETTE, used);
+}
+
+function nextFromPalette(palette: readonly string[], used: readonly string[]): string {
   const count = new Map<string, number>();
   for (const c of used) count.set(c.toLowerCase(), (count.get(c.toLowerCase()) ?? 0) + 1);
   const last = used.length ? used[used.length - 1].toLowerCase() : null;
-  let best = CHANNEL_PALETTE[0], bestN = Infinity;
-  for (const c of CHANNEL_PALETTE) {
-    if (c === last) continue;
-    const n = count.get(c) ?? 0;
+  let best = palette[0], bestN = Infinity;
+  for (const c of palette) {
+    if (palette.length > 1 && c.toLowerCase() === last) continue;
+    const n = count.get(c.toLowerCase()) ?? 0;
     if (n < bestN) { best = c; bestN = n; }
   }
   return best;
+}
+
+/**
+ * Semantic colour families keyed by instrument icon id (`INST_ICONS`). Tracks, channels and takes
+ * of the same role stay in a coherent hue family while cycling shades so neighbours still read
+ * apart. Primary hues align with `app/src/stems_actions.rs` (`STEMS`).
+ */
+export const ROLE_PALETTES: Readonly<Record<string, readonly string[]>> = {
+  vocal: ['#e05a8a', '#e05263', '#d9678f', '#ec7ca3'],
+  drums: ['#e8a33d', '#f07f4f', '#e0a44a', '#e8c55a'],
+  bass: ['#8f6ee8', '#9a8cf0', '#7c8cf8', '#a87ce8'],
+  piano: ['#4f8ef7', '#5aa9e6', '#6cc4ff'],
+  guitar: ['#5fbf8a', '#72c77a', '#a3d65f'],
+  synth: ['#c77ddb', '#b574e8', '#d88be3'],
+  sample: ['#47b8a8', '#56c0b8', '#69c3d6'],
+  fx: ['#d4c24e', '#c9d455', '#e2b84f'],
+  bus: ['#8b93a1', '#7c8aa3', '#9aa3b2'],
+  other: ['#4f8ef7', '#47b8a8', '#5fbf8a'],
+};
+
+/** Whether `color` already belongs to `role`'s semantic palette. */
+export function isInRolePalette(role: string | null | undefined, color: string | null | undefined): boolean {
+  if (!role || !color) return false;
+  const pal = ROLE_PALETTES[role];
+  if (!pal) return false;
+  const low = color.toLowerCase();
+  return pal.some(c => c.toLowerCase() === low);
+}
+
+/**
+ * Picks the least-used shade in `role`'s colour family (never repeating the last shade when the
+ * family has more than one), falling back to `nextChannelColor` when `role` is unknown.
+ */
+export function nextRoleColor(role: string | null | undefined, used: readonly string[]): string {
+  const pal = role ? ROLE_PALETTES[role] : undefined;
+  return pal?.length ? nextFromPalette(pal, used) : nextChannelColor(used);
+}
+
+function toHex(r: number, g: number, b: number): string {
+  const c = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return `#${c(r)}${c(g)}${c(b)}`;
+}
+
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rn = r / 255, gn = g / 255, bn = b / 255;
+  const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0);
+  else if (max === gn) h = (bn - rn) / d + 2;
+  else h = (rn - gn) / d + 4;
+  return [h * 60, s, l];
+}
+
+function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  const hn = (((h % 360) + 360) % 360) / 360;
+  if (s <= 1e-6) { const v = Math.round(l * 255); return [v, v, v]; }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const hue2rgb = (t: number) => {
+    const tn = t < 0 ? t + 1 : t > 1 ? t - 1 : t;
+    if (tn < 1 / 6) return p + (q - p) * 6 * tn;
+    if (tn < 1 / 2) return q;
+    if (tn < 2 / 3) return p + (q - p) * (2 / 3 - tn) * 6;
+    return p;
+  };
+  return [hue2rgb(hn + 1 / 3) * 255, hue2rgb(hn) * 255, hue2rgb(hn - 1 / 3) * 255];
+}
+
+/**
+ * Smooth shortest-arc HSL gradient of `count` hex colours from `fromHex` to `toHex` (inclusive).
+ * When one endpoint is achromatic (grey/black/white), it borrows the other endpoint's hue so the
+ * sweep does not detour through red.
+ */
+export function gradientColors(fromHex: string, toHexColor: string, count: number): string[] {
+  if (count <= 0) return [];
+  if (count === 1) return [toHex(...parse(fromHex))];
+  let [h1, s1, l1] = rgbToHsl(...parse(fromHex));
+  let [h2, s2, l2] = rgbToHsl(...parse(toHexColor));
+  if (s1 < 1e-3 && s2 >= 1e-3) h1 = h2;
+  else if (s2 < 1e-3 && s1 >= 1e-3) h2 = h1;
+  let dh = h2 - h1;
+  if (dh > 180) dh -= 360;
+  if (dh < -180) dh += 360;
+  const out: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const t = i / (count - 1);
+    const [r, g, b] = hslToRgb(h1 + dh * t, s1 + (s2 - s1) * t, l1 + (l2 - l1) * t);
+    out.push(toHex(r, g, b));
+  }
+  return out;
 }

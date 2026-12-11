@@ -15,7 +15,34 @@ permissions:
   issues: read
 
 jobs:
+  verify:
+    # A release commit must pass the same-commit CI before an installer reaches users.
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/') || contains(github.event.head_commit.message, '[release]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Require CI for a release commit on main
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # The push launches CI and Release independently; CI may not be listed yet.
+          while true; do
+            if result=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$GITHUB_SHA" -f event=push -f per_page=10 --jq '.workflow_runs | sort_by(.id) | last // {} | [.status // "missing", .conclusion // "pending"] | join(" ")'); then
+              read -r status conclusion <<< "$result"
+              echo "CI for $GITHUB_SHA: $status ($conclusion)"
+              if [[ "$status" == completed ]]; then
+                if [[ "$conclusion" == success ]]; then exit 0; fi
+                echo "::error::CI did not pass for the release commit ($conclusion)"
+                exit 1
+              fi
+            fi
+            sleep 30
+          done
+
   build:
+    needs: verify
     # pushes to main publish only when the commit says so (this session cannot push tags)
     if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/') || contains(github.event.head_commit.message, '[release]')
     strategy:
@@ -64,6 +91,10 @@ jobs:
         run: |
           if (-not (Test-Path "C:\Program Files\LLVM\bin\libclang.dll")) { choco install llvm -y --no-progress }
           echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+      - name: ASIO SDK with retries
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/setup-asio-sdk.ps1
       - uses: pnpm/action-setup@v4
         with: { version: 10 }
       - uses: actions/setup-node@v4
@@ -76,9 +107,21 @@ jobs:
         run: node scripts/build-demo-synth.mjs
       - name: Loop Sketchpad renderers (model weights stay optional)
         uses: ./.github/actions/sketchpad-runtime
-      - name: ONNX Runtime (Linux; loaded at run time, bundled into the packages)
-        if: runner.os == 'Linux'
+      - name: Bundle optional ONNX CPU runtime
+        if: runner.os == 'Linux' || runner.os == 'Windows'
         run: node scripts/fetch-onnxruntime.mjs
+      - name: Stage app-local x64 Visual C++ runtime
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/stage-windows-crt.ps1
+      - name: Windows startup imports must not require ONNX or DirectML
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          pnpm --dir ui build
+          cargo build --locked --release -p wave-app --features asio,custom-protocol
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/check-windows-startup-imports.ps1 target/release/wave-app.exe
       # fail before publishing anything that would not start on the oldest supported systems
       - name: Linux binaries run on glibc 2.35 (Ubuntu 22.04, Debian 12)
         if: runner.os == 'Linux'
@@ -89,6 +132,16 @@ jobs:
           echo "wave-app needs $need"
           newest=$(printf '%s\n%s\n' "$need" GLIBC_2.35 | sort -V | tail -1)
           [ "$newest" = "GLIBC_2.35" ] || { echo "::error::wave-app needs $need, newer than Ubuntu 22.04's glibc 2.35"; exit 1; }
+      # the runner has Homebrew: a crate that links its dylibs (lzma-sys did in 0.9.51) makes the app quit at
+      # launch on every Mac without the same Homebrew package. Only system and bundled libraries may load.
+      - name: macOS binary links only system and bundled libraries
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          cargo build --release -p wave-app
+          otool -L target/release/wave-app
+          bad=$(otool -L target/release/wave-app | tail -n +2 | awk '{print $1}' | grep -v -E '^(/usr/lib/|/System/Library/|@rpath/|@executable_path/|@loader_path/)' || true)
+          [ -z "$bad" ] || { echo "::error::wave-app links libraries a user's Mac does not have: $bad"; exit 1; }
       # The release notes are the CHANGELOG.md section of this version (fails when it is missing). They
       # become the release body and the "notes" the in-app updater shows; see docs/releasing.md.
       # The app shows only what is above the rule; the install tips under it stay on the release page.

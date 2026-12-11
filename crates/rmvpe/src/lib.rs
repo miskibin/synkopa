@@ -47,32 +47,34 @@ pub fn models_dir() -> PathBuf {
     scratch.parent().unwrap_or(&scratch).join("Models")
 }
 
-/// The ONNX Runtime library on Linux (`ort` loads it at run time): `ORT_DYLIB_PATH`, else the
-/// one the installers bundle (`ort/` among the app's resources: `/usr/lib/Synkopa/ort` in the
-/// packages and the AppImage, beside the binary in a portable folder), else, in a debug
-/// build, `app/resources/ort` after `node scripts/fetch-onnxruntime.mjs`.
-#[cfg(target_os = "linux")]
+/// Prefer an explicit runtime, then the installer resources, then the staged debug copy.
+#[cfg(any(target_os = "linux", windows))]
 pub fn ort_library() -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
     const LIB: &str = "libonnxruntime.so.1";
+    #[cfg(windows)]
+    const LIB: &str = "onnxruntime.dll";
     if let Some(p) = std::env::var_os("ORT_DYLIB_PATH") {
         return Some(PathBuf::from(p));
     }
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
-    let mut c = vec![dir.join("ort").join(LIB), dir.join("..").join("lib").join("Synkopa").join("ort").join(LIB)];
+    let mut c = vec![dir.join("ort").join(LIB)];
+    #[cfg(target_os = "linux")]
+    c.push(dir.join("..").join("lib").join("Synkopa").join("ort").join(LIB));
     if cfg!(debug_assertions) {
         c.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/resources/ort").join(LIB));
     }
     c.into_iter().find(|p| p.is_file())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn ort_init() -> Result<ort::environment::EnvironmentBuilder, String> {
-    let lib = ort_library().ok_or("ONNX Runtime is not installed with this build of Synkopa (libonnxruntime.so.1)")?;
+    let lib = ort_library().ok_or("ONNX Runtime is not installed with this build of Synkopa")?;
     ort::init_from(&lib).map_err(|e| format!("{}: {e}", lib.display()))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn ort_init() -> Result<ort::environment::EnvironmentBuilder, String> {
     Ok(ort::init())
 }

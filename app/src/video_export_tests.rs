@@ -97,3 +97,34 @@ fn the_video_look_parses_with_defaults_and_truthful_errors() {
         assert!(err.contains(&format!("`{field}`")), "{field}: {err}");
     }
 }
+
+#[test]
+fn playlist_is_portrait_only_and_preserves_old_defaults() {
+    use crate::actions::VideoLook;
+    use serde_json::json;
+    let out = Path::new("out.mp4");
+    assert!(!VideoLook::parse(&json!({"portrait": true}), out).unwrap().playlist);
+    assert!(VideoLook::parse(&json!({"portrait": true, "template": "playlist"}), out).unwrap().playlist);
+    assert!(VideoLook::parse(&json!({"template": "playlist"}), out).unwrap_err().contains("9:16"));
+    assert!(VideoLook::parse(&json!({"portrait": true, "template": "bogus"}), out).unwrap_err().contains("spectrum"));
+}
+
+#[test]
+fn playlist_card_maps_clip_timing_to_the_selected_range() {
+    use super::{video_project_card, Bounce};
+    use wave_engine::model::TempoPoint;
+    let mut p = wave_engine::Project::sketch();
+    let clip = p.clips.iter_mut().find(|c| c.kind == wave_engine::model::ClipKind::Pat).expect("demo pattern");
+    clip.start = 2.0;
+    clip.len = 5.0;
+    let keep = clip.id;
+    p.clips.retain(|c| c.id == keep);
+    p.bpm = 120.0;
+    p.tempo_points = vec![TempoPoint { beat: 4.0, bpm: 60.0, ramp: false }];
+    let bounce = Bounce { from: 3.0, to: 8.0, tail: 0.0, rate: 48000, wrap: false, auto_tail: false, pattern: None };
+    let card = video_project_card(&p, Some("Night Drive.synkopa"), bounce);
+    assert_eq!(card.title, "Night Drive");
+    assert_eq!(card.duration, 4.5);
+    assert_eq!(card.lanes[0].regions[0].start, 0.0);
+    assert_eq!(card.lanes[0].regions[0].end, 3.5);
+}

@@ -120,11 +120,19 @@ impl Event {
 struct Lfo {
     ph: f32,
     sh: f32,
+    sh_prev: f32,
     out: f32,
     rng: u32,
 }
 
 impl Lfo {
+    fn next_rand(&mut self) -> f32 {
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 17;
+        self.rng ^= self.rng << 5;
+        (self.rng as f32 / u32::MAX as f32) * 2.0 - 1.0
+    }
+
     fn fill(&mut self, wave: u8, hz: f32, sr: f32, out: &mut [f32]) {
         let dt = hz / sr;
         let slew = 1.0 - (-1.0 / (0.002 * sr)).exp();
@@ -149,18 +157,21 @@ impl Lfo {
                         -1.0
                     }
                 }
-                _ => self.sh,
+                4 => self.sh,
+                _ => {
+                    // Wander: smoothstep interpolation between random targets
+                    let s = ph * ph * (3.0 - 2.0 * ph);
+                    self.sh_prev + (self.sh - self.sh_prev) * s
+                }
             };
             // steps (square, S&H) are slewed over ~2 ms so they modulate without clicks
-            self.out = if wave >= 3 { self.out + (v - self.out) * slew } else { v };
+            self.out = if wave == 3 || wave == 4 { self.out + (v - self.out) * slew } else { v };
             *o = self.out;
             self.ph += dt;
             if self.ph >= 1.0 {
                 self.ph -= 1.0;
-                self.rng ^= self.rng << 13;
-                self.rng ^= self.rng >> 17;
-                self.rng ^= self.rng << 5;
-                self.sh = (self.rng as f32 / u32::MAX as f32) * 2.0 - 1.0;
+                self.sh_prev = self.sh;
+                self.sh = self.next_rand();
             }
         }
     }
@@ -191,6 +202,7 @@ pub struct SynthInst {
     chord_from: Option<f32>,
     lfo: [Lfo; 2],
     lfo_buf: [[f32; CHUNK]; 2],
+    lfo_hz: [f32; 2],
     wheel: f32,
     wheel_t: f32,
     bend: f32,
@@ -223,6 +235,76 @@ pub struct SynthInst {
     /// (its address; 0 = none). A replaced bank stops them: their zones are the old bank's.
     rr: u32,
     keys_id: usize,
+    arp: Arp,
+}
+
+#[derive(Clone, Copy, Default)]
+struct ArpKey {
+    id: u32,
+    key: u8,
+    vel: f32,
+    live: bool,
+    pan: f32,
+    fine: f32,
+}
+
+/// Built-in zero-allocation arpeggiator (active when `arp_mode > 0`).
+struct Arp {
+    held: [ArpKey; 16],
+    n: usize,
+    step: usize,
+    rng: u32,
+    next_on: u64,
+    next_off: u64,
+    cur_id: u32,
+}
+
+impl Arp {
+    fn new(seed: u32) -> Self {
+        Self { held: [ArpKey::default(); 16], n: 0, step: 0, rng: seed | 1, next_on: 0, next_off: u64::MAX, cur_id: 0 }
+    }
+
+    fn clear(&mut self) {
+        self.n = 0;
+        self.step = 0;
+        self.next_off = u64::MAX;
+        self.cur_id = 0;
+    }
+
+    fn push(&mut self, k: ArpKey, now: u64) {
+        if let Some(i) = self.held[..self.n].iter().position(|x| x.id == k.id) {
+            self.held[i] = k;
+            return;
+        }
+        if self.n == self.held.len() {
+            self.held.copy_within(1.., 0);
+            self.n -= 1;
+        }
+        let pos = self.held[..self.n].partition_point(|x| x.key <= k.key);
+        self.held.copy_within(pos..self.n, pos + 1);
+        self.held[pos] = k;
+        self.n += 1;
+        if self.n == 1 {
+            self.step = 0;
+            self.next_on = now;
+        }
+    }
+
+    fn remove(&mut self, id: u32) {
+        if let Some(i) = self.held[..self.n].iter().position(|x| x.id == id) {
+            self.held.copy_within(i + 1..self.n, i);
+            self.n -= 1;
+        }
+    }
+
+    fn next_rand(&mut self) -> u32 {
+        let mut x = self.rng;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.rng = x;
+        x
+    }
 }
 
 impl SynthInst {
@@ -252,6 +334,7 @@ impl SynthInst {
                 Lfo { rng: 0x9E37_79B9 ^ chan as u32 | 1, ..Default::default() },
             ],
             lfo_buf: [[0.0; CHUNK]; 2],
+            lfo_hz: [2.0, 0.5],
             wheel: 0.0,
             wheel_t: 0.0,
             bend: 0.0,
@@ -273,6 +356,7 @@ impl SynthInst {
             hp: [Svf::default(); 2],
             rr: 0,
             keys_id: 0,
+            arp: Arp::new(0xA1B2_C3D4 ^ (chan as u32).wrapping_mul(0x9E37_79B9)),
         }
     }
 
@@ -424,6 +508,7 @@ impl SynthInst {
     pub fn stop_all(&mut self) {
         self.events.clear();
         self.nstack = 0;
+        self.arp.clear();
         self.live = [0; 128];
         self.sustained.clear();
         self.pedal = false;
@@ -619,17 +704,142 @@ impl SynthInst {
     }
 
     fn apply_due(&mut self, keys: Option<&KeysBank>) {
+        let arp_mode = self.target[ix::ARP_MODE] as u8;
+        let arp_on = arp_mode > 0;
+        // Sparkle (mode 5) is a harmonic overtone layer: played chords/notes sound normally
+        // while soft stereo upper harmonics (+12/+19/+24) twinkle delicately above them.
+        let sparkle_layer = arp_mode == 5;
         while let Some(e) = self.events.first().copied() {
             if e.at > self.now {
                 break;
             }
             self.events.remove(0);
             match e.ev {
-                Ev::On { key, vel, id, live, pan, fine } => self.note_start(key, vel, id, live, pan, fine, keys),
-                Ev::Off { id } => self.note_stop(id),
+                Ev::On { key, vel, id, live, pan, fine } => {
+                    if !arp_on || sparkle_layer {
+                        self.note_start(key, vel, id, live, pan, fine, keys);
+                    }
+                    if arp_on {
+                        let was_empty = self.arp.n == 0;
+                        self.arp.push(ArpKey { id, key, vel, live, pan, fine }, self.now);
+                        if sparkle_layer && was_empty {
+                            // Let the chord's natural attack speak first before the first harmonic shimmer grain
+                            self.arp.next_on = self.now + (0.08 * self.sr) as u64;
+                        }
+                        self.idle = false;
+                        self.quiet = 0;
+                    }
+                }
+                Ev::Off { id } => {
+                    if arp_on || self.arp.n > 0 {
+                        self.arp.remove(id);
+                        if self.arp.n == 0 && self.arp.cur_id != 0 {
+                            let cid = self.arp.cur_id;
+                            self.arp.cur_id = 0;
+                            self.arp.next_off = u64::MAX;
+                            self.note_stop(cid);
+                        }
+                    }
+                    self.note_stop(id);
+                }
                 Ev::Slide { key, len } => self.slide_now(key, len),
             }
         }
+    }
+
+    /// Sample-accurate built-in arpeggiator step engine.
+    fn tick_arp(&mut self, bpm: f64, keys: Option<&KeysBank>) {
+        let mode = self.target[ix::ARP_MODE] as u8;
+        if mode == 0 {
+            if self.arp.cur_id != 0 {
+                let cid = self.arp.cur_id;
+                self.arp.clear();
+                self.note_stop(cid);
+            } else if self.arp.n > 0 {
+                self.arp.clear();
+            }
+            return;
+        }
+        if self.arp.cur_id != 0 && self.now >= self.arp.next_off {
+            let cid = self.arp.cur_id;
+            self.arp.cur_id = 0;
+            self.arp.next_off = u64::MAX;
+            self.note_stop(cid);
+        }
+        if self.arp.n == 0 || self.now < self.arp.next_on {
+            return;
+        }
+        if self.arp.cur_id != 0 {
+            let cid = self.arp.cur_id;
+            self.arp.cur_id = 0;
+            self.note_stop(cid);
+        }
+        let rate_ix = (self.target[ix::ARP_RATE] as usize).min(params::ARP_BEATS.len() - 1);
+        let octs = (self.target[ix::ARP_OCT] as usize + 1).clamp(1, 3);
+        let gate_pct = self.target[ix::ARP_GATE].clamp(15.0, 100.0) as f64;
+        let step_len = (self.sr as f64 * 60.0 / bpm.max(20.0) * params::ARP_BEATS[rate_ix]).round().max(64.0) as u64;
+        let gate_len = ((step_len as f64) * (gate_pct * 0.01)).round().clamp(32.0, step_len.saturating_sub(1).max(32) as f64) as u64;
+
+        let n = self.arp.n;
+        let total = n * octs;
+        let step = self.arp.step;
+        let (base, semitone_add, vel_mul, pan_add) = match mode {
+            // Up
+            1 => {
+                let idx = step % total;
+                (self.arp.held[idx % n], (idx / n) as i32 * 12, 1.0f32, 0.0f32)
+            }
+            // Down
+            2 => {
+                let idx = total - 1 - (step % total);
+                (self.arp.held[idx % n], (idx / n) as i32 * 12, 1.0, 0.0)
+            }
+            // Up/Down
+            3 => {
+                let idx = if total <= 1 {
+                    0
+                } else {
+                    let cyc = (total - 1) * 2;
+                    let p = step % cyc;
+                    if p < total {
+                        p
+                    } else {
+                        cyc - p
+                    }
+                };
+                (self.arp.held[idx % n], (idx / n) as i32 * 12, 1.0, 0.0)
+            }
+            // Random
+            4 => {
+                let idx = (self.arp.next_rand() as usize) % total;
+                (self.arp.held[idx % n], (idx / n) as i32 * 12, 1.0, 0.0)
+            }
+            // Sparkle: subtle stereo upper-harmonic shimmer (+12/+19/+24/+31/+36) floating above the held chord
+            _ => {
+                const SPARKLE_1: [i32; 4] = [12, 19, 12, 7];
+                const SPARKLE_2: [i32; 6] = [12, 19, 24, 19, 12, 24];
+                const SPARKLE_3: [i32; 8] = [12, 19, 24, 31, 24, 19, 36, 24];
+                let seq: &[i32] = match octs {
+                    1 => &SPARKLE_1,
+                    2 => &SPARKLE_2,
+                    _ => &SPARKLE_3,
+                };
+                let b = self.arp.held[(self.arp.next_rand() as usize) % n];
+                let add = seq[step % seq.len()];
+                let vm = [0.34, 0.24, 0.30, 0.22, 0.36, 0.26][step % 6];
+                let pa = [-0.58, 0.58, -0.36, 0.36][step % 4];
+                (b, add, vm, pa)
+            }
+        };
+        let key = (base.key as i32 + semitone_add).clamp(12, 115) as u8;
+        let vel = (base.vel * vel_mul).clamp(0.05, 1.0);
+        let pan = (base.pan + pan_add).clamp(-1.0, 1.0);
+        let aid = self.new_id();
+        self.note_start(key, vel, aid, base.live, pan, base.fine, keys);
+        self.arp.cur_id = aid;
+        self.arp.next_off = self.now + gate_len;
+        self.arp.next_on = self.now + step_len;
+        self.arp.step = step.wrapping_add(1);
     }
 
     /// Per-chunk control: parameter smoothing, LFOs.
@@ -674,6 +884,7 @@ impl SynthInst {
             let sync = self.cur[base + 2] as usize;
             let hz = if sync > 0 { (bpm as f32 / 60.0) / SYNC_BEATS[sync.min(SYNC_BEATS.len() - 1)] } else { self.cur[base + 1] };
             let wave = self.cur[base] as u8;
+            self.lfo_hz[j] = hz;
             self.lfo[j].fill(wave, hz, sr, &mut self.lfo_buf[j][..m]);
         }
     }
@@ -703,9 +914,18 @@ impl SynthInst {
         let mut done = 0;
         while done < n {
             self.apply_due(keys);
+            self.tick_arp(bpm, keys);
             let mut m = (n - done).min(CHUNK);
             if let Some(e) = self.events.first() {
                 m = m.min((e.at - self.now) as usize).max(1);
+            }
+            if self.arp.n > 0 && self.target[ix::ARP_MODE] as u8 > 0 {
+                if self.arp.next_on > self.now {
+                    m = m.min((self.arp.next_on - self.now) as usize).max(1);
+                }
+                if self.arp.cur_id != 0 && self.arp.next_off > self.now {
+                    m = m.min((self.arp.next_off - self.now) as usize).max(1);
+                }
             }
             if self.idle {
                 self.gain = (gl, gr);
@@ -725,6 +945,7 @@ impl SynthInst {
                 p: c,
                 lfo1: &self.lfo_buf[0][..m],
                 lfo2: &self.lfo_buf[1][..m],
+                lfo_hz: self.lfo_hz,
                 wheel: self.wheel,
                 bend: self.bend,
                 amp: EnvCoef::new(c[ix::AMP_A], c[ix::AMP_D], c[ix::AMP_S] * 0.01, c[ix::AMP_R], self.sr),

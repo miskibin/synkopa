@@ -4,7 +4,7 @@ import { favs, isFav, toggleFav } from '../state/browserFavs';
 import { createMemo, For, Match, Show, Switch } from 'solid-js';
 import { batch, createSignal, createStore, effect, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
-import type { Channel, ClipKind, Id, Kit, LibFile, LibraryProgress, Op, Pattern, SampleKey, SampleOrigin, SampleTempo, Source } from '../api/types';
+import type { Channel, ClipKind, Id, Kit, LibFile, LibraryProgress, VoiceBankDownload, Op, Pattern, SampleKey, SampleOrigin, SampleTempo, Source } from '../api/types';
 import { clamp, fmtBytes, baseName } from '../lib/format';
 import { t } from '../lib/i18n';
 import { rackSampleDrop } from '../lib/rack';
@@ -112,7 +112,7 @@ export async function importFiles(paths: string[], at?: { track: number; beat: n
   } catch (err) { say(t('d.br.loadfail', { err: String(err) })); }
 }
 
-/** Import files without a place in the Playlist (a MIDI file still opens the import dialog). */
+/** Import files without a place in the Playlist (a MIDI file or a score still opens the import dialog). */
 function importLoose(paths: string[], samples: SampleFile[] = []) {
   const midi = paths.find(f => /\.midi?$/i.test(f));
   if (midi) {
@@ -120,16 +120,28 @@ function importLoose(paths: string[], samples: SampleFile[] = []) {
     paths = paths.filter(f => !/\.midi?$/i.test(f));
     if (!paths.length) return;
   }
+  const score = paths.find(f => isScore(f));
+  if (score) {
+    void A.musicxmlImport({ path: score });
+    paths = paths.filter(f => !isScore(f));
+    if (!paths.length) return;
+  }
   return importFiles(paths, undefined, samples);
 }
 /** Import at a client point if it is over the playlist grid. */
 export function importAt(paths: string[], x: number, y: number, alt = false, samples: SampleFile[] = [], fit = false) {
   const p = gridPoint(x, y);
-  // a MIDI file opens the import dialog (its pattern goes where it was dropped); audio is loaded
+  // a MIDI file or a score opens the import dialog (its pattern goes where it was dropped); audio is loaded
   const midi = paths.find(f => /\.midi?$/i.test(f));
   if (midi) {
     void A.midiImport({ path: midi, ...(p.inside && p.track >= 0 ? { track: p.track, beat: Math.max(0, snapFloor(p.beat, A.snapUnit(alt))) } : {}) });
     paths = paths.filter(f => !/\.midi?$/i.test(f));
+    if (!paths.length) return;
+  }
+  const score = paths.find(f => isScore(f));
+  if (score) {
+    void A.musicxmlImport({ path: score, ...(p.inside && p.track >= 0 ? { track: p.track, beat: Math.max(0, snapFloor(p.beat, A.snapUnit(alt))) } : {}) });
+    paths = paths.filter(f => !isScore(f));
     if (!paths.length) return;
   }
   if (!p.inside || p.track < 0) return importFiles(paths, undefined, samples);
@@ -459,6 +471,12 @@ const [lib, setLib] = createStore<{
 }>({ kits: [], folders: [], files: {}, errs: {}, sopen: {}, q: '', sel: null, progress: {}, loaded: false, error: null, trunc: {}, similar: null, ...loadBrowserOpen() });
 /** Where the library list was scrolled to, so leaving the tab (Patterns, Audio) and coming back returns to the same place. */
 let libScroll = 0;
+
+// The curated voicebanks' install state lives OUTSIDE the Library component:
+// an install keeps running while another tab is up, and a remount must show
+// the live progress (and keep Install gated) instead of offering a second
+// download of the same bank.
+const [vb, setVb] = createStore<{ downloads: VoiceBankDownload[]; g2pInstalled: boolean; progress: Record<string, { done: number; total: number; error?: string } | undefined>; g2pProgress?: { done: number; total: number; error?: string } }>({ downloads: [], g2pInstalled: true, progress: {} });
 const terms = createMemo(() => searchTerms(lib.q));
 const searching = () => terms().length > 0;
 /** A type filter or "Fits" is on: like a search, the tree opens to what is left. */
@@ -641,6 +659,8 @@ function fileTarget(x: number, y: number, doc: Document = document): SampleDrop 
   return { kind: w || el?.closest('.rackwin') ? 'append' : 'import' };
 }
 const isMidi = (path: string) => /\.midi?$/i.test(path);
+/** A MusicXML score: it opens the import dialog like a MIDI file (never a sample). */
+const isScore = (path: string) => /\.(musicxml|xml)$/i.test(path);
 /**
  * Where a MIDI file dropped at `x, y` goes into an existing channel (FL): onto the Piano roll, the
  * channel it edits; onto a Channel Rack row, that channel — in the current pattern either way.
@@ -687,17 +707,18 @@ const dropIndex = (d: { kind: 'before' | 'after'; channel: Channel }) => () => {
  * the sample (the other files follow it as new channels); elsewhere they go to the Playlist / the project.
  */
 function dropFiles(files: SampleFile[], x: number, y: number, alt: boolean, fromLibrary = false, doc: Document = document) {
-  const midi = files.find(f => isMidi(f.path)), into = midi && midiTarget(x, y, doc);
+  // a MusicXML score opens the same import dialog a MIDI file does (its part into the channel, or a new pattern)
+  const midi = files.find(f => isMidi(f.path) || isScore(f.path)), into = midi && midiTarget(x, y, doc);
   if (midi && into) {
     // into the channel under the pointer, not a new "Synkopa Piano" channel; audio dropped with it
     // goes where audio goes
-    void A.midiImport({ path: midi.path, into: { pattern: into.pattern, ch: into.ch.id } });
-    files = files.filter(f => !isMidi(f.path));
+    void (isScore(midi.path) ? A.musicxmlImport : A.midiImport)({ path: midi.path, into: { pattern: into.pattern, ch: into.ch.id } });
+    files = files.filter(f => !isMidi(f.path) && !isScore(f.path));
     if (!files.length) return;
   }
   const d = fileTarget(x, y, doc);
-  const audio = files.filter(f => !isMidi(f.path));
-  // a MIDI file is never a sample: the import dialog handles it (and whatever came with it) as before
+  const audio = files.filter(f => !isMidi(f.path) && !isScore(f.path));
+  // a MIDI file or a score is never a sample: the import dialog handles it (and whatever came with it) as before
   if (d.kind === 'import' || audio.length < files.length) {
     // a detached panel's window (its Mixer, say) has no Playlist to place at: into the project
     if (doc !== document) return void importLoose(files.map(f => f.path), audio);
@@ -737,7 +758,7 @@ let osPaths: string[] = [];
 export function osDragOver(x: number, y: number, paths: string[] = [], doc: Document = document): boolean {
   // the files are named when the drag enters the window, not on every move
   if (paths.length) osPaths = paths;
-  const label = osPaths.some(isMidi) ? midiOver(x, y, doc) : sampleOver(x, y, doc);
+  const label = osPaths.some(p => isMidi(p) || isScore(p)) ? midiOver(x, y, doc) : sampleOver(x, y, doc);
   // the label follows the pointer in the main window only (over a detached panel the marked row says it)
   setU('ghost', label && doc === document ? { x: x + 12, y: y + 8, name: label, color: '#47b8a8' } : null);
   return label != null;
@@ -804,7 +825,7 @@ function FileRow(props: { f: LibFile; k: string; depth: number }) {
         e.preventDefault(); setLib('sel', { key: props.k, path: f.path }); listEl?.focus({ preventScroll: true });
         // FL: the press itself plays the sample, from the top every time (a second click never stops it; Esc does)
         startPreview(f);
-        dragGhost(e, f.name, color ?? '#47b8a8', () => {}, (x, y, alt) => dropFiles([f], x, y, alt, true), isMidi(f.path) ? midiOver : sampleOver);
+        dragGhost(e, f.name, color ?? '#47b8a8', () => {}, (x, y, alt) => dropFiles([f], x, y, alt, true), isMidi(f.path) || isScore(f.path) ? midiOver : sampleOver);
       }}>
       <span class="fico" style={{ color: color ?? 'var(--fg4)' }}><Glyph g={libFileGlyph(f)} size={11} /></span>
       <span class="ell nm">{f.name.replace(/\.[^.]+$/, '')}</span>
@@ -915,11 +936,21 @@ function LibraryTab() {
       requestAnimationFrame(back);
     }
     let off: (() => void) | null = null;
+    let off2: (() => void) | null = null;
     be().on('library-progress', p => {
       setLib('progress', p.id, p);
       if (p.error) say(t('d.br.instfail', { id: p.id, err: p.error }));
       else if (p.done >= p.total) { setLib('progress', p.id, undefined); void refreshLib(); say(t('d.br.installed', { id: p.id })); }
     }).then(u => { off = u; });
+    // the progress events only carry the download: "installed" is said by the
+    // install promise when unpacking has succeeded too, not by done === total
+    let voiceDone = false;
+    be().on('voice-progress', p => {
+      if (p.name === 'g2p') setVb('g2pProgress', p.error ? undefined : { done: p.done, total: p.total });
+      else setVb('progress', p.name, p.error ? undefined : { done: p.done, total: p.total });
+      if (p.error) say(t('d.br.instfail', { id: p.name, err: p.error }));
+    }).then(u => { if (voiceDone) u(); else off2 = u; });
+    void refreshVoice();
     const onScroll = () => bumpLayout(1);
     const keepScroll = () => { if (listEl) libScroll = listEl.scrollTop; };
     listEl?.addEventListener('scroll', keepScroll, { passive: true });
@@ -929,7 +960,7 @@ function LibraryTab() {
     const ro = new ResizeObserver(onScroll);
     if (listEl) ro.observe(listEl);
     if (contentEl) ro.observe(contentEl);
-    onCleanup(() => { listEl?.removeEventListener('scroll', onScroll); listEl?.removeEventListener('scroll', keepScroll); ro.disconnect(); off?.(); });
+    onCleanup(() => { voiceDone = true; listEl?.removeEventListener('scroll', onScroll); listEl?.removeEventListener('scroll', keepScroll); ro.disconnect(); off?.(); off2?.(); });
   });
   // The keyboard walk: every drawn file in row order — the standard library, then the open
   // kits, then the open folders. `walkTick` covers a list's model changing (load, open, search).
@@ -949,6 +980,29 @@ function LibraryTab() {
   const install = (k: Kit) => {
     setLib('progress', k.id, { id: k.id, done: 0, total: k.bytes });
     be().libraryInstall(k.id).catch(e => { setLib('progress', k.id, undefined); say(t('d.br.insterr', { err: String(e) })); });
+  };
+  // The curated voicebanks (Bake voice): the same install-and-progress shape as the kits.
+  // vb/setVb live at module scope (below): an install keeps running while the
+  // user is on another tab, and its progress must still read — and gate the
+  // Install buttons — after coming back, not invite a second download.
+  const refreshVoice = async () => {
+    try {
+      const r = await be().voiceBanks();
+      setVb({ downloads: r.downloads, g2pInstalled: r.g2p.installed });
+    } catch { /* the library works without voicebanks */ }
+  };
+  const installVoice = (name: string, bytes: number) => {
+    setVb('downloads', d => d.name === name, 'installed', false);
+    setVb('progress', name, { done: 0, total: bytes });
+    be().voiceBankInstall(name).then(() => { setVb('progress', name, undefined); void refreshVoice(); say(t('d.br.voiceinst', { name })); }).catch(e => {
+      setVb('progress', name, undefined);
+      say(t('d.br.insterr', { err: String(e) }));
+      void refreshVoice();
+    });
+  };
+  const installG2p = () => {
+    setVb('g2pProgress', { done: 0, total: 4_327_034 });
+    be().voiceG2pInstall().then(() => { setVb('g2pProgress', undefined); void refreshVoice(); say(t('d.br.voiceinst', { name: 'g2p' })); }).catch(e => { setVb('g2pProgress', undefined); say(t('d.br.insterr', { err: String(e) })); });
   };
   const addFolder = async () => { try { setLib('folders', await be().libraryAddFolder()); if (narrowed()) loadAll(); } catch (e) { say(String(e)); } };
   const removeFolder = async (p: string) => { try { setLib('folders', await be().libraryRemoveFolder(p)); loading.delete('f:' + p); setLib('files', 'f:' + p, undefined); setLib('trunc', 'f:' + p, undefined); setLib('open', 'f:' + p, false); saveBrowserOpen(); } catch (e) { say(String(e)); } };
@@ -1140,6 +1194,53 @@ function LibraryTab() {
               </>
             )}
           </For>
+          </Show>
+        </Show>
+        <Show when={!narrowed()}>
+          <div class="bhead" role="presentation">
+            <span class="ell" style={{ 'text-transform': 'uppercase' }}>{t('d.br.voicebanks')}</span>
+          </div>
+          <For each={vb.downloads}>{d => {
+            const prog = () => vb.progress[d.name];
+            return (
+              <div class="kit">
+                <div class="top">
+                  <span style={{ width: '12px', flex: 'none' }} />
+                  <span class="nm ell">{d.name}</span>
+                  <Show when={!d.installed && !prog()}><button class="smallbtn primary" onClick={() => installVoice(d.name, d.bytes)} title={d.licenceNote}>{t('d.br.install')}</button></Show>
+                  <Show when={d.installed}><span class="meta">{t('d.br.kitinst')}</span></Show>
+                </div>
+                <span class="desc" style={{ 'padding-left': '20px' }}>{d.licenceNote}</span>
+                <span class="meta" style={{ 'padding-left': '20px' }}>
+                  {fmtBytes(d.bytes)} · <a class="linkbtn" href={d.licenceUrl} target="_blank" rel="noreferrer">{t('d.br.licenceterms')}</a> · {t('d.br.voicecredit', { credit: d.attribution })}
+                </span>
+                <Show when={prog()}>
+                  {p => (
+                    <div style={{ 'padding-left': '20px', display: 'flex', 'flex-direction': 'column', gap: '3px' }}>
+                      <div class="prog"><div style={{ width: clamp(p().total ? p().done / p().total : 0, 0, 1) * 100 + '%' }} /></div>
+                      <span class="meta">{p().error ? p().error : t('d.br.downloading', { n: Math.round(p().total ? p().done / p().total * 100 : 0) })}</span>
+                    </div>
+                  )}
+                </Show>
+              </div>
+            );
+          }}</For>
+          <Show when={!vb.g2pInstalled}>
+            <div class="kit">
+              <div class="top">
+                <span style={{ width: '12px', flex: 'none' }} />
+                <span class="nm ell">{t('d.br.g2p')}</span>
+                <Show when={!vb.g2pProgress}><button class="smallbtn primary" onClick={() => installG2p()}>{t('d.br.install')}</button></Show>
+              </div>
+              <span class="desc" style={{ 'padding-left': '20px' }}>{t('d.br.g2pmiss')}</span>
+              <Show when={vb.g2pProgress}>
+                {p => (
+                  <div style={{ 'padding-left': '20px' }}>
+                    <div class="prog"><div style={{ width: clamp(p().total ? p().done / p().total : 0, 0, 1) * 100 + '%' }} /></div>
+                  </div>
+                )}
+              </Show>
+            </div>
           </Show>
         </Show>
         <div class="bnote">{t('d.br.libnote')}</div>

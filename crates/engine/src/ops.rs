@@ -247,6 +247,14 @@ fn check_notes(p: &Project, pt: &Pattern) -> Result<(), OpError> {
         if n.p.is_some_and(|k| k > 127) {
             return Err(OpError::Invalid("note key `p` must be 0..127".into()));
         }
+        if let Some(lyric) = &n.lyric {
+            if lyric.len() > crate::model::NOTE_LYRIC_MAX {
+                return Err(OpError::Invalid(format!("note lyric is longer than {} bytes", crate::model::NOTE_LYRIC_MAX)));
+            }
+            if lyric.chars().any(char::is_control) {
+                return Err(OpError::Invalid("note lyric has no line breaks or control characters".into()));
+            }
+        }
         if (n.step + n.len) as f64 > TOTAL_BEATS * 4.0 {
             return Err(OpError::Invalid(format!("pattern {}: notes must end within {TOTAL_BEATS} beats", pt.id)));
         }
@@ -755,8 +763,8 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 .map_err(OpError::Invalid)?;
             }
             if let ChannelSrc::Plugin { plugin } = &c.src {
-                if plugin.format != PluginRef::VST3 {
-                    return Err(OpError::Invalid(format!("{} instruments are not supported (VST3 only)", plugin.format_label())));
+                if plugin.format != PluginRef::VST3 && plugin.format != PluginRef::CLAP {
+                    return Err(OpError::Invalid(format!("{} instruments are not supported (VST3 and CLAP only)", plugin.format_label())));
                 }
                 if plugin.cid.trim().is_empty() || plugin.path.trim().is_empty() {
                     return Err(OpError::Invalid("a plugin instrument needs the plugin's path and class id".into()));
@@ -1161,6 +1169,14 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 if n.p.is_some_and(|k| k > 127) {
                     return Err(OpError::Invalid("note key `p` must be 0..127".into()));
                 }
+                if let Some(lyric) = &n.lyric {
+                    if lyric.len() > crate::model::NOTE_LYRIC_MAX {
+                        return Err(OpError::Invalid(format!("note lyric is longer than {} bytes", crate::model::NOTE_LYRIC_MAX)));
+                    }
+                    if lyric.chars().any(char::is_control) {
+                        return Err(OpError::Invalid("note lyric has no line breaks or control characters".into()));
+                    }
+                }
                 if (n.step + n.len) as f64 > TOTAL_BEATS * 4.0 {
                     return Err(OpError::Invalid(format!("pattern {}: notes must end within {TOTAL_BEATS} beats", pid)));
                 }
@@ -1310,6 +1326,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
         Op::SetTempoPoints { points } => {
             if points.len() > crate::model::MAX_TEMPO_POINTS {
                 return Err(OpError::Invalid(format!("at most {} tempo points", crate::model::MAX_TEMPO_POINTS)));
+            }
+            if points.iter().any(|p| !p.beat.is_finite() || !p.bpm.is_finite()) {
+                return Err(OpError::Invalid("tempo points must be numbers".into()));
             }
             let mut pts: Vec<crate::model::TempoPoint> = points
                 .iter()
@@ -1642,9 +1661,45 @@ mod transform_tests {
     fn project_with_notes() -> Project {
         let mut p = crate::demo::routed_project();
         p.patterns[0].notes = vec![
-            Note { ch: 1001, step: 0.0, len: 1.0, p: Some(61), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
-            Note { ch: 1001, step: 4.3, len: 1.0, p: Some(64), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
-            Note { ch: 1001, step: 8.0, len: 1.0, p: Some(60), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false },
+            Note {
+                ch: 1001,
+                step: 0.0,
+                len: 1.0,
+                p: Some(61),
+                v: 0.8,
+                trig: Some(false),
+                pan: 0.0,
+                fine: 0.0,
+                slide: false,
+                muted: false,
+                lyric: None,
+            },
+            Note {
+                ch: 1001,
+                step: 4.3,
+                len: 1.0,
+                p: Some(64),
+                v: 0.8,
+                trig: Some(false),
+                pan: 0.0,
+                fine: 0.0,
+                slide: false,
+                muted: false,
+                lyric: None,
+            },
+            Note {
+                ch: 1001,
+                step: 8.0,
+                len: 1.0,
+                p: Some(60),
+                v: 0.8,
+                trig: Some(false),
+                pan: 0.0,
+                fine: 0.0,
+                slide: false,
+                muted: false,
+                lyric: None,
+            },
         ];
         p
     }
@@ -1983,6 +2038,7 @@ mod transform_tests {
             fine: 0.0,
             slide: false,
             muted: false,
+            lyric: None,
         });
         // range select pinned to ch 1001, steps 4..9: E4 → Em, C4 → C; the C# (out of
         // scale) is outside the range and the drum hit is on another channel — both stay
@@ -2029,6 +2085,7 @@ mod transform_tests {
             fine: 0.0,
             slide: false,
             muted: false,
+            lyric: None,
         });
         crate::ops::apply_all(
             &mut p,
@@ -2257,5 +2314,50 @@ mod meta_tests {
         let back: crate::model::Project = serde_json::from_str(&json).unwrap();
         assert!(back.meta.is_empty());
         assert_eq!(back.version, 8);
+    }
+}
+
+#[cfg(test)]
+mod lyric_tests {
+    use super::*;
+
+    fn project_with_notes() -> Project {
+        let mut p = crate::demo::routed_project();
+        p.patterns[0].notes =
+            vec![Note::new(1001, 0.0, 1.0, Some(61)), Note::new(1001, 4.3, 1.0, Some(64)), Note::new(1001, 8.0, 1.0, Some(60))];
+        p
+    }
+
+    /// Lyrics ride the existing putPattern note path: they survive a round
+    /// trip, absent stays absent in JSON, and out-of-range lyrics are refused
+    /// before landing.
+    #[test]
+    fn notes_carry_lyrics_for_voice_channels() {
+        let mut p = project_with_notes();
+        let mut with_lyrics = p.patterns[0].clone();
+        with_lyrics.notes[0].lyric = Some("you".into());
+        with_lyrics.notes[1].lyric = Some("are".into());
+        crate::ops::apply_all(&mut p, &[Op::PutPattern { pattern: with_lyrics }]).unwrap();
+        assert_eq!(p.patterns[0].notes[0].lyric.as_deref(), Some("you"));
+        assert_eq!(p.patterns[0].notes[2].lyric, None);
+
+        let plain = serde_json::to_string(&p.patterns[0].notes[2]).unwrap();
+        assert!(!plain.contains("lyric"), "an absent lyric is not serialized: {plain}");
+        let sung = serde_json::to_string(&p.patterns[0].notes[0]).unwrap();
+        assert!(sung.contains("\"lyric\":\"you\""), "{sung}");
+        let back: Note = serde_json::from_str(&sung).unwrap();
+        assert_eq!(back.lyric.as_deref(), Some("you"));
+
+        let mut too_long = p.patterns[0].clone();
+        too_long.notes[0].lyric = Some("x".repeat(crate::model::NOTE_LYRIC_MAX + 1));
+        let err = crate::ops::apply_all(&mut p, &[Op::PutPattern { pattern: too_long }]).unwrap_err();
+        assert!(matches!(err, OpError::Invalid(_)));
+
+        let mut with_break = p.patterns[0].clone();
+        with_break.notes[0].lyric = Some("two\nlines".into());
+        let err = crate::ops::apply_all(&mut p, &[Op::PutPattern { pattern: with_break }]).unwrap_err();
+        assert!(matches!(err, OpError::Invalid(_)));
+        // The rejected ops changed nothing.
+        assert_eq!(p.patterns[0].notes[0].lyric.as_deref(), Some("you"));
     }
 }

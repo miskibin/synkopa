@@ -296,7 +296,7 @@ function Plugins() {
         <p className="kicker"><i aria-hidden="true" />06 · Sound</p>
         <h2>Instruments and effects that ship with it</h2>
         <div className="chapter-side">
-          <p className="lead">Synths, samplers and the effects for a finished mix. Your own VST3 plugins load next to them.</p>
+          <p className="lead">Synths, samplers and the effects for a finished mix. Your own VST3 and CLAP plugins load next to them.</p>
           <Guide href={docs + 'plugins.html'}>All plugins</Guide>
         </div>
       </header>

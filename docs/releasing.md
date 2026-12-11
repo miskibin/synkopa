@@ -12,7 +12,7 @@ show its notes after the restart.
    `### Changed`, `### Fixed` with bullets written for musicians. The release workflow stops
    when the section is missing or empty, so a release cannot go out without notes.
 3. Push to `main` with `[release]` in the commit message (or push a `v*` tag, or run the
-   workflow by hand). `tauri-action` builds Windows (with ASIO), Linux and macOS one after the
+   workflow by hand). Releases from `main` wait for the CI push run on that exact commit to succeed; a failed or cancelled run blocks publication. `tauri-action` builds Windows (with ASIO), Linux and macOS one after the
    other, signs the installers, creates the GitHub release and uploads `latest.json`. The notes
    end with a **Thanks** section (`scripts/release-thanks.mjs`): everyone who committed since the
    previous release and everyone who reported an issue it closed, except maintainers and bots

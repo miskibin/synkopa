@@ -4,7 +4,67 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
-## Unreleased
+## 0.9.54 — 2026-12-11
+
+### Added
+
+- **Score view.** Switch the Piano Roll to musical notation with grand, treble or bass staves. Follow the notes during playback, click a notehead to select or audition it, and switch back to the roll to edit. The score is read-only.
+- **Plugin scan diagnostics.** Settings → Plugins shows skipped VST3 and CLAP modules, explains why they were refused or blocked, and lets you retry an individual module.
+
+### Changed
+
+- Larger, easier-to-grab controls in instrument, sample and effect window headers.
+
+### Fixed
+
+- Synkopa starts on Windows without requiring the optional ONNX/DirectML libraries at launch; the installer includes the required Visual C++ runtime. Windows ASIO build and installation checks were improved.
+- Stop releases held MIDI and computer-keyboard notes without cutting effect tails; a second Stop still silences the sound.
+- Channel header controls no longer shift as volume readouts change length.
+- Improved MusicXML import and export of tuplets, grace notes and pickup measures.
+
+## 0.9.53 — 2026-12-10
+
+### Added
+
+- **Synth 2.0.** Explore new wavetables, expressive presets, stereo unison, textured noise, a tempo-synced arpeggiator and a redesigned synth interface with interactive filter and envelope controls.
+- **CLAP plugins.** Add third-party CLAP instruments and effects on Windows, Linux and macOS, with plugin scanning, native editors, parameter automation and project state saving.
+- **Bake sung lyrics.** Add lyrics to notes, install a voicebank from the Library and bake a pattern into a vocal audio clip while keeping the original notes editable.
+- **Smarter track organization.** Track names and colors can follow their musical content, with take classification and improved channel splitting.
+
+- **Plugin windows on macOS.** A VST3 instrument or effect with its own editor now opens it on a Mac too, under Synkopa's header with the channel's LED, PAN, VOL and mixer box, the gear for the parameter list, the pin and the close button. The windows float above Synkopa while it is the active app; pin one to keep it on top of other apps. With the typing piano on, the letter rows, Space and Synkopa's shortcuts keep working while a plugin window is in front (the keyboard button in the header gives every key to the plugin instead).
+
+### Fixed
+
+- Recorded MIDI takes once again follow the length of their notes.
+- Improved handling of CLAP parameter rescans and voicebank archive paths.
+
+## 0.9.52 — 2026-12-10
+
+### Fixed
+
+- **Synkopa starts on macOS again.** 0.9.51 quit right at launch ("wave-app quit unexpectedly", *Library missing: liblzma.5.dylib*) on Macs without Homebrew's `xz` package. The library is now built into the app, and every Mac release is checked so that it loads only libraries macOS itself provides.
+
+## 0.9.51 — 2026-12-09
+
+### Added
+
+- **Make your first beat.** The first start opens a guided screen built from Synkopa's real editors: pick Trap or Lo-Fi, click in the drums the checklist asks for (the Channel Rack outlines the steps still to click), write the 808 and a melody in the Piano roll, arrange the song in the Playlist and export it. Every task is checked against the project, so undo or another way of doing it counts; each step has **Fill in for me** and **Skip**. While the guide is open, the melody snaps to the song's key and stays inside the loop; **Full studio** leaves at any time and keeps the project. **Help → Guided start…** reopens it.
+- **Get free plugins.** **Help → Get free plugins…** (also in the effect picker and at the end of the plugin instruments in **+ Channel**) lists free VST3 instruments and effects with a screenshot, license, size, GitHub stars and whether the plugin passed Synkopa's plugin check on your system. **Install** downloads, verifies and installs the plugin and rescans, so it shows up right away; **Update** and **Remove** are there too. CLI: `synkopa store`.
+- **Clean up recording.** Right-click an audio clip (or use **Clean up…** in the Sample editor) to remove clicks, mains hum and background noise from a home take. It detects what the take needs, shows the noise floor, hum and clicks it found, lets you set the strength and A/B the original against the cleaned version before **Apply**. Speech uses a neural denoiser downloaded once. The take is replaced by a cleaned copy in one undo step; timing does not change.
+- **MusicXML scores.** **File → Import → MusicXML file…** brings in a score from MuseScore, Sibelius or Finale as a pattern with a Keys channel per part (optionally with the score's key, meter and tempo). The Piano roll menu's **Export pattern as MusicXML…** writes a pattern as a piano score, ready to open in notation software.
+- **Project info.** **File → Project info…** sets the song's title, creator and license. Video and MP3 exports carry them as tags, so an upload shows the song's name instead of the file's.
+- **Drag a project into the window to open it.** Drop a shared project ZIP (from **File →
+  Export → Project as ZIP…**) or a `.synkopa` file on Synkopa. A ZIP unpacks into a new folder
+  beside it and the project opens; nothing existing is overwritten. **File → Open…** takes
+  ZIPs too.
+
+### Changed
+
+- **A shorter File menu.** **Import ›** and **Export ›** submenus hold the import and export commands, as in FL Studio. **New project…** is now **New from template…**, the demo project is at the bottom of **Open recent ›**, and **Get free plugins…** moved to **Help**.
+- **Song Starter sounds better and keeps two genres.** **Trap** is a two-bar loop at 103 BPM in C minor with a layered snare and clap, hat rolls and an 808 that plays at an audible pitch; **Lo-Fi** has swung tape drums, FM electric piano chords and a warm bass. Pop, House and Ambient are gone.
+- **Chords effect: name chords by the capo shape.** With a capo set, **Names → Capo shapes** shows the grip you finger (a Cm with a capo on fret 3 reads Am, "Sounds as Cm").
+- **What's new** has a Discord button.
+- **Replace shows the same short list as + Channel.** Right-click a channel → **Replace** now lists Synth, Synkopa Instruments, Hybrid, Music Box, Resonator, **Browse Samples…** and your plugin instruments with **Get free plugins…**, instead of every sample folder first and the plugins at the very bottom. To swap in a sample, drag it from the browser onto the channel.
 
 ### Fixed
 

@@ -3,9 +3,11 @@ import type { Automation, ImportResult, MetronomeSound } from './types';
 // Holds the demo project, applies ops with undo/gestures, plays a fake transport and
 // streams binary telemetry frames (encoded exactly like the real ones).
 import { filterEnvStep, gateStep } from './mockGateFilter';
+import { MOCK_STORE, mockStoreCatalog } from './mockStore';
 import { askUrl, DISCORD_URL, DOCS_URL, MAX_ASK_URL, REPO_URL, type AskService } from '../lib/askLink';
 import { newClip } from '../lib/clipOps';
 import { foldTempo } from '../lib/loopFit';
+import { loop16Of } from '../lib/pattern';
 import { modeOf, projectKeyFromNotes } from '../lib/projectKey';
 import { chordsOfNotes, feeds, finishChords, soundingNotes, uncovered } from '../lib/chordCoach';
 import { audibleInserts } from '../lib/routing';
@@ -30,7 +32,7 @@ import { applyAll, stripClipDefaults } from '../lib/applyOps';
 import { barOf, loops16Of, stripPatternDefaults } from '../lib/pattern';
 import { barAt, barBeatsAt, beatAtBar, compiledSig, type SigPoint } from '../lib/signatures';
 import { landTakes, takeEnd } from '../lib/comp';
-import { tempoClock } from '../lib/tempoLane';
+import { bpmAt, tempoClock } from '../lib/tempoLane';
 import { dropEmptyTrack, recTarget } from '../lib/recTarget';
 import { newTrack } from '../lib/clipOps';
 import { satDriveDb } from '../lib/saturator';
@@ -55,9 +57,10 @@ import { synthVocal, vocalAt, vocalPeaks, type VocalSample } from './mockVocal';
 import type {
   AudioToMidiArgs, ClipSample, AudioToMidiResult,
   PreviewWave,
-  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginCrashSuspect, RelinkCandidate,
+  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, RenderVoiceResult, VoiceBanksResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginScanProblem, PluginScanTarget, PluginCrashSuspect, RelinkCandidate, StoreCatalog, StoreLink,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
+  MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, NotationEvent, NotationMeasure, NotationScore, StaffViewArgs, StaffViewResult,
 } from './types';
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
 import { MockUpdates } from './mockUpdates';
@@ -96,6 +99,56 @@ function mockWave(secs: number, seed: number): PreviewWave {
   return { secs, peaks };
 }
 const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
+
+/** notation.rs `key_scale_from_fifths`: the project key and scale a score's key signature reads
+ *  as (`mode` beyond the spelled scales keeps its fifths and reads major). */
+const TONIC_FIFTHS = [0, -5, 2, -3, 4, -1, -6, 1, -4, 3, -2, 5];
+function keyScaleFromFifths(fifths: number, mode: string | undefined): { key: number; scale: number } {
+  const major = TONIC_FIFTHS.indexOf(Math.max(-6, Math.min(6, fifths)));
+  const down = (n: number) => (major + 24 - n) % 12;
+  switch (mode) {
+    case 'minor': case 'aeolian': return { key: down(3), scale: 2 };
+    case 'harmonic minor': return { key: down(3), scale: 5 };
+    case 'dorian': return { key: down(10), scale: 7 };
+    case 'phrygian': return { key: down(8), scale: 8 };
+    case 'lydian': return { key: down(7), scale: 10 };
+    case 'mixolydian': return { key: down(5), scale: 11 };
+    default: return { key: major, scale: 1 };
+  }
+}
+/** notation.rs `key_fifths`: the key signature a project key + scale reads as (no key set or
+ *  the chromatic scale give none; the signature is the parent major key's). */
+function keyFifthsOf(key: number | null | undefined, scale: number): { fifths: number; mode?: string } {
+  if (key == null || scale === 0) return { fifths: 0 };
+  const rel = (n: number) => TONIC_FIFTHS[(key + n) % 12];
+  switch (scale) {
+    case 1: case 3: return { fifths: TONIC_FIFTHS[key % 12], mode: scale === 1 ? 'major' : 'major pentatonic' };
+    case 2: return { fifths: rel(3), mode: 'minor' };
+    case 4: return { fifths: rel(3), mode: 'minor pentatonic' };
+    case 5: return { fifths: rel(3), mode: 'harmonic minor' };
+    case 6: return { fifths: rel(3), mode: 'blues' };
+    case 7: return { fifths: rel(10), mode: 'dorian' };
+    case 8: return { fifths: rel(8), mode: 'phrygian' };
+    case 9: return { fifths: rel(8), mode: 'phrygian dominant' };
+    case 10: return { fifths: rel(7), mode: 'lydian' };
+    case 11: return { fifths: rel(5), mode: 'mixolydian' };
+    default: return { fifths: 0 };
+  }
+}
+/** score_actions.rs `sig_transitions`: the meter changes of the score's first part. An explicit
+ *  opening signature travels too (a 4/4 score adopted into a 7/8 project still opens its
+ *  section in 4/4); a score that never states one stays silent, as MIDI's implicit 4/4 does. */
+function sigTransitions(measures: readonly { num: number; den: number; timeExplicit?: boolean }[]): SigPoint[] {
+  const out: SigPoint[] = [];
+  let beat = 0, cur: { num: number; den: number } | null = null;
+  for (const m of measures) {
+    const changed = cur === null ? (m.timeExplicit === true || m.num !== 4 || m.den !== 4) : m.num !== cur.num || m.den !== cur.den;
+    if (changed) out.push({ beat, num: m.num, den: m.den });
+    cur = { num: m.num, den: m.den };
+    beat += (m.num * 4) / m.den;
+  }
+  return out;
+}
 
 function rng(seed: number) {
   let s = seed || 7;
@@ -158,14 +211,41 @@ function vocalSpec(s: VocalSample, out: Float32Array) {
 
 /** A VST3 plugin the mock reports as installed (class id derived from its name, like a real scan's stable id). */
 const mockVst3 = (name: string, vendor: string, category: string): PluginInfo => ({ format: 'vst3', name, vendor, category, path: 'C:\\Program Files\\Common Files\\VST3\\' + name + '.vst3', cid: hash(name).toString(16).padStart(32, '0') });
+/** A CLAP plugin the mock reports as installed. */
+const mockClap = (name: string, vendor: string, category: string, cid: string): PluginInfo => ({ format: 'clap', name, vendor, category, path: '/usr/lib/clap/' + name + '.clap', cid });
 /** The VST3 instruments the mock's scan finds: name, vendor, category. */
 const MOCK_INSTRUMENTS: [string, string, string][] = [['Serum', 'Xfer Records', 'Instrument|Synth'], ['Analog Lab V', 'Arturia', 'Instrument|Synth'], ['Kontakt 7', 'Native Instruments', 'Instrument|Sampler'], ['Vital', 'Vital Audio', 'Instrument|Synth']];
+/** The CLAP instruments the mock's scan finds. */
+const MOCK_CLAP_INSTRUMENTS: PluginInfo[] = [mockClap('Surge XT', 'Surge Synth Team', 'Instrument | Synthesizer', 'org.surge-synth-team.surge-xt')];
 
 /** The tail a mock export keeps: none when wrapped; an automatic one ends at once (the mock
  *  renders no effects or releases, so nothing rings on after the end, as in the engine's dry song). */
 function mockTail(opts: ExportAudioOptions): number {
   if (opts.format !== 'mp3' && 'wrapTail' in opts && opts.wrapTail) return 0;
   return opts.autoTail ? 0 : opts.tail;
+}
+
+
+/** A sung phrase's display peaks (100 pairs/s): a decaying vowel tone per note, silence for rests and the head lead. */
+function voicePeaks(phrase: { midi: number; lyric: string; durS: number }[], headS: number): Float32Array {
+  const totalS = headS + phrase.reduce((s, n) => s + n.durS, 0) + 0.1;
+  const out = new Float32Array(Math.ceil(totalS * 100) * 2);
+  let t0 = headS;
+  for (const n of phrase) {
+    if (n.lyric !== '-') {
+      const f = 440 * Math.pow(2, (n.midi - 69) / 12);
+      const i0 = Math.floor(t0 * 100), i1 = Math.ceil((t0 + n.durS) * 100);
+      for (let i = i0; i < i1 && i * 2 + 1 < out.length; i++) {
+        const t = i / 100 - t0;
+        const env = Math.min(1, t * 40) * Math.exp(-t * 1.5);
+        const v = Math.abs(Math.sin(2 * Math.PI * f * t)) * 0.25 * env;
+        out[2 * i] = -v - 0.01;
+        out[2 * i + 1] = v + 0.01;
+      }
+    }
+    t0 += n.durS;
+  }
+  return out;
 }
 
 export class MockBackend implements Backend {
@@ -293,13 +373,21 @@ export class MockBackend implements Backend {
   }
   /**
    * Like the engine's `fx_errors`: LV2 slots whose plugin is not "installed" here, or cannot run, and plugin
-   * channels whose instrument is not one of the mock's installed ones (by channel id).
+   * channels whose instrument is not one of the mock's installed ones or a Plugin Store install (by channel id).
    */
   private fxErrors(): Record<string, string> {
     const out: Record<string, string> = {};
-    const installed = new Set(MOCK_INSTRUMENTS.map(([name, vendor, category]) => mockVst3(name, vendor, category).cid));
+    const installed = new Set([
+      ...MOCK_INSTRUMENTS.map(([name, vendor, category]) => mockVst3(name, vendor, category).cid),
+      ...MOCK_CLAP_INSTRUMENTS.map(p => p.cid),
+    ]);
+    // what the Plugin Store installed loads too, as it does in the engine
+    for (const p of this.storePlugins('instrument')) installed.add(p.cid);
     for (const c of this.p.channels ?? []) {
-      if (c.kind === 'plugin' && !installed.has(c.plugin.cid)) out[c.id] = `${c.plugin.name}: VST3 plugin module not found: ${c.plugin.path}`;
+      if (c.kind === 'plugin' && !installed.has(c.plugin.cid)) {
+        const fmt = c.plugin.format === 'clap' ? 'CLAP' : 'VST3';
+        out[c.id] = `${c.plugin.name}: ${fmt} plugin module not found: ${c.plugin.path}`;
+      }
     }
     for (const f of this.p.inserts.flatMap(m => m.fx)) {
       if (f.type !== 'plugin' || f.plugin?.format !== 'lv2') continue;
@@ -1910,6 +1998,134 @@ export class MockBackend implements Backend {
    *  the insert is checked first, then the plan, the bake unless the source was baked before,
    *  and the chain as ops (same-kind effects replaced, an EQ in front stays, the level
    *  suggestion folded into the limiter's gain). The chain is one undo step named `label`. */
+  /** The demo bank is downloadable, not installed: a fresh mock starts with
+   *  an empty library, and installing flips the flags like the engine does. */
+  private demoVoiceInstalled = false;
+  private demoG2pInstalled = false;
+
+  async voiceBanks(): Promise<VoiceBanksResult> {
+    await delay(30);
+    return {
+      banks: this.demoVoiceInstalled ? [{ name: 'Demo voice' }] : [],
+      downloads: [
+        {
+          name: 'Demo voice', bytes: 451_343_533,
+          licenceNote: 'Works made with the demo voice may be used commercially; credit the singer.',
+          licenceUrl: 'https://example.com/demo-voice', attribution: 'Vocal: Demo voice',
+          installed: this.demoVoiceInstalled,
+        },
+      ],
+      g2p: { installed: this.demoG2pInstalled, error: null },
+    };
+  }
+
+  /** The engine's `voice_bank_install` on the mock: the download is a delay
+   *  and the bank is already installed, so this resolves after the wait. */
+  async voiceBankInstall(name: string): Promise<{ name: string; dir: string; licenceNote: string; licenceUrl: string; attribution: string; g2p: string | null }> {
+    await delay(1800); // the download, slowed so the progress bar reads in the demo
+    const d = (await this.voiceBanks()).downloads.find(x => x.name === name);
+    if (!d) throw new Error(`no downloadable voicebank named ${name}`);
+    this.demoVoiceInstalled = true;
+    this.demoG2pInstalled = true; // the pack comes along when missing, like the engine's install
+    return { name: d.name, dir: `Voicebanks/${d.name}`, licenceNote: d.licenceNote, licenceUrl: d.licenceUrl, attribution: d.attribution, g2p: 'G2P/g2p-arpabet-plus' };
+  }
+
+  async voiceG2pInstall(): Promise<{ dir: string }> {
+    await delay(200);
+    this.demoG2pInstalled = true;
+    return { dir: 'G2P/g2p-arpabet-plus' };
+  }
+
+  /** The engine's `render_voice` on the mock's own pieces: the sung line's rules
+   *  (app/src/actions.rs `voice_span_notes`), a synthesized phrase standing in for the
+   *  seconds of ONNX, and the clip swapped `pattern → audio` with the notes on their
+   *  grid positions (the pattern stays). */
+  async renderVoice(a: { clipId: Id; bank?: string; language?: string; ifRevision?: Id }): Promise<RenderVoiceResult> {
+    // the guard arms like the engine's: refuse before the render, and again
+    // before the swap when the project moved during it
+    const rev = this.revision;
+    if (a.ifRevision != null && a.ifRevision !== rev) throw new Error(`REVISION_CONFLICT: the project is at revision ${rev}, not ${a.ifRevision}`);
+    const c = this.p.clips.find(x => x.id === a.clipId);
+    if (!c) throw new Error('no such clip');
+    if (c.kind !== 'pat') throw new Error('only pattern clips can be baked to voice');
+    if (c.muted) throw new Error('the clip is muted');
+    const pt = this.p.patterns.find(x => x.id === c.ref);
+    if (!pt) throw new Error("the clip's pattern is gone");
+    // the engine refuses to sing without a bank: the demo starts with none
+    if (!this.demoVoiceInstalled) throw new Error('no voicebank is installed — install one in the Library first');
+    let warnings: string[] = [];
+    const stepBeat = (n: { step: number }) => n.step / 4;
+    const line = pt.notes.filter(n => !n.slide && stepBeat(n) >= c.offset - 1e-6 && stepBeat(n) < c.offset + c.len - 1e-6);
+    line.sort((x, y) => x.step - y.step || (x.p ?? 0) - (y.p ?? 0));
+    const top: typeof line = [];
+    for (let i = 0; i < line.length;) {
+      let j = i;
+      while (j < line.length && line[j].step === line[i].step) j++;
+      const group = line.slice(i, j);
+      if (group.length > 1) warnings.push(`a chord at step ${line[i].step} sings only its top note`);
+      top.push(group.reduce((best, n) => ((n.p ?? 0) > (best.p ?? 0) ? n : best)));
+      i = j;
+    }
+    const first = top.findIndex(n => n.lyric != null);
+    if (first < 0) throw new Error('the clip has no lyrics to sing (type syllables on its notes in the Piano roll first)');
+    const phrase = top.slice(first);
+    if (phrase[0].lyric === '-') throw new Error("the clip's first sung note is a rest");
+    // the engine refuses MIDI key 0 (its melody input reads 0 as a rest)
+    if (phrase.some(n => n.lyric !== '-' && n.lyric !== 'br' && (n.p ?? 60) <= 0))
+      throw new Error('a note at MIDI key 0 cannot be sung (that value is a rest)');
+    await delay(600);
+    const headS = 0.093;
+    // the same spans the engine sings (voice_span_notes) — timed through the
+    // tempo map, not the base BPM: overlaps truncate at the next note's start,
+    // gaps hold as rests, drawn lengths pass through
+    const tempo = tempoClock(this.p.tempoPoints, this.p.bpm);
+    const clipBeat = (step: number) => c.start + step / 4 - c.offset;
+    const sung: { midi: number; lyric: string; durS: number }[] = [];
+    for (let i = 0; i < phrase.length; i++) {
+      const n = phrase[i];
+      const startB = clipBeat(n.step), drawnEndB = clipBeat(n.step + n.len);
+      if (i > 0) {
+        const prevEndB = clipBeat(phrase[i - 1].step + phrase[i - 1].len);
+        if (startB - prevEndB > 1e-9) {
+          const gap = tempo.secondsAt(startB) - tempo.secondsAt(prevEndB);
+          if (gap > 0) sung.push({ midi: 0, lyric: '-', durS: gap });
+        }
+      }
+      const nextStartB = i + 1 < phrase.length ? clipBeat(phrase[i + 1].step) : null;
+      const endB = nextStartB == null ? drawnEndB : Math.min(nextStartB, drawnEndB);
+      const durS = tempo.secondsAt(endB) - tempo.secondsAt(startB);
+      if (durS <= 0) {
+        warnings.push(`a note at step ${n.step} has no audible length and is skipped`);
+        continue;
+      }
+      sung.push({ midi: (n.p ?? 60) + (n.fine ?? 0) / 100, lyric: n.muted ? '-' : n.lyric ?? '', durS });
+    }
+    if (phrase.some(n => n.p == null)) warnings.push('notes without a key sing at C4');
+    const audioLen = headS + sung.reduce((s, n) => s + n.durS, 0) + 0.09;
+    // the guard fires BEFORE any mutation: a rejected bake must not consume an
+    // id or insert a source (a guarded call refuses when the project moved
+    // during the render; an unguarded one refuses when it moved at all, so it
+    // cannot return success with an orphan source after an intervening edit)
+    if (this.revision !== (a.ifRevision ?? rev)) throw new Error(`REVISION_CONFLICT: the project moved while the voice was rendering (revision ${this.revision}, not ${a.ifRevision ?? rev})`);
+    const prev = structuredClone(this.p), id = this.p.nextId++;
+    const src: MockSource = { id, name: pt.name + ' (voice)', color: '#b07fe0', path: `voice-bakes/bake-${id}.wav`, dur: audioLen, sr: 44100, ch: 2, peakDb: -8, seed: id };
+    this.srcMeta.set(id, src);
+    this.recPeaks.set(id, voicePeaks(sung, headS));
+    this.p.sources.push(strip(src));
+    // the placement goes through the tempo map too, and a lead reaching past
+    // beat 0 trims into the clip's source offset (bake_voice's clamp) instead
+    // of a negative visible start
+    const firstSec = tempo.secondsAt(clipBeat(phrase[0].step));
+    const audioStartSec = firstSec - headS;
+    const startBeat = audioStartSec < 0 ? audioStartSec * (bpmAt(this.p.tempoPoints, this.p.bpm, 0) / 60) : tempo.beatAt(audioStartSec);
+    const offset = Math.max(0, -startBeat);
+    const endBeat = tempo.beatAt(audioStartSec + audioLen);
+    Object.assign(c, { kind: 'audio' as const, ref: id, start: Math.max(0, startBeat), len: endBeat - startBeat - offset, offset });
+    this.pushUndo(prev);
+    this.changed();
+    return { clipId: c.id, sourceId: id, revision: this.revision, bank: a.bank ?? 'Demo voice', warnings };
+  }
+
   async autoVocal(
     a: { clipId: Id; beatClipId?: Id; style?: AutoVocalStyle; noBake?: boolean; label?: string },
     onStage?: (stage: string) => void,
@@ -2240,6 +2456,249 @@ export class MockBackend implements Backend {
     if (!notes) throw new Error(`the ${what} has no notes to export`);
     return { out: a.out, what, tracks: new Set(sounding.map(n => n.ch)).size, notes, bpm: this.p.bpm };
   }
+  // ---------- MusicXML files (app/src/score_actions.rs) ----------
+  /** The fake disk's score: a Piano grand staff over a Cello in Eb major, 4/4 turning to 6/8 for
+   *  the last two measures, 97 BPM then 105 from beat 8 — the shapes app/src/score_actions_tests.rs
+   *  exercises. Notes: [key, step, len] in steps, ready-made (the import converts nothing). */
+  private musicXmlFile(path: string) {
+    const part = (index: number, name: string, staves: number, raw: number[][]) => ({ index, name, staves, measures: 4, notes: raw.length, raw });
+    const parts = [
+      part(0, 'Piano', 2, [[72, 0, 4], [71, 4, 2], [67, 6, 2], [69, 8, 3], [72, 11, 3], [48, 0, 8], [55, 0, 8], [60, 8, 6], [64, 8, 6]]),
+      part(1, 'Cello', 1, [[39, 0, 8], [34, 8, 6]]),
+    ];
+    return {
+      path, title: 'Sketch' as string | undefined,
+      // the first measure's signature and key: what inspect reports and a setTempo import adopts
+      num: 4, den: 4, fifths: -3, mode: 'major' as string | undefined,
+      // a mark at beat 0 (the import sets the project tempo to it) and one at beat 8 (the tempo map)
+      tempo: [{ beat: 0, bpm: 97 }, { beat: 8, bpm: 105 }],
+      // the parts share the meter map, as a score's parts do
+      measures: [{ num: 4, den: 4, timeExplicit: true }, { num: 4, den: 4, timeExplicit: true }, { num: 6, den: 8, timeExplicit: true }, { num: 6, den: 8, timeExplicit: true }],
+      parts, projectBpm: this.p.bpm,
+    };
+  }
+  async musicxmlInspect(path: string): Promise<MusicXmlInfo> {
+    await delay(20);
+    if (!/\.(musicxml|xml)$/i.test(path)) throw new Error(`${path}: not a MusicXML file`);
+    const f = this.musicXmlFile(path);
+    return {
+      path, title: f.title, num: f.num, den: f.den, fifths: f.fifths, mode: f.mode,
+      tempoPoints: f.tempo.map(t => ({ beat: t.beat, bpm: t.bpm })), projectBpm: f.projectBpm,
+      parts: f.parts.map(({ raw: _r, ...rest }) => { void _r; return rest; }),
+    };
+  }
+  async musicxmlImport(a: MusicXmlImportArgs): Promise<MusicXmlImportResult> {
+    await delay(30);
+    const f = this.musicXmlFile(a.path);
+    const picks = (a.parts ?? f.parts.map((_, i) => i)).map(i => { const p = f.parts[i]; if (!p) throw new Error(`the file has no part ${i} (it has ${f.parts.length})`); return p; })
+      .filter(p => p.raw.length > 0);
+    if (!picks.length) throw new Error('no notes to import (choose at least one part with notes)');
+    const prev = structuredClone(this.p);
+    const note = (ch: Id, n: number[]): Note => ({ ch, step: n[1], len: Math.max(n[2], 0.01), p: n[0], trig: false });
+    if (a.into) {
+      if (picks.length !== 1) throw new Error('import into a channel takes exactly one part');
+      const into = a.into, pat = this.p.patterns.find(x => x.id === into.pattern);
+      if (!pat) throw new Error(`no pattern ${into.pattern}`);
+      if (!this.p.channels?.some(c => c.id === into.ch)) throw new Error(`no channel ${into.ch}`);
+      const next: Pattern = { ...structuredClone(pat), notes: [...(into.replace ? pat.notes.filter(n => n.ch !== into.ch) : pat.notes), ...picks[0].raw.map(n => note(into.ch, n))] };
+      // replacing the channel's notes replaces its loop too: notes beyond a loop that stays
+      // behind sit in the pattern without ever playing, and the automatic loop MODE goes as
+      // well — putPattern's fit re-derives the loop from it (score_actions.rs removes both)
+      if (into.replace && next.channelLoops) {
+        delete next.channelLoops[String(into.ch)];
+        if (!Object.keys(next.channelLoops).length) delete next.channelLoops;
+      }
+      if (into.replace && next.channelLoopModes) {
+        delete next.channelLoopModes[String(into.ch)];
+        if (!Object.keys(next.channelLoopModes).length) delete next.channelLoopModes;
+      }
+      this.p = applyAll(this.p, [{ op: 'putPattern', pattern: next }]);
+      this.pushUndo(prev, 'Import MusicXML'); this.changed();
+      return { patternId: pat.id, channelIds: [into.ch], notes: picks[0].raw.length, revision: this.revision };
+    }
+    // engine.rs `apply_with_library_labeled`: all of it is one undo step named "Import MusicXML"
+    const ops: Op[] = [];
+    let next = this.p.nextId;
+    // the opt-in adopts the score's musical time with the notes — its key, meters and tempo marks
+    // (score_actions.rs `import`), everything relative to the insertion beat
+    const insBeat = Math.max(0, a.beat ?? 0);
+    const sigs = sigTransitions(f.measures);
+    if (a.setTempo && (f.tempo.length || sigs.length || f.fifths !== 0 || !!f.mode)) {
+      const { key, scale } = keyScaleFromFifths(f.fifths, f.mode);
+      ops.push({ op: 'setKey', key, scale });
+      if (sigs.length) ops.push({ op: 'setSigPoints', points: sigs.map(s => ({ beat: s.beat + insBeat, num: s.num, den: s.den })) });
+      if (f.tempo.length) {
+        // the base tempo moves only when the score's first mark IS the song's first beat;
+        // the map is REPLACED (one musical decision, one undo back), as the midi import does
+        if (f.tempo[0].beat <= 1e-9 && insBeat <= 1e-9) ops.push({ op: 'setBpm', bpm: Math.min(300, Math.max(20, f.tempo[0].bpm)) });
+        ops.push({ op: 'setTempoPoints', points: f.tempo.map(t => ({ beat: t.beat + insBeat, bpm: t.bpm, ramp: false })) });
+      }
+    }
+    const patternId = next++, notes: Note[] = [], channelIds: Id[] = [], made: Channel[] = [];
+    for (const p of picks) {
+      const id = next++;
+      const base = { id, name: p.name, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null };
+      const ch: Channel = { ...base, color: '#e0a44a', kind: 'keys', keys: { instrument: KEYS_DEFAULT_INSTRUMENT, dynamics: KEYS_DYNAMICS.def }, root: 60 };
+      ops.push({ op: 'putChannel', channel: ch });
+      channelIds.push(id); made.push(ch);
+      for (const n of p.raw) notes.push(note(id, n));
+    }
+    if (a.routeFree && made.length) {
+      // every new channel a mixer insert of its own (FL), like the midi import's batch
+      const plan = routeNewChannels(this.p, made, () => next++);
+      ops.splice(ops.findIndex(o => o.op === 'putChannel'), 0, ...plan.inserts.map(m => ({ op: 'putInsert', insert: m } as Op)));
+      plan.ids.forEach((id, k) => { made[k].insert = id; });
+    }
+    // the pattern's own fit in BEATS (Pattern::content_len_in), not raw steps: the clip and
+    // the reply must agree with the pattern the engine refits on putPattern
+    const end = Math.max(0, ...picks.flatMap(p => p.raw.map(n => (n[1] + n[2]) / 4)));
+    // whole bars of the signature where the pattern lands — under the map as the batch leaves it
+    // (the score's meters, when the import adopts them)
+    const beat = Math.max(0, a.beat ?? 0);
+    const map = a.setTempo && sigs.length ? compiledSig(sigs.map(s => ({ beat: s.beat + beat, num: s.num, den: s.den }))) : compiledSig(this.p.sigPoints);
+    const bar = barBeatsAt(map, beat);
+    const len = Math.min(TOTAL_BEATS, Math.max(bar, Math.ceil(end / bar - 1e-6) * bar));
+    const pat: Pattern = { id: patternId, name: (a.path.split(/[\\/]/).pop() ?? 'Score').replace(/\.[^.]+$/, ''), color: '#7c8cf8', len, minLen: bar, bar, notes };
+    ops.push({ op: 'putPattern', pattern: pat });
+    const free = (t: number) => !this.p.clips.some(c => c.track === t && c.start < beat + len && c.start + c.len > beat);
+    const track = a.track != null && a.track < this.p.tracks.length ? a.track : Math.max(0, this.p.tracks.findIndex((_, i) => free(i)));
+    const clipId = next++;
+    ops.push({ op: 'putClips', clips: [newClip(clipId, track, beat, len, 'pat', patternId)] });
+    try { this.p = applyAll(this.p, ops); } catch (e) { this.p = prev; throw e; }
+    this.p.nextId = Math.max(this.p.nextId, next);
+    // the engine commits this through `apply_with_library_labeled` with the same name
+    this.pushUndo(prev, 'Import MusicXML'); this.changed();
+    return { patternId, channelIds, clipId, track, beat, len, bar, tempoSet: !!a.setTempo, revision: this.revision };
+  }
+  async musicxmlExport(a: { out: string; pattern: Id }): Promise<MusicXmlExportResult> {
+    await delay(20);
+    const pat = this.p.patterns.find(p => p.id === a.pattern);
+    if (!pat) throw new Error(`no pattern ${a.pattern}`);
+    // the mock has no notation engine (score_actions.rs `export` spells, ties and quantizes via
+    // notation::notate and reports what it dropped): the mock counts the same notes a MIDI export
+    // writes and never drops or quantizes any
+    const sounding = pat.notes.filter(n => !n.slide && !n.muted);
+    if (!sounding.length) throw new Error(`the pattern ${pat.name} has no notes to export`);
+    return { out: a.out, what: pat.name, measures: Math.max(1, Math.ceil(pat.len / barOf(pat))), notes: sounding.length, dropped: 0, quantized: 0, bpm: this.p.bpm };
+  }
+  async staffView(a: StaffViewArgs): Promise<StaffViewResult> {
+    await delay(20);
+    const pat = this.p.patterns.find(p => p.id === a.pattern);
+    if (!pat) throw new Error(`no pattern ${a.pattern}`);
+    const chan = this.p.channels?.find(c => c.id === a.ch);
+    if (!chan) throw new Error(`no channel ${a.ch}`);
+    const layout = a.layout ?? 'grand';
+    if (layout !== 'grand' && layout !== 'treble' && layout !== 'bass') throw new Error(`unknown layout ${JSON.stringify(layout)} (grand, treble or bass)`);
+    // notation.rs `bar_to_time_sig`: the smallest sensible unit that counts the bar exactly
+    const bar = pat.bar ?? 4;
+    let num = Math.max(1, Math.round(bar)), den = 4;
+    for (const d of [4, 2, 8, 16, 1]) { const n = bar * d / 4; if (Number.isInteger(n) && n >= 1 && n <= 32) { num = n; den = d; break; } }
+    const measureUnits = (num * 192) / den;
+    const { fifths, mode } = keyFifthsOf(this.p.key, this.p.scale ?? 1);
+    // The mock has no notation engine (score_actions.rs `staff_view` quantizes onto the 48-unit
+    // grid, assigns voices, spells against the key signature and fills the rests via
+    // notation::notate_split): each sounding note becomes its own value at its exact position,
+    // a second voice only where two notes overlap. Black keys read the key's own side; rests
+    // are left out, so an empty measure draws bare staff lines.
+    const split = layout === 'treble' ? 0 : layout === 'bass' ? 128 : 60;
+    const VALUES: [number, string][] = [[192, 'whole'], [96, 'half'], [48, 'quarter'], [24, 'eighth'], [12, '16th'], [6, '32nd']];
+    const valueOf = (units: number): { noteType: string; dots: number } => {
+      for (const [u, name] of VALUES) for (const [dots, mul] of [[0, 1], [1, 1.5], [2, 1.75]] as const)
+        if (Math.round(units) === Math.round(u * mul)) return { noteType: name, dots };
+      const fit = VALUES.find(([u]) => u <= units) ?? VALUES[VALUES.length - 1];
+      return { noteType: fit[1], dots: 0 };
+    };
+    // black keys read the key's own side: a flat key spells B flat (letter B, alter −1),
+    // not A sharp, so the displayed pitch never changes with the spelling
+    const SPELL: [number, number][] = fifths < 0
+      ? [[0, 0], [1, -1], [1, 0], [2, -1], [2, 0], [3, 0], [4, -1], [4, 0], [5, -1], [5, 0], [6, -1], [6, 0]]
+      : [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [3, 0], [3, 1], [4, 0], [4, 1], [5, 0], [5, 1], [6, 0]];
+    // the notes as they play, one channel: a channel loop repeats its cell across the pattern
+    // and that channel's own notes from the loop step on are dropped (model.rs `played_notes`,
+    // minus the cross-channel bookkeeping the notation never sees)
+    // the loop counts the channel's own lane steps: convert to 16ths (model.rs `loop_16ths`),
+    // so a non-default lane rate repeats at the right places here as the engine does
+    const loop = loop16Of(pat, a.ch);
+    const steps = Math.round(pat.len * 4);
+    let sounding: Note[] = [];
+    if (loop > 0 && loop < steps) {
+      const cell = pat.notes.filter(n => n.ch === a.ch && n.step < loop - 1e-4);
+      for (let k = 0; k * loop < steps; k++) for (const n of cell) { const step = n.step + k * loop; if (step < steps - 1e-4) sounding.push({ ...n, step }); }
+    } else sounding = pat.notes.filter(n => n.ch === a.ch);
+    sounding = sounding.filter(n => !n.slide && !n.muted);
+    const events: NotationEvent[] = [];
+    let dropped = 0;
+    // notes sounding together are one group on the staff of the group's lowest note — the
+    // engine's hand-span rule (an octave's reach, a fifth between neighbours, a sixth for a
+    // bare pair) — so a chord straddling middle C keeps its shape instead of tearing at it
+    const midiOf = (n: Note) => n.p ?? chan.root ?? 60;
+    const staffOf = new Map<Note, 1 | 2>();
+    const onsets = new Map<number, Note[]>();
+    for (const n of sounding) { const g = onsets.get(n.step); if (g) g.push(n); else onsets.set(n.step, [n]); }
+    for (const g of onsets.values()) {
+      const sorted = [...g].sort((x, y) => midiOf(x) - midiOf(y));
+      let low = midiOf(sorted[0]), staff: 1 | 2 = low >= split ? 1 : 2, inGroup = 0;
+      staffOf.set(sorted[0], staff);
+      for (let i = 1; i < sorted.length; i++) {
+        const m = midiOf(sorted[i]);
+        if (m - midiOf(sorted[i - 1]) > (inGroup === 0 ? 9 : 7) || m - low > 12) { low = m; staff = m >= split ? 1 : 2; inGroup = 0; }
+        else inGroup++;
+        staffOf.set(sorted[i], staff);
+      }
+    }
+    // accidental glyphs: within a measure, the first note whose alter differs from what is in
+    // force — the key signature, or an earlier accidental — carries the glyph (black keys read
+    // sharp-side, so a flat key's deviation shows natural rather than its flat)
+    const SHARP_ORDER = [3, 0, 4, 1, 5, 2, 6], FLAT_ORDER = [6, 2, 5, 1, 4, 0, 3];
+    const keyAlter = (letter: number) => {
+      const s = SHARP_ORDER.slice(0, Math.max(0, fifths)).indexOf(letter), f = FLAT_ORDER.slice(0, Math.max(0, -fifths)).indexOf(letter);
+      return s >= 0 ? 1 : f >= 0 ? -1 : 0;
+    };
+    const accState = new Map<string, number>();
+    let accMeasure = -1;
+    const ends: [number, number][] = [[0, 0], [0, 0]]; // per staff, both voices' last ends
+    const group: { onset: [number, number]; voice: [1 | 2, 1 | 2] } = { onset: [-1, -1], voice: [1, 1] };
+    for (const n of sounding.slice().sort((x, y) => x.step - y.step || (y.len - x.len))) {
+      const midi = n.p ?? chan.root ?? 60;
+      const units = Math.max(6, Math.round(n.len * 12));
+      const { noteType, dots } = valueOf(units);
+      const staff: 1 | 2 = staffOf.get(n) ?? (midi >= split ? 1 : 2);
+      const measure = Math.floor((n.step * 12) / measureUnits);
+      const [letter, alter] = SPELL[midi % 12];
+      if (measure !== accMeasure) { accState.clear(); accMeasure = measure; }
+      const accKey = `${staff}:${letter}:${Math.floor(midi / 12) - 1}`;
+      const inForce = accState.get(accKey) ?? keyAlter(letter);
+      // the glyph is the one that writes the target alteration: sharp, flat or natural
+      const accidental = alter === inForce ? undefined : alter > 0 ? 'sharp' : alter < 0 ? 'flat' : 'natural';
+      const two = ends[staff - 1];
+      // a note takes voice 1 when it starts after voice 1's last end, voice 2 otherwise; a
+      // chord member shares its onset group's voice — the group is tracked per staff, since
+      // the two staves' groups interleave in this sorted order — and when both voices already
+      // sound past the note it merges away (the engine drops it and says so)
+      let voice: 1 | 2;
+      if (n.step === group.onset[staff - 1]) voice = group.voice[staff - 1];
+      else if (n.step >= two[0]) voice = 1;
+      else if (n.step >= two[1]) voice = 2;
+      else { dropped++; continue; }
+      two[voice - 1] = Math.max(two[voice - 1], n.step + units / 12);
+      group.onset[staff - 1] = n.step; group.voice[staff - 1] = voice;
+      const ev: NotationEvent = {
+        measure, staff, voice, rest: false,
+        step: SPELL[midi % 12][0], alter: SPELL[midi % 12][1], octave: Math.floor(midi / 12) - 1,
+        units, noteType, dots, tieStart: false, tieStop: false,
+        onset: n.step, lenSteps: n.len, midi, noteIx: events.length,
+        ...(accidental ? { accidental } : {}),
+      };
+      events.push(ev);
+      // the measure's sounding state only moves for notes that survive the voice capacity:
+      // a dropped note must not hide a later, visible note's glyph
+      accState.set(accKey, alter);
+    }
+    const count = Math.max(1, Math.ceil((pat.len * 48) / measureUnits));
+    const measures: NotationMeasure[] = Array.from({ length: count }, (_, index) => ({ index, units: measureUnits }));
+    const score: NotationScore = { divisions: 48, timeNum: num, timeDen: den, fifths, ...(mode ? { mode } : {}), measures, events, dropped, quantized: 0 };
+    return { pattern: pat.id, ch: a.ch, layout, score, dropped, quantized: 0 };
+  }
   // ---- FX chain presets (app/src/fx_chains.rs): kept for the session, across projects
   private chains = new Map<string, { name: string; fx: Fx[] }>();
   private chainName(name: string) {
@@ -2329,6 +2788,8 @@ export class MockBackend implements Backend {
   }
   async pickMidiFile() { return this.dialog() ? 'C:\\Users\\michal\\Music\\Groove.mid' : null; }
   async pickMidiSave(name: string) { return this.dialog() ? 'C:\\Users\\michal\\Music\\' + name : null; }
+  async pickMusicXmlFile() { return this.dialog() ? 'C:\\Users\\michal\\Music\\Sketch.musicxml' : null; }
+  async pickMusicXmlSave(name: string) { return this.dialog() ? 'C:\\Users\\michal\\Music\\' + name : null; }
 
   async makeUnique(clipIds: Id[]) {
     const cs = clipIds.map(id => this.p.clips.find(x => x.id === id));
@@ -3130,6 +3591,9 @@ export class MockBackend implements Backend {
       return { state: this.dto(), warnings: [] };
     }
     this.activeDraft = undefined;
+    // a shared project (.zip) unpacks into a folder of its name beside it (engine project_zip::extract)
+    const zip = path && /^(.*[\\/])?([^\\/]+)\.zip$/i.exec(path);
+    if (zip) path = `${zip[1] ?? ''}${zip[2]}\\${zip[2]}.synkopa`;
     this.resetTo(sketchProject(this.cat), path ?? 'C:\\Users\\michal\\Music\\Demo.synkopa');
     if (withoutPlugins) this.holdProject();
     this.remember(this.path!);
@@ -3373,16 +3837,76 @@ export class MockBackend implements Backend {
     else if (path && !standard.includes(path)) this.customPluginFolders.add(path);
     return { supported: true, standard, custom: [...this.customPluginFolders] };
   }
-  async pluginScan(rescan: boolean): Promise<PluginScan> {
-    await delay(rescan ? 600 : 20);
+  // Dev/test fixtures; a normal mock session does not invent scan problems.
+  scanProblems: PluginScanProblem[] = [];
+  private recoveredPlugins: PluginInfo[] = [];
+  async pluginScan(rescan: boolean, retry?: PluginScanTarget): Promise<PluginScan> {
+    await delay(rescan || retry ? 600 : 20);
+    if (retry) {
+      const problem = this.scanProblems.find(it => it.format === retry.format && it.path === retry.path);
+      if (!problem) throw new Error('This plugin is no longer listed as a scan problem.');
+      // A reported refusal remains visible; the fixture with no reason recovers.
+      if (!problem.reason) {
+        this.scanProblems = this.scanProblems.filter(it => it !== problem);
+        const name = problem.path.split(/[\\/]/).at(-1)?.replace(/\.[^.]+$/, '') ?? problem.path;
+        this.recoveredPlugins.push({ ...retry, cid: name, name, vendor: 'Test vendor', category: 'Instrument' });
+      }
+    }
     const mk = mockVst3;
     const lv2 = Object.entries(MOCK_LV2).map(([cid, p]): PluginInfo => ({ format: 'lv2', cid, name: p.name, vendor: p.vendor, category: p.category, path: '/usr/lib/lv2/' + p.bundle, ...(p.unsupported ? { unsupported: p.unsupported } : {}) }));
     return {
-      plugins: [mk('Pro-Q 3', 'FabFilter', 'Fx|EQ'), mk('Pro-C 2', 'FabFilter', 'Fx|Dynamics'), mk('Valhalla VintageVerb', 'Valhalla DSP', 'Fx|Reverb'),
-        mk('Decapitator', 'Soundtoys', 'Fx|Distortion'), mk('EchoBoy', 'Soundtoys', 'Fx|Delay'), mk('OTT', 'Xfer Records', 'Fx|Dynamics'), mk('Serum FX', 'Xfer Records', 'Fx'), ...lv2],
-      instruments: MOCK_INSTRUMENTS.map(([name, vendor, category]) => mk(name, vendor, category)),
+      plugins: [...this.storePlugins('effect'), mk('Pro-Q 3', 'FabFilter', 'Fx|EQ'), mk('Pro-C 2', 'FabFilter', 'Fx|Dynamics'), mk('Valhalla VintageVerb', 'Valhalla DSP', 'Fx|Reverb'),
+        mk('Decapitator', 'Soundtoys', 'Fx|Distortion'), mk('EchoBoy', 'Soundtoys', 'Fx|Delay'), mk('OTT', 'Xfer Records', 'Fx|Dynamics'), mk('Serum FX', 'Xfer Records', 'Fx'),
+        mockClap('Dragonfly Room', 'Michael Willis', 'audio-effect | reverb', 'org.dragonfly.room'), ...lv2],
+      instruments: [...MOCK_INSTRUMENTS.map(([name, vendor, category]) => mk(name, vendor, category)), ...MOCK_CLAP_INSTRUMENTS, ...this.storePlugins('instrument'), ...this.recoveredPlugins],
       unavailable: {},
+      problems: [...this.scanProblems],
     };
+  }
+  /** What the Plugin Store installed, as the scan finds it (a bundle counts as an effect). */
+  private storePlugins(kind: 'instrument' | 'effect'): PluginInfo[] {
+    return MOCK_STORE.filter(p => this.storeInstalled.has(p.id) && (kind === 'instrument') === (p.kind === 'instrument'))
+      .map(p => mockVst3(p.name, p.developer, kind === 'instrument' ? 'Instrument|Synth' : 'Fx'));
+  }
+  storeInstalled = new Map<string, string>();
+  private storeCancelled = false;
+  private storeBusy = false;
+  /** `?offline` in the URL: the catalog cannot be downloaded and the saved copy is shown. */
+  async storeCatalog(_refresh: boolean): Promise<StoreCatalog> {
+    await delay(_refresh ? 400 : 80);
+    return mockStoreCatalog(this.storeInstalled, this.stemsOffline ? 'the plugin catalog could not be downloaded: io: offline' : null);
+  }
+  async storeInstall(id: string): Promise<StoreCatalog> {
+    const p = MOCK_STORE.find(x => x.id === id);
+    if (!p) throw new Error(`${id} is not in the plugin catalog`);
+    if (!p.download) throw new Error(`${p.name} is not available for this computer`);
+    if (p.download.kind !== 'archive') throw new Error(`${p.name} installs with its own installer: open its download page`);
+    if (this.storeBusy) throw new Error('another plugin is installing');
+    this.storeBusy = true; this.storeCancelled = false;
+    try {
+      const total = p.download.size ?? 1;
+      for (let k = 0; k <= 10; k++) {
+        if (this.storeCancelled) { this.emit('store-progress', { id, done: 0, total: 0, error: 'install cancelled' }); throw new Error('install cancelled'); }
+        if (this.stemsOffline) { this.emit('store-progress', { id, done: 0, total: 0, error: 'download failed: io: offline' }); throw new Error('download failed: io: offline'); }
+        this.emit('store-progress', { id, done: Math.round(total * k / 10), total });
+        await delay(60);
+      }
+      this.storeInstalled.set(id, p.version);
+      return mockStoreCatalog(this.storeInstalled, null);
+    } finally { this.storeBusy = false; }
+  }
+  async storeCancel() { this.storeCancelled = true; }
+  async storeUninstall(id: string): Promise<StoreCatalog> {
+    if (!this.storeInstalled.delete(id)) throw new Error(`${id} was not installed by the Plugin Store`);
+    return mockStoreCatalog(this.storeInstalled, null);
+  }
+  async storeOpen(id: string, which: StoreLink) {
+    const p = MOCK_STORE.find(x => x.id === id);
+    if (!p && which !== 'list') throw new Error(`${id} is not in the plugin catalog`);
+    const has = which === 'list' || which === 'download' || (which === 'homepage' ? p!.hasHomepage : which === 'source' ? p!.hasSource : p!.hasDonate);
+    if (!has) throw new Error(`${p!.name} has no ${which} link`);
+    const url = which === 'list' ? 'https://miskibin.github.io/awesome-free-vst/' : `https://miskibin.github.io/awesome-free-vst/#${id}`;
+    try { window.open(url, '_blank', 'noopener'); } catch { /* no window */ }
   }
   /** A loaded hosted plugin by id, like the engine's handles: an effect slot, or a plugin channel that loaded. */
   private hosted(id: Id): PluginRef | undefined {
@@ -3630,7 +4154,7 @@ export class MockBackend implements Backend {
     const leave = (e: DragEvent) => { if (!e.relatedTarget) cb({ type: 'leave', paths: [], x: 0, y: 0 }); };
     const drop = (e: DragEvent) => {
       e.preventDefault();
-      const files = [...(e.dataTransfer?.files ?? [])].filter(f => f.type.startsWith('audio') || /\.(wav|mp3|ogg|flac|m4a|aif+)$/i.test(f.name));
+      const files = [...(e.dataTransfer?.files ?? [])].filter(f => f.type.startsWith('audio') || /\.(wav|mp3|ogg|flac|m4a|aif+|synkopa|zip)$/i.test(f.name));
       cb({ type: 'drop', paths: files.map(f => f.name), x: e.clientX, y: e.clientY });
     };
     window.addEventListener('dragover', over); window.addEventListener('dragleave', leave); window.addEventListener('drop', drop);

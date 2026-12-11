@@ -1,3 +1,3 @@
-Linux builds bundle Microsoft's ONNX Runtime here (libonnxruntime.so.1, MIT): run
-node scripts/fetch-onnxruntime.mjs before tauri build. Synkopa loads it at run time for the
-RMVPE pitch model; without it Synkopa uses its built-in YIN detector.
+Linux and Windows installers bundle the ONNX CPU runtime here. Run
+node scripts/fetch-onnxruntime.mjs before bundling. Model-based features load the runtime
+on demand; it is not required for the DAW to start.

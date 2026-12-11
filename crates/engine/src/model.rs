@@ -649,12 +649,12 @@ pub const MAX_BANDS: usize = 24;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginRef {
-    /// `"vst3"` or `"lv2"` ([`PluginRef::VST3`], [`PluginRef::LV2`]).
+    /// `"vst3"`, `"clap"`, or `"lv2"` ([`PluginRef::VST3`], [`PluginRef::CLAP`], [`PluginRef::LV2`]).
     pub format: String,
-    /// VST3: the module (`.vst3` bundle). LV2: the bundle directory (informational:
+    /// VST3 / CLAP: the module bundle or file. LV2: the bundle directory (informational:
     /// LV2 plugins are found by URI).
     pub path: String,
-    /// VST3: class id (hex) as reported by the scan. LV2: the plugin URI.
+    /// VST3: class id (hex). CLAP: plugin id string. LV2: the plugin URI.
     pub cid: String,
     pub name: String,
     #[serde(default)]
@@ -666,11 +666,13 @@ pub struct PluginRef {
 
 impl PluginRef {
     pub const VST3: &'static str = "vst3";
+    pub const CLAP: &'static str = "clap";
     pub const LV2: &'static str = "lv2";
 
-    /// The format's label for people (`VST3`, `LV2`).
+    /// The format's label for people (`VST3`, `CLAP`, `LV2`).
     pub fn format_label(&self) -> &'static str {
         match self.format.as_str() {
+            Self::CLAP => "CLAP",
             Self::LV2 => "LV2",
             _ => "VST3",
         }
@@ -1594,6 +1596,11 @@ pub struct Note {
     /// for the pattern's length.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub muted: bool,
+    /// Lyric syllable sung by this note on a Voice channel (`you`, `sun`, `br` for a breath,
+    /// `-` for a rest). Notes without one carry the previous note's vowel. Ignored by every
+    /// other channel kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lyric: Option<String>,
 }
 
 fn is_one(v: &f32) -> bool {
@@ -1603,7 +1610,7 @@ fn is_one(v: &f32) -> bool {
 impl Note {
     /// A held note: note-on at `step`, note-off `len` steps later.
     pub fn new(ch: Id, step: f32, len: f32, p: Option<u8>) -> Self {
-        Self { ch, step, len, p, v: 1.0, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false }
+        Self { ch, step, len, p, v: 1.0, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false, lyric: None }
     }
     /// A Channel Rack step: a trigger in one grid cell.
     pub fn trigger(ch: Id, step: f32, p: Option<u8>) -> Self {
@@ -1870,7 +1877,7 @@ pub fn played_notes(pat: &Pattern) -> Vec<Note> {
                 if f64::from(step) >= steps - 1e-4 {
                     continue;
                 }
-                extra.push(Note { step, ..*n });
+                extra.push(Note { step, ..n.clone() });
             }
         }
     }
@@ -2895,6 +2902,9 @@ pub const MARKER_NAME_MAX: usize = 80;
 pub const NOTEBOOK_MAX_PAGES: usize = 64;
 pub const NOTEBOOK_MAX_TEXT: usize = 100_000;
 pub const NOTEBOOK_MAX_BAR: u32 = 9_999;
+
+/// Length limit of one note's lyric syllable (a word or a short chunk, never a line).
+pub const NOTE_LYRIC_MAX: usize = 64;
 
 /// A take group and its comp. Times are in **comp beats**: a clip of kind `comp`
 /// maps them to the timeline like an audio clip maps its source (`offset` = comp

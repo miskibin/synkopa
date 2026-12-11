@@ -195,7 +195,8 @@ test('Add Channel lists every VST3 instrument and opens the sample library separ
   await expect(menu.getByText('Kicks', { exact: true })).toHaveCount(0);
 
   await app.evaluate(() => window.dispatchEvent(new Event('finish-test-plugin-scan')));
-  await expect(menu.locator('.devicon.ext.inst')).toHaveCount(17);
+  await expect(menu.locator('.devicon.ext.inst')).toHaveCount(18);
+  await expect(menu.getByRole('menuitem', { name: 'Surge XT', exact: true })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: 'Extra instrument 13', exact: true })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: 'Serum FX', exact: true })).toHaveCount(0);
   await menu.getByRole('menuitem', { name: 'Serum', exact: true }).click();
@@ -288,7 +289,7 @@ test('Channel rack lanes: drag the loop line, a step past it stretches the loop,
 
   // the row menu: 1/16 triplets — the steps keep their numbers, now 4/6 of a 16th apart
   await rack.getByRole('button', { name: 'Drums Hat', exact: true }).click({ button: 'right' });
-  await app.getByRole('button', { name: /^Loop and step size/ }).hover();
+  await app.getByRole('menuitem', { name: /^Loop and step size/ }).hover();
   await app.getByRole('group', { name: 'Step' }).getByRole('button', { name: '1/16T' }).click();
   await expect.poll(async () => (await live()).channelRates?.[String(hat.id)]).toBe(6);
   const tri = await hatSteps();

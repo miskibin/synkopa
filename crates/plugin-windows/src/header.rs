@@ -10,12 +10,12 @@
 use std::sync::OnceLock;
 
 /// Header height at 100 %, in pixels.
-pub const HEIGHT: f32 = 30.0;
+pub const HEIGHT: f32 = 42.0;
 /// Width of each button at 100 %.
-const BUTTON_W: f32 = 30.0;
+const BUTTON_W: f32 = 38.0;
 /// Text size at 100 %.
-const TEXT_PX: f32 = 12.0;
-const PAD: f32 = 10.0;
+const TEXT_PX: f32 = 13.0;
+const PAD: f32 = 12.0;
 
 // Synkopa's dark theme (ui/src/styles.css)
 const BG: u32 = 0x171b21; // --bg5
@@ -31,8 +31,8 @@ const ACCENT: u32 = 0x4f8ef7; // --blue
 const KNOB_TRACK: u32 = 0x3c4452; // --line3
 const KNOB_PTR: u32 = 0xf4f6f9; // --fg-hi
 const PAN: u32 = 0xb18cf5; // --pan
-const LABEL: u32 = 0x808a99; // --fg5
-const VALUE: u32 = 0xc0c6cf; // --fg2
+const LABEL: u32 = 0x7d8592; // --fg4
+const VALUE: u32 = 0xf2f4f7; // --fg-hi
 const LED_ON: u32 = 0x4ec08a; // --green
 const LED_OFF: u32 = 0x2f343d; // --fg5 at 30 % over --bg1
 const BOX_BG: u32 = 0x111318; // --bg1
@@ -41,21 +41,21 @@ const BOX_LINE_HI: u32 = 0x4a5362; // between --line3 and --fg6: the hovered box
 const BOX_FG: u32 = 0x8fb6ff; // --blue-hi
 
 // the strip's geometry at 100 %
-const LED_W: f32 = 16.0;
-const KNOB_DIAL: f32 = 20.0;
+const LED_W: f32 = 20.0;
+const KNOB_DIAL: f32 = 28.0;
 /// A knob with its label and value beside the dial (`.knob.hd`).
-const KNOB_W: f32 = 74.0;
+const KNOB_W: f32 = 88.0;
 /// A knob without them, in a narrow window.
-const KNOB_COMPACT_W: f32 = 24.0;
-const BOX_MIN_W: f32 = 28.0;
-const BOX_H: f32 = 20.0;
-const STRIP_GAP: f32 = 4.0;
+const KNOB_COMPACT_W: f32 = 32.0;
+const BOX_MIN_W: f32 = 34.0;
+const BOX_H: f32 = 26.0;
+const STRIP_GAP: f32 = 6.0;
 /// Room the title keeps before the strip gives way.
 const TITLE_MIN: f32 = 48.0;
 /// Text sizes of the strip at 100 %.
 const LABEL_PX: f32 = 10.0;
-const VALUE_PX: f32 = 10.5;
-const BOX_PX: f32 = 11.0;
+const VALUE_PX: f32 = 11.5;
+const BOX_PX: f32 = 12.0;
 
 /// A part of the header under the pointer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,8 +152,8 @@ pub struct Strip {
 }
 
 /// Whether headers carry the keyboard button: only where the backend routes keys
-/// ([`crate::keys`]; Windows). Elsewhere it would be a button that does nothing.
-pub const KEYS_BUTTON: bool = cfg!(windows);
+/// ([`crate::keys`]; Windows and macOS). Elsewhere it would be a button that does nothing.
+pub const KEYS_BUTTON: bool = cfg!(any(windows, target_os = "macos"));
 
 /// What the header shows. `hover` / `pressed` are the part under the pointer.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -532,9 +532,9 @@ fn keyboard(c: &mut Canvas, cx: f32, cy: f32, s: f32, color: u32) {
     });
 }
 
-/// A 20 px dial (`.knob.hd`): the track, the value arc from `zero` and the pointer.
+/// A 28 px dial (`.knob.hd`): the track, the value arc from `zero` and the pointer.
 fn dial(c: &mut Canvas, cx: f32, cy: f32, s: f32, k: &KnobView) {
-    let stroke = 2.5 * s;
+    let stroke = 3.0 * s;
     let r = KNOB_DIAL * s / 2.0 - stroke / 2.0 - 1.5 * s;
     let angle = |t: f32| -135.0 + t.clamp(0.0, 1.0) * 270.0;
     c.arc(cx, cy, r, stroke, -135.0, 135.0, KNOB_TRACK);
@@ -545,7 +545,7 @@ fn dial(c: &mut Canvas, cx: f32, cy: f32, s: f32, k: &KnobView) {
     // the pointer: from near the centre towards the arc
     let a = angle(k.pos).to_radians();
     let (sin, cos) = (a.sin(), a.cos());
-    let (inner, outer, half) = (1.0 * s, r - 1.2 * s, 1.0 * s);
+    let (inner, outer, half) = (1.5 * s, r - 1.5 * s, 1.15 * s);
     let reach = r.ceil() as i32 + 1;
     c.shape(cx as i32 - reach, cy as i32 - reach, cx as i32 + reach + 1, cy as i32 + reach + 1, KNOB_PTR, |x, y| {
         let (dx, dy) = (x - cx, y - cy);
@@ -567,6 +567,7 @@ impl Header {
         let layout = self.layout(canvas.width, s);
         let state = |p: Part| (self.hover == Some(p), self.pressed == Some(p));
         let mid = (h - 1) as f32 / 2.0;
+        let icon_s = s * 1.15;
         for &(part, x0, x1) in &layout.parts {
             let (hov, down) = state(part);
             let cx = (x0 + x1) as f32 / 2.0;
@@ -581,28 +582,28 @@ impl Header {
                     if hov || down {
                         canvas.fill(x0, 0, x1, h - 1, CLOSE_HOVER);
                     }
-                    cross(canvas, cx, mid, s, plain);
+                    cross(canvas, cx, mid, icon_s, plain);
                 }
                 Part::Settings => {
                     button_bg(canvas);
-                    gear(canvas, cx, mid, s, plain);
+                    gear(canvas, cx, mid, icon_s, plain);
                 }
                 // lit while the window is pinned on top of the app's
                 Part::Pin => {
                     button_bg(canvas);
-                    pin(canvas, cx, mid, s, if self.pinned { ACCENT } else { plain });
+                    pin(canvas, cx, mid, icon_s, if self.pinned { ACCENT } else { plain });
                 }
                 // lit while every key goes to the plugin
                 Part::Keys => {
                     button_bg(canvas);
-                    keyboard(canvas, cx, mid, s, if crate::keys::keys_to_plugin(self.tag) { ACCENT } else { plain });
+                    keyboard(canvas, cx, mid, icon_s, if crate::keys::keys_to_plugin(self.tag) { ACCENT } else { plain });
                 }
                 Part::Led => {
                     let lit = self.strip.as_ref().and_then(|st| st.led).unwrap_or(false);
                     if hov {
-                        canvas.round_rect(x0 as f32, mid - 11.0 * s, x1 as f32, mid + 11.0 * s, 4.0 * s, HOVER);
+                        canvas.round_rect(x0 as f32, mid - 14.0 * s, x1 as f32, mid + 14.0 * s, 4.0 * s, HOVER);
                     }
-                    let (lw, lh) = (7.0 * s, 12.0 * s);
+                    let (lw, lh) = (8.0 * s, 16.0 * s);
                     if lit {
                         // the glow round a lit LED
                         canvas.round_rect(
@@ -625,14 +626,17 @@ impl Header {
                 }
                 Part::Knob(ctl) => {
                     let Some(k) = self.knob(ctl) else { continue };
-                    let pad = 2.0 * s;
+                    if hov {
+                        canvas.round_rect(x0 as f32, mid - 16.0 * s, x1 as f32, mid + 16.0 * s, 5.0 * s, HOVER);
+                    }
+                    let pad = 4.0 * s;
                     let dcx = if layout.compact { cx } else { x0 as f32 + pad + KNOB_DIAL * s / 2.0 };
                     dial(canvas, dcx, mid, s, k);
                     if !layout.compact {
-                        let tx = x0 as f32 + pad + (KNOB_DIAL + 5.0) * s;
-                        let room = x1 as f32 - tx;
-                        canvas.text(&fit(&k.label, LABEL_PX * s, room), tx, (mid - 1.5 * s).round(), LABEL_PX * s, LABEL);
-                        canvas.text(&fit(&k.text, VALUE_PX * s, room), tx, (mid + 9.5 * s).round(), VALUE_PX * s, VALUE);
+                        let tx = x0 as f32 + pad + (KNOB_DIAL + 6.0) * s;
+                        let room = x1 as f32 - tx - 2.0 * s;
+                        canvas.text(&fit(&k.label, LABEL_PX * s, room), tx, (mid - 2.0 * s).round(), LABEL_PX * s, LABEL);
+                        canvas.text(&fit(&k.text, VALUE_PX * s, room), tx, (mid + 10.5 * s).round(), VALUE_PX * s, VALUE);
                     }
                 }
                 Part::Insert => {
@@ -677,28 +681,28 @@ pub(crate) mod tests {
 
     #[test]
     fn the_header_is_split_into_drag_pin_settings_and_close() {
-        assert_eq!(height(1.0), 30);
-        assert_eq!(height(2.0), 60);
+        assert_eq!(height(1.0), 42);
+        assert_eq!(height(2.0), 84);
         assert_eq!(hit(400, 5, 5, 1.0, false), Some(Part::Drag));
         assert_eq!(hit(400, 399, 5, 1.0, false), Some(Part::Close));
-        assert_eq!(hit(400, 370, 5, 1.0, false), Some(Part::Close));
-        assert_eq!(hit(400, 369, 5, 1.0, false), Some(Part::Settings));
-        assert_eq!(hit(400, 340, 29, 1.0, false), Some(Part::Settings));
-        assert_eq!(hit(400, 339, 5, 1.0, false), Some(Part::Pin));
-        assert_eq!(hit(400, 310, 5, 1.0, false), Some(Part::Pin));
-        assert_eq!(hit(400, 309, 5, 1.0, false), Some(Part::Drag));
-        assert_eq!(hit(400, 5, 30, 1.0, false), None, "below the header is the plugin");
-        assert_eq!(hit(800, 739, 10, 2.0, false), Some(Part::Settings));
-        assert_eq!(hit(800, 679, 10, 2.0, false), Some(Part::Pin));
+        assert_eq!(hit(400, 362, 5, 1.0, false), Some(Part::Close));
+        assert_eq!(hit(400, 361, 5, 1.0, false), Some(Part::Settings));
+        assert_eq!(hit(400, 324, 41, 1.0, false), Some(Part::Settings));
+        assert_eq!(hit(400, 323, 5, 1.0, false), Some(Part::Pin));
+        assert_eq!(hit(400, 286, 5, 1.0, false), Some(Part::Pin));
+        assert_eq!(hit(400, 285, 5, 1.0, false), Some(Part::Drag));
+        assert_eq!(hit(400, 5, 42, 1.0, false), None, "below the header is the plugin");
+        assert_eq!(hit(800, 723, 10, 2.0, false), Some(Part::Settings));
+        assert_eq!(hit(800, 647, 10, 2.0, false), Some(Part::Pin));
     }
 
     #[test]
     fn the_keyboard_button_sits_left_of_the_pin_where_keys_are_routed() {
-        assert_eq!(hit(400, 309, 5, 1.0, true), Some(Part::Keys));
-        assert_eq!(hit(400, 280, 5, 1.0, true), Some(Part::Keys));
-        assert_eq!(hit(400, 279, 5, 1.0, true), Some(Part::Drag));
-        assert_eq!(hit(400, 310, 5, 1.0, true), Some(Part::Pin), "the other buttons do not move");
-        assert_eq!(hit(800, 619, 10, 2.0, true), Some(Part::Keys));
+        assert_eq!(hit(400, 285, 5, 1.0, true), Some(Part::Keys));
+        assert_eq!(hit(400, 248, 5, 1.0, true), Some(Part::Keys));
+        assert_eq!(hit(400, 247, 5, 1.0, true), Some(Part::Drag));
+        assert_eq!(hit(400, 286, 5, 1.0, true), Some(Part::Pin), "the other buttons do not move");
+        assert_eq!(hit(800, 571, 10, 2.0, true), Some(Part::Keys));
     }
 
     #[test]
@@ -712,10 +716,14 @@ pub(crate) mod tests {
             header.render(&mut Canvas { px: &mut px, width: w, height: h }, s);
             px
         };
-        let lit = |px: &[u32]| (0..h).flat_map(|y| (w - 120..w - 90).map(move |x| (y * w + x) as usize)).any(|i| px[i] == ACCENT);
+        let bw = BUTTON_W as u32;
+        let lit = |px: &[u32]| (0..h).flat_map(|y| (w - 4 * bw..w - 3 * bw).map(move |x| (y * w + x) as usize)).any(|i| px[i] == ACCENT);
         crate::keys::set_keys_to_plugin(tag, false);
         let off = draw();
-        assert!((0..h).flat_map(|y| (w - 120..w - 90).map(move |x| (y * w + x) as usize)).any(|i| off[i] != BG), "the keyboard is drawn");
+        assert!(
+            (0..h).flat_map(|y| (w - 4 * bw..w - 3 * bw).map(move |x| (y * w + x) as usize)).any(|i| off[i] != BG),
+            "the keyboard is drawn"
+        );
         assert!(!lit(&off), "off: not lit");
         crate::keys::set_keys_to_plugin(tag, true);
         assert!(lit(&draw()), "on: lit in the accent colour");
@@ -736,6 +744,7 @@ pub(crate) mod tests {
     fn rendering_draws_the_name_and_the_icons() {
         let (w, s) = (360_u32, 1.0);
         let h = height(s);
+        let bw = BUTTON_W as u32;
         let mut px = vec![0; (w * h) as usize];
         let mut header =
             Header { title: "Vitalium".into(), subtitle: "VST3".into(), hover: Some(Part::Settings), pinned: true, ..Header::default() };
@@ -743,10 +752,10 @@ pub(crate) mod tests {
         let region =
             |x0: u32, x1: u32| (0..h).flat_map(|y| (x0..x1).map(move |x| (x, y))).filter(|&(x, y)| px[(y * w + x) as usize] != BG).count();
         assert!(region(10, 80) > 40, "the title is drawn");
-        assert!(region(w - 60, w - 30) > 100, "the hovered gear button is highlighted");
-        assert!(region(w - 90, w - 60) > 10, "the pin is drawn");
+        assert!(region(w - 2 * bw, w - bw) > 100, "the hovered gear button is highlighted");
+        assert!(region(w - 3 * bw, w - 2 * bw) > 10, "the pin is drawn");
         assert!(px.contains(&ACCENT), "the pinned pin is lit in the accent colour");
-        assert!(region(w - 30, w) > 10, "the close cross is drawn");
+        assert!(region(w - bw, w) > 10, "the close cross is drawn");
         assert_eq!(px[((h - 1) * w + 5) as usize], RULE, "a rule under the header");
         assert!(px.iter().all(|p| p >> 24 == 0), "no alpha byte: Win32 and X11 read 0x00RRGGBB");
         // unpinned, nothing is lit
@@ -782,18 +791,18 @@ pub(crate) mod tests {
         );
         // left to right: LED, pan, volume, mixer box, then the window's buttons
         assert!(led.1 <= pan.0 && pan.1 <= vol.0 && vol.1 <= ins.0 && ins.1 < pin.0, "{l:?}");
-        assert_eq!(pin.0 - ins.1, 10, "a gap before the buttons");
-        assert_eq!((led.1 - led.0, pan.1 - pan.0, vol.1 - vol.0), (16, 74, 74));
-        assert!(ins.1 - ins.0 >= 28);
-        assert!(l.title_end <= led.0 - 10, "the title stops before the strip");
+        assert_eq!(pin.0 - ins.1, 12, "a gap before the buttons");
+        assert_eq!((led.1 - led.0, pan.1 - pan.0, vol.1 - vol.0), (20, 88, 88));
+        assert!(ins.1 - ins.0 >= 34);
+        assert!(l.title_end <= led.0 - 12, "the title stops before the strip");
         // hit testing follows the layout
-        assert_eq!(header.hit(600, led.0 + 3, 15, 1.0), Some(Part::Led));
-        assert_eq!(header.hit(600, pan.0 + 10, 15, 1.0), Some(Part::Knob(Ctl::Pan)));
+        assert_eq!(header.hit(600, led.0 + 3, 21, 1.0), Some(Part::Led));
+        assert_eq!(header.hit(600, pan.0 + 10, 21, 1.0), Some(Part::Knob(Ctl::Pan)));
         assert_eq!(header.hit(600, vol.1 - 1, 2, 1.0), Some(Part::Knob(Ctl::Vol)));
-        assert_eq!(header.hit(600, ins.0, 28, 1.0), Some(Part::Insert));
-        assert_eq!(header.hit(600, pan.1 + 1, 15, 1.0), Some(Part::Drag), "the gaps between parts move the window");
-        assert_eq!(header.hit(600, 20, 15, 1.0), Some(Part::Drag), "the title moves the window");
-        assert_eq!(header.hit(600, 599, 15, 1.0), Some(Part::Close), "the buttons do not move");
+        assert_eq!(header.hit(600, ins.0, 38, 1.0), Some(Part::Insert));
+        assert_eq!(header.hit(600, pan.1 + 1, 21, 1.0), Some(Part::Drag), "the gaps between parts move the window");
+        assert_eq!(header.hit(600, 20, 21, 1.0), Some(Part::Drag), "the title moves the window");
+        assert_eq!(header.hit(600, 599, 21, 1.0), Some(Part::Close), "the buttons do not move");
     }
 
     #[test]
@@ -803,13 +812,13 @@ pub(crate) mod tests {
         let two = header.layout(1600, 2.0);
         let width = |l: &Layout, p: Part| l.span(p).map(|(a, b)| b - a);
         assert_eq!(width(&two, Part::Knob(Ctl::Vol)), width(&one, Part::Knob(Ctl::Vol)).map(|w| w * 2));
-        assert_eq!(header.hit(1600, two.span(Part::Led).unwrap().0 + 4, 50, 2.0), Some(Part::Led));
+        assert_eq!(header.hit(1600, two.span(Part::Led).unwrap().0 + 4, 70, 2.0), Some(Part::Led));
         // a narrow window: dials without their text
-        let narrow = header.layout(380, 1.0);
+        let narrow = header.layout(420, 1.0);
         assert!(narrow.compact, "{narrow:?}");
-        assert_eq!(width(&narrow, Part::Knob(Ctl::Pan)), Some(24));
+        assert_eq!(width(&narrow, Part::Knob(Ctl::Pan)), Some(32));
         // too narrow for even that: the strip goes, the buttons stay
-        let tiny = header.layout(200, 1.0);
+        let tiny = header.layout(240, 1.0);
         assert_eq!(tiny.span(Part::Led), None);
         assert!(tiny.span(Part::Close).is_some() && tiny.span(Part::Keys).is_some());
     }
@@ -825,7 +834,7 @@ pub(crate) mod tests {
         let l = header.layout(400, 1.0);
         assert_eq!(l.parts.iter().filter(|p| p.0.is_strip()).count(), 1);
         let mix = l.span(Part::Knob(Ctl::Mix)).unwrap();
-        assert_eq!(mix.1, l.span(Part::Pin).unwrap().0 - 10);
+        assert_eq!(mix.1, l.span(Part::Pin).unwrap().0 - 12);
         assert_eq!(header.hit(400, mix.0 + 5, 10, 1.0), Some(Part::Knob(Ctl::Mix)));
     }
 

@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Type syllables on notes and bake them into a sung vocal clip with a DiffSinger voicebank in Synkopa.">
+  <title>Bake sung lyrics · Synkopa Docs</title>
+  <link rel="icon" href="images/icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="guide.css">
+  <script defer src="guide.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <a class="brand" href="index.html"><img src="images/icon.png" width="24" height="24" alt="">Synkopa <span>Docs</span></a>
+    <button type="button" class="search" data-search hidden aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
+      Search <kbd data-search-key>Ctrl K</kbd>
+    </button>
+    <nav class="toplinks" aria-label="Synkopa">
+      <a href="https://miskibin.github.io/synkopa/">Website<svg class="i sm" aria-hidden="true"><use href="images/ui-icons.svg#external"/></svg></a>
+      <a href="https://github.com/miskibin/synkopa"><svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#github"/></svg>GitHub</a>
+      <a class="get" href="https://github.com/miskibin/synkopa/releases/latest"><svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#download"/></svg>Download</a>
+    </nav>
+  </header>
+  <div class="shell">
+    <aside class="sidebar">
+      <details class="menu" open>
+        <summary>Guides</summary>
+        <nav aria-label="Guides">
+          <p><svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#start"/></svg>Start here</p>
+          <ul>
+            <li><a href="index.html">Overview</a></li>
+            <li><a href="setup.html">Install &amp; set up</a></li>
+            <li><a href="basics.html">How Synkopa works</a></li>
+            <li><a href="first-song.html">First song</a></li>
+            <li><a href="projects.html">Save &amp; recover projects</a></li>
+          </ul>
+          <p><svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#build"/></svg>Build a song</p>
+          <ul>
+            <li><a href="patterns.html">Write patterns</a></li>
+            <li><a href="midi.html">Set up &amp; record MIDI</a></li>
+            <li><a href="instruments.html">Play instruments</a></li>
+            <li><a href="arrangement.html">Arrange a song</a></li>
+            <li><a href="audio-editing.html">Edit audio clips</a></li>
+            <li><a href="audio-analysis.html">Find chords &amp; stems</a></li>
+          </ul>
+          <p><svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#record"/></svg>Record &amp; finish</p>
+          <ul>
+            <li><a href="record.html">Record &amp; comp</a></li>
+            <li><a href="vocal-production.html">Produce vocals</a></li>
+            <li><a href="voice.html" aria-current="page">Bake sung lyrics</a></li>
+            <li><a href="mix.html">Mix &amp; route</a></li>
+            <li><a href="automation.html">Automate controls</a></li>
+            <li><a href="mastering.html">Master &amp; measure</a></li>
+            <li><a href="export.html">Export &amp; share</a></li>
+          </ul>
+          <p><svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#reference"/></svg>Reference</p>
+          <ul>
+            <li><a href="plugins.html">Plugin guide</a></li>
+            <li><a href="dynamics.html">EQ &amp; dynamics</a></li>
+            <li><a href="creative-effects.html">Creative &amp; repair effects</a></li>
+            <li><a href="cli.html">CLI &amp; coding agents</a></li>
+            <li><a href="reference.html">Shortcuts &amp; help</a></li>
+          </ul>
+        </nav>
+      </details>
+    </aside>
+    <main id="main" tabindex="-1">
+      <header class="intro">
+        <nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Docs</a><span aria-hidden="true">›</span><span>Record &amp; finish</span></nav>
+        <h1>Bake sung lyrics</h1>
+        <p class="lede"><dfn>Bake voice</dfn> sings a pattern's lyrics: type one syllable on each note in the Piano roll, right-click the pattern clip on the Playlist and choose <strong>Bake voice</strong>, and Synkopa renders the line through an installed <dfn>DiffSinger voicebank</dfn> into an ordinary audio clip. The pattern with its lyrics stays — edit the notes and bake again any time.</p>
+      </header>
+      <nav class="contents" aria-label="On this page">
+        <a href="#bank">Install a voicebank</a>
+        <a href="#lyrics">Write the lyrics</a>
+        <a href="#bake">Bake the voice</a>
+        <a href="#after">After the bake</a>
+        <a href="#limits">What to expect</a>
+      </nav>
+
+      <article class="prose">
+        <section>
+          <h2 id="bank">Install a voicebank</h2>
+          <p>A voicebank is a DiffSinger singer folder (an <code>acoustic</code> model, a duration model, a variance model and a bundled vocoder). Banks are not bundled with Synkopa and each carries its own licence — read it before you install; several banks allow commercial use with attribution (CHiAKi, for one, asks for <em>“Vocal: CHiAKi (DiffSinger)”</em>), others forbid it.</p>
+          <p>The Library's <strong>Voicebanks</strong> section downloads and installs the curated banks: each entry names its size and shows the bank's licence before the download starts, and the credit to carry (<em>“Vocal: Chiaki (DiffSinger)”</em>) is written into the installed folder as <code>ATTRIBUTION.txt</code>. From the command line, <code>synkopa voice-bank</code> lists them and <code>synkopa voice-bank --install Chiaki</code> installs one (the English g2p pack comes along when it is missing). Banks you already have as a zip install by placing the folder — the one with <code>dsconfig.yaml</code> — here, one folder per bank:</p>
+          <div class="table">
+            <table>
+              <tbody>
+                <tr><th>Linux</th><td><code>$XDG_DATA_HOME/WAVE/Voicebanks/<em>BankName</em></code> (or <code>~/.local/share/…</code> when unset)</td></tr>
+                <tr><th>Windows</th><td><code>%LOCALAPPDATA%\WAVE\Voicebanks\<em>BankName</em></code></td></tr>
+                <tr><th>macOS</th><td><code>~/Library/Application Support/WAVE/Voicebanks/<em>BankName</em></code></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>English lyrics also need OpenUtau's <strong>g2p-arpabet-plus</strong> pack (dictionary + phoneme map + a small neural model) unpacked to <code>…/WAVE/G2P/g2p-arpabet-plus</code> beside the banks. When something is missing, <strong>Bake voice</strong> says exactly which path it looked at instead of failing silently.</p>
+        </section>
+
+        <section>
+          <h2 id="lyrics">Write the lyrics</h2>
+          <p>Open the pattern in the Piano roll (double-click the clip) and type one syllable per note into the lyric field of the note properties. The rules are the singer's, not a new system:</p>
+          <ul>
+            <li>A note with no lyric <dfn>carries</dfn> the previous note's vowel — it is sung inside that syllable (OpenUtau's <code>+</code>).</li>
+            <li><code>-</code> makes the note a rest (silence for its length); <code>br</code> makes it a breath.</li>
+            <li>A chord sings only its top note — the singing line is monophonic (a warning tells you when this happened).</li>
+            <li>A muted note holds its length as silence and a slide note starts no sound of its own, like anywhere else in Synkopa.</li>
+            <li>Unknown words are pronounced by the small neural model in the g2p pack. A spelling it cannot pronounce (an acronym, a name) fails the bake with the word named — retype it the way it sounds, or split it into syllables across notes.</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2 id="bake">Bake the voice</h2>
+          <ol>
+            <li>Right-click the pattern clip on the Playlist and choose <strong>Bake voice</strong>.<span class="result">The menu item is dimmed until the pattern carries at least one lyric.</span></li>
+            <li>Wait a few seconds.<span class="result">The clip becomes an audio clip with the sung phrase, placed so every note lands exactly on its grid position — the consonant lead reaches a moment before the first note, the way a real take would.</span></li>
+          </ol>
+          <figure class="annotated-shot">
+            <div class="shot-frame">
+              <a class="shot" href="images/voice-bake.gif"><img src="images/voice-bake.gif" width="576" height="360" alt="Right-clicking a pattern clip and choosing Bake voice; the clip becomes a short audio waveform." loading="lazy"></a>
+            </div>
+            <figcaption>
+              <ol>
+                <li>The <strong>Pattern</strong> menu's <strong>Bake voice</strong> item — it lives with the other pattern actions (edit, make unique).</li>
+                <li>The baked clip: the lyrics are audio now, and the pattern is untouched.</li>
+              </ol>
+            </figcaption>
+          </figure>
+          <details class="listen-check">
+            <summary>Hear the reference phrase baked through the CHiAKI bank</summary>
+            <p>The five notes you are my sunshine (G4–E4–E4–E4–C4, quarter notes at 120 BPM), baked with the menu item above:</p>
+            <p><strong>Baked vocal</strong>
+              <audio controls preload="none" aria-label="The reference phrase you are my sunshine sung by a DiffSinger voicebank" style="display: block; width: min(100%, 30rem);">
+                <source src="audio/voice-demo.mp3" type="audio/mpeg">
+              </audio>
+            </p>
+          </details>
+          <details class="listen-check">
+            <summary>Hear a longer line — a rest, a breath and a carried syllable in one take</summary>
+            <p><em>You are my sunshine, my only sunshine</em> in C major: the comma holds a rest, a breath opens the second half, and the <em>-ly</em> note carries <em>on-</em>’s vowel — the rules from <a href="#lyrics">above</a> in one phrase:</p>
+            <p><strong>Baked vocal</strong>
+              <audio controls preload="none" aria-label="The line you are my sunshine my only sunshine, sung with a rest, a breath and a carried syllable" style="display: block; width: min(100%, 30rem);">
+                <source src="audio/voice-demo-2.mp3" type="audio/mpeg">
+              </audio>
+            </p>
+          </details>
+          <p>The bake is one undo step (<kbd>Ctrl+Z</kbd> brings the pattern clip back). Baking the same notes again plays the same take for as long as the render cache holds the phrase (the cache lives in the running app and evicts past 256 MiB) — after a restart the same notes render a fresh performance. To sing a second copy of the phrase, duplicate the pattern clip first (<kbd>Ctrl+B</kbd>) and bake the copy: each bake turns its own clip into audio. From the command line the same journey is <code>synkopa bake-voice --clip ID [--bank NAME] [--language CODE]</code> (see <a href="cli.html">CLI &amp; coding agents</a>).</p>
+        </section>
+
+        <section>
+          <h2 id="after">After the bake</h2>
+          <p>The baked clip is an ordinary audio clip: it takes <a href="creative-effects.html">effects</a>, <a href="automation.html">automation</a> and clip edits like any recording. For a produced vocal, put the <a href="vocal-production.html">Auto-Vocal</a> chain on the track's insert — pitch correction, the vocal rider, compression and de-essing all work on the baked take. The <a href="vocal-production.html#open-pitch">pitch editor</a> opens on it too, so fine pitch moves remain possible after baking.</p>
+        </section>
+
+        <section>
+          <h2 id="limits">What to expect</h2>
+          <ul>
+            <li>English lyrics first; a bank's own languages follow its dictionaries.</li>
+            <li>One singing line per bake, one singer per bank (multi-singer banks are refused loudly).</li>
+            <li>A bake spends seconds of CPU per phrase — it runs off the audio thread like every other offline render, and never touches playback while it works.</li>
+            <li>Rendering uses English phonemes only; a bank's other languages arrive with their own dictionaries.</li>
+            <li>Pitch slides, vibrato and other expression are drawn on the score today; sung pitch inflection curves arrive with the pitch-curve editor.</li>
+            <li>The live Voice channel (sing while the song plays, without baking) is the next milestone after this one.</li>
+          </ul>
+        </section>
+      </article>
+    </main>
+  </div>
+</body>
+</html>

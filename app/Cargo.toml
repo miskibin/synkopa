@@ -27,6 +27,7 @@ tauri-build = { version = "2", features = [] }
 wave-engine.workspace = true
 tauri-plugin-mcp-bridge = "0.13"
 wave-rmvpe.workspace = true
+wave-voice.workspace = true
 wave-stems.workspace = true
 wave-cleanup.workspace = true
 wave-chords.workspace = true
@@ -39,6 +40,7 @@ wave-midi-out = { path = "../crates/midi-out" }
 wave-midi-in.workspace = true
 wave-cli = { path = "../crates/cli" }
 wave-vst3 = { path = "../crates/vst3-host" }
+wave-clap = { path = "../crates/clap-host" }
 wave-lv2 = { path = "../crates/lv2-host" }
 wave-plugin-windows = { path = "../crates/plugin-windows" }
 wave-plugin-scan.workspace = true
@@ -54,6 +56,12 @@ sha2.workspace = true
 libc = "0.2"
 base64.workspace = true
 tempfile = "3"
+# the Plugin Store unpacks plugin archives
+zip = { version = "9.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+tar = "0.4"
+flate2 = "1"
+# static: otherwise lzma-sys links the build machine's Homebrew liblzma and the Mac app dies at launch without it
+xz2 = { version = "0.1", features = ["static"] }
 # png+jpeg: UI art plus the video export's cover art
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 wave-video.workspace = true

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Connect a MIDI keyboard or use the computer keyboard, record notes into patterns, and import and export .mid files.">
+  <meta name="description" content="Connect a MIDI keyboard or use the computer keyboard, record notes into patterns, and import and export .mid and .musicxml files.">
   <title>Set up and record MIDI · Synkopa Docs</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -52,6 +52,7 @@
           <ul>
             <li><a href="record.html">Record &amp; comp</a></li>
             <li><a href="vocal-production.html">Produce vocals</a></li>
+            <li><a href="voice.html">Bake sung lyrics</a></li>
             <li><a href="mix.html">Mix &amp; route</a></li>
             <li><a href="automation.html">Automate controls</a></li>
             <li><a href="mastering.html">Master &amp; measure</a></li>
@@ -83,6 +84,7 @@
         <a href="#record-notes">Record notes</a>
         <a href="#import-midi">Import a MIDI file</a>
         <a href="#export-midi">Export MIDI</a>
+        <a href="#musicxml">Scores: MusicXML in and out</a>
       </nav>
 
       <article class="prose">
@@ -148,7 +150,7 @@
           <h3 id="typing-piano">No controller? Use the computer keyboard</h3>
           <p>Press <kbd>Ctrl</kbd> + <kbd>T</kbd> or click <strong>Typing piano</strong> in the toolbar. The bottom letter row plays from C4 (<kbd>Z</kbd> = C4, <kbd>S</kbd> = C♯4, <kbd>X</kbd> = D4…) and the top row an octave higher, starting at <kbd>Q</kbd>. <kbd>Page Up</kbd> and <kbd>Page Down</kbd> change the octave. While it is on, those letters play notes instead of running their shortcuts, so turn it off when you are done. It stays on or off the way you left it the next time you start Synkopa.</p>
           <p><strong>Play only notes of the song's scale:</strong> right-click <strong>Typing piano</strong> and choose <strong>Song scale</strong>. Every key then plays a note of the song key (set it on the key badge next to the BPM), so no key plays a wrong note. Each letter row climbs the scale from its root: in A minor, <kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd>… play A B C D…, the <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> row starts an octave higher and the <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> row two octaves higher. Pentatonics, Blues and the modes work the same way, and the layout follows the song key when you change it. With no song key it plays C major. <strong>Piano layout</strong> in the same menu brings every note back.</p>
-          <p>The letters keep playing while a plugin's own window is in front (on Windows), unless you lit the keyboard button in its header to give that plugin every key: see <a href="instruments.html#plugin-window-keys">Play and use shortcuts while a plugin window is in front</a>.</p>
+          <p>The letters keep playing while a plugin's own window is in front (on Windows and macOS), unless you lit the keyboard button in its header to give that plugin every key: see <a href="instruments.html#plugin-window-keys">Play and use shortcuts while a plugin window is in front</a>.</p>
         </section>
 
         <section>
@@ -342,7 +344,7 @@
           <p>A <code>.mid</code> file from another DAW, a chord pack or a website brings its notes in as an editable pattern, played by Synkopa instruments.</p>
           <ol>
             <li>Click the Playlist ruler where the file should start.</li>
-            <li>Choose <strong>File → Import MIDI file…</strong> and pick the file. (Or drop the <code>.mid</code> on a Playlist track at the bar you want.)</li>
+            <li>Choose <strong>File → Import → MIDI file…</strong> and pick the file. (Or drop the <code>.mid</code> on a Playlist track at the bar you want.)</li>
             <li>In the dialog, keep ticked only the parts you want, and check the instrument suggested next to each. Drum parts are mapped to library drum sounds.</li>
             <li>Check <strong>Use the file’s time</strong> if the project should take the file's tempo and meter. A file with only meter changes offers <strong>take the file’s meters</strong>. The option can start checked when the Playlist is empty.</li>
             <li>To keep the project's tempo and time signatures, clear that option before importing. It controls tempo and meter together.</li>
@@ -392,9 +394,25 @@
           <ul>
             <li><strong>One channel:</strong> in the Piano roll, choose <strong>MIDI → Export … as MIDI file…</strong>. It writes that channel's notes in the current pattern as a one-track file.</li>
             <li><strong>One pattern:</strong> right-click it in the Browser's <strong>PATTERNS</strong> tab and choose <strong>Export pattern as MIDI…</strong> (also in the Piano roll's <strong>MIDI</strong> menu).</li>
-            <li><strong>The whole song:</strong> choose <strong>File → Export song as MIDI…</strong>. It writes the notes from the pattern clips as placed on the Playlist, along with the song's tempo and time-signature changes. A tempo glide is written as tempo changes spaced one quarter note apart.</li>
+            <li><strong>The whole song:</strong> choose <strong>File → Export → Song as MIDI…</strong>. It writes the notes from the pattern clips as placed on the Playlist, along with the song's tempo and time-signature changes. A tempo glide is written as tempo changes spaced one quarter note apart.</li>
           </ul>
           <p>To check the file, import it into a new project. If an export is greyed out, the pattern (or the channel in it) has no notes.</p>
+        </section>
+
+        <section>
+          <h2 id="musicxml">Scores: MusicXML in and out</h2>
+          <p>MusicXML (<code>.musicxml</code>) is the file format notation programs exchange: MuseScore, Dorico and Sibelius all open and write it. Synkopa reads and writes the common notation of a part — pitches with spelled accidentals, durations, ties, tuplets, rests — so a sketch can be checked on a staff, or a written part can come home as notes. It is not a full engraving export: layout, part transposition and score formatting stay the notation program's job.</p>
+          <h3 id="musicxml-import">Import a MusicXML file</h3>
+          <p>Drag a <code>.musicxml</code> file into the Browser, or choose <strong>File → Import → MusicXML file…</strong> (also in the Piano roll's channel <strong>MIDI</strong> menu). The dialog lists the file's parts. Import:</p>
+          <ul>
+            <li><strong>As a new pattern</strong> — one Channel Rack channel (a Keys instrument named after the part) per part, and the pattern placed on the Playlist.</li>
+            <li><strong>Into a channel</strong> — one part's notes into a channel of the current pattern, adding to or replacing what is there.</li>
+          </ul>
+          <p>With <strong>Take the score's key, meters and tempo</strong> ticked, the import also sets the project key from the score's key signature, its time-signature changes, and its tempo marks — one undo step covers everything. Notes that sit between the grid (a rubato part, say) import where they land; run the Piano roll's Quantize tool afterwards to snap them. A pickup measure (an anacrusis — marked <code>implicit</code> or just a first measure shorter than half the meter) imports as an upbeat: its notes end at the first barline, so the score's bar numbers line up with the pattern's bars. Grace notes land on the beat as short notes before the note they decorate, taking part of its time. Tuplets keep their timing — each note is placed on the nearest 1/48 division, so a quintuplet neither runs long nor drifts — and the notation reads them back as tuplets.</p>
+          <h3 id="musicxml-export">Export a pattern as MusicXML</h3>
+          <p>Right-click a pattern in the Browser's <strong>PATTERNS</strong> tab and choose <strong>Export pattern as MusicXML…</strong> (also in the Piano roll's <strong>MIDI</strong> menu). The pattern's notes are written as a piano-style grand staff — melody notes on the treble staff, notes below middle C on the bass, and a chord that straddles middle C reads whole on the staff of its lowest note — with the project's key signature and tempo. The notation is derived automatically: durations are read as the longest notehead the meter allows (a held note that hides a strong beat is written tied), rests are inferred from the gaps, and accidentals follow the key signature. Tuplets are written exactly: five notes in the time of four each get their true length (the file states finer divisions for them). On the command line, <code>synkopa --project FILE musicxml export --out SCORE.musicxml --pattern P</code> writes the same file.</p>
+          <p>Compressed <code>.mxl</code> archives are not read yet — save the score as plain <code>.musicxml</code>.</p>
+          <p>The same notation also shows in the app itself: the Piano roll's <strong>Score</strong> view (<a href="patterns.html#score-view">Read the notes as notation</a>) draws the current channel's notes on a staff without leaving the roll.</p>
         </section>
       </article>
     </main>

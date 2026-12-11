@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { samePath } from './paths';
+import { isProjectPath, samePath } from './paths';
 
 describe('samePath', () => {
   it('ignores case and separator spelling in Windows paths', () => {
@@ -19,5 +19,12 @@ describe('samePath', () => {
   it('treats a missing path as different', () => {
     expect(samePath(null, null)).toBe(false);
     expect(samePath('C:\\Song.wave', undefined)).toBe(false);
+  });
+});
+
+describe('isProjectPath', () => {
+  it('takes project files and shared project ZIPs, in any case, and nothing else', () => {
+    for (const p of ['C:/Music/Beat.synkopa', 'C:/Music/Beat.WAVE', '/home/a/Beat.ZIP']) expect(isProjectPath(p)).toBe(true);
+    for (const p of ['C:/Music/kick.wav', 'a.mid', 'Beat.synkopa.bak', 'zip']) expect(isProjectPath(p)).toBe(false);
   });
 });

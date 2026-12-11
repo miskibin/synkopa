@@ -9,7 +9,9 @@ import { topFloating } from './winOrder';
 import { t, tName } from '../lib/i18n';
 import { HYBRID_DEFAULT_INSTRUMENT, hybridView, newHybridChannel, newSynthChannel } from '../lib/synth';
 import { resonatorDefault } from '../lib/resonator';
-import { nextChannelColor } from '../lib/color';
+import { nextRoleColor } from '../lib/color';
+import { guessIcon, sampleIcon } from '../ui/instIcons';
+import { planSplitByChannel } from '../lib/splitPattern';
 import { prefs } from './prefs';
 import { be } from '../api/backend';
 import { keysInstrument } from '../lib/keysCatalog';
@@ -21,12 +23,11 @@ import { exclusiveSoloOps, toggleLight } from '../lib/audibility';
 import { fitOnScreen, rackFitWidth } from '../lib/rack';
 import { dockKeyAction } from '../lib/layout';
 import { commit, enqueue, resync } from './edit';
-import { newTrack } from '../lib/clipOps';
 import { planMoveNotes } from '../lib/moveNotes';
 import { allocId, plain, plainNotes, rawOf, S } from './store';
 import { curBeat, tele } from './telemetry';
 import { loopSpan, type BeatRange } from '../lib/patLoop';
-import { detached, docked, say, setU, tucked, U } from './ui';
+import { detached, docked, say, setU, shiftTakesOpen, tucked, U } from './ui';
 import { focusDetached } from './detach';
 import { query } from '../ui/surfaces';
 import { warnIfNoAudio } from './audioWatch';
@@ -149,9 +150,13 @@ export function nextEmptyPattern() {
 type WinKey = 'rackWin' | 'rollWin';
 const paneOf = (k: WinKey) => (k === 'rackWin' ? 'rack' : 'roll');
 /** Docked or detached: not one of the main window's floating windows (no stacking order, no bring-to-front). */
-const dockOf = (k: WinKey) => docked(paneOf(k)) || detached(paneOf(k));
-/** Laid out somewhere (docked in the main window or detached into a window of its own): F6 / F7 show, focus or hide it. */
-const placed = (id: 'rack' | 'roll') => docked(id) || detached(id);
+const dockOf = (k: WinKey) => placed(paneOf(k));
+/** The guided start holds the pane in its own frame (state/guide.ts registers this). */
+let guideHolds: (id: 'rack' | 'roll') => boolean = () => false;
+export function setGuidePanes(f: (id: 'rack' | 'roll') => boolean) { guideHolds = f; }
+/** Laid out somewhere (docked in the main window, detached into a window of its own, or held
+ *  by the guided start): not a floating window, so Esc, F6 / F7 and the stacking order leave it. */
+const placed = (id: 'rack' | 'roll') => docked(id) || detached(id) || guideHolds(id);
 /** The Channel Rack / Piano roll is open as a floating window (not docked): it counts among the window layer's windows. */
 export const rackFloating = () => !!U.rackWin && !placed('rack');
 export const rollFloating = () => !!U.rollWin && !placed('roll');
@@ -348,13 +353,18 @@ export function routeSelectedChannels(insId: Id, spread: boolean) {
 /** The pattern with other notes. Copies only the new notes (once per frame of a drag: the old ones are dropped anyway). */
 export const putNotes = (pt: Pattern, notes: Note[]): Op => {
   const { notes: _old, ...rest } = rawOf(pt);
-  return { op: 'putPattern', pattern: { ...plain(rest), notes: plainNotes(notes) } };
+  return { op: 'putPattern', pattern: guidePattern({ ...plain(rest), notes: plainNotes(notes) }) };
 };
-export const patOp = (pt: Pattern, patch: Partial<Pattern>): Op => ({ op: 'putPattern', pattern: { ...plain(pt), ...plain(patch) } });
+/** The guided start's limits on a pattern written from here (state/guide.ts registers them):
+ *  its melody keeps to the key and inside the loop, whatever wrote it (notes, bars, lane step
+ *  sizes, loops). Notes are adjusted, never dropped, so the editors' note indices stay valid. */
+let guidePattern: (pt: Pattern) => Pattern = pt => pt;
+export function setGuidePattern(f: (pt: Pattern) => Pattern) { guidePattern = f; }
+export const patOp = (pt: Pattern, patch: Partial<Pattern>): Op => ({ op: 'putPattern', pattern: guidePattern({ ...plain(pt), ...plain(patch) }) });
 /** The channel's loop set/clear (`loop` steps, 0 clears — FL 20.1's channel looping). */
-export const putChannelLoop = (pt: Pattern, ch: Id, loop: number): Op => ({ op: 'putPattern', pattern: plain(setChannelLoop(rawOf(pt), ch, loop)) });
+export const putChannelLoop = (pt: Pattern, ch: Id, loop: number): Op => ({ op: 'putPattern', pattern: guidePattern(plain(setChannelLoop(rawOf(pt), ch, loop))) });
 /** The channel's loop burned into steps: every repeat a real step, loop gone (FL's "Burn to pattern"). */
-export const putBurnLoop = (pt: Pattern, ch: Id): Op => ({ op: 'putPattern', pattern: plain(burnChannelLoop(rawOf(pt), ch)) });
+export const putBurnLoop = (pt: Pattern, ch: Id): Op => ({ op: 'putPattern', pattern: guidePattern(plain(burnChannelLoop(rawOf(pt), ch))) });
 
 const freshName = (base: string) => {
   const names = new Set(S.project.patterns.map(p => p.name));
@@ -394,31 +404,35 @@ export function renamePattern(pt: Pattern, name: string) {
   commit([patOp(pt, { name: v })], t('b.st.renamePat'));
 }
 export function recolorPattern(pt: Pattern, color: string) { commit([patOp(pt, { color })], t('b.st.colorPat')); }
+/** Apply a colour gradient across `ids` (in project pattern order), one undo step. */
+export function gradientPatterns(ids: readonly Id[], colors: readonly string[]) {
+  const ordered = S.project.patterns.filter(p => ids.includes(p.id));
+  const ops = ordered.map((p, i) => patOp(p, { color: colors[i] })).filter((_, i) => !!colors[i]);
+  if (ops.length) commit(ops, t('a.ui.gradientUndo'));
+}
+/** Apply a colour gradient across `ids` (in Channel Rack order), one undo step. */
+export function gradientChannels(ids: readonly Id[], colors: readonly string[]) {
+  const ordered = channels().filter(c => ids.includes(c.id));
+  const ops = ordered.map((c, i) => chanOp(c, { color: colors[i] })).filter((_, i) => !!colors[i]);
+  if (ops.length) commit(ops, t('a.ui.gradientUndo'));
+}
 /**
  * FL "Split by channel": one new pattern per channel the pattern plays (named after the
- * channel), its clips replaced by one clip per channel on consecutive tracks.
+ * channel), reusing empty lanes or inserting fresh tracks below so existing clips never overlap.
  */
 export function splitByChannel(pt = curPat()) {
   if (!pt) return;
-  const used = channels().filter(c => pt.notes.some(n => n.ch === c.id));
-  if (used.length < 2) { say(t('b.st.splitOne')); return; }
-  const ops: Op[] = [], made: Pattern[] = [];
-  for (const c of used) {
-    const np: Pattern = { id: allocId(), name: freshName(pt.name + ' – ' + c.name), color: c.color, len: pt.len, minLen: pt.minLen ?? barOf(pt), bar: barOf(pt), swing: pt.swing, notes: plain(pt.notes.filter(n => n.ch === c.id)), ...laneFieldsOf(rawOf(pt), c.id) };
-    made.push(np); ops.push({ op: 'putPattern', pattern: np });
+  const beforeIds = S.project.tracks.map(tr => tr.id);
+  const plan = planSplitByChannel(plain(S.project), plain(pt), allocId);
+  if (!plan) { say(t('b.st.splitOne')); return; }
+  commit(plan.ops, t('b.st.splitPat'));
+  let ids = [...beforeIds];
+  for (const ins of plan.inserted) {
+    shiftTakesOpen(ids, ins.at, ins.newId);
+    ids = [...ids, ins.newId];
   }
-  const old = S.project.clips.filter(c => c.kind === 'pat' && c.ref === pt.id);
-  // one clip per channel on the tracks below the original; tracks that do not exist yet are
-  // added (the clips used to pile up on the last track)
-  let nt = S.project.tracks.length;
-  const clips = [], need = old.length ? Math.max(...old.map(c => c.track)) + made.length : 0;
-  for (; nt < need; nt++) ops.push({ op: 'putTrack', track: newTrack(allocId(), nt) });
-  for (const c of old) for (let k = 0; k < made.length; k++) clips.push({ ...plain(c), id: allocId(), track: c.track + k, ref: made[k].id });
-  if (old.length) ops.push({ op: 'removeClips', ids: old.map(c => c.id) }, { op: 'putClips', clips });
-  ops.push({ op: 'removePattern', id: pt.id });
-  commit(ops, t('b.st.splitPat'));
-  setCurPattern(made[0].id, true);
-  say(t('b.st.splitSay', { name: pt.name, n: made.length }));
+  setCurPattern(plan.made[0].id, true);
+  say(t('b.st.splitSay', { name: pt.name, n: plan.made.length }));
 }
 /**
  * Moves notes `idx` of `pt` to a new pattern at the same steps (one undo step), made current.
@@ -444,7 +458,10 @@ export function addBar(pt = curPat()) {
   if (!pt) return;
   const bar = patBar(pt);
   if (pt.len + bar > TOTAL_BEATS) return;
-  commit([patOp(pt, { minLen: pt.len + bar })], t('b.st.patLen'));
+  // the guided start holds its melody to the backing's bars: say so instead of a silent no-op
+  const op = patOp(pt, { minLen: pt.len + bar }) as Extract<Op, { op: 'putPattern' }>;
+  if ((op.pattern.minLen ?? 0) < pt.len + bar) { say(t('g.limitBars')); return; }
+  commit([op], t('b.st.patLen'));
   say(t('b.st.barsSay', { name: pt.name, bars: barsText((pt.len + bar) / bar) }));
 }
 /** "− bar": drop the last bar, with the notes that start in it (notes running into it end at the new end).
@@ -520,7 +537,7 @@ function addChannelOps(made: Channel[], index?: (k: number) => number | undefine
 /** A new channel of the built-in synth playing factory preset `name` (or the blank patch). */
 export function addSynth(name: string | null) {
   const cat = S.catalog?.synth; if (!cat) { say(t('b.st.synthNA')); return; }
-  const c = newSynthChannel(cat, allocId(), name, freshColor());
+  const c = newSynthChannel(cat, allocId(), name, freshColor(guessIcon(name) ?? 'synth'));
   commit(addChannelOps([c]), t('b.st.addSynth'));
   selectChannel(c.id);
   say(t('b.st.synthSay', { name: name ? tName(name) : t('b.st.emptySound') }));
@@ -528,13 +545,13 @@ export function addSynth(name: string | null) {
 /** A new Hybrid channel playing factory preset `name` (or the grand piano's recordings alone). */
 export function addHybrid(name: string | null) {
   const cat = S.catalog; if (!cat?.hybrid) { say(t('b.st.synthNA')); return; }
-  const c = newHybridChannel(hybridView(cat.synth, cat.hybrid), allocId(), name, freshColor());
+  const c = newHybridChannel(hybridView(cat.synth, cat.hybrid), allocId(), name, freshColor(guessIcon(name) ?? 'synth'));
   commit(addChannelOps([c]), t('b.st.addHybrid'));
   selectChannel(c.id);
   say(t('b.st.hybridSay', { name: name ? tName(name) : keysInstrument(HYBRID_DEFAULT_INSTRUMENT)?.name ?? 'Grand Piano' }));
 }
-/** A new channel's colour: one the rack uses least, so its steps and notes stand apart. */
-const freshColor = () => nextChannelColor(channels().map(c => c.color));
+/** A new channel's colour: harmonious shade within its semantic role family, cycling so neighbours differ. */
+const freshColor = (role?: string | null) => nextRoleColor(role, channels().map(c => c.color));
 const keysChannel = (id: Id): Channel => ({ id, name: keysInstrument(KEYS_DEFAULT_INSTRUMENT)?.name ?? 'Grand Piano', color: '#e0a44a', kind: 'keys', keys: { instrument: KEYS_DEFAULT_INSTRUMENT, dynamics: KEYS_DYNAMICS.def }, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: 60 });
 /** A new Music Box channel: the modeled tine instrument. */
 const musicBoxChannel = (id: Id): Channel => ({
@@ -551,10 +568,10 @@ const resonatorChannel = (id: Id): Channel => ({
 /** `root`: the key at which the file plays at its own pitch (a library file may know it). */
 const samplerChannel = (id: Id, s: { id: Id; name: string; color: string }, root: number = SAMPLE_ROOT): Channel => ({ id, name: s.name, color: s.color, kind: 'sample', source: s.id, sampler: samplerDefault(), vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root });
 
-/** A channel hosting a scanned VST3 instrument, from its default sound (no saved state yet). */
+/** A channel hosting a scanned VST3 or CLAP instrument, from its default sound (no saved state yet). */
 const pluginChannel = (id: Id, p: PluginInfo): Channel => ({
   id, name: p.name, color: '#9b7cf8', kind: 'plugin',
-  plugin: { format: 'vst3', path: p.path, cid: p.cid, name: p.name, vendor: p.vendor },
+  plugin: { format: p.format, path: p.path, cid: p.cid, name: p.name, vendor: p.vendor },
   vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: 60,
 });
 
@@ -700,14 +717,14 @@ export async function loadIntoSampler(item: SamplerLoad): Promise<boolean> {
 
 /** A new channel playing a scanned VST3 instrument (the engine loads it; a failure shows on the channel). */
 export function addPlugin(p: PluginInfo) {
-  const c = { ...pluginChannel(allocId(), p), color: freshColor() };
+  const c = { ...pluginChannel(allocId(), p), color: freshColor(guessIcon(p.name) ?? 'synth') };
   commit(addChannelOps([c]), t('b.st.addPlugin'));
   selectChannel(c.id);
   say(t('b.st.pluginSay', { name: p.name }));
 }
 /** A new Synkopa Instruments channel: the sampled grand piano. */
 export function addKeys() {
-  const c = { ...keysChannel(allocId()), color: freshColor() };
+  const c = { ...keysChannel(allocId()), color: freshColor('piano') };
   commit(addChannelOps([c]), t('b.st.addKeys'));
   selectChannel(c.id);
   say(t('b.st.keysSay'));
@@ -759,7 +776,7 @@ export function addResonator() {
 export function addSampler(sourceId: Id, root?: number, index?: number) {
   const s = S.project.sources.find(x => x.id === sourceId); if (!s) return;
   const clipRoot = S.project.clips.find(x => x.kind === 'audio' && x.ref === sourceId && x.root != null)?.root;
-  const c = { ...samplerChannel(allocId(), s, root ?? clipRoot), color: freshColor() };
+  const c = { ...samplerChannel(allocId(), s, root ?? clipRoot), color: freshColor(sampleIcon(s) ?? 'sample') };
   commit(addChannelOps([c], () => index), t('b.st.addSampler'));
   selectChannel(c.id);
   say(t('b.st.samplerSay', { name: s.name }));
@@ -812,7 +829,7 @@ export async function addSamplerFiles(files?: SampleFile[] | null, index?: () =>
     const made = ids.flatMap((id, k) => {
       const s = S.project.sources.find(x => x.id === id); if (!s) return [];
       const clipRoot = S.project.clips.find(x => x.kind === 'audio' && x.ref === id && x.root != null)?.root;
-      const color = nextChannelColor(colors); colors.push(color);
+      const color = nextRoleColor(sampleIcon(s) ?? 'sample', colors); colors.push(color);
       return [{ ...samplerChannel(allocId(), s, list[k]?.root ?? clipRoot), color }];
     });
     if (!made.length) return 0;
@@ -965,7 +982,7 @@ export function putLoopAll(pt: Pattern, mode: LoopMode | null): Op {
   return { op: 'putPattern', pattern: plain(p) };
 }
 /** Sets the channel's lane step size in this pattern (its steps keep their numbers, the notes stretch), one undo step. */
-export const putLaneRate = (pt: Pattern, ch: Id, rate: number): Op => ({ op: 'putPattern', pattern: plain(setLaneRate(rawOf(pt), ch, rate)) });
+export const putLaneRate = (pt: Pattern, ch: Id, rate: number): Op => ({ op: 'putPattern', pattern: guidePattern(plain(setLaneRate(rawOf(pt), ch, rate))) });
 
 // The Channel Rack grows with its channels (a new channel and the "+ Channel" row used to land
 // below the window's edge), and both pattern windows stay reachable when the app window shrinks.
