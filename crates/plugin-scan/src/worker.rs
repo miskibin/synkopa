@@ -79,6 +79,7 @@ use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 /// Names the format the child must scan (`vst3`, `clap`). Its presence is what
@@ -148,7 +149,7 @@ pub enum WorkerOutcome {
     Crashed(String),
     /// The child was still running at the deadline and has been killed.
     /// **Block-list material** -- almost always a licensing dialog.
-    TimedOut,
+    TimedOut(String),
 }
 
 /// One format a worker process knows how to scan.
@@ -204,6 +205,7 @@ pub fn run_worker_if_requested(handlers: &[WorkerHandler]) {
         declare_worker_capable();
         return;
     };
+    IN_WORKER.store(true, Ordering::Relaxed);
     let report = match handlers.iter().find(|handler| handler.format == format) {
         Some(handler) => match run_handler(handler, &module) {
             Ok(plugins) => WorkerReport::Ok { v: PROTOCOL_VERSION, plugins },
@@ -211,7 +213,9 @@ pub fn run_worker_if_requested(handlers: &[WorkerHandler]) {
         },
         None => WorkerReport::Error { v: PROTOCOL_VERSION, message: format!("this build has no scanner for plugin format '{format}'") },
     };
+    report_stage("writing scan result");
     write_report(&report);
+    report_stage("worker shutdown");
     // Not `return`: a worker has done its whole job, and running the DAW's
     // start-up after having loaded a stranger's DLL is exactly what this
     // process exists to avoid.
@@ -227,6 +231,54 @@ fn run_handler(handler: &WorkerHandler, module: &Path) -> Result<serde_json::Val
     let scan = handler.scan;
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scan(module)))
         .unwrap_or_else(|_| Err("the module panicked while it was being read".to_owned()))
+}
+
+static IN_WORKER: AtomicBool = AtomicBool::new(false);
+const STAGE_PREFIX: &str = "WAVE-SCAN-STAGE ";
+
+/// Flush before entering vendor code, even when the plugin left a partial line.
+pub fn report_stage(stage: &'static str) {
+    if IN_WORKER.load(Ordering::Relaxed) {
+        use std::io::Write;
+        let mut out = std::io::stdout().lock();
+        let _ = writeln!(out, "\n{STAGE_PREFIX}{stage}");
+        let _ = out.flush();
+    }
+}
+
+/// Keep only a bounded partial line. Publish complete markers immediately,
+/// even past the output cap or when a helper inherits the pipe and prevents EOF.
+#[derive(Default)]
+struct StageReader {
+    line: Vec<u8>,
+}
+
+impl StageReader {
+    fn feed(&mut self, bytes: &[u8], latest: &Mutex<String>) {
+        const LIMIT: usize = STAGE_PREFIX.len() + 64 + 2;
+        for part in bytes.split_inclusive(|&b| b == b'\n') {
+            let room = LIMIT - self.line.len();
+            self.line.extend_from_slice(&part[..room.min(part.len())]);
+            if !part.ends_with(b"\n") {
+                continue;
+            }
+            if let Some(raw) = self.line.strip_suffix(b"\n").and_then(|line| line.strip_prefix(STAGE_PREFIX.as_bytes())) {
+                let stage = raw.strip_suffix(b"\r").unwrap_or(raw);
+                if (1..=64).contains(&stage.len()) && stage.iter().all(|b| b.is_ascii_alphanumeric() || *b == b' ') {
+                    *latest.lock() = String::from_utf8_lossy(stage).into_owned();
+                }
+            }
+            self.line.clear();
+        }
+    }
+}
+
+fn with_stage(mut message: String, stage: &str) -> String {
+    if !stage.is_empty() {
+        message.push_str(" Last stage: ");
+        message.push_str(stage);
+    }
+    message
 }
 
 /// Print a report on the one line the parent reads.
@@ -357,9 +409,11 @@ pub fn scan_in_child(spawn: &WorkerSpawn, format: &str, module: &Path, timeout: 
     // would deadlock the moment a chatty plugin filled the pipe buffer, and
     // reading to the end without waiting would never notice a hang.
     let (tx, rx) = mpsc::sync_channel(1);
+    let latest = Arc::new(Mutex::new(String::new()));
+    let reader_stage = Arc::clone(&latest);
     let reader = child.stdout.take().map(|mut stdout| {
         std::thread::Builder::new().name("wave-scan-reader".to_owned()).spawn(move || {
-            let _ = tx.send(read_capped(&mut stdout));
+            let _ = tx.send(read_capped(&mut stdout, &reader_stage));
         })
     });
     if let Some(Err(err)) = reader {
@@ -379,7 +433,9 @@ pub fn scan_in_child(spawn: &WorkerSpawn, format: &str, module: &Path, timeout: 
                     // -- the loader lock included -- dies here.
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Some(WorkerOutcome::TimedOut);
+                    let _ = rx.recv_timeout(Duration::from_secs(2));
+                    let message = format!("The scanner did not get a response within {} seconds.", timeout.as_secs());
+                    return Some(WorkerOutcome::TimedOut(with_stage(message, &latest.lock())));
                 }
                 std::thread::sleep(Duration::from_millis(10));
             }
@@ -394,18 +450,21 @@ pub fn scan_in_child(spawn: &WorkerSpawn, format: &str, module: &Path, timeout: 
     // The timeout is belt and braces against an inherited handle keeping the
     // pipe open (a plugin that spawned a helper of its own).
     let text = rx.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
-    Some(interpret(&text, status.success(), status.code()))
+    let stage = latest.lock();
+    Some(interpret_with_stage(&text, status.success(), status.code(), &stage))
 }
 
 /// Read a child's output, keeping the first [`MAX_CHILD_OUTPUT`] bytes and
 /// draining the rest so the child never blocks on a full pipe.
-fn read_capped(source: &mut impl Read) -> String {
+fn read_capped(source: &mut impl Read, latest: &Mutex<String>) -> String {
+    let mut stages = StageReader::default();
     let mut kept: Vec<u8> = Vec::new();
     let mut buffer = [0_u8; 8192];
     loop {
         match source.read(&mut buffer) {
             Ok(0) | Err(_) => break,
             Ok(read) => {
+                stages.feed(&buffer[..read], latest);
                 if kept.len() < MAX_CHILD_OUTPUT {
                     let room = MAX_CHILD_OUTPUT - kept.len();
                     kept.extend_from_slice(&buffer[..read.min(room)]);
@@ -421,6 +480,12 @@ fn read_capped(source: &mut impl Read) -> String {
 /// Split out from [`scan_in_child`] because it is the part with the rules in it,
 /// and rules deserve tests that do not spawn anything.
 pub fn interpret(output: &str, success: bool, code: Option<i32>) -> WorkerOutcome {
+    let latest = Mutex::new(String::new());
+    StageReader::default().feed(output.as_bytes(), &latest);
+    interpret_with_stage(output, success, code, &latest.into_inner())
+}
+
+fn interpret_with_stage(output: &str, success: bool, code: Option<i32>, stage: &str) -> WorkerOutcome {
     let report = output
         .lines()
         .rev()
@@ -439,13 +504,14 @@ pub fn interpret(output: &str, success: bool, code: Option<i32>) -> WorkerOutcom
         // An answer *and* a bad exit code: the module was read, then something
         // took the process down on the way out. Treat it as a crash -- a module
         // that cannot be unloaded safely is one to stop opening.
-        Some(_) => WorkerOutcome::Crashed(exit_description(code)),
-        None if success => WorkerOutcome::Crashed(
+        Some(_) => WorkerOutcome::Crashed(with_stage(exit_description(code), stage)),
+        None if success => WorkerOutcome::Crashed(with_stage(
             "the scan worker exited without reporting a result; the module most likely took it \
              down while it was being read"
                 .to_owned(),
-        ),
-        None => WorkerOutcome::Crashed(exit_description(code)),
+            stage,
+        )),
+        None => WorkerOutcome::Crashed(with_stage(exit_description(code), stage)),
     }
 }
 
@@ -465,6 +531,30 @@ mod tests {
 
     fn json_line(body: &str) -> String {
         format!("{RESULT_PREFIX}{body}\n")
+    }
+
+    #[test]
+    fn a_crash_after_a_valid_result_still_blocks_and_identifies_shutdown() {
+        let out =
+            format!("{STAGE_PREFIX}countClasses\n{}{STAGE_PREFIX}worker shutdown\n", json_line(r#"{"status":"ok","v":1,"plugins":[]}"#));
+        let WorkerOutcome::Crashed(reason) = interpret(&out, false, Some(0xC000_0005_u32 as i32)) else {
+            panic!("bad exit must override a valid result");
+        };
+        assert!(reason.contains("access violation"));
+        assert!(reason.ends_with("Last stage: worker shutdown"));
+    }
+
+    #[test]
+    fn a_killed_worker_retains_its_last_stage() {
+        #[cfg(windows)]
+        let script = "echo WAVE-SCAN-STAGE GetPluginFactory& for /L %i in (1,1,2147483647) do @rem busy";
+        #[cfg(not(windows))]
+        let script = "printf 'WAVE-SCAN-STAGE GetPluginFactory\\n'; exec sleep 120";
+        let spawn = WorkerSpawn::Custom(Arc::new(move |_, _| crate::test_support::trivial_worker(script)));
+        let outcome = scan_in_child(&spawn, "fake", Path::new("one.fake"), Duration::from_secs(1));
+        assert!(
+            matches!(outcome, Some(WorkerOutcome::TimedOut(reason)) if reason.contains("1 seconds") && reason.ends_with("GetPluginFactory"))
+        );
     }
 
     #[test]
@@ -548,6 +638,21 @@ mod tests {
     #[test]
     fn capping_the_output_keeps_the_start_and_never_grows_without_bound() {
         let mut flood = std::io::Cursor::new(vec![b'x'; MAX_CHILD_OUTPUT * 2]);
-        assert_eq!(read_capped(&mut flood).len(), MAX_CHILD_OUTPUT);
+        flood.get_mut().extend_from_slice(b"\nWAVE-SCAN-STAGE shutdown\n");
+        let latest = Mutex::default();
+        assert_eq!(read_capped(&mut flood, &latest).len(), MAX_CHILD_OUTPUT);
+        assert_eq!(*latest.lock(), "shutdown");
+    }
+
+    #[test]
+    fn complete_stages_are_available_before_eof_across_read_boundaries() {
+        let latest = Mutex::default();
+        let mut reader = StageReader::default();
+        reader.feed(b"WAVE-SCAN-STAGE loading module\nWAVE-SCAN-ST", &latest);
+        assert_eq!(*latest.lock(), "loading module");
+        reader.feed(b"AGE GetPluginFactory\r", &latest);
+        assert_eq!(*latest.lock(), "loading module");
+        reader.feed(b"\nWAVE-SCAN-STAGE incomplete", &latest);
+        assert_eq!(*latest.lock(), "GetPluginFactory");
     }
 }

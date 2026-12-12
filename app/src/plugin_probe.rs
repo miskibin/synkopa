@@ -240,7 +240,7 @@ impl Safety {
                 return Ok(());
             }
             Some(WorkerOutcome::Crashed(why)) => Verdict::Crashed { why },
-            Some(WorkerOutcome::TimedOut) => Verdict::Hung,
+            Some(WorkerOutcome::TimedOut(_)) => Verdict::Hung,
         };
         log::info!("plugin check {} ({}): {:?} in {} ms", req.cid, req.format, verdict, started.elapsed().as_millis());
         self.remember(req, verdict.clone());
