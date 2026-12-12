@@ -4,6 +4,13 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## 0.9.56 — 2026-12-12
+
+### Fixed
+
+- Retrying a blocked VST3 plugin now allows up to 60 seconds instead of 15, giving slow-loading plugins more time to respond. Regular scans retain the usual timeout.
+- Plugin scan diagnostics now identify the last completed or attempted scanning stage when a worker crashes or times out, making compatibility problems easier to investigate.
+
 ## 0.9.55 — 2026-12-11
 
 ### Fixed
