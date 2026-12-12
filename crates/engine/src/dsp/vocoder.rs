@@ -110,11 +110,16 @@ const LPC_SUBFRAME: usize = 16;
 
 /// Latency reported for plugin delay compensation (0 in Filterbank mode, one LPC hop in LPC mode).
 pub fn latency_samples(engine: f64, sample_rate: f32) -> usize {
-    if engine >= 0.5 {
+    if is_lpc(engine as f32) {
         lpc_hop(sample_rate)
     } else {
         0
     }
+}
+
+#[inline]
+fn is_lpc(engine: f32) -> bool {
+    engine >= 0.5
 }
 
 #[inline]
@@ -173,7 +178,7 @@ pub fn layout_bands(n: usize, scale: usize, stages: usize, sr: f32) -> ([f32; MA
     let mut q_stage = [1.0f32; MAX_BANDS];
     let mut gain = [1.0f32; MAX_BANDS];
     let sr = sr.max(8000.0);
-    let nyq = (sr * 0.45).max(4000.0);
+    let nyq = sr * 0.45;
     let f_hi = F_MAX.min(nyq);
     let mut edges = [0.0f32; MAX_BANDS + 1];
 
@@ -565,6 +570,7 @@ struct LpcEngine {
     /// All-pole synthesis delay lines (L and R).
     hist_l: [f32; LPC_MAX_ORDER],
     hist_r: [f32; LPC_MAX_ORDER],
+    carrier_silent: [u32; 2],
     /// Carrier whitening pre-emphasis & RMS tracker.
     car_rms2: f32,
     /// 24-band display magnitude spectrum (computed per hop).
@@ -590,6 +596,7 @@ impl Default for LpcEngine {
             gain_held: 0.0,
             hist_l: [0.0; LPC_MAX_ORDER],
             hist_r: [0.0; LPC_MAX_ORDER],
+            carrier_silent: [0; 2],
             car_rms2: 1e-4,
             display: [0.0; DISPLAY_BANDS],
         };
@@ -622,6 +629,7 @@ impl LpcEngine {
         self.gain_held = 0.0;
         self.hist_l.fill(0.0);
         self.hist_r.fill(0.0);
+        self.carrier_silent = [0; 2];
         self.car_rms2 = 1e-4;
         self.display.fill(0.0);
         let ord = self.order;
@@ -757,6 +765,28 @@ impl LpcEngine {
         for k in 0..p {
             out[k] = (0.5 * (p_poly[k + 1] + q_poly[k + 1])) as f32;
         }
+    }
+
+    /// Step down the exact quantized denominator used by the f32 recurrence.
+    /// A reflection coefficient outside (-1, 1) indicates a non-decaying pole.
+    fn stable_coefficients(a: &[f32]) -> bool {
+        let mut current = [0.0f64; LPC_MAX_ORDER];
+        for (c, a) in current.iter_mut().zip(a) {
+            *c = f64::from(*a);
+        }
+        let mut prev = current;
+        for n in (1..=a.len()).rev() {
+            let k = current[n - 1];
+            if !k.is_finite() || k.abs() >= 0.999_999 {
+                return false;
+            }
+            let scale = (1.0 - k * k).recip();
+            for i in 0..n - 1 {
+                prev[i] = (current[i] - k * current[n - 2 - i]) * scale;
+            }
+            std::mem::swap(&mut current, &mut prev);
+        }
+        true
     }
 
     /// Runs windowed autocorrelation + Levinson-Durbin + radial BW expansion + LSP formant warp.
@@ -941,7 +971,7 @@ impl LpcEngine {
             self.analyze_frame(sr, order, bw_pct, formant_st, depth, traces, freeze, gate_lin);
         }
 
-        // Sub-frame LSP interpolation every 16 samples: guaranteed stable and click-free
+        // Interpolate LSPs every 16 samples, then check the quantized feedback coefficients.
         let p = self.order;
         if self.hop_cnt.is_multiple_of(LPC_SUBFRAME) {
             let frac = self.hop_cnt as f32 / hop as f32;
@@ -949,7 +979,11 @@ impl LpcEngine {
             for i in 0..p {
                 lsp_now[i] = self.lsp_prev[i] + (self.lsp_target[i] - self.lsp_prev[i]) * frac;
             }
-            Self::lsp_to_a(&lsp_now, p, &mut self.a_cur);
+            let mut candidate = [0.0; LPC_MAX_ORDER];
+            Self::lsp_to_a(&lsp_now, p, &mut candidate);
+            if Self::stable_coefficients(&candidate[..p]) {
+                self.a_cur = candidate;
+            }
         }
 
         let frac = self.hop_cnt as f32 / hop as f32;
@@ -986,7 +1020,31 @@ impl LpcEngine {
         // Matched de-emphasis restores natural low-frequency vocal warmth
         self.de_l = flush(yl + EMPH * self.de_l);
         self.de_r = flush(yr + EMPH * self.de_r);
-        (self.de_l * 0.75, self.de_r * 0.75)
+        // A time-varying direct-form filter can sustain a finite-precision limit
+        // cycle even with stable individual coefficient sets. Do not ring without
+        // an excitation indefinitely: allow a short tail, fade it, then clear the
+        // channel's state. The independent counters preserve stereo isolation.
+        let tail = (sr * 0.030) as u32;
+        let fade = (sr * 0.020) as u32;
+        let stop = tail + fade;
+        let mut out = [0.0; 2];
+        for (i, (carrier, history, de)) in
+            [(car_l, &mut self.hist_l, &mut self.de_l), (car_r, &mut self.hist_r, &mut self.de_r)].into_iter().enumerate()
+        {
+            let quiet = &mut self.carrier_silent[i];
+            let was_active = *quiet < stop;
+            *quiet = if carrier.abs() > 1e-7 { 0 } else { quiet.saturating_add(1).min(stop) };
+            if *quiet == stop {
+                if was_active || *de != 0.0 {
+                    history.fill(0.0);
+                    *de = 0.0;
+                }
+            } else {
+                let fade_gain = 1.0 - quiet.saturating_sub(tail) as f32 / fade as f32;
+                out[i] = *de * 0.75 * fade_gain;
+            }
+        }
+        (out[0], out[1])
     }
 }
 
@@ -1782,7 +1840,7 @@ impl Processor for Vocoder {
         self.last = Some(*p);
         let v = &p.values;
 
-        let new_engine = (v[idx::ENGINE].round() as usize).min(1);
+        let new_engine = if is_lpc(v[idx::ENGINE]) { ENG_LPC } else { ENG_BANK };
         if new_engine != self.engine {
             self.engine = new_engine;
             self.reset_lpc_output();

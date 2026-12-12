@@ -58,6 +58,7 @@ export function keyError(p: Pick<Project, 'inserts'>, on: Id, fx: Pick<Fx, 'type
   if (k == null) return null;
   if (!takesKey(fx.type)) return 'only a Compressor, Gate, Filter, EQ, Pump or Vocoder takes a sidechain (`key`)';
   if (k === 0) return 'the master cannot be a sidechain: it is processed last';
+  if (on === 0) return 'effects on the master cannot receive sidechains; use a bus insert instead';
   if (k === on) return 'a sidechain is another insert (an effect hears its own insert without one)';
   if (!p.inserts.some(m => m.id === k)) return `no insert with id ${k}`;
   if (depends(p, on, k)) return `insert ${k} already takes insert ${on}'s sound: a sidechain from it would close a loop`;

@@ -1564,6 +1564,9 @@ fn validate_key(p: &Project, insert_id: Id, fx: &Fx) -> Result<(), OpError> {
     if k == 0 {
         return Err(OpError::Invalid("the master cannot be a sidechain: it is processed last".into()));
     }
+    if insert_id == 0 {
+        return Err(OpError::Invalid("effects on the master cannot receive sidechains; use a bus insert instead".into()));
+    }
     if k == insert_id {
         return Err(OpError::Invalid("a sidechain is another insert (an effect hears its own insert without one)".into()));
     }

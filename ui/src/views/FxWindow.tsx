@@ -11,7 +11,7 @@ import { NOTE_NAMES } from '../lib/pitch';
 import { knobVal, paramDefs, pFmt, pNorm, presetInfo, presetList } from '../lib/presets';
 import { noteName, stepBeats } from '../lib/beatDiv';
 import * as A from '../state/actions';
-import { autoDisplay, autoTweak, autoWheel, captureArmed, controlMenu, isAutomated, isOverridden, noteManualTweak, paramMenu, type Tweak } from '../state/automation';
+import { autoDisplay, autoTweak, autoWheel, captureArmed, capturePair, controlMenu, isAutomated, isOverridden, noteManualTweak, paramMenu, type Tweak } from '../state/automation';
 import { setsLatency } from '../lib/automation';
 import type { AutoTarget } from '../api/types';
 import { locateMatches } from '../state/locate';
@@ -992,10 +992,7 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     const v = viz as VocoderViz;
     v.drag = true; version++;
     const color = FXMETA.vocoder.color;
-    const caps = sending ? [
-      autoTweak(target('formant'), 'Formant', () => null, { color }),
-      autoTweak(target('tilt'), 'Spectral Tilt', () => null, { color }),
-    ] : null;
+    const caps = sending ? capturePair(label, target('formant'), target('tilt'), color) : null;
     if (!caps) {
       noteManualTweak(target('formant'));
       noteManualTweak(target('tilt'));

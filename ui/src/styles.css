@@ -3402,10 +3402,10 @@ button.chip { color: var(--fg); }
 .fxsecs-voc > .fxsec:nth-child(6) { grid-column: span 4; }
 .fxsecs-voc > .fxsec:nth-child(7) { grid-column: span 4; }
 .fxsecs-voc > .fxsec:nth-child(8) { grid-column: span 4; }
-.fxsecs-voc > .fxsec .fxsec-b { justify-content: space-between; align-items: center; gap: 8px; padding-top: 2px; }
+.fxsecs-voc > .fxsec .fxsec-b { flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding-top: 2px; }
 .fxsecs-voc > .fxsec:nth-child(1) .fxsec-b { align-items: flex-end; }
 .fxsecs-voc > .fxsec:nth-child(1) .stack { flex: 1; min-width: 0; }
-.fxsecs-voc > .fxsec:nth-child(1) .seg2 { width: 100%; display: flex; }
+.fxsecs-voc > .fxsec:nth-child(1) .seg2 { width: 100%; display: flex; flex-wrap: wrap; }
 .fxsecs-voc > .fxsec:nth-child(1) .seg2 > button { flex: 1 0 auto; }
 .fxsecs-voc > .fxsec:nth-child(2) .fxsec-b { align-items: flex-start; gap: 8px; }
 .fxsecs-voc > .fxsec:nth-child(2) .stack { flex: 1 1 auto; min-width: 0; }

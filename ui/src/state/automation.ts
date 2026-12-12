@@ -296,16 +296,17 @@ class StaticTweak implements Tweak {
 
 class CaptureTweak implements Tweak {
   private g: Gesture;
+  private closed = false;
   private buf: CaptureBuf;
   private auto: Automation;
   private local: (beat: number) => number; // song beat → envelope-local t (the clip's)
   private held: number | null = null;
   private lastTick = 0;
   private clip: { id: Id; start: number; len: number; offset: number } | null = null;
-  constructor(target: AutoTarget, label: string, private key: string, private color: string, private opts?: { current?: number; paramLabel?: string }) {
+  constructor(target: AutoTarget, label: string, private key: string, private color: string, private opts?: { current?: number; paramLabel?: string }, private group?: { gesture: Gesture; release: () => void }) {
     latches.get(key)?.kill(); // an older latch on this control stops writing before this drag does
     latches.delete(key);
-    this.g = new Gesture(label);
+    this.g = group?.gesture ?? new Gesture(label);
     const ct = captureTargetOf(target);
     if (ct && ct.clip) {
       this.auto = structuredClone(rawOf(ct.auto));
@@ -364,7 +365,10 @@ class CaptureTweak implements Tweak {
     this.close();
   }
   private close() {
-    this.g.end();
+    if (this.closed) return;
+    this.closed = true;
+    if (this.group) this.group.release();
+    else this.g.end();
   }
   private send() {
     const ops: Op[] = [{ op: 'putAutomation', automation: { ...this.auto, points: [...this.buf.points] } }];
@@ -401,6 +405,16 @@ function startLatch(key: string, l: CaptureTweak) {
 export function autoTweak(target: AutoTarget | null, label: string, mkStatic: (norm: number) => Op[] | null, opts?: { current?: number; paramLabel?: string; color?: string }): Tweak {
   if (captureArmed() && target) return new CaptureTweak(target, label, targetKey(target), opts?.color ?? '#e0a44a', opts);
   return new StaticTweak(target, label, mkStatic);
+}
+
+/** Capture both axes of a pad as one undo step, including their latch tails. */
+export function capturePair(label: string, a: AutoTarget, b: AutoTarget, color: string): [Tweak, Tweak] {
+  for (const target of [a, b]) latches.get(targetKey(target))?.kill();
+  const gesture = new Gesture(label);
+  let remaining = 2;
+  const group = { gesture, release: () => { if (--remaining === 0) gesture.end(); } };
+  return [new CaptureTweak(a, label, targetKey(a), color, undefined, group),
+    new CaptureTweak(b, label, targetKey(b), color, undefined, group)];
 }
 
 const wheelCaps = new Map<string, { t: CaptureTweak; at: number }>();

@@ -645,3 +645,64 @@ fn punch_remains_active_at_high_traces_and_fades_when_freezing() {
     }
     assert!(v.punch.v < 0.001 && v.m_dyn.abs() < 0.001);
 }
+
+#[test]
+fn filterbank_renders_finite_audio_at_8khz() {
+    let sr = 8000.0;
+    for scale in [SCALE_ERB, SCALE_LOG, SCALE_RETRO] {
+        let (centers, _, _) = layout_bands(24, scale, 2, sr);
+        assert!(centers[..24].iter().all(|&f| f.is_finite() && f < sr * 0.5));
+        let mut v = Vocoder::default();
+        v.prepare(sr, 256);
+        let mut p = default_pb();
+        p.values[idx::SCALE] = scale as f32;
+        v.set_params(&p);
+        let mut l: Vec<_> = (0..4096).map(|i| (TAU * 220.0 * i as f32 / sr).sin() * 0.4).collect();
+        let mut r = l.clone();
+        for (l, r) in l.chunks_mut(256).zip(r.chunks_mut(256)) {
+            v.process(l, r, &ctx(sr));
+        }
+        assert!(l.iter().chain(&r).all(|x| x.is_finite()));
+        assert!(l.iter().any(|x| x.abs() > 0.001));
+    }
+}
+
+#[test]
+fn pdc_uses_the_same_quantized_engine_value_as_the_processor() {
+    for value in [0.0, 0.499, 0.49999999, 0.5, 1.0] {
+        let mut p = default_pb();
+        p.values[idx::ENGINE] = value as f32;
+        let mut v = Vocoder::default();
+        v.set_params(&p);
+        assert_eq!(v.latency_samples(), latency_samples(value, v.sr));
+    }
+}
+
+#[test]
+fn lpc_extreme_warp_decays_after_carrier_cutoff() {
+    assert!(LpcEngine::stable_coefficients(&[-0.8, 0.1]));
+    assert!(!LpcEngine::stable_coefficients(&[-2.2, 1.21]));
+    for sr in [48_000.0, 96_000.0] {
+        let mut v = lpc_on_carrier(sr, 100.0, 0.0, 0.0);
+        let mut p = v.last.unwrap();
+        p.values[idx::BANDS] = 3.0;
+        p.values[idx::FORMANT] = -12.0;
+        p.values[idx::BW] = 25.0;
+        p.values[idx::DEPTH] = 200.0;
+        v.set_params(&p);
+        let key: Vec<_> = (0..512).map(|i| (TAU * 170.0 * i as f32 / sr).sin() * 0.6).collect();
+        for i in 0..96 {
+            let mut l = [0.0; 512];
+            let mut r = [0.0; 512];
+            if i < 10 {
+                for (j, x) in l.iter_mut().enumerate() {
+                    *x = (TAU * 701.0 * j as f32 / sr).sin() * 0.4;
+                }
+            }
+            v.process_keyed(&mut l, &mut r, &key, &ctx(sr));
+            if i == 95 {
+                assert!(l.iter().chain(&r).all(|x| x.abs() < 1e-5), "carrier stopped but LPC did not decay at {sr}");
+            }
+        }
+    }
+}

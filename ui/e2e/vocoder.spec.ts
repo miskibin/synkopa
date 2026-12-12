@@ -1,7 +1,7 @@
 // Vocoder: found in the picker by product aliases ("vocodex"), opens on Classic 24-Band,
 // drags Formant × Tilt directly on the spectrum display, switches presets (including LPC),
 // exposes Sidechain picker when switched to Sidechain mode, and reveals Advanced controls.
-import { engine, expect, pollEngine, test } from './fixtures';
+import { engine, expect, MOD, pollEngine, test } from './fixtures';
 
 const ins = (id: number) => (s: Awaited<ReturnType<typeof engine>>) => s.project.inserts.find(m => m.id === id)!;
 
@@ -101,4 +101,26 @@ test('spectrum drag records both automation lanes without changing static params
   await pollEngine(app, s => (s.project.automations ?? []).flatMap(a =>
     a.target.kind === 'fx' && a.target.fxId === added.id ? [a.target.param] : []).sort()).toEqual(['formant', 'tilt']);
   await pollEngine(app, s => [ins(1)(s).fx[n].params.formant, ins(1)(s).fx[n].params.tilt]).toEqual([added.params.formant, added.params.tilt]);
+  await app.evaluate(() => (window as unknown as { __waveMock: import('../src/api/mock').MockBackend }).__waveMock.transportStop());
+  await app.keyboard.press(`${MOD}+z`);
+  await pollEngine(app, s => (s.project.automations ?? []).filter(a => a.target.kind === 'fx' && a.target.fxId === added.id).length).toBe(0);
+
+});
+
+test('keeps vocoder controls inside their sections on a narrow window', async ({ app }) => {
+  await app.setViewportSize({ width: 680, height: 900 });
+  await app.locator('.strip[data-ins="1"] .nmrow').click();
+  const n = ins(1)(await engine(app)).fx.length;
+  await app.getByText('Add effect', { exact: true }).click();
+  const search = app.getByPlaceholder('Search effects, presets and plugins');
+  await search.fill('vocoder');
+  await search.press('Enter');
+  await pollEngine(app, s => ins(1)(s).fx.length).toBe(n + 1);
+  const added = ins(1)(await engine(app)).fx[n];
+  const win = app.locator(`[data-fxwin="${added.id}"]`);
+  await expect(win.getByText('Formants', { exact: true })).toBeVisible();
+  expect(await win.locator('.fxsec').evaluateAll(sections => sections.every(section => {
+    const right = section.getBoundingClientRect().right;
+    return Array.from(section.querySelectorAll('.knob, .seg2, .fxdd')).every(el => el.getBoundingClientRect().right <= right + 1);
+  }))).toBe(true);
 });

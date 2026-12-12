@@ -183,7 +183,7 @@ const isVocalName = (n: string) => /vocal|vox|wokal|śpiew/i.test(n);
 const VOCAL_DUR = 14;
 
 /** Per-effect DSP state of the fake processors (so meters move like the engine's). */
-interface FxSim { t: number; corr: number; center: number; held: number; last: number; m: number[]; gr: number; dyn: Float32Array }
+interface FxSim { t: number; corr: number; center: number; held: number; last: number; m: number[]; gr: number; dyn: Float32Array; vocBands?: Float32Array }
 const newSim = (): FxSim => ({ t: 0, corr: 0, center: 0, held: 0, last: 0, m: [0, 0, 0, 0, 0, 0], gr: 0, dyn: new Float32Array(32) });
 
 /** Spectrum (dBFS per band) of a sung vowel at `midi` with level `lv`, plus sibilant noise `sib`. */
@@ -694,7 +694,7 @@ export class MockBackend implements Backend {
     const fx: EncFx[] = [];
     if (seq % 2 === 0) for (const id of this.watched) {
       const found = this.findFx(id); if (!found) continue;
-      fx.push(this.fakeAnalysis(found.fx, found.ins, playing ? (insLvl.get(found.ins) ?? 0) + 0.05 : 0, t, beat, playing, patBeat));
+      fx.push(this.fakeAnalysis(found.fx, found.ins, playing ? (insLvl.get(found.ins) ?? 0) + (found.fx.type === 'vocoder' ? 0 : 0.05) : 0, t, beat, playing, patBeat, insLvl.get(found.fx.key ?? -1) ?? 0));
     }
     let rec = null;
     if (this.rec && playing && this.rawBeat() >= this.rec.clipStart) {
@@ -775,7 +775,7 @@ export class MockBackend implements Backend {
 
   /** Warp's transport state per effect (mockWarp.ts), stepped by the telemetry frames. */
   private warpSims = new Map<number, WarpSim>();
-  private fakeAnalysis(fx: Fx, ins: Id, level: number, t: number, beat: number, playing: boolean, patBeat = -1): EncFx {
+  private fakeAnalysis(fx: Fx, ins: Id, level: number, t: number, beat: number, playing: boolean, patBeat = -1, keyLevel = 0): EncFx {
     const specIn = new Float32Array(SPEC_BANDS), specOut = new Float32Array(SPEC_BANDS);
     const scopeIn = new Float32Array(SCOPE_LEN), scopeOut = new Float32Array(SCOPE_LEN);
     const meters = new Float32Array(32);
@@ -1092,18 +1092,23 @@ export class MockBackend implements Backend {
     } else if (fx.type === 'vocoder') {
       // dsp::vocoder meters: [0..24) spectral bands, [24] mod, [25] car, [26] V/UV, [27] engine,
       // [28] out, [29] freeze, [30] dyn, [31] sidechain active
-      const on = level > 0.002, src = Math.round(pr.source ?? 0), keyed = fx.key != null;
+      const src = Math.round(pr.source ?? 0), keyed = fx.key != null;
+      const mod = src === 2 ? keyLevel : level;
+      const car = src === 2 || src === 3 ? level : src === 1 ? keyLevel : 0.65;
+      const on = mod > 0.002;
       const formant = (pr.formant ?? 0) / 12, tilt = (pr.tilt ?? 0) / 100, frozen = (pr.freeze ?? 0) >= 0.5;
       const f1 = 5.5 + formant * 3 + Math.sin(t * 2.1) * 1.4;
       const f2 = 12.5 + formant * 4 + Math.cos(t * 1.7) * 2.0;
       const f3 = 18.0 + formant * 3 + Math.sin(t * 3.1) * 1.1;
-      for (let i = 0; i < 24; i++) {
+      if (!frozen) for (let i = 0; i < 24; i++) {
         const p = Math.exp(-((i - f1) ** 2) / 5) * 0.85 + Math.exp(-((i - f2) ** 2) / 7) * 0.65 + Math.exp(-((i - f3) ** 2) / 9) * 0.4;
         const tAdj = 1 + tilt * 0.35 * ((i / 23) * 2 - 1);
-        meters[i] = on || frozen ? Math.min(1, Math.max(0, p * tAdj * (frozen ? 0.7 : Math.min(1, level * 2.4)))) : 0;
+        meters[i] = on ? Math.min(1, Math.max(0, p * tAdj * Math.min(1, mod * 2.4))) : 0;
       }
-      meters[24] = on ? Math.min(1, level * 2.2) : 0;
-      meters[25] = src === 0 ? 0.65 : (src === 3 ? meters[24] : (keyed && playing ? Math.min(1, pulse) : 0));
+      if (frozen) { if (sim.vocBands) meters.set(sim.vocBands); }
+      else sim.vocBands = meters.slice(0, 24);
+      meters[24] = Math.min(1, mod * 2.2);
+      meters[25] = src === 0 ? 0.65 : Math.min(1, car * 2.2);
       meters[26] = on && Math.sin(t * 5.3) > 0.72 ? 0.8 : 0.05;
       meters[27] = Math.round(pr.engine ?? 0);
       meters[28] = meters[24] * 0.85;

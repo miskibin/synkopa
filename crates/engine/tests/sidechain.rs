@@ -148,6 +148,7 @@ fn a_sidechain_must_come_from_another_existing_non_master_insert_without_a_loop(
     assert!(refused(bass, duck(7001, Some(0), bpm)), "not the master");
     assert!(refused(bass, duck(7001, Some(bass), bpm)), "not its own insert");
     assert!(refused(bass, duck(7001, Some(424242), bpm)), "not a missing insert");
+    assert!(refused(0, duck(7001, Some(drums), bpm)), "master is not a sidechain destination");
     let mut delay = new_fx(7001, FxKind::Delay, bpm);
     delay.key = Some(drums);
     assert!(refused(bass, delay), "only effects that take a key");

@@ -45,7 +45,7 @@ export function keyMenu(fxId: Id): MenuItem[] {
     { t: 'sep' },
     ...(others.length
       ? others.map(m => {
-        const why = m.id === cur ? null : keyBlock(own, m.id, ff.f);
+        const why = keyBlock(own, m.id, ff.f);
         return { t: 'item' as const, label: insName(m), checked: cur === m.id, disabled: !!why, title: why ?? undefined, act: () => setKey(fxId, m.id) };
       })
       : [{ t: 'item' as const, label: t('c.sc.noOthers'), disabled: true, act: () => {} }]),

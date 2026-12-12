@@ -5,7 +5,7 @@ import { mockCatalog } from '../../api/mockData';
 import engine from '../../lib/__fixtures__/fx-catalog.json';
 import { t as tr } from '../../lib/i18n';
 import { patchCanvasRecording, texts } from '../../test/canvasRecorder';
-import { onVocoderPlot, vocoderGeom, vocoderPointToParams, VocoderViz } from './vocoder';
+import { onVocoderPlot, vocoderFrequencies, vocoderGeom, vocoderPointToParams, VocoderViz } from './vocoder';
 
 beforeAll(() => {
   patchCanvasRecording();
@@ -65,6 +65,20 @@ describe('VocoderViz', () => {
 
     const missingSc = texts(draw(fx({ source: 1 })));
     expect(missingSc).toContain(tr('c.fx.voc.pickScHint'));
+  });
+
+  it('holds a repeated live frame and decays only when it becomes stale', () => {
+    const v = new VocoderViz(), f = fx(), live = frame(1);
+    expect(v.update(f, live, 0)).toBe(true);
+    expect(v.update(f, live, 12)).toBe(false);
+    expect(v.update(f, live, 121)).toBe(true);
+  });
+
+  it('labels low-rate bins below Nyquist and respects both frequency layouts', () => {
+    const a = vocoderFrequencies(0, 24, 0, 8000), b = vocoderFrequencies(0, 24, 1, 8000);
+    expect(a.every(f => f > 60 && f < 3600)).toBe(true);
+    expect(a[8]).not.toBeCloseTo(b[8]);
+    expect(vocoderFrequencies(1, 24, 1, 48000).at(-1)).toBeGreaterThan(12000);
   });
 
   it('matches engine catalog parameters and presets in mockData', () => {

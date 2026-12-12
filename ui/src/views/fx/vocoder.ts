@@ -13,6 +13,7 @@ import { t as tr } from '../../lib/i18n';
 import { NOTE_NAMES } from '../../lib/pitch';
 import { S } from '../../state/store';
 import { autoDisplay } from '../../state/automation';
+import { audioStatus } from '../../state/audioWatch';
 import { MONO9, rgba, T, type Viz } from './common';
 
 export const VOCODER_COL = '#e59a3c';
@@ -37,8 +38,9 @@ const F_TICKS = [
 const DISPLAY_BANDS = 24;
 
 const hzToErbs = (f: number) => 21.4 * Math.log10(0.00437 * Math.max(1, f) + 1);
-const E0 = hzToErbs(80);
-const E1 = hzToErbs(12000);
+const F_MIN = 60;
+const F_MAX = 14000;
+const erbsToHz = (e: number) => (10 ** (e / 21.4) - 1) / 0.00437;
 
 export interface VocoderGeom {
   x: number;
@@ -51,12 +53,24 @@ export function vocoderGeom(W: number, H: number): VocoderGeom {
   return { x: 10, y: 24, w: Math.max(40, W - 20), h: Math.max(40, H - 40) };
 }
 
-/** Normalized x (0..1) for frequency `f` on ERB or Log scale. */
-function freqX(g: VocoderGeom, f: number, scale: number): number {
-  const t = scale === 0
-    ? (hzToErbs(f) - E0) / (E1 - E0)
-    : Math.log(f / 80) / Math.log(12000 / 80);
-  return g.x + clamp(t, 0, 1) * g.w;
+/** Frequencies of the actual meter bins, matching the LPC analysis or prewarped bank. */
+export function vocoderFrequencies(engine: number, bands: number, scale: number, rate: number): number[] {
+  const sr = Math.max(8000, rate);
+  const nyq = sr * 0.45;
+  const hi = Math.min(F_MAX, nyq);
+  const edge = (t: number) => scale === 0 || engine === 1
+    ? erbsToHz(hzToErbs(F_MIN) + (hzToErbs(hi) - hzToErbs(F_MIN)) * t)
+    : F_MIN * (hi / F_MIN) ** t;
+  if (engine === 1) return Array.from({ length: DISPLAY_BANDS }, (_, i) => edge((i + 0.5) / DISPLAY_BANDS));
+  const centers = Array.from({ length: bands }, (_, k) => {
+    const low = clamp(edge(k / bands), 20, nyq * 0.98);
+    const top = clamp(edge((k + 1) / bands), low + 1, nyq);
+    return Math.atan(Math.sqrt(Math.tan(Math.PI * low / sr) * Math.tan(Math.PI * top / sr))) * sr / Math.PI;
+  });
+  return Array.from({ length: DISPLAY_BANDS }, (_, i) => {
+    const pos = i * (bands - 1) / (DISPLAY_BANDS - 1), low = Math.floor(pos);
+    return centers[low] + ((centers[low + 1] ?? centers[low]) - centers[low]) * (pos - low);
+  });
 }
 
 export function onVocoderPlot(x: number, y: number, W: number, H: number): boolean {
@@ -80,19 +94,23 @@ export class VocoderViz implements Viz {
   drag = false;
   dragParams: { formant: number; tilt: number } | null = null;
   private seq = -1;
+  private lastFrame = -Infinity;
+  private freqKey = "";
+  private frequencies: number[] = [];
   private bars = new Float32Array(DISPLAY_BANDS);
   private peaks = new Float32Array(DISPLAY_BANDS);
   private modLvl = 0;
   private carLvl = 0;
   private vuv = 0;
 
-  update(fx: Fx, a: FxFrame | null) {
+  update(fx: Fx, a: FxFrame | null, now = performance.now()) {
     const traces = clamp((fx.params.traces ?? 0) / 100, 0, 1);
     const frozen = (fx.params.freeze ?? 0) >= 0.5;
     let moved = false;
 
     if (a && a.seq !== this.seq) {
       this.seq = a.seq;
+      this.lastFrame = now;
       const m = a.meters;
       for (let i = 0; i < DISPLAY_BANDS; i++) {
         const target = clamp(m[i] ?? 0, 0, 1);
@@ -107,7 +125,9 @@ export class VocoderViz implements Viz {
       return true;
     }
 
-    // Gentle decay when paused/no live telemetry frames
+    if (a && now - this.lastFrame <= 120) return false;
+
+    // Gentle decay when telemetry stops or becomes stale.
     for (let i = 0; i < DISPLAY_BANDS; i++) {
       if (this.bars[i] > 0.002 || this.peaks[i] > 0.002) {
         this.bars[i] *= 0.88;
@@ -151,6 +171,21 @@ export class VocoderViz implements Viz {
     const col = fx.bypass ? T.vizLabel : frozen ? FREEZE_COL : VOCODER_COL;
 
     const geo = vocoderGeom(W, H);
+    const padX = 6, plotW = geo.w - padX * 2, gap = 3;
+    const bw = Math.max(2, (plotW - gap * (DISPLAY_BANDS - 1)) / DISPLAY_BANDS);
+    const left = geo.x + padX + bw * 0.5;
+    const rate = audioStatus()?.actualRate || 48000;
+    const key = `${engine}:${nBands}:${scale}:${rate}`;
+    if (key !== this.freqKey) {
+      this.freqKey = key;
+      this.frequencies = vocoderFrequencies(engine, nBands, scale, rate);
+    }
+    const tickX = (hz: number) => {
+      const up = this.frequencies.findIndex(f => f >= hz);
+      if (up <= 0) return hz === this.frequencies[0] ? left : null;
+      const lo = this.frequencies[up - 1];
+      return left + (up - 1 + (hz - lo) / (this.frequencies[up] - lo)) * (bw + gap);
+    };
     g.fillStyle = T.viz;
     g.fillRect(0, 0, W, H);
 
@@ -228,7 +263,8 @@ export class VocoderViz implements Viz {
 
     // Frequency vertical grid lines
     for (const tk of F_TICKS) {
-      const xx = Math.round(freqX(geo, tk.f, engine === 1 ? 0 : scale)) + 0.5;
+      const x = tickX(tk.f); if (x == null) continue;
+      const xx = Math.round(x) + 0.5;
       g.strokeStyle = T.vizGrid;
       g.beginPath();
       g.moveTo(xx, geo.y);
@@ -248,10 +284,6 @@ export class VocoderViz implements Viz {
     g.setLineDash([]);
 
     // Draw 24 spectral bands (or continuous LPC curve + bars)
-    const padX = 6;
-    const plotW = geo.w - padX * 2;
-    const gap = 3;
-    const bw = Math.max(2, (plotW - gap * (DISPLAY_BANDS - 1)) / DISPLAY_BANDS);
     const base = geo.y + geo.h - 2;
     const maxH = geo.h - 14;
 
@@ -371,7 +403,7 @@ export class VocoderViz implements Viz {
     g.textAlign = 'center';
     g.textBaseline = 'top';
     for (const tk of F_TICKS) {
-      const xx = freqX(geo, tk.f, engine === 1 ? 0 : scale);
+      const xx = tickX(tk.f); if (xx == null) continue;
       if (xx > geo.x + 12 && xx < geo.x + geo.w - 12) {
         g.fillText(tk.lab, xx, geo.y + geo.h + 4);
       }
