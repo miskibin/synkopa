@@ -45,6 +45,7 @@ import { midiExport, midiImport, musicxmlExport, musicxmlImport, openPitchEditor
 import { APP_GLYPH as G } from '../ui/menuIcons';
 import { dblCheck, dragCursor, edgeScroller, panDrag, track, trackFrame } from '../ui/drag';
 import { WindowBoundary } from '../ui/PanelBoundary';
+import { midiHeld } from '../state/midi';
 import { typingHeld } from '../state/typingKeys';
 import { noteClip, setNoteClip } from '../state/noteClipboard';
 import { addFrameTask, fitCanvas, fonts, Layer } from '../ui/frameLoop';
@@ -366,7 +367,7 @@ function Roll(props: { z: number; docked?: boolean }) {
       cv.dataset.recNotes = '0';
       return;
     }
-    const lit = typingHeld();
+    const lit = [...new Set([...typingHeld(), ...midiHeld()])];
     drawRoll(g, w, h, geo(), layer, { pt: rawOf(pt()), ch: rawOf(ch()), chans: chansMap(), sel: sel(), ...shownKey(), grid: snapNow(), hoverKey: hoverKey(), lit, marquee: marq(), zoomBox: zbox(), stampGhost: stampGhost(), spb: Math.round(barOf(pt()) * 4) });
     // a pattern recording of this pattern: its notes as they are played, over the roll
     const st = patRecState, rec = st.active && st.pattern === pt().id;
@@ -385,7 +386,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   };
   let rafMain = 0, rafVel = 0;
   effect(() => {
-    data(); sel(); hoverKey(); marq(); zbox(); shownKey(); rollSnap(); themeVersion(); void fonts.epoch; size(); view(); typingHeld(); ch(); pt().len; barOf(pt()); stampGhost(); recV();
+    data(); sel(); hoverKey(); marq(); zbox(); shownKey(); rollSnap(); themeVersion(); void fonts.epoch; size(); view(); typingHeld(); midiHeld(); ch(); pt().len; barOf(pt()); stampGhost(); recV();
     scoreMode(); scoreData(); scoreLayout(); scorePending();
     if (U.mixView) return; // repainted on the way back from the Mix view
     if (!rafMain) rafMain = requestAnimationFrame(() => { rafMain = 0; untrack(drawMain); });

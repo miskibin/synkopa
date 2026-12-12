@@ -3432,11 +3432,11 @@ export class MockBackend implements Backend {
     this.midi = { ...this.midi, velocityCurve: sanitizeCurve(curve) };
     return { ...await this.midiStatus(), velocityCurve: { ...this.midi.velocityCurve } };
   }
-  /** A key struck on the mock keyboard at `vel` (1..127): mapped like crates/midi-in's driver callback
-   *  (fixed velocity, else the curve) and reported as a `midi-note` event (tests and the demo). */
+  /** A mock MIDI key press (velocity 1..127) or release (0), reported as a `midi-note` event. */
   mockMidiKey(key: number, vel: number) {
-    const out = this.midi.fixedVelocity ?? mapVelocity(this.midi.velocityCurve, vel);
-    const note = { key, velocity: out, inVelocity: vel, on: true };
+    const on = vel > 0;
+    const out = on ? (this.midi.fixedVelocity ?? mapVelocity(this.midi.velocityCurve, vel)) : 0;
+    const note = { key, velocity: out, inVelocity: vel, on };
     this.midi = { ...this.midi, lastNote: note, noteCount: this.midi.noteCount + 1 };
     this.emit('midi-note', { note, count: this.midi.noteCount });
     return out;

@@ -586,7 +586,7 @@ export function drawRoll(g: CanvasRenderingContext2D, W: number, H: number, G: R
     g.setLineDash([]);
   }
   g.restore();
-  // keys sounding: clicked on the keyboard, or played from the typing keyboard
+  // keys sounding: clicked on the keyboard or played from the typing keyboard or MIDI
   for (const k of o.hoverKey != null ? [o.hoverKey, ...(o.lit ?? [])] : o.lit ?? []) {
     const y = rollY(G, k);
     if (y > H || y + G.rowH < 0) continue;
