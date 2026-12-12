@@ -4,7 +4,7 @@ import type { AskService } from '../lib/askLink';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { BeatRange } from '../lib/patLoop';
-import type { MidiMap, 
+import type { MidiMap, MidiTransportConfig, MidiTransportEvent,
   ClipSample, PreviewWave,
   AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, Relinked, RelinkSearch, StaffViewArgs, StaffViewResult,
   KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginScanTarget, PluginParam, PluginCrashSuspect, StoreCatalog, StoreLink,
@@ -85,6 +85,7 @@ export interface EventMap {
   /** A key went down or up on the MIDI keyboard. */
   'midi-note': MidiNoteEvent;
   /** A controller change arrived (MIDI learn binds the next one). */
+  'midi-transport': MidiTransportEvent;
   'midi-cc': { cc: number; value: number };
 }
 
@@ -361,6 +362,9 @@ export interface Backend {
   midiSetClockPorts(names: string[]): Promise<void>;
   /** Choose the MIDI keyboard (null = none) and open it. Saved with the audio settings and reopened at startup. */
   midiSelectDevice(id: string | null): Promise<MidiStatus>;
+  midiGetTransport(): Promise<MidiTransportConfig>;
+  midiSetTransport(config: MidiTransportConfig): Promise<MidiTransportConfig>;
+  midiTransportLearn(token: number | null): Promise<void>;
   midiStatus(): Promise<MidiStatus>;
   /** Which channel (instrument) the keyboard plays (null = the first pitched channel). With a track armed and transport recording, played notes land as a pattern clip on that track. */
   midiSetTarget(channel: Id | null): Promise<MidiStatus>;
@@ -814,6 +818,9 @@ export function tauriBackend(): Backend {
     midiSetClockPorts: names => invoke('midi_set_clock_ports', { names }),
     midiSelectDevice: id => invoke('midi_select_device', { id }),
     midiStatus: () => invoke('midi_status'),
+    midiGetTransport: () => invoke('midi_get_transport'),
+    midiSetTransport: config => invoke('midi_set_transport', { config }),
+    midiTransportLearn: token => invoke('midi_transport_learn', { token }),
     midiSetTarget: channel => invoke('midi_set_target', { channel }),
     midiSetVelocity: fixed => invoke('midi_set_velocity', { fixed }),
     midiSetVelocityCurve: curve => invoke('midi_set_velocity_curve', { curve }),

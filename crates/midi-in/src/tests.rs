@@ -1,6 +1,8 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
 use super::*;
+use std::collections::BTreeMap;
+type Callbacks = Arc<Mutex<BTreeMap<String, RawSink>>>;
 
 fn dev(id: &str, name: &str) -> MidiDevice {
     MidiDevice { id: id.into(), name: name.into() }
@@ -9,16 +11,17 @@ fn dev(id: &str, name: &str) -> MidiDevice {
 #[derive(Default)]
 struct Fake {
     ports: Mutex<Vec<MidiDevice>>,
-    cb: Mutex<Option<RawSink>>,
+    cb: Callbacks,
     fail: AtomicBool,
     opens: AtomicUsize,
     closes: Arc<AtomicUsize>,
 }
 
-struct Guard(Arc<AtomicUsize>);
+struct Guard(Arc<AtomicUsize>, Callbacks, String);
 impl Drop for Guard {
     fn drop(&mut self) {
         self.0.fetch_add(1, SeqCst);
+        self.1.lock().remove(&self.2);
     }
 }
 
@@ -33,16 +36,23 @@ impl Backend for Fake {
         if !self.ports.lock().iter().any(|p| p.id == id) {
             return Err("the port is gone".into());
         }
+        let mut cb = self.cb.lock();
+        if cb.contains_key(id) {
+            return Err("port is already open".into());
+        }
         self.opens.fetch_add(1, SeqCst);
-        *self.cb.lock() = Some(on_msg);
-        Ok(Box::new(Guard(self.closes.clone())))
+        cb.insert(id.into(), on_msg);
+        Ok(Box::new(Guard(self.closes.clone(), self.cb.clone(), id.into())))
     }
 }
 
 impl Fake {
+    fn send_on(&self, port: &str, bytes: &[u8]) {
+        self.cb.lock().get_mut(port).expect("port open")(bytes);
+    }
     fn send(&self, bytes: &[u8]) {
         let mut g = self.cb.lock();
-        if let Some(cb) = g.as_mut() {
+        if let Some(cb) = g.values_mut().next() {
             cb(bytes);
         }
     }
@@ -54,6 +64,7 @@ struct Rig {
     msgs: Arc<Mutex<Vec<MidiMsg>>>,
     statuses: Arc<AtomicUsize>,
     live: Arc<AtomicBool>,
+    events: Arc<Mutex<Vec<transport::Event>>>,
 }
 
 fn rig() -> Rig {
@@ -62,7 +73,10 @@ fn rig() -> Rig {
     let statuses = Arc::new(AtomicUsize::new(0));
     let live = Arc::new(AtomicBool::new(false));
     let (m, s, l) = (msgs.clone(), statuses.clone(), live.clone());
+    let events = Arc::new(Mutex::new(vec![]));
+    let captured = events.clone();
     let hooks = Hooks {
+        transport: Arc::new(move |event| captured.lock().push(event)),
         message: Arc::new(move |x| m.lock().push(x)),
         status: Arc::new(move |st| {
             s.fetch_add(1, SeqCst);
@@ -72,7 +86,7 @@ fn rig() -> Rig {
     };
     // the watcher is exercised by calling `reconcile` directly: no timing in tests
     let input = MidiInput::start_with(fake.clone(), hooks, Duration::from_secs(3600));
-    Rig { fake, input, msgs, statuses, live }
+    Rig { fake, input, msgs, statuses, live, events }
 }
 
 #[test]
@@ -354,4 +368,92 @@ fn the_velocity_curve_shapes_live_note_ons_and_a_fixed_velocity_wins() {
     // the stored curve is the sanitized one
     let st = r.input.set_velocity_curve(VelocityCurve { curve: 120, min: 110, max: 40 });
     assert_eq!(st.velocity_curve, VelocityCurve { curve: 100, min: 40, max: 110 });
+}
+
+fn note_transport(input: Option<MidiDevice>, device: MidiDevice) -> transport::Config {
+    transport::Config {
+        input,
+        bindings: vec![transport::Binding {
+            action: transport::Action::PlayPause,
+            device,
+            button: transport::Button { kind: transport::Kind::Note, channel: 0, number: 60 },
+        }],
+    }
+}
+
+#[test]
+fn separate_port_keeps_performance_and_controls_independent_and_reuses_same_port() {
+    let r = rig();
+    let k = dev("a", "MPK MIDI");
+    let c = dev("b", "MPK Software Control");
+    *r.fake.ports.lock() = vec![k.clone(), c.clone()];
+    r.input.select(Some(&k.id), None);
+    r.input.set_transport_config(note_transport(Some(c.clone()), c.clone()));
+    assert_eq!(r.input.status().transport.connected, Some(c.clone()));
+    assert_eq!(r.fake.opens.load(SeqCst), 2);
+    r.fake.send_on(&k.id, &[0x90, 60, 100]);
+    // Synthetic pitches, documented button behaviours: press-only, Note Off,
+    // and the standard velocity-zero Note On form of Note Off.
+    for raw in [[0x90, 60, 127], [0x90, 60, 127], [0x80, 60, 0], [0x90, 60, 0], [0x91, 60, 127], [0x90, 60, 127]] {
+        r.fake.send_on(&c.id, &raw);
+    }
+    assert_eq!(r.events.lock().iter().filter(|e| e.action == Some(transport::Action::PlayPause)).count(), 3);
+    assert_eq!(r.msgs.lock().len(), 1, "control-port notes never reach the performance path");
+
+    // Change the keyboard to the port already being used for controls, then back.
+    r.input.select(Some(&c.id), None);
+    assert!(r.input.status().transport.shared);
+    assert_eq!(r.input.status().connected, Some(c.clone()));
+    r.input.select(Some(&k.id), None);
+    assert!(!r.input.status().transport.shared);
+    assert_eq!(r.input.status().transport.connected, Some(c.clone()));
+
+    *r.fake.ports.lock() = vec![k.clone()];
+    assert_eq!(r.input.reconcile().transport.connected, None);
+    assert_eq!(r.input.status().connected, Some(k.clone()));
+    let moved = dev("c", &c.name);
+    *r.fake.ports.lock() = vec![k, moved.clone()];
+    assert_eq!(r.input.reconcile().transport.connected, Some(moved.clone()));
+    r.fake.send_on(&moved.id, &[0x90, 60, 127]);
+    assert_eq!(r.events.lock().len(), 4, "unambiguous name fallback also reconnects the binding");
+    *r.fake.ports.lock() = vec![dev("c", &c.name), dev("d", &c.name)];
+    assert!(r.input.reconcile().transport.connected.is_none(), "never guess between two same-name ports");
+}
+
+#[test]
+fn shared_note_releases_follow_the_press_even_after_rebinding() {
+    let r = rig();
+    let k = dev("a", "Keyboard");
+    *r.fake.ports.lock() = vec![k.clone()];
+    r.input.select(Some(&k.id), None);
+    r.fake.send(&[0x90, 60, 100]); // musical press
+    r.input.set_transport_config(note_transport(None, k));
+    r.fake.send(&[0x80, 60, 0]); // must end the musical note even though it is mapped now
+    r.fake.send(&[0x90, 60, 100]); // mapped press
+    r.input.set_transport_config(Default::default());
+    r.fake.send(&[0x90, 60, 0]); // must not leak the mapped release
+    assert_eq!(r.events.lock().len(), 1);
+    assert_eq!(*r.msgs.lock(), vec![MidiMsg::NoteOn { ch: 0, key: 60, vel: 100 }, MidiMsg::NoteOff { ch: 0, key: 60 }]);
+}
+
+#[test]
+fn learn_does_not_dispatch_and_cc_learns_only_on_a_rising_edge() {
+    use transport::{Action, Binding, Button, Config, Kind};
+    let r = rig();
+    let k = dev("a", "Keyboard");
+    *r.fake.ports.lock() = vec![k.clone()];
+    r.input.select(Some(&k.id), None);
+    let button = Button { kind: Kind::Cc, channel: 2, number: 40 };
+    r.input.set_transport_config(Config { input: None, bindings: vec![Binding { action: Action::Undo, device: k, button }] });
+    r.input.transport_learn(Some(29));
+    for raw in [[0xB2, 64, 127], [0xB2, 40, 63], [0xB2, 40, 64], [0xB2, 40, 127], [0xB2, 40, 0], [0xB2, 40, 127]] {
+        r.fake.send(&raw);
+    }
+    let events = r.events.lock();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].token, Some(29));
+    assert_eq!(events[0].action, None);
+    assert_eq!(events[0].button, button);
+    assert_eq!(events[1].action, Some(Action::Undo));
+    assert_eq!(r.msgs.lock().len(), 6, "shared CC remains available to the parameter path");
 }

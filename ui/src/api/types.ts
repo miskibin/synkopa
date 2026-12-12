@@ -1064,6 +1064,15 @@ export interface LatencyReport {
 
 /** A MIDI input port. `id` is stable per port and is what `midiSelectDevice` takes. */
 export interface MidiDevice { id: string; name: string }
+export type MidiTransportAction = 'playPause' | 'stop' | 'record' | 'loop' | 'undo' | 'redo' | 'togglePatternSong';
+export interface MidiTransportButton { kind: 'note' | 'cc'; channel: number; number: number }
+export interface MidiTransportBinding { action: MidiTransportAction; device: MidiDevice; button: MidiTransportButton }
+export interface MidiTransportConfig { input: MidiDevice | null; bindings: MidiTransportBinding[] }
+export interface MidiTransportStatus { connected: MidiDevice | null; shared: boolean; error: string | null; generation: number }
+export interface MidiTransportEvent {
+  action: MidiTransportAction | null; token: number | null; device: MidiDevice; button: MidiTransportButton;
+  shared: boolean; generation: number;
+}
 /** Settings ▸ Outputs: the ports the system offers plus the saved clock set. */
 export interface MidiOutputs { devices: MidiDevice[]; clock: string[] }
 /** The last key event, for an activity light. `velocity` is what the instrument plays, 1..127 after
@@ -1088,6 +1097,7 @@ export interface MidiStatus {
   fixedVelocity: number | null;
   /** How the keyboard's own velocity is shaped (ignored while `fixedVelocity` is set). */
   velocityCurve: VelocityCurve;
+  transport?: MidiTransportStatus;
 }
 /** Event `midi-note`: one key down/up as it happens. */
 export interface MidiNoteEvent { note: MidiLastNote; count: number }

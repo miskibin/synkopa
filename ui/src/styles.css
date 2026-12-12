@@ -2662,7 +2662,24 @@ button.chip { color: var(--fg); }
 .overlay.mm-locating .dialog.mmdlg { pointer-events: auto; opacity: .3; transition: opacity .15s; }
 .overlay.mm-locating .dialog.mmdlg:hover { opacity: 1; }
 .mm-empty { padding: 26px 20px; color: var(--fg3); font: 400 12.5px "Geist Variable", Geist, sans-serif; line-height: 1.5; }
-.mm-list { padding: 4px 10px 4px; max-height: 50vh; overflow: auto; }
+.mt-scroll { max-height: 58vh; overflow: auto; }
+.mm-list { padding: 4px 10px; }
+.mt-section { margin: 6px 12px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.mt-section summary { cursor: pointer; font-weight: 600; padding: 5px 8px; }
+.mt-section summary span, .mt-binding small, .mt-status, .mt-hint { color: var(--fg3); }
+.mt-controls { padding: 6px 8px; }
+.mt-controls label { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr); align-items: center; gap: 8px; }
+.mt-port { min-width: 0; padding: 4px 6px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; }
+.mt-preset { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
+.mt-preset button { flex: none; }
+.mt-status, .mt-hint, .mt-error { margin-top: 5px; overflow-wrap: anywhere; }
+.mt-row > :first-child { flex: 0 0 min(26%, 145px); }
+.mt-binding { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mt-binding small { display: block; }
+.mt-row button { flex: none; }
+.mt-row .mt-btn { padding: 4px 9px; min-height: 23px; background: var(--sep); color: var(--fg); border: 1px solid var(--line); }
+.mt-row .mt-btn:not(:disabled):hover { background: var(--line); }
+.mt-row .mt-remove { color: var(--fg3); background: transparent; }
 .mm-row { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 6px; }
 .mm-row:hover { background: var(--sep); }
 .mm-row.off .mm-cc, .mm-row.off .mm-name, .mm-row.off .mm-ico, .mm-row.off .mm-range { opacity: .45; }

@@ -79,6 +79,7 @@
         <a href="#keyboard">Connect a controller</a>
         <a href="#midi-learn">Link a hardware knob</a>
         <a href="#midi-maps">Manage every link</a>
+        <a href="#midi-transport">Play and record from hardware</a>
         <a href="#midi-global">Links that survive projects</a>
         <a href="#midi-out">Hardware out and clock</a>
         <a href="#record-notes">Record notes</a>
@@ -240,6 +241,30 @@
           <p><span class="result">Every edit here is one step in <strong>Edit → Undo</strong>, and the
           list follows the project: learn, re-learn or remove a link anywhere in the app and the row is
           already here.</span></p>
+        </section>
+
+        <section>
+          <h2 id="midi-transport">Play and record from hardware</h2>
+          <ol>
+            <li>Open <strong>File → MIDI mappings… → Transport</strong>.</li>
+            <li>Use the keyboard input or pick a separate <strong>Control input</strong>. For the
+              <strong>Akai MPK Mini IV</strong>, use its <strong>Software Control</strong> port here
+              and its MIDI port in <strong>File → Settings… → MIDI</strong> for keys and pads.</li>
+            <li>Click <strong>Learn</strong> next to an action and press a hardware button. Close
+              the dialog to try it. You can relearn or remove an assignment here.</li>
+          </ol>
+          <figure>
+            <a class="shot" href="images/midi-transport.webp"><img src="images/midi-transport.webp" width="680" height="616" alt="The MIDI mappings dialog with a separate control input and three learned transport buttons." loading="lazy"></a>
+          </figure>
+          <p>Assignments are saved for all projects. The recognized <strong>Nektar Impact LX+</strong>
+            (USB Port Setup 000 / MIDI 1) and <strong>Korg nanoKONTROL2</strong> (CC mode, momentary
+            buttons) offer profiles for Play, Stop, Record and Loop. <strong>Apply profile</strong>
+            fills unassigned actions; it never replaces your mappings.</p>
+          <p>Use a different Note or CC for each action. On a shared port, a mapped note is used as
+            a button instead of being played, and existing parameter links take priority over a
+            transport binding on the same CC. <strong>Play / Stop</strong> acts like Space.
+            <strong>Playlist loop</strong> toggles the last marked time selection; mark a range
+            on the Playlist ruler first. It does not stop a pattern from looping.</p>
         </section>
 
         <section>

@@ -67,7 +67,7 @@ use tauri_plugin_dialog::DialogExt;
 use wave_audio_io::{AudioConfig, AudioIo, AudioStatus, LatencyReport};
 use wave_engine::midi::MidiMsg;
 use wave_engine::{Engine, Op, Project, StateDto};
-use wave_midi_in::{MidiDevice, MidiInput, MidiStatus, VelocityCurve};
+use wave_midi_in::{transport as midi_transport, MidiDevice, MidiInput, MidiStatus, VelocityCurve};
 use wave_midi_out::{MidiOutManager, MidirOutBackend, OutMsg};
 
 pub use cli_shim::CliStatus;
@@ -1233,6 +1233,38 @@ async fn midi_status(app: St<'_>) -> R<MidiStatus> {
     Ok(app.midi.status())
 }
 
+#[tauri::command]
+async fn midi_get_transport(app: St<'_>) -> R<midi_transport::Config> {
+    let config = app.settings.lock().midi_transport.clone();
+    Ok(if config.validate().is_ok() { config } else { Default::default() })
+}
+
+#[tauri::command]
+async fn midi_set_transport(app: St<'_>, config: midi_transport::Config) -> R<midi_transport::Config> {
+    config.validate().map_err(es)?;
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut settings = a.settings.lock();
+        let mut next = settings.clone();
+        next.midi_transport = config.clone();
+        next.try_save().map_err(es)?;
+        *settings = next;
+        a.midi.set_transport_config(config.clone());
+        Ok(config)
+    })
+    .await
+    .map_err(es)?
+}
+
+#[tauri::command]
+async fn midi_transport_learn(app: St<'_>, token: Option<u32>) -> R<()> {
+    if token.is_some() {
+        CC_LEARN_ARMED.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+    app.midi.transport_learn(token);
+    Ok(())
+}
+
 /// Plays every key at one velocity (`None` = the keyboard's own); saved and restored at startup.
 #[tauri::command]
 async fn midi_set_velocity(app: St<'_>, fixed: Option<u8>) -> R<MidiStatus> {
@@ -1307,7 +1339,10 @@ static CC_LEARN_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 
 /// Arms or cancels the MIDI learn's controller listening (the UI's learn banner).
 #[tauri::command]
-async fn midi_learn_listen(on: bool) -> R<()> {
+async fn midi_learn_listen(app: St<'_>, on: bool) -> R<()> {
+    if on {
+        app.midi.transport_learn(None);
+    }
     CC_LEARN_ARMED.store(on, std::sync::atomic::Ordering::Relaxed);
     Ok(())
 }
@@ -2553,6 +2588,9 @@ pub fn run(project_arg: Option<&str>) {
             midi_set_clock_ports,
             midi_select_device,
             midi_status,
+            midi_get_transport,
+            midi_set_transport,
+            midi_transport_learn,
             midi_set_target,
             midi_set_velocity,
             midi_set_velocity_curve,
@@ -2700,6 +2738,8 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     };
     let midi = {
         let (e1, e2, ev1, ev2, ev3) = (engine.clone(), engine.clone(), events.clone(), events.clone(), events.clone());
+        let transport_events = events.clone();
+        let keyboard_id = Mutex::new(None::<String>);
         MidiInput::start(
             Arc::new(wave_midi_in::MidirBackend),
             wave_midi_in::Hooks {
@@ -2726,10 +2766,26 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
                     }
                 }),
                 status: Arc::new(move |st: &MidiStatus| {
-                    // a device appearing or vanishing switches live notes on/off (and releases them)
-                    e2.midi_configure(st.target, st.connected.is_some());
+                    // Moving a port between roles must not leave the old keyboard's
+                    // held notes sounding. A control-only change leaves performance alone.
+                    let mut old = keyboard_id.lock();
+                    let next = st.connected.as_ref().map(|d| d.id.clone());
+                    if *old != next {
+                        if old.is_some() && next.is_some() {
+                            e2.midi_configure(st.target, false);
+                        }
+                        e2.midi_configure(st.target, next.is_some());
+                        *old = next;
+                    }
                     if let Some(h) = ev1.get() {
                         let _ = h.emit("midi-status", st);
+                    }
+                }),
+                transport: Arc::new(move |event| {
+                    if let Some(handle) = transport_events.get() {
+                        if let Some(main) = handle.get_webview_window("main") {
+                            let _ = main.emit("midi-transport", event);
+                        }
                     }
                 }),
                 note: Arc::new(move |n| {
@@ -2876,9 +2932,14 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     a.midi_out.set_clock_ports(a.settings.lock().midi_clock_ports.clone());
     a.midi_out.reconcile();
     std::thread::spawn(move || {
-        let saved = a.settings.lock().midi_device.clone();
-        if let Some(d) = saved {
+        let settings = a.settings.lock();
+        // Open the keyboard before a separately configured control port, so an explicit
+        // choice of that same port never creates a second connection.
+        if let Some(d) = &settings.midi_device {
             a.midi.select(Some(&d.id), Some(&d.name));
+        }
+        if settings.midi_transport.validate().is_ok() {
+            a.midi.set_transport_config(settings.midi_transport.clone());
         }
     });
     let h = tapp.handle().clone();

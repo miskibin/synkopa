@@ -57,7 +57,7 @@ import { synthVocal, vocalAt, vocalPeaks, type VocalSample } from './mockVocal';
 import type {
   AudioToMidiArgs, ClipSample, AudioToMidiResult,
   PreviewWave,
-  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, RenderVoiceResult, VoiceBanksResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginScanProblem, PluginScanTarget, PluginCrashSuspect, RelinkCandidate, StoreCatalog, StoreLink,
+  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, RenderVoiceResult, VoiceBanksResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, MidiTransportConfig, MidiTransportButton, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginScanProblem, PluginScanTarget, PluginCrashSuspect, RelinkCandidate, StoreCatalog, StoreLink,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
   MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, NotationEvent, NotationMeasure, NotationScore, StaffViewArgs, StaffViewResult,
@@ -3335,25 +3335,76 @@ export class MockBackend implements Backend {
 
   // ---------- MIDI keyboard ----------
   async midiListDevices() { return this.midiPorts.map(d => ({ ...d })); }
+  mockMidiInputPorts(ports: MidiDevice[]) { this.midiPorts = structuredClone(ports); }
 
   async midiListOutputs() { return { devices: this.midiOutPorts.map(d => ({ ...d })), clock: [...this.midiOutClock] }; }
 
   async midiSetClockPorts(names: string[]) { this.midiOutClock = [...names]; }
   async midiSelectDevice(id: string | null) {
+    const before = this.controlStatus();
     const d = id == null ? null : this.midiPorts.find(x => x.id === id) ?? null;
     if (id != null && !d) this.midi = { ...this.midi, connected: null, selected: { id, name: id }, error: `${id} is not connected` };
     else this.midi = { ...this.midi, connected: d && { ...d }, selected: d && { ...d }, error: null };
-    this.emit('midi-status', { ...this.midi });
-    return { ...this.midi };
+    const after = this.controlStatus();
+    if (before.connected?.id !== after.connected?.id || before.shared !== after.shared) {
+      this.controlGeneration++;
+      this.controlDown.clear();
+    }
+    this.emit('midi-status', await this.midiStatus());
+    return this.midiStatus();
   }
-  async midiStatus() { return { ...this.midi }; }
+  private control: MidiTransportConfig = { input: null, bindings: [] };
+  private controlGeneration = 0;
+  private controlLearn: number | null = null;
+  private controlDown = new Set<string>();
+  private controlStatus() {
+    const { input } = this.control;
+    const shared = !input || input.id === this.midi.connected?.id;
+    const connected = shared ? this.midi.connected : this.midiPorts.find(d => d.id === input.id) ?? null;
+    return { connected, shared, error: !connected && input ? 'Not connected' : null, generation: this.controlGeneration };
+  }
+  async midiGetTransport() { return structuredClone(this.control); }
+  async midiSetTransport(cfg: MidiTransportConfig) {
+    const before = this.controlStatus();
+    this.control = structuredClone(cfg);
+    this.controlLearn = null;
+    this.controlGeneration++;
+    if (before.connected?.id !== this.controlStatus().connected?.id) this.controlDown.clear();
+    this.emit('midi-status', await this.midiStatus());
+    return this.midiGetTransport();
+  }
+  async midiTransportLearn(token: number | null) {
+    this.controlLearn = token;
+    if (token !== null) this.ccLearnListen = false;
+  }
+  /** Control-port input fixture. Note On may repeat with no Note Off. */
+  sendMidiTransport(button: MidiTransportButton, value = 127) {
+    const { connected, shared, generation } = this.controlStatus();
+    if (!connected) return;
+    if (button.kind === 'cc') {
+      if (RESERVED_CCS.includes(button.number)) return;
+      const key = JSON.stringify(button);
+      if (value < 64) { this.controlDown.delete(key); return; }
+      if (this.controlDown.has(key)) return;
+      this.controlDown.add(key);
+    } else if (value <= 0) return;
+    const binding = this.control.bindings.find(b => b.device.id === connected.id
+      && b.button.kind === button.kind && b.button.number === button.number && b.button.channel === button.channel);
+    const token = this.controlLearn;
+    this.controlLearn = null;
+    if (binding || token !== null) {
+      this.emit('midi-transport', { action: token === null ? binding?.action ?? null : null, token,
+        device: { ...connected }, button, shared, generation });
+    }
+  }
+  async midiStatus() { return { ...this.midi, transport: this.controlStatus() }; }
   async midiSetVelocity(fixed: number | null) {
     this.midi = { ...this.midi, fixedVelocity: fixed == null ? null : Math.min(127, Math.max(1, Math.round(fixed))) };
-    return { ...this.midi };
+    return this.midiStatus();
   }
   async midiSetVelocityCurve(curve: VelocityCurve) {
     this.midi = { ...this.midi, velocityCurve: sanitizeCurve(curve) };
-    return { ...this.midi, velocityCurve: { ...this.midi.velocityCurve } };
+    return { ...await this.midiStatus(), velocityCurve: { ...this.midi.velocityCurve } };
   }
   /** A key struck on the mock keyboard at `vel` (1..127): mapped like crates/midi-in's driver callback
    *  (fixed velocity, else the curve) and reported as a `midi-note` event (tests and the demo). */
@@ -3366,8 +3417,8 @@ export class MockBackend implements Backend {
   }
   async midiSetTarget(channel: Id | null) {
     this.midi = { ...this.midi, target: channel };
-    this.emit('midi-status', { ...this.midi });
-    return { ...this.midi };
+    this.emit('midi-status', await this.midiStatus());
+    return this.midiStatus();
   }
   /** Mirrors the engine's `cc_learn_arm`: an anchor is refused for a CC the project holds no
    * enabled binding on, and dropped when a project replaced the one its value was read in
@@ -3404,7 +3455,7 @@ export class MockBackend implements Backend {
   }
   /** Whether the learn banner listens (the app forwards controller moves only then). */
   private ccLearnListen = false;
-  async midiLearnListen(on: boolean) { this.ccLearnListen = on; }
+  async midiLearnListen(on: boolean) { this.ccLearnListen = on; if (on) this.controlLearn = null; }
   /** A controller change "from the keyboard": what the Tauri app emits on `midi-cc` — only
    * while a learn listens, like the app (tests and journeys drive MIDI learn through this). */
   sendMidiCc(cc: number, value: number) {

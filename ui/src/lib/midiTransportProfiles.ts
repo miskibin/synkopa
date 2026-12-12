@@ -1,0 +1,53 @@
+import type { MidiDevice, MidiTransportAction, MidiTransportConfig } from '../api/types';
+
+type Mapping = readonly [MidiTransportAction, number];
+export interface TransportProfile {
+  id: 'nektar' | 'korg';
+  name: string;
+  /** A controller-role or combined MIDI port, never a partial USB product match. */
+  port: RegExp;
+  channel: number;
+  controls: readonly Mapping[];
+}
+
+export const transportProfiles: readonly TransportProfile[] = [
+  // USB Port Setup 000 / MIDI 1. Manufacturer setup instructions and CC facts:
+  // https://support.nektartech.com/using-harrison-mixbus-or-ardour-with-impact/
+  // https://github.com/Ardour/ardour/blob/master/share/midi_maps/Nektar_Impact_LX.map
+  { id: 'nektar', name: 'Nektar Impact LX+',
+    port: /^(?:nektar )?impact lx(?:25|49|61|88) *(?:\+|plus)(?: midi\s*1(?: \(in\))?)?$/i,
+    channel: 15, controls: [['loop', 102], ['stop', 105], ['playPause', 106], ['record', 107]] },
+  // nanoKONTROL2 CC mode, not the Mackie/DAW modes.
+  // https://github.com/Ardour/ardour/blob/master/share/midi_maps/Korg_nanoKONTROL2.map
+  { id: 'korg', name: 'Korg nanoKONTROL2',
+    port: /^(?:korg )?nanokontrol2(?: slider\/knob| midi\s*1(?: \(in\))?)?$/i,
+    channel: 0, controls: [['playPause', 41], ['stop', 42], ['record', 45], ['loop', 46]] },
+];
+
+const portName = (name: string) => name.trim().replace(/^\d+-\s*/, '')
+  .replace(/\s+\d+:\d+$/, '').replace(/^.+?:\s*/, '').replace(/\s+/g, ' ');
+
+function uniquePort(devices: MidiDevice[], pattern: RegExp) {
+  const found = devices.filter(d => pattern.test(portName(d.name)));
+  return found.length === 1 ? found[0] : undefined;
+}
+
+export const detectProfilePort = (devices: MidiDevice[], profile: TransportProfile) => uniquePort(devices, profile.port);
+
+/** Akai documents this port role, but not a stable number+channel table for generic Note On. */
+export const detectAkaiControlPort = (devices: MidiDevice[]) =>
+  uniquePort(devices, /^(?:akai )?mpk mini (?:iv|mk\s*4) software control(?: port)?$/i);
+
+/** User mappings win, both by action and by physical button. A profile only fills empty rows. */
+export function applyTransportProfile(
+  cfg: MidiTransportConfig, profile: TransportProfile, device: MidiDevice, keyboard: MidiDevice | null,
+): MidiTransportConfig {
+  const input = device.id === keyboard?.id ? null : device;
+  const bindings = [...cfg.bindings];
+  for (const [action, number] of profile.controls) {
+    if (bindings.some(b => b.action === action || ((b.device.id === device.id || b.device.name === device.name)
+      && b.button.kind === 'cc' && b.button.channel === profile.channel && b.button.number === number))) continue;
+    bindings.push({ action, device, button: { kind: 'cc', channel: profile.channel, number } });
+  }
+  return { input, bindings };
+}
