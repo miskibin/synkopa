@@ -17,6 +17,7 @@ import { snapName, snapRes } from '../lib/snap';
 import { samePath } from '../lib/paths';
 import { exclusiveSoloOps, toggleLight } from '../lib/audibility';
 import { keyError } from '../lib/routing';
+import { isDefaultInsertName } from '../lib/mixer';
 import { deletePoints } from '../lib/envEdit';
 import { MASTER_TARGETS } from '../lib/master';
 import { acceptReply, commit, endWheelGestures, enqueue, inGesture, projectRevision, resync } from './edit';
@@ -934,6 +935,23 @@ export function addInsert() {
   const id = allocId();
   commit([{ op: 'putInsert', insert: { id, name: 'Insert ' + S.project.inserts.length, color: '#8b93a1', vol: VOL_UNITY, pan: 0, muted: false, solo: false, fx: [] } }], t('d.act.op.addinsert'));
   setU({ mixSel: id, fxSel: null });
+}
+/**
+ * Alt+← / → (FL): move an insert one place left / right in the mixer. Its effects, sends, and the
+ * channels, tracks and clips routed to it go with it (they refer to it by id); only its number
+ * changes. The master stays first. False when it cannot move (said why).
+ */
+export function moveInsert(id: Id, d: number): boolean {
+  const list = S.project.inserts, from = list.findIndex(m => m.id === id);
+  if (from < 0) return false;
+  // the key was taken from the time markers: say why nothing moved
+  if (from === 0) { say(t('c.mix.moveFirst', { name: 'Master' })); return false; }
+  const m = list[from], name = isDefaultInsertName(m.name) || !m.name.trim() ? t('b.pe.insWord', { n: from }) : tName(m.name);
+  const to = from + d;
+  if (to < 1 || to >= list.length) { say(t(d < 0 ? 'c.mix.moveFirst' : 'c.mix.moveLast', { name })); return false; }
+  commit([{ op: 'moveInsert', id, to }], t('c.mix.undoMove'));
+  say(t('c.mix.moved', { name, n: to, of: list.length - 1 }));
+  return true;
 }
 export function removeInsert(id: Id) {
   const m = S.project.inserts.find(x => x.id === id);

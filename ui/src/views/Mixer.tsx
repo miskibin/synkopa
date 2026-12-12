@@ -9,7 +9,7 @@ import { stripLabel } from '../lib/mixer';
 import { t as tr, tName } from '../lib/i18n';
 import { masterClip, masterClipTip, resetMasterClip } from '../state/masterClip';
 import { channels, routeSelectedChannels, selectedChannels } from '../state/pattern';
-import { hideMixer, mixFront, revealed, toggleMixView } from '../state/mixView';
+import { followInsert, hideMixer, mixFront, revealed, toggleMixView } from '../state/mixView';
 import { openDockMenu, paneDock, paneHeadDown } from '../state/docking';
 import { findPane } from '../lib/dock';
 import { PanelFrame, WinControls } from './PanelFrame';
@@ -100,6 +100,32 @@ function routeItems(id: Id): MenuItem[] {
   ];
 }
 
+/**
+ * Alt+← / → (FL): move insert `id` (default: the selected one) one place left / right. The strips
+ * that change places slide there (FLIP: measured before the edit, eased back from their old place
+ * after it), the moved one lifted above its neighbour; it is scrolled into view when it leaves it.
+ */
+export function moveInsertBy(d: number, id: Id = U.mixSel) {
+  const strips = () => [...(query('.striprow')?.querySelectorAll<HTMLElement>(':scope > .strip[data-ins]') ?? [])];
+  const before = motionOK() ? new Map(strips().map(s => [s.dataset.ins!, s.getBoundingClientRect().left])) : null;
+  if (!A.moveInsert(id, d)) return;
+  followInsert(id);
+  if (before) queueMicrotask(() => {
+    for (const s of strips()) {
+      const x0 = before.get(s.dataset.ins!), dx = x0 == null ? 0 : x0 - s.getBoundingClientRect().left;
+      for (const a of s.getAnimations()) if (a.id === 'insert-order') a.cancel();
+      if (!dx || !s.animate) continue;
+      const held = s.dataset.ins === String(id);
+      const a = s.animate(held
+        ? [{ translate: dx + 'px 0', zIndex: 1, boxShadow: '0 6px 18px -4px rgb(0 0 0 / 45%)' }, { translate: '0 0', zIndex: 1, boxShadow: '0 0 0 transparent' }]
+        : [{ translate: dx + 'px 0' }, { translate: '0 0' }],
+      { id: 'insert-order', duration: 140, easing: 'cubic-bezier(.2, .7, .3, 1)' });
+      // landed: the brief edit cue the other views give a finished edit, along its colour bar
+      if (held) a.onfinish = () => editMark(s, 2, 0, Math.max(1, s.clientWidth - 4), 2);
+    }
+  });
+}
+
 function openStripMenu(x: number, y: number, id: Id) {
   const m = S.project.inserts.find(v => v.id === id); if (!m) return;
   openMenu(x, y, [
@@ -122,7 +148,16 @@ function openStripMenu(x: number, y: number, id: Id) {
     ...(id === 0 ? [] : sendItems(m)),
     { t: 'sep' },
     { t: 'sub', label: tr('c.mix.layout'), items: stripSizeItems() },
-    ...(id === 0 ? [] : [{ t: 'sep' }, { t: 'item', label: tr('c.mix.removeInsert'), danger: true, act: () => A.removeInsert(id) }] as MenuItem[]),
+    ...(id === 0 ? [] : (() => {
+      const at = S.project.inserts.findIndex(v => v.id === id);
+      return [
+        { t: 'sep' },
+        { t: 'item', label: tr('c.mix.moveLeft'), kbd: 'Alt+←', disabled: at <= 1, act: () => { A.selectInsert(id); moveInsertBy(-1, id); } },
+        { t: 'item', label: tr('c.mix.moveRight'), kbd: 'Alt+→', disabled: at >= S.project.inserts.length - 1, act: () => { A.selectInsert(id); moveInsertBy(1, id); } },
+        { t: 'sep' },
+        { t: 'item', label: tr('c.mix.removeInsert'), danger: true, act: () => A.removeInsert(id) },
+      ] as MenuItem[];
+    })()),
   ], 330);
 }
 
@@ -1046,7 +1081,9 @@ export function MixDockPane() {
 export function MixerWindow(props: { z: number }) {
   return (
     <PanelFrame name={tr('c.mv.mixer')} geom={() => U.mixWin} setGeom={g => setU('mixWin', w => ({ ...w, ...g }))} z={props.z} class="mixwin" dockId="mix" minW={480} minH={260}
-      front={mixFront} onHeadDbl={toggleMixView} head={<MixHead />} controls={<MixControls />}>
+      front={mixFront} onHeadDbl={toggleMixView} head={<MixHead />} controls={<MixControls />}
+      // the window frame keeps the arrows from the app behind it: Alt+← / → move the selected insert here
+      onKey={e => { if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); moveInsertBy(e.key === 'ArrowLeft' ? -1 : 1); } }}>
       {/* PanelFrame keeps its content behind an error boundary */}
       <div class="mixer floating">
         <Show when={!U.mixView}>

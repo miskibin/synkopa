@@ -15,7 +15,7 @@ export const isDefaultInsertName = (name: string) => /^\s*Insert\s+\d+\s*$/i.tes
 export function stripLabel(name: string, idx: number): { num: string; name: string; full: string } {
   if (idx === 0) return { num: '', name: 'Master', full: 'Master' };
   const def = isDefaultInsertName(name) || !name.trim();
-  return { num: String(idx), name: def ? '' : name, full: idx + ' · ' + (name.trim() || 'Insert ' + idx) };
+  return { num: String(idx), name: def ? '' : name, full: idx + ' · ' + (def ? 'Insert ' + idx : name) };
 }
 
 export interface RoutePlan {

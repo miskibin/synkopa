@@ -236,3 +236,45 @@ describe('the strip light (FL) and its solo', () => {
     expect(ins(b)).toMatchObject({ muted: false, solo: true });
   });
 });
+
+describe('mixer inserts moved with Alt+← / → (FL)', () => {
+  const order = () => store.S.project.inserts.map(m => m.id);
+  const ensureInserts = async (n: number) => { while (store.S.project.inserts.length < n) { A.addInsert(); await sync(); } };
+  it('moves an insert one place with its effects and what is routed to it, as one undo step', async () => {
+    await ensureInserts(4);
+    const before = order(), id = before[1], fx = store.S.project.inserts[1].fx.map(f => f.id);
+    const routed = (store.S.project.channels ?? []).filter(c => c.insert === id).map(c => c.id);
+    expect(A.moveInsert(id, 1)).toBe(true);
+    await sync();
+    expect(order()).toEqual([before[0], before[2], id, ...before.slice(3)]);
+    expect(store.S.project.inserts[2].fx.map(f => f.id)).toEqual(fx);
+    expect((store.S.project.channels ?? []).filter(c => c.insert === id).map(c => c.id)).toEqual(routed);
+    A.moveInsert(id, -1);
+    await sync();
+    expect(order()).toEqual(before);
+    A.moveInsert(id, 1);
+    await sync();
+    await A.undo();
+    await sync();
+    expect(order()).toEqual(before);
+  });
+  it('stays put at either end and never moves the master', async () => {
+    await ensureInserts(3);
+    const before = order(), spy = vi.spyOn(mock, 'applyOps');
+    expect(A.moveInsert(before[1], -1)).toBe(false);
+    expect(ui.U.readout).toContain(t('c.mix.moveFirst', { name: '' }).trim());
+    expect(A.moveInsert(before[before.length - 1], 1)).toBe(false);
+    expect(A.moveInsert(0, 1)).toBe(false);
+    await sync();
+    expect(spy).not.toHaveBeenCalled();
+    expect(order()).toEqual(before);
+  });
+  it('the engine port refuses the master and clamps a place past either end', async () => {
+    await ensureInserts(3);
+    const before = order(), last = before[before.length - 1];
+    await expect(mock.applyOps([{ op: 'moveInsert', id: 0, to: 1 }])).rejects.toThrow('the master cannot be moved');
+    await mock.applyOps([{ op: 'moveInsert', id: last, to: 0 }]);
+    await sync();
+    expect(order()).toEqual([0, last, ...before.slice(1, -1)]);
+  });
+});
