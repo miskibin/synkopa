@@ -19,6 +19,7 @@ pub struct Settings {
     pub midi_velocity_curve: VelocityCurve,
     /// The MIDI output ports transport sync goes out on (by exact name; issue #477).
     pub midi_clock_ports: Vec<String>,
+    pub midi_transport: wave_midi_in::transport::Config,
     pub folders: Vec<String>,
     pub last_project: Option<String>,
     /// Projects opened or saved lately, newest first, at most [`RECENT_MAX`] (File → Open recent).
@@ -78,23 +79,21 @@ impl Settings {
         })
     }
     pub fn save(&self) {
+        if let Err(e) = self.try_save() {
+            log::warn!("could not save settings: {e}");
+        }
+    }
+
+    pub fn try_save(&self) -> std::io::Result<()> {
         let p = path();
         if let Some(d) = p.parent() {
-            let _ = std::fs::create_dir_all(d);
+            std::fs::create_dir_all(d)?;
         }
-        let Ok(t) = serde_json::to_string_pretty(self) else {
-            log::warn!("could not serialize the settings");
-            return;
-        };
-        // write beside the file and rename: a crash mid-write must not lose the settings
+        let t = serde_json::to_string_pretty(self)?;
+        // Write beside the file and replace it atomically, on the same filesystem.
         let tmp = p.with_extension("json.tmp");
-        if let Err(e) = std::fs::write(&tmp, t) {
-            log::warn!("could not write the settings: {e}");
-            return;
-        }
-        if let Err(e) = std::fs::rename(&tmp, &p) {
-            log::warn!("could not replace the settings: {e}");
-        }
+        std::fs::write(&tmp, t)?;
+        std::fs::rename(tmp, p)
     }
 }
 
@@ -109,6 +108,22 @@ mod tests {
         assert_eq!(s.seen_version, None);
         assert!(!s.ignore_cert_errors, "certificates are checked unless the user opts out");
         assert_eq!(s.folders, ["a"]);
+    }
+
+    #[test]
+    fn transport_settings_round_trip_without_changing_legacy_defaults() {
+        use wave_midi_in::transport::{Action, Binding, Button, Config, Kind};
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.midi_transport, Config::default());
+        let device = MidiDevice { id: "software".into(), name: "Software Control".into() };
+        let midi_transport = Config {
+            input: Some(device.clone()),
+            bindings: vec![Binding { action: Action::PlayPause, device, button: Button { kind: Kind::Note, channel: 0, number: 44 } }],
+        };
+        let settings = Settings { midi_transport: midi_transport.clone(), ..Default::default() };
+        let content = serde_json::to_string(&settings).unwrap();
+        let reread: Settings = serde_json::from_str(&content).unwrap();
+        assert_eq!(reread.midi_transport, midi_transport);
     }
 
     #[test]

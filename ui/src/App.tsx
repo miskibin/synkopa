@@ -41,6 +41,7 @@ import { Updates } from './views/Updates';
 import { About } from './views/About';
 import { ProjectInfo } from './views/ProjectInfo';
 import { midiStatus, startMidi } from './state/midi';
+import { maintainTransportLearn, startMidiTransport } from './state/midiTransport';
 import { cancelCcLearn, ccLearning, startCcLearn } from './state/ccLearn';
 import { pluginKeyEvent, releaseAll, setTypingOn, syncTypingToPlugins, typingDown, typingOn, typingUp } from './state/typingKeys';
 import { chanWin, closeChannelWindow, toggleChannelWindow } from './views/ChannelWindow';
@@ -335,8 +336,10 @@ export function App() {
   // bindings. ONE watcher in the component body (effects cannot be created inside onMount),
   // so no writer of the field can bypass it and none double-sends
   watch(() => U.selCh, id => { void be().setSelectedChannel(id ?? null).catch(() => {}); });
+  watch([() => U.midiMaps, () => S.revision, ccLearning], ([open, , parameter]) => maintainTransportLearn(open, !!parameter));
   onMount(() => {
     startMidi();
+    onCleanup(startMidiTransport());
     startCcLearn();
     // the global MIDI links (they survive projects): load the app-level list once; a
     // failed read leaves it empty and the mappings manager explains how learn works

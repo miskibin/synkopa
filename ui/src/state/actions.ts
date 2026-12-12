@@ -63,7 +63,7 @@ export async function play(from = U.start) {
 export async function stop(rewind = false) {
   // Stop while nothing plays (the second press) also cuts what still rings: reverb and delay tails, held notes, a preview
   const again = !U.playing && !U.patPlaying;
-  if (U.patPlaying) void stopPreview();
+  if (U.patPlaying) await stopPreview();
   markPlayCmd();
   setU('playing', false);
   if (rewind) setU('start', 0);
@@ -94,7 +94,7 @@ export const patRecords = () => patMode() && S.transport.rec && S.transport.recN
  * (a recording that is not PAT-mode notes runs the song, and the lit mode says so). */
 export function togglePlay() {
   if (U.playing) return stop();
-  if (U.patPlaying) { void stopPreview(); say('Stop'); return; }
+  if (U.patPlaying) return stopPreview().then(() => say('Stop'));
   const p = patMode() && (!S.transport.rec || patRecords()) ? modePattern() : undefined;
   if (p) return togglePreview(p.id);
   if (S.transport.rec && patMode()) setPatMode(false);
@@ -129,8 +129,8 @@ export function switchMode(on: boolean) {
   if (on === patMode()) return;
   setPatMode(on);
   if (S.transport.rec && U.playing) return;
-  if (on && U.playing) { const p = modePattern(); if (p) void togglePreview(p.id); }
-  else if (!on && U.patPlaying) void play(U.start);
+  if (on && U.playing) { const p = modePattern(); if (p) return togglePreview(p.id); }
+  else if (!on && U.patPlaying) return play(U.start);
 }
 /**
  * A click on the playlist's time ruler (FL): SONG mode from there. A pattern loop that is

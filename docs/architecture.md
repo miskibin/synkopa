@@ -42,6 +42,14 @@ Rules that keep it fast:
   meters, visualisations) with a single `requestAnimationFrame` loop; static
   layers (grids, curves that depend only on parameters) are cached offscreen.
 
+### MIDI transport input
+
+The MIDI-input manager resolves the performance and control inputs together; if they
+resolve to the same port, it opens only one connection. Matched notes are routed before
+velocity shaping; separate control-port traffic never reaches the instrument. Global
+transport bindings live in `settings.json`. The main UI runs the same commands as the
+toolbar; existing project/global parameter CCs take priority on shared inputs.
+
 ## Data model
 
 `crates/engine/src/model.rs` is the source of truth; JSON is camelCase. A

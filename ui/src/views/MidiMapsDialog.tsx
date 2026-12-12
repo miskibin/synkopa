@@ -27,6 +27,8 @@ import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
 import { Icon, ICONS } from '../ui/icons';
 import { DialogBoundary, savesOrUndoes } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
+import { cancelTransportLearn } from '../state/midiTransport';
+import { MidiTransportMappings } from './MidiTransportMappings';
 
 const close = () => setU('midiMaps', false);
 
@@ -452,7 +454,7 @@ export function MidiMapsDialog() {
             list faded, so the ringing control is seen and can be grabbed right away */}
         <div class={['overlay', { 'mm-locating': !!locateReq() }]} onPointerDown={close}>
           <div class="dialog mmdlg" role="dialog" aria-labelledby="mm-title"
-            ref={el => modal(el, { close, passKeys: mmPassKeys })} onPointerDown={e => e.stopPropagation()} data-mm-dialog>
+            ref={el => modal(el, { close: () => { if (!cancelTransportLearn()) close(); }, passKeys: mmPassKeys })} onPointerDown={e => e.stopPropagation()} data-mm-dialog>
             <div class="stems-hd">
               <div class="stems-hd-txt">
                 <span id="mm-title" class="stems-title">{t('d.mm.title')}</span>
@@ -460,29 +462,32 @@ export function MidiMapsDialog() {
               </div>
               <button class="stems-x" onClick={close} title={t('d.mm.close')} aria-label={t('d.mm.close')}>×</button>
             </div>
-            <Show when={maps().length || globals().length} fallback={
-              <div class="mm-empty" data-mm-empty>{t('d.mm.empty')}</div>
-            }>
-              <div class="mm-list" data-mm-list>
-                <div class="mm-row mm-headrow" aria-hidden="true">
-                  <span class="mm-switch" />
-                  <span class="mm-cc">{t('d.mm.cc')}</span>
-                  <span class="mm-ico" />
-                  <span class="mm-name">{t('d.mm.target')}</span>
-                  <span class="mm-range" />
-                  <span class="mm-slider" />
-                  <span class="mm-btn" />
-                  <span class="mm-btn" />
-                  <span class="mm-btn" />
-                  <span class="mm-btn" />
+            <div class="mt-scroll">
+              <MidiTransportMappings />
+              <Show when={maps().length || globals().length} fallback={
+                <div class="mm-empty" data-mm-empty>{t('d.mm.empty')}</div>
+              }>
+                <div class="mm-list" data-mm-list>
+                  <div class="mm-row mm-headrow" aria-hidden="true">
+                    <span class="mm-switch" />
+                    <span class="mm-cc">{t('d.mm.cc')}</span>
+                    <span class="mm-ico" />
+                    <span class="mm-name">{t('d.mm.target')}</span>
+                    <span class="mm-range" />
+                    <span class="mm-slider" />
+                    <span class="mm-btn" />
+                    <span class="mm-btn" />
+                    <span class="mm-btn" />
+                    <span class="mm-btn" />
+                  </div>
+                  <For each={maps()}>{m => row(m, 'project')}</For>
+                  <Show when={globals().length}>
+                    <div class="mm-glob-hd" title={t('d.mm.globalTip')}>{t('d.mm.globalHd')}</div>
+                    <For each={globals()}>{m => row(m, 'global')}</For>
+                  </Show>
                 </div>
-                <For each={maps()}>{m => row(m, 'project')}</For>
-                <Show when={globals().length}>
-                  <div class="mm-glob-hd" title={t('d.mm.globalTip')}>{t('d.mm.globalHd')}</div>
-                  <For each={globals()}>{m => row(m, 'global')}</For>
-                </Show>
-              </div>
-            </Show>
+              </Show>
+            </div>
             <div class="mm-foot">
               <span class="mm-count" title={t('d.mm.countTip')}>{maps().length + globals().length}</span>
               <button class="mm-done" onClick={close}>{t('d.mm.done')}</button>
