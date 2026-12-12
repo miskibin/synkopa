@@ -70,6 +70,9 @@ pub trait ScanTarget: Clone + Serialize + DeserializeOwned + Send + 'static {
     /// `clap`). Changing it orphans a user's cache and block list.
     const FORMAT: &'static str;
 
+    /// Optional longer deadline for an explicit, isolated retry.
+    const RETRY_TIMEOUT: Option<Duration> = None;
+
     /// Read one module. **Runs third-party code**; this is the function a child
     /// process exists to contain.
     ///
@@ -308,7 +311,8 @@ impl<T: ScanTarget> ModuleScan<T> {
             return Err("This plugin is no longer listed as a scan problem. Refresh the plugin list.".into());
         }
         let fingerprint = Fingerprint::of(&T::fingerprint_path(module)).ok_or("The plugin file is no longer readable.")?;
-        let outcome = worker::scan_in_child(&self.spawn, T::FORMAT, module, self.timeout)
+        let timeout = T::RETRY_TIMEOUT.unwrap_or(self.timeout);
+        let outcome = worker::scan_in_child(&self.spawn, T::FORMAT, module, timeout)
             .ok_or("Could not start an isolated scan worker. The plugin was not retried.")?;
         let cached = match self.decode_worker(outcome) {
             Ok(plugins) => Outcome::Found(plugins.into_iter().map(|p| p.with_module_path(module)).collect()),
@@ -446,8 +450,7 @@ impl<T: ScanTarget> ModuleScan<T> {
             WorkerOutcome::Scanned(value) => serde_json::from_value::<Vec<T>>(value)
                 .map_err(|err| ScanFailure::Refused(format!("the scan worker sent an unreadable result: {err}"))),
             WorkerOutcome::Refused(message) => Err(ScanFailure::Refused(message)),
-            WorkerOutcome::Crashed(message) => Err(ScanFailure::Blocked(message)),
-            WorkerOutcome::TimedOut => Err(ScanFailure::Blocked(timeout_message(self.timeout))),
+            WorkerOutcome::Crashed(message) | WorkerOutcome::TimedOut(message) => Err(ScanFailure::Blocked(message)),
         }
     }
 
@@ -459,10 +462,6 @@ impl<T: ScanTarget> ModuleScan<T> {
         }
         pass.failures.push((module.to_path_buf(), ScanFailure::Blocked(message)));
     }
-}
-
-fn timeout_message(timeout: Duration) -> String {
-    format!("The scanner did not get a response within {} seconds.", timeout.as_secs())
 }
 
 /// Messages never name the module: the host prefixes them with a format-shaped

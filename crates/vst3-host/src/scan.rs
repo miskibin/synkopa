@@ -25,6 +25,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use vst3::ComPtr;
 use vst3::Steinberg::{kResultOk, IPluginFactory, IPluginFactory2, IPluginFactory2Trait, IPluginFactoryTrait, PClassInfo, PClassInfo2};
+use wave_plugin_scan::worker::report_stage;
 use wave_plugin_scan::{ModuleScan, ScanLists, ScanTarget, WorkerSpawn};
 
 use crate::module::{c_string_to_string, has_vst3_extension, ClassId, Module};
@@ -128,13 +129,17 @@ impl ScannedClass {
 
 impl ScanTarget for ScannedClass {
     const FORMAT: &'static str = "vst3";
+    const RETRY_TIMEOUT: Option<std::time::Duration> = Some(std::time::Duration::from_secs(60));
 
     fn read_module(module: &Path) -> Result<Vec<Self>, String> {
         // Plugins touch COM during load; in the worker this is the one place
         // that runs.
+        report_stage("COM initialization");
         crate::module::enter_com_apartment();
         let opened = Module::open(module).map_err(|err| err.to_string())?;
         let classes = read_classes(opened.factory(), module);
+        report_stage("releasing factory");
+        drop(opened);
         if classes.is_empty() {
             return Err(format!("VST3 module {} exports no audio plugin class", module.display()));
         }
@@ -159,12 +164,15 @@ pub(crate) fn read_classes(factory: &ComPtr<IPluginFactory>, path: &Path) -> Vec
     // SAFETY: `factory` is a live factory from this module; every call uses the
     // declared arity and every out-parameter is an initialised local.
     unsafe {
+        report_stage("countClasses");
         let count = factory.countClasses();
         if count <= 0 {
             return Vec::new();
         }
+        report_stage("querying IPluginFactory2");
         let factory2: Option<ComPtr<IPluginFactory2>> = factory.cast();
         let mut found = Vec::new();
+        report_stage("reading class metadata");
         for index in 0..count {
             if let Some(factory2) = factory2.as_ref() {
                 let mut info: PClassInfo2 = std::mem::zeroed();
@@ -194,6 +202,7 @@ pub(crate) fn read_classes(factory: &ComPtr<IPluginFactory>, path: &Path) -> Vec
                 });
             }
         }
+        report_stage("releasing IPluginFactory2");
         found
     }
 }
@@ -479,6 +488,12 @@ mod tests {
             subcategories: subcategories.to_owned(),
             path: PathBuf::from("/plugins/Thing.vst3"),
         }
+    }
+
+    #[test]
+    fn only_explicit_retries_get_a_minute() {
+        assert_eq!(ModuleScan::<ScannedClass>::in_memory().timeout().as_secs(), 15);
+        assert_eq!(ScannedClass::RETRY_TIMEOUT.unwrap().as_secs(), 60);
     }
 
     #[test]

@@ -206,6 +206,8 @@ impl Module {
 
     /// Load the module at `path` and take its factory.
     pub(crate) fn open(path: &Path) -> Result<Self, Vst3Error> {
+        use wave_plugin_scan::worker::report_stage;
+        report_stage("loading module");
         #[cfg(not(target_os = "macos"))]
         let library = LibraryHandle::load(&resolve_binary(path)?)?;
         #[cfg(target_os = "macos")]
@@ -215,9 +217,11 @@ impl Module {
         // about those corrupts the stack, which only the out-of-process scan
         // contains.
         let opened = catch_unwind(AssertUnwindSafe(|| -> Result<_, Vst3Error> {
+            report_stage("initializing module");
             if !unsafe { library.enter() } {
                 return Err(Vst3Error::InitRefused { path: path.to_path_buf() });
             }
+            report_stage("GetPluginFactory");
             let get_factory = unsafe { library.symbol::<GetPluginFactoryFn>(b"GetPluginFactory\0") }
                 .ok_or_else(|| Vst3Error::NoEntryPoint { path: path.to_path_buf() })?;
             // An already-addRef'ed pointer the caller owns: `from_raw`'s contract.
