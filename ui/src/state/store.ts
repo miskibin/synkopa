@@ -17,6 +17,7 @@ import { CC_CURVES, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_SIG_NUM, MAX_SIG_POINTS, 
 import { applyCompOp, compExtent } from '../lib/comp';
 import { batch, createSignal, createStore } from '../lib/reactive';
 import { audibleInserts, forgetInsert } from '../lib/routing';
+import { isDefaultInsertName } from '../lib/mixer';
 import { applyNotebookOp } from '../lib/notebook';
 import { putMarker, removeMarker } from '../lib/markers';
 import { applyPatternOp, barOf, fitAutoLoops, fitLenIn as fitPatternLenIn, followChanges, followPatternLength, type FollowReport } from '../lib/pattern';
@@ -442,7 +443,7 @@ function applyInPlace(p: Project, op: Op, raw: Project = p) {
       for (const c of p.clips) if (c.insert === op.id) c.insert = null;
       return;
     case 'moveInsert': {
-      const from = p.inserts.findIndex(m => m.id === op.id); if (from <= 0) return; // refused: the engine's reply resyncs
+      const from = p.inserts.findIndex(m => m.id === op.id); if (from <= 0 || !Number.isInteger(op.to)) return; // refused: the engine's reply resyncs
       const to = Math.min(Math.max(op.to, 1), p.inserts.length - 1);
       if (from !== to) { const [m] = p.inserts.splice(from, 1); p.inserts.splice(to, 0, m); }
       return;
@@ -684,6 +685,7 @@ export function clipSrcLen(c: Clip): number {
 }
 export function insName(m: Insert): string {
   const i = S.project.inserts.indexOf(m);
-  return m.id === 0 ? 'Master' : 'Ins ' + i + ' · ' + m.name;
+  // a default name ("Insert 7") is the number it was given: after a move it would name another place
+  return m.id === 0 ? 'Master' : 'Ins ' + i + ' · ' + (isDefaultInsertName(m.name) || !m.name.trim() ? 'Insert ' + i : m.name);
 }
 export function setTransport(t: Partial<TransportDto>) { setS('transport', t); }

@@ -1081,7 +1081,9 @@ export function MixDockPane() {
 export function MixerWindow(props: { z: number }) {
   return (
     <PanelFrame name={tr('c.mv.mixer')} geom={() => U.mixWin} setGeom={g => setU('mixWin', w => ({ ...w, ...g }))} z={props.z} class="mixwin" dockId="mix" minW={480} minH={260}
-      front={mixFront} onHeadDbl={toggleMixView} head={<MixHead />} controls={<MixControls />}>
+      front={mixFront} onHeadDbl={toggleMixView} head={<MixHead />} controls={<MixControls />}
+      // the window frame keeps the arrows from the app behind it: Alt+← / → move the selected insert here
+      onKey={e => { if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); moveInsertBy(e.key === 'ArrowLeft' ? -1 : 1); } }}>
       {/* PanelFrame keeps its content behind an error boundary */}
       <div class="mixer floating">
         <Show when={!U.mixView}>

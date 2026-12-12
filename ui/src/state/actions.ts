@@ -943,7 +943,9 @@ export function addInsert() {
  */
 export function moveInsert(id: Id, d: number): boolean {
   const list = S.project.inserts, from = list.findIndex(m => m.id === id);
-  if (from <= 0) return false;
+  if (from < 0) return false;
+  // the key was taken from the time markers: say why nothing moved
+  if (from === 0) { say(t('c.mix.moveFirst', { name: 'Master' })); return false; }
   const m = list[from], name = isDefaultInsertName(m.name) || !m.name.trim() ? t('b.pe.insWord', { n: from }) : tName(m.name);
   const to = from + d;
   if (to < 1 || to >= list.length) { say(t(d < 0 ? 'c.mix.moveFirst' : 'c.mix.moveLast', { name })); return false; }

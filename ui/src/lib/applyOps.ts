@@ -137,6 +137,7 @@ export function applyOp(p: Project, op: Op): void {
     }
     case 'moveInsert': {
       if (op.id === 0) throw new OpError('the master cannot be moved');
+      if (!Number.isInteger(op.to) || op.to < 0) throw new OpError('an insert moves to a whole place');
       const from = p.inserts.findIndex(m => m.id === op.id);
       if (from < 0) throw new OpError(`no insert with id ${op.id}`);
       const to = Math.min(Math.max(op.to, 1), p.inserts.length - 1);

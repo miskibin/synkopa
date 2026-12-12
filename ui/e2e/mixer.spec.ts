@@ -54,13 +54,13 @@ test.describe('Mixer', () => {
     // a press in the Mixer gives it the keyboard: Alt+→ is its key now, not the next marker's
     await app.locator(`.strip[data-ins="${id}"] .nmrow`).click();
     await app.keyboard.press('Alt+ArrowRight');
+    // the move animates (a short slide: checked at once, it lasts 140 ms), and settles back in place
+    expect(await app.locator(`.strip[data-ins="${id}"]`).evaluate(el => el.getAnimations().some(a => a.id === 'insert-order'))).toBe(true);
     await pollEngine(app, order).toEqual([before[0], before[2], id, ...before.slice(3)]);
     // the strip shows its new number (its place), and the readout says where it went (not a marker jump)
     await expect(app.locator('.striprow > .strip[data-ins]').nth(2)).toHaveAttribute('data-ins', String(id));
     await expect(app.locator(`.strip[data-ins="${id}"] .num`)).toHaveText('2');
     await expect(app.locator('[data-readout]')).toContainText('insert 2 of');
-    // the move animates (a short slide), and settles back in place
-    expect(await app.locator(`.strip[data-ins="${id}"]`).evaluate(el => el.getAnimations().some(a => a.id === 'insert-order'))).toBe(true);
     await expect.poll(() => app.locator(`.strip[data-ins="${id}"]`).evaluate(el => el.getAnimations().filter(a => a.id === 'insert-order').length)).toBe(0);
     await app.keyboard.press('Alt+ArrowLeft');
     await pollEngine(app, order).toEqual(before);
@@ -75,6 +75,21 @@ test.describe('Mixer', () => {
     await pollEngine(app, order).toEqual([before[0], before[2], id, ...before.slice(3)]);
     await app.keyboard.press(`${MOD}+z`);
     await pollEngine(app, order).toEqual(before);
+  });
+
+  test('Alt+→ moves an insert in the floating Mixer too', async ({ app }) => {
+    await app.evaluate(async () => {
+      const url = '/src/state/docking.ts';
+      const docking = await import(/* @vite-ignore */ url);
+      docking.floatPane('mix');
+    });
+    const win = app.locator('.mixwin');
+    await expect(win).toBeVisible();
+    const order = (s: Awaited<ReturnType<typeof engine>>) => s.project.inserts.map(m => m.id);
+    const before = order(await engine(app)), id = before[1];
+    await win.locator(`.strip[data-ins="${id}"] .nmrow`).click();
+    await app.keyboard.press('Alt+ArrowRight');
+    await pollEngine(app, order).toEqual([before[0], before[2], id, ...before.slice(3)]);
   });
 
   test('soloing a bus keeps its source light green', async ({ app }) => {

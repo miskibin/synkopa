@@ -1,3 +1,4 @@
+import { stripLabel } from '../lib/mixer';
 import { editMark } from '../ui/editMotion';
 import { motionOK, rowPreview } from '../ui/reorderMotion';
 import { prefs } from '../state/prefs';
@@ -2308,7 +2309,7 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null }) {
   const routeClick = insertBoxClick(routeChoice, r => openRouteMenu(props.i, r.left, r.bottom + 2));
   const route = () => (
     <Show when={routeIdx() > 0}>
-              <button class="cins trk" title={tl('a.pl.routeTip', { out: routeIdx() + ' · ' + (S.project.inserts[routeIdx()]?.name ?? '') })} aria-label={tl('a.pl.routing') + ' ' + routeIdx()}
+              <button class="cins trk" title={tl('a.pl.routeTip', { out: stripLabel(S.project.inserts[routeIdx()]?.name ?? '', routeIdx()).full })} aria-label={tl('a.pl.routing') + ' ' + routeIdx()}
                 onPointerDown={insertBoxDown(routeChoice)} onClick={routeClick} onWheel={e => wheelInsert(routeChoice(), e)}>{routeIdx()}</button>
             </Show>
   );

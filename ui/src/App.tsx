@@ -207,7 +207,8 @@ function onKey(e: KeyboardEvent) {
     return n === 4 ? playlistZoom.fit() : playlistZoom.preset(n - 1);
   }
   // FL: Alt+← / → move the selected mixer insert while the Mixer has the keyboard (the Mix view, or a
-  // press in the docked or floating Mixer); elsewhere they are the time markers' keys below
+  // press in the docked Mixer; the floating one handles them in its window frame); elsewhere they are
+  // the time markers' keys below
   if (e.altKey && !m && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && mixerHasKeys() && !patWinFocused()) {
     e.preventDefault();
     return moveInsertBy(e.key === 'ArrowLeft' ? -1 : 1);

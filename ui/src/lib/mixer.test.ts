@@ -10,8 +10,8 @@ describe('stripLabel', () => {
   });
   it('shows a default "Insert N" as just its place', () => {
     expect(stripLabel('Insert 7', 7)).toEqual({ num: '7', name: '', full: '7 · Insert 7' });
-    // after inserts were removed the default name and the place can differ: the place wins on the strip
-    expect(stripLabel('Insert 9', 4)).toMatchObject({ num: '4', name: '' });
+    // after inserts were removed or moved the default name and the place can differ: the place wins, the tooltip too
+    expect(stripLabel('Insert 9', 4)).toEqual({ num: '4', name: '', full: '4 · Insert 4' });
     expect(stripLabel('', 3)).toEqual({ num: '3', name: '', full: '3 · Insert 3' });
   });
   it('keeps a name the user gave, next to the number', () => {
