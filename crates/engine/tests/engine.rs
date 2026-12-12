@@ -388,6 +388,7 @@ fn vocoder_lpc_dry_stays_aligned_through_the_mixer_and_export() {
     for rate in [48_000, 96_000] {
         let mut p = Project::sketch();
         p.inserts[0].fx.clear();
+        p.inserts[1].fx.clear(); // compare the same dry drums in all four renders
         let dry = Engine::new(p.clone(), Arc::new(NoPlugins)).render(0.0, 1.0, 0.0, rate).unwrap();
         let mut vocoder = wave_engine::catalog::new_fx(7000, FxKind::Vocoder, p.bpm);
         vocoder.params.insert("engine".into(), 1.0);
