@@ -135,6 +135,14 @@ export function applyOp(p: Project, op: Op): void {
       for (const c of p.clips) if (c.insert === op.id) delete (c as Partial<Clip>).insert; // the engine omits it (`skip_serializing_if`)
       return;
     }
+    case 'moveInsert': {
+      if (op.id === 0) throw new OpError('the master cannot be moved');
+      const from = p.inserts.findIndex(m => m.id === op.id);
+      if (from < 0) throw new OpError(`no insert with id ${op.id}`);
+      const to = Math.min(Math.max(op.to, 1), p.inserts.length - 1);
+      if (from !== to) { const [m] = p.inserts.splice(from, 1); p.inserts.splice(to, 0, m); }
+      return;
+    }
     case 'putFx': {
       const fx = op.fx;
       if (fx.type === 'eq' && (!fx.bands || fx.bands.length > MAX_BANDS)) throw new OpError(`an EQ has 0..${MAX_BANDS} bands`);

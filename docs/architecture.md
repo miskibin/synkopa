@@ -803,7 +803,7 @@ project tempo (`ui/src/lib/slicer.ts`).
 
 All edits are "put" ops, applied atomically per batch:
 `putClips{clips}`, `removeClips{ids}`, `putTrack{track}`, `putInsert{insert}`,
-`removeInsert{id}`, `putFx{insertId,fx,index?}`, `removeFx{fxId}`,
+`removeInsert{id}`, `moveInsert{id,to}` (the master stays first), `putFx{insertId,fx,index?}`, `removeFx{fxId}`,
 `moveFx{fxId,to}`, `putPattern{pattern}`, `removePattern{id}` (also removes its clips), `putChannel{channel,index?}`, `removeChannel{id}`
 (also removes its notes in every pattern; `removeSource` removes sampler channels of that
 source), `putSource{source}`,

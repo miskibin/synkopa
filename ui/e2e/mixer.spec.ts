@@ -46,6 +46,37 @@ test.describe('Mixer', () => {
     await pollEngine(app, s => s.project.inserts.some(m => m.solo)).toBe(false);
   });
 
+  test('Alt+← / → move the selected insert (FL), the strips slide, one undo step each', async ({ app }) => {
+    const order = (s: Awaited<ReturnType<typeof engine>>) => s.project.inserts.map(m => m.id);
+    const before = order(await engine(app));
+    expect(before.length).toBeGreaterThan(3);
+    const id = before[1];
+    // a press in the Mixer gives it the keyboard: Alt+→ is its key now, not the next marker's
+    await app.locator(`.strip[data-ins="${id}"] .nmrow`).click();
+    await app.keyboard.press('Alt+ArrowRight');
+    await pollEngine(app, order).toEqual([before[0], before[2], id, ...before.slice(3)]);
+    // the strip shows its new number (its place), and the readout says where it went (not a marker jump)
+    await expect(app.locator('.striprow > .strip[data-ins]').nth(2)).toHaveAttribute('data-ins', String(id));
+    await expect(app.locator(`.strip[data-ins="${id}"] .num`)).toHaveText('2');
+    await expect(app.locator('[data-readout]')).toContainText('insert 2 of');
+    // the move animates (a short slide), and settles back in place
+    expect(await app.locator(`.strip[data-ins="${id}"]`).evaluate(el => el.getAnimations().some(a => a.id === 'insert-order'))).toBe(true);
+    await expect.poll(() => app.locator(`.strip[data-ins="${id}"]`).evaluate(el => el.getAnimations().filter(a => a.id === 'insert-order').length)).toBe(0);
+    await app.keyboard.press('Alt+ArrowLeft');
+    await pollEngine(app, order).toEqual(before);
+    // the first insert cannot go further left (the Master stays first)
+    await app.keyboard.press('Alt+ArrowLeft');
+    await expect(app.locator('[data-readout]')).toContainText('already the first insert');
+    expect(order(await engine(app))).toEqual(before);
+    // the strip menu does the same; undo takes one move back
+    await app.locator(`.strip[data-ins="${id}"] .nmrow`).click({ button: 'right' });
+    await expect(app.getByRole('menuitem', { name: 'Move left' })).toBeDisabled();
+    await app.getByRole('menuitem', { name: 'Move right' }).click();
+    await pollEngine(app, order).toEqual([before[0], before[2], id, ...before.slice(3)]);
+    await app.keyboard.press(`${MOD}+z`);
+    await pollEngine(app, order).toEqual(before);
+  });
+
   test('soloing a bus keeps its source light green', async ({ app }) => {
     await app.evaluate(async () => {
       const url = '/src/state/actions.ts';

@@ -20,7 +20,7 @@ import { closeMenu, detached, docked, openRename, say, setU, tucked, U } from '.
 import { ContextMenu } from './ui/Menu';
 import { openSampleSearch, osDragEnd, osDragOver, osDrop } from './views/Browser';
 import { FxWindow } from './views/FxWindow';
-import { MixerWindow, MixView } from './views/Mixer';
+import { MixerWindow, MixView, moveInsertBy } from './views/Mixer';
 import { hideMixer, leaveMixView, mixFront, toggleMixer } from './state/mixView';
 import { detachedWindows } from './state/detach';
 import { WindowBoundary } from './ui/PanelBoundary';
@@ -120,6 +120,8 @@ let lastClickInWin = false;
  */
 let clipKeysAway: HTMLElement | null = null;
 const clipKeysBlocked = () => !!clipKeysAway && clipKeysAway.isConnected && clipKeysAway.getClientRects().length > 0;
+/** The Mixer has the keyboard: the Mix view, or the last press was in the docked or floating Mixer (still on screen). */
+const mixerHasKeys = () => U.mixView || (clipKeysBlocked() && !!clipKeysAway!.closest('.mixdock, .mixview, .mixwin'));
 
 /** The channel the typing keyboard plays: the open channel window, the selected channel while the rack or the roll is open,
  * the channel feeding the top effect window's insert, the MIDI target, else the first instrument. */
@@ -204,8 +206,14 @@ function onKey(e: KeyboardEvent) {
     const n = +e.code.slice(5);
     return n === 4 ? playlistZoom.fit() : playlistZoom.preset(n - 1);
   }
+  // FL: Alt+← / → move the selected mixer insert while the Mixer has the keyboard (the Mix view, or a
+  // press in the docked or floating Mixer); elsewhere they are the time markers' keys below
+  if (e.altKey && !m && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && mixerHasKeys() && !patWinFocused()) {
+    e.preventDefault();
+    return moveInsertBy(e.key === 'ArrowLeft' ? -1 : 1);
+  }
   // FL's time markers: Alt+T adds one at the song position; Alt+Num / and Alt+Num * jump to the previous / next
-  // (Alt+← / Alt+→ the same without a number pad; not in the Channel Rack or the Piano roll, which own their arrows)
+  // (Alt+← / Alt+→ the same without a number pad; not in the Channel Rack, the Piano roll or the Mixer, which own their arrows)
   if (e.altKey && !m && !e.shiftKey && e.code === 'KeyT') { e.preventDefault(); if (!e.repeat) MK.addMarker(); return; }
   if (e.altKey && !m && !e.shiftKey && (e.code === 'NumpadDivide' || e.code === 'NumpadMultiply' || (!patWinFocused() && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')))) {
     e.preventDefault();
@@ -229,7 +237,7 @@ function onKey(e: KeyboardEvent) {
   if (e.key === 'F2') {
     e.preventDefault();
     // FL: F2 renames what you are working on — the selected mixer track after a press in the Mixer, else the pattern
-    if (U.mixView || (clipKeysBlocked() && clipKeysAway!.closest('.mixdock, .mixview, .mixwin'))) {
+    if (mixerHasKeys()) {
       const m = S.project.inserts.find(x => x.id === U.mixSel), r = query('.strip[data-ins="' + U.mixSel + '"]')?.getBoundingClientRect();
       if (m) return openRename(r?.left ?? window.innerWidth / 2, r ? r.top + 24 : 120, m.name, v => A.setInsert(m.id, { name: v }, tl('c.mix.undoName')));
     }

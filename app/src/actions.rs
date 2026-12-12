@@ -2083,6 +2083,7 @@ pub fn schema() -> Value {
             "putTrack": {"track": {"id": 0, "name": "", "color": "#4f8ef7", "muted": false, "solo": false, "arm": false, "vol": 0.7937, "h": 56, "insert": 1}},
             "putInsert": {"insert": {"id": 0, "name": "", "color": "#8b93a1", "vol": 0.7937, "pan": 0, "muted": false, "solo": false, "fx": [], "sends": [{"to": 2, "gain": 1}], "master": true, "eq": "optional strip EQ after the effects: {on, lo, mid, hi (dB -18..18), loF (20..1000 Hz), midF (100..10000), hiF (1000..20000), hp (20 = off .. 20000 Hz), lp (20 .. 20000 = off), slope gentle|normal|hard (12/24/48 dB/oct)}"}},
             "removeInsert": {"id": 0},
+            "moveInsert": {"id": 1, "to": "new place in the mixer, 1 = first after the master (clamped); its effects, sends and what is routed to it keep its id, only its number changes"},
             "putFx": {"insertId": 1, "fx": {"id": 0, "type": "comp", "bypass": false, "params": {"thr": -18}}, "index": null},
             "removeFx": {"fxId": 0},
             "moveFx": {"fxId": 0, "to": 0},
