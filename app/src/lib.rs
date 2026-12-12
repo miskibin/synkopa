@@ -1733,6 +1733,7 @@ async fn export_video(
     accent: Option<String>,
     quality: Option<String>,
     cover_art: Option<String>,
+    template: Option<String>,
     wrap_tail: Option<bool>,
     auto_tail: Option<bool>,
 ) -> R<Value> {
@@ -1759,7 +1760,7 @@ async fn export_video(
     let look = actions::VideoLook::parse(
         &json!({
             "container": container, "portrait": portrait, "resolution": resolution,
-            "fps": fps, "accent": accent, "quality": quality,
+            "fps": fps, "accent": accent, "quality": quality, "template": template,
         }),
         Path::new(&format!("v.{ext}")),
     )?;

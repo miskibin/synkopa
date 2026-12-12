@@ -469,6 +469,14 @@ fn video_switches_do_not_swallow_the_next_word() {
 }
 
 #[test]
+fn video_template_reaches_the_render_action() {
+    let (name, args) = sent_for(&["render", "--video", "--portrait", "--template", "playlist", "--out", "x.mp4"]);
+    assert_eq!(name, "render");
+    assert_eq!(args["template"], "playlist");
+    assert_eq!(args["portrait"], true);
+}
+
+#[test]
 fn voice_bank_install_takes_the_bank_name_positionally() {
     // `--install` is a valueless switch shared with the model installers, so
     // the documented form reads the bank's name as the positional word

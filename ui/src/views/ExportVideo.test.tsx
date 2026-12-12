@@ -61,7 +61,7 @@ describe('ExportVideo dialog', () => {
     fireEvent.click(button('Export…'));
     await vi.waitFor(() => expect(spy).toHaveBeenCalled());
     expect(spy.mock.calls[0][0]).toMatchObject({
-      portrait: true, resolution: 720, fps: 60, accent: 'emerald', quality: 'high', container: 'mp4', coverArt: undefined,
+      portrait: true, template: 'playlist', resolution: 720, fps: 60, accent: 'emerald', quality: 'high', container: 'mp4', coverArt: undefined,
     });
     await vi.waitFor(() => expect(ui.U.videoExportOpen).toBe(false), { timeout: 5_000 });
     spy.mockRestore();
@@ -72,7 +72,7 @@ describe('ExportVideo dialog', () => {
     const spy = vi.spyOn(mock, 'exportVideo');
     fireEvent.click(button('Export…'));
     await vi.waitFor(() => expect(spy).toHaveBeenCalled());
-    expect(spy.mock.calls[0][0]).toMatchObject({ portrait: false, resolution: 1080, fps: 30, accent: 'blue', quality: 'balanced', container: 'webm' });
+    expect(spy.mock.calls[0][0]).toMatchObject({ portrait: false, template: 'spectrum', resolution: 1080, fps: 30, accent: 'blue', quality: 'balanced', container: 'webm' });
     await vi.waitFor(() => expect(ui.U.videoExportOpen).toBe(false), { timeout: 5_000 });
     spy.mockRestore();
   });

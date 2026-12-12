@@ -1541,6 +1541,7 @@ pub struct VideoLook {
     pub container: wave_video::encode::Container,
     /// 9:16 portrait (Shorts/TikTok/Reels) instead of 16:9 landscape.
     pub portrait: bool,
+    pub playlist: bool,
     /// 1280×720-class instead of 1920×1080-class.
     pub small: bool,
     pub fps: u32,
@@ -1581,7 +1582,14 @@ impl VideoLook {
             Some(name) => wave_video::encode::Quality::from_name(name)
                 .ok_or_else(|| format!("`quality` is \"small\", \"balanced\" or \"high\", not `{name}`"))?,
         };
-        Ok(Self { container, portrait: arg(a, "portrait").and_then(Value::as_bool).unwrap_or(false), small, fps, accent, quality })
+        let portrait = arg(a, "portrait").and_then(Value::as_bool).unwrap_or(false);
+        let playlist = match arg(a, "template").and_then(Value::as_str) {
+            None | Some("spectrum") => false,
+            Some("playlist") if portrait => true,
+            Some("playlist") => return Err("the Playlist video template requires 9:16 portrait".into()),
+            Some(name) => return Err(format!("video template is \"playlist\" or \"spectrum\", not `{name}`")),
+        };
+        Ok(Self { container, portrait, playlist, small, fps, accent, quality })
     }
 
     /// The video's pixel size.
@@ -1625,6 +1633,56 @@ fn read_cover(path: &Path) -> R<wave_video::render::CoverArt> {
     Ok(wave_video::render::CoverArt { rgba: rgba.into_raw(), width, height })
 }
 
+/// Reduce the bounded export range to a few readable lanes. This is placement data, never a
+/// screenshot or an estimate from the audio spectrum.
+fn video_project_card(project: &wave_engine::Project, path: Option<&str>, bounce: Bounce) -> wave_video::shorts::ProjectCard {
+    use wave_video::shorts::{Lane, ProjectCard, Region};
+    fn color(s: &str) -> [u8; 3] {
+        let rgb = s.strip_prefix('#').filter(|hex| hex.len() == 6).and_then(|hex| u32::from_str_radix(hex, 16).ok());
+        rgb.map_or([97, 161, 226], |n| [(n >> 16) as u8, (n >> 8) as u8, n as u8])
+    }
+    let tags = MixTags::from_project(&project.meta, path);
+    let title = tags.title.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "Untitled project".into());
+    let creator = tags.artist.unwrap_or_default();
+    if let Some(pat) = bounce.pattern.and_then(|id| project.patterns.iter().find(|p| p.id == id)) {
+        let duration = (bounce.to - bounce.from) * 60.0 / project.bpm;
+        return ProjectCard {
+            title,
+            creator,
+            duration,
+            lanes: vec![Lane { name: pat.name.clone(), regions: vec![Region { start: 0.0, end: duration, color: color(&pat.color) }] }],
+        };
+    }
+    let seconds = project.timeline_clock();
+    let zero = seconds(bounce.from);
+    let duration = seconds(bounce.to) - zero;
+    let solo = project.tracks.iter().any(|t| t.solo);
+    let mut tracks = std::collections::BTreeMap::<usize, Vec<Region>>::new();
+    for c in &project.clips {
+        let lane = c.track as usize;
+        let Some(track) = project.tracks.get(lane) else { continue };
+        if c.muted || !project.track_audible_with(track, solo) || c.kind == wave_engine::model::ClipKind::Auto {
+            continue;
+        }
+        let start = c.start.max(bounce.from);
+        let end = (c.start + c.len).min(bounce.to);
+        if end > start {
+            let paint = match c.kind {
+                wave_engine::model::ClipKind::Pat => project.patterns.iter().find(|p| p.id == c.source).map(|p| p.color.as_str()),
+                wave_engine::model::ClipKind::Audio => project.sources.iter().find(|p| p.id == c.source).map(|p| p.color.as_str()),
+                _ => None,
+            };
+            tracks.entry(lane).or_default().push(Region {
+                start: seconds(start) - zero,
+                end: seconds(end) - zero,
+                color: color(paint.unwrap_or(&track.color)),
+            });
+        }
+    }
+    let lanes = tracks.into_iter().take(6).map(|(i, regions)| Lane { name: project.tracks[i].name.clone(), regions }).collect();
+    ProjectCard { title, creator, duration, lanes }
+}
+
 /// Offline visualizer video, shared by the GUI export dialog and `synkopa render --video`: bounce
 /// the mix, analyze it into per-frame spectrum bands and waveform, draw every frame, and pipe
 /// frames + soundtrack into ffmpeg — the one on the PATH, else a one-time download into
@@ -1652,14 +1710,6 @@ pub fn export_video_to_file(
     // a bounce must not start while the piano is still loading (it would be silent)
     app.wait_keys()?;
     // the song info ("Project info") becomes the file's tags; read once, before the render
-    let tags = {
-        let st = app.engine().state();
-        wave_video::encode::Tags {
-            title: st.project.meta.title.clone(),
-            artist: st.project.meta.creator.clone(),
-            license: st.project.meta.license.clone(),
-        }
-    };
     let mut tracker = Tracker::new(progress, 1);
     tracker.file(0, &out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), bounce.from);
     // the encoder and the cover first: a missing ffmpeg or a bad image must not surface only
@@ -1677,6 +1727,16 @@ pub fn export_video_to_file(
         return Err("cancelled".into());
     }
     let art = cover.map(read_cover).transpose()?;
+    let (tags, card) = {
+        let st = app.engine().state();
+        let card = look.playlist.then(|| video_project_card(&st.project, st.path.as_deref(), bounce));
+        let tags = wave_video::encode::Tags {
+            title: st.project.meta.title.clone(),
+            artist: st.project.meta.creator.clone(),
+            license: st.project.meta.license.clone(),
+        };
+        (tags, card)
+    };
     let (audio, report) = bounce.render(app.engine(), None, cancel, &mut tracker)?;
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
         return Err("cancelled".into());
@@ -1684,6 +1744,7 @@ pub fn export_video_to_file(
     let analysis = wave_video::analysis::analyze(&audio, bounce.rate, look.fps);
     let opts = wave_video::render::VideoOptions { width, height, fps: look.fps, accent: look.accent };
     let renderer = wave_video::render::FrameRenderer::new(&opts, analysis, art.as_ref());
+    let renderer = if let Some(card) = card { renderer.with_project_card(card) } else { renderer };
     let frames = renderer.frames();
     // the soundtrack rides in as its own exclusively created temporary WAV, removed by the
     // guard on every path (a second export in the same process must never share it); a video

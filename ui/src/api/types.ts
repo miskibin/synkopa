@@ -1181,6 +1181,8 @@ export interface ExportVideoOptions extends ExportRangeOptions {
   container?: 'webm' | 'mp4';
   /** 1080×1920-class (Shorts/TikTok/Reels) instead of 16:9. */
   portrait?: boolean;
+  /** Playlist is a portrait-only project view. Spectrum is the classic visualizer. */
+  template?: 'playlist' | 'spectrum';
   /** 720-class (1280×720 or 720×1280) instead of 1080-class. */
   resolution?: 1080 | 720;
   /** 30 (default) or 60 frames per second. */
