@@ -12,6 +12,7 @@ import { clamp } from '../../lib/format';
 import { t as tr } from '../../lib/i18n';
 import { NOTE_NAMES } from '../../lib/pitch';
 import { S } from '../../state/store';
+import { autoDisplay } from '../../state/automation';
 import { MONO9, rgba, T, type Viz } from './common';
 
 export const VOCODER_COL = '#e59a3c';
@@ -77,6 +78,7 @@ export class VocoderViz implements Viz {
   cursor = 'default';
   hover = false;
   drag = false;
+  dragParams: { formant: number; tilt: number } | null = null;
   private seq = -1;
   private bars = new Float32Array(DISPLAY_BANDS);
   private peaks = new Float32Array(DISPLAY_BANDS);
@@ -138,8 +140,10 @@ export class VocoderViz implements Viz {
     const nBands = BANDS_OPT[bandIdx];
     const scale = clamp(Math.round(p.scale ?? 0), 0, 2);
     const slope = clamp(Math.round(p.slope ?? 0), 0, 2);
-    const formant = clamp(p.formant ?? 0, -12, 12);
-    const tilt = clamp(p.tilt ?? 0, -100, 100);
+    const value = (param: 'formant' | 'tilt') => this.dragParams?.[param] ??
+      autoDisplay({ kind: 'fx', fxId: fx.id, param }) ?? p[param] ?? 0;
+    const formant = clamp(value('formant'), -12, 12);
+    const tilt = clamp(value('tilt'), -100, 100);
     const width = clamp((p.width ?? 50) / 100, 0, 1);
     const traces = clamp((p.traces ?? 0) / 100, 0, 1);
     const frozen = (p.freeze ?? 0) >= 0.5;
@@ -167,7 +171,7 @@ export class VocoderViz implements Viz {
     const needsSc = source === 1 || source === 2;
     const scMissing = needsSc && fx.key == null;
     const srcLabel = source === 0
-      ? `${WAVES[wave] ?? 'Saw'} ${noteLabel}`
+      ? `${WAVES[wave] ?? 'Saw'}${wave === 4 ? '' : ' ' + noteLabel}`
       : source === 1
         ? (fx.key != null ? tr('c.fx.voc.scCarrierOn') : tr('c.fx.voc.scNeeded'))
         : source === 2

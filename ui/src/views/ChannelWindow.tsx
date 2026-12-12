@@ -90,7 +90,7 @@ export function toggleChannelWindow(id: Id, settings = false) {
   if (kind === 'plugin' && !settings) { togglePlugin(id, () => toggleChannelWindow(id, true)); return; }
   if (settings && chanWin()?.id === id) return;
   if (chanWin()?.id === id) { closeChannelWindow(); return; }
-  const width = kind === 'synth' || kind === 'hybrid' ? Math.min(1060, window.innerWidth - 20) : kind === 'keys' ? 980 : kind === 'resonator' ? 960 : kind === 'musicbox' ? 760 : kind === 'plugin' ? 560 : Math.min(620, window.innerWidth - 20);
+  const width = kind === 'synth' || kind === 'hybrid' ? Math.min(1060, window.innerWidth - 20) : kind === 'keys' ? 980 : kind === 'resonator' ? 960 : kind === 'musicbox' ? 760 : kind === 'plugin' ? Math.min(640, window.innerWidth - 20) : Math.min(620, window.innerWidth - 20);
   // beside the Channel Rack: the floating window, or the docked panel's place on screen
   const dk = docked('rack') ? document.querySelector('.rackwin')?.getBoundingClientRect() : undefined;
   const r = dk ? { x: dk.left, y: dk.top, w: dk.width } : U.rackWin, W = window.innerWidth;
@@ -212,13 +212,13 @@ export function ChannelHeadStrip(props: { channel: () => Channel; pitch?: JSX.El
   </>;
 }
 
-function ChannelKnob(props: { channel: Channel; lab: TranslationKey; undoLab: TranslationKey; position: () => number; text: () => string; patch: (v: number) => Partial<Channel>; def: number; zero?: number; target?: () => AutoTarget; color?: string; size?: KnobSize }) {
+function ChannelKnob(props: { channel: Channel; lab: TranslationKey; undoLab: TranslationKey; position: () => number; text: () => string; patch: (v: number) => Partial<Channel>; def: number; zero?: number; target?: () => AutoTarget; color?: string; size?: KnobSize; headerValueChars?: number }) {
   const { lab, undoLab, position, text, patch, def, zero, target } = props;
   let g: Tweak | null = null;
   const staticOps = (v: number) => [chanOp(props.channel, patch(v))];
   const reset = () => commit([chanOp(props.channel, patch(def))], t(undoLab));
   return (
-    <Knob key={'cw' + lab + props.channel.id} size={props.size} color={props.color} label={t(lab)} title={t('b.cw.knobTitle')} t={position} text={text}
+    <Knob key={'cw' + lab + props.channel.id} size={props.size} headerValueChars={props.headerValueChars} color={props.color} label={t(lab)} title={t('b.cw.knobTitle')} t={position} text={text}
       automated={() => !!target && isAutomated(target())}
       overridden={() => !!target && isOverridden(target())}
       locate={() => !!target && locateMatches(target())}
@@ -242,7 +242,7 @@ export function ChannelLevelKnobs(props: { channel: Channel; sample?: boolean; h
   return <>
     <ChannelKnob channel={props.channel} size={size} lab={props.sample || props.head ? 'd.smp.k.pan' : 'b.cw.pan'} undoLab="b.cw.panCh" position={() => (pan() + 1) / 2} text={() => panText(pan())}
       patch={t => ({ pan: Math.round(clamp(t * 2 - 1, -1, 1) * 100) / 100 })} def={0.5} zero={0.5} target={panT} color="var(--pan)" />
-    <ChannelKnob channel={props.channel} size={size} lab={props.sample || props.head ? 'd.smp.k.vol' : 'b.cw.vol'} undoLab="b.cw.volCh" position={vol} text={() => volText(vol())}
+    <ChannelKnob channel={props.channel} size={size} headerValueChars={9} lab={props.sample || props.head ? 'd.smp.k.vol' : 'b.cw.vol'} undoLab="b.cw.volCh" position={vol} text={() => volText(vol())}
       patch={t => ({ vol: Math.round(clamp(t, 0, 1) * 10000) / 10000 })} def={VOL_UNITY} target={volT} />
   </>;
 }

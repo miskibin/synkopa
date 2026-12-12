@@ -4,6 +4,37 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## 0.9.56 — 2026-12-12
+
+### Fixed
+
+- Retrying a blocked VST3 plugin now allows up to 60 seconds instead of 15, giving slow-loading plugins more time to respond. Regular scans retain the usual timeout.
+- Plugin scan diagnostics now identify the last completed or attempted scanning stage when a worker crashes or times out, making compatibility problems easier to investigate.
+
+## 0.9.55 — 2026-12-11
+
+### Fixed
+
+- VST3 instruments and effects that declare many audio buses are no longer rejected by the previous eight-bus limit. The main mono or stereo output remains the one routed to the mixer.
+
+## 0.9.54 — 2026-12-11
+
+### Added
+
+- **Score view.** Switch the Piano Roll to musical notation with grand, treble or bass staves. Follow the notes during playback, click a notehead to select or audition it, and switch back to the roll to edit. The score is read-only.
+- **Plugin scan diagnostics.** Settings → Plugins shows skipped VST3 and CLAP modules, explains why they were refused or blocked, and lets you retry an individual module.
+
+### Changed
+
+- Larger, easier-to-grab controls in instrument, sample and effect window headers.
+
+### Fixed
+
+- Synkopa starts on Windows without requiring the optional ONNX/DirectML libraries at launch; the installer includes the required Visual C++ runtime. Windows ASIO build and installation checks were improved.
+- Stop releases held MIDI and computer-keyboard notes without cutting effect tails; a second Stop still silences the sound.
+- Channel header controls no longer shift as volume readouts change length.
+- Improved MusicXML import and export of tuplets, grace notes and pickup measures.
+
 ## 0.9.53 — 2026-12-10
 
 ### Added

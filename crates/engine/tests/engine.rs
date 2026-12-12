@@ -384,6 +384,28 @@ fn mix_zero_is_the_dry_signal() {
 }
 
 #[test]
+fn vocoder_lpc_dry_stays_aligned_through_the_mixer_and_export() {
+    for rate in [48_000, 96_000] {
+        let mut p = Project::sketch();
+        p.inserts[0].fx.clear();
+        let dry = Engine::new(p.clone(), Arc::new(NoPlugins)).render(0.0, 1.0, 0.0, rate).unwrap();
+        let mut vocoder = wave_engine::catalog::new_fx(7000, FxKind::Vocoder, p.bpm);
+        vocoder.params.insert("engine".into(), 1.0);
+        vocoder.params.insert("mix".into(), 0.0);
+        // Drums run through the vocoder. The other inserts are delayed by PDC,
+        // and the export removes that delay from all of them together.
+        for slot_mix in [0.0, 0.37, 1.0] {
+            vocoder.mix = slot_mix;
+            p.inserts[1].fx = vec![vocoder.clone()];
+            let out = Engine::new(p.clone(), Arc::new(NoPlugins)).render(0.0, 1.0, 0.0, rate).unwrap();
+            assert_eq!(dry.len(), out.len());
+            let diff = dry.iter().zip(&out).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+            assert!(diff < 1e-4, "{rate} Hz, slot mix {slot_mix}: {diff}");
+        }
+    }
+}
+
+#[test]
 fn automation_moves_volume_and_effect_params() {
     let mut p = Project::sketch();
     // no master limiter: when it is working it magnifies the realignment's float rounding

@@ -161,6 +161,7 @@ pub const ALL_COMMANDS: &[&str] = &[
     "musicxml_inspect",
     "musicxml_import",
     "musicxml_export",
+    "staff_view",
     "mix_assistant",
     "masking",
     "unmask",

@@ -623,7 +623,7 @@
           <h3>Quick start</h3>
           <ol>
             <li>Add <strong>Vocoder</strong> to a vocal insert and play a phrase.<span class="result">With <strong>Carrier</strong> on <strong>Internal</strong>, the built-in saw carrier follows the song's key right away with no routing required.</span></li>
-            <li>Drag left or right inside the spectrum display to shift <strong>Formant</strong>, and up or down to change <strong>Tilt</strong>. Double-click the display to reset both.</li>
+            <li>Drag left or right inside the spectrum display to shift <strong>Formant</strong>, and up or down to change <strong>Tilt</strong>. Double-click the display to reset both. With automation recording armed, the drag records both controls.</li>
             <li>To use your own synth chords as the carrier: set <strong>Carrier</strong> to <strong>Sidechain</strong> and pick the synth insert in the sidechain menu (or put Vocoder directly on a stereo synth insert, set <strong>Carrier</strong> to <strong>On Carrier</strong>, and pick the vocal insert as the sidechain).</li>
           </ol>
           <h3>Controls</h3>
@@ -637,7 +637,9 @@
             <dt>Unvoiced, HF through, Traces, Freeze, Width</dt>
             <dd><strong>Unvoiced</strong> synthesizes noise during /s/, /f/, /sh/, /t/ consonants via the V/UV detector, while <strong>HF through</strong> blends high-passed consonants and plosive transients directly. <strong>Traces</strong> adds envelope reverb trails; <strong>Freeze</strong> holds the current vowel indefinitely; <strong>Width</strong> spreads odd and even bands left/right while staying flat in mono.</dd>
             <dt>Advanced</dt>
-            <dd>Reveals envelope <strong>Attack</strong>, <strong>Release</strong>, <strong>Min hold</strong> and <strong>Peak/RMS</strong> detection, carrier <strong>Enhance</strong> (spectral whitening) and <strong>Drive</strong>, modulator <strong>Leveler</strong>, keyed output <strong>Punch</strong>, V/UV sensitivity/speed and per-band <strong>Band gate</strong>.</dd>
+            <dd>In Filterbank mode, reveals envelope <strong>Attack</strong>, <strong>Release</strong>, <strong>Min hold</strong> and <strong>Peak/RMS</strong> detection. Both engines offer carrier <strong>Enhance</strong> and <strong>Drive</strong>, modulator <strong>Leveler</strong>, keyed output <strong>Punch</strong> (unavailable while Freeze holds the vowel), V/UV sensitivity/speed and <strong>Band gate</strong>.</dd>
+            <dt>Mix</dt>
+            <dd>At 0%, the original audio is unchanged. LPC preserves its one-hop delay so the dry and processed paths stay aligned.</dd>
           </dl>
         </section>
 

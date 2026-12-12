@@ -368,3 +368,30 @@ test('Piano roll: the stretch handle scales the selected notes in time, on the g
   await app.keyboard.press(`${MOD}+z`);
   await expect.poll(async () => (await notesOf(app, pat.id, ch)).map(n => [n.step, n.len])).toEqual(before.map(n => [n.step, n.len]));
 });
+
+test('Score does not display another channel or fall back to the roll while notation loads', async ({ app }) => {
+  await app.keyboard.press('F7');
+  const roll = app.locator('.rollwin');
+  const grid = roll.locator('.parea > canvas');
+  await roll.getByRole('button', { name: 'Score', exact: true }).click();
+  await expect(grid).toHaveAttribute('data-score-state', 'ready');
+  await app.evaluate(() => {
+    const mock = (window as unknown as { __waveMock: import('../src/api/mock').MockBackend }).__waveMock;
+    const original = mock.staffView.bind(mock);
+    const gate = new Promise<void>(resolve => {
+      (window as unknown as { __releaseScore: () => void }).__releaseScore = resolve;
+    });
+    mock.staffView = async args => { await gate; return original(args); };
+  });
+  const channels = roll.locator('select.chsel');
+  const current = await channels.inputValue();
+  const next = await channels.locator('option').evaluateAll((options, current) =>
+    (options as HTMLOptionElement[]).find(option => option.value !== current)?.value, current);
+  expect(next).toBeTruthy();
+  await channels.selectOption(next!);
+  await expect(grid).toHaveAttribute('data-score-state', 'loading');
+  await app.evaluate(() => (window as unknown as { __releaseScore: () => void }).__releaseScore());
+  await expect(grid).toHaveAttribute('data-score-state', 'ready');
+  await roll.getByRole('button', { name: 'Roll', exact: true }).click();
+  await expect(grid).toHaveAttribute('data-score-state', 'roll');
+});

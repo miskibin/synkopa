@@ -332,6 +332,7 @@ struct Band {
     syn_r: [Svf; MAX_STAGES],
     /// Asymmetric attack/release envelope + Min Times hold counter.
     env: f32,
+    detect_rms2: f32,
     hold_cnt: u32,
     /// 2-pole Butterworth smoother on the envelope.
     lp2: EnvLp2,
@@ -346,6 +347,17 @@ struct Band {
 }
 
 impl Band {
+    #[inline]
+    fn detect(&mut self, x: f32, quadrature: Option<f32>, rms: bool, coeff: f32) -> f32 {
+        if rms {
+            let square = quadrature.map_or(x * x, |q| 0.5 * (x * x + q * q));
+            self.detect_rms2 = flush(self.detect_rms2 + (square - self.detect_rms2) * coeff);
+            self.detect_rms2.sqrt()
+        } else {
+            quadrature.map_or(x.abs(), |q| (x * x + q * q).sqrt())
+        }
+    }
+
     fn reset(&mut self) {
         for s in &mut self.ana {
             s.reset();
@@ -357,6 +369,7 @@ impl Band {
             s.reset();
         }
         self.env = 0.0;
+        self.detect_rms2 = 0.0;
         self.hold_cnt = 0;
         self.lp2.reset();
         self.trace = 0.0;
@@ -1071,8 +1084,11 @@ pub struct Vocoder {
     hf_hp2: Svf,
     uv_bp_l: Svf,
     uv_bp_r: Svf,
-    tilt_lo: Svf,
-    tilt_hi: Svf,
+    tilt_lo: [Svf; 2],
+    tilt_hi: [Svf; 2],
+    /// A physical one-hop delay for the complete LPC output, as reported to the mixer.
+    lpc_output: [[f32; 2]; LPC_MAX_FRAME / 2],
+    lpc_output_pos: usize,
     /// Soft limiter envelope.
     lim_env: f32,
 
@@ -1175,8 +1191,10 @@ impl Default for Vocoder {
             hf_hp2: Svf::default(),
             uv_bp_l: Svf::default(),
             uv_bp_r: Svf::default(),
-            tilt_lo: Svf::default(),
-            tilt_hi: Svf::default(),
+            tilt_lo: [Svf::default(); 2],
+            tilt_hi: [Svf::default(); 2],
+            lpc_output: [[0.0; 2]; LPC_MAX_FRAME / 2],
+            lpc_output_pos: 0,
             lim_env: 1.0,
             synth: CarrierSynth::default(),
             lpc: LpcEngine::default(),
@@ -1282,7 +1300,7 @@ impl Vocoder {
         self.traces.v = self.traces_t;
         self.width.v = self.width_t;
         self.level.v = self.level_t;
-        self.punch.v = self.punch_t;
+        self.punch.v = if self.freeze { 0.0 } else { self.punch_t };
         self.mix.v = self.mix_t;
         self.out.v = self.out_t;
         self.update_band_curves(self.tilt.v, self.traces.v);
@@ -1314,6 +1332,13 @@ impl Vocoder {
         (saturate_tanh(l * g * 1.02) * 0.98, saturate_tanh(r * g * 1.02) * 0.98)
     }
 
+    fn reset_lpc_output(&mut self) {
+        self.lpc_output.fill([0.0; 2]);
+        self.lpc_output_pos = 0;
+        self.tilt_lo = [Svf::default(); 2];
+        self.tilt_hi = [Svf::default(); 2];
+    }
+
     fn run(&mut self, l: &mut [f32], r: &mut [f32], key: Option<&[f32]>) {
         let n_frames = l.len();
         if n_frames == 0 {
@@ -1325,6 +1350,8 @@ impl Vocoder {
         let inv_sr = 1.0 / sr;
         let att_c = 1.0 - (-1.0 / (sr * (self.attack_ms * 0.001).max(0.0002))).exp();
         let rel_c = 1.0 - (-1.0 / (sr * (self.release_ms * 0.001).max(0.002))).exp();
+        let det_rms_c = 1.0 - (-1.0 / (sr * 0.005)).exp();
+        let latency = latency_samples(self.engine as f64, sr);
         let hold_samples = (self.hold_ms * 0.001 * sr) as u32;
         let gate_lin = db_to_gain(self.gate_db);
 
@@ -1378,8 +1405,13 @@ impl Vocoder {
             let traces = self.traces.next(self.traces_t);
             let width = self.width.next(self.width_t);
             let level_amt = self.level.next(self.level_t);
-            let punch = self.punch.next(self.punch_t);
-            let mix = self.mix.next(self.mix_t);
+            let punch = self.punch.next(if self.freeze { 0.0 } else { self.punch_t });
+            let mut mix = self.mix.next(self.mix_t);
+            // Settle to exact dry rather than asymptotically leaving a tiny wet residue.
+            if self.mix_t == 0.0 && mix < 1e-6 {
+                self.mix.v = 0.0;
+                mix = 0.0;
+            }
             let out_g = self.out.next(self.out_t);
 
             // Refresh synthesis filterbank & per-band curves every 16 samples when modulating
@@ -1476,13 +1508,12 @@ impl Vocoder {
                 let (mut yl, mut yr) =
                     self.lpc.tick(mod_x, car_l, car_r, sr, lpc_ord, bw, formant, depth, traces, self.freeze, gate_lin, enhance, car_rms_c);
                 // Spectral tilt in LPC mode (complementary low/high shelf)
-                if tilt.abs() > 0.005 {
-                    let (lo_l, _, _) = self.tilt_lo.tick(yl, tilt_lo_g, std::f32::consts::SQRT_2);
-                    let (_, _, hi_l) = self.tilt_hi.tick(yl, tilt_hi_g, std::f32::consts::SQRT_2);
-                    let g_lo = db_to_gain(-6.0 * tilt) - 1.0;
-                    let g_hi = db_to_gain(6.0 * tilt) - 1.0;
-                    yl += lo_l * g_lo + hi_l * g_hi;
-                    yr += lo_l * g_lo + hi_l * g_hi;
+                let (g_lo, g_hi) =
+                    if tilt.abs() > 0.005 { (db_to_gain(-6.0 * tilt) - 1.0, db_to_gain(6.0 * tilt) - 1.0) } else { (0.0, 0.0) };
+                for (ch, sample) in [&mut yl, &mut yr].into_iter().enumerate() {
+                    let (lo, _, _) = self.tilt_lo[ch].tick(*sample, tilt_lo_g, std::f32::consts::SQRT_2);
+                    let (_, _, hi) = self.tilt_hi[ch].tick(*sample, tilt_hi_g, std::f32::consts::SQRT_2);
+                    *sample += lo * g_lo + hi * g_hi;
                 }
                 (yl, yr)
             } else {
@@ -1520,14 +1551,9 @@ impl Vocoder {
                         }
                     }
 
-                    // Analytic quadrature magnitude for low bands (<500 Hz), else Peak/RMS
-                    let inst = if low_band {
-                        (x * x + q_sig * q_sig).sqrt()
-                    } else if self.det_rms {
-                        x.abs() * std::f32::consts::SQRT_2
-                    } else {
-                        x.abs()
-                    };
+                    // Low bands keep the quadrature detector to suppress fundamental ripple.
+                    // RMS averages energy before taking the root, not a rescaled peak.
+                    let inst = band.detect(x, low_band.then_some(q_sig), self.det_rms, det_rms_c);
 
                     // Asymmetric attack/release + Vocodex Min Times hold
                     if inst >= band.env {
@@ -1671,7 +1697,7 @@ impl Vocoder {
             }
 
             // 7. Keyed Output Expander (restores natural syllable dynamics from original modulator)
-            if punch > 0.002 && !self.freeze && traces < 0.75 {
+            if punch > 0.002 {
                 // Soft upward/downward contour following raw modulator envelope
                 let norm_env = (self.mod_wide_env / 0.14).clamp(0.0, 2.0);
                 let exp_g = norm_env.sqrt().clamp(0.05, 1.45);
@@ -1682,12 +1708,20 @@ impl Vocoder {
                 dyn_sum += dg - 1.0;
             }
 
-            // 8. Output gain, Dry/Wet mix, and Soft Safety Limiter
-            let wl = wet_l * out_g;
-            let wr = wet_r * out_g;
-            let ml = dry_l + (wl - dry_l) * mix;
-            let mr = dry_r + (wr - dry_r) * mix;
-            let (fl, fr) = self.safety_limit(ml, mr, lim_rel_c);
+            // 8. Shape only the wet path; Mix=0 is the unmodified input, aligned
+            // with every other output path even while the mixer applies LPC PDC.
+            let (wl, wr) = self.safety_limit(wet_l * out_g, wet_r * out_g, lim_rel_c);
+            let mixed = if mix <= 0.0 { [dry_l, dry_r] } else { [dry_l + (wl - dry_l) * mix, dry_r + (wr - dry_r) * mix] };
+            let [fl, fr] = if latency == 0 {
+                mixed
+            } else {
+                let out = std::mem::replace(&mut self.lpc_output[self.lpc_output_pos], mixed);
+                self.lpc_output_pos += 1;
+                if self.lpc_output_pos == latency {
+                    self.lpc_output_pos = 0;
+                }
+                out
+            };
             l[i] = fl;
             r[i] = fr;
             out_pk = out_pk.max(fl.abs().max(fr.abs()));
@@ -1751,8 +1785,12 @@ impl Processor for Vocoder {
         let new_engine = (v[idx::ENGINE].round() as usize).min(1);
         if new_engine != self.engine {
             self.engine = new_engine;
+            self.reset_lpc_output();
             if new_engine == ENG_LPC {
                 self.lpc.reset();
+            } else {
+                // LPC does not maintain the filterbank's cached per-band curves.
+                self.update_band_curves(self.tilt.v, self.traces.v);
             }
         }
         self.source = (v[idx::SOURCE].round() as usize).min(3);
@@ -1776,7 +1814,13 @@ impl Processor for Vocoder {
         self.tilt_t = (v[idx::TILT].clamp(-100.0, 100.0)) * 0.01;
         self.attack_ms = v[idx::ATTACK].clamp(0.5, 50.0);
         self.release_ms = v[idx::RELEASE].clamp(15.0, 500.0);
-        self.det_rms = v[idx::DET] >= 0.5;
+        let det_rms = v[idx::DET] >= 0.5;
+        if det_rms && !self.det_rms {
+            for band in &mut self.bands {
+                band.detect_rms2 = band.env * band.env;
+            }
+        }
+        self.det_rms = det_rms;
         self.hold_ms = v[idx::HOLD].clamp(0.0, 30.0);
         self.enhance_t = (v[idx::ENHANCE].clamp(0.0, 100.0)) * 0.01;
         self.drive_t = (v[idx::DRIVE].clamp(0.0, 100.0)) * 0.01;
@@ -1822,8 +1866,7 @@ impl Processor for Vocoder {
         self.hf_hp2.reset();
         self.uv_bp_l.reset();
         self.uv_bp_r.reset();
-        self.tilt_lo.reset();
-        self.tilt_hi.reset();
+        self.reset_lpc_output();
         self.lim_env = 1.0;
         self.synth.reset();
         self.lpc.reset();
@@ -1836,11 +1879,7 @@ impl Processor for Vocoder {
     }
 
     fn latency_samples(&self) -> usize {
-        if self.engine == ENG_LPC {
-            lpc_hop(self.sr)
-        } else {
-            0
-        }
+        latency_samples(self.engine as f64, self.sr)
     }
 
     fn tail_samples(&self) -> Option<usize> {

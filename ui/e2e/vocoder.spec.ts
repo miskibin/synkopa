@@ -63,11 +63,42 @@ test('add Vocoder from picker, drag spectrum, switch engine/preset, toggle Advan
   await win.locator('.presetbar .arrow').last().click(); // Glottal Talkbox (LPC)
   await pollEngine(app, s => ins(1)(s).fx[n0].preset).toBe(3);
   await pollEngine(app, s => ins(1)(s).fx[n0].params.engine).toBe(1);
+  await expect(win.getByRole('button', { name: /LPC Order/ })).toBeVisible();
 
-  // Expand Advanced to inspect Conditioning & Envelope sections
+  // Expand Advanced: Filterbank-only envelope controls disappear in the LPC preset.
   await win.locator('.advbtn').click();
   await expect(win.getByText('Conditioning', { exact: true })).toBeVisible();
+  await expect(win.locator('.knob .lab').filter({ hasText: /^Attack$|^Release$/ })).toHaveCount(0);
   if (process.env.VOCODER_SHOT_ADV) {
     await win.screenshot({ path: process.env.VOCODER_SHOT_ADV });
   }
+});
+
+
+test('spectrum drag records both automation lanes without changing static params', async ({ app }) => {
+  await app.locator('.strip[data-ins="1"] .nmrow').click();
+  const n = ins(1)(await engine(app)).fx.length;
+  await app.getByText('Add effect', { exact: true }).click();
+  const search = app.getByPlaceholder('Search effects, presets and plugins');
+  await search.fill('vocoder');
+  await search.press('Enter');
+  await pollEngine(app, s => ins(1)(s).fx.length).toBe(n + 1);
+  const added = ins(1)(await engine(app)).fx[n];
+  const win = app.locator(`[data-fxwin="${added.id}"]`);
+  await win.locator('.advbtn').click();
+  await expect(win.locator('.knob .lab').filter({ hasText: /^Attack$|^Release$/ })).toHaveCount(2);
+  const box = (await win.locator('canvas').first().boundingBox())!;
+  await app.evaluate(async () => {
+    const m = (window as unknown as { __waveMock: import('../src/api/mock').MockBackend }).__waveMock;
+    await m.transportSet({ recAudio: false, recNotes: false, recAutomation: true, rec: true, countIn: false });
+    await m.transportPlay(0);
+  });
+  await pollEngine(app, s => s.transport.playing && s.transport.rec).toBe(true);
+  await app.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.60);
+  await app.mouse.down();
+  await app.mouse.move(box.x + box.width * 0.80, box.y + box.height * 0.25, { steps: 6 });
+  await app.mouse.up();
+  await pollEngine(app, s => (s.project.automations ?? []).flatMap(a =>
+    a.target.kind === 'fx' && a.target.fxId === added.id ? [a.target.param] : []).sort()).toEqual(['formant', 'tilt']);
+  await pollEngine(app, s => [ins(1)(s).fx[n].params.formant, ins(1)(s).fx[n].params.tilt]).toEqual([added.params.formant, added.params.tilt]);
 });

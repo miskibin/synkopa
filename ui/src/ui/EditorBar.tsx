@@ -8,11 +8,11 @@ import { Icon } from './icons';
 export interface BarTool<T extends string> { id: T; icon: string; title: string }
 
 /** The tool switch: a radio group of icon buttons. */
-export function ToolSeg<T extends string>(props: { label: string; tools: BarTool<T>[]; value: T; onPick: (id: T, el: HTMLElement) => void; size?: number; sw?: number }) {
+export function ToolSeg<T extends string>(props: { label: string; tools: BarTool<T>[]; value: T; onPick: (id: T, el: HTMLElement) => void; size?: number; sw?: number; disabled?: boolean }) {
   return (
-    <div class="seg tools" role="radiogroup" aria-label={props.label}>
+    <div class="seg tools" role="radiogroup" aria-label={props.label} aria-disabled={props.disabled ? 'true' : undefined}>
       <For each={props.tools}>{tl => (
-        <button role="radio" aria-checked={props.value === tl.id ? 'true' : 'false'} class={{ on: props.value === tl.id }} title={tl.title} onClick={e => props.onPick(tl.id, e.currentTarget)}>
+        <button role="radio" aria-checked={props.value === tl.id ? 'true' : 'false'} class={{ on: props.value === tl.id }} title={tl.title} disabled={props.disabled} onClick={e => props.onPick(tl.id, e.currentTarget)}>
           <Icon d={tl.icon} size={props.size ?? 14} sw={props.sw} />
         </button>
       )}</For>
@@ -44,6 +44,8 @@ export interface GridChipProps {
   sections: { label?: string; options: ChipOption[] }[];
   /** The grid value a mode stands for now (auto → 1/16): outlined, so the grid shows what is in effect. */
   implied?: string;
+  /** Grayed and inert: the setting does not apply where its owner stands (the Score view's read-only toolbar). */
+  disabled?: boolean;
   onChange: (v: string, el: HTMLElement) => void;
 }
 
@@ -91,7 +93,7 @@ export function GridChip(props: GridChipProps) {
   };
   return (
     <div class="toolmenu gridchip" ref={root} onKeyDown={key}>
-      <button ref={chip} class={['chip', { on: open() }]} title={props.title} aria-haspopup="true" aria-expanded={open() ? 'true' : 'false'} onClick={() => setOpen(v => !v)}>
+      <button ref={chip} class={['chip', { on: open() }]} title={props.title} disabled={props.disabled} aria-haspopup="true" aria-expanded={open() ? 'true' : 'false'} onClick={() => setOpen(v => !v)}>
         {props.label}<b class="gcval">{shown()}</b>
         <svg width="8" height="8" viewBox="0 0 8 8"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>
       </button>

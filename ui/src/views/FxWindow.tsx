@@ -211,7 +211,7 @@ function MixControl(props: { fx: Fx }) {
   return (
     <div class="mixctl" title={t('c.fx.mixTip')}>
       <span class="lab">MIX</span>
-      <MiniKnob key={'mix' + props.fx.id} title={t('c.fx.mixKnobTip')} t={val} automated={() => isAutomated(target())} overridden={() => isOverridden(target())} locate={() => locateMatches(target())}
+      <MiniKnob size={26} key={'mix' + props.fx.id} title={t('c.fx.mixKnobTip')} t={val} automated={() => isAutomated(target())} overridden={() => isOverridden(target())} locate={() => locateMatches(target())}
         onStart={() => { g = autoTweak(target(), 'Mix', op); }} onChange={t => { g?.move(t); say(A.fxName(props.fx) + ' · Mix ' + Math.round(t * 100) + '%'); }}
         onEnd={() => { g?.end(); g = null; }} onReset={() => commit(op(1), 'Mix')}
         onWheel={t => autoWheel(target(), 'mix' + props.fx.id, 'Mix', t, op)}
@@ -326,7 +326,7 @@ const L = (s: string) => (s.startsWith('c.') ? t(s as TranslationKey) : s);
 // Size tiers: `lg` for the one or two controls that define the effect, `md` standard, `sm` trims.
 // Choices render as segmented buttons; `stack` puts items in a column; `x` is a custom widget.
 /** `when`: the control is shown only while it applies (e.g. the delay's Offset vs Pan per model). */
-type Item = { id: string; size?: KnobSize; ends?: [string, string] | ((fx: Fx) => [string, string] | undefined); labels?: string[]; danger?: number; small?: boolean; hideLabel?: boolean; dd?: boolean; when?: (fx: Fx) => boolean }
+type Item = { id: string; size?: KnobSize; ends?: [string, string] | ((fx: Fx) => [string, string] | undefined); labels?: string[]; danger?: number; small?: boolean; hideLabel?: boolean; dd?: boolean; label?: TranslationKey; when?: (fx: Fx) => boolean }
   | { stack: Item[] } | { x: 'fetMeter' | 'key' | 'pumpCurves' | 'warpMix' };
 /** Titles, labels and ends: keys starting with `c.` (see `L`). `adv`: shown only after the window's "Advanced" toggle (keeps the first view simple). */
 type Section = { title: string; items: Item[]; adv?: boolean };
@@ -336,6 +336,8 @@ const [advOpen, setAdvOpen] = createSignal<Record<number, boolean>>({});
 export const expandFxSections = (fxId: Id) => setAdvOpen(m => ({ ...m, [fxId]: true }));
 /** Whether the effect's Advanced sections are expanded (test/locate). */
 export const isFxAdvanced = (fxId: Id) => !!advOpen()[fxId];
+const vocFilterbank = (fx: Fx) => Math.round(fx.params.engine ?? 0) === 0;
+const vocPitchedCarrier = (fx: Fx) => Math.round(fx.params.source ?? 0) === 0 && Math.round(fx.params.wave ?? 0) !== 4;
 const LAYOUT: Partial<Record<FxKind, Section[]>> = {
   comp: [
     { title: 'c.fx.sec.compression', items: [{ id: 'thr', size: 'lg' }, { id: 'ratio', size: 'lg' }] },
@@ -422,19 +424,20 @@ const LAYOUT: Partial<Record<FxKind, Section[]>> = {
       { stack: [
         { id: 'source', small: true },
         { id: 'wave', small: true, when: fx => Math.round(fx.params.source ?? 0) === 0 },
-        { id: 'note', dd: true, when: fx => Math.round(fx.params.source ?? 0) === 0 },
+        { id: 'note', dd: true, when: vocPitchedCarrier },
       ] },
-      { id: 'oct', size: 'sm', when: fx => Math.round(fx.params.source ?? 0) === 0 },
+      { id: 'oct', size: 'sm', when: vocPitchedCarrier },
       { x: 'key' },
     ] },
     { title: 'c.fx.sec.vocEngine', items: [
       { stack: [
         { id: 'engine', small: true },
-        { id: 'bands', small: true },
+        { id: 'bands', small: true, when: vocFilterbank },
+        { id: 'bands', dd: true, label: 'c.fx.voc.lpcOrder', labels: ['12', '18', '24', '32'], when: fx => !vocFilterbank(fx) },
       ] },
       { stack: [
-        { id: 'scale', small: true, when: fx => Math.round(fx.params.engine ?? 0) === 0 },
-        { id: 'slope', small: true, when: fx => Math.round(fx.params.engine ?? 0) === 0 },
+        { id: 'scale', small: true, when: vocFilterbank },
+        { id: 'slope', small: true, when: vocFilterbank },
       ] },
     ] },
     { title: 'c.fx.sec.output', items: [{ id: 'mix' }, { id: 'out' }] },
@@ -448,20 +451,20 @@ const LAYOUT: Partial<Record<FxKind, Section[]>> = {
       { id: 'unvoiced' },
       { id: 'hf' },
       { id: 'traces' },
-      { id: 'width', size: 'sm', ends: ['c.fx.end.mono', 'c.fx.end.wide'], when: fx => Math.round(fx.params.engine ?? 0) === 0 },
+      { id: 'width', size: 'sm', ends: ['c.fx.end.mono', 'c.fx.end.wide'], when: vocFilterbank },
       { stack: [{ id: 'freeze', small: true, danger: 1 }] },
     ] },
     { title: 'c.fx.sec.envelope', adv: true, items: [
-      { id: 'attack', size: 'sm' },
-      { id: 'release', size: 'sm' },
-      { id: 'hold', size: 'sm', when: fx => Math.round(fx.params.engine ?? 0) === 0 },
-      { stack: [{ id: 'det', small: true, when: fx => Math.round(fx.params.engine ?? 0) === 0 }] },
+      { id: 'attack', size: 'sm', when: vocFilterbank },
+      { id: 'release', size: 'sm', when: vocFilterbank },
+      { id: 'hold', size: 'sm', when: vocFilterbank },
+      { stack: [{ id: 'det', small: true, when: vocFilterbank }] },
     ] },
     { title: 'c.fx.sec.conditioning', adv: true, items: [
       { id: 'enhance', size: 'sm' },
       { id: 'drive', size: 'sm' },
       { id: 'level', size: 'sm' },
-      { id: 'punch', size: 'sm' },
+      { id: 'punch', size: 'sm', when: fx => (fx.params.freeze ?? 0) < 0.5 },
     ] },
     { title: 'c.fx.sec.uvGate', adv: true, items: [
       { id: 'uvsens', size: 'sm' },
@@ -681,7 +684,7 @@ function LayoutItem(props: { fx: Fx; it: Item }) {
     const mode = () => fetModes.get(props.fx.id);
     return <Segmented label={t('c.fx.meter')} small options={['GR', 'OUT']} value={() => (mode() === 'gr' ? 0 : 1)} pick={i => fetModes.set(props.fx.id, i ? 'out' : 'gr')} title={t('c.fx.meterTip')} />;
   }
-  if (it.dd) return <ParamDropdown fx={props.fx} id={it.id} labels={it.labels} danger={it.danger} />;
+  if (it.dd) return <ParamDropdown fx={props.fx} id={it.id} label={it.label} labels={it.labels} danger={it.danger} />;
   const ends = () => { const e = typeof it.ends === 'function' ? it.ends(props.fx) : it.ends; return e ? [L(e[0]), L(e[1])] as [string, string] : undefined; };
   return <Ctl fx={props.fx} id={it.id} size={it.size} ends={ends()} labels={it.labels?.map(L)} danger={it.danger} small={it.small} hideLabel={it.hideLabel} />;
 }
@@ -975,19 +978,48 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
       const f = findFx(props.fxId)?.f; if (!f) return null;
       return A.fxOp({ ...plain(f), params: { ...plain(f.params), formant, tilt } });
     };
-    const tell = () => { const p = findFx(props.fxId)?.f.params; if (p) say('Vocoder · Formant ' + (p.formant ?? 0).toFixed(1) + ' st · Tilt ' + Math.round(p.tilt ?? 0) + '%'); };
-    if (e.altKey || dblCheck('voc' + props.fxId)) { const op = put(0, 0); if (op) commit([op], 'Formant / Tilt'); tell(); return; }
+    const label = 'Formant / Tilt';
+    const target = (param: 'formant' | 'tilt') => ({ kind: 'fx' as const, fxId: props.fxId, param });
+    const sending = captureArmed();
+    const reset = e.altKey || dblCheck('voc' + props.fxId);
+    if (reset && !sending) {
+      noteManualTweak(target('formant'));
+      noteManualTweak(target('tilt'));
+      const op = put(0, 0); if (op) commit([op], label);
+      say(label + ' · 0 st · 0%');
+      return;
+    }
     const v = viz as VocoderViz;
     v.drag = true; version++;
-    const g = new Gesture('Formant / Tilt');
+    const color = FXMETA.vocoder.color;
+    const caps = sending ? [
+      autoTweak(target('formant'), 'Formant', () => null, { color }),
+      autoTweak(target('tilt'), 'Spectral Tilt', () => null, { color }),
+    ] : null;
+    if (!caps) {
+      noteManualTweak(target('formant'));
+      noteManualTweak(target('tilt'));
+    }
+    const g = caps ? null : new Gesture(label);
     const r = cv.getBoundingClientRect();
     const at = (cx: number, cy: number) => {
-      const q = vocoderPointToParams(cx - r.left, cy - r.top, r.width, r.height);
-      const op = put(q.formant, q.tilt); if (op) g.update([op]);
-      tell();
+      const q = reset ? { formant: 0, tilt: 0 } : vocoderPointToParams(cx - r.left, cy - r.top, r.width, r.height);
+      v.dragParams = q;
+      if (caps) {
+        const f = findFx(props.fxId)?.f;
+        const formant = f && defOf(f, 'formant'), tilt = f && defOf(f, 'tilt');
+        if (formant) caps[0].move(pNorm(formant, q.formant));
+        if (tilt) caps[1].move(pNorm(tilt, q.tilt));
+      } else {
+        const op = put(q.formant, q.tilt); if (op) g?.update([op]);
+      }
+      version++;
+      say('Vocoder · Formant ' + q.formant.toFixed(1) + ' st · Tilt ' + q.tilt + '%');
     };
+    const finish = () => { v.drag = false; v.dragParams = null; version++; caps?.forEach(c => c.end()); g?.end(); };
     at(e.clientX, e.clientY);
-    track(ev => at(ev.clientX, ev.clientY), () => { v.drag = false; version++; g.end(); }, 'grabbing');
+    if (reset) finish();
+    else track(ev => at(ev.clientX, ev.clientY), finish, 'grabbing');
   };
   /** Pad: click / drag sets Pitch and Formant together (one undo step), double click resets both. */
   const voiceDown = (e: PointerEvent) => {

@@ -509,3 +509,139 @@ fn lsp_roundtrip_is_exact_and_lpc_gain_matches_filterbank() {
     assert!(lpc_pk < 0.95, "LPC should not slam the safety limiter (pk={lpc_pk:.3})");
     assert!(diff_db < 8.0, "LPC vs Filterbank gain mismatch too large: {diff_db:.2} dB");
 }
+
+#[test]
+fn zero_mix_passes_exact_stereo_at_the_advertised_latency() {
+    for sr in [44_100.0, 48_000.0, 96_000.0] {
+        for engine in [0.0, 1.0] {
+            let n = 1401;
+            let latency = latency_samples(engine, sr);
+            let mut v = Vocoder::default();
+            v.prepare(sr, 73);
+            let mut p = default_pb();
+            p.values[idx::ENGINE] = engine as f32;
+            p.values[idx::MIX] = 0.0;
+            p.values[idx::OUT] = 12.0; // Wet gain/shaping must not touch the dry input.
+            v.set_params(&p);
+
+            let l: Vec<_> = (0..n).map(|i| (i as f32 * 0.13).cos() * 1.1).collect();
+            let r: Vec<_> = (0..n).map(|i| (i as f32 * 0.29).sin() * 0.5).collect();
+            let (mut cl, mut cr) = (l.clone(), r.clone());
+            assert_eq!(v.latency_samples(), latency);
+            for (cl, cr) in cl.chunks_mut(73).zip(cr.chunks_mut(73)) {
+                v.process(cl, cr, &ctx(sr));
+            }
+            assert!(cl[..latency].iter().chain(&cr[..latency]).all(|s| *s == 0.0));
+            assert_eq!(cl[latency..], l[..n - latency]);
+            assert_eq!(cr[latency..], r[..n - latency]);
+        }
+    }
+}
+
+fn lpc_on_carrier(sr: f32, mix: f32, tilt: f32, hf: f32) -> Vocoder {
+    let mut v = Vocoder::default();
+    v.prepare(sr, 512);
+    let mut p = default_pb();
+    p.values[idx::ENGINE] = ENG_LPC as f32;
+    p.values[idx::SOURCE] = SRC_ON_CARRIER as f32;
+    p.values[idx::PUNCH] = 0.0;
+    p.values[idx::UNVOICED] = 0.0;
+    p.values[idx::ENHANCE] = 0.0;
+    p.values[idx::DRIVE] = 0.0;
+    p.values[idx::HF] = hf;
+    p.values[idx::TILT] = tilt;
+    p.values[idx::MIX] = mix;
+    v.set_params(&p);
+    v
+}
+
+#[test]
+fn lpc_wet_and_parallel_dry_match_the_reported_hop_and_tilt_is_stereo() {
+    for sr in [48_000.0, 96_000.0] {
+        let n = 512;
+        for mix in [100.0, 37.0] {
+            for active in [0, 1] {
+                let mut v = lpc_on_carrier(sr, mix, 70.0, 0.0);
+                let key: Vec<_> = (0..n).map(|i| (TAU * 433.0 * i as f32 / sr).sin() * 0.3).collect();
+                for _ in 0..8 {
+                    v.process_keyed(&mut [0.0; 512], &mut [0.0; 512], &key, &ctx(sr));
+                }
+                let mut data = [[0.0f32; 512]; 2];
+                data[active][0] = 0.3;
+                let [l, r] = &mut data;
+                v.process_keyed(l, r, &key, &ctx(sr));
+                let at = data[active].iter().position(|&x| x.abs() > 1e-6);
+                assert_eq!(at, Some(v.latency_samples()), "LPC carrier and dry path must start together");
+                assert!(data[1 - active].iter().all(|&x| x == 0.0), "LPC Tilt leaked into the silent channel");
+            }
+        }
+        let mut v = lpc_on_carrier(sr, 100.0, 0.0, 100.0);
+        let mut key = [0.0; 512];
+        key[0] = 0.5;
+        let (mut l, mut r) = ([0.0f32; 512], [0.0f32; 512]);
+        v.process_keyed(&mut l, &mut r, &key, &ctx(sr));
+        assert_eq!(l.iter().position(|&x| x.abs() > 1e-6), Some(v.latency_samples()), "HF through must also be delayed");
+        assert_eq!(l, r);
+    }
+}
+
+#[test]
+fn rms_detect_responds_to_energy_at_equal_peak_level() {
+    let sr = 48_000.0;
+    let c = 1.0 - (-1.0f32 / (sr * 0.005)).exp();
+    let mut continuous = Band::default();
+    let mut sparse = Band::default();
+    let mut r = (0.0, 0.0);
+    for i in 0..10_000 {
+        r.0 = continuous.detect(1.0, None, true, c);
+        r.1 = sparse.detect(if i % 4 == 0 { 1.0 } else { 0.0 }, None, true, c);
+    }
+    assert!((r.0 - 1.0).abs() < 0.005 && (r.1 - 0.5).abs() < 0.005, "not a peak boost: {r:?}");
+    assert_eq!(continuous.detect(0.7, None, false, c), 0.7);
+}
+
+#[test]
+fn returning_from_lpc_refreshes_settled_filterbank_curves() {
+    let sr = 48_000.0;
+    let mut v = Vocoder::default();
+    v.prepare(sr, 512);
+    let mut p = default_pb();
+    p.values[idx::ENGINE] = ENG_LPC as f32;
+    v.set_params(&p);
+    p.values[idx::TRACES] = 90.0;
+    p.values[idx::TILT] = 80.0;
+    v.set_params(&p);
+    let old = (v.band_tilt_g, v.band_trace_tc);
+    for _ in 0..28 {
+        v.process(&mut [0.0; 512], &mut [0.0; 512], &ctx(sr));
+    }
+    assert_eq!(old, (v.band_tilt_g, v.band_trace_tc));
+    p.values[idx::ENGINE] = ENG_BANK as f32;
+    v.set_params(&p);
+    assert_ne!(old.0, v.band_tilt_g);
+    assert_ne!(old.1, v.band_trace_tc);
+}
+
+#[test]
+fn punch_remains_active_at_high_traces_and_fades_when_freezing() {
+    let sr = 48_000.0;
+    let mut v = Vocoder::default();
+    v.prepare(sr, 512);
+    let mut p = default_pb();
+    p.values[idx::PUNCH] = 100.0;
+    p.values[idx::TRACES] = 90.0;
+    v.set_params(&p);
+    for _ in 0..4 {
+        v.process(&mut [0.01; 512], &mut [0.01; 512], &ctx(sr));
+    }
+    assert!(v.m_dyn < -0.02, "Punch cannot switch off when Traces passes 75%");
+    p.values[idx::FREEZE] = 1.0;
+    v.set_params(&p);
+    let before = v.punch.v;
+    v.process(&mut [0.01], &mut [0.01], &ctx(sr));
+    assert!(v.punch.v < before && v.punch.v > before * 0.99);
+    for _ in 0..20 {
+        v.process(&mut [0.01; 512], &mut [0.01; 512], &ctx(sr));
+    }
+    assert!(v.punch.v < 0.001 && v.m_dyn.abs() < 0.001);
+}

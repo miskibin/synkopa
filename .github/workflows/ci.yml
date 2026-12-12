@@ -45,6 +45,8 @@ jobs:
         with: { components: "rustfmt, clippy" }
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
+      - name: Production sitemap metadata tests
+        run: python3 -m unittest discover -s scripts -p 'test_generate_sitemaps.py'
       - name: System libraries (ALSA, WebKitGTK)
         run: bash .github/scripts/apt-install.sh libasound2-dev libjack-jackd2-dev libdbus-1-dev libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
       # LV2 hosting: liblilv (opened at run time) and real plugins for crates/lv2-host/tests and
@@ -138,6 +140,14 @@ jobs:
           name: fit-view-screenshots-${{ matrix.shard }}
           include-hidden-files: true
           path: ui/e2e/.results/**/fit-view-*.png
+          if-no-files-found: ignore
+      - name: Upload channel-header screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: channel-header-screenshots-${{ matrix.shard }}
+          include-hidden-files: true
+          path: ui/e2e/.results/**/channel-header-*.png
           if-no-files-found: ignore
       - name: Upload the traces of failed journeys
         if: failure()

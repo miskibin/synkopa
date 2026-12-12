@@ -38,14 +38,14 @@ Vocoder accepts a mixer sidechain (`FxKind::takes_key`), supporting four workflo
   polarity across L/R so summing to mono stays flat.
 - **Analytic + 2-pole envelope detection**: Bands below 500 Hz read the SVF's natural quadrature
   pair `(bp, (hp − lp)/(2Q))` for ripple-free low-F0 tracking, followed by asymmetric Attack /
-  Release, Peak / RMS mode, **Min hold** (`hold`, preventing choppy fast-transition clicks), 2-pole
+  Release, Peak / RMS mode (5 ms running mean-square), **Min hold** (`hold`, preventing choppy fast-transition clicks), 2-pole
   Butterworth smoothing, **Depth** (`0..200 %`, power-law formant contrast above 100 %), **Spectral
   Tilt**, **Freeze**, and **Traces** (progressive envelope reverb with natural HF damping).
 - **LPC (all-pole vocal-tract mode)**: Pre-emphasis (`1 − 0.94 z⁻¹`) → Hann-windowed
   autocorrelation → Levinson–Durbin (order 12 / 18 / 24 / 32) → radial bandwidth expansion
   (`a_k γ^k`) → `f64` Line Spectral Pairs (LSP) with monotonic bilinear all-pass formant warping →
-  16-sample sub-frame interpolated all-pole synthesis → matched de-emphasis. Reports one hop of PDC
-  latency (`128` samples at ≤ 50 kHz, `256` above); `engine` is kept out of automation
+  16-sample sub-frame interpolated all-pole synthesis → matched de-emphasis. Delays the complete output by one hop for PDC
+  (`128` samples at ≤ 50 kHz, `256` above), including the exact dry signal at Mix = 0; `engine` is kept out of automation
   (`catalog::sets_latency`).
 
 ## Conditioning, consonants & dynamics
