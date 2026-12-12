@@ -446,6 +446,8 @@ pub enum FxKind {
     /// Shows the chord the insert plays now and the next one, on piano and guitar; passes the
     /// sound unchanged (`chord_coach`).
     Chords,
+    /// Hybrid ZDF-SVF channel vocoder and LPC vocal-tract engine (`dsp::vocoder`).
+    Vocoder,
     /// A hosted plugin (VST3 or LV2, see [`PluginRef::format`]). Written as `"plugin"`;
     /// projects from before LV2 support say `"vst3"`, which still loads.
     #[serde(alias = "vst3")]
@@ -455,9 +457,10 @@ pub enum FxKind {
 impl FxKind {
     /// Whether the effect can listen to another insert ([`Fx::key`]): the Compressor's and the
     /// Gate's detectors, the Filter's envelope follower, the EQ's dynamic bands (each through its
-    /// own band-pass: a band ducks while the key is loud *there*).
+    /// own band-pass: a band ducks while the key is loud *there*), Pump's trigger, and the
+    /// Vocoder's carrier or modulator sidechain.
     pub fn takes_key(self) -> bool {
-        matches!(self, FxKind::Comp | FxKind::Gate | FxKind::Filter | FxKind::Eq | FxKind::Pump)
+        matches!(self, FxKind::Comp | FxKind::Gate | FxKind::Filter | FxKind::Eq | FxKind::Pump | FxKind::Vocoder)
     }
 }
 

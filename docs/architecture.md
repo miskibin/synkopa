@@ -538,7 +538,10 @@ compression, the OTT sound, `dsp/multiband.rs`), `patina` (lo-fi character: proc
 flutter, band-limited drive through the saturator core, sample-rate and bit reduction, tape wear and dropouts under
 one Magnitude, `docs/patina.md`), `bloom` (granular cloud, key-tuned resonator bank and a pitch-shifting
 feedback network under four macros, with a tempo-synced Pulse; the engine resolves its Song key in
-`catalog::param_block_in`, `docs/bloom.md`), `master` (tone EQ, three-band glue with width and bass mono, 2×
+`catalog::param_block_in`, `docs/bloom.md`), `vocoder` (hybrid zero-latency ZDF-SVF channel vocoder and
+LPC all-pole talkbox with internal or sidechain carrier/modulator routing via `Fx.key`, Song-key
+resolution in `catalog::param_block_in`, V/UV + HF Through consonants, Traces and mono-safe Odd/Even
+stereo, `docs/vocoder.md`), `master` (tone EQ, three-band glue with width and bass mono, 2×
 soft clipper, true-peak limiter, level match; `dsp/master.rs`, set by a whole-song listen in `mastering.rs` through
 the `master_listen` action, which stores its report in `Fx.listen`; a target that needs more than 7.5 dB of peak cut is lowered to the loudest clean level: `guarded`, `aim`), `analyzer` (BS.1770 loudness, true peak, spectrum and stereo
 field; the sound passes unchanged, `dsp/loudness.rs`), `reverb`, `limit`,

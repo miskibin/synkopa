@@ -3353,6 +3353,95 @@ button.chip { color: var(--fg); }
   --amber: #f0b44c; --blue: #9cc2ff;
 }
 
+/* Vocoder faceplate: matte warm charcoal rack panel (VP-330 / VSM-201 inspired), crisp off-white
+   silkscreen lettering, dark bakelite knobs with cream pointer, and a single restrained amber accent. */
+.face-vocoder {
+  --face-bg: #232528;
+  --face-ink: #ebe8e0; --face-ink2: #b5b2a8; --face-ink3: #8a877e; --face-paper: #121315; --face-accent: #d9933c; --face-arc: #e59a3c;
+  --face-rule: rgba(235, 232, 224, .11); --face-rule2: rgba(235, 232, 224, .2);
+  --face-sec-bg: #1c1e21; --face-well: #121316; --face-bevel: rgba(255, 255, 255, .05);
+  --face-band: transparent; --face-band-rule: 2px; --face-band-ink: #ebe8e0; --face-band-ink2: #b5b2a8;
+  --face-track: rgba(235, 232, 224, .14); --face-tick: rgba(235, 232, 224, .48);
+  --face-cap: radial-gradient(circle at 50% 30%, #3d4045 0%, #232529 55%, #16181b 100%);
+  --face-cap-edge: 0 2px 3px rgba(0, 0, 0, .65), 0 0 0 1.5px #0c0d0f;
+  --face-ptr: #ebe8e0;
+  --face-seg-on: #151412; --face-auto: #ffc14d;
+  --face-lcd: #101214; --face-lcd-ink: #e59a3c; --face-lcd-hi: #f5ebd9; --face-lcd-dim: #7f7b72; --face-lcd-grid: #222529;
+  --bg0: #141518; --bg1: #1a1c1f; --bg2: #222428; --tone1: rgba(235, 232, 224, .05); --tone2: rgba(235, 232, 224, .1);
+  --amber: #e59a3c; --blue: #e59a3c;
+}
+.face-vocoder > .vizcv { box-shadow: 0 0 0 2px #0b0c0e, 0 1px 0 2px var(--face-bevel); }
+.face-vocoder .fxsec { box-shadow: none; }
+.face-vocoder .fxsec-h { border-bottom-color: var(--sec, var(--face-rule2)); }
+.face-vocoder .seg2 > button.on, .face-vocoder .seg2 > button.on.tinted {
+  background: var(--sec, #ebe8e0); color: var(--face-seg-on);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, .25);
+}
+.face-vocoder .seg2 > button.on.danger {
+  background: #dc5b32; color: #fff8f5;
+  box-shadow: none;
+}
+.face-vocoder .fxdd { width: 100%; justify-content: space-between; }
+
+/* Full-width 12-column rack grid: zero dead space across all rows */
+.fxsecs.fxsecs-voc {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 8px;
+  padding: 8px 10px 10px;
+}
+.fxsecs-voc > .fxsec { min-width: 0; padding: 7px 11px 9px; --sec: #ebe8e0; --face-arc: #e59a3c; --blue: #e59a3c; }
+/* Row 1: Carrier (5) + Engine (4) + Output (3) = 12 cols */
+.fxsecs-voc > .fxsec:nth-child(1) { grid-column: span 5; }
+.fxsecs-voc > .fxsec:nth-child(2) { grid-column: span 4; }
+.fxsecs-voc > .fxsec:nth-child(3) { grid-column: span 3; }
+/* Row 2: Formants (5) + Consonants & Space (7) = 12 cols */
+.fxsecs-voc > .fxsec:nth-child(4) { grid-column: span 5; --sec: #e59a3c; }
+.fxsecs-voc > .fxsec:nth-child(5) { grid-column: span 7; --sec: #e59a3c; }
+/* Row 3 (Advanced): Envelope (4) + Conditioning (4) + Unvoiced & Gate (4) = 12 cols */
+.fxsecs-voc > .fxsec:nth-child(6) { grid-column: span 4; }
+.fxsecs-voc > .fxsec:nth-child(7) { grid-column: span 4; }
+.fxsecs-voc > .fxsec:nth-child(8) { grid-column: span 4; }
+.fxsecs-voc > .fxsec .fxsec-b { flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding-top: 2px; }
+.fxsecs-voc > .fxsec:nth-child(1) .fxsec-b { align-items: flex-end; }
+.fxsecs-voc > .fxsec:nth-child(1) .stack { flex: 1; min-width: 0; }
+.fxsecs-voc > .fxsec:nth-child(1) .seg2 { width: 100%; display: flex; flex-wrap: wrap; }
+.fxsecs-voc > .fxsec:nth-child(1) .seg2 > button { flex: 1 0 auto; }
+.fxsecs-voc > .fxsec:nth-child(2) .fxsec-b { align-items: flex-start; gap: 8px; }
+.fxsecs-voc > .fxsec:nth-child(2) .stack { flex: 1 1 auto; min-width: 0; }
+.fxsecs-voc > .fxsec:nth-child(2) .seg2 { width: 100%; display: flex; }
+.fxsecs-voc > .fxsec:nth-child(2) .seg2 > button { flex: 1 0 auto; }
+.fxsecs-voc > .fxsec:nth-child(3) .fxsec-b { justify-content: space-evenly; align-items: center; }
+.fxsecs-voc > .fxsec:nth-child(4) .fxsec-b { justify-content: space-around; align-items: flex-end; }
+.fxsecs-voc > .fxsec:nth-child(5) .fxsec-b,
+.fxsecs-voc > .fxsec:nth-child(6) .fxsec-b,
+.fxsecs-voc > .fxsec:nth-child(7) .fxsec-b,
+.fxsecs-voc > .fxsec:nth-child(8) .fxsec-b { justify-content: space-around; align-items: center; }
+/* Freeze "Off" stays neutral dark steel so only active "On" lights up */
+.face-vocoder .fxsecs-voc > .fxsec:nth-child(5) .seg2 > button:first-child.on {
+  background: rgba(235, 232, 224, .16);
+  color: var(--face-ink);
+  box-shadow: none;
+}
+.fxsecs-voc .scpick { width: 100%; }
+.fxsecs-voc .scpick .smallbtn { width: 100%; justify-content: space-between; }
+
+/* Minimal right-aligned Advanced toggle row */
+.voc-foot {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+.voc-foot .advbtn {
+  height: 23px;
+  padding: 0 10px;
+  font-weight: 700;
+  letter-spacing: .05em;
+  font-size: 10.5px;
+}
+
 /* ── Guided start (views/Guide.tsx): the genre picker, then one real editor per step ── */
 .guide { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; background: var(--bg0); color: var(--fg); font: 400 12px var(--sans); }
 .guide .gbar { flex: none; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--bg1); }

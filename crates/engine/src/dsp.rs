@@ -19,6 +19,7 @@ pub mod reverb_v2;
 pub mod saturator;
 pub mod stereo;
 pub mod strip_eq;
+pub mod vocoder;
 pub mod warp;
 pub mod xover;
 
@@ -100,6 +101,7 @@ pub fn create(kind: FxKind) -> Option<Box<dyn Processor>> {
         FxKind::Denoise => Box::new(crate::denoise::Denoise::default()),
         FxKind::Voice => Box::new(crate::vocal::Voice::default()),
         FxKind::Rider => Box::new(crate::rider::Rider::default()),
+        FxKind::Vocoder => Box::new(vocoder::Vocoder::default()),
         FxKind::Plugin => return None,
     })
 }
