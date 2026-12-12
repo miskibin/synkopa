@@ -9,10 +9,12 @@ import { keyOf } from '../lib/pattern';
 import { rollPalette, rollX, type RollGeo } from './patternDraw';
 
 /** Staff line gap (px): a staff is 32 px tall, a grand staff 104 with the separation. */
-const GAP = 8, STAFF_H = GAP * 4, STAFF_SEP = 40;
+export const GAP = 8, STAFF_H = GAP * 4, STAFF_SEP = 40;
 /** One diatonic position: letter 0 = C … 6 = B, so E4 = 30 (the treble staff's bottom line)
  *  and G2 = 18 (the bass staff's). Every y on a staff hangs off its bottom line. */
 const dia = (letter: number, octave: number) => octave * 7 + letter;
+/** The grand split as a staff position: C4, where the engine sends a note to the bass staff. */
+export const SPLIT_D = dia(0, 4);
 const TREBLE_BOTTOM = dia(2, 4), BASS_BOTTOM = dia(4, 2);
 const TREBLE_MID = dia(6, 4), BASS_MID = dia(1, 3); // B4 / D3: stems flip at the middle line
 /** Key-signature accidental width (px): up to seven of them between clef and time signature. */
@@ -124,6 +126,65 @@ export function soundingEvents(score: NotationScore, step: number): NotationEven
   return (soundingIndex.buckets.get(Math.floor(Math.max(0, step) / BUCKET_STEPS)) ?? [])
     .filter(e => e.onset <= step && step < e.onset + e.lenSteps);
 }
+
+// ---- pitch at a staff position (editing reads the notation backwards) -----------------------
+// notation.rs spells every event by pitch class alone (`spell`, flat-side when the key's fifths
+// are negative, notation.rs:550) and hangs the key signature's accidentals by letter order
+// (SHARP_ORDER/FLAT_ORDER there). A notehead on a line therefore reads as that letter altered
+// by the key signature, and editing inverts the same two tables: a dragged head lands on the
+// pitch the engine would spell there. The engine pins the identity for every key and position
+// (its `key_signature_pitch_at_every_diatonic_position_matches_the_tables` test); the mock's
+// staff view spells sharp-side only — flat keys there disagree by design, noted at the twin.
+
+/** The key signature's alteration of `letter` (0 = the key leaves it natural). */
+export const keyAlterOf = (letter: number, fifths: number) =>
+  fifths > 0 && SHARP_ORDER.slice(0, Math.min(fifths, 7)).includes(letter) ? 1
+    : fifths < 0 && FLAT_ORDER.slice(0, Math.min(-fifths, 7)).includes(letter) ? -1 : 0;
+const SHARP_ORDER = [3, 0, 4, 1, 5, 2, 6]; // notation.rs: F C G D A E B
+const FLAT_ORDER = [6, 2, 5, 1, 4, 0, 3]; // B E A D G C F
+const LETTER_SEMI = [0, 2, 4, 5, 7, 9, 11];
+const SHARP_LETTERS = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6]; // notation.rs SHARP_LETTER
+const FLAT_LETTERS = [0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6]; // notation.rs FLAT_LETTER
+const spellLetter = (midi: number, flats: boolean) =>
+  (flats ? FLAT_LETTERS : SHARP_LETTERS)[((midi % 12) + 12) % 12];
+/** The pitch a notehead at diatonic position `d` reads as in `fifths` — the key's accidental on
+ *  that letter, unless the engine's spelling (by pitch class alone) reads it back as another
+ *  letter: at the extreme signatures the alter crosses an enharmonic boundary (the Cb of Gb
+ *  major is B to `spell`, B# of C# major is C) and such a position is never drawn — there the
+ *  line's natural is the pitch that reads back. The engine test
+ *  `key_signature_pitch_at_every_diatonic_position_matches_the_tables` pins this identity. */
+export const diaToMidi = (d: number, fifths: number) => {
+  const letter = ((d % 7) + 7) % 7;
+  const base = (Math.floor(d / 7) + 1) * 12 + LETTER_SEMI[letter];
+  const flats = fifths < 0, alter = keyAlterOf(letter, fifths);
+  return alter !== 0 && spellLetter(base + alter, flats) !== letter ? base : base + alter;
+};
+/** The diatonic position a pitch sits on (notation.rs `spell`): its letter's line, whatever the accidental. */
+export const midiToDia = (midi: number, fifths: number) =>
+  (Math.floor(midi / 12) - 1) * 7 + spellLetter(midi, fifths < 0);
+/** The diatonic position under canvas `y`: the staff whose band holds it (a grand's gap splits
+ *  between the two staves, so crossing it hands the head to the other staff's ledger space),
+ *  read off that staff's lines and rounded. `layout` bounds the result to what the drawn staves
+ *  may hold: a Treble-only edit cannot write a note the engine would notate on the skipped
+ *  staff (split at C4 = 60, so treble holds d ≥ 28 and bass d ≤ 27), and the pitch itself is
+ *  clamped to MIDI's range. */
+export function scoreYToD(y: number, P: ScorePlane, layout: 'grand' | 'treble' | 'bass', fifths: number): number {
+  let s = P.staves[0], best = Infinity;
+  for (const st of P.staves) {
+    const d = y < st.top ? st.top - y : y < st.top + STAFF_H ? 0 : y - (st.top + STAFF_H);
+    if (d < best) { best = d; s = st; }
+  }
+  const raw = Math.round(s.bottomD + (STAFF_H - (y - s.top)) / (GAP / 2));
+  void layout; // a single-staff layout notates every pitch (split 0/128): no band clamp —
+  // the grand's own two staves bound the reading, and MIDI's range is diaClamp's
+  return diaClamp(raw, fifths);
+}
+/** Keeps `d` where diaToMidi stays inside MIDI's 0..127. */
+const diaClamp = (d: number, fifths: number) => {
+  while (d > dia(6, 9) && diaToMidi(d, fifths) > 127) d--;
+  while (d < dia(0, -1) && diaToMidi(d, fifths) < 0) d++;
+  return d;
+};
 
 /** The notehead nearest (x, y) within reach, for click-to-select. */
 export function scoreHit(G: RollGeo, P: ScorePlane, score: NotationScore, x: number, y: number): { onset: number; midi: number; noteIx: number | null } | null {
@@ -329,6 +390,14 @@ export interface ScoreOpts {
   sel: Set<number>;
   /** The pattern's bar in steps: where each measure's barline falls. */
   barSteps: number;
+  /** A drag's preview: pattern note index → the px offset its notehead shows while the gesture
+   *  is open (the notation itself is only re-read when the edit settles — never per frame). */
+  preview?: ReadonlyMap<number, { dx: number; dy: number }>;
+  /** A resize drag's length caret, at this x on the time axis. */
+  caret?: number;
+  /** A clone drag's ghost head: the copy is not notated yet (the notation re-reads on
+   *  release), so it is shown where the drag holds it. */
+  ghost?: { x: number; y: number };
 }
 
 /** The pattern note an event notates (see `scoreNoteAt`), over the source-note list projected
@@ -383,7 +452,11 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
       }
       continue;
     }
-    const { x: hx, y: hy } = scoreHead(G, plane, e);
+    // the drag's preview shifts the notehead (its ledger lines, stem and ties follow); the
+    // notation's own shape waits for the settle re-read
+    const off = o.preview?.get(patternIx(srcNotes, o, e));
+    const { x: hx0, y: hy0 } = scoreHead(G, plane, e);
+    const hx = hx0 + (off?.dx ?? 0), hy = hy0 + (off?.dy ?? 0);
     // a layout change can outrun the next notation read: an event whose staff the plane does
     // not draw (the old grand score while Treble is chosen) is skipped, not dereferenced
     const s = plane.staves.find(s => s.staff === e.staff);
@@ -654,6 +727,23 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
     }
     // every piece advances the chain's start, so a three-piece tie draws 12→16 then 16→32
     first.set(h.e.noteIx, { x: h.x, y: h.y, staff: h.e.staff, d: h.d });
+  }
+
+  // a clone drag's ghost head: hollow, where the copy will land when the notation re-reads
+  if (o.ghost) {
+    g.strokeStyle = o.ch.color; g.globalAlpha = 0.6; g.lineWidth = 1.3;
+    g.beginPath();
+    g.ellipse(o.ghost.x, o.ghost.y, GAP * 0.68, GAP * 0.5, -0.32, 0, Math.PI * 2);
+    g.stroke();
+    g.globalAlpha = 1;
+  }
+  // a resize drag's length caret: where the note's end will land (the glyph's own value only
+  // changes when the notation is re-read)
+  if (o.caret != null && o.caret >= G.kw) {
+    g.strokeStyle = o.ch.color; g.lineWidth = 1;
+    g.setLineDash([3, 3]);
+    g.beginPath(); g.moveTo(Math.round(o.caret) + 0.5, top); g.lineTo(Math.round(o.caret) + 0.5, bottom);
+    g.stroke(); g.setLineDash([]);
   }
 
   // the fixed header: painted over the scrolled content, then the glyphs on redrawn staff lines

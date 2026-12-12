@@ -46,7 +46,7 @@ fn exported_notes(d: &Path, doc: &dyn wave_cli::Doc, pid: u64) -> Vec<(u8, u32, 
     let raw: Vec<musicxml::XmlNote> = f.parts[0].measures.iter().flat_map(|m| m.notes.iter().copied()).collect();
     let mut got: Vec<(u8, u32, u32)> =
         musicxml::join_ties(&raw).iter().filter(|n| !n.rest).map(|n| (n.midi.unwrap(), n.start, n.len)).collect();
-    got.sort_by_key(|x| (x.1, x.0));
+    got.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap().then(a.0.cmp(&b.0)));
     got
 }
 
@@ -240,4 +240,101 @@ fn replacing_a_channel_clears_its_loop_and_its_loop_mode() {
         pat2["channelLoops"]
     );
     std::fs::remove_dir_all(&d).ok();
+}
+
+/// The pattern's notes as one `putPattern` write — the op the Score view's editor emits
+/// (`putNotes`), used here to drive each editing gesture against the real engine.
+fn put_notes(doc: &dyn wave_cli::Doc, pid: u64, notes: &[(u8, f32, f32)]) {
+    let project = call(doc, "context", json!({ "full": true }));
+    let project = if project["project"].is_object() { project["project"].clone() } else { project };
+    let mut pat = project["patterns"].as_array().unwrap().iter().find(|p| p["id"].as_u64() == Some(pid)).unwrap().clone();
+    pat["notes"] = json!(notes
+        .iter()
+        .map(|(p, step, len)| json!({ "ch": 8800u64, "step": step, "len": len, "p": p, "v": 0.9, "trig": false }))
+        .collect::<Vec<_>>());
+    call(doc, "apply", json!({ "ops": [{ "op": "putPattern", "pattern": pat }] }));
+}
+
+/// The notated pitches with their onsets, sorted — the shape the assertions read.
+fn notated(v: &Value) -> Vec<(u8, f32)> {
+    let mut got: Vec<(u8, f32)> =
+        sounding(v).iter().map(|e| (e["midi"].as_u64().unwrap() as u8, e["onset"].as_f64().unwrap() as f32)).collect();
+    got.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap().then(a.0.cmp(&b.0)));
+    got
+}
+
+#[test]
+fn score_edits_re_notate_the_right_bars_notes_and_rests() {
+    // The Score view's editing contract, end to end: every gesture is a putPattern of the
+    // mutated notes, and the engine's re-notate must read them back in the right bars, with
+    // the right values, rests filling the gaps and ties carrying a note across the barline.
+    let doc = Files.create("empty").unwrap();
+    call(
+        &*doc,
+        "apply",
+        json!({ "ops": [
+        { "op": "putChannel", "channel": { "id": 8800, "name": "Keys", "kind": "keys", "color": "#e0a44a", "vol": 0.8, "pan": 0, "mute": false, "solo": false, "insert": null, "keys": { "instrument": "grand-piano", "dynamics": 100 }, "root": 60 } },
+        { "op": "putPattern", "pattern": { "id": 8801, "name": "Edits", "color": "#7c8cf8", "bar": 4.0, "len": 8.0, "minLen": 4.0, "notes": [] } }
+    ] }),
+    );
+    let view = || call(&*doc, "staff_view", json!({ "pattern": 8801, "ch": 8800, "layout": "grand" }));
+    let seed = [(60u8, 0.0f32, 4.0f32), (64, 4.0, 4.0), (67, 8.0, 4.0)];
+    put_notes(&*doc, 8801, &seed);
+    let v = view();
+    assert_eq!(notated(&v), vec![(60, 0.0), (64, 4.0), (67, 8.0)], "the seed reads as written");
+    assert_eq!(v["score"]["measures"].as_array().unwrap().len(), 1, "the fit holds the pattern at its content");
+
+    // drag a notehead a degree up: same bar, new pitch, nothing else moves
+    put_notes(&*doc, 8801, &[(60, 0.0, 4.0), (65, 4.0, 4.0), (67, 8.0, 4.0)]);
+    assert_eq!(notated(&view()), vec![(60, 0.0), (65, 4.0), (67, 8.0)], "the diatonic move re-notates");
+
+    // drag a notehead across the barline: it lands in bar 2 and a rest fills the gap
+    put_notes(&*doc, 8801, &[(60, 0.0, 4.0), (65, 4.0, 4.0), (67, 16.0, 4.0)]);
+    let v = view();
+    assert_eq!(notated(&v), vec![(60, 0.0), (65, 4.0), (67, 16.0)], "the moved note keeps its pitch at the new onset");
+    assert_eq!(v["score"]["measures"].as_array().unwrap().len(), 2, "the edit grows the score to two bars");
+    for m in v["score"]["measures"].as_array().unwrap() {
+        assert_eq!(m["units"], 192, "a bar keeps its time after edits");
+    }
+    // the move vacated beats 3-4 of bar 1: a half rest fills them on the treble staff, and
+    // the silent bass staff takes its centered whole-bar rest
+    let bar0_rests: Vec<(u8, u32)> = v["score"]["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["measure"].as_u64() == Some(0) && e["rest"].as_bool() == Some(true))
+        .map(|e| (e["staff"].as_u64().unwrap() as u8, e["units"].as_u64().unwrap() as u32))
+        .collect();
+    assert_eq!(
+        bar0_rests,
+        vec![(1, 96), (2, 192)],
+        "the vacated beats fill with a half rest; the empty bass takes the bar rest: {bar0_rests:?}"
+    );
+
+    // write a note on empty staff (a press on the staff) and delete it again
+    put_notes(&*doc, 8801, &[(60, 0.0, 4.0), (65, 4.0, 4.0), (69, 20.0, 4.0), (67, 16.0, 4.0)]);
+    assert_eq!(notated(&view()), vec![(60, 0.0), (65, 4.0), (67, 16.0), (69, 20.0)], "the created note reads");
+    put_notes(&*doc, 8801, &[(60, 0.0, 4.0), (65, 4.0, 4.0), (67, 16.0, 4.0)]);
+
+    // resize a note across the barline: the length survives as tied pieces
+    put_notes(&*doc, 8801, &[(60, 0.0, 20.0), (65, 4.0, 4.0), (67, 16.0, 4.0)]);
+    let v = view();
+    let c4: Vec<(f32, u32, bool, bool)> = v["score"]["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["midi"].as_u64() == Some(60))
+        .map(|e| {
+            (
+                e["onset"].as_f64().unwrap() as f32,
+                e["units"].as_u64().unwrap() as u32,
+                e["tieStart"].as_bool().unwrap(),
+                e["tieStop"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(c4, vec![(0.0, 192, true, false), (16.0, 48, false, true)], "the dragged length ties across the barline: {c4:?}");
+    assert_eq!(notated(&v).len(), 4, "the tie is one note read twice, the others untouched");
+
+    std::fs::remove_dir_all(tmp("scoreedits")).ok();
 }

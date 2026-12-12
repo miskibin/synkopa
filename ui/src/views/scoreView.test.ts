@@ -4,7 +4,7 @@
 // via `staff_view`); these pin the drawing contract its answer renders against.
 import { describe, expect, it } from 'vitest';
 import type { Channel, Note, NotationEvent, NotationScore } from '../api/types';
-import { drawScore, scoreHead, scoreHeadW, scoreHit, scoreNoteAt, scorePlane, soundingEvents } from './scoreView';
+import { diaToMidi, drawScore, keyAlterOf, midiToDia, scoreHead, scoreHeadW, scoreHit, scoreNoteAt, scorePlane, scoreYToD, soundingEvents } from './scoreView';
 
 const GEO = { pps: 16, sx: 0, sy: 0, rowH: 18, kw: 108, steps: 64 };
 
@@ -429,5 +429,67 @@ describe('drawScore against engine-shaped events', () => {
     expect(rx).toBeCloseTo(0.59, 1);
     const whole = calls.filter(c => c.m === 'ellipse' && Math.abs((c.a[2] as number) / 8 - 0.845) < 0.01);
     expect(whole.length).toBe(1);
+  });
+});
+
+// ---- pitch at a staff position: the editing inverse of the engine's spelling (notation.rs
+// `spell`, pc tables + the key signature's orders; the identity itself is pinned on the engine
+// side by key_signature_pitch_at_every_diatonic_position_matches_the_tables) ----
+
+describe('diaToMidi and midiToDia', () => {
+  it('a position reads as its letter, altered by the key signature', () => {
+    expect(diaToMidi(28, 0)).toBe(60); // C4
+    expect(diaToMidi(30, 0)).toBe(64); // E4
+    expect(diaToMidi(31, 0)).toBe(65); // F4, never flatted by three flats
+    expect(diaToMidi(30, -3)).toBe(63); // Eb major: the E line is Eb
+    expect(diaToMidi(34, -3)).toBe(70); // the B line is Bb
+    expect(diaToMidi(28, 3)).toBe(61); // A major: the C line is C#
+    expect(keyAlterOf(3, 3)).toBe(1); // F is sharp in A major
+    expect(keyAlterOf(6, -1)).toBe(-1); // B is flat in F major
+    expect(keyAlterOf(3, -7)).toBe(-1); // F is flat only in Cb major (the 7th flat)
+    expect(keyAlterOf(0, -3)).toBe(0); // C stays natural in Eb major
+  });
+  it('the extreme signatures read the natural the engine actually draws', () => {
+    // Gb major's Cb is B to the pc-only spell: the C line writes C natural
+    expect(diaToMidi(28, -6)).toBe(60);
+    expect(diaToMidi(28, -7)).toBe(60);
+    // the D line keeps its Db
+    expect(diaToMidi(29, -6)).toBe(61);
+    // C# major's B# is C to the spell: the B line writes B natural
+    expect(diaToMidi(34, 7)).toBe(71);
+  });
+  it('midiToDia reads back the line the engine drew (enharmonics on their letter lines)', () => {
+    expect(midiToDia(60, 0)).toBe(28);
+    expect(midiToDia(61, 0)).toBe(28); // C# sits on the C line
+    expect(midiToDia(63, -3)).toBe(30); // Eb sits on the E line in Eb major
+    expect(midiToDia(59, -6)).toBe(27); // Gb major's Cb reads as B — the engine's own quirk
+    // the pair round-trips for every position and key: the fallback guarantees the natural reads back
+    for (const fifths of [-7, -6, -3, 0, 2, 6, 7]) for (let d = 7; d <= 42; d++)
+      expect(midiToDia(diaToMidi(d, fifths), fifths)).toBe(d);
+  });
+});
+
+describe('scoreYToD', () => {
+  const P = scorePlane(400, 'grand', score([ev({}), ev({ staff: 2, step: 4, octave: 2, midi: 43 })]));
+  it('reads the staff position under a y, half a gap per degree', () => {
+    const t = P.staves[0];
+    expect(scoreYToD(t.top + 32, P, 'grand', 0)).toBe(30); // the bottom line: E4
+    expect(scoreYToD(t.top + 36, P, 'grand', 0)).toBe(29); // below it: D4
+    expect(scoreYToD(t.top + 40, P, 'grand', 0)).toBe(28); // the C4 ledger
+  });
+  it('the gap hands the pointer to the nearer staff, positions continue across it', () => {
+    const b = P.staves[1];
+    // 8 px above the bass staff's top line: C4, the first ledger above the bass
+    expect(scoreYToD(b.top - 8, P, 'grand', 0)).toBe(28);
+    // just above the treble staff's bottom line the treble still answers
+    expect(scoreYToD(P.staves[0].top + 44, P, 'grand', 0)).toBe(27); // B3
+  });
+  it('a single-staff layout reads the full pitch range (the engine notates every pitch there)', () => {
+    const one = scorePlane(400, 'treble', score([ev({})]));
+    expect(scoreYToD(one.staves[0].top + 56, one, 'treble', 0)).toBe(24); // below the staff: F3, unclamped
+    expect(scoreYToD(one.staves[0].top - 4, one, 'treble', 0)).toBe(39); // above it: G5, unclamped
+    const bass = scorePlane(400, 'bass', score([ev({ staff: 2, step: 4, octave: 2, midi: 43 })]));
+    expect(scoreYToD(bass.staves[0].top - 36, bass, 'bass', 0)).toBe(35); // the old B3 cap is gone: high positions read as written
+    expect(scoreYToD(bass.staves[0].top + 8, bass, 'bass', 0)).toBe(24); // inside it: untouched (F3)
   });
 });

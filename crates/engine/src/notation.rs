@@ -1431,6 +1431,36 @@ mod tests {
         }
     }
 
+    /// The Score view's editing inverse (scoreView.ts `diaToMidi`): a staff position reads as
+    /// its letter's pitch altered by the key signature — the same order tables `finish_measure`
+    /// seeds accidentals from — except where the pc-only spelling reads the altered pitch back
+    /// as another letter (Gb major's Cb is B to `spell`): there the position's natural is the
+    /// pitch. If this identity breaks, the editor would write notes the engine draws elsewhere.
+    #[test]
+    fn key_signature_pitch_at_every_diatonic_position_matches_the_tables() {
+        let sharp_order = [3u8, 0, 4, 1, 5, 2, 6]; // F C G D A E B
+        let flat_order = [6u8, 2, 5, 1, 4, 0, 3]; // B E A D G C F
+        for fifths in -7i8..=7 {
+            for d in 7i32..=42 {
+                let letter = d.rem_euclid(7) as u8;
+                let octave = d.div_euclid(7) as i8;
+                let alter = if fifths > 0 && sharp_order[..(fifths as usize)].contains(&letter) {
+                    1
+                } else if fifths < 0 && flat_order[..((-fifths) as usize)].contains(&letter) {
+                    -1
+                } else {
+                    0
+                };
+                let mut midi = letter_midi(letter, alter, octave).expect("the staff range stays in MIDI");
+                if alter != 0 && spell(midi, fifths < 0).0 != letter {
+                    midi = letter_midi(letter, 0, octave).expect("a natural is always in range");
+                }
+                let (back_letter, _, _) = spell(midi, fifths < 0);
+                assert_eq!(back_letter, letter, "d {d} fifths {fifths} midi {midi}");
+            }
+        }
+    }
+
     #[test]
     fn a_tie_over_the_barline_stays_in_one_voice_even_under_an_overlap() {
         // C4 holds beats 4–6 (crossing the barline); E4 sounds beats 3–5: C4's second
