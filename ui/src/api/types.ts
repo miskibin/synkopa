@@ -922,6 +922,8 @@ export type Op =
   | { op: 'putInsert'; insert: Insert }
   | { op: 'removeTrack'; id: Id }
   | { op: 'removeInsert'; id: Id }
+  /** Move an insert to place `to` in the mixer (the master stays first); its id, effects and routing go with it. */
+  | { op: 'moveInsert'; id: Id; to: number }
   | { op: 'putFx'; insertId: Id; fx: Fx; index?: number }
   | { op: 'removeFx'; fxId: Id }
   | { op: 'moveFx'; fxId: Id; to: number }

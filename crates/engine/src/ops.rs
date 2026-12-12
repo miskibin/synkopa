@@ -53,6 +53,13 @@ pub enum Op {
     RemoveInsert {
         id: Id,
     },
+    /// Move a mixer insert to position `to` in the mixer (FL's "move track left / right").
+    /// Its id, effects, routing and everything routed to it stay; only its number (its place
+    /// in `inserts`) changes. The master stays first: `to` is clamped to 1..=last.
+    MoveInsert {
+        id: Id,
+        to: usize,
+    },
     /// Insert or replace an effect. `index` places a new effect (default: end of chain).
     PutFx {
         insert_id: Id,
@@ -563,6 +570,20 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             }
             d.mixer = true;
             d.timeline = true;
+        }
+        Op::MoveInsert { id, to } => {
+            if *id == 0 {
+                return Err(OpError::Invalid("the master cannot be moved".into()));
+            }
+            let from = p.inserts.iter().position(|m| m.id == *id).ok_or(OpError::Missing { what: "insert", id: *id })?;
+            let to = (*to).clamp(1, p.inserts.len() - 1);
+            if from != to {
+                let m = p.inserts.remove(from);
+                p.inserts.insert(to, m);
+                // the mixer graph and the timeline's routes address inserts by position
+                d.mixer = true;
+                d.timeline = true;
+            }
         }
         Op::PutFx { insert_id, fx, index } => {
             validate_fx(fx)?;

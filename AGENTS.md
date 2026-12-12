@@ -4,6 +4,7 @@
 
 - Synkopa is a professional DAW. Solve the musician's actual problem; prefer a small complete feature over a broad shallow one. No placeholders, dead controls or disconnected mock UI.
 - Before claiming an issue, check comments and open PRs; comment on the issue to avoid duplicate work.
+- When an issue would benefit from a second opinion, you can ask CodeRabbit for a plan or targeted input in the issue thread. Keep the question open-ended; if the answer is vague, ask for exact code references, trade-offs, or tests. Verify suggestions against the current code and evidence rather than making assumptions about the model. CodeRabbit is optional and should not block progress.
 - For substantial changes (workflow, DSP, API/model, integration, dependency, UX, architecture or performance), research first, define acceptance criteria, then implement autonomously. Ask only about unresolved, costly trade-offs requiring the user's judgment. Keep unrelated ideas out of the PR.
 - Small fixes need local context, not market research. When unsure, treat the change as substantial.
 - Prefer FL Studio interaction conventions where appropriate. Compare Ableton and relevant specialist tools; inspect FL Studio directly if available. Use official manuals, credible user feedback, technical sources and benchmarks as appropriate. Explain why a solution works, distinguish evidence from inference, and adapt rather than cargo-cult.

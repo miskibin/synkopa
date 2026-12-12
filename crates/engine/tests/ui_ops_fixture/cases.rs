@@ -307,6 +307,12 @@ pub fn cases() -> Vec<Case> {
     c.push(("main", "removeFx refuses an unknown effect", vec![Op::RemoveFx { fx_id: 99 }]));
     c.push(("main", "moveFx reorders and clamps", vec![Op::MoveFx { fx_id: 901, to: 0 }, Op::MoveFx { fx_id: 903, to: 9 }]));
     c.push(("main", "moveFx refuses an unknown effect", vec![Op::MoveFx { fx_id: 99, to: 0 }]));
+    c.push(("main", "moveInsert moves an insert with its effects and routing", vec![Op::MoveInsert { id: 2, to: 1 }]));
+    c.push(("main", "moveInsert keeps the master first", vec![Op::MoveInsert { id: 2, to: 0 }]));
+    c.push(("main", "moveInsert clamps to the last place", vec![Op::MoveInsert { id: 1, to: 9 }]));
+    c.push(("main", "moveInsert to its own place changes nothing", vec![Op::MoveInsert { id: 1, to: 1 }]));
+    c.push(("main", "moveInsert refuses the master", vec![Op::MoveInsert { id: 0, to: 1 }]));
+    c.push(("main", "moveInsert refuses an unknown insert", vec![Op::MoveInsert { id: 9, to: 1 }]));
 
     // ---- patterns and channels
     c.push((
