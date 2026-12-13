@@ -191,6 +191,17 @@
         </section>
 
         <section>
+          <h2 id="browser">Try Synkopa in the browser</h2>
+          <p>To try Synkopa without installing it, open <a href="https://synkopa.vps3.simafri.cloud">synkopa.vps3.simafri.cloud</a>. It is the full Synkopa window, and every edit, play and export runs on a real Synkopa engine on our server. Each visitor gets an engine of their own. Sound starts after your first click or key press, about a tenth of a second behind the playhead plus your network delay.</p>
+          <ul>
+            <li><strong>File → Save</strong> downloads the <code>.synkopa</code> file. <strong>File → Open</strong> uploads one, so you can keep working in the desktop app.</li>
+            <li><strong>File → Export → Audio</strong> renders WAV, MP3 or FLAC on the server and downloads the file.</li>
+            <li>Import audio from your computer, or drag files onto the window. They are uploaded (32 MB at most). The Library has the Synkopa sample kits.</li>
+            <li>Not in the browser: the microphone and recording audio, plugins (VST3, CLAP, LV2), MIDI devices, your own Library folders, and stem, video and ZIP export. Download Synkopa for those.</li>
+            <li>The demo serves a few visitors at a time. A tab left idle for 30 minutes is disconnected; reload the page to start again. Save first, because nothing is kept on the server.</li>
+          </ul>
+        </section>
+        <section>
           <h2 id="buffer">Fix crackles and recording delay</h2>
           <p>Synkopa computes sound in small chunks, the <dfn>buffer</dfn>. A larger buffer gives the computer more time per chunk, so it crackles less, but everything you play or sing comes back a little later. That delay is called <dfn>latency</dfn>. Pick the smallest buffer that plays without crackles.</p>
 
