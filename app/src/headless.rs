@@ -54,7 +54,18 @@ impl Headless {
     pub(crate) fn new(project: Project) -> Self {
         let plugins = Plugins::headless();
         crate::plugins::register_bundled(None);
-        let engine = Engine::new(Project::empty(), plugins.factory());
+        let factory = plugins.factory();
+        Self::with_factory(project, plugins, factory)
+    }
+
+    /// The browser demo's host: no plugin is ever loaded (a project naming one gets a
+    /// missing-plugin placeholder), so a visitor's project cannot run code on the server.
+    pub(crate) fn without_plugins(project: Project) -> Self {
+        Self::with_factory(project, Plugins::headless(), Arc::new(wave_engine::NoPlugins))
+    }
+
+    fn with_factory(project: Project, plugins: Arc<Plugins>, factory: Arc<dyn wave_engine::PluginFactory>) -> Self {
+        let engine = Engine::new(Project::empty(), factory);
         // a fresh engine has no recording take: this cannot fail
         let _ = engine.new_project(project);
         Self { engine, plugins, model: Mutex::new(None), keys: Mutex::new(Default::default()), rt: Mutex::new(None) }

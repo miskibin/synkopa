@@ -52,8 +52,9 @@ jobs:
           PORT: "23017"
         run: |
           install -m 600 /dev/null ~/.ssh_demo_key && printf '%s\n' "$SSH_KEY" > ~/.ssh_demo_key
-          mkdir -p ~/.ssh && ssh-keyscan -p "$PORT" "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          SSH="ssh -i $HOME/.ssh_demo_key -o IdentitiesOnly=yes -p $PORT"
+          # the server's host key, pinned (not scanned): a spoofed host fails here instead of receiving the deploy
+          mkdir -p ~/.ssh && echo "[$HOST]:$PORT ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILZ42ORLuZpVV3oXFjfpAWxIQlybRGJW/wBdDq3cWqaX" >> ~/.ssh/known_hosts
+          SSH="ssh -i $HOME/.ssh_demo_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -p $PORT"
           rsync -az --delete -e "$SSH" deploy/web-demo/ root@$HOST:/srv/synkopa/deploy/
           rsync -az --delete -e "$SSH" app/resources/keys/ root@$HOST:/srv/synkopa/bin/keys/
           rsync -az --delete -e "$SSH" ui/dist/ root@$HOST:/srv/synkopa/ui.new/

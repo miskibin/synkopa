@@ -108,11 +108,17 @@ async function base64(f: File): Promise<string> {
 
 const unavailable = (what: string) => Promise.reject(new Error(`${what} is not available in the browser demo: download Synkopa for it`));
 
-/** Where the engine server is: `?engine=wss://…`, the build's `VITE_ENGINE_URL`, else this site's `/engine`. */
+/** Where the engine server is: the build's `VITE_ENGINE_URL` (a path on this site, or a ws(s) URL).
+ *  `?engine=ws://…` picks another one in development builds only: on the public demo a shared
+ *  link must not send a visitor's projects to someone else's server. */
 export function engineUrl(): string | null {
   const q = new URLSearchParams(location.search).get('engine');
-  if (q) return q;
-  const env = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_ENGINE_URL;
+  if (q && import.meta.env.DEV) return q;
+  const env: unknown = import.meta.env.VITE_ENGINE_URL;
+  return engineUrlFrom(typeof env === 'string' ? env : undefined);
+}
+
+export function engineUrlFrom(env: string | undefined): string | null {
   if (!env) return null;
   if (env.startsWith('ws')) return env;
   return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${env}`;
@@ -163,9 +169,16 @@ export async function webBackend(url: string): Promise<Backend> {
     };
   });
   closed.catch(() => {});
+  // the server says `ready` once this visitor's engine is set up, or `busy` when it is full
   await new Promise<void>((res, rej) => {
-    ws.onopen = () => res();
+    const offReady = () => { listeners.get('ready')?.clear(); listeners.get('busy')?.clear(); };
+    (listeners.get('ready') ?? listeners.set('ready', new Set()).get('ready')!).add(() => { offReady(); res(); });
+    (listeners.get('busy') ?? listeners.set('busy', new Set()).get('busy')!).add(n => {
+      offReady();
+      rej(new Error(`The browser demo is full right now (${n} people are using it). Try again in a few minutes, or download Synkopa.`));
+    });
     ws.onerror = () => rej(new Error(`cannot reach the Synkopa engine at ${url}`));
+    closed.catch(rej);
   });
 
   const invoke = <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
@@ -219,20 +232,26 @@ export async function webBackend(url: string): Promise<Backend> {
     pickCoverArt: () => unavailable('Cover art'),
     async projectOpen(path) {
       if (path) return unavailable('Opening a project by path');
-      const files = await pickFiles('.synkopa,application/json', false);
+      const files = await pickFiles('.synkopa,.zip,application/json,application/zip', false);
       if (!files) return { cancelled: true } as OpenResult;
       const f = files[0];
       return invoke<OpenResult>('web_project_open', { name: f.name, data: await base64(f) });
     },
     async projectSave() {
-      const bytes = new Uint8Array(await invoke<ArrayBuffer>('web_project_save'));
-      const name = `${(document.title.split(/ [—-] /)[0] || 'Song').replace(/[^\w .-]+/g, '').trim() || 'Song'}.synkopa`;
-      download(bytes, name, 'application/json');
+      // [kind][file]: 0 = a .synkopa, 1 = a project ZIP carrying the audio you imported
+      const buf = await invoke<ArrayBuffer>('web_project_save');
+      const zip = new Uint8Array(buf, 0, 1)[0] === 1;
+      const stem = (document.title.split(/ [—-] /)[0] || 'Song').replace(/[^\w .-]+/g, '').trim() || 'Song';
+      const name = `${stem}.${zip ? 'zip' : 'synkopa'}`;
+      download(new Uint8Array(buf.slice(1)), name, zip ? 'application/zip' : 'application/json');
       return { path: name } as SaveResult;
     },
     projectExportZip: () => unavailable('Project ZIP export'),
     async exportAudio(opts) {
-      const buf = await invoke<ArrayBuffer>('web_export_audio', { ...opts });
+      const r = await invoke<ArrayBuffer | ExportResult>('web_export_audio', { ...opts });
+      // a cancelled export answers { cancelled: true } instead of a file
+      if (!(r instanceof ArrayBuffer)) return r;
+      const buf = r;
       const len = new DataView(buf).getUint32(0, true);
       const report = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, len))) as Record<string, unknown>;
       const ext = (opts as { format?: string }).format ?? 'wav';
@@ -255,15 +274,14 @@ export async function webBackend(url: string): Promise<Backend> {
     transportStop: async () => { const r = await engine.transportStop(); player.flush(); return r; },
     transportSilence: async () => { const r = await engine.transportSilence(); player.flush(); return r; },
     async importAudio(a) {
-      // library sounds are on the server already; only the visitor's own files are uploaded
-      if (!a.paths.some(p => picked.has(p))) return engine.importAudio(a);
-      const out: Awaited<ReturnType<Backend['importAudio']>>[] = [];
-      for (const key of a.paths) {
-        const f = picked.get(key);
-        if (!f) return unavailable('Importing library sounds together with your own files');
-        out.push(await invoke('web_import_audio', { name: f.name, data: await base64(f), track: a.track ?? null, beat: a.beat ?? null, step: a.step ?? true, fit: a.fit ?? false }));
+      // the visitor's own files are uploaded first; then all of them (and any library sounds)
+      // import as one batch: one undo step, laid out across tracks like the desktop
+      const paths: string[] = [];
+      for (const p of a.paths) {
+        const f = picked.get(p);
+        paths.push(f ? (await invoke<{ path: string }>('web_upload', { name: f.name, data: await base64(f) })).path : p);
       }
-      return out[out.length - 1];
+      return engine.importAudio({ ...a, paths });
     },
   };
 }
