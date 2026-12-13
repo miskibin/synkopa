@@ -176,12 +176,14 @@ pub fn register_bundled(resource_dir: Option<std::path::PathBuf>) {
 
 /// The error of a plugin that has no window of its own (Synkopa Demo Synth): the UI matches its
 /// prefix (`wave_engine::errors::ERR_NO_EDITOR`, pinned by `src/ui_prefixes_tests.rs`).
-/// Opening the window of a plugin that runs in a separate process.
-pub const ISOLATED_NO_WINDOW: &str =
-    "ISOLATED_WINDOW: its own window cannot be shown while it runs in a separate process; its parameters are in Synkopa's window, where Separate process can be turned off";
 pub const NO_EDITOR: &str = "NO_EDITOR: this plugin has no window of its own; its parameters are listed below";
 
-fn vst3_editor_error(e: wave_vst3::Vst3Error) -> String {
+/// A question about a plugin's window in another process: answered at once by a healthy host.
+pub const WINDOW_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+/// Opening it: the plugin builds its interface, which can take a while the first time.
+pub const WINDOW_OPEN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+pub(crate) fn vst3_editor_error(e: wave_vst3::Vst3Error) -> String {
     match e {
         // the UI recognises this one: it turns the button into a note instead of an error
         wave_vst3::Vst3Error::NoEditor => NO_EDITOR.to_string(),
@@ -189,7 +191,7 @@ fn vst3_editor_error(e: wave_vst3::Vst3Error) -> String {
     }
 }
 
-fn clap_editor_error(e: wave_clap::ClapError) -> String {
+pub(crate) fn clap_editor_error(e: wave_clap::ClapError) -> String {
     match e {
         wave_clap::ClapError::NoEditor => NO_EDITOR.to_string(),
         e => e.to_string(),
@@ -853,8 +855,55 @@ impl Plugins {
             Handle::Vst3(h) => h.is_editor_open(),
             Handle::Clap(h) => h.is_editor_open(),
             Handle::Lv2(h) => h.is_editor_open(),
-            Handle::Isolated(_) => false,
+            Handle::Isolated(h) => {
+                h.ui(serde_json::json!({ "op": "isOpen" }), WINDOW_CALL_TIMEOUT).ok().and_then(|v| v.as_bool()) == Some(true)
+            }
         })
+    }
+
+    /// The host of the plugin of `fx` when it runs in a separate process: its window is
+    /// there, so the header calls go to it.
+    pub fn isolated_host(&self, fx: Id) -> Option<wave_plugin_sandbox::Host> {
+        match self.handles.lock().get(&fx)? {
+            Handle::Isolated(h) => Some(h.clone()),
+            _ => None,
+        }
+    }
+
+    /// Every plugin host running (the typing keyboard's state goes to each).
+    pub fn isolated_hosts(&self) -> Vec<wave_plugin_sandbox::Host> {
+        self.handles.lock().values().filter_map(|h| if let Handle::Isolated(h) = h { Some(h.clone()) } else { None }).collect()
+    }
+
+    /// The plugin's window in its own process: opened or closed there, its header's clicks
+    /// brought back as the same events an in-process window sends. Never on the UI thread:
+    /// a stuck host must not hold up Synkopa's window.
+    fn isolated_editor(
+        host: &wave_plugin_sandbox::Host,
+        app: &tauri::AppHandle,
+        fx: Id,
+        open: bool,
+        label: wave_plugin_windows::Label,
+        pinned: bool,
+        keys_to_plugin: bool,
+    ) -> Result<(), String> {
+        if !open {
+            return host.ui(serde_json::json!({ "op": "close", "tag": fx }), WINDOW_CALL_TIMEOUT).map(|_| ());
+        }
+        host.set_event_handler(crate::plugin_header::host_events(app.clone()));
+        // the host's window may come to the front (Windows keeps it with the clicked process)
+        wave_plugin_windows::host_process::allow_foreground(Some(host.pid()));
+        let owner = app.try_state::<wave_plugin_windows::Service>().map(|w| w.owner_window()).filter(|o| *o != 0);
+        let call = serde_json::json!({
+            "op": "open", "tag": fx, "title": label.title, "subtitle": label.subtitle, "pinned": pinned,
+            "keysToPlugin": keys_to_plugin,
+            "typing": wave_plugin_windows::keys::typing_keyboard(), "scale": wave_plugin_windows::keys::scale_layout(),
+            // X11 keeps it above Synkopa's window without tying the processes together; on
+            // Windows an owner in another process would (see `host_process`)
+            "owner": if cfg!(target_os = "linux") { owner } else { None },
+        });
+        // a plugin may take a while to build its window the first time
+        host.ui(call, crate::plugins::WINDOW_OPEN_TIMEOUT).map(|_| ())
     }
 
     /// Open (or bring forward) or close the plugin's own window, under Synkopa's header showing
@@ -870,13 +919,15 @@ impl Plugins {
         keys_to_plugin: bool,
     ) -> Result<(), String> {
         let h = self.handle(fx)?;
+        if let Handle::Isolated(host) = &h {
+            return Self::isolated_editor(host, app, fx, open, label, pinned, keys_to_plugin);
+        }
         if open {
             let has = match &h {
                 Handle::Vst3(h) => h.has_editor(),
                 Handle::Clap(h) => h.has_editor(),
                 Handle::Lv2(h) => h.has_editor(),
-                // not NO_EDITOR: the plugin has a window, which the UI must not learn it lacks
-                Handle::Isolated(_) => return Err(ISOLATED_NO_WINDOW.into()),
+                Handle::Isolated(_) => unreachable!("answered above"),
             };
             if !has {
                 return Err(NO_EDITOR.into());
@@ -904,8 +955,7 @@ impl Plugins {
                 (Handle::Clap(h), false) => h.close_editor().map_err(clap_editor_error),
                 (Handle::Lv2(h), true) => h.open_editor(&w, &label),
                 (Handle::Lv2(h), false) => h.close_editor(),
-                (Handle::Isolated(_), true) => Err(ISOLATED_NO_WINDOW.into()),
-                (Handle::Isolated(_), false) => Ok(()),
+                (Handle::Isolated(_), _) => Ok(()),
             };
             if opening && r.is_err() {
                 wave_plugin_windows::set_keys_to_plugin(fx, false);

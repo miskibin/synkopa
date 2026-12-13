@@ -45,8 +45,9 @@ use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFloatingWindowLevel, NSGraphicsContext, NSResponder,
-    NSScreen, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow, NSWindowCollectionBehavior, NSWindowDelegate, NSWindowStyleMask,
+    NSBackingStoreType, NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFloatingWindowLevel, NSGraphicsContext, NSNormalWindowLevel,
+    NSResponder, NSScreen, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow, NSWindowCollectionBehavior, NSWindowDelegate,
+    NSWindowStyleMask,
 };
 use objc2_core_foundation::CFData;
 use objc2_core_graphics::{
@@ -321,8 +322,8 @@ pub(crate) fn create_window(
     window.setOpaque(true);
     window.setBackgroundColor(Some(&NSColor::blackColor()));
     window.setMovableByWindowBackground(false);
-    window.setLevel(NSFloatingWindowLevel);
-    window.setHidesOnDeactivate(true);
+    window.setLevel(if crate::host_process::detached() { NSNormalWindowLevel } else { NSFloatingWindowLevel });
+    window.setHidesOnDeactivate(!crate::host_process::detached());
     window.setCollectionBehavior(NSWindowCollectionBehavior::FullScreenAuxiliary);
     let min = state.min_size;
     window.setContentMinSize(NSSize::new(f64::from(min.width), f64::from(min.height) + hh));
@@ -462,11 +463,46 @@ pub(crate) fn refresh_header(handle: isize, f: &dyn Fn(&WindowState)) {
 
 /// Pinned: stays visible (and floating) while another app is active. Unpinned: floats over
 /// Synkopa's windows only while Synkopa is the active app.
+/// In a plugin host process ([`crate::host_process`]) Synkopa is another app: unpinned, the
+/// window is an ordinary one (Synkopa's can cover it) and never hides with the host.
 pub(crate) fn set_always_on_top(handle: isize, pinned: bool) {
     let Some(m) = mac(handle) else { return };
     m.state.set_pinned_state(pinned);
-    m.window.setHidesOnDeactivate(!pinned);
+    if crate::host_process::detached() {
+        m.window.setLevel(if pinned { NSFloatingWindowLevel } else { NSNormalWindowLevel });
+        m.window.setHidesOnDeactivate(false);
+    } else {
+        m.window.setHidesOnDeactivate(!pinned);
+    }
     m.header.setNeedsDisplay(true);
+}
+
+/// The plugin host process's own `NSApplication` ([`crate::host_process`]).
+pub(crate) mod host {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEventMask};
+    use objc2_foundation::{NSDate, NSDefaultRunLoopMode};
+
+    pub fn prepare() {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        let app = NSApplication::sharedApplication(mtm);
+        // no Dock icon, no menu bar; its windows still become key when clicked
+        app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+        app.finishLaunching();
+    }
+
+    pub fn pump() {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        let app = NSApplication::sharedApplication(mtm);
+        let past = NSDate::distantPast();
+        for _ in 0..256 {
+            // SAFETY: the main thread's queue; the mode is a valid global.
+            let event =
+                unsafe { app.nextEventMatchingMask_untilDate_inMode_dequeue(NSEventMask::Any, Some(&past), NSDefaultRunLoopMode, true) };
+            let Some(event) = event else { break };
+            app.sendEvent(&event);
+        }
+    }
 }
 
 pub(crate) fn request_close(handle: isize) {

@@ -29,9 +29,9 @@ pub mod protocol;
 pub mod server;
 pub mod shm;
 
-pub use client::{describe_exit, Audio as IsolatedAudio, Host, IsolatedEffect, IsolatedInstrument, Life, Spawn};
+pub use client::{describe_exit, Audio as IsolatedAudio, EventHandler, Host, IsolatedEffect, IsolatedInstrument, Life, Spawn};
 pub use protocol::OpenSpec;
-pub use server::{post_to_main, requested, serve_if_requested, Audio, Control, Loaded, OpenFn};
+pub use server::{post_to_main, requested, send_event, serve_if_requested, Audio, Control, Loaded, OpenFn};
 
 /// The worker tag (`WAVE_SCAN_WORKER=plugin-host`) that makes Synkopa's executable a plugin host.
 pub const FORMAT: &str = "plugin-host";

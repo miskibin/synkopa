@@ -96,6 +96,9 @@ impl Life {
 }
 
 type Waiter = mpsc::SyncSender<Result<serde_json::Value, String>>;
+/// What the parent does with a host's [`protocol::Event`]s; runs on the host's reader thread.
+pub type EventHandler = Arc<dyn Fn(serde_json::Value) + Send + Sync>;
+type Events = Arc<Mutex<Option<EventHandler>>>;
 
 /// The control side of one host process.
 struct Conn {
@@ -103,6 +106,7 @@ struct Conn {
     pid: u32,
     stdin: Mutex<Option<ChildStdin>>,
     waiting: Arc<Mutex<HashMap<u64, Waiter>>>,
+    events: Events,
     next: AtomicU64,
     life: Arc<Life>,
 }
@@ -207,10 +211,18 @@ impl Host {
         let pid = child.id();
         let stdout = child.stdout.take().ok_or("no pipe from the plugin process")?;
         let stdin = child.stdin.take();
-        spawn_reader(stdout, waiting.clone());
+        let events: Events = Arc::default();
+        spawn_reader(stdout, waiting.clone(), events.clone());
         spawn_watcher(child, life.clone(), name.clone());
-        let conn =
-            Arc::new(Conn { name: name.clone(), pid, stdin: Mutex::new(stdin), waiting, next: AtomicU64::new(1), life: life.clone() });
+        let conn = Arc::new(Conn {
+            name: name.clone(),
+            pid,
+            stdin: Mutex::new(stdin),
+            waiting,
+            events,
+            next: AtomicU64::new(1),
+            life: life.clone(),
+        });
         let (instrument, offline) = (spec.instrument, spec.offline);
         let opened = conn.request(Request::Open { spec, block: block_name, bell_req: req_name, bell_done: done_name }, OPEN_TIMEOUT);
         // mapped by the host (or never will be): the name is no longer needed
@@ -279,6 +291,18 @@ impl Host {
             && self.conn.request(Request::StateChanged, Duration::from_secs(2)).ok().and_then(|v| v.as_bool()) == Some(true)
     }
 
+    /// Ask the host about the plugin's window ([`crate::Control::ui`]): `call` and the answer
+    /// are the application's own JSON. Fails at once once the host is gone.
+    pub fn ui(&self, call: serde_json::Value, timeout: Duration) -> Result<serde_json::Value, String> {
+        self.conn.request(Request::Ui { call }, timeout)
+    }
+
+    /// Where the host's unasked messages go ([`crate::send_event`]), replacing an earlier
+    /// handler. It runs on a reader thread: keep it short and never block on this host there.
+    pub fn set_event_handler(&self, handler: EventHandler) {
+        *self.conn.events.lock() = Some(handler);
+    }
+
     /// The shared fate of this host, for callers that poll it cheaply.
     pub fn life(&self) -> Arc<Life> {
         self.conn.life.clone()
@@ -286,7 +310,7 @@ impl Host {
 }
 
 /// Reads the host's replies and hands each to whoever waits for it.
-fn spawn_reader(stdout: std::process::ChildStdout, waiting: Arc<Mutex<HashMap<u64, Waiter>>>) {
+fn spawn_reader(stdout: std::process::ChildStdout, waiting: Arc<Mutex<HashMap<u64, Waiter>>>, events: Events) {
     let spawned = std::thread::Builder::new().name("wave-plugin-host-reader".into()).spawn(move || {
         let mut r = BufReader::new(stdout);
         let mut line = String::new();
@@ -296,7 +320,15 @@ fn spawn_reader(stdout: std::process::ChildStdout, waiting: Arc<Mutex<HashMap<u6
                 Ok(0) | Err(_) => break,
                 Ok(_) => {}
             }
-            let Some(reply) = protocol::parse::<Reply>(&line) else { continue };
+            let Some(reply) = protocol::parse::<Reply>(&line) else {
+                if let Some(e) = protocol::parse::<protocol::Event>(&line) {
+                    let handler = events.lock().clone();
+                    if let Some(h) = handler {
+                        h(e.event);
+                    }
+                }
+                continue;
+            };
             if let Some(w) = waiting.lock().remove(&reply.id) {
                 let r = match (reply.ok, reply.err) {
                     (_, Some(e)) => Err(e),

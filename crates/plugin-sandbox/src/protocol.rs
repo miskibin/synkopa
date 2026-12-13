@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 pub const PREFIX: &str = "WAVE-HOST ";
 /// Bumped when a message changes shape; checked in the `open` reply.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// The plugin to host and how.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -56,6 +56,9 @@ pub enum Request {
     Latency,
     /// Whether the state may have changed since the last ask (clears the flag).
     StateChanged,
+    /// The plugin's own window and what goes with it (open, close, place, the header's
+    /// strip): `call` is the application's own JSON, handed to [`crate::Control::ui`].
+    Ui { call: serde_json::Value },
     /// Free the plugin and exit.
     Shutdown,
 }
@@ -74,6 +77,13 @@ pub struct Reply {
     pub ok: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub err: Option<String>,
+}
+
+/// A line the host sends unasked (the user clicked something in the plugin's window): the
+/// application's own JSON. It has no `id`, so it never reads as a [`Reply`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Event {
+    pub event: serde_json::Value,
 }
 
 /// The answer to [`Request::Open`].
@@ -118,5 +128,10 @@ mod tests {
         assert_eq!(after_junk.id, 7);
         let r: Reply = parse(&line(&Reply { id: 7, ok: None, err: Some("no".into()) })).unwrap();
         assert_eq!(r.err.as_deref(), Some("no"));
+        // an event is not a reply, and a reply is not an event
+        let ev = line(&Event { event: serde_json::json!({ "kind": "settings" }) });
+        assert!(parse::<Reply>(&ev).is_none());
+        assert_eq!(parse::<Event>(&ev).unwrap().event["kind"], "settings");
+        assert!(parse::<Event>(&line(&Reply { id: 1, ok: None, err: None })).is_none());
     }
 }

@@ -1,7 +1,6 @@
 {
   "exists": "EXISTS:",
   "invalidTarget": "INVALID_TARGET:",
-  "isolatedWindow": "ISOLATED_WINDOW:",
   "noEditor": "NO_EDITOR:",
   "noStemModel": "STEM_MODEL_MISSING:",
   "noStructureModel": "STRUCTURE_MODEL_MISSING:",

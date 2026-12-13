@@ -77,7 +77,7 @@ wave-video.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 tauri-plugin-single-instance = "2.5"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_Debug", "Win32_System_Threading"] }
 
 # Plugin windows on Linux: GTK's glib loop runs them and the plugins' IRunLoop; the main
 # window's X11 id keeps them above it (the versions Tauri itself uses).
@@ -87,6 +87,10 @@ gtk = "0.18"
 gdkx11 = "0.18"
 libloading = "0.9"
 webkit2gtk = "2"
+
+# tests/plugin_host_process.rs finds and clicks a plugin host's window like a user (XTEST)
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+x11rb = { version = "0.13", features = ["xtest"] }
 
 [dependencies.wave-loop-sketchpad]
 path = "../crates/loop-sketchpad"

@@ -1380,5 +1380,7 @@ export const unsafeReason = (err: string | undefined) => marked(err, UNSAFE_PLUG
 export const stoppedReason = (err: string | undefined) => marked(err, PLUGIN_STOPPED);
 /** An `fxErrors` sentence as a person reads it: without either marker. */
 export const loadErrorText = (err: string) => stoppedReason(err) ?? unsafeReason(err) ?? err;
+/** {@link loadErrorText} for the middle of a sentence ("Not loaded …: {e}. The channel …"): without its own final full stop. */
+export const loadErrorClause = (err: string) => loadErrorText(err).replace(/\.\s*$/, '');
 /** Which plugin "Run in a separate process" is about: the one a slot (effect or plugin channel) hosts, or one named outright (a crash suspect). */
 export type PluginWho = { fxId: Id } | { format: string; cid: string; path: string };

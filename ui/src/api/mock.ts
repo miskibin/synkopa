@@ -23,7 +23,7 @@ import { FACTORY_FILES, FACTORY_KIT, FACTORY_LISTED_FILES, factoryFile, LIB_SCHE
 
 /** Reverb mix (%) the engine computes for the research plate at a -18 dB send (autovocal::reverb_mix_for_send). */
 const MOCK_REVERB_MIX = 37.2;
-import { ERR_EXISTS, ERR_INVALID_TARGET, ERR_ISOLATED_WINDOW, ERR_NO_CHORD_MODEL, ERR_NO_STRUCTURE_MODEL, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_REVISION_CONFLICT, VARY_CLIP_CHANGED } from './errors';
+import { ERR_EXISTS, ERR_INVALID_TARGET, ERR_NO_CHORD_MODEL, ERR_NO_STRUCTURE_MODEL, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_REVISION_CONFLICT, VARY_CLIP_CHANGED } from './errors';
 import { chordName, chordsIn, keyUsesFlats, simpleQuality, voiceChord } from '../lib/chords';
 import { findChordLoops, fitBars, nameChordLoops } from '../lib/chordLoops';
 import { projectEq } from '../lib/projectEq';
@@ -4013,7 +4013,6 @@ export class MockBackend implements Backend {
     const pl = this.hosted(fxId);
     if (!pl) throw new Error(`${fxId} is not a loaded plugin effect or instrument`);
     if (open && /demo synth/i.test(pl.name)) throw new Error(ERR_NO_EDITOR + ' this plugin has no window of its own; its parameters are listed below');
-    if (open && this.isolated.has(this.isoKey(pl))) throw new Error(ERR_ISOLATED_WINDOW + " its own window cannot be shown while it runs in a separate process; its parameters are in Synkopa's window, where Separate process can be turned off");
     if (open) {
       if (!this.editors.has(fxId)) this.editorKeys.set(fxId, !!keysToPlugin);
       this.editors.set(fxId, label ?? { title: '', subtitle: '' });
@@ -4137,8 +4136,9 @@ export class MockBackend implements Backend {
     if (isolated) this.isolated.add(key); else this.isolated.delete(key);
     // every slot with the plugin reloads now: a fresh instance, nothing stopped or held
     const same = (p?: PluginRef) => !!p && this.isoKey(p) === key;
-    for (const f of this.p.inserts.flatMap(m => m.fx)) if (same(f.plugin)) { this.stopped.delete(f.id); this.held.delete(this.heldKey(f.id, f.plugin!, false)); }
-    for (const c of this.p.channels ?? []) if (c.kind === 'plugin' && same(c.plugin)) { this.stopped.delete(c.id); this.held.delete(this.heldKey(c.id, c.plugin, true)); }
+    // (the old instance's window goes with it, as the engine's does)
+    for (const f of this.p.inserts.flatMap(m => m.fx)) if (same(f.plugin)) { this.stopped.delete(f.id); this.editors.delete(f.id); this.held.delete(this.heldKey(f.id, f.plugin!, false)); }
+    for (const c of this.p.channels ?? []) if (c.kind === 'plugin' && same(c.plugin)) { this.stopped.delete(c.id); this.editors.delete(c.id); this.held.delete(this.heldKey(c.id, c.plugin, true)); }
     this.emit('state', this.dto());
     return isolated;
   }
@@ -4154,6 +4154,8 @@ export class MockBackend implements Backend {
     const plugin = this.slotPlugin(fxId);
     if (!this.isolated.has(this.isoKey(plugin))) throw new Error(`${plugin.name} does not run in a separate process`);
     this.stopped.set(fxId, plugin.name);
+    // its window was in that process
+    this.editors.delete(fxId);
     this.emit('state', this.dto());
   }
   /** Test hook: the plugins the last (pretend) session had loaded when it died (asked once at start:

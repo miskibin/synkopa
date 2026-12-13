@@ -424,6 +424,11 @@ impl Service {
         self.owner_window.store(handle, Ordering::Relaxed);
     }
 
+    /// The window set with [`set_owner_window`](Self::set_owner_window), 0 for none. Any thread.
+    pub fn owner_window(&self) -> isize {
+        self.owner_window.load(Ordering::Relaxed)
+    }
+
     /// What a click on a header's gear does: called on the UI thread with the window's
     /// [`WindowOptions::tag`]. Call on the UI thread.
     pub fn set_settings_handler(&self, handler: Rc<dyn Fn(u64)>) {

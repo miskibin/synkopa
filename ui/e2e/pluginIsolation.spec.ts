@@ -29,8 +29,8 @@ test('a crashing plugin runs in a separate process, stops there, and reloads', a
   await pollEngine(app, s => s.fxErrors?.[added.id]).toBeUndefined();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect(win.getByRole('button', { name: 'Load anyway' })).toBeHidden();
-  // its own window is not shown there, and the window says so instead of offering it
-  await expect(win.getByText('Window not shown')).toBeVisible();
+  // its own window opens from there too
+  await expect(win.getByRole('button', { name: /Show plugin window|Close plugin window/ })).toBeVisible();
 
   // its process stops: Synkopa keeps running, the slot says so and offers Reload
   await app.evaluate(id => (window as unknown as Mock).__waveMock.mockPluginStop(id), added.id);

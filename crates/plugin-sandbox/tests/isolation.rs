@@ -15,7 +15,7 @@ const TEST_HOST: &str = "WAVE_SANDBOX_TEST_HOST";
 #[test]
 fn host_entry() {
     if std::env::var_os(TEST_HOST).is_some() {
-        wave_plugin_sandbox::serve_if_requested(open_test_plugin, || {});
+        wave_plugin_sandbox::serve_if_requested(open_test_plugin, || std::time::Duration::from_millis(10));
         unreachable!("serve_if_requested exits the process");
     }
 }
@@ -120,6 +120,17 @@ impl Control for GainControl {
     }
     fn latency(&self) -> usize {
         LATENCY
+    }
+    /// The window calls: `echo` answers with its value and also sends it back unasked, the
+    /// way a click in the plugin's window reaches the parent.
+    fn ui(&self, call: serde_json::Value) -> Result<serde_json::Value, String> {
+        match call["op"].as_str() {
+            Some("echo") => {
+                assert!(wave_plugin_sandbox::send_event(serde_json::json!({ "echoed": call["v"] })));
+                Ok(call["v"].clone())
+            }
+            _ => Err("unknown call".into()),
+        }
     }
 }
 
@@ -231,6 +242,24 @@ fn state_parameters_and_latency_go_through_the_control_channel() {
     let (_h2, IsolatedAudio::Effect(mut fx2)) = Host::open(&spawn(), s).unwrap() else { panic!() };
     let (l, _) = run(&mut fx2, 16, 0);
     assert_eq!(l, signal(16, 0).iter().map(|x| x * 0.125).collect::<Vec<_>>());
+}
+
+#[test]
+fn window_calls_are_answered_and_the_host_reports_clicks_unasked() {
+    let (host, _fx) = effect("gain", 64);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let tx = std::sync::Mutex::new(tx);
+    host.set_event_handler(Arc::new(move |e| {
+        let _ = tx.lock().unwrap().send(e);
+    }));
+    let answer = host.ui(serde_json::json!({ "op": "echo", "v": 42 }), Duration::from_secs(5)).unwrap();
+    assert_eq!(answer, 42);
+    assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap()["echoed"], 42);
+    assert_eq!(host.ui(serde_json::json!({ "op": "nope" }), Duration::from_secs(5)).unwrap_err(), "unknown call");
+    // a host without a handler drops its events and goes on answering
+    let (quiet, _fx2) = effect("gain", 64);
+    assert_eq!(quiet.ui(serde_json::json!({ "op": "echo", "v": 1 }), Duration::from_secs(5)).unwrap(), 1);
+    assert_eq!(quiet.latency(), LATENCY);
 }
 
 #[test]

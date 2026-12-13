@@ -643,8 +643,18 @@ or `wave_lv2::instantiate`. A plugin that does not load (not installed, refused)
   `PLUGIN_STOPPED: ` in `fx_errors` (`PluginFactory::failures`, polled by housekeeping);
   `plugin_reload` (`Engine::reload_plugin`) makes the slot again from its latest state. An
   offline render whose own host stops fails with the reason instead of writing silence
-  (`processor::watch_offline_failure`). Not yet: the plugin's own window (Synkopa's window shows
-  its parameters).
+  (`processor::watch_offline_failure`). The plugin's own window lives in the host too
+  (`plugin_host::ui`): the host prepares its UI loop at start (`wave_plugin_windows::host_process`:
+  per-monitor DPI on Windows, an accessory `NSApplication` on macOS, a `PollLoop` installed as the
+  run loop on Linux) and pumps it between messages, every 4 ms while a window is open. The
+  parent's `Plugins::editor` and the header commands (`plugin_editor_rect`, `_show`,
+  `plugin_header_state`, `plugin_typing_keys`) send `Request::Ui` calls (`open`, `close`,
+  `isOpen`, `rect`, `show`, `strip`, `keys`) from the command's thread, never the UI thread; the
+  header's clicks come back as unasked `Event` lines and are emitted as the same `plugin-settings`,
+  `plugin-pin`, `plugin-key`, `plugin-keys` and `plugin-chan` events (`plugin_header::host_events`).
+  Only X11 gets Synkopa's window as owner: a cross-process owner on Windows ties the two input
+  queues together, so such a window is unowned there (and on macOS) and stays on top only when
+  pinned.
 * **Crash record** (`crates/crash-record`, `plugins::record_crashes`). At start the app hands
   back the previous session's `crash-record.txt` and arms a handler: on Linux a signal handler
   (SEGV, BUS, ILL, FPE, ABRT) writes the signal, thread name, faulting address, the stack's

@@ -92,26 +92,22 @@ describe('plugin windows (FL wrapper)', () => {
     expect(fell).toBe(true);
   });
 
-  it('a plugin in a separate process opens Synkopa\'s window quietly, and is not remembered as windowless', async () => {
+  it('a plugin in a separate process opens its own window there; switching it closes the old instance\'s window', async () => {
     const m = insert();
     A.addPlugin(m.id, vst3('Surge XT'));
     await sync();
     const f = store.S.project.inserts.find(x => x.id === m.id)!.fx.at(-1)!;
     await vi.waitFor(() => expect(pw.editorOpen(f.id)).toBe(true));
-    await pw.closeEditor(f.id);
+    // the instance it belonged to is replaced: the window is gone, and Synkopa notices
     await mock.pluginIsolation({ fxId: f.id }, true);
     await sync();
-    const readout = ui.U.readout;
-    let fell = false;
-    await pw.showPlugin(f.id, () => { fell = true; });
-    expect(fell).toBe(true);
-    expect(pw.editorOpen(f.id)).toBe(false);
-    expect(ui.U.readout).toBe(readout);
-    expect(pw.knownWithoutEditor(f.plugin)).toBe(false);
-    // back inside Synkopa, its own window opens again
-    await mock.pluginIsolation({ fxId: f.id }, false);
+    await vi.waitFor(() => expect(pw.editorOpen(f.id)).toBe(false), { timeout: 3000 });
     await pw.showPlugin(f.id, () => { throw new Error('no fallback expected'); });
     expect(pw.editorOpen(f.id)).toBe(true);
+    expect(pw.knownWithoutEditor(f.plugin)).toBe(false);
+    // its process stops: so does its window
+    mock.mockPluginStop(f.id);
+    await vi.waitFor(() => expect(pw.editorOpen(f.id)).toBe(false), { timeout: 3000 });
   });
 
   it('a plugin instrument\'s header names the channel', async () => {

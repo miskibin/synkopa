@@ -9,21 +9,18 @@
 
 use serde_json::json;
 use wave_engine::errors::{
-    ERR_EXISTS, ERR_INVALID_TARGET, ERR_ISOLATED_WINDOW, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_NO_STRUCTURE_MODEL, ERR_REVISION_CONFLICT,
-    VARY_CLIP_CHANGED,
+    ERR_EXISTS, ERR_INVALID_TARGET, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_NO_STRUCTURE_MODEL, ERR_REVISION_CONFLICT, VARY_CLIP_CHANGED,
 };
 
 #[test]
 fn the_ui_error_prefix_fixture_matches() {
     // plugins.rs's full message must keep starting with the shared prefix
     assert!(crate::plugins::NO_EDITOR.starts_with(ERR_NO_EDITOR), "{}", crate::plugins::NO_EDITOR);
-    assert!(crate::plugins::ISOLATED_NO_WINDOW.starts_with(ERR_ISOLATED_WINDOW), "{}", crate::plugins::ISOLATED_NO_WINDOW);
     let fixture = json!({
         "exists": ERR_EXISTS,
         "revisionConflict": ERR_REVISION_CONFLICT,
         "invalidTarget": ERR_INVALID_TARGET,
         "noEditor": ERR_NO_EDITOR,
-        "isolatedWindow": ERR_ISOLATED_WINDOW,
         "noStemModel": ERR_NO_STEM_MODEL,
         "noStructureModel": ERR_NO_STRUCTURE_MODEL,
         "varyClipChanged": VARY_CLIP_CHANGED,

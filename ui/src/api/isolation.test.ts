@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { MockBackend } from './mock';
-import { PLUGIN_STOPPED, stoppedReason, unsafeReason } from './types';
+import { loadErrorClause, PLUGIN_STOPPED, stoppedReason, unsafeReason } from './types';
 
 // the mock publishes itself on `window` for dev tools; node has none
 beforeAll(() => { vi.stubGlobal('window', {}); });
@@ -21,6 +21,9 @@ describe('plugins in a separate process', () => {
     expect(stoppedReason(`Amp: ${PLUGIN_STOPPED}it crashed (abort, signal 6) in its separate process.`)).toBe('Amp: it crashed (abort, signal 6) in its separate process.');
     expect(stoppedReason('Amp (LV2): the LV2 plugin x is not installed')).toBeNull();
     expect(stoppedReason(undefined)).toBeNull();
+    // inside a sentence that goes on, the reason drops its own full stop (not "plugin.. The")
+    expect(loadErrorClause(`Amp: ${PLUGIN_STOPPED}it crashed in its separate process. Synkopa kept running.`)).toBe('Amp: it crashed in its separate process. Synkopa kept running');
+    expect(loadErrorClause('Amp: not installed')).toBe('Amp: not installed');
   });
 
   it('a plugin the safety check refused loads in a separate process, in every slot, without an edit', async () => {

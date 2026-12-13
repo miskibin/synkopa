@@ -6161,6 +6161,7 @@ dependencies = [
  "wave-vst3",
  "webkit2gtk",
  "windows-sys 0.61.2",
+ "x11rb",
  "xz2",
  "zip",
 ]

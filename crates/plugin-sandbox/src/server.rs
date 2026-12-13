@@ -42,6 +42,11 @@ pub trait Control {
     fn take_state_changed(&self) -> bool {
         false
     }
+    /// The plugin's window and its header ([`Request::Ui`]): whatever the application asks.
+    fn ui(&self, call: serde_json::Value) -> Result<serde_json::Value, String> {
+        let _ = call;
+        Err("this plugin process shows no windows".to_owned())
+    }
 }
 
 /// Loads the plugin `spec` names, with its saved state decoded. Runs on the main thread.
@@ -54,6 +59,17 @@ enum Msg {
 }
 
 static MAIN: OnceLock<mpsc::Sender<Msg>> = OnceLock::new();
+/// The control channel's writing end, shared by replies and [`send_event`].
+static OUT: OnceLock<parking_lot::Mutex<std::fs::File>> = OnceLock::new();
+
+/// In a host process: tell the parent something happened (the user clicked the plugin
+/// window's gear, a key Synkopa takes). The parent's [`crate::Host::set_event_handler`] gets
+/// `event`. Returns false outside a host process.
+pub fn send_event(event: serde_json::Value) -> bool {
+    let Some(out) = OUT.get() else { return false };
+    let mut out = out.lock();
+    out.write_all(protocol::line(&protocol::Event { event }).as_bytes()).and_then(|_| out.flush()).is_ok()
+}
 
 /// In a host process: run `job` on its main thread (soon, in order). Used as the format
 /// hosts' main-thread executor, so a plugin's request from its audio thread is not served on
@@ -69,8 +85,9 @@ pub fn requested() -> bool {
 
 /// **Call first in `main`.** In a plugin host process this serves the parent until it is
 /// done and exits the process; elsewhere it returns at once. `idle` runs on the main thread
-/// between messages, at least every 10 ms (what a platform's UI loop needs pumping).
-pub fn serve_if_requested(open: OpenFn, idle: fn()) {
+/// between messages (what a platform's UI loop needs pumping) and says how long the loop may
+/// wait for a message before it runs again (at most 10 ms is used).
+pub fn serve_if_requested(open: OpenFn, idle: fn() -> Duration) {
     if !requested() {
         return;
     }
@@ -105,13 +122,16 @@ fn take_stdout() -> std::fs::File {
     }
 }
 
-fn reply(out: &mut std::fs::File, id: u64, r: Result<serde_json::Value, String>) {
+fn reply(id: u64, r: Result<serde_json::Value, String>) {
     let (ok, err) = match r {
         Ok(v) => (Some(v), None),
         Err(e) => (None, Some(e)),
     };
-    let _ = out.write_all(protocol::line(&Reply { id, ok, err }).as_bytes());
-    let _ = out.flush();
+    if let Some(out) = OUT.get() {
+        let mut out = out.lock();
+        let _ = out.write_all(protocol::line(&Reply { id, ok, err }).as_bytes());
+        let _ = out.flush();
+    }
 }
 
 /// The audio thread's half of a loaded plugin.
@@ -121,7 +141,8 @@ struct AudioThread {
     bell_req: Arc<Doorbell>,
 }
 
-fn serve(open: OpenFn, idle: fn(), mut out: std::fs::File) -> i32 {
+fn serve(open: OpenFn, idle: fn() -> Duration, out: std::fs::File) -> i32 {
+    let _ = OUT.set(parking_lot::Mutex::new(out));
     let (tx, rx) = mpsc::channel::<Msg>();
     let _ = MAIN.set(tx.clone());
     let reader = std::thread::Builder::new().name("wave-host-control".into()).spawn(move || {
@@ -150,11 +171,17 @@ fn serve(open: OpenFn, idle: fn(), mut out: std::fs::File) -> i32 {
 
     let mut control: Option<Box<dyn Control>> = None;
     let mut audio: Option<AudioThread> = None;
+    let mut wait = Duration::from_millis(10);
+    let mut idled = std::time::Instant::now();
     loop {
-        let msg = match rx.recv_timeout(Duration::from_millis(10)) {
+        // a steady stream of messages must not starve the UI loop
+        let left = wait.saturating_sub(idled.elapsed());
+        let msg = if left.is_zero() { Err(mpsc::RecvTimeoutError::Timeout) } else { rx.recv_timeout(left) };
+        let msg = match msg {
             Ok(m) => m,
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                idle();
+                wait = idle().min(Duration::from_millis(10));
+                idled = std::time::Instant::now();
                 continue;
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => return 0,
@@ -186,7 +213,7 @@ fn serve(open: OpenFn, idle: fn(), mut out: std::fs::File) -> i32 {
                     stop_audio(a);
                 }
                 drop(control.take());
-                reply(&mut out, id, Ok(serde_json::Value::Null));
+                reply(id, Ok(serde_json::Value::Null));
                 return 0;
             }
             other => match control.as_deref() {
@@ -194,7 +221,10 @@ fn serve(open: OpenFn, idle: fn(), mut out: std::fs::File) -> i32 {
                 Some(c) => handle(c, other),
             },
         };
-        reply(&mut out, id, result);
+        reply(id, result);
+        // a window opened by the request wants its loop turned at once, not after a wait
+        wait = idle().min(Duration::from_millis(10));
+        idled = std::time::Instant::now();
     }
 }
 
@@ -205,6 +235,7 @@ fn handle(c: &dyn Control, req: Request) -> Result<serde_json::Value, String> {
         Request::SetParam { param, value } => c.set_param(param, value).map(|_| serde_json::Value::Null),
         Request::Latency => Ok(serde_json::Value::from(c.latency())),
         Request::StateChanged => Ok(serde_json::Value::Bool(c.take_state_changed())),
+        Request::Ui { call } => c.ui(call),
         Request::Open { .. } | Request::Shutdown => Err("unexpected request".to_owned()),
     }));
     r.unwrap_or_else(|_| Err("the plugin panicked".to_owned()))
@@ -265,7 +296,9 @@ fn stop_audio(a: AudioThread) {
 fn audio_loop(block: &Block, plugin: &mut Audio, bell_req: &Doorbell, bell_done: &Doorbell) {
     let _no_denormals = wave_engine::processor::NoDenormals::new();
     let mut events = [InstEvent { offset: 0, msg: wave_engine::InstMsg::Bend(0.5) }; MAX_INST_EVENTS];
-    let mut seen = block.req().load(Ordering::Acquire);
+    // the last request answered (none yet: the counters start equal), not the request counter
+    // now: the parent may already have rung for its first block before this thread got here
+    let mut seen = block.done().load(Ordering::Acquire);
     loop {
         if !bell_req.wait_change(block.req(), seen, Duration::from_millis(250)) {
             if block.quit().load(Ordering::Acquire) != 0 {
@@ -310,5 +343,48 @@ fn audio_loop(block: &Block, plugin: &mut Audio, bell_req: &Doorbell, bell_done:
         }
         block.done().store(seen, Ordering::Release);
         bell_done.ring(block.done());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Half;
+    impl Processor for Half {
+        fn prepare(&mut self, _: f32, _: usize) {}
+        fn process(&mut self, l: &mut [f32], r: &mut [f32], _: &wave_engine::ProcessCtx) {
+            l.iter_mut().chain(r.iter_mut()).for_each(|v| *v *= 0.5);
+        }
+    }
+
+    #[test]
+    fn a_block_rung_before_the_audio_thread_starts_is_still_answered() {
+        let capacity = 64;
+        let name = crate::shm::unique_name();
+        let region = Arc::new(Region::create(&name, block::size(capacity)).unwrap());
+        // SAFETY: just mapped with block::size(capacity) bytes
+        let b = unsafe { Block::new(region.as_ptr(), capacity) };
+        b.init();
+        let (req, done) =
+            (Arc::new(Doorbell::create(&format!("{name}-q")).unwrap()), Arc::new(Doorbell::create(&format!("{name}-d")).unwrap()));
+        // the parent's first block, sent while the host's audio thread is not running yet
+        b.header_mut().frames = 8;
+        b.audio_mut().0[..8].fill(1.0);
+        b.req().fetch_add(1, Ordering::AcqRel);
+        req.ring(b.req());
+        let (r, q, d) = (region.clone(), req.clone(), done.clone());
+        let t = std::thread::spawn(move || {
+            // SAFETY: the region outlives the thread (joined below)
+            let b = unsafe { Block::new(r.as_ptr(), capacity) };
+            audio_loop(&b, &mut Audio::Effect(Box::new(Half)), &q, &d);
+        });
+        assert!(done.wait_change(b.done(), 0, Duration::from_secs(2)), "the first block was never answered");
+        assert_eq!(b.done().load(Ordering::Acquire), 1);
+        assert_eq!(b.audio_mut().0[..8], [0.5; 8]);
+        b.quit().store(1, Ordering::Release);
+        b.req().fetch_add(0x8000_0000, Ordering::AcqRel);
+        req.ring(b.req());
+        t.join().unwrap();
     }
 }
