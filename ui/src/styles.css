@@ -3599,5 +3599,7 @@ button.chip { color: var(--fg); }
 .webnotice b { color: var(--fg-hi); font-size: 13px; }
 .webnotice p { margin: 0; }
 .webnoticebtns { display: flex; gap: 6px; justify-content: flex-end; margin-top: 4px; }
+.webnoticelink { margin-right: auto; align-self: center; color: var(--fg4); font-size: 11px; }
 .webnoticebtns .smallbtn { height: 24px; display: inline-flex; align-items: center; text-decoration: none; }
 .setdlg .setwebnote { margin: auto 0 0; padding: 12px 10px 0; color: var(--fg4); font: 12px/1.45 var(--sans); }
+.setdlg .setwebnote a { color: var(--fg3); }

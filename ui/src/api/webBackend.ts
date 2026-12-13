@@ -1,4 +1,5 @@
 import type { Backend } from './backend';
+import { trackCommand } from './analytics';
 import { createCommandBackend, type BackendPlatform } from './commandBackend';
 import type { ExportResult, OpenResult, SaveResult } from './types';
 
@@ -183,6 +184,7 @@ export async function webBackend(url: string): Promise<Backend> {
 
   const invoke = <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
     if (ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('the connection to the Synkopa engine was lost: reload the page'));
+    trackCommand(command, args);
     const id = next++;
     return new Promise<T>((ok, err) => {
       pending.set(id, { ok: ok as (v: unknown) => void, err });

@@ -20,6 +20,7 @@ export function WebDemoNotice() {
         <b>{t('d.web.title')}</b>
         <p>{t('d.web.body')}</p>
         <div class="webnoticebtns">
+          <a class="webnoticelink" href="privacy.html" target="_blank" rel="noopener">{t('d.web.privacy')}</a>
           <a class="smallbtn primary" href={`${REPO_URL}/releases/latest`} target="_blank" rel="noopener">{t('d.web.download')}</a>
           <button class="smallbtn" onClick={close}>{t('d.web.ok')}</button>
         </div>

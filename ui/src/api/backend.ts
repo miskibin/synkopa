@@ -715,6 +715,7 @@ export function getBackend(): Promise<Backend> {
       const web = await import('./webBackend');
       instance = await web.webBackend(web.engineUrl()!);
       webDemo = true;
+      (await import('./analytics')).startAnalytics();
     } else {
       const { MockBackend } = await import('./mock');
       instance = new MockBackend();

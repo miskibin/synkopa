@@ -92,7 +92,7 @@ function SettingsDialog() {
               <span>{t(x.label)}</span>
             </button>
           )}</For>
-          <Show when={isWebDemo()}><p class="setwebnote">{t('d.web.settingsNote')}</p></Show>
+          <Show when={isWebDemo()}><p class="setwebnote">{t('d.web.settingsNote')} <a href="privacy.html" target="_blank" rel="noopener">{t('d.web.privacy')}</a></p></Show>
         </nav>
         <div class="setmain">
           <header class="setph">
