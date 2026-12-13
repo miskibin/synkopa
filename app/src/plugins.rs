@@ -1158,7 +1158,9 @@ mod tests {
         // SAFETY: a signal to the child process this test started
         assert_eq!(unsafe { libc::kill(pid as i32, libc::SIGABRT) }, 0);
         let t = std::time::Instant::now();
-        while !e.poll_plugin_failures() {
+        // the engine's housekeeping polls too: whichever poll sees it first puts it on the slot
+        while !e.state().fx_errors.contains_key(&7000) {
+            e.poll_plugin_failures();
             assert!(t.elapsed() < std::time::Duration::from_secs(5), "the stop was never reported");
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
@@ -1210,7 +1212,8 @@ mod tests {
         let long = e.render(0.0, 400.0, 0.0, 48_000);
         assert!(t.elapsed() < std::time::Duration::from_secs(20), "the render stopped early, not after a timeout ({:?})", t.elapsed());
         assert!(killer.join().unwrap(), "the render's host was never seen");
-        let err = long.err().expect("a render with a stopped plugin is an error").to_string();
+        let Err(err) = long.map(|v| v.len()) else { panic!("a render with a stopped plugin is an error") };
+        let err = err.to_string();
         assert!(err.contains("Amp stopped during the render") && err.contains("crashed"), "{err}");
         assert!(e.state().fx_errors.is_empty(), "the live slot is fine: {:?}", e.state().fx_errors);
         let _ = std::fs::remove_dir_all(&dir);
