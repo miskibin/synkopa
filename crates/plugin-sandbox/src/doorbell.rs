@@ -10,7 +10,11 @@
 //! - macOS: `__ulock_wait` / `__ulock_wake` with `UL_COMPARE_AND_WAIT_SHARED`, the primitive
 //!   libc++'s `std::atomic::wait` and Rust's own `std` use there.
 //! - Windows: a named auto-reset event per direction (`WaitOnAddress` only works inside one
-//!   process). The counter stays the truth; the event only ends the sleep.
+//!   process). The counter stays the truth; the event only ends the sleep. A plain timed wait
+//!   ends on the system timer's tick (15.6 ms unless some process asked for finer), far past a
+//!   block's budget, so the deadline is a high-resolution waitable timer waited on together
+//!   with the event (what `std::thread::sleep` uses too); without one (before Windows 10
+//!   1803) the last 2 ms yield instead of sleeping.
 //!
 //! Neither side allocates, locks or does I/O here, so the audio thread may ring and wait.
 
@@ -24,6 +28,16 @@ const SPIN: Duration = Duration::from_micros(30);
 pub struct Doorbell {
     #[cfg(windows)]
     event: windows_sys::Win32::Foundation::HANDLE,
+    /// The deadline of a wait; null when the system has no high-resolution timers.
+    #[cfg(windows)]
+    timer: windows_sys::Win32::Foundation::HANDLE,
+}
+
+#[cfg(windows)]
+fn high_resolution_timer() -> windows_sys::Win32::Foundation::HANDLE {
+    use windows_sys::Win32::System::Threading::{CreateWaitableTimerExW, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS};
+    // SAFETY: an unnamed timer with default security; null when the flag is unknown
+    unsafe { CreateWaitableTimerExW(std::ptr::null(), std::ptr::null(), CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS) }
 }
 
 // SAFETY: an event handle (Windows) may be used from any thread; elsewhere the doorbell is empty
@@ -42,7 +56,7 @@ impl Doorbell {
             if event.is_null() {
                 return Err(std::io::Error::last_os_error());
             }
-            Ok(Self { event })
+            Ok(Self { event, timer: high_resolution_timer() })
         }
         #[cfg(not(windows))]
         Ok(Self {})
@@ -59,7 +73,7 @@ impl Doorbell {
             if event.is_null() {
                 return Err(std::io::Error::last_os_error());
             }
-            Ok(Self { event })
+            Ok(Self { event, timer: high_resolution_timer() })
         }
         #[cfg(not(windows))]
         Ok(Self {})
@@ -126,11 +140,28 @@ impl Doorbell {
         }
         #[cfg(windows)]
         {
+            use windows_sys::Win32::System::Threading::{SetWaitableTimer, WaitForMultipleObjects, WaitForSingleObject};
             let _ = (word, seen);
-            // round up: a 0 ms wait would spin the remaining sub-millisecond
-            let ms = left.as_micros().div_ceil(1000).clamp(1, u128::from(u32::MAX - 1)) as u32;
+            let ms = |d: Duration| d.as_millis().min(u128::from(u32::MAX - 1)) as u32;
+            if !self.timer.is_null() {
+                // relative, in 100 ns units
+                let due = -((left.as_nanos() / 100).clamp(1, i64::MAX as u128) as i64);
+                // SAFETY: the timer and event are handles owned by self; no completion routine
+                unsafe {
+                    if SetWaitableTimer(self.timer, &due, 0, None, std::ptr::null(), 0) != 0 {
+                        // the timeout only guards against a timer that never fires
+                        WaitForMultipleObjects(2, [self.event, self.timer].as_ptr(), 0, ms(left) + 20);
+                        return;
+                    }
+                }
+            }
+            if left <= Duration::from_millis(2) {
+                // a tick-length sleep would overshoot the deadline many times over
+                std::thread::yield_now();
+                return;
+            }
             // SAFETY: an event handle owned by self
-            unsafe { windows_sys::Win32::System::Threading::WaitForSingleObject(self.event, ms) };
+            unsafe { WaitForSingleObject(self.event, ms(left - Duration::from_millis(2)).max(1)) };
         }
     }
 }
@@ -138,8 +169,13 @@ impl Doorbell {
 #[cfg(windows)]
 impl Drop for Doorbell {
     fn drop(&mut self) {
-        // SAFETY: the handle made in create/open, closed once
-        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.event) };
+        // SAFETY: the handles made in create/open, closed once
+        unsafe {
+            windows_sys::Win32::Foundation::CloseHandle(self.event);
+            if !self.timer.is_null() {
+                windows_sys::Win32::Foundation::CloseHandle(self.timer);
+            }
+        }
     }
 }
 
@@ -180,5 +216,24 @@ mod tests {
         assert!(bell.wait_change(&word, 5, Duration::from_secs(5)));
         assert!(t0.elapsed() < Duration::from_secs(2), "woken, not timed out: {:?}", t0.elapsed());
         t.join().unwrap();
+    }
+
+    /// A block's budget is a millisecond or two: a wait must end near its deadline, not on the
+    /// system timer's next tick (15.6 ms on Windows by default).
+    #[test]
+    fn a_short_wait_ends_near_its_deadline() {
+        let name = crate::shm::unique_name();
+        let bell = Doorbell::create(&format!("{name}-s")).unwrap();
+        let word = AtomicU32::new(1);
+        let mut took: Vec<Duration> = (0..20)
+            .map(|_| {
+                let t0 = Instant::now();
+                assert!(!bell.wait_change(&word, 1, Duration::from_micros(1500)));
+                t0.elapsed()
+            })
+            .collect();
+        took.sort();
+        assert!(took[0] >= Duration::from_micros(1500), "never early: {:?}", took[0]);
+        assert!(took[10] < Duration::from_millis(6), "the median wait of 1.5 ms took {:?}", took[10]);
     }
 }

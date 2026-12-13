@@ -14,6 +14,7 @@ const fake = {
   pluginParams: vi.fn(async () => structuredClone(params)),
   pluginSetParam: vi.fn(async (_fx: number, id: number, v: number) => { const p = params.find(x => x.id === id)!; p.value = v; p.display = (v * 100).toFixed(0) + ' %'; }),
   appInfo: vi.fn(async () => ({ pluginEditors: true })),
+  pluginIsolation: vi.fn(async () => false),
 };
 vi.mock('../api/backend', async orig => ({ ...(await orig<typeof import('../api/backend')>()), be: () => fake }));
 // automation capture (the record filter's automation, armed while the song plays): a drag records an envelope
