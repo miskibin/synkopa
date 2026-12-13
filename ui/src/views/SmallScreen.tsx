@@ -14,17 +14,18 @@ export const tooSmall = (w: number, h: number) => w < MIN_W || h < MIN_H;
 const SITE = 'https://miskibin.github.io/synkopa/';
 
 export function SmallScreen(props: { onOpen: (anyway: boolean) => void }) {
-  const [sent, setSent] = createSignal<'copied' | null>(null);
+  const [sent, setSent] = createSignal<'copied' | 'failed' | null>(null);
   const roomy = () => { if (!tooSmall(innerWidth, innerHeight)) props.onOpen(false); };
   addEventListener('resize', roomy);
   onCleanup(() => removeEventListener('resize', roomy));
+  const url = () => location.origin + location.pathname;
   const send = async () => {
-    const url = location.origin + location.pathname;
-    try {
-      if (navigator.share) { await navigator.share({ title: 'Synkopa', url }); return; }
-      await navigator.clipboard.writeText(url);
-      setSent('copied');
-    } catch { /* the share sheet was closed */ }
+    if (navigator.share) {
+      try { await navigator.share({ title: 'Synkopa', url: url() }); return; }
+      catch (e) { if ((e as Error)?.name === 'AbortError') return; /* closed: nothing to say */ }
+    }
+    try { await navigator.clipboard.writeText(url()); setSent('copied'); }
+    catch { setSent('failed'); } // no clipboard either: the address is shown to copy by hand
   };
   return (
     <main class="smallscreen" data-testid="small-screen">
@@ -36,7 +37,8 @@ export function SmallScreen(props: { onOpen: (anyway: boolean) => void }) {
         <a class="smallbtn" href={SITE}>{t('d.web.small.site')}</a>
         <button class="smallbtn" onClick={() => props.onOpen(true)}>{t('d.web.small.anyway')}</button>
       </div>
-      <Show when={sent()}><p class="smallscreennote" role="status">{t('d.web.small.copied')}</p></Show>
+      <Show when={sent() === 'copied'}><p class="smallscreennote" role="status">{t('d.web.small.copied')}</p></Show>
+      <Show when={sent() === 'failed'}><p class="smallscreennote" role="status">{t('d.web.small.copyBy')} <code class="smallscreenurl">{url()}</code></p></Show>
     </main>
   );
 }

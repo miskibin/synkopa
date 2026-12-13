@@ -49,3 +49,37 @@ describe('the demo on a small screen', () => {
     expect(opened).toHaveBeenCalledWith(false);
   });
 });
+
+describe('sending the link', () => {
+  const sendButton = (root: HTMLElement) => root.querySelector('button')!;
+  const flush = () => new Promise(r => setTimeout(r, 0));
+  const open = () => { size(390, 844); const root = document.createElement('div'); void waitForRoom(root); return root; };
+
+  it('uses the share sheet, and a closed sheet says nothing', async () => {
+    const share = vi.fn().mockRejectedValue(Object.assign(new Error('closed'), { name: 'AbortError' }));
+    vi.stubGlobal('navigator', { ...navigator, share });
+    const root = open();
+    sendButton(root).click(); await flush();
+    expect(share).toHaveBeenCalledOnce();
+    expect(root.querySelector('[role=status]')).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it('copies the link when sharing is blocked', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, share: vi.fn().mockRejectedValue(new Error('NotAllowedError')), clipboard: { writeText } });
+    const root = open();
+    sendButton(root).click(); await flush(); await flush();
+    expect(writeText).toHaveBeenCalledWith(location.origin + location.pathname);
+    expect(root.querySelector('[role=status]')?.textContent).toMatch(/copied/i);
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the address when the clipboard is blocked too', async () => {
+    vi.stubGlobal('navigator', { ...navigator, share: undefined, clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
+    const root = open();
+    sendButton(root).click(); await flush(); await flush();
+    expect(root.querySelector('.smallscreenurl')?.textContent).toBe(location.origin + location.pathname);
+    vi.unstubAllGlobals();
+  });
+});
