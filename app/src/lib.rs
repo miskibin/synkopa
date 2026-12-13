@@ -30,6 +30,8 @@ mod open_guard;
 mod pitch_actions;
 mod plugin_folders;
 mod plugin_header;
+pub mod plugin_host;
+mod plugin_isolation;
 #[cfg(target_os = "linux")]
 mod plugin_loop;
 pub mod plugin_probe;

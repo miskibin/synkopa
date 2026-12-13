@@ -21,21 +21,28 @@ enum Handle {
     Vst3(wave_vst3::Vst3Handle),
     Clap(wave_clap::ClapHandle),
     Lv2(wave_lv2::Lv2Handle),
+    /// Any format, running in a plugin host process of its own ("Run in a separate process").
+    Isolated(wave_plugin_sandbox::Host),
 }
 
 impl Handle {
-    fn params(&self) -> Vec<ParamInfo> {
-        match self {
+    fn params(&self) -> Result<Vec<ParamInfo>, String> {
+        Ok(match self {
             Handle::Vst3(h) => h.params().into_iter().map(ParamInfo::Vst3).collect(),
             Handle::Clap(h) => h.params().into_iter().map(ParamInfo::Clap).collect(),
             Handle::Lv2(h) => h.params().into_iter().map(ParamInfo::Lv2).collect(),
-        }
+            Handle::Isolated(h) => match h.params()? {
+                serde_json::Value::Array(list) => list.into_iter().filter_map(IsolatedParam::of).map(ParamInfo::Isolated).collect(),
+                _ => Vec::new(),
+            },
+        })
     }
     fn set_param(&self, id: u32, v: f64) -> Result<(), String> {
         match self {
             Handle::Vst3(h) => h.set_param(id, v).map_err(|e| e.to_string()),
             Handle::Clap(h) => h.set_param(id, v).map_err(|e| e.to_string()),
             Handle::Lv2(h) => h.set_param(id, v),
+            Handle::Isolated(h) => h.set_param(id, v),
         }
     }
     fn state(&self) -> Result<Vec<u8>, String> {
@@ -43,6 +50,7 @@ impl Handle {
             Handle::Vst3(h) => h.get_state().map_err(|e| e.to_string()),
             Handle::Clap(h) => h.get_state().map_err(|e| e.to_string()),
             Handle::Lv2(h) => h.get_state(),
+            Handle::Isolated(h) => h.state(),
         }
     }
     fn latency(&self) -> usize {
@@ -50,9 +58,37 @@ impl Handle {
             Handle::Vst3(h) => h.latency(),
             Handle::Clap(h) => h.latency(),
             Handle::Lv2(h) => h.latency(),
+            Handle::Isolated(h) => h.latency(),
         }
     }
 }
+
+/// A parameter of a plugin in its own process: the format host's JSON as it came over the
+/// control channel (the same shape `plugin_params` shows for that format in-process).
+#[derive(Debug, Clone)]
+pub struct IsolatedParam {
+    pub id: u32,
+    pub name: String,
+    json: serde_json::Value,
+}
+
+impl IsolatedParam {
+    fn of(json: serde_json::Value) -> Option<Self> {
+        let id = u32::try_from(json.get("id")?.as_u64()?).ok()?;
+        let name = json.get("name").and_then(|n| n.as_str()).unwrap_or_default().to_owned();
+        Some(Self { id, name, json })
+    }
+}
+
+impl Serialize for IsolatedParam {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.json.serialize(s)
+    }
+}
+
+/// The prefix of the error a slot shows when its plugin's own process stopped (crashed, or
+/// hung and was stopped): the UI offers **Reload plugin** on it.
+pub const PLUGIN_STOPPED: &str = "PLUGIN_STOPPED: ";
 
 /// One parameter of a hosted plugin as `plugin_params` reports it: `{id, name, value,
 /// display, def}` for every format (values normalized 0..1); LV2 adds the port's real
@@ -63,6 +99,7 @@ pub enum ParamInfo {
     Vst3(wave_vst3::ParamInfo),
     Clap(wave_clap::ParamInfo),
     Lv2(wave_lv2::ParamInfo),
+    Isolated(IsolatedParam),
 }
 
 impl ParamInfo {
@@ -71,6 +108,7 @@ impl ParamInfo {
             ParamInfo::Vst3(p) => p.id,
             ParamInfo::Clap(p) => p.id,
             ParamInfo::Lv2(p) => p.id,
+            ParamInfo::Isolated(p) => p.id,
         }
     }
     pub fn name(&self) -> &str {
@@ -78,6 +116,7 @@ impl ParamInfo {
             ParamInfo::Vst3(p) => &p.name,
             ParamInfo::Clap(p) => &p.name,
             ParamInfo::Lv2(p) => &p.name,
+            ParamInfo::Isolated(p) => &p.name,
         }
     }
 }
@@ -167,6 +206,15 @@ pub struct Plugins {
     /// Where the live marker file is (`None`: nowhere â€” a machine without Synkopa's data
     /// folder, and every test).
     marker: Option<std::path::PathBuf>,
+    /// Which plugins run in a process of their own.
+    isolation: crate::plugin_isolation::Isolation,
+    /// How such a process is started.
+    spawn: wave_plugin_sandbox::Spawn,
+    /// The most recent state read from each live instance (base64): what a slot whose plugin
+    /// stopped is reloaded from.
+    states: Mutex<HashMap<Id, String>>,
+    /// Slots whose stopped plugin was already reported (cleared when the slot is made again).
+    reported: Mutex<std::collections::HashSet<Id>>,
 }
 
 /// A plugin to ask the user about: it was loaded when Synkopa last died without exiting.
@@ -200,6 +248,12 @@ struct Factory(Arc<Plugins>);
 
 impl PluginFactory for Factory {
     fn create(&self, fx_id: Id, p: &PluginRef, sr: f32, max_block: usize, live: bool) -> Result<Box<dyn Processor>, String> {
+        if let Some(isolated) = self.0.open_isolated(fx_id, p, false, sr, max_block, live) {
+            return match isolated? {
+                wave_plugin_sandbox::IsolatedAudio::Effect(e) => Ok(Box::new(e)),
+                wave_plugin_sandbox::IsolatedAudio::Instrument(_) => Err(format!("{}: loaded as an instrument", p.name)),
+            };
+        }
         let state = p.state.as_deref().and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok());
         let path = self.0.safe(fx_id, p, false).map_err(|e| format!("{}: {e}", p.name))?;
         let (proc, handle) = match p.format.as_str() {
@@ -222,11 +276,18 @@ impl PluginFactory for Factory {
         };
         if live {
             self.0.handles.lock().insert(fx_id, handle);
+            self.0.made_live(fx_id, p);
             self.0.live_loaded(fx_id, p);
         }
         Ok(proc)
     }
     fn create_instrument(&self, chan_id: Id, p: &PluginRef, sr: f32, max_block: usize, live: bool) -> Result<Box<dyn Instrument>, String> {
+        if let Some(isolated) = self.0.open_isolated(chan_id, p, true, sr, max_block, live) {
+            return match isolated? {
+                wave_plugin_sandbox::IsolatedAudio::Instrument(i) => Ok(Box::new(i)),
+                wave_plugin_sandbox::IsolatedAudio::Effect(_) => Err(format!("{}: loaded as an effect", p.name)),
+            };
+        }
         let state = p.state.as_deref().and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok());
         let (inst, handle) = match p.format.as_str() {
             PluginRef::VST3 => {
@@ -245,6 +306,7 @@ impl PluginFactory for Factory {
         };
         if live {
             self.0.handles.lock().insert(chan_id, handle);
+            self.0.made_live(chan_id, p);
             self.0.live_loaded(chan_id, p);
         }
         Ok(inst)
@@ -254,6 +316,8 @@ impl PluginFactory for Factory {
         let mut seen = std::collections::HashSet::new();
         let todo: Vec<crate::plugin_probe::Request> = plugins
             .iter()
+            // a plugin that runs in a process of its own needs no in-process safety check
+            .filter(|(_, p, _)| !self.0.is_isolated(p))
             .filter_map(|(id, p, inst)| {
                 let request = self.0.request(p, *inst);
                 (!self.0.safety.is_held(*id, &request)).then_some(request)
@@ -272,12 +336,18 @@ impl PluginFactory for Factory {
     }
     fn release(&self, fx_id: Id) {
         self.0.handles.lock().remove(&fx_id);
+        self.0.states.lock().remove(&fx_id);
+        self.0.reported.lock().remove(&fx_id);
         self.0.live_released(fx_id);
     }
     fn state(&self, fx_id: Id) -> Option<String> {
         let h = self.0.handles.lock().get(&fx_id).cloned()?;
         match h.state() {
-            Ok(b) => Some(base64::engine::general_purpose::STANDARD.encode(b)),
+            Ok(b) => {
+                let st = base64::engine::general_purpose::STANDARD.encode(b);
+                self.0.states.lock().insert(fx_id, st.clone());
+                Some(st)
+            }
             Err(e) => {
                 log::warn!("plugin {fx_id}: its state could not be saved ({e}); the last saved state is kept");
                 None
@@ -290,6 +360,30 @@ impl PluginFactory for Factory {
     fn latency(&self, fx_id: Id) -> Option<usize> {
         let h = self.0.handles.lock().get(&fx_id).cloned()?;
         Some(h.latency())
+    }
+    fn failures(&self) -> Vec<(Id, String)> {
+        let stopped: Vec<(Id, String)> = self
+            .0
+            .handles
+            .lock()
+            .iter()
+            .filter_map(|(id, h)| match h {
+                Handle::Isolated(h) => h.failure().map(|why| (*id, format!("{}: {PLUGIN_STOPPED}{why}", h.name()))),
+                _ => None,
+            })
+            .collect();
+        let mut reported = self.0.reported.lock();
+        stopped
+            .into_iter()
+            .filter(|(id, _)| reported.insert(*id))
+            .map(|(id, msg)| {
+                log::warn!("plugin {id} stopped: {msg}");
+                (id, format!("{msg} in its separate process. Synkopa kept running; the slot is silent until you reload the plugin."))
+            })
+            .collect()
+    }
+    fn last_state(&self, fx_id: Id) -> Option<String> {
+        self.0.states.lock().get(&fx_id).cloned()
     }
 }
 
@@ -310,6 +404,15 @@ impl Plugins {
         Arc::new(Self::open(None, safety))
     }
 
+    /// For tests: no marker, no files, plugin host processes started by `spawn`.
+    #[cfg(test)]
+    pub fn for_tests(spawn: wave_plugin_sandbox::Spawn) -> Arc<Self> {
+        let mut p = Self::open(None, crate::plugin_probe::Safety::with(None, wave_plugin_scan::WorkerSpawn::InProcess));
+        p.isolation = crate::plugin_isolation::Isolation::with(None);
+        p.spawn = spawn;
+        Arc::new(p)
+    }
+
     /// Whatever the last session left in the marker file names its crash suspects; this
     /// session starts clean (entries come back as plugins load).
     fn open(marker: Option<std::path::PathBuf>, safety: crate::plugin_probe::Safety) -> Self {
@@ -328,7 +431,86 @@ impl Plugins {
             crash_suspects: Mutex::new(crash_suspects),
             marker,
             safety: Arc::new(safety),
+            isolation: crate::plugin_isolation::Isolation::load(),
+            spawn: wave_plugin_sandbox::Spawn::Auto,
+            states: Mutex::new(HashMap::new()),
+            reported: Mutex::new(Default::default()),
         }
+    }
+
+    /// Whether `p` runs in a process of its own (the user's choice for it on this machine).
+    pub fn is_isolated(&self, p: &PluginRef) -> bool {
+        self.isolation.is_isolated(&p.format, &p.cid, &self.module_path(p))
+    }
+
+    /// Run `p` in a process of its own from now on, or not. Slots already loaded keep their
+    /// instance until they are reloaded (`Engine::reload_plugin`).
+    pub fn set_isolated(&self, p: &PluginRef, isolated: bool) -> Result<(), String> {
+        self.isolation.set(&p.format, &p.cid, &self.module_path(p), isolated)
+    }
+
+    /// The module path a plugin's identity is keyed with: the resolved VST3/CLAP module, the
+    /// LV2 bundle.
+    fn module_path(&self, p: &PluginRef) -> String {
+        match p.format.as_str() {
+            PluginRef::VST3 | PluginRef::CLAP => self.resolved_path(p),
+            _ => p.path.clone(),
+        }
+    }
+
+    /// A slot was made from `p`: what it started from is its most recent known state, and a
+    /// stop of the new instance is news again.
+    fn made_live(&self, id: Id, p: &PluginRef) {
+        match &p.state {
+            Some(st) => self.states.lock().insert(id, st.clone()),
+            None => self.states.lock().remove(&id),
+        };
+        self.reported.lock().remove(&id);
+    }
+
+    /// `None` when `p` runs in-process; otherwise loads it in a plugin host process of its own
+    /// (an instrument when `instrument`). No in-process safety check is needed (a crash there
+    /// cannot close Synkopa), and a plugin that cannot start there is an error for its slot,
+    /// never a quiet fallback to loading it in-process.
+    fn open_isolated(
+        &self,
+        id: Id,
+        p: &PluginRef,
+        instrument: bool,
+        sr: f32,
+        max_block: usize,
+        live: bool,
+    ) -> Option<Result<wave_plugin_sandbox::IsolatedAudio, String>> {
+        if !self.is_isolated(p) {
+            return None;
+        }
+        if instrument && !matches!(p.format.as_str(), PluginRef::VST3 | PluginRef::CLAP) {
+            return Some(Err(format!("{}: {} instruments are not supported (VST3 and CLAP only)", p.name, p.format_label())));
+        }
+        let spec = wave_plugin_sandbox::OpenSpec {
+            format: p.format.clone(),
+            path: self.module_path(p),
+            cid: p.cid.clone(),
+            name: p.name.clone(),
+            instrument,
+            offline: !live,
+            state: p.state.clone(),
+            sample_rate: sr,
+            max_block: max_block as u32,
+        };
+        Some(wave_plugin_sandbox::Host::open(&self.spawn, spec).map(|(host, audio)| {
+            if live {
+                self.handles.lock().insert(id, Handle::Isolated(host));
+                self.made_live(id, p);
+            } else {
+                // an offline instance that stops would leave silence in a file: the render fails
+                let (life, name) = (host.life(), p.name.clone());
+                wave_engine::processor::watch_offline_failure(move || {
+                    life.why().map(|why| format!("{name} stopped during the render: {why} in its separate process. Nothing was written."))
+                });
+            }
+            audio
+        }))
     }
 
     /// A plugin loaded for real: it goes into the live marker, so a crash while it is
@@ -575,7 +757,7 @@ impl Plugins {
     }
 
     pub fn params(&self, fx: Id) -> Result<Vec<ParamInfo>, String> {
-        Ok(self.handle(fx)?.params())
+        self.handle(fx)?.params()
     }
 
     /// A live plugin's current state (base64, as a project stores it): what a copy of the
@@ -598,6 +780,7 @@ impl Plugins {
             Handle::Vst3(h) => h.is_editor_open(),
             Handle::Clap(h) => h.is_editor_open(),
             Handle::Lv2(h) => h.is_editor_open(),
+            Handle::Isolated(_) => false,
         })
     }
 
@@ -619,6 +802,8 @@ impl Plugins {
                 Handle::Vst3(h) => h.has_editor(),
                 Handle::Clap(h) => h.has_editor(),
                 Handle::Lv2(h) => h.has_editor(),
+                // its own window lives in its process: Synkopa's window shows its parameters
+                Handle::Isolated(_) => false,
             };
             if !has {
                 return Err(NO_EDITOR.into());
@@ -634,6 +819,7 @@ impl Plugins {
                     Handle::Vst3(h) => h.is_editor_open(),
                     Handle::Clap(h) => h.is_editor_open(),
                     Handle::Lv2(h) => h.is_editor_open(),
+                    Handle::Isolated(_) => false,
                 };
             if opening {
                 wave_plugin_windows::set_keys_to_plugin(fx, keys_to_plugin);
@@ -645,6 +831,8 @@ impl Plugins {
                 (Handle::Clap(h), false) => h.close_editor().map_err(clap_editor_error),
                 (Handle::Lv2(h), true) => h.open_editor(&w, &label),
                 (Handle::Lv2(h), false) => h.close_editor(),
+                (Handle::Isolated(_), true) => Err(NO_EDITOR.into()),
+                (Handle::Isolated(_), false) => Ok(()),
             };
             if opening && r.is_err() {
                 wave_plugin_windows::set_keys_to_plugin(fx, false);
@@ -656,6 +844,7 @@ impl Plugins {
                     }
                     Handle::Clap(h) => h.set_editor_pinned(pinned),
                     Handle::Lv2(h) => h.set_editor_pinned(pinned),
+                    Handle::Isolated(_) => {}
                 }
             }
             let _ = tx.send(r);
@@ -884,6 +1073,146 @@ mod tests {
         } else {
             assert!(!required, "WAVE_REQUIRE_LV2=1 but x42 dpl is not installed");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// "Run in a separate process" end to end with a real LV2 plugin hosted by Synkopa's own
+    /// executable: the slot sounds as it does in-process (live parameter, offline render), a
+    /// host that dies is reported on its slot once and leaves Synkopa running, and a reload
+    /// brings the slot back with the settings it had.
+    #[cfg(all(target_os = "linux", not(miri)))]
+    #[test]
+    fn an_isolated_effect_renders_like_in_process_survives_its_host_crashing_and_reloads() {
+        use wave_engine::{Engine, Op, Project};
+        const AMP: &str = "http://plugin.org.uk/swh-plugins/amp";
+        let required = std::env::var_os("WAVE_REQUIRE_LV2").is_some_and(|v| v == "1");
+        // target/<profile>/deps/<this test> → target/<profile>/wave-app (built for the
+        // package's integration tests)
+        let exe = std::env::current_exe().unwrap();
+        let bin = exe.parent().and_then(|d| d.parent()).unwrap().join(format!("wave-app{}", std::env::consts::EXE_SUFFIX));
+        if !bin.exists() {
+            eprintln!("skipping: {} is not built (run `cargo test -p wave-app`)", bin.display());
+            return;
+        }
+        let spawn = wave_plugin_sandbox::Spawn::Command(Arc::new(move || {
+            let mut c = std::process::Command::new(&bin);
+            c.env(wave_plugin_scan::worker::FORMAT_ENV, wave_plugin_sandbox::FORMAT).env(wave_plugin_scan::worker::MODULE_ENV, "-");
+            c
+        }));
+        let amp = PluginRef {
+            format: PluginRef::LV2.into(),
+            path: String::new(),
+            cid: AMP.into(),
+            name: "Amp".into(),
+            vendor: String::new(),
+            state: None,
+        };
+        if let Err(e) = wave_lv2::instantiate(AMP, None, 48_000.0, 256) {
+            assert!(!required, "WAVE_REQUIRE_LV2=1 but {AMP} does not load: {e}");
+            eprintln!("skipping: {AMP} not available ({e})");
+            return;
+        }
+        let plugins = Plugins::for_tests(spawn);
+        plugins.set_isolated(&amp, true).unwrap();
+        assert!(plugins.is_isolated(&amp));
+
+        let mut p = Project::routed();
+        for m in p.inserts.iter_mut() {
+            m.fx.clear();
+        }
+        let e = Engine::new(p, plugins.factory());
+        let dir = std::env::temp_dir().join(format!("wave-isolated-app-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("sine.wav");
+        let sine: Vec<f32> = (0..48_000).map(|i| 0.25 * (std::f32::consts::TAU * 440.0 * i as f32 / 48_000.0).sin()).collect();
+        wave_engine::sources::write_wav(&wav, &sine, 48_000).unwrap();
+        e.import_audio(&[wav], Some((0, 0.0))).unwrap();
+        let rms = |x: &[f32]| (x.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / x.len() as f64).sqrt();
+        let dry = rms(&e.render(0.0, 1.0, 0.0, 48_000).unwrap());
+
+        let ins = e.project().tracks[0].insert;
+        let fx = wave_engine::Fx { plugin: Some(amp.clone()), ..wave_engine::catalog::new_fx(7000, wave_engine::FxKind::Plugin, 120.0) };
+        e.apply(&[Op::PutFx { insert_id: ins, fx, index: None }], false, None).unwrap();
+        let _rt = e.create_rt(48_000.0, 256);
+        assert!(e.state().fx_errors.is_empty(), "{:?}", e.state().fx_errors);
+        let pid = match plugins.handle(7000).unwrap() {
+            Handle::Isolated(h) => h.pid(),
+            _ => panic!("the slot runs in-process"),
+        };
+        assert_ne!(pid, std::process::id());
+
+        // parameters cross the process boundary in the shape the UI reads
+        let gain = plugins.params(7000).unwrap().into_iter().find(|p| p.name().to_lowercase().contains("gain")).expect("a gain control");
+        let j = serde_json::to_value(&gain).unwrap();
+        let (min, max) = (j["min"].as_f64().unwrap(), j["max"].as_f64().unwrap());
+        assert_eq!(j["symbol"], "gain", "the format host's own fields come through: {j}");
+        plugins.set_param(7000, gain.id(), (-6.0 - min) / (max - min)).unwrap();
+        let want = 10f64.powf(-6.0 / 20.0);
+        let wet = rms(&e.render(0.0, 1.0, 0.0, 48_000).unwrap());
+        assert!((wet / dry - want).abs() < 0.01, "rendered gain {} want {want}", wet / dry);
+        assert!(!e.poll_plugin_failures(), "nothing has stopped");
+
+        // the host dies as a crashing plugin would (a signal sent with kill: std's SIGSEGV handler
+        // only lets a real fault through; real faults are covered in wave-plugin-sandbox)
+        // SAFETY: a signal to the child process this test started
+        assert_eq!(unsafe { libc::kill(pid as i32, libc::SIGABRT) }, 0);
+        let t = std::time::Instant::now();
+        while !e.poll_plugin_failures() {
+            assert!(t.elapsed() < std::time::Duration::from_secs(5), "the stop was never reported");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let err = e.state().fx_errors[&7000].clone();
+        assert!(err.contains(PLUGIN_STOPPED) && err.contains("crashed"), "{err}");
+        assert!(!e.poll_plugin_failures(), "reported once");
+
+        // reload: a new host, with the gain the old one had
+        e.reload_plugin(7000).unwrap();
+        assert!(e.state().fx_errors.is_empty(), "{:?}", e.state().fx_errors);
+        let again = match plugins.handle(7000).unwrap() {
+            Handle::Isolated(h) => {
+                assert!(h.failure().is_none());
+                h.pid()
+            }
+            _ => panic!("the reloaded slot runs in-process"),
+        };
+        assert_ne!(again, pid, "a new process");
+        let back = rms(&e.render(0.0, 1.0, 0.0, 48_000).unwrap());
+        assert!((back / dry - want).abs() < 0.01, "reloaded gain {} want {want}", back / dry);
+
+        // a render whose own plugin process stops fails instead of writing silence
+        let pids = |plugins: &Plugins| -> std::collections::HashSet<u32> {
+            let _ = plugins; // the render's hosts are children of this process
+            let out = std::process::Command::new("pgrep").args(["-P", &std::process::id().to_string()]).output().unwrap();
+            String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.trim().parse().ok()).collect()
+        };
+        let before = pids(&plugins);
+        let killer = std::thread::spawn({
+            let plugins = plugins.clone();
+            move || {
+                let t = std::time::Instant::now();
+                while t.elapsed() < std::time::Duration::from_secs(10) {
+                    if let Some(&render_host) = pids(&plugins).difference(&before).next() {
+                        // once it has loaded the plugin and the render is under way
+                        std::thread::sleep(std::time::Duration::from_millis(150));
+                        // SAFETY: a signal to the render's own plugin host, a child of this process
+                        unsafe { libc::kill(render_host as i32, libc::SIGABRT) };
+                        return true;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                false
+            }
+        });
+        // the plugin keeps processing through the silent part of a long render
+        e.set_silence_skip(false);
+        let t = std::time::Instant::now();
+        let long = e.render(0.0, 400.0, 0.0, 48_000);
+        assert!(t.elapsed() < std::time::Duration::from_secs(20), "the render stopped early, not after a timeout ({:?})", t.elapsed());
+        assert!(killer.join().unwrap(), "the render's host was never seen");
+        let err = long.err().expect("a render with a stopped plugin is an error").to_string();
+        assert!(err.contains("Amp stopped during the render") && err.contains("crashed"), "{err}");
+        assert!(e.state().fx_errors.is_empty(), "the live slot is fine: {:?}", e.state().fx_errors);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

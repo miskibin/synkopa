@@ -47,6 +47,49 @@ pub fn callback_time_left() -> Option<std::time::Duration> {
     Some(deadline.saturating_duration_since(now))
 }
 
+type FailureProbe = Box<dyn Fn() -> Option<String>>;
+
+std::thread_local! {
+    /// The failure probes registered while the offline render on this thread built its graph.
+    static OFFLINE_PROBES: std::cell::RefCell<Option<Vec<FailureProbe>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// For a plugin factory whose offline instance can fail away from its caller (a plugin in a
+/// process of its own, which then renders silence): `probe` names the failure, if any. An
+/// offline render building its graph on this thread asks it as it goes, and a failure is the
+/// render's error instead of a file with silence in it. Outside a render it is not kept.
+pub fn watch_offline_failure(probe: impl Fn() -> Option<String> + 'static) {
+    OFFLINE_PROBES.with(|p| {
+        if let Some(list) = p.borrow_mut().as_mut() {
+            list.push(Box::new(probe));
+        }
+    });
+}
+
+/// One offline render's probes ([`watch_offline_failure`]), collected on the thread that
+/// builds it, from [`OfflineWatch::start`] until the watch is dropped.
+pub(crate) struct OfflineWatch {
+    outer: Option<Vec<FailureProbe>>,
+}
+
+impl OfflineWatch {
+    pub(crate) fn start() -> Self {
+        OfflineWatch { outer: OFFLINE_PROBES.with(|p| p.borrow_mut().replace(Vec::new())) }
+    }
+
+    /// The first failure a probe reports.
+    pub(crate) fn failure(&self) -> Option<String> {
+        OFFLINE_PROBES.with(|p| p.borrow().as_ref().and_then(|list| list.iter().find_map(|probe| probe())))
+    }
+}
+
+impl Drop for OfflineWatch {
+    fn drop(&mut self) {
+        let outer = self.outer.take();
+        OFFLINE_PROBES.with(|p| *p.borrow_mut() = outer);
+    }
+}
+
 /// Variable-size data for a processor, built off the audio thread (Warp's maps). The audio
 /// thread only moves the box; the one it replaces goes back to be dropped off-thread.
 pub type FxData = Box<dyn std::any::Any + Send>;

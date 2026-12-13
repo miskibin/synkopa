@@ -6148,6 +6148,7 @@ dependencies = [
  "wave-lv2",
  "wave-midi-in",
  "wave-midi-out",
+ "wave-plugin-sandbox",
  "wave-plugin-scan",
  "wave-plugin-windows",
  "wave-rmvpe",

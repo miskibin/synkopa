@@ -3,6 +3,9 @@
 
 fn main() -> std::process::ExitCode {
     wave_app::ensure_c_numeric_locale();
+    // a plugin running in a process of its own ("Run in a separate process"): serves the
+    // Synkopa that started it and exits
+    wave_app::plugin_host::run_if_requested();
     // a plugin safety check (the app re-invokes itself to try a plugin before loading it)
     if wave_app::plugin_probe::run_if_requested() {
         return std::process::ExitCode::SUCCESS;

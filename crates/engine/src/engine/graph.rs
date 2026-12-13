@@ -211,6 +211,58 @@ impl Engine {
         self.changed(c);
     }
 
+    /// Takes the factory's newly stopped plugins into `fx_errors` (their slots play silence
+    /// meanwhile). Returns whether anything was reported.
+    pub fn poll_plugin_failures(&self) -> bool {
+        let failed = self.factory.failures();
+        if failed.is_empty() {
+            return false;
+        }
+        let mut c = self.core.lock();
+        let mut any = false;
+        for (id, why) in failed {
+            let present = c.project.find_fx(id).is_some() || c.project.channel(id).is_some();
+            if present && c.fx_errors.get(&id) != Some(&why) {
+                c.fx_errors.insert(id, why);
+                any = true;
+            }
+        }
+        if any {
+            self.changed(c);
+        }
+        any
+    }
+
+    /// Makes one hosted plugin (an effect, or a plugin instrument's channel) again from its
+    /// most recent state: after its process crashed, or to apply a new hosting choice.
+    /// Everything else keeps running; the slot's id, routing and automation stay.
+    pub fn reload_plugin(&self, id: Id) -> Result<(), String> {
+        let last = self.factory.last_state(id);
+        let mut c = self.core.lock();
+        let project = &mut c.project;
+        let fx = project.inserts.iter_mut().flat_map(|m| m.fx.iter_mut()).find(|f| f.id == id);
+        let plugin = match fx {
+            Some(f) => f.plugin.as_mut(),
+            None => project.channels.iter_mut().find(|ch| ch.id == id).and_then(|ch| match &mut ch.src {
+                ChannelSrc::Plugin { plugin } => Some(plugin),
+                _ => None,
+            }),
+        };
+        let Some(plugin) = plugin else {
+            return Err(format!("{id} is not a hosted plugin effect or instrument"));
+        };
+        if let Some(st) = last {
+            plugin.state = Some(st);
+        }
+        c.plugin_gen += 1;
+        c.plugs.remove(&id);
+        c.live_fx.remove(&id);
+        c.fx_errors.remove(&id);
+        self.sync(&mut c, Dirty { mixer: true, ..Default::default() });
+        self.changed(c);
+        Ok(())
+    }
+
     /// Frames between the timeline and the speakers inside the mixer of the running audio
     /// half, hosted plugins included (`playback_latency` counts built-in effects only).
     pub fn playback_latency(&self) -> usize {

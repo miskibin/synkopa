@@ -449,6 +449,8 @@ impl Engine {
         if !audition {
             rt.set_workers(self.render_workers.load(Relaxed));
         }
+        // a plugin instance of this render that fails away from it (in its own process) fails the render
+        let watch = crate::processor::OfflineWatch::start();
         let mut errs = HashMap::new();
         let mut hosted = HashMap::new();
         let graph = build_graph(&project, &HashMap::new(), sr, block, &*self.factory, false, &mut errs, &mut hosted);
@@ -585,6 +587,12 @@ impl Engine {
                 continue;
             }
             rt.process(&mut l[..n], &mut r[..n], None);
+            // every ~1 s of audio: a stopped plugin process ends the render early
+            if (done / block) % 96 == 0 {
+                if let Some(why) = watch.failure() {
+                    return Err(EngineError::Msg(why));
+                }
+            }
             if let Some(d) = mask.as_deref_mut() {
                 d.drain(&mut mask_rx);
             }
@@ -614,6 +622,9 @@ impl Engine {
         // the final progress callback can still cancel: then the finished audio is not a result
         if cancel.load(Relaxed) {
             return Err(EngineError::Cancelled);
+        }
+        if let Some(why) = watch.failure() {
+            return Err(EngineError::Msg(why));
         }
         // a decay that rendered all it may without its closing silence was cut at its limit
         Ok((out, TailReport { play_s: duration, limited: decay && !ended_on_silence }))

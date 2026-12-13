@@ -59,6 +59,8 @@ pub const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 const HANG_AFTER: Duration = Duration::from_secs(2);
 /// An offline render waits this long for one block (no real-time deadline there).
 const OFFLINE_BLOCK_TIMEOUT: Duration = Duration::from_secs(60);
+/// An offline wait looks whether the host is still alive this often.
+const OFFLINE_SLICE: Duration = Duration::from_millis(50);
 /// A host asked to quit gets this long before it is killed.
 const QUIT_GRACE: Duration = Duration::from_secs(3);
 
@@ -98,6 +100,7 @@ type Waiter = mpsc::SyncSender<Result<serde_json::Value, String>>;
 /// The control side of one host process.
 struct Conn {
     name: String,
+    pid: u32,
     stdin: Mutex<Option<ChildStdin>>,
     waiting: Arc<Mutex<HashMap<u64, Waiter>>>,
     next: AtomicU64,
@@ -201,11 +204,13 @@ impl Host {
         let mut child = cmd.spawn().map_err(|e| format!("{name}: the plugin process could not start: {e}"))?;
         let life = Arc::new(Life::default());
         let waiting: Arc<Mutex<HashMap<u64, Waiter>>> = Arc::default();
+        let pid = child.id();
         let stdout = child.stdout.take().ok_or("no pipe from the plugin process")?;
         let stdin = child.stdin.take();
         spawn_reader(stdout, waiting.clone());
         spawn_watcher(child, life.clone(), name.clone());
-        let conn = Arc::new(Conn { name: name.clone(), stdin: Mutex::new(stdin), waiting, next: AtomicU64::new(1), life: life.clone() });
+        let conn =
+            Arc::new(Conn { name: name.clone(), pid, stdin: Mutex::new(stdin), waiting, next: AtomicU64::new(1), life: life.clone() });
         let (instrument, offline) = (spec.instrument, spec.offline);
         let opened = conn.request(Request::Open { spec, block: block_name, bell_req: req_name, bell_done: done_name }, OPEN_TIMEOUT);
         // mapped by the host (or never will be): the name is no longer needed
@@ -226,6 +231,11 @@ impl Host {
     /// The plugin's name, as given to [`Host::open`].
     pub fn name(&self) -> &str {
         &self.conn.name
+    }
+
+    /// The host process's id (diagnostics, tests).
+    pub fn pid(&self) -> u32 {
+        self.conn.pid
     }
 
     /// `Some(why)` once the host process is gone (crashed, killed after a hang, exited).
@@ -483,9 +493,21 @@ impl Rt {
         self.sent = self.sent.wrapping_add(1);
         self.block.req().store(self.sent, Ordering::Release);
         self.shared.bell_req.ring(self.block.req());
-        let timeout = if self.offline { OFFLINE_BLOCK_TIMEOUT } else { live_budget(n, ctx.sample_rate) };
-        let answered =
-            self.shared.bell_done.wait_change(self.block.done(), done, timeout) && self.block.done().load(Ordering::Acquire) == self.sent;
+        let answered = if self.offline {
+            // no deadline, but a host that died never answers: look in on it between slices
+            let since = Instant::now();
+            loop {
+                if self.shared.bell_done.wait_change(self.block.done(), done, OFFLINE_SLICE) {
+                    break self.block.done().load(Ordering::Acquire) == self.sent;
+                }
+                if self.life.is_dead() || since.elapsed() > OFFLINE_BLOCK_TIMEOUT {
+                    break false;
+                }
+            }
+        } else {
+            self.shared.bell_done.wait_change(self.block.done(), done, live_budget(n, ctx.sample_rate))
+                && self.block.done().load(Ordering::Acquire) == self.sent
+        };
         if !answered {
             self.late_since = Some(Instant::now());
             return false;

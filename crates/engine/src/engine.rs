@@ -105,6 +105,17 @@ pub trait PluginFactory: Send + Sync {
     fn latency(&self, _fx_id: Id) -> Option<usize> {
         None
     }
+    /// Live hosted plugins that stopped since the last call (a plugin running in its own
+    /// process that crashed or hung): `(fx or channel id, the sentence for its slot)`. Each
+    /// stop is reported once. Called without the engine lock from the housekeeping thread.
+    fn failures(&self) -> Vec<(Id, String)> {
+        Vec::new()
+    }
+    /// The most recent state read from a live instance (base64), kept by the factory so a
+    /// slot whose plugin stopped can be reloaded from it rather than from the last save.
+    fn last_state(&self, _fx_id: Id) -> Option<String> {
+        None
+    }
 }
 
 pub struct NoPlugins;
@@ -2026,6 +2037,10 @@ impl Engine {
         // a plugin may change its latency (a look-ahead switch): re-plan the compensation
         if tick % 30 == 15 {
             self.refresh_plugin_latency();
+        }
+        // a plugin running in its own process that crashed: its slot says so
+        if tick % 15 == 7 {
+            self.poll_plugin_failures();
         }
         let shared = self.shared();
         self.track_pat_take();
