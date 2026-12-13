@@ -2,7 +2,7 @@ import { createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { kept } from '../ui/keptValue';
-import { be } from '../api/backend';
+import { be, isWebDemo } from '../api/backend';
 import { PLUGIN_FORMAT_LABEL, type AudioConfig, type AudioDevices, type AudioHost, type AudioStatus, type CliStatus, type MidiDevice, type PluginInfo, type PluginScan } from '../api/types';
 import * as A from '../state/actions';
 import { resetUnderruns, underruns } from '../state/underruns';
@@ -38,15 +38,19 @@ function SettingsDialog() {
   const [cli, setCli] = createSignal<CliStatus | null>(null);
   const [err, setErr] = createSignal<string | null>(null);
   // the request itself is taken by the effect below (no write while rendering)
-  if (audioTabRequested()) lastTab = 'audio';
-  const [tab, setTab] = createSignal<Tab>(lastTab);
-  const pickTab = (next: Tab) => { lastTab = next; setTab(next); };
+  // the browser demo has no devices, plugins or updates of its own: only its preferences
+  const tabs = isWebDemo() ? TABS.filter(x => x.id === 'general' || x.id === 'look') : TABS;
+  const shown = (x: Tab) => tabs.some(d => d.id === x);
+  if (audioTabRequested() && shown('audio')) lastTab = 'audio';
+  const [tab, setTab] = createSignal<Tab>(shown(lastTab) ? lastTab : 'general');
+  const pickTab = (next: Tab) => { if (!shown(next)) return; lastTab = next; setTab(next); };
   // "Audio settings" on a notice while Settings is already open switches it to the Audio tab
   effect(() => { if (audioTabRequested() && takeAudioTabRequest()) pickTab('audio'); });
-  const cur = () => TABS.find(x => x.id === tab()) ?? TABS[0];
+  const cur = () => tabs.find(x => x.id === tab()) ?? tabs[0];
   const st = audioStatus;
   const busy = audioBusy;
   onMount(() => {
+    if (isWebDemo()) return;
     void refreshAudioStatus();
     be().audioHosts().then(setHosts).catch(e => setErr(String(e)));
     be().cliStatus().then(setCli).catch(() => {});
@@ -77,17 +81,18 @@ function SettingsDialog() {
         <nav class="settabs" role="tablist" aria-orientation="vertical" onKeyDown={e => {
           if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
           e.preventDefault();
-          const i = TABS.findIndex(x => x.id === tab()), next = TABS[(i + (e.key === 'ArrowDown' ? 1 : TABS.length - 1)) % TABS.length];
+          const i = tabs.findIndex(x => x.id === tab()), next = tabs[(i + (e.key === 'ArrowDown' ? 1 : tabs.length - 1)) % tabs.length];
           pickTab(next.id);
           (e.currentTarget.querySelector(`[data-tab="${next.id}"]`) as HTMLElement | null)?.focus();
         }}>
           <div class="settitle">{t('d.set.title')}</div>
-          <For each={TABS}>{x => (
+          <For each={tabs}>{x => (
             <button role="tab" data-tab={x.id} aria-label={t(x.label)} aria-selected={tab() === x.id ? 'true' : 'false'} tabindex={tab() === x.id ? 0 : -1} data-autofocus={tab() === x.id || undefined} class={{ on: tab() === x.id }} onClick={() => pickTab(x.id)}>
               <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d={x.icon} /></svg>
               <span>{t(x.label)}</span>
             </button>
           )}</For>
+          <Show when={isWebDemo()}><p class="setwebnote">{t('d.web.settingsNote')}</p></Show>
         </nav>
         <div class="setmain">
           <header class="setph">
@@ -245,7 +250,7 @@ function GeneralSection() {
   let clock: HTMLSelectElement | undefined;
   // off until the saved choice arrives; a failed save puts the switch back
   const [noCert, setNoCert] = createSignal(false);
-  onMount(() => { be().netIgnoreCertErrors().then(setNoCert).catch(() => {}); });
+  onMount(() => { if (!isWebDemo()) be().netIgnoreCertErrors().then(setNoCert).catch(() => {}); });
   const pickNoCert = (on: boolean) => {
     const was = noCert(); setNoCert(on);
     be().netSetIgnoreCertErrors(on).catch(e => { setNoCert(was); say(String(e)); });
@@ -294,10 +299,12 @@ function GeneralSection() {
         <Row label={t('d.set.metro')}><OnOff label={t('d.set.metro')} on={() => S.transport.metro} set={v => void A.setTransportFlag('metro', v)} /></Row>
         <Row label={t('d.set.countin')} desc={t('d.set.countin.tip')}><OnOff label={t('d.set.countin')} on={() => S.transport.countIn} set={v => void A.setTransportFlag('countIn', v)} /></Row>
       </div>
+      <Show when={!isWebDemo()}>
       <SettingsHeading icon="net" label={t('d.set.sec.net')} />
       <div class="form">
         <Row label={t('d.set.nocert')} desc={t('d.set.nocert.tip')}><OnOff label={t('d.set.nocert')} on={noCert} set={pickNoCert} /></Row>
       </div>
+      </Show>
       <div class="setfoot">
         <span class="note">{t('d.set.reset.note')}</span>
         <button class="smallbtn" onClick={() => { resetPrefs(); setTheme('dark'); say(t('d.set.reset.say')); }}>{t('d.set.reset')}</button>

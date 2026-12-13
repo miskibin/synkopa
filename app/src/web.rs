@@ -115,6 +115,8 @@ struct Session {
     jobs: AtomicUsize,
     uploaded: AtomicU64,
     next_file: AtomicUsize,
+    /// What `midi_status` reports: never a device, but the channel the UI asked keys to play.
+    midi: std::sync::Mutex<wave_midi_in::MidiStatus>,
 }
 
 impl Session {
@@ -133,8 +135,10 @@ impl Session {
         [crate::library::library_dir(), self.dir.path().to_path_buf()].into_iter().filter_map(|p| p.canonicalize().ok()).collect()
     }
 
-    fn readable(&self, path: &str) -> R<PathBuf> {
-        readable_in(&self.roots(), Path::new(path))
+    /// A path a visitor may read: a `lib:` path that stays in the library, or a file under
+    /// [`Self::roots`]; returned in the form the engine loads.
+    fn readable(&self, path: &str) -> R<String> {
+        readable_path(&self.roots(), path)
     }
 
     /// A new file in the visitor's folder for `name`'s bytes (never overwrites another).
@@ -191,6 +195,7 @@ fn connection(stream: TcpStream, live: &AtomicUsize, max: usize) -> R<()> {
         heavy: AtomicBool::new(false),
         jobs: AtomicUsize::new(0),
         uploaded: AtomicU64::new(0),
+        midi: Default::default(),
         next_file: AtomicUsize::new(0),
     });
     let engine = s.host.engine().clone();
@@ -417,9 +422,14 @@ fn empty_answer(cmd: &str) -> Option<Value> {
         | "plugin_crash_suspects"
         | "global_midi_maps"
         | "midi_list_devices"
-        | "midi_list_outputs"
-        | "fx_chain"
         | "audio_hosts" => json!([]),
+        "midi_list_outputs" => json!({ "devices": [], "clock": [] }),
+        "fx_chain" => json!({ "dir": "", "presets": [] }),
+        // no plugins on the server: the effect picker lists the built-in effects and says why
+        "plugin_scan" => {
+            let why = "plugins run in the desktop app, not in the browser demo";
+            json!({ "plugins": [], "instruments": [], "unavailable": { "vst3": why, "clap": why, "lv2": why } })
+        }
         "opening_crash" => Value::Null,
         "set_selected_channel"
         | "midi_set_clock_ports"
@@ -592,7 +602,15 @@ fn dispatch(ss: &Session, cmd: &str, a: &Value) -> R<Reply> {
             serde_json::to_value(e.state()).map_err(es)?
         }
         "app_info" => json!({ "version": env!("CARGO_PKG_VERSION"), "web": true }),
-        "midi_status" | "midi_set_target" => json!({ "connected": null, "selected": null, "error": null, "lastNote": null, "notes": 0 }),
+        // no keyboard reaches the server; the target is kept so the UI's "follow the selected
+        // channel" sees its request answered (a status without it asked again on every update)
+        "midi_status" | "midi_set_target" => {
+            let mut st = ss.midi.lock().unwrap_or_else(|p| p.into_inner());
+            if cmd == "midi_set_target" {
+                st.target = a.get("channel").and_then(Value::as_u64);
+            }
+            return to_json(&*st);
+        }
         "midi_get_transport" => return to_json(wave_midi_in::transport::Config::default()),
         // the "device" is the browser: what it plays is streamed from here
         "audio_get_config" => json!({
@@ -613,12 +631,11 @@ fn dispatch(ss: &Session, cmd: &str, a: &Value) -> R<Reply> {
         "library_files" => {
             return to_json(crate::library::kit_files(s(a, "kit").ok_or("only the Synkopa library is available in the browser demo")?)?)
         }
-        "preview_file" => return to_json(e.preview_file(&ss.readable(s(a, "path").unwrap_or(""))?).map_err(es)?),
+        "preview_file" => return to_json(e.preview_file(Path::new(&ss.readable(s(a, "path").unwrap_or(""))?)).map_err(es)?),
         "import_audio" => {
             let _h = heavy(ss)?;
             let paths = a.get("paths").and_then(Value::as_array).ok_or("missing `paths`")?;
-            let paths =
-                paths.iter().map(|p| ss.readable(p.as_str().unwrap_or("")).map(|p| p.display().to_string())).collect::<R<Vec<_>>>()?;
+            let paths = paths.iter().map(|p| ss.readable(p.as_str().unwrap_or(""))).collect::<R<Vec<_>>>()?;
             actions::import(
                 host,
                 &json!({ "paths": paths, "track": arg(a, "track"), "beat": arg(a, "beat"), "step": b(a, "step").unwrap_or(true), "fit": b(a, "fit").unwrap_or(false) }),
@@ -662,6 +679,18 @@ fn upload(a: &Value) -> R<Vec<u8>> {
 }
 
 /// `path` if it is inside one of `roots` (after following links and `..`), else an error.
+/// `lib:` paths are kept as they are (the engine reads the standard library from the binary
+/// and the rest from the library folder); `resolve` refuses one that would leave the library.
+fn readable_path(roots: &[PathBuf], path: &str) -> R<String> {
+    if path.starts_with(wave_engine::factory::SCHEME) {
+        return match wave_engine::factory::resolve(path) {
+            Some(_) => Ok(path.into()),
+            None => Err(format!("{path}: not a library path")),
+        };
+    }
+    readable_in(roots, Path::new(path)).map(|p| p.display().to_string())
+}
+
 fn readable_in(roots: &[PathBuf], path: &Path) -> R<PathBuf> {
     let p = path.canonicalize().map_err(|_| format!("{}: no such file", path.display()))?;
     if roots.iter().any(|r| p.starts_with(r)) {
@@ -794,7 +823,7 @@ fn export_audio(ss: &Session, a: &Value) -> R<Reply> {
 
 #[cfg(test)]
 mod tests {
-    use super::{readable_in, sanitize, vet_sources};
+    use super::{readable_in, readable_path, sanitize, vet_sources};
     use serde_json::json;
 
     #[test]
@@ -815,6 +844,12 @@ mod tests {
         assert!(readable_in(&roots, &outside).is_err(), "a server file outside the roots is refused");
         assert!(readable_in(&roots, &root.path().join("..").join("..")).is_err(), "`..` out of the roots is refused");
         assert!(readable_in(&roots, std::path::Path::new("/definitely/not/here.wav")).is_err());
+        assert_eq!(
+            readable_path(&roots, "lib:Standard/kick-trap-top.flac").as_deref(),
+            Ok("lib:Standard/kick-trap-top.flac"),
+            "the standard library"
+        );
+        assert!(readable_path(&roots, "lib:Standard/../../etc/passwd").is_err(), "a library path cannot leave the library");
     }
 
     #[test]

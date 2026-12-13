@@ -1,6 +1,11 @@
 import type { en } from './en';
 
 export const ru: Record<keyof typeof en, string> = {
+  "d.web.title": "Демо в браузере",
+  "d.web.body": "Звук создаётся на нашем сервере и передаётся вам, поэтому он отвечает чуть позже, чем в приложении. Для записи, плагинов, аудио- и MIDI-устройств нужно приложение для компьютера, а что-то здесь может пока не работать.",
+  "d.web.download": "Скачать Synkopa",
+  "d.web.ok": "Понятно",
+  "d.web.settingsNote": "Аудио- и MIDI-устройства, плагины и обновления настраиваются в приложении для компьютера.",
   "settings.language": "Язык",
   "settings.english": "English",
   "settings.polish": "Polski",

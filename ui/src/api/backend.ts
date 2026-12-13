@@ -701,6 +701,9 @@ export function tauriBackend(): Backend {
 export const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 let instance: Backend | null = null;
+let webDemo = false;
+/** The browser demo (the real engine on a server): no audio or MIDI devices, plugins or updates. */
+export const isWebDemo = () => webDemo;
 let pending: Promise<Backend> | null = null;
 /** The one backend; callers racing at startup share the same instance. */
 export function getBackend(): Promise<Backend> {
@@ -711,6 +714,7 @@ export function getBackend(): Promise<Backend> {
       // the browser demo: the real engine on a server (app/src/web.rs)
       const web = await import('./webBackend');
       instance = await web.webBackend(web.engineUrl()!);
+      webDemo = true;
     } else {
       const { MockBackend } = await import('./mock');
       instance = new MockBackend();

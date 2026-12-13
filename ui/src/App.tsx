@@ -50,6 +50,7 @@ import { MusicDialog } from './views/MusicDialog';
 import { GenerateHost } from './views/GenerateDialog';
 import { NewProjectDialog } from './views/NewProjectDialog';
 import { GuidePicker, GuideShell } from './views/Guide';
+import { WebDemoNotice } from './views/WebDemoNotice';
 import { G, guiding } from './state/guide';
 import { StemsDialog } from './views/StemsDialog';
 import { PluginStore } from './views/PluginStore';
@@ -514,6 +515,7 @@ export function App() {
       <Export />
       <ExportVideo />
       <Settings />
+      <WebDemoNotice />
       <Updates />
       <About />
       <ProjectInfo />

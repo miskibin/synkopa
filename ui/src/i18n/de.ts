@@ -1,6 +1,11 @@
 import type { en } from './en';
 
 export const de: Record<keyof typeof en, string> = {
+  "d.web.title": "Browser-Demo",
+  "d.web.body": "Der Klang entsteht auf unserem Server und wird zu dir gestreamt, daher reagiert er etwas später als in der App. Aufnahme, Plugins, Audio- und MIDI-Geräte brauchen die Desktop-App, und manches funktioniert hier vielleicht noch nicht.",
+  "d.web.download": "Synkopa herunterladen",
+  "d.web.ok": "Verstanden",
+  "d.web.settingsNote": "Audio- und MIDI-Geräte, Plugins und Updates richtest du in der Desktop-App ein.",
   "a.var.settings": "Render-Einstellungen",
   "a.var.model": "Modell",
   "a.var.device": "Gerät",
