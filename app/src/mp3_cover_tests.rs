@@ -65,3 +65,29 @@ fn the_thumbnail_is_a_small_jpeg_data_url() {
     assert_eq!((t.width(), t.height()), (96, 48));
     let _ = std::fs::remove_file(p);
 }
+
+#[test]
+fn a_small_cover_with_damaged_pixels_is_refused_before_the_render() {
+    let mut png =
+        encode(image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(64, 64, image::Rgb([1, 2, 3]))), image::ImageFormat::Png);
+    // keep the header readable, break the compressed pixels
+    let idat = png.windows(4).position(|w| w == b"IDAT").unwrap();
+    for b in &mut png[idat + 6..idat + 30] {
+        *b ^= 0xA5;
+    }
+    let p = temp("damaged.png", &png);
+    assert!(read_mp3_cover(&p).is_err(), "a header alone does not make a cover");
+    let _ = std::fs::remove_file(p);
+}
+
+#[test]
+fn a_transparent_cover_previews_on_white() {
+    let img = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(64, 64, image::Rgba([0, 0, 0, 0])));
+    let p = temp("clear.png", &encode(img, image::ImageFormat::Png));
+    let url = cover_thumb(&p).unwrap();
+    use base64::Engine as _;
+    let raw = base64::engine::general_purpose::STANDARD.decode(url.strip_prefix("data:image/jpeg;base64,").unwrap()).unwrap();
+    let px = *image::load_from_memory(&raw).unwrap().to_rgb8().get_pixel(32, 32);
+    assert!(px.0.iter().all(|&v| v > 245), "transparent → white, got {px:?}");
+    let _ = std::fs::remove_file(p);
+}

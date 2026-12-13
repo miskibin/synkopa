@@ -23,6 +23,7 @@ import { modePattern, patMode, previewPattern } from '../state/pattern';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
 import { coverFor, rememberCover } from '../lib/exportCover';
+import { projectId } from '../state/keySuggest';
 
 /** FL Studio's three tail modes: Cut remainder, Leave remainder (here: Auto, the tail as long as
  *  it is audible), Wrap remainder (a WAV of the loop only). */
@@ -113,7 +114,7 @@ function ExportDialog() {
   const encText = () => qualityText(enc()) + (dither() ? ' + dither' : '');
   // the MP3 mix's cover image (More ▸ Cover image): remembered per project, previewed as a
   // thumbnail; an image the app cannot read shows why and never rides into the export
-  const coverProject = S.path;
+  const coverProject = projectId();
   const [cover, setCoverPath] = createSignal(coverFor(coverProject));
   const [thumb, setThumb] = createSignal<string | null>(null);
   const [coverErr, setCoverErr] = createSignal('');

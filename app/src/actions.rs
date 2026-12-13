@@ -1234,17 +1234,25 @@ pub fn read_mp3_cover(path: &Path) -> R<CoverImage> {
     if u64::from(w) * u64::from(h) > MAX_PIXELS {
         return Err(fail(&format!("{w}×{h} is too large; keep it within 8192×8192")));
     }
-    let bytes = std::fs::metadata(path).map_err(|e| fail(&e))?.len();
-    if w.max(h) <= COVER_MAX_SIDE && bytes <= COVER_MAX_BYTES {
-        return Ok(CoverImage { mime, data: std::fs::read(path).map_err(|e| fail(&e))? });
+    // decoded even when it rides unchanged: a readable header over damaged pixels fails here,
+    // before the render, not later in the listener's player
+    let data = std::fs::read(path).map_err(|e| fail(&e))?;
+    let img = image::load_from_memory(&data).map_err(|e| fail(&e))?;
+    if w.max(h) <= COVER_MAX_SIDE && data.len() as u64 <= COVER_MAX_BYTES {
+        return Ok(CoverImage { mime, data });
     }
-    let img = image::ImageReader::open(path).and_then(|r| r.with_guessed_format()).map_err(|e| fail(&e))?.decode().map_err(|e| fail(&e))?;
     let img = if img.width().max(img.height()) > COVER_MAX_SIDE {
         img.resize(COVER_MAX_SIDE, COVER_MAX_SIDE, image::imageops::FilterType::Lanczos3)
     } else {
         img
     };
-    // JPEG has no alpha: flatten onto white
+    let mut data = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut data, 90).encode_image(&on_white(&img)).map_err(|e| fail(&e))?;
+    Ok(CoverImage { mime: "image/jpeg", data })
+}
+
+/// JPEG has no alpha: transparency lands on white, the way players show a transparent cover.
+fn on_white(img: &image::DynamicImage) -> image::RgbImage {
     let rgba = img.to_rgba8();
     let mut rgb = image::RgbImage::new(rgba.width(), rgba.height());
     for (d, s) in rgb.pixels_mut().zip(rgba.pixels()) {
@@ -1253,9 +1261,7 @@ pub fn read_mp3_cover(path: &Path) -> R<CoverImage> {
             d[c] = ((u16::from(s[c]) * a + 255 * (255 - a) + 127) / 255) as u8;
         }
     }
-    let mut data = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut data, 90).encode_image(&rgb).map_err(|e| fail(&e))?;
-    Ok(CoverImage { mime: "image/jpeg", data })
+    rgb
 }
 
 /// A small JPEG data URL of `path` for the export dialog's cover thumbnail; it fails the same
@@ -1264,7 +1270,7 @@ pub fn cover_thumb(path: &Path) -> R<String> {
     use base64::Engine as _;
     let cover = read_mp3_cover(path)?;
     let img = image::load_from_memory(&cover.data).map_err(|e| format!("cover image {}: {e}", path.display()))?;
-    let small = img.thumbnail(96, 96).to_rgb8();
+    let small = on_white(&img.thumbnail(96, 96));
     let mut data = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut data, 85).encode_image(&small).map_err(|e| e.to_string())?;
     Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(data)))

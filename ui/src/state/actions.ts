@@ -1,4 +1,5 @@
 // Commands shared by the toolbar, keyboard, menus and views.
+import { coverSavedTo } from '../lib/exportCover';
 import { newProjectIdentity, projectId as projectInstanceId, projectSavedTo, recheckProjectKey } from './keySuggest';
 import { setKeyOp } from './songKey';
 import { batch, createSignal } from '../lib/reactive';
@@ -437,11 +438,11 @@ export async function musicxmlExport(pattern: Id) {
 }
 export async function projectSave(saveAs = false, version = false): Promise<boolean> {
   flushNotebook();
-  const from = S.path ?? null;
+  const from = S.path ?? null, fromId = projectInstanceId();
   try {
     const r = await enqueue(() => be().projectSave(saveAs, version));
     if (r.cancelled) return false; // the save dialog was dismissed: nothing was written
-    if (r.path) { rememberProjView(r.path); projectSavedTo(from, r.path); }
+    if (r.path) { rememberProjView(r.path); projectSavedTo(from, r.path); coverSavedTo(fromId, r.path); }
     say(t('d.act.saved', { path: r.path })); void refreshRecent(); await resync(); return true;
   } catch (e) { say(t('d.act.savefail', { err: String(e) })); return false; }
 }

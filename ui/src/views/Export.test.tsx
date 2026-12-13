@@ -91,4 +91,27 @@ describe('Export cover image', () => {
     await exported();
     expect(mock.lastExportCover).toBeUndefined();
   });
+
+  it('a new unsaved song starts without the last song\'s cover, and a save carries the cover to the file', async () => {
+    const A = await import('../state/actions');
+    const { syncEngine } = await import('../test/engine');
+    const edit = await import('../state/edit');
+    await open();
+    fireEvent.click(coverBtn()!);
+    await vi.waitFor(() => expect(coverBtn()!.textContent).toBe('cover.jpg'));
+    await close();
+    // Save As: the song keeps its cover under its new file
+    await A.projectSave(true);
+    await syncEngine(mock, store, edit);
+    expect(store.S.path).toBeTruthy();
+    await open();
+    expect(coverBtn()!.textContent).toBe('cover.jpg');
+    await close();
+    // a new unsaved song is a different song
+    await mock.projectNew(false);
+    await syncEngine(mock, store, edit);
+    A.afterProjectLoad();
+    await open();
+    expect(coverBtn()!.textContent).toBe('Cover image…');
+  });
 });
