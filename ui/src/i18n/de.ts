@@ -11,6 +11,7 @@ export const de: Record<keyof typeof en, string> = {
   "d.web.small.site": "Auf der Website ansehen",
   "d.web.small.anyway": "Trotzdem öffnen",
   "d.web.small.copied": "Link kopiert: füge ihn auf deinem Computer ein.",
+  "d.web.small.copyBy": "Öffne diese Adresse auf deinem Computer:",
   "d.web.privacy": "Datenschutz",
   "d.web.settingsNote": "Audio- und MIDI-Geräte, Plugins und Updates richtest du in der Desktop-App ein.",
   "a.var.settings": "Render-Einstellungen",

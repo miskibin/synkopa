@@ -713,6 +713,16 @@ export function getBackend(): Promise<Backend> {
     else if (typeof location !== 'undefined' && (await import('./webBackend')).engineUrl()) {
       // the browser demo: the real engine on a server (app/src/web.rs)
       const web = await import('./webBackend');
+      // a phone: a note instead of a squashed studio, and no server engine taken until it opens.
+      // Here, not in main.tsx, so nothing that awaits the backend at startup (a saved UI scale)
+      // connects before the visitor chose to open it
+      const { waitForRoom, tooSmall } = await import('../views/SmallScreen');
+      if (tooSmall(innerWidth, innerHeight)) {
+        const analytics = await import('./analytics');
+        analytics.startAnalytics();
+        analytics.trackFeature('small_screen');
+        await waitForRoom(document.getElementById('root')!, anyway => analytics.trackFeature(anyway ? 'small_screen_open_anyway' : 'small_screen_widened'));
+      }
       instance = await web.webBackend(web.engineUrl()!);
       webDemo = true;
       (await import('./analytics')).startAnalytics();

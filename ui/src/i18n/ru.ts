@@ -11,6 +11,7 @@ export const ru: Record<keyof typeof en, string> = {
   "d.web.small.site": "Посмотреть на сайте",
   "d.web.small.anyway": "Всё равно открыть",
   "d.web.small.copied": "Ссылка скопирована: вставьте её на компьютере.",
+  "d.web.small.copyBy": "Откройте этот адрес на компьютере:",
   "d.web.privacy": "Конфиденциальность",
   "d.web.settingsNote": "Аудио- и MIDI-устройства, плагины и обновления настраиваются в приложении для компьютера.",
   "settings.language": "Язык",
