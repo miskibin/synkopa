@@ -946,9 +946,23 @@ export function moveInsert(id: Id, d: number): boolean {
   if (from < 0) return false;
   // the key was taken from the time markers: say why nothing moved
   if (from === 0) { say(t('c.mix.moveFirst', { name: 'Master' })); return false; }
-  const m = list[from], name = isDefaultInsertName(m.name) || !m.name.trim() ? t('b.pe.insWord', { n: from }) : tName(m.name);
   const to = from + d;
-  if (to < 1 || to >= list.length) { say(t(d < 0 ? 'c.mix.moveFirst' : 'c.mix.moveLast', { name })); return false; }
+  if (to < 1 || to >= list.length) { say(t(d < 0 ? 'c.mix.moveFirst' : 'c.mix.moveLast', { name: insertWord(from) })); return false; }
+  return moveInsertTo(id, to);
+}
+/** An insert as the status bar names it: its own name, or "Insert 3" for a default one. */
+function insertWord(i: number) {
+  const m = S.project.inserts[i];
+  return isDefaultInsertName(m.name) || !m.name.trim() ? t('b.pe.insWord', { n: i }) : tName(m.name);
+}
+/**
+ * Drag a strip by its name (or Alt+← / →): insert `id` goes to position `to` (1‥n−1; the master
+ * stays first), as one undo step. Everything that refers to it by id goes with it.
+ */
+export function moveInsertTo(id: Id, to: number): boolean {
+  const list = S.project.inserts, from = list.findIndex(m => m.id === id);
+  if (from < 1 || to < 1 || to >= list.length || to === from) return false;
+  const name = insertWord(from);
   commit([{ op: 'moveInsert', id, to }], t('c.mix.undoMove'));
   say(t('c.mix.moved', { name, n: to, of: list.length - 1 }));
   return true;

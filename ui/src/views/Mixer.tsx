@@ -24,7 +24,7 @@ import { heardInserts, insName, S } from '../state/store';
 import { tele } from '../state/telemetry';
 import { detached, openGradient, openMenu, openRename, say, setU, U, type MenuItem } from '../state/ui';
 import { elementAt, query } from '../ui/surfaces';
-import { dragCursor, KNOB_TRAVEL, knobDblPress, knobDrag, lockDrag, track } from '../ui/drag';
+import { dragCursor, edgeScroller, escCancels, KNOB_TRAVEL, knobDblPress, knobDrag, lockDrag, track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
 import { FXMETA, Icon, ICONS } from '../ui/icons';
 import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
@@ -122,6 +122,67 @@ export function moveInsertBy(d: number, id: Id = U.mixSel) {
       { id: 'insert-order', duration: 140, easing: 'cubic-bezier(.2, .7, .3, 1)' });
       // landed: the brief edit cue the other views give a finished edit, along its colour bar
       if (held) a.onfinish = () => editMark(s, 2, 0, Math.max(1, s.clientWidth - 4), 2);
+    }
+  });
+}
+
+/**
+ * Drag a strip by its name row to reorder the mixer — the Playlist's lane drag and the Channel
+ * Rack's row drag, sideways: past a few px the strip lifts and follows the pointer, the strips it
+ * passes slide aside to show where it lands, the row scrolls at its edges, Esc puts it back, and
+ * the drop is one undo step (`moveInsertTo`). The Master stays first; a plain click still selects
+ * and a double click still renames.
+ */
+function startInsertDrag(e: PointerEvent, id: Id) {
+  const row = (e.currentTarget as HTMLElement).closest<HTMLElement>('.striprow'), scroller = row?.parentElement;
+  const from = S.project.inserts.findIndex(m => m.id === id);
+  if (!row || !scroller || from < 1) return;
+  const n = S.project.inserts.length, x0 = e.clientX, scroll0 = scroller.scrollLeft;
+  const name = insName(S.project.inserts[from]);
+  // the strips in mixer order (a placeholder stands in for one scrolled far out of view)
+  const strips = () => [...row.querySelectorAll<HTMLElement>(':scope > .strip')];
+  // one strip's step along the row, measured (the Master's gap is not part of it)
+  const ss = strips(), w = ss.length > 2 ? ss[2].getBoundingClientRect().left - ss[1].getBoundingClientRect().left || stripPx() : stripPx();
+  let lifted = false, cancelled = false, to = from;
+  const paint = (dx: number) => {
+    strips().forEach((s, k) => {
+      if (k === from) { s.style.translate = dx + 'px 0'; return; }
+      const shift = from < k && k <= to ? -w : to <= k && k < from ? w : 0;
+      s.style.translate = shift ? shift + 'px 0' : '';
+    });
+  };
+  const clear = () => {
+    row.classList.remove('reordering', 'animate');
+    for (const s of strips()) { s.style.translate = ''; s.classList.remove('lifted'); }
+  };
+  const run = (ev: PointerEvent) => {
+    if (cancelled || !row.isConnected) return;
+    if (!lifted) {
+      if (Math.abs(ev.clientX - x0) < 5) return;
+      lifted = true; dragCursor('grabbing');
+      row.classList.add('reordering');
+      if (motionOK()) row.classList.add('animate');
+      strips()[from]?.classList.add('lifted');
+    }
+    const dx = clamp(ev.clientX - x0 + scroller.scrollLeft - scroll0, (1 - from) * w, (n - 1 - from) * w);
+    to = clamp(Math.round(from + dx / w), 1, n - 1);
+    paint(dx);
+    say(to === from ? tr('c.mix.dragSame') : tr('c.mix.dragTo', { name, n: to }));
+  };
+  const es = edgeScroller(() => scroller.getBoundingClientRect(), dx => { const b = scroller.scrollLeft; scroller.scrollLeft += dx; return scroller.scrollLeft !== b; }, run, { x: true });
+  const esc = escCancels(() => lifted, () => { cancelled = true; es.stop(); clear(); dragCursor(null); say(tr('c.mix.dragCancel')); });
+  track(ev => { if (ev.pointerId !== e.pointerId) return; run(ev); if (lifted) es.move(ev); }, ev => {
+    es.stop(); esc.off();
+    if (!lifted) return;
+    dragCursor(null);
+    const drop = ev.type === 'pointerup' && !cancelled && to !== from;
+    // the preview already shows the new order: clear it in the same frame the order changes
+    clear();
+    if (!drop) { if (!cancelled) say(tr('c.mix.dragSame')); return; }
+    if (A.moveInsertTo(id, to)) {
+      followInsert(id);
+      const header = query<HTMLElement>(`.strip[data-ins="${id}"] .nmrow`);
+      if (header) editMark(header, 2, header.clientHeight - 2, Math.max(1, header.clientWidth - 4), 2);
     }
   });
 }
@@ -373,7 +434,8 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
       class={['strip', { on: U.mixSel === m().id, multi: U.mixSel !== m().id && A.selectedInserts().includes(m().id), dimmed: !audible(), 'rt-ok': dropHere() === 'ok', 'rt-no': dropHere() === 'no', 'rt-to': sendsHere() }]}>
       <div class="bar" style={{ background: m().color }} />
       {/* one row: the insert's number and name (a default "Insert 7" is just its number), the effect count on the right */}
-      <div class="nmrow" title={tName(label().full) + ' — ' + tr('c.mix.nameTip')} onDblClick={rename}>
+      <div class="nmrow" title={tName(label().full) + ' — ' + tr(m().id === 0 ? 'c.mix.nameTipMaster' : 'c.mix.nameTip')} onDblClick={rename}
+        onPointerDown={e => { if (e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && m().id !== 0) startInsertDrag(e, m().id); }}>
         <Show when={label().num}><span class={['num', { only: !label().name && (props.full || !sources()) }]}>{label().num}</span></Show>
         {/* docked, an insert without its own name: what is routed to it, quiet, after the number */}
         <Show when={!props.full && !label().name && sources()}>
