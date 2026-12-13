@@ -14,9 +14,20 @@ use parking_lot::Mutex;
 
 const FILE: &str = "plugin-isolation.json";
 
-/// The plugin's identity in the file.
+/// The plugin's identity in the file. Windows paths name the same module in any letter
+/// case and with either slash.
 pub fn key(format: &str, cid: &str, path: &str) -> String {
-    format!("{format}|{}|{path}", cid.to_ascii_lowercase())
+    format!("{format}|{}|{}", cid.to_ascii_lowercase(), module(path))
+}
+
+#[cfg(windows)]
+fn module(path: &str) -> String {
+    path.replace('/', "\\").to_lowercase()
+}
+
+#[cfg(not(windows))]
+fn module(path: &str) -> String {
+    path.to_owned()
 }
 
 pub struct Isolation {
@@ -96,6 +107,8 @@ mod tests {
                 && c.is_isolated("clap", "org.x", "/p/x.clap")
                 && c.is_isolated("vst3", "EF", "/p/e.vst3")
         );
+        // the same module spelled differently is the same plugin where the file system says so
+        assert_eq!(c.is_isolated("vst3", "ABCD", "/P/bbc.VST3"), cfg!(windows));
         c.set("vst3", "ABCD", "/p/BBC.vst3", false).unwrap();
         assert!(!Isolation::with(Some(file)).is_isolated("vst3", "ABCD", "/p/BBC.vst3"));
         let _ = std::fs::remove_dir_all(&dir);

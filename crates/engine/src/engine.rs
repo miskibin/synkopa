@@ -107,7 +107,9 @@ pub trait PluginFactory: Send + Sync {
     }
     /// Live hosted plugins that stopped since the last call (a plugin running in its own
     /// process that crashed or hung): `(fx or channel id, the sentence for its slot)`. Each
-    /// stop is reported once. Called without the engine lock from the housekeeping thread.
+    /// stop is reported once. Called from the housekeeping thread with the engine lock held,
+    /// so that no reload replaces an instance in between: it must not call back into the
+    /// engine, and must stay quick.
     fn failures(&self) -> Vec<(Id, String)> {
         Vec::new()
     }

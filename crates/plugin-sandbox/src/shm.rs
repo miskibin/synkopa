@@ -85,6 +85,17 @@ mod imp {
                 if libc::ftruncate(fd, len as libc::off_t) != 0 {
                     return Err(fail(fd));
                 }
+                // tmpfs hands out pages on first touch: a full /dev/shm would be a SIGBUS in
+                // Synkopa then, not an error for the slot now
+                #[cfg(target_os = "linux")]
+                {
+                    let r = libc::posix_fallocate(fd, 0, len as libc::off_t);
+                    if r != 0 {
+                        libc::close(fd);
+                        libc::shm_unlink(c.as_ptr());
+                        return Err(io::Error::from_raw_os_error(r));
+                    }
+                }
                 let ptr = match map(fd, len) {
                     Ok(p) => p,
                     Err(_) => return Err(fail(fd)),

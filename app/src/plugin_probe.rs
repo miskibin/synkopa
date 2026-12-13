@@ -191,10 +191,17 @@ impl Safety {
     }
 
     pub fn check_slot(&self, id: u64, req: &Request) -> Result<(), String> {
-        if self.is_held(id, req) {
-            return Err(held());
-        }
+        self.check_hold(id, req)?;
         self.check(req)
+    }
+
+    /// `Err` with the slot's sentence while "Open without plugins" holds `req` in slot `id`.
+    pub fn check_hold(&self, id: u64, req: &Request) -> Result<(), String> {
+        if self.is_held(id, req) {
+            Err(held())
+        } else {
+            Ok(())
+        }
     }
 
     /// `Ok` when the plugin may be loaded into Synkopa: it passed (now or before), the user

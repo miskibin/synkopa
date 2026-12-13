@@ -9,7 +9,7 @@ use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use wave_engine::{InstEvent, Instrument, ProcessCtx, Processor, MAX_INST_EVENTS};
+use wave_engine::{InstEvent, InstMsg, Instrument, ProcessCtx, Processor, MAX_INST_EVENTS};
 
 use crate::block::{self, Block, WireEvent, WireParam, MAX_BLOCK_PARAMS};
 use crate::doorbell::Doorbell;
@@ -57,8 +57,18 @@ pub const OPEN_TIMEOUT: Duration = Duration::from_secs(180);
 pub const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 /// A live host still busy with one block after this long is stuck: it is stopped.
 const HANG_AFTER: Duration = Duration::from_secs(2);
-/// An offline render waits this long for one block (no real-time deadline there).
-const OFFLINE_BLOCK_TIMEOUT: Duration = Duration::from_secs(60);
+/// An offline render waits this long for one block (no real-time deadline there), in ms.
+static OFFLINE_BLOCK_TIMEOUT_MS: AtomicU64 = AtomicU64::new(60_000);
+
+fn offline_block_timeout() -> Duration {
+    Duration::from_millis(OFFLINE_BLOCK_TIMEOUT_MS.load(Ordering::Relaxed))
+}
+
+/// Tests only: how long an offline render waits for one block.
+#[doc(hidden)]
+pub fn set_offline_block_timeout(d: Duration) {
+    OFFLINE_BLOCK_TIMEOUT_MS.store(d.as_millis() as u64, Ordering::Relaxed);
+}
 /// An offline wait looks whether the host is still alive this often.
 const OFFLINE_SLICE: Duration = Duration::from_millis(50);
 /// A host asked to quit gets this long before it is killed.
@@ -212,8 +222,9 @@ impl Host {
         let stdout = child.stdout.take().ok_or("no pipe from the plugin process")?;
         let stdin = child.stdin.take();
         let events: Events = Arc::default();
-        spawn_reader(stdout, waiting.clone(), events.clone());
-        spawn_watcher(child, life.clone(), name.clone());
+        spawn_watcher(child, life.clone(), name.clone()).map_err(|e| format!("{name}: {e}"))?;
+        // without a reader no answer arrives: dropping the pipe to the host makes it quit
+        spawn_reader(stdout, waiting.clone(), events.clone()).map_err(|e| format!("{name}: {e}"))?;
         let conn = Arc::new(Conn {
             name: name.clone(),
             pid,
@@ -310,16 +321,19 @@ impl Host {
 }
 
 /// Reads the host's replies and hands each to whoever waits for it.
-fn spawn_reader(stdout: std::process::ChildStdout, waiting: Arc<Mutex<HashMap<u64, Waiter>>>, events: Events) {
+fn spawn_reader(stdout: std::process::ChildStdout, waiting: Arc<Mutex<HashMap<u64, Waiter>>>, events: Events) -> Result<(), String> {
     let spawned = std::thread::Builder::new().name("wave-plugin-host-reader".into()).spawn(move || {
         let mut r = BufReader::new(stdout);
-        let mut line = String::new();
+        let mut bytes = Vec::new();
         loop {
-            line.clear();
-            match r.read_line(&mut line) {
+            bytes.clear();
+            // bytes, not a String: stray output that is not UTF-8 is skipped like any other
+            // line that is not ours, instead of ending the connection
+            match r.read_until(b'\n', &mut bytes) {
                 Ok(0) | Err(_) => break,
                 Ok(_) => {}
             }
+            let line = String::from_utf8_lossy(&bytes);
             let Some(reply) = protocol::parse::<Reply>(&line) else {
                 if let Some(e) = protocol::parse::<protocol::Event>(&line) {
                     let handler = events.lock().clone();
@@ -342,15 +356,17 @@ fn spawn_reader(stdout: std::process::ChildStdout, waiting: Arc<Mutex<HashMap<u6
         // sees its channel close and asks the watcher why
         waiting.lock().clear();
     });
-    if let Err(e) = spawned {
-        log::warn!("plugin host reader thread: {e}");
-    }
+    spawned.map(drop).map_err(|e| format!("its connection could not be read ({e})"))
 }
 
 /// Owns the child: notices its death (and why), kills it after a hang or when the parent is
 /// done with it, and reaps it so no zombie is left.
-fn spawn_watcher(mut child: Child, life: Arc<Life>, name: String) {
+fn spawn_watcher(child: Child, life: Arc<Life>, name: String) -> Result<(), String> {
+    // the thread may not start: the child must still be stopped then, not left running unwatched
+    let handed = Arc::new(Mutex::new(Some(child)));
+    let (theirs, ours) = (handed.clone(), life.clone());
     let spawned = std::thread::Builder::new().name("wave-plugin-host-watch".into()).spawn(move || {
+        let Some(mut child) = theirs.lock().take() else { return };
         let mut closing_since: Option<Instant> = None;
         loop {
             match child.try_wait() {
@@ -369,7 +385,7 @@ fn spawn_watcher(mut child: Child, life: Arc<Life>, name: String) {
                     return;
                 }
             }
-            if life.hung.load(Ordering::Acquire) && !life.is_dead() {
+            if life.hung.load(Ordering::Acquire) {
                 log::warn!("plugin process for {name} stopped responding; stopping it");
                 let _ = child.kill();
                 let _ = child.wait();
@@ -389,8 +405,15 @@ fn spawn_watcher(mut child: Child, life: Arc<Life>, name: String) {
         }
     });
     if let Err(e) = spawned {
-        log::warn!("plugin host watcher thread: {e}");
+        if let Some(mut child) = handed.lock().take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let why = format!("its process could not be watched ({e})");
+        ours.die(why.clone());
+        return Err(why);
     }
+    Ok(())
 }
 
 /// "it crashed (segmentation fault)" and the like, from how the process ended.
@@ -444,6 +467,10 @@ struct Rt {
     /// Parameter changes not yet sent (the audio thread's `set_plugin_param`).
     pending: Box<[WireParam; PENDING]>,
     n_pending: usize,
+    /// What skipped blocks carried that changes the plugin's state (note-offs, controllers,
+    /// bend): sent at the start of the next block, so no note hangs on after a late block.
+    owed: Box<[WireEvent; OWED]>,
+    n_owed: usize,
     offline: bool,
     /// The latency the plugin reported when it was loaded.
     latency: usize,
@@ -452,6 +479,7 @@ struct Rt {
 }
 
 const PENDING: usize = 1024;
+const OWED: usize = 128;
 
 impl Rt {
     fn new(shared: Arc<Shared>, conn: Arc<Conn>, capacity: usize, offline: bool, latency: usize) -> Self {
@@ -466,6 +494,8 @@ impl Rt {
             late_since: None,
             pending: Box::new([WireParam::default(); PENDING]),
             n_pending: 0,
+            owed: Box::new([WireEvent::default(); OWED]),
+            n_owed: 0,
             offline,
             latency,
             _conn: conn,
@@ -482,6 +512,29 @@ impl Rt {
         }
     }
 
+    /// Keep what a block that is not sent carried and the plugin must not miss: note-offs (a
+    /// note-on missed is a note not played; an off missed is one that never ends), and the
+    /// latest value of each controller and of the bend. Bounded: past [`OWED`] it is dropped.
+    fn owe(&mut self, events: &[InstEvent]) {
+        for e in events {
+            let w = WireEvent { offset: 0, ..WireEvent::from_event(e) };
+            let owed = &mut self.owed[..self.n_owed];
+            let same = match e.msg {
+                InstMsg::NoteOn { .. } => continue,
+                InstMsg::NoteOff { .. } => owed.iter().position(|o| o.kind == w.kind && o.key == w.key && o.id == w.id),
+                InstMsg::Control { .. } | InstMsg::Bend(_) => owed.iter().position(|o| o.kind == w.kind && o.key == w.key),
+            };
+            match same {
+                Some(i) => self.owed[i] = w,
+                None if self.n_owed < OWED => {
+                    self.owed[self.n_owed] = w;
+                    self.n_owed += 1;
+                }
+                None => {}
+            }
+        }
+    }
+
     /// One call of up to `capacity` frames. Returns whether `l`/`r` hold the plugin's output;
     /// when not, the caller writes silence.
     fn run(&mut self, l: &mut [f32], r: &mut [f32], events: &[InstEvent], ctx: &ProcessCtx) -> bool {
@@ -493,15 +546,17 @@ impl Rt {
             // still busy with a block it did not finish in time: skip this one, and stop
             // a host that stays stuck
             let since = *self.late_since.get_or_insert_with(Instant::now);
-            if since.elapsed() > if self.offline { OFFLINE_BLOCK_TIMEOUT } else { HANG_AFTER } {
+            if since.elapsed() > if self.offline { offline_block_timeout() } else { HANG_AFTER } {
                 self.life.hung.store(true, Ordering::Release);
             }
+            self.owe(events);
             return false;
         }
         self.late_since = None;
         let n = l.len().min(r.len()).min(self.block.capacity());
         {
-            let h = self.block.header_mut();
+            // SAFETY: the host is idle (`done == sent`): the block is ours until `req` moves
+            let h = unsafe { self.block.call_mut() };
             h.frames = n as u32;
             h.sample_rate = ctx.sample_rate;
             h.bpm = ctx.bpm;
@@ -512,13 +567,20 @@ impl Rt {
             h.n_params = np as u32;
             self.pending.copy_within(np..self.n_pending, 0);
             self.n_pending -= np;
-            let mut ne = 0;
-            for e in events.iter().filter(|e| (e.offset as usize) < n).take(MAX_INST_EVENTS) {
+            // what skipped blocks owe first, at the block's start: a key released then and
+            // pressed again now is off before it is on
+            let no = self.n_owed.min(MAX_INST_EVENTS);
+            h.events[..no].copy_from_slice(&self.owed[..no]);
+            self.owed.copy_within(no..self.n_owed, 0);
+            self.n_owed -= no;
+            let mut ne = no;
+            for e in events.iter().filter(|e| (e.offset as usize) < n).take(MAX_INST_EVENTS - no) {
                 h.events[ne] = WireEvent::from_event(e);
                 ne += 1;
             }
             h.n_events = ne as u32;
-            let (bl, br) = self.block.audio_mut();
+            // SAFETY: as above; `h` is no longer used
+            let (bl, br) = unsafe { self.block.audio_mut() };
             bl[..n].copy_from_slice(&l[..n]);
             br[..n].copy_from_slice(&r[..n]);
         }
@@ -527,12 +589,19 @@ impl Rt {
         self.shared.bell_req.ring(self.block.req());
         let answered = if self.offline {
             // no deadline, but a host that died never answers: look in on it between slices
-            let since = Instant::now();
+            let (since, timeout) = (Instant::now(), offline_block_timeout());
             loop {
                 if self.shared.bell_done.wait_change(self.block.done(), done, OFFLINE_SLICE) {
                     break self.block.done().load(Ordering::Acquire) == self.sent;
                 }
-                if self.life.is_dead() || since.elapsed() > OFFLINE_BLOCK_TIMEOUT {
+                if self.life.is_dead() {
+                    break false;
+                }
+                if since.elapsed() > timeout {
+                    // the render's failure now, before it can finish with silence in this
+                    // block (this may be its last); the watcher stops the host
+                    self.life.die(format!("it did not finish a block within {} s and was stopped", timeout.as_secs()));
+                    self.life.hung.store(true, Ordering::Release);
                     break false;
                 }
             }
@@ -544,7 +613,8 @@ impl Rt {
             self.late_since = Some(Instant::now());
             return false;
         }
-        let (bl, br) = self.block.audio_mut();
+        // SAFETY: the host answered this request (`done == sent`): the block is ours again
+        let (bl, br) = unsafe { self.block.audio_mut() };
         l[..n].copy_from_slice(&bl[..n]);
         r[..n].copy_from_slice(&br[..n]);
         true

@@ -113,11 +113,28 @@ fn take_stdout() -> std::fs::File {
     {
         use std::os::windows::io::FromRawHandle;
         use windows_sys::Win32::System::Console::{GetStdHandle, SetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE};
-        // SAFETY: as above; the handle is the pipe the parent gave as stdout
+        unsafe extern "C" {
+            // the C runtime's descriptor 1 was bound to the pipe at start-up, apart from the
+            // Win32 handle: a plugin's printf through the shared C runtime goes there
+            fn _dup2(from: i32, to: i32) -> i32;
+        }
+        use windows_sys::Win32::Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS};
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+        // SAFETY: as above; the handle is the pipe the parent gave as stdout. The channel
+        // keeps a duplicate of it: re-pointing descriptor 1 closes the handle it held, which
+        // the C runtime may share with the Win32 standard handle.
         unsafe {
             let h = GetStdHandle(STD_OUTPUT_HANDLE);
+            let mut own = h;
+            let me = GetCurrentProcess();
+            if DuplicateHandle(me, h, me, &mut own, 0, 0, DUPLICATE_SAME_ACCESS) == 0 {
+                own = h;
+            }
             SetStdHandle(STD_OUTPUT_HANDLE, GetStdHandle(STD_ERROR_HANDLE));
-            std::fs::File::from_raw_handle(h)
+            if own != h {
+                _dup2(2, 1);
+            }
+            std::fs::File::from_raw_handle(own)
         }
     }
 }
@@ -310,7 +327,9 @@ fn audio_loop(block: &Block, plugin: &mut Audio, bell_req: &Doorbell, bell_done:
             return;
         }
         seen = block.req().load(Ordering::Acquire);
-        let h = block.header_mut();
+        // SAFETY: the parent handed the block over (`req` moved) and does not touch it until
+        // `done` catches up below; `h` is not used once the audio is borrowed
+        let h = unsafe { block.call_mut() };
         let ctx = h.ctx();
         let n = (h.frames as usize).min(block.capacity());
         let np = (h.n_params as usize).min(block::MAX_BLOCK_PARAMS);
@@ -325,7 +344,8 @@ fn audio_loop(block: &Block, plugin: &mut Audio, bell_req: &Doorbell, bell_done:
             }
         }
         let params = h.params;
-        let (l, r) = block.audio_mut();
+        // SAFETY: as above
+        let (l, r) = unsafe { block.audio_mut() };
         let (l, r) = (&mut l[..n], &mut r[..n]);
         match plugin {
             Audio::Effect(p) => {
@@ -369,8 +389,11 @@ mod tests {
         let (req, done) =
             (Arc::new(Doorbell::create(&format!("{name}-q")).unwrap()), Arc::new(Doorbell::create(&format!("{name}-d")).unwrap()));
         // the parent's first block, sent while the host's audio thread is not running yet
-        b.header_mut().frames = 8;
-        b.audio_mut().0[..8].fill(1.0);
+        // SAFETY: the host thread has not started: the block is ours
+        unsafe {
+            b.call_mut().frames = 8;
+            b.audio_mut().0[..8].fill(1.0);
+        }
         b.req().fetch_add(1, Ordering::AcqRel);
         req.ring(b.req());
         let (r, q, d) = (region.clone(), req.clone(), done.clone());
@@ -381,7 +404,8 @@ mod tests {
         });
         assert!(done.wait_change(b.done(), 0, Duration::from_secs(2)), "the first block was never answered");
         assert_eq!(b.done().load(Ordering::Acquire), 1);
-        assert_eq!(b.audio_mut().0[..8], [0.5; 8]);
+        // SAFETY: answered (`done` caught up): the block is ours again
+        assert_eq!(unsafe { b.audio_mut() }.0[..8], [0.5; 8]);
         b.quit().store(1, Ordering::Release);
         b.req().fetch_add(0x8000_0000, Ordering::AcqRel);
         req.ring(b.req());

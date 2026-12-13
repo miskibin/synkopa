@@ -83,20 +83,37 @@ impl Processor for Gain {
     }
 }
 
-/// Writes each note-on's velocity at its offset (and the key into the right channel): the
-/// test sees exactly where every event landed.
-struct Marks;
+/// Writes each note-on's velocity at its offset (and the key into the right channel), and
+/// -1 for a note-off: the test sees exactly where every event landed.
+struct Marks {
+    sleep_ms: f32,
+}
 
 impl Instrument for Marks {
     fn prepare(&mut self, _: f32, _: usize) {}
     fn process(&mut self, events: &[InstEvent], l: &mut [f32], r: &mut [f32], _: &ProcessCtx) {
+        if self.sleep_ms > 0.0 {
+            std::thread::sleep(Duration::from_secs_f32(self.sleep_ms / 1000.0));
+        }
         l.fill(0.0);
         r.fill(0.0);
         for e in events {
-            if let InstMsg::NoteOn { key, vel, .. } = e.msg {
-                l[e.offset as usize] = vel;
-                r[e.offset as usize] = f32::from(key);
+            match e.msg {
+                InstMsg::NoteOn { key, vel, .. } => {
+                    l[e.offset as usize] = vel;
+                    r[e.offset as usize] = f32::from(key);
+                }
+                InstMsg::NoteOff { key, .. } => {
+                    l[e.offset as usize] = -1.0;
+                    r[e.offset as usize] = f32::from(key);
+                }
+                _ => {}
             }
+        }
+    }
+    fn set_plugin_param(&mut self, id: u32, v: f32) {
+        if id == SLEEP_MS {
+            self.sleep_ms = v * 1000.0;
         }
     }
 }
@@ -140,7 +157,7 @@ fn open_test_plugin(spec: &OpenSpec, state: Option<&[u8]>) -> Result<Loaded, Str
         "gain" => {
             Ok(Loaded { audio: Audio::Effect(Box::new(Gain { gain: gain.clone(), sleep_ms: 0.0 })), control: Box::new(GainControl(gain)) })
         }
-        "marks" => Ok(Loaded { audio: Audio::Instrument(Box::new(Marks)), control: Box::new(GainControl(gain)) }),
+        "marks" => Ok(Loaded { audio: Audio::Instrument(Box::new(Marks { sleep_ms: 0.0 })), control: Box::new(GainControl(gain)) }),
         "crash-on-open" => crash(),
         other => Err(format!("no test plugin {other}")),
     }
@@ -215,6 +232,10 @@ fn an_isolated_effect_sounds_exactly_like_the_plugin_at_every_block_size() {
 #[test]
 fn a_block_longer_than_the_plugin_was_prepared_for_is_split() {
     let (_host, mut fx) = effect("gain", 64);
+    // a host just started may miss its first 1.3 ms block on a busy machine (silence, as
+    // tested elsewhere): this test is about the split, so it starts warm
+    let _ = run(&mut fx, 64, 0);
+    std::thread::sleep(Duration::from_millis(20));
     fx.set_plugin_param(GAIN, 0.25);
     let (l, _) = run(&mut fx, 1000, 3);
     let want: Vec<f32> = signal(1000, 3).iter().map(|x| x * 0.25).collect();
@@ -288,6 +309,37 @@ fn every_note_lands_on_its_frame_in_an_isolated_instrument() {
     assert_eq!((l[200], r[200]), (0.5, 70.0));
 }
 
+/// A key released while the host is still busy with a late block is not lost with the block
+/// that is skipped: the note-off reaches the plugin at the start of the next block sent.
+#[test]
+fn a_note_released_during_a_skipped_block_still_ends() {
+    const N: usize = 1024; // 21 ms a block: answered in time even on a busy machine
+    let (_host, IsolatedAudio::Instrument(mut inst)) = Host::open(&spawn(), spec("marks", true, N as u32)).unwrap() else { panic!() };
+    let on = [InstEvent { offset: 0, msg: InstMsg::NoteOn { key: 60, vel: 0.8, id: 1, tuning: 0.0 } }];
+    let (mut l, mut r) = (vec![0.0; N], vec![0.0; N]);
+    let _ = inst.process(&[], &mut l, &mut r, &ctx()); // warm
+    std::thread::sleep(Duration::from_millis(20));
+    inst.process(&on, &mut l, &mut r, &ctx());
+    assert_eq!((l[0], r[0]), (0.8, 60.0));
+    // the next block takes the plugin 300 ms
+    inst.set_plugin_param(SLEEP_MS, 0.3);
+    inst.process(&[], &mut l, &mut r, &ctx());
+    assert!(l.iter().all(|x| *x == 0.0), "late: silence");
+    // released while it is still busy: this block is skipped
+    let off = [InstEvent { offset: 10, msg: InstMsg::NoteOff { key: 60, id: 1 } }];
+    inst.process(&off, &mut l, &mut r, &ctx());
+    assert!(l.iter().all(|x| *x == 0.0), "skipped: silence");
+    inst.set_plugin_param(SLEEP_MS, 0.0);
+    std::thread::sleep(Duration::from_millis(500));
+    let again = [InstEvent { offset: 5, msg: InstMsg::NoteOn { key: 62, vel: 0.5, id: 2, tuning: 0.0 } }];
+    inst.process(&again, &mut l, &mut r, &ctx());
+    assert_eq!((l[0], r[0]), (-1.0, 60.0), "the owed release, at the block's start");
+    assert_eq!((l[5], r[5]), (0.5, 62.0), "and this block's own note");
+    assert_eq!(l.iter().filter(|x| **x != 0.0).count(), 2, "{l:?}");
+    inst.process(&[], &mut l, &mut r, &ctx());
+    assert!(l.iter().all(|x| *x == 0.0), "owed once, not again");
+}
+
 #[test]
 fn a_plugin_crashing_in_process_silences_its_slot_and_the_parent_carries_on() {
     let (host, mut fx) = effect("gain", 256);
@@ -349,6 +401,37 @@ fn a_hung_plugin_costs_at_most_its_block_and_is_stopped() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(host.failure().unwrap().contains("stopped responding"), "{:?}", host.failure());
+}
+
+/// An offline block that never comes back fails the render as soon as its wait ends: the
+/// block may be the last, and a render that finished first would write silence as a file.
+#[test]
+fn an_offline_block_that_times_out_fails_the_host_before_the_render_goes_on() {
+    wave_plugin_sandbox::set_offline_block_timeout(Duration::from_millis(300));
+    let offline = OpenSpec { offline: true, ..spec("gain", false, 256) };
+    let (host, mut fx) = match Host::open(&spawn(), offline).unwrap() {
+        (h, IsolatedAudio::Effect(e)) => (h, e),
+        _ => panic!("an effect was asked for"),
+    };
+    let (l, _) = run(&mut fx, 256, 0);
+    assert_eq!(l, signal(256, 0), "it plays while it answers");
+    fx.set_plugin_param(SLEEP_MS, 30.0);
+    let t0 = Instant::now();
+    let (l, _) = run(&mut fx, 256, 0);
+    assert!(l.iter().all(|x| *x == 0.0));
+    let why = host.failure().expect("the render sees the failure when the block's wait ends");
+    assert!(why.contains("did not finish a block"), "{why}");
+    assert!(t0.elapsed() < Duration::from_secs(5), "{:?}", t0.elapsed());
+    // the watcher stops the process; the life keeps the first reason
+    let pid = host.pid();
+    let t0 = Instant::now();
+    #[cfg(unix)]
+    while unsafe { libc::kill(pid as i32, 0) } == 0 {
+        assert!(t0.elapsed() < Duration::from_secs(5), "the stuck host still runs");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let _ = (pid, t0);
+    assert_eq!(host.failure(), Some(why));
 }
 
 #[test]

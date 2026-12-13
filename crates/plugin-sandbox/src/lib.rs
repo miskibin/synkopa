@@ -29,7 +29,9 @@ pub mod protocol;
 pub mod server;
 pub mod shm;
 
-pub use client::{describe_exit, Audio as IsolatedAudio, EventHandler, Host, IsolatedEffect, IsolatedInstrument, Life, Spawn};
+pub use client::{
+    describe_exit, set_offline_block_timeout, Audio as IsolatedAudio, EventHandler, Host, IsolatedEffect, IsolatedInstrument, Life, Spawn,
+};
 pub use protocol::OpenSpec;
 pub use server::{post_to_main, requested, send_event, serve_if_requested, Audio, Control, Loaded, OpenFn};
 

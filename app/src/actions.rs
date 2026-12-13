@@ -1141,7 +1141,8 @@ pub enum PluginWho<'a> {
 /// "Run in a separate process": whether a plugin runs in a process of its own, where a crash
 /// or hang stops only that plugin; with `isolated`, the choice from now on, for every use of
 /// that plugin on this computer. Every slot of the open project with that plugin is reloaded
-/// at once, from its current state. Returns the choice in effect. Not an edit (no undo step).
+/// at once, from its current state (a slot whose new instance does not start keeps its error,
+/// silent). Returns the choice in effect. Not an edit (no undo step).
 pub fn plugin_isolation(app: &dyn Host, who: PluginWho, isolated: Option<bool>) -> R<bool> {
     let plugin = match who {
         PluginWho::Slot(id) => hosted_plugin(app, id)?.0,
@@ -1167,7 +1168,11 @@ pub fn plugin_isolation(app: &dyn Host, who: PluginWho, isolated: Option<bool>) 
     let fx = project.inserts.iter().flat_map(|m| &m.fx).filter(|f| f.plugin.as_ref().is_some_and(same)).map(|f| f.id);
     let channels = project.channels.iter().filter(|c| c.plugin().is_some_and(same)).map(|c| c.id);
     for id in fx.chain(channels).collect::<Vec<_>>() {
-        app.engine().reload_plugin(id)?;
+        // the choice is in effect either way: a slot whose new instance does not start shows
+        // why, and every other slot is still reloaded
+        if let Err(e) = app.engine().reload_plugin(id) {
+            log::warn!("plugin slot {id} did not start after the hosting choice changed: {e}");
+        }
     }
     Ok(want)
 }

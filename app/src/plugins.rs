@@ -521,7 +521,8 @@ impl Plugins {
     /// Whether `a` and `b` are the same plugin as "Run in a separate process" counts it (one
     /// may name the bundle and the other the module inside it).
     pub fn same_plugin(&self, a: &PluginRef, b: &PluginRef) -> bool {
-        a.format == b.format && a.cid.eq_ignore_ascii_case(&b.cid) && self.module_path(a) == self.module_path(b)
+        crate::plugin_isolation::key(&a.format, &a.cid, &self.module_path(a))
+            == crate::plugin_isolation::key(&b.format, &b.cid, &self.module_path(b))
     }
 
     /// The module path a plugin's identity is keyed with: the resolved VST3/CLAP module, the
@@ -561,6 +562,10 @@ impl Plugins {
         }
         if instrument && !matches!(p.format.as_str(), PluginRef::VST3 | PluginRef::CLAP) {
             return Some(Err(format!("{}: {} instruments are not supported (VST3 and CLAP only)", p.name, p.format_label())));
+        }
+        // "Open without plugins" holds it like any other plugin: no process starts
+        if let Err(e) = self.safety.check_hold(id, &self.request(p, instrument)) {
+            return Some(Err(format!("{}: {e}", p.name)));
         }
         let spec = wave_plugin_sandbox::OpenSpec {
             format: p.format.clone(),
@@ -1010,6 +1015,50 @@ mod tests {
         assert!(errors[&saved].contains("opened without plugins"));
         assert!(!errors.contains_key(&fresh), "{errors:?}");
         assert!(plugins.handle(fresh).is_ok());
+    }
+
+    /// "Open without plugins" holds isolated plugins too: no host process starts for a held
+    /// effect or instrument, while the project opens or once it is open; "Load anyway" lifts it.
+    #[test]
+    fn open_without_plugins_starts_no_host_for_isolated_slots() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let started = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&started);
+        let spawn = wave_plugin_sandbox::Spawn::Command(Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            std::process::Command::new("wave-no-such-host-binary")
+        }));
+        let plugins = Plugins::for_tests(spawn);
+        let plugin = |format: &str| PluginRef {
+            format: format.into(),
+            path: "/plugins/Held.bundle".into(),
+            cid: "0123456789ABCDEF0123456789ABCDEF".into(),
+            name: "Held".into(),
+            vendor: String::new(),
+            state: None,
+        };
+        let (fx, inst) = (plugin(PluginRef::LV2), plugin(PluginRef::CLAP));
+        plugins.set_isolated(&fx, true).unwrap();
+        plugins.set_isolated(&inst, true).unwrap();
+        let held = |r: Option<Result<wave_plugin_sandbox::IsolatedAudio, String>>| match r {
+            Some(Err(e)) => assert!(e.contains("opened without plugins"), "{e}"),
+            Some(Ok(_)) => panic!("a held plugin loaded"),
+            None => panic!("an isolated plugin was not routed to its process"),
+        };
+        // while the project opens
+        plugins.begin_open(true);
+        held(plugins.open_isolated(1, &fx, false, 48_000.0, 256, true));
+        held(plugins.open_isolated(2, &inst, true, 48_000.0, 256, true));
+        // once it is open: its own slots stay held
+        let mut project = wave_engine::Project::empty();
+        project.channels.push(wave_engine::Channel::new(2, "Held", "#ffffff", wave_engine::ChannelSrc::Plugin { plugin: inst.clone() }));
+        plugins.hold_project(&project);
+        held(plugins.open_isolated(2, &inst, true, 48_000.0, 256, true));
+        assert_eq!(started.load(Ordering::SeqCst), 0, "a host process was started for a held plugin");
+        // "Load anyway" lifts the hold: now the host is started (and fails to, here)
+        plugins.trust(2, &inst, true);
+        assert!(matches!(plugins.open_isolated(2, &inst, true, 48_000.0, 256, true), Some(Err(_))));
+        assert_eq!(started.load(Ordering::SeqCst), 1);
     }
 
     /// A CLI command neither reads nor rewrites the GUI's marker: the GUI may be running.

@@ -87,7 +87,13 @@ pub struct Header {
     /// Set by the parent: the host's audio thread exits.
     pub quit: AtomicU32,
     pub _pad1: u32,
-    // --- the request (parent writes, host reads)
+    pub call: Call,
+}
+
+/// The request (parent writes, host reads): borrowed only by the side that owns it, apart from
+/// the counters both sides read all the time.
+#[repr(C)]
+pub struct Call {
     pub frames: u32,
     pub playing: u32,
     pub sample_rate: f32,
@@ -100,11 +106,14 @@ pub struct Header {
     pub events: [WireEvent; MAX_INST_EVENTS],
 }
 
-impl Header {
+impl Call {
     pub fn ctx(&self) -> ProcessCtx {
         ProcessCtx { sample_rate: self.sample_rate, bpm: self.bpm, beat: self.beat, playing: self.playing != 0 }
     }
 }
+
+// the request starts where it did when `call` was a run of the header's own fields
+const _: () = assert!(std::mem::offset_of!(Header, call) == 32);
 
 /// Bytes of a block for `capacity` frames per channel.
 pub fn size(capacity: usize) -> usize {
@@ -131,22 +140,33 @@ impl Block {
         Self { base, capacity }
     }
 
+    fn head(&self) -> *mut Header {
+        self.base.cast::<Header>()
+    }
+
     /// Write a fresh header for a new block (the parent, before the host maps it).
     pub fn init(&self) {
-        let h = self.header_mut();
-        h.magic = MAGIC;
-        h.version = VERSION;
-        h.capacity = self.capacity as u32;
+        let h = self.head();
+        // SAFETY: the region holds a Header at its start (constructor contract); nobody else
+        // has it mapped yet. Field by field: no reference to the whole header is made.
+        unsafe {
+            (&raw mut (*h).magic).write(MAGIC);
+            (&raw mut (*h).version).write(VERSION);
+            (&raw mut (*h).capacity).write(self.capacity as u32);
+        }
     }
 
     /// Whether this is a block of this build's layout for `capacity` frames.
     pub fn check(&self) -> Result<(), String> {
-        let h = self.header();
-        if h.magic != MAGIC || h.version != VERSION {
-            return Err(format!("the plugin host speaks block version {} (expected {VERSION})", h.version));
+        let h = self.head();
+        // SAFETY: as in `init`; written once before the host was started
+        let (magic, version, capacity) =
+            unsafe { ((&raw const (*h).magic).read(), (&raw const (*h).version).read(), (&raw const (*h).capacity).read()) };
+        if magic != MAGIC || version != VERSION {
+            return Err(format!("the plugin host speaks block version {version} (expected {VERSION})"));
         }
-        if h.capacity as usize != self.capacity {
-            return Err(format!("block of {} frames, expected {}", h.capacity, self.capacity));
+        if capacity as usize != self.capacity {
+            return Err(format!("block of {capacity} frames, expected {}", self.capacity));
         }
         Ok(())
     }
@@ -155,22 +175,25 @@ impl Block {
         self.capacity
     }
 
-    pub fn header(&self) -> &Header {
-        // SAFETY: the region holds a Header at its start (constructor contract)
-        unsafe { &*self.base.cast::<Header>() }
+    /// The request.
+    ///
+    /// # Safety
+    /// Only the side that owns the block now (module docs) may call this, and the reference
+    /// must be gone before it hands the block over. No other reference from
+    /// [`Block::call_mut`] may be alive.
+    #[allow(clippy::mut_from_ref)]
+    pub unsafe fn call_mut(&self) -> &mut Call {
+        // SAFETY: the region holds a Header at its start (constructor contract); the counters
+        // lie outside `call`, so the other side may keep reading them meanwhile
+        unsafe { &mut *(&raw mut (*self.head()).call) }
     }
 
-    /// The header for writing the request. Only the side that owns the block (module docs)
-    /// may call this, and never while it holds another reference from this block.
+    /// The two channel buffers.
+    ///
+    /// # Safety
+    /// As for [`Block::call_mut`], for the buffers.
     #[allow(clippy::mut_from_ref)]
-    pub fn header_mut(&self) -> &mut Header {
-        // SAFETY: as in `header`; exclusive by the ownership protocol
-        unsafe { &mut *self.base.cast::<Header>() }
-    }
-
-    /// The two channel buffers. Same ownership rule as [`Block::header_mut`].
-    #[allow(clippy::mut_from_ref)]
-    pub fn audio_mut(&self) -> (&mut [f32], &mut [f32]) {
+    pub unsafe fn audio_mut(&self) -> (&mut [f32], &mut [f32]) {
         // SAFETY: the buffers follow the header, `capacity` floats each (constructor contract)
         unsafe {
             let l = self.base.add(std::mem::size_of::<Header>()).cast::<f32>();
@@ -180,15 +203,18 @@ impl Block {
     }
 
     pub fn req(&self) -> &AtomicU32 {
-        &self.header().req
+        // SAFETY: the counter lives as long as the mapping; atomics are shared freely
+        unsafe { &*(&raw const (*self.head()).req) }
     }
 
     pub fn done(&self) -> &AtomicU32 {
-        &self.header().done
+        // SAFETY: as in `req`
+        unsafe { &*(&raw const (*self.head()).done) }
     }
 
     pub fn quit(&self) -> &AtomicU32 {
-        &self.header().quit
+        // SAFETY: as in `req`
+        unsafe { &*(&raw const (*self.head()).quit) }
     }
 }
 

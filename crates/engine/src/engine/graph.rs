@@ -214,11 +214,13 @@ impl Engine {
     /// Takes the factory's newly stopped plugins into `fx_errors` (their slots play silence
     /// meanwhile). Returns whether anything was reported.
     pub fn poll_plugin_failures(&self) -> bool {
+        // under the lock a reload takes: a stop sampled here belongs to the instance the slot
+        // still has, never to an old one a reload replaced in between
+        let mut c = self.core.lock();
         let failed = self.factory.failures();
         if failed.is_empty() {
             return false;
         }
-        let mut c = self.core.lock();
         let mut any = false;
         for (id, why) in failed {
             let present = c.project.find_fx(id).is_some() || c.project.channel(id).is_some();
@@ -236,7 +238,8 @@ impl Engine {
     /// Makes one hosted plugin (an effect, or a plugin instrument's channel) again from its
     /// most recent state (read from the running instance when it still answers, else the last
     /// one read): after its process crashed, or to apply a new hosting choice. Everything
-    /// else keeps running; the slot's id, routing and automation stay.
+    /// else keeps running; the slot's id, routing and automation stay. `Err` with the slot's
+    /// error when the new instance does not start (the slot is silent then).
     pub fn reload_plugin(&self, id: Id) -> Result<(), String> {
         let last = self.factory.state(id).or_else(|| self.factory.last_state(id));
         let mut c = self.core.lock();
@@ -256,12 +259,18 @@ impl Engine {
             plugin.state = Some(st);
         }
         c.plugin_gen += 1;
-        c.plugs.remove(&id);
+        // the old instance goes whether or not the new one starts: a replacement that fails
+        // leaves the slot silent with its error, not the old instance playing on
+        self.factory.release(id);
+        if c.plugs.remove(&id).is_some() {
+            send(&mut c, Cmd::PlugRemove(id));
+        }
         c.live_fx.remove(&id);
         c.fx_errors.remove(&id);
         self.sync(&mut c, Dirty { mixer: true, ..Default::default() });
+        let failed = c.fx_errors.get(&id).cloned();
         self.changed(c);
-        Ok(())
+        failed.map_or(Ok(()), Err)
     }
 
     /// Frames between the timeline and the speakers inside the mixer of the running audio
