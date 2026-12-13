@@ -11,6 +11,7 @@ members = [
     "crates/vst3-host",
     "crates/clap-host",
     "crates/plugin-check",
+    "crates/plugin-sandbox",
     "crates/lv2-host",
     "crates/plugin-windows",
     "crates/rmvpe",
@@ -70,6 +71,7 @@ wave-engine = { path = "crates/engine" }
 wave-audio-io = { path = "crates/audio-io" }
 wave-audio-file = { path = "crates/audio-file" }
 wave-plugin-scan = { path = "crates/plugin-scan" }
+wave-plugin-sandbox = { path = "crates/plugin-sandbox" }
 wave-session = { path = "crates/session" }
 wave-rmvpe = { path = "crates/rmvpe" }
 wave-voice = { path = "crates/voice" }

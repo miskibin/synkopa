@@ -13,6 +13,40 @@ pub struct ProcessCtx {
     pub playing: bool,
 }
 
+/// The live device callback's deadline, for processors that wait on something outside this
+/// process (a plugin running in its own process, `wave-plugin-sandbox`): every such wait in one
+/// callback ends by the same instant, so several isolated plugins cannot add their waits up
+/// past the period. Nanoseconds since [`deadline_epoch`], 0 = none set.
+static CALLBACK_DEADLINE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn deadline_epoch() -> std::time::Instant {
+    static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    *EPOCH.get_or_init(std::time::Instant::now)
+}
+
+/// Called by the live device callback as it starts (`Rt::process` with a live stream): the
+/// moment by which the whole callback must be done.
+pub fn set_callback_deadline(deadline: std::time::Instant) {
+    let ns = deadline.saturating_duration_since(deadline_epoch()).as_nanos().max(1) as u64;
+    CALLBACK_DEADLINE.store(ns, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Time left until the current live callback's deadline: `Some(ZERO)` when it has just
+/// passed, `None` when no live callback is running (none set, or the last one ended more than
+/// 20 ms ago: an offline render or a preview, which keep their own limits).
+pub fn callback_time_left() -> Option<std::time::Duration> {
+    let ns = CALLBACK_DEADLINE.load(std::sync::atomic::Ordering::Relaxed);
+    if ns == 0 {
+        return None;
+    }
+    let deadline = deadline_epoch() + std::time::Duration::from_nanos(ns);
+    let now = std::time::Instant::now();
+    if now > deadline + std::time::Duration::from_millis(20) {
+        return None;
+    }
+    Some(deadline.saturating_duration_since(now))
+}
+
 /// Variable-size data for a processor, built off the audio thread (Warp's maps). The audio
 /// thread only moves the box; the one it replaces goes back to be dropped off-thread.
 pub type FxData = Box<dyn std::any::Any + Send>;

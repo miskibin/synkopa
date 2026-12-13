@@ -1,0 +1,314 @@
+//! The plugin host process: one plugin, an audio thread serving the shared block, and a main
+//! thread answering the control channel.
+//!
+//! The main thread is the plugin's UI thread (VST3 and CLAP want state, parameters and editors
+//! there), so control requests run on it, and so do jobs a plugin posts from its audio thread
+//! ([`post_to_main`]). A reader thread feeds both in; when the parent's end of stdin closes
+//! (the parent exited or crashed) it ends the process, even if the plugin is stuck.
+
+use std::io::{BufRead, Write};
+use std::sync::atomic::Ordering;
+use std::sync::mpsc;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use base64::Engine as _;
+use wave_engine::{InstEvent, Instrument, Processor, MAX_INST_EVENTS};
+
+use crate::block::{self, Block};
+use crate::doorbell::Doorbell;
+use crate::protocol::{self, Envelope, OpenSpec, Opened, Reply, Request};
+use crate::shm::Region;
+
+/// What the format host gives back for a loaded plugin: the audio object for the audio
+/// thread, and the control side for the main thread.
+pub struct Loaded {
+    pub audio: Audio,
+    pub control: Box<dyn Control>,
+}
+
+pub enum Audio {
+    Effect(Box<dyn Processor>),
+    Instrument(Box<dyn Instrument>),
+}
+
+/// The non-real-time side of a loaded plugin, called on the host's main thread.
+pub trait Control {
+    fn state(&self) -> Result<Vec<u8>, String>;
+    /// The parameter list as JSON (whatever shape the parent's format code expects).
+    fn params(&self) -> Result<serde_json::Value, String>;
+    fn set_param(&self, id: u32, value: f64) -> Result<(), String>;
+    fn latency(&self) -> usize;
+    fn take_state_changed(&self) -> bool {
+        false
+    }
+}
+
+/// Loads the plugin `spec` names, with its saved state decoded. Runs on the main thread.
+pub type OpenFn = fn(&OpenSpec, Option<&[u8]>) -> Result<Loaded, String>;
+
+/// What the main thread is asked to do.
+enum Msg {
+    Request(u64, Request),
+    Job(Box<dyn FnOnce() + Send>),
+}
+
+static MAIN: OnceLock<mpsc::Sender<Msg>> = OnceLock::new();
+
+/// In a host process: run `job` on its main thread (soon, in order). Used as the format
+/// hosts' main-thread executor, so a plugin's request from its audio thread is not served on
+/// the audio thread. Returns false outside a host process.
+pub fn post_to_main(job: Box<dyn FnOnce() + Send>) -> bool {
+    MAIN.get().is_some_and(|tx| tx.send(Msg::Job(job)).is_ok())
+}
+
+/// Whether this process is a plugin host (it was started with `WAVE_SCAN_WORKER=plugin-host`).
+pub fn requested() -> bool {
+    std::env::var(wave_plugin_scan::worker::FORMAT_ENV).is_ok_and(|f| f == crate::FORMAT)
+}
+
+/// **Call first in `main`.** In a plugin host process this serves the parent until it is
+/// done and exits the process; elsewhere it returns at once. `idle` runs on the main thread
+/// between messages, at least every 10 ms (what a platform's UI loop needs pumping).
+pub fn serve_if_requested(open: OpenFn, idle: fn()) {
+    if !requested() {
+        return;
+    }
+    let out = take_stdout();
+    let code = serve(open, idle, out);
+    std::process::exit(code);
+}
+
+/// The control channel's writing end: the process's original stdout. Fd/handle 1 is pointed
+/// at stderr so whatever the plugin prints cannot end up in the channel.
+fn take_stdout() -> std::fs::File {
+    #[cfg(unix)]
+    {
+        use std::os::fd::FromRawFd;
+        // SAFETY: plain descriptor juggling at start-up, before any plugin code runs
+        unsafe {
+            let fd = libc::dup(1);
+            libc::dup2(2, 1);
+            std::fs::File::from_raw_fd(fd)
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::FromRawHandle;
+        use windows_sys::Win32::System::Console::{GetStdHandle, SetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE};
+        // SAFETY: as above; the handle is the pipe the parent gave as stdout
+        unsafe {
+            let h = GetStdHandle(STD_OUTPUT_HANDLE);
+            SetStdHandle(STD_OUTPUT_HANDLE, GetStdHandle(STD_ERROR_HANDLE));
+            std::fs::File::from_raw_handle(h)
+        }
+    }
+}
+
+fn reply(out: &mut std::fs::File, id: u64, r: Result<serde_json::Value, String>) {
+    let (ok, err) = match r {
+        Ok(v) => (Some(v), None),
+        Err(e) => (None, Some(e)),
+    };
+    let _ = out.write_all(protocol::line(&Reply { id, ok, err }).as_bytes());
+    let _ = out.flush();
+}
+
+/// The audio thread's half of a loaded plugin.
+struct AudioThread {
+    handle: std::thread::JoinHandle<()>,
+    region: Arc<Region>,
+    bell_req: Arc<Doorbell>,
+}
+
+fn serve(open: OpenFn, idle: fn(), mut out: std::fs::File) -> i32 {
+    let (tx, rx) = mpsc::channel::<Msg>();
+    let _ = MAIN.set(tx.clone());
+    let reader = std::thread::Builder::new().name("wave-host-control".into()).spawn(move || {
+        let stdin = std::io::stdin();
+        let mut lock = stdin.lock();
+        let mut line = String::new();
+        loop {
+            line.clear();
+            match lock.read_line(&mut line) {
+                Ok(0) | Err(_) => {
+                    // the parent is gone: so is this process, whatever the plugin is doing
+                    std::process::exit(0);
+                }
+                Ok(_) => {}
+            }
+            if let Some(e) = protocol::parse::<Envelope>(&line) {
+                if tx.send(Msg::Request(e.id, e.req)).is_err() {
+                    std::process::exit(0);
+                }
+            }
+        }
+    });
+    if reader.is_err() {
+        return 3;
+    }
+
+    let mut control: Option<Box<dyn Control>> = None;
+    let mut audio: Option<AudioThread> = None;
+    loop {
+        let msg = match rx.recv_timeout(Duration::from_millis(10)) {
+            Ok(m) => m,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                idle();
+                continue;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => return 0,
+        };
+        let (id, req) = match msg {
+            Msg::Job(job) => {
+                job();
+                continue;
+            }
+            Msg::Request(id, req) => (id, req),
+        };
+        let result = match req {
+            Request::Open { spec, block: block_name, bell_req, bell_done } => {
+                if control.is_some() {
+                    Err("this plugin process already hosts a plugin".to_owned())
+                } else {
+                    match open_plugin(open, &spec, &block_name, &bell_req, &bell_done) {
+                        Ok((c, a, latency)) => {
+                            control = Some(c);
+                            audio = Some(a);
+                            serde_json::to_value(Opened { protocol: protocol::PROTOCOL, latency }).map_err(|e| e.to_string())
+                        }
+                        Err(e) => Err(e),
+                    }
+                }
+            }
+            Request::Shutdown => {
+                if let Some(a) = audio.take() {
+                    stop_audio(a);
+                }
+                drop(control.take());
+                reply(&mut out, id, Ok(serde_json::Value::Null));
+                return 0;
+            }
+            other => match control.as_deref() {
+                None => Err("no plugin is loaded".to_owned()),
+                Some(c) => handle(c, other),
+            },
+        };
+        reply(&mut out, id, result);
+    }
+}
+
+fn handle(c: &dyn Control, req: Request) -> Result<serde_json::Value, String> {
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match req {
+        Request::State => c.state().map(|b| serde_json::Value::String(base64::engine::general_purpose::STANDARD.encode(b))),
+        Request::Params => c.params(),
+        Request::SetParam { param, value } => c.set_param(param, value).map(|_| serde_json::Value::Null),
+        Request::Latency => Ok(serde_json::Value::from(c.latency())),
+        Request::StateChanged => Ok(serde_json::Value::Bool(c.take_state_changed())),
+        Request::Open { .. } | Request::Shutdown => Err("unexpected request".to_owned()),
+    }));
+    r.unwrap_or_else(|_| Err("the plugin panicked".to_owned()))
+}
+
+fn open_plugin(
+    open: OpenFn,
+    spec: &OpenSpec,
+    block_name: &str,
+    bell_req: &str,
+    bell_done: &str,
+) -> Result<(Box<dyn Control>, AudioThread, usize), String> {
+    let capacity = spec.max_block.max(1) as usize;
+    let region = Arc::new(Region::open(block_name, block::size(capacity)).map_err(|e| format!("shared memory: {e}"))?);
+    // SAFETY: mapped with block::size(capacity) bytes, page-aligned
+    let check = unsafe { Block::new(region.as_ptr(), capacity) };
+    check.check()?;
+    let bell_req = Arc::new(Doorbell::open(bell_req).map_err(|e| e.to_string())?);
+    let bell_done = Arc::new(Doorbell::open(bell_done).map_err(|e| e.to_string())?);
+    let state = match &spec.state {
+        Some(s) => Some(base64::engine::general_purpose::STANDARD.decode(s).map_err(|e| format!("bad saved state: {e}"))?),
+        None => None,
+    };
+    let loaded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| open(spec, state.as_deref())))
+        .unwrap_or_else(|_| Err("the plugin panicked while loading".to_owned()))?;
+    let latency = loaded.control.latency();
+    let (r, req, done) = (region.clone(), bell_req.clone(), bell_done.clone());
+    let mut plugin = loaded.audio;
+    let (ready_tx, ready_rx) = mpsc::sync_channel(1);
+    let handle = std::thread::Builder::new()
+        .name("wave-host-audio".into())
+        .spawn(move || {
+            // may take a while (rtkit over D-Bus on Linux): done before the first block is due
+            wave_engine::pool::boost_priority();
+            let _ = ready_tx.send(());
+            // SAFETY: as above; the region outlives this thread (joined before it is dropped)
+            let block = unsafe { Block::new(r.as_ptr(), capacity) };
+            audio_loop(&block, &mut plugin, &req, &done);
+            drop(plugin);
+        })
+        .map_err(|e| e.to_string())?;
+    // the parent sends its first block as soon as `open` is answered
+    let _ = ready_rx.recv_timeout(Duration::from_secs(5));
+    Ok((loaded.control, AudioThread { handle, region, bell_req }, latency))
+}
+
+fn stop_audio(a: AudioThread) {
+    // SAFETY: the region is still mapped (held by `a`)
+    let block = unsafe { Block::new(a.region.as_ptr(), 1) };
+    block.quit().store(1, Ordering::Release);
+    // the audio thread waits on `req`: move it so the wait ends at once
+    block.req().fetch_add(0x8000_0000, Ordering::AcqRel);
+    a.bell_req.ring(block.req());
+    let _ = a.handle.join();
+}
+
+/// Serve blocks until told to quit. Real-time: no allocation, no lock, no I/O.
+fn audio_loop(block: &Block, plugin: &mut Audio, bell_req: &Doorbell, bell_done: &Doorbell) {
+    let _no_denormals = wave_engine::processor::NoDenormals::new();
+    let mut events = [InstEvent { offset: 0, msg: wave_engine::InstMsg::Bend(0.5) }; MAX_INST_EVENTS];
+    let mut seen = block.req().load(Ordering::Acquire);
+    loop {
+        if !bell_req.wait_change(block.req(), seen, Duration::from_millis(250)) {
+            if block.quit().load(Ordering::Acquire) != 0 {
+                return;
+            }
+            continue;
+        }
+        if block.quit().load(Ordering::Acquire) != 0 {
+            return;
+        }
+        seen = block.req().load(Ordering::Acquire);
+        let h = block.header_mut();
+        let ctx = h.ctx();
+        let n = (h.frames as usize).min(block.capacity());
+        let np = (h.n_params as usize).min(block::MAX_BLOCK_PARAMS);
+        let ne = (h.n_events as usize).min(MAX_INST_EVENTS);
+        let mut k = 0;
+        for w in &h.events[..ne] {
+            if let Some(e) = w.to_event() {
+                if (e.offset as usize) < n {
+                    events[k] = e;
+                    k += 1;
+                }
+            }
+        }
+        let params = h.params;
+        let (l, r) = block.audio_mut();
+        let (l, r) = (&mut l[..n], &mut r[..n]);
+        match plugin {
+            Audio::Effect(p) => {
+                for w in &params[..np] {
+                    p.set_plugin_param(w.id, w.value);
+                }
+                p.process(l, r, &ctx);
+            }
+            Audio::Instrument(i) => {
+                for w in &params[..np] {
+                    i.set_plugin_param(w.id, w.value);
+                }
+                i.process(&events[..k], l, r, &ctx);
+            }
+        }
+        block.done().store(seen, Ordering::Release);
+        bell_done.ring(block.done());
+    }
+}

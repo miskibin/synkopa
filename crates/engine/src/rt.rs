@@ -3137,6 +3137,11 @@ impl Rt {
         // entry (the ring is FIFO-full: this pass stops, the next callback retries).
         self.mout_release(n);
         let period = n as f32 / self.sr;
+        if self.instant.is_some() {
+            // a live stream: what waits on another process (an isolated plugin) waits no
+            // longer than the callback may take (most of the period: the rest is the device's)
+            crate::processor::set_callback_deadline(t0 + std::time::Duration::from_secs_f32(period * 0.9));
+        }
         let pre = self.pre_roll(t0, n, period as f64);
         let mut pos = 0;
         let own = Instant::now();
