@@ -12,6 +12,7 @@ let store: typeof import('../state/store');
 let edit: typeof import('../state/edit');
 let ui: typeof import('../state/ui');
 let W = 0;
+let unmount: () => void;
 
 beforeEach(async () => {
   localStorage.clear();
@@ -27,7 +28,7 @@ beforeEach(async () => {
   await mock.projectNew(true);
   await syncEngine(mock, store, edit);
   ui.setU({ mixView: false });
-  render(() => <Mixer.MixDockPane />);
+  ({ unmount } = render(() => <Mixer.MixDockPane />));
   settle();
 });
 
@@ -96,6 +97,27 @@ describe('Mixer strip drag', () => {
     settle();
     expect(order()).toEqual(before);
     down(before[1], 100, { altKey: true }); move(100 + 2 * W); up(100 + 2 * W);
+    settle();
+    expect(order()).toEqual(before);
+  });
+
+  it('a Mixer closed mid-drag drops nothing', () => {
+    const before = order(), id = before[1];
+    down(id); move(130); move(100 + 2 * W);
+    unmount();
+    move(100 + 3 * W); up(100 + 3 * W);
+    settle();
+    expect(order()).toEqual(before);
+  });
+
+  it('after Esc, further moves neither lift nor move the strip again', () => {
+    const before = order(), id = before[1];
+    down(id); move(130); move(100 + 2 * W);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    move(100 + 4 * W);
+    expect(document.querySelector('.striprow.reordering')).toBeNull();
+    expect(ui.U.readout).toMatch(/cancelled/);
+    up(100 + 4 * W);
     settle();
     expect(order()).toEqual(before);
   });

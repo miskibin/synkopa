@@ -133,6 +133,8 @@ export function moveInsertBy(d: number, id: Id = U.mixSel) {
  * the drop is one undo step (`moveInsertTo`). The Master stays first; a plain click still selects
  * and a double click still renames.
  */
+/** The insert whose strip is being dragged: it stays built while auto-scroll carries it far from where it started. */
+const [draggedIns, setDraggedIns] = createSignal<Id | null>(null);
 function startInsertDrag(e: PointerEvent, id: Id) {
   const row = (e.currentTarget as HTMLElement).closest<HTMLElement>('.striprow'), scroller = row?.parentElement;
   const from = S.project.inserts.findIndex(m => m.id === id);
@@ -155,11 +157,17 @@ function startInsertDrag(e: PointerEvent, id: Id) {
     row.classList.remove('reordering', 'animate');
     for (const s of strips()) { s.style.translate = ''; s.classList.remove('lifted'); }
   };
+  // the Mixer closed (F9) or rebuilt its row mid-drag: the drag ends, nothing is dropped
+  const gone = () => {
+    if (row.isConnected || cancelled) return false;
+    cancelled = true; es.stop(); setDraggedIns(null); if (lifted) dragCursor(null);
+    return true;
+  };
   const run = (ev: PointerEvent) => {
-    if (cancelled || !row.isConnected) return;
+    if (cancelled || gone()) return;
     if (!lifted) {
       if (Math.abs(ev.clientX - x0) < 5) return;
-      lifted = true; dragCursor('grabbing');
+      lifted = true; dragCursor('grabbing'); setDraggedIns(id);
       row.classList.add('reordering');
       if (motionOK()) row.classList.add('animate');
       strips()[from]?.classList.add('lifted');
@@ -170,12 +178,12 @@ function startInsertDrag(e: PointerEvent, id: Id) {
     say(to === from ? tr('c.mix.dragSame') : tr('c.mix.dragTo', { name, n: to }));
   };
   const es = edgeScroller(() => scroller.getBoundingClientRect(), dx => { const b = scroller.scrollLeft; scroller.scrollLeft += dx; return scroller.scrollLeft !== b; }, run, { x: true });
-  const esc = escCancels(() => lifted, () => { cancelled = true; es.stop(); clear(); dragCursor(null); say(tr('c.mix.dragCancel')); });
-  track(ev => { if (ev.pointerId !== e.pointerId) return; run(ev); if (lifted) es.move(ev); }, ev => {
-    es.stop(); esc.off();
+  const esc = escCancels(() => lifted && !cancelled, () => { cancelled = true; es.stop(); clear(); setDraggedIns(null); dragCursor(null); say(tr('c.mix.dragCancel')); });
+  track(ev => { if (ev.pointerId !== e.pointerId) return; run(ev); if (lifted && !cancelled) es.move(ev); }, ev => {
+    es.stop(); esc.off(); setDraggedIns(null);
     if (!lifted) return;
     dragCursor(null);
-    const drop = ev.type === 'pointerup' && !cancelled && to !== from;
+    const drop = ev.type === 'pointerup' && !cancelled && row.isConnected && to !== from;
     // the preview already shows the new order: clear it in the same frame the order changes
     clear();
     if (!drop) { if (!cancelled) say(tr('c.mix.dragSame')); return; }
@@ -796,7 +804,7 @@ function Strips(props: { full: boolean }) {
     if (left < el.scrollLeft + pin || left + sw > el.scrollLeft + w) el.scrollTo({ left: Math.max(0, left - pin - (w - pin - sw) / 2), behavior: 'smooth' });
   });
   // the Master (first) strip is always built: the docked row keeps it pinned at the left while the rest scrolls
-  const near = (i: number) => { if (i === 0) return true; const v = view(), sw = stripPx(), m = STRIP_MARGIN * sw; return (i + 1) * sw > v.x - m && i * sw < v.x + v.w + m; };
+  const near = (i: number) => { if (i === 0 || S.project.inserts[i]?.id === draggedIns()) return true; const v = view(), sw = stripPx(), m = STRIP_MARGIN * sw; return (i + 1) * sw > v.x - m && i * sw < v.x + v.w + m; };
   return (
     <div ref={el} class={['strips', 'sw-' + prefs().mixStrip, { routed: props.full || routed(), noscale: !lay().scale, bare: lay().knobs === 'none', novals: !prefs().mixKnobVals }]} style={{ '--strip-w': stripPx() + 'px' }}>
       <div class="striprow">
