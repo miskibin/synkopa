@@ -77,6 +77,7 @@ function Detail(props: { p: StorePlugin }) {
               </>
             )}
           </Show>
+          <div class="pstore-check-meta" data-store-trust>{t('d.store.trust')}</div>
         </div>
         <dl class="pstore-meta">
           <dt>{t('d.store.license')}</dt><dd>{p().license}{p().openSource ? ` · ${t('d.store.oss')}` : ''}</dd>

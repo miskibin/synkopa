@@ -4519,6 +4519,7 @@ export const de: Record<keyof typeof en, string> = {
   "d.store.stars": "{n} Sterne auf GitHub",
   "d.store.donate": "Entwickler unterstützen",
   "d.store.checkedOn": "Getestet unter {os} mit Synkopa {v}, {date}",
+  "d.store.trust": "Wir testen, ob ein Plugin funktioniert, nicht seinen Code. Es läuft mit Ihren Rechten: Installieren Sie nur Plugins, denen Sie vertrauen.",
   "d.store.license": "Lizenz",
   "d.store.oss": "Open Source",
   "d.store.released": "Veröffentlicht",

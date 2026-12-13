@@ -4519,6 +4519,7 @@ export const ru: Record<keyof typeof en, string> = {
   "d.store.stars": "Звёзд на GitHub: {n}",
   "d.store.donate": "Поддержать автора",
   "d.store.checkedOn": "Проверен на {os} в Synkopa {v}, {date}",
+  "d.store.trust": "Мы проверяем, что плагин работает, но не его код. Он запускается с вашими правами: устанавливайте только те, которым доверяете.",
   "d.store.license": "Лицензия",
   "d.store.oss": "открытый код",
   "d.store.released": "Выпуск",
