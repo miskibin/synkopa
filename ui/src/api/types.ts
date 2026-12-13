@@ -1145,7 +1145,8 @@ export interface ExportRangeOptions {
 export type ExportAudioOptions = ExportRangeOptions & (
   | ({ format?: 'wav' } & WavExportOptions)
   | ({ format: 'flac' } & WavExportOptions)
-  | { format: 'mp3'; mp3Kbps?: number }
+  /** `coverArt`: a JPEG or PNG the MP3 carries as its front cover (a mix only, never stems). */
+  | { format: 'mp3'; mp3Kbps?: number; coverArt?: string }
 );
 export type ExportStemsOptions = ExportAudioOptions & { includeMaster: boolean };
 

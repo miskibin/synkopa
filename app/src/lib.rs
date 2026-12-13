@@ -1748,6 +1748,12 @@ async fn pick_cover_art(handle: AppHandle) -> R<Option<String>> {
         .map(|p| p.display().to_string()))
 }
 
+/// A small preview of an MP3 cover image (a JPEG data URL), or why the image cannot be used.
+#[tauri::command]
+async fn cover_thumb(path: String) -> R<String> {
+    tauri::async_runtime::spawn_blocking(move || actions::cover_thumb(Path::new(&path))).await.map_err(es)?
+}
+
 /// Render a visualizer video of the song, loop or pattern — spectrum bands, an oscilloscope and
 /// optional cover art drawn from the mixdown, with the mix as the soundtrack — as WebM (default)
 /// or MP4. Same range and tail options as `export_audio`. The ffmpeg binary comes from the PATH,
@@ -1865,10 +1871,15 @@ async fn export_audio(
     dither: Option<bool>,
     wrap_tail: Option<bool>,
     auto_tail: Option<bool>,
+    cover_art: Option<String>,
 ) -> R<Value> {
     let fmt = actions::ExportFormat::parse(format.as_deref(), mp3_kbps, wav_bits, dither.unwrap_or(false))?;
     let wrap = wrap_tail.unwrap_or(false);
     fmt.check_wrap(wrap)?;
+    let cover = cover_art.filter(|p| !p.is_empty()).map(PathBuf::from);
+    if cover.is_some() && !matches!(fmt, actions::ExportFormat::Mp3 { .. }) {
+        return Err("a cover image needs MP3 export".into());
+    }
     let ext = fmt.extension();
     if !(sample_rate == 44_100 || sample_rate == 48_000) {
         return Err("sample rate must be 44100 or 48000".into());
@@ -1916,7 +1927,7 @@ async fn export_audio(
         let progress = |s: &actions::ExportStatus| {
             let _ = h.emit("export-progress", s);
         };
-        actions::render_to_file(a.as_ref(), &out, bounce, &a.export_cancel, fmt, &progress)
+        actions::render_to_file(a.as_ref(), &out, bounce, &a.export_cancel, fmt, cover.as_deref(), &progress)
     })
     .await
     .map_err(es)?;
@@ -2632,6 +2643,7 @@ pub fn run(project_arg: Option<&str>) {
             export_stems,
             export_video,
             pick_cover_art,
+            cover_thumb,
             export_cancel,
             plugin_scan,
             store_catalog,

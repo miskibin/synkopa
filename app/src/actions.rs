@@ -1199,24 +1199,94 @@ pub struct MixTags {
     pub title: Option<String>,
     pub artist: Option<String>,
     pub license: Option<String>,
+    /// The MP3's front cover (export ▸ Advanced ▸ Cover image), ready to embed.
+    pub cover: Option<CoverImage>,
+}
+
+/// An encoded JPEG or PNG ready to ride in an MP3 as its front cover.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CoverImage {
+    pub mime: &'static str,
+    pub data: Vec<u8>,
+}
+
+/// The longest side an embedded MP3 cover keeps: big enough for any player or store page
+/// (Apple asks 1400 for podcast art), small enough that the art never outweighs the music.
+pub const COVER_MAX_SIDE: u32 = 1400;
+/// A JPEG or PNG at most this large and within [`COVER_MAX_SIDE`] is embedded as it is.
+pub const COVER_MAX_BYTES: u64 = 2 * 1024 * 1024;
+
+/// Reads `path` as an MP3 cover. A JPEG or PNG that is already small enough rides byte for
+/// byte (no second JPEG generation); anything larger is scaled to fit [`COVER_MAX_SIDE`] and
+/// re-encoded as a quality-90 JPEG (PNG transparency lands on white, like players show it).
+pub fn read_mp3_cover(path: &Path) -> R<CoverImage> {
+    use image::ImageFormat;
+    const MAX_PIXELS: u64 = 8192 * 8192;
+    let fail = |e: &dyn std::fmt::Display| format!("cover image {}: {e}", path.display());
+    let reader = image::ImageReader::open(path).and_then(|r| r.with_guessed_format()).map_err(|e| fail(&e))?;
+    let format = reader.format();
+    let mime = match format {
+        Some(ImageFormat::Jpeg) => "image/jpeg",
+        Some(ImageFormat::Png) => "image/png",
+        _ => return Err(fail(&"not a JPEG or PNG image")),
+    };
+    let (w, h) = reader.into_dimensions().map_err(|e| fail(&e))?;
+    if u64::from(w) * u64::from(h) > MAX_PIXELS {
+        return Err(fail(&format!("{w}×{h} is too large; keep it within 8192×8192")));
+    }
+    let bytes = std::fs::metadata(path).map_err(|e| fail(&e))?.len();
+    if w.max(h) <= COVER_MAX_SIDE && bytes <= COVER_MAX_BYTES {
+        return Ok(CoverImage { mime, data: std::fs::read(path).map_err(|e| fail(&e))? });
+    }
+    let img = image::ImageReader::open(path).and_then(|r| r.with_guessed_format()).map_err(|e| fail(&e))?.decode().map_err(|e| fail(&e))?;
+    let img = if img.width().max(img.height()) > COVER_MAX_SIDE {
+        img.resize(COVER_MAX_SIDE, COVER_MAX_SIDE, image::imageops::FilterType::Lanczos3)
+    } else {
+        img
+    };
+    // JPEG has no alpha: flatten onto white
+    let rgba = img.to_rgba8();
+    let mut rgb = image::RgbImage::new(rgba.width(), rgba.height());
+    for (d, s) in rgb.pixels_mut().zip(rgba.pixels()) {
+        let a = u16::from(s[3]);
+        for c in 0..3 {
+            d[c] = ((u16::from(s[c]) * a + 255 * (255 - a) + 127) / 255) as u8;
+        }
+    }
+    let mut data = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut data, 90).encode_image(&rgb).map_err(|e| fail(&e))?;
+    Ok(CoverImage { mime: "image/jpeg", data })
+}
+
+/// A small JPEG data URL of `path` for the export dialog's cover thumbnail; it fails the same
+/// way [`read_mp3_cover`] would, so a bad pick is reported before any render.
+pub fn cover_thumb(path: &Path) -> R<String> {
+    use base64::Engine as _;
+    let cover = read_mp3_cover(path)?;
+    let img = image::load_from_memory(&cover.data).map_err(|e| format!("cover image {}: {e}", path.display()))?;
+    let small = img.thumbnail(96, 96).to_rgb8();
+    let mut data = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut data, 85).encode_image(&small).map_err(|e| e.to_string())?;
+    Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(data)))
 }
 
 impl MixTags {
     /// The project's info, read once before the render starts.
     pub fn from_project(meta: &wave_engine::model::ProjectMeta, path: Option<&str>) -> Self {
         let fallback = path.and_then(|p| std::path::Path::new(p).file_stem().map(|s| s.to_string_lossy().into_owned()));
-        Self { title: meta.title.clone().or(fallback), artist: meta.creator.clone(), license: meta.license.clone() }
+        Self { title: meta.title.clone().or(fallback), artist: meta.creator.clone(), license: meta.license.clone(), cover: None }
     }
 
     /// The ID3 tags, absent when nothing is set (an MP3 of an unnamed song writes no tag block).
     fn mp3(&self) -> Option<wave_engine::sources::Mp3Tags<'_>> {
-        if self.title.is_none() && self.artist.is_none() && self.license.is_none() {
+        if self.title.is_none() && self.artist.is_none() && self.license.is_none() && self.cover.is_none() {
             return None;
         }
         Some(wave_engine::sources::Mp3Tags {
             title: self.title.as_deref().unwrap_or(""),
             artist: self.artist.as_deref().unwrap_or(""),
             comment: self.license.as_deref().unwrap_or(""),
+            cover: self.cover.as_ref().map(|c| wave_engine::sources::Mp3Cover { mime: c.mime, data: &c.data }),
         })
     }
 }
@@ -1491,16 +1561,23 @@ impl Bounce {
 }
 
 /// Offline bounce shared by the GUI export dialog and `synkopa render`. `progress` hears what it is
-/// doing (throttled while rendering).
+/// doing (throttled while rendering). `cover`: an image an MP3 carries as its front cover.
+#[allow(clippy::too_many_arguments)]
 pub fn render_to_file(
     app: &dyn Host,
     out: &std::path::Path,
     bounce: Bounce,
     cancel: &std::sync::atomic::AtomicBool,
     fmt: ExportFormat,
+    cover: Option<&Path>,
     progress: &dyn Fn(&ExportStatus),
 ) -> R<Value> {
     fmt.check_wrap(bounce.wrap)?;
+    if cover.is_some() && !matches!(fmt, ExportFormat::Mp3 { .. }) {
+        return Err("a cover image needs MP3 export (WAV and FLAC files carry no tags)".into());
+    }
+    // read before the render: a bad image fails at once, not after minutes of bouncing
+    let cover = cover.map(read_mp3_cover).transpose()?;
     // a bounce must not start while the piano is still loading (it would be silent)
     app.wait_keys()?;
     let mut tracker = Tracker::new(progress, 1);
@@ -1512,7 +1589,7 @@ pub fn render_to_file(
     // the song info ("Project info") rides on the file as tags where the format takes them
     let tags = {
         let st = app.engine().state();
-        MixTags::from_project(&st.project.meta, st.path.as_deref())
+        MixTags { cover, ..MixTags::from_project(&st.project.meta, st.path.as_deref()) }
     };
     tracker.stage("write");
     fmt.write(out, &audio, bounce.rate, &tags)?;
@@ -2015,7 +2092,8 @@ pub fn render(app: &dyn Host, a: &Value) -> R<Value> {
         app.wait_keys()?;
         return render_stems_to_dir(app.engine(), &out, bounce, &std::sync::atomic::AtomicBool::new(false), master, fmt, &|_| {});
     }
-    render_to_file(app, &out, bounce, &std::sync::atomic::AtomicBool::new(false), fmt, &|_| {})
+    let cover = arg(a, "cover").and_then(Value::as_str).map(PathBuf::from);
+    render_to_file(app, &out, bounce, &std::sync::atomic::AtomicBool::new(false), fmt, cover.as_deref(), &|_| {})
 }
 
 /// A gain as the UI shows it: `-inf` once it is inaudible, else signed decibels.
@@ -4008,6 +4086,9 @@ mod master_tests;
 #[path = "export_in_place_tests.rs"]
 mod export_in_place_tests;
 
+#[cfg(test)]
+#[path = "mp3_cover_tests.rs"]
+mod mp3_cover_tests;
 #[cfg(test)]
 #[path = "video_export_tests.rs"]
 mod video_export_tests;

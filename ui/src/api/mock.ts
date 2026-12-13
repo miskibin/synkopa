@@ -3763,6 +3763,10 @@ export class MockBackend implements Backend {
   async exportAudio(opts: ExportAudioOptions): Promise<ExportResult> {
     this.exportAbort = false;
     this.checkExportRange(opts);
+    const cover = 'coverArt' in opts ? opts.coverArt : undefined;
+    if (cover && opts.format !== 'mp3') throw new Error('a cover image needs MP3 export');
+    if (cover) await this.coverThumb(cover); // the app reads the image before it renders
+    this.lastExportCover = cover;
     const { from, to } = exportRange(this.p, opts.useLoop, opts.pattern);
     const tail = mockTail(opts);
     // a pattern bounce plays at one constant tempo (the base BPM, like PAT mode)
@@ -3863,6 +3867,14 @@ export class MockBackend implements Backend {
   async pickCoverArt(): Promise<string | null> {
     return 'C:\\Users\\michal\\Pictures\\cover.jpg';
   }
+  /** Like the app: only a JPEG or PNG is a cover; the preview is a stand-in square. */
+  async coverThumb(path: string): Promise<string> {
+    if (!/\.(jpe?g|png)$/i.test(path)) throw new Error(`cover image ${path}: not a JPEG or PNG image`);
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" fill="#7a3fb0"/><circle cx="62" cy="34" r="14" fill="#f0c040"/></svg>';
+    return 'data:image/svg+xml;base64,' + btoa(svg);
+  }
+  /** Tests: the cover the last mix export embedded. */
+  lastExportCover: string | undefined;
   /** The checks of lib.rs `export_span`: a pattern export names a pattern that exists and has no wrapped tail. */
   private checkExportRange(opts: ExportAudioOptions | ExportVideoOptions) {
     const fmt = ('format' in opts ? opts.format : undefined) ?? 'wav';

@@ -448,6 +448,9 @@ export interface Backend {
   exportVideo(opts: ExportVideoOptions): Promise<ExportVideoResult>;
   /** Pick an image (PNG/JPEG) for the video export's cover art; `null` when dismissed. */
   pickCoverArt(): Promise<string | null>;
+  /** A small JPEG data URL of a cover image for the export dialog; rejects (with the reason)
+   *  an image the MP3 export could not embed. */
+  coverThumb(path: string): Promise<string>;
   /** Abort an in-flight `exportAudio` / `exportStems` / `exportVideo` before a file is finished. */
   exportCancel(): Promise<void>;
   /** Installed effects of every hosted format (VST3; LV2 on Linux). A cold `rescan` is slow. */

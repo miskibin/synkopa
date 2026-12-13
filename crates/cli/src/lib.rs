@@ -166,7 +166,8 @@ TRANSPORT  (running app only)
 
 FILES
   render --out file.wav|.flac|.mp3 [--from B --to B --tail SEC|auto --rate HZ --format wav|flac|mp3 --kbps 128|192|256|320]
-                                           bounce offline (.flac/.mp3 chosen by the extension); prints level stats
+                                           bounce offline (.flac/.mp3 chosen by the extension); prints level stats;
+                                           an .mp3 takes [--cover IMAGE] (JPEG/PNG) as its front cover
   render --video --out file.webm|.mp4 [--portrait] [--cover IMAGE] [--container webm|mp4]
                                            [--resolution 720] [--fps 60] [--accent blue|emerald|amber|mono]
                                            [--quality small|balanced|high]

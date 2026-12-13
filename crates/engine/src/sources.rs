@@ -1117,11 +1117,21 @@ pub struct Mp3Tags<'a> {
     pub title: &'a str,
     pub artist: &'a str,
     pub comment: &'a str,
+    /// The front cover players and file browsers show (an ID3 `APIC` frame).
+    pub cover: Option<Mp3Cover<'a>>,
+}
+
+/// Cover art for [`Mp3Tags`]: an encoded JPEG or PNG, embedded byte for byte.
+#[derive(Clone, Copy, Debug)]
+pub struct Mp3Cover<'a> {
+    /// `image/jpeg` or `image/png`.
+    pub mime: &'a str,
+    pub data: &'a [u8],
 }
 
 impl<'a> Mp3Tags<'a> {
     pub fn is_empty(&self) -> bool {
-        self.title.is_empty() && self.artist.is_empty() && self.comment.is_empty()
+        self.title.is_empty() && self.artist.is_empty() && self.comment.is_empty() && self.cover.is_none()
     }
 }
 
@@ -1158,6 +1168,19 @@ fn id3v2(out: &mut Vec<u8>, tags: &Mp3Tags) {
         }
         payload.extend([0u8; 2]);
         frames.extend_from_slice(b"COMM");
+        frames.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        frames.extend_from_slice(&[0u8; 2]);
+        frames.extend_from_slice(&payload);
+    }
+    if let Some(cover) = tags.cover.filter(|c| !c.data.is_empty()) {
+        // APIC: Latin-1 encoding, the MIME type, picture type 3 (front cover), an empty
+        // description, then the image bytes as they are
+        let mut payload = Vec::with_capacity(cover.data.len() + 16);
+        payload.push(0x00);
+        payload.extend_from_slice(cover.mime.as_bytes());
+        payload.extend_from_slice(&[0x00, 0x03, 0x00]);
+        payload.extend_from_slice(cover.data);
+        frames.extend_from_slice(b"APIC");
         frames.extend_from_slice(&(payload.len() as u32).to_be_bytes());
         frames.extend_from_slice(&[0u8; 2]);
         frames.extend_from_slice(&payload);

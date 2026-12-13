@@ -1,7 +1,7 @@
 import { settleSelection } from '../ui/editMotion';
 // Export: what to render (pattern, song or the ruler selection, drawn as a small overview with the
 // tail), as one mix or stems, how the tail ends, and one quality slider from MP3 128 kbps to WAV
-// 32-bit float with the file size. Sample rate and dither sit under More. While it renders, the dialog shows the engine's progress: the file in progress, a live peak waveform,
+// 32-bit float with the file size. Sample rate, dither and an MP3 mix's cover image sit under More. While it renders, the dialog shows the engine's progress: the file in progress, a live peak waveform,
 // the song position, elapsed and remaining time, render speed and the peak level.
 import { guideExported } from '../state/guide';
 import { For, Show } from 'solid-js';
@@ -22,6 +22,7 @@ import { cancelExportOrClose } from '../state/actions';
 import { modePattern, patMode, previewPattern } from '../state/pattern';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
+import { coverFor, rememberCover } from '../lib/exportCover';
 
 /** FL Studio's three tail modes: Cut remainder, Leave remainder (here: Auto, the tail as long as
  *  it is audible), Wrap remainder (a WAV of the loop only). */
@@ -110,6 +111,28 @@ function ExportDialog() {
   const tailChoice = (): TailMode => tailMode() === 'wrap' && !canWrap() ? 'auto' : tailMode();
   const wrapWhy = () => !useLoop() ? t('a.ex.wrapNeedsSel') : t('a.ex.wrapNeedsWav');
   const encText = () => qualityText(enc()) + (dither() ? ' + dither' : '');
+  // the MP3 mix's cover image (More ▸ Cover image): remembered per project, previewed as a
+  // thumbnail; an image the app cannot read shows why and never rides into the export
+  const coverProject = S.path;
+  const [cover, setCoverPath] = createSignal(coverFor(coverProject));
+  const [thumb, setThumb] = createSignal<string | null>(null);
+  const [coverErr, setCoverErr] = createSignal('');
+  let thumbSeq = 0;
+  const loadThumb = (path: string) => {
+    const mine = ++thumbSeq;
+    if (!path) return;
+    be().coverThumb(path).then(
+      url => { if (mine === thumbSeq) setThumb(url); },
+      e => { if (mine === thumbSeq) setCoverErr(String(e).replace(/^Error: /, '')); },
+    );
+  };
+  const setCover = (path: string) => { setCoverPath(path); setThumb(null); setCoverErr(''); rememberCover(coverProject, path); loadThumb(path); };
+  loadThumb(cover());
+  const pickCover = async () => {
+    try { const p = await be().pickCoverArt(); if (p) setCover(p); } catch (e) { say(String(e)); }
+  };
+  const coverName = () => cover().split(/[\\/]/).pop() ?? '';
+  const withCover = () => mp3() && !stems();
 
   const stemNames = () => {
     const id = patId(), p = id != null ? patternProject(S.project, id) : S.project;
@@ -178,7 +201,7 @@ function ExportDialog() {
     try {
       const common = { useLoop: useLoop(), pattern: patId(), tail: 0, autoTail: tailChoice() === 'auto', sampleRate: RATES[rateI()] };
       const options: ExportAudioOptions = mp3()
-        ? { ...common, format: 'mp3', mp3Kbps: (enc() as { kbps: number }).kbps }
+        ? { ...common, format: 'mp3', mp3Kbps: (enc() as { kbps: number }).kbps, coverArt: !stems() && cover() && !coverErr() ? cover() : undefined }
         : flac()
         ? { ...common, format: 'flac', wavBits: bits(), dither: dither() }
         : { ...common, format: 'wav', wavBits: bits(), dither: dither(), wrapTail: tailChoice() === 'wrap' };
@@ -343,6 +366,18 @@ function ExportDialog() {
                   <label class="exchk" title={t('a.ex.ditherTip')}>
                     <input type="checkbox" checked={dither()} onChange={e => setDither(e.currentTarget.checked)} />{t('a.ex.dither')}
                   </label>
+                </Show>
+                <Show when={withCover()}>
+                  <div class={['excov', { bad: !!coverErr() }]}>
+                    <button class="excov-pick" data-ex-cover title={coverErr() ? t('a.ex.coverBad', { err: coverErr() }) : cover() || t('a.ex.coverTip')}
+                      onClick={() => void pickCover()}>
+                      <Show when={thumb()} fallback={<svg class="excov-ph" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2" /><circle cx="13" cy="7.6" r="1.6" /><path d="M3 14.5l4.5-4.8 3.4 3.4 2-2 4.1 3.9" /></svg>}>{u => <img src={u()} alt="" />}</Show>
+                      <span>{cover() ? coverName() : t('a.ex.cover')}</span>
+                    </button>
+                    <Show when={cover()}>
+                      <button class="excov-x" aria-label={t('a.ex.coverClear')} title={t('a.ex.coverClear')} onClick={() => setCover('')}>×</button>
+                    </Show>
+                  </div>
                 </Show>
               </div>
             </Show>

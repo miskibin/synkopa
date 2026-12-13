@@ -459,6 +459,9 @@ writes one stereo file per mixer insert that has sound, named after the insert
   turns out silent in the range (the reply lists those under `skipped`). Solo is ignored, so a
   soloed insert does not silence the other stems; a muted track or channel stays silent.
 - WAV is the default. MP3 supports 128, 192, 256 and 320 kbps (default 320).
+- `synkopa render --out song.mp3 --cover art.jpg` embeds a JPEG or PNG as the MP3's front cover
+  (ID3 `APIC`). An image within 1400 px and 2 MB rides byte for byte; a larger one is scaled to
+  1400 px and stored as JPEG. WAV, FLAC and stems take no cover.
   Files are staged during export and moved into place after all stems are encoded.
   Existing files with the same names are replaced.
 - The reply lists every file with its level statistics (`files`), so an agent can check each stem.
