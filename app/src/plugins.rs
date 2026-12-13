@@ -230,6 +230,67 @@ pub struct CrashSuspect {
     pub name: String,
     /// The module (bundle) path, as the scan block list knows it.
     pub path: String,
+    /// Where the crash happened, when the crash record points at this plugin (it comes first then).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<CrashCause>,
+}
+
+/// What the last session's crash record says about one suspect.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CrashCause {
+    /// The crashing instruction was in this plugin's code; false: the plugin was only seen on
+    /// the crashing thread's stack (it called what crashed, most likely).
+    pub certain: bool,
+    /// How it crashed ("segmentation fault", "access violation", "EXC_BAD_ACCESS (SIGSEGV)").
+    pub what: String,
+    /// The crashing thread's name, when it had one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<String>,
+}
+
+/// The last session's crash record (`crash_record::install` at start), for `Plugins::new`.
+static LAST_CRASH: std::sync::OnceLock<Option<wave_crash_record::Record>> = std::sync::OnceLock::new();
+
+/// Start recording where this session crashes, keeping what the last one recorded. The GUI
+/// process only: CLI commands and worker processes leave the record alone.
+pub fn record_crashes() {
+    let last = wave_plugin_scan::data_file("crash-record.txt").and_then(|f| wave_crash_record::install(&f));
+    if let Some(r) = last.as_ref().filter(|r| r.crashed()) {
+        log::warn!("the last session crashed: {:?} in {:?} (thread {:?})", r.what, r.site, r.thread);
+    }
+    let _ = LAST_CRASH.set(last);
+}
+
+/// Whether the module `module` (a library a crash record names) belongs to the plugin at
+/// `plugin` (its bundle, or its module file).
+fn module_of_plugin(module: &str, plugin: &str) -> bool {
+    let norm = |s: &str| {
+        let s = s.replace('\\', "/");
+        let s = s.trim_end_matches('/').to_owned();
+        if cfg!(windows) {
+            s.to_lowercase()
+        } else {
+            s
+        }
+    };
+    let (m, p) = (norm(module), norm(plugin));
+    !p.is_empty() && (m == p || m.strip_prefix(&p).is_some_and(|rest| rest.starts_with('/')))
+}
+
+/// Puts the suspect the crash record points at first, with its cause: the plugin the crashing
+/// instruction was in, else the nearest one seen on the crashing thread's stack.
+fn blame(record: &wave_crash_record::Record, suspects: &mut [CrashSuspect]) {
+    let Some(what) = record.what.clone() else { return };
+    let real = |p: &str| std::fs::canonicalize(p).ok().and_then(|p| p.to_str().map(str::to_owned));
+    let owns =
+        |module: &str, s: &CrashSuspect| module_of_plugin(module, &s.path) || real(&s.path).is_some_and(|r| module_of_plugin(module, &r));
+    let site = record.site.as_deref().and_then(|m| suspects.iter().position(|s| owns(m, s)).map(|i| (i, true)));
+    let found = site.or_else(|| record.stack.iter().find_map(|m| suspects.iter().position(|s| owns(m, s))).map(|i| (i, false)));
+    if let Some((i, certain)) = found {
+        suspects[i].cause = Some(CrashCause { certain, what, thread: record.thread.clone() });
+        suspects[..=i].rotate_right(1);
+    }
 }
 
 /// The file naming every live plugin; its absence or emptiness means a normal exit.
@@ -419,7 +480,10 @@ impl Plugins {
     /// Whatever the last session left in the marker file names its crash suspects; this
     /// session starts clean (entries come back as plugins load).
     fn open(marker: Option<std::path::PathBuf>, safety: crate::plugin_probe::Safety) -> Self {
-        let crash_suspects = marker.as_ref().map(|p| read_marker_at(p)).unwrap_or_default();
+        let mut crash_suspects = marker.as_ref().map(|p| read_marker_at(p)).unwrap_or_default();
+        if let Some(Some(record)) = marker.as_ref().and(LAST_CRASH.get()) {
+            blame(record, &mut crash_suspects);
+        }
         if let Some(p) = &marker {
             write_marker_at(p, &[]);
         }
@@ -529,7 +593,7 @@ impl Plugins {
             PluginRef::VST3 | PluginRef::CLAP => self.resolved_path(p),
             _ => p.path.clone(),
         };
-        let suspect = CrashSuspect { format: p.format.clone(), cid: p.cid.clone(), name: p.name.clone(), path };
+        let suspect = CrashSuspect { format: p.format.clone(), cid: p.cid.clone(), name: p.name.clone(), path, cause: None };
         let mut live = self.live.lock();
         live.insert(id, suspect);
         self.write_live(&live);
@@ -919,6 +983,7 @@ mod tests {
             cid: "Vitalium".repeat(8)[..32].to_owned(),
             name: "Vitalium".into(),
             path: "/vst3/Vitalium.vst3".into(),
+            cause: None,
         };
         // the "crashed" session left Vitalium in the marker
         write_marker_at(&marker, std::slice::from_ref(&vitalium));
@@ -948,6 +1013,66 @@ mod tests {
         assert_eq!(read_marker_at(&marker), vec![]);
         // a refused load (the factory's error path) never entered the marker
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The plugin a crash record points at comes first with its cause: the one the crashing
+    /// instruction was in, else the nearest on the crashing thread's stack; none for a crash
+    /// in Synkopa's own code.
+    #[test]
+    fn the_crash_record_names_the_plugin_that_crashed() {
+        let suspect = |name: &str, path: &str| CrashSuspect {
+            format: PluginRef::VST3.into(),
+            cid: name.into(),
+            name: name.into(),
+            path: path.into(),
+            cause: None,
+        };
+        let loaded = vec![
+            suspect("SINE Player", "/Library/Audio/Plug-Ins/VST3/SINE Player.vst3"),
+            suspect("BBC Symphony Orchestra", "/Library/Audio/Plug-Ins/VST3/BBC Symphony Orchestra.vst3"),
+            // a name that only starts like another's is a different plugin
+            suspect("BBC", "/Library/Audio/Plug-Ins/VST3/BBC"),
+        ];
+        let bbc = "/Library/Audio/Plug-Ins/VST3/BBC Symphony Orchestra.vst3/Contents/MacOS/BBC Symphony Orchestra";
+        let record = |site: Option<&str>, stack: &[&str]| wave_crash_record::Record {
+            pid: 1,
+            what: Some("EXC_BAD_ACCESS (SIGSEGV)".into()),
+            thread: Some("Work Thread 5".into()),
+            site: site.map(str::to_owned),
+            stack: stack.iter().map(|s| s.to_string()).collect(),
+        };
+
+        let mut s = loaded.clone();
+        blame(&record(Some(bbc), &[]), &mut s);
+        assert_eq!(s[0].name, "BBC Symphony Orchestra");
+        let cause = s[0].cause.clone().unwrap();
+        assert!(cause.certain);
+        assert_eq!((cause.what.as_str(), cause.thread.as_deref()), ("EXC_BAD_ACCESS (SIGSEGV)", Some("Work Thread 5")));
+        assert_eq!(s[1..].iter().map(|s| (s.name.as_str(), s.cause.is_none())).collect::<Vec<_>>(), [("SINE Player", true), ("BBC", true)]);
+
+        // crashed in the system's code, called from the plugin: likely, not certain
+        let mut s = loaded.clone();
+        blame(&record(Some("/usr/lib/system/libsystem_malloc.dylib"), &["/usr/lib/libc++.1.dylib", bbc]), &mut s);
+        assert_eq!((s[0].name.as_str(), s[0].cause.as_ref().map(|c| c.certain)), ("BBC Symphony Orchestra", Some(false)));
+
+        // in Synkopa's own code, or no crash recorded: nobody is blamed
+        for r in [
+            record(Some("/Applications/Synkopa.app/Contents/MacOS/wave-app"), &[]),
+            wave_crash_record::Record { what: None, ..record(Some(bbc), &[]) },
+        ] {
+            let mut s = loaded.clone();
+            blame(&r, &mut s);
+            assert_eq!(s, loaded);
+        }
+        // Windows paths compare without case and either slash
+        if cfg!(windows) {
+            assert!(module_of_plugin(
+                "C:\\program files\\common files\\vst3\\x.vst3\\Contents\\x86_64-win\\x.vst3",
+                "C:/Program Files/Common Files/VST3/X.vst3"
+            ));
+        }
+        assert!(module_of_plugin("/u/.clap/Surge XT.clap", "/u/.clap/Surge XT.clap"));
+        assert!(!module_of_plugin("/u/.clap/Surge XT.clap", ""));
     }
 
     #[test]

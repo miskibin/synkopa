@@ -6142,6 +6142,7 @@ dependencies = [
  "wave-clap",
  "wave-cleanup",
  "wave-cli",
+ "wave-crash-record",
  "wave-engine",
  "wave-game",
  "wave-loop-sketchpad",
@@ -6242,6 +6243,15 @@ dependencies = [
  "wave-game",
  "wave-rmvpe",
  "wave-session",
+]
+
+[[package]]
+name = "wave-crash-record"
+version = "0.4.0"
+dependencies = [
+ "libc",
+ "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

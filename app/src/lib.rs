@@ -2464,6 +2464,8 @@ pub fn ensure_c_numeric_locale() {
 }
 
 pub fn run(project_arg: Option<&str>) {
+    // before any plugin loads: a crash in one is named at the next start
+    plugins::record_crashes();
     // plugin windows are X11: keep them above Synkopa's window under Wayland too
     #[cfg(target_os = "linux")]
     plugin_loop::prefer_x11();

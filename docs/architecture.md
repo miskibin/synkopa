@@ -645,6 +645,14 @@ or `wave_lv2::instantiate`. A plugin that does not load (not installed, refused)
   offline render whose own host stops fails with the reason instead of writing silence
   (`processor::watch_offline_failure`). Not yet: the plugin's own window (Synkopa's window shows
   its parameters).
+* **Crash record** (`crates/crash-record`, `plugins::record_crashes`). At start the app hands
+  back the previous session's `crash-record.txt` and arms a handler: on Linux a signal handler
+  (SEGV, BUS, ILL, FPE, ABRT) writes the signal, thread name, faulting address, the stack's
+  return addresses and the mapped modules, then lets the crash continue; on Windows an
+  unhandled-exception filter writes the same; on macOS the system's `.ips` report for that pid
+  is read instead. A crash marker with such a record names its plugin: the module holding the
+  faulting address is `cause.certain`, else the first plugin module on the stack is likely. The
+  culprit leads `plugin_crash_suspects` and the dialog offers its **Separate process** first.
 
 ### Plugin windows
 

@@ -1347,7 +1347,9 @@ export interface PluginScan {
   problems?: PluginScanProblem[];
 }
 /** A plugin that was loaded when the last session ended without exiting: one of these may be why Synkopa died. */
-export interface PluginCrashSuspect { format: string; cid: string; name: string; path: string }
+/** Where the last crash happened, when its record points at this plugin (it is listed first then). `certain`: the crashing code was the plugin's; else the plugin was on the crashing thread's stack. */
+export interface CrashCause { certain: boolean; what: string; thread?: string }
+export interface PluginCrashSuspect { format: string; cid: string; name: string; path: string; cause?: CrashCause }
 /**
  * One parameter of a hosted plugin. `value`/`def` are normalized 0..1 (what `pluginSetParam` and automation take),
  * `display` the plugin's text for the value. LV2 adds the port's own range and kind: `real` within `min..max` in

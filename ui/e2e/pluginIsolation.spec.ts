@@ -58,3 +58,20 @@ test('the crash dialog offers a separate process for a plugin that was loaded wh
   await expect(dialog.getByRole('button', { name: 'Block' })).toBeVisible();
   expect(await page.evaluate(s => (window as unknown as { __waveMock: { pluginIsolation(w: unknown): Promise<boolean> } }).__waveMock.pluginIsolation(s), suspect)).toBe(true);
 });
+
+test('the crash dialog names the plugin the crash happened in, first, with the separate process offered', async ({ page }) => {
+  const sine = { format: 'vst3', cid: 'SINE', name: 'SINE Player', path: '/Library/Audio/Plug-Ins/VST3/SINE Player.vst3' };
+  const bbc = { format: 'vst3', cid: 'BBC', name: 'BBC Symphony Orchestra', path: '/Library/Audio/Plug-Ins/VST3/BBC Symphony Orchestra.vst3',
+    cause: { certain: true, what: 'EXC_BAD_ACCESS (SIGSEGV)', thread: 'Work Thread 5' } };
+  await page.addInitScript(s => { (window as unknown as { __waveCrashSuspects: unknown[] }).__waveCrashSuspects = s; }, [bbc, sine]);
+  await page.goto('/');
+  const dialog = page.getByRole('dialog', { name: 'Synkopa did not exit cleanly last time' });
+  await expect(dialog.getByRole('status')).toHaveText(
+    'BBC Symphony Orchestra crashed (EXC_BAD_ACCESS (SIGSEGV)) and closed Synkopa. Thread: Work Thread 5. Separate process keeps the plugin working, and a crash then stops only the plugin. The other plugins listed were loaded at the time.');
+  const rows = dialog.locator('.misslist > li');
+  await expect(rows.first()).toContainText('BBC Symphony Orchestra');
+  await expect(rows.first()).toContainText('crashed');
+  await expect(rows.nth(1)).not.toContainText('crashed');
+  await expect(rows.first().getByRole('button', { name: 'Separate process' })).toHaveClass(/primary/);
+  await expect(rows.nth(1).getByRole('button', { name: 'Separate process' })).not.toHaveClass(/primary/);
+});
