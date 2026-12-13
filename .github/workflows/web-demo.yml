@@ -40,7 +40,9 @@ jobs:
           pnpm --dir ui install --frozen-lockfile
           VITE_ENGINE_URL=/engine pnpm --dir ui build
       - uses: actions/cache@v4
-        with: { path: target/keys-src, key: keys-src-${{ hashFiles('assets-manifest.json') }} }
+        with:
+          path: target/keys-src
+          key: keys-src-${{ hashFiles('assets-manifest.json') }}
       - name: Synkopa Keys piano
         run: node scripts/fetch-keys.mjs
       - name: Deploy
