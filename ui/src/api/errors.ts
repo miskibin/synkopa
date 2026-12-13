@@ -8,6 +8,8 @@ export const ERR_EXISTS = 'EXISTS:';
 export const ERR_REVISION_CONFLICT = 'REVISION_CONFLICT:';
 export const ERR_INVALID_TARGET = 'INVALID_TARGET:';
 export const ERR_NO_EDITOR = 'NO_EDITOR:';
+/** A plugin in a separate process: its own window is not shown (it has one: not remembered as windowless). */
+export const ERR_ISOLATED_WINDOW = 'ISOLATED_WINDOW:';
 export const ERR_NO_STEM_MODEL = 'STEM_MODEL_MISSING:';
 /** Structure detection needs its model (the tempo and key dialog offers the download). */
 export const ERR_NO_STRUCTURE_MODEL = 'STRUCTURE_MODEL_MISSING:';

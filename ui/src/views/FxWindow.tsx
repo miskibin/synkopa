@@ -3,7 +3,7 @@ import { createMemo, For, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { captureOn, createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
-import { PLUGIN_FORMAT_LABEL, unsafeReason, type Fx, type FxKind, type Id, type Op, type ParamDef, type PluginParam, type PluginRef } from '../api/types';
+import { PLUGIN_FORMAT_LABEL, stoppedReason, unsafeReason, type Fx, type FxKind, type Id, type Op, type ParamDef, type PluginParam, type PluginRef } from '../api/types';
 import { sliderStep } from '../lib/pluginParam';
 import { clamp } from '../lib/format';
 import { lang, t, tName, type TranslationKey } from '../lib/i18n';
@@ -1253,6 +1253,19 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
   /** Why the engine could not load the plugin (not installed, refused): shown instead of a parameter error. */
   const loadErr = () => S.fxErrors[props.id];
   const [trusting, setTrusting] = createSignal(false);
+  /** "Separate process": the choice for this plugin on this computer (null until known). */
+  const [isolated, setIsolated] = createSignal<boolean | null>(null);
+  const [switching, setSwitching] = createSignal(false);
+  /** Runs `act` (a choice or a reload: the slot gets a new instance), then reads the parameters of that instance. */
+  const reloading = (act: () => Promise<unknown>) => {
+    setSwitching(true);
+    act().then(() => load(), e => say(label() + ': ' + String(e))).finally(() => setSwitching(false));
+  };
+  const isolate = (on: boolean) => {
+    if (on && editorOpen(props.id)) closeEditor(props.id);
+    reloading(() => be().pluginIsolation({ fxId: props.id }, on).then(setIsolated));
+  };
+  onMount(() => { void be().pluginIsolation({ fxId: props.id }).then(setIsolated, () => {}); });
   onMount(() => { load(); be().appInfo().then(i => { setEditors(i.pluginEditors); setEditorsWhy(i.pluginEditorsWhy ?? null); }).catch(() => {}); });
   // a window opened with the slot is asked before the engine has the instance: ask again once it does
   effect(() => { void S.revision; if (err() && !loadErr()) load(); });
@@ -1275,23 +1288,41 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
     <div style={{ padding: '12px 14px', display: 'flex', 'flex-direction': 'column', gap: '10px' }}>
       <div class="row" style={{ gap: '8px' }}>
         {/* a plugin that is not loaded has no window to show: the reason is below */}
-        <Show when={editors() && !loadErr()} fallback={<Show when={!loadErr()}><span class="note" style={{ flex: 'none' }} title={editorsWhy() ?? t('c.fx.guiNone')}>{t('c.fx.guiNoneShort')}</span></Show>}>
+        <Show when={editors() && !loadErr() && !isolated()} fallback={<Show when={!loadErr()}><span class="note" style={{ flex: 'none' }} title={isolated() ? t('c.fx.isolatedNoWindowTip') : editorsWhy() ?? t('c.fx.guiNone')}>{t(isolated() ? 'c.fx.isolatedNoWindow' : 'c.fx.guiNoneShort')}</span></Show>}>
           <Show when={!noEd()} fallback={<span class="note" style={{ flex: 'none' }} title={t('c.fx.guiNoWindowTip')}>{t('c.fx.guiNoWindow')}</span>}>
             <button class="smallbtn primary" style={{ height: '26px', padding: '0 12px' }} onClick={toggleGui}>{editorOpen(props.id) ? t('c.fx.guiClose') : t('c.fx.guiOpen')}</button>
           </Show>
         </Show>
         <span class="fxp-badge" style={{ flex: 'none' }}>{label()}</span>
         <span class="note ell" style={{ flex: 1 }} title={props.plugin?.cid}>{[props.plugin?.vendor, props.plugin?.path || props.plugin?.cid].filter(Boolean).join(' · ')}</span>
+        <button class={['smallbtn', 'isoproc', { on: !!isolated() }]} style={{ flex: 'none' }} aria-pressed={isolated() ? 'true' : 'false'}
+          disabled={isolated() == null || switching()} title={t(isolated() ? 'c.fx.isolateOffTip' : 'c.fx.isolateTip')}
+          onClick={() => isolate(!isolated())}>{t('c.fx.isolate')}</button>
       </div>
       <input class="textin" placeholder={t('c.fx.searchParam')} value={q()} onInput={e => setQ(e.currentTarget.value)} onKeyDown={e => e.stopPropagation()} />
       <Show when={guiErr()}>{e => <span class="note err">{e()}</span>}</Show>
       <Show when={unsafeReason(loadErr())} fallback={
-        <Show when={loadErr() ?? err()}>{e => <span class="note err">{loadErr() ? t(props.instrument ? 'c.fx.instNotLoaded' : 'c.fx.pluginNotLoaded', { e: e() }) : e()}</span>}</Show>
+        <Show when={stoppedReason(loadErr())} fallback={
+          <Show when={loadErr() ?? err()}>{e => <span class="note err">{loadErr() ? t(props.instrument ? 'c.fx.instNotLoaded' : 'c.fx.pluginNotLoaded', { e: e() }) : e()}</span>}</Show>
+        }>
+          {why => (
+            <div class="unsafe">
+              <span class="note err" role="alert">{why()}</span>
+              <button class="smallbtn primary" disabled={switching()} title={t('c.fx.reloadTip')} onClick={() => reloading(() => be().pluginReload(props.id))}>
+                {t('c.fx.reload')}
+              </button>
+            </div>
+          )}
+        </Show>
       }>
         {why => (
           <div class="unsafe">
             <span class="note err">{t(props.instrument ? 'c.fx.unsafeInst' : 'c.fx.unsafeFx', { e: why() })}</span>
-            <button class="smallbtn" disabled={trusting()} title={t('c.fx.loadAnywayTip')}
+            {/* the safe answer first: in its own process, the plugin cannot close Synkopa */}
+            <button class="smallbtn primary" disabled={switching() || trusting()} title={t('c.fx.isolateInsteadTip')} onClick={() => isolate(true)}>
+              {t('c.fx.isolateInstead')}
+            </button>
+            <button class="smallbtn" disabled={trusting() || switching()} title={t('c.fx.loadAnywayTip')}
               onClick={() => { setTrusting(true); be().pluginLoadAnyway(props.id).then(() => load(), e => say(String(e))).finally(() => setTrusting(false)); }}>
               {t('c.fx.loadAnyway')}
             </button>

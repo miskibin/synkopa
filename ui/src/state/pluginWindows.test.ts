@@ -92,6 +92,28 @@ describe('plugin windows (FL wrapper)', () => {
     expect(fell).toBe(true);
   });
 
+  it('a plugin in a separate process opens Synkopa\'s window quietly, and is not remembered as windowless', async () => {
+    const m = insert();
+    A.addPlugin(m.id, vst3('Surge XT'));
+    await sync();
+    const f = store.S.project.inserts.find(x => x.id === m.id)!.fx.at(-1)!;
+    await vi.waitFor(() => expect(pw.editorOpen(f.id)).toBe(true));
+    await pw.closeEditor(f.id);
+    await mock.pluginIsolation({ fxId: f.id }, true);
+    await sync();
+    const readout = ui.U.readout;
+    let fell = false;
+    await pw.showPlugin(f.id, () => { fell = true; });
+    expect(fell).toBe(true);
+    expect(pw.editorOpen(f.id)).toBe(false);
+    expect(ui.U.readout).toBe(readout);
+    expect(pw.knownWithoutEditor(f.plugin)).toBe(false);
+    // back inside Synkopa, its own window opens again
+    await mock.pluginIsolation({ fxId: f.id }, false);
+    await pw.showPlugin(f.id, () => { throw new Error('no fallback expected'); });
+    expect(pw.editorOpen(f.id)).toBe(true);
+  });
+
   it('a plugin instrument\'s header names the channel', async () => {
     const pattern = await import('./pattern');
     pattern.addPlugin(vst3('Nekobi'));

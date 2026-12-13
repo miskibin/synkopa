@@ -23,7 +23,7 @@ import { FACTORY_FILES, FACTORY_KIT, FACTORY_LISTED_FILES, factoryFile, LIB_SCHE
 
 /** Reverb mix (%) the engine computes for the research plate at a -18 dB send (autovocal::reverb_mix_for_send). */
 const MOCK_REVERB_MIX = 37.2;
-import { ERR_EXISTS, ERR_INVALID_TARGET, ERR_NO_CHORD_MODEL, ERR_NO_STRUCTURE_MODEL, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_REVISION_CONFLICT, VARY_CLIP_CHANGED } from './errors';
+import { ERR_EXISTS, ERR_INVALID_TARGET, ERR_ISOLATED_WINDOW, ERR_NO_CHORD_MODEL, ERR_NO_STRUCTURE_MODEL, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_REVISION_CONFLICT, VARY_CLIP_CHANGED } from './errors';
 import { chordName, chordsIn, keyUsesFlats, simpleQuality, voiceChord } from '../lib/chords';
 import { findChordLoops, fitBars, nameChordLoops } from '../lib/chordLoops';
 import { projectEq } from '../lib/projectEq';
@@ -57,7 +57,7 @@ import { synthVocal, vocalAt, vocalPeaks, type VocalSample } from './mockVocal';
 import type {
   AudioToMidiArgs, ClipSample, AudioToMidiResult,
   PreviewWave,
-  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, RenderVoiceResult, VoiceBanksResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, MidiTransportConfig, MidiTransportButton, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginScanProblem, PluginScanTarget, PluginCrashSuspect, RelinkCandidate, StoreCatalog, StoreLink,
+  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, RenderVoiceResult, VoiceBanksResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, MidiTransportConfig, MidiTransportButton, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginScanProblem, PluginScanTarget, PluginCrashSuspect, PluginWho, RelinkCandidate, StoreCatalog, StoreLink,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
   MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, NotationEvent, NotationMeasure, NotationScore, StaffViewArgs, StaffViewResult,
@@ -65,7 +65,7 @@ import type {
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
 import { MockUpdates } from './mockUpdates';
 import { MOCK_LV2 } from './mockPlugins';
-import { MAX_CC_MAPS, MAX_CC_SMOOTH_MS, RESERVED_CCS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, UNSAFE_PLUGIN, VOL_UNITY, isGlobalTarget } from './types';
+import { MAX_CC_MAPS, MAX_CC_SMOOTH_MS, RESERVED_CCS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, PLUGIN_STOPPED, UNSAFE_PLUGIN, VOL_UNITY, isGlobalTarget } from './types';
 /** engine `sample_info::FIT_MAX_BEATS`: the longest file a drop stretches to the song. */
 const FIT_MAX_BEATS = 64.5;
 import { fromNormalized, lv2Param } from '../lib/pluginParam';
@@ -394,12 +394,16 @@ export class MockBackend implements Backend {
       const p = MOCK_LV2[f.plugin.cid];
       if (!p) out[f.id] = `${f.plugin.name} (LV2): the LV2 plugin ${f.plugin.cid} is not installed`;
       else if (p.unsupported) out[f.id] = `${f.plugin.name} (LV2): ${p.name} cannot be used: ${p.unsupported}`;
-      else if (p.crashes && !this.trusted.has(f.plugin.cid)) out[f.id] = `${f.plugin.name}: ${UNSAFE_PLUGIN}it crashed in Synkopa's safety check (the test process was killed by signal 11), so it was not loaded: loaded here it would close WAVE. Update the plugin, or load it anyway at your own risk.`;
+      else if (p.crashes && !this.trusted.has(f.plugin.cid) && !this.isolated.has(this.isoKey(f.plugin))) out[f.id] = `${f.plugin.name}: ${UNSAFE_PLUGIN}it crashed in Synkopa's safety check (the test process was killed by signal 11), so it was not loaded: loaded here it would close WAVE. Update the plugin, or load it anyway at your own risk.`;
     }
     // the engine refuses a held plugin before anything else is tried, so its reason wins
     const heldMsg = (name: string) => `${name}: ${UNSAFE_PLUGIN}not loaded: Synkopa closed while it was opening this project, so it was opened without plugins. Load anyway to try this one.`;
-    for (const c of this.p.channels ?? []) if (c.kind === 'plugin' && this.held.has(this.heldKey(c.id, c.plugin, true))) out[c.id] = heldMsg(c.plugin.name);
-    for (const f of this.p.inserts.flatMap(m => m.fx)) if (f.type === 'plugin' && f.plugin && this.held.has(this.heldKey(f.id, f.plugin, false))) out[f.id] = heldMsg(f.plugin.name);
+    // a plugin in a separate process cannot close Synkopa: it is never held
+    for (const c of this.p.channels ?? []) if (c.kind === 'plugin' && !this.isolated.has(this.isoKey(c.plugin)) && this.held.has(this.heldKey(c.id, c.plugin, true))) out[c.id] = heldMsg(c.plugin.name);
+    for (const f of this.p.inserts.flatMap(m => m.fx)) if (f.type === 'plugin' && f.plugin && !this.isolated.has(this.isoKey(f.plugin)) && this.held.has(this.heldKey(f.id, f.plugin, false))) out[f.id] = heldMsg(f.plugin.name);
+    // a separate process that stopped: the engine reports it on the slot until it is reloaded
+    const slots = new Set<Id>([...this.p.inserts.flatMap(m => m.fx).map(f => f.id), ...(this.p.channels ?? []).map(c => c.id)]);
+    for (const [id, name] of this.stopped) if (slots.has(id)) out[id] = `${name}: ${PLUGIN_STOPPED}it crashed (segmentation fault, signal 11) in its separate process. Synkopa kept running; the slot is silent until you reload the plugin.`;
     return out;
   }
   private emit<K extends keyof EventMap>(ev: K, payload: EventMap[K]) {
@@ -4009,6 +4013,7 @@ export class MockBackend implements Backend {
     const pl = this.hosted(fxId);
     if (!pl) throw new Error(`${fxId} is not a loaded plugin effect or instrument`);
     if (open && /demo synth/i.test(pl.name)) throw new Error(ERR_NO_EDITOR + ' this plugin has no window of its own; its parameters are listed below');
+    if (open && this.isolated.has(this.isoKey(pl))) throw new Error(ERR_ISOLATED_WINDOW + " its own window cannot be shown while it runs in a separate process; its parameters are in Synkopa's window, where Separate process can be turned off");
     if (open) {
       if (!this.editors.has(fxId)) this.editorKeys.set(fxId, !!keysToPlugin);
       this.editors.set(fxId, label ?? { title: '', subtitle: '' });
@@ -4080,7 +4085,7 @@ export class MockBackend implements Backend {
   private editorPins = new Map<Id, boolean>();
   async pluginEditorOpen(fxId: Id) { return this.editors.has(fxId); }
   /** Like the engine: the mock's sessions always exit cleanly, so nobody is ever a suspect. */
-  async pluginCrashSuspects(): Promise<PluginCrashSuspect[]> { return []; }
+  async pluginCrashSuspects(): Promise<PluginCrashSuspect[]> { return this.crashSuspects.splice(0); }
   /** Test hook: the project the last (pretend) session closed on while opening it. */
   openingCrashPath: string | null = null;
   async openingCrash() { return this.openingCrashPath; }
@@ -4110,6 +4115,50 @@ export class MockBackend implements Backend {
     // not an edit: the state is sent again without a new revision
     this.emit('state', this.dto());
   }
+  /** Plugins chosen to run in a separate process (the engine keeps this per computer, keyed by format, id and module). */
+  private isolated = new Set<string>();
+  private isoKey(p: { format: string; cid: string; path: string }) { return `${p.format}|${p.cid.toLowerCase()}|${p.path}`; }
+  /** Slots whose separate process stopped (id → plugin name), until reloaded. */
+  private stopped = new Map<Id, string>();
+  private slotPlugin(fxId: Id) {
+    const f = this.p.inserts.flatMap(m => m.fx).find(x => x.id === fxId);
+    const c = (this.p.channels ?? []).find(x => x.id === fxId);
+    if (f && !f.plugin) throw new Error('that effect is not a hosted plugin');
+    const plugin = f?.plugin ?? (c?.kind === 'plugin' ? c.plugin : undefined);
+    if (!plugin) throw new Error(`no plugin effect or plugin channel has id ${fxId}`);
+    return plugin;
+  }
+  async pluginIsolation(who: PluginWho, isolated?: boolean) {
+    await delay();
+    const plugin = 'fxId' in who ? this.slotPlugin(who.fxId) : who;
+    if (!['vst3', 'clap', 'lv2'].includes(plugin.format)) throw new Error(`unknown plugin format \`${plugin.format}\` (vst3, clap, lv2)`);
+    const key = this.isoKey(plugin);
+    if (isolated == null || isolated === this.isolated.has(key)) return this.isolated.has(key);
+    if (isolated) this.isolated.add(key); else this.isolated.delete(key);
+    // every slot with the plugin reloads now: a fresh instance, nothing stopped or held
+    const same = (p?: PluginRef) => !!p && this.isoKey(p) === key;
+    for (const f of this.p.inserts.flatMap(m => m.fx)) if (same(f.plugin)) { this.stopped.delete(f.id); this.held.delete(this.heldKey(f.id, f.plugin!, false)); }
+    for (const c of this.p.channels ?? []) if (c.kind === 'plugin' && same(c.plugin)) { this.stopped.delete(c.id); this.held.delete(this.heldKey(c.id, c.plugin, true)); }
+    this.emit('state', this.dto());
+    return isolated;
+  }
+  async pluginReload(fxId: Id) {
+    await delay();
+    const plugin = this.slotPlugin(fxId);
+    this.stopped.delete(fxId);
+    this.held.delete(this.heldKey(fxId, plugin, !this.p.inserts.some(m => m.fx.some(f => f.id === fxId))));
+    this.emit('state', this.dto());
+  }
+  /** Test hook: the separate process of slot `fxId`'s plugin stopped (as the engine reports a crash there). */
+  mockPluginStop(fxId: Id) {
+    const plugin = this.slotPlugin(fxId);
+    if (!this.isolated.has(this.isoKey(plugin))) throw new Error(`${plugin.name} does not run in a separate process`);
+    this.stopped.set(fxId, plugin.name);
+    this.emit('state', this.dto());
+  }
+  /** Test hook: the plugins the last (pretend) session had loaded when it died (asked once at start:
+   *  a page sets `window.__waveCrashSuspects` before it boots). */
+  crashSuspects: PluginCrashSuspect[] = (typeof window !== 'undefined' && (window as unknown as { __waveCrashSuspects?: PluginCrashSuspect[] }).__waveCrashSuspects) || [];
   /** Test hook: the output ran dry `n` times (a late callback or a driver xrun in the engine). */
   mockUnderrun(n = 1) { this.underrunTotal += n; }
   /** Test hook: the header a plugin window shows (undefined when closed). */

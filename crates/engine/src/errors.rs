@@ -13,6 +13,9 @@ pub const ERR_REVISION_CONFLICT: &str = "REVISION_CONFLICT:";
 pub const ERR_INVALID_TARGET: &str = "INVALID_TARGET:";
 /// A hosted plugin exposes no window of its own (`plugins.rs`).
 pub const ERR_NO_EDITOR: &str = "NO_EDITOR:";
+/// A plugin running in a separate process: its own window is not shown (`plugins.rs`). Unlike
+/// [`ERR_NO_EDITOR`], the plugin has one, so the UI must not remember it as windowless.
+pub const ERR_ISOLATED_WINDOW: &str = "ISOLATED_WINDOW:";
 /// Stem extraction needs the HTDemucs model, which is not installed (`app/src/stems_actions.rs`):
 /// the Extract stems dialog offers the download on it.
 pub const ERR_NO_STEM_MODEL: &str = "STEM_MODEL_MISSING:";

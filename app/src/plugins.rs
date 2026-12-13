@@ -176,6 +176,9 @@ pub fn register_bundled(resource_dir: Option<std::path::PathBuf>) {
 
 /// The error of a plugin that has no window of its own (Synkopa Demo Synth): the UI matches its
 /// prefix (`wave_engine::errors::ERR_NO_EDITOR`, pinned by `src/ui_prefixes_tests.rs`).
+/// Opening the window of a plugin that runs in a separate process.
+pub const ISOLATED_NO_WINDOW: &str =
+    "ISOLATED_WINDOW: its own window cannot be shown while it runs in a separate process; its parameters are in Synkopa's window, where Separate process can be turned off";
 pub const NO_EDITOR: &str = "NO_EDITOR: this plugin has no window of its own; its parameters are listed below";
 
 fn vst3_editor_error(e: wave_vst3::Vst3Error) -> String {
@@ -447,6 +450,12 @@ impl Plugins {
     /// instance until they are reloaded (`Engine::reload_plugin`).
     pub fn set_isolated(&self, p: &PluginRef, isolated: bool) -> Result<(), String> {
         self.isolation.set(&p.format, &p.cid, &self.module_path(p), isolated)
+    }
+
+    /// Whether `a` and `b` are the same plugin as "Run in a separate process" counts it (one
+    /// may name the bundle and the other the module inside it).
+    pub fn same_plugin(&self, a: &PluginRef, b: &PluginRef) -> bool {
+        a.format == b.format && a.cid.eq_ignore_ascii_case(&b.cid) && self.module_path(a) == self.module_path(b)
     }
 
     /// The module path a plugin's identity is keyed with: the resolved VST3/CLAP module, the
@@ -802,8 +811,8 @@ impl Plugins {
                 Handle::Vst3(h) => h.has_editor(),
                 Handle::Clap(h) => h.has_editor(),
                 Handle::Lv2(h) => h.has_editor(),
-                // its own window lives in its process: Synkopa's window shows its parameters
-                Handle::Isolated(_) => false,
+                // not NO_EDITOR: the plugin has a window, which the UI must not learn it lacks
+                Handle::Isolated(_) => return Err(ISOLATED_NO_WINDOW.into()),
             };
             if !has {
                 return Err(NO_EDITOR.into());
@@ -831,7 +840,7 @@ impl Plugins {
                 (Handle::Clap(h), false) => h.close_editor().map_err(clap_editor_error),
                 (Handle::Lv2(h), true) => h.open_editor(&w, &label),
                 (Handle::Lv2(h), false) => h.close_editor(),
-                (Handle::Isolated(_), true) => Err(NO_EDITOR.into()),
+                (Handle::Isolated(_), true) => Err(ISOLATED_NO_WINDOW.into()),
                 (Handle::Isolated(_), false) => Ok(()),
             };
             if opening && r.is_err() {
@@ -1216,6 +1225,22 @@ mod tests {
         let err = err.to_string();
         assert!(err.contains("Amp stopped during the render") && err.contains("crashed"), "{err}");
         assert!(e.state().fx_errors.is_empty(), "the live slot is fine: {:?}", e.state().fx_errors);
+        e.set_silence_skip(true);
+
+        // the choice changes back and forth with the settings made since (no save in between):
+        // into Synkopa with the gain the separate process had, and out again with a new one
+        let level = |e: &Engine| rms(&e.render(0.0, 1.0, 0.0, 48_000).unwrap()) / dry;
+        plugins.set_isolated(&amp, false).unwrap();
+        e.reload_plugin(7000).unwrap();
+        assert!(!matches!(plugins.handle(7000).unwrap(), Handle::Isolated(_)), "back in-process");
+        assert!((level(&e) - want).abs() < 0.01, "in-process gain {} want {want}", level(&e));
+        plugins.set_param(7000, gain.id(), (-12.0 - min) / (max - min)).unwrap();
+        plugins.set_isolated(&amp, true).unwrap();
+        e.reload_plugin(7000).unwrap();
+        assert!(matches!(plugins.handle(7000).unwrap(), Handle::Isolated(_)), "separate again");
+        let want = 10f64.powf(-12.0 / 20.0);
+        assert!((level(&e) - want).abs() < 0.01, "isolated gain {} want {want}", level(&e));
+        assert!(e.state().fx_errors.is_empty(), "{:?}", e.state().fx_errors);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

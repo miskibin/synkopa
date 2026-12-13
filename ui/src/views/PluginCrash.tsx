@@ -50,6 +50,17 @@ export function PluginCrash() {
       setErr(String(e));
     }
   };
+  const [isolated, setIsolated] = createSignal<string[]>([]);
+  /** The safer answer than Block: the plugin keeps working, and a crash of its own no longer closes Synkopa. */
+  const isolate = async (s: PluginCrashSuspect) => {
+    try {
+      await be().pluginIsolation({ format: s.format, cid: s.cid, path: s.path }, true);
+      setIsolated(b => [...b, s.cid]);
+      say(t('d.pcrash.isolated', { name: s.name }));
+    } catch (e) {
+      setErr(String(e));
+    }
+  };
   const fileName = (p: string) => p.split(/[\\/]/).pop()?.replace(/\.(synkopa|wave)$/i, '') ?? p;
   return (
     <Show when={suspects().length > 0 || opening() != null}>
@@ -74,6 +85,9 @@ export function PluginCrash() {
                       <span class="tag9">{s.format.toUpperCase()}</span>
                       <div style={{ flex: 1 }} />
                       <Show when={!blocked().includes(s.cid)} fallback={<span class="note">{t('d.pcrash.isBlocked')}</span>}>
+                        <Show when={!isolated().includes(s.cid)} fallback={<span class="note">{t('d.pcrash.isIsolated')}</span>}>
+                          <button class="smallbtn" onClick={() => void isolate(s)} title={t('d.pcrash.isolateTip')}>{t('d.pcrash.isolate')}</button>
+                        </Show>
                         <button class="smallbtn" onClick={() => void block(s)} title={s.path}>{t('d.pcrash.block')}</button>
                       </Show>
                     </div>

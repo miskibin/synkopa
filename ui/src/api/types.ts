@@ -1364,9 +1364,19 @@ export interface CliStatus { installed: boolean; command: string; path: string |
 
 /** Marks an `fxErrors` entry of a plugin Synkopa's safety check refused (it crashed or hung in a worker process): the UI offers "Load anyway". */
 export const UNSAFE_PLUGIN = 'UNSAFE_PLUGIN: ';
-/** The plugin was refused by the safety check: the sentence without the marker, else null. */
-export function unsafeReason(err: string | undefined): string | null {
+/** Marks an `fxErrors` entry of a plugin whose separate process stopped (it crashed or hung there; Synkopa kept running): the UI offers "Reload". */
+export const PLUGIN_STOPPED = 'PLUGIN_STOPPED: ';
+/** An `fxErrors` sentence without `marker`, or null when it does not carry it. */
+function marked(err: string | undefined, marker: string): string | null {
   if (!err) return null;
-  const i = err.indexOf(UNSAFE_PLUGIN);
-  return i < 0 ? null : (err.slice(0, i) + err.slice(i + UNSAFE_PLUGIN.length)).trim();
+  const i = err.indexOf(marker);
+  return i < 0 ? null : (err.slice(0, i) + err.slice(i + marker.length)).trim();
 }
+/** The plugin was refused by the safety check: the sentence without the marker, else null. */
+export const unsafeReason = (err: string | undefined) => marked(err, UNSAFE_PLUGIN);
+/** The plugin's separate process stopped: the sentence without the marker, else null. */
+export const stoppedReason = (err: string | undefined) => marked(err, PLUGIN_STOPPED);
+/** An `fxErrors` sentence as a person reads it: without either marker. */
+export const loadErrorText = (err: string) => stoppedReason(err) ?? unsafeReason(err) ?? err;
+/** Which plugin "Run in a separate process" is about: the one a slot (effect or plugin channel) hosts, or one named outright (a crash suspect). */
+export type PluginWho = { fxId: Id } | { format: string; cid: string; path: string };

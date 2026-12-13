@@ -626,6 +626,25 @@ or `wave_lv2::instantiate`. A plugin that does not load (not installed, refused)
   worker, loads as before. This catches crashes on creation, processing, state and teardown
   (Calf Vinyl on Ubuntu 24.04 crashes there, in lilv's `lv2bench` too); it is not a sandbox: a
   crash later (in its editor, at one parameter value) still closes Synkopa.
+* **Separate process** (`crates/plugin-sandbox`, `app/src/plugin_host.rs`). A plugin the user
+  chose to run in a separate process (`plugin_isolation`, kept per computer in
+  `plugin-isolation.json`, keyed by format, class id and module) is loaded by a plugin host:
+  Synkopa's own executable started with `WAVE_SCAN_WORKER=plugin-host`, one process per slot,
+  loading it with the same format hosts. Audio crosses a shared-memory block (the parent's
+  `IsolatedEffect`/`IsolatedInstrument` write a block's input, events, parameter changes and
+  transport, ring a doorbell — futex, `__ulock`, a named event — and wait, spinning 30 µs then
+  sleeping, for the host's answer): synchronous, so no latency is added. A live wait ends by the
+  block's duration or the callback's shared deadline (`processor::callback_time_left`, set by
+  `Rt::process`), so several isolated plugins never add up past the period; a late block plays
+  silence and a host late for 2 s is stopped. Control (state, parameters, latency) is JSON lines
+  on the host's stdin/stdout; the host's main thread is the plugin's UI thread and its DSP
+  thread gets real-time priority (MMCSS on Windows). Such a plugin skips the safety check and
+  never falls back to loading in-process. A host that stops is reported once on its slot,
+  `PLUGIN_STOPPED: ` in `fx_errors` (`PluginFactory::failures`, polled by housekeeping);
+  `plugin_reload` (`Engine::reload_plugin`) makes the slot again from its latest state. An
+  offline render whose own host stops fails with the reason instead of writing silence
+  (`processor::watch_offline_failure`). Not yet: the plugin's own window (Synkopa's window shows
+  its parameters).
 
 ### Plugin windows
 
@@ -944,6 +963,8 @@ client: take them from `project.nextId` and increase locally (the engine bumps
 | `plugin_params` | `{fxId}` | `[{id,name,value,display,def}]`; LV2 adds `{symbol,real,min,max,unit,steps?,toggle,integer,log,options?:[{value,label}]}` |
 | `plugin_set_param` | `{fxId,id,value}` | – (`value` normalised 0..1) |
 | `plugin_load_anyway` | `{fxId}` | – (an effect or plugin channel the safety check refused, its `fx_errors` entry containing `UNSAFE_PLUGIN: `, loads from now on; every plugin that failed to load is tried again) |
+| `plugin_isolation` | `{fxId}` or `{format, cid, path}`, `isolated?` | `{isolated}` — whether the plugin runs in a separate process; with `isolated`, the choice from now on on this computer, and every slot of the open project with that plugin reloads from its current state. Not an edit |
+| `plugin_reload` | `{fxId}` | – (a new instance of the slot's plugin from its latest state: after its separate process stopped, `fx_errors` containing `PLUGIN_STOPPED: `). Not an edit |
 | `plugin_state` | `{fxId}` | the live instance's current state, base64 (what `PluginRef.state` stores) |
 | `cli_status` | – | `{installed, command, path, note?}` |
 

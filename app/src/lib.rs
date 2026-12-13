@@ -2121,6 +2121,34 @@ async fn plugin_load_anyway(app: St<'_>, fx_id: u64) -> R<()> {
     actions::plugin_load_anyway(&**app, fx_id)
 }
 
+/// "Run in a separate process" for the plugin of effect or plugin channel `fx_id`, or for a
+/// plugin named by `format`/`cid`/`path` (the crash dialog's suspects): the choice in effect,
+/// changed to `isolated` when given (see `actions::plugin_isolation`).
+#[tauri::command]
+async fn plugin_isolation(
+    app: St<'_>,
+    fx_id: Option<u64>,
+    format: Option<String>,
+    cid: Option<String>,
+    path: Option<String>,
+    isolated: Option<bool>,
+) -> R<bool> {
+    let who = match (fx_id, format.as_deref()) {
+        (Some(id), _) => actions::PluginWho::Slot(id),
+        (None, Some(format)) => {
+            actions::PluginWho::Named { format, cid: cid.as_deref().unwrap_or(""), path: path.as_deref().unwrap_or("") }
+        }
+        (None, None) => return Err("`fxId`, or `format` and `cid`, is required".into()),
+    };
+    actions::plugin_isolation(&**app, who, isolated)
+}
+
+/// A new instance of the plugin of effect or plugin channel `fx_id`, from its latest state.
+#[tauri::command]
+async fn plugin_reload(app: St<'_>, fx_id: u64) -> R<()> {
+    actions::plugin_reload(&**app, fx_id)
+}
+
 #[tauri::command]
 async fn plugin_editor_open(app: St<'_>, fx_id: u64) -> R<bool> {
     app.plugins.editor_open(fx_id)
@@ -2683,6 +2711,8 @@ pub fn run(project_arg: Option<&str>) {
             opening_crash_dismiss,
             plugin_block,
             plugin_load_anyway,
+            plugin_isolation,
+            plugin_reload,
             plugin_params,
             plugin_state,
             plugin_set_param,

@@ -234,10 +234,11 @@ impl Engine {
     }
 
     /// Makes one hosted plugin (an effect, or a plugin instrument's channel) again from its
-    /// most recent state: after its process crashed, or to apply a new hosting choice.
-    /// Everything else keeps running; the slot's id, routing and automation stay.
+    /// most recent state (read from the running instance when it still answers, else the last
+    /// one read): after its process crashed, or to apply a new hosting choice. Everything
+    /// else keeps running; the slot's id, routing and automation stay.
     pub fn reload_plugin(&self, id: Id) -> Result<(), String> {
-        let last = self.factory.last_state(id);
+        let last = self.factory.state(id).or_else(|| self.factory.last_state(id));
         let mut c = self.core.lock();
         let project = &mut c.project;
         let fx = project.inserts.iter_mut().flat_map(|m| m.fx.iter_mut()).find(|f| f.id == id);

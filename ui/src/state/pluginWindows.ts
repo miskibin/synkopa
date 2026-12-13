@@ -7,13 +7,15 @@ import { createSignal } from '../lib/reactive';
 import { be } from '../api/backend';
 import { PLUGIN_FORMAT_LABEL, type Id, type PluginRef } from '../api/types';
 import { t } from '../lib/i18n';
-import { ERR_NO_EDITOR } from '../api/errors';
+import { ERR_ISOLATED_WINDOW, ERR_NO_EDITOR } from '../api/errors';
 import { chanById } from './pattern';
 import { findFx, insName, S } from './store';
 import { say } from './ui';
 
 /** The error of a plugin without a window of its own (plugins.rs `NO_EDITOR`). */
 export const isNoEditor = (e: unknown) => String(e).replace(/^Error: /, '').startsWith(ERR_NO_EDITOR);
+/** The error of a plugin running in a separate process, whose own window is not shown: Synkopa's window stands in. */
+export const isIsolatedWindow = (e: unknown) => String(e).replace(/^Error: /, '').startsWith(ERR_ISOLATED_WINDOW);
 
 /** Plugin classes known to have no window of their own (this session). */
 const noEditorCids = new Set<string>();
@@ -139,7 +141,7 @@ export async function showPlugin(id: Id, fallback: () => void): Promise<void> {
       return;
     } catch (e) {
       if (notLoadedYet(e) && tries < 14 && !S.fxErrors[id]) { await pause(150); continue; }
-      if (!isNoEditor(e) && !notLoadedYet(e)) say(t('c.fx.guiFail', { e: String(e).replace(/^Error:\s*/, '') }));
+      if (!isNoEditor(e) && !isIsolatedWindow(e) && !notLoadedYet(e)) say(t('c.fx.guiFail', { e: String(e).replace(/^Error:\s*/, '') }));
       return fallback();
     }
   }
