@@ -1,0 +1,63 @@
+// The browser demo on a phone or a narrow window: the full desktop window cannot fit there, so
+// instead of a squashed, unusable app (and an engine on the server spent on it) the visitor
+// gets a note: send the link to a computer, or open it anyway. Widening the window opens it.
+import { Show, createSignal, onCleanup } from 'solid-js';
+import { render } from '@solidjs/web';
+import { t } from '../lib/i18n';
+
+/** The desktop window's own minimum (app/tauri.conf.json is 960 × 600), less some height for
+ *  the browser's bars on a small laptop. */
+export const MIN_W = 960;
+export const MIN_H = 540;
+export const tooSmall = (w: number, h: number) => w < MIN_W || h < MIN_H;
+
+const SITE = 'https://miskibin.github.io/synkopa/';
+
+export function SmallScreen(props: { onOpen: (anyway: boolean) => void }) {
+  const [sent, setSent] = createSignal<'copied' | null>(null);
+  const roomy = () => { if (!tooSmall(innerWidth, innerHeight)) props.onOpen(false); };
+  addEventListener('resize', roomy);
+  onCleanup(() => removeEventListener('resize', roomy));
+  const send = async () => {
+    const url = location.origin + location.pathname;
+    try {
+      if (navigator.share) { await navigator.share({ title: 'Synkopa', url }); return; }
+      await navigator.clipboard.writeText(url);
+      setSent('copied');
+    } catch { /* the share sheet was closed */ }
+  };
+  return (
+    <main class="smallscreen" data-testid="small-screen">
+      <svg viewBox="298 268 658 796" aria-hidden="true"><g fill="#FDB400"><rect x="502" y="268" width="454" height="96"/><rect x="298" y="408" width="578" height="96"/><rect x="378" y="828" width="578" height="96"/><rect x="298" y="968" width="436" height="96"/></g><g fill="#D0D0D0"><rect x="298" y="548" width="329" height="96"/><rect x="598" y="688" width="358" height="96"/></g></svg>
+      <h1>{t('d.web.small.title')}</h1>
+      <p>{t('d.web.small.body', { w: MIN_W })}</p>
+      <div class="smallscreenbtns">
+        <button class="smallbtn primary" onClick={() => void send()}>{t('d.web.small.send')}</button>
+        <a class="smallbtn" href={SITE}>{t('d.web.small.site')}</a>
+        <button class="smallbtn" onClick={() => props.onOpen(true)}>{t('d.web.small.anyway')}</button>
+      </div>
+      <Show when={sent()}><p class="smallscreennote" role="status">{t('d.web.small.copied')}</p></Show>
+    </main>
+  );
+}
+
+/** Resolves at once on a big enough screen; otherwise once the visitor opens the demo anyway
+ *  or makes the window big enough. */
+export function waitForRoom(root: HTMLElement, opened?: (anyway: boolean) => void): Promise<void> {
+  if (!tooSmall(innerWidth, innerHeight)) return Promise.resolve();
+  return new Promise(res => {
+    const loading = [...root.childNodes];
+    let dispose = () => {};
+    let done = false;
+    const open = (anyway: boolean) => {
+      if (done) return;
+      done = true;
+      dispose();
+      root.replaceChildren(...loading); // the loading bar again while the engine connects
+      opened?.(anyway);
+      res();
+    };
+    root.replaceChildren();
+    dispose = render(() => <SmallScreen onOpen={open} />, root);
+  });
+}

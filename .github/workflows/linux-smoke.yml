@@ -115,6 +115,10 @@ jobs:
           echo "WebKitWebProcess: $W"
           tr '\0' '\n' < /proc/$W/environ | grep -E '^(WEBKIT|SYNKOPA)_' | tee renderer.txt
           grep -qx 'WEBKIT_DMABUF_RENDERER_FORCE_SHM=1' renderer.txt && echo "RESULT renderer: shared memory" || echo "RESULT renderer: FAILED (CPU painting)"
+          # Ubuntu 22.04's WebKitGTK checks for NVIDIA before enabling shared memory; without this
+          # bypass NVIDIA users get CPU painting despite FORCE_SHM (no GPU on this runner to show it)
+          grep -qx 'WEBKIT_FORCE_DMABUF_RENDERER=1' renderer.txt && echo "RESULT NVIDIA check: bypassed" || echo "RESULT NVIDIA check: FAILED (NVIDIA would paint on the CPU)"
+          ls /proc/$W/task/*/comm | xargs cat | sort | uniq -c | tee threads.txt
           # accelerated compositing loads GLES into the web process; CPU painting does not
           grep -q 'libGLESv2' /proc/$W/maps && echo "RESULT compositing: GL" || echo "RESULT compositing: FAILED (no GLES in the web process)"
           import -window root appimage.png || true

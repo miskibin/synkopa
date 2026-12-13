@@ -36,9 +36,12 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm, cache-dependency-path: ui/pnpm-lock.yaml }
       - name: Web UI (talks to the engine at /engine)
+        env:
+          # anonymous feature-usage counts (Umami, proxied at /stats by Caddy); the site id is public (it is in every page)
+          VITE_UMAMI_WEBSITE_ID: 82fd619e-5481-4bac-ab96-a912053a03e4
         run: |
           pnpm --dir ui install --frozen-lockfile
-          VITE_ENGINE_URL=/engine pnpm --dir ui build
+          VITE_ENGINE_URL=/engine VITE_UMAMI_SRC=/stats/script.js pnpm --dir ui build
       - uses: actions/cache@v4
         with:
           path: target/keys-src

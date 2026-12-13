@@ -92,8 +92,20 @@ pub fn prefer_x11() {
 
 const DISABLE_DMABUF: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
 const FORCE_SHM: &str = "WEBKIT_DMABUF_RENDERER_FORCE_SHM";
+/// Read only by Ubuntu's and Debian's `disable-nvidia-dmabuf.patch`, where it skips the NVIDIA
+/// check. In the 22.04 build of WebKitGTK 2.50.4 that the AppImage bundles, the check runs
+/// before shared-memory transport is enabled, so on NVIDIA it turns compositing off even with
+/// [`FORCE_SHM`] set: the web process paints on the CPU (no ThreadedCompositor) and its main
+/// thread pegs a core. Later revisions (24.04's 2.52.6-0ubuntu0.24.04.2) check only after
+/// enabling shared memory. With [`FORCE_SHM`] set WebKit never uses hardware buffers, which is
+/// all the check guards against, so bypassing it is safe; see [`AUTO_SHM_VARS`].
+const FORCE_DMABUF: &str = "WEBKIT_FORCE_DMABUF_RENDERER";
+const DISABLE_COMPOSITING: &str = "WEBKIT_DISABLE_COMPOSITING_MODE";
 const AUTO_SHM: &str = "SYNKOPA_AUTO_WEBKIT_SHM";
-const RENDERER_OVERRIDES: [&str; 4] = [DISABLE_DMABUF, FORCE_SHM, "WEBKIT_FORCE_DMABUF_RENDERER", "WEBKIT_DISABLE_COMPOSITING_MODE"];
+const RENDERER_OVERRIDES: [&str; 4] = [DISABLE_DMABUF, FORCE_SHM, FORCE_DMABUF, DISABLE_COMPOSITING];
+/// What Synkopa sets for shared-memory transport: always as a pair, so NVIDIA keeps compositing
+/// on every WebKitGTK build (see [`FORCE_DMABUF`]).
+const AUTO_SHM_VARS: [&str; 2] = [FORCE_SHM, FORCE_DMABUF];
 
 /// The oldest WebKitGTK that gets shared-memory transport. 2.50 is the WebKitGTK of Ubuntu 22.04,
 /// the base the AppImage is built on and bundles: with a higher bar every AppImage user fell back
@@ -121,8 +133,17 @@ fn webkit_renderer_default(version: Option<&str>, has_override: bool, gles: bool
 }
 
 fn renderer_restart_policy(inherited_auto_shm: bool, is_set: impl Fn(&str) -> bool) -> (bool, bool) {
-    let has_override = RENDERER_OVERRIDES.iter().any(|&name| is_set(name) && !(name == FORCE_SHM && inherited_auto_shm));
+    let has_override = RENDERER_OVERRIDES.iter().any(|&name| is_set(name) && !(inherited_auto_shm && AUTO_SHM_VARS.contains(&name)));
     (has_override, inherited_auto_shm && !has_override)
+}
+
+/// Whether explicit WebKit settings still composite with shared-memory transport (for example
+/// `WEBKIT_DMABUF_RENDERER_FORCE_SHM=1` with `WEBKIT_FORCE_DMABUF_RENDERER=1`): that mode needs
+/// synchronous overflow scrolling whoever chose it. WebKit treats a variable as on when it is
+/// set to anything but `0`.
+fn explicit_shm(get: impl Fn(&str) -> Option<String>) -> bool {
+    let on = |name: &str| get(name).is_some_and(|value| value != "0");
+    on(FORCE_SHM) && !on(DISABLE_DMABUF) && !on(DISABLE_COMPOSITING)
 }
 
 /// Whether the OpenGL ES library WebKit composites with can be loaded. The AppImage does not
@@ -138,21 +159,31 @@ fn gles_available() -> bool {
 /// WebKitGTK library for its version without creating a webview. Returns whether to configure
 /// synchronous overflow scrolling on the main webview when it is created.
 pub fn webkit_renderer() -> bool {
-    let inherited_auto_shm = std::env::var(AUTO_SHM).ok().as_deref() == Some("1") && std::env::var(FORCE_SHM).ok().as_deref() == Some("1");
+    let var = |name: &str| std::env::var(name).ok();
+    let inherited_auto_shm = var(AUTO_SHM).as_deref() == Some("1") && var(FORCE_SHM).as_deref() == Some("1");
     let (has_override, resume_auto_shm) = renderer_restart_policy(inherited_auto_shm, |name| std::env::var_os(name).is_some());
+    if has_override {
+        return explicit_shm(var);
+    }
     if resume_auto_shm {
+        // Set the pair again in case the restarted process came from an older build.
+        AUTO_SHM_VARS.iter().for_each(|name| std::env::set_var(name, "1"));
         return true;
     }
     let version = tauri::webview_version().ok();
-    if let Some(name) = webkit_renderer_default(version.as_deref(), has_override, gles_available()) {
-        std::env::set_var(name, "1");
-        if name == FORCE_SHM {
+    match webkit_renderer_default(version.as_deref(), false, gles_available()) {
+        Some(FORCE_SHM) => {
+            AUTO_SHM_VARS.iter().for_each(|name| std::env::set_var(name, "1"));
             // Tauri restarts inherit our environment. Keep the overflow policy paired with SHM.
             std::env::set_var(AUTO_SHM, "1");
+            true
         }
-        return name == FORCE_SHM;
+        Some(name) => {
+            std::env::set_var(name, "1");
+            false
+        }
+        None => false,
     }
-    false
 }
 
 type SetFeature = unsafe extern "C" fn(*mut c_void, *mut c_void, c_int);
@@ -202,11 +233,16 @@ pub fn owner_xid(window: &tauri::WebviewWindow) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{renderer_restart_policy, wants_x11, webkit_renderer_default, DISABLE_DMABUF, FORCE_SHM};
+    use super::{
+        explicit_shm, renderer_restart_policy, wants_x11, webkit_renderer_default, DISABLE_COMPOSITING, DISABLE_DMABUF, FORCE_DMABUF,
+        FORCE_SHM,
+    };
 
     #[test]
     fn automatic_shm_survives_restart_without_overriding_explicit_settings() {
         assert_eq!(renderer_restart_policy(true, |name| name == FORCE_SHM), (false, true));
+        assert_eq!(renderer_restart_policy(true, |name| name == FORCE_SHM || name == FORCE_DMABUF), (false, true), "both are ours");
+        assert_eq!(renderer_restart_policy(false, |name| name == FORCE_DMABUF), (true, false), "the user's NVIDIA bypass");
         assert_eq!(renderer_restart_policy(false, |name| name == FORCE_SHM), (true, false));
         assert_eq!(renderer_restart_policy(true, |name| name == FORCE_SHM || name == DISABLE_DMABUF), (true, false));
         assert_eq!(renderer_restart_policy(false, |_| false), (false, false));
@@ -242,6 +278,22 @@ mod tests {
             Some(FORCE_SHM),
             "WebKitGTK {version} on the AppImage's build system would paint on the CPU"
         );
+    }
+
+    /// The workaround users found for the bundled WebKit on NVIDIA keeps the Playlist's
+    /// synchronous overflow scrolling; settings that turn compositing off do not need it.
+    #[test]
+    fn explicit_shared_memory_settings_keep_synchronous_overflow_scrolling() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string())
+        };
+        assert!(explicit_shm(env(&[(FORCE_SHM, "1"), (FORCE_DMABUF, "1")])));
+        assert!(explicit_shm(env(&[(FORCE_SHM, "1")])));
+        assert!(explicit_shm(env(&[(FORCE_SHM, "1"), (DISABLE_DMABUF, "0")])));
+        assert!(!explicit_shm(env(&[(FORCE_SHM, "0"), (FORCE_DMABUF, "1")])));
+        assert!(!explicit_shm(env(&[(FORCE_DMABUF, "1")])), "hardware buffers: WebKit's default overflow");
+        assert!(!explicit_shm(env(&[(FORCE_SHM, "1"), (DISABLE_DMABUF, "1")])));
+        assert!(!explicit_shm(env(&[(FORCE_SHM, "1"), (DISABLE_COMPOSITING, "1")])));
     }
 
     #[test]

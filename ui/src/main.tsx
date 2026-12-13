@@ -2,7 +2,7 @@ import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
 import './styles.css';
 import { render } from '@solidjs/web';
-import { getBackend } from './api/backend';
+import { getBackend, isTauri } from './api/backend';
 import { setPointerLock, setPointerWarp } from './ui/drag';
 import { install, onStateEvent } from './state/edit';
 import { S, setS } from './state/store';
@@ -34,6 +34,15 @@ initPrefs();
 if (import.meta.env.VITE_PERF) void import('./perfHook'); // perf harness only; compiled out otherwise
 
 async function boot() {
+  // the browser demo on a phone: a note instead of a squashed window (and no server engine spent)
+  if (!isTauri() && (await import('./api/webBackend')).engineUrl()) {
+    const [{ waitForRoom, tooSmall }, analytics] = await Promise.all([import('./views/SmallScreen'), import('./api/analytics')]);
+    if (tooSmall(innerWidth, innerHeight)) {
+      analytics.startAnalytics();
+      analytics.trackFeature('small_screen');
+      await waitForRoom(document.getElementById('root')!, anyway => analytics.trackFeature(anyway ? 'small_screen_open_anyway' : 'small_screen_widened'));
+    }
+  }
   const be = await getBackend();
   // a drag that hid the pointer puts it back on the control's grip (a fader's cap, an EQ point)
   if (be.win?.setCursor) setPointerWarp((x, y) => void be.win!.setCursor!(x, y));
