@@ -1466,15 +1466,13 @@ fn take_project_open_requests(requests: State<'_, ProjectOpenRequests>) -> Vec<S
 
 #[tauri::command]
 async fn project_new(app: St<'_>, demo: Option<bool>) -> R<StateDto> {
+    // an empty project starts with the user's creator and license; the demo is someone else's song
+    let fresh = if demo.unwrap_or(false) { Project::demo() } else { app.settings.lock().new_project() };
     // clear crash recovery only once the reset really happened: a refused reset (recording)
     // must keep the still-unsaved project's recovery copy, like open/save do
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        a.drafts.switch(&a.engine, None, || {
-            opening_hold(&a, false, || {
-                a.engine.new_project(if demo.unwrap_or(false) { Project::demo() } else { Project::empty() }).map_err(es)
-            })
-        })
+        a.drafts.switch(&a.engine, None, || opening_hold(&a, false, || a.engine.new_project(fresh).map_err(es)))
     })
     .await
     .map_err(es)??;
@@ -2228,6 +2226,24 @@ async fn net_set_ignore_cert_errors(app: St<'_>, on: bool) -> R<()> {
     Ok(())
 }
 
+/// The creator and license new projects start with (Project info ▸ "Use for new projects").
+#[tauri::command]
+async fn meta_defaults(app: St<'_>) -> R<wave_engine::ProjectMeta> {
+    Ok(app.settings.lock().meta_defaults.clone())
+}
+
+/// Keeps `meta`'s creator and license as the new-project defaults (empty fields clear them).
+#[tauri::command]
+async fn set_meta_defaults(app: St<'_>, meta: wave_engine::ProjectMeta) -> R<wave_engine::ProjectMeta> {
+    // written first, kept only once on disk: a failed save leaves the defaults as they were
+    let mut s = app.settings.lock();
+    let mut next = s.clone();
+    next.set_meta_defaults(meta);
+    next.try_save().map_err(es)?;
+    *s = next;
+    Ok(s.meta_defaults.clone())
+}
+
 /// The toolbar's main volume (a fader position, 0 dB = `VOL_UNITY`): how loud the app plays.
 #[tauri::command]
 async fn program_volume(app: St<'_>) -> R<f32> {
@@ -2672,6 +2688,8 @@ pub fn run(project_arg: Option<&str>) {
             app_info,
             net_ignore_cert_errors,
             net_set_ignore_cert_errors,
+            meta_defaults,
+            set_meta_defaults,
             update_set_auto,
             update_mark_seen,
             update_check,
@@ -2717,7 +2735,8 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     }
     let last_project =
         settings.last_project.as_ref().filter(|p| reopen_last && std::path::Path::new(p).is_file() && !open_guard.is_crashed(p)).cloned();
-    let engine = Engine::new(Project::empty(), plugins.factory());
+    // the song shown at startup is a new empty project too: it carries the user's creator and license
+    let engine = Engine::new(settings.new_project(), plugins.factory());
     let startup_revision = engine.revision();
     // MIDI out (issue #477): the engine's paced messages go to the port manager; the
     // watcher opens/reconnects the ports the routes and the clock switches want
