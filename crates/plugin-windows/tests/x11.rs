@@ -181,10 +181,21 @@ fn the_plugin_area_reports_its_screen_position_to_the_embedded_plugin() {
 
     // the user moves the window: the embed child does not move in its parent, so only the
     // announcement tells the plugin
-    other.configure_window(frame, &ConfigureWindowAux::new().x(137).y(91)).unwrap();
+    let before = (at.dst_x, at.dst_y);
+    other.configure_window(frame, &ConfigureWindowAux::new().x(before.0 as i32 + 137).y(before.1 as i32 + 91)).unwrap();
     other.flush().unwrap();
-    let at = other.translate_coordinates(embed, root, 0, 0).unwrap().reply().unwrap();
-    assert!(announced((at.dst_x, at.dst_y)), "after a move: {:?}, want {:?}", last.borrow(), (at.dst_x, at.dst_y));
+    let mut moved = before;
+    assert!(
+        until(&lp, || {
+            let at = other.translate_coordinates(embed, root, 0, 0).unwrap().reply().unwrap();
+            moved = (at.dst_x, at.dst_y);
+            moved != before
+        }),
+        "the frame moved"
+    );
+    // only an announcement sent after the move counts
+    *last.borrow_mut() = None;
+    assert!(announced(moved), "after a move: {:?}, want {moved:?}", last.borrow());
 
     window.close().unwrap();
     event_loop::uninstall();
