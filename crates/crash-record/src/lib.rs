@@ -342,10 +342,8 @@ mod platform {
         let got = if sp == 0 { -1 } else { libc::process_vm_readv(libc::getpid(), &local, 1, &remote, 1, 0) };
         out.bytes(b"\nstack");
         if got > 0 {
-            for w in stack[..got as usize].chunks_exact(std::mem::size_of::<usize>()) {
-                let mut b = [0u8; std::mem::size_of::<usize>()];
-                b.copy_from_slice(w);
-                let v = usize::from_ne_bytes(b);
+            for w in stack[..got as usize].as_chunks::<{ std::mem::size_of::<usize>() }>().0 {
+                let v = usize::from_ne_bytes(*w);
                 if v > 0x10000 {
                     out.bytes(b" ");
                     out.hex(v);
@@ -503,10 +501,8 @@ mod platform {
         }
         let mut seen = [std::ptr::null_mut(); 32];
         let mut n_seen = 0;
-        for w in stack[..got].chunks_exact(std::mem::size_of::<usize>()) {
-            let mut b = [0u8; std::mem::size_of::<usize>()];
-            b.copy_from_slice(w);
-            let v = usize::from_ne_bytes(b);
+        for w in stack[..got].as_chunks::<{ std::mem::size_of::<usize>() }>().0 {
+            let v = usize::from_ne_bytes(*w);
             if v < 0x10000 {
                 continue;
             }
