@@ -35,6 +35,13 @@ jobs:
           echo "wave-app needs $need"
           newest=$(printf '%s\n%s\n' "$need" GLIBC_2.35 | sort -V | tail -1)
           [ "$newest" = "GLIBC_2.35" ] || { echo "::error::wave-app needs $need, newer than Ubuntu 22.04's glibc 2.35"; exit 1; }
+      # The AppImage bundles this system's WebKitGTK. Below the shared-memory threshold in
+      # app/src/plugin_loop.rs it would paint the whole window on the CPU (laggy for every AppImage user).
+      - name: The AppImage's WebKitGTK gets the shared-memory renderer
+        run: |
+          export SYNKOPA_BUNDLED_WEBKIT=$(pkg-config --modversion webkit2gtk-4.1)
+          echo "WebKitGTK the AppImage bundles: $SYNKOPA_BUNDLED_WEBKIT"
+          cargo test --release -p wave-app --lib plugin_loop::tests::the_bundled_webkit_gets_shared_memory -- --exact
 
   linux:
     name: Linux — format, lints, engine tests, UI unit tests

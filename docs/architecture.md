@@ -678,8 +678,9 @@ elsewhere show live. A knob being dragged keeps its own position until the relea
   an X11 window cannot stay above a native Wayland window, and every click on Synkopa sent the
   plugin windows behind it. `WAVE_WAYLAND=1`, or a `GDK_BACKEND` the user set, keeps native
   Wayland. At startup `plugin_loop::webkit_renderer` selects shared-memory transport
-  (`WEBKIT_DMABUF_RENDERER_FORCE_SHM=1`) on WebKitGTK 2.52 and later. This keeps compositing
-  available for responsive input (#434). The main webview disables asynchronous overflow
+  (`WEBKIT_DMABUF_RENDERER_FORCE_SHM=1`) on WebKitGTK 2.50 and later. This keeps compositing
+  available for responsive input (#434). 2.50 is the WebKitGTK the AppImage bundles (it is built
+  on Ubuntu 22.04); CI checks that version against the threshold. The main webview disables asynchronous overflow
   scrolling so Playlist zoom updates the scroll position and canvases together (#228).
   Older or unidentified versions use
   `WEBKIT_DISABLE_DMABUF_RENDERER=1`. Explicit WebKit renderer settings take precedence.

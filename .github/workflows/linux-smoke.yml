@@ -90,6 +90,50 @@ jobs:
             check.wav
           retention-days: 7
 
+  appimage:
+    name: Start the AppImage (Ubuntu 24.04, virtual display) with accelerated compositing
+    needs: fetch
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: packages, path: pkg }
+      - name: Tools
+        run: sudo apt-get update && sudo apt-get install -y xvfb xdotool imagemagick dbus-x11 libegl1 libgles2
+      # The AppImage bundles the WebKitGTK of its build system (Ubuntu 22.04). The renderer the app
+      # picks for it must keep compositing on: WEBKIT_DISABLE_DMABUF_RENDERER paints the whole
+      # window on the CPU, which is what made the AppImage laggy where the .deb was not.
+      - name: Run it as shipped (no WebKit variables)
+        run: |
+          printf 'pcm.!default { type null }\n' > ~/.asoundrc
+          chmod +x pkg/*.AppImage
+          cat > run.sh <<'EOF'
+          APPIMAGE_EXTRACT_AND_RUN=1 ./pkg/*.AppImage > app.log 2>&1 &
+          PID=$!
+          sleep 30
+          kill -0 $PID 2>/dev/null && echo "RESULT app: alive after 30 s" || echo "RESULT app: DIED"
+          W=$(pgrep -n -f WebKitWebProcess)
+          echo "WebKitWebProcess: $W"
+          tr '\0' '\n' < /proc/$W/environ | grep -E '^(WEBKIT|SYNKOPA)_' | tee renderer.txt
+          grep -qx 'WEBKIT_DMABUF_RENDERER_FORCE_SHM=1' renderer.txt && echo "RESULT renderer: shared memory" || echo "RESULT renderer: FAILED (CPU painting)"
+          # accelerated compositing loads GLES into the web process; CPU painting does not
+          grep -q 'libGLESv2' /proc/$W/maps && echo "RESULT compositing: GL" || echo "RESULT compositing: FAILED (no GLES in the web process)"
+          import -window root appimage.png || true
+          kill $PID 2>/dev/null; sleep 2
+          EOF
+          xvfb-run -a -s "-screen 0 1600x900x24" dbus-run-session -- bash run.sh 2>&1 | tee run.log
+          echo "===== app.log"; tail -50 app.log || true
+          grep "^RESULT" run.log
+          ! grep -qE "^RESULT .*(DIED|FAILED)" run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: appimage-run
+          path: |
+            appimage.png
+            app.log
+            run.log
+          retention-days: 7
+
   install:
     name: Install on ${{ matrix.image }}
     needs: fetch
