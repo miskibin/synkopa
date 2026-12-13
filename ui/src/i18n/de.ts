@@ -599,6 +599,7 @@ export const de: Record<keyof typeof en, string> = {
   "a.pi.useDefault": "Urheber und Lizenz für neue Projekte verwenden",
   "a.pi.useDefaultTip": "Jedes neue leere Projekt beginnt mit diesem Urheber und dieser Lizenz. Abwählen, um das zu beenden.",
   "a.pi.defaultsFail": "Die Vorgaben für neue Projekte konnten nicht gespeichert werden: {err}",
+  "a.pi.defaultsUnavailable": "Vorgaben für neue Projekte sind nicht verfügbar: {err}",
   "a.mn.exportVideoTip": "Ein Visualizer-Video des Bereichs: Spektrumbänder, ein Oszilloskop und optionales Cover-Artwork, gesteuert vom Mix, mit dem Mix als Tonspur",
   "a.mn.settings": "Einstellungen…",
   "a.mn.midiMaps": "MIDI-Zuweisungen…",

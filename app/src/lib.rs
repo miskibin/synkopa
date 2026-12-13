@@ -2224,9 +2224,12 @@ async fn meta_defaults(app: St<'_>) -> R<wave_engine::ProjectMeta> {
 /// Keeps `meta`'s creator and license as the new-project defaults (empty fields clear them).
 #[tauri::command]
 async fn set_meta_defaults(app: St<'_>, meta: wave_engine::ProjectMeta) -> R<wave_engine::ProjectMeta> {
+    // written first, kept only once on disk: a failed save leaves the defaults as they were
     let mut s = app.settings.lock();
-    s.set_meta_defaults(meta);
-    s.try_save().map_err(es)?;
+    let mut next = s.clone();
+    next.set_meta_defaults(meta);
+    next.try_save().map_err(es)?;
+    *s = next;
     Ok(s.meta_defaults.clone())
 }
 
@@ -2720,7 +2723,8 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     }
     let last_project =
         settings.last_project.as_ref().filter(|p| reopen_last && std::path::Path::new(p).is_file() && !open_guard.is_crashed(p)).cloned();
-    let engine = Engine::new(Project::empty(), plugins.factory());
+    // the song shown at startup is a new empty project too: it carries the user's creator and license
+    let engine = Engine::new(settings.new_project(), plugins.factory());
     let startup_revision = engine.revision();
     // MIDI out (issue #477): the engine's paced messages go to the port manager; the
     // watcher opens/reconnects the ports the routes and the clock switches want

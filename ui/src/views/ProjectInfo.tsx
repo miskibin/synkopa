@@ -55,6 +55,7 @@ function ProjectInfoDialog() {
   // ticked on Save stores the fields as the defaults, unticked from ticked clears them.
   const [defs, setDefs] = createSignal<ProjectMeta | null>(null);
   const [useDefault, setUseDefault] = createSignal(false);
+  const [defsErr, setDefsErr] = createSignal('');
   let wasDefault = false;
   const isDefault = (d: ProjectMeta, c: string, l: string) => !!(d.creator || d.license) && (d.creator ?? '') === c && (d.license ?? '') === l;
   void be().metaDefaults().then(d => {
@@ -62,7 +63,7 @@ function ProjectInfoDialog() {
     wasDefault = isDefault(d, trim(creator()), trim(license()));
     setUseDefault(wasDefault);
     setDefs(d);
-  }).catch(() => { /* no settings: the box stays disabled */ });
+  }).catch(e => { if (mine === openings) setDefsErr(String(e).replace(/^Error: /, '')); });
   const defaultsChanged = () => {
     const d = defs();
     if (!d) return false;
@@ -118,10 +119,13 @@ function ProjectInfoDialog() {
             <input class="textin" maxlength={MAX_META_LEN} value={license()} data-pi-license
               spellcheck="false" onInput={e => setLicense(e.currentTarget.value)} />
           </label>
-          <label class="exchk" title={t('a.pi.useDefaultTip')}>
+          <label class="exchk" title={defsErr() ? t('a.pi.defaultsUnavailable', { err: defsErr() }) : t('a.pi.useDefaultTip')}>
             <input type="checkbox" data-pi-default checked={useDefault()} disabled={!defs()}
               onChange={e => setUseDefault(e.currentTarget.checked)} />{t('a.pi.useDefault')}
           </label>
+          <Show when={defsErr()}>
+            <span class="note pierr" role="status">{t('a.pi.defaultsUnavailable', { err: defsErr() })}</span>
+          </Show>
         </div>
         <div class="dlgfoot">
           <button class="smallbtn" onClick={closeProjectInfo}>{t('a.ex.cancel')}</button>

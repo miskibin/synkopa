@@ -201,4 +201,13 @@ describe('Project info dialog', () => {
     expect(document.querySelector('.pidlg')).toBeTruthy();
     expect(store.S.project.meta).toBeUndefined();
   });
+
+  it('defaults that cannot be read leave the box disabled and say why', async () => {
+    vi.spyOn(mock, 'metaDefaults').mockRejectedValueOnce(new Error('settings unreadable'));
+    await open();
+    await breathe();
+    expect(field('default').disabled).toBe(true);
+    expect(document.querySelector('.pierr')?.textContent).toMatch(/unavailable: settings unreadable/);
+    expect(field('default').closest('label')!.title).toMatch(/settings unreadable/);
+  });
 });
