@@ -778,7 +778,7 @@ fn export_audio(ss: &Session, a: &Value) -> R<Reply> {
     let out = dir.path().join(format!("song.{}", fmt.extension()));
     let progress = |p: &actions::ExportStatus| ss.event("export-progress", json!(p));
     ss.cancel.store(false, Ordering::Relaxed);
-    let report = match actions::render_to_file(&ss.host, &out, bounce, &ss.cancel, fmt, &progress) {
+    let report = match actions::render_to_file(&ss.host, &out, bounce, &ss.cancel, fmt, None, &progress) {
         Err(e) if e == "cancelled" => return Ok(Reply::Json(json!({ "cancelled": true }))),
         r => r?,
     };
