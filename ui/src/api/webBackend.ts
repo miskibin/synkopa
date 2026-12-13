@@ -1,0 +1,269 @@
+import type { Backend } from './backend';
+import { createCommandBackend, type BackendPlatform } from './commandBackend';
+import type { ExportResult, OpenResult, SaveResult } from './types';
+
+/**
+ * The browser demo's backend: the real Synkopa engine on a server (`synkopa-web`, app/src/web.rs),
+ * one engine per visitor, over a WebSocket. Commands and events are the desktop ones; the
+ * engine's audio arrives as 48 kHz PCM and plays through an AudioWorklet with a small jitter buffer.
+ * File dialogs become the browser's own file picker and downloads.
+ */
+
+type Pending = { ok: (v: unknown) => void; err: (e: Error) => void };
+
+/** Played audio waits this long in the browser before it starts (network jitter). */
+const START_MS = 90;
+/** More buffered than this (the server clock ran ahead): the oldest audio is dropped. */
+const MAX_MS = 400;
+
+const WORKLET = `
+class Pcm extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.q = []; this.off = 0; this.have = 0; this.playing = false;
+    this.port.onmessage = e => {
+      const d = e.data;
+      if (d === 'flush') { this.q = []; this.off = 0; this.have = 0; this.playing = false; return; }
+      this.q.push(d); this.have += d.length >> 1;
+      while (this.have > ${MAX_MS * 48} && this.q.length > 1) { const x = this.q.shift(); this.have -= (x.length >> 1) - (this.off >> 1); this.off = 0; }
+    };
+  }
+  process(_in, outs) {
+    const l = outs[0][0], r = outs[0][1] || outs[0][0], n = l.length;
+    if (!this.playing) { if (this.have >= ${START_MS * 48}) this.playing = true; else return true; }
+    for (let i = 0; i < n; i++) {
+      const b = this.q[0];
+      if (!b) { this.playing = false; this.have = 0; break; }
+      l[i] = b[this.off] / 32768; r[i] = b[this.off + 1] / 32768;
+      this.off += 2; this.have--;
+      if (this.off >= b.length) { this.q.shift(); this.off = 0; }
+    }
+    return true;
+  }
+}
+registerProcessor('synkopa-pcm', Pcm);
+`;
+
+class Player {
+  private ctx: AudioContext | null = null;
+  private node: AudioWorkletNode | null = null;
+  private starting: Promise<void> | null = null;
+
+  constructor() {
+    // browsers start audio only from a user gesture
+    const unlock = () => { void this.start(); };
+    window.addEventListener('pointerdown', unlock, true);
+    window.addEventListener('keydown', unlock, true);
+  }
+
+  start(): Promise<void> {
+    if (this.ctx) return this.ctx.state === 'running' ? Promise.resolve() : this.ctx.resume();
+    this.starting ??= (async () => {
+      const ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
+      const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
+      await ctx.audioWorklet.addModule(url);
+      URL.revokeObjectURL(url);
+      const node = new AudioWorkletNode(ctx, 'synkopa-pcm', { numberOfInputs: 0, outputChannelCount: [2] });
+      node.connect(ctx.destination);
+      this.ctx = ctx; this.node = node;
+      await ctx.resume();
+    })();
+    return this.starting;
+  }
+
+  push(pcm: Int16Array) {
+    if (this.node && this.ctx?.state === 'running') this.node.port.postMessage(pcm, [pcm.buffer]);
+  }
+
+  flush() { this.node?.port.postMessage('flush'); }
+}
+
+function download(bytes: Uint8Array<ArrayBuffer>, name: string, type: string) {
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+function pickFiles(accept: string, multiple: boolean): Promise<File[] | null> {
+  return new Promise(res => {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = accept; inp.multiple = multiple;
+    inp.onchange = () => res(inp.files && inp.files.length ? [...inp.files] : null);
+    inp.oncancel = () => res(null);
+    inp.click();
+  });
+}
+
+async function base64(f: File): Promise<string> {
+  const url = await new Promise<string>((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result as string);
+    r.onerror = () => rej(r.error ?? new Error('could not read the file'));
+    r.readAsDataURL(f);
+  });
+  return url.slice(url.indexOf(',') + 1);
+}
+
+const unavailable = (what: string) => Promise.reject(new Error(`${what} is not available in the browser demo: download Synkopa for it`));
+
+/** Where the engine server is: `?engine=wss://…`, the build's `VITE_ENGINE_URL`, else this site's `/engine`. */
+export function engineUrl(): string | null {
+  const q = new URLSearchParams(location.search).get('engine');
+  if (q) return q;
+  const env = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_ENGINE_URL;
+  if (!env) return null;
+  if (env.startsWith('ws')) return env;
+  return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${env}`;
+}
+
+export async function webBackend(url: string): Promise<Backend> {
+  const ws = new WebSocket(url);
+  ws.binaryType = 'arraybuffer';
+  const pending = new Map<number, Pending>();
+  const listeners = new Map<string, Set<(p: unknown) => void>>();
+  let next = 1;
+  let telemetry: ((b: ArrayBuffer) => void) | null = null;
+  const player = new Player();
+  /** Counters for tests and support: audio blocks received, telemetry frames. */
+  const stats = { audioBlocks: 0, frames: 0 };
+  (window as unknown as { __synkopaWeb?: typeof stats }).__synkopaWeb = stats;
+  /** Picked audio files by the stand-in path the UI passes back to `importAudio`. */
+  const picked = new Map<string, File>();
+  const keep = (f: File) => { const key = `browser:${picked.size + 1}/${f.name}`; picked.set(key, f); return key; };
+
+  const emit = (ev: string, p: unknown) => listeners.get(ev)?.forEach(f => f(p));
+  ws.onmessage = m => {
+    if (typeof m.data === 'string') {
+      const msg = JSON.parse(m.data) as { id?: number; ok?: unknown; err?: string; event?: string; payload?: unknown };
+      if (msg.event) { emit(msg.event, msg.payload); return; }
+      const p = msg.id != null ? pending.get(msg.id) : undefined;
+      if (!p) return;
+      pending.delete(msg.id!);
+      if (msg.err != null) p.err(new Error(msg.err)); else p.ok(msg.ok ?? null);
+      return;
+    }
+    const buf = m.data as ArrayBuffer;
+    const tag = new Uint8Array(buf, 0, 1)[0];
+    if (tag === 1) { stats.frames++; telemetry?.(buf.slice(1)); }
+    else if (tag === 2) stats.audioBlocks++, player.push(new Int16Array(buf.slice(1)));
+    else if (tag === 3) {
+      const id = new DataView(buf).getUint32(1, true);
+      const p = pending.get(id);
+      if (p) { pending.delete(id); p.ok(buf.slice(5)); }
+    }
+  };
+  const closed = new Promise<never>((_, rej) => {
+    ws.onclose = () => {
+      const e = new Error('the connection to the Synkopa engine was lost: reload the page to start again');
+      pending.forEach(p => p.err(e)); pending.clear();
+      emit('engine-lost', null);
+      rej(e);
+    };
+  });
+  closed.catch(() => {});
+  await new Promise<void>((res, rej) => {
+    ws.onopen = () => res();
+    ws.onerror = () => rej(new Error(`cannot reach the Synkopa engine at ${url}`));
+  });
+
+  const invoke = <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+    if (ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('the connection to the Synkopa engine was lost: reload the page'));
+    const id = next++;
+    return new Promise<T>((ok, err) => {
+      pending.set(id, { ok: ok as (v: unknown) => void, err });
+      ws.send(JSON.stringify({ id, cmd: command, args: args ?? {} }));
+    });
+  };
+  const listen = async <T>(event: string, receive: (payload: T) => void) => {
+    let s = listeners.get(event);
+    if (!s) listeners.set(event, s = new Set());
+    const f = receive as (p: unknown) => void;
+    s.add(f);
+    return () => { s!.delete(f); };
+  };
+
+  const { MockBackend } = await import('./mock');
+  const host = new MockBackend();
+  const platform: BackendPlatform = {
+    win: null,
+    async subscribeTelemetry(onFrame) { telemetry = onFrame; await invoke('telemetry_subscribe'); },
+    async onOsDrop(cb) {
+      // files dragged in from the desktop: kept here, uploaded when the UI imports them
+      const audio = (f: File) => f.type.startsWith('audio') || /\.(wav|mp3|ogg|flac|m4a|aif+)$/i.test(f.name);
+      const over = (e: DragEvent) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); cb({ type: 'over', paths: [], x: e.clientX, y: e.clientY }); } };
+      const leave = (e: DragEvent) => { if (!e.relatedTarget) cb({ type: 'leave', paths: [], x: 0, y: 0 }); };
+      const drop = (e: DragEvent) => {
+        if (!e.dataTransfer?.files.length) return;
+        e.preventDefault();
+        cb({ type: 'drop', paths: [...e.dataTransfer.files].filter(audio).map(keep), x: e.clientX, y: e.clientY });
+      };
+      window.addEventListener('dragover', over); window.addEventListener('dragleave', leave); window.addEventListener('drop', drop);
+      return () => { window.removeEventListener('dragover', over); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', drop); };
+    },
+    setTitle: title => { document.title = title; },
+    closeDetached: id => host.closeDetached(id),
+    setDetachedZoom: z => host.setDetachedZoom(z),
+    async pickAudioFiles() {
+      const files = await pickFiles('audio/*,.wav,.mp3,.flac,.ogg,.aif,.aiff', true);
+      if (!files) return null;
+      return files.map(keep);
+    },
+    pickAudioFile: () => unavailable('Choosing a file by path'),
+    pickFolder: () => unavailable('Folders'),
+    pickMidiFile: () => unavailable('MIDI import'),
+    pickMidiSave: () => unavailable('MIDI export'),
+    pickMusicXmlFile: () => unavailable('MusicXML import'),
+    pickMusicXmlSave: () => unavailable('MusicXML export'),
+    pickCoverArt: () => unavailable('Cover art'),
+    async projectOpen(path) {
+      if (path) return unavailable('Opening a project by path');
+      const files = await pickFiles('.synkopa,application/json', false);
+      if (!files) return { cancelled: true } as OpenResult;
+      const f = files[0];
+      return invoke<OpenResult>('web_project_open', { name: f.name, data: await base64(f) });
+    },
+    async projectSave() {
+      const bytes = new Uint8Array(await invoke<ArrayBuffer>('web_project_save'));
+      const name = `${(document.title.split(/ [—-] /)[0] || 'Song').replace(/[^\w .-]+/g, '').trim() || 'Song'}.synkopa`;
+      download(bytes, name, 'application/json');
+      return { path: name } as SaveResult;
+    },
+    projectExportZip: () => unavailable('Project ZIP export'),
+    async exportAudio(opts) {
+      const buf = await invoke<ArrayBuffer>('web_export_audio', { ...opts });
+      const len = new DataView(buf).getUint32(0, true);
+      const report = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, len))) as Record<string, unknown>;
+      const ext = (opts as { format?: string }).format ?? 'wav';
+      const name = `Song.${ext}`;
+      download(new Uint8Array(buf.slice(4 + len)), name, ext === 'mp3' ? 'audio/mpeg' : ext === 'flac' ? 'audio/flac' : 'audio/wav');
+      return { ...report, out: name } as ExportResult;
+    },
+    exportStems: () => unavailable('Stem export'),
+    exportVideo: () => unavailable('Video export'),
+    openAsk: (service, prompt) => host.openAsk(service, prompt),
+    openDiscord: () => host.openDiscord(),
+    openDocs: () => host.openDocs(),
+    openSourceCode: () => host.openSourceCode(),
+    openReleasePage: version => host.openReleasePage(version),
+  };
+  const engine = createCommandBackend({ invoke, listen }, platform);
+  return {
+    ...engine,
+    // a stopped song must not keep playing what is still buffered
+    transportStop: async () => { const r = await engine.transportStop(); player.flush(); return r; },
+    transportSilence: async () => { const r = await engine.transportSilence(); player.flush(); return r; },
+    async importAudio(a) {
+      // library sounds are on the server already; only the visitor's own files are uploaded
+      if (!a.paths.some(p => picked.has(p))) return engine.importAudio(a);
+      const out: Awaited<ReturnType<Backend['importAudio']>>[] = [];
+      for (const key of a.paths) {
+        const f = picked.get(key);
+        if (!f) return unavailable('Importing library sounds together with your own files');
+        out.push(await invoke('web_import_audio', { name: f.name, data: await base64(f), track: a.track ?? null, beat: a.beat ?? null, step: a.step ?? true, fit: a.fit ?? false }));
+      }
+      return out[out.length - 1];
+    },
+  };
+}

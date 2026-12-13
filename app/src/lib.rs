@@ -54,6 +54,7 @@ mod updater;
 mod voice_actions_tests;
 #[cfg(test)]
 mod watch_tests;
+pub mod web;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1722,7 +1723,7 @@ async fn recovery_discard(app: St<'_>, id: String) -> R<()> {
 
 /// The beat range of an export: pattern `pattern` alone (PAT mode's export, FL Studio's), the
 /// project loop (`use_loop`), or the song. A loop is needed to wrap the tail.
-fn export_span(project: &Project, use_loop: bool, wrap: bool, pattern: Option<u64>) -> R<(f64, f64)> {
+pub(crate) fn export_span(project: &Project, use_loop: bool, wrap: bool, pattern: Option<u64>) -> R<(f64, f64)> {
     if let Some(id) = pattern {
         if wrap {
             return Err("wrap tail is for a loop of the song, not a pattern export".into());

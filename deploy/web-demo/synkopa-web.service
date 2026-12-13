@@ -1,0 +1,24 @@
+[Unit]
+Description=Synkopa browser demo engine server
+After=network.target
+
+[Service]
+User=synkopa
+WorkingDirectory=/srv/synkopa
+ExecStart=/srv/synkopa/bin/synkopa-web
+Environment=SYNKOPA_WEB_ADDR=127.0.0.1:8787
+Environment=SYNKOPA_WEB_MAX_SESSIONS=3
+Environment=HOME=/srv/synkopa/home
+Restart=always
+RestartSec=2
+# every visitor's engine lives in this process: keep it from taking the whole machine
+MemoryMax=3G
+Nice=-5
+LimitRTPRIO=50
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/srv/synkopa/home /tmp
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

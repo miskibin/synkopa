@@ -6135,6 +6135,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tempfile",
+ "tungstenite",
  "ureq",
  "wave-audio-io",
  "wave-chords",

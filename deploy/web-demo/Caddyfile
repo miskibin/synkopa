@@ -1,0 +1,13 @@
+# The browser demo: the UI as static files, the engine server behind /engine (WebSocket).
+{$DEMO_DOMAIN:synkopa.vps3.simafri.cloud} {
+	encode zstd gzip
+	handle /engine {
+		reverse_proxy 127.0.0.1:8787
+	}
+	handle {
+		root * /srv/synkopa/ui
+		try_files {path} /index.html
+		file_server
+	}
+	header /assets/* Cache-Control "public, max-age=31536000, immutable"
+}

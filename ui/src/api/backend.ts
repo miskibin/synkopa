@@ -698,7 +698,11 @@ export function getBackend(): Promise<Backend> {
   if (instance) return Promise.resolve(instance);
   pending ??= (async () => {
     if (isTauri()) instance = tauriBackend();
-    else {
+    else if (typeof location !== 'undefined' && (await import('./webBackend')).engineUrl()) {
+      // the browser demo: the real engine on a server (app/src/web.rs)
+      const web = await import('./webBackend');
+      instance = await web.webBackend(web.engineUrl()!);
+    } else {
       const { MockBackend } = await import('./mock');
       instance = new MockBackend();
     }

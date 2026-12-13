@@ -14,6 +14,11 @@ path = "src/lib.rs"
 name = "wave-app"
 path = "src/main.rs"
 
+# The browser demo's engine server (see src/web.rs).
+[[bin]]
+name = "synkopa-web"
+path = "src/bin/synkopa-web.rs"
+
 [features]
 # Set by the Tauri CLI for production builds (serve ../ui/dist instead of the dev server).
 custom-protocol = ["tauri/custom-protocol"]
@@ -56,6 +61,8 @@ sha2.workspace = true
 libc = "0.2"
 base64.workspace = true
 tempfile = "3"
+# the browser demo server (src/web.rs): sync WebSocket, one thread per visitor
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 # the Plugin Store unpacks plugin archives
 zip = { version = "9.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tar = "0.4"
