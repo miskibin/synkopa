@@ -13,7 +13,8 @@ const PLUMBING = new Set([
   'app_info', 'cli_status', 'update_check', 'draft_list', 'recent_projects', 'take_project_open_requests',
   'recovery_write', 'plugin_thumbnail', 'cover_thumb', 'meta_defaults', 'global_midi_maps', 'program_volume',
   'metronome_sound', 'library_files', 'plugin_header_state', 'plugin_params', 'plugin_state', 'midi_get_transport',
-  'opening_crash', 'audio_get_config', 'audio_hosts', 'audio_devices',
+  'opening_crash', 'audio_get_config', 'audio_hosts', 'audio_devices', 'set_selected_channel', 'midi_set_target',
+  'update_mark_seen', 'midi_status', 'recovery_list', 'keys_retry',
 ]);
 /** Reads the UI makes while drawing (status checks, lists, waveforms). */
 const READS = /(_status|_list|_peaks|_tile|_onsets|_catalog|_devices|_outputs)$/;

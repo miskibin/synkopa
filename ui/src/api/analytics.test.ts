@@ -39,7 +39,7 @@ describe('demo analytics', () => {
 
   it('skips the plumbing the UI calls on its own', () => {
     on();
-    for (const c of ['get_state', 'telemetry_subscribe', 'source_peaks', 'f0_model_status', 'fx_catalog', 'begin_gesture'])
+    for (const c of ['get_state', 'telemetry_subscribe', 'source_peaks', 'f0_model_status', 'fx_catalog', 'begin_gesture', 'set_selected_channel', 'midi_set_target'])
       trackCommand(c);
     trackCommand('export_audio');
     expect(track.mock.calls).toEqual([['export_audio']]);
