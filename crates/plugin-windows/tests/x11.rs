@@ -29,6 +29,13 @@ fn display() -> bool {
     }
 }
 
+/// Tests that open windows take turns: they share the X server, and a window of one at the
+/// place another one clicks would take the click.
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    TURN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Turn the loop until `done` or 3 s.
 fn until(lp: &PollLoop, mut done: impl FnMut() -> bool) -> bool {
     let end = Instant::now() + Duration::from_secs(3);
@@ -46,6 +53,7 @@ fn a_plugin_window_hosts_a_child_and_its_header_buttons_work() {
     if !display() {
         return;
     }
+    let _turn = one_at_a_time();
     let lp = PollLoop::new();
     event_loop::install(lp.clone());
     let service = Service::new();
@@ -139,6 +147,7 @@ fn the_plugin_area_reports_its_screen_position_to_the_embedded_plugin() {
     if !display() {
         return;
     }
+    let _turn = one_at_a_time();
     let lp = PollLoop::new();
     event_loop::install(lp.clone());
     let service = Service::new();
