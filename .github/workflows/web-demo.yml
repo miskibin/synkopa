@@ -3,7 +3,7 @@ name: Browser demo
 
 on:
   push:
-    branches: [main, feat/browser-engine]
+    branches: [main]
     paths: ["app/**", "crates/**", "ui/**", "deploy/web-demo/**", "Cargo.lock", ".github/workflows/web-demo.yml"]
   workflow_dispatch:
 
