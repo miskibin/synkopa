@@ -77,6 +77,7 @@ pub struct FrameRenderer {
     scope_span: (f32, f32),
     accent: [u8; 3],
     accent_hi: [u8; 3],
+    scene: Option<crate::shorts::Scene>,
 }
 
 impl FrameRenderer {
@@ -104,7 +105,16 @@ impl FrameRenderer {
             scope_span: (w * bar_from, w * bar_to),
             accent,
             accent_hi,
+            scene: None,
         }
+    }
+
+    /// Switch to the portrait arrangement template while keeping a real mix visualization.
+    pub fn with_project_card(mut self, card: crate::shorts::ProjectCard) -> Self {
+        let mut base = Pixmap::new(self.w, self.h).expect("canvas size");
+        self.background(&mut base);
+        self.scene = Some(crate::shorts::Scene::new(base, card, self.accent_hi));
+        self
     }
 
     pub fn frames(&self) -> usize {
@@ -119,6 +129,11 @@ impl FrameRenderer {
     /// built with). Clamps the index so a tail race can't panic.
     pub fn draw(&self, frame: usize, pix: &mut Pixmap) {
         let frame = frame.min(self.analysis.frames - 1);
+        if let Some(scene) = &self.scene {
+            scene.draw(frame as f64 / f64::from(self.analysis.fps), pix);
+            self.card_meters(frame, pix);
+            return;
+        }
         self.background(pix);
         let bands = self.analysis.bands;
         for (band, &(x, bw)) in self.bars.iter().enumerate() {
@@ -144,6 +159,25 @@ impl FrameRenderer {
         let rect = Rect::from_xywh(0.0, self.h as f32 - 3.0, self.w as f32 * frac, 3.0).expect("progress rect");
         let path = PathBuilder::from_rect(rect);
         pix.fill_path(&path, &paint(self.accent_hi, 0.9), FillRule::Winding, Transform::identity(), None);
+    }
+
+    /// Small, coarse audio meters on the Shorts card, using the same actual mix analysis as
+    /// the classic spectrum. Each meter combines neighboring bands into a single readable bar.
+    fn card_meters(&self, frame: usize, pix: &mut Pixmap) {
+        let scale = self.w as f32 / 1080.0;
+        let bands = self.analysis.bands;
+        let spectrum = &self.analysis.spectrum[frame * bands..(frame + 1) * bands];
+        let count = 24.min(spectrum.len());
+        for i in 0..count {
+            let from = i * bands / count;
+            let to = (i + 1) * bands / count;
+            let value = spectrum[from..to].iter().copied().fold(0.0, f32::max).powf(0.75);
+            let height = (4.0 + 74.0 * value) * scale;
+            let Some(rect) = Rect::from_xywh((273.0 + i as f32 * 25.5) * scale, 1370.0 * scale - height, 16.0 * scale, height) else {
+                continue;
+            };
+            pix.fill_rect(rect, &paint(lerp(&self.accent, &self.accent_hi, value), 0.83), Transform::identity(), None);
+        }
     }
 
     fn background(&self, pix: &mut Pixmap) {

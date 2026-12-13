@@ -23,6 +23,7 @@ import { RangeMap } from './exportRangeMap';
 type Accent = 'blue' | 'emerald' | 'amber' | 'mono';
 type Quality = 'small' | 'balanced' | 'high';
 type Container = 'webm' | 'mp4';
+type Template = 'playlist' | 'spectrum';
 /** The tails a video can keep: Wrap writes WAV only, so it has no video button. */
 type TailMode = 'cut' | 'auto';
 
@@ -39,7 +40,7 @@ const ACCENTS: [Accent, string, 'a.ev.styleBlue' | 'a.ev.styleEmerald' | 'a.ev.s
 
 type Saved = {
   portrait?: boolean; small?: boolean; fps?: number; accent?: string; quality?: string; container?: string;
-  cover?: string; tailMode?: TailMode; rate?: number;
+  template?: Template; cover?: string; tailMode?: TailMode; rate?: number;
 };
 
 /** `aria-checked` takes the strings. */
@@ -63,6 +64,7 @@ function ExportVideoDialog() {
   const patId = () => rangeKind() === 'pattern' ? pat()!.id : null;
   const songEmpty = () => rangeKind() !== 'pattern' && !S.project.clips.length;
   const [portrait, setPortrait] = createSignal(saved.portrait === true);
+  const [template, setTemplate] = createSignal<Template>(saved.template === 'spectrum' ? 'spectrum' : 'playlist');
   const [small, setSmall] = createSignal(saved.small === true);
   const [fps, setFps] = createSignal<30 | 60>(saved.fps === 60 ? 60 : 30);
   const [accent, setAccent] = createSignal<Accent>(ACCENTS.some(([a]) => a === saved.accent) ? saved.accent as Accent : 'blue');
@@ -76,7 +78,7 @@ function ExportVideoDialog() {
     try {
       localStorage.setItem(FKEY, JSON.stringify({
         portrait: portrait(), small: small(), fps: fps(), accent: accent(), quality: quality(), container: container(),
-        cover: cover(), tailMode: tailMode(), rate: RATES[rateI()],
+        template: template(), cover: cover(), tailMode: tailMode(), rate: RATES[rateI()],
       } satisfies Saved));
     } catch { /* ignore */ }
   };
@@ -152,7 +154,7 @@ function ExportVideoDialog() {
       const options: ExportVideoOptions = {
         useLoop: useLoop(), pattern: patId(), tail: 0, autoTail: tailMode() === 'auto', sampleRate: RATES[rateI()],
         container: container(), portrait: portrait(), resolution: small() ? 720 : 1080, fps: fps(),
-        accent: accent(), quality: quality(), coverArt: cover() || undefined,
+        template: portrait() ? template() : 'spectrum', accent: accent(), quality: quality(), coverArt: cover() || undefined,
       };
       const r = await be().exportVideo(options);
       if (mine !== exportRun) return; // a newer export owns the dialog now
@@ -243,6 +245,15 @@ function ExportVideoDialog() {
                 <button role="radio" aria-checked={ck(fps() === 60)} class={{ on: fps() === 60 }} onClick={() => { setFps(60); remember(); }}>60</button>
               </div>
             </div>
+
+            <Show when={portrait()}>
+              <div class="exseg" role="radiogroup" aria-label={t('a.ev.template')}>
+                <button role="radio" aria-checked={ck(template() === 'playlist')} class={{ on: template() === 'playlist' }}
+                  onClick={() => { setTemplate('playlist'); remember(); }}>{t('a.ev.playlist')}</button>
+                <button role="radio" aria-checked={ck(template() === 'spectrum')} class={{ on: template() === 'spectrum' }}
+                  onClick={() => { setTemplate('spectrum'); remember(); }}>{t('a.ev.spectrum')}</button>
+              </div>
+            </Show>
 
             <div class="expair">
               <div class="exseg tall" role="radiogroup" aria-label={t('a.ev.style')} title={t('a.ev.styleTip')}>

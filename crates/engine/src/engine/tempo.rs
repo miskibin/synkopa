@@ -17,6 +17,13 @@ impl crate::model::Project {
         TempoMap::compile(&self.tempo_points, self.bpm)
     }
 
+    /// Compile the song's beat-to-seconds conversion once for an offline timeline.
+    /// The returned clock owns the map so a later project edit cannot move its positions.
+    pub fn timeline_clock(&self) -> impl Fn(f64) -> f64 + use<> {
+        let map = self.tempo_map();
+        move |beat| map.seconds_at(beat)
+    }
+
     /// The map as `(beat, bpm)` events a discrete serializer can write — see
     /// [`TempoMap::midi_tempo_events`].
     pub fn midi_tempo_events(&self) -> Vec<(f64, f64)> {
