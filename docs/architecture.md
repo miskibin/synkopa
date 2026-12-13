@@ -684,11 +684,15 @@ elsewhere show live. A knob being dragged keeps its own position until the relea
   plugin windows behind it. `WAVE_WAYLAND=1`, or a `GDK_BACKEND` the user set, keeps native
   Wayland. At startup `plugin_loop::webkit_renderer` selects shared-memory transport
   (`WEBKIT_DMABUF_RENDERER_FORCE_SHM=1`) on WebKitGTK 2.50 and later. This keeps compositing
-  available for responsive input (#434). 2.50 is the WebKitGTK the AppImage bundles (it is built
+  available for responsive input (#434). It also sets `WEBKIT_FORCE_DMABUF_RENDERER=1`: the
+  Ubuntu 22.04 WebKitGTK the AppImage bundles checks for NVIDIA before it enables shared memory
+  (`disable-nvidia-dmabuf.patch`), which turned compositing off on NVIDIA despite `FORCE_SHM`.
+  That variable only skips the check, and with `FORCE_SHM` hardware buffers stay off. 2.50 is the WebKitGTK the AppImage bundles (it is built
   on Ubuntu 22.04); CI checks that version against the threshold. The main webview disables asynchronous overflow
   scrolling so Playlist zoom updates the scroll position and canvases together (#228).
   Older or unidentified versions use
-  `WEBKIT_DISABLE_DMABUF_RENDERER=1`. Explicit WebKit renderer settings take precedence.
+  `WEBKIT_DISABLE_DMABUF_RENDERER=1`. Explicit WebKit renderer settings take precedence; when
+  they keep shared-memory compositing, the main webview still scrolls overflow synchronously.
   The header's pin keeps a window above every other application's too
   (`_NET_WM_STATE_ABOVE`; `HWND_TOPMOST` on Windows). Scale: `Xft.dpi`. No X display
   (`DISPLAY` unset) makes `app_info.pluginEditors` false with the reason.

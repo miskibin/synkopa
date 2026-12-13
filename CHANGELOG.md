@@ -4,6 +4,12 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Fixed
+
+- On Linux with an NVIDIA graphics card, the AppImage is smooth again. Its built-in web engine turned off graphics-card drawing on NVIDIA, so the interface ran slowly and used a full CPU core even when stopped. The .deb was not affected.
+
 ## 0.9.57 — 2026-12-13
 
 ### Added
