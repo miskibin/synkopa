@@ -1,12 +1,16 @@
 // File ▸ Project info: the song's title, creator and license — the tags exported audio (MP3)
 // and video files carry. One op, one undo step; the fields clamp exactly like the engine clamps
-// them, so an unchanged dialog never lands in the undo history.
+// them, so an unchanged dialog never lands in the undo history. "Use for new projects" keeps
+// the creator and license — what stays the same from song to song — as a per-user setting
+// every new empty project starts with (Cubase's "Personalization", Studio One's user name).
 import { Show } from 'solid-js';
 import { createSignal } from '../lib/reactive';
+import { be } from '../api/backend';
 import { t } from '../lib/i18n';
 import { MAX_META_LEN, type ProjectMeta } from '../api/types';
 import { commit } from '../state/edit';
 import { S } from '../state/store';
+import { say } from '../state/ui';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
 
@@ -46,7 +50,38 @@ function ProjectInfoDialog() {
     const m = S.project.meta ?? {};
     return trim(title()) !== (m.title ?? '') || trim(creator()) !== (m.creator ?? '') || trim(license()) !== (m.license ?? '');
   };
-  const save = () => {
+  // the new-project defaults: `null` until the settings answer (the box stays disabled till
+  // then). The box starts ticked when this project's creator and license ARE the defaults;
+  // ticked on Save stores the fields as the defaults, unticked from ticked clears them.
+  const [defs, setDefs] = createSignal<ProjectMeta | null>(null);
+  const [useDefault, setUseDefault] = createSignal(false);
+  let wasDefault = false;
+  const isDefault = (d: ProjectMeta, c: string, l: string) => !!(d.creator || d.license) && (d.creator ?? '') === c && (d.license ?? '') === l;
+  void be().metaDefaults().then(d => {
+    if (mine !== openings) return;
+    wasDefault = isDefault(d, trim(creator()), trim(license()));
+    setUseDefault(wasDefault);
+    setDefs(d);
+  }).catch(() => { /* no settings: the box stays disabled */ });
+  const defaultsChanged = () => {
+    const d = defs();
+    if (!d) return false;
+    if (!useDefault()) return wasDefault;
+    return !isDefault(d, trim(creator()), trim(license()));
+  };
+  const saveDefaults = async () => {
+    if (!defaultsChanged()) return true;
+    const next: ProjectMeta = useDefault() ? { creator: trim(creator()), license: trim(license()) } : {};
+    try {
+      setDefs(await be().setMetaDefaults(next));
+      return true;
+    } catch (e) {
+      say(t('a.pi.defaultsFail', { err: String(e) }));
+      return false;
+    }
+  };
+  const save = async () => {
+    if (!(await saveDefaults()) || mine !== openings) return;
     if (!changed()) return closeProjectInfo();
     const meta: ProjectMeta = {};
     for (const [k, v] of [['title', title()], ['creator', creator()], ['license', license()]] as const) {
@@ -65,7 +100,7 @@ function ProjectInfoDialog() {
         onKeyDown={e => {
           if (e.key === 'Enter' && !e.repeat && !e.isComposing && (e.target as HTMLElement).tagName === 'INPUT') {
             e.preventDefault();
-            save();
+            void save();
           }
         }}>
         <div class="hd"><span>{t('a.pi.title')}</span><button aria-label={t('a.tb.close')} onClick={closeProjectInfo}>×</button></div>
@@ -83,10 +118,14 @@ function ProjectInfoDialog() {
             <input class="textin" maxlength={MAX_META_LEN} value={license()} data-pi-license
               spellcheck="false" onInput={e => setLicense(e.currentTarget.value)} />
           </label>
+          <label class="exchk" title={t('a.pi.useDefaultTip')}>
+            <input type="checkbox" data-pi-default checked={useDefault()} disabled={!defs()}
+              onChange={e => setUseDefault(e.currentTarget.checked)} />{t('a.pi.useDefault')}
+          </label>
         </div>
         <div class="dlgfoot">
           <button class="smallbtn" onClick={closeProjectInfo}>{t('a.ex.cancel')}</button>
-          <button class="smallbtn primary" disabled={!changed()} onClick={save}>{t('a.pi.save')}</button>
+          <button class="smallbtn primary" disabled={!changed() && !defaultsChanged()} onClick={() => void save()}>{t('a.pi.save')}</button>
         </div>
       </div>
     </div>

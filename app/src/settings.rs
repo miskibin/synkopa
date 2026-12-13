@@ -34,6 +34,9 @@ pub struct Settings {
     /// app plays, not part of any project.
     pub program_volume: Option<f32>,
     pub metronome_sound: MetronomeSound,
+    /// Song info every new project starts with (Project info ▸ "Use for new projects"):
+    /// only who made it and the license — the fields that stay the same from song to song.
+    pub meta_defaults: wave_engine::ProjectMeta,
 }
 
 /// How many projects File → Open recent keeps.
@@ -70,6 +73,17 @@ impl Settings {
             Some(p) => self.recent.retain(|q| !same_path(q, p)),
             None => self.recent.clear(),
         }
+    }
+    /// Keeps `meta` as the new-project defaults: sanitized like the op stores it, without a
+    /// title (every song has its own).
+    pub fn set_meta_defaults(&mut self, meta: wave_engine::ProjectMeta) {
+        self.meta_defaults = wave_engine::ProjectMeta { title: None, ..meta }.sanitized();
+    }
+    /// An empty project that already carries the user's creator and license.
+    pub fn new_project(&self) -> wave_engine::Project {
+        let mut p = wave_engine::Project::empty();
+        p.meta = wave_engine::ProjectMeta { title: None, ..self.meta_defaults.clone() }.sanitized();
+        p
     }
     pub fn load() -> Self {
         let Ok(t) = std::fs::read_to_string(path()) else { return Self::default() }; // no settings yet
@@ -157,5 +171,28 @@ mod tests {
         let back: Settings = serde_json::from_str(&t).unwrap();
         assert_eq!(back.seen_version.as_deref(), Some("0.9.3"));
         assert!(back.no_auto_update);
+    }
+
+    #[test]
+    fn new_projects_carry_the_default_creator_and_license_but_never_a_title() {
+        use wave_engine::ProjectMeta;
+        let mut s = Settings::default();
+        assert!(s.new_project().meta.is_empty(), "no defaults: an empty project has no info");
+        s.set_meta_defaults(ProjectMeta {
+            title: Some("Last song".into()),
+            creator: Some("  DJ Test  ".into()),
+            license: Some("CC BY 4.0".into()),
+        });
+        assert_eq!(s.meta_defaults.title, None, "a title belongs to one song");
+        assert_eq!(s.meta_defaults.creator.as_deref(), Some("DJ Test"), "trimmed like the op stores it");
+        let p = s.new_project();
+        assert_eq!(p.meta, ProjectMeta { title: None, creator: Some("DJ Test".into()), license: Some("CC BY 4.0".into()) });
+        // round-trips through settings.json; an old file without the field loads with none
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.meta_defaults, s.meta_defaults);
+        assert!(serde_json::from_str::<Settings>("{}").unwrap().meta_defaults.is_empty());
+        // empty fields clear the defaults
+        s.set_meta_defaults(ProjectMeta { creator: Some("   ".into()), ..Default::default() });
+        assert!(s.meta_defaults.is_empty());
     }
 }

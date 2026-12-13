@@ -1,4 +1,4 @@
-import type { Automation, ImportResult, MetronomeSound } from './types';
+import type { Automation, ImportResult, MetronomeSound, ProjectMeta } from './types';
 // In-browser fake engine, used when the page is not running inside Tauri.
 // Holds the demo project, applies ops with undo/gestures, plays a fake transport and
 // streams binary telemetry frames (encoded exactly like the real ones).
@@ -28,7 +28,7 @@ import { chordName, chordsIn, keyUsesFlats, simpleQuality, voiceChord } from '..
 import { findChordLoops, fitBars, nameChordLoops } from '../lib/chordLoops';
 import { projectEq } from '../lib/projectEq';
 import { LINEAR_CURVE, mapVelocity, sanitizeCurve } from '../lib/velocityCurve';
-import { applyAll, stripClipDefaults } from '../lib/applyOps';
+import { applyAll, cleanMeta, stripClipDefaults } from '../lib/applyOps';
 import { barOf, loops16Of, stripPatternDefaults } from '../lib/pattern';
 import { barAt, barBeatsAt, beatAtBar, compiledSig, type SigPoint } from '../lib/signatures';
 import { landTakes, takeEnd } from '../lib/comp';
@@ -3611,7 +3611,7 @@ export class MockBackend implements Backend {
     await this.draftKeep();
     this.activeDraft = undefined;
     this.held.clear();
-    this.resetTo(demo ? demoProject() : emptyProject(), null); this.recovery = null; return this.dto();
+    this.resetTo(demo ? demoProject() : this.freshProject(), null); this.recovery = null; return this.dto();
   }
   // the user's templates: named snapshots of whole projects (a same-name save replaces)
   private templates = new Map<string, { savedMs: number; project: Project }>();
@@ -4161,6 +4161,24 @@ export class MockBackend implements Backend {
   private ignoreCertErrors = false;
   async netIgnoreCertErrors() { return this.ignoreCertErrors; }
   async netSetIgnoreCertErrors(on: boolean) { this.ignoreCertErrors = on; }
+  // like the app's settings.json: creator + license only, sanitized, absent keys omitted
+  private metaDefs: ProjectMeta = {};
+  async metaDefaults() { return { ...this.metaDefs }; }
+  async setMetaDefaults(meta: ProjectMeta) {
+    const d: ProjectMeta = {};
+    const creator = cleanMeta(meta.creator), license = cleanMeta(meta.license);
+    if (creator) d.creator = creator;
+    if (license) d.license = license;
+    this.metaDefs = d;
+    return { ...d };
+  }
+  /** An empty project that already carries the user's creator and license (the engine's
+   *  `Settings::new_project`). */
+  private freshProject() {
+    const p = emptyProject();
+    if (this.metaDefs.creator || this.metaDefs.license) p.meta = { ...this.metaDefs };
+    return p;
+  }
   async metronomeSound(sound?: MetronomeSound): Promise<MetronomeSound> {
     const key = 'synkopa.metronomeSound';
     if (sound) {

@@ -5,7 +5,7 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { createCommandBackend, toF32 } from './commandBackend';
 import type { BeatRange } from '../lib/patLoop';
-import type { MidiMap, MidiTransportConfig, MidiTransportEvent,
+import type { MidiMap, ProjectMeta, MidiTransportConfig, MidiTransportEvent,
   ClipSample, PreviewWave,
   AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, Relinked, RelinkSearch, StaffViewArgs, StaffViewResult,
   KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginScanTarget, PluginParam, PluginCrashSuspect, StoreCatalog, StoreLink,
@@ -504,6 +504,12 @@ export interface Backend {
   updateSetAuto(on: boolean): Promise<void>;
   /** Whether downloads (sample kits, models) skip the HTTPS certificate check: for a company proxy whose root certificate is not installed. Downloads are checksum-verified either way. */
   netIgnoreCertErrors(): Promise<boolean>;
+  /** The creator and license every new empty project starts with (Project info ▸ "Use for new
+   *  projects"). A per-user setting; never a title. */
+  metaDefaults(): Promise<ProjectMeta>;
+  /** Keeps `meta`'s creator and license as those defaults (empty fields clear them); replies
+   *  with what was stored, sanitized like `setProjectMeta`. */
+  setMetaDefaults(meta: ProjectMeta): Promise<ProjectMeta>;
   /** The toolbar's main volume (a fader position, `VOL_UNITY` = 0 dB): how loud the app plays,
    *  independent of the Master fader and of the project. A per-user setting. */
   programVolume(): Promise<number>;

@@ -17,6 +17,7 @@ beforeEach(async () => {
   const backend = await import('../api/backend');
   mock = (await backend.getBackend()) as MockBackend;
   store = await import('../state/store');
+  await mock.setMetaDefaults({});
   await mock.projectNew(false);
   const { syncEngine } = await import('../test/engine');
   edit = await import('../state/edit');
@@ -135,5 +136,69 @@ describe('Project info dialog', () => {
     expect(document.querySelector('.pidlg')).not.toBeNull();
     expect(store.S.project.meta!.title).toBe('Newer');
     expect(store.S.revision).toBe(mine + 1);
+  });
+
+  it('"Use for new projects" keeps the creator and license, and new empty projects start with them', async () => {
+    await open();
+    const box = field('default');
+    expect(box.checked).toBe(false);
+    expect(box.disabled).toBe(false);
+    fireEvent.input(field('title'), { target: { value: 'Song one' } });
+    fireEvent.input(field('creator'), { target: { value: ' DJ Test ' } });
+    fireEvent.input(field('license'), { target: { value: 'CC BY 4.0' } });
+    fireEvent.click(box);
+    fireEvent.click(button('Save')!);
+    await saved();
+    expect(await mock.metaDefaults()).toEqual({ creator: 'DJ Test', license: 'CC BY 4.0' });
+    // a new empty project carries them from the start (no undo step), never the title
+    const { syncEngine } = await import('../test/engine');
+    await mock.projectNew(false);
+    await syncEngine(mock, store, edit);
+    expect(store.S.project.meta).toEqual({ creator: 'DJ Test', license: 'CC BY 4.0' });
+    expect(store.S.canUndo).toBeFalsy();
+    // the demo is someone else's song: it keeps its own info
+    await mock.projectNew(true);
+    await syncEngine(mock, store, edit);
+    expect(store.S.project.meta?.creator).not.toBe('DJ Test');
+  });
+
+  it('opens ticked when the project uses the defaults; unticking alone clears them', async () => {
+    await mock.setMetaDefaults({ creator: 'Me', license: 'All rights reserved' });
+    await edit.commit([{ op: 'setProjectMeta', meta: { creator: 'Me', license: 'All rights reserved' } }], 'test');
+    await open();
+    await vi.waitFor(() => expect(field('default').checked).toBe(true));
+    expect(button('Save')!.disabled).toBe(true);
+    const spy = vi.spyOn(mock, 'applyOps');
+    fireEvent.click(field('default'));
+    expect(button('Save')!.disabled).toBe(false);
+    fireEvent.click(button('Save')!);
+    await saved();
+    expect(await mock.metaDefaults()).toEqual({});
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('a project with other info opens unticked and leaves the defaults alone', async () => {
+    await mock.setMetaDefaults({ creator: 'Me' });
+    await edit.commit([{ op: 'setProjectMeta', meta: { creator: 'Guest' } }], 'test');
+    const { syncEngine } = await import('../test/engine');
+    await syncEngine(mock, store, edit);
+    await open();
+    await breathe();
+    expect(field('default').checked).toBe(false);
+    fireEvent.input(field('title'), { target: { value: 'Collab' } });
+    fireEvent.click(button('Save')!);
+    await saved();
+    expect(await mock.metaDefaults()).toEqual({ creator: 'Me' });
+  });
+
+  it('a settings failure keeps the dialog open and the project untouched', async () => {
+    vi.spyOn(mock, 'setMetaDefaults').mockRejectedValueOnce(new Error('disk full'));
+    await open();
+    fireEvent.input(field('creator'), { target: { value: 'X' } });
+    fireEvent.click(field('default'));
+    fireEvent.click(button('Save')!);
+    await breathe();
+    expect(document.querySelector('.pidlg')).toBeTruthy();
+    expect(store.S.project.meta).toBeUndefined();
   });
 });
