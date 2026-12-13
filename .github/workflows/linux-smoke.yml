@@ -124,6 +124,26 @@ jobs:
           echo "===== app.log"; tail -50 app.log || true
           grep "^RESULT" run.log
           ! grep -qE "^RESULT .*(DIED|FAILED)" run.log
+      # The AppImage does not bundle OpenGL ES and some distributions package it separately
+      # (Fedora libglvnd-gles, openSUSE libGLESv2-2). Without it WebKit's compositing aborts, so the
+      # app must fall back to CPU painting and still start.
+      - name: Without OpenGL ES it still starts (CPU painting)
+        run: |
+          cat > nogles.sh <<'EOF'
+          for f in /usr/lib/x86_64-linux-gnu/libGLESv2.so*; do [ -f "$f" ] && mount --bind /dev/null "$f"; done
+          export HOME=$(mktemp -d); printf 'pcm.!default { type null }\n' > $HOME/.asoundrc
+          APPIMAGE_EXTRACT_AND_RUN=1 ./pkg/*.AppImage > app-nogles.log 2>&1 &
+          PID=$!
+          sleep 30
+          kill -0 $PID 2>/dev/null && echo "RESULT no GLES: alive after 30 s" || echo "RESULT no GLES: DIED"
+          W=$(pgrep -n -f WebKitWebProcess)
+          tr '\0' '\n' < /proc/$W/environ | grep -qx 'WEBKIT_DISABLE_DMABUF_RENDERER=1' && echo "RESULT no GLES renderer: CPU fallback" || echo "RESULT no GLES renderer: FAILED"
+          kill $PID 2>/dev/null; sleep 2
+          EOF
+          sudo unshare -m xvfb-run -a -s "-screen 0 1600x900x24" dbus-run-session -- bash nogles.sh 2>&1 | tee run-nogles.log
+          echo "===== app-nogles.log"; tail -30 app-nogles.log || true
+          grep "^RESULT" run-nogles.log
+          ! grep -qE "^RESULT .*(DIED|FAILED)" run-nogles.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -132,6 +152,8 @@ jobs:
             appimage.png
             app.log
             run.log
+            app-nogles.log
+            run-nogles.log
           retention-days: 7
 
   install:
