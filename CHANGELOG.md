@@ -10,6 +10,10 @@ shown in the app after an update and is published as the release notes (see
 
 - Command line: `--track N` now counts tracks the way the Playlist names them, so `synkopa import loop.wav --track 1` lands on Track 1 (it used to land on Track 2). This applies to `import`, `midi import`, `musicxml import`, `takes`, `comp` and `auto-add`; `--track 0` is now refused. Scripts that passed the old 0-based number need 1 added. `synkopa context` lists each track's `number` next to its `index`; a clip's `track` in project JSON and in `apply` ops still counts from 0.
 
+### Fixed
+
+- On Linux, Windows plugins loaded through yabridge now take mouse clicks where the pointer is. Their editors used to react as if the pointer were lower by the height of the title bar, and further off after the window was moved.
+
 ## 0.9.56 — 2026-12-12
 
 ### Fixed
