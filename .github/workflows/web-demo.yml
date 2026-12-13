@@ -37,11 +37,13 @@ jobs:
         with: { node-version: 22, cache: pnpm, cache-dependency-path: ui/pnpm-lock.yaml }
       - name: Web UI (talks to the engine at /engine)
         env:
-          # anonymous feature-usage counts (Umami, proxied at /stats by Caddy); the site id is public (it is in every page)
+          # anonymous feature-usage counts (Umami Cloud); the site id is public (it is in every page).
+          # Loaded straight from Umami, not through our server: Umami reads the country from its own
+          # edge, which behind a proxy sees the server (every visitor came out as France)
           VITE_UMAMI_WEBSITE_ID: 82fd619e-5481-4bac-ab96-a912053a03e4
         run: |
           pnpm --dir ui install --frozen-lockfile
-          VITE_ENGINE_URL=/engine VITE_UMAMI_SRC=/stats/script.js pnpm --dir ui build
+          VITE_ENGINE_URL=/engine VITE_UMAMI_SRC=https://cloud.umami.is/script.js pnpm --dir ui build
       - uses: actions/cache@v4
         with:
           path: target/keys-src

@@ -40,7 +40,7 @@ export function startAnalytics(): void {
   s.defer = true;
   s.src = cfg.src;
   s.dataset.websiteId = cfg.id;
-  // events go back where the script came from (the /stats proxy), not to Umami's own host
+  // events go back where the script came from
   s.dataset.hostUrl = new URL('.', new URL(cfg.src, location.href)).href.replace(/\/$/, '');
   s.dataset.doNotTrack = 'true';
   // query strings can carry anything a link was shared with: page views send the path only

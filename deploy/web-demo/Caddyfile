@@ -4,13 +4,6 @@
 	handle /engine {
 		reverse_proxy 127.0.0.1:8787
 	}
-	# anonymous usage analytics (Umami Cloud, or UMAMI_UPSTREAM for a self-hosted one), served
-	# from this site so visitors talk to one origin only; the demo loads /stats/script.js
-	handle_path /stats/* {
-		reverse_proxy {$UMAMI_UPSTREAM:https://cloud.umami.is} {
-			header_up Host {upstream_hostport}
-		}
-	}
 	handle {
 		root * /srv/synkopa/ui
 		try_files {path} /index.html
