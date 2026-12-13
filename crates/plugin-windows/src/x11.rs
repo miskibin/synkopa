@@ -41,8 +41,8 @@ use std::time::Duration;
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::properties::WmSizeHints;
 use x11rb::protocol::xproto::{
-    AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, CreateGCAux, CreateWindowAux, EventMask, ImageFormat, ImageOrder,
-    InputFocus, KeyButMask, PropMode, StackMode, Window as XWindow, WindowClass,
+    AtomEnum, ClientMessageEvent, ConfigureNotifyEvent, ConfigureWindowAux, ConnectionExt as _, CreateGCAux, CreateWindowAux, EventMask,
+    ImageFormat, ImageOrder, InputFocus, KeyButMask, PropMode, StackMode, Window as XWindow, WindowClass, CONFIGURE_NOTIFY_EVENT,
 };
 use x11rb::protocol::Event;
 use x11rb::rust_connection::RustConnection;
@@ -58,6 +58,7 @@ x11rb::atom_manager! {
         WM_PROTOCOLS,
         WM_DELETE_WINDOW,
         WM_TRANSIENT_FOR,
+        WM_WINDOW_ROLE,
         _NET_WM_NAME,
         _NET_WM_PID,
         _NET_WM_MOVERESIZE,
@@ -410,6 +411,9 @@ fn make_window(
     let _ = x.change_property32(PropMode::REPLACE, frame, a.WM_PROTOCOLS, AtomEnum::ATOM, &[a.WM_DELETE_WINDOW]);
     let _ = x.change_property32(PropMode::REPLACE, frame, a._NET_WM_PID, AtomEnum::CARDINAL, &[std::process::id()]);
     let _ = x.change_property32(PropMode::REPLACE, frame, a._NET_WM_WINDOW_TYPE, AtomEnum::ATOM, &[a._NET_WM_WINDOW_TYPE_NORMAL]);
+    // marks the frame as the window the user drags: yabridge looks for this role up the embed
+    // child's ancestors to find which window's moves to follow
+    let _ = x.change_property8(PropMode::REPLACE, frame, a.WM_WINDOW_ROLE, AtomEnum::STRING, b"plugin-editor");
     // no WM decorations: Synkopa's header is the title bar (flags = decorations, decorations = none)
     let _ = x.change_property32(PropMode::REPLACE, frame, a._MOTIF_WM_HINTS, a._MOTIF_WM_HINTS, &[2, 0, 0, 0, 0]);
     if owner > 0 {
@@ -611,6 +615,35 @@ fn layout(c: &Conn, w: &Win) {
     }
     w.state.post(WindowEvent::Resized(WindowSize::new(pw, ph)));
     paint(c, w);
+    announce_position(c, w);
+}
+
+/// Tell whoever watches the embed child where it now is on the screen: a synthetic
+/// `ConfigureNotify` with root coordinates, the one a window manager sends a top-level it
+/// moved (ICCCM 4.1.5). The embed child itself never moves when the frame does, so without
+/// this a plugin that positions itself by its parent's events keeps the place it had when
+/// it opened. yabridge needs it: Wine takes its window's position as absolute, and yabridge
+/// reports the parent's position to Wine, from this event or else from the frame's events
+/// plus the embed child's last known offset (none, when the plugin opened after the layout),
+/// so pointer input landed off by the header's height and wherever the window moved since.
+fn announce_position(c: &Conn, w: &Win) {
+    let at = c.conn.translate_coordinates(w.embed, c.root, 0, 0).ok().and_then(|r| r.reply().ok());
+    let size = c.conn.get_geometry(w.embed).ok().and_then(|r| r.reply().ok());
+    let (Some(at), Some(size)) = (at, size) else { return };
+    let event = ConfigureNotifyEvent {
+        response_type: CONFIGURE_NOTIFY_EVENT,
+        sequence: 0,
+        event: w.embed,
+        window: w.embed,
+        above_sibling: x11rb::NONE,
+        x: at.dst_x,
+        y: at.dst_y,
+        width: size.width,
+        height: size.height,
+        border_width: 0,
+        override_redirect: false,
+    };
+    let _ = c.conn.send_event(false, w.embed, EventMask::STRUCTURE_NOTIFY, event);
 }
 
 /// Draw the header (split into requests the server accepts).
@@ -662,6 +695,8 @@ fn adopt(c: &Conn, w: &Win, client: XWindow) {
     );
     send_xembed(c, client, XEMBED_EMBEDDED_NOTIFY, 0, w.embed);
     map_if_wanted(c, client);
+    // the plugin watches its parent from now on: give it the parent's place
+    announce_position(c, w);
 }
 
 /// Map an XEmbed client whose `_XEMBED_INFO` says it wants to be mapped.
@@ -753,7 +788,15 @@ fn dispatch(c: &Rc<Conn>, event: Event) {
                 if size != w.size.get() {
                     w.size.set(size);
                     layout(c, &w);
+                } else {
+                    // moved (by the user, the window manager placing or reparenting it)
+                    announce_position(c, &w);
                 }
+            }
+        }
+        Event::MapNotify(e) => {
+            if let Some(w) = win(c, e.window as isize) {
+                announce_position(c, &w);
             }
         }
         Event::ClientMessage(e) if e.type_ == a.WM_PROTOCOLS && e.format == 32 => {
@@ -860,6 +903,9 @@ fn dispatch(c: &Rc<Conn>, event: Event) {
         Event::ReparentNotify(e) => {
             if let Some(w) = frame_of(c, e.parent).filter(|w| w.embed == e.parent) {
                 adopt(c, &w, e.window);
+            } else if let Some(w) = win(c, e.window as isize) {
+                // the window manager framed (or unframed) the frame
+                announce_position(c, &w);
             }
         }
         Event::DestroyNotify(e) => {

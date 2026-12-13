@@ -11,7 +11,10 @@ use std::time::{Duration, Instant};
 use wave_plugin_windows::event_loop::{self, PollLoop};
 use wave_plugin_windows::{header, Label, Service, WindowEvent, WindowOptions, WindowSize};
 use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt as _, CreateWindowAux, EventMask, WindowClass};
+use x11rb::protocol::xproto::{
+    AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, EventMask,
+    WindowClass,
+};
 use x11rb::protocol::xtest::ConnectionExt as _;
 
 fn display() -> bool {
@@ -125,6 +128,65 @@ fn a_plugin_window_hosts_a_child_and_its_header_buttons_work() {
     window.close().unwrap();
     assert!(!window.is_open());
     assert!(until(&lp, || lp.is_empty()), "the connection's loop sources go with the last window");
+    event_loop::uninstall();
+}
+
+/// An embedded plugin that places itself by its parent's `ConfigureNotify` (yabridge: Wine
+/// takes its window's position as absolute) learns where the plugin area is on the screen,
+/// when it embeds and after every move of the window.
+#[test]
+fn the_plugin_area_reports_its_screen_position_to_the_embedded_plugin() {
+    if !display() {
+        return;
+    }
+    let lp = PollLoop::new();
+    event_loop::install(lp.clone());
+    let service = Service::new();
+    let window = service.open_window(&WindowOptions::new("Wine plugin", WindowSize::new(320, 200))).expect("window");
+    window.show().unwrap();
+    let embed = window.native_handle() as u32;
+    assert!(until(&lp, || window.client_size().ok() == Some(WindowSize::new(320, 200))));
+
+    let (other, screen) = x11rb::connect(None).unwrap();
+    let root = other.setup().roots[screen].root;
+    let frame = other.query_tree(embed).unwrap().reply().unwrap().parent;
+    let role = other.intern_atom(false, b"WM_WINDOW_ROLE").unwrap().reply().unwrap().atom;
+    let got = other.get_property(false, frame, role, AtomEnum::STRING, 0, 64).unwrap().reply().unwrap();
+    assert!(!got.value.is_empty(), "the frame carries a window role, which yabridge looks for to find the window the user drags");
+
+    // what yabridge does: watch the parent, then embed
+    other.change_window_attributes(embed, &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY)).unwrap();
+    let child = other.generate_id().unwrap();
+    other.create_window(0, child, embed, 0, 0, 300, 180, 0, WindowClass::INPUT_OUTPUT, 0, &CreateWindowAux::new()).unwrap();
+    other.map_window(child).unwrap();
+    other.flush().unwrap();
+
+    // the last synthetic ConfigureNotify of the embed child, in root coordinates
+    let last = std::cell::RefCell::new(None);
+    let announced = |want: (i16, i16)| {
+        until(&lp, || {
+            while let Ok(Some(ev)) = other.poll_for_event() {
+                if let x11rb::protocol::Event::ConfigureNotify(e) = ev {
+                    if e.window == embed && e.response_type & 0x80 != 0 {
+                        *last.borrow_mut() = Some((e.x, e.y, e.width, e.height));
+                    }
+                }
+            }
+            last.borrow().is_some_and(|(x, y, w, h)| (x, y) == want && (w, h) == (320, 200))
+        })
+    };
+    let at = other.translate_coordinates(embed, root, 0, 0).unwrap().reply().unwrap();
+    assert!(at.dst_y > 0, "the header is above the plugin area");
+    assert!(announced((at.dst_x, at.dst_y)), "on embedding: {:?}, want {:?}", last.borrow(), (at.dst_x, at.dst_y));
+
+    // the user moves the window: the embed child does not move in its parent, so only the
+    // announcement tells the plugin
+    other.configure_window(frame, &ConfigureWindowAux::new().x(137).y(91)).unwrap();
+    other.flush().unwrap();
+    let at = other.translate_coordinates(embed, root, 0, 0).unwrap().reply().unwrap();
+    assert!(announced((at.dst_x, at.dst_y)), "after a move: {:?}, want {:?}", last.borrow(), (at.dst_x, at.dst_y));
+
+    window.close().unwrap();
     event_loop::uninstall();
 }
 
